@@ -48,6 +48,8 @@ pub(crate) struct Seat {
     pub(crate) tail: Vec<rtdb_stream_journal::log::SegmentRef>,
     /// The writer's entries carry it; a fenced segment reads as a successor's promise above it.
     pub(crate) epoch: Epoch,
+    /// Takes each append's witnessed interval, and gives it to the next entry this writer seals.
+    pub(crate) witnessed: Arc<crate::WitnessedTime>,
 }
 
 /// The log's linearizable head as a residence reads it: a seated writer's segment's `query`, or a keepers log's head.
@@ -109,6 +111,9 @@ pub(crate) struct Entry {
     pub(crate) epoch: Epoch,
     pub(crate) generation: u64,
     pub(crate) record: Record,
+    /// The interval the keepers witnessed at an earlier append, folded into this entry's signed header. Read on
+    /// decode; an entry a seated writer encodes carries its seat's unfolded interval whatever this holds.
+    pub(crate) witnessed: Option<rtdb_stream_journal::log::TimeWitness>,
 }
 
 impl Stream {
@@ -284,7 +289,8 @@ impl Stream {
     /// `settled` is what a `Settle` takes hold of: the timed transaction's effects, which the record doesn't name.
     pub(crate) async fn encode(&self, lsn: Lsn, entry: &Entry, settled: Option<&[Effect]>) -> Result<JournalRecord> {
         let record = pack_record(&entry.record)?;
-        let plaintext = encode_entry(entry.epoch.0, &record);
+        let witnessed = self.seat.as_ref().and_then(|seat| seat.witnessed.unfolded());
+        let plaintext = encode_entry(entry.epoch.0, witnessed.as_ref(), &record);
         let context = Context::Journal { lsn: lsn.0 };
         let bytes = self.keys.seal(entry.generation, context, &plaintext).await?.into();
         Ok(JournalRecord { bytes, masking: masking(&entry.record, settled)? })
@@ -293,8 +299,8 @@ impl Stream {
     pub(crate) async fn decode(&self, lsn: Lsn, bytes: &[u8]) -> Result<Entry> {
         let context = Context::Journal { lsn: lsn.0 };
         let plaintext = self.keys.open(context, bytes).await?;
-        let (epoch, record) = decode_entry(&plaintext.bytes)?;
-        Ok(Entry { epoch: Epoch(epoch), generation: plaintext.generation.generation, record: unpack_record(record)? })
+        let (epoch, witnessed, record) = decode_entry(&plaintext.bytes)?;
+        Ok(Entry { epoch: Epoch(epoch), generation: plaintext.generation.generation, record: unpack_record(record)?, witnessed })
     }
 
     pub(crate) async fn decode_charged(&self, lsn: Lsn, bytes: &[u8]) -> Result<(Entry, u64)> {
@@ -332,7 +338,11 @@ impl Stream {
             }
             let expected = Lsn(at.0 + (group.len() as u64 - 1));
             head = match &self.seat {
-                Some(seat) => seat.log.append(&seat.segment, at, group).await.map_err(|error| log_error(error, epoch))?,
+                Some(seat) => {
+                    let appended = seat.log.append(&seat.segment, at, group).await.map_err(|error| log_error(error, epoch))?;
+                    seat.witnessed.witnessed(appended.witnessed);
+                    appended.end
+                }
                 None => log.ok_or(JournalError::Unavailable)?.append(epoch, at, group).await?,
             };
             if head != expected {
@@ -370,17 +380,60 @@ fn log_error(error: rtdb_stream_journal::log::LogError, epoch: Epoch) -> Journal
 }
 
 /// The plaintext of a journal entry: the writer epoch, then the packed record.
-fn encode_entry(epoch: u64, record: &[u8]) -> Vec<u8> {
-    let mut bytes = Vec::with_capacity(8 + record.len());
+/// The writer epoch, then a witnessed interval, if one is folded: a `1`, `lo`, `hi`, the ack count and each ack's keeper
+/// and time, or a `0` for none. The record follows.
+fn encode_entry(epoch: u64, witnessed: Option<&rtdb_stream_journal::log::TimeWitness>, record: &[u8]) -> Vec<u8> {
+    let mut bytes = Vec::with_capacity(9 + witnessed.map_or(0, |witness| 17 + 24 * witness.acks.len()) + record.len());
     bytes.extend_from_slice(&epoch.to_be_bytes());
+    match witnessed {
+        None => bytes.push(0),
+        Some(witness) => {
+            bytes.push(1);
+            bytes.extend_from_slice(&witness.lo.to_be_bytes());
+            bytes.extend_from_slice(&witness.hi.to_be_bytes());
+            bytes.push(u8::try_from(witness.acks.len()).unwrap_or(u8::MAX));
+            for (keeper, at) in witness.acks.iter().take(usize::from(u8::MAX)) {
+                bytes.extend_from_slice(&keeper.0.to_be_bytes());
+                bytes.extend_from_slice(&at.to_be_bytes());
+            }
+        }
+    }
     bytes.extend_from_slice(record);
     bytes
 }
 
-fn decode_entry(bytes: &[u8]) -> Result<(u64, &[u8])> {
-    let (epoch, record) = bytes.split_first_chunk::<8>()
+fn decode_entry(bytes: &[u8]) -> Result<(u64, Option<rtdb_stream_journal::log::TimeWitness>, &[u8])> {
+    use rtdb_stream_journal::log::{KeeperId, TimeWitness};
+    let malformed = || Anomaly::fault("rtdb/journal-entry", "A journal entry's header is malformed");
+    let (epoch, rest) = bytes.split_first_chunk::<8>()
         .ok_or_else(|| Anomaly::fault("rtdb/journal-entry", "A journal entry has no writer epoch"))?;
-    Ok((u64::from_be_bytes(*epoch), record))
+    let (flag, mut rest) = rest.split_first().ok_or_else(malformed)?;
+    let witnessed = match flag {
+        0 => None,
+        1 => {
+            let i64_at = |rest: &mut &[u8]| -> Result<i64> {
+                let (value, tail) = rest.split_first_chunk::<8>().ok_or_else(malformed)?;
+                *rest = tail;
+                Ok(i64::from_be_bytes(*value))
+            };
+            let lo = i64_at(&mut rest)?;
+            let hi = i64_at(&mut rest)?;
+            let (count, tail) = rest.split_first().ok_or_else(malformed)?;
+            rest = tail;
+            let mut acks = Vec::with_capacity(usize::from(*count));
+            for _ in 0..*count {
+                let (keeper, tail) = rest.split_first_chunk::<16>().ok_or_else(malformed)?;
+                rest = tail;
+                acks.push((KeeperId(u128::from_be_bytes(*keeper)), i64_at(&mut rest)?));
+            }
+            if lo > hi {
+                return Err(malformed());
+            }
+            Some(TimeWitness { lo, hi, acks })
+        }
+        _ => return Err(malformed()),
+    };
+    Ok((u64::from_be_bytes(*epoch), witnessed, rest))
 }
 
 fn pack_record(record: &Record) -> Result<Vec<u8>> {
@@ -646,8 +699,17 @@ mod tests {
 
     #[test]
     fn an_entry_carries_its_writer_epoch_ahead_of_the_record() {
-        let encoded = encode_entry(7, b"record");
-        assert_eq!(decode_entry(&encoded).unwrap(), (7, &b"record"[..]));
+        let encoded = encode_entry(7, None, b"record");
+        assert_eq!(decode_entry(&encoded).unwrap(), (7, None, &b"record"[..]));
         assert!(decode_entry(&encoded[..7]).is_err());
+    }
+
+    #[test]
+    fn an_entry_folds_a_witnessed_interval_with_its_acks_into_its_header() {
+        use rtdb_stream_journal::log::{KeeperId, TimeWitness};
+        let witness = TimeWitness { lo: 700, hi: 1_000, acks: vec![(KeeperId(1), 1_000), (KeeperId(2), 700)] };
+        let encoded = encode_entry(7, Some(&witness), b"record");
+        assert_eq!(decode_entry(&encoded).unwrap(), (7, Some(witness), &b"record"[..]));
+        assert!(decode_entry(&encoded[..20]).is_err());
     }
 }

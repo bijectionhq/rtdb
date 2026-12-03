@@ -157,7 +157,7 @@ impl MultiDatabase {
         let PendingOriginal { at, tenure, coordinates, guarded } = original;
         // Settles only on a stamp drawn after the acknowledgement; without one the original's durability is unproven.
         let upper = match guarded {
-            true => crate::signed_time::fresh(self.options.stamps.as_ref()).await.map_or(Timestamp::MAX, |stamp| stamp.upper),
+            true => crate::signed_time::fresh(self.stamps.as_ref()).await.map_or(Timestamp::MAX, |stamp| stamp.upper),
             false => Timestamp::MAX,
         };
         let (terminal, _) = self.decide_terminal(tenure, at, upper)

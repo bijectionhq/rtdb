@@ -472,7 +472,7 @@ The register of formats:
 | --- | --- |
 | 1 | iids derived without a key; refused. |
 | 2 | keyed iids; refused. |
-| 3 | written: tagged sealing handles, roots written before their `Announce` and carrying the fork depth, root objects and `Cold` root bytes in root format 2 (any `ColdRoot`, with the fork depth and a `ForkCut` of `Head`, `AsOf` or `DeclaredLoss`), `ColdImage` and catalog-only park roots, the sealed schema and stats pages, salted directory pages, no entity directory, a collection registry without tombstones, 4-byte iid prefixes in file summaries, and transactions carrying entity ids. |
+| 3 | written: tagged sealing handles, roots written before their `Announce` and carrying the fork depth, journal entries whose signed header folds the previous append's keeper-witnessed interval and acks, root objects and `Cold` root bytes in root format 2 (any `ColdRoot`, with the fork depth and a `ForkCut` of `Head`, `AsOf` or `DeclaredLoss`), `ColdImage` and catalog-only park roots, the sealed schema and stats pages, salted directory pages, no entity directory, a collection registry without tombstones, 4-byte iid prefixes in file summaries, and transactions carrying entity ids. |
 
 The unit envelope's own format (`rtdb_storage::sealing::unit::FORMAT`, 1) is pinned beside it by `the_unit_envelope_format_is_registered_with_the_writer_format`, so the keyring's move to unit format 2 has to raise the writer format too.
 

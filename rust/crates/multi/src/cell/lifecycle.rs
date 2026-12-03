@@ -532,14 +532,13 @@ impl CellLifecycle {
     /// alone, and bind the name in `B`. Idempotent: a repeat finds both done.
     pub async fn adopt_moved(&self, name: &str, from: &Pool, db: Db) -> Result<Outcome> {
         let old = self.logs.of(from)?.head(db_id(db)).await.map_err(log_error)?;
-        let Head::End { end, root: Some(root), successor: Some((pool, successor)), .. } = old.head else {
+        let Head::End { end, root: Some(root), successor: Some((pool, successor)), last_masking, .. } = old.head else {
             return Err(Anomaly::incorrect("rtdb.multi/move", format!("{db} has not been moved out of {from}")));
         };
         if pool_of(&pool) != self.options.pool || successor != db_id(db) {
             return Err(Anomaly::incorrect("rtdb.multi/move", format!("{db} moved to {pool}, not to {}", self.options.pool)));
         }
-        // `End` keeps no last masking position, so the successor's is `end`: never below the history's.
-        match self.own.adopt(db_id(db), root, end, end).await {
+        match self.own.adopt(db_id(db), root, end, last_masking).await {
             Ok(_) | Err(LogError::Exists) => {}
             Err(error) => return Err(log_error(error)),
         }

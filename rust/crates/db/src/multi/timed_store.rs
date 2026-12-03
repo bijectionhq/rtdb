@@ -69,7 +69,7 @@ impl MultiDatabase {
         if decision_before > cutoff.before() {
             return Err(late());
         }
-        let signed = crate::signed_time::fresh(self.options.stamps.as_ref()).await?;
+        let signed = crate::signed_time::fresh(self.stamps.as_ref()).await?;
         if signed.upper >= decision_before {
             return Err(late());
         }
@@ -184,7 +184,7 @@ impl MultiDatabase {
         let effect_at = write.at;
         write.admit_before = Some(decision_before);
         let (_, receipts) = self.commit_one(tenure, write).await?;
-        let durable_by = crate::signed_time::fresh(self.options.stamps.as_ref()).await?;
+        let durable_by = crate::signed_time::fresh(self.stamps.as_ref()).await?;
         Ok(TimedStoreReceipt {
             receipt: receipt_for(receipts, coordinates.position(effect_at)?, &effect.key)?,
             admitted,

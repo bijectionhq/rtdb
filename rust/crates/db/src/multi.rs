@@ -232,8 +232,9 @@ pub struct MultiOptions {
     pub memory: Arc<MemoryBudget>,
     /// The node buffer pool prefetch reads catalog files through.
     pub buffers: Arc<rtdb_storage::cache::BufferPool>,
-    /// Signed time, which admits timed Store writes.
-    pub stamps: Arc<dyn crate::StampSource>,
+    /// Replaces the keeper-witnessed interval timed and funded writes are decided on, for a simulation that drives
+    /// time itself.
+    pub stamps: Option<Arc<dyn crate::StampSource>>,
     pub ledgers: Arc<crate::domain::Ledgers>,
     /// The domain's units, which a writer seals through `sealing`.
     pub units: rtdb_storage::sealing::unit_store::UnitStore,
@@ -368,6 +369,10 @@ pub struct MultiDatabase {
     tokens: TokenAuthority,
     /// One per residence, so each observation covers the ones before it.
     decision_clock: Arc<rtdb_tx::StampDecisionClock>,
+    /// The interval the keepers witnessed at this residence's newest append, which its seat takes.
+    witnessed: Arc<crate::WitnessedTime>,
+    /// What timed and funded writes are decided on: `witnessed`, unless the options replace it.
+    stamps: Arc<dyn crate::StampSource>,
     row_custody: bool,
     catalogs: Catalogs,
     flush_cut: FlushCut,
@@ -421,7 +426,9 @@ impl MultiDatabase {
         };
         let flush_cut = FlushCut::new(&options.limits, options.flush_max_age, Arc::clone(&options.memory));
         let unannounced = UnannouncedBudget::new(options.limits)?;
-        let decision_clock = Arc::new(rtdb_tx::StampDecisionClock::new(Arc::clone(&options.stamps), *options.database.as_bytes()));
+        let witnessed = Arc::new(crate::WitnessedTime::default());
+        let stamps = options.stamps.clone().unwrap_or_else(|| Arc::clone(&witnessed) as Arc<dyn crate::StampSource>);
+        let decision_clock = Arc::new(rtdb_tx::StampDecisionClock::new(Arc::clone(&stamps), *options.database.as_bytes()));
         Ok(Self {
             stream,
             options,
@@ -433,6 +440,8 @@ impl MultiDatabase {
             token_keys,
             tokens,
             decision_clock,
+            witnessed,
+            stamps,
             row_custody: false,
             catalogs,
             flush_cut,
@@ -890,6 +899,7 @@ impl MultiDatabase {
             epoch: tenure.epoch,
             generation: self.state().generation,
             record,
+            witnessed: None,
         };
         let encoded = self.stream.encode(at, &entry, None).await?;
         let tail: [u8; 32] = Sha256::digest(&encoded.bytes).into();
@@ -978,6 +988,7 @@ impl MultiDatabase {
                 epoch: tenure.epoch,
                 generation,
                 record,
+                witnessed: None,
             },
         })
     }

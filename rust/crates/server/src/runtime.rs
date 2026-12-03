@@ -62,7 +62,7 @@ enum Backend {
 }
 
 fn kernel_timed_store_writer(
-    config: &NodeConfiguration, backend: &Backend, stamps: Option<&Arc<dyn rtdb_node::StampSource>>,
+    config: &NodeConfiguration, backend: &Backend,
 ) -> Result<Option<rtdb_flight_sql::TimedStoreWriter>> {
     let Some((flight, principal)) = config.flight_sql.as_ref().and_then(|flight| {
         flight.kernel_timed_store_principal.as_ref().map(|principal| (flight, principal))
@@ -70,7 +70,7 @@ fn kernel_timed_store_writer(
         return Ok(None);
     };
     let unavailable = || rtdb_tx::transact::funding_kernel_unavailable()
-        .with_context("configuration", "flightSql.kernelTimedStorePrincipal requires a writable commissioned Multi writer with private TLS and a signed time source".into());
+        .with_context("configuration", "flightSql.kernelTimedStorePrincipal requires a writable commissioned Multi writer with private TLS".into());
     let private_writer = match backend {
         #[cfg(feature = "multi")]
         Backend::PlacedApplication(tls) => tls.is_some(),
@@ -79,8 +79,7 @@ fn kernel_timed_store_writer(
     if !cfg!(feature = "multi") || config.playground || config.read_only_databases || flight.port < 0 || !private_writer {
         return Err(unavailable());
     }
-    let stamps = Arc::clone(stamps.ok_or_else(unavailable)?);
-    Ok(Some(rtdb_flight_sql::TimedStoreWriter { principal: principal.clone(), clocks: Arc::new(rtdb_flight_sql::StampClocks(stamps)) }))
+    Ok(Some(rtdb_flight_sql::TimedStoreWriter { principal: principal.clone(), clocks: Arc::new(rtdb_flight_sql::WitnessedClocks) }))
 }
 
 pub struct ServerDriver {
@@ -104,22 +103,13 @@ impl ServerDriver {
     /// The supplied execution budget must match the cache/execution split of the process allocation ceiling.
     /// Startup allocations retained by the caller may already hold reservations from this budget.
     pub async fn open_with_memory(config: NodeConfiguration, allocation_limit_bytes: usize, memory: Arc<MemoryBudget>) -> Result<(ServerHandle, Self)> {
-        Self::open_mode(config, allocation_limit_bytes, memory, false, None, None, Backend::Configured, None).await
+        Self::open_mode(config, allocation_limit_bytes, memory, false, None, None, Backend::Configured).await
     }
 
     /// Opens the placed application engine, optionally with its direct, private timed Store writer listener.
     #[cfg(feature = "multi")]
     pub async fn open_placed_application(
         config: NodeConfiguration, allocation_limit_bytes: usize, memory: Arc<MemoryBudget>, placed: PlacedOptions,
-    ) -> Result<(ServerHandle, Self)> {
-        Self::open_placed_application_with_stamps(config, allocation_limit_bytes, memory, placed, None).await
-    }
-
-    /// As `open_placed_application`, admitting the private timed Store writer against `stamps`.
-    #[cfg(feature = "multi")]
-    pub async fn open_placed_application_with_stamps(
-        config: NodeConfiguration, allocation_limit_bytes: usize, memory: Arc<MemoryBudget>, placed: PlacedOptions,
-        stamps: Option<Arc<dyn rtdb_node::StampSource>>,
     ) -> Result<(ServerHandle, Self)> {
         let tls = match config.flight_sql.as_ref().filter(|flight| flight.kernel_timed_store_principal.is_some()) {
             Some(settings) => {
@@ -130,13 +120,13 @@ impl ServerDriver {
             None => None,
         };
         Self::open_mode(
-            config, allocation_limit_bytes, memory, false, None, Some(placed), Backend::PlacedApplication(tls), stamps,
+            config, allocation_limit_bytes, memory, false, None, Some(placed), Backend::PlacedApplication(tls),
         ).await
     }
 
     /// Uses a host clock for transactions appended to in-memory and local source logs.
     pub async fn open_with_log_clock(config: NodeConfiguration, allocation_limit_bytes: usize, memory: Arc<MemoryBudget>, clock: Arc<TransactionClock>) -> Result<(ServerHandle, Self)> {
-        Self::open_mode(config, allocation_limit_bytes, memory, false, Some(clock), None, Backend::Configured, None).await
+        Self::open_mode(config, allocation_limit_bytes, memory, false, Some(clock), None, Backend::Configured).await
     }
 
     /// Runs compaction while following the replica log, with no transaction listeners or leader election.
@@ -152,7 +142,7 @@ impl ServerDriver {
         config.flight_sql = None;
         config.indexer.enabled = true;
         config.garbage.enabled = false;
-        Self::open_mode(config, allocation_limit_bytes, memory, true, None, None, Backend::Configured, None).await
+        Self::open_mode(config, allocation_limit_bytes, memory, true, None, None, Backend::Configured).await
     }
 
     pub(crate) async fn open_installed(config: NodeConfiguration, limit: usize, resources: NativeResources, tls: Option<Tls>) -> Result<(ServerHandle, Self)> {
@@ -161,11 +151,11 @@ impl ServerDriver {
         }
         let memory = MemoryBudget::new(config.node_options(limit)?.execution_memory_bytes);
         let backend = Backend::Installed { resources: Box::new(resources), tls };
-        Self::open_mode(config, limit, memory, false, None, None, backend, None).await
+        Self::open_mode(config, limit, memory, false, None, None, backend).await
     }
 
-    async fn open_mode(config: NodeConfiguration, allocation_limit_bytes: usize, memory: Arc<MemoryBudget>, compactor_only: bool, transaction_clock: Option<Arc<TransactionClock>>, placed: Option<PlacedOptions>, backend: Backend, stamps: Option<Arc<dyn rtdb_node::StampSource>>) -> Result<(ServerHandle, Self)> {
-        let timed_store_writer = kernel_timed_store_writer(&config, &backend, stamps.as_ref())?;
+    async fn open_mode(config: NodeConfiguration, allocation_limit_bytes: usize, memory: Arc<MemoryBudget>, compactor_only: bool, transaction_clock: Option<Arc<TransactionClock>>, placed: Option<PlacedOptions>, backend: Backend) -> Result<(ServerHandle, Self)> {
+        let timed_store_writer = kernel_timed_store_writer(&config, &backend)?;
         if matches!(&config.auth, AuthConfig::ManagedWorkloadOidc(_)) && placed.is_none() {
             return Err(Anomaly::incorrect("rtdb.auth/managed-workload-oidc-config", "Managed workload OIDC requires a placed application node"));
         }

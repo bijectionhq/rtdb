@@ -158,8 +158,9 @@ pub enum Head {
     Cold { root: Bytes, through: Lsn, last_masking: Lsn },
     /// Terminal. `end` is the recorded end of the history; `root`, when present, is the image exact at `end`, from which
     /// a pool move's successor pool rebuilds its own head. `successor` names the database that continues the history (a
-    /// pool move or a declared loss); `lost` marks a declared loss, a CAS without a quorum fence.
-    End { end: Lsn, root: Option<Bytes>, successor: Option<(PoolId, DbId)>, lost: bool },
+    /// pool move or a declared loss); `lost` marks a declared loss, a CAS without a quorum fence. `last_masking` is the
+    /// history's at `end`, from which a pool move's successor adopts its own.
+    End { end: Lsn, root: Option<Bytes>, successor: Option<(PoolId, DbId)>, lost: bool, last_masking: Lsn },
 }
 
 impl Head {
@@ -185,6 +186,22 @@ impl Head {
             Head::End { end, .. } => *end,
         }
     }
+}
+
+/// The keepers' wall clocks as they acknowledged one append: each acking keeper's local time `τ_k` in microseconds,
+/// and their minimum and maximum. Proposed shape, pending Logkeeper's SHA.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TimeWitness {
+    pub lo: i64,
+    pub hi: i64,
+    pub acks: Vec<(KeeperId, i64)>,
+}
+
+/// A committed append: its last position, and the times its acking quorum witnessed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Appended {
+    pub end: Lsn,
+    pub witnessed: TimeWitness,
 }
 
 /// A head as read, with the version a seal over it expects.
@@ -333,7 +350,7 @@ pub trait Log: Send + Sync {
     /// Whether the writer must self-seal `segment`: a member fenced it or was lost.
     fn needs_reseal(&self, segment: SegmentId) -> bool;
     /// Appends a contiguous batch at `at`; the writer key alone may, and only until the segment is fenced.
-    fn append<'a>(&'a self, segment: &'a SegmentRef, at: Lsn, records: Vec<Record>) -> BoxFuture<'a, LogResult<Lsn>>;
+    fn append<'a>(&'a self, segment: &'a SegmentRef, at: Lsn, records: Vec<Record>) -> BoxFuture<'a, LogResult<Appended>>;
     /// One fresh-read query.
     fn query<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, LogResult<Query>>;
     /// The fresh-read loop (SPEC r4 §4.1): re-read the head, query its segment, re-read on `fenced`, re-query until one

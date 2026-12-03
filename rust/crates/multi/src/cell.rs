@@ -70,7 +70,7 @@ impl Logs for Unshipped {
 mod unshipped {
     use bytes::Bytes;
     use rtdb_journal_logkeeper::log::{
-        BoxFuture, DbId, Fresh, HeadVersion, Log, LogError, LogResult, Lsn, Member, Next, Page, Query, Record, SegmentId, SegmentRef,
+        Appended, BoxFuture, DbId, Fresh, HeadVersion, Log, LogError, LogResult, Lsn, Member, Next, Page, Query, Record, SegmentId, SegmentRef,
         Versioned,
     };
 
@@ -83,7 +83,7 @@ mod unshipped {
         fn seal(&self, _: DbId, _: HeadVersion, _: Next) -> BoxFuture<'_, LogResult<Versioned>> { unavailable() }
         fn reseal(&self, _: DbId) -> BoxFuture<'_, LogResult<Versioned>> { unavailable() }
         fn needs_reseal(&self, _: SegmentId) -> bool { false }
-        fn append<'a>(&'a self, _: &'a SegmentRef, _: Lsn, _: Vec<Record>) -> BoxFuture<'a, LogResult<Lsn>> { unavailable() }
+        fn append<'a>(&'a self, _: &'a SegmentRef, _: Lsn, _: Vec<Record>) -> BoxFuture<'a, LogResult<Appended>> { unavailable() }
         fn query<'a>(&'a self, _: &'a SegmentRef) -> BoxFuture<'a, LogResult<Query>> { unavailable() }
         fn fresh(&self, _: DbId) -> BoxFuture<'_, LogResult<Fresh>> { unavailable() }
         fn genesis<'a>(&'a self, _: SegmentId, _: &'a [Member]) -> BoxFuture<'a, LogResult<SegmentRef>> { unavailable() }

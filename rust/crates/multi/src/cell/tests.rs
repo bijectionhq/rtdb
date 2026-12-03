@@ -13,8 +13,8 @@ use parking_lot::Mutex;
 use rtdb_directory::{Cell, Db, DueKind, DueMarker, FileStore, MemberRecord, Millis, NameRecord, NodeId, Pool, Registers, now_ms};
 use rtdb_journal_logkeeper::log::memory::MemoryLog;
 use rtdb_journal_logkeeper::log::{
-    BoxFuture, DbId, Fresh, Head, HeadVersion, Log, LogError, LogResult, Lsn, Member, Next, Page, Predecessor, Query, Record, SegmentId,
-    SegmentRef, Versioned, WriterKey,
+    Appended, BoxFuture, DbId, Fresh, Head, HeadVersion, Log, LogError, LogResult, Lsn, Member, Next, Page, Predecessor, Query, Record,
+    SegmentId, SegmentRef, Versioned, WriterKey,
 };
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
@@ -196,7 +196,7 @@ impl Log for Hooked {
 
     fn reseal(&self, db: DbId) -> BoxFuture<'_, LogResult<Versioned>> { self.inner.reseal(db) }
     fn needs_reseal(&self, segment: SegmentId) -> bool { self.inner.needs_reseal(segment) }
-    fn append<'a>(&'a self, segment: &'a SegmentRef, at: Lsn, records: Vec<Record>) -> BoxFuture<'a, LogResult<Lsn>> {
+    fn append<'a>(&'a self, segment: &'a SegmentRef, at: Lsn, records: Vec<Record>) -> BoxFuture<'a, LogResult<Appended>> {
         self.inner.append(segment, at, records)
     }
     fn query<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, LogResult<Query>> { self.inner.query(segment) }
@@ -395,11 +395,11 @@ async fn a_pool_move_ends_the_old_head_with_its_successor_and_the_new_pool_adopt
 
     control.pool_move("n", &x.lifecycle, &y.lifecycle).await.expect("move");
 
-    let Head::End { end, root: Some(root), successor: Some((to, successor)), lost: false } = head(&x.log, db).await.head else {
+    let Head::End { end, root: Some(root), successor: Some((to, successor)), lost: false, last_masking } = head(&x.log, db).await.head else {
         panic!("A's head is not End with a successor");
     };
     assert_eq!((to, successor), (pool_id(&b).expect("pool"), db_id(db)));
-    assert_eq!(head(&y.log, db).await.head, Head::Cold { root, through: end, last_masking: end });
+    assert_eq!(head(&y.log, db).await.head, Head::Cold { root, through: end, last_masking });
     assert_eq!(registers.route(&Cell::new("c"), "n").await.expect("route").map(|route| route.value.pool), Some(b.clone()));
     assert!(matches!(registers.name(&a, "n").await.expect("name").map(|name| name.value), Some(NameRecord::Moved { pool }) if pool == b));
     assert_eq!(registers.name(&b, "n").await.expect("name").and_then(|name| name.value.serving()), Some(db));
@@ -642,7 +642,7 @@ async fn a_writer_that_sees_fenced_reseals_and_keeps_serving() {
     shared.silence(key(1));
     shared.as_writer(key(2)).fence(&old).await.expect("a failed fencer's fence");
     let record = || vec![Record::plain(Bytes::from_static(b"r"))];
-    assert_eq!(x.log.append(&old, old.genesis.base, record()).await, Err(LogError::Fenced));
+    assert_eq!(x.log.append(&old, old.genesis.base, record()).await.map(|appended| appended.end), Err(LogError::Fenced));
     assert!(x.lifecycle.writer(db).expect("writer").needs_reseal());
 
     assert!(x.lifecycle.reseal(db).await.expect("reseal"));
@@ -653,7 +653,7 @@ async fn a_writer_that_sees_fenced_reseals_and_keeps_serving() {
     assert_eq!(after.version, HeadVersion(before.version.0 + 1));
     assert_eq!(x.lifecycle.version(db), Some(after.version), "the fresh residence holds the new head version");
     assert_eq!(x.lifecycle.writing(), vec![db]);
-    assert_eq!(x.log.append(&new, new.genesis.base, record()).await, Ok(new.genesis.base), "x keeps serving");
+    assert_eq!(x.log.append(&new, new.genesis.base, record()).await.map(|appended| appended.end), Ok(new.genesis.base), "x keeps serving");
     assert!(!x.lifecycle.reseal(db).await.expect("once"), "the fresh segment needs no reseal");
 }
 

@@ -109,12 +109,15 @@ impl MultiDatabase {
         let cold = won.root.decode()?;
         // Head versions only grow, so they order this writer's entries after every earlier writer's.
         let tenure = Tenure { epoch: Epoch(won.version.0) };
-        self.stream = self.stream.seated(Seat { log: Arc::clone(&won.log), segment: won.segment, tail: won.tail, epoch: tenure.epoch });
+        self.stream = self.stream.seated(Seat {
+            log: Arc::clone(&won.log), segment: won.segment, tail: won.tail, epoch: tenure.epoch, witnessed: Arc::clone(&self.witnessed),
+        });
         self.seat = Some(WriterSeat { db: won.db, version: won.version, opened: cold.through() });
         self.clear_exact_mirror();
         let state = Committed::from_cold(self.options.database, &self.catalogs, &cold).await?;
         self.install_committed(state);
         self.refresh().await?;
+        self.witnessed.resume(self.state().witnessed.clone());
         if self.state().epoch > tenure.epoch {
             return Err(super::no_writer());
         }

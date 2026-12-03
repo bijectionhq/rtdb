@@ -135,6 +135,9 @@ pub(crate) struct Committed {
     /// Opened from a flush root object at its `FlushCut`, whose `Announce` has not been applied: the publications
     /// between the two are already in the root's catalog. Cleared by the next `FlushCut` or `Announce`.
     opened_before_announce: bool,
+    /// The newest keeper-witnessed interval an applied entry's header folded, from which a writer seated on this
+    /// state resumes its time.
+    pub(crate) witnessed: Option<rtdb_stream_journal::log::TimeWitness>,
     /// The digest of the journal bytes at `head`, when this state read them.
     tail: Option<[u8; 32]>,
 }
@@ -276,6 +279,7 @@ impl Committed {
             cut: None,
             root_catalog,
             opened_before_announce: false,
+            witnessed: None,
             tail: None,
         }
     }
@@ -698,6 +702,11 @@ impl Committed {
             && !matches!(&entry.record, Record::KeyRotate { .. })
         {
             return Err(invalid("The rotated announcement is awaiting key rotation"));
+        }
+        if let Some(witness) = &entry.witnessed {
+            // The lower bound never falls, as the writer that folded it kept it.
+            let lo = self.witnessed.as_ref().map_or(witness.lo, |folded| folded.lo.max(witness.lo));
+            self.witnessed = Some(rtdb_stream_journal::log::TimeWitness { lo, ..witness.clone() });
         }
         let mut receipt = None;
         let generation = match &entry.record {

@@ -65,7 +65,7 @@ async fn adopt_window(log: &MemoryLog, handle: &MemoryLogHandle, writer: &MultiD
     let segment = segment(handle).await;
     let at = Lsn(handle.query(&segment).await.unwrap().target.0 + 1);
     let entry = crate::journal::Entry {
-        epoch: Epoch(writer.head_version().unwrap().0), generation: 1, record: Record::HistoryWindow { micros },
+        epoch: Epoch(writer.head_version().unwrap().0), generation: 1, record: Record::HistoryWindow { micros }, witnessed: None,
     };
     log.accept_on_minority(segment.id, writer.stream.encode(at, &entry, None).await.unwrap());
 }
@@ -444,4 +444,42 @@ async fn a_failover_from_a_flush_root_skips_the_publications_the_root_already_fo
 
     let (third, _) = fail_over(&cell, &log, WriterKey([2; 32]), WriterKey([3; 32])).await;
     assert_eq!(super::visible_docs(&third).await, 3, "the successor's own publication is applied, not skipped");
+}
+
+async fn witnessed_lower(database: &MultiDatabase) -> rtdb_types::Timestamp {
+    crate::StampSource::stamp(database.witnessed.as_ref(), [0; 32]).await.unwrap().lower
+}
+
+#[tokio::test]
+async fn a_keeper_whose_clock_runs_ahead_never_brings_an_after_t_action_forward() {
+    let cell = Cell::new();
+    let log = MemoryLog::default();
+    let (handle, cold) = born(&log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    let fast = segment(&handle).await.members()[0].keeper;
+    log.set_time(1_000_000);
+    log.skew(fast, 3_600_000_000);
+    writer.transact(&put(1, 1, "witnessed")).await.unwrap();
+
+    // An action due an hour on is not yet due: the quorum's slowest clock bounds now from below.
+    assert_eq!(witnessed_lower(&writer).await, rtdb_types::Timestamp(1_000_000));
+    assert!(witnessed_lower(&writer).await < rtdb_types::Timestamp(1_000_000 + 3_600_000_000));
+}
+
+#[tokio::test]
+async fn the_witnessed_interval_a_writer_folded_survives_replay_into_its_successor() {
+    let cell = Cell::new();
+    let log = MemoryLog::default();
+    let (handle, cold) = born(&log).await;
+    let mut first = wake(&cell, &handle, cold).await;
+    log.set_time(1_000);
+    first.transact(&put(1, 1, "witnessed at 1000")).await.unwrap();
+    log.set_time(2_000);
+    first.transact(&put(2, 2, "folds 1000")).await.unwrap();
+
+    // The keepers' clocks fall back; the successor's appends cannot take back what the log already folded.
+    log.set_time(500);
+    let (second, _) = fail_over(&cell, &log, KEY, WriterKey([2; 32])).await;
+    assert_eq!(second.state().witnessed.as_ref().map(|witness| witness.lo), Some(1_000));
+    assert_eq!(witnessed_lower(&second).await, rtdb_types::Timestamp(1_000));
 }

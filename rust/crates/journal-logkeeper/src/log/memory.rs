@@ -10,8 +10,9 @@ use std::{
 use bytes::Bytes;
 
 use super::{
-    BoxFuture, DbId, Fresh, Head, HeadVersion, KeeperId, LOG_FORMAT, Log, LogError, LogResult, Lsn, Member, Next, NodeId,
-    Page, Predecessor, Query, Record, SegmentGenesis, SegmentId, SegmentRef, Versioned, WriterKey, root_digest,
+    Appended, BoxFuture, DbId, Fresh, Head, HeadVersion, KeeperId, LOG_FORMAT, Log, LogError, LogResult, Lsn, Member, Next,
+    NodeId, Page, Predecessor, Query, Record, SegmentGenesis, SegmentId, SegmentRef, TimeWitness, Versioned, WriterKey,
+    root_digest,
 };
 
 struct Segment {
@@ -56,6 +57,9 @@ struct State {
     nonce: u128,
     /// Writers the keepers have not heard from for `q`: any caller may fence their segments (SPEC r4 §2.6, S1).
     silent: HashSet<WriterKey>,
+    /// The keepers' wall clock in microseconds, and each skewed keeper's offset from it.
+    now: i64,
+    skew: HashMap<KeeperId, i64>,
 }
 
 impl State {
@@ -124,6 +128,16 @@ impl MemoryLog {
     /// The keepers have not heard from `writer` for `q`: from now on any caller may fence its segments.
     pub fn silence(&self, writer: WriterKey) {
         self.state.lock().unwrap().silent.insert(writer);
+    }
+
+    /// Sets the wall time every keeper's clock reads, before its own skew.
+    pub fn set_time(&self, micros: i64) {
+        self.state.lock().unwrap().now = micros;
+    }
+
+    /// Offsets `keeper`'s clock from the others' by `micros`.
+    pub fn skew(&self, keeper: KeeperId, micros: i64) {
+        self.state.lock().unwrap().skew.insert(keeper, micros);
     }
 
     /// One member of `segment` is lost: its writer must self-seal ([`Log::needs_reseal`]).
@@ -231,6 +245,7 @@ impl MemoryLogHandle {
                 }
                 Next::End { root, successor, lost, evidence: _ } => Head::End {
                     end: Lsn(end),
+                    last_masking: Lsn(masking.min(end)),
                     root: root.or_else(|| match &current.head {
                         Head::Cold { root, .. } => Some(root.clone()),
                         _ => None,
@@ -299,8 +314,10 @@ impl Log for MemoryLogHandle {
         state.segments.get(&segment).is_some_and(|held| held.genesis.writer == self.key && (held.degraded || held.fenced))
     }
 
-    fn append<'a>(&'a self, segment: &'a SegmentRef, at: Lsn, records: Vec<Record>) -> BoxFuture<'a, LogResult<Lsn>> {
+    fn append<'a>(&'a self, segment: &'a SegmentRef, at: Lsn, records: Vec<Record>) -> BoxFuture<'a, LogResult<Appended>> {
         ready(self.log.locked(|state| {
+            let clock = |keeper: KeeperId| state.now.saturating_add(state.skew.get(&keeper).copied().unwrap_or(0));
+            let witness: Vec<(KeeperId, i64)> = segment.members().iter().map(|member| (member.keeper, clock(member.keeper))).collect();
             let segment = state.segment_mut(segment)?;
             if segment.genesis.writer != self.key {
                 return Err(LogError::NotWriter);
@@ -312,7 +329,11 @@ impl Log for MemoryLogHandle {
                 return Err(LogError::Gap { accepted: Lsn(segment.end()) });
             }
             segment.records.extend(records);
-            Ok(Lsn(segment.end()))
+            let end = Lsn(segment.end());
+            // Every member acknowledges, so the witnessed interval spans all three clocks.
+            let lo = witness.iter().map(|(_, at)| *at).min().unwrap_or_default();
+            let hi = witness.iter().map(|(_, at)| *at).max().unwrap_or_default();
+            Ok(Appended { end, witnessed: TimeWitness { lo, hi, acks: witness } })
         }))
     }
 
@@ -531,7 +552,7 @@ mod tests {
         let segment = current.head.segment().unwrap();
 
         assert_eq!(writer.seal(db(), born.version, cold(0)).await, Err(LogError::Moved { current: Box::new(current.clone()) }));
-        assert_eq!(writer.append(&segment, Lsn(1), record(b"write")).await, Ok(Lsn(1)));
+        assert_eq!(writer.append(&segment, Lsn(1), record(b"write")).await.map(|appended| appended.end), Ok(Lsn(1)));
     }
 
     #[tokio::test]
@@ -613,6 +634,17 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_append_reports_each_acking_keepers_clock_and_their_extremes() {
+        let log = MemoryLog::default();
+        let (writer, segment, _) = awake(&log, ONE).await;
+        log.set_time(1_000);
+        log.skew(segment.members()[1].keeper, -300);
+        let appended = writer.append(&segment, Lsn(1), record(b"a")).await.unwrap();
+        assert_eq!((appended.end, appended.witnessed.lo, appended.witnessed.hi), (Lsn(1), 700, 1_000));
+        assert_eq!(appended.witnessed.acks.len(), 3);
+    }
+
+    #[tokio::test]
     async fn a_seal_to_hot_names_only_the_sealers_own_key() {
         let log = MemoryLog::default();
         let (writer, _, version) = awake(&log, ONE).await;
@@ -678,7 +710,7 @@ mod tests {
             "every other seal fences a quorum or refuses");
 
         let lost = writer.seal(db(), version, end(true, naming(&segment.members()[..2]))).await.unwrap();
-        assert_eq!(lost.head, Head::End { end: Lsn(0), root: None, successor: None, lost: true },
+        assert_eq!(lost.head, Head::End { end: Lsn(0), root: None, successor: None, lost: true, last_masking: Lsn(0) },
             "a declared loss records the segment's base − 1");
     }
 
@@ -688,7 +720,9 @@ mod tests {
         let handle = log.as_writer(ONE);
         let adopted = handle.adopt(db(), Bytes::from_static(b"r"), Lsn(5), Lsn(0)).await.unwrap();
         let ended = handle.seal(db(), adopted.version, Next::End { root: None, successor: None, lost: false, evidence: None }).await.unwrap();
-        assert_eq!(ended.head, Head::End { end: Lsn(5), root: Some(Bytes::from_static(b"r")), successor: None, lost: false });
+        assert_eq!(ended.head, Head::End {
+            end: Lsn(5), root: Some(Bytes::from_static(b"r")), successor: None, lost: false, last_masking: Lsn(0),
+        });
         assert_eq!(handle.seal(db(), ended.version, cold(6)).await, Err(LogError::Ended));
     }
 

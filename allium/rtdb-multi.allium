@@ -542,7 +542,7 @@ contract HostedMulti {
         -- A private timed Store handshake binds the authenticated caller to the attached deployment and incarnation.
         -- A shared writer listener verifies that the mounted receiver certificate names that deployment and incarnation.
         -- The session uses the certified clock selected during that handshake.
-        -- Append admission checks the same attachment, a fresh signed sample and the certificate digest named by the journal cutoff.
+        -- Append admission checks the same attachment and the certificate digest named by the journal cutoff, and the incarnation's writer checks the decision against the interval the keepers witnessed at its appends, with no separate signed sample.
         -- A fresh handshake needs the current mounted certificate for its incarnation.
 
     @invariant CheckpointRecovery

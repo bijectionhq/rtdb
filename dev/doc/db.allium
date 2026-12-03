@@ -203,6 +203,10 @@
 -- The commissioned scope is checked before the entire framed record is decoded.
 -- A writer recovering a timed original orders Refuse before it resumes the source after that position.
 -- A funded DecisionClock source request carries the canonical request and the authenticated booking command in one admission.
+-- Timed and funded decisions are made on keeper-witnessed time, never on a node's clock: each append returns its acking quorum's clock readings, and `[lo, hi]` is their least and greatest.
+-- The writer folds each append's interval and its acks into the signed header of its next entry, so the interval a decision used is in the log at or before the decision, and replay recovers it.
+-- An "after T" action, a settlement, an expiry or an unlock, requires a folded `lo` at or after T. A "before T" action, a deadline admission, requires the `hi` of an append made after the action was ordered to be at or before T.
+-- The lower bound a writer holds never falls, across its own appends and across a takeover, so a keeper whose clock lags cannot take back an instant already witnessed, and one whose clock runs ahead cannot bring an "after T" action forward.
 -- The confirmed writer resolves funded acceptance against installed receiver evidence and orders the accepting record through the timed original quorum.
 -- Default read-back verifies the committed replica delivery's timed cutoff and certificate against the exact funded record.
 -- An Original appointment preparation reserves its receipt point without row effects, and the subsequent activation and terminal decision each use the timed original quorum.
