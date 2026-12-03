@@ -1,6 +1,7 @@
 import RTDB.Erase.Forks
 import RTDB.Erase.Keys
 import RTDB.Erase.Ledger
+import RTDB.Erase.Meta
 import RTDB.Erase.Physical
 import RTDB.Erase.Receipts
 import RTDB.Erase.Scope
@@ -71,6 +72,14 @@ theorem separate_destroy_marker_leaves_an_admitted_create_able_to_publish :
     checkMarker false = .provision ∧
       (publish deletedSlot, publish deletedSlot) = (.live, .live) ∧
       checkMarker true = .refuseDestroyed := by
+  decide
+
+open RTDB.Repr.Catalog.Statistics in
+theorem dropping_sketches_can_leave_a_count_of_erased_rows :
+    let stats := fun (rows : List Nat) => writeStats 7 ⟨rows.length, rows⟩ (fun _ => ⟨0, []⟩)
+    let left := invalidate [7] (stats [42])
+    let right := invalidate [7] (stats [42, 43])
+    (left 7).sketches = (right 7).sketches ∧ (left 7).rowCount ≠ (right 7).rowCount := by
   decide
 
 open RTDB.Core.Temporal in

@@ -1,4 +1,4 @@
-import Std
+import RTDB.Repr.Catalog.Statistics
 
 namespace RTDB.Erase.Meta
 
@@ -34,5 +34,24 @@ theorem meta_noninterference (builders : Builders Row Schema Stats Estimate Corp
     metadata builders erased (left ++ suffix) = metadata builders erased (right ++ suffix) := by
   simp [metadata, visible_without_erased_prefix erased left suffix eraseLeft,
     visible_without_erased_prefix erased right suffix eraseRight]
+
+open RTDB.Repr.Catalog.Statistics in
+theorem invalidated_catalog_statistics_agree_iff (erased : List Nat) (left right : Image) :
+    invalidate erased left = invalidate erased right ↔
+      (∀ table ∈ erased, (left table).rowCount = (right table).rowCount) ∧
+      (∀ table ∉ erased, left table = right table) := by
+  constructor
+  · intro same
+    constructor
+    · intro table member
+      simpa [invalidate, member] using
+        congrArg (fun image : Image => (image table).rowCount) same
+    · intro table outside
+      simpa [invalidate, outside] using congrFun same table
+  · rintro ⟨counts, untouched⟩
+    funext table
+    by_cases member : table ∈ erased
+    · simpa [invalidate, member] using counts table member
+    · simpa [invalidate, member] using untouched table member
 
 end RTDB.Erase.Meta
