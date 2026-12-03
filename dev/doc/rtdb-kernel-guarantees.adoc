@@ -158,7 +158,9 @@ This evidence survives trims, holder and keeper changes, recovery and quorum los
 The proof identifies the encoded transaction while the body is retained and its key is live.
 The retained proof after erasure authenticates the sealed frame digest.
 The signed inclusion binds the frame bytes and the masking class to its exact position and authenticated prefix.
-The checked controls reject a changed frame and an unchanged frame paired with the wrong masking class. link:../../rust/crates/journal-logkeeper/evidence/masking-inclusion.md[Signed inclusion gate]
+The revision-3 inclusion controls reject a changed frame and an unchanged frame paired with the wrong masking class. link:../../rust/crates/journal-logkeeper/evidence/masking-inclusion.md[Signed inclusion evidence]
+The revision-4 verifier checks the segment writer's seal and a chain rooted in a strongly consistent head observation.
+The RTDB release gate needs that verifier applied to the original frame and admitted cut. link:https://github.com/bijectionhq/logkeeper/commit/71f950dc0b525a6206dcf3d55199361ea9b853bd[Head-anchored inclusion]
 
 G19.4 Label-scoped noninterference::
 Queries and Changes evaluate the label projection associated with the authenticated capability before they select results.

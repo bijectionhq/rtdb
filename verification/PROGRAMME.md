@@ -19,7 +19,7 @@ Bijection's D4 removes the regional controller and selects the installed adapter
 The live S10 gate still has to exercise the provider selected by that change. [Bijection D4 source](https://github.com/bijectionhq/bijection/commit/69a1cf16f42ee826609d381c2fab96d17f0d56c0)
 Bijection's draft-4 funded timing decision uses the original authenticated Store commit reference and its recorded time against the exclusive cutoff.
 The upstream change removes the stamp-bundle requirement from the funded path.
-The live adapter gate still needs to bind the original commit reference and its recorded time to the authorization used by the funded caller. [Bijection funded decision](https://github.com/bijectionhq/bijection/blob/5e7f275b6379f939a443d838811726cc1af1a047/verification/kernel/DECISIONS.md) · [Keeper verification helpers](../rust/crates/journal-logkeeper/src/proof.rs)
+The live adapter gate still needs to bind the original commit reference and its recorded time to the authorization used by the funded caller. [Bijection funded decision](https://github.com/bijectionhq/bijection/blob/5e7f275b6379f939a443d838811726cc1af1a047/verification/kernel/DECISIONS.md) · [Earlier keeper verification source](https://github.com/bijectionhq/rtdb/blob/f0dec68f4b6a17af27abc8fc018a93588ac3d400/rust/crates/journal-logkeeper/src/proof.rs)
 The holder's new Submit frame encodes the principal, retry key, fingerprint and original decision together.
 Its applied receipt pairs that decision with its original cut and the outer frame digest from authenticated read-back.
 The live route still needs to reproduce both an applied effect and a refusal after restart. [Durable Submit frame](https://github.com/bijectionhq/rtdb/commit/f6ccfc2035a409953437d10ade6465e3bb9168c5)
@@ -190,13 +190,12 @@ The release gate needs a durable retry across a crash between those steps and a 
 A hot in-place Multi restore appends `Restored` in the same journal, applies the cap to files admitted before that record and preserves erases.
 Native change batches carry the crossing marker, and a cursor in the interval the restore undid refuses with `rtdb/feed-restored`.
 The adapter transport can encode a typed `Restored` reply with the cap to rebuild at and the marker to resume after, with no row data.
-It checks the requested incarnation and `cap ≤ after < marker`.
+It checks the requested database ID and `cap ≤ after < marker`.
 When a request bounds coverage with `through`, it also checks `marker ≤ through`.
-Both tracked schemas use field 3 for this reply.
-The design partner's reply calls for `ChangesRestored` at field 4 and a marker before any page crosses the restore position.
-At or before the cap that marker is informational, and a cursor inside the undone interval rebuilds from the cap.
-The canonical RTDB proto and the vendored client descriptor need a paired rollout with those cursor rules. [Adapter takeover reply](https://github.com/bijectionhq/bijection/blob/b979c113db59ba62329bdb6823b3f4bc1d9136b5/llm-wiki/raw/2026-12-03-rtdb-logkeeper-endgame-ideal/ADAPTER-REPLY.md)
-The production backend still needs to derive both positions from the admitted view and stop a page before undone history.
+The canonical RTDB proto uses `ChangesRestored` at field 3 and carries the cap, marker and cap time.
+The feed selector pages through the intact prefix and gives the marker to a cursor at the cap or inside the undone interval.
+A cursor at the cap can continue after the marker. A cursor that consumed undone changes inside the interval rebuilds from the cap.
+The release gate needs the corresponding Bijection descriptor and a native exchange that derives the marker from the same admitted view as the page. [Published RTDB proto](https://github.com/bijectionhq/rtdb/commit/396a8616d8) · [Adapter takeover reply](https://github.com/bijectionhq/bijection/blob/cf007df22986525508194f2929712ed6501f08f1/llm-wiki/raw/2026-12-03-rtdb-logkeeper-endgame-ideal/ADAPTER-REPLY.md)
 The change-feed gate needs to cover a cursor exactly at the restore boundary, a selection with no visible groups, and multiple restores in the requested interval. [Restore append](../rust/crates/db/src/multi/restore.rs) · [Resume check](../rust/crates/index/src/fold_meta/restore.rs) · [Native projection](../rust/crates/node/src/serving/batches.rs) · [Adapter reply](https://github.com/bijectionhq/rtdb/commit/6ff20dae6c55dcfbdcba29f086513cc91fdc8151)
 Bijection TK6-2 keeps the RTDB database identity, advances the Bijection installation incarnation on a fresh restore marker and fences dispatch until the sent inventory is reconciled.
 Bijection's composition law binds that fence to rebuilding the change feed at the restore cap.
@@ -219,7 +218,9 @@ Manifest withdrawals apply to the latest confirmed manifest and preserve other c
 Multi serving-store fallback reads now register against the exact physical owner's residence and retain the registration through provider completion, including cancelled callers. Whole-residence disposal drains those registrations before copying the referrers and erasing the source.
 Local reclamation reserves the same lineage used by fork preparation. Whole-residence disposal retains its own reservation across retries, advanced in the same directory transaction that checks the drained residence. It scans published referrers after closing the lineage and reopens publication atomically with the disposal receipt. A remote fork carries the generation observed before its first storage read, so it must reprepare after any intervening retirement.
 Witnessed hosted trie releases retain their exact data and marker versions through effect authorization and settlement. The physical owner and lineage reopen together.
-The current Multi collector also walks exact roots recorded on pending fork edges and retains objects recorded before a publication until a root covers its position.
+Multi records each cut's retired and added objects before its announcement.
+The current collector takes one database's retirement records and uses the roots of its lineage to check reachability before deleting.
+The periodic audit counts pending records, tags and disposals. [Per-database collection](https://github.com/bijectionhq/rtdb/commit/362cd1f7e9)
 Once the pending edge closes, a child that has yet to flush keeps the exact parent root named in its birth root.
 The collector walks that parent root until the child cuts its own root. [Fork birth-root retention](https://github.com/bijectionhq/rtdb/commit/71cca2fd436ce4312d2cef91044c489779df6353)
 Superseded root objects become candidates for retirement below the restore window when no register, pin, fork edge or child uses them.
@@ -228,8 +229,8 @@ Root-object retirement runs per database after a park timer, epoch trim or quali
 Native qualification still needs to check that collection preserves the dependencies used by a fork or restore at the floor. [Root-object policy](https://github.com/bijectionhq/rtdb/commit/b7c95b2edb57d2ce871e4f7cd973e1cb6ab46b9d) · [Per-database retirement](https://github.com/bijectionhq/rtdb/commit/bfe8ab1ff681c44ca415478ad888f0a7e41a7a1f)
 Uploads carry tenure tags, and the collector checks that the tagged tenures have ended before it rechecks the unrooted publications.
 The ordinary object candidate ledger and its grace have been removed. [Tenure-tag cutover](https://github.com/bijectionhq/rtdb/commit/0ed9cba9c8fdb092baef3ece56d3ab1bbe978c9b)
-The collection gate needs the race where a new root lands after the final reachability walk and settles the unrooted entry during the subsequent registry read.
-That pass must keep the published objects until it has walked the root that covers them or verified their retirement. [Fork and publication retention](https://github.com/bijectionhq/rtdb/commit/509893ef86dfd2b86d95d904b27614147ff5924c) · [Collector implementation](../rust/crates/db/src/domain/collection.rs)
+The earlier domain-wide collector exposed a race when a root registered after the final reachability walk settled an unrooted entry in the subsequent registry read.
+The per-database gate needs to preserve an equivalent publication when another pass advances retirement beyond the root this pass walked. [Earlier handoff](https://github.com/bijectionhq/rtdb/commit/509893ef86dfd2b86d95d904b27614147ff5924c) · [Collector implementation](../rust/crates/db/src/domain/collection.rs)
 The exact walked-root refinement proves the handoff and provides a counterexample for replacing that root with an independently advanced cutoff. [Handoff refinement](rtdb/RTDB/Reclaim/Refines/Multi.lean) · [Clean Lean audit](rtdb/evidence/W3-publication-handoff-landed.md)
 The concurrent-settlement refinement requires the deleting pass to have observed a walked root that covers any cutoff already settled by another collector.
 Its counterexample has one pass settle position one while the deleting pass still sees the position-zero root. [Concurrent settlement refinement and clean audit](rtdb/evidence/W3-concurrent-publication-retirement-landed.md)
@@ -500,7 +501,7 @@ The current notice groups subjects by catalog OID and carries each subject's lin
 The descendant stages an IID erase, with an ordinary entity erase when it finds a tallied row by that IID.
 DEC-E11 requires the inherited event bound on both paths to preserve the descendant's later writes to the same entity.
 The adapter design reply describes descendant coverage through the erasure's admission time.
-The live erase gate follows the inherited bound in DEC-E11 and checks a child-only write between its fork and the ancestor erasure. [Adapter erase scope](https://github.com/bijectionhq/bijection/blob/b979c113db59ba62329bdb6823b3f4bc1d9136b5/llm-wiki/raw/2026-12-03-rtdb-logkeeper-endgame-ideal/ADAPTER-REPLY.md)
+The live erase gate follows the inherited bound in DEC-E11 and checks a child-only write between its fork and the ancestor erasure. [Adapter erase scope](https://github.com/bijectionhq/bijection/blob/cf007df22986525508194f2929712ed6501f08f1/llm-wiki/raw/2026-12-03-rtdb-logkeeper-endgame-ideal/ADAPTER-REPLY.md)
 An unreadable notice stops advancement of that ancestor's notice cursor.
 The composed path still needs coverage for the inherited bound, deadline refusal and preservation of unaffected answers after rewrite. [Inherited notice handler](../rust/crates/db/src/multi/notices.rs) · [Erasure boundary and DEC-E11](kernel/6-erasure.md)
 
@@ -533,6 +534,9 @@ The head-register probe refuses a terminal `End`, and a fresh writer query refus
 The exact mirror fallback queries its seated segment and projects its position and masking watermark.
 The native gate needs a same-position `End` through the mirror and confirmed paths, including a mirror with only the seated fallback.
 The G5 gate also needs to check a new admission below a floor advanced in the journal and the separate case of an already admitted continuation. [Exact quorum probe](../rust/crates/db/src/multi.rs) · [Mirror selection](../rust/crates/node/src/multi_serving.rs) · [Mask classification](../rust/crates/db/src/journal.rs) · [Logkeeper adapter](../rust/crates/journal-logkeeper/src/lib.rs)
+The revision-4 inclusion proof starts with a strongly consistent head-register observation and verifies the segment seal and chain to that head.
+The chain may end at a Cold, End or predecessor root recorded by the history.
+The RTDB transport pin predates that proof interface, and the composed held-read gate needs an admitted cut and original frame verified against the same r4 head. [Current RTDB keeper pin](https://github.com/bijectionhq/rtdb/commit/08cde81221feb4b40ff0a120801d1096b7c146b9) · [Head-anchored proof](https://github.com/bijectionhq/logkeeper/commit/71f950dc0b525a6206dcf3d55199361ea9b853bd)
 The fresh-read cutover removed the previous holder-side adapter cut helper.
 The adapter still needs a live authenticated held-cut path through the segment or Cold-head observation. [Fresh-read cutover](https://github.com/bijectionhq/rtdb/commit/32e0604d2ae3c44c4271182b6e66ac8eb2e02c25) · [Held-cut binding](../rust/crates/adapter/src/held.rs)
 
