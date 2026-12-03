@@ -128,7 +128,8 @@ pub(crate) async fn open_fork(database: Uuid, parent: Uuid, pin: ForkPin, catalo
     let tx_id = i64::try_from(pin.at).map(TxId).map_err(|_| refused(&"the fork position exceeds the transaction id range"))?;
     let system_time = parent_meta.head().system_time;
     let lineage = Lineage { predecessor: KernelCut { incarnation: incarnation(parent), through: Pos(pin.at) }, evidence: pin.root };
-    let meta = FoldMeta::new(*database.as_bytes()).with_lineage(lineage).with_limits(catalogs.fold_meta_limits)
+    let meta = FoldMeta::new(*database.as_bytes()).with_lineage(lineage).with_ancestors(*parent.as_bytes(), pin.at, &parent_meta)
+        .with_limits(catalogs.fold_meta_limits)
         .advance(Cut { basis: Basis::new(*database.as_bytes(), pin.at), system_time })?;
     HeadState::from_parts(catalog, Arc::new(meta), LiveIndex::new(Some(TransactionKey { tx_id, system_time }), TrieConfig::default()))
 }

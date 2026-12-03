@@ -648,6 +648,85 @@ async fn an_erase_taints_the_files_before_it_and_their_compaction_clears_the_tai
     assert!(writer.tx_status(&[2; 16]).await.is_ok(), "the rows the erase spared still read");
 }
 
+fn erase(key: u8, id: i64) -> Transact {
+    request(key, Op::Erase { table: table(), ids: vec![EntityId::Integer(id)] })
+}
+
+fn applied(writer: &MultiDatabase, ancestor: Uuid) -> u64 {
+    writer.state().transactions.head().meta.ancestors().iter()
+        .find(|entry| entry.incarnation == *ancestor.as_bytes()).expect("an ancestor").applied
+}
+
+#[tokio::test]
+async fn a_parents_erase_after_a_fork_reaches_the_childs_copies_through_its_notice() {
+    use rtdb_maintenance::jobs::{JobBuilder, JobReply};
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, &log, 1).await;
+    parent.transact(&put(1, 1, "erased everywhere")).await.unwrap();
+    parent.transact(&put(2, 2, "kept")).await.unwrap();
+    let (at, root) = parent.retained_root(None).await.unwrap();
+    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+    let child_log = cell.child_log(DATABASE, at, root).await;
+    let mut child = cell.writer(CHILD, &child_log, 1).await;
+    assert_eq!(applied(&child, DATABASE), at, "the child starts its parent's cursor at the fork");
+
+    let erased = parent.transact(&erase(3, 1)).await.unwrap().basis.position();
+    child.reclaim_keys().await.unwrap();
+    assert_eq!(applied(&child, DATABASE), erased, "the child applied the parent's notice");
+    child.reclaim_keys().await.unwrap();
+    assert_eq!(applied(&child, DATABASE), erased, "a notice is applied once");
+
+    child.transact(&put(4, 4, "child")).await.unwrap();
+    child.flush().await.unwrap().expect("live rows are due");
+    let tainted = |writer: &MultiDatabase| {
+        let catalog = Arc::clone(&writer.state().transactions.head().catalog);
+        async move { catalog.tries(&table()).await.unwrap().tainted().filter(|tainted| *tainted).count() }
+    };
+    assert!(tainted(&child).await > 0, "the child's own erase taints the inherited copies");
+    let worker = crate::domain::DomainJobs(&cell.storage);
+    let cancellation = tokio_util::sync::CancellationToken::new();
+    for request in cell.storage.compaction_requests(CHILD, child.job_root().unwrap()).await.unwrap() {
+        if let Some(built) = worker.build(&request, &cancellation).await.unwrap() {
+            child.accept_job(JobReply::Built(built)).await.unwrap();
+        }
+    }
+    assert_eq!(tainted(&child).await, 0, "the merge dropped the erased rows from the child's copies");
+    assert!(child.tx_status(&[2; 16]).await.is_ok());
+}
+
+#[tokio::test]
+async fn a_grandchild_applies_its_grandparents_notice_and_a_fork_after_the_erase_does_not_reapply_it() {
+    const GRANDCHILD: Uuid = Uuid::from_u128(0x423456789abcdef0123456789abcdef0);
+    const LATE: Uuid = Uuid::from_u128(0x523456789abcdef0123456789abcdef0);
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, &log, 1).await;
+    parent.transact(&put(1, 1, "erased")).await.unwrap();
+    let (at, root) = parent.retained_root(None).await.unwrap();
+    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+    let child_log = cell.child_log(DATABASE, at, root).await;
+    let mut child = cell.writer(CHILD, &child_log, 1).await;
+    child.transact(&put(2, 2, "child")).await.unwrap();
+    let (child_at, child_root) = child.retained_root(None).await.unwrap();
+    child.fork(rtdb_lineage::Inc(GRANDCHILD), child_at).await.unwrap();
+    let grandchild_log = cell.child_log(CHILD, child_at, child_root).await;
+    let mut grandchild = cell.writer(GRANDCHILD, &grandchild_log, 1).await;
+    assert_eq!(applied(&grandchild, DATABASE), at, "the grandchild inherits the child's cursor for the parent");
+
+    let erased = parent.transact(&erase(3, 1)).await.unwrap().basis.position();
+    grandchild.reclaim_keys().await.unwrap();
+    assert_eq!(applied(&grandchild, DATABASE), erased, "the grandchild applies the parent's notice itself");
+
+    parent.transact(&put(4, 4, "after the erase")).await.unwrap();
+    let (late_at, late_root) = parent.retained_root(None).await.unwrap();
+    parent.fork(rtdb_lineage::Inc(LATE), late_at).await.unwrap();
+    let late_log = cell.child_log(DATABASE, late_at, late_root).await;
+    let mut late = cell.writer(LATE, &late_log, 1).await;
+    late.reclaim_keys().await.unwrap();
+    assert_eq!(applied(&late, DATABASE), late_at, "a fork after the erase holds no copy of the rows, so it skips the notice");
+}
+
 #[tokio::test]
 async fn a_fork_childs_rewrite_moves_its_inherited_files_to_its_own_generation_so_the_parent_destroys_its_own_cleanly() {
     use rtdb_maintenance::jobs::{JobBuilder, JobReply};

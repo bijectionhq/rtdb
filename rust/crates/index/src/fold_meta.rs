@@ -289,6 +289,9 @@ pub enum FoldMetaEffect {
     GrantSettled { digest: [u8; 32] },
     /// Sets the database's history window; journalled as a `HistoryWindow` record, never in a transaction.
     SetHistoryWindow { micros: u64 },
+    /// Records that the erasure notice `ancestor` wrote at `position` is applied; journalled as a `NoticeApplied`
+    /// record after the erase that applies it, never in a transaction.
+    NoticeApplied { ancestor: [u8; 16], position: u64 },
     /// A `Fork` pinned `pin`, this database's root, for the fork child `child`.
     ForkPinned { child: [u8; 16], pin: PinnedRoot },
     /// A `ForkReleased` dropped `child`'s pin: the child has a registered root of its own, or has been disposed.
@@ -327,6 +330,13 @@ impl<'de> Deserialize<'de> for AttachedConfig {
 fn is_first_format(floor: &u32) -> bool { *floor == 0 }
 
 fn is_zero(micros: &u64) -> bool { *micros == 0 }
+
+/// A fork ancestor, and the position of the last of its erasure notices this incarnation's fold has applied.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Ancestor {
+    pub incarnation: [u8; 16],
+    pub applied: u64,
+}
 
 /// The most history a database may keep versions for in its current files.
 pub const MAX_HISTORY_WINDOW: Duration = Duration::from_secs(35 * 24 * 60 * 60);
@@ -371,6 +381,9 @@ pub struct FoldMeta {
     /// not written, so it has one encoding.
     #[serde(default, skip_serializing_if = "is_zero")]
     history_window_micros: u64,
+    /// This incarnation's fork ancestors, parent first, each with the last of its erasure notices applied here.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    ancestors: Vec<Ancestor>,
     #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
     fork_pins: Map<[u8; 16], PinnedRoot>,
     changed_catalog: Option<Basis>,
@@ -385,7 +398,7 @@ impl FoldMeta {
             lineage: None, store_history_floor: None, last_store_reading: None, store_writer_fences: Map::new(),
             definitions: Map::new(), custody: Map::new(), custody_transfers: Map::new(), inherited_custody: None,
             latest_custody_revocation: None, used_custody_placements: imbl::OrdSet::new(), scoped_holds: Map::new(),
-            attached: Map::new(), format_floor: 0, grants: Map::new(), history_window_micros: 0, fork_pins: Map::new(), changed_catalog: None,
+            attached: Map::new(), format_floor: 0, grants: Map::new(), history_window_micros: 0, ancestors: Vec::new(), fork_pins: Map::new(), changed_catalog: None,
             limits: FoldMetaLimits::default(),
         }
     }
@@ -408,6 +421,17 @@ impl FoldMeta {
     pub fn format_floor(&self) -> u32 { self.format_floor }
 
     pub fn history_window(&self) -> Duration { Duration::from_micros(self.history_window_micros) }
+
+    /// A fork child's ancestors: `parent`, whose erasure notices after the fork position `at` it has yet to apply, then
+    /// the parent's own ancestors with the notices the parent had applied by `at`, which the child's copy holds.
+    pub fn with_ancestors(mut self, parent: [u8; 16], at: u64, parent_meta: &FoldMeta) -> Self {
+        self.ancestors = std::iter::once(Ancestor { incarnation: parent, applied: at })
+            .chain(parent_meta.ancestors.iter().copied())
+            .collect();
+        self
+    }
+
+    pub fn ancestors(&self) -> &[Ancestor] { &self.ancestors }
 
     /// Raises the format floor to `version`; a floor never falls, so a lower `version` leaves it where it is.
     pub fn raise_format_floor(&self, version: u32) -> Self {
@@ -487,6 +511,11 @@ impl FoldMeta {
                     return Err(Anomaly::incorrect("rtdb.multi/history-window", "A database's history window is at most 35 days"));
                 }
                 self.history_window_micros = micros;
+            }
+            FoldMetaEffect::NoticeApplied { ancestor, position } => {
+                let entry = self.ancestors.iter_mut().find(|entry| entry.incarnation == ancestor)
+                    .ok_or_else(|| Anomaly::incorrect("rtdb.multi/notice-ancestor", "An erasure notice names no ancestor of this incarnation"))?;
+                entry.applied = entry.applied.max(position);
             }
             FoldMetaEffect::ForkPinned { child, pin } => self.pin_fork(child, pin)?,
             FoldMetaEffect::ForkReleased { child } => self.release_fork(&child),

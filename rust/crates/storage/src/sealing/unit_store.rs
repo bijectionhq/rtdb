@@ -21,9 +21,11 @@ use crate::{
     reclaim::ledger::StoreLedgerRevision,
 };
 
-/// Whether `key` names a unit rather than a control object (registry, ledgers, markers, unit keys).
+/// Whether `key` names a unit rather than a control object (registry, ledgers, markers, unit keys): a published
+/// object, a catalog page or an erasure notice.
 pub fn is_unit(key: &ObjectKey) -> bool {
-    key.as_str().starts_with("~objects/") || key.as_str().starts_with("catalog/")
+    let key = key.as_str();
+    key.starts_with("~objects/") || key.starts_with("catalog/") || key.starts_with("data/") && key.contains("/erasures/")
 }
 
 #[derive(Clone)]

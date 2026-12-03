@@ -607,6 +607,12 @@ impl Committed {
                 }
                 self.generation
             }
+            Record::NoticeApplied { ancestor, position } => {
+                if !self.rooted(lsn)? {
+                    self.transactions.fold_control(FoldMetaEffect::NoticeApplied { ancestor: ancestor.into_bytes(), position: *position })?;
+                }
+                self.generation
+            }
             Record::Commissioned | Record::Lease { .. } | Record::WriterRelease { .. } | Record::HoldingRelease { .. }
             | Record::DeploymentRetirement { .. } => {
                 return Err(invalid("The journal holds a record of a retired writer protocol"));

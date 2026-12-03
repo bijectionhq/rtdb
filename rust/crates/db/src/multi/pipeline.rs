@@ -1659,6 +1659,9 @@ fn control_effect(record: &Record) -> Option<FoldMetaEffect> {
         }),
         Record::ForkReleased { child } => Some(FoldMetaEffect::ForkReleased { child: child.into_bytes() }),
         Record::HistoryWindow { micros } => Some(FoldMetaEffect::SetHistoryWindow { micros: *micros }),
+        Record::NoticeApplied { ancestor, position } => Some(FoldMetaEffect::NoticeApplied {
+            ancestor: ancestor.into_bytes(), position: *position,
+        }),
         _ => None,
     }
 }

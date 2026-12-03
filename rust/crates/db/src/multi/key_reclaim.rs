@@ -25,7 +25,16 @@ pub struct ReclaimedKeys {
 }
 
 impl MultiDatabase {
+    /// One reclaim pass: applies the erasure notices of this incarnation's ancestors, then reclaims keys.
     pub async fn reclaim_keys(&mut self) -> Result<ReclaimedKeys> {
+        Box::pin(async move {
+            self.apply_erasure_notices().await?;
+            self.reclaim_generations().await
+        }).await
+    }
+
+    /// Destroys the custody groups and the retired generation that are due; a flush runs this after each cut.
+    pub(super) async fn reclaim_generations(&mut self) -> Result<ReclaimedKeys> {
         Box::pin(async move {
             let tenure = self.authority()?;
             let ledgers = Arc::clone(&self.options.ledgers);
@@ -64,16 +73,23 @@ impl MultiDatabase {
             // whatever still names it is made unreadable rather than postponing the destruction.
             if let Some(armed) = due {
                 let old = armed.retired_generation();
-                let namers = match skip_busy(self.require_retired_unnamed(armed).await)? {
-                    Some(()) => Vec::new(),
+                let mut namers = match skip_busy(self.require_retired_unnamed(armed).await)? {
+                    Some(()) => std::collections::BTreeSet::new(),
                     None => {
                         let mut namers = crate::domain::generation_namers(self.store.as_ref()).await?
                             .remove(&old).unwrap_or_default();
                         // A child whose basis is only pinned has no registered root of its own yet.
                         namers.extend(self.state().transactions.head().meta.fork_pins().map(|(child, _)| uuid::Uuid::from_bytes(child)));
-                        namers.into_iter().collect()
+                        namers
                     }
                 };
+                // A descendant that has not applied every notice keeps copies of the rows they erase, and once the
+                // generation sealing the notices goes, it never will.
+                if let Some(newest) = self.newest_erasure_notice().await? {
+                    let cache = super::page_cache(self.options.cache_bytes, &self.options.memory);
+                    namers.extend(crate::domain::notice_laggards(&self.store, cache, self.options.database, newest).await?);
+                }
+                let namers: Vec<uuid::Uuid> = namers.into_iter().collect();
                 if let Some(signed) = skip_busy(self.condemn_anchored(tenure, &ledgers.domain, old, producer, now, &sign).await)?.flatten() {
                     self.force_destroy_retired_generation(&signed.grant).await?;
                     ledgers.domain.settle(&signed.grant).await?;

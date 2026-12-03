@@ -27,6 +27,7 @@ use crate::{
 mod flush;
 mod funded;
 mod key_reclaim;
+mod notices;
 pub(crate) mod fork;
 pub(crate) mod hold;
 mod pipeline;
@@ -195,6 +196,8 @@ pub struct MultiOptions {
     pub ledgers: Arc<crate::domain::Ledgers>,
     /// The domain's units, which a writer seals through `sealing`.
     pub units: rtdb_storage::sealing::unit_store::UnitStore,
+    /// The storage domain, whose objects the database's erasure notices are named under.
+    pub domain: String,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -529,8 +532,14 @@ impl MultiDatabase {
             self.writer.as_mut().ok_or_else(no_writer)?.pipeline = pipeline;
             return Err(error);
         }
+        let erased = if request.uses_erasure() { erased_rows(&write)? } else { Vec::new() };
         let original = write.at;
         let (upper, receipts) = self.commit_one(tenure, write).await?;
+        // Before the rotation that `complete_erase_receipt` runs starts the erasure deadline.
+        if !erased.is_empty() {
+            let position = self.state().coordinates.position(original)?;
+            self.write_erasure_notice(position, erased).await?;
+        }
         if request.window.before.is_none() {
             let receipt = receipt_for(receipts, self.state().coordinates.position(original)?, &request.key)?;
             return self.complete_erase_receipt(receipt, scope).await;
@@ -1115,6 +1124,20 @@ fn no_writer() -> Anomaly {
 
 fn follower_unavailable() -> Anomaly {
     Anomaly::new(AnomalyCategory::Unavailable, "rtdb/follower-unavailable", "An exclusive local Multi follower is required")
+}
+
+/// The rows `write`'s transaction erases.
+fn erased_rows(write: &Append) -> Result<Vec<(rtdb_types::TableRef, rtdb_types::EntityId)>> {
+    let Record::Tx { payload, .. } = &write.entry.record else {
+        return Err(missing_receipt());
+    };
+    let TransactionRecord::Tx(tx) = TransactionRecord::decode(payload)? else {
+        return Err(missing_receipt());
+    };
+    Ok(tx.effects().iter().filter_map(|effect| match effect {
+        rtdb_tx::transact::Effect::Erase { table, id } => Some((table.clone(), id.clone())),
+        _ => None,
+    }).collect())
 }
 
 fn write_erases(write: &Append) -> Result<bool> {

@@ -269,6 +269,11 @@ pub enum Record {
     HistoryWindow {
         micros: u64,
     },
+    /// The erase that applies the erasure notice `ancestor` wrote at `position` precedes this record.
+    NoticeApplied {
+        ancestor: uuid::Uuid,
+        position: u64,
+    },
 }
 
 /// A promise to keep journal positions from `from` on.

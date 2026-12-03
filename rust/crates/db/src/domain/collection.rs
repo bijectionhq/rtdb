@@ -186,6 +186,24 @@ pub(crate) async fn generation_namers(store: &dyn ObjectStore) -> Result<BTreeMa
     Ok(namers)
 }
 
+/// The incarnations whose newest registered root records `ancestor` among its fork ancestors with fewer of its erasure
+/// notices applied than through `through`.
+pub(crate) async fn notice_laggards(
+    store: &Arc<dyn ObjectStore>, cache: Arc<rtdb_index::catalog::PageCache>, ancestor: Uuid, through: u64,
+) -> Result<BTreeSet<Uuid>> {
+    let mut laggards = BTreeSet::new();
+    for (inc, registry) in registries(store.as_ref()).await? {
+        let Some((at, digest, _)) = registry.live.iter().max_by_key(|(at, _, _)| *at) else { continue };
+        let catalog = BoundedCatalog::install(root_ref(inc, *at, *digest), store, Arc::clone(&cache)).await?;
+        let lags = catalog.fold_meta()?.is_some_and(|meta| meta.ancestors().iter()
+            .any(|entry| entry.incarnation == *ancestor.as_bytes() && entry.applied < through));
+        if lags {
+            laggards.insert(inc);
+        }
+    }
+    Ok(laggards)
+}
+
 async fn registries(store: &dyn ObjectStore) -> Result<Vec<(Uuid, Registry)>> {
     let mut registries = Vec::new();
     for object in store.list(Some(&ObjectKey::new(ROOTS)?)).await? {
