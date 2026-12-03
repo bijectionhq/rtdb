@@ -2037,7 +2037,7 @@ A drain policy collects once it observes a sound confirmation that the last outs
 Two controls reject advancing the timed bound and accepting an unconfirmed drain.
 These are theorems about the observation contract and its premises.
 Provider duration and drain evidence still need to be established for each production collector.
-The command records and diagnostics are in `/private/tmp/rtdb-formal.QMjPSJsX/lean-reader-reclamation-minimality-nknjb4oi/`. link:../lean/ReaderReclamationMinimality.lean[Reclamation proof and acceptance programs]
+The command records and diagnostics are in `/private/tmp/rtdb-formal.QMjPSJsX/lean-reader-reclamation-minimality-nknjb4oi/`. link:https://github.com/bijectionhq/rtdb/blob/cb30c3fc7b83b1a40391d87379294a09bfdfb7a2/verification/lean/ReaderReclamationMinimality.lean[Reclamation proof and acceptance programs]
 
 === Integrated verifier and simulation reruns
 

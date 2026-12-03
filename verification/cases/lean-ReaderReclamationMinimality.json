@@ -2,10 +2,10 @@
   "defaults": {
     "tool": "lean",
     "args": [
-      "verification/lean/ReaderReclamationMinimality.lean"
+      "verification/rtdb/RTDB/Reclaim/Minimality.lean"
     ],
     "files": [
-      "verification/lean/ReaderReclamationMinimality.lean"
+      "verification/rtdb/RTDB/Reclaim/Minimality.lean"
     ]
   },
   "cases": [
@@ -26,7 +26,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/ReaderReclamationMinimality.lean",
+          "file": "verification/rtdb/RTDB/Reclaim/Minimality.lean",
           "find": "| [time] => decide (limit ≤ time)",
           "replace": "| [time] => decide (limit ≤ time + 1)"
         }
@@ -42,7 +42,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/ReaderReclamationMinimality.lean",
+          "file": "verification/rtdb/RTDB/Reclaim/Minimality.lean",
           "find": "| [result] => result.drained",
           "replace": "| [_] => true"
         }
