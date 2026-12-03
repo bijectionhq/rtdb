@@ -17,7 +17,7 @@ pub use admin::AdminOptions;
 
 pub const ADMIN_HELP: &str = "Usage: rtdb admin create NAME [--incarnation UUID]\n       rtdb admin delete NAME\n\nUse --endpoint URL and --authorization-file PATH, or set RTDB_ADMIN_ENDPOINT and RTDB_ADMIN_AUTHORIZATION_FILE.\n";
 
-pub const HELP: &str = "RTDB\n\nUsage: rtdb --build-info\n       rtdb dev [--data PATH] [--port PORT] [--flight-sql-port PORT] [--memory-limit BYTES]\n       rtdb dev --multi --multi-journal FILE [--data PATH] [--flight-sql-port PORT] [--memory-limit BYTES]\n       rtdb dev --multi --multi-journal FILE --data PATH --multi-tls-dir DIR --incarnation UUID [--multi-authn FILE] [--multi-receiver-clock FILE] [--clock-offset-file FILE] [--custody-provider-config FILE] [--flight-sql-port PORT]\n       rtdb initialize-standalone --state STAGE --name NAME --id UUID [--memory-limit BYTES]\n       rtdb standalone --state PATH --name NAME --id UUID --certificate PEM --private-key PEM\n                       --password-file FILE --ready-file FILE --parent-stdin [--custody-provider-config FILE] [--memory-limit BYTES]\n       rtdb admin --help\n       rtdb node --multi (-f FILE | --config-env NAME) [--native-follower FILE] [--memory-limit BYTES]\n       rtdb [node|ingest|playground|compactor] [-f FILE] [--memory-limit BYTES]\n       rtdb [export-snapshot|reset-compactor] DATABASE [-f FILE] [--dry-run] [--memory-limit BYTES]\n       rtdb reset-compactor DATABASE --retained-base PATH [-f FILE] [--dry-run]\n       rtdb repair-checkpoint STORAGE REPLICA_LOG OUTPUT_PARENT BASE@SHA256 THROUGH@SHA256 [--base-storage PATH] [--checkpoint-key-vault PATH] [--memory-limit BYTES]\n       rtdb repair-checkpoint STORAGE REPLICA_LOG OUTPUT_PARENT THROUGH@SHA256 --retained-base --base-storage PATH [--checkpoint-key-vault PATH] [--memory-limit BYTES]\n       rtdb retain-repair-base STORAGE REPLICA_LOG EXPORTED_STORAGE BASE@SHA256 [--reclaim-receipts] [--memory-limit BYTES]\n       rtdb hash-password [--argon2id|--bcrypt] [PASSWORD]\n\nNode defaults to xtdb.yaml, xtdb.yml or xtdb.edn in the working directory.\nIngest configuration uses YAML.\nDev stores data in .rtdb by default and binds to loopback.\nPlayground accepts --port PORT and --flight-sql-port PORT.\nStartup accepts -Djava.util.Arrays.useLegacyMergeSort=true before or after the command.\nPasswords may be read from standard input.\nFile inspection: read-arrow-file, read-arrow-stream-file, read-hash-trie-file,\n                 read-table-block-file, read-block-file PATH [--memory-limit BYTES].\nInspection output is typed JSON.\nMemory defaults to RTDB_MEMORY_LIMIT_BYTES, else half the available physical or cgroup memory. If both are unknown, it defaults to 1073741824 bytes.\n";
+pub const HELP: &str = "RTDB\n\nUsage: rtdb --build-info\n       rtdb dev [--data PATH] [--port PORT] [--flight-sql-port PORT] [--memory-limit BYTES]\n       rtdb dev --multi --multi-journal FILE [--data PATH] [--flight-sql-port PORT] [--memory-limit BYTES]\n       rtdb dev --multi --multi-journal FILE --data PATH --multi-tls-dir DIR --incarnation UUID [--multi-authn FILE] [--multi-receiver-clock FILE] [--clock-offset-file FILE] [--custody-provider-config FILE] [--flight-sql-port PORT]\n       rtdb initialize-standalone --state STAGE --name NAME --id UUID [--memory-limit BYTES]\n       rtdb standalone --state PATH --name NAME --id UUID --certificate PEM --private-key PEM\n                       --password-file FILE --ready-file FILE --parent-stdin [--custody-provider-config FILE] [--memory-limit BYTES]\n       rtdb admin --help\n       rtdb node --multi (-f FILE | --config-env NAME) [--native-follower FILE] [--memory-limit BYTES]\n       rtdb [node|ingest|playground|compactor] [-f FILE] [--memory-limit BYTES]\n       rtdb hash-password [--argon2id|--bcrypt] [PASSWORD]\n\nNode defaults to xtdb.yaml, xtdb.yml or xtdb.edn in the working directory.\nIngest configuration uses YAML.\nDev stores data in .rtdb by default and binds to loopback.\nPlayground accepts --port PORT and --flight-sql-port PORT.\nStartup accepts -Djava.util.Arrays.useLegacyMergeSort=true before or after the command.\nPasswords may be read from standard input.\nFile inspection: read-arrow-file, read-arrow-stream-file, read-hash-trie-file,\n                 read-table-block-file, read-block-file PATH [--memory-limit BYTES].\nInspection output is typed JSON.\nMemory defaults to RTDB_MEMORY_LIMIT_BYTES, else half the available physical or cgroup memory. If both are unknown, it defaults to 1073741824 bytes.\n";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NodeMode { Node, Ingest, Playground, Compactor }
@@ -46,14 +46,13 @@ pub struct MultiDevTls {
 }
 
 #[derive(Clone, Debug)]
-pub enum Command { Help, Version, BuildInfo, Start(StartOptions), StartMulti { options: StartOptions, config_env: Option<String>, native_follower: Option<PathBuf> }, Dev(DevOptions), Inspect { kind: crate::inspect::FileKind, path: PathBuf, allocation_limit_bytes: usize }, SnapshotExport { options: StartOptions, database: String, dry_run: bool }, CompactorReset { options: StartOptions, database: String, dry_run: bool, retained_base: Option<PathBuf> }, RepairCheckpoint { request: rtdb_node::LocalRepair, memory_bytes: usize, checkpoint_key_vault: Option<PathBuf> },
+pub enum Command { Help, Version, BuildInfo, Start(StartOptions), StartMulti { options: StartOptions, config_env: Option<String>, native_follower: Option<PathBuf> }, Dev(DevOptions), Inspect { kind: crate::inspect::FileKind, path: PathBuf, allocation_limit_bytes: usize },
     InitializeStandalone { target: crate::standalone::Target, allocation_limit_bytes: usize },
     Standalone { launch: crate::standalone::Launch, allocation_limit_bytes: usize },
     AdminHelp,
     #[cfg(feature = "multi")]
     Admin(AdminOptions),
-    RepairRetainedCheckpoint { request: rtdb_node::RetainedLocalRepair, memory_bytes: usize, checkpoint_key_vault: Option<PathBuf> },
-    RetainRepairBase { request: rtdb_node::RetainRepairBase, memory_bytes: usize, reclaim_receipts: bool }, HashPassword { bcrypt: bool, password: Option<Secret> } }
+    HashPassword { bcrypt: bool, password: Option<Secret> } }
 
 pub fn parse(arguments: impl IntoIterator<Item = String>, environment: &impl Fn(&str) -> Option<String>) -> Result<Command> {
     let mut arguments = arguments.into_iter().peekable();
@@ -84,60 +83,6 @@ pub fn parse(arguments: impl IntoIterator<Item = String>, environment: &impl Fn(
         if matches!(arguments.peek().map(String::as_str), Some("-h" | "--help")) { return Ok(Command::Help); }
         return standalone(initialize, arguments, environment);
     }
-    if matches!(arguments.peek().map(String::as_str), Some("repair-checkpoint" | "retain-repair-base")) {
-        let command = arguments.next().expect("peeked repair command");
-        let retaining = command == "retain-repair-base";
-        if matches!(arguments.peek().map(String::as_str), Some("-h" | "--help")) { return Ok(Command::Help); }
-        let mut positional = Vec::new();
-        let mut base_storage = None;
-        let mut checkpoint_key_vault = None;
-        let mut retained_base = false;
-        let mut reclaim_receipts = false;
-        let mut memory_bytes = memory_limit(environment)?;
-        while let Some(argument) = arguments.next() {
-            if argument == "--memory-limit" {
-                memory_bytes = bytes(&arguments.next().ok_or_else(|| invalid("--memory-limit requires bytes"))?)?;
-            } else if argument == "--reclaim-receipts" && retaining {
-                reclaim_receipts = true;
-            } else if argument == "--retained-base" && !retaining {
-                retained_base = true;
-            } else if argument == "--base-storage" && !retaining {
-                base_storage = Some(PathBuf::from(arguments.next().ok_or_else(|| invalid("--base-storage requires a path"))?));
-            } else if argument == "--checkpoint-key-vault" && !retaining {
-                checkpoint_key_vault = Some(PathBuf::from(arguments.next().ok_or_else(|| invalid("--checkpoint-key-vault requires a path"))?));
-            } else if argument.starts_with('-') {
-                return Err(invalid(format!("Unknown repair option '{argument}'")));
-            } else {
-                positional.push(argument);
-            }
-        }
-        if retaining {
-            let [source, replica, exported, base]: [String; 4] = positional.try_into()
-                .map_err(|_| invalid("retain-repair-base requires storage, a replica log, an exported store, and one checkpoint receipt"))?;
-            let request = rtdb_node::RetainRepairBase {
-                source_storage: source.into(), replica_log: replica.into(), base_storage: exported.into(), base: repair_checkpoint(&base)?,
-                classic_key_vault: environment("RTDB_CLASSIC_KEY_VAULT").map(PathBuf::from),
-            };
-            return Ok(Command::RetainRepairBase { request, memory_bytes, reclaim_receipts });
-        }
-        if retained_base {
-            let [source, replica, output, through]: [String; 4] = positional.try_into()
-                .map_err(|_| invalid("Repair from the retained base requires storage, a replica log, an output parent, and one target receipt"))?;
-            let request = rtdb_node::RetainedLocalRepair {
-                source_storage: source.into(), replica_log: replica.into(), output_parent: output.into(),
-                base_storage: base_storage.ok_or_else(|| invalid("--retained-base requires --base-storage"))?,
-                through: repair_checkpoint(&through)?,
-            };
-            return Ok(Command::RepairRetainedCheckpoint { request, memory_bytes, checkpoint_key_vault });
-        }
-        let [source, replica, output, base, through]: [String; 5] = positional.try_into()
-            .map_err(|_| invalid("repair-checkpoint requires storage, a replica log, an output parent, and two checkpoint receipts"))?;
-        let request = rtdb_node::LocalRepair {
-            source_storage: source.into(), base_storage, replica_log: replica.into(), output_parent: output.into(),
-            base: repair_checkpoint(&base)?, through: repair_checkpoint(&through)?,
-        };
-        return Ok(Command::RepairCheckpoint { request, memory_bytes, checkpoint_key_vault });
-    }
     let inspection = match arguments.peek().map(String::as_str) {
         Some("read-arrow-file") => Some(crate::inspect::FileKind::ArrowFile),
         Some("read-arrow-stream-file") => Some(crate::inspect::FileKind::ArrowStream),
@@ -160,31 +105,6 @@ pub fn parse(arguments: impl IntoIterator<Item = String>, environment: &impl Fn(
         }
         let path = path.ok_or_else(|| invalid("File inspection requires a path"))?;
         return Ok(Command::Inspect { kind, path, allocation_limit_bytes });
-    }
-    if arguments.peek().is_some_and(|argument| matches!(argument.as_str(), "export-snapshot" | "reset-compactor")) {
-        let command = arguments.next().expect("matched maintenance command");
-        let mut options = StartOptions { mode: NodeMode::Node, file: None, allocation_limit_bytes: memory_limit(environment)?, pgwire_port: 5432, flight_sql_port: 3000, object_sort };
-        let mut database = None;
-        let mut dry_run = false;
-        let mut retained_base = None;
-        while let Some(argument) = arguments.next() {
-            match argument.as_str() {
-                "-h" | "--help" => return Ok(Command::Help),
-                "-f" | "--file" => options.file = Some(PathBuf::from(arguments.next().ok_or_else(|| invalid("--file requires a path"))?)),
-                "--memory-limit" => options.allocation_limit_bytes = bytes(&arguments.next().ok_or_else(|| invalid("--memory-limit requires bytes"))?)?,
-                "--dry-run" => dry_run = true,
-                "--retained-base" if command == "reset-compactor" && retained_base.is_none() => {
-                    let path = arguments.next().filter(|path| !path.starts_with('-'))
-                        .ok_or_else(|| invalid("--retained-base requires the detached export path"))?;
-                    retained_base = Some(PathBuf::from(path));
-                }
-                name if name.starts_with("-D") => options.object_sort = crate::config::properties::command_property(name)?,
-                name if !name.starts_with('-') && database.is_none() => database = Some(argument),
-                _ => return Err(invalid(format!("{command} received an unknown or repeated option"))),
-            }
-        }
-        let database = database.ok_or_else(|| invalid(format!("{command} requires a database name")))?;
-        return Ok(if command == "export-snapshot" { Command::SnapshotExport { options, database, dry_run } } else { Command::CompactorReset { options, database, dry_run, retained_base } });
     }
     if arguments.peek().is_some_and(|argument| argument == "hash-password") {
         arguments.next();
@@ -638,19 +558,6 @@ fn read_private_multi_input(path: &Path, limit: usize) -> Result<Vec<u8>> {
         return Err(invalid(format!("Multi development input {} exceeds its size limit", path.display())));
     }
     Ok(bytes)
-}
-
-fn repair_checkpoint(value: &str) -> Result<rtdb_node::RepairCheckpoint> {
-    let (index, sha256) = value.split_once('@').ok_or_else(|| invalid("A repair checkpoint has the form BLOCK@SHA256"))?;
-    let block = index.parse::<i64>().ok().filter(|index| *index >= 0).ok_or_else(|| invalid("Checkpoint block must be nonnegative"))?;
-    if sha256.len() != 64 || !sha256.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-        return Err(invalid("Checkpoint SHA-256 must have 64 hexadecimal digits"));
-    }
-    let mut digest = [0; 32];
-    for (offset, byte) in digest.iter_mut().enumerate() {
-        *byte = u8::from_str_radix(&sha256[2 * offset..2 * offset + 2], 16).map_err(|_| invalid("Invalid checkpoint SHA-256"))?;
-    }
-    Ok(rtdb_node::RepairCheckpoint { block: rtdb_types::BlockIndex(block), sha256: digest })
 }
 
 impl StartOptions {

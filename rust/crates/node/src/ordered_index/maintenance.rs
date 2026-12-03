@@ -14,7 +14,6 @@ use rtdb_maintenance::{
     CycleWorker, SnapshotSource,
     input::read_page,
 };
-use rtdb_replication::{PartitionLogs, RetainedTableReplay};
 use rtdb_storage::{HeldView, IoRegion, ObjectKey, ObjectStore, ReadReservation, cache::BufferPool};
 use rtdb_types::{Anomaly, AnomalyCategory, BlockIndex, EventHeader, Iid, PhysicalObjectVersion, Result, TableRef, Timestamp, WorldShadow};
 use rtdb_types::AnomalyKind;
@@ -33,7 +32,6 @@ pub(crate) struct OrderedIndexMaintenance {
     memory: Arc<MemoryBudget>,
     clock: Arc<dyn crate::Clock>,
     snapshots: Arc<dyn SnapshotSource>,
-    logs: Arc<PartitionLogs>,
 }
 
 impl OrderedIndexMaintenance {
@@ -43,7 +41,6 @@ impl OrderedIndexMaintenance {
         memory: Arc<MemoryBudget>,
         clock: Arc<dyn crate::Clock>,
         snapshots: Arc<dyn SnapshotSource>,
-        logs: Arc<PartitionLogs>,
     ) -> Self {
         Self {
             database,
@@ -51,7 +48,6 @@ impl OrderedIndexMaintenance {
             memory,
             clock,
             snapshots,
-            logs,
         }
     }
 
@@ -101,13 +97,7 @@ impl OrderedIndexMaintenance {
         directory: &ObjectKey,
         cancellation: &CancellationToken,
     ) -> Result<()> {
-        let result = self.refresh_from_files(snapshot, definition, directory, cancellation).await;
-        match result {
-            Err(error) if error.code == "rtdb.ordered-index/missing-source" => {
-                self.refresh_from_journal(snapshot, definition, directory, cancellation).await?.ok_or(error)
-            }
-            result => result,
-        }
+        self.refresh_from_files(snapshot, definition, directory, cancellation).await
     }
 
     async fn refresh_from_files(
@@ -176,47 +166,6 @@ impl OrderedIndexMaintenance {
         let checkpoint =
             checkpoint::publish(&tree, through, expected, roots.archived, cancellation).await?;
         checkpoint.collect(&tree, cancellation).await
-    }
-
-    async fn refresh_from_journal(
-        &self,
-        snapshot: &Snapshot,
-        definition: &Definition,
-        directory: &ObjectKey,
-        cancellation: &CancellationToken,
-    ) -> Result<Option<()>> {
-        let Some(target) = snapshot.table_catalog().block() else { return Ok(None); };
-        let Some(mut replay) = RetainedTableReplay::open(&self.logs, target, &definition.table).await? else { return Ok(None); };
-        let through = source_frontier(snapshot, &definition.table);
-        let expected = source_rows(snapshot, &definition.table);
-        let sources = source_files(snapshot, &definition.table, -1, through)?;
-        let mut cuts = ErasureCuts::default();
-        let mut coverage = ReplayCoverage::new(&sources);
-        while let Some((block, rows)) = replay.next_block(cancellation, |block, batch| {
-            cuts.record(block.0, batch, &self.memory, cancellation)
-        }).await? {
-            coverage.observe(block.0, rows)?;
-        }
-        coverage.finish(expected)?;
-
-        let tree = Tree::new(&self.storage, directory, &self.memory, cuts.scope).await?;
-        checkpoint::request_collection(&tree, through).await?;
-        let mut replay = RetainedTableReplay::open(&self.logs, target, &definition.table).await?.ok_or_else(incomplete_source)?;
-        let mut coverage = ReplayCoverage::new(&sources);
-        let mut roots = RevisionRoots::default();
-        let mut changes = Changes::default();
-        while let Some((block, rows)) = replay.next_block(cancellation, |_, batch| {
-            changes.add_batch(batch, 0, &definition.columns, &tree.memory, cancellation, KeyLayout::for_table(&definition.table),
-                |header, address| cuts.retains(header, address))
-        }).await? {
-            if coverage.observe(block.0, rows)? {
-                apply_block(&tree, block.0, &mut roots, std::mem::take(&mut changes), cancellation).await?;
-            }
-        }
-        coverage.finish(expected)?;
-        let checkpoint = checkpoint::publish(&tree, through, expected, roots.archived, cancellation).await?;
-        checkpoint.collect(&tree, cancellation).await?;
-        Ok(Some(()))
     }
 }
 

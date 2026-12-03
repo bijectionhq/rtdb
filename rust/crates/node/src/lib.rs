@@ -37,7 +37,6 @@ mod multi_serving;
 #[cfg(feature = "multi")]
 pub use multi_serving::{FollowerStoreDelivery, ManagedCheckpointRead, MultiFollower, MultiFollowerProgress, MultiServing, MultiWriteAdmission, MultiWriteRoute, WriterWorkGate};
 pub use rtdb_tx::{ArchivedWorldConstraints, AssertionFenceClaim, AssertionFenceWorldWinner, HostedControlWrite, WorldConstraintArchive};
-pub use rtdb_replication::{LocalRepair, RepairCheckpoint, RepairedStore, RetainRepairBase, RetainedLocalRepair};
 pub use node::{DurableRange, FundedMutationClock, MAX_DURABLE_RANGE_BYTES, MAX_FUNDED_MUTATION_CLOCK_TOKEN_BYTES};
 pub use node::{OwnedStorageUsage, ExpiryCandidate, ExpiryCandidatePage, OwnedIdentityArrowPage, OwnedIdentityPage, OwnedIdentityPageOutput, OwnedReplayWorld, OwnedValidHistory, OwnedVersion, OwnedVersionOrder, OwnedVersionPage, OwnedVersionRequest};
 pub use node::{TypedExpiryCandidate, TypedExpiryCandidatePage};
@@ -62,8 +61,6 @@ mod control;
 mod inspection;
 mod inspection_render;
 pub use control::{ControlExecutionOptions, ControlFrontend, ControlResult, control_schema, transaction_settings};
-mod operations;
-pub use operations::{CompactorReset, SnapshotExport};
 
 /// The stack each runtime worker gets: a query's operators and expressions nest with the depth of the statement,
 /// and stack overflow aborts the process rather than failing the query. It is reserved, not committed, up front.

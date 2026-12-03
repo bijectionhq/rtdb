@@ -186,11 +186,6 @@ Prometheus, OTLP tracing and configured Azure Monitor or CloudWatch publishers s
 CloudWatch requires the corresponding binary feature.
 Exporter compatibility, transport allocations and shutdown budgets remain unmeasured.
 
-`export-snapshot DATABASE` captures the selected block's recoverable files and copies them within the configured storage root.
-`reset-compactor DATABASE` requires an exclusive maintenance window with other nodes, clients and upstream writers stopped.
-It publishes and adopts a replacement catalog before deleting compacted files.
-Both commands have `--dry-run` modes, described in link:../../rust/crates/server/README.adoc[the operational command reference].
-
 `compactor` follows replica progress and publishes compaction results for a separate writer to apply.
 Concurrent deployment requires a source-log provider supporting multiple writers; the local log keeps its exclusive writer lock.
 The local artifact inspection commands decode Arrow, hash-trie, table-block and block-catalog files without starting a node.

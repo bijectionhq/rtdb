@@ -594,7 +594,7 @@ impl DatabaseFactory {
                 match &configuration.external_source { Some(source) => Some(self.external_factory(source)?.open(source, &name, Arc::clone(&io)).await?), None => None }
             } else { None };
             let ordered_worker = (!read_only && !sealed_local_erasure && self.options.replication.enabled && self.options.replication.may_lead).then(|| Arc::new(OrderedIndexMaintenance::new(
-                name.clone(), Arc::clone(&storage), Arc::clone(&self.memory), Arc::clone(&self.clock), Arc::clone(&snapshots), Arc::clone(&logs),
+                name.clone(), Arc::clone(&storage), Arc::clone(&self.memory), Arc::clone(&self.clock), Arc::clone(&snapshots),
             )));
             let ordered_cycle = ordered_worker.as_ref().map(|_| watch::channel(None).0);
             let mut maintenance_options = self.options.clone();

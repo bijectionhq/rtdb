@@ -272,20 +272,6 @@ impl Node {
     }
     pub fn execution_observer(&self) -> Option<Arc<dyn rtdb_plan::ExecutionObserver>> { self.factory.execution_observer.clone() }
     pub fn tracer(&self) -> Option<Arc<dyn rtdb_plan::Tracer>> { self.factory.tracer.clone() }
-    pub(crate) fn require_offline_export(&self) -> Result<()> {
-        self.ensure_open()?;
-        if self.factory.options.replication.enabled || self.factory.options.compaction_threads > 0 {
-            return Err(Anomaly::incorrect("rtdb.export/active-node", "Snapshot export requires indexing and compaction to be disabled"));
-        }
-        Ok(())
-    }
-    pub(crate) fn require_compactor_reset(&self) -> Result<()> {
-        self.ensure_open()?;
-        if !self.factory.options.replication.enabled || self.factory.options.compaction_threads > 0 || self.factory.options.automatic_gc {
-            return Err(Anomaly::incorrect("rtdb.compactor-reset/active-maintenance", "Compactor reset requires indexing enabled, zero compactor threads and automatic GC disabled"));
-        }
-        Ok(())
-    }
     /// Opens persisted catalogs and returns their unstarted owner.
     /// Run the driver once, then request shutdown and await it before releasing the node's resources.
     pub async fn open(options: NodeOptions, services: NodeServices) -> Result<(Self, NodeDriver)> {
@@ -766,34 +752,6 @@ impl Node {
         context.with_accelerators(Arc::clone(&self.factory.accelerators))
             .with_read_options(&basis.snapshot, basis.snapshot_time, basis.current_time)
             .map(|context| context.with_query_cpu(query_cpu))
-    }
-
-    /// Reads every local erase marker from the exact protected snapshot.
-    pub async fn sql_erasure_source(
-        &self, database: &Database, cut: CatalogCut, checkpoint: Option<rtdb_replication::PublishedCheckpoint>,
-        cancellation: &CancellationToken,
-    ) -> Result<rtdb_replication::SqlErasureSource> {
-        database.object_store().require_erasure_catalog(Some(cut)).await?;
-        let replay = cancellation.run_until_cancelled(
-            rtdb_replication::SnapshotReplay::protect(&database.logs, cut, checkpoint),
-        ).await.ok_or_else(cancelled)??;
-        let owner = replay.provider().ok_or_else(crate::sql_snapshots::unretained)?;
-        let custody = replay.custody().ok_or_else(crate::sql_snapshots::unretained)?;
-        rtdb_storage::IoRegion::retaining(custody, async {
-            database.object_store().require_erasure_catalog(Some(cut)).await?;
-            let store = database.object_store().open_log_snapshot(owner).await?;
-            let storage = Arc::new(BufferPool::with_budget(Arc::clone(&store), Arc::clone(database.storage.budget())));
-            let blocks = rtdb_replication::BlockStore::new(Arc::clone(&store),
-                Arc::clone(&storage), Arc::clone(self.memory()), self.factory.options.file_size_target)?;
-            let mut recovered = match checkpoint {
-                Some(checkpoint) => cancellation.run_until_cancelled(blocks.recover(self.factory.options.trie,
-                    database.logs.source_floor()?, self.now(), rtdb_replication::BlockDiscovery::AtPublished(checkpoint)))
-                    .await.ok_or_else(cancelled)??,
-                None => blocks.empty_snapshot_base(self.factory.options.trie, database.logs.source_floor()?, self.now())?,
-            };
-            let replay = replay.with_serving(database.native_serving_authority.clone(), storage);
-            recovered.replay_sql_erasure(&database.logs, replay, &blocks, cancellation).await
-        }).await
     }
 
     pub(crate) async fn catalog_read_lease(&self, database: &Database) -> Result<Option<Arc<rtdb_storage::ReadLease>>> {

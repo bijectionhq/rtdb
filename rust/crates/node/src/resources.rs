@@ -72,8 +72,6 @@ pub struct DatabaseStorage {
     pub store: Arc<dyn ObjectStore>,
     /// An installed ordered journal serves this storage; original custody release is refused on it.
     pub installed_journal: bool,
-    /// How recovery finds the latest block: listing, unless the provider knows where to start.
-    pub blocks: rtdb_replication::BlockDiscovery,
     pub checkpoint_metadata: Option<Arc<dyn Send + Sync>>,
     pub fragment_storage: Option<Arc<str>>,
     pub storage_epoch: StorageEpoch,
@@ -99,7 +97,6 @@ pub struct OpenedRecoveryStore {
     pub store: Arc<dyn ObjectStore>,
     /// An installed ordered journal serves this storage; original custody release is refused on it.
     pub installed_journal: bool,
-    pub blocks: rtdb_replication::BlockDiscovery,
     /// Held through disk-cache and provider I/O for checkpoint discovery and load.
     pub checkpoint_metadata: Option<Arc<dyn Send + Sync>>,
     /// Identity of the actual opened storage for delegated scans.
@@ -117,8 +114,7 @@ pub trait RemoteStorageFactory: Send + Sync {
     /// Opens the store and chooses checkpoint discovery under the provider's admission rules.
     async fn open_for_recovery(&self, configuration: &Any, storage_root: &ObjectKey, io: Arc<IoRegion>) -> Result<OpenedRecoveryStore> {
         let store = self.open(configuration, storage_root, io).await?;
-        let blocks = self.block_discovery(configuration).await?;
-        Ok(OpenedRecoveryStore { store, installed_journal: false, blocks, checkpoint_metadata: None, fragment_storage: None, publication_sealing: None })
+        Ok(OpenedRecoveryStore { store, installed_journal: false, checkpoint_metadata: None, fragment_storage: None, publication_sealing: None })
     }
     /// These provider configurations use the Classic installation's key authority.
     fn uses_classic_custody(&self) -> bool { false }
@@ -135,8 +131,6 @@ pub trait RemoteStorageFactory: Send + Sync {
     fn cache_identity<'a>(&self, configuration: &'a Any) -> Result<Cow<'a, [u8]>> {
         Ok(Cow::Borrowed(&configuration.value))
     }
-    /// How recovery should find the store's latest block; a provider that tracks it spares recovery a listing.
-    async fn block_discovery(&self, _configuration: &Any) -> Result<rtdb_replication::BlockDiscovery> { Ok(rtdb_replication::BlockDiscovery::List) }
 }
 
 #[cfg(feature = "multi")]
@@ -499,7 +493,6 @@ impl ResourceFactory for NativeResources {
             let storage_epoch = StorageEpoch(epoch);
             let root = ObjectKey::new(StorageRoot::new(CURRENT_STORAGE_VERSION, storage_epoch)?.key())?;
             let allow_enrollment = configuration.mode.unwrap_or(0) != 1;
-            let mut blocks = rtdb_replication::BlockDiscovery::List;
             let mut checkpoint_metadata = None;
             let mut fragment_storage = None;
             let mut installed_journal = false;
@@ -559,7 +552,6 @@ impl ResourceFactory for NativeResources {
                         }
                         _ => None,
                     };
-                    blocks = opened.blocks;
                     installed_journal = opened.installed_journal;
                     checkpoint_metadata = opened.checkpoint_metadata;
                     fragment_storage = opened.fragment_storage;
@@ -577,7 +569,7 @@ impl ResourceFactory for NativeResources {
                     }
                 }
             };
-            Ok(DatabaseStorage { store, installed_journal, blocks, checkpoint_metadata, fragment_storage, storage_epoch, storage_version: CURRENT_STORAGE_VERSION, io: Arc::clone(&io) })
+            Ok(DatabaseStorage { store, installed_journal, checkpoint_metadata, fragment_storage, storage_epoch, storage_version: CURRENT_STORAGE_VERSION, io: Arc::clone(&io) })
         }.await;
         if opened.is_err() { io.close_and_wait().await; }
         opened
