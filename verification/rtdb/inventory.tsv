@@ -53,11 +53,11 @@ rust/crates/db/src/journal/replay_order.rs	hosted_ordinary_replay_pages	verus	re
 rust/crates/db/src/journal/replay_order.rs	hosted_ordinary_replay_prefix	verus	retire	eg-multi-holder	composes the retired record-opening and held-index-apply laws; commissioning removed at cb96929919; last baseline at 39f21b7cd5	inferred	retired
 rust/crates/db/src/journal/replay_order.rs	hosted_replay_driver	verus	merge	eg-multi-holder	fold	design	retired
 rust/crates/db/src/multi/replay_protection/decision.rs	hosted_replay_custody	verus	retire	eg-multi-holder	retire with the C.4 / D.3 mechanism	design	active
-rust/crates/db/src/multi/retirement/decision.rs	replicated_terminal_disposal	verus	merge	eg-multi-holder	erase_kernel (lane files by W8)	design	active
+rust/crates/db/src/multi/retirement/decision.rs	replicated_terminal_disposal	verus	rewrite	eg-multi-holder	replacement disposal proof (ER-15); old activation removed in 693c12075e	design	retired
 rust/crates/db/src/multi/store_hold/admission.rs	retained_store_delivery	verus	move	eg-multi-holder	Bijection Store adapter	design	active
 rust/crates/db/src/replay/change_history.rs	retained_change_history	verus	retire	eg-multi-holder	whole-database change history retired at 5b64e62db1	design	retired
 rust/crates/db/src/replay/effect_prefix.rs	retained_watch_effects	verus	move	eg-multi-holder	old replay effect prefix removed at 5b64e62db1, retained interval in RTDB.Read.Changes	design	retired
-rust/crates/directory/src/receiver_clock_step.rs	receiver_clock	verus	merge	r-w6-tenure	writer_session / takeover_policy	design	active
+rust/crates/directory/src/receiver_clock_step.rs	receiver_clock	verus	move	r-w6-tenure	Timed Store clock; RTDB input removed in 9ada76c060	design	retired
 rust/crates/flight-sql/src/server/egress_gate.rs	retained_store_delivery	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
 rust/crates/flight-sql/src/v1/store/append_decode.rs	store_append_application	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
 rust/crates/flight-sql/src/v1/store/read_reply.rs	hosted_held_event_page	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_event_page	inferred	active
@@ -197,7 +197,7 @@ rust/crates/maintenance/src/merge/row_heap.rs	compaction_heap	verus	keep	r-w5-co
 rust/crates/maintenance/src/retention.rs	catalog_reclamation	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
 rust/crates/maintenance/src/retention.rs	reclaim_kernel	verus	retire	r-w3-storage	block retention laws GC-1-GROUP and GC-2-LATEST lost with maintenance/src/retention.rs at 116a1d18f0; reachability collection has no block horizon	design	retired
 rust/crates/multi/src/admin/holder_handoff.rs	holder_handoff	verus	retire	eg-multi-route	historical activation epoch check at 57fd618d5f (Draft 4 switches to a versioned head handoff at 2efe059672)	design	retired
-rust/crates/multi/src/application/disposal/decision.rs	replicated_terminal_disposal	verus	merge	eg-multi-agent	erase_kernel (lane files by W8)	design	active
+rust/crates/multi/src/application/disposal/decision.rs	replicated_terminal_disposal	verus	rewrite	eg-multi-agent	replacement disposal proof (ER-15); old activation removed in 693c12075e	design	retired
 rust/crates/multi/src/member_probe.rs	member_probe	verus	retire	eg-multi-route	historical dual-endpoint prober at 57fd618d5f (production removal at d9fdf7d43d)	design	retired
 rust/crates/multi/src/replay_admission.rs	replay_admission	verus	retire	eg-multi-agent	tenure session and policy	design	retired
 rust/crates/multi/src/replay_deadline.rs	replay_deadline	verus	merge	eg-multi-agent	erase_kernel (lane files by W8)	design	retired
@@ -242,7 +242,7 @@ rust/crates/replication/src/retirement_receipt.rs	trie_removal_receipt	verus	mer
 rust/crates/search/src/member_bounds.rs	search_member	verus	keep	r-w4-query	RTDB.Query	design	active
 rust/crates/search/src/rank_windows.rs	search_windows	verus	keep	r-w4-query	RTDB.Query	design	active
 rust/crates/search/src/rectangle.rs	search_visibility	verus	keep	r-w4-query	RTDB.Query	design	active
-rust/crates/server/src/multi/activation/retirement/decision.rs	replicated_terminal_disposal	verus	merge	eg-multi-agent	erase_kernel (lane files by W8)	design	active
+rust/crates/server/src/multi/activation/retirement/decision.rs	replicated_terminal_disposal	verus	rewrite	eg-multi-agent	replacement disposal proof (ER-15); old activation removed in 693c12075e	design	retired
 rust/crates/storage/src/lease_decision.rs	read_lease	verus	retire	r-w3-storage	legacy cutoff covered by Storage regression during caller migration	design	retired
 rust/crates/storage/src/log/guarded_sample.rs	guarded_append_sample	verus	merge	r-w6-tenure	writer_session / takeover_policy	design	active
 rust/crates/storage/src/read_drain_decision.rs	hosted_replay_custody	verus	retire	r-w9-retire-docs	rooted provider lifetime covered by RTDB.Reclaim.Process and the handoff drain control	design	retired
@@ -250,7 +250,7 @@ rust/crates/storage/src/remote_version_step.rs	reclaim_kernel	verus	keep	r-w3-st
 rust/crates/storage/src/remote_version_step.rs	s3_object_version	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
 rust/crates/storage/src/repair_anchor_decision.rs	local_repair	verus	retire	r-w9-retire-docs	local anchor removed at d7654ac126, exact archived baseline and controls in W9-local-repair-anchor	design	retired
 rust/crates/temporal/src/basis_step.rs	temporal	verus	keep	r-w4-temporal	RTDB.Core.Temporal / RTDB.Repr.Temporal	design	active
-rust/crates/temporal/src/ceiling_step.rs	ceiling	verus	merge	r-w4-temporal	temporal	design	active
+rust/crates/temporal/src/ceiling_step.rs	ceiling	verus	merge	r-w4-temporal	temporal; merged suite and controls da17e8b998	design	retired
 rust/crates/temporal/src/ceiling_step.rs	temporal	verus	keep	r-w4-temporal	RTDB.Core.Temporal / RTDB.Repr.Temporal	design	active
 rust/crates/temporal/src/event_step.rs	temporal	verus	keep	r-w4-temporal	RTDB.Core.Temporal / RTDB.Repr.Temporal	design	active
 rust/crates/temporal/src/event_step.rs	temporal_admission	verus	merge	r-w4-temporal	temporal	design	active
@@ -304,7 +304,7 @@ rust/crates/tx/src/transact/store_writer/close_cut.rs	retired_store_range	verus	
 rust/crates/types/src/interval_step.rs	interval_intersection	verus	keep	r-w4-temporal	RTDB.Core.History / RTDB.Core.Temporal	design	active
 rust/crates/types/src/journal_evidence.rs	sealed_stage_audit	verus	retire	r-w1-core	W4 cutoff preservation 218352096a; runtime helper detached by 7fc0b05ac9	design	retired
 rust/crates/types/src/term.rs	replica_admission	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
-rust/crates/types/src/timestamp.rs	ceiling	verus	merge	r-w4-temporal	temporal	design	active
+rust/crates/types/src/timestamp.rs	ceiling	verus	merge	r-w4-temporal	temporal; merged suite and controls da17e8b998	design	retired
 rust/crates/types/src/timestamp.rs	temporal	verus	keep	r-w1-core	RTDB.Core.Temporal / RTDB.Repr.Temporal	design	active
 rust/vendor/bijection-store-judge/src/judge.rs	store_append_application	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
 rust/vendor/bijection-store-judge/src/judge.rs	store_append_judge	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
@@ -1504,12 +1504,12 @@ verification/verus/readback_identity/projection.rs	-	verus	keep	r-w2-fold	RTDB.R
 verification/verus/readback_identity/projection.rs	readback_identity	verus	keep	r-w2-fold	RTDB.Read.Ack	design	active
 verification/verus/readback_identity/proof.rs	-	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
 verification/verus/readback_identity/proof.rs	readback_identity	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
-verification/verus/receiver_clock/area.json	-	verus	merge	r-w6-tenure	writer_session / takeover_policy	design	active
-verification/verus/receiver_clock/area.json	receiver_clock	verus	merge	r-w6-tenure	writer_session / takeover_policy	design	active
-verification/verus/receiver_clock/laws.rs	-	verus	merge	r-w6-tenure	writer_session / takeover_policy	design	active
-verification/verus/receiver_clock/laws.rs	receiver_clock	verus	merge	r-w6-tenure	writer_session / takeover_policy	design	active
-verification/verus/receiver_clock/proof.rs	-	verus	merge	r-w6-tenure	writer_session / takeover_policy	design	active
-verification/verus/receiver_clock/proof.rs	receiver_clock	verus	merge	r-w6-tenure	writer_session / takeover_policy	design	active
+verification/verus/receiver_clock/area.json	-	verus	move	r-w6-tenure	Timed Store clock; RTDB input removed in 9ada76c060	design	retired
+verification/verus/receiver_clock/area.json	receiver_clock	verus	move	r-w6-tenure	Timed Store clock; RTDB input removed in 9ada76c060	design	retired
+verification/verus/receiver_clock/laws.rs	-	verus	move	r-w6-tenure	Timed Store clock; RTDB input removed in 9ada76c060	design	retired
+verification/verus/receiver_clock/laws.rs	receiver_clock	verus	move	r-w6-tenure	Timed Store clock; RTDB input removed in 9ada76c060	design	retired
+verification/verus/receiver_clock/proof.rs	-	verus	move	r-w6-tenure	Timed Store clock; RTDB input removed in 9ada76c060	design	retired
+verification/verus/receiver_clock/proof.rs	receiver_clock	verus	move	r-w6-tenure	Timed Store clock; RTDB input removed in 9ada76c060	design	retired
 verification/verus/reclaim_kernel/area.json	-	verus	keep	r-w3-reclaim	RTDB.Reclaim	design	active
 verification/verus/reclaim_kernel/area.json	reclaim_kernel	verus	keep	r-w3-reclaim	RTDB.Reclaim	design	active
 verification/verus/reclaim_kernel/catalog_retention_laws.rs	-	verus	retire	r-w3-reclaim	block retention laws GC-1-GROUP and GC-2-LATEST lost with maintenance/src/retention.rs at 116a1d18f0; reachability collection has no block horizon	design	retired
@@ -1595,10 +1595,10 @@ verification/verus/replica_admission/laws.rs	-	verus	keep	r-w2-fold	RTDB.Recover
 verification/verus/replica_admission/laws.rs	replica_admission	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
 verification/verus/replica_admission/proof.rs	-	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
 verification/verus/replica_admission/proof.rs	replica_admission	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
-verification/verus/replicated_terminal_disposal/area.json	-	verus	merge	eg-multi-agent	erase_kernel (lane files by W8)	design	active
-verification/verus/replicated_terminal_disposal/area.json	replicated_terminal_disposal	verus	merge	eg-multi-agent	erase_kernel (lane files by W8)	design	active
-verification/verus/replicated_terminal_disposal/proof.rs	-	verus	merge	eg-multi-agent	erase_kernel (lane files by W8)	design	active
-verification/verus/replicated_terminal_disposal/proof.rs	replicated_terminal_disposal	verus	merge	eg-multi-agent	erase_kernel (lane files by W8)	design	active
+verification/verus/replicated_terminal_disposal/area.json	-	verus	rewrite	eg-multi-agent	replacement disposal proof (ER-15); old activation removed in 693c12075e	design	retired
+verification/verus/replicated_terminal_disposal/area.json	replicated_terminal_disposal	verus	rewrite	eg-multi-agent	replacement disposal proof (ER-15); old activation removed in 693c12075e	design	retired
+verification/verus/replicated_terminal_disposal/proof.rs	-	verus	rewrite	eg-multi-agent	replacement disposal proof (ER-15); old activation removed in 693c12075e	design	retired
+verification/verus/replicated_terminal_disposal/proof.rs	replicated_terminal_disposal	verus	rewrite	eg-multi-agent	replacement disposal proof (ER-15); old activation removed in 693c12075e	design	retired
 verification/verus/reset_retirement/area.json	-	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
 verification/verus/reset_retirement/area.json	reset_retirement	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
 verification/verus/reset_retirement/laws.rs	-	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired

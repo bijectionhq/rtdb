@@ -702,7 +702,8 @@ These were not edited. Each listed file still uses the named mechanism, and rtdb
   - `config/log.rs`: `LogBinding`, `LogTrustAnchor` and the root-stream text;
   - `FileKms` in `resources.rs`, `standalone.rs` and `main.rs`;
   - `portable_backup/*`;
-  - the receiver clock in `config/receiver_clock*` and `runtime.rs`. Signed time is now `Keepers::stamp`.
+  - the receiver clock under `config/` and in `runtime.rs`.
+    Signed time is now `Keepers::stamp`.
 - **rtdb-flight-sql:** `FileKms` in `v1/original_family_landing/vault.rs`, the receiver-clock uses, and the `DeploymentAdmin` service behind `rtdb admin`. The `rtdb admin` command is kept until that service goes.
 - **rtdb-store:** `FileKms` in `replica_binding.rs`, the replicated vault. It moves to `BucketKeyService`.
 
