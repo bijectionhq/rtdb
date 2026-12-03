@@ -6,18 +6,13 @@ use std::{
     time::Duration,
 };
 
-use journal_history::{
-    KeeperId, Signer,
-    attest::{Anchor, RosterEntry},
-    kernel::{Caller, Entry, IdentityId, Member, Params, Role},
-};
-use signed_logkeeper::stream::{
-    archive::{Archive, ArchiveConfig, MemoryStore, ObjectStore},
-    journal::{kernel, sign_possession},
-    keeper::{HistoryKeys, KernelKeeper, KernelKeeperConfig, Outputs},
-    kwire::{KReply, KRequest, Reply, Request, Transport, TransportError},
-    testing::dst::{Effect, Io, Owner},
-    writer::{Keepers as VirtualLogs, Network},
+use crate::testing::{
+    Anchor, Archive, ArchiveConfig, Caller, Entry, HistoryKeys, IdentityId, KReply, KRequest,
+    KeeperId, KernelKeeper, KernelKeeperConfig, Member, MemoryStore, Network, ObjectStore, Outputs,
+    Params, Q_CELL_MS, Reply, Request, Role, RosterEntry, SignedKeeperStamp, Signer, Transport,
+    TransportError,
+    dst::{Effect, Io, Owner},
+    init_keeper_journal, open_keeper_network, sign_possession,
 };
 use tokio::task::JoinHandle;
 
@@ -29,7 +24,7 @@ use crate::{
 pub(super) const HOME: JournalId = JournalId(12);
 pub(super) const PARAMS: Params = Params {
     n: 3,
-    quiet_ms: journal_history::kernel::Q_CELL_MS,
+    quiet_ms: Q_CELL_MS,
     quota_bytes: 1_048_576,
     max_record_bytes: 4096,
     max_batch_bytes: 65_536,
@@ -93,7 +88,7 @@ impl Fixture {
             },
         };
         let members = keepers.keys().copied().collect::<Vec<_>>();
-        let anchor = kernel::init(
+        let anchor = init_keeper_journal(
             &administrator,
             &members,
             HOME,
@@ -140,27 +135,21 @@ impl Fixture {
             effects: self.effects.clone(),
             caller: caller.clone(),
         };
-        let journal = Arc::new(VirtualLogs::open(
+        open_keeper_network(
             HOME,
-            Network {
-                transport: Arc::new(transport),
-                store: Some(self.store.clone()),
-                anchors: vec![self.anchor.clone()],
-            },
-        ));
-        Keepers {
-            journal: journal.clone(),
-            keepers: Some(journal),
-            home: HOME,
-            node: caller.node,
-            scope: caller.scope.clone(),
-            limits: CellLimits {
+            caller.scope,
+            CellLimits {
                 q_cell_ms: PARAMS.quiet_ms,
                 quota_bytes: PARAMS.quota_bytes,
                 max_record_bytes: PARAMS.max_record_bytes,
                 max_batch_bytes: PARAMS.max_batch_bytes,
             },
-        }
+            Network {
+                transport: Arc::new(transport),
+                store: Some(self.store.clone()),
+                anchors: vec![self.anchor.clone()],
+            },
+        )
     }
 
     pub(super) fn members(&self) -> Vec<StreamMember> {
@@ -312,10 +301,10 @@ impl KeeperOutputs {
 }
 
 impl Outputs for KeeperOutputs {
-    fn stamp(&self, challenge: [u8; 32]) -> Option<journal_history::stamp::Stamp> {
+    fn stamp(&self, challenge: [u8; 32]) -> Option<SignedKeeperStamp> {
         let keeper = self.entry.member.keeper;
         let offset = i64::try_from(keeper.0).ok()?;
-        Some(journal_history::stamp::Stamp::sign(
+        Some(SignedKeeperStamp::sign(
             &self.attester,
             challenge,
             keeper,

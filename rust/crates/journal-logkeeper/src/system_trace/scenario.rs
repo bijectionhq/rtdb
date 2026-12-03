@@ -15,7 +15,9 @@ use signed_logkeeper::stream::testing::dst::{
 use tokio::runtime::Builder;
 
 use super::{Limits, Session, StreamRole, Trace, Traced};
-use crate::{Durability, Epoch, Genesis, Journal, Keepers, LogSpec, Lsn, Mode, Reader, Record, Tenure};
+use crate::{
+    Durability, Epoch, Genesis, Journal, Keepers, LogSpec, Lsn, Mode, Reader, Record, Tenure,
+};
 
 mod application;
 mod fixture;
@@ -174,7 +176,13 @@ async fn run_control(
         .map_err(io::Error::other)?;
     let payload = Bytes::copy_from_slice(&seed.to_be_bytes());
     let size = journal
-        .append(stream, epoch, Lsn(1), vec![Record::plain(payload.clone())], None)
+        .append(
+            stream,
+            epoch,
+            Lsn(1),
+            vec![Record::plain(payload.clone())],
+            None,
+        )
         .await
         .result
         .map_err(io::Error::other)?;
@@ -233,7 +241,9 @@ fn fixture_stamp_authenticates_the_challenge_and_distinct_keeper_shares() -> io:
         |_| Outcome::Complete,
         |effects| async move {
             let fixture = fixture::Fixture::start(effects).await?;
-            let (keepers, _) = fixture.session(WRITER, "writers");
+            let (keepers, writer) = fixture.session(WRITER, "writers");
+            assert_eq!(keepers.node(), &writer.node);
+            assert_eq!(keepers.scope(), &writer.scope);
             let stamp = keepers.stamp(challenge).await;
             fixture.close().await?;
             stamp.map_err(io::Error::other)
@@ -391,7 +401,12 @@ fn scheduled_custody_preserves_a_batch_with_a_lost_acknowledgement() -> io::Resu
             let records = [Bytes::from_static(b"one"), Bytes::from_static(b"two")];
             assert_eq!(
                 journal
-                    .append(stream, Epoch(1), Lsn(1), records.iter().cloned().map(Record::plain).collect())
+                    .append(
+                        stream,
+                        Epoch(1),
+                        Lsn(1),
+                        records.iter().cloned().map(Record::plain).collect()
+                    )
                     .await,
                 Err(JournalError::Unavailable)
             );
