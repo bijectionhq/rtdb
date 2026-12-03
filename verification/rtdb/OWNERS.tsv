@@ -766,6 +766,7 @@ verification/rtdb/evidence/EG-W1-3-serve-node-retained-points.md	eg-multi-serve
 verification/rtdb/evidence/EG-W1-3-serve-runtime-baseline.md	eg-multi-serve
 verification/rtdb/evidence/EG-W1-4-config.md	r-w0-infra
 verification/rtdb/evidence/EG-W1-7.md	r-w6-tenure
+verification/rtdb/evidence/EG-W1-route-verifier-retirement.md	eg-multi-route
 verification/rtdb/evidence/EG-W10-*	eg-w2-sim
 verification/rtdb/evidence/EG-W11-*	eg-multi-serve
 verification/rtdb/evidence/EG-W11-1.md	r-w2-fold
