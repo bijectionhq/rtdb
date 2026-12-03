@@ -194,16 +194,16 @@ class RetirementTests(unittest.TestCase):
         self.assertEqual(list(references("runner.py", lines, patterns)), [(2, path)])
 
     def test_rust_paths_in_guards_are_independent_of_lean_module_names(self):
-        path = "verification/lean/SystemTime.lean"
+        path = "verification/lean/FixtureClock.lean"
         rows = [dict(path=path, area="-", state="retired")]
         patterns = tuple(word_pattern(words) for words in retired_patterns(rows))
-        self.assertEqual(list(references("gate.py", ['"std::time::SystemTime::now"'], patterns)), [])
-        self.assertEqual(list(references("gate.py", ['"std::time::SystemTime"'], patterns)), [])
+        self.assertEqual(list(references("gate.py", ['"time::FixtureClock::now"'], patterns)), [])
+        self.assertEqual(list(references("gate.py", ['"time::FixtureClock"'], patterns)), [])
         shell = "verification/rtdb/shells/scan.json"
-        self.assertEqual(list(references(shell, [r'"\\b(?:SystemTime|Instant)::now"'], patterns)), [])
+        self.assertEqual(list(references(shell, [r'"\\b(?:FixtureClock|Instant)::now"'], patterns)), [])
         self.assertEqual(list(references(shell, [f'{{"path": "{path}"}}'], patterns)), [(1, path)])
-        self.assertEqual(list(references("use.lean", ["import SystemTime"], patterns)), [(1, "SystemTime")])
-        self.assertEqual(list(references("case.json", ['{"module": "SystemTime"}'], patterns)), [(1, "SystemTime")])
+        self.assertEqual(list(references("use.lean", ["import FixtureClock"], patterns)), [(1, "FixtureClock")])
+        self.assertEqual(list(references("case.json", ['{"module": "FixtureClock"}'], patterns)), [(1, "FixtureClock")])
         self.assertEqual(list(references("case.json", [f'{{"source": "{path}"}}'], patterns)), [(1, path)])
 
 
