@@ -689,6 +689,85 @@ async fn a_cell_opener_sees_each_row_version_with_its_needed_columns_and_drops_e
     assert_eq!(rows, [vec![Value::I64(20)]]);
 }
 
+/// Seals `v` as its negation; opening it negates it back, so stored and opened values order oppositely.
+#[derive(Default)]
+struct Negating { opened: std::sync::atomic::AtomicUsize }
+
+#[async_trait::async_trait]
+impl rtdb_query::CellOpener for Negating {
+    fn governs(&self, table: &QualifiedTable) -> Option<Vec<String>> { (table.table == self::table()).then(|| vec!["_id".into()]) }
+    async fn open(&self, row: rtdb_query::OpenRow<'_>, mut cells: Vec<Value>) -> Result<rtdb_query::Opened> {
+        self.opened.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let v = row.columns.iter().position(|column| column == "v").unwrap();
+        let Value::I64(sealed) = cells[v] else { unreachable!() };
+        cells[v] = Value::I64(-sealed);
+        Ok(rtdb_query::Opened::Cells(cells))
+    }
+}
+
+fn governed(opener: &Arc<Negating>) -> Arc<QueryContext> {
+    let state = PartitionState::empty(TrieConfig::default()).unwrap();
+    let memory = MemoryBudget::new(1 << 27);
+    let mut write = tx(&state, &memory, 0, 10);
+    for id in 1..=3 { write.put(table(), document(id, Value::I64(id)), Interval::ALL).unwrap(); }
+    state.apply(&write.stage().unwrap()).unwrap();
+    query_context(state.value().snapshot(), Arc::new(MemoryStore::default()), false).with_cell_opener(Arc::clone(opener) as _)
+}
+
+fn with_predicate(relation: Arc<Relation>, predicate: impl FnOnce(&Scan) -> Expr) -> Arc<Relation> {
+    let rtdb_plan::RelationNode::Scan(scan) = relation.node() else { unreachable!() };
+    let mut scan = scan.clone();
+    scan.predicates = vec![predicate(&scan)];
+    Arc::new(Relation::scan(scan).unwrap())
+}
+
+#[tokio::test]
+async fn a_where_on_a_sealed_column_filters_the_opened_cells() {
+    let opener = Arc::new(Negating::default());
+    let context = governed(&opener);
+    let relation = with_predicate(scan(&context, &["v"], TemporalFilter::All, TemporalFilter::All, None),
+        |scan| Expr::binary(BinaryOp::Eq, scan.columns[0].expression(), Expr::Literal(Value::I64(-2))));
+    assert_eq!(collect(relation, context).await.unwrap(), [vec![Value::I64(-2)]]);
+}
+
+#[tokio::test]
+async fn a_where_on_the_iid_of_a_governed_table_narrows_before_opening() {
+    let opener = Arc::new(Negating::default());
+    let context = governed(&opener);
+    let iid = Value::FixedSizeBinary(EntityId::Integer(2).iid().0.to_vec());
+    let relation = with_predicate(scan(&context, &["_iid", "v"], TemporalFilter::All, TemporalFilter::All, None),
+        |scan| Expr::binary(BinaryOp::Eq, scan.columns[0].expression(), Expr::Literal(iid.clone())));
+    assert_eq!(collect(relation, context).await.unwrap(), [vec![iid.clone(), Value::I64(-2)]]);
+    assert_eq!(opener.opened.load(std::sync::atomic::Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn an_ordered_limit_over_a_governed_table_sorts_the_opened_cells() {
+    let opener = Arc::new(Negating::default());
+    let context = governed(&opener);
+    let relation = scan(&context, &["v"], TemporalFilter::All, TemporalFilter::All, None);
+    let rtdb_plan::RelationNode::Scan(scan) = relation.node() else { unreachable!() };
+    let order = vec![rtdb_plan::SortExpr { expr: scan.columns[0].expression(), descending: false, nulls_first: false }];
+    let mut scan = scan.clone();
+    scan.ordered_top_k = Some(rtdb_plan::OrderedTopK { order: order.clone(), residuals: Vec::new(), distinct: false });
+    let input = Arc::new(Relation::scan(scan).unwrap());
+    let relation = Arc::new(Relation::new(input.schema().clone(), rtdb_plan::RelationNode::SortLimit {
+        input, order_by: order, offset: None, fetch: Some(Expr::Literal(Value::I64(2))),
+    }).unwrap());
+    assert_eq!(collect(relation, context).await.unwrap(), [vec![Value::I64(-3)], vec![Value::I64(-2)]]);
+}
+
+#[tokio::test]
+async fn match_over_a_governed_table_is_refused() {
+    let opener = Arc::new(Negating::default());
+    let context = governed(&opener);
+    let relation = with_predicate(scan(&context, &["v"], TemporalFilter::All, TemporalFilter::All, None), |scan| Expr::Call {
+        name: "match".into(), args: vec![scan.columns[0].expression(), Expr::Literal(Value::Utf8("x".into()))],
+        return_type: LogicalType::Scalar(ScalarType::Bool),
+    });
+    assert_eq!(collect(relation, context).await.unwrap_err().code, "rtdb/custody-scan-match");
+}
+
 fn system_scan(context: &QueryContext, table: &str, columns: &[&str]) -> Arc<Relation> {
     let binding = context.catalog.table(&QualifiedTable { database: "xtdb".into(), table: TableRef::new("xt", table) }).unwrap().unwrap();
     let columns = columns.iter().enumerate().map(|(id, column)| Field {
