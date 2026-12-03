@@ -1156,6 +1156,21 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_scratch_residence_stays_idle_through_its_derived_pass_and_refuses_writes() {
+        let cell = TestCell::new(Arc::new(|| Timestamp(10)));
+        let id = Uuid::from_u128(1);
+        let log = cell.log(id).await;
+        let cancellation = CancellationToken::new();
+        let writer = MultiServing::new(cell.writer(id, &log, 1).await, Arc::clone(&cell.memory), Arc::clone(&cell.buffers));
+        writer.transact(write(1, "one", None), &cancellation).await.unwrap();
+        let scratch = MultiServing::new(cell.reader(id, &log).await, Arc::clone(&cell.memory), Arc::clone(&cell.buffers));
+
+        scratch.build_derived(&[], &cancellation).await.unwrap();
+        assert_eq!(scratch.transact(write(2, "two", None), &cancellation).await.unwrap_err().code, "rtdb/no-writer");
+        scratch.build_derived(&[], &cancellation).await.unwrap();
+    }
+
+    #[tokio::test]
     async fn store_close_fences_delivery_and_scans_around_a_blocked_route() {
         use rtdb_index::store::{Projection, StoreWriterFence, closure_fence::SCAN_PROGRESS};
         use rtdb_tx::transact::{ClosureRoute, FactClosePolicy, Guard, LogicalFactId, StoreAddressClose,
