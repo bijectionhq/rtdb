@@ -24,6 +24,9 @@ use super::seam::{ChildWindow, ForkAt, ForkPoint, Fut, Owed, ReadableFloor, Rest
 use super::timers::{LocalRequests, Runner};
 use super::{Logs, db_id, pool_id};
 
+/// The adapter's lifecycle API over these fakes.
+mod lifecycle_api;
+
 fn key(n: u8) -> WriterKey { WriterKey([n; 32]) }
 
 fn ok<T: Send + 'static>(value: T) -> Fut<'static, T> { Box::pin(async move { Ok(value) }) }

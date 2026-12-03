@@ -15,6 +15,7 @@ pub mod control;
 pub mod format_gate;
 pub use rtdb_storage::sealing::cipher;
 pub mod ingress;
+pub mod lifecycle_api;
 pub mod peer;
 pub mod process;
 pub mod relay;

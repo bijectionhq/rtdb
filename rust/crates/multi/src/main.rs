@@ -41,7 +41,7 @@ Usage: rtdb-multi --build-info\n\
                   [--cache PATH] [--peer-cache-port PORT]\n\
        rtdb-multi ingress IDENTITY --registers REGISTERS --listen ADDR [--flight-listen ADDR] --tls-certificate FILE --tls-private-key FILE\n\
                   [--k N] [--max-connections N] [--max-connections-per-database N] [--shutdown-grace SECONDS]\n\
-       rtdb-multi control IDENTITY --registers REGISTERS --listen ADDR\n\
+       rtdb-multi control IDENTITY --registers REGISTERS --listen ADDR [--lifecycle-pool POOL] [--lifecycle-tier TIER]\n\
        rtdb-multi admin IDENTITY --control ADDR --request JSON\n\
        rtdb-multi release IDENTITY --node ADDR --inc UUID [--to NODE-ID]\n\
        rtdb-multi drain IDENTITY --node ADDR\n\n\
@@ -55,6 +55,8 @@ An admin JSON request is one of {\"operation\":\"create\",\"name\":N,\"pool\":P}
 (tier, window_secs), restore (keep_undone), move (to_pool), declare_loss (keepers, terminated, statement, confirmed),\n\
 route, set_history_window (window_secs, at most 1 day free or 35 days standard), set_tier (tier: free or standard)\n\
 or restore_points; see `control::Request`.\n\
+The control process also serves the adapter's lifecycle actions for nodes: a create places its database in\n\
+--lifecycle-pool (without one, creates are refused) at --lifecycle-tier (free or standard, default standard).\n\
 A node or worker with a disk cache serves it to its zone's nodes and workers on --peer-cache-port (default 3003, on\n\
 the IP of --peer or --listen; 0 picks a free port) unless the configuration sets peerCache.enabled: false.\n";
 
@@ -93,7 +95,17 @@ async fn run(arguments: Vec<String>) -> Result<()> {
         "control" => {
             let (identity, _standing, _renewal) = identity(&arguments).await?;
             let registers = registers(arguments.required("registers")?).await?;
-            process::run_control(identity, registers, arguments.address("listen")?, cancel_on_signal()).await
+            let tier = match arguments.optional("lifecycle-tier") {
+                None | Some("standard") => rtdb_directory::Tier::Standard,
+                Some("free") => rtdb_directory::Tier::Free,
+                Some(other) => return Err(usage(format!("--lifecycle-tier {other} is not free or standard"))),
+            };
+            let lifecycle = rtdb_multi::lifecycle_api::LifecycleOptions {
+                pool: arguments.optional("lifecycle-pool").map(rtdb_directory::Pool::new),
+                tier,
+                ..Default::default()
+            };
+            process::run_control(identity, registers, arguments.address("listen")?, lifecycle, cancel_on_signal()).await
         }
         "admin" => {
             let request = serde_json::from_str(arguments.required("request")?)
@@ -251,6 +263,7 @@ async fn operator(arguments: &Arguments, to: &str, request: Request) -> Result<(
         Answer::Done => Ok(()),
         Answer::Admin(reply) => print(&reply),
         Answer::Acted(acted) => print(&acted),
+        Answer::Lifecycle(reply) => print(&reply),
         Answer::Refused { code, message } => Err(Anomaly::new(AnomalyCategory::Unavailable, code, message)),
         Answer::Verdict(verdict) => Err(Anomaly::fault("rtdb.multi/operator", format!("Unexpected answer {verdict:?}"))),
     }
@@ -408,7 +421,7 @@ impl Arguments {
                 "registers", "listen", "flight-listen", "tls-certificate", "tls-private-key", "k", "max-connections",
                 "max-connections-per-database", "shutdown-grace",
             ],
-            "control" => &["registers", "listen"],
+            "control" => &["registers", "listen", "lifecycle-pool", "lifecycle-tier"],
             "admin" => &["control", "request"],
             "release" => &["node", "inc", "to"],
             "drain" => &["node"],

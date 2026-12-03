@@ -90,6 +90,9 @@ pub enum Request {
     Act(crate::cell::wire::Act),
     /// An operator: one admin request to the control process (`control`).
     Admin(crate::control::Request),
+    /// A node (vouching for the principal its Flight server authenticated) or an operator: one adapter lifecycle
+    /// request to the control process (`lifecycle_api`).
+    Lifecycle(crate::lifecycle_api::LifecycleCall),
 }
 
 /// A node another process can dial: its id and, when known, its peer address.
@@ -103,8 +106,6 @@ pub enum Verdict {
     Accept { epoch: u64 },
     /// Try `to`, or, without one, the next candidate.
     Redirect { to: Option<NodeRef> },
-    /// The keepers refused the claim `Active`: back off and retry the named holder, never the next candidate.
-    HolderActive { holder: Option<NodeRef> },
     /// Refused before any effect: try the next candidate.
     Overloaded { dim: String },
     /// The log ended, or no longer admits this pool: re-resolve the name, in the pool `rescope` names if given.
@@ -117,6 +118,8 @@ pub enum Answer {
     Done,
     Acted(crate::cell::wire::Acted),
     Admin(crate::control::Reply),
+    /// The lifecycle request's reply (`CreateReply`, ...), its protobuf in hex.
+    Lifecycle(String),
     Refused { code: String, message: String },
 }
 
@@ -134,6 +137,7 @@ pub fn admits(peer: &Certified, request: &Request) -> bool {
         Request::Activate { .. } => matches!(peer.role, Role::Ingress | Role::Node | Role::Control),
         Request::Takeover { .. } => matches!(peer.role, Role::Node),
         Request::Release { .. } | Request::Drain | Request::Act(_) | Request::Admin(_) => matches!(peer.role, Role::Control),
+        Request::Lifecycle(_) => matches!(peer.role, Role::Node | Role::Control),
     }
 }
 

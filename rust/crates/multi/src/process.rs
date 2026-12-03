@@ -186,9 +186,12 @@ pub async fn run_ingress(settings: IngressSettings, cancellation: CancellationTo
 }
 
 /// Runs the control process until cancelled (`control::run_control`).
-pub async fn run_control(identity: NodeIdentity, registers: rtdb_directory::Registers, listen: SocketAddr, cancellation: CancellationToken) -> Result<()> {
+pub async fn run_control(
+    identity: NodeIdentity, registers: rtdb_directory::Registers, listen: SocketAddr, lifecycle: crate::lifecycle_api::LifecycleOptions,
+    cancellation: CancellationToken,
+) -> Result<()> {
     let listener = TcpListener::bind(listen).await.map_err(io)?;
-    crate::control::run_control(identity, registers, listener, cancellation).await
+    crate::control::run_control(identity, registers, listener, lifecycle, cancellation).await
 }
 
 pub fn advertised(bound: SocketAddr, host: Option<&str>) -> Result<String> {

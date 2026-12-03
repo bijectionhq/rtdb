@@ -1,0 +1,768 @@
+//! The adapter's lifecycle actions (`rtdb.adapter.v1.create`, `drop`, `fork`, `restore`) on the control process, as
+//! `rtdb_adapter::LifecycleBackend`.
+//!
+//! **Where it runs.** The control process ([`LifecycleApi`], answering `peer::Request::Lifecycle`). It alone may write
+//! `route/`, `named/` and `retry/` (IAM), and it already routes every lifecycle act to a ranked node of the database's
+//! pool and follows `Redirect` to the writer. Clients never dial it: the node whose Flight server authenticated the
+//! client serves the exchange with `rtdb_adapter::lifecycle_exchange` over a [`LifecycleRelay`] bound to that
+//! principal, which forwards each decoded request here under the node's certificate. The node vouches for the
+//! principal, as ingress does for a pgwire session.
+//!
+//! | Action | Before the act | Act | Answer |
+//! | --- | --- | --- | --- |
+//! | create | route `name → pool, tier`; `named/<db>` | `Create{window_secs, db}` | `Created{db}` |
+//! | drop | resolve the id | `Drop` | `Dropped` |
+//! | fork | resolve the parent; route the child at the parent's tier; `named/<child>` | `Fork{at_position, db}` | `Forked{child, cut at}` |
+//! | restore | resolve the id; with `keep_undone`, route it and `named/<kept>` | `Restore{keep_as, kept}` | `RestoreDone{marker, kept}` |
+//!
+//! Tier and window are fixed at birth, as the admin API fixes them: a create takes [`LifecycleOptions::tier`] and the
+//! request's window (else the tier's default); a fork and a kept fork take the parent's tier and window.
+//!
+//! **Retry keys, per principal.** Before it acts, a request stores the create-only register
+//! `retry/<cell>/<hh>/<principal digest>/<key>`, after its expiry timer `due/<cell>/retry/...` (timer before decision).
+//! Its value is the request's digest, the database the request planned (a create's, a fork's, a restore's kept fork),
+//! and, once known, the outcome. The same key and request answers the recorded outcome, or re-drives an unfinished
+//! request with the same planned database, so it finishes its own attempt rather than make another. The same key with
+//! another request is refused [`RETRY_KEY_REUSED`] (`KeyConflict` on the wire). The timer deletes the record after
+//! [`RETRY_FOR`]. Outcomes that leave the request undecided (`Unavailable`, `Overloaded`, `Redirect`, `NotHolder`) are
+//! not recorded, so a retry drives the request again.
+//!
+//! **Outcomes.** `Created` is `Created`; `Redirect{writer}` is `Redirect` to the writer's member; `Elsewhere{pool}` is
+//! `Gone{MOVED, rescope.pool}`; `Gone` is `Gone{DROPPED}`, or `Gone{LOST, rescope.database_id = successor}` when the
+//! name binds the successor `named/<db>` records for a declared loss (another database bound to the name is
+//! `Gone{REBOUND}`). An unknown id is `Gone` with no cause. Anomalies map through `rtdb_adapter::anomaly_refusal`,
+//! then: `rtdb/name-taken` and other forbidden requests are `Forbidden`; incorrect ones (a window past the tier's cap)
+//! are `Unsupported{feature: <code>}`; the rest `Unavailable`.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use bytes::Bytes;
+use prost::Message;
+use rtdb_adapter::proto::{self, Empty};
+use rtdb_adapter::proto::refusal::{Gone, GoneCause, Reason, Redirect, Rescope, Unsupported};
+use rtdb_adapter::{LifecycleBackend, Outcome as Reply, anomaly_refusal, gone};
+use rtdb_directory::{Cell, Db, Millis, NameRecord, NamedRecord, Pool, Put, Registers, RetryId, RetryRecord, RetryTimer, Tagged, Tier, now_ms};
+use rtdb_journal_logkeeper::log::WriterKey;
+use rtdb_types::{Anomaly, AnomalyCategory, Result};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use tokio_util::sync::CancellationToken;
+
+use crate::cell::edge::Control;
+use crate::cell::lifecycle::{Outcome, PLANNED_ENDED, check_window, millis};
+use crate::cell::seam::Fut;
+use crate::cell::wire::{Act, Acted};
+use crate::peer::{self, Answer, Dialer, NodeRef};
+
+/// A retry key reused for another request by the same principal. `KeyConflict` on the wire.
+pub const RETRY_KEY_REUSED: &str = "rtdb.multi/retry-key-reused";
+
+/// How long a retry record answers its key: the bounded period after which its timer deletes it.
+pub const RETRY_FOR: Duration = Duration::from_secs(24 * 3600);
+
+/// How often the control process fires due retry timers.
+pub const EXPIRE_EVERY: Duration = Duration::from_secs(300);
+
+/// What the lifecycle API needs from the control process: one act sent to a node of a pool (following redirects, as
+/// `ControlPlane` does), and the member a writer key names.
+pub trait Acts: Send + Sync {
+    fn act<'a>(&'a self, pool: &'a Pool, db: Option<Db>, act: &'a Act) -> Fut<'a, Acted>;
+    fn writer<'a>(&'a self, pool: &'a Pool, writer: WriterKey) -> Fut<'a, Option<NodeRef>>;
+}
+
+#[derive(Clone, Debug)]
+pub struct LifecycleOptions {
+    /// The pool a create places its database in. Without one, a create is refused `Unsupported{create.pool}`.
+    pub pool: Option<Pool>,
+    /// The tier a create is born at.
+    pub tier: Tier,
+    /// How long a retry record answers its key.
+    pub retry_for: Duration,
+    /// Who arms the retry timers: the control process's node id.
+    pub armed_by: String,
+}
+
+impl Default for LifecycleOptions {
+    fn default() -> Self { Self { pool: None, tier: Tier::default(), retry_for: RETRY_FOR, armed_by: "control".into() } }
+}
+
+/// The control process's lifecycle API.
+pub struct LifecycleApi {
+    control: Control,
+    acts: Arc<dyn Acts>,
+    options: LifecycleOptions,
+}
+
+/// The lifecycle API bound to one authenticated principal: the `LifecycleBackend` an exchange is served with.
+pub struct ControlLifecycle {
+    api: Arc<LifecycleApi>,
+    principal: String,
+}
+
+/// One lifecycle request, as the retry record and the peer protocol carry it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Request {
+    Create(proto::CreateRequest),
+    Drop(proto::DropRequest),
+    Fork(proto::ForkRequest),
+    Restore(proto::RestoreRequest),
+}
+
+/// What a lifecycle request did.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Done {
+    Created(proto::Created),
+    Dropped(proto::Dropped),
+    Forked(proto::Forked),
+    Restored(proto::RestoreDone),
+}
+
+/// The verb of a [`LifecycleCall`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Verb { Create, Drop, Fork, Restore }
+
+/// `peer::Request::Lifecycle`: one lifecycle request, for `principal`, its protobuf in hex. Answered
+/// `Answer::Lifecycle` with the verb's reply (`CreateReply`, ...) in hex.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LifecycleCall {
+    pub principal: String,
+    pub verb: Verb,
+    pub request: String,
+}
+
+impl Request {
+    fn verb(&self) -> Verb {
+        match self {
+            Self::Create(_) => Verb::Create,
+            Self::Drop(_) => Verb::Drop,
+            Self::Fork(_) => Verb::Fork,
+            Self::Restore(_) => Verb::Restore,
+        }
+    }
+
+    fn retry_key(&self) -> &[u8] {
+        match self {
+            Self::Create(request) => &request.retry_key,
+            Self::Drop(request) => &request.retry_key,
+            Self::Fork(request) => &request.retry_key,
+            Self::Restore(request) => &request.retry_key,
+        }
+    }
+
+    fn encode(&self) -> Vec<u8> {
+        match self {
+            Self::Create(request) => request.encode_to_vec(),
+            Self::Drop(request) => request.encode_to_vec(),
+            Self::Fork(request) => request.encode_to_vec(),
+            Self::Restore(request) => request.encode_to_vec(),
+        }
+    }
+
+    fn decode(verb: Verb, bytes: &[u8]) -> Result<Self> {
+        let invalid = |error: prost::DecodeError| Anomaly::incorrect("rtdb.multi/lifecycle-request", error.to_string());
+        Ok(match verb {
+            Verb::Create => Self::Create(proto::CreateRequest::decode(bytes).map_err(invalid)?),
+            Verb::Drop => Self::Drop(proto::DropRequest::decode(bytes).map_err(invalid)?),
+            Verb::Fork => Self::Fork(proto::ForkRequest::decode(bytes).map_err(invalid)?),
+            Verb::Restore => Self::Restore(proto::RestoreRequest::decode(bytes).map_err(invalid)?),
+        })
+    }
+
+    /// The hex SHA-256 of the verb and the request, its retry key aside.
+    fn digest(&self) -> String {
+        let mut keyless = self.clone();
+        match &mut keyless {
+            Self::Create(request) => request.retry_key = Bytes::new(),
+            Self::Drop(request) => request.retry_key = Bytes::new(),
+            Self::Fork(request) => request.retry_key = Bytes::new(),
+            Self::Restore(request) => request.retry_key = Bytes::new(),
+        }
+        let mut hash = Sha256::new();
+        hash.update(b"rtdb.multi.lifecycle-request.v1");
+        hash.update(format!("{:?}", self.verb()).as_bytes());
+        hash.update(keyless.encode());
+        hex(&hash.finalize())
+    }
+
+    /// Whether the request makes a database whose id is planned before it acts.
+    fn plans(&self) -> bool {
+        match self {
+            Self::Create(_) | Self::Fork(_) => true,
+            Self::Drop(_) => false,
+            Self::Restore(request) => request.keep_undone.is_some(),
+        }
+    }
+}
+
+/// The verb's reply message for `reply`, encoded: what the retry record keeps and the peer protocol carries.
+pub fn encode_reply(verb: Verb, reply: &Reply<Done>) -> Vec<u8> {
+    let refusal = |reason: &Reason| proto::Refusal { reason: Some(reason.clone()), recorded_cut: None };
+    match verb {
+        Verb::Create => proto::CreateReply {
+            outcome: Some(match reply {
+                Ok(Done::Created(created)) => proto::create_reply::Outcome::Created(created.clone()),
+                Ok(_) => proto::create_reply::Outcome::Refusal(refusal(&unavailable())),
+                Err(reason) => proto::create_reply::Outcome::Refusal(refusal(reason)),
+            }),
+        }.encode_to_vec(),
+        Verb::Drop => proto::DropReply {
+            outcome: Some(match reply {
+                Ok(Done::Dropped(dropped)) => proto::drop_reply::Outcome::Dropped(dropped.clone()),
+                Ok(_) => proto::drop_reply::Outcome::Refusal(refusal(&unavailable())),
+                Err(reason) => proto::drop_reply::Outcome::Refusal(refusal(reason)),
+            }),
+        }.encode_to_vec(),
+        Verb::Fork => proto::ForkReply {
+            outcome: Some(match reply {
+                Ok(Done::Forked(forked)) => proto::fork_reply::Outcome::Forked(forked.clone()),
+                Ok(_) => proto::fork_reply::Outcome::Refusal(refusal(&unavailable())),
+                Err(reason) => proto::fork_reply::Outcome::Refusal(refusal(reason)),
+            }),
+        }.encode_to_vec(),
+        Verb::Restore => proto::RestoreReply {
+            outcome: Some(match reply {
+                Ok(Done::Restored(done)) => proto::restore_reply::Outcome::Restored(done.clone()),
+                Ok(_) => proto::restore_reply::Outcome::Refusal(refusal(&unavailable())),
+                Err(reason) => proto::restore_reply::Outcome::Refusal(refusal(reason)),
+            }),
+        }.encode_to_vec(),
+    }
+}
+
+/// [`encode_reply`] read back; `None` for bytes that are not the verb's reply.
+pub fn decode_reply(verb: Verb, bytes: &[u8]) -> Option<Reply<Done>> {
+    let reason = |refusal: proto::Refusal| Err(refusal.reason.unwrap_or_else(unavailable));
+    Some(match verb {
+        Verb::Create => match proto::CreateReply::decode(bytes).ok()?.outcome? {
+            proto::create_reply::Outcome::Created(created) => Ok(Done::Created(created)),
+            proto::create_reply::Outcome::Refusal(refusal) => reason(refusal),
+        },
+        Verb::Drop => match proto::DropReply::decode(bytes).ok()?.outcome? {
+            proto::drop_reply::Outcome::Dropped(dropped) => Ok(Done::Dropped(dropped)),
+            proto::drop_reply::Outcome::Refusal(refusal) => reason(refusal),
+        },
+        Verb::Fork => match proto::ForkReply::decode(bytes).ok()?.outcome? {
+            proto::fork_reply::Outcome::Forked(forked) => Ok(Done::Forked(forked)),
+            proto::fork_reply::Outcome::Refusal(refusal) => reason(refusal),
+        },
+        Verb::Restore => match proto::RestoreReply::decode(bytes).ok()?.outcome? {
+            proto::restore_reply::Outcome::Restored(done) => Ok(Done::Restored(done)),
+            proto::restore_reply::Outcome::Refusal(refusal) => reason(refusal),
+        },
+    })
+}
+
+/// A retry record as `begin` found or made it.
+enum Begun {
+    /// The request finished before: its outcome, encoded.
+    Recorded(String),
+    /// Drive the request; `again` when an earlier attempt may have acted.
+    Drive { record: Tagged<RetryRecord>, again: bool },
+}
+
+/// The database `name` binds, resolved from an adapter database id.
+struct Resolved {
+    db: Db,
+    name: String,
+    pool: Pool,
+    tier: Tier,
+    named: NamedRecord,
+}
+
+impl LifecycleApi {
+    pub fn new(registers: Registers, cell: Cell, acts: Arc<dyn Acts>, options: LifecycleOptions) -> Arc<Self> {
+        Arc::new(Self { control: Control { registers, cell }, acts, options })
+    }
+
+    /// The backend one exchange is served with, for the principal its router authenticated.
+    pub fn bind(self: &Arc<Self>, principal: impl Into<String>) -> ControlLifecycle {
+        ControlLifecycle { api: Arc::clone(self), principal: principal.into() }
+    }
+
+    fn registers(&self) -> &Registers { &self.control.registers }
+    fn cell(&self) -> &Cell { &self.control.cell }
+
+    /// Answers one `peer::Request::Lifecycle`: the verb's reply, encoded.
+    pub async fn call(&self, call: LifecycleCall) -> Result<Vec<u8>> {
+        let request = Request::decode(call.verb, &unhex(&call.request).ok_or_else(not_hex)?)?;
+        Ok(encode_reply(call.verb, &self.serve(&call.principal, request).await))
+    }
+
+    /// One lifecycle request under its retry key, for `principal`.
+    pub async fn serve(&self, principal: &str, request: Request) -> Reply<Done> {
+        let verb = request.verb();
+        let id = RetryId::new(principal, request.retry_key());
+        let planned = request.plans().then(fresh);
+        let (mut record, again) = match self.begin(&id, &request.digest(), planned).await {
+            Ok(Begun::Recorded(outcome)) => {
+                return unhex(&outcome).and_then(|bytes| decode_reply(verb, &bytes)).unwrap_or_else(|| Err(unavailable()));
+            }
+            Ok(Begun::Drive { record, again }) => (record, again),
+            Err(error) => return Err(refusal(&error)),
+        };
+        let mut driven = self.drive(&request, record.value.planned, again).await;
+        // The earlier attempt's planned head was ended by its timer before its name bound: it made nothing, so plan
+        // another database and drive once more.
+        if matches!(&driven, Err(error) if error.code == PLANNED_ENDED) {
+            driven = match self.replan(&id, &record).await {
+                Ok(replanned) => {
+                    record = replanned;
+                    self.drive(&request, record.value.planned, false).await
+                }
+                Err(error) => Err(error),
+            };
+        }
+        let reply = driven.unwrap_or_else(|error| Err(refusal(&error)));
+        if decided(&reply) {
+            let value = RetryRecord { outcome: Some(hex(&encode_reply(verb, &reply))), ..record.value.clone() };
+            if let Err(error) = self.registers().put_retry(self.cell(), &id, Some(&record.tag), &value).await {
+                tracing::debug!(target: "rtdb_multi::lifecycle", code = %error.code, "An outcome was not recorded; a retry drives the request again");
+            }
+        }
+        reply
+    }
+
+    /// The retry record of `id`: the recorded outcome, an unfinished record to re-drive, or a new one, stored
+    /// create-only after its expiry timer. Another request under the key refuses [`RETRY_KEY_REUSED`].
+    async fn begin(&self, id: &RetryId, request: &str, planned: Option<Db>) -> Result<Begun> {
+        for _ in 0..4 {
+            match self.registers().retry(self.cell(), id).await? {
+                Some(record) if record.value.request != request => {
+                    return Err(Anomaly::new(AnomalyCategory::Conflict, RETRY_KEY_REUSED,
+                        "This retry key was used for another request by the same principal"));
+                }
+                Some(record) => return Ok(match record.value.outcome.clone() {
+                    Some(outcome) => Begun::Recorded(outcome),
+                    None => Begun::Drive { record, again: true },
+                }),
+                None => {
+                    let expires_at = now_ms().saturating_add(millis(self.options.retry_for));
+                    // Timer before decision: a record never outlives its timer.
+                    let timer = RetryTimer { cell: self.cell().clone(), at: expires_at, id: id.clone() };
+                    self.registers().arm_retry(&timer, &self.options.armed_by).await?;
+                    let value = RetryRecord { request: request.to_owned(), planned, outcome: None, expires_at };
+                    match self.registers().put_retry(self.cell(), id, None, &value).await? {
+                        Put::Applied(tag) => return Ok(Begun::Drive { record: Tagged { value, tag }, again: false }),
+                        // A concurrent first attempt stored it: read it as a retry does.
+                        Put::Conflict => continue,
+                    }
+                }
+            }
+        }
+        Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/retry-contended", "The retry record kept changing; retry"))
+    }
+
+    /// A new planned database for a record whose earlier attempt made nothing.
+    async fn replan(&self, id: &RetryId, record: &Tagged<RetryRecord>) -> Result<Tagged<RetryRecord>> {
+        let value = RetryRecord { planned: Some(fresh()), ..record.value.clone() };
+        match self.registers().put_retry(self.cell(), id, Some(&record.tag), &value).await? {
+            Put::Applied(tag) => Ok(Tagged { value, tag }),
+            Put::Conflict => Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/retry-contended", "The retry record changed; retry")),
+        }
+    }
+
+    /// Drives one request with its planned database. `again` when an earlier attempt may have acted.
+    async fn drive(&self, request: &Request, planned: Option<Db>, again: bool) -> Result<Reply<Done>> {
+        match request {
+            Request::Create(request) => self.create(request, planned).await,
+            Request::Drop(request) => self.drop_database(request, again).await,
+            Request::Fork(request) => self.fork(request, planned).await,
+            Request::Restore(request) => self.restore(request, planned).await,
+        }
+    }
+
+    async fn create(&self, request: &proto::CreateRequest, planned: Option<Db>) -> Result<Reply<Done>> {
+        let Some(pool) = self.options.pool.clone() else {
+            return Ok(Err(Reason::Unsupported(Unsupported { feature: "create.pool".into() })));
+        };
+        rtdb_lineage::validate_deployment_name(&request.name)?;
+        let window_secs = window_secs(request.window_micros)?;
+        if let Some(secs) = window_secs { check_window(self.options.tier, Duration::from_secs(secs))?; }
+        let db = planned.ok_or_else(unplanned)?;
+        self.control.route_new(&request.name, &pool, self.options.tier).await?;
+        name_database(self.registers(), self.cell(), db, &request.name).await?;
+        let act = Act::Create { name: request.name.clone(), window_secs, db: Some(db) };
+        let acted = self.acts.act(&pool, None, &act).await?;
+        Ok(match self.answer(&pool, &request.name, None, &acted).await? {
+            Ok(Some(created)) => Ok(Done::Created(proto::Created { database_id: wire(created) })),
+            Ok(None) => Err(unavailable()),
+            Err(reason) => Err(reason),
+        })
+    }
+
+    async fn drop_database(&self, request: &proto::DropRequest, again: bool) -> Result<Reply<Done>> {
+        let dropped = || Done::Dropped(proto::Dropped { database_id: request.database_id.clone() });
+        let resolved = match self.resolve(&request.database_id).await? {
+            Ok(resolved) => resolved,
+            // An earlier attempt may have dropped it before its outcome was recorded.
+            Err(Reason::Gone(Gone { cause, .. })) if again && cause == GoneCause::Dropped as i32 => return Ok(Ok(dropped())),
+            Err(reason) => return Ok(Err(reason)),
+        };
+        let acted = self.acts.act(&resolved.pool, Some(resolved.db), &Act::Drop { name: resolved.name.clone() }).await?;
+        Ok(match self.answer(&resolved.pool, &resolved.name, Some((resolved.db, &resolved.named)), &acted).await? {
+            Ok(_) => Ok(dropped()),
+            Err(reason) => Err(reason),
+        })
+    }
+
+    async fn fork(&self, request: &proto::ForkRequest, planned: Option<Db>) -> Result<Reply<Done>> {
+        let parent = match self.resolve(&request.database_id).await? {
+            Ok(parent) => parent,
+            Err(reason) => return Ok(Err(reason)),
+        };
+        rtdb_lineage::validate_deployment_name(&request.child_name)?;
+        let db = planned.ok_or_else(unplanned)?;
+        // The child takes the parent's tier, and is born with the parent's window at the cut, capped by that tier.
+        self.control.route_new(&request.child_name, &parent.pool, parent.tier).await?;
+        name_database(self.registers(), self.cell(), db, &request.child_name).await?;
+        let act = Act::Fork {
+            parent: parent.name.clone(), child: request.child_name.clone(), as_of_micros: None, window_secs: None,
+            at_position: Some(request.at), db: Some(db),
+        };
+        let acted = self.acts.act(&parent.pool, Some(parent.db), &act).await?;
+        Ok(match self.answer(&parent.pool, &parent.name, Some((parent.db, &parent.named)), &acted).await? {
+            // The node forks exactly at the position or refuses `fork.position`, so the cut is the one asked.
+            Ok(Some(child)) => Ok(Done::Forked(proto::Forked {
+                database_id: wire(child),
+                at: Some(proto::Cut { database_id: request.database_id.clone(), position: request.at, time_micros: None }),
+            })),
+            Ok(None) => Err(unavailable()),
+            Err(reason) => Err(reason),
+        })
+    }
+
+    async fn restore(&self, request: &proto::RestoreRequest, planned: Option<Db>) -> Result<Reply<Done>> {
+        let resolved = match self.resolve(&request.database_id).await? {
+            Ok(resolved) => resolved,
+            Err(reason) => return Ok(Err(reason)),
+        };
+        let keep_as = request.keep_undone.as_ref().map(|keep| keep.keep_as.clone());
+        let kept = match &keep_as {
+            Some(keep_as) => {
+                rtdb_lineage::validate_deployment_name(keep_as)?;
+                let kept = planned.ok_or_else(unplanned)?;
+                self.control.route_new(keep_as, &resolved.pool, resolved.tier).await?;
+                name_database(self.registers(), self.cell(), kept, keep_as).await?;
+                Some(kept)
+            }
+            None => None,
+        };
+        let act = Act::Restore { name: resolved.name.clone(), as_of_micros: request.to_micros, keep_as, kept };
+        let acted = self.acts.act(&resolved.pool, Some(resolved.db), &act).await?;
+        Ok(match self.answer(&resolved.pool, &resolved.name, Some((resolved.db, &resolved.named)), &acted).await? {
+            Ok(_) => match acted.restored {
+                Some(mark) => Ok(Done::Restored(proto::RestoreDone {
+                    restored: Some(proto::ChangesRestored { cap: Some(mark.cap), at: Some(mark.at), cap_time_micros: mark.cap_time_micros }),
+                    kept_database_id: acted.kept.map(wire),
+                })),
+                // A restore at or past the head's own time changes nothing and leaves no marker.
+                None => Err(Reason::Unsupported(Unsupported { feature: "restore.unchanged".into() })),
+            },
+            Err(reason) => Err(reason),
+        })
+    }
+
+    /// The name, pool and tier an adapter database id names, if the name still binds it; else the `Gone` to answer.
+    async fn resolve(&self, database_id: &[u8]) -> Result<std::result::Result<Resolved, Reason>> {
+        let db = Db(uuid::Uuid::from_slice(database_id)
+            .map_err(|_| Anomaly::incorrect("rtdb.multi/database-id", "A database id is 16 bytes"))?);
+        let Some(named) = self.registers().named(self.cell(), db).await? else { return Ok(Err(gone(GoneCause::Unspecified))) };
+        let name = named.value.name.clone();
+        let Some(route) = self.registers().route(self.cell(), &name).await? else { return Ok(Err(gone(GoneCause::Dropped))) };
+        let state = self.registers().name(&route.value.pool, &name).await?.map(|observed| observed.value);
+        if state.as_ref().and_then(NameRecord::serving) != Some(db) {
+            return Ok(Err(gone_for(Some((db, &named.value)), state)));
+        }
+        Ok(Ok(Resolved { db, name, pool: route.value.pool, tier: route.value.tier, named: named.value }))
+    }
+
+    /// An act's outcome as the adapter answers it: the database it made, if any, or the refusal. `subject` is the
+    /// database the act was about and its `named/` record.
+    async fn answer(&self, pool: &Pool, name: &str, subject: Option<(Db, &NamedRecord)>, acted: &Acted) -> Result<Reply<Option<Db>>> {
+        Ok(match acted.outcome.outcome()? {
+            Outcome::Created { db } => Ok(Some(db)),
+            Outcome::Done => Ok(None),
+            Outcome::Writing { .. } => Err(unavailable()),
+            Outcome::Redirect { writer } => {
+                let member = self.acts.writer(pool, writer).await?;
+                Err(Reason::Redirect(Redirect {
+                    node: member.as_ref().map(|member| member.node.clone()),
+                    addr: member.and_then(|member| member.addr),
+                }))
+            }
+            Outcome::Elsewhere { pool } => Err(Reason::Gone(Gone {
+                cause: GoneCause::Moved.into(),
+                rescope: Some(Rescope { pool: Some(pool.to_string()), database_id: None }),
+            })),
+            Outcome::Gone => {
+                let state = self.registers().name(pool, name).await?.map(|observed| observed.value);
+                Err(gone_for(subject, state))
+            }
+        })
+    }
+
+    /// Fires every due retry timer of the cell: the record, then the timer. Answers how many expired.
+    pub async fn expire_due(&self, now: Millis) -> Result<usize> {
+        let mut expired = 0;
+        for prefix in 0..=u8::MAX {
+            for timer in self.registers().due_retries(self.cell(), prefix, now, 1_000).await? {
+                self.registers().expire_retry(&timer).await?;
+                expired += 1;
+            }
+        }
+        Ok(expired)
+    }
+
+    /// Fires due retry timers every `every` until cancelled.
+    pub async fn run_expiry(self: Arc<Self>, every: Duration, cancellation: CancellationToken) {
+        loop {
+            tokio::select! {
+                () = cancellation.cancelled() => return,
+                () = tokio::time::sleep(every) => {}
+            }
+            if let Err(error) = self.expire_due(now_ms()).await {
+                tracing::warn!(target: "rtdb_multi::lifecycle", code = %error.code, "Retry records did not expire; the next pass tries again");
+            }
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl LifecycleBackend for ControlLifecycle {
+    async fn create(&self, request: proto::CreateRequest) -> Reply<proto::Created> {
+        match self.api.serve(&self.principal, Request::Create(request)).await? {
+            Done::Created(created) => Ok(created),
+            _ => Err(unavailable()),
+        }
+    }
+
+    async fn drop_database(&self, request: proto::DropRequest) -> Reply<proto::Dropped> {
+        match self.api.serve(&self.principal, Request::Drop(request)).await? {
+            Done::Dropped(dropped) => Ok(dropped),
+            _ => Err(unavailable()),
+        }
+    }
+
+    async fn fork(&self, request: proto::ForkRequest) -> Reply<proto::Forked> {
+        match self.api.serve(&self.principal, Request::Fork(request)).await? {
+            Done::Forked(forked) => Ok(forked),
+            _ => Err(unavailable()),
+        }
+    }
+
+    async fn restore(&self, request: proto::RestoreRequest) -> Reply<proto::RestoreDone> {
+        match self.api.serve(&self.principal, Request::Restore(request)).await? {
+            Done::Restored(done) => Ok(done),
+            _ => Err(unavailable()),
+        }
+    }
+}
+
+/// The node's end: a `LifecycleBackend` for one authenticated principal that forwards each request to the control
+/// process at `control` as `peer::Request::Lifecycle`. A Flight router serves the lifecycle verbs with
+/// `rtdb_adapter::lifecycle_exchange(relay.bind(principal), first, requests)`.
+#[derive(Clone)]
+pub struct LifecycleRelay {
+    dialer: Dialer,
+    control: String,
+}
+
+/// A [`LifecycleRelay`] bound to one principal.
+pub struct BoundRelay {
+    relay: LifecycleRelay,
+    principal: String,
+}
+
+impl LifecycleRelay {
+    pub fn new(dialer: Dialer, control: impl Into<String>) -> Self { Self { dialer, control: control.into() } }
+
+    pub fn bind(&self, principal: impl Into<String>) -> BoundRelay { BoundRelay { relay: self.clone(), principal: principal.into() } }
+}
+
+impl BoundRelay {
+    async fn call(&self, request: Request) -> Reply<Done> {
+        let verb = request.verb();
+        let call = LifecycleCall { principal: self.principal.clone(), verb, request: hex(&request.encode()) };
+        match self.relay.dialer.request(&self.relay.control, &peer::Request::Lifecycle(call)).await {
+            Ok((Answer::Lifecycle(reply), _, answered)) if answered.role == rtdb_identity::Role::Control => {
+                unhex(&reply).and_then(|bytes| decode_reply(verb, &bytes)).unwrap_or_else(|| Err(unavailable()))
+            }
+            Ok((Answer::Refused { code, .. }, _, _)) => {
+                tracing::debug!(target: "rtdb_multi::lifecycle", %code, "The control process refused a lifecycle call");
+                Err(unavailable())
+            }
+            _ => Err(unavailable()),
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl LifecycleBackend for BoundRelay {
+    async fn create(&self, request: proto::CreateRequest) -> Reply<proto::Created> {
+        match self.call(Request::Create(request)).await? { Done::Created(created) => Ok(created), _ => Err(unavailable()) }
+    }
+
+    async fn drop_database(&self, request: proto::DropRequest) -> Reply<proto::Dropped> {
+        match self.call(Request::Drop(request)).await? { Done::Dropped(dropped) => Ok(dropped), _ => Err(unavailable()) }
+    }
+
+    async fn fork(&self, request: proto::ForkRequest) -> Reply<proto::Forked> {
+        match self.call(Request::Fork(request)).await? { Done::Forked(forked) => Ok(forked), _ => Err(unavailable()) }
+    }
+
+    async fn restore(&self, request: proto::RestoreRequest) -> Reply<proto::RestoreDone> {
+        match self.call(Request::Restore(request)).await? { Done::Restored(done) => Ok(done), _ => Err(unavailable()) }
+    }
+}
+
+/// Records `named/<cell>/<db> = name`, create-only: a repeat with the same name is success.
+pub(crate) async fn name_database(registers: &Registers, cell: &Cell, db: Db, name: &str) -> Result<()> {
+    if let Put::Applied(_) = registers.put_named(cell, db, None, &NamedRecord::new(name)).await? { return Ok(()); }
+    match registers.named(cell, db).await? {
+        Some(observed) if observed.value.name == name => Ok(()),
+        _ => Err(Anomaly::fault("rtdb.multi/named", format!("{db} was recorded under another name"))),
+    }
+}
+
+/// A declared loss of `lost`: the successor's `named/` record, and `lost`'s `lost_successor`, so a request for `lost`
+/// answers `Gone{LOST}` rescoped to the successor.
+pub(crate) async fn name_loss(registers: &Registers, cell: &Cell, lost: Db, successor: Db, name: &str) -> Result<()> {
+    name_database(registers, cell, successor, name).await?;
+    for _ in 0..4 {
+        let observed = registers.named(cell, lost).await?;
+        let mut record = observed.as_ref().map_or_else(|| NamedRecord::new(name), |observed| observed.value.clone());
+        if record.lost_successor == Some(successor) { return Ok(()); }
+        record.lost_successor = Some(successor);
+        if let Put::Applied(_) = registers.put_named(cell, lost, observed.as_ref().map(|observed| &observed.tag), &record).await? {
+            return Ok(());
+        }
+    }
+    Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/named", format!("{lost}'s named record kept changing; retry")))
+}
+
+/// The `Gone` for a database the name no longer binds: `LOST` to the successor its `named/` record names, `REBOUND` to
+/// another database bound to the name, `MOVED` to the pool a moved name names, else `DROPPED`.
+fn gone_for(subject: Option<(Db, &NamedRecord)>, state: Option<NameRecord>) -> Reason {
+    let rescoped = |cause: GoneCause, pool: Option<String>, db: Option<Db>| Reason::Gone(Gone {
+        cause: cause.into(),
+        rescope: Some(Rescope { pool, database_id: db.map(wire) }),
+    });
+    match (subject, state) {
+        (Some((db, named)), Some(NameRecord::Bound { db: other, .. })) if other != db => {
+            if named.lost_successor == Some(other) {
+                rescoped(GoneCause::Lost, None, Some(other))
+            } else {
+                rescoped(GoneCause::Rebound, None, Some(other))
+            }
+        }
+        (_, Some(NameRecord::Moved { pool })) => rescoped(GoneCause::Moved, Some(pool.to_string()), None),
+        _ => gone(GoneCause::Dropped),
+    }
+}
+
+/// The adapter refusal for an anomaly a lifecycle request raised.
+pub fn refusal(error: &Anomaly) -> Reason {
+    if error.code == RETRY_KEY_REUSED { return Reason::KeyConflict(Empty {}); }
+    if let Some(reason) = anomaly_refusal(error) { return reason; }
+    if error.code == "rtdb/name-taken" { return Reason::Forbidden(Empty {}); }
+    match error.category {
+        AnomalyCategory::Forbidden => Reason::Forbidden(Empty {}),
+        AnomalyCategory::Incorrect => Reason::Unsupported(Unsupported { feature: error.code.to_string() }),
+        _ => unavailable(),
+    }
+}
+
+/// Whether a reply decides the request, so its retry record keeps it.
+fn decided(reply: &Reply<Done>) -> bool {
+    !matches!(reply, Err(Reason::Unavailable(_) | Reason::Overloaded(_) | Reason::Redirect(_) | Reason::NotHolder(_)))
+}
+
+fn unavailable() -> Reason { Reason::Unavailable(Empty {}) }
+
+fn unplanned() -> Anomaly { Anomaly::fault("rtdb.multi/unplanned", "A create or fork reached its act with no planned database") }
+
+fn fresh() -> Db { Db(uuid::Uuid::new_v4()) }
+
+fn wire(db: Db) -> Bytes { Bytes::copy_from_slice(db.0.as_bytes()) }
+
+/// A window in whole seconds, as the act carries it.
+fn window_secs(micros: Option<u64>) -> Result<Option<u64>> {
+    match micros {
+        Some(micros) if micros == 0 || micros % 1_000_000 != 0 => Err(Anomaly::incorrect(
+            "rtdb.multi/history-window", format!("A history window is a positive whole number of seconds; {micros} µs was asked"),
+        )),
+        Some(micros) => Ok(Some(micros / 1_000_000)),
+        None => Ok(None),
+    }
+}
+
+fn hex(bytes: &[u8]) -> String { bytes.iter().map(|byte| format!("{byte:02x}")).collect() }
+
+fn unhex(text: &str) -> Option<Vec<u8>> {
+    if text.len() % 2 != 0 { return None; }
+    (0..text.len()).step_by(2).map(|at| u8::from_str_radix(text.get(at..at + 2)?, 16).ok()).collect()
+}
+
+fn not_hex() -> Anomaly { Anomaly::incorrect("rtdb.multi/lifecycle-request", "A lifecycle call's request is not hex") }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn replies_round_trip_through_their_encoding() {
+        let created: Reply<Done> = Ok(Done::Created(proto::Created { database_id: Bytes::from_static(&[1; 16]) }));
+        assert_eq!(decode_reply(Verb::Create, &encode_reply(Verb::Create, &created)), Some(created));
+        let refused: Reply<Done> = Err(Reason::KeyConflict(Empty {}));
+        assert_eq!(decode_reply(Verb::Drop, &encode_reply(Verb::Drop, &refused)), Some(refused));
+        assert_eq!(unhex(&hex(&[0, 255, 16])), Some(vec![0, 255, 16]));
+        assert_eq!(unhex("0"), None);
+    }
+
+    #[test]
+    fn a_request_digest_ignores_the_retry_key_and_sees_every_field() {
+        let request = |key: u8, name: &str| Request::Create(proto::CreateRequest {
+            name: name.into(), retry_key: Bytes::from(vec![key; 16]), window_micros: None,
+        });
+        assert_eq!(request(1, "a").digest(), request(2, "a").digest());
+        assert_ne!(request(1, "a").digest(), request(1, "b").digest());
+    }
+
+    #[test]
+    fn windows_are_whole_seconds() {
+        assert_eq!(window_secs(Some(86_400_000_000)).unwrap(), Some(86_400));
+        assert_eq!(window_secs(None).unwrap(), None);
+        assert_eq!(window_secs(Some(1)).unwrap_err().code, "rtdb.multi/history-window");
+        assert_eq!(window_secs(Some(0)).unwrap_err().code, "rtdb.multi/history-window");
+    }
+
+    #[test]
+    fn gone_tells_a_drop_a_loss_a_rebind_and_a_move_apart() {
+        let (db, successor, other) = (Db(uuid::Uuid::from_u128(1)), Db(uuid::Uuid::from_u128(2)), Db(uuid::Uuid::from_u128(3)));
+        let lost = NamedRecord { name: "n".into(), lost_successor: Some(successor) };
+        let gone_with = |cause: GoneCause, pool: Option<&str>, database: Option<Db>| Reason::Gone(Gone {
+            cause: cause.into(),
+            rescope: Some(Rescope { pool: pool.map(str::to_owned), database_id: database.map(wire) }),
+        });
+        assert_eq!(gone_for(Some((db, &lost)), Some(NameRecord::Dropped { db })), gone(GoneCause::Dropped));
+        assert_eq!(gone_for(Some((db, &lost)), None), gone(GoneCause::Dropped));
+        assert_eq!(gone_for(Some((db, &lost)), Some(NameRecord::bound(successor))), gone_with(GoneCause::Lost, None, Some(successor)));
+        assert_eq!(gone_for(Some((db, &lost)), Some(NameRecord::bound(other))), gone_with(GoneCause::Rebound, None, Some(other)));
+        assert_eq!(gone_for(Some((db, &lost)), Some(NameRecord::bound(db))), gone(GoneCause::Dropped), "an ended head the name still binds");
+        assert_eq!(gone_for(None, Some(NameRecord::Moved { pool: Pool::new("b") })), gone_with(GoneCause::Moved, Some("b"), None));
+    }
+
+    #[test]
+    fn anomalies_map_to_adapter_refusals() {
+        assert_eq!(refusal(&Anomaly::new(AnomalyCategory::Conflict, RETRY_KEY_REUSED, "")), Reason::KeyConflict(Empty {}));
+        assert_eq!(refusal(&Anomaly::new(AnomalyCategory::Conflict, "rtdb/name-taken", "")), Reason::Forbidden(Empty {}));
+        assert_eq!(refusal(&Anomaly::incorrect("rtdb.multi/history-window", "")),
+            Reason::Unsupported(Unsupported { feature: "rtdb.multi/history-window".into() }));
+        assert_eq!(refusal(&Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/no-node", "")), unavailable());
+        assert!(!decided(&Err(unavailable())));
+        assert!(decided(&Err(gone(GoneCause::Dropped))));
+    }
+}

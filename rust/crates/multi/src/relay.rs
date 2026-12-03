@@ -104,8 +104,8 @@ impl Handler for NodeHandler {
                 Ok(acted) => Answer::Acted(acted),
                 Err(error) => Answer::refused(&error),
             },
-            Request::Admin(_) => Answer::refused(&Anomaly::new(
-                AnomalyCategory::Unsupported, "rtdb.multi/not-control", "Admin requests go to the control process, not a node",
+            Request::Admin(_) | Request::Lifecycle(_) => Answer::refused(&Anomaly::new(
+                AnomalyCategory::Unsupported, "rtdb.multi/not-control", "Admin and lifecycle requests go to the control process, not a node",
             )),
         };
         let _ = peer::write_frame(&mut stream, &answer).await;

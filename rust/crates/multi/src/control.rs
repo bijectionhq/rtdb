@@ -24,6 +24,11 @@
 //! `standard` caps it at 35 days and defaults it to 7. The control process checks a window against the route's tier,
 //! and the node that applies it checks again from the route, refusing `rtdb.multi/history-window` past the cap.
 //!
+//! It also serves the adapter's lifecycle actions (`lifecycle_api`): `peer::Request::Lifecycle` from the node whose
+//! Flight server authenticated the client, each under its retry key per principal, over the same acts. Every database
+//! a create, fork, kept fork or declared loss makes is recorded in `named/<cell>/<db>`, through which the adapter's
+//! database ids resolve to names.
+//!
 //! It replaces the RT reconciler and the intent-state lifecycle: there are no intents to resume, because each act's
 //! timers (`cell::timers`) finish or undo what a crashed act left, in the pool, without this process.
 
@@ -42,7 +47,9 @@ use crate::cell::lifecycle::{Outcome, check_window};
 use crate::cell::rank::{self, Candidate, K};
 use crate::cell::seam::{Fut, RestorePoints};
 use crate::cell::wire::{Act, Acted};
-use crate::peer::{self, Answer, Dialer, Handler, Transport};
+use crate::lifecycle_api::{self, Acts, LifecycleApi, LifecycleOptions};
+use crate::peer::{self, Answer, Dialer, Handler, NodeRef, Transport};
+use rtdb_journal_logkeeper::log::WriterKey;
 
 /// How many redirects one act follows before it gives up and the operator retries.
 const HOPS: usize = 4;
@@ -154,7 +161,9 @@ impl ControlPlane {
                 let tier = tier.unwrap_or_default();
                 asked_window(tier, window_secs)?;
                 self.control.route_new(&name, &pool, tier).await?;
-                self.created(&name, self.act(&pool, None, &Act::Create { name: name.clone(), window_secs, db: None }).await?)
+                let reply = self.created(&name, self.act(&pool, None, &Act::Create { name: name.clone(), window_secs, db: None }).await?)?;
+                self.name_born(&reply).await;
+                Ok(reply)
             }
             Request::Drop { name } => {
                 let pool = self.edge.route(&name).await?;
@@ -173,7 +182,9 @@ impl ControlPlane {
                 let db = self.bound(&pool, &parent).await?;
                 self.control.route_new(&child, &pool, tier).await?;
                 let act = Act::Fork { parent, child: child.clone(), as_of_micros, window_secs, at_position: None, db: None };
-                self.created(&child, self.act(&pool, db, &act).await?)
+                let reply = self.created(&child, self.act(&pool, db, &act).await?)?;
+                self.name_born(&reply).await;
+                Ok(reply)
             }
             Request::Restore { name, as_of_micros, keep_undone } => {
                 let pool = self.edge.route(&name).await?;
@@ -183,7 +194,10 @@ impl ControlPlane {
                     let tier = self.control.route_record(&name).await?.value.tier;
                     self.control.route_new(keep, &pool, tier).await?;
                 }
-                let acted = self.act(&pool, db, &Act::Restore { name: name.clone(), as_of_micros, keep_as: keep_undone, kept: None }).await?;
+                let acted = self.act(&pool, db, &Act::Restore { name: name.clone(), as_of_micros, keep_as: keep_undone.clone(), kept: None }).await?;
+                if let (Some(keep), Some(kept)) = (&keep_undone, acted.kept) {
+                    self.name_born(&Reply::Created { name: keep.clone(), db: kept }).await;
+                }
                 match acted.outcome.outcome()? {
                     Outcome::Done => Ok(Reply::Restored { name, kept: acted.kept }),
                     Outcome::Gone => Ok(Reply::Gone),
@@ -202,7 +216,13 @@ impl ControlPlane {
                 let pool = self.edge.route(&name).await?;
                 let db = self.bound(&pool, &name).await?;
                 let act = Act::DeclareLost { name: name.clone(), keepers, terminated, statement, confirmed };
-                self.created(&name, self.act(&pool, db, &act).await?)
+                let reply = self.created(&name, self.act(&pool, db, &act).await?)?;
+                if let (Some(lost), Reply::Created { db: successor, .. }) = (db, &reply)
+                    && let Err(error) = lifecycle_api::name_loss(self.registers(), &self.control.cell, lost, *successor, &name).await
+                {
+                    tracing::warn!(target: "rtdb_multi::control", code = %error.code, %name, "The loss is declared, but named/ does not record it; a lifecycle request for the lost database answers Gone{REBOUND}");
+                }
+                Ok(reply)
             }
             Request::Route { name, pool } => {
                 self.control.route_to(&name, &pool).await?;
@@ -248,6 +268,16 @@ impl ControlPlane {
             Outcome::Created { db } => Ok(Reply::Created { name: name.to_owned(), db }),
             Outcome::Gone => Ok(Reply::Gone),
             other => Err(unexpected(&other)),
+        }
+    }
+
+    /// Records the name a database an admin request made was born under (`named/`), so the adapter's lifecycle API
+    /// resolves its id. A hint: a failure is logged, and the request still answers what it did.
+    async fn name_born(&self, reply: &Reply) {
+        if let Reply::Created { name, db } = reply
+            && let Err(error) = lifecycle_api::name_database(self.registers(), &self.control.cell, *db, name).await
+        {
+            tracing::warn!(target: "rtdb_multi::control", code = %error.code, %name, "named/ does not record the new database");
         }
     }
 
@@ -311,6 +341,21 @@ impl ControlPlane {
         Err(failure.unwrap_or_else(|| {
             Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/no-node", format!("No node of {pool} took {}'s act", act.name()))
         }))
+    }
+}
+
+impl Acts for ControlPlane {
+    fn act<'a>(&'a self, pool: &'a Pool, db: Option<Db>, act: &'a Act) -> Fut<'a, Acted> {
+        Box::pin(ControlPlane::act(self, pool, db, act))
+    }
+
+    fn writer<'a>(&'a self, pool: &'a Pool, writer: WriterKey) -> Fut<'a, Option<NodeRef>> {
+        Box::pin(async move {
+            Ok(self.edge.writer(pool, writer).await?.map(|candidate| NodeRef {
+                node: candidate.key.node.as_str().to_owned(),
+                addr: Some(candidate.record.addr.clone()),
+            }))
+        })
     }
 }
 
@@ -381,9 +426,11 @@ impl PoolSide for Remote<'_> {
     }
 }
 
-/// The control process's end of the peer protocol: `Admin` requests from operators' `control` certificates.
+/// The control process's end of the peer protocol: `Admin` requests from operators' `control` certificates, and
+/// `Lifecycle` requests from nodes and operators.
 pub struct ControlHandler {
     pub plane: Arc<ControlPlane>,
+    pub lifecycle: Arc<LifecycleApi>,
 }
 
 #[async_trait::async_trait]
@@ -397,21 +444,36 @@ impl Handler for ControlHandler {
                     Err(error) => Answer::refused(&error),
                 }
             }
+            peer::Request::Lifecycle(call) => {
+                tracing::info!(target: "rtdb_multi::control", from = %peer.node, verb = ?call.verb, "Lifecycle request");
+                match self.lifecycle.call(call).await {
+                    Ok(reply) => Answer::Lifecycle(lifecycle_hex(&reply)),
+                    Err(error) => Answer::refused(&error),
+                }
+            }
             _ => Answer::refused(&Anomaly::new(AnomalyCategory::Unsupported, "rtdb.multi/not-a-node",
-                "The control process answers admin requests only")),
+                "The control process answers admin and lifecycle requests only")),
         };
         let _ = peer::write_frame(&mut stream, &answer).await;
     }
 }
 
-/// Runs the control process until cancelled: admin requests on `listener`, under `identity`'s `control` certificate.
-pub async fn run_control(identity: NodeIdentity, registers: Registers, listener: TcpListener, cancellation: CancellationToken) -> Result<()> {
+fn lifecycle_hex(bytes: &[u8]) -> String { bytes.iter().map(|byte| format!("{byte:02x}")).collect() }
+
+/// Runs the control process until cancelled: admin and lifecycle requests on `listener`, under `identity`'s `control`
+/// certificate, and the retry records' expiry.
+pub async fn run_control(
+    identity: NodeIdentity, registers: Registers, listener: TcpListener, mut lifecycle: LifecycleOptions, cancellation: CancellationToken,
+) -> Result<()> {
     if identity.role() != Role::Control {
         return Err(Anomaly::new(AnomalyCategory::Forbidden, "rtdb.multi/control-role", "The control process needs a control certificate"));
     }
     let cell = Cell::new(identity.scope().cell.to_string());
-    let plane = ControlPlane::new(registers, cell, Dialer::new(identity.clone(), ACT_TIMEOUT)?);
-    peer::serve(listener, identity, Arc::new(ControlHandler { plane }), cancellation).await
+    let plane = ControlPlane::new(registers.clone(), cell.clone(), Dialer::new(identity.clone(), ACT_TIMEOUT)?);
+    lifecycle.armed_by = identity.node().to_string();
+    let api = LifecycleApi::new(registers, cell, Arc::clone(&plane) as Arc<dyn Acts>, lifecycle);
+    tokio::spawn(Arc::clone(&api).run_expiry(lifecycle_api::EXPIRE_EVERY, cancellation.clone()));
+    peer::serve(listener, identity, Arc::new(ControlHandler { plane, lifecycle: api }), cancellation).await
 }
 
 #[cfg(test)]

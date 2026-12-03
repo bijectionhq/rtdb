@@ -4,8 +4,7 @@
 //!
 //! Ingress never reads a head and decides nothing: its reads are the edge's cached registers, and every node may
 //! refuse. One action per verdict: `Accept` splices; `Redirect` tries the named node first and moves it to the front of
-//! the cached ring; `HolderActive` backs off and retries the named holder, never the next candidate; `Overloaded` tries
-//! the next candidate; `Gone` forgets the route and resolves once more. After `k` activations the client is refused.
+//! the cached ring; `Overloaded` tries the next candidate; `Gone` forgets the route and resolves once more. After `k` activations the client is refused.
 //!
 //! pgwire sessions keep their splice and replay across moves (`crate::session`); Flight SQL is spliced as bytes.
 
@@ -43,9 +42,6 @@ pub const NO_NODE: &str = "rtdb.multi/no-node";
 pub struct IngressOptions {
     /// Activations per connection attempt (O5: `k = 3`).
     pub k: usize,
-    /// How many times a `HolderActive` holder is retried, with jittered exponential backoff from `backoff`.
-    pub holder_retries: u32,
-    pub backoff: Duration,
     pub startup_timeout: Duration,
     /// How long established sessions may finish after the listener stops.
     pub shutdown_grace: Duration,
@@ -61,7 +57,7 @@ pub struct IngressOptions {
 impl Default for IngressOptions {
     fn default() -> Self {
         Self {
-            k: 3, holder_retries: 6, backoff: Duration::from_millis(50),
+            k: 3,
             startup_timeout: crate::session::STARTUP_WITHIN, shutdown_grace: Duration::ZERO,
             maximum_connections: 4096, maximum_connections_per_database: 256,
             maximum_buffered_bytes: crate::session::DEFAULT_GATEWAY_FRAME_BYTES,
@@ -121,7 +117,7 @@ impl Ingress {
         let mut steps: VecDeque<NodeRef> = resolved.candidates.iter()
             .map(|candidate| NodeRef { node: candidate.key.node.as_str().to_owned(), addr: Some(candidate.record.addr.clone()) })
             .collect();
-        let (mut activations, mut redirects, mut holder_retries) = (0usize, 0usize, 0u32);
+        let (mut activations, mut redirects) = (0usize, 0usize);
         while let Some(step) = steps.pop_front() {
             if activations >= self.options.k { break; }
             activations += 1;
@@ -144,14 +140,6 @@ impl Ingress {
                     activations -= 1;
                 }
                 Verdict::Redirect { .. } | Verdict::Overloaded { .. } => {}
-                Verdict::HolderActive { holder } => {
-                    if holder_retries >= self.options.holder_retries { break; }
-                    tokio::time::sleep(jittered(self.options.backoff, holder_retries)).await;
-                    holder_retries += 1;
-                    activations -= 1;
-                    // Without a named holder, retry the same node after the backoff.
-                    steps.push_front(holder.unwrap_or(step));
-                }
                 Verdict::Gone { .. } => return Ok(Walked::Gone),
             }
         }
@@ -179,12 +167,6 @@ impl Drop for DatabaseConnection {
             if *count == 0 { counts.remove(&self.name); }
         }
     }
-}
-
-fn jittered(base: Duration, attempt: u32) -> Duration {
-    let ceiling = base.saturating_mul(1 << attempt.min(8));
-    let jitter = uuid::Uuid::new_v4().as_u128() as u64 % (ceiling.as_millis() as u64 + 1);
-    ceiling / 2 + Duration::from_millis(jitter / 2)
 }
 
 /// The session's way back to a holder after a move, a failover or a park: the same walk, vouching for its principal.
