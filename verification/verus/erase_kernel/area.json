@@ -5,6 +5,10 @@
     "--crate-type=lib"
   ],
   "required_functions": {
+    "proof::marker_emission::marker_inventory_start": "rust/crates/tx/src/transact/address_close/marker/emission.rs",
+    "proof::marker_emission::marker_key_frame": "rust/crates/tx/src/transact/address_close/marker/emission.rs",
+    "proof::a_marker_inventory_accepts_long_history_and_keeps_the_exact_end": "verification/verus/erase_kernel/proof.rs",
+    "proof::a_marker_key_cannot_extend_past_the_certified_suffix": "verification/verus/erase_kernel/proof.rs",
     "proof::marker_emission::admits_marker_emission": "rust/crates/tx/src/transact/address_close/marker/emission.rs",
     "proof::marker_emission::native_marker_value": "rust/crates/tx/src/transact/address_close/marker/emission.rs",
     "proof::a_marker_manifest_counts_actual_emissions": "verification/verus/erase_kernel/proof.rs",
@@ -45,6 +49,38 @@
     "proof::recovered_census_keeps_the_closing_store_cut_and_the_older_cut_distinct": "verification/verus/erase_kernel/proof.rs"
   },
   "controls": {
+    "bound_the_full_history_instead_of_the_marker_inventory": {
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/address_close/marker/emission.rs",
+          "find": "if start < MANIFEST_HEADER_BYTES || bytes < INVENTORY_FIELD_BYTES || bytes > MAX_MARKER_INVENTORY_BYTES {",
+          "replace": "if start < MANIFEST_HEADER_BYTES || bytes < INVENTORY_FIELD_BYTES || manifest > MAX_MARKER_INVENTORY_BYTES {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/address_close/marker/emission.rs",
+          "function": "marker_inventory_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "admit_a_marker_frame_past_the_certified_suffix": {
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/address_close/marker/emission.rs",
+          "find": "    key != 0 && key <= MAX_MARKER_KEY_BYTES && key <= remaining",
+          "replace": "    key != 0 && key <= MAX_MARKER_KEY_BYTES"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/address_close/marker/emission.rs",
+          "function": "marker_key_frame",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "accept_a_marker_manifest_omitting_an_emission": {
       "mutate": [
         {

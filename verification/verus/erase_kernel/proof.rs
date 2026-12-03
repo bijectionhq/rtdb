@@ -15,6 +15,21 @@ use vstd::prelude::*;
 
 verus! {
 
+fn a_marker_inventory_accepts_long_history_and_keeps_the_exact_end(total: usize)
+    requires total >= 18,
+{
+    let start = marker_emission::marker_inventory_start(total, 4);
+    let crosses_header = marker_emission::marker_inventory_start(17, 4);
+    assert(start matches Some(offset) && offset as int + 4 == total);
+    assert(crosses_header.is_none());
+}
+
+fn a_marker_key_cannot_extend_past_the_certified_suffix() {
+    let exact = marker_emission::marker_key_frame(5, 5);
+    let truncated = marker_emission::marker_key_frame(5, 4);
+    assert(exact && !truncated);
+}
+
 fn a_marker_manifest_counts_actual_emissions() {
     let no_change = marker_emission::admits_marker_emission(1, 0, 0);
     let replaced = marker_emission::admits_marker_emission(1, 2, 2);

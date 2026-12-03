@@ -16,10 +16,9 @@ const EVENTS: u8 = 2;
 const DERIVED: u8 = 4;
 const MAX_CARRIER_BYTES: usize = 4096;
 mod emission;
-use emission::{MAX_EMITTED_MARKERS, admits_marker_emission, native_marker_value};
+use emission::{INVENTORY_FIELD_BYTES, MAX_EMITTED_MARKERS, MAX_MARKER_KEY_BYTES,
+    admits_marker_emission, marker_inventory_start, marker_key_frame, native_marker_value};
 
-const MAX_MARKER_KEY_BYTES: usize = 4096;
-const MAX_MANIFEST_BYTES: usize = (MAX_EMITTED_MARKERS + 1) * MAX_MARKER_KEY_BYTES;
 type OrderedPosition = [u8; 24];
 type ByteWrite = (Vec<u8>, Option<Vec<u8>>);
 
@@ -120,7 +119,7 @@ impl<'a> ContributionKey<'a> {
         let Some(certificate) = view.row(&table, &certificate_id, at) else { return Ok(None); };
         let evidence: MarkerPublication = encoding::decode(original_value(certificate, written).ok_or_else(invalid_record)?)
             .map_err(|_| invalid_record())?;
-        if self.route.world != ROOT || usize::from(evidence.count) > MAX_EMITTED_MARKERS {
+        if self.route.world != ROOT || evidence.manifest_ordinal < derive::DERIVE_ORDINAL_BASE {
             return Err(invalid_record());
         }
         let stamp: [u8; 16] = self.position[..16].try_into().map_err(|_| invalid_record())?;
@@ -128,21 +127,19 @@ impl<'a> ContributionKey<'a> {
         let manifest_id = EntityId::Binary(derive::stamped_key(&manifest_prefix, &stamp, evidence.manifest_ordinal));
         let Some(entry) = view.row(&table, &manifest_id, at) else { return Ok(None); };
         let Some(value) = original_value(entry, written) else { return Ok(None); };
-        if value.len() > MAX_MANIFEST_BYTES { return Err(invalid_record()); }
-        let manifest = Manifest::decode(value).map_err(|_| invalid_record())?;
-        let keys = manifest.written_keys;
-        if manifest.closed || keys.len() != usize::from(evidence.count) || key_digest(&keys) != Some(evidence.emitted_keys) {
+        let inventory = MarkerInventory::open(value, evidence.inventory_bytes as usize, evidence.count).ok_or_else(invalid_record)?;
+        if inventory.commitment() != evidence.inventory_sha256 {
             return Err(invalid_record());
         }
         let mut carrier_segment = Vec::new();
         segment(&mut carrier_segment, carrier);
         let place = self.route.place_prefix(INDEX_FAMILY);
         let mut retire = Vec::new();
-        for key in keys {
-            if !emitted_marker(&key, &place, &carrier_segment, &stamp, evidence.manifest_ordinal) {
+        for key in inventory.keys {
+            if !emitted_marker(key, &place, &carrier_segment, &stamp, evidence.manifest_ordinal) {
                 return Err(invalid_record());
             }
-            let id = EntityId::Binary(key);
+            let id = EntityId::Binary(key.to_vec());
             let Some(current) = view.row(&table, &id, at) else { continue; };
             if !native_marker_value(original_value(current, written)) {
                 return Ok(None);
@@ -187,14 +184,15 @@ fn ordinal(position: &OrderedPosition) -> u64 {
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 struct MarkerPublication {
     manifest_ordinal: u64,
+    inventory_bytes: u32,
     count: u8,
-    emitted_keys: [u8; 32],
+    inventory_sha256: [u8; 32],
 }
 
 struct Recorded {
     manifest: Vec<u8>,
     writes: Vec<derive::EmittedWrite>,
-    evidence: MarkerPublication,
+    ordinal: u64,
 }
 
 struct Line<'a> {
@@ -246,7 +244,6 @@ impl<'a> MarkerPublications<'a> {
         if !matches!(derive.levels.as_slice(), [level] if level.prefix == derive.manifest_prefix && level.through.is_none())
             || previous.closed || applied.manifest.closed
             || !admits_marker_emission(entries.len(), applied.writes.len(), applied.manifest.written_keys.len())
-            || applied.manifest.encoded_len() > MAX_MANIFEST_BYTES
         {
             return;
         }
@@ -261,11 +258,8 @@ impl<'a> MarkerPublications<'a> {
                 && emitted_marker(key, &line.index, &line.carrier_segment, &encoded_stamp, manifest_ordinal)
         });
         if !simple || !exact { return; }
-        let keys = &applied.manifest.written_keys;
-        let Some(digest) = key_digest(keys) else { return; };
         let manifest = derive::stamped_key(&derive.manifest_prefix, &encoded_stamp, manifest_ordinal);
-        let evidence = MarkerPublication { manifest_ordinal, count: keys.len() as u8, emitted_keys: digest };
-        line.recording = Some(Recorded { manifest, writes: applied.writes.clone(), evidence });
+        line.recording = Some(Recorded { manifest, writes: applied.writes.clone(), ordinal: manifest_ordinal });
     }
 
     pub(in crate::transact) fn writes(self, derived: &[ByteWrite], plain: &[ByteWrite], bounds: &BTreeMap<Vec<u8>, i64>, stamp: StoreStamp)
@@ -288,16 +282,26 @@ impl<'a> MarkerPublications<'a> {
         for line in self.lines.into_values() {
             let Some(actual) = line.recording else { continue; };
             let event = [line.event_prefix.as_slice(), &stamp.encode(), &line.pointers[0].position[16..]].concat();
-            let one_put = |key: &[u8]| matches!(occurrences.get(key), Some((1, Some(_))));
-            if events.get(line.event_prefix.as_slice()) != Some(&1) || !one_put(&event)
-                || !one_put(&actual.manifest) || bounds.contains_key(&actual.manifest)
+            let Some((1, Some(manifest))) = occurrences.get(actual.manifest.as_slice()).copied() else { continue; };
+            if events.get(line.event_prefix.as_slice()) != Some(&1) || !matches!(occurrences.get(event.as_slice()), Some((1, Some(_))))
+                || bounds.contains_key(&actual.manifest)
                 || actual.writes.iter().any(|write| {
                     occurrences.get(write.key.as_slice()).copied() != Some((1, write.value.as_deref()))
                         || bounds.contains_key(&write.key)
                 }) {
                 continue;
             }
-            let raw = encoding::encode(&actual.evidence).map_err(|_| invalid_record())?;
+            let inventory_bytes = INVENTORY_FIELD_BYTES + actual.writes.iter().map(|write| INVENTORY_FIELD_BYTES + write.key.len()).sum::<usize>();
+            let count = u8::try_from(actual.writes.len()).map_err(|_| invalid_record())?;
+            let Some(inventory) = MarkerInventory::open(manifest, inventory_bytes, count) else { continue; };
+            if !inventory.keys.iter().copied().eq(actual.writes.iter().map(|write| write.key.as_slice())) { continue; }
+            let evidence = MarkerPublication {
+                manifest_ordinal: actual.ordinal,
+                inventory_bytes: u32::try_from(inventory_bytes).map_err(|_| invalid_record())?,
+                count,
+                inventory_sha256: inventory.commitment(),
+            };
+            let raw = encoding::encode(&evidence).map_err(|_| invalid_record())?;
             out.extend(line.pointers.iter().map(|pointer| (pointer.marker_key(stamp), Some(raw.clone()))));
         }
         Ok(out)
@@ -319,10 +323,66 @@ fn emitted_marker(key: &[u8], place: &[u8], carrier: &[u8], stamp: &[u8; 16], ma
         && position[..16] == *stamp && derive::DERIVE_ORDINAL_BASE <= emitted && emitted < manifest
 }
 
-fn key_digest(keys: &[Vec<u8>]) -> Option<[u8; 32]> {
-    let canonical = encoding::encode(keys).ok()?;
-    let mut hash = Sha256::new();
-    hash.update(b"rtdb.store/closure-marker-emission/v1\0");
-    hash.update(canonical);
-    Some(hash.finalize().into())
+struct MarkerInventory<'a> {
+    encoded: &'a [u8],
+    keys: Vec<&'a [u8]>,
+}
+
+impl<'a> MarkerInventory<'a> {
+    fn open(manifest: &'a [u8], inventory_bytes: usize, count: u8) -> Option<Self> {
+        let start = marker_inventory_start(manifest.len(), inventory_bytes)?;
+        if !manifest.starts_with(&[2, 0]) || usize::from(count) > MAX_EMITTED_MARKERS {
+            return None;
+        }
+        let encoded = &manifest[start..];
+        let (frame_count, mut rest) = encoded.split_first_chunk::<INVENTORY_FIELD_BYTES>()?;
+        if u32::from_be_bytes(*frame_count) != u32::from(count) {
+            return None;
+        }
+        let mut keys = Vec::with_capacity(usize::from(count));
+        for _ in 0..count {
+            let (length, tail) = rest.split_first_chunk::<INVENTORY_FIELD_BYTES>()?;
+            let length = usize::try_from(u32::from_be_bytes(*length)).ok()?;
+            if !marker_key_frame(length, tail.len()) { return None; }
+            let (key, tail) = tail.split_at(length);
+            keys.push(key);
+            rest = tail;
+        }
+        rest.is_empty().then_some(Self { encoded, keys })
+    }
+
+    fn commitment(&self) -> [u8; 32] {
+        let mut hash = Sha256::new();
+        hash.update(b"rtdb.store/closure-marker-inventory/v2\0");
+        hash.update(self.encoded);
+        hash.finalize().into()
+    }
+}
+
+#[test]
+fn marker_inventory_uses_only_the_exact_suffix_of_a_long_manifest() {
+    let keys = vec![b"old posting".to_vec(), b"new posting".to_vec()];
+    let segment = derive::Segment {
+        from: 0, to: 1, kind: EntryKind::Marker, identity: vec![7; MAX_MARKER_KEY_BYTES],
+        enter_value: vec![1], leave_value: vec![], live_key: vec![],
+    };
+    let manifest = Manifest { segments: vec![segment; 128], horizon: 1, written_keys: keys.clone(), closed: false };
+    let bytes = manifest.encode();
+    let suffix = INVENTORY_FIELD_BYTES + keys.iter().map(|key| INVENTORY_FIELD_BYTES + key.len()).sum::<usize>();
+    assert!(bytes.len() > emission::MAX_MARKER_INVENTORY_BYTES);
+    let opened = MarkerInventory::open(&bytes, suffix, 2).unwrap();
+    assert!(opened.keys.iter().copied().eq(keys.iter().map(Vec::as_slice)));
+    assert_eq!(opened.encoded.len(), suffix);
+    assert!(MarkerInventory::open(&bytes, suffix - 1, 2).is_none());
+    assert!(MarkerInventory::open(&bytes, suffix, 1).is_none());
+    let expected = opened.commitment();
+
+    let mut changed = bytes;
+    *changed.last_mut().unwrap() ^= 1;
+    assert_ne!(MarkerInventory::open(&changed, suffix, 2).unwrap().commitment(), expected);
+    changed.push(0);
+    assert!(MarkerInventory::open(&changed, suffix + 1, 2).is_none());
+
+    let closed = Manifest { closed: true, ..manifest }.encode();
+    assert!(MarkerInventory::open(&closed, suffix, 2).is_none());
 }

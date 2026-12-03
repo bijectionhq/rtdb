@@ -7,6 +7,35 @@ use vstd::prelude::*;
 pub(super) const MAX_PLANNED_MARKERS: usize = 8;
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub(super) const MAX_EMITTED_MARKERS: usize = 2 * MAX_PLANNED_MARKERS;
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(super) const MAX_MARKER_KEY_BYTES: usize = 4096;
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(super) const MANIFEST_HEADER_BYTES: usize = 14;
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(super) const INVENTORY_FIELD_BYTES: usize = 4;
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(super) const MAX_MARKER_INVENTORY_BYTES: usize =
+    INVENTORY_FIELD_BYTES + MAX_EMITTED_MARKERS * (INVENTORY_FIELD_BYTES + MAX_MARKER_KEY_BYTES);
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.is_some() <==> (INVENTORY_FIELD_BYTES <= bytes <= MAX_MARKER_INVENTORY_BYTES
+        && manifest as int >= MANIFEST_HEADER_BYTES as int + bytes as int),
+    out matches Some(start) ==> start as int + bytes == manifest,
+))]
+pub(super) fn marker_inventory_start(manifest: usize, bytes: usize) -> Option<usize> {
+    let start = manifest.checked_sub(bytes)?;
+    if start < MANIFEST_HEADER_BYTES || bytes < INVENTORY_FIELD_BYTES || bytes > MAX_MARKER_INVENTORY_BYTES {
+        return None;
+    }
+    Some(start)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (0 < key <= MAX_MARKER_KEY_BYTES && key <= remaining),
+))]
+pub(super) fn marker_key_frame(key: usize, remaining: usize) -> bool {
+    key != 0 && key <= MAX_MARKER_KEY_BYTES && key <= remaining
+}
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (planned <= MAX_PLANNED_MARKERS && emitted <= MAX_EMITTED_MARKERS && emitted == listed),
