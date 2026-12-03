@@ -92,3 +92,23 @@ pub(super) fn epoch_compact_disposition(exact_original: bool, live_marker: bool,
         _ => EpochCompactDisposition::Pending,
     }
 }
+
+pub(super) enum PresenceDisposition {
+    Retire,
+    Settled,
+    Pending,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out == PresenceDisposition::Retire) == (live && exact_live && !receipt),
+    (out == PresenceDisposition::Settled) == (!live && receipt && exact_receipt),
+))]
+pub(super) fn presence_disposition(live: bool, exact_live: bool, receipt: bool, exact_receipt: bool) -> PresenceDisposition {
+    if live && exact_live && !receipt {
+        PresenceDisposition::Retire
+    } else if !live && receipt && exact_receipt {
+        PresenceDisposition::Settled
+    } else {
+        PresenceDisposition::Pending
+    }
+}

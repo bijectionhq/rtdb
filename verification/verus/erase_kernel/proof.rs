@@ -171,6 +171,20 @@ fn a_claim_emission_is_one_signed_unit() {
     assert(enter && leave && !zero && !multiple);
 }
 
+fn a_presence_delta_requires_the_original_or_a_receipt() {
+    use marker_emission::PresenceDisposition;
+    let live = marker_emission::presence_disposition(true, true, false, false);
+    let absent = marker_emission::presence_disposition(false, false, false, false);
+    let substituted = marker_emission::presence_disposition(true, false, false, false);
+    let contradictory = marker_emission::presence_disposition(true, true, true, true);
+    let settled = marker_emission::presence_disposition(false, false, true, true);
+    let unrelated = marker_emission::presence_disposition(false, false, true, false);
+    assert(live == PresenceDisposition::Retire);
+    assert(settled == PresenceDisposition::Settled);
+    assert(absent == PresenceDisposition::Pending && substituted == PresenceDisposition::Pending
+        && contradictory == PresenceDisposition::Pending && unrelated == PresenceDisposition::Pending);
+}
+
 fn an_empty_marker_scan_is_terminal_only() {
     let exhausted = marker_scan_page::admits_marker_scan_page(0, false, false);
     let nonterminal = marker_scan_page::admits_marker_scan_page(0, true, true);

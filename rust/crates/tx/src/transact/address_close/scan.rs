@@ -123,6 +123,7 @@ pub(in crate::transact) struct PreparedScan {
     predecessor: BranchCut,
     page: ScannedPage,
     marker_retirements: Vec<Vec<u8>>,
+    presence_receipts: BTreeMap<Vec<u8>, Vec<u8>>,
 }
 
 pub(in crate::transact) fn receipt_namespace() -> [u8; 32] {
@@ -423,6 +424,7 @@ impl PreparedScan {
         let mut after = prior;
         let mut carriers = Vec::new();
         let mut marker_retirements = BTreeSet::new();
+        let mut presence_receipts = BTreeMap::new();
         let mut observed_complete = true;
         for entry in inventory.entries {
             let position = ordered_suffix(&entry.key, &prefix)?;
@@ -438,7 +440,12 @@ impl PreparedScan {
             let effects = pointer.retireable_markers(carrier, &view, entry.written, close_cut)?;
             observed_complete &= covers_native_contributor(effects.is_some(), value.starts_with(&[3]));
             match effects {
-                Some(markers) => marker_retirements.extend(markers),
+                Some(retirements) => {
+                    marker_retirements.extend(retirements.markers);
+                    for (key, value) in retirements.presence_receipts {
+                        if presence_receipts.insert(key, value).is_some() { return Err(invalid()); }
+                    }
+                },
                 None if exact_fact => return Ok(None),
                 None => (),
             }
@@ -451,7 +458,11 @@ impl PreparedScan {
         }
         let frozen = encoding::encode(&(input, &carriers)).map_err(|_| invalid())?;
         let marker_retirements: Vec<_> = marker_retirements.into_iter().collect();
-        let retired = encoding::encode(&marker_retirements).map_err(|_| invalid())?;
+        let retired = if presence_receipts.is_empty() {
+            encoding::encode(&marker_retirements)
+        } else {
+            encoding::encode(&(b"presence-receipts.v1", &marker_retirements, &presence_receipts))
+        }.map_err(|_| invalid())?;
         let digest = Sha256::digest(&frozen).into();
         let retired = Sha256::digest(&retired).into();
         let original = predecessor.basis.incarnation();
@@ -464,7 +475,7 @@ impl PreparedScan {
         };
         let through = Cursor { original, closure, after, exhausted: inventory.resume.is_none(), input_sha256, native };
         let page = ScannedPage { original: predecessor.basis, before: prior, through, count: carriers.len(), digest, retired };
-        Ok(Some(Self { route, predecessor, page, marker_retirements }))
+        Ok(Some(Self { route, predecessor, page, marker_retirements, presence_receipts }))
     }
 
     pub(in crate::transact) fn stage(self, index: &BranchIndex, writer: StoreWriterClaim, position: u64, now: Timestamp)
@@ -503,6 +514,10 @@ impl PreparedScan {
                 ids: self.marker_retirements.into_iter().map(EntityId::Binary).collect(), valid: None });
         }
         ops.push(Op::Put { branch: MAIN_BRANCH.into(), table: store_table(), rows, if_absent: false });
+        if !self.presence_receipts.is_empty() {
+            let rows = self.presence_receipts.into_iter().map(|(key, value)| store_row(EntityId::Binary(key), value)).collect();
+            ops.push(Op::Put { branch: MAIN_BRANCH.into(), table: store_table(), rows, if_absent: true });
+        }
         if publishes_native_completion(self.page.through.exhausted, self.page.through.native.is_some()) {
             let through = self.page.through;
             let coverage = through.native.ok_or_else(invalid)?;
