@@ -95,7 +95,8 @@ The [settlement audit](rtdb/evidence/W0-W10-settlement-consumers.md) covers the 
 
 **Earlier evidence:** Provider leases (hosted journal, sealed delivery) used bounded deadlines on monotonic clocks, checked when each provider request was admitted.
 Superseded tries and search runs were retained through the legacy garbage window.
-Verus area `read_lease` covered the strict deadline guard.
+The earlier standalone proof covered the strict provider deadline.
+The strict serving cutoff is checked in the [activation proof](verus/activation/area.json) and linked to the [serving lease law](rtdb/RTDB/Serve/Lease.lean).
 Query capture, delegated fragments and membership queries refuse unconfirmed or expired leases at admission with the retryable `rtdb.node/catalog-not-current` error.
 The native query fixture also checks that offline admission needs no replica lease.
 The [collector turnover study](tla/CollectorTurnover.tla) checks fresh observation and conditional reclamation in a successor term.
@@ -107,7 +108,7 @@ The hosted replay sends an installed release from the directory floor to the exa
 Source and external transaction resolution request a store catalog hold before evaluation.
 The local ledger fixture verifies that the transaction and its cursor retain the hold, then observes the floor advance after cursor drop and a subsequent stale capture refused.
 
-**Start from:** `storage/src/{read_lease,lease_decision,io_region}.rs`, `node/src/{database,node}.rs`, `maintenance/src/gc.rs`, `index/src/partition.rs`; models [`RTDBTakeover` lease](tla/RTDBTakeover_lease.cfg), `tla/ReaderIO.tla` and `tla/ResidenceReaderRetention.tla`.
+**Start from:** `storage/src/{lease_decision,io_region}.rs`, `node/src/{database,node}.rs`, `maintenance/src/gc.rs`, `index/src/partition.rs`; models [`RTDBTakeover` lease](tla/RTDBTakeover_lease.cfg), `tla/ReaderIO.tla` and `tla/ResidenceReaderRetention.tla`.
 
 **Open obligations:**
 

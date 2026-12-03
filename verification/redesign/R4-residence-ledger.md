@@ -46,7 +46,9 @@ The [Lean comparison](../lean/ResidenceReaderRetention.lean) explains why an unr
 ## What R4 deletes
 
 - `GarbageConfig::garbage_lifetime` and the system-time arithmetic in `TrieCollector::default_garbage_as_of` (`maintenance/src/gc.rs`).
-- The fixed read lease and its tip-anchored currency: `storage/src/{read_lease,lease_decision}.rs`, `node/src/read_currency.rs`, `Database::read_lease`, and the collector's first-observed wait (`TrieCollector::leased_out`). Keep the per-request check in `IoRegion`, re-anchored on the hold.
+- The fixed provider lease, tip-anchored read currency and the collector's first-observed wait give way to a dependency root that stays live through provider drain.
+  During caller migration, the legacy strict cutoff has Storage regression coverage.
+  The [serving lease law](../rtdb/RTDB/Serve/Lease.lean) covers the separate serving deadline.
 - The unbounded in-process registry in `index/src/partition.rs` (`Retention::readers`), or reduce it to a cache of ledger holds.
 - Multi's reaper grace and wall-clock release stamps (`multi/src/store.rs` releases, `multi/src/main.rs` `--grace` check), once each release has deletion authority independent of its timestamp.
 
@@ -99,7 +101,7 @@ A coordinated hold through hosted term placement and live-provider qualification
 1. Start by reading the peer's `CatalogReaders` and `ResidenceRetirement.tla`, and the last day of commits touching `multi/src`, `directory/src` and `maintenance/src/gc.rs`. If a peer session is mid-way, coordinate through the programme rather than branching the design.
 2. Define the ledger operations once, as a small trait both deployments implement (admit hold, renew, release, observe, advance floor), and implement it for Multi on the directory and for classic on conditional writes. Avoid making classic depend on the whole `Directory` trait.
 3. Move physical retirement behind the grant owner, then remove each timer when the corresponding admission and recovery paths are covered.
-4. Thread the hold through `QueryContext` where the read lease is today (`CatalogSnapshot::read_lease`, cursor `IoRegion::leased`), and through served scan fragments (`Node::scan_fragment`).
+4. Carry each catalog hold through the query context, the cursor's I/O region and served scan fragments.
 5. Classic conditional writes: check each provider adapter (`storage/src/remote.rs`, local store) supports the primitive you choose; record any provider without it as unsupported rather than emulating it.
 
 ## Production admission and reclamation paths

@@ -413,7 +413,8 @@ It also exercises the Azure adapter against a loopback provider and separately m
   The model treats reference accounting and collection authorization as atomic and requires a conclusive provider completion for the deletion step.
   Verus checks the native reader selection decision over the locally captured catalog list.
   The selected Rust maintenance and storage tests exercise the single-partition authority and the transfer of its lifetime into provider I/O.
-  `verus/read_lease` verifies that a provider request begins only strictly before its read lease deadline.
+  The link:rtdb/RTDB/Reclaim/Process.lean[rooted I/O laws] check drain before release.
+  The link:rtdb/RTDB/Serve/Lease.lean[serving lease law] keeps a strict cutoff for serving.
 * The link:tla/RTDBCompaction.cfg[compaction publication configuration] checks one durable, complete output group per replacement.
   The link:rtdb/evidence/W5-group-landed.md[standalone and composed gate] rejects an early child, a missing child and a child from another generation.
   The link:tla/RTDBCompactionOverlap.cfg[overlap configuration] stages sibling writes independently across two generations.
