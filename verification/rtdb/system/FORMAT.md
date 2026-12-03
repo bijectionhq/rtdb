@@ -318,6 +318,10 @@ That effect carries `epoch` and `to`.
 The keeper call references the initiating effect, and its reply follows the call.
 A stop triggered by a later observation carries the preceding cause as in version 2.
 The application remains withdrawn when Release returns an ambiguous result.
+For a retirement plan, the session emits `demote` before an `end` effect carrying `epoch` and `at`.
+The keeper `end` call references that effect, uses `at` as its `size`, and carries the observed `dispose` flag.
+The seeded producer samples a linearizable head after the successful End reply and before recording `ended`.
+The `ended` event cites both replies in that order, with the same handle observing a terminal head at the requested size.
 
 ```jsonl
 {"kind":"rtdb","seq":6,"node":0,"database":7,"event":{"kind":"claim"},"effects":[{"kind":"claim","epoch":1}],"cause":[]}
