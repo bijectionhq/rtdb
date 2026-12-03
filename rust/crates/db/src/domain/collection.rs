@@ -507,8 +507,14 @@ impl DomainStorage {
                 roots.extend(edge.pinned().map(|(at, digest)| root_ref(parent, *at, *digest)));
             }
         }
-        for (db, root) in crate::multi::roots::current_roots(self.store.as_ref()).await? {
-            roots.push(root_ref(db, root.announce.through.0, root.announce.root));
+        for (db, root) in crate::multi::roots::current_colds(self.store.as_ref()).await? {
+            match root {
+                crate::ColdRoot::Root(root) => roots.push(root_ref(db, root.announce.through.0, root.announce.root)),
+                // The parent's root a fork child is born on stays reachable until the child cuts a root of its own,
+                // whether or not the parent's edge and pin remain.
+                crate::ColdRoot::Fork(fork) => roots.push(root_ref(fork.parent, fork.at, fork.root)),
+                crate::ColdRoot::Empty => {}
+            }
         }
         Ok(roots)
     }

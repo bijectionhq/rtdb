@@ -8,10 +8,7 @@
 //! A fork child's `ForkRoot` is its root object at position zero, written before its head exists: a failover's genesis
 //! walk names a root by digest alone, so the bytes of every root a head ever held have to be found by listing.
 
-use std::sync::Arc;
-
 use bytes::{Buf, BufMut, Bytes, BytesMut};
-use rtdb_storage::sealing::unit_store::UploadTag as _;
 use rtdb_format::journal::Record;
 use rtdb_lineage::Digest;
 use rtdb_store::{ObjectKey, ObjectStore};
@@ -19,8 +16,8 @@ use rtdb_stream_journal::{Lsn, log::Next};
 use rtdb_types::{Anomaly, Result, Timestamp, kernel::Announce};
 use uuid::Uuid;
 
-/// The format of a root object and of a `Cold` head's root bytes (L8).
-const FORMAT: u8 = 1;
+/// The format of a root object and of a `Cold` head's root bytes (L8). Format 1 carried no fork depth and no fork cut.
+const FORMAT: u8 = 2;
 
 const EMPTY: u8 = 0;
 const ROOT: u8 = 1;
@@ -230,20 +227,19 @@ pub(crate) fn root_key(db: Uuid, through: Lsn) -> Result<ObjectKey> {
     Ok(ObjectKey::new(format!("{}/{:020}", roots_prefix(db), through.0))?)
 }
 
-/// Writes `root` as `db`'s root object at its `through`, tagged for the writer of tenure `epoch` as every upload is.
-/// A writer writes it before the `Announce` that names it: until then nothing references it, so a crash leaves an
-/// orphan its tag lets collection take, and an announced root always has its object.
-/// A repeat with the same bytes is a completed retry.
-pub(crate) async fn put_root(store: &Arc<dyn ObjectStore>, db: Uuid, epoch: u64, root: &RootRef) -> Result<()> {
-    let key = root_key(db, root.through)?;
-    crate::domain::TenureTag::new(Arc::clone(store), db, Some(epoch)).tag(&key).await?;
-    store.put(&key, ColdRoot::Root(root.clone()).encode()?).await?;
+/// Writes `root` as `db`'s root object at its `through`, before the `Announce` that names it, so an announced root
+/// always has its object. Collection never lists root objects, which leave only with their database's disposal, so it
+/// carries no tenure tag. A repeat with the same bytes is a completed retry.
+pub(crate) async fn put_root(store: &dyn ObjectStore, db: Uuid, root: &RootRef) -> Result<()> {
+    store.put(&root_key(db, root.through)?, ColdRoot::Root(root.clone()).encode()?).await?;
     Ok(())
 }
 
 /// Writes a fork child's `ForkRoot` as its root object at position zero, before its `Cold` head is created: the head
 /// will name the root by digest alone once the child wakes, and a failover that walks back to it finds the bytes here.
-/// It carries no tenure tag, since no writer exists yet; it lies under the child's own prefix, which disposal sweeps.
+/// Like every root object it carries no tenure tag: collection never lists it, and the child's disposal sweeps it.
+/// Until the child cuts a root of its own, collection walks the parent's root it names, so the pages it reads through
+/// stay whether or not the parent's fork edge remains.
 /// A repeat with the same bytes is a completed retry.
 pub async fn put_birth_root(store: &dyn ObjectStore, child: Uuid, cold: &ColdImage) -> Result<()> {
     let ColdRoot::Fork(_) = cold.decode()? else {
@@ -277,6 +273,15 @@ pub async fn newest_root(store: &dyn ObjectStore, db: Uuid) -> Result<Option<Roo
 /// Every database's newest root object, found by listing: the current root of each awake database, which collection
 /// walks whatever its registry holds.
 pub(crate) async fn current_roots(store: &dyn ObjectStore) -> Result<Vec<(Uuid, RootRef)>> {
+    Ok(current_colds(store).await?.into_iter().filter_map(|(db, root)| match root {
+        ColdRoot::Root(root) => Some((db, root)),
+        ColdRoot::Empty | ColdRoot::Fork(_) => None,
+    }).collect())
+}
+
+/// Every database's newest root object, whatever it encodes: a fork child that has not flushed yet has only its birth
+/// root, whose `ForkRoot` names the parent's root its state is read through.
+pub(crate) async fn current_colds(store: &dyn ObjectStore) -> Result<Vec<(Uuid, ColdRoot)>> {
     let mut databases = std::collections::BTreeSet::new();
     for object in store.list(Some(&ObjectKey::new("db")?)).await? {
         let mut parts = object.key.as_str().split('/');
@@ -288,7 +293,7 @@ pub(crate) async fn current_roots(store: &dyn ObjectStore) -> Result<Vec<(Uuid, 
     }
     let mut roots = Vec::new();
     for db in databases {
-        if let Some(root) = newest_root(store, db).await? {
+        if let Some(root) = newest_cold(store, db).await? {
             roots.push((db, root));
         }
     }
@@ -325,6 +330,8 @@ fn malformed(detail: &str) -> Anomaly {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use rtdb_types::kernel::Pos;
 
     use super::*;
@@ -350,6 +357,11 @@ mod tests {
     }
 
     #[test]
+    fn a_root_in_format_one_is_refused() {
+        assert_eq!(ColdRoot::decode(&[1, EMPTY]).unwrap_err().code, "rtdb/root-format");
+    }
+
+    #[test]
     fn root_names_sort_as_their_positions() {
         let db = Uuid::from_u128(1);
         let (nine, ten) = (root_key(db, Lsn(9)).unwrap(), root_key(db, Lsn(10)).unwrap());
@@ -362,7 +374,7 @@ mod tests {
         let db = Uuid::from_u128(1);
         for through in [9, 10, 100] {
             let root = RootRef { announce: announce(through - 1), through: Lsn(through), last_masking: Lsn(0), depth: 0 };
-            put_root(&store, db, 1, &root).await.unwrap();
+            put_root(store.as_ref(), db, &root).await.unwrap();
         }
         assert_eq!(newest_root(store.as_ref(), db).await.unwrap().map(|root| root.through), Some(Lsn(100)));
     }

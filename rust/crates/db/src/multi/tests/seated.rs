@@ -399,3 +399,28 @@ async fn a_writer_whose_member_is_lost_reseals_onto_fresh_members_with_every_wri
     assert_eq!(second.head().cut().basis, acknowledged.basis);
     second.transact(&put(2, 2, "after the reseal")).await.unwrap();
 }
+
+#[tokio::test]
+async fn a_fork_childs_birth_root_keeps_the_parents_root_through_a_collection_before_its_first_flush() {
+    let cell = Cell::new();
+    let log = MemoryLog::default();
+    let (handle, cold) = born(&log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.transact(&put(1, 1, "inherited")).await.unwrap();
+    let parked = writer.park_cold().await.unwrap();
+    let sealed = writer.seal_parked(parked.clone()).await.unwrap();
+    let mut parent = cell.storage.scratch(DATABASE).await.unwrap();
+    let forked = parent.fork_cold(&parked.cold, "child", None).await.unwrap();
+    bear(&cell, &handle, CHILD, &forked).await;
+    parent.close_fork_edge("child").await.unwrap();
+
+    // The parent moves on and nothing of its own names the root the child was born on.
+    let mut writer = wake(&cell, &handle, sealed).await;
+    writer.transact(&put(2, 2, "after the fork")).await.unwrap();
+    writer.flush().await.unwrap();
+    crate::domain::forget_roots(cell.store.as_ref(), DATABASE).await.unwrap();
+    cell.storage.collect().await.unwrap();
+
+    let child = wake_db(&cell, &handle, CHILD).await;
+    assert_eq!(super::visible_docs(&child).await, 1);
+}

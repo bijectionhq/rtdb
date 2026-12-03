@@ -134,6 +134,7 @@ rule CollectionPass {
     -- A pass computes what it would delete before it walks the roots registered since, and a fork opens its edge before it reads its root, so a root a fork reads after that computation is current after it and reaches nothing the pass found unreachable.
     -- The pass walks every database's registered roots, so it covers each descendant, through ended databases too, without following edges.
     -- It also walks each database's newest root object, `db/<db>/roots/<through>` found by listing, so an awake database's current root is reached whatever its registry holds.
+    -- A fork child whose newest root object is its birth `ForkRoot` has the parent's root it names walked instead, until the child cuts a root of its own.
     -- Registries still carry the retained roots and fork pins that the root objects do not.
     when: CollectionPass(now)
 

@@ -3282,8 +3282,8 @@ value RootObject {
     -- Its `through` is the position its image is exact at: a data root's `FlushCut`, or for a root a writer cuts with nothing appended, the end the log recovered.
     -- `last_masking` is the newest masking position at or below `through`, and the next segment's genesis takes its `masking_base` from it.
     -- `depth` is the database's fork depth as its fold carries it, copied forward by every root: once a fork child cuts a root of its own, no other record keeps it.
-    -- A writer writes the root object before the Announce that names it, tagged for its tenure as every upload is, so an announced root always has its object.
-    -- A crash between the two leaves an orphan that nothing references; its tag lets collection take it once the tenure has ended.
+    -- A writer writes the root object before the Announce that names it, so an announced root always has its object.
+    -- Collection never lists root objects, so they carry no tenure tag; they leave with their database's disposal.
     -- A newest root object older than the log's newest root only makes collection keep more: tagged uploads of the live tenure stay until a root reaches them.
     -- See: db/src/multi/roots.rs
     announce: Announce
@@ -3296,7 +3296,8 @@ value ColdRoot {
     -- What a `Cold` head's root bytes decode to: `Empty` for a database created empty, a RootObject, or a fork child's `ForkRoot{parent, at, root, cap, depth}`.
     -- A fork child's creator writes its `ForkRoot` as the child's root object at position zero before creating its head: a successor segment's genesis names a root by digest alone, so a failover finds every root a head held by listing.
     -- A fork child's own log starts empty, so its `Cold` head's `through` is zero.
-    -- The bytes lead with a format number, and a node refuses one it does not know.
+    -- While a child's newest root object is its `ForkRoot`, collection walks the parent's root it names, so the child's state stays readable whether or not the parent's fork edge remains.
+    -- The bytes lead with a format number, now 2, and a node refuses one it does not know.
     kind: empty | root | fork
 }
 

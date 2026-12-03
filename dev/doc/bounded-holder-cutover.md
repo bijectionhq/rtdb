@@ -472,7 +472,7 @@ The register of formats:
 | --- | --- |
 | 1 | iids derived without a key; refused. |
 | 2 | keyed iids; refused. |
-| 3 | written: tagged sealing handles, roots written before their `Announce` and carrying the fork depth, `ColdImage` and catalog-only park roots, the sealed schema and stats pages, salted directory pages, no entity directory, a collection registry without tombstones, 4-byte iid prefixes in file summaries, and transactions carrying entity ids. |
+| 3 | written: tagged sealing handles, roots written before their `Announce` and carrying the fork depth, root objects and `Cold` root bytes in root format 2 (any `ColdRoot`, with the fork depth and a `ForkCut` of `Head`, `AsOf` or `DeclaredLoss`), `ColdImage` and catalog-only park roots, the sealed schema and stats pages, salted directory pages, no entity directory, a collection registry without tombstones, 4-byte iid prefixes in file summaries, and transactions carrying entity ids. |
 
 The unit envelope's own format (`rtdb_storage::sealing::unit::FORMAT`, 1) is pinned beside it by `the_unit_envelope_format_is_registered_with_the_writer_format`, so the keyring's move to unit format 2 has to raise the writer format too.
 
@@ -503,6 +503,8 @@ An object written and superseded between two passes while its tenure lives keeps
 ### 11.8 Collection walks root objects (SPEC r4 §6.1)
 
 Each pass lists `db/<db>/roots/` and walks every database's newest root object beside its registered roots, and an unrooted publication settles against the newer of the two.
+A fork child whose newest root object is still its birth `ForkRoot` has the parent's root it names walked, so a child that has not flushed keeps its state after the parent's edge closes and the parent retires that root.
+Root objects are never collection candidates; they carry no tenure tag and leave with their database's disposal.
 Registries stay for what root objects do not carry: retained roots for as-of reads and restores, and fork pins.
 
 ### 11.9 Only a tagged handle writes published objects (SPEC r4 §6.3)

@@ -247,17 +247,17 @@ impl MultiDatabase {
         let chain = self.chain_at(through).await?;
         let announce = self.flush_cut.announce(&catalog, &since, through, t_through, keys, chain, &self.sealing()).await?;
         self.register_roots(tenure, Some(&announce)).await?;
-        self.put_root_object(tenure, announce.clone(), meta.fork_depth()).await?;
+        self.put_root_object(announce.clone(), meta.fork_depth()).await?;
         self.append_group(tenure, vec![Record::Announce(announce)]).await
     }
 
     /// Writes the root `announce` names as `db/<db>/roots/<through>`, exact at the position of its `FlushCut`, with the
     /// newest masking position at or below it and the fork depth the fold carries, before the `Announce` is appended.
-    async fn put_root_object(&self, tenure: Tenure, announce: Announce, depth: u32) -> Result<()> {
+    async fn put_root_object(&self, announce: Announce, depth: u32) -> Result<()> {
         let through = self.state().coordinates.lsn(announce.through.0)?;
         let last_masking = self.last_masking().await?.min(through);
         let root = super::roots::RootRef { announce, through, last_masking, depth };
-        super::roots::put_root(&self.store, self.options.database, tenure.epoch.0, &root).await
+        super::roots::put_root(self.store.as_ref(), self.options.database, &root).await
     }
 
     async fn announce_current_root(&mut self, tenure: Tenure) -> Result<Lsn> {
