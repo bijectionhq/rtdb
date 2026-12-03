@@ -7,7 +7,9 @@
 //!
 //! - The task role's name gives `{cell, pool}`: `rtdb.<cell>.<pool>.node` and
 //!   `rtdb.<cell>.<pool>.worker` name pool `<pool>`, and `rtdb.<cell>.control`
-//!   names the cell's control pool ([`crate::CONTROL_POOL`]). The certificate
+//!   names the cell's control pool ([`crate::CONTROL_POOL`]). No pool may be
+//!   named `control` or `keepers` ([`crate::KEEPERS_POOL`], Logkeeper's reserved
+//!   pool for its keepers, which obtain no certificate here). The certificate
 //!   carries the pool, never which kind of task asked for it. Any other name is
 //!   refused. Task roles are created with the cell and its pools, by
 //!   infrastructure as code.
@@ -26,7 +28,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use rustls::pki_types::CertificateSigningRequestDer;
 use uuid::Uuid;
 
-use crate::{CONTROL_POOL, Certificate, NodeId, Scope, Subject, subject::valid_name};
+use crate::{CONTROL_POOL, Certificate, KEEPERS_POOL, NodeId, Scope, Subject, subject::valid_name};
 
 /// `T_cert` (O1).
 pub const T_CERT: Duration = Duration::from_secs(24 * 60 * 60);
@@ -76,7 +78,7 @@ impl Issuance {
         let parts: Vec<&str> = role_name.split('.').collect();
         let (cell, pool) = match parts.as_slice() {
             ["rtdb", cell, "control"] => (*cell, CONTROL_POOL),
-            ["rtdb", cell, pool, "node" | "worker"] if *pool != CONTROL_POOL => (*cell, *pool),
+            ["rtdb", cell, pool, "node" | "worker"] if *pool != CONTROL_POOL && *pool != KEEPERS_POOL => (*cell, *pool),
             _ => return Err(forbidden("The caller's role is not an RTDB task role")),
         };
         if cell != self.cell {
@@ -244,6 +246,17 @@ mod tests {
     }
 
     #[test]
+    fn no_pool_task_names_a_reserved_pool() {
+        let issuance = Issuance::new("111122223333", "cell-a");
+        for pool in [CONTROL_POOL, KEEPERS_POOL] {
+            for kind in ["node", "worker"] {
+                let role = format!("rtdb.cell-a.{pool}.{kind}");
+                assert!(issuance.subject(&caller(&role)).is_err(), "{role}");
+            }
+        }
+    }
+
+    #[test]
     fn no_issued_certificate_has_a_role() {
         let issuance = Issuance::new("111122223333", "cell-a");
         for role in ["rtdb.cell-a.pool-1.node", "rtdb.cell-a.pool-2.worker", "rtdb.cell-a.control"] {
@@ -263,6 +276,10 @@ mod tests {
             "rtdb.cell-a.pool-1.ingress",
             "rtdb.cell-a.pool-1.control",
             "rtdb.cell-a.control.node",
+            "rtdb.cell-a.keepers.node",
+            "rtdb.cell-a.keepers.worker",
+            "rtdb.cell-a.keepers",
+            "rtdb.cell-a.keeper",
             "rtdb.cell-a.steward",
             "rtdb.cell-b.control",
             "rtdb.cell-b.pool-1.node",

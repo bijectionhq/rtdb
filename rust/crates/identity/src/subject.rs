@@ -25,6 +25,10 @@ pub const KEEPER_ROLE_URI: &str = "urn:logkeeper:role:node";
 /// operator requests to a pool's nodes. No database lives in it.
 pub const CONTROL_POOL: &str = "control";
 
+/// The pool name Logkeeper reserves for its keepers. Keepers obtain no certificate from RTDB's issuance function
+/// (their role, `rtdb.<cell>.keeper`, is not an RTDB task role), so no RTDB certificate may name it.
+pub const KEEPERS_POOL: &str = "keepers";
+
 /// SHA-256 of a certificate's SubjectPublicKeyInfo DER. Keepers record it as
 /// the tenure key (OD-SP1).
 pub type KeyDigest = [u8; 32];
