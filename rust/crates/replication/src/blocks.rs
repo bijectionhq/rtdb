@@ -296,6 +296,13 @@ async fn block_stored(store: &dyn ObjectStore, index: BlockIndex) -> Result<bool
     }
 }
 
+struct RestoreImage {
+    root: Option<BlockCatalog>,
+    table_blocks: BTreeMap<rtdb_types::TableRef, TableBlock>,
+    tries: TrieCatalog,
+    tables: TableCatalog,
+}
+
 pub struct BlockStore {
     store: Arc<dyn ObjectStore>,
     cache: Arc<BufferPool>,
@@ -324,12 +331,20 @@ impl BlockStore {
             _ => None,
         };
         let selected = self.load_selected_checkpoint(discovery, None, published).await?;
-        self.restore(config, source_floor, now, discovery, published, selected, false)
+        let image = match selected {
+            Some((root, table_blocks)) => self.prepare_legacy_restore(root, table_blocks, now, false)?,
+            None => self.empty_restore_image()?,
+        };
+        self.restore(config, source_floor, discovery, published, image)
     }
 
     /// An exact SQL replay beginning before its first checkpoint.
-    pub fn empty_snapshot_base(&self, config: TrieConfig, source_floor: SourcePosition, now: Timestamp) -> Result<RecoveredPartition> {
-        self.restore(config, source_floor, now, BlockDiscovery::At(BlockIndex(-1)), None, None, false)
+    pub fn empty_replay_base(&self, config: TrieConfig, source_floor: SourcePosition) -> Result<RecoveredPartition> {
+        self.restore(config, source_floor, BlockDiscovery::At(BlockIndex(-1)), None, self.empty_restore_image()?)
+    }
+
+    pub fn empty_snapshot_base(&self, config: TrieConfig, source_floor: SourcePosition, _now: Timestamp) -> Result<RecoveredPartition> {
+        self.empty_replay_base(config, source_floor)
     }
 
     /// Restore an exact published business checkpoint without opening its receipt tables.
@@ -343,7 +358,8 @@ impl BlockStore {
             }
             let tables = self.load_tables_at_view(&block, true).await?;
             self.verify_primary_inventory_at_view(&block, &tables, true).await?;
-            self.restore(config, source_floor, now, BlockDiscovery::AtPublished(checkpoint), Some(checkpoint), Some((block, tables)), true)
+            let image = self.prepare_legacy_restore(block, tables, now, true)?;
+            self.restore(config, source_floor, BlockDiscovery::AtPublished(checkpoint), Some(checkpoint), image)
         }).await
     }
 
@@ -374,29 +390,51 @@ impl BlockStore {
                 let Some(replacement) = self.load_selected_checkpoint(BlockDiscovery::List, previous, published).await? else {
                     return Err(gap.into());
                 };
-                recovered = self.restore(config, source_floor, now, BlockDiscovery::List, published, Some(replacement), false)?;
+                let (root, table_blocks) = replacement;
+                let image = self.prepare_legacy_restore(root, table_blocks, now, false)?;
+                recovered = self.restore(config, source_floor, BlockDiscovery::List, published, image)?;
             }
         };
         cancellation.run_until_cancelled(work).await.ok_or_else(crate::progress::cancelled)?
     }
 
-    fn restore(&self, config: TrieConfig, source_floor: SourcePosition, now: Timestamp, discovery: BlockDiscovery,
+    fn empty_restore_image(&self) -> Result<RestoreImage> {
+        let table_blocks = BTreeMap::new();
+        let tables = TableCatalog::load(None, &table_blocks)?.with_system_tables()?;
+        let tries = TrieCatalog::new(self.file_size_target)?;
+        Ok(RestoreImage { root: None, table_blocks, tries, tables })
+    }
+
+    fn prepare_legacy_restore(
+        &self,
+        root: BlockCatalog,
+        table_blocks: BTreeMap<rtdb_types::TableRef, TableBlock>,
+        as_of: Timestamp,
+        held: bool,
+    ) -> Result<RestoreImage> {
+        let tables = if held {
+            TableCatalog::load_held(root.clone(), &table_blocks)?
+        } else {
+            TableCatalog::load(Some(root.clone()), &table_blocks)?
+        }
+        .with_system_tables()?;
+        let tries = TrieCatalog::load(&table_blocks, self.file_size_target, as_of)?;
+        Ok(RestoreImage { root: Some(root), table_blocks, tries, tables })
+    }
+
+    fn restore(
+        &self,
+        config: TrieConfig,
+        source_floor: SourcePosition,
+        discovery: BlockDiscovery,
         published: Option<PublishedCheckpoint>,
-        selected: Option<(BlockCatalog, BTreeMap<rtdb_types::TableRef, TableBlock>)>, held: bool) -> Result<RecoveredPartition> {
+        image: RestoreImage,
+    ) -> Result<RecoveredPartition> {
         let compaction_replay_cutoff = match discovery {
             BlockDiscovery::FromRestored { compaction_cutoff, .. } => Some(compaction_cutoff),
             _ => None,
         };
-        let (block, table_blocks) = match selected {
-            Some((catalog, tables)) => (Some(catalog), tables),
-            None => (None, BTreeMap::new()),
-        };
-        let tables = if held {
-            TableCatalog::load_held(block.clone().ok_or_else(|| invalid("The held view has no checkpoint"))?, &table_blocks)?
-        } else {
-            TableCatalog::load(block.clone(), &table_blocks)?
-        }.with_system_tables()?;
-        let tries = TrieCatalog::load(&table_blocks, self.file_size_target, now)?;
+        let RestoreImage { root: block, table_blocks, tries, tables } = image;
         let partition = Arc::new(PartitionState::new(PartitionValue::loaded(tries, tables, config)?));
         let progress = AppliedProgress {
             source_position: block.as_ref().and_then(BlockCatalog::latest_source_position).unwrap_or(source_floor),

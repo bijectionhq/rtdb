@@ -388,6 +388,27 @@ mod tests {
     use rtdb_storage::{cache::BufferPool, MemoryStore};
     use rtdb_types::TxId;
 
+    #[test]
+    fn recovery_empty_replay_keeps_the_source_floor_without_an_ambient_clock() -> Result<()> {
+        let memory = MemoryBudget::new(1 << 20);
+        let store = Arc::new(MemoryStore::default());
+        let cache = Arc::new(BufferPool::new(store.clone(), 1 << 20));
+        let blocks = BlockStore::new(store, cache, memory, 1 << 20)?;
+        let floor = SourcePosition::from_epoch_offset(rtdb_types::StorageEpoch(1), -1)?;
+        let empty = blocks.empty_replay_base(Default::default(), floor)?;
+        assert_eq!(empty.progress.source_position, floor);
+        assert!(empty.block.is_none());
+        assert!(empty.partition.value().live().latest_completed_tx().is_none());
+
+        for time in [Timestamp(i64::MIN), Timestamp(i64::MAX)] {
+            let legacy = blocks.empty_snapshot_base(Default::default(), floor, time)?;
+            assert_eq!(legacy.progress.source_position, floor);
+            assert!(legacy.block.is_none());
+            assert!(legacy.partition.value().live().latest_completed_tx().is_none());
+        }
+        Ok(())
+    }
+
     #[tokio::test]
     async fn protected_replay_admits_the_exact_assets_of_a_crossed_deferred_checkpoint() -> Result<()> {
         use rtdb_format::{envelope::ReplicaEnvelope, keys::CURRENT_STORAGE_VERSION};
@@ -428,7 +449,7 @@ mod tests {
         let boundary = record(1, ReplicaBody::BlockBoundary(proto::BlockBoundary {
             block_index: Some(0), latest_processed_msg_id: Some(0), deferred_checkpoint: Some(true), ..Default::default()
         }));
-        let mut writer = blocks.empty_snapshot_base(Default::default(), SourcePosition(-1), Timestamp(100))?;
+        let mut writer = blocks.empty_replay_base(Default::default(), SourcePosition(-1))?;
         writer.apply_snapshot_transaction(&transaction(0), &memory, |_, _| Ok(()))?;
         let captured = writer.partition.prepare_block()?;
         let boundary_record = logs.decode_replica(boundary.clone())?.unwrap();
@@ -450,7 +471,7 @@ mod tests {
                 }),
             }) },
         };
-        let mut recovered = blocks.empty_snapshot_base(Default::default(), SourcePosition(-1), Timestamp(100))?;
+        let mut recovered = blocks.empty_replay_base(Default::default(), SourcePosition(-1))?;
         let source = recovered.replay_sql_erasure(&logs, replay, &blocks, &CancellationToken::new()).await?;
         assert_eq!(*admitted.lock(), vec![LogOffset(3)]);
         assert_eq!(source.snapshot().block_index(), BlockIndex(1));
@@ -478,7 +499,7 @@ mod tests {
         let cache = Arc::new(BufferPool::new(store.clone(), 1 << 20));
         let blocks = crate::BlockStore::new(store.clone(), cache, Arc::clone(&memory), 1 << 20)?;
         let config = rtdb_trie::TrieConfig::default();
-        let empty = blocks.empty_snapshot_base(config.clone(), SourcePosition(-1), Timestamp(0))?;
+        let empty = blocks.empty_replay_base(config.clone(), SourcePosition(-1))?;
         let table = TableRef::new("public", "orders");
         let put = |partition: &RecoveredPartition, tx, id| -> Result<rtdb_types::EventOrigin> {
             let key = TransactionKey { tx_id: TxId(tx), system_time: Timestamp(tx) };
@@ -600,7 +621,7 @@ mod tests {
         let store = Arc::new(MemoryStore::default());
         let storage = Arc::new(BufferPool::new(store.clone(), 1 << 20));
         let blocks = crate::BlockStore::new(store, storage, Arc::clone(&memory), 1 << 20)?;
-        let mut recovered = blocks.empty_snapshot_base(Default::default(), SourcePosition(-1), Timestamp(22))?;
+        let mut recovered = blocks.empty_replay_base(Default::default(), SourcePosition(-1))?;
         let record = |position| proto::ResolvedTx {
             tx_id: Some(position), src_msg_id: Some(position), system_time_micros: Some(22),
             committed: Some(true), ..Default::default()
