@@ -262,11 +262,33 @@ A miss is an incident, raised while δ_e still has weeks left.
 A weekly sampled sweep covers every reachable page.
 Each locator gets a property test.
 
-*After M4, in order* (design: Logkeeper `endgame-ideal/IDEAL.md` draft 4 §6; none of it is implemented):
-1. Shared-keyring successors: replacement pages are recorded in the keyring every fork reads through, scoped by lineage.
-   This replaces erasure notices, notice cursors, inherited deadlines and fork wake-ups.
-2. Per-erasure verification, as above.
-3. Page-level keys derived from a GGM seed per publication, with puncture replacing the destruction of a whole generation.
+*IDEAL draft 4, in order* (design: Logkeeper `endgame-ideal/IDEAL.md` draft 4 §6; owner-confirmed 2026-12-03):
+1. Keyrings (§6.1): one keyring per publication, holding a GGM seed over `(object, page)`, the successors that replace erased pages, and the punctures.
+   The key home and the keyring object exist as the standalone `rust/crates/keyhome` crate; nothing in the engine reads or writes through them yet.
+2. Footprints and successors: an erase writes patch objects and records successors in each touched keyring; readers follow them.
+   This deletes erasure notices, notice cursors, inherited deadlines and fork wake-ups.
+3. Puncture replaces destroying a whole key generation.
+4. Per-erasure verification, as above.
+5. Family-wide erase: the same mechanism, scoped to the lineage root.
+
+*The key home.*
+Key material exists only in the key home: two unversioned buckets under `keys/<domain>/`, separate from the data store.
+A write or delete is acknowledged only once both buckets acknowledge it, and a puncture or delete counts only then.
+Nothing else copies it: no versioning, no replica, no backup export and no read tier.
+No data-store `ObjectKey` may have `keys` as its first segment, so no store, read tier, replica, peer or disk cache can be handed a key-home object.
+The primary bucket decides every compare-and-swap; the secondary follows by a revision that only grows, so a slow writer never rolls it back past a puncture.
+A lineage key (one per fork family) is wrapped by KMS and seals that family's keyrings.
+
+Keyring leaves are `(object ordinal, page ordinal)` at 16 + 16 bits, recorded in the keyring header; an ordinal past either width is refused, never wrapped.
+A page puncture adds at most 32 cover nodes of 41 bytes (1,312 bytes); an object puncture, which removes every page of the object, at most 16.
+Keyring changes are set additions, so a writer applies its change to the keyring as freshly re-read after every conflict, never to a copy held across one, and a seed a concurrent puncture removed cannot return.
+Retries are bounded, with jitter, and refuse `Busy` past the bound.
+
+`L_key` (30 s) bounds how long a process uses a key it unwrapped or derived before reading the key home again.
+It is checked before every use against a clock that counts through suspend (`CLOCK_BOOTTIME` on Linux).
+It bounds when an erasure becomes final on every node, which is a deadline property; no read's correctness depends on it.
+Reads are exact or refused whatever the clocks say, so this does not conflict with §10.
+A plaintext cached from a page expires with the key lease it was decrypted under; otherwise a puncture would never reach the cache.
 
 ### 2.1 State
 

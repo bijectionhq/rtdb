@@ -961,7 +961,7 @@ rule DisposeNativeApplication {
 -- Deferred Specifications
 ------------------------------------------------------------
 
--- Decided by the owner on 2026-12-03 and not yet implemented; the after-M4 roadmap runs SharedKeyringSuccessors, then ErasureVerification, then PageKeysFromGgmSeed.
+-- Decided by the owner on 2026-12-03; IDEAL draft 4 runs PageKeysFromGgmSeed, then SharedKeyringSuccessors, then ErasureVerification, then FamilyWideErase.
 -- Design: Logkeeper endgame-ideal/IDEAL.md, draft 4, §6.
 
 deferred FamilyWideErase
@@ -979,7 +979,7 @@ deferred LongTermSnapshotsAreParkedForks
 deferred SharedKeyringSuccessors
   -- Replacement pages are recorded in the keyring every fork reads through, scoped by lineage.
   -- This replaces erasure notices, notice cursors, inherited deadlines and fork wake-ups.
-  -- First after M4.
+  -- Second, after PageKeysFromGgmSeed.
 
 deferred ErasureVerification
   -- An erasure is not complete until a targeted check passes: the catalog's IID prefixes locate the candidate pages and objects, and each is decrypted to confirm the IID is absent.
@@ -987,8 +987,13 @@ deferred ErasureVerification
   -- A miss is an incident, raised while δ_e still has weeks left.
   -- A weekly sampled sweep covers every reachable page.
   -- Each locator has a property test.
-  -- Second after M4, right after SharedKeyringSuccessors.
+  -- Third, right after SharedKeyringSuccessors.
 
 deferred PageKeysFromGgmSeed
-  -- Each publication's page-level keys derive from a GGM seed, and puncturing the seed replaces destroying a whole generation.
-  -- Third after M4.
+  -- Each publication's page-level keys derive from a GGM seed in the publication's keyring, and puncturing the seed replaces destroying a whole generation.
+  -- A keyring is sealed under its lineage key, one per fork family, which KMS wraps.
+  -- Keyrings and lineage keys live only in the key home: two unversioned buckets under keys/<domain>/, separate from the data store, both acknowledging every write and delete.
+  -- No data-store object key names the key home, so no replica, read tier, peer or disk cache holds key material.
+  -- A process uses a key at most L_key past reading it from the key home, on a clock that counts through suspend; a plaintext cached from a page expires with that key.
+  -- L_key bounds when an erasure is final; no read's correctness depends on it.
+  -- The key home and keyring exist as the keyhome crate; no engine path uses them yet.

@@ -3270,6 +3270,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "keyhome"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "futures",
+ "libc",
+ "object_store",
+ "parking_lot",
+ "ring",
+ "tokio",
+]
+
+[[package]]
 name = "lazy_static"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

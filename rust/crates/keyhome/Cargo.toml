@@ -1,0 +1,30 @@
+[package]
+name = "keyhome"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# The key home: the one place key material exists. It depends only on an object-store client, KMS (through `Kms`) and
+# crypto, so that it can move into the Logkeeper workspace, whose keepers keep their epoch keys here too.
+
+[features]
+object-store = ["dep:object_store"]
+
+[dependencies]
+bytes.workspace = true
+futures.workspace = true
+object_store = { workspace = true, optional = true }
+parking_lot.workspace = true
+ring = "0.17"
+tokio = { workspace = true, features = ["sync", "time"] }
+
+[target.'cfg(any(target_os = "linux", target_vendor = "apple"))'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time"] }
+
+[lints]
+workspace = true
