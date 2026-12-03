@@ -2235,3 +2235,161 @@ async fn a_notice_of_100k_subjects_streams_into_the_mask_a_page_at_a_time() {
     assert_eq!(masked, iids.len(), "no subject cap: every erased subject is masked");
     assert!(memory.peak_bytes() <= page_bytes, "the mask holds one notice page at a time");
 }
+
+const SUBJECT: &str = "x-erasure-subject-5f1c9a0e";
+const SUBJECT_VALUE: &str = "x-erasure-value-b7e2049d";
+
+fn holds_subject(bytes: &[u8]) -> bool {
+    [SUBJECT.as_bytes(), SUBJECT_VALUE.as_bytes()].iter()
+        .any(|needle| bytes.windows(needle.len()).any(|window| window == *needle))
+}
+
+fn put_subject(key: u8, flush: usize) -> Transact {
+    let mut transact = put(key, i64::from(key) + 1_000, "kept");
+    let Op::Put { rows, .. } = &mut transact.ops[0] else { unreachable!() };
+    rows.push(Row {
+        id: EntityId::String(SUBJECT.into()),
+        valid: None,
+        custody_group: None,
+        protected_columns: Vec::new(),
+        custody_payload: None,
+        cells: StructFields::from([("text".into(), Cell::Value(Value::Utf8(format!("{SUBJECT_VALUE}-{flush}"))))]),
+    });
+    transact
+}
+
+/// Writes the subject in three flushes, so that it lands in several files and catalog pages; the positions of its
+/// writes.
+async fn write_subject(writer: &mut MultiDatabase, key: u8) -> Vec<u64> {
+    let mut positions = Vec::new();
+    for flush in 0..3 {
+        positions.push(writer.transact(&put_subject(key + flush, usize::from(flush))).await.unwrap().basis.position());
+        writer.flush().await.unwrap().expect("live rows are due");
+    }
+    positions
+}
+
+/// Every object of the cell: none holds the subject in the clear, none that still opens holds it, and every unit sealed
+/// under a generation in `destroyed` refuses `rtdb/unit-erased`. Reports how many units still open.
+async fn assert_store_erased(cell: &Cell, keys: &rtdb_store::DatabaseKeys, destroyed: &[rtdb_types::kernel::KeyName]) -> usize {
+    use rtdb_storage::sealing::{unit::UnitHeader, unit_keys::UnitKeys, unit_store::{UnitStore, is_unit}};
+    let raw: Arc<dyn rtdb_store::ObjectStore> = cell.store.clone();
+    let unit_keys = UnitKeys::new(Arc::clone(&raw), Arc::clone(keys.service()), rtdb_types::MemoryBudget::new(1 << 20));
+    let units = UnitStore::new(Arc::clone(&raw), Arc::new(unit_keys));
+    let mut opened = 0;
+    for object in raw.list(None).await.unwrap() {
+        let sealed = raw.get(&object.key).await.unwrap();
+        assert!(!holds_subject(&sealed), "{} holds the subject in the clear", object.key);
+        if !is_unit(&object.key) { continue; }
+        let sealed_under = UnitHeader::parse(&object.key, &sealed).unwrap().key;
+        match units.get(&object.key).await {
+            Ok(plaintext) => {
+                assert!(!destroyed.contains(&sealed_under), "{} opens under a destroyed generation", object.key);
+                assert!(!holds_subject(&plaintext), "{} holds the subject", object.key);
+                opened += 1;
+            }
+            Err(error) => {
+                assert!(destroyed.contains(&sealed_under), "{} fails to open under a live generation: {error}", object.key);
+                assert_eq!(Anomaly::from(error).code, "rtdb/unit-erased");
+            }
+        }
+    }
+    opened
+}
+
+/// Every retained journal record of `writer`, read through the journal as an archive copy holds the same bytes: each
+/// of `subject_writes` fails to open, and no record that opens holds the subject.
+async fn assert_journal_erased(writer: &MultiDatabase, subject_writes: &[u64]) {
+    let head = writer.stream.head().await.unwrap();
+    let mut from = writer.state().journal_floor;
+    let mut refused = std::collections::BTreeSet::new();
+    while from <= head {
+        let page = writer.stream.read(from).await.unwrap();
+        assert!(!page.records.is_empty());
+        for (lsn, bytes) in page.records {
+            assert!(!holds_subject(&bytes), "journal record {} holds the subject in the clear", lsn.0);
+            match writer.stream.keys.open(rtdb_crypt::Context::Journal { lsn: lsn.0 }, &bytes).await {
+                Ok(plaintext) => {
+                    assert_eq!(plaintext.generation.domain, crate::head::incarnation(writer.options.database),
+                        "a journal record opens under its incarnation's unit-key domain");
+                    assert!(!holds_subject(&plaintext.bytes), "journal record {} holds the subject", lsn.0);
+                }
+                Err(error) => {
+                    assert_eq!(error.code, "rtdb.crypt/generation-destroyed", "journal record {} fails other than by erasure", lsn.0);
+                    refused.insert(writer.state().coordinates.position(lsn).unwrap());
+                }
+            }
+            from = Lsn(lsn.0 + 1);
+        }
+    }
+    for position in subject_writes.iter().filter(|position| **position >= writer.state().coordinates.position(writer.state().journal_floor).unwrap()) {
+        assert!(refused.contains(position), "the retained write of the subject at {position} still opens");
+    }
+}
+
+/// Erases the subject from `writer`, finishes the rotation, rewrites every tainted file under the mask and drains the
+/// retired generation, then destroys it at its deadline. Returns the deadline.
+async fn erase_subject_and_destroy(cell: &Cell, inc: Uuid, writer: &mut MultiDatabase, key: u8) -> i64 {
+    writer.transact(&request(key, Op::Erase { table: table(), ids: vec![EntityId::String(SUBJECT.into())] })).await.unwrap();
+    let deadline = writer.finish_key_rotation().await.unwrap().expect("the erase rotated the generation").unreadable_by.0;
+    for round in 0..3 {
+        drain(cell, inc, writer, key + 10 + round * 3).await;
+    }
+    deadline
+}
+
+#[tokio::test]
+async fn an_erased_subjects_bytes_are_gone_from_every_object_and_journal_record_once_its_generation_is_destroyed() {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, &log, 1).await;
+    let keys = writer.stream.keys.clone();
+    assert_eq!(keys.name(1), rtdb_types::kernel::KeyName { domain: crate::head::incarnation(DATABASE), generation: 1 },
+        "the journal seals each record under the same (incarnation, generation) key as the incarnation's unit keys");
+    let writes = write_subject(&mut writer, 1).await;
+
+    let deadline = erase_subject_and_destroy(&cell, DATABASE, &mut writer, 4).await;
+    cell.at(deadline + 61_000_000);
+    writer.reclaim_keys().await.unwrap();
+    assert!(keys.destroyed(1).await.unwrap(), "the deadline destroyed the retired generation");
+
+    assert!(assert_store_erased(&cell, &keys, &[keys.name(1)]).await > 0, "the rows the erase spared still open");
+    assert_journal_erased(&writer, &writes).await;
+    assert!(writer.tx_status(&[1; 16]).await.is_ok(), "the kept rows still read");
+}
+
+#[tokio::test]
+async fn an_erase_after_a_fork_leaves_neither_prefix_holding_the_subject_once_both_generations_are_destroyed() {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, &log, 1).await;
+    let parent_keys = parent.stream.keys.clone();
+    let writes = write_subject(&mut parent, 1).await;
+    let (at, root) = parent.retained_root(None).await.unwrap();
+    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+    let child_log = cell.child_log(DATABASE, at, root).await;
+    let mut child = cell.writer(CHILD, &child_log, 1).await;
+    let child_keys = child.stream.keys.clone();
+    child.transact(&put(30, 30, "child")).await.unwrap();
+    child.flush().await.unwrap().expect("live rows are due");
+
+    let parent_deadline = erase_subject_and_destroy(&cell, DATABASE, &mut parent, 4).await;
+    child.reclaim_keys().await.unwrap();
+    assert!(applied(&child, DATABASE) > at, "the child applied the parent's notice");
+    let child_deadline = child.finish_key_rotation().await.unwrap().expect("the applied notice's erase rotated the child").unreadable_by.0;
+    for round in 0..3 {
+        drain(&cell, CHILD, &mut child, 40 + round * 3).await;
+    }
+
+    cell.at(parent_deadline.max(child_deadline) + 61_000_000);
+    let reclaimed = parent.reclaim_keys().await.unwrap();
+    assert!(reclaimed.forced_unreadable.is_empty(), "the child rewrote its copies before the parent's deadline");
+    child.reclaim_keys().await.unwrap();
+    assert!(parent_keys.destroyed(1).await.unwrap() && child_keys.destroyed(1).await.unwrap());
+
+    let destroyed = [parent_keys.name(1), child_keys.name(1)];
+    assert_store_erased(&cell, &parent_keys, &destroyed).await;
+    assert_journal_erased(&parent, &writes).await;
+    assert_journal_erased(&child, &[]).await;
+    assert!(child.tx_status(&[30; 16]).await.is_ok(), "the child's own rows still read");
+}
