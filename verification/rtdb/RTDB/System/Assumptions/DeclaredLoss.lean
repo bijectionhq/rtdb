@@ -17,22 +17,12 @@ theorem no_quorum_after_declared_loss {role : StreamRole} {Keeper Zone : Type} [
       terminated keeper = true → responds atTime keeper = false) :
     ∀ atTime ≥ declaredAt, members.countP (responds atTime) ≤ role.faultBudget := by
   intro atTime afterDeclaration
-  have remaining : members.countP (responds atTime) ≤ members.countP (fun keeper => !terminated keeper) := by
-    apply List.countP_mono_left
-    intro keeper member responding
-    cases gone : terminated keeper
-    · rfl
-    · rw [permanentlySilent atTime afterDeclaration keeper member gone] at responding
-      contradiction
-  have size := admitted.size
-  unfold StreamRole.ensembleSize at size
-  have total := List.length_eq_countP_add_countP terminated (l := members)
-  have complement : (fun keeper => decide (¬ terminated keeper = true)) =
-      (fun keeper => !terminated keeper) := by
-    funext keeper
-    cases terminated keeper <;> rfl
-  rw [complement] at total
-  omega
+  apply Nat.le_of_not_gt
+  intro quorum
+  obtain ⟨keeper, member, gone, responding⟩ :=
+    admitted.majorities_overlap lostMajority quorum
+  rw [permanentlySilent atTime afterDeclaration keeper member gone] at responding
+  contradiction
 
 theorem a_partition_can_lose_then_recover_a_majority :
     let members : List Nat := [0, 1, 2]

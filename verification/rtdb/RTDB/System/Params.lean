@@ -21,18 +21,41 @@ structure AdmittedEnsemble (role : StreamRole) {Keeper Zone : Type}
   size : members.length = role.ensembleSize
   zoneLimit : ∀ zone, members.countP (fun keeper => decide (zoneOf keeper = zone)) ≤ role.faultBudget
 
+private theorem countP_with_complement {Keeper : Type} (members : List Keeper) (included : Keeper → Bool) :
+    members.length = members.countP included + members.countP (fun keeper => !included keeper) := by
+  have total := List.length_eq_countP_add_countP included (l := members)
+  have complement : (fun keeper => decide (¬ included keeper = true)) =
+      (fun keeper => !included keeper) := by
+    funext keeper
+    cases included keeper <;> rfl
+  simpa only [complement] using total
+
 theorem AdmittedEnsemble.live_majority {role : StreamRole} {Keeper Zone : Type}
     [DecidableEq Zone] {members : List Keeper} {zoneOf : Keeper → Zone}
     (admitted : AdmittedEnsemble role members zoneOf) {unavailable : Keeper → Bool}
     (withinBudget : members.countP unavailable ≤ role.faultBudget) :
     role.faultBudget + 1 ≤ members.countP (fun keeper => !unavailable keeper) := by
   have size := admitted.size
-  have total := List.length_eq_countP_add_countP unavailable (l := members)
-  have complement : (fun keeper => decide (¬ unavailable keeper = true)) =
-      (fun keeper => !unavailable keeper) := by
-    funext keeper
-    cases unavailable keeper <;> rfl
-  rw [complement] at total
+  have total := countP_with_complement members unavailable
+  unfold StreamRole.ensembleSize at size
+  omega
+
+theorem AdmittedEnsemble.majorities_overlap {role : StreamRole} {Keeper Zone : Type}
+    [DecidableEq Zone] {members : List Keeper} {zoneOf : Keeper → Zone}
+    (admitted : AdmittedEnsemble role members zoneOf) {first second : Keeper → Bool}
+    (firstMajority : role.faultBudget < members.countP first)
+    (secondMajority : role.faultBudget < members.countP second) :
+    ∃ keeper ∈ members, first keeper = true ∧ second keeper = true := by
+  apply Classical.byContradiction
+  intro disjoint
+  have remaining : members.countP second ≤ members.countP (fun keeper => !first keeper) := by
+    apply List.countP_mono_left
+    intro keeper member voted
+    cases selected : first keeper
+    · rfl
+    · exact False.elim (disjoint ⟨keeper, member, selected, voted⟩)
+  have size := admitted.size
+  have total := countP_with_complement members first
   unfold StreamRole.ensembleSize at size
   omega
 
