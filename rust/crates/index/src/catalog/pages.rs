@@ -36,6 +36,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
 use super::publish::{CatalogEvent, CatalogRefusal, Decision, Leaf, Life, LiveFile, TableCat, TableRetirement};
+use super::publish_step::accepts_erase_position;
 use crate::{TableCatalog, TableMeta, fold_meta::FoldMeta};
 
 pub const LEAF_PAGE_SEQ: u64 = 1 << 63;
@@ -767,8 +768,14 @@ impl BoundedCatalog {
                 }
             }
             CatalogEvent::Erase(taint) => {
+                let erase = taint.at();
+                if !accepts_erase_position(self.at.0, at.0, erase.0) {
+                    return Err(CatalogRefusal(Decision::InvalidErasurePosition {
+                        erase, applying: at, catalog: self.at,
+                    }));
+                }
                 next.ensure_table(taint.table());
-                next.edit_scalars(taint.table(), |scalars| Scalars { last_erase: Some(taint.at()), ..scalars });
+                next.edit_scalars(taint.table(), |scalars| Scalars { last_erase: Some(at), ..scalars });
             }
             CatalogEvent::Advance => {}
             CatalogEvent::Floor(floor) => {
@@ -1492,6 +1499,26 @@ mod tests {
         assert_eq!(delta.top, catalog.top_digest());
         assert_eq!(delta.root().unwrap().name, root_name(catalog.incarnation(), catalog.at()));
         delta.root().unwrap()
+    }
+
+    #[test]
+    fn publish_requires_an_erase_at_its_ordered_catalog_position() {
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let catalog = BoundedCatalog::empty(incarnation(), TableCatalog::default(), &store, PageCache::new(MemoryBudget::new(0)))
+            .step(Pos(2), &flush(0, 1, 100)).unwrap();
+        let erase = |at| {
+            crate::catalog::Taint::erased(at, vec![(table(), rtdb_types::EntityId::Integer(0))]).0.remove(0)
+        };
+        let erased = catalog.step(Pos(5), &erase(Pos(5))).unwrap();
+        let digest = erased.top_digest();
+        for (admitted, claimed) in [(Pos(4), Pos(4)), (Pos(6), Pos(4)), (Pos(6), Pos(7))] {
+            assert_eq!(erased.step(admitted, &erase(claimed)).unwrap_err().0,
+                Decision::InvalidErasurePosition { erase: claimed, applying: admitted, catalog: Pos(5) });
+        }
+        assert_eq!(erased.top_digest(), digest);
+        assert_eq!(erased.last_erase(&table()), Some(Pos(5)));
+        let replayed = erased.step(Pos(5), &erase(Pos(5))).unwrap();
+        assert_eq!(replayed.top_digest(), digest);
     }
 
     #[tokio::test]

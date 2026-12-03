@@ -16,6 +16,9 @@ def State.view (state : State) : TableCat :=
   { live := state.live, life := state.life, flushed := state.flushed,
     floor := state.floor, retired := state.retired }
 
+def acceptsErasePosition (catalog applying erase : Pos) : Prop :=
+  catalog ≤ applying ∧ erase = applying
+
 def retry (state : State) (pub : Publication) : Bool :=
   !pub.outputs.isEmpty && pub.outputs.all (fun file => state.view.bornNames.contains file.name) &&
     pub.inputs.all (fun name => state.life.any (fun life => life.file.name == name && life.removed.isSome))

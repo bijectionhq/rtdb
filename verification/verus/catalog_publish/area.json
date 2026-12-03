@@ -5,6 +5,7 @@
     "proof::publish_step::attaches_tail": "rust/crates/index/src/catalog/publish_step.rs",
     "proof::publish_step::erase_since_plan": "rust/crates/index/src/catalog/publish_step.rs",
     "proof::publish_step::erase_witness_covers_input": "rust/crates/index/src/catalog/publish_step.rs",
+    "proof::publish_step::accepts_erase_position": "rust/crates/index/src/catalog/publish_step.rs",
     "proof::publish_step::can_close_below": "rust/crates/index/src/catalog/publish_step.rs",
     "proof::publish_step::covers_cut": "rust/crates/index/src/catalog/publish_step.rs",
     "proof::publish_step::input_available": "rust/crates/index/src/catalog/publish_step.rs",
@@ -14,6 +15,19 @@
     "proof::laws::the_removal_cut_does_not_retain_the_input": "verification/verus/catalog_publish/laws.rs"
   },
   "controls": {
+    "rewinds_the_catalog_on_erase": {
+      "defect": "An erase can be folded before the current catalog position.",
+      "mutate": [{
+        "file": "rust/crates/index/src/catalog/publish_step.rs",
+        "find": "    catalog <= applying && applying == erase\n}",
+        "replace": "    applying == erase\n}"
+      }],
+      "expect": [{
+        "file": "rust/crates/index/src/catalog/publish_step.rs",
+        "function": "accepts_erase_position",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "copies_tainted_input_without_mask": {
       "defect": "A replacement of a file admitted before erasure needs no rewrite witness.",
       "mutate": [{

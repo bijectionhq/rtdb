@@ -233,6 +233,7 @@ entity TrieCatalog {
     -- Each table also owns an independent logical search manifest of authenticated posting receipts.
     -- Primary trie replacement and search-run replacement advance their respective inventories in the catalog cut.
     -- A primary replacement requires every listed input to be live both at its planning cut and when it applies.
+    -- The catalog records an erasure at its admitted record position, at or above the current catalog position.
     -- If the table has a recorded erasure, a primary replacement applies strictly after it.
     -- An input admitted before the latest erasure can be replaced only with a witness covering that erasure.
     -- An applied bounded publication replaces its listed inputs and installs every listed output at one ordered position.

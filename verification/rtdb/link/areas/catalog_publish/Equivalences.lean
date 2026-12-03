@@ -1,12 +1,16 @@
 import RTDB.Link.Generated
 import RTDB.Reclaim.Interval
-import RTDB.Repr.Catalog
+import RTDB.Repr.Catalog.Bounded
 
 namespace RTDB.Link.catalog_publish
 
 theorem link_erase_covers_input (admitted erase : Nat) (witness : Option Nat) :
     erase_covers_input admitted erase witness ↔ RTDB.Repr.Catalog.eraseCoversInput admitted erase witness := by
   rfl
+
+theorem link_erase_position_matches (catalog applying erase : Nat) :
+    erase_position_matches catalog applying erase ↔ RTDB.Repr.Catalog.Bounded.acceptsErasePosition catalog applying erase := by
+  simp [erase_position_matches, RTDB.Repr.Catalog.Bounded.acceptsErasePosition, eq_comm (a := applying)]
 
 theorem link_erase_is_between (base erase atCut : Nat) :
     erase_is_between base erase atCut ↔ RTDB.Repr.Catalog.eraseBetween base erase atCut := by
@@ -29,6 +33,7 @@ theorem link_tail_is_adjacent (flushed lower upper atCut : Nat) :
   simp [tail_is_adjacent, RTDB.Repr.Catalog.tailAdjacent, and_assoc]
 
 #print axioms link_erase_covers_input
+#print axioms link_erase_position_matches
 #print axioms link_erase_is_between
 #print axioms link_held_input
 #print axioms link_life_contains

@@ -1,5 +1,12 @@
 [
   {
+    "name": "refuses_same_position_erase",
+    "file": "rust/crates/index/src/catalog/publish_step.rs",
+    "find": "        catalog <= applying && applying == erase",
+    "replace": "        catalog < applying && applying == erase",
+    "theorem": "link_erase_position_matches"
+  },
+  {
     "name": "accepts_an_earlier_erase_mask",
     "file": "rust/crates/index/src/catalog/publish_step.rs",
     "find": "        erase <= admitted || witness == Some(erase)",

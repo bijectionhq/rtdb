@@ -76,6 +76,7 @@ pub enum Decision {
     OutputNotFresh(ObjectName),
     TailMismatch,
     InvalidErasureWitness(Pos),
+    InvalidErasurePosition { erase: Pos, applying: Pos, catalog: Pos },
     ErasedSincePlan(Pos),
     TaintedInput { name: ObjectName, erase: Pos },
     MarkerAboveFloor,
