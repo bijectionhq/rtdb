@@ -6,19 +6,13 @@ use rdkafka::{
 use rtdb_storage::reclaim::ledger::{
     CommittedReplicaTrim, CommittedSourceTrim, InstalledEpoch, ReclamationLedger,
 };
+use rtdb_storage::log::PrefixTrimResult;
 use rtdb_types::{
     Anomaly, Result, SourcePosition, StorageEpoch,
     kernel::{Coord, Pos, Src},
 };
 
 use super::{KafkaLog, Role, transport_error};
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum PrefixTrimResult {
-    Settled,
-    RefreshLedger { broker_floor: i64 },
-    ConfirmHead { observed_end: i64 },
-}
 
 enum CommittedPrefix<'a> {
     Replica(CommittedReplicaTrim),

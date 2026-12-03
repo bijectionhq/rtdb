@@ -14,7 +14,7 @@ pub mod connect;
 pub use config::{KafkaClusterConfig, KafkaLogConfig, KafkaLogOptions, native_properties, parse_properties, producer_properties};
 pub use driver::KafkaLogDriver;
 pub use sealed::KafkaGenerationAuthority;
-pub use trim::PrefixTrimResult;
+pub use rtdb_storage::log::PrefixTrimResult;
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, atomic::{AtomicBool, AtomicI64, Ordering}};
@@ -599,6 +599,24 @@ impl rtdb_storage::log::SharedLog for KafkaLog {
 
     async fn read_after(&self, after: LogOffset) -> StorageResult<Box<dyn LogReplayTail>> {
         Ok(Box::new(self.open_tail(after)?))
+    }
+
+    async fn trim(
+        &self,
+        ledger: &rtdb_storage::reclaim::ledger::ReclamationLedger,
+        writer: &rtdb_storage::reclaim::ledger::InstalledEpoch,
+        through: rtdb_storage::log::CommittedLogTrim<'_>,
+    ) -> Result<PrefixTrimResult> {
+        use rtdb_storage::log::CommittedLogTrim;
+
+        match through {
+            CommittedLogTrim::Replica { original_journal, floor } => {
+                self.trim_replica_prefix(ledger, writer, original_journal, floor).await
+            }
+            CommittedLogTrim::Source { original_journal, source_epoch, floor } => {
+                self.trim_source_prefix(ledger, writer, original_journal, source_epoch, floor).await
+            }
+        }
     }
 
     async fn read_back_barrier(&self, barrier: rtdb_format::envelope::barrier::Barrier) -> Result<LogMetadata> {
