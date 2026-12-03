@@ -517,6 +517,7 @@ The register of formats:
 | 45 | erasure patches named `data/<domain>/patches/<issuer>/<position:016x>-<id>`, so that a file's successors name the erase that condemned it; a format 44 patch name carries no position; refused. |
 | 46 | the IDEAL §12 vocabulary on disk: the database's record stream is its log (`rtdb/log-*` error codes, the `log/LOG` and `log/REPLICA_LOG` paths, the `owned.*-log` labels other than the `owned.log` segment shared with Bijection's store, the epoch and record seal labels `rtdb/log/epoch/v1` and `rtdb/log/record/v1`, the adapter's `rtdb.adapter.v1.log` label, and every proto field named for it); refused. |
 | 47 | written: the lineage manifest, the unrooted-publication manifest and the `roots/<database>` registry each lead with a format byte (1), which a reader checks before it reads the body and refuses at any other value (`rtdb/lineage-manifest-format`, `rtdb/unrooted-manifest-format`, `rtdb/root-registry-format`). |
+| 48 | the IDEAL §12 vocabulary on disk: a database's history is named by its database id (`DatabaseId`, every `database_id` proto and JSON field, the `database-id` error codes, headers and paths, and the token claim `database_id`), the adapter messages' stale reserved field names dropped; refused. |
 
 The unit envelope's own format (`rtdb_storage::sealing::unit::FORMAT`, 2) is pinned beside it by `the_unit_envelope_format_is_registered_with_the_writer_format`, so a change to the envelope raises the writer format too.
 
