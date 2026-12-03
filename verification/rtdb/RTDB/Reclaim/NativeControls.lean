@@ -107,7 +107,72 @@ private def headAt10 := [cas 1 0 2 0 "install", cas 2 1 2 10 "advance_head"]
 #guard rejects (headAt10 ++ [trimReplica 3 2 11 8])
   "mutation disagrees with the applied head"
 
+private def sessionCAS (sequence expected : Nat) (change : String) (renewal observed : Option Nat)
+    (cuts : List Cuts) (identity : String := producer) (outcome : String := "committed") : String :=
+  let intervals := cuts.map fun cut =>
+    Json.mkObj [("first", toJson cut.first), ("last", toJson cut.last)]
+  let fields := [("identity", toJson identity), ("renewal_revision", toJson renewal),
+    ("observed_renewal_revision", toJson observed), ("cuts", toJson intervals)]
+  cas sequence expected 2 10 change (outcome := outcome) (fields := [("session", Json.mkObj fields)])
+
+private def suffixAt4 : List Cuts := [⟨4, none⟩]
+private def replacementCuts : List Cuts := [⟨4, some 4⟩, ⟨7, none⟩]
+private def registered := headAt10 ++ [sessionCAS 3 2 "register_session" (some 3) none suffixAt4]
+
+#guard (checkRows (registered ++ [
+  sessionCAS 4 3 "register_session" (some 4) none suffixAt4 (repeated 'f'),
+  sessionCAS 5 4 "replace_session" (some 5) none replacementCuts,
+  sessionCAS 6 5 "fence_session" (some 5) none replacementCuts,
+  sessionCAS 7 6 "renew_session" (some 7) none replacementCuts,
+  sessionCAS 8 7 "expire_session" none (some 7) [],
+  sessionCAS 9 8 "fence_session" none none [],
+  sessionCAS 10 9 "renew_session" (some 10) none suffixAt4 (repeated 'f')])).isOk
+
+#guard (checkRows (registered ++ [
+  sessionCAS 4 3 "replace_session" (some 4) none replacementCuts (outcome := "conflict"),
+  sessionCAS 5 3 "expire_session" none (some 3) []])).isOk
+
+#guard rejects (registered ++ [sessionCAS 4 3 "replace_session" (some 4) none replacementCuts,
+  sessionCAS 5 4 "expire_session" none (some 3) []]) "session expiry compares an old renewal"
+
+#guard rejects (registered ++ [sessionCAS 4 3 "fence_session" (some 3) none replacementCuts])
+  "session fence changes the committed session"
+
+#guard rejects (registered ++ [sessionCAS 4 3 "renew_session" (some 4) none replacementCuts])
+  "session renewal changes coverage"
+
+#guard rejects (registered ++ [sessionCAS 4 3 "renew_session" (some 3) none suffixAt4])
+  "session renewal is not the committed revision"
+
+#guard rejects (registered ++ [sessionCAS 4 3 "expire_session" none (some 3) [],
+  sessionCAS 5 4 "register_session" (some 5) none suffixAt4]) "session incarnation was already registered"
+
+#guard rejects (headAt10 ++ [sessionCAS 3 2 "replace_session" (some 3) none replacementCuts])
+  "session replacement lacks an active registration"
+
+#guard rejects (registered ++ [sessionCAS 4 3 "replace_session" (some 4) none [⟨11, none⟩]])
+  "session coverage exceeds the committed head"
+
+#guard rejects (registered ++ [sessionCAS 4 3 "replace_session" (some 4) none [⟨2, none⟩]])
+  "session replacement regresses the suffix"
+
+#guard rejects (registered ++ [sessionCAS 4 3 "replace_session" (some 4) none
+  [⟨5, some 5⟩, ⟨4, some 4⟩, ⟨7, none⟩]])
+  "session coverage is not a suffix with ordered exact cuts"
+
+#guard rejects (registered ++ [sessionCAS 4 3 "replace_session" (some 4) none [⟨4, some 6⟩, ⟨7, none⟩]])
+  "session coverage is not a suffix with ordered exact cuts"
+
+#guard rejects (headAt10 ++ [sessionCAS 3 2 "register_session" (some 3) none replacementCuts])
+  "session registration requires one suffix"
+
+#guard rejects (headAt10 ++ [sessionCAS 3 2 "register_session" (some 3) none [⟨6, some 5⟩]])
+  "session cut interval is out of range"
+
 private def half (digit : Char) : String := String.ofList (List.replicate 32 digit)
+
+#guard rejects (headAt10 ++ [sessionCAS 3 2 "register_session" (some 3) none suffixAt4 (half '0' ++ half 'e'),
+  sessionCAS 4 3 "expire_session" none (some 3) [] (half 'e')]) "wrong identity width"
 
 private def legacyIds (row : String) : String :=
   (row.replace database (half 'a')).replace producer (half 'b')

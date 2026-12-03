@@ -1,4 +1,5 @@
 import RTDB.Reclaim.Exec
+import RTDB.Reclaim.State
 import Lean.Data.Json
 
 namespace RTDB.Reclaim.Native
@@ -10,10 +11,28 @@ structure Identity where
   digest : Option Digest
   deriving DecidableEq, Repr
 
+structure SessionCoverage where
+  renewal : Nat
+  cuts : List Cuts
+  deriving DecidableEq, Repr
+
+inductive SessionState where
+  | active (coverage : SessionCoverage)
+  | expired
+
+inductive SessionEdit where
+  | register (coverage : SessionCoverage)
+  | replace (coverage : SessionCoverage)
+  | renew (coverage : SessionCoverage)
+  | fence (coverage : Option SessionCoverage)
+  | expire (observed : Nat)
+  deriving Repr
+
 inductive Edit where
   | install
   | advanceHead
   | retain
+  | session (id : Incarnation) (edit : SessionEdit)
   | grant (names : List Identity)
   | settle (name : Identity)
   | trimReplica (through : Position)
@@ -42,6 +61,7 @@ structure Ledger where
   replicaFloor : Position := 0
   sourceFloors : List RTDB.Core.Intake := []
   issued : List Issuance := []
+  sessions : List (Incarnation × SessionState) := []
 
 structure Readback where
   sequence : Nat
@@ -89,6 +109,47 @@ def Observation.database : Observation → String
 def guard (condition : Bool) (refusal : String) : Except String Unit :=
   if condition then pure () else throw refusal
 
+private def rootedCuts (cuts : List Cuts) : Bool :=
+  (cuts.getLast?.any fun suffix => suffix.last.isNone) &&
+  (cuts.dropLast.all fun point => point.last == some point.first) &&
+  ((cuts.zip cuts.tail).all fun (earlier, later) => decide (earlier.first < later.first))
+
+private def recordCoverage (cas : CAS) (coverage : SessionCoverage) :
+    Except String (Option SessionState) := do
+  guard (coverage.renewal == cas.replacement) "session renewal is not the committed revision"
+  guard (rootedCuts coverage.cuts) "session coverage is not a suffix with ordered exact cuts"
+  guard (coverage.cuts.all fun cuts =>
+    decide (cuts.first ≤ cas.head) && cuts.last.all fun hi => decide (hi ≤ cas.head))
+    "session coverage exceeds the committed head"
+  return some (.active coverage)
+
+private def SessionEdit.commit (edit : SessionEdit) (cas : CAS) (previous : Option SessionState) :
+    Except String (Option SessionState) := do
+  let active := previous.bind fun
+    | .active coverage => some coverage
+    | .expired => none
+  match edit with
+  | .register coverage =>
+    guard previous.isNone "session incarnation was already registered"
+    guard (coverage.cuts.length == 1) "session registration requires one suffix"
+    recordCoverage cas coverage
+  | .replace coverage =>
+    let some old := active | throw "session replacement lacks an active registration"
+    let next ← recordCoverage cas coverage
+    guard (old.cuts.getLast?.any fun prior =>
+      coverage.cuts.getLast?.any fun suffix => decide (prior.first ≤ suffix.first))
+      "session replacement regresses the suffix"
+    return next
+  | .renew coverage =>
+    guard (active.any fun old => old.cuts == coverage.cuts) "session renewal changes coverage"
+    recordCoverage cas coverage
+  | .fence coverage =>
+    guard (active == coverage) "session fence changes the committed session"
+    return previous
+  | .expire observed =>
+    guard (active.any fun old => old.renewal == observed) "session expiry compares an old renewal"
+    return some .expired
+
 def Ledger.commit (ledger : Ledger) (cas : CAS) : Except String Ledger := do
   guard (cas.expected == ledger.revision && cas.replacement == cas.expected + 1)
     "committed revisions do not form a consecutive ledger history"
@@ -104,6 +165,11 @@ def Ledger.commit (ledger : Ledger) (cas : CAS) : Except String Ledger := do
     return { next with head := cas.head }
   guard (cas.head == ledger.head) "mutation disagrees with the applied head"
   match cas.edit with
+  | .session id edit =>
+    let previous := (ledger.sessions.find? fun entry => entry.1 == id).map Prod.snd
+    let current ← edit.commit cas previous
+    let others := ledger.sessions.filter fun entry => entry.1 != id
+    return { next with sessions := current.elim others (fun value => (id, value) :: others) }
   | .grant names =>
     guard (!names.isEmpty) "grant batch is empty"
     let issued ← names.foldlM (fun issued identity => do
@@ -246,6 +312,34 @@ private def decodeSourceTrim (row : Json) : Except String RTDB.Core.Intake := do
     "source trim coordinate is out of range"
   return ⟨src, ⟨time, ordinal⟩⟩
 
+private def decodeSessionCut (row : Json) : Except String Cuts := do
+  let first ← row.getObjValAs? Position "first"
+  let last ← row.getObjValAs? (Option Position) "last"
+  guard (decide (first < 2 ^ 64) && last.all fun hi => decide (first ≤ hi ∧ hi < 2 ^ 64))
+    "session cut interval is out of range"
+  return ⟨first, last⟩
+
+private def decodeSession (change : String) (row : Json) : Except String Edit := do
+  let session ← row.getObjVal? "session"
+  let id : Incarnation := ⟨← decodeDigest (← session.getObjValAs? String "identity")⟩
+  let renewal ← session.getObjValAs? (Option Nat) "renewal_revision"
+  let observed ← session.getObjValAs? (Option Nat) "observed_renewal_revision"
+  guard (renewal.all (fun rev => decide (rev < 2 ^ 64)) &&
+    observed.all (fun rev => decide (rev < 2 ^ 64))) "session renewal revision is out of range"
+  let cuts ← (← session.getObjValAs? (List Json) "cuts").mapM decodeSessionCut
+  let coverage : Option SessionCoverage ← match renewal, cuts with
+    | none, [] => pure none
+    | some rev, first :: rest => pure (some ⟨rev, first :: rest⟩)
+    | _, _ => throw "session renewal and coverage disagree"
+  let edit ← match change, observed, coverage with
+    | "register_session", none, some current => pure (.register current)
+    | "replace_session", none, some current => pure (.replace current)
+    | "renew_session", none, some current => pure (.renew current)
+    | "fence_session", none, advertised => pure (.fence advertised)
+    | "expire_session", some revision, none => pure (.expire revision)
+    | _, _, _ => throw "invalid reclamation session edit"
+  return .session id edit
+
 private def decodeCAS (sequence : Nat) (database : String) (row : Json) : Except String CAS := do
   let expected ← row.getObjValAs? Nat "expected_revision"
   let replacement ← row.getObjValAs? Nat "replacement_revision"
@@ -262,6 +356,8 @@ private def decodeCAS (sequence : Nat) (database : String) (row : Json) : Except
     | "settle", [name] => pure (.settle name)
     | "trim_replica", [] => pure (.trimReplica (← decodeReplicaTrim row))
     | "trim_source", [] => pure (.trimSource (← decodeSourceTrim row))
+    | "register_session", [] | "replace_session", [] | "renew_session", []
+      | "fence_session", [] | "expire_session", [] => decodeSession change row
     | _, _ => throw "invalid reclamation CAS edit"
   return ⟨sequence, expected, replacement, epoch, head, edit⟩
 
