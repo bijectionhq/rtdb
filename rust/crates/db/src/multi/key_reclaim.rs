@@ -45,6 +45,8 @@ impl MultiDatabase {
             let now = (self.clock)();
             let mut reclaimed = ReclaimedKeys::default();
             self.release_forks(tenure).await?;
+            // An idle database flushes nothing, so only this names a published rewrite or moves its pages along.
+            self.announce_catalog(tenure).await?;
 
             let head = self.state().transactions.head().clone();
             let floor = self.oldest_needed_root(now).await?;

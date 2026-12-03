@@ -15,7 +15,7 @@ use rtdb_replication::flush::{FlushPolicy, flush_cut, write_root};
 use rtdb_storage::ObjectStore;
 use rtdb_stream_journal::Lsn;
 use rtdb_types::{
-    Anomaly, AnomalyCategory, MemoryBudget, Result, Timestamp, TransactionKey,
+    Anomaly, AnomalyCategory, MemoryBudget, Result, Timestamp, TransactionKey, TxId,
     kernel::{Announce, KeyName, ObjectRef, Pos, Publication},
 };
 
@@ -201,6 +201,31 @@ impl MultiDatabase {
         Ok(Parked { through, root, announce_at: Pos(self.state().coordinates.position(at)?) })
     }
 
+    /// Announces the head's catalog as a new root at the newest root's `through`, when no rows wait to flush and the
+    /// catalog has moved past that root or still has pages to re-seal under the current generation. With no write to
+    /// flush, an idle database names a published rewrite, and drains a retired generation from its pages, only so.
+    pub(super) async fn announce_catalog(&mut self, tenure: Tenure) -> Result<Option<Lsn>> {
+        let state = self.state();
+        let Some((_, newest)) = state.announces.clone() else { return Ok(None) };
+        let head = state.transactions.head();
+        if !self.settled_for_flush(tenure)?
+            || !head.live().last_writes().is_empty()
+            || !head.catalog.image_complete(newest.announce.through)
+        {
+            return Ok(None);
+        }
+        let current = KeyName { domain: crate::head::incarnation(self.options.database), generation: state.generation };
+        if head.image()?.top_digest() == newest.announce.root && !head.catalog.reseal_pending(current) {
+            return Ok(None);
+        }
+        let tx_id = i64::try_from(newest.announce.through.0).map(TxId)
+            .map_err(|_| Anomaly::fault("rtdb/flush", "An announced position exceeds the transaction id range"))?;
+        let at = self.announce_root(tenure, TransactionKey { tx_id, system_time: newest.announce.t_through }).await?;
+        self.trim_to_recovery_roots(tenure).await?;
+        self.register_roots(tenure, None).await?;
+        Ok(Some(at))
+    }
+
     /// The generations a root of `image` announced now needs: the current one, which seals the journal after it; and
     /// every one its live files and its pages are sealed under.
     pub(super) fn root_keys(&self, image: &BoundedCatalog) -> Vec<KeyName> {
@@ -215,8 +240,9 @@ impl MultiDatabase {
         self.options.units.sealing(KeyName { domain: crate::head::incarnation(self.options.database), generation: self.state().generation })
     }
 
-    /// Re-announces the newest root under the current generation until no retained root names `retired`.
-    /// Only a parked head is re-announced: with rows live, the next two flushes drain it instead.
+    /// Announces the head's catalog until its pages are re-sealed, then re-announces the newest root under the current
+    /// generation until no retained root names `retired`.
+    /// Only a parked head is announced: with rows live, the next flushes drain it instead.
     pub(super) async fn reannounce_past(&mut self, tenure: Tenure, retired: KeyName) -> Result<()> {
         loop {
             let state = self.state();
@@ -224,6 +250,10 @@ impl MultiDatabase {
             if !previous.iter().chain([&newest]).any(|announced| announced.announce.keys.contains(&retired)) {
                 return Ok(());
             }
+            if self.announce_catalog(tenure).await?.is_some() {
+                continue;
+            }
+            let state = self.state();
             let head = state.transactions.head();
             if !self.settled_for_flush(tenure)?
                 || !head.live().last_writes().is_empty()

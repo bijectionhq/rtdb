@@ -525,9 +525,9 @@ impl Committed {
     }
 
     /// Loads the catalog leaves the entry at `lsn` folds, ahead of the synchronous `apply` that steps them.
-    /// An `Announce` of a new root names the catalog as `BoundedCatalog::sealed_under` its generation derives it, whose
-    /// renaming loads every table, so the head adopts that catalog here; one that re-announces the newest root, as
-    /// rotation and an idle drain do, names it unchanged.
+    /// An `Announce` of a new root, a catalog-only one at the newest root's `through` included, names the catalog as
+    /// `BoundedCatalog::sealed_under` its generation derives it, whose re-sealing reads pages from the store, so the head
+    /// adopts that catalog here; one that re-announces the newest root names it unchanged.
     pub(crate) async fn make_resident(&mut self, lsn: Lsn, entry: &Entry) -> Result<()> {
         if let Some(event) = crate::head::catalog_event(&entry.record) {
             let head = self.transactions.head();
@@ -536,7 +536,7 @@ impl Committed {
         }
         if let Record::Announce(announce) = &entry.record
             && !self.rooted_catalog(lsn)
-            && self.announces.as_ref().is_none_or(|(_, newest)| newest.announce.through != announce.through)
+            && self.announces.as_ref().is_none_or(|(_, newest)| newest.announce.root != announce.root)
         {
             let head = self.transactions.head().clone();
             let key = rtdb_types::kernel::KeyName { domain: head.catalog.incarnation(), generation: entry.generation };
@@ -673,7 +673,11 @@ impl Committed {
                         announce: announce.clone(),
                         root: ObjectRef { name: rtdb_index::catalog::root_name(image.incarnation(), announce.through), digest: announce.root },
                     };
-                    self.root_catalog = Some(Arc::new(image));
+                    // The head goes on from the announced image, so the pages it names next follow the ones this root wrote.
+                    let image = Arc::new(image.written());
+                    let head = self.transactions.head().clone();
+                    self.transactions.rebase(HeadState { catalog: Arc::clone(&image), ..head })?;
+                    self.root_catalog = Some(image);
                     self.announces = Some(match self.announces.take() {
                         Some((_, current)) => (Some(current), newest),
                         None => (None, newest),

@@ -591,7 +591,7 @@ async fn after_rotation_flushes_and_compactions_seal_under_the_new_generation() 
     writer.flush().await.unwrap().expect("live rows are due");
     assert_eq!(sealed(&writer), [keys.name(1), keys.name(2)].into(), "the new flush is sealed under the new generation");
     assert_eq!(writer.state().transactions.head().catalog.fold().page_keys().collect::<Vec<_>>(), [keys.name(2)],
-        "the first root after the rotation re-seals every page under the new generation");
+        "a catalog within one root's re-sealing budget moves whole at the first root after the rotation");
     let (_, newest) = writer.state().announces.clone().unwrap();
     assert_eq!(newest.announce.keys, [keys.name(1), keys.name(2)], "the root names the old generation for its files alone");
 
@@ -833,6 +833,37 @@ async fn a_rewrite_drains_the_retired_generation_and_key_reclamation_then_destro
     }
     assert!(!unit_key(1).await, "collection removes the destroyed generation's unit key once no walked root names it");
     assert!(unit_key(2).await);
+}
+
+#[tokio::test]
+async fn an_idle_database_drains_a_retired_generation_with_no_user_write() {
+    use rtdb_maintenance::jobs::{JobBuilder, JobReply};
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, &log, 1).await;
+    let keys = writer.stream.keys.clone();
+    writer.transact(&put(1, 1, "before")).await.unwrap();
+    writer.flush().await.unwrap().expect("live rows are due");
+    let through = writer.state().announces.clone().unwrap().1.announce.through;
+    let receipt = writer.rotate_keys().await.unwrap();
+
+    let requests = cell.storage.rewrite_requests(DATABASE, writer.job_root().unwrap()).await.unwrap();
+    let built = crate::domain::DomainJobs(&cell.storage).build(&requests[0], &tokio_util::sync::CancellationToken::new())
+        .await.unwrap().expect("the root offers the rewrite");
+    assert_eq!(writer.accept_job(JobReply::Built(built)).await.unwrap(), Some(rtdb_index::catalog::Decision::Applied));
+    writer.reclaim_keys().await.unwrap();
+    let (_, newest) = writer.state().announces.clone().unwrap();
+    assert_eq!(newest.announce.through, through, "a catalog-only announce keeps the newest root's cut");
+    assert_eq!(newest.announce.keys, [keys.name(2)], "it names the rewrite and the re-sealed pages, and nothing under the retired generation");
+    assert!(cell.storage.root_registered(DATABASE, newest.announce.through.0, newest.announce.root).await.unwrap());
+
+    cell.at(receipt.unreadable_by.0 + 61_000_000);
+    assert_eq!(writer.reclaim_keys().await.unwrap().retired_generation, Some(1));
+    assert!(keys.destroyed(1).await.unwrap());
+    assert_eq!(writer.state().announces.clone().unwrap().1.announce.through, through, "no user write was flushed");
+    assert!(writer.tx_status(&[1; 16]).await.is_ok(), "the rows read through files and pages drained to the new generation");
+    let mut reader = cell.reader(DATABASE, &log).await;
+    assert!(reader.tx_status(&[1; 16]).await.is_ok(), "a follower opens the catalog-only root");
 }
 
 #[tokio::test]

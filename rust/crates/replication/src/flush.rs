@@ -13,7 +13,7 @@ use rtdb_format::{
     metadata::MetadataBuilder,
     page_directory::PageDirectory,
 };
-use rtdb_index::catalog::{BoundedCatalog, page_key};
+use rtdb_index::catalog::BoundedCatalog;
 use rtdb_index::{
     BlockPages, FrozenLive, IndexBatch, LiveTable, StoredEvent, StoredOperation, TableWrite,
 };
@@ -178,8 +178,8 @@ pub async fn write_root(
     store: &Arc<dyn ObjectStore>,
 ) -> Result<ObjectRef> {
     let delta = catalog.write_delta(since, through)?;
-    for (name, bytes) in &delta.pages {
-        store.put(&page_key(name)?, bytes.clone()).await?;
+    for (key, bytes) in delta.objects()? {
+        store.put(&key, bytes).await?;
     }
     delta
         .root()

@@ -233,8 +233,11 @@ entity TrieCatalog {
     -- A page reference's digest covers the page's plaintext encoding, so replay re-derives it; a page is verified twice, by its envelope's AEAD bound to its object key and then by that digest.
     -- Page names are create-only, so a page re-sealed under another generation takes a new name.
     -- The top page counts the live objects under each `(incarnation, generation)`, from the file references themselves, so a fork child counts its inherited files under the parent's generation; the count has one entry per generation, however many files.
-    -- The top page also records the generations its pages may be sealed under.
-    -- The first root of an incarnation's later generation renames every page, so its pages then count that generation alone; a fork child's pages keep the parent's generation until its own first rotation.
+    -- The top page also records the generations its pages may be sealed under, per table and for its fold metadata pages, and their union.
+    -- While some page is sealed under a generation other than the one a root is announced under, an earlier one of the incarnation or one a fork child inherited from its parent, each root re-seals a bounded number of bytes of those pages under new names, the tables whose oldest generation is oldest first, with no more memory charged than that bound.
+    -- The choice is a function of the image and the stored pages alone, so the holder and replay derive the same root.
+    -- Re-sealing ends once no page is sealed under anything but the root's generation, so a fork child drains its parent's generation without rotating.
+    -- A top page is stored under its digest as well as its name, so two roots at the same `through` are distinct objects.
     -- For a position range with an exclusive start below its inclusive end, the feed selects files ending above the start and starting at or below the end.
     -- A recorded history-floor advance through an applied position raises only its named table's floor and persists through catalog installation.
     -- Also tracks max_through per shard for staleness detection.

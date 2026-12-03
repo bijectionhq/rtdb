@@ -3110,7 +3110,8 @@ value TallyEffect {
 }
 
 value CatalogRoot {
-    -- The top page of one catalog image, named `root_name(incarnation, through)`.
+    -- The top page of one catalog image, named `root_name(incarnation, through)` and stored under that name and its digest, since a catalog-only Announce names a second root at the same `through`.
+    -- A root is identified by its `through` and its digest together, in the root registry, leases and fork pins alike.
     -- The top page records the format, the writing incarnation, the position it was folded at, the next page sequence, the fold image, FoldMeta, the table entries and statistics, and one reference per table page.
     -- Each table page lists its leaf pages, and each leaf page holds the live descriptors and file lifetimes of one IID partition prefix.
     -- Every page reference carries the referenced page's digest, so installing a root authenticates every page it loads.
@@ -3151,7 +3152,8 @@ rule HolderFlushCut {
     -- Replay folds each Publish into the catalog (rule FoldPublish), and the live index absorbs the cut once every table has.
     -- The holder then writes the pages changed since its previous root, registers the new root, appends the Announce, trims the journal through its recovery roots and registers what it retains.
     -- L0 files and pages are sealed under the holder's current generation; a job's outputs under the generation its request names, whose unit key the holder created first.
-    -- A root that is not a re-announcement adds its generation to the image's page generations, or renames every page when an earlier generation of the incarnation is counted; replay derives the same image before checking the Announce.
+    -- A root that is not a re-announcement adds its generation to the image's page generations, and re-seals a bounded batch of the pages still sealed under another generation (trie_cat); replay derives the same image before checking the Announce.
+    -- A holder with no rows to flush announces a catalog-only root at its newest root's `through` whenever its catalog has moved past that root, as a published rewrite moves it, or pages remain to re-seal; key reclamation runs it, so an idle database drains a retired generation with no user write.
     -- A file admitted before its table's last erase is tainted, and its compaction plan rewrites it alone at its own level, dropping the erased rows.
     -- At the retired generation's erasure deadline, its retirement deadline plus the ledger grace, the holder destroys it whatever still names it, and reports each incarnation whose registered or pinned root still does; readers refuse `rtdb/unit-erased` within the unit-key cache lease.
     -- While a root's files are sealed under a generation other than its own, it offers Rewrite jobs: each copies a bounded batch of one table's files, lowest generation first, under fresh names sealed under the current generation, and publishes the copies as a replacement with the same tries and lifetimes.

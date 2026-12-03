@@ -18,7 +18,7 @@ use std::{
 
 use bytes::Bytes;
 use futures::StreamExt;
-use rtdb_index::catalog::{BoundedCatalog, pages::page_key, root_name};
+use rtdb_index::catalog::{BoundedCatalog, root_name};
 use rtdb_storage::sealing::unit_keys::{unit_key_generation, unit_key_object};
 use rtdb_store::{ObjectKey, ObjectStore};
 use rtdb_stream_journal::Epoch;
@@ -572,8 +572,8 @@ impl DomainStorage {
         for root in roots {
             let pages = BoundedCatalog::reachable_pages(*root, &self.store, Arc::clone(&cache));
             futures::pin_mut!(pages);
-            while let Some(name) = pages.next().await {
-                reachable.insert(page_key(&name?)?);
+            while let Some(key) = pages.next().await {
+                reachable.insert(key?);
             }
             let catalog = BoundedCatalog::install(*root, &self.store, Arc::clone(&cache)).await?;
             // The summary counts each file and page by the incarnation that sealed it, inherited ones included.
