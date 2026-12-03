@@ -25,6 +25,8 @@ pub use rtdb_types::rtdb_v1::{ValidTime, ValidTimeBound};
 use serde::{Deserialize, Serialize, Serializer};
 use sha2::{Digest, Sha256};
 
+mod adapter_resolve;
+pub use adapter_resolve::{ADAPTER_CLOCK_REFUSED, COUNTER_CELL as ADAPTER_COUNTER_CELL, VALUE_CELL as ADAPTER_VALUE_CELL};
 mod address_close;
 mod candidate;
 pub use candidate::{BRANCHES_RETIRED, branches_retired};
@@ -104,6 +106,29 @@ impl Transact {
             [Op::Store(append) | Op::StoreAddressCloses { append, .. } | Op::StoreCloses { append, .. }
                 | Op::StoreReadmissionEpochs { append, .. }] => Some(append),
             _ => None,
+        }
+    }
+
+    /// The principal and submission of a single adapter operation.
+    pub fn adapter_submit(&self) -> Option<(&[u8; 32], &crate::adapter::Submit)> {
+        match self.ops.as_slice() {
+            [Op::Adapter { principal, submit }] => Some((principal, submit)),
+            _ => None,
+        }
+    }
+
+    /// The transaction an adapter submission by `principal` resolves as: its one operation, under its principal-scoped receipt key.
+    pub fn adapter(principal: [u8; 32], submit: crate::adapter::Submit) -> Self {
+        Self {
+            key: crate::adapter::receipt_key(&principal, &submit.retry_key),
+            require: Vec::new(),
+            window: Window::default(),
+            guards: Vec::new(),
+            ops: vec![Op::Adapter { principal, submit }],
+            otherwise: Vec::new(),
+            requires: Vec::new(),
+            custody_request_digest: None,
+            request_memory: None,
         }
     }
 
@@ -192,7 +217,8 @@ impl Transact {
             Op::Put { table, .. } | Op::Delete { table, .. } | Op::Erase { table, .. } | Op::EraseIids { table, .. }
             | Op::Declare { table, .. } | Op::PlaceCustodyRow { table, .. } => Some(table.clone()),
             _ => None,
-        }).collect()
+        }).chain(self.adapter_submit().into_iter().flat_map(|(_, submit)| submit.keys().map(|key| key.table.clone())))
+            .collect()
     }
 
     pub fn uses_erasure(&self) -> bool {
@@ -442,6 +468,9 @@ pub enum Op {
     /// Erases rows by their keyed iids: how a descendant applies an ancestor's erasure notice, which names no id.
     #[serde(deserialize_with = "reject_native_operation")]
     EraseIids { table: TableRef, iids: Vec<rtdb_types::Iid> },
+    /// An `rtdb.adapter.v1` submission by the authenticated `principal`: the request's only operation, resolved by
+    /// [`adapter_resolve::resolve_adapter`] against the prefetched view and never executed as an operation.
+    Adapter { principal: [u8; 32], submit: crate::adapter::Submit },
 }
 
 fn reject_native_operation<'de, D: serde::Deserializer<'de>, T>(_: D) -> std::result::Result<T, D::Error> {
@@ -643,6 +672,9 @@ pub struct Receipt {
     pub decision_clock: Option<FundedReceipt>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub store_reading: Option<Timestamp>,
+    /// An adapter submission's outcome beyond its cut; its record restores it from the submit frame it carries.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub adapter: Option<crate::adapter::Evidence>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -743,6 +775,9 @@ pub struct ResolvedTransact {
     request: Option<CanonicalRequest>,
     #[serde(skip)]
     timed_store: Option<TimedStoreEvidence>,
+    /// The encoded submit frame of an adapter submission, which its record carries beside the transaction.
+    #[serde(skip)]
+    adapter_frame: Option<Vec<u8>>,
 }
 
 impl ResolvedTransact {

@@ -1,0 +1,477 @@
+//! `rtdb.adapter.v1.Submit`, resolved in the ordered transaction pipeline (`dev/doc/ordered-bytes-store.adoc`).
+//!
+//! An adapter byte table is an ordinary table: each row's entity id is its key bytes under the keyed iid, with its
+//! value in a Binary cell `v` or a counter in an I64 cell `n`. A submission resolves against [`ViewPredecessor`], the
+//! immutable predecessor the prefetched view gives it, and its writes are lowered to ordinary puts and deletes. Its
+//! record carries its submit frame, which a follower checks the record against instead of resolving it again.
+
+use rtdb_format::data::{StoredEvent, StoredOperation};
+use rtdb_types::kernel::{Cut as KernelCut, Pos};
+
+use super::candidate::Candidate;
+use super::decide::Decision;
+use super::holder::{Cut, Effect, ReadKey, Version, point, visible};
+use super::state::{View, current_generation};
+use super::*;
+use crate::adapter::{
+    self, BatchOutcome, ByteRange, Change, ChangeError, Evidence, Head, Predecessor, Refusal, Resolution,
+    RetainedReceipt, SubmitFrame, Touch,
+};
+
+/// The cell an adapter row holds its bytes in.
+pub const VALUE_CELL: &str = "v";
+/// The cell an adapter counter holds its value in.
+pub const COUNTER_CELL: &str = "n";
+
+pub(super) const ADAPTER_SHAPE: &str = "rtdb.adapter/submit-shape";
+pub const ADAPTER_CLOCK_REFUSED: &str = "rtdb.adapter/clock-refused";
+
+pub(super) fn adapter_shape() -> Anomaly {
+    Anomaly::incorrect(ADAPTER_SHAPE, "An adapter submission is its transaction's only operation, under its principal-scoped key")
+}
+
+/// The reads a first resolve round of an adapter submission makes beyond its receipt: each key's history, the range of
+/// each unchanged guard and the batch time of its basis, and the counts the written tables constrain.
+pub(super) fn read_keys(
+    lineage_keys: &rtdb_types::LineageKeys, submit: &adapter::Submit, keys: &mut BTreeSet<ReadKey>,
+) {
+    for key in submit.keys() {
+        keys.insert(point(lineage_keys, &key.table, &entity_id(&key.bytes)));
+    }
+    for guard in submit.guards.iter().chain(conditional_guards(submit)) {
+        if let adapter::Guard::Unchanged { table, range, since } = guard {
+            let (start, end) = range.bounds();
+            keys.insert(ReadKey::Range { table: table.clone(), lo: start.to_vec(), hi: end.unwrap_or_default().to_vec() });
+            keys.insert(ReadKey::BatchTime { pos: *since });
+        }
+    }
+}
+
+fn conditional_guards(submit: &adapter::Submit) -> Vec<&adapter::Guard> {
+    match submit.alternative.as_ref().map(|alternative| &alternative.condition) {
+        Some(adapter::Condition::Assert(guard)) => vec![guard],
+        Some(adapter::Condition::AssertAll(group)) => group.guards().iter().collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn entity_id(key: &[u8]) -> EntityId {
+    EntityId::Binary(key.to_vec())
+}
+
+/// The adapter's view of the decision's head.
+fn head(view: &View<'_>) -> Head {
+    let position = view.cut.basis.position();
+    Head {
+        cut: KernelCut { incarnation: adapter::journal_incarnation(view.cut.basis.incarnation()), through: Pos(position) },
+        time: (position > 0).then_some(view.cut.system_time),
+    }
+}
+
+/// The predecessor a submission resolves against, read once from the prefetched view: every key it may read, the
+/// changes of every range its unchanged guards name, and its receipt.
+struct ViewPredecessor {
+    head: Head,
+    key: Vec<u8>,
+    receipt: Option<RetainedReceipt>,
+    values: BTreeMap<adapter::Key, Option<adapter::Value>>,
+    changes: BTreeMap<(TableRef, Pos), std::result::Result<Vec<Change>, ChangeError>>,
+}
+
+impl ViewPredecessor {
+    fn read(view: &View<'_>, key: Vec<u8>, submit: &adapter::Submit, stored: Option<&StoredReceipt>) -> Result<Self> {
+        let head = head(view);
+        let receipt = stored.map(|stored| retained(stored, head.cut.incarnation)).transpose()?;
+        let mut values = BTreeMap::new();
+        for key in submit.keys() {
+            if !values.contains_key(key) {
+                values.insert(key.clone(), value(view, key)?);
+            }
+        }
+        let mut ranges: BTreeMap<(TableRef, Pos), Vec<&ByteRange>> = BTreeMap::new();
+        for guard in submit.guards.iter().chain(conditional_guards(submit)) {
+            if let adapter::Guard::Unchanged { table, range, since } = guard {
+                ranges.entry((table.clone(), Pos(*since))).or_default().push(range);
+            }
+        }
+        let mut changes = BTreeMap::new();
+        for ((table, since), ranges) in ranges {
+            let selected = if since > head.cut.through { Err(ChangeError::Unavailable) } else { table_changes(view, &table, since, &ranges)? };
+            changes.insert((table, since), selected);
+        }
+        Ok(Self { head, key, receipt, values, changes })
+    }
+}
+
+impl Predecessor for ViewPredecessor {
+    fn head(&self) -> Head {
+        self.head
+    }
+
+    fn receipt(&self, principal: &[u8; 32], key: &[u8]) -> std::result::Result<Option<RetainedReceipt>, Refusal> {
+        if adapter::receipt_key(principal, key) != self.key {
+            return Err(Refusal::EvidenceUnavailable);
+        }
+        Ok(self.receipt)
+    }
+
+    fn changes(&self, table: &TableRef, after: Pos) -> std::result::Result<&[Change], ChangeError> {
+        match self.changes.get(&(table.clone(), after)) {
+            Some(Ok(changes)) => Ok(changes),
+            Some(Err(error)) => Err(*error),
+            None => Err(ChangeError::Unavailable),
+        }
+    }
+
+    fn value(&self, key: &adapter::Key) -> std::result::Result<Option<&adapter::Value>, Refusal> {
+        self.values.get(key).map(Option::as_ref).ok_or(Refusal::EvidenceUnavailable)
+    }
+}
+
+/// A stored receipt as the adapter retains it. A receipt whose body was redacted answers only its position.
+fn retained(stored: &StoredReceipt, journal: rtdb_types::kernel::Incarnation) -> Result<RetainedReceipt> {
+    let receipt = &stored.receipt;
+    let position = Pos(receipt.basis.position());
+    let Some(fingerprint) = stored.fingerprint.digest() else { return Ok(RetainedReceipt::Redacted { position }); };
+    let head = Head { cut: KernelCut { incarnation: journal, through: position }, time: Some(receipt.system_time) };
+    let recorded = receipt.adapter.and_then(|evidence| evidence.recorded(head)).ok_or_else(conflicting_key)?;
+    Ok(RetainedReceipt::Comparable { fingerprint, recorded })
+}
+
+/// The value of one key at the head: the `v` or `n` cell of its visible version, absent once deleted or erased here
+/// or by the lineage's erase ledgers.
+fn value(view: &View<'_>, key: &adapter::Key) -> Result<Option<adapter::Value>> {
+    let id = entity_id(&key.bytes);
+    let iid = view.head.snapshot.lineage_keys().table(&key.table).of(&id);
+    let erasures = view.head.snapshot.lineage_erasures();
+    let history = current_generation(view.meta(), &key.table, view.reads.history(&key.table, &id)?).into_iter()
+        .filter(|version| !erasures.hides(&key.table, iid, version.system_from))
+        .collect::<Vec<_>>();
+    let Some(cells) = visible(&history, view.cut.system_time).and_then(|version: &Version| version.cells.as_ref()) else {
+        return Ok(None);
+    };
+    match (cells.get(VALUE_CELL), cells.get(COUNTER_CELL)) {
+        (Some(Value::Binary(bytes)), None) => Ok(Some(adapter::Value::Bytes(bytes.clone().into()))),
+        (None, Some(Value::I64(counter))) => Ok(Some(adapter::Value::Counter(*counter))),
+        _ => Err(Anomaly::incorrect("rtdb.adapter/not-a-byte-table", format!("The table {} holds a row that is not an adapter row", key.table))),
+    }
+}
+
+/// The changes after `since` to the keys of `ranges` in `table`, with an erase scope for every erase of the table in
+/// the lineage's erase ledgers after `since`, and for every restore that undid batches after it: the ledger names its
+/// subjects by iid alone, so the scope is the whole table. A put names its position by its written basis; a delete,
+/// an erase or a restore names the head, the latest it can be.
+fn table_changes(
+    view: &View<'_>, table: &TableRef, since: Pos, ranges: &[&ByteRange],
+) -> Result<std::result::Result<Vec<Change>, ChangeError>> {
+    let head = view.cut;
+    let after = match view.exact(Basis::new(head.basis.incarnation(), since.0)) {
+        Ok(cut) => cut.system_time,
+        Err(error) if error.code == holder::NEED_READS => return Err(error),
+        Err(_) => return Ok(Err(ChangeError::Unavailable)),
+    };
+    let window = i64::try_from(view.meta().readable_window().as_micros()).unwrap_or(i64::MAX);
+    if since.0 > 0 && after.0 < head.system_time.0.saturating_sub(window) {
+        return Ok(Err(ChangeError::Retired { floor: Pos(head.basis.position()) }));
+    }
+    let latest = Pos(head.basis.position());
+    let mut changes = Vec::new();
+    let mut seen = BTreeSet::new();
+    for range in ranges {
+        let (start, end) = range.bounds();
+        for (key, events) in rtdb_index::store::StoreReads::range(view.reads, table, start, end.unwrap_or_default())? {
+            if !seen.insert(key.clone()) { continue; }
+            for event in events.iter().filter(|event| event.system_from > after) {
+                changes.push(event_change(key, event, latest));
+            }
+        }
+    }
+    let erased = view.head.snapshot.lineage_erasures().table(table)
+        .is_some_and(|erased| erased.iter().any(|(_, t_e)| t_e > after));
+    let restored = view.meta().restores().iter().any(|restore| restore.at > since.0);
+    if erased || restored {
+        changes.push(Change { at: latest, touch: Touch::Erase(ByteRange::all()) });
+    }
+    Ok(Ok(changes))
+}
+
+fn event_change(key: &[u8], event: &StoredEvent, latest: Pos) -> Change {
+    match &event.operation {
+        StoredOperation::Erase => Change {
+            at: latest,
+            touch: Touch::Erase(ByteRange::new(key.to_vec(), Some([key, &[0u8][..]].concat())).unwrap_or_else(ByteRange::all)),
+        },
+        StoredOperation::Put(cells) => Change {
+            at: written_position(cells).unwrap_or(latest),
+            touch: Touch::Key(key.to_vec()),
+        },
+        StoredOperation::Delete | StoredOperation::Redacted => Change { at: latest, touch: Touch::Key(key.to_vec()) },
+    }
+}
+
+fn written_position(cells: &StructFields<Value>) -> Option<Pos> {
+    match cells.get(WRITTEN_BASIS_COLUMN)? {
+        Value::Binary(bytes) => Basis::from_bytes(bytes).ok().map(|basis| Pos(basis.position())),
+        _ => None,
+    }
+}
+
+/// An answer that records nothing: a replay, a validation or an unrecorded refusal, at the decision's head.
+fn answer(request: &Transact, cut: Cut, evidence: Evidence) -> Receipt {
+    Receipt {
+        key: request.key.clone(), basis: cut.basis, system_time: cut.system_time, outcome: Outcome::Then, replayed: false,
+        erasure: None, decision_clock: None, store_reading: None, adapter: Some(evidence),
+    }
+}
+
+/// One adapter submission, decided at `view`. A submission that resolves to writes records them, and its submit frame,
+/// at `position`; everything else answers at the head.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn resolve_adapter(
+    view: &View<'_>, request: &Transact, principal: &[u8; 32], submit: &adapter::Submit, stored: Option<&StoredReceipt>,
+    position: u64, now: Timestamp, canonical_request: CanonicalRequest,
+) -> Result<Decision> {
+    if request.key != adapter::receipt_key(principal, &submit.retry_key) || !request.require.is_empty()
+        || request.window != Window::default() || !request.guards.is_empty() || !request.otherwise.is_empty()
+        || !request.requires.is_empty() || request.custody_request_digest.is_some()
+    {
+        return Err(adapter_shape());
+    }
+    if view.pending { return Err(pending_error()); }
+    let predecessor = ViewPredecessor::read(view, request.key.clone(), submit, stored)?;
+    let resolution = match adapter::resolve(&predecessor, *principal, submit, now, crate::system_time::DEFAULT_SYSTEM_TIME_LEAD_MICROS) {
+        Ok(resolution) => resolution,
+        Err(refusal) => return Ok(Decision::Answer(answer(request, view.cut, Evidence::Unrecorded(refusal)))),
+    };
+    let batch = match resolution {
+        Resolution::Replay(_) => {
+            let stored = stored.ok_or_else(|| Anomaly::fault("rtdb.adapter/replay", "A replayed submission has no stored receipt"))?;
+            return Ok(Decision::Answer(replay(&stored.receipt)));
+        }
+        Resolution::Validated { head, branch, requested } => {
+            return Ok(Decision::Answer(answer(request, view.cut, Evidence::Validated { head, branch, requested })));
+        }
+        Resolution::Append(batch) => batch,
+    };
+    if batch.position().0 != position || position != view.cut.basis.position() + 1 {
+        return Err(Anomaly::fault("rtdb/transaction-order", "The adapter batch must follow the applied prefix"));
+    }
+    let frame = batch.encode_frame()?;
+    let evidence = SubmitFrame::decode(&frame)?.evidence(adapter::batch_digest(&frame));
+    let cut = Cut { basis: Basis::new(view.cut.basis.incarnation(), position), system_time: batch.time() };
+    let (outcome, effects) = match batch.outcome() {
+        BatchOutcome::Writes { writes, .. } => {
+            let mut then = Candidate::new(view, cut, None)?;
+            then.execute(&lower(writes), &request.key)?;
+            then.check_constraints()?;
+            (Outcome::Then, then.into_effects())
+        }
+        BatchOutcome::Refused(_) => (Outcome::Refused { error: clock_refused() }, Vec::new()),
+    };
+    let receipt = Receipt {
+        key: request.key.clone(), basis: cut.basis, system_time: cut.system_time, outcome, replayed: false,
+        erasure: None, decision_clock: None, store_reading: None, adapter: Some(evidence),
+    };
+    Ok(Decision::Append {
+        position,
+        tx: ResolvedTransact {
+            fingerprint: *batch.fingerprint(), receipt, effects, before: None, receipt_namespace: None, admitted_at: now,
+            workload: None, workload_digest: None, request: Some(canonical_request), timed_store: None,
+            adapter_frame: Some(frame),
+        },
+        cut,
+    })
+}
+
+fn clock_refused() -> Anomaly {
+    Anomaly::new(AnomalyCategory::Conflict, ADAPTER_CLOCK_REFUSED, "The submission's requested time cannot be assigned")
+}
+
+/// The batch's writes as table operations, the last write of each key winning.
+pub(super) fn lower(writes: &[adapter::Write]) -> Vec<Op> {
+    let mut last = BTreeMap::new();
+    for (index, write) in writes.iter().enumerate() {
+        last.insert(&write.key, index);
+    }
+    writes.iter().enumerate().filter(|(index, write)| last.get(&write.key) == Some(index)).map(|(_, write)| {
+        let table = write.key.table.clone();
+        let id = entity_id(&write.key.bytes);
+        let cell = match &write.value {
+            Some(adapter::Value::Bytes(bytes)) => (VALUE_CELL, Value::Binary(bytes.to_vec())),
+            Some(adapter::Value::Counter(counter)) => (COUNTER_CELL, Value::I64(*counter)),
+            None => return Op::Delete { table, ids: vec![id], valid: None },
+        };
+        let row = Row {
+            id, valid: None,
+            cells: StructFields::from_iter([(cell.0.to_owned(), Cell::Value(cell.1))]),
+            custody_group: None, protected_columns: Vec::new(), custody_payload: None,
+        };
+        Op::Put { table, rows: vec![row], if_absent: false }
+    }).collect()
+}
+
+/// The checks a follower makes of an adapter record against the submit frame it carries, with no prior rows: the
+/// frame decodes and binds the request, the receipt is the frame's, and the record writes exactly the frame's keys.
+/// A record without a frame carries no adapter receipt.
+pub(super) fn check_record(tx: &ResolvedTransact, head: Cut) -> Result<()> {
+    let Some(frame_bytes) = &tx.adapter_frame else {
+        return if tx.receipt.adapter.is_some() { Err(invalid_record()) } else { Ok(()) };
+    };
+    let request = tx.request.as_ref().ok_or_else(invalid_record)?.decode().map_err(|_| invalid_record())?;
+    let (principal, submit) = request.adapter_submit().ok_or_else(invalid_record)?;
+    let frame = SubmitFrame::decode(frame_bytes)?;
+    let receipt = &tx.receipt;
+    let applied = frame.head();
+    let journal = adapter::journal_incarnation(head.basis.incarnation());
+    if request.key != adapter::receipt_key(principal, &submit.retry_key) || receipt.key != request.key
+        || frame.principal() != principal || frame.retry_key() != submit.retry_key.as_slice()
+        || frame.fingerprint() != &tx.fingerprint
+        || frame.predecessor().cut != (KernelCut { incarnation: journal, through: Pos(head.basis.position()) })
+        || applied.cut.through.0 != receipt.basis.position() || applied.time != Some(receipt.system_time)
+        || receipt.adapter != Some(frame.evidence(adapter::batch_digest(frame_bytes)))
+        || tx.before.is_some() || tx.receipt_namespace.is_some() || tx.workload.is_some() || tx.timed_store.is_some()
+        || receipt.erasure.is_some() || receipt.decision_clock.is_some() || receipt.store_reading.is_some()
+    {
+        return Err(invalid_record());
+    }
+    match frame.outcome() {
+        BatchOutcome::Writes { writes, .. } => {
+            let written = lower(writes).iter().flat_map(|op| match op {
+                Op::Put { table, rows, .. } => rows.iter().map(|row| (table.clone(), row.id.clone(), true)).collect::<Vec<_>>(),
+                Op::Delete { table, ids, .. } => ids.iter().map(|id| (table.clone(), id.clone(), false)).collect(),
+                _ => Vec::new(),
+            }).collect::<BTreeSet<_>>();
+            let effected = tx.effects.iter().filter(|effect| !effect.is_tally()).map(|effect| match effect {
+                Effect::Put { table, cells, .. } => cells.get("_id").and_then(|id| id.entity_id().ok())
+                    .map(|id| (table.clone(), id, true)).ok_or_else(invalid_record),
+                Effect::Delete { table, id, .. } => Ok((table.clone(), id.clone(), false)),
+                _ => Err(invalid_record()),
+            }).collect::<Result<BTreeSet<_>>>()?;
+            if receipt.outcome != Outcome::Then || written != effected {
+                return Err(invalid_record());
+            }
+        }
+        BatchOutcome::Refused(_) => {
+            if !matches!(&receipt.outcome, Outcome::Refused { error } if error.code == ADAPTER_CLOCK_REFUSED) || !tx.effects.is_empty() {
+                return Err(invalid_record());
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use bytes::Bytes;
+
+    use super::*;
+
+    const DATABASE: [u8; 16] = [7; 16];
+    const PRINCIPAL: [u8; 32] = [3; 32];
+
+    struct Genesis;
+
+    impl Predecessor for Genesis {
+        fn head(&self) -> Head {
+            Head { cut: KernelCut { incarnation: adapter::journal_incarnation(DATABASE), through: Pos(0) }, time: None }
+        }
+        fn receipt(&self, _: &[u8; 32], _: &[u8]) -> std::result::Result<Option<RetainedReceipt>, Refusal> { Ok(None) }
+        fn changes(&self, _: &TableRef, _: Pos) -> std::result::Result<&[Change], ChangeError> { Ok(&[]) }
+        fn value(&self, _: &adapter::Key) -> std::result::Result<Option<&adapter::Value>, Refusal> { Ok(None) }
+    }
+
+    fn table() -> TableRef { TableRef::new("public", "bytes") }
+
+    fn key(bytes: &'static [u8]) -> adapter::Key { adapter::Key { table: table(), bytes: Bytes::from_static(bytes) } }
+
+    fn submit() -> adapter::Submit {
+        adapter::Submit {
+            incarnation: adapter::journal_incarnation(DATABASE).0,
+            retry_key: vec![1; 16],
+            requested: Timestamp(100),
+            guards: Vec::new(),
+            ops: vec![adapter::Op::Put { key: key(b"k"), value: Bytes::from_static(b"value") }],
+            alternative: None,
+        }
+    }
+
+    fn put_effect(id: &[u8]) -> Effect {
+        Effect::Put {
+            table: table(), valid: Interval::new(Timestamp(100), Timestamp::MAX).unwrap(),
+            cells: StructFields::from([("_id".into(), Value::Binary(id.to_vec())), (VALUE_CELL.into(), Value::Binary(b"value".to_vec()))]),
+        }
+    }
+
+    /// The record `resolve_adapter` writes for `submit()` at genesis, with its row effect given rather than staged.
+    fn record() -> ResolvedTransact {
+        let request = Transact::adapter(PRINCIPAL, submit());
+        let Ok(Resolution::Append(batch)) = adapter::resolve(&Genesis, PRINCIPAL, &submit(), Timestamp(100), 0) else {
+            panic!("a fresh put appends");
+        };
+        let frame = batch.encode_frame().unwrap();
+        let evidence = SubmitFrame::decode(&frame).unwrap().evidence(adapter::batch_digest(&frame));
+        ResolvedTransact {
+            fingerprint: *batch.fingerprint(),
+            receipt: Receipt {
+                key: request.key.clone(), basis: Basis::new(DATABASE, 1), system_time: batch.time(), outcome: Outcome::Then,
+                replayed: false, erasure: None, decision_clock: None, store_reading: None, adapter: Some(evidence),
+            },
+            effects: vec![put_effect(b"k")], before: None, receipt_namespace: None, admitted_at: Timestamp(100),
+            workload: None, workload_digest: None, request: Some(request.canonical_request().unwrap()), timed_store: None,
+            adapter_frame: Some(frame),
+        }
+    }
+
+    fn genesis() -> Cut { Cut { basis: Basis::new(DATABASE, 0), system_time: Timestamp::MIN } }
+
+    #[test]
+    fn an_adapter_request_survives_its_canonical_encoding() {
+        let request = Transact::adapter(PRINCIPAL, submit());
+        let decoded = request.canonical_request().unwrap().decode().unwrap();
+        assert_eq!(decoded.adapter_submit(), Some((&PRINCIPAL, &submit())));
+        assert_eq!(decoded.key, adapter::receipt_key(&PRINCIPAL, &[1; 16]));
+    }
+
+    #[test]
+    fn the_receipt_key_is_scoped_to_the_principal() {
+        assert_ne!(adapter::receipt_key(&[1; 32], &[1; 16]), adapter::receipt_key(&[2; 32], &[1; 16]));
+    }
+
+    #[test]
+    fn a_batch_lowers_to_puts_of_v_and_n_and_deletes_with_the_last_write_of_a_key_winning() {
+        let write = |bytes: &'static [u8], value| adapter::Write { key: key(bytes), value };
+        let ops = lower(&[
+            write(b"a", Some(adapter::Value::Bytes(Bytes::from_static(b"first")))),
+            write(b"b", Some(adapter::Value::Counter(4))),
+            write(b"a", None),
+        ]);
+        let [Op::Put { rows, .. }, Op::Delete { ids, .. }] = ops.as_slice() else { panic!("one put and one delete: {ops:?}") };
+        assert_eq!(rows[0].id, EntityId::Binary(b"b".to_vec()));
+        assert!(matches!(rows[0].cells.get(COUNTER_CELL), Some(Cell::Value(Value::I64(4)))));
+        assert_eq!(ids, &[EntityId::Binary(b"a".to_vec())]);
+    }
+
+    #[test]
+    fn an_adapter_record_carries_its_frame_through_the_journal_and_is_bound_to_it() {
+        let encoded = TransactionRecord::Tx(record()).encode().unwrap();
+        let TransactionRecord::Tx(decoded) = TransactionRecord::decode(&encoded).unwrap() else { panic!("a transaction record") };
+        assert_eq!(decoded.adapter_frame, record().adapter_frame);
+        assert_eq!(decoded.receipt.adapter, record().receipt.adapter, "replay restores the receipt from the frame");
+        check_record(&decoded, genesis()).unwrap();
+
+        let refused = |change: fn(&mut ResolvedTransact)| {
+            let mut tx = record();
+            change(&mut tx);
+            check_record(&tx, genesis()).unwrap_err().code
+        };
+        let invalid = invalid_record().code;
+        assert_eq!(refused(|tx| tx.effects = vec![put_effect(b"other")]), invalid, "a write the frame does not make");
+        assert_eq!(refused(|tx| tx.effects.clear()), invalid, "a frame write the record does not make");
+        assert_eq!(refused(|tx| tx.fingerprint = [0; 32]), invalid, "another submission's fingerprint");
+        assert_eq!(refused(|tx| tx.receipt.system_time = Timestamp(101)), invalid, "a time the frame did not assign");
+        assert_eq!(refused(|tx| tx.receipt.adapter = None), invalid, "a receipt without the frame's evidence");
+        assert_eq!(refused(|tx| tx.adapter_frame = None), invalid, "adapter evidence without a frame");
+        let other_journal = check_record(&record(), Cut { basis: Basis::new([8; 16], 0), system_time: Timestamp::MIN });
+        assert_eq!(other_journal.unwrap_err().code, invalid, "a frame bound to another database's journal");
+    }
+}

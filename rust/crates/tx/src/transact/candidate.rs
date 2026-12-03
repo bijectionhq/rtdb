@@ -236,6 +236,7 @@ impl<'a> Candidate<'a> {
                 Op::ScopedHold(_) => return Err(invalid_scoped_hold()),
                 Op::Store(_) | Op::StoreAddressCloses { .. } | Op::StoreCloses { .. }
                 | Op::StoreReadmissionEpochs { .. } => return Err(store_append_shape()),
+                Op::Adapter { .. } => return Err(super::adapter_resolve::adapter_shape()),
                 Op::NativeCustodyTransfer { custody, destination } => {
                     self.require_unrestricted()?;
                     self.push_meta(FoldMetaEffect::NativeCustodyTransfer { custody: custody.clone(), destination: *destination })?;

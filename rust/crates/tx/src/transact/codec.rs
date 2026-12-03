@@ -6,6 +6,8 @@ pub(super) const APPOINTMENT_RECORD_VERSION: u8 = 8;
 pub(super) const MANAGED_APPOINTMENT_RECORD_VERSION: u8 = 9;
 const STORE_RECORD_VERSION: u8 = 14;
 pub(super) const TIMED_STORE_RECORD_VERSION: u8 = 15;
+/// A record carrying an adapter submission's submit frame beside the transaction.
+pub(super) const ADAPTER_RECORD_VERSION: u8 = 16;
 
 impl TransactionRecord {
     pub fn encode(&self) -> Result<Bytes> {
@@ -20,6 +22,10 @@ impl TransactionRecord {
         {
             tx.validate_admission()?;
             encoding::encode_versioned(TIMED_STORE_RECORD_VERSION, &(self, timing))
+        } else if let Self::Tx(tx) = self
+            && let Some(frame) = &tx.adapter_frame
+        {
+            encoding::encode_versioned(ADAPTER_RECORD_VERSION, &(self, frame))
         } else {
             encoding::encode_versioned(self.version(), self)
         };
@@ -48,6 +54,16 @@ impl TransactionRecord {
                 tx.timed_store = Some(timing);
                 record
             }
+            ADAPTER_RECORD_VERSION => {
+                let (mut record, frame): (Self, Vec<u8>) = encoding::decode(record).map_err(decode_error)?;
+                let Self::Tx(tx) = &mut record else {
+                    return Err(invalid_record());
+                };
+                let evidence = crate::adapter::SubmitFrame::decode(&frame)?.evidence(crate::adapter::batch_digest(&frame));
+                tx.receipt.adapter = Some(evidence);
+                tx.adapter_frame = Some(frame);
+                record
+            }
             _ => return Err(unknown_transaction_version()),
         };
         if matches!(version, STORE_RECORD_VERSION | TIMED_STORE_RECORD_VERSION) {
@@ -68,6 +84,7 @@ impl TransactionRecord {
     fn version(&self) -> u8 {
         match self {
             Self::Tx(tx) if tx.timed_store.is_some() => TIMED_STORE_RECORD_VERSION,
+            Self::Tx(tx) if tx.adapter_frame.is_some() => ADAPTER_RECORD_VERSION,
             Self::Tx(tx) if tx.receipt.store_reading.is_some() => STORE_RECORD_VERSION,
             Self::Tx(tx) => tx.receipt.record_version(tx.receipt_namespace),
             _ => RECORD_VERSION,
@@ -80,7 +97,7 @@ impl TransactionRecord {
 
     pub fn timed_journal_cutoff(bytes: &[u8]) -> Result<Option<TimedJournalCutoff>> {
         match bytes.first().copied() {
-            Some(RECORD_VERSION | STORE_RECORD_VERSION) => return Ok(None),
+            Some(RECORD_VERSION | STORE_RECORD_VERSION | ADAPTER_RECORD_VERSION) => return Ok(None),
             Some(
                 FUNDED_RECORD_VERSION..=MANAGED_APPOINTMENT_RECORD_VERSION
                 | TIMED_STORE_RECORD_VERSION,
@@ -166,6 +183,7 @@ pub(super) mod record_receipt {
             erasure,
             decision_clock,
             store_reading: None,
+            adapter: None,
         })
     }
 }

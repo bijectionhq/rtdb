@@ -349,6 +349,7 @@ impl TransactState {
         {
             return Err(invalid_record());
         }
+        super::adapter_resolve::check_record(tx, head)?;
         check_store_binding(&self.head.meta, tx)
     }
 
@@ -666,6 +667,12 @@ pub(super) fn read_keys(
             | Op::StoreReadmissionEpochs { append, .. } => {
                 keys.extend(append.writes.iter().map(|write| store_point(lineage_keys, &write.key)));
                 keys.extend(append.bounds.iter().map(|bound| store_point(lineage_keys, &bound.key)));
+            }
+            Op::Adapter { submit, .. } => {
+                super::adapter_resolve::read_keys(lineage_keys, submit, &mut keys);
+                for table in submit.keys().map(|key| &key.table).collect::<BTreeSet<_>>() {
+                    constrained(meta, table, &mut keys);
+                }
             }
             _ => {}
         }

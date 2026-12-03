@@ -465,6 +465,7 @@ impl FundedReceipt {
             outcome: Outcome::Then, replayed: true, erasure: None,
             decision_clock: Some(Self { phase: Phase::Appointment(Appointment { stage, ..state }), ..self }),
             store_reading: None,
+            adapter: None,
         }
     }
 

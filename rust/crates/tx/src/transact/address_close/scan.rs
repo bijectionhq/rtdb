@@ -549,9 +549,9 @@ impl PreparedScan {
         }
         candidate.execute(&ops, &key)?;
         let receipt = Receipt { key, basis: cut.basis, system_time: cut.system_time, outcome: Outcome::Then,
-            replayed: false, erasure: None, decision_clock: None, store_reading: None };
+            replayed: false, erasure: None, decision_clock: None, store_reading: None, adapter: None };
         let record = ResolvedTransact { fingerprint, receipt, effects: candidate.into_effects(), admitted_at: now,
-            request: Some(request), receipt_namespace: Some(receipt_namespace()), before: None, timed_store: None,
+            request: Some(request), receipt_namespace: Some(receipt_namespace()), before: None, timed_store: None, adapter_frame: None,
             workload: None, workload_digest: None };
         Ok((record, cut))
     }

@@ -132,7 +132,7 @@ pub(super) fn resolve_store(
     let mutates = !append.writes.is_empty() || !append.bounds.is_empty() || !decoded_derives.is_empty()
         || close_batch.is_some() || epoch_seeds.is_some();
     let receipt = |basis: Basis, system_time: Timestamp, outcome: Outcome| Receipt {
-        key: request.key.clone(), basis, system_time, outcome, replayed: false, erasure: None, decision_clock: None, store_reading: Some(now),
+        key: request.key.clone(), basis, system_time, outcome, replayed: false, erasure: None, decision_clock: None, store_reading: Some(now), adapter: None,
     };
 
     let last_sql_time = (head.basis.position() > 0).then_some(head.system_time.0);
@@ -327,7 +327,7 @@ pub(super) fn resolve_store(
             fingerprint, receipt: receipt(cut.basis, cut.system_time, outcome), effects,
             before: timed_store.map(|timing| timing.before),
             receipt_namespace: None, admitted_at: sample, workload: None, workload_digest: None,
-            request: Some(canonical_request), timed_store,
+            request: Some(canonical_request), timed_store, adapter_frame: None,
         },
         cut,
     };

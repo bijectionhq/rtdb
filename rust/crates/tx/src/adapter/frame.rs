@@ -148,6 +148,18 @@ impl SubmitFrame {
         self.0.observed()
     }
 
+    pub fn fingerprint(&self) -> &Digest {
+        self.0.fingerprint()
+    }
+
+    /// The receipt evidence this frame's record carries, its batch named by `frame_digest`.
+    pub fn evidence(&self, frame_digest: Digest) -> super::Evidence {
+        match self.outcome() {
+            BatchOutcome::Writes { branch, .. } => super::Evidence::Applied { branch: *branch, batch_digest: frame_digest },
+            BatchOutcome::Refused(cause) => super::Evidence::Refused(*cause),
+        }
+    }
+
     pub fn principal(&self) -> &Digest {
         self.0.principal()
     }

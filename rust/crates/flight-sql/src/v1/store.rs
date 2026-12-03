@@ -1233,7 +1233,7 @@ mod close_decode_tests {
         let receipt = Receipt {
             key: key.clone(), basis: Basis::new(incarnation, 2), system_time: Timestamp(21),
             outcome: Outcome::Refused { error: refusal.clone() }, replayed: false,
-            erasure: None, decision_clock: None, store_reading: Some(Timestamp(20)),
+            erasure: None, decision_clock: None, store_reading: Some(Timestamp(20)), adapter: None,
         };
         for replayed in [false, true] {
             let reply = append_reply(incarnation, Ok(Receipt { replayed, ..receipt.clone() }), false).unwrap();

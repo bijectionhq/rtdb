@@ -9,6 +9,11 @@ use super::*;
 pub(super) struct ReceiptFingerprint(Option<[u8; 32]>);
 
 impl ReceiptFingerprint {
+    /// The fingerprint, unless the receipt's body was redacted.
+    pub(super) fn digest(self) -> Option<[u8; 32]> {
+        self.0
+    }
+
     pub(super) fn project_retained(self, digest: [u8; 32]) -> Self {
         Self(self.0.map(|_| digest))
     }

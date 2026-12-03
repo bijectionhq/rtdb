@@ -129,7 +129,7 @@ pub(super) fn resolve_change(
     let reading = reading_floor.map(|_| now);
     let receipt = |cut: Cut, outcome| Receipt {
         key: request.key.clone(), basis: cut.basis, system_time: cut.system_time, outcome,
-        replayed: false, erasure: None, decision_clock: None, store_reading: reading,
+        replayed: false, erasure: None, decision_clock: None, store_reading: reading, adapter: None,
     };
     let (effect, outcome) = match change {
         WriterChange::Claim { fence, attempt } => {
@@ -183,7 +183,7 @@ pub(super) fn resolve_change(
     let tx = ResolvedTransact {
         fingerprint, receipt: receipt(cut, outcome), effects: vec![Effect::Meta(effect)], before: None,
         receipt_namespace: namespace, admitted_at: now, workload: None, workload_digest: None,
-        request: Some(canonical_request), timed_store: None,
+        request: Some(canonical_request), timed_store: None, adapter_frame: None,
     };
     Ok(decide::Decision::Append { position, tx, cut })
 }

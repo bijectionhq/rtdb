@@ -48,6 +48,16 @@ pub(super) fn decide_request(view: &View<'_>, input: Input<'_>) -> Result<Decisi
             .or(appointment.and_then(FundingInput::managed_appointment_namespace))
     );
     let stored = view.receipt(receipt_namespace, &request.key)?;
+    if request.ops.iter().chain(&request.otherwise).any(|op| matches!(op, Op::Adapter { .. })) {
+        let (principal, submit) = request.adapter_submit().ok_or_else(adapter_resolve::adapter_shape)?;
+        if authority.is_some() || workload.is_some() || funded_request || hold.is_some() || receipt_namespace.is_some()
+            || timed_store.is_some()
+        {
+            return Err(adapter_resolve::adapter_shape());
+        }
+        return adapter_resolve::resolve_adapter(view, request, principal, submit, stored.as_ref(), position, now,
+            request.canonical_request()?);
+    }
     if let Some(stored) = &stored {
         stored.require_comparable_body()?;
     }
@@ -236,14 +246,14 @@ pub(super) fn decide_request(view: &View<'_>, input: Input<'_>) -> Result<Decisi
     let receipt = Receipt {
         key: request.key.clone(), basis: cut.basis, system_time: cut.system_time, outcome, replayed: false,
         erasure: effects.iter().any(Effect::is_erase).then_some(Erasure::Pending),
-        decision_clock, store_reading: None,
+        decision_clock, store_reading: None, adapter: None,
     };
     if validation {
         return Ok(Decision::Answer(receipt));
     }
     let mut tx = ResolvedTransact {
         fingerprint, receipt, effects, before, receipt_namespace, admitted_at: now, workload: family,
-        workload_digest, request: Some(canonical_request), timed_store: None,
+        workload_digest, request: Some(canonical_request), timed_store: None, adapter_frame: None,
     };
     if funded_terminal {
         // The original stays pending until its terminal settles its durability against the journal cutoff.
