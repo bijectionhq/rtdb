@@ -64,7 +64,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::port::{Activation, Holders, Holding};
+use super::port::{Activation, Holders, Holding, RestorePoint, RestorePoints};
 
 /// Steps one drive takes before it leaves the rest to the due item. Every
 /// operation finishes in fewer; the bound stops a livelock under contention.
@@ -125,6 +125,12 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         history_window_secs: Option<u64>,
     },
+    /// SPEC §5.9, read only: the readable floor of the `Live` name `name` and,
+    /// reported apart from it, the points a `Restore` can land on now. Until
+    /// EG-W4 a restore lands only on a retained `Announce` with `through ≤
+    /// cut`, never anywhere in the window. Answered by the holder, which this
+    /// wakes if parked.
+    RestorePoints { name: String },
 }
 
 /// The answer to a lifecycle request.
@@ -141,6 +147,9 @@ pub enum Outcome {
     Redirect { node: Option<String> },
     /// Send the same request to a node of this pool.
     Elsewhere { pool: String },
+    /// The answer to `RestorePoints`: `inc` is the incarnation that holds
+    /// `name`.
+    RestorePoints { name: String, inc: Inc, points: RestorePoints },
 }
 
 /// The liveness parameters of the lifecycle (SPEC §7: none decides anything).
@@ -226,6 +235,7 @@ impl Lifecycle {
             Request::Move { name, to_pool } => self.move_pool(&name, Pool::new(to_pool)).await,
             Request::Fire { name, inc } => self.fire(&name, inc.map(Incarnation::from)).await,
             Request::SetHistoryWindow { name, history_window_secs } => self.set_history_window(&name, history_window_secs).await,
+            Request::RestorePoints { name } => self.restore_points(&name).await,
         }
     }
 
@@ -353,7 +363,12 @@ impl Lifecycle {
                 // accepts, and it holds that root until the intent's `fork`
                 // runs (`BASIS_HOLD`).
                 let (at, root) = match self.holders.activate(from.into()).await? {
-                    Activation::Held(holding) => holding.retained_root(Some(cut)).await?,
+                    Activation::Held(holding) => match holding.retained_root(Some(cut)).await {
+                        Err(error) if error.code == "rtdb/basis-retired" => {
+                            return Err(basis_retired(holding.as_ref(), cut, error).await);
+                        }
+                        found => found?,
+                    },
                     Activation::Redirect(node) => return Ok(Outcome::Redirect { node }),
                     Activation::Gone => return Err(unknown(name)),
                 };
@@ -474,6 +489,24 @@ impl Lifecycle {
         }
         let state = self.read(name).await?.map(|observed| observed.value.state);
         Ok(Outcome::Done { name: name.to_owned(), state })
+    }
+
+    /// SPEC §5.9, read only: resolve the name, then ask its holder. No write,
+    /// no intent: a redirect or a failure needs no undo.
+    async fn restore_points(&self, name: &str) -> Result<Outcome> {
+        let observed = self.read(name).await?.ok_or_else(|| unknown(name))?;
+        if observed.value.pool != self.pool {
+            return Ok(Outcome::Elsewhere { pool: observed.value.pool.to_string() });
+        }
+        let NameState::Live { inc } = observed.value.state else { return Err(busy(name)) };
+        match self.holders.activate(inc.into()).await? {
+            Activation::Held(holding) => {
+                let points = holding.restore_points().await?;
+                Ok(Outcome::RestorePoints { name: name.to_owned(), inc: inc.into(), points })
+            }
+            Activation::Redirect(node) => Ok(Outcome::Redirect { node }),
+            Activation::Gone => Err(unknown(name)),
+        }
     }
 
     /// SPEC §5.13: a fired lifecycle item resumes from the recorded state.
@@ -839,6 +872,34 @@ fn within_history_limit(history_window_secs: Option<u64>) -> Result<()> {
         )),
         _ => Ok(()),
     }
+}
+
+/// Restore step 0's `rtdb/basis-retired` refusal (`retained`), its message
+/// naming the restorable points nearest `cut` and the readable floor, which a
+/// restore cannot reach until EG-W4 (SPEC §5.9). The code, category and
+/// context stay the holder's; a failure to read the points keeps its message.
+async fn basis_retired(holding: &dyn Holding, cut: u64, mut retained: Anomaly) -> Anomaly {
+    let Ok(points) = holding.restore_points().await else { return retained };
+    let floor = points.readable_floor;
+    let nearest = match (&points.restorable, points.nearest(cut)) {
+        (None, _) => "the restorable points are not enumerable on this node".to_owned(),
+        (Some(_), (None, None)) => "no point is restorable now".to_owned(),
+        (Some(_), (below, above)) => {
+            let named: Vec<String> = [below, above].into_iter().flatten().map(|point| describe(&point)).collect();
+            format!("the nearest restorable points are {}", named.join(" and "))
+        }
+    };
+    let message = format!(
+        "No retained root covers position {cut}; {nearest}. As-of reads reach back to system time {} µs (history window {} s), \
+         but until EG-W4 a restore lands only on a retained root (RestorePoints lists them)",
+        floor.system_time_micros, floor.history_window_secs,
+    );
+    retained.message = Some(message);
+    retained
+}
+
+fn describe(point: &RestorePoint) -> String {
+    format!("position {} (system time {} µs, {:?})", point.position, point.system_time_micros, point.kind)
 }
 
 fn unknown(name: &str) -> Anomaly {

@@ -131,7 +131,14 @@ This pass adopts the storage names rtdb-3c landed on `main` (holder lane `8c45bf
     So a `Live` name always has its window in its log, and the install path does no per-name work.
   - **Changing it.** `Request::SetHistoryWindow{name, history_window_secs}` (role `Reconcile`; `None` means the node's default) applies only to a `Live` name.
     It CASes `Live(inc) → Live(inc)`, the one transition that changes the window, and then applies the window through the holder. A redirect or a failure leaves the CAS in place, and resending the request is idempotent.
-  - **Reads.** `MultiDatabase::history_floor() -> Timestamp` (`9af7022bcc`) is the earliest system time an old-cut read can reach. The control plane does not use it yet.
+  - **Reads.** `MultiDatabase::history_floor() -> Timestamp` (`9af7022bcc`) is the earliest system time an old-cut read can reach. `RestorePoints` reports it as the readable floor.
+- **Restore points (SPEC §5.9, limit 12).** As-of reads reach back to `history_floor()`, but until EG-W4 a restore or fork lands only on a retained `Announce` with `through ≤ cut`. The control plane reports the two apart and never offers the window as the restore range.
+  - **Query.** `Request::RestorePoints{name}` (role `Reconcile`, read only) resolves the name item like any name request: `Elsewhere` for another pool, `lifecycle-busy` unless `Live(inc)`, then `activate(inc)`. `Redirect` sends it to the holder; activating wakes a parked database, which is acceptable for a query. The holder answers through `Holding::restore_points`.
+  - **Answer.** `Outcome::RestorePoints{name, inc, points}`, where `points` is `port::RestorePoints`:
+    - `readable_floor: {system_time_micros, history_window_secs}`, from `history_floor()` and `history_window()`;
+    - `restorable: Option<Vec<RestorePoint{position, system_time_micros, kind}>>`, newest first, with `kind` one of `head`, `recovery_root` or `hold`. `None` means the holder cannot enumerate them, which is not the same as none.
+  - **Step 0 refusal.** When `retained_root(Some(cut))` refuses `rtdb/basis-retired`, the restore asks the same holding for its restore points. It rewrites only the message, which names the restorable points nearest `cut` (the newest at or below it and the oldest above it) and the readable floor, and says a restore cannot reach that floor until EG-W4. The code, category and context stay the holder's.
+  - **Pending storage.** `restorable` is always `None` for now. `rtdb_db` exposes only the single-point `retained_root(at)`, which flushes and appends a `Hold`, and the set it chooses from is private (`newest_retained_announce`). The accessor needed is listed under the storage names below (*new*).
 - **Disposal completes through collection (SPEC §5.8 steps 4–7).** Storage no longer deletes a disposed incarnation's root registry: `DomainStorage::dispose` tombstones its roots, and its files go only once the tombstones have lapsed (`c86d75fd21`, `9af7022bcc`).
   - **The `dispose` item drives it.** When the item fires, the deadlines class sends `Dispose{inc}` to a node of the pool, and `Agent::dispose` runs there. No node needs to hold `inc`. The agent first reads the item's version, then runs `DomainStorage::dispose` (step 5, idempotent) and `DomainStorage::collect_disposed(inc)`, and acts on the answer:
     - `Remaining{until}`: it re-arms the item at `until`, which is about one collection grace ahead. `until` is a `rtdb_types::Timestamp` in microseconds, and the item's `due_at` is `Millis`, so the agent divides by 1000 and fires no sooner than one second from now.
@@ -350,6 +357,10 @@ pub async fn retained_root(&mut self, at: Option<u64>) -> Result<(u64, rtdb_line
 pub async fn fork(&mut self, child: rtdb_lineage::Inc, at: u64) -> Result<(u64, rtdb_lineage::Digest)>;   // landed: marker + Fork{child, at, root}; rtdb/fork-conflict
 pub async fn set_history_window(&mut self, window: Duration) -> Result<()>;   // landed: holder only; rtdb.multi/history-window past 35 d
 pub fn history_window(&self) -> Duration;                                     // landed: the head's fold
+pub fn history_floor(&self) -> Timestamp;                                     // landed: the readable floor
+pub fn retained_roots(&self) -> Vec<RetainedRoot>;                            // new: read only, newest first, the set newest_retained_announce chooses from
+pub struct RetainedRoot { pub through: u64, pub root: rtdb_lineage::Digest, pub t_through: Timestamp, pub kind: RetainedKind }   // new
+pub enum RetainedKind { Head, Recovery, Held }                                // new: the newest Announce, a recovery root, kept only by a Hold
 
 // rtdb_db::DomainStorage (landed): one storage domain's objects and keys, rooted at data/<domain>/
 pub fn new(domain: DomainId, store: Arc<dyn ObjectStore>, keys: Arc<dyn KeyService>, options: DomainOptions) -> Self;

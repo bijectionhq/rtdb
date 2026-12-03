@@ -27,7 +27,7 @@ use rtdb_journal_logkeeper::Keepers;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
 pub use lifecycle::{FORK_DEPTH, HISTORY_WINDOW, Lifecycle, Options as LifecycleOptions, Outcome, Request, Timing};
-pub use port::{Activation, Holders, Holding};
+pub use port::{Activation, Holders, Holding, ReadableFloor, RestorePoint, RestorePointKind, RestorePoints};
 pub use residence::{RosterWorkers, jobs, residences, scratch_residences, worker_client_tls};
 
 use crate::agent::Agent;
