@@ -6,9 +6,9 @@ use std::{collections::BTreeMap, fs::{self, File, OpenOptions}, io::{Read, Write
 
 use async_trait::async_trait;
 use rtdb_columnar::MemoryBudget;
-use rtdb_format::{data::{StoredEvent, StoredOperation}, database::proto::DatabaseConfig, envelope::{ReplicaBody, ReplicaEnvelope, SourceBody, SourceMessage}, keys::CURRENT_STORAGE_VERSION, log::proto::{FlushBlock, resolved_tx::DbOp}};
-use rtdb_index::PartitionState;
-use rtdb_replication::{BlockStore, DatabaseEffects, ExternalReceipt, PartitionLogs, ProgressMonitor, ReplicationClock, ReplicationConfig, ReplicationDriver, ReplicationHandle, Role, TermFence, Verdict};
+use rtdb_format::{data::{StoredEvent, StoredOperation}, database::proto::DatabaseConfig, envelope::{ReplicaBody, ReplicaEnvelope, SourceBody, SourceMessage, chained::{self, ChainedBody, ChainedReplicaFrame}}, keys::CURRENT_STORAGE_VERSION, log::proto::{FlushBlock, resolved_tx::DbOp}};
+use rtdb_index::{PartitionState, catalog::PageCache, fold_meta::FoldMetaLimits};
+use rtdb_replication::{DatabaseEffects, ExternalReceipt, PartitionLogs, ProgressMonitor, ReplicationClock, ReplicationConfig, ReplicationDriver, ReplicationHandle, Role, TermFence, Verdict};
 use rtdb_storage::{MemoryStore, cache::BufferPool, log::{Log, LogOffset, MemoryLog}, object_store::ReadReservation};
 use rtdb_tx::{OpenTransaction, ResolveContext, TransactionAuthorization, TransactionWriter, WriterResult};
 use rtdb_types::{Anomaly, EntityId, Interval, ReplicaPosition, SourcePosition, StorageEpoch, TableRef, Term, Timestamp, TransactionKey, TxId, Value};
@@ -42,7 +42,7 @@ impl TransactionAuthorization for DatabasePolicy {
 
 struct AuthoredWriter {
     docs: Option<Vec<uuid::Uuid>>,
-    expected: TransactionKey,
+    time: Timestamp,
     observed: Arc<OnceLock<TransactionKey>>,
 }
 
@@ -50,8 +50,8 @@ struct AuthoredWriter {
 impl TransactionWriter for AuthoredWriter {
     async fn write(&mut self, tx: &mut OpenTransaction<'_>) -> rtdb_types::Result<WriterResult> {
         let actual = tx.tx_key();
-        if self.observed.set(actual).is_err() || actual != self.expected {
-            return Err(Anomaly::fault("rtdb.conformance/writer-key", format!("Native writer assigned {actual:?}, expected {:?}", self.expected)));
+        if self.observed.set(actual).is_err() || actual.system_time != self.time {
+            return Err(Anomaly::fault("rtdb.conformance/writer-key", format!("Native writer assigned {actual:?}, expected time {:?}", self.time)));
         }
         if let Some(docs) = &self.docs {
             let table = TableRef::new("public", "docs");
@@ -115,8 +115,8 @@ impl Trial {
             let cache = Arc::new(BufferPool::new(store.clone(), 64 * 1024 * 1024));
             let logs = PartitionLogs::new(source.clone(), transport.actor(actor), StorageEpoch(0), StorageEpoch(0),
                 CURRENT_STORAGE_VERSION, StorageEpoch(0), store.clone(), Arc::clone(&cache), memory.scope())?;
-            let blocks = BlockStore::new(store.clone(), Arc::clone(&cache), memory.scope(), 100_000_000)?;
-            let recovered = blocks.recover(Default::default(), logs.source_floor()?, initial, rtdb_replication::BlockDiscovery::List).await?;
+            let recovered = rtdb_replication::open_from_root(&logs, [7; 16], PageCache::new(1 << 24),
+                Default::default(), FoldMetaLimits::default(), &cancellation).await?;
             if let Some(partitions) = &mut partitions { partitions.push(Arc::clone(&recovered.partition)); }
             let progress = ProgressMonitor::new(recovered.progress.clone());
             let node_cancellation = cancellation.child_token();
@@ -129,10 +129,10 @@ impl Trial {
                 authorization: Arc::new(DatabasePolicy), execution_observer: None, tracer: None,
             });
             let config = ReplicationConfig {
-                external_source: true, rows_per_block: tape.rows_per_block, assertion_interval: Duration::from_secs(90),
-                flush_timeout: Duration::from_secs(90), election_seed: tape.seed as u64, ..Default::default()
+                external_source: true, assertion_interval: Duration::from_secs(90),
+                flush_max_age: Duration::from_secs(90), election_seed: tape.seed as u64, ..Default::default()
             };
-            actors.push(ReplicationDriver::new_with_clock(config, logs, blocks, recovered, progress, context,
+            actors.push(ReplicationDriver::new_with_clock(config, logs, recovered, progress, context,
                 Arc::new(DatabasePolicy), node_cancellation, Arc::clone(&clock))?);
         }
         let mut jobs = JoinSet::new();
@@ -299,12 +299,12 @@ async fn scenario(
             Scheduled::Input(Event { event: Input::ExternalStart { action, token, tx_id, time, documents }, .. }) => {
                 wait_leading(&handles[0]).await?;
                 let term = handles[0].term().ok_or("incumbent lost leadership before submitting a recorded action")?;
-                let expected = TransactionKey { tx_id: TxId(*tx_id), system_time: Timestamp(micros(*time).unwrap()) };
+                let time = Timestamp(micros(*time).unwrap());
                 let observed = Arc::new(OnceLock::new());
-                let writer = AuthoredWriter { docs: documents.clone(), expected, observed: Arc::clone(&observed) };
-                let receipt = term.submit_external(Box::new(writer), Some(expected.system_time), Some(action.to_be_bytes().to_vec())).await?;
+                let writer = AuthoredWriter { docs: documents.clone(), time, observed: Arc::clone(&observed) };
+                let receipt = term.submit_external(Box::new(writer), Some(time), Some(action.to_be_bytes().to_vec())).await?;
                 pending = Some(PendingExternal { receipt, observed });
-                json!({"kind":"external_command_submitted", "action":action, "input_timestamp_micros":expected.system_time.0, "token":token})
+                json!({"kind":"external_command_submitted", "action":action, "input_timestamp_micros":time.0, "reference_tx_id":tx_id, "token":token})
             }
             Scheduled::Input(Event { event: Input::ExternalApplied { action, tx_id, time, committed }, .. }) => {
                 let PendingExternal { receipt, observed } = pending.take().ok_or("missing native external receipt")?;
@@ -312,7 +312,7 @@ async fn scenario(
                 let actual = result.tx_key();
                 let progress = handles[0].progress().current();
                 let token = action.to_be_bytes();
-                if actual.tx_id != TxId(*tx_id) || actual.system_time != Timestamp(micros(*time).unwrap())
+                if actual.system_time != Timestamp(micros(*time).unwrap())
                     || observed.get() != Some(&actual) || result.committed() != *committed
                     || progress.tx_key != Some(actual) || progress.external_token.as_deref() != Some(token.as_slice())
                 {
@@ -321,7 +321,7 @@ async fn scenario(
                 final_key = Some(actual);
                 final_token = Some(token);
                 final_commit = result.committed();
-                json!({"kind":"external_applied", "action":action, "tx_id":actual.tx_id.0, "system_time_micros":actual.system_time.0,
+                json!({"kind":"external_applied", "action":action, "reference_tx_id":tx_id, "tx_id":actual.tx_id.0, "system_time_micros":actual.system_time.0,
                     "committed":final_commit, "token":tape::token(*action), "source_position":progress.source_position.0})
             }
         };
@@ -380,25 +380,34 @@ async fn replica_summary(
         if observe_admission && raw.metadata.offset.0 != output.len() as i64 {
             return Err("native replica evidence has a missing offset".into());
         }
-        let envelope = ReplicaEnvelope::decode(&raw.payload)?.ok_or("native replica record omitted its envelope")?;
+        let (term, sequence, body) = if chained::decode_header(&raw.payload).is_ok() {
+            let frame = ChainedReplicaFrame::decode(raw.payload.clone())?;
+            (frame.term, Some(frame.sequence), frame.body)
+        } else {
+            let envelope = ReplicaEnvelope::decode(&raw.payload)?.ok_or("native replica record omitted its envelope")?;
+            (envelope.term, envelope.term_sequence, ChainedBody::Replica(envelope.message))
+        };
         let admitted = fence.as_mut().map(|fence| {
-            fence.admit(envelope.term, envelope.term_sequence).map(|admission| admission.verdict == Verdict::Apply)
+            fence.admit(term, sequence).map(|admission| admission.verdict == Verdict::Apply)
         }).transpose()?;
-        let detail = match envelope.message {
-            ReplicaBody::NoOp(noop) => json!({"kind":"noop","source_position":noop.src_msg_id}),
-            ReplicaBody::ResolvedTx(tx) => {
+        let detail = match body {
+            ChainedBody::Replica(ReplicaBody::NoOp(noop)) => json!({"kind":"noop","source_position":noop.src_msg_id}),
+            ChainedBody::Replica(ReplicaBody::ResolvedTx(tx)) => {
                 if admitted == Some(true) {
-                    let id = tx.tx_id.filter(|id| *id >= 0).ok_or("admitted native replica transaction has no valid ID")?;
+                    let id = tx.tx_id.filter(|id| raw.metadata.offset.0.checked_add(1) == Some(*id))
+                        .ok_or("admitted native transaction ID differs from its log position")?;
                     last_applied = last_applied.max(Some(TxId(id)));
                 }
                 json!({"kind":"transaction","tx_id":tx.tx_id,"system_time_micros":tx.system_time_micros,
                     "source_position":tx.src_msg_id,"committed":tx.committed,"external_source_token":tx.external_source_token})
             }
-            ReplicaBody::TriesAdded(add) => json!({"kind":"tries_added","source_position":add.source_msg_id}),
+            ChainedBody::Publication(record) => json!({"kind":"publication","base":record.publication().base.0}),
+            ChainedBody::Announce(root) => json!({"kind":"announcement","through":root.through.0,"root":root.root}),
+            ChainedBody::Removed(removed) => json!({"kind":"removed","names":removed.names.len()}),
             _ => return Err("unexpected message in native refused-claim replay".into()),
         };
-        let mut record = json!({"offset":raw.metadata.offset.0, "timestamp_micros":raw.metadata.timestamp.0, "term":envelope.term.0,
-            "term_sequence":envelope.term_sequence.map(|value| value.0),
+        let mut record = json!({"offset":raw.metadata.offset.0, "timestamp_micros":raw.metadata.timestamp.0, "term":term.0,
+            "term_sequence":sequence.map(|value| value.0),
             "payload_sha256":format!("{:x}", Sha256::digest(&raw.payload)), "message":detail});
         if let Some(admitted) = admitted { record["term_admitted"] = Json::Bool(admitted); }
         output.push(record);
@@ -506,19 +515,24 @@ mod tests {
             assert_eq!(observed[12]["reference_sequence"], 12);
             assert_eq!(observed[12]["observation"]["kind"], "external_applied");
             assert_eq!(observed[13]["observation"]["kind"], "claim_delivered");
-            assert_eq!(observed.last().unwrap()["observation"]["committed"], false);
+            let last = &observed.last().unwrap()["observation"];
+            assert_eq!(last["committed"], false);
+            assert_eq!(last["reference_tx_id"], 29);
+            let native_id = last["tx_id"].as_i64().unwrap();
+            assert!(native_id > 29);
             assert_eq!(summary["actors"].as_array().unwrap().len(), 3);
             for actor in summary["actors"].as_array().unwrap() {
-                assert_eq!(actor["tx_id"], 29);
+                assert_eq!(actor["tx_id"], native_id);
                 assert_eq!(actor["token"], "0000001d");
             }
             if tape.observes_live_indexes() {
                 let joined = &summary["joined_live_index"];
-                assert_eq!(joined["last_applied_tx_id"], 29);
-                assert_eq!(joined["actors"], json!([{"actor":0,"tx_id":29},{"actor":1,"tx_id":29},{"actor":2,"tx_id":29}]));
+                assert_eq!(joined["last_applied_tx_id"], native_id);
+                assert_eq!(joined["actors"], json!([{"actor":0,"tx_id":native_id},{"actor":1,"tx_id":native_id},{"actor":2,"tx_id":native_id}]));
                 assert!(summary["native_replica"].as_array().unwrap().iter().any(|entry| {
                     entry["term_admitted"] == true && entry["message"]["kind"] == "transaction"
-                        && entry["message"]["tx_id"] == 29 && entry["message"]["committed"] == false
+                        && entry["message"]["tx_id"] == native_id && entry["message"]["committed"] == false
+                        && entry["offset"].as_i64().and_then(|offset| offset.checked_add(1)) == Some(native_id)
                 }));
             } else {
                 assert!(summary.get("joined_live_index").is_none());

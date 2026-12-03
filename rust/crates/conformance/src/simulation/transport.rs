@@ -103,6 +103,8 @@ fn invalid(message: &str) -> Error { Error::Task(message.into()) }
 
 #[async_trait]
 impl Log for ActorLog {
+    fn shared(&self) -> Option<&dyn rtdb_storage::log::SharedLog> { Some(self) }
+
     async fn enqueue(&self, bytes: Bytes, timestamp: Timestamp) -> Result<AppendReceipt> {
         let initial = !self.boot.state.borrow().attempted[self.actor];
         if self.actor == 0 && !initial { return self.boot.replica.enqueue(bytes, timestamp).await; }
@@ -142,6 +144,26 @@ impl Log for ActorLog {
 
     async fn range(&self, from: LogOffset, to: LogOffset) -> Result<Box<dyn LogRange>> { self.boot.replica.range(from, to).await }
     async fn read_range(&self, from: LogOffset, to: LogOffset) -> Result<Vec<LogRecord>> { self.boot.replica.read_range(from, to).await }
+}
+
+#[async_trait]
+impl rtdb_storage::log::SharedLog for ActorLog {
+    async fn append(&self, bytes: Bytes, timestamp: Timestamp) -> Result<AppendReceipt> {
+        self.enqueue(bytes, timestamp).await
+    }
+
+    async fn append_stored(&self, bytes: Bytes, timestamp: Timestamp) -> rtdb_types::Result<rtdb_storage::log::StoredAppend> {
+        if self.actor != 0 || !self.boot.state.borrow().attempted[self.actor] {
+            return Err(invalid("only the installed actor can append a stored frame").into());
+        }
+        rtdb_storage::log::SharedLog::append_stored(self.boot.replica.as_ref(), bytes, timestamp).await
+    }
+
+    fn latest(&self) -> Result<LogOffset> { Log::latest(self) }
+
+    async fn read_after(&self, after: LogOffset) -> Result<Box<dyn LogReplayTail>> {
+        Ok(self.tail(after).await?)
+    }
 }
 
 struct BootTail { actor: usize, boot: Arc<BootTransport>, tail: Box<dyn LogTail>, first: bool }
