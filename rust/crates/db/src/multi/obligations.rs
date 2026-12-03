@@ -34,8 +34,9 @@ pub enum ObligationReason {
     FinishRotation,
     /// A descendant has not applied one of this database's erasure notices; the reclaim pass wakes it again.
     WakeLaggards,
-    /// The retired generation's destroy time, [`rtdb_index::fold_meta::destroy_by`] of its erasure deadline, at which it
-    /// is destroyed whatever still needs it.
+    /// The destroy time, [`rtdb_index::fold_meta::destroy_by`] of an erasure deadline: the retired generation's, at
+    /// which it is destroyed whatever still needs it, or an erase's whose rewrite superseded a fork ancestor's copies,
+    /// at which the copies only this database's family still reaches are deleted.
     ErasureDeadline,
     /// The retired generation's retirement deadline, from which it is destroyed as soon as nothing needs it.
     RetirementDeadline,
@@ -52,6 +53,9 @@ impl MultiDatabase {
         let through = state.coordinates.position(state.head)?;
         let mut obligations = self.custody_obligations().await?;
         obligations.extend(self.rotation_obligations().await?);
+        if let Some(at) = crate::domain::copies_owed(self.store.as_ref(), self.options.database).await? {
+            obligations.push(Obligation { at, reason: ObligationReason::ErasureDeadline });
+        }
         Ok(ObligationSet { through, obligations })
     }
 

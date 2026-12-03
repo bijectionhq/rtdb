@@ -30,6 +30,10 @@ use super::{
     versioned::{Versioned, delete_missing_ok},
 };
 
+mod condemned;
+
+pub(crate) use condemned::{condemn_copies, copies_owed};
+
 const ROOTS: &str = "roots";
 const OBJECTS: &str = "~objects";
 const PAGES: &str = "catalog";
@@ -418,11 +422,13 @@ impl DomainStorage {
     /// Reader leases count as roots too, a parent registers the roots its fork children pin with its own, and any pass
     /// that sees a file reachable clears its mark.
     /// A disposed incarnation's prefixes go in the pass that finds its last tombstone lapsed.
+    /// An ancestor's copy an erase condemned goes from that erase's destroy time unless a live database outside the
+    /// eraser's family reaches it.
     pub async fn collect(&self) -> Result<Collected> {
         self.prune_sessions().await?;
         self.finish_disposals().await?;
+        let mut swept = self.erase_condemned(None).await?;
         let walk = self.walk().await?;
-        let mut swept = 0;
         for inc in self.disposed_incarnations().await? {
             if self.disposal_pending(inc).await?.is_none() {
                 swept += self.sweep_disposed(inc, &walk).await?.0;

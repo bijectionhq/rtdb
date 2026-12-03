@@ -190,6 +190,13 @@ A notice carries its erase's `erase_by`, and a descendant applying it lowers its
 The descendant's own notice for that erase carries the lower of the two.
 An erase that finds the previous erase's generation not yet destroyed waits, and its notice is applied by a later reclaim pass.
 `erasure_deadline` reads δ_e from the fold, so it survives a trim; an erase whose deadline is unknown, such as one inherited through a fork, is admitted to the erasure slot as due now and raises `rtdb_erasure_deadline_unknown`.
+An erase also reaches the copies that exist only because of its database: files of a fork ancestor, disposed or not, that its erasure rewrite superseded.
+When the rewrite is appended, the eraser's holder condemns each such file under the erase's δ_e, in the domain's `collection/condemned` record.
+From the destroy time of that δ_e, the eraser's reclaim pass and every collection pass delete a condemned file, without waiting for the ancestor's tombstones to lapse, unless a database that is neither disposed nor the eraser or one of its descendants reaches it, through a registered, pinned or walked tombstoned root, or a lease.
+A copy such a database reaches, a sibling fork's say, is that database's to erase: it stays under collection's grace, and an error-level event (`rtdb_erasure_copy_retained`, and `ErasureObserver::copy_retained`) names the databases that reach it whenever they change.
+Before each deletion the pass walks every root registered or leased since its walk, as collection does, and concurrent passes count each deletion once.
+Once every condemned copy under an ancestor generation is deleted, the eraser's holder destroys that generation through the forced path at the same destroy time, unless the newest registered root of the eraser or a descendant, or any root or lease of a live database outside that family, still names it.
+The eraser owes each undeleted copy not yet left to the grace as an `ErasureDeadline` obligation at its destroy time.
 Revoking a custody group a database created makes its rows unreadable everywhere by the revocation's recorded system time plus L, its δ_e, and so owes the destruction of its key by the destroy time of that δ_e, which the database's obligations report as `CustodyDestroy` while the key exists.
 At the destroy time reclaim destroys the key whatever still needs it, a root from before the revocation, an undrained release or a live session, and reports the incarnations that still read it as the erasure deadline does.
 Those are the database itself, its pinned children, and every incarnation whose newest registered root lists it among its ancestors and carries the group unrevoked, which finds a descendant whatever became of the incarnations between them.

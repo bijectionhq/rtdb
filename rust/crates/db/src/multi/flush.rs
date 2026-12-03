@@ -14,7 +14,7 @@ use rtdb_index::{
     head::HeadState,
 };
 use rtdb_replication::flush::{FlushPolicy, flush_cut, write_root};
-use rtdb_storage::ObjectStore;
+use rtdb_storage::{ObjectKey, ObjectStore};
 use rtdb_stream_journal::Lsn;
 use rtdb_types::{
     Anomaly, AnomalyCategory, MemoryBudget, Result, Timestamp, TxId,
@@ -254,13 +254,37 @@ impl MultiDatabase {
         }
         let decision = state.transactions.head().catalog.decide(at, &record);
         if decision == Decision::Applied {
+            let copies = match record.publication().absorbs_erase {
+                Some(erase) => Some((erase, self.superseded_ancestor_files(&record).await?)),
+                None => None,
+            };
             self.append_group(tenure, vec![Record::Publish(record)]).await?;
+            if let Some((erase, files)) = copies {
+                // Unknown, as for an erase inherited through a fork, is due now, as the pipeline admits it.
+                let erase_by = self.erasure_deadline(erase).unwrap_or(Timestamp::MIN);
+                crate::domain::condemn_copies(self.store.as_ref(), self.options.database, erase_by, &files).await?;
+            }
             // With no rows to flush, nothing else would name the publication in a root.
             if let Err(error) = self.announce_catalog(tenure).await {
                 tracing::warn!(code = %error.code, "The catalog-only announce after a publication did not finish; key reclamation retries it");
             }
         }
         Ok(decision)
+    }
+
+    /// Every object of the files `record` supersedes that a fork ancestor wrote, with the generation it is sealed under.
+    async fn superseded_ancestor_files(&self, record: &PublishRecord) -> Result<Vec<(ObjectKey, Option<KeyName>)>> {
+        let publication = record.publication();
+        let own = crate::head::incarnation(self.options.database);
+        let catalog = Arc::clone(&self.state().transactions.head().catalog);
+        let mut files = Vec::new();
+        for descriptor in catalog.tries(&publication.table).await?.descriptors() {
+            if !descriptor.object_names().any(|name| publication.inputs.contains(&name)) { continue; }
+            for (name, sealed) in descriptor.sealed_objects().filter(|(name, _)| name.incarnation != own) {
+                files.push((ObjectKey::new(rtdb_format::keys::published_object_key(name)?)?, sealed));
+            }
+        }
+        Ok(files)
     }
 
     /// Flushes until `image_complete` holds, then announces a root covering the first announcement.

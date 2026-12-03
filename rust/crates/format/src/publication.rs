@@ -38,6 +38,18 @@ impl publication::File {
         self.objects().filter_map(|object| kernel::ObjectName::try_from(object.name.clone()?).ok())
     }
 
+    /// Every object the descriptor names, with the generation its stored bytes are sealed under, if they are sealed.
+    pub fn sealed_objects(&self) -> impl Iterator<Item = (kernel::ObjectName, Option<kernel::KeyName>)> + '_ {
+        self.objects().filter_map(|object| {
+            let name = kernel::ObjectName::try_from(object.name.clone()?).ok()?;
+            let sealed = object.sealed.as_ref().and_then(|sealed| Some(kernel::KeyName {
+                domain: Incarnation(sealed.incarnation.as_deref()?.try_into().ok()?),
+                generation: sealed.generation?,
+            }));
+            Some((name, sealed))
+        })
+    }
+
     fn objects(&self) -> impl Iterator<Item = &publication::PhysicalObject> {
         [self.data.as_ref(), self.metadata.as_ref()]
             .into_iter()

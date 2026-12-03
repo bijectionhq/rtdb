@@ -33,18 +33,24 @@ impl crate::StampSource for Stamps {
     }
 }
 
-/// Every `forced_unreadable` call, in order.
+/// Every `forced_unreadable` call, and every `copy_retained` call, in order.
 #[derive(Default)]
-struct ForcedUnreadable(std::sync::Mutex<Vec<(Uuid, u64, Vec<Uuid>)>>);
+struct ForcedUnreadable(std::sync::Mutex<Vec<(Uuid, u64, Vec<Uuid>)>>, std::sync::Mutex<Vec<(Uuid, String, Vec<Uuid>)>>);
 
 impl crate::ErasureObserver for ForcedUnreadable {
     fn forced_unreadable(&self, database: Uuid, generation: u64, incarnations: &[Uuid]) {
         self.0.lock().unwrap().push((database, generation, incarnations.to_vec()));
     }
+
+    fn copy_retained(&self, eraser: Uuid, object: &str, holders: &[Uuid]) {
+        self.1.lock().unwrap().push((eraser, object.to_owned(), holders.to_vec()));
+    }
 }
 
 impl ForcedUnreadable {
     fn calls(&self) -> Vec<(Uuid, u64, Vec<Uuid>)> { self.0.lock().unwrap().clone() }
+
+    fn retained(&self) -> Vec<(Uuid, String, Vec<Uuid>)> { self.1.lock().unwrap().clone() }
 }
 
 /// One cell: a reference journal, a domain store and key service, and a clock the test moves.
@@ -3290,6 +3296,108 @@ async fn a_node_that_cached_a_generation_reads_it_as_erased_by_the_erasure_deadl
         assert_eq!(Anomaly::from(node_b.get(unit).await.unwrap_err()).code, "rtdb/unit-erased", "{unit} by the erasure deadline");
     }
     assert_eq!(cache.resident_bytes(), 0, "node B keeps no plaintext of the destroyed generation");
+}
+
+const SIBLING: Uuid = Uuid::from_u128(0x623456789abcdef0123456789abcdef0);
+
+/// A parent that wrote row 1 and forked `CHILD`, and `SIBLING` too where asked, both with registered roots; then the
+/// parent is dropped, and the child erases row 1 and drains. Returns the cell, the child, the sibling, the objects
+/// sealed under the parent's generation 1 before the erase, and the destroy time of the child's erase.
+async fn erased_after_the_parent_ended(sibling: bool) -> (Cell, MultiDatabase, Option<MultiDatabase>, Vec<rtdb_store::ObjectKey>, i64) {
+    use rtdb_storage::sealing::unit::UnitHeader;
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, &log, 1).await;
+    parent.transact(&put(1, 1, "inherited")).await.unwrap();
+    let (at, root) = parent.retained_root(None).await.unwrap();
+    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+    let child_log = cell.child_log(DATABASE, at, root).await;
+    let mut child = cell.writer(CHILD, &child_log, 1).await;
+    child.retained_root(None).await.unwrap();
+    let sibling = if sibling {
+        parent.fork(rtdb_lineage::Inc(SIBLING), at).await.unwrap();
+        let sibling_log = cell.log_with(SIBLING, Some(ForkBasis { parent: StreamId(DATABASE.as_u128()), at: Lsn(at), image: root })).await;
+        let mut sibling = cell.writer(SIBLING, &sibling_log, 1).await;
+        sibling.retained_root(None).await.unwrap();
+        Some(sibling)
+    } else {
+        None
+    };
+    let raw: Arc<dyn rtdb_store::ObjectStore> = cell.store.clone();
+    let parents_generation = rtdb_types::kernel::KeyName { domain: crate::head::incarnation(DATABASE), generation: 1 };
+    let mut copies = Vec::new();
+    for object in raw.list(Some(&rtdb_store::ObjectKey::new("~objects").unwrap())).await.unwrap() {
+        let sealed = raw.get(&object.key).await.unwrap();
+        if UnitHeader::parse(&object.key, &sealed).unwrap().key == parents_generation { copies.push(object.key); }
+    }
+    assert!(!copies.is_empty(), "the parent published row 1 under its own generation");
+    drop(parent);
+    cell.storage.dispose(DATABASE, None).await.unwrap();
+
+    let erased = child.transact(&erase(2, 1)).await.unwrap();
+    child.finish_key_rotation().await.unwrap();
+    drain(&cell, CHILD, &mut child, 10).await;
+    let erase_by = child.erasure_deadline(rtdb_types::kernel::Pos(erased.basis.position())).unwrap();
+    (cell, child, sibling, copies, rtdb_index::fold_meta::destroy_by(erase_by).0)
+}
+
+fn parents_generation() -> rtdb_types::kernel::KeyName {
+    rtdb_types::kernel::KeyName { domain: crate::head::incarnation(DATABASE), generation: 1 }
+}
+
+#[tokio::test]
+async fn an_ended_parents_copies_of_a_childs_erased_rows_go_by_the_erasure_deadline_well_before_the_grace() {
+    use crate::{ObligationReason, domain::DisposalProgress};
+    let (cell, mut child, _, copies, destroy_at) = erased_after_the_parent_ended(false).await;
+    let DisposalProgress::Remaining { until } = cell.storage.collect_disposed(DATABASE).await.unwrap() else {
+        panic!("the parent's tombstones are still walked");
+    };
+    assert!(until.0 > destroy_at, "the parent's tombstones alone would keep its files past the destroy time");
+    assert!(child.obligations().await.unwrap().obligations.iter()
+        .any(|obligation| obligation.reason == ObligationReason::ErasureDeadline && obligation.at.0 == destroy_at),
+        "the child owes the copies at the destroy time");
+
+    cell.at(destroy_at - 1);
+    child.reclaim_keys().await.unwrap();
+    for key in &copies { assert!(cell.store.head(key).await.is_ok(), "{key} stays until the destroy time"); }
+    cell.at(destroy_at);
+    child.reclaim_keys().await.unwrap();
+    for key in &copies { assert!(cell.store.head(key).await.is_err(), "{key} is deleted at the destroy time"); }
+    assert!(child.stream.keys.service().destroyed(parents_generation()).await.unwrap(),
+        "nothing live needs the ended parent's generation any more");
+    assert!(cell.forced.retained().is_empty());
+}
+
+#[tokio::test]
+async fn a_live_sibling_that_still_reaches_an_ended_parents_copy_keeps_it_and_is_named_in_an_incident() {
+    let (cell, mut child, sibling, copies, destroy_at) = erased_after_the_parent_ended(true).await;
+    let _sibling = sibling.expect("the sibling");
+    cell.at(destroy_at);
+    child.reclaim_keys().await.unwrap();
+    for key in &copies { assert!(cell.store.head(key).await.is_ok(), "{key} is the sibling's to erase"); }
+    assert!(!child.stream.keys.service().destroyed(parents_generation()).await.unwrap());
+    let retained = cell.forced.retained();
+    assert!(!retained.is_empty() && retained.iter().all(|(eraser, _, holders)| *eraser == CHILD && holders == &[SIBLING]),
+        "each kept copy names the sibling: {retained:?}");
+    let reported = retained.len();
+    child.reclaim_keys().await.unwrap();
+    assert_eq!(cell.forced.retained().len(), reported, "the same holders are reported once");
+}
+
+#[tokio::test]
+async fn concurrent_copy_erasers_never_delete_a_reachable_copy_and_count_each_deletion_once() {
+    let (cell, _child, sibling, copies, destroy_at) = erased_after_the_parent_ended(true).await;
+    drop(sibling);
+    cell.at(destroy_at);
+    let (first, second) = tokio::join!(cell.storage.erase_condemned(None), cell.storage.erase_condemned(None));
+    assert_eq!(first.unwrap() + second.unwrap(), 0, "the live sibling reaches every copy");
+    for key in &copies { assert!(cell.store.head(key).await.is_ok()); }
+
+    cell.storage.dispose(SIBLING, None).await.unwrap();
+    let (first, second) = tokio::join!(cell.storage.erase_condemned(None), cell.storage.erase_condemned(None));
+    assert_eq!(first.unwrap() + second.unwrap(), copies.len(), "each copy's deletion is recorded by one pass");
+    for key in &copies { assert!(cell.store.head(key).await.is_err()); }
+    assert_eq!(cell.storage.erase_condemned(None).await.unwrap(), 0, "a later pass finds nothing left");
 }
 
 /// A parent that erased a row its fork child inherited, the child, and the legal deadline of the parent's erase.

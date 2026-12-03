@@ -94,6 +94,10 @@ rule CollectionPass {
     -- One pass of `DomainStorage::collect`: walk every retained root, record what stayed unreachable, and delete what has stayed so for the grace.
     -- A registration records each fork pin with the child it serves, beside the registered roots.
     -- Disposing an incarnation tombstones its registered roots and keeps each pin whose child is neither disposed nor registered; the pass tombstones a kept pin once its child is either.
+    -- The grace does not bound an erase: an erasure rewrite condemns each file of a fork ancestor it supersedes, under the erase's δ_e.
+    -- From that δ_e's destroy time, δ_e − `UNIT_KEY_LEASE` − `ERASURE_DESTROY_MARGIN`, the eraser's reclaim pass or any collection pass deletes a condemned file, tombstones and the grace notwithstanding, unless a database that is neither disposed nor the eraser or its descendant reaches it through a registered, pinned or walked tombstoned root, or a lease.
+    -- Such a file is left to the grace, and the databases that reach it are reported whenever they change.
+    -- Before each such deletion the pass walks every root registered or leased since its walk, and only the pass that records the deletion counts it.
     when: CollectionPass(now)
 
     let retained = RootRegistration.all.flatMap(r => r.roots)

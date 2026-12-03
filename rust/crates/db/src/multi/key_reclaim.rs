@@ -28,6 +28,10 @@ pub struct ReclaimedKeys {
 /// (an admin reclaim or the one after a flush) destroyed it.
 pub trait ErasureObserver: Send + Sync {
     fn forced_unreadable(&self, database: uuid::Uuid, generation: u64, incarnations: &[uuid::Uuid]);
+
+    /// Told when the live databases `holders`, outside `eraser`'s family, still reach `object`, an ancestor's copy
+    /// `eraser`'s erase superseded, at or after its destroy time.
+    fn copy_retained(&self, _eraser: uuid::Uuid, _object: &str, _holders: &[uuid::Uuid]) {}
 }
 
 impl MultiDatabase {
@@ -150,8 +154,29 @@ impl MultiDatabase {
                     reclaimed.forced_unreadable.extend(namers);
                 }
             }
+            self.erase_ancestor_copies(tenure, &ledgers.domain, producer, now, &sign).await?;
             Ok(reclaimed)
         }).await
+    }
+
+    /// Deletes the ancestor copies this database's erasure rewrites superseded that are past their destroy time, then
+    /// destroys each ancestor generation only those copies needed.
+    async fn erase_ancestor_copies(
+        &mut self, tenure: Tenure, ledger: &KeyLedger, producer: Incarnation, now: Timestamp, sign: Sign<'_>,
+    ) -> Result<()> {
+        let storage = self.options.domain_storage.clone();
+        storage.erase_condemned(Some(self.options.database)).await?;
+        for (generation, _) in storage.ancestor_generations_due(self.options.database, producer).await? {
+            let Some(signed) = skip_busy(self.condemn_anchored(tenure, ledger, generation, producer, now, sign, Condemnation::AtDeadline).await)?
+                .flatten() else { continue };
+            self.stream.keys.service().destroy(&signed.grant).await?;
+            self.options.units.forget_generation(generation);
+            ledger.settle(&signed.grant).await?;
+            self.settle_anchor(tenure, grant_digest(&signed.message)).await?;
+            tracing::info!(database = %self.options.database, ancestor = ?generation.domain, generation = generation.generation,
+                "Destroyed an ancestor generation that only this database's erased copies needed");
+        }
+        Ok(())
     }
 
     fn report_forced_unreadable(&self, generation: u64, namers: &[uuid::Uuid]) {

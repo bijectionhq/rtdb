@@ -229,6 +229,8 @@ pub struct MultiOptions {
     pub obligation_sink: Option<Arc<dyn ObligationSink>>,
     /// How long past its retirement deadline a retired generation may wait for what still needs it: the erasure deadline.
     pub retired_generation_grace: Duration,
+    /// The storage domain the database lives in, whose collection erases the ancestor copies its erases supersede.
+    pub domain_storage: crate::domain::DomainStorage,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
