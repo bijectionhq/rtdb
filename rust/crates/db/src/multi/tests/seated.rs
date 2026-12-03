@@ -276,3 +276,47 @@ async fn a_child_forked_again_before_its_first_flush_counts_its_own_fork_and_dep
     let refused = current.fork_root("ninth", crate::ForkFrom::Root(None)).await.unwrap_err();
     assert_eq!(refused.code, "rtdb/fork-depth");
 }
+
+/// Fails `failed`'s writer over to `next` by a `Hot` → `Hot` seal, and opens `next`'s writer from the genesis walk.
+async fn fail_over(cell: &Cell, log: &MemoryLog, failed: WriterKey, next: WriterKey) -> (MultiDatabase, Won) {
+    log.silence(failed);
+    let handle = log.as_writer(next);
+    let current = handle.head(db()).await.unwrap();
+    let won = handle.seal(db(), current.version, Next::Hot { writer: next }).await.unwrap();
+    let Head::Hot { segment, .. } = won.head else { panic!("a failover installs a Hot head") };
+    let won = Won::failover(Arc::new(handle), cell.store.as_ref(), db(), won.version, segment).await.unwrap();
+    let mut database = residence(cell).await;
+    database.open_writer(won.clone()).await.unwrap();
+    (database, won)
+}
+
+#[tokio::test]
+async fn a_failover_finds_its_tail_by_walking_genesis_predecessors_down_to_the_newest_root() {
+    let cell = Cell::new();
+    let log = MemoryLog::default();
+    let (handle, cold) = born(&log).await;
+    let mut first = wake(&cell, &handle, cold).await;
+    first.transact(&put(1, 1, "unflushed")).await.unwrap();
+    let one = segment(&handle).await;
+
+    let (mut second, won) = fail_over(&cell, &log, KEY, WriterKey([2; 32])).await;
+    assert_eq!((won.root.decode().unwrap(), won.tail.clone()), (ColdRoot::Empty, vec![one]),
+        "with no root object the walk reaches the empty root the database was born with");
+    assert_eq!(super::visible_docs(&second).await, 1);
+    second.transact(&put(2, 2, "flushed")).await.unwrap();
+    second.flush().await.unwrap();
+    second.transact(&put(3, 3, "above the root")).await.unwrap();
+
+    let (third, won) = fail_over(&cell, &log, WriterKey([2; 32]), WriterKey([3; 32])).await;
+    assert_eq!(won.tail, vec![won_segment_before(&log, won.segment).await], "the walk stops at the segment the root object lies in");
+    assert!(matches!(won.root.decode().unwrap(), ColdRoot::Root(_)));
+    assert_eq!(super::visible_docs(&third).await, 3);
+}
+
+/// The segment `segment`'s genesis continues.
+async fn won_segment_before(log: &MemoryLog, segment: rtdb_stream_journal::log::SegmentId) -> rtdb_stream_journal::log::SegmentId {
+    match log.as_writer(KEY).genesis(segment).await.unwrap().predecessor {
+        rtdb_stream_journal::log::Predecessor::Segment { id, .. } => id,
+        rtdb_stream_journal::log::Predecessor::Root { .. } => panic!("the segment continues another"),
+    }
+}

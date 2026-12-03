@@ -3,9 +3,10 @@
 
 use std::sync::Arc;
 
+use rtdb_store::ObjectStore;
 use rtdb_stream_journal::{
     Epoch, Lsn,
-    log::{DbId, Head, HeadVersion, Log, LogError, SegmentId},
+    log::{DbId, Head, HeadVersion, Log, LogError, Predecessor, SegmentId, root_digest},
 };
 use rtdb_types::{Anomaly, AnomalyCategory, Result, kernel::Pos};
 
@@ -20,11 +21,51 @@ pub struct Won {
     /// The head's version after the CAS, which the writer's next seal expects.
     pub version: HeadVersion,
     pub segment: SegmentId,
-    /// The root the writer opens from: on a wake, the `Cold` head the CAS replaced; on a failover or a move, the newest
-    /// root object ([`super::roots::newest_root`]) or, if the database has cut none since it was born, its first `Cold`.
+    /// The root the writer opens from: on a wake, the `Cold` head the CAS replaced; on a failover or a move, what
+    /// [`Won::failover`] finds.
     pub root: ColdImage,
     /// The fenced segments that hold the records between `root` and `segment`, oldest first: empty on a wake.
     pub tail: Vec<SegmentId>,
+}
+
+impl Won {
+    /// The `Won` of a failover or a reseal onto new members, where the CAS replaced a `Hot` head: walks the genesis
+    /// predecessors from `segment` down to the newest root object, and takes every fenced segment above that root as
+    /// the tail.
+    /// A walk that reaches a parked root older than every root object, or a database with none, opens from that root,
+    /// which is `Empty` or has its own object. Refuses `rtdb/root-missing` otherwise, and `rtdb/root-mismatch` when the
+    /// root object at a parked root's position is not the root the genesis names.
+    pub async fn failover(log: Arc<dyn Log>, store: &dyn ObjectStore, db: DbId, version: HeadVersion, segment: SegmentId) -> Result<Self> {
+        let newest = super::roots::newest_cold(store, db.0).await?;
+        let mut tail = Vec::new();
+        let mut genesis = log.genesis(segment).await.map_err(log_anomaly)?;
+        let root = loop {
+            let below = Lsn(genesis.base.0.saturating_sub(1));
+            let covering = newest.as_ref().filter(|root| root.through() >= below);
+            match (genesis.predecessor, covering) {
+                (Predecessor::Root { digest, through }, Some(root)) if root.through() == through => {
+                    if root_digest(&root.encode()?) != digest {
+                        return Err(Anomaly::fault("rtdb/root-mismatch", "The root object is not the root the genesis continues"));
+                    }
+                    break root.clone();
+                }
+                (_, Some(root)) => break root.clone(),
+                (Predecessor::Segment { id, .. }, None) => {
+                    tail.push(id);
+                    genesis = log.genesis(id).await.map_err(log_anomaly)?;
+                }
+                (Predecessor::Root { digest, through }, None) => {
+                    let empty = ColdRoot::Empty;
+                    if through != Lsn(0) || root_digest(&empty.encode()?) != digest {
+                        return Err(Anomaly::fault("rtdb/root-missing", "The root a genesis continues has no root object"));
+                    }
+                    break empty;
+                }
+            }
+        };
+        tail.reverse();
+        Ok(Self { log, db, version, segment, root: ColdImage::of(&root)?, tail })
+    }
 }
 
 /// The head this residence writes under: its database and the version its next seal expects.

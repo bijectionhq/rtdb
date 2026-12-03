@@ -277,10 +277,13 @@ pub async fn open_from_root(&mut self) -> Result<Pos>;
 ### 6.1 The writer on the head register (IDEAL draft 4 §2, SPEC r4 §3)
 
 ```rust
-/// A Hot head this node's CAS installed. `root` is the Cold head it woke from, or on a failover the newest root object;
-/// `tail` the fenced segments holding the records between `root` and `segment`, oldest first.
+/// A Hot head this node's CAS installed. `root` is the Cold head it woke from, or on a failover what `Won::failover`
+/// finds; `tail` the fenced segments holding the records between `root` and `segment`, oldest first.
 pub struct Won { pub log: Arc<dyn Log>, pub db: DbId, pub version: HeadVersion, pub segment: SegmentId,
                  pub root: ColdImage, pub tail: Vec<SegmentId> }
+/// Walks `Log::genesis` predecessors from `segment` down to the newest root object (`newest_cold`).
+impl Won { pub async fn failover(log: Arc<dyn Log>, store: &dyn ObjectStore, db: DbId, version: HeadVersion,
+                                 segment: SegmentId) -> Result<Won>; }
 pub async fn open_writer(&mut self, won: Won) -> Result<Pos>;
 /// Stops, flushes, fences its own segment and cuts a root exact at the recovered end.
 pub async fn park_cold(&mut self) -> Result<ColdParked>;
@@ -290,8 +293,11 @@ pub async fn seal_parked(&mut self, parked: ColdParked) -> Result<Versioned>;
 /// A parked database's restore: one CAS to a catalog-only root, on a residence with no writer.
 pub async fn restore_cold(&mut self, log: &dyn Log, db: DbId, time: Timestamp) -> Result<(Versioned, Restored)>;
 /// A fork child's Cold head: from a hot parent's fork point, or from a parked parent's root with its edge opened first.
+/// `ForkPoint.depth` and `ColdImage::depth()` are the child's fork depth; both refuse `rtdb/fork-depth` past eight.
 impl ForkPoint { pub fn cold(&self, parent: Uuid) -> Result<ColdImage>; }
 pub async fn fork_cold(&mut self, parent: &ColdImage, child: &str, cap: Option<Timestamp>) -> Result<ColdImage>;
+/// Written by the child's creator before the child's head: the child's root object at position zero.
+pub async fn put_birth_root(store: &dyn ObjectStore, child: Uuid, cold: &ColdImage) -> Result<()>;
 /// Fresh reads for a reader: the head's segment's query.
 pub fn read_fresh(&mut self, probe: FreshProbe);
 ```
@@ -299,7 +305,8 @@ pub fn read_fresh(&mut self, probe: FreshProbe);
 `Log` is `rtdb_journal_logkeeper::log::Log`, the local mirror of Logkeeper's phase 1+2 API.
 A writer appends only to the segment of the head it observed its own CAS install.
 A hot restore is `restore_to`, an append under the writer with no seal; to park afterwards, run `restore_to`, then `park_cold`, then `seal_parked`.
-Every root is also an object `db/<db>/roots/<through>` carrying `last_masking`, and `newest_root(store, db)` finds the newest by one listing.
+Every root is also an object `db/<db>/roots/<through>` carrying `last_masking` and the fork depth, written and tagged before the `Announce` that names it, and `newest_root(store, db)` finds the newest by one listing.
+A fork child's `ForkRoot` is its object at position zero, so `newest_cold` finds every root a head ever held, which a genesis names by digest alone.
 `due` kinds are `rtdb_directory::registers::DueKind`: a parked database owes `Erasure`, `Sweep` and `Collect`; `Dispose` is armed by a drop.
 A writer trims its log at least once an epoch from its periodic `flush`, with no timer.
 
