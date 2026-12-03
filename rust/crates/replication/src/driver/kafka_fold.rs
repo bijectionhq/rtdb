@@ -958,7 +958,7 @@ mod tests {
             .unwrap()
             .0;
         events
-            .push(json!({"publish": {"atPosition": publish_at, "through": root_publish.through.0}}));
+            .push(json!({"announce": {"atPosition": publish_at, "through": root_publish.through.0}}));
         log.truncate_before(receipt.metadata.offset).unwrap();
         assert!(matches!(
             log.read_after(LogOffset(-1)).await,
@@ -996,7 +996,7 @@ mod tests {
             reopened.history().machine().count
         );
         let installed = reopened.anchor().raw.0;
-        events.push(json!({"install": {"publishAt": publish_at, "target": installed}}));
+        events.push(json!({"install": {"announceAt": publish_at, "target": installed}}));
         assert_eq!(
             readiness(installed, head, true, None, floor, false),
             Readiness::Fresh(head)
