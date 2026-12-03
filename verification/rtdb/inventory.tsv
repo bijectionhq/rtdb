@@ -27,12 +27,30 @@ dev/tla/RTDBRecoveryPartialSync.cfg	-	tla	retire	r-w9-retire-docs	RTDB kernel la
 dev/tla/RTDBRecoveryRepeatedRestart.cfg	-	tla	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
 dev/tla/RTDBRecoveryWitness.cfg	-	tla	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
 rust/crates/auth/src/store_scope/prefix.rs	store_append_application	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
+rust/crates/crypt/src/aad.rs	envelope	verus	keep	r-w7-erase	RTDB.Erase.Envelope	design	active
 rust/crates/crypt/src/aad.rs	retained_watch_journal	verus	rewrite	r-w7-erase	envelope / framing_decoders (with W2)	design	active
+rust/crates/crypt/src/key_state.rs	key_state	verus	keep	r-w7-erase	RTDB.Erase.Keys	design	active
 rust/crates/db/src/acknowledged.rs	retained_watch_ack	verus	merge	eg-multi-holder	fold	design	active
+rust/crates/db/src/commissioning/entry.rs	hosted_ordinary_checkpoint_prefix	verus	keep	eg-multi-holder	active hosted production proof in hosted_ordinary_checkpoint_prefix	inferred	active
+rust/crates/db/src/commissioning/entry.rs	hosted_ordinary_multikey_replay	verus	keep	eg-multi-holder	active hosted production proof in hosted_ordinary_multikey_replay	inferred	active
+rust/crates/db/src/commissioning/entry.rs	hosted_ordinary_record_opening	verus	keep	eg-multi-holder	active hosted production proof in hosted_ordinary_record_opening	inferred	active
+rust/crates/db/src/commissioning/entry.rs	hosted_ordinary_replay_pages	verus	keep	eg-multi-holder	active hosted production proof in hosted_ordinary_replay_pages	inferred	active
+rust/crates/db/src/commissioning/entry.rs	hosted_ordinary_replay_prefix	verus	keep	eg-multi-holder	active hosted production proof in hosted_ordinary_replay_prefix	inferred	active
 rust/crates/db/src/commissioning/entry.rs	retained_watch_journal	verus	rewrite	eg-multi-holder	envelope / framing_decoders (with W2)	design	active
+rust/crates/db/src/journal/record_frame.rs	hosted_ordinary_checkpoint_prefix	verus	keep	eg-multi-holder	active hosted production proof in hosted_ordinary_checkpoint_prefix	inferred	active
+rust/crates/db/src/journal/record_frame.rs	hosted_ordinary_multikey_replay	verus	keep	eg-multi-holder	active hosted production proof in hosted_ordinary_multikey_replay	inferred	active
+rust/crates/db/src/journal/record_frame.rs	hosted_ordinary_record_opening	verus	keep	eg-multi-holder	active hosted production proof in hosted_ordinary_record_opening	inferred	active
+rust/crates/db/src/journal/record_frame.rs	hosted_ordinary_replay_pages	verus	keep	eg-multi-holder	active hosted production proof in hosted_ordinary_replay_pages	inferred	active
+rust/crates/db/src/journal/record_frame.rs	hosted_ordinary_replay_prefix	verus	keep	eg-multi-holder	active hosted production proof in hosted_ordinary_replay_prefix	inferred	active
 rust/crates/db/src/journal/record_frame.rs	retained_watch_journal	verus	rewrite	eg-multi-holder	envelope / framing_decoders (with W2)	design	active
 rust/crates/db/src/journal/replay_order.rs	fold	verus	keep	eg-multi-holder	fold	design	active
 rust/crates/db/src/journal/replay_order.rs	hosted_checkpoint_replay	verus	merge	eg-multi-holder	fold	design	retired
+rust/crates/db/src/journal/replay_order.rs	hosted_held_index_apply	verus	keep	eg-multi-holder	active hosted production proof in hosted_held_index_apply	inferred	active
+rust/crates/db/src/journal/replay_order.rs	hosted_ordinary_checkpoint_prefix	verus	keep	eg-multi-holder	active hosted production proof in hosted_ordinary_checkpoint_prefix	inferred	active
+rust/crates/db/src/journal/replay_order.rs	hosted_ordinary_multikey_replay	verus	keep	eg-multi-holder	active hosted production proof in hosted_ordinary_multikey_replay	inferred	active
+rust/crates/db/src/journal/replay_order.rs	hosted_ordinary_record_opening	verus	keep	eg-multi-holder	active hosted production proof in hosted_ordinary_record_opening	inferred	active
+rust/crates/db/src/journal/replay_order.rs	hosted_ordinary_replay_pages	verus	keep	eg-multi-holder	active hosted production proof in hosted_ordinary_replay_pages	inferred	active
+rust/crates/db/src/journal/replay_order.rs	hosted_ordinary_replay_prefix	verus	keep	eg-multi-holder	active hosted production proof in hosted_ordinary_replay_prefix	inferred	active
 rust/crates/db/src/journal/replay_order.rs	hosted_replay_driver	verus	merge	eg-multi-holder	fold	design	retired
 rust/crates/db/src/multi/replay_protection/decision.rs	hosted_replay_custody	verus	retire	eg-multi-holder	retire with the C.4 / D.3 mechanism	design	active
 rust/crates/db/src/multi/retirement/decision.rs	replicated_terminal_disposal	verus	merge	eg-multi-holder	erase_kernel (lane files by W8)	design	active
@@ -42,12 +60,24 @@ rust/crates/db/src/replay/effect_prefix.rs	retained_watch_effects	verus	move	eg-
 rust/crates/directory/src/receiver_clock_step.rs	receiver_clock	verus	merge	r-w6-tenure	writer_session / takeover_policy	design	active
 rust/crates/flight-sql/src/server/egress_gate.rs	retained_store_delivery	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
 rust/crates/flight-sql/src/v1/store/append_decode.rs	store_append_application	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
+rust/crates/flight-sql/src/v1/store/read_reply.rs	hosted_held_event_page	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_event_page	inferred	active
+rust/crates/flight-sql/src/v1/store/read_reply.rs	hosted_held_index_apply	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_index_apply	inferred	active
+rust/crates/flight-sql/src/v1/store/read_reply.rs	hosted_held_visible_rows	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_visible_rows	inferred	active
+rust/crates/flight-sql/src/v1/store/read_reply.rs	hosted_ordinary_checkpoint_prefix	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_checkpoint_prefix	inferred	active
+rust/crates/flight-sql/src/v1/store/read_reply.rs	hosted_ordinary_multikey_replay	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_multikey_replay	inferred	active
+rust/crates/flight-sql/src/v1/store/read_reply.rs	hosted_ordinary_replay_pages	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_replay_pages	inferred	active
+rust/crates/flight-sql/src/v1/store/read_reply.rs	hosted_ordinary_replay_prefix	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_replay_prefix	inferred	active
+rust/crates/flight-sql/src/v1/store/read_reply.rs	hosted_same_incarnation_writer_replacement	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_same_incarnation_writer_replacement	inferred	active
 rust/crates/flight-sql/src/v1/store/read_reply.rs	hosted_store_read_clock	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
 rust/crates/fold/src/ack.rs	fold	verus	keep	r-w2-fold	fold	design	active
+rust/crates/fold/src/ack.rs	writer_session	verus	keep	r-w2-fold	RTDB.Writer.Session	design	active
 rust/crates/fold/src/admission_bounds.rs	fold	verus	keep	r-w2-fold	fold	design	active
+rust/crates/fold/src/changes.rs	retained_change_history	verus	keep	r-w2-fold	fold/src/changes.rs	design	active
+rust/crates/fold/src/codec.rs	codec	verus	keep	r-w2-fold	RTDB.Recovery.Image	design	active
 rust/crates/fold/src/cover.rs	fold	verus	keep	r-w2-fold	fold	design	active
 rust/crates/fold/src/cursor_decision.rs	fold	verus	keep	r-w2-fold	fold	design	active
 rust/crates/fold/src/intake.rs	fold	verus	keep	r-w2-fold	fold	design	active
+rust/crates/fold/src/kafka.rs	replica_admission	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
 rust/crates/fold/src/ready.rs	fold	verus	keep	r-w2-fold	fold	design	active
 rust/crates/fold/src/select.rs	fold	verus	keep	r-w2-fold	fold	design	active
 rust/crates/format/src/catalog/checkpoint_files.rs	replay_closure	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
@@ -66,11 +96,38 @@ rust/crates/format/src/publication_identity.rs	local_repair	verus	retire	r-w9-re
 rust/crates/format/src/reset_retirement_step.rs	reset_retirement	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
 rust/crates/format/src/stage_journal.rs	sealed_stage_audit	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
 rust/crates/format/src/trie_retirement_step.rs	trie_retirement_intent	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
+rust/crates/index/src/branches/store/closure_fence/admission.rs	erase_kernel	verus	keep	r-w9-retire-docs	RTDB.Erase exact closure floor coverage (b173a4a68c)	design	active
+rust/crates/index/src/branches/store/effect_key.rs	hosted_held_index_apply	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_index_apply	inferred	active
+rust/crates/index/src/branches/store/effect_key.rs	hosted_ordinary_checkpoint_prefix	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_checkpoint_prefix	inferred	active
+rust/crates/index/src/branches/store/effect_key.rs	hosted_ordinary_multikey_replay	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_multikey_replay	inferred	active
+rust/crates/index/src/branches/store/effect_key.rs	hosted_ordinary_replay_pages	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_replay_pages	inferred	active
+rust/crates/index/src/branches/store/effect_key.rs	hosted_ordinary_replay_prefix	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_replay_prefix	inferred	active
 rust/crates/index/src/branches/store/effect_key.rs	retained_watch_effects	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
 rust/crates/index/src/branches/store/effect_key.rs	root_store_tombstone	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
+rust/crates/index/src/branches/store/page.rs	hosted_held_event_page	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_event_page	inferred	active
+rust/crates/index/src/branches/store/page.rs	hosted_held_index_apply	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_index_apply	inferred	active
+rust/crates/index/src/branches/store/page.rs	hosted_held_visible_rows	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_visible_rows	inferred	active
+rust/crates/index/src/branches/store/page.rs	hosted_ordinary_checkpoint_prefix	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_checkpoint_prefix	inferred	active
+rust/crates/index/src/branches/store/page.rs	hosted_ordinary_multikey_replay	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_multikey_replay	inferred	active
+rust/crates/index/src/branches/store/page.rs	hosted_ordinary_replay_pages	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_replay_pages	inferred	active
+rust/crates/index/src/branches/store/page.rs	hosted_ordinary_replay_prefix	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_replay_prefix	inferred	active
+rust/crates/index/src/branches/store/page.rs	hosted_same_incarnation_writer_replacement	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_same_incarnation_writer_replacement	inferred	active
 rust/crates/index/src/branches/store/page.rs	retired_store_range	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
+rust/crates/index/src/branches/store/range.rs	hosted_held_event_page	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_event_page	inferred	active
+rust/crates/index/src/branches/store/range.rs	hosted_held_index_apply	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_index_apply	inferred	active
+rust/crates/index/src/branches/store/range.rs	hosted_held_visible_rows	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_visible_rows	inferred	active
+rust/crates/index/src/branches/store/range.rs	hosted_ordinary_checkpoint_prefix	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_checkpoint_prefix	inferred	active
+rust/crates/index/src/branches/store/range.rs	hosted_ordinary_multikey_replay	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_multikey_replay	inferred	active
+rust/crates/index/src/branches/store/range.rs	hosted_ordinary_replay_pages	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_replay_pages	inferred	active
+rust/crates/index/src/branches/store/range.rs	hosted_ordinary_replay_prefix	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_replay_prefix	inferred	active
+rust/crates/index/src/branches/store/range.rs	hosted_same_incarnation_writer_replacement	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_same_incarnation_writer_replacement	inferred	active
 rust/crates/index/src/branches/store/range.rs	retired_store_range	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
 rust/crates/index/src/branches/store/range.rs	store_append_application	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
+rust/crates/index/src/branches/store/replayed_row.rs	hosted_held_index_apply	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_index_apply	inferred	active
+rust/crates/index/src/branches/store/replayed_row.rs	hosted_ordinary_checkpoint_prefix	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_checkpoint_prefix	inferred	active
+rust/crates/index/src/branches/store/replayed_row.rs	hosted_ordinary_multikey_replay	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_multikey_replay	inferred	active
+rust/crates/index/src/branches/store/replayed_row.rs	hosted_ordinary_replay_pages	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_replay_pages	inferred	active
+rust/crates/index/src/branches/store/replayed_row.rs	hosted_ordinary_replay_prefix	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_replay_prefix	inferred	active
 rust/crates/index/src/branches/store/replayed_row.rs	replayed_store_row	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
 rust/crates/index/src/branches/store/replayed_row.rs	root_store_tombstone	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
 rust/crates/index/src/branches/store/stamp.rs	retained_store_watch	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
@@ -81,7 +138,17 @@ rust/crates/index/src/branches/store/watch/key_index.rs	retained_watch_keys	veru
 rust/crates/index/src/branches/store/watch/positions.rs	retained_watch_keys	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
 rust/crates/index/src/branches/store/watch/positions.rs	retained_watch_positions	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
 rust/crates/index/src/branches/store/watch/scan.rs	retained_watch_enumeration	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
+rust/crates/index/src/branches/store/writer_fence.rs	hosted_ordinary_multikey_replay	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_multikey_replay	inferred	active
+rust/crates/index/src/branches/store/writer_fence.rs	hosted_ordinary_replay_pages	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_replay_pages	inferred	active
+rust/crates/index/src/branches/store/writer_fence.rs	hosted_same_incarnation_writer_replacement	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_same_incarnation_writer_replacement	inferred	active
 rust/crates/index/src/branches/store/writer_fence.rs	store_append_application	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
+rust/crates/index/src/branches/winner.rs	hosted_held_index_apply	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_index_apply	inferred	active
+rust/crates/index/src/branches/winner.rs	hosted_held_visible_rows	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_visible_rows	inferred	active
+rust/crates/index/src/branches/winner.rs	hosted_ordinary_checkpoint_prefix	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_checkpoint_prefix	inferred	active
+rust/crates/index/src/branches/winner.rs	hosted_ordinary_multikey_replay	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_multikey_replay	inferred	active
+rust/crates/index/src/branches/winner.rs	hosted_ordinary_replay_pages	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_replay_pages	inferred	active
+rust/crates/index/src/branches/winner.rs	hosted_ordinary_replay_prefix	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_replay_prefix	inferred	active
+rust/crates/index/src/branches/winner.rs	hosted_same_incarnation_writer_replacement	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_same_incarnation_writer_replacement	inferred	active
 rust/crates/index/src/branches/winner.rs	retired_store_range	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
 rust/crates/index/src/branches/winner.rs	root_store_tombstone	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
 rust/crates/index/src/prepared_order.rs	prepared_landing_basis	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
@@ -99,6 +166,8 @@ rust/crates/multi/src/replay_deadline.rs	replay_deadline	verus	merge	eg-multi-ag
 rust/crates/node/src/node/owned_changes/group.rs	owned_change_group	verus	retire	eg-multi-serve	retire with the C.4 / D.3 mechanism	design	active
 rust/crates/node/src/node/transaction_evidence.rs	hosted_transaction_evidence	verus	retire	eg-multi-serve	retire with the C.4 / D.3 mechanism	design	active
 rust/crates/node/src/ordered_index/replay_coverage.rs	ordered_replay	verus	keep	eg-multi-serve	RTDB.Recovery / RTDB.Multi	design	active
+rust/crates/node/src/serving/custody_release/epoch_retirement/page.rs	erase_kernel	verus	keep	eg-multi-serve	RTDB.Erase custody retirement page (cc39406a02)	design	active
+rust/crates/node/src/serving/custody_release/epoch_retirement/retired_cut.rs	erase_kernel	verus	keep	eg-multi-serve	RTDB.Erase	inferred	active
 rust/crates/node/src/serving/store_watch_window.rs	retained_change_history	verus	rewrite	eg-multi-serve	fold/src/changes.rs	design	active
 rust/crates/node/src/serving/store_watch_window.rs	retained_store_watch	verus	move	eg-multi-serve	Bijection Store adapter	design	active
 rust/crates/plan/src/lookup_replay.rs	shared_plans	verus	keep	r-w4-query	RTDB.Query	design	active
@@ -107,6 +176,8 @@ rust/crates/query/src/owned_range_order.rs	temporal_admission	verus	merge	r-w4-t
 rust/crates/query/src/rank_cutoff.rs	rank_cutoff	verus	keep	r-w4-query	RTDB.Query	design	active
 rust/crates/query/src/settings/retained_position.rs	retained_control_position	verus	move	r-w9-retire-docs	hosted platform	design	active
 rust/crates/query/src/shared_plan_entries.rs	shared_plans	verus	keep	r-w4-query	RTDB.Query	design	active
+rust/crates/reclaim/src/decision.rs	reclaim_kernel	verus	keep	r-w3-reclaim	RTDB.Reclaim	design	active
+rust/crates/reclaim/src/erase.rs	erase_kernel	verus	keep	r-w7-erase	RTDB.Erase	design	active
 rust/crates/replication/src/admission_step.rs	replica_admission	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
 rust/crates/replication/src/catalog_cut.rs	catalog_cut	verus	merge	r-w2-fold	fold	design	retired
 rust/crates/replication/src/catalog_cut.rs	fold	verus	keep	r-w2-replication	fold	design	active
@@ -133,10 +204,18 @@ rust/crates/server/src/multi/activation/retirement/decision.rs	replicated_termin
 rust/crates/storage/src/lease_decision.rs	read_lease	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
 rust/crates/storage/src/log/guarded_sample.rs	guarded_append_sample	verus	merge	r-w6-tenure	writer_session / takeover_policy	design	active
 rust/crates/storage/src/read_drain_decision.rs	hosted_replay_custody	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
+rust/crates/storage/src/remote_version_step.rs	reclaim_kernel	verus	keep	r-w3-storage	RTDB.Reclaim	design	active
 rust/crates/storage/src/remote_version_step.rs	s3_object_version	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
 rust/crates/storage/src/repair_anchor_decision.rs	local_repair	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
+rust/crates/temporal/src/basis_step.rs	temporal	verus	keep	r-w4-temporal	RTDB.Core.Temporal / RTDB.Repr.Temporal	design	active
 rust/crates/temporal/src/ceiling_step.rs	ceiling	verus	merge	r-w4-temporal	temporal	design	active
+rust/crates/temporal/src/ceiling_step.rs	temporal	verus	keep	r-w4-temporal	RTDB.Core.Temporal / RTDB.Repr.Temporal	design	active
+rust/crates/temporal/src/event_step.rs	temporal	verus	keep	r-w4-temporal	RTDB.Core.Temporal / RTDB.Repr.Temporal	design	active
 rust/crates/temporal/src/event_step.rs	temporal_admission	verus	merge	r-w4-temporal	temporal	design	active
+rust/crates/temporal/src/order_step.rs	temporal	verus	keep	r-w4-temporal	RTDB.Core.Temporal / RTDB.Repr.Temporal	design	active
+rust/crates/tenure/src/activation_rules.rs	activation	verus	keep	r-w6-tenure	RTDB.Activation	design	active
+rust/crates/tenure/src/policy_rules.rs	takeover_policy	verus	keep	r-w6-tenure	RTDB.Writer / RTDB.Serve	design	active
+rust/crates/tenure/src/session_rules.rs	writer_session	verus	keep	r-w6-tenure	RTDB.Writer.Session	design	active
 rust/crates/trie/src/leaf_load_step.rs	trie_leaf_load	verus	keep	r-w5-compaction	RTDB.Repr	design	active
 rust/crates/trie/src/leaf_merge_step.rs	trie_leaf_load	verus	keep	r-w5-compaction	RTDB.Repr	design	active
 rust/crates/trie/src/leaf_merge_step.rs	trie_leaf_merge	verus	keep	r-w5-compaction	RTDB.Repr	design	active
@@ -152,18 +231,31 @@ rust/crates/tx/src/resolver/owned_flight_decision.rs	owned_flight_decision	verus
 rust/crates/tx/src/resolver/prepared_landing_basis.rs	prepared_landing_basis	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
 rust/crates/tx/src/resolver/resolution_candidate.rs	sql_resolution_candidate	verus	keep	r-w4-temporal	RTDB.Core.Resolve	design	active
 rust/crates/tx/src/system_time.rs	system_time	verus	keep	r-w4-temporal	RTDB.Core.History / RTDB.Core.Temporal	design	active
+rust/crates/tx/src/transact/address_close/marker/emission.rs	erase_kernel	verus	keep	r-w4-temporal	RTDB.Erase exact marker emission (cff9edd80d)	design	active
+rust/crates/tx/src/transact/address_close/scan/page.rs	erase_kernel	verus	keep	r-w4-temporal	RTDB.Erase retirement scan continuation (f0942a1805)	design	active
 rust/crates/tx/src/transact/checkpoint_input.rs	fold	verus	keep	r-w4-temporal	fold	design	active
 rust/crates/tx/src/transact/checkpoint_input.rs	hosted_checkpoint_replay	verus	merge	r-w2-fold	fold	design	retired
+rust/crates/tx/src/transact/checkpoint_input.rs	hosted_ordinary_checkpoint_prefix	verus	keep	r-w4-temporal	active hosted production proof in hosted_ordinary_checkpoint_prefix	inferred	active
+rust/crates/tx/src/transact/publication.rs	hosted_held_index_apply	verus	keep	r-w4-temporal	active hosted production proof in hosted_held_index_apply	inferred	active
+rust/crates/tx/src/transact/publication.rs	hosted_ordinary_checkpoint_prefix	verus	keep	r-w4-temporal	active hosted production proof in hosted_ordinary_checkpoint_prefix	inferred	active
+rust/crates/tx/src/transact/publication.rs	hosted_ordinary_multikey_replay	verus	keep	r-w4-temporal	active hosted production proof in hosted_ordinary_multikey_replay	inferred	active
+rust/crates/tx/src/transact/publication.rs	hosted_ordinary_replay_pages	verus	keep	r-w4-temporal	active hosted production proof in hosted_ordinary_replay_pages	inferred	active
+rust/crates/tx/src/transact/publication.rs	hosted_ordinary_replay_prefix	verus	keep	r-w4-temporal	active hosted production proof in hosted_ordinary_replay_prefix	inferred	active
+rust/crates/tx/src/transact/publication.rs	hosted_same_incarnation_writer_replacement	verus	keep	r-w4-temporal	active hosted production proof in hosted_same_incarnation_writer_replacement	inferred	active
 rust/crates/tx/src/transact/publication.rs	retained_watch_publication	verus	rewrite	r-w4-temporal	apply_before_observe	design	active
 rust/crates/tx/src/transact/publication.rs	root_store_tombstone	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
 rust/crates/tx/src/transact/store_apply.rs	store_append_application	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
 rust/crates/tx/src/transact/store_clock.rs	store_append_application	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
 rust/crates/tx/src/transact/store_clock.rs	store_append_judge	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
+rust/crates/tx/src/transact/store_writer/close_cut.rs	hosted_ordinary_multikey_replay	verus	keep	r-w4-temporal	active hosted production proof in hosted_ordinary_multikey_replay	inferred	active
+rust/crates/tx/src/transact/store_writer/close_cut.rs	hosted_ordinary_replay_pages	verus	keep	r-w4-temporal	active hosted production proof in hosted_ordinary_replay_pages	inferred	active
+rust/crates/tx/src/transact/store_writer/close_cut.rs	hosted_same_incarnation_writer_replacement	verus	keep	r-w4-temporal	active hosted production proof in hosted_same_incarnation_writer_replacement	inferred	active
 rust/crates/tx/src/transact/store_writer/close_cut.rs	retired_store_range	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
 rust/crates/types/src/interval_step.rs	interval_intersection	verus	keep	r-w4-temporal	RTDB.Core.History / RTDB.Core.Temporal	design	active
 rust/crates/types/src/journal_evidence.rs	sealed_stage_audit	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
 rust/crates/types/src/term.rs	replica_admission	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
 rust/crates/types/src/timestamp.rs	ceiling	verus	merge	r-w4-temporal	temporal	design	active
+rust/crates/types/src/timestamp.rs	temporal	verus	keep	r-w1-core	RTDB.Core.Temporal / RTDB.Repr.Temporal	design	active
 rust/vendor/bijection-store-judge/src/judge.rs	store_append_application	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
 rust/vendor/bijection-store-judge/src/judge.rs	store_append_judge	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
 verification/alloy/Reclamation.als	-	alloy	port	r-w3-reclaim	RTDB.Reclaim.Graph / Safety	design	active
@@ -559,7 +651,71 @@ verification/tla/PublicationVersion.cfg	-	tla	retire	r-w5-compaction	RTDBCompact
 verification/tla/PublicationVersion.tla	-	tla	retire	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr.Catalog	inferred	active
 verification/tla/PublishedCheckpoint.cfg	-	tla	retire	r-w9-retire-docs	RTDB.tla recovery laws (with W2)	design	active
 verification/tla/PublishedCheckpoint.tla	-	tla	retire	r-w9-retire-docs	RTDB.tla recovery laws (with W2)	design	active
+verification/tla/RTDB.cfg	-	tla	keep	r-w1-log-link	RTDB.tla composed smoke configuration	design	active
 verification/tla/RTDB.tla	-	tla	keep	r-w1-log-link	composed RTDB kernel model	design	active
+verification/tla/RTDBCompaction.cfg	-	tla	keep	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr	design	active
+verification/tla/RTDBCompaction.tla	-	tla	keep	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr	design	active
+verification/tla/RTDBCompactionBacklog.cfg	-	tla	keep	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr	design	active
+verification/tla/RTDBCompactionBacklog.tla	-	tla	keep	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr	design	active
+verification/tla/RTDBCompactionBacklog_control_service.cfg	-	tla	keep	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr	design	active
+verification/tla/RTDBCompactionOverlap.cfg	-	tla	keep	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr	design	active
+verification/tla/RTDBCompactionOverlap_control_watermark.cfg	-	tla	keep	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr	design	active
+verification/tla/RTDBCompaction_control_admission.cfg	-	tla	keep	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr	design	active
+verification/tla/RTDBCompaction_control_early_child.cfg	-	tla	keep	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr	design	active
+verification/tla/RTDBCompaction_control_early_parent.cfg	-	tla	keep	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr	design	active
+verification/tla/RTDBCompaction_control_erase.cfg	-	tla	keep	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr	design	active
+verification/tla/RTDBCompaction_control_metadata.cfg	-	tla	keep	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr	design	active
+verification/tla/RTDBCompaction_control_mixed_group.cfg	-	tla	keep	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr	design	active
+verification/tla/RTDBCompaction_control_partial_group.cfg	-	tla	keep	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr	design	active
+verification/tla/RTDBErase.cfg	-	tla	keep	r-w7-erase	RTDBErase.tla / RTDB.Erase	design	active
+verification/tla/RTDBErase.tla	-	tla	keep	r-w7-erase	RTDBErase.tla / RTDB.Erase	design	active
+verification/tla/RTDBEraseForgetOnRestart.cfg	-	tla	keep	r-w7-erase	RTDBErase.tla / RTDB.Erase	design	active
+verification/tla/RTDBEraseGrantBeforeClip.cfg	-	tla	keep	r-w7-erase	RTDBErase.tla / RTDB.Erase	design	active
+verification/tla/RTDBEraseNC32.cfg	-	tla	keep	r-w7-erase	RTDBErase.tla / RTDB.Erase	design	active
+verification/tla/RTDBEraseNC33.cfg	-	tla	keep	r-w7-erase	RTDBErase.tla / RTDB.Erase	design	active
+verification/tla/RTDBEraseNC41.cfg	-	tla	keep	r-w7-erase	RTDBErase.tla / RTDB.Erase	design	active
+verification/tla/RTDBReclaim-append-before-install.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
+verification/tla/RTDBReclaim-append-without-installed.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
+verification/tla/RTDBReclaim-authority.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
+verification/tla/RTDBReclaim-composition.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
+verification/tla/RTDBReclaim-grant-reachable.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
+verification/tla/RTDBReclaim-ignore-fork.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
+verification/tla/RTDBReclaim-no-epoch-fence.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
+verification/tla/RTDBReclaim-reader.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
+verification/tla/RTDBReclaim-release-during-io.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
+verification/tla/RTDBReclaim-release-last-recovery.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
+verification/tla/RTDBReclaim-stale-snapshot.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
+verification/tla/RTDBReclaim-trim-past-recovery.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
+verification/tla/RTDBReclaim-turnover.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
+verification/tla/RTDBReclaim.tla	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
+verification/tla/RTDBTakeover.cfg	-	tla	keep	r-w6-tenure	RTDBTakeover.tla / RTDB.Writer	design	active
+verification/tla/RTDBTakeover.tla	-	tla	keep	r-w6-tenure	RTDBTakeover.tla / RTDB.Writer	design	active
+verification/tla/RTDBTakeoverReceipts.cfg	-	tla	keep	r-w6-tenure	RTDBTakeover.tla / RTDB.Writer	design	active
+verification/tla/RTDBTakeoverReceipts.tla	-	tla	keep	r-w6-tenure	RTDBTakeover.tla / RTDB.Writer	design	active
+verification/tla/RTDBTakeoverReceipts_control_apply.cfg	-	tla	keep	r-w6-tenure	RTDBTakeover.tla / RTDB.Writer	design	active
+verification/tla/RTDBTakeoverReceipts_control_close.cfg	-	tla	keep	r-w6-tenure	RTDBTakeover.tla / RTDB.Writer	design	active
+verification/tla/RTDBTakeoverReceipts_control_directory.cfg	-	tla	keep	r-w6-tenure	RTDBTakeover.tla / RTDB.Writer	design	active
+verification/tla/RTDBTakeoverReceipts_control_intake.cfg	-	tla	keep	r-w6-tenure	RTDBTakeover.tla / RTDB.Writer	design	active
+verification/tla/RTDBTakeoverReceipts_control_slot.cfg	-	tla	keep	r-w6-tenure	RTDBTakeover.tla / RTDB.Writer	design	active
+verification/tla/RTDBTakeover_check.py	-	tla	keep	r-w6-tenure	RTDBTakeover.tla / RTDB.Writer	design	active
+verification/tla/RTDBTakeover_control_ack.cfg	-	tla	keep	r-w6-tenure	RTDBTakeover.tla / RTDB.Writer	design	active
+verification/tla/RTDBTakeover_control_age_only.cfg	-	tla	keep	r-w6-tenure	RTDBTakeover.tla / RTDB.Writer	design	active
+verification/tla/RTDBTakeover_control_catchup.cfg	-	tla	keep	r-w6-tenure	RTDBTakeover.tla / RTDB.Writer	design	active
+verification/tla/RTDBTakeover_control_drain.cfg	-	tla	keep	r-w6-tenure	RTDBTakeover.tla / RTDB.Writer	design	active
+verification/tla/RTDBTakeover_control_guard.cfg	-	tla	keep	r-w6-tenure	RTDBTakeover.tla / RTDB.Writer	design	active
+verification/tla/RTDBTakeover_control_install.cfg	-	tla	keep	r-w6-tenure	RTDBTakeover.tla / RTDB.Writer	design	active
+verification/tla/RTDBTakeover_control_response_time.cfg	-	tla	keep	r-w6-tenure	RTDBTakeover.tla / RTDB.Writer	design	active
+verification/tla/RTDBTakeover_control_restart.cfg	-	tla	keep	r-w6-tenure	RTDBTakeover.tla / RTDB.Writer	design	active
+verification/tla/RTDBTakeover_control_stale_follower.cfg	-	tla	keep	r-w6-tenure	RTDBTakeover.tla / RTDB.Writer	design	active
+verification/tla/RTDBTakeover_control_stale_read.cfg	-	tla	keep	r-w6-tenure	RTDBTakeover.tla / RTDB.Writer	design	active
+verification/tla/RTDBTakeover_control_stamp_carry.cfg	-	tla	keep	r-w6-tenure	RTDBTakeover.tla / RTDB.Writer	design	active
+verification/tla/RTDBTakeover_control_stamp_gate.cfg	-	tla	keep	r-w6-tenure	RTDBTakeover.tla / RTDB.Writer	design	active
+verification/tla/RTDBTakeover_kafka.cfg	-	tla	keep	r-w6-tenure	RTDBTakeover.tla / RTDB.Writer	design	active
+verification/tla/RTDBTakeover_kafka_progress.cfg	-	tla	keep	r-w6-tenure	RTDBTakeover.tla / RTDB.Writer	design	active
+verification/tla/RTDBTakeover_lease.cfg	-	tla	keep	r-w6-tenure	RTDBTakeover.tla / RTDB.Writer	design	active
+verification/tla/RTDBTakeover_progress.cfg	-	tla	keep	r-w6-tenure	RTDBTakeover.tla / RTDB.Writer	design	active
+verification/tla/RTDBTakeover_stamps.cfg	-	tla	keep	r-w6-tenure	RTDBTakeover.tla / RTDB.Writer	design	active
+verification/tla/RTDBTakeover_witness_hidden_commit.cfg	-	tla	keep	r-w6-tenure	RTDBTakeover.tla / RTDB.Writer	design	active
 verification/tla/ReadBack.cfg	-	tla	port	r-w2-fold	RTDB.Recovery / RTDB.Read.Ack	inferred	active
 verification/tla/ReadBack.tla	-	tla	port	r-w2-fold	RTDB.Recovery / RTDB.Read.Ack	inferred	active
 verification/tla/ReadCurrencyAnchor.cfg	-	tla	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
@@ -643,6 +799,10 @@ verification/tla/WriterClockLease.cfg	-	tla	retire	r-w6-tenure	RTDBTakeover.tla 
 verification/tla/WriterClockLease.tla	-	tla	retire	r-w6-tenure	RTDBTakeover.tla / RTDB.Serve.Lease	design	active
 verification/tla/WriterClockLease_control_fence_last_stamp.cfg	-	tla	retire	r-w6-tenure	RTDBTakeover.tla / RTDB.Serve.Lease	design	active
 verification/tla/WriterClockLease_witness.cfg	-	tla	retire	r-w6-tenure	RTDBTakeover.tla / RTDB.Serve.Lease	design	active
+verification/verus/activation/area.json	-	verus	keep	r-w6-tenure	RTDB.Activation	design	active
+verification/verus/activation/area.json	activation	verus	keep	r-w6-tenure	RTDB.Activation	design	active
+verification/verus/activation/proof.rs	-	verus	keep	r-w6-tenure	RTDB.Activation	design	active
+verification/verus/activation/proof.rs	activation	verus	keep	r-w6-tenure	RTDB.Activation	design	active
 verification/verus/catalog_cut/area.json	-	verus	merge	r-w2-fold	fold	design	retired
 verification/verus/catalog_cut/area.json	catalog_cut	verus	merge	r-w2-fold	fold	design	retired
 verification/verus/catalog_cut/laws.rs	-	verus	merge	r-w2-fold	fold	design	retired
@@ -673,6 +833,12 @@ verification/verus/checkpoint_discovery/laws.rs	-	verus	retire	r-w9-retire-docs	
 verification/verus/checkpoint_discovery/laws.rs	checkpoint_discovery	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
 verification/verus/checkpoint_discovery/proof.rs	-	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
 verification/verus/checkpoint_discovery/proof.rs	checkpoint_discovery	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
+verification/verus/codec/area.json	-	verus	keep	r-w2-fold	RTDB.Recovery.Image	design	active
+verification/verus/codec/area.json	codec	verus	keep	r-w2-fold	RTDB.Recovery.Image	design	active
+verification/verus/codec/laws.rs	-	verus	keep	r-w2-fold	RTDB.Recovery.Image	design	active
+verification/verus/codec/laws.rs	codec	verus	keep	r-w2-fold	RTDB.Recovery.Image	design	active
+verification/verus/codec/proof.rs	-	verus	keep	r-w2-fold	RTDB.Recovery.Image	design	active
+verification/verus/codec/proof.rs	codec	verus	keep	r-w2-fold	RTDB.Recovery.Image	design	active
 verification/verus/compaction_heap/area.json	-	verus	keep	r-w5-compaction	RTDB.Repr	design	active
 verification/verus/compaction_heap/area.json	compaction_heap	verus	keep	r-w5-compaction	RTDB.Repr	design	active
 verification/verus/compaction_heap/laws.rs	-	verus	keep	r-w5-compaction	RTDB.Repr	design	active
@@ -683,6 +849,14 @@ verification/verus/direct_archive_plan/area.json	-	verus	retire	r-w9-retire-docs
 verification/verus/direct_archive_plan/area.json	direct_archive_plan	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
 verification/verus/direct_archive_plan/proof.rs	-	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
 verification/verus/direct_archive_plan/proof.rs	direct_archive_plan	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
+verification/verus/envelope/area.json	-	verus	keep	r-w7-erase	RTDB.Erase.Envelope	design	active
+verification/verus/envelope/area.json	envelope	verus	keep	r-w7-erase	RTDB.Erase.Envelope	design	active
+verification/verus/envelope/proof.rs	-	verus	keep	r-w7-erase	RTDB.Erase.Envelope	design	active
+verification/verus/envelope/proof.rs	envelope	verus	keep	r-w7-erase	RTDB.Erase.Envelope	design	active
+verification/verus/erase_kernel/area.json	-	verus	keep	r-w7-erase	RTDB.Erase	design	active
+verification/verus/erase_kernel/area.json	erase_kernel	verus	keep	r-w7-erase	RTDB.Erase	design	active
+verification/verus/erase_kernel/proof.rs	-	verus	keep	r-w7-erase	RTDB.Erase	design	active
+verification/verus/erase_kernel/proof.rs	erase_kernel	verus	keep	r-w7-erase	RTDB.Erase	design	active
 verification/verus/fold/applied_watermark.rs	-	verus	keep	r-w2-fold	fold	design	active
 verification/verus/fold/applied_watermark.rs	fold	verus	keep	r-w2-fold	fold	design	active
 verification/verus/fold/area.json	-	verus	keep	r-w2-fold	fold	design	active
@@ -715,13 +889,18 @@ verification/verus/foreign_contracts/leaves.json	-	verus	keep	r-w0-infra	verific
 verification/verus/foreign_contracts/prost.md	-	verus	keep	r-w0-infra	verification/verus/foreign_contracts	design	active
 verification/verus/foreign_contracts/prost_replay.rs	-	verus	keep	r-w0-infra	verification/verus/foreign_contracts	design	active
 verification/verus/foreign_contracts/prost_replay.rs	replay_closure	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
+verification/verus/framing_decoders/README.md	-	verus	keep	r-w2-fold	RTDB.Recovery.Framing / RTDB.Log.Kafka	design	active
 verification/verus/framing_decoders/area.json	-	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
 verification/verus/framing_decoders/area.json	framing_decoders	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
+verification/verus/framing_decoders/bounds.rs	-	verus	keep	r-w2-fold	RTDB.Recovery.Framing / RTDB.Log.Kafka	design	active
+verification/verus/framing_decoders/bounds.rs	framing_decoders	verus	keep	r-w2-fold	RTDB.Recovery.Framing / RTDB.Log.Kafka	design	active
 verification/verus/framing_decoders/decoder_leaves.rs	-	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
 verification/verus/framing_decoders/decoder_leaves.rs	framing_decoders	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
 verification/verus/framing_decoders/decoder_leaves.rs	native_append_projection	verus	merge	r-w2-fold	framing_decoders	design	retired
 verification/verus/framing_decoders/laws.rs	-	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
 verification/verus/framing_decoders/laws.rs	framing_decoders	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
+verification/verus/framing_decoders/native_append.rs	-	verus	keep	r-w2-fold	RTDB.Recovery.Framing / RTDB.Log.Kafka	design	active
+verification/verus/framing_decoders/native_append.rs	framing_decoders	verus	keep	r-w2-fold	RTDB.Recovery.Framing / RTDB.Log.Kafka	design	active
 verification/verus/framing_decoders/proof.rs	-	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
 verification/verus/framing_decoders/proof.rs	framing_decoders	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
 verification/verus/guarded_append_sample/area.json	-	verus	merge	r-w6-tenure	writer_session / takeover_policy	design	active
@@ -737,6 +916,79 @@ verification/verus/hosted_checkpoint_replay/area.json	-	verus	merge	r-w2-fold	fo
 verification/verus/hosted_checkpoint_replay/area.json	hosted_checkpoint_replay	verus	merge	r-w2-fold	fold	design	retired
 verification/verus/hosted_checkpoint_replay/proof.rs	-	verus	merge	r-w2-fold	fold	design	retired
 verification/verus/hosted_checkpoint_replay/proof.rs	hosted_checkpoint_replay	verus	merge	r-w2-fold	fold	design	retired
+verification/verus/hosted_held_event_page/area.json	-	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_event_page	inferred	active
+verification/verus/hosted_held_event_page/area.json	hosted_held_event_page	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_event_page	inferred	active
+verification/verus/hosted_held_event_page/laws.rs	-	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_event_page	inferred	active
+verification/verus/hosted_held_event_page/laws.rs	hosted_held_event_page	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_event_page	inferred	active
+verification/verus/hosted_held_event_page/laws.rs	hosted_held_index_apply	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_index_apply	inferred	active
+verification/verus/hosted_held_event_page/laws.rs	hosted_held_visible_rows	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_visible_rows	inferred	active
+verification/verus/hosted_held_event_page/laws.rs	hosted_ordinary_checkpoint_prefix	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_checkpoint_prefix	inferred	active
+verification/verus/hosted_held_event_page/laws.rs	hosted_ordinary_multikey_replay	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_multikey_replay	inferred	active
+verification/verus/hosted_held_event_page/laws.rs	hosted_ordinary_replay_pages	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_replay_pages	inferred	active
+verification/verus/hosted_held_event_page/laws.rs	hosted_ordinary_replay_prefix	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_replay_prefix	inferred	active
+verification/verus/hosted_held_event_page/laws.rs	hosted_same_incarnation_writer_replacement	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_same_incarnation_writer_replacement	inferred	active
+verification/verus/hosted_held_event_page/proof.rs	-	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_event_page	inferred	active
+verification/verus/hosted_held_event_page/proof.rs	hosted_held_event_page	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_event_page	inferred	active
+verification/verus/hosted_held_index_apply/area.json	-	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_index_apply	inferred	active
+verification/verus/hosted_held_index_apply/area.json	hosted_held_index_apply	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_index_apply	inferred	active
+verification/verus/hosted_held_index_apply/laws.rs	-	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_index_apply	inferred	active
+verification/verus/hosted_held_index_apply/laws.rs	hosted_held_index_apply	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_index_apply	inferred	active
+verification/verus/hosted_held_index_apply/laws.rs	hosted_ordinary_checkpoint_prefix	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_checkpoint_prefix	inferred	active
+verification/verus/hosted_held_index_apply/laws.rs	hosted_ordinary_multikey_replay	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_multikey_replay	inferred	active
+verification/verus/hosted_held_index_apply/laws.rs	hosted_ordinary_replay_pages	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_replay_pages	inferred	active
+verification/verus/hosted_held_index_apply/laws.rs	hosted_ordinary_replay_prefix	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_replay_prefix	inferred	active
+verification/verus/hosted_held_index_apply/proof.rs	-	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_index_apply	inferred	active
+verification/verus/hosted_held_index_apply/proof.rs	hosted_held_index_apply	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_index_apply	inferred	active
+verification/verus/hosted_held_visible_rows/area.json	-	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_visible_rows	inferred	active
+verification/verus/hosted_held_visible_rows/area.json	hosted_held_visible_rows	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_visible_rows	inferred	active
+verification/verus/hosted_held_visible_rows/laws.rs	-	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_visible_rows	inferred	active
+verification/verus/hosted_held_visible_rows/laws.rs	hosted_held_index_apply	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_index_apply	inferred	active
+verification/verus/hosted_held_visible_rows/laws.rs	hosted_held_visible_rows	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_visible_rows	inferred	active
+verification/verus/hosted_held_visible_rows/laws.rs	hosted_ordinary_checkpoint_prefix	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_checkpoint_prefix	inferred	active
+verification/verus/hosted_held_visible_rows/laws.rs	hosted_ordinary_multikey_replay	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_multikey_replay	inferred	active
+verification/verus/hosted_held_visible_rows/laws.rs	hosted_ordinary_replay_pages	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_replay_pages	inferred	active
+verification/verus/hosted_held_visible_rows/laws.rs	hosted_ordinary_replay_prefix	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_replay_prefix	inferred	active
+verification/verus/hosted_held_visible_rows/laws.rs	hosted_same_incarnation_writer_replacement	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_same_incarnation_writer_replacement	inferred	active
+verification/verus/hosted_held_visible_rows/proof.rs	-	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_visible_rows	inferred	active
+verification/verus/hosted_held_visible_rows/proof.rs	hosted_held_visible_rows	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_visible_rows	inferred	active
+verification/verus/hosted_ordinary_checkpoint_prefix/area.json	-	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_checkpoint_prefix	inferred	active
+verification/verus/hosted_ordinary_checkpoint_prefix/area.json	hosted_ordinary_checkpoint_prefix	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_checkpoint_prefix	inferred	active
+verification/verus/hosted_ordinary_checkpoint_prefix/laws.rs	-	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_checkpoint_prefix	inferred	active
+verification/verus/hosted_ordinary_checkpoint_prefix/laws.rs	hosted_ordinary_checkpoint_prefix	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_checkpoint_prefix	inferred	active
+verification/verus/hosted_ordinary_checkpoint_prefix/proof.rs	-	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_checkpoint_prefix	inferred	active
+verification/verus/hosted_ordinary_checkpoint_prefix/proof.rs	hosted_ordinary_checkpoint_prefix	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_checkpoint_prefix	inferred	active
+verification/verus/hosted_ordinary_multikey_replay/area.json	-	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_multikey_replay	inferred	active
+verification/verus/hosted_ordinary_multikey_replay/area.json	hosted_ordinary_multikey_replay	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_multikey_replay	inferred	active
+verification/verus/hosted_ordinary_multikey_replay/laws.rs	-	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_multikey_replay	inferred	active
+verification/verus/hosted_ordinary_multikey_replay/laws.rs	hosted_ordinary_multikey_replay	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_multikey_replay	inferred	active
+verification/verus/hosted_ordinary_multikey_replay/laws.rs	hosted_ordinary_replay_pages	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_replay_pages	inferred	active
+verification/verus/hosted_ordinary_multikey_replay/proof.rs	-	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_multikey_replay	inferred	active
+verification/verus/hosted_ordinary_multikey_replay/proof.rs	hosted_ordinary_multikey_replay	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_multikey_replay	inferred	active
+verification/verus/hosted_ordinary_record_opening/area.json	-	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_record_opening	inferred	active
+verification/verus/hosted_ordinary_record_opening/area.json	hosted_ordinary_record_opening	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_record_opening	inferred	active
+verification/verus/hosted_ordinary_record_opening/laws.rs	-	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_record_opening	inferred	active
+verification/verus/hosted_ordinary_record_opening/laws.rs	hosted_ordinary_checkpoint_prefix	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_checkpoint_prefix	inferred	active
+verification/verus/hosted_ordinary_record_opening/laws.rs	hosted_ordinary_multikey_replay	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_multikey_replay	inferred	active
+verification/verus/hosted_ordinary_record_opening/laws.rs	hosted_ordinary_record_opening	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_record_opening	inferred	active
+verification/verus/hosted_ordinary_record_opening/laws.rs	hosted_ordinary_replay_pages	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_replay_pages	inferred	active
+verification/verus/hosted_ordinary_record_opening/laws.rs	hosted_ordinary_replay_prefix	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_replay_prefix	inferred	active
+verification/verus/hosted_ordinary_record_opening/proof.rs	-	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_record_opening	inferred	active
+verification/verus/hosted_ordinary_record_opening/proof.rs	hosted_ordinary_record_opening	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_record_opening	inferred	active
+verification/verus/hosted_ordinary_replay_pages/area.json	-	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_replay_pages	inferred	active
+verification/verus/hosted_ordinary_replay_pages/area.json	hosted_ordinary_replay_pages	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_replay_pages	inferred	active
+verification/verus/hosted_ordinary_replay_pages/laws.rs	-	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_replay_pages	inferred	active
+verification/verus/hosted_ordinary_replay_pages/laws.rs	hosted_ordinary_replay_pages	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_replay_pages	inferred	active
+verification/verus/hosted_ordinary_replay_pages/proof.rs	-	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_replay_pages	inferred	active
+verification/verus/hosted_ordinary_replay_pages/proof.rs	hosted_ordinary_replay_pages	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_replay_pages	inferred	active
+verification/verus/hosted_ordinary_replay_prefix/area.json	-	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_replay_prefix	inferred	active
+verification/verus/hosted_ordinary_replay_prefix/area.json	hosted_ordinary_replay_prefix	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_replay_prefix	inferred	active
+verification/verus/hosted_ordinary_replay_prefix/laws.rs	-	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_replay_prefix	inferred	active
+verification/verus/hosted_ordinary_replay_prefix/laws.rs	hosted_ordinary_checkpoint_prefix	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_checkpoint_prefix	inferred	active
+verification/verus/hosted_ordinary_replay_prefix/laws.rs	hosted_ordinary_multikey_replay	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_multikey_replay	inferred	active
+verification/verus/hosted_ordinary_replay_prefix/laws.rs	hosted_ordinary_replay_pages	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_replay_pages	inferred	active
+verification/verus/hosted_ordinary_replay_prefix/laws.rs	hosted_ordinary_replay_prefix	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_replay_prefix	inferred	active
+verification/verus/hosted_ordinary_replay_prefix/proof.rs	-	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_replay_prefix	inferred	active
+verification/verus/hosted_ordinary_replay_prefix/proof.rs	hosted_ordinary_replay_prefix	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_replay_prefix	inferred	active
 verification/verus/hosted_replay_custody/area.json	-	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
 verification/verus/hosted_replay_custody/area.json	hosted_replay_custody	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
 verification/verus/hosted_replay_custody/proof.rs	-	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
@@ -745,6 +997,14 @@ verification/verus/hosted_replay_driver/area.json	-	verus	merge	r-w2-fold	fold	d
 verification/verus/hosted_replay_driver/area.json	hosted_replay_driver	verus	merge	r-w2-fold	fold	design	retired
 verification/verus/hosted_replay_driver/proof.rs	-	verus	merge	r-w2-fold	fold	design	retired
 verification/verus/hosted_replay_driver/proof.rs	hosted_replay_driver	verus	merge	r-w2-fold	fold	design	retired
+verification/verus/hosted_same_incarnation_writer_replacement/area.json	-	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_same_incarnation_writer_replacement	inferred	active
+verification/verus/hosted_same_incarnation_writer_replacement/area.json	hosted_same_incarnation_writer_replacement	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_same_incarnation_writer_replacement	inferred	active
+verification/verus/hosted_same_incarnation_writer_replacement/laws.rs	-	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_same_incarnation_writer_replacement	inferred	active
+verification/verus/hosted_same_incarnation_writer_replacement/laws.rs	hosted_ordinary_multikey_replay	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_multikey_replay	inferred	active
+verification/verus/hosted_same_incarnation_writer_replacement/laws.rs	hosted_ordinary_replay_pages	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_replay_pages	inferred	active
+verification/verus/hosted_same_incarnation_writer_replacement/laws.rs	hosted_same_incarnation_writer_replacement	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_same_incarnation_writer_replacement	inferred	active
+verification/verus/hosted_same_incarnation_writer_replacement/proof.rs	-	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_same_incarnation_writer_replacement	inferred	active
+verification/verus/hosted_same_incarnation_writer_replacement/proof.rs	hosted_same_incarnation_writer_replacement	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_same_incarnation_writer_replacement	inferred	active
 verification/verus/hosted_store_read_clock/area.json	-	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
 verification/verus/hosted_store_read_clock/area.json	hosted_store_read_clock	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
 verification/verus/hosted_store_read_clock/proof.rs	-	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
@@ -773,6 +1033,10 @@ verification/verus/interval_intersection/laws.rs	-	verus	keep	r-w4-temporal	RTDB
 verification/verus/interval_intersection/laws.rs	interval_intersection	verus	keep	r-w4-temporal	RTDB.Core.History / RTDB.Core.Temporal	design	active
 verification/verus/interval_intersection/proof.rs	-	verus	keep	r-w4-temporal	RTDB.Core.History / RTDB.Core.Temporal	design	active
 verification/verus/interval_intersection/proof.rs	interval_intersection	verus	keep	r-w4-temporal	RTDB.Core.History / RTDB.Core.Temporal	design	active
+verification/verus/key_state/area.json	-	verus	keep	r-w7-erase	RTDB.Erase.Keys	design	active
+verification/verus/key_state/area.json	key_state	verus	keep	r-w7-erase	RTDB.Erase.Keys	design	active
+verification/verus/key_state/proof.rs	-	verus	keep	r-w7-erase	RTDB.Erase.Keys	design	active
+verification/verus/key_state/proof.rs	key_state	verus	keep	r-w7-erase	RTDB.Erase.Keys	design	active
 verification/verus/limit_bounds/area.json	-	verus	keep	r-w4-query	RTDB.Query	design	active
 verification/verus/limit_bounds/area.json	limit_bounds	verus	keep	r-w4-query	RTDB.Query	design	active
 verification/verus/limit_bounds/proof.rs	-	verus	keep	r-w4-query	RTDB.Query	design	active
@@ -856,6 +1120,8 @@ verification/verus/read_lease/proof.rs	-	verus	retire	r-w9-retire-docs	retire wi
 verification/verus/read_lease/proof.rs	read_lease	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
 verification/verus/readback_identity/area.json	-	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
 verification/verus/readback_identity/area.json	readback_identity	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
+verification/verus/readback_identity/projection.rs	-	verus	keep	r-w2-fold	RTDB.Read.Ack	design	active
+verification/verus/readback_identity/projection.rs	readback_identity	verus	keep	r-w2-fold	RTDB.Read.Ack	design	active
 verification/verus/readback_identity/proof.rs	-	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
 verification/verus/readback_identity/proof.rs	readback_identity	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
 verification/verus/receiver_clock/area.json	-	verus	merge	r-w6-tenure	writer_session / takeover_policy	design	active
@@ -864,6 +1130,14 @@ verification/verus/receiver_clock/laws.rs	-	verus	merge	r-w6-tenure	writer_sessi
 verification/verus/receiver_clock/laws.rs	receiver_clock	verus	merge	r-w6-tenure	writer_session / takeover_policy	design	active
 verification/verus/receiver_clock/proof.rs	-	verus	merge	r-w6-tenure	writer_session / takeover_policy	design	active
 verification/verus/receiver_clock/proof.rs	receiver_clock	verus	merge	r-w6-tenure	writer_session / takeover_policy	design	active
+verification/verus/reclaim_kernel/area.json	-	verus	keep	r-w3-reclaim	RTDB.Reclaim	design	active
+verification/verus/reclaim_kernel/area.json	reclaim_kernel	verus	keep	r-w3-reclaim	RTDB.Reclaim	design	active
+verification/verus/reclaim_kernel/laws.rs	-	verus	keep	r-w3-reclaim	RTDB.Reclaim	design	active
+verification/verus/reclaim_kernel/laws.rs	reclaim_kernel	verus	keep	r-w3-reclaim	RTDB.Reclaim	design	active
+verification/verus/reclaim_kernel/proof.rs	-	verus	keep	r-w3-reclaim	RTDB.Reclaim	design	active
+verification/verus/reclaim_kernel/proof.rs	reclaim_kernel	verus	keep	r-w3-reclaim	RTDB.Reclaim	design	active
+verification/verus/reclaim_kernel/provider_laws.rs	-	verus	keep	r-w3-reclaim	RTDB.Reclaim	design	active
+verification/verus/reclaim_kernel/provider_laws.rs	reclaim_kernel	verus	keep	r-w3-reclaim	RTDB.Reclaim	design	active
 verification/verus/recovered_writer_activation/README.md	-	verus	merge	r-w2-fold	fold	design	retired
 verification/verus/recovered_writer_activation/area.json	-	verus	merge	r-w2-fold	fold	design	retired
 verification/verus/recovered_writer_activation/area.json	recovered_writer_activation	verus	merge	r-w2-fold	fold	design	retired
@@ -919,6 +1193,8 @@ verification/verus/replayed_store_row/proof.rs	replayed_store_row	verus	move	r-w
 verification/verus/replica_admission/README.md	-	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
 verification/verus/replica_admission/area.json	-	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
 verification/verus/replica_admission/area.json	replica_admission	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
+verification/verus/replica_admission/kernel_laws.rs	-	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
+verification/verus/replica_admission/kernel_laws.rs	replica_admission	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
 verification/verus/replica_admission/laws.rs	-	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
 verification/verus/replica_admission/laws.rs	replica_admission	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
 verification/verus/replica_admission/proof.rs	-	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
@@ -935,6 +1211,8 @@ verification/verus/reset_retirement/proof.rs	-	verus	merge	r-w3-reclaim	reclaim_
 verification/verus/reset_retirement/proof.rs	reset_retirement	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
 verification/verus/retained_change_history/area.json	-	verus	rewrite	r-w2-fold	fold/src/changes.rs	design	active
 verification/verus/retained_change_history/area.json	retained_change_history	verus	rewrite	r-w2-fold	fold/src/changes.rs	design	active
+verification/verus/retained_change_history/kernel_laws.rs	-	verus	keep	r-w2-fold	fold/src/changes.rs	design	active
+verification/verus/retained_change_history/kernel_laws.rs	retained_change_history	verus	keep	r-w2-fold	fold/src/changes.rs	design	active
 verification/verus/retained_change_history/proof.rs	-	verus	rewrite	r-w2-fold	fold/src/changes.rs	design	active
 verification/verus/retained_change_history/proof.rs	retained_change_history	verus	rewrite	r-w2-fold	fold/src/changes.rs	design	active
 verification/verus/retained_control_position/area.json	-	verus	move	r-w9-retire-docs	hosted platform	design	active
@@ -1044,6 +1322,18 @@ verification/verus/system_time/laws.rs	-	verus	keep	r-w4-temporal	RTDB.Core.Hist
 verification/verus/system_time/laws.rs	system_time	verus	keep	r-w4-temporal	RTDB.Core.History / RTDB.Core.Temporal	design	active
 verification/verus/system_time/proof.rs	-	verus	keep	r-w4-temporal	RTDB.Core.History / RTDB.Core.Temporal	design	active
 verification/verus/system_time/proof.rs	system_time	verus	keep	r-w4-temporal	RTDB.Core.History / RTDB.Core.Temporal	design	active
+verification/verus/takeover_policy/area.json	-	verus	keep	r-w6-tenure	RTDB.Writer / RTDB.Serve	design	active
+verification/verus/takeover_policy/area.json	takeover_policy	verus	keep	r-w6-tenure	RTDB.Writer / RTDB.Serve	design	active
+verification/verus/takeover_policy/proof.rs	-	verus	keep	r-w6-tenure	RTDB.Writer / RTDB.Serve	design	active
+verification/verus/takeover_policy/proof.rs	takeover_policy	verus	keep	r-w6-tenure	RTDB.Writer / RTDB.Serve	design	active
+verification/verus/temporal/area.json	-	verus	keep	r-w4-temporal	RTDB.Core.Temporal / RTDB.Repr.Temporal	design	active
+verification/verus/temporal/area.json	temporal	verus	keep	r-w4-temporal	RTDB.Core.Temporal / RTDB.Repr.Temporal	design	active
+verification/verus/temporal/laws.rs	-	verus	keep	r-w4-temporal	RTDB.Core.Temporal / RTDB.Repr.Temporal	design	active
+verification/verus/temporal/laws.rs	temporal	verus	keep	r-w4-temporal	RTDB.Core.Temporal / RTDB.Repr.Temporal	design	active
+verification/verus/temporal/link_projection.rs	-	verus	keep	r-w4-temporal	RTDB.Core.Temporal / RTDB.Repr.Temporal	design	active
+verification/verus/temporal/link_projection.rs	temporal	verus	keep	r-w4-temporal	RTDB.Core.Temporal / RTDB.Repr.Temporal	design	active
+verification/verus/temporal/proof.rs	-	verus	keep	r-w4-temporal	RTDB.Core.Temporal / RTDB.Repr.Temporal	design	active
+verification/verus/temporal/proof.rs	temporal	verus	keep	r-w4-temporal	RTDB.Core.Temporal / RTDB.Repr.Temporal	design	active
 verification/verus/temporal_admission/area.json	-	verus	merge	r-w4-temporal	temporal	design	active
 verification/verus/temporal_admission/area.json	temporal_admission	verus	merge	r-w4-temporal	temporal	design	active
 verification/verus/temporal_admission/laws.rs	-	verus	merge	r-w4-temporal	temporal	design	active
@@ -1079,3 +1369,7 @@ verification/verus/trie_retirement_intent/laws.rs	-	verus	merge	r-w3-reclaim	rec
 verification/verus/trie_retirement_intent/laws.rs	trie_retirement_intent	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
 verification/verus/trie_retirement_intent/proof.rs	-	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
 verification/verus/trie_retirement_intent/proof.rs	trie_retirement_intent	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
+verification/verus/writer_session/area.json	-	verus	keep	r-w6-tenure	RTDB.Writer.Session	design	active
+verification/verus/writer_session/area.json	writer_session	verus	keep	r-w6-tenure	RTDB.Writer.Session	design	active
+verification/verus/writer_session/proof.rs	-	verus	keep	r-w6-tenure	RTDB.Writer.Session	design	active
+verification/verus/writer_session/proof.rs	writer_session	verus	keep	r-w6-tenure	RTDB.Writer.Session	design	active
