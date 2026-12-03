@@ -1,0 +1,16 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/replication/src/driver/db_op.rs"
+      ],
+      "require": {
+        "the staged batch applies attach and detach before returning the new catalog": "(?s)fn stage_batch\\b.*?Op::Attach \\{ \\.\\. \\} \\| Op::Detach \\{ \\.\\. \\}.*?get_or_insert_with\\(\\|\\| self\\.clone\\(\\)\\)\\.apply\\(operation\\)\\?.*?Ok\\(next\\)",
+        "an attachment allocates a previously unused incarnation": "(?s)Op::Attach \\{\\s*name,\\s*incarnation,\\s*log,.*?Entry::Vacant\\(allocated\\) = self\\.allocated\\.entry\\(\\*incarnation\\)"
+      },
+      "forbid": {
+        "forgetting a detached incarnation": "\\b(?:self\\.)?allocated\\.(?:clear|remove|retain)\\("
+      }
+    }
+  ]
+}

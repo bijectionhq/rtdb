@@ -1,0 +1,34 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/replication/src/driver/replay_frame.rs"
+      ],
+      "require": {
+        "raw cursor and term fence precede effect projection": "(?s)fn stage\\b.*?cursor\\.decide_claim\\(identity\\).*?cursor\\.decide_raw_position\\(.*?next_fence\\.admit\\(term_record\\)\\?.*?cursor\\.decide\\(identity\\).*?project_entry\\(frame, project\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/replication/src/driver/kafka_fold.rs"
+      ],
+      "require": {
+        "read-back confirmation uses the fold acknowledgement predicate": "(?s)fn confirm\\b.*?may_acknowledge\\(",
+        "decoded and staged delivery reaches the history step": "(?s)fn apply\\b.*?KafkaReplayFrame::decode\\(delivery\\).*?\\.stage\\(self\\.history\\.cursor\\(\\), &self\\.fence, project\\).*?history::step\\(self\\.history, &delivery\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/replication/src/driver/recovery.rs"
+      ],
+      "require": {
+        "opened image uses a certified replay cursor": "\\binstall::replay_cursor\\(",
+        "suffix advances the certified cursor": "\\.advance\\(&delivery\\)",
+        "restore installs the verified cut": "(?s)fn install\\b.*?install::verify_cut\\(.*?install::install\\(verified\\).*?KafkaFold::restore\\(installed, anchor, self\\.external_resumes\\)"
+      },
+      "forbid": {
+        "shell arithmetic on a recovery cut": "\\b(?:through|cut)(?:\\.0)?\\s*(?:\\+|-(?!>))"
+      }
+    }
+  ]
+}
