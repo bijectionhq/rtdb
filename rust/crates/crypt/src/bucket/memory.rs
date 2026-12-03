@@ -1,5 +1,6 @@
 //! Deterministic in-memory key media for the simulator, development and tests.
 
+use crate::service::Qualification;
 use std::{collections::BTreeMap, sync::Arc};
 
 use async_trait::async_trait;
@@ -67,6 +68,8 @@ impl KeyBucket for MemoryBucket {
     }
 }
 
+const MEMORY_KMS: &[u8] = b"rtdb/memory-kms/v1\0";
+
 /// One region's replica of a multi-Region domain key. Replicas made by
 /// `pair` share key material, as KMS multi-Region keys do.
 pub struct MemoryDomainKey {
@@ -100,8 +103,9 @@ impl MemoryDomainKey {
     }
 }
 
-fn bind(context: &EncryptionContext) -> Vec<u8> {
-    let mut bytes = b"rtdb/memory-kms/v1\0".to_vec();
+/// The AEAD associated data for a KMS-style encryption context under `label`.
+pub(super) fn bind(label: &[u8], context: &EncryptionContext) -> Vec<u8> {
+    let mut bytes = label.to_vec();
     for (key, value) in context {
         bytes.extend_from_slice(key.as_bytes());
         bytes.push(0);
@@ -118,7 +122,7 @@ impl DomainKey for MemoryDomainKey {
     }
 
     async fn encrypt(&self, plaintext: &[u8], context: &EncryptionContext) -> Result<Vec<u8>> {
-        aead::seal(&self.material, &bind(context), plaintext)
+        aead::seal(&self.material, &bind(MEMORY_KMS, context), plaintext)
     }
 
     async fn decrypt(
@@ -126,7 +130,7 @@ impl DomainKey for MemoryDomainKey {
         ciphertext: &[u8],
         context: &EncryptionContext,
     ) -> Result<Zeroizing<Vec<u8>>> {
-        aead::open(&self.material, &bind(context), ciphertext)
+        aead::open(&self.material, &bind(MEMORY_KMS, context), ciphertext)
     }
 }
 
@@ -138,7 +142,8 @@ impl BucketKeyService {
         const REPLICA: &str = "memory-replica";
         let (primary_key, replica_key) =
             MemoryDomainKey::pair(format!("memory/{domain}"), PRIMARY, REPLICA)?;
-        Self::open(
+        // Keys vanish with the process: nothing is durable, irreversible or replicated.
+        Self::open_with_ceiling(
             domain,
             Medium {
                 bucket: Arc::new(MemoryBucket::new(PRIMARY)),
@@ -148,6 +153,7 @@ impl BucketKeyService {
                 bucket: Arc::new(MemoryBucket::new(REPLICA)),
                 key: Arc::new(replica_key),
             },
+            Qualification { durable: false, irreversible_destroy: false, replica_in_step: false },
         )
         .await
     }

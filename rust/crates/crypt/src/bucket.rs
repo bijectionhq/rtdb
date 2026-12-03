@@ -40,8 +40,10 @@ use crate::{
 
 #[cfg(feature = "aws")]
 pub mod aws;
+mod file;
 mod memory;
 
+pub use file::{FileBucket, FileDomainKey};
 pub use memory::{MemoryBucket, MemoryDomainKey};
 
 const LIVE: &[u8] = b"rtdb/key/v1\0";
@@ -176,7 +178,9 @@ pub struct BucketKeyService {
     domain: StorageDomain,
     primary: Medium,
     replica: Medium,
-    qualification: Mutex<Qualification>,
+    /// What these media can guarantee while they show no drift.
+    ceiling: Qualification,
+    drifted: Mutex<bool>,
     masters: Mutex<BTreeMap<ServiceGeneration, DataKey>>,
 }
 
@@ -184,11 +188,31 @@ impl BucketKeyService {
     /// Reads both media and refuses to open on drift. In the recovery region
     /// the caller passes the recovery bucket as `primary`.
     pub async fn open(domain: StorageDomain, primary: Medium, replica: Medium) -> Result<Self> {
+        Self::open_with_ceiling(
+            domain,
+            primary,
+            replica,
+            Qualification {
+                durable: true,
+                irreversible_destroy: true,
+                replica_in_step: true,
+            },
+        )
+        .await
+    }
+
+    async fn open_with_ceiling(
+        domain: StorageDomain,
+        primary: Medium,
+        replica: Medium,
+        ceiling: Qualification,
+    ) -> Result<Self> {
         let service = Self {
             domain,
             primary,
             replica,
-            qualification: Mutex::new(Qualification::DRIFTED),
+            ceiling,
+            drifted: Mutex::new(true),
             masters: Mutex::new(BTreeMap::new()),
         };
         service.requalify().await?;
@@ -203,16 +227,8 @@ impl BucketKeyService {
     /// destroying until a later check passes, and the drift is returned.
     pub async fn requalify(&self) -> Result<Qualification> {
         let checked = self.check().await;
-        let qualification = match &checked {
-            Ok(()) => Qualification {
-                durable: true,
-                irreversible_destroy: true,
-                replica_in_step: true,
-            },
-            Err(_) => Qualification::DRIFTED,
-        };
-        *self.qualification.lock() = qualification;
-        checked.map(|()| qualification)
+        *self.drifted.lock() = checked.is_err();
+        checked.map(|()| self.ceiling)
     }
 
     async fn check(&self) -> Result<()> {
@@ -259,7 +275,7 @@ impl BucketKeyService {
     }
 
     fn require_qualified(&self) -> Result<()> {
-        if *self.qualification.lock() == Qualification::DRIFTED {
+        if *self.drifted.lock() {
             return Err(Anomaly::incorrect(
                 "rtdb.crypt/key-media-drift",
                 "The key buckets or domain key drifted; creation and destruction are refused",
@@ -348,7 +364,11 @@ impl BucketKeyService {
 #[async_trait]
 impl KeyService for BucketKeyService {
     fn qualification(&self) -> Qualification {
-        *self.qualification.lock()
+        if *self.drifted.lock() {
+            Qualification::DRIFTED
+        } else {
+            self.ceiling
+        }
     }
 
     fn max_wrapped_key_bytes(&self) -> Option<usize> {
