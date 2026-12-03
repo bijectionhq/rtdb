@@ -176,7 +176,7 @@
     }
   },
   "label_projection": {
-    "rust/crates/index/src/branches/visibility.rs": {
+    "rust/crates/index/src/visibility.rs": {
       "project": "RTDB.Read.Visibility.project"
     }
   },

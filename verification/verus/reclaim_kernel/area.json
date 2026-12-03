@@ -15,10 +15,6 @@
     "--verify-module",
     "provider_laws",
     "--verify-module",
-    "catalog_retention",
-    "--verify-module",
-    "catalog_retention_laws",
-    "--verify-module",
     "reset_retirement",
     "--verify-module",
     "reset_retirement_laws",
@@ -65,10 +61,6 @@
     "proof::provider_laws::an_empty_version_refuses": "verification/verus/reclaim_kernel/provider_laws.rs",
     "proof::provider_laws::a_null_version_refuses": "verification/verus/reclaim_kernel/provider_laws.rs",
     "proof::provider_laws::other_nonempty_versions_are_accepted": "verification/verus/reclaim_kernel/provider_laws.rs",
-    "proof::catalog_retention::block_is_eligible": "rust/crates/maintenance/src/retention.rs",
-    "proof::catalog_retention::all_held_members_scheduled": "rust/crates/maintenance/src/retention.rs",
-    "proof::catalog_retention_laws::latest_block_stays": "verification/verus/reclaim_kernel/catalog_retention_laws.rs",
-    "proof::catalog_retention_laws::a_retained_sibling_keeps_the_group": "verification/verus/reclaim_kernel/catalog_retention_laws.rs",
     "proof::reset_retirement::reset_allows_retirement": "rust/crates/format/src/reset_retirement_step.rs",
     "proof::reset_retirement_laws::a_checkpoint_from_the_pre_reset_epoch_cannot_authorize_release": "verification/verus/reclaim_kernel/reset_retirement_laws.rs",
     "proof::reset_retirement_laws::a_block_before_the_planned_reset_cannot_authorize_release": "verification/verus/reclaim_kernel/reset_retirement_laws.rs",
@@ -348,84 +340,6 @@
           "file": "rust/crates/reclaim/src/decision.rs",
           "function": "recovery_suffix",
           "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "catalog_reclamation_collect_latest": {
-      "defect": "A zero-retention setting allows selection of the latest block.",
-      "mutate": [
-        {
-          "file": "rust/crates/maintenance/src/retention.rs",
-          "find": "block != latest && ",
-          "replace": ""
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/maintenance/src/retention.rs",
-          "function": "block_is_eligible",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "catalog_reclamation_collect_latest_with_weakened_contract": {
-      "defect": "The implementation and its contract agree that zero retention permits selection of the latest block.",
-      "mutate": [
-        {
-          "file": "rust/crates/maintenance/src/retention.rs",
-          "find": "block != latest && ",
-          "replace": ""
-        },
-        {
-          "file": "rust/crates/maintenance/src/retention.rs",
-          "find": "block < latest && ",
-          "replace": ""
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/reclaim_kernel/catalog_retention_laws.rs",
-          "function": "latest_block_stays",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "catalog_reclamation_ignore_last_bucket": {
-      "defect": "The fourth held member is ignored when deciding whether the shared artefact can be collected.",
-      "mutate": [
-        {
-          "file": "rust/crates/maintenance/src/retention.rs",
-          "find": "\n        && members[3] != Some(false)",
-          "replace": ""
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/maintenance/src/retention.rs",
-          "function": "all_held_members_scheduled",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "catalog_reclamation_ignore_last_bucket_with_weakened_contract": {
-      "defect": "The implementation and its contract both ignore the fourth held member.",
-      "mutate": [
-        {
-          "file": "rust/crates/maintenance/src/retention.rs",
-          "find": "\n        && members[3] != Some(false)",
-          "replace": ""
-        },
-        {
-          "file": "rust/crates/maintenance/src/retention.rs",
-          "find": "0 <= i < 4",
-          "replace": "0 <= i < 3"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/reclaim_kernel/catalog_retention_laws.rs",
-          "function": "a_retained_sibling_keeps_the_group",
-          "category": "assertion failed"
         }
       ]
     },

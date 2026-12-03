@@ -9,10 +9,6 @@ mod provider_version;
 mod laws;
 mod provider_laws;
 
-#[path = "../../../rust/crates/maintenance/src/retention.rs"]
-mod catalog_retention;
-mod catalog_retention_laws;
-
 #[path = "../../../rust/crates/format/src/reset_retirement_step.rs"]
 mod reset_retirement;
 mod reset_retirement_laws;
