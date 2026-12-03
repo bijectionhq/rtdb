@@ -413,8 +413,18 @@ impl Lifecycle {
     async fn restore_in_place(
         &self, name: &str, inc: Incarnation, holding: &dyn Holding, as_of: i64, keep_undone: bool,
     ) -> Result<Outcome> {
+        // Refused until the kept fork can be bound to a name (post-M4, under
+        // the feature freeze): an unnamed kept fork has no detach or dispose
+        // item and would leak its bytes.
+        if keep_undone {
+            return Err(Anomaly::new(
+                AnomalyCategory::Incorrect,
+                "rtdb.multi/keep-undone-unsupported",
+                format!("{name}: keep_undone is not available yet; fork the database first, then restore"),
+            ));
+        }
         let restored = holding.restore_to(as_of, keep_undone).await?;
-        // TODO(keep_as): bind `restored.kept` to a name of the caller's
+        // TODO(keep_as, post-M4): bind `restored.kept` to a name of the caller's
         // choice through the create path: `Creating{kept, basis}` at this
         // name's depth plus one, then `Finish::Bind` once its log is open.
         // That needs the kept fork's basis `{parent: inc, at, root, cap}` in
