@@ -99,6 +99,7 @@ impl DomainStorage {
     /// `inc` reached, and published files, leave through `collect` once unreachable for the grace period.
     pub async fn dispose(&self, inc: Uuid, _log: Option<LogHandle>) -> Result<()> {
         let store = self.store.as_ref();
+        store.put(&tombstone(inc)?, bytes::Bytes::new()).await?;
         unregister_roots(store, inc).await?;
         ForkMarker::remove(store, inc).await?;
         let remaining = self.walk().await?;
@@ -128,5 +129,17 @@ impl DomainStorage {
                 }
             }
         }
+    }
+}
+
+fn tombstone(inc: Uuid) -> Result<ObjectKey> {
+    Ok(ObjectKey::new(format!("disposed/{}", inc.simple()))?)
+}
+
+pub(crate) async fn disposed(store: &dyn ObjectStore, inc: Uuid) -> Result<bool> {
+    match store.get_fresh(&tombstone(inc)?).await {
+        Ok(_) => Ok(true),
+        Err(rtdb_storage::Error::MissingObject(_)) => Ok(false),
+        Err(error) => Err(error.into()),
     }
 }

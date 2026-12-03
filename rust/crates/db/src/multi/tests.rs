@@ -297,6 +297,28 @@ async fn a_disposed_parent_keeps_what_a_live_child_pins_until_the_child_goes_and
 }
 
 #[tokio::test]
+async fn a_disposed_child_cannot_be_forked_and_a_late_marker_does_not_pin_the_parent() {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, &log, 1).await;
+    parent.transact(&put(1, 1, "shared")).await.unwrap();
+    let (at, root) = parent.retained_root(None).await.unwrap();
+    cell.storage.dispose(CHILD, None).await.unwrap();
+    assert_eq!(parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap_err().code, "rtdb/fork-child-disposed");
+
+    // The other order: a fork that passed its check lands its marker after the child's disposal.
+    let marker = super::fork::ForkMarker { parent: DATABASE, pin: crate::replay::ForkPin { at, root } };
+    marker.write(cell.store.as_ref(), CHILD).await.unwrap();
+    cell.storage.dispose(DATABASE, None).await.unwrap();
+    cell.storage.collect().await.unwrap();
+    cell.at(10 + 60_000_000);
+    cell.storage.collect().await.unwrap();
+    assert!(super::fork::ForkMarker::read(cell.store.as_ref(), CHILD).await.unwrap().is_none());
+    let pages = cell.store.list(Some(&rtdb_store::ObjectKey::new("catalog").unwrap())).await.unwrap();
+    assert!(pages.is_empty(), "collection reclaims the root the late marker pinned");
+}
+
+#[tokio::test]
 async fn collection_deletes_an_unreachable_file_only_after_the_grace_period() {
     let cell = Cell::new();
     let stray = rtdb_store::ObjectKey::new(format!("~objects/{}/0000", Uuid::new_v4().simple())).unwrap();

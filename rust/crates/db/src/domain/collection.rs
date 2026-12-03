@@ -136,7 +136,12 @@ impl DomainStorage {
                 roots.extend(decode_roots(&bytes)?.1.into_iter().map(|(through, digest)| root_ref(inc, through, digest)));
             }
         }
-        for (_, marker) in ForkMarker::all(&self.store).await? {
+        for (child, marker) in ForkMarker::all(&self.store).await? {
+            // A fork that raced the child's disposal leaves a marker nothing will remove.
+            if super::disposed(store, child).await? {
+                ForkMarker::remove(store, child).await?;
+                continue;
+            }
             roots.push(root_ref(marker.parent, marker.pin.at, marker.pin.root));
         }
         Ok(roots)

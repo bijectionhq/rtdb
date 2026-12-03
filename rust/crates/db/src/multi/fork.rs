@@ -95,6 +95,9 @@ impl MultiDatabase {
         Box::pin(async move {
             self.refresh().await?;
             let tenure = self.authority()?;
+            if crate::domain::disposed(self.store.as_ref(), child.0).await? {
+                return Err(Anomaly::incorrect("rtdb/fork-child-disposed", "The fork child has been disposed"));
+            }
             if let Some(pin) = self.state().forks.get(&child.0).copied() {
                 return if pin.at == at { Ok((pin.at, pin.root)) } else { Err(fork_conflict()) };
             }
