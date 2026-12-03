@@ -24,10 +24,13 @@ locals {
   multi_cache       = "/var/lib/rtdb/cache"
   multi_flight      = try(local.multi_config.ingress.flight, false)
   multi_table       = try("dynamodb:${local.multi_config.table.name}", null)
-  multi_role_name   = { for role in local.multi_roles : role => "rtdb.${local.multi_config.cell}.${local.multi_config.pool}.${role}" }
-  multi_domain      = try(local.multi_config.storage.domain, null)
-  multi_domains     = try(distinct(concat([local.multi_domain], local.multi_config.reconcile_domains)), [])
-  multi_data_root   = try(local.multi_config.storage.prefix == null || local.multi_config.storage.prefix == "" ? "data/${local.multi_domain}" : "${trimsuffix(local.multi_config.storage.prefix, "/")}/data/${local.multi_domain}", null)
+  # Pool roles are `rtdb.<cell>.<pool>.<role>`; the cell-wide roles are `rtdb.<cell>.<role>` (identity issuance.rs).
+  multi_role_name = { for role in local.multi_roles : role => (
+    contains(["ingress", "reconcile"], role) ? "rtdb.${local.multi_config.cell}.${role}" : "rtdb.${local.multi_config.cell}.${local.multi_config.pool}.${role}"
+  ) }
+  multi_domain    = try(local.multi_config.storage.domain, null)
+  multi_domains   = try(distinct(concat([local.multi_domain], local.multi_config.reconcile_domains)), [])
+  multi_data_root = try(local.multi_config.storage.prefix == null || local.multi_config.storage.prefix == "" ? "data/${local.multi_domain}" : "${trimsuffix(local.multi_config.storage.prefix, "/")}/data/${local.multi_domain}", null)
   multi_trust = !local.multi_services ? null : (
     local.multi_config.identity.ca_trust_pem != null ? local.multi_config.identity.ca_trust_pem : join("\n", compact([
       data.aws_acmpca_certificate_authority.multi_cell[0].certificate,

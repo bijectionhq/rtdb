@@ -72,7 +72,10 @@ pub fn nonce(incarnation: &[u8; 32]) -> u128 {
     u128::from_be_bytes(bytes)
 }
 
-/// Converts an identity-lane scope into the contract's scope.
+/// Converts an identity-lane scope into the contract's scope. A cell-wide
+/// certificate's scope keeps the reserved pool `*` (`rtdb_identity::CELL_WIDE`),
+/// which keepers accept as a pool name and which no writer scope ever names:
+/// only pool nodes create logs.
 pub fn scope(scope: &rtdb_identity::Scope) -> io::Result<Scope> {
     let invalid = || io::Error::new(io::ErrorKind::InvalidInput, "invalid cell or pool name");
     Ok(Scope {

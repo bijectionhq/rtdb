@@ -2,8 +2,8 @@
 //! standby, and the drain successor. Nothing here decides authority; every output is a hint the keepers check.
 
 use rtdb_directory::{Domain, FormatVersion, MemberItem, MemberRole, Millis, NodeId, Pool, Read, RouteItem, Table};
-use rtdb_identity::Role;
-use rtdb_types::Result;
+use rtdb_identity::{Role, Scope};
+use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
 use crate::peer::{Inc, NodeRef};
 
@@ -22,6 +22,14 @@ pub fn member_role(role: Role) -> MemberRole {
         Role::Worker => MemberRole::Worker,
         _ => MemberRole::Node,
     }
+}
+
+/// The pool a pool role's certificate names. A cell-wide certificate (`ingress`, `reconcile`, `steward`) names no
+/// pool, so a process that advertises a member item refuses to run under one.
+pub fn own_pool(scope: &Scope) -> Result<Pool> {
+    scope.pool().map(Pool::new).ok_or_else(|| {
+        Anomaly::new(AnomalyCategory::Forbidden, "rtdb.multi/cell-wide-certificate", "This process needs a pool certificate, not a cell-wide one")
+    })
 }
 
 /// Every node member item of `pool`, expired or not. Worker members are never activation, ingress, disposal or

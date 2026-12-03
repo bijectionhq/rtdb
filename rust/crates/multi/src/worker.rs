@@ -10,7 +10,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use rtdb_directory::{Domain, MemberItem, MemberState, NodeId, Pool, Table};
+use rtdb_directory::{Domain, MemberItem, MemberState, NodeId, Table};
 use rtdb_identity::NodeIdentity;
 use rtdb_types::Result;
 use tokio::net::TcpListener;
@@ -40,7 +40,7 @@ pub struct WorkerSettings {
 /// Runs a worker until cancelled, then withdraws its member item.
 pub async fn run_worker(settings: WorkerSettings, cancellation: CancellationToken) -> Result<()> {
     let WorkerSettings { identity, table, jobs, listener, addr, zone, formats, member_ttl } = settings;
-    let pool = Pool::new(identity.scope().pool);
+    let pool = crate::candidates::own_pool(&identity.scope())?;
     let node = NodeId::new(identity.node().to_string());
     let domain = jobs.domain();
     let role = crate::candidates::member_role(identity.role());

@@ -1,5 +1,6 @@
 # One task role per Multi service (OD-SP14, OD-SP10's split by privilege). The role name is the identity input:
-# the issuance function maps `rtdb.<cell>.<pool>.<role>` to the certificate's `{cell, pool, role}` (P6).
+# the issuance function maps `rtdb.<cell>.<pool>.<role>` (node, worker) and `rtdb.<cell>.<role>` (ingress,
+# reconcile: cell-wide, certificate pool `*`) to the certificate's `{cell, pool, role}` (P6).
 #
 # Storage (data bucket, key buckets, domain KMS key and replica) is storage.tf's; the table is an input.
 #

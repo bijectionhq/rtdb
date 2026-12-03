@@ -238,7 +238,7 @@ impl Ingress {
             };
             let Ok((answer, stream, peer)) = self.dialer.request(&addr, &request).await else { continue };
             // The certificate, not the address, says who answered.
-            if peer.node.to_string() != step.node.node || peer.role != Role::Node || peer.scope.pool != pool.as_str() { continue; }
+            if peer.node.to_string() != step.node.node || peer.role != Role::Node || peer.scope.pool() != Some(pool.as_str()) { continue; }
             let Answer::Verdict(verdict) = answer else { continue };
             match verdict {
                 Verdict::Accept { epoch } => return Ok(Walked::Spliced(Box::new(stream), epoch)),

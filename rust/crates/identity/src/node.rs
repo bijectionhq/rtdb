@@ -40,7 +40,9 @@ pub fn admit_any() -> Admit {
     Arc::new(|_| true)
 }
 
-/// Accepts peers of one cell.
+/// Accepts peers of one cell, pool and cell-wide roles alike. No admit
+/// function grants by pool: a cell-wide peer names [`crate::CELL_WIDE`],
+/// which is no pool, so callers that need a pool compare `Scope::pool()`.
 pub fn admit_cell(cell: impl Into<String>) -> Admit {
     let cell = cell.into();
     Arc::new(move |peer| peer.scope.cell == cell)

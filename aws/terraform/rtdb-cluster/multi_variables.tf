@@ -4,8 +4,9 @@ variable "multi" {
     reconcile services, each with its own task role. Null deploys none of them. Requires `mode = "multi"` and the
     `rtdb-multi` image, built with the `aws` and `dynamodb` features.
 
-    - `cell`, `pool`: the scope. Task roles are named `rtdb.<cell>.<pool>.<role>`, which the issuance function maps to
-      the certificate's `{cell, pool, role}` (P6, OD-SP13).
+    - `cell`, `pool`: the scope. The node and worker task roles are named `rtdb.<cell>.<pool>.<role>`; ingress and
+      reconcile serve the whole cell and are named `rtdb.<cell>.<role>`. The issuance function maps the name to the
+      certificate's `{cell, pool, role}`, with the reserved pool `*` for a cell-wide role (P6, OD-SP13).
     - `journal_id`, `limits`: the cell's Logkeeper journal (hex) and cell limits.
     - `identity`: the cell's issuance function URL and ARN, and the cell's AWS Private CA, whose certificate and
       chain become every process's `--trust`. This module creates neither.
@@ -105,10 +106,10 @@ variable "multi" {
     condition = var.multi == null || try(
       can(regex("^[a-z0-9-]{1,63}$", var.multi.cell)) &&
       can(regex("^[a-z0-9-]{1,63}$", var.multi.pool)) &&
-      length("rtdb.${var.multi.cell}.${var.multi.pool}.reconcile") <= 64,
+      length("rtdb.${var.multi.cell}.${var.multi.pool}.worker") <= 64,
       false
     )
-    error_message = "Name the cell and pool with lowercase letters, digits or hyphens, short enough that rtdb.<cell>.<pool>.reconcile fits an IAM role name (64 characters)."
+    error_message = "Name the cell and pool with lowercase letters, digits or hyphens, short enough that rtdb.<cell>.<pool>.worker fits an IAM role name (64 characters)."
   }
 
   validation {

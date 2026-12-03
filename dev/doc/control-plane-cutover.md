@@ -104,6 +104,19 @@ This pass adopts the storage names rtdb-3c landed on `main` (holder lane `8c45bf
   The ledger-cipher parameter it briefly took is gone: storage seals the key ledgers under a domain data key it derives from the domain's `KeyService` (`3b8e647e12`), so the control plane passes no cipher.
   The `--domain` flag stays until the configuration carries the domain everywhere; `reconcile --domains` stays, because one reconciler serves several domains.
 
+### Cell-scoped roles
+
+`ingress`, `reconcile` and `steward` serve the whole cell, so their task roles and certificates name no pool:
+
+- **Task role names.** A pool role (`node`, `worker`) is `rtdb.<cell>.<pool>.<role>`; a cell-wide role (`ingress`, `reconcile`, `steward`) is `rtdb.<cell>.<role>`.
+  `Issuance::subject` takes both shapes and refuses a name of the wrong shape for its role (a three-part `node`, a four-part `ingress`).
+- **Certificates.** A cell-wide certificate still carries all four URI SANs, with the reserved pool `urn:logkeeper:pool:*` (`rtdb_identity::CELL_WIDE`).
+  The pool URI stays because Logkeeper's keepers require one (`src/stream/transport.rs`); they accept `*` as a pool name and check only the cell for a steward.
+  `*` is not a valid RTDB pool name (`[a-z0-9-]`), so `Scope::new` refuses it and a cell-wide certificate can never equal a real pool.
+- **`Scope`.** The struct is unchanged. `Scope::cell_wide(cell)` and `Scope::for_role(cell, pool?, role)` build scopes; `Subject::from_uris` goes through `for_role`, so a `node` or `worker` certificate naming `*`, or a cell-wide certificate naming a real pool, does not verify.
+  `Scope::pool()` returns `None` for a cell-wide scope. Code that needs a pool compares through it: ingress's answering-node check, and `candidates::own_pool`, which the agent and the worker use and which refuses a cell-wide certificate.
+- **Admit functions.** `admit_any`, `admit_cell` and `admit_roles` check only the cell and the role. None grants by pool.
+
 ## Crate map
 
 | Crate | Role | Depends on (control plane) |

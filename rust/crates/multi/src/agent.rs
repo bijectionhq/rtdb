@@ -189,7 +189,7 @@ impl Agent {
     ) -> Result<Arc<Self>> {
         let reach = Dialer::new(identity.clone(), options.reach_timeout)?;
         let node_id = identity.node().to_string();
-        let pool = Pool::new(identity.scope().pool);
+        let pool = crate::candidates::own_pool(&identity.scope())?;
         let member = MemberNode::new(node_id.clone());
         let jobs = Arc::new(JobDispatcher::new(
             residences.storage().clone(), RosterWorkers::new(Arc::clone(&table)), worker_client_tls(&identity)?,
