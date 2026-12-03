@@ -53,7 +53,6 @@ domainStorage:
   prefix: cells/eu-1        # optional
   domain: pool-a
   collectionInterval: PT10M # optional, default 10 minutes
-  collectionGrace: PT1H     # optional, default 1 hour, at least twice collectionInterval
   retiredGenerationGrace: P7D # optional, default 7 days
   jobInterval: PT30S        # optional, default 30 seconds
   plaintextCache:           # optional; absent, every read opens its unit
@@ -78,8 +77,9 @@ For standalone and development use, `keyService: {files: <path>}` puts both medi
 That medium is durable on its one disk only, with no replica and no irreversible destruction.
 A standalone installation keeps its token and checkpoint keys on it, in the `keys` directory of its state.
 AWS credentials, and the region of the object `bucket`, come from the default AWS configuration chain.
-Collection deletes an object that no retained root reaches once it has stayed unreachable for `collectionGrace`.
-A grace below twice `collectionInterval` is refused.
+Collection deletes an object in the first pass that finds no retained root reaching it and no live writer tenure tagging it; there is no grace.
+A read that finds a file gone before it has returned anything restarts on the database's newest root, up to three times, and a read still running after 60 seconds leases its root.
+A control plane collecting a disposed database passes over it again every `collectionInterval` until it is gone.
 After a generation's retirement deadline, reclamation can destroy its key once retained roots, live leases and descendant notice cursors allow it.
 The holder schedules forced destruction 40 seconds before the unreadability deadline to leave time for outstanding key leases.
 The holder plans and dispatches its compaction and artefact jobs to the domain's workers every `jobInterval`; a zero interval is refused.

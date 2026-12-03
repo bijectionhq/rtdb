@@ -3,8 +3,8 @@
 //!
 //! - The eraser's holder condemns the superseded ancestor files once the rewrite is appended, under the erase's δ_e.
 //! - From the destroy time of that δ_e, a condemned file goes unless a database outside the erasers' families reaches
-//!   it: a registered, pinned or tombstoned root of one, or a lease on one. Such a file is left to collection's grace,
-//!   and each new set of holders is reported once.
+//!   it: a registered or pinned root of one, or a lease on one. Such a file is left to collection, and each new set of
+//!   holders is reported once.
 //! - Before each deletion the pass walks every root registered or leased since it last looked, as `collect` does, so
 //!   that concurrent passes delete nothing a fresh root reaches and a second deletion finds the file already gone.
 
@@ -104,8 +104,7 @@ pub(crate) async fn copies_owed(store: &dyn ObjectStore, eraser: Uuid) -> Result
         .min())
 }
 
-/// Every root a database owns: its registered, pinned-for-it and walked tombstoned roots, and the roots its readers
-/// lease. A pin is its child's, not the registry's.
+/// Every root a database owns: its registered and pinned-for-it roots, and the roots its readers lease. A pin is its child's, not the registry's.
 struct Owned {
     roots: Vec<(Uuid, ObjectRef)>,
     /// Each incarnation's fork ancestors: those its newest registered root records, the registry that pins it, and the
@@ -152,14 +151,12 @@ impl Holders<'_> {
 impl DomainStorage {
     async fn owned_roots(&self) -> Result<Owned> {
         let store = self.store.as_ref();
-        let (retention, now) = (self.retention(), (self.options.clock)().0);
         let cache = crate::multi::page_cache(self.options.cache_bytes, &self.options.memory);
         let mut roots = Vec::new();
         let mut ancestors: BTreeMap<Uuid, BTreeSet<Uuid>> = BTreeMap::new();
         let registries = registries(store).await?;
         for (inc, registry) in &registries {
-            let tombstones = registry.tombstones.iter().filter(|tombstone| retention.walks(tombstone, now)).map(|tombstone| &tombstone.root);
-            for (through, digest, _) in registry.live.iter().chain(tombstones) {
+            for (through, digest, _) in &registry.live {
                 roots.push((*inc, root_ref(*inc, *through, *digest)));
             }
             for pin in &registry.pins {
@@ -217,7 +214,7 @@ impl DomainStorage {
     }
 
     /// Deletes each condemned copy past its destroy time that no live database outside its erasers' families reaches,
-    /// `eraser`'s alone where given; a copy one does reach is left to collection's grace, and its holders are reported
+    /// `eraser`'s alone where given; a copy one does reach is left to collection, and its holders are reported
     /// whenever they change. Returns how many it deleted.
     pub(crate) async fn erase_condemned(&self, eraser: Option<Uuid>) -> Result<usize> {
         let store = self.store.as_ref();
@@ -265,16 +262,15 @@ impl DomainStorage {
     }
 
     /// Whether `holder` keeps a copy sealed under `generation` as the erase scope expects: live, and with a registered,
-    /// pinned or walked tombstoned root that names the generation.
+    /// or pinned root that names the generation.
     async fn retention_of(&self, holder: Uuid, generation: Option<KeyName>) -> Result<crate::CopyRetention> {
         let store = self.store.as_ref();
         if crate::domain::disposed(store, holder).await? { return Ok(crate::CopyRetention::Miss); }
-        let (retention, now) = (self.retention(), (self.options.clock)().0);
         let names = |(_, _, keys): &RegisteredRoot| generation.is_none_or(|generation| keys.contains(&generation));
         let mut named = false;
         for (inc, registry) in registries(store).await? {
             named |= if inc == holder {
-                registry.walked(retention, now).any(names)
+                registry.walked().any(names)
             } else {
                 registry.pins.iter().filter(|pin| pin.child == holder).any(|pin| names(&pin.root))
             };
@@ -346,7 +342,7 @@ impl DomainStorage {
         candidates.retain(|generation, _| !copies.values().any(|copy| !copy.deleted && copy.generation() == Some(*generation)));
         if candidates.is_empty() { return Ok(Vec::new()); }
 
-        let (retention, ended) = (self.retention(), self.disposed_incarnations().await?.into_iter().collect::<BTreeSet<_>>());
+        let ended = self.disposed_incarnations().await?.into_iter().collect::<BTreeSet<_>>();
         let owned = self.owned_roots().await?;
         let erasers = BTreeSet::from([eraser]);
         let in_family = |inc: &Uuid| *inc == eraser || owned.ancestors.get(inc).is_some_and(|ancestors| !ancestors.is_disjoint(&erasers));
@@ -357,7 +353,7 @@ impl DomainStorage {
                 continue;
             }
             if !ended.contains(&inc) {
-                named.extend(registry.walked(retention, now).flat_map(|(_, _, keys)| keys.iter().copied()));
+                named.extend(registry.walked().flat_map(|(_, _, keys)| keys.iter().copied()));
             }
             for pin in registry.pins.iter().filter(|pin| !ended.contains(&pin.child) && !in_family(&pin.child)) {
                 named.extend(pin.root.2.iter().copied());

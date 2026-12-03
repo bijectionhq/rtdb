@@ -104,8 +104,9 @@ impl Cell {
             memory,
             buffer_bytes: 1 << 20,
             clock: Arc::new(move || Timestamp(clock.load(Ordering::SeqCst))),
-    collection_grace: Duration::from_secs(60),
-    retired_generation_grace: grace,
+            disposal_pace: Duration::from_secs(60),
+            notice_cadence: Duration::from_secs(60),
+            retired_generation_grace: grace,
             artefact_kinds: vec![Arc::new(rtdb_maintenance::EntityHistoryArtefacts)],
             stamps: stamps.clone(),
             erasure_observer: Some(forced.clone()),
@@ -115,7 +116,7 @@ impl Cell {
         let early = DomainOptions { retired_generation_grace: Duration::from_secs(59), ..options.clone() };
         assert_eq!(DomainStorage::new(StorageDomain::new("test").unwrap(), store.clone(), Arc::new(LocalKeyService::default()), early)
             .err().map(|error| error.code), Some("rtdb.multi/retired-generation-grace".into()),
-            "a retired generation must outlast collection's grace");
+            "a retired generation must outlast the unleased read window");
         let storage = DomainStorage::new(StorageDomain::new("test").unwrap(), store.clone(),
             Arc::new(LocalKeyService::default()), options).unwrap();
         Self { forced, stamps, journal: MemoryJournal::new(), store, time, storage }
@@ -748,11 +749,7 @@ async fn a_released_pin_lets_the_parent_files_go_once_the_child_has_announced() 
     cell.storage.dispose(DATABASE, None).await.unwrap();
     assert!(!cell.storage.root_registered(DATABASE, at, root).await.unwrap(), "no needed pin keeps the parent's roots registered");
     cell.storage.collect().await.unwrap();
-    cell.at(10 + 60_000_005);
-    cell.storage.collect().await.unwrap();
-    cell.at(10 + 120_000_010);
-    cell.storage.collect().await.unwrap();
-    assert!(pages(&cell).await < before, "the parent's own pages go once its tombstones lapse and the grace passes");
+    assert!(pages(&cell).await < before, "the parent's own pages go in the next pass");
     let mut reader = cell.reader(CHILD, &child_log).await;
     assert!(reader.tx_status(&[1; 16]).await.is_ok(), "the pages the child's root reaches stay");
 }
@@ -1530,17 +1527,17 @@ impl crate::DescendantWaker for Wakes {
 }
 
 #[tokio::test]
-async fn a_lagging_descendant_is_woken_at_most_once_per_grace() {
+async fn a_lagging_descendant_is_woken_at_most_once_per_notice_cadence() {
     let (cell, mut parent, _child, _keys, deadline, _) = erased_after_a_fork().await;
     let wakes = Arc::new(Wakes::default());
     parent.options.waker = Some(wakes.clone());
     cell.at(deadline - 2_000_000);
     parent.reclaim_keys().await.unwrap();
     parent.reclaim_keys().await.unwrap();
-    assert_eq!(*wakes.0.lock().unwrap(), [(CHILD, crate::WakeReason::ErasureNotice)], "one wake within the grace");
+    assert_eq!(*wakes.0.lock().unwrap(), [(CHILD, crate::WakeReason::ErasureNotice)], "one wake within the cadence");
     cell.at(deadline - 2_000_000 + 60_000_000);
     parent.reclaim_keys().await.unwrap();
-    assert_eq!(wakes.0.lock().unwrap().len(), 2, "a laggard still lagging after the grace is woken again");
+    assert_eq!(wakes.0.lock().unwrap().len(), 2, "a laggard still lagging after the cadence is woken again");
 }
 
 #[tokio::test]
@@ -2331,7 +2328,7 @@ async fn a_root_reads_as_registered_until_its_registration_is_gone() {
     let root = writer.job_root().expect("a flushed holder has an announced root");
     assert!(cell.storage.root_registered(DATABASE, root.through, root.digest).await.unwrap());
     assert!(!cell.storage.root_registered(DATABASE, root.through + 1, root.digest).await.unwrap(), "another position is another root");
-    crate::domain::unregister_roots(cell.store.as_ref(), DATABASE, retention(), 10).await.unwrap();
+    crate::domain::unregister_roots(cell.store.as_ref(), DATABASE).await.unwrap();
     assert!(!cell.storage.root_registered(DATABASE, root.through, root.digest).await.unwrap());
 }
 
@@ -2358,7 +2355,7 @@ async fn concurrent_collectors_keep_a_file_whose_root_registers_mid_walk() {
     cell.at(10 + 60_000_005);
     let first = cell.storage.walk().await.unwrap();
 
-    crate::domain::register_roots(cell.store.as_ref(), DATABASE, Epoch(1), retention(), 10 + 60_000_005,
+    crate::domain::register_roots(cell.store.as_ref(), DATABASE, Epoch(1),
         [(registered.through.0, registered.root, registered.keys.clone())], Vec::new()).await.unwrap();
     cell.storage.collect().await.unwrap();
     first.finish().await.unwrap();
@@ -2368,8 +2365,6 @@ async fn concurrent_collectors_keep_a_file_whose_root_registers_mid_walk() {
         assert!(cell.store.get(&file).await.is_ok(), "{file} is reachable from the root registered mid-walk");
     }
 }
-
-fn retention() -> crate::domain::Retention { crate::domain::Retention::new(Duration::from_secs(60), 5) }
 
 /// A writer whose one flushed root is registered, with the files that root reaches.
 async fn flushed(cell: &Cell, log: &LogHandle) -> (MultiDatabase, crate::domain::RegisteredRoot, Vec<rtdb_store::ObjectKey>) {
@@ -2390,51 +2385,21 @@ async fn present(cell: &Cell, files: &[rtdb_store::ObjectKey]) -> bool {
     true
 }
 
-async fn register(cell: &Cell, now: i64, roots: Vec<crate::domain::RegisteredRoot>) {
-    crate::domain::register_roots(cell.store.as_ref(), DATABASE, Epoch(1), retention(), now, roots, Vec::new()).await.unwrap();
+async fn register(cell: &Cell, roots: Vec<crate::domain::RegisteredRoot>) {
+    crate::domain::register_roots(cell.store.as_ref(), DATABASE, Epoch(1), roots, Vec::new()).await.unwrap();
 }
 
 #[tokio::test]
-async fn a_deregistered_root_keeps_its_files_for_the_grace_and_no_longer() {
+async fn a_deregistered_root_leaves_nothing_behind_in_the_registry() {
     let cell = Cell::new();
     let log = cell.log(DATABASE).await;
-    let (_writer, root, files) = flushed(&cell, &log).await;
-    let deregistered = 1_000_000;
-    cell.at(deregistered);
-    register(&cell, deregistered, Vec::new()).await;
-    assert!(!cell.storage.root_registered(DATABASE, root.0, root.1).await.unwrap(), "the tombstone is not a registration");
+    let (_writer, root, _files) = flushed(&cell, &log).await;
+    register(&cell, vec![root.clone()]).await;
+    assert!(!crate::domain::named_generations(cell.store.as_ref()).await.unwrap().is_empty());
 
-    cell.storage.collect().await.unwrap();
-    cell.at(deregistered + 60_000_004);
-    cell.storage.collect().await.unwrap();
-    assert!(present(&cell, &files).await, "collection walks the tombstone until grace and drift have passed");
-
-    cell.at(deregistered + 60_000_005);
-    cell.storage.collect().await.unwrap();
-    assert!(present(&cell, &files).await, "the files are first seen unreachable only once the tombstone lapses");
-    cell.at(deregistered + 120_000_010);
-    cell.storage.collect().await.unwrap();
-    assert!(!present(&cell, &files).await, "then they wait the grace and go");
-}
-
-#[tokio::test]
-async fn a_file_marked_unreachable_before_its_root_registered_survives_a_read_that_saw_the_root_current() {
-    let cell = Cell::new();
-    let log = cell.log(DATABASE).await;
-    let (_writer, root, files) = flushed(&cell, &log).await;
-    crate::domain::forget_roots(cell.store.as_ref(), DATABASE).await.unwrap();
-    cell.storage.collect().await.unwrap();
-
-    let s0 = 10 + 59_000_000;
-    cell.at(s0);
-    register(&cell, s0, vec![root.clone()]).await;
-    register(&cell, s0 + 1, Vec::new()).await;
-    cell.at(s0 + 30_000_000 - 5 - 1);
-    cell.storage.collect().await.unwrap();
-    assert!(present(&cell, &files).await, "the tombstone reaches the files, and the stale mark is cleared");
-    cell.at(s0 + 60_000_006);
-    cell.storage.collect().await.unwrap();
-    assert!(present(&cell, &files).await, "the tombstone has lapsed, and the wait restarts from this pass");
+    register(&cell, Vec::new()).await;
+    assert!(!cell.storage.root_registered(DATABASE, root.0, root.1).await.unwrap());
+    assert!(crate::domain::named_generations(cell.store.as_ref()).await.unwrap().is_empty(), "no tombstone names its keys");
 }
 
 #[tokio::test]
@@ -2528,40 +2493,16 @@ async fn a_history_window_survives_failover_and_trim_and_a_follower_reads_it() {
 }
 
 #[tokio::test]
-async fn a_read_that_saw_its_root_current_keeps_its_files_through_half_the_grace_after_deregistration() {
-    let cell = Cell::new();
-    let log = cell.log(DATABASE).await;
-    let (_writer, _root, files) = flushed(&cell, &log).await;
-    let s0 = 1_000_000;
-    cell.at(s0);
-    cell.storage.collect().await.unwrap();
-    register(&cell, s0 + 1, Vec::new()).await;
-    cell.at(s0 + 30_000_000 - 5 - 1);
-    cell.storage.collect().await.unwrap();
-    assert!(present(&cell, &files).await);
-}
-
-#[tokio::test]
-async fn a_read_begun_before_disposal_keeps_its_files_for_half_the_grace() {
+async fn a_disposed_incarnations_files_go_in_the_next_pass() {
     let cell = Cell::new();
     let log = cell.log(DATABASE).await;
     let (_writer, root, files) = flushed(&cell, &log).await;
-    let s0 = 1_000_000;
-    cell.at(s0);
     cell.storage.collect().await.unwrap();
     cell.storage.dispose(DATABASE, None).await.unwrap();
     assert!(!cell.storage.root_registered(DATABASE, root.0, root.1).await.unwrap());
-    assert!(present(&cell, &files).await, "disposal deletes nothing a tombstoned root reaches");
-    cell.at(s0 + 30_000_000 - 5 - 1);
-    cell.storage.collect().await.unwrap();
-    cell.storage.dispose(DATABASE, None).await.unwrap();
-    assert!(present(&cell, &files).await, "a read at s0 keeps its files through its unleased window");
 
-    cell.at(s0 + 60_000_005);
     cell.storage.collect().await.unwrap();
-    cell.at(s0 + 120_000_010);
-    cell.storage.collect().await.unwrap();
-    assert!(!present(&cell, &files).await, "once the tombstones lapse and the grace passes, the files go");
+    assert!(!present(&cell, &files).await, "no grace keeps them; a read still on the root restarts or holds a lease");
     assert!(incarnation_objects(&cell, DATABASE).await.is_empty(), "the same pass sweeps the incarnation's prefixes");
 }
 
@@ -2595,23 +2536,15 @@ async fn disposal_never_destroys_an_incarnations_unit_keys() {
 }
 
 #[tokio::test]
-async fn collecting_a_disposed_incarnation_remains_until_its_tombstones_lapse_then_is_gone() {
+async fn collecting_a_disposed_incarnation_is_gone_once_no_child_needs_its_pins() {
     let cell = Cell::new();
     let log = cell.log(DATABASE).await;
     let (_writer, _root, _files) = flushed(&cell, &log).await;
     assert_eq!(cell.storage.collect_disposed(DATABASE).await.unwrap_err().code, "rtdb/not-disposed");
     assert!(!incarnation_objects(&cell, DATABASE).await.is_empty());
 
-    let disposed = 1_000_000;
-    cell.at(disposed);
     cell.storage.dispose(DATABASE, None).await.unwrap();
-    let lapse = Timestamp(disposed + 60_000_000 + 10);
-    assert_eq!(cell.storage.collect_disposed(DATABASE).await.unwrap(), crate::DisposalProgress::Remaining { until: lapse });
-    cell.at(lapse.0 - 1);
-    assert_eq!(cell.storage.collect_disposed(DATABASE).await.unwrap(), crate::DisposalProgress::Remaining { until: lapse });
-
-    cell.at(lapse.0);
-    assert_eq!(cell.storage.collect_disposed(DATABASE).await.unwrap(), crate::DisposalProgress::Gone);
+    assert_eq!(cell.storage.collect_disposed(DATABASE).await.unwrap(), crate::DisposalProgress::Gone, "no tombstone to wait out");
     assert!(incarnation_objects(&cell, DATABASE).await.is_empty());
     assert_eq!(cell.storage.collect_disposed(DATABASE).await.unwrap(), crate::DisposalProgress::Gone, "a repeat finds it gone");
 }
@@ -3499,13 +3432,9 @@ fn parents_generation() -> rtdb_types::kernel::KeyName {
 }
 
 #[tokio::test]
-async fn an_ended_parents_copies_of_a_childs_erased_rows_go_by_the_erasure_deadline_well_before_the_grace() {
-    use crate::{ObligationReason, domain::DisposalProgress};
+async fn an_ended_parents_copies_of_a_childs_erased_rows_go_by_the_erasure_deadline() {
+    use crate::ObligationReason;
     let (cell, mut child, _, copies, destroy_at) = erased_after_the_parent_ended(false, 1).await;
-    let DisposalProgress::Remaining { until } = cell.storage.collect_disposed(DATABASE).await.unwrap() else {
-        panic!("the parent's tombstones are still walked");
-    };
-    assert!(until.0 > destroy_at, "the parent's tombstones alone would keep its files past the destroy time");
     assert!(child.obligations().await.unwrap().obligations.iter()
         .any(|obligation| obligation.reason == ObligationReason::ErasureDeadline && obligation.at.0 == destroy_at),
         "the child owes the copies at the destroy time");

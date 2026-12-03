@@ -187,12 +187,12 @@ impl MultiDatabase {
     }
 
     /// Asks the waker to start each descendant that has not applied one of this incarnation's notices, at most once
-    /// per collection grace each.
+    /// per notice cadence each.
     pub(super) async fn wake_laggards(&mut self) -> Result<()> {
         let Some(waker) = self.options.waker.clone() else { return Ok(()) };
         let now = (self.clock)().0;
-        let grace = i64::try_from(self.options.collection_grace.as_micros()).unwrap_or(i64::MAX);
-        self.woken.retain(|_, at| now.saturating_sub(*at) < grace);
+        let cadence = i64::try_from(self.options.notice_cadence.as_micros()).unwrap_or(i64::MAX);
+        self.woken.retain(|_, at| now.saturating_sub(*at) < cadence);
         for inc in self.notice_laggards(None).await? {
             if !self.woken.contains_key(&inc) {
                 waker.wake(inc, WakeReason::ErasureNotice);

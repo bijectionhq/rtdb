@@ -26,11 +26,8 @@ pub trait RootLeases: Send + Sync {
     /// Whether collection still walks from `root`; checked after leasing it, so that a root collected before the
     /// lease landed is refused rather than read.
     async fn registered(&self, root: &LeasedRoot) -> Result<bool>;
-    /// How long collection leaves an unreachable object in place; a read uses a root current at `s` unleased until
-    /// `s` plus half of this.
-    fn collection_grace(&self) -> Duration;
-    /// The clock drift bound collection widens its wall-clock bounds by; a read's monotonic deadline gives it up.
-    fn drift(&self) -> Duration { Duration::ZERO }
+    /// How long a read uses a root current at `s` unleased, from `s`; until then a lost file restarts it instead.
+    fn unleased_read(&self) -> Duration;
 }
 
 pub(crate) fn root_collected() -> Anomaly {
@@ -64,17 +61,17 @@ impl NodeRootLeases {
 
     /// A guard over `claim` for a read whose root was known current at `current`.
     pub(crate) fn guard(self: &Arc<Self>, claim: Claim, current: Instant) -> RootLease {
-        let deadline = current.checked_add((self.port.collection_grace() / 2).saturating_sub(self.port.drift())).unwrap_or(current);
+        let deadline = current.checked_add(self.port.unleased_read()).unwrap_or(current);
         RootLease(Arc::new(Guard { leases: Arc::clone(self), claim, deadline, session: OnceCell::new() }))
     }
 
-    /// When `root` was last seen registered, reading the registry again once that is a quarter of the grace old.
+    /// When `root` was last seen registered, reading the registry again once that is a quarter of the unleased window old.
     /// A follower's head can lag the holder past the roots it retains, so reading its root is no evidence it is current.
     pub(crate) async fn confirmed(&self, root: &LeasedRoot) -> Result<Instant> {
         let cached = *lock(&self.confirmed);
         if let Some((confirmed, at)) = cached
             && confirmed == *root
-            && at.elapsed() < self.port.collection_grace() / 4
+            && at.elapsed() < self.port.unleased_read() / 4
         {
             return Ok(at);
         }
@@ -168,8 +165,8 @@ fn lease(claim: Claim, length: Duration) -> SessionLease {
     SessionLease { expires: expiry(length), roots: claim.root.into_iter().collect(), keys: BTreeSet::from([claim.key]) }
 }
 
-/// Passive guard over one read's claim; clones share it. Until its deadline the read relies on collection's grace
-/// alone, and a holder still reading past it joins its node's session on the claim through `check`.
+/// Passive guard over one read's claim; clones share it. Until its deadline a lost file restarts the read, and a
+/// holder still reading past it joins its node's session on the claim through `check`.
 #[derive(Clone)]
 pub struct RootLease(Arc<Guard>);
 
@@ -181,7 +178,7 @@ struct Guard {
 }
 
 impl RootLease {
-    /// Called before each read of the guard's files, and at least once every half grace while the read lives.
+    /// Called before each read of the guard's files, and at least once every unleased window while the read lives.
     /// Past the deadline it leases, refusing `rtdb/root-collected` when the root was collected first.
     pub async fn check(&self) -> Result<()> {
         let guard = &*self.0;

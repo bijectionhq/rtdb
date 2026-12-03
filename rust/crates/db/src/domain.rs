@@ -35,7 +35,7 @@ pub(crate) use lineage::{close_edge, edges as fork_edges, open_edge, root_edge};
 pub(crate) use unrooted::{record as record_unrooted, settle as settle_unrooted};
 pub use grant_signature::{check_grant, grant_anchored, grant_digest, issue as grant_issued};
 pub(crate) use grant_signature::sign as sign_grant;
-pub(crate) use collection::{condemn_copies, copies_owed, RegisteredPin, RegisteredRoot, Retention, custody_readers, generation_namers, has_registered_root, named_generations, notice_laggards, register_roots, registered_root, unregister_roots};
+pub(crate) use collection::{condemn_copies, copies_owed, RegisteredPin, RegisteredRoot, custody_readers, generation_namers, has_registered_root, named_generations, notice_laggards, register_roots, registered_root, unregister_roots};
 #[cfg(test)]
 pub(crate) use collection::forget_roots;
 pub(crate) use jobs::DomainJobs;
@@ -43,6 +43,10 @@ pub use dispatch::{JobDispatcher, WorkerDirectory};
 use versioned::delete_missing_ok;
 
 pub use rtdb_crypt::StorageDomain as DomainId;
+
+/// How long a read uses a root it saw current before it leases the root. Until then a file collected from under it
+/// restarts it on its database's newest root.
+pub const UNLEASED_READ: Duration = Duration::from_secs(60);
 
 /// What every residence of the domain shares. Each field is the deployment's choice, so none defaults.
 #[derive(Clone)]
@@ -58,9 +62,10 @@ pub struct DomainOptions {
     pub clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
     /// Signed time from the cell's keepers (`Keepers::stamp`).
     pub stamps: Arc<dyn crate::StampSource>,
-    /// How long an object stays unreachable before collection deletes it; longer than any flush cut takes to name
-    /// the files it wrote in a registered root.
-    pub collection_grace: Duration,
+    /// How long a control plane waits before another pass over a disposal still in progress.
+    pub disposal_pace: Duration,
+    /// How long a holder waits before waking the same lagging fork descendant again.
+    pub notice_cadence: Duration,
     /// How long past its retirement deadline a key generation stays before the holder condemns it.
     pub retired_generation_grace: Duration,
     /// The derived artefacts the domain's jobs build, one builder per database.
@@ -107,12 +112,11 @@ pub struct DomainStorage {
 
 impl DomainStorage {
     pub fn new(domain: DomainId, store: Arc<dyn ObjectStore>, keys: Arc<dyn KeyService>, options: DomainOptions) -> Result<Self> {
-        // An unleased read keeps using a root it saw current for up to half the grace, and nothing records that it
-        // needs the root's key generation. Retirement's grace has to cover collection's, so that a retired generation
-        // outlives the roots that name it for at least as long as collection keeps those roots' files.
-        if options.retired_generation_grace < options.collection_grace {
-            return Err(rtdb_types::Anomaly::incorrect("rtdb.multi/retired-generation-grace",
-                "retired_generation_grace must be at least collection_grace"));
+        // An unleased read keeps using a root it saw current for up to `UNLEASED_READ`, and nothing records that it
+        // needs the root's key generation; a lost key, unlike a lost file, does not restart it.
+        if options.retired_generation_grace < UNLEASED_READ {
+            return Err(rtdb_types::Anomaly::incorrect("rtdb.multi/retired-generation-grace", format!(
+                "retired_generation_grace must be at least the unleased read window, {UNLEASED_READ:?}")));
         }
         // The forced destroy comes that lead before the erasure deadline, and never before the retirement deadline.
         if options.retired_generation_grace < rtdb_index::fold_meta::ERASURE_DESTROY_LEAD {
@@ -177,9 +181,6 @@ impl DomainStorage {
         self.domain.clone()
     }
 
-    pub fn collection_grace(&self) -> Duration {
-        self.options.collection_grace
-    }
 
     /// The cipher the domain's key ledgers are sealed under, opened once per `DomainStorage`; only a writer
     /// residence's open creates it.
@@ -199,7 +200,7 @@ impl DomainStorage {
             limits: self.options.limits,
             fold_meta_limits: self.options.fold_meta_limits,
             flush_max_age: self.options.flush_max_age,
-            collection_grace: self.options.collection_grace,
+            notice_cadence: self.options.notice_cadence,
             cache_bytes: self.options.cache_bytes,
             memory: Arc::clone(&self.options.memory),
             buffers: Arc::clone(&self.buffers),
@@ -264,10 +265,10 @@ impl DomainStorage {
     }
 
     /// Removes `inc`'s objects that no remaining root reaches; repeatable. The caller ends the log.
-    /// `inc`'s own roots stay walked as tombstones for the grace. A live fork child's pin, which `inc`'s holder
+    /// `inc`'s own roots are deregistered at once. A live fork child's pin, which `inc`'s holder
     /// registered with its roots, keeps every page of `inc` the child can name: a pin whose child is neither disposed nor
     /// registered stays registered, and collection deregisters it once the child is either. What those roots reached, pages of `inc`'s parent that only `inc` reached, and published files leave
-    /// through `collect` once unreachable for the grace period.
+    /// through `collect`.
     pub async fn dispose(&self, inc: Uuid, _log: Option<LogHandle>) -> Result<()> {
         let store = self.store.as_ref();
         store.put(&tombstone(inc)?, bytes::Bytes::new()).await?;

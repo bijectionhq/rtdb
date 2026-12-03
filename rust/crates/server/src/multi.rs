@@ -20,6 +20,7 @@ mod storage {
     const CLOCK_DRIFT_MICROS: i64 = 250_000;
     const LIMITS: Limits = Limits { unannounced_bytes: 256 << 20, l0_files_per_table: 16 };
     const FLUSH_MAX_AGE: Duration = Duration::from_secs(60);
+    const NOTICE_CADENCE: Duration = Duration::from_secs(60 * 60);
     const DATABASE_CACHE_BYTES: u64 = 64 << 20;
     const BUFFER_BYTES: usize = 256 << 20;
 
@@ -67,7 +68,8 @@ mod storage {
             buffer_bytes: BUFFER_BYTES,
             clock: Arc::new(|| Timestamp(chrono::Utc::now().timestamp_micros())),
             stamps,
-            collection_grace: settings.collection_grace,
+            disposal_pace: settings.collection_interval,
+            notice_cadence: NOTICE_CADENCE,
             retired_generation_grace: settings.retired_generation_grace,
             artefact_kinds: rtdb_node::default_artefact_kinds(rtdb_node::SearchFileFormat::default()),
             erasure_observer,

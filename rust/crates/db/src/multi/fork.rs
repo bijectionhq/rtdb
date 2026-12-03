@@ -135,8 +135,7 @@ impl MultiDatabase {
         let pins = state.transactions.head().meta.fork_pins()
             .map(|(child, pin)| RegisteredPin { child: Uuid::from_bytes(child), root: (pin.at, pin.root, keys(pin.at, pin.root)) })
             .collect();
-        let retention = crate::domain::Retention::new(self.options.collection_grace, self.options.drift_micros);
-        crate::domain::register_roots(self.store.as_ref(), self.options.database, tenure.epoch, retention, (self.clock)().0, roots, pins).await
+        crate::domain::register_roots(self.store.as_ref(), self.options.database, tenure.epoch, roots, pins).await
     }
 
     /// A fork child's first holder writes the basis its log's genesis commits to as the log's first record; a log

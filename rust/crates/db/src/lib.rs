@@ -11,7 +11,7 @@ pub use signed_time::{SignedTime, StampSource};
 
 pub use domain::{
     Collected, DisposalProgress, DomainId, DomainOptions, DomainStorage, HolderLedgers, JobDispatcher, Ledgers, WorkerDirectory, check_grant, grant_anchored,
-    grant_digest, grant_issued,
+    grant_digest, grant_issued, UNLEASED_READ,
 };
 pub use rtdb_storage::reclaim::key_ledger::{LeasedRoot, SessionLease};
 pub use multi::{

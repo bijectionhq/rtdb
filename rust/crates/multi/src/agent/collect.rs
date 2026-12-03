@@ -6,12 +6,12 @@
 //! so a domain may be collected by one node per pool.
 //!
 //! A disposed incarnation has no holder, so nothing per-database collects it. Two paths do, and either may finish
-//! first: this pass, since `collect` also sweeps every disposed incarnation whose tombstones have lapsed, and the
+//! first: this pass, since `collect` also sweeps every disposed incarnation no fork child still pins, and the
 //! incarnation's own `dispose` item, whose node calls `DomainStorage::collect_disposed` and re-arms the item until it
 //! answers `Gone` (`Agent::dispose`).
 //!
-//! The gate is a load hint, not a safety gate: `collect` is duplicate-safe, because storage merges the candidate ledger
-//! and the root registries conditionally and re-checks the registered roots before each delete. Two nodes with
+//! The gate is a load hint, not a safety gate: `collect` is duplicate-safe, because storage merges the root registries
+//! conditionally and re-checks the registered roots before each delete. Two nodes with
 //! different views of the members, or of different pools, may both collect, at the cost of a second walk.
 
 use std::sync::Arc;

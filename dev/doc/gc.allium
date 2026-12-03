@@ -122,16 +122,17 @@ rule CollectionPass {
     -- A tenure has ended once its database is disposed or a later tenure has registered roots, which it does only after fencing the earlier one.
     -- The pass reads that fence before it reads `UnrootedPublication`, so a `Publish` the fenced tenure appended is seen and keeps its objects until a root reaches it.
     -- A registration records each fork pin with the child it serves, beside the registered roots.
-    -- Disposing an incarnation tombstones its registered roots and keeps each pin whose child is neither disposed nor registered; the pass tombstones a kept pin once its child is either.
+    -- Disposing an incarnation deregisters its registered roots and keeps each pin whose child is neither disposed nor registered; the pass deregisters a kept pin once its child is either.
+    -- A deregistered root is walked no longer: a read still on it restarts on its database's newest root when a file it needs has gone, and a read that has delivered part of an answer leases its root first or fails.
     -- Tags do not bound an erase: an erasure rewrite condemns each file of a fork ancestor it supersedes, under the erase's δ_e.
-    -- From that δ_e's destroy time, δ_e − `UNIT_KEY_LEASE` − `ERASURE_DESTROY_MARGIN`, the eraser's reclaim pass or any collection pass deletes a condemned file, tombstones and tags notwithstanding, unless a database that is neither disposed nor the eraser or its descendant reaches it through a registered, pinned or walked tombstoned root, or a lease.
+    -- From that δ_e's destroy time, δ_e − `UNIT_KEY_LEASE` − `ERASURE_DESTROY_MARGIN`, the eraser's reclaim pass or any collection pass deletes a condemned file, tags notwithstanding, unless a database that is neither disposed nor the eraser or its descendant reaches it through a registered or pinned root, or a lease.
     -- Such a file stays while they reach it, and the databases that reach it are reported whenever they change.
     -- Before each such deletion the pass walks every root registered or leased since its walk, and only the pass that records the deletion counts it.
     -- Nothing reachable from a current root of a database or of any of its descendants is deleted (T4), but a copy an erase condemned, which from its destroy time goes whatever the eraser and its descendants still name.
     -- A pass computes what it would delete before it walks the roots registered since, and a fork opens its edge before it reads its root, so a root a fork reads after that computation is current after it and reaches nothing the pass found unreachable.
     -- The pass walks every database's registered roots, so it covers each descendant, through ended databases too, without following edges.
     -- It also walks each database's newest root object, `db/<db>/roots/<through>` found by listing, so an awake database's current root is reached whatever its registry holds.
-    -- Registries still carry the retained roots, fork pins and tombstones that the root objects do not.
+    -- Registries still carry the retained roots and fork pins that the root objects do not.
     when: CollectionPass(now)
 
     let retained = RootRegistration.all.flatMap(r => r.roots)
@@ -303,8 +304,8 @@ config {
     blocks_to_keep: Integer = 10
     garbage_lifetime: Duration = 24.hours
 
-    -- RTDB: how long collection still walks a deregistered root's tombstone; it no longer delays a deletion.
-    collection_grace: Duration
+    -- RTDB: how long a control plane waits before another pass over a disposal still in progress.
+    disposal_pace: Duration
 
     -- Caps the number of trie keys per `TriesDeleted` message so a single
     -- replica-log append stays under Kafka's `max.message.bytes` (1 MB by

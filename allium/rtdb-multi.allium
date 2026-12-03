@@ -57,7 +57,7 @@ value ReaderLease {
     -- A reader's, worker's or cache's claim, until `expires`, on the catalog roots it holds and the key generations it reads them with.
     -- A session writes leases only in its database's lease register: it adds, renews and ends its own, and never deletes a register revision.
     -- A scratch residence leases the root it installed and renews at a third of the lease's length until it closes, then ends the lease; a lease it cannot end lapses at its expiry.
-    -- A read leases lazily: it uses its root's files unleased until half of collectionGrace past an instant at which the root was known current, and a read still running then leases the root and re-checks that it is registered, refused as unavailable (`rtdb/root-collected`) if it went first.
+    -- A read leases lazily: it uses its root's files unleased until `UNLEASED_READ` past an instant at which the root was known current, and a read still running then leases the root and re-checks that it is registered, refused as unavailable (`rtdb/root-collected`) if it went first.
     -- A node holds one session per claim, a root and its key generations, shared by every long read of that claim; the first read past its deadline lands it, and the last to finish ends it.
     -- A read that finds a file missing before it has delivered anything restarts on its database's newest root, at most `READ_RESTARTS` times, then refuses as unavailable (`rtdb/read-restarts-exhausted`); it never answers from a mixture of roots.
     -- See: node/src/multi_serving.rs, node/src/serving/root_lease.rs, node/src/serving/restart.rs
@@ -75,13 +75,18 @@ value CatalogRootRef {
 }
 
 config {
-    -- How long an object stays unreachable before collection deletes it.
-    -- Longer than any flush cut takes to name the files it wrote in a registered root.
-    collectionGrace: Duration
+    -- How long a read uses a root it saw current before it leases the root.
+    UNLEASED_READ: Duration = 60.seconds
 
     -- How long past its retirement deadline a retired key generation stays before the holder condemns it.
-    -- At least collectionGrace: a domain configured otherwise is refused.
+    -- At least `UNLEASED_READ`: a domain configured otherwise is refused.
     retiredGenerationGrace: Duration
+
+    -- How long a control plane waits before another pass over a disposal still in progress.
+    disposalPace: Duration
+
+    -- How long a holder waits before waking the same lagging fork descendant again.
+    noticeCadence: Duration
 
     -- Per database, set by its holder in the log: how far back in system time compaction keeps versions in the database's current files, from zero to 35 days.
     -- A larger window is refused.
@@ -97,42 +102,35 @@ contract DomainCollection {
     @invariant ProtectionSet
         -- Collection deletes no object that any of these protects:
         -- the roots the fold names, that is each holder's head, the K=2 roots kept for recovery, the roots held by scoped holds, each fork's pinned parent root and the roots anchored grants name;
-        -- collectionGrace, for every object written but not yet named by an announced root, and every object a read is still opening;
-        -- reader leases, for every root a read still holds past half of collectionGrace.
-        -- Nothing else protects an object.
+        -- each database's newest root object, every open fork edge's pinned roots and every unrooted publication's objects;
+        -- a tenure tag whose tenure has not ended, for every object a holder or worker uploaded;
+        -- reader leases, for every root a read still holds past `UNLEASED_READ`.
+        -- Nothing else protects an object, and no clock or grace delays a deletion.
 
-    @invariant GraceIsAClockAssumption
-        -- collectionGrace is a stated assumption about clocks and latency, not a lock.
-        -- It holds when every flush names its files in an announced root, and every read either finishes or leases its root, within the grace less the clock drift bound.
-        -- A process that pauses longer than that may find its unannounced objects, or the root it reads, deleted, and its read or publication is refused rather than served from a missing object.
+    @invariant ReadsRestartRatherThanWait
+        -- A read that finds a file missing before it has delivered anything restarts on its database's newest root, at most `READ_RESTARTS` times, and then refuses as unavailable.
+        -- A read that has delivered part of an answer and then loses a file fails rather than finishing from another root.
+        -- A process that pauses past its unleased window may so lose the root it reads; its read is refused, never served from a missing object.
 
-    @invariant ContinuouslyUnreachableForTheGrace
-        -- A file is deleted only after it has been continuously unreachable for `grace`.
-        -- Unreachable means from every registered root and from every root tombstoned within the last `grace`.
-
-    @invariant DeregisteredRootsAreTombstoned
-        -- A root that leaves the registry becomes a tombstone stamped with its deregistration time, in the same registry write that deregisters it.
-        -- Collection walks a tombstone until collectionGrace plus the clock drift bound past that time, and a holder drops it from the registry once twice the drift bound has passed too.
-        -- Tombstones are written only by registry writes the holder already makes, so they cost no extra write and number at most what the holder deregisters in a grace.
-        -- Disposing an incarnation rewrites its registry with every live root as a tombstone and none registered, so a read begun before the disposal keeps its files like any other; a pin a fork child still needs is the exception (ForkPinsReleased).
-        -- A disposed incarnation's registry is deleted once its last tombstone has lapsed; no other registry is deleted.
+    @invariant DeregisteredRootsAreGone
+        -- A root that leaves the registry is walked no longer, and leaves nothing behind in the registry.
+        -- Disposing an incarnation deregisters every live root; a pin a fork child still needs is the exception (ForkPinsReleased).
+        -- A disposed incarnation's registry is deleted once it holds no pin; no other registry is deleted.
         -- The pass that deletes it also deletes everything under the incarnation's own prefixes that no root reaches, its catalog pages, journal and database objects and ledgers among them, re-checking before each deletion that the incarnation is disposed.
         -- An erase reaches the fork descendants that copied its rows through a create-only erasure notice, sealed under the generation its rotation retires and written before that rotation; each descendant applies every ancestor notice newer than its fold's per-ancestor cursor as an erase of its own, and one it has not applied by the deadline is reported with the generation's namers.
         -- A notice holds only the generation that seals it: that generation goes before its erasure deadline only once every descendant has applied the eraser's newest notice sealed under it, and a rotation with no notice is never held by a descendant.
-        -- Each reclaim pass asks the control plane to wake every descendant that has not applied one of the eraser's notices, at most once per descendant per collection grace, and the control plane can ask whether a descendant still owes one before re-parking it.
+        -- Each reclaim pass asks the control plane to wake every descendant that has not applied one of the eraser's notices, at most once per descendant per `noticeCadence`, and the control plane can ask whether a descendant still owes one before re-parking it.
         -- A unit key whose generation is destroyed is a collection candidate too, as is every unit key of a disposed incarnation.
-        -- A disposed incarnation's unit keys are collection candidates under the same marks, grace and catch-up re-read as published objects, and a walked root reaches every unit key whose `(incarnation, generation)` its sealed summaries count; destroying the unit keys erases what they sealed.
-        -- A tombstone is not a registration: a reader that checks its root is registered finds it gone.
-        -- So a read that saw its root current at s keeps its files unleased until s plus half of collectionGrace, measured on its own monotonic clock less the drift bound.
+        -- A disposed incarnation's unit keys are collection candidates under the same catch-up re-read as published objects, and a walked root reaches every unit key whose `(incarnation, generation)` its sealed summaries count; destroying the unit keys erases what they sealed.
 
     @invariant HistoryWindowIsNotCollection
         -- historyWindow is a compaction rule about which versions the current files keep.
         -- The holder sets it with a HistoryWindow journal record, which folds into the database's fold state, so every root announced after it carries the window and every follower reads the same one.
         -- A window past 35 days is refused before its record is appended.
-        -- A read at an earlier system time uses the current catalog with a system-time cap, so collection walks no root for the window and tombstones live for collectionGrace alone.
+        -- A read at an earlier system time uses the current catalog with a system-time cap, so collection walks no root for the window.
 
     @invariant ReachabilityRoots
-        -- Collection walks from every registered root, every unlapsed tombstone and every unexpired reader lease's roots.
+        -- Collection walks from every registered root, every database's newest root object, every open fork edge's pinned roots and every unexpired reader lease's roots.
         -- A parent registers each root its fold pins for a fork child with its other roots, so a pin needs no object of its own.
         -- A root reaches its catalog pages and every published object its table descriptors name.
 
@@ -184,7 +182,7 @@ contract DomainCollection {
         -- A parent's `Fork` record folds a pin on the child's basis root, held in every root the parent announces after it.
         -- The parent's holder appends `ForkReleased` for a child once the child has a registered root of its own or has been disposed, and folding it drops the pin.
         -- The parent's registry records each pinned root with the child it serves, written by the same registration that follows the `Fork`, so the registry names a pin before the parent announces again.
-        -- Disposing a parent tombstones its registered roots but keeps each pin whose child is neither disposed nor registered, and collection tombstones a kept pin once its child is either.
+        -- Disposing a parent deregisters its registered roots but keeps each pin whose child is neither disposed nor registered, and collection deregisters a kept pin once its child is either.
 
     @invariant ForkBasisPinIsTheChildsReference
         -- A fork-basis pin is the child's own reference to the files it reads, held in the parent's fold and registry on the child's behalf, so in substance it is the child's data.
@@ -193,16 +191,13 @@ contract DomainCollection {
         -- Erasure reaches what it keeps: the parent's erases by descent (EraseCoversTheIssuerAndItsDescendants), naming a child that has only its pin among the readers a forced destruction makes unreadable, and the child's own erases by condemning the inherited files its rewrite supersedes, a pinned root counting as the child's, not as a holder outside its family.
         -- The bytes it keeps are billed to the child, which is not yet implemented (LongTermSnapshotsAreParkedForks).
 
-    @invariant UnreachableForTheGrace
-        -- A shared candidate ledger records when each unreachable object was first seen, and a first-seen time only ever moves earlier.
-        -- An object becomes due once it has stayed unreachable for collectionGrace plus the clock drift bound.
-        -- An object that any pass sees reachable, from a tombstone included, leaves the ledger, so a stale first-seen time never shortens a later wait; an entry for an object no longer listed is forgotten after twice collectionGrace.
+    @invariant LeasesLapseByTheDrift
         -- A reader lease counts until the clock drift bound past its expiry, and each pass removes the sessions whose leases have lapsed by then.
 
     @invariant WalkBeforeEachDeletion
         -- Just before each deletion the collector re-reads the registry and the session leases, and walks any root registered or leased since its walk.
         -- An object that the catch-up reaches is not deleted.
-        -- Several collectors may run at once; they merge into the candidate ledger by compare-and-swap.
+        -- Several collectors may run at once; a second deletion finds the object already gone.
 
     @invariant LeasedKeysSurvive
         -- A key generation that an unexpired reader lease names, or that another database refers to, is not condemned.
@@ -211,7 +206,7 @@ contract DomainCollection {
         -- A fork child's revocation of an inherited group refuses the group's rows in the child at once and taints the child's files, whose rewrite writes the group's versions as deletes; the ancestor's key and rows are untouched.
         -- A fork child holds the custody releases live at its fork as drained, since the ancestor delivers them.
         -- A retired key generation is condemned only after its retirement deadline plus retiredGenerationGrace, and only once no registered root names it.
-        -- Since retiredGenerationGrace covers collectionGrace, an unleased read never loses the key of the root it saw current.
+        -- Since retiredGenerationGrace covers `UNLEASED_READ`, an unleased read never loses the key of the root it saw current; a lost key, unlike a lost file, does not restart it.
         -- Once that grace has passed, a holder whose head is parked re-announces its newest root under the current generation until no retained root names the retired one.
 
     @invariant GrantsAnchoredInTheLog
@@ -256,9 +251,8 @@ rule CollectUnreachableObjects {
     when: CollectionPassRuns(domain)
 
     ensures:
-        WalkFromRegisteredTombstonedLeasedAndPinnedRoots(domain)
-        MergeFirstSeenTimesIntoCandidateLedger(domain)
-        DeleteObjectsUnreachableForCollectionGrace(domain)
+        WalkFromRegisteredCurrentLeasedAndPinnedRoots(domain)
+        DeleteUnreachableObjectsNoLiveTenureTags(domain)
         ReportGenerationsNamedByRegisteredRoots(domain)
 }
 

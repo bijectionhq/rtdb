@@ -120,7 +120,7 @@ impl MultiDatabase {
             obligations.push(Obligation { at: Timestamp(now), reason: ObligationReason::FinishRotation });
         }
         if !self.notice_laggards(Some(retired)).await?.is_empty() {
-            let next = now.saturating_add(micros(self.options.collection_grace)).min(erasure);
+            let next = now.saturating_add(micros(self.options.notice_cadence)).min(erasure);
             obligations.push(Obligation { at: Timestamp(next), reason: ObligationReason::WakeLaggards });
         }
         Ok(obligations)

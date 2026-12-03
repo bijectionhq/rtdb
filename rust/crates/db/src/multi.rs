@@ -223,8 +223,8 @@ pub struct MultiOptions {
     pub fold_meta_limits: rtdb_index::fold_meta::FoldMetaLimits,
     /// The oldest a live batch may grow before a flush cut writes it out.
     pub flush_max_age: Duration,
-    /// How long collection still walks a root once this holder deregisters it.
-    pub collection_grace: Duration,
+    /// How long the holder waits before waking the same lagging fork descendant again.
+    pub notice_cadence: Duration,
     /// This database's share of node `cache_bytes`, for its catalog pages.
     pub cache_bytes: u64,
     /// The node budget the flush, the prefetched read sets and the page cache charge.

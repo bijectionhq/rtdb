@@ -298,7 +298,6 @@ const DOMAIN_STORAGE: &str = "domainStorage:
   prefix: cells/one
   domain: pool-a
   collectionInterval: PT5M
-  collectionGrace: PT30M
   retiredGenerationGrace: P2D
   jobInterval: PT10S
   keyService:
@@ -316,7 +315,6 @@ fn a_domain_storage_section_names_the_objects_keys_and_collection_cadence() {
     assert_eq!(settings.prefix.as_deref(), Some("cells/one"));
     assert_eq!(settings.domain.as_str(), "pool-a");
     assert_eq!(settings.collection_interval, Duration::from_secs(5 * 60));
-    assert_eq!(settings.collection_grace, Duration::from_secs(30 * 60));
     assert_eq!(settings.retired_generation_grace, Duration::from_secs(2 * 24 * 60 * 60));
     assert_eq!(settings.job_interval, Duration::from_secs(10));
     let rtdb_server::config::KeyServiceSettings::Buckets { primary_bucket, replica_bucket, kms_key, replica_kms_key } = &settings.key_service
@@ -328,12 +326,11 @@ fn a_domain_storage_section_names_the_objects_keys_and_collection_cadence() {
     assert_eq!(replica_kms_key.as_str(), "arn:aws:kms:eu-west-1:000000000000:key/mrk-0");
     assert_eq!(replica_kms_key.region(), "eu-west-1");
 
-    let defaults = DOMAIN_STORAGE.replace("  prefix: cells/one\n", "").replace("  collectionInterval: PT5M\n", "").replace("  collectionGrace: PT30M\n", "")
+    let defaults = DOMAIN_STORAGE.replace("  prefix: cells/one\n", "").replace("  collectionInterval: PT5M\n", "")
         .replace("  retiredGenerationGrace: P2D\n", "").replace("  jobInterval: PT10S\n", "");
     let settings = decode(&defaults).unwrap().domain_storage.unwrap();
     assert_eq!(settings.prefix, None);
     assert_eq!(settings.collection_interval, Duration::from_secs(10 * 60));
-    assert_eq!(settings.collection_grace, Duration::from_secs(60 * 60));
     assert_eq!(settings.retired_generation_grace, Duration::from_secs(7 * 24 * 60 * 60));
     assert_eq!(settings.job_interval, Duration::from_secs(30));
     assert!(decode(&DOMAIN_STORAGE.replace("jobInterval: PT10S", "jobInterval: PT0S")).is_err());
@@ -352,10 +349,9 @@ fn a_files_key_service_names_one_local_directory_and_nothing_else() {
 
 #[cfg(feature = "multi")]
 #[test]
-fn a_collection_grace_below_twice_the_interval_is_refused() {
-    let error = decode(&DOMAIN_STORAGE.replace("collectionGrace: PT30M", "collectionGrace: PT9M")).unwrap_err();
+fn a_collection_grace_is_no_longer_accepted() {
+    let error = decode(&DOMAIN_STORAGE.replace("  collectionInterval: PT5M\n", "  collectionInterval: PT5M\n  collectionGrace: PT30M\n")).unwrap_err();
     assert_eq!(error.category, rtdb_types::AnomalyCategory::Incorrect);
-    assert!(decode(&DOMAIN_STORAGE.replace("collectionGrace: PT30M", "collectionGrace: PT10M")).is_ok());
 }
 
 #[cfg(feature = "multi")]

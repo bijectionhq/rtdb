@@ -136,12 +136,8 @@ impl RootLeases for DomainRootLeases {
         self.storage.root_registered(root.inc, root.through, root.digest).await
     }
 
-    fn collection_grace(&self) -> Duration {
-        self.storage.collection_grace()
-    }
-
-    fn drift(&self) -> Duration {
-        self.storage.drift()
+    fn unleased_read(&self) -> Duration {
+        rtdb_db::UNLEASED_READ
     }
 }
 
@@ -533,7 +529,7 @@ impl MultiServing {
         }
     }
 
-    /// Guards the root and key generation each read uses; a read still holding them past half the collection grace
+    /// Guards the root and key generation each read uses; a read still holding them past its unleased window
     /// leases them through this node's shared session.
     pub fn with_root_leases(mut self, leases: Arc<dyn RootLeases>) -> Self {
         self.root_leases = Some(Arc::new(NodeRootLeases::new(leases, self.root_lease_length)));
@@ -625,7 +621,7 @@ impl MultiServing {
     }
 
     /// Every holder and follower read is guarded through here, before it reads a file of `reply`'s head. The guard
-    /// writes nothing to the ledger unless its holder is still reading past half the collection grace.
+    /// writes nothing to the ledger unless its holder is still reading past its unleased window.
     fn lease(&self, reply: &HeadReply) -> Option<RootLease> {
         let leases = self.root_leases.as_ref()?;
         let key = KeyName { domain: reply.head.catalog.incarnation(), generation: reply.generation };
@@ -1458,16 +1454,16 @@ mod tests {
         writes: std::sync::Mutex<Vec<Recorded>>,
         checks: std::sync::atomic::AtomicUsize,
         registered: bool,
-        grace: Duration,
+        window: Duration,
     }
 
     impl Recording {
-        fn new(grace: Duration) -> Arc<Self> {
-            Arc::new(Self { writes: Default::default(), checks: Default::default(), registered: true, grace })
+        fn new(window: Duration) -> Arc<Self> {
+            Arc::new(Self { writes: Default::default(), checks: Default::default(), registered: true, window })
         }
 
-        fn collected(grace: Duration) -> Arc<Self> {
-            Arc::new(Self { writes: Default::default(), checks: Default::default(), registered: false, grace })
+        fn collected(window: Duration) -> Arc<Self> {
+            Arc::new(Self { writes: Default::default(), checks: Default::default(), registered: false, window })
         }
 
         fn writes(&self) -> Vec<Recorded> {
@@ -1499,8 +1495,8 @@ mod tests {
             self.checks.fetch_add(1, Ordering::Relaxed);
             Ok(self.registered)
         }
-        fn collection_grace(&self) -> Duration {
-            self.grace
+        fn unleased_read(&self) -> Duration {
+            self.window
         }
     }
 
@@ -1528,16 +1524,11 @@ mod tests {
 
     #[tokio::test]
     async fn a_short_read_takes_no_lease_and_survives_a_concurrent_collection() {
-        let clock = Arc::new(AtomicI64::new(10));
-        let cell = TestCell::new({
-            let clock = Arc::clone(&clock);
-            Arc::new(move || Timestamp(clock.load(Ordering::Relaxed)))
-        });
+        let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let id = Uuid::from_u128(1);
         let log = cell.log(id).await;
         let cancellation = CancellationToken::new();
-        let grace = cell.storage().collection_grace();
-        let leases = Recording::new(grace);
+        let leases = Recording::new(Duration::from_secs(60));
         let writer = MultiServing::new(cell.writer(id, &log, 1).await, Arc::clone(&cell.memory), Arc::clone(&cell.buffers))
             .with_root_leases(Arc::clone(&leases) as Arc<dyn RootLeases>);
         writer.transact(write(1, "one", None), &cancellation).await.unwrap();
@@ -1549,12 +1540,11 @@ mod tests {
             writer.database().lock().await.retained_root(None).await.unwrap();
         }
         cell.storage().collect().await.unwrap();
-        clock.store(10 + i64::try_from(grace.as_micros()).unwrap() - 1, Ordering::Relaxed);
         let (collected, read) = tokio::join!(cell.storage().collect(), titles(view, &cell));
         collected.unwrap();
 
-        assert_eq!(read, vec![Value::Utf8("one".into())]);
-        assert!(leases.writes().is_empty(), "a read within half the grace writes nothing to the ledger");
+        assert_eq!(read, vec![Value::Utf8("one".into())], "the newer roots still reach the files the read uses");
+        assert!(leases.writes().is_empty(), "a read within its unleased window writes nothing to the ledger");
     }
 
     #[tokio::test]
@@ -1581,12 +1571,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_read_still_running_past_half_the_grace_leases_its_root_rechecks_it_and_renews_it() {
+    async fn a_read_still_running_past_its_unleased_window_leases_its_root_rechecks_it_and_renews_it() {
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let id = Uuid::from_u128(1);
         let log = cell.log(id).await;
         let cancellation = CancellationToken::new();
-        let leases = Recording::new(Duration::from_millis(200));
+        let leases = Recording::new(Duration::from_millis(100));
         let writer = MultiServing::new(cell.writer(id, &log, 1).await, Arc::clone(&cell.memory), Arc::clone(&cell.buffers))
             .with_root_leases(Arc::clone(&leases) as Arc<dyn RootLeases>)
             .with_root_lease_length(Duration::from_millis(200));
@@ -1601,7 +1591,7 @@ mod tests {
 
         tokio::time::sleep(Duration::from_millis(120)).await;
         lease.check().await.unwrap();
-        let session = lease.session().expect("past half the grace the read leases");
+        let session = lease.session().expect("past its unleased window the read leases");
         let landed = leases.writes();
         let [Recorded::Lease(leased, first)] = landed.as_slice() else { panic!("expected one lease: {landed:?}") };
         assert_eq!(*leased, session);
@@ -1628,7 +1618,7 @@ mod tests {
         let id = Uuid::from_u128(1);
         let log = cell.log(id).await;
         let cancellation = CancellationToken::new();
-        let leases = Recording::collected(Duration::from_millis(100));
+        let leases = Recording::collected(Duration::from_millis(50));
         let writer = MultiServing::new(cell.writer(id, &log, 1).await, Arc::clone(&cell.memory), Arc::clone(&cell.buffers))
             .with_root_leases(Arc::clone(&leases) as Arc<dyn RootLeases>);
         writer.transact(write(1, "one", None), &cancellation).await.unwrap();
@@ -1652,7 +1642,7 @@ mod tests {
         let id = Uuid::from_u128(1);
         let log = cell.log(id).await;
         let cancellation = CancellationToken::new();
-        let leases = Recording::new(Duration::from_millis(100));
+        let leases = Recording::new(Duration::from_millis(50));
         let writer = MultiServing::new(cell.writer(id, &log, 1).await, Arc::clone(&cell.memory), Arc::clone(&cell.buffers))
             .with_root_leases(Arc::clone(&leases) as Arc<dyn RootLeases>);
         writer.transact(write(1, "one", None), &cancellation).await.unwrap();
@@ -2651,7 +2641,7 @@ mod tests {
         let id = Uuid::from_u128(1);
         let log = cell.log(id).await;
         let cancellation = CancellationToken::new();
-        let leases = Recording::collected(Duration::from_millis(100));
+        let leases = Recording::collected(Duration::from_millis(50));
         let writer = MultiServing::new(cell.writer(id, &log, 1).await, Arc::clone(&cell.memory), Arc::clone(&cell.buffers))
             .with_root_leases(Arc::clone(&leases) as Arc<dyn RootLeases>);
         let written = writer.transact(write(1, "one", None), &cancellation).await.unwrap();

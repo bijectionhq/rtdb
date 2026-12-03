@@ -1,13 +1,12 @@
-//! Collection: one reachability walk from every retained root in the domain, then deletion of what stayed
-//! unreachable for the grace period. Several collectors may run at once.
+//! Collection: one reachability walk from every retained root in the domain, then deletion of what it did not reach
+//! and no live tenure's tag protects. Several collectors may run at once; no clock and no grace decide a deletion.
 //!
 //! - Each holder registers its retained roots under `roots/<inc>`, before it announces a new one.
-//! - A root that leaves the registry stays in it as a tombstone, which collection walks for the grace.
-//! - The candidate ledger records when each unreachable object was first seen. Collectors merge into it by
-//!   compare-and-swap, and a first-seen time only ever moves earlier.
+//! - A root that leaves the registry is no longer walked; a read still on it restarts on its database's newest root
+//!   once a file it needs has gone, and a read that must not restart leases its root.
 //! - Just before each deletion the collector re-reads the registry and the session leases, and walks any root
 //!   registered or leased since its walk.
-//! - Both the grace and lease expiry are widened by the domain's clock drift, since another node's clock wrote them.
+//! - Lease expiry is widened by the domain's clock drift, since another node's clock wrote it.
 //! - Each pass prunes the sessions whose leases expired, so the lease registers stay bounded.
 
 use std::{
@@ -61,43 +60,7 @@ pub enum DisposalProgress {
 /// A registered root: the position it covers, its top digest and the key generations its announcement names.
 pub(crate) type RegisteredRoot = (u64, [u8; 32], Vec<KeyName>);
 
-/// How long the registry keeps a root collection walks from once its holder deregisters it.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Retention {
-    pub(crate) grace_micros: i64,
-    pub(crate) drift_micros: i64,
-}
-
-impl Retention {
-    pub(crate) fn new(grace: Duration, drift_micros: i64) -> Self {
-        Self { grace_micros: micros(grace), drift_micros }
-    }
-
-    /// Whether a collector reading `now` still walks `tombstone`: `grace` past its deregistration, widened by the drift
-    /// bound once, since another node's clock wrote it.
-    fn walks(&self, tombstone: &Tombstone, now: i64) -> bool {
-        now < tombstone.deregistered.saturating_add(self.grace_micros).saturating_add(self.drift_micros)
-    }
-
-    /// Whether a holder reading `now` may drop `tombstone`: only once every collector, whatever its clock, has stopped
-    /// walking it.
-    fn lapsed(&self, tombstone: &Tombstone, now: i64) -> bool {
-        now >= self.lapse(tombstone)
-    }
-
-    fn lapse(&self, tombstone: &Tombstone) -> i64 {
-        tombstone.deregistered.saturating_add(self.grace_micros).saturating_add(self.drift_micros.saturating_mul(2))
-    }
-}
-
 pub(crate) fn micros(duration: Duration) -> i64 { i64::try_from(duration.as_micros()).unwrap_or(i64::MAX) }
-
-/// A root its holder deregistered at `deregistered`, which collection still walks from for the grace.
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct Tombstone {
-    root: RegisteredRoot,
-    deregistered: i64,
-}
 
 /// A root of this incarnation that the fork child `child` starts from, registered by the parent's holder while its fold
 /// pins it.
@@ -107,14 +70,12 @@ pub(crate) struct RegisteredPin {
     pub(crate) root: RegisteredRoot,
 }
 
-/// One incarnation's registry: the tenure that wrote it, its registered roots, the roots its fork children pin, and the
-/// tombstones of those it deregistered.
+/// One incarnation's registry: the tenure that wrote it, its registered roots and the roots its fork children pin.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Registry {
     epoch: u64,
     live: Vec<RegisteredRoot>,
     pins: Vec<RegisteredPin>,
-    tombstones: Vec<Tombstone>,
 }
 
 fn registry(inc: Uuid) -> Versioned {
@@ -122,11 +83,8 @@ fn registry(inc: Uuid) -> Versioned {
 }
 
 /// Replaces `inc`'s registered roots, unless a holder under a later tenure registered first.
-/// A root that leaves the registry becomes a tombstone in the same write, so no reader of the registry ever sees it
-/// neither registered nor tombstoned while it still protects its files.
 pub(crate) async fn register_roots(
-    store: &dyn ObjectStore, inc: Uuid, epoch: Epoch, retention: Retention, now: i64,
-    roots: impl IntoIterator<Item = RegisteredRoot>, pins: Vec<RegisteredPin>,
+    store: &dyn ObjectStore, inc: Uuid, epoch: Epoch, roots: impl IntoIterator<Item = RegisteredRoot>, pins: Vec<RegisteredPin>,
 ) -> Result<()> {
     let roots: Vec<RegisteredRoot> = roots.into_iter().collect();
     let registry = registry(inc);
@@ -136,7 +94,7 @@ pub(crate) async fn register_roots(
         if observed.bytes.is_some() && current.epoch > epoch.0 {
             return Ok(());
         }
-        let next = current.replaced(epoch.0, &roots, &pins, retention, now);
+        let next = Registry { epoch: epoch.0, live: roots.clone(), pins: pins.clone() };
         if registry.swap(store, &observed, encode_registry(&next)?).await? {
             return Ok(());
         }
@@ -144,40 +102,23 @@ pub(crate) async fn register_roots(
 }
 
 impl Registry {
-    fn replaced(&self, epoch: u64, roots: &[RegisteredRoot], pins: &[RegisteredPin], retention: Retention, now: i64) -> Self {
-        let kept = |root: &RegisteredRoot| roots.iter().chain(pins.iter().map(|pin| &pin.root)).any(|kept| same(kept, root));
-        let deregistered = self.live.iter().chain(self.pins.iter().map(|pin| &pin.root)).filter(|root| !kept(root))
-            .map(|root| Tombstone { root: root.clone(), deregistered: now });
-        let tombstones = self.tombstones.iter().cloned()
-            .filter(|tombstone| !kept(&tombstone.root))
-            .chain(deregistered)
-            .filter(|tombstone| !retention.lapsed(tombstone, now))
-            .collect();
-        Self { epoch, live: roots.to_vec(), pins: pins.to_vec(), tombstones }
-    }
-
-    /// The roots a collector reading `now` walks: every registered and pinned one and every tombstone not yet lapsed.
-    fn walked(&self, retention: Retention, now: i64) -> impl Iterator<Item = &RegisteredRoot> {
-        self.live.iter().chain(self.pins.iter().map(|pin| &pin.root)).chain(self.tombstones.iter()
-            .filter(move |tombstone| retention.walks(tombstone, now))
-            .map(|tombstone| &tombstone.root))
+    /// The roots collection walks: every registered and pinned one.
+    fn walked(&self) -> impl Iterator<Item = &RegisteredRoot> {
+        self.live.iter().chain(self.pins.iter().map(|pin| &pin.root))
     }
 }
 
-fn same(a: &RegisteredRoot, b: &RegisteredRoot) -> bool { (a.0, a.1) == (b.0, b.1) }
-
-/// The key generations every incarnation's walked roots name: registered roots and tombstones a collector reading `now`
-/// still walks. A fork child's root names the parent's generations its inherited files and pages are sealed under.
-pub(crate) async fn named_generations(store: &dyn ObjectStore, retention: Retention, now: i64) -> Result<BTreeSet<KeyName>> {
+/// The key generations every incarnation's registered and pinned roots name. A fork child's root names the parent's
+/// generations its inherited files and pages are sealed under.
+pub(crate) async fn named_generations(store: &dyn ObjectStore) -> Result<BTreeSet<KeyName>> {
     let mut named = BTreeSet::new();
     for (_, registry) in registries(store).await? {
-        named.extend(registry.walked(retention, now).flat_map(|(_, _, keys)| keys.iter().copied()));
+        named.extend(registry.walked().flat_map(|(_, _, keys)| keys.iter().copied()));
     }
     Ok(named)
 }
 
 /// For each generation a registered or pinned root names, the incarnations whose registries hold such a root.
-/// Tombstones are left out: they keep only reads already begun, for at most the grace.
 pub(crate) async fn generation_namers(store: &dyn ObjectStore) -> Result<BTreeMap<KeyName, BTreeSet<Uuid>>> {
     let mut namers: BTreeMap<KeyName, BTreeSet<Uuid>> = BTreeMap::new();
     for (inc, registry) in registries(store).await? {
@@ -287,21 +228,20 @@ pub(crate) async fn registered_root(store: &dyn ObjectStore, inc: Uuid, through:
         .map(|(_, _, keys)| keys))
 }
 
-/// Deregisters every root of the disposed `inc` as a tombstone stamped `now`, so that a read begun before the
-/// disposal keeps its files for the grace like any other deregistration.
-pub(crate) async fn unregister_roots(store: &dyn ObjectStore, inc: Uuid, retention: Retention, now: i64) -> Result<()> {
-    deregister_roots(store, inc, &[], retention, now).await
+/// Deregisters every root of the disposed `inc`; a read still on one restarts on a live root when a file goes.
+pub(crate) async fn unregister_roots(store: &dyn ObjectStore, inc: Uuid) -> Result<()> {
+    deregister_roots(store, inc, &[]).await
 }
 
-/// Deregisters every root of the disposed `inc` but the pins in `kept`, each leaving as a tombstone stamped `now`.
-async fn deregister_roots(store: &dyn ObjectStore, inc: Uuid, kept: &[RegisteredPin], retention: Retention, now: i64) -> Result<()> {
+/// Deregisters every root of the disposed `inc` but the pins in `kept`.
+async fn deregister_roots(store: &dyn ObjectStore, inc: Uuid, kept: &[RegisteredPin]) -> Result<()> {
     let registry = registry(inc);
     loop {
         let observed = registry.read(store).await?;
         let Some(bytes) = observed.bytes.as_ref() else { return Ok(()) };
         let current = decode_registry(bytes)?;
-        let next = current.replaced(current.epoch, &[], kept, retention, now);
-        if next.tombstones.is_empty() && next.pins.is_empty() {
+        let next = Registry { epoch: current.epoch, live: Vec::new(), pins: kept.to_vec() };
+        if next.pins.is_empty() {
             return registry.remove(store).await;
         }
         if registry.swap(store, &observed, encode_registry(&next)?).await? {
@@ -337,10 +277,6 @@ fn encode_registry(registry: &Registry) -> Result<Bytes> {
         bytes.extend_from_slice(pin.child.as_bytes());
         encode_root(&mut bytes, &pin.root)?;
     }
-    for tombstone in &registry.tombstones {
-        bytes.extend_from_slice(&tombstone.deregistered.to_be_bytes());
-        encode_root(&mut bytes, &tombstone.root)?;
-    }
     Ok(Bytes::from(bytes))
 }
 
@@ -373,11 +309,8 @@ fn decode_registry(bytes: &[u8]) -> Result<Registry> {
         registry.pins.push(RegisteredPin { child: Uuid::from_bytes(*child), root });
         rest = tail;
     }
-    while !rest.is_empty() {
-        let (deregistered, tail) = rest.split_first_chunk::<8>().ok_or_else(malformed)?;
-        let (root, tail) = decode_root(tail)?;
-        registry.tombstones.push(Tombstone { root, deregistered: i64::from_be_bytes(*deregistered) });
-        rest = tail;
+    if !rest.is_empty() {
+        return Err(malformed());
     }
     Ok(registry)
 }
@@ -422,11 +355,9 @@ impl DomainStorage {
 
     /// One collection pass.
     ///
-    /// A file is deleted only after it has been continuously unreachable for `grace`.
-    /// Unreachable means from every registered root and from every root tombstoned within the last `grace`.
-    /// Reader leases count as roots too, a parent registers the roots its fork children pin with its own, and any pass
-    /// that sees a file reachable clears its mark.
-    /// A disposed incarnation's prefixes go in the pass that finds its last tombstone lapsed.
+    /// A file is deleted once no registered, pinned, current or leased root reaches it and no live tenure tags it.
+    /// A parent registers the roots its fork children pin with its own.
+    /// A disposed incarnation's prefixes go in the pass that finds no fork child still needing one of its pins.
     /// An ancestor's copy an erase condemned goes from that erase's destroy time unless a live database outside the
     /// eraser's family reaches it.
     pub async fn collect(&self) -> Result<Collected> {
@@ -441,12 +372,12 @@ impl DomainStorage {
         }
         let mut collected = walk.finish().await?;
         collected.deleted += swept;
-        collected.named_generations = named_generations(self.store.as_ref(), self.retention(), (self.options.clock)().0).await?;
+        collected.named_generations = named_generations(self.store.as_ref()).await?;
         Ok(collected)
     }
 
-    /// Collects the disposed `inc` alone, for a control plane that finds no node holding it: once its tombstones have
-    /// lapsed, deletes its registry, its catalog pages, its journal and database objects, its ledgers and its unit
+    /// Collects the disposed `inc` alone, for a control plane that finds no node holding it: once no fork child needs
+    /// one of its pins, deletes its registry, its catalog pages, its journal and database objects, its ledgers and its unit
     /// keys, keeping only what a live fork child still reaches. Its unreachable published files leave through `collect`.
     pub async fn collect_disposed(&self, inc: Uuid) -> Result<DisposalProgress> {
         if !super::disposed(self.store.as_ref(), inc).await? {
@@ -458,25 +389,24 @@ impl DomainStorage {
             return Ok(DisposalProgress::Remaining { until });
         }
         let (_, gone) = self.sweep_disposed(inc, &walk).await?;
-        let now = (self.options.clock)().0;
-        Ok(if gone { DisposalProgress::Gone } else {
-            DisposalProgress::Remaining { until: Timestamp(now.saturating_add(micros(self.options.collection_grace))) }
-        })
+        Ok(if gone { DisposalProgress::Gone } else { DisposalProgress::Remaining { until: self.next_disposal_pass() } })
     }
 
-    /// When the disposed `inc`'s registry can go, or `None` once it has: its last tombstone's lapse, or a grace from
-    /// now while a disposal is still tombstoning its live roots or a fork child still needs a pin.
+    fn next_disposal_pass(&self) -> Timestamp {
+        Timestamp((self.options.clock)().0.saturating_add(micros(self.options.disposal_pace)))
+    }
+
+    /// When to look at the disposed `inc`'s registry again, or `None` once it has gone: it stays while a disposal is
+    /// still deregistering its live roots or a fork child still needs a pin.
     async fn disposal_pending(&self, inc: Uuid) -> Result<Option<Timestamp>> {
-        let Some(bytes) = registry(inc).read(self.store.as_ref()).await?.bytes else { return Ok(None) };
+        let store = self.store.as_ref();
+        let Some(bytes) = registry(inc).read(store).await?.bytes else { return Ok(None) };
         let current = decode_registry(&bytes)?;
-        let retention = self.retention();
-        let now = (self.options.clock)().0;
-        let until = if current.live.is_empty() && current.pins.is_empty() {
-            current.tombstones.iter().map(|tombstone| retention.lapse(tombstone)).max().unwrap_or(now)
-        } else {
-            now.saturating_add(retention.grace_micros)
-        };
-        Ok(Some(Timestamp(until.max(now))))
+        if current.live.is_empty() && current.pins.is_empty() {
+            registry(inc).remove(store).await?;
+            return Ok(None);
+        }
+        Ok(Some(self.next_disposal_pass()))
     }
 
     async fn disposed_incarnations(&self) -> Result<Vec<Uuid>> {
@@ -513,15 +443,6 @@ impl DomainStorage {
         Ok((deleted, !kept && registry(inc).read(store).await?.bytes.is_none()))
     }
 
-    /// The drift bound collection widens every time bound by once, since another node's clock wrote it.
-    /// A reader's monotonic deadline subtracts it from half the grace, so that the margin is not counted twice.
-    pub fn drift(&self) -> Duration {
-        Duration::from_micros(self.options.drift_micros.unsigned_abs())
-    }
-
-    pub(crate) fn retention(&self) -> Retention {
-        Retention::new(self.options.collection_grace, self.options.drift_micros)
-    }
 
     /// Deregisters each disposed incarnation's pins once the fork child each serves has a registered root of its own or
     /// has been disposed.
@@ -544,12 +465,12 @@ impl DomainStorage {
             }
         }
         if !current.live.is_empty() || needed != current.pins {
-            deregister_roots(store, inc, &needed, self.retention(), (self.options.clock)().0).await?;
+            deregister_roots(store, inc, &needed).await?;
         }
         Ok(())
     }
 
-    /// Every incarnation's roots this pass walks: its registered roots and its tombstones not yet lapsed.
+    /// Every incarnation's roots this pass walks: its registered and pinned roots.
     async fn walked_roots(&self) -> Result<Vec<(Uuid, Vec<RegisteredRoot>)>> {
         let store = self.store.as_ref();
         let mut incs = BTreeSet::new();
@@ -561,19 +482,17 @@ impl DomainStorage {
                 incs.insert(inc);
             }
         }
-        let (retention, now) = (self.retention(), (self.options.clock)().0);
         let mut walked = Vec::new();
         for inc in incs {
             let Some(bytes) = registry(inc).read(store).await?.bytes else { continue };
             let current = decode_registry(&bytes)?;
             // Only a disposed incarnation's registry empties for good: no holder can register into it meanwhile.
-            if current.live.is_empty() && current.pins.is_empty() && current.tombstones.iter().all(|tombstone| retention.lapsed(tombstone, now))
-                && super::disposed(store, inc).await?
+            if current.live.is_empty() && current.pins.is_empty() && super::disposed(store, inc).await?
             {
                 registry(inc).remove(store).await?;
                 continue;
             }
-            walked.push((inc, current.walked(retention, now).cloned().collect()));
+            walked.push((inc, current.walked().cloned().collect()));
         }
         Ok(walked)
     }

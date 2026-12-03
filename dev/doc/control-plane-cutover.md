@@ -96,7 +96,7 @@ This pass adopts the storage names rtdb-3c landed on `main` (holder lane `8c45bf
   The node builds one `rtdb_db::JobDispatcher::new(storage.clone(), RosterWorkers::new(table), worker_client_tls(&identity)?)` in `Agent::new` and shares it (`Arc`) across all holdings.
   The worker's job service only serves jobs (`DomainStorage::serve_jobs`).
 - **Configuration.** `node`, `worker` and the reconciler's drill build storage only through `rtdb_server::multi::domain_storage(configuration, scope, stamps, memory)`.
-  That function reads the `domainStorage:` section (`{bucket, prefix, domain, collectionInterval, collectionGrace, retiredGenerationGrace, jobInterval, keyService}`).
+  That function reads the `domainStorage:` section (`{bucket, prefix, domain, collectionInterval, retiredGenerationGrace, jobInterval, keyService}`).
   The ledger-cipher parameter it briefly took is gone: storage seals the key ledgers under a domain data key it derives from the domain's `KeyService` (`3b8e647e12`), so the control plane passes no cipher.
   The `--domain` flag stays until the configuration carries the domain everywhere; `reconcile --domains` stays, because one reconciler serves several domains.
 - **Fork depth (SPEC §8 limit 18).** `NameItem.depth` is the number of fork edges from the name's database to a root database with no basis.

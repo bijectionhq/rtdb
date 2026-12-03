@@ -493,4 +493,21 @@ An object written and superseded between two passes while its tenure lives keeps
 ### 11.8 Collection walks root objects (SPEC r4 §6.1)
 
 Each pass lists `db/<db>/roots/` and walks every database's newest root object beside its registered roots, and an unrooted publication settles against the newer of the two.
-Registries stay for what root objects do not carry: retained roots for as-of reads and restores, fork pins and tombstones.
+Registries stay for what root objects do not carry: retained roots for as-of reads and restores, and fork pins.
+
+### 11.9 Only a tagged handle writes published objects (SPEC r4 §6.3)
+
+`UnitStore::sealed_upload` refuses a published object or catalog page through a store without a sealing handle (`rtdb/untagged-upload`), and only `UnitStore::sealing(generation, tag)` makes one.
+The raw provider store is opened in `server/src/multi.rs` and reaches nothing but `DomainStorage::new`, where it is wrapped at once.
+`DomainStorage.store` is an untagged `UnitStore`, so it refuses those families too.
+So an untagged object under `~objects/` or `catalog/` comes from outside the domain's writers, and the first pass that finds it unreachable may delete it.
+
+### 11.10 Reads restart instead of a grace (IDEAL §4, T3)
+
+A Flight v1 query opens and pulls its first batch in a loop that starts again on the database's newest root when a file it reads has gone, up to `READ_RESTARTS` (3) times, then refuses `rtdb/read-restarts-exhausted`.
+A read that has delivered part of its answer fails on a lost file rather than finishing from another root.
+With that in place, `collection_grace` and registry tombstones are gone: a deregistered root is walked no longer, and a disposed incarnation's registry goes once no fork child needs a pin.
+A read leases its root after `UNLEASED_READ` (60 seconds) instead of after half the grace, and `retired_generation_grace` has to cover that window, since a lost key does not restart a read.
+Disposal pacing is `DomainOptions::disposal_pace`, which the server sets to `collectionInterval`, and the laggard wake cadence is `notice_cadence`.
+The `collectionGrace` configuration key is refused.
+Node-session (pgwire) reads of a multi capture do not restart yet; they fail on a lost file.
