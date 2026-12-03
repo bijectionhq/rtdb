@@ -395,10 +395,6 @@ async fn replica_summary(
                 json!({"kind":"transaction","tx_id":tx.tx_id,"system_time_micros":tx.system_time_micros,
                     "source_position":tx.src_msg_id,"committed":tx.committed,"external_source_token":tx.external_source_token})
             }
-            ReplicaBody::BlockBoundary(block) => json!({"kind":"boundary","block_index":block.block_index,"source_position":block.latest_processed_msg_id,
-                "external_source_token":block.external_source_token}),
-            ReplicaBody::BlockUploaded(block) => json!({"kind":"upload","block_index":block.block_index,"source_position":block.latest_processed_msg_id,
-                "external_source_token":block.external_source_token,"storage_version":block.storage_version,"storage_epoch":block.storage_epoch}),
             ReplicaBody::TriesAdded(add) => json!({"kind":"tries_added","source_position":add.source_msg_id}),
             _ => return Err("unexpected message in native refused-claim replay".into()),
         };

@@ -1,10 +1,10 @@
 mod namespace;
 
-use std::{collections::BTreeMap, fs::{self, OpenOptions}, io::{Read, Write}, path::{Path, PathBuf}, sync::Arc, time::Duration};
+use std::{fs::{self, OpenOptions}, io::{Read, Write}, path::{Path, PathBuf}, sync::Arc, time::Duration};
 
 use prost::Message;
 use rtdb_columnar::MemoryBudget;
-use rtdb_format::{catalog::{BlockCatalog, TableBlock}, envelope::{ReplicaBody, ReplicaEnvelope}, keys::{block_index_from_key, TableSlug, TrieKey}};
+use rtdb_format::{envelope::{ReplicaBody, ReplicaEnvelope}, keys::{TableSlug, TrieKey}};
 use rtdb_node::{DatabaseResources, LogAccess, ResourceFactory};
 use rtdb_server::config::{ParsedConfiguration, ProcessEnvironment};
 use rtdb_storage::{ObjectKey, ObjectStore, ReadReservation, log::{Log, LogOffset}};
@@ -114,8 +114,6 @@ async fn capture_log(log: &dyn Log, replica: bool, kind: TokenKind, output: &Pat
                 let body = match envelope.message {
                     ReplicaBody::ResolvedTx(tx) => json!({"kind":"resolved_tx", "tx_id":tx.tx_id, "system_time_micros":tx.system_time_micros,
                         "source_position":tx.src_msg_id, "external_token":token(tx.external_source_token.as_deref(), kind)?}),
-                    ReplicaBody::BlockBoundary(block) => json!({"kind":"block_boundary", "block_index":block.block_index,
-                        "source_position":block.latest_processed_msg_id, "external_token":token(block.external_source_token.as_deref(), kind)?}),
                     _ => Value::Null,
                 };
                 Ok(json!({"term":envelope.term.0, "term_sequence":envelope.term_sequence.map(|value|value.0), "body":body}))
@@ -126,34 +124,6 @@ async fn capture_log(log: &dyn Log, replica: bool, kind: TokenKind, output: &Pat
     }
     if tip >= 0 && records.last().and_then(|record|record["offset"].as_i64()) != Some(tip) { return Err("captured log range does not reach the observed durable tip".into()); }
     Ok(json!({"tip":tip,"records":records}))
-}
-
-fn catalog(output: &Path, objects: &[Value], kind: TokenKind, memory: &Arc<MemoryBudget>) -> Result<Value> {
-    let latest = objects.iter().filter_map(|item| block_index_from_key(item["key"].as_str()?).ok().map(|index|(index,item))).max_by_key(|(index,_)|*index);
-    let Some((index, object)) = latest else { return Ok(Value::Null); };
-    let block_bytes = read_bounded(&output.join(object["file"].as_str().ok_or("catalog file absent")?), 16 * 1024 * 1024)?;
-    let block = BlockCatalog::decode_reserved(&block_bytes, memory.reserve(block_bytes.len().checked_mul(64).ok_or("catalog bound overflow")?.checked_add(65536).ok_or("catalog bound overflow")?)?)?;
-    if index != block.block_index() { return Err("catalog filename and stored block index disagree".into()); }
-    let mut tables = BTreeMap::new();
-    let mut identities = BTreeMap::new();
-    for entry in block.table_entries()? {
-        let key = entry.slug.block_key(index)?;
-        let item = objects.iter().find(|item|item["key"] == key).ok_or("latest block is missing its recorded table block")?;
-        let bytes = read_bounded(&output.join(item["file"].as_str().ok_or("table-block file absent")?), 16 * 1024 * 1024)?;
-        let table = TableBlock::decode_reserved(&bytes, memory.reserve(bytes.len().checked_mul(64).ok_or("table catalog bound overflow")?.checked_add(65536).ok_or("table catalog bound overflow")?)?)?;
-        identities.insert(entry.table.clone(), entry.slug);
-        tables.insert(entry.table, table);
-    }
-    let tries = rtdb_index::TrieCatalog::load(&tables, 100 * 1024 * 1024, block.latest_completed_tx().map_or(rtdb_types::Timestamp(0),|tx|tx.system_time))?;
-    let jobs = rtdb_maintenance::available_jobs(&tries)?.into_iter().map(|job| {
-        let slug = identities.get(&job.table).ok_or("job table lacks a recorded slug")?;
-        Ok(json!({"table":job.table.schema_and_table(),"output":job.output.to_string(),"data_key":slug.data_key(&job.output),
-            "metadata_key":slug.metadata_key(&job.output),"inputs":job.inputs.iter().map(ToString::to_string).collect::<Vec<_>>()}))
-    }).collect::<Result<Vec<_>>>()?;
-    Ok(json!({"block_index":index.0,"source_position":block.latest_source_position().map(|value|value.0),
-        "replica_position":block.boundary_replica_position().map(|value|value.0),"term":block.boundary_term().0,
-        "term_sequence":block.boundary_term_sequence().map(|value|value.0),"tx_key":block.latest_completed_tx().map(|tx|json!({"tx_id":tx.tx_id.0,"system_time_micros":tx.system_time.0})),
-        "external_token":token(block.external_source_token(),kind)?,"available_compactions":jobs}))
 }
 
 async fn capture(request: &Request, resources: &DatabaseResources, output: &Path, memory: &Arc<MemoryBudget>) -> Result<Value> {
@@ -171,10 +141,9 @@ async fn capture(request: &Request, resources: &DatabaseResources, output: &Path
     let before = listed.iter().map(|item|(&item.key,item.size)).collect::<Vec<_>>();
     let after = resources.store.list(None).await?;
     if before != after.iter().map(|item|(&item.key,item.size)).collect::<Vec<_>>() { return Err("object inventory changed during capture".into()); }
-    let catalog = catalog(output, &objects, request.token_kind, memory)?;
     let source = capture_log(resources.logs.source.as_ref(), false, request.token_kind, &output.join("source"), memory, &mut remaining).await?;
     let replica = capture_log(resources.logs.replica.as_ref(), true, request.token_kind, &output.join("replica"), memory, &mut remaining).await?;
-    Ok(json!({"objects":objects,"catalog":catalog,"source":source,"replica":replica,"captured_bytes":request.maximum_bytes-remaining,
+    Ok(json!({"objects":objects,"source":source,"replica":replica,"captured_bytes":request.maximum_bytes-remaining,
         "storage_version":resources.storage_version.0,"storage_epoch":resources.storage_epoch.0,
         "source_epoch":resources.logs.source_epoch.0,"replica_epoch":resources.logs.replica_epoch.0}))
 }

@@ -245,36 +245,6 @@ impl ArtefactBuilder for Uploading {
 }
 
 #[tokio::test]
-async fn a_group_artefact_is_recorded_on_every_member_and_retired_with_one_delete() {
-    // The definition's version, 1, is at or below the basis, so it retires once it leaves force.
-    let block = rtdb_format::catalog::BlockCatalog::from_proto(rtdb_format::block::proto::Block { latest_processed_msg_id: Some(10), boundary_replica_msg_id: Some(-1), term_id: Some(0), block_index: Some(10),
-        latest_completed_tx: Some(rtdb_format::block::proto::TxKey { tx_id: Some(10), system_time: Some(10_000_000), ..Default::default() }), ..Default::default() }).unwrap();
-    let tables = TableCatalog::load(Some(block), &Default::default()).unwrap().with_seeded_table(table(), Vec::new()).unwrap();
-    assert_eq!(tables.entry(&table()).unwrap().slug.as_str(), "public$docs");
-    let state = Arc::new(PartitionState::new(PartitionValue::loaded(catalog(), tables, TrieConfig::default()).unwrap()));
-    let store = Arc::new(rtdb_storage::MemoryStore::default());
-    let builder = Arc::new(Uploading { store: store.clone(), definitions: Mutex::new(vec![ArtefactDefinition { historical: false, ..grouped("body", 400) }]), built: Mutex::new(Vec::new()), repair: None });
-    let (driver, handle) = ArtefactDriver::new(state.clone() as Arc<dyn SnapshotSource>, builder.clone(), Arc::new(Applying(state.clone())), (StorageVersion(7), StorageEpoch(0)), "search", store.clone(), 2, 4, false).unwrap();
-    let cancellation = CancellationToken::new();
-    let running = tokio::spawn(driver.run(cancellation.clone()));
-    handle.build_all().await.unwrap();
-    assert_eq!(keys(&builder.built.lock().unwrap()), ["body:g02-rc-b00"]);
-    let members = "l02-rc-p0-b00".parse::<TrieKey>().unwrap().part_group().unwrap().members();
-    for member in &members {
-        let catalog = state.value();
-        let record = catalog.trie_catalog().trie(&table(), member).unwrap().artefact("search", "body", 1).cloned();
-        assert_eq!(record.map(|record| record.scope()), Some(ArtefactScope::PartGroup), "{member}");
-    }
-    assert_eq!(store.list(None).await.unwrap().len(), 1);
-    builder.definitions.lock().unwrap().clear();
-    handle.build_all().await.unwrap();
-    assert!(store.list(None).await.unwrap().is_empty(), "the group's one object is deleted");
-    assert!(members.iter().all(|member| state.value().trie_catalog().trie(&table(), member).unwrap().artefacts.is_empty()), "every member's record is removed");
-    cancellation.cancel();
-    running.await.unwrap().unwrap();
-}
-
-#[tokio::test]
 async fn a_shared_artefact_with_a_collected_input_is_replaced_by_the_survivors_own_files() {
     let definition = ArtefactDefinition { historical: false, ..grouped("body", 400) };
     let first = "l02-rc-p0-b00".parse::<TrieKey>().unwrap();

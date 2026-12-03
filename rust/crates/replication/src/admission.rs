@@ -1,4 +1,3 @@
-use rtdb_format::catalog::BlockCatalog;
 use rtdb_types::Result;
 
 use crate::admission_step::{Admission, TermFence, Verdict};
@@ -31,8 +30,6 @@ impl std::ops::Deref for AdmittedReplica {
 }
 
 impl TermFence {
-    pub fn from_catalog(block: &BlockCatalog) -> Result<Self> { Self::from_boundary(block.boundary_term(), block.boundary_term_sequence()) }
-
     pub(crate) fn admit_record(&mut self, record: ReplicaRecord) -> Result<(Admission, Option<AdmittedReplica>)> {
         let admission = self.admit(record.envelope.term, record.envelope.term_sequence)?;
         let admitted = (admission.verdict == Verdict::Apply).then(|| AdmittedReplica(record));
