@@ -10,6 +10,7 @@
 #   retry/<cell>/<hh>/<p>/<key>     lifecycle retry-key record          the `control` role only; create, if-match, delete
 #   due/<cell>/retry/<hh>/...       retry-key expiry timers             the `control` role only; create-only, then delete
 #   keeper/<cell>/<zone>/...        self-written keeper hints           the keeper role (multi_keeper.tf)
+#   retire/<cell>/<keeper>          a keeper's retirement               operators only (`keeper_retire_principals`)
 # Every grant is on `<kind>/<pool>/*` (or `<kind>/<cell>/*`). An S3 ARN's `*` spans `/`, so `head/<pool>/*` matches
 # the sharded `head/<pool>/<hh>/<db>` (r4 Q8); the pool stays the first segment for IAM.
 # Readers (r4 §5.2): nodes read every pool's `head/` (pool moves and forks read another pool's head; the cell is the
@@ -40,12 +41,22 @@
 # edge and only reads routes (§9 Routing); giving it route writes would let the internet-facing process re-point
 # names across pools. Create and pool move (§7 Lifecycle) update the route from the control plane, which assumes this
 # role: ECS tasks, and the principals in `multi.control_principals`. It has no node certificate, no data and no keys.
+#
+# Writer of `retire/<cell>/`: an operator, never a keeper. A keeper's retirement is decided outside the keepers, so the
+# keeper role reads `retire/<cell>/` and writes nothing there. The bucket policy grants PutObject on `retire/<cell>/*`
+# to the principals in `multi.keeper_retire_principals` and denies PutObject anywhere under `retire/` to every other
+# principal, whatever its IAM policies say (`aws:PrincipalArn` is a role's ARN for its sessions too).
 
 locals {
   multi_pools          = local.multi_services ? keys(local.multi_config.pools) : []
   multi_registers_arn  = one(aws_s3_bucket.multi_registers[*].arn)
   multi_route_prefix   = local.multi_services ? "route/${local.multi_config.cell}/" : null
   multi_keeper_prefix  = local.multi_services ? "keeper/${local.multi_config.cell}/" : null
+  multi_retire_prefix  = local.multi_services ? "retire/${local.multi_config.cell}/" : null
+  multi_retire_writers = local.multi_services ? local.multi_config.keeper_retire_principals : []
+  # One element where no operator, or some operators, may write `retire/<cell>/`: the bucket policy's statements differ.
+  multi_retire_unnamed = length(local.multi_retire_writers) == 0 ? [true] : []
+  multi_retire_named   = length(local.multi_retire_writers) == 0 ? [] : [true]
   multi_pool_registers = ["head", "name", "member", "due"]
 
   # Per unit: the register prefixes it reads, creates (if-none-match), swaps (if-match) and deletes.
@@ -123,7 +134,7 @@ resource "aws_s3_bucket_policy" "multi_registers" {
   bucket = aws_s3_bucket.multi_registers[0].id
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [
+    Statement = concat([
       {
         Sid       = "DenyInsecureTransport"
         Effect    = "Deny"
@@ -142,7 +153,32 @@ resource "aws_s3_bucket_policy" "multi_registers" {
         Resource  = [for kind in ["head", "name", "route", "due", "named", "retry"] : "${local.multi_registers_arn}/${kind}/*"]
         Condition = { Null = { "s3:if-none-match" = "true", "s3:if-match" = "true" } }
       },
-    ]
+      ],
+      # Keeper retirements are written by operators only, never by a keeper (or any other role, whatever its IAM
+      # policies grant). With no operator named, nobody writes there.
+      [for _ in local.multi_retire_unnamed : {
+        Sid       = "OnlyOperatorsRetireKeepers"
+        Effect    = "Deny"
+        Principal = "*"
+        Action    = "s3:PutObject"
+        Resource  = "${local.multi_registers_arn}/retire/*"
+      }],
+      [for _ in local.multi_retire_named : {
+        Sid       = "OnlyOperatorsRetireKeepers"
+        Effect    = "Deny"
+        Principal = "*"
+        Action    = "s3:PutObject"
+        Resource  = "${local.multi_registers_arn}/retire/*"
+        Condition = { StringNotLike = { "aws:PrincipalArn" = local.multi_retire_writers } }
+      }],
+      [for _ in local.multi_retire_named : {
+        Sid       = "OperatorsRetireKeepers"
+        Effect    = "Allow"
+        Principal = { AWS = local.multi_retire_writers }
+        Action    = "s3:PutObject"
+        Resource  = "${local.multi_registers_arn}/${local.multi_retire_prefix}*"
+      }],
+    )
   })
   depends_on = [aws_s3_bucket_public_access_block.multi_registers]
 }

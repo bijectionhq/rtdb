@@ -13,7 +13,8 @@
 #
 # The keeper role gets `keys/<domain>/logkeeper/` and nothing else in the key home: no lineage key, keyring, custody
 # key, token key or digest key, and no posture reads or DescribeKey (keyhome's buckets declare their versioning, and
-# `AwsKms` describes nothing). In the registers bucket it writes its own hints under `keeper/<cell>/`.
+# `AwsKms` describes nothing). In the registers bucket it writes its own hints under `keeper/<cell>/` and reads, but
+# never writes, the operators' keeper retirements under `retire/<cell>/` (multi_registers.tf).
 
 locals {
   multi_keeper_key_root = local.multi_services ? "keys/${local.multi_domain}/logkeeper/" : null
@@ -57,12 +58,13 @@ resource "aws_iam_role_policy" "multi_keeper" {
         Resource  = local.multi_domain_keys
         Condition = local.multi_key_context
       },
+      # Its own hints, which it writes, and the operators' retirements, which it only reads.
       {
-        Sid       = "KeeperHintsList"
+        Sid       = "KeeperRegistersList"
         Effect    = "Allow"
         Action    = "s3:ListBucket"
         Resource  = local.multi_registers_arn
-        Condition = { StringLike = { "s3:prefix" = ["${local.multi_keeper_prefix}*"] } }
+        Condition = { StringLike = { "s3:prefix" = ["${local.multi_keeper_prefix}*", "${local.multi_retire_prefix}*"] } }
       },
       {
         Sid      = "KeeperHints"
@@ -70,6 +72,7 @@ resource "aws_iam_role_policy" "multi_keeper" {
         Action   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
         Resource = "${local.multi_registers_arn}/${local.multi_keeper_prefix}*"
       },
+      { Sid = "KeeperRetirementsRead", Effect = "Allow", Action = "s3:GetObject", Resource = "${local.multi_registers_arn}/${local.multi_retire_prefix}*" },
       ],
       # The key buckets encrypt with SSE-KMS under the domain key (storage.tf), so S3 uses the key on the keeper's
       # behalf to write and read an epoch-key object.

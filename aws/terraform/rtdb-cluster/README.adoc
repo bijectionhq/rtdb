@@ -86,6 +86,7 @@ The bucket uses SSE-S3: registers hold no user data and no keys, and KMS stays o
 | `due/<pool>/` | that pool's nodes, create-only, delete | that pool's nodes
 | `route/<cell>/` | the `control` role only, create-only or `If-Match` | the cell's nodes, ingress
 | `keeper/<cell>/` | the keeper role | the cell's nodes
+| `retire/<cell>/` | operators in `multi.keeper_retire_principals` only, by the bucket policy | the keeper role
 |===
 
 IAM grants each write only with an `s3:if-none-match = "*"` or `s3:if-match` condition, and the bucket policy denies any `PutObject` under `head/`, `name/`, `route/` and `due/` that carries neither.
@@ -94,6 +95,10 @@ IAM cannot tell one node of a pool from another, so any node or worker of a pool
 
 The `control` role, `rtdb.<cell>.control`, is the only writer of routes; ingress only reads them.
 ECS tasks and the principals in `multi.control_principals` may assume it.
+
+Keeper retirements, `retire/<cell>/<keeper>`, are written by operators, never by keepers.
+The registers bucket policy lets the role ARNs in `multi.keeper_retire_principals` (default none) put objects under `retire/<cell>/`, and denies `PutObject` under `retire/` to every other principal, whatever its IAM policies grant.
+The keeper role lists and reads `retire/<cell>/` and writes nothing there.
 
 === Storage
 
