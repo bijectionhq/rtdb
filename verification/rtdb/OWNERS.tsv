@@ -728,6 +728,7 @@ verification/rtdb/evidence/EG-W1-2-route-cutover-restore-fixed.md	eg-multi-route
 verification/rtdb/evidence/EG-W1-2-route-cutover-retry.md	eg-multi-route
 verification/rtdb/evidence/EG-W1-2-route-cutover-store-holds-fixed.md	eg-multi-route
 verification/rtdb/evidence/EG-W1-2-route-cutover.md	eg-multi-route
+verification/rtdb/evidence/EG-W1-2-route-registers-locked.md	eg-multi-route
 verification/rtdb/evidence/EG-W1-2-route.md	eg-multi-route
 verification/rtdb/evidence/EG-W1-2-serve-compile.md	eg-multi-serve
 verification/rtdb/evidence/EG-W1-2-serve-cutover.md	eg-multi-serve
