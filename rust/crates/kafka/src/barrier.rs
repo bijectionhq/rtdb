@@ -11,8 +11,13 @@ use crate::{AppendPurpose, KafkaLog};
 
 impl KafkaLog {
     /// Acknowledges a barrier after the assigned broker offset returns its exact bytes.
-    /// The caller must open a topic whose readers recognise the barrier frame.
     pub(super) async fn read_back_barrier_record(&self, barrier: Barrier) -> Result<LogMetadata> {
+        if !self.replica_references {
+            return Err(Anomaly::unsupported(
+                "rtdb.kafka/barrier-log-role",
+                "Only a replica journal can append a read barrier",
+            ));
+        }
         let encoded = barrier.encode();
         let (receipt, stored_frame) = self
             .append_inspecting(

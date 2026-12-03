@@ -796,6 +796,31 @@ mod producer_rights_tests {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn kafka_barrier_refuses_a_source_journal_before_append() {
+        let cluster = MockCluster::new(1).unwrap();
+        cluster.create_topic("barrier-source", 1, 1).unwrap();
+        let configuration = KafkaClusterConfig::new(cluster.bootstrap_servers());
+        let mut options = KafkaLogOptions::new("barrier-source");
+        options.auto_create_topic = false;
+        let opened = KafkaLog::open(
+            &configuration,
+            options,
+            Arc::new(Observer),
+            MemoryBudget::new(64 << 20),
+        )
+        .await
+        .unwrap();
+        let cancellation = CancellationToken::new();
+        let driver = tokio::spawn(opened.driver.unwrap().run(cancellation.clone()));
+        let barrier = Barrier::new(Term(0), [3; 16]).unwrap();
+        let error = opened.log.read_back_barrier(barrier).await.unwrap_err();
+        assert_eq!(error.code, "rtdb.kafka/barrier-log-role");
+        assert_eq!(SharedLog::latest(opened.log.as_ref()).unwrap(), LogOffset(-1));
+        cancellation.cancel();
+        driver.await.unwrap().unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn kafka_barrier_producer_refuses_ordinary_appends_on_a_read_only_replica() {
         assert!(RecordKind::Source.producer_rights(true).is_none());
         let cluster = MockCluster::new(1).unwrap();
