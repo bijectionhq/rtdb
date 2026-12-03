@@ -328,6 +328,7 @@ Verification remains open for horizon advancement after hold release, admitted h
 **Earlier evidence:** Verus checked the production merge heap and base-four bucketing.
 Lean covered overlay routing, row occurrence coverage and same-time normalization.
 Native replays covered mixed IID depths, recency branches, erasures and the exact-generation catalog guard.
+The clean differential gate compares the checked-in merge streams with the native temporal polygon and merge predicates, including inherited erase bounds in the history position space. [Merge stream gate](rtdb/evidence/W5-merge-stream-differential-landed.md)
 
 **Start from:** `maintenance/src/{merge,job,publication}.rs` and `merge/`; Verus areas `compaction_heap`, `iid_partition`, `tiered_publication`; `lean/` compaction files; the [publication configuration](tla/RTDBCompaction.cfg) and [coverage controls](rtdb/evidence/W5-group-landed.md).
 
@@ -414,7 +415,9 @@ The composed deadline gate still needs a crash test between acknowledgement and 
 
 For `Exactly` and `AtLeast`, the mirror checks the last masking position in the same quorum probe as the head.
 The pinned Logkeeper adapter reports the journal head as that position, so the reader uses the confirmed path whenever the journal is ahead of the mirror.
-Serving from the mirror past ordinary writes awaits the Logkeeper §5a masking watermark and its successor-writer test. [Mirror selection](../rust/crates/node/src/multi_serving.rs) · [Logkeeper adapter](../rust/crates/journal-logkeeper/src/lib.rs)
+The candidate fast path separately bounds the floor raised by a later `Announce` for a new `Exactly` read, using the local clock, three times the configured drift and the narrowest applicable history window.
+An exact cut below that bound takes the confirmed path.
+Serving from the mirror past writes and flushes awaits the Logkeeper §5a masking watermark and its successor-writer test. [Mirror selection](../rust/crates/node/src/multi_serving.rs) · [Logkeeper adapter](../rust/crates/journal-logkeeper/src/lib.rs)
 
 **Done when:** every in-scope entry point either establishes the decision's premises or carries a recorded proof obligation. A bypass with unknown behaviour keeps its system claim open.
 
