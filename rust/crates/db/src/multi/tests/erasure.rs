@@ -553,3 +553,24 @@ async fn a_parked_descendants_stats_page_is_punctured_and_its_first_root_after_w
     assert_eq!(image_digest(&cell.reader(CHILD).await), image_digest(&woken));
     assert_eq!(cell.storage.audit_erasures(DATABASE).await.unwrap().into_values().next(), Some(crate::domain::EraseAudit::default()));
 }
+
+#[tokio::test]
+async fn an_original_the_locators_reach_is_left_unrewritten_only_once_read_whole_and_found_clean() {
+    let (cell, _parent, child) = erased_in_a_family().await;
+    let ledger = crate::domain::erase_ledger::listed(child.store.as_ref(), "test", DATABASE).await.unwrap();
+    let (_, subjects) = crate::domain::erase_ledger::subjects(child.store.as_ref(), "test", DATABASE, ledger[0]).await.unwrap();
+    let table = table();
+    let catalog = child.head().catalog.with_successors(Arc::new(rtdb_index::catalog::NoSuccessors));
+    let slug = catalog.table_catalog().entry(&table).expect("the child holds the table").slug.clone();
+
+    let mut holding = 0;
+    for descriptor in catalog.tries(&table).await.unwrap().descriptors() {
+        let holds = cell.storage.content_holds(&table, &slug, descriptor, &subjects).await.unwrap();
+        let clean = cell.storage.content_file_clean(&table, &slug, descriptor, &subjects, usize::MAX).await.unwrap();
+        assert_eq!(clean, !holds, "a file read whole is clean exactly where its pages hold no erased version");
+        assert!(!cell.storage.content_file_clean(&table, &slug, descriptor, &subjects, 0).await.unwrap(),
+            "a file the budget leaves unread is rewritten rather than trusted");
+        holding += usize::from(holds);
+    }
+    assert!(holding > 0, "before the job runs, the child reads files holding the erased row");
+}

@@ -352,9 +352,21 @@ impl<'a> ContentAudit<'a> {
 
     /// The search runs `file` carries that hold a document of a version at or below `t_e` of a subject of `table`.
     pub(crate) async fn holding_runs(&mut self, table: &TableRef, slug: &TableSlug, file: &publication::File) -> Result<Vec<ObjectKey>> {
-        let mut holding = Vec::new();
+        Ok(self.runs(table, slug, file).await?.into_iter().filter(|(_, read)| *read == Read::Holds).map(|(key, _)| key).collect())
+    }
+
+    /// Whether `file` was read whole and holds no version at or below `t_e` of a subject of `table`: neither in the data
+    /// pages its page index routes a subject to, nor in any search run it carries.
+    pub(crate) async fn file_clean(&mut self, table: &TableRef, slug: &TableSlug, file: &publication::File) -> Result<bool> {
+        if self.data_file(table, slug, file).await? != Read::Clean { return Ok(false) }
+        Ok(self.runs(table, slug, file).await?.iter().all(|(_, read)| *read == Read::Clean))
+    }
+
+    /// Each search run `file` carries, with what reading it for a subject of `table` found.
+    async fn runs(&mut self, table: &TableRef, slug: &TableSlug, file: &publication::File) -> Result<Vec<(ObjectKey, Read)>> {
+        let mut read_runs = Vec::new();
         let erased: &'a ErasedSubjects = self.subjects;
-        let Some(subjects) = erased.tables.get(table).filter(|subjects| !subjects.is_empty()) else { return Ok(holding) };
+        let Some(subjects) = erased.tables.get(table).filter(|subjects| !subjects.is_empty()) else { return Ok(read_runs) };
         for record in file.artefacts.iter().filter_map(|artefact| artefact.metadata.as_ref()) {
             if record.kind() != rtdb_format::search_manifest::RECORD_KIND { continue }
             let Some(run) = rtdb_format::log::proto::SearchRunChange::from_artefact(record)?.run else { continue };
@@ -376,9 +388,9 @@ impl<'a> ContentAudit<'a> {
                     }
                 }
             };
-            if found == Read::Holds { holding.push(key); }
+            read_runs.push((key, found));
         }
-        Ok(holding)
+        Ok(read_runs)
     }
 }
 
@@ -552,6 +564,17 @@ impl DomainStorage {
         Ok(content.data_file(table, slug, file).await? == Read::Holds)
     }
 
+    /// Whether `file` of `table` was read whole within `budget` pages and holds no version at or below `t_e` of a
+    /// subject of `subjects`: what leaves an original the locators reach unrewritten.
+    #[cfg(test)]
+    pub(crate) async fn content_file_clean(
+        &self, table: &TableRef, slug: &TableSlug, file: &publication::File, subjects: &ErasedSubjects, budget: usize,
+    ) -> Result<bool> {
+        let mut content = self.content_audit(subjects, BTreeSet::new(), None);
+        content.remaining = budget;
+        content.file_clean(table, slug, file).await
+    }
+
     /// The audit of each erase in `issuer`'s ledger as the domain stands now, by ledger position, past what earlier
     /// passes read clean; it records nothing.
     pub(crate) async fn audit_erasures(&self, issuer: Uuid) -> Result<BTreeMap<u64, EraseAudit>> {
@@ -706,10 +729,15 @@ impl DomainStorage {
                         {
                             continue;
                         }
-                        if !published.contains(&key) && let Some(slug) = &slug
-                            && content.data_file(table, slug, descriptor).await? != Read::Holds
-                        {
-                            continue;
+                        // A replacement an earlier pass wrote is rewritten only where it holds a subject version, and an
+                        // original the locators reach is left as it is only where it was read whole and holds none.
+                        if let Some(slug) = &slug {
+                            let skip = if published.contains(&key) {
+                                content.file_clean(table, slug, descriptor).await?
+                            } else {
+                                content.data_file(table, slug, descriptor).await? != Read::Holds
+                            };
+                            if skip { continue; }
                         }
                         let fold = catalog.fold_meta()?;
                         let job = successor_job(&tries, index, catalog.at(), fold.as_ref(), scoped.clone())?;
