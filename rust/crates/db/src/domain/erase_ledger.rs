@@ -60,10 +60,50 @@ fn entries(domain: &str, issuer: Uuid) -> String {
 }
 
 /// Every prefix `issuer`'s ledger lives under in `domain`, which its disposal sweeps once no descendant reads it.
-pub(crate) fn prefixes(domain: &str, issuer: Uuid) -> [String; 5] {
+pub(crate) fn prefixes(domain: &str, issuer: Uuid) -> [String; 6] {
     [entries(domain, issuer), format!("data/{domain}/erase-ledger/pages/{}", issuer.simple()),
         format!("data/{domain}/erase-ledger/covered/{}", issuer.simple()), selectors(domain, issuer),
-        format!("data/{domain}/erase-ledger/audited/{}", issuer.simple())]
+        format!("data/{domain}/erase-ledger/audited/{}", issuer.simple()), punctured_prefix(domain, issuer)]
+}
+
+/// Where the erase job records, for each of `issuer`'s erases, that its keyring swap punctured, and under it each
+/// database whose log has carried a `Punctured` for it.
+fn punctured_prefix(domain: &str, issuer: Uuid) -> String {
+    format!("data/{domain}/erase-ledger/punctured/{}", issuer.simple())
+}
+
+/// Records that the erase job's swap for `issuer`'s erase at `position` punctured; create-only.
+pub(crate) async fn record_punctured(store: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64) -> Result<()> {
+    put_once(store, &ObjectKey::new(format!("{}/{position:016x}", punctured_prefix(domain, issuer)))?).await
+}
+
+/// Records that `database`'s log carries a `Punctured` for `issuer`'s erase at `position`; create-only.
+pub(crate) async fn record_logged_puncture(store: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64, database: Uuid) -> Result<()> {
+    put_once(store, &ObjectKey::new(format!("{}/{position:016x}/{}", punctured_prefix(domain, issuer), database.simple()))?).await
+}
+
+/// The positions of `issuer`'s erases whose swap punctured and whose `Punctured` `database`'s log does not yet carry:
+/// one listing of the issuer's puncture records.
+pub(crate) async fn unlogged_punctures(store: &dyn ObjectStore, domain: &str, issuer: Uuid, database: Uuid) -> Result<Vec<u64>> {
+    let prefix = punctured_prefix(domain, issuer);
+    let (mut punctured, mut logged) = (BTreeSet::new(), BTreeSet::new());
+    for object in store.list(Some(&ObjectKey::new(prefix.clone())?)).await? {
+        let mut parts = object.key.as_str().strip_prefix(&prefix).unwrap_or_default().trim_start_matches('/').split('/');
+        let Some(Ok(position)) = parts.next().map(|text| u64::from_str_radix(text, 16)) else { continue };
+        match parts.next().map(Uuid::try_parse) {
+            None => { punctured.insert(position); }
+            Some(Ok(logged_by)) if logged_by == database => { logged.insert(position); }
+            Some(_) => {}
+        }
+    }
+    Ok(punctured.difference(&logged).copied().collect())
+}
+
+async fn put_once(store: &dyn ObjectStore, key: &ObjectKey) -> Result<()> {
+    match store.put(key, Bytes::new()).await {
+        Ok(()) | Err(rtdb_storage::Error::ConflictingObject(_)) => Ok(()),
+        Err(error) => Err(error.into()),
+    }
 }
 
 fn selectors(domain: &str, issuer: Uuid) -> String {

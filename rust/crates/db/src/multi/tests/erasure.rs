@@ -724,3 +724,25 @@ async fn a_replica_replaying_from_an_older_retained_root_through_an_publish_befo
     replayed.refresh().await.unwrap();
     assert_eq!(image_digest(&replayed), image_digest(&child), "after the drop, writer and replica fold the same sketches");
 }
+
+#[tokio::test]
+async fn a_puncture_reaches_the_log_of_the_issuer_and_of_a_descendant_as_a_masking_record() {
+    use rtdb_format::journal::Record;
+    let (cell, mut parent, mut child) = erased_in_a_family().await;
+    let outcome = cell.storage.run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    assert!(outcome.punctured > 0, "{outcome:?}");
+    let position = crate::domain::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
+    let logged = |database: &MultiDatabase| database.state().records.iter()
+        .any(|record| matches!(record, Record::Punctured { issuer, erase } if *issuer == DATABASE && *erase == position));
+
+    cell.at(5_000);
+    parent.transact(&put(7, 9, "after the puncture")).await.unwrap();
+    parent.retained_root(None).await.unwrap();
+    child.transact(&put(8, 9, "after the puncture")).await.unwrap();
+    child.retained_root(None).await.unwrap();
+    assert!(logged(&parent) && logged(&child), "each writer of the subtree logs the puncture at its next root");
+    for database in [DATABASE, CHILD] {
+        assert!(crate::domain::erase_ledger::unlogged_punctures(cell.store.as_ref(), "test", DATABASE, database).await.unwrap().is_empty(),
+            "a logged puncture is not logged again");
+    }
+}

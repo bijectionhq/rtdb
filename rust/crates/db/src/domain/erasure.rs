@@ -442,7 +442,7 @@ impl DomainStorage {
                     name: rtdb_index::catalog::root_name(crate::head::incarnation(fork.parent), Pos(fork.at)),
                     digest: fork.root,
                 }, fork.at, Some(fork.parent)),
-                Some(ColdRoot::Empty) | None => continue,
+                Some(ColdRoot::Empty { .. }) | None => continue,
             };
             let catalog = BoundedCatalog::install(root, &self.store, self.object_names(database).await?, Arc::clone(&cache)).await?;
             let recorded: Vec<Uuid> = catalog.fold_meta()?.map(|meta| meta.ancestors().iter()
@@ -767,6 +767,9 @@ impl DomainStorage {
             self.units.keys().erase(ring, &edits).await?;
         }
         uploads.name_all().await?;
+        if outcome.punctured > 0 {
+            erase_ledger::record_punctured(self.store.as_ref(), self.domain.as_str(), issuer, erased.position).await?;
+        }
         let now = (self.options.clock)();
         let deadline = Timestamp(erase_by.0.saturating_sub(i64::try_from(L_KEY.as_micros()).unwrap_or(i64::MAX)));
         if outcome.punctured > 0 && now > deadline {

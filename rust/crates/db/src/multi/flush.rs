@@ -328,6 +328,23 @@ impl MultiDatabase {
         Ok(true)
     }
 
+    /// Appends a masking `Punctured` for each erase of the lineage chain whose job's keyring swap punctured and which this
+    /// log does not yet carry, so that `last_masking` passes every puncture that may have taken a page a cut below read.
+    /// One listing per ledger of the chain.
+    pub(super) async fn log_punctures(&mut self, tenure: Tenure) -> Result<()> {
+        let ancestors = self.state().transactions.head().meta.ancestors().iter()
+            .map(|ancestor| uuid::Uuid::from_bytes(ancestor.incarnation)).collect();
+        let chain = self.options.domain_storage.chain_of(self.options.database, ancestors).await?;
+        let (store, domain, database) = (Arc::clone(&self.store), self.options.domain.clone(), self.options.database);
+        for issuer in chain {
+            for erase in crate::domain::erase_ledger::unlogged_punctures(store.as_ref(), &domain, issuer, database).await? {
+                self.append_control(tenure, Record::Punctured { issuer, erase }).await?;
+                crate::domain::erase_ledger::record_logged_puncture(store.as_ref(), &domain, issuer, erase, database).await?;
+            }
+        }
+        Ok(())
+    }
+
     /// Arms each erase job of the lineage chain, so that a pass covers the root that follows the drop.
     async fn rerun_erasures(&self) {
         let ancestors = self.state().transactions.head().meta.ancestors().iter()
@@ -384,6 +401,10 @@ impl MultiDatabase {
         if let Err(error) = self.cover_unrooted().await {
             tracing::error!(code = %error.code, database = %self.options.database,
                 "An erase newer than the versions a root holds could not be run for it");
+        }
+        if let Err(error) = self.log_punctures(tenure).await {
+            tracing::warn!(code = %error.code, database = %self.options.database,
+                "The punctures of the chain's erase jobs were not logged; the next root logs them");
         }
         if retires {
             self.arm_collect().await;

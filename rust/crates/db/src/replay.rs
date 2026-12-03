@@ -814,6 +814,8 @@ impl Committed {
             }
             // Its header's witness is all it carries, folded above.
             Record::Beacon => {}
+            // It folds nothing: its masking class alone is what it carries.
+            Record::Punctured { .. } => {}
             Record::HistoryWindow { micros } => {
                 if !self.rooted(lsn)? {
                     self.transactions.fold_control(FoldMetaEffect::SetHistoryWindow { micros: *micros })?;

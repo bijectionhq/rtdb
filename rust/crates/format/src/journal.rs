@@ -278,6 +278,12 @@ pub enum Record {
     EraseRecorded {
         at: u64,
     },
+    /// An erase job's keyring swap punctured objects for the erase at ledger position `erase` of `issuer`, this database
+    /// or an ancestor of it: a cut below this record may have read a page that no longer opens. Masking.
+    Punctured {
+        issuer: Uuid,
+        erase: u64,
+    },
     /// From here on, compaction keeps the versions superseded within the last `micros` of system time in the current
     /// files.
     HistoryWindow {

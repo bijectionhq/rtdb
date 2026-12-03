@@ -530,6 +530,8 @@ pub(crate) fn masking(record: &Record, settled: Option<&[Effect]>) -> Result<boo
         Record::Refuse { .. } => false,
         // The erase it arms masked when it committed.
         Record::EraseRecorded { .. } => false,
+        // A page a cut below it read may no longer open, the inherited erase's included, which this log never carried.
+        Record::Punctured { .. } => true,
         Record::HistoryWindow { .. } | Record::StorePurgeFloor { .. } | Record::StorePurgeReclaim { .. } => false,
         Record::FormatFloor { .. } => false,
         Record::RootPublish(_) | Record::Publish(_) | Record::Removed { .. } | Record::FlushCut { .. } => false,
@@ -688,6 +690,7 @@ mod tests {
         {
             assert!(!masking(&record, None).unwrap(), "{record:?}");
         }
+        assert!(masking(&Record::Punctured { issuer: uuid::Uuid::from_u128(1), erase: 3 }, None).unwrap(), "a puncture is masking");
     }
 
     #[test]

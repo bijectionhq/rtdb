@@ -76,6 +76,16 @@ enum Kind {
     EraseRecorded(EraseRecorded),
     #[prost(message, tag = "38")]
     SketchesDropped(SketchesDropped),
+    #[prost(message, tag = "39")]
+    Punctured(Punctured),
+}
+
+#[derive(Message)]
+struct Punctured {
+    #[prost(bytes = "vec", tag = "1")]
+    issuer: Vec<u8>,
+    #[prost(uint64, tag = "2")]
+    erase: u64,
 }
 
 #[derive(Message)]
@@ -373,6 +383,7 @@ impl TryFrom<&super::Record> for Record {
             FlushCut { tx_lsn } => Kind::FlushCut(self::FlushCut { tx_lsn: *tx_lsn }),
             Beacon => Kind::Beacon(self::Beacon {}),
             EraseRecorded { at } => Kind::EraseRecorded(self::EraseRecorded { at: *at }),
+            Punctured { issuer, erase } => Kind::Punctured(self::Punctured { issuer: issuer.as_bytes().to_vec(), erase: *erase }),
             SketchesDropped { tables } => Kind::SketchesDropped(self::SketchesDropped {
                 tables: tables.iter().map(|table| self::DroppedSketches { oid: table.oid, through: table.through }).collect(),
             }),
@@ -480,6 +491,10 @@ impl TryFrom<Record> for super::Record {
                 Kind::FlushCut(cut) => Self::FlushCut { tx_lsn: cut.tx_lsn },
                 Kind::Beacon(_) => Self::Beacon,
                 Kind::EraseRecorded(recorded) => Self::EraseRecorded { at: recorded.at },
+                Kind::Punctured(punctured) => Self::Punctured {
+                    issuer: Uuid::from_slice(&punctured.issuer).map_err(|_| invalid("A puncture names its issuer by 16 bytes"))?,
+                    erase: punctured.erase,
+                },
                 Kind::SketchesDropped(dropped) => {
                     if dropped.tables.is_empty() {
                         return Err(invalid("A sketch drop names no table"));

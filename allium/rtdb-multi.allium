@@ -160,6 +160,7 @@ contract DomainCollection {
         -- A root holding versions masked under an older ledger state than the chain's now, a cut's or a job's, is covered by its own writer for every newer erase once the root is published.
         -- Where that run fails, the writer arms the issuer an Erasure due item, due at once, and keeps its mark for its next root only if the item cannot be armed.
         -- Every puncture lands by erase_by − L_KEY.
+        -- A swap that punctured is recorded beside the issuer's ledger, and every writer of the issuer's subtree appends a masking `Punctured` for it at its next root, once per database.
         -- A database follows the successors scoped to it or to any of its ancestors, nearest first, and reads every other file itself; a copy of a punctured object, a replica included, no longer opens.
         -- A family-wide erase is an erase by the lineage root, whose descendants are the whole family; only the root, or the declared successor of a lost root, issues one.
 
