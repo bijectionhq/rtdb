@@ -63,7 +63,6 @@ locals {
       %{if local.multi_config.storage.prefix != null}prefix: ${local.multi_config.storage.prefix}
       %{endif}domain: ${local.multi_domain}
       collectionInterval: ${local.multi_config.storage.collection_interval}
-      collectionGrace: ${local.multi_config.storage.collection_grace}
       jobInterval: ${local.multi_config.storage.job_interval}
       %{if local.multi_config.storage.retired_generation_grace != null}retiredGenerationGrace: ${local.multi_config.storage.retired_generation_grace}
       %{endif}keyService:
