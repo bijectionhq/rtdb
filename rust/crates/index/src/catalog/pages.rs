@@ -948,6 +948,10 @@ impl BoundedCatalog {
     /// Gives each of `tables` the schema doesn't hold yet an oid, and names the schema page recording it.
     fn register<'a>(&mut self, tables: impl IntoIterator<Item = &'a TableRef>) -> std::result::Result<(), CatalogRefusal> {
         let fresh: Vec<TableRef> = tables.into_iter().filter(|table| self.schema.entry(table).is_none()).cloned().collect();
+        // `TableCatalog::from_schema` refuses these at install, so the catalog must never record one.
+        if let Some(unsupported) = fresh.iter().find(|table| TableRef::owned_schema(&table.schema) && !table.supported_owned_name()) {
+            return Err(CatalogRefusal(Decision::Unregistered(unsupported.clone())));
+        }
         if let Some(first) = fresh.first() {
             let schema = self.schema.with_entries_for(fresh.iter().cloned())
                 .map_err(|_| CatalogRefusal(Decision::Unregistered(first.clone())))?;
@@ -2038,5 +2042,14 @@ mod tests {
         assert_eq!(installed.table_catalog().metadata(&table()), Some(&stats));
         assert_eq!(installed.table_catalog().contributed_type(&table(), "name"), utf8, "the planner's column type survives install");
         assert_eq!(installed.tries(&table()).await.unwrap().files().len(), 1);
+    }
+
+    #[test]
+    fn an_owned_table_install_would_refuse_is_never_registered() {
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let empty = BoundedCatalog::empty(incarnation(), TableCatalog::default(), &store, PageCache::new(MemoryBudget::new(0)));
+        let unsupported = TableRef::new("rtdb_owned_v1", "unsupported");
+        let refused = empty.step(Pos(1), &CatalogEvent::BatchTouch { tables: vec![unsupported.clone()], at: Pos(1) }).unwrap_err();
+        assert_eq!(refused, CatalogRefusal(Decision::Unregistered(unsupported)));
     }
 }
