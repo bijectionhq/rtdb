@@ -599,6 +599,13 @@ contract HostedMulti {
         -- An entry evicted for space may spill to a local directory sealed under a key held only in the process's memory, so a restart leaves the spill unreadable.
         -- It is never shared with zone peers.
 
+    @invariant ResidenceReadsOnlyItsForkFamily
+        -- A residence reads every unit through a store confined to its fork family, named by the founder its birth records lead to: root installs, catalog pages, data files and derived artefacts alike.
+        -- A unit whose header names a keyring of any other family is refused with `rtdb/foreign-keyring` before its keyring is leased, whichever tier serves it, the plaintext cache included.
+        -- Every fork, restore and loss successor of a family seals under the founder's lineage, so a child reads the units it inherits from its ancestors and from a lost predecessor.
+        -- Each residence has its own buffer pool over its confined store, on the budget every residence of the node shares.
+        -- Only collection, GC and the domain's maintenance jobs read through the domain-wide store, which opens every family's units.
+
     @invariant NativeSqlCheckpointReads
         -- An eligible checkpoint announces a read catalog, sealed primary runs and ordered writer recovery state at one cut and generation.
         -- Each retained checkpoint protects its read and recovery objects.

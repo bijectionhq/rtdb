@@ -1227,7 +1227,7 @@ impl MultiDatabase {
     ) -> Result<(T, ReadSet)> {
         let state = self.durable_transactions().clone();
         let mut admission = Admission::read(&self.options.memory)?;
-        read_until(state.head(), &self.options.buffers, &mut admission, first, |set| query(&state, set)).await
+        read_until(state.head(), &self.buffers, &mut admission, first, |set| query(&state, set)).await
     }
 }
 
@@ -1262,7 +1262,7 @@ impl MultiDatabase {
         let Some(writer) = self.writer.as_ref() else { return Ok(()); };
         let head = writer.pipeline.durable().head().clone();
         let Some(claim) = head.meta.store_writer_claim_at(head.cut().basis.position()) else { return Ok(()); };
-        let buffers = Arc::clone(&self.options.buffers);
+        let buffers = Arc::clone(&self.buffers);
         let mut admission = Admission::read(&self.options.memory)?;
         let previous = *after;
         let pipeline = &writer.pipeline;
@@ -1308,7 +1308,7 @@ impl MultiDatabase {
         claims: &dyn ClaimVerifier,
     ) -> Result<Planned> {
         let mut admission = self.admit(request)?;
-        let buffers = Arc::clone(&self.options.buffers);
+        let buffers = Arc::clone(&self.buffers);
         let now = self.sample_ordering_clock(request).await;
         let features = self.write_features();
         let decide = |pipeline: &mut TransactPipeline, frame: Frame, reads: &ReadSet| match scope {
@@ -1361,7 +1361,7 @@ impl MultiDatabase {
         self.require_armed_erasure()?;
         let coordinates = self.state().coordinates;
         let features = self.write_features();
-        let buffers = Arc::clone(&self.options.buffers);
+        let buffers = Arc::clone(&self.buffers);
         let mut decisions = Vec::with_capacity(requests.len());
         for request in requests {
             let decision = async {
@@ -1425,7 +1425,7 @@ impl MultiDatabase {
         };
         self.require_armed_erasure()?;
         let mut held = self.admit(&transaction)?;
-        let buffers = Arc::clone(&self.options.buffers);
+        let buffers = Arc::clone(&self.buffers);
         let mut features = FEATURES.to_vec();
         let now = if matches!(admission.family(), workload::Family::CustodyWrite | workload::Family::OriginalFamilyWrite)
             && admission.cutoff().is_some()

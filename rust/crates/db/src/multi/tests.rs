@@ -949,6 +949,29 @@ async fn a_fork_childs_units_seal_under_its_parents_lineage() {
 }
 
 #[tokio::test]
+async fn a_database_reads_its_fork_familys_units_and_is_refused_another_familys() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    cell.create(OTHER).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    parent.transact(&put(1, 1, "parent")).await.unwrap();
+    let (at, root) = parent.retained_root(None).await.unwrap();
+    let parents = unit_names(&cell).await;
+    assert!(parents.iter().any(|name| name.starts_with("~objects/")), "the parent sealed data units");
+
+    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+    cell.child(DATABASE, at, root).await;
+    let child = cell.writer(CHILD, 1).await;
+    let other = cell.writer(OTHER, 1).await;
+    for name in parents {
+        let key = rtdb_store::ObjectKey::new(name.clone()).unwrap();
+        assert!(child.buffers().object_store().get(&key).await.is_ok(), "the fork child reads its parent's {name}");
+        let refused = other.buffers().object_store().get(&key).await.unwrap_err();
+        assert_eq!(Anomaly::from(refused).code, "rtdb/foreign-keyring", "another fork family is refused {name}");
+    }
+}
+
+#[tokio::test]
 async fn a_unit_copied_to_another_name_does_not_open() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -1043,7 +1066,7 @@ async fn visible_docs_at(writer: &MultiDatabase, cut: rtdb_index::head::Cut) -> 
     let head = writer.head();
     let key = ReadKey::Count { table: table(), range: CountRange::Present { columns: vec!["text".into()], valid_at: None } };
     let mut admission = UnannouncedBudget::new(Limits { unannounced_bytes: 1 << 20, l0_files_per_table: u32::MAX }).unwrap().admit(0, 0).unwrap();
-    let reads = rtdb_query::prefetch(&head, &writer.options.buffers, &std::collections::BTreeSet::from([key.clone()]), cut, &mut admission)
+    let reads = rtdb_query::prefetch(&head, &writer.buffers, &std::collections::BTreeSet::from([key.clone()]), cut, &mut admission)
         .await.unwrap();
     reads.count(&key).expect("the count was prefetched")
 }

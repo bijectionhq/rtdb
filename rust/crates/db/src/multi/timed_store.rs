@@ -93,7 +93,7 @@ impl MultiDatabase {
             let position = writer.frame(coordinates, false)?.position;
             match writer.pipeline.preview_timed_store_pair(position, companion, effect, reads, now, features, claims, cutoff)? {
                 (Decision::NeedReads(more), _) | (_, Decision::NeedReads(more)) => {
-                    reads.merge(prefetch(&head, &self.options.buffers, &more, cut, admission).await?)?;
+                    reads.merge(prefetch(&head, &self.buffers, &more, cut, admission).await?)?;
                 }
                 (companion, candidate) => {
                     let companion = append(plan(companion, tenure, coordinates)?)?;
@@ -131,7 +131,7 @@ impl MultiDatabase {
         let head = writer.pipeline.read_head(&preview)?;
         let keys: BTreeSet<_> = writer.pipeline.read_keys(&preview, None).into_iter()
             .chain(writer.pipeline.read_keys(&effect, None)).collect();
-        let buffers = Arc::clone(&self.options.buffers);
+        let buffers = Arc::clone(&self.buffers);
         let mut reads = prefetch(&head, &buffers, &keys, head.cut(), &mut admission).await?;
 
         let (_, candidate) = self.preview_pair(&preview, &effect, &mut reads, now, &claims, journal_cutoff, &mut admission).await?;

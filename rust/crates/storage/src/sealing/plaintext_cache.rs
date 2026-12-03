@@ -21,7 +21,7 @@ use ring::{
     aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey},
     rand::{SecureRandom, SystemRandom},
 };
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_types::{MemoryBudget, MemoryReservation, kernel::LineageId};
 
 use crate::{Error, ObjectKey, Result, object_store::sha256};
 
@@ -29,6 +29,8 @@ use crate::{Error, ObjectKey, Result, object_store::sha256};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EntryTag {
     pub custody: Option<CustodyTag>,
+    /// The fork family whose keyring sealed the unit.
+    pub lineage: LineageId,
 }
 
 /// A custody group, named with the incarnation that created it.
@@ -220,8 +222,14 @@ impl PlaintextCache {
     }
 
     /// `key`'s plaintext while the lease it was opened under runs at `now` on the lease clock; past it the entry goes.
-    pub(super) fn get(&self, key: &ObjectKey, now: Duration, expected: Option<ExpectedDigest<'_>>) -> Option<Bytes> {
-        let (plaintext, until, sealed_digest) = self.lookup(key)?;
+    /// A reader confined to `lineage` is served only a unit that fork family sealed.
+    pub(super) fn get(
+        &self, key: &ObjectKey, now: Duration, expected: Option<ExpectedDigest<'_>>, lineage: Option<LineageId>,
+    ) -> Option<Bytes> {
+        let (plaintext, until, sealed_digest, tag) = self.lookup(key)?;
+        if lineage.is_some_and(|lineage| lineage != tag.lineage) {
+            return None;
+        }
         let matches = match expected {
             Some(ExpectedDigest::Plaintext(expected)) => sha256(&plaintext) == *expected,
             Some(ExpectedDigest::Sealed(expected)) => sealed_digest == *expected,
@@ -308,23 +316,23 @@ impl PlaintextCache {
         Self::unspill(&mut state, key);
     }
 
-    fn lookup(&self, key: &ObjectKey) -> Option<(Bytes, Duration, [u8; 32])> {
+    fn lookup(&self, key: &ObjectKey) -> Option<(Bytes, Duration, [u8; 32], EntryTag)> {
         let mut state = self.state.lock();
         state.clock += 1;
         let used = state.clock;
         if let Some(entry) = state.entries.get_mut(key) {
             entry.used = used;
-            return Some((entry.plaintext.clone(), entry.until, entry.sealed_digest));
+            return Some((entry.plaintext.clone(), entry.until, entry.sealed_digest, entry.tag));
         }
         let (Some(spill), Some(spilled)) = (&self.spill, state.spilled.get_mut(key)) else { return None };
         spilled.used = used;
-        let (until, sealed_digest) = (spilled.until, spilled.sealed_digest);
+        let (until, sealed_digest, tag) = (spilled.until, spilled.sealed_digest, spilled.tag);
         let Some(plaintext) = spill.read(key, spilled) else {
             Self::unspill(&mut state, key);
             return None;
         };
         let copy = Plaintext::copy(&plaintext, self.lock.as_ref())?;
-        Some((Bytes::from_owner(copy), until, sealed_digest))
+        Some((Bytes::from_owner(copy), until, sealed_digest, tag))
     }
 
     fn spill_entry(&self, state: &mut State, key: ObjectKey, entry: &Entry) {
@@ -430,7 +438,7 @@ mod tests {
     }
 
     fn tag() -> EntryTag {
-        EntryTag { custody: None }
+        EntryTag { custody: None, lineage: LineageId([1; 16]) }
     }
 
     #[test]
@@ -494,13 +502,13 @@ mod tests {
         for (key, byte) in [(&first, 1), (&second, 2)] {
             let digest = [byte; 32];
             let plaintext = cache
-                .get(key, now, Some(ExpectedDigest::Sealed(&digest)))
+                .get(key, now, Some(ExpectedDigest::Sealed(&digest)), None)
                 .unwrap();
             assert_eq!(plaintext.as_ref(), &[byte; 250]);
         }
         assert!(
             cache
-                .get(&first, now, Some(ExpectedDigest::Sealed(&[0; 32])))
+                .get(&first, now, Some(ExpectedDigest::Sealed(&[0; 32])), None)
                 .is_none()
         );
 

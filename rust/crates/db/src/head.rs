@@ -263,7 +263,8 @@ mod tests {
             fold_meta_limits: FoldMetaLimits::default(), lineage_keys: rtdb_types::LineageKeys::for_tests(),
             adapter_receipt_retention: crate::DEFAULT_ADAPTER_RECEIPT_RETENTION,
             database: uuid::Uuid::from_u128(1),
-            units: rtdb_storage::sealing::unit_store::UnitStore::new(Arc::new(MemoryStore::default()), rtdb_storage::sealing::keyrings::UnitKeyrings::in_memory()),
+            units: rtdb_storage::sealing::unit_store::UnitStore::new(Arc::new(MemoryStore::default()), rtdb_storage::sealing::keyrings::UnitKeyrings::in_memory())
+                .confined_to(rtdb_types::kernel::LineageId(*PARENT.as_bytes())),
         }
     }
 

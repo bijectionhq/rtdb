@@ -89,7 +89,7 @@ impl MultiDatabase {
         }
         self.require_armed_erasure()?;
         let mut held = self.admit(request)?;
-        let buffers = Arc::clone(&self.options.buffers);
+        let buffers = Arc::clone(&self.buffers);
         let record_limit = limits.max_record_bytes.saturating_sub(ENVELOPE_BYTES);
         let tenure = self.authority()?;
         let (mut funding, claims) = match managed {

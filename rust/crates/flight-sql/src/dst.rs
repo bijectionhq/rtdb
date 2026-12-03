@@ -141,7 +141,7 @@ impl Fixture {
         let multi = self.cell.logs().writer_on(self.database, node, log.clone()).await?;
         let holder = Holder { placement, epoch: multi.head_version().context("an opened writer seals a head version")?.0 };
         let multi = Arc::new(
-            MultiServing::new(multi, Arc::clone(&self.cell.memory), Arc::clone(&self.cell.buffers))
+            MultiServing::new(multi, Arc::clone(&self.cell.memory))
                 .with_residence_gate(),
         );
         let residence = Residence::start(self.database, holder, log, multi, self.deployment_admin.clone(), self.clock.clone(), self.io.clone())

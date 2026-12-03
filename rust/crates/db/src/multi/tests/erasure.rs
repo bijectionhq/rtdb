@@ -403,7 +403,7 @@ async fn the_resolvers_head_reads_under_the_lineage_erasures() {
     let head = child.writer.as_ref().unwrap().pipeline.read_head(&put(9, 9, "probe")).unwrap();
     let key = ReadKey::Count { table: table(), range: CountRange::Present { columns: vec!["text".into()], valid_at: None } };
     let mut admission = UnannouncedBudget::new(Limits { unannounced_bytes: 1 << 20, l0_files_per_table: u32::MAX }).unwrap().admit(0, 0).unwrap();
-    let reads = rtdb_query::prefetch(&head, &child.options.buffers, &std::collections::BTreeSet::from([key.clone()]), head.cut(), &mut admission)
+    let reads = rtdb_query::prefetch(&head, &child.buffers, &std::collections::BTreeSet::from([key.clone()]), head.cut(), &mut admission)
         .await.unwrap();
     assert_eq!(reads.count(&key), Some(1), "a constraint resolved at the writer's head never counts the erased row");
 }

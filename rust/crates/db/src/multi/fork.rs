@@ -206,7 +206,7 @@ impl MultiDatabase {
         let head = self.state().transactions.head().clone();
         let through = head.meta.head().system_time;
         let floor = self.state().store_purge_floor.max(head.meta.store_history_floor());
-        let store_from = crate::head::first_batch_time_from(&head, &self.options.buffers, floor).await?.unwrap_or(through);
+        let store_from = crate::head::first_batch_time_from(&head, &self.buffers, floor).await?.unwrap_or(through);
         Ok(RestorableRange { from: head.catalog.fold().read_floor().max(store_from), through })
     }
 
@@ -439,7 +439,7 @@ impl MultiDatabase {
             ForkFrom::Head => return Ok(None),
             ForkFrom::AsOf(time) => time,
             ForkFrom::Position(position) if position >= head.cut().basis.position() => return Ok(None),
-            ForkFrom::Position(position) => crate::head::batch_time(&head, &self.options.buffers, position).await?,
+            ForkFrom::Position(position) => crate::head::batch_time(&head, &self.buffers, position).await?,
         };
         let range = self.restorable_range().await?;
         if time < range.from {

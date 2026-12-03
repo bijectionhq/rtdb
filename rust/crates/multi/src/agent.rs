@@ -484,7 +484,7 @@ impl Agent {
         if !self.loss_declared(db, database.lost_parent()).await? {
             return Err(loss_undeclared(db));
         }
-        let serving = Arc::new(MultiServing::new(database, Arc::clone(self.node.memory()), self.residences.storage().buffers()));
+        let serving = Arc::new(MultiServing::new(database, Arc::clone(self.node.memory())));
         let placement = ApplicationPlacement { installation: inc.0, directory_epoch: version.0 };
         let attached = self.node.attach_multi(catalog_name(inc), Arc::clone(&serving), placement, permit).await?;
         self.run_jobs(inc, &serving).await;

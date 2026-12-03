@@ -187,7 +187,7 @@ impl MultiDatabase {
             .collect();
         let mut admission = UnannouncedBudget::new(Limits { unannounced_bytes: PREDICATE_READ_BYTES, l0_files_per_table: u32::MAX })?
             .admit(0, 0)?;
-        let reads = rtdb_query::prefetch(&head, &self.options.buffers, &keys, cut, &mut admission).await?;
+        let reads = rtdb_query::prefetch(&head, &self.buffers, &keys, cut, &mut admission).await?;
         let mut present = BTreeSet::new();
         for key in &keys {
             let ReadKey::Range { lo, hi, .. } = key else { continue };

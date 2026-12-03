@@ -110,6 +110,7 @@ fn sealed_family(key: &ObjectKey) -> Result<bool> { Ok(KeyFamily::of(key)?.seale
 /// A unit opened under a keyring lease, with an insertion for the cache that admitted it.
 struct Leased {
     plaintext: Bytes,
+    lineage: LineageId,
     until: Duration,
     insertion: Option<(CacheInsertion, [u8; 32])>,
 }
@@ -150,8 +151,8 @@ impl UnitStore {
 
     /// The same store, refusing `rtdb/foreign-keyring` on every read of a unit sealed under a keyring outside the fork
     /// family `lineage`.
-    pub fn confined_to(self, lineage: LineageId) -> Self {
-        Self { lineage: Some(lineage), ..self }
+    pub fn confined_to(self, lineage: LineageId) -> LineageStore {
+        LineageStore { units: Self { lineage: Some(lineage), ..self }, lineage }
     }
 
     /// The same store, keeping the whole units it opens in `cache`.
@@ -168,7 +169,7 @@ impl UnitStore {
     /// `key`'s plaintext from the cache, while the lease of the keyring that opened it runs.
     fn cached(&self, key: &ObjectKey, expected: Option<ExpectedDigest<'_>>) -> Option<Bytes> {
         let cache = self.plaintext.as_ref().filter(|_| KeyFamily::of(key).is_ok_and(KeyFamily::cacheable))?;
-        cache.get(key, self.keys.now(), expected)
+        cache.get(key, self.keys.now(), expected, self.lineage)
     }
 
     /// Keeps `key`'s verified plaintext for the lease of the keyring that opened it, and returns it.
@@ -181,7 +182,7 @@ impl UnitStore {
                 key,
                 &leased.plaintext,
                 *sealed_digest,
-                EntryTag { custody: None },
+                EntryTag { custody: None, lineage: leased.lineage },
                 leased.until,
             );
         }
@@ -290,6 +291,7 @@ impl UnitStore {
         let (keyring, until) = self.lease(key, header.seal).await?;
         Ok(Leased {
             plaintext: unit::open(&keyring, key, sealed)?,
+            lineage: header.seal.lineage,
             until,
             insertion: insertion.map(|permit| (permit, sha256(sealed))),
         })
@@ -370,6 +372,36 @@ impl UnitStore {
         }
         Ok(StoredUnit { sha256: sha256(&sealed), length: header.length, sealed: Some(header.seal) })
     }
+}
+
+/// A [`UnitStore`] confined to one fork family, which only [`UnitStore::confined_to`] makes.
+/// Every fork of a family seals under the founder's lineage, so a fork child reads the units it inherits from its
+/// ancestors, and a loss successor, itself a fork, reads its lost predecessor's; a unit of any other family is refused
+/// `rtdb/foreign-keyring`, whether it is read from the provider, a disk or peer tier, or the plaintext cache.
+#[derive(Clone)]
+pub struct LineageStore {
+    units: UnitStore,
+    lineage: LineageId,
+}
+
+impl LineageStore {
+    /// The fork family this store reads.
+    pub fn lineage(&self) -> LineageId { self.lineage }
+
+    /// The confined store, as an object store.
+    pub fn store(&self) -> Arc<dyn ObjectStore> { Arc::new(self.units.clone()) }
+
+    pub fn keys(&self) -> &Arc<UnitKeyrings> { self.units.keys() }
+
+    /// The confined store, sealing the units it writes under a new publication keyring of this fork family and tagging
+    /// each published object and catalog page with `tag` before uploading it.
+    pub fn publication(&self, tag: Arc<dyn UploadTag>) -> (Arc<PublicationKeys>, Arc<dyn ObjectStore>) {
+        let keys = Arc::new(PublicationKeys::new(Arc::clone(self.units.keys()), self.lineage));
+        (Arc::clone(&keys), self.units.sealing(keys, tag))
+    }
+
+    /// See [`UnitStore::forget_custody`].
+    pub fn forget_custody(&self, origin: [u8; 16], group: [u8; 16]) { self.units.forget_custody(origin, group) }
 }
 
 #[async_trait]
@@ -580,11 +612,22 @@ mod tests {
         store.untagged_publication(LINEAGE).put(&own, Bytes::from_static(b"own")).await.unwrap();
         store.untagged_publication(LineageId([7; 16])).put(&foreign, Bytes::from_static(b"foreign")).await.unwrap();
 
-        let confined = store.clone().confined_to(LINEAGE);
+        let confined = store.clone().confined_to(LINEAGE).store();
         assert_eq!(&confined.get(&own).await.unwrap()[..], b"own");
         assert!(matches!(confined.get(&foreign).await, Err(Error::ForeignKeyring { .. })));
         assert!(matches!(confined.get_range(&foreign, 0..1).await, Err(Error::ForeignKeyring { .. })));
         assert_eq!(&store.get(&foreign).await.unwrap()[..], b"foreign", "an unconfined store opens every lineage's units");
+    }
+
+    #[tokio::test]
+    async fn a_unit_another_lineage_left_in_the_plaintext_cache_is_refused_to_a_confined_reader() {
+        let (_, store, _) = cached_store().await;
+        let foreign = ObjectKey::new("~objects/b/0").unwrap();
+        store.untagged_publication(LineageId([7; 16])).put(&foreign, Bytes::from_static(b"foreign")).await.unwrap();
+        assert_eq!(&store.get(&foreign).await.unwrap()[..], b"foreign", "the unconfined read caches the unit's plaintext");
+
+        let confined = store.confined_to(LINEAGE).store();
+        assert!(matches!(confined.get(&foreign).await, Err(Error::ForeignKeyring { .. })));
     }
 
     #[tokio::test]

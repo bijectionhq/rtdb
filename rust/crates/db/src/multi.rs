@@ -225,8 +225,8 @@ pub struct MultiOptions {
     pub cache_bytes: u64,
     /// The node budget the flush, the prefetched read sets and the page cache charge.
     pub memory: Arc<MemoryBudget>,
-    /// The node buffer pool prefetch reads catalog files through.
-    pub buffers: Arc<rtdb_storage::cache::BufferPool>,
+    /// The node budget the database's buffer pool, over `units`, shares with every other residence's.
+    pub buffer_budget: Arc<rtdb_storage::cache::CacheBudget>,
     /// Replaces the keeper-witnessed interval timed and funded writes are decided on, for a simulation that drives
     /// time itself.
     pub stamps: Option<Arc<dyn crate::StampSource>>,
@@ -245,8 +245,9 @@ pub struct MultiOptions {
     /// How long an adapter receipt answers a retry, by the keeper-witnessed lower bound on now; the database's readable
     /// history window caps it.
     pub adapter_receipt_retention: Duration,
-    /// The domain's units, which a writer seals through `sealing`.
-    pub units: rtdb_storage::sealing::unit_store::UnitStore,
+    /// The domain's units confined to the database's fork family, which every read the database makes goes through
+    /// and a writer seals its publications under.
+    pub units: rtdb_storage::sealing::unit_store::LineageStore,
     /// The storage domain, whose objects the database's erase ledger is named under.
     pub domain: String,
     /// The control plane's due items, armed before each commit that changes the database's obligations is acknowledged.
@@ -360,7 +361,10 @@ impl Writer {
 pub struct MultiDatabase {
     options: MultiOptions,
     stream: Stream,
+    /// `options.units`, as an object store.
     store: Arc<dyn ObjectStore>,
+    /// The pool prefetch, queries and serving read the database's files through, over `store`.
+    buffers: Arc<rtdb_storage::cache::BufferPool>,
     clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
     /// The tenure this residence was opened under; `None` for a scratch residence, which never appends.
     tenure: Option<Tenure>,
@@ -411,12 +415,13 @@ impl MultiDatabase {
     pub(crate) fn open(
         options: MultiOptions,
         stream: Stream,
-        store: Arc<dyn ObjectStore>,
         clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
     ) -> Result<Self> {
         if options.drift_micros < 0 {
             return Err(Anomaly::incorrect("rtdb/invalid-clock-drift", "The clock drift bound is negative"));
         }
+        let store = options.units.store();
+        let buffers = Arc::new(rtdb_storage::cache::BufferPool::with_budget(Arc::clone(&store), Arc::clone(&options.buffer_budget)));
         let token_keys = Arc::new(StoredTokenKeys::new(
             Arc::clone(&store), format!("~rtdb-v1/{}", options.database.simple()), options.token_key_service.domain(), 1,
         ));
@@ -437,6 +442,7 @@ impl MultiDatabase {
             stream,
             options,
             store,
+            buffers,
             clock,
             tenure: None,
             seat: seat::Seating::Unseated,
@@ -508,6 +514,11 @@ impl MultiDatabase {
 
     pub fn incarnation(&self) -> [u8; 16] {
         *self.options.database.as_bytes()
+    }
+
+    /// The pool serving reads the database's files through, confined to its fork family.
+    pub fn buffers(&self) -> Arc<rtdb_storage::cache::BufferPool> {
+        Arc::clone(&self.buffers)
     }
 
     pub fn role(&self) -> Role {
@@ -666,7 +677,7 @@ impl MultiDatabase {
     ) -> Result<Receipt> {
         match scope {
             Some(scope) => rtdb_replication::project_scoped_receipt(
-                self.durable_transactions().head(), &self.options.buffers, &self.options.memory, receipt, scope.labels,
+                self.durable_transactions().head(), &self.buffers, &self.options.memory, receipt, scope.labels,
             ).await,
             None => Ok(receipt),
         }
@@ -837,7 +848,7 @@ impl MultiDatabase {
     }
 
     pub async fn check_follower_store_basis(&self, owner: &Arc<()>, basis: Basis, ranges: &[KeyRange]) -> Result<()> {
-        self.follower_state(owner)?.require_retained_store_delivery(&self.stream, &self.options.buffers, basis, basis, ranges).await
+        self.follower_state(owner)?.require_retained_store_delivery(&self.stream, &self.buffers, basis, basis, ranges).await
     }
 
     /// The final byte reply must still admit its oldest consulted basis.
@@ -849,7 +860,7 @@ impl MultiDatabase {
         let turn = turn.ok_or_else(store_hold::stale_read_turn)?;
         self.require_local_store_turn(basis, turn).await?;
         let state = self.state();
-        state.require_retained_store_delivery(&self.stream, &self.options.buffers, turn.retained_from(), basis, ranges).await?;
+        state.require_retained_store_delivery(&self.stream, &self.buffers, turn.retained_from(), basis, ranges).await?;
         turn.require_unexpired(self.upper())
     }
 

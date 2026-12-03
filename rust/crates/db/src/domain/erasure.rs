@@ -17,7 +17,7 @@ use rtdb_index::{
     footprint::{ErasedSubjects, PageKind, locators},
 };
 use rtdb_maintenance::{CompactionExecutor as _, MergeConfig, Replacement, ScopedErase, SegmentCompactor, successor_job};
-use rtdb_storage::sealing::{keyrings::{L_KEY, ObjectErasure, PublicationKeys, Successor, UnitKeyrings}, unit_store::UnitStore};
+use rtdb_storage::sealing::keyrings::{L_KEY, ObjectErasure, PublicationKeys, Successor, UnitKeyrings};
 use rtdb_store::{ObjectKey, ObjectStore};
 use rtdb_storage::cache::BufferPool;
 use rtdb_types::{
@@ -82,7 +82,7 @@ async fn read_patch(store: &dyn ObjectStore, successor: &Successor) -> Result<Op
 /// successor it descends from through a declared loss, nearest first.
 pub(crate) struct LineageSuccessors {
     store: Arc<dyn ObjectStore>,
-    units: UnitStore,
+    keys: Arc<UnitKeyrings>,
     database: Uuid,
     ancestors: Vec<Uuid>,
     /// The reading database, then its lineage chain through losses, read from the declared losses on first follow.
@@ -92,15 +92,15 @@ pub(crate) struct LineageSuccessors {
 impl LineageSuccessors {
     /// The successors `database` follows, whose ancestors `meta`, its fold metadata, records: a pre-loss sibling fork
     /// of a lost database follows the successors its declared successor's erases scope to it.
-    pub(crate) fn of(store: Arc<dyn ObjectStore>, units: UnitStore, database: Uuid, meta: &rtdb_index::fold_meta::FoldMeta) -> Self {
+    pub(crate) fn of(store: Arc<dyn ObjectStore>, keys: Arc<UnitKeyrings>, database: Uuid, meta: &rtdb_index::fold_meta::FoldMeta) -> Self {
         let ancestors = meta.ancestors().iter().map(|ancestor| Uuid::from_bytes(ancestor.incarnation)).collect();
-        Self { store, units, database, ancestors, lineage: tokio::sync::OnceCell::new() }
+        Self { store, keys, database, ancestors, lineage: tokio::sync::OnceCell::new() }
     }
 
     /// The successors `database` follows through `chain`, its lineage chain through losses as already resolved.
-    pub(crate) fn resolved(store: Arc<dyn ObjectStore>, units: UnitStore, database: Uuid, chain: &[Uuid]) -> Self {
+    pub(crate) fn resolved(store: Arc<dyn ObjectStore>, keys: Arc<UnitKeyrings>, database: Uuid, chain: &[Uuid]) -> Self {
         let lineage = std::iter::once(database).chain(chain.iter().copied()).map(|db| *db.as_bytes()).collect();
-        Self { store, units, database, ancestors: chain.to_vec(), lineage: tokio::sync::OnceCell::new_with(Some(lineage)) }
+        Self { store, keys, database, ancestors: chain.to_vec(), lineage: tokio::sync::OnceCell::new_with(Some(lineage)) }
     }
 
     async fn lineage(&self) -> Result<&[[u8; 16]]> {
@@ -125,7 +125,7 @@ impl Successors for LineageSuccessors {
         let mut current = Arc::clone(file);
         for _ in 0..SUCCESSOR_CHAIN {
             let Some((key, seal)) = data_object(&current)? else { return Ok(Some(current)) };
-            let Some(successor) = self.units.keys().successor(&key, seal, 0, self.lineage().await?).await? else { return Ok(Some(current)) };
+            let Some(successor) = self.keys.successor(&key, seal, 0, self.lineage().await?).await? else { return Ok(Some(current)) };
             match read_patch(self.store.as_ref(), &successor).await? {
                 Some(next) => current = Arc::new(next),
                 None => return Ok(None),
@@ -457,7 +457,7 @@ impl DomainStorage {
             };
             let lost = super::loss_links(self.store.as_ref(), std::iter::once(database).chain(ancestors.iter().copied())).await?;
             let chain = through_losses(database, ancestors, &lost);
-            let successors = LineageSuccessors::resolved(Arc::clone(&self.store), self.units.clone(), database, &chain);
+            let successors = LineageSuccessors::resolved(Arc::clone(&self.store), Arc::clone(self.units.keys()), database, &chain);
             let catalog = catalog.with_successors(Arc::new(successors));
             members.push(Member { database, root, catalog: Arc::new(catalog), through, chain });
         }
@@ -623,7 +623,7 @@ impl DomainStorage {
         for root in super::named_roots(self.store.as_ref(), member.database).await? {
             if root == member.root { continue; }
             let installed = BoundedCatalog::install(root, &self.store, self.object_names(member.database).await?, Arc::clone(&cache)).await?;
-            let successors = Arc::new(LineageSuccessors::resolved(Arc::clone(&self.store), self.units.clone(), member.database, &member.chain));
+            let successors = Arc::new(LineageSuccessors::resolved(Arc::clone(&self.store), Arc::clone(self.units.keys()), member.database, &member.chain));
             catalogs.push(Arc::new(installed.with_successors(successors)));
         }
         Ok(catalogs)

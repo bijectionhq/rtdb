@@ -14,12 +14,12 @@ use rtdb_index::{
     head::HeadState,
 };
 use rtdb_replication::flush::{FlushPolicy, PublicationStores, flush_cut, write_root};
-use rtdb_storage::{ObjectKey, ObjectStore, sealing::{keyrings::PublicationKeys, unit_store::{UnitStore, UploadTag}}};
+use rtdb_storage::{ObjectKey, ObjectStore, sealing::{keyrings::PublicationKeys, unit_store::{LineageStore, UploadTag}}};
 use rtdb_stream_journal::Lsn;
 use rtdb_types::{
     Anomaly, AnomalyCategory, MemoryBudget, Result, StatsSeed, Timestamp, TxId,
     TableRef,
-    kernel::{Announce, LineageId, ObjectName, ObjectRef, Pos},
+    kernel::{Announce, ObjectName, ObjectRef, Pos},
 };
 
 use super::{Obligation, ObligationReason, ObligationSet, Tenure, MultiDatabase, no_writer};
@@ -109,16 +109,15 @@ pub(crate) struct Publication {
 /// Passive: where a writer's publications seal their objects: a new keyring of the database's fork family each.
 #[derive(Clone)]
 pub(crate) struct Publications {
-    units: UnitStore,
-    lineage: LineageId,
+    units: LineageStore,
     tag: Arc<dyn UploadTag>,
 }
 
 impl Publications {
     /// A new publication, whose keyring is created at its first upload.
     pub(crate) fn publication(&self) -> Publication {
-        let keys = Arc::new(PublicationKeys::new(Arc::clone(self.units.keys()), self.lineage));
-        Publication { store: self.units.sealing(Arc::clone(&keys), Arc::clone(&self.tag)), keys }
+        let (keys, store) = self.units.publication(Arc::clone(&self.tag));
+        Publication { store, keys }
     }
 }
 
@@ -554,7 +553,7 @@ impl MultiDatabase {
     /// Where this writer's publications seal their objects: in the database's fork family, tagged with its tenure.
     pub(super) fn publications(&self) -> Publications {
         let tag = crate::domain::TenureTag::new(Arc::clone(&self.store), self.options.database, self.tenure.map(|tenure| tenure.epoch.0));
-        Publications { units: self.options.units.clone(), lineage: self.state().transactions.head().meta.lineage(), tag }
+        Publications { units: self.options.units.clone(), tag }
     }
 
     /// Appends consecutive control records as one acknowledged group and reports the position of the last.

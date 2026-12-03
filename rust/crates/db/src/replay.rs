@@ -93,8 +93,9 @@ pub(crate) struct Catalogs {
     pub(crate) lineage_keys: rtdb_types::LineageKeys,
     /// The database these catalogs are read for, which follows the successors scoped to it and to its ancestors.
     pub(crate) database: uuid::Uuid,
-    /// The units the database's objects are sealed as, with the keyrings that record their successors.
-    pub(crate) units: rtdb_storage::sealing::unit_store::UnitStore,
+    /// The units the database's objects are sealed as, confined to its fork family, with the keyrings that record
+    /// their successors; `store` reads through them.
+    pub(crate) units: rtdb_storage::sealing::unit_store::LineageStore,
     /// How long the transaction state's adapter receipts answer a retry.
     pub(crate) adapter_receipt_retention: std::time::Duration,
 }
@@ -102,7 +103,7 @@ pub(crate) struct Catalogs {
 impl Catalogs {
     /// `head` reading its files through the successors `database` follows.
     pub(crate) fn following(&self, head: HeadState) -> HeadState {
-        let successors = crate::domain::LineageSuccessors::of(Arc::clone(&self.store), self.units.clone(), self.database, &head.meta);
+        let successors = crate::domain::LineageSuccessors::of(Arc::clone(&self.store), Arc::clone(self.units.keys()), self.database, &head.meta);
         head.following(Arc::new(successors))
     }
 }

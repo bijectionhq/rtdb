@@ -158,7 +158,8 @@ impl DomainStorage {
         Arc::clone(&self.parent_roots)
     }
 
-    /// The buffer pool every residence of the domain reads its objects through.
+    /// The domain's buffer pool, which reads every fork family's units, for collection, GC and the control plane's root
+    /// objects; a residence reads through its own pool, confined to its fork family, on the same budget.
     pub fn buffers(&self) -> Arc<rtdb_storage::cache::BufferPool> {
         Arc::clone(&self.buffers)
     }
@@ -191,6 +192,7 @@ impl DomainStorage {
     pub(crate) fn families(&self) -> &KeyHomeLineageSecrets { &self.families }
 
     async fn open(&self, inc: Uuid) -> Result<MultiDatabase> {
+        let founder = lineage_secrets::lineage_of(self.store.as_ref(), inc).await?;
         let options = MultiOptions {
             database: inc,
             stream: rtdb_stream_journal::StreamId(rtdb_lineage::Inc(inc).stream()),
@@ -200,9 +202,9 @@ impl DomainStorage {
             flush_max_age: self.options.flush_max_age,
             cache_bytes: self.options.cache_bytes,
             memory: Arc::clone(&self.options.memory),
-            buffers: Arc::clone(&self.buffers),
+            buffer_budget: Arc::clone(self.buffers.budget()),
             stamps: self.stamps.clone(),
-            units: self.units.clone(),
+            units: self.units.clone().confined_to(rtdb_types::kernel::LineageId(founder.into_bytes())),
             domain: self.domain.as_str().to_owned(),
             obligation_sink: self.obligation_sink.clone(),
             format_gate: self.format_gate.clone(),
@@ -215,7 +217,7 @@ impl DomainStorage {
             adapter_receipt_retention: self.options.adapter_receipt_retention,
         };
         let stream = Stream::new(inc, options.stream, Arc::clone(&self.options.journal_keys));
-        MultiDatabase::open(options, stream, Arc::clone(&self.store), Arc::clone(&self.options.clock))
+        MultiDatabase::open(options, stream, Arc::clone(&self.options.clock))
     }
 
     /// A residence of `inc` that writes once [`MultiDatabase::open_writer`] installs it on a `Hot` head this node's CAS
