@@ -4,7 +4,7 @@ use arrow_array::Array;
 use rtdb_format::term_directory;
 use rtdb_format::log::proto::{SourceReceipt, TermDirectoryRoot};
 use rtdb_query::ObjectPageStore;
-use rtdb_format::{entity_history::forward_owner, keys::{TableSlug, TrieKey}, log::proto::{ArtefactEntry, ArtefactRecord, ArtefactsAdded, SearchRun, SearchRunChange}};
+use rtdb_format::{entity_history::forward_owner, keys::{TableSlug, TrieKey}, log::proto::{ArtefactRecord, SearchRun, SearchRunChange}};
 use rtdb_index::{PartitionValue, Snapshot, TrieCatalog};
 use rtdb_maintenance::{ArtefactDefinition, ArtefactPublisher, HistoryCoverage, HistoryRead, HistoryRow, SnapshotSource, input::download};
 use rtdb_storage::{HeldView, IoRegion, ObjectKey};
@@ -994,19 +994,16 @@ impl SearchPage for MergedRows {
     }
 }
 
-async fn publish_change(publisher: &dyn ArtefactPublisher, storage: (StorageVersion, StorageEpoch), index: &LogicalIndex,
-    change: SearchRunChange) -> Result<()> {
-    let run = change.run.as_ref().ok_or_else(|| fault("Search publication has no run"))?;
-    let anchor = TrieKey::l0(BlockIndex(run.blocks[0]))?.to_string();
-    let record = change.to_artefact()?;
-    let response = publisher.publish(ArtefactsAdded { storage_version: Some(storage.0.0), storage_epoch: Some(storage.1.0),
-        table_name: Some(index.table.schema_and_table()), entries: vec![ArtefactEntry { trie_key: Some(anchor), record: Some(record) }],
-        source_msg_id: None }).await;
-    match response {
-        Err(error) if error.category == AnomalyCategory::Interrupted => Err(crate::accelerate::search_cancelled()),
-        result => result.map(|_| ()),
-    }
+async fn publish_change(_publisher: &dyn ArtefactPublisher, _storage: (StorageVersion, StorageEpoch), _index: &LogicalIndex,
+    _change: SearchRunChange) -> Result<()> {
+    Err(logical_run_unpublished())
 }
+
+pub(super) fn logical_run_unpublished() -> rtdb_types::Anomaly {
+    rtdb_types::Anomaly::unsupported(LOGICAL_RUN_UNPUBLISHED, "Logical search runs are not yet published as derived files")
+}
+
+pub(super) const LOGICAL_RUN_UNPUBLISHED: &str = "rtdb.search/logical-run-unpublished";
 
 #[cfg(test)]
 #[test]
@@ -1033,11 +1030,10 @@ fn normalized_revisions_preserve_order_and_frequency() {
 mod tests {
     use super::*;
     use bytes::Bytes;
-    use rtdb_format::{block::proto::Block, catalog::{BlockCatalog, TableBlock}, data::{EventBatch, StoredEvent, StoredOperation, build_event_batch}, log::proto::ArtefactsRemoved};
+    use rtdb_format::{block::proto::Block, catalog::{BlockCatalog, TableBlock}};
     use rtdb_index::{CatalogTrie, PartitionState, TableCatalog, TrieCatalog};
-    use rtdb_maintenance::{HistoryVisitor, TableHistorySource};
     use rtdb_storage::{LocalStore, MemoryStore, ObjectStore, cache::BufferPool, object_store::StoredObject};
-    use rtdb_types::{LogicalType, MemoryBudget, ReplicaPosition, ScalarType, SourcePosition, StructFields, Value};
+    use rtdb_types::{LogicalType, MemoryBudget, ReplicaPosition, ScalarType, StructFields, Value};
 
     const REPLAY_THROUGH: ReplicaPosition = ReplicaPosition(17);
     const TEST_STORAGE: (StorageVersion, StorageEpoch) = (StorageVersion(6), StorageEpoch(0));
@@ -1095,77 +1091,6 @@ mod tests {
         Ok(())
     }
 
-    struct TableReplay(Vec<EventBatch>);
-
-    #[async_trait::async_trait]
-    impl TableHistorySource for TableReplay {
-        async fn visit_table(&self, read: HistoryRead<'_>, visit: &mut HistoryVisitor<'_>) -> Result<Option<HistoryCoverage>> {
-            for (block, batch) in self.0.iter().enumerate() {
-                let block = BlockIndex(block as i64);
-                let history = if read.blocks.binary_search(&block.0).is_ok() {
-                    HistoryRow::Stored { batch, row: 0 }
-                } else {
-                    HistoryRow::Header { header: batch.header(0)?, origin: batch.origin(0)?, page_row: 0 }
-                };
-                visit(block, history)?;
-            }
-            Ok(Some(HistoryCoverage::Native { lineage: "native/journal".into(), through: REPLAY_THROUGH }))
-        }
-    }
-
-    struct CatalogPublisher<'a> {
-        partition: &'a PartitionState,
-        reject_once: parking_lot::Mutex<Option<TableRef>>,
-    }
-
-    #[async_trait::async_trait]
-    impl ArtefactPublisher for CatalogPublisher<'_> {
-        async fn publish(&self, message: ArtefactsAdded) -> Result<SourcePosition> {
-            let table = rtdb_format::catalog::legacy_table_ref(message.table_name())?;
-            let reject = {
-                let mut target = self.reject_once.lock();
-                target.as_ref() == Some(&table) && target.take().is_some()
-            };
-            let mut entries = Vec::new();
-            for entry in message.entries {
-                let key = entry.trie_key().parse()?;
-                let mut record = entry.record.unwrap();
-                if reject {
-                    let mut change = SearchRunChange::from_artefact(&record)?;
-                    assert!(change.term_directory.is_some());
-                    change.replaces_directory.as_mut().unwrap()[0] ^= 0xff;
-                    record = change.to_artefact()?;
-                }
-                entries.push((key, record));
-            }
-            self.partition.add_artefacts(&table, entries);
-            Ok(SourcePosition(1))
-        }
-
-        async fn remove(&self, _: ArtefactsRemoved) -> Result<SourcePosition> {
-            unreachable!()
-        }
-    }
-
-    #[async_trait::async_trait]
-    impl rtdb_index::DerivedPublisher for CatalogPublisher<'_> {
-        async fn publish_derived(&self, _: rtdb_format::PublishRecord) -> Result<rtdb_index::catalog::Decision> {
-            unreachable!("logical runs publish through the source log")
-        }
-    }
-
-    fn replay_builder(events: &[StoredOperation]) -> SearchBuilder {
-        let batches = events.iter().enumerate().map(|(block, operation)| {
-            let fields = matches!(operation, StoredOperation::Put(_))
-                .then(|| StructFields::from([("body".into(), LogicalType::Scalar(ScalarType::Utf8))]));
-            let event = StoredEvent { position: None, origin: None, commit_position: 1, entity_key: None,
-                iid: Iid([block as u8; 16]), system_from: Timestamp(block as i64 + 1), valid_time: Interval::ALL,
-                recency: None, operation: operation.clone() };
-            EventBatch::new(build_event_batch(&[event], fields, None).unwrap()).unwrap()
-        }).collect();
-        builder(Arc::new(MemoryStore::default())).with_history(Some(Arc::new(TableReplay(batches))))
-    }
-
     fn replay_partition(runs: &[(TableRef, SearchRun)], block_index: i64) -> PartitionState {
         let mut tries = TrieCatalog::default();
         let mut tables = BTreeMap::new();
@@ -1187,169 +1112,6 @@ mod tests {
         SearchRun { definition_id: Some(index.id.clone()), definition_version: Some(index.version),
             blocks: vec![block], digest: Some(digest), file_size: Some(1), locator: Some(vec![1]),
             source_rows: Some(1), ..Default::default() }
-    }
-
-    #[tokio::test]
-    async fn rejected_search_repair_stays_suspect_while_another_definition_repairs() {
-        let builder = replay_builder(&[StoredOperation::Erase]);
-        let definitions = ["a_docs", "z_docs"].map(|name| SearchDefinition { name: name.into(), table: TableRef::new("public", name),
-            columns: vec!["body".into()], analyzer: rtdb_text::Analyzer::Simple, version: 1, history: true });
-        let inputs = definitions.each_ref().map(|definition| {
-            let index = LogicalIndex::of(definition);
-            let run = SearchRun { has_erases: Some(true), ..recorded_run(&index, 0) };
-            (index.table, run)
-        });
-        let partition = replay_partition(&inputs, 0);
-        let [(first_table, first_run), (second_table, second_run)] = &inputs;
-        let publisher = CatalogPublisher { partition: &partition, reject_once: parking_lot::Mutex::new(Some(first_table.clone())) };
-        let cancellation = CancellationToken::new();
-        let gaps = builder.runtime.serving_gaps();
-
-        builder.repair_logical(&partition, &publisher, TEST_STORAGE, &definitions, &cancellation).await.unwrap();
-
-        let value = partition.value();
-        let catalog = value.trie_catalog();
-        assert_eq!(catalog.search_runs(first_table).next(), Some(first_run));
-        assert_eq!(catalog.retired_search_runs(first_table).count(), 1);
-        assert_ne!(catalog.search_runs(second_table).next(), Some(second_run));
-        assert_eq!(builder.runtime.serving_gaps(), gaps + 1);
-        assert_eq!(builder.runtime.suspect_runs("xtdb"), [(first_table.clone(), first_run.identity().unwrap())]);
-
-        builder.repair_logical(&partition, &publisher, TEST_STORAGE, &definitions, &cancellation).await.unwrap();
-
-        assert!(builder.runtime.suspect_runs("xtdb").is_empty());
-        assert_ne!(partition.value().trie_catalog().search_runs(first_table).next(), Some(first_run));
-    }
-
-    #[tokio::test]
-    async fn mixed_search_run_merge_replays_and_receipts_the_complete_union() {
-        let events = ["repaired text", "sealed text"].map(|body| StoredOperation::Put(StructFields::from([("body".into(), Value::Utf8(body.into()))])));
-        let builder = replay_builder(&events);
-        let index = LogicalIndex { table: TableRef::new("public", "docs"), id: "docsf16".into(), version: 1, analyzer: rtdb_text::Analyzer::Simple };
-        let prior = SourceReceipt { lineage: Some("native/journal".into()), checkpoint_boundary: Some(-1), suffix_through: Some(5),
-            table: Some(index.table.schema_and_table()), shard_range: Some(rtdb_format::search_manifest::FULL_SHARD_RANGE.to_vec()),
-            source_rows: Some(1), erase_frontier_digest: Some(Sha256::digest([]).to_vec()), blocks: vec![0], ..Default::default() };
-        let repaired = SearchRun { source_receipt: Some(prior.clone()), ..recorded_run(&index, 0) };
-        let sealed = recorded_run(&index, 1);
-        let partition = replay_partition(&[(index.table.clone(), repaired), (index.table.clone(), sealed)], 1);
-        let publisher = CatalogPublisher { partition: &partition, reject_once: parking_lot::Mutex::default() };
-        let columns = ["body".into()];
-
-        builder.merge_logical_runs(&index, &columns, &partition, &publisher, TEST_STORAGE, &CancellationToken::new()).await.unwrap();
-
-        let snapshot = partition.value().snapshot();
-        let runs = index.records(&snapshot);
-        assert_eq!(runs.len(), 1);
-        let receipt = runs[0].source_receipt.as_ref().unwrap();
-        assert!(receipt.extends(&prior));
-        assert_eq!(receipt.suffix_through(), REPLAY_THROUGH.0);
-        assert_eq!(receipt.blocks, [0, 1]);
-        assert_eq!(receipt.source_rows(), 2);
-        assert_eq!(index.term_directory(&snapshot).unwrap().runs(), 1);
-        let slug = &snapshot.table_entry(&index.table).unwrap().slug;
-        let file = builder.runtime.logical_file(&builder.storage, slug, runs[0], &columns).await.unwrap();
-        assert_eq!(file.documents().await.unwrap().into_iter().map(|doc| doc.revision).collect::<Vec<_>>(),
-            [text_revision(rtdb_text::Analyzer::Simple, "repaired text"), text_revision(rtdb_text::Analyzer::Simple, "sealed text")]);
-    }
-
-    struct RecordedReplay(TableReplay, parking_lot::Mutex<Vec<Vec<i64>>>);
-
-    #[async_trait::async_trait]
-    impl TableHistorySource for RecordedReplay {
-        async fn visit_table(&self, read: HistoryRead<'_>, visit: &mut HistoryVisitor<'_>) -> Result<Option<HistoryCoverage>> {
-            self.1.lock().push(read.blocks.to_vec());
-            self.0.visit_table(read, visit).await
-        }
-    }
-
-    #[tokio::test]
-    async fn unmergeable_mixed_pair_replays_once_while_active() {
-        let events = ["repaired text", "sealed text"].map(|body| StoredOperation::Put(StructFields::from([("body".into(), Value::Utf8(body.into()))])));
-        let source = Arc::new(RecordedReplay(TableReplay(events.iter().enumerate().map(|(block, operation)| {
-            let fields = Some(StructFields::from([("body".into(), LogicalType::Scalar(ScalarType::Utf8))]));
-            let event = StoredEvent { position: None, origin: None, commit_position: 1, entity_key: None,
-                iid: Iid([block as u8; 16]), system_from: Timestamp(block as i64 + 1), valid_time: Interval::ALL,
-                recency: None, operation: operation.clone() };
-            EventBatch::new(build_event_batch(&[event], fields, None).unwrap()).unwrap()
-        }).collect()), Default::default()));
-        let builder = builder(Arc::new(MemoryStore::default())).with_history(Some(source.clone()));
-        let index = LogicalIndex { table: TableRef::new("public", "docs"), id: "docsf16".into(), version: 1, analyzer: rtdb_text::Analyzer::Simple };
-        let prior = SourceReceipt { lineage: Some("native/another-journal".into()), checkpoint_boundary: Some(-1), suffix_through: Some(5),
-            table: Some(index.table.schema_and_table()), shard_range: Some(rtdb_format::search_manifest::FULL_SHARD_RANGE.to_vec()),
-            source_rows: Some(1), erase_frontier_digest: Some(Sha256::digest([]).to_vec()), blocks: vec![0], ..Default::default() };
-        let repaired = SearchRun { source_receipt: Some(prior), ..recorded_run(&index, 0) };
-        let partition = replay_partition(&[(index.table.clone(), repaired), (index.table.clone(), recorded_run(&index, 1))], 1);
-        let publisher = CatalogPublisher { partition: &partition, reject_once: parking_lot::Mutex::default() };
-        let columns = ["body".into()];
-        for _ in 0..2 {
-            builder.merge_logical_runs(&index, &columns, &partition, &publisher, TEST_STORAGE, &CancellationToken::new()).await.unwrap();
-        }
-        assert_eq!(index.records(&partition.value().snapshot()).len(), 2);
-        assert_eq!(*source.1.lock(), [vec![0, 1]]);
-        assert_eq!(builder.unmergeable.lock().len(), 1);
-
-        use rtdb_maintenance::ArtefactBuilder;
-        builder.maintain_independent(&partition, &publisher, TEST_STORAGE, &CancellationToken::new()).await.unwrap();
-
-        assert!(index.records(&partition.value().snapshot()).is_empty());
-        assert_eq!(builder.unmergeable.lock().len(), 0);
-    }
-
-    #[tokio::test]
-    async fn unmergeable_overflow_rotates_replays_across_ordered_sweeps() {
-        let source = Arc::new(RecordedReplay(TableReplay(Vec::new()), Default::default()));
-        let builder = builder(Arc::new(MemoryStore::default())).with_history(Some(source.clone()));
-        let index = LogicalIndex { table: TableRef::new("public", "docs"), id: "docsf16".into(), version: 1, analyzer: rtdb_text::Analyzer::Simple };
-        let last = MAX_UNMERGEABLE_PAIRS as i64 + 1;
-        let inputs = (0..=last).map(|block| {
-            let mut run = recorded_run(&index, block);
-            if block % 2 == 0 {
-                run.source_receipt = Some(SourceReceipt { lineage: Some("native/journal".into()), checkpoint_boundary: Some(-1),
-                    suffix_through: Some(5), table: Some(index.table.schema_and_table()),
-                    shard_range: Some(rtdb_format::search_manifest::FULL_SHARD_RANGE.to_vec()), source_rows: Some(1),
-                    erase_frontier_digest: Some(Sha256::digest([]).to_vec()), blocks: vec![block], ..Default::default() });
-            }
-            (index.table.clone(), run)
-        }).collect::<Vec<_>>();
-        let partition = replay_partition(&inputs, last);
-        let publisher = CatalogPublisher { partition: &partition, reject_once: parking_lot::Mutex::default() };
-        let columns = ["body".into()];
-        let cancellation = CancellationToken::new();
-
-        builder.merge_logical_runs(&index, &columns, &partition, &publisher, TEST_STORAGE, &cancellation).await.unwrap();
-        assert_eq!(source.1.lock().len(), last as usize);
-
-        for _ in 0..2 {
-            builder.merge_logical_runs(&index, &columns, &partition, &publisher, TEST_STORAGE, &cancellation).await.unwrap();
-        }
-
-        assert_eq!(source.1.lock()[last as usize..], [vec![last - 2, last - 1], vec![last - 3, last - 2]]);
-    }
-
-    #[tokio::test]
-    async fn unmergeable_pair_is_removed_when_either_input_retires() {
-        let index = LogicalIndex { table: TableRef::new("public", "docs"), id: "docsf16".into(), version: 1, analyzer: rtdb_text::Analyzer::Simple };
-        let runs = [0, 1].map(|block| recorded_run(&index, block));
-        let pair = runs.each_ref().map(|run| run.identity().unwrap());
-        let inputs = runs.clone().map(|run| (index.table.clone(), run));
-
-        for (retired, surviving) in [(0, 1), (1, 0)] {
-            let partition = replay_partition(&inputs, 1);
-            let publisher = CatalogPublisher { partition: &partition, reject_once: parking_lot::Mutex::default() };
-            let mut memo = UnmergeablePairs::default();
-            memo.insert(&index, pair);
-            memo.retain_active(partition.value().trie_catalog());
-            assert!(memo.touch(&index, pair));
-
-            publish_change(&publisher, TEST_STORAGE, &index, SearchRunChange {
-                run: Some(runs[retired].clone()), retire_only: Some(true), ..Default::default()
-            }).await.unwrap();
-
-            let snapshot = partition.value().snapshot();
-            assert_eq!(index.records(&snapshot), [&runs[surviving]]);
-            memo.retain_active(snapshot.trie_catalog());
-            assert_eq!(memo.len(), 0);
-        }
     }
 
     #[test]

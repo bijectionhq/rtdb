@@ -185,7 +185,10 @@ impl ArtefactBuilder for SearchBuilder {
             let result = self.refresh_logical(snapshots, publisher, storage, cancellation).await;
             let after = snapshots.snapshot();
             self.unmergeable.lock().retain_active(after.trie_catalog());
-            result?;
+            match result {
+                Err(error) if error.code == logical::LOGICAL_RUN_UNPUBLISHED => self.runtime.record_serving_gap(),
+                result => result?,
+            }
         }
         Ok(())
     }
