@@ -87,6 +87,7 @@ pub struct DomainStorage {
     ledger_key: Arc<tokio::sync::OnceCell<Arc<Cipher>>>,
     units: UnitStore,
     buffers: Arc<BufferPool>,
+    waker: Option<Arc<dyn crate::DescendantWaker>>,
 }
 
 impl DomainStorage {
@@ -115,7 +116,27 @@ impl DomainStorage {
         let units = UnitStore::new(store, unit_keys);
         let store: Arc<dyn ObjectStore> = Arc::new(units.clone());
         let buffers = Arc::new(BufferPool::new(Arc::clone(&store), options.buffer_bytes));
-        Ok(Self { domain, store, keys, options, ledger_key: Arc::default(), units, buffers })
+        Ok(Self { domain, store, keys, options, ledger_key: Arc::default(), units, buffers, waker: None })
+    }
+
+    /// The same domain, whose holders ask `waker` to start a parked descendant that owes one of their erasure notices.
+    pub fn with_waker(self, waker: Arc<dyn crate::DescendantWaker>) -> Self {
+        Self { waker: Some(waker), ..self }
+    }
+
+    /// Whether `inc`'s newest registered root has yet to apply an erasure notice one of its ancestors wrote; the control
+    /// plane checks this before parking a database it woke for its notices.
+    pub async fn owes_notices(&self, inc: Uuid) -> Result<bool> {
+        let cache = crate::multi::page_cache(self.options.cache_bytes, &self.options.memory);
+        collection::owes_notices(&self.store, cache, self.domain.as_str(), inc).await
+    }
+
+    /// What `inc` owes while parked, folded from its newest root and journal tail by a scratch residence, as an orderly
+    /// park at that head would have reported; for a database whose holder did not park.
+    pub async fn obligations(&self, inc: Uuid, log: LogHandle) -> Result<Vec<crate::Obligation>> {
+        let mut database = self.scratch(inc, Some(log)).await?;
+        database.open_from_root().await?;
+        database.obligations().await
     }
 
     /// The buffer pool every residence of the domain reads its objects through.
@@ -157,6 +178,8 @@ impl DomainStorage {
             units: self.units.clone(),
             domain: self.domain.as_str().to_owned(),
             erasure_observer: self.options.erasure_observer.clone(),
+            waker: self.waker.clone(),
+            retired_generation_grace: self.options.retired_generation_grace,
             ledgers: Arc::new(match holder {
                 Some((_, signer)) => Ledgers::Holder(HolderLedgers {
                     database: KeyLedger::database(Arc::clone(&self.store), self.domain.as_str(), inc, Arc::clone(&cipher))?,

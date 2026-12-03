@@ -204,6 +204,23 @@ pub(crate) async fn notice_laggards(
     Ok(laggards)
 }
 
+/// Whether `inc`'s newest registered root has applied fewer of an ancestor's erasure notices than that ancestor wrote.
+pub(crate) async fn owes_notices(
+    store: &Arc<dyn ObjectStore>, cache: Arc<rtdb_index::catalog::PageCache>, domain: &str, inc: Uuid,
+) -> Result<bool> {
+    let Some(bytes) = registry(inc).read(store.as_ref()).await?.bytes else { return Ok(false) };
+    let Some((at, digest, _)) = decode_registry(&bytes)?.live.into_iter().max_by_key(|(at, _, _)| *at) else { return Ok(false) };
+    let catalog = BoundedCatalog::install(root_ref(inc, at, digest), store, cache).await?;
+    let Some(meta) = catalog.fold_meta()? else { return Ok(false) };
+    for ancestor in meta.ancestors() {
+        let listed = crate::multi::notices::listed(store.as_ref(), domain, Uuid::from_bytes(ancestor.incarnation)).await?;
+        if listed.last().is_some_and(|(position, _)| *position > ancestor.applied) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 async fn registries(store: &dyn ObjectStore) -> Result<Vec<(Uuid, Registry)>> {
     let mut registries = Vec::new();
     for object in store.list(Some(&ObjectKey::new(ROOTS)?)).await? {

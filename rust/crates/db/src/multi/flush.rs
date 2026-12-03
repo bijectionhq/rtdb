@@ -40,11 +40,13 @@ pub(crate) enum Trigger {
 }
 
 /// The parked image: no live rows remain, and two `Announce` records name the same `through`.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Parked {
     pub through: Pos,
     pub root: ObjectRef,
     pub announce_at: Pos,
+    /// What the control plane must wake the database for while it is parked.
+    pub obligations: Vec<super::Obligation>,
 }
 
 impl FlushCut {
@@ -203,7 +205,8 @@ impl MultiDatabase {
         let at = self.append_group(tenure, vec![Record::Announce(announce)]).await?;
         self.trim_to_recovery_roots(tenure).await?;
         self.register_roots(tenure, None).await?;
-        Ok(Parked { through, root, announce_at: Pos(self.state().coordinates.position(at)?) })
+        let announce_at = Pos(self.state().coordinates.position(at)?);
+        Ok(Parked { through, root, announce_at, obligations: self.obligations().await? })
     }
 
     /// Announces the head's catalog as a new root at the newest root's `through`, when no rows wait to flush and the

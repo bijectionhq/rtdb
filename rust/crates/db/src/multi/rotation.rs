@@ -223,7 +223,7 @@ impl MultiDatabase {
         if crate::domain::named_generations(self.store.as_ref(), retention, (self.clock)().0).await?.contains(&old) {
             return Err(rotation_busy("A registered root, or one a collector still walks, names the retired generation"));
         }
-        if !self.notice_laggards().await?.is_empty() {
+        if !self.notice_laggards(Some(old.generation)).await?.is_empty() {
             return Err(rotation_busy("A fork descendant has not applied an erasure notice sealed under the retired generation"));
         }
         Ok(())

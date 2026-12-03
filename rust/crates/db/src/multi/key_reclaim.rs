@@ -35,6 +35,7 @@ impl MultiDatabase {
     pub async fn reclaim_keys(&mut self) -> Result<ReclaimedKeys> {
         Box::pin(async move {
             self.apply_erasure_notices().await?;
+            self.wake_laggards().await?;
             self.reclaim_generations().await
         }).await
     }
@@ -93,7 +94,7 @@ impl MultiDatabase {
                     namers.extend(crate::domain::generation_namers(self.store.as_ref()).await?.remove(&old).unwrap_or_default());
                     // A child whose basis is only pinned has no registered root of its own yet.
                     namers.extend(self.state().transactions.head().meta.fork_pins().map(|(child, _)| uuid::Uuid::from_bytes(child)));
-                    namers.extend(self.notice_laggards().await?);
+                    namers.extend(self.notice_laggards(Some(old.generation)).await?);
                 }
                 let namers: Vec<uuid::Uuid> = namers.into_iter().collect();
                 if let Some(signed) = skip_busy(self.condemn_anchored(tenure, &ledgers.domain, old, producer, now, &sign).await)?.flatten() {

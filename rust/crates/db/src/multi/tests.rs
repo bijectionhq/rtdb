@@ -740,7 +740,7 @@ async fn drain(cell: &Cell, inc: Uuid, writer: &mut MultiDatabase, key: u8) {
 
 /// A parent that forked a child, which then moved off the parent's generation without applying any notice, and then
 /// erased a row and drained its own files: only the child's unapplied notice still needs the retired generation.
-async fn erased_after_a_fork() -> (Cell, MultiDatabase, MultiDatabase, rtdb_store::DatabaseKeys, i64) {
+async fn erased_after_a_fork() -> (Cell, MultiDatabase, MultiDatabase, rtdb_store::DatabaseKeys, i64, LogHandle) {
     let cell = Cell::new();
     let log = cell.log(DATABASE).await;
     let mut parent = cell.writer(DATABASE, &log, 1).await;
@@ -756,12 +756,12 @@ async fn erased_after_a_fork() -> (Cell, MultiDatabase, MultiDatabase, rtdb_stor
     parent.transact(&erase(3, 1)).await.unwrap();
     let deadline = parent.finish_key_rotation().await.unwrap().expect("the erase rotated the generation").unreadable_by.0;
     drain(&cell, DATABASE, &mut parent, 20).await;
-    (cell, parent, child, keys, deadline)
+    (cell, parent, child, keys, deadline, log)
 }
 
 #[tokio::test]
 async fn an_erased_generation_outlives_its_own_drain_until_every_descendant_applies_its_notice() {
-    let (cell, mut parent, mut child, keys, deadline) = erased_after_a_fork().await;
+    let (cell, mut parent, mut child, keys, deadline, _) = erased_after_a_fork().await;
     cell.at(deadline + 1_000_000);
     assert_eq!(parent.reclaim_keys().await.unwrap().retired_generation, None,
         "the parent's files drained, but the child has not applied the notice the generation seals");
@@ -776,8 +776,82 @@ async fn an_erased_generation_outlives_its_own_drain_until_every_descendant_appl
 }
 
 #[tokio::test]
+async fn a_rotation_with_no_notice_is_not_held_by_a_parked_child() {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, &log, 1).await;
+    let keys = parent.stream.keys.clone();
+    parent.transact(&put(1, 1, "shared")).await.unwrap();
+    let (at, root) = parent.retained_root(None).await.unwrap();
+    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+    let child_log = cell.child_log(DATABASE, at, root).await;
+    let mut child = cell.writer(CHILD, &child_log, 1).await;
+    child.rotate_keys().await.unwrap();
+    child.transact(&erase(3, 1)).await.unwrap();
+    child.finish_key_rotation().await.unwrap();
+    drain(&cell, CHILD, &mut child, 10).await;
+    child.retained_root(None).await.unwrap();
+    child.park().await.unwrap();
+
+    let deadline = parent.rotate_keys().await.unwrap().unreadable_by.0;
+    drain(&cell, DATABASE, &mut parent, 20).await;
+    assert!(parent.notice_laggards(None).await.unwrap().is_empty(), "the parent wrote no notice");
+    cell.at(deadline + 1_000_000);
+    let reclaimed = parent.reclaim_keys().await.unwrap();
+    assert_eq!(reclaimed.retired_generation, Some(1), "the parked child holds nothing the generation seals");
+    assert!(keys.destroyed(1).await.unwrap());
+}
+
+#[tokio::test]
+async fn a_notice_holds_only_the_generation_that_seals_it() {
+    let (_cell, parent, _child, _keys, _deadline, _) = erased_after_a_fork().await;
+    assert_eq!(parent.notice_laggards(Some(1)).await.unwrap(), [CHILD].into(), "the erase's notice is sealed under the retired generation");
+    assert!(parent.notice_laggards(Some(2)).await.unwrap().is_empty(), "no notice is sealed under the current one");
+}
+
+#[derive(Default)]
+struct Wakes(std::sync::Mutex<Vec<(Uuid, crate::WakeReason)>>);
+impl crate::DescendantWaker for Wakes {
+    fn wake(&self, inc: Uuid, reason: crate::WakeReason) { self.0.lock().unwrap().push((inc, reason)); }
+}
+
+#[tokio::test]
+async fn a_lagging_descendant_is_woken_at_most_once_per_grace() {
+    let (cell, mut parent, _child, _keys, deadline, _) = erased_after_a_fork().await;
+    let wakes = Arc::new(Wakes::default());
+    parent.options.waker = Some(wakes.clone());
+    cell.at(deadline - 2_000_000);
+    parent.reclaim_keys().await.unwrap();
+    parent.reclaim_keys().await.unwrap();
+    assert_eq!(*wakes.0.lock().unwrap(), [(CHILD, crate::WakeReason::ErasureNotice)], "one wake within the grace");
+    cell.at(deadline - 2_000_000 + 60_000_000);
+    parent.reclaim_keys().await.unwrap();
+    assert_eq!(wakes.0.lock().unwrap().len(), 2, "a laggard still lagging after the grace is woken again");
+}
+
+#[tokio::test]
+async fn park_hands_the_control_plane_the_erasure_deadline_and_the_next_wake_and_storage_folds_the_same_after_a_crash() {
+    use crate::{Obligation, ObligationReason};
+    let (cell, mut parent, _child, _keys, deadline, log) = erased_after_a_fork().await;
+    let folded = cell.storage.obligations(DATABASE, log).await.unwrap();
+    let parked = parent.park().await.unwrap();
+    assert_eq!(folded, parked.obligations, "a crash leaves the control plane what an orderly park would have");
+    let erasure = deadline + 60_000_000;
+    assert!(parked.obligations.contains(&Obligation { at: Timestamp(erasure), reason: ObligationReason::ErasureDeadline }));
+    assert!(parked.obligations.contains(&Obligation { at: Timestamp(deadline), reason: ObligationReason::RetirementDeadline }));
+    assert!(parked.obligations.iter().any(|obligation| obligation.reason == ObligationReason::WakeLaggards && obligation.at.0 <= erasure),
+        "the child that has not applied the notice is woken again before the deadline");
+
+    let quiet = Cell::new();
+    let log = quiet.log(DATABASE).await;
+    let mut writer = quiet.writer(DATABASE, &log, 1).await;
+    writer.transact(&put(1, 1, "nothing owed")).await.unwrap();
+    assert!(writer.park().await.unwrap().obligations.is_empty());
+}
+
+#[tokio::test]
 async fn at_the_erasure_deadline_a_generation_goes_whatever_notice_a_descendant_has_not_applied() {
-    let (cell, mut parent, _child, keys, deadline) = erased_after_a_fork().await;
+    let (cell, mut parent, _child, keys, deadline, _) = erased_after_a_fork().await;
     cell.at(deadline + 61_000_000);
     let reclaimed = parent.reclaim_keys().await.unwrap();
     assert_eq!(reclaimed.retired_generation, Some(1));

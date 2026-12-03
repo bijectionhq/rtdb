@@ -10,7 +10,7 @@
 
 use bytes::Bytes;
 use rtdb_format::journal::Record;
-use rtdb_store::ObjectKey;
+use rtdb_store::{ObjectKey, ObjectStore};
 use rtdb_tx::transact::{Op, Transact, Window};
 use rtdb_types::{Anomaly, EntityId, Result, TableRef};
 use serde::{Deserialize, Serialize};
@@ -29,36 +29,80 @@ pub(crate) fn notices(domain: &str, ancestor: Uuid) -> String {
     format!("data/{domain}/erasures/{}", ancestor.simple())
 }
 
-fn notice(domain: &str, ancestor: Uuid, position: u64) -> Result<ObjectKey> {
-    Ok(ObjectKey::new(format!("{}/{position:016x}", notices(domain, ancestor)))?)
+/// A notice is named by its position and the generation that seals it, so a listing tells which generation each
+/// needs without opening it.
+fn notice(domain: &str, ancestor: Uuid, position: u64, generation: u64) -> Result<ObjectKey> {
+    Ok(ObjectKey::new(format!("{}/{position:016x}.{generation:016x}", notices(domain, ancestor)))?)
+}
+
+/// `ancestor`'s notices in `domain`, by `(position, sealing generation)`, in position order.
+pub(crate) async fn listed(store: &dyn ObjectStore, domain: &str, ancestor: Uuid) -> Result<Vec<(u64, u64)>> {
+    let mut listed: Vec<(u64, u64)> = store.list(Some(&ObjectKey::new(notices(domain, ancestor))?)).await?.into_iter()
+        .filter_map(|object| {
+            let (position, generation) = object.key.as_str().rsplit('/').next()?.split_once('.')?;
+            Some((u64::from_str_radix(position, 16).ok()?, u64::from_str_radix(generation, 16).ok()?))
+        })
+        .collect();
+    listed.sort_unstable();
+    Ok(listed)
 }
 
 fn corrupt(error: impl std::fmt::Display) -> Anomaly {
     Anomaly::fault("rtdb.multi/erasure-notice", error.to_string())
 }
 
+/// Why a [`DescendantWaker`] is asked to start a database.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WakeReason {
+    /// An ancestor's erasure notice awaits the database's reclaim pass.
+    ErasureNotice,
+}
+
+/// The control plane's port for starting a parked database, which RTDB cannot do itself.
+pub trait DescendantWaker: Send + Sync {
+    fn wake(&self, inc: Uuid, reason: WakeReason);
+}
+
 impl MultiDatabase {
-    /// The position of the newest erasure notice this incarnation has written, if any.
-    pub(super) async fn newest_erasure_notice(&self) -> Result<Option<u64>> {
-        let directory = ObjectKey::new(notices(&self.options.domain, self.options.database))?;
-        Ok(self.store.list(Some(&directory)).await?.into_iter()
-            .filter_map(|object| u64::from_str_radix(object.key.as_str().rsplit('/').next()?, 16).ok())
+    /// The position of the newest erasure notice this incarnation has written under `generation`, or under any
+    /// generation when `None`.
+    pub(super) async fn newest_erasure_notice(&self, generation: Option<u64>) -> Result<Option<u64>> {
+        Ok(listed(self.store.as_ref(), &self.options.domain, self.options.database).await?.into_iter()
+            .filter(|(_, sealed)| generation.is_none_or(|generation| *sealed == generation))
+            .map(|(position, _)| position)
             .max())
     }
 
-    /// The descendants whose newest registered root has not applied this incarnation's newest notice. Notices are sealed
-    /// under the generation their erase retired, so destroying it before they apply loses their erasure sets.
-    pub(super) async fn notice_laggards(&self) -> Result<std::collections::BTreeSet<Uuid>> {
-        let Some(newest) = self.newest_erasure_notice().await? else { return Ok(Default::default()) };
+    /// The descendants whose newest registered root has not applied this incarnation's newest notice sealed under
+    /// `generation` (any generation when `None`). Destroying that generation before they apply loses their erasure sets.
+    pub(super) async fn notice_laggards(&self, generation: Option<u64>) -> Result<std::collections::BTreeSet<Uuid>> {
+        let Some(newest) = self.newest_erasure_notice(generation).await? else { return Ok(Default::default()) };
         let cache = super::page_cache(self.options.cache_bytes, &self.options.memory);
         crate::domain::notice_laggards(&self.store, cache, self.options.database, newest).await
     }
 
-    /// Writes the notice of the erase this incarnation committed at `position`; a retry finds the same notice.
+    /// Asks the waker to start each descendant that has not applied one of this incarnation's notices, at most once
+    /// per collection grace each.
+    pub(super) async fn wake_laggards(&mut self) -> Result<()> {
+        let Some(waker) = self.options.waker.clone() else { return Ok(()) };
+        let now = (self.clock)().0;
+        let grace = i64::try_from(self.options.collection_grace.as_micros()).unwrap_or(i64::MAX);
+        self.woken.retain(|_, at| now.saturating_sub(*at) < grace);
+        for inc in self.notice_laggards(None).await? {
+            if !self.woken.contains_key(&inc) {
+                waker.wake(inc, WakeReason::ErasureNotice);
+                self.woken.insert(inc, now);
+            }
+        }
+        Ok(())
+    }
+
+    /// Writes the notice of the erase this incarnation committed at `position`, sealed under the current generation,
+    /// which the erase's rotation retires; a retry finds the same notice.
     pub(super) async fn write_erasure_notice(&self, position: u64, erased: Vec<(TableRef, EntityId)>) -> Result<()> {
         let mut bytes = Vec::new();
         ciborium::into_writer(&Notice { erased }, &mut bytes).map_err(corrupt)?;
-        let key = notice(&self.options.domain, self.options.database, position)?;
+        let key = notice(&self.options.domain, self.options.database, position, self.state().generation)?;
         Ok(self.sealing().put(&key, Bytes::from(bytes)).await?)
     }
 
@@ -70,14 +114,10 @@ impl MultiDatabase {
         let mut applied = 0;
         for ancestor in ancestors {
             let inc = Uuid::from_bytes(ancestor.incarnation);
-            let directory = ObjectKey::new(notices(&self.options.domain, inc))?;
-            let mut positions: Vec<u64> = self.store.list(Some(&directory)).await?.into_iter()
-                .filter_map(|object| u64::from_str_radix(object.key.as_str().rsplit('/').next()?, 16).ok())
-                .filter(|position| *position > ancestor.applied)
-                .collect();
-            positions.sort_unstable();
-            for position in positions {
-                let bytes = match self.store.get(&notice(&self.options.domain, inc, position)?).await {
+            let pending = listed(self.store.as_ref(), &self.options.domain, inc).await?.into_iter()
+                .filter(|(position, _)| *position > ancestor.applied);
+            for (position, generation) in pending {
+                let bytes = match self.store.get(&notice(&self.options.domain, inc, position, generation)?).await {
                     Ok(bytes) => bytes,
                     Err(rtdb_storage::Error::UnitErased { .. }) => {
                         tracing::error!(

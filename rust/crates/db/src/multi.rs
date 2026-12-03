@@ -27,7 +27,10 @@ use crate::{
 mod flush;
 mod funded;
 mod key_reclaim;
-mod notices;
+pub(crate) mod notices;
+mod obligations;
+pub use obligations::{Obligation, ObligationReason};
+pub use notices::{DescendantWaker, WakeReason};
 pub(crate) mod fork;
 pub(crate) mod hold;
 mod pipeline;
@@ -199,6 +202,10 @@ pub struct MultiOptions {
     /// The storage domain, whose objects the database's erasure notices are named under.
     pub domain: String,
     pub erasure_observer: Option<Arc<dyn ErasureObserver>>,
+    /// The control plane's port for starting a parked descendant that owes one of this database's erasure notices.
+    pub waker: Option<Arc<dyn notices::DescendantWaker>>,
+    /// How long past its retirement deadline a retired generation may wait for what still needs it: the erasure deadline.
+    pub retired_generation_grace: Duration,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -327,6 +334,8 @@ pub struct MultiDatabase {
     regressed: Option<Anomaly>,
     /// A scratch residence's lease on the root it installed last.
     scratch_lease: Option<scratch_lease::ScratchLease>,
+    /// When each laggard descendant was last woken, so it is woken at most once per collection grace.
+    woken: std::collections::BTreeMap<Uuid, i64>,
 }
 
 impl MultiDatabase {
@@ -375,6 +384,7 @@ impl MultiDatabase {
             store_reads: store_hold::StoreReads::default(),
             regressed: None,
             scratch_lease: None,
+            woken: std::collections::BTreeMap::new(),
         })
     }
 

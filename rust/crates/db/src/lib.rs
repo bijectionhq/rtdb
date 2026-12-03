@@ -15,7 +15,7 @@ pub use domain::{
 };
 pub use rtdb_storage::reclaim::key_ledger::{LeasedRoot, SessionLease};
 pub use multi::{
-    AppliedWatch, ErasureObserver, ExactMirrorView, ExactQuorumHeadProbe, ExactQuorumMirror, GenerationChecker, MAX_HISTORY_WINDOW, MultiDatabase, MultiOptions, Parked, ReclaimedKeys, Role, RotationReceipt, StoreVersionHold, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest, WritePipeline,
+    AppliedWatch, DescendantWaker, ErasureObserver, ExactMirrorView, ExactQuorumHeadProbe, ExactQuorumMirror, GenerationChecker, MAX_HISTORY_WINDOW, MultiDatabase, MultiOptions, Obligation, ObligationReason, Parked, ReclaimedKeys, Role, RotationReceipt, StoreVersionHold, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest, WakeReason, WritePipeline,
 };
 pub use rtdb_stream_journal::JournalId;
 pub use multi::StoreReadTurn;
