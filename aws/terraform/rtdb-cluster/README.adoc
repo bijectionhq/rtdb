@@ -1,9 +1,9 @@
 = RTDB cluster
 
-This AWS module runs one ECS service of RTDB nodes behind a private Arrow Flight endpoint.
+This AWS module provisions a private Arrow Flight endpoint for RTDB nodes.
+In default mode it also runs one ECS service of RTDB nodes behind it.
 Pin `image` to an immutable Linux ARM64 image by digest.
 Default mode runs the `rtdb` runtime image and needs the Kafka and S3 backends, such as the `all-backends` runtime image.
-Multi mode runs the separate `rtdb-multi` image, whose `rtdb-multi` binary hosts directory-managed cells.
 
 Supply a DNS-enabled VPC, routed private subnets in at least two availability zones, and the security groups of the Flight clients.
 Supply a private DNS zone and a matching ACM certificate for `tls.hostname`.
@@ -33,40 +33,16 @@ Tracked queries, page continuations and claim guards require a shared token-key 
 
 == Multi mode
 
-Each task runs `rtdb-multi node`; see `rtdb-multi --help` for its flags.
-The module sets the container entry point to `/bin/sh -ec` with a launcher script that writes the configuration and identity secrets to files in a private temporary directory, then runs `rtdb-multi node` over them with the task's own address as `--advertise-host`.
-It does not use the image's `rtdb-multi-entrypoint`.
+Multi mode runs no node task of its own.
+The Multi services come from the module's control-plane files (`multi*.tf`).
 
-Set `multi_cell` to the cell the nodes join:
-
-* `table`, the cell directory as `dynamodb:NAME`; the module grants the node role item access to that table.
-* `journal_id`, the cell's journal ID in hex.
-* `trust_secret`, a Secrets Manager selector for the PEM trust anchor.
-* Either `identity_url`, the identity issuance function URL, or `certificate_secret` and `private_key_secret` for one static node identity: a PEM certificate and a base64-encoded PKCS#8 DER key.
-  A static identity is never renewed and names one node, so it requires `node_count = 1`.
-  `identity_url` needs an `rtdb-multi` built with the `aws` feature, which the release image enables.
-* `limits`, the cell limits: `q_cell_ms`, `quota_bytes`, `max_record_bytes` and `max_batch_bytes`.
-
-Set `domain_storage` to the pool's storage domain: `domain`, an optional object `prefix`, and `key_service` with `primary_bucket`, `replica_bucket`, the domain's multi-Region key in the primary bucket's region as `kms_key_arn`, and its replica in the replica bucket's region as `replica_kms_key_arn`.
-Each key bucket must be in its key's region.
-The nodes keep their objects in `bucket` under that prefix, rooted at `data/<domain>/`.
-The module projects these settings into the task environment as `RTDB_BUCKET`, `RTDB_STORAGE_PREFIX`, `RTDB_STORAGE_DOMAIN`, `RTDB_KEY_PRIMARY_BUCKET`, `RTDB_KEY_REPLICA_BUCKET`, `RTDB_KEY_KMS_KEY_ARN` and `RTDB_KEY_REPLICA_KMS_KEY_ARN`, and grants the node role object and key access to the two key buckets and both KMS keys.
-link:../../../dev/doc/rtdb-native-runtime.adoc[The native runtime reference] describes the `domainStorage` section.
-
-Commission the Logkeeper journal before starting the node service.
-Attach an existing Logkeeper client security group through `journal_client_security_group_id` and admit it through the keeper module's `client_security_group_ids`.
 Nodes accept verified peer requests on port 3001 within the node security group.
-See the https://github.com/bijectionhq/logkeeper/blob/90eb4251f2885910af25c56e0ad14573737c2f2e/deploy/README.md[Logkeeper deployment guide] for client issuance.
 
-A node binds its own pgwire and Flight listeners to loopback and serves clients only through `rtdb-multi ingress`, which this module does not run.
-The Flight load balancer forwards to port 3000 on the node tasks, so in Multi mode it reaches no listener until an ingress is placed behind it.
+=== Removed Multi node task
 
-The default Multi configuration serves Flight on port 3000, caches under `/var/lib/rtdb/cache`, authenticates the root user from `RTDB_ROOT_PASSWORD`, reads `domainStorage` from the environment above and grants no deployment administration access.
-To supply a deployment administrator, store the complete node YAML in an operator-owned secret and set `multi_configuration_secret` to its ECS Secrets Manager selector.
-Keep its `domainStorage` section reading the environment variables above with `!Env`, so that `domain_storage` stays the one source of those settings.
-Configure the authentication provider that verifies the deployment administrator, and list its exact authenticated principal name under `deploymentAdminPrincipals`.
-Use `deploymentCreatePrincipals` for identities that need only `CreateDeployment`, such as an assigned cell provisioning new databases.
-The ECS execution role receives read access to the selected secrets and needs access to their encryption keys.
+The Multi ECS task definition and service, the `multi_cell`, `domain_storage` and `multi_configuration_secret` inputs, the node role's `cell` policy and the task's `RTDB_CONFIGURATION`, `RTDB_STORAGE_*` and `RTDB_KEY_*` environment are removed.
+The task definition and service now exist only in default mode, at `aws_ecs_task_definition.node[0]` and `aws_ecs_service.node[0]`; Terraform moves an existing default-mode instance there itself.
+A plan against an existing Multi cluster destroys its node task and service.
 
 === Removed EFS keys volume
 
