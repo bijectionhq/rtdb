@@ -119,7 +119,9 @@ Multi's physical bound includes the lifetime of copies of those keyrings and the
 The platform supplies the keys.
 The newer Logkeeper deployment opens the domain key home for segment epoch keys.
 It scopes the epoch object, wrapping context and cached lease to the keeper's cell and pool within that domain.
-After a forget returns, a previously issued lease expires by `L_KEY` and then refuses the forgotten epoch.
+On the keeper's clock, after a forget returns a previously issued lease expires by `L_KEY` and then refuses the forgotten epoch.
+With a 30-second local lease, 1,000 ppm rate error and microsecond sample truncation, the system law gives a sufficient shared elapsed bound of 30,030,032 microseconds from the forget return.
+Applying that bound requires checking the lease at each use and excluding issuance for the forgotten key. link:../../verification/rtdb/RTDB/System/Assumptions/KeyLease.lean[Forget-relative elapsed bound]
 The release gate has to preserve the same key identity through the RTDB and keeper cutover, including a reopen after key settlement and an independently live epoch in another cell. link:https://github.com/bijectionhq/logkeeper/commit/182ff4f5b28f64be591b980c95967235e13de0c7[Keeper key home] · link:https://github.com/bijectionhq/logkeeper/commit/71dd973f089039c9ea52abdb2b5629683397c2b8[Cell and pool scope] · link:https://github.com/bijectionhq/logkeeper/commit/b87a2f904c37d713f5c570756717265c8f25f840[Forget-relative lease check]
 Default-mode physical erasure requires sealed log frames.
 Disposal applies the corresponding bound to the whole incarnation, accounting for keys retained by sharing forks.
@@ -155,6 +157,9 @@ Erasure inherited by a same-tenant sharing fork is the cross-database exception.
 The child's own writer commits the inherited erasure in the child's history.
 A sharing fork uses its family's lineage key so exact entity lookups keep addressing the inherited rows.
 Independent lineages derive their own table-bound IIDs, and a restore preserves the database's lineage key.
+Multi opens each residence's root, data and derived units through its family's confined store.
+The plaintext cache returns entries to a confined reader only for that family.
+The native gate needs an ancestor unit to remain readable and an unrelated family's unit to refuse after that unit was cached. link:https://github.com/bijectionhq/rtdb/commit/f9b9073a82643bfaa3592f39d29269d8eebd622c[Confined store and hot-cache controls]
 Default ERASE covers its issuer and descendants.
 The planned family-wide operation requires lineage-root authority and extends the scope to ancestors, siblings and their descendants. link:../../verification/kernel/6-erasure.md[Erase scope decision]
 The link:../../verification/rtdb/RTDB/System/Execution/Isolation.lean[composition lemmas] preserve a database's journal, replicas, ledger, objects and pending queue across foreign steps.
@@ -164,12 +169,14 @@ Multi still needs the corresponding Logkeeper premises and the same-tenant fork 
 G16 Name binding and lineage::
 At each control observation a name resolves to at most one active incarnation.
 A conditional update changes the binding, and a retired or superseded incarnation cannot commit or reuse its identity.
-Multi's head-register cutover changes name bindings by compare-and-swap in the cell's name registry.
+Multi's head-register cutover changes name bindings by compare-and-swap in the selected pool's name register. link:../../rust/crates/directory/src/registers.rs[Pool name register]
 Creation establishes its head before publishing the name, and disposal ends the head before dropping the binding.
 The G16 gate needs concurrent creation, orphan cleanup and wake to preserve that ordering and keep a successful name attached to a live head.
 Default mode orders `Attach` and `Detach` operations in its primary database's history.
 A Multi successor or fork starts at exactly the state folded through one verified source cut and records that lineage before serving.
-A declared-loss successor can wake only when the domain's loss record names that exact incarnation.
+A declared-loss successor can wake only when the predecessor's lost `End` names that exact incarnation.
+Storage follows the loss link in both lineage manifests, including after the birth root retires.
+The release case needs to retain that link after collecting the birth root once the successor has its own eligible floor root. link:https://github.com/bijectionhq/rtdb/commit/590b60a9a839cc5815c637ffa7085652b2e49e00[Retained loss link and birth-root control]
 Once a declared-loss successor is published, the predecessor stops issuing acknowledgements and admitting by-name reads.
 Publication waits for the predecessor's serving lease to have drained.
 
