@@ -140,6 +140,10 @@ async fn a_wake_appends_and_a_fresh_read_answers_at_the_committed_target(world: 
     let born = writer.create(db(1), Bytes::from_static(b"empty")).await.unwrap();
     assert_eq!(born.head, Head::Cold { root: Bytes::from_static(b"empty"), through: Lsn(0), last_masking: Lsn(0) });
     let won = writer.seal(db(1), born.version, Next::Hot { writer: key(1) }).await.unwrap();
+    assert_eq!(
+        writer.seal(db(1), born.version, cold(b"stale", 0)).await,
+        Err(LogError::Moved { current: Box::new(won.clone()) })
+    );
     assert!(matches!(won.head, Head::Hot { writer, .. } if writer == key(1)));
     let segment = won.head.segment().unwrap();
     assert_eq!(segment.id, segment.genesis.id(), "the id is the digest of Logkeeper's canonical genesis");

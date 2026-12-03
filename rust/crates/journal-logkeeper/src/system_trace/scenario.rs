@@ -16,7 +16,8 @@ use tokio::runtime::Builder;
 
 use super::{Limits, Session, StreamRole, Trace, Traced};
 use crate::{
-    Durability, Epoch, Genesis, Journal, Keepers, LogSpec, Lsn, Mode, Reader, Record, Tenure,
+    Durability, Epoch, Genesis, HeadLin, Journal, Keepers, LogSpec, Lsn, Mode, Reader, Record,
+    Tenure, confirm_serving,
 };
 
 mod application;
@@ -309,58 +310,67 @@ async fn directed_handoff(effects: Io) -> io::Result<crate::Page> {
     let (observer, reader) = fixture.session(READER, "readers");
     let genesis = genesis(&owner, 99, 3, &writer, &reader)?;
     let stream = genesis.stream_id();
-    let owned = owner.create(genesis).await.map_err(io::Error::other)?;
-    let successor = successor.log(stream);
-    let observer = observer.log(stream);
-    let (first, second) = (Epoch(1), Epoch(2));
-    assert_eq!(owned.claim(first, Tenure::Writer).await, Ok(Lsn(0)));
+    let owned = owner.contract();
+    let successor = successor.contract();
+    let observer = observer.contract();
     assert_eq!(
-        successor.claim(second, Tenure::Writer).await,
+        owned.create(genesis).await.map_err(io::Error::other)?,
+        stream
+    );
+    let (first, second) = (Epoch(1), Epoch(2));
+    assert_eq!(owned.claim(stream, first, Tenure::Writer).await, Ok(Lsn(0)));
+    assert_eq!(
+        successor.claim(stream, second, Tenure::Writer).await,
         Err(JournalError::Active {
             quiet_ms: fixture::PARAMS.quiet_ms
         })
     );
     assert_eq!(
-        observer.claim(second, Tenure::Writer).await,
+        observer.claim(stream, second, Tenure::Writer).await,
         Err(JournalError::Unauthorized)
     );
     let payload = Bytes::from_static(b"acknowledged on the surviving quorum");
     assert_eq!(
         owned
-            .append(
-                first,
-                Lsn(1),
-                vec![Record {
-                    bytes: payload.clone(),
-                    masking: false
-                }]
-            )
+            .append(stream, first, Lsn(1), vec![Record::plain(payload.clone())])
             .await,
         Ok(Lsn(1))
     );
     owned
-        .release(first, Some(candidate.node))
+        .release(stream, first, Some(candidate.node))
         .await
         .map_err(io::Error::other)?;
-    let old = owned.head_lin().await.map_err(io::Error::other)?;
+    let old = HeadLin::from(
+        owned
+            .head(stream, Mode::Linearizable)
+            .await
+            .map_err(io::Error::other)?,
+    );
     assert!(old.released && !old.holds(first));
     assert_eq!(old.released_to, Some(candidate.node));
-    assert_eq!(successor.claim(second, Tenure::Writer).await, Ok(Lsn(1)));
+    assert_eq!(
+        successor.claim(stream, second, Tenure::Writer).await,
+        Ok(Lsn(1))
+    );
     let page = observer
-        .read(Lsn(1), 1, Duration::ZERO)
+        .read(stream, Lsn(1), 1, Duration::ZERO)
         .await
         .map_err(io::Error::other)?;
     assert_eq!(page.records, vec![(Lsn(1), payload)]);
     successor
-        .end(second, Lsn(1), false)
+        .end(stream, second, Lsn(1), false)
         .await
         .map_err(io::Error::other)?;
-    let terminal = successor.head_lin().await.map_err(io::Error::other)?;
-    assert!(terminal.ended && !terminal.holds(second));
-    assert!(matches!(
-        successor.claim(Epoch(3), Tenure::Writer).await,
-        Err(JournalError::Ended { .. })
-    ));
+    let terminal = HeadLin::from(
+        successor
+            .head(stream, Mode::Linearizable)
+            .await
+            .map_err(io::Error::other)?,
+    );
+    assert_eq!(
+        confirm_serving(second, Lsn(1), terminal),
+        Err(JournalError::Ended { size: Lsn(1) })
+    );
     fixture.close().await?;
     Ok(page)
 }
@@ -377,9 +387,10 @@ fn scheduled_keeper_heads_report_the_real_masking_watermark() -> io::Result<()> 
             let (observer, reader) = fixture.session(READER, "readers");
             let genesis = genesis(&owner, 101, 3, &writer, &reader)?;
             let stream = genesis.stream_id();
-            let log = owner.create(genesis).await.map_err(io::Error::other)?;
+            let log = owner.contract();
+            assert_eq!(log.create(genesis).await.map_err(io::Error::other)?, stream);
             let epoch = Epoch(1);
-            assert_eq!(log.claim(epoch, Tenure::Writer).await, Ok(Lsn(0)));
+            assert_eq!(log.claim(stream, epoch, Tenure::Writer).await, Ok(Lsn(0)));
             let records = [false, true, false]
                 .into_iter()
                 .map(|masking| Record {
@@ -387,14 +398,13 @@ fn scheduled_keeper_heads_report_the_real_masking_watermark() -> io::Result<()> 
                     masking,
                 })
                 .collect();
-            assert_eq!(log.append(epoch, Lsn(1), records).await, Ok(Lsn(3)));
-            let observer = observer.log(stream);
-            let acknowledged = observer
-                .head_acknowledged()
-                .await
-                .map_err(io::Error::other)?;
-            let linearizable = observer.head_lin().await.map_err(io::Error::other)?;
-            for view in [acknowledged, linearizable] {
+            assert_eq!(log.append(stream, epoch, Lsn(1), records).await, Ok(Lsn(3)));
+            for mode in [Mode::Acknowledged, Mode::Linearizable] {
+                let view = observer
+                    .contract()
+                    .head(stream, mode)
+                    .await
+                    .map_err(io::Error::other)?;
                 assert_eq!((view.head, view.last_masking), (Lsn(3), Lsn(2)));
             }
             fixture.close().await

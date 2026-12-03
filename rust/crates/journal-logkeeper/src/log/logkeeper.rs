@@ -166,7 +166,7 @@ fn head(head: contract::Head) -> Head {
 }
 
 fn versioned(value: contract::Versioned<contract::Head>) -> Versioned {
-    Versioned { version: value.version, head: head(value.value) }
+    Versioned { version: HeadVersion(value.version.0), head: head(value.value) }
 }
 
 fn next(next: Next) -> contract::Next {
@@ -254,7 +254,11 @@ impl Log for LogkeeperLog {
 
     fn seal(&self, db: DbId, expected: HeadVersion, sealed: Next) -> BoxFuture<'_, LogResult<Versioned>> {
         Box::pin(async move {
-            self.log.seal(&self.db(db), expected, next(sealed)).await.map(versioned).map_err(error)
+            self.log
+                .seal(&self.db(db), contract::HeadVersion(expected.0), next(sealed))
+                .await
+                .map(versioned)
+                .map_err(error)
         })
     }
 
