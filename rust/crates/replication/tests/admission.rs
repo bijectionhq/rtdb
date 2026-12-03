@@ -38,37 +38,39 @@ fn a_new_term_without_its_claim_is_voided_immediately() {
 }
 
 #[test]
-fn a_term_won_by_an_unsequenced_claim_remains_unchecked() {
+fn an_unsequenced_claim_cannot_replace_the_current_term() {
     let mut fence = TermFence::from_boundary(Term(1), Some(TermSequence(6))).unwrap();
-    assert!(fence.admit(Term(2), None).unwrap().opens_term());
-    for sequence in [Some(TermSequence(5)), None, Some(TermSequence(2)), Some(TermSequence(0))] {
-        assert_eq!(fence.admit(Term(2), sequence).unwrap().verdict, Verdict::Apply);
-    }
+    let before = fence.clone();
+    let refusal = fence.admit(Term(2), None).unwrap_err();
+    assert_eq!(refusal.code, "rtdb.replication/invalid-term-sequence");
+    assert_eq!(fence, before);
+    assert_eq!(fence.admit(Term(1), Some(TermSequence(7))).unwrap().verdict, Verdict::Apply);
 }
 
 #[test]
-fn unsequenced_and_explicit_zero_boundary_positions_have_different_modes() {
-    let unsequenced = TermFence::from_boundary(Term(0), None).unwrap();
-    let later_unsequenced = TermFence::from_boundary(Term(3), None).unwrap();
+fn a_boundary_without_an_admitted_sequence_is_voided() {
+    let empty = TermFence::from_boundary(Term(0), None).unwrap();
+    let voided = TermFence::from_boundary(Term(3), None).unwrap();
     let sequenced = TermFence::from_boundary(Term(3), Some(TermSequence(0))).unwrap();
-    assert_eq!(unsequenced.position(), TermPosition::Unsequenced);
-    assert_eq!(later_unsequenced.position(), TermPosition::Unsequenced);
+    assert_eq!(empty.position(), TermPosition::Voided);
+    assert_eq!(voided.position(), TermPosition::Voided);
     assert_eq!(sequenced.position(), TermPosition::Expecting(TermSequence(1)));
 }
 
 #[test]
-fn a_higher_unsequenced_term_reopens_a_voided_term() {
+fn a_higher_sequenced_claim_reopens_a_voided_term() {
     let mut fence = TermFence::from_boundary(Term(3), Some(TermSequence(6))).unwrap();
     assert_eq!(fence.admit(Term(3), Some(TermSequence(8))).unwrap().verdict, Verdict::Voided);
     for sequence in [None, Some(TermSequence(0)), Some(TermSequence(7)), Some(TermSequence(9))] {
         assert_eq!(fence.admit(Term(3), sequence).unwrap().verdict, Verdict::Discarded);
     }
-    let claim = fence.admit(Term(4), None).unwrap();
+    assert!(fence.admit(Term(4), None).is_err());
+    let claim = fence.admit(Term(4), Some(TermSequence(0))).unwrap();
     assert!(claim.opens_term());
     assert_eq!(claim.previous_term, Term(3));
     assert_eq!(claim.highest_term, Term(4));
-    assert_eq!(fence.position(), TermPosition::Unsequenced);
-    assert_eq!(fence.admit(Term(4), Some(TermSequence(9))).unwrap().verdict, Verdict::Apply);
+    assert_eq!(fence.position(), TermPosition::Expecting(TermSequence(1)));
+    assert_eq!(fence.admit(Term(4), Some(TermSequence(1))).unwrap().verdict, Verdict::Apply);
 }
 
 #[test]

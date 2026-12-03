@@ -38,7 +38,7 @@ pub(crate) fn classify_sequence(expected: i64, observed: Option<i64>) -> Sequenc
 
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq, Serialize, Deserialize))]
-pub enum TermPosition { Unsequenced, Expecting(TermSequence), Voided }
+pub enum TermPosition { Expecting(TermSequence), Voided }
 
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq, Serialize, Deserialize))]
@@ -70,7 +70,7 @@ impl TermFence {
     pub fn from_boundary(term: Term, sequence: Option<TermSequence>) -> Result<Self> {
         let position = match sequence {
             Some(sequence) => TermPosition::Expecting(sequence.next()?),
-            None => TermPosition::Unsequenced,
+            None => TermPosition::Voided,
         };
         Ok(Self { highest_term: term, position })
     }
@@ -116,13 +116,15 @@ impl TermFence {
             (self.highest_term, self.position, Verdict::Fenced)
         } else if term.0 > self.highest_term.0 {
             match sequence {
-                None => (term, TermPosition::Unsequenced, Verdict::Apply),
+                None => return Err(Anomaly::fault(
+                    "rtdb.replication/invalid-term-sequence",
+                    "A new replica term needs a sequenced claim",
+                )),
                 Some(TermSequence(0)) => (term, TermPosition::Expecting(TermSequence(1)), Verdict::Apply),
                 Some(_) => (term, TermPosition::Voided, Verdict::Voided),
             }
         } else {
             let (position, verdict) = match self.position {
-                TermPosition::Unsequenced => (self.position, Verdict::Apply),
                 TermPosition::Voided => (self.position, Verdict::Discarded),
                 TermPosition::Expecting(next) => match classify_sequence(next.0, match sequence {
                     Some(sequence) => Some(sequence.0),

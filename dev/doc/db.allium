@@ -50,6 +50,7 @@
 -- Kafka recovery can locate a checkpoint candidate through the replay pointer or an in-band announcement scan.
 -- The first retained record can carry the announcement for the preceding cut.
 -- Opening a trimmed replica starts with the recovery announcement at the provider's retained floor and uses its term and sequence to seed admission.
+-- A default writer term opens through an admitted claim at sequence zero.
 -- When the provider observes a retained position before fetching its frame, the recovery scan waits for that frame or cancellation.
 -- Replay of the retained suffix certifies the candidate before installation.
 -- Opening a catalog image requires its authenticated time and complete flush coverage at the announced cut.
