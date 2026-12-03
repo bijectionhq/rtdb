@@ -418,6 +418,13 @@ DEC-E11 requires an inherited event bound to preserve the descendant's later wri
 An unreadable notice stops advancement of that ancestor's notice cursor.
 The composed path still needs coverage for the inherited bound, deadline refusal and preservation of unaffected answers after rewrite. [Inherited notice handler](../rust/crates/db/src/multi/notices.rs) · [Erasure boundary and DEC-E11](kernel/6-erasure.md)
 
+An erasure rewrite can retire inherited files still retained by an ended ancestor's tombstone.
+The holder appends the replacement publication before recording the exact condemned copies and deadline in the domain's collection record.
+The collector checks outside-family reachability before deleting a due copy and reports a live sibling that still reaches it. [Publication path](../rust/crates/db/src/multi/flush.rs) · [Condemned-copy collection](../rust/crates/db/src/domain/collection/condemned.rs)
+The deadline proof needs a recoverable obligation across a crash after the publication and before the collection record.
+The collection proof also needs to fence fresh outside-family references from the final reachability scan through deletion.
+Post-M4 erasure completion adds the owner-decided targeted IID absence check before old-key destruction and completion reporting. [Erasure verification decision](kernel/6-erasure.md)
+
 The park and release paths arm durable control-plane items for unfinished rotations, lagging descendants and destruction deadlines. A due item can activate the incarnation for reclamation. [Due-item planner](../rust/crates/multi/src/agent/owed.rs) · [Due-item reconciler](../rust/crates/multi/src/reconcile.rs)
 Holder residences install the commit-time sink, which attempts to arm the full outstanding set before replying.
 Each set carries its journal position, and a stored item rejects writes and clears from an older fold.

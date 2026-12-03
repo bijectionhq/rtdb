@@ -98,6 +98,8 @@ The link:../../verification/rtdb/RTDB/System/Assumptions/ErasureSettlement.lean[
 For disposal it records a plan receipt before the terminal `End` in Multi or `Detach` in default mode, derives the receipt from that plan and terminal evidence, and obtains completion status from `KeyService`.
 The terminal completion law requires the committed marker to match its confirmation and its deadline to have been reached.
 It identifies the exact committed successor revision on the marker's ledger for each destroyed key and refuses completion without a committed key settlement. link:../../verification/rtdb/RTDB/System/Assumptions/ErasureSettlement.lean[Terminal disposal proof]
+The owner scheduled a post-M4 completion check that decrypts the reachable candidate pages selected by the subject's IID prefixes and confirms the subject is absent before releasing old keys or marking erasure complete.
+A weekly sampled sweep and property tests for the locators accompany that check. link:../../verification/kernel/6-erasure.md[Erasure verification decision]
 
 === Default-mode erasure inventory
 
@@ -116,6 +118,8 @@ G15 Database noninterference::
 For fixed identities, grants, bases and statement context, a database's answers, history, outcomes and recovery are invariant under another database's activity or faults, subject to declared shared budgets.
 Erasure inherited by a same-tenant sharing fork is the cross-database exception.
 The child's own writer commits the inherited erasure in the child's history.
+Default ERASE covers its issuer and descendants.
+The planned family-wide operation requires lineage-root authority and extends the scope to ancestors, siblings and their descendants. link:../../verification/kernel/6-erasure.md[Erase scope decision]
 The link:../../verification/rtdb/RTDB/System/Execution/Isolation.lean[composition lemmas] preserve a database's journal, replicas, ledger, objects and pending queue across foreign steps.
 Kafka discharges the journal and request premises for operations on another partition.
 Multi still needs the corresponding Logkeeper premises and the same-tenant fork erasure composition.
