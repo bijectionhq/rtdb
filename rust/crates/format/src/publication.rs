@@ -70,6 +70,14 @@ impl TryFrom<&publication::File> for ObjectRef {
     }
 }
 
+impl TryFrom<publication::File> for ObjectRef {
+    type Error = Anomaly;
+
+    fn try_from(file: publication::File) -> Result<Self> {
+        Self::try_from(&file)
+    }
+}
+
 /// The catalog's view of a published file: its data object, and the level, partition and class its trie key names.
 pub fn file_meta(file: &publication::File) -> Result<FileMeta> {
     let key: TrieKey = file.trie_key.as_deref().ok_or_else(|| missing("output trie key"))?.parse()?;
@@ -435,6 +443,20 @@ mod tests {
         ]);
         let removed = kernel::Removed { names: publication.inputs.clone() };
         assert_eq!(kernel::Removed::try_from(proto::Removed::from(removed.clone())).unwrap(), removed);
+    }
+
+    #[test]
+    fn publication_owned_and_borrowed_descriptors_project_the_same_object() {
+        let mut files = outputs();
+        let valid = files.pop().unwrap();
+        let borrowed = ObjectRef::try_from(&valid).unwrap();
+        assert_eq!(ObjectRef::try_from(valid).unwrap(), borrowed);
+        let mut invalid = files.pop().unwrap();
+        invalid.data = None;
+        let borrowed_error = ObjectRef::try_from(&invalid).unwrap_err();
+        let owned_error = ObjectRef::try_from(invalid).unwrap_err();
+        assert_eq!(owned_error.code, borrowed_error.code);
+        assert_eq!(owned_error.message, borrowed_error.message);
     }
 
     #[test]
