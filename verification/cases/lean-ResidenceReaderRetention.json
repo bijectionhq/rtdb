@@ -2,10 +2,10 @@
   "defaults": {
     "tool": "lean",
     "args": [
-      "verification/lean/ResidenceReaderRetention.lean"
+      "verification/rtdb/RTDB/Reclaim/ReaderRetention.lean"
     ],
     "files": [
-      "verification/lean/ResidenceReaderRetention.lean"
+      "verification/rtdb/RTDB/Reclaim/ReaderRetention.lean"
     ]
   },
   "cases": [
@@ -26,7 +26,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/ResidenceReaderRetention.lean",
+          "file": "verification/rtdb/RTDB/Reclaim/ReaderRetention.lean",
           "find": "(mayDelete : FloorAllows retirement sweep)\n    (generation : Nat)",
           "replace": "(mayDelete : retirement ≤ sweep.head ∧ True)\n    (generation : Nat)"
         }
@@ -42,7 +42,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/ResidenceReaderRetention.lean",
+          "file": "verification/rtdb/RTDB/Reclaim/ReaderRetention.lean",
           "find": "(mayDelete : ExactAllows used retirement sweep)",
           "replace": "(mayDelete : True ∧ ∀ cut, sweep.held cut → ¬ used cut)"
         }
@@ -58,7 +58,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/ResidenceReaderRetention.lean",
+          "file": "verification/rtdb/RTDB/Reclaim/ReaderRetention.lean",
           "find": "(mayDelete : ExactAllows used retirement sweep)",
           "replace": "(mayDelete : retirement ≤ sweep.head ∧ True)"
         }
@@ -74,7 +74,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/ResidenceReaderRetention.lean",
+          "file": "verification/rtdb/RTDB/Reclaim/ReaderRetention.lean",
           "find": "theorem exact_allows_every_floor_deletion (certified : Certified used retirement)",
           "replace": "theorem exact_allows_every_floor_deletion (_certified : True)"
         }
@@ -90,7 +90,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/ResidenceReaderRetention.lean",
+          "file": "verification/rtdb/RTDB/Reclaim/ReaderRetention.lean",
           "find": "refine ⟨(· = 1), 2, ⟨2, (· = 0)⟩, ?_, ⟨1, rfl⟩, ?_, ?_⟩",
           "replace": "refine ⟨(· = 0), 2, ⟨2, (· = 0)⟩, ?_, ⟨0, rfl⟩, ?_, ?_⟩"
         }
