@@ -113,7 +113,7 @@ contract DomainCollection {
         -- A root that leaves the registry becomes a tombstone stamped with its deregistration time, in the same registry write that deregisters it.
         -- Collection walks a tombstone until collectionGrace plus the clock drift bound past that time, and a holder drops it from the registry once twice the drift bound has passed too.
         -- Tombstones are written only by registry writes the holder already makes, so they cost no extra write and number at most what the holder deregisters in a grace.
-        -- Disposing an incarnation rewrites its registry with every live root as a tombstone and none registered, so a read begun before the disposal keeps its files like any other; a parent whose fork pins a child still needs is the exception (ForkPinsReleased).
+        -- Disposing an incarnation rewrites its registry with every live root as a tombstone and none registered, so a read begun before the disposal keeps its files like any other; a pin a fork child still needs is the exception (ForkPinsReleased).
         -- A disposed incarnation's registry is deleted once its last tombstone has lapsed; no other registry is deleted.
         -- The pass that deletes it also deletes everything under the incarnation's own prefixes that no root reaches, its catalog pages, journal and database objects, ledgers and unit keys among them, re-checking before each deletion that the incarnation is disposed; destroying the unit keys erases what they sealed.
         -- A tombstone is not a registration: a reader that checks its root is registered finds it gone.
@@ -137,7 +137,8 @@ contract DomainCollection {
     @invariant ForkPinsReleased
         -- A parent's `Fork` record folds a pin on the child's basis root, held in every root the parent announces after it.
         -- The parent's holder appends `ForkReleased` for a child once the child has a registered root of its own or has been disposed, and folding it drops the pin.
-        -- Disposing a parent whose newest registered root folds a pin that a live, unregistered child still needs leaves its roots registered, and collection tombstones them once no such pin remains.
+        -- The parent's registry records each pinned root with the child it serves, written by the same registration that follows the `Fork`, so the registry names a pin before the parent announces again.
+        -- Disposing a parent tombstones its registered roots but keeps each pin whose child is neither disposed nor registered, and collection tombstones a kept pin once its child is either.
 
     @invariant UnreachableForTheGrace
         -- A shared candidate ledger records when each unreachable object was first seen, and a first-seen time only ever moves earlier.

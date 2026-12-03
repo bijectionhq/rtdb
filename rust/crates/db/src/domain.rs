@@ -27,7 +27,7 @@ pub use collection::{Collected, DisposalProgress};
 pub use ledger_key::ledger_generation;
 pub use grant_signature::{check_grant, grant_anchored, grant_digest, issue as grant_issued};
 pub(crate) use grant_signature::sign as sign_grant;
-pub(crate) use collection::{RegisteredRoot, Retention, has_registered_root, register_roots, registered_root, unregister_roots};
+pub(crate) use collection::{RegisteredPin, RegisteredRoot, Retention, has_registered_root, register_roots, registered_root, unregister_roots};
 #[cfg(test)]
 pub(crate) use collection::forget_roots;
 pub(crate) use jobs::DomainJobs;
@@ -205,16 +205,13 @@ impl DomainStorage {
 
     /// Removes `inc`'s objects that no remaining root reaches; repeatable. The caller ends the log.
     /// `inc`'s own roots stay walked as tombstones for the grace. A live fork child's pin, which `inc`'s holder
-    /// registered, keeps every page of `inc` the child can name: while a child that is neither disposed nor registered
-    /// has a pin in `inc`'s newest registered root, `inc`'s roots stay registered, and collection deregisters them once
-    /// none does. What those roots reached, pages of `inc`'s parent that only `inc` reached, and published files leave
+    /// registered with its roots, keeps every page of `inc` the child can name: a pin whose child is neither disposed nor
+    /// registered stays registered, and collection deregisters it once the child is either. What those roots reached, pages of `inc`'s parent that only `inc` reached, and published files leave
     /// through `collect` once unreachable for the grace period.
     pub async fn dispose(&self, inc: Uuid, _log: Option<LogHandle>) -> Result<()> {
         let store = self.store.as_ref();
         store.put(&tombstone(inc)?, bytes::Bytes::new()).await?;
-        if !self.holds_needed_pins(inc).await? {
-            unregister_roots(store, inc, self.retention(), (self.options.clock)().0).await?;
-        }
+        self.finish_disposal(inc).await?;
         let remaining = self.walk().await?;
         let incarnation: String = crate::head::incarnation(inc).0.iter().map(|byte| format!("{byte:02x}")).collect();
         for prefix in [format!("catalog/{incarnation}"), format!("~rtdb-v1/{}", inc.simple()), format!("db/{inc}")] {

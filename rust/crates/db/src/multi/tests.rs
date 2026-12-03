@@ -388,9 +388,6 @@ async fn a_disposed_parent_keeps_what_a_live_child_pins_until_the_child_goes_and
     parent.transact(&put(1, 1, "shared")).await.unwrap();
     let (at, _) = parent.retained_root(None).await.unwrap();
     parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
-    // The parent's next root folds the pin, which is what disposal reads.
-    parent.transact(&put(2, 2, "after the fork")).await.unwrap();
-    parent.retained_root(None).await.unwrap();
     let pages = |cell: &Cell| {
         let store = cell.store.clone();
         async move { store.list(Some(&rtdb_store::ObjectKey::new("catalog").unwrap())).await.unwrap().len() }
@@ -505,6 +502,40 @@ async fn a_disposed_childs_pin_is_released() {
     cell.storage.dispose(CHILD, None).await.unwrap();
     parent.reclaim_keys().await.unwrap();
     assert!(parent.state().transactions.head().meta.fork_pin(CHILD.as_bytes()).is_none());
+}
+
+#[tokio::test]
+async fn a_parent_disposed_right_after_a_fork_keeps_the_childs_basis_until_the_child_announces() {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, &log, 1).await;
+    parent.transact(&put(1, 1, "shared")).await.unwrap();
+    let (at, root) = parent.retained_root(None).await.unwrap();
+    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+    cell.storage.dispose(DATABASE, None).await.unwrap();
+
+    let pages = |cell: &Cell| {
+        let store = cell.store.clone();
+        async move { store.list(Some(&rtdb_store::ObjectKey::new("catalog").unwrap())).await.unwrap().len() }
+    };
+    for at_micros in [10, 10 + 60_000_005, 10 + 120_000_010] {
+        cell.at(at_micros);
+        cell.storage.collect().await.unwrap();
+    }
+    let child_log = cell.child_log(DATABASE, at, root).await;
+    let mut child = cell.writer(CHILD, &child_log, 1).await;
+    assert!(child.tx_status(&[1; 16]).await.is_ok(), "the registered pin keeps the basis though the parent never announced it");
+    child.transact(&put(3, 3, "child only")).await.unwrap();
+    child.park().await.unwrap();
+
+    let before = pages(&cell).await;
+    for at_micros in [10 + 120_000_011, 10 + 180_000_016, 10 + 240_000_021] {
+        cell.at(at_micros);
+        cell.storage.collect().await.unwrap();
+    }
+    assert!(pages(&cell).await < before, "once the child announces, the pin goes and the parent's own pages follow");
+    let mut reader = cell.reader(CHILD, &child_log).await;
+    assert!(reader.tx_status(&[1; 16]).await.is_ok(), "the child's own root keeps what it inherited");
 }
 
 #[tokio::test]
@@ -632,7 +663,7 @@ async fn concurrent_collectors_keep_a_file_whose_root_registers_mid_walk() {
     let first = cell.storage.walk().await.unwrap();
 
     crate::domain::register_roots(cell.store.as_ref(), DATABASE, Epoch(1), retention(), 10 + 60_000_005,
-        [(registered.through.0, registered.root, registered.keys.clone())]).await.unwrap();
+        [(registered.through.0, registered.root, registered.keys.clone())], Vec::new()).await.unwrap();
     cell.storage.collect().await.unwrap();
     first.finish().await.unwrap();
 
@@ -664,7 +695,7 @@ async fn present(cell: &Cell, files: &[rtdb_store::ObjectKey]) -> bool {
 }
 
 async fn register(cell: &Cell, now: i64, roots: Vec<crate::domain::RegisteredRoot>) {
-    crate::domain::register_roots(cell.store.as_ref(), DATABASE, Epoch(1), retention(), now, roots).await.unwrap();
+    crate::domain::register_roots(cell.store.as_ref(), DATABASE, Epoch(1), retention(), now, roots, Vec::new()).await.unwrap();
 }
 
 #[tokio::test]

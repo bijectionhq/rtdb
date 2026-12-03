@@ -15,6 +15,7 @@ use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 
 use super::{Entry, Epoch, JournalError, Lsn, MultiDatabase, Tenure, flush::Trigger, journal_error};
+use crate::domain::RegisteredPin;
 
 /// How long a retained root outlives the call that retained it, unless a `Fork` pins it first.
 const RETAIN_MICROS: i64 = 15 * 60 * 1_000_000;
@@ -72,16 +73,15 @@ impl MultiDatabase {
             .flat_map(|(previous, newest)| previous.iter().chain(std::iter::once(newest)))
             .map(|announced| registered(&announced.announce));
         let extra = extra.map(registered);
-        let mut roots: BTreeSet<_> = retained.chain(recovery).chain(extra).collect();
+        let roots: BTreeSet<_> = retained.chain(recovery).chain(extra).collect();
         // A pinned root that is also retained keeps the keys its `Announce` names.
-        let announced: BTreeSet<_> = roots.iter().map(|(through, root, _)| (*through, *root)).collect();
-        let pinned = state.transactions.head().meta.fork_pins()
-            .map(|(_, pin)| (pin.at, pin.root))
-            .filter(|pin| !announced.contains(pin))
-            .collect::<Vec<_>>();
-        roots.extend(pinned.into_iter().map(|(at, root)| (at, root, Vec::new())));
+        let keys = |at: u64, root: [u8; 32]| roots.iter().find(|(through, top, _)| (*through, *top) == (at, root))
+            .map_or_else(Vec::new, |(_, _, keys)| keys.clone());
+        let pins = state.transactions.head().meta.fork_pins()
+            .map(|(child, pin)| RegisteredPin { child: Uuid::from_bytes(child), root: (pin.at, pin.root, keys(pin.at, pin.root)) })
+            .collect();
         let retention = crate::domain::Retention::new(self.options.collection_grace, self.options.drift_micros);
-        crate::domain::register_roots(self.store.as_ref(), self.options.database, tenure.epoch, retention, (self.clock)().0, roots).await
+        crate::domain::register_roots(self.store.as_ref(), self.options.database, tenure.epoch, retention, (self.clock)().0, roots, pins).await
     }
 
     /// A fork child's first holder writes the basis its log's genesis commits to as the log's first record; a log

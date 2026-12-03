@@ -92,7 +92,8 @@ rule HolderRegistersRoots {
 
 rule CollectionPass {
     -- One pass of `DomainStorage::collect`: walk every retained root, record what stayed unreachable, and delete what has stayed so for the grace.
-    -- A disposed incarnation's registration stays while its newest registered root folds a pin whose child is neither disposed nor registered, and the pass removes it once none does.
+    -- A registration records each fork pin with the child it serves, beside the registered roots.
+    -- Disposing an incarnation tombstones its registered roots and keeps each pin whose child is neither disposed nor registered; the pass tombstones a kept pin once its child is either.
     when: CollectionPass(now)
 
     let retained = RootRegistration.all.flatMap(r => r.roots)
