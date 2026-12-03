@@ -24,3 +24,4 @@ import RTDB.System.Sim.Oracles.Fork
 import RTDB.System.Sim.Oracles.Erase
 import RTDB.System.Sim.Oracles.Install
 import RTDB.System.Sim.Oracles.Progress
+import RTDB.System.Sim.Oracles.Identity
