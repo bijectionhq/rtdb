@@ -191,10 +191,10 @@ Each open refinement obligation must connect those transitions to the Rust code 
 | S7 · A keyed retry has one effect | Lean proves at most one mutation under the same protected permit for arbitrary admitted clock samples and retry order. TLC checks delayed originals, legacy writers, changing application keys, early expiry and marker deletion as weakened controls. Verus checks production admission helpers, and the live-cell test loses a committed reply and reads one effect on a replacement. | Prove the full refinement of ordered journal recovery and the resolver's protected marker transaction. Ambiguous batches, transaction controls and extended writes return an unknown outcome. |
 | Conditional recovery liveness | Weak-fairness TLC checks for one deployment and an intact fixed-ensemble quorum. | Prove progress across the fault boundary with admissible demand, replacement compute, and the actual readiness and retry protocol. |
 
-[CheckpointTrim.lean](../lean/CheckpointTrim.lean) distinguishes a deployment's own published checkpoint from an inherited read checkpoint.
+[CheckpointTrim.lean](../../verification/multi/lean/CheckpointTrim.lean) distinguishes a deployment's own published checkpoint from an inherited read checkpoint.
 The proof preserves the trim invariant across arbitrary interleavings of epoch changes, uploads, publications, inheritance, and trim.
 Durable pack completeness is a premise at upload, and publication checks the writer epoch and preserves the previous boundary.
-[Quorum.lean](../lean/Quorum.lean) proves intersection for any finite voting inventory and excludes a new stale append quorum when sealed members refuse the append.
+[Quorum.lean](../../verification/multi/lean/Quorum.lean) proves intersection for any finite voting inventory and excludes a new stale append quorum when sealed members refuse the append.
 Applying that theorem to Logkeepers requires distinct inventory entries tied to the correct journals and a durable promise that survives restart.
 [IdempotencyWindow.lean](../lean/IdempotencyWindow.lean) checks arbitrary commit, reply, and disconnect traces for a single eligible key before expiration.
 Its commit transition installs the outcome atomically with the only mutation, which is the contract the Rust resolver and idempotency table must establish.
@@ -205,15 +205,15 @@ The [gateway model](../../verification/multi/tla/RTDBGatewayReplay.tla) checks a
 The full composition with the asynchronous gateway, SQL execution, and the durable journal remains open.
 The private engine replay study checks the shared cutoff, protected marker creation and durable outcome lookup.
 The deployed claim still requires the gateway to send the same permit on each attempt and to enforce writer compatibility and command eligibility. [Engine replay evidence](rtdb-engine-proof-evidence.md#private-replay-admission-and-marker-authority)
-[CheckpointReplay.lean](../lean/CheckpointReplay.lean) proves that replaying exactly the suffix above a checkpoint gives the same result as folding the whole committed prefix through the requested basis.
+[CheckpointReplay.lean](../../verification/multi/lean/CheckpointReplay.lean) proves that replaying exactly the suffix above a checkpoint gives the same result as folding the whole committed prefix through the requested basis.
 It also proves that the abstract snapshot response uses the requested basis within the checkpoint's coverage.
 The production refinement must connect the packed catalog and bitemporal query state to this complete logical prefix.
 Run the proofs with [Lean 4.24.0](https://github.com/leanprover/lean4/releases/tag/v4.24.0).
 
 ```sh
-lean dev/lean/CheckpointTrim.lean
-lean dev/lean/CheckpointReplay.lean
-lean dev/lean/Quorum.lean
+lean verification/multi/lean/CheckpointTrim.lean
+lean verification/multi/lean/CheckpointReplay.lean
+lean verification/multi/lean/Quorum.lean
 lean dev/lean/IdempotencyWindow.lean
 ```
 
@@ -261,7 +261,7 @@ Moving a restored installation preserves the cutoff and copies the required arch
 The local cell regression opens the restored installation and reads both the checkpoint row and the later transaction.
 It then moves the installation, removes the source archive, and reads the same logical result from the destination.
 
-Lean 4.36.0 checks two additional laws in [CheckpointReplay.lean](../lean/CheckpointReplay.lean).
+Lean 4.36.0 checks two additional laws in [CheckpointReplay.lean](../../verification/multi/lean/CheckpointReplay.lean).
 Filtering physical notices through the cutoff preserves the logical fold for every replay suffix, assuming a compaction notice leaves logical history invariant.
 The model keeps a compaction strictly after the cutoff.
 Dropping old transactions fails the first theorem, and suppressing every compaction fails the second.
