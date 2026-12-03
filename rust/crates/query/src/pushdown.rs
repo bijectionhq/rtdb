@@ -435,6 +435,13 @@ impl PushdownBuilder {
     }
 }
 
+// `direct_bloom_hashes` and `decimal_bloom_hashes` hash keys as the persisted value blooms do, through `ScalarKey`'s
+// fixed seed 0 rather than the stats seed, so the stats seed cannot be keyed without keying them too.
+const _: () = {
+    let seed = rtdb_format::stats_seed::StatsSeed::current().bloom;
+    assert!(seed.0 == 0 && seed.1 == 0);
+};
+
 fn decimal_bloom_hashes(column: &Column, row: usize, scope: &rtdb_expr::EvaluationScope) -> Result<Option<(i32, i32)>> {
     let Some(Some((array, field, logical, offset))) = column.arrow_cell(row) else { return Ok(None); };
     if !field.data_type().is_decimal() || field.metadata().contains_key(rtdb_columnar::EXTENSION_NAME_KEY) {

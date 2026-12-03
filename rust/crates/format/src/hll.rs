@@ -6,6 +6,8 @@ use arrow_schema::{DataType, Field};
 use rtdb_columnar::ColumnPresence;
 use rtdb_types::{Anomaly, MemoryBudget, MemoryReservation, Result};
 
+use crate::stats_seed::StatsSeed;
+
 pub const DEFAULT_REGISTER_COUNT: usize = 1024;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -201,7 +203,7 @@ fn fold_event_batch(
 
 fn cell_hash(reader: &ColumnPresence<'_>, field: &Field, array: &dyn Array, row: usize) -> Result<Option<i32>> {
     if reader.is_present(array, row)? {
-        return rtdb_columnar::hash_cell(field, array, row, 0).map(Some);
+        return rtdb_columnar::hash_cell(field, array, row, StatsSeed::current().hll).map(Some);
     }
     Ok(None)
 }

@@ -6,6 +6,8 @@ use roaring::RoaringBitmap;
 use rtdb_columnar::ArrowCell;
 use rtdb_types::{Anomaly, LogicalType, Result, ScalarType, Value};
 
+use crate::stats_seed::StatsSeed;
+
 /// The page IID filter lives in `rtdb-trie`, below this crate, so that `PageSummary` can carry it.
 pub use rtdb_trie::bloom::{Bloom, K, value_positions};
 
@@ -60,11 +62,13 @@ impl BloomFilter {
     /// Struct values must retain the source vector's field order.
     /// The bit positions `insert_value` sets for `value`.
     pub fn value_positions(value: &Value) -> Result<[u32; BLOOM_K as usize]> {
-        Ok(hashes(rtdb_columnar::hash_value(value, 0)?, rtdb_columnar::hash_value_murmur3(value, 0)?))
+        let (first, second) = value_hashes(value)?;
+        Ok(hashes(first, second))
     }
 
     pub fn insert_value(&mut self, value: &Value) -> Result<()> {
-        self.insert_hashes(rtdb_columnar::hash_value(value, 0)?, rtdb_columnar::hash_value_murmur3(value, 0)?);
+        let (first, second) = value_hashes(value)?;
+        self.insert_hashes(first, second);
         Ok(())
     }
 
@@ -79,10 +83,7 @@ impl BloomFilter {
         };
         let mut positions = Vec::new();
         for row in rows {
-            let (first, second) = if array.is_null(row) { (0, 0) } else {
-                let bytes = cell(row);
-                (rtdb_columnar::xxhash32(bytes, 0) as i32, rtdb_columnar::murmur3_32(bytes, 0) as i32)
-            };
+            let (first, second) = if array.is_null(row) { (0, 0) } else { hash_bytes(cell(row)) };
             positions.extend(hashes(first, second));
         }
         if positions.len() >= 1024 {
@@ -280,7 +281,14 @@ fn cell_hashes(field: &Field, array: &dyn Array, row: usize) -> Result<Option<(i
 }
 
 fn hash_bytes(bytes: &[u8]) -> (i32, i32) {
-    (rtdb_columnar::xxhash32(bytes, 0) as i32, rtdb_columnar::murmur3_32(bytes, 0) as i32)
+    let (first, second) = StatsSeed::current().bloom;
+    (rtdb_columnar::xxhash32(bytes, first) as i32, rtdb_columnar::murmur3_32(bytes, second) as i32)
+}
+
+/// The JVM vector hashes of `value` under the bloom seed.
+fn value_hashes(value: &Value) -> Result<(i32, i32)> {
+    let (first, second) = StatsSeed::current().bloom;
+    Ok((rtdb_columnar::hash_value(value, first)?, rtdb_columnar::hash_value_murmur3(value, second)?))
 }
 
 fn radix_pass(source: &[u32], target: &mut [u32], shift: u32) {
