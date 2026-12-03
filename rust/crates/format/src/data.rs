@@ -268,6 +268,39 @@ pub struct PageEvent {
     bytes: std::sync::OnceLock<usize>,
 }
 
+/// A page event paired with its required persisted coordinate.
+#[derive(Clone, Debug)]
+pub struct CanonicalPageEvent {
+    event: PageEvent,
+    coordinate: Coord,
+}
+
+impl CanonicalPageEvent {
+    pub fn coordinate(&self) -> Coord {
+        self.coordinate
+    }
+
+    pub fn piece_key(&self) -> PieceKey {
+        PieceKey::new(self.event.iid, self.coordinate, self.event.valid_time.lower())
+    }
+
+    pub fn header(&self) -> EventHeader {
+        self.event.header()
+    }
+}
+
+struct CompactionEventRef<'a>(&'a PageEvent);
+
+impl EncodedEvent for CompactionEventRef<'_> {
+    fn header(&self) -> EventHeader { self.0.header() }
+    fn recency(&self) -> Option<Timestamp> { self.0.recency() }
+    fn entity_key(&self) -> Option<&[u8]> { self.0.entity_key() }
+    fn origin(&self) -> Option<EventOrigin> { self.0.origin() }
+    fn put_within(&self, fields: &StructFields<LogicalType>) -> bool { self.0.put_within(fields) }
+    fn put_cell(&self, name: &str, ty: &LogicalType) -> Result<std::borrow::Cow<'_, Value>> { self.0.put_cell(name, ty) }
+    fn put_column(&self, name: &str) -> Option<PutColumn<'_>> { self.0.put_column(name) }
+}
+
 #[derive(Debug)]
 struct EventPage {
     put: Option<(StructArray, Vec<LogicalType>)>,
@@ -621,6 +654,15 @@ impl EventBatch {
         let mut events = Vec::with_capacity(self.len());
         self.extend_page_events(&mut events)?;
         Ok(events)
+    }
+
+    /// Reads the events and mandatory coordinates from the same page, whose bytes the caller authenticates.
+    pub fn canonical_page_events(&self) -> Result<impl Iterator<Item = Result<CanonicalPageEvent>> + '_> {
+        let coordinates = EventCoordinates::new(&self.batch)?;
+        let event_at = self.prepare_page_events()?;
+        Ok((0..self.len()).map(move |row| {
+            Ok(CanonicalPageEvent { event: event_at(row)?, coordinate: coordinates.at(row)? })
+        }))
     }
 
     /// Appends event positions in page order and leaves earlier positions intact if decoding fails.
@@ -1319,6 +1361,10 @@ pub fn append_origins(batch: &OwnedBatch, origins: impl IntoIterator<Item = Opti
 
 /// Stores the assigned ordinal for each row in the same order as the event batch.
 pub fn append_event_ordinals(batch: &OwnedBatch, ordinals: &[u64], memory: &Arc<MemoryBudget>) -> Result<OwnedBatch> {
+    append_ordinals(batch, ordinals.iter().copied(), memory)
+}
+
+fn append_ordinals(batch: &OwnedBatch, ordinals: impl ExactSizeIterator<Item = u64>, memory: &Arc<MemoryBudget>) -> Result<OwnedBatch> {
     let rows = batch.batch().num_rows();
     if ordinals.len() != rows {
         return Err(invalid("Each event row requires one assigned ordinal"));
@@ -1330,7 +1376,7 @@ pub fn append_event_ordinals(batch: &OwnedBatch, ordinals: &[u64], memory: &Arc<
     let bound = rows.checked_mul(std::mem::size_of::<u64>())
         .and_then(|bytes| bytes.checked_add(1024)).ok_or_else(event_size)?;
     let mut lease = memory.reserve(bound)?;
-    let column = UInt64Array::from(ordinals.to_vec());
+    let column = UInt64Array::from_iter_values(ordinals);
     Arc::get_mut(&mut lease).expect("unpublished ordinal column owns its reservation").shrink_to(column.get_array_memory_size())?;
     let output = batch.with_appended_column(event_ordinal_field(), Arc::new(column), lease)?;
     EventCoordinates::new(output.batch())?;
@@ -1557,6 +1603,23 @@ pub fn copy_compaction_batch<E: EncodedEvent>(
     builder.finish_with_metadata(batch, metadata)
 }
 
+/// Copies a strictly ordered page into a compaction layout, preserving every persisted ordinal.
+pub fn copy_canonical_compaction_batch(
+    events: &[CanonicalPageEvent], put_fields: Option<StructFields<LogicalType>>, iid_encoding: Option<RunEndWidth>,
+    recency: bool, redacted_leg: bool, memory: &Arc<MemoryBudget>,
+) -> Result<OwnedBatch> {
+    if events.windows(2).any(|pair| pair[0].piece_key() >= pair[1].piece_key()) {
+        return Err(invalid("Canonical compaction pieces must be in strict key order"));
+    }
+    let batch = {
+        let reference_bytes = events.len().checked_mul(std::mem::size_of::<CompactionEventRef<'_>>()).ok_or_else(event_size)?;
+        let _references = memory.reserve(reference_bytes)?;
+        let payload: Vec<_> = events.iter().map(|event| CompactionEventRef(&event.event)).collect();
+        copy_compaction_batch(&payload, put_fields, iid_encoding, recency, redacted_leg, memory)?
+    };
+    append_ordinals(&batch, events.iter().map(|event| event.coordinate().ord), memory)
+}
+
 /// Compacts already aligned spill pages into one event batch in range order.
 pub fn copy_spill_event_ranges(
     sources: &[(&EventBatch, std::ops::Range<usize>)], memory: &Arc<MemoryBudget>,
@@ -1662,6 +1725,31 @@ mod tests {
         assert_eq!(coordinates.at(1)?, Coord { t: Timestamp(6), ord: 1 });
         drop(output);
         assert_eq!(memory.used_bytes(), 0);
+        Ok(())
+    }
+
+    #[test]
+    fn canonical_compaction_preserves_ordinals_across_a_layout_change() -> Result<()> {
+        let memory = MemoryBudget::new(1 << 20);
+        let fragments = [(0, 3), (3, 5), (1, 4)].map(|(from, to)| StoredEvent {
+            position: None, origin: None, entity_key: None, iid: Iid::MIN, system_from: Timestamp(6),
+            commit_position: 0, valid_time: Interval::from_micros(from, to).unwrap(),
+            operation: StoredOperation::Delete, recency: Some(Timestamp(9)),
+        });
+        let source = copy_compaction_batch(&fragments, None, None, true, false, &memory)?;
+        assert!(EventBatch::new(source.batch().clone())?.canonical_page_events().is_err());
+        let source = append_event_ordinals(&source, &[u64::MAX, u64::MAX, 1], &memory)?;
+        let source = EventBatch::new(source.batch().clone())?;
+        let events = source.canonical_page_events()?.collect::<Result<Vec<_>>>()?;
+
+        let output = copy_canonical_compaction_batch(&events, None, Some(RunEndWidth::I32), true, false, &memory)?;
+        let view = EventBatch::new(output.batch().clone())?;
+        let decoded = view.canonical_page_events()?.collect::<Result<Vec<_>>>()?;
+        assert_eq!(decoded.iter().map(CanonicalPageEvent::piece_key).collect::<Vec<_>>(),
+            events.iter().map(CanonicalPageEvent::piece_key).collect::<Vec<_>>());
+        assert_eq!(decoded.iter().map(CanonicalPageEvent::header).collect::<Vec<_>>(), fragments.map(|row| row.header()));
+        assert!(copy_canonical_compaction_batch(&[events[0].clone(), events[0].clone()], None, None, true, false, &memory).is_err());
+        assert!(copy_canonical_compaction_batch(&[events[1].clone(), events[0].clone()], None, None, true, false, &memory).is_err());
         Ok(())
     }
 
