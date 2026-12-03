@@ -205,16 +205,17 @@ Enrolled Classic journals sign the exact candidate digest with retained Ed25519 
 
 **Done when:** stale-term and premature-acknowledgement mutations fail, and the evidence ties each acknowledgement to the same applied outcome after failover.
 
-### Ordered Root Store tombstone readback
+### Historical ordered Root Store tombstone readback
 
+This study covers the BranchIndex implementation at the pinned source revision.
 The Store resolver lowers a deleted value to a Root Store tombstone.
 `TransactState::publish` applies the ordered effects to a private BranchIndex candidate.
 For each eligible Store write, the candidate must contain the exact winning event at that effect's cut before it can pass the publication gate.
 The readback checks the binary key, optional value, written incarnation and position, and system time.
 The winner retains the raw event for this check, and ordinary reads mask it when its image is absent or expired.
-[Resolver and publication](../rust/crates/tx/src/transact.rs) ·
-[BranchIndex apply](../rust/crates/index/src/branches.rs) ·
-[Store readback](../rust/crates/index/src/branches/store.rs)
+[Resolver and publication](https://github.com/bijectionhq/rtdb/blob/7dd59b34f8b2aba61ae5d05ea8a6c36883461aeb/rust/crates/tx/src/transact.rs) ·
+[BranchIndex apply](https://github.com/bijectionhq/rtdb/blob/7dd59b34f8b2aba61ae5d05ea8a6c36883461aeb/rust/crates/index/src/branches.rs) ·
+[Store readback](https://github.com/bijectionhq/rtdb/blob/7dd59b34f8b2aba61ae5d05ea8a6c36883461aeb/rust/crates/index/src/branches/store.rs)
 
 Verus 0.2026.11.05.31e44e6 checked 22 functions in `root_store_tombstone` on source commit `7dd59b34f8`.
 All 32 cases passed across this area and the replayed row, retained range, and publication areas.
@@ -222,8 +223,8 @@ The new witness places the exact tombstone ahead of an older live zero-byte row.
 The six controls cover skipped deletion checks, loss of the selected raw event, inferred deletion from absence, wrong system time, empty values treated as deletions, and foreign branch admission.
 The exact source capture SHA-256 is `4acca52bf6c4ceed4c02fc964e093e246c2a4e3c6aab1fa073eb8f6a133bf4fc`.
 The 103 checked receipt hashes and raw case reports are retained under `target/root-store-tombstone/`.
-[Verus harness](verus/root_store_tombstone/proof.rs) ·
-[Source controls](verus/root_store_tombstone/area.json)
+[Verus harness](https://github.com/bijectionhq/rtdb/blob/7dd59b34f8b2aba61ae5d05ea8a6c36883461aeb/verification/verus/root_store_tombstone/proof.rs) ·
+[Source controls](https://github.com/bijectionhq/rtdb/blob/7dd59b34f8b2aba61ae5d05ea8a6c36883461aeb/verification/verus/root_store_tombstone/area.json)
 
 The proof uses the selected event supplied from the applied BranchIndex snapshot and the verified per-effect publication gate.
 Iteration over the concrete BranchIndex tables, replica decoding and async application, checkpoint provenance and installed Logkeeper durability remain correspondence obligations.
