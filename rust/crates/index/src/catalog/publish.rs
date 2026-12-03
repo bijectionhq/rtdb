@@ -293,7 +293,7 @@ mod tests {
             data: Some(publication::PhysicalObject {
                 name: Some(output.name.into()), sha256: Some(output.digest.to_vec()), length: Some(1), version: None,
             }),
-            trie_key: Some(rtdb_format::keys::TrieKey::l0(rtdb_types::BlockIndex(output.name.seq as i64)).unwrap().to_string()),
+            trie_key: Some(rtdb_format::keys::TrieKey::l0(rtdb_types::kernel::Pos(output.name.seq)).unwrap().to_string()),
             ..Default::default()
         }).collect();
         PublishRecord::new(&p, outputs).unwrap()

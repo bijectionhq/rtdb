@@ -51,7 +51,7 @@ impl DirectoryManifest {
             return false;
         };
         key.level() == 0
-            && root.through_block() == key.block_index().0
+            && root.through_block() == key.through().0
             && change.replaces_root()
                 == self
                     .active
@@ -81,7 +81,7 @@ impl DirectoryManifest {
 mod tests {
     use super::*;
     use rtdb_format::cow_tree::{PageDigest, RootRef};
-    use rtdb_types::{BlockIndex, TableRef, Timestamp};
+    use rtdb_types::{kernel::Pos, TableRef, Timestamp};
 
     use crate::{CatalogTrie, TrieCatalog};
 
@@ -90,7 +90,7 @@ mod tests {
         use rtdb_format::log::proto::{SearchRun, SearchRunChange, SourceReceipt};
 
         let table = TableRef::new("public", "docs");
-        let trie = |block| TrieKey::l0(BlockIndex(block)).unwrap();
+        let trie = |block| TrieKey::l0(Pos(block as u64)).unwrap();
         let receipt = |block: i64, epoch| EntityDirectoryRoot {
             root: Some(RootRef::legacy(PageDigest([block as u8 + 1; 32]), 512, 0, Vec::new()).encode()),
             through_block: Some(block), source_rows: Some(10), has_erases: Some(false), allocation: Some(vec![block as u8; 16]),
@@ -125,7 +125,7 @@ mod tests {
     #[test]
     fn a_trie_carrying_a_malformed_directory_record_fails_instead_of_losing_the_directory() {
         let table = TableRef::new("public", "docs");
-        let key = TrieKey::l0(BlockIndex(0)).unwrap();
+        let key = TrieKey::l0(Pos(0)).unwrap();
         let root = EntityDirectoryRoot {
             root: Some(RootRef::legacy(PageDigest([1; 32]), 512, 0, Vec::new()).encode()),
             through_block: Some(0), source_rows: Some(10), has_erases: Some(false), allocation: Some(vec![0; 16]),
@@ -151,7 +151,7 @@ mod tests {
     #[test]
     fn a_malformed_search_record_on_a_trie_fails_the_catalog_update() {
         let table = TableRef::new("public", "docs");
-        let mut trie = CatalogTrie::notification(TrieKey::l0(BlockIndex(0)).unwrap(), 10, None).unwrap();
+        let mut trie = CatalogTrie::notification(TrieKey::l0(Pos(0)).unwrap(), 10, None).unwrap();
         trie.artefacts = vec![rtdb_format::log::proto::ArtefactRecord {
             kind: Some(rtdb_format::search_manifest::RECORD_KIND.into()), stats: Some(vec![0xff; 7]), ..Default::default()
         }];
@@ -161,7 +161,7 @@ mod tests {
     #[test]
     fn a_stale_directory_replacement_does_not_change_either_catalog_generation() {
         let table = TableRef::new("public", "docs");
-        let trie = |block| TrieKey::l0(BlockIndex(block)).unwrap();
+        let trie = |block| TrieKey::l0(Pos(block as u64)).unwrap();
         let receipt = |block| EntityDirectoryRoot {
             root: Some(
                 RootRef::legacy(PageDigest([block as u8 + 1; 32]), 512, 0, Vec::new()).encode(),
@@ -210,7 +210,7 @@ mod tests {
 
     #[test]
     fn a_replaced_root_requires_its_recorded_supersession_time_on_recovery() {
-        let key = |block| TrieKey::l0(BlockIndex(block)).unwrap();
+        let key = |block| TrieKey::l0(Pos(block as u64)).unwrap();
         let receipt = |block: i64| EntityDirectoryRoot {
             root: Some(RootRef::legacy(PageDigest([block as u8 + 1; 32]), 512, 0, Vec::new()).encode()),
             through_block: Some(block), source_rows: Some(10), has_erases: Some(false), allocation: Some(vec![block as u8; 16]),

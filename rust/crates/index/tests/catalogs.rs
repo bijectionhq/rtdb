@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_format::{catalog::TableEntry, keys::TableSlug};
 use rtdb_index::{CatalogTrie, Shard, TableCatalog, TableMeta, TrieCatalog, TrieState, merge_column_types};
-use rtdb_types::{BlockIndex, LogicalType, ScalarType, TableRef, Timestamp};
+use rtdb_types::{kernel::Pos, LogicalType, ScalarType, TableRef, Timestamp};
 
 fn table() -> TableRef { TableRef::new("public", "foo") }
 fn notification(key: &str, size: i64) -> CatalogTrie { CatalogTrie::notification(key.parse().unwrap(), size, None).unwrap() }
@@ -19,15 +19,14 @@ fn historical_l1_waits_for_current_file_and_covered_l0_stays_in_source_inventory
     assert_eq!(current(&initial), names(&["l00-rc-b00", "l00-rc-b01", "l00-rc-b02"]));
     let next = initial.with_tries(table(), [notification("l01-rc-b01", 15)], Timestamp(100)).unwrap();
     assert_eq!(current(&next), names(&["l00-rc-b02", "l01-r20200101-b01", "l01-r20200102-b01", "l01-rc-b01"]));
-    let blocks: Vec<_> = next.l0_source(&table(), BlockIndex(-1), BlockIndex(2))
-        .map(|trie| (trie.key.block_index(), trie.state)).collect();
-    assert_eq!(blocks, [
-        (BlockIndex(0), TrieState::Garbage { as_of: Timestamp(100) }),
-        (BlockIndex(1), TrieState::Garbage { as_of: Timestamp(100) }),
-        (BlockIndex(2), TrieState::Live),
+    let sources: Vec<_> = next.l0_source(&table(), Pos(0), Pos(2))
+        .map(|trie| (trie.key.through(), trie.state)).collect();
+    assert_eq!(sources, [
+        (Pos(1), TrieState::Garbage { as_of: Timestamp(100) }),
+        (Pos(2), TrieState::Live),
     ]);
     assert!(next.garbage_tries(&table(), Timestamp::MAX).is_empty());
-    assert_eq!(next.l0_max_block_index(&table()), BlockIndex(2));
+    assert_eq!(next.l0_max_through(&table()), Some(Pos(2)));
 }
 
 
@@ -52,7 +51,7 @@ fn four_iid_parts_promote_together_and_garbage_deletion_keeps_watermark_4946() {
     let deleted = complete.without_tries(&table(), &garbage);
     let replayed = deleted.with_tries(table(), [notification("l01-rc-b00", 50)], Timestamp(102)).unwrap();
     assert_eq!(current(&deleted), current(&replayed));
-    assert_eq!(replayed.max_block_index(&table(), &Shard { level: 1, recency: None, part: vec![] }), BlockIndex(0));
+    assert_eq!(replayed.max_through(&table(), &Shard { level: 1, recency: None, part: vec![] }), Some(Pos(0)));
 }
 
 #[test]
@@ -73,12 +72,12 @@ fn l1_current_before_historical_and_replayed_l0_are_idempotent_4301_4545() {
 
 #[test]
 fn reset_relocates_the_compacted_primary_from_a_checkpoint() {
-    let before = apply(&[("l00-rc-b00", 10), ("l01-rc-b00", 10)]);
-    let primary = apply(&[("l01-rc-b00", 10)]);
-    let (reset, files_epoch) = before.reset_from_primary(primary, BlockIndex(1), Timestamp(101)).unwrap();
-    assert_eq!(current(&reset), BTreeSet::from([notification("l01-rc-b00", 10).key.with_epoch(files_epoch).to_string()]));
+    let before = apply(&[("l00-rc-b01", 10), ("l01-rc-b01", 10)]);
+    let primary = apply(&[("l01-rc-b01", 10)]);
+    let (reset, files_epoch) = before.reset_from_primary(primary, Pos(1), Timestamp(101)).unwrap();
+    assert_eq!(current(&reset), BTreeSet::from([notification("l01-rc-b01", 10).key.with_epoch(files_epoch).to_string()]));
     assert_eq!(reset.naming_epoch(), 1);
-    assert_eq!(reset.l0_source(&table(), BlockIndex(-1), BlockIndex(0)).count(), 1);
+    assert_eq!(reset.l0_source(&table(), Pos(0), Pos(1)).count(), 1);
 }
 
 

@@ -159,8 +159,8 @@ mod tests {
     use rtdb_format::{PublishRecord, data::{StoredEvent, StoredOperation}, keys::TrieKey, log::proto::publication};
     use rtdb_storage::MemoryStore;
     use rtdb_types::{
-        BlockIndex, EntityId, Interval, StructFields, Value,
-        kernel::{ObjectName, ObjectRef, Publication},
+        EntityId, Interval, StructFields, Value,
+        kernel::{Pos, ObjectName, ObjectRef, Publication},
     };
 
     use super::*;
@@ -184,7 +184,7 @@ mod tests {
         let output = ObjectRef { name: ObjectName { incarnation: Incarnation([9; 32]), seq }, digest: [seq as u8; 32] };
         let descriptor = publication::File {
             data: Some(publication::PhysicalObject { name: Some(output.name.into()), sha256: Some(output.digest.to_vec()), length: Some(64), version: None }),
-            trie_key: Some(TrieKey::l0(BlockIndex(hi as i64)).unwrap().to_string()),
+            trie_key: Some(TrieKey::l0(Pos(hi as u64)).unwrap().to_string()),
             ..Default::default()
         };
         let publication = Publication { table, base: Pos(0), inputs: vec![], tail: Some((Pos(0), Pos(hi))), outputs: vec![output],

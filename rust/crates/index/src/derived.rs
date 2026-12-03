@@ -61,7 +61,7 @@ mod tests {
     use parking_lot::Mutex;
     use rtdb_format::{PublishRecord, keys::PhysicalObjectName};
     use rtdb_storage::MemoryStore;
-    use rtdb_types::{BlockIndex, Timestamp, kernel::ObjectName};
+    use rtdb_types::{kernel::Pos, Timestamp, kernel::ObjectName};
 
     use super::*;
     use crate::CatalogTrie;
@@ -89,7 +89,7 @@ mod tests {
     #[tokio::test]
     async fn a_derived_file_is_stored_under_a_fresh_name_and_published_onto_its_trie() {
         let table = TableRef::new("public", "docs");
-        let key = TrieKey::l0(BlockIndex(4)).unwrap();
+        let key = TrieKey::l0(Pos(4)).unwrap();
         let descriptor = publication::File { data: object(1), metadata: object(2), trie_key: Some(key.to_string()), ..Default::default() };
         let catalog = TrieCatalog::default()
             .with_live_tries(table.clone(), [CatalogTrie::published(&descriptor).unwrap()], Timestamp(0)).unwrap();

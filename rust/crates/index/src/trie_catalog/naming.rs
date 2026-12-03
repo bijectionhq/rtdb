@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use rtdb_types::{BlockIndex, Result, Timestamp};
+use rtdb_types::{kernel::Pos, Result, Timestamp};
 
 use super::{TrieCatalog, TrieState, invalid};
 
@@ -23,10 +23,10 @@ impl TrieCatalog {
     pub fn reset_from_primary(
         &self,
         mut primary: Self,
-        block: BlockIndex,
+        through: Pos,
         as_of: Timestamp,
     ) -> Result<(Self, u64)> {
-        let files_epoch = reset_epochs::recovery_file_epoch(block.0)
+        let files_epoch = reset_epochs::recovery_file_epoch(through.0 as i64)
             .ok_or_else(|| invalid("Recovery file epoch exhausted"))?;
         primary.naming_epoch = reset_epochs::next_compaction_epoch(self.naming_epoch)
             .ok_or_else(|| invalid("Naming epoch exhausted"))?;
@@ -57,7 +57,7 @@ impl TrieCatalog {
             table.directory = Arc::clone(&old.directory);
             for (shard, old) in old.shards.iter().filter(|(shard, _)| shard.level == 0) {
                 let new = table.shards.entry(shard.clone()).or_default();
-                new.max_block_index = new.max_block_index.max(old.max_block_index);
+                new.max_through = new.max_through.max(old.max_through);
                 for (block, previous) in &old.tries {
                     new.tries.entry(*block).or_insert_with(|| {
                         let mut source = previous.clone();

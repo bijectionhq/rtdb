@@ -13,7 +13,7 @@ use rtdb_columnar::{
 };
 use rtdb_format::data::{EventBatch, EventRef, StoredEvent, StoredOperation, owned_event_batch, keyed_put_batch};
 use rtdb_trie::{Bucketer, EventRow, IidReader, MemoryHashTrie, TrieConfig, TrieNode};
-use rtdb_types::{Anomaly, BlockIndex, EntityId, EventHeader, EventOp, EventPosition, Iid, Interval, LogicalType, Result, RowVersion, TableRef, Timestamp, TransactionKey, Value};
+use rtdb_types::{kernel::Pos, Anomaly, EntityId, EventHeader, EventOp, EventPosition, Iid, Interval, LogicalType, Result, RowVersion, TableRef, Timestamp, TransactionKey, Value};
 
 use crate::prepared_order::{next_landing_position, same_stage_order, shift_metadata_position};
 use crate::{Snapshot, TableMeta, absent_type, declare_column_types, merge_column_types};
@@ -1216,7 +1216,7 @@ impl StagedWrite {
         self.segments.take();
         let commit = rtdb_types::EventOrigin::new_commit();
         // An origin's source coordinate is the batch's position now that the live index has no block numbering.
-        let block = BlockIndex(self.tx_key.tx_id.0);
+        let block = Pos(u64::try_from(self.tx_key.tx_id.0).map_err(|_| invalid("A transaction precedes the log"))?);
         let mut first = 0u64;
         for table in self.tables.values_mut() {
             let Some(batch) = &table.batch else { continue; };

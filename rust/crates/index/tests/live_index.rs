@@ -7,7 +7,7 @@ use rtdb_format::keys::TrieKey;
 use rtdb_index::{CatalogTrie, PartitionState, Snapshot, StagedWrite, StoredOperation, TransactionBuffer};
 use rtdb_temporal::HistoryResolver;
 use rtdb_trie::{EventMerge, TrieConfig};
-use rtdb_types::{BlockIndex, EntityId, Interval, LogicalType, ScalarType, TableRef, TemporalBounds, Timestamp, TransactionKey, TxId, Value};
+use rtdb_types::{kernel::Pos, EntityId, Interval, LogicalType, ScalarType, TableRef, TemporalBounds, Timestamp, TransactionKey, TxId, Value};
 
 fn table() -> TableRef { TableRef::new("public", "docs") }
 fn key(id: i64) -> TransactionKey { TransactionKey { tx_id: TxId(id), system_time: Timestamp(100 + id) } }
@@ -235,7 +235,7 @@ fn an_absorbed_flush_cut_hides_live_rows_but_keeps_pinned_snapshots() {
     state.apply(&stage(&state, &budget, 0)).unwrap();
     let held = state.open_snapshot(None);
     let frozen = state.freeze().unwrap();
-    let additions = BTreeMap::from([(table(), vec![CatalogTrie::notification(TrieKey::l0(BlockIndex(0)).unwrap(), 10, None).unwrap()])]);
+    let additions = BTreeMap::from([(table(), vec![CatalogTrie::notification(TrieKey::l0(Pos(0)).unwrap(), 10, None).unwrap()])]);
     state.add_tries(&additions, Timestamp(101)).unwrap();
     state.absorb(frozen.hi()).unwrap();
     let after = state.open_snapshot(None);

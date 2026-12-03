@@ -4,7 +4,7 @@ use rtdb_types::CivilDate;
 use rtdb_format::{keys::{BRANCH_FACTOR, PartGroup, TableSlug, TrieKey, published_object_key}, log::proto as log_pb, run_index::RunIndexRef};
 use rtdb_storage::ObjectKey;
 use rtdb_types::kernel::ObjectName;
-use rtdb_types::{Anomaly, BlockIndex, Result, TableRef, Timestamp};
+use rtdb_types::{kernel::Pos, Anomaly, Result, TableRef, Timestamp};
 
 mod edges;
 mod naming;
@@ -145,21 +145,21 @@ impl Shard {
 }
 
 #[derive(Clone, Debug)]
-struct ShardValue { max_block_index: BlockIndex, tries: imbl::OrdMap<BlockIndex, CatalogTrie> }
+struct ShardValue { max_through: Option<Pos>, tries: imbl::OrdMap<Pos, CatalogTrie> }
 impl Default for ShardValue {
-    fn default() -> Self { Self { max_block_index: BlockIndex(-1), tries: imbl::OrdMap::new() } }
+    fn default() -> Self { Self { max_through: None, tries: imbl::OrdMap::new() } }
 }
 impl ShardValue {
     fn insert(&mut self, trie: CatalogTrie) {
-        self.max_block_index = self.max_block_index.max(trie.key.block_index());
-        self.tries.insert(trie.key.block_index(), trie);
+        self.max_through = self.max_through.max(Some(trie.key.through()));
+        self.tries.insert(trie.key.through(), trie);
     }
-    fn promote(&mut self, block: BlockIndex) {
+    fn promote(&mut self, block: Pos) {
         if let Some(trie) = self.tries.get_mut(&block) {
             if trie.state == TrieState::Nascent { trie.state = TrieState::Live; }
         }
     }
-    fn supersede(&mut self, block: BlockIndex, partial_limit: Option<i64>, as_of: Timestamp) {
+    fn supersede(&mut self, block: Pos, partial_limit: Option<i64>, as_of: Timestamp) {
         let covered: Vec<_> = self.tries.range(..=block).filter_map(|(block, trie)| {
             (trie.state == TrieState::Live && partial_limit.is_none_or(|limit| trie.data_file_size < limit)).then_some(*block)
         }).collect();
@@ -176,7 +176,7 @@ impl ShardValue {
 #[derive(Clone, Debug, Default)]
 struct TableTries {
     shards: BTreeMap<Shard, ShardValue>,
-    l1h_recencies: BTreeMap<BlockIndex, BTreeSet<CivilDate>>,
+    l1h_recencies: BTreeMap<Pos, BTreeSet<CivilDate>>,
     search: std::sync::Arc<crate::search_manifest::SearchManifest>,
     /// When the table's relation was retired: every trie it holds or later receives is garbage from then on.
     retired: Option<Timestamp>,
@@ -203,17 +203,17 @@ impl TableTries {
         }
         for change in search {
             if trie.key.level() == 0 && !change.retire_only() && change.replaces.is_empty()
-                && change.run.as_ref().is_some_and(|run| run.blocks == [trie.key.block_index().0]) {
+                && change.run.as_ref().is_some_and(|run| run.blocks == [trie.key.through().0 as i64]) {
                 std::sync::Arc::make_mut(&mut self.search).apply_uploaded(change, as_of);
             }
         }
         Ok(())
     }
 
-    fn shard_with_floor(&mut self, shard: Shard, block: BlockIndex) -> &mut ShardValue {
-        self.shards.entry(shard).or_insert_with(|| ShardValue { max_block_index: block, ..ShardValue::default() })
+    fn shard_with_floor(&mut self, shard: Shard, block: Pos) -> &mut ShardValue {
+        self.shards.entry(shard).or_insert_with(|| ShardValue { max_through: Some(block), ..ShardValue::default() })
     }
-    fn cover_l0(&mut self, block: BlockIndex, as_of: Timestamp) {
+    fn cover_l0(&mut self, block: Pos, as_of: Timestamp) {
         // Compaction stops primary scans using these tries. Their immutable
         // descriptors still certify the original input to derived indexes.
         self.shard_with_floor(Shard::root(0, None), block).supersede(block, None, as_of);
@@ -227,8 +227,8 @@ impl TableTries {
     }
     fn apply(&mut self, mut trie: CatalogTrie, file_size_target: i64, as_of: Timestamp, expiring_metadata: bool) -> Result<()> {
         let shard = Shard::of(&trie.key);
-        let block = trie.key.block_index();
-        if self.shards.get(&shard).is_some_and(|state| state.max_block_index >= block) { return Ok(()); }
+        let block = trie.key.through();
+        if self.shards.get(&shard).is_some_and(|state| state.max_through >= Some(block)) { return Ok(()); }
         if let Some(retired) = self.retired {
             trie.garbage(retired);
             self.shards.entry(shard).or_default().insert(trie);
@@ -284,9 +284,9 @@ impl TableTries {
                 let members = siblings.each_ref().map(|key| {
                     let member = self.shards.get(key)?.tries.get(&block)?;
                     let usable = matches!(member.state, TrieState::Nascent | TrieState::Live);
-                    Some((member.key.block_index().0, usable))
+                    Some((member.key.through().0 as i64, usable))
                 });
-                if crate::tiered_publication::can_publish(members, block.0) {
+                if crate::tiered_publication::can_publish(members, block.0 as i64) {
                     for sibling in siblings {
                         if let Some(value) = self.shards.get_mut(&sibling) { value.promote(block); }
                     }
@@ -328,7 +328,7 @@ impl TrieCatalog {
             state.install_derived(&mut trie, as_of)?;
             trie.state = TrieState::Live;
             let shard = state.shards.entry(Shard::of(&trie.key)).or_default();
-            if shard.tries.contains_key(&trie.key.block_index()) {
+            if shard.tries.contains_key(&trie.key.through()) {
                 return Err(invalid(format!("Two live files share the trie position of {}", trie.key)));
             }
             shard.insert(trie);
@@ -345,16 +345,19 @@ impl TrieCatalog {
     }
 
     pub fn file_size_target(&self) -> i64 { self.file_size_target }
-    pub fn max_block_index(&self, table: &TableRef, shard: &Shard) -> BlockIndex {
-        self.tables.get(table).and_then(|table| table.shards.get(shard)).map_or(BlockIndex(-1), |state| state.max_block_index)
+    /// The highest tail position a trie of `shard` holds, if any.
+    pub fn max_through(&self, table: &TableRef, shard: &Shard) -> Option<Pos> {
+        self.tables.get(table).and_then(|table| table.shards.get(shard)).and_then(|state| state.max_through)
     }
-    pub fn l0_max_block_index(&self, table: &TableRef) -> BlockIndex { self.max_block_index(table, &Shard::root(0, None)) }
-    /// The adopted source tries in order, including ones covered by primary compaction.
+    pub fn l0_max_through(&self, table: &TableRef) -> Option<Pos> { self.max_through(table, &Shard::root(0, None)) }
+    /// The adopted source tries whose tails end after `after` and through `through`, in order, including ones covered by
+    /// primary compaction.
+    /// Positions start at 1, so `Pos(0)` as `after` takes every trie through `through`.
     pub fn l0_source(
         &self,
         table: &TableRef,
-        after: BlockIndex,
-        through: BlockIndex,
+        after: Pos,
+        through: Pos,
     ) -> impl Iterator<Item = &CatalogTrie> {
         self.tables.get(table)
             .and_then(|table| table.shards.get(&Shard::root(0, None)))
@@ -376,7 +379,7 @@ impl TrieCatalog {
     }
     /// The entry the catalog holds for `key`, live, nascent or garbage.
     pub fn trie(&self, table: &TableRef, key: &TrieKey) -> Option<&CatalogTrie> {
-        self.tables.get(table)?.shards.get(&Shard::of(key))?.tries.get(&key.block_index()).filter(|trie| &trie.key == key)
+        self.tables.get(table)?.shards.get(&Shard::of(key))?.tries.get(&key.through()).filter(|trie| &trie.key == key)
     }
     /// The entries the catalog holds for a partition group's members, in bucket order; a member it does not hold is left out.
     pub fn group_members(&self, table: &TableRef, group: &PartGroup) -> Vec<&CatalogTrie> {
@@ -446,7 +449,7 @@ impl TrieCatalog {
         let Ok(change) = log_pb::SearchRunChange::from_artefact(record) else { return false; };
         let Some(run) = &change.run else { return false; };
         change.prune_settled_at.is_none() && self.accepts_search_source(table, &change)
-            && (change.abandon() || run.blocks().all(|block| TrieKey::l0(block).ok().is_some_and(|key| self.trie(table, &key).is_some())))
+            && (change.abandon() || run.sources().all(|source| TrieKey::l0(source).ok().is_some_and(|key| self.trie(table, &key).is_some())))
     }
 
     pub(crate) fn accepts_search_source(&self, table: &TableRef, change: &log_pb::SearchRunChange) -> bool {
@@ -482,8 +485,8 @@ impl TrieCatalog {
             for key in keys {
                 if key.level() == 0 && !expiring_metadata { continue; }
                 if let Some(shard) = table.shards.get_mut(&Shard::of(key)) {
-                    if shard.tries.get(&key.block_index()).is_some_and(|trie| trie.key == *key && matches!(trie.state, TrieState::Garbage { .. })) {
-                        shard.tries.remove(&key.block_index());
+                    if shard.tries.get(&key.through()).is_some_and(|trie| trie.key == *key && matches!(trie.state, TrieState::Garbage { .. })) {
+                        shard.tries.remove(&key.through());
                     }
                 }
             }
@@ -500,7 +503,7 @@ impl TrieCatalog {
         if let Some(state) = next.table_mut(table) {
             for (key, record) in entries {
                 if record.kind() == rtdb_format::entity_directory::RECORD_KIND {
-                    let anchored = state.shards.get(&Shard::of(&key)).and_then(|shard| shard.tries.get(&key.block_index()))
+                    let anchored = state.shards.get(&Shard::of(&key)).and_then(|shard| shard.tries.get(&key.through()))
                         .is_some_and(|trie| trie.key == key);
                     if anchored && let Ok(change) = log_pb::EntityDirectoryChange::from_artefact(&record) {
                         std::sync::Arc::make_mut(&mut state.directory).install(&key, change, as_of);
@@ -510,13 +513,13 @@ impl TrieCatalog {
                 if record.kind() == rtdb_format::search_manifest::RECORD_KIND {
                     if key.level() == 0 && self.accepts_search_run(table, &record)
                         && let Ok(change) = log_pb::SearchRunChange::from_artefact(&record)
-                        && change.run.as_ref().is_some_and(|run| run.blocks.first() == Some(&key.block_index().0)) {
+                        && change.run.as_ref().is_some_and(|run| run.blocks.first() == Some(&(key.through().0 as i64))) {
                         std::sync::Arc::make_mut(&mut state.search).apply_uploaded(change, as_of);
                     }
                     continue;
                 }
                 let Ok(owner) = rtdb_format::keys::ArtefactOwner::of(&key, &record) else { continue; };
-                let Some(trie) = state.shards.get_mut(&Shard::of(&key)).and_then(|shard| shard.tries.get_mut(&key.block_index())).filter(|trie| trie.key == key) else { continue };
+                let Some(trie) = state.shards.get_mut(&Shard::of(&key)).and_then(|shard| shard.tries.get_mut(&key.through())).filter(|trie| trie.key == key) else { continue };
                 let (kind, id, version) = (record.kind(), record.definition_id(), record.definition_version());
                 let held = trie.artefacts.iter_mut().find(|held| same_artefact(held, kind, id, version));
                 match held {
@@ -552,7 +555,7 @@ impl TrieCatalog {
             for (key, record) in entries {
                 if record.kind() == rtdb_format::entity_directory::RECORD_KIND {
                     if key.level() == 0 && let Ok(change) = log_pb::EntityDirectoryChange::from_artefact(&record)
-                        && let Some(root) = change.root.filter(|root| root.through_block() == key.block_index().0) {
+                        && let Some(root) = change.root.filter(|root| root.through_block() == key.through().0 as i64) {
                         std::sync::Arc::make_mut(&mut state.directory).forget(&root);
                     }
                     continue;
@@ -565,12 +568,12 @@ impl TrieCatalog {
                 }
                 if record.kind() == rtdb_format::search_manifest::RECORD_KIND {
                     if key.level() == 0 && let Ok(change) = log_pb::SearchRunChange::from_artefact(&record) && change.retire_only()
-                        && let Some(run) = change.run && run.blocks.first() == Some(&key.block_index().0) {
+                        && let Some(run) = change.run && run.blocks.first() == Some(&(key.through().0 as i64)) {
                         std::sync::Arc::make_mut(&mut state.search).forget(&run, change.prune_settled_at, position);
                     }
                     continue;
                 }
-                let Some(trie) = state.shards.get_mut(&Shard::of(&key)).and_then(|shard| shard.tries.get_mut(&key.block_index())).filter(|trie| trie.key == key) else { continue };
+                let Some(trie) = state.shards.get_mut(&Shard::of(&key)).and_then(|shard| shard.tries.get_mut(&key.through())).filter(|trie| trie.key == key) else { continue };
                 trie.artefacts.retain(|held| (held.kind(), held.definition_id(), held.definition_version()) != (record.kind(), record.definition_id(), record.definition_version()));
             }
         }
@@ -612,7 +615,7 @@ mod published_tests {
     fn a_published_trie_reads_its_files_under_the_descriptor_object_names() {
         let descriptor = log_pb::publication::File {
             data: object(1), metadata: object(2),
-            trie_key: Some(TrieKey::l0(BlockIndex(4)).unwrap().to_string()),
+            trie_key: Some(TrieKey::l0(Pos(4)).unwrap().to_string()),
             artefacts: vec![log_pb::publication::DerivedFile { object: object(3), metadata: Some(record("entity-history")) }],
             ..Default::default()
         };
