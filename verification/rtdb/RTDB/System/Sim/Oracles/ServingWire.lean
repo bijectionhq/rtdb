@@ -23,15 +23,25 @@ private def scopedStream (row : Json) : Option Nat := do
       (row.getObjValAs? Nat "stream").toOption
     else none
 
+private def requestedOperation (streams : List Nat) (sequence index : Nat) (row : Json) :
+    Except String (Option Json) := do
+  if (← row.getObjValAs? String "kind") != "call" then return none
+  if !(streams.contains (← row.getObjValAs? Nat "stream")) then return none
+  if (← row.getObjValAs? Nat "seq") <= sequence then return none
+  if (row.getObjValAs? (Array Nat) "request").toOption != some #[sequence, index] then return none
+  return some (← row.getObjVal? "op")
+
 private def matchesRelease (streams : List Nat) (sequence index epoch : Nat) (target : Option Nat)
     (row : Json) : Except String Bool := do
-  if (← row.getObjValAs? String "kind") != "call" then return false
-  if !(streams.contains (← row.getObjValAs? Nat "stream")) then return false
-  if (← row.getObjValAs? Nat "seq") <= sequence then return false
-  if (row.getObjValAs? (Array Nat) "request").toOption != some #[sequence, index] then return false
-  let op ← row.getObjVal? "op"
+  let some op ← requestedOperation streams sequence index row | return false
   if (← op.getObjValAs? String "kind") != "release" then return false
   return (← op.getObjValAs? Nat "epoch") == epoch && (← op.getObjValAs? (Option Nat) "to") == target
+
+private def matchesEnd (streams : List Nat) (sequence index epoch position : Nat)
+    (row : Json) : Except String Bool := do
+  let some op ← requestedOperation streams sequence index row | return false
+  if (← op.getObjValAs? String "kind") != "end" then return false
+  return (← op.getObjValAs? Nat "epoch") == epoch && (← op.getObjValAs? Nat "size") == position
 
 private def controlStops (trace : FramedWholeCell) (scopedStreams : List Nat)
     (row : Json) : Except String (List ControlPlaneStop) := do
@@ -61,6 +71,13 @@ private def controlStops (trace : FramedWholeCell) (scopedStreams : List Nat)
         let target ← effect.getObjValAs? (Option Nat) "to"
         unless ← trace.body.anyM (matchesRelease scopedStreams sequence index epoch target) do
           throw "scoped release effect has no matching keeper call"
+    | "end" =>
+      if trace.format == .v3 then
+        unless demoted do throw "scoped End requires preceding demotion"
+        let epoch ← effect.getObjValAs? Nat "epoch"
+        let position ← effect.getObjValAs? Nat "at"
+        unless ← trace.body.anyM (matchesEnd scopedStreams sequence index epoch position) do
+          throw "scoped end effect has no matching keeper call"
     | _ => pure ()
   return stops.reverse
 
@@ -81,6 +98,13 @@ private def scopedReleaseTrace : String := r#"{"kind":"start","version":3,"seed"
 {"kind":"stream","seq":1,"stream":10,"contract":"next","authorization":"scope","writer":{"cell":"cell","pool":"writers"},"reader":{"cell":"cell","pool":"readers"}}
 {"kind":"rtdb","seq":2,"node":0,"database":7,"event":{"kind":"release","to":2,"retire":false},"effects":[{"kind":"demote"},{"kind":"release","epoch":1,"to":2}],"cause":[]}
 {"kind":"call","seq":3,"stream":10,"request":[2,1],"op":{"kind":"release","epoch":1,"to":2}}
+{"kind":"reply","seq":4,"call":3,"result":{"kind":"unavailable"}}
+{"kind":"finish","seq":5}"#
+
+private def scopedEndTrace : String := r#"{"kind":"start","version":3,"seed":0}
+{"kind":"stream","seq":1,"stream":10,"contract":"next","authorization":"scope","writer":{"cell":"cell","pool":"writers"},"reader":{"cell":"cell","pool":"readers"}}
+{"kind":"rtdb","seq":2,"node":0,"database":7,"event":{"kind":"release","to":null,"retire":true},"effects":[{"kind":"demote"},{"kind":"end","epoch":1,"at":3}],"cause":[]}
+{"kind":"call","seq":3,"stream":10,"request":[2,1],"op":{"kind":"end","epoch":1,"size":3,"dispose":false}}
 {"kind":"reply","seq":4,"call":3,"result":{"kind":"unavailable"}}
 {"kind":"finish","seq":5}"#
 
@@ -125,5 +149,20 @@ private def scopedReleaseTrace : String := r#"{"kind":"start","version":3,"seed"
     match traceControlPlaneStops input with
     | .error "scoped Release requires preceding demotion" => pure ()
     | _ => throw (IO.userError "a scoped Release without an effective demotion was accepted")
+
+#eval show IO Unit from do
+  match traceControlPlaneStops scopedEndTrace with
+  | .ok [] => pure ()
+  | _ => throw (IO.userError "a scoped End invocation was treated as a control-plane stop")
+  let missing := scopedEndTrace.replace r#"{"kind":"demote"}"# r#"{"kind":"ack"}"#
+  match traceControlPlaneStops missing with
+  | .error "scoped End requires preceding demotion" => pure ()
+  | _ => throw (IO.userError "a scoped End without prior demotion was accepted")
+  let wrongSize := scopedEndTrace.replace "\"size\":3" "\"size\":4"
+  let wrongEffect := scopedEndTrace.replace "\"request\":[2,1]" "\"request\":[2,0]"
+  for input in [wrongSize, wrongEffect] do
+    match traceControlPlaneStops input with
+    | .error "scoped end effect has no matching keeper call" => pure ()
+    | _ => throw (IO.userError "a scoped End without a matching keeper call was accepted")
 
 end RTDB.System.Sim
