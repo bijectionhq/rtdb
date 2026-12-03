@@ -733,6 +733,7 @@ contract LedgerBackedObjectCollection {
 
     @invariant RecoverableRemoval
         -- A successor retries committed grants whose settlement has yet to reach the ledger.
+        -- A provider write that finishes after confirmation leaves the granted name revoked.
         -- An orphan scan of the default fresh-object prefix uses positive observations to retry deletion at already settled addresses.
         -- A cycle with no new grants or settlements leaves the ledger revision unchanged.
 

@@ -1563,10 +1563,15 @@ mod tests {
         let deleted = deleter.delete_grant(grant).await.unwrap();
         assert_eq!(deleted.outcome(), Settled::Deleted);
         assert!(matches!(
+            store.get(&retired_key).await,
+            Err(crate::Error::MissingObject(_))
+        ));
+        store.put(&retired_key, body.clone()).await.unwrap();
+        assert!(matches!(
             ledger.read().await.unwrap().settle(&deleted).await.unwrap(),
             CasOutcome::Committed { .. }
         ));
-        store.put(&retired_key, body.clone()).await.unwrap();
+        assert_eq!(store.get(&retired_key).await.unwrap(), body);
         let snapshot = ledger.read().await.unwrap();
         assert_eq!(snapshot.pending_grants().count(), 0);
         let late = snapshot.retry_grant(&retired.name()).unwrap();
