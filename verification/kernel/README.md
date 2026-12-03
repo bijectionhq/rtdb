@@ -930,7 +930,7 @@ This consolidates CG §6 (rows 1–31), LF §2.4/D1–D5, RK §2.4, B3 conflicts
 | E23 | Directory-managed installed-journal mode | `db`, `server` | Del | — (OD-10) | U13 |
 | E24 | Funding, settlement, Timed Store, legacy funded appointments | `server/src/multi/activation/operator/settlement.rs`, funded `tx` paths, `PrivateReplay` | Mv | Bijection (OD-11, OD-12) | U13 |
 | E25 | Hosted operation index and route queue in the activation stream | `server/src/multi/activation*` | Mv | hosted platform store (OD-19) | U13 |
-| E26 | `rtdb.store.v1` as an engine protocol | `store`, `index/src/branches/store/**`, Store `.lean.in` and Verus areas. **Not** `index/src/branches/visibility.rs` (`π_L` stays, X30) | Mv | adapter over SQL batches with one handoff verb (OD-18), consuming `fold::changes` and `Hold` (X29) | U13 |
+| E26 | `rtdb.store.v1` as an engine protocol | `store`, `index/src/branches/store/**`, Store `.lean.in` and Verus areas. Label projection stays in `index/src/branches/visibility.rs` (X30). | Mv | W11's `rtdb-adapter` crate implements `rtdb.adapter.v1` over Arrow Flight with `submit`, `read`, `changes`, `hold` and `handoff` (J1/J34). The schema is `rust/proto/rtdb.adapter.v1.proto`. The adapter uses `fold::changes` and feed-cursor `Hold`. The Multi owners wire the server. Store retirement follows Bijection W7 S10 (J33). | U13 |
 | E27 | XTDB/JVM parity guarantees; `JvmTriePendingLogs` | docs, Lean | Del | — (OD-20) | U13 |
 | E28 | Separate permit and erasure leases | `clock.rs`, ER `fresh_enough` design | Del (merge) | `tenure::lease` (X8) | U2 |
 | E29 | `dev/lean/*`, `dev/tla/RTDBRecovery*` stale copies | `dev/` | Del | `verification/rtdb` | — |
