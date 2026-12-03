@@ -13,6 +13,7 @@ pub mod connect;
 
 pub use config::{KafkaClusterConfig, KafkaLogConfig, KafkaLogOptions, native_properties, parse_properties, producer_properties};
 pub use driver::KafkaLogDriver;
+pub use trim::PrefixTrimResult;
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, atomic::{AtomicBool, AtomicI64, Ordering}};
