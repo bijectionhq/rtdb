@@ -42,6 +42,7 @@ pub mod restore;
 pub mod roots;
 mod seat;
 pub use seat::{FENCE_CERTIFICATE, Won, checked_head};
+pub mod parent_roots;
 mod park;
 pub use park::ColdParked;
 mod fresh;
