@@ -58,7 +58,7 @@ impl FlushCut {
 
     pub(crate) fn due(&self, head: &HeadState, now: Timestamp, trigger: Trigger) -> bool {
         let live = head.live();
-        if live.last_writes().is_empty() {
+        if live.last_writes().is_empty() && live.batch_times().is_empty() {
             return false;
         }
         let oldest = live.batch_times().values().next()
@@ -96,6 +96,14 @@ pub(crate) struct UploadedCut {
 }
 
 impl CutUpload {
+    pub(super) fn new(at: u64, frozen: FrozenLive, catalog: Arc<BoundedCatalog>, store: Arc<dyn ObjectStore>, memory: Arc<MemoryBudget>) -> Self {
+        Self {
+            at, frozen, catalog, store, memory,
+            #[cfg(test)]
+            gate: None,
+        }
+    }
+
     /// Writes one L0 file per table with frozen rows, sealed under the generation the cut began in, and returns one
     /// `Publish` per table. Nothing is appended: the files are durable objects that only an applied `Announce` makes
     /// reachable.
@@ -104,7 +112,7 @@ impl CutUpload {
         if let Some(gate) = &self.gate {
             gate.acquire().await.map_err(|_| Anomaly::fault("rtdb/flush", "The test's upload gate closed"))?.forget();
         }
-        let publications = if self.frozen.is_empty() {
+        let publications = if self.frozen.is_empty() && self.frozen.batches().is_empty() {
             Vec::new()
         } else {
             let through = Pos(u64::try_from(self.frozen.hi().tx_id.0)
@@ -160,15 +168,16 @@ impl MultiDatabase {
         let state = self.state();
         let cut = state.cut.clone().ok_or_else(|| Anomaly::fault("rtdb/flush", "The flush cut did not fold"))?;
         let head = state.transactions.head();
-        Ok(Some(CutUpload {
-            at: cut.at,
-            frozen: head.live().freeze(cut.hi)?,
-            catalog: Arc::clone(&head.catalog),
-            store: self.sealing(),
-            memory: Arc::clone(&self.flush_cut.memory),
-            #[cfg(test)]
-            gate: self.upload_gate.clone(),
-        }))
+        let upload = CutUpload::new(
+            cut.at,
+            head.live().freeze(cut.hi)?,
+            Arc::clone(&head.catalog),
+            self.sealing(),
+            Arc::clone(&self.flush_cut.memory),
+        );
+        #[cfg(test)]
+        let upload = CutUpload { gate: self.upload_gate.clone(), ..upload };
+        Ok(Some(upload))
     }
 
     /// Appends an uploaded cut's `Publish` records, which the live index absorbs at the last of them, then its
@@ -254,8 +263,8 @@ impl MultiDatabase {
         self.announce_catalog(tenure).await?;
         let state = self.state();
         let head = state.transactions.head();
-        if !head.live().last_writes().is_empty() || state.cut.is_some() {
-            return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/parking", "Rows remain unflushed at the parked head"));
+        if !head.live().last_writes().is_empty() || !head.live().batch_times().is_empty() || state.cut.is_some() {
+            return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/parking", "Batches remain unflushed at the parked head"));
         }
         let (announce, root) = state.announces.as_ref().map(|(_, newest)| (newest.announce.clone(), newest.root))
             .ok_or_else(|| Anomaly::new(AnomalyCategory::Busy, "rtdb/parking", "The database has no announced root to park on"))?;
@@ -280,6 +289,7 @@ impl MultiDatabase {
         if !self.settled_for_flush(tenure)?
             || state.cut.is_some()
             || !head.live().last_writes().is_empty()
+            || !head.live().batch_times().is_empty()
             || !head.catalog.image_complete(newest.announce.through)
         {
             return Ok(None);
@@ -328,6 +338,7 @@ impl MultiDatabase {
             if !self.settled_for_flush(tenure)?
                 || state.cut.is_some()
                 || !head.live().last_writes().is_empty()
+                || !head.live().batch_times().is_empty()
                 || !head.catalog.image_complete(newest.announce.through)
                 || !state.names_newest_root()?
             {

@@ -221,6 +221,37 @@ async fn a_parking_database_refuses_new_batches_with_no_journal_record() {
 }
 
 #[tokio::test]
+async fn a_flush_cut_publishes_the_time_of_a_batch_without_rows() {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let writer = cell.writer(DATABASE, &log, 1).await;
+    let head = writer.head();
+    let key = rtdb_types::TransactionKey {
+        tx_id: rtdb_types::TxId(1),
+        system_time: Timestamp(10),
+    };
+    let staged = rtdb_index::StagedWrite::new(key, head.live().latest_completed_tx(), Default::default())
+        .unwrap();
+    let live = head.live().apply(&staged).unwrap();
+    let head = HeadState::from_parts(head.catalog.as_ref().clone(), Arc::clone(&head.meta), live).unwrap();
+
+    assert!(head.live().last_writes().is_empty());
+    assert!(writer.flush_cut.due(&head, key.system_time, super::flush::Trigger::Park));
+    let upload = super::flush::CutUpload::new(
+        2,
+        head.live().freeze(key).unwrap(),
+        Arc::clone(&head.catalog),
+        writer.sealing(),
+        rtdb_types::MemoryBudget::new(1 << 20),
+    );
+    let uploaded = upload.upload().await.unwrap();
+    let [Record::Publish(record)] = uploaded.publications.as_slice() else {
+        panic!("expected one batch-time publication");
+    };
+    assert_eq!(record.publication().table, TableRef::new("rtdb", "batches"));
+}
+
+#[tokio::test]
 async fn a_flush_cut_announces_the_live_rows_and_a_fresh_residence_opens_from_its_root() {
     let cell = Cell::new();
     let log = cell.log(DATABASE).await;
