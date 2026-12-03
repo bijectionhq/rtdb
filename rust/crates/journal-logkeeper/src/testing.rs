@@ -4,4 +4,4 @@
 pub use journal_history::KeeperId;
 #[cfg(feature = "dst")]
 pub use signed_logkeeper::stream::testing::dst;
-pub use signed_logkeeper::stream::testing::next::{Call, Cluster, Fault, FaultJournal, Options};
+pub use signed_logkeeper::stream::testing::{Call, Fault, FaultJournal};
