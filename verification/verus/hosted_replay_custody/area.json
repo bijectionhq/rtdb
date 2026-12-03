@@ -1,9 +1,14 @@
 {
-  "summary": "Replicated published-prefix recovery requires matching retained custody. A journal hold forbids crossing trim, and a live exact-key provider registration defers disposal.",
+  "summary": "Replicated published-prefix recovery requires matching retained custody. A journal hold forbids crossing trim at or above its retained start until expiry.",
   "flags": [
     "--no-external-by-default"
   ],
-  "min_verified_functions": 8,
+  "required_functions": {
+    "proof::replay::admits_publication": "rust/crates/db/src/multi/replay_protection/decision.rs",
+    "proof::replay::blocks_trim": "rust/crates/db/src/multi/replay_protection/decision.rs",
+    "proof::exact_replay_holds_the_trim_boundary_until_expiry": "verification/verus/hosted_replay_custody/proof.rs",
+    "proof::lost_or_foreign_retained_custody_cannot_publish": "verification/verus/hosted_replay_custody/proof.rs"
+  },
   "controls": {
     "publish_without_admission": {
       "mutate": [
@@ -19,8 +24,7 @@
           "function": "admits_publication",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 7
+      ]
     },
     "substitute_the_replay_head": {
       "mutate": [
@@ -36,8 +40,7 @@
           "function": "admits_publication",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 7
+      ]
     },
     "substitute_the_retained_floor": {
       "mutate": [
@@ -53,8 +56,7 @@
           "function": "admits_publication",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 7
+      ]
     },
     "substitute_the_retained_checkpoint": {
       "mutate": [
@@ -70,8 +72,7 @@
           "function": "admits_publication",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 7
+      ]
     },
     "lose_the_retained_checkpoint": {
       "mutate": [
@@ -87,8 +88,7 @@
           "function": "admits_publication",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 7
+      ]
     },
     "trim_through_a_live_hold": {
       "mutate": [
@@ -104,42 +104,7 @@
           "function": "blocks_trim",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 7
-    },
-    "close_while_a_registration_is_live": {
-      "mutate": [
-        {
-          "file": "rust/crates/storage/src/read_drain_decision.rs",
-          "find": "    admission_closed && !live_reads_seen\n}",
-          "replace": "    admission_closed\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/storage/src/read_drain_decision.rs",
-          "function": "provider_drain_completed",
-          "category": "postcondition not satisfied"
-        }
-      ],
-      "min_verified_functions": 7
-    },
-    "erase_an_ambiguous_io_registration": {
-      "mutate": [
-        {
-          "file": "rust/crates/storage/src/read_drain_decision.rs",
-          "find": "    read_completed || found_missing\n}",
-          "replace": "    read_completed || found_missing || (!read_completed && !found_missing)\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/storage/src/read_drain_decision.rs",
-          "function": "release_read_registration",
-          "category": "postcondition not satisfied"
-        }
-      ],
-      "min_verified_functions": 7
+      ]
     }
   }
 }
