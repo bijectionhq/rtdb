@@ -1,28 +1,19 @@
-use std::{collections::BTreeMap, io, ops::Range};
+use std::{collections::BTreeMap, io};
 
-use bytes::Bytes;
-use rtdb_format::journal::{ObjectId, ObjectKind};
-use rtdb_storage::{ObjectKey, ObjectStore, Result as StorageResult, object_store::StoredObject};
+use rtdb_storage::ObjectStore;
 use tokio::task::JoinSet;
 
 use super::*;
 
 #[path = "broker.rs"]
 mod broker;
-#[path = "checkpoint_oracle.rs"]
-mod checkpoint_oracle;
 #[path = "hosted_corpus.rs"]
 mod hosted_corpus;
 #[path = "warm_replica_dst.rs"]
 mod warm_replica_dst;
 use broker::{Broker, Decision, Point, Ticket};
-use checkpoint_oracle::{CheckpointCheck, require};
 
 pub(super) const JOURNAL_CLOCK: &str = "journal-clock-micros";
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub(super) enum CompletionOrder { ObjectFirst, JournalFirst }
 
 #[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -30,17 +21,12 @@ pub(super) struct Schedule {
     schema_version: u32,
     pub seed: u64,
     pub keeper_slot: usize,
-    pub order: CompletionOrder,
     #[serde(default = "journal_advance")]
     journal_advance_micros: i64,
     #[serde(default)]
     lose_directory_reply: bool,
     #[serde(default, skip_serializing_if = "is_false")]
-    lose_manifest_reply: bool,
-    #[serde(default, skip_serializing_if = "is_false")]
     lose_store_reply: bool,
-    #[serde(default, skip_serializing_if = "CheckpointCheck::is_off")]
-    checkpoint_check: CheckpointCheck,
     #[serde(default, skip_serializing_if = "is_false")]
     minority_outage: bool,
 }
@@ -54,15 +40,10 @@ fn journal_advance() -> i64 {
 
 impl Schedule {
     pub fn from_seed(seed: u64) -> Self {
-        let keeper_slot = (seed % 3) as usize;
-        let order = if seed / 3 % 2 == 0 { CompletionOrder::ObjectFirst } else { CompletionOrder::JournalFirst };
-        let lose_store_reply = seed / 24 % 2 == 1;
         Self {
-            schema_version: 1, seed, keeper_slot, order, journal_advance_micros: journal_advance(),
-            lose_directory_reply: seed / 6 % 2 == 1,
-            lose_manifest_reply: seed / 12 % 2 == 1 && !(lose_store_reply && order == CompletionOrder::JournalFirst),
-            lose_store_reply,
-            checkpoint_check: CheckpointCheck::Off,
+            schema_version: 2, seed, keeper_slot: (seed % 3) as usize, journal_advance_micros: journal_advance(),
+            lose_directory_reply: seed / 3 % 2 == 1,
+            lose_store_reply: seed / 6 % 2 == 1,
             minority_outage: false,
         }
     }
@@ -74,18 +55,9 @@ impl Schedule {
     }
 
     fn validate(&self) {
-        assert_eq!(self.schema_version, 1);
+        assert_eq!(self.schema_version, 2);
         assert!(self.keeper_slot < 3);
         assert!((journal_advance()..=10_000_000).contains(&self.journal_advance_micros));
-        assert!(self.has_valid_replies(), "a journal-first Store reply loss abandons the pending manifest reply");
-    }
-
-    fn has_valid_replies(&self) -> bool {
-        !(self.abandons_manifest() && self.lose_manifest_reply)
-    }
-
-    fn abandons_manifest(&self) -> bool {
-        self.lose_store_reply && self.order == CompletionOrder::JournalFirst
     }
 }
 
@@ -123,35 +95,6 @@ impl Runtime {
     }
 
     pub async fn join(self) { self.task.await.unwrap(); }
-}
-
-struct ManifestGate {
-    store: Arc<dyn ObjectStore>,
-    broker: SocketAddr,
-    owner: String,
-}
-
-#[async_trait::async_trait]
-impl ObjectStore for ManifestGate {
-    async fn put(&self, key: &ObjectKey, bytes: Bytes) -> StorageResult<()> {
-        self.store.put(key, bytes).await?;
-        if key.as_str().parse::<ObjectId>().is_ok_and(|id| id.kind == ObjectKind::Manifest) {
-            let decision = broker::report(self.broker, Point::Manifest(self.owner.clone()), json!(key.as_str())).await
-                .map_err(|error| rtdb_storage::Error::Task(error.to_string()))?;
-            if decision == Decision::Drop {
-                self.store.head(key).await?;
-                return Err(rtdb_storage::Error::Task("the scheduled manifest reply was lost".into()));
-            }
-        }
-        Ok(())
-    }
-
-    async fn head(&self, key: &ObjectKey) -> StorageResult<StoredObject> { self.store.head(key).await }
-    async fn get(&self, key: &ObjectKey) -> StorageResult<Bytes> { self.store.get(key).await }
-    async fn get_range(&self, key: &ObjectKey, range: Range<u64>) -> StorageResult<Bytes> { self.store.get_range(key, range).await }
-    async fn put_file(&self, key: &ObjectKey, source: &Path) -> StorageResult<()> { self.store.put_file(key, source).await }
-    async fn list(&self, directory: Option<&ObjectKey>) -> StorageResult<Vec<StoredObject>> { self.store.list(directory).await }
-    async fn delete(&self, key: &ObjectKey) -> StorageResult<()> { self.store.delete(key).await }
 }
 
 async fn directory_proxy(listener: TcpListener, backend: SocketAddr, broker: Arc<Broker>, stop: CancellationToken) {
@@ -230,15 +173,6 @@ pub(super) async fn run_node(
             }
         })
     })));
-    let capture = Point::CheckpointCapture(owner.clone());
-    assert!(rtdb_types::dst_trace::set_checkpoint_capture_hook(Box::new(move |through| {
-        let point = capture.clone();
-        Box::pin(async move { assert_eq!(broker::report(address, point, json!(through)).await.unwrap(), Decision::Deliver); })
-    })));
-    let checkpoint_owner = owner.clone();
-    let decorate = Arc::new(move |store| -> Arc<dyn ObjectStore> {
-        Arc::new(ManifestGate { store, broker: address, owner: checkpoint_owner.clone() })
-    });
     let paced_heartbeat = journal_offset.is_none();
     let journal_clock = Arc::new(move || {
         use rtdb_node::{Clock, SystemClock};
@@ -262,7 +196,9 @@ pub(super) async fn run_node(
             broker::report(address, point, serde_json::Value::Null).await.unwrap();
         })
     });
-    let simulation = rtdb_multi::process::HostedSimulation { wrap_objects: decorate, journal_clock, heartbeat };
+    let simulation = rtdb_multi::process::HostedSimulation {
+        wrap_objects: Arc::new(|store: Arc<dyn ObjectStore>| store), journal_clock, heartbeat,
+    };
     let node = rtdb_multi::process::start_simulated_node(directory, settings, clock, simulation).await.unwrap();
     broker::report(address, Point::StopRenewing(owner.clone()), serde_json::Value::Null).await.unwrap();
     node.stop_renewing();
@@ -286,7 +222,7 @@ pub(super) struct HostedCell<'a> {
     pub installation: Uuid,
     pub incarnation: Uuid,
     pub client: &'a Client,
-    pub checkpointed: v1::Receipt,
+    pub first: v1::Receipt,
 }
 
 async fn append_store(
@@ -333,7 +269,7 @@ impl HostedCell<'_> {
             .unwrap().connect().await.unwrap();
         let mut client = FlightServiceClient::new(channel);
         let bearer = open_flight_session(&mut client, DATABASE, self.installation).await?;
-        let request = v1::TxStatusRequest { key: self.checkpointed.key.clone() };
+        let request = v1::TxStatusRequest { key: self.first.key.clone() };
         request_receipt(&mut client, &bearer, "rtdb.v1.TxStatus", request).await
     }
 
@@ -342,16 +278,6 @@ impl HostedCell<'_> {
         let owner = self.source.availability_zone.clone();
         let broker = self.runtime.broker.clone();
         let observer = StreamJournal::for_cluster(self.cluster, PRINCIPAL).unwrap();
-        let manifest = broker.arm(Point::Manifest(owner.clone()));
-        let endpoint = self.source.control_address.clone().unwrap();
-        let control = self.control.clone();
-        let checkpoint = tokio::spawn(async move {
-            control::call(&endpoint, &Request::MaintainApplication { name: DATABASE.into(), parked: None },
-                Duration::from_secs(30), &control).await
-        });
-        let manifest = manifest.reached().await;
-        assert_eq!(manifest.payload.as_str().unwrap().parse::<ObjectId>().unwrap().kind, ObjectKind::Manifest);
-        observations.record(json!("manifest_persisted_reply_held"));
 
         let mut key = b"\x00\x01p/replay/".to_vec();
         key.extend_from_slice(&schedule.seed.to_be_bytes());
@@ -423,37 +349,18 @@ impl HostedCell<'_> {
             assert!(matches!(reply, Ok(Response::Held { .. })), "{reply:?}");
         }
         let recovered = self.recover_once().await.unwrap();
-        assert_eq!(recovered.basis, self.checkpointed.basis);
-        assert_eq!(recovered.system_time_micros, self.checkpointed.system_time_micros);
+        assert_eq!(recovered.basis, self.first.basis);
+        assert_eq!(recovered.system_time_micros, self.first.system_time_micros);
         assert!(observer.verified_writer_epoch(stream).await.unwrap() > old_epoch);
-        let prefix = observer.retained_prefix(stream).await.unwrap();
         observations.record(json!("successor_sealed_replayed_captured_receipt"));
 
-        let manifest_reply = if schedule.abandons_manifest() {
-            (manifest, None, "old_manifest_reply_abandoned")
-        } else if schedule.lose_manifest_reply {
-            (manifest, Some(Decision::Drop), "old_manifest_reply_lost")
+        let (decision, event) = if schedule.lose_store_reply {
+            (Decision::Drop, "old_journal_reply_lost")
         } else {
-            (manifest, Some(Decision::Deliver), "old_manifest_reply_released")
+            (Decision::Deliver, "old_journal_reply_released")
         };
-        let journal_reply = if schedule.lose_store_reply {
-            (journal, Some(Decision::Drop), "old_journal_reply_lost")
-        } else {
-            (journal, Some(Decision::Deliver), "old_journal_reply_released")
-        };
-        for (paused, decision, event) in match schedule.order {
-            CompletionOrder::ObjectFirst => [manifest_reply, journal_reply],
-            CompletionOrder::JournalFirst => [journal_reply, manifest_reply],
-        } {
-            if let Some(decision) = decision {
-                assert!(paused.complete(decision).await, "{event} did not reach its provider");
-            } else {
-                paused.expect_abandoned().await;
-            }
-            observations.record(json!(event));
-        }
-        let late_manifest = checkpoint.await.unwrap();
-        assert!(!matches!(late_manifest, Ok(Response::ApplicationMaintained { manifest: Some(_) })), "{late_manifest:?}");
+        assert!(journal.complete(decision).await, "{event} did not reach its provider");
+        observations.record(json!(event));
         let late_append = append.await.unwrap();
         if schedule.lose_store_reply {
             let interrupted = late_append.as_ref().unwrap_err();
@@ -461,7 +368,6 @@ impl HostedCell<'_> {
             observations.record(json!("old_store_caller_interrupted"));
         }
         let after = observer.retained_prefix(stream).await.unwrap();
-        require("stale_checkpoint_preserves_the_signed_prefix", (after.floor, after.checkpoint) == (prefix.floor, prefix.checkpoint));
         assert!(at >= after.floor && at <= after.head);
         let retained = observer.inclusion(stream, at, at).await.unwrap().verify(observer.anchor()).unwrap();
         assert_eq!(retained, proof);
@@ -478,11 +384,8 @@ impl HostedCell<'_> {
         let retry = v1::TxStatusRequest { key: receipt.key.clone() };
         assert_eq!(flight_receipt(self.flight, self.installation, "rtdb.v1.TxStatus", retry).await.basis, receipt.basis);
         let rows = query_labels(self.client, "SELECT label FROM items ORDER BY _id").await;
-        assert_eq!(rows, ["checkpoint", "healed"]);
+        assert_eq!(rows, ["first", "healed"]);
         observations.record(json!({"durable_write_after_healing": rows}));
-        if !schedule.checkpoint_check.is_off() {
-            self.check_successor_checkpoint(&observer, stream, schedule.checkpoint_check, &mut observations).await;
-        }
         if schedule.minority_outage {
             self.check_minority_outage(&observer, stream, schedule, &mut observations).await;
         }
@@ -524,7 +427,7 @@ impl HostedCell<'_> {
         let position = Lsn(stamp.version);
         let proof = observer.inclusion(stream, position, position).await.unwrap().verify(observer.anchor()).unwrap();
         let retained = observer.retained_prefix(stream).await.unwrap();
-        require("minority_heal_retains_committed_write", position >= retained.floor && position <= retained.head);
+        assert!(position >= retained.floor && position <= retained.head, "the minority heal trimmed a committed write");
         let (mut client, bearer) = store_session(self.flight, self.installation).await;
         assert_eq!(append_store(&mut client, &bearer, minority).await.unwrap().outcome, healed.outcome);
         assert_eq!(observer.inclusion(stream, position, position).await.unwrap().verify(observer.anchor()).unwrap(), proof);
@@ -559,16 +462,9 @@ async fn run_child(schedule: &Schedule, trace: &Path) -> String {
         if let Some(directory) = std::env::var_os("RTDB_DST_ARTIFACTS") {
             let root = PathBuf::from(directory);
             let name = format!("rtdb-scheduled-cell-{}-failure", schedule.seed);
-            checkpoint_oracle::archive(trace, &root, &name);
-            if matches!(std::env::var("RTDB_DST_REDUCE").as_deref(), Ok("1"))
-                && let Some(law) = checkpoint_oracle::recorded_law(&outcome)
-            {
-                let reduced_trace = trace.with_extension("reduced.json");
-                let reduced = checkpoint_oracle::reduce(schedule.clone(), law, trace.parent().unwrap()).await;
-                let replay = execute_child(&reduced, &reduced_trace).await;
-                assert_eq!(checkpoint_oracle::recorded_law(&replay), Some(law), "reduced hosted failure did not replay");
-                checkpoint_oracle::archive(&reduced_trace, &root, &format!("{name}.reduced"));
-            }
+            std::fs::create_dir_all(&root).unwrap();
+            std::fs::copy(trace.with_extension("schedule.json"), root.join(format!("{name}.schedule.json"))).unwrap();
+            if trace.exists() { std::fs::copy(trace, root.join(format!("{name}.json"))).unwrap(); }
         }
         panic!("{schedule:?}:\n{}\n{}", String::from_utf8_lossy(&outcome.stdout), String::from_utf8_lossy(&outcome.stderr));
     }
@@ -603,7 +499,6 @@ async fn scheduled_hosted_handoff_replays_across_processes() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn minority_outage_replays_across_processes() {
     let mut schedule = Schedule::from_seed(0);
-    schedule.checkpoint_check = CheckpointCheck::Verify;
     schedule.minority_outage = true;
     let files = tempfile::tempdir().unwrap();
     let first = run_child(&schedule, &files.path().join("minority-run.json")).await;

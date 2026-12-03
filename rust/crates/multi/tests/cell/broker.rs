@@ -14,8 +14,6 @@ use tokio_util::sync::CancellationToken;
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(super) enum Point {
-    Manifest(String),
-    CheckpointCapture(String),
     StoreReply(String),
     StopRenewing(String),
     Heartbeat { owner: String, sequence: u64 },
@@ -153,13 +151,13 @@ async fn hosted_broker_waits_for_the_selected_reply_and_its_consumption() {
     let addr = listener.local_addr().unwrap();
     let stop = CancellationToken::new();
     let server = tokio::spawn(broker.clone().serve(listener, stop.clone()));
-    let selected = Point::Manifest("holder".into());
+    let selected = Point::StoreReply("holder".into());
     let ticket = broker.arm(selected.clone());
     let reporting = tokio::spawn(report(addr, selected, Value::from("durable")));
     let paused = ticket.reached().await;
     assert_eq!(paused.payload, Value::from("durable"));
     assert!(!reporting.is_finished());
-    let unselected = report(addr, Point::Manifest("other".into()), Value::Null).await.unwrap();
+    let unselected = report(addr, Point::StoreReply("other".into()), Value::Null).await.unwrap();
     assert_eq!(unselected, Decision::Deliver);
     assert!(paused.complete(Decision::Drop).await);
     assert_eq!(reporting.await.unwrap().unwrap(), Decision::Drop);

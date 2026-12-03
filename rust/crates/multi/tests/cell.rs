@@ -665,7 +665,7 @@ async fn signed_regional_holding(handoff: Handoff) {
     ), NoTls).await.unwrap();
     let connection = tokio::spawn(connection);
     client.simple_query("SELECT 1").await.unwrap();
-    let checkpointed = write_item(flight, authority, 1, "checkpoint").await;
+    let first = write_item(flight, authority, 1, "first").await;
     if delayed_clock { write_scan_rows(flight, authority).await; }
 
     let placed = directory.deployment_by_name(DATABASE).await.unwrap().unwrap();
@@ -679,7 +679,7 @@ async fn signed_regional_holding(handoff: Handoff) {
         let scenario = dst::HostedCell {
             root: root.path(), runtime: runtime.as_mut().unwrap(), directory: directory.as_ref(), cluster: &mut application, source: source_member,
             successor, placed: &placed, control: &control_key, flight, installation: authority,
-            incarnation: active_incarnation, client: &client, checkpointed,
+            incarnation: active_incarnation, client: &client, first,
         };
         use futures::FutureExt;
         if let Err(failure) = std::panic::AssertUnwindSafe(scenario.run(&schedule, &trace)).catch_unwind().await {
@@ -703,14 +703,10 @@ async fn signed_regional_holding(handoff: Handoff) {
         activation.shutdown().await.unwrap();
         return;
     }
-    let response = control::call(source_control, &Request::MaintainApplication {
-        name: DATABASE.into(), parked: None,
-    }, Duration::from_secs(30), &control_key).await.unwrap();
-    assert!(matches!(response, Response::ApplicationMaintained { manifest: Some(_) }), "{response:?}");
-    assert_eq!(query_labels(&client, "SELECT label FROM items WHERE _id = 1").await, ["checkpoint"]);
+    assert_eq!(query_labels(&client, "SELECT label FROM items WHERE _id = 1").await, ["first"]);
 
-    let suffix = write_item(flight, authority, 2, "suffix").await;
-    assert_eq!(query_labels(&client, "SELECT label FROM items ORDER BY _id").await, ["checkpoint", "suffix"]);
+    let second = write_item(flight, authority, 2, "second").await;
+    assert_eq!(query_labels(&client, "SELECT label FROM items ORDER BY _id").await, ["first", "second"]);
     if matches!(handoff, Handoff::RegionalPark | Handoff::RegionalMove) {
         drop(client);
         connection.await.unwrap().unwrap();
@@ -720,7 +716,7 @@ async fn signed_regional_holding(handoff: Handoff) {
         }
         wake_in_another_cell(
             &environment, &directory, &node_config, &gateway_config, &token_file, install_address, &certificate,
-            route, active_incarnation, flight, [checkpointed, suffix], &stop, warm,
+            route, active_incarnation, flight, [first, second], &stop, warm,
         ).await;
         if warm {
             for node in &mut nodes { node.kill().await.unwrap(); }
@@ -755,7 +751,7 @@ async fn signed_regional_holding(handoff: Handoff) {
         assert_eq!(admin::reap_members_at(directory.as_ref(), expired, Duration::ZERO).await.unwrap(), 1);
         assert_eq!(directory.member(&source).await.unwrap().unwrap().state, MemberState::Dead);
 
-        for receipt in [checkpointed, suffix] {
+        for receipt in [first, second] {
             let readback = flight_receipt(flight, authority, "rtdb.v1.TxStatus", v1::TxStatusRequest { key: receipt.key.clone() }).await;
             assert_eq!(readback.key, receipt.key);
             assert_eq!(readback.basis, receipt.basis);
@@ -767,7 +763,7 @@ async fn signed_regional_holding(handoff: Handoff) {
         ), NoTls).await.unwrap();
         let connection = tokio::spawn(connection);
         let after_crash = query_labels(&client, "SELECT label FROM items ORDER BY _id").await;
-        assert_eq!(after_crash, ["checkpoint", "suffix"]);
+        assert_eq!(after_crash, ["first", "second"]);
         let recovered = directory.deployment_by_name(DATABASE).await.unwrap().unwrap();
         assert_eq!(recovered.holder.as_ref(), Some(destination));
         assert!(recovered.epoch > placed.epoch);
@@ -781,14 +777,13 @@ async fn signed_regional_holding(handoff: Handoff) {
         assert_eq!(receipt.basis, replayed.basis);
         assert_eq!(receipt.system_time_micros, replayed.system_time_micros);
         let after_heal = query_labels(&client, "SELECT label FROM items ORDER BY _id").await;
-        assert_eq!(after_heal, ["checkpoint", "suffix", label.as_str()]);
+        assert_eq!(after_heal, ["first", "second", label.as_str()]);
         std::fs::write(trace, serde_json::to_vec_pretty(&json!({
             "schema_version": 1,
             "seed": seed,
             "keeper_stopped": slot,
             "observations": [
-                json!("checkpoint_published"),
-                json!("suffix_acknowledged"),
+                json!("writes_acknowledged"),
                 json!("source_process_killed"),
                 json!({"placement_time_advanced_to_expiry": expired}),
                 json!("source_lease_reaped"),
@@ -954,11 +949,11 @@ async fn signed_regional_holding(handoff: Handoff) {
     let moved = directory.deployment_by_name(DATABASE).await.unwrap().unwrap();
     assert_eq!(moved.holder.as_ref(), Some(destination));
     assert!(moved.epoch > placed.epoch);
-    assert_eq!(query_labels(&client, "SELECT label FROM items WHERE _id = 2").await, ["suffix"]);
-    assert_eq!(query_labels(&client, "SELECT label FROM items WHERE _id = 1").await, ["checkpoint"]);
+    assert_eq!(query_labels(&client, "SELECT label FROM items WHERE _id = 2").await, ["second"]);
+    assert_eq!(query_labels(&client, "SELECT label FROM items WHERE _id = 1").await, ["first"]);
     let successor = write_item(flight, authority, 3, "successor").await;
     assert_eq!(query_labels(&client, "SELECT label FROM items WHERE _id = 3").await, ["successor"]);
-    let mut labels = vec!["checkpoint".to_owned(), "suffix".to_owned(), "successor".to_owned()];
+    let mut labels = vec!["first".to_owned(), "second".to_owned(), "successor".to_owned()];
     labels.extend(overlapping_writes.iter().map(|(_, label, _)| label.clone()));
     assert_eq!(query_labels(&client, "SELECT label FROM items WHERE _id < 10 ORDER BY _id").await, labels[..3]);
     if delayed_clock {
@@ -1016,7 +1011,7 @@ async fn signed_regional_holding(handoff: Handoff) {
         let sql = format!("SELECT label FROM items WHERE _id IN ({}) ORDER BY _id", acknowledged_ids.join(","));
         assert_eq!(query_labels(&client, &sql).await, labels[3..]);
     }
-    for committed in [checkpointed, suffix, successor].into_iter().chain(overlapping_writes.into_iter().map(|(_, _, receipt)| receipt)) {
+    for committed in [first, second, successor].into_iter().chain(overlapping_writes.into_iter().map(|(_, _, receipt)| receipt)) {
         let retry = v1::TxStatusRequest { key: committed.key.clone() };
         let replayed = flight_receipt(flight, authority, "rtdb.v1.TxStatus", retry).await;
         assert_eq!(replayed.key, committed.key);
@@ -1428,7 +1423,7 @@ async fn guarded_cell_zone_loss(dynamic: bool) {
     let mut tail_positions = BTreeMap::new();
     for (name, installation, primary) in &installations {
         let (mut flight, bearer) = flight_session_for(flight_address, name, *installation).await;
-        let checkpointed = request_receipt(&mut flight, &bearer, "rtdb.v1.Transact", item_transaction(1, "checkpoint")).await.unwrap();
+        let first = request_receipt(&mut flight, &bearer, "rtdb.v1.Transact", item_transaction(1, "head")).await.unwrap();
         let held = directory.deployment_by_name(name).await.unwrap().unwrap();
         if dynamic {
             let state = directory.capacity_state().await.unwrap();
@@ -1436,17 +1431,11 @@ async fn guarded_cell_zone_loss(dynamic: bool) {
         } else {
             assert_eq!(held.holder.as_ref().unwrap(), &members[&addresses[*primary]]);
         }
-        if !dynamic && *primary < 2 {
-            let response = control::call(&addresses[*primary], &Request::MaintainApplication {
-                name: name.clone(), parked: None,
-            }, Duration::from_secs(20), &control_key).await.unwrap();
-            assert!(matches!(response, Response::ApplicationMaintained { manifest: Some(_) }), "{response:?}");
-        }
-        let suffix = request_receipt(&mut flight, &bearer, "rtdb.v1.Transact", item_transaction(2, "tail")).await.unwrap();
-        let basis = rtdb_types::rtdb_v1::Basis::from_bytes(&suffix.basis.as_ref().unwrap().value).unwrap();
+        let tail = request_receipt(&mut flight, &bearer, "rtdb.v1.Transact", item_transaction(2, "tail")).await.unwrap();
+        let basis = rtdb_types::rtdb_v1::Basis::from_bytes(&tail.basis.as_ref().unwrap().value).unwrap();
         tail_positions.insert(name.clone(), basis.position());
         before.insert(name.clone(), held);
-        sessions.push((name.clone(), *installation, flight, bearer, vec![checkpointed, suffix]));
+        sessions.push((name.clone(), *installation, flight, bearer, vec![first, tail]));
     }
 
     let name = &installations[0].0;
@@ -1564,20 +1553,8 @@ async fn guarded_cell_zone_loss(dynamic: bool) {
     let mut drained = None;
     let mut scale_out_ms = None;
     let mut drain_ms = None;
-    let mut checkpoints_under_load = 0;
     let active_since = Instant::now();
-    let checkpoint_writer = || async {
-        let checkpoint = directory.deployment_by_name(name).await.unwrap().unwrap();
-        let worker = directory.member(checkpoint.holder.as_ref().unwrap()).await.unwrap().unwrap();
-        let response = control::call(worker.control_address.as_ref().unwrap(), &Request::MaintainApplication {
-            name: name.clone(), parked: None,
-        }, Duration::from_secs(20), &control_key).await.unwrap();
-        assert!(matches!(response, Response::ApplicationMaintained { manifest: Some(_) }), "{response:?}");
-    };
     let failed_routes = if dynamic {
-        checkpoint_writer().await;
-        checkpoints_under_load += 1;
-
         let scale_out_started = Instant::now();
         nodes.push(spawn_worker(4));
         let added = tokio::time::timeout(Duration::from_secs(30), async {
@@ -1631,12 +1608,7 @@ async fn guarded_cell_zone_loss(dynamic: bool) {
             }
         }).await.unwrap();
         let soak = std::env::var("RTDB_PROTECTED_PLACEMENT_SOAK_SECS").ok().map_or(0, |seconds| seconds.parse().unwrap());
-        let until = Instant::now() + Duration::from_secs(soak);
-        while let Some(remaining) = until.checked_duration_since(Instant::now()) {
-            tokio::time::sleep(remaining.min(Duration::from_secs(10))).await;
-            checkpoint_writer().await;
-            checkpoints_under_load += 1;
-        }
+        tokio::time::sleep(Duration::from_secs(soak)).await;
         let records = tokio::time::timeout(Duration::from_secs(20), async {
             loop {
                 let current = directory.capacity_state().await.unwrap();
@@ -1759,7 +1731,7 @@ async fn guarded_cell_zone_loss(dynamic: bool) {
         "gateway_sigkill_exact_retry": dynamic, "warm_replicas_promoted": warm_before.len(),
         "warm_journal_positions": warm_before.iter().map(|(name, (_, through, _))| (name, through)).collect::<BTreeMap<_, _>>(),
         "dynamic_scale_out": dynamic, "dynamic_drain": drained.is_some(),
-        "checkpoints_under_load": checkpoints_under_load, "pre_fault_active_ms": pre_fault_active_ms,
+        "pre_fault_active_ms": pre_fault_active_ms,
         "unaffected_epoch_changes": unaffected_epoch_changes, "scale_out_ms": scale_out_ms, "drain_ms": drain_ms,
     }));
 

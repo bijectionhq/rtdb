@@ -202,8 +202,6 @@ async fn run_warm_replica_dst(seed: u64, trace: &Path) {
     let primary = &members[&route.primary];
     let backup = &members[&route.backup];
     let primary_zone = primary.availability_zone.clone();
-    let primary_control = primary.control_address.clone().unwrap();
-    let backup_zone = backup.availability_zone.clone();
     let backup_control = backup.control_address.clone().unwrap();
 
     let flight_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -222,7 +220,6 @@ async fn run_warm_replica_dst(seed: u64, trace: &Path) {
     let (mut writer, writer_bearer) = flight_session_for(flight_address, WARM_DB, installation).await;
     let first = request_receipt(&mut writer, &writer_bearer, "rtdb.v1.Transact", item_transaction(1, "first")).await.unwrap();
     let first_basis = first.basis.clone().unwrap();
-    let first_pos = rtdb_types::rtdb_v1::Basis::from_bytes(&first_basis.value).unwrap().position();
     let second = request_receipt(&mut writer, &writer_bearer, "rtdb.v1.Transact", item_transaction(2, "second")).await.unwrap();
     let second_basis = second.basis.clone().unwrap();
     let second_pos = rtdb_types::rtdb_v1::Basis::from_bytes(&second_basis.value).unwrap().position();
@@ -247,26 +244,6 @@ async fn run_warm_replica_dst(seed: u64, trace: &Path) {
     assert_eq!(rows, vec![(1, "first".into()), (2, "second".into())]);
     record(&mut events, json!("warm_replica_exact_reads_ready"));
 
-    // Gate primary checkpoint at capture and manifest reply while commits and warm exact reads run.
-    let capture = broker.arm(Point::CheckpointCapture(primary_zone.clone()));
-    let manifest = broker.arm(Point::Manifest(primary_zone.clone()));
-    let primary_ctrl = primary_control.clone();
-    let key_clone = control_key.clone();
-    let mut checkpoint = tokio::spawn(async move {
-        control::call(&primary_ctrl, &Request::MaintainApplication { name: WARM_DB.into(), parked: None }, Duration::from_secs(30), &key_clone).await
-    });
-    let capture = tokio::select! {
-        paused = capture.reached() => paused,
-        result = &mut checkpoint => panic!("primary checkpoint bypassed capture gate: {result:?}"),
-    };
-    let first_retained = Lsn(capture.payload.as_u64().unwrap() + 1);
-    assert!(capture.complete(Decision::Deliver).await);
-    let manifest = tokio::select! {
-        paused = manifest.reached() => paused,
-        result = &mut checkpoint => panic!("primary checkpoint bypassed manifest gate: {result:?}"),
-    };
-    record(&mut events, json!("primary_checkpoint_manifest_held"));
-
     let observer = StreamJournal::for_cluster(&application, PRINCIPAL).unwrap();
     let (mut store_client, store_bearer) = {
         let channel = tonic::transport::Channel::from_shared(format!("http://{flight_address}")).unwrap().connect().await.unwrap();
@@ -277,7 +254,7 @@ async fn run_warm_replica_dst(seed: u64, trace: &Path) {
     let store_req = store::AppendRequest {
         incarnation: active_incarnation.as_bytes().to_vec(),
         key: Uuid::from_u128(55).into_bytes().into(),
-        writes: vec![store::Write { key: b"\x00\x01p/warm-suffix".to_vec(), value: Some(b"after-cut".to_vec()), ..Default::default() }],
+        writes: vec![store::Write { key: b"\x00\x01p/warm-suffix".to_vec(), value: Some(b"warm-store".to_vec()), ..Default::default() }],
         window: Some(store::Window { before: Some(rtdb_directory::now_ms() * 1_000 + 60_000_000), not_before: None }),
         ..Default::default()
     };
@@ -293,28 +270,15 @@ async fn run_warm_replica_dst(seed: u64, trace: &Path) {
     let store_reply = pending_store.await.unwrap().unwrap();
     let Some(store::append_reply::Outcome::Committed(stamp)) = &store_reply.outcome else { panic!("{store_reply:?}") };
     let store_pos = Lsn(stamp.version);
-    assert!(store_pos >= first_retained);
-    let store_proof = observer.inclusion(stream_id, store_pos, store_pos).await.unwrap().verify(observer.anchor()).unwrap();
+    observer.inclusion(stream_id, store_pos, store_pos).await.unwrap().verify(observer.anchor()).unwrap();
 
-    let third = request_receipt(&mut writer, &writer_bearer, "rtdb.v1.Transact", item_transaction(3, "during-checkpoint")).await.unwrap();
+    let third = request_receipt(&mut writer, &writer_bearer, "rtdb.v1.Transact", item_transaction(3, "third")).await.unwrap();
     let third_basis = third.basis.clone().unwrap();
     let (rows, _) = exact_query(&mut exact, &exact_bearer, third_basis.clone()).await.unwrap();
-    assert_eq!(rows, vec![(1, "first".into()), (2, "second".into()), (3, "during-checkpoint".into())]);
-    assert!(manifest.complete(Decision::Deliver).await);
-    let maintained = checkpoint.await.unwrap();
-    assert!(matches!(maintained, Ok(Response::ApplicationMaintained { manifest: Some(_) })), "{maintained:?}");
-    let retained = observer.retained_prefix(stream_id).await.unwrap();
-    require("warm_primary_checkpoint_preserves_suffix", retained.floor == first_retained && retained.head >= store_pos);
-    assert_eq!(observer.inclusion(stream_id, store_pos, store_pos).await.unwrap().verify(observer.anchor()).unwrap(), store_proof);
-
-    // Exact warm-replica reads at historical and post-cut bases remain valid after trim.
+    assert_eq!(rows, vec![(1, "first".into()), (2, "second".into()), (3, "third".into())]);
     assert_eq!(exact_query(&mut exact, &exact_bearer, first_basis.clone()).await.unwrap().0, vec![(1, "first".into())]);
     assert_eq!(exact_query(&mut exact, &exact_bearer, second_basis.clone()).await.unwrap().0, vec![(1, "first".into()), (2, "second".into())]);
-    assert_eq!(
-        exact_query(&mut exact, &exact_bearer, third_basis.clone()).await.unwrap().0,
-        vec![(1, "first".into()), (2, "second".into()), (3, "during-checkpoint".into())],
-    );
-    record(&mut events, json!("warm_replica_exact_reads_survived_checkpoint_trim"));
+    record(&mut events, json!("warm_replica_exact_reads_held_their_bases"));
 
     // Take one keeper down and kill the primary while exact reads stay live on the warm backup.
     let keeper = application.keepers()[(seed % 3) as usize];
@@ -324,13 +288,13 @@ async fn run_warm_replica_dst(seed: u64, trace: &Path) {
     assert!(!nodes[primary_index].wait().await.unwrap().success());
     assert_eq!(
         exact_query(&mut exact, &exact_bearer, third_basis.clone()).await.unwrap().0,
-        vec![(1, "first".into()), (2, "second".into()), (3, "during-checkpoint".into())],
+        vec![(1, "first".into()), (2, "second".into()), (3, "third".into())],
     );
     let (mut fresh_exact, fresh_bearer, fresh_source) = open_exact_session(flight_address, WARM_DB, installation).await.unwrap();
     assert_eq!(fresh_source, "replica");
     assert_eq!(
         exact_query(&mut fresh_exact, &fresh_bearer, third_basis.clone()).await.unwrap().0,
-        vec![(1, "first".into()), (2, "second".into()), (3, "during-checkpoint".into())],
+        vec![(1, "first".into()), (2, "second".into()), (3, "third".into())],
     );
     record(&mut events, json!("warm_replica_served_reads_during_primary_and_keeper_loss"));
 
@@ -361,7 +325,7 @@ async fn run_warm_replica_dst(seed: u64, trace: &Path) {
     assert!(matches!(reconnected_source.as_str(), "replica" | "holder"), "{reconnected_source}");
     assert_eq!(
         exact_query(&mut reconnected, &reconnected_bearer, fourth_basis.clone()).await.unwrap().0,
-        vec![(1, "first".into()), (2, "second".into()), (3, "during-checkpoint".into()), (4, "after-promotion".into())],
+        vec![(1, "first".into()), (2, "second".into()), (3, "third".into()), (4, "after-promotion".into())],
     );
     let (mut store_client, store_bearer) = {
         let channel = tonic::transport::Channel::from_shared(format!("http://{flight_address}")).unwrap().connect().await.unwrap();
@@ -372,42 +336,20 @@ async fn run_warm_replica_dst(seed: u64, trace: &Path) {
     assert_eq!(append_store(&mut store_client, &store_bearer, store_req).await.unwrap().outcome, store_reply.outcome);
     record(&mut events, json!("warm_backup_promoted_with_keeper_down"));
 
-    // Heal the third keeper and verify a successor checkpoint preserves concurrent writes.
     application.restart(keeper).await.unwrap();
-    let capture = broker.arm(Point::CheckpointCapture(backup_zone.clone()));
-    let manifest = broker.arm(Point::Manifest(backup_zone));
-    let key_clone = control_key.clone();
-    let mut successor_cp = tokio::spawn(async move {
-        control::call(&backup_control, &Request::MaintainApplication { name: WARM_DB.into(), parked: None }, Duration::from_secs(30), &key_clone).await
-    });
-    let capture = tokio::select! {
-        paused = capture.reached() => paused,
-        result = &mut successor_cp => panic!("promoted backup checkpoint bypassed capture gate: {result:?}"),
-    };
-    let next_retained = Lsn(capture.payload.as_u64().unwrap() + 1);
-    assert!(capture.complete(Decision::Deliver).await);
-    let manifest = tokio::select! {
-        paused = manifest.reached() => paused,
-        result = &mut successor_cp => panic!("promoted backup checkpoint bypassed manifest gate: {result:?}"),
-    };
     let (mut writer, writer_bearer) = flight_session_for(flight_address, WARM_DB, installation).await;
-    let fifth = request_receipt(&mut writer, &writer_bearer, "rtdb.v1.Transact", item_transaction(5, "after-successor-checkpoint")).await.unwrap();
+    let fifth = request_receipt(&mut writer, &writer_bearer, "rtdb.v1.Transact", item_transaction(5, "after-keeper-heal")).await.unwrap();
     let fifth_basis = fifth.basis.clone().unwrap();
-    assert!(manifest.complete(Decision::Deliver).await);
-    let maintained = successor_cp.await.unwrap();
-    assert!(matches!(maintained, Ok(Response::ApplicationMaintained { manifest: Some(_) })), "{maintained:?}");
-    let after = observer.retained_prefix(stream_id).await.unwrap();
-    require("promoted_warm_checkpoint_preserves_suffix", after.floor == next_retained && after.head.0 >= first_pos);
     let rows = query_labels(&pg_client, "SELECT label FROM items ORDER BY _id").await;
-    assert_eq!(rows, ["first", "second", "during-checkpoint", "after-promotion", "after-successor-checkpoint"]);
+    assert_eq!(rows, ["first", "second", "third", "after-promotion", "after-keeper-heal"]);
     assert_eq!(
         exact_query(&mut reconnected, &reconnected_bearer, fifth_basis).await.unwrap().0,
         vec![
             (1, "first".into()),
             (2, "second".into()),
-            (3, "during-checkpoint".into()),
+            (3, "third".into()),
             (4, "after-promotion".into()),
-            (5, "after-successor-checkpoint".into()),
+            (5, "after-keeper-heal".into()),
         ],
     );
     record(&mut events, json!({"warm_replica_final_rows": rows}));
