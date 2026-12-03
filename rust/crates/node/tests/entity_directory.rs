@@ -23,7 +23,7 @@ use rtdb_query::{
 };
 use rtdb_storage::ObjectKey;
 use rtdb_tx::{TransactionAuthorization, TxOp};
-use rtdb_types::{Anomaly, BlockIndex, EventOp, Result, TableRef, TimeUnit, Timestamp, Value};
+use rtdb_types::{kernel::Pos, Anomaly, EventOp, Result, TableRef, TimeUnit, Timestamp, Value};
 use tokio_util::sync::CancellationToken;
 
 struct Authority;
@@ -167,7 +167,7 @@ async fn sealed_directory_points_survive_missing_history_relocation_and_erase() 
         .clone();
     assert_eq!(original.source_rows(), 2);
     let entry = before.table_entry(&table).unwrap();
-    let first_trie = TrieKey::l0(BlockIndex(original.through_block())).unwrap();
+    let first_trie = TrieKey::l0(Pos(original.through_block() as u64)).unwrap();
     let artefacts = before.trie_catalog().trie(&table, &first_trie).unwrap();
     let history = artefacts
         .artefact(

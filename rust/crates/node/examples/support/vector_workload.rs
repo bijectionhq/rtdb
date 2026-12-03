@@ -11,7 +11,7 @@ use rtdb_plan::{CatalogLookups, PreparedStatement, RecordingCatalog, Relation, R
 use rtdb_query::{PreparedQuery, QueryContext};
 use rtdb_storage::cache::BufferPool;
 use rtdb_tx::{ArrowDocuments, EntityIds, TxOp};
-use rtdb_types::{BlockIndex, EntityId, EventOp, Iid, TableRef, Timestamp};
+use rtdb_types::{kernel::Pos, EntityId, EventOp, Iid, TableRef, Timestamp};
 use serde_json::{Value as Json, json};
 
 use super::{Identity, TickClock, bench_options, bench_services, commit, flush, sql};
@@ -150,21 +150,21 @@ impl SearchPlans {
 
 struct Coverage {
     rows: usize,
-    flushed: BlockIndex,
+    flushed: Option<Pos>,
     system_at: Timestamp,
 }
 
 impl Coverage {
     fn capture(context: &QueryContext, table: &TableRef, rows: usize) -> Self {
         let partition = &context.catalog.database("xtdb").unwrap().partitions[0];
-        Self { rows, flushed: partition.trie_catalog().l0_max_block_index(table), system_at: partition.tx_basis().unwrap().system_time }
+        Self { rows, flushed: partition.trie_catalog().l0_max_through(table), system_at: partition.tx_basis().unwrap().system_time }
     }
 
     fn tail(&self, context: &QueryContext, table: &TableRef, valid: Timestamp) -> Option<BTreeSet<Iid>> {
         let [partition] = context.catalog.database("xtdb").ok()?.partitions.as_slice() else { return None };
         let system = partition.system_time_cap()?;
         if valid != VALID_AT || system < self.system_at || partition.has_overlays() ||
-            partition.trie_catalog().l0_max_block_index(table) != self.flushed {
+            partition.trie_catalog().l0_max_through(table) != self.flushed {
             return None;
         }
         let mut ids = BTreeSet::new();

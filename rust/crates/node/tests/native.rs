@@ -1695,22 +1695,6 @@ async fn typed_table_declarations_survive_a_block_without_application_rows() {
 }
 
 #[tokio::test]
-async fn flush_all_observes_successive_durable_blocks_before_returning() {
-    let (node, driver) = running(options(), services()).await;
-    let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
-    for (id, expected) in [(1, "00"), (2, "01")] {
-        session.state_mut().execute_operation(put(&node, id, id * 10)).await.unwrap();
-        node.flush_all(Duration::from_secs(10)).await.unwrap();
-        let blocks = rows(session.query_sql(
-            "SELECT block_idx FROM xt.table_block_files WHERE table_name = 'public/docs' AND block_idx = ?",
-            vec![Value::Utf8(expected.into())],
-        ).await.unwrap()).await;
-        assert_eq!(blocks, vec![vec![Value::Utf8(expected.into())]]);
-    }
-    stop(&node, driver).await;
-}
-
-#[tokio::test]
 async fn shared_show_controls_pin_snapshot_reads_and_keep_generic_show_unresolved() {
     use rtdb_types::{LogicalType, ScalarType};
 
@@ -2491,65 +2475,6 @@ struct UnopenedStartupSourceFactory;
 impl ExternalSourceFactory for UnopenedStartupSourceFactory {
     fn validate(&self, _: &prost_types::Any) -> Result<()> { Ok(()) }
     async fn open(&self, _: &prost_types::Any, _: &str, _: Arc<rtdb_storage::IoRegion>) -> Result<Box<dyn ExternalSource>> { panic!("source opened before persisted log validation"); }
-}
-
-struct RecoveryCatalogStorage {
-    bytes: Vec<u8>,
-    opened: tokio::sync::mpsc::UnboundedSender<Arc<rtdb_storage::IoRegion>>,
-}
-#[async_trait]
-impl RemoteStorageFactory for RecoveryCatalogStorage {
-    async fn open(&self, _: &prost_types::Any, _: &rtdb_storage::ObjectKey, io: Arc<rtdb_storage::IoRegion>) -> Result<Arc<dyn rtdb_storage::ObjectStore>> {
-        use rtdb_storage::ObjectStore;
-        let store = Arc::new(rtdb_storage::MemoryStore::default());
-        store.put(&rtdb_storage::ObjectKey::new(rtdb_format::keys::block_key(rtdb_types::BlockIndex(0))?)?, self.bytes.clone().into()).await?;
-        self.opened.send(io).unwrap();
-        Ok(store)
-    }
-}
-struct RecoveryLogFactory(Arc<std::sync::atomic::AtomicUsize>);
-#[async_trait]
-impl LogFactory for RecoveryLogFactory {
-    async fn open(&self, _: &prost_types::Any, _: LogAccess, _: CancellationToken) -> Result<OpenedLogs> {
-        self.0.fetch_add(1, Ordering::SeqCst);
-        Err(Anomaly::fault("test/recovery-log-open", "Observed log opening"))
-    }
-}
-
-#[tokio::test]
-async fn persisted_catalog_recovery_precedes_log_opening_and_failed_open_drains_its_region() {
-    use rtdb_format::{block::proto::Block, catalog::{BlockCatalog, TableEntry}};
-    let missing_table = BlockCatalog::from_proto(Block {
-        latest_processed_msg_id: Some(-1), boundary_replica_msg_id: Some(-1), term_id: Some(0),
-        block_index: Some(0), tables: vec![TableEntry::new(16_384, TableRef::new("public", "docs")).unwrap().to_proto()], ..Default::default()
-    }).unwrap().encode();
-    let empty_catalog = BlockCatalog::from_proto(Block { latest_processed_msg_id: Some(-1), boundary_replica_msg_id: Some(-1), term_id: Some(0), block_index: Some(0), ..Default::default() }).unwrap().encode();
-    for (bytes, expected, calls) in [(vec![0xff], "rtdb.format/invalid-catalog", 0), (missing_table, "rtdb.storage/missing-object", 0), (empty_catalog, "test/recovery-log-open", 1)] {
-        let cache_directory = tempfile::tempdir().unwrap();
-        let cache = rtdb_storage::disk_cache::DiskCache::open(cache_directory.path(), 1024 * 1024, rtdb_columnar::MemoryBudget::new(4 * 1024 * 1024)).unwrap();
-        let (opened, mut regions) = tokio::sync::mpsc::unbounded_channel();
-        let log_calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        let resources = NativeResources::default().with_disk_cache(cache)
-            .register_storage("test.RecoveryCatalog", Arc::new(RecoveryCatalogStorage { bytes, opened })).unwrap()
-            .register_log("test.RecoveryLog", Arc::new(RecoveryLogFactory(Arc::clone(&log_calls)))).unwrap();
-        let configuration = DatabaseConfig {
-            log: Some(database_config::Log::OtherLog(prost_types::Any { type_url: "proto.xtdb.com/test.RecoveryLog".into(), value: Vec::new() })),
-            storage: Some(database_config::Storage::RemoteStorage(rtdb_format::database::proto::RemoteStorage {
-                object_store: Some(prost_types::Any { type_url: "proto.xtdb.com/test.RecoveryCatalog".into(), value: Vec::new() }), epoch: None,
-            })), ..Default::default()
-        };
-        let mut settings = options();
-        settings.membership = Membership::Durable { primary: configuration, skipped: BTreeSet::new() };
-        let runtime = NodeServices { resources: Arc::new(resources), ..services() };
-        let error = match Node::open(settings, runtime).await {
-            Err(error) => error,
-            Ok((_, driver)) => { driver.close_without_run().await.unwrap(); panic!("invalid recovery fixture opened"); }
-        };
-        assert_eq!(error.code, expected);
-        assert_eq!(log_calls.load(Ordering::SeqCst), calls);
-        let region = regions.recv().await.unwrap();
-        assert!(matches!(region.run_blocking(|| Ok(())).await, Err(rtdb_storage::Error::Closed(_))));
-    }
 }
 
 #[tokio::test]
@@ -5113,7 +5038,7 @@ async fn ordered_index_limits_distinct_visible_keys_in_both_directions() {
     let table = TableRef::new("public", "orders");
     let snapshot = database.snapshot();
     let entry = snapshot.table_entry(&table).unwrap();
-    let trie = rtdb_format::keys::TrieKey::l0(snapshot.trie_catalog().l0_max_block_index(&table)).unwrap();
+    let trie = rtdb_format::keys::TrieKey::l0(snapshot.trie_catalog().l0_max_through(&table).unwrap()).unwrap();
     let primary = rtdb_storage::ObjectKey::new(entry.slug.data_key(&trie)).unwrap();
     database.object_store().delete(&primary).await.unwrap();
     database.storage().invalidate(&primary).await.unwrap();
@@ -5165,7 +5090,7 @@ async fn ordered_distinct_compound_prefix_pages_without_table_payloads() {
     let table = TableRef::new("public", "orders");
     let snapshot = database.snapshot();
     let entry = snapshot.table_entry(&table).unwrap();
-    let trie = rtdb_format::keys::TrieKey::l0(snapshot.trie_catalog().l0_max_block_index(&table)).unwrap();
+    let trie = rtdb_format::keys::TrieKey::l0(snapshot.trie_catalog().l0_max_through(&table).unwrap()).unwrap();
     let primary = rtdb_storage::ObjectKey::new(entry.slug.data_key(&trie)).unwrap();
     database.object_store().delete(&primary).await.unwrap();
     database.storage().invalidate(&primary).await.unwrap();
@@ -5496,7 +5421,7 @@ async fn ordered_index_rebuilds_missing_l0_from_a_reopened_journal_without_resur
     let table = TableRef::new("public", "orders");
     let old_l0 = {
         let snapshot = database.snapshot();
-        let trie = TrieKey::l0(snapshot.trie_catalog().l0_max_block_index(&table)).unwrap();
+        let trie = TrieKey::l0(snapshot.trie_catalog().l0_max_through(&table).unwrap()).unwrap();
         ObjectKey::new(snapshot.table_entry(&table).unwrap().slug.data_key(&trie)).unwrap()
     };
     let erase = ["INSERT INTO orders RECORDS {_id: 1, customer: 'removed-in-revision'}",
@@ -5566,13 +5491,13 @@ async fn ordered_coverage_uses_only_adopted_l0_files() {
     let snapshot = database.snapshot();
     let table = TableRef::new("public", "orders");
     let entry = snapshot.table_entry(&table).unwrap();
-    let trie = rtdb_format::keys::TrieKey::l0(snapshot.trie_catalog().l0_max_block_index(&table)).unwrap();
+    let trie = rtdb_format::keys::TrieKey::l0(snapshot.trie_catalog().l0_max_through(&table).unwrap()).unwrap();
     let canonical = entry.slug.data_key(&trie);
     let canonical = rtdb_storage::ObjectKey::new(canonical).unwrap();
     index_sql(&mut session, "INSERT INTO unrelated RECORDS {_id: 1}").await;
     index_flush(&node, &database).await;
-    let gap = database.snapshot().trie_catalog().l0_max_block_index(&TableRef::new("public", "unrelated"));
-    assert!(gap > trie.block_index());
+    let gap = database.snapshot().trie_catalog().l0_max_through(&TableRef::new("public", "unrelated")).unwrap();
+    assert!(gap > trie.through());
     let unadopted = rtdb_format::keys::TrieKey::l0(gap).unwrap();
     let copy = rtdb_storage::ObjectKey::new(entry.slug.data_key(&unadopted)).unwrap();
     let store = database.object_store();

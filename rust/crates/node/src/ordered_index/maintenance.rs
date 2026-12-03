@@ -15,7 +15,7 @@ use rtdb_maintenance::{
     input::read_page,
 };
 use rtdb_storage::{HeldView, IoRegion, ObjectKey, ObjectStore, ReadReservation, cache::BufferPool};
-use rtdb_types::{Anomaly, AnomalyCategory, BlockIndex, EventHeader, Iid, PhysicalObjectVersion, Result, TableRef, Timestamp, WorldShadow};
+use rtdb_types::{kernel::Pos, Anomaly, AnomalyCategory, EventHeader, Iid, PhysicalObjectVersion, Result, TableRef, Timestamp, WorldShadow};
 use rtdb_types::AnomalyKind;
 use tokio_util::sync::CancellationToken;
 
@@ -582,7 +582,7 @@ async fn read_flushed_root(
     };
     let file_count = snapshot
         .trie_catalog()
-        .l0_source(&definition.table, BlockIndex(after), BlockIndex(through))
+        .l0_source(&definition.table, position(after), position(through))
         .take(MAX_TAIL_FILES + 1)
         .count();
     if file_count > MAX_TAIL_FILES {
@@ -616,8 +616,11 @@ fn incomplete_source() -> Anomaly {
 }
 
 pub(super) fn source_frontier(snapshot: &Snapshot, table: &TableRef) -> i64 {
-    snapshot.trie_catalog().l0_max_block_index(table).0
+    snapshot.trie_catalog().l0_max_through(table).map_or(-1, |through| through.0 as i64)
 }
+
+/// The position a checkpoint's frontier names; `-1`, before every source, is `Pos(0)`.
+fn position(frontier: i64) -> Pos { Pos(u64::try_from(frontier).unwrap_or(0)) }
 
 struct SourceFile {
     block: i64,
@@ -664,10 +667,10 @@ fn source_files(
         .ok_or_else(|| format_error("An index source table has no recorded storage identity"))?;
     let files = snapshot
         .trie_catalog()
-        .l0_source(table, BlockIndex(after), BlockIndex(through))
+        .l0_source(table, position(after), position(through))
         .map(|trie| {
             Ok(SourceFile {
-                block: trie.key.block_index().0,
+                block: trie.key.through().0 as i64,
                 object: trie.data_key(&storage.slug)?,
                 size: usize::try_from(trie.data_file_size).map_err(format_error)?,
                 rows: trie.metadata.as_ref().and_then(|metadata| metadata.row_count),

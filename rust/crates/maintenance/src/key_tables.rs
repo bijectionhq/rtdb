@@ -37,7 +37,7 @@ impl SegmentCompactor {
                 job.output.level(),
                 output.recency,
                 job.output.part().to_vec(),
-                job.output.block_index(),
+                job.output.through(),
             )?
             .with_epoch(job.output.epoch());
             let data_path = directory.join(format!("output-{index}.arrow"));

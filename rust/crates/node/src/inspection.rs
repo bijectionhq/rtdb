@@ -1,21 +1,18 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use arrow_array::{ArrayRef, RecordBatch, RecordBatchOptions, builder::{Int32Builder, Int64Builder, StringBuilder, TimestampMicrosecondBuilder}};
+use arrow_array::{ArrayRef, RecordBatch, RecordBatchOptions, builder::{Int64Builder, StringBuilder, TimestampMicrosecondBuilder}};
 use arrow_schema::{Field, Schema};
 use rtdb_columnar::{MemoryBudget, MemoryReservation, OwnedBatch};
-use rtdb_format::{catalog::{BlockCatalog, TableBlock}, envelope::{ReplicaBody, SourceBody, SourceMessage}, keys::{TableSlug, TrieKey, block_key, lex_hex}, log::proto};
+use rtdb_format::{envelope::{ReplicaBody, SourceBody, SourceMessage}, log::proto};
 use rtdb_plan::{CatalogInspection, CatalogRows, InspectionRequest, InspectionRow};
-use rtdb_storage::{ObjectKey, ReadReservation, cache::CacheLease, log::LogRange};
-use rtdb_types::{Anomaly, BlockIndex, ReplicaPosition, Result, SourcePosition};
+use rtdb_storage::{ReadReservation, log::LogRange};
+use rtdb_types::{Anomaly, ReplicaPosition, Result, SourcePosition};
 
 use crate::{Database, inspection_render as edn};
 
 enum Input {
     Log { range: Box<dyn LogRange>, source: bool, tx_ops: bool },
-    Blocks { next: i64, end: i64, window_end: i64, found: bool },
-    Table { name: String, block: i64, tries: bool },
-    Tries { name: String, block: i64, partitions: Vec<rtdb_format::block::proto::Partition>, reservation: Arc<MemoryReservation>, partition: usize, trie: usize },
     Done,
 }
 
@@ -29,8 +26,8 @@ pub(crate) async fn open(database: Arc<Database>, request: InspectionRequest, me
     let input = match request {
         InspectionRequest::SourceLog { from, to, tx_ops } => Input::Log { range: database.logs.source_range(SourcePosition(from), SourcePosition(to)).await?, source: true, tx_ops },
         InspectionRequest::ReplicaLog { from, to } => Input::Log { range: database.logs.replica_range(ReplicaPosition(from), ReplicaPosition(to)).await?, source: false, tx_ops: false },
-        InspectionRequest::BlockFiles { from, to } => Input::Blocks { next: from, end: to, window_end: from.saturating_add(1024).min(to), found: false },
-        InspectionRequest::TableBlock { table, block, tries } => Input::Table { name: table, block, tries },
+        InspectionRequest::BlockFiles { .. } | InspectionRequest::TableBlock { .. } => return Err(Anomaly::unsupported(
+            "rtdb/block-inspection-retired", "Block files were retired with the block catalog")),
     };
     Ok(Box::new(Inspection { database, memory, input }))
 }
@@ -111,127 +108,10 @@ impl Inspection {
                     }
                     self.input = Input::Log { range, source, tx_ops };
                 }
-                Input::Blocks { mut next, end, mut window_end, mut found } => {
-                    if next == window_end {
-                        if !found || next >= end { break; }
-                        window_end = next.saturating_add(1024).min(end);
-                        found = false;
-                    }
-                    if next >= window_end { break; }
-                    let block = next;
-                    next += 1;
-                    self.input = Input::Blocks { next, end, window_end, found };
-                    if next % 1024 == 0 { tokio::task::yield_now().await; }
-                    let Some(bytes) = self.read(&block_key(BlockIndex(block))?).await? else { continue; };
-                    let _reservation = self.memory.reserve(allocation(bytes.as_slice().len(), 256)?)?;
-                    let Ok(catalog) = BlockCatalog::decode(bytes.as_slice()) else { continue; };
-                    let proto = catalog.as_proto();
-                    let block_idx = page.wants("block_idx").then(|| lex_hex(proto.block_index.unwrap_or_default() as u64));
-                    let names = page.wants("table_names").then(|| edn::vector(proto.tables.iter().map(|table| {
-                        edn::quoted(&format!("{}/{}", table.schema_name(), table.table_name()))
-                    })));
-                    page.append([
-                        ("block_idx", Cell::Text(block_idx.as_deref())),
-                        ("tx_id", Cell::I64(proto.latest_completed_tx.as_ref().map(|key| key.tx_id.unwrap_or_default()))),
-                        ("system_time", Cell::Timestamp(proto.latest_completed_tx.as_ref().map(|key| key.system_time.unwrap_or_default()))),
-                        ("latest_processed_msg_id", Cell::I64(Some(proto.latest_processed_msg_id.unwrap_or_default()))),
-                        ("table_names", Cell::Text(names.as_deref())),
-                        ("boundary_replica_msg_id", Cell::I64(catalog.boundary_replica_position().map(|position| position.0))),
-                        ("file_size", Cell::I64(Some(bytes.as_slice().len() as i64))),
-                    ])?;
-                    self.input = Input::Blocks { next, end, window_end, found: true };
-                }
-                Input::Table { name, block, tries } => {
-                    let table = rtdb_format::catalog::legacy_table_ref(&name)?;
-                    let value = self.database.partition.value();
-                    let slug = value.table_catalog().entry(&table).map(|entry| entry.slug.clone()).unwrap_or(TableSlug::for_unrecorded_table(&table)?);
-                    let Some(bytes) = self.read(&slug.block_key(BlockIndex(block))?).await? else { return Ok(None); };
-                    let reservation = self.memory.reserve(allocation(bytes.as_slice().len(), 256)?)?;
-                    let Ok(metadata) = TableBlock::decode_reserved(bytes.as_slice(), Arc::clone(&reservation)) else { return Ok(None); };
-                    if tries {
-                        self.input = Input::Tries { name, block, partitions: partitions(&metadata)?, reservation, partition: 0, trie: 0 };
-                        continue;
-                    }
-                    let partition_count = if metadata.partitions().is_empty() { partitions(&metadata)?.len() } else { metadata.partitions().len() };
-                    let schema = match rtdb_format::ipc::read_schema_message(metadata.as_proto().arrow_schema.as_deref().unwrap_or_default()) { Ok(schema) => schema, Err(_) => return Ok(None) };
-                    let fields = table_fields(&schema, page.wants("fields"))?;
-                    let hlls = table_hlls(&metadata, page.wants("hlls"))?;
-                    let block_idx = page.wants("block_idx").then(|| lex_hex(block as u64));
-                    page.append([
-                        ("table_name", Cell::Text(Some(&name))), ("block_idx", Cell::Text(block_idx.as_deref())),
-                        ("row_count", Cell::I64(Some(metadata.row_count()))), ("fields", Cell::Text(fields.as_deref())),
-                        ("hlls", Cell::Text(hlls.as_deref())), ("partition_count", Cell::I32(partition_count as i32)),
-                    ])?;
-                    break;
-                }
-                Input::Tries { name, block, partitions, reservation: metadata_reservation, mut partition, mut trie } => {
-                    while partition < partitions.len() && trie >= partitions[partition].tries.len() { partition += 1; trie = 0; }
-                    let Some(part) = partitions.get(partition) else { break; };
-                    let details = &part.tries[trie];
-                    let _reservation = self.memory.reserve(allocation(name.len().saturating_add(details.trie_key.as_ref().map_or(0, String::len)).saturating_add(part.part.as_ref().map_or(0, Vec::len)), 64)?)?;
-                    let temporal = details.trie_metadata.as_ref().and_then(|metadata| metadata.temporal_metadata.as_ref());
-                    let state = match details.trie_state {
-                        None => None,
-                        Some(state @ 0..=2) => Some(["nascent", "live", "garbage"][state as usize]),
-                        Some(_) => return Err(Anomaly::incorrect("rtdb.node/inspection-trie-state", "Table block contains an unknown trie state")),
-                    };
-                    let block_idx = page.wants("block_idx").then(|| lex_hex(block as u64));
-                    let recency = part.recency.filter(|_| page.wants("recency")).map(|micros| edn::date(micros.div_euclid(86_400_000_000)));
-                    let part_path = page.wants("part").then(|| edn::vector(part.part.as_deref().unwrap_or_default().iter().map(u8::to_string)));
-                    let temporal_text = temporal.filter(|_| page.wants("temporal_metadata")).map(temporal_message);
-                    page.append([
-                        ("table_name", Cell::Text(Some(&name))), ("block_idx", Cell::Text(block_idx.as_deref())),
-                        ("level", Cell::I32(part.level.unwrap_or_default())), ("recency", Cell::Text(recency.as_deref())),
-                        ("part", Cell::Text(part_path.as_deref())), ("trie_key", Cell::Text(Some(details.trie_key.as_deref().unwrap_or_default()))),
-                        ("data_file_size", Cell::I64(Some(details.data_file_size.unwrap_or_default()))), ("trie_state", Cell::Text(state)),
-                        ("row_count", Cell::I64(temporal.map(|_| details.trie_metadata.as_ref().and_then(|metadata| metadata.row_count).unwrap_or_default()))),
-                        ("temporal_metadata", Cell::Text(temporal_text.as_deref())),
-                    ])?;
-                    self.input = Input::Tries { name, block, partitions, reservation: metadata_reservation, partition, trie: trie + 1 };
-                }
             }
         }
         page.finish()
     }
-
-    async fn read(&mut self, key: &str) -> Result<Option<CacheLease>> {
-        match self.database.storage.get(&ObjectKey::new(key)?).await {
-            Ok(bytes) => Ok(Some(bytes)),
-            Err(error @ rtdb_storage::Error::MemoryLimit { .. }) => Err(error.into()),
-            Err(_) => Ok(None),
-        }
-    }
-}
-
-fn table_fields(schema: &Schema, render: bool) -> Result<Option<String>> {
-    use std::fmt::Write as _;
-
-    let mut text = render.then(|| String::from("{"));
-    for (index, field) in schema.fields().iter().enumerate() {
-        let logical = rtdb_columnar::from_field(field)?;
-        if let Some(text) = &mut text {
-            let form = logical.type_form()?;
-            if index != 0 { text.push_str(", "); }
-            write!(text, "{} {form}", edn::quoted(field.name())).expect("writing to String");
-        } else {
-            logical.validate_type_form()?;
-        }
-    }
-    Ok(text.map(|mut text| { text.push('}'); text }))
-}
-
-fn table_hlls(metadata: &TableBlock, render: bool) -> Result<Option<String>> {
-    use std::fmt::Write as _;
-
-    let mut text = render.then(|| String::from("{"));
-    for (index, (name, bytes)) in metadata.as_proto().column_name_to_hll.iter().enumerate() {
-        let hll = rtdb_format::hll::Hll::from_bytes(bytes.clone())?;
-        if let Some(text) = &mut text {
-            if index != 0 { text.push_str(", "); }
-            write!(text, "{} {}", edn::quoted(name), hll.estimate() as i64).expect("writing to String");
-        }
-    }
-    Ok(text.map(|mut text| { text.push('}'); text }))
 }
 
 fn unknown_message(render: bool) -> Option<String> {
@@ -285,16 +165,6 @@ fn replica_message(message: &ReplicaBody, render: bool) -> Result<(&'static str,
             }))
         }
         ReplicaBody::TriesAdded(tries) => ("tries-added", render.then(|| tries_message(tries, true))),
-        ReplicaBody::BlockBoundary(block) => ("block-boundary", render.then(|| edn::map([
-            ("type", ":block-boundary".into()), ("block-index", block.block_index.unwrap_or_default().to_string()),
-            ("latest-processed-msg-id", block.latest_processed_msg_id.unwrap_or_default().to_string()),
-        ]))),
-        ReplicaBody::BlockUploaded(block) => ("block-uploaded", render.then(|| edn::map([
-            ("type", ":block-uploaded".into()), ("block-index", block.block_index.unwrap_or_default().to_string()),
-            ("latest-processed-msg-id", block.latest_processed_msg_id.unwrap_or_default().to_string()),
-            ("storage-version", block.storage_version.unwrap_or_default().to_string()),
-            ("storage-epoch", block.storage_epoch.unwrap_or_default().to_string()), ("tries", tries(&block.tries)),
-        ]))),
         ReplicaBody::NoOp(_) => ("no-op", render.then(|| "{:type :no-op}".into())),
         ReplicaBody::TablesRetired(retired) => ("tables-retired", render.then(|| edn::map([
             ("type", ":tables-retired".into()),
@@ -310,28 +180,10 @@ fn tries_message(message: &proto::TriesAdded, replica: bool) -> String {
     edn::map(fields)
 }
 fn tries(tries: &[proto::TrieDetails]) -> String { edn::vector(tries.iter().map(|trie| edn::map([("table-name", edn::quoted(trie.table_name.as_deref().unwrap_or_default())), ("trie-key", edn::quoted(trie.trie_key.as_deref().unwrap_or_default())), ("data-file-size", trie.data_file_size.unwrap_or_default().to_string())]))) }
-fn temporal_message(metadata: &proto::TemporalMetadata) -> String {
-    edn::map([("min-valid-from", edn::instant(metadata.min_valid_from.unwrap_or(i64::MAX))), ("max-valid-from", edn::instant(metadata.max_valid_from.unwrap_or(i64::MIN))),
-        ("min-valid-to", edn::instant(metadata.min_valid_to.unwrap_or(i64::MAX))), ("max-valid-to", edn::instant(metadata.max_valid_to.unwrap_or(i64::MIN))),
-        ("min-system-from", edn::instant(metadata.min_system_from.unwrap_or(i64::MAX))), ("max-system-from", edn::instant(metadata.max_system_from.unwrap_or(i64::MIN)))])
-}
-fn partitions(metadata: &TableBlock) -> Result<Vec<rtdb_format::block::proto::Partition>> {
-    if !metadata.partitions().is_empty() { return Ok(metadata.partitions().to_vec()); }
-    let mut groups = std::collections::BTreeMap::new();
-    for details in &metadata.as_proto().tries {
-        let key: TrieKey = details.trie_key.as_deref().unwrap_or_default().parse()?;
-        let recency = key.recency().map(|date| date.epoch_day().checked_mul(86_400_000_000).ok_or_else(size_error)).transpose()?;
-        groups.entry((key.level(), recency, key.part().to_vec())).or_insert_with(Vec::new).push(details.clone());
-    }
-    groups.into_iter().map(|((level, recency, part), tries)| Ok(rtdb_format::block::proto::Partition {
-        level: Some(i32::try_from(level).map_err(|_| size_error())?), recency, part: Some(part), tries, max_block_index: None,
-    })).collect()
-}
-enum Cell<'a> { Text(Option<&'a str>), I32(i32), I64(Option<i64>), Timestamp(Option<i64>) }
+enum Cell<'a> { Text(Option<&'a str>), I64(Option<i64>), Timestamp(Option<i64>) }
 
 enum Column {
     Text(StringBuilder),
-    I32(Int32Builder),
     I64(Int64Builder),
     Timestamp(TimestampMicrosecondBuilder),
 }
@@ -340,7 +192,6 @@ impl Column {
     fn for_cell(cell: &Cell<'_>) -> Self {
         match cell {
             Cell::Text(_) => Self::Text(StringBuilder::with_capacity(0, 0)),
-            Cell::I32(_) => Self::I32(Int32Builder::with_capacity(0)),
             Cell::I64(_) => Self::I64(Int64Builder::with_capacity(0)),
             Cell::Timestamp(_) => Self::Timestamp(TimestampMicrosecondBuilder::with_capacity(0).with_timezone("UTC")),
         }
@@ -353,7 +204,6 @@ impl Column {
                 i32::try_from(end).map_err(|_| size_error())?;
                 builder.append_option(value);
             }
-            (Self::I32(builder), Cell::I32(value)) => builder.append_value(value),
             (Self::I64(builder), Cell::I64(value)) => builder.append_option(value),
             (Self::Timestamp(builder), Cell::Timestamp(value)) => builder.append_option(value),
             _ => return Err(size_error()),
@@ -364,7 +214,6 @@ impl Column {
     fn finish(self) -> ArrayRef {
         match self {
             Self::Text(mut builder) => Arc::new(builder.finish()),
-            Self::I32(mut builder) => Arc::new(builder.finish()),
             Self::I64(mut builder) => Arc::new(builder.finish()),
             Self::Timestamp(mut builder) => Arc::new(builder.finish()),
         }
@@ -427,56 +276,6 @@ fn size_error() -> Anomaly { Anomaly::incorrect("rtdb.node/inspection-allocation
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Node, NodeOptions, NodeServices};
-    use rtdb_format::block::proto::{Block, TableBlock as TableBlockProto};
-    use rtdb_plan::{CatalogMetric, CatalogMetrics, CatalogUser, CatalogUsers};
-    use prost::Message;
-
-    struct Services;
-    impl rtdb_tx::TransactionAuthorization for Services { fn check_role_membership(&self, _: &str, _: Option<&str>) -> Result<()> { Ok(()) } }
-    impl rtdb_maintenance::CollectionObserver for Services { fn table_failed(&self, _: Option<&rtdb_types::TableRef>, _: &Anomaly) { panic!() } }
-    impl CatalogUsers for Services {
-        fn users(&self) -> Result<CatalogRows<CatalogUser>> { Ok(CatalogRows::new(Vec::new(), Arc::new(()))) }
-        fn is_superuser(&self, _: &str) -> bool { false }
-    }
-    impl CatalogMetrics for Services { fn metrics(&self) -> Result<CatalogRows<CatalogMetric>> { Ok(CatalogRows::new(Vec::new(), Arc::new(()))) } }
-
-    #[tokio::test]
-    async fn block_tables_cursor_stops_at_the_reference_empty_1024_candidate_window() {
-        let services = NodeServices::local(Arc::new(Services), Arc::new(Services), Arc::new(Services), Arc::new(Services));
-        let (node, _driver) = Node::open(NodeOptions::default(), services).await.unwrap();
-        let database = node.catalog().database("xtdb").unwrap();
-        let catalog = BlockCatalog::from_proto(Block { latest_processed_msg_id: Some(-1), boundary_replica_msg_id: Some(-1), term_id: Some(0), block_index: Some(1024), ..Default::default() }).unwrap();
-        database.storage.object_store().put(&ObjectKey::new(block_key(BlockIndex(1024)).unwrap()).unwrap(), catalog.encode().into()).await.unwrap();
-        let mut cursor = open(Arc::clone(&database), InspectionRequest::BlockFiles { from: 0, to: 2048 }, Arc::clone(node.memory())).await.unwrap();
-        assert!(cursor.next().await.unwrap().is_none());
-        let mut cursor = open(database, InspectionRequest::BlockFiles { from: 1024, to: 2048 }, Arc::clone(node.memory())).await.unwrap();
-        let page = cursor.next().await.unwrap().unwrap();
-        assert_eq!(page.rows().len(), 1);
-        assert_eq!(page.rows()[0]["block_idx"], rtdb_types::Value::Utf8(lex_hex(1024)));
-        assert!(cursor.next().await.unwrap().is_none());
-        node.shutdown();
-    }
-
-    #[tokio::test]
-    async fn arrow_surface_inspection_block_windows_return_all_records_in_order() {
-        let services = NodeServices::local(Arc::new(Services), Arc::new(Services), Arc::new(Services), Arc::new(Services));
-        let (node, _driver) = Node::open(NodeOptions::default(), services).await.unwrap();
-        let database = node.catalog().database("xtdb").unwrap();
-        for index in [0, 1024] {
-            let catalog = BlockCatalog::from_proto(Block { latest_processed_msg_id: Some(-1), boundary_replica_msg_id: Some(-1), term_id: Some(0), block_index: Some(index), ..Default::default() }).unwrap();
-            database.storage.object_store().put(&ObjectKey::new(block_key(BlockIndex(index)).unwrap()).unwrap(), catalog.encode().into()).await.unwrap();
-        }
-        let mut cursor = open(database, InspectionRequest::BlockFiles { from: 0, to: 3072 }, Arc::clone(node.memory())).await.unwrap();
-        assert!(cursor.supports_arrow());
-        let page = cursor.next_arrow(3).await.unwrap().unwrap();
-        let ids = page.batch().column_by_name("block_idx").unwrap().as_any().downcast_ref::<arrow_array::StringArray>().unwrap();
-        assert_eq!(ids.iter().collect::<Vec<_>>(), [Some(lex_hex(0).as_str()), Some(lex_hex(1024).as_str())]);
-        let names = page.batch().column_by_name("table_names").unwrap().as_any().downcast_ref::<arrow_array::StringArray>().unwrap();
-        assert_eq!(names.iter().collect::<Vec<_>>(), [Some("[]"), Some("[]")]);
-        assert!(cursor.next_arrow(3).await.unwrap().is_none());
-        node.shutdown();
-    }
 
     #[test]
     fn arrow_surface_inspection_columns_keep_window_order_and_edn_strings() {
@@ -513,62 +312,10 @@ mod tests {
     }
 
     #[test]
-    fn unprojected_inspection_values_still_validate_persisted_fields() {
-        let item = rtdb_columnar::to_field("unsupported", &rtdb_types::LogicalType::list(
-            rtdb_types::LogicalType::Scalar(rtdb_types::ScalarType::U8),
-        )).unwrap();
-        let schema = Schema::new(vec![item]);
-        for render in [true, false] {
-            assert_eq!(table_fields(&schema, render).unwrap_err().code, "xtdb/unsupported-type-rendering");
-        }
-        let wire = TableBlockProto { column_name_to_hll: [("bad".into(), vec![0; 3])].into(), ..Default::default() };
-        let metadata = TableBlock::decode(&wire.encode_to_vec()).unwrap();
-        assert_eq!(table_hlls(&metadata, false).unwrap_err().code, "rtdb.format/invalid-hll");
+    fn replica_inspection_still_validates_a_persisted_error() {
         let error = vec![0xc1];
         let expected = rtdb_format::transit::decode_anomaly(&error).unwrap_err().code;
         let body = ReplicaBody::ResolvedTx(proto::ResolvedTx { error: Some(error.into()), ..Default::default() });
         assert_eq!(replica_message(&body, false).unwrap_err().code, expected);
-    }
-
-    #[test]
-    fn inspection_values_render_structural_fields_in_physical_order() {
-        use rtdb_types::{LogicalType, ScalarType};
-
-        let first = LogicalType::Struct([
-            ("b".into(), LogicalType::list(LogicalType::Scalar(ScalarType::I64).maybe())),
-            ("a".into(), LogicalType::Scalar(ScalarType::Utf8)),
-        ].into()).maybe();
-        let schema = Schema::new(vec![
-            rtdb_columnar::to_field("z", &first).unwrap(),
-            rtdb_columnar::to_field("a", &LogicalType::Scalar(ScalarType::Bool)).unwrap(),
-        ]);
-        assert_eq!(table_fields(&schema, false).unwrap(), None);
-        assert_eq!(table_fields(&schema, true).unwrap().as_deref(),
-            Some(r#"{"z" [:? :struct {"b" [:list [:? :i64]], "a" :utf8}], "a" :bool}"#));
-    }
-
-    #[test]
-    fn table_block_file_tries_groups_legacy_tries_and_retains_recency_as_micros() {
-        let date = rtdb_types::CivilDate::from_ymd(2024, 1, 1).unwrap();
-        let key = TrieKey::new(2, Some(date), vec![1, 3], BlockIndex(10)).unwrap();
-        let wire = TableBlockProto { row_count: Some(1), tries: vec![proto::TrieDetails { trie_key: Some(key.to_string()), ..Default::default() }], ..Default::default() };
-        let metadata = TableBlock::decode(&wire.encode_to_vec()).unwrap();
-        let partitions = partitions(&metadata).unwrap();
-        assert_eq!(partitions.len(), 1);
-        assert_eq!(partitions[0].level, Some(2));
-        assert_eq!(partitions[0].part, Some(vec![1, 3]));
-        assert_eq!(partitions[0].recency, Some(1_704_067_200_000_000));
-    }
-
-    #[test]
-    fn legacy_partition_inspection_supports_wide_recency_and_checks_midnight_overflow() {
-        let date = rtdb_types::CivilDate::from_ymd(280_000, 1, 3).unwrap();
-        let key = TrieKey::new(2, Some(date), vec![], BlockIndex(0)).unwrap();
-        let wire = TableBlockProto { tries: vec![proto::TrieDetails { trie_key: Some(key.to_string()), ..Default::default() }], ..Default::default() };
-        let metadata = TableBlock::decode(&wire.encode_to_vec()).unwrap();
-        assert_eq!(partitions(&metadata).unwrap()[0].recency, Some(date.epoch_day() * 86_400_000_000));
-        let wire = TableBlockProto { tries: vec![proto::TrieDetails { trie_key: Some("l02-r9999999991231-b00".into()), ..Default::default() }], ..Default::default() };
-        let metadata = TableBlock::decode(&wire.encode_to_vec()).unwrap();
-        assert!(partitions(&metadata).is_err());
     }
 }

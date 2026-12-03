@@ -1,5 +1,5 @@
 use rtdb_storage::log::LogOffset;
-use rtdb_types::{Anomaly, BlockIndex, PlacedAttempt, PlacedAttemptScope, ReplicaPosition, Result, Timestamp};
+use rtdb_types::{Anomaly, PlacedAttempt, PlacedAttemptScope, ReplicaPosition, Result, Timestamp};
 
 use crate::ReplicaReadIndex;
 
@@ -14,7 +14,6 @@ pub enum AwaitAuthority {
     },
     Checkpoint {
         codec: Box<dyn PlacedReceiptCodec>,
-        block: BlockIndex,
         through: ReplicaPosition,
         root: [u8; 32],
     },

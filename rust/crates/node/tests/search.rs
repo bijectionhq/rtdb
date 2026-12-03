@@ -1385,7 +1385,7 @@ async fn verify_ranked_snapshot_with_mixed_search_formats() {
     let catalog = catalog.without_artefacts(&table, [(earlier.key.clone(), record.clone())]);
     assert!(catalog.current_tries(&table).into_iter().any(|trie| trie.artefacts.iter().any(|record| record.definition_id().ends_with("f14"))));
     let mixed = Snapshot::new(Arc::new(catalog), Arc::new(pinned.table_catalog().clone()),
-        Arc::new(LiveIndex::new(pinned.block_index(), pinned.tx_basis(), Default::default())));
+        Arc::new(LiveIndex::new(pinned.through(), pinned.tx_basis(), Default::default())));
     let input = CatalogSnapshot::new("xtdb", std::collections::BTreeMap::from([("xtdb".into(), DatabaseSnapshot {
         partitions: vec![mixed], storage: Arc::clone(database.storage()),
     })]), false).unwrap();
@@ -1958,7 +1958,7 @@ async fn logical_postings_survive_compaction_while_pinned_history_keeps_its_payl
 async fn native_search_rebuilds_from_the_retained_journal_after_loss_of_postings_and_source_tries() {
     use rtdb_format::database::proto::{DatabaseConfig, LocalLog, LocalStorage, database_config};
     use rtdb_storage::ObjectKey;
-    use rtdb_types::BlockIndex;
+    use rtdb_types::kernel::Pos;
     use tokio_util::sync::CancellationToken;
 
     let directory = tempfile::tempdir().unwrap();
@@ -1991,13 +1991,13 @@ async fn native_search_rebuilds_from_the_retained_journal_after_loss_of_postings
         node.sync_all(Duration::from_secs(10), &stop).await.unwrap();
     }
     let table = TableRef::new("public", "docs");
-    assert_eq!(database.trie_catalog().search_runs(&table).flat_map(|run| run.blocks()).count(), 2);
+    assert_eq!(database.trie_catalog().search_runs(&table).flat_map(|run| run.sources()).count(), 2);
     database.build_artefacts().await.unwrap();
     database.compaction().unwrap().compact_all().await.unwrap();
     node.sync_all(Duration::from_secs(10), &stop).await.unwrap();
     let snapshot = database.snapshot();
     let entry = snapshot.table_entry(&table).unwrap();
-    let removed = snapshot.trie_catalog().l0_source(&table, BlockIndex(-1), BlockIndex(i64::MAX))
+    let removed = snapshot.trie_catalog().l0_source(&table, Pos(0), Pos(u64::MAX))
         .map(|trie| {
             assert!(matches!(trie.state, rtdb_index::TrieState::Garbage { .. }));
             trie.key.clone()
@@ -2006,7 +2006,7 @@ async fn native_search_rebuilds_from_the_retained_journal_after_loss_of_postings
     let runs = snapshot.trie_catalog().search_runs(&table).collect::<Vec<_>>();
     assert!(!runs.is_empty());
     for trie in &removed {
-        assert!(runs.iter().any(|run| run.blocks().any(|block| block == trie.block_index())));
+        assert!(runs.iter().any(|run| run.sources().any(|source| source == trie.through())));
         for path in [entry.slug.data_key(trie), entry.slug.metadata_key(trie)] {
             let key = ObjectKey::new(path).unwrap();
             database.storage().invalidate(&key).await.unwrap();
@@ -2026,7 +2026,7 @@ async fn native_search_rebuilds_from_the_retained_journal_after_loss_of_postings
     let catalog = database.trie_catalog();
     for trie in &removed {
         assert!(catalog.search_runs(&table).any(|run| run.source_receipt.as_ref().is_some_and(|receipt|
-            receipt.checkpoint_boundary() == -1 && receipt.blocks.contains(&trie.block_index().0))));
+            receipt.checkpoint_boundary() == -1 && receipt.blocks.contains(&trie.through().0))));
     }
     let reads = runtime.logical_run_reads();
     assert_eq!(ids(rows(session.query_sql(ranked, vec![]).await.unwrap()).await), [1]);
