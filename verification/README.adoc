@@ -441,6 +441,8 @@ It also exercises the Azure adapter against a loopback provider and separately m
   The checkpoint discovery area checks the production retry decision and its decreasing distance from the maximum index.
   The local repair area checks same-journal anchor advancement, protection and synchronization before collection, all digest bytes, the retained boundary match, and the exact exclusive replay endpoint in the Rust decision functions.
   The native case repairs from the reopened anchor and rejects a build that omits the persisted boundary check.
+  The release runner checks event order in a single capture and joins split captures by exact repair identity.
+  Its routing controls reject a changed inventory, missing verification and a capture without replay. link:rtdb/RTDB/Reclaim/NativeRepair.lean[Typed repair checker] · link:rtdb/evidence/W3-native-repair-runner-landed.md[Routing evidence]
   The reset retirement area verifies the Rust decision that checks the adopted block, naming epoch and withdrawal of every retired trie.
   The ResetRetirement TLC model checks restart, an installed retirement receipt and the catalog floor before release, with controls for bypassing adoption, reader drain and the floor.
   The native reset replay rejects a build that deletes the superseded files directly while the old catalog is held.
