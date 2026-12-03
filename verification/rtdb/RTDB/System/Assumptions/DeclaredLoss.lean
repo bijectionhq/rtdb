@@ -1,10 +1,9 @@
+import RTDB.Serve.Lease
 import RTDB.System.Assumptions
 
 set_option autoImplicit false
 
 namespace RTDB.System.Assumptions
-
-open Units
 
 variable {params : Params} {env : Environment} {crashRestart storage objectStore deterministic : Prop}
 
@@ -20,9 +19,9 @@ theorem predecessor_lease_precedes_successor
       (env.monotonicReading declarer published) params.servingLease.microseconds params.rateErrorPpm) :
     now < published :=
   Serve.Lease.declared_successor_closes_acks
-    (toServingRate params.rateErrorPpm (env.monotonicReading predecessor)
+    (Serve.Lease.toServingRate params.rateErrorPpm (env.monotonicReading predecessor)
       (fun start finish ordered => (shared.aRate predecessor start finish ordered).2))
-    (toServingRate params.rateErrorPpm (env.monotonicReading declarer)
+    (Serve.Lease.toServingRate params.rateErrorPpm (env.monotonicReading declarer)
       (fun start finish ordered => (shared.aRate declarer start finish ordered).2))
     requestedBeforeClosure observedAfterClosure observedBeforePublish requestBeforeUse leased drained
 

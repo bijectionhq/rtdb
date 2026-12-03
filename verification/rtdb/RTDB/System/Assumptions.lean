@@ -1,5 +1,6 @@
-import RTDB.System.Params
 import RTDB.Erase.Timed
+import RTDB.Serve.Lease
+import RTDB.System.Params
 
 set_option autoImplicit false
 
@@ -179,9 +180,9 @@ theorem erasure_arm_precedes_late_lease
   rw [Nat.sub_add_cancel within] at fits
   exact Erase.Timed.late_rate_adjusted_lease_requests_follow_arm
     (window := params.servingLease.microseconds) (skew := params.uncertainty.microseconds)
-    (toServingRate params.rateErrorPpm (env.monotonicReading writer)
+    (Serve.Lease.toServingRate params.rateErrorPpm (env.monotonicReading writer)
       (fun start finish ordered => (assumptions.aRate writer start finish ordered).2))
-    (toServingRate params.rateErrorPpm (env.monotonicReading reader)
+    (Serve.Lease.toServingRate params.rateErrorPpm (env.monotonicReading reader)
       (fun start finish ordered => (assumptions.aRate reader start finish ordered).2))
     sampleBeforeCommit requestBeforeUse late fits fresh
 
