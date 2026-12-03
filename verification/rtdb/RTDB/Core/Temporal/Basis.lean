@@ -114,6 +114,32 @@ theorem covering_read_index_preserves_a_prior_installation {Replica : Type}
   exact covers_transitive (dominates replica read)
     (covers_transitive (monotone replica read) (hasPrior replica written))
 
+theorem covering_read_preserves_recorded_prefix {Slot : Type} {earlier later : List Slot}
+    {requested selected : Cut} (logGrowth : earlier <+: later)
+    (recorded : requested.through ≤ earlier.length) (covered : Covers selected requested) :
+    earlier.take requested.through <+: later.take selected.through := by
+  obtain ⟨suffix, rfl⟩ := logGrowth
+  rw [← List.take_append_of_le_length (l₂ := suffix) recorded]
+  exact List.take_prefix_take_left covered.2
+
+theorem handoffs_preserve_recorded_prefix {Slot : Type} (frontier : Nat → Cut)
+    (records : Nat → List Slot) (handoffs : Nat)
+    (installed : ∀ i < handoffs, Covers (frontier (i + 1)) (frontier i) ∧
+      records i <+: records (i + 1))
+    (recorded : ∀ i ≤ handoffs, (frontier i).through ≤ (records i).length) :
+    Covers (frontier handoffs) (frontier 0) ∧
+      (records 0).take (frontier 0).through <+: (records handoffs).take (frontier handoffs).through := by
+  induction handoffs with
+  | zero => exact ⟨covers_reflexive _, List.prefix_rfl⟩
+  | succ previous ih =>
+    obtain ⟨covered, grown⟩ := installed previous (Nat.lt_succ_self previous)
+    have priorRecorded := fun i before => recorded i (Nat.le_trans before (Nat.le_succ previous))
+    obtain ⟨fromStart, fromStartPrefix⟩ :=
+      ih (fun i before => installed i (Nat.lt_succ_of_lt before)) priorRecorded
+    exact ⟨covers_transitive covered fromStart,
+      fromStartPrefix.trans (covering_read_preserves_recorded_prefix grown
+        (priorRecorded previous (Nat.le_refl previous)) covered)⟩
+
 theorem merge_tokens_covers {left right merged : Cut} (result : mergeTokens left right = some merged) :
     Covers applied merged ↔ Covers applied left ∧ Covers applied right := by
   by_cases same : left.incarnation = right.incarnation
