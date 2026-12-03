@@ -727,6 +727,7 @@ verification/rtdb/evidence/EG-W1-*	eg-multi-agent
 verification/rtdb/evidence/EG-W1-0b-serve.md	eg-multi-serve
 verification/rtdb/evidence/EG-W1-1.md	r-w0-infra
 verification/rtdb/evidence/EG-W1-11.md	eg-w2-sim
+verification/rtdb/evidence/EG-W1-2-holder-db-cutover.md	eg-multi-holder
 verification/rtdb/evidence/EG-W1-2-holder-db.md	eg-multi-holder
 verification/rtdb/evidence/EG-W1-2-holder-lineage.md	eg-multi-holder
 verification/rtdb/evidence/EG-W1-2-route-cutover.md	eg-multi-route
