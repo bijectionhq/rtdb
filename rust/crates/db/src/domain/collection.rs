@@ -400,8 +400,11 @@ impl DomainStorage {
         let incarnation: String = crate::head::incarnation(inc).0.iter().map(|byte| format!("{byte:02x}")).collect();
         let prefixes = [
             format!("{PAGES}/{incarnation}"), format!("~rtdb-v1/{}", inc.simple()), format!("db/{inc}"),
-            format!("data/{}/ledger/{}", self.domain.as_str(), inc.simple()), format!("unit-keys/{incarnation}"),
+            format!("data/{}/ledger/{}", self.domain.as_str(), inc.simple()),
         ];
+        // Unit keys are kept: a fork descendant's root may still read files sealed under this incarnation's
+        // generations, and no walk yet names the generations a root reaches. A kept key costs bytes; a destroyed one
+        // still needed loses data. Key deletion returns with the generation-summary walk.
         let (mut deleted, mut kept) = (0, false);
         for prefix in prefixes {
             for object in store.list(Some(&ObjectKey::new(prefix)?)).await? {

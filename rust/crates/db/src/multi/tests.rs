@@ -864,17 +864,33 @@ async fn a_read_begun_before_disposal_keeps_its_files_for_half_the_grace() {
     assert!(incarnation_objects(&cell, DATABASE).await.is_empty(), "the same pass sweeps the incarnation's prefixes");
 }
 
-/// What is left under `inc`'s own prefixes: its registry, catalog pages, journal and database objects, ledgers and unit
-/// keys.
+/// What is left under `inc`'s own prefixes that disposal sweeps: its registry, catalog pages, journal and database
+/// objects, and ledgers. Unit keys are not swept.
 async fn incarnation_objects(cell: &Cell, inc: Uuid) -> Vec<rtdb_store::ObjectKey> {
     let incarnation: String = crate::head::incarnation(inc).0.iter().map(|byte| format!("{byte:02x}")).collect();
     let mut left = Vec::new();
     for prefix in [format!("roots/{}", inc.simple()), format!("catalog/{incarnation}"), format!("~rtdb-v1/{}", inc.simple()),
-        format!("db/{inc}"), format!("data/test/ledger/{}", inc.simple()), format!("unit-keys/{incarnation}")]
+        format!("db/{inc}"), format!("data/test/ledger/{}", inc.simple())]
     {
         left.extend(cell.store.list(Some(&rtdb_store::ObjectKey::new(prefix).unwrap())).await.unwrap().into_iter().map(|object| object.key));
     }
     left
+}
+
+#[tokio::test]
+async fn disposal_never_destroys_an_incarnations_unit_keys() {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let (_writer, _root, _files) = flushed(&cell, &log).await;
+    let incarnation: String = crate::head::incarnation(DATABASE).0.iter().map(|byte| format!("{byte:02x}")).collect();
+    let keys = rtdb_store::ObjectKey::new(format!("unit-keys/{incarnation}")).unwrap();
+    let before = cell.store.list(Some(&keys)).await.unwrap().len();
+    cell.at(1_000_000);
+    cell.storage.dispose(DATABASE, None).await.unwrap();
+    cell.at(1_000_000 + 120_000_010);
+    cell.storage.collect().await.unwrap();
+    assert_eq!(cell.storage.collect_disposed(DATABASE).await.unwrap(), crate::DisposalProgress::Gone);
+    assert_eq!(cell.store.list(Some(&keys)).await.unwrap().len(), before, "a fork descendant may still read under them");
 }
 
 #[tokio::test]
