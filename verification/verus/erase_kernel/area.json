@@ -28,6 +28,8 @@
     "proof::marker_scan_page::admits_marker_scan_page": "rust/crates/tx/src/transact/address_close/scan/page.rs",
     "proof::an_empty_marker_scan_is_terminal_only": "verification/verus/erase_kernel/proof.rs",
     "proof::a_marker_scan_continuation_needs_the_exact_last_key": "verification/verus/erase_kernel/proof.rs",
+    "proof::marker_scan_page::retires_native_dispatch": "rust/crates/tx/src/transact/address_close/scan/page.rs",
+    "proof::dispatch_retirement_requires_an_exhausted_page_and_no_later_close": "verification/verus/erase_kernel/proof.rs",
     "proof::marker_scan_page::covers_native_contributor": "rust/crates/tx/src/transact/address_close/scan/page.rs",
     "proof::marker_scan_page::preserves_native_coverage": "rust/crates/tx/src/transact/address_close/scan/page.rs",
     "proof::marker_scan_page::publishes_native_completion": "rust/crates/tx/src/transact/address_close/scan/page.rs",
@@ -69,6 +71,38 @@
     "proof::recovered_census_keeps_the_closing_store_cut_and_the_older_cut_distinct": "verification/verus/erase_kernel/proof.rs"
   },
   "controls": {
+    "drop_dispatch_with_a_later_close_queued": {
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/address_close/scan/page.rs",
+          "find": "    exhausted && !later_close\n}",
+          "replace": "    exhausted\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/address_close/scan/page.rs",
+          "function": "retires_native_dispatch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "drop_dispatch_after_a_partial_page": {
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/address_close/scan/page.rs",
+          "find": "    exhausted && !later_close\n}",
+          "replace": "    !later_close\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/address_close/scan/page.rs",
+          "function": "retires_native_dispatch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "serve_without_the_elected_predecessor_census": {
       "mutate": [
         {

@@ -8,9 +8,10 @@ use super::{super::*, ADDRESS_CLOSE_ORDINAL_BASE, CLOSE_SOURCE_BYTES, ClosureRou
 mod page;
 pub(super) use page::admits_fact_followup;
 use page::{SCAN_PAGE_ENTRIES, admits_marker_scan_page, admits_native_completion_observation, admits_partition_native_census, covers_native_contributor, preserves_native_coverage,
-    publishes_native_completion};
+    publishes_native_completion, retires_native_dispatch};
 
-const CANONICAL: &[u8] = b"\xffrtdb.store.closure-scan.v2\0";
+const CANONICAL: &[u8] = b"\xffrtdb.store.closure-scan.v3\0";
+const LEGACY_CANONICAL: &[u8] = b"\xffrtdb.store.closure-scan.v2\0";
 const CUSTODY_OBSERVED: &[u8] = b"\x00\x04hostowned.closure-custody-observed.v2\0\x01";
 type OrderedPosition = [u8; 24];
 
@@ -129,11 +130,17 @@ pub(in crate::transact) fn receipt_namespace() -> [u8; 32] {
 }
 
 pub(in crate::transact) fn is_scan(request: &CanonicalRequest) -> bool {
-    request.as_bytes().starts_with(CANONICAL)
+    let bytes = request.as_bytes();
+    bytes.starts_with(CANONICAL) || bytes.starts_with(LEGACY_CANONICAL)
 }
 
 fn page(view: &BranchView<'_>, range: KeyRange, after: Option<Vec<u8>>, limit: usize) -> Result<StorePage> {
     view.store_page(&StoreRead { range, after, limit, projection: Projection::Values, filter: None, reverse: false })
+}
+
+fn next_queued_close(view: &BranchView<'_>, prefix: &[u8], after: Option<OrderedPosition>) -> Result<Option<StoreEntry>> {
+    let range = KeyRange { start: prefix.to_vec(), end: prefix_successor(prefix) };
+    Ok(page(view, range, after.map(|position| [prefix, &position].concat()), 1)?.entries.into_iter().next())
 }
 
 pub(in crate::transact) fn next_route(index: &BranchIndex, after: Option<ClosureRoute>) -> Result<Option<ClosureRoute>> {
@@ -388,10 +395,7 @@ impl PreparedScan {
                 let page = page(&view, point(&key), None, 1)?;
                 Some(page.entries.into_iter().next().ok_or_else(invalid)?)
             }
-            _ => {
-                let range = KeyRange { start: queue_prefix.clone(), end: prefix_successor(&queue_prefix) };
-                page(&view, range, cursor.map(|saved| queued(saved.closure)), 1)?.entries.into_iter().next()
-            }
+            _ => next_queued_close(&view, &queue_prefix, cursor.map(|saved| saved.closure))?,
         };
         let Some(selected) = selected else { return Ok(None); };
         let closure = ordered_suffix(&selected.key, &queue_prefix)?;
@@ -466,6 +470,12 @@ impl PreparedScan {
     pub(in crate::transact) fn stage(self, index: &BranchIndex, writer: StoreWriterClaim, position: u64, now: Timestamp)
         -> Result<(ResolvedTransact, BranchIndex)>
     {
+        self.stage_record(index, writer, position, now, CANONICAL)
+    }
+
+    fn stage_record(self, index: &BranchIndex, writer: StoreWriterClaim, position: u64, now: Timestamp, format: &[u8])
+        -> Result<(ResolvedTransact, BranchIndex)>
+    {
         index.require_local_custody()?;
         let predecessor = self.predecessor;
         if index.head() != predecessor || position <= predecessor.basis.position() {
@@ -475,7 +485,7 @@ impl PreparedScan {
         let scan = encoding::encode(&self.page).map_err(|_| invalid())?;
         let order = ScanOrder { predecessor: predecessor.basis, route: self.route, writer, scanned: Sha256::digest(&scan).into() };
         let payload = encoding::encode(&order).map_err(|_| invalid())?;
-        let request = CanonicalRequest([CANONICAL, &payload].concat());
+        let request = CanonicalRequest([format, &payload].concat());
         let fingerprint: [u8; 32] = Sha256::digest(request.as_bytes()).into();
         let key = fingerprint.to_vec();
         let cut = BranchCut { basis: Basis::new(predecessor.basis.incarnation(), position), system_time: now.max(predecessor.system_time.next()?) };
@@ -500,6 +510,20 @@ impl PreparedScan {
             let raw = encoding::encode(&completion).map_err(|_| invalid())?;
             let row = store_row(EntityId::Binary(completion_key(self.route, through.closure)), raw);
             ops.push(Op::Put { branch: MAIN_BRANCH.into(), table: store_table(), rows: vec![row], if_absent: true });
+        }
+        if format == CANONICAL {
+            let exhausted = self.page.through.exhausted;
+            let later_close = if exhausted {
+                let view = index.view(MAIN_BRANCH, At::Exactly(predecessor.basis), Layer::Merged, predecessor.system_time)?;
+                let queue = self.route.namespace_at_relation(QUEUE);
+                next_queued_close(&view, &queue, Some(self.page.through.closure))?.is_some()
+            } else {
+                false
+            };
+            if retires_native_dispatch(exhausted, later_close) {
+                ops.push(Op::Delete { branch: MAIN_BRANCH.into(), table: store_table(),
+                    ids: vec![EntityId::Binary(self.route.scan_key(SCAN_ROUTES))], valid: None });
+            }
         }
         candidate.execute(&ops, &key, None)?;
         let receipt = Receipt { key, basis: cut.basis, system_time: cut.system_time, outcome: Outcome::Then,
@@ -533,11 +557,16 @@ pub(in crate::transact) fn validate_journal_admission(tx: &ResolvedTransact) -> 
 pub(in crate::transact) fn verify_replay(index: &BranchIndex, position: u64, tx: &ResolvedTransact) -> Result<()> {
     validate_journal_admission(tx)?;
     let canonical = tx.request.as_ref().ok_or_else(invalid)?;
-    let request = canonical.as_bytes().strip_prefix(CANONICAL).ok_or_else(invalid)?;
+    let bytes = canonical.as_bytes();
+    let (format, request) = if let Some(request) = bytes.strip_prefix(CANONICAL) {
+        (CANONICAL, request)
+    } else {
+        (LEGACY_CANONICAL, bytes.strip_prefix(LEGACY_CANONICAL).ok_or_else(invalid)?)
+    };
     let order: ScanOrder = encoding::decode(request).map_err(|_| invalid())?;
     if order.predecessor != index.head().basis { return Err(invalid()); }
     let scan = PreparedScan::take(index, order.route)?.ok_or_else(invalid)?;
-    let (expected, _) = scan.stage(index, order.writer, position, tx.admitted_at)?;
+    let (expected, _) = scan.stage_record(index, order.writer, position, tx.admitted_at, format)?;
     if expected.request != tx.request || expected.effects != tx.effects || expected.receipt != tx.receipt {
         return Err(invalid());
     }

@@ -605,7 +605,7 @@ fn logical_fact_close_keeps_its_first_position_and_cannot_be_substituted() {
 }
 
 #[test]
-fn closure_scan_recovers_the_first_exact_page_and_keeps_serving_fenced() {
+fn closure_scan_recovers_exact_pages_and_releases_only_the_finished_route() {
     use ::store::derive::{Derive, DeriveInterval, DeriveLevel, DeriveMode};
     use rtdb_index::branches::store::{Projection, StoreRead, closure_fence::CONTRIBUTION};
 
@@ -669,6 +669,7 @@ fn closure_scan_recovers_the_first_exact_page_and_keeps_serving_fenced() {
 
     let mut pipeline = TransactPipeline::new(state.clone(), 6, 1).unwrap();
     for (position, scanned_count, native) in [(6, 32, None), (7, 1, None), (8, 0, Some(0))] {
+        assert!(pipeline.next_closure_scan_route(None).unwrap() == Some(route));
         let Some(Decision::Append { position: ordered, record }) = pipeline.decide_closure_scan(route, writer, Timestamp(60)).unwrap()
             else { panic!("expected a private closure scan page"); };
         assert_eq!(ordered, position);
@@ -692,6 +693,7 @@ fn closure_scan_recovers_the_first_exact_page_and_keeps_serving_fenced() {
         pipeline = TransactPipeline::new(state.clone(), position + 1, 1).unwrap();
     }
     assert!(pipeline.decide_closure_scan(route, writer, Timestamp(60)).unwrap().is_none());
+    assert!(pipeline.next_closure_scan_route(None).unwrap().is_none());
     let view = state.index().view(MAIN_BRANCH, At::Latest, Layer::Merged, state.index().head().system_time).unwrap();
     for (micros, version) in [(30, 3), (50, 5)] {
         let (key, value) = rtdb_index::branches::store::closure_fence::PendingClosure {
@@ -704,6 +706,14 @@ fn closure_scan_recovers_the_first_exact_page_and_keeps_serving_fenced() {
     let read = StoreRead { range: KeyRange { start, end }, after: None, reverse: false, limit: 1,
         projection: Projection::Values, filter: None };
     assert_eq!(view.store_page(&read).unwrap_err().code, "rtdb.store/derivative-building");
+
+    commit(&mut state, 9, &close_request(9));
+    let mut pipeline = TransactPipeline::new(state, 10, 1).unwrap();
+    assert!(pipeline.next_closure_scan_route(Some(route)).unwrap() == Some(route));
+    assert!(matches!(pipeline.decide_closure_scan(route, writer, Timestamp(100)).unwrap(),
+        Some(Decision::Append { position: 10, .. })));
+    pipeline.acknowledge(10).unwrap();
+    assert!(pipeline.next_closure_scan_route(None).unwrap().is_none());
 }
 
 #[test]

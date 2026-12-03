@@ -54,6 +54,8 @@
 --   An internal address-closure scan takes one bounded immutable contribution page from the exact acknowledged predecessor.
 --   An accepted close retains a dispatch entry for each declared route in the same cut as its queue items.
 --   Its publication binds the current Store writer claim and atomically records the page's digest and exact cursor.
+--   An exhausted page removes the route's dispatch entry in that same append when the deciding predecessor contains no later close for that route.
+--   The route cursor, queue evidence and partition serving fence survive dispatch removal.
 --   Recovery reconstructs the page at that predecessor before admitting its recorded effects.
 --   An eligible fresh Root marker line records its exact native manifest ordinal and a digest of its emitted marker keys with the contributing assertion.
 --   The bounded scan may tombstone a certified marker whose current owner is that exact original write.

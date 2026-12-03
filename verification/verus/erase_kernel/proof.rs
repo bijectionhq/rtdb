@@ -108,6 +108,13 @@ fn a_marker_scan_continuation_needs_the_exact_last_key() {
     assert(exact && !substituted);
 }
 
+fn dispatch_retirement_requires_an_exhausted_page_and_no_later_close() {
+    let finished = marker_scan_page::retires_native_dispatch(true, false);
+    let partial = marker_scan_page::retires_native_dispatch(false, false);
+    let queued = marker_scan_page::retires_native_dispatch(true, true);
+    assert(finished && !partial && !queued);
+}
+
 fn native_route_completion_requires_exact_effects_across_every_page() {
     let local = marker_scan_page::covers_native_contributor(true, false);
     let external = marker_scan_page::covers_native_contributor(true, true);

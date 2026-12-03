@@ -35,6 +35,13 @@ pub(super) fn publishes_native_completion(exhausted: bool, complete: bool) -> bo
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (exhausted && !later_close),
+))]
+pub(super) fn retires_native_dispatch(exhausted: bool, later_close: bool) -> bool {
+    exhausted && !later_close
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (exact_key && exact_publication && close > 0 && close < written && written <= head && exact_input),
 ))]
 pub(super) fn admits_native_completion_observation(
