@@ -67,7 +67,8 @@ After R5, L0 files are ordinary garbage once compaction supersedes them (as in X
   A separate release authority must keep the exact source payload publications available through the copy.
 - The trie collector protects the installed checkpoint's live and nascent tries within one partition authority.
 - Multi has recovery holds for the replica suffix (`rust/crates/multi/src/recovery_holds.rs`, peer commit `e298879a0`) and checkpoint-metadata holds (`rust/crates/multi/src/checkpoint_retention.rs`).
-- Models: `verification/tla/{InstalledCheckpoint,RecoveryReplay,Checkpoint,ResidenceRetirement}.tla`, `verification/mcrl2/CheckpointDiscovery.mcrl2`, the AutoHyper two-run check, and the Lean checkpoint-metadata laws.
+- The bounded studies cover installed roots, retry and checkpoint publication. [Residence retirement](../tla/RTDBReclaim-residence-retirement.cfg), [Recovery replay](../tla/RecoveryReplay.tla), [Checkpoint publication](../tla/Checkpoint.tla).
+  The mCRL2 and two-run checks still cover divergent startup outcomes and common admission, and the Lean checkpoint-metadata laws cover arbitrary finite histories. [Checkpoint discovery](../mcrl2/CheckpointDiscovery.mcrl2), [Checkpoint metadata](../lean/CheckpointMetadataRetention.lean).
 - Compactor reset names outputs in a new epoch (R3, `ae7b66e10`), so rebuilding from a root cannot collide with pre-reset names.
   Reset loads the installed checkpoint's bound table inventories and checks the live and nascent primary pairs before preparing publication.
 - The offline native `repair-checkpoint` command takes a known-good checkpoint digest and an exact later target digest from the same stopped local journal.
@@ -101,7 +102,7 @@ Production cutover requires checkpoint enumeration and collection to use the all
 ## Tests and proofs
 
 - **Native:** crash during compaction and during reset, then recover from a root plus the log suffix; collect superseded L0 files and recover again; trim the log below the root and recover.
-- **TLA+:** extend `InstalledCheckpoint.tla` and `ResidenceRetirement.tla` with roots as holds and L0 collection.
+- **TLA+** protects installed and admitted roots through replacement and exercises collection after the superseded root releases its dependencies. [Residence retirement](../tla/RTDBReclaim-residence-retirement.cfg), [Recovery collection](../tla/RTDBReclaim-recovery.cfg).
 - **Mutations that must fail:** releasing a root before its successor is complete; collecting an L0 file still in a live root's closure; trimming the log above a live root's first required record.
 
 ## Local retention verification

@@ -1020,12 +1020,12 @@ Checkpoint-adoption latency and inventory memory overhead have no benchmark resu
 
 === Installed-checkpoint protocol model
 
-The link:../tla/InstalledCheckpoint.tla[installed checkpoint model] separates current catalog supersession, replacement checkpoint publication, local adoption, reader capture and close, and physical deletion.
+The link:https://github.com/bijectionhq/rtdb/blob/e68e499956c57c02926cd40ed34eef3207670243/verification/tla/InstalledCheckpoint.tla[installed checkpoint model] separates current catalog supersession, replacement checkpoint publication, local adoption, reader capture and close, and physical deletion.
 It has two catalog cuts, one reader, a live and a nascent entry in the first cut, and one replacement entry.
 TLC visited all 31 reachable states without violating `InstalledReadable` or `ReaderReadable`.
 Using the current catalog in place of the installed checkpoint and omitting the nascent entry each violated `InstalledReadable`.
 The reachability check produced a trace that collects both original objects after replacement adoption.
-Apalache independently checked the two safety invariants through ten transitions and found the omitted nascent dependency.
+A separate symbolic run confirmed both safety invariants through ten transitions and found the omitted nascent dependency.
 The model assumes one authority, atomic transitions, and immutable object identities. It abstracts object bytes, I/O cancellation, replica log retention, and remote discovery.
 
 === Integrated model and ordered-index checks

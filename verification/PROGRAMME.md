@@ -168,7 +168,8 @@ Administrative paths still need verification across old snapshots, overlapping p
 
 The bounded open reads the newest retained announcement, loads its named root and checks the installed catalog against the announced cut. [Replication open](../rust/crates/replication/src/open.rs)
 The recovery proof binds the selected announcement to its committed frame and the exact installed suffix. [Announcement selection](rtdb/RTDB/Recovery/Select.lean) · [Recovery installation](rtdb/RTDB/System/Execution.lean)
-The listing and retry studies remain available in `tla/{RecoveryReplay,InstalledCheckpoint,Checkpoint,ResidenceRetirement}.tla` and `mcrl2/CheckpointDiscovery.mcrl2`.
+The listing and retry studies remain available in `tla/{RecoveryReplay,Checkpoint,ResidenceRetirement}.tla` and `mcrl2/CheckpointDiscovery.mcrl2`.
+The installed checkpoint and admitted readers stay reachable through a current-head advance and retirement. [Residence retirement](tla/RTDBReclaim-residence-retirement.cfg)
 
 **Open obligations:**
 

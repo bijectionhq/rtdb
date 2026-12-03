@@ -276,10 +276,8 @@ It also exercises the Azure adapter against a loopback provider and separately m
   It assumes each successful update sees the authoritative ledger at its linearization point.
 * The recovery collection configuration checks overlapping checkpoint generations, an active recovery reference, the required log suffix and delayed object deletion. link:tla/RTDBReclaim-recovery.cfg[Recovery collection], link:rtdb/evidence/W3-recovery-handoff-parity-landed.md[Checked recovery and handoff cases].
   A historical symbolic run checked the same safety conditions up to ten transitions.
-* `tla/InstalledCheckpoint.tla` models the local trie collector while compaction, checkpoint publication, checkpoint adoption, readers, and physical deletion advance separately.
-  It checks the distinct requirements supplied by live and nascent checkpoint entries and allows old files to be collected after the replacement is installed.
-  TLC explores its finite state space.
-  A historical symbolic run checked retention through ten transitions.
+* The residence retirement configuration protects the installed checkpoint, admitted readers, forks and recovery while the head and retirement floor advance. link:tla/RTDBReclaim-residence-retirement.cfg[Residence retirement].
+  The controls omit the installed checkpoint or one advertised dependency, and a witness collects the old and shared objects after a replacement is installed. link:tla/RTDBReclaim-retirement-forget-checkpoint.cfg[Checkpoint omission], link:tla/RTDBReclaim-recovery-omits-shared-edge.cfg[Dependency omission], link:tla/RTDBReclaim-retirement-witness.cfg[Collection witness].
 * `tla/RecoveryDiscovery.tla` models a separate fallback for missing checkpoint metadata during startup.
   The fallback requires a newer checkpoint in a refreshed listing and has no effect on replica-log retention.
 * The metadata retention configuration checks monotone publication and protection of metadata pinned by independent reader admissions. link:tla/RTDBReclaim-checkpoint-metadata.cfg[Metadata retention].
