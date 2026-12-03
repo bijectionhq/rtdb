@@ -94,11 +94,11 @@ async fn read_history(
                     Ok(true)
                 };
                 let Some(record) = record else {
-                    crate::scan::primary_point_events(request, &table.slug, &trie.key, Some(crate::IidScope::Set(keys)), usize::MAX, read_ahead, pages, visit).await?;
+                    crate::scan::primary_point_events(request, &table.slug, trie, Some(crate::IidScope::Set(keys)), usize::MAX, read_ahead, pages, visit).await?;
                     return Ok::<_, Anomaly>((rows, reservation, key_bytes));
                 };
                 let root = HistoryRoot::decode(record.stats(), record.file_size())?;
-                let key = ObjectKey::new(table.slug.recorded_artefact_key(&trie.key, record)?)?;
+                let key = trie.artefact_key(&table.slug, record)?;
                 let file = HistoryObject::open(request, key, record.file_size()).await?;
                 let directory = file.read(root.range()).await?;
                 let _directory = request.memory.reserve(directory.as_slice().len().saturating_mul(2).saturating_add(4096))?;
@@ -189,9 +189,9 @@ pub(crate) async fn visit_trie_events(request: &ScanRequest<'_>, slug: &rtdb_for
     trie: &CatalogTrie, scope: Option<crate::IidScope<'_>>, max_rows: usize,
     mut visit: impl FnMut(LocatedHistoryEvent<()>, Option<&[u8]>) -> Result<bool>) -> Result<Option<usize>> {
     let Some(record) = trie.artefact(entity_history::KIND, entity_history::ID, entity_history::VERSION) else {
-        return crate::scan::primary_point_events(request, slug, &trie.key, scope, max_rows, false, None, visit).await;
+        return crate::scan::primary_point_events(request, slug, trie, scope, max_rows, false, None, visit).await;
     };
-    let key = ObjectKey::new(slug.recorded_artefact_key(&trie.key, record)?)?;
+    let key = trie.artefact_key(slug, record)?;
     let root = HistoryRoot::decode(record.stats(), record.file_size())?;
     let file = HistoryObject::open(request, key, record.file_size()).await?;
     let directory = file.read(root.range()).await?;

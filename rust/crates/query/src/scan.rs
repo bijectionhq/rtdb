@@ -96,7 +96,7 @@ impl DataFileReader {
     }
 
     fn for_trie(storage: &Arc<BufferPool>, slug: &TableSlug, trie: &CatalogTrie) -> Result<Self> {
-        let mut reader = Self::new(storage, ObjectKey::new(slug.data_key(&trie.key))?);
+        let mut reader = Self::new(storage, trie.data_key(slug)?);
         reader.publication = VersionedFile::for_key(storage, &reader.key, trie.published_files.as_ref().and_then(|files| files.data.as_ref()))?;
         reader.published_size = Some(u64::try_from(trie.data_file_size).map_err(|error| invalid("file-size", error))?);
         Ok(reader)
@@ -560,11 +560,11 @@ fn decode_projected_page(
 /// `None` means the next page exceeded the limit after any earlier pages were visited.
 #[doc(hidden)]
 pub async fn visit_trie_iids(
-    context: &crate::QueryContext, storage: Arc<BufferPool>, slug: &TableSlug, trie: &TrieKey,
+    context: &crate::QueryContext, storage: Arc<BufferPool>, slug: &TableSlug, trie: &CatalogTrie,
     limit: usize, mut visit: impl FnMut(Iid) -> Result<()>,
 ) -> Result<Option<usize>> {
     context.check_cancelled()?;
-    let mut file = DataFileReader::new(&storage, ObjectKey::new(slug.data_key(trie))?);
+    let mut file = DataFileReader::new(&storage, trie.data_key(slug)?);
     let memory = &context.memory;
     let pages = file.open(memory).await?.layout.decoder.page_count();
     let mut rows = 0;
@@ -600,7 +600,7 @@ pub async fn visit_trie_iids(
 #[doc(hidden)]
 pub async fn visit_trie_events(
     storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
-    slug: &TableSlug, trie: &TrieKey, put_columns: &[String], visit: impl FnMut(&EventBatch) -> Result<()>,
+    slug: &TableSlug, trie: &CatalogTrie, put_columns: &[String], visit: impl FnMut(&EventBatch) -> Result<()>,
 ) -> Result<()> {
     visit_trie_events_as(storage, memory, cancellation, slug, trie, DataProjection::PutColumns(put_columns), visit).await
 }
@@ -608,16 +608,16 @@ pub async fn visit_trie_events(
 #[doc(hidden)]
 pub async fn visit_full_trie_events(
     storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
-    slug: &TableSlug, trie: &TrieKey, visit: impl FnMut(&EventBatch) -> Result<()>,
+    slug: &TableSlug, trie: &CatalogTrie, visit: impl FnMut(&EventBatch) -> Result<()>,
 ) -> Result<()> {
     visit_trie_events_as(storage, memory, cancellation, slug, trie, DataProjection::Full, visit).await
 }
 
 async fn visit_trie_events_as(
     storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
-    slug: &TableSlug, trie: &TrieKey, projection: DataProjection<'_>, mut visit: impl FnMut(&EventBatch) -> Result<()>,
+    slug: &TableSlug, trie: &CatalogTrie, projection: DataProjection<'_>, mut visit: impl FnMut(&EventBatch) -> Result<()>,
 ) -> Result<()> {
-    let mut file = DataFileReader::new(storage, ObjectKey::new(slug.data_key(trie))?);
+    let mut file = DataFileReader::new(storage, trie.data_key(slug)?);
     let pages = file.open(memory).await?.layout.decoder.page_count();
     for page in 0..pages {
         if cancellation.is_cancelled() { return Err(point_cancelled()); }
@@ -647,10 +647,10 @@ pub async fn visit_projected_data_events(
 /// Counts rows from persisted IPC message metadata, stopping above the requested limit.
 #[doc(hidden)]
 pub async fn trie_row_count_up_to(
-    context: &crate::QueryContext, storage: Arc<BufferPool>, slug: &TableSlug, trie: &TrieKey, limit: usize,
+    context: &crate::QueryContext, storage: Arc<BufferPool>, slug: &TableSlug, trie: &CatalogTrie, limit: usize,
 ) -> Result<Option<usize>> {
     context.check_cancelled()?;
-    let mut file = DataFileReader::new(&storage, ObjectKey::new(slug.data_key(trie))?);
+    let mut file = DataFileReader::new(&storage, trie.data_key(slug)?);
     let pages = file.open(&context.memory).await?.layout.decoder.page_count();
     let mut rows = 0usize;
     for page in 0..pages {
@@ -837,11 +837,11 @@ impl PointPages {
     }
 
     async fn read_values(
-        &self, trie: &TrieKey, page: u32, row: u32, slug: &TableSlug, storage: &BufferPool, memory: &Arc<MemoryBudget>,
+        &self, trie: &CatalogTrie, page: u32, row: u32, slug: &TableSlug, storage: &BufferPool, memory: &Arc<MemoryBudget>,
     ) -> Result<BTreeMap<String, (crate::columnar::ArrowVector, Arc<MemoryReservation>)>> {
-        let projection = self.pages.lock().get(&(trie.clone(), page)).and_then(|held| held.projection.clone());
+        let projection = self.pages.lock().get(&(trie.key.clone(), page)).and_then(|held| held.projection.clone());
         let Some(projection) = projection else { return Ok(BTreeMap::new()); };
-        let key = ObjectKey::new(slug.data_key(trie))?;
+        let key = trie.data_key(slug)?;
         let mut columns = BTreeMap::new();
         for column in projection.columns {
             let value = projection.values.get(&column, page as usize, row as usize)?;
@@ -873,22 +873,19 @@ struct RoutedPages {
 
 async fn route_pages(
     storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
-    slug: &TableSlug, trie: &TrieKey, record: Option<&CatalogTrie>, admits: impl Fn(Iid, Iid) -> bool,
+    slug: &TableSlug, trie: &CatalogTrie, admits: impl Fn(Iid, Iid) -> bool,
 ) -> Result<RoutedPages> {
-    let metadata_key = ObjectKey::new(slug.metadata_key(trie))?;
-    let mut file = match record {
-        Some(record) => DataFileReader::for_trie(storage, slug, record)?,
-        None => DataFileReader::new(storage, ObjectKey::new(slug.data_key(trie))?),
-    };
-    let compact = read_point_directory(storage, &metadata_key, record, memory).await?;
+    let metadata_key = trie.metadata_key(slug)?;
+    let mut file = DataFileReader::for_trie(storage, slug, trie)?;
+    let compact = read_point_directory(storage, &metadata_key, Some(trie), memory).await?;
     let full = match &compact {
         Some((point, charge)) => {
             file = file.with_point_directory(point, Arc::clone(charge))?;
             None
         }
         None => {
-            let metadata = read_metadata(storage, metadata_key, record, ReadPriority::Interactive, memory).await?;
-            file = file.with_metadata(&metadata, record.is_some_and(|trie| trie.metadata_file_size.is_some()), memory)?;
+            let metadata = read_metadata(storage, metadata_key, Some(trie), ReadPriority::Interactive, memory).await?;
+            file = file.with_metadata(&metadata, trie.metadata_file_size.is_some(), memory)?;
             Some(metadata)
         }
     };
@@ -925,8 +922,7 @@ pub(crate) async fn trie_events_in(
     slug: &TableSlug, trie: &CatalogTrie, (lower, upper): (Iid, Iid),
     mut visit: impl FnMut(rtdb_index::StoredEvent) -> Result<()>,
 ) -> Result<()> {
-    let routed = route_pages(storage, memory, cancellation, slug, &trie.key, Some(trie),
-        |first, last| first <= upper && last >= lower).await?;
+    let routed = route_pages(storage, memory, cancellation, slug, trie, |first, last| first <= upper && last >= lower).await?;
     let RoutedPages { mut file, pages, .. } = routed;
     if pages.is_empty() { return Ok(()); }
     file.open(memory).await?;
@@ -949,7 +945,7 @@ pub(crate) async fn trie_predecessor(
     storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
     slug: &TableSlug, trie: &CatalogTrie, target: Iid,
 ) -> Result<Option<rtdb_index::StoredEvent>> {
-    let routed = route_pages(storage, memory, cancellation, slug, &trie.key, Some(trie), |first, _| first <= target).await?;
+    let routed = route_pages(storage, memory, cancellation, slug, trie, |first, _| first <= target).await?;
     let RoutedPages { mut file, pages, .. } = routed;
     let mut pages: Vec<_> = pages.into_iter().map(|(page, ((lower, _), _))| (lower, page)).collect();
     pages.sort_unstable_by(|left, right| right.cmp(left));
@@ -973,13 +969,12 @@ pub(crate) async fn trie_predecessor(
 /// The events of `keys`, or of every entity, in one primary trie, read from the data pages whose metadata path covers them.
 /// `None` once more than `max_rows` rows would be inspected.
 pub(crate) async fn primary_point_events(
-    request: &crate::ScanRequest<'_>, slug: &TableSlug, trie: &TrieKey, keys: Option<crate::IidScope<'_>>, max_rows: usize,
+    request: &crate::ScanRequest<'_>, slug: &TableSlug, trie: &CatalogTrie, keys: Option<crate::IidScope<'_>>, max_rows: usize,
     read_ahead: bool, reuse: Option<&PointPages>,
     mut visit: impl FnMut(crate::LocatedHistoryEvent<()>, Option<&[u8]>) -> Result<bool>,
 ) -> Result<Option<usize>> {
     let memory = request.memory;
-    let record = request.snapshot.trie_catalog().trie(&request.scan.table.name.table, trie);
-    let routed = route_pages(request.storage, memory, request.cancellation, slug, trie, record,
+    let routed = route_pages(request.storage, memory, request.cancellation, slug, trie,
         |lower, upper| keys.is_none_or(|keys| keys.intersects(lower, upper))).await?;
     let RoutedPages { mut file, pages, .. } = routed;
     let owned_event_data = request.scan.table.name.table.is_owned_event_data();
@@ -1015,12 +1010,12 @@ pub(crate) async fn primary_point_events(
             let header = match cached { Some(cached) => cached.batch.header(row)?, None => batch.header(row)? };
             matched_put |= header.op == EventOp::Put;
             let event = crate::LocatedHistoryEvent { header, origin: batch.origin(row)?, witness: None,
-                location: crate::SearchRowLocation::Persisted { trie: trie.clone(), page,
+                location: crate::SearchRowLocation::Persisted { trie: trie.key.clone(), page,
                     row: u32::try_from(row).map_err(|error| invalid("point-row", error))? } };
             if !visit(event, batch.entity_key(row)?)? { return Ok(false); }
         }
         if matched_put && let Some(reuse) = reuse {
-            reuse.keep((trie.clone(), page), batch, charge, point_projection.clone());
+            reuse.keep((trie.key.clone(), page), batch, charge, point_projection.clone());
         }
         Ok(true)
     };
@@ -2921,7 +2916,9 @@ impl ScanVerifier<'_> {
         let point_values = if let ([row], Some(pages), Some(entry)) = (rows, point_pages, entry)
             && let SearchRowLocation::Persisted { trie, page, row } = &row.location
         {
-            pages.read_values(trie, *page, *row, &entry.slug, self.storage, memory).await?
+            let record = self.partition.trie_catalog().trie(table, trie).filter(|entry| entry.state == TrieState::Live)
+                .ok_or_else(|| invalid("search-row", "Resolved search row has no live source in this snapshot"))?;
+            pages.read_values(record, *page, *row, &entry.slug, self.storage, memory).await?
         } else {
             BTreeMap::new()
         };
@@ -2944,7 +2941,7 @@ impl ScanVerifier<'_> {
             let entry = entry.ok_or_else(|| invalid("search-row", "Resolved search row has no table entry"))?;
             let record = self.partition.trie_catalog().trie(table, &trie).filter(|entry| entry.state == TrieState::Live)
                 .ok_or_else(|| invalid("search-row", "Resolved search row has no live source in this snapshot"))?;
-            let metadata_key = ObjectKey::new(entry.slug.metadata_key(&trie))?;
+            let metadata_key = record.metadata_key(&entry.slug)?;
             let mut file = DataFileReader::for_trie(self.storage, &entry.slug, record)?;
             file = match read_point_directory(self.storage, &metadata_key, Some(record), memory).await? {
                 Some((point, charge)) => file.with_point_directory(&point, charge)?,
@@ -3261,7 +3258,7 @@ impl PartitionScan {
             let (lower, upper) = path_range(trie.key.part())?;
             if !self.path_matches(lower, upper) { continue; }
             let slug = slug.as_ref().ok_or_else(|| invalid("missing-table-slug", "Persisted trie has no recorded table registry entry"))?;
-            let key = ObjectKey::new(slug.metadata_key(&trie.key))?;
+            let key = trie.metadata_key(slug)?;
             let opened = read_metadata(&self.storage, key, Some(trie), ReadPriority::Scan, &self.execution.context.memory).await?;
             let metadata = &opened.file;
             files.admit(file_count, &self.execution.context.memory)?;
@@ -5451,8 +5448,51 @@ mod tests {
         assert_descriptor_lifetime(snapshot, table, Arc::new(MemoryStore::default()), None).await;
     }
 
+    fn catalogued<'a>(request: &crate::ScanRequest<'a>, trie: &TrieKey) -> &'a CatalogTrie {
+        request.snapshot.trie_catalog().trie(&request.scan.table.name.table, trie).expect("the fixture catalogues its trie")
+    }
+
     async fn persisted_page_fixture() -> (PartitionState, TableRef, Vec<StoredEvent>, Arc<MemoryStore>, usize) {
         persisted_pages(false).await
+    }
+
+    #[tokio::test]
+    async fn a_published_trie_is_read_under_its_descriptor_object_names() {
+        use rtdb_format::{keys::PhysicalObjectName, log::proto::publication};
+
+        let (state, table, events, store, _) = persisted_page_fixture().await;
+        let snapshot = state.value().snapshot();
+        let slug = snapshot.table_entry(&table).unwrap().slug.clone();
+        let keyed = snapshot.trie_entries(&table).into_iter().find(|trie| trie.key.level() == 0).unwrap().clone();
+        let producer: PhysicalObjectName = "~objects/00000000000040008000000000000001/00".parse().unwrap();
+        let object = |sequence, length| Some(publication::PhysicalObject {
+            name: Some(PhysicalObjectName { sequence, ..producer }.history_name().into()), sha256: Some(vec![0; 32]), length, version: None,
+        });
+        let data = store.get(&keyed.data_key(&slug).unwrap()).await.unwrap();
+        let metadata = store.get(&keyed.metadata_key(&slug).unwrap()).await.unwrap();
+        let published = CatalogTrie::published(&publication::File {
+            data: object(1, Some(data.len() as u64)), metadata: object(2, None), trie_key: Some(keyed.key.to_string()), ..Default::default()
+        }).unwrap();
+        store.put(&published.data_key(&slug).unwrap(), data.to_vec().into()).await.unwrap();
+        store.put(&published.metadata_key(&slug).unwrap(), metadata.to_vec().into()).await.unwrap();
+        store.delete(&keyed.data_key(&slug).unwrap()).await.unwrap();
+        store.delete(&keyed.metadata_key(&slug).unwrap()).await.unwrap();
+        let storage = Arc::new(BufferPool::new(store, 1 << 20));
+        let (_, execution, _) = descriptor_scan(snapshot, table, Arc::clone(&storage));
+        let context = execution.context.as_ref();
+        let expected: Vec<_> = events.iter().map(|event| event.iid).collect();
+
+        let mut iids = Vec::new();
+        assert_eq!(visit_trie_iids(context, Arc::clone(&storage), &slug, &published, 3, |iid| { iids.push(iid); Ok(()) }).await.unwrap(), Some(3));
+        assert_eq!(iids, expected);
+        let (lower, upper) = (*expected.iter().min().unwrap(), *expected.iter().max().unwrap());
+        let mut routed = Vec::new();
+        trie_events_in(&storage, &context.memory, &context.cancellation, &slug, &published, (lower, upper),
+            |event| { routed.push(event.iid); Ok(()) }).await.unwrap();
+        routed.sort();
+        let mut sorted = expected.clone();
+        sorted.sort();
+        assert_eq!(routed, sorted, "a point read routes through the metadata file under its published name");
     }
 
     #[tokio::test]
@@ -5460,7 +5500,7 @@ mod tests {
         let (state, table, events, store, _) = persisted_page_fixture().await;
         let snapshot = state.value().snapshot();
         let slug = snapshot.table_entry(&table).unwrap().slug.clone();
-        let trie = snapshot.trie_entries(&table).into_iter().find(|trie| trie.key.level() == 0).unwrap().key.clone();
+        let trie = snapshot.trie_entries(&table).into_iter().find(|trie| trie.key.level() == 0).unwrap().clone();
         let storage = Arc::new(BufferPool::new(store, 1 << 20));
         let (_, execution, _) = descriptor_scan(snapshot, table, Arc::clone(&storage));
         let context = execution.context.as_ref();
@@ -5481,8 +5521,8 @@ mod tests {
         let captured = state.value();
         let snapshot = captured.snapshot();
         let slug = snapshot.table_entry(&table).unwrap().slug.clone();
-        let trie = TrieKey::l0(captured.live().block_index()).unwrap();
-        let key = ObjectKey::new(slug.data_key(&trie)).unwrap();
+        let trie = CatalogTrie::notification(TrieKey::l0(captured.live().block_index()).unwrap(), 0, None).unwrap();
+        let key = trie.data_key(&slug).unwrap();
         for (index, event) in events.iter_mut().enumerate() {
             let StoredOperation::Put(document) = &mut event.operation else { panic!("Expected a put") };
             let payload = if index == 0 { "small".into() } else { "payload".repeat(64 << 10) };
@@ -5773,12 +5813,12 @@ mod tests {
             partition: &snapshot, storage: &storage, canonical_entity_iids: false, counts: Default::default(), ranked_projection_memory: None };
         let at = Interval::at(Timestamp(150)).unwrap();
         let keys = [events[1].iid].into();
-        let (trie, slug) = (&record.key, &snapshot.table_entry(&scan.table.name.table).unwrap().slug);
+        let slug = &snapshot.table_entry(&scan.table.name.table).unwrap().slug;
         let request = crate::ScanRequest { database: "xtdb", scan: &scan, candidate_iids: None, snapshot: &snapshot,
             storage: &storage, bounds: TemporalBounds { valid_time: at, system_time: at }, memory: &memory,
             current_time: execution.context.current_time, cancellation: &execution.context.cancellation,
             constants: &constants, verifier: &verifier, partitions: std::slice::from_ref(&snapshot) };
-        assert_eq!(primary_point_events(&request, slug, trie, Some(crate::IidScope::Set(&keys)), 0, false, None,
+        assert_eq!(primary_point_events(&request, slug, record, Some(crate::IidScope::Set(&keys)), 0, false, None,
             |_, _| panic!("An over-budget page must not be opened")).await.unwrap(), None);
         let rows = crate::table_point_rows(&request, &keys).await.unwrap().unwrap();
         let columns = verifier.gather_search_rows(&scan, &rows, None, None).await.unwrap();
@@ -5965,7 +6005,7 @@ mod tests {
             }
             for (continue_after_first, read_ahead) in [(false, true), (true, true), (true, false)] {
                 let mut visited = Vec::new();
-                let result = primary_point_events(&request, &entry.slug, &trie, scope, usize::MAX, read_ahead, None,
+                let result = primary_point_events(&request, &entry.slug, catalogued(&request, &trie), scope, usize::MAX, read_ahead, None,
                     |event, _| { visited.push(event.header.iid); Ok(continue_after_first) }).await;
                 assert_eq!(visited, [events[0].iid]);
                 if continue_after_first { assert!(result.is_err()); } else { assert_eq!(result.unwrap(), None); }
@@ -6051,11 +6091,11 @@ mod tests {
                 let bound = charge.unwrap().bytes();
                 assert!(storage.insert_view(&key, View::Page(0), Arc::new(CachedPage { batch, bound })));
             }
-            assert_eq!(primary_point_events(&request, &entry.slug, &trie, scope, 2, false, None, |_, _| {
+            assert_eq!(primary_point_events(&request, &entry.slug, catalogued(&request, &trie), scope, 2, false, None, |_, _| {
                 panic!("The entire page must fit before it visits any rows")
             }).await.unwrap(), None);
             let mut recorded = Vec::new();
-            assert_eq!(primary_point_events(&request, &entry.slug, &trie, scope, usize::MAX, false, None, |event, key| {
+            assert_eq!(primary_point_events(&request, &entry.slug, catalogued(&request, &trie), scope, usize::MAX, false, None, |event, key| {
                 let crate::SearchRowLocation::Persisted { trie: actual, page, row } = event.location else {
                     panic!("Expected a persisted point location");
                 };
@@ -6110,7 +6150,7 @@ mod tests {
             let keys = [events[0].iid].into();
             let read = || async {
                 let mut visited = Vec::new();
-                primary_point_events(&request, &entry.slug, &trie, Some(crate::IidScope::Set(&keys)), usize::MAX, read_ahead, None, |event, _| {
+                primary_point_events(&request, &entry.slug, catalogued(&request, &trie), Some(crate::IidScope::Set(&keys)), usize::MAX, read_ahead, None, |event, _| {
                     let crate::SearchRowLocation::Persisted { page, row, .. } = event.location else { panic!("Expected a persisted point location") };
                     visited.push((event.header.iid, page, row));
                     Ok(true)
@@ -6172,7 +6212,7 @@ mod tests {
             constants, verifier: &verifier, partitions: std::slice::from_ref(&snapshot) };
         let before = memory.used_bytes();
         let mut visited = Vec::new();
-        assert_eq!(primary_point_events(&request, &entry.slug, &trie, None, 2, false, None, |event, _| {
+        assert_eq!(primary_point_events(&request, &entry.slug, catalogued(&request, &trie), None, 2, false, None, |event, _| {
             assert!(memory.used_bytes() > before);
             if event.header.iid == events[0].iid { visited.push(event.header.iid); }
             Ok(true)

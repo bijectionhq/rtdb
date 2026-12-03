@@ -687,7 +687,7 @@ fn artefact_inventory<'a>(
                         .into_iter().try_fold(0, checked)?;
                     let names = artefact.pack_members.iter().try_fold(names, |n, member| checked(n, member.len()))?;
                     let _key_scratch = context.memory.reserve(checked(1024, scale(names, 16)?)?)?;
-                    let object = entry.slug.recorded_artefact_key(&trie.key, artefact)?;
+                    let object = trie.artefact_key(&entry.slug, artefact)?.as_str().to_owned();
                     if artefact.file_size.is_some_and(|size| size < 0) {
                         return Err(invalid("artefact-size", "A published artefact has a negative file size"));
                     }
