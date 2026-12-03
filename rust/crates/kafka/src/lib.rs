@@ -21,7 +21,8 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use rtdb_columnar::MemoryBudget;
 use rdkafka::{ClientConfig, Message, admin::{AdminClient, AdminOptions, NewTopic, ResourceSpecifier, TopicReplication}, client::DefaultClientContext,
-    consumer::{BaseConsumer, Consumer}, error::{KafkaError, RDKafkaErrorCode}, message::BorrowedMessage};
+    consumer::{BaseConsumer, Consumer}, error::{KafkaError, RDKafkaErrorCode}, message::BorrowedMessage,
+    metadata::{Metadata, MetadataPartition}};
 use rtdb_storage::{Error, IoRegion, Result as StorageResult, log::{AppendReceipt, Log, LogMetadata, LogOffset, LogRecord, LogReplayTail, LogTail}, sealing::{ClassicKeyVault, KafkaFrameKeys, KAFKA_LOG_SEAL_OVERHEAD}};
 use rtdb_types::{Anomaly, Result, Timestamp};
 use tokio::sync::{Semaphore, mpsc, oneshot};
@@ -78,17 +79,28 @@ enum RecordKind {
     Source,
     Replica,
     ReplicaWithBarriers,
+    OrderedSource,
+    OrderedReplica,
 }
 
 impl RecordKind {
     fn has_replica_references(self) -> bool {
-        matches!(self, Self::Replica | Self::ReplicaWithBarriers)
+        matches!(
+            self,
+            Self::Replica | Self::ReplicaWithBarriers | Self::OrderedReplica
+        )
+    }
+
+    fn requires_durable_topic(self) -> bool {
+        matches!(self, Self::OrderedSource | Self::OrderedReplica)
     }
 
     fn producer_rights(self, read_only: bool) -> Option<ProducerRights> {
         match (self, read_only) {
             (_, false) => Some(ProducerRights::Writable),
-            (Self::ReplicaWithBarriers, true) => Some(ProducerRights::BarriersOnly),
+            (Self::ReplicaWithBarriers | Self::OrderedReplica, true) => {
+                Some(ProducerRights::BarriersOnly)
+            }
             (_, true) => None,
         }
     }
@@ -131,6 +143,44 @@ impl KafkaLog {
         ).await
     }
 
+    pub async fn open_ordered_source(
+        cluster: &KafkaClusterConfig,
+        options: KafkaLogOptions,
+        observer: Arc<dyn KafkaObserver>,
+        memory: Arc<MemoryBudget>,
+        vault: ClassicKeyVault,
+    ) -> Result<OpenedKafkaLog> {
+        Self::open_log(
+            cluster,
+            options,
+            observer,
+            memory,
+            Some(vault),
+            RecordKind::OrderedSource,
+            None,
+        )
+        .await
+    }
+
+    pub async fn open_ordered_replica(
+        cluster: &KafkaClusterConfig,
+        options: KafkaLogOptions,
+        observer: Arc<dyn KafkaObserver>,
+        memory: Arc<MemoryBudget>,
+        vault: ClassicKeyVault,
+    ) -> Result<OpenedKafkaLog> {
+        Self::open_log(
+            cluster,
+            options,
+            observer,
+            memory,
+            Some(vault),
+            RecordKind::OrderedReplica,
+            None,
+        )
+        .await
+    }
+
     pub async fn open_classic_erasure(cluster: &KafkaClusterConfig, options: KafkaLogOptions, observer: Arc<dyn KafkaObserver>, memory: Arc<MemoryBudget>, vault: ClassicKeyVault, replica: bool, owner: [u8; 16], expected: Option<[u8; 16]>) -> Result<OpenedKafkaLog> {
         let kind = if replica { RecordKind::Replica } else { RecordKind::Source };
         Self::open_log(cluster, options, observer, memory, Some(vault), kind, Some(ErasureTopic { owner, expected })).await
@@ -159,9 +209,29 @@ impl KafkaLog {
             }
         }
         let configuration = LogConfiguration::from_cluster(cluster, Arc::clone(&memory))?;
+        let durable_topic = kind.requires_durable_topic();
+        let producer_rights = kind.producer_rights(options.read_only);
+        let validated_producer = if durable_topic && producer_rights.is_some() {
+            let prepared = configuration.prepare(Role::Producer)?;
+            topic_config::check_acknowledgements(
+                &prepared.configuration,
+                configuration.overridden_acks(),
+            )?;
+            Some(prepared)
+        } else {
+            None
+        };
         let admin_config = configuration.prepare(Role::Admin)?;
         if admin_config.configuration.get("transactional.id").is_some() { return Err(Anomaly::incorrect("xtdb.kafka/invalid-config", "XTDB logs do not open Kafka producer transactions")); }
-        let identity = ensure_topic(admin_config, &options, observer.as_ref(), vault.is_some(), erasure.is_some()).await?;
+        let identity = ensure_topic(
+            admin_config,
+            &options,
+            observer.as_ref(),
+            vault.is_some(),
+            erasure.is_some(),
+            durable_topic,
+        )
+        .await?;
         let consumer = consumer(&configuration, &options).map_err(Anomaly::from)?;
         let (start, end) = consumer.fetch_watermarks(&options.topic, 0, options.request_timeout).map_err(|error| Anomaly::from(transport_error(&options.topic, error)))?;
         let topic_id = identity.map(|(topic, _)| topic);
@@ -181,9 +251,13 @@ impl KafkaLog {
             _ => return Err(Anomaly::fault("xtdb.kafka/topic-identity", "The broker did not bind the Classic log's topic")),
         };
         let progress = Arc::new(Progress::new(end - 1));
-        let (access, driver) = if let Some(rights) = kind.producer_rights(options.read_only) {
+        let (access, driver) = if let Some(rights) = producer_rights {
             if let Some(configured) = configuration.overridden_acks() { observer.warning(KafkaWarning::AcknowledgementsOverridden { configured: configured.into() }); }
-            let producer = configuration.prepare(Role::Producer)?.open(|configuration| {
+            let prepared = match validated_producer {
+                Some(prepared) => prepared,
+                None => configuration.prepare(Role::Producer)?,
+            };
+            let producer = prepared.open(|configuration| {
                 producer_config(&configuration, &options, observer.as_ref(), keys.is_some()).create_with_context(driver::DeliveryContext {
                     progress: Arc::clone(&progress), topic: options.topic.clone(), keys: keys.clone(),
                 })
@@ -292,13 +366,14 @@ fn metadata(message: &BorrowedMessage<'_>, topic: &str) -> StorageResult<LogMeta
     Ok(LogMetadata { offset: LogOffset(message.offset()), timestamp: Timestamp(millis.checked_mul(1000).ok_or_else(|| Error::Remote { key: topic.into(), message: "Kafka timestamp exceeds microsecond range".into() })?) })
 }
 
-const ERASURE_TOPIC_CONFIG: [(&str, &str); 3] = [
-    ("cleanup.policy", "delete"),
-    ("retention.ms", "-1"),
-    ("retention.bytes", "-1"),
-];
-
-async fn ensure_topic(configuration: PreparedLogClient, options: &KafkaLogOptions, observer: &dyn KafkaObserver, require_identity: bool, default_erasure: bool) -> Result<Option<([u8; 16], bool)>> {
+async fn ensure_topic(
+    configuration: PreparedLogClient,
+    options: &KafkaLogOptions,
+    observer: &dyn KafkaObserver,
+    require_identity: bool,
+    default_erasure: bool,
+    durable_topic: bool,
+) -> Result<Option<([u8; 16], bool)>> {
     let admin = configuration.open(|mut config| {
         config.set("allow.auto.create.topics", "false");
         config.create::<AdminClient<DefaultClientContext>>()
@@ -309,9 +384,16 @@ async fn ensure_topic(configuration: PreparedLogClient, options: &KafkaLogOption
     let mut created = false;
     if missing {
         if !options.auto_create_topic { return Err(Anomaly::incorrect("xtdb.kafka/missing-topic", format!("Kafka topic '{}' does not exist", options.topic))); }
-        let mut topic = NewTopic::new(&options.topic, 1, TopicReplication::Fixed(1)).set("message.timestamp.type", "LogAppendTime");
-        if default_erasure {
-            for (key, value) in ERASURE_TOPIC_CONFIG { topic = topic.set(key, value); }
+        let mut topic = if durable_topic {
+            topic_config::new_topic(&options.topic)
+        } else {
+            NewTopic::new(&options.topic, 1, TopicReplication::Fixed(1))
+                .set("message.timestamp.type", "LogAppendTime")
+        };
+        if default_erasure && !durable_topic {
+            for (key, value) in topic_config::RETENTION {
+                topic = topic.set(key, value);
+            }
         }
         let results = admin.create_topics([&topic], &admin_options).await.map_err(|error| Anomaly::from(transport_error(&options.topic, error)))?;
         for result in results {
@@ -319,10 +401,7 @@ async fn ensure_topic(configuration: PreparedLogClient, options: &KafkaLogOption
         }
         metadata = admin.inner().fetch_metadata(Some(&options.topic), options.request_timeout).map_err(|error| Anomaly::from(transport_error(&options.topic, error)))?;
     }
-    let topic = metadata.topics().iter().find(|topic| topic.name() == options.topic).ok_or_else(|| Anomaly::fault("xtdb.kafka/missing-topic", "Kafka topic is absent after creation"))?;
-    if let Some(error) = topic.error() { return Err(Anomaly::fault("xtdb.kafka/topic-metadata", format!("Kafka metadata error: {error:?}"))); }
-    if topic.partitions().len() != 1 || topic.partitions()[0].id() != 0 { return Err(Anomaly::incorrect("xtdb.kafka/invalid-topic", "An XTDB Kafka log requires exactly one partition")); }
-    let replicas = topic.partitions()[0].replicas().len();
+    let replicas = single_partition(&metadata, &options.topic)?.replicas().len();
     let identity = if require_identity {
         let request = AdminOptions::new().request_timeout(Some(options.request_timeout));
         let id = admin.topic_id(&options.topic, &request).await
@@ -331,6 +410,32 @@ async fn ensure_topic(configuration: PreparedLogClient, options: &KafkaLogOption
     } else {
         None
     };
+    if durable_topic {
+        let metadata = admin
+            .inner()
+            .fetch_metadata(Some(&options.topic), options.request_timeout)
+            .map_err(|error| transport_error(&options.topic, error))?;
+        let partition = single_partition(&metadata, &options.topic)?;
+        topic_config::admit(
+            &admin,
+            &admin_options,
+            &options.topic,
+            partition.replicas(),
+            partition.isr(),
+        )
+        .await?;
+        let observed = admin
+            .topic_id(&options.topic, &admin_options)
+            .await
+            .map_err(|error| transport_error(&options.topic, error))?;
+        if identity.is_none_or(|(opened, _)| opened != observed) {
+            return Err(Anomaly::incorrect(
+                "xtdb.kafka/topic-identity",
+                "The Kafka topic changed during durability validation",
+            ));
+        }
+        return Ok(identity);
+    }
     if replicas < 2 && !default_erasure { return Ok(identity); }
     match admin.describe_configs([&ResourceSpecifier::Topic(&options.topic)], &admin_options).await {
         Ok(resources) => {
@@ -338,7 +443,7 @@ async fn ensure_topic(configuration: PreparedLogClient, options: &KafkaLogOption
             for resource in resources {
                 match resource {
                     Ok(resource) => {
-                        if default_erasure && ERASURE_TOPIC_CONFIG.iter().any(|(key, value)| {
+                        if default_erasure && topic_config::RETENTION.iter().any(|(key, value)| {
                             resource.get(key).and_then(|entry| entry.value.as_deref()) != Some(*value)
                         }) { return Err(erasure::incomplete_history()); }
                         if let Some(minimum) = resource.get("min.insync.replicas").and_then(|entry| entry.value.as_deref()).and_then(|value| value.parse::<i32>().ok()).filter(|minimum| *minimum < 2) {
@@ -355,6 +460,27 @@ async fn ensure_topic(configuration: PreparedLogClient, options: &KafkaLogOption
         Err(_) => observer.warning(KafkaWarning::ConfigurationUnavailable { topic: options.topic.clone() }),
     }
     Ok(identity)
+}
+
+fn single_partition<'a>(metadata: &'a Metadata, expected: &str) -> Result<&'a MetadataPartition> {
+    let topic = metadata
+        .topics()
+        .iter()
+        .find(|topic| topic.name() == expected)
+        .ok_or_else(|| Anomaly::fault("xtdb.kafka/missing-topic", "Kafka topic is absent after creation"))?;
+    if let Some(error) = topic.error() {
+        return Err(Anomaly::fault(
+            "xtdb.kafka/topic-metadata",
+            format!("Kafka metadata error: {error:?}"),
+        ));
+    }
+    match topic.partitions() {
+        [partition] if partition.id() == 0 => Ok(partition),
+        _ => Err(Anomaly::incorrect(
+            "xtdb.kafka/invalid-topic",
+            "An XTDB Kafka log requires exactly one partition",
+        )),
+    }
 }
 
 impl KafkaLog {
@@ -516,6 +642,42 @@ mod producer_rights_tests {
 
     impl KafkaObserver for Observer {
         fn warning(&self, _: KafkaWarning) {}
+    }
+
+    #[test]
+    fn topic_config_ordered_source_and_replica_require_a_durable_topic() {
+        assert!(RecordKind::OrderedSource.requires_durable_topic());
+        assert!(RecordKind::OrderedReplica.requires_durable_topic());
+        assert!(RecordKind::OrderedSource.producer_rights(true).is_none());
+        assert!(matches!(
+            RecordKind::OrderedReplica.producer_rights(true),
+            Some(ProducerRights::BarriersOnly)
+        ));
+    }
+
+    #[tokio::test]
+    async fn topic_config_ordered_producers_refuse_weak_acks_before_opening_a_topic() {
+        let mut cluster = KafkaClusterConfig::new("127.0.0.1:1");
+        cluster.properties_map.insert("acks".into(), "1".into());
+        for (kind, read_only) in [(RecordKind::OrderedSource, false), (RecordKind::OrderedReplica, true)] {
+            let mut options = KafkaLogOptions::new("durability-check");
+            options.read_only = read_only;
+            options.request_timeout = std::time::Duration::from_millis(10);
+            let rejected = KafkaLog::open_log(
+                &cluster,
+                options,
+                Arc::new(Observer),
+                MemoryBudget::new(1 << 22),
+                None,
+                kind,
+                None,
+            )
+            .await
+            .err()
+            .expect("an ordered producer must refuse the configured acknowledgements");
+            assert_eq!(rejected.code, "xtdb.kafka/invalid-config");
+            assert_eq!(rejected.message.as_deref(), Some("RTDB requires Kafka producer acks=all"));
+        }
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

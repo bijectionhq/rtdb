@@ -22,6 +22,12 @@
 -- Kafka prefix deletion requires the current writer epoch and an exact floor read back from the database reclamation ledger.
 -- The source floor names the native source and its journal epoch.
 -- The provider confirms the original topic and partition before reporting deletion complete.
+-- Ordered Kafka journals open only with effective infinite retention, unclean election disabled, and an in-sync replica minimum of two or more.
+-- The default profile requires at least three assigned replicas.
+-- Automatically created ordered journals use three replicas with a flush bound of one message.
+-- Writable journals and barrier producers require acknowledgements from the in-sync replica set.
+-- The configured replica assignment guarantees rack diversity for every eligible in-sync set, or the effective configuration records a finite flush bound.
+-- A time-based flush needs a finite topic interval and a finite flush check interval on every assigned broker.
 -- A sharing fork inherits the verified parent state at its retained cut.
 -- Its independent source starts with empty intake watermarks, and its authenticated lineage record starts the child's replica history.
 -- Kafka checkpoints authenticate a sharing fork's lineage position, including cuts before the first writer term.

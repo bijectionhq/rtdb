@@ -2,7 +2,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rdkafka::{
     ClientConfig,
-    admin::{AdminClient, AdminOptions, OwnedResourceSpecifier, ResourceSpecifier},
+    admin::{
+        AdminClient, AdminOptions, NewTopic, OwnedResourceSpecifier, ResourceSpecifier,
+        TopicReplication,
+    },
     client::DefaultClientContext,
 };
 use rtdb_types::{Anomaly, Result};
@@ -15,24 +18,70 @@ pub(super) const RETENTION: [(&str, &str); 3] = [
     ("retention.bytes", "-1"),
 ];
 
+const DEFAULT_REPLICATION_FACTOR: i32 = 3;
 const MINIMUM_IN_SYNC: usize = 2;
+
+pub(super) fn new_topic(name: &str) -> NewTopic<'_> {
+    let mut topic = NewTopic::new(name, 1, TopicReplication::Fixed(DEFAULT_REPLICATION_FACTOR))
+        .set("message.timestamp.type", "LogAppendTime")
+        .set("min.insync.replicas", "2")
+        .set("unclean.leader.election.enable", "false")
+        .set("flush.messages", "1");
+    for (key, value) in RETENTION {
+        topic = topic.set(key, value);
+    }
+    topic
+}
 
 struct TopicDurability {
     min_in_sync: usize,
-    bounded_flush: bool,
+    message_flush: bool,
+    flush_ms: Option<i64>,
 }
 
-pub(super) fn check_acknowledgements(client: &ClientConfig) -> Result<()> {
-    for key in ["acks", "request.required.acks"] {
-        if client
-            .get(key)
-            .is_some_and(|acks| !matches!(acks, "all" | "-1"))
-        {
-            return Err(Anomaly::incorrect(
-                "xtdb.kafka/invalid-config",
-                "RTDB requires Kafka producer acks=all",
-            ));
-        }
+struct BrokerDurability {
+    rack: Option<String>,
+    flush_check_ms: Option<i64>,
+}
+
+impl TopicDurability {
+    fn brokers_cover(&self, brokers: &[BrokerDurability]) -> bool {
+        let scheduled_flush = self.flush_ms.is_some_and(|flush_ms| {
+            !brokers.is_empty()
+                && brokers.iter().all(|broker| {
+                    broker.flush_check_ms.is_some_and(|interval| {
+                        flush_ms
+                            .checked_add(interval)
+                            .is_some_and(|bound| bound < i64::MAX)
+                    })
+                })
+        });
+        scheduled_flush
+            || racks_cover_minimum(
+                brokers.iter().map(|broker| broker.rack.as_deref()),
+                self.min_in_sync,
+            )
+    }
+}
+
+pub(super) fn check_acknowledgements(
+    client: &ClientConfig,
+    overridden: Option<&str>,
+) -> Result<()> {
+    let acknowledgement_values = [
+        client.get("acks"),
+        client.get("request.required.acks"),
+        overridden,
+    ];
+    if acknowledgement_values
+        .into_iter()
+        .flatten()
+        .any(|acks| !matches!(acks, "all" | "-1"))
+    {
+        return Err(Anomaly::incorrect(
+            "xtdb.kafka/invalid-config",
+            "RTDB requires Kafka producer acks=all",
+        ));
     }
     Ok(())
 }
@@ -61,34 +110,38 @@ pub(super) async fn admit(
         replicas,
         isr,
     )?;
-    if durability.bounded_flush {
+    if durability.message_flush {
         return Ok(());
     }
-    let racks = futures::future::try_join_all(replicas.iter().map(|&id| async move {
+    let brokers = futures::future::try_join_all(replicas.iter().map(|&id| async move {
         let mut resources = admin
             .describe_configs([&ResourceSpecifier::Broker(id)], request)
             .await
             .map_err(|error| transport_error(topic, error))?;
-        let resource = resources
+        let config = resources
             .pop()
             .and_then(std::result::Result::ok)
             .filter(|resource| {
                 resources.is_empty() && resource.specifier == OwnedResourceSpecifier::Broker(id)
-            });
-        let rack = resource
-            .and_then(|resource| {
-                resource
-                    .get("broker.rack")
-                    .and_then(|entry| entry.value.clone())
             })
-            .filter(|rack| !rack.trim().is_empty())
-            .ok_or_else(|| {
-                invalid("Kafka must report every assigned broker rack when flush is unbounded")
-            })?;
-        Ok::<_, Anomaly>(rack)
+            .ok_or_else(|| invalid("Kafka did not report configuration for an assigned broker"))?;
+        let rack = config
+            .get("broker.rack")
+            .and_then(|entry| entry.value.clone())
+            .filter(|rack| !rack.trim().is_empty());
+        let flush_check_ms = finite_setting(
+            config
+                .get("log.flush.scheduler.interval.ms")
+                .and_then(|entry| entry.value.as_deref()),
+            1,
+        );
+        Ok::<_, Anomaly>(BrokerDurability {
+            rack,
+            flush_check_ms,
+        })
     }))
     .await?;
-    if !racks_cover_minimum(racks.iter().map(String::as_str), durability.min_in_sync) {
+    if !durability.brokers_cover(&brokers) {
         return Err(invalid(
             "Kafka needs rack-diverse acknowledgements or a finite flush bound",
         ));
@@ -117,6 +170,11 @@ fn topic_durability<'a>(
         .ok_or_else(|| invalid("RTDB requires Kafka min.insync.replicas >= 2"))?;
     let assigned: BTreeSet<_> = replicas.iter().copied().collect();
     let available: BTreeSet<_> = isr.iter().copied().collect();
+    if assigned.len() < DEFAULT_REPLICATION_FACTOR as usize {
+        return Err(invalid(format!(
+            "RTDB requires at least {DEFAULT_REPLICATION_FACTOR} assigned Kafka replicas",
+        )));
+    }
     if assigned.len() != replicas.len()
         || available.len() != isr.len()
         || !available.is_subset(&assigned)
@@ -126,20 +184,28 @@ fn topic_durability<'a>(
             "Kafka has too few observed in-sync replicas to meet the configured minimum",
         ));
     }
-    let bounded_flush = ["flush.messages", "flush.ms"].into_iter().any(|key| {
-        get(key)
-            .and_then(|value| value.parse::<i64>().ok())
-            .is_some_and(|bound| (1..i64::MAX).contains(&bound))
-    });
     Ok(TopicDurability {
         min_in_sync,
-        bounded_flush,
+        message_flush: finite_setting(get("flush.messages"), 1).is_some(),
+        flush_ms: finite_setting(get("flush.ms"), 0),
     })
 }
 
-fn racks_cover_minimum<'a>(racks: impl IntoIterator<Item = &'a str>, min_in_sync: usize) -> bool {
+fn finite_setting(value: Option<&str>, minimum: i64) -> Option<i64> {
+    value
+        .and_then(|value| value.parse::<i64>().ok())
+        .filter(|bound| (minimum..i64::MAX).contains(bound))
+}
+
+fn racks_cover_minimum<'a>(
+    racks: impl IntoIterator<Item = Option<&'a str>>,
+    min_in_sync: usize,
+) -> bool {
     let mut by_rack = BTreeMap::new();
     for rack in racks {
+        let Some(rack) = rack else {
+            return false;
+        };
         *by_rack.entry(rack).or_insert(0) += 1;
     }
     !by_rack.is_empty() && by_rack.values().all(|count| *count < min_in_sync)
@@ -154,6 +220,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn topic_config_provisions_the_default_durability_profile() {
+        let topic = new_topic("ordered-journal");
+        assert_eq!(topic.num_partitions, 1);
+        assert!(matches!(topic.replication, TopicReplication::Fixed(3)));
+        let config: BTreeMap<_, _> = topic.config.into_iter().collect();
+        assert_eq!(config["message.timestamp.type"], "LogAppendTime");
+        assert_eq!(config["flush.messages"], "1");
+        let get = |key: &str| config.get(key).copied();
+        assert!(
+            topic_durability(get, &[1, 2, 3], &[1, 2])
+                .unwrap()
+                .message_flush
+        );
+        assert!(topic_durability(get, &[1, 2], &[1, 2]).is_err());
+    }
+
+    #[test]
     fn topic_config_refuses_missing_and_unsafe_broker_settings() {
         let config = BTreeMap::from([
             ("cleanup.policy", "delete"),
@@ -164,9 +247,9 @@ mod tests {
             ("flush.messages", "1"),
         ]);
         let validate = |values: &BTreeMap<&str, &str>| {
-            topic_durability(|key| values.get(key).copied(), &[1, 2], &[1, 2])
+            topic_durability(|key| values.get(key).copied(), &[1, 2, 3], &[1, 2])
         };
-        assert!(validate(&config).unwrap().bounded_flush);
+        assert!(validate(&config).unwrap().message_flush);
         for (key, value) in [
             ("cleanup.policy", "compact,delete"),
             ("retention.ms", "604800000"),
@@ -180,47 +263,75 @@ mod tests {
             unsafe_config.remove(key);
             assert!(validate(&unsafe_config).is_err(), "missing {key}");
         }
-        assert!(topic_durability(|key| config.get(key).copied(), &[1, 2], &[1]).is_err());
-        assert!(topic_durability(|key| config.get(key).copied(), &[1, 2], &[1, 1]).is_err());
-        assert!(topic_durability(|key| config.get(key).copied(), &[1, 2], &[1, 3]).is_err());
+        assert!(topic_durability(|key| config.get(key).copied(), &[1, 2, 3], &[1]).is_err());
+        assert!(topic_durability(|key| config.get(key).copied(), &[1, 2, 3], &[1, 1]).is_err());
+        assert!(topic_durability(|key| config.get(key).copied(), &[1, 2, 3], &[1, 4]).is_err());
     }
 
     #[test]
     fn topic_config_requires_each_eligible_isr_to_span_racks_or_flush() {
-        let mut config = BTreeMap::from([
+        let durability = TopicDurability {
+            min_in_sync: 2,
+            message_flush: false,
+            flush_ms: None,
+        };
+        let broker = |rack: &str| BrokerDurability {
+            rack: Some(rack.to_owned()),
+            flush_check_ms: None,
+        };
+        assert!(!durability.brokers_cover(&[broker("a"), broker("a"), broker("b")]));
+        assert!(durability.brokers_cover(&[broker("a"), broker("b"), broker("c")]));
+    }
+
+    #[test]
+    fn topic_config_requires_a_finite_flush_scheduler_on_every_assigned_broker() {
+        let config = BTreeMap::from([
             ("cleanup.policy", "delete"),
             ("retention.ms", "-1"),
             ("retention.bytes", "-1"),
             ("unclean.leader.election.enable", "false"),
             ("min.insync.replicas", "2"),
             ("flush.messages", "9223372036854775807"),
-            ("flush.ms", "0"),
+            ("flush.ms", "50"),
         ]);
-        let validate = |values: &BTreeMap<&str, &str>| {
-            topic_durability(|key| values.get(key).copied(), &[1, 2, 3], &[1, 3]).unwrap()
+        let durability =
+            topic_durability(|key| config.get(key).copied(), &[1, 2, 3], &[1, 3]).unwrap();
+        let broker = |setting| BrokerDurability {
+            rack: None,
+            flush_check_ms: finite_setting(setting, 1),
         };
-        let durability = validate(&config);
-        assert!(!durability.bounded_flush);
-        assert!(!racks_cover_minimum(
-            ["a", "a", "b"],
-            durability.min_in_sync
-        ));
-        assert!(racks_cover_minimum(["a", "b", "c"], durability.min_in_sync));
-        config.insert("flush.ms", "50");
-        assert!(validate(&config).bounded_flush);
+        assert!(!durability.message_flush);
+        for scheduler in [
+            None,
+            Some("0"),
+            Some("9223372036854775807"),
+            Some("9223372036854775806"),
+        ] {
+            assert!(!durability.brokers_cover(&[
+                broker(Some("10")),
+                broker(scheduler),
+                broker(Some("20"))
+            ]));
+        }
+        assert!(durability.brokers_cover(&[
+            broker(Some("10")),
+            broker(Some("15")),
+            broker(Some("20"))
+        ]));
     }
 
     #[test]
     fn topic_config_checks_both_acknowledgement_property_names() {
         let mut client = ClientConfig::new();
-        check_acknowledgements(&client).unwrap();
+        check_acknowledgements(&client, None).unwrap();
         client.set("acks", "all");
         client.set("request.required.acks", "-1");
-        check_acknowledgements(&client).unwrap();
+        check_acknowledgements(&client, None).unwrap();
+        assert!(check_acknowledgements(&client, Some("1")).is_err());
         for key in ["acks", "request.required.acks"] {
             let mut weaker = client.clone();
             weaker.set(key, "1");
-            assert!(check_acknowledgements(&weaker).is_err());
+            assert!(check_acknowledgements(&weaker, None).is_err());
         }
     }
 }
