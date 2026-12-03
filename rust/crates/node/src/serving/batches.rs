@@ -300,7 +300,7 @@ mod tests {
             }
             live.freeze(key(txs[1])).unwrap()
         };
-        let mut catalog = BoundedCatalog::empty(Incarnation([1; 32]), TableCatalog::default(), &store, PageCache::new(MemoryBudget::new(1 << 20)));
+        let mut catalog = BoundedCatalog::empty(Incarnation([1; 32]), TableCatalog::default(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)));
         for (at, record) in (3..).zip(rtdb_replication::flush_cut(&frozen(None, [1, 2]), Pos(2), &catalog, &store, &memory, rtdb_types::StatsSeed::for_tests()).await.unwrap()) {
             catalog = catalog.step(Pos(at), &CatalogEvent::Publish(record)).unwrap();
         }

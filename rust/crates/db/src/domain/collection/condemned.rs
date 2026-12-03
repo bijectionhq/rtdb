@@ -106,7 +106,7 @@ pub(crate) async fn copies_owed(store: &dyn ObjectStore, eraser: Uuid) -> Result
 
 /// Every root a database owns: its registered and pinned-for-it roots, and the roots its readers lease. A pin is its child's, not the registry's.
 struct Owned {
-    roots: Vec<(Uuid, ObjectRef)>,
+    roots: Vec<(Uuid, DbRoot)>,
     /// Each incarnation's fork ancestors: those its newest registered root records, the registry that pins it, and the
     /// successors of any of them declared lost.
     ancestors: BTreeMap<Uuid, BTreeSet<Uuid>>,
@@ -129,7 +129,7 @@ impl Holders<'_> {
             self.ancestors.entry(inc).or_default().extend(ancestors);
         }
         for (owner, root) in owned.roots {
-            if self.ended.contains(&owner) || !self.walked.insert((owner, identity(&root))) { continue; }
+            if self.ended.contains(&owner) || !self.walked.insert((owner, identity(&root.root))) { continue; }
             self.storage.reach(&[root], self.reach.entry(owner).or_default()).await?;
         }
         Ok(())
@@ -157,14 +157,14 @@ impl DomainStorage {
         let registries = registries(store).await?;
         for (inc, registry) in &registries {
             for (through, digest, _) in &registry.live {
-                roots.push((*inc, root_ref(*inc, *through, *digest)));
+                roots.push((*inc, db_root(*inc, *through, *digest)));
             }
             for pin in &registry.pins {
-                roots.push((pin.child, root_ref(*inc, pin.root.0, pin.root.1)));
+                roots.push((pin.child, db_root(*inc, pin.root.0, pin.root.1)));
                 ancestors.entry(pin.child).or_default().insert(*inc);
             }
             if let Some((at, digest, _)) = registry.live.iter().max_by_key(|(at, _, _)| *at) {
-                let catalog = BoundedCatalog::install(root_ref(*inc, *at, *digest), &self.store, Arc::clone(&cache)).await?;
+                let catalog = BoundedCatalog::install(root_ref(*inc, *at, *digest), &self.store, self.object_names(*inc).await?, Arc::clone(&cache)).await?;
                 if let Some(meta) = catalog.fold_meta()? {
                     ancestors.entry(*inc).or_default()
                         .extend(meta.ancestors().iter().map(|ancestor| Uuid::from_bytes(ancestor.incarnation)));
@@ -199,7 +199,7 @@ impl DomainStorage {
         let expired = self.lease_expiry();
         for inc in self.leased().await? {
             for root in self.ledger(inc).await?.leased_roots(expired).await? {
-                roots.push((root.inc, root_ref(root.inc, root.through, root.digest)));
+                roots.push((root.inc, db_root(root.inc, root.through, root.digest)));
             }
         }
         Ok(Owned { roots, ancestors })

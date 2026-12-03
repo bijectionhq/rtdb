@@ -130,7 +130,7 @@ pub(crate) async fn open(root: ObjectRef, announce: &Announce, catalogs: &Catalo
 pub(crate) async fn open_fork(database: Uuid, parent: Uuid, pin: ForkPin, catalogs: &Catalogs) -> Result<HeadState> {
     let refused = |detail: &dyn std::fmt::Display| InstallRefusal::Refused.anomaly(detail);
     let name = root_name(incarnation(parent), Pos(pin.at));
-    let catalog = BoundedCatalog::install(ObjectRef { name, digest: pin.root }, &catalogs.store, Arc::clone(&catalogs.cache)).await
+    let catalog = BoundedCatalog::install(ObjectRef { name, digest: pin.root }, &catalogs.store, catalogs.iid_key.object_names().clone(), Arc::clone(&catalogs.cache)).await
         .map_err(|error| match error.category {
             AnomalyCategory::Unavailable | AnomalyCategory::Busy => error,
             _ => refused(&error),
@@ -277,7 +277,7 @@ mod tests {
     /// The parent's root at its fold's head, as a flush announces it.
     async fn pinned(catalogs: &Catalogs, meta: &FoldMeta) -> ForkPin {
         let at = meta.head().basis.position();
-        let empty = BoundedCatalog::empty(incarnation(PARENT), Default::default(), &catalogs.store, Arc::clone(&catalogs.cache));
+        let empty = BoundedCatalog::empty(incarnation(PARENT), Default::default(), &catalogs.store, catalogs.iid_key.object_names().clone(), Arc::clone(&catalogs.cache));
         let root = write_root(&empty.with_fold_meta(meta).unwrap(), &empty, Pos(at), &catalogs.store).await.unwrap();
         ForkPin { at, root: root.digest, cap: None }
     }

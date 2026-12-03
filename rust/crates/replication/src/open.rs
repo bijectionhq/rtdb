@@ -166,7 +166,7 @@ pub async fn open_from_root(
         let catalog = Arc::new(match &announced {
             Some(announced) => {
                 let root = root_of(kernel, &announced.announce);
-                let catalog = BoundedCatalog::install(root, logs.store(), cache).await.map_err(refuse)?;
+                let catalog = BoundedCatalog::install(root, logs.store(), iid_key.object_names().clone(), cache).await.map_err(refuse)?;
                 validate_open_image(
                     &catalog,
                     root,
@@ -179,6 +179,7 @@ pub async fn open_from_root(
                 kernel,
                 TableCatalog::default().with_system_tables()?,
                 logs.store(),
+                iid_key.object_names().clone(),
                 cache,
             ),
         });
@@ -726,7 +727,7 @@ mod tests {
         let meta = FoldMeta::new(incarnation).advance(rtdb_index::Cut {
             basis: Basis::new(incarnation, through.0), system_time: recorded_time,
         }).unwrap();
-        let empty = BoundedCatalog::empty(kernel, TableCatalog::default(), &store, Arc::clone(&pages));
+        let empty = BoundedCatalog::empty(kernel, TableCatalog::default(), &store, rtdb_types::ObjectNameKey::for_tests(), Arc::clone(&pages));
         let candidate = empty.with_fold(FoldImage { t_through: recorded_time.0, ..Default::default() })
             .with_fold_meta(&meta).unwrap();
         let root = crate::flush::write_root(&candidate, &empty, through, &store).await.unwrap();
@@ -774,6 +775,7 @@ mod tests {
             Incarnation([3; 32]),
             TableCatalog::default(),
             &store,
+            rtdb_types::ObjectNameKey::for_tests(),
             PageCache::new(MemoryBudget::new(1 << 20)),
         );
         let at = Pos(1);
@@ -807,7 +809,7 @@ mod tests {
             .unwrap();
         announcement.root = root.digest;
         assert_eq!(root_of(empty.incarnation(), &announcement), root);
-        let installed = BoundedCatalog::install(root, &store, PageCache::new(MemoryBudget::new(1 << 20)))
+        let installed = BoundedCatalog::install(root, &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)))
             .await
             .unwrap();
         announcement.fold = installed.fold_digest();
@@ -850,7 +852,7 @@ mod tests {
         announcement.through = at;
         announcement.t_through = Timestamp(42);
         announcement.root = root.digest;
-        let installed = BoundedCatalog::install(root, &store, PageCache::new(MemoryBudget::new(1 << 20)))
+        let installed = BoundedCatalog::install(root, &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)))
             .await
             .unwrap();
         announcement.fold = installed.fold_digest();

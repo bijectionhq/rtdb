@@ -172,7 +172,7 @@ impl DomainStorage {
     /// plane checks this before parking a database it woke for its notices.
     pub async fn owes_notices(&self, inc: Uuid) -> Result<bool> {
         let cache = crate::multi::page_cache(self.options.cache_bytes, &self.options.memory);
-        collection::owes_notices(&self.store, cache, self.domain.as_str(), inc).await
+        collection::owes_notices(&self.store, self.lineage_secrets(), cache, self.domain.as_str(), inc).await
     }
 
     /// The buffer pool every residence of the domain reads its objects through.
@@ -202,6 +202,14 @@ impl DomainStorage {
     pub(crate) async fn iid_key(&self, inc: Uuid) -> Result<rtdb_types::IidKey> {
         rtdb_types::IidKey::of(&*self.options.lineage_secrets.of(*inc.as_bytes())).await
     }
+
+    /// The key `inc`'s catalog top pages are named under, from its lineage secret.
+    pub(crate) async fn object_names(&self, inc: Uuid) -> Result<rtdb_types::ObjectNameKey> {
+        collection::object_names(&*self.options.lineage_secrets, inc).await
+    }
+
+    /// The secrets each database's lineage keys derive from.
+    pub(crate) fn lineage_secrets(&self) -> &dyn rtdb_types::LineageSecrets { &*self.options.lineage_secrets }
 
     async fn open(
         &self, inc: Uuid, holder: Option<Arc<dyn rtdb_identity::Signer>>,

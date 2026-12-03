@@ -42,7 +42,7 @@ impl HeadState {
     pub fn empty(
         incarnation: Incarnation, meta: FoldMeta, store: &Arc<dyn ObjectStore>, cache: Arc<PageCache>, config: TrieConfig, iid_key: IidKey,
     ) -> Self {
-        let catalog = BoundedCatalog::empty(incarnation, TableCatalog::default(), store, cache);
+        let catalog = BoundedCatalog::empty(incarnation, TableCatalog::default(), store, iid_key.object_names().clone(), cache);
         let snapshot = Snapshot::new(Arc::default(), Arc::clone(catalog.table_catalog()), Arc::new(LiveIndex::new(None, config)), iid_key);
         Self { snapshot, catalog: Arc::new(catalog), meta: Arc::new(meta) }
     }
@@ -63,7 +63,7 @@ impl HeadState {
 
     /// The head of an announced image: the catalog installed from `root`, the fold metadata its top page records, and `live`.
     pub async fn install(root: ObjectRef, store: &Arc<dyn ObjectStore>, cache: Arc<PageCache>, live: LiveIndex, iid_key: IidKey) -> Result<Self> {
-        let catalog = BoundedCatalog::install(root, store, cache).await?;
+        let catalog = BoundedCatalog::install(root, store, iid_key.object_names().clone(), cache).await?;
         let meta = catalog.fold_meta()?
             .ok_or_else(|| Anomaly::fault("rtdb.index/head-install", "The catalog root records no fold metadata"))?;
         Self::from_parts(catalog, Arc::new(meta), live, iid_key)

@@ -25,7 +25,7 @@ fn file(seq: u64, level: i64, part: &[u8]) -> publication::File {
 fn catalog(files: Vec<publication::File>) -> BoundedCatalog {
     let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
     let table = TableRef::new("public", "foo");
-    let mut catalog = BoundedCatalog::empty(Incarnation([1; 32]), TableCatalog::default(), &store, PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)));
+    let mut catalog = BoundedCatalog::empty(Incarnation([1; 32]), TableCatalog::default(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)));
     for (index, file) in files.into_iter().enumerate() {
         let flushed = Pos(index as u64);
         let publication = Publication { table: table.clone(), base: flushed, inputs: Vec::new(), tail: Some((flushed, Pos(flushed.0 + 1))),

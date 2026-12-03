@@ -72,7 +72,8 @@ impl DomainStorage {
         if disposed(self.store.as_ref(), inc).await? { return Ok(None); }
         let name = root_name(crate::head::incarnation(inc), Pos(root.through));
         let cache = crate::multi::page_cache(self.options.cache_bytes, &self.options.memory);
-        match BoundedCatalog::install(ObjectRef { name, digest: root.digest }, &self.store, cache).await {
+        let names = self.object_names(inc).await?;
+        match BoundedCatalog::install(ObjectRef { name, digest: root.digest }, &self.store, names, cache).await {
             Ok(catalog) => Ok(Some(Arc::new(catalog))),
             Err(error) if error.category == AnomalyCategory::NotFound => Ok(None),
             Err(error) => Err(error),

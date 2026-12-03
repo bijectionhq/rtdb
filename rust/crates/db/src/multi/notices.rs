@@ -186,7 +186,7 @@ impl MultiDatabase {
     pub(super) async fn notice_laggards(&self, generation: Option<u64>) -> Result<std::collections::BTreeSet<Uuid>> {
         let Some(newest) = self.newest_erasure_notice(generation).await? else { return Ok(Default::default()) };
         let cache = super::page_cache(self.options.cache_bytes, &self.options.memory);
-        crate::domain::notice_laggards(&self.store, cache, self.options.database, newest).await
+        crate::domain::notice_laggards(&self.store, self.options.domain_storage.lineage_secrets(), cache, self.options.database, newest).await
     }
 
     /// Asks the waker to start each descendant that has not applied one of this incarnation's notices, at most once

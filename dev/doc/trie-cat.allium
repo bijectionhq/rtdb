@@ -227,6 +227,7 @@ entity TrieCatalog {
     -- The choice is a function of the image and the stored pages alone, so the holder and replay derive the same root.
     -- Re-sealing ends once no page is sealed under anything but the root's generation, so a fork child drains its parent's generation without rotating.
     -- A top page is stored under its digest as well as its name, so two roots at the same `through` are distinct objects.
+    -- The digest in its object name is keyed by the lineage's object-name key, so the name confirms no guess at the page; the page and its root record still carry the plain digest, σ_cat.
     -- For a position range with an exclusive start below its inclusive end, the feed selects files ending above the start and starting at or below the end.
     -- A recorded history-floor advance through an applied position raises only its named table's floor and persists through catalog installation.
     -- Also tracks max_through per shard for staleness detection.

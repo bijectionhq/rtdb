@@ -21,7 +21,7 @@ use rtdb_index::catalog::{BoundedCatalog, root_name};
 use rtdb_storage::sealing::unit_keys::{unit_key_generation, unit_key_object};
 use rtdb_store::{ObjectKey, ObjectStore};
 use rtdb_stream_journal::Epoch;
-use rtdb_types::{Anomaly, Result, Timestamp, kernel::{Incarnation, KeyName, ObjectRef, Pos}};
+use rtdb_types::{Anomaly, IidKey, LineageSecrets, ObjectNameKey, Result, Timestamp, kernel::{Incarnation, KeyName, ObjectRef, Pos}};
 use uuid::Uuid;
 
 use super::{
@@ -136,14 +136,14 @@ pub(crate) async fn generation_namers(store: &dyn ObjectStore) -> Result<BTreeMa
 /// The incarnations whose newest registered root records `ancestor` among its fork ancestors, or descends from a lost
 /// incarnation `ancestor` succeeded, with fewer of its erasure notices applied than through `through`.
 pub(crate) async fn notice_laggards(
-    store: &Arc<dyn ObjectStore>, cache: Arc<rtdb_index::catalog::PageCache>, ancestor: Uuid, through: u64,
+    store: &Arc<dyn ObjectStore>, secrets: &dyn LineageSecrets, cache: Arc<rtdb_index::catalog::PageCache>, ancestor: Uuid, through: u64,
 ) -> Result<BTreeSet<Uuid>> {
     let mut laggards = BTreeSet::new();
     let links = crate::domain::lost_successors(store.as_ref()).await?;
     for (inc, registry) in registries(store.as_ref()).await? {
         if inc == ancestor { continue; }
         let Some((at, digest, _)) = registry.live.iter().max_by_key(|(at, _, _)| *at) else { continue };
-        let catalog = BoundedCatalog::install(root_ref(inc, *at, *digest), store, Arc::clone(&cache)).await?;
+        let catalog = BoundedCatalog::install(root_ref(inc, *at, *digest), store, object_names(secrets, inc).await?, Arc::clone(&cache)).await?;
         let lags = catalog.fold_meta()?.is_some_and(|meta| {
             let as_ancestor = meta.ancestors().iter().find(|entry| entry.incarnation == *ancestor.as_bytes());
             match as_ancestor {
@@ -165,13 +165,13 @@ pub(crate) async fn notice_laggards(
 /// the incarnations between them are pinned, registered or ended; its fold carries the group only if it forked after
 /// the group's creation, and it reads the group's rows until it revokes the group itself.
 pub(crate) async fn custody_readers(
-    store: &Arc<dyn ObjectStore>, cache: Arc<rtdb_index::catalog::PageCache>, ancestor: Uuid, group: [u8; 16],
+    store: &Arc<dyn ObjectStore>, secrets: &dyn LineageSecrets, cache: Arc<rtdb_index::catalog::PageCache>, ancestor: Uuid, group: [u8; 16],
 ) -> Result<BTreeSet<Uuid>> {
     let mut readers = BTreeSet::new();
     for (inc, registry) in registries(store.as_ref()).await? {
         if inc == ancestor { continue; }
         let Some((at, digest, _)) = registry.live.iter().max_by_key(|(at, _, _)| *at) else { continue };
-        let catalog = BoundedCatalog::install(root_ref(inc, *at, *digest), store, Arc::clone(&cache)).await?;
+        let catalog = BoundedCatalog::install(root_ref(inc, *at, *digest), store, object_names(secrets, inc).await?, Arc::clone(&cache)).await?;
         let reads = catalog.fold_meta()?.is_some_and(|meta| {
             meta.ancestors().iter().any(|entry| entry.incarnation == *ancestor.as_bytes())
                 && meta.custody_origin(group) == Some(*ancestor.as_bytes())
@@ -186,11 +186,11 @@ pub(crate) async fn custody_readers(
 
 /// Whether `inc`'s newest registered root has applied fewer of an ancestor's erasure notices than that ancestor wrote.
 pub(crate) async fn owes_notices(
-    store: &Arc<dyn ObjectStore>, cache: Arc<rtdb_index::catalog::PageCache>, domain: &str, inc: Uuid,
+    store: &Arc<dyn ObjectStore>, secrets: &dyn LineageSecrets, cache: Arc<rtdb_index::catalog::PageCache>, domain: &str, inc: Uuid,
 ) -> Result<bool> {
     let Some(bytes) = registry(inc).read(store.as_ref()).await?.bytes else { return Ok(false) };
     let Some((at, digest, _)) = decode_registry(&bytes)?.live.into_iter().max_by_key(|(at, _, _)| *at) else { return Ok(false) };
-    let catalog = BoundedCatalog::install(root_ref(inc, at, digest), store, cache).await?;
+    let catalog = BoundedCatalog::install(root_ref(inc, at, digest), store, object_names(secrets, inc).await?, cache).await?;
     let Some(meta) = catalog.fold_meta()? else { return Ok(false) };
     let links = crate::domain::lost_successors(store.as_ref()).await?;
     let mut lines: Vec<(Uuid, u64)> = meta.ancestors().iter()
@@ -335,6 +335,20 @@ fn decode_root(bytes: &[u8]) -> Result<(RegisteredRoot, &[u8])> {
 fn root_ref(inc: Uuid, through: u64, digest: [u8; 32]) -> ObjectRef {
     ObjectRef { name: root_name(crate::head::incarnation(inc), Pos(through)), digest }
 }
+
+/// The key `inc`'s catalog top pages are named under, from its lineage secret.
+pub(crate) async fn object_names(secrets: &dyn LineageSecrets, inc: Uuid) -> Result<ObjectNameKey> {
+    Ok(IidKey::of(&*secrets.of(*inc.as_bytes())).await?.object_names().clone())
+}
+
+/// A root with the database whose lineage names its top page, which a walk of it has to know.
+#[derive(Clone, Copy, Debug)]
+struct DbRoot {
+    db: Uuid,
+    root: ObjectRef,
+}
+
+fn db_root(db: Uuid, through: u64, digest: [u8; 32]) -> DbRoot { DbRoot { db, root: root_ref(db, through, digest) } }
 
 /// A root, identified for the walked set; `ObjectRef` has no order.
 fn identity(root: &ObjectRef) -> (Vec<u8>, u64, [u8; 32]) {
@@ -514,22 +528,22 @@ impl DomainStorage {
         Ok(walked)
     }
 
-    async fn roots(&self) -> Result<Vec<ObjectRef>> {
+    async fn roots(&self) -> Result<Vec<DbRoot>> {
         let mut roots = Vec::new();
         for (inc, registered) in self.walked_roots().await? {
-            roots.extend(registered.into_iter().map(|(through, digest, _)| root_ref(inc, through, digest)));
+            roots.extend(registered.into_iter().map(|(through, digest, _)| db_root(inc, through, digest)));
         }
         for (parent, edges) in super::lineage::all_edges(self.store.as_ref()).await? {
             for edge in edges.values() {
-                roots.extend(edge.pinned().map(|(at, digest)| root_ref(parent, *at, *digest)));
+                roots.extend(edge.pinned().map(|(at, digest)| db_root(parent, *at, *digest)));
             }
         }
         for (db, root) in crate::multi::roots::current_colds(self.store.as_ref()).await? {
             match root {
-                crate::ColdRoot::Root(root) => roots.push(root_ref(db, root.announce.through.0, root.announce.root)),
+                crate::ColdRoot::Root(root) => roots.push(db_root(db, root.announce.through.0, root.announce.root)),
                 // The parent's root a fork child is born on stays reachable until the child cuts a root of its own,
                 // whether or not the parent's edge and pin remain.
-                crate::ColdRoot::Fork(fork) => roots.push(root_ref(fork.parent, fork.at, fork.root)),
+                crate::ColdRoot::Fork(fork) => roots.push(db_root(fork.parent, fork.at, fork.root)),
                 crate::ColdRoot::Empty => {}
             }
         }
@@ -615,15 +629,16 @@ impl DomainStorage {
     }
 
     /// The pages and published files each root reaches.
-    async fn reach(&self, roots: &[ObjectRef], reachable: &mut BTreeSet<ObjectKey>) -> Result<()> {
+    async fn reach(&self, roots: &[DbRoot], reachable: &mut BTreeSet<ObjectKey>) -> Result<()> {
         let cache = crate::multi::page_cache(self.options.cache_bytes, &self.options.memory);
-        for root in roots {
-            let pages = BoundedCatalog::reachable_pages(*root, &self.store, Arc::clone(&cache));
+        for DbRoot { db, root } in roots {
+            let names = self.object_names(*db).await?;
+            let pages = BoundedCatalog::reachable_pages(*root, &self.store, names.clone(), Arc::clone(&cache));
             futures::pin_mut!(pages);
             while let Some(key) = pages.next().await {
                 reachable.insert(key?);
             }
-            let catalog = BoundedCatalog::install(*root, &self.store, Arc::clone(&cache)).await?;
+            let catalog = BoundedCatalog::install(*root, &self.store, names, Arc::clone(&cache)).await?;
             // The summary counts each file and page by the incarnation that sealed it, inherited ones included.
             for key in catalog.fold().sealed_keys().chain(catalog.fold().page_keys()) {
                 reachable.insert(unit_key_object(key)?);
@@ -658,7 +673,7 @@ impl DomainStorage {
         let mut reachable = BTreeSet::new();
         self.reach(&roots, &mut reachable).await?;
         reachable.extend(self.unrooted().await?);
-        Ok(Collection { storage: self, walked: roots.iter().map(identity).collect(), reachable, listed })
+        Ok(Collection { storage: self, walked: roots.iter().map(|root| identity(&root.root)).collect(), reachable, listed })
     }
 }
 
@@ -702,10 +717,10 @@ impl Collection<'_> {
 
     /// Walks every root registered since this pass last looked.
     async fn catch_up(&mut self) -> Result<()> {
-        let fresh: Vec<ObjectRef> = self.storage.roots().await?.into_iter()
-            .filter(|root| !self.walked.contains(&identity(root))).collect();
+        let fresh: Vec<DbRoot> = self.storage.roots().await?.into_iter()
+            .filter(|root| !self.walked.contains(&identity(&root.root))).collect();
         self.storage.reach(&fresh, &mut self.reachable).await?;
-        self.walked.extend(fresh.iter().map(identity));
+        self.walked.extend(fresh.iter().map(|root| identity(&root.root)));
         self.reachable.extend(self.storage.unrooted().await?);
         Ok(())
     }

@@ -414,6 +414,7 @@ mod tests {
             Incarnation([3; 32]),
             TableCatalog::default(),
             &store,
+            rtdb_types::ObjectNameKey::for_tests(),
             PageCache::new(MemoryBudget::new(1 << 20)),
         );
         let memory = MemoryBudget::new(1 << 22);

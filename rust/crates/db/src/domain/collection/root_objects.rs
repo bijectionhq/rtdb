@@ -23,12 +23,13 @@ impl DomainStorage {
     /// Retires `db`'s superseded root objects; returns how many it deleted.
     pub async fn retire_root_objects_of(&self, db: Uuid) -> Result<usize> {
         let cache = crate::multi::page_cache(self.options.cache_bytes, &self.options.memory);
-        retire_root_objects(&self.store, cache, db).await
+        retire_root_objects(&self.store, self.object_names(db).await?, cache, db).await
     }
 }
 
-/// Retires `db`'s superseded root objects, unless `db` is disposed, whose root objects go with its prefixes.
-pub(crate) async fn retire_root_objects(store: &Arc<dyn ObjectStore>, cache: Arc<PageCache>, db: Uuid) -> Result<usize> {
+/// Retires `db`'s superseded root objects, unless `db` is disposed, whose root objects go with its prefixes; `names` is
+/// the key of `db`'s lineage.
+pub(crate) async fn retire_root_objects(store: &Arc<dyn ObjectStore>, names: ObjectNameKey, cache: Arc<PageCache>, db: Uuid) -> Result<usize> {
     let objects = roots::root_objects(store.as_ref(), db).await?;
     if objects.len() <= roots::KEPT_NEWEST {
         return Ok(0);
@@ -37,7 +38,7 @@ pub(crate) async fn retire_root_objects(store: &Arc<dyn ObjectStore>, cache: Arc
     if super::super::disposed(store.as_ref(), db).await? {
         return Ok(0);
     }
-    let catalog = BoundedCatalog::install(root_ref(db, newest.announce.through.0, newest.announce.root), store, cache).await?;
+    let catalog = BoundedCatalog::install(root_ref(db, newest.announce.through.0, newest.announce.root), store, names, cache).await?;
     let meta = catalog.fold_meta()?;
     let floor = [
         Some(catalog.fold().read_floor()),

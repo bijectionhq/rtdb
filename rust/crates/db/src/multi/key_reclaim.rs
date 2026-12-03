@@ -101,7 +101,7 @@ impl MultiDatabase {
                     // A child whose basis is only pinned has no registered root of its own yet.
                     namers.extend(self.state().transactions.head().meta.fork_pins().map(|(child, _)| uuid::Uuid::from_bytes(child)));
                     let cache = super::page_cache(self.options.cache_bytes, &self.options.memory);
-                    namers.extend(crate::domain::custody_readers(&self.store, cache, self.options.database, group).await?);
+                    namers.extend(crate::domain::custody_readers(&self.store, self.options.domain_storage.lineage_secrets(), cache, self.options.database, group).await?);
                 }
                 let Some(signed) = skip_busy(self.condemn_anchored(tenure, &ledgers.database, key, producer, now, &sign, condemnation, ErasureAuthority::Tenure(tenure.epoch.0)).await)?
                     .flatten() else { continue };

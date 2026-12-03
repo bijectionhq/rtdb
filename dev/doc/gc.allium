@@ -49,6 +49,8 @@ value StoredObject {
 
 value RootRef {
     -- A catalog root: the top page `root_name(incarnation, through)` and the digest its `Announce` names.
+    -- Its top page is stored under that digest keyed by its database's lineage key, so collection walks each root under the key of the database that registered, pinned or leased it, which it derives from that database's lineage secret.
+    -- A root whose lineage secret cannot be read fails the pass rather than leaving the root's pages unreached.
     incarnation: Bytes
     through: trie_cat/Position
     digest: Bytes

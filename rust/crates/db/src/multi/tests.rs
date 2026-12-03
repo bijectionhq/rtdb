@@ -3608,6 +3608,41 @@ async fn a_fork_child_writes_an_inherited_entity_under_its_parents_iid() {
     assert!(holds_under(&child, [1; 32], 1), "the child's version of the parent's entity has the parent's iid");
 }
 
+#[tokio::test]
+async fn collection_keeps_every_catalog_page_of_registered_roots_of_two_lineages() {
+    use futures::TryStreamExt as _;
+    const OTHER: Uuid = Uuid::from_u128(0x323456789abcdef0123456789abcdef0);
+    let secrets = [(DATABASE, [1; 32]), (OTHER, [2; 32])];
+    let cell = Cell::with_lineage_secrets(Arc::new(Lineages(secrets.into())));
+    let store: Arc<dyn rtdb_store::ObjectStore> = cell.store.clone();
+    let mut reached = Vec::new();
+    let mut tops = Vec::new();
+    for (inc, secret) in secrets {
+        cell.create(inc).await;
+        let mut writer = cell.writer(inc, 1).await;
+        writer.transact(&put(1, 1, "rooted")).await.unwrap();
+        writer.flush().await.unwrap().expect("live rows are due");
+        let announce = writer.state().announces.clone().unwrap().1.announce;
+        let epoch = writer.authority().unwrap().epoch;
+        crate::domain::register_roots(cell.store.as_ref(), inc, epoch, vec![(announce.through.0, announce.root, announce.keys.clone())], Vec::new())
+            .await.unwrap();
+        let root = rtdb_types::kernel::ObjectRef {
+            name: rtdb_index::catalog::root_name(crate::head::incarnation(inc), rtdb_types::kernel::Pos(announce.through.0)),
+            digest: announce.root,
+        };
+        let names = rtdb_types::ObjectNameKey::derive(&secret).unwrap();
+        tops.push(rtdb_index::catalog::pages::root_key(&root, &names).unwrap());
+        let pages: Vec<rtdb_store::ObjectKey> = rtdb_index::catalog::BoundedCatalog::reachable_pages(
+            root, &store, names, rtdb_index::catalog::PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)),
+        ).try_collect().await.unwrap();
+        reached.extend(pages);
+    }
+    cell.storage.collect().await.unwrap();
+    for key in tops.iter().chain(&reached) {
+        assert!(cell.store.get(key).await.is_ok(), "{key}, which a registered root reaches under its own lineage, survives collection");
+    }
+}
+
 mod seated;
 
 /// `inc`'s root objects, oldest first, with the announced position and top digest each names.
