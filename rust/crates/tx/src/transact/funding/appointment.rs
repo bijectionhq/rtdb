@@ -1,4 +1,5 @@
 use super::*;
+use crate::transact::state::{Rows, View};
 
 pub const FUNDED_APPOINTMENT: &str = "transact.funded-appointment";
 
@@ -28,7 +29,7 @@ impl FundingInput {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct StageOrder {
-    cut: BranchCut,
+    cut: Cut,
     fingerprint: [u8; 32],
 }
 
@@ -69,8 +70,7 @@ struct ReceiptPoint<'a> {
 impl<'a> ReceiptPoint<'a> {
     fn decode(guard: &'a Guard) -> Option<Self> {
         match guard {
-            Guard::Version { branch, table, id, valid_at: Some(at), expect: Version::Absent }
-                if branch == MAIN_BRANCH => Some(Self { table, id, at: *at }),
+            Guard::Version { table, id, valid_at: Some(at), expect: Version::Absent } => Some(Self { table, id, at: *at }),
             _ => None,
         }
     }
@@ -80,9 +80,8 @@ impl<'a> ReceiptPoint<'a> {
         Ok(Sha256::digest(coordinate).into())
     }
 
-    fn absent(&self, index: &BranchIndex) -> Result<()> {
-        let view = index.view(MAIN_BRANCH, At::Latest, Layer::Merged, self.at)?;
-        if view.row(self.table, self.id, self.at).is_some() {
+    fn absent(&self, view: &View<'_>) -> Result<()> {
+        if Rows::row(view, self.table, self.id, self.at)?.is_some() {
             return Err(appointment_conflict("The Original receipt point already has an ordered result"));
         }
         Ok(())
@@ -107,13 +106,15 @@ impl<'a> ReceiptPoint<'a> {
         Ok(())
     }
 
-    fn check_effects(&self, effects: &[BranchEffect], consuming: bool) -> Result<()> {
+    fn check_effects(&self, effects: &[Effect], consuming: bool) -> Result<()> {
         let mut writes = 0;
         for effect in effects {
-            let BranchEffect::Write { branch, table, event } = effect else { return Err(appointment_invalid()); };
-            if branch == MAIN_BRANCH && table == self.table && &event.id == self.id {
-                if !event.valid.contains(self.at) || event.image_at(self.at).is_none() { return Err(appointment_invalid()); }
-                writes += 1;
+            let Some((table, id)) = effect.row_key() else { return Err(appointment_invalid()); };
+            if table != self.table || &id != self.id { continue; }
+            match effect {
+                Effect::Put { valid, .. } if valid.contains(self.at) => writes += 1,
+                Effect::Put { .. } => {}
+                _ => return Err(appointment_invalid()),
             }
         }
         if writes != usize::from(consuming) { return Err(appointment_invalid()); }
@@ -150,24 +151,23 @@ impl Transact {
 
     fn check_activation_fences(&self, activation: Basis) -> Result<()> {
         let controls = self.requires.iter().filter_map(|guard| match guard {
-            Guard::Version { branch, table, id, valid_at: Some(_), expect: Version::Written(basis) }
-                if branch == MAIN_BRANCH && *basis == activation => Some((table, id)),
+            Guard::Version { table, id, valid_at: Some(_), expect: Version::Written(basis) }
+                if *basis == activation => Some((table, id)),
             _ => None,
         }).collect::<BTreeSet<_>>();
         if controls.len() < 2 { return Err(appointment_invalid()); }
         Ok(())
     }
 
-    fn check_activation_writes(&self, effects: &[BranchEffect]) -> Result<()> {
+    fn check_activation_writes(&self, effects: &[Effect]) -> Result<()> {
         let controls = effects.iter().filter_map(|effect| {
-            let BranchEffect::Write { branch, table, event } = effect else { return None; };
+            let Effect::Put { table, valid, .. } = effect else { return None; };
+            let (_, written) = effect.row_key()?;
             let guarded = self.requires.iter().any(|guard| matches!(guard,
-                Guard::Version { branch: target, table: relation, id, valid_at: Some(at),
-                    expect: Version::Absent | Version::Written(_) }
-                    if target == branch && relation == table && id == &event.id
-                        && event.valid.contains(*at) && event.image_at(*at).is_some()
+                Guard::Version { table: relation, id, valid_at: Some(at), expect: Version::Absent | Version::Written(_) }
+                    if relation == table && id == &written && valid.contains(*at)
             ));
-            guarded.then_some((table, &event.id))
+            guarded.then_some((table, written))
         }).collect::<BTreeSet<_>>();
         if controls.len() < 2 { return Err(appointment_invalid()); }
         Ok(())
@@ -179,8 +179,7 @@ impl Transact {
             || self.custody_request_digest.is_some()
             || self.window.not_before.zip(self.window.before).is_some_and(|(start, end)| start >= end)
             || self.ops.iter().chain(&self.otherwise).any(|op| {
-                !matches!(op, Op::Put { branch, .. } | Op::Delete { branch, .. } if branch == MAIN_BRANCH)
-                    || op.uses_custody()
+                !matches!(op, Op::Put { .. } | Op::Delete { .. }) || op.uses_custody()
             })
         {
             return Err(appointment_invalid());
@@ -217,15 +216,13 @@ impl AppointmentCommand {
     }
 
     pub(super) async fn verify(
-        self, owner: [u8; 32], request: &Transact, state: &TransactState, clock: &dyn DecisionClock,
-        managed_until: Option<Timestamp>,
+        self, owner: [u8; 32], request: &Transact, previous: Option<&StoredReceipt>, original: Option<Basis>,
+        clock: &dyn DecisionClock, managed_until: Option<Timestamp>,
     ) -> Option<AppointmentSample> {
         if request.check_appointment_shape(self).is_err() { return None; }
-        let namespace = managed_until.map(|_| owner);
-        let previous = state.receipts.get(&namespace).and_then(|receipts| receipts.get(&request.key));
         match self {
-            Self::Prepare { predecessor, .. } if previous.is_none() => {
-                let original = state.index().exact(predecessor).ok()?.basis;
+            Self::Prepare { .. } if previous.is_none() => {
+                let original = original?;
                 let observation = clock.observe().await.ok()?;
                 let reading = clock_slot_reading(observation.instant)?;
                 let end = Timestamp(reading.0.checked_add(1_000_000)?);
@@ -300,7 +297,7 @@ impl AppointmentSample {
 }
 
 impl FundedReceipt {
-    pub(in crate::transact) fn portable_appointment(self) -> Option<([u8; 32], Option<BranchCut>)> {
+    pub(in crate::transact) fn portable_appointment(self) -> Option<([u8; 32], Option<Cut>)> {
         let Phase::Appointment(appointment) = self.phase else { return None };
         let activated = match appointment.stage {
             AppointmentStage::Prepared => None,
@@ -323,7 +320,7 @@ impl FundedReceipt {
         matches!(self.phase, Phase::Appointment(Appointment { stage: AppointmentStage::Prepared | AppointmentStage::Activated(_), .. }))
     }
 
-    pub fn appointment_cut(self) -> Option<BranchCut> {
+    pub fn appointment_cut(self) -> Option<Cut> {
         let Phase::Appointment(state) = self.phase else { return None; };
         Some(match state.stage {
             AppointmentStage::Prepared => state.prepared.cut,
@@ -361,7 +358,7 @@ impl FundedReceipt {
     pub(in crate::transact) fn check_appointment_admission(self, tx: &ResolvedTransact, request: &Transact) -> Result<()> {
         let Phase::Appointment(state) = self.phase else { return Err(invalid_record()); };
         let receipt = &tx.receipt;
-        let cut = BranchCut { basis: receipt.basis, system_time: receipt.system_time };
+        let cut = Cut { basis: receipt.basis, system_time: receipt.system_time };
         let current = StageOrder { cut, fingerprint: tx.fingerprint };
         let (command, order) = match state.stage {
             AppointmentStage::Prepared => (AppointmentCommand::Prepare {
@@ -405,7 +402,7 @@ impl FundedReceipt {
         }
     }
 
-    pub(in crate::transact) fn appointment_valid(self, cut: BranchCut) -> bool {
+    pub(in crate::transact) fn appointment_valid(self, cut: Cut) -> bool {
         let Phase::Appointment(state) = self.phase else { return false; };
         let original = self.original;
         let clock = self.clock;
@@ -438,7 +435,7 @@ impl FundedReceipt {
         }
     }
 
-    pub(in crate::transact) fn managed_appointment_time_valid(self, cut: BranchCut) -> bool {
+    pub(in crate::transact) fn managed_appointment_time_valid(self, cut: Cut) -> bool {
         let Phase::Appointment(state) = self.phase else { return false; };
         let reading = self.reading();
         if !(self.clock.issued.instant..reading).contains(&state.prepared.cut.system_time) { return false; }
@@ -488,9 +485,27 @@ impl FundedReceipt {
     }
 }
 
+/// The `rtdb$receipts` namespace of the marker rows that retain each appointment's receipt
+/// point: a point carries at most one appointment.
+pub(in crate::transact) const APPOINTMENT_ADDRESS_NAMESPACE: [u8; 32] = *b"rtdb/v1/appointment-address\0\0\0\0\0";
+
+/// The marker row a prepared appointment writes for its receipt point.
+pub(in crate::transact) fn address_marker(address: [u8; 32], key: &[u8]) -> Effect {
+    let row = holder::ReceiptRow { namespace: Some(APPOINTMENT_ADDRESS_NAMESPACE), key: address.to_vec(), encoded: key.to_vec() };
+    Effect::Put { table: receipts_table(), valid: Interval::ALL, cells: row.cells() }
+}
+
+/// The marker read a fresh appointment preparation makes.
+pub(in crate::transact) fn address_read_key(request: &Transact) -> Option<ReadKey> {
+    if !request.require.iter().any(|feature| feature == FUNDED_APPOINTMENT) { return None; }
+    let [guard] = request.requires.as_slice() else { return None; };
+    let address = ReceiptPoint::decode(guard)?.address().ok()?;
+    Some(holder::ReceiptRow::read_key(Some(APPOINTMENT_ADDRESS_NAMESPACE), &address))
+}
+
 pub(in crate::transact) fn resolve_appointment(
     view: &View<'_>, request: &Transact, owner: [u8; 32], command: AppointmentCommand,
-    sample: Option<AppointmentSample>, previous: Option<&StoredReceipt>, cut: BranchCut, fingerprint: [u8; 32],
+    sample: Option<AppointmentSample>, previous: Option<&StoredReceipt>, cut: Cut, fingerprint: [u8; 32],
 ) -> Result<AppointmentDecision> {
     request.check_appointment_shape(command)?;
     if owner == [0; 32] || command.booking() == [0; 16] { return Err(appointment_invalid()); }
@@ -514,7 +529,7 @@ pub(in crate::transact) fn resolve_appointment(
             }
             (AppointmentCommand::Activate { .. }, AppointmentStage::Prepared) => {
                 let point = request.appointment_point(state.address)?;
-                point.absent(view.index)?;
+                point.absent(view)?;
                 point.check_ops(&request.ops, false)?;
                 let sample = sample.ok_or_else(appointment_unavailable)?;
                 let start = request.window.not_before.unwrap_or(Timestamp::MIN);
@@ -532,7 +547,7 @@ pub(in crate::transact) fn resolve_appointment(
             (AppointmentCommand::Consume { .. }, AppointmentStage::Activated(activation)) => {
                 request.check_activation_fences(activation.order.cut.basis)?;
                 let point = request.appointment_point(state.address)?;
-                point.absent(view.index)?;
+                point.absent(view)?;
                 point.check_ops(&request.ops, true)?;
                 if !request.otherwise.is_empty() { point.check_ops(&request.otherwise, true)?; }
                 let sample = sample.ok_or_else(appointment_unavailable)?;
@@ -560,13 +575,13 @@ pub(in crate::transact) fn resolve_appointment(
     } else {
         let AppointmentCommand::Prepare { predecessor, booking, intent } = command else { return Err(appointment_invalid()); };
         if intent == [0; 32] { return Err(appointment_invalid()); }
-        let original = view.durable_index.exact(predecessor)?.basis;
+        let original = view.exact(predecessor)?.basis;
         let point = ReceiptPoint::decode(&request.requires[0]).ok_or_else(appointment_invalid)?;
         let address = point.address()?;
-        if view.appointment_addresses.contains(&address) {
+        if view.reads.receipt(Some(APPOINTMENT_ADDRESS_NAMESPACE), &address)?.is_some() {
             return Err(appointment_conflict("The Original receipt point already has a retained appointment"));
         }
-        point.absent(view.index)?;
+        point.absent(view)?;
         let sample = sample.ok_or_else(appointment_unavailable)?;
         let reading = clock_slot_reading(sample.observation.instant).ok_or_else(appointment_invalid)?;
         let clock = OfferClock {
@@ -581,7 +596,7 @@ pub(in crate::transact) fn resolve_appointment(
 }
 
 pub(in crate::transact) fn check_appointment_effects(
-    request: &Transact, offer: FundedReceipt, outcome: &Outcome, effects: &[BranchEffect],
+    request: &Transact, offer: FundedReceipt, outcome: &Outcome, effects: &[Effect],
 ) -> Result<()> {
     let Phase::Appointment(state) = offer.phase else { return Err(invalid_record()); };
     match state.stage {

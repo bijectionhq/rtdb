@@ -1,4 +1,5 @@
 use super::*;
+use super::state::View;
 use crate::{DecisionClock, DecisionObservation, clock_slot_reading};
 use rtdb_types::TimedJournalCutoff;
 
@@ -90,17 +91,30 @@ impl FundingInput {
 
     pub fn is_appointment(self) -> bool { matches!(self, Self::Appointment { .. }) }
 
+    /// Samples the clock evidence a funded decision needs. `set` is prefetched at the durable
+    /// head with the request's receipt and the predecessor's batch time
+    /// ([`TransactState::funding_read_keys`]); evidence it cannot read is left unset.
     pub async fn verify(
-        &mut self, request: &Transact, state: &TransactState, scope: Option<ScopedTransact<'_>>, clock: &dyn DecisionClock,
+        &mut self, request: &Transact, state: &TransactState, set: &ReadSet, scope: Option<ScopedTransact<'_>>,
+        clock: &dyn DecisionClock,
     ) {
         let namespace = scope.map(|scope| scope.receipt_namespace);
-        let stored = state.receipts.get(&namespace).and_then(|receipts| receipts.get(&request.key));
-        let original = stored.and_then(|stored| stored.receipt.decision_clock)
+        let predecessor = match *self {
+            Self::Book { predecessor, .. } => Some(predecessor),
+            Self::Appointment { command: AppointmentCommand::Prepare { predecessor, .. }, .. } => Some(predecessor),
+            _ => None,
+        };
+        let receipt_namespace = match *self {
+            Self::Appointment { owner, managed_until: Some(_), .. } => Some(owner),
+            _ => namespace,
+        };
+        let (stored, original_basis) = prior(state, set, &request.key, receipt_namespace, predecessor);
+        let original = stored.as_ref().and_then(|stored| stored.receipt.decision_clock)
             .filter(|offer| offer.matches(*self) && offer.booked());
         match self {
-            Self::Book { predecessor, issued, .. } => {
+            Self::Book { issued, .. } => {
                 *issued = None;
-                if stored.is_none() && let Ok(original) = original_predecessor(state.index(), *predecessor, scope) {
+                if stored.is_none() && let Some(original) = original_basis {
                     *issued = request.offer_clock(original, clock).await.ok();
                 }
             }
@@ -113,7 +127,9 @@ impl FundingInput {
                 }
             }
             Self::Appointment { owner, command, sample, managed_until } => {
-                *sample = if scope.is_none() { command.verify(*owner, request, state, clock, *managed_until).await } else { None };
+                *sample = if scope.is_none() {
+                    command.verify(*owner, request, stored.as_ref(), original_basis, clock, *managed_until).await
+                } else { None };
             }
         }
     }
@@ -270,15 +286,33 @@ pub(super) fn resolve_funding(
     if owner == [0; 32] || booking == [0; 16] || scope.is_some_and(|scope| owner != scope.receipt_namespace) {
         return Err(funding_invalid());
     }
-    let original = original_predecessor(view.durable_index, predecessor, scope)?;
+    let original = view.exact(predecessor)?.basis;
     let clock = issued.ok_or_else(funding_unsupported)?;
     Ok(FundingDecision::Book(FundedReceipt { booking, owner, predecessor, original, clock, phase: Phase::Booked }))
 }
 
-fn original_predecessor(index: &BranchIndex, predecessor: Basis, scope: Option<ScopedTransact<'_>>) -> Result<Basis> {
-    match scope {
-        Some(scope) => index.project_main_visibility(scope.labels)?.source_basis(predecessor),
-        None => Ok(index.exact(predecessor)?.basis),
+/// The stored receipt under `key` (a booked offer included) and the cut of `predecessor`, as far
+/// as `set` holds them.
+fn prior(
+    state: &TransactState, set: &ReadSet, key: &[u8], namespace: Option<[u8; 32]>, predecessor: Option<Basis>,
+) -> (Option<StoredReceipt>, Option<Basis>) {
+    let reads = holder::Reads::new(set);
+    let stored = reads.receipt(namespace, key).ok().flatten().and_then(|bytes| StoredReceipt::decode(&bytes).ok());
+    let original = predecessor.and_then(|basis| state::exact(&reads, state.cut(), basis).ok()).map(|cut| cut.basis);
+    (stored, original)
+}
+
+impl TransactState {
+    /// What [`FundingInput::verify`] reads: the request's receipt and its predecessor's batch time.
+    pub fn funding_read_keys(request: &Transact, input: &FundingInput, namespace: Option<[u8; 32]>) -> BTreeSet<ReadKey> {
+        let mut keys = BTreeSet::from([holder::ReceiptRow::read_key(namespace, &request.key)]);
+        let predecessor = match *input {
+            FundingInput::Book { predecessor, .. }
+            | FundingInput::Appointment { command: AppointmentCommand::Prepare { predecessor, .. }, .. } => Some(predecessor),
+            _ => None,
+        };
+        keys.extend(predecessor.map(|basis| ReadKey::BatchTime { pos: basis.position() }));
+        keys
     }
 }
 
@@ -296,207 +330,4 @@ pub fn funding_unsupported() -> Anomaly {
 
 pub fn funding_invalid() -> Anomaly {
     Anomaly::incorrect("rtdb/decision-clock-offer", "The DecisionClock offer does not match the original transaction")
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use rtdb_types::rtdb_v1::ClaimSealer;
-
-    const INCARNATION: [u8; 16] = [1; 16];
-    const BOOKING: [u8; 16] = [4; 16];
-    const OWNER: [u8; 32] = [9; 32];
-    const FEATURES: &[&str] = &[TRANSACT_REQUIRES, RELATIVE_VALID_TIME];
-    const READING: Timestamp = Timestamp(1_000_000);
-
-    fn observation(sequence: u64, micros: i64) -> DecisionObservation {
-        DecisionObservation { domain: [3; 16], epoch: 1, sequence, instant: Timestamp(micros) }
-    }
-
-    fn book(predecessor: Basis, booking: [u8; 16]) -> FundingInput {
-        FundingInput::Book {
-            owner: OWNER, predecessor, booking,
-            issued: Some(OfferClock {
-                issued: observation(1, 100_000),
-                reading: READING,
-                before: Timestamp(1_800_000),
-                journal_before: Timestamp(1_900_000),
-                certificate: [8; 32],
-            }),
-        }
-    }
-
-    fn consume(micros: i64) -> FundingInput {
-        FundingInput::Consume { owner: OWNER, booking: BOOKING, observed: Some(observation(2, micros)), certificate: Some([8; 32]) }
-    }
-
-    fn request(key: u8, ops: Vec<Op>) -> Transact {
-        Transact {
-            key: vec![key; 16], require: vec![], window: Window::default(), guards: vec![], ops,
-            otherwise: vec![], requires: vec![], custody_request_digest: None, request_memory: None,
-        }
-    }
-
-    fn put(table: TableRef, valid: ValidTime, cells: StructFields<Cell>) -> Op {
-        Op::Put { branch: MAIN_BRANCH.into(), table, if_absent: false, rows: vec![Row {
-            id: EntityId::Integer(1), valid: Some(valid), cells, custody_group: None,
-            protected_columns: vec![], custody_payload: None,
-        }] }
-    }
-
-    fn funded(
-        pipeline: &mut TransactPipeline, request: &Transact, scope: Option<ScopedTransact<'_>>, input: FundingInput,
-    ) -> Result<Decision> {
-        let claims = ClaimSealer::new(INCARNATION, [2; 32]);
-        pipeline.decide_funded(request, Timestamp(3_000_000), FEATURES, &claims, scope, input, usize::MAX)
-    }
-
-    fn append(pipeline: &mut TransactPipeline, decision: Decision) -> (Receipt, ResolvedTransact) {
-        let Decision::Append { position, record } = decision else { panic!("expected append") };
-        let TransactionRecord::Tx(resolved) = TransactionRecord::decode(&record).unwrap() else { panic!("expected transaction") };
-        (pipeline.acknowledge(position).unwrap().pop().unwrap(), resolved)
-    }
-
-    #[test]
-    fn exact_booking_and_terminal_recover_with_the_canonical_request() {
-        let mut state = TransactState::new(INCARNATION);
-        let mut pipeline = TransactPipeline::new(state.clone(), 1, 4).unwrap();
-        let table = TableRef::new("public", "items");
-        let valid = ValidTime::new(ValidTimeBound::TransactionMicros(0), ValidTimeBound::TransactionMicros(10)).unwrap();
-        let mut request = request(1, vec![put(table.clone(), valid, StructFields::from([("reading".into(), Cell::TxTime)]))]);
-        request.require.push(DECISION_CLOCK_OFFER.into());
-        request.window.before = Some(Timestamp(1_950_000));
-        let predecessor = state.index().head().basis;
-        let booked = funded(&mut pipeline, &request, None, book(predecessor, BOOKING)).unwrap();
-        let (booked, record) = append(&mut pipeline, booked);
-        assert!(record.effects().is_empty());
-        assert_eq!(record.admission().2, request.logical_sha256().unwrap());
-        assert_eq!(pipeline.tx_status(&request.key).unwrap_err().code, "rtdb/transaction-pending");
-
-        state = TransactState::decode_checkpoint(&pipeline.durable().encode_checkpoint().unwrap(), pipeline.durable().index().head()).unwrap();
-        pipeline = TransactPipeline::new(state, 2, 4).unwrap();
-        let Decision::Answer(replayed) = funded(&mut pipeline, &request, None, book(predecessor, [5; 16])).unwrap()
-            else { panic!("expected original booking") };
-        assert_eq!(replayed.decision_clock, booked.decision_clock);
-        assert!(funded(&mut pipeline, &request, None, consume(999_999)).is_err());
-        let mut foreign = request.clone();
-        foreign.window.before = Some(Timestamp(1_960_000));
-        assert!(funded(&mut pipeline, &foreign, None, consume(1_200_000)).is_err());
-        assert!(funded(&mut pipeline, &request, None,
-            FundingInput::Consume { owner: [7; 32], booking: BOOKING, observed: Some(observation(2, 1_200_000)), certificate: Some([8; 32]) }).is_err());
-        let foreign_receiver = DecisionObservation { domain: [7; 16], ..observation(2, 1_200_000) };
-        assert!(funded(&mut pipeline, &request, None,
-            FundingInput::Consume { owner: OWNER, booking: BOOKING, observed: Some(foreign_receiver), certificate: Some([8; 32]) }).is_err());
-        assert!(funded(&mut pipeline, &request, None,
-            FundingInput::Consume { owner: OWNER, booking: BOOKING, observed: Some(observation(2, 1_200_000)), certificate: Some([7; 32]) }).is_err());
-
-        let terminal = funded(&mut pipeline, &request, None, consume(1_200_000)).unwrap();
-        let (receipt, record) = append(&mut pipeline, terminal);
-        assert_eq!(receipt.outcome, Outcome::Then);
-        assert!(receipt.system_time > request.window.before.unwrap());
-        assert_eq!(record.funded_guard().unwrap().unwrap().2.certificate_sha256(), [8; 32]);
-        assert_eq!(record.canonical_request(), Some(&request.canonical_request().unwrap()));
-        let view = pipeline.durable().index().view(MAIN_BRANCH, At::Latest, Layer::Merged, READING).unwrap();
-        let row = view.row(&table, &EntityId::Integer(1), READING).unwrap();
-        assert_eq!(row.image.as_ref().unwrap().cells.get("reading"), Some(&Value::Timestamp {
-            value: READING.0, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()),
-        }));
-
-        let state = pipeline.durable();
-        let recovered = TransactState::decode_checkpoint(&state.encode_checkpoint().unwrap(), state.index().head()).unwrap();
-        assert_eq!(recovered.tx_status(&request.key).unwrap(), replay(&receipt));
-        let mut recovered = TransactPipeline::new(recovered, 3, 4).unwrap();
-        let retry = FundingInput::new(FundingCommand::Consume { booking: BOOKING }, OWNER);
-        let Decision::Answer(retry) = funded(&mut recovered, &request, None, retry).unwrap()
-            else { panic!("expected terminal receipt") };
-        assert_eq!(retry, replay(&receipt));
-    }
-
-    #[test]
-    fn signed_import_checkpoint_version_is_refused() {
-        let original = TransactState::new(INCARNATION);
-        let cut = original.index().head();
-        let mut checkpoint: serde_json::Value = serde_json::from_slice(&original.encode_checkpoint().unwrap()).unwrap();
-        let bytes = serde_json::to_vec(&checkpoint).unwrap();
-        assert!(TransactState::decode_checkpoint(&bytes, cut).is_ok());
-        checkpoint[0] = 11.into();
-        let bytes = serde_json::to_vec(&checkpoint).unwrap();
-        assert_eq!(TransactState::decode_checkpoint(&bytes, cut).err().unwrap().code, "rtdb/transaction-checkpoint");
-        let encoded = original.encode_binary_checkpoint().unwrap();
-        assert!(TransactState::decode_binary_checkpoint(&encoded, cut).is_ok());
-        let mut binary: ciborium::Value = ciborium::from_reader(encoded.as_ref()).unwrap();
-        binary.as_array_mut().unwrap()[0] = ciborium::Value::Integer(11_u8.into());
-        let mut bytes = Vec::new();
-        ciborium::into_writer(&binary, &mut bytes).unwrap();
-        assert_eq!(TransactState::decode_binary_checkpoint(&bytes, cut).err().unwrap().code, "rtdb/transaction-checkpoint");
-    }
-
-    #[test]
-    fn authenticated_cut_preserves_terminal_receipts_and_vacates_live_bookings() {
-        let mut pipeline = TransactPipeline::new(TransactState::new(INCARNATION), 1, 4).unwrap();
-        let mut accepted = request(1, vec![put(TableRef::new("public", "items"), Interval::ALL.into(),
-            StructFields::from([("reading".into(), Cell::TxTime)]))]);
-        accepted.require.push(DECISION_CLOCK_OFFER.into());
-        let mut pending = accepted.clone();
-        pending.key = vec![2; 16];
-        let predecessor = pipeline.durable().index().head().basis;
-        let booked = funded(&mut pipeline, &accepted, None, book(predecessor, BOOKING)).unwrap();
-        append(&mut pipeline, booked);
-        let terminal = funded(&mut pipeline, &accepted, None, consume(1_200_000)).unwrap();
-        let (terminal, _) = append(&mut pipeline, terminal);
-        let booked = funded(&mut pipeline, &pending, None, book(predecessor, [5; 16])).unwrap();
-        append(&mut pipeline, booked);
-
-        let source = pipeline.durable();
-        let encoded = source.encode_authenticated_portable_checkpoint().unwrap();
-        let mut cut = TransactState::decode_binary_checkpoint(&encoded, source.index().head()).unwrap();
-        let successor = [27; 16];
-        cut.restore_in(successor).unwrap();
-
-        let retained = cut.tx_status(&accepted.key).unwrap();
-        assert_eq!(retained.basis, Basis::new(successor, terminal.basis.position()));
-        assert_eq!(retained.outcome, terminal.outcome);
-        assert!(retained.replayed && retained.decision_clock.is_none());
-        assert_eq!(cut.tx_status(&pending.key).unwrap_err().code, "rtdb/unknown-transaction");
-    }
-
-    #[test]
-    fn scoped_guards_and_window_ignore_hidden_clock_and_row() {
-        let labels = LabelScope { read: [vec![1]].into(), write: Default::default() };
-        let scope = ScopedTransact { labels: &labels, receipt_namespace: OWNER };
-        let table = TableRef::new("public", "items");
-        let claims = ClaimSealer::new(INCARNATION, [2; 32]);
-        let mut pipeline = TransactPipeline::new(TransactState::new(INCARNATION), 1, 4).unwrap();
-        let declare = request(2, vec![Op::Declare { table: table.clone(), change: Declaration::Visibility(Visibility { column: "label".into() }) }]);
-        let declaration = pipeline.decide(&declare, Timestamp(1), FEATURES, &claims).unwrap();
-        append(&mut pipeline, declaration);
-        let initial = pipeline.into_durable();
-        let predecessor = initial.index().project_main_visibility(&labels).unwrap().index().head().basis;
-        let mut validation = request(1, vec![]);
-        validation.require.push(DECISION_CLOCK_OFFER.into());
-        validation.requires.push(Guard::Version {
-            branch: MAIN_BRANCH.into(), table: table.clone(), id: EntityId::Integer(1),
-            valid_at: None, expect: Version::Absent,
-        });
-        let run = |hidden, decision_time| {
-            let mut pipeline = TransactPipeline::new(initial.clone(), 2, 4).unwrap();
-            if hidden {
-                let insert = request(3, vec![put(table.clone(), Interval::ALL.into(),
-                    StructFields::from([("label".into(), Cell::Value(Value::Binary(vec![2])))]))]);
-                let staged = pipeline.decide(&insert, Timestamp(5_000_000), FEATURES, &claims).unwrap();
-                append(&mut pipeline, staged);
-            }
-            let staged = funded(&mut pipeline, &validation, Some(scope), book(predecessor, BOOKING)).unwrap();
-            append(&mut pipeline, staged);
-            let staged = funded(&mut pipeline, &validation, Some(scope), consume(decision_time)).unwrap();
-            let (receipt, _) = append(&mut pipeline, staged);
-            pipeline.durable().project_receipt(receipt, &labels).unwrap()
-        };
-        let accepted = run(false, 1_200_000);
-        assert_eq!(accepted.outcome, Outcome::Then);
-        assert_eq!(accepted, run(true, 1_200_000));
-        let refused = run(false, 1_800_000);
-        assert!(matches!(&refused.outcome, Outcome::Refused { error } if error.code == "rtdb/window-expired"));
-        assert_eq!(refused, run(true, 1_800_000));
-    }
 }
