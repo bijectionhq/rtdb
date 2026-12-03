@@ -513,10 +513,6 @@ impl Committed {
         self.retained_bytes_complete.then_some(self.retained_bytes)
     }
 
-    pub(crate) fn retained_records(&self) -> u64 {
-        self.head.0.saturating_sub(self.journal_floor.0 - 1)
-    }
-
     pub(crate) fn retained_changes_after(&self) -> Result<u64> {
         Ok(self.changes_lost_through(Lsn(self.floor.0 - 1))?
             .max(self.rooted_through().unwrap_or(0))
