@@ -30,6 +30,25 @@ impl crate::StampSource for Stamps {
     }
 }
 
+/// The journal's epoch keys over the cell's key home, on the cell's clock, recording each day a key was asked for.
+struct AskedJournalKeys {
+    keys: crate::KeyHomeJournalKeys,
+    asked: std::sync::Mutex<std::collections::BTreeSet<u32>>,
+}
+
+impl AskedJournalKeys {
+    fn take_asked(&self) -> std::collections::BTreeSet<u32> { std::mem::take(&mut self.asked.lock().unwrap()) }
+}
+
+impl crate::JournalKeys for AskedJournalKeys {
+    fn current(&self) -> Result<crate::EpochName> { self.keys.current() }
+
+    fn key<'a>(&'a self, epoch: &'a crate::EpochName) -> futures::future::BoxFuture<'a, Result<keyhome::Key32>> {
+        self.asked.lock().unwrap().insert(epoch.day);
+        self.keys.key(epoch)
+    }
+}
+
 /// One cell: a head register, a domain store and key service, and a clock the test moves.
 struct Cell {
     stamps: Arc<Stamps>,
@@ -38,6 +57,10 @@ struct Cell {
     time: Arc<AtomicI64>,
     keyrings: Arc<UnitKeyrings>,
     storage: DomainStorage,
+    /// The keepers' epoch keys in the cell's key home `memory`, which the journal seals records under for pool
+    /// `memory` on the cell's day.
+    epochs: Arc<keyhome::KeyHomeEpochKeys>,
+    journal_keys: Arc<AskedJournalKeys>,
 }
 
 impl Cell {
@@ -74,6 +97,16 @@ impl Cell {
         let clock = Arc::clone(&time);
         let stamps = Arc::new(Stamps::default());
         let memory = rtdb_types::MemoryBudget::new(64 << 20);
+        let home = futures::executor::block_on(keyhome::KeyHome::open("memory",
+            Arc::new(keyhome::MemoryKeyBucket::new("primary")), Arc::new(keyhome::MemoryKeyBucket::new("secondary"))))
+            .expect("a key home in memory opens");
+        let epochs = Arc::new(keyhome::KeyHomeEpochKeys::new(Arc::new(home), Arc::new(keyhome::MemoryKms::new(keyhome::Key32::new([3; 32])))));
+        let day_clock = Arc::clone(&time);
+        let journal_keys = Arc::new(AskedJournalKeys {
+            keys: crate::KeyHomeJournalKeys::new(Arc::clone(&epochs), "memory".into(), "memory".into(),
+                Arc::new(move || Timestamp(day_clock.load(Ordering::SeqCst)))),
+            asked: Default::default(),
+        });
         let options = DomainOptions {
             drift_micros: 5,
             limits,
@@ -88,7 +121,7 @@ impl Cell {
             read_cache: None,
             plaintext_cache: None,
             lineage_secrets,
-            journal_keys: crate::KeyHomeJournalKeys::in_memory(),
+            journal_keys: journal_keys.clone(),
             erase_backlog: crate::DEFAULT_ERASE_BACKLOG,
         };
         let storage = DomainStorage::new(StorageDomain::new("test").unwrap(), store.clone(),
@@ -97,7 +130,7 @@ impl Cell {
         logs.log().set_limits(Some(LIMITS));
         // The keepers witness the cell's time, so timed and funded writes are decided where the test puts the clock.
         logs.log().set_time(time.load(Ordering::SeqCst));
-        Self { stamps, logs, store, time, keyrings, storage }
+        Self { stamps, logs, store, time, keyrings, storage, epochs, journal_keys }
     }
 
     /// Creates `inc` born `Cold` on the empty root.

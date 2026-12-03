@@ -1,7 +1,7 @@
 //! The writer on the head register: `open_writer`, `park_cold`, the cold restore and the fork root.
 
 use rtdb_stream_journal::log::{
-    BoxFuture, DbId, EpochKey, EpochKeyError, EpochKeys, EpochScope, Head, Log, Next, Predecessor, SegmentRef, Versioned, WriterKey,
+    DbId, Head, Log, Next, Predecessor, SegmentRef, Versioned, WriterKey,
     memory::{MemoryLog, MemoryLogHandle},
 };
 
@@ -670,38 +670,11 @@ async fn a_root_written_whose_announce_never_commits_does_not_advance_the_trim()
     assert_eq!(page.records.first().map(|(at, _)| *at), Some(newest.at));
 }
 
-/// The key home's epoch keys, recording every day a keeper asked for the key of.
-struct AskedEpochKeys {
-    keys: keyhome::KeyHomeEpochKeys,
-    asked: std::sync::Mutex<std::collections::BTreeSet<u32>>,
-}
-
-impl AskedEpochKeys {
-    fn take_asked(&self) -> std::collections::BTreeSet<u32> { std::mem::take(&mut self.asked.lock().unwrap()) }
-}
-
-impl EpochKeys for AskedEpochKeys {
-    fn epoch_key<'a>(&'a self, scope: &'a EpochScope, day: u32) -> BoxFuture<'a, Result<EpochKey, EpochKeyError>> {
-        self.asked.lock().unwrap().insert(day);
-        EpochKeys::epoch_key(&self.keys, scope, day)
-    }
-
-    fn forget_epoch<'a>(&'a self, scope: &'a EpochScope, day: u32) -> BoxFuture<'a, Result<(), EpochKeyError>> {
-        EpochKeys::forget_epoch(&self.keys, scope, day)
-    }
-}
-
 #[tokio::test]
 async fn recovery_from_the_newest_root_never_asks_for_a_day_the_epoch_trim_passed() {
     let cell = Cell::new();
     let log = MemoryLog::default();
-    let home = keyhome::KeyHome::open("memory", Arc::new(keyhome::MemoryKeyBucket::new("a")), Arc::new(keyhome::MemoryKeyBucket::new("b")))
-        .await.unwrap();
-    let keys = Arc::new(AskedEpochKeys {
-        keys: keyhome::KeyHomeEpochKeys::new(Arc::new(home), Arc::new(keyhome::MemoryKms::new(keyhome::Key32::new([3; 32])))),
-        asked: Default::default(),
-    });
-    log.seal_at_rest(keys.clone());
+    log.seal_at_rest(cell.epochs.clone());
     let (handle, cold) = born(&log).await;
     let mut writer = wake(&cell, &handle, cold).await;
     writer.transact(&put(1, 1, "day zero")).await.unwrap();
@@ -714,16 +687,15 @@ async fn recovery_from_the_newest_root_never_asks_for_a_day_the_epoch_trim_passe
     writer.flush().await.unwrap();
     assert_eq!(handle.oldest_epoch_held(segment(&handle).await.id), Some(1), "the epoch trim passed every record of day zero");
 
-    let scope = EpochScope { cell: "memory".into(), pool: "memory".into() };
-    keys.forget_epoch(&scope, 0).await.unwrap();
+    cell.epochs.forget_epoch("memory", "memory", 0).await.unwrap();
     log.forget_epoch(0);
-    keys.take_asked();
+    cell.journal_keys.take_asked();
     log.take_days_read();
 
     let (recovered, _) = fail_over(&cell, &log, KEY, WriterKey([2; 32])).await;
     assert_eq!(super::visible_docs(&recovered).await, 2, "both days' writes survive in the newest root and the log above it");
     let (read, punctured) = log.take_days_read();
-    assert!(!keys.take_asked().contains(&0), "recovery asked for the forgotten day's key");
-    assert!(!read.contains(&0), "recovery read a record of the forgotten day");
+    assert!(!cell.journal_keys.take_asked().contains(&0), "recovery asked the journal for the forgotten day's key");
+    assert!(!read.contains(&0), "recovery read a log record of the forgotten day");
     assert!(punctured.is_empty(), "recovery met a punctured day: {punctured:?}");
 }
