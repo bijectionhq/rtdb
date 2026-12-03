@@ -52,6 +52,7 @@ variable "multi" {
       collection_interval      = optional(string, "PT10M")
       collection_grace         = optional(string, "PT1H")
       retired_generation_grace = optional(string)
+      job_interval             = optional(string, "PT30S")
     })
     ingress = object({
       subnet_ids             = list(string)

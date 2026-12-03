@@ -2,7 +2,7 @@
 # role (OD-SP14, OD-SP16, R8):
 #   node      `rtdb-multi node`: holdings; pgwire and Flight on loopback only; peer listener for ingress, nodes and
 #             reconcile; drains on SIGTERM (OD-SP12).
-#   worker    `rtdb-multi worker`: compaction jobs from nodes; the domain's collection (see multi_iam.tf).
+#   worker    `rtdb-multi worker`: compaction jobs from nodes. Nodes, not workers, collect the domain (R5, OD-SP14).
 #   ingress   `rtdb-multi ingress`: the only service behind the public NLB; terminates the cell's public TLS.
 #   reconcile `rtdb-multi reconcile`: classes `deadlines` and `drill`, 2+ tasks, fixed count.
 # Every task obtains its node certificate from the cell's issuance function (P6) and trusts the cell CA.
@@ -45,6 +45,7 @@ locals {
       %{endif}domain: ${local.multi_domain}
       collectionInterval: ${local.multi_config.storage.collection_interval}
       collectionGrace: ${local.multi_config.storage.collection_grace}
+      jobInterval: ${local.multi_config.storage.job_interval}
       %{if local.multi_config.storage.retired_generation_grace != null}retiredGenerationGrace: ${local.multi_config.storage.retired_generation_grace}
       %{endif}keyService:
         primaryBucket: ${aws_s3_bucket.primary_keys[0].bucket}

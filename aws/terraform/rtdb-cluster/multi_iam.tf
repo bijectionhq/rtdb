@@ -4,16 +4,20 @@
 # Storage (data bucket, key buckets, domain KMS key and replica) is storage.tf's; the table is an input.
 #
 # Table writes are limited by leading key (C-SIMPLICITY-18, OD-SP8). Key classes and their writers (SPEC P4):
-#   name#<name>                       lifecycle operations (run on pool nodes; the reconciler per its brief)
+#   name#<name>                       lifecycle operations (run on pool nodes; the reconciler only forwards)
 #   route#<pool>#<inc>                the node holding the newest epoch
 #   member#<pool>                     that node or worker (partition key; the node id is the sort key)
 #   worker#<domain>                   that worker
 #   due#<domain>#<bucket>#<inc>#<kind> the holder that arms it, or the lifecycle handler
 # `name#` keys carry no pool, so a node's name writes cannot be narrowed by IAM (SPEC P4 "every key except names").
 #
-# Deletes in the data bucket (SPEC R5, OD-SP14, OD-SP15): only the node may remove objects, for disposal and the
-# destroy-delay re-check (§5.8 step 5, P5), granted in its own `multi_node_disposal` policy. Workers are denied
-# every delete. See the worker statement below for the conflict with `collect`, which the code runs on workers.
+# Deletes in the data bucket (SPEC R5, OD-SP14, OD-SP15): only the node may remove objects, for disposal, the
+# destroy-delay re-check (§5.8 step 5, P5), the domain's collection and pruning of old key-ledger revisions, granted
+# in its own `multi_node_disposal` policy. Nodes collect: the first node by `rank` of each pool runs `collect`
+# (rust/crates/multi/src/agent/collect.rs). Workers are denied every delete and never collect.
+#
+# Key ledgers (`<data root>/ledger/*`): workers and the reconciler's drill write lease revisions there, create-only
+# (`s3:if-none-match = "*"`) and never delete.
 
 locals {
   multi_partition   = data.aws_partition.current.partition
@@ -36,9 +40,8 @@ locals {
     Action = ["dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:DeleteItem"]
   }
   multi_leading_keys = try({
-    node      = ["name#*", "route#${local.multi_config.pool}#*", "member#${local.multi_config.pool}", "due#${local.multi_domain}#*"]
-    worker    = ["member#${local.multi_config.pool}", "worker#${local.multi_domain}"]
-    reconcile = concat(["name#*"], [for domain in local.multi_domains : "due#${domain}#*"])
+    node   = ["name#*", "route#${local.multi_config.pool}#*", "member#${local.multi_config.pool}", "due#${local.multi_domain}#*"]
+    worker = ["member#${local.multi_config.pool}", "worker#${local.multi_domain}"]
   }, {})
 
   multi_issuance = {
@@ -73,6 +76,14 @@ locals {
     Effect   = "Allow"
     Action   = ["s3:PutObject", "s3:AbortMultipartUpload", "s3:ListMultipartUploadParts"]
     Resource = "${local.multi_data}/${local.multi_data_root}/*"
+  }
+  # A lease revision in a key ledger: a new object, never an overwrite.
+  multi_ledger_create = {
+    Sid       = "LedgerCreateOnly"
+    Effect    = "Allow"
+    Action    = "s3:PutObject"
+    Resource  = "${local.multi_data}/${local.multi_data_root}/ledger/*"
+    Condition = { StringEquals = { "s3:if-none-match" = "*" } }
   }
 
   # `BucketKeyService::qualification` reads each key bucket's posture (P5).
@@ -119,9 +130,21 @@ locals {
     },
   ]
 
+  # Logkeeper's `create` decides a log's first segment by creating `archive/<log>/root/<attempt>` create-only
+  # (I2), through the caller's archive store: `LOGKEEPER_ARCHIVE_BUCKET` with the task's own credentials
+  # (logkeeper src/stream/writer/network.rs, `Network::from_environment`). Lifecycle genesis runs on nodes, so
+  # only the node writes there, and only new objects.
+  multi_archive_root_create = {
+    Sid       = "ArchiveRootCreateOnly"
+    Effect    = "Allow"
+    Action    = "s3:PutObject"
+    Resource  = "${local.multi_archive}/archive/*/root/*"
+    Condition = { StringEquals = { "s3:if-none-match" = "*" } }
+  }
+
   multi_task_policy = try({
     # Node: reads and writes its domain's objects, the domain's key media and KMS key, writes its pool's table
-    # items, and reads the Logkeeper archive. Its deletes are in `multi_node_disposal`.
+    # items, reads the Logkeeper archive and creates log roots in it. Its deletes are in `multi_node_disposal`.
     node = concat([
       local.multi_issuance,
       local.multi_table_read,
@@ -137,17 +160,12 @@ locals {
       { Sid = "KeyObjects", Effect = "Allow", Action = ["s3:GetObject", "s3:PutObject"], Resource = local.multi_key_objects },
       local.multi_key_describe,
       { Sid = "DomainKeyUse", Effect = "Allow", Action = ["kms:Encrypt", "kms:Decrypt"], Resource = local.multi_domain_keys, Condition = local.multi_key_context },
-    ], local.multi_data_sse, local.multi_archive_read)
+    ], local.multi_data_sse, local.multi_archive_read, [local.multi_archive_root_create])
 
     # Worker: reads and creates its domain's objects; creates key generations but can never overwrite one (a
-    # destroy is a tombstone overwrite, P5); writes its member and domain-roster items. It may NOT delete (OD-SP14).
-    #
-    # CONFLICT (OD-SP14 vs the code): `rtdb-multi worker` runs the domain's `collect`
-    # (rust/crates/multi/src/application/residence.rs, `Jobs::collect`), which deletes unreachable objects, and the
-    # collector is elected by rank over every worker of the domain (`worker#<domain>`). A separate collector role
-    # cannot help while any worker may be elected, so no worker is granted delete: collection passes on workers
-    # fail with AccessDenied on their deletes and storage is not reclaimed until `collect` moves to the node, where
-    # SPEC R5 places `remove` ("Irreversible acts run only inside a pool-scoped node process").
+    # destroy is a tombstone overwrite, P5); creates key-ledger lease revisions but never overwrites one; writes its
+    # member and domain-roster items (`worker#<domain>`, which holders dispatch jobs over). It may NOT delete
+    # (OD-SP14) and does not collect: nodes do (SPEC R5).
     worker = concat([
       local.multi_issuance,
       local.multi_table_read,
@@ -159,11 +177,19 @@ locals {
       local.multi_data_list,
       local.multi_data_read,
       local.multi_data_write,
+      local.multi_ledger_create,
       {
         Sid      = "WorkersNeverDelete"
         Effect   = "Deny"
         Action   = ["s3:DeleteObject", "s3:DeleteObjectVersion"]
         Resource = concat(["${local.multi_data}/*"], [for bucket in local.multi_key_buckets : "${bucket}/*"])
+      },
+      {
+        Sid       = "WorkersNeverOverwriteLedgers"
+        Effect    = "Deny"
+        Action    = "s3:PutObject"
+        Resource  = "${local.multi_data}/${local.multi_data_root}/ledger/*"
+        Condition = { StringNotEquals = { "s3:if-none-match" = "*" } }
       },
       local.multi_key_posture,
       { Sid = "KeyObjectsRead", Effect = "Allow", Action = "s3:GetObject", Resource = local.multi_key_objects },
@@ -184,24 +210,22 @@ locals {
       local.multi_table_read,
     ]
 
-    # Reconcile: classes `deadlines` and `drill` (§5.11, §5.13). Conditional writes to due# and name# only;
-    # read-only on the data bucket; key use for the drill's scratch install, which unwraps and never generates or
-    # destroys.
+    # Reconcile: classes `deadlines` and `drill` (§5.11, §5.13). Reads the table and never writes it: fired items
+    # are forwarded to nodes as Fire and Dispose requests (rust/crates/multi/src/reconcile.rs,
+    # application.rs `Forward`). On the data bucket it reads, and creates the drill's key-ledger lease revisions
+    # (create-only, never delete); key use for the scratch install, which unwraps and never generates or destroys.
     reconcile = concat([
       local.multi_issuance,
       local.multi_table_read,
-      merge(local.multi_table_write, {
-        Resource  = local.multi_config.table.arn
-        Condition = { "ForAllValues:StringLike" = { "dynamodb:LeadingKeys" = local.multi_leading_keys.reconcile } }
-      }),
       local.multi_data_bucket,
       local.multi_data_list,
       local.multi_data_read,
+      local.multi_ledger_create,
       local.multi_key_posture,
       { Sid = "KeyObjectsRead", Effect = "Allow", Action = "s3:GetObject", Resource = local.multi_key_objects },
       local.multi_key_describe,
       { Sid = "DomainKeyUnwrap", Effect = "Allow", Action = "kms:Decrypt", Resource = local.multi_domain_keys, Condition = local.multi_key_context },
-      ], [for statement in local.multi_data_sse : merge(statement, { Action = "kms:Decrypt" })],
+      ], local.multi_data_sse,
       local.multi_archive_read,
     )
   }, {})
@@ -226,8 +250,9 @@ resource "aws_iam_role_policy" "multi" {
   policy   = jsonencode({ Version = "2012-10-17", Statement = local.multi_task_policy[each.key] })
 }
 
-# The node's removals: disposal of ended incarnations and the destroy-delay re-check (§5.8 step 5, P5), scoped to
-# the domain's objects and key generations. Workers, ingress and the reconciler have no delete (R5, OD-SP14).
+# The node's removals: disposal of ended incarnations, the destroy-delay re-check (§5.8 step 5, P5), the domain's
+# collection and key-ledger pruning, scoped to the domain's objects and key generations. Workers, ingress and the
+# reconciler have no delete (R5, OD-SP14).
 resource "aws_iam_role_policy" "multi_node_disposal" {
   count = local.multi_services ? 1 : 0
   name  = "rtdb-node-disposal"
