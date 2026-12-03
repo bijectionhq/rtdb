@@ -21,8 +21,9 @@ mod storage {
     const BUFFER_BYTES: usize = 256 << 20;
 
     /// The storage domain named by `configuration`'s `domainStorage` section, for a node of `scope`'s pool.
+    /// Its databases charge their memory to a scope of the node's `memory`.
     pub async fn domain_storage(
-        configuration: &NodeConfiguration, scope: &rtdb_identity::Scope, stamps: Arc<dyn StampSource>,
+        configuration: &NodeConfiguration, scope: &rtdb_identity::Scope, stamps: Arc<dyn StampSource>, memory: &Arc<MemoryBudget>,
     ) -> Result<DomainStorage> {
         let settings = configuration.domain_storage.as_ref().ok_or_else(|| {
             Anomaly::incorrect("rtdb.multi/domain-storage", "A placed node requires a domainStorage section")
@@ -35,14 +36,13 @@ mod storage {
         objects.region = aws.region().map(|region| region.as_ref().to_owned());
         let store = objects.open(&ObjectKey::new(format!("data/{domain}"))?, &BTreeMap::<String, rtdb_s3::S3Credentials>::new(), IoRegion::new()).await?;
         let keys = crate::resources::domain_key_service(settings).await?;
-        let limit = crate::cli::memory_limit(&|name| std::env::var(name).ok())?;
         let options = DomainOptions {
             drift_micros: CLOCK_DRIFT_MICROS,
             limits: LIMITS,
             fold_meta_limits: FoldMetaLimits::default(),
             flush_max_age: FLUSH_MAX_AGE,
             cache_bytes: DATABASE_CACHE_BYTES,
-            memory: MemoryBudget::new(configuration.node_options(limit)?.execution_memory_bytes),
+            memory: memory.scope(),
             buffers: Arc::new(BufferPool::new(Arc::clone(&store), BUFFER_BYTES)),
             clock: Arc::new(|| Timestamp(chrono::Utc::now().timestamp_micros())),
             stamps,

@@ -349,7 +349,7 @@ pub fn hash_password(bcrypt: bool, password: Option<Secret>, input: &mut impl Bu
     Ok(hash.encoded().into())
 }
 
-pub(crate) fn memory_limit(environment: &impl Fn(&str) -> Option<String>) -> Result<usize> {
+fn memory_limit(environment: &impl Fn(&str) -> Option<String>) -> Result<usize> {
     environment("RTDB_MEMORY_LIMIT_BYTES").map(|value| bytes(&value)).transpose().map(|limit| limit.unwrap_or_else(default_memory_limit_bytes))
 }
 fn bytes(value: &str) -> Result<usize> { value.parse::<usize>().ok().filter(|value| *value > 1).ok_or_else(|| invalid("Memory limit must be a positive byte count greater than one")) }
