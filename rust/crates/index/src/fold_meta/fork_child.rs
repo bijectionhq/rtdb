@@ -42,6 +42,7 @@ impl FoldMeta {
             history_window_micros, // (1)
             ancestors: _, // (3)
             fork_pins: _, // (2)
+            pins: _, // (2)
             fork_caps, // (3)
             erase_by: _, // (2): the parent's erases before the fork are absent from the copy
             erasures_closed_through: _, // (2)

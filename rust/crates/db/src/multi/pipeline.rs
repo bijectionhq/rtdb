@@ -494,7 +494,7 @@ impl Authority {
             use rtdb_format::journal::{GrantAnchor, StoreHoldChange};
             match &writes[0].entry.record {
                 Record::Publish(_) | Record::Announce(_) | Record::Removed { .. } | Record::FlushCut { .. } => JournalAppend::Flush,
-                Record::Unhold { .. } | Record::Unpin { .. } | Record::Settle { .. } | Record::Refuse { .. } | Record::ForkReleased { .. }
+                Record::Unhold { .. } | Record::Unpin { .. } | Record::Settle { .. } | Record::Refuse { .. } | Record::ForkReleased { .. } | Record::HistoryPinReleased { .. }
                 | Record::KeyRotate { .. } | Record::KeyRetirement { .. } | Record::GrantAnchor(GrantAnchor::Settled { .. })
                 | Record::StoreHold { change: StoreHoldChange::Release(_) | StoreHoldChange::DrainedWatch { .. }, .. }
                     => JournalAppend::Settlement,
@@ -1869,6 +1869,10 @@ fn control_effect(record: &Record) -> Option<FoldMetaEffect> {
         Record::ForkReleased { child } => Some(FoldMetaEffect::ForkReleased { child: child.into_bytes() }),
         Record::HistoryWindow { micros } => Some(FoldMetaEffect::SetHistoryWindow { micros: *micros }),
         Record::ForkMaterialized { at } => Some(FoldMetaEffect::ForkMaterialized { at: *at }),
+        Record::HistoryPin { name, time, expires } => Some(FoldMetaEffect::Pin {
+            name: name.clone(), time: rtdb_types::Timestamp(*time), expires: rtdb_types::Timestamp(*expires),
+        }),
+        Record::HistoryPinReleased { name } => Some(FoldMetaEffect::ReleasePin { name: name.clone() }),
         Record::NoticeApplied { ancestor, position, erase_by } => Some(FoldMetaEffect::NoticeApplied {
             ancestor: ancestor.into_bytes(), position: *position, erase_by: rtdb_types::Timestamp(*erase_by),
         }),

@@ -144,7 +144,7 @@ pub(crate) async fn open_fork(database: Uuid, parent: Uuid, pin: ForkPin, catalo
         None => None,
     };
     let catalog = catalog.reincarnate(incarnation(database))
-        .with_announced(parent_meta.head().system_time, parent_meta.readable_window());
+        .with_announced(parent_meta.head().system_time, parent_meta.readable_window(), None);
     let tx_id = i64::try_from(pin.at).map(TxId).map_err(|_| refused(&"the fork position exceeds the transaction id range"))?;
     let lineage = Lineage { predecessor: KernelCut { incarnation: incarnation(parent), through: Pos(pin.at) }, evidence: pin.root };
     let meta = FoldMeta::fork_child(&parent_meta, *parent.as_bytes(), *database.as_bytes(), pin.at, cut, lineage, catalogs.fold_meta_limits)

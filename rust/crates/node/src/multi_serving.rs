@@ -889,21 +889,21 @@ impl ServingDriver for MultiServing {
 
     fn token_authority(&self) -> Option<TokenAuthority> { Some(self.tokens.clone()) }
 
-    /// Pins the database as of `basis` under the pin id, and hands out the pin's export.
-    /// The pin is held until the ticket is released, whatever `until` asks, since it costs only the root it keeps.
-    async fn export_checkpoint(&self, pin: Uuid, basis: Basis, _until: Option<Timestamp>, _cancellation: &CancellationToken) -> Result<Vec<u8>> {
+    /// Pins the database at `basis`'s batch time under the pin id until `until`, at most the maximum history window
+    /// later, and hands out an export of the pin; the ticket names the pin.
+    async fn export_checkpoint(&self, pin: Uuid, basis: Basis, until: Option<Timestamp>, _cancellation: &CancellationToken) -> Result<Vec<u8>> {
         self.serve(async {
             let mut database = self.database.lock().await;
             let time = database.basis_time(basis).await?;
             let name = pin.to_string();
-            database.pin_time(&name, time).await?;
-            database.export_pin(&name, time).await?.ticket(&name, time)
+            database.pin_time(&name, time, until.unwrap_or(Timestamp(i64::MAX))).await?;
+            database.export_pin(&name).await?.ticket()
         }).await
     }
 
     async fn release_checkpoint_export(&self, ticket: Vec<u8>, _cancellation: &CancellationToken) -> Result<()> {
-        let (name, time) = rtdb_db::ticket_pin(&ticket)?;
-        self.serve(async { self.database.lock().await.release_pin(&name, time).await }).await
+        let manifest = rtdb_db::ExportManifest::from_ticket(&ticket)?;
+        self.serve(async { self.database.lock().await.release_pin(&manifest.pin).await }).await
     }
 
     async fn rotate_keys(&self) -> Result<u64> {

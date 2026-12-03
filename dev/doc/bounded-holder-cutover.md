@@ -331,9 +331,13 @@ Derived indexes stand aside while the view is capped (`TrieCatalog::fork_capped`
 `Request::RestoreAt { name, as_of }` restores a name at a time: step 0 is the holder's `fork_point(as_of)`, and the rest is `Restore`'s, with the root's position as its cut.
 A repeat resumes the intent whose basis cap is its `as_of`.
 
-`MultiDatabase::pin_time(name, time)` pins the root `fork_point(time)` names with a `Fork` under `pin_id(name, time)`, and `release_pin` appends its `ForkReleased`.
-`export_pin(name, time)` returns an `ExportManifest`: the root, the cap, the definitions at the time, the sealed files and their key generations, never a plaintext copy.
-The Multi serving driver's `export_checkpoint` pins at the basis's batch time under the request's pin id and hands the manifest out as a CBOR ticket, and `release_checkpoint_export` releases the pin.
+`MultiDatabase::pin_time(name, time, expires)` appends `HistoryPin { name, time, expires }` (wire tag 33), folded into `FoldMeta.pins`, and `release_pin(name)` appends `HistoryPinReleased` (tag 34).
+`expires` is brought within 35 days of `time`, a pin stops holding once the folded head reaches it, and `FoldMetaLimits.pins` (64) bounds the map.
+A pin holds the read floor (`fold_announce` lowers its target to the oldest pin), the compaction horizon and the Store purge floor, so `fork_point(pin time)` works while it holds.
+`export_pin(name)` returns an `ExportManifest` naming the current files, the pin's time as cap, the definitions then, the key generations and `erased_through`.
+`open_export(ticket)` refuses `rtdb/export-superseded` (Unavailable) once a named file is superseded, and `rtdb/pin-unknown` once the pin is gone.
+The Multi serving driver's `export_checkpoint` pins at the basis's batch time until `retain_until` under the request's pin id and hands the manifest out as a CBOR ticket, and `release_checkpoint_export` releases the pin.
+The held bytes are not counted apart: what a pin keeps lies in historical files, which owned usage already reports as history bytes, and there is no storage admission to charge them to.
 
 The child's ancestor cursor starts at the cut's position.
 So the child applies every parent erasure notice after the cut, those inside the pinned root included, whose markers the cap hides.

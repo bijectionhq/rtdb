@@ -166,12 +166,13 @@ impl FoldImage {
     /// journal, so holder, followers and roots agree on it. Compaction's drop test is to read it too.
     pub fn read_floor(&self) -> Timestamp { self.readable_from.map_or(Timestamp::MIN, Timestamp) }
 
-    /// Folds the `Announce` of a root through `t_through` under the history window `window` then in force: the floor
-    /// rises to `t_through - window` and never falls, so widening the window cannot reach back below a definition
-    /// already evicted.
-    pub fn fold_announce(&mut self, t_through: Timestamp, window: std::time::Duration) {
+    /// Folds the `Announce` of a root through `t_through` under the history window `window` and the oldest pin `pin`
+    /// then in force: the floor rises to `t_through - window`, or to the pin when that is lower, and never falls, so
+    /// widening the window cannot reach back below a definition already evicted, and a pin stops it rising past the
+    /// pin's time.
+    pub fn fold_announce(&mut self, t_through: Timestamp, window: std::time::Duration, pin: Option<Timestamp>) {
         let window = i64::try_from(window.as_micros()).unwrap_or(i64::MAX);
-        let floor = t_through.0.saturating_sub(window);
+        let floor = t_through.0.saturating_sub(window).min(pin.map_or(i64::MAX, |pin| pin.0));
         self.readable_from = Some(self.readable_from.map_or(floor, |previous| previous.max(floor)));
     }
 
@@ -559,10 +560,11 @@ impl BoundedCatalog {
 
     pub fn with_fold(&self, fold: FoldImage) -> Self { Self { fold, ..self.clone() } }
 
-    /// The catalog after the `Announce` of a root through `t_through` is folded under the history window `window`.
-    pub fn with_announced(&self, t_through: Timestamp, window: std::time::Duration) -> Self {
+    /// The catalog after the `Announce` of a root through `t_through` is folded under the history window `window` and
+    /// the oldest pin `pin`.
+    pub fn with_announced(&self, t_through: Timestamp, window: std::time::Duration, pin: Option<Timestamp>) -> Self {
         let mut fold = self.fold.clone();
-        fold.fold_announce(t_through, window);
+        fold.fold_announce(t_through, window, pin);
         self.with_fold(fold)
     }
 
@@ -1821,11 +1823,24 @@ mod tests {
         let micros = |days: i64| days * 24 * 60 * 60 * 1_000_000;
         let mut fold = FoldImage::default();
         assert_eq!(fold.read_floor(), Timestamp::MIN, "before any root, every version is live");
-        fold.fold_announce(Timestamp(micros(10)), 7 * day);
+        fold.fold_announce(Timestamp(micros(10)), 7 * day, None);
         assert_eq!(fold.read_floor(), Timestamp(micros(3)));
-        fold.fold_announce(Timestamp(micros(11)), 35 * day);
+        fold.fold_announce(Timestamp(micros(11)), 35 * day, None);
         assert_eq!(fold.read_floor(), Timestamp(micros(3)), "widening the window does not lower the floor");
-        fold.fold_announce(Timestamp(micros(12)), day);
+        fold.fold_announce(Timestamp(micros(12)), day, None);
         assert_eq!(fold.read_floor(), Timestamp(micros(11)), "narrowing it raises the floor");
+    }
+
+    #[test]
+    fn a_pin_holds_the_history_floor_at_its_time_and_its_release_lets_it_rise() {
+        let day = std::time::Duration::from_secs(24 * 60 * 60);
+        let micros = |days: i64| days * 24 * 60 * 60 * 1_000_000;
+        let mut fold = FoldImage::default();
+        fold.fold_announce(Timestamp(micros(10)), day, Some(Timestamp(micros(4))));
+        assert_eq!(fold.read_floor(), Timestamp(micros(4)), "the pin holds the floor below the window");
+        fold.fold_announce(Timestamp(micros(20)), day, Some(Timestamp(micros(4))));
+        assert_eq!(fold.read_floor(), Timestamp(micros(4)), "the floor stays at the pin while it holds");
+        fold.fold_announce(Timestamp(micros(21)), day, None);
+        assert_eq!(fold.read_floor(), Timestamp(micros(20)), "once released, the floor rises to the window");
     }
 }

@@ -150,9 +150,11 @@ contract DomainCollection {
         -- Erased data never comes back: the child applies every parent erasure notice after c, those already inside the pinned root included, and a notice applied twice changes nothing.
 
     @invariant PinsHoldTheirTime
-        -- A pin is a named hold on a database as of a system time in its restorable range: a `Fork` pin on the root a fork at that time reads, under a child id derived from the pin's name and time, which no incarnation ever takes.
-        -- The pin keeps that root and every file it names until the pin's own `ForkReleased`, so an export of it reads the state at its time for as long as it is held.
-        -- An export names the pinned root, its cap, the definitions current at its time, its sealed files and their key generations, and copies no plaintext: destroying a generation erases what an export holds.
+        -- A pin is a folded, named hold on a time in the database's own restorable range, held until it is released or its folded expiry, at most the 35-day maximum window after its time; a database holds a bounded number, and a pin past the quota is refused as busy.
+        -- While it holds, the history floor and the compaction horizon stay at or below its time, and the Store floor below its batch, so a fork or restore at its time succeeds; its release or expiry lets them rise.
+        -- What a pin keeps stays in the database's own files, so masked rewrites, erasure notices and key destruction reach it as any other history.
+        -- An export is a read lease, never a copy: it names the files current at export, the pin's time as their cap, the definitions then, the key generations and the erase position at export, from which its reader applies the database's erase mask.
+        -- A file that compaction or an erasure rewrite supersedes is not kept for an export, whose reads then refuse `rtdb/export-superseded` until it is exported again; an export is never a durable copy outside the domain, which would escape erasure.
         -- A backup is a pin and its export, taken on whatever cadence the control plane schedules.
         -- A restore at a time replaces the name's incarnation with a fork of itself at that time, its point taken as a fork's is.
 

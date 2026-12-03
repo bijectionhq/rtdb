@@ -328,6 +328,7 @@ pub(crate) fn masking(record: &Record, settled: Option<&[Effect]>) -> Result<boo
         Record::KeyRotate { .. } => false,
         Record::Pin(_) | Record::Unpin { .. } | Record::Hold(_) | Record::Unhold { .. } | Record::StoreHold { .. } => false,
         Record::Fork { .. } | Record::ForkReleased { .. } | Record::Forked { .. } | Record::ForkMaterialized { .. } => false,
+        Record::HistoryPin { .. } | Record::HistoryPinReleased { .. } => false,
         Record::Lease { .. } | Record::WriterRelease { .. } | Record::HoldingRelease { .. }
         | Record::DeploymentRetirement { .. } | Record::Commissioned => false,
     })
@@ -364,6 +365,7 @@ fn fold_meta_masks(change: &FoldMetaEffect) -> bool {
         FoldMetaEffect::StoreWriterFence { .. } | FoldMetaEffect::StoreWriterHandoff { .. }
         | FoldMetaEffect::ClaimStoreWriter { .. } => false,
         FoldMetaEffect::ForkPinned { .. } | FoldMetaEffect::ForkReleased { .. } | FoldMetaEffect::ForkMaterialized { .. } => false,
+        FoldMetaEffect::Pin { .. } | FoldMetaEffect::ReleasePin { .. } => false,
     }
 }
 

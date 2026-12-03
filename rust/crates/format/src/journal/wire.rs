@@ -72,6 +72,26 @@ enum Kind {
     FlushCut(FlushCut),
     #[prost(message, tag = "32")]
     ForkMaterialized(ForkMaterialized),
+    #[prost(message, tag = "33")]
+    HistoryPin(HistoryPin),
+    #[prost(message, tag = "34")]
+    HistoryPinReleased(HistoryPinReleased),
+}
+
+#[derive(Message)]
+struct HistoryPin {
+    #[prost(string, tag = "1")]
+    name: String,
+    #[prost(int64, tag = "2")]
+    time: i64,
+    #[prost(int64, tag = "3")]
+    expires: i64,
+}
+
+#[derive(Message)]
+struct HistoryPinReleased {
+    #[prost(string, tag = "1")]
+    name: String,
 }
 
 #[derive(Message)]
@@ -380,6 +400,8 @@ impl TryFrom<&super::Record> for Record {
             ForkReleased { child } => Kind::ForkReleased(self::ForkReleased { child: child.as_bytes().to_vec() }),
             Forked { parent, at, root, cap } => Kind::Forked(self::Fork { incarnation: parent.as_bytes().to_vec(), at: *at, root: root.to_vec(), cap: *cap }),
             ForkMaterialized { at } => Kind::ForkMaterialized(self::ForkMaterialized { at: *at }),
+            HistoryPin { name, time, expires } => Kind::HistoryPin(self::HistoryPin { name: name.clone(), time: *time, expires: *expires }),
+            HistoryPinReleased { name } => Kind::HistoryPinReleased(self::HistoryPinReleased { name: name.clone() }),
             FormatFloor { version } => Kind::FormatFloor(self::FormatFloor { version: *version }),
             HistoryWindow { micros } => Kind::HistoryWindow(self::HistoryWindow { micros: *micros }),
             FlushCut { tx_lsn } => Kind::FlushCut(self::FlushCut { tx_lsn: *tx_lsn }),
@@ -493,6 +515,8 @@ impl TryFrom<Record> for super::Record {
                     root: fork.root.try_into().map_err(|_| invalid("A fork root digest has 32 bytes"))?, cap: fork.cap,
                 },
                 Kind::ForkMaterialized(materialized) => Self::ForkMaterialized { at: materialized.at },
+                Kind::HistoryPin(pin) => Self::HistoryPin { name: pin.name, time: pin.time, expires: pin.expires },
+                Kind::HistoryPinReleased(released) => Self::HistoryPinReleased { name: released.name },
                 Kind::FormatFloor(floor) => Self::FormatFloor { version: floor.version },
                 Kind::HistoryWindow(window) => Self::HistoryWindow { micros: window.micros },
                 Kind::FlushCut(cut) => Self::FlushCut { tx_lsn: cut.tx_lsn },

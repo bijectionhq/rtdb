@@ -57,8 +57,20 @@ impl MultiDatabase {
         self.require_store_writer_prefix(tenure, head).await?;
         self.store_reads.check_floor(keep_from)?;
         self.state().store_holds().check_floor(keep_from, clock.lower_bound_micros)?;
+        self.check_pinned_store_floor(keep_from).await?;
         // The journal compares the next slot and writer fence when the caller appends.
         Ok(Some((tenure, clock)))
+    }
+
+    /// A pin keeps the Store's history from its time, so that a fork at the pin's time is always restorable: the floor
+    /// may not pass the last batch at or before the oldest pin.
+    async fn check_pinned_store_floor(&self, keep_from: u64) -> Result<()> {
+        let head = self.state().transactions.head().clone();
+        let Some(pin) = head.meta.oldest_pin() else { return Ok(()) };
+        if keep_from > crate::head::batch_at(&head, &self.options.buffers, pin).await? {
+            return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb.store/pinned", "A pin holds the Store's history below the purge floor"));
+        }
+        Ok(())
     }
 
     pub(super) async fn require_store_writer_prefix(&mut self, tenure: Tenure, head: Lsn) -> Result<()> {

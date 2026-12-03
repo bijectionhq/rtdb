@@ -200,7 +200,7 @@ impl Committed {
     /// lower than the current one, and a released hold only raises the minimum.
     pub(crate) fn compaction_horizon(&self) -> Timestamp {
         let head = self.transactions.head();
-        [Some(head.catalog.fold().read_floor()), head.meta.oldest_scoped_hold_floor(), head.meta.oldest_store_hold_floor()]
+        [Some(head.catalog.fold().read_floor()), head.meta.oldest_scoped_hold_floor(), head.meta.oldest_store_hold_floor(), head.meta.oldest_pin()]
             .into_iter().flatten().min().unwrap_or(Timestamp::MIN)
     }
 
@@ -458,7 +458,7 @@ impl Committed {
         if let Some(root) = &state.root {
             // The opened root's own `Announce` is rooted, so it is folded here, as the holder folded it on applying it.
             let head = state.transactions.head().clone();
-            let catalog = Arc::new(head.catalog.with_announced(root.announce.t_through, head.meta.readable_window()));
+            let catalog = Arc::new(head.catalog.with_announced(root.announce.t_through, head.meta.readable_window(), head.meta.oldest_pin()));
             state.transactions.rebase(HeadState { catalog, ..head }).map_err(|error| ReplayError::failed(error, None))?;
         }
         if state.root.is_none() && forked.is_some() {
@@ -692,6 +692,19 @@ impl Committed {
                 }
                 self.generation
             }
+            Record::HistoryPin { name, time, expires } => {
+                if !self.rooted(lsn)? {
+                    let effect = FoldMetaEffect::Pin { name: name.clone(), time: Timestamp(*time), expires: Timestamp(*expires) };
+                    self.transactions.fold_control(effect)?;
+                }
+                self.generation
+            }
+            Record::HistoryPinReleased { name } => {
+                if !self.rooted(lsn)? {
+                    self.transactions.fold_control(FoldMetaEffect::ReleasePin { name: name.clone() })?;
+                }
+                self.generation
+            }
             Record::HistoryWindow { micros } => {
                 if !self.rooted(lsn)? {
                     self.transactions.fold_control(FoldMetaEffect::SetHistoryWindow { micros: *micros })?;
@@ -820,7 +833,7 @@ impl Committed {
                     let image = Arc::new(image.written());
                     let head = self.transactions.head().clone();
                     let floor = FoldImage { readable_from: head.catalog.fold().readable_from, ..image.fold().clone() };
-                    let catalog = image.with_fold(floor).with_announced(announce.t_through, window);
+                    let catalog = image.with_fold(floor).with_announced(announce.t_through, window, head.meta.oldest_pin());
                     self.transactions.rebase(HeadState { catalog: Arc::new(catalog), ..head })?;
                     self.root_catalog = Some(image);
                     self.announces = Some(match self.announces.take() {

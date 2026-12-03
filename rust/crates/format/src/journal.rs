@@ -266,6 +266,16 @@ pub enum Record {
     ForkMaterialized {
         at: u64,
     },
+    /// Holds this database's history from system time `time`, in microseconds, under `name` until `expires`.
+    HistoryPin {
+        name: String,
+        time: i64,
+        expires: i64,
+    },
+    /// Drops the pin `name`.
+    HistoryPinReleased {
+        name: String,
+    },
     /// From here on, a reader needs format `version` or newer; an older reader stops at this record.
     FormatFloor {
         version: u64,

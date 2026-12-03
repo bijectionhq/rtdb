@@ -133,6 +133,10 @@ impl Cell {
         self.log_with(CHILD, Some(ForkBasis { parent: StreamId(parent.as_u128()), at: Lsn(at), image: root })).await
     }
 
+    async fn child_log_for(&self, child: Uuid, parent: Uuid, at: u64, root: [u8; 32]) -> LogHandle {
+        self.log_with(child, Some(ForkBasis { parent: StreamId(parent.as_u128()), at: Lsn(at), image: root })).await
+    }
+
     async fn log_with(&self, inc: Uuid, fork: Option<ForkBasis>) -> LogHandle {
         self.keepers(1).create(self.genesis(inc, fork)).await.unwrap()
     }
@@ -1007,11 +1011,15 @@ async fn visible_docs(writer: &MultiDatabase) -> u64 {
 
 /// A fork of `parent` at system time `time`, pinned and opened as `CHILD`'s writer.
 async fn capped_fork(cell: &Cell, parent: &mut MultiDatabase, time: Timestamp) -> MultiDatabase {
+    capped_fork_as(cell, parent, time, CHILD).await
+}
+
+async fn capped_fork_as(cell: &Cell, parent: &mut MultiDatabase, time: Timestamp, child: Uuid) -> MultiDatabase {
     let point = parent.fork_point(time).await.unwrap();
     assert_eq!(point.cap, Some(time), "a time below the head caps the fork");
-    assert_eq!(parent.fork(rtdb_lineage::Inc(CHILD), point.at).await.unwrap(), (point.at, point.root));
-    let child_log = cell.child_log(DATABASE, point.at, point.root).await;
-    cell.capped_writer(CHILD, &child_log, 1, time).await
+    assert_eq!(parent.fork(rtdb_lineage::Inc(child), point.at).await.unwrap(), (point.at, point.root));
+    let child_log = cell.child_log_for(child, DATABASE, point.at, point.root).await;
+    cell.capped_writer(child, &child_log, 1, time).await
 }
 
 #[tokio::test]
@@ -1043,43 +1051,132 @@ async fn a_fork_at_a_cut_between_two_writes_has_the_first_and_not_the_second_and
     assert!(parent.tx_status(&[2; 16]).await.is_ok(), "the parent keeps its own");
 }
 
-#[tokio::test]
-async fn a_pin_holds_the_root_a_fork_at_its_time_reads_until_it_is_released() {
-    let cell = Cell::new();
-    let log = cell.log(DATABASE).await;
-    let mut parent = cell.writer(DATABASE, &log, 1).await;
-    let first = parent.transact(&put(1, 1, "before the pin")).await.unwrap();
-    parent.flush().await.unwrap();
-    let time = parent.head().cut().system_time;
-    parent.transact(&put(2, 2, "after the pin")).await.unwrap();
-    assert_eq!(parent.basis_time(first.basis).await.unwrap(), first.system_time, "an export at a basis pins its batch's time");
+/// Runs once every compaction `writer`'s root offers.
+async fn compact_all(cell: &Cell, inc: Uuid, writer: &mut MultiDatabase) {
+    use rtdb_maintenance::jobs::{JobBuilder, JobReply};
+    let worker = crate::domain::DomainJobs(&cell.storage);
+    let cancellation = tokio_util::sync::CancellationToken::new();
+    for request in cell.storage.compaction_requests(inc, writer.job_root().unwrap()).await.unwrap() {
+        if let Some(built) = worker.build(&request, &cancellation).await.unwrap() {
+            writer.accept_job(JobReply::Built(built)).await.unwrap();
+        }
+    }
+}
 
-    let pin = parent.pin_time("nightly", time).await.unwrap();
-    assert_eq!(parent.pin_time("nightly", time).await.unwrap(), pin, "a repeat returns the first pin");
-    let held = parent.head().meta.fork_pin(crate::pin_id("nightly", time).as_bytes()).expect("the pin is held as a fork pin");
-    assert_eq!((held.at, held.root), (pin.at, pin.root));
-    parent.release_pin("nightly", time).await.unwrap();
-    assert!(parent.head().meta.fork_pin(crate::pin_id("nightly", time).as_bytes()).is_none(), "a release drops the pin");
-    parent.release_pin("nightly", time).await.unwrap();
+const NEVER: Timestamp = Timestamp(i64::MAX);
+
+/// A database whose one-microsecond window has passed the first of three flushed writes, a second apart, with a pin
+/// at the first's time taken before the window passed it.
+async fn pinned_past_the_window(cell: &Cell) -> (MultiDatabase, Timestamp) {
+    let log = cell.log(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, &log, 1).await;
+    writer.set_history_window(Duration::from_micros(1)).await.unwrap();
+    cell.at(1_000_000);
+    let first = writer.transact(&put(1, 1, "pinned")).await.unwrap();
+    writer.flush().await.unwrap();
+    writer.pin_time("nightly", first.system_time, NEVER).await.unwrap();
+    for key in 2..=3u8 {
+        cell.at(i64::from(key) * 1_000_000);
+        writer.transact(&put(key, i64::from(key), "after the pin")).await.unwrap();
+        writer.flush().await.unwrap();
+    }
+    (writer, first.system_time)
 }
 
 #[tokio::test]
-async fn an_export_of_a_pin_names_its_root_cap_definitions_sealed_files_and_keys() {
+async fn a_pin_holds_the_floor_and_the_horizon_and_its_release_lets_them_rise() {
+    let cell = Cell::new();
+    let (mut writer, time) = pinned_past_the_window(&cell).await;
+    assert!(writer.history_floor() <= time, "the pin holds the floor at its time");
+    assert!(writer.state().compaction_horizon() <= time, "and the horizon");
+    assert_eq!(writer.head().meta.pin("nightly").map(|pin| pin.time), Some(time));
+    assert_eq!(writer.pin_time("nightly", Timestamp(time.0 + 1), NEVER).await.unwrap_err().code, "rtdb/pin-conflict");
+
+    writer.release_pin("nightly").await.unwrap();
+    writer.release_pin("nightly").await.unwrap();
+    cell.at(4_000_000);
+    writer.transact(&put(4, 4, "after the release")).await.unwrap();
+    writer.flush().await.unwrap();
+    assert!(writer.history_floor() > time, "released, the floor rises with the window");
+    assert!(writer.state().compaction_horizon() > time, "and so does the horizon");
+    assert_eq!(writer.pin_time("late", time, NEVER).await.unwrap_err().code, "rtdb/basis-retired", "a pin below the floor is refused");
+}
+
+#[tokio::test]
+async fn a_pin_expires_by_folded_time_within_the_maximum_window() {
     let cell = Cell::new();
     let log = cell.log(DATABASE).await;
-    let mut parent = cell.writer(DATABASE, &log, 1).await;
-    parent.transact(&put(1, 1, "before the pin")).await.unwrap();
-    parent.flush().await.unwrap();
-    let time = parent.head().cut().system_time;
-    parent.transact(&put(2, 2, "after the pin")).await.unwrap();
-    let pin = parent.pin_time("nightly", time).await.unwrap();
+    let mut writer = cell.writer(DATABASE, &log, 1).await;
+    let first = writer.transact(&put(1, 1, "pinned")).await.unwrap();
+    let held = writer.pin_time("nightly", first.system_time, NEVER).await.unwrap();
+    let most = i64::try_from(rtdb_index::fold_meta::MAX_HISTORY_WINDOW.as_micros()).unwrap();
+    assert_eq!(held.expires, Timestamp(first.system_time.0 + most), "a pin holds at most the maximum window");
+    cell.at(first.system_time.0 + most + 1);
+    writer.transact(&put(2, 2, "past the expiry")).await.unwrap();
+    assert!(writer.head().meta.pin("nightly").is_none(), "once the folded head passes its expiry, the pin stops holding");
+    assert_eq!(cell.reader(DATABASE, &log).await.head().meta.oldest_pin(), None, "a follower drops it alike");
+}
 
-    let manifest = parent.export_pin("nightly", time).await.unwrap();
-    assert_eq!(manifest.root.digest, pin.root);
-    assert_eq!(manifest.cap, Some(time), "the export reads the pinned root as of the pin's time");
-    assert!(!manifest.files.is_empty(), "the export names the root's sealed files");
-    assert!(!manifest.keys.is_empty(), "the export names the key generations its files are sealed under");
-    assert_eq!(parent.export_pin("other", time).await.unwrap_err().code, "rtdb/pin-unknown");
+#[tokio::test]
+async fn a_fork_at_a_pins_time_works_after_the_window_has_passed_it() {
+    let cell = Cell::new();
+    let (mut writer, time) = pinned_past_the_window(&cell).await;
+    assert!(writer.restorable_range().await.unwrap().from <= time);
+    let child = capped_fork(&cell, &mut writer, time).await;
+    assert_eq!(visible_docs(&child).await, 1, "the fork reads the state at the pin's time");
+}
+
+#[tokio::test]
+async fn an_erase_after_a_pin_is_absent_at_the_pins_time_before_and_after_its_masked_rewrite() {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, &log, 1).await;
+    writer.transact(&put(1, 1, "erased")).await.unwrap();
+    writer.transact(&put(2, 2, "kept")).await.unwrap();
+    writer.flush().await.unwrap();
+    let time = writer.head().cut().system_time;
+    writer.pin_time("nightly", time, NEVER).await.unwrap();
+    writer.transact(&erase(3, 1)).await.unwrap();
+    writer.flush().await.unwrap();
+    let child = capped_fork(&cell, &mut writer, time).await;
+    assert_eq!(visible_docs(&child).await, 1, "before the rewrite, the erase is absent at the pin's time");
+    drain(&cell, DATABASE, &mut writer, 10).await;
+    let later = capped_fork_as(&cell, &mut writer, time, Uuid::from_u128(0xc2)).await;
+    assert_eq!(visible_docs(&later).await, 1, "after the rewrite too");
+    let manifest = writer.export_pin("nightly").await.unwrap();
+    assert!(manifest.erased_through.is_some(), "the export records the erase position it was taken at");
+    let catalog = Arc::clone(&writer.state().transactions.head().catalog);
+    assert_eq!(catalog.tries(&table()).await.unwrap().tainted().filter(|tainted| *tainted).count(), 0,
+        "after the rewrite, no file the pin keeps holds the erased rows");
+}
+
+#[tokio::test]
+async fn an_export_names_the_files_at_the_pin_and_refuses_as_superseded_after_a_rewrite() {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, &log, 1).await;
+    let first = writer.transact(&put(1, 1, "before the pin")).await.unwrap();
+    writer.flush().await.unwrap();
+    writer.transact(&put(2, 2, "after the pin")).await.unwrap();
+    writer.flush().await.unwrap();
+    assert_eq!(writer.basis_time(first.basis).await.unwrap(), first.system_time, "an export at a basis pins its batch's time");
+    writer.pin_time("nightly", first.system_time, NEVER).await.unwrap();
+
+    let manifest = writer.export_pin("nightly").await.unwrap();
+    assert_eq!(manifest.cap, Some(first.system_time), "the export reads as of the pin's time");
+    assert!(manifest.definitions.iter().all(|(name, _)| *name == table()));
+    assert!(!manifest.files.is_empty() && !manifest.keys.is_empty(), "it names the current files and their keys");
+    let ticket = manifest.ticket().unwrap();
+    assert_eq!(writer.open_export(&ticket).await.unwrap(), manifest);
+    assert_eq!(writer.export_pin("other").await.unwrap_err().code, "rtdb/pin-unknown");
+
+    compact_all(&cell, DATABASE, &mut writer).await;
+    let error = writer.open_export(&ticket).await.unwrap_err();
+    assert_eq!((error.code.as_str(), error.category), ("rtdb/export-superseded", AnomalyCategory::Unavailable));
+    let again = writer.export_pin("nightly").await.unwrap().ticket().unwrap();
+    assert!(writer.open_export(&again).await.is_ok(), "the control plane exports again");
+    writer.release_pin("nightly").await.unwrap();
+    assert_eq!(writer.open_export(&again).await.unwrap_err().code, "rtdb/pin-unknown");
 }
 
 #[tokio::test]
