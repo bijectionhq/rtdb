@@ -1095,6 +1095,20 @@ async fn a_compaction_planned_right_after_a_restore_publishes() {
 }
 
 #[tokio::test]
+async fn a_fork_of_the_root_a_restore_announces_opens_at_the_restored_state() {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let (mut writer, c, _) = written_past(&cell, &log).await;
+    writer.restore_to(c, None).await.unwrap();
+    let (at, root) = writer.retained_root(None).await.unwrap();
+    assert!(at > writer.head().cut().basis.position(), "the root runs through the restore record, above the last batch");
+    writer.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+    let child_log = cell.child_log(DATABASE, at, root).await;
+    let child = cell.writer(CHILD, &child_log, 1).await;
+    assert_eq!(visible_docs(&child).await, 1, "the child reads the restored state, the undone write hidden");
+}
+
+#[tokio::test]
 async fn keep_undone_forks_the_head_before_the_restore() {#[tokio::test]
 async fn keep_undone_forks_the_head_before_the_restore() {
     let cell = Cell::new();
