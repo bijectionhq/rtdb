@@ -421,6 +421,7 @@ async fn exact_replica_sessions_serve_only_exact_queries_outside_the_writer_cata
         hold_first: std::sync::atomic::AtomicBool::new(false),
         waiting: Default::default(),
         release: Default::default(),
+        restore: None,
     });
 
     #[derive(Debug)]
@@ -639,6 +640,7 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
         hold_first: std::sync::atomic::AtomicBool::new(false),
         waiting: Default::default(),
         release: Default::default(),
+        restore: None,
     });
 
     struct FencedExactDriver {
@@ -1793,6 +1795,7 @@ async fn managed_workload_can_only_create_and_reopen_its_exact_deployment() {
             hold_first: Default::default(),
             waiting: Default::default(),
             release: Default::default(),
+            restore: None,
         }),
         provisioned: Some(provisioned.clone()),
     });
@@ -3135,6 +3138,7 @@ struct AppliedFixture {
     hold_first: std::sync::atomic::AtomicBool,
     waiting: tokio::sync::Notify,
     release: tokio::sync::Notify,
+    restore: Option<rtdb_index::fold_meta::RestoreMark>,
 }
 
 struct FixtureTokenKeys(rtdb_crypt::tokens::TokenKey);
@@ -3299,11 +3303,16 @@ impl rtdb_node::serving::ServingDriver for AppliedFixture {
                 "History was trimmed",
             ));
         }
+        if let (Some(mark), Some(after)) = (self.restore, request.after)
+            && mark.position < after.position() && after.position() < mark.at
+        {
+            return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/feed-restored", "The database was restored before this position"));
+        }
         Ok(ChangePage {
             scoped_custody: None,
             groups: vec![ChangeGroup {
                 cut,
-                restored: None,
+                restored: self.restore,
                 rows: vec![ChangeRow {
                     table: TableRef::new("public", "wire_applied"),
                     id: EntityId::Integer(2),
@@ -3320,6 +3329,53 @@ impl rtdb_node::serving::ServingDriver for AppliedFixture {
             key_generation: None,
         })
     }
+}
+
+#[tokio::test]
+async fn rtdb_v1_changes_report_a_restore_ahead_of_the_group_above_it_and_refuse_a_resume_inside_what_it_undid() {
+    let database = uuid::Uuid::from_bytes(FIXTURE_INCARNATION);
+    let tokens = fixture_tokens(database).await;
+    let mark = rtdb_index::fold_meta::RestoreMark { position: 1, cap: rtdb_types::Timestamp(5), at: 4 };
+    let driver = Arc::new(AppliedFixture {
+        applied: AppliedState::new(),
+        tokens,
+        memory: MemoryBudget::new(1 << 27),
+        admission: Default::default(),
+        hold_first: std::sync::atomic::AtomicBool::new(false),
+        waiting: Default::default(),
+        release: Default::default(),
+        restore: Some(mark),
+    });
+    let resources = Arc::new(AppliedFixtureResources { native: Default::default(), driver, provisioned: None });
+    let running = Running::start_with_resources(None, FlightConfig::default(), &[], None, Default::default(), None, Some(resources)).await;
+    let mut client = Client::connect(&running.server, None).await;
+    let basis = |position| Some(v1::Basis {
+        value: rtdb_types::rtdb_v1::Basis::new(FIXTURE_INCARNATION, position).to_bytes().to_vec(),
+    });
+    let request = v1::ChangesRequest {
+        branch: "main".into(),
+        tables: vec!["wire_applied".into()],
+        after: basis(0),
+        limit: 1,
+        ..Default::default()
+    };
+    let command = Any { type_url: v1::ChangesRequest::type_url(), value: request.encode_to_vec().into() };
+    let ticket = client.request(Ticket { ticket: command.encode_to_vec().into() });
+    let frames: Vec<FlightData> = client.client.do_get(ticket).await.unwrap().into_inner().try_collect().await.unwrap();
+    let restored = frames.iter().position(|frame| frame.data_header.is_empty() && !frame.app_metadata.is_empty()).unwrap();
+    assert!(restored < frames.len() - 1, "the discontinuity comes ahead of the trailer");
+    assert_eq!(
+        v1::ChangesFrame::decode(frames[restored].app_metadata.clone()).unwrap().frame,
+        Some(v1::changes_frame::Frame::Restored(v1::ChangesRestored { position: basis(1), cap_micros: 5, at: basis(4) })),
+    );
+    assert!(frames[restored + 1..frames.len() - 1].iter().any(|frame| !frame.data_body.is_empty()),
+        "the group above the restore follows its discontinuity");
+
+    let status = get::<_, v1::ChangesTrailer>(&mut client, v1::ChangesRequest { after: basis(2), ..request })
+        .await
+        .unwrap_err();
+    error(status, v1::AnomalyCategory::Conflict, "rtdb/feed-restored");
+    running.stop().await;
 }
 
 struct AppliedFixtureResources {
@@ -3815,6 +3871,7 @@ async fn rtdb_v1_serving_driver_uses_one_applied_basis_for_query_claim_write_and
         hold_first: std::sync::atomic::AtomicBool::new(true),
         waiting: Default::default(),
         release: Default::default(),
+        restore: None,
     });
     let resources = Arc::new(AppliedFixtureResources {
         native: Default::default(),

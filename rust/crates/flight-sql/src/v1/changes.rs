@@ -21,6 +21,7 @@ use arrow_schema::{ArrowError, DataType, Field, Schema, SchemaRef, TimeUnit as A
 use prost::Message;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_format::ipc::{PreparedStreamRow, RowStreamEncoder};
+use rtdb_index::fold_meta::RestoreMark;
 use rtdb_node::serving::{ChangeImages, ChangeKind, ChangeOrder, Changes};
 use rtdb_node::{Database, PreparedSql, ResultSignaturePolicy};
 use rtdb_query::{QueryContext, QueryCursor};
@@ -1102,8 +1103,13 @@ impl Service {
             service.check_attachment(&call, &database)?;
             call.handoff(initial, cutoff).map_err(error::map_status)?;
             yield schema_frame;
-            for group in page.groups.into_iter().filter(|_| !progress_only) {
-                for row in group.rows {
+            let incarnation = page.through.incarnation();
+            for group in page.groups {
+                if let Some(mark) = group.restored {
+                    service.check_attachment(&call, &database)?;
+                    yield restored_frame(incarnation, mark);
+                }
+                for row in group.rows.into_iter().filter(|_| !progress_only) {
                     service.check_attachment(&call, &database)?;
                     let erased = row.kind == ChangeKind::Erased;
                     let id = row.id.as_value();
@@ -1157,6 +1163,17 @@ impl Service {
         *response.metadata_mut() = headers;
         Ok(response)
     }
+}
+
+/// The metadata-only frame a change stream yields ahead of the first group above a restore.
+fn restored_frame(incarnation: [u8; 16], mark: RestoreMark) -> FlightData {
+    trailer(proto::ChangesFrame {
+        frame: Some(proto::changes_frame::Frame::Restored(proto::ChangesRestored {
+            position: Some(Basis::new(incarnation, mark.position).into()),
+            cap_micros: mark.cap.0,
+            at: Some(Basis::new(incarnation, mark.at).into()),
+        })),
+    })
 }
 
 fn applied_image_array(image: Option<bytes::Bytes>) -> Result<BinaryArray, ArrowError> {

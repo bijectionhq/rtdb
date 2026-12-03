@@ -617,10 +617,19 @@ message ChangesTrailer {
   bool complete = 2;
   optional bytes custody_release_proof = 3;
 }
+// The database was restored in place, back to the batch at position at system time cap_micros, by the record at at.
+// Every change between position and at is undone, and the next row batch is the first one above at.
+message ChangesRestored {
+  Basis position = 1;
+  int64 cap_micros = 2;
+  Basis at = 3;
+}
 message ChangesFrame {
   oneof frame {
     bytes arrow_ipc = 1;
     ChangesTrailer trailer = 2;
+    // Field 4, not 3: decoded as a ChangesTrailer, field 3 would read as a custody_release_proof.
+    ChangesRestored restored = 4;
   }
 }
 enum AnomalyCategory {

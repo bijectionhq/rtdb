@@ -250,6 +250,8 @@ Each output row carries a table, a system time, the interval boundary direction,
 The limit counts whole system-time groups.
 Ascending requests advance `after` to `through`, and descending requests move `until` down to `through` while retaining the original `after`.
 A cursor below the retained checkpoint floor returns `rtdb/cursor-expired`.
+When the database was restored in place, a metadata-only frame whose `app_metadata` is a `ChangesFrame` carrying `ChangesRestored` precedes the first group above the restore: every change between its `position` and `at` was undone, and the database reads as of `cap_micros`.
+A cursor inside what a restore undid returns `rtdb/feed-restored`; rebuild from the restore's time.
 With the `changes.progress-only` capability, a request can set `progress_only` with `IMAGES_NONE` to receive only the schema and normal coverage trailer.
 Progress-only requests use the same table readers, group limits, interval bounds, and wait conditions.
 
