@@ -1,0 +1,11 @@
+# W9 release-registry-owned-inputs
+
+- SHA: `c67ab798ada8b3607bb5ba11d222c641d0193e88`
+- Host: `sachas-mini.home`
+- Range: `HEAD..HEAD`
+- Worktree changes: none
+- free_disk_gib: 43.6
+- `BIJECTION_LOCAL_EXECUTION=owner-authorized python3 verification/rtdb/check_retired_names.py` (.): exit 0
+- `BIJECTION_LOCAL_EXECUTION=owner-authorized python3 -c 'from pathlib import Path; import json, sys; sys.path.insert(0, "verification/rtdb"); from check_inventory import inventory; from check_owners import owner_of, owner_rules; from run_area import area_inputs, manifests, run; root = Path.cwd(); rules = owner_rules(); rows = inventory(); selected = {key: row for key, row in rows.items() if row["owner"] == "r-w9-retire-docs"}; active = {key for key, row in selected.items() if row["state"] == "active"}; assert all(Path(path).is_file() for path, _ in active); areas = {name: path for name, path in manifests().items() if owner_of(str(path.relative_to(root)), rules) == "r-w9-retire-docs"}; mounted = {(str(file.relative_to(root)), name) for name, path in areas.items() for file in area_inputs(path)}; assert mounted == {key for key, row in rows.items() if key[1] in areas and row["state"] == "active"}; manifests_to_check = [json.loads(path.read_bytes()) for path in Path("verification/cases").glob("*.json") if path.name != "schema.json" and owner_of(str(path), rules) == "r-w9-retire-docs"]; cases = [case for manifest in manifests_to_check for entry in manifest["cases"] if (case := {**manifest.get("defaults", {}), **entry})["tool"] not in run.RETIRED_TOOLS]; assert all(Path(path).is_file() for case in cases for path in run.case_inputs(case)); edits = [(case, mutation) for case in cases for mutation in [*case.get("mutations", []), *([{"file": case["config"], **case["mutation"]}] if case.get("mutation") else [])]]; assert all(mutation["file"] in run.case_inputs(case) and Path(mutation["file"]).read_text().count(mutation["find"]) == 1 for case, mutation in edits), [case["name"] for case, mutation in edits if mutation["file"] not in run.case_inputs(case) or Path(mutation["file"]).read_text().count(mutation["find"]) != 1]; print(f"W9 {len(selected)} inventory rows, {len(active)} active inputs, {len(areas)} mounted areas, {len(cases)} case routes and {len(edits)} exact mutation matches")'` (.): exit 0
+
+Result: PASS
