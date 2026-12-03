@@ -138,6 +138,36 @@ theorem no_granted_output {before after : TableCat} {publication : Publication} 
   · exact previouslyProtected file earlier
   · exact admitted file output
 
+def WriterAdmits (state : State) (owner : Incarnation) (objects : Catalog.Name → RTDB.Reclaim.Name)
+    (publication : Publication) : Prop :=
+  state.ended (.session owner) = none ∧
+    ∀ file ∈ publication.outputs,
+      state.inflight (objects file.name) ∧ state.allocations (objects file.name) = some owner
+
+theorem writer_admission_refuses_ended_producer (state : State) (owner : Incarnation)
+    (objects : Catalog.Name → RTDB.Reclaim.Name) (publication : Publication) (why : Reason)
+    (ended : state.ended (.session owner) = some why) : ¬ WriterAdmits state owner objects publication := by
+  intro admitted
+  have active := admitted.1
+  rw [ended] at active
+  cases active
+
+theorem writer_admission_outputs_reachable {state : State} {owner : Incarnation}
+    {objects : Catalog.Name → RTDB.Reclaim.Name} {publication : Publication}
+    (admitted : WriterAdmits state owner objects publication) (file : File)
+    (output : file ∈ publication.outputs) : state.reach (objects file.name) :=
+  .seed (Or.inr (Or.inl (admitted.2 file output).1))
+
+theorem publish_keeps_ledger_names_open {before after : TableCat} {publication : Publication}
+    {position : Pos} {state : State} {owner : Incarnation} {objects : Catalog.Name → RTDB.Reclaim.Name}
+    (applied : publish before position publication = (after, .applied))
+    (safe : state.safe) (admitted : WriterAdmits state owner objects publication)
+    (liveReachable : ∀ file ∈ before.live, state.reach (objects file.name)) :
+    ∀ file ∈ after.live, ¬ state.closed (objects file.name) := by
+  apply no_granted_output applied (fun name => state.closed (objects name))
+  · exact fun file live => safe _ (liveReachable file live)
+  · exact fun file output => safe _ (writer_admission_outputs_reachable admitted file output)
+
 theorem orphans_unreachable (state : State) (producer : Incarnation) (reason : Reason)
     (orphan : Names) (ended : state.ended (.session producer) = some reason)
     (objects : ∀ name, orphan name → ∃ sequence, name = .obj ⟨producer, sequence⟩)
@@ -235,6 +265,9 @@ theorem lock_free_from_fresh_refusals (attempt : Nat → StaleAttempt)
 #print axioms suffix_keeps_earlier_files
 #print axioms life_edges_exact
 #print axioms no_granted_output
+#print axioms writer_admission_refuses_ended_producer
+#print axioms writer_admission_outputs_reachable
+#print axioms publish_keeps_ledger_names_open
 #print axioms orphans_unreachable
 
 end RTDB.Reclaim.Compaction
