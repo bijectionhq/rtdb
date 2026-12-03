@@ -95,7 +95,13 @@ async fn build_batches_at(
             let template = runtime.operators().template(|| operator_template(&runtime))?;
             let OperatorTemplate::Scan { filter } = template.as_ref() else { return Err(template_mismatch()); };
             let labels = execution.context.label_filter(&scan.table.name).map(|(column, filter)| (column.to_owned(), Arc::clone(filter)));
-            let batches: BoxBatchCursor = if let Some((column, labels)) = labels {
+            let batches: BoxBatchCursor = if let Some((needed, opener)) = execution.context.cell_opener(&scan.table.name) {
+                let opened = crate::cell_opener::open(scan, needed, opener, labels, execution.clone()).await?;
+                match filter {
+                    Some(predicates) => Box::new(crate::columnar::BatchFilter::admitted(opened, predicates, execution)),
+                    None => opened,
+                }
+            } else if let Some((column, labels)) = labels {
                 let scoped = crate::label_scope::open(scan, &column, labels, execution.clone(), pushdowns).await?;
                 match filter {
                     Some(predicates) => Box::new(crate::columnar::BatchFilter::admitted(scoped, predicates, execution)),

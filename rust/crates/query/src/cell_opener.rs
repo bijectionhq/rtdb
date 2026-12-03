@@ -1,0 +1,111 @@
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use rtdb_columnar::MemoryBudget;
+use rtdb_plan::{ColumnId, Field, QualifiedTable, Scan};
+use rtdb_types::{Anomaly, Result, Value};
+
+use crate::{
+    analysis::ScanCounts,
+    columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch},
+    context::Execution,
+    label_scope::LabelFilter,
+};
+
+/// One row version of a governed table as a [`CellOpener`] reads it.
+pub struct OpenRow<'a> {
+    pub table: &'a QualifiedTable,
+    /// The names of the row's cells, in order: the scan's own columns, then the ones [`CellOpener::governs`] asked for.
+    pub columns: &'a [String],
+}
+
+/// A row version once its protected cells are opened.
+pub enum Opened {
+    /// The row's cells in the order they were given, each protected cell decrypted.
+    Cells(Vec<Value>),
+    /// The row's custody group was destroyed, so the version reads as erased and the scan drops it.
+    Erased,
+}
+
+/// Opens the protected cells of a governed table's row versions before the scan yields them.
+/// The opener charges the read admission for what it decrypts.
+#[async_trait]
+pub trait CellOpener: Send + Sync {
+    /// The columns, beyond those a scan of `table` projects, that its rows need to be opened; `None` where the opener does
+    /// not govern `table`.
+    fn governs(&self, table: &QualifiedTable) -> Option<Vec<String>>;
+
+    async fn open(&self, row: OpenRow<'_>, cells: Vec<Value>) -> Result<Opened>;
+}
+
+/// Opens `scan` over a governed table: the columns `opener` needs are read alongside the scan's own, every row version
+/// passes through `opener`, and the extra columns are dropped once it has used them.
+/// Predicates, ranking and MATCH would read sealed cells, so a scan carrying any of them is refused.
+pub(crate) async fn open(
+    scan: &Scan, needed: Vec<String>, opener: Arc<dyn CellOpener>, labels: Option<(String, Arc<LabelFilter>)>, execution: Execution,
+) -> Result<BoxBatchCursor> {
+    if scan.top_k.is_some() || scan.ordered_top_k.is_some() || !scan.predicates.is_empty() || !scan.matches.is_empty() {
+        return Err(Anomaly::unsupported("rtdb/custody-scan-pushdown",
+            "A scan of a custody-sealed table cannot evaluate predicates, ranking or MATCH over its sealed cells"));
+    }
+    let width = scan.columns.len();
+    let mut source = scan.clone();
+    for name in needed {
+        if source.columns.iter().any(|field| field.name == name) { continue; }
+        let id = source.columns.iter().map(|field| field.id.0).max().unwrap_or(0).checked_add(1)
+            .ok_or_else(|| crate::invalid("scan-column", "Column identifier space is exhausted"))?;
+        let data_type = scan.table.scan_column_type(&name);
+        source.columns.push(Field { id: ColumnId(id), name, qualifier: None, qualified_only: false, unnamed: true, data_type });
+    }
+    let columns = source.columns.iter().map(|field| field.name.clone()).collect();
+    let input: BoxBatchCursor = match labels {
+        Some((column, filter)) => crate::label_scope::open(&source, &column, filter, execution.clone(), None).await?,
+        None => Box::new(crate::scan::ScanCursor::new(source, execution.clone(), None).await?),
+    };
+    let memory = Arc::clone(&execution.context.memory);
+    Ok(Box::new(Opening { input, opener, table: scan.table.name.clone(), columns, width, memory, execution }))
+}
+
+struct Opening {
+    input: BoxBatchCursor,
+    opener: Arc<dyn CellOpener>,
+    table: QualifiedTable,
+    columns: Vec<String>,
+    width: usize,
+    memory: Arc<MemoryBudget>,
+    execution: Execution,
+}
+
+#[async_trait]
+impl BatchCursor for Opening {
+    async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
+        while let Some(batch) = self.input.next_batch().await? {
+            self.execution.context.check_cancelled()?;
+            let cells = batch.len.checked_mul(self.columns.len()).and_then(|cells| cells.checked_mul(size_of::<Value>()))
+                .ok_or_else(|| crate::invalid("column-size", "An opened page's cell count overflows"))?;
+            let _scratch = self.memory.reserve(cells)?;
+            let mut opened: Vec<Vec<Value>> = (0..self.width).map(|_| Vec::with_capacity(batch.len)).collect();
+            let mut rows = 0;
+            for row in 0..batch.len {
+                let values = batch.columns.iter().map(|column| column.value(row)).collect::<Result<Vec<_>>>()?;
+                match self.opener.open(OpenRow { table: &self.table, columns: &self.columns }, values).await? {
+                    Opened::Erased => {}
+                    Opened::Cells(values) if values.len() == self.columns.len() => {
+                        for (column, value) in opened.iter_mut().zip(values) { column.push(value); }
+                        rows += 1;
+                    }
+                    Opened::Cells(_) => return Err(Anomaly::fault("rtdb/custody-open-width",
+                        "The cell opener returned a different number of cells than it was given")),
+                }
+            }
+            if rows == 0 { continue; }
+            let columns = opened.into_iter().map(Column::Values).collect();
+            return ColumnBatch::settled(columns, rows, self.memory.reserve(256)?).map(Some);
+        }
+        Ok(None)
+    }
+
+    fn trace_attributes(&self, span: &mut dyn rtdb_plan::TraceSpan) { self.input.trace_attributes(span) }
+
+    fn scan_counts(&self) -> Option<ScanCounts> { self.input.scan_counts() }
+}

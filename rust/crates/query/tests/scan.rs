@@ -661,6 +661,34 @@ async fn a_statement_reads_the_partitions_its_residency_makes_resident_for_its_s
     assert_eq!(*residency.asked.lock(), [("xtdb".to_owned(), vec![table()])]);
 }
 
+#[tokio::test]
+async fn a_cell_opener_sees_each_row_version_with_its_needed_columns_and_drops_erased_ones() {
+    struct Opener;
+    #[async_trait::async_trait]
+    impl rtdb_query::CellOpener for Opener {
+        fn governs(&self, table: &QualifiedTable) -> Option<Vec<String>> { (table.table == self::table()).then(|| vec!["_id".into()]) }
+        async fn open(&self, row: rtdb_query::OpenRow<'_>, cells: Vec<Value>) -> Result<rtdb_query::Opened> {
+            assert_eq!(row.columns, ["v", "_id"]);
+            Ok(match (&cells[0], &cells[1]) {
+                (_, Value::I64(1)) => rtdb_query::Opened::Erased,
+                (Value::I64(v), id) => rtdb_query::Opened::Cells(vec![Value::I64(v * 10), id.clone()]),
+                _ => unreachable!(),
+            })
+        }
+    }
+
+    let state = PartitionState::empty(TrieConfig::default()).unwrap();
+    let memory = MemoryBudget::new(1 << 27);
+    let mut write = tx(&state, &memory, 0, 10);
+    write.put(table(), document(1, Value::I64(1)), Interval::ALL).unwrap();
+    write.put(table(), document(2, Value::I64(2)), Interval::ALL).unwrap();
+    state.apply(&write.stage().unwrap()).unwrap();
+    let context = query_context(state.value().snapshot(), Arc::new(MemoryStore::default()), false)
+        .with_cell_opener(Arc::new(Opener));
+    let rows = collect(scan(&context, &["v"], TemporalFilter::All, TemporalFilter::All, None), context).await.unwrap();
+    assert_eq!(rows, [vec![Value::I64(20)]]);
+}
+
 fn system_scan(context: &QueryContext, table: &str, columns: &[&str]) -> Arc<Relation> {
     let binding = context.catalog.table(&QualifiedTable { database: "xtdb".into(), table: TableRef::new("xt", table) }).unwrap().unwrap();
     let columns = columns.iter().enumerate().map(|(id, column)| Field {

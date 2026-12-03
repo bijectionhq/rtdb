@@ -523,6 +523,7 @@ pub struct QueryContext {
     pub(crate) spatial_refinement: bool,
     shared_plans: Option<Arc<crate::SharedPlans>>,
     label_filter: Option<Arc<crate::LabelFilter>>,
+    cell_opener: Option<Arc<dyn crate::CellOpener>>,
 }
 
 #[async_trait::async_trait]
@@ -550,7 +551,7 @@ impl QueryContext {
         } else {
             SpillRegion::new(options.spill_limit_bytes)?
         });
-        Ok(Arc::new(Self { catalog, memory, current_time: current_time.into(), timezone: timezone.into(), options, cancellation: parent_cancellation.child_token(), owner_cancellation: owner_cancellation.child_token(), spill, execution_observer: None, tracer: None, trace_parent: None, application_name: None, operator_root: None, read_basis: None, snapshot_admission: None, snapshot_tokens: None, accelerators: Arc::from(Vec::new()), query_cpu: None, plaintext: None, delivery_guard: None, spatial_refinement: false, shared_plans: None, label_filter: None }))
+        Ok(Arc::new(Self { catalog, memory, current_time: current_time.into(), timezone: timezone.into(), options, cancellation: parent_cancellation.child_token(), owner_cancellation: owner_cancellation.child_token(), spill, execution_observer: None, tracer: None, trace_parent: None, application_name: None, operator_root: None, read_basis: None, snapshot_admission: None, snapshot_tokens: None, accelerators: Arc::from(Vec::new()), query_cpu: None, plaintext: None, delivery_guard: None, spatial_refinement: false, shared_plans: None, label_filter: None, cell_opener: None }))
     }
 
     pub fn with_delivery_owner(mut self: Arc<Self>, owner: Arc<dyn Send + Sync>, deadline: std::time::Instant) -> Arc<Self> {
@@ -608,6 +609,16 @@ impl QueryContext {
     pub fn with_label_filter(mut self: Arc<Self>, filter: crate::LabelFilter) -> Arc<Self> {
         Arc::make_mut(&mut self).label_filter = Some(Arc::new(filter));
         self
+    }
+    /// Scans opened from this context pass each row version of `opener`'s governed tables through it before yielding it.
+    pub fn with_cell_opener(mut self: Arc<Self>, opener: Arc<dyn crate::CellOpener>) -> Arc<Self> {
+        Arc::make_mut(&mut self).cell_opener = Some(opener);
+        self
+    }
+    /// The opener governing `table`, with the columns beyond the scan's own that it needs.
+    pub(crate) fn cell_opener(&self, table: &QualifiedTable) -> Option<(Vec<String>, Arc<dyn crate::CellOpener>)> {
+        let opener = self.cell_opener.as_ref()?;
+        Some((opener.governs(table)?, Arc::clone(opener)))
     }
     pub(crate) fn label_filter(&self, table: &QualifiedTable) -> Option<(&str, &Arc<crate::LabelFilter>)> {
         let filter = self.label_filter.as_ref()?;

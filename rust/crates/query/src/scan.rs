@@ -2284,7 +2284,8 @@ pub(crate) async fn ordered_input(scan: &Scan, execution: &Execution, limit: usi
     if !execution.context.catalog.permits_table(&scan.table.name) {
         return Err(Anomaly::incorrect("rtdb.owned/scan-scope", "The relation is outside the admitted scan scope"));
     }
-    if projects_archive_history(scan) || execution.context.label_filter(&scan.table.name).is_some() { return Ok(None); }
+    if projects_archive_history(scan) || execution.context.label_filter(&scan.table.name).is_some()
+        || execution.context.cell_opener(&scan.table.name).is_some() { return Ok(None); }
     let Some(output) = ordered(scan, execution, offset..limit, positions).await? else { return iid_ordered_input(scan, execution, limit, offset, positions).await; };
     Ok(Some(match output {
         crate::OrderedScan::Covered(batches) => {
