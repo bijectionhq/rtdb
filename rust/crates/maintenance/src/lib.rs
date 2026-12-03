@@ -14,11 +14,11 @@ pub use table_history::{HistoryCoverage, HistoryRead, HistoryRow, HistoryVisitor
 pub use driver::{CompactionDriver, CompactionHandle, CompactionExecutor, CycleDriver, CycleHandle, CycleWorker};
 pub use entity_history::EntityHistoryArtefacts;
 pub use failure::{CompactionFailure, CompactionObserver, LoggingCompactionObserver};
-pub use gc::{CollectionObserver, ReclamationCollector, ReclamationHead, ReclamationHistory};
+pub use gc::CollectionObserver;
 pub use job::{CompactionInput, CompactionJob, RecencyMode, available_jobs};
 pub use merge::allocation::{AllocatedTrieFiles, TrieFileInput, allocate_trie_files};
 pub use merge::{MergeConfig, RecencyPartition, SegmentCompactor, recency_partition};
-pub use publication::{CatalogSource, CompactionPublisher, RemovalPublisher, SnapshotSource, TableRetirements};
+pub use publication::{CatalogSource, CompactionPublisher, SnapshotSource, TableRetirements};
 
 /// Reading a stored file within the memory budget, as compaction reads its inputs.
 pub mod input { pub use crate::merge::{download, open_input, read_page}; }

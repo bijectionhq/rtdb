@@ -2,7 +2,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use rtdb_format::PublishRecord;
 use rtdb_index::{PartitionState, PartitionValue, catalog::{BoundedCatalog, Decision}};
-use rtdb_types::{Result, TableRef, Timestamp, kernel::ObjectName};
+use rtdb_types::{Result, TableRef, Timestamp};
 use tokio_util::sync::CancellationToken;
 
 pub trait SnapshotSource: Send + Sync {
@@ -23,13 +23,6 @@ pub trait CompactionPublisher: Send + Sync {
     /// Submits the job's `Publish{inputs, outputs}` to the writer and returns the catalog's verdict once read back.
     /// `AlreadyApplied`, `InputNotLive` and `ErasedSincePlan` are outcomes, not errors: the outputs become orphans.
     async fn publish(&self, publication: PublishRecord) -> Result<Decision>;
-}
-
-#[async_trait]
-pub trait RemovalPublisher: Send + Sync {
-    /// Appends `Removed{names}` once the collector's grants for them have committed.
-    /// Term teardown must fail both queued and appended requests that have not completed.
-    async fn remove(&self, names: Vec<ObjectName>) -> Result<()>;
 }
 
 /// Selects the tables of retired relations that collection may now supersede, and publishes their retirement (gc.allium: RetireDueTables).
