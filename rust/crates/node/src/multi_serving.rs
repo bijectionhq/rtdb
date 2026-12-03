@@ -25,6 +25,7 @@ use crate::serving::{
 };
 use crate::{Database, DatabaseCatalog};
 
+mod derived;
 mod read_fence;
 mod view_cache;
 mod work_gate;
