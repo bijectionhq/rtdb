@@ -230,8 +230,35 @@ theorem accepted_sketch_root_preserves_folded_fields [DecidableEq Name]
     simpa only [bound, reconcileSketch] using accepted.2 table
   exact (Option.some.inj same).symm
 
+def reconcileUnsealedSketch {Content : Type} [DecidableEq Name] [DecidableEq Content]
+    (computed : Name) (expected : Option Content) (page : Name × Digest) (opened : Option Content) :
+    Option (Option (Name × Digest)) :=
+  let reconcile := reconcileSketch (.pending computed) (some page)
+  match expected, opened with
+  | some held, some stored => if held = stored then reconcile else none
+  | _, _ => reconcile
+
+theorem a_matching_sketch_name_and_plaintext_adopt_the_sealed_reference
+    {Content : Type} [DecidableEq Name] [DecidableEq Content] (page : Name × Digest) (bytes : Content) :
+    reconcileUnsealedSketch page.1 (some bytes) page (some bytes) = some (some page) := by
+  simp [reconcileUnsealedSketch, reconcileSketch]
+
+theorem substituting_sketch_plaintext_refuses_at_the_same_name
+    {Content : Type} [DecidableEq Name] [DecidableEq Content] (page : Name × Digest) (held stored : Content)
+    (different : held ≠ stored) :
+    reconcileUnsealedSketch page.1 (some held) page (some stored) = none := by
+  simp [reconcileUnsealedSketch, different]
+
+theorem an_unreadable_sketch_page_keeps_its_announced_sealed_reference
+    {Content : Type} [DecidableEq Name] [DecidableEq Content] (page : Name × Digest) (held : Option Content) :
+    reconcileUnsealedSketch page.1 held page none = some (some page) := by
+  cases held <;> simp [reconcileUnsealedSketch, reconcileSketch]
+
 #print axioms a_pending_sketch_adopts_the_locally_named_reference
 #print axioms substituting_a_different_sketch_name_refuses
 #print axioms accepted_sketch_root_preserves_folded_fields
+#print axioms a_matching_sketch_name_and_plaintext_adopt_the_sealed_reference
+#print axioms substituting_sketch_plaintext_refuses_at_the_same_name
+#print axioms an_unreadable_sketch_page_keeps_its_announced_sealed_reference
 
 end RTDB.Repr.Catalog.Pages
