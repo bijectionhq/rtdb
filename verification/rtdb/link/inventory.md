@@ -52,17 +52,23 @@ These names come from the current area manifests and their matching equivalence 
 | --- | --- |
 | `activation` | `link_at_inspected_head`, `link_can_publish`, `link_fresh`, `link_drained` |
 | `apply_before_observe` | `link_may_observe` |
+| `catalog_publish` | `link_erase_is_between`, `link_held_input`, `link_life_contains`, `link_lower_set_can_close`, `link_tail_is_adjacent` |
 | `certified_checkpoint` | `link_same_publication_digest` |
 | `codec` | `link_supported_codec` |
+| `compaction_step` | `link_earlier`, `link_marker_may_elide`, `link_precedes`, `link_visible_cell` |
 | `envelope` | `link_context_suffix` |
 | `erase_kernel` | `link_arm_timely_spec`, `link_withheld_decision`, `link_inherited_bound_spec`, `link_rearm_due_spec`, `link_publication_tag_spec`, `link_receipt_order_spec` |
 | `fold` | `link_may_acknowledge`, `link_announced_in_evidence`, `link_first_suffix_position`, `link_advances_coordinate_order`, `link_next_ordinal`, `link_eligible_position`, `link_readiness_code`, `link_decision_code`, `link_claim_code` |
 | `framing_decoders` | `link_bounded_field_end` |
 | `idempotency_window` | `link_redacted_retry`, `link_advance_retry_clock` |
+| `iid_partition` | `link_valid_path` |
 | `interval_intersection` | `link_intersects`, `link_project` |
 | `key_state` | `link_creation_tag`, `link_destruction_tag` |
 | `label_projection` | `link_project` |
+| `live_iid_contents` | `link_addresses_cell` |
+| `live_row_address` | `link_ordered_starts` |
 | `maintenance_class` | `link_remaining_checkpoint_records` |
+| `page_summary` | `link_minimum_bound`, `link_range_position_covers` |
 | `rank_cutoff` | `link_can_stop`, `link_can_stop_with_uuid` |
 | `readback_identity` | `link_matching_sequence` |
 | `reclaim_kernel` | `link_grantable`, `link_installed`, `link_may_install`, `link_interval_live`, `link_uncovered_beside`, `link_admit`, `link_classify_fault`, `link_clip_first`, `link_history_hold_due`, `link_history_floor_refuses`, `link_source_trim_bound`, `link_recovery_suffix` |
@@ -75,4 +81,6 @@ These names come from the current area manifests and their matching equivalence 
 | `system_time` | `link_assign` |
 | `takeover_policy` | `link_member_reachable`, `link_handoff_observed`, `link_clock_sample_accurate`, `link_plan_from_inputs` |
 | `temporal` | `link_admit`, `link_step`, `link_window`, `link_admission`, `link_query_clock`, `link_recency_bound_step`, `link_point_cell_clip`, `link_join_coverage`, `link_overwrite_at` |
+| `trie_leaf_load` | `link_ordered` |
+| `trie_leaf_merge` | `link_ordered` |
 | `writer_session` | `link_next_epoch`, `link_handoff_ok`, `link_claim_outcome`, `link_may_serve`, `link_may_append`, `link_install_matches`, `link_can_retake`, `link_ack_if_applied`, `link_can_refuse`, `link_accepts_committed`, `link_retry_target` |
