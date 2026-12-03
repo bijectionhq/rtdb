@@ -497,7 +497,7 @@ impl DomainStorage {
             let erased = Erased { issuer, position, subjects: &subjects };
             let mut outcome = self.erase(&erased, &family, tenure, &members, &covered, entry.erase_by, &mut content).await?;
             if !outcome.fenced && !outcome.reached.is_empty() {
-                let audit = self.audit(&erased, &family, &mut content).await?;
+                let audit = self.audit_erased_content(&erased, &family, &mut content).await?;
                 if audit.failed() {
                     tracing::error!(metric = "rtdb_erasure_audit_failed", %issuer, position, ?audit,
                         "An erased iid is still reachable after its erase job's pass; the job runs again");
@@ -568,14 +568,14 @@ impl DomainStorage {
             let (_, subjects) = erase_ledger::subjects(self.store.as_ref(), domain, issuer, position).await?;
             let clean = erase_ledger::audited(self.store.as_ref(), domain, issuer, position).await?;
             let mut content = self.content_audit(&subjects, clean, None);
-            audits.insert(position, self.audit(&Erased { issuer, position, subjects: &subjects }, &family, &mut content).await?);
+            audits.insert(position, self.audit_erased_content(&Erased { issuer, position, subjects: &subjects }, &family, &mut content).await?);
         }
         Ok(audits)
     }
 
     /// The audit after an erase pass, over every database of the issuer's subtree with a root, each read as it is
     /// now: see [`EraseAudit`].
-    async fn audit(&self, erased: &Erased<'_>, family: &BTreeSet<Uuid>, content: &mut ContentAudit<'_>) -> Result<EraseAudit> {
+    async fn audit_erased_content(&self, erased: &Erased<'_>, family: &BTreeSet<Uuid>, content: &mut ContentAudit<'_>) -> Result<EraseAudit> {
         let mut audit = EraseAudit::default();
         let (mut files, mut runs, mut bearing) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
         let tables = erased.tables();
