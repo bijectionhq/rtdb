@@ -227,7 +227,9 @@ impl BoundedCatalog {
     pub fn with_table_catalog(&self, schema: Arc<TableCatalog>) -> Self { Self { schema, ..self.clone() } }
     /// The catalog recording `meta` as its fold metadata; past `INLINE_META_BYTES` it is written as pages under the top page.
     pub fn with_fold_meta(&self, meta: &FoldMeta) -> Result<Self> {
-        let bytes = bincode::serialize(meta).map_err(|error| Anomaly::fault("rtdb.catalog/fold-meta", error.to_string()))?;
+        // Self-describing, so the fields `FoldMeta` skips while empty decode as their defaults.
+        let mut bytes = Vec::new();
+        ciborium::into_writer(meta, &mut bytes).map_err(|error| Anomaly::fault("rtdb.catalog/fold-meta", error.to_string()))?;
         if *self.fold_meta.bytes == bytes { return Ok(self.clone()); }
         let mut next = self.clone();
         let pages = if bytes.len() <= INLINE_META_BYTES { Vec::new() } else {
@@ -239,7 +241,7 @@ impl BoundedCatalog {
     /// The fold metadata of the installed image, if one was recorded.
     pub fn fold_meta(&self) -> Result<Option<FoldMeta>> {
         if self.fold_meta.bytes.is_empty() { return Ok(None); }
-        bincode::deserialize(&self.fold_meta.bytes).map(Some).map_err(|error| corrupt(error.to_string()))
+        ciborium::from_reader(self.fold_meta.bytes.as_slice()).map(Some).map_err(|error| corrupt(error.to_string()))
     }
 
     /// `σ_cat`: what an `Announce` names as `fold`, binding the top page with the intake high-water marks, the history
@@ -743,7 +745,8 @@ mod tests {
         let root = written(&first, &empty, &store).await;
 
         let installed = BoundedCatalog::install(root, &store, PageCache::new(1 << 20)).await.unwrap();
-        assert_eq!(bincode::serialize(&installed.fold_meta().unwrap().unwrap()).unwrap(), bincode::serialize(&meta).unwrap());
+        let encode = |meta: &FoldMeta| { let mut bytes = Vec::new(); ciborium::into_writer(meta, &mut bytes).unwrap(); bytes };
+        assert_eq!(encode(&installed.fold_meta().unwrap().unwrap()), encode(&meta));
         assert_eq!(installed.fold(), first.fold());
         assert_eq!(installed.fold_digest(), first.fold_digest(), "replay to the same image reproduces sigma_cat");
         assert_ne!(first.fold_digest(), first.top_digest());

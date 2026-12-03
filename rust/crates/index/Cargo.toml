@@ -20,6 +20,7 @@ arrow-select.workspace = true
 async-trait.workspace = true
 bincode.workspace = true
 bytes.workspace = true
+ciborium.workspace = true
 chrono.workspace = true
 parking_lot.workspace = true
 serde.workspace = true
