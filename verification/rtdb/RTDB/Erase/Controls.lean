@@ -40,6 +40,10 @@ theorem backup_ignores_erase_bound_violates_G8_5 :
 
 theorem parent_cannot_pull_for_child : Forks.child_can_pull (1 : Nat) 2 1 = false := by decide
 
+theorem taking_the_later_inherited_deadline_reopens_a_due_view :
+    min (10 : Int) 12 ≤ 11 ∧ ¬ max (10 : Int) 12 ≤ 11 := by
+  decide
+
 theorem superseded_publication_can_restore_a_predecessor_wrap :
     let entries : List (Ledger.ManifestEntry Nat) := [⟨1, 1⟩]
     let tainted := fun (_ : Nat) => false

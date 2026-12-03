@@ -37,6 +37,16 @@ theorem postfork_material_leaves_capture_unchanged (events : List Event) (positi
   · simp [hin, Nat.not_le_of_lt (afterFork event hin)]
   · simp [hin]
 
+theorem inherited_pull_preserves_refusal {held observed now : Int}
+    (due : held ≤ now) : min held observed ≤ now :=
+  Int.le_trans (Int.min_le_left held observed) due
+
+theorem inherited_pulls_keep_refusal {held now : Int} (observations : List Int)
+    (due : held ≤ now) : observations.foldl min held ≤ now := by
+  induction observations generalizing held with
+  | nil => exact due
+  | cons observed rest ih => exact ih (inherited_pull_preserves_refusal (observed := observed) due)
+
 def admit_append [DecidableEq Erasure] (pending : List Erasure) (append : Option Erasure) : Bool :=
   decide (append = pending.head?)
 
@@ -44,13 +54,13 @@ theorem fork_append_waits [DecidableEq Erasure] (pending : List Erasure) (append
     admit_append pending append = true ↔ append = pending.head? := by
   simp [admit_append]
 
-def fork_domain (source : Incarnation) (members : List Incarnation)
-    (reach : Incarnation → Bool) : List Incarnation := source :: members.filter reach
+def fork_domain (issuer : Incarnation) (sharingDescendants : List Incarnation) : List Incarnation :=
+  issuer :: sharingDescendants
 
-theorem fork_domain_exact (source : Incarnation) (members : List Incarnation)
-    (reach : Incarnation → Bool) (incarnation : Incarnation) :
-    incarnation ∈ fork_domain source members reach ↔ incarnation = source ∨
-      (incarnation ∈ members ∧ reach incarnation = true) := by
+theorem fork_domain_exact (issuer : Incarnation) (sharingDescendants : List Incarnation)
+    (incarnation : Incarnation) :
+    incarnation ∈ fork_domain issuer sharingDescendants ↔
+      incarnation = issuer ∨ incarnation ∈ sharingDescendants := by
   simp [fork_domain]
 
 theorem inherit_by_pull {child writer observedOrigin : Incarnation}
