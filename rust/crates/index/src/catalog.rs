@@ -129,6 +129,8 @@ pub struct TableCatalog {
     /// The ordinal each definition version was given from the oid allocator when the write putting its row was
     /// applied, in commit order; artefacts name the definition by it, and a system view shows the name it maps back to.
     definitions: BTreeMap<DefinitionKey, u32>,
+    /// `definitions` keyed by ordinal, so an artefact row resolves its definition without a scan.
+    by_ordinal: imbl::OrdMap<u32, DefinitionKey>,
 }
 
 /// A definition version as its catalog row names it: the scope of its catalog (its schema, `xt` or an owner's), the
@@ -149,7 +151,7 @@ impl TableCatalog {
         if tables.keys().any(|table| !entries.contains_key(table)) {
             return Err(invalid("Table statistics name a table the registry does not hold"));
         }
-        Ok(Self { tables, entries, next_oid: 0, definitions: BTreeMap::new() })
+        Ok(Self { tables, entries, next_oid: 0, definitions: BTreeMap::new(), by_ordinal: imbl::OrdMap::new() })
     }
     /// This registry with its allocator at least at `next_oid`, the high-water mark a schema page recorded.
     pub fn with_next_oid(mut self, next_oid: u32) -> Self {
@@ -160,7 +162,7 @@ impl TableCatalog {
     pub fn with_definitions(mut self, definitions: impl IntoIterator<Item = (DefinitionKey, u32)>) -> Result<Self> {
         for (key, ordinal) in definitions {
             if ordinal >= self.next_oid()? { return Err(invalid("A definition ordinal is not below the oid allocator's high-water mark")); }
-            self.definitions.insert(key, ordinal);
+            self.hold_definition(key, ordinal)?;
         }
         Ok(self)
     }
@@ -171,8 +173,17 @@ impl TableCatalog {
     pub fn definition_ordinal(&self, key: &DefinitionKey) -> Option<u32> { self.definitions.get(key).copied() }
 
     /// The definition an ordinal was given to, for display.
-    pub fn definition_of(&self, ordinal: u32) -> Option<&DefinitionKey> {
-        self.definitions.iter().find(|(_, held)| **held == ordinal).map(|(key, _)| key)
+    pub fn definition_of(&self, ordinal: u32) -> Option<&DefinitionKey> { self.by_ordinal.get(&ordinal) }
+
+    fn hold_definition(&mut self, key: DefinitionKey, ordinal: u32) -> Result<()> {
+        if self.by_ordinal.get(&ordinal).is_some_and(|held| *held != key) {
+            return Err(invalid("Two definitions would share an ordinal"));
+        }
+        if let Some(previous) = self.definitions.insert(key.clone(), ordinal) && previous != ordinal {
+            self.by_ordinal.remove(&previous);
+        }
+        self.by_ordinal.insert(ordinal, key);
+        Ok(())
     }
 
     /// This registry with an ordinal from the oid allocator for each of `keys` it has not given one, in the order given:
@@ -183,7 +194,7 @@ impl TableCatalog {
             if next.definitions.contains_key(&key) { continue; }
             let ordinal = next.next_oid()?;
             next.next_oid = ordinal.checked_add(1).ok_or_else(|| invalid("Table OID space exhausted"))?;
-            next.definitions.insert(key, ordinal);
+            next.hold_definition(key, ordinal)?;
         }
         Ok(next)
     }
@@ -231,7 +242,7 @@ impl TableCatalog {
         for (key, ordinal) in &allocated.definitions {
             match next.definitions.get(key) {
                 Some(held) if held != ordinal => return Err(invalid("A definition would take a second ordinal")),
-                _ => { next.definitions.insert(key.clone(), *ordinal); }
+                _ => next.hold_definition(key.clone(), *ordinal)?,
             }
         }
         Ok(next)
@@ -379,6 +390,24 @@ mod tests {
         let mut erased = LineageErasures::default();
         erased.extend_inherited(&ledger);
         erased
+    }
+
+    #[test]
+    fn definition_of_answers_through_its_ordinal_index_as_a_scan_of_the_definitions_would() {
+        let key = |id: &str, version: i64| DefinitionKey { scope: "xt".into(), id: id.into(), version };
+        let registry = TableCatalog::default().with_entries_for([docs()]).unwrap()
+            .with_definition_ordinals([key("body", 1), key("title", 2), key("body", 3)]).unwrap()
+            .with_entries_for([TableRef::new("public", "later")]).unwrap()
+            .with_definition_ordinals([key("body", 1), key("tags", 5)]).unwrap();
+        let restored = TableCatalog::from_schema(registry.entries().cloned(), BTreeMap::new()).unwrap()
+            .with_next_oid(registry.next_oid().unwrap()).with_definitions(registry.definitions().map(|(key, ordinal)| (key.clone(), ordinal)))
+            .unwrap();
+        let scan = |ordinal: u32| registry.definitions().find(|(_, held)| *held == ordinal).map(|(key, _)| key.clone());
+        for ordinal in 0..registry.next_oid().unwrap() + 2 {
+            assert_eq!(registry.definition_of(ordinal).cloned(), scan(ordinal), "ordinal {ordinal}");
+            assert_eq!(restored.definition_of(ordinal).cloned(), scan(ordinal), "ordinal {ordinal} after a schema page restore");
+        }
+        assert_eq!(registry.definitions().count(), 4, "a definition already given an ordinal keeps it");
     }
 
     #[test]
