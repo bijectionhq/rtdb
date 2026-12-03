@@ -5,6 +5,16 @@ mock_provider "aws" {
   mock_data "aws_partition" {
     defaults = { partition = "aws" }
   }
+  mock_data "aws_caller_identity" {
+    defaults = { account_id = "123456789012" }
+  }
+}
+
+mock_provider "aws" {
+  alias = "replica"
+  mock_data "aws_region" {
+    defaults = { region = "eu-west-1" }
+  }
 }
 
 variables {
@@ -39,6 +49,13 @@ run "default_uses_kafka_and_only_the_root_secret" {
     )
     error_message = "The default cluster should run the Kafka node from the common runtime image."
   }
+  assert {
+    condition = (
+      length(aws_s3_bucket.data) == 0 && length(aws_s3_bucket.primary_keys) == 0 && length(aws_s3_bucket.replica_keys) == 0 &&
+      length(aws_kms_key.domain) == 0 && length(aws_kms_replica_key.domain) == 0
+    )
+    error_message = "Default mode provisions no domainStorage storage."
+  }
 }
 
 run "default_requires_kafka" {
@@ -46,13 +63,65 @@ run "default_requires_kafka" {
   expect_failures = [aws_ecs_task_definition.node]
 }
 
-run "multi_runs_no_node_task" {
+run "multi_rejects_kafka" {
   command = plan
+  variables {
+    mode            = "multi"
+    kafka_bootstrap = "kafka.internal:9092"
+    kafka_topic     = "rtdb"
+  }
+  expect_failures = [aws_kms_key.domain]
+}
+
+run "multi_rejects_a_replica_in_the_primary_region" {
+  command = plan
+  providers = {
+    aws         = aws
+    aws.replica = aws
+  }
+  variables {
+    mode = "multi"
+  }
+  expect_failures = [aws_kms_replica_key.domain]
+}
+
+run "multi_provisions_domain_storage_and_no_node_task" {
+  command = apply
   variables {
     mode = "multi"
   }
   assert {
     condition     = length(aws_ecs_task_definition.node) == 0 && length(aws_ecs_service.node) == 0
     error_message = "Multi services come from the control-plane files, not an ECS task in this module."
+  }
+  assert {
+    condition = (
+      aws_kms_key.domain[0].multi_region &&
+      aws_kms_replica_key.domain[0].primary_key_arn == aws_kms_key.domain[0].arn &&
+      output.data_bucket_name == "rtdb-test-data-123456789012-eu-north-1" &&
+      output.primary_key_bucket_name == "rtdb-test-keys-123456789012-eu-north-1" &&
+      output.replica_key_bucket_name == "rtdb-test-keys-123456789012-eu-west-1" &&
+      output.data_bucket_arn == aws_s3_bucket.data[0].arn &&
+      output.primary_key_bucket_arn == aws_s3_bucket.primary_keys[0].arn &&
+      output.replica_key_bucket_arn == aws_s3_bucket.replica_keys[0].arn &&
+      output.kms_key_arn == aws_kms_key.domain[0].arn &&
+      output.replica_kms_key_arn == aws_kms_replica_key.domain[0].arn
+    )
+    error_message = "Multi mode provisions the data bucket, both key buckets and the multi-Region key with its replica."
+  }
+  assert {
+    condition = (
+      aws_s3_bucket_server_side_encryption_configuration.primary["data"].rule[0].apply_server_side_encryption_by_default[0].kms_master_key_id == aws_kms_key.domain[0].arn &&
+      aws_s3_bucket_server_side_encryption_configuration.primary["keys"].rule[0].apply_server_side_encryption_by_default[0].kms_master_key_id == aws_kms_key.domain[0].arn &&
+      aws_s3_bucket_server_side_encryption_configuration.replica["keys"].rule[0].apply_server_side_encryption_by_default[0].kms_master_key_id == aws_kms_replica_key.domain[0].arn &&
+      alltrue([for block in values(merge(aws_s3_bucket_public_access_block.primary, aws_s3_bucket_public_access_block.replica)) :
+        block.block_public_acls && block.block_public_policy && block.ignore_public_acls && block.restrict_public_buckets
+      ]) &&
+      keys(aws_s3_bucket_policy.primary) == ["data", "keys"] && keys(aws_s3_bucket_policy.replica) == ["keys"] &&
+      length(data.aws_iam_policy_document.bucket["primary_data"].statement) == 4 &&
+      data.aws_iam_policy_document.bucket["primary_keys"].statement[4].sid == "DenyRetainedCopies" &&
+      data.aws_iam_policy_document.bucket["replica_keys"].statement[4].sid == "DenyRetainedCopies"
+    )
+    error_message = "Each bucket must be KMS-encrypted under its region's domain key, closed to the public and policed, and the key buckets must forbid retained copies."
   }
 }

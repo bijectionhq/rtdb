@@ -39,7 +39,7 @@ variable "client_security_group_ids" {
 }
 
 variable "mode" {
-  description = "Default runs the Kafka driver. The control-plane files run the Multi services."
+  description = "Default runs the Kafka driver. Multi provisions the domainStorage buckets and KMS keys; the control-plane files run the Multi services."
   type        = string
   default     = "default"
   validation {

@@ -33,8 +33,26 @@ Tracked queries, page continuations and claim guards require a shared token-key 
 
 == Multi mode
 
-Multi mode runs no node task of its own.
+Multi mode provisions the storage behind one `domainStorage` section and runs no node task of its own.
 The Multi services come from the module's control-plane files (`multi*.tf`).
+
+Pass a second AWS provider as `aws.replica`, configured for the recovery region; it must name a region other than the primary's.
+Every caller passes it, in either mode, because the module declares it as a configuration alias.
+
+The module creates:
+
+* a multi-Region symmetric KMS domain key in the primary region, with rotation enabled, and its replica in the recovery region;
+* the data bucket, `<name>-data-<account>-<region>`;
+* the primary key bucket, `<name>-keys-<account>-<region>`, and the replica key bucket of the same form in the recovery region.
+
+Each bucket encrypts by default with SSE-KMS under the domain key of its own region, blocks all public access, enforces bucket ownership, and has a policy that denies requests without TLS and object uploads that ask for any other encryption or key.
+Both key policies leave the keys to the account's IAM policies.
+The key buckets are never versioned, and their policies deny enabling versioning, replication or Object Lock: the key service refuses a key bucket that has ever had them, because a destroyed key generation must leave no readable copy.
+Grant the Multi services' roles object access to the buckets and use of both keys.
+
+The outputs `data_bucket_name`, `primary_key_bucket_name`, `replica_key_bucket_name`, their `_arn` counterparts, `kms_key_arn` and `replica_kms_key_arn` give a node's `domainStorage` settings: `bucket`, `keyService.primaryBucket`, `keyService.replicaBucket`, `keyService.kmsKeyArn` and `keyService.replicaKmsKeyArn`.
+In default mode they are null.
+link:../../../dev/doc/rtdb-native-runtime.adoc[The native runtime reference] describes the `domainStorage` section.
 
 Nodes accept verified peer requests on port 3001 within the node security group.
 
