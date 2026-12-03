@@ -816,16 +816,21 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn recovery_native_trace_certifies_acknowledgement_and_the_retained_suffix() {
+    async fn recovery_native_trace_certifies_acknowledgement_and_the_retained_suffix_after_trim() {
         use std::time::Duration;
 
         use rtdb_columnar::MemoryBudget;
-        use rtdb_fold::ready::{Readiness, readiness};
+        use rtdb_fold::{
+            install::Refusal,
+            ready::{Readiness, readiness},
+        };
         use rtdb_storage::{
             log::{LogReplayTail, MemoryLog, SharedLog},
             object_store::ReadReservation,
         };
         use serde_json::json;
+
+        use super::super::recovery::RecoveryError;
 
         async fn read(
             tail: &mut dyn LogReplayTail,
@@ -911,6 +916,10 @@ mod tests {
             .push(json!({"ack": {"atPosition": raw.0, "durable": raw.0, "readbackMatches": true}}));
 
         let announce = announcement(&base);
+        assert!(matches!(
+            open_restart(&base, head, announce.clone(), base.anchor(), &[]),
+            Err(RecoveryError::Refused(Refusal::Unannounced))
+        ));
         let frame = record(&base, 2, 2, ChainedBody::Announce(announce.clone()));
         let receipt = log
             .append_stored(frame.record.payload, Timestamp(22))
@@ -922,6 +931,13 @@ mod tests {
         events
             .push(json!({"announce": {"atPosition": announce_at, "through": announce.through.0}}));
         log.truncate_before(receipt.metadata.offset).unwrap();
+        assert!(matches!(
+            log.read_after(LogOffset(-1)).await,
+            Err(rtdb_storage::Error::UnavailableLogRange {
+                requested: 0,
+                first_retained,
+            }) if first_retained == receipt.metadata.offset.0
+        ));
         let floor = Pos::from_zero_based_offset(log.first_retained().0)
             .unwrap()
             .0;
