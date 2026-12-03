@@ -200,6 +200,7 @@ The Flight handoff reports the departing writer's key and the successor epoch th
 The successor checks the departing key and expected version before its seal, then follows the observed head if another transition wins.
 Logkeeper's later register contract continues the previous version sequence when the same database moves between pools.
 The departing writer fences its own segment before it withdraws, so the successor's seal lands without waiting for the keepers to find it silent.
+On a cell node, the node sends the successor's claim to the database's rank successor in its pool before it replies; the adapter client never chooses placement.
 The native gate needs a competing head change before the planned move, a pool move that preserves version identity, and an old Submit session attempting to apply beyond the handoff cut. link:https://github.com/bijectionhq/rtdb/commit/44563e00e87aff9840cb3518a03b33f8cb833032[Handoff reply] · link:https://github.com/bijectionhq/rtdb/commit/2efe059672ebb315baa84b1732b3f54c0a30f912[Successor claim] · link:https://github.com/bijectionhq/logkeeper/commit/82749f98786dd659b2a463194e593b1642a8db1f[Register versions]
 Bijection's current storage port uses `submit`, `read`, `changes` and `hold`.
 It opens an author with a head read, and the store owns writer authority. link:https://github.com/bijectionhq/bijection/blob/e82244fb748effaf887bd79b82b2814e393c114b/verification/kernel/DECISIONS.md[Bijection C-cutover D1]

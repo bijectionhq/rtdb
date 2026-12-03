@@ -272,7 +272,10 @@ impl ServerDriver {
                 #[cfg(feature = "multi")]
                 adapter_submit: Some(Arc::new(rtdb_flight_sql::NodeSubmit)),
                 #[cfg(feature = "multi")]
-                adapter_handoff: Some(Arc::new(rtdb_flight_sql::NodeHandoff)),
+                adapter_handoff: Some(Arc::new(match config.adapter_handoff.clone() {
+                    Some(hook) => rtdb_flight_sql::NodeHandoff::default().with_adapter_handoff(hook),
+                    None => rtdb_flight_sql::NodeHandoff::default(),
+                })),
                 #[cfg(feature = "multi")]
                 adapter_changes: Some(Arc::new(rtdb_flight_sql::NodeChanges)),
                 #[cfg(feature = "multi")]

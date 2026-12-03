@@ -318,11 +318,38 @@ pub trait AdapterHandoffRoute: Debug + Send + Sync {
     async fn handoff(&self, call: &AdapterCall, request: HandoffRequest) -> Outcome<(Epoch, proto::Handoff)>;
 }
 
-/// The handoff route over the attachment's own database: the departing epoch flushes and announces its head and stops
-/// appending, so a submission still bound to it refuses `Fenced`. The reply names the departing writer's key and the
-/// successor's epoch, the head version the cell lifecycle's planned-move seal installs; that seal is the claim.
-#[derive(Debug)]
-pub struct NodeHandoff;
+/// What a handoff on this node left for the successor's claim: the head version the departing writer's seat stood at,
+/// which the claim's seal expects, and the departing writer's key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HandedOff {
+    pub database: DatabaseId,
+    pub version: u64,
+    pub last_writer: [u8; 32],
+}
+
+/// Places the successor's claim once a handoff on this node has fenced and withdrawn its writer. The adapter client
+/// never chooses placement; the deployment does, here. The handoff stands whatever the claim's fate: a database whose
+/// successor never claims is woken again by the deployment's own timers.
+#[async_trait::async_trait]
+pub trait AdapterHandoffHook: Debug + Send + Sync {
+    async fn handed_off(&self, handed: HandedOff);
+}
+
+/// The handoff route over the attachment's own database: the departing epoch flushes and announces its head, fences its
+/// segment and stops appending, so a submission still bound to it refuses `Fenced`. The reply names the departing
+/// writer's key and the successor's epoch, the head version the claim's seal installs. With a hook
+/// ([`NodeHandoff::with_adapter_handoff`]) the deployment places that claim before the reply.
+#[derive(Debug, Default)]
+pub struct NodeHandoff {
+    hook: Option<Arc<dyn AdapterHandoffHook>>,
+}
+
+impl NodeHandoff {
+    pub fn with_adapter_handoff(mut self, hook: Arc<dyn AdapterHandoffHook>) -> Self {
+        self.hook = Some(hook);
+        self
+    }
+}
 
 #[async_trait::async_trait]
 impl AdapterHandoffRoute for NodeHandoff {
@@ -330,6 +357,9 @@ impl AdapterHandoffRoute for NodeHandoff {
         let handed = call.database.adapter_handoff(request.from_epoch, &call.cancellation).await
             .map_err(|error| refusal_of(&error))?;
         let successor = handed.version.checked_add(1).ok_or(Reason::EpochExhausted(proto::Empty {}))?;
+        if let (Some(hook), Some(database)) = (&self.hook, self.database_id(call)) {
+            hook.handed_off(HandedOff { database, version: handed.version, last_writer: handed.last_writer }).await;
+        }
         Ok((Epoch(handed.epoch), proto::Handoff {
             cut: Some(proto::Cut {
                 database_id: request.database_id.clone(),

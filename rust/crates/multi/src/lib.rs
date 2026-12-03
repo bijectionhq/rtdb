@@ -13,6 +13,7 @@ pub mod agent;
 pub mod cell;
 pub mod control;
 pub mod format_gate;
+pub mod handoff;
 pub use rtdb_storage::sealing::cipher;
 pub mod ingress;
 pub mod lifecycle_api;
