@@ -398,11 +398,17 @@ fn grouped_budget_and_close_share_one_ordered_primary() {
         let mut malformed = build(2, 0, vec![0]);
         let [Op::StoreAddressCloses { append, .. }] = malformed.ops.as_mut_slice() else { unreachable!() };
         // Stamp the collision onto the second counter. Raw key comparison would miss it.
-        let mut key = b"counter:".to_vec();
-        key.extend_from_slice(&[0; 16]);
-        let stamped = [b"counter:".as_slice(), &StoreStamp { micros: 20, version: 2 }.encode()].concat();
-        append.bounds[1].key = stamped;
-        let overlapping = StoreWrite { key_stamp: Some(8), ..write(&key) };
+        let counter_prefix = b"\x00\x01pcounter:";
+        let key = [counter_prefix.as_slice(), &[0; 16]].concat();
+        let stamp = StoreStamp {
+            micros: 20,
+            version: 2,
+        };
+        append.bounds[1].key = [counter_prefix.as_slice(), &stamp.encode()].concat();
+        let overlapping = StoreWrite {
+            key_stamp: Some(u32::try_from(counter_prefix.len()).unwrap()),
+            ..write(&key)
+        };
         if primary_overlap {
             append.writes.push(overlapping);
         } else {
