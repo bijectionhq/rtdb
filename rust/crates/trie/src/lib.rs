@@ -17,7 +17,7 @@ pub use event_row::EventRow;
 pub use bloom::Bloom;
 pub use metadata::{
     ColumnSummary, Comparison, FileClass, FileMeta, PageSummary, PieceHeader,
-    PruningOptions, ScalarBounds, Summary, TemporalSummary, select_pages,
+    PruningOptions, ScalarBounds, Summary, TemporalSummary, cover_position_ranges, select_pages,
     select_point_pages, summarize, summarize_derived, try_summarize,
 };
 #[doc(hidden)]

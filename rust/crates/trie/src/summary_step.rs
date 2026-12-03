@@ -112,7 +112,7 @@ fn join_iid(left: Bounds<u128>, right: Bounds<u128>) -> Bounds<u128> {
 #[cfg_attr(verus_keep_ghost, verus_spec(result =>
     ensures covers_position(result, left), covers_position(result, right),
 ))]
-fn join_position(left: Bounds<u64>, right: Bounds<u64>) -> Bounds<u64> {
+pub(crate) fn join_position(left: Bounds<u64>, right: Bounds<u64>) -> Bounds<u64> {
     Bounds {
         lower: if left.lower <= right.lower {
             left.lower

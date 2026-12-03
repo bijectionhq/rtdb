@@ -7,7 +7,14 @@ use rtdb_types::{
 
 use crate::bloom::Bloom;
 
-use super::summary_step::{Bounds, BoundsSummary, join_summary};
+use super::summary_step::{Bounds, BoundsSummary, join_position, join_summary};
+
+/// The inclusive span of two authenticated position ranges.
+pub fn cover_position_ranges(left: (Pos, Pos), right: (Pos, Pos)) -> (Pos, Pos) {
+    let bounds = |(first, last): (Pos, Pos)| Bounds { lower: first.0, upper: last.0 };
+    let joined = join_position(bounds(left), bounds(right));
+    (Pos(joined.lower), Pos(joined.upper))
+}
 
 /// Header of one stored piece in a table's history.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -432,6 +439,8 @@ mod tests {
 
         assert_eq!(summary.iid_range(), (b.iid, a.iid));
         assert_eq!(summary.position_range(), Some((Pos(40), Pos(60))));
+        assert_eq!(cover_position_ranges((Pos(50), Pos(60)), (Pos(40), Pos(45))),
+            summary.position_range().unwrap());
         assert_eq!(summary.valid_from_range(), (Timestamp(-3), Timestamp(10)));
         assert_eq!(summary.valid_to_range(), (Timestamp(11), Timestamp(35)));
         assert_eq!(summary.system_from_range(), (Timestamp(1), Timestamp(5)));
