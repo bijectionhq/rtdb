@@ -196,7 +196,8 @@ const SEAL_FLOOR_TRY: &str = "seal-floor:";
 
 static SEAL_FLOOR_FAILURES: AtomicU64 = AtomicU64::new(0);
 
-/// How many floor signatures an `awake` timer attempted and the log refused, since the process started.
+/// How many floor signatures an `awake` timer attempted and the log refused, since the process started. Published as
+/// [`crate::metrics::SEAL_FLOOR_FAILURES`].
 pub fn seal_floor_failures() -> u64 { SEAL_FLOOR_FAILURES.load(Ordering::Relaxed) }
 
 /// One pool node's timer runner.
