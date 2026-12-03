@@ -43,7 +43,11 @@ impl FoldMeta {
         // A definition's basis only orders it against the child's own bases, which name the child's incarnation.
         let rebase = |basis: Basis| Basis::new(child, basis.position());
         let definitions = definitions.iter().map(|(table, history)| {
-            let history = history.iter().map(|defined| Defined { basis: rebase(defined.basis), ..defined.clone() }).collect::<Vec<_>>();
+            let history = history.iter().map(|defined| {
+                let mut defined = Defined { basis: rebase(defined.basis), ..defined.clone() };
+                defined.carried.index_since.values_mut().for_each(|since| *since = rebase(*since));
+                defined
+            }).collect::<Vec<_>>();
             (table.clone(), Arc::new(history))
         }).collect::<Map<_, _>>();
         let custody = custody.iter().map(|(group, record)| (*group, Arc::new(record.in_child(child)))).collect::<Map<_, _>>();
