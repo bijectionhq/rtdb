@@ -157,10 +157,12 @@ Archive and independent fork preparation now carry each planned provider version
 Durable repair archive admission now covers serving, recapture and transfer. Local copies keep the existing maintenance witness through provider completion.
 The S3 adapter now executes and settles a removal addressed to an exact immutable object version.
 
-Multi checkpoint export pins a root under the requested name and time.
-Its CBOR manifest carries the read cap, the table definitions at that time, the sealed file identities and the domain's key generations. [Export manifest](../rust/crates/db/src/multi/backup.rs)
-The Multi pin lasts until explicit release even when the export request supplies `retain_until_micros`.
-The Flight admin surface offers export, and the release helper currently has no production caller. [Serving path](../rust/crates/node/src/multi_serving.rs) · [Flight admin contract](../rust/proto/rtdb.admin.v1.proto)
+Multi checkpoint export records a named hold in the database's own history until release or the first folded system time at or above its expiry.
+The holder uses the requested expiry, capped at 35 days after the pinned time, and uses that cap when the request omits an expiry.
+While a pin holds, it bounds the history floor, the compaction horizon and the Store purge floor. [Pin fold](../rust/crates/index/src/fold_meta/pins.rs) · [Serving path](../rust/crates/node/src/multi_serving.rs)
+The CBOR manifest carries the read cap, the table definitions at that time, the current sealed file identities and key generations, and the observed erase position.
+Opening the manifest checks the source, live pin and current file identities, and reports `rtdb/export-superseded` for a file replaced since export.
+The production read path still needs to join those checks to the current scoped erase decision and the lease through provider drainage. [Export manifest and opening](../rust/crates/db/src/multi/backup.rs)
 G8.5 still needs offline restore through the exact cap into a fresh incarnation and a typed `rtdb/backup-erased` refusal when a required sealing generation has been erased. [Recovery contract](../dev/doc/rtdb-kernel-guarantees.adoc)
 
 Same-lineage fork publication now advances a cell-local shared-reference revision atomically with the child and name, including forks of a fork.

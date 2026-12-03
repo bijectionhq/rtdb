@@ -99,8 +99,10 @@ Compaction keeps every row version superseded inside the window, so the window c
 `RestorePoints` reports the readable floor and an inclusive system-time interval through the current head.
 The interval starts at the later of the readable floor and the first batch time at or above the Store history floor.
 The interval is the target for arbitrary-cut fork and restore in EG-W4.
-With the current Logkeeper pin, a fork or `RestoreAt` that needs a basis cap refuses `rtdb.multi/fork-cap`.
-Position-based `Restore` selects a retained root. link:control-plane-cutover.md[Restore-point query]
+With the current Logkeeper pin, a fork that needs a basis cap refuses `rtdb.multi/fork-cap`.
+`Restore` resolves the time of a retained root and `RestoreAt` uses the requested system time.
+Both target an in-place restore of the live incarnation, with the storage implementation and its cutover gate pending.
+Declared-loss salvage owns the separate successor-incarnation path. link:control-plane-cutover.md[Restore and salvage]
 
 [[signed-time]]
 == Signed time
