@@ -266,6 +266,8 @@ impl ServerDriver {
                 adapter_erase: Some(Arc::new(rtdb_flight_sql::NodeErase)),
                 #[cfg(feature = "multi")]
                 adapter_hold: Some(Arc::new(rtdb_flight_sql::NodeHold)),
+                #[cfg(feature = "multi")]
+                adapter_lifecycle: config.adapter_lifecycle.clone(),
                 ..Default::default() };
             let (handle, driver) = match (&installed_tls, &placed_tls) {
                 (Some(tls), _) => rtdb_flight_sql::ServerDriver::bind_standalone(ordinary, node.clone(), auth.clone(), tls.as_ref().clone()).await?,

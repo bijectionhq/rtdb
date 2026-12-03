@@ -10,7 +10,7 @@ use bytes::Bytes;
 use futures::{StreamExt, TryStreamExt, stream};
 use prost::Message;
 use rtdb_adapter::{DatabaseId, Outcome, Rows, SubmitResult, WriterBinding, proto};
-use rtdb_flight_sql::{AdapterCall, AdapterHoldRoute, AdapterRead, AdapterRoute, AdapterSubmitRoute, FlightConfig};
+use rtdb_flight_sql::{AdapterCall, AdapterHoldRoute, AdapterLifecycleRoute, AdapterRead, AdapterRoute, AdapterSubmitRoute, FlightConfig};
 use rtdb_node::SessionIdentity;
 use rtdb_types::kernel::{Epoch, Incarnation};
 use tonic::Code;
@@ -366,5 +366,54 @@ async fn adapter_hold_is_served_by_its_registered_route_and_one_for_another_data
     assert_eq!(cut.position, 5);
     let proto::hold_reply::Outcome::Refusal(refusal) = hold(&mut client, DatabaseId([18; 16])).await else { panic!("expected a refusal") };
     assert!(matches!(refusal.reason, Some(proto::refusal::Reason::Gone(_))));
+    running.stop().await;
+}
+
+#[derive(Debug, Default)]
+struct RecordedLifecycle {
+    creates: Arc<std::sync::Mutex<Vec<(String, String)>>>,
+}
+
+struct BoundLifecycle {
+    principal: String,
+    creates: Arc<std::sync::Mutex<Vec<(String, String)>>>,
+}
+
+impl AdapterLifecycleRoute for RecordedLifecycle {
+    fn bind(&self, principal: &rtdb_auth::Principal) -> Option<Box<dyn rtdb_adapter::LifecycleBackend>> {
+        Some(Box::new(BoundLifecycle { principal: principal.user_id()?.to_owned(), creates: Arc::clone(&self.creates) }))
+    }
+}
+
+#[async_trait::async_trait]
+impl rtdb_adapter::LifecycleBackend for BoundLifecycle {
+    async fn create(&self, request: proto::CreateRequest) -> Outcome<proto::Created> {
+        self.creates.lock().unwrap().push((self.principal.clone(), request.name));
+        Ok(proto::Created { database_id: TENANT.to_wire() })
+    }
+    async fn drop_database(&self, _: proto::DropRequest) -> Outcome<proto::Dropped> { unreachable!() }
+    async fn fork(&self, _: proto::ForkRequest) -> Outcome<proto::Forked> { unreachable!() }
+    async fn restore(&self, _: proto::RestoreRequest) -> Outcome<proto::RestoreDone> { unreachable!() }
+}
+
+#[tokio::test]
+async fn a_create_relayed_through_the_lifecycle_route_reaches_the_backend_under_the_callers_principal() {
+    let route = Arc::new(RecordedLifecycle::default());
+    let running = Running::start_with_placements(
+        Some("secret"),
+        FlightConfig { adapter_lifecycle: Some(route.clone()), ..Default::default() },
+        &["tenant"],
+    )
+    .await;
+    let mut client = Client::connect_with_database(&running.server, Some("xtdb:secret"), Some("tenant")).await;
+    let request = client.request(stream::iter(adapter_request(
+        "rtdb.adapter.v1.create",
+        [proto::CreateRequest { name: "ledger".into(), retry_key: vec![7; 16].into(), window_micros: None }],
+    )));
+    let response: Vec<_> = client.client.do_exchange(request).await.unwrap().into_inner().try_collect().await.unwrap();
+    let [_, reply] = response.as_slice() else { panic!("expected the schema and one Create reply") };
+    let outcome = proto::CreateReply::decode(reply.app_metadata.clone()).unwrap().outcome.unwrap();
+    assert_eq!(outcome, proto::create_reply::Outcome::Created(proto::Created { database_id: TENANT.to_wire() }));
+    assert_eq!(*route.creates.lock().unwrap(), [("xtdb".to_owned(), "ledger".to_owned())]);
     running.stop().await;
 }

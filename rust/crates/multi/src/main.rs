@@ -36,7 +36,7 @@ Usage: rtdb-multi --build-info\n\
                   --keepers UUID/ZONE@HOST:PORT,... --q-cell-ms MS --quota-bytes N --max-record-bytes N --journal HEX\n\
                   [--zone ZONE] [--park-after SECONDS] [--member-ttl SECONDS] [--witness-beacon-ms MS]\n\
                   [--max-holdings N] [--activations N] [--drain-per-second N] [--no-local-compaction] [--memory-limit BYTES]\n\
-                  [--peer-cache-port PORT]\n\
+                  [--peer-cache-port PORT] [--control ADDR]\n\
        rtdb-multi worker IDENTITY --registers REGISTERS --config FILE --listen ADDR [--advertise-host HOST] [--zone ZONE]\n\
                   [--cache PATH] [--peer-cache-port PORT]\n\
        rtdb-multi ingress IDENTITY --registers REGISTERS --listen ADDR [--flight-listen ADDR] --tls-certificate FILE --tls-private-key FILE\n\
@@ -141,6 +141,14 @@ async fn node(arguments: &Arguments) -> Result<()> {
         renewal.on_renew(Arc::new(move |renewed: &NodeIdentity| logs.renew(renewed)));
     }
     let configuration = configuration(arguments)?;
+    // The adapter's lifecycle verbs on the node's Flight listener, relayed to the control process under the caller.
+    let configuration = match arguments.optional("control") {
+        Some(control) => {
+            let dialer = Dialer::new(identity.clone(), rtdb_multi::control::ACT_TIMEOUT)?;
+            configuration.with_adapter_lifecycle(Arc::new(rtdb_multi::lifecycle_api::LifecycleRelay::new(dialer, control)))
+        }
+        None => configuration,
+    };
     let allocation_limit_bytes = arguments.number("memory-limit", usize::MAX)?;
     let memory = execution_memory(&configuration, allocation_limit_bytes)?;
     let defaults = AgentOptions::default();

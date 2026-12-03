@@ -2,7 +2,7 @@
 mod adapter;
 #[cfg(feature = "multi")]
 pub use adapter::{
-    AdapterCall, AdapterEraseRoute, AdapterHoldRoute, AdapterRead, AdapterReadDelivery, AdapterRoute, AdapterSubmitRoute,
+    AdapterCall, AdapterEraseRoute, AdapterHoldRoute, AdapterLifecycleRoute, AdapterRead, AdapterReadDelivery, AdapterRoute, AdapterSubmitRoute,
     NodeErase, NodeHold,
 };
 mod auth;

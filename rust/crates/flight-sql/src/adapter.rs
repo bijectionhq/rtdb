@@ -5,8 +5,8 @@ use arrow_flight::FlightData;
 use futures::StreamExt;
 use prost::Message;
 use rtdb_adapter::{
-    DatabaseId, EraseBackend, FeedHoldRequest, HoldBackend, Outcome, ReadStream, Rows, SubmitBackend, SubmitResult, Verb, WriterBinding,
-    anomaly_refusal, erase_exchange, hold_exchange,
+    DatabaseId, EraseBackend, FeedHoldRequest, HoldBackend, LifecycleBackend, Outcome, ReadStream, Rows, SubmitBackend, SubmitResult, Verb, WriterBinding,
+    anomaly_refusal, erase_exchange, hold_exchange, lifecycle_exchange,
     proto::{self, EraseRecorded, EraseRequest, ReadRequest, SubmitRequest, refusal::Reason},
     read_exchange, submit_exchange,
 };
@@ -97,6 +97,13 @@ impl AdapterEraseRoute for NodeErase {
             erase_by_micros: erased.erase_by.0,
         })
     }
+}
+
+/// The adapter's lifecycle actions, which name no admitted database: the route hands each authenticated principal a
+/// backend that forwards to the control plane, which authorizes and acts.
+pub trait AdapterLifecycleRoute: Debug + Send + Sync {
+    /// The backend for `principal`, or `None` when the principal names no one the control plane can vouch for.
+    fn bind(&self, principal: &Principal) -> Option<Box<dyn LifecycleBackend>>;
 }
 
 /// The adapter's feed hold on an admitted database route.
@@ -279,6 +286,9 @@ impl Service {
             .flight_descriptor
             .as_ref()
             .and_then(Verb::from_descriptor);
+        if verb.is_some_and(Verb::is_lifecycle) {
+            return self.adapter_lifecycle_exchange(call, first, requests).await;
+        }
         let route = match verb {
             Some(Verb::Read) => self
                 .0
@@ -473,6 +483,33 @@ impl Service {
 }
 
 impl Service {
+    async fn adapter_lifecycle_exchange(
+        &self,
+        call: Call,
+        first: FlightData,
+        requests: Streaming<FlightData>,
+    ) -> Result<Response<Output<FlightData>>, Status> {
+        let route = self.0.config.adapter_lifecycle.clone().ok_or_else(|| call.error(unsupported()))?;
+        let backend = route.bind(&call.session.caller.principal).ok_or_else(|| {
+            call.error(Status::unauthenticated("The adapter lifecycle requires a named principal"))
+        })?;
+        let first = retain_frame(first, call.memory(), 32).map_err(|error| call.error(error))?;
+        let memory = call.memory().clone();
+        let requests: Output<FlightData> =
+            Box::pin(requests.map(move |frame| retain_frame(frame?, &memory, 32)));
+        let mut frames =
+            lifecycle_exchange(backend, first, requests).map_err(|error| call.error(error))?;
+        let headers = call.response(())?.metadata().clone();
+        let stream: Output<FlightData> = Box::pin(async_stream::try_stream! {
+            while let Some(frame) = next_frame(&call, &mut frames).await? {
+                yield retain_frame(frame, call.memory(), 1)?;
+            }
+        });
+        let mut response = Response::new(stream);
+        *response.metadata_mut() = headers;
+        Ok(response)
+    }
+
     async fn adapter_hold_exchange(
         &self,
         call: Call,

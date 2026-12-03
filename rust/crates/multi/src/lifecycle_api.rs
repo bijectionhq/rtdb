@@ -595,6 +595,20 @@ impl LifecycleRelay {
     pub fn bind(&self, principal: impl Into<String>) -> BoundRelay { BoundRelay { relay: self.clone(), principal: principal.into() } }
 }
 
+impl std::fmt::Debug for LifecycleRelay {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("LifecycleRelay").field("control", &self.control).finish_non_exhaustive()
+    }
+}
+
+/// The node's Flight route for the lifecycle verbs: each call is relayed under the authenticated principal's user id.
+impl rtdb_flight_sql::AdapterLifecycleRoute for LifecycleRelay {
+    fn bind(&self, principal: &rtdb_auth::Principal) -> Option<Box<dyn LifecycleBackend>> {
+        let user = principal.user_id().filter(|user| !user.is_empty())?;
+        Some(Box::new(LifecycleRelay::bind(self, user)))
+    }
+}
+
 impl BoundRelay {
     async fn call(&self, request: Request) -> Reply<Done> {
         let verb = request.verb();

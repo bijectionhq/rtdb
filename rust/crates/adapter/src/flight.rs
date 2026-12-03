@@ -242,6 +242,14 @@ pub trait LifecycleBackend: Send + Sync + 'static {
     async fn restore(&self, request: proto::RestoreRequest) -> Outcome<proto::RestoreDone>;
 }
 
+#[async_trait::async_trait]
+impl LifecycleBackend for Box<dyn LifecycleBackend> {
+    async fn create(&self, request: proto::CreateRequest) -> Outcome<proto::Created> { (**self).create(request).await }
+    async fn drop_database(&self, request: proto::DropRequest) -> Outcome<proto::Dropped> { (**self).drop_database(request).await }
+    async fn fork(&self, request: proto::ForkRequest) -> Outcome<proto::Forked> { (**self).fork(request).await }
+    async fn restore(&self, request: proto::RestoreRequest) -> Outcome<proto::RestoreDone> { (**self).restore(request).await }
+}
+
 /// Kernel execution on one authenticated database route.
 /// Read admits the requested ranges at one cut and carries that cut in every chunk.
 /// Read and Changes enforce serving and erasure admission through row delivery.

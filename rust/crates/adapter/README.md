@@ -75,7 +75,7 @@ A retained digest mismatch requires withdrawing the held view and obtaining the 
 The router registers Erase with `erase_exchange` and an `EraseBackend` bound to the admitted database; `rtdb_flight_sql::NodeErase` serves it through the database's single erase entry point.
 The router registers Hold with `hold_exchange` and a `HoldBackend`; `rtdb_flight_sql::NodeHold` records a feed hold as a history pin from the cursor's batch, named by the principal and the client's hold id, which expires once the folded keeper-witnessed lower bound reaches its `until`.
 The server registers both routes in production; Read, Submit, Changes and Handoff have no production route yet.
-The control plane registers the lifecycle verbs with `lifecycle_exchange` and a `LifecycleBackend`.
+The node's Flight router serves the lifecycle verbs with `lifecycle_exchange` over the `AdapterLifecycleRoute` hook, which `rtdb-multi node --control ADDR` installs as a `LifecycleRelay` bound to the authenticated principal; the relay forwards each request to the control process, which authorizes and acts.
 The `Backend` performs authorization and executes the request through the ordered resolver, exact read path, authorized fold snapshot, durable retention, or fenced handoff port.
 For Submit, the transport calls `SubmitBackend::bind_writer` once at admission and passes that `WriterBinding` to every ordered submission.
 The binding carries the database id, the journal incarnation and the writer epoch; the backend must check the journal and epoch at ordered append and return a typed fence after a handoff supersedes the binding.

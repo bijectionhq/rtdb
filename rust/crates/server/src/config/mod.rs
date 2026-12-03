@@ -107,6 +107,8 @@ pub struct NodeConfiguration {
     #[cfg(feature = "multi")]
     pub(crate) deployment_admin: Option<std::sync::Arc<dyn rtdb_flight_sql::DeploymentAdminAuthority>>,
     #[cfg(feature = "multi")]
+    pub(crate) adapter_lifecycle: Option<std::sync::Arc<dyn rtdb_flight_sql::AdapterLifecycleRoute>>,
+    #[cfg(feature = "multi")]
     pub(crate) default_checkpoint_restore_directory: Option<PathBuf>,
     pub health: Option<HealthSettings>,
     pub remotes: BTreeMap<String, RemoteConfig>,
@@ -156,6 +158,14 @@ impl NodeConfiguration {
     #[cfg(feature = "multi")]
     pub fn with_deployment_admin(mut self, authority: std::sync::Arc<dyn rtdb_flight_sql::DeploymentAdminAuthority>) -> Self {
         self.deployment_admin = Some(authority);
+        self
+    }
+
+    /// Serves the adapter's lifecycle verbs on the ordinary Flight listener through `route`, which relays them to the
+    /// control plane.
+    #[cfg(feature = "multi")]
+    pub fn with_adapter_lifecycle(mut self, route: std::sync::Arc<dyn rtdb_flight_sql::AdapterLifecycleRoute>) -> Self {
+        self.adapter_lifecycle = Some(route);
         self
     }
 
@@ -224,6 +234,8 @@ impl NodeConfiguration {
                 #[cfg(feature = "multi")]
                 deployment_admin: None,
                 #[cfg(feature = "multi")]
+                adapter_lifecycle: None,
+                #[cfg(feature = "multi")]
                 default_checkpoint_restore_directory: None,
                 health, remotes, primary, fixed_databases: Some(fixed_databases), memory_cache, disk_cache, peer_cache,
                 default_timezone: None, host_timezone, indexer, compactor: compactor(None, environment)?, garbage: garbage(None)?, search: search(None)?, auth: authentication::default_auth(environment),
@@ -263,6 +275,8 @@ impl NodeConfiguration {
             Self { playground: false, server, flight_sql,
                 #[cfg(feature = "multi")]
                 deployment_admin,
+                #[cfg(feature = "multi")]
+                adapter_lifecycle: None,
                 #[cfg(feature = "multi")]
                 default_checkpoint_restore_directory,
                 health, remotes, primary, fixed_databases: None, memory_cache, disk_cache, peer_cache, default_timezone, host_timezone, indexer, compactor, garbage, search, auth, tracing, modules, read_only_databases, default_v1_serving, default_erasure, key_vaults, query_spill_limit_bytes, skipped_databases, node_id, local_log_uses_clock, kafka_auto_create_topic, join_build_rows, generate_series_end_exclusive, object_sort: Default::default(), apple_sync, checkpoint_segments,
