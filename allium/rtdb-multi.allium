@@ -149,6 +149,11 @@ contract DomainCollection {
         -- Materialization is background cleanup: once compaction has rewritten every inherited file, the child folds `ForkMaterialized`, and its reads have nothing left to skip.
         -- Erased data never comes back: the child applies every parent erasure notice after c, those already inside the pinned root included, and a notice applied twice changes nothing.
 
+    @invariant EraseCoversTheIssuerAndItsDescendants
+        -- An erase covers the database that issues it and every one of its fork descendants, and no other database.
+        -- It reaches the descendants through its erasure notices, which each applies as an erase of its own, a parked one once it is woken to apply them.
+        -- A family-wide erase, reaching ancestors and siblings too, is deferred (FamilyWideErase).
+
     @invariant PinsHoldTheirTime
         -- A pin is a folded, named hold on a time in the database's own restorable range, held until it is released or its folded expiry, at most the 35-day maximum window after its time; a database holds a bounded number, and a pin past the quota is refused as busy.
         -- While it holds, the history floor and the compaction horizon stay at or below its time, and the Store floor below its batch, so a fork or restore at its time succeeds; its release or expiry lets them rise.
@@ -157,6 +162,8 @@ contract DomainCollection {
         -- A file that compaction or an erasure rewrite supersedes is not kept for an export, whose reads then refuse `rtdb/export-superseded` until it is exported again; an export is never a durable copy outside the domain, which would escape erasure.
         -- A backup is a pin and its export, taken on whatever cadence the control plane schedules.
         -- A restore at a time replaces the name's incarnation with a fork of itself at that time, its point taken as a fork's is.
+        -- No history pin outlives the 35-day maximum window: an expiry past it is brought within it, and the fold refuses one that is not.
+        -- A snapshot kept longer is a parked fork, an ordinary database (LongTermSnapshotsAreParkedForks).
 
     @invariant ForkPinsReleased
         -- A parent's `Fork` record folds a pin on the child's basis root, held in every root the parent announces after it.
@@ -932,3 +939,45 @@ rule DisposeNativeApplication {
         RetainDirectoryDisposalReceipt(installation)
         ReturnOriginalScheduledEpochWithReceipt(installation)
 }
+
+------------------------------------------------------------
+-- Deferred Specifications
+------------------------------------------------------------
+
+-- Decided by the owner on 2026-12-03 and not yet implemented; the after-M4 roadmap runs SharedKeyringSuccessors, then ErasureVerification, then PageKeysFromGgmSeed.
+-- Design: Logkeeper endgame-ideal/IDEAL.md, draft 4, §6.
+
+deferred FamilyWideErase
+  -- One verb erases a subject in every database of the lineage family: ancestors, siblings and their descendants.
+  -- It requires the lineage root database's authority, so a test fork can never erase production.
+  -- It uses the same mechanism as EraseCoversTheIssuerAndItsDescendants, with the scope set to the lineage root.
+  -- Scheduled after M4.
+
+deferred LongTermSnapshotsAreParkedForks
+  -- A snapshot kept past the 35-day maximum window is a parked fork: an ordinary database, billed for the bytes it keeps, reached by erasure as a descendant, and never holding its parent's floor.
+  -- No pin or paid hold outlives the maximum window.
+
+deferred SharedKeyringSuccessors
+  -- Replacement pages are recorded in the keyring every fork reads through, scoped by lineage.
+  -- This replaces erasure notices, notice cursors, inherited deadlines and fork wake-ups.
+  -- First after M4.
+
+deferred ErasureVerification
+  -- An erasure is not complete until a targeted check passes: the catalog's IID prefixes locate the candidate pages and objects, and each is decrypted to confirm the IID is absent.
+  -- Only then may old keys be destroyed or the erasure be marked complete.
+  -- A miss is an incident, raised while δ_e still has weeks left.
+  -- A weekly sampled sweep covers every reachable page.
+  -- Each locator has a property test.
+  -- Second after M4, right after SharedKeyringSuccessors.
+
+deferred PageKeysFromGgmSeed
+  -- Each publication's page-level keys derive from a GGM seed, and puncturing the seed replaces destroying a whole generation.
+  -- Third after M4.
+
+------------------------------------------------------------
+-- Open Questions
+------------------------------------------------------------
+
+open question "Should a fork-basis pin be bounded by the 35-day maximum window?"
+    -- The owner decided that no pin outlives the maximum window.
+    -- A history pin cannot (PinsHoldTheirTime), but a fork-basis pin is held until the child registers a root of its own or is disposed (ForkPinsReleased), with no bound in time.

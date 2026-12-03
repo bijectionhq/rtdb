@@ -342,3 +342,39 @@ The held bytes are not counted apart: what a pin keeps lies in historical files,
 The child's ancestor cursor starts at the cut's position.
 So the child applies every parent erasure notice after the cut, those inside the pinned root included, whose markers the cap hides.
 `Ancestor.start` records where each cursor began, and a capped fork rewinds every inherited ancestor cursor to its start.
+
+## 10. Decided, after M4
+
+Decided by the owner on 2026-12-03.
+Nothing in this section is implemented unless it says so; the specs are `verification/kernel/6-erasure.md` §2.0 and `allium/rtdb-multi.allium` (deferred specifications).
+
+### 10.1 Family-wide erase
+
+The default erase covers the issuing database and all its descendants, through the erasure notices; that is implemented today.
+A family-wide erase is one verb that erases a subject in every database of the lineage family: its ancestors, its siblings and their descendants.
+It requires the lineage root database's authority, so a test fork can never erase production.
+It uses the same mechanism as the default erase, with the scope set to the lineage root.
+
+### 10.2 Pins
+
+No pin outlives `W_max`, the 35-day maximum history window; §9's `pin_time` already enforces this for history pins.
+Long-term snapshots are parked forks: ordinary databases, billed for the bytes they keep, reached by erasure as descendants, and never holding the parent's floor.
+A fork-basis pin is still held until the child registers its own root or is disposed, with no time bound; whether it should carry one is open.
+
+### 10.3 Erasure verification
+
+Scheduled right after M4.
+An erasure is not complete until a targeted check passes: the catalog's IID prefixes locate the candidate pages and objects, and each is decrypted to confirm the IID is absent.
+Only then may old keys be destroyed or the erasure be marked complete.
+A miss is an incident, raised while δ_e still has weeks left.
+A weekly sampled sweep covers every reachable page.
+Each locator gets a property test.
+
+### 10.4 Roadmap after M4, in order
+
+Design: Logkeeper `endgame-ideal/IDEAL.md` draft 4 §6.
+
+1. Shared-keyring successors: replacement pages are recorded in the keyring every fork reads through, scoped by lineage.
+   This replaces erasure notices, notice cursors, inherited deadlines and fork wake-ups.
+2. Per-erasure verification (§10.3).
+3. Page-level keys derived from a GGM seed per publication, with puncture replacing the destruction of a whole generation.

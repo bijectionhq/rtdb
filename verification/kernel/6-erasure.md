@@ -226,6 +226,37 @@ An ancestor's revocation destroys the shared key, and the child's inherited rows
 A fork child holds the releases still live at its fork as drained: they are the ancestor's deliveries, which the ancestor's carriers settle and its own revocation waits on, and re-issuing them under the child would deliver twice.
 Not implemented yet: the erase is entity-wide (no valid-time bound), and notices are never deleted, only erased with their generation.
 
+**Owner decisions of 2026-12-03: erase scope, pins, verification and the after-M4 roadmap.**
+Each item below says whether it is implemented; nothing marked decided is implemented until a later commit says so.
+
+*Erase scope.*
+The default erase covers the issuing database and all its descendants.
+This is implemented: the erasure notices above carry each erase to every fork descendant (`rust/crates/db/src/multi/notices.rs`), and the `DescendantWaker` wakes a parked one to apply them.
+Decided, not yet implemented, scheduled after M4: a family-wide erase, one verb that erases a subject in every database of the lineage family, its ancestors, its siblings and their descendants included.
+It requires the authority of the lineage root database, so a test fork can never erase production.
+It uses the same mechanism as the default erase, with the scope set to the lineage root.
+
+*Pins.*
+No pin outlives `W_max`, the 35-day maximum history window.
+For history pins this is implemented: `pin_time` brings `expires` within `MAX_HISTORY_WINDOW` of the pin's time (`rust/crates/db/src/multi/backup.rs`), and the fold refuses a pin past it with `rtdb/pin-expiry` (`rust/crates/index/src/fold_meta/pins.rs`).
+A fork-basis pin is not bounded by time: it is held until the child registers a root of its own or is disposed (`ForkReleased`).
+Long-term snapshots are parked forks: ordinary databases, billed for the bytes they keep, reached by erasure as descendants, and never holding the parent's floor.
+So there are no paid holds past `W_max`.
+
+*Erasure verification.*
+Decided, not yet implemented, scheduled right after M4.
+An erasure is not complete until a targeted check passes: the catalog's IID prefixes locate the candidate pages and objects, and each is decrypted to confirm the IID is absent.
+Only then may old keys be destroyed or the erasure be marked complete.
+A miss is an incident, raised while δ_e still has weeks left.
+A weekly sampled sweep covers every reachable page.
+Each locator gets a property test.
+
+*After M4, in order* (design: Logkeeper `endgame-ideal/IDEAL.md` draft 4 §6; none of it is implemented):
+1. Shared-keyring successors: replacement pages are recorded in the keyring every fork reads through, scoped by lineage.
+   This replaces erasure notices, notice cursors, inherited deadlines and fork wake-ups.
+2. Per-erasure verification, as above.
+3. Page-level keys derived from a GGM seed per publication, with puncture replacing the destruction of a whole generation.
+
 ### 2.1 State
 
 This boundary adds four fields to B2's per-incarnation `State` (B2 §2.1) and one to each unit's creation record. Nothing else is stored.
@@ -725,6 +756,8 @@ Each item changes an existing guarantee, owner decision or recorded contract. Re
 
 **OD-ER19. Restate G12.1's bound as "by `δ + P`"** (CG G12.1 "By `D` plus the declared physical bound after an ERASE commits").
 **Recommend.** It names the two parameters a DPO can compute from the ack and the SLO.
+
+**Decided 2026-12-03.** The erase scope, the pin bound, erasure verification and the after-M4 roadmap are recorded in §2.0, after the implementation status of DEC-E11.
 
 This boundary depends on, but does not re-decide: CG OD-4 (strict time, client lead), OD-6 (logical tokens), OD-13, OD-14, OD-15, OD-16, OD-21; B1 OD-LF-10; B2 OD-RK2 (ledger object), OD-RK4 (fresh names), OD-RK5 (re-admission on the current representation); B3 OD-T1 (exact-cut refusal).
 
