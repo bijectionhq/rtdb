@@ -165,7 +165,8 @@ The retained proof after erasure authenticates the sealed frame digest.
 The signed inclusion binds the frame bytes and the masking class to its exact position and authenticated prefix.
 The revision-3 inclusion controls reject a changed frame and an unchanged frame paired with the wrong masking class. link:../../rust/crates/journal-logkeeper/evidence/masking-inclusion.md[Signed inclusion evidence]
 The revision-4 verifier checks the segment writer's seal and a chain rooted in a strongly consistent head observation.
-The RTDB release gate needs that verifier applied to the original frame and admitted cut. link:https://github.com/bijectionhq/logkeeper/commit/71f950dc0b525a6206dcf3d55199361ea9b853bd[Head-anchored inclusion]
+The inherited-record verifier fetches the parent's immutable root named by the fork and checks its digest, position, chain and basis.
+The RTDB release gate needs that verifier applied to the original frame and admitted cut, with a changed parent-root control and a case that reads an inherited frame after the parent's head advances. link:https://github.com/bijectionhq/logkeeper/commit/71f950dc0b525a6206dcf3d55199361ea9b853bd[Head-anchored inclusion] · link:https://github.com/bijectionhq/logkeeper/commit/c2e5905e6410cbf9dacf81241e8b675be096d768[Inherited-record inclusion]
 
 G19.4 Label-scoped noninterference::
 Queries and Changes evaluate the label projection associated with the authenticated capability before they select results.
@@ -196,7 +197,9 @@ Every Bijection writer for a database authenticates to RTDB as that database's o
 After a handoff replies with epoch `e` and cut `c`, no batch from a submit session opened before the handoff can apply above `c`.
 The tenure and agreement proofs carry that guarantee into the original Bijection handoff law.
 The Flight handoff reports the departing writer's key and the successor epoch that the planned-move seal installs from the held head version.
-The native gate needs a competing head change before the planned move and an old Submit session attempting to apply beyond the handoff cut. link:https://github.com/bijectionhq/rtdb/commit/44563e00e87aff9840cb3518a03b33f8cb833032[Handoff reply]
+The successor checks the departing key and expected version before its seal, then follows the observed head if another transition wins.
+Logkeeper's later register contract continues the previous version sequence when the same database moves between pools.
+The native gate needs a competing head change before the planned move, a pool move that preserves version identity, and an old Submit session attempting to apply beyond the handoff cut. link:https://github.com/bijectionhq/rtdb/commit/44563e00e87aff9840cb3518a03b33f8cb833032[Handoff reply] · link:https://github.com/bijectionhq/rtdb/commit/2efe059672ebb315baa84b1732b3f54c0a30f912[Successor claim] · link:https://github.com/bijectionhq/logkeeper/commit/82749f98786dd659b2a463194e593b1642a8db1f[Register versions]
 Bijection's current storage port uses `submit`, `read`, `changes` and `hold`.
 It opens an author with a head read, and the store owns writer authority. link:https://github.com/bijectionhq/bijection/blob/e82244fb748effaf887bd79b82b2814e393c114b/verification/kernel/DECISIONS.md[Bijection C-cutover D1]
 The adapter contract adds half-open byte-key ranges with an optional upper bound.
