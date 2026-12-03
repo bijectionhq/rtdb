@@ -288,6 +288,7 @@ const DOMAIN_STORAGE: &str = "domainStorage:
     primaryBucket: keys-primary
     replicaBucket: keys-replica
     kmsKeyArn: arn:aws:kms:eu-north-1:000000000000:key/mrk-0
+    replicaKmsKeyArn: arn:aws:kms:eu-west-1:000000000000:key/mrk-0
 ";
 
 #[cfg(feature = "multi")]
@@ -301,7 +302,10 @@ fn a_domain_storage_section_names_the_objects_keys_and_collection_cadence() {
     assert_eq!(settings.collection_grace, Duration::from_secs(30 * 60));
     assert_eq!(settings.key_service.primary_bucket, "keys-primary");
     assert_eq!(settings.key_service.replica_bucket, "keys-replica");
-    assert_eq!(settings.key_service.kms_key_arn, "arn:aws:kms:eu-north-1:000000000000:key/mrk-0");
+    assert_eq!(settings.key_service.kms_key.as_str(), "arn:aws:kms:eu-north-1:000000000000:key/mrk-0");
+    assert_eq!(settings.key_service.kms_key.region(), "eu-north-1");
+    assert_eq!(settings.key_service.replica_kms_key.as_str(), "arn:aws:kms:eu-west-1:000000000000:key/mrk-0");
+    assert_eq!(settings.key_service.replica_kms_key.region(), "eu-west-1");
 
     let defaults = DOMAIN_STORAGE.replace("  prefix: cells/one\n", "").replace("  collectionInterval: PT5M\n", "").replace("  collectionGrace: PT30M\n", "");
     let settings = decode(&defaults).unwrap().domain_storage.unwrap();
@@ -325,12 +329,32 @@ fn a_domain_storage_section_refuses_unknown_and_missing_keys() {
     for invalid in [
         DOMAIN_STORAGE.replace("  domain: pool-a\n", "  domain: pool-a\n  region: eu-north-1\n"),
         DOMAIN_STORAGE.replace("    kmsKeyArn:", "    kmsKeyId:"),
+        DOMAIN_STORAGE.replace("    replicaKmsKeyArn: arn:aws:kms:eu-west-1:000000000000:key/mrk-0\n", ""),
         DOMAIN_STORAGE.replace("  bucket: objects\n", ""),
         DOMAIN_STORAGE.replace("domain: pool-a", "domain: Pool_A"),
     ] {
         assert_eq!(decode(&invalid).unwrap_err().category, rtdb_types::AnomalyCategory::Incorrect, "{invalid}");
     }
     assert!(decode("journal: binding.json").is_err());
+}
+
+#[cfg(feature = "multi")]
+#[test]
+fn a_kms_key_arn_without_a_parseable_region_is_refused() {
+    for arn in [
+        "arn:aws:kms::000000000000:key/mrk-0",
+        "arn:aws:s3:eu-west-1:000000000000:key/mrk-0",
+        "arn:aws:kms:eu-west-1:000000000000:alias/rtdb",
+        "arn:aws:kms:eu-west-1:000000000000:key/",
+        "mrk-0",
+    ] {
+        for key in ["kmsKeyArn: arn:aws:kms:eu-north-1", "replicaKmsKeyArn: arn:aws:kms:eu-west-1"] {
+            let field = key.split_once(':').unwrap().0;
+            let invalid = DOMAIN_STORAGE.replace(&format!("{key}:000000000000:key/mrk-0"), &format!("{field}: {arn}"));
+            assert_ne!(invalid, DOMAIN_STORAGE);
+            assert_eq!(decode(&invalid).unwrap_err().category, rtdb_types::AnomalyCategory::Incorrect, "{invalid}");
+        }
+    }
 }
 
 #[test]

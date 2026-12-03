@@ -69,7 +69,7 @@ mod tests {
             "query: {spillLimitBytes: 123}",
             "authn: !UserList {users: {principal: !BCrypt fixture}}",
             "remotes: {source: !Kafka {propertiesMap: {security.protocol: SSL}}}",
-            "domainStorage: {bucket: !Env BUCKET, domain: pool, keyService: {primaryBucket: keys, replicaBucket: replica, kmsKeyArn: arn}}",
+            "domainStorage: {bucket: !Env BUCKET, domain: pool, keyService: {primaryBucket: keys, replicaBucket: replica, kmsKeyArn: arn, replicaKmsKeyArn: arn}}",
         ] {
             check(&parse_yaml(yaml).unwrap()).unwrap();
         }

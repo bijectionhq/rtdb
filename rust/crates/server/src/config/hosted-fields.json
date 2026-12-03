@@ -32,7 +32,7 @@
   "diskCache": {"path": true, "maxSizeBytes": true, "maxSizeRatio": true},
   "domainStorage": {
     "bucket": true, "prefix": true, "domain": true, "collectionInterval": true, "collectionGrace": true,
-    "keyService": {"primaryBucket": true, "replicaBucket": true, "kmsKeyArn": true}
+    "keyService": {"primaryBucket": true, "replicaBucket": true, "kmsKeyArn": true, "replicaKmsKeyArn": true}
   },
   "flightSql": {
     "host": true, "port": true, "kernelTimedStorePrincipal": true, "kernelTimedStoreTlsDirectory": true,

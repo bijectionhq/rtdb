@@ -135,8 +135,7 @@ pub async fn open_domain_key_service(config: &NodeConfiguration) -> Result<Optio
         None => Ok(None),
         #[cfg(feature = "s3")]
         Some(settings) => {
-            let aws = aws_config::defaults(aws_config::BehaviorVersion::latest()).load().await;
-            let keys: Arc<dyn KeyService> = Arc::new(domain_key_service(&aws, settings).await?);
+            let keys: Arc<dyn KeyService> = Arc::new(domain_key_service(settings).await?);
             Ok(Some(keys))
         }
         #[cfg(not(feature = "s3"))]
@@ -144,19 +143,23 @@ pub async fn open_domain_key_service(config: &NodeConfiguration) -> Result<Optio
     }
 }
 
-/// Opens the domain's `BucketKeyService` on its two key buckets and its multi-Region KMS key.
+/// Opens the domain's `BucketKeyService` on its two key media, each with S3 and KMS clients for its key's region.
 #[cfg(feature = "s3")]
-pub(crate) async fn domain_key_service(
-    aws: &aws_config::SdkConfig, settings: &crate::config::DomainStorageSettings,
-) -> Result<rtdb_crypt::BucketKeyService> {
+pub(crate) async fn domain_key_service(settings: &crate::config::DomainStorageSettings) -> Result<rtdb_crypt::BucketKeyService> {
     use rtdb_crypt::{BucketKeyService, Medium, bucket::aws::{KmsDomainKey, S3KeyBucket}};
 
+    async fn medium(bucket: &str, key: &crate::config::KmsKeyArn) -> Medium {
+        let aws = aws_config::defaults(aws_config::BehaviorVersion::latest())
+            .region(aws_config::Region::new(key.region().to_owned())).load().await;
+        Medium {
+            bucket: Arc::new(S3KeyBucket::new(aws_sdk_s3::Client::new(&aws), bucket)),
+            key: Arc::new(KmsDomainKey::new(aws_sdk_kms::Client::new(&aws), key.as_str().to_owned())),
+        }
+    }
     let keys = &settings.key_service;
-    let medium = |bucket: &str| Medium {
-        bucket: Arc::new(S3KeyBucket::new(aws_sdk_s3::Client::new(aws), bucket)),
-        key: Arc::new(KmsDomainKey::new(aws_sdk_kms::Client::new(aws), keys.kms_key_arn.clone())),
-    };
-    BucketKeyService::open(settings.domain.clone(), medium(keys.primary_bucket.as_str()), medium(keys.replica_bucket.as_str())).await
+    let primary = medium(&keys.primary_bucket, &keys.kms_key).await;
+    let replica = medium(&keys.replica_bucket, &keys.replica_kms_key).await;
+    BucketKeyService::open(settings.domain.clone(), primary, replica).await
 }
 
 fn disk_error(error: std::io::Error) -> rtdb_types::Anomaly {

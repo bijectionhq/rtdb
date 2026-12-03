@@ -58,12 +58,16 @@ domainStorage:
     primaryBucket: rtdb-keys-eu-north-1
     replicaBucket: rtdb-keys-eu-west-1
     kmsKeyArn: arn:aws:kms:eu-north-1:111122223333:key/mrk-0123
+    replicaKmsKeyArn: arn:aws:kms:eu-west-1:111122223333:key/mrk-0123
 ```
 
 Objects live in `bucket` under `prefix`, rooted at `data/<domain>/`.
 `domain` names the storage domain: 1 to 63 bytes of lowercase letters, digits and `-`.
-The key service opens over the two key buckets and the domain's multi-Region KMS key, and refuses to open while the two buckets disagree.
-AWS credentials and the region come from the default AWS configuration chain.
+The key service opens over two media, and refuses to open while their buckets disagree.
+The primary medium is `primaryBucket` with the domain's multi-Region KMS key `kmsKeyArn`; the replica medium is `replicaBucket` with that key's replica `replicaKmsKeyArn`.
+Each medium's S3 and KMS clients use the region its key ARN names, so each key bucket has to live in its key's region.
+A key ARN must have the form `arn:<partition>:kms:<region>:<account>:key/<id>`; one whose region does not parse is refused.
+AWS credentials, and the region of the object `bucket`, come from the default AWS configuration chain.
 Collection deletes an object that no retained root reaches once it has stayed unreachable for `collectionGrace`.
 A grace below twice `collectionInterval` is refused.
 

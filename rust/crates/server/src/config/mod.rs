@@ -25,7 +25,7 @@ pub use hosted::native_multi_configuration_fields;
 #[cfg(feature = "multi")]
 pub use hosted::HOSTED_CONFIGURATION_FIELDS;
 #[cfg(feature = "multi")]
-pub use domain_storage::{DomainStorageSettings, KeyServiceSettings};
+pub use domain_storage::{DomainStorageSettings, KeyServiceSettings, KmsKeyArn};
 
 #[derive(Clone, Debug)]
 pub struct PgwireSettings { pub host: String, pub port: i32, pub read_only_port: i32, pub connections: usize, pub ssl: Option<KeyStoreSettings> }

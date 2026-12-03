@@ -18,12 +18,37 @@ pub struct DomainStorageSettings {
     pub key_service: KeyServiceSettings,
 }
 
-/// The domain's key buckets and its multi-Region KMS key.
+/// The domain's two key media, each a key bucket beside a replica of the domain's multi-Region KMS key.
+/// Each medium's S3 and KMS clients use the region its key's ARN names.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KeyServiceSettings {
     pub primary_bucket: String,
     pub replica_bucket: String,
-    pub kms_key_arn: String,
+    pub kms_key: KmsKeyArn,
+    pub replica_kms_key: KmsKeyArn,
+}
+
+/// A KMS key ARN, `arn:<partition>:kms:<region>:<account>:key/<id>`, with its region parsed out.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KmsKeyArn {
+    arn: String,
+    region: String,
+}
+
+impl KmsKeyArn {
+    pub fn parse(arn: String, field: &str) -> Result<Self> {
+        let region = match arn.splitn(6, ':').collect::<Vec<_>>().as_slice() {
+            ["arn", partition, "kms", region, account, resource]
+                if !partition.is_empty() && !region.is_empty() && !account.is_empty() && resource.len() > "key/".len() && resource.starts_with("key/") =>
+                (*region).to_owned(),
+            _ => return Err(invalid(format!("{field} must be a KMS key ARN naming its region: arn:<partition>:kms:<region>:<account>:key/<id>"))),
+        };
+        Ok(Self { arn, region })
+    }
+
+    pub fn as_str(&self) -> &str { &self.arn }
+
+    pub fn region(&self) -> &str { &self.region }
 }
 
 impl DomainStorageSettings {
@@ -52,7 +77,8 @@ impl KeyServiceSettings {
         let settings = Self {
             primary_bucket: fields.required_string("primaryBucket")?,
             replica_bucket: fields.required_string("replicaBucket")?,
-            kms_key_arn: fields.required_string("kmsKeyArn")?,
+            kms_key: KmsKeyArn::parse(fields.required_string("kmsKeyArn")?, "domainStorage.keyService.kmsKeyArn")?,
+            replica_kms_key: KmsKeyArn::parse(fields.required_string("replicaKmsKeyArn")?, "domainStorage.keyService.replicaKmsKeyArn")?,
         };
         fields.finish()?;
         Ok(settings)

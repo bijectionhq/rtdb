@@ -34,7 +34,7 @@ mod storage {
         objects.prefix = settings.prefix.clone();
         objects.region = aws.region().map(|region| region.as_ref().to_owned());
         let store = objects.open(&ObjectKey::new(format!("data/{domain}"))?, &BTreeMap::<String, rtdb_s3::S3Credentials>::new(), IoRegion::new()).await?;
-        let keys = crate::resources::domain_key_service(&aws, settings).await?;
+        let keys = crate::resources::domain_key_service(settings).await?;
         let limit = crate::cli::memory_limit(&|name| std::env::var(name).ok())?;
         let options = DomainOptions {
             drift_micros: CLOCK_DRIFT_MICROS,
