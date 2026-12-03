@@ -2,14 +2,14 @@ use std::{collections::VecDeque, sync::Arc};
 
 use rtdb_format::journal::{Hold, Record, StoreHoldChange};
 use rtdb_index::{
-    catalog::{BoundedCatalog, CatalogEvent, Decision, PageCache, announced_root},
+    catalog::{BoundedCatalog, CatalogEvent, PageCache},
     head::HeadState,
     store::{KeyRange, closure_fence::{check_unapplied_closures, needs_closure_check}},
 };
 use rtdb_store::ObjectStore;
 use rtdb_stream_journal::{Epoch, HistoricalPublishedCut, JournalError, Lsn, Page, RetainedPrefix, WriterGrant, history::GrantHistory};
 use rtdb_tx::transact::{Receipt, TransactState, TransactionRecord};
-use rtdb_types::{Anomaly, Result, Timestamp, kernel::{Announce, Pos}, rtdb_v1::Basis};
+use rtdb_types::{Anomaly, Result, Timestamp, kernel::{Announce, ObjectRef, Pos}, rtdb_v1::Basis};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
@@ -55,6 +55,10 @@ pub(crate) struct RetirementObservation {
 pub(crate) struct Announced {
     pub(crate) at: Lsn,
     pub(crate) announce: Announce,
+    /// The top page the announcement names, written when the catalog folded its last event at `catalog_at`.
+    pub(crate) root: ObjectRef,
+    /// Trims keep this catalog record so a later open can still name the root.
+    pub(crate) catalog_at: Lsn,
 }
 
 /// Why a replay stopped short of the position it was asked to reach.
@@ -254,8 +258,8 @@ impl Committed {
         }
     }
 
-    pub(crate) fn empty_for(database: Uuid, floor: Lsn) -> Self {
-        Self::over(HeadState::empty(*database.as_bytes()), floor, None)
+    pub(crate) fn empty_for(database: Uuid, catalogs: &Catalogs, floor: Lsn) -> Self {
+        Self::over(crate::head::empty(database, catalogs), floor, None)
     }
 
     pub(crate) async fn read_through(
@@ -447,6 +451,9 @@ impl Committed {
                 if let Some(grant) = source.grants.and_then(|history| history.before(lsn)) {
                     state.apply_writer_grant(grant);
                 }
+                if let Err(error) = crate::head::make_resident(state.transactions.head(), &entry.record).await {
+                    return Err(ReplayError::failed(error, Some(state)));
+                }
                 // A failed entry may have applied part of itself, so the state
                 // is no longer a prefix of the journal.
                 state.apply(lsn, entry, charge).map_err(|error| ReplayError::failed(error, None))?;
@@ -519,29 +526,46 @@ impl Committed {
             };
         }
         let floor = floor.unwrap_or(from);
-        let root = decoded.iter().rev().find_map(|decoded| match &decoded.entry.record {
-            Record::Announce(announce) => Some(Announced { at: decoded.at, announce: announce.clone() }),
-            _ => None,
-        });
+        let mut catalog_at = None;
+        let mut root = None;
+        for decoded in &decoded {
+            match &decoded.entry.record {
+                Record::Publish(_) | Record::Removed { .. } => catalog_at = Some(decoded.at),
+                Record::Announce(announce) => {
+                    let catalog_at = catalog_at.ok_or_else(|| ReplayError::failed(
+                        invalid("The retained journal does not hold the catalog record its announced root was written at"), None))?;
+                    let position = Pos(stream_position(catalog_at));
+                    root = Some(Announced {
+                        at: decoded.at,
+                        announce: announce.clone(),
+                        root: crate::head::root(stream.database, position, announce),
+                        catalog_at,
+                    });
+                }
+                _ => {}
+            }
+        }
         if root.is_none() && floor != Lsn(1) {
             return Err(ReplayError::failed(invalid("The retained journal names no announced catalog root"), None));
         }
         let head = match &root {
             Some(root) => {
-                let catalog = BoundedCatalog::install(announced_root(&root.announce), &catalogs.store, Arc::clone(&catalogs.cache))
+                let catalog = BoundedCatalog::install(root.root, &catalogs.store, Arc::clone(&catalogs.cache))
                     .await.map_err(|error| ReplayError::failed(error, None))?;
                 if catalog.top_digest() != root.announce.root {
                     return Err(ReplayError::failed(invalid("The installed catalog does not match its announcement"), None));
                 }
-                HeadState::open(catalog).map_err(|error| ReplayError::failed(error, None))?
+                crate::head::open(stream.database, catalog, &root.announce).map_err(|error| ReplayError::failed(error, None))?
             }
-            None => HeadState::empty(*stream.database.as_bytes()),
+            None => crate::head::empty(stream.database, catalogs),
         };
         let mut state = Self::over(head, floor, root);
         for Decoded { at, entry, charge, digest } in decoded {
             if let Some(grant) = source.grants.and_then(|history| history.before(at)) {
                 state.apply_writer_grant(grant);
             }
+            crate::head::make_resident(state.transactions.head(), &entry.record).await
+                .map_err(|error| ReplayError::failed(error, None))?;
             state.apply(at, entry, charge).map_err(|error| ReplayError::failed(error, None))?;
             state.tail = Some(digest);
         }
@@ -678,17 +702,10 @@ impl Committed {
         self.root.as_ref().is_some_and(|root| lsn <= root.at)
     }
 
-    /// Steps the catalog; a `Publish` with a tail also absorbs the live index at the tail's `hi` (§2.3 step 5).
+    /// Steps the catalog, whose touched tables `head::make_resident` already loaded.
     fn step_catalog(&mut self, lsn: Lsn, event: CatalogEvent) -> Result<()> {
         let at = Pos(self.coordinates.position(lsn)?);
-        let head = self.transactions.head();
-        if let CatalogEvent::Publish(publication) = &event {
-            match head.catalog.decide(at, publication) {
-                Decision::Applied => {}
-                refused => return Err(invalid(&format!("The publication was refused: {refused:?}"))),
-            }
-        }
-        let stepped = head.step(at, &event)?;
+        let stepped = crate::head::step(self.transactions.head(), at, &event)?;
         self.transactions.set_head(stepped);
         Ok(())
     }
@@ -741,7 +758,7 @@ impl Committed {
             }
             Record::Publish(publication) => {
                 if !self.rooted_catalog(lsn) {
-                    self.step_catalog(lsn, CatalogEvent::Publish(publication.clone()))?;
+                    self.step_catalog(lsn, crate::head::publish_event(publication)?)?;
                 }
                 self.generation
             }
@@ -768,7 +785,13 @@ impl Committed {
                             retirement_armed: false,
                         });
                     }
-                    let newest = Announced { at: lsn, announce: announce.clone() };
+                    let catalog = &self.transactions.head().catalog;
+                    let newest = Announced {
+                        at: lsn,
+                        announce: announce.clone(),
+                        root: ObjectRef { name: catalog.top_name(), digest: announce.root },
+                        catalog_at: self.coordinates.lsn(catalog.at().0)?,
+                    };
                     self.announces = Some(match self.announces.take() {
                         Some((_, current)) => (Some(current), newest),
                         None => (None, newest),
@@ -945,4 +968,9 @@ fn store_delivery_expired() -> Anomaly {
 
 fn invalid(message: &str) -> Anomaly {
     Anomaly::fault("rtdb/multi-replay", message)
+}
+
+/// Journal positions and batch positions coincide (`JournalCoordinates::offset` is zero).
+fn stream_position(lsn: Lsn) -> u64 {
+    lsn.0
 }

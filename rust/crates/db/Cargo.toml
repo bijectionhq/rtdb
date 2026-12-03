@@ -17,6 +17,7 @@ futures.workspace = true
 prost.workspace = true
 ring = "0.17"
 rtdb-crypt = { path = "../crypt" }
+rtdb-fold = { path = "../fold" }
 rtdb-format.workspace = true
 rtdb-index.workspace = true
 rtdb-query.workspace = true

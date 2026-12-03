@@ -189,6 +189,8 @@ pub struct MultiOptions {
     pub cache_bytes: u64,
     /// The node budget the flush, the prefetched read sets and the page cache charge.
     pub memory: Arc<MemoryBudget>,
+    /// The node buffer pool prefetch reads catalog files through.
+    pub buffers: Arc<rtdb_storage::cache::BufferPool>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -320,7 +322,7 @@ impl MultiDatabase {
         let catalogs = Catalogs { store: Arc::clone(&store), cache: flush::page_cache(options.cache_bytes) };
         let policy = FlushCut::default_policy(&options.limits, options.flush_max_age);
         let flush_cut = FlushCut::new(policy, Arc::clone(&store), Arc::clone(&options.memory));
-        let unannounced = Arc::new(UnannouncedBudget::new(options.limits, Arc::clone(&options.memory)));
+        let unannounced = UnannouncedBudget::new(options.limits)?;
         Ok(Self {
             stream: Stream::new(options.database, options.stream, journal, kms),
             options,
@@ -936,7 +938,7 @@ impl MultiDatabase {
     pub fn head(&self) -> HeadState {
         match &self.committed {
             Some(_) => self.durable_transactions().head().clone(),
-            None => HeadState::empty(self.incarnation()),
+            None => crate::head::empty(self.options.database, &self.catalogs),
         }
     }
 
@@ -953,7 +955,7 @@ impl MultiDatabase {
                 "The requested basis has not applied"));
         }
         Ok(HeadState {
-            snapshot: head.snapshot.with_system_time_cap(at.system_time),
+            snapshot: head.snapshot.clone().with_system_time_cap(Some(at.system_time))?,
             catalog: Arc::clone(&head.catalog),
             meta: Arc::clone(&head.meta),
         })
@@ -1169,6 +1171,7 @@ impl MultiDatabase {
     fn install_committed(&mut self, state: Committed) {
         let head = state.head.0;
         self.applied.send_if_modified(|applied| std::mem::replace(applied, head) != head);
+        self.unannounced.set_live(crate::head::live(state.transactions.head()).live_batch_bytes());
         self.committed = Some(state);
         self.historical_retry_at = None;
         self.publish_exact_mirror();

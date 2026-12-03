@@ -1,5 +1,6 @@
 mod acknowledged;
 mod commissioning;
+mod head;
 mod journal;
 pub use commissioning::ActivationScope;
 mod multi;

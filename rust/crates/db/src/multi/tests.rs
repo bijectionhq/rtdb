@@ -83,7 +83,7 @@ impl Cluster {
     fn node_on(&self, database: Uuid, stream: StreamId, n: u8, journal: Arc<dyn Journal>) -> MultiDatabase {
         let time = Arc::clone(&self.time);
         MultiDatabase::new(
-            options(database, stream, n, self.limits),
+            options(database, stream, n, self.limits, self.store.clone()),
             journal,
             self.store.clone(),
             self.kms.clone(),
@@ -103,7 +103,7 @@ fn live(n: u8) -> BTreeSet<IpAddr> {
 
 
 /// Every live batch is older than a zero `max_age`, so each policy flush cuts.
-fn options(database: Uuid, stream: StreamId, n: u8, limits: Limits) -> MultiOptions {
+fn options(database: Uuid, stream: StreamId, n: u8, limits: Limits, store: Arc<dyn ObjectStore>) -> MultiOptions {
     MultiOptions {
         database,
         stream,
@@ -114,6 +114,7 @@ fn options(database: Uuid, stream: StreamId, n: u8, limits: Limits) -> MultiOpti
         flush_max_age: Duration::ZERO,
         cache_bytes: 1 << 20,
         memory: Arc::new(rtdb_types::MemoryBudget::new(64 << 20)),
+        buffers: Arc::new(rtdb_storage::cache::BufferPool::new(store, 1 << 20)),
     }
 }
 
@@ -239,6 +240,8 @@ async fn park_leaves_no_live_rows_and_announces_the_same_through_twice() {
     let (previous, newest) = writer.state().announces.clone().unwrap();
     assert_eq!(previous.unwrap().announce.through, newest.announce.through);
     assert_eq!(Pos(newest.at.0), parked.announce_at);
+    assert_ne!(newest.announce.chain, [0; 32], "the announced chain links the journal frames");
+    assert_eq!(newest.root, parked.root);
     assert!(!writer.parking, "admission reopens once parking returns");
 
     let mut woken = cluster.node(2, Arc::new(journal.handle(NODE_2_IDENTITY)));

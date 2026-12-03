@@ -42,7 +42,7 @@ impl Media {
         let vault_clock = time.clone();
         let keys = self.binding.vault(move || vault_clock.load(Ordering::SeqCst)).unwrap();
         MultiDatabase::new(
-            options(DATABASE, stream, node, Limits { unannounced_bytes: 64 << 20, l0_files_per_table: 64 }),
+            options(DATABASE, stream, node, Limits { unannounced_bytes: 64 << 20, l0_files_per_table: 64 }, store.clone()),
             journal.clone(), store, Arc::new(keys), Arc::new(move || Timestamp(time.load(Ordering::SeqCst))),
         ).unwrap().with_history_journal(journal)
     }

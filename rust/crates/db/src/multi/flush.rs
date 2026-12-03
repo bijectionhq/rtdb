@@ -6,8 +6,9 @@
 use std::{sync::Arc, time::Duration};
 
 use rtdb_format::journal::Record;
+use rtdb_fold::digest::{Digest, chain_link, chain_seed, stored_frame_digest};
 use rtdb_index::{
-    catalog::{BoundedCatalog, PageCache, pressure::Limits},
+    catalog::{PageCache, pressure::Limits},
     head::HeadState,
 };
 use rtdb_replication::flush::{FlushOutputs, FlushPolicy, flush_cut};
@@ -54,27 +55,29 @@ impl FlushCut {
     }
 
     pub(crate) fn due(&self, head: &HeadState, now: Timestamp, trigger: Trigger) -> bool {
-        let live = head.live();
+        let live = crate::head::live(head);
         if live.last_writes().is_empty() {
             return false;
         }
-        if trigger == Trigger::Park || live.retained_bytes() >= self.policy.bytes {
+        if trigger == Trigger::Park || live.live_batch_bytes() >= self.policy.bytes {
             return true;
         }
         let max_age = i64::try_from(self.policy.max_age.as_micros()).unwrap_or(i64::MAX);
         live.batch_times().values().next().is_some_and(|oldest| now.0.saturating_sub(oldest.0) >= max_age)
     }
 
-    /// Writes the L0 files and catalog pages of the rows at or below `hi`.
+    /// Writes the L0 files and catalog pages of every live row.
     /// Nothing is appended here: the outputs are durable objects that only an applied `Announce` makes reachable.
-    pub(crate) async fn write(&self, head: &HeadState, hi: Pos) -> Result<Option<FlushOutputs>> {
-        let frozen = head.live().freeze(hi)?;
-        if frozen.tables().next().is_none() {
+    pub(crate) async fn write(&self, head: &HeadState) -> Result<Option<FlushOutputs>> {
+        let live = crate::head::live(head);
+        let Some(hi) = live.latest_completed_tx() else { return Ok(None) };
+        let frozen = live.freeze(hi)?;
+        if frozen.is_empty() {
             return Ok(None);
         }
         let outputs = flush_cut(&frozen, &head.catalog, &self.store, &self.memory).await?;
         // The pages must be durable before the `Announce` that names their root is appended.
-        rtdb_index::catalog::pages::put_delta(&self.store, &outputs.pages).await?;
+        crate::head::put_pages(&self.store, &outputs.pages.pages).await?;
         Ok(Some(outputs))
     }
 }
@@ -106,10 +109,10 @@ impl MultiDatabase {
             if !self.flush_cut.due(&head, (self.clock)(), trigger) {
                 return Ok(None);
             }
-            let hi = Pos(self.state().coordinates.position(self.state().head)?);
-            let Some(FlushOutputs { publications, announce, pages: _ }) = self.flush_cut.write(&head, hi).await? else {
+            let Some(FlushOutputs { publications, framed: _, mut announce, pages: _ }) = self.flush_cut.write(&head).await? else {
                 return Ok(None);
             };
+            announce.chain = self.chain_at_head().await?;
             let mut records: Vec<_> = publications.into_iter().map(Record::Publish).collect();
             records.push(Record::Announce(announce));
             let announced = self.append_group(lease, records).await?;
@@ -132,13 +135,12 @@ impl MultiDatabase {
     async fn park_as(&mut self, lease: Lease) -> Result<Parked> {
         while self.flush_as(lease, Trigger::Park).await?.is_some() {}
         let state = self.state();
-        if !state.transactions.head().live().last_writes().is_empty() {
+        if !crate::head::live(state.transactions.head()).last_writes().is_empty() {
             return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/parking", "Rows remain unflushed at the parked head"));
         }
-        let announce = state.announces.as_ref().map(|(_, newest)| newest.announce.clone())
+        let (announce, root) = state.announces.as_ref().map(|(_, newest)| (newest.announce.clone(), newest.root))
             .ok_or_else(|| Anomaly::new(AnomalyCategory::Busy, "rtdb/parking", "The database has no announced root to park on"))?;
         let through = announce.through;
-        let root = rtdb_index::catalog::announced_root(&announce);
         let at = self.append_group(lease, vec![Record::Announce(announce)]).await?;
         self.trim_to_recovery_roots(lease).await?;
         Ok(Parked { through, root, announce_at: Pos(self.state().coordinates.position(at)?) })
@@ -167,10 +169,19 @@ impl MultiDatabase {
     /// Trims through the previous `Announce`, keeping two recovery roots, unless a hold or a Store watch retains it.
     pub(super) async fn trim_to_recovery_roots(&mut self, lease: Lease) -> Result<()> {
         let Some((Some(previous), newest)) = self.state().announces.clone() else { return Ok(()) };
-        if previous.at < self.state().journal_floor || self.trim_refusal(previous.at)?.is_some() {
+        // A re-announced root (park, key rotation) was written before `previous`; its catalog record stays so an open can name it.
+        let through = if newest.catalog_at < previous.at {
+            match self.announce_at_or_before(newest.catalog_at) {
+                Some(at) => at,
+                None => return Ok(()),
+            }
+        } else {
+            previous.at
+        };
+        if through < self.state().journal_floor || self.trim_refusal(through)?.is_some() {
             return Ok(());
         }
-        let certified = self.stream.certify_announce(previous.at, newest.at, self.state().head).await?;
+        let certified = self.stream.certify_announce(through, newest.at, self.state().head).await?;
         self.require_authority(lease)?;
         self.stream.trim(lease.epoch, certified).await.map_err(|error| self.mutation_failed(error))?;
         self.refresh().await?;
@@ -188,13 +199,46 @@ impl MultiDatabase {
     }
 }
 
-/// The page cache the catalog of one database reads through, sized from its share of node `cache_bytes`.
-pub(crate) fn page_cache(bytes: u64) -> Arc<PageCache> {
-    Arc::new(PageCache::new(bytes))
+impl MultiDatabase {
+    /// The newest retained `Announce` below `lsn`: the furthest a trim may go while keeping `lsn`.
+    fn announce_at_or_before(&self, lsn: Lsn) -> Option<Lsn> {
+        let state = self.state();
+        state.records.iter().enumerate()
+            .take_while(|(offset, _)| state.floor.0 + (*offset as u64) < lsn.0)
+            .filter(|(_, record)| matches!(record, Record::Announce(_)))
+            .map(|(offset, _)| Lsn(state.floor.0 + offset as u64))
+            .last()
+    }
+
+    /// The kernel chain digest through the head: the newest root's `chain`, linked with the stored frame of every record after its `through`.
+    /// That suffix is retained, because a trim never passes the newest root's `through`, and it is bounded by one flush cut.
+    async fn chain_at_head(&self) -> Result<Digest> {
+        let state = self.state();
+        let (mut chain, mut from) = match state.announces.as_ref() {
+            Some((_, newest)) => (newest.announce.chain, state.coordinates.lsn(newest.announce.through.0 + 1)?),
+            None if state.journal_floor == Lsn(1) => (chain_seed(crate::head::incarnation(self.options.database)), Lsn(1)),
+            None => return Err(Anomaly::fault("rtdb/flush-chain", "The journal was trimmed with no announced root")),
+        };
+        let head = state.head;
+        while from <= head {
+            let page = self.stream.read(from).await.map_err(crate::journal::journal_error)?;
+            let start = from;
+            for (lsn, bytes) in page.records.into_iter().take_while(|(lsn, _)| *lsn <= head) {
+                if lsn != from {
+                    return Err(Anomaly::fault("rtdb/flush-chain", "The journal page skips a record of the chain"));
+                }
+                chain = chain_link(chain, stored_frame_digest(&bytes));
+                from = Lsn(lsn.0 + 1);
+            }
+            if from == start {
+                return Err(Anomaly::fault("rtdb/flush-chain", "The journal page holds no record"));
+            }
+        }
+        Ok(chain)
+    }
 }
 
-pub(crate) async fn install_root(
-    root: ObjectRef, store: &Arc<dyn ObjectStore>, cache: &Arc<PageCache>,
-) -> Result<BoundedCatalog> {
-    BoundedCatalog::install(root, store, Arc::clone(cache)).await
+/// The page cache the catalog of one database reads through, sized from its share of node `cache_bytes`.
+pub(crate) fn page_cache(bytes: u64) -> Arc<PageCache> {
+    PageCache::new(usize::try_from(bytes).unwrap_or(usize::MAX))
 }
