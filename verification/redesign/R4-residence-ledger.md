@@ -35,7 +35,7 @@ The grant names one immutable publication.
 Ambiguous writes retain their staging edges until reconciled or fenced.
 An old authentic manifest cannot re-admit a granted publication.
 Retries consume the same grant and settle only on exact removal, terminal replacement or conclusive absence.
-The [Lean comparison](../lean/ResidenceReaderRetention.lean) explains why an unrelated earlier hold supplies no deletion evidence and must not block eligibility.
+The [Lean comparison](../rtdb/RTDB/Reclaim/ReaderRetention.lean) explains why an unrelated earlier hold supplies no deletion evidence and must not block eligibility.
 
 ## Invariants
 

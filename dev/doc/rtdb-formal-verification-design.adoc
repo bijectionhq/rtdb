@@ -789,7 +789,7 @@ Lean proves that either policy excludes every possible dependency at the time of
 It proves that exact tracking admits every deletion permitted by the generation cutoff, and gives an example where it permits more.
 These results concern candidate protocols in one residence.
 For production, identify the authoritative cut and receipt producers, connect storage admission and I/O draining for all query paths, and verify the garbage adapter and physical delete's identity.
-Exact historical admission, recovery dependencies, mixed-version deployments, and forks that share physical files require composition with their respective authorities. link:../../verification/tla/ResidenceReaderRetention.tla[Comparable model] · link:../../verification/lean/ResidenceReaderRetention.lean[General safety and comparison laws]
+Exact historical admission, recovery dependencies, mixed-version deployments, and forks that share physical files require composition with their respective authorities. link:../../verification/tla/ResidenceReaderRetention.tla[Comparable model] · link:../../verification/rtdb/RTDB/Reclaim/ReaderRetention.lean[General safety and comparison laws]
 
 === The catalog cut used at reader admission
 

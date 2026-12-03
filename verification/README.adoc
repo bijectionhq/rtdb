@@ -266,8 +266,8 @@ It also exercises the Azure adapter against a loopback provider and separately m
   A historical symbolic run checked both policies and the stale-inventory control through eight transitions.
 * `tla/ResidenceReaderRetention.tla` compares a generation cutoff and exact dependency holds across independent readers and a reaper.
   Both models separate catalog publication, release certification, a captured sweep and later deletion, and keep closed readers' provider work protected until drain.
-  `lean/ResidenceReaderRetention.lean` proves safety conditional on the retirement certificate and the captured-reader premise.
-  It proves that exact tracking permits every cutoff deletion and exhibits a dependency-independent deletion that only exact tracking permits.
+  The link:rtdb/RTDB/Reclaim/ReaderRetention.lean[reclamation reader laws] prove safety conditional on the retirement certificate and the captured-reader premise.
+  They prove that exact tracking permits every cutoff deletion and exhibit a dependency-independent deletion that only exact tracking permits.
 * `tla/CatalogAdmissionFloor.tla` models independent reader and floor proposals over the same versioned record.
   TLC covers one reader, three cuts and six directory version increments.
   A historical symbolic run checked through eight transitions, including a stale floor write control.
@@ -327,7 +327,7 @@ It also exercises the Azure adapter against a loopback provider and separately m
   Native replays cover recapture, transfer from original repair custody, and local maintenance held across cancellation.
 * `tla/SourceRetirementSettlement.tla` compares exact-version and serialized-path reclamation when work can complete after its submitting task stops.
 * `tla/ExactRetirementRetry.tla` checks settlement with two outstanding requests for one version and up to two replacement versions.
-  `lean/ExactRetirementRetry.lean` proves idempotence and preservation of other versions for arbitrary keys and versions.
+  The link:rtdb/RTDB/Reclaim/Provider.lean[provider removal laws] prove idempotence and preservation of other versions for arbitrary keys and versions.
   A loopback S3 replay checks the version-qualified request, verifies continued listing, and requires an exact negative observation before reporting success.
 * `verus/shared_reference_revision` checks the lineage revision arithmetic and settlement predicates used by the directory implementations.
   The directory contract exercises preparation and disposal admission in memory, over TCP and against a configured DynamoDB Local fixture.
