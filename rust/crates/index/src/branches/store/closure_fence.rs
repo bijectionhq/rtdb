@@ -1,4 +1,4 @@
-use ::store::order::prefix_successor;
+use ::store::{layout::{Place, ROOT_WORLD, stored}, order::prefix_successor, segment::segment};
 use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Result, rtdb_v1::{At, Basis, Layer, MAIN_BRANCH}};
 
 use super::{BranchEffect, BranchIndex, BranchView, KeyRange, Projection, StoreRead, StoreStamp, store_table};
@@ -26,6 +26,7 @@ const RECEIPT: &[u8] = b"owned.receipt";
 const JOURNAL: &[u8] = b"owned.journal";
 const RELATION: &[u8] = b"owned.relation";
 const PATH: &[u8] = b"owned.path";
+const READMISSION: &[u8] = b"owned.readmission";
 const PARTITIONS: &[u8] = &[0, 16];
 const PARTITIONS_END: &[u8] = &[0, 17];
 const STORE: u8 = 32;
@@ -123,9 +124,21 @@ pub(super) fn derives_closure_state(derive: &::store::derive::Derive) -> bool {
 }
 
 fn control_read(range: &KeyRange) -> bool {
-    control_prefix(&range.start, &[EPOCH, EPOCH_SEED, CLOSED, EPOCH_CLOSE_WINDOW, EPOCH_CLOSE_ROUTES, FACT_CLOSED, FACT_CLOSE_POLICY, FACT_CLOSE_ROUTES, QUEUE, CONTRIBUTION, FACT_CONTRIBUTION, MARKER_PUBLICATION, RECEIPT, JOURNAL, RELATION, PATH]).is_some_and(|prefix| {
+    readmission_point(range) || control_prefix(&range.start, &[EPOCH, EPOCH_SEED, CLOSED, EPOCH_CLOSE_WINDOW, EPOCH_CLOSE_ROUTES, FACT_CLOSED, FACT_CLOSE_POLICY, FACT_CLOSE_ROUTES, QUEUE, CONTRIBUTION, FACT_CONTRIBUTION, MARKER_PUBLICATION, RECEIPT, JOURNAL, RELATION, PATH]).is_some_and(|prefix| {
         prefix_successor(prefix).is_some_and(|upper| range.end.as_ref().is_some_and(|end| *end <= upper))
     })
+}
+
+/// Admit the marker point used to distinguish the Original from a readmitted
+/// partition. Its value is control evidence even while derivative bytes are fenced.
+fn readmission_point(range: &KeyRange) -> bool {
+    let Some(prefix) = control_prefix(&range.start, &[READMISSION]) else { return false; };
+    let Some(partition) = prefix[PARTITIONS.len()..].first_chunk::<16>() else { return false; };
+    let expected = stored(Place { partition: *partition, world: ROOT_WORLD }, STORE, &segment(READMISSION));
+    admission::admits_readmission_control(
+        range.start == expected,
+        range.end.as_deref().and_then(|end| end.strip_suffix(&[0])) == Some(expected.as_slice()),
+    )
 }
 
 fn partition_points(range: &KeyRange, namespace: &[u8]) -> Option<KeyRange> {
@@ -157,6 +170,20 @@ fn pending_ranges_cover_every_close_in_the_exact_partition() {
     let ends_before = partition_points(&KeyRange { start: PARTITIONS.to_vec(), end: Some([PARTITIONS, &partition].concat()) }, PENDING).unwrap();
     assert!(!ends_before.contains(&first));
     assert_ne!(first, next);
+}
+
+#[test]
+fn readmission_control_leaves_raw_prefixes_and_branches_fenced() {
+    let root = Place { partition: [3; 16], world: ROOT_WORLD };
+    let marker = stored(root, STORE, &segment(READMISSION));
+    let branch = stored(Place { world: [4; 16], ..root }, STORE, &segment(READMISSION));
+    let mask = stored(root, STORE, &segment(b"owned.readmission-epoch-mask"));
+    let point = |start: Vec<u8>| KeyRange { end: Some([start.as_slice(), &[0]].concat()), start };
+    assert!(!needs_closure_check(&point(marker.clone())));
+    assert!(needs_closure_check(&KeyRange { start: marker.clone(), end: prefix_successor(&marker) }));
+    assert!(needs_closure_check(&point([marker, vec![7]].concat())));
+    assert!(needs_closure_check(&point(branch)));
+    assert!(needs_closure_check(&point(mask)));
 }
 
 fn building() -> Anomaly {

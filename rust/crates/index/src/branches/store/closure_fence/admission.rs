@@ -10,3 +10,8 @@ use vstd::prelude::*;
 pub(super) fn covers_closure_floor(same_original: bool, settled: u64, served: u64) -> bool {
     same_original && 0 < settled && settled <= served
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (canonical_start && canonical_end)))]
+pub(super) fn admits_readmission_control(canonical_start: bool, canonical_end: bool) -> bool {
+    canonical_start && canonical_end
+}

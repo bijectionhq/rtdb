@@ -23,6 +23,13 @@ use vstd::prelude::*;
 
 verus! {
 
+fn readmission_control_requires_both_bounds_of_the_root_point() {
+    let exact = closure_floor::admits_readmission_control(true, true);
+    let wider = closure_floor::admits_readmission_control(true, false);
+    let earlier = closure_floor::admits_readmission_control(false, true);
+    assert(exact && !wider && !earlier);
+}
+
 fn early_survivors_require_the_mounted_writer_and_the_exact_cut() {
     let unchanged = survivor_readiness::confirms_survivor_readiness(true, true, true);
     let successor = survivor_readiness::confirms_survivor_readiness(false, true, true);

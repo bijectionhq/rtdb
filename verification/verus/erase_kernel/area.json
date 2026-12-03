@@ -5,6 +5,8 @@
     "--crate-type=lib"
   ],
   "required_functions": {
+    "proof::closure_floor::admits_readmission_control": "rust/crates/index/src/branches/store/closure_fence/admission.rs",
+    "proof::readmission_control_requires_both_bounds_of_the_root_point": "verification/verus/erase_kernel/proof.rs",
     "proof::survivor_readiness::confirms_predecessor_census": "rust/crates/node/src/serving/custody_release/survivor_readiness/admission.rs",
     "proof::predecessor_census_cannot_omit_an_elected_history_or_substitute_its_enrollment": "verification/verus/erase_kernel/proof.rs",
     "proof::marker_scan_page::admits_partition_native_census": "rust/crates/tx/src/transact/address_close/scan/page.rs",
@@ -81,6 +83,22 @@
     "proof::recovered_census_keeps_the_closing_store_cut_and_the_older_cut_distinct": "verification/verus/erase_kernel/proof.rs"
   },
   "controls": {
+    "allow_a_wider_readmission_range": {
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/branches/store/closure_fence/admission.rs",
+          "find": "    canonical_start && canonical_end\n}",
+          "replace": "    canonical_start\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/branches/store/closure_fence/admission.rs",
+          "function": "admits_readmission_control",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "drop_a_masked_claim_before_retirement": {
       "mutate": [
         {

@@ -71,6 +71,8 @@
 --   Empty or uncertified by-ID pages leave the deciding cursor pending.
 --   The published scanner record does not attest deletion of retained marker bytes or coverage of any unsupported route.
 --   The cursor certifies inventory enumeration only, and the affected partition remains pending derivative work.
+--   The exact Root readmission marker point is control evidence and remains available during that fence.
+--   Prefix, branch and adjacent-key reads still require ordinary derivative readiness.
 --   Row-based operations carry homogeneous floating-point lists as typed Arrow component buffers.
 --   Staged rows ARE read, by the transactions resolving behind them (read-your-writes), and that stays within the discipline only because the reader is the same owner — the term's own coroutine.
 --   Native resolving snapshots reuse the immutable index segment of each staged write until its read-back.
