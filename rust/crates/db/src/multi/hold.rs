@@ -8,19 +8,18 @@
 //!
 //! The sealed writer may call `trim(epoch, T)` only when all of these hold:
 //! - T0: it holds the sealed epoch and a live serving permit (`require_authority`);
-//! - T1: a read-back checkpoint with `through == T` covers the range (`certify_checkpoint`);
+//! - T1: `T` is a read-back `Announce` and a newer read-back `Announce` stays retained (`certify_announce`);
 //! - T2: no active hold has `from <= T` (`Holds::blocks`);
 //! - T3: Store watch history is preserved through `T` (`preserves_store_watch_history`).
 //!
-//! Checkpoints carry the unsettled hold inventory so replay can start after
-//! the original hold records while the protected prefix remains retained.
+//! No trim reaches an active hold's `from`, and a hold's record is at or after its `from`, so replay always reads every active hold's record.
 
 use std::collections::BTreeMap;
 
 use rtdb_format::journal::{Hold, Record};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
 
-use super::{next, store_watch_checkpoint_busy, Lsn, MultiDatabase};
+use super::{next, store_watch_trim_busy, Lsn, MultiDatabase};
 use super::replay_protection::decision::blocks_trim;
 
 /// The holds that replay has seen and no `Unhold` has released.
@@ -72,18 +71,6 @@ impl Holds {
         self.0.retain(|_, hold| hold.from >= floor.0 || hold.until.is_none());
     }
 
-    pub(crate) fn checkpoint(&self) -> Vec<Hold> {
-        self.0.values().copied().collect()
-    }
-
-    pub(crate) fn from_checkpoint(holds: &[Hold], through: Lsn) -> Result<Self> {
-        let mut inventory = Self::default();
-        for &hold in holds {
-            inventory.hold(hold, through.0)?;
-        }
-        Ok(inventory)
-    }
-
     pub(crate) fn ids(&self) -> Vec<[u8; 16]> {
         self.0.keys().copied().collect()
     }
@@ -101,13 +88,14 @@ impl MultiDatabase {
     /// What forbids trimming the journal through `through` under T2 and T3, if anything.
     pub(super) fn trim_refusal(&self, through: Lsn) -> Result<Option<Anomaly>> {
         if !self.preserves_store_watch_history(through)? {
-            return Ok(Some(store_watch_checkpoint_busy()));
+            return Ok(Some(store_watch_trim_busy()));
         }
-        Ok(self
-            .state()
-            .holds
-            .blocks(through.0, self.lower())
-            .then(held))
+        let state = self.state();
+        // Store hold records are not carried by the catalog root, so a live reader keeps its record retained.
+        if state.store_holds.has_live_readers(self.lower()) {
+            return Ok(Some(store_watch_trim_busy()));
+        }
+        Ok(state.holds.blocks(through.0, self.lower()).then(held))
     }
 
     /// Appends a hold on the journal positions from `from`, until `until` or its `Unhold`.

@@ -1,71 +1,54 @@
-use std::{collections::{BTreeMap, BTreeSet}, net::IpAddr, sync::{Arc, Weak}, time::Duration};
+use std::{net::IpAddr, sync::{Arc, Weak}, time::Duration};
 
 use rtdb_crypt::{Generation, Kms, tokens::TokenAuthority};
-use rtdb_format::journal::{Checkpoint, Manifest, ObjectId, ObjectKind, Pin, Record};
-use rtdb_index::branches::{BranchCut, BranchEffect, BranchIndex, store::{KeyRange, StoreWriterHandoff}};
+use rtdb_format::journal::Record;
+use rtdb_index::{
+    catalog::pressure::{Limits, UnannouncedBudget},
+    head::{Cut, HeadState},
+    store::{KeyRange, StoreWriterHandoff},
+};
 use rtdb_lineage::{ApplicationStream, HandoffFence, SignedApplicationCut};
-use rtdb_storage::ranked_admission::RankedAdmissionWriter;
 use rtdb_storage::{IoClass, IoRegion};
 use rtdb_stream_journal::{Epoch, Genesis, Journal, JournalError, Lsn, RetainedPrefix, StreamId};
-use rtdb_store::{
-    ObjectKey, ObjectStore, Reachability, StoredTokenKeys, VerifiedManifest, WriterObjects, read_manifest,
-};
+use rtdb_store::{ObjectStore, StoredTokenKeys};
 use rtdb_tx::transact::{
     Erasure, Receipt, ScopedTransact, Transact, TransactPipeline, TransactState,
     TransactionRecord,
 };
-use rtdb_types::{Anomaly, AnomalyCategory, EntityId, MemoryBudget, MemoryReservation, Result, TableRef, Timestamp, rtdb_v1::{Basis, MAIN_BRANCH}};
+use rtdb_types::{Anomaly, AnomalyCategory, MemoryBudget, Result, Timestamp, kernel::Pos, rtdb_v1::Basis};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::{
     journal::{Entry, Stream, journal_error, journal_head_regressed, next, retained_charge},
     placement::WriterAssignment,
-    replay::{ChangeHistory, CheckpointTrace, Committed, JournalCoordinates, ReplayBase, ReplayError},
+    replay::{Catalogs, Committed, JournalCoordinates, ReplayError},
 };
 
-mod backup;
-mod checkpoint_view;
-mod cold_sql;
 mod ordered_writer;
-mod deferred;
+mod flush;
 mod handoff;
 pub(crate) mod hold;
 mod keeper_clock;
-mod pin;
 mod pipeline;
-mod ranked;
 mod read_fence;
 mod rotation;
 mod replay_protection;
 mod retirement;
-pub(crate) mod sql_checkpoint;
 mod store_floor;
 pub(crate) mod store_hold;
 mod timed_store;
-mod timing;
-pub(crate) mod writer_checkpoint;
-pub use backup::{BackupFileRelocation, BackupObjectReadback, CheckpointRef, HoldRef, InstalledBackup, PortableBackup, PreparedAttachmentReadback, PreparedAttachments, PreparedBackupFiles, PreparedCheckpointCache, PreparedCheckpointOffer, PreparedDelta, PreparedRecoveryBackup, PreparedReplaySource, RecoveryBackup, SalvageEvidence, SalvageSource, SalvagedBackup, VerifiedBackup};
-pub(crate) use backup::PreparedRestore;
+pub use flush::Parked;
+use flush::FlushCut;
 pub use handoff::ReleasedHolding;
 pub use keeper_clock::{KeeperClock, KeeperTime};
-pub use pin::{NativeCheckpointInstallation, NativeDependentCarrier, NativeDependentOriginal, PinnedExport};
 pub use pipeline::WritePipeline;
-pub use ranked::{RankedBuild, RankedFiles, RankedPublication};
 use pipeline::{Append, AttemptError, Planned, receipt_for};
 use rotation::ArmedRotation;
 pub use rotation::RotationReceipt;
 pub use retirement::{DeploymentRetirement, RetirementReadback};
-pub use sql_checkpoint::{SqlRunSource, SqlRunView};
 pub use store_hold::{StoreReadTurn, StoreVersionHold, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest};
 pub use timed_store::{TimedStoreAppend, TimedStoreAuthorizer, TimedStoreCommitment, TimedStoreReceipt};
-
-pub struct SqlCheckpoint {
-    pub cut: BranchCut,
-    pub changed: BTreeMap<TableRef, BTreeSet<EntityId>>,
-    pub source: SqlRunSource,
-    _memory: Arc<MemoryReservation>,
-}
 
 /// Wakes a waiter when its residence applies a new journal position, or when the journal holds an entry the residence has not applied, such as one another writer appended.
 /// It never holds the residence, so the waiter reads afresh after each wake.
@@ -153,24 +136,21 @@ impl ExactQuorumHeadProbe {
 #[derive(Clone)]
 struct VerifiedExactState {
     incarnation: [u8; 16],
-    index: BranchIndex,
+    head: HeadState,
     generation: u64,
     committed_head: u64,
-    has_checkpoint_base: bool,
 }
 
 /// Passive snapshot returned by `ExactQuorumMirror::probe`.
 pub struct ExactMirrorView {
-    pub index: BranchIndex,
+    pub head: HeadState,
     pub generation: u64,
     pub committed_head: u64,
-    pub has_checkpoint_base: bool,
     pub probe: ExactQuorumHeadProbe,
 }
 
-/// Monitor Object mirroring the latest verified in-memory `BranchIndex` for
-/// lock-free `At::Exactly(basis)` and unchanged-head `At::AtLeast(basis)` probes
-/// without contending on `MultiDatabase`.
+/// Monitor Object mirroring the latest verified `HeadState` for lock-free
+/// exact and unchanged-head probes without contending on `MultiDatabase`.
 #[derive(Clone)]
 pub struct ExactQuorumMirror {
     stream: Stream,
@@ -181,14 +161,13 @@ impl ExactQuorumMirror {
     pub fn probe(&self, basis: Basis) -> Option<ExactMirrorView> {
         let guard = self.snapshot.read().unwrap_or_else(|e| e.into_inner());
         let state = guard.as_ref()?;
-        if basis.incarnation() != state.incarnation || basis > state.index.head().basis {
+        if basis.incarnation() != state.incarnation || basis > state.head.cut().basis {
             return None;
         }
         Some(ExactMirrorView {
-            index: state.index.clone(),
+            head: state.head.clone(),
             generation: state.generation,
             committed_head: state.committed_head,
-            has_checkpoint_base: state.has_checkpoint_base,
             probe: ExactQuorumHeadProbe { stream: self.stream.clone() },
         })
     }
@@ -202,6 +181,14 @@ pub struct MultiOptions {
     pub node: IpAddr,
     pub lease_micros: i64,
     pub drift_micros: i64,
+    /// The bounds of this database's holder memory (bounded-holder-cutover §1).
+    pub limits: Limits,
+    /// The oldest a live batch may grow before a flush cut writes it out.
+    pub flush_max_age: Duration,
+    /// This database's share of node `cache_bytes`, for its catalog pages.
+    pub cache_bytes: u64,
+    /// The node budget the flush, the prefetched read sets and the page cache charge.
+    pub memory: Arc<MemoryBudget>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -220,12 +207,8 @@ struct Lease {
 struct JournalBudget {
     byte_limit: Option<u64>,
     retained_bytes: Option<u64>,
-    retained_records: u64,
 }
 
-pub const JOURNAL_CHECKPOINT_RECORDS: u64 = 131_072;
-const JOURNAL_MAX_RECORDS: u64 = 2 * JOURNAL_CHECKPOINT_RECORDS;
-const JOURNAL_RECORD_RESERVE: u64 = 4_096;
 const HISTORICAL_RETRY_MICROS: i64 = 100_000;
 
 #[derive(Clone, Copy)]
@@ -233,7 +216,7 @@ enum JournalAppend {
     Transaction,
     Control,
     Settlement,
-    Checkpoint,
+    Flush,
     EstablishLease,
 }
 
@@ -243,15 +226,14 @@ impl JournalAppend {
             Self::Transaction => total - total / 4,
             Self::Control => total - 3 * reserve,
             Self::Settlement => total - 2 * reserve,
-            Self::Checkpoint => total - reserve,
+            Self::Flush => total - reserve,
             Self::EstablishLease => total,
         }
     }
 }
 
 impl JournalBudget {
-    fn admit(self, records: u64, bytes: u64, append: JournalAppend) -> Result<()> {
-        let record_limit = append.limit(JOURNAL_MAX_RECORDS, JOURNAL_RECORD_RESERVE);
+    fn admit(self, bytes: u64, append: JournalAppend) -> Result<()> {
         let exceeds_bytes = self.byte_limit.is_some_and(|total| {
             let limit = append.limit(total, (total / 16).min(4_096));
             let retained = self.retained_bytes.unwrap_or_else(|| match append {
@@ -260,9 +242,9 @@ impl JournalBudget {
             });
             bytes > limit.saturating_sub(retained)
         });
-        if records > record_limit.saturating_sub(self.retained_records) || exceeds_bytes {
-            return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/journal-checkpoint-pressure",
-                "The retained journal needs a checkpoint before accepting another append"));
+        if exceeds_bytes {
+            return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/journal-flush-pressure",
+                "The retained journal needs a flush cut before accepting another append"));
         }
         Ok(())
     }
@@ -270,22 +252,14 @@ impl JournalBudget {
 
 struct Writer {
     lease: Lease,
-    restore_operation: Option<Uuid>,
     pipeline: TransactPipeline,
     acknowledged: Lsn,
     recovering: bool,
-    checkpoint_pressure: bool,
-    replay_bookmark: Option<Lsn>,
+    flush_pressure: bool,
     rotation: Option<ArmedRotation>,
-    objects: WriterObjects,
-    uploaded: BTreeSet<ObjectId>,
-    reclaimed_store_history_through: Option<Lsn>,
-    retired_store_checkpoints: BTreeSet<ObjectId>,
 }
 
 /// One serialized database residence. The owner drives ticks and serving calls.
-#[cfg(feature = "dst")]
-pub use deferred::CheckpointTrimGate;
 
 pub struct MultiDatabase {
     options: MultiOptions,
@@ -296,13 +270,12 @@ pub struct MultiDatabase {
     token_keys: Arc<StoredTokenKeys>,
     tokens: TokenAuthority,
     row_custody: bool,
-    ranked_admission: Option<Arc<dyn RankedAdmissionWriter>>,
-    sql_checkpoint_memory: Option<Arc<MemoryBudget>>,
-    #[cfg(feature = "dst")]
-    checkpoint_effects: Option<rtdb_stream_journal::testing::dst::Io>,
-    #[cfg(feature = "dst")]
-    checkpoint_trim_gate: Option<CheckpointTrimGate>,
-    cold_sql: Option<cold_sql::ColdWriter>,
+    catalogs: Catalogs,
+    flush_cut: FlushCut,
+    /// The unannounced bytes admitted and not yet absorbed into a flush (§2.1).
+    unannounced: Arc<UnannouncedBudget>,
+    /// Set while `park` runs: admission refuses new batches.
+    parking: bool,
     committed: Option<Committed>,
     exact_mirror: Arc<std::sync::RwLock<Option<VerifiedExactState>>>,
     historical_retry_at: Option<i64>,
@@ -344,6 +317,10 @@ impl MultiDatabase {
             Arc::clone(&store), format!("~rtdb-v1/{}", options.database.simple()), options.database, 1,
         ));
         let tokens = TokenAuthority::new(options.database, Arc::clone(&kms), token_keys.clone());
+        let catalogs = Catalogs { store: Arc::clone(&store), cache: flush::page_cache(options.cache_bytes) };
+        let policy = FlushCut::default_policy(&options.limits, options.flush_max_age);
+        let flush_cut = FlushCut::new(policy, Arc::clone(&store), Arc::clone(&options.memory));
+        let unannounced = Arc::new(UnannouncedBudget::new(options.limits, Arc::clone(&options.memory)));
         Ok(Self {
             stream: Stream::new(options.database, options.stream, journal, kms),
             options,
@@ -353,7 +330,10 @@ impl MultiDatabase {
             token_keys,
             tokens,
             row_custody: false,
-            ranked_admission: None,
+            catalogs,
+            flush_cut,
+            unannounced,
+            parking: false,
             committed: None,
             exact_mirror: Arc::new(std::sync::RwLock::new(None)),
             historical_retry_at: None,
@@ -366,12 +346,6 @@ impl MultiDatabase {
             handoff_fence: None,
             startup_only: false,
             assigned_follower: Weak::new(),
-            sql_checkpoint_memory: None,
-            #[cfg(feature = "dst")]
-            checkpoint_effects: None,
-            #[cfg(feature = "dst")]
-            checkpoint_trim_gate: None,
-            cold_sql: None,
             store_reads: store_hold::StoreReads::default(),
             regressed: None,
         })
@@ -396,16 +370,14 @@ impl MultiDatabase {
         self.stream.check_commissioning(head).await
     }
 
+    /// Replays through `through` and reports the retained journal bytes the residence now funds.
     pub async fn verify_replay_through(&mut self, through: Lsn) -> Result<Option<u64>> {
-        let previous = self.committed.as_ref().map_or(Lsn(0), |state| state.head);
         self.catch_up(through).await?;
         self.require_active()?;
-        let state = self.state();
-        let base = previous.max(Lsn(state.floor.0.saturating_sub(1)));
-        Ok(state.replay_charge_after(base).map(|(_, bytes)| bytes))
+        Ok(self.state().retained_bytes())
     }
 
-    /// Bounds the retained journal funded by this residence before loading its checkpoint or replaying its suffix.
+    /// Bounds the retained journal funded by this residence before installing its catalog root or replaying its suffix.
     pub async fn with_residence_journal_limit(mut self, bytes: u64) -> Result<Self> {
         let limit = self.stream.stream_quota_bytes.map_or(bytes, |quota| quota.min(bytes));
         let prefix = match self.stream.retained_prefix().await {
@@ -479,17 +451,6 @@ impl MultiDatabase {
         self
     }
 
-    pub fn with_prepared_checkpoints(mut self, checkpoints: Option<Arc<PreparedCheckpointCache>>) -> Self {
-        self.stream.prepared_checkpoints = checkpoints;
-        self
-    }
-
-    /// Enables catalog-only replay for an unpublished restore.
-    pub fn with_staged_prepared_restore(mut self) -> Self {
-        self.stream.staging_prepared_restore = true;
-        self
-    }
-
     pub fn with_handoff_fence(mut self, fence: HandoffFence, startup_only: bool) -> Self {
         self.handoff_fence = Some(fence);
         self.startup_only = startup_only;
@@ -501,9 +462,6 @@ impl MultiDatabase {
     }
 
     pub fn role(&self) -> Role {
-        if let Some(cold) = self.cold_sql.as_ref().filter(|cold| self.before(cold.lease.until)) {
-            return Role::Writer(cold.lease.epoch);
-        }
         self.writer
             .as_ref()
             .filter(|writer| !writer.recovering && self.before(writer.lease.until))
@@ -512,9 +470,6 @@ impl MultiDatabase {
 
     pub async fn tick(&mut self, assignment: &dyn WriterAssignment) -> Result<Role> {
         Box::pin(async move {
-        if self.stream.staging_prepared_restore && self.stream.activation_scope.is_some() {
-            return Ok(Role::Follower);
-        }
         if self.assigned_follower.strong_count() != 0 {
             if let Err(error) = self.refresh().await {
                 self.inspect_historical_follower(error).await?;
@@ -525,10 +480,8 @@ impl MultiDatabase {
             return self.tick_ordered_writer(assignment).await;
         }
         let selected = assignment.preferred(self.options.database) == Some(self.options.node);
-        if !self.startup_only && self.handoff_fence.is_none()
-            && let Some(role) = self.try_activate_cold_sql(selected, assignment.is_known()).await? { return Ok(role); }
         self.recover_writer().await?;
-        if let Err(error) = self.refresh_projection().await {
+        if let Err(error) = self.refresh().await {
             if selected
                 && error.code == "rtdb/journal-unavailable"
                 && self.committed.is_some()
@@ -552,6 +505,7 @@ impl MultiDatabase {
             let lease = writer.lease;
             self.refuse_pending(lease).await?;
             self.finish_pending_erasure().await?;
+            self.flush_as(lease, flush::Trigger::Policy).await?;
             if !selected && assignment.is_known() {
                 self.append_writer_release(lease).await?;
                 self.withdraw_writer();
@@ -596,7 +550,7 @@ impl MultiDatabase {
         }
         let previous = self.committed.take();
         let replayed = IoRegion::in_class(IoClass::Replay,
-            Committed::read_historical(&self.stream, self.store.as_ref(), &cut, previous)).await
+            Committed::read_historical(&self.stream, &self.catalogs, &cut, previous)).await
             .map_err(|error| self.keep_replayed(error))?;
         self.install_committed(replayed);
         // A selected follower still needs a fresh quorum before it can
@@ -612,9 +566,9 @@ impl MultiDatabase {
         if let Some(state) = previous.as_ref().filter(|state| state.head > published.head) {
             return Err(self.fail_regressed(journal_head_regressed(published.head, state.head)));
         }
-        let previous = previous.filter(|state| !protected || !state.projected);
+        let previous = previous.filter(|_| !protected);
         let replayed = IoRegion::in_class(IoClass::Replay,
-            Committed::read_published(&self.stream, self.store.as_ref(), published, previous)).await
+            Committed::read_published(&self.stream, &self.catalogs, published, previous)).await
             .map_err(|error| match error {
                 ReplayError::Failed { error, .. } if protected => error,
                 error => self.keep_replayed(error),
@@ -635,19 +589,13 @@ impl MultiDatabase {
             if replayed.floor != replayed.journal_floor {
                 return Err(journal_error(JournalError::Unavailable));
             }
-            let base = replayed.base.as_ref().filter(|base| {
-                base.checkpoint.through.checked_add(1) == Some(replayed.journal_floor.0)
-            });
             let observed = replay_protection::decision::RetainedCut {
                 head: replayed.head.0,
                 floor: replayed.journal_floor.0,
-                checkpoint: base.map(|base| base.announced.0),
+                checkpoint: replayed.root.as_ref().map(|root| root.at.0),
             };
             if !replay_protection::decision::admits_publication(admission, observed) {
                 return Err(journal_error(JournalError::Unavailable));
-            }
-            if let Some(base) = base {
-                replay_protection::checkpoint(self.store.as_ref(), self.stream.kms.as_ref(), &base.checkpoint).await?;
             }
         }
         Ok(())
@@ -655,7 +603,6 @@ impl MultiDatabase {
 
     async fn promote(&mut self) -> Result<()> {
         Box::pin(async move {
-        if self.has_staged_custody_hold() { return Ok(()); }
         let ((attempt, end), handed_off) = if let Some(claimed) = self.claim_handoff_fence().await? {
             (claimed, true)
         } else {
@@ -675,7 +622,6 @@ impl MultiDatabase {
                 };
                 self.replay_published(published).await?;
                 if self.state().retired.is_some()
-                    || self.has_staged_custody_hold()
                     || self.state().lease.is_some_and(|(_, until)| until >= sampled_after)
                 {
                     return Ok(());
@@ -686,18 +632,12 @@ impl MultiDatabase {
             (sealed, false)
         };
         self.catch_up(end).await?;
-        if self.state().projected && self.state().retained_bytes().is_none() {
-            self.refresh_with_projection(false).await?;
-        }
-        if self.has_staged_custody_hold() || (!handed_off && !self.observed_lapse()) || !self.before(attempt.until) {
+        if (!handed_off && !self.observed_lapse()) || !self.before(attempt.until) {
             return Ok(());
         }
         self.candidate = None;
         self.last_allocated = attempt.epoch;
         self.refuse_pending(attempt).await?;
-        self.state()
-            .reachability(&self.stream, self.store.as_ref(), attempt.epoch)
-            .await?;
         if self.before(attempt.until) {
             self.open_writer(attempt)?;
             if let Err(error) = self.finish_pending_erasure().await {
@@ -715,13 +655,6 @@ impl MultiDatabase {
             {
                 self.withdraw_writer();
                 return Err(error);
-            }
-            if rtdb_types::dst_trace::enabled() {
-                let state = self.state();
-                if let Some(base) = &state.base && let Some(store_position) = state.checkpoint_store_position(base) {
-                    state.replay_trace.observe(&self.stream, base, attempt.epoch, state.journal_floor, end,
-                        store_position, "full_replay");
-                }
             }
         }
         Ok(())
@@ -779,46 +712,12 @@ impl MultiDatabase {
     fn open_writer(&mut self, lease: Lease) -> Result<()> {
         self.writer = Some(Writer {
             lease,
-            restore_operation: None,
             pipeline: self.new_pipeline()?,
             acknowledged: self.state().head,
             recovering: false,
-            checkpoint_pressure: false,
-            replay_bookmark: None,
+            flush_pressure: false,
             rotation: None,
-            objects: WriterObjects::new(self.options.database, lease.epoch.0),
-            uploaded: BTreeSet::new(),
-            reclaimed_store_history_through: None,
-            retired_store_checkpoints: BTreeSet::new(),
         });
-        Ok(())
-    }
-
-    /// Seals a commissioned candidate for a single restore under the selected operation.
-    pub async fn begin_staged_restore(&mut self, operation: Uuid) -> Result<()> {
-        if self.stream.ordered_writer_grants || operation.is_nil() || !self.stream.staging_prepared_restore
-            || self.stream.activation_scope.is_none() || self.stream.serving_authority.is_some()
-        {
-            return Err(no_writer());
-        }
-        let journal = self.stream.history.as_ref().ok_or_else(no_writer)?;
-        let stream = self.stream.id;
-        let view = journal.retained_prefix(stream).await.map_err(journal_error)?;
-        if view.head != Lsn(1) || view.floor != Lsn(1) {
-            return Err(no_writer());
-        }
-        self.confirm_clock().await?;
-        let current = journal.verified_writer_epoch(stream).await.map_err(journal_error)?;
-        let epoch = Epoch(next(Lsn(current.0))?.0);
-        if self.stream.seal(epoch).await.map_err(journal_error)? != Lsn(1) {
-            return Err(no_writer());
-        }
-        self.refresh_with_projection(false).await?;
-        if self.state().head != Lsn(1) || self.state().records.as_slice() != [Record::Commissioned] {
-            return Err(no_writer());
-        }
-        self.open_writer(Lease { epoch, until: self.lease_end() })?;
-        self.writer.as_mut().expect("opened staged writer").restore_operation = Some(operation);
         Ok(())
     }
 
@@ -869,12 +768,6 @@ impl MultiDatabase {
         let current = self.authority()?;
         self.confirm_clock_to_renew().await?;
         let until = self.lease_end();
-        if self.writer.as_ref().is_some_and(|writer| writer.restore_operation.is_some()) {
-            let head = self.stream.confirm_writer_head(current.epoch).await.map_err(journal_error)?;
-            if head != Lsn(1) { return Err(no_writer()); }
-            self.writer.as_mut().ok_or_else(no_writer)?.lease.until = until;
-            return Ok(());
-        }
         if until > current.until {
             let started = std::time::Instant::now();
             let head = self.state().head;
@@ -933,9 +826,6 @@ impl MultiDatabase {
         self.require_active()?;
         if request.uses_erasure() {
             self.finish_pending_erasure().await?;
-            if self.rotation_destroyed() && self.check_erase_storage(self.authority()?).await.is_ok() {
-                self.checkpoint(Vec::new()).await?;
-            }
         }
         let claims = self
             .tokens
@@ -1041,20 +931,45 @@ impl MultiDatabase {
         }
     }
 
-    pub async fn fresh_index(&mut self) -> Result<&BranchIndex> {
-        self.refresh_projection().await?;
-        self.require_active()?;
-        Ok(self.durable_transactions().index())
+    /// The applied head: the live index over the current catalog, and the fold metadata.
+    /// A cheap clone, read without refreshing; call `head_at` or `watch_applied` for freshness.
+    pub fn head(&self) -> HeadState {
+        match &self.committed {
+            Some(_) => self.durable_transactions().head().clone(),
+            None => HeadState::empty(self.incarnation()),
+        }
     }
 
-    pub async fn fresh_view(&mut self) -> Result<(BranchIndex, u64)> {
-        self.refresh_projection().await?;
+    /// The head as of `at` (§2.8): the current catalog under the system-time cap of `at`, after replaying at least to its basis.
+    pub async fn head_at(&mut self, at: Cut) -> Result<HeadState> {
+        if at.basis.incarnation() != self.incarnation() {
+            return Err(Anomaly::incorrect("rtdb/foreign-basis", "The basis belongs to another database incarnation"));
+        }
+        self.refresh().await?;
         self.require_active()?;
-        let state = self.state();
-        Ok((
-            self.durable_transactions().index().clone(),
-            state.generation,
-        ))
+        let head = self.durable_transactions().head();
+        if at.basis > head.cut().basis {
+            return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/change-basis-ahead",
+                "The requested basis has not applied"));
+        }
+        Ok(HeadState {
+            snapshot: head.snapshot.with_system_time_cap(at.system_time),
+            catalog: Arc::clone(&head.catalog),
+            meta: Arc::clone(&head.meta),
+        })
+    }
+
+    /// Wake, and every open: the newest `Announce` at or below the head, `BoundedCatalog::install` of its root, then replay from `through + 1` (§2.9).
+    /// Returns the `through` of the installed root, or zero when the journal has never announced one.
+    pub async fn open_from_root(&mut self) -> Result<Pos> {
+        if self.writer.is_some() {
+            return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/open-writer",
+                "An active writer reopens only through a fresh residence"));
+        }
+        self.committed = None;
+        self.clear_exact_mirror();
+        self.refresh().await?;
+        Ok(self.state().root.as_ref().map_or(Pos(0), |root| root.announce.through))
     }
 
     /// Returns a lock-free mirror of the latest verified in-memory state for
@@ -1071,23 +986,22 @@ impl MultiDatabase {
     }
 
     fn publish_exact_mirror(&self) {
-        let next = if self.cold_sql.is_some() || !self.stream.ordered_writer_grants {
+        let next = if !self.stream.ordered_writer_grants {
             None
         } else {
             self.committed.as_ref().and_then(|state| {
-                if state.retired.is_some() || state.projected {
+                if state.retired.is_some() {
                     return None;
                 }
-                let index = self.durable_transactions().index();
-                if index.has_custody_groups() || index.last_erased().is_some() {
+                let head = self.durable_transactions().head();
+                if head.meta.has_custody_groups() || head.meta.last_erased().is_some() {
                     return None;
                 }
                 Some(VerifiedExactState {
                     incarnation: self.incarnation(),
-                    index: index.clone(),
+                    head: head.clone(),
                     generation: state.generation,
                     committed_head: state.head.0,
-                    has_checkpoint_base: state.base.is_some(),
                 })
             })
         };
@@ -1098,74 +1012,42 @@ impl MultiDatabase {
     /// lock-free quorum head probe, so exact historical cuts do not need to replay
     /// newer writes past `basis` while still verifying live journal quorum.
     pub fn exact_quorum_probe(&self, basis: Basis) -> Option<ExactMirrorView> {
-        if self.cold_sql.is_some() || !self.stream.ordered_writer_grants {
+        if !self.stream.ordered_writer_grants {
             return None;
         }
         let state = self.committed.as_ref()?;
-        if state.retired.is_some() || state.projected {
+        if state.retired.is_some() {
             return None;
         }
-        let index = self.durable_transactions().index();
-        if index.has_custody_groups() || index.last_erased().is_some() {
+        let head = self.durable_transactions().head();
+        if head.meta.has_custody_groups() || head.meta.last_erased().is_some() {
             return None;
         }
-        if basis.incarnation() != self.incarnation() || basis > index.head().basis {
+        if basis.incarnation() != self.incarnation() || basis > head.cut().basis {
             return None;
         }
         Some(ExactMirrorView {
-            index: index.clone(),
+            head: head.clone(),
             generation: state.generation,
             committed_head: state.head.0,
-            has_checkpoint_base: state.base.is_some(),
             probe: ExactQuorumHeadProbe { stream: self.stream.clone() },
         })
-    }
-
-    pub fn sql_checkpoint(&self, memory: &Arc<MemoryBudget>) -> Result<Option<SqlCheckpoint>> {
-        let Some(state) = &self.committed else { return Ok(None) };
-        let Some(base) = &state.base else { return Ok(None) };
-        if base.checkpoint.key_generation != state.generation { return Ok(None); }
-        let source = SqlRunSource::new(self.stream.database, base.checkpoint.clone(), Arc::clone(&self.store), Arc::clone(&self.stream.kms));
-        let index = self.durable_transactions().index();
-        let floor = Basis::new(self.incarnation(), state.coordinates.position(state.floor)?);
-        let Some(cut) = index.before(floor)? else { return Ok(None) };
-        if !index.can_overlay_sql_checkpoint(cut.basis) { return Ok(None); }
-        let (groups, _) = state.retained_effects();
-        let suffix = groups.partition_point(|group| group.cut.basis <= cut.basis);
-        let writes = groups[suffix..].iter().flat_map(|group| &group.effects).filter_map(|effect| match effect {
-            BranchEffect::Write { branch, table, event } if branch == MAIN_BRANCH => Some((table, &event.id)),
-            _ => None,
-        });
-        let bytes = writes.clone().fold(0usize, |bytes, (table, id)| {
-            let id_bytes = match id {
-                EntityId::Binary(value) => value.len(),
-                EntityId::String(value) => value.len(),
-                EntityId::Keyword(value) => value.as_str().len(),
-                EntityId::Integer(_) | EntityId::Uuid(_) => 0,
-            };
-            bytes.saturating_add(256 + table.schema.len() + table.table.len()).saturating_add(id_bytes)
-        });
-        let Some(reservation) = memory.try_reserve(bytes) else { return Ok(None) };
-        let mut changed: BTreeMap<TableRef, BTreeSet<EntityId>> = BTreeMap::new();
-        for (table, id) in writes {
-            changed.entry(table.clone()).or_default().insert(id.clone());
-        }
-        Ok(Some(SqlCheckpoint { cut, changed, source, _memory: reservation }))
     }
 
     pub async fn assign_follower(&mut self, owner: &Arc<()>) -> Result<()> {
         if self.writer.is_some() || self.candidate.is_some() || self.assigned_follower.strong_count() != 0 {
             return Err(follower_unavailable());
         }
-        self.refresh_projection().await?;
+        self.refresh().await?;
         self.require_active()?;
         self.assigned_follower = Arc::downgrade(owner);
         Ok(())
     }
 
-    pub fn follower_view(&self, owner: &Arc<()>) -> Result<(BranchIndex, u64)> {
+    /// The assigned follower's applied head and key generation.
+    pub fn follower_head(&self, owner: &Arc<()>) -> Result<(HeadState, u64)> {
         let state = self.follower_state(owner)?;
-        Ok((state.transactions.index().clone(), state.generation))
+        Ok((state.transactions.head().clone(), state.generation))
     }
 
     pub async fn check_follower_store_basis(&self, owner: &Arc<()>, basis: Basis, ranges: &[KeyRange]) -> Result<()> {
@@ -1202,40 +1084,8 @@ impl MultiDatabase {
         if !state.lease.is_some_and(|(epoch, until)| epoch == state.epoch && self.before(until)) {
             return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/follower-progress-unavailable", "The committed journal has no current writer lease"));
         }
-        let index = state.transactions.index();
-        let cut = index.head();
-        Ok((cut.basis, index.applied_position(cut)?))
-    }
-
-    pub async fn fresh_history(&mut self) -> Result<ChangeHistory<'_>> {
-        self.fresh_history_since(None).await
-    }
-
-    /// Retained change groups after the supplied cursor, or the complete retained suffix.
-    pub async fn fresh_history_since(&mut self, after: Option<Basis>) -> Result<ChangeHistory<'_>> {
-        self.refresh_with_projection(after.is_some()).await?;
-        self.require_active()?;
-        let mut coverage = self.state().change_history_coverage()?;
-        if let Some(after) = after && after.incarnation() == self.incarnation()
-            && coverage.needs_replay(after.position())
-        {
-            self.refresh_with_projection(false).await?;
-            self.require_active()?;
-            coverage = self.state().change_history_coverage()?;
-        }
-        let state = self.state();
-        let index = self.durable_transactions().index();
-        let after_floor = coverage.after_floor().max(index.store_history_floor());
-        let (groups, store_touches) = state.retained_effects();
-        Ok(ChangeHistory {
-            index,
-            after_floor,
-            through: state.coordinates.position(state.head)?,
-            generation: state.generation,
-            groups,
-            store_touches,
-            now: (self.clock)(),
-        })
+        let cut = state.transactions.head().cut();
+        Ok((cut.basis, state.coordinates.position(state.head)?))
     }
 
     pub async fn check_generation(&self, generation: u64) -> Result<()> {
@@ -1250,7 +1100,7 @@ impl MultiDatabase {
     }
 
     pub fn generation(&self) -> Option<u64> {
-        self.committed.as_ref().map(|state| state.generation).or_else(|| self.cold_sql.as_ref().map(cold_sql::ColdWriter::generation))
+        self.committed.as_ref().map(|state| state.generation)
     }
 
     /// Watches the journal position this residence has applied, and the journal past it.
@@ -1271,7 +1121,7 @@ impl MultiDatabase {
         let mut consider = |at: i64| {
             earliest = Some(earliest.map_or(at, |previous| previous.min(at)));
         };
-        if let Some(lease) = self.writer.as_ref().map(|writer| writer.lease).or_else(|| self.cold_sql.as_ref().map(|cold| cold.lease)) {
+        if let Some(lease) = self.writer.as_ref().map(|writer| writer.lease) {
             let renew_at = lease.until
                 .saturating_sub(self.options.drift_micros)
                 .saturating_sub(self.options.lease_micros / 2);
@@ -1300,87 +1150,17 @@ impl MultiDatabase {
         earliest.map(|at| Duration::from_micros(at.saturating_sub(now).max(0) as u64))
     }
 
-    /// The next checkpoint wake position for the active writer.
-    pub fn next_checkpoint_lsn(&self, limit: u64) -> Option<u64> {
-        if let Some(cold) = &self.cold_sql {
-            return Some(if cold.checkpoint_due(limit, self.stream.stream_quota_bytes) { cold.acknowledged().0 }
-                else { cold.floor().0.saturating_add(limit).saturating_sub(1) });
-        }
-        self.authority().ok()?;
-        let state = self.committed.as_ref()?;
-        if !self.checkpoint_due(limit) {
-            return Some(state.journal_floor.0.saturating_add(limit).saturating_sub(1));
-        }
-        if self.checkpoint_settled() && (self.capture_due(limit) || state.latest_checkpoint.as_ref()
-            .is_some_and(|base| base.checkpoint.through >= state.journal_floor.0
-                && self.trim_refusal(Lsn(base.checkpoint.through)).is_ok_and(|refusal| refusal.is_none())))
-        {
-            return Some(state.head.0);
-        }
-        next(state.head).ok().map(|head| head.0)
-    }
-
-    /// A parked residence can skip a maintenance wake when its next replay is bounded.
-    pub async fn released_journal_within_checkpoint_bounds(&self, limit: u64) -> bool {
-        let Some(state) = self.committed.as_ref() else { return false; };
-        if state.released != Some(state.epoch) { return false; }
-        let fits = |records, bytes: Option<u64>| records < limit && self.stream.stream_quota_bytes.is_none_or(|quota| {
-            bytes.is_some_and(|bytes| bytes < quota.div_ceil(2))
-        });
-        if fits(state.retained_records(), state.retained_bytes()) {
-            return true;
-        }
-        let Ok(Some(prefix)) = self.stream.retained_prefix().await else { return false; };
-        let Some(mark) = prefix.replay else { return false; };
-        if prefix.head != state.head || prefix.floor != state.journal_floor
-            || !state.checkpoint_at(mark.at).is_ok_and(|base| {
-                base.checkpoint.through == mark.through.0
-                    && base.checkpoint.key_generation == state.generation
-                    && !base.checkpoint.restore
-            })
-            || !self.trim_refusal(mark.through).is_ok_and(|refusal| refusal.is_some())
-        {
-            return false;
-        }
-        state.replay_charge_after(mark.through).is_some_and(|(records, bytes)| fits(records, Some(bytes)))
-    }
-
-    fn checkpoint_due(&self, limit: u64) -> bool {
-        let state = self.state();
-        state.retained_records() >= limit
-            || self.writer.as_ref().is_some_and(|writer| writer.checkpoint_pressure)
-            || self.stream.stream_quota_bytes.zip(state.retained_bytes())
-                .is_some_and(|(quota, bytes)| bytes >= quota.div_ceil(2))
-    }
-
-    fn capture_due(&self, limit: u64) -> bool {
-        let state = self.state();
-        self.checkpoint_due(limit) && state.latest_checkpoint.as_ref()
-            .filter(|base| base.checkpoint.key_generation == state.generation
-                && base.checkpoint.through >= state.journal_floor.0)
-            .is_none_or(|base| state.head.0.saturating_sub(base.checkpoint.through) >= limit.max(2)
-                || self.stream.stream_quota_bytes.is_some_and(|quota| state.checkpoint_suffix_bytes >= quota.div_ceil(2)))
-    }
-
-    fn checkpoint_settled(&self) -> bool {
-        let state = self.state();
-        state.transactions.pending_erasure().is_none()
-            && state.transactions.recover_pending().is_none()
-            && self.require_destroyed_generation().is_ok()
-    }
-
     fn journal_budget(&self) -> JournalBudget {
         let state = self.state();
         JournalBudget {
             byte_limit: self.stream.stream_quota_bytes,
             retained_bytes: state.retained_bytes(),
-            retained_records: state.retained_records(),
         }
     }
 
-    fn note_checkpoint_pressure(&mut self) {
+    fn note_flush_pressure(&mut self) {
         if let Some(writer) = &mut self.writer
-            && !std::mem::replace(&mut writer.checkpoint_pressure, true)
+            && !std::mem::replace(&mut writer.flush_pressure, true)
         {
             self.applied.send_modify(|_| {});
         }
@@ -1400,417 +1180,10 @@ impl MultiDatabase {
     }
 
     pub fn retained_floor(&self) -> Option<Lsn> {
-        self.committed.as_ref().map(|state| if state.projected { state.journal_floor } else { state.floor })
-            .or_else(|| self.cold_sql.as_ref().map(cold_sql::ColdWriter::floor))
-    }
-
-    pub async fn write_file(&mut self, data: &[u8]) -> Result<ObjectId> {
-        self.refresh().await?;
-        let lease = self.authority()?;
-        self.require_armed_rotation()?;
-        let generation = self.state().generation;
-        let writer = self.writer.as_mut().ok_or_else(no_writer)?;
-        let file = writer
-            .objects
-            .file(self.stream.kms.as_ref(), generation, data)
-            .await?;
-        file.put(self.store.as_ref()).await?;
-        self.require_authority(lease)?;
-        self.writer
-            .as_mut()
-            .ok_or_else(no_writer)?
-            .uploaded
-            .insert(file.id());
-        Ok(file.id())
-    }
-
-    /// Checkpoints when the retained suffix reaches the count or byte threshold.
-    /// Returns the checkpoint whose cut was trimmed, if any.
-    pub async fn checkpoint_retained_suffix(&mut self, limit: u64) -> Result<Option<ObjectId>> {
-        if let Some(manifest) = self.retry_checkpoint_trim(limit).await? {
-            return Ok(Some(manifest));
-        }
-        let Some(capture) = self.capture_checkpoint(limit).await? else { return Ok(None) };
-        let prepared = self.checkpoint_builder().build(capture).await?;
-        self.announce_checkpoint(prepared).await.map(deferred::Announcement::manifest)
-    }
-
-    async fn retry_checkpoint_trim(&mut self, limit: u64) -> Result<Option<ObjectId>> {
-        self.hydrate_cold_checkpoint_if_due(limit).await?;
-        if self.authority().is_err() || !self.checkpoint_due(limit)
-            || !self.state().records.iter().any(|record| {
-                matches!(record, Record::Checkpoint(cut) if !cut.restore && cut.through >= self.state().journal_floor.0)
-            })
-        {
-            return Ok(None);
-        }
-        self.refresh().await?;
-        let Ok(lease) = self.authority() else { return Ok(None) };
-        let state = self.state();
-        if !self.checkpoint_due(limit) || !self.checkpoint_settled() {
-            return Ok(None);
-        }
-        let mut selected = None;
-        for (offset, record) in state.records.iter().enumerate() {
-            let Record::Checkpoint(cut) = record else { continue };
-            if cut.restore || cut.key_generation != state.generation || cut.through < state.journal_floor.0
-                || selected.is_some_and(|(_, through, _): (_, Lsn, _)| through.0 >= cut.through)
-                || self.trim_refusal(Lsn(cut.through))?.is_some()
-            {
-                continue;
-            }
-            selected = Some((Lsn(state.floor.0 + offset as u64), Lsn(cut.through), cut.manifest));
-        }
-        let Some((announced, through, manifest)) = selected else {
-            if let Some(base) = state.latest_checkpoint.clone().filter(|base| {
-                base.checkpoint.through >= state.journal_floor.0 && base.checkpoint.key_generation == state.generation
-            }) {
-                self.index_replay_checkpoint(lease, &base).await?;
-            }
-            return Ok(None);
-        };
-        let base = state.checkpoint_at(announced)?;
-        Committed::verify_checkpoint_base(&self.stream, self.store.as_ref(), &base).await?;
-        let retired = if state.store_purge_floor != 0 {
-            state.checkpoint_manifests_through(through)
-        } else {
-            BTreeSet::new()
-        };
-        self.trim_committed_checkpoint(lease, announced, through).await?;
-        if self.state().checkpointed_store_history_floor >= self.state().store_purge_floor
-            && let Some(writer) = self.writer.as_mut()
-        {
-            writer.retired_store_checkpoints.extend(retired);
-        }
-        Ok(Some(manifest))
-    }
-
-    pub async fn checkpoint(&mut self, files: Vec<ObjectId>) -> Result<ObjectId> {
-        Box::pin(async move {
-        let mut timing = timing::Phases::start();
-        self.refresh_with_projection(false).await?;
-        timing.mark("refresh");
-        let lease = self.authority()?;
-        if self.state().transactions.pending_erasure().is_some() {
-            return Err(erasure_pending());
-        }
-        self.require_destroyed_generation()?;
-        if let Some(refusal) = self.trim_refusal(self.state().head)? {
-            return Err(refusal);
-        }
-        let closure = self.reachability(lease).await?;
-        timing.mark("reachability");
-        let mut files = files;
-        let portable_files = backup::portable_attachment_files(&self.stream, self.store.as_ref(), self.state().coordinates.origin).await?;
-        for id in portable_files {
-            if !files.contains(&id) {
-                files.push(id);
-            }
-        }
-        self.validate_files(&closure, &files)?;
-        let store_history_floor = self.durable_transactions().index().store_history_floor();
-        let manifest = Manifest {
-            sql: None,
-            recovery_base: None,
-            files,
-            pins: closure.pins().cloned().collect(),
-            store_holds: self.state().store_holds.checkpoint(),
-            journal_holds: self.state().holds.checkpoint(),
-            payload: Committed::checkpoint_payload_in(
-                self.durable_transactions(),
-                lease.until,
-                false,
-                self.state().coordinates,
-                self.state().store_purge_floor,
-            )?,
-        };
-        timing.mark("payload");
-        let through = self.state().head;
-        let generation = self.state().generation;
-        let writer = self.writer.as_mut().ok_or_else(no_writer)?;
-        let image = writer
-            .objects
-            .manifest(self.stream.kms.as_ref(), generation, &manifest)
-            .await?;
-        timing.mark("seal");
-        image.put(self.store.as_ref()).await?;
-        self.stream.manifests.insert(image.manifest_summary(&manifest, Generation { database: self.options.database, number: generation })?);
-        timing.mark("put");
-        let checkpoint = Checkpoint {
-            manifest: image.id(),
-            through: through.0,
-            key_generation: generation,
-            restore: false,
-            recovery_operation: None,
-        };
-        self.install_checkpoint(lease, checkpoint, lease.until, store_history_floor).await?;
-        timing.mark("install");
-        timing.report(self.options.database, manifest.payload.len(), through);
-        Ok(image.id())
-        }).await
-    }
-
-    pub async fn pin_checkpoint(
-        &mut self,
-        manifest: ObjectId,
-        until: Option<Timestamp>,
-    ) -> Result<Pin> {
-        self.refresh().await?;
-        let lease = self.authority()?;
-        self.require_armed_rotation()?;
-        let closure = self.reachability(lease).await?;
-        if manifest.kind != ObjectKind::Manifest || !closure.contains(manifest) {
-            return Err(Anomaly::incorrect(
-                "rtdb/unreachable-manifest",
-                "The manifest is outside committed reachability",
-            ));
-        }
-        let state = self.state();
-        let history_floor = state.transactions.index().store_history_floor();
-        if history_floor != 0 && (state.checkpointed_store_history_floor < history_floor
-            || state.base.as_ref().is_none_or(|base| base.checkpoint.manifest != manifest))
-        {
-            return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb/cursor-expired",
-                "The manifest has no retained store history coverage"));
-        }
-        pin::require_ordinary_pin(&read_manifest(self.store.as_ref(), self.stream.kms.as_ref(), manifest).await?)?;
-        if until.is_some_and(|deadline| !self.before(deadline.0)) {
-            return Err(Anomaly::incorrect(
-                "rtdb/pin-expired",
-                "The pin admission deadline has elapsed",
-            ));
-        }
-        let pin = Pin {
-            id: Uuid::new_v4(),
-            manifest,
-            until: until.map(|time| time.0),
-        };
-        self.append_control(lease, Record::Pin(pin.clone())).await?;
-        Ok(pin)
-    }
-
-    pub async fn open_pin(&mut self, id: Uuid) -> Result<VerifiedManifest> {
-        let (_, image) = self.open_pinned_manifest(id, true).await?;
-        pin::require_ordinary_pin(&image)?;
-        Ok(image)
-    }
-
-    async fn open_pinned_manifest(&mut self, id: Uuid, require_writer: bool) -> Result<(Pin, VerifiedManifest)> {
-        Box::pin(async move {
-        self.refresh_with_projection(false).await?;
-        self.require_active()?;
-        let state = self.state();
-        let epoch = if require_writer { self.authority()?.epoch } else { state.epoch };
-        let observed = state.head;
-        let closure = state.reachability(&self.stream, self.store.as_ref(), epoch).await?;
-        let pin = closure
-            .pins()
-            .find(|pin| pin.id == id && pin.until.is_none_or(|until| self.before(until)))
-            .ok_or_else(|| {
-                Anomaly::new(
-                    AnomalyCategory::NotFound,
-                    "rtdb/unknown-pin",
-                    "The pin is unavailable",
-                )
-            })?;
-        let image = read_manifest(self.store.as_ref(), self.stream.kms.as_ref(), pin.manifest).await?;
-        if !require_writer {
-            self.refresh().await?;
-            self.require_active()?;
-            let state = self.state();
-            if state.head != observed
-                && !state.reachability(&self.stream, self.store.as_ref(), state.epoch)
-                    .await?.pins().any(|current| current == pin)
-            {
-                return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb/unknown-pin", "The exact export pin was withdrawn"));
-            }
-            self.check_generation(image.generation.number).await?;
-        }
-        if pin.until.is_some_and(|until| !self.before(until)) {
-            return Err(Anomaly::new(
-                AnomalyCategory::NotFound,
-                "rtdb/unknown-pin",
-                "The pin is unavailable",
-            ));
-        }
-        Ok((pin.clone(), image))
-        }).await
-    }
-
-    pub async fn release_pin(&mut self, id: Uuid) -> Result<()> {
-        self.refresh().await?;
-        let lease = self.authority()?;
-        let closure = self.reachability(lease).await?;
-        if let Some(pin) = closure.pins().find(|pin| pin.id == id) {
-            pin::require_ordinary_pin(&read_manifest(self.store.as_ref(), self.stream.kms.as_ref(), pin.manifest).await?)?;
-            self.require_authority(lease)?;
-            self.append_control(lease, Record::Unpin { id }).await?;
-        }
-        Ok(())
-    }
-
-    pub async fn collect(&mut self) -> Result<usize> {
-        self.refresh_with_projection(false).await?;
-        let lease = self.authority()?;
-        self.require_destroyed_generation()?;
-        let closure = self.reachability(lease).await?;
-        let prefix =
-            ObjectKey::new(format!("db/{}", self.options.database)).map_err(Anomaly::from)?;
-        let listing = self
-            .store
-            .list(Some(&prefix))
-            .await
-            .map_err(Anomaly::from)?;
-        let plan = closure.plan_gc(listing.iter().map(|object| &object.key));
-        self.require_authority(lease)?;
-        plan.execute(self.store.as_ref()).await
-    }
-
-    fn validate_files(&self, closure: &Reachability, files: &[ObjectId]) -> Result<()> {
-        closure.validate_publication(files.iter().copied())?;
-        let writer = self.writer.as_ref().ok_or_else(no_writer)?;
-        if files.iter().any(|id| {
-            id.kind != ObjectKind::File
-                || (id.epoch == writer.lease.epoch.0 && !writer.uploaded.contains(id))
-        }) {
-            return Err(Anomaly::incorrect(
-                "rtdb/unpublished-file",
-                "The checkpoint references an unpublished file",
-            ));
-        }
-        Ok(())
-    }
-
-    async fn reachability(&self, lease: Lease) -> Result<Reachability> {
-        let state = self.state();
-        if state.projected {
-            let history = IoRegion::in_class(IoClass::Replay,
-                Committed::read_through(&self.stream, self.store.as_ref(), state.head, None),
-            ).await.map_err(ReplayError::anomaly)?;
-            return history.reachability(&self.stream, self.store.as_ref(), lease.epoch).await;
-        }
-        state.reachability(&self.stream, self.store.as_ref(), lease.epoch).await
-    }
-
-    async fn install_checkpoint(
-        &mut self,
-        lease: Lease,
-        checkpoint: Checkpoint,
-        until: i64,
-        store_history_floor: u64,
-    ) -> Result<()> {
-        Box::pin(async move {
-            let through = Lsn(checkpoint.through);
-            if let Some(refusal) = self.trim_refusal(through)? {
-                return Err(refusal);
-            }
-            let announced = self.append_checkpoint(lease, checkpoint).await?;
-            self.finish_checkpoint(lease, announced, until, store_history_floor).await
-        }).await
-    }
-
-    async fn append_checkpoint(&mut self, lease: Lease, checkpoint: Checkpoint) -> Result<Lsn> {
-        let write = self.reserve_control(lease, checkpoint.key_generation, Record::Checkpoint(checkpoint))?;
-        let announced = write.at;
-        self.commit_one(lease, write).await?;
-        #[cfg(feature = "dst")]
-        self.checkpoint_boundary("checkpoint.committed").await?;
-        Ok(announced)
-    }
-
-    async fn index_replay_checkpoint(&mut self, lease: Lease, base: &ReplayBase) -> Result<()> {
-        if self.stream.history.is_none() || self.writer.as_ref().and_then(|writer| writer.replay_bookmark)
-            .is_some_and(|announced| announced >= base.announced)
-        {
-            return Ok(());
-        }
-        replay_protection::checkpoint(self.store.as_ref(), self.stream.kms.as_ref(), &base.checkpoint).await?;
-        let proof = self.stream.certify_checkpoint(base, self.state().head).await?;
-        self.require_authority(lease)?;
-        self.stream.mark_replay(lease.epoch, proof).await.map_err(|error| self.mutation_failed(error))?;
-        self.writer.as_mut().expect("authority checked").replay_bookmark = Some(base.announced);
-        Ok(())
-    }
-
-    /// Trims through the announced checkpoint and keeps the applied state over
-    /// the new floor when it still covers the same checkpoint.
-    async fn finish_checkpoint(
-        &mut self, lease: Lease, announced: Lsn, until: i64, store_history_floor: u64,
-    ) -> Result<()> {
-        let base = self.state().checkpoint_at(announced)?;
-        let retired = if store_history_floor != 0 && self.state().store_purge_floor != 0 {
-            self.state().checkpoint_manifests_through(Lsn(base.checkpoint.through))
-        } else {
-            BTreeSet::new()
-        };
-        let base = self.trim_checkpoint(lease, base).await?;
-        if let Some(writer) = self.writer.as_mut() {
-            writer.retired_store_checkpoints.extend(retired);
-        }
-        if let Some(state) = self.committed.as_mut()
-            && base.checkpoint.through >= state.floor.0
-            && base.announced == announced
-        {
-            state.adopt_checkpoint(base, until, lease.epoch, store_history_floor);
-        }
-        self.refresh().await
-    }
-
-    async fn trim_committed_checkpoint(
-        &mut self,
-        lease: Lease,
-        announced: Lsn,
-        through: Lsn,
-    ) -> Result<()> {
-        let base = self.state().checkpoint_at(announced)?;
-        if base.checkpoint.through != through.0 {
-            return Err(Anomaly::fault(
-                "rtdb/checkpoint-trim-proof",
-                "The checkpoint announces a different trim position",
-            ));
-        }
-        self.trim_checkpoint(lease, base).await?;
-        self.refresh().await
-    }
-
-    async fn trim_checkpoint(&mut self, lease: Lease, base: ReplayBase) -> Result<ReplayBase> {
-        self.require_authority(lease)?;
-        let base = self.state().trim_base(base)?;
-        if let Some(refusal) = self.trim_refusal(Lsn(base.checkpoint.through))? {
-            return Err(refusal);
-        }
-        replay_protection::checkpoint(self.store.as_ref(), self.stream.kms.as_ref(), &base.checkpoint).await?;
-        let checkpoint = self.stream.certify_checkpoint(&base, self.state().head).await?;
-        self.require_authority(lease)?;
-        let trace_payload = checkpoint.trace_payload;
-        #[cfg(feature = "dst")]
-        self.checkpoint_boundary("checkpoint.trim").await?;
-        #[cfg(feature = "dst")]
-        if let Some(gate) = &self.checkpoint_trim_gate {
-            gate.pause_if_armed().await;
-        }
-        self.stream
-            .trim(lease.epoch, checkpoint)
-            .await
-            .map_err(|error| self.mutation_failed(error))?;
-        #[cfg(feature = "dst")]
-        self.checkpoint_boundary("checkpoint.trimmed").await?;
-        if let Some(digest) = trace_payload && let Some(store_position) = self.state().checkpoint_store_position(&base) {
-            CheckpointTrace {
-                stream: &self.stream, base: &base, epoch: lease.epoch, floor: Lsn(base.checkpoint.through + 1),
-                through: self.state().head, store_position, digest,
-            }.record("checkpoint_certified", None);
-        }
-        if let Some(writer) = self.writer.as_mut() {
-            writer.checkpoint_pressure = false;
-        }
-        Ok(base)
+        self.committed.as_ref().map(|state| state.floor)
     }
 
     async fn append(&mut self, lease: Lease, record: Record) -> Result<Option<Receipt>> {
-        if self.writer.as_ref().is_some_and(|writer| writer.restore_operation.is_some()) {
-            return Err(no_writer());
-        }
         let at = next(self.state().head)?;
         let entry = Entry {
             epoch: lease.epoch,
@@ -1821,7 +1194,7 @@ impl MultiDatabase {
         let tail: [u8; 32] = Sha256::digest(&bytes).into();
         let charge = retained_charge(bytes.len(), false);
         self.require_authority(lease)?;
-        self.journal_budget().admit(1, charge, JournalAppend::Settlement)?;
+        self.journal_budget().admit(charge, JournalAppend::Settlement)?;
         let clock = Arc::clone(&self.clock);
         let drift_micros = self.options.drift_micros;
         let permit = match self.stream.append(lease.epoch, vec![(at, bytes)], || {
@@ -1881,25 +1254,7 @@ impl MultiDatabase {
         if self.stream.ordered_writer_grants && hold.is_some() {
             return Err(no_writer());
         }
-        if let Some(writer) = self.writer.as_ref().filter(|writer| writer.restore_operation.is_some()) {
-            if hold.is_some() { return Err(no_writer()); }
-            let epoch = writer.lease.epoch;
-            self.release_finished_proposer(epoch, self.state().head).await;
-            self.withdraw_writer();
-            return Ok(None);
-        }
-        if let Some(lease) = self.cold_sql.as_ref().map(|cold| cold.lease) {
-            let result = match hold {
-                Some(id) => self.release_cold_holding(lease, id).await.map(Some),
-                None if self.before(lease.until) => self.release_cold_writer(lease).await.map(|()| None),
-                None => Ok(None),
-            };
-            self.candidate = None;
-            self.withdraw_writer();
-            return result;
-        }
         let result = async {
-            self.hydrate_cold_sql().await?;
             let previous = match hold {
                 Some(hold) => self.previous_holding_release(hold).await?,
                 None => None,
@@ -1967,6 +1322,7 @@ impl MultiDatabase {
         Ok(Append {
             at,
             admit_before: None,
+            admission: None,
             entry: Entry {
                 epoch: lease.epoch,
                 generation,
@@ -1990,20 +1346,7 @@ impl MultiDatabase {
     }
 
     async fn refresh(&mut self) -> Result<()> {
-        let project = self.writer.is_some() || self.assigned_follower.strong_count() != 0;
-        self.refresh_with_projection(project).await
-    }
-
-    async fn refresh_projection(&mut self) -> Result<()> {
-        self.refresh_with_projection(true).await
-    }
-
-    async fn refresh_with_projection(&mut self, project: bool) -> Result<()> {
         Box::pin(async move {
-        if self.cold_sql.is_some() {
-            self.hydrate_cold_sql().await?;
-            return Ok(());
-        }
         if let Some(writer) = &self.writer
             && !self.before(writer.lease.until)
         {
@@ -2012,10 +1355,7 @@ impl MultiDatabase {
                 "Journal writer lease elapsed before replay");
             self.withdraw_writer();
         }
-        self.replay(None, project).await?;
-        if self.writer.is_some() && self.state().projected && self.state().retained_bytes().is_none() {
-            self.replay(None, false).await?;
-        }
+        self.replay(None).await?;
         if self.writer.as_ref().is_some_and(|writer| {
             self.state().retired.is_some() || self.state().epoch > writer.lease.epoch || self.state().released == Some(writer.lease.epoch)
                 || !self.before(writer.lease.until)
@@ -2026,32 +1366,11 @@ impl MultiDatabase {
         }).await
     }
 
-    /// Reports whether a full-state operation needs the write pipeline to recover first.
-    pub fn needs_cold_recovery(&self) -> bool { self.cold_sql.is_some() }
-
-    async fn hydrate_cold_sql(&mut self) -> Result<()> {
-        let Some(cold) = &self.cold_sql else { return Ok(()); };
-        if cold.is_recovering() { return Err(no_writer()); }
-        let lease = cold.lease;
-        let expected = cold.acknowledged();
-        let end = self.stream.head().await?;
-        if end < expected { return Err(self.fail_regressed(crate::journal::journal_head_regressed(end, expected))); }
-        self.catch_up(end).await?;
-        if end == expected && self.before(lease.until) && self.state().lease == Some((lease.epoch, lease.until))
-            && self.state().epoch == lease.epoch && self.state().retired.is_none()
-        {
-            self.confirm_cold_sql().await?;
-            self.open_writer(lease)?;
-        }
-        self.cold_sql = None;
-        Ok(())
-    }
-
     async fn catch_up(&mut self, end: Lsn) -> Result<()> {
-        self.replay(Some(end), true).await
+        self.replay(Some(end)).await
     }
 
-    async fn replay(&mut self, end: Option<Lsn>, project: bool) -> Result<()> {
+    async fn replay(&mut self, end: Option<Lsn>) -> Result<()> {
         Box::pin(async move {
         let protected = self.store.protects_replay();
         if protected { self.stream.require_protected_journal().await?; }
@@ -2070,42 +1389,29 @@ impl MultiDatabase {
             }
         }
         let previous = self.committed.take();
-        let (previous, projection) = if !project && previous.as_ref().is_some_and(|state| state.projected) {
-            (None, previous)
-        } else {
-            (previous, None)
-        };
         // A cancelled replay drops the prefix and its writer together.
         let writer = self.writer.take();
-        let class = if projection.is_none() && writer.as_ref().is_some_and(|writer| !writer.recovering) {
+        let class = if writer.as_ref().is_some_and(|writer| !writer.recovering) {
             IoClass::Foreground
         } else {
             IoClass::Replay
         };
         let replay = async {
             match end {
-                Some(end) => Committed::read_through(&self.stream, self.store.as_ref(), end, previous).await,
-                None => Committed::read_head(&self.stream, self.store.as_ref(), previous, project).await,
+                Some(end) => Committed::read_through(&self.stream, &self.catalogs, end, previous).await,
+                None => Committed::read_head(&self.stream, &self.catalogs, previous).await,
             }
         };
         let result = IoRegion::in_class(class, replay).await;
         self.writer = writer;
         let replayed = match result {
             Ok(replayed) => replayed,
-            Err(ReplayError::Failed { error, .. }) if projection.is_some() => {
-                self.committed = projection;
-                self.publish_exact_mirror();
-                return Err(error);
-            }
             Err(ReplayError::Failed { error, .. }) if protected => {
                 self.withdraw_writer();
                 return Err(error);
             }
             Err(error) => return Err(self.keep_replayed(error)),
         };
-        if let Some(previous) = projection && replayed.head < previous.head {
-            return Err(self.fail_regressed(journal_head_regressed(replayed.head, previous.head)));
-        }
         self.install_committed(replayed);
         Ok(())
         }).await
@@ -2146,7 +1452,7 @@ impl MultiDatabase {
         self.writer
             .as_ref()
             .map(|writer| writer.pipeline.durable())
-            .filter(|durable| durable.index().head() == replay.index().head())
+            .filter(|durable| durable.head().cut() == replay.head().cut())
             .unwrap_or(replay)
     }
 
@@ -2242,8 +1548,8 @@ fn envelope(record: TransactionRecord, coordinates: JournalCoordinates) -> Resul
     })
 }
 
-fn store_watch_checkpoint_busy() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Busy, "rtdb.store/watch-checkpoint",
+fn store_watch_trim_busy() -> Anomaly {
+    Anomaly::new(AnomalyCategory::Busy, "rtdb.store/watch-trim",
         "An exact Store watch still retains the ordered change suffix")
 }
 
@@ -2266,7 +1572,7 @@ fn write_erases(write: &Append) -> Result<bool> {
     let TransactionRecord::Tx(tx) = TransactionRecord::decode(payload)? else {
         return Err(missing_receipt());
     };
-    Ok(tx.effects().iter().any(|effect| matches!(effect, BranchEffect::Erase { .. })))
+    Ok(tx.erases())
 }
 
 fn erasure_pending() -> Anomaly {

@@ -38,14 +38,6 @@ impl MultiDatabase {
 
     /// Reads the certified release previously committed for the same holding operation.
     pub async fn previous_holding_release(&mut self, hold: [u8; 16]) -> Result<Option<ReleasedHolding>> {
-        if self.confirm_cold_sql().await?.is_some() {
-            let cold = self.cold_sql.as_ref().expect("confirmed cold writer");
-            return match cold.hold(hold) {
-                Some(active) if active.until.is_none() => self.read_released_holding_at(hold, Lsn(active.from)).await.map(Some),
-                Some(_) => Err(invalid()),
-                None => Ok(None),
-            };
-        }
         self.refresh().await?;
         if !self.state().holds.contains(hold) { return Ok(None); }
         self.read_released_holding(hold).await.map(Some)

@@ -1,16 +1,17 @@
-use bytes::Bytes;
+use rtdb_crypt::Generation;
 use rtdb_store::{ErasurePlan, Retirement};
 use rtdb_tx::transact::{Erasure, Receipt, ScopedTransact};
 
 use super::{
-    Anomaly, AnomalyCategory, Checkpoint, Committed, Generation, Lease, Lsn, Manifest, MultiDatabase,
-    Record, Result, Timestamp, erasure_pending, next, no_writer,
+    Anomaly, AnomalyCategory, Lease, Lsn, MultiDatabase, Record, Result, Timestamp, erasure_pending, flush::Trigger,
+    next, no_writer,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RotationReceipt {
     pub generation: u64,
-    pub checkpoint: Lsn,
+    /// The `Announce` the new generation was first written under.
+    pub announce: Lsn,
     pub unreadable_by: Timestamp,
 }
 
@@ -28,23 +29,15 @@ impl ArmedRotation {
 }
 
 impl MultiDatabase {
-    pub(super) async fn check_erase_storage(&self, lease: Lease) -> Result<()> {
-        self.require_destroyed_generation()?;
-        let reachable = self.reachability(lease).await?;
-        if reachable.pins().next().is_some() {
-            return Err(rotation_busy("Release drained pins before erasing rows"));
-        }
-        if reachable.requires_file_rewrite() {
-            return Err(Anomaly::unsupported("rtdb/erasure-files", "Erasure needs a rewrite of the referenced files"));
-        }
-        Ok(())
+    pub(super) async fn check_erase_storage(&self, _lease: Lease) -> Result<()> {
+        self.require_destroyed_generation()
     }
 
     pub(super) async fn finish_pending_erasure(&mut self) -> Result<()> {
         Box::pin(async move {
         if self.state().rotation.is_none() && self.state().transactions.pending_erasure().is_some() {
             self.check_erase_storage(self.authority()?).await?;
-            self.rotate_clean_checkpoint(&[]).await?;
+            self.rotate_keys().await?;
         } else {
             self.finish_key_rotation().await?;
         }
@@ -68,11 +61,8 @@ impl MultiDatabase {
         Ok(receipt)
     }
 
-    /// Publishes the current clean fold with its complete rewritten file set.
-    pub async fn rotate_clean_checkpoint(
-        &mut self,
-        clean_files: &[Bytes],
-    ) -> Result<RotationReceipt> {
+    /// Parks the head, then announces the parked root again in a new key generation, so no live row or retained batch needs the retiring key.
+    pub async fn rotate_keys(&mut self) -> Result<RotationReceipt> {
         if self.activation_required() {
             return Err(activation_effects_unavailable());
         }
@@ -85,59 +75,13 @@ impl MultiDatabase {
                 .await?
                 .ok_or_else(missing_rotation);
         }
-        if self.reachability(lease).await?.pins().next().is_some() {
-            return Err(rotation_busy("Release drained pins before rotating keys"));
-        }
+        while self.flush_as(lease, Trigger::Park).await?.is_some() {}
+        let (_, newest) = self.state().announces.clone().ok_or_else(|| rotation_busy("The database has no announced root to rotate under"))?;
         let cut = next(self.state().head)?;
         let plan = self.rotation_plan(self.state().generation, cut)?;
         let generation = plan.next_generation();
         self.stream.kms.create(generation).await?;
-        let payload = Committed::checkpoint_payload_in(
-            self.durable_transactions(),
-            lease.until,
-            true,
-            self.state().coordinates,
-            self.state().store_purge_floor,
-        )?;
-        let store_holds = self.state().store_holds.checkpoint();
-        let journal_holds = self.state().holds.checkpoint();
-        let kms = self.stream.kms.as_ref();
-        let store = self.store.as_ref();
-        let objects = &mut self.writer.as_mut().ok_or_else(no_writer)?.objects;
-        let mut files = Vec::with_capacity(clean_files.len());
-        for data in clean_files {
-            let file = objects.file(kms, generation.number, data).await?;
-            file.put(store).await?;
-            files.push(file.id());
-        }
-        let image = objects
-            .manifest(
-                kms,
-                generation.number,
-                &Manifest {
-                    sql: None,
-                    recovery_base: None,
-                    files,
-                    pins: Vec::new(),
-                    store_holds,
-                    journal_holds,
-                    payload,
-                },
-            )
-            .await?;
-        image.put(store).await?;
-        self.append_control_in_generation(
-            lease,
-            generation.number,
-            Record::Checkpoint(Checkpoint {
-                manifest: image.id(),
-                through: cut.0 - 1,
-                key_generation: generation.number,
-                restore: false,
-                recovery_operation: None,
-            }),
-        )
-        .await?;
+        self.append_control_in_generation(lease, generation.number, Record::Announce(newest.announce)).await?;
         self.finish_key_rotation()
             .await?
             .ok_or_else(missing_rotation)
@@ -214,7 +158,7 @@ impl MultiDatabase {
                         armed: true,
                     }).await?;
                 }
-                self.trim_committed_checkpoint(lease, rotation.cut, Lsn(plan.trim_through())).await?;
+                self.trim_to_recovery_roots(lease).await?;
                 let armed = ArmedRotation {
                     cut: rotation.cut,
                     retirement,
@@ -231,7 +175,7 @@ impl MultiDatabase {
         }
         Ok(Some(RotationReceipt {
             generation: rotation.generation,
-            checkpoint: rotation.cut,
+            announce: rotation.cut,
             unreadable_by: Timestamp(armed.retirement.unreadable_by()),
         }))
         }).await

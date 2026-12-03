@@ -2,10 +2,10 @@ use std::{collections::BTreeMap, sync::{Arc, Weak}, time::{Duration, Instant, Sy
 
 use rtdb_crypt::store_watch_drain::Proof as WatchDrainProof;
 use rtdb_format::journal::{OrderedStoreHold, OrderedStoreWatchTurn, Record, StoreHoldChange, StoreWatchReceiver};
-use rtdb_index::branches::BranchIndex;
+use rtdb_index::{fold_meta::FoldMeta, head::HeadState};
 use rtdb_storage::sealing::DeliveryDeadline;
 use rtdb_types::{
-    Anomaly, AnomalyCategory, Result, Timestamp, rtdb_v1::{At, Basis, Layer, MAIN_BRANCH},
+    Anomaly, AnomalyCategory, Result, Timestamp, rtdb_v1::{At, Basis},
 };
 
 use super::{Lsn, MultiDatabase, Uuid, erasure_pending};
@@ -174,26 +174,6 @@ fn valid_read_admission(hold: &OrderedStoreHold) -> bool {
 }
 
 impl StoreHolds {
-    pub(crate) fn checkpoint(&self) -> Vec<OrderedStoreHold> {
-        self.0.values().copied().collect()
-    }
-
-    pub(crate) fn from_checkpoint(holds: &[OrderedStoreHold], head: Basis, floor: u64) -> Result<Self> {
-        if holds.len() > MAX_DATABASE_HOLDS || holds.windows(2).any(|pair| pair[0].id >= pair[1].id)
-            || holds.iter().any(|hold| hold.basis.incarnation() != head.incarnation()
-                || !(floor..=head.position()).contains(&hold.basis.position())
-                || hold.id == [0; 16] || hold.reader == [0; 32] || hold.expires_at_micros == i64::MIN
-                || !valid_read_admission(hold))
-        {
-            return Err(invalid_hold("The checkpoint has an invalid Store hold inventory"));
-        }
-        let holds = Self(holds.iter().map(|hold| (hold.id, *hold)).collect());
-        if holds.0.values().any(|hold| holds.count_for(hold.reader, i64::MIN) > MAX_READER_HOLDS) {
-            return Err(invalid_hold("A checkpoint Store reader exceeds its budget"));
-        }
-        Ok(holds)
-    }
-
     pub(crate) fn expire(&mut self, lower: i64) {
         self.0.retain(|_, hold| retains(hold, lower));
     }
@@ -335,8 +315,8 @@ pub(super) enum StoreReadPoint {
     Watch(Basis),
 }
 
-fn require_plain_store(index: &BranchIndex) -> Result<()> {
-    if index.has_custody_groups() || index.has_visibility_history() {
+fn require_plain_store(meta: &FoldMeta) -> Result<()> {
+    if meta.has_custody_groups() || meta.has_visibility_history() {
         return Err(Anomaly::unsupported("rtdb.store/unsupported",
             "The ordered-bytes store serves only an unlabelled database"));
     }
@@ -425,9 +405,9 @@ impl MultiDatabase {
         self.require_active()?;
         let writer = self.authority()?;
         let state = self.state();
-        let index = self.durable_transactions().index();
-        require_plain_store(index)?;
-        let floor = state.store_purge_floor.max(index.store_history_floor());
+        let head: &HeadState = self.durable_transactions().head();
+        require_plain_store(&head.meta)?;
+        let floor = state.store_purge_floor.max(head.meta.store_history_floor());
         let expired = || Anomaly::new(AnomalyCategory::NotFound, "rtdb/cursor-expired",
             "The requested basis precedes the admitted Store floor");
         let basis = match point {
@@ -435,14 +415,14 @@ impl MultiDatabase {
                 if matches!(at, At::Exactly(basis) if basis.incarnation() == self.incarnation() && basis.position() < floor) {
                     return Err(expired());
                 }
-                let basis = index.cut(at)?.basis;
+                let basis = head.resolve(at)?.basis;
                 if basis.position() < floor {
                     return Err(expired());
                 }
                 basis
             }
             StoreReadPoint::Watch(after) => {
-                if after.incarnation() != index.head().basis.incarnation() {
+                if after.incarnation() != head.cut().basis.incarnation() {
                     return Err(Anomaly::incorrect("rtdb/foreign-basis", "The watch cursor belongs to another database incarnation"));
                 }
                 if after.position() < floor.max(state.retained_changes_after()?) {
@@ -484,7 +464,7 @@ impl MultiDatabase {
             deadline,
             epoch: writer.epoch.0,
             generation: state.generation,
-            writer_fence_position: index.store_writer_fence_position(),
+            writer_fence_position: head.meta.store_writer_fence_position(),
             owner: Arc::new(()),
             watch: None,
             drain: None,
@@ -496,13 +476,13 @@ impl MultiDatabase {
     pub(super) async fn require_local_store_turn(&mut self, basis: Basis, turn: &StoreReadTurn) -> Result<()> {
         let writer = self.authority()?;
         let owner = Arc::downgrade(&turn.owner);
-        let index = self.durable_transactions().index();
-        require_plain_store(index)?;
+        let meta = &self.durable_transactions().head().meta;
+        require_plain_store(meta)?;
         let ordered = turn.watch.is_none_or(|(key, admission)| self.state().store_holds.in_flight(key)
             .is_some_and(|hold| hold.watch_turn == Some(admission)));
         let registered = self.store_reads.0.iter().any(|read| read.retained_from == turn.retained_from && read.owner.ptr_eq(&owner));
         if !admission::admits_delivery(basis == turn.basis, writer.epoch.0, turn.epoch,
-            self.state().generation, turn.generation, index.store_writer_fence_position(),
+            self.state().generation, turn.generation, meta.store_writer_fence_position(),
             turn.writer_fence_position, ordered, registered)
         {
             return Err(stale_read_turn());
@@ -542,16 +522,13 @@ impl MultiDatabase {
 
         if matches!(request, StoreVersionHoldRequest::Retain { .. } | StoreVersionHoldRequest::Reopen(_)) {
             let state = self.state();
-            let index = state.transactions.index();
-            if index.has_custody_groups() || index.has_visibility_history() {
-                return Err(Anomaly::unsupported("rtdb.store/unsupported",
-                    "The ordered-bytes store serves only an unlabelled database"));
-            }
-            if basis.position() < state.store_purge_floor.max(index.store_history_floor()) {
+            let head = state.transactions.head();
+            require_plain_store(&head.meta)?;
+            if basis.position() < state.store_purge_floor.max(head.meta.store_history_floor()) {
                 return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb/cursor-expired",
                     "The requested basis precedes the admitted Store floor"));
             }
-            index.view(MAIN_BRANCH, At::Exactly(basis), Layer::Merged, Timestamp(upper))?;
+            head.resolve(At::Exactly(basis))?;
         }
         let (reply, changes) = self.state().store_holds.plan(request, reader, lower, upper)?;
         if matches!(reply, StoreVersionHoldReply::Held(hold) if hold.change_history)

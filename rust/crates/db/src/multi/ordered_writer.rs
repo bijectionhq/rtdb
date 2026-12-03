@@ -114,7 +114,6 @@ impl MultiDatabase {
                         });
                 if !selected
                     || self.state().retired.is_some()
-                    || self.has_staged_custody_hold()
                     || unavailable_release
                     || !self.observed_lapse() && grant.is_none_or(|grant| !grant.holds(actor))
                 {
@@ -134,7 +133,7 @@ impl MultiDatabase {
             .await
             .map_err(journal_error)?;
         self.replay_ordered_cut(&cut.historical()).await?;
-        if self.state().retired.is_some() || self.has_staged_custody_hold() {
+        if self.state().retired.is_some() {
             return Ok(Role::Follower);
         }
         let prior = cut.grant();
@@ -158,10 +157,6 @@ impl MultiDatabase {
         if !self.observed_lapse() {
             return Ok(Role::Follower);
         }
-        let next = Epoch(prior.generation.0.checked_add(1).ok_or_else(no_writer)?);
-        self.state()
-            .reachability(&self.stream, self.store.as_ref(), next)
-            .await?;
         self.confirm_clock().await?;
         let until = self.lease_end();
         let change = GrantChange::Acquire {
@@ -211,9 +206,6 @@ impl MultiDatabase {
         if !self.before(lease.until) {
             return Ok(Role::Follower);
         }
-        self.state()
-            .reachability(&self.stream, self.store.as_ref(), lease.epoch)
-            .await?;
         self.last_allocated = lease.epoch;
         self.open_writer(lease)?;
         if let Err(error) = async {
@@ -337,10 +329,10 @@ impl MultiDatabase {
         let previous = self
             .committed
             .take()
-            .filter(|state| !protected || !state.projected);
+            .filter(|_| !protected);
         let replayed = IoRegion::in_class(
             IoClass::Replay,
-            Committed::read_historical(&self.stream, self.store.as_ref(), cut, previous),
+            Committed::read_historical(&self.stream, &self.catalogs, cut, previous),
         )
         .await
         .map_err(|error| self.keep_replayed(error))?;

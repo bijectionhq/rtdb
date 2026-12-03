@@ -4,7 +4,6 @@ use std::{collections::BTreeSet, time::Duration};
 
 use rtdb_stream_journal::BoxFuture;
 use rtdb_format::journal::Record;
-use rtdb_index::branches::BranchEffect;
 use rtdb_tx::transact::{Outcome, Receipt, Transact, TransactionRecord};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, TimedJournalCutoff, Timestamp};
 use rtdb_stream_journal::JournalId;
@@ -178,14 +177,8 @@ fn require_separate_writes(companion: &Append, effect: &Append) -> Result<()> {
     }
     let companion = transaction(companion)?;
     let effect = transaction(effect)?;
-    let authorized: BTreeSet<_> = companion.effects().iter().filter_map(|effect| match effect {
-        BranchEffect::Write { branch, table, event } => Some((branch, table, &event.id)),
-        _ => None,
-    }).collect();
-    if effect.effects().iter().any(|effect| match effect {
-        BranchEffect::Write { branch, table, event } => authorized.contains(&(branch, table, &event.id)),
-        _ => true,
-    }) {
+    let authorized: BTreeSet<_> = companion.written_rows().collect();
+    if effect.has_non_row_writes() || effect.written_rows().any(|row| authorized.contains(&row)) {
         return Err(invalid("The Store effect cannot overwrite its authorization"));
     }
     Ok(())

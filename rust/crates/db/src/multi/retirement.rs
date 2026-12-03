@@ -54,7 +54,7 @@ impl MultiDatabase {
 
         let mut replay = self.stream.clone();
         replay.verified_archive = Some(Arc::new(archive));
-        let state = Committed::read_through(&replay, self.store.as_ref(), cut.through, None).await
+        let state = Committed::read_through(&replay, &self.catalogs, cut.through, None).await
             .map_err(|error| match error {
                 ReplayError::Regressed(error) | ReplayError::Failed { error, .. } => error,
             })?;
@@ -76,17 +76,12 @@ impl MultiDatabase {
                     "The sealed cut has an unsettled retiring generation"));
             }
         }
-        if state.transactions.index().has_custody_groups() {
+        if state.transactions.head().meta.has_custody_groups() {
             return Err(independent_custody_required());
         }
         if !decision::reader_holds_clear(state.holds.blocks(cut.through.0, lower), state.store_holds.has_live_readers(lower)) {
             return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/deployment-held",
                 "A journal or Store reader hold retains this application cut"));
-        }
-        let reachability = state.closure_inputs().resolve(&replay, self.store.as_ref(), state.epoch).await?;
-        if reachability.pins().next().is_some() || reachability.contains_pinned_files() {
-            return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/deployment-pins",
-                "Release dependent checkpoint pins before retiring the deployment"));
         }
         let terminal = replay.read(cut.through).await.map_err(journal_error)?;
         if terminal.floor != state.floor
@@ -115,15 +110,8 @@ impl MultiDatabase {
         }
         let lease = self.authority()?;
         self.require_destroyed_generation()?;
-        if self.durable_transactions().index().has_custody_groups() {
+        if self.durable_transactions().head().meta.has_custody_groups() {
             return Err(independent_custody_required());
-        }
-        if self.reachability(lease).await?.pins().next().is_some() {
-            return Err(Anomaly::new(
-                AnomalyCategory::Busy,
-                "rtdb/deployment-pins",
-                "Release dependent checkpoint pins before retiring the deployment",
-            ));
         }
         let head = self.state().head;
         let writer = self.writer.as_ref().ok_or_else(no_writer)?;
