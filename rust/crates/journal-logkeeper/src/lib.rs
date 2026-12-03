@@ -24,6 +24,8 @@ pub use journal_contract::{
 pub use rtdb_tenure::{Classification, HeadView};
 
 pub mod log;
+#[cfg(any(test, feature = "testing"))]
+pub mod log_reference;
 mod port;
 pub mod proof;
 #[cfg(feature = "system-trace")]
