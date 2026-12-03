@@ -32,7 +32,7 @@ def model_name(path):
     return None
 
 
-def retired_patterns(rows):
+def retired_patterns(rows, kernel_sources=()):
     live_files = {
         Path(row["path"]) for row in rows
         if row["state"] == "active" and row["area"] == "-"
@@ -50,7 +50,14 @@ def retired_patterns(rows):
         if path.suffix != ".als" and (name := model_name(path)) and name not in live_names
     }
     alloy_modules = {path.stem for path in retired if path.suffix == ".als" and path.name not in live_basenames}
-    return full_names, filenames, modules, alloy_modules
+    kernel_paths = set()
+    kernel_modules = set()
+    for source in kernel_sources:
+        path = Path(source)
+        if path.suffix == ".lean":
+            kernel_paths.update((source, path.relative_to("verification").as_posix()))
+            kernel_modules.add(".".join(path.relative_to("verification/rtdb").with_suffix("").parts))
+    return full_names, filenames, modules, alloy_modules, kernel_paths, kernel_modules
 
 
 def word_pattern(words):
@@ -59,7 +66,7 @@ def word_pattern(words):
 
 
 def references(path, lines, patterns):
-    exact_paths, filenames, modules, alloy_modules = patterns
+    exact_paths, filenames, modules, alloy_modules, kernel_paths, kernel_modules = patterns
     file = Path(path)
     suffix = file.suffix
     documentation = suffix in {".adoc", ".md"}
@@ -71,6 +78,7 @@ def references(path, lines, patterns):
             line = PINNED_SOURCE_LINK.sub("]()", line)
         for match in exact_paths.finditer(line):
             yield number, match[0]
+        line = kernel_paths.sub(" ", line)
         for match in filenames.finditer(line):
             if line[:match.start()].endswith("/") and any(
                 other.end() == match.end() for other in exact_paths.finditer(line)
@@ -90,6 +98,7 @@ def references(path, lines, patterns):
         else:
             marked = []
         for text in marked:
+            text = kernel_modules.sub(" ", text)
             for match in module_pattern.finditer(text):
                 tail = text[match.end():]
                 if text[:match.start()].endswith("::") or tail.startswith("::"):
@@ -100,8 +109,9 @@ def references(path, lines, patterns):
 
 def check_retired_names():
     rows = list(inventory().values())
-    patterns = tuple(word_pattern(words) for words in retired_patterns(rows))
-    if not any(pattern.pattern != "(?!)" for pattern in patterns):
+    kernel_sources = tracked_paths("verification/rtdb/RTDB")
+    patterns = tuple(word_pattern(words) for words in retired_patterns(rows, kernel_sources))
+    if not any(pattern.pattern != "(?!)" for pattern in patterns[:4]):
         print("No retired model names recorded")
         return 0
     roots = ("verification", "rust/crates", "dev/doc", "docs", ".github", *MODEL_ROOTS)
@@ -139,6 +149,21 @@ class RetirementTests(unittest.TestCase):
         patterns = tuple(word_pattern(words) for words in retired_patterns(rows))
         self.assertEqual(list(references("use.lean", ["import Example", 'read "old/Example.lean"'], patterns)),
                          [(2, "old/Example.lean")])
+
+    def test_kernel_port_with_same_filename_preserves_only_qualified_references(self):
+        retired = "verification/lean/Example.lean"
+        active = "verification/rtdb/RTDB/Reclaim/Example.lean"
+        rows = [dict(path=retired, area="-", state="retired")]
+        patterns = tuple(word_pattern(words) for words in retired_patterns(rows, {active}))
+        self.assertEqual(list(references("guide.adoc", ["See `rtdb/RTDB/Reclaim/Example.lean`."], patterns)), [])
+        self.assertEqual(list(references("case.json", [f'{{"source": "{active}"}}'], patterns)), [])
+        self.assertEqual(list(references("use.lean", ["import RTDB.Reclaim.Example"], patterns)), [])
+        self.assertEqual(list(references("guide.md", ["See [the old proof](../lean/Example.lean)."], patterns)),
+                         [(1, "Example.lean")])
+        self.assertEqual(list(references("guide.md", ["See `rtdb/RTDB/Other/Example.lean`."], patterns)),
+                         [(1, "Example.lean")])
+        self.assertEqual(list(references("case.json", [f'{{"source": "{retired}"}}'], patterns)), [(1, retired)])
+        self.assertEqual(list(references("use.lean", ["import Example"], patterns)), [(1, "Example")])
 
     def test_retired_alloy_module_names_apply_to_alloy_imports(self):
         rows = [dict(path="verification/alloy/LegacyGraph.als", area="-", state="retired")]
