@@ -313,12 +313,14 @@ pub(crate) fn masking(record: &Record) -> Result<bool> {
         Record::Settle { .. } => true,
         Record::Refuse { .. } => false,
         // Each raises the history floor or bounds the next raise.
-        Record::Announce(_) | Record::HistoryWindow { .. } | Record::NoticeApplied { .. } => true,
+        Record::HistoryWindow { .. } | Record::NoticeApplied { .. } => true,
         Record::StorePurgeFloor { .. } | Record::StorePurgeReclaim { .. } => true,
         Record::KeyRetirement { .. } | Record::FormatFloor { .. } => true,
         Record::GrantAnchor(GrantAnchor::Issued { .. }) => true,
         Record::GrantAnchor(GrantAnchor::Settled { .. }) => false,
-        Record::Publish(_) | Record::Removed { .. } | Record::FlushCut { .. } => false,
+        // An `Announce` raises the floor to at most its root's system time less the window, so a reader bounds it
+        // with its own clock instead: see `MultiServing`'s mirror admission.
+        Record::Announce(_) | Record::Publish(_) | Record::Removed { .. } | Record::FlushCut { .. } => false,
         Record::KeyRotate { .. } => false,
         Record::Pin(_) | Record::Unpin { .. } | Record::Hold(_) | Record::Unhold { .. } | Record::StoreHold { .. } => false,
         Record::Fork { .. } | Record::ForkReleased { .. } | Record::Forked { .. } => false,
@@ -427,7 +429,7 @@ mod tests {
     }
 
     #[test]
-    fn erases_revocations_settlements_and_floor_raises_mask_older_cuts_and_row_writes_do_not() {
+    fn erases_revocations_settlements_and_window_changes_mask_older_cuts_and_row_writes_and_announces_do_not() {
         use rtdb_types::{EntityId, Interval, TableRef};
         let table = TableRef::new("public", "notes");
         let id = EntityId::Integer(1);
@@ -444,10 +446,17 @@ mod tests {
             assert!(masking(&record).unwrap(), "{record:?}");
         }
         for record in [Record::FlushCut { tx_lsn: 1 }, Record::Refuse { tx_lsn: 1 }, Record::KeyRotate { generation: 2, at: 3 },
-            Record::Removed { names: Vec::new() }]
+            Record::Removed { names: Vec::new() }, announce()]
         {
             assert!(!masking(&record).unwrap(), "{record:?}");
         }
+    }
+
+    fn announce() -> Record {
+        Record::Announce(rtdb_types::kernel::Announce {
+            through: rtdb_types::kernel::Pos(1), root: [1; 32], codec: 0, keys: Vec::new(), chain: [2; 32], fold: [3; 32],
+            t_through: rtdb_types::Timestamp(4),
+        })
     }
 
     #[test]

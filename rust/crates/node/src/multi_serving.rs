@@ -378,6 +378,33 @@ fn require_history(head: &HeadState, selected: Cut, source: &QuerySource) -> Res
     cut::within_history(selected, head.catalog.fold().read_floor())
 }
 
+/// Passive value: the mirrored head, with what bounds the floor an `Announce` the journal holds past it can fold.
+struct Mirrored {
+    reply: HeadReply,
+    tail: TailFloor,
+}
+
+/// Passive value: the narrowest history window an `Announce` past the mirrored head folds, and this node's clock drift.
+#[derive(Clone, Copy)]
+struct TailFloor {
+    window: Duration,
+    drift_micros: i64,
+}
+
+/// Whether the mirror may serve `selected`, which `admit_read` admitted against its head, as the
+/// confirmed head would. An `Announce` past the mirror raises the floor to its root's system time less the window. That
+/// time was stamped at most one drift ahead of its writer's clock, which may be a successor's on another node, and two
+/// clocks each within drift of true time differ by at most two drifts: so no such floor exceeds
+/// `now + 3 * drift - window`. An `AtLeast` read is served at the mirror's own head, and a continued one is past the
+/// floor gate already, on either path.
+fn mirror_serves(selected: Cut, source: &QuerySource, now: Timestamp, tail: TailFloor) -> bool {
+    if source.continues() || matches!(source.at, At::AtLeast(_)) {
+        return true;
+    }
+    let window = i64::try_from(tail.window.as_micros()).unwrap_or(i64::MAX);
+    selected.system_time.0 >= now.0.saturating_add(tail.drift_micros.saturating_mul(3)).saturating_sub(window)
+}
+
 /// Passive value: what an unscoped read's gates admitted against one head.
 struct AdmittedRead {
     selected: Cut,
@@ -639,21 +666,31 @@ impl MultiServing {
         })).await
     }
 
-    /// The head an unscoped read is served from: the mirrored head where it is current, otherwise the confirmed one.
-    async fn query_reply(&self, at: At) -> Result<Arc<HeadReply>> {
-        if at == At::Linearizable {
-            return Ok(Arc::new(self.linearizable_head().await?));
+    /// The head an unscoped read is served from, and what its gates admitted there: the mirrored head where it reads
+    /// `source` as the confirmed head would, otherwise the confirmed one.
+    async fn admitted_reply(&self, source: &QuerySource, now: Timestamp) -> Result<(Arc<HeadReply>, AdmittedRead)> {
+        if let Some(admitted) = self.mirror_admits(source, now).await? {
+            return Ok(admitted);
         }
-        if let Some(reply) = self.mirrored_head(at).await? {
-            return Ok(Arc::new(reply));
-        }
-        self.coalesced_head().await
+        let reply = match source.at {
+            At::Linearizable => Arc::new(self.linearizable_head().await?),
+            _ => self.coalesced_head().await?,
+        };
+        let admitted = self.admit_read(&reply, source).await?;
+        Ok((reply, admitted))
+    }
+
+    async fn mirror_admits(&self, source: &QuerySource, now: Timestamp) -> Result<Option<(Arc<HeadReply>, AdmittedRead)>> {
+        let Some(Mirrored { reply, tail }) = self.mirrored_head(source.at).await? else { return Ok(None) };
+        let admitted = self.admit_read(&reply, source).await?;
+        Ok(mirror_serves(admitted.selected, source, now, tail).then(|| (Arc::new(reply), admitted)))
     }
 
     /// The committed head, read without the database lock, for an `Exactly` or `AtLeast` read whose basis it covers.
-    /// Rows written past it leave its cuts as they were, but an erase, revocation or floor raise there, by this
+    /// Rows written past it leave its cuts as they were, but an erase, revocation or window change there, by this
     /// writer or a successor, changes them, so the read then takes the confirmed path however old its basis.
-    async fn mirrored_head(&self, at: At) -> Result<Option<HeadReply>> {
+    /// The floor an `Announce` there raises is bounded by the clock instead, which `mirror_serves` checks.
+    async fn mirrored_head(&self, at: At) -> Result<Option<Mirrored>> {
         let (At::Exactly(basis) | At::AtLeast(basis)) = at else { return Ok(None) };
         let known_current = Instant::now();
         let Some(mirrored) = self.exact_mirror.probe(basis) else { return Ok(None) };
@@ -667,7 +704,8 @@ impl MultiServing {
         let root = self.root_leases.as_ref()
             .and(mirrored.root)
             .map(|root| LeasedRoot { inc: Uuid::from_bytes(self.incarnation), through: root.through, digest: root.digest });
-        Ok(Some(HeadReply { head: mirrored.head, generation: mirrored.generation, root, known_current }))
+        let tail = TailFloor { window: mirrored.tail_window, drift_micros: mirrored.drift_micros };
+        Ok(Some(Mirrored { reply: HeadReply { head: mirrored.head, generation: mirrored.generation, root, known_current }, tail }))
     }
 
     /// The gates of an unscoped read, whichever path produced `reply`.
@@ -683,9 +721,8 @@ impl MultiServing {
     async fn open_query_head(&self, at: At, now: Timestamp, cancellation: &CancellationToken) -> Result<QueryHead> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
-                let reply = self.query_reply(at).await?;
-                let AdmittedRead { selected, root_lease, custody_scan } =
-                    self.admit_read(&reply, &QuerySource::new(at, cut::Reads::Unknown)).await?;
+                let (reply, AdmittedRead { selected, root_lease, custody_scan }) =
+                    self.admitted_reply(&QuerySource::new(at, cut::Reads::Unknown), now).await?;
                 self.generations.check(reply.generation).await?;
                 Ok(QueryHead {
                     head: reply.head.clone(), cut: selected, custody_groups: BTreeSet::new(),
@@ -701,14 +738,20 @@ impl MultiServing {
     ) -> Result<QueryView> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
-                let reply = self.query_reply(source.at).await?;
-                self.open_view(reply, &source, track).await
+                let (reply, admitted) = self.admitted_reply(&source, now).await?;
+                self.open_admitted(reply, admitted, &source, track).await
             }).await.ok_or_else(interrupted)?
         }).await
     }
 
+    #[cfg(test)]
     async fn open_view(&self, reply: Arc<HeadReply>, source: &QuerySource, track: bool) -> Result<QueryView> {
-        let AdmittedRead { selected, root_lease, custody_scan } = self.admit_read(&reply, source).await?;
+        let admitted = self.admit_read(&reply, source).await?;
+        self.open_admitted(reply, admitted, source, track).await
+    }
+
+    async fn open_admitted(&self, reply: Arc<HeadReply>, admitted: AdmittedRead, source: &QuerySource, track: bool) -> Result<QueryView> {
+        let AdmittedRead { selected, root_lease, custody_scan } = admitted;
         let generation = reply.generation;
         let snapshot = cut::snapshot(&reply.head, selected, &source.reads).await?;
         drop(reply);
@@ -2362,7 +2405,7 @@ mod tests {
     /// The mirrored head a quiet writer serves `at` from, then the confirmed head.
     async fn both_heads(writer: &MultiServing, at: At) -> [Arc<HeadReply>; 2] {
         let mirrored = writer.mirrored_head(at).await.unwrap().expect("a quiet writer's mirror covers the basis");
-        [Arc::new(mirrored), writer.coalesced_head().await.unwrap()]
+        [Arc::new(mirrored.reply), writer.coalesced_head().await.unwrap()]
     }
 
     #[tokio::test]
@@ -2606,9 +2649,68 @@ mod tests {
 
         let mirrored = writer.mirrored_head(At::Exactly(written)).await.unwrap().expect("row writes leave the mirror serving");
         assert!(mirrored.head.cut().basis < successor.head().cut().basis, "the journal ran ahead of the mirror");
-        let view = writer.open_view(Arc::new(mirrored), &notes_at(At::Exactly(written)), false).await.unwrap();
+        let view = writer.open_view(Arc::new(mirrored.reply), &notes_at(At::Exactly(written)), false).await.unwrap();
         assert_eq!(view.cut.basis, written);
         assert_eq!(titles(view, &cell).await, vec![Value::Utf8("one".into())]);
+    }
+
+    #[tokio::test]
+    #[ignore = "needs Logkeeper §5a in code"]
+    async fn an_exact_read_well_inside_the_window_is_served_from_the_mirror_while_the_journal_runs_ahead_with_flushes() {
+        let (cell, writer, mut successor, written) = superseded_writer().await;
+        for key in 2..6 {
+            successor.transact(&note(key, i64::from(key), "later")).await.unwrap();
+            successor.flush().await.unwrap();
+        }
+
+        let source = notes_at(At::Exactly(written));
+        let (reply, admitted) = writer.mirror_admits(&source, Timestamp(10)).await.unwrap()
+            .expect("announces leave the mirror serving a cut well inside the window");
+        assert!(reply.head.cut().basis < successor.head().cut().basis, "the journal ran ahead of the mirror");
+        let view = writer.open_admitted(reply, admitted, &source, false).await.unwrap();
+        assert_eq!(view.cut.basis, written);
+        assert_eq!(titles(view, &cell).await, vec![Value::Utf8("one".into())]);
+    }
+
+    #[tokio::test]
+    async fn an_exact_read_within_three_drifts_of_the_floor_an_announce_could_raise_takes_the_confirmed_path() {
+        let (cell, clock, writer) = clocked_writer().await;
+        let cancellation = CancellationToken::new();
+        let window = 100;
+        let first = writer.transact(write(1, "one", None), &cancellation).await.unwrap();
+        writer.database().lock().await.set_history_window(Duration::from_micros(window)).await.unwrap();
+        clock.store(first.system_time.0 + 50, Ordering::Relaxed);
+        writer.transact(write(2, "two", None), &cancellation).await.unwrap();
+        let drift = writer.exact_mirror.probe(first.basis).expect("a quiet writer's mirror covers the basis").drift_micros;
+
+        let at_edge = Timestamp(first.system_time.0 + window as i64 - 3 * drift);
+        assert!(writer.mirror_admits(&notes_at(At::Exactly(first.basis)), at_edge).await.unwrap().is_some());
+        let past_edge = Timestamp(at_edge.0 + 1);
+        assert!(writer.mirror_admits(&notes_at(At::Exactly(first.basis)), past_edge).await.unwrap().is_none());
+        let view = writer.query(notes_at(At::Exactly(first.basis)), false, past_edge, &cancellation).await.unwrap();
+        assert_eq!(view.cut.basis, first.basis);
+        assert_eq!(titles(view, &cell).await, vec![Value::Utf8("one".into())]);
+    }
+
+    #[test]
+    fn the_mirror_serves_an_exact_cut_from_three_drifts_past_now_less_the_window_and_every_at_least_or_continued_read() {
+        let tail = TailFloor { window: Duration::from_micros(100), drift_micros: 2 };
+        let now = Timestamp(1_000);
+        let edge = 1_000 + 6 - 100;
+        let cut = |time| Cut { basis: Basis::new([1; 16], 1), system_time: Timestamp(time) };
+        let exactly = QuerySource::new(At::Exactly(Basis::new([1; 16], 1)), Reads::Unknown);
+
+        assert!(mirror_serves(cut(edge), &exactly, now, tail));
+        assert!(mirror_serves(cut(1_000), &exactly, now, tail));
+        assert!(!mirror_serves(cut(edge - 1), &exactly, now, tail));
+        assert!(!mirror_serves(cut(edge), &exactly, now, TailFloor { window: Duration::ZERO, ..tail }),
+            "with no window the floor can reach any cut before the clock");
+        assert!(mirror_serves(cut(i64::MIN), &exactly, Timestamp(i64::MIN), TailFloor { window: Duration::MAX, ..tail }));
+
+        let at_least = QuerySource::new(At::AtLeast(Basis::new([1; 16], 1)), Reads::Unknown);
+        assert!(mirror_serves(cut(edge - 1), &at_least, now, tail));
+        let page = rtdb_crypt::tokens::PageToken { basis: Basis::new([1; 16], 1), clock: Timestamp(0), offset: 1, request: [7; 32] };
+        assert!(mirror_serves(cut(edge - 1), &QuerySource::continuing(&page, Reads::Unknown), now, tail));
     }
 
     #[tokio::test]

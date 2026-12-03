@@ -154,6 +154,7 @@ struct VerifiedExactState {
     generation: u64,
     root: Option<rtdb_maintenance::jobs::JobRoot>,
     committed_head: u64,
+    tail_window: Duration,
 }
 
 /// Passive snapshot returned by `ExactQuorumMirror::probe`.
@@ -162,6 +163,10 @@ pub struct ExactMirrorView {
     pub generation: u64,
     pub root: Option<rtdb_maintenance::jobs::JobRoot>,
     pub committed_head: u64,
+    /// The narrowest history window an `Announce` past `committed_head` can fold, while no masking record lies
+    /// between: the head's, or that of a flush cut at or below the head whose `Announce` is still to come.
+    pub tail_window: Duration,
+    pub drift_micros: i64,
     pub probe: ExactQuorumHeadProbe,
 }
 
@@ -170,6 +175,7 @@ pub struct ExactMirrorView {
 #[derive(Clone)]
 pub struct ExactQuorumMirror {
     stream: Stream,
+    drift_micros: i64,
     snapshot: Arc<std::sync::RwLock<Option<VerifiedExactState>>>,
 }
 
@@ -187,6 +193,8 @@ impl ExactQuorumMirror {
             generation: state.generation,
             root: state.root,
             committed_head: state.committed_head,
+            tail_window: state.tail_window,
+            drift_micros: self.drift_micros,
             probe: ExactQuorumHeadProbe { stream: self.stream.clone() },
         })
     }
@@ -732,6 +740,7 @@ impl MultiDatabase {
     pub fn exact_mirror(&self) -> ExactQuorumMirror {
         ExactQuorumMirror {
             stream: self.stream.clone(),
+            drift_micros: self.options.drift_micros,
             snapshot: Arc::clone(&self.exact_mirror),
         }
     }
@@ -741,12 +750,18 @@ impl MultiDatabase {
     }
 
     fn publish_exact_mirror(&self) {
-        let next = self.committed.as_ref().map(|state| VerifiedExactState {
-            incarnation: self.incarnation(),
-            head: self.durable_transactions().head().clone(),
-            generation: state.generation,
-            root: self.job_root(),
-            committed_head: state.head.0,
+        let next = self.committed.as_ref().map(|state| {
+            let head = self.durable_transactions().head().clone();
+            let window = head.meta.readable_window();
+            let tail_window = state.cut.as_ref().map_or(window, |cut| window.min(cut.meta.readable_window()));
+            VerifiedExactState {
+                incarnation: self.incarnation(),
+                head,
+                generation: state.generation,
+                root: self.job_root(),
+                committed_head: state.head.0,
+                tail_window,
+            }
         });
         *self.exact_mirror.write().unwrap_or_else(|e| e.into_inner()) = next;
     }
