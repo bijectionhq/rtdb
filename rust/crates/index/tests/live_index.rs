@@ -5,9 +5,8 @@ use std::sync::Arc;
 use rtdb_columnar::MemoryBudget;
 use rtdb_format::keys::TrieKey;
 use rtdb_index::{CatalogTrie, PartitionState, Snapshot, StagedWrite, StoredOperation, TransactionBuffer};
-use rtdb_temporal::HistoryResolver;
-use rtdb_trie::{EventMerge, TrieConfig};
-use rtdb_types::{kernel::Pos, EntityId, Interval, LogicalType, ScalarType, TableRef, TemporalBounds, Timestamp, TransactionKey, TxId, Value};
+use rtdb_trie::TrieConfig;
+use rtdb_types::{kernel::Pos, EntityId, Interval, LogicalType, ScalarType, TableRef, Timestamp, TransactionKey, TxId, Value};
 
 fn table() -> TableRef { TableRef::new("public", "docs") }
 fn key(id: i64) -> TransactionKey { TransactionKey { tx_id: TxId(id), system_time: Timestamp(100 + id) } }
@@ -315,29 +314,6 @@ fn table_membership_includes_seeded_empty_catalogs_and_keeps_its_captured_genera
     assert!(!before.contains_table(&table()));
     assert!(state.open_snapshot(Some(key(0).tx_id)).contains_table(&table()));
     assert!(!state.open_snapshot(Some(key(0).tx_id)).contains_table(&TableRef::new("missing", "docs")));
-}
-
-#[test]
-fn put_delete_erase_and_reinsert_preserve_same_transaction_order() {
-    let state = PartitionState::empty(TrieConfig::default()).unwrap();
-    let budget = MemoryBudget::new(1 << 24);
-    let mut tx = TransactionBuffer::new(state.resolving_snapshot(&[]).unwrap(), key(0), budget).unwrap();
-    tx.put(table(), document(1, 10), Interval::ALL).unwrap();
-    tx.delete(table(), &EntityId::Integer(1), Interval::ALL).unwrap();
-    tx.put(table(), document(1, 20), Interval::ALL).unwrap();
-    tx.erase(table(), &EntityId::Integer(1)).unwrap();
-    tx.put(table(), document(1, 30), Interval::ALL).unwrap();
-    let snapshot = tx.snapshot().unwrap();
-    let streams: Vec<_> = snapshot.segments(&table()).iter().map(|segment| segment.ordered_events().unwrap()).collect();
-    let merge = EventMerge::new(streams.iter().map(Vec::as_slice).collect()).unwrap();
-    let mut resolver = HistoryResolver::new(TemporalBounds::default(), false);
-    let mut documents = Vec::new();
-    for event in merge {
-        for row in resolver.resolve(&event.header, event.source.clone()).unwrap() {
-            if let StoredOperation::Put(document) = row.source.event().unwrap().operation { documents.push(document); }
-        }
-    }
-    assert_eq!(documents, vec![document(1, 30)]);
 }
 
 #[test]

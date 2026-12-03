@@ -1,5 +1,7 @@
 #[path = "allocation.rs"]
 pub(crate) mod allocation;
+#[path = "compact/mod.rs"]
+mod compact;
 #[path = "key_tables.rs"]
 mod key_tables;
 
@@ -28,9 +30,9 @@ use rtdb_temporal::AdmittedPolygonCalculator;
 use rtdb_types::{AnomalyKind, EventOp, Iid, Interval, LogicalType, Result, RunEndWidth, ScalarType, StorageEpoch, StorageVersion, TableRef, Timestamp};
 use tokio_util::sync::CancellationToken;
 use crate::{CompactionExecutor, CompactionJob, RecencyMode, SnapshotSource};
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RecencyPartition { Week, Month, Quarter, Year }
+use compact::key::same_time_key;
+pub use compact::route::{RecencyPartition, recency_partition};
+use compact::step::{EntityStates, SameTimeState, needs_same_time_resolution};
 
 #[derive(Clone, Debug)]
 pub struct MergeConfig {
@@ -623,56 +625,6 @@ fn merged_put_schema(inputs: &[InputSegment]) -> Result<Option<StructFields<Logi
     Ok(Some(fields))
 }
 
-/// Page and trie order use IID, then descending system time. Each complete
-/// key within the current physical bucket owns its temporal state.
-struct EntityStates<'a, State> {
-    bucket: Option<Iid>,
-    plain: Option<State>,
-    keyed: BTreeMap<&'a [u8], (State, Arc<MemoryReservation>)>,
-}
-
-impl<'a, State> EntityStates<'a, State> {
-    fn new() -> Self {
-        Self { bucket: None, plain: None, keyed: BTreeMap::new() }
-    }
-
-    fn get(
-        &mut self, event: &'a PageEvent, memory: &Arc<MemoryBudget>,
-        init: impl FnOnce() -> State,
-    ) -> Result<&mut State> {
-        if self.bucket != Some(event.iid) {
-            self.plain = None;
-            self.keyed.clear();
-            self.bucket = Some(event.iid);
-        }
-        let Some(key) = event.entity_key() else { return Ok(self.plain.get_or_insert_with(init)); };
-        match self.keyed.entry(key) {
-            std::collections::btree_map::Entry::Occupied(entry) => Ok(&mut entry.into_mut().0),
-            std::collections::btree_map::Entry::Vacant(entry) => {
-                let charge = memory.reserve(std::mem::size_of::<State>() + 512)?;
-                Ok(&mut entry.insert((init(), charge)).0)
-            }
-        }
-    }
-}
-
-fn same_time_key(event: &PageEvent) -> (Iid, Option<Vec<u8>>, Timestamp) {
-    (event.iid, event.entity_key().map(<[u8]>::to_vec), event.system_from)
-}
-
-struct SameTimeState {
-    calculator: AdmittedPolygonCalculator,
-    system_from: Option<Timestamp>,
-    erased: bool,
-}
-
-fn needs_same_time_resolution(events: &[PageEvent]) -> bool {
-    events.windows(2).any(|pair| pair[0].iid >= pair[1].iid)
-        || events.iter().any(|event| {
-            event.op == EventOp::Erase || event.valid_time.is_empty() || event.system_from == Timestamp::MAX
-        })
-}
-
 fn resolve_same_time(events: &[PageEvent], memory: &Arc<MemoryBudget>) -> Result<(Vec<PageEvent>, Vec<Arc<MemoryReservation>>)> {
     let mut result = Vec::new();
     let mut charges = Vec::new();
@@ -715,17 +667,6 @@ fn resolve_same_time(events: &[PageEvent], memory: &Arc<MemoryBudget>) -> Result
         })?;
     }
     Ok((result, charges))
-}
-
-pub fn recency_partition(recency: Timestamp, partition: RecencyPartition) -> Result<CivilDate> {
-    let epoch_day = recency.0.div_euclid(86_400_000_000) - i64::from(recency.0.rem_euclid(86_400_000_000) == 0);
-    let date = CivilDate::from_epoch_day(epoch_day)?;
-    match partition {
-        RecencyPartition::Week => date.plus_days(i64::from(8 - date.iso_day_of_week())),
-        RecencyPartition::Month => CivilDate::from_ymd(date.year(), date.month(), 1)?.plus_months(1),
-        RecencyPartition::Quarter => CivilDate::from_ymd(date.year(), (date.month() - 1) / 3 * 3 + 1, 1)?.plus_months(3),
-        RecencyPartition::Year => CivilDate::from_ymd(date.year() + 1, 1, 1),
-    }
 }
 
 #[async_trait]
@@ -2082,6 +2023,101 @@ mod tests {
         assert_eq!(error.code, "rtdb/memory-budget-exceeded");
         assert_eq!(writer.bytes_written(), position);
         assert_eq!(memory.used_bytes(), before);
+    }
+
+    fn merge_event_headers<R>(
+        streams: &[Vec<rtdb_trie::EventRow<R>>],
+    ) -> Option<Vec<&rtdb_trie::EventRow<R>>> {
+        let key = |(stream, row): row_heap::Head| {
+            compact::key::row_key(streams[stream][row].header, stream, row, stream)
+        };
+        let mut heads = row_heap::from_pages(streams.len(), |stream| streams[stream].len(), key)?;
+        let mut events = Vec::new();
+        while let Some(&(stream, _)) = heads.first() {
+            let (page, row) = row_heap::take_minimum(&mut heads, streams[stream].len(), key);
+            events.push(&streams[page][row]);
+        }
+        Some(events)
+    }
+
+    #[test]
+    fn compaction_heap_retains_equal_time_stream_precedence() {
+        let event = |entity, system, source| rtdb_trie::EventRow {
+            header: rtdb_types::EventHeader {
+                position: None,
+                commit_position: 0,
+                iid: Iid([entity; 16]),
+                system_from: Timestamp(system),
+                valid_time: Interval::ALL,
+                op: EventOp::Put,
+            },
+            source,
+        };
+        let first = vec![
+            event(1, 3, "a3"),
+            event(1, 2, "a2-first"),
+            event(2, 9, "b9"),
+        ];
+        let second = vec![
+            event(1, 2, "a2-second"),
+            event(1, 1, "a1"),
+            event(3, 1, "c1"),
+        ];
+        let streams = [first, second];
+        let merged = merge_event_headers(&streams).unwrap();
+        assert_eq!(
+            merged.iter().map(|row| row.source).collect::<Vec<_>>(),
+            ["a3", "a2-first", "a2-second", "a1", "b9", "c1"]
+        );
+        assert!(merge_event_headers(&[vec![event(1, 1, "older"), event(1, 2, "newer")]]).is_none());
+    }
+
+    #[test]
+    fn compaction_heap_keeps_put_after_same_transaction_erase() {
+        use rtdb_index::{PartitionState, StoredOperation, TransactionBuffer};
+        use rtdb_temporal::HistoryResolver;
+        use rtdb_types::{EntityId, TemporalBounds, TransactionKey, TxId, Value};
+
+        let table = TableRef::new("public", "docs");
+        let document = |value| {
+            StructFields::from([
+                ("_id".into(), Value::I64(1)),
+                ("v".into(), Value::I64(value)),
+            ])
+        };
+        let state = PartitionState::empty(rtdb_trie::TrieConfig::default()).unwrap();
+        let budget = MemoryBudget::new(1 << 24);
+        let key = TransactionKey {
+            tx_id: TxId(0),
+            system_time: Timestamp(100),
+        };
+        let mut tx =
+            TransactionBuffer::new(state.resolving_snapshot(&[]).unwrap(), key, budget).unwrap();
+        tx.put(table.clone(), document(10), Interval::ALL).unwrap();
+        tx.delete(table.clone(), &EntityId::Integer(1), Interval::ALL)
+            .unwrap();
+        tx.put(table.clone(), document(20), Interval::ALL).unwrap();
+        tx.erase(table.clone(), &EntityId::Integer(1)).unwrap();
+        tx.put(table.clone(), document(30), Interval::ALL).unwrap();
+        let snapshot = tx.snapshot().unwrap();
+        let streams: Vec<_> = snapshot
+            .segments(&table)
+            .iter()
+            .map(|segment| segment.ordered_events().unwrap())
+            .collect();
+        let mut resolver = HistoryResolver::new(TemporalBounds::default(), false);
+        let mut documents = Vec::new();
+        for event in merge_event_headers(&streams).unwrap() {
+            for row in resolver
+                .resolve(&event.header, event.source.clone())
+                .unwrap()
+            {
+                if let StoredOperation::Put(document) = row.source.event().unwrap().operation {
+                    documents.push(document);
+                }
+            }
+        }
+        assert_eq!(documents, vec![document(30)]);
     }
 
     #[test]

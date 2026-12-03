@@ -76,8 +76,7 @@ impl<'a> RowHeap<'a> {
     fn key(streams: &[PageRows], (stream, row): row_heap::Head) -> row_heap::Key {
         let page = &streams[stream];
         let event = &page.events[row];
-        let (_, order) = event.header().precedence();
-        (u128::from_be_bytes(event.iid.0), event.system_from.0, order, page.source_precedence, event.page_ordinal(), stream)
+        super::compact::key::row_key(event.header(), page.source_precedence, event.page_ordinal(), stream)
     }
 
     pub fn next(&mut self) -> Option<row_heap::Head> {

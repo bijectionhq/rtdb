@@ -1,7 +1,7 @@
 use std::{cell::RefCell, cmp::Reverse, convert::Infallible, sync::Arc};
 
-use rtdb_trie::{Bucketer, ColumnSummary, Comparison, EventMerge, EventRow, IidReader, MemoryHashTrie, PageSummary, Path, PersistedNode, PersistedTrie, PruningOptions, ScalarBounds, TemporalSummary, TrieConfig, TrieNode, select_pages};
-use rtdb_types::{EventHeader, EventOp, Iid, Interval, Result, TemporalBounds, Timestamp, Value};
+use rtdb_trie::{Bucketer, ColumnSummary, Comparison, IidReader, MemoryHashTrie, PageSummary, Path, PersistedNode, PersistedTrie, PruningOptions, ScalarBounds, TemporalSummary, TrieConfig, TrieNode, select_pages};
+use rtdb_types::{Iid, Interval, Result, TemporalBounds, Timestamp, Value};
 
 fn iid(value: u32) -> Iid {
     let mut iid = [0; 16];
@@ -489,19 +489,6 @@ fn persisted_leaf_stops_on_an_iid_error_during_order_validation() {
     let error = MemoryHashTrie::from_persisted(persisted, &reader).unwrap_err();
     assert_eq!(error.code, "test/iid-read");
     assert_eq!(reader.visited.into_inner(), [0, 1, 2, 0, 1]);
-}
-
-fn event(entity: u32, system: i64, source: &'static str) -> EventRow<&'static str> {
-    EventRow { header: EventHeader { position: None, commit_position: 0, iid: iid(entity), system_from: Timestamp(system), valid_time: Interval::ALL, op: EventOp::Put }, source }
-}
-
-#[test]
-fn segment_merge_orders_histories_and_retains_equal_time_precedence() {
-    let first = vec![event(1, 3, "a3"), event(1, 2, "a2-first"), event(2, 9, "b9")];
-    let second = vec![event(1, 2, "a2-second"), event(1, 1, "a1"), event(3, 1, "c1")];
-    let merged = EventMerge::new(vec![&first, &second]).unwrap().map(|row| row.source).collect::<Vec<_>>();
-    assert_eq!(merged, vec!["a3", "a2-first", "a2-second", "a1", "b9", "c1"]);
-    assert!(EventMerge::new(vec![&[event(1, 1, "older"), event(1, 2, "newer")]]).is_err());
 }
 
 fn page(index: u32, valid: (i64, i64), system: (i64, i64)) -> PageSummary {
