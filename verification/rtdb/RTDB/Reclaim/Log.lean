@@ -80,6 +80,24 @@ theorem authenticated_checkpoint_dependencies {s : State} {id : RootId} {root : 
     (fun x (here : x = .obj image) => here.symm ▸ pin)
     (fun _ _ reaches edge => .edge reaches edge) name (complete name member)
 
+theorem authenticated_replay_dependencies {s : State} {id : RootId} {root : Root}
+    {checkpoint : Position} {image : RTDB.Core.ObjectName}
+    {baseReads : Names} {tailReads : Position → Names}
+    (complete : ClosureComplete s id checkpoint) (live : s.live id root)
+    (imagePinned : .obj image ∈ root.target.names)
+    (baseEdges : ∀ name, baseReads name → Reach s.edges (· = .obj image) name)
+    (tailEdges : ∀ position, checkpoint < position → position ≤ s.head →
+      ∀ name, tailReads position name → Reach s.edges (· = .pos position) name) :
+    Subset (fun name => baseReads name ∨
+      ∃ position, checkpoint < position ∧ position ≤ s.head ∧ tailReads position name) s.reach := by
+  intro name required
+  rcases required with inBase | ⟨position, later, applied, inTail⟩
+  · exact authenticated_checkpoint_dependencies live imagePinned baseEdges name inBase
+  · have retained := recovery_suffix_reached complete later applied
+    exact closure_least (edges := s.edges) (closed := s.reach)
+      (fun x (here : x = .pos position) => here.symm ▸ retained)
+      (fun _ _ reaches edge => .edge reaches edge) name (tailEdges position later applied name inTail)
+
 theorem active_recovery_survives_trim {s : State} {id : RootId} {checkpoint : Position}
     (complete : ClosureComplete s id checkpoint) (inv : s.inv)
     (inHistory : checkpoint < s.head) : s.floor ≤ checkpoint := by
