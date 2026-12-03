@@ -211,11 +211,11 @@ mod tests {
         let row = |id| StructFields::from([("_id".into(), id), ("sealed_payload".into(), Value::Binary(vec![9]))]);
         let mut candidate = OpenTransaction::new(state.snapshot(), key(2, 200), &options, &context)?;
         let marker = Documents::new(vec![row(Value::Utf8("world-column/fixture".into()))], &memory)?;
-        assert!(candidate.write_owned(&root, &marker, None, None, None, true).await.is_err());
-        candidate.write_owned(&overlay, &marker, None, None, None, true).await?;
+        assert!(candidate.write_owned(&root, &marker, None, None, true).await.is_err());
+        candidate.write_owned(&overlay, &marker, None, None, true).await?;
         let keys = [high.clone(), adjacent, low.clone()];
         let rows = Documents::new(keys.iter().map(|id| row(Value::Binary(id.clone()))).collect(), &memory)?;
-        candidate.write_owned(&root, &rows, None, None, None, true).await?;
+        candidate.write_owned(&root, &rows, None, None, true).await?;
         let at = Timestamp(200);
         let held = context.query_context(candidate.snapshot()?, at, "UTC", None)?;
         let within = Some(rtdb_columnar::EntityIdRef::Binary(&prefix));
@@ -253,7 +253,7 @@ mod tests {
         let marker = Documents::new(vec![StructFields::from([
             ("_id".into(), Value::Utf8(fence.clone())),
         ])], &memory)?;
-        candidate.write_owned(&OwnedRelation::new(FENCES)?, &marker, None, Some(Timestamp::MIN), None, true).await?;
+        candidate.write_owned(&OwnedRelation::new(FENCES)?, &marker, Some(Timestamp::MIN), None, true).await?;
         candidate.check_final_constraints(&[bound(0)]).await?;
         Ok(())
     }

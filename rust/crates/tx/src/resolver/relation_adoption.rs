@@ -204,7 +204,7 @@ impl OpenTransaction<'_> {
             ("_id".into(), Value::Utf8(format!("fact_partition_head:{}", destination.name()))),
         ]);
         let documents = Documents::new(vec![head], &self.context.memory)?;
-        self.write_owned(&publication, &documents, None, Some(Timestamp::MIN), None, true).await?;
+        self.write_owned(&publication, &documents, Some(Timestamp::MIN), None, true).await?;
         self.buffer.put(OwnedRelation::adopted_catalog(owner), StructFields::from([
             ("_id".into(), Value::Utf8(destination.name().into())),
             ("predecessor".into(), Value::Utf8(source.name().into())),
@@ -1073,9 +1073,9 @@ mod tests {
             document(&EntityId::Binary(vec![0, 0xff, 1]), &source_order, &source_creation, None),
             document(&EntityId::Binary(vec![1]), &source_order, &source_creation, Some(Value::Binary(vec![2]))),
         ], &memory)?;
-        original.write_owned(&source, &put, None, None, None, true).await?;
+        original.write_owned(&source, &put, None, None, true).await?;
         let marker = Documents::new(vec![StructFields::from([("_id".into(), source_head.as_value())])], &memory)?;
-        original.write_owned(&publications, &marker, None, Some(Timestamp::MIN), None, true).await?;
+        original.write_owned(&publications, &marker, Some(Timestamp::MIN), None, true).await?;
         original.write_owned_changes().await?;
         state.apply(&original.buffer.stage()?.assign_event_origins(&memory)?)?;
         let mut deletion = OpenTransaction::new(state.snapshot(), key(3, 200), &options, &context)?;
@@ -1188,7 +1188,7 @@ mod tests {
         let put = Documents::new(vec![
             document(&EntityId::Binary(vec![2]), &target_order, &target_creation, None),
         ], &memory)?;
-        next.write_owned(&target, &put, None, None, None, true).await?;
+        next.write_owned(&target, &put, None, None, true).await?;
         next.write_owned_changes().await?;
         state.apply(&next.buffer.stage()?)?;
         let after = context.query_context(state.snapshot(), Timestamp(400), "UTC", None)?;

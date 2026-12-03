@@ -1526,10 +1526,10 @@ impl<'a> OpenTransaction<'a> {
                     self.execute_sql_arguments(sql, &arguments).await
                 }.await.map_err(|error| error.with_context("sql", sql.as_str().into()))
             }
-            Operation::Public(TxOp::PutArrowDocs { table, documents }) => self.put_arrow_documents(table, documents, None, None, None, false).await,
+            Operation::Public(TxOp::PutArrowDocs { table, documents }) => self.put_arrow_documents(table, documents, None, None, false).await,
             Operation::Public(TxOp::WriteArrowDocs { table, documents, write, valid_from, valid_to }) => match write {
-                ArrowDocumentWrite::Put => self.put_arrow_documents(table, documents, None, *valid_from, *valid_to, false).await,
-                ArrowDocumentWrite::Insert => self.put_arrow_documents(table, documents, None, *valid_from, *valid_to, true).await,
+                ArrowDocumentWrite::Put => self.put_arrow_documents(table, documents, *valid_from, *valid_to, false).await,
+                ArrowDocumentWrite::Insert => self.put_arrow_documents(table, documents, *valid_from, *valid_to, true).await,
                 ArrowDocumentWrite::Patch => self.patch_arrow_documents(table, documents, *valid_from, *valid_to).await,
             },
             Operation::Public(TxOp::OwnedDeclareRelation { relation, schema }) =>
@@ -1565,9 +1565,7 @@ impl<'a> OpenTransaction<'a> {
                     return Ok(());
                 }
                 if let Some(documents) = control.arrow_replacement() {
-                    let iid = self.buffer.iids(&control.table()).of(control.id());
-                    return self.put_arrow_documents(&control.table(), documents, Some(&[iid]),
-                        Some(Timestamp(0)), Some(Timestamp::MAX), false).await;
+                    return self.put_arrow_documents(&control.table(), documents, Some(Timestamp(0)), Some(Timestamp::MAX), false).await;
                 }
                 if let Some(replacement) = control.replacement() {
                     let valid = interval(Timestamp(0), Timestamp::MAX)?;
@@ -1583,10 +1581,10 @@ impl<'a> OpenTransaction<'a> {
                     // The ordered preconditions compared the exact original
                     // registration and its lease on the base snapshot.
                     let owner = self.options.user.as_deref().ok_or_else(no_owned_principal)?;
-                    self.put_documents(&relation.table(owner), &documents, None, Some(Timestamp::MIN), Some(Timestamp::MAX),
+                    self.put_documents(&relation.table(owner), &documents, Some(Timestamp::MIN), Some(Timestamp::MAX),
                         DocumentWrite::Owned { relation: &relation, owner, create_only: false }).await?;
                 } else {
-                    self.write_owned(&relation, &documents, None, None, None, previous.is_none() || sibling.is_some()).await?;
+                    self.write_owned(&relation, &documents, None, None, previous.is_none() || sibling.is_some()).await?;
                 }
                 if matches!(*root, crate::OwnedForkRoot::Writes | crate::OwnedForkRoot::WritesAdvance | crate::OwnedForkRoot::WritesRenewal | crate::OwnedForkRoot::WritesSibling | crate::OwnedForkRoot::ProposalWrites | crate::OwnedForkRoot::ProposalHold | crate::OwnedForkRoot::ProposalShorten) {
                     self.publish_owned_root_head().await?;
@@ -1614,16 +1612,16 @@ impl<'a> OpenTransaction<'a> {
             Operation::Public(TxOp::OwnedDelete { relation, id, valid_from, valid_to }) =>
                 self.delete_owned(relation, id, *valid_from, *valid_to).await,
             Operation::Public(TxOp::OwnedArrowDocs { relation, documents, create_only, valid_from, valid_to }) =>
-                self.write_owned_arrow(relation, documents, None, *valid_from, *valid_to, *create_only).await,
+                self.write_owned_arrow(relation, documents, *valid_from, *valid_to, *create_only).await,
             Operation::Public(TxOp::OwnedInsertDocs { relation, documents, valid_from, valid_to }) =>
-                self.write_owned(relation, documents, None, *valid_from, *valid_to, true).await,
+                self.write_owned(relation, documents, *valid_from, *valid_to, true).await,
             Operation::Public(TxOp::OwnedRelativePeriod { .. }) => Err(Anomaly::incorrect(
                 "rtdb.owned/validity-policy", "The Root period must be placed before staging",
             )),
             Operation::Public(TxOp::OwnedReplaceDocs { relation, documents, valid_from, valid_to }) =>
-                self.write_owned(relation, documents, None, *valid_from, *valid_to, false).await,
-            Operation::Public(TxOp::InsertDocs { table, documents, valid_from, valid_to }) => self.put_documents(table, documents, None, *valid_from, *valid_to, DocumentWrite::Insert).await,
-            Operation::Public(TxOp::PutDocs { table, documents, valid_from, valid_to }) => self.put_documents(table, documents, None, *valid_from, *valid_to, DocumentWrite::Put).await,
+                self.write_owned(relation, documents, *valid_from, *valid_to, false).await,
+            Operation::Public(TxOp::InsertDocs { table, documents, valid_from, valid_to }) => self.put_documents(table, documents, *valid_from, *valid_to, DocumentWrite::Insert).await,
+            Operation::Public(TxOp::PutDocs { table, documents, valid_from, valid_to }) => self.put_documents(table, documents, *valid_from, *valid_to, DocumentWrite::Put).await,
             Operation::Public(TxOp::DeleteDocs { table, ids, valid_from, valid_to }) => {
                 check_table(table)?;
                 if ids.ids().is_empty() { return Ok(()); }
@@ -3036,7 +3034,7 @@ impl<'a> OpenTransaction<'a> {
         let mut terminal = self.owned_worlds.get(&world).ok_or_else(OwnedWorld::unavailable)?.0.record();
         terminal.insert("dropped".into(), Value::Bool(true));
         let documents = crate::Documents::new(vec![terminal], &self.context.memory)?;
-        self.write_owned(&OwnedRelation::world_catalog(), &documents, None, None, None, false).await
+        self.write_owned(&OwnedRelation::world_catalog(), &documents, None, None, false).await
     }
 
     async fn publish_owned_root_head(&mut self) -> Result<()> {
@@ -3044,7 +3042,7 @@ impl<'a> OpenTransaction<'a> {
         let documents = crate::Documents::new(vec![StructFields::from([
             ("_id".into(), Value::Utf8("head".into())),
         ])], &self.context.memory)?;
-        self.write_owned(&relation, &documents, None, Some(Timestamp::MIN), Some(Timestamp::MAX), false).await
+        self.write_owned(&relation, &documents, Some(Timestamp::MIN), Some(Timestamp::MAX), false).await
     }
 
     async fn reserve_owned_attempt(&mut self, attempt: &str, fingerprint: [u8; 32]) -> Result<()> {
@@ -3064,7 +3062,7 @@ impl<'a> OpenTransaction<'a> {
         let docs = crate::Documents::new(
             vec![attempt_marker_document(marker.context, marker.fingerprint)], &self.context.memory,
         )?;
-        self.write_owned(&relation, &docs, None, Some(Timestamp::MIN), Some(Timestamp::MAX), true).await
+        self.write_owned(&relation, &docs, Some(Timestamp::MIN), Some(Timestamp::MAX), true).await
     }
 
     async fn sweep_owned_expiry(
@@ -3365,7 +3363,7 @@ impl<'a> OpenTransaction<'a> {
         self.record_owned_change(relation, id.clone(), rtdb_types::OwnedChangeKind::Delete, valid, position, fixed)
     }
 
-    async fn write_owned(&mut self, relation: &rtdb_types::OwnedRelation, documents: &crate::Documents, iids: Option<&[Iid]>, from: Option<Timestamp>, to: Option<Timestamp>, create_only: bool) -> Result<()> {
+    async fn write_owned(&mut self, relation: &rtdb_types::OwnedRelation, documents: &crate::Documents, from: Option<Timestamp>, to: Option<Timestamp>, create_only: bool) -> Result<()> {
         if relation.name() == rtdb_types::OWNED_ATTEMPT_RELATION
             && (!create_only || from != Some(Timestamp::MIN) || to.is_some_and(|to| to != Timestamp::MAX)
                 || documents.rows().iter().any(|row| row.len() != 2
@@ -3377,16 +3375,6 @@ impl<'a> OpenTransaction<'a> {
         let options = self.options;
         let owner = options.user.as_deref().filter(|owner| !owner.is_empty()).ok_or_else(no_owned_principal)?;
         let table = relation.table(owner);
-        if let Some(iids) = iids {
-            if iids.len() != documents.rows().len() {
-                return Err(Anomaly::incorrect("xtdb/invalid-iids", "Document and IID counts differ"));
-            }
-            for (document, iid) in documents.rows().iter().zip(iids) {
-                if self.buffer.iids(&table).of(&crate::source::owned_document_id(document, &self.context.memory)?) != *iid {
-                    return Err(Anomaly::incorrect("xtdb/invalid-iids", "Owned document IID does not match its identity"));
-                }
-            }
-        }
         let uses_ordered_micros = documents.columns().iter().any(|name| name == ordered_micros::FIELD);
         if uses_ordered_micros && (!relation.is_root_data()
             || self.context.owned_witness_scope.is_none() || self.hosted_replay.is_some()
@@ -3415,7 +3403,7 @@ impl<'a> OpenTransaction<'a> {
                     return Err(unavailable());
                 }
             }
-            return self.put_documents(&table, documents, iids, Some(Timestamp::MIN), Some(Timestamp::MAX),
+            return self.put_documents(&table, documents, Some(Timestamp::MIN), Some(Timestamp::MAX),
                 DocumentWrite::Owned { relation, owner, create_only }).await;
         }
         if let Some(root) = relation.root_relation() {
@@ -3445,7 +3433,7 @@ impl<'a> OpenTransaction<'a> {
                     self.reserve_bounded_period_write(relation, id)?;
                 }
             }
-            return self.put_documents(&table, documents, iids, Some(period.lower()), Some(period.upper()),
+            return self.put_documents(&table, documents, Some(period.lower()), Some(period.upper()),
                 DocumentWrite::Owned { relation, owner, create_only }).await;
         }
         let declaration = self.read_owned_schema(owner, relation).await?;
@@ -3505,7 +3493,7 @@ impl<'a> OpenTransaction<'a> {
                     self.reserve_bounded_period_write(relation, id)?;
                 }
             }
-            return self.put_documents(&table, documents, iids, Some(valid.lower()), Some(valid.upper()),
+            return self.put_documents(&table, documents, Some(valid.lower()), Some(valid.upper()),
                 DocumentWrite::Owned { relation, owner, create_only }).await;
         }
         if let Some((schema, _retained)) = declaration {
@@ -3548,11 +3536,11 @@ impl<'a> OpenTransaction<'a> {
                 if next.expired_created_through > floor.expired_created_through {
                     self.put_owned_lifetime_floor(owner, relation, next)?;
                 }
-                return self.put_documents(&table, documents, iids, Some(created), Some(expires),
+                return self.put_documents(&table, documents, Some(created), Some(expires),
                     DocumentWrite::Owned { relation, owner, create_only }).await;
             }
         }
-        self.put_documents(&table, documents, iids, from, to, DocumentWrite::Owned { relation, owner, create_only }).await
+        self.put_documents(&table, documents, from, to, DocumentWrite::Owned { relation, owner, create_only }).await
     }
 
     async fn world_shadow_write_period(
@@ -3604,7 +3592,7 @@ impl<'a> OpenTransaction<'a> {
 
     async fn write_arrow_world_shadow(
         &mut self, owner: &str, relation: &OwnedRelation, root: &OwnedRelation,
-        documents: &ArrowDocuments, iids: Option<&[Iid]>, from: Option<Timestamp>, to: Option<Timestamp>,
+        documents: &ArrowDocuments, from: Option<Timestamp>, to: Option<Timestamp>,
         create_only: bool,
     ) -> Result<()> {
         use rtdb_types::{OwnedChangeKind, OwnedWorld, WorldShadow};
@@ -3697,7 +3685,7 @@ impl<'a> OpenTransaction<'a> {
         let mut projection = OwnedPutProjection::default();
         for row in 0..array.len() {
             let (id, _identity) = read_id(row)?;
-            let iid = iids.map_or_else(|| self.buffer.iids(&table).of(&id), |iids| iids[row]);
+            let iid = self.buffer.iids(&table).of(&id);
             let mut positions = Vec::new();
             let mut kind = OwnedChangeKind::Put;
             for (position, cell) in row_cells(row).enumerate() {
@@ -3729,7 +3717,6 @@ impl<'a> OpenTransaction<'a> {
 
     async fn write_owned_arrow(
         &mut self, relation: &rtdb_types::OwnedRelation, documents: &ArrowDocuments,
-        replay: Option<&[Iid]>,
         from: Option<Timestamp>, to: Option<Timestamp>, create_only: bool,
     ) -> Result<()> {
         let row_layout = documents.owned_row_layout().is_some();
@@ -3739,19 +3726,8 @@ impl<'a> OpenTransaction<'a> {
             return Err(rtdb_types::OwnedWorld::unavailable());
         }
         let owner = self.options.user.as_deref().filter(|owner| !owner.is_empty()).ok_or_else(no_owned_principal)?;
-        if row_layout && let Some(iids) = replay {
-            if iids.len() != documents.row_count() {
-                return Err(Anomaly::incorrect("xtdb/invalid-iids", "Document and IID counts differ"));
-            }
-            let table_iids = self.buffer.iids(&relation.table(owner));
-            for (row, iid) in iids.iter().enumerate() {
-                if documents.owned_id_ref(row)?.iid_in(&table_iids) != *iid {
-                    return Err(Anomaly::incorrect("xtdb/invalid-iids", "Owned document IID does not match its identity"));
-                }
-            }
-        }
         if let Some(root) = relation.root_relation() {
-            return self.write_arrow_world_shadow(owner, relation, &root, documents, replay, from, to, create_only).await;
+            return self.write_arrow_world_shadow(owner, relation, &root, documents, from, to, create_only).await;
         }
         let table = relation.table(owner);
         let declaration = self.read_owned_schema(owner, relation).await?;
@@ -3766,7 +3742,7 @@ impl<'a> OpenTransaction<'a> {
                 && row_layout_scalar_root_layout(documents);
             if !typed_lifetime && !row_layout_scalar_root {
                 let rows = documents.read_owned_row_layout(&self.context.memory)?;
-                return self.write_owned(relation, &rows, replay, from, to, create_only).await;
+                return self.write_owned(relation, &rows, from, to, create_only).await;
             }
         }
         let base_time = self.terms_time;
@@ -3821,9 +3797,6 @@ impl<'a> OpenTransaction<'a> {
         }
         let mut lifetime_ids = BTreeSet::new();
         let array = documents.array();
-        if replay.is_some_and(|iids| iids.len() != array.len()) {
-            return Err(Anomaly::incorrect("xtdb/invalid-iids", "Document and IID counts differ"));
-        }
         let memory = Arc::clone(&self.context.memory);
         let _scratch = memory.reserve(4096usize.saturating_add(array.fields().len().saturating_mul(256)))?;
         let row_cells = |row: usize| array.fields().iter().zip(array.columns()).map(move |(field, values)| ArrowCell { field, array: values.as_ref(), row });
@@ -3876,7 +3849,7 @@ impl<'a> OpenTransaction<'a> {
             let id = documents.owned_id(row)?;
             require_root_carrier_id(relation, (&id).into())?;
             let iid = self.buffer.iids(&table).of(&id);
-            if !cell_is_present(id_cell)? || replay.is_some_and(|iids| iids[row] != iid) {
+            if !cell_is_present(id_cell)? {
                 return Err(Anomaly::incorrect("xtdb/invalid-iids", "Owned document IID does not match its identity"));
             }
             let mut filled = BTreeMap::<&str, Vec<u8>>::new();
@@ -4092,20 +4065,18 @@ impl<'a> OpenTransaction<'a> {
         self.buffer.append_batch(&relation.lifetime_table(owner), batch)
     }
 
-    async fn put_documents(&mut self, table: &TableRef, documents: &crate::Documents, iids: Option<&[Iid]>, from: Option<Timestamp>, to: Option<Timestamp>, write: DocumentWrite<'_>) -> Result<()> {
-
-        if iids.is_some_and(|iids| iids.len() != documents.rows().len()) { return Err(Anomaly::incorrect("xtdb/invalid-iids", "Document and IID counts differ")); }
+    async fn put_documents(&mut self, table: &TableRef, documents: &crate::Documents, from: Option<Timestamp>, to: Option<Timestamp>, write: DocumentWrite<'_>) -> Result<()> {
         let (relation, owner, create_only) = match write {
             DocumentWrite::Owned { relation, owner, create_only } => (relation, owner, create_only),
             DocumentWrite::Put | DocumentWrite::Insert => {
                 let documents = crate::source::owned_row_documents(documents, &self.context.memory)?;
-                return self.put_arrow_documents(table, &documents, iids, from, to, matches!(write, DocumentWrite::Insert)).await;
+                return self.put_arrow_documents(table, &documents, from, to, matches!(write, DocumentWrite::Insert)).await;
             }
         };
         let is_content = |name: &str| !matches!(name, "_valid_from" | "_valid_to");
         for (index, document) in documents.rows().iter().enumerate() {
             let id = crate::source::owned_document_id(document, &self.context.memory)?;
-            let iid = match iids { Some(iids) => iids[index], None => self.buffer.iids(table).of(&id) };
+            let iid = self.buffer.iids(table).of(&id);
             let default_from = from.unwrap_or(self.terms_time);
             let default_to = to.unwrap_or(Timestamp::MAX);
             let row_from = document.get("_valid_from").map(|value| timestamp(value, default_from)).transpose()?.unwrap_or(default_from);
@@ -4242,12 +4213,12 @@ impl<'a> OpenTransaction<'a> {
         Ok(())
     }
 
-    async fn put_arrow_documents(&mut self, table: &TableRef, documents: &crate::ArrowDocuments, iids: Option<&[Iid]>, from: Option<Timestamp>, to: Option<Timestamp>, create_only: bool) -> Result<()> {
+    async fn put_arrow_documents(&mut self, table: &TableRef, documents: &crate::ArrowDocuments, from: Option<Timestamp>, to: Option<Timestamp>, create_only: bool) -> Result<()> {
         let array = documents.array();
         let memory = Arc::clone(&self.context.memory);
         let bytes = array.len().checked_mul(128).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(overflow)?;
         let _scratch = memory.reserve(bytes)?;
-        let id = if iids.is_none() { documents.id_reader()? } else { None };
+        let id = documents.id_reader()?;
         let endpoint = |name: &str| -> Result<_> {
             array.fields().iter().enumerate()
                 .find(|(_, field)| field.name() == name && field.data_type() != &arrow_schema::DataType::Null)
@@ -4262,10 +4233,7 @@ impl<'a> OpenTransaction<'a> {
         let system_from = self.tx_key().system_time;
         let table_iids = self.buffer.iids(table);
         let header = |row| {
-            let iid = match iids {
-                Some(iids) => iids.get(row).copied().ok_or_else(|| Anomaly::incorrect("xtdb/invalid-iids", "Document and IID counts differ"))?,
-                None => documents.with_entity_id(row, id.as_ref(), &memory, |id| id.iid_in(&table_iids))?,
-            };
+            let iid = documents.with_entity_id(row, id.as_ref(), &memory, |id| id.iid_in(&table_iids))?;
             let valid_time = interval(row_time(&row_from, row, from.unwrap_or(system_from))?, row_time(&row_to, row, to.unwrap_or(Timestamp::MAX))?)?;
             Ok(EventHeader { position: None, commit_position: 0, iid, system_from, valid_time, op: EventOp::Put })
         };
@@ -5443,7 +5411,7 @@ mod tests {
                         tx.terms_time = Timestamp(3);
                     }
                 }
-                let expected = baseline.write_owned(&relation, &rows, None, from, to, true).await;
+                let expected = baseline.write_owned(&relation, &rows, from, to, true).await;
                 let observed = typed.apply_inner(op).await;
                 if coefficient == 10000 {
                     let error = expected.unwrap_err();
@@ -5517,7 +5485,7 @@ mod tests {
             let mut typed = OpenTransaction::new(snapshot.clone(), key, &options, &context)?;
             baseline.terms_time = Timestamp(18);
             typed.terms_time = Timestamp(18);
-            let expected = baseline.write_owned(&relation, &rows, None, from, to, true).await;
+            let expected = baseline.write_owned(&relation, &rows, from, to, true).await;
             let observed = typed.apply_inner(op).await;
             if reject {
                 let error = expected.unwrap_err();
@@ -5580,7 +5548,7 @@ mod tests {
         };
         let rows = documents.read_owned_row_layout(&memory)?;
         let mut baseline = OpenTransaction::new(snapshot.clone(), key, &options, &context)?;
-        baseline.write_owned(&relation, &rows, None, None, None, true).await?;
+        baseline.write_owned(&relation, &rows, None, None, true).await?;
         let mut typed = OpenTransaction::new(snapshot, key, &options, &context)?;
         typed.apply(operation).await?;
         let baseline = baseline.buffer.stage()?;
@@ -6133,27 +6101,27 @@ mod tests {
             let mut tx = OpenTransaction::new(base.clone(), ordered, &options, &context)?;
             tx.owned_worlds.insert(world, (record, memory.reserve(4096)?));
             let overlay = relation.in_world(world)?;
-            let error = tx.write_owned(&overlay, &charged, None, None, None, false).await.unwrap_err();
+            let error = tx.write_owned(&overlay, &charged, None, None, false).await.unwrap_err();
             assert_eq!(error.code, "rtdb.owned/world-capacity-uncovered");
             if matches!(mode, WorldClockMode::Held { .. }) {
-                let error = tx.write_owned(&overlay, &allowed, None, Some(cut.system_time), Some(Timestamp::MAX), false).await.unwrap_err();
+                let error = tx.write_owned(&overlay, &allowed, Some(cut.system_time), Some(Timestamp::MAX), false).await.unwrap_err();
                 assert_eq!(error.code, "rtdb.owned/validity-policy");
             }
-            tx.write_owned(&overlay, &allowed, None, None, None, false).await?;
+            tx.write_owned(&overlay, &allowed, None, None, false).await?;
             assert_eq!(tx.read_owned_revision("owner", &overlay, &id, Interval::at(valid)?).await?, Some(ordered.system_time));
-            tx.write_owned(&overlay, &withdrawn, None, None, None, false).await?;
+            tx.write_owned(&overlay, &withdrawn, None, None, false).await?;
             if matches!(mode, WorldClockMode::Held { .. }) {
                 let period_schema = OwnedSchema::from_json(br#"{"fields":[{"name":"partition","type":{"kind":"binary"},"optional":false,"nullable":false}],"validity":"bounded_period"}"#)?;
                 let (world, _) = tx.owned_worlds.get_mut(&world).expect("original test world");
                 world.schemas = WorldSchemas::new(BTreeMap::from([(relation.name().into(), period_schema)]))?;
                 let from = Timestamp(10);
                 let to = Timestamp(30);
-                let error = tx.write_owned(&overlay, &allowed, None, Some(from), Some(Timestamp::MAX), false).await.unwrap_err();
+                let error = tx.write_owned(&overlay, &allowed, Some(from), Some(Timestamp::MAX), false).await.unwrap_err();
                 assert_eq!(error.code, "rtdb.owned/validity-policy");
-                tx.write_owned(&overlay, &allowed, None, Some(from), Some(to), false).await?;
+                tx.write_owned(&overlay, &allowed, Some(from), Some(to), false).await?;
                 assert_eq!(tx.read_owned_revision("owner", &overlay, &id, Interval::at(from)?).await?, Some(ordered.system_time));
                 assert_eq!(tx.read_owned_revision("owner", &overlay, &id, Interval::at(to)?).await?, None);
-                let error = tx.write_owned(&overlay, &withdrawn, None, Some(from), Some(to), false).await.unwrap_err();
+                let error = tx.write_owned(&overlay, &withdrawn, Some(from), Some(to), false).await.unwrap_err();
                 assert_eq!(error.code, "rtdb.owned/repeated-period");
             }
         }
@@ -6204,8 +6172,7 @@ mod tests {
         let mut root = OpenTransaction::new(state.value().snapshot(), cut, &options, &context)?;
         root.declare_owned_relation(&relation, &schema).await?;
         root.declare_owned_unique_path(&relation, &OwnedRelation::new("by-key")?, "key").await?;
-        root.write_owned(&relation, &crate::Documents::new(vec![fact(&parent_holder)], &memory)?,
-            None, Some(Timestamp(10)), Some(Timestamp(30)), false).await?;
+        root.write_owned(&relation, &crate::Documents::new(vec![fact(&parent_holder)], &memory)?, Some(Timestamp(10)), Some(Timestamp(30)), false).await?;
         root.finish_owned_unique().await?;
         let parent = root.snapshot()?;
         drop(root);
@@ -6300,7 +6267,7 @@ mod tests {
         let mut root = OpenTransaction::new(state.value().snapshot(), cut, &options, &context)?;
         root.declare_owned_relation(&relation, &schema).await?;
         root.declare_owned_unique_path(&relation, &OwnedRelation::new("by-key")?, "key").await?;
-        root.write_owned(&relation, &crate::Documents::new(vec![fact(&inherited, b"inherited")], &memory)?, None, None, None, false).await?;
+        root.write_owned(&relation, &crate::Documents::new(vec![fact(&inherited, b"inherited")], &memory)?, None, None, false).await?;
         root.finish_owned_unique().await?;
         let parent = root.snapshot()?;
         drop(root);
@@ -6369,7 +6336,7 @@ mod tests {
         let mut catalog_write = OpenTransaction::new(base.clone(), key, &options, &context)?;
         let catalog_document = record.record();
         let catalog_rows = crate::Documents::new(vec![catalog_document.clone()], &memory)?;
-        catalog_write.write_owned(&catalog, &catalog_rows, None, None, None, true).await?;
+        catalog_write.write_owned(&catalog, &catalog_rows, None, None, true).await?;
         let mut row_catalog = TransactionBuffer::new(base.clone(), key, Arc::clone(&memory))?;
         row_catalog.put(catalog_table.clone(), catalog_document, Interval::ALL)?;
         let row_catalog = row_catalog.stage()?;
@@ -6461,19 +6428,19 @@ mod tests {
         let mut tx = OpenTransaction::new(state.value().snapshot(), first, &options, &context)?;
         tx.declare_owned_relation(&relation, &schema).await?;
         tx.declare_owned_unique_path(&relation, &path, "key").await?;
-        tx.write_owned(&relation, &document(&before)?, None, Some(Timestamp(50)), Some(Timestamp(80)), false).await?;
-        tx.write_owned(&relation, &document(&next)?, None, Some(Timestamp(80)), Some(Timestamp(100)), false).await?;
+        tx.write_owned(&relation, &document(&before)?, Some(Timestamp(50)), Some(Timestamp(80)), false).await?;
+        tx.write_owned(&relation, &document(&next)?, Some(Timestamp(80)), Some(Timestamp(100)), false).await?;
         tx.finish_owned_unique().await?;
         let base = tx.snapshot()?;
 
         let second = TransactionKey { tx_id: TxId(2), system_time: Timestamp(200) };
         let mut overlapping = OpenTransaction::new(base.clone(), second, &options, &context)?;
-        overlapping.write_owned(&relation, &document(&correction)?, None, Some(Timestamp(60)), Some(Timestamp(70)), false).await?;
+        overlapping.write_owned(&relation, &document(&correction)?, Some(Timestamp(60)), Some(Timestamp(70)), false).await?;
         assert_eq!(overlapping.finish_owned_unique().await.unwrap_err().code, "rtdb.owned/unique-taken");
 
         let mut replaced = OpenTransaction::new(base.clone(), second, &options, &context)?;
         replaced.delete_owned(&relation, &before, Some(Timestamp(60)), Some(Timestamp(70))).await?;
-        replaced.write_owned(&relation, &document(&correction)?, None, Some(Timestamp(60)), Some(Timestamp(70)), false).await?;
+        replaced.write_owned(&relation, &document(&correction)?, Some(Timestamp(60)), Some(Timestamp(70)), false).await?;
         replaced.finish_owned_unique().await?;
         let corrected = replaced.snapshot()?;
         for (snapshot, at, expected) in [
