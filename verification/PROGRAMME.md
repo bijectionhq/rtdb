@@ -218,6 +218,8 @@ The ordinary object candidate ledger and its grace have been removed. [Tenure-ta
 The collection gate needs the race where a new root lands after the final reachability walk and settles the unrooted entry during the subsequent registry read.
 That pass must keep the published objects until it has walked the root that covers them or verified their retirement. [Fork and publication retention](https://github.com/bijectionhq/rtdb/commit/509893ef86dfd2b86d95d904b27614147ff5924c) · [Collector implementation](../rust/crates/db/src/domain/collection.rs)
 The exact walked-root refinement proves the handoff and provides a counterexample for replacing that root with an independently advanced cutoff. [Handoff refinement](rtdb/RTDB/Reclaim/Refines/Multi.lean) · [Clean Lean audit](rtdb/evidence/W3-publication-handoff-landed.md)
+The concurrent-settlement refinement requires the deleting pass to have observed a walked root that covers any cutoff already settled by another collector.
+Its counterexample has one pass settle position one while the deleting pass still sees the position-zero root. [Concurrent settlement refinement](https://github.com/bijectionhq/rtdb/commit/3046cf60d404a17862c8071281907ac78362e63b)
 Hosted block packs that contain only checkpoint metadata now need complete, mature release coverage for one immutable provider version, a newer published pack in the same store, and no prohibiting recovery hold or reference.
 Their remaining markers settle from exact absence of the retired version.
 L0-bearing and spill packs remain outside this path. Old path-only pack releases and unversioned stores still need a retirement contract.
@@ -251,6 +253,12 @@ The [proof audit](rtdb/evidence/W0-W10-kafka-ack-publication-fences.md) records 
 **Already in place:** Verus checks replica admission, system-time assignment (including the bound by the log clock) and the first-required-offset rule; compiler controls reject forging the admission witness; TLC compares serialized, validated and blind resolution.
 
 Enrolled Classic journals sign the exact candidate digest with retained Ed25519 keys. The writer acknowledges after quorum installation, and authenticated fresh probes can stabilize a decision on journals that lack its bytes. Replay checks the actual digest or a local original vote. The directory records portable coverage with a checkpoint and checks that coverage on startup and trim. Sealed recovery checks retained decisions before copying the selected history. The ordered provider binds its protected barrier to the reader's enrollment and invocation. The Classic successor verifies the predecessor quorum's exact cut, checkpoint and destination roster before activation. A cold ordered reader proves its enrollment and its retained replay hold before storage and Flight service. Ordinary Flight release verifies authenticated range evidence at a protected applied cut. The correspondence between those implementation paths and the full applied answer remains open.
+
+The revision 4 Logkeeper append reply includes its acknowledging keepers and the minimum and maximum of their recorded times.
+RTDB's new writer stores the latest interval for timed checks and writes it into a later journal entry for recovery. [Keeper append witness](https://github.com/bijectionhq/logkeeper/commit/3453d034ae6314f868079b75888193bd1d965ce4) · [RTDB journal fold](https://github.com/bijectionhq/rtdb/commit/9305ffff7d7f54c4a74e4a3fb5949da2230a174e)
+An exclusive before-cutoff decision needs evidence bound to its own append or original committed authorization.
+An earlier append's upper endpoint bounds that earlier append.
+The recovery gate needs to preserve the raw ack bounds separately from the accumulated lower bound across a replacement quorum, check the exact timed decision on replay, and keep the prior witness when a carrying append is refused. [Decision and replay obligation](../rust/crates/db/src/signed_time.rs)
 
 **Start from:** `replication/src/{admission,admission_step,driver,appender}.rs`, `tx/src/{resolver,system_time}.rs`; Verus areas `replica_admission`, `system_time`.
 
@@ -483,6 +491,8 @@ Post-M4 erasure completion adds the owner-decided targeted IID absence check bef
 The park and release paths arm durable control-plane items for unfinished rotations, lagging descendants and destruction deadlines. A due item can activate the incarnation for reclamation. [Due-item planner](../rust/crates/multi/src/agent/owed.rs) · [Due-item reconciler](../rust/crates/multi/src/reconcile.rs)
 Holder residences install the commit-time sink, which attempts to arm the full outstanding set before replying.
 Each set carries its journal position, and a stored item rejects writes and clears from an older fold.
+The ordered erasure model preserves a confirmed pending deadline when it applies a later record before the receipt.
+The forget-on-advance mutation exposes the lost deadline. [ER-18 control](https://github.com/bijectionhq/rtdb/commit/5e9acb429ac05592f9a30b5f21dceb9959de3926)
 At the same position, the exact deadline recorded during park takes priority over a serving holder's covering wake time.
 An arming failure is logged and leaves the next reclaim pass or control-plane reconciliation to retry.
 The composed deadline gate still needs a crash test between acknowledgement and the next pass, including failure to arm. [Holder wiring](../rust/crates/multi/src/application/residence.rs) · [Commit-time sink](../rust/crates/db/src/multi/obligation_sink.rs)
