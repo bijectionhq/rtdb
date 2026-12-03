@@ -191,6 +191,21 @@ theorem apply_sound {before after : State} {epoch : Option Epoch} {op : Op}
           cases success
           exact ⟨Classical.byContradiction satisfies, Classical.byContradiction recovery, drafted⟩
 
+theorem apply_step_fn_sound {before after : State} {epoch : Option Epoch} {op : Op} :
+    apply before epoch op = .ok after ↔
+      op.fenced before epoch = false ∧ draft before op = .ok after ∧
+      after.inv ∧ (before.recovery → after.recovery) := by
+  constructor
+  · intro accepted
+    have permitted : op.fenced before epoch = false := by
+      cases fence : op.fenced before epoch with
+      | false => rfl
+      | true => simp [apply, fence] at accepted
+    obtain ⟨invariant, keptRecovery, step⟩ := apply_sound accepted
+    exact ⟨permitted, step, invariant, keptRecovery⟩
+  · rintro ⟨permitted, step, invariant, keptRecovery⟩
+    exact apply_of_draft permitted step invariant keptRecovery
+
 theorem step_preserves_inv {before after : State} (step : Step before after) : after.inv := by
   obtain ⟨_, _, h⟩ := step
   exact (apply_sound h).1

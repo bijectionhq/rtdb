@@ -7,7 +7,7 @@ inductive Phase where
   | released
   | granted
   | settled
-  deriving DecidableEq, BEq, Repr
+  deriving DecidableEq, BEq, ReflBEq, LawfulBEq, Repr
 
 structure Object where
   id : Nat
@@ -81,6 +81,34 @@ def Ledger.reach (ledger : Ledger) : List Nat :=
     (ledger.objects.filter (fun object => object.phase == .allocated)).map (·.id)
   let roots := if ledger.ended then [] else (ledger.roots.filter (·.active)).map (·.target)
   walk ledger.objects ledger.objects.length (allocs ++ roots)
+
+def Ledger.rootNames (ledger : Ledger) : Names :=
+  fun name => ledger.ended = false ∧
+    ((∃ object ∈ ledger.objects, object.phase = .allocated ∧ objectName object.id = name) ∨
+     (∃ root ∈ ledger.roots, root.active = true ∧ objectName root.target = name))
+
+private theorem empty_walk (objects : List Object) (fuel : Nat) : walk objects fuel [] = [] := by
+  induction fuel with
+  | zero => rfl
+  | succ previous ih =>
+    have noneTargets : objects.filterMap (fun _ => (none : Option Nat)) = [] :=
+      List.filterMap_eq_nil_iff.mpr (fun _ _ => rfl)
+    simpa [walk, noneTargets] using ih
+
+theorem Ledger.reach_sound {ledger : Ledger} {id : Nat} (reached : id ∈ ledger.reach) :
+    Reach (objectEdges ledger.objects) ledger.rootNames (objectName id) := by
+  cases ended : ledger.ended with
+  | true => simp [Ledger.reach, ended, empty_walk] at reached
+  | false =>
+    simp only [Ledger.reach, ended, Bool.false_eq_true, ite_false] at reached
+    refine walk_sound ledger.objects.length (fun source seed => .seed ⟨ended, ?_⟩) reached
+    rcases List.mem_append.mp seed with allocation | held
+    · obtain ⟨object, allocated, named⟩ := List.mem_map.mp allocation
+      obtain ⟨registered, phase⟩ := List.mem_filter.mp allocated
+      exact Or.inl ⟨object, registered, by simpa using phase, congrArg objectName named⟩
+    · obtain ⟨root, active, named⟩ := List.mem_map.mp held
+      obtain ⟨registered, openRoot⟩ := List.mem_filter.mp active
+      exact Or.inr ⟨root, registered, openRoot, congrArg objectName named⟩
 
 inductive Verdict where
   | accepted
