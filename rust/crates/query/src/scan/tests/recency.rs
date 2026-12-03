@@ -1,4 +1,4 @@
-use super::{ScanCursor, descriptor_scan, live_table_with_values};
+use super::{ScanCursor, absorbed_fixture_snapshot, descriptor_scan, live_table_with_values};
 use crate::columnar::BatchCursor;
 
 use std::{collections::BTreeMap, sync::Arc};
@@ -10,7 +10,7 @@ use rtdb_format::{
     keys::TrieKey,
     metadata::MetadataBuilder,
 };
-use rtdb_index::{CatalogTrie, Snapshot, TransactionBuffer};
+use rtdb_index::{CatalogTrie, TransactionBuffer};
 use rtdb_plan::{Expr, TemporalFilter};
 use rtdb_storage::{
     ObjectKey,
@@ -79,12 +79,7 @@ async fn recency_at_cut_keeps_the_compacted_historical_winner() -> Result<()> {
         tries.push(addition);
     }
     state.add_tries(&BTreeMap::from([(table.clone(), tries)]), superseded)?;
-    let head = state.value();
-    let compacted = Snapshot::new(
-        Arc::clone(head.trie_catalog()),
-        Arc::clone(head.table_catalog()),
-        Arc::new(rtdb_index::LiveIndex::new(head.live().latest_completed_tx(), Default::default())), rtdb_types::LineageKeys::for_tests(),
-    );
+    let compacted = absorbed_fixture_snapshot(&state);
     assert!(compacted.segments(&table).is_empty());
     assert_eq!(compacted.trie_entries(&table).len(), 2);
     let storage = Arc::new(BufferPool::new(store, 1 << 20));

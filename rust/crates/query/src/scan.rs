@@ -4291,11 +4291,11 @@ mod tests {
     use crate::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions, context::OuterRows, parameters::BoundParameters};
     use rtdb_format::{data::{StoredEvent, StoredOperation, build_event_batch},
         ipc::write_file, keys::TrieKey, metadata::MetadataBuilder};
-    use rtdb_index::{PartitionState, TransactionBuffer};
+    use rtdb_index::{LiveIndex, PartitionState, TransactionBuffer};
     use rtdb_plan::{Catalog, ColumnId, Field, QualifiedTable};
     use rtdb_storage::{MemoryStore, ObjectStore, Result as StorageResult, StoredObject};
     use rtdb_trie::TrieConfig;
-    use rtdb_types::{EntityId, LogicalType, ScalarType, TableRef, TimeUnit, TransactionKey, TxId};
+    use rtdb_types::{EntityId, LogicalType, ScalarType, TableRef, TimeUnit, TransactionKey, TxId, kernel::Pos};
     use tokio_util::sync::CancellationToken;
 
     #[tokio::test]
@@ -4532,6 +4532,18 @@ mod tests {
 
     fn live_table() -> (PartitionState, TableRef, Vec<StoredEvent>) {
         live_table_with_values((1..=3).map(Value::I64))
+    }
+
+    fn absorbed_fixture_snapshot(state: &PartitionState) -> Snapshot {
+        let frozen = state.freeze().unwrap();
+        let seed = state.snapshot().stats_seed();
+        let metadata = frozen.tables().map(|(table, live)| {
+            (table.clone(), live.block_metadata(seed).unwrap().0)
+        }).collect();
+        state.absorb(frozen.hi()).unwrap();
+        let value = state.value();
+        let catalog = value.table_catalog().fold(&metadata).unwrap();
+        Snapshot::new(Arc::clone(value.trie_catalog()), Arc::new(catalog), Arc::clone(value.live()), value.snapshot().lineage_keys().clone())
     }
 
     fn live_table_with_values(values: impl IntoIterator<Item = Value>) -> (PartitionState, TableRef, Vec<StoredEvent>) {
@@ -5585,7 +5597,7 @@ mod tests {
         let nascent = CatalogTrie::notification("l01-r20200101-b00".parse().unwrap(), 0, None).unwrap();
         state.add_tries(&BTreeMap::from([(table.clone(), vec![addition, nascent])]), Timestamp(200)).unwrap();
         let storage = Arc::new(BufferPool::new(store, 1 << 20));
-        let (mut scan, mut execution, _) = descriptor_scan(state.value().snapshot(), table, Arc::clone(&storage));
+        let (mut scan, mut execution, _) = descriptor_scan(absorbed_fixture_snapshot(&state), table, Arc::clone(&storage));
         Arc::make_mut(&mut execution.context).memory = Arc::clone(&memory);
         scan.iids = Some([events[0].iid, events[2].iid].into());
         let logical = scan.columns[0].data_type.clone();
@@ -5799,7 +5811,7 @@ mod tests {
         let (state, table, _, inner, _) = persisted_pages_with_directory(false, true).await;
         let key = inner.list(None).await.unwrap().into_iter()
             .find(|object| object.key.as_str().contains("/data/")).unwrap().key;
-        let base = state.value().snapshot();
+        let base = absorbed_fixture_snapshot(&state);
         let mut overlay = TransactionBuffer::new(base,
             TransactionKey { tx_id: TxId(1), system_time: Timestamp(200) }, MemoryBudget::new(1 << 20)).unwrap();
         overlay.declare_table(table.clone(), ["v".to_owned()]).unwrap();
@@ -5854,10 +5866,10 @@ mod tests {
     #[tokio::test]
     async fn a_point_read_resolves_a_trie_without_table_history_from_its_selected_page() {
         let (state, table, events, store, _) = persisted_page_fixture().await;
-        let value = state.value();
-        assert!(value.trie_catalog().iter_tries(&table).all(|trie| trie.artefact(rtdb_format::entity_history::KIND,
+        let snapshot = absorbed_fixture_snapshot(&state);
+        assert!(snapshot.trie_catalog().iter_tries(&table).all(|trie| trie.artefact(rtdb_format::entity_history::KIND,
             &rtdb_format::entity_history::id(), rtdb_format::entity_history::VERSION).is_none()));
-        let (mut scan, execution, _) = descriptor_scan(state.value().snapshot(), table, Arc::new(BufferPool::new(store, 1 << 20)));
+        let (mut scan, execution, _) = descriptor_scan(snapshot, table, Arc::new(BufferPool::new(store, 1 << 20)));
         let at = |micros| TemporalFilter::At(Expr::Literal(Value::Timestamp { value: micros, unit: rtdb_types::TimeUnit::Microsecond, timezone: Some("UTC".into()) }));
         (scan.valid_time, scan.system_time) = (at(150), at(150));
         scan.iids = Some([events[1].iid].into());
@@ -7323,7 +7335,7 @@ mod tests {
     #[tokio::test]
     async fn persisted_page_descriptors_admit_growth_before_opening_the_data_file() {
         let (state, table, _, store, metadata) = persisted_page_fixture().await;
-        let snapshot = state.value().snapshot();
+        let snapshot = absorbed_fixture_snapshot(&state);
         assert_eq!(snapshot.trie_catalog().iter_tries(&table).count(), 2);
         assert_eq!(snapshot.trie_entries(&table).len(), 1);
         assert!(snapshot.segments(&table).is_empty());

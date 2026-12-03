@@ -408,7 +408,7 @@ async fn delegated_scan_keeps_its_snapshot_until_cancelled_provider_reads_drain(
     use tokio::sync::oneshot;
 
     struct ReadGate { started: oneshot::Sender<()>, finish: mpsc::Receiver<()> }
-    struct PausedStore { inner: MemoryStore, io: Arc<IoRegion>, gate: Mutex<Option<ReadGate>> }
+    struct PausedStore { inner: Arc<MemoryStore>, io: Arc<IoRegion>, gate: Mutex<Option<ReadGate>> }
 
     #[async_trait::async_trait]
     impl ObjectStore for PausedStore {
@@ -437,7 +437,7 @@ async fn delegated_scan_keeps_its_snapshot_until_cancelled_provider_reads_drain(
 
     let state = PartitionState::empty(TrieConfig::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
     let memory = MemoryBudget::new(1 << 27);
-    let inner = MemoryStore::default();
+    let inner = Arc::new(MemoryStore::default());
     let mut put = tx(&state, &memory, 0, 10);
     put.put(table(), document(1, Value::Utf8("captured".into())), Interval::ALL).unwrap();
     state.apply(&put.stage().unwrap()).unwrap();
@@ -513,7 +513,8 @@ async fn compressed_trie_metadata_and_pages_preserve_history_and_release_decode_
         transaction.put(table(), document(1, Value::Utf8(value.into())), Interval::ALL).unwrap();
         state.apply(&transaction.stage().unwrap()).unwrap();
     }
-    let original = MemoryStore::default(); persist(&state, &original).await;
+    let original = Arc::new(MemoryStore::default());
+    persist(&state, &original).await;
     for codec in [arrow_ipc::CompressionType::LZ4_FRAME, arrow_ipc::CompressionType::ZSTD] {
         let store = Arc::new(MemoryStore::default());
         for object in original.list(None).await.unwrap() {
@@ -596,17 +597,15 @@ async fn live_catalog_shows_staged_columns_before_applied_columns_and_respects_l
     pending.put(table(), StructFields::from([("_id".into(), Value::I64(2)), ("staged".into(), Value::I64(20))]), Interval::ALL).unwrap();
     let staged = [Arc::new(pending.stage().unwrap())];
     let uncovered = state.value().snapshot().with_staged(&staged).unwrap();
-    let applied = uncovered.live().latest_completed_tx().unwrap();
-    let key = TrieKey::l0(Pos(u64::try_from(applied.tx_id.0).unwrap())).unwrap();
-    let covering = CatalogTrie::notification(key, 0, None).unwrap();
-    state.add_tries(&BTreeMap::from([(table(), vec![covering])]), Timestamp(30)).unwrap();
+    let store = Arc::new(MemoryStore::default());
+    persist(&state, &store).await;
     let covered = state.value().snapshot().with_staged(&staged).unwrap();
 
     for (snapshot, row_count, columns) in [
         (uncovered, 2, &["_id", "staged", "_id", "applied"][..]),
         (covered, 1, &["_id", "staged"][..]),
     ] {
-        let context = query_context(snapshot, Arc::new(MemoryStore::default()), false);
+        let context = query_context(snapshot, Arc::clone(&store), false);
         let docs = Value::Utf8("docs".into());
         let counts = collect(system_scan(&context, "live_tables", &["table_name", "row_count"]), Arc::clone(&context)).await.unwrap();
         let live_rows: Vec<_> = counts.into_iter().filter(|row| row[0] == docs).collect();
@@ -625,11 +624,9 @@ async fn live_catalog_omits_tables_whose_live_rows_are_all_flushed() {
     let mut applied = tx(&state, &memory, 0, 10);
     applied.put(table(), StructFields::from([("_id".into(), Value::I64(1)), ("applied".into(), Value::I64(10))]), Interval::ALL).unwrap();
     state.apply(&applied.stage().unwrap()).unwrap();
-    let applied = state.value().live().latest_completed_tx().unwrap();
-    let key = TrieKey::l0(Pos(u64::try_from(applied.tx_id.0).unwrap())).unwrap();
-    let covering = CatalogTrie::notification(key, 0, None).unwrap();
-    state.add_tries(&BTreeMap::from([(table(), vec![covering])]), Timestamp(30)).unwrap();
-    let context = query_context(state.value().snapshot(), Arc::new(MemoryStore::default()), false);
+    let store = Arc::new(MemoryStore::default());
+    persist(&state, &store).await;
+    let context = query_context(state.value().snapshot(), store, false);
     let docs = Value::Utf8("docs".into());
     let tables = collect(system_scan(&context, "live_tables", &["table_name"]), Arc::clone(&context)).await.unwrap();
     assert!(!tables.iter().any(|row| row[0] == docs), "{tables:?}");
@@ -835,19 +832,25 @@ async fn collect_rows(mut cursor: rtdb_query::QueryCursor) -> Result<Vec<Vec<Val
     Ok(result)
 }
 /// Flushes the live rows as one L0 trie per table, named through the frozen cut, and returns that trie's key.
-async fn persist(state: &PartitionState, store: &MemoryStore) -> TrieKey {
+async fn persist(state: &PartitionState, store: &Arc<MemoryStore>) -> TrieKey {
     persist_with_blooms(state, store, false).await
 }
-async fn persist_with_blooms(state: &PartitionState, store: &MemoryStore, blooms: bool) -> TrieKey {
+async fn persist_with_blooms(state: &PartitionState, store: &Arc<MemoryStore>, blooms: bool) -> TrieKey {
+    use rtdb_index::{BoundedCatalog, catalog::PageCache, fold_meta::FoldMeta};
+    use rtdb_types::kernel::DatabaseId;
+
     let frozen = state.freeze().unwrap();
     let hi = frozen.hi();
     let key = TrieKey::l0(Pos(u64::try_from(hi.tx_id.0).unwrap())).unwrap();
-    let catalog = Arc::clone(state.value().table_catalog());
+    let snapshot = state.snapshot();
+    let seed = snapshot.stats_seed();
+    let catalog = snapshot.table_catalog();
     let mut additions = BTreeMap::new();
+    let mut table_stats = BTreeMap::new();
     for (table, live) in frozen.tables() {
         let events = live.ordered_events().unwrap().iter().map(|event| event.source.event()).collect::<Result<Vec<_>>>().unwrap();
         let batch = build_event_batch(&events, Some(live.column_types().clone()), None).unwrap();
-        let mut metadata = MetadataBuilder::new(false, blooms, rtdb_types::StatsSeed::for_tests());
+        let mut metadata = MetadataBuilder::new(false, blooms, seed);
         metadata.write_leaf(&batch).unwrap();
         let (metadata, statistics) = metadata.finish().unwrap();
         let bytes = write_file(batch.schema().as_ref(), &[batch]).unwrap();
@@ -856,8 +859,23 @@ async fn persist_with_blooms(state: &PartitionState, store: &MemoryStore, blooms
         store.put(&ObjectKey::new(slug.data_key(&key)).unwrap(), bytes.into()).await.unwrap();
         store.put(&ObjectKey::new(slug.metadata_key(&key)).unwrap(), metadata.write().unwrap().into()).await.unwrap();
         additions.insert(table.clone(), vec![CatalogTrie::notification(key.clone(), size, Some(statistics)).unwrap()]);
+        table_stats.insert(table.clone(), live.block_metadata(seed).unwrap().0);
     }
     state.add_tries(&additions, Timestamp(1000)).unwrap();
+    let schema = catalog.fold(&table_stats).unwrap();
+    let store: Arc<dyn ObjectStore> = store.clone();
+    let catalog = BoundedCatalog::empty(
+        DatabaseId([1; 32]),
+        schema,
+        &store,
+        snapshot.lineage_keys().object_names().clone(),
+        PageCache::new(MemoryBudget::new(1 << 20)),
+    );
+    state.install_head(
+        Arc::new(catalog),
+        Arc::new(FoldMeta::new([1; 16])),
+        Arc::clone(state.value().trie_catalog()),
+    );
     state.absorb(hi).unwrap();
     key
 }
