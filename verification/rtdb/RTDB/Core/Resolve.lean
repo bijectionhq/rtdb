@@ -521,10 +521,10 @@ structure Ticket where
 
 inductive Record (Result : Type) where
   | intact (pos : Pos) (expiresAt : Time) (body : Digest) (result : Result) (writes : List (TableRef × Iid))
-  | redacted (pos : Pos) (expiresAt : Time)
+  | redacted (pos : Pos) (expiresAt : Time) (result : Result)
 
 def Record.expiresAt : Record Result → Time
-  | .intact _ untilTime _ _ _ | .redacted _ untilTime => untilTime
+  | .intact _ untilTime _ _ _ | .redacted _ untilTime _ => untilTime
 
 abbrev State (Result : Type) := RetryKey → Option (Record Result)
 
@@ -543,7 +543,7 @@ def admit (s : State Result) (ticket : Ticket) (t : Time) (body : Digest) : Deci
     if record.expiresAt ≤ t then .expired else
       match record with
       | .intact pos _ original result _ => if body = original then .original pos result else .conflict
-      | .redacted pos _ => .unverifiable pos
+      | .redacted pos _ _ => .unverifiable pos
 
 def record (s : State Result) (ticket : Ticket) (t : Time) (body : Digest)
     (pos : Pos) (result : Result) (writes : List (TableRef × Iid)) : State Result :=
@@ -555,7 +555,7 @@ def applyErase (s : State Result) (scope : EraseScope) (bound : Pos) : State Res
   match s k with
   | some (.intact pos untilTime body result writes) =>
     if pos < bound ∧ writes.any (fun (table, iid) => table == scope.table && scope.iids.contains iid)
-    then some (.redacted pos untilTime)
+    then some (.redacted pos untilTime result)
     else some (.intact pos untilTime body result writes)
   | other => other
 
@@ -597,7 +597,7 @@ theorem reply_identifies_committed_receipt (s : State Result) (ticket : Ticket) 
     by_cases expired : ticket.expiresAt ≤ t <;> simp [admit, known, expired] at reply
   | some saved =>
     cases saved with
-    | redacted _ expires =>
+    | redacted _ expires _ =>
       by_cases expired : expires ≤ t <;> simp [admit, known, Record.expiresAt, expired] at reply
     | intact savedPos expires savedBody savedResult writes =>
       by_cases expired : expires ≤ t
@@ -640,7 +640,7 @@ abbrev RetryUnverifiableDefinite (admission : Digest → Decision Result)
     ∀ p result writes, remember body p result writes = s
 
 theorem retry_unverifiable_definite (s : State Result) (ticket : Ticket) (t : Time)
-    (redacted : s ticket.key = some (.redacted pos expires)) (openWindow : t < expires) :
+    (redacted : s ticket.key = some (.redacted pos expires result)) (openWindow : t < expires) :
     RetryUnverifiableDefinite (admit s ticket t) (record s ticket t) s pos := by
   intro body
   have refused : admit s ticket t body = .unverifiable pos := by
@@ -650,8 +650,15 @@ theorem retry_unverifiable_definite (s : State Result) (ticket : Ticket) (t : Ti
 theorem erase_redacts_receipt (s : State Result) (scope : EraseScope) (bound : Pos)
     (old : s k = some (.intact pos expires body result writes)) (before : pos < bound)
     (touches : writes.any (fun (table, iid) => table == scope.table && scope.iids.contains iid) = true) :
-    applyErase s scope bound k = some (.redacted pos expires) := by
+    applyErase s scope bound k = some (.redacted pos expires result) := by
   simp only [applyErase, old, before, touches, and_true, ite_true]
+
+theorem erased_receipt_status_retains_outcome (s : State Result) (scope : EraseScope) (bound : Pos)
+    (old : s k = some (.intact pos expires body result writes)) (before : pos < bound)
+    (touches : writes.any (fun (table, iid) => table == scope.table && scope.iids.contains iid) = true)
+    (openWindow : t < expires) :
+    lookup (applyErase s scope bound) k t = some (.redacted pos expires result) := by
+  simp [lookup, erase_redacts_receipt s scope bound old before touches, Record.expiresAt, openWindow]
 
 end Receipt
 

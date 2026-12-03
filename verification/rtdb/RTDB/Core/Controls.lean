@@ -175,7 +175,7 @@ theorem iid_leaf_comparison_uses_head_order_and_descending_row :
   unfold Values.arrowRowBefore Values.arrowWordBefore
   decide
 
-private def redacted : Resolve.Receipt.State Unit := fun _ => some (.redacted 3 10)
+private def redacted : Resolve.Receipt.State Unit := fun _ => some (.redacted 3 10 ())
 
 private def ticket : Resolve.Receipt.Ticket := ⟨⟨"principal", "retry"⟩, 10⟩
 
