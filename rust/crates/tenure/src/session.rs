@@ -810,6 +810,37 @@ mod tests {
     }
 
     #[test]
+    fn release_demotes_before_dispatch_and_cannot_reopen_the_epoch() {
+        let epoch = Epoch(1);
+        let to = Some(());
+        let (released, effects) = step(
+            writable(),
+            Event::Plan(Plan::Release { to, retire: false }),
+        );
+        assert_eq!(effects, [Effect::Demote, Effect::Release { epoch, to }]);
+
+        let (released, effects) = step(
+            released,
+            Event::Viewed {
+                for_epoch: epoch,
+                applied_at_request: Pos(0),
+                head: viewed(1, 0),
+                linearizable: true,
+            },
+        );
+        assert!(effects.is_empty());
+        assert_eq!(released.installed_writer(), None);
+
+        let group = Group::new(Pos(0), Pos(1), [7; 32]).unwrap();
+        let (released, effects) = step(released, Event::Submitted(group));
+        assert!(effects.is_empty());
+        assert_eq!(
+            step(released, Event::Plan(Plan::Claim)).1,
+            [Effect::Claim { epoch: Epoch(2) }]
+        );
+    }
+
+    #[test]
     fn serve_and_append_follow_matching_ledger_install_and_exact_catch_up() {
         let candidate = claim(Session::follower(Epoch(4), Pos(0), None));
         let (candidate, effects) = step(
