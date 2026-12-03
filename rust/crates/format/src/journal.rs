@@ -136,6 +136,21 @@ pub enum StoreHoldChange {
     DrainedWatch { turn: OrderedStoreHold, signature: [u8; 64] },
 }
 
+/// A holder's destruction grant, anchored in the fold before it reaches a key ledger, and settled once the destruction
+/// it allowed is confirmed.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum GrantAnchor {
+    Issued { ledger: String, key: GrantKey, digest: [u8; 32] },
+    Settled { digest: [u8; 32] },
+}
+
+/// The key a grant condemns: one generation of a key domain.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct GrantKey {
+    pub domain: [u8; 32],
+    pub generation: u64,
+}
+
 /// The requested retention census and the ordered writer's lower time bound.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct StorePurgeClock {
@@ -244,6 +259,7 @@ pub enum Record {
     FormatFloor {
         version: u64,
     },
+    GrantAnchor(GrantAnchor),
 }
 
 /// A promise to keep journal positions from `from` on.

@@ -609,6 +609,39 @@ async fn a_revoked_custody_group_is_destroyed_once_no_root_or_live_session_needs
 }
 
 #[tokio::test]
+async fn a_grant_anchored_by_an_earlier_tenure_survives_failover_and_trim_and_settles_once_destroyed() {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut first = cell.writer(DATABASE, &log, 1).await.with_row_custody().unwrap();
+    let group = [5; 16];
+    let vault = first.token_authority().custody_vault();
+    vault.create(group).await.unwrap();
+    first.transact(&request(5, Op::CreateCustodyGroup { group })).await.unwrap();
+    let inventory_sha256 = first.head().meta.custody_inventory(group).unwrap().sha256;
+    first.transact(&request(6, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.unwrap();
+    let lease = crate::SessionLease { expires: Timestamp(1_000), roots: Default::default(), keys: [vault.generation(group)].into() };
+    cell.storage.lease_session(DATABASE, [9; 16], lease).await.unwrap();
+
+    first.retained_root(None).await.unwrap();
+    assert_eq!(first.reclaim_keys().await.unwrap(), crate::ReclaimedKeys::default(), "a live session lease keeps the key");
+    assert_eq!(first.head().meta.anchored_grants(), 1, "the grant is anchored before the ledger is asked");
+    let anchored_at = first.state().head;
+    for key in [7, 8] {
+        first.transact(&put(key, i64::from(key), "after")).await.unwrap();
+        first.flush().await.unwrap().unwrap();
+    }
+    assert!(first.retained_floor().is_some_and(|floor| floor > anchored_at), "the anchor's record is trimmed");
+    log.release(Epoch(1), None).await.unwrap();
+
+    let mut second = cell.writer(DATABASE, &log, 2).await.with_row_custody().unwrap();
+    assert_eq!(second.head().meta.anchored_grants(), 1, "the root carries the anchor across the failover");
+    cell.at(1_000);
+    assert_eq!(second.reclaim_keys().await.unwrap().custody_groups, vec![group]);
+    assert_eq!(vault.check_readable(group).await.unwrap_err().code, "rtdb/erased-under-view");
+    assert_eq!(second.head().meta.anchored_grants(), 0, "settlement prunes the anchor");
+}
+
+#[tokio::test]
 async fn a_retired_generation_is_destroyed_after_its_grace_once_the_last_root_naming_it_goes() {
     let cell = Cell::new();
     let log = cell.log(DATABASE).await;

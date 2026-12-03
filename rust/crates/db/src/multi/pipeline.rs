@@ -16,6 +16,7 @@ use rtdb_tx::transact::{
 use rtdb_index::{
     DerivedPublisher,
     catalog::{Decision as CatalogDecision, pressure::Admission},
+    fold_meta::FoldMetaEffect,
     head::HeadState,
     store::{KeyRange, StoreWriterClaim},
 };
@@ -460,11 +461,11 @@ impl Authority {
         let append = if writes.iter().any(|write| matches!(write.entry.record, Record::Tx { .. })) {
             JournalAppend::Transaction
         } else {
-            use rtdb_format::journal::StoreHoldChange;
+            use rtdb_format::journal::{GrantAnchor, StoreHoldChange};
             match &writes[0].entry.record {
                 Record::Publish(_) | Record::Announce(_) | Record::Removed { .. } => JournalAppend::Flush,
                 Record::Unhold { .. } | Record::Unpin { .. } | Record::Settle { .. } | Record::Refuse { .. }
-                | Record::KeyRotate { .. } | Record::KeyRetirement { .. }
+                | Record::KeyRotate { .. } | Record::KeyRetirement { .. } | Record::GrantAnchor(GrantAnchor::Settled { .. })
                 | Record::StoreHold { change: StoreHoldChange::Release(_) | StoreHoldChange::DrainedWatch { .. }, .. }
                     => JournalAppend::Settlement,
                 _ => JournalAppend::Control,
@@ -1358,6 +1359,10 @@ impl MultiDatabase {
             Record::StorePurgeReclaim { keep_from, .. } => Some(*keep_from),
             _ => None,
         });
+        let anchors = writes.iter().filter_map(|write| match &write.entry.record {
+            Record::GrantAnchor(anchor) => Some(FoldMetaEffect::from(anchor)),
+            _ => None,
+        }).collect::<Vec<_>>();
         if self.committed.is_none() {
             self.catch_up(through).await?;
         }
@@ -1389,6 +1394,9 @@ impl MultiDatabase {
         }
         if let Some(keep_from) = store_purge_floor {
             writer.pipeline.reclaim_store_history(keep_from)?;
+        }
+        for anchor in anchors {
+            writer.pipeline.fold_control(anchor)?;
         }
         match writer.pipeline.acknowledge(coordinates.position(through)?) {
             Ok(receipts) => {
@@ -1496,6 +1504,10 @@ impl MultiDatabase {
                 }
                 Record::StorePurgeReclaim { keep_from, .. } => {
                     writer.pipeline.reclaim_store_history(*keep_from)?;
+                    None
+                }
+                Record::GrantAnchor(anchor) => {
+                    writer.pipeline.fold_control(anchor.into())?;
                     None
                 }
                 _ => None,

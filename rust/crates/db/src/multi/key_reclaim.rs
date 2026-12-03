@@ -5,11 +5,15 @@
 
 use std::sync::Arc;
 
-use rtdb_storage::reclaim::key_ledger::Condemned;
-use rtdb_types::{AnomalyCategory, Result, Timestamp};
+use rtdb_format::journal::{GrantAnchor, GrantKey, Record};
+use rtdb_index::fold_meta::FoldMetaEffect;
+use rtdb_storage::reclaim::key_ledger::{Condemned, GrantSignature, KeyLedger, SignedGrant};
+use rtdb_types::{AnomalyCategory, Result, Timestamp, kernel::{Incarnation, KeyName}};
 
-use super::{MultiDatabase, fork::ForkMarker, no_writer};
-use crate::domain::Ledgers;
+use super::{MultiDatabase, Tenure, fork::ForkMarker, no_writer};
+use crate::domain::{Ledgers, check_grant, grant_digest};
+
+type Sign<'a> = &'a (dyn Fn(&[u8]) -> Result<GrantSignature> + Send + Sync);
 
 /// What one pass destroyed.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -26,7 +30,6 @@ impl MultiDatabase {
             let Ledgers::Holder(ledgers) = ledgers.as_ref() else { return Err(no_writer()); };
             let signer = Arc::clone(&ledgers.signer);
             let sign = move |message: &[u8]| crate::domain::sign_grant(signer.as_ref(), message);
-            let epoch = tenure.epoch.0;
             let producer = crate::head::incarnation(self.options.database);
             let now = (self.clock)();
             let mut reclaimed = ReclaimedKeys::default();
@@ -40,12 +43,11 @@ impl MultiDatabase {
                     continue;
                 }
                 let key = vault.generation(group);
-                let grant = match skip_busy(ledgers.database.condemn(epoch, producer, key, now, &sign).await)? {
-                    Some(Condemned::Grant(signed)) => signed.grant,
-                    Some(Condemned::Settled) | None => continue,
-                };
-                vault.destroy(group, &grant).await?;
-                ledgers.database.settle(&grant).await?;
+                let Some(signed) = skip_busy(self.condemn_anchored(tenure, &ledgers.database, key, producer, now, &sign).await)?
+                    .flatten() else { continue };
+                vault.destroy(group, &signed.grant).await?;
+                ledgers.database.settle(&signed.grant).await?;
+                self.settle_anchor(tenure, grant_digest(&signed.message)).await?;
                 reclaimed.custody_groups.push(group);
             }
 
@@ -59,15 +61,54 @@ impl MultiDatabase {
                 && skip_busy(self.require_retired_unnamed(armed).await)?.is_some()
             {
                 let old = armed.retired_generation();
-                if let Some(Condemned::Grant(signed)) = skip_busy(ledgers.domain.condemn(epoch, producer, old, now, &sign).await)? {
-                    let grant = signed.grant;
-                    self.destroy_retired_generation(&grant).await?;
-                    ledgers.domain.settle(&grant).await?;
+                if let Some(signed) = skip_busy(self.condemn_anchored(tenure, &ledgers.domain, old, producer, now, &sign).await)?.flatten() {
+                    self.destroy_retired_generation(&signed.grant).await?;
+                    ledgers.domain.settle(&signed.grant).await?;
+                    self.settle_anchor(tenure, grant_digest(&signed.message)).await?;
                     reclaimed.retired_generation = Some(old.generation);
                 }
             }
             Ok(reclaimed)
         }).await
+    }
+
+    /// Condemns `key` in `ledger` once the fold anchors its grant, appending the anchor first unless a pass a crash cut
+    /// short already did. The grant is returned only once it passes `check_grant`; `None` where the key was settled
+    /// earlier, whose anchor is then settled too.
+    async fn condemn_anchored(
+        &mut self, tenure: Tenure, ledger: &KeyLedger, key: KeyName, producer: Incarnation, now: Timestamp, sign: Sign<'_>,
+    ) -> Result<Option<SignedGrant>> {
+        let digest = grant_digest(&ledger.grant_message(key));
+        if !self.state().transactions.head().meta.grant_anchored(&digest) {
+            let anchor = GrantAnchor::Issued {
+                ledger: ledger.name().to_owned(), key: GrantKey { domain: key.domain.0, generation: key.generation }, digest,
+            };
+            self.append_anchor(tenure, anchor).await?;
+        }
+        match ledger.condemn(tenure.epoch.0, producer, key, now, sign).await? {
+            Condemned::Grant(signed) => {
+                check_grant(&self.state().transactions.head().meta, &signed)?;
+                Ok(Some(signed))
+            }
+            Condemned::Settled => {
+                self.settle_anchor(tenure, digest).await?;
+                Ok(None)
+            }
+        }
+    }
+
+    async fn settle_anchor(&mut self, tenure: Tenure, digest: [u8; 32]) -> Result<()> {
+        if self.state().transactions.head().meta.grant_anchored(&digest) {
+            self.append_anchor(tenure, GrantAnchor::Settled { digest }).await?;
+        }
+        Ok(())
+    }
+
+    /// Appends `anchor` once its effect folds: a full grant set refuses `Busy` here, rather than wedge every replay on a
+    /// record that cannot fold.
+    async fn append_anchor(&mut self, tenure: Tenure, anchor: GrantAnchor) -> Result<()> {
+        self.state().transactions.head().meta.apply(FoldMetaEffect::from(&anchor))?;
+        self.append_control(tenure, Record::GrantAnchor(anchor)).await
     }
 
     /// The oldest position a retained root, a fork child's pin or a live session lease of this database still reads

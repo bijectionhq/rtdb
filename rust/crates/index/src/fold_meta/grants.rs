@@ -2,16 +2,34 @@
 //! of every root that follows it, before the holder writes it to a key ledger. A checker that installs such a root can
 //! therefore tell a real grant from a well-signed forgery without the key of whichever tenure issued it.
 
+use rtdb_format::journal::{GrantAnchor, GrantKey};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize};
 
-use super::FoldMeta;
+use super::{FoldMeta, FoldMetaEffect};
 
 /// The key a grant condemns.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct GrantedKey {
     pub domain: [u8; 32],
     pub generation: u64,
+}
+
+impl From<GrantKey> for GrantedKey {
+    fn from(key: GrantKey) -> Self { Self { domain: key.domain, generation: key.generation } }
+}
+
+impl From<GrantedKey> for GrantKey {
+    fn from(key: GrantedKey) -> Self { Self { domain: key.domain, generation: key.generation } }
+}
+
+impl From<&GrantAnchor> for FoldMetaEffect {
+    fn from(anchor: &GrantAnchor) -> Self {
+        match anchor {
+            GrantAnchor::Issued { ledger, key, digest } => Self::GrantIssued { ledger: ledger.clone(), key: (*key).into(), digest: *digest },
+            GrantAnchor::Settled { digest } => Self::GrantSettled { digest: *digest },
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -23,6 +41,9 @@ pub(super) struct IssuedGrant {
 impl FoldMeta {
     /// Whether the grant whose digest is `digest` was issued and has not been settled.
     pub fn grant_anchored(&self, digest: &[u8; 32]) -> bool { self.grants.contains_key(digest) }
+
+    /// How many issued grants await settlement.
+    pub fn anchored_grants(&self) -> usize { self.grants.len() }
 
     /// Re-issuing a grant is idempotent; a second grant under the same digest for another key faults.
     pub(super) fn issue_grant(&mut self, ledger: String, key: GrantedKey, digest: [u8; 32]) -> Result<()> {

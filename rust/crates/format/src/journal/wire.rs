@@ -8,7 +8,7 @@ use crate::log::proto;
 #[derive(Message)]
 pub(super) struct Record {
     // 2 was Checkpoint, 12 RankedCatalog and 13 Recovered: their tags stay unused.
-    #[prost(oneof = "Kind", tags = "1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25")]
+    #[prost(oneof = "Kind", tags = "1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27")]
     kind: Option<Kind>,
 }
 
@@ -60,6 +60,44 @@ enum Kind {
     Forked(Fork),
     #[prost(message, tag = "26")]
     FormatFloor(FormatFloor),
+    #[prost(message, tag = "27")]
+    GrantAnchor(GrantAnchor),
+}
+
+#[derive(Message)]
+struct GrantAnchor {
+    #[prost(oneof = "AnchorChange", tags = "1, 2")]
+    change: Option<AnchorChange>,
+}
+
+#[derive(Oneof)]
+enum AnchorChange {
+    #[prost(message, tag = "1")]
+    Issued(GrantIssued),
+    #[prost(message, tag = "2")]
+    Settled(GrantSettled),
+}
+
+#[derive(Message)]
+struct GrantIssued {
+    #[prost(string, tag = "1")]
+    ledger: String,
+    #[prost(bytes, tag = "2")]
+    domain: Vec<u8>,
+    #[prost(uint64, tag = "3")]
+    generation: u64,
+    #[prost(bytes, tag = "4")]
+    digest: Vec<u8>,
+}
+
+#[derive(Message)]
+struct GrantSettled {
+    #[prost(bytes, tag = "1")]
+    digest: Vec<u8>,
+}
+
+fn grant_digest(bytes: Vec<u8>) -> Result<[u8; 32]> {
+    bytes.try_into().map_err(|_| invalid("A grant digest has 32 bytes"))
 }
 
 #[derive(Message)]
@@ -295,6 +333,14 @@ impl TryFrom<&super::Record> for Record {
             Fork { child, at, root } => Kind::Fork(self::Fork { incarnation: child.as_bytes().to_vec(), at: *at, root: root.to_vec() }),
             Forked { parent, at, root } => Kind::Forked(self::Fork { incarnation: parent.as_bytes().to_vec(), at: *at, root: root.to_vec() }),
             FormatFloor { version } => Kind::FormatFloor(self::FormatFloor { version: *version }),
+            GrantAnchor(anchor) => Kind::GrantAnchor(self::GrantAnchor {
+                change: Some(match anchor {
+                    super::GrantAnchor::Issued { ledger, key, digest } => AnchorChange::Issued(GrantIssued {
+                        ledger: ledger.clone(), domain: key.domain.to_vec(), generation: key.generation, digest: digest.to_vec(),
+                    }),
+                    super::GrantAnchor::Settled { digest } => AnchorChange::Settled(GrantSettled { digest: digest.to_vec() }),
+                }),
+            }),
             StoreHold { change, lower_bound_micros } => Kind::StoreHold(self::StoreHold {
                 lower_bound_micros: Some(*lower_bound_micros),
                 change: Some(match change {
@@ -393,6 +439,17 @@ impl TryFrom<Record> for super::Record {
                     root: fork.root.try_into().map_err(|_| invalid("A fork root digest has 32 bytes"))?,
                 },
                 Kind::FormatFloor(floor) => Self::FormatFloor { version: floor.version },
+                Kind::GrantAnchor(anchor) => Self::GrantAnchor(match anchor.change.ok_or_else(|| invalid("A grant anchor records its change"))? {
+                    AnchorChange::Issued(issued) => super::GrantAnchor::Issued {
+                        ledger: issued.ledger,
+                        key: super::GrantKey {
+                            domain: issued.domain.try_into().map_err(|_| invalid("A grant's key domain has 32 bytes"))?,
+                            generation: issued.generation,
+                        },
+                        digest: grant_digest(issued.digest)?,
+                    },
+                    AnchorChange::Settled(settled) => super::GrantAnchor::Settled { digest: grant_digest(settled.digest)? },
+                }),
                 Kind::StoreHold(hold) => Self::StoreHold {
                     lower_bound_micros: hold.lower_bound_micros.ok_or_else(|| invalid("A Store hold records its lower clock bound"))?,
                     change: match hold.change.ok_or_else(|| invalid("A Store hold records its ordered change"))? {

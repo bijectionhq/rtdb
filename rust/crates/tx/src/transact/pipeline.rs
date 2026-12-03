@@ -152,9 +152,14 @@ impl TransactPipeline {
     /// Raises the store history floor in the durable head and in the metadata every staged decision publishes, so neither
     /// the next decision nor the adoption of an acknowledged one reverts it.
     pub fn reclaim_store_history(&mut self, keep_from: u64) -> Result<()> {
-        let effect = FoldMetaEffect::ReclaimStoreHistory { keep_from };
+        self.fold_control(FoldMetaEffect::ReclaimStoreHistory { keep_from })
+    }
+
+    /// Folds a control record's effect into the durable head and into the metadata every staged decision publishes, so
+    /// neither the next decision nor the adoption of an acknowledged one drops it.
+    pub fn fold_control(&mut self, effect: FoldMetaEffect) -> Result<()> {
         let raise = |meta: &Arc<FoldMeta>| meta.apply(effect.clone()).map(Arc::new);
-        self.durable.reclaim_store_history(keep_from)?;
+        self.durable.fold_control(effect.clone())?;
         self.meta = raise(&self.meta)?;
         for in_flight in &mut self.in_flight {
             if let Entry::Untimed { meta, .. } = &mut in_flight.entry { *meta = raise(meta)?; }

@@ -579,6 +579,13 @@ impl Committed {
                 self.transactions.rebase(head)?;
                 self.generation
             }
+            // An anchor at or below the opened root is already in its folded state.
+            Record::GrantAnchor(anchor) => {
+                if !self.rooted(lsn)? {
+                    self.transactions.fold_control(anchor.into())?;
+                }
+                self.generation
+            }
             Record::Commissioned | Record::Lease { .. } | Record::WriterRelease { .. } | Record::HoldingRelease { .. }
             | Record::DeploymentRetirement { .. } => {
                 return Err(invalid("The journal holds a record of a retired writer protocol"));

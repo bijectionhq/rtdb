@@ -178,6 +178,9 @@ impl KeyLedger {
         Ok(register.named(key, now))
     }
 
+    /// The register's object name, which its grants' messages begin with.
+    pub fn name(&self) -> &str { &self.name }
+
     /// The bytes a grant's signature covers in this register.
     pub fn grant_message(&self, key: KeyName) -> Vec<u8> {
         [format!("rtdb/key-grant/v1/{}\0", self.name).as_bytes(), &key.domain.0, &key.generation.to_be_bytes()].concat()

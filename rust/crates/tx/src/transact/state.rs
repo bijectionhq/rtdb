@@ -180,7 +180,12 @@ impl TransactState {
 
     /// Raises the store history floor in the head's fold metadata, as a `StorePurgeReclaim` record does; the cut is unchanged.
     pub fn reclaim_store_history(&mut self, keep_from: u64) -> Result<()> {
-        let meta = self.head.meta.apply(FoldMetaEffect::ReclaimStoreHistory { keep_from })?;
+        self.fold_control(FoldMetaEffect::ReclaimStoreHistory { keep_from })
+    }
+
+    /// Folds the effect of a control record, which no transaction carries, into the head's metadata; the cut is unchanged.
+    pub fn fold_control(&mut self, effect: FoldMetaEffect) -> Result<()> {
+        let meta = self.head.meta.apply(effect)?;
         self.head = HeadState { meta: Arc::new(meta), ..self.head.clone() };
         Ok(())
     }
