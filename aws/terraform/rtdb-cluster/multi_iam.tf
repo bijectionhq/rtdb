@@ -267,8 +267,9 @@ locals {
       { Sid = "KeyObjectsRead", Effect = "Allow", Action = "s3:GetObject", Resource = local.multi_key_objects },
       local.multi_key_describe,
       { Sid = "DomainKeyUnwrap", Effect = "Allow", Action = "kms:Decrypt", Resource = local.multi_domain_keys, Condition = local.multi_key_context },
+      # No archive-bucket access: reconcile opens no keepers handle, and its scratch installs open from the data
+      # bucket's root without a log (`DomainStorage::scratch(inc, None)`).
       ], local.multi_data_sse,
-      local.multi_archive_read,
     )
   }, {})
 
