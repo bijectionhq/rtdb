@@ -1,9 +1,51 @@
 import RTDB.Log.RecordedPrefix
 import RTDB.Recovery.Cursor
+import RTDB.System.Assumptions
 
 set_option autoImplicit false
 
 namespace RTDB.System.Default
+
+/-- The fold cursor hashes the link domain followed by two fixed-width digests. -/
+def foldChainLinkBytes (previous stored : Core.Digest) : List UInt8 :=
+  ("rtdb.fold.chain.link.v1".toUTF8.data.toList ++ previous.toList) ++ stored.toList
+
+def heldRawOverlap {Chain : Type} [DecidableEq Chain]
+    (link : Core.Digest → Core.Digest → Chain) (previous : Core.Digest) (tip : Chain)
+    (inertStored : Option Core.Digest) (delivered : Core.Digest) : Bool :=
+  match inertStored with
+  | some original => decide (original = delivered)
+  | none => decide (link previous delivered = tip)
+
+/-- Both cursor branches check the original digest when the retained link uses the observed predecessor. -/
+theorem held_raw_overlap_matches_stored_digest {V : Type} {crypto : CryptoPrimitives}
+    [DecidableEq crypto.Digest] (model : CryptoModel crypto) (encode : List UInt8 → crypto.TaggedInput)
+    (encoding : Function.Injective encode) (slot : Log.StoredSlot V) (previous delivered : Core.Digest)
+    (tip : crypto.Digest)
+    (recorded : slot.entry.isSome → tip = crypto.hash (encode (foldChainLinkBytes previous slot.digest))) :
+    heldRawOverlap (fun a b => crypto.hash (encode (foldChainLinkBytes a b))) previous tip
+      (if slot.entry.isNone then some slot.digest else none) delivered = decide (slot.digest = delivered) := by
+  cases entry : slot.entry with
+  | none => simp [heldRawOverlap]
+  | some value =>
+    have linked := recorded (by simp [entry])
+    apply Bool.eq_iff_iff.mpr
+    simp only [Option.isNone_some, Bool.false_eq_true, ite_false, heldRawOverlap, linked, decide_eq_true_iff]
+    constructor
+    · intro same
+      have bytes := encoding (model.hashInjective same)
+      exact (Vector.toList_inj.mp (List.append_cancel_left bytes)).symm
+    · intro same
+      rw [same]
+
+theorem fold_chain_link_keeps_the_wire_tag_and_field_order :
+    let previous : Core.Digest := Vector.replicate 32 0x11
+    let stored : Core.Digest := Vector.replicate 32 0x22
+    let input := foldChainLinkBytes previous stored
+    input.take 23 = "rtdb.fold.chain.link.v1".toUTF8.data.toList ∧
+      (input.drop 23).take 32 = List.replicate 32 0x11 ∧
+      input.drop 55 = List.replicate 32 0x22 := by
+  decide_cbv
 
 inductive HeldEvidenceError where
   | wrongCut
