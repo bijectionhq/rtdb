@@ -812,6 +812,52 @@ async fn a_drop_that_crashed_between_its_seal_and_its_marker_is_disposed_through
     assert_eq!(*storage.disposed.lock(), vec![db]);
 }
 
+/// A parked database's drop that sealed `End` and crashed before its disposal marker, after a runner cleared the
+/// marker armed before the seal, and was never retried: the `awake` marker the drop armed before its seal reads the
+/// `End` and arms the disposal marker, and the database is disposed.
+#[tokio::test]
+async fn a_cold_drop_that_crashed_after_its_seal_is_disposed_through_its_awake_backstop() {
+    let registers = registers();
+    let storage = Arc::new(FakeStorage::default());
+    let p = pool("p");
+    let x = node(&registers, &storage, vec![(p.clone(), Arc::new(MemoryLog::default().as_writer(key(1))) as Arc<dyn Log>)], "x", key(1));
+    let runner = runner_of(&registers, &storage, &p, &x, "x");
+    let db = created(&x, "n").await;
+    assert!(markers(&registers, &p, db, DueKind::Awake).await.is_empty(), "a parked database has no awake marker");
+    assert_eq!(x.lifecycle.end(db).await.expect("end"), Outcome::Done);
+    assert!(matches!(head(&x.log, db).await.head, Head::End { successor: None, lost: false, .. }));
+    // The crash: no disposal marker survives the seal.
+    for marker in markers(&registers, &p, db, DueKind::Dispose).await {
+        registers.clear(&marker).await.expect("lose the marker");
+    }
+    let backstop = markers(&registers, &p, db, DueKind::Awake).await;
+    assert_eq!(backstop.len(), 1, "the drop armed an awake backstop before its seal");
+    runner.fire(&backstop[0], backstop[0].at).await.expect("backstop");
+    assert_eq!(markers(&registers, &p, db, DueKind::Dispose).await.len(), 1, "the backstop armed the disposal marker");
+    fire_disposals(&registers, &runner, &p, db).await;
+    assert_eq!(*storage.disposed.lock(), vec![db]);
+}
+
+/// An `awake` marker on a parked head settles without waking it: what the Cold drop's backstop does when the drop
+/// never sealed.
+#[tokio::test]
+async fn an_awake_marker_on_a_cold_head_settles_without_waking_it() {
+    let registers = registers();
+    let storage = Arc::new(FakeStorage::default());
+    let p = pool("p");
+    let x = node(&registers, &storage, vec![(p.clone(), Arc::new(MemoryLog::default().as_writer(key(1))) as Arc<dyn Log>)], "x", key(1));
+    let runner = runner_of(&registers, &storage, &p, &x, "x");
+    let db = created(&x, "n").await;
+    let parked = head(&x.log, db).await;
+    let marker = super::timers::awake_marker(&p, db, now_ms(), Duration::from_secs(300));
+    registers.arm(&marker, "x").await.expect("arm");
+    runner.fire(&marker, marker.at).await.expect("fire");
+    assert_eq!(head(&x.log, db).await, parked, "nothing woke it");
+    assert!(x.lifecycle.writing().is_empty());
+    assert!(markers(&registers, &p, db, DueKind::Awake).await.is_empty(), "the marker settled");
+    assert!(markers(&registers, &p, db, DueKind::Dispose).await.is_empty());
+}
+
 /// A dropped database storage already tombstoned: a sweep reading its `End` arms nothing.
 #[tokio::test]
 async fn a_sweep_beside_a_disposed_drop_arms_nothing() {

@@ -527,6 +527,12 @@ impl CellLifecycle {
                 ended(sealed)?;
             }
             Some(Versioned { version, head: Head::Cold { root, .. } }) => {
+                // A backstop before the decision: a parked database has no `awake` marker (the park cleared them), so
+                // nothing would read the `End` if this crashed between the seal and the disposal marker below and the
+                // drop were never retried. An `awake` marker on a `Cold` head settles without waking it, and on the
+                // `End` runs the disposal backstop (`Runner::backstop_disposal`). If the drop never seals and the
+                // database is woken later, it is one more cover of that writer, under the wake's own window key.
+                self.arm(&awake_marker(&self.options.pool, db, now_ms(), self.options.timing.awake), None).await?;
                 ended(self.own.seal(db_id(db), version, Next::End { root: Some(root), successor: None, lost: false, evidence: None }).await)?;
             }
         }
