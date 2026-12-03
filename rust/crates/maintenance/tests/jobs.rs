@@ -124,3 +124,40 @@ async fn job_edges_refuse_conflicting_digests_for_one_object() {
     let jobs = available_jobs(&catalog(vec![first, second])).await.unwrap();
     assert!(jobs[0].job_edges().is_err());
 }
+
+/// A child forked at the parent's position `at` of a root whose head is at system time 200, capped at the parent's
+/// cut at position 1, system time 100.
+fn capped_fold(at: u64) -> rtdb_index::fold_meta::FoldMeta {
+    use rtdb_index::{Cut, fold_meta::{FoldMeta, FoldMetaLimits}};
+    use rtdb_types::{Timestamp, kernel::{Cut as KernelCut, Lineage}, rtdb_v1::Basis};
+    const PARENT: [u8; 16] = [3; 16];
+    let parent = FoldMeta::new(PARENT).advance(Cut { basis: Basis::new(PARENT, at), system_time: Timestamp(200) }).unwrap();
+    let cut = Cut { basis: Basis::new(PARENT, 1), system_time: Timestamp(100) };
+    let lineage = Lineage { predecessor: KernelCut { incarnation: Incarnation([3; 32]), through: Pos(at) }, evidence: [7; 32] };
+    FoldMeta::fork_child(&parent, PARENT, [4; 16], at, Some(cut), lineage, FoldMetaLimits::default()).unwrap()
+}
+
+#[tokio::test]
+async fn a_forks_inherited_files_above_level_zero_are_rewritten_alone_under_its_cap() {
+    let inherited = catalog(vec![file(1, 2, &[1]), file(2, 2, &[2])]);
+    assert!(available_jobs(&inherited).await.unwrap().is_empty(), "an uncapped catalog has nothing to do");
+
+    let capped = inherited.with_fold_meta(&capped_fold(4)).unwrap();
+    assert!(rtdb_maintenance::capped_files_remain(&capped, 4).await.unwrap());
+    let jobs = available_jobs(&capped).await.unwrap();
+    assert_eq!(jobs.iter().map(|job| job.names().map(|name| name.seq).collect::<Vec<_>>()).collect::<Vec<_>>(), [vec![1], vec![2]]);
+    for job in &jobs {
+        assert_eq!(job.inputs[0].cap(), Some(rtdb_types::Timestamp(100)), "the input is read under the fork's cap");
+        assert_eq!(job.output.epoch(), job.inputs[0].trie().key.epoch() + 1, "the rewrite replaces the file in place");
+        assert_eq!(job.recency_mode, RecencyMode::Preserve);
+    }
+}
+
+#[tokio::test]
+async fn a_forks_own_files_are_never_capped() {
+    // Admitted at positions 2 and 3: only the first is at or below the fork's position 2.
+    let capped = catalog(vec![file(1, 2, &[1]), file(2, 2, &[2])]).with_fold_meta(&capped_fold(2)).unwrap();
+    let jobs = available_jobs(&capped).await.unwrap();
+    assert_eq!(jobs.iter().map(|job| job.names().map(|name| name.seq).collect::<Vec<_>>()).collect::<Vec<_>>(), [vec![1]]);
+    assert!(rtdb_maintenance::capped_files_remain(&capped, 2).await.unwrap());
+}

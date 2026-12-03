@@ -29,7 +29,7 @@ use rtdb_storage::{ExpectedObject, HeldView, IoRegion, LocalFile, ObjectKey, Obj
 use rtdb_temporal::AdmittedPolygonCalculator;
 use rtdb_types::{AnomalyKind, EventOp, Iid, Interval, LogicalType, Result, RunEndWidth, ScalarType, StorageEpoch, StorageVersion, TableRef, Timestamp};
 use tokio_util::sync::CancellationToken;
-use crate::{CompactionExecutor, CompactionJob, RecencyMode, SnapshotSource};
+use crate::{CompactionExecutor, CompactionInput, CompactionJob, RecencyMode, SnapshotSource};
 use compact::key::same_time_key;
 pub use compact::route::{RecencyPartition, recency_partition};
 use compact::step::{EntityStates, SameTimeState, needs_same_time_resolution};
@@ -829,6 +829,11 @@ impl SegmentCompactor {
                 let batch = read_page(&mut input.data.reader, page.page, &self.memory)?;
                 let _decoded = self.memory.reserve(decoded_bound(batch.batch())?)?;
                 let mut events = EventBatch::new(batch.batch().clone())?.page_events()?;
+                // A fork ancestor's file shows the fork nothing above its cap; the erases the cap hides reach the fork as
+                // notices. This runs before every other rule, so none of them sees a capped event.
+                if let Some(cap) = job.inputs.get(page.segment).and_then(CompactionInput::cap) {
+                    events.retain(|event| event.system_from <= cap);
+                }
                 if input.key.level() == 0 && !positioned_history && needs_same_time_resolution(&events) {
                     let (resolved, reservations) = resolve_same_time(&events, &self.memory)?;
                     events = resolved;
