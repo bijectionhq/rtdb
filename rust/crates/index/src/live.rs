@@ -828,7 +828,7 @@ impl LiveTable {
         } else {
             (BTreeMap::new(), None)
         };
-        let metadata = TableMeta { column_types: self.column_types.as_ref().clone(), declared_columns: self.declared_columns.as_ref().clone(), row_count: i64::from(self.row_count), hlls };
+        let metadata = TableMeta { column_types: self.column_types.as_ref().clone(), declared_columns: self.declared_columns.as_ref().clone(), row_count: i64::from(self.row_count), hlls, sketches_dropped: None };
         Ok((metadata, reservation))
     }
 }

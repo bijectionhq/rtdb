@@ -467,3 +467,89 @@ async fn a_later_pass_reads_the_replacements_an_earlier_one_wrote_and_rewrites_n
     assert_eq!(patches(&cell, DATABASE).await, written);
     assert_eq!(again.audit, Some(crate::domain::EraseAudit::default()));
 }
+
+fn sketched(db: &MultiDatabase) -> bool {
+    db.head().catalog.table_catalog().metadata(&table()).is_some_and(|meta| !meta.hlls.is_empty())
+}
+
+fn image_digest(db: &MultiDatabase) -> [u8; 32] {
+    db.head().image().unwrap().top_digest()
+}
+
+#[tokio::test]
+async fn a_writer_and_followers_that_saw_the_erase_job_at_different_times_announce_one_image() {
+    let (cell, _parent, mut child) = erased_in_a_family().await;
+    let mut before = cell.reader(CHILD).await;
+    assert!(sketched(&child) && sketched(&before), "both read the child's stats page before the job");
+
+    let outcome = cell.storage.run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    assert!(outcome.stats_pages > 0 && outcome.punctured > 0, "{outcome:?}");
+    let mut after = cell.reader(CHILD).await;
+    assert!(!sketched(&after), "a replica installing the root after the job reads the punctured page's successor");
+    assert!(sketched(&child), "the writer goes on from the page it installed");
+
+    cell.at(4_000);
+    child.transact(&put(6, 7, "unrelated")).await.unwrap();
+    child.flush().await.unwrap().expect("live rows are due");
+    let dropped = child.head().catalog.table_catalog().metadata(&table()).and_then(|meta| meta.sketches_dropped);
+    assert!(dropped.is_some(), "the writer dropped the inherited erase's sketches before it announced");
+    assert!(!sketched(&child), "the root holds no sketch from before the drop");
+
+    before.refresh().await.unwrap();
+    after.refresh().await.unwrap();
+    assert_eq!(image_digest(&before), image_digest(&child), "the follower that read the page folds the writer's root");
+    assert_eq!(image_digest(&after), image_digest(&child), "the follower that read the successor folds the writer's root");
+}
+
+#[tokio::test]
+async fn a_replica_replaying_the_log_from_a_punctured_root_reaches_the_writers_image() {
+    let (cell, _parent, mut child) = erased_in_a_family().await;
+    cell.storage.run_erasures(DATABASE).await.unwrap();
+    cell.at(4_000);
+    for key in 6..9u8 {
+        child.transact(&put(key, i64::from(key) + 1, "after the job")).await.unwrap();
+        child.flush().await.unwrap().expect("live rows are due");
+    }
+    let opened = cell.reader(CHILD).await;
+    assert_eq!(image_digest(&opened), image_digest(&child));
+    assert!(sketched(&child), "rows applied after the drop are sketched again");
+
+    let mut replayed = cell.reader(CHILD).await;
+    replayed.refresh().await.unwrap();
+    assert_eq!(image_digest(&replayed), image_digest(&child), "a second fold of the same log names the same image");
+}
+
+#[tokio::test]
+async fn a_parked_descendants_stats_page_is_punctured_and_its_first_root_after_waking_holds_no_erased_sketch() {
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    parent.transact(&put(1, 1, "inherited")).await.unwrap();
+    let (at, root) = parent.retained_root(None).await.unwrap();
+    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+    cell.child(DATABASE, at, root).await;
+    let mut child = cell.writer(CHILD, 1).await;
+    cell.at(2_000);
+    child.transact(&put(3, 1, "the child's own, before the erase")).await.unwrap();
+    child.park().await.unwrap();
+    drop(child);
+    cell.at(3_000);
+    parent.transact(&erase(4, 1)).await.unwrap();
+    parent.retained_root(None).await.unwrap();
+
+    let outcome = cell.storage.run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    assert!(outcome.reached.contains(&CHILD), "{outcome:?}");
+    assert!(outcome.stats_pages > 0 && outcome.punctured > 0, "the parked root's stats page is replaced and punctured: {outcome:?}");
+
+    let mut woken = cell.writer(CHILD, 2).await;
+    assert!(!sketched(&woken), "the woken writer installs the punctured page through its successor");
+    cell.at(4_000);
+    woken.transact(&put(6, 7, "after waking")).await.unwrap();
+    woken.flush().await.unwrap().expect("live rows are due");
+    let meta = woken.head().catalog.table_catalog().metadata(&table()).cloned().expect("the child counts the table");
+    assert!(meta.sketches_dropped.is_some(), "the first root after waking follows the drop");
+    assert!(meta.hlls.is_empty(), "a tail that began before the drop adds no sketch");
+    assert_eq!(image_digest(&cell.reader(CHILD).await), image_digest(&woken));
+    assert_eq!(cell.storage.audit_erasures(DATABASE).await.unwrap().into_values().next(), Some(crate::domain::EraseAudit::default()));
+}

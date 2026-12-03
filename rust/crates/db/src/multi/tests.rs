@@ -1558,9 +1558,7 @@ async fn roots_with_equal_images_at_different_positions_both_replay() {
     let mut roots = Vec::new();
     for id in [7u8, 8] {
         writer.hold_journal([id; 16], Lsn(1), None).await.unwrap();
-        let through = rtdb_types::kernel::Pos(writer.state().coordinates.position(writer.state().head).unwrap());
-        let meta = Arc::clone(&writer.head().meta);
-        writer.announce_root(tenure, through, &meta).await.unwrap();
+        writer.announce_root(tenure, super::flush::RootCut::Head).await.unwrap();
         roots.push(writer.state().announces.clone().unwrap().1.announce);
     }
     assert_eq!(roots[0].root, roots[1].root, "a hold leaves the image unchanged");

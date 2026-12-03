@@ -230,6 +230,7 @@ pub(crate) fn catalog_event(record: &Record) -> Option<CatalogEvent> {
     match record {
         Record::Publish(publish) => Some(CatalogEvent::Publish(publish.clone())),
         Record::Removed { names } => Some(CatalogEvent::Removed(names.clone())),
+        Record::SketchesDropped { tables } => Some(CatalogEvent::DropSketches(tables.clone())),
         _ => None,
     }
 }
@@ -245,7 +246,7 @@ mod tests {
 
     #[test]
     fn the_unit_envelope_format_is_registered_with_the_writer_format() {
-        assert_eq!((rtdb_storage::sealing::unit::FORMAT, rtdb_format::FORMAT_VERSION), (2, 27),
+        assert_eq!((rtdb_storage::sealing::unit::FORMAT, rtdb_format::FORMAT_VERSION), (2, 29),
             "a unit envelope change raises FORMAT_VERSION and registers both here");
     }
 

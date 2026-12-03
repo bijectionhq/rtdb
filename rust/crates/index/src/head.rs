@@ -85,10 +85,10 @@ impl HeadState {
         Self { snapshot: self.snapshot.clone().with_lineage_erasures(erased), ..self.clone() }
     }
 
-    /// This head reading its files, and its stats page, through `successors` for the reading database: the column
-    /// sketches and counts are rebuilt from the stats page's successor where an erase wrote one.
+    /// This head reading its files through `successors` for the reading database, and its stats page through them
+    /// where an erase punctured it.
     pub async fn following(&self, successors: Arc<dyn crate::catalog::Successors>) -> Result<Self> {
-        let catalog = self.catalog.with_successors(successors).with_successor_stats().await?;
+        let catalog = self.catalog.with_successors(successors).with_punctured_stats().await?;
         let snapshot = Snapshot::new(Arc::clone(self.snapshot.trie_catalog_ref()), Arc::clone(catalog.table_catalog()),
             Arc::clone(self.snapshot.live_ref()), self.snapshot.lineage_keys().clone())
             .with_lineage_erasures(Arc::clone(self.snapshot.lineage_erasures()));
@@ -165,7 +165,8 @@ impl HeadState {
                 self.snapshot.table_catalog().table_of(record.publication().table_oid).cloned().into_iter().collect(),
             CatalogEvent::RetireTables(batch) => batch.tables().iter().filter(|table| self.catalog.retirement(table).is_none()).cloned().collect(),
             CatalogEvent::Removed(_) => self.catalog.tables().cloned().collect(),
-            CatalogEvent::BatchTouch { .. } | CatalogEvent::Erase(_) | CatalogEvent::Floor(_) | CatalogEvent::TableFloor { .. } | CatalogEvent::Advance => Vec::new(),
+            CatalogEvent::BatchTouch { .. } | CatalogEvent::Erase(_) | CatalogEvent::Floor(_) | CatalogEvent::TableFloor { .. }
+            | CatalogEvent::Advance | CatalogEvent::DropSketches(_) => Vec::new(),
         }
     }
 
@@ -211,8 +212,11 @@ impl HeadState {
             delta = delta.fold(&metadata)?;
             erased |= live.holds_erase()?;
         }
-        // Rows the tail holds from before an erase may be the erased ones, which a sketch must not take in.
+        // Rows the tail holds from before an erase, or from before a drop of an inherited erase's sketches, may be the
+        // erased ones, which a sketch must not take in.
         if catalog.last_erase(table).is_some_and(|erase| erase > lo) { delta.hlls.clear(); }
+        let dropped = catalog.table_catalog().metadata(table).and_then(|meta| meta.sketches_dropped);
+        if dropped.is_some_and(|drop| drop.at > lo) { delta.hlls.clear(); }
         // A Classic erase folds no catalog `Erase`, so its tail is where the table's sketches are dropped.
         let registry = if erased {
             delta.hlls.clear();
@@ -261,6 +265,15 @@ impl HeadState {
             },
             CatalogEvent::Erase(taint) if catalog.table_catalog().metadata(taint.table()).is_some_and(|meta| !meta.hlls.is_empty()) =>
                 catalog.with_table_catalog(Arc::new(catalog.table_catalog().without_sketches(taint.table()))),
+            CatalogEvent::DropSketches(tables) => {
+                let mut registry = catalog.table_catalog().as_ref().clone();
+                for dropped in tables {
+                    let table = registry.table_of(dropped.oid).cloned().ok_or_else(|| Anomaly::fault("rtdb.index/head-step",
+                        format!("A sketch drop names the unregistered table oid {}", dropped.oid)))?;
+                    registry = registry.with_sketches_dropped(&table, catalog.at(), Timestamp(dropped.through));
+                }
+                if registry == **catalog.table_catalog() { catalog } else { catalog.with_table_catalog(Arc::new(registry)) }
+            }
             _ => catalog,
         };
         let catalog = match (event, &published) {
@@ -654,5 +667,13 @@ mod tests {
         inherited.extend_inherited(&ledger);
         let descendant = flushed.with_lineage_erasures(Arc::new(inherited));
         assert_eq!(descendant.snapshot.column_sketches(&docs()), None);
+
+        let oid = descendant.catalog.table_catalog().entry(&docs()).unwrap().oid;
+        let drop = CatalogEvent::DropSketches(vec![rtdb_format::journal::DroppedSketches { oid, through: 5 }]);
+        let dropped = descendant.step(Pos(1_000), &drop).unwrap();
+        let meta = dropped.catalog.table_catalog().metadata(&docs()).cloned().unwrap();
+        assert_eq!(meta.sketches_dropped, Some(crate::SketchDrop { at: Pos(1_000), through: Timestamp(5) }));
+        assert_eq!(dropped.snapshot.column_sketches(&docs()).map(BTreeMap::len), Some(0),
+            "planning reads the table's sketches again once its log drops them for the erase");
     }
 }

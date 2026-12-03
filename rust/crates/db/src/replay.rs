@@ -676,6 +676,13 @@ impl Committed {
         Ok(match event {
             CatalogEvent::Removed(names) => !catalog.names_any_life(names)
                 .map_err(|refusal| Anomaly::fault("rtdb/replay-removed", format!("The catalog refused a removal: {:?}", refusal.0)))?,
+            // A drop the root folded records its own position on each table it named that holds statistics.
+            CatalogEvent::DropSketches(tables) => {
+                let at = Pos(self.coordinates.position(lsn)?);
+                let registry = catalog.table_catalog();
+                tables.iter().all(|dropped| registry.table_of(dropped.oid).and_then(|table| registry.metadata(table))
+                    .is_none_or(|meta| meta.sketches_dropped.is_some_and(|drop| drop.at >= at)))
+            }
             _ => matches!(catalog.step(Pos(self.coordinates.position(lsn)?), event),
                 Err(rtdb_index::catalog::CatalogRefusal(rtdb_index::catalog::Decision::AlreadyApplied))),
         })
@@ -826,6 +833,12 @@ impl Committed {
             Record::Removed { names } => {
                 if !self.rooted_catalog(lsn) && !self.folded_into_opened_root(lsn, &CatalogEvent::Removed(names.clone()))? {
                     self.step_catalog(lsn, CatalogEvent::Removed(names.clone()))?;
+                }
+            }
+            Record::SketchesDropped { tables } => {
+                let event = CatalogEvent::DropSketches(tables.clone());
+                if !self.rooted_catalog(lsn) && !self.folded_into_opened_root(lsn, &event)? {
+                    self.step_catalog(lsn, event)?;
                 }
             }
             Record::FlushCut { tx_lsn } => {

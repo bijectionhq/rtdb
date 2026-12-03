@@ -216,6 +216,8 @@ rule CollectionPass {
     -- A tenure has ended once its database is disposed or a later tenure has registered roots, which it does only after fencing the earlier one.
     -- A deregistered root is current no longer: a read still on it restarts on its database's newest root when a file it needs has gone, and a read that has delivered part of an answer fails.
     -- Tags do not bound an erase: the issuer's erase job punctures what only its subtree reads, and collection deletes nothing a current root reaches.
+    -- The job holds back a stats page that a retained root names ahead of a newer root still holding the erased tables' sketches, since a replica folding forward from it would hold other sketches than its writer until the drop.
+    -- A held-back page is punctured by the job's pass after a newer root drops them, or by the collection pass that deletes it once its roots retire, whichever comes first.
     -- Nothing reachable from a current root of a database or of any of its descendants is deleted (T4); a file a reachable file's successors name, and the patch that names it, are reachable.
     -- A pass reads those successors from the key home itself, never through a keyring lease, since a leased copy up to L_KEY old can miss a successor named since.
     -- Each deletion punctures the deleted object's subtree in the keyring it was sealed under (`puncture_retired`), and a keyring left with no stored object is retired (RetireEmptiedKeyring).

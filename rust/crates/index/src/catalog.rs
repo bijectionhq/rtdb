@@ -56,6 +56,23 @@ pub struct TableMeta {
     pub declared_columns: StructFields<LogicalType>,
     pub row_count: i64,
     pub hlls: BTreeMap<String, Vec<u8>>,
+    /// The latest `SketchesDropped` folded for the table, which no block's statistics carry.
+    #[serde(default)]
+    pub sketches_dropped: Option<SketchDrop>,
+}
+
+/// Where a table's column sketches were last dropped for erases another database of its lineage issued: the position
+/// of the `SketchesDropped`, and the latest admission time of an inherited erase it covers.
+/// Every sketch the table holds after it was taken from rows applied after `at`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SketchDrop {
+    pub at: rtdb_types::kernel::Pos,
+    pub through: rtdb_types::Timestamp,
+}
+
+impl SketchDrop {
+    /// Whether this drop covers an inherited erase admitted at `t_e`.
+    pub fn covers(&self, t_e: rtdb_types::Timestamp) -> bool { self.through >= t_e }
 }
 
 impl TableMeta {
@@ -70,7 +87,8 @@ impl TableMeta {
         let mut declared_columns = self.declared_columns.clone();
         add_declarations(&mut declared_columns, &delta.declared_columns);
         Ok(Self { column_types: merge_column_types(&self.column_types, &delta.column_types), declared_columns,
-            row_count: self.row_count.checked_add(delta.row_count).ok_or_else(|| invalid("Table row count overflow"))?, hlls })
+            row_count: self.row_count.checked_add(delta.row_count).ok_or_else(|| invalid("Table row count overflow"))?, hlls,
+            sketches_dropped: self.sketches_dropped })
     }
     pub fn contributed_type(&self, name: &str) -> LogicalType {
         self.column_types.get(name).cloned().unwrap_or_else(|| absent_type(&self.column_types))
@@ -246,15 +264,40 @@ impl TableCatalog {
         if let Some(meta) = next.tables.get_mut(table) { meta.hlls.clear(); }
         next
     }
-    /// This registry with `table`'s row count and column sketches as a stats page that replaced the installed one
-    /// counts them: what a reader rebuilds from the successor an erase wrote for that page. Column types stay.
-    pub fn with_counted(&self, table: &TableRef, row_count: i64, hlls: BTreeMap<String, Vec<u8>>) -> Self {
+    /// This registry with `table`'s row count, column sketches and sketch drop as a stats page that replaced the
+    /// installed one counts them: what a reader rebuilds from the successor an erase wrote for a punctured page.
+    /// Column types stay.
+    pub fn with_counted(&self, table: &TableRef, row_count: i64, hlls: BTreeMap<String, Vec<u8>>, sketches_dropped: Option<SketchDrop>) -> Self {
         let mut next = self.clone();
         if let Some(meta) = next.tables.get_mut(table) {
             meta.row_count = row_count;
             meta.hlls = hlls;
+            meta.sketches_dropped = sketches_dropped;
         }
         next
+    }
+    /// This registry after a `SketchesDropped` at `at` that names `table` through `through`: its column sketches
+    /// dropped, and the drop recorded. A table the registry holds no statistics for has no sketch to drop.
+    pub fn with_sketches_dropped(&self, table: &TableRef, at: rtdb_types::kernel::Pos, through: rtdb_types::Timestamp) -> Self {
+        let mut next = self.clone();
+        if let Some(meta) = next.tables.get_mut(table) {
+            meta.hlls.clear();
+            let through = meta.sketches_dropped.map_or(through, |previous| previous.through.max(through));
+            meta.sketches_dropped = Some(SketchDrop { at, through });
+        }
+        next
+    }
+    /// The tables whose sketches a writer drops before it announces a root: each holding statistics that an erase in
+    /// `erased` another database of the lineage issued names after the table's last drop, with that erase's time.
+    /// A table's sketches go whether or not this registry still holds any, since a replica that installed the same
+    /// root may hold them where this one installed a punctured stats page through its successor.
+    pub fn sketch_drops(&self, erased: &crate::LineageErasures) -> Vec<rtdb_format::journal::DroppedSketches> {
+        self.entries.values().filter_map(|entry| {
+            let meta = self.tables.get(&entry.table)?;
+            let t_e = erased.inherited_t_e(&entry.table)?;
+            meta.sketches_dropped.is_none_or(|drop| !drop.covers(t_e))
+                .then_some(rtdb_format::journal::DroppedSketches { oid: entry.oid, through: t_e.0 })
+        }).collect()
     }
     /// This registry with `sketches` joined into `table`'s column sketches: what a rewrite that absorbed an erase restores
     /// of those the erase dropped, from files that no longer hold the erased rows.
@@ -296,3 +339,45 @@ impl TableCatalog {
 }
 
 fn invalid(message: impl std::fmt::Display) -> Anomaly { Anomaly::incorrect("rtdb.index/invalid-table-catalog", message.to_string()) }
+
+#[cfg(test)]
+mod tests {
+    use std::collections::{BTreeMap, BTreeSet};
+
+    use rtdb_types::{Iid, TableRef, Timestamp, kernel::Pos};
+
+    use super::*;
+    use crate::{LineageErasures, footprint::ErasedSubjects};
+
+    fn docs() -> TableRef { TableRef::new("public", "docs") }
+
+    fn inherited(t_e: i64) -> LineageErasures {
+        let mut ledger = LineageErasures::default();
+        ledger.add(&ErasedSubjects { t_e: Timestamp(t_e), tables: BTreeMap::from([(docs(), BTreeSet::from([Iid([1; 16])]))]) });
+        let mut erased = LineageErasures::default();
+        erased.extend_inherited(&ledger);
+        erased
+    }
+
+    #[test]
+    fn a_table_is_dropped_once_for_each_newer_inherited_erase_whatever_sketches_it_still_holds() {
+        let counted = TableMeta { row_count: 2, hlls: BTreeMap::from([("text".to_owned(), vec![1, 2])]), ..TableMeta::default() };
+        let registry = TableCatalog::default().fold(&BTreeMap::from([(docs(), counted)])).unwrap();
+        let oid = registry.entry(&docs()).unwrap().oid;
+        let drops = |registry: &TableCatalog, t_e| registry.sketch_drops(&inherited(t_e));
+        assert_eq!(drops(&registry, 10), vec![rtdb_format::journal::DroppedSketches { oid, through: 10 }]);
+
+        let dropped = registry.with_sketches_dropped(&docs(), Pos(7), Timestamp(10));
+        let meta = dropped.metadata(&docs()).unwrap();
+        assert!(meta.hlls.is_empty());
+        assert_eq!(meta.row_count, 2, "no value derives a row count");
+        assert_eq!(meta.sketches_dropped, Some(SketchDrop { at: Pos(7), through: Timestamp(10) }));
+        assert!(drops(&dropped, 10).is_empty(), "a drop covers the erase it names");
+        assert_eq!(drops(&dropped, 11).len(), 1, "a newer erase is dropped again");
+
+        let stripped = registry.without_sketches(&docs());
+        assert_eq!(drops(&stripped, 10), drops(&registry, 10),
+            "a replica that installed the stats page's successor drops what one that read the page drops");
+        assert_eq!(stripped.with_sketches_dropped(&docs(), Pos(7), Timestamp(10)), dropped);
+    }
+}

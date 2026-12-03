@@ -107,12 +107,19 @@ impl LineageSuccessors {
     /// patch after patch, or `page` itself. A page's successor is recorded on its own leaf, and each patch is a unit
     /// of its own, so a later erase of the same issuer chains from the patch rather than naming the page twice.
     pub(crate) async fn follow_page(&self, page: &ObjectKey) -> Result<ObjectKey> {
-        let mut current = page.clone();
+        let mut chain = self.page_chain(page).await?;
+        Ok(chain.pop().unwrap_or_else(|| page.clone()))
+    }
+
+    /// `page`, then each patch its successors lead to, ending at the object a reader opens in its place.
+    pub(crate) async fn page_chain(&self, page: &ObjectKey) -> Result<Vec<ObjectKey>> {
+        let mut chain = vec![page.clone()];
         for _ in 0..SUCCESSOR_CHAIN {
-            if !rtdb_storage::sealing::unit_store::is_unit(&current) { return Ok(current) }
-            let seal = self.units.seal_of(&current).await?;
-            let Some(successor) = self.units.keys().successor(&current, seal, 0, self.lineage().await?).await? else { return Ok(current) };
-            current = ObjectKey::new(successor.patch)?;
+            let current = chain.last().expect("the chain starts at the page");
+            if !rtdb_storage::sealing::unit_store::is_unit(current) { return Ok(chain) }
+            let seal = self.units.seal_of(current).await?;
+            let Some(successor) = self.units.keys().successor(current, seal, 0, self.lineage().await?).await? else { return Ok(chain) };
+            chain.push(ObjectKey::new(successor.patch)?);
         }
         Err(corrupt(format!("{page} links more than {SUCCESSOR_CHAIN} successors")))
     }
@@ -187,6 +194,39 @@ struct Member {
     /// Every database whose erase reaches this one: the fold's ancestors, each preceded by the lost incarnations whose
     /// declared successor it, or this database, is.
     chain: Vec<Uuid>,
+}
+
+/// One erase of the job: its issuer, its position in the issuer's log, and its subjects.
+struct Erased<'a> {
+    issuer: Uuid,
+    position: u64,
+    subjects: &'a ErasedSubjects,
+}
+
+impl Erased<'_> {
+    fn tables(&self) -> Vec<TableRef> { self.subjects.tables.keys().cloned().collect() }
+
+    /// The oids of the erased tables whose sketches the stats page `catalog` names may hold an erased value in. A
+    /// root the issuer cut has dropped them once it folds the erase, and any other database's root once it folds the
+    /// `SketchesDropped` its writer appends for it; a fork child born on a root reads that root's image.
+    fn undropped(&self, catalog: &BoundedCatalog) -> BTreeSet<u32> {
+        let tables = self.tables();
+        if catalog.incarnation() != crate::head::incarnation(self.issuer) { return catalog.undropped_oids(&tables, self.subjects.t_e) }
+        if catalog.at().0 >= self.position { return BTreeSet::new() }
+        tables.iter().filter_map(|table| catalog.table_catalog().entry(table)).map(|entry| entry.oid).collect()
+    }
+}
+
+/// One object of a stats page's successor chain, as the subtree's retained roots reach it.
+struct StatsLink {
+    /// The erased tables' oids whose sketches a root naming it had not yet dropped.
+    oids: BTreeSet<u32>,
+    /// Whether some database opens this object itself, no successor leading past it.
+    opened: bool,
+    /// Whether every root naming it may stop reading it: see [`DomainStorage::erase_stats_pages`].
+    releasable: bool,
+    /// The fork family a patch replacing it is sealed under.
+    lineage: rtdb_types::kernel::LineageId,
 }
 
 /// What an erase job did for one erase.
@@ -426,7 +466,8 @@ impl DomainStorage {
             let lost = super::loss_links(self.store.as_ref(), std::iter::once(database).chain(ancestors.iter().copied())).await?;
             let chain = through_losses(database, ancestors, &lost);
             let successors = LineageSuccessors::resolved(Arc::clone(&self.store), self.units.clone(), database, &chain);
-            members.push(Member { database, root, catalog: Arc::new(catalog.with_successors(Arc::new(successors))), through, chain });
+            let catalog = catalog.with_successors(Arc::new(successors)).with_punctured_stats().await?;
+            members.push(Member { database, root, catalog: Arc::new(catalog), through, chain });
         }
         Ok(members)
     }
@@ -461,9 +502,10 @@ impl DomainStorage {
             let clean = erase_ledger::audited(self.store.as_ref(), &domain, issuer, position).await?;
             let record = AuditRecord { sealing: Arc::clone(&sealing), domain: &domain, issuer, position };
             let mut content = self.content_audit(&subjects, clean, Some(record));
-            let mut outcome = self.erase(issuer, &family, tenure, &members, &covered, &subjects, entry.erase_by, &mut content).await?;
+            let erased = Erased { issuer, position, subjects: &subjects };
+            let mut outcome = self.erase(&erased, &family, tenure, &members, &covered, entry.erase_by, &mut content).await?;
             if !outcome.fenced && !outcome.reached.is_empty() {
-                let audit = self.audit(&family, &subjects, &mut content).await?;
+                let audit = self.audit(&erased, &family, &mut content).await?;
                 if audit.failed() {
                     tracing::error!(metric = "rtdb_erasure_audit_failed", %issuer, position, ?audit,
                         "An erased iid is still reachable after its erase job's pass; the job runs again");
@@ -523,24 +565,24 @@ impl DomainStorage {
             let (_, subjects) = erase_ledger::subjects(self.store.as_ref(), domain, issuer, position).await?;
             let clean = erase_ledger::audited(self.store.as_ref(), domain, issuer, position).await?;
             let mut content = self.content_audit(&subjects, clean, None);
-            audits.insert(position, self.audit(&family, &subjects, &mut content).await?);
+            audits.insert(position, self.audit(&Erased { issuer, position, subjects: &subjects }, &family, &mut content).await?);
         }
         Ok(audits)
     }
 
     /// The audit after an erase pass, over every database of the issuer's subtree with a root, each read as it is
     /// now: see [`EraseAudit`].
-    async fn audit(&self, family: &BTreeSet<Uuid>, subjects: &ErasedSubjects, content: &mut ContentAudit<'_>) -> Result<EraseAudit> {
+    async fn audit(&self, erased: &Erased<'_>, family: &BTreeSet<Uuid>, content: &mut ContentAudit<'_>) -> Result<EraseAudit> {
         let mut audit = EraseAudit::default();
         let (mut files, mut runs) = (BTreeSet::new(), BTreeSet::new());
-        let tables: Vec<_> = subjects.tables.keys().cloned().collect();
+        let tables = erased.tables();
         let members = self.members().await?;
         for member in members.iter().filter(|member| in_subtree(family, member)) {
             let successors = LineageSuccessors::resolved(Arc::clone(&self.store), self.units.clone(), member.database, &member.chain);
             for catalog in self.retained_catalogs(member).await? {
                 if let Some(page) = catalog.stats_page_key()? {
                     let opened = successors.follow_page(&page).await?;
-                    let oids: BTreeSet<u32> = tables.iter().filter_map(|table| catalog.table_catalog().entry(table)).map(|entry| entry.oid).collect();
+                    let oids = erased.undropped(&catalog);
                     match self.store.get(&opened).await {
                         Ok(bytes) => audit.stats_pages += usize::from(BoundedCatalog::stats_hold_sketches(&bytes, &oids)?),
                         Err(rtdb_storage::Error::UnitErased { .. }) => audit.stats_pages += 1,
@@ -573,9 +615,8 @@ impl DomainStorage {
         for root in super::named_roots(self.store.as_ref(), member.database).await? {
             if root == member.root { continue; }
             let installed = BoundedCatalog::install(root, &self.store, self.object_names(member.database).await?, Arc::clone(&cache)).await?;
-            catalogs.push(Arc::new(installed.with_successors(Arc::new(LineageSuccessors::resolved(
-                Arc::clone(&self.store), self.units.clone(), member.database, &member.chain,
-            )))));
+            let successors = Arc::new(LineageSuccessors::resolved(Arc::clone(&self.store), self.units.clone(), member.database, &member.chain));
+            catalogs.push(Arc::new(installed.with_successors(successors).with_punctured_stats().await?));
         }
         Ok(catalogs)
     }
@@ -610,9 +651,10 @@ impl DomainStorage {
     /// subject version. One whose read the budget leaves for a later pass is left as it is, and the audit is unfinished.
     #[allow(clippy::too_many_arguments)]
     async fn erase(
-        &self, issuer: Uuid, family: &BTreeSet<Uuid>, tenure: u64, members: &[Member], covered: &BTreeMap<Uuid, u64>,
-        subjects: &ErasedSubjects, erase_by: Timestamp, content: &mut ContentAudit<'_>,
+        &self, erased: &Erased<'_>, family: &BTreeSet<Uuid>, tenure: u64, members: &[Member], covered: &BTreeMap<Uuid, u64>,
+        erase_by: Timestamp, content: &mut ContentAudit<'_>,
     ) -> Result<EraseOutcome> {
+        let (issuer, subjects) = (erased.issuer, erased.subjects);
         let subtree: BTreeSet<Uuid> = members.iter().filter(|member| in_subtree(family, member)).map(|member| member.database).collect();
         let due: Vec<&Member> = members.iter()
             .filter(|member| subtree.contains(&member.database))
@@ -630,6 +672,8 @@ impl DomainStorage {
         let mut edits: BTreeMap<KeyringId, Vec<ObjectErasure>> = BTreeMap::new();
         let mut seen: BTreeSet<ObjectKey> = BTreeSet::new();
         let tag = super::tags::TenureTag::new(Arc::clone(&self.store), issuer, Some(tenure));
+        let reading: Vec<&Member> = members.iter().filter(|member| subtree.contains(&member.database)).collect();
+        self.erase_stats_pages(erased, tenure, &reading, &outside, &tag, &mut edits, &mut outcome).await?;
         for member in due {
             let lineage = member.catalog.fold_meta()?.map(|meta| meta.lineage())
                 .ok_or_else(|| Anomaly::fault("rtdb.multi/erase-job", "A root records no fold metadata"))?;
@@ -638,7 +682,6 @@ impl DomainStorage {
             let mut files: Vec<Option<Vec<u8>>> = Vec::new();
             let mut replaced: Vec<(publication::File, u32)> = Vec::new();
             let catalogs = self.retained_catalogs(member).await?;
-            self.erase_stats_pages(issuer, tenure, member, &catalogs, &tables, &outside, &sealing, &mut seen, &mut edits, &mut outcome).await?;
             for catalog in &catalogs {
                 for table in &tables {
                     let tries = catalog.tries(table).await?;
@@ -730,32 +773,68 @@ impl DomainStorage {
         Ok(outcome)
     }
 
-    /// Replaces, for `issuer` and its descendants, each stats page `member`'s retained `catalogs` name that holds a
-    /// sketch of an erased table: the page as `member` reads it, through its successors, gets a successor naming a
-    /// patch that holds the page without those sketches, and is punctured where no root outside the subtree names it.
-    /// A reader rebuilds its sketches from the patch. Row counts stay, since no value derives them.
+    /// Replaces, for the issuer and its descendants, each stats page a retained root of the subtree names whose
+    /// sketches of an erased table its database had not yet dropped: the object a reader opens for the page gets a
+    /// successor naming a patch that holds the page without those sketches. Row counts stay, since no value derives them.
+    ///
+    /// A reader reads a page through its successor only once it is punctured, and what it reads there is what it folds
+    /// forward from, where a replica that installed the root earlier folds forward from the page. So a page, and each
+    /// patch before the one a reader opens, is punctured only where no root outside the subtree names it, and every
+    /// retained root of the subtree naming it holds sketches its database has yet to drop, with every newer retained
+    /// root of that database having dropped them, or none newer: the database's writer drops them before it announces
+    /// another root, and every replica folds the drop before it compares that root. A page held back is punctured by
+    /// a pass after a newer root drops them.
     #[allow(clippy::too_many_arguments)]
     async fn erase_stats_pages(
-        &self, issuer: Uuid, tenure: u64, member: &Member, catalogs: &[Arc<BoundedCatalog>], tables: &[rtdb_types::TableRef],
-        outside: &BTreeSet<ObjectKey>, sealing: &Arc<dyn ObjectStore>, seen: &mut BTreeSet<ObjectKey>,
-        edits: &mut BTreeMap<KeyringId, Vec<ObjectErasure>>, outcome: &mut EraseOutcome,
+        &self, erased: &Erased<'_>, tenure: u64, members: &[&Member], outside: &BTreeSet<ObjectKey>,
+        tag: &Arc<super::tags::TenureTag>, edits: &mut BTreeMap<KeyringId, Vec<ObjectErasure>>, outcome: &mut EraseOutcome,
     ) -> Result<()> {
-        let successors = LineageSuccessors::resolved(Arc::clone(&self.store), self.units.clone(), member.database, &member.chain);
-        for catalog in catalogs {
-            let Some(page) = catalog.stats_page_key()? else { continue };
-            let opened = successors.follow_page(&page).await?;
-            if !rtdb_storage::sealing::unit_store::is_unit(&opened) || !seen.insert(opened.clone()) { continue; }
-            let oids: BTreeSet<u32> = tables.iter().filter_map(|table| catalog.table_catalog().entry(table)).map(|entry| entry.oid).collect();
-            let bytes = self.store.get(&opened).await?;
-            let Some(stripped) = BoundedCatalog::stats_without_sketches(&bytes, &oids)? else { continue };
-            let patch = patch_key(self.domain.as_str(), issuer)?;
-            sealing.put(&patch, stripped).await?;
-            let seal = self.units.seal_of(&opened).await?;
-            let successor = Successor { patch: patch.as_str().to_owned(), page: 0, scope: *issuer.as_bytes(), tenure };
-            let puncture = !outside.contains(&opened);
+        let mut links: BTreeMap<ObjectKey, StatsLink> = BTreeMap::new();
+        for member in members {
+            let lineage = member.catalog.fold_meta()?.map(|meta| meta.lineage())
+                .ok_or_else(|| Anomaly::fault("rtdb.multi/erase-job", "A root records no fold metadata"))?;
+            let successors = LineageSuccessors::resolved(Arc::clone(&self.store), self.units.clone(), member.database, &member.chain);
+            let mut catalogs = self.retained_catalogs(member).await?;
+            catalogs.sort_by_key(|catalog| catalog.at());
+            for (index, catalog) in catalogs.iter().enumerate() {
+                let Some(page) = catalog.stats_page_key()? else { continue };
+                let oids = erased.undropped(catalog);
+                // A root that dropped the sketches, or never took any before the erase, reads the ones it holds.
+                let releasable = !oids.is_empty()
+                    && catalogs[index + 1..].iter().all(|newer| erased.undropped(newer).is_disjoint(&oids));
+                let chain = successors.page_chain(&page).await?;
+                let opened = chain.len() - 1;
+                for (position, object) in chain.into_iter().enumerate() {
+                    let link = links.entry(object).or_insert_with(|| StatsLink { oids: BTreeSet::new(), opened: false, releasable: true, lineage });
+                    link.oids.extend(oids.iter().copied());
+                    link.opened |= position == opened;
+                    link.releasable &= releasable;
+                }
+            }
+        }
+        for (object, link) in links {
+            if !rtdb_storage::sealing::unit_store::is_unit(&object) { continue; }
+            let bytes = match self.store.get(&object).await {
+                Ok(bytes) => bytes,
+                Err(rtdb_storage::Error::UnitErased { .. }) => continue,
+                Err(error) => return Err(error.into()),
+            };
+            let Some(stripped) = BoundedCatalog::stats_without_sketches(&bytes, &link.oids)? else { continue };
+            let mut successors = Vec::new();
+            if link.opened {
+                let keys = Arc::new(PublicationKeys::new(Arc::clone(self.units.keys()), link.lineage));
+                let sealing = self.units.sealing(Arc::clone(&keys), Arc::clone(tag));
+                let patch = patch_key(self.domain.as_str(), erased.issuer)?;
+                sealing.put(&patch, stripped).await?;
+                keys.publish().await?;
+                successors.push((0, Successor { patch: patch.as_str().to_owned(), page: 0, scope: *erased.issuer.as_bytes(), tenure }));
+                outcome.stats_pages += 1;
+            }
+            let puncture = link.releasable && !outside.contains(&object);
+            if successors.is_empty() && !puncture { continue; }
             outcome.punctured += usize::from(puncture);
-            edits.entry(seal.ring()).or_default().push(ObjectErasure { object: opened, seal, successors: vec![(0, successor)], puncture });
-            outcome.stats_pages += 1;
+            let seal = self.units.seal_of(&object).await?;
+            edits.entry(seal.ring()).or_default().push(ObjectErasure { object, seal, successors, puncture });
         }
         Ok(())
     }

@@ -69,9 +69,10 @@ fn record_kinds_round_trip_with_fixed_tags() {
         Record::Restored { cap: 150, position: 3, at: 9, root: [9; 32], kept: None },
         Record::Restored { cap: 150, position: 3, at: 9, root: [9; 32], kept: Some(KeptFork { child: Uuid::from_u128(10), name: "orders-before".into() }) },
         Record::EraseRecorded { at: u64::MAX },
+        Record::SketchesDropped { tables: vec![DroppedSketches { oid: 3, through: 150 }, DroppedSketches { oid: 9, through: i64::MAX }] },
     ];
     // Fields 2, 6, 9, 12, 13 and 27 belonged to removed records and stay unused.
-    let fields = [1u32, 3, 4, 5, 7, 8, 10, 11, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 25, 32, 29, 26, 28, 31, 36, 33, 34, 35, 35, 37];
+    let fields = [1u32, 3, 4, 5, 7, 8, 10, 11, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 25, 32, 29, 26, 28, 31, 36, 33, 34, 35, 35, 37, 38];
     assert_eq!(records.len(), fields.len());
     for (field, record) in fields.into_iter().zip(records) {
         let encoded = record.encode().unwrap();

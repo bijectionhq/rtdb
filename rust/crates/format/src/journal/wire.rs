@@ -74,6 +74,22 @@ enum Kind {
     Beacon(Beacon),
     #[prost(message, tag = "37")]
     EraseRecorded(EraseRecorded),
+    #[prost(message, tag = "38")]
+    SketchesDropped(SketchesDropped),
+}
+
+#[derive(Message)]
+struct SketchesDropped {
+    #[prost(message, repeated, tag = "1")]
+    tables: Vec<DroppedSketches>,
+}
+
+#[derive(Message)]
+struct DroppedSketches {
+    #[prost(uint32, tag = "1")]
+    oid: u32,
+    #[prost(int64, tag = "2")]
+    through: i64,
 }
 
 #[derive(Message)]
@@ -357,6 +373,9 @@ impl TryFrom<&super::Record> for Record {
             FlushCut { tx_lsn } => Kind::FlushCut(self::FlushCut { tx_lsn: *tx_lsn }),
             Beacon => Kind::Beacon(self::Beacon {}),
             EraseRecorded { at } => Kind::EraseRecorded(self::EraseRecorded { at: *at }),
+            SketchesDropped { tables } => Kind::SketchesDropped(self::SketchesDropped {
+                tables: tables.iter().map(|table| self::DroppedSketches { oid: table.oid, through: table.through }).collect(),
+            }),
             StoreHold { change, lower_bound_micros } => Kind::StoreHold(self::StoreHold {
                 lower_bound_micros: Some(*lower_bound_micros),
                 change: Some(match change {
@@ -461,6 +480,14 @@ impl TryFrom<Record> for super::Record {
                 Kind::FlushCut(cut) => Self::FlushCut { tx_lsn: cut.tx_lsn },
                 Kind::Beacon(_) => Self::Beacon,
                 Kind::EraseRecorded(recorded) => Self::EraseRecorded { at: recorded.at },
+                Kind::SketchesDropped(dropped) => {
+                    if dropped.tables.is_empty() {
+                        return Err(invalid("A sketch drop names no table"));
+                    }
+                    Self::SketchesDropped {
+                        tables: dropped.tables.into_iter().map(|table| super::DroppedSketches { oid: table.oid, through: table.through }).collect(),
+                    }
+                }
                 Kind::StoreHold(hold) => Self::StoreHold {
                     lower_bound_micros: hold.lower_bound_micros.ok_or_else(|| invalid("A Store hold records its lower clock bound"))?,
                     change: match hold.change.ok_or_else(|| invalid("A Store hold records its ordered change"))? {

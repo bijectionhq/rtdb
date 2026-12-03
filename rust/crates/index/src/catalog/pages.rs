@@ -35,11 +35,11 @@ use sha2::{Digest as _, Sha256};
 
 use super::publish::{CatalogEvent, CatalogRefusal, Decision, Leaf, Life, LiveFile, TableCat, TableRetirement};
 use super::publish_step::{accepts_erase_position, covers_cut};
-use crate::{TableCatalog, TableMeta, fold_meta::FoldMeta};
+use crate::{SketchDrop, TableCatalog, TableMeta, fold_meta::FoldMeta};
 
 pub const LEAF_PAGE_SEQ: u64 = 1 << 63;
 pub const TOP_PAGE_SEQ: u64 = 3 << 62;
-const PAGE_FORMAT: u32 = 6;
+const PAGE_FORMAT: u32 = 7;
 
 fn hex(bytes: &[u8]) -> String { bytes.iter().map(|byte| format!("{byte:02x}")).collect() }
 
@@ -422,9 +422,10 @@ impl BoundedCatalog {
         let mut stats = BTreeMap::new();
         for wire in page.tables {
             if let Some(types) = wire.types {
-                let StatsTable { row_count, hlls, .. } = counts.remove(&wire.oid).unwrap_or_default();
+                let StatsTable { row_count, hlls, dropped, .. } = counts.remove(&wire.oid).unwrap_or_default();
                 stats.insert(wire.table.clone(), TableMeta {
                     column_types: types.column_types, declared_columns: types.declared_columns, row_count, hlls,
+                    sketches_dropped: dropped,
                 });
             }
             entries.push(TableEntry { oid: wire.oid, table: wire.table, slug: TableSlug::recorded(wire.slug)? });
@@ -561,33 +562,39 @@ impl BoundedCatalog {
         self.stats_page.page.map(|page| self.store.key(page)).transpose()
     }
 
-    /// This catalog counting its tables as the successor of its stats page says, where its successors replace the
-    /// page for the reading database: an erase writes one without the sketches of the tables it erased. The image keeps
-    /// naming the page it installed, so the top digest stays the announced one; the next change of the statistics
-    /// names a page of its own.
+    /// This catalog counting its tables as the successor of its stats page says, where an erase punctured the page:
+    /// its counts and sketch drops are the page's, and its sketches the page's but for the tables the erase named.
+    /// A page that still opens is read as it is, whatever successor it has, so that every replica installing the root
+    /// holds what its writer held, and the `SketchesDropped` its writer appends before its next root clears those
+    /// tables' sketches on both alike.
+    /// The image keeps naming the page it installed, so the top digest stays the announced one, and it holds the
+    /// successor's bytes as the page's, so that the next change of the statistics names a page exactly where a
+    /// replica that read the page itself names one.
     /// A punctured page that no successor replaces refuses, since its counts are lost to this reader.
-    pub async fn with_successor_stats(self) -> Result<Self> {
+    pub async fn with_punctured_stats(self) -> Result<Self> {
+        if !self.stats_page.punctured { return Ok(self) }
         let Some(key) = self.stats_page_key()? else { return Ok(self) };
         let Some(bytes) = self.successors.stats_page(&key).await? else {
-            if self.stats_page.punctured {
-                return Err(Anomaly::fault("rtdb.catalog/stats-punctured",
-                    format!("The stats page {key} is punctured and no successor replaces it for this database")));
-            }
-            return Ok(self);
+            return Err(Anomaly::fault("rtdb.catalog/stats-punctured",
+                format!("The stats page {key} is punctured and no successor replaces it for this database")));
         };
         let replaced: StatsPage = decode(&bytes)?;
         let mut counts: BTreeMap<u32, StatsTable> = replaced.tables.into_iter().map(|table| (table.oid, table)).collect();
         let mut schema = (*self.schema).clone();
         for entry in self.schema.entries() {
             if self.schema.metadata(&entry.table).is_none() { continue; }
-            let StatsTable { row_count, hlls, .. } = counts.remove(&entry.oid).unwrap_or_default();
-            schema = schema.with_counted(&entry.table, row_count, hlls);
+            let StatsTable { row_count, hlls, dropped, .. } = counts.remove(&entry.oid).unwrap_or_default();
+            schema = schema.with_counted(&entry.table, row_count, hlls, dropped);
         }
-        Ok(Self { schema: Arc::new(schema), ..self })
+        if !counts.is_empty() {
+            return Err(corrupt("A stats page's successor counts a table the schema page records no column types for"));
+        }
+        Ok(Self { schema: Arc::new(schema), stats_page: StatsImage { bytes, ..self.stats_page.clone() }, ..self })
     }
 
     /// The stats page `bytes` without any column sketch of the tables `oids` name, or `None` where it holds none: the
-    /// successor an erase job writes for a stats page. Row counts stay, since no value derives them.
+    /// successor an erase job writes for a stats page. Row counts and sketch drops stay, since no value derives them,
+    /// and a table left counting nothing is left out, as the catalog itself would encode the page.
     pub fn stats_without_sketches(bytes: &[u8], oids: &BTreeSet<u32>) -> Result<Option<Bytes>> {
         let mut page: StatsPage = decode(bytes)?;
         let mut stripped = false;
@@ -596,7 +603,19 @@ impl BoundedCatalog {
             stripped = true;
         }
         if !stripped { return Ok(None) }
+        page.tables.retain(StatsTable::counts_anything);
         encode(&page).map(Some)
+    }
+
+    /// The oids of the tables among `tables` whose sketches this catalog took before it dropped them for an erase
+    /// admitted at `t_e`: those a stats page it names may hold that erase's values in. A table whose last
+    /// `SketchesDropped` covers `t_e` was sketched again only from rows applied after it.
+    pub fn undropped_oids(&self, tables: &[TableRef], t_e: Timestamp) -> BTreeSet<u32> {
+        tables.iter().filter_map(|table| {
+            let entry = self.schema.entry(table)?;
+            let dropped = self.schema.metadata(table).and_then(|meta| meta.sketches_dropped);
+            dropped.is_none_or(|drop| !drop.covers(t_e)).then_some(entry.oid)
+        }).collect()
     }
 
     /// Whether the stats page `bytes` holds a column sketch of a table `oids` names.
@@ -730,6 +749,12 @@ impl BoundedCatalog {
                 next.edit_scalars(taint.table(), |scalars| Scalars { last_erase: Some(at), ..scalars });
             }
             CatalogEvent::Advance => {}
+            // The sketches are dropped from the registry as the head folds the event, beside an erase's.
+            CatalogEvent::DropSketches(tables) => {
+                if let Some(table) = tables.iter().find(|table| self.schema.table_of(table.oid).is_none()) {
+                    return Err(CatalogRefusal(Decision::UnregisteredOid(table.oid)));
+                }
+            }
             CatalogEvent::Floor(floor) => {
                 for table in self.tables.keys() {
                     next.edit_scalars(table, |scalars| Scalars {
@@ -1082,8 +1107,9 @@ impl BoundedCatalog {
     fn rename_stats(&mut self) {
         let page = StatsPage {
             tables: self.schema.entries().filter_map(|entry| {
-                let meta = self.schema.metadata(&entry.table).filter(|meta| meta.row_count != 0 || !meta.hlls.is_empty())?;
-                Some(StatsTable { oid: entry.oid, row_count: meta.row_count, hlls: meta.hlls.clone() })
+                let meta = self.schema.metadata(&entry.table)?;
+                Some(StatsTable { oid: entry.oid, row_count: meta.row_count, hlls: meta.hlls.clone(), dropped: meta.sketches_dropped })
+                    .filter(StatsTable::counts_anything)
             }).collect(),
         };
         let bytes = if page.tables.is_empty() { Bytes::new() }
@@ -1330,6 +1356,12 @@ struct StatsTable {
     oid: u32,
     row_count: i64,
     hlls: BTreeMap<String, Vec<u8>>,
+    dropped: Option<SketchDrop>,
+}
+
+impl StatsTable {
+    /// Whether the table counts anything a stats page records: a table that does not is left out of the page.
+    fn counts_anything(&self) -> bool { self.row_count != 0 || !self.hlls.is_empty() || self.dropped.is_some() }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -2165,7 +2197,7 @@ mod tests {
         TableMeta {
             column_types: [("name".to_owned(), utf8.clone())].into_iter().collect(),
             declared_columns: [("name".to_owned(), utf8)].into_iter().collect(),
-            row_count, hlls: BTreeMap::from([("name".to_owned(), sketch.into_bytes())]),
+            row_count, hlls: BTreeMap::from([("name".to_owned(), sketch.into_bytes())]), sketches_dropped: None,
         }
     }
 

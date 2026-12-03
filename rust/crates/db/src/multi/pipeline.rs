@@ -465,7 +465,8 @@ impl Authority {
         } else {
             use rtdb_format::journal::StoreHoldChange;
             match &writes[0].entry.record {
-                Record::Publish(_) | Record::Announce(_) | Record::Removed { .. } | Record::FlushCut { .. } => JournalAppend::Flush,
+                Record::Publish(_) | Record::Announce(_) | Record::Removed { .. } | Record::FlushCut { .. }
+                | Record::SketchesDropped { .. } => JournalAppend::Flush,
                 Record::Unhold { .. } | Record::Unpin { .. } | Record::Settle { .. } | Record::Refuse { .. } | Record::ForkReleased { .. } | Record::HistoryPinReleased { .. }
                 | Record::EraseRecorded { .. }
                 | Record::StoreHold { change: StoreHoldChange::Release(_) | StoreHoldChange::DrainedWatch { .. }, .. }

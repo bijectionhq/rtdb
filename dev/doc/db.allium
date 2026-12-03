@@ -3204,12 +3204,17 @@ value CatalogRoot {
     -- Folding a `Publish` that absorbs an erase joins the sketches its outputs' sealed meta files carry into its table's, read before the fold on the ordered apply and on replay alike.
     -- A flush whose tail began before the erase is admitted after it, so it is neither tainted nor rewritten, and the rows it holds stay out of the rebuilt sketch.
     -- A rebuilt sketch can therefore miss values the table holds, and its distinct estimate come out low, but it never holds an erased value.
-    -- An erase another database of the lineage issued folds no `Erase` into this database's log, so planning reads no sketch of a table such an erase names.
-    -- The issuer's erase job gives each stats page a root of the issuer or a descendant names, holding a sketch of an erased table, a successor naming a patch of the page without those sketches, and punctures the page where no root outside the issuer's subtree names it.
-    -- A reader rebuilds its tables' counts and sketches from the patch its successors lead to, and a punctured stats page that no successor replaces for it refuses the install.
-    -- Open: the rebuilt counts and sketches enter the image every later flush folds, and a writer and a follower rebuild them only where each sees the successor, which a leased keyring copy misses for up to L_KEY and a head installed before the job never looks for.
-    -- The next stats page each names then differs, and the follower refuses the writer's announced root, so `top_digest` diverges.
-    -- Converging from the log needs the writer to fold a record that drops the erased tables' sketches, which a follower folds at the same position, and the job to puncture a stats page only once no retained root of the database that names it precedes that record.
+    -- An erase another database of the lineage issued folds no `Erase` into this database's log; its writer drops the sketches instead, by a `SketchesDropped` record naming each table by oid with the latest such erase's time.
+    -- Before it announces any root, the writer re-reads its lineage chain's erase ledgers and appends one for every table holding statistics that an inherited erase names past the table's last drop, whether or not its own image still holds a sketch of it.
+    -- Folding a `SketchesDropped` drops every sketch of each table it names and records the drop, its position and the erase time it covers, on the table's entry in the stats page; a flush whose tail began before the drop adds none.
+    -- Writer and follower fold it at the same position, so the image, and `top_digest`, stay a function of the log.
+    -- The writer reads the ledgers again after it writes the root object and before it appends the `Announce`, and cuts the root again, after another drop, where an entry has landed since.
+    -- Planning reads no sketch of a table an inherited erase names past the table's last drop.
+    -- The issuer's erase job gives each stats page a root of the issuer or a descendant names, holding a sketch of an erased table its database has yet to drop, a successor naming a patch of the page without those sketches.
+    -- A replica reads a stats page through its successor only once the page is punctured, and every other replica installing the same root reads the page itself; the two differ only in the sketches the next drop clears, and the drop precedes any root they compare.
+    -- The job punctures a page only where no root outside the issuer's subtree names it, and every root of the subtree naming it holds sketches its database has yet to drop, with every newer retained root of that database having dropped them, or none newer.
+    -- A parked or idle database is punctured so, and the writer that wakes it drops the sketches before its first root.
+    -- A punctured stats page that no successor replaces for a reader refuses the install.
     -- A table's row count and column types derive from no value and stay.
     -- Sketches and value blooms hash under the lineage's stats seed, so a register is not a function of a value alone.
     -- Each is a catalog page, stored and sealed like any other; a root without tables or names has no schema page, and one whose tables have counted nothing has no stats page.

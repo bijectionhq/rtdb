@@ -14,9 +14,9 @@ use crate::footprint::ErasedSubjects;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LineageErasures {
     tables: BTreeMap<TableRef, ErasedIids>,
-    /// The tables an erase issued by another database of the chain names: no `Erase` of this database's own log drops
-    /// their column sketches, which may hold its subjects' values.
-    inherited: BTreeSet<TableRef>,
+    /// The tables an erase issued by another database of the chain names, each with the latest such erase's `t_e`: no
+    /// `Erase` of this database's own log drops their column sketches, which may hold its subjects' values.
+    inherited: BTreeMap<TableRef, Timestamp>,
 }
 
 /// One table's erased iids, each with the latest `t_e` at or below which its versions read as absent.
@@ -68,11 +68,18 @@ impl LineageErasures {
     /// Adds every erase `other`, another database's ledger, holds, as erases this database's own log never folds.
     pub fn extend_inherited(&mut self, other: &Self) {
         self.extend(other);
-        self.inherited.extend(other.tables.iter().filter(|(_, iids)| !iids.is_empty()).map(|(table, _)| table.clone()));
+        for (table, iids) in &other.tables {
+            let Some(latest) = iids.0.values().max().copied() else { continue };
+            let t_e = self.inherited.entry(table.clone()).or_insert(latest);
+            *t_e = (*t_e).max(latest);
+        }
     }
 
     /// Whether an erase another database issued names `table`, so that its column sketches may hold an erased value.
-    pub fn inherits_erase_of(&self, table: &TableRef) -> bool { self.inherited.contains(table) }
+    pub fn inherits_erase_of(&self, table: &TableRef) -> bool { self.inherited.contains_key(table) }
+
+    /// The latest admission time of an erase another database issued that names `table`.
+    pub fn inherited_t_e(&self, table: &TableRef) -> Option<Timestamp> { self.inherited.get(table).copied() }
 
     /// `table`'s erased iids; `None` while no erase of the chain named the table.
     pub fn table(&self, table: &TableRef) -> Option<&ErasedIids> {
@@ -90,8 +97,8 @@ impl LineageErasures {
     pub fn subjects(&self) -> usize { self.tables.values().map(|iids| iids.0.len()).sum() }
 
     /// One table's erases grouped by admission time, each the set of iids whose latest erase it is.
-    pub fn by_t_e(&self, table: &TableRef) -> BTreeMap<Timestamp, std::collections::BTreeSet<Iid>> {
-        let mut grouped: BTreeMap<Timestamp, std::collections::BTreeSet<Iid>> = BTreeMap::new();
+    pub fn by_t_e(&self, table: &TableRef) -> BTreeMap<Timestamp, BTreeSet<Iid>> {
+        let mut grouped: BTreeMap<Timestamp, BTreeSet<Iid>> = BTreeMap::new();
         for (iid, t_e) in self.table(table).into_iter().flat_map(ErasedIids::iter) {
             grouped.entry(t_e).or_default().insert(iid);
         }
@@ -123,6 +130,8 @@ mod tests {
         descendant.extend_inherited(&ancestor);
         assert!(descendant.inherits_erase_of(&docs));
         assert!(!descendant.inherits_erase_of(&notes));
+        assert_eq!(descendant.inherited_t_e(&docs), Some(Timestamp(20)));
+        assert_eq!(erased.inherited_t_e(&docs), None, "a database's own erases are folded from its log");
 
         assert!(erased.hides(&docs, Iid([1; 16]), Timestamp(20)));
         assert!(!erased.hides(&docs, Iid([1; 16]), Timestamp(21)), "a version after the latest erase is new data");

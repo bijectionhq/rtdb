@@ -35,6 +35,16 @@ pub const EPOCH: Duration = Duration::from_secs(24 * 60 * 60);
 /// The catalog page codec an `Announce` names.
 const CATALOG_CODEC: u64 = 1;
 
+/// How many times a root is cut again because an erase entry naming a table it sketches landed while it was written.
+const DROP_ATTEMPTS: usize = 4;
+
+/// What a root covers: a flush cut's `FlushCut`, with the fold metadata frozen there, or the head as it stands.
+#[derive(Clone)]
+pub(super) enum RootCut {
+    Flush { through: Pos, meta: Arc<FoldMeta> },
+    Head,
+}
+
 /// Passive: when to cut and the bounded resources a cut runs in.
 /// It holds no journal state; the applied `Announce` positions live on `Committed`, where followers fold them too.
 pub(crate) struct FlushCut {
@@ -279,16 +289,72 @@ impl MultiDatabase {
         if !uploaded.publications.is_empty() {
             self.append_group(tenure, uploaded.publications).await?;
         }
-        let announced = self.announce_root(tenure, Pos(cut.at), &cut.meta).await?;
+        let announced = self.announce_root(tenure, RootCut::Flush { through: Pos(cut.at), meta: Arc::clone(&cut.meta) }).await?;
         self.trim_to_recovery_roots(tenure).await?;
         self.register_roots(tenure, None).await?;
         Ok(Some(announced))
     }
 
-    /// Announces the head's catalog with `meta`, the fold metadata at `through`, as a root through `through`.
+    /// Announces the head's catalog as a root through what `cut` covers, with the fold metadata there.
     /// A root claims every row at or below `through`, so none may still be live.
-    pub(super) async fn announce_root(&mut self, tenure: Tenure, through: Pos, meta: &FoldMeta) -> Result<Lsn> {
+    ///
+    /// The catalog first drops the column sketches of every table an inherited erase names past its last drop, by a
+    /// `SketchesDropped` every replica folds at the same position. The erase job may puncture the stats page of this
+    /// database's newest root once its ledger entry is written, and a replica that installs that root afterwards holds
+    /// the page's successor, without those sketches, where this writer holds the page: the drop makes the two equal
+    /// again before any root they would compare. The ledgers are read once more after the root object is written,
+    /// since the job reads the newest root object to decide whether to puncture: an entry it may have acted on lands
+    /// before that read, and so before this one. A root an entry overtook is cut again rather than announced.
+    pub(super) async fn announce_root(&mut self, tenure: Tenure, cut: RootCut) -> Result<Lsn> {
+        for _ in 0..DROP_ATTEMPTS {
+            let dropped = self.drop_inherited_sketches(tenure).await?;
+            if let Some(announced) = self.announce_root_once(tenure, &cut).await? {
+                if dropped {
+                    self.rerun_erasures().await;
+                }
+                return Ok(announced);
+            }
+        }
+        Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/root-overtaken",
+            "Erase ledger entries kept landing while the root was written; the root is cut again later"))
+    }
+
+    /// Re-reads the lineage chain's ledgers and appends a `SketchesDropped` for each table they name past its last drop.
+    /// Answers whether it appended one.
+    async fn drop_inherited_sketches(&mut self, tenure: Tenure) -> Result<bool> {
+        self.refresh_ledgers().await?;
+        let tables = self.state().transactions.head().catalog.table_catalog().sketch_drops(&self.ledger_reads.current());
+        if tables.is_empty() { return Ok(false) }
+        self.append_group(tenure, vec![Record::SketchesDropped { tables }]).await?;
+        Ok(true)
+    }
+
+    /// Arms each erase job of the lineage chain: a pass punctures the stats pages of older roots it held back while this
+    /// database had not yet dropped their sketches.
+    async fn rerun_erasures(&self) {
+        let ancestors = self.state().transactions.head().meta.ancestors().iter()
+            .map(|ancestor| uuid::Uuid::from_bytes(ancestor.incarnation)).collect();
+        match self.options.domain_storage.chain_of(self.options.database, ancestors).await {
+            Ok(chain) => for issuer in chain {
+                self.arm_erasure(issuer).await;
+            },
+            Err(error) => tracing::warn!(code = %error.code, database = %self.options.database,
+                "The erase jobs of a root that dropped sketches could not be armed; their next timer runs them"),
+        }
+    }
+
+    /// Writes and announces the root once, unless an erase entry overtook it, in which case nothing is appended.
+    async fn announce_root_once(&mut self, tenure: Tenure, cut: &RootCut) -> Result<Option<Lsn>> {
         let state = self.state();
+        let (through, meta) = match cut {
+            RootCut::Flush { through, meta } => (*through, Arc::clone(meta)),
+            RootCut::Head => {
+                if !self.settled_for_flush(tenure)? {
+                    return Err(Anomaly::fault("rtdb/root-unsettled", "A root would be cut below an appended record"));
+                }
+                (Pos(state.coordinates.position(state.head)?), Arc::clone(&state.transactions.head().meta))
+            }
+        };
         let head = state.transactions.head();
         let covered = i64::try_from(through.0).map(TxId)
             .map_err(|_| Anomaly::fault("rtdb/flush", "An announced position exceeds the transaction id range"))?;
@@ -298,7 +364,7 @@ impl MultiDatabase {
             return Err(Anomaly::fault("rtdb/root-covers-unflushed", "A root would cover rows that no file it names holds"));
         }
         let t_through = meta.head().system_time;
-        let catalog = head.catalog.with_fold_meta(meta)?;
+        let catalog = head.catalog.with_fold_meta(&meta)?;
         let since = match &state.root_catalog {
             Some(since) => Arc::clone(since),
             None => Arc::clone(&crate::head::empty(self.options.database, &self.catalogs).catalog),
@@ -310,6 +376,10 @@ impl MultiDatabase {
         let retires = self.record_retirement(&since, &catalog, previous, &announce).await?;
         self.register_roots(tenure, Some(&announce)).await?;
         self.put_root_object(tenure, announce.clone(), meta.fork_depth()).await?;
+        self.refresh_ledgers().await?;
+        if !self.state().transactions.head().catalog.table_catalog().sketch_drops(&self.ledger_reads.current()).is_empty() {
+            return Ok(None);
+        }
         let announced = self.append_group(tenure, vec![Record::Announce(announce)]).await?;
         // The root is registered and announced; an erase it escaped is run for it here. A failure re-arms the issuer's
         // job as a due item, so it does not fail the announce.
@@ -320,7 +390,7 @@ impl MultiDatabase {
         if retires {
             self.arm_collect().await;
         }
-        Ok(announced)
+        Ok(Some(announced))
     }
 
     /// Records what the root `announce` names retires relative to `since`, the image of `previous`, the root it
@@ -382,10 +452,7 @@ impl MultiDatabase {
         if !self.settled_for_flush(tenure)? {
             return Err(Anomaly::fault("rtdb/root-unsettled", "A root would be cut below an appended record"));
         }
-        let state = self.state();
-        let through = Pos(state.coordinates.position(state.head)?);
-        let meta = Arc::clone(&state.transactions.head().meta);
-        self.announce_root(tenure, through, &meta).await
+        self.announce_root(tenure, RootCut::Head).await
     }
 
     /// Appends a builder's derived publication as the next record and reports the catalog's decision on it, then

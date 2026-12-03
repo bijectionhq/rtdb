@@ -144,10 +144,12 @@ impl Snapshot {
     }
 
     /// `table`'s column sketches as planning reads them: none where an erase another database of the lineage issued
-    /// names the table, since only this database's own erases drop them from its stats page.
+    /// names the table after the last `SketchesDropped` its log folded for it.
     pub fn column_sketches(&self, table: &TableRef) -> Option<&BTreeMap<String, Vec<u8>>> {
-        if self.visible.erased.inherits_erase_of(table) { return None; }
-        self.visible.table_catalog.metadata(table).map(|meta| &meta.hlls)
+        let meta = self.visible.table_catalog.metadata(table)?;
+        let inherited = self.visible.erased.inherited_t_e(table);
+        if inherited.is_some_and(|t_e| meta.sketches_dropped.is_none_or(|drop| !drop.covers(t_e))) { return None; }
+        Some(&meta.hlls)
     }
 
     /// The seeds this database's meta-file blooms and column sketches are hashed under.

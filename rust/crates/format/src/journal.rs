@@ -291,6 +291,19 @@ pub enum Record {
     /// Carries nothing of its own. A writer appends it when no other append follows its newest within β, so that
     /// append's keeper-witnessed interval folds into a signed entry's header.
     Beacon,
+    /// Each table's column sketches are dropped here, for the erases another database of the lineage issued at or
+    /// below `through`: from this position every replica's catalog holds none of the sketches it held before.
+    SketchesDropped {
+        tables: Vec<DroppedSketches>,
+    },
+}
+
+/// One table of a `SketchesDropped`: its catalog oid, and the latest admission time, in microseconds, of an inherited
+/// erase naming it that the drop covers.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct DroppedSketches {
+    pub oid: u32,
+    pub through: i64,
 }
 
 /// A promise to keep journal positions from `from` on.

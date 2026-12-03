@@ -108,6 +108,8 @@ pub enum CatalogEvent {
     Erase(super::Taint),
     /// Advances the ordered cursor without changing any table.
     Advance,
+    /// Drops the column sketches of the tables a `SketchesDropped` names by oid.
+    DropSketches(Vec<rtdb_format::journal::DroppedSketches>),
     Floor(Pos),
     TableFloor { table: TableRef, through: Pos },
     RetireTables(DropTableBatch),
@@ -123,7 +125,7 @@ impl CatalogEvent {
             Self::Erase(taint) => vec![taint.table()],
             Self::TableFloor { table, .. } => vec![table],
             Self::RetireTables(batch) => batch.tables().iter().collect(),
-            Self::Removed(_) | Self::Advance | Self::Floor(_) => Vec::new(),
+            Self::Removed(_) | Self::Advance | Self::Floor(_) | Self::DropSketches(_) => Vec::new(),
         }
     }
 }
