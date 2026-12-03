@@ -1,0 +1,23 @@
+[
+  {
+    "name": "admits_out_of_order_tail",
+    "file": "rust/crates/index/src/catalog/publish_step.rs",
+    "find": "        lower == flushed && lower < upper && upper < at",
+    "replace": "        lower >= flushed && lower < upper && upper < at",
+    "theorem": "link_tail_is_adjacent"
+  },
+  {
+    "name": "accepts_input_at_only_one_cut",
+    "file": "rust/crates/index/src/catalog/publish_step.rs",
+    "find": "        live && covers_base",
+    "replace": "        live || covers_base",
+    "theorem": "link_held_input"
+  },
+  {
+    "name": "lifetime_includes_removal_cut",
+    "file": "rust/crates/index/src/catalog/publish_step.rs",
+    "find": "Some(at) => cut < at,",
+    "replace": "Some(at) => cut <= at,",
+    "theorem": "link_life_contains"
+  }
+]

@@ -8,6 +8,8 @@ use rtdb_format::{PublishRecord, log::proto::publication};
 use rtdb_trie::metadata::{FileClass, FileMeta};
 use rtdb_types::{Result, TableRef, kernel::{EraseScope, ObjectName, Pos, Publication}};
 
+use super::publish_step::{attaches_tail, can_close_below, covers_cut, erase_since_plan, input_available};
+
 /// When a file was admitted, the lowest position of the rows it may hold, and, once an applied publication consumed
 /// it, when it stopped being live.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -165,7 +167,11 @@ impl TableCat {
         if p.inputs.is_empty() && p.tail.is_none() { return Decision::Empty; }
         if at <= p.base { return Decision::BaseNotBeforePublication; }
         if let Some(input) = p.inputs.iter().find(|input| {
-            self.live_file(input).is_none() || self.life_of(input).is_none_or(|life| life.admitted > p.base)
+            let covers_cuts = self.life_of(input).is_some_and(|life| {
+                let close = life.removed.map(|removed| removed.0);
+                covers_cut(life.admitted.0, close, p.base.0) && covers_cut(life.admitted.0, close, at.0)
+            });
+            !input_available(self.live_file(input).is_some(), covers_cuts)
         }) {
             return Decision::InputNotLive(*input);
         }
@@ -173,17 +179,19 @@ impl TableCat {
         if let Some(name) = output_names.iter().find(|name| self.life_of(name).is_some() || !seen.insert(**name)) {
             return Decision::OutputNotFresh(*name);
         }
-        if let Some((lo, hi)) = p.tail && !(lo == self.flushed && lo < hi && hi < at) {
+        if let Some((lo, hi)) = p.tail && !attaches_tail(self.flushed.0, lo.0, hi.0, at.0) {
             return Decision::TailMismatch;
         }
         if let Some(witness) = p.absorbs_erase && (at <= witness || self.last_erase.is_none_or(|erase| witness > erase)) {
             return Decision::InvalidErasureWitness(witness);
         }
-        if let Some(erase) = self.last_erase && p.base < erase && p.absorbs_erase.is_none_or(|witness| witness < erase) {
+        if let Some(erase) = self.last_erase
+            && (at <= erase || erase_since_plan(p.base.0, erase.0, at.0, p.absorbs_erase.map(|witness| witness.0)))
+        {
             return Decision::ErasedSincePlan(erase);
         }
         if let Some(prune) = p.drop_markers_below {
-            if !(prune <= self.floor && prune <= self.flushed) { return Decision::MarkerAboveFloor; }
+            if !can_close_below(prune.0, self.floor.0, self.flushed.0) { return Decision::MarkerAboveFloor; }
             if let Some(name) = self.live().filter(|file| !p.inputs.contains(&file.object.name) && self.might_cover_below(file, prune))
                 .map(|file| file.object.name).min()
             {
@@ -343,6 +351,39 @@ mod tests {
         assert_eq!(catalog.decide(Pos(10), &record(witnessed)), Decision::Applied);
         let early = Publication { absorbs_erase: Some(Pos(9)), ..compact(7, &[1], 2) };
         assert_eq!(catalog.decide(Pos(10), &record(early)), Decision::InvalidErasureWitness(Pos(9)));
+    }
+
+    #[test]
+    fn a_replacement_input_must_have_been_live_at_the_planning_cut() {
+        let catalog = TableCat::default().publish(Pos(6), &record(flush(0, 5, 1))).unwrap();
+        let too_early = record(compact(5, &[1], 2));
+        assert_eq!(catalog.decide(Pos(7), &too_early), Decision::InputNotLive(name(1)));
+        assert_eq!(catalog.decide(Pos(7), &record(compact(6, &[1], 2))), Decision::Applied);
+    }
+
+    #[test]
+    fn a_stale_live_entry_cannot_overrule_its_recorded_removal() {
+        let mut catalog = TableCat::default().publish(Pos(6), &record(flush(0, 5, 1))).unwrap();
+        catalog.edit_leaf_of(&name(1), |leaf| {
+            leaf.life.get_mut(&name(1)).unwrap().removed = Some(Pos(7));
+        });
+        let replacement = record(compact(7, &[1], 2));
+        assert!(catalog.live_file(&name(1)).is_some());
+        assert_eq!(catalog.publish(Pos(8), &replacement),
+            Err(CatalogRefusal(Decision::InputNotLive(name(1)))));
+        assert_eq!(catalog.publish(Pos(7), &record(compact(6, &[1], 2))),
+            Err(CatalogRefusal(Decision::InputNotLive(name(1)))));
+    }
+
+    #[test]
+    fn a_publication_requires_a_position_after_the_catalog_erase() {
+        let mut catalog = TableCat::default().publish(Pos(6), &record(flush(0, 5, 1))).unwrap();
+        catalog.last_erase = Some(Pos(8));
+        let before_erase = record(compact(6, &[1], 2));
+        assert_eq!(catalog.publish(Pos(7), &before_erase),
+            Err(CatalogRefusal(Decision::ErasedSincePlan(Pos(8)))));
+        assert_eq!(catalog.publish(Pos(8), &before_erase),
+            Err(CatalogRefusal(Decision::ErasedSincePlan(Pos(8)))));
     }
 
     fn derived(trie: u64, seq: u64, version: i64) -> publication::DerivedFile {

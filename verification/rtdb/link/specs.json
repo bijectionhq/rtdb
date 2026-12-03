@@ -205,6 +205,15 @@
       "scans_document": "RTDB.Query.SearchWindows.scansDocument"
     }
   },
+  "catalog_publish": {
+    "rust/crates/index/src/catalog/publish_step.rs": {
+      "erase_is_between": "RTDB.Repr.Catalog.eraseBetween",
+      "held_input": "RTDB.Repr.Catalog.heldInput",
+      "life_contains": "RTDB.Reclaim.Life.contains",
+      "lower_set_can_close": "RTDB.Repr.Catalog.canCloseBelow",
+      "tail_is_adjacent": "RTDB.Repr.Catalog.tailAdjacent"
+    }
+  },
   "page_summary": {
     "rust/crates/trie/src/summary_step.rs": {
       "minimum_bound": "RTDB.Repr.Summary.lowerBound",

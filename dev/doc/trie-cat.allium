@@ -230,6 +230,8 @@ entity TrieCatalog {
     -- Also tracks max_through per shard for staleness detection.
     -- Each table also owns an independent logical search manifest of authenticated posting receipts.
     -- Primary trie replacement and search-run replacement advance their respective inventories in the catalog cut.
+    -- A primary replacement requires every listed input to be live both at its planning cut and when it applies.
+    -- If the table has a recorded erasure, a primary replacement applies strictly after it.
     -- An applied bounded publication replaces its listed inputs and installs every listed output at one ordered position.
     -- An already-applied publication or a refused publication preserves the file inventory.
     -- A Removed record forgets retired file lifetimes and preserves the whole catalog if any name is still live.

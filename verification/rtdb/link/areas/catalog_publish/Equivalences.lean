@@ -1,0 +1,33 @@
+import RTDB.Link.Generated
+import RTDB.Reclaim.Interval
+import RTDB.Repr.Catalog
+
+namespace RTDB.Link.catalog_publish
+
+theorem link_erase_is_between (base erase atCut : Nat) :
+    erase_is_between base erase atCut ↔ RTDB.Repr.Catalog.eraseBetween base erase atCut := by
+  rfl
+
+theorem link_held_input (live coversBase : Bool) :
+    held_input live coversBase ↔ RTDB.Repr.Catalog.heldInput live coversBase := by
+  rfl
+
+theorem link_life_contains (born : Nat) (closed : Option Nat) (cut : Nat) :
+    life_contains born closed cut ↔ (RTDB.Reclaim.Life.mk born closed).contains cut := by
+  cases closed <;> simp [life_contains, RTDB.Reclaim.Life.contains]
+
+theorem link_lower_set_can_close (bound floor flushed : Nat) :
+    lower_set_can_close bound floor flushed ↔ RTDB.Repr.Catalog.canCloseBelow bound floor flushed := by
+  rfl
+
+theorem link_tail_is_adjacent (flushed lower upper atCut : Nat) :
+    tail_is_adjacent flushed lower upper atCut ↔ RTDB.Repr.Catalog.tailAdjacent flushed lower upper atCut := by
+  simp [tail_is_adjacent, RTDB.Repr.Catalog.tailAdjacent, and_assoc]
+
+#print axioms link_erase_is_between
+#print axioms link_held_input
+#print axioms link_life_contains
+#print axioms link_lower_set_can_close
+#print axioms link_tail_is_adjacent
+
+end RTDB.Link.catalog_publish

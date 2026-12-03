@@ -1,0 +1,75 @@
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    pub open spec fn tail_is_adjacent(flushed: nat, lower: nat, upper: nat, at: nat) -> bool {
+        lower == flushed && lower < upper && upper < at
+    }
+
+    pub open spec fn erase_is_between(base: nat, erase: nat, at: nat) -> bool {
+        base < erase && erase < at
+    }
+
+    pub open spec fn lower_set_can_close(bound: nat, floor: nat, flushed: nat) -> bool {
+        bound <= floor && bound <= flushed
+    }
+
+    pub open spec fn life_contains(open: nat, close: Option<nat>, cut: nat) -> bool {
+        open <= cut && match close {
+            Some(at) => cut < at,
+            None => true,
+        }
+    }
+
+    pub open spec fn held_input(live: bool, covers_base: bool) -> bool {
+        live && covers_base
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == tail_is_adjacent(flushed as nat, lower as nat, upper as nat, at as nat),
+))]
+pub fn attaches_tail(flushed: u64, lower: u64, upper: u64, at: u64) -> bool {
+    lower == flushed && lower < upper && upper < at
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (erase_is_between(base as nat, erase as nat, at as nat)
+        && (absorbed is None || absorbed->Some_0 < erase)),
+))]
+pub fn erase_since_plan(base: u64, erase: u64, at: u64, absorbed: Option<u64>) -> bool {
+    base < erase
+        && erase < at
+        && match absorbed {
+            Some(covered) => covered < erase,
+            None => true,
+        }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == lower_set_can_close(bound as nat, floor as nat, flushed as nat),
+))]
+pub fn can_close_below(bound: u64, floor: u64, flushed: u64) -> bool {
+    bound <= floor && bound <= flushed
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == life_contains(open as nat, match close { Some(at) => Some(at as nat), None => None }, cut as nat),
+))]
+pub fn covers_cut(open: u64, close: Option<u64>, cut: u64) -> bool {
+    open <= cut
+        && match close {
+            Some(closed) => cut < closed,
+            None => true,
+        }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == held_input(live, covers_base),
+))]
+pub fn input_available(live: bool, covers_base: bool) -> bool {
+    live && covers_base
+}

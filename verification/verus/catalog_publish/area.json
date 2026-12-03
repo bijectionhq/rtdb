@@ -1,0 +1,69 @@
+{
+  "summary": "The catalog guards cannot skip a live-index interval, absorb an erase beyond a rewrite, or close markers ahead of the flushed history floor. Object lifetimes exclude the removal cut.",
+  "flags": ["--no-external-by-default", "--verify-module", "publish_step", "--verify-module", "laws", "--rlimit", "40"],
+  "required_functions": {
+    "proof::publish_step::attaches_tail": "rust/crates/index/src/catalog/publish_step.rs",
+    "proof::publish_step::erase_since_plan": "rust/crates/index/src/catalog/publish_step.rs",
+    "proof::publish_step::can_close_below": "rust/crates/index/src/catalog/publish_step.rs",
+    "proof::publish_step::covers_cut": "rust/crates/index/src/catalog/publish_step.rs",
+    "proof::publish_step::input_available": "rust/crates/index/src/catalog/publish_step.rs",
+    "proof::laws::a_tail_cannot_skip_unflushed_rows": "verification/verus/catalog_publish/laws.rs",
+    "proof::laws::a_recorded_rewrite_can_cover_only_earlier_erases": "verification/verus/catalog_publish/laws.rs",
+    "proof::laws::a_floor_needs_a_full_flushed_prefix": "verification/verus/catalog_publish/laws.rs",
+    "proof::laws::the_removal_cut_does_not_retain_the_input": "verification/verus/catalog_publish/laws.rs"
+  },
+  "controls": {
+    "accept_input_at_one_cut": {
+      "defect": "An input live at either cut suffices for publication.",
+      "mutate": [{
+        "file": "rust/crates/index/src/catalog/publish_step.rs",
+        "find": "pub fn input_available(live: bool, covers_base: bool) -> bool {\n    live && covers_base",
+        "replace": "pub fn input_available(live: bool, covers_base: bool) -> bool {\n    live || covers_base"
+      }],
+      "expect": [{
+        "file": "rust/crates/index/src/catalog/publish_step.rs",
+        "function": "input_available",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "tail_skips_unflushed_rows": {
+      "defect": "A tail can start after the previous flushed watermark.",
+      "mutate": [{
+        "file": "rust/crates/index/src/catalog/publish_step.rs",
+        "find": "    lower == flushed && lower < upper && upper < at\n}",
+        "replace": "    lower >= flushed && lower < upper && upper < at\n}"
+      }],
+      "expect": [{
+        "file": "rust/crates/index/src/catalog/publish_step.rs",
+        "function": "attaches_tail",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "skip_later_erase": {
+      "defect": "Any rewrite witness exempts every later erase from the stale-plan check.",
+      "mutate": [{
+        "file": "rust/crates/index/src/catalog/publish_step.rs",
+        "find": "Some(covered) => covered < erase,",
+        "replace": "Some(_) => false,"
+      }],
+      "expect": [{
+        "file": "rust/crates/index/src/catalog/publish_step.rs",
+        "function": "erase_since_plan",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "include_removal_point": {
+      "defect": "A root at the exact removal cut keeps a superseded input reachable.",
+      "mutate": [{
+        "file": "rust/crates/index/src/catalog/publish_step.rs",
+        "find": "Some(closed) => cut < closed,",
+        "replace": "Some(closed) => cut <= closed,"
+      }],
+      "expect": [{
+        "file": "rust/crates/index/src/catalog/publish_step.rs",
+        "function": "covers_cut",
+        "category": "postcondition not satisfied"
+      }]
+    }
+  }
+}

@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 pub mod pages;
 pub mod pressure;
 pub mod publish;
+mod publish_step;
 
 pub use pages::{BoundedCatalog, CatalogDelta, FoldImage, PageCache, TableTries, page_key, root_name};
 pub use pressure::{Admission, Limits, OverloadCause, UnannouncedBudget, admit_bytes};
