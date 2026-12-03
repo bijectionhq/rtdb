@@ -721,6 +721,7 @@ verification/rtdb/evidence/EG-W1-2-holder-lineage-cutover-current.md	eg-multi-ho
 verification/rtdb/evidence/EG-W1-2-holder-lineage.md	eg-multi-holder
 verification/rtdb/evidence/EG-W1-2-route-cutover-crypt-fixed.md	eg-multi-route
 verification/rtdb/evidence/EG-W1-2-route-cutover-descriptor-fixed.md	eg-multi-route
+verification/rtdb/evidence/EG-W1-2-route-cutover-keeper-repin.md	eg-multi-route
 verification/rtdb/evidence/EG-W1-2-route-cutover-lock-fixed.md	eg-multi-route
 verification/rtdb/evidence/EG-W1-2-route-cutover-retry.md	eg-multi-route
 verification/rtdb/evidence/EG-W1-2-route-cutover.md	eg-multi-route
