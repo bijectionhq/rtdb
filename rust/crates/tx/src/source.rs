@@ -4220,9 +4220,19 @@ mod tests {
         let valid_from = Some(Timestamp(123));
         let valid_to = Some(Timestamp(456));
 
-        for write in [ArrowDocumentWrite::Put, ArrowDocumentWrite::Patch] {
+        for write in [
+            ArrowDocumentWrite::Put,
+            ArrowDocumentWrite::Insert,
+            ArrowDocumentWrite::Patch,
+        ] {
             let legacy = |docs: &Documents| match write {
                 ArrowDocumentWrite::Put => TxOp::PutDocs { table: table.clone(), documents: docs.clone(), valid_from, valid_to },
+                ArrowDocumentWrite::Insert => TxOp::InsertDocs {
+                    table: table.clone(),
+                    documents: docs.clone(),
+                    valid_from,
+                    valid_to,
+                },
                 ArrowDocumentWrite::Patch => TxOp::PatchDocs { table: table.clone(), documents: docs.clone(), valid_from, valid_to },
             };
             let arrow = |docs: &Documents| TxOp::WriteArrowDocs {
