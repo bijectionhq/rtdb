@@ -224,7 +224,7 @@ It also exercises the Azure adapter against a loopback provider and separately m
   The link:rtdb/evidence/W4-temporal-oracle-audit.md[clean oracle gate] checks byte-for-byte regeneration and audits the trace module.
 * `lean/History.lean` proves laws over a mathematical history and audits the axioms used.
   The kernel oracle preserves the seven smoke observations for a DELETE and PUT that overlap within one batch. link:https://github.com/bijectionhq/rtdb/commit/e69af5e246[Temporal replay port]
-  `lean/Minimality.lean` exhibits requirements that need a distinct admission horizon, a private resolution prefix, a whole batch boundary, or intra-batch order.
+  The temporal controls show why admission needs a separate horizon, resolution needs its private prefix, and reads need a complete batch with its original operation order. link:rtdb/RTDB/Core/Temporal/Controls.lean[Kernel witnesses] · link:rtdb/evidence/W4-temporal-minimality-audit.md[Witness audit]
   The ceiling laws prove that updates preserve points outside the updated span, and the point-answer laws prove uniqueness at an admitted time and coordinate. link:rtdb/RTDB/Core/Temporal/Ceiling.lean[Ceiling laws] · link:rtdb/RTDB/Core/Temporal/PointAnswers.lean[Point-answer laws]
   The search-window laws check coverage of conjunctive matches, the extrema of each summary, and assignment to half-open window ranges. link:rtdb/RTDB/Query/SearchWindows.lean[Search-window laws]
   The partitioned top-k laws prove that conservative pruning preserves the ordered global prefix and the SQL page for any offset and fetch. link:rtdb/RTDB/Query/PartitionedTopK.lean[Ordered page laws] · link:rtdb/evidence/W4-query-post-landing-lean.md[Query package audit]

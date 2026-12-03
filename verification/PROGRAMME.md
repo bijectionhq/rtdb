@@ -389,6 +389,10 @@ DEC-E11 requires an inherited event bound to preserve the descendant's later wri
 An unreadable notice stops advancement of that ancestor's notice cursor.
 The composed path still needs coverage for the inherited bound, deadline refusal and preservation of unaffected answers after rewrite. [Inherited notice handler](../rust/crates/db/src/multi/notices.rs) · [Erasure boundary and DEC-E11](kernel/6-erasure.md)
 
+The park and release paths arm durable control-plane items for unfinished rotations, lagging descendants and destruction deadlines. A due item can activate the incarnation for reclamation. [Due-item planner](../rust/crates/multi/src/agent/owed.rs) · [Due-item reconciler](../rust/crates/multi/src/reconcile.rs)
+The optional commit-time sink attempts to arm the full outstanding set before replying. An arming failure is logged and a later reclaim pass retries it.
+The composed deadline gate still needs the sink wired to the control plane and a crash test between acknowledgement and the next pass. [Commit-time sink](../rust/crates/db/src/multi/obligation_sink.rs)
+
 **Done when:** every in-scope entry point either establishes the decision's premises or carries a recorded proof obligation. A bypass with unknown behaviour keeps its system claim open.
 
 ## W8 · Liveness and optional contracts
