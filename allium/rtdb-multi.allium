@@ -210,6 +210,12 @@ contract DomainCollection {
         -- Since retiredGenerationGrace covers `UNLEASED_READ`, an unleased read never loses the key of the root it saw current; a lost key, unlike a lost file, does not restart it.
         -- Once that grace has passed, a holder whose head is parked re-announces its newest root under the current generation until no retained root names the retired one.
 
+    @invariant MissingKeyNeedsAnExplanation
+        -- A unit whose key is missing reads as absent only where the read's fold state explains it: the erase ledger covers the unit's entity at the read's cut, or the unit's custody group is revoked.
+        -- Any other missing key refuses `rtdb/unit-unreadable`, a Fault, rather than reading as absent, so a lost key never silently drops live rows.
+        -- One decision, `FoldMeta::explain_missing_key`, makes that call for every read that meets a missing key.
+        -- A fork child whose ancestor revoked an inherited group after the fork holds the group live, so once the ancestor's key is gone the child's rows of it refuse `rtdb/unit-unreadable` until the child learns of the revocation.
+
     @invariant GrantsAnchoredInTheLog
         -- A holder anchors each destruction grant with a GrantAnchor Issued journal record, naming the ledger, the condemned key and the grant's digest.
         -- The digest covers the message the grant's signature signs, so the holder knows it before it signs.

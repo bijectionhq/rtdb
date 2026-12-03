@@ -3107,6 +3107,8 @@ value FoldMeta {
     -- Either way the top page's digest covers it, so the Fold digest an Announce names binds it.
     -- Each table definition and each custody group's creation and revocation carry the position and system time of the transaction that set them.
     -- A read at a cut below the head resolves its tables' definitions and the custody groups it reads as they stood at the cut's system time, never as they stand at the head.
+    -- A custody key that a read finds missing is explained by its group's revocation wherever the fold state records one, whatever the read's cut, and the rows read as absent.
+    -- With neither that revocation nor an erase covering the entity to explain it, the read refuses `rtdb/unit-unreadable` (rtdb-multi `MissingKeyNeedsAnExplanation`).
     -- A definition folded before definitions carried their time is treated as in force at every system time.
     -- A table's definition history holds at most 256 definitions.
     -- A new definition that would exceed it first evicts the oldest definitions whose successor was set at or before the history floor, since no read at or after the floor resolves to them.
