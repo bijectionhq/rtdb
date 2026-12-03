@@ -434,4 +434,61 @@ TagReplacementSafe == [][SameKeyReplacementSurvives]_compaction
 NeverRetiresAndPublishes == ~(compaction.oldKey = "retired" /\ compaction.freshKey)
 NeverFinishesAfterSameTagReplacement ==
     ~(compaction.oldKey = "equal_tag_replacement" /\ compaction.request = "applied")
+
+PackAbsent == 0
+PackOriginal == 1
+PackReplacement == 2
+PackForkCopy == 3
+
+PackBindingInit ==
+    \E cached \in {PackAbsent, PackOriginal}:
+        compaction = [current |-> PackOriginal, cached |-> cached, head |-> PackAbsent,
+                      trailer |-> PackAbsent, index |-> PackAbsent, body |-> PackAbsent]
+
+PackBindingReplace ==
+    /\ compaction.current = PackOriginal
+    /\ \E version \in {PackAbsent, PackReplacement, PackForkCopy}:
+        compaction' = [compaction EXCEPT !.current = version]
+
+PackBindingObserve ==
+    LET reuse == compaction.cached = compaction.current
+        reuseCopy == compaction.cached = PackOriginal /\ compaction.current = PackForkCopy
+                    /\ Mutation = "reuse_copied_index"
+    IN /\ compaction.head = PackAbsent /\ compaction.current # PackAbsent
+       /\ compaction.cached = PackAbsent \/ reuse \/ compaction.current = PackForkCopy
+          \/ Mutation = "rebind_same_path"
+       /\ compaction' = [compaction EXCEPT
+              !.head = compaction.current,
+              !.trailer = IF reuse THEN compaction.current ELSE PackAbsent,
+              !.index = IF reuse \/ reuseCopy THEN compaction.cached ELSE PackAbsent]
+
+PackBindingReadTrailer ==
+    /\ compaction.head # PackAbsent /\ compaction.current # PackAbsent
+    /\ compaction.trailer = PackAbsent /\ compaction.index = PackAbsent
+    /\ compaction.current = compaction.head \/ Mutation = "ignore_trailer_version"
+    /\ compaction' = [compaction EXCEPT !.trailer = compaction.current]
+
+PackBindingReadIndex ==
+    /\ compaction.trailer # PackAbsent /\ compaction.current # PackAbsent
+    /\ compaction.index = PackAbsent
+    /\ compaction.current = compaction.head \/ Mutation = "ignore_index_version"
+    /\ compaction' = [compaction EXCEPT !.index = compaction.current]
+
+PackBindingReadMember ==
+    /\ compaction.index # PackAbsent /\ compaction.current # PackAbsent
+    /\ compaction.body = PackAbsent
+    /\ compaction.current = compaction.index \/ Mutation = "ignore_member_version"
+    /\ compaction' = [compaction EXCEPT !.body = compaction.current]
+
+PackBindingNext == PackBindingReplace \/ PackBindingObserve \/ PackBindingReadTrailer
+                   \/ PackBindingReadIndex \/ PackBindingReadMember
+PackBindingSpec == PackBindingInit /\ [][PackBindingNext]_compaction
+
+TrailerCoherent == compaction.trailer # PackAbsent => compaction.trailer = compaction.head
+IndexCoherent == compaction.index # PackAbsent =>
+    compaction.index = compaction.trailer /\ compaction.index = compaction.head
+MemberCoherent == compaction.body # PackAbsent => compaction.body = compaction.index
+CachedPathStable == compaction.cached = PackOriginal => compaction.head # PackReplacement
+NeverReadsCopy == ~(compaction.cached = PackOriginal /\ compaction.body = PackForkCopy)
+NeverReadsOriginal == ~(compaction.cached = PackAbsent /\ compaction.body = PackOriginal)
 =============================================================================
