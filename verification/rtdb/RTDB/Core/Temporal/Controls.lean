@@ -48,6 +48,13 @@ theorem out_of_order_writes_cannot_emit_an_answer :
       .error .unsorted := by
   rfl
 
+theorem unordered_events_can_emit_twice :
+    let versions : List (Int × Nat) := [(1, 10), (2, 20), (0, 30)]
+    let unchecked := versions.zip (RTDB.Core.tMax :: versions.map Prod.fst)
+    unchecked.filterMap (fun ((time, value), upper) =>
+      if time ≤ 1 ∧ 1 < upper then some value else none) = [10, 30] := by
+  decide
+
 theorem taking_the_smaller_position_does_not_cover_both_requests :
     LegacyBasis.coversPositions (LegacyBasis.mergePositions [1] [2]) [2] ∧
       ¬ LegacyBasis.coversPositions (List.zipWith min [1] [2]) [2] := by

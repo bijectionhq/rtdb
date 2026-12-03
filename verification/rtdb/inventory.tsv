@@ -316,13 +316,13 @@ verification/future/ShardedOrder_witness.cfg	-	tla	park	r-w9-retire-docs	verific
 verification/hyperltl/CheckpointRecovery.hltl	-	autohyper	retire	r-w9-retire-docs	L15 / ER-13	design	active
 verification/hyperltl/CheckpointRecovery.smv	-	autohyper	retire	r-w9-retire-docs	L15 / ER-13	design	active
 verification/hyperltl/CheckpointRecoveryReachable.hltl	-	autohyper	retire	r-w9-retire-docs	L15 / ER-13	design	active
-verification/lean/BasisTokens.lean	-	lean	port	r-w4-temporal	RTDB.Core.Temporal.Basis	inferred	active
+verification/lean/BasisTokens.lean	-	lean	port	r-w4-temporal	RTDB.Core.Temporal.Basis.LegacyBasis and temporal controls (7ea147fa51)	inferred	retired
 verification/lean/BranchIndexStorePut.lean.in	-	lean	move	r-w9-retire-docs	Bijection Store adapter / RTDB.Core.Resolve	design	active
 verification/lean/BranchIndexStorePutDelete.lean.in	-	lean	move	r-w9-retire-docs	Bijection Store adapter / RTDB.Core.Resolve	design	active
 verification/lean/BranchIndexTableGeneration.lean.in	-	lean	move	r-w9-retire-docs	Bijection Store adapter / RTDB.Core.Resolve	design	active
 verification/lean/CatalogAdmissionFloor.lean	-	lean	port	r-w3-reclaim	RTDB.Reclaim.Safety	inferred	retired
 verification/lean/CatalogRecovery.lean	-	lean	port	r-w5-compaction	RTDB.Repr.Catalog	design	active
-verification/lean/Ceiling.lean	-	lean	port	r-w4-temporal	RTDB.Core.Temporal.Ceiling	design	active
+verification/lean/Ceiling.lean	-	lean	port	r-w4-temporal	RTDB.Core.Temporal.Ceiling / PointAnswers / Controls (f31c593176)	design	retired
 verification/lean/CheckpointCopyEvidence.lean	-	lean	move	r-w9-retire-docs	Bijection funding / hosted staging	design	active
 verification/lean/CheckpointDiscovery.lean	-	lean	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
 verification/lean/CheckpointMetadataRetention.lean	-	lean	port	r-w3-reclaim	RTDB.Reclaim.Log	design	retired
@@ -335,7 +335,7 @@ verification/lean/CompactionMerge.lean	-	lean	port	r-w5-compaction	RTDB.Repr.Hea
 verification/lean/CompactionPlanner.lean	-	lean	port	r-w5-compaction	RTDB.Repr.Heap / Den / Layout	design	active
 verification/lean/DelegatedScan.lean	-	lean	keep	r-w4-query	RTDB.Query	inferred	active
 verification/lean/ExactRetirementRetry.lean	-	lean	retire	r-w3-reclaim	RTDB.Reclaim.Provider and the three checked case routes at 24e6c7d752	design	retired
-verification/lean/ExactTemporalCut.lean	-	lean	port	r-w4-temporal	RTDB.Core.Temporal.Fold / Refusal	design	active
+verification/lean/ExactTemporalCut.lean	-	lean	port	r-w4-temporal	RTDB.Core.Temporal Laws / Refusal / FoldRows (f31c593176)	design	retired
 verification/lean/ExplicitSession.lean	-	lean	keep	r-w4-query	RTDB.Query	inferred	active
 verification/lean/FactClosePolicyJson.lean.in	-	lean	move	r-w9-retire-docs	Bijection Store adapter / RTDB.Core.Resolve	design	active
 verification/lean/GenerationRetention.lean	-	lean	port	r-w3-reclaim	RTDB.Reclaim.Graph / Safety / Interval / Process / Refines.Multi	inferred	retired
@@ -610,15 +610,15 @@ verification/tla/ExactMarkerSettlement.cfg	-	tla	move	r-w9-retire-docs	Bijection
 verification/tla/ExactMarkerSettlement.tla	-	tla	move	r-w9-retire-docs	Bijection funded settlement	inferred	active
 verification/tla/ExactRetirementRetry.cfg	-	tla	port	r-w3-reclaim	RTDB.Reclaim.Safety	inferred	retired
 verification/tla/ExactRetirementRetry.tla	-	tla	port	r-w3-reclaim	RTDB.Reclaim.Safety	inferred	retired
-verification/tla/ExactTemporalCut.cfg	-	tla	port	r-w4-temporal	RTDB.Core.History.Time / RTDB.Trace.Temporal	design	active
-verification/tla/ExactTemporalCut.tla	-	tla	port	r-w4-temporal	RTDB.Core.History.Time / RTDB.Trace.Temporal	design	active
-verification/tla/ExactTemporalCutBackdatedReach.cfg	-	tla	port	r-w4-temporal	RTDB.Core.History.Time / RTDB.Trace.Temporal	design	active
-verification/tla/ExactTemporalCutCap.cfg	-	tla	port	r-w4-temporal	RTDB.Core.History.Time / RTDB.Trace.Temporal	design	active
-verification/tla/ExactTemporalCutErasureReach.cfg	-	tla	port	r-w4-temporal	RTDB.Core.History.Time / RTDB.Trace.Temporal	design	active
-verification/tla/ExactTemporalCutLead.cfg	-	tla	port	r-w4-temporal	RTDB.Core.History.Time / RTDB.Trace.Temporal	design	active
-verification/tla/ExactTemporalCutSurvivor.cfg	-	tla	port	r-w4-temporal	RTDB.Core.History.Time / RTDB.Trace.Temporal	design	active
-verification/tla/ExactTemporalCutTie.cfg	-	tla	port	r-w4-temporal	RTDB.Core.History.Time / RTDB.Trace.Temporal	design	active
-verification/tla/ExactTemporalCutTieReach.cfg	-	tla	port	r-w4-temporal	RTDB.Core.History.Time / RTDB.Trace.Temporal	design	active
+verification/tla/ExactTemporalCut.cfg	-	tla	port	r-w4-temporal	Admitted-cut fold, strict batch assignment and explicit erasure refusal (f31c593176, d1e78f0ade)	design	retired
+verification/tla/ExactTemporalCut.tla	-	tla	port	r-w4-temporal	Admitted-cut fold, strict batch assignment and explicit erasure refusal (f31c593176, d1e78f0ade)	design	retired
+verification/tla/ExactTemporalCutBackdatedReach.cfg	-	tla	port	r-w4-temporal	Admitted-cut fold, strict batch assignment and explicit erasure refusal (f31c593176, d1e78f0ade)	design	retired
+verification/tla/ExactTemporalCutCap.cfg	-	tla	port	r-w4-temporal	Admitted-cut fold, strict batch assignment and explicit erasure refusal (f31c593176, d1e78f0ade)	design	retired
+verification/tla/ExactTemporalCutErasureReach.cfg	-	tla	port	r-w4-temporal	Admitted-cut fold, strict batch assignment and explicit erasure refusal (f31c593176, d1e78f0ade)	design	retired
+verification/tla/ExactTemporalCutLead.cfg	-	tla	port	r-w4-temporal	Admitted-cut fold, strict batch assignment and explicit erasure refusal (f31c593176, d1e78f0ade)	design	retired
+verification/tla/ExactTemporalCutSurvivor.cfg	-	tla	port	r-w4-temporal	Admitted-cut fold, strict batch assignment and explicit erasure refusal (f31c593176, d1e78f0ade)	design	retired
+verification/tla/ExactTemporalCutTie.cfg	-	tla	port	r-w4-temporal	Admitted-cut fold, strict batch assignment and explicit erasure refusal (f31c593176, d1e78f0ade)	design	retired
+verification/tla/ExactTemporalCutTieReach.cfg	-	tla	port	r-w4-temporal	Admitted-cut fold, strict batch assignment and explicit erasure refusal (f31c593176, d1e78f0ade)	design	retired
 verification/tla/ExternalConfirmation.cfg	-	tla	move	r-w9-retire-docs	Bijection funded settlement	design	active
 verification/tla/ExternalConfirmation.tla	-	tla	move	r-w9-retire-docs	Bijection funded settlement	design	active
 verification/tla/FoldReplayCheck.cfg	-	tla	keep	r-w2-fold	bounded recovery gate	design	active
@@ -1106,8 +1106,8 @@ verification/tla/SharedReferenceRevision.cfg	-	tla	retire	r-w3-reclaim	RTDBRecla
 verification/tla/SharedReferenceRevision.tla	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	active
 verification/tla/SourceRetirementSettlement.cfg	-	tla	move	r-w9-retire-docs	Bijection funded settlement	inferred	active
 verification/tla/SourceRetirementSettlement.tla	-	tla	move	r-w9-retire-docs	Bijection funded settlement	inferred	active
-verification/tla/SystemClock.cfg	-	tla	port	r-w4-temporal	RTDB.Core.History.Time / RTDB.Trace.Temporal	design	active
-verification/tla/SystemClock.tla	-	tla	port	r-w4-temporal	RTDB.Core.History.Time / RTDB.Trace.Temporal	design	active
+verification/tla/SystemClock.cfg	-	tla	port	r-w4-temporal	Strict time and completed-prefix replay in RTDB.Core.History.Time (f31c593176, 290777425b)	design	retired
+verification/tla/SystemClock.tla	-	tla	port	r-w4-temporal	Strict time and completed-prefix replay in RTDB.Core.History.Time (f31c593176, 290777425b)	design	retired
 verification/tla/TerminalNamespaceEnrollment.cfg	-	tla	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
 verification/tla/TerminalNamespaceEnrollment.tla	-	tla	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
 verification/tla/TerminalReplayPackRetirement.cfg	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	retired

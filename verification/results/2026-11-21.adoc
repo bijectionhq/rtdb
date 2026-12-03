@@ -718,9 +718,9 @@ Four controls pair production-only mutations with variants whose contracts were 
 The common scalar module has identical contents on both branches.
 These proofs cover clock decisions before the transaction buffer validates intervals and before storage or replay.
 
-Link:../lean/SystemTime.lean[Lean] proves strict order for any finite mixed request list and proves that a completed prefix's final time suffices to resume its clock trace.
+link:https://github.com/bijectionhq/rtdb/blob/4236f4093a655a25ff1ccf0571847b524aa0a304/verification/lean/SystemTime.lean[Lean] proves strict order for any finite mixed request list and proves that a completed prefix's final time suffices to resume its clock trace.
 The control that uses raw catalog time fails the local advancement lemma and a mixed sequence witness.
-Link:../tla/SystemClock.tla[TLC] explores all 129 states with four timestamps and at most two staged outcomes.
+link:https://github.com/bijectionhq/rtdb/blob/4236f4093a655a25ff1ccf0571847b524aa0a304/verification/tla/SystemClock.tla[TLC] explores all 129 states with four timestamps and at most two staged outcomes.
 It finds a tied time in two stages if catalog time is taken raw or if staging consults the durable head while earlier work is staged.
 With the restart seed removed, staging, publishing, crashing, restarting and staging again suffices to repeat the first timestamp.
 The baseline admits a later catalog transaction through that same restart sequence.
