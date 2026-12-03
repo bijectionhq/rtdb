@@ -57,6 +57,9 @@ Supply a value no greater than the stream quota of any eligible keeper when usin
 [[funded-decision-clock-receiver]]
 == Certified receiver clock
 
+Flight queries requesting a receiver-clock observation return `query.receiver-clock` as unsupported.
+The query capabilities omit that observation, and signed keeper time is obtained through a stamp.
+
 The optional native profile pairs the signed site receiver certificate with a private receiver authority for clock observations and historical proof verification.
 
 [source,yaml]
@@ -112,7 +115,7 @@ The error must be positive and within the signed certificate limit.
 Certificate expiry must follow the conservative upper bound plus the elapsed exchange time.
 The keeper's separate post-fsync exchange supplies the original-quorum proof.
 
-The stock Multi launcher selects the configured transport when its StreamJournal has a timed-original writer limit in `RTDB_TIMED_ORIGINAL_TRUST_FILE`.
+The placed application opener reads the configured transport when it opens a direct private timed Store listener.
 For Default, use `ServerDriver::open_with_installed_receiver_clock` with `defaultV1Serving: true` and the installed resources, including a provider such as guarded `QuorumLog` that supplies recoverable original-quorum evidence on the same replica path.
 The existing certified openers also accept a host-supplied receiver through `NodeConfiguration::certify_receiver_clock`.
 An invalid installed certificate or mismatched trust pin rejects the selected profile at open.
