@@ -14,5 +14,8 @@ arrow-data.workspace = true
 arrow-select.workspace = true
 half.workspace = true
 
+[dev-dependencies]
+rtdb-types = { workspace = true, features = ["test-key"] }
+
 [lints]
 workspace = true

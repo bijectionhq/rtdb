@@ -24,7 +24,7 @@ use rtdb_storage::{
 };
 use rtdb_trie::TrieConfig;
 use rtdb_types::{
-    Anomaly, ReplicaPosition, Result, SourcePosition, Term, TermSequence, TransactionKey, TxId,
+    Anomaly, IidKey, ReplicaPosition, Result, SourcePosition, Term, TermSequence, TransactionKey, TxId,
     kernel::{Announce, Digest, Header, Incarnation, ObjectRef, Pos},
 };
 use tokio_util::sync::CancellationToken;
@@ -119,12 +119,15 @@ impl RecoveredPartition {
 /// `BoundedCatalog::install` of its root, then a replay cursor over the retained log.
 ///
 /// The log is trimmed through the previous announce, so the scan for the newest one reads at most two flush intervals.
+/// `iid_key` is the key of the database's lineage, which every iid it writes or reads is derived under.
+#[allow(clippy::too_many_arguments)]
 pub async fn open_from_root(
     logs: &Arc<PartitionLogs>,
     incarnation: [u8; 16],
     cache: Arc<PageCache>,
     config: TrieConfig,
     limits: FoldMetaLimits,
+    iid_key: IidKey,
     replay: Replay,
     cancellation: &CancellationToken,
 ) -> Result<RecoveredPartition> {
@@ -198,12 +201,14 @@ pub async fn open_from_root(
             catalog.as_ref().clone(),
             meta,
             LiveIndex::new(flushed, config),
+            iid_key.clone(),
         ).map_err(refuse)?;
         let partition = Arc::new(PartitionState::new(PartitionValue::loaded(
             head.snapshot.trie_catalog().clone(),
             catalog.table_catalog().as_ref().clone(),
             flushed,
             config,
+            iid_key,
         )));
         partition.install_head(
             Arc::clone(&head.catalog),
@@ -582,6 +587,7 @@ mod tests {
             PageCache::new(MemoryBudget::new(1 << 20)),
             TrieConfig::default(),
             FoldMetaLimits::default(),
+            IidKey::for_tests(),
             Replay::All,
             &CancellationToken::new(),
         )
@@ -736,7 +742,7 @@ mod tests {
             replica.enqueue(record.encode().into(), Timestamp(7)).await.unwrap().durable().await.unwrap();
         }
         let cancel = CancellationToken::new();
-        let reopen = |cache| open_from_root(&logs, incarnation, cache, TrieConfig::default(), FoldMetaLimits::default(), Replay::All, &cancel);
+        let reopen = |cache| open_from_root(&logs, incarnation, cache, TrieConfig::default(), FoldMetaLimits::default(), IidKey::for_tests(), Replay::All, &cancel);
         let before_announce = reopen(Arc::clone(&pages)).await.unwrap();
         assert!(before_announce.announced.is_none());
         assert!(before_announce.progress.tx_key.is_none());

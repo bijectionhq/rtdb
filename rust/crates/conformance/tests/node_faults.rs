@@ -56,7 +56,7 @@ fn options(directory: &std::path::Path) -> NodeOptions {
 }
 
 fn services(clock: Arc<ClockFixture>, schedule: Arc<FaultSchedule>) -> NodeServices {
-    let resources = Arc::new(NativeResources::default().with_local_log_clock(clock.clone(), false));
+    let resources = Arc::new(NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret)).with_local_log_clock(clock.clone(), false));
     NodeServices { resources: FaultResources::new(resources, schedule), clock,
         ..NodeServices::local(Arc::new(Identity), Arc::new(Observer), Arc::new(Catalog), Arc::new(Catalog)) }
 }

@@ -82,6 +82,9 @@ impl IidKey {
     #[cfg(any(test, feature = "test-key"))]
     pub fn for_tests() -> Self { Self::derive(&[0x5a; 32]).expect("the fixed test secret derives a key") }
 
+    /// The key of the lineage `secret` reads, derived once when a database opens.
+    pub async fn of(secret: &dyn LineageSecret) -> Result<Self> { Self::derive(&secret.lineage_secret().await?) }
+
     pub fn table(&self, table: &TableRef) -> TableIids { TableIids { key: self.clone(), table: table.clone() } }
 }
 
@@ -142,6 +145,29 @@ impl fmt::Debug for ObjectNameKey {
 /// The lineage secret of one database, which the engine reads from its key home when the database opens.
 pub trait LineageSecret: Send + Sync {
     fn lineage_secret(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<[u8; 32]>> + Send + '_>>;
+}
+
+/// The lineage secret of each database a node or storage domain opens, by the database's id.
+/// Every database of a fork family has its lineage's secret, so a fork child's is its parent's.
+pub trait LineageSecrets: Send + Sync {
+    fn of(&self, database: [u8; 16]) -> std::sync::Arc<dyn LineageSecret>;
+}
+
+/// The secret `IidKey::for_tests` derives from, for every database.
+#[cfg(any(test, feature = "test-key"))]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct TestLineageSecret;
+
+#[cfg(any(test, feature = "test-key"))]
+impl LineageSecret for TestLineageSecret {
+    fn lineage_secret(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<[u8; 32]>> + Send + '_>> {
+        Box::pin(async { Ok([0x5a; 32]) })
+    }
+}
+
+#[cfg(any(test, feature = "test-key"))]
+impl LineageSecrets for TestLineageSecret {
+    fn of(&self, _database: [u8; 16]) -> std::sync::Arc<dyn LineageSecret> { std::sync::Arc::new(Self) }
 }
 
 /// The iids of one table of a lineage:
@@ -229,36 +255,6 @@ impl EntityId {
             Self::Uuid(value) => crate::Value::Uuid(*value),
             Self::Binary(value) => crate::Value::Binary(value.clone()),
         }
-    }
-
-    pub fn iid(&self) -> Iid {
-        match self {
-            Self::Uuid(bytes) => Iid(*bytes),
-            Self::String(value) => Self::string_iid(value),
-            Self::Keyword(value) => Self::keyword_iid(value.as_str()),
-            Self::Integer(value) => Self::prefixed_iid(b"i", &value.to_string()),
-            Self::Binary(value) => Self::binary_iid(value),
-        }
-    }
-
-    pub fn string_iid(value: &str) -> Iid { Self::prefixed_iid(b"s", value) }
-    pub fn keyword_iid(name: &str) -> Iid { Self::prefixed_iid(b"k", name) }
-
-    pub fn keyword_lookup_iids(name: &str) -> [Iid; 2] {
-        [Self::keyword_iid(name), Self::prefixed_iid(b"k:", name)]
-    }
-
-    pub fn binary_iid(value: &[u8]) -> Iid { Self::hash_iid(b"b", value) }
-
-    fn prefixed_iid(prefix: &[u8], value: &str) -> Iid { Self::hash_iid(prefix, value.as_bytes()) }
-
-    fn hash_iid(prefix: &[u8], value: &[u8]) -> Iid {
-        let mut hash = Sha256::new();
-        hash.update(prefix);
-        hash.update(value);
-        let mut iid = [0; 16];
-        iid.copy_from_slice(&hash.finalize()[..16]);
-        Iid(iid)
     }
 
     /// The handle's tag and payload; the sign-biased integer payload keeps typed identity order bytewise.

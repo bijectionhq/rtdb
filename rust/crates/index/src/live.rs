@@ -13,7 +13,7 @@ use rtdb_columnar::{
 };
 use rtdb_format::data::{EventBatch, EventRef, StoredEvent, StoredOperation, owned_event_batch, keyed_put_batch};
 use rtdb_trie::{Bucketer, EventRow, IidReader, MemoryHashTrie, TrieConfig, TrieNode};
-use rtdb_types::{kernel::Pos, Anomaly, EntityId, EventHeader, EventOp, EventPosition, Iid, Interval, LogicalType, Result, RowVersion, TableRef, Timestamp, TransactionKey, Value};
+use rtdb_types::{kernel::Pos, Anomaly, EntityId, EventHeader, EventOp, EventPosition, Iid, Interval, LogicalType, Result, RowVersion, TableIids, TableRef, Timestamp, TransactionKey, Value};
 
 use crate::prepared_order::{next_landing_position, same_stage_order, shift_metadata_position};
 use crate::{Snapshot, TableMeta, absent_type, declare_column_types, merge_column_types};
@@ -160,11 +160,13 @@ impl IndexBatch {
     fn has_system_time(&self, system_time: Timestamp) -> bool {
         self.system_times.is_none_or(|times| times == (system_time, system_time))
     }
-    fn has_canonical_iids(&self) -> Option<bool> {
-        self.verify_canonical_iids(self.arrow_reservation().budget(), &mut None)
+    /// Whether every put's iid is the one `iids` derives from its document ID; a batch belongs to one database, so its
+    /// answer is kept.
+    fn has_canonical_iids(&self, iids: &TableIids) -> Option<bool> {
+        self.verify_canonical_iids(iids, self.arrow_reservation().budget(), &mut None)
     }
     fn verify_canonical_iids(
-        &self, budget: &Arc<MemoryBudget>, scratch: &mut Option<Arc<MemoryReservation>>,
+        &self, iids: &TableIids, budget: &Arc<MemoryBudget>, scratch: &mut Option<Arc<MemoryReservation>>,
     ) -> Option<bool> {
         if let Some(proof) = self.canonical_iids.get() { return Some(*proof); }
         let mut puts = self.headers.0.iter().enumerate().filter(|(_, header)| header.op == EventOp::Put);
@@ -189,9 +191,9 @@ impl IndexBatch {
                 let iid = if typed {
                     let cell = ArrowCell { field, array, row: offset }.physical().ok()?;
                     cell.signed_integer().map(rtdb_columnar::EntityIdRef::Integer)
-                        .or_else(|| read_entity_id(cell.field, cell.array, cell.row).ok())?.iid()
+                        .or_else(|| read_entity_id(cell.field, cell.array, cell.row).ok())?.iid_in(iids)
                 } else {
-                    read_execution_value(field, array, offset).ok()?.entity_id().ok()?.iid()
+                    iids.of(&read_execution_value(field, array, offset).ok()?.entity_id().ok()?)
                 };
                 if iid != header.iid {
                     let _ = self.canonical_iids.set(false);
@@ -355,7 +357,6 @@ pub struct LiveTable {
     declared_columns: Arc<StructFields<LogicalType>>,
     trie: MemoryHashTrie,
     last_system_time: Option<Timestamp>,
-    canonical_entity_iids: bool,
     located: LocatedLeaves,
 }
 
@@ -457,14 +458,16 @@ impl Clone for LocatedLeaves { fn clone(&self) -> Self { Self::default() } }
 
 impl LiveTable {
     pub fn new(table: TableRef, config: TrieConfig) -> Self {
-        Self { table, relation: LiveRelation::default(), row_count: 0, lineage: LiveRowLineage::empty(), column_types: Arc::default(), declared_columns: Arc::default(), trie: MemoryHashTrie::new(config), last_system_time: None, canonical_entity_iids: true, located: LocatedLeaves::default() }
+        Self { table, relation: LiveRelation::default(), row_count: 0, lineage: LiveRowLineage::empty(), column_types: Arc::default(), declared_columns: Arc::default(), trie: MemoryHashTrie::new(config), last_system_time: None, located: LocatedLeaves::default() }
     }
     pub fn table(&self) -> &TableRef { &self.table }
     pub fn row_count(&self) -> u32 { self.row_count }
     pub fn column_types(&self) -> &StructFields<LogicalType> { &self.column_types }
     pub fn declared_columns(&self) -> &StructFields<LogicalType> { &self.declared_columns }
     pub fn trie(&self) -> &MemoryHashTrie { &self.trie }
-    pub(crate) fn has_canonical_entity_iids(&self) -> bool { self.canonical_entity_iids }
+    pub(crate) fn has_canonical_entity_iids(&self, iids: &TableIids) -> bool {
+        self.batches().all(|batch| batch.has_canonical_iids(iids).unwrap_or(false))
+    }
     pub fn batches(&self) -> impl Iterator<Item = &Arc<IndexBatch>> { self.relation.iter().map(|(_, batch)| batch) }
     pub fn row_lineage(&self) -> &LiveRowLineage { &self.lineage }
 
@@ -644,7 +647,6 @@ impl LiveTable {
         }
         if let Some(batch) = &write.batch {
             self.validate_append(std::iter::once(batch.as_ref()), write.adopted_history, system_time)?;
-            next.canonical_entity_iids = self.canonical_entity_iids && batch.has_canonical_iids().unwrap_or(false);
             next.append_relation_batch(Arc::clone(batch), pack && !write.adopted_history)?;
         }
         Ok(next)
@@ -662,7 +664,7 @@ impl LiveTable {
         Ok(Self {
             table: self.table.clone(), relation: self.relation.clone(), row_count: self.row_count,
             lineage: self.lineage.clone(), column_types, declared_columns: Arc::clone(&self.declared_columns), trie: self.trie.clone(),
-            last_system_time: Some(system_time), canonical_entity_iids: self.canonical_entity_iids, located: LocatedLeaves::default(),
+            last_system_time: Some(system_time), located: LocatedLeaves::default(),
         })
     }
 
@@ -1598,10 +1600,6 @@ struct DirectArchiveEffect {
     staged: bool,
 }
 
-/// The IID a transaction stores `id` under in `table`; the one place a written entity ID becomes an IID.
-/// `table` is unused until the derivation is keyed by lineage and table.
-pub fn entity_iid(_table: &TableRef, id: EntityIdRef<'_>) -> Iid { id.iid() }
-
 pub struct TransactionBuffer {
     base: Snapshot,
     tx_key: TransactionKey,
@@ -1619,6 +1617,16 @@ impl TransactionBuffer {
         Ok(Self { base, tx_key, budget, tables: BTreeMap::new(), owned_positions: None, next_event_ordinal: 0, segments: Default::default() })
     }
     pub fn tx_key(&self) -> TransactionKey { self.tx_key }
+
+    /// The key of the database this transaction writes.
+    pub fn iid_key(&self) -> &rtdb_types::IidKey { self.base.iid_key() }
+
+    /// The iids of `table` in the database this transaction writes.
+    pub fn iids(&self, table: &TableRef) -> TableIids { self.base.iids(table) }
+
+    /// The iid this transaction stores `id` under in `table`.
+    pub fn entity_iid(&self, table: &TableRef, id: EntityIdRef<'_>) -> Iid { id.iid_in(&self.iids(table)) }
+
     pub fn retain_owned_positions(&mut self) -> Result<()> {
         self.select_owned_positions(OwnedCommitPositions::Landing(0))
     }
@@ -1720,15 +1728,16 @@ impl TransactionBuffer {
 
     pub fn put(&mut self, table: TableRef, document: StructFields<Value>, valid_time: Interval) -> Result<()> {
         let id = document.get("_id").ok_or_else(|| invalid("Put document has no _id"))?.entity_id()?;
-        let iid = entity_iid(&table, (&id).into());
+        let iid = self.iids(&table).of(&id);
         self.append(table, StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid, system_from: self.tx_key.system_time, valid_time, operation: StoredOperation::Put(document), recency: None })
     }
     pub fn delete(&mut self, table: TableRef, id: &EntityId, valid_time: Interval) -> Result<()> {
-        let iid = entity_iid(&table, id.into());
+        let iid = self.iids(&table).of(id);
         self.append(table, StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid, system_from: self.tx_key.system_time, valid_time, operation: StoredOperation::Delete, recency: None })
     }
     pub fn erase(&mut self, table: TableRef, id: &EntityId) -> Result<()> {
-        self.erase_iid(&table, entity_iid(&table, id.into()))
+        let iid = self.iids(&table).of(id);
+        self.erase_iid(&table, iid)
     }
     pub fn erase_iid(&mut self, table: &TableRef, iid: Iid) -> Result<()> {
         self.append_to(table, StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid, system_from: self.tx_key.system_time, valid_time: Interval::ALL, operation: StoredOperation::Erase, recency: None }).map(drop)
@@ -2100,6 +2109,9 @@ fn document_type_bytes(name: &str, ty: &LogicalType, previous: Option<&LogicalTy
 #[cfg(test)]
 mod differential_tests;
 
+#[cfg(test)]
+fn test_iid(table: &TableRef, id: &EntityId) -> Iid { rtdb_types::IidKey::for_tests().table(table).of(id) }
+
 fn invalid(message: impl std::fmt::Display) -> Anomaly { Anomaly::incorrect("rtdb.index/invalid-live-index", message.to_string()) }
 
 #[cfg(test)]
@@ -2116,7 +2128,7 @@ fn block_pages_preserve_order_and_layout_across_live_batches() {
                 origin: Some(rtdb_types::EventOrigin([time as u8; 32])),
                 commit_position: if keyed { time as u32 } else { 0 },
                 entity_key: keyed.then(|| id.handle_bytes().into()),
-                iid: id.iid(),
+                iid: test_iid(&table, &id),
                 system_from: Timestamp(time),
                 valid_time: Interval::ALL,
                 operation: StoredOperation::Put(StructFields::from([
@@ -2223,7 +2235,7 @@ fn evolving_live_layouts_flush_with_column_bounded_scratch() {
             origin: None,
             commit_position: 0,
             entity_key: None,
-            iid: EntityId::Integer(id).iid(), system_from: Timestamp(id), valid_time: Interval::ALL,
+            iid: test_iid(&table, &EntityId::Integer(id)), system_from: Timestamp(id), valid_time: Interval::ALL,
             operation: StoredOperation::Put(document), recency: None,
         }
     };
@@ -2257,7 +2269,7 @@ fn event_batches_build_wide_document_columns_with_bounded_scratch() {
             origin: None,
             commit_position: 0,
             entity_key: None,
-            iid: EntityId::Integer(id).iid(),
+            iid: test_iid(&TableRef::new("public", "docs"), &EntityId::Integer(id)),
             system_from: Timestamp(1),
             valid_time: Interval::ALL,
             operation: StoredOperation::Put(doc),
@@ -2280,7 +2292,7 @@ fn staged_batches_release_event_builder_scratch_before_they_enter_the_live_index
         origin: None,
         commit_position: 0,
         entity_key: None,
-        iid: EntityId::Integer(id).iid(),
+        iid: test_iid(&TableRef::new("public", "docs"), &EntityId::Integer(id)),
         system_from: Timestamp(1),
         valid_time: Interval::ALL,
         operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(id))])),
@@ -2304,13 +2316,13 @@ fn staged_mixed_row_and_arrow_writes_keep_vector_layout_and_command_order() {
     use rtdb_types::ScalarType;
 
     let memory = MemoryBudget::new(16 << 20);
-    let base = crate::PartitionState::empty(Default::default()).unwrap();
+    let base = crate::PartitionState::empty(Default::default(), rtdb_types::IidKey::for_tests()).unwrap();
     let key = TransactionKey { tx_id: rtdb_types::TxId(0), system_time: Timestamp(10) };
     let mut transaction = TransactionBuffer::new(base.value().snapshot(), key, Arc::clone(&memory)).unwrap();
     let table = TableRef::new("public", "vectors");
     let event = |id, value| StoredEvent {
         position: None,
-        iid: EntityId::Integer(id).iid(), system_from: key.system_time, valid_time: Interval::ALL,
+        iid: test_iid(&table, &EntityId::Integer(id)), system_from: key.system_time, valid_time: Interval::ALL,
         origin: None, commit_position: 0, entity_key: None, recency: None,
         operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(id)), ("v".into(), value)])),
     };
@@ -2341,12 +2353,12 @@ fn staged_put_headers_are_the_headers_their_rows_decode_to() {
     use arrow_array::Int64Array;
 
     let memory = MemoryBudget::new(16 << 20);
-    let base = crate::PartitionState::empty(Default::default()).unwrap();
+    let base = crate::PartitionState::empty(Default::default(), rtdb_types::IidKey::for_tests()).unwrap();
     let key = TransactionKey { tx_id: rtdb_types::TxId(7), system_time: Timestamp(10) };
     let mut transaction = TransactionBuffer::new(base.value().snapshot(), key, Arc::clone(&memory)).unwrap();
     let table = TableRef::new("public", "docs");
     let header = |id: i64, from: i64| EventHeader {
-        position: None, commit_position: 0, iid: EntityId::Integer(id).iid(), system_from: key.system_time,
+        position: None, commit_position: 0, iid: test_iid(&table, &EntityId::Integer(id)), system_from: key.system_time,
         valid_time: Interval::new(Timestamp(from), Timestamp::MAX).unwrap(), op: EventOp::Put,
     };
     let documents = |ids: Vec<i64>| -> ArrayRef {
@@ -2376,7 +2388,7 @@ fn staged_put_headers_are_the_headers_their_rows_decode_to() {
 
     let event = StoredEvent {
         position: None, origin: None, commit_position: 0,
-        entity_key: None, iid: EntityId::Integer(1).iid(), system_from: key.system_time,
+        entity_key: None, iid: test_iid(&table, &EntityId::Integer(1)), system_from: key.system_time,
         valid_time: Interval::new(Timestamp(3), Timestamp::MAX).unwrap(),
         operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(1))])), recency: None,
     };
@@ -2394,14 +2406,14 @@ fn a_denied_append_keeps_the_transaction_schema_and_budget_unchanged() {
         origin: None,
         commit_position: 0,
         entity_key: None,
-        iid: EntityId::Integer(1).iid(), system_from, valid_time: Interval::ALL,
+        iid: test_iid(&table, &EntityId::Integer(1)), system_from, valid_time: Interval::ALL,
         operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(1)), ("v".into(), Value::I64(2))])),
         recency: None,
     };
     let batch = IndexBatch::copy_events(&[event.clone()], &StructFields::new(), &memory).unwrap();
     let first = document_type_bytes("_id", &batch.put_types()["_id"], None).unwrap();
     let budget = MemoryBudget::new(table.schema.len() + table.table.len() + 4096 + first);
-    let partition = crate::PartitionState::empty(Default::default()).unwrap();
+    let partition = crate::PartitionState::empty(Default::default(), rtdb_types::IidKey::for_tests()).unwrap();
     let key = TransactionKey { tx_id: rtdb_types::TxId(0), system_time: system_from };
     let mut transaction = TransactionBuffer::new(partition.value().snapshot(), key, Arc::clone(&budget)).unwrap();
 
@@ -2413,15 +2425,16 @@ fn a_denied_append_keeps_the_transaction_schema_and_budget_unchanged() {
 
 #[cfg(test)]
 #[test]
-fn denied_iid_verification_preserves_the_write_and_cannot_promote_its_generation() {
+fn a_denied_iid_verification_proves_nothing_and_is_not_kept() {
     let memory = MemoryBudget::new(1 << 20);
     let table = TableRef::new("public", "docs");
+    let iids = rtdb_types::IidKey::for_tests().table(&table);
     let write = |id, system_from| {
         let event = StoredEvent { position: None,
             origin: None,
             commit_position: 0,
             entity_key: None,
-            iid: EntityId::Uuid(id).iid(),
+            iid: iids.of(&EntityId::Uuid(id)),
             system_from,
             valid_time: Interval::ALL,
             operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::Uuid(id))])),
@@ -2434,19 +2447,40 @@ fn denied_iid_verification_preserves_the_write_and_cannot_promote_its_generation
     let first = write([1; 16], first_time);
     let second = write([2; 16], second_time);
     let empty = LiveTable::new(table, TrieConfig::default());
+    let appended = empty.append(&first, first_time).unwrap();
+    assert_eq!(appended.row(0).unwrap().header().unwrap().iid, iids.of(&EntityId::Uuid([1; 16])));
+    assert_ne!(appended.row(0).unwrap().header().unwrap().iid, Iid([1; 16]), "a UUID is not its own iid");
     let blocker = memory.reserve(memory.limit_bytes() - memory.used_bytes()).unwrap();
-    let unproved = empty.append(&first, first_time).unwrap();
-    assert_eq!(unproved.row(0).unwrap().header().unwrap().iid, Iid([1; 16]));
-    assert!(!unproved.has_canonical_entity_iids());
+    assert!(!appended.has_canonical_entity_iids(&iids), "a verification the budget denies proves nothing");
     drop(blocker);
 
-    let extended = unproved.append(&second, second_time).unwrap();
+    let extended = appended.append(&second, second_time).unwrap();
     assert_eq!(extended.row_count(), 2);
-    assert!(!extended.has_canonical_entity_iids());
-    assert!(empty.append(&first, first_time).unwrap().has_canonical_entity_iids());
+    assert!(extended.has_canonical_entity_iids(&iids), "a denied verification is not kept");
     let blocker = memory.reserve(memory.limit_bytes() - memory.used_bytes()).unwrap();
-    assert!(empty.append(&first, first_time).unwrap().has_canonical_entity_iids());
+    assert!(extended.has_canonical_entity_iids(&iids), "a proof once made is kept with its batch");
     drop(blocker);
+}
+
+#[cfg(test)]
+#[test]
+fn iids_are_canonical_only_under_the_lineage_and_table_they_were_derived_in() {
+    let memory = MemoryBudget::new(1 << 20);
+    let docs = TableRef::new("public", "docs");
+    let iids = rtdb_types::IidKey::for_tests().table(&docs);
+    let event = StoredEvent {
+        position: None, origin: None, commit_position: 0, entity_key: None, iid: iids.of(&EntityId::Integer(7)),
+        system_from: Timestamp(1), valid_time: Interval::ALL,
+        operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(7))])), recency: None,
+    };
+    let live = LiveTable::new(docs.clone(), TrieConfig::default())
+        .append(&TableWrite::new(StructFields::new(), Some(IndexBatch::copy_events(&[event], &StructFields::new(), &memory).unwrap())), Timestamp(1))
+        .unwrap();
+    assert!(live.has_canonical_entity_iids(&iids));
+    let other_lineage = rtdb_types::IidKey::derive(&[1; 32]).unwrap().table(&docs);
+    assert!(!live.has_canonical_entity_iids(&other_lineage));
+    let other_table = rtdb_types::IidKey::for_tests().table(&TableRef::new("public", "other"));
+    assert!(!live.has_canonical_entity_iids(&other_table));
 }
 
 #[cfg(test)]
@@ -2458,19 +2492,20 @@ fn canonical_iid_verification_reads_unsigned_execution_bits_and_active_legs() {
         (EntityId::Integer(-1), Value::U16(u16::MAX)),
         (EntityId::String("second".into()), Value::Utf8("second".into())),
     ];
+    let iids = rtdb_types::IidKey::for_tests().table(&TableRef::new("public", "docs"));
     let events = documents.iter().map(|(id, value)| StoredEvent {
         position: None,
-        origin: None, commit_position: 0, entity_key: None, iid: id.iid(), system_from, valid_time: Interval::ALL,
+        origin: None, commit_position: 0, entity_key: None, iid: iids.of(id), system_from, valid_time: Interval::ALL,
         operation: StoredOperation::Put(StructFields::from([("_id".into(), value.clone())])), recency: None,
     }).collect::<Vec<_>>();
     let batch = IndexBatch::copy_events(&events, &StructFields::new(), &memory).unwrap();
     let after_batch = memory.used_bytes();
-    assert_eq!(batch.has_canonical_iids(), Some(true));
+    assert_eq!(batch.has_canonical_iids(&iids), Some(true));
     assert_eq!(memory.used_bytes(), after_batch);
     let mut wrong = events;
     wrong[1].iid = wrong[0].iid;
     let batch = IndexBatch::copy_events(&wrong, &StructFields::new(), &memory).unwrap();
-    assert_eq!(batch.has_canonical_iids(), Some(false));
+    assert_eq!(batch.has_canonical_iids(&iids), Some(false));
 }
 
 #[cfg(test)]
@@ -2487,13 +2522,14 @@ fn foreign_id_aliases_cannot_attest_canonical_iids() {
     ).unwrap();
     let fields = vec![Field::new("_id", ids.data_type().clone(), false)].into();
     let docs = Arc::new(StructArray::try_new(fields, vec![Arc::new(ids)], None).unwrap());
+    let iids = rtdb_types::IidKey::for_tests().table(&TableRef::new("public", "docs"));
     let headers = [EntityId::String("id".into()), EntityId::Integer(1)].map(|id| EventHeader {
         position: None,
-        commit_position: 0, iid: id.iid(), system_from: Timestamp(1), valid_time: Interval::ALL, op: EventOp::Put,
+        commit_position: 0, iid: iids.of(&id), system_from: Timestamp(1), valid_time: Interval::ALL, op: EventOp::Put,
     });
     let batch = rtdb_format::data::owned_put_batch(docs, &headers, None, &memory).unwrap();
     let batch = IndexBatch::from_owned(batch).unwrap();
-    assert_eq!(batch.has_canonical_iids(), None);
+    assert_eq!(batch.has_canonical_iids(&iids), None);
 }
 
 #[cfg(test)]
@@ -2502,7 +2538,7 @@ fn batches_built_from_other_batches_rows_keep_the_headers_and_put_types_a_fresh_
     let memory = MemoryBudget::new(8 << 20);
     let system_from = Timestamp(1);
     let event = |id: i64, deleted: bool| StoredEvent {
-        position: None, origin: None, commit_position: 0, entity_key: None, iid: EntityId::Integer(id).iid(),
+        position: None, origin: None, commit_position: 0, entity_key: None, iid: test_iid(&TableRef::new("public", "docs"), &EntityId::Integer(id)),
         system_from, valid_time: Interval::ALL,
         operation: if deleted { StoredOperation::Delete } else { StoredOperation::Put(StructFields::from([
             ("_id".into(), Value::I64(id)), ("balance".into(), Value::I64(id * 10)), ("note".into(), Value::Utf8(format!("n{id}"))),
@@ -2578,7 +2614,7 @@ fn pending_runs_preserve_nested_intervals_with_arrow_alignment() {
             (Arc::new(Field::new("intervals", intervals.data_type().clone(), false)), Arc::new(intervals.clone()) as ArrayRef),
         ]);
         let header = EventHeader {
-            position: None, commit_position: 0, iid: EntityId::Integer(id).iid(), system_from: Timestamp(1),
+            position: None, commit_position: 0, iid: test_iid(&TableRef::new("public", "docs"), &EntityId::Integer(id)), system_from: Timestamp(1),
             valid_time: Interval::ALL, op: EventOp::Put,
         };
         let batch = rtdb_format::data::owned_put_batch(Arc::new(docs), &[header], None, &memory).unwrap();
@@ -2799,7 +2835,7 @@ mod chunk_tests {
 
     #[test]
     fn a_transaction_contains_the_tables_its_snapshot_contains() {
-        let state = crate::PartitionState::empty(TrieConfig::default()).unwrap();
+        let state = crate::PartitionState::empty(TrieConfig::default(), rtdb_types::IidKey::for_tests()).unwrap();
         let (base, pending, absent) = (TableRef::new("public", "base"), TableRef::new("public", "pending"), TableRef::new("public", "absent"));
         let put = |transaction: &mut TransactionBuffer, table: &TableRef| {
             let document = StructFields::from([("_id".into(), Value::I64(1))]);
@@ -2821,7 +2857,7 @@ mod chunk_tests {
 
     #[test]
     fn locating_some_iids_of_a_leaf_keeps_exactly_their_rows_in_leaf_order() {
-        let state = crate::PartitionState::empty(TrieConfig::new(4, 32).unwrap()).unwrap();
+        let state = crate::PartitionState::empty(TrieConfig::new(4, 32).unwrap(), rtdb_types::IidKey::for_tests()).unwrap();
         let table = TableRef::new("public", "docs");
         for round in 0..4i64 {
             let key = TransactionKey { tx_id: rtdb_types::TxId(round), system_time: Timestamp(10 + round) };
@@ -2874,7 +2910,7 @@ mod chunk_tests {
 
     #[test]
     fn direct_replay_distinguishes_original_effects_from_regenerated_writes() {
-        let state = crate::PartitionState::empty(Default::default()).unwrap();
+        let state = crate::PartitionState::empty(Default::default(), rtdb_types::IidKey::for_tests()).unwrap();
         let key = TransactionKey { tx_id: rtdb_types::TxId(0), system_time: Timestamp(1) };
         let mut transaction = TransactionBuffer::new(state.snapshot(), key, MemoryBudget::new(1 << 24)).unwrap();
         transaction.retain_archived_owned_positions(vec![1, 3]).unwrap();
@@ -2883,7 +2919,7 @@ mod chunk_tests {
         let id = EntityId::String("one".into());
         let event = || StoredEvent {
             position: None, origin: None, commit_position: 0,
-            entity_key: Some(id.handle_bytes().into()), iid: id.iid(),
+            entity_key: Some(id.handle_bytes().into()), iid: test_iid(&facts, &id),
             system_from: key.system_time, valid_time: Interval::ALL,
             operation: StoredOperation::Delete, recency: None,
         };
@@ -2917,7 +2953,7 @@ mod chunk_tests {
     #[test]
     fn archive_world_effects_claim_their_own_positions_without_advancing_root_effects() {
         let memory = MemoryBudget::new(1 << 24);
-        let state = crate::PartitionState::empty(Default::default()).unwrap();
+        let state = crate::PartitionState::empty(Default::default(), rtdb_types::IidKey::for_tests()).unwrap();
         let key = TransactionKey { tx_id: rtdb_types::TxId(0), system_time: Timestamp(1) };
         let mut transaction = TransactionBuffer::new(state.snapshot(), key, memory).unwrap();
         transaction.retain_archived_owned_positions(vec![3, 4, 6, 7]).unwrap();
@@ -2927,12 +2963,12 @@ mod chunk_tests {
             ("_id", Arc::new(arrow_array::StringArray::from(vec!["place"])) as arrow_array::ArrayRef),
             ("location", Arc::new(arrow_array::BinaryArray::from_iter_values([b"location"]))),
         ]).unwrap();
-        let header = EventHeader { position: None, commit_position: 0, iid: id.iid(), system_from: key.system_time, valid_time: Interval::ALL, op: EventOp::Put };
+        let header = EventHeader { position: None, commit_position: 0, iid: test_iid(&table, &id), system_from: key.system_time, valid_time: Interval::ALL, op: EventOp::Put };
         let overlay = rtdb_types::OwnedRelation::new("locations").unwrap()
             .in_world(Iid([1; 16])).unwrap().table("owner");
         let shadow = || StoredEvent { position: None,
             origin: None,
-            commit_position: 0, entity_key: Some(id.handle_bytes().into()), iid: id.iid(),
+            commit_position: 0, entity_key: Some(id.handle_bytes().into()), iid: test_iid(&table, &id),
             system_from: key.system_time, valid_time: Interval::ALL,
             operation: StoredOperation::Put(StructFields::from([("_id".into(), id.as_value())])),
             recency: None,
@@ -2952,7 +2988,7 @@ mod chunk_tests {
         transaction.begin_direct_archive_effect(table.clone(), 7).unwrap();
         let delete = transaction.append_to(&table, StoredEvent { position: None,
             origin: None,
-            commit_position: 0, entity_key: Some(id.handle_bytes().into()), iid: id.iid(),
+            commit_position: 0, entity_key: Some(id.handle_bytes().into()), iid: test_iid(&table, &id),
             system_from: key.system_time, valid_time: Interval::ALL,
             operation: StoredOperation::Delete, recency: None,
         }).unwrap();
@@ -2976,7 +3012,7 @@ mod chunk_tests {
     #[test]
     fn a_transaction_segment_holds_the_tables_writes_so_far_and_is_the_one_the_snapshot_reads() {
         let memory = MemoryBudget::new(32 << 20);
-        let state = crate::PartitionState::empty(Default::default()).unwrap();
+        let state = crate::PartitionState::empty(Default::default(), rtdb_types::IidKey::for_tests()).unwrap();
         let table = TableRef::new("public", "docs");
         let key = TransactionKey { tx_id: rtdb_types::TxId(0), system_time: Timestamp(1) };
         let mut transaction = TransactionBuffer::new(state.snapshot(), key, Arc::clone(&memory)).unwrap();
@@ -3002,7 +3038,7 @@ mod chunk_tests {
     #[test]
     fn an_incremental_snapshot_appends_the_runs_written_since_its_last_read_as_one_chunk() {
         let memory = MemoryBudget::new(32 << 20);
-        let state = crate::PartitionState::empty(Default::default()).unwrap();
+        let state = crate::PartitionState::empty(Default::default(), rtdb_types::IidKey::for_tests()).unwrap();
         let table = TableRef::new("public", "docs");
         let key = TransactionKey { tx_id: rtdb_types::TxId(0), system_time: Timestamp(1) };
         let mut transaction = TransactionBuffer::new(state.snapshot(), key, Arc::clone(&memory)).unwrap();
@@ -3011,7 +3047,7 @@ mod chunk_tests {
             origin: None,
             commit_position: 0,
             entity_key: None,
-            iid: EntityId::Integer(i64::from(id)).iid(),
+            iid: test_iid(&table, &EntityId::Integer(i64::from(id))),
             system_from: key.system_time,
             valid_time: Interval::ALL,
             operation: StoredOperation::Put(StructFields::from([
@@ -3085,7 +3121,7 @@ mod chunk_tests {
         let mut live = LiveTable::new(table, TrieConfig::default());
         let mut snapshot = None;
         for id in 0..10_000i64 {
-            let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: EntityId::Integer(id).iid(), system_from: Timestamp(id), valid_time: Interval::ALL,
+            let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: test_iid(&TableRef::new("public", "docs"), &EntityId::Integer(id)), system_from: Timestamp(id), valid_time: Interval::ALL,
                 operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(id)), ("v".into(), Value::F64(id as f64))])), recency: None };
             live = live.append(&TableWrite::new(StructFields::new(), Some(IndexBatch::copy_events(&[event], &StructFields::new(), &memory).unwrap())), Timestamp(id)).unwrap();
             if id == 1023 { snapshot = Some(live.clone()); }
@@ -3106,7 +3142,7 @@ mod chunk_tests {
     }
 
     fn put(id: i64, memory: &Arc<MemoryBudget>) -> TableWrite {
-        let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: EntityId::Integer(id).iid(), system_from: Timestamp(id), valid_time: Interval::ALL,
+        let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: test_iid(&TableRef::new("public", "docs"), &EntityId::Integer(id)), system_from: Timestamp(id), valid_time: Interval::ALL,
             operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(id))])), recency: None };
         TableWrite::new(StructFields::new(), Some(IndexBatch::copy_events(&[event], &StructFields::new(), memory).unwrap()))
     }
@@ -3118,7 +3154,7 @@ mod chunk_tests {
         for tx in 0..128i64 {
             let events = (tx * 64..tx * 64 + 64).map(|n| {
                 let id = match (n - tx * 64) % 3 { 0 => Value::I16(n as i16), 1 => Value::I32(n as i32), _ => Value::I64(n) };
-                StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: EntityId::Integer(n).iid(), system_from: Timestamp(tx), valid_time: Interval::ALL,
+                StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: test_iid(&TableRef::new("public", "docs"), &EntityId::Integer(n)), system_from: Timestamp(tx), valid_time: Interval::ALL,
                     operation: StoredOperation::Put(StructFields::from([("_id".into(), id), ("sku".into(), Value::Utf8(format!("sku-{n}")))])), recency: None }
             }).collect::<Vec<_>>();
             live = live.append(&TableWrite::new(StructFields::new(), Some(IndexBatch::copy_events(&events, &StructFields::new(), &memory).unwrap())), Timestamp(tx)).unwrap();
@@ -3141,7 +3177,7 @@ mod chunk_tests {
         let appended = live.append(&put(3, &memory), Timestamp(3)).unwrap();
         assert_eq!(appended.relation.len(), 4);
         for id in 0..3 {
-            let iid = EntityId::Integer(i64::from(id)).iid();
+            let iid = test_iid(&TableRef::new("public", "docs"), &EntityId::Integer(i64::from(id)));
             assert_eq!(live.iid(id).unwrap(), iid);
             assert_eq!(appended.iid(id).unwrap(), iid);
             assert_eq!(appended.header_at(appended.locate(id).unwrap()).unwrap(), live.header(id).unwrap());
@@ -3162,7 +3198,7 @@ mod chunk_tests {
         let mut saved = None;
         for id in 0..1000i64 {
             let key = format!("{id:032x}/0");
-            let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: EntityId::String(key.clone()).iid(), system_from: Timestamp(id), valid_time: Interval::ALL,
+            let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: test_iid(&table, &EntityId::String(key.clone())), system_from: Timestamp(id), valid_time: Interval::ALL,
                 operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::Utf8(key))])), recency: None };
             let batch = IndexBatch::copy_events(&[event], &StructFields::new(), &memory).unwrap();
             let write = TableWrite::new(StructFields::new(), Some(batch));
@@ -3207,7 +3243,7 @@ mod chunk_tests {
             let valid_time = if matches!(operation, StoredOperation::Erase) || id % 2 == 0 { Interval::ALL } else { Interval::new(Timestamp(id), Timestamp(100)).unwrap() };
             StoredEvent {
                 position: Some(EventPosition { transaction: rtdb_types::TxId(3), ordinal: id as u64 }),
-                origin: None, commit_position: 0, entity_key: None, iid: EntityId::Integer(id).iid(), system_from,
+                origin: None, commit_position: 0, entity_key: None, iid: test_iid(&TableRef::new("public", "docs"), &EntityId::Integer(id)), system_from,
                 valid_time, operation, recency: None,
             }
         }).collect::<Vec<_>>();
@@ -3225,13 +3261,13 @@ mod chunk_tests {
 
         let table = TableRef::new("public", "docs");
         let key = TransactionKey { tx_id: rtdb_types::TxId(0), system_time: system_from };
-        let partition = crate::PartitionState::empty(Default::default()).unwrap();
+        let partition = crate::PartitionState::empty(Default::default(), rtdb_types::IidKey::for_tests()).unwrap();
         let documents = |ids: std::ops::Range<i64>| -> arrow_array::ArrayRef {
             let ids = arrow_array::Int64Array::from_iter_values(ids);
             Arc::new(StructArray::try_new(vec![Field::new("_id", DataType::Int64, false)].into(), vec![Arc::new(ids) as ArrayRef], None).unwrap())
         };
         let headers = |ids: std::ops::Range<i64>| ids.map(|id| EventHeader {
-            position: None, commit_position: 0, iid: EntityId::Integer(id).iid(), system_from,
+            position: None, commit_position: 0, iid: test_iid(&table, &EntityId::Integer(id)), system_from,
             valid_time: Interval::new(Timestamp(id), Timestamp::MAX).unwrap(), op: EventOp::Put,
         }).collect::<Vec<_>>();
         let mut written = TransactionBuffer::new(partition.value().snapshot(), key, Arc::clone(&memory)).unwrap();
@@ -3255,7 +3291,7 @@ mod cut_tests {
     use super::*;
 
     fn put(live: &LiveIndex, table: &TableRef, id: i64, memory: &Arc<MemoryBudget>) -> LiveIndex {
-        let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: EntityId::Integer(id).iid(),
+        let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: test_iid(table, &EntityId::Integer(id)),
             system_from: Timestamp(id), valid_time: Interval::ALL,
             operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(id))])), recency: None };
         let batch = IndexBatch::copy_events(&[event], &StructFields::new(), memory).unwrap();
@@ -3287,7 +3323,7 @@ mod cut_tests {
         assert_eq!(absorbed.row_count(), 1);
         assert_eq!(absorbed.last_writes(), &BTreeMap::from([(docs.clone(), key(3))]));
         assert_eq!(absorbed.batch_times().keys().copied().collect::<Vec<_>>(), [3]);
-        assert_eq!(absorbed.point(&docs, EntityId::Integer(1).iid(), &memory).unwrap(), Vec::new());
-        assert_eq!(absorbed.point(&docs, EntityId::Integer(3).iid(), &memory).unwrap().len(), 1);
+        assert_eq!(absorbed.point(&docs, test_iid(&docs, &EntityId::Integer(1)), &memory).unwrap(), Vec::new());
+        assert_eq!(absorbed.point(&docs, test_iid(&docs, &EntityId::Integer(3)), &memory).unwrap().len(), 1);
     }
 }

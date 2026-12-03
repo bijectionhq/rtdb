@@ -336,7 +336,7 @@ async fn actual_metadata_upload_failure_preserves_storage_anomaly_and_emits_the_
         let tables = TableCatalog::default().with_seeded_table(table.clone(), ["value".into()]).unwrap();
         let objects: Arc<dyn ObjectStore> = store.clone();
         let catalog = flushed_catalog(&objects, tables.clone(), file);
-        let state = Arc::new(PartitionState::new(PartitionValue::loaded(TrieCatalog::default(), tables, None, TrieConfig::default())));
+        let state = Arc::new(PartitionState::new(PartitionValue::loaded(TrieCatalog::default(), tables, None, TrieConfig::default(), rtdb_types::IidKey::for_tests())));
         let memory = MemoryBudget::new(64 << 20);
         let executor = Arc::new(SegmentCompactor::new(objects, state, memory.clone(), StorageVersion(6), StorageEpoch(0),
             MergeConfig { temporary_directory: temporary.path().into(), ..Default::default() }).unwrap());

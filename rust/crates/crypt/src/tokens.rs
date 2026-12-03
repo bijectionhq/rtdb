@@ -888,7 +888,7 @@ mod tests {
         let evidence = ClaimEvidence {
             scope: ClaimScope { basis: basis(9), branch: scope.branch.into(), layer: Layer::Merged },
             footprint: ClaimFootprint::from_regions([ClaimRegion::Row {
-                table: TableRef::new("public", "placements"), iid: EntityId::String("selected".into()).iid(),
+                table: TableRef::new("public", "placements"), iid: rtdb_types::IidKey::for_tests().table(&TableRef::new("public", "placements")).of(&EntityId::String("selected".into())),
             }]),
         };
         let claim = issuer.seal_original_family_claim(&evidence, &scope, [2; 32]).await.unwrap();

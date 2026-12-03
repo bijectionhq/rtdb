@@ -26,7 +26,10 @@ async fn health_listener_routes_real_requests_and_joins_idle_connections() {
     let mut options = NodeOptions::default();
     options.automatic_compaction = false;
     options.automatic_gc = false;
-    let services = NodeServices::local(Arc::new(Fixtures), Arc::new(Fixtures), Arc::new(Fixtures), Arc::new(Fixtures));
+    let services = NodeServices {
+        resources: Arc::new(rtdb_node::NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret))),
+        ..NodeServices::local(Arc::new(Fixtures), Arc::new(Fixtures), Arc::new(Fixtures), Arc::new(Fixtures))
+    };
     let (node, node_driver) = Node::open(options, services).await.unwrap();
     let node_task = tokio::spawn(node_driver.run());
     let config = HealthConfig { drain_timeout: Duration::from_millis(100), ..Default::default() };
@@ -60,7 +63,10 @@ async fn node_metrics_report_the_memory_cache_and_available_compaction_jobs() {
     let mut options = NodeOptions::default();
     options.automatic_compaction = false;
     options.automatic_gc = false;
-    let services = NodeServices::local(Arc::new(Fixtures), Arc::new(Fixtures), Arc::new(Fixtures), Arc::new(Fixtures));
+    let services = NodeServices {
+        resources: Arc::new(rtdb_node::NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret))),
+        ..NodeServices::local(Arc::new(Fixtures), Arc::new(Fixtures), Arc::new(Fixtures), Arc::new(Fixtures))
+    };
     let (node, node_driver) = Node::open(options, services).await.unwrap();
     let node_task = tokio::spawn(node_driver.run());
     let rows = node.metrics_provider().unwrap().metrics().unwrap();

@@ -1040,7 +1040,7 @@ mod capture_tests {
     fn other() -> TableRef { TableRef::new("public", "other") }
 
     fn put(live: &LiveIndex, table: &TableRef, id: i64, memory: &Arc<MemoryBudget>) -> LiveIndex {
-        let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: EntityId::Integer(id).iid(),
+        let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: rtdb_types::IidKey::for_tests().table(table).of(&EntityId::Integer(id)),
             system_from: Timestamp(id), valid_time: Interval::ALL,
             operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(id))])), recency: None };
         let batch = IndexBatch::copy_events(&[event], &StructFields::new(), memory).unwrap();
@@ -1072,15 +1072,15 @@ mod capture_tests {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let memory = MemoryBudget::new(1 << 24);
         let empty = HeadState::empty(Incarnation([3; 32]), FoldMeta::new([1; 16]), &store,
-            PageCache::new(MemoryBudget::new(1 << 20)), TrieConfig::default());
+            PageCache::new(MemoryBudget::new(1 << 20)), TrieConfig::default(), rtdb_types::IidKey::for_tests());
         let live = put(&put(&LiveIndex::new(None, TrieConfig::default()), &docs(), 1, &memory), &other(), 2, &memory).seal();
-        let flushed = HeadState::from_parts((*empty.catalog).clone(), Arc::clone(&empty.meta), live).unwrap()
+        let flushed = HeadState::from_parts((*empty.catalog).clone(), Arc::clone(&empty.meta), live, rtdb_types::IidKey::for_tests()).unwrap()
             .step(Pos(3), &flush(docs(), 2, 10)).unwrap()
             .step(Pos(4), &flush(other(), 2, 11)).unwrap();
         let delta = flushed.image().unwrap().write_delta(&empty.catalog, Pos(4)).unwrap();
         for (key, bytes) in delta.objects().unwrap() { store.put(&key, bytes).await.unwrap(); }
         HeadState::install(delta.root().unwrap(), &store, PageCache::new(MemoryBudget::new(1 << 20)),
-            LiveIndex::new(None, TrieConfig::default())).await.unwrap()
+            LiveIndex::new(None, TrieConfig::default()), rtdb_types::IidKey::for_tests()).await.unwrap()
     }
 
     #[tokio::test]

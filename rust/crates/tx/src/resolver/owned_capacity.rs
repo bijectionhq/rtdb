@@ -917,7 +917,8 @@ impl OpenTransaction<'_> {
                 .context
                 .memory
                 .reserve(64 + ids.len() * policy.rules.len() * 128)?;
-            let mut locators = BTreeSet::from([EntityId::String(RULE.into()).iid()]);
+            let capacity_iids = self.buffer.iids(&relation.capacity_table(&owner));
+            let mut locators = BTreeSet::from([capacity_iids.of(&EntityId::String(RULE.into()))]);
             let mut proof = self.hosted_replay.as_ref().map(|_| ConstraintMembers::default());
             for rule in &policy.rules {
                 let previous_cap = match declarations.iter().find(|declaration| declaration.matches(rule)) {
@@ -925,7 +926,7 @@ impl OpenTransaction<'_> {
                         let counts = self.scan_capacity_counts(&owner, &relation, rule, &next).await?;
                         let storage = relation.capacity_table(&owner);
                         for (id, (count, _charge)) in counts {
-                            if !locators.insert(id.iid()) {
+                            if !locators.insert(capacity_iids.of(&id)) {
                                 return Err(uncovered());
                             }
                             if let Some(proof) = proof.as_mut() {
@@ -971,9 +972,10 @@ impl OpenTransaction<'_> {
             policy.through_events = through;
             let table = relation.capacity_table(&owner);
             let id = EntityId::String(RULE.into());
+            let iid = self.buffer.iids(&table).of(&id);
             if !(declarations.is_empty() && policy.positioned_rules.as_ref().is_some_and(|rules| {
                 capacity_frontier_document(&self.context.memory, &id, rules, through)
-                    .is_ok_and(|document| self.try_stage_control_put(&table, id.iid(), Interval::ALL, document))
+                    .is_ok_and(|document| self.try_stage_control_put(&table, iid, Interval::ALL, document))
             })) {
                 self.buffer.put(table, policy.document(), Interval::ALL)?;
             }
@@ -1096,9 +1098,10 @@ impl OpenTransaction<'_> {
             }
         }
         let storage = relation.capacity_table(owner);
+        let storage_iids = self.buffer.iids(&storage);
         for (id, delta) in deltas {
             self.context.check_cancelled()?;
-            if !locators.insert(id.iid()) {
+            if !locators.insert(storage_iids.of(&id)) {
                 return Err(uncovered());
             }
             let count = match self

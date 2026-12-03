@@ -22,6 +22,14 @@ use crate::{
 #[derive(Clone)]
 pub struct DatabaseSnapshot { pub partitions: Vec<Snapshot>, pub storage: Arc<BufferPool> }
 
+impl DatabaseSnapshot {
+    /// The iids of `table` in this database, which every partition derives under the same lineage key.
+    pub fn iids(&self, table: &TableRef) -> Result<rtdb_types::TableIids> {
+        self.partitions.first().map(|snapshot| snapshot.iids(table))
+            .ok_or_else(|| Anomaly::fault("rtdb.query/no-partition", "A database snapshot has no partition to derive iids under"))
+    }
+}
+
 /// The custody the storage owner grants for reading this snapshot's captured catalog, reusing custody already attached
 /// to the snapshot. Only a hosted journal grants any; every other store keeps no reader state and returns `None`.
 async fn admit_snapshot(snapshot: &Snapshot, storage: &BufferPool, transaction_scoped: bool) -> Result<Option<Arc<dyn Send + Sync>>> {
@@ -421,6 +429,10 @@ impl CatalogSnapshot {
 }
 
 impl rtdb_expr::PgCatalogLookup for CatalogSnapshot {
+    fn entity_iid(&self, database: &str, table: &TableRef, id: &rtdb_types::EntityId) -> Result<rtdb_types::Iid> {
+        Ok(self.database(database)?.iids(table)?.of(id))
+    }
+
     fn relations(&self, allocation: &rtdb_expr::EvaluationScope, visit: &mut dyn FnMut(i32, &TableRef) -> Result<()>) -> Result<()> {
         for (name, database) in self.database_snapshots() {
             let mut bytes = crate::system_schema::allocation_bound(name)?;
@@ -1336,7 +1348,7 @@ async fn held_view_releases_live_snapshot_memory_while_retaining_delivery_custod
     let base = Snapshot::new(
         Arc::new(TrieCatalog::default()),
         Arc::new(TableCatalog::default()),
-        Arc::new(LiveIndex::new(None, Default::default())),
+        Arc::new(LiveIndex::new(None, Default::default())), rtdb_types::IidKey::for_tests(),
     );
     let mut buffer = TransactionBuffer::new(
         base,
@@ -1353,7 +1365,7 @@ async fn held_view_releases_live_snapshot_memory_while_retaining_delivery_custod
     let read_permit = Arc::new(());
     let delivery_owner = Arc::new(());
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
-    let snapshot = Snapshot::new(Arc::new(TrieCatalog::default()), Arc::new(TableCatalog::default()), live)
+    let snapshot = Snapshot::new(Arc::new(TrieCatalog::default()), Arc::new(TableCatalog::default()), live, rtdb_types::IidKey::for_tests())
         .with_catalog_read(Arc::clone(&catalog_permit) as Arc<dyn std::any::Any + Send + Sync>)
         .with_read_custody(Arc::clone(&read_permit) as Arc<dyn std::any::Any + Send + Sync>, deadline);
     assert!(memory.used_bytes() > 0);
@@ -1415,7 +1427,7 @@ mod accelerator_tests {
 
     #[test]
     fn a_partitions_accelerators_return_once_its_capped_files_are_gone_while_another_partition_is_still_capped() {
-        let empty = PartitionState::empty(rtdb_trie::TrieConfig::default()).unwrap().value().snapshot();
+        let empty = PartitionState::empty(rtdb_trie::TrieConfig::default(), rtdb_types::IidKey::for_tests()).unwrap().value().snapshot();
         let (first, second) = (empty.clone().with_trie_catalog(view(&[true, false])), empty.with_trie_catalog(view(&[true, true])));
         let before = context(vec![first.clone(), second.clone()]);
         assert_eq!(before.accelerators_for("xtdb", &first).unwrap().count(), 0, "a capped partition reads without its accelerators");

@@ -55,7 +55,7 @@ impl ReplayRank {
 
 pub(crate) fn verify(
     expected: Option<&ReplayRank>, tables: &BTreeMap<TableRef, TableWrite>,
-    key: TransactionKey, memory: &Arc<MemoryBudget>,
+    key: TransactionKey, memory: &Arc<MemoryBudget>, iid_key: &rtdb_types::IidKey,
 ) -> Result<()> {
     let max = expected.map_or(0, |rank| rank.count);
     let _scratch = memory.reserve(max * 160)?;
@@ -153,7 +153,7 @@ pub(crate) fn verify(
         }
         if <[u8; 32]>::from(hash.finalize()) != expected.digest { return Err(replay_invalid()); }
     }
-    verify_purge_floors(tables, key, erases, memory)
+    verify_purge_floors(tables, key, erases, memory, iid_key)
 }
 
 fn hash_put(
@@ -230,7 +230,7 @@ fn field_bytes(hash: &mut Sha256, bytes: &[u8]) {
 
 fn verify_purge_floors(
     tables: &BTreeMap<TableRef, TableWrite>, key: TransactionKey,
-    erases: BTreeMap<(&str, &str), BTreeSet<&[u8]>>, memory: &Arc<MemoryBudget>,
+    erases: BTreeMap<(&str, &str), BTreeSet<&[u8]>>, memory: &Arc<MemoryBudget>, iid_key: &rtdb_types::IidKey,
 ) -> Result<()> {
     let mut markers = BTreeSet::new();
     let mut coverage = BTreeSet::new();
@@ -242,6 +242,7 @@ fn verify_purge_floors(
         let (owner, _) = table.table.split_once('-').ok_or_else(replay_invalid)?;
         let relation = (owner, name);
         let expected = erases.get(&relation).ok_or_else(replay_invalid)?;
+        let data = iid_key.table(&rtdb_types::OwnedRelation::new(name)?.table(owner));
         for index in 0..batch.len() {
             let header = batch.header(index)?;
             if !header.written_in(key) || header.valid_time != Interval::ALL {
@@ -276,10 +277,7 @@ fn verify_purge_floors(
                     else { return Err(replay_invalid()); };
                 let Some(address) = handle.strip_prefix(&[4]).filter(|address| is_rank_row_address(address))
                     else { return Err(replay_invalid()); };
-                let mut digest = Sha256::new();
-                digest.update(b"b");
-                digest.update(address);
-                let mut expected_bucket: [u8; 16] = digest.finalize()[..16].try_into().map_err(|_| replay_invalid())?;
+                let mut expected_bucket = data.of_handle(4, address).0;
                 expected_bucket[0] |= 0x80;
                 if bucket != expected_bucket || *at <= 0 || *at > key.system_time.0
                     || *tx < 0 || *tx > key.tx_id.0
@@ -340,7 +338,7 @@ mod tests {
     #[test]
     fn resolved_rank_replay_matches_payload_key_and_original_position() -> Result<()> {
         let memory = MemoryBudget::new(1 << 23);
-        let partition = PartitionState::empty(Default::default())?;
+        let partition = PartitionState::empty(Default::default(), rtdb_types::IidKey::for_tests())?;
         let key = TransactionKey { tx_id: TxId(5), system_time: Timestamp(9) };
         let relation = OwnedRelation::new(format!("fact_{}_search", "a".repeat(64)))?;
         let table = relation.table("owner");
@@ -359,7 +357,7 @@ mod tests {
             source.begin_direct_archive_effect(table.clone(), position)?;
             source.append_to(&table, StoredEvent {
                 position: None, origin: None, commit_position: 0,
-                entity_key: Some(identity.handle_bytes().into()), iid: identity.iid(),
+                entity_key: Some(identity.handle_bytes().into()), iid: rtdb_types::IidKey::for_tests().table(&table).of(&identity),
                 system_from: key.system_time, valid_time: Interval::new(Timestamp(3), Timestamp::MAX)?,
                 operation: StoredOperation::Put(StructFields::from([
                     ("_id".into(), identity.as_value()),
@@ -369,8 +367,8 @@ mod tests {
             })?;
             source.finish_direct_archive_effect()?;
             let staged = source.stage()?;
-            assert_eq!(verify(Some(&original), staged.tables(), key, &memory).is_ok(), valid);
-            assert!(verify(None, staged.tables(), key, &memory).is_err());
+            assert_eq!(verify(Some(&original), staged.tables(), key, &memory, &rtdb_types::IidKey::for_tests()).is_ok(), valid);
+            assert!(verify(None, staged.tables(), key, &memory, &rtdb_types::IidKey::for_tests()).is_err());
         }
         Ok(())
     }
@@ -378,11 +376,12 @@ mod tests {
     #[test]
     fn resolved_rank_erase_requires_the_full_binary_purge_floor() -> Result<()> {
         let memory = MemoryBudget::new(1 << 23);
-        let partition = PartitionState::empty(Default::default())?;
+        let partition = PartitionState::empty(Default::default(), rtdb_types::IidKey::for_tests())?;
         let key = TransactionKey { tx_id: TxId(5), system_time: Timestamp(9) };
         let relation = OwnedRelation::new(format!("fact_{}_search", "a".repeat(64)))?;
-        let identity = EntityId::Binary([&[11][..], &[8; 16], &[9, b'x', 0, 255, 0, 1]].concat());
-        let mut bucket = identity.iid().0;
+        let address = [&[11][..], &[8; 16], &[9, b'x', 0, 255, 0, 1]].concat();
+        let identity = EntityId::Binary(address.clone());
+        let mut bucket = rtdb_types::IidKey::for_tests().table(&relation.table("owner")).of(&identity).0;
         bucket[0] |= 0x80;
         for (include_floor, coverage, correct_key, valid) in [
             (true, true, true, true), (true, true, false, false),
@@ -412,7 +411,7 @@ mod tests {
             let physical = relation.table("owner");
             let (owner, name) = physical.table.split_once('-').unwrap();
             let erases = BTreeMap::from([((owner, name), BTreeSet::from([handle.as_slice()]))]);
-            assert_eq!(verify_purge_floors(staged.tables(), key, erases, &memory).is_ok(), valid);
+            assert_eq!(verify_purge_floors(staged.tables(), key, erases, &memory, &rtdb_types::IidKey::for_tests()).is_ok(), valid);
         }
         Ok(())
     }

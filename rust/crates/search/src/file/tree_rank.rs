@@ -155,7 +155,7 @@ pub(crate) struct TreeRanked {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum TreeRankOrder { Score, Integer, Uuid }
+pub(crate) enum TreeRankOrder { Score, Integer }
 
 pub(crate) struct TreeCandidate {
     pub iid: Iid,
@@ -204,8 +204,7 @@ impl TreeRanked {
             checked_frequencies: BTreeSet::new(), checked_positions: BTreeSet::new(), sparse };
         if let Some(leading) = leading {
             let node = rank.terms[leading].as_ref().expect("leading term is present").node;
-            let (floors, _scratch) = rank.uuid_floors(std::iter::once(node.first), 1).await?;
-            rank.push_node(leading, node, floors.get(&node.first).copied())?;
+            rank.push_node(leading, node)?;
         }
         Ok(rank)
     }
@@ -217,7 +216,7 @@ impl TreeRanked {
         else { self.scorer.term_bound(index, frequency, length) }
     }
 
-    fn push_node(&mut self, leading: usize, node: RankNode, floor: Option<Iid>) -> Result<()> {
+    fn push_node(&mut self, leading: usize, node: RankNode) -> Result<()> {
         if document_range(node.last).0 >= self.documents {
             return Err(corrupt("Search window exceeds its document directory"));
         }
@@ -232,7 +231,7 @@ impl TreeRanked {
             node.peak.or(node.minimum)
         } else { node.minimum };
         Self::admit_frontier(&mut self.ready, &mut self.ready_charge, 1)?;
-        self.ready.push(Work { key: self.key(score, integer, floor), first: node.first, job: Job::Node(node) });
+        self.ready.push(Work { key: self.key(score, integer), first: node.first, job: Job::Node(node) });
         Ok(())
     }
 
@@ -241,8 +240,7 @@ impl TreeRanked {
         if node.height != 0 {
             let _children = self.leaves.admit(|memory| memory.reserve(4096))?;
             let children = rank_tree::children(self.file.reader(), node).await?;
-            let (floors, _scratch) = self.uuid_floors(children.iter().map(|child| child.first), children.len()).await?;
-            for child in children { self.push_node(leading, child, floors.get(&child.first).copied())?; }
+            for child in children { self.push_node(leading, child)?; }
             return Ok(());
         }
         let term = self.terms[leading].as_ref().expect("leading term is present");
@@ -273,7 +271,6 @@ impl TreeRanked {
             .filter(|entry| matching.iter().all(|&term| term == leading || windows[term].contains_key(&entry.window)));
         let count = matching_windows().count();
         if count == 0 { return Ok(()); }
-        let (floors, _scratch) = self.uuid_floors(matching_windows().map(|entry| entry.window), count).await?;
         Self::admit_frontier(&mut self.ready, &mut self.ready_charge, count)?;
         let bytes = 256usize.saturating_add(count.saturating_mul(self.terms.len()).saturating_mul(size_of::<Option<BlockRef>>()));
         let reservation = self.leaves.admit(|memory| memory.reserve(bytes))?;
@@ -296,17 +293,16 @@ impl TreeRanked {
                 if term == leading { Some(BlockRef { leaf: Arc::clone(&leading_leaf), block: lead.block }) }
                 else { windows.get(&window).map(WindowRef::block) }
             }).collect();
-            self.ready.push(Work { key: self.key(score, integer, floors.get(&window).copied()), first: window,
+            self.ready.push(Work { key: self.key(score, integer), first: window,
                 job: Job::Window(WindowWork { blocks, _reservation: Arc::clone(&reservation) }) });
         }
         Ok(())
     }
 
-    fn key(&self, score: f64, integer: Option<i64>, iid: Option<Iid>) -> RankKey {
+    fn key(&self, score: f64, integer: Option<i64>) -> RankKey {
         match self.order {
             TreeRankOrder::Score => RankKey::integer(score, None),
             TreeRankOrder::Integer => RankKey::integer(score, integer),
-            TreeRankOrder::Uuid => iid.map_or_else(|| RankKey::integer(score, None), |iid| RankKey::uuid(score, iid.0)),
         }
     }
 
@@ -318,27 +314,6 @@ impl TreeRanked {
         charge.grow_to(capacity.saturating_add(ready.capacity()).saturating_mul(size_of::<Work>()))?;
         ready.try_reserve_exact(capacity - ready.len()).map_err(super::fault)?;
         charge.shrink_to(ready.capacity().saturating_mul(size_of::<Work>()))
-    }
-
-    async fn uuid_floors(&self, windows: impl Iterator<Item = u32>, count: usize)
-        -> Result<(BTreeMap<u32, Iid>, Option<Arc<MemoryReservation>>)> {
-        if self.order != TreeRankOrder::Uuid { return Ok((BTreeMap::new(), None)); }
-        let scratch = self.leaves.memory.reserve(4096usize.saturating_add(count.saturating_mul(256)))?;
-        let documents = windows.map(|window| (window, document_range(window).0)).collect::<Vec<_>>();
-        let pages = self.pages(DOCUMENT, documents.iter().map(|&(_, doc)| document_page(doc)).collect()).await?;
-        // A published tree writes all documents in nondecreasing IID order, including across members.
-        // The first document of the first window bounds every posting that can enter the work item.
-        let floors = documents.into_iter().map(|(window, doc)| {
-            let expected = document_page(doc);
-            let batch = &pages[&expected];
-            let starts = table(batch, Table::Pages);
-            let start = starts.column(0).as_primitive::<UInt32Type>();
-            if doc >= self.documents || starts.len() != 1 || start.is_null(0) || start.value(0) as usize != expected {
-                return Err(corrupt("Search UUID floor has an invalid document page"));
-            }
-            Ok((window, Document::iid_at(&table(batch, Table::Runs), (doc - start.value(0)) as usize)?))
-        }).collect::<Result<_>>()?;
-        Ok((floors, Some(scratch)))
     }
 
     async fn pages(&self, kind: u8, pages: BTreeSet<usize>) -> Result<BTreeMap<usize, RecordBatch>> {
@@ -362,7 +337,7 @@ impl TreeRanked {
             return Ok(Vec::new());
         }
         let mut windows = BTreeMap::new();
-        let batch = if self.order == TreeRankOrder::Uuid { 1 } else if self.sparse { 16 } else { 4 };
+        let batch = if self.sparse { 16 } else { 4 };
         while windows.len() < batch && self.ready.peek().is_some_and(|work| matches!(work.job, Job::Window(_))) {
             let Some(Work { first, job: Job::Window(window), .. }) = self.ready.pop() else { unreachable!() };
             windows.insert(first, window);

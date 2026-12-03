@@ -163,7 +163,7 @@ external entity TableRef {
 }
 
 external entity IID {}   -- Stored 16-byte entity identifier.
-    -- Writers may derive the IID from the document's logical ID or supply it explicitly.
+    -- The resolver derives an entity's IID from its table and logical ID under the database's lineage key.
 
 external entity Document {}   -- the actual row data for puts
 
@@ -445,7 +445,7 @@ entity TableSnapshot {
     segment: MemorySegment?
 
     -- A native table snapshot can attest IID agreement when its inputs consist entirely of verified live segments.
-    -- The attestation covers every put in those segments and compares its stored IID to the IID derived from its document ID.
+    -- The attestation covers every put in those segments and compares its stored IID to the IID the database's lineage key derives from its document ID.
 }
 
 ------------------------------------------------------------

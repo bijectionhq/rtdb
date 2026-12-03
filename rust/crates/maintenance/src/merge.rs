@@ -1122,7 +1122,7 @@ mod tests {
         let directory = tempfile::tempdir().map_err(crate::invalid)?;
         let compactor = SegmentCompactor::new(
             Arc::new(rtdb_storage::MemoryStore::default()),
-            Arc::new(rtdb_index::PartitionState::empty(rtdb_trie::TrieConfig::default())?),
+            Arc::new(rtdb_index::PartitionState::empty(rtdb_trie::TrieConfig::default(), rtdb_types::IidKey::for_tests())?),
             Arc::clone(&memory),
             rtdb_format::keys::CURRENT_STORAGE_VERSION,
             StorageEpoch(0),
@@ -1181,7 +1181,7 @@ mod tests {
         let directory = tempfile::tempdir().map_err(crate::invalid)?;
         let compactor = SegmentCompactor::new(
             Arc::new(rtdb_storage::MemoryStore::default()),
-            Arc::new(rtdb_index::PartitionState::empty(rtdb_trie::TrieConfig::default())?),
+            Arc::new(rtdb_index::PartitionState::empty(rtdb_trie::TrieConfig::default(), rtdb_types::IidKey::for_tests())?),
             Arc::clone(&memory),
             rtdb_format::keys::CURRENT_STORAGE_VERSION,
             StorageEpoch(0),
@@ -1226,7 +1226,7 @@ mod tests {
         let directory = tempfile::tempdir().map_err(crate::invalid)?;
         let compactor = SegmentCompactor::new(
             Arc::new(rtdb_storage::MemoryStore::default()),
-            Arc::new(rtdb_index::PartitionState::empty(rtdb_trie::TrieConfig::default())?),
+            Arc::new(rtdb_index::PartitionState::empty(rtdb_trie::TrieConfig::default(), rtdb_types::IidKey::for_tests())?),
             Arc::clone(&memory),
             rtdb_format::keys::CURRENT_STORAGE_VERSION,
             StorageEpoch(0),
@@ -1817,7 +1817,7 @@ mod tests {
         for position in [0, 7] {
             let stored = StoredEvent {
                 position: None, origin: None, commit_position: position, entity_key: None,
-                iid: id.iid(), system_from: Timestamp(10), valid_time: Interval::ALL,
+                iid: rtdb_types::IidKey::for_tests().table(&TableRef::new("public", "docs")).of(&id), system_from: Timestamp(10), valid_time: Interval::ALL,
                 operation: StoredOperation::Put(record.clone()), recency: None,
             };
             let input = EventBatch::new(build_event_batch(&[stored], schema.put.as_deref().cloned(), None).unwrap()).unwrap();
@@ -2373,7 +2373,7 @@ mod tests {
         let redacted = StoredEvent { position: None,
             origin: Some(EventOrigin::at([1; 16], 2, Pos(1))),
             entity_key: Some(id.handle_bytes().into()),
-            iid: id.iid(),
+            iid: rtdb_types::IidKey::for_tests().table(&TableRef::new("public", "docs")).of(&id),
             commit_position: 2,
             system_from: Timestamp(100),
             valid_time: Interval::from_micros(10, 20).unwrap(),
@@ -2522,7 +2522,7 @@ mod tests {
                 ("v".into(), Value::I64(value)),
             ])
         };
-        let state = PartitionState::empty(rtdb_trie::TrieConfig::default()).unwrap();
+        let state = PartitionState::empty(rtdb_trie::TrieConfig::default(), rtdb_types::IidKey::for_tests()).unwrap();
         let budget = MemoryBudget::new(1 << 24);
         let key = TransactionKey {
             tx_id: TxId(0),

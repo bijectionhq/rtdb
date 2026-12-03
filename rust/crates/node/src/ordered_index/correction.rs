@@ -197,9 +197,10 @@ mod tests {
             tuple: keys.row(0),
         };
         let id = rtdb_types::EntityId::String("complete-identity".into());
+        let iid = rtdb_types::IidKey::for_tests().table(&rtdb_types::TableRef::new("public", "docs")).of(&id);
         let handle = id.handle_bytes();
         let address = AddressRef {
-            iid: id.iid(),
+            iid,
             key: &handle,
         }.owned();
         let entries = [Entry {
@@ -214,7 +215,7 @@ mod tests {
                 .any(|slice| slice == b"omitted-key")
         );
         let group_start = bytes.len() - GROUP_HEADER_BYTES - handle.len();
-        assert_eq!(&bytes[group_start..group_start + 16], id.iid().as_bytes());
+        assert_eq!(&bytes[group_start..group_start + 16], iid.as_bytes());
         assert_eq!(&bytes[group_start + 16..group_start + 20], &1u32.to_le_bytes());
         assert_eq!(
             &bytes[group_start + 20..group_start + GROUP_HEADER_BYTES],

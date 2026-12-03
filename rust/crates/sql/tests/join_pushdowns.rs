@@ -12,7 +12,7 @@ use tokio_util::sync::CancellationToken;
 fn id(number: u8) -> Value { let mut bytes = [0; 16]; bytes[15] = number; Value::Uuid(bytes) }
 fn context() -> Arc<QueryContext> {
     let memory = MemoryBudget::new(1 << 27);
-    let state = PartitionState::empty(Default::default()).unwrap();
+    let state = PartitionState::empty(Default::default(), rtdb_types::IidKey::for_tests()).unwrap();
     let mut tx = TransactionBuffer::new(state.value().snapshot(), TransactionKey { tx_id: TxId(0), system_time: Timestamp(1) }, memory).unwrap();
     for (table, column, values) in [("foo", "v", vec!["x", "y"]), ("bar", "w", vec!["x", "z", "y"])] {
         for (index, value) in values.iter().enumerate() {

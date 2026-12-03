@@ -55,9 +55,10 @@ fn erased_under_view_admission_allows_control_positions_without_batch_times() ->
 
 #[tokio::test]
 async fn erased_under_view_uses_admission_before_any_union_rows() -> Result<()> {
-    let state = PartitionState::empty(TrieConfig::default())?;
+    let state = PartitionState::empty(TrieConfig::default(), rtdb_types::IidKey::for_tests())?;
     let table = TableRef::new("public", "docs");
-    let keys = [EntityId::Integer(1).iid(), EntityId::Integer(2).iid()];
+    let iids = rtdb_types::IidKey::for_tests().table(&table);
+    let keys = [iids.of(&EntityId::Integer(1)), iids.of(&EntityId::Integer(2))];
     let memory = rtdb_columnar::MemoryBudget::new(1 << 20);
     let key = TransactionKey {
         tx_id: TxId(0),

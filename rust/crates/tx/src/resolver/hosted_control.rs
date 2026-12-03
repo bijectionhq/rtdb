@@ -812,7 +812,7 @@ impl OpenTransaction<'_> {
                 }
             }
             charges.push(self.context.memory.reserve(table.table.len() + 512)?);
-            if !locators.insert((table.clone(), control.id().iid())) {
+            if !locators.insert((table.clone(), self.buffer.iids(&table).of(control.id()))) {
                 return Err(Anomaly::incorrect(
                     "rtdb.hosted/control-repeat",
                     "A hosted control row must appear once per commit",

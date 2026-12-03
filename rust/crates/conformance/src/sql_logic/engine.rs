@@ -59,6 +59,7 @@ impl Log for ClockedLog {
 struct Resources(NativeResources);
 #[async_trait]
 impl ResourceFactory for Resources {
+    fn lineage_secrets(&self) -> rtdb_types::Result<Arc<dyn rtdb_types::LineageSecrets>> { self.0.lineage_secrets() }
     fn validate(&self, name: &str, configuration: &DatabaseConfig) -> Result<()> { self.0.validate(name, configuration) }
     async fn open_storage(&self, name: &str, configuration: &DatabaseConfig) -> Result<rtdb_node::DatabaseStorage> { self.0.open_storage(name, configuration).await }
     async fn open_logs(&self, name: &str, configuration: &DatabaseConfig, access: LogAccess, cancellation: CancellationToken, storage: &rtdb_node::DatabaseStorage) -> Result<rtdb_node::OpenedLogs> {
@@ -78,7 +79,7 @@ impl Running {
         options.automatic_compaction = false;
         options.replication.assertion_interval = Duration::from_millis(10);
         let observer = Arc::new(Observer::default());
-        let services = NodeServices { resources: Arc::new(Resources(NativeResources::default())),
+        let services = NodeServices { resources: Arc::new(Resources(NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret)))),
             ..NodeServices::local(Arc::new(Identity), observer.clone(), Arc::new(RuntimeCatalog), Arc::new(RuntimeCatalog)) };
         let (node, driver) = Node::open(options, services).await?;
         Ok(Self { node, owner: tokio::spawn(driver.run()), observer })

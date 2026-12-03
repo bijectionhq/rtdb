@@ -62,8 +62,7 @@ pub async fn read_hosted_control_point(
     let mut cursor = open_owned_table_point(
         context.clone(),
         table,
-        id.iid(),
-        Some(id),
+        id,
         Some(valid),
         Some(&columns),
         false,

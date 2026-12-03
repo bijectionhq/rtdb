@@ -612,7 +612,7 @@ async fn historical_world_identity_output_keeps_its_proved_lookahead_grant() -> 
     use rtdb_types::{Iid, Interval, TransactionKey, TxId, WorldShadow};
     use tokio_util::sync::CancellationToken;
 
-    let state = PartitionState::empty(TrieConfig::default())?;
+    let state = PartitionState::empty(TrieConfig::default(), rtdb_types::IidKey::for_tests())?;
     let memory = rtdb_columnar::MemoryBudget::new(1 << 26);
     let relation = OwnedRelation::new("overlay-page")?.in_world(Iid([7; 16]))?;
     let table = relation.table("alice");
@@ -627,15 +627,16 @@ async fn historical_world_identity_output_keeps_its_proved_lookahead_grant() -> 
             operation: StoredOperation::Put(WorldShadow::Deleted.record(id)?), recency: None,
         })
     };
+    let iids = state.value().snapshot().iids(&table);
     let mut write = TransactionBuffer::new(state.value().snapshot(), TransactionKey { tx_id: TxId(0), system_time: old }, Arc::clone(&memory))?;
-    write.append(table.clone(), event(&second, second.iid(), old, Interval::ALL)?)?;
-    write.append(table.clone(), event(&first, first.iid(), old, Interval::ALL)?)?;
+    write.append(table.clone(), event(&second, iids.of(&second), old, Interval::ALL)?)?;
+    write.append(table.clone(), event(&first, iids.of(&first), old, Interval::ALL)?)?;
     let broken = EntityId::Binary(vec![255]);
     write.append(table.clone(), event(&broken, Iid::MIN, old, Interval::from_micros(11, 12)?)?)?;
     state.apply(&write.stage()?)?;
     let mut write = TransactionBuffer::new(state.value().snapshot(), TransactionKey { tx_id: TxId(1), system_time: head }, Arc::clone(&memory))?;
     let added = EntityId::Binary(vec![0]);
-    write.append(table, event(&added, added.iid(), head, Interval::ALL)?)?;
+    write.append(table, event(&added, iids.of(&added), head, Interval::ALL)?)?;
     state.apply(&write.stage()?)?;
 
     let snapshot = state.value().snapshot().with_system_time_cap(Some(head))?;

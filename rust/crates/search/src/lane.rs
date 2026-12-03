@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 use std::collections::BTreeMap;
-use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
+use std::sync::Arc;
 
 use async_trait::async_trait;
 use parking_lot::Mutex;
@@ -335,10 +335,8 @@ impl SearchBuilder {
         let recorded_stats = tokio::task::spawn_blocking(move || -> Result<_> {
             let opened = inputs.into_iter().map(|input| open_search_input(input, &columns, &memory)).collect::<Result<Vec<_>>>()?;
             let file = std::io::BufWriter::new(std::fs::File::create(&output).map_err(fault)?);
-            let uuid_iids = (format >= crate::file::TREE_FORMAT_VERSION && !owned).then(|| Arc::new(AtomicBool::new(true)));
             let members = opened.into_iter().map(|(reader, opening)| {
                 let mut rows = PageRows::new(reader, opening, Arc::clone(&memory), token.clone(), analyzer, owned);
-                rows.uuid_iids.clone_from(&uuid_iids);
                 rows.seal = seal.clone();
                 if history { rows.mode = crate::file::BuildMode::History; }
                 rows
@@ -347,9 +345,8 @@ impl SearchBuilder {
             let (sections, _, tree) = write_group_as(&columns, members, &identity, Some(version), ceiling, file, Some(indexing), format, mode)?;
             match format {
                 crate::file::TREE_FORMAT_VERSION | crate::file::PACKED_FORMAT_VERSION | crate::file::LOGICAL_FORMAT_VERSION => {
-                    let canonical = uuid_iids.is_some_and(|proof| proof.load(Ordering::Relaxed));
                     let tree = tree.ok_or_else(|| fault("Search tree has no written root"))?;
-                    crate::file::encode_tree_stats(&sections, tree.encode(canonical).text)
+                    crate::file::encode_tree_stats(&sections, tree.encode().text)
                 }
                 crate::file::FORMAT_VERSION => {
                     let mut file = std::fs::File::open(output).map_err(fault)?;
@@ -414,15 +411,9 @@ fn search_row<'a>(event: EventRef<'a>, columns: &[String], analyzer: rtdb_text::
     Ok(IndexedRow { header, key, sql_id, values, revisions })
 }
 
-fn uuid_id_matches_iid(event: &EventRef<'_>) -> bool {
-    let header = event.header();
-    header.op != EventOp::Put
-        || matches!(event.put_identity(), Ok(Some(EntityIdRef::Uuid(id))) if id == header.iid.0)
-}
-
 pub(crate) fn integer_sql_id(event: &EventRef<'_>) -> Option<i64> {
     match event.put_identity().ok().flatten() {
-        Some(EntityIdRef::Integer(id)) if rtdb_types::EntityId::Integer(id).iid() == event.header().iid => Some(id),
+        Some(EntityIdRef::Integer(id)) => Some(id),
         _ => None,
     }
 }
@@ -448,7 +439,6 @@ pub(crate) struct ArrowSearchPage {
     analyzer: rtdb_text::Analyzer,
     _owned: OwnedBatch,
     with_identity: bool,
-    uuid_iids: Option<Arc<AtomicBool>>,
     seal: Option<(rtdb_index::Snapshot, Arc<rtdb_index::LiveTable>)>,
     mode: crate::file::BuildMode,
 }
@@ -458,11 +448,6 @@ impl SearchPage for ArrowSearchPage {
 
     fn row(&mut self, row: usize, columns: &[String]) -> Result<IndexedRow<'_>> {
         let event = self.events.borrow_event(row)?;
-        if let Some(proof) = &self.uuid_iids
-            && proof.load(Ordering::Relaxed) && !uuid_id_matches_iid(&event)
-        {
-            proof.store(false, Ordering::Relaxed);
-        }
         let origin = event.origin();
         let mut indexed = search_row(event, columns, self.analyzer, self.with_identity, self.seal.as_ref(), self.mode)?;
         if self.mode == crate::file::BuildMode::Postings && indexed.header.position.is_none() {
@@ -480,7 +465,6 @@ pub(crate) struct PageRows {
     page: usize,
     analyzer: rtdb_text::Analyzer,
     with_identity: bool,
-    uuid_iids: Option<Arc<AtomicBool>>,
     seal: Option<(rtdb_index::Snapshot, Arc<rtdb_index::LiveTable>)>,
     mode: crate::file::BuildMode,
 }
@@ -488,7 +472,7 @@ pub(crate) struct PageRows {
 impl PageRows {
     fn new(reader: ArrowFile, opening: Arc<MemoryReservation>, memory: Arc<MemoryBudget>,
            cancellation: CancellationToken, analyzer: rtdb_text::Analyzer, with_identity: bool) -> Self {
-        Self { reader, _opening: opening, memory, cancellation, page: 0, analyzer, with_identity, uuid_iids: None, seal: None, mode: crate::file::BuildMode::Combined }
+        Self { reader, _opening: opening, memory, cancellation, page: 0, analyzer, with_identity, seal: None, mode: crate::file::BuildMode::Combined }
     }
 }
 
@@ -504,7 +488,7 @@ impl Iterator for PageRows {
         self.page += 1;
         Some(read_page(&mut self.reader, page, &self.memory).and_then(|owned| {
             let events = EventBatch::new(owned.batch().clone())?;
-            Ok(ArrowSearchPage { events, analyzer: self.analyzer, _owned: owned, with_identity: self.with_identity, uuid_iids: self.uuid_iids.clone(), seal: self.seal.clone(), mode: self.mode })
+            Ok(ArrowSearchPage { events, analyzer: self.analyzer, _owned: owned, with_identity: self.with_identity, seal: self.seal.clone(), mode: self.mode })
         }))
     }
 }
@@ -542,21 +526,6 @@ mod tests {
     use super::*;
     use rtdb_format::data::{StoredEvent, StoredOperation, build_event_batch};
     use rtdb_types::{EntityId, Iid, Interval, LogicalType, RunEndWidth, ScalarType, StructFields, Timestamp, Value};
-
-    #[test]
-    fn a_uuid_column_does_not_certify_a_mismatched_physical_iid() {
-        let id = [1; 16];
-        let rows = [Iid(id), Iid([2; 16])].map(|iid| StoredEvent { position: None,
-            origin: None,
-            commit_position: 0,
-            iid, entity_key: None, system_from: Timestamp(10), valid_time: Interval::ALL, recency: None,
-            operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::Uuid(id))])),
-        });
-        let fields = StructFields::from([("_id".into(), LogicalType::Scalar(ScalarType::Uuid))]);
-        let batch = EventBatch::new(build_event_batch(&rows, Some(fields), None).unwrap()).unwrap();
-        assert!(uuid_id_matches_iid(&batch.borrow_event(0).unwrap()));
-        assert!(!uuid_id_matches_iid(&batch.borrow_event(1).unwrap()));
-    }
 
     #[test]
     fn arrow_search_rows_keep_token_presence_and_owned_identity() {

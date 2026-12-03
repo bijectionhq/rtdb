@@ -32,7 +32,7 @@ use rtdb_storage::{FrameRange, ObjectKey, PointProjection, ReadPriority, ScanPro
 use rtdb_temporal::{HistoryResolver, ResolvedRow};
 use rtdb_trie::{PageSummary, PruningOptions, TemporalSummary, select_pages_from_iter, select_pages_with_scratch};
 use rtdb_types::{ARCHIVE_TX_FROM, ARCHIVE_TX_TO, HOSTED_RECEIPT_TX_ID, OWNED_EVENT_POSITION_COLUMN,
-    Anomaly, AnomalyKind, EntityId, EventHeader, EventOp, EventPosition, Iid, Interval, Result, TemporalBounds, TimeUnit, Timestamp, Value};
+    Anomaly, AnomalyKind, EntityId, EventHeader, EventOp, EventPosition, Iid, Interval, Result, TableIids, TemporalBounds, TimeUnit, Timestamp, Value};
 
 use crate::columnar::{BatchCursor, BatchFilter, BoxBatchCursor, Column, ColumnBatch, admitted_predicate_selection};
 use crate::compiled::{Admission, Predicates};
@@ -1482,19 +1482,19 @@ const LOCATED_IID_FRACTION: usize = 8;
 /// The IIDs an `_id` predicate selects, as the reference's scan narrows to them: `_id = v`, or an OR of such, with every
 /// `v` a literal or parameter of an ID type. `None` where some `v` can't be proven to name known IIDs — `_id = 7.0` still
 /// matches the integer ID 7 — so the scan reads every IID; the predicate itself is applied either way.
-fn id_selection(scan: &Scan, parameters: rtdb_expr::Parameters<'_>) -> Option<std::collections::BTreeSet<Iid>> {
+pub(crate) fn id_selection(scan: &Scan, parameters: rtdb_expr::Parameters<'_>, table_iids: &TableIids) -> Option<std::collections::BTreeSet<Iid>> {
     let id = scan.columns.iter().find(|field| field.name == "_id")?.id;
-    let eid = |expr: &Expr| -> Option<(Iid, Option<Iid>)> {
-        if let Some(uuid) = uuid_constant(expr, parameters) { return Some((Iid(uuid), None)); }
+    let eid = |expr: &Expr| -> Option<EntityId> {
+        if let Some(uuid) = uuid_constant(expr, parameters) { return Some(EntityId::Uuid(uuid)); }
         let value = match expr {
             Expr::Literal(value) => value,
             Expr::Parameter { index, .. } => {
-                if let Some(cell) = parameters.arrow_cell(*index) { return arrow_parameter_iids(cell); }
+                if let Some(cell) = parameters.arrow_cell(*index) { return arrow_parameter_id(cell); }
                 parameters.known(*index)?
             }
             _ => return None,
         };
-        value_iids(value)
+        value.entity_id().ok()
     };
     let equality = |expr: &Expr| {
         let Expr::Binary { op: rtdb_plan::BinaryOp::Eq, left, right } = expr else { return None };
@@ -1516,55 +1516,43 @@ fn id_selection(scan: &Scan, parameters: rtdb_expr::Parameters<'_>) -> Option<st
                 && let [Expr::Column { id: column, .. }, Expr::Parameter { index, .. }] = args.as_slice()
                 && *column == id
             {
-                collect_array_iids(parameters, *index, &mut iids)?;
+                collect_array_iids(parameters, *index, table_iids, &mut iids)?;
                 continue;
             }
-            let (iid, reference) = equality(clause)?;
-            iids.insert(iid);
-            iids.extend(reference);
+            iids.insert(table_iids.of(&equality(clause)?));
         }
         Some(iids)
     })
+}
+
+/// The IIDs the scan's `_id` predicate selects, under the key of the database the catalog captured for it.
+pub(crate) fn catalog_id_selection(scan: &Scan, context: &QueryContext, parameters: rtdb_expr::Parameters<'_>) -> Option<std::collections::BTreeSet<Iid>> {
+    let table_iids = context.catalog.database(&scan.table.name.database).ok()?.iids(&scan.table.name.table).ok()?;
+    id_selection(scan, parameters, &table_iids)
 }
 
 pub(crate) fn claim_regions(scan: &Scan, context: &QueryContext, parameters: rtdb_expr::Parameters<'_>) -> Vec<rtdb_types::rtdb_v1::ClaimRegion> {
     use rtdb_types::rtdb_v1::{ClaimRegion, MAX_REGIONS_PER_TABLE};
 
     let table = &scan.table.name.table;
-    if let Some(iids) = scan.iids.clone().or_else(|| id_selection(scan, parameters)) {
+    if let Some(iids) = scan.iids.clone().or_else(|| catalog_id_selection(scan, context, parameters)) {
         if iids.is_empty() || iids.len() > MAX_REGIONS_PER_TABLE {
             return vec![ClaimRegion::Table(table.clone())];
         }
         return iids.into_iter().map(|iid| ClaimRegion::Row { table: table.clone(), iid }).collect();
     }
-    if context.catalog.database(&scan.table.name.database).is_ok_and(|database| stores_uuid_ids(table, &database.partitions))
-        && let Ok(Some((lower, upper))) = id_interval(scan, parameters)
-    {
-        return vec![ClaimRegion::IidRange { table: table.clone(), lower, upper }];
-    }
     vec![ClaimRegion::Table(table.clone())]
 }
 
-fn value_iids(value: &Value) -> Option<(Iid, Option<Iid>)> {
-    match value {
-        Value::Keyword(value) => Some(keyword_iids(value.as_str())),
-        _ => value.entity_id().ok().map(|entity| (entity.iid(), None)),
-    }
-}
-
-fn collect_array_iids(parameters: rtdb_expr::Parameters<'_>, index: usize, iids: &mut BTreeSet<Iid>) -> Option<()> {
+fn collect_array_iids(parameters: rtdb_expr::Parameters<'_>, index: usize, table_iids: &TableIids, iids: &mut BTreeSet<Iid>) -> Option<()> {
     const LIMIT: usize = 4096;
-    let mut insert = |(iid, alternate)| {
-        iids.insert(iid);
-        iids.extend(alternate);
-    };
     if let Some(array) = parameters.arrow_cell(index) {
         if array.is_null().ok()? { return Some(()); }
         let cells = array.list()?;
         if cells.len() > LIMIT { return None; }
         for cell in cells {
             let cell = cell.physical().ok()?;
-            if !cell.is_null().ok()? { insert(arrow_parameter_iids(cell)?); }
+            if !cell.is_null().ok()? { iids.insert(table_iids.of(&arrow_parameter_id(cell)?)); }
         }
     } else {
         let parameter = parameters.known(index)?;
@@ -1573,7 +1561,7 @@ fn collect_array_iids(parameters: rtdb_expr::Parameters<'_>, index: usize, iids:
         let values = parameter.list_view()?;
         if values.len() > LIMIT { return None; }
         for value in values.iter() {
-            if !matches!(value.as_ref(), Value::Null | Value::Undefined) { insert(value_iids(&value)?); }
+            if !matches!(value.as_ref(), Value::Null | Value::Undefined) { iids.insert(table_iids.of(&value.entity_id().ok()?)); }
         }
     }
     Some(())
@@ -1581,13 +1569,6 @@ fn collect_array_iids(parameters: rtdb_expr::Parameters<'_>, index: usize, iids:
 /// The order of a scan's rows by IID.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum IidOrder { Ascending, Descending }
-
-/// Whether every `_id` the snapshots hold for the table is a UUID, each then being its own IID. A plan records the type
-/// it was prepared against, and a row of another ID type may have been written since.
-pub(crate) fn stores_uuid_ids(table: &rtdb_types::TableRef, snapshots: &[Snapshot]) -> bool {
-    let uuid = rtdb_types::LogicalType::Scalar(rtdb_types::ScalarType::Uuid);
-    snapshots.iter().all(|snapshot| snapshot.column_types_for(table, ["_id".to_owned()]).get("_id").is_some_and(|ty| *ty == uuid || *ty == rtdb_types::LogicalType::Nothing))
-}
 
 /// The UUID a literal or parameter is, or that the cast of a string one to UUID gives, which is how `UUID '...'` is bound.
 fn uuid_constant(expr: &Expr, parameters: rtdb_expr::Parameters<'_>) -> Option<[u8; 16]> {
@@ -1605,7 +1586,10 @@ fn uuid_constant(expr: &Expr, parameters: rtdb_expr::Parameters<'_>) -> Option<[
         let extension = cell.field.metadata().get(rtdb_columnar::EXTENSION_NAME_KEY).map(String::as_str);
         return match (cell.field.data_type(), extension, cast) {
             (DataType::FixedSizeBinary(16), Some("uuid"), _) => cell.array.as_fixed_size_binary().value(cell.row).try_into().ok(),
-            (DataType::Utf8, None, true) => EntityId::uuid(cell.array.as_string::<i32>().value(cell.row)).ok().map(|id| id.iid().0),
+            (DataType::Utf8, None, true) => match EntityId::uuid(cell.array.as_string::<i32>().value(cell.row)).ok()? {
+                EntityId::Uuid(bytes) => Some(bytes),
+                _ => None,
+            },
             _ => None,
         };
     }
@@ -1619,11 +1603,6 @@ fn uuid_constant(expr: &Expr, parameters: rtdb_expr::Parameters<'_>) -> Option<[
     match value { Value::Uuid(bytes) => Some(*bytes), _ => None }
 }
 
-fn keyword_iids(name: &str) -> (Iid, Option<Iid>) {
-    let [native, reference] = EntityId::keyword_lookup_iids(name);
-    (native, Some(reference))
-}
-
 fn identity_parameter_cell(cell: rtdb_expr::ArrowParameterCell<'_>) -> Option<rtdb_expr::ArrowParameterCell<'_>> {
     if let DataType::RunEndEncoded(_, child) = cell.field.data_type()
         && child.data_type() == &DataType::Utf8
@@ -1634,72 +1613,15 @@ fn identity_parameter_cell(cell: rtdb_expr::ArrowParameterCell<'_>) -> Option<rt
     Some(cell)
 }
 
-fn arrow_parameter_iids(cell: rtdb_expr::ArrowParameterCell<'_>) -> Option<(Iid, Option<Iid>)> {
+fn arrow_parameter_id(cell: rtdb_expr::ArrowParameterCell<'_>) -> Option<EntityId> {
     let cell = identity_parameter_cell(cell)?;
     if cell.array.is_null(cell.row) { return None; }
     let extension = cell.field.metadata().get(rtdb_columnar::EXTENSION_NAME_KEY).map(String::as_str);
     match (cell.field.data_type(), extension) {
-        (DataType::FixedSizeBinary(16), Some("uuid")) =>
-            Some((Iid(cell.array.as_fixed_size_binary().value(cell.row).try_into().ok()?), None)),
-        (DataType::Utf8, None) => Some((EntityId::string_iid(cell.array.as_string::<i32>().value(cell.row)), None)),
-        (DataType::Utf8, Some("xt/clj-keyword")) => Some(keyword_iids(cell.array.as_string::<i32>().value(cell.row))),
-        _ => cell.signed_integer().map(|value| (EntityId::Integer(value).iid(), None)),
-    }
-}
-/// The inclusive IID interval that `_id` range predicates select: the conjuncts comparing `_id` with a UUID literal or
-/// parameter by `<`, `<=`, `>`, `>=` or BETWEEN, where every `_id` of the table is a UUID. A UUID is its own IID and
-/// UUIDs order as their bytes do, so those conjuncts hold exactly for the rows whose IID lies in the interval. An ID
-/// of any other type is hashed into its IID, so a table holding one is not narrowed. `Err` where no IID satisfies
-/// the conjuncts. The predicates are applied to the rows read either way.
-fn id_interval(scan: &Scan, parameters: rtdb_expr::Parameters<'_>) -> std::result::Result<Option<(Iid, Iid)>, Unsatisfiable> {
-    use rtdb_plan::BinaryOp as Op;
-    let Some(field) = scan.columns.iter().find(|field| field.name == "_id") else { return Ok(None) };
-    if field.data_type != rtdb_types::LogicalType::Scalar(rtdb_types::ScalarType::Uuid) { return Ok(None); }
-    let is_id = |expr: &Expr| matches!(expr, Expr::Column { id, .. } if *id == field.id);
-    let uuid = |expr: &Expr| uuid_constant(expr, parameters).map(u128::from_be_bytes);
-    fn conjuncts<'e>(expr: &'e Expr, out: &mut Vec<&'e Expr>) {
-        match expr { Expr::Binary { op: rtdb_plan::BinaryOp::And, left, right } => { conjuncts(left, out); conjuncts(right, out); } other => out.push(other) }
-    }
-    let mut clauses = Vec::new();
-    for predicate in &scan.predicates { conjuncts(predicate, &mut clauses); }
-    let (mut lower, mut upper) = (u128::MIN, u128::MAX);
-    for clause in clauses {
-        match clause {
-            Expr::Binary { op, left, right } => {
-                let (op, bound) = if is_id(left) { (*op, uuid(right)) } else if is_id(right) {
-                    (match op { Op::Lt => Op::Gt, Op::LtEq => Op::GtEq, Op::Gt => Op::Lt, Op::GtEq => Op::LtEq, other => *other }, uuid(left))
-                } else { continue };
-                let Some(bound) = bound else { continue };
-                match op {
-                    Op::GtEq => lower = lower.max(bound),
-                    Op::Gt => lower = lower.max(bound.checked_add(1).ok_or(Unsatisfiable)?),
-                    Op::LtEq => upper = upper.min(bound),
-                    Op::Lt => upper = upper.min(bound.checked_sub(1).ok_or(Unsatisfiable)?),
-                    _ => {}
-                }
-            }
-            Expr::Between { operand, low, high, symmetric: false } if is_id(operand) => {
-                if let Some(low) = uuid(low) { lower = lower.max(low); }
-                if let Some(high) = uuid(high) { upper = upper.min(high); }
-            }
-            _ => {}
-        }
-    }
-    if lower > upper { return Err(Unsatisfiable); }
-    Ok((lower != u128::MIN || upper != u128::MAX).then(|| (Iid(lower.to_be_bytes()), Iid(upper.to_be_bytes()))))
-}
-/// No IID satisfies a scan's `_id` range predicates.
-#[derive(Debug, PartialEq, Eq)]
-struct Unsatisfiable;
-
-/// The IIDs in both inclusive ranges, where each `None` is every IID; `Err` where they share none.
-fn intersect(left: Option<(Iid, Iid)>, right: Option<(Iid, Iid)>) -> std::result::Result<Option<(Iid, Iid)>, Unsatisfiable> {
-    match (left, right) {
-        (Some((first, last)), Some((lower, upper))) => {
-            let range = (first.max(lower), last.min(upper));
-            if range.0 > range.1 { Err(Unsatisfiable) } else { Ok(Some(range)) }
-        }
-        (range, None) | (None, range) => Ok(range),
+        (DataType::FixedSizeBinary(16), Some("uuid")) => Some(EntityId::Uuid(cell.array.as_fixed_size_binary().value(cell.row).try_into().ok()?)),
+        (DataType::Utf8, None) => Some(EntityId::String(cell.array.as_string::<i32>().value(cell.row).to_owned())),
+        (DataType::Utf8, Some("xt/clj-keyword")) => Some(EntityId::Keyword(rtdb_types::Keyword::from_name(cell.array.as_string::<i32>().value(cell.row)))),
+        _ => cell.signed_integer().map(EntityId::Integer),
     }
 }
 /// One source of a scan's rows: a partition this node reads, or a fragment of one that another node may read for it.
@@ -1826,13 +1748,9 @@ impl ScanCursor {
         }
         let fixed_iids = scan.iids.is_some() || restricted_iids.is_some();
         let accelerate = accelerate && !execution.context.catalog.uses_owned_event_cut();
-        if !fixed_iids { scan.iids = id_selection(&scan, execution.parameters.evaluator()); }
-        let interval = if !stores_uuid_ids(&scan.table.name.table, database_partitions) { None } else {
-            match id_interval(&scan, execution.parameters.evaluator()) {
-                Ok(interval) => interval,
-                Err(Unsatisfiable) => { scan.iids = Some(Default::default()); None }
-            }
-        };
+        if !fixed_iids && let Some(snapshot) = database_partitions.first() {
+            scan.iids = id_selection(&scan, execution.parameters.evaluator(), &snapshot.iids(&scan.table.name.table));
+        }
         let bytes = scan.table.name.database.len().checked_add(scan.table.name.table.schema.len()).and_then(|bytes| bytes.checked_add(scan.table.name.table.table.len())).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(|| invalid("scan-size", "Scan labels exceed allocation range"))?;
         let reservation = execution.context.memory.reserve(bytes)?;
         let canonical_entity_iids = scan.iids.is_none() && restricted_iids.is_none()
@@ -1921,7 +1839,6 @@ impl ScanCursor {
                 let bounds = bounds(scan, snapshot, execution).await?;
                 let accelerators = execution.context.accelerators_for(name, snapshot)?;
                 let mut ranking = ranking.clone();
-                // An unsatisfiable SQL interval leaves an explicit empty scan.
                 let mut candidate_iids = restricted_iids.filter(|_| scan.iids.is_none()).cloned();
                 let mut verified = None;
                 if let Some(winners) = winners {
@@ -1940,7 +1857,7 @@ impl ScanCursor {
                         Err(error) => return Err(error),
                     }
                 }
-                if accelerate && order.is_none() && interval.is_none() && pushdowns.is_none()
+                if accelerate && order.is_none() && pushdowns.is_none()
                     && scan.top_k.is_none() && scan.ordered_top_k.is_none() && scan.matches.is_empty()
                     && bounds.valid_time.is_point() && bounds.system_time.is_point()
                     && let Some(iids) = scan.iids.as_ref().filter(|iids| (1..=128).contains(&iids.len())) {
@@ -2051,14 +1968,12 @@ impl ScanCursor {
                 };
                 match split {
                     Some((depth, basis)) => for prefix in depth.prefixes() {
-                        // A prefix holding none of the interval's IIDs has no rows to read.
-                        let Ok(confined) = intersect(Some(prefix.range()), interval) else { continue };
-                        let fallback = partition(confined, Vec::new());
+                        let fallback = partition(Some(prefix.range()), Vec::new());
                         let residence = execution.context.catalog.fragment_residence.clone();
                         let request = Arc::new(ScanFragment::of(scan, prefix, basis, residence, bounds, &execution.context.timezone));
                         parts.push_back(Part::Fragment(Fragment { request, fallback, state: FragmentState::Pending }));
                     },
-                    None => parts.push_back(Part::Local(partition(interval, matches))),
+                    None => parts.push_back(Part::Local(partition(None, matches))),
                 }
                 Ok::<_, Anomaly>((parts, verified_counts))
             }.await?;
@@ -2076,13 +1991,8 @@ impl ScanCursor {
 
 impl PartitionScan {
     #[allow(clippy::too_many_arguments)]
-    fn new(snapshot: Snapshot, storage: Arc<BufferPool>, mut scan: Scan, execution: Execution, bounds: TemporalBounds, pushdowns: Option<Arc<crate::pushdown::Pushdowns>>, canonical_entity_iids: bool, fragment: Option<(Iid, Iid)>) -> Self {
+    fn new(snapshot: Snapshot, storage: Arc<BufferPool>, scan: Scan, execution: Execution, bounds: TemporalBounds, pushdowns: Option<Arc<crate::pushdown::Pushdowns>>, canonical_entity_iids: bool, confined: Option<(Iid, Iid)>) -> Self {
         let slots = vec![None; scan.columns.len()];
-        let interval = if stores_uuid_ids(&scan.table.name.table, std::slice::from_ref(&snapshot)) { id_interval(&scan, execution.parameters.evaluator()) } else { Ok(None) };
-        let confined = interval.and_then(|interval| intersect(fragment, interval)).unwrap_or_else(|Unsatisfiable| {
-            scan.iids = Some(Default::default());
-            fragment
-        });
         let observe_join_iids = pushdowns.is_some() && crate::trace::operator_evidence_enabled(&execution.context);
         Self { snapshot, storage, scan, execution, bounds, matches: Vec::new(), ranking: None, candidate_iids: None, slots, metadata_time: None, initialized: false, files: FileDescriptors::default(), pages: PageDescriptors::default(), tasks: None, read_ahead: None, loaded: BTreeMap::new(),
             output: VecDeque::new(), output_reservation: None, filter: None, evidence: None, counts: ScanCounts::default(), pushdowns, canonical_entity_iids,
@@ -2228,73 +2138,13 @@ async fn ordered(scan: &Scan, execution: &Execution, window: std::ops::Range<usi
     Ok(None)
 }
 
-/// The scan's rows in the order its `ORDER BY _id` asks for, where every `_id` of the table is a UUID: a UUID is its
-/// own IID, so the rows are read in IID order and whoever takes them stops the read by taking no more. The scan's
-/// predicates and the residual predicates annotated on it are applied here, as an ordered index applies them, and
-/// the rows from `offset` up to `limit` leave as the columns at `positions`.
-async fn iid_ordered_input(scan: &Scan, execution: &Execution, limit: usize, offset: usize, positions: &[usize]) -> Result<Option<crate::columnar::BoxBatchCursor>> {
-    let Some(top) = &scan.ordered_top_k else { return Ok(None) };
-    let ([key], false, true) = (top.order.as_slice(), top.distinct, scan.matches.is_empty()) else { return Ok(None) };
-    let Some(id) = scan.columns.iter().find(|field| field.name == "_id") else { return Ok(None) };
-    if id.data_type != rtdb_types::LogicalType::Scalar(rtdb_types::ScalarType::Uuid) || !matches!(&key.expr, Expr::Column { id: column, .. } if *column == id.id) { return Ok(None); }
-    let table = &scan.table.name.table;
-    if crate::inspection::is_inspection(table) || crate::system_schema::definition(table).is_some() { return Ok(None); }
-    let database = execution.context.catalog.database(&scan.table.name.database)?;
-    // Partitions are read one after another, which orders nothing across them.
-    if database.partitions.len() != 1 || !stores_uuid_ids(table, &database.partitions) { return Ok(None); }
-    let order = if key.descending { IidOrder::Descending } else { IidOrder::Ascending };
-    let schema = Arc::new(Schema::new(scan.columns.clone())?);
-    let conjuncts = scan.predicates.iter().chain(&top.residuals).cloned().collect::<Vec<_>>();
-    let predicates = Predicates::conjunction(schema, &conjuncts);
-    let mut unordered = scan.clone();
-    unordered.ordered_top_k = None;
-    unordered.top_k = None;
-    let rows: crate::columnar::BoxBatchCursor = Box::new(ScanCursor::over(unordered, execution.clone(), None, &database.partitions, &database.storage, true, Some(order)).await?);
-    let rows = match predicates {
-        Some(predicates) => Box::new(crate::columnar::BatchFilter::admitted(rows, &predicates, execution.clone())) as crate::columnar::BoxBatchCursor,
-        None => rows,
-    };
-    let window = Box::new(OrderedWindow { input: Some(rows), counts: None, skip: offset, remaining: limit.saturating_sub(offset), memory: Arc::clone(&execution.context.memory) });
-    let all = positions.len() == scan.columns.len() && positions.iter().enumerate().all(|(index, position)| index == *position);
-    Ok(Some(if all { window } else {
-        Box::new(crate::columnar::BatchProject::new(window, positions.to_vec(), Arc::clone(&execution.context.memory)))
-    }))
-}
-
-/// The rows of an ordered input after the first `skip`, up to `remaining` of them; the input is dropped, and so read no further, once they have left.
-struct OrderedWindow { input: Option<crate::columnar::BoxBatchCursor>, counts: Option<ScanCounts>, skip: usize, remaining: usize, memory: Arc<MemoryBudget> }
-
-#[async_trait]
-impl crate::columnar::BatchCursor for OrderedWindow {
-    async fn next_batch(&mut self) -> Result<Option<crate::columnar::ColumnBatch>> {
-        loop {
-            if self.remaining == 0 { self.close(); }
-            let Some(input) = &mut self.input else { return Ok(None) };
-            let Some(batch) = input.next_batch().await? else { self.close(); return Ok(None) };
-            if self.skip >= batch.len { self.skip -= batch.len; continue; }
-            let first = std::mem::take(&mut self.skip);
-            let taken = (batch.len - first).min(self.remaining);
-            self.remaining -= taken;
-            if first == 0 && taken == batch.len { return Ok(Some(batch)); }
-            let mask: Vec<bool> = (0..batch.len).map(|row| row >= first && row < first + taken).collect();
-            return batch.select(&mask, &self.memory).map(Some);
-        }
-    }
-    fn trace_attributes(&self, span: &mut dyn rtdb_plan::TraceSpan) { if let Some(input) = &self.input { input.trace_attributes(span); } }
-    fn scan_counts(&self) -> Option<ScanCounts> { self.input.as_ref().map_or(self.counts, |input| input.scan_counts()) }
-}
-impl OrderedWindow {
-    /// Drops the input, keeping what it counted.
-    fn close(&mut self) { if let Some(input) = self.input.take() { self.counts = input.scan_counts(); } }
-}
-
 pub(crate) async fn ordered_input(scan: &Scan, execution: &Execution, limit: usize, offset: usize, positions: &[usize]) -> Result<Option<crate::columnar::BoxBatchCursor>> {
     if !execution.context.catalog.permits_table(&scan.table.name) {
         return Err(Anomaly::incorrect("rtdb.owned/scan-scope", "The relation is outside the admitted scan scope"));
     }
     if projects_archive_history(scan) || execution.context.label_filter(&scan.table.name).is_some()
         || execution.context.cell_opener(&scan.table.name).is_some() { return Ok(None); }
-    let Some(output) = ordered(scan, execution, offset..limit, positions).await? else { return iid_ordered_input(scan, execution, limit, offset, positions).await; };
+    let Some(output) = ordered(scan, execution, offset..limit, positions).await? else { return Ok(None); };
     Ok(Some(match output {
         crate::OrderedScan::Covered(batches) => {
             Box::new(CoveredBatches { batches, context: Arc::clone(&execution.context) })
@@ -4377,6 +4227,8 @@ mod tests {
     use rtdb_types::StructFields;
     use super::*;
     use std::ops::Range;
+
+    fn test_iid(table: &TableRef, id: &EntityId) -> Iid { rtdb_types::IidKey::for_tests().table(table).of(id) }
     use crate::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions, context::OuterRows, parameters::BoundParameters};
     use rtdb_format::{data::{StoredEvent, StoredOperation, build_event_batch},
         ipc::write_file, keys::TrieKey, metadata::MetadataBuilder};
@@ -4392,7 +4244,7 @@ mod tests {
         use crate::{CandidateIids, OwnedSpatialProjection, open_owned_spatial_refinement};
         use rtdb_types::OwnedRelation;
 
-        let state = PartitionState::empty(TrieConfig::default())?;
+        let state = PartitionState::empty(TrieConfig::default(), rtdb_types::IidKey::for_tests())?;
         let memory = MemoryBudget::new(1 << 24);
         let relation = OwnedRelation::new("places")?;
         let key = TransactionKey { tx_id: TxId(0), system_time: Timestamp(100) };
@@ -4408,7 +4260,7 @@ mod tests {
         ] {
             write.append(relation.table(owner), StoredEvent {
                 position: None, origin: None, commit_position: 0, recency: None,
-                entity_key: Some(id.handle_bytes().into()), iid: id.iid(),
+                entity_key: Some(id.handle_bytes().into()), iid: test_iid(&relation.table(owner), id),
                 system_from: key.system_time, valid_time,
                 operation: StoredOperation::Put(StructFields::from([
                     ("_id".into(), id.as_value()), ("location".into(), Value::Binary(vec![location])),
@@ -4437,7 +4289,7 @@ mod tests {
 
         for count in [1, 4096u128] {
             let sorted = (0..(count - 1)).map(|index| Iid(index.to_be_bytes()))
-                .chain([selected.iid()]).collect::<Vec<_>>();
+                .chain([test_iid(&relation.table("alice"), &selected)]).collect::<Vec<_>>();
             let iids = CandidateIids::from_sorted(&sorted, &memory)?;
             let mut scan = open(iids, projection).await?.unwrap();
             assert_eq!(scan.cursor.runtime_schema(), &empty_schema);
@@ -4445,7 +4297,7 @@ mod tests {
             let batch = page.batch();
             assert_eq!(batch.num_rows(), 1);
             let physical_iids = IidView::new(batch.column_by_name("_iid").unwrap().as_ref())?;
-            assert_eq!(physical_iids.get(0)?, selected.iid());
+            assert_eq!(physical_iids.get(0)?, test_iid(&relation.table("alice"), &selected));
             let (index, field) = batch.schema_ref().column_with_name("location").unwrap();
             assert_eq!(rtdb_columnar::binary_cell(field, batch.column(index).as_ref(), 0)?, Some(&[1][..]));
             assert!(scan.cursor.next_batch().await?.is_none());
@@ -4563,102 +4415,55 @@ mod tests {
     fn an_id_equality_or_disjunction_narrows_the_scan_only_when_every_value_names_known_iids() {
         let id = Field { id: ColumnId(0), name: "_id".into(), qualifier: None, qualified_only: false, unnamed: false, data_type: LogicalType::Scalar(ScalarType::I64) };
         let table = rtdb_plan::TableBinding { name: QualifiedTable { database: "xtdb".into(), table: TableRef::new("public", "docs") }, oid: None, columns: Default::default() };
+        let iids = rtdb_types::IidKey::for_tests().table(&table.name.table);
         let scan = |predicate: Expr| Scan { table: table.clone(), columns: vec![id.clone()], valid_time: TemporalFilter::Default, system_time: TemporalFilter::Default,
             clamp_valid_time: false, iids: None, predicates: vec![predicate], top_k: None, ordered_top_k: None, nullness: Default::default(), matches: Vec::new() };
         let equals = |value: Expr| Expr::binary(rtdb_plan::BinaryOp::Eq, id.expression(), value);
         let parameter = Expr::Parameter { index: 0, data_type: LogicalType::Scalar(ScalarType::Utf8) };
-        let iid = |value: Value| value.entity_id().unwrap().iid();
-        assert_eq!(id_selection(&scan(equals(Expr::Literal(Value::I64(7)))), rtdb_expr::Parameters::Values(&[])), Some([iid(Value::I64(7))].into()));
+        let iid = |value: Value| iids.of(&value.entity_id().unwrap());
+        let select = |scan: &Scan, parameters: &[Value]| id_selection(scan, rtdb_expr::Parameters::Values(parameters), &iids);
+        assert_eq!(select(&scan(equals(Expr::Literal(Value::I64(7)))), &[]), Some([iid(Value::I64(7))].into()));
         let either = Expr::binary(rtdb_plan::BinaryOp::Or, equals(Expr::Literal(Value::I64(7))), Expr::binary(rtdb_plan::BinaryOp::Eq, parameter.clone(), id.expression()));
-        assert_eq!(id_selection(&scan(either.clone()), rtdb_expr::Parameters::Values(&[Value::Utf8("seven".into())])), Some([iid(Value::I64(7)), iid(Value::Utf8("seven".into()))].into()));
-        assert_eq!(id_selection(&scan(equals(Expr::Literal(Value::F64(7.0)))), rtdb_expr::Parameters::Values(&[])), None, "7.0 still matches the integer ID 7");
-        assert_eq!(id_selection(&scan(either), rtdb_expr::Parameters::Values(&[Value::Null])), None);
+        assert_eq!(select(&scan(either.clone()), &[Value::Utf8("seven".into())]), Some([iid(Value::I64(7)), iid(Value::Utf8("seven".into()))].into()));
+        assert_eq!(select(&scan(equals(Expr::Literal(Value::F64(7.0)))), &[]), None, "7.0 still matches the integer ID 7");
+        assert_eq!(select(&scan(either), &[Value::Null]), None);
         let range = Expr::binary(rtdb_plan::BinaryOp::Lt, id.expression(), Expr::Literal(Value::I64(7)));
-        assert_eq!(id_selection(&scan(range), rtdb_expr::Parameters::Values(&[])), None);
+        assert_eq!(select(&scan(range), &[]), None);
 
         let any = scan(Expr::Call { name: "_id_eq_any".into(), args: vec![id.expression(), parameter],
             return_type: LogicalType::Scalar(ScalarType::Bool).maybe() });
-        let select = |values| id_selection(&any, rtdb_expr::Parameters::Values(&[Value::list(values)]));
-        assert_eq!(select(vec![Value::I64(7), Value::Null, Value::I64(7), Value::I64(9)]),
+        let select_any = |values| select(&any, &[Value::list(values)]);
+        assert_eq!(select_any(vec![Value::I64(7), Value::Null, Value::I64(7), Value::I64(9)]),
             Some([iid(Value::I64(7)), iid(Value::I64(9))].into()));
-        assert_eq!(select(vec![Value::Null]), Some(BTreeSet::new()));
-        assert_eq!(select(vec![Value::F64(7.0)]), None);
+        assert_eq!(select_any(vec![Value::Null]), Some(BTreeSet::new()));
+        assert_eq!(select_any(vec![Value::F64(7.0)]), None);
     }
 
     #[test]
-    fn keyword_id_equality_includes_both_persisted_digests() {
-        let id = Field { id: ColumnId(0), name: "_id".into(), qualifier: None, qualified_only: false, unnamed: false, data_type: LogicalType::Scalar(ScalarType::Keyword) };
-        let literal = Expr::Literal(Value::Keyword(rtdb_types::Keyword::from_name("solo")));
+    fn keyword_and_uuid_id_equalities_select_the_one_keyed_iid_their_table_writes() {
         let table = rtdb_plan::TableBinding { name: QualifiedTable { database: "xtdb".into(), table: TableRef::new("public", "docs") }, oid: None, columns: Default::default() };
-        let scan = Scan { table, columns: vec![id.clone()], valid_time: TemporalFilter::Default, system_time: TemporalFilter::Default,
-            clamp_valid_time: false, iids: None, predicates: vec![Expr::binary(rtdb_plan::BinaryOp::Eq, id.expression(), literal)],
-            top_k: None, ordered_top_k: None, nullness: Default::default(), matches: Vec::new() };
-        let canonical: Iid = "e5c907a6fac1f49cb3f8599a43a7cbf9".parse().unwrap();
-        let legacy: Iid = "cf1a1098ce21209264ea9942c920ee6a".parse().unwrap();
-        assert_eq!(id_selection(&scan, rtdb_expr::Parameters::Values(&[])), Some([canonical, legacy].into()));
+        let iids = rtdb_types::IidKey::for_tests().table(&table.name.table);
+        let scan = |data_type: ScalarType, value: Expr| {
+            let id = Field { id: ColumnId(0), name: "_id".into(), qualifier: None, qualified_only: false, unnamed: false, data_type: LogicalType::Scalar(data_type) };
+            Scan { table: table.clone(), columns: vec![id.clone()], valid_time: TemporalFilter::Default, system_time: TemporalFilter::Default,
+                clamp_valid_time: false, iids: None, predicates: vec![Expr::binary(rtdb_plan::BinaryOp::Eq, id.expression(), value)],
+                top_k: None, ordered_top_k: None, nullness: Default::default(), matches: Vec::new() }
+        };
+        let solo = iids.of(&EntityId::Keyword(rtdb_types::Keyword::from_name("solo")));
+        let keyword = scan(ScalarType::Keyword, Expr::Literal(Value::Keyword(rtdb_types::Keyword::from_name("solo"))));
+        assert_eq!(id_selection(&keyword, rtdb_expr::Parameters::Values(&[]), &iids), Some([solo].into()));
 
         let field = arrow_schema::Field::new("?_0", DataType::Utf8, false)
             .with_metadata([(rtdb_columnar::EXTENSION_NAME_KEY.into(), "xt/clj-keyword".into())].into());
         let array = arrow_array::StringArray::from(vec!["solo"]);
         let cell = rtdb_expr::ArrowParameterCell { field: &field, array: &array, row: 0 };
-        assert_eq!(arrow_parameter_iids(cell), Some((legacy, Some(canonical))));
-    }
+        assert_eq!(arrow_parameter_id(cell).map(|id| iids.of(&id)), Some(solo));
 
-    #[test]
-    fn id_range_predicates_confine_a_scan_of_uuid_ids_to_an_inclusive_iid_interval() {
-        let uuid_type = LogicalType::Scalar(ScalarType::Uuid);
-        let field = |data_type: &LogicalType| Field { id: ColumnId(0), name: "_id".into(), qualifier: None, qualified_only: false, unnamed: false, data_type: data_type.clone() };
-        let other = Field { id: ColumnId(1), name: "v".into(), qualifier: None, qualified_only: false, unnamed: false, data_type: LogicalType::Scalar(ScalarType::I64) };
-        let table = rtdb_plan::TableBinding { name: QualifiedTable { database: "xtdb".into(), table: TableRef::new("public", "docs") }, oid: None, columns: Default::default() };
-        let scan = |id_type: &LogicalType, predicates: Vec<Expr>| Scan { table: table.clone(), columns: vec![field(id_type), other.clone()], valid_time: TemporalFilter::Default, system_time: TemporalFilter::Default,
-            clamp_valid_time: false, iids: None, predicates, top_k: None, ordered_top_k: None, nullness: Default::default(), matches: Vec::new() };
-        let id = field(&uuid_type).expression();
-        let at = |value: u128| Expr::Literal(Value::Uuid(value.to_be_bytes()));
-        let compare = |op, value: u128| Expr::binary(op, id.clone(), at(value));
-        let range = |lower: u128, upper: u128| Ok(Some((Iid(lower.to_be_bytes()), Iid(upper.to_be_bytes()))));
-        let interval = |predicates: Vec<Expr>| id_interval(&scan(&uuid_type, predicates), rtdb_expr::Parameters::Values(&[]));
-        use rtdb_plan::BinaryOp::{And, Eq, Gt, GtEq, Lt, LtEq, Or};
-
-        assert_eq!(interval(vec![compare(GtEq, 10), compare(LtEq, 20)]), range(10, 20));
-        assert_eq!(interval(vec![compare(Gt, 10), compare(Lt, 20)]), range(11, 19), "strict bounds exclude the bound itself");
-        assert_eq!(interval(vec![Expr::binary(And, compare(GtEq, 10), compare(Lt, 20))]), range(10, 19), "conjuncts of one predicate");
-        assert_eq!(interval(vec![compare(GtEq, 10)]), range(10, u128::MAX));
-        assert_eq!(interval(vec![compare(Lt, 20)]), range(0, 19));
-        assert_eq!(interval(vec![Expr::binary(Lt, at(10), id.clone()), Expr::binary(GtEq, at(20), id.clone())]), range(11, 20), "the bound on the left reverses the comparison");
-        assert_eq!(interval(vec![Expr::between(id.clone(), at(10), at(20), false)]), range(10, 20));
-        assert_eq!(interval(vec![compare(GtEq, 10), compare(GtEq, 15), compare(LtEq, 30), compare(Lt, 20)]), range(15, 19), "the tightest bounds win");
-        assert_eq!(interval(vec![compare(GtEq, 10), Expr::binary(Eq, other.expression(), Expr::Literal(Value::I64(1)))]), range(10, u128::MAX), "other columns' conjuncts leave the interval alone");
-
-        let parameter = |index| Expr::Parameter { index, data_type: uuid_type.clone() };
-        let bound = scan(&uuid_type, vec![Expr::binary(GtEq, id.clone(), parameter(0)), Expr::binary(Lt, id.clone(), parameter(1))]);
-        assert_eq!(id_interval(&bound, rtdb_expr::Parameters::Values(&[Value::Uuid(10u128.to_be_bytes()), Value::Uuid(20u128.to_be_bytes())])), range(10, 19));
-        assert_eq!(id_interval(&bound, rtdb_expr::Parameters::Values(&[Value::Uuid(10u128.to_be_bytes()), Value::Null])), range(10, u128::MAX), "a bound that is no UUID confines nothing");
-        assert_eq!(id_interval(&bound, rtdb_expr::Parameters::Values(&[Value::Utf8("a".into()), Value::I64(7)])), Ok(None));
-
-        let typed = |text: &str| Expr::Cast { expr: Box::new(Expr::Literal(Value::Utf8(text.into()))), target: rtdb_plan::CastTarget::Fixed(uuid_type.clone()) };
-        assert_eq!(interval(vec![Expr::binary(GtEq, id.clone(), typed("00000000-0000-0000-0000-00000000000a")), Expr::binary(Lt, id.clone(), typed("00000000-0000-0000-0000-000000000014"))]), range(10, 19), "UUID '...' is a cast of its text");
-        assert_eq!(interval(vec![Expr::binary(GtEq, id.clone(), typed("not a uuid"))]), Ok(None));
-        assert_eq!(id_selection(&scan(&uuid_type, vec![Expr::binary(Eq, id.clone(), typed("00000000-0000-0000-0000-00000000000a"))]), rtdb_expr::Parameters::Values(&[])), Some([Iid(10u128.to_be_bytes())].into()));
-
-        assert_eq!(interval(vec![compare(GtEq, 21), compare(LtEq, 20)]), Err(Unsatisfiable));
-        assert_eq!(interval(vec![compare(GtEq, 20), compare(LtEq, 20)]), range(20, 20));
-        assert_eq!(interval(vec![compare(Gt, u128::MAX)]), Err(Unsatisfiable));
-        assert_eq!(interval(vec![compare(Lt, 0)]), Err(Unsatisfiable));
-        assert_eq!(interval(vec![compare(GtEq, 0), compare(LtEq, u128::MAX)]), Ok(None), "every IID is no confinement");
-        assert_eq!(interval(vec![Expr::binary(Or, compare(GtEq, 10), compare(LtEq, 5))]), Ok(None), "a disjunction is not an interval");
-        assert_eq!(interval(vec![Expr::between(id.clone(), at(20), at(10), true)]), Ok(None), "a symmetric BETWEEN orders its own bounds");
-        assert_eq!(interval(vec![Expr::unary(UnaryOp::Not, compare(GtEq, 10))]), Ok(None));
-
-        // An ID of any other type is hashed into its IID, so its order says nothing about the IID's.
-        for id_type in [LogicalType::Scalar(ScalarType::Utf8), LogicalType::Scalar(ScalarType::I64), LogicalType::join_all(&[uuid_type.clone(), LogicalType::Scalar(ScalarType::Utf8)])] {
-            let id = field(&id_type).expression();
-            assert_eq!(id_interval(&scan(&id_type, vec![Expr::binary(GtEq, id, at(10))]), rtdb_expr::Parameters::Values(&[])), Ok(None), "{id_type:?}");
-        }
-
-        assert_eq!(intersect(Some((Iid([1; 16]), Iid([5; 16]))), Some((Iid([3; 16]), Iid([9; 16])))), Ok(Some((Iid([3; 16]), Iid([5; 16])))));
-        assert_eq!(intersect(Some((Iid([1; 16]), Iid([2; 16]))), Some((Iid([3; 16]), Iid([9; 16])))), Err(Unsatisfiable));
-        assert_eq!(intersect(None, Some((Iid([3; 16]), Iid([9; 16])))), Ok(Some((Iid([3; 16]), Iid([9; 16])))));
-        assert_eq!(intersect(None, None), Ok(None));
+        let uuid = LogicalType::Scalar(ScalarType::Uuid);
+        let typed = Expr::Cast { expr: Box::new(Expr::Literal(Value::Utf8("00000000-0000-0000-0000-00000000000a".into()))), target: rtdb_plan::CastTarget::Fixed(uuid) };
+        let selected = iids.of(&EntityId::Uuid(10u128.to_be_bytes()));
+        assert_eq!(id_selection(&scan(ScalarType::Uuid, typed), rtdb_expr::Parameters::Values(&[]), &iids), Some([selected].into()));
+        assert_ne!(selected, Iid(10u128.to_be_bytes()), "a UUID is hashed like every other ID");
     }
 
     fn live_table() -> (PartitionState, TableRef, Vec<StoredEvent>) {
@@ -4666,7 +4471,7 @@ mod tests {
     }
 
     fn live_table_with_values(values: impl IntoIterator<Item = Value>) -> (PartitionState, TableRef, Vec<StoredEvent>) {
-        let state = PartitionState::empty(TrieConfig::new(1, 1).unwrap()).unwrap();
+        let state = PartitionState::empty(TrieConfig::new(1, 1).unwrap(), rtdb_types::IidKey::for_tests()).unwrap();
         let table = TableRef::new("public", "docs");
         let key = TransactionKey { tx_id: TxId(0), system_time: Timestamp(100) };
         let memory = MemoryBudget::new(1 << 20);
@@ -4763,7 +4568,7 @@ mod tests {
         for (operation, retained) in [(StoredOperation::Delete, false), (StoredOperation::Redacted, true)] {
             let id = EntityId::Integer(1);
             let event = StoredEvent { position: None,
-                iid: id.iid(), entity_key: Some(id.handle_bytes().into()), commit_position: 1,
+                iid: test_iid(&part.scan.table.name.table, &id), entity_key: Some(id.handle_bytes().into()), commit_position: 1,
                 origin: Some(rtdb_types::EventOrigin([9; 32])), operation, ..events[0].clone()
             };
             let page = build_event_batch(&[event], Some(put_fields.clone()), None).unwrap();
@@ -4780,7 +4585,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_covered_point_seeks_past_older_rows_in_the_live_merge() {
-        let state = PartitionState::empty(TrieConfig::default()).unwrap();
+        let state = PartitionState::empty(TrieConfig::default(), rtdb_types::IidKey::for_tests()).unwrap();
         let table = TableRef::new("public", "docs");
         let memory = MemoryBudget::new(1 << 27);
         let first = Iid([0; 16]);
@@ -4971,7 +4776,7 @@ mod tests {
 
     #[tokio::test]
     async fn prepared_receipt_uses_its_assigned_position_even_when_history_times_tie() {
-        let state = PartitionState::empty(TrieConfig::default()).unwrap();
+        let state = PartitionState::empty(TrieConfig::default(), rtdb_types::IidKey::for_tests()).unwrap();
         let memory = MemoryBudget::new(1 << 24);
         let table = TableRef::new("public", rtdb_types::HOSTED_ROOT_RECEIPTS_TABLE);
         let id = EntityId::String("receipt".to_owned());
@@ -4992,7 +4797,7 @@ mod tests {
         let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
         let context = QueryContext::new(catalog, memory, Timestamp(10), "UTC", QueryOptions::default(), &CancellationToken::new()).unwrap();
         let mut cursor = crate::owned_relation::open_owned_table_point(
-            context, table, id.iid(), Some(&id), Some(Interval::ALL),
+            context, table, &id, Some(Interval::ALL),
             Some(&[rtdb_types::HOSTED_RECEIPT_TX_ID]), false,
         ).await.unwrap().unwrap();
         let row = cursor.next_batch().await.unwrap().unwrap();
@@ -5001,7 +4806,7 @@ mod tests {
 
     #[tokio::test]
     async fn tied_root_publications_keep_the_original_marker_at_a_position_cut() {
-        let state = PartitionState::empty(TrieConfig::default()).unwrap();
+        let state = PartitionState::empty(TrieConfig::default(), rtdb_types::IidKey::for_tests()).unwrap();
         let relation = rtdb_types::OwnedRelation::new(rtdb_types::OWNED_ROOT_PUBLICATION_RELATION).unwrap();
         let data = rtdb_types::OwnedRelation::new("docs").unwrap();
         let id = EntityId::String("head".into());
@@ -5013,7 +4818,7 @@ mod tests {
             for relation in [&relation, &data] {
                 write.append(relation.table("alice"), StoredEvent {
                     position: None, origin: None, commit_position: 0, recency: None,
-                    entity_key: Some(id.handle_bytes().into()), iid: id.iid(),
+                    entity_key: Some(id.handle_bytes().into()), iid: test_iid(&relation.table("alice"), &id),
                     system_from: key.system_time, valid_time: Interval::ALL,
                     operation: StoredOperation::Put(StructFields::from([("_id".into(), id.as_value())])),
                 }).unwrap();
@@ -5038,7 +4843,7 @@ mod tests {
 
     #[tokio::test]
     async fn world_clock_selects_an_earlier_reading_with_tied_history_time() {
-        let state = PartitionState::empty(TrieConfig::default()).unwrap();
+        let state = PartitionState::empty(TrieConfig::default(), rtdb_types::IidKey::for_tests()).unwrap();
         let memory = MemoryBudget::new(1 << 24);
         let world = Iid([12; 16]);
         let id = EntityId::Uuid(world.0);
@@ -5050,7 +4855,7 @@ mod tests {
             let mut write = TransactionBuffer::new(state.value().snapshot(), key, Arc::clone(&memory)).unwrap();
             write.append(table.clone(), StoredEvent {
                 position: None, origin: None, commit_position: 0, recency: None,
-                entity_key: None, iid: world, system_from: key.system_time, valid_time: Interval::ALL,
+                entity_key: None, iid: test_iid(&table, &id), system_from: key.system_time, valid_time: Interval::ALL,
                 operation: StoredOperation::Put(StructFields::from([
                     ("_id".into(), id.as_value()), ("clock".into(), Value::I64(reading)),
                 ])),
@@ -5146,17 +4951,18 @@ mod tests {
 
     #[tokio::test]
     async fn arrow_search_owned_candidate_cursor_scopes_full_keys_at_colliding_locators() {
-        let state = PartitionState::empty(TrieConfig::default()).unwrap();
+        let state = PartitionState::empty(TrieConfig::default(), rtdb_types::IidKey::for_tests()).unwrap();
         let relation = rtdb_types::OwnedRelation::new("docs").unwrap();
         let table = relation.table("alice");
         let memory = MemoryBudget::new(1 << 24);
         let ids = [EntityId::Integer(1), EntityId::Integer(2), EntityId::Integer(3)];
-        let colliding = EntityId::Uuid(ids[0].iid().0);
+        let colliding = EntityId::Uuid([0xc0; 16]);
+        let iid_of = |id: &EntityId| test_iid(&table, if *id == colliding { &ids[0] } else { id });
         let time = Timestamp(100);
         let mut write = TransactionBuffer::new(state.value().snapshot(), TransactionKey { tx_id: TxId(0), system_time: time }, Arc::clone(&memory)).unwrap();
         for id in ids.iter().chain([&colliding]) {
             write.append(table.clone(), StoredEvent { position: None, origin: None, commit_position: 0,
-                entity_key: Some(id.handle_bytes().into()), iid: id.iid(), system_from: time, valid_time: Interval::ALL,
+                entity_key: Some(id.handle_bytes().into()), iid: iid_of(id), system_from: time, valid_time: Interval::ALL,
                 operation: StoredOperation::Put(StructFields::from([
                     ("_id".into(), id.as_value()), ("v".into(), Value::Utf8("invoice".into())),
                 ])), recency: None }).unwrap();
@@ -5166,7 +4972,7 @@ mod tests {
         let database = DatabaseSnapshot { partitions: vec![state.value().snapshot()], storage };
         let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
         let context = QueryContext::new(catalog, Arc::clone(&memory), time, "UTC", QueryOptions::default(), &CancellationToken::new()).unwrap();
-        let keys = [&ids[0], &ids[1]].map(|id| (id.iid(), arrow_buffer::Buffer::from_vec(id.handle_bytes())));
+        let keys = [&ids[0], &ids[1]].map(|id| (iid_of(id), arrow_buffer::Buffer::from_vec(id.handle_bytes())));
         let mut cursor = crate::open_owned_artefact_candidates(context, "alice", &relation, Interval::from_micros(25, 26).unwrap(), "v",
             keys).await.unwrap().unwrap();
         let mut found = BTreeSet::new();
@@ -5194,12 +5000,13 @@ mod tests {
     async fn held_lifetime_lookup_requires_each_complete_key_and_uses_its_original_expiry() {
         use arrow_array::{ArrayRef, RecordBatch, StringArray};
 
-        let state = PartitionState::empty(TrieConfig::default()).unwrap();
+        let state = PartitionState::empty(TrieConfig::default(), rtdb_types::IidKey::for_tests()).unwrap();
         let relation = rtdb_types::OwnedRelation::new("docs").unwrap();
         let table = relation.table("alice");
         let memory = MemoryBudget::new(1 << 24);
         let first = EntityId::String("first".into());
-        let colliding = EntityId::Uuid(first.iid().0);
+        let colliding = EntityId::Uuid([0xc0; 16]);
+        let first_iid = test_iid(&table, &first);
         let present = Timestamp(400);
         for (tx_id, (id, revision, created, expires)) in [
             (EntityId::String("malformed".into()), 250, 150, 1151),
@@ -5211,7 +5018,8 @@ mod tests {
             let mut write = TransactionBuffer::new(state.value().snapshot(), key, Arc::clone(&memory)).unwrap();
             write.append(table.clone(), StoredEvent {
                 position: None, origin: None, commit_position: 0,
-                entity_key: Some(id.handle_bytes().into()), iid: id.iid(), system_from: key.system_time,
+                entity_key: Some(id.handle_bytes().into()),
+                iid: if matches!(id, EntityId::Uuid(_)) { first_iid } else { test_iid(&table, &id) }, system_from: key.system_time,
                 valid_time: Interval::from_micros(created, expires).unwrap(),
                 operation: StoredOperation::Put(StructFields::from([("_id".into(), id.as_value())])), recency: None,
             }).unwrap();
@@ -5241,7 +5049,7 @@ mod tests {
 
     #[tokio::test]
     async fn owned_position_points_and_windows_hide_only_the_selected_commit_suffix() {
-        let state = PartitionState::empty(TrieConfig::default()).unwrap();
+        let state = PartitionState::empty(TrieConfig::default(), rtdb_types::IidKey::for_tests()).unwrap();
         let relation = rtdb_types::OwnedRelation::new("docs").unwrap();
         let table = relation.table("alice");
         let id = EntityId::Integer(1);
@@ -5261,7 +5069,7 @@ mod tests {
                     origin: None,
                     commit_position: 0,
                     entity_key: Some(id.handle_bytes().into()),
-                    iid: id.iid(),
+                    iid: test_iid(&table, &id),
                     system_from: key.system_time,
                     valid_time: Interval::from_micros(start, 30).unwrap(),
                     operation: StoredOperation::Put(StructFields::from([
@@ -7032,12 +6840,15 @@ mod tests {
         let literal = Relation::new(Schema::new(vec![source.clone()]).unwrap(), RelationNode::Values {
             rows: (1..=3).map(|value| vec![Expr::Literal(Value::I64(value))]).collect(),
         }).unwrap();
+        let target = scan.table.name.clone();
         for input in [Relation::scan(scan).unwrap(), literal] {
             let projected = Arc::new(Arc::new(input).project(vec![
                 named(1, "source", source.expression()), named(2, "remainder", remainder.clone()),
             ]).unwrap());
+            let text = |value: &str| Expr::Literal(Value::Utf8(value.to_owned()));
             let iid = Expr::Call {
-                name: "_iid".into(), args: vec![projected.schema().fields()[0].expression()],
+                name: "_iid".into(),
+                args: vec![text(&target.database), text(&target.table.schema), text(&target.table.table), projected.schema().fields()[0].expression()],
                 return_type: LogicalType::Scalar(ScalarType::FixedSizeBinary(16)),
             };
             let document = Expr::RowCopy(projected.schema().fields().to_vec());
@@ -7587,7 +7398,7 @@ mod tests {
 
     #[tokio::test]
     async fn retained_metadata_uses_the_captured_clock_and_keeps_receipt_and_original_cells() {
-        let state = PartitionState::empty(TrieConfig::default()).unwrap();
+        let state = PartitionState::empty(TrieConfig::default(), rtdb_types::IidKey::for_tests()).unwrap();
         let memory = MemoryBudget::new(1 << 24);
         let table = TableRef::new("xt", "txs");
         let receipts = TableRef::new("xt", "idempotency_receipts");
@@ -7669,7 +7480,7 @@ mod tests {
 
     #[tokio::test]
     async fn frozen_control_history_resolves_ties_by_position_and_respects_erase() {
-        let state = PartitionState::empty(TrieConfig::default()).unwrap();
+        let state = PartitionState::empty(TrieConfig::default(), rtdb_types::IidKey::for_tests()).unwrap();
         let table = TableRef::new("public", "bj_archive_fixture");
         let memory = MemoryBudget::new(1 << 24);
         for (id, value) in [(0, 9), (1, 10)] {
@@ -7728,7 +7539,7 @@ mod tests {
 
     #[tokio::test]
     async fn live_scan_admits_resolved_history_before_projecting_fragments() {
-        let state = PartitionState::empty(TrieConfig::default()).unwrap();
+        let state = PartitionState::empty(TrieConfig::default(), rtdb_types::IidKey::for_tests()).unwrap();
         let table = TableRef::new("public", "docs");
         let write_memory = MemoryBudget::new(1 << 20);
         let put = TransactionKey { tx_id: TxId(0), system_time: Timestamp(100) };

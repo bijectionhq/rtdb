@@ -57,7 +57,7 @@ pub(super) fn assert_control_bytes(
 
     let key = TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) };
     let valid_time = Interval::ALL;
-    let base = PartitionState::empty(Default::default())?;
+    let base = PartitionState::empty(Default::default(), rtdb_types::IidKey::for_tests())?;
     let mut legacy = TransactionBuffer::new(base.snapshot(), key, Arc::clone(memory))?;
     let mut typed = TransactionBuffer::new(base.snapshot(), key, Arc::clone(memory))?;
     for tx in [&mut legacy, &mut typed] {
@@ -70,7 +70,7 @@ pub(super) fn assert_control_bytes(
     let id = expected.get("_id").unwrap().entity_id()?;
     legacy.put(table.clone(), expected, valid_time)?;
     let header = EventHeader {
-        position: None, iid: id.iid(), system_from: key.system_time, commit_position: 0, valid_time, op: EventOp::Put,
+        position: None, iid: typed.iids(table).of(&id), system_from: key.system_time, commit_position: 0, valid_time, op: EventOp::Put,
     };
     let batch = rtdb_format::data::funded_put_batch(positioned, &[header], memory)?;
     typed.append_assembled_put_batch(table, batch, &StructFields::new())?;

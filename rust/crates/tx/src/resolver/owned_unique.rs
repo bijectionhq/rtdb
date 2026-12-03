@@ -215,8 +215,9 @@ impl OpenTransaction<'_> {
                 .context
                 .memory
                 .reserve(64 + affected.len() * policy.paths.len() * 128)?;
-            let mut locators =
-                BTreeSet::from([EntityId::String(OWNED_UNIQUE_POLICY_ID.into()).iid()]);
+            let mut locators = BTreeSet::from([
+                self.buffer.iids(&relation.unique_table(&owner)).of(&EntityId::String(OWNED_UNIQUE_POLICY_ID.into())),
+            ]);
             let mut proof = self.hosted_replay.as_ref().map(|_| ConstraintMembers::default());
             for (path, column) in &policy.paths {
                 self.apply_unique_path(
@@ -240,9 +241,10 @@ impl OpenTransaction<'_> {
             policy.through_events = through_events;
             let table = relation.unique_table(&owner);
             let id = EntityId::String(OWNED_UNIQUE_POLICY_ID.into());
+            let iid = self.buffer.iids(&table).of(&id);
             if !positioned_paths.as_ref().is_some_and(|paths| {
                 unique_frontier_document(&self.context.memory, &id, paths, through_events)
-                    .is_ok_and(|document| self.try_stage_control_put(&table, id.iid(), Interval::ALL, document))
+                    .is_ok_and(|document| self.try_stage_control_put(&table, iid, Interval::ALL, document))
             }) {
                 self.buffer.put(table, policy.document(), Interval::ALL)?;
             }
@@ -284,10 +286,11 @@ impl OpenTransaction<'_> {
             }
         }
         let storage = relation.unique_table(owner);
+        let storage_iids = self.buffer.iids(&storage);
         for (key, change) in keys {
             self.context.check_cancelled()?;
             let locator = owned_unique_path_key(path, &key);
-            if !locators.insert(locator.iid()) {
+            if !locators.insert(storage_iids.of(&locator)) {
                 return Err(unique_uncovered());
             }
             let windows = change.releases.iter().chain(&change.claims).map(|part| part.valid).collect();

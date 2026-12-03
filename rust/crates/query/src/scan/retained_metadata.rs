@@ -91,7 +91,7 @@ impl PartitionScan {
     async fn transaction_metadata_time(
         &mut self, snapshot: &Snapshot, head: rtdb_types::TransactionKey,
     ) -> Result<Option<Value>> {
-        let clock_id = rtdb_types::EntityId::Integer(head.tx_id.0).iid();
+        let clock_id = snapshot.iids(&TableRef::new("xt", "txs")).of(&rtdb_types::EntityId::Integer(head.tx_id.0));
         for iids in [Some([clock_id].into()), None] {
             let complete_history = iids.is_none();
             let Some(mut clock) = self.retention_scan(

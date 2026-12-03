@@ -1,5 +1,5 @@
 use rtdb_format::data::StoredEvent;
-use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Result, TableRef, Timestamp, rtdb_v1::Basis};
+use rtdb_types::{Anomaly, AnomalyCategory, EntityId, IidKey, Result, TableRef, Timestamp, rtdb_v1::Basis};
 use serde::{Deserialize, Serialize};
 
 use super::FoldMeta;
@@ -64,23 +64,25 @@ impl FoldMeta {
     /// `publication` is the hold's publication row as the holder's label scope sees it at the hold's basis and valid
     /// time, from the request's read set.
     pub fn open_scoped_hold(
-        &self, id: [u8; 16], owner: [u8; 32], now: Timestamp, publication: Option<&StoredEvent>,
+        &self, id: [u8; 16], owner: [u8; 32], now: Timestamp, publication: Option<&StoredEvent>, iid_key: &IidKey,
     ) -> Result<&ScopedHold> {
         let hold = self.scoped_hold(id, owner).filter(|hold| now < hold.expires_at).ok_or_else(unavailable)?;
-        self.check_scoped_publication(hold, publication)?;
+        self.check_scoped_publication(hold, publication, iid_key)?;
         Ok(hold)
     }
 
     pub fn check_scoped_hold_view(
-        &self, id: [u8; 16], owner: [u8; 32], now: Timestamp, basis: Basis, publication: Option<&StoredEvent>,
+        &self, id: [u8; 16], owner: [u8; 32], now: Timestamp, basis: Basis, publication: Option<&StoredEvent>, iid_key: &IidKey,
     ) -> Result<()> {
         let hold = self.scoped_hold(id, owner)
             .filter(|hold| now < hold.expires_at && hold.basis == basis)
             .ok_or_else(unavailable)?;
-        self.check_scoped_publication(hold, publication)
+        self.check_scoped_publication(hold, publication, iid_key)
     }
 
-    pub fn check_scoped_hold(&self, command: &ScopedHoldCommand, now: Timestamp, publication: Option<&StoredEvent>) -> Result<()> {
+    pub fn check_scoped_hold(
+        &self, command: &ScopedHoldCommand, now: Timestamp, publication: Option<&StoredEvent>, iid_key: &IidKey,
+    ) -> Result<()> {
         if command.id() == [0; 16] || command.owner() == [0; 32] {
             return Err(unavailable());
         }
@@ -97,17 +99,18 @@ impl FoldMeta {
                 if live_count >= MAX_DATABASE_HOLDS || scope_count >= MAX_SCOPE_HOLDS {
                     return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/scoped-hold-quota", "The projected retention quota is full"));
                 }
-                self.check_scoped_publication(hold, publication)
+                self.check_scoped_publication(hold, publication, iid_key)
             }
             ScopedHoldCommand::Release { id, owner } => self.scoped_holds.get(&(*owner, *id)).map(|_| ()).ok_or_else(unavailable),
         }
     }
 
-    fn check_scoped_publication(&self, hold: &ScopedHold, publication: Option<&StoredEvent>) -> Result<()> {
+    fn check_scoped_publication(&self, hold: &ScopedHold, publication: Option<&StoredEvent>, iid_key: &IidKey) -> Result<()> {
         if self.latest_custody_revocation.is_some_and(|revoked| revoked > hold.basis) {
             return Err(unavailable());
         }
-        let row = publication.filter(|row| row.iid == hold.publication_id.iid()).ok_or_else(unavailable)?;
+        let iid = iid_key.table(&hold.publication_table).of(&hold.publication_id);
+        let row = publication.filter(|row| row.iid == iid).ok_or_else(unavailable)?;
         if written_basis(row) != Some(hold.publication_written) || custody_group(row).is_some() {
             return Err(unavailable());
         }

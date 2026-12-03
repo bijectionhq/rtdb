@@ -337,9 +337,10 @@ impl<'a> Reader<'a> {
             Ok(())
         }).await?;
         let table = store_table();
+        let iids = self.snapshot.iids(&table);
         let mut entries = Vec::with_capacity(keys.len());
         for key in keys {
-            let iid = rtdb_types::EntityId::Binary(key.clone()).iid();
+            let iid = iids.of(&rtdb_types::EntityId::Binary(key.clone()));
             let events = self.events(&table, (iid, iid), charge).await?;
             entries.push((key, events));
         }

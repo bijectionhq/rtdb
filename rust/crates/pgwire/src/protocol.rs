@@ -2079,7 +2079,8 @@ mod tests {
             MemoryBudget::new(1 << 20), Arc::new(rtdb_node::SystemClock), fixtures.clone(),
         ).await.unwrap();
         let identity = auth.authenticate_trusted("xtdb").unwrap();
-        let services = rtdb_node::NodeServices::local(auth.clone(), fixtures.clone(), auth, fixtures);
+        let resources = Arc::new(rtdb_node::NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret)));
+        let services = rtdb_node::NodeServices { resources, ..rtdb_node::NodeServices::local(auth.clone(), fixtures.clone(), auth, fixtures) };
         let mut options = rtdb_node::NodeOptions { automatic_compaction: false, automatic_gc: false, ..Default::default() };
         options.replication.enabled = replication_enabled;
         let (node, driver) = Node::open(options, services).await.unwrap();

@@ -88,6 +88,7 @@ libc = "0.2"
 tracing.workspace = true
 
 [dev-dependencies]
+rtdb-types = { workspace = true, features = ["test-key"] }
 store.workspace = true
 arrow-flight = "=58.4.1"
 prost.workspace = true

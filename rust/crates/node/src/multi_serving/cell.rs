@@ -58,6 +58,7 @@ impl TestCell {
             erasure_observer: None,
             read_cache: None,
             plaintext_cache: None,
+            lineage_secrets: Arc::new(rtdb_types::TestLineageSecret),
         };
         let storage = DomainStorage::new(StorageDomain::new("test").unwrap(), store, Arc::new(LocalKeyService::default()), options)
             .unwrap().with_stamps(stamps);

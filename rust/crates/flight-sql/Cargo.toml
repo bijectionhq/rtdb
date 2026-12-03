@@ -66,6 +66,7 @@ prost-build.workspace = true
 protoc-bin-vendored.workspace = true
 
 [dev-dependencies]
+rtdb-types = { workspace = true, features = ["test-key"] }
 rtdb-maintenance.workspace = true
 rtdb-metrics.workspace = true
 rtdb-replication.workspace = true

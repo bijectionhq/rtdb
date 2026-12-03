@@ -89,6 +89,19 @@ impl Cell {
     }
 
     fn with_options(limits: Limits, fold_meta_limits: rtdb_index::fold_meta::FoldMetaLimits, grace: Duration) -> Self {
+        Self::with_secrets(limits, fold_meta_limits, grace, Arc::new(rtdb_types::TestLineageSecret))
+    }
+
+    /// A cell whose databases read their lineage secrets from `secrets`.
+    fn with_lineage_secrets(secrets: Arc<dyn rtdb_types::LineageSecrets>) -> Self {
+        Self::with_secrets(Limits { unannounced_bytes: 64 << 20, l0_files_per_table: 64 },
+            rtdb_index::fold_meta::FoldMetaLimits::default(), Duration::from_secs(60), secrets)
+    }
+
+    fn with_secrets(
+        limits: Limits, fold_meta_limits: rtdb_index::fold_meta::FoldMetaLimits, grace: Duration,
+        lineage_secrets: Arc<dyn rtdb_types::LineageSecrets>,
+    ) -> Self {
         let store = Arc::new(MemoryStore::default());
         let time = Arc::new(AtomicI64::new(10));
         let clock = Arc::clone(&time);
@@ -111,6 +124,7 @@ impl Cell {
             erasure_observer: Some(forced.clone()),
             read_cache: None,
             plaintext_cache: None,
+            lineage_secrets,
         };
         let early = DomainOptions { retired_generation_grace: Duration::from_secs(59), ..options.clone() };
         assert_eq!(DomainStorage::new(StorageDomain::new("test").unwrap(), store.clone(), Arc::new(LocalKeyService::default()), early)
@@ -246,7 +260,7 @@ async fn a_flush_cut_publishes_the_time_of_a_batch_without_rows() {
     let staged = rtdb_index::StagedWrite::new(key, head.live().latest_completed_tx(), Default::default())
         .unwrap();
     let live = head.live().apply(&staged).unwrap();
-    let head = HeadState::from_parts(head.catalog.as_ref().clone(), Arc::clone(&head.meta), live).unwrap();
+    let head = HeadState::from_parts(head.catalog.as_ref().clone(), Arc::clone(&head.meta), live, head.snapshot.iid_key().clone()).unwrap();
 
     assert!(head.live().last_writes().is_empty());
     assert!(writer.flush_cut.due(&head, key.system_time, super::flush::Trigger::Park));
@@ -2972,7 +2986,8 @@ async fn a_notice_of_100k_subjects_streams_into_the_mask_a_page_at_a_time() {
     let writer = cell.writer(DATABASE, &log, 1).await;
     writer.write_erasure_notice(7, (0..SUBJECTS).map(|id| (table(), EntityId::Integer(id))).collect()).await.unwrap();
 
-    let erasures: Arc<dyn ErasedSource> = Arc::new(cell.storage.erasures(DATABASE, &writer.state().transactions.head().catalog).unwrap());
+    let erasures: Arc<dyn ErasedSource> = Arc::new(cell.storage.erasures(DATABASE, &writer.state().transactions.head().catalog,
+        rtdb_types::IidKey::for_tests()).unwrap());
     let erases = erasures.erases(&table(), Pos(0), Pos(7)).await.unwrap().expect("the notice is readable");
     let pages = u32::try_from(usize::try_from(SUBJECTS).unwrap().div_ceil(notices::NOTICE_PAGE_SUBJECTS)).unwrap();
     assert_eq!(erases, [Erased { at: Pos(7), pages }]);
@@ -2980,7 +2995,8 @@ async fn a_notice_of_100k_subjects_streams_into_the_mask_a_page_at_a_time() {
     let memory = rtdb_types::MemoryBudget::new(page_bytes);
     let mask = EraseMask::new(Pos(7), table(), erases, erasures);
     let mut cursor = mask.cursor(&memory);
-    let mut iids: Vec<Iid> = (0..SUBJECTS).map(|id| EntityId::Integer(id).iid()).collect();
+    let keyed = rtdb_types::IidKey::for_tests().table(&table());
+    let mut iids: Vec<Iid> = (0..SUBJECTS).map(|id| keyed.of(&EntityId::Integer(id))).collect();
     iids.sort_unstable();
     let mut masked = 0;
     for chunk in iids.chunks(10_000) {
@@ -3647,6 +3663,57 @@ async fn a_stale_newest_root_object_makes_collection_retire_less_never_more() {
         assert!(cell.store.get(&key).await.is_ok(), "{key} the current root reaches survives a pass whose newest root object is stale");
     }
     writer.transact(&put(3, 3, "after the pass")).await.unwrap();
+}
+
+/// One fixed secret per database, as a key home gives each lineage its own.
+struct Lineages(std::collections::BTreeMap<Uuid, [u8; 32]>);
+
+struct Secret([u8; 32]);
+
+impl rtdb_types::LineageSecret for Secret {
+    fn lineage_secret(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<[u8; 32]>> + Send + '_>> {
+        Box::pin(async move { Ok(self.0) })
+    }
+}
+
+impl rtdb_types::LineageSecrets for Lineages {
+    fn of(&self, database: [u8; 16]) -> Arc<dyn rtdb_types::LineageSecret> {
+        Arc::new(Secret(self.0[&Uuid::from_bytes(database)]))
+    }
+}
+
+/// Whether `database`'s live rows hold `id` of `table()` under the iid `secret` derives.
+fn holds_under(database: &MultiDatabase, secret: [u8; 32], id: i64) -> bool {
+    let iid = rtdb_types::IidKey::derive(&secret).unwrap().table(&table()).of(&EntityId::Integer(id));
+    !database.head().live().point(&table(), iid, &rtdb_types::MemoryBudget::new(1 << 20)).unwrap().is_empty()
+}
+
+#[tokio::test]
+async fn databases_of_two_lineages_store_the_same_id_under_different_iids() {
+    const OTHER: Uuid = Uuid::from_u128(0x323456789abcdef0123456789abcdef0);
+    let cell = Cell::with_lineage_secrets(Arc::new(Lineages([(DATABASE, [1; 32]), (OTHER, [2; 32])].into())));
+    let (log, other_log) = (cell.log(DATABASE).await, cell.log(OTHER).await);
+    let mut one = cell.writer(DATABASE, &log, 1).await;
+    let mut two = cell.writer(OTHER, &other_log, 1).await;
+    one.transact(&put(1, 1, "one")).await.unwrap();
+    two.transact(&put(1, 1, "two")).await.unwrap();
+    assert!(holds_under(&one, [1; 32], 1) && !holds_under(&one, [2; 32], 1));
+    assert!(holds_under(&two, [2; 32], 1) && !holds_under(&two, [1; 32], 1));
+}
+
+#[tokio::test]
+async fn a_fork_child_writes_an_inherited_entity_under_its_parents_iid() {
+    let cell = Cell::with_lineage_secrets(Arc::new(Lineages([(DATABASE, [1; 32]), (CHILD, [1; 32])].into())));
+    let log = cell.log(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, &log, 1).await;
+    parent.transact(&put(1, 1, "shared")).await.unwrap();
+    let (at, root) = parent.retained_root(None).await.unwrap();
+    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+
+    let child_log = cell.child_log(DATABASE, at, root).await;
+    let mut child = cell.writer(CHILD, &child_log, 1).await;
+    child.transact(&put(2, 1, "the child's version")).await.unwrap();
+    assert!(holds_under(&child, [1; 32], 1), "the child's version of the parent's entity has the parent's iid");
 }
 
 mod seated;

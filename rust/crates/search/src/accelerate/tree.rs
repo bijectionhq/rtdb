@@ -175,7 +175,6 @@ fn nominate_live(segment: &rtdb_index::LiveTable, row: u32, matched: crate::runt
         TreeRankOrder::Integer => {
             RankKey::integer(score, matched.integer_id(segment, row)?)
         }
-        TreeRankOrder::Uuid => RankKey::uuid(score, header.iid.0),
         TreeRankOrder::Score => RankKey::integer(score, None),
     };
     Ok(Some(Nomination { key, iid: header.iid, witness: Some(SearchWitness::live(&source)) }))
@@ -310,15 +309,7 @@ impl<'a> PartitionRankSource<'a> {
             files
         };
         let integer = ascending_id.is_some_and(|id| request.ranked_id_is_integer(id));
-        let uuid = ascending_id.is_some_and(|id| request.ranked_id_is_uuid(id));
-        let order = if integer {
-            TreeRankOrder::Integer
-        } else if logical.is_none() && ascending_id.is_some_and(|id| request.permits_ranked_uuid_id(id))
-            && files.is_empty() && sources.iter().all(|source| source.pack.locator.has_canonical_uuid_iids()) {
-            TreeRankOrder::Uuid
-        } else {
-            TreeRankOrder::Score
-        };
+        let order = if integer { TreeRankOrder::Integer } else { TreeRankOrder::Score };
         let paged = by_file(&files).filter_map(|selected| {
             let rank = selected.file.ranked_for_query(column, &matching, &ranking, request.bounds, integer)?;
             Some((FileMembers { file: Arc::clone(selected.file), members: selected.members }, rank))
@@ -336,7 +327,7 @@ impl<'a> PartitionRankSource<'a> {
         let reservation = request.memory.reserve(4096)?;
         Ok(Some(Box::new(Self {
             search, request, definition, column: column.into(), column_id, column_index, matching, ranking,
-            ascending_id: ascending_id.filter(|_| integer || uuid), order, verification_batch: limit.clamp(16, 128),
+            ascending_id: ascending_id.filter(|_| integer), order, verification_batch: limit.clamp(16, 128),
             scope, sources, ranks, paged, logical, logical_ranks, logical_seed, coverage,
             gap_queued, segments, visibility, points, checked: BTreeSet::new(), nominated: 0, reservation, work: NarrowingWork::default(),
         })))

@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::any::{Any, TypeId};
 
-use rtdb_types::{Anomaly, CatalogCheckpoint, CatalogCut, LogicalType, OwnedRelation, Result, TableRef, Timestamp, TransactionKey, kernel::Pos};
+use rtdb_types::{Anomaly, CatalogCheckpoint, CatalogCut, IidKey, LogicalType, OwnedRelation, Result, TableIids, TableRef, Timestamp, TransactionKey, kernel::Pos};
 
 use crate::{CatalogTrie, LiveIndex, LiveTable, StagedWrite, TableCatalog, TableEntry, TrieCatalog, absent_type};
 
@@ -33,6 +33,7 @@ struct VisibleState {
     layered: BTreeMap<TableRef, Vec<Arc<LiveTable>>>,
     basis: Option<TransactionKey>,
     system_time_cap: Option<Timestamp>,
+    iid_key: IidKey,
     memos: SnapshotMemos,
 }
 
@@ -45,6 +46,7 @@ impl Clone for VisibleState {
             layered: self.layered.clone(),
             basis: self.basis,
             system_time_cap: self.system_time_cap,
+            iid_key: self.iid_key.clone(),
             memos: SnapshotMemos::default(),
         }
     }
@@ -120,17 +122,23 @@ impl OwnedRoutingInventory {
 }
 
 impl Snapshot {
-    pub fn new(trie_catalog: Arc<TrieCatalog>, table_catalog: Arc<TableCatalog>, live: Arc<LiveIndex>) -> Self {
+    pub fn new(trie_catalog: Arc<TrieCatalog>, table_catalog: Arc<TableCatalog>, live: Arc<LiveIndex>, iid_key: IidKey) -> Self {
         let basis = live.latest_completed_tx();
         let system_time_cap = basis.map(|key| key.system_time);
         Self {
             visible: Arc::new(VisibleState {
                 trie_catalog, table_catalog, durable: live, layered: BTreeMap::new(),
-                basis, system_time_cap, memos: SnapshotMemos::default(),
+                basis, system_time_cap, iid_key, memos: SnapshotMemos::default(),
             }),
             catalog_publication: None, catalog_read: None, read_custody: None, certified_read: None,
         }
     }
+
+    /// The key of this database's lineage, which every iid it writes or looks up is derived under.
+    pub fn iid_key(&self) -> &IidKey { &self.visible.iid_key }
+
+    /// The iids of `table` in this database.
+    pub fn iids(&self, table: &TableRef) -> TableIids { self.visible.iid_key.table(table) }
 
     fn mutate_visible(&mut self, mutate: impl FnOnce(&mut VisibleState) -> Result<()>) -> Result<()> {
         let mut next = (*self.visible).clone();
@@ -327,7 +335,8 @@ impl Snapshot {
     }
 
     pub fn live_has_canonical_entity_iids(&self, table: &TableRef) -> bool {
-        self.iter_segments(table).all(|segment| segment.has_canonical_entity_iids())
+        let iids = self.iids(table);
+        self.iter_segments(table).all(|segment| segment.has_canonical_entity_iids(&iids))
     }
 
     pub fn declared_columns(&self, table: &TableRef) -> StructFields<LogicalType> {
@@ -437,7 +446,7 @@ mod owned_routing_tests {
 
 #[test]
 fn column_types_are_joined_again_under_another_table_catalog() {
-    let state = crate::PartitionState::empty(Default::default()).unwrap();
+    let state = crate::PartitionState::empty(Default::default(), IidKey::for_tests()).unwrap();
     let key = TransactionKey { tx_id: rtdb_types::TxId(0), system_time: Timestamp(10) };
     let mut transaction = crate::live::TransactionBuffer::new(state.value().snapshot(), key, rtdb_columnar::MemoryBudget::new(1 << 24)).unwrap();
     let table = TableRef::new("public", "docs");
@@ -447,7 +456,7 @@ fn column_types_are_joined_again_under_another_table_catalog() {
     let types = applied.column_types(&table);
     assert_eq!(types, applied.column_types_for(&table, applied.column_names(&table)));
     assert!(types.get("v").is_some());
-    let other = Snapshot::new(Arc::new(TrieCatalog::default()), Arc::new(TableCatalog::default()), Arc::clone(&applied.visible.durable));
+    let other = Snapshot::new(Arc::new(TrieCatalog::default()), Arc::new(TableCatalog::default()), Arc::clone(&applied.visible.durable), IidKey::for_tests());
     assert_eq!(other.column_types(&table), other.column_types_for(&table, other.column_names(&table)));
 }
 
@@ -457,7 +466,7 @@ fn ordered_index_snapshot_memos_follow_the_captured_basis() {
     struct Memo;
     let transaction = TransactionKey { tx_id: rtdb_types::TxId(1), system_time: Timestamp(10) };
     let live = LiveIndex::new(Some(transaction), rtdb_trie::TrieConfig::default());
-    let snapshot = Snapshot::new(Arc::new(TrieCatalog::default()), Arc::new(TableCatalog::default()), Arc::new(live));
+    let snapshot = Snapshot::new(Arc::new(TrieCatalog::default()), Arc::new(TableCatalog::default()), Arc::new(live), IidKey::for_tests());
     let memo = snapshot.memo::<Memo>();
     assert!(Arc::ptr_eq(&memo, &snapshot.clone().memo::<Memo>()));
     assert!(Arc::ptr_eq(&memo, &snapshot.clone().with_catalog_publication(None).memo::<Memo>()));

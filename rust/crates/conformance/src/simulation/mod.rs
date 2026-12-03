@@ -54,6 +54,7 @@ impl TransactionWriter for AuthoredWriter {
         }
         if let Some(docs) = &self.docs {
             let table = TableRef::new("public", "docs");
+            let iids = tx.iids(&table);
             let valid_time = Interval::new(actual.system_time, Timestamp::MAX)?;
             for uuid in docs {
                 let id = *uuid.as_bytes();
@@ -61,7 +62,7 @@ impl TransactionWriter for AuthoredWriter {
                     origin: None,
                     commit_position: 0,
                     entity_key: None,
-                    iid: EntityId::Uuid(id).iid(),
+                    iid: iids.of(&EntityId::Uuid(id)),
                     system_from: actual.system_time,
                     valid_time,
                     operation: StoredOperation::Put(StructFields::from([
@@ -115,7 +116,7 @@ impl Trial {
             let logs = PartitionLogs::new(source.clone(), transport.actor(actor), StorageEpoch(0), StorageEpoch(0),
                 CURRENT_STORAGE_VERSION, StorageEpoch(0), store.clone(), Arc::clone(&cache), memory.scope())?;
             let recovered = rtdb_replication::open_from_root(&logs, [7; 16], PageCache::new(memory.scope_with_limit(1 << 24)),
-                Default::default(), FoldMetaLimits::default(), rtdb_replication::Replay::All, &cancellation).await?;
+                Default::default(), FoldMetaLimits::default(), rtdb_types::IidKey::for_tests(), rtdb_replication::Replay::All, &cancellation).await?;
             if let Some(partitions) = &mut partitions { partitions.push(Arc::clone(&recovered.partition)); }
             let progress = ProgressMonitor::new(recovered.progress.clone());
             let node_cancellation = cancellation.child_token();

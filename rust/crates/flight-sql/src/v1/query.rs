@@ -1608,7 +1608,7 @@ mod tests {
         use tokio_util::sync::CancellationToken;
 
         let docs = TableRef::new("public", "docs");
-        let state = PartitionState::empty(Default::default()).unwrap();
+        let state = PartitionState::empty(Default::default(), rtdb_types::IidKey::for_tests()).unwrap();
         for (id, label) in [(1, 1u8), (2, 2)] {
             let key = TransactionKey { tx_id: TxId(id), system_time: Timestamp(id + 1) };
             let mut transaction = TransactionBuffer::new(state.value().snapshot(), key, MemoryBudget::new(1 << 24)).unwrap();

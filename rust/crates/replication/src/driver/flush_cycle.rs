@@ -97,7 +97,8 @@ impl CatalogFold {
     async fn step(&mut self, at: Pos, event: &CatalogEvent, partition: &PartitionState) -> Result<Decision> {
         let live = Arc::clone(partition.value().live());
         let current = HeadState {
-            snapshot: Snapshot::new(Arc::clone(self.head.snapshot.trie_catalog_ref()), Arc::clone(self.head.catalog.table_catalog()), Arc::clone(&live)),
+            snapshot: Snapshot::new(Arc::clone(self.head.snapshot.trie_catalog_ref()), Arc::clone(self.head.catalog.table_catalog()), Arc::clone(&live),
+                self.head.snapshot.iid_key().clone()),
             catalog: Arc::clone(&self.head.catalog), meta: Arc::clone(&self.head.meta),
         };
         let stepped = match current.apply_catalog_event(at, event).await? {
@@ -504,8 +505,9 @@ mod tests {
             &store,
             PageCache::new(1 << 20),
             TrieConfig::default(),
+            rtdb_types::IidKey::for_tests(),
         );
-        let partition = PartitionState::empty(TrieConfig::default()).unwrap();
+        let partition = PartitionState::empty(TrieConfig::default(), rtdb_types::IidKey::for_tests()).unwrap();
         let before = Arc::clone(partition.value().live());
         let mut fold = CatalogFold {
             root: Arc::clone(&head.catalog),
@@ -531,6 +533,7 @@ mod tests {
             &store,
             PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)),
             TrieConfig::default(),
+            rtdb_types::IidKey::for_tests(),
         );
         let expected = Header {
             prev: [0x22; 32],
@@ -664,6 +667,7 @@ mod tests {
             &store,
             PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)),
             TrieConfig::default(),
+            rtdb_types::IidKey::for_tests(),
         );
         let body = Announce {
             through: Pos(5),

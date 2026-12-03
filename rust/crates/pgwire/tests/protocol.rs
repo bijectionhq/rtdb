@@ -31,7 +31,8 @@ impl Running {
     async fn start_with_services(config: ServerConfig, authentication: AuthConfig, configure: impl FnOnce(&mut NodeServices)) -> Self {
         let clock: Arc<dyn Clock> = Arc::new(TickClock(AtomicI64::new(1_000_000)));
         let auth = Authenticator::open(authentication, MemoryBudget::new(64 << 20), Arc::clone(&clock), Arc::new(NoHttp)).await.unwrap();
-        let mut services = NodeServices { clock, ..NodeServices::local(auth.clone(), Arc::new(Observer), auth.clone(), Arc::new(Metrics)) };
+        let resources = Arc::new(rtdb_node::NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret)));
+        let mut services = NodeServices { clock, resources, ..NodeServices::local(auth.clone(), Arc::new(Observer), auth.clone(), Arc::new(Metrics)) };
         configure(&mut services);
         let mut options = NodeOptions::default(); options.automatic_compaction = false; options.automatic_gc = false;
         options.replication.assertion_interval = Duration::from_millis(1); options.replication.election_seed = 1;

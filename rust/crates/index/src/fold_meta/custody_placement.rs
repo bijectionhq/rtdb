@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use rtdb_format::data::StoredEvent;
-use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Interval, Result, TableRef, rtdb_v1::{Basis, ValidTime, ValidTimeBound}};
+use rtdb_types::{Anomaly, AnomalyCategory, EntityId, IidKey, Interval, Result, TableRef, rtdb_v1::{Basis, ValidTime, ValidTimeBound}};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -108,10 +108,10 @@ pub struct CustodyOccurrence {
 
 impl CustodyOccurrence {
     /// Whether `row`, read at the target's IID, is the protected version this occurrence placed.
-    pub fn matches_row(&self, group: CustodyGroupId, row: &StoredEvent) -> bool {
+    pub fn matches_row(&self, group: CustodyGroupId, row: &StoredEvent, iid_key: &IidKey) -> bool {
         written_basis(row) == Some(self.written)
             && row.valid_time == self.target.valid
-            && row.iid == self.target.id.iid()
+            && row.iid == iid_key.table(&self.target.table).of(&self.target.id)
             && custody_group(row) == Some(group)
             && custody_payload(row).is_some_and(|payload| <[u8; 32]>::from(Sha256::digest(&payload.envelope)) == self.envelope_sha256)
     }
@@ -253,18 +253,18 @@ impl FoldMeta {
 
     /// The sealed payload of the occurrence `commitment` names, read from its protected `row`.
     pub fn custody_occurrence_payload(
-        &self, selected: Basis, group: CustodyGroupId, commitment: [u8; 32], row: &StoredEvent,
+        &self, selected: Basis, group: CustodyGroupId, commitment: [u8; 32], row: &StoredEvent, iid_key: &IidKey,
     ) -> Result<super::CustodyPayload> {
         let (_, occurrence) = self.custody_read_occurrence(selected, group, commitment)?;
-        if !occurrence.matches_row(group, row) { return Err(placement_conflict()); }
+        if !occurrence.matches_row(group, row, iid_key) { return Err(placement_conflict()); }
         custody_payload(row).ok_or_else(placement_conflict)
     }
 
     /// The group and occurrence commitment a protected `row` of `table` contributes, when exactly one placed it.
-    pub fn custody_row_contributor(&self, table: &TableRef, row: &StoredEvent) -> Option<(CustodyGroupId, [u8; 32])> {
+    pub fn custody_row_contributor(&self, table: &TableRef, row: &StoredEvent, iid_key: &IidKey) -> Option<(CustodyGroupId, [u8; 32])> {
         let group = custody_group(row)?;
         let mut matches = self.live_custody(group).ok()?.occurrences()
-            .filter(|occurrence| occurrence.target.table == *table && occurrence.matches_row(group, row));
+            .filter(|occurrence| occurrence.target.table == *table && occurrence.matches_row(group, row, iid_key));
         let occurrence = matches.next()?;
         if matches.next().is_some() { return None; }
         Some((group, occurrence.commitment(group)))

@@ -8,7 +8,7 @@ use arrow_array::{
 };
 use arrow_buffer::{Buffer, ScalarBuffer};
 use arrow_schema::{DataType, Field, UnionMode};
-use rtdb_types::{Anomaly, EntityId, Iid, Keyword, LogicalType, Result, ScalarType};
+use rtdb_types::{Anomaly, EntityId, Iid, Keyword, LogicalType, Result, ScalarType, TableIids};
 
 use crate::{from_field, to_field};
 
@@ -49,14 +49,11 @@ impl<'a> EntityIdRef<'a> {
         }
     }
 
-    pub fn iid(self) -> Iid {
-        match self {
-            Self::String(value) => EntityId::string_iid(value),
-            Self::Keyword(value) => EntityId::keyword_iid(value),
-            Self::Integer(value) => EntityId::Integer(value).iid(),
-            Self::Uuid(value) => Iid(value),
-            Self::Binary(value) => EntityId::binary_iid(value),
-        }
+    /// This id's iid in the table `iids` names.
+    pub fn iid_in(self, iids: &TableIids) -> Iid {
+        let mut integer = [0; 8];
+        let (tag, payload) = self.handle_parts(&mut integer);
+        iids.of_handle(tag, payload)
     }
 
     pub fn owned_payload_bytes(self) -> usize {
@@ -322,7 +319,8 @@ mod tests {
             EntityIdRef::Integer(i64::MIN),
             EntityIdRef::Uuid([4; 16]),
         ] {
-            assert_eq!(id.iid(), id.into_owned().iid());
+            let iids = rtdb_types::IidKey::for_tests().table(&rtdb_types::TableRef::new("public", "docs"));
+            assert_eq!(id.iid_in(&iids), iids.of(&id.into_owned()));
         }
     }
 
@@ -361,7 +359,8 @@ mod tests {
             let expected = crate::read_execution_value(&field, array.as_ref(), 0).unwrap().entity_id().unwrap();
             let actual = crate::read_execution_entity_id_as(None, &field, array.as_ref(), 0).unwrap().unwrap();
             assert_eq!(actual.into_owned(), expected);
-            assert_eq!(actual.iid(), expected.iid());
+            let iids = rtdb_types::IidKey::for_tests().table(&rtdb_types::TableRef::new("public", "docs"));
+            assert_eq!(actual.iid_in(&iids), iids.of(&expected));
             assert_eq!(reader.read_entity_id(array.as_ref(), 1).unwrap(), None);
         }
     }

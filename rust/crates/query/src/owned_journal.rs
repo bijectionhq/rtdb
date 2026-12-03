@@ -24,8 +24,7 @@ pub async fn read_owned_journal_header(
     let Some(mut cursor) = open_owned_table_point(
         context,
         journal,
-        id.iid(),
-        Some(&id),
+        &id,
         None,
         Some(&["through_events", rtdb_types::OWNED_EVENT_POSITION_COLUMN]),
         false,

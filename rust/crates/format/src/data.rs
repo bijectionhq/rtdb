@@ -1926,7 +1926,7 @@ mod tests {
         let documents = StructArray::try_new(vec![Field::new("v", DataType::Utf8, false)].into(), vec![strings], None).unwrap();
         let selected = Arc::new(documents.slice(0, 1));
         let memory = MemoryBudget::new(1 << 17);
-        let header = EventHeader { position: None, commit_position: 0, iid: EntityId::Integer(1).iid(), system_from: Timestamp(1), valid_time: Interval::ALL, op: EventOp::Put };
+        let header = EventHeader { position: None, commit_position: 0, iid: rtdb_types::IidKey::for_tests().table(&rtdb_types::TableRef::new("public", "docs")).of(&EntityId::Integer(1)), system_from: Timestamp(1), valid_time: Interval::ALL, op: EventOp::Put };
         assert!(selected.get_array_memory_size() > memory.limit_bytes());
 
         let batch = owned_put_batch(selected, &[header], None, &memory).unwrap();
@@ -1949,7 +1949,7 @@ mod tests {
         let source_memory = MemoryBudget::new(1 << 22);
         let source = OwnedBatch::new(source, &source_memory).unwrap();
         let memory = MemoryBudget::new(1 << 17);
-        let header = EventHeader { position: None, commit_position: 0, iid: EntityId::Integer(1).iid(), system_from: Timestamp(1), valid_time: Interval::ALL, op: EventOp::Put };
+        let header = EventHeader { position: None, commit_position: 0, iid: rtdb_types::IidKey::for_tests().table(&rtdb_types::TableRef::new("public", "docs")).of(&EntityId::Integer(1)), system_from: Timestamp(1), valid_time: Interval::ALL, op: EventOp::Put };
 
         let batch = owned_put_batch(Arc::clone(source.batch().column(0)), &[header], Some(source.reservation().bytes()), &memory).unwrap();
         drop(source);
@@ -1967,7 +1967,7 @@ mod tests {
         let strings = Arc::new(StringArray::from(vec!["selected", other.as_str()]));
         let documents = StructArray::try_new(vec![Field::new("v", DataType::Utf8, false)].into(), vec![strings], None).unwrap();
         let memory = MemoryBudget::new(16 << 10);
-        let header = EventHeader { position: None, commit_position: 0, iid: EntityId::Integer(1).iid(), system_from: Timestamp(1), valid_time: Interval::ALL, op: EventOp::Put };
+        let header = EventHeader { position: None, commit_position: 0, iid: rtdb_types::IidKey::for_tests().table(&rtdb_types::TableRef::new("public", "docs")).of(&EntityId::Integer(1)), system_from: Timestamp(1), valid_time: Interval::ALL, op: EventOp::Put };
 
         let error = funded_put_batch(Arc::new(documents.slice(0, 1)), &[header], &memory).unwrap_err();
         assert_eq!(error.kind, Some(rtdb_types::AnomalyKind::ResourceExhausted));
@@ -1976,7 +1976,7 @@ mod tests {
 
     fn page(value: Value) -> Vec<PageEvent> {
         let document = StructFields::from([("v".into(), value.clone())]);
-        let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: EntityId::Integer(1).iid(), system_from: Timestamp(1), valid_time: Interval::ALL, operation: StoredOperation::Put(document), recency: None };
+        let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: rtdb_types::IidKey::for_tests().table(&rtdb_types::TableRef::new("public", "docs")).of(&EntityId::Integer(1)), system_from: Timestamp(1), valid_time: Interval::ALL, operation: StoredOperation::Put(document), recency: None };
         let types = StructFields::from([("v".into(), value.logical_type())]);
         EventBatch::new(build_event_batch(&[event], Some(types), None).unwrap()).unwrap().page_events().unwrap()
     }

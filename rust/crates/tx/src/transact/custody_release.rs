@@ -15,7 +15,7 @@ pub struct CustodyWriterFence {
 impl CustodyWriterFence {
     /// Whether the writer's row still carries the fenced write, at its valid time and now.
     pub fn matches(&self, state: &TransactState, set: &holder::ReadSet, now: Timestamp) -> Result<Lookup<bool>> {
-        let reads = holder::Reads::new(set);
+        let reads = holder::Reads::new(set, state.head());
         let view = state::View { head: state.head(), cut: state.cut(), reads: &reads, pending: false };
         let result = self.check(&view, now);
         let misses = reads.misses();
@@ -23,7 +23,8 @@ impl CustodyWriterFence {
         result.map(Lookup::Found)
     }
 
-    pub fn read_key(&self) -> holder::ReadKey { holder::point(&self.table, &self.id) }
+    /// The read [`Self::matches`] makes, in the database `iid_key` keys.
+    pub fn read_key(&self, iid_key: &rtdb_types::IidKey) -> holder::ReadKey { holder::point(iid_key, &self.table, &self.id) }
 
     pub(super) fn check(&self, rows: &dyn Rows, now: Timestamp) -> Result<bool> {
         let current = now.max(rows.head().system_time);

@@ -168,7 +168,7 @@ fn bench_options() -> NodeOptions {
 fn bench_services(clock: &Arc<TickClock>) -> NodeServices {
     let mut services = NodeServices::local(Arc::new(Identity), Arc::new(Observer), Arc::new(EmptyCatalog), Arc::new(EmptyCatalog));
     let log_clock = Arc::clone(clock);
-    services.resources = Arc::new(NativeResources::default().with_log_clock(Arc::new(move || Ok(log_clock.now()))));
+    services.resources = Arc::new(NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret)).with_log_clock(Arc::new(move || Ok(log_clock.now()))));
     services.clock = Arc::clone(clock) as Arc<dyn Clock>;
     services
 }

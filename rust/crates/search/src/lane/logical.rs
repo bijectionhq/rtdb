@@ -456,7 +456,7 @@ impl SearchBuilder {
                 let digest = output.into_digest();
                 let forward = forward.into_inner().and_then(|output| output.finish().ok());
                 let tree = tree.ok_or_else(|| fault("Logical search run has no written root"))?;
-                Ok::<_, rtdb_types::Anomaly>((tree.encode(false), digest, source_rows, has_erases, summaries, forward))
+                Ok::<_, rtdb_types::Anomaly>((tree.encode(), digest, source_rows, has_erases, summaries, forward))
             };
             match build(forward_owner, indexing) {
                 Err(error) if forward_owner.is_some() && error.is(AnomalyKind::ResourceExhausted) && !token.is_cancelled() => {
@@ -924,7 +924,7 @@ impl SearchBuilder {
             let (_, summaries, tree) = write_group_as(&columns, [[Ok(MergedRows(rows))]], &identity, Some(version), None, &mut output,
                 Some(indexing), LOGICAL_FORMAT_VERSION, BuildMode::Postings)?;
             let tree = tree.ok_or_else(|| fault("Logical search run has no written root"))?;
-            Ok::<_, rtdb_types::Anomaly>((tree.encode(false), output.into_digest(), summaries))
+            Ok::<_, rtdb_types::Anomaly>((tree.encode(), output.into_digest(), summaries))
         }).await.map_err(fault)??;
         if cancellation.is_cancelled() { return Err(crate::accelerate::search_cancelled()); }
         let run = describe_run(index, blocks, rebuild, source_rows, has_erases, locator, digest, allocation, source_receipt);
@@ -1205,7 +1205,7 @@ mod tests {
         let schema = table_catalog(&files, i64::try_from(through).unwrap() + 1);
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let catalog = Arc::new(BoundedCatalog::empty(Incarnation([0; 32]), schema.clone(), &store, PageCache::new(1 << 20)));
-        let partition = PartitionState::new(PartitionValue::loaded(TrieCatalog::default(), schema, None, Default::default()));
+        let partition = PartitionState::new(PartitionValue::loaded(TrieCatalog::default(), schema, None, Default::default(), rtdb_types::IidKey::for_tests()));
         let cut = replay_cut();
         partition.publish_catalog_cut(cut, rtdb_types::CatalogCheckpoint { boundary: cut.through, root: [1; 32] }).unwrap();
         let publisher = CatalogPublisher { partition, head: (catalog, Arc::new(FoldMeta::new([0; 16]))),
@@ -1585,7 +1585,7 @@ mod tests {
         let events = EventBatch::new(batch.clone())?;
         let page = ArrowSearchPage { events: EventBatch::new(batch.clone())?, analyzer: rtdb_text::Analyzer::Simple,
             _owned: rtdb_columnar::OwnedBatch::new(batch, &memory)?, with_identity: false,
-            uuid_iids: None, seal: None, mode: BuildMode::Postings };
+            seal: None, mode: BuildMode::Postings };
         let owner = [9; 32];
         let forward = RefCell::new(Some(ForwardOutput::new(owner, &memory)?));
         let mut posting = PostingPage { page, number: 3, columns: columns.len(), forward: &forward,

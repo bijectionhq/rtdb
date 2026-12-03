@@ -104,8 +104,8 @@ pub enum Lookup<T> {
     NeedReads(BTreeSet<holder::ReadKey>),
 }
 
-fn lookup<T>(set: &holder::ReadSet, read: impl FnOnce(&Reads<'_>) -> Result<T>) -> Result<Lookup<T>> {
-    let reads = Reads::new(set);
+fn lookup<T>(set: &holder::ReadSet, head: &HeadState, read: impl FnOnce(&Reads<'_>) -> Result<T>) -> Result<Lookup<T>> {
+    let reads = Reads::new(set, head);
     let result = read(&reads);
     let misses = reads.misses();
     if !misses.is_empty() { return Ok(Lookup::NeedReads(misses)); }
@@ -126,14 +126,14 @@ impl TransactState {
         }) {
             return Err(pending_error());
         }
-        lookup(set, |reads| Ok(replay(&find_receipt(reads, key, namespace)?.ok_or_else(unknown_receipt)?.receipt)))
+        lookup(set, self.head(), |reads| Ok(replay(&find_receipt(reads, key, namespace)?.ok_or_else(unknown_receipt)?.receipt)))
     }
 
     /// Compare a retry to an already applied admission without resolving it or recording a new write.
     pub fn recover_exact(
         &self, set: &holder::ReadSet, key: &[u8], namespace: Option<[u8; 32]>, fingerprint: [u8; 32],
     ) -> Result<Lookup<Receipt>> {
-        lookup(set, |reads| {
+        lookup(set, self.head(), |reads| {
             let stored = find_receipt(reads, key, namespace)?.ok_or_else(unknown_receipt)?;
             stored.require_comparable_body()?;
             if stored.fingerprint != fingerprint {
@@ -161,7 +161,7 @@ impl TransactState {
         &self, set: &holder::ReadSet, key: &[u8], namespace: Option<[u8; 32]>, basis: Basis,
         allows_family: impl Fn(WorkloadFamily) -> bool,
     ) -> Result<Lookup<Receipt>> {
-        lookup(set, |reads| {
+        lookup(set, self.head(), |reads| {
             let view = state::View { head: self.head(), cut: self.cut(), reads, pending: self.pending.is_some() };
             decide::exact_original_receipt(&view, key, namespace, basis, allows_family)
         })

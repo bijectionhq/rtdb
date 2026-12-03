@@ -296,7 +296,7 @@ impl Residence {
         .await?;
         let services = NodeServices {
             clock: clock.clone(),
-            resources: Arc::new(NativeResources::default().with_log_clock(Arc::new({
+            resources: Arc::new(NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret)).with_log_clock(Arc::new({
                 let clock = clock.clone();
                 move || Ok(clock.now())
             }))),

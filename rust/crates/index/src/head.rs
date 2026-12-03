@@ -2,7 +2,7 @@ use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_storage::ObjectStore;
 use rtdb_trie::TrieConfig;
-use rtdb_types::{Anomaly, Result, TableRef, Timestamp, TransactionKey, TxId, kernel::{Incarnation, ObjectRef, Pos}, rtdb_v1::Basis};
+use rtdb_types::{Anomaly, IidKey, Result, TableRef, Timestamp, TransactionKey, TxId, kernel::{Incarnation, ObjectRef, Pos}, rtdb_v1::Basis};
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -39,15 +39,17 @@ pub enum CatalogApplyOutcome {
 impl HeadState {
     /// The head of a database no flush has announced yet: an empty catalog named under `incarnation` and an empty live
     /// index.
-    pub fn empty(incarnation: Incarnation, meta: FoldMeta, store: &Arc<dyn ObjectStore>, cache: Arc<PageCache>, config: TrieConfig) -> Self {
+    pub fn empty(
+        incarnation: Incarnation, meta: FoldMeta, store: &Arc<dyn ObjectStore>, cache: Arc<PageCache>, config: TrieConfig, iid_key: IidKey,
+    ) -> Self {
         let catalog = BoundedCatalog::empty(incarnation, TableCatalog::default(), store, cache);
-        let snapshot = Snapshot::new(Arc::default(), Arc::clone(catalog.table_catalog()), Arc::new(LiveIndex::new(None, config)));
+        let snapshot = Snapshot::new(Arc::default(), Arc::clone(catalog.table_catalog()), Arc::new(LiveIndex::new(None, config)), iid_key);
         Self { snapshot, catalog: Arc::new(catalog), meta: Arc::new(meta) }
     }
 
     /// The head over `catalog` and `live`, whose file view holds every table whose leaves are resident now: those
     /// changed since install and those in the page cache.
-    pub fn from_parts(catalog: BoundedCatalog, meta: Arc<FoldMeta>, live: LiveIndex) -> Result<Self> {
+    pub fn from_parts(catalog: BoundedCatalog, meta: Arc<FoldMeta>, live: LiveIndex, iid_key: IidKey) -> Result<Self> {
         let mut view = TrieCatalog::default().with_cataloged_retirements(catalog.retired_tables());
         for table in catalog.tables() {
             if catalog.retirement(table).is_some() { continue; }
@@ -55,23 +57,23 @@ impl HeadState {
                 view = view.with_live_tries(table.clone(), scan_tries(&tries, &meta)?, meta.head().system_time)?;
             }
         }
-        let snapshot = Snapshot::new(Arc::new(view), Arc::clone(catalog.table_catalog()), Arc::new(live));
+        let snapshot = Snapshot::new(Arc::new(view), Arc::clone(catalog.table_catalog()), Arc::new(live), iid_key);
         Ok(Self { snapshot, catalog: Arc::new(catalog), meta })
     }
 
     /// The head of an announced image: the catalog installed from `root`, the fold metadata its top page records, and `live`.
-    pub async fn install(root: ObjectRef, store: &Arc<dyn ObjectStore>, cache: Arc<PageCache>, live: LiveIndex) -> Result<Self> {
+    pub async fn install(root: ObjectRef, store: &Arc<dyn ObjectStore>, cache: Arc<PageCache>, live: LiveIndex, iid_key: IidKey) -> Result<Self> {
         let catalog = BoundedCatalog::install(root, store, cache).await?;
         let meta = catalog.fold_meta()?
             .ok_or_else(|| Anomaly::fault("rtdb.index/head-install", "The catalog root records no fold metadata"))?;
-        Self::from_parts(catalog, Arc::new(meta), live)
+        Self::from_parts(catalog, Arc::new(meta), live, iid_key)
     }
 
     /// This head with its live index sealed, so the rows applied so far can be frozen for a flush cut while later
     /// applies go to a new segment.
     pub fn seal_live(&self) -> Self {
         let live = Arc::new(self.live().seal());
-        let snapshot = Snapshot::new(Arc::clone(self.snapshot.trie_catalog_ref()), Arc::clone(self.catalog.table_catalog()), live);
+        let snapshot = Snapshot::new(Arc::clone(self.snapshot.trie_catalog_ref()), Arc::clone(self.catalog.table_catalog()), live, self.snapshot.iid_key().clone());
         Self { snapshot, ..self.clone() }
     }
 
@@ -183,7 +185,7 @@ impl HeadState {
             _ => None,
         };
         let live = absorbed.map_or_else(|| Arc::clone(self.snapshot.live_ref()), Arc::new);
-        let snapshot = Snapshot::new(view, Arc::clone(catalog.table_catalog()), live);
+        let snapshot = Snapshot::new(view, Arc::clone(catalog.table_catalog()), live, self.snapshot.iid_key().clone());
         Ok(Self { snapshot, catalog: Arc::new(catalog), meta: Arc::clone(&self.meta) })
     }
 }
@@ -231,7 +233,7 @@ mod tests {
     fn other() -> TableRef { TableRef::new("public", "other") }
 
     fn put(live: &LiveIndex, table: &TableRef, id: i64, memory: &Arc<MemoryBudget>) -> LiveIndex {
-        let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: EntityId::Integer(id).iid(),
+        let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: IidKey::for_tests().table(table).of(&EntityId::Integer(id)),
             system_from: Timestamp(id), valid_time: Interval::ALL,
             operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(id))])), recency: None };
         let batch = IndexBatch::copy_events(&[event], &StructFields::new(), memory).unwrap();
@@ -260,14 +262,14 @@ mod tests {
     }
 
     fn empty(store: &Arc<dyn ObjectStore>) -> HeadState {
-        HeadState::empty(Incarnation([3; 32]), FoldMeta::new([1; 16]), store, PageCache::new(MemoryBudget::new(1 << 20)), TrieConfig::default())
+        HeadState::empty(Incarnation([3; 32]), FoldMeta::new([1; 16]), store, PageCache::new(MemoryBudget::new(1 << 20)), TrieConfig::default(), IidKey::for_tests())
     }
 
     fn flushed_head(store: &Arc<dyn ObjectStore>) -> (HeadState, HeadState) {
         let memory = MemoryBudget::new(1 << 24);
         let live = put(&put(&LiveIndex::new(None, TrieConfig::default()), &docs(), 1, &memory), &other(), 2, &memory).seal();
         let empty = empty(store);
-        let head = HeadState::from_parts((*empty.catalog).clone(), Arc::clone(&empty.meta), live).unwrap();
+        let head = HeadState::from_parts((*empty.catalog).clone(), Arc::clone(&empty.meta), live, IidKey::for_tests()).unwrap();
         let first = head.step(Pos(3), &flush(docs(), 2, 10)).unwrap();
         (first.clone(), first.step(Pos(4), &flush(other(), 2, 11)).unwrap())
     }
@@ -342,7 +344,7 @@ mod tests {
         let delta = prior.write_delta(&empty(&store).catalog, Pos(4)).unwrap();
         for (key, bytes) in delta.objects().unwrap() { store.put(&key, bytes).await.unwrap(); }
         let head = HeadState::install(delta.root().unwrap(), &store, PageCache::new(MemoryBudget::new(0)),
-            LiveIndex::new(None, TrieConfig::default())).await.unwrap();
+            LiveIndex::new(None, TrieConfig::default()), IidKey::for_tests()).await.unwrap();
         let tables = [docs(), other()];
         let as_of = Timestamp(18);
         assert!(tables.iter().all(|table| !head.catalog.is_resident(table)));
@@ -364,7 +366,7 @@ mod tests {
         let delta = next.image().unwrap().write_delta(&prior, Pos(6)).unwrap();
         for (key, bytes) in delta.objects().unwrap() { store.put(&key, bytes).await.unwrap(); }
         let reopened = HeadState::install(delta.root().unwrap(), &store, PageCache::new(MemoryBudget::new(0)),
-            LiveIndex::new(None, TrieConfig::default())).await.unwrap();
+            LiveIndex::new(None, TrieConfig::default()), IidKey::for_tests()).await.unwrap();
         let reopened = reopened.make_resident(&[TableRef::new("public", "unrelated")]).await.unwrap();
         for table in &tables {
             assert!(!reopened.catalog.is_resident(table));
@@ -380,12 +382,12 @@ mod tests {
         let (_, both) = flushed_head(&store);
         let bare = both.catalog.write_delta(&empty(&store).catalog, Pos(4)).unwrap();
         for (key, bytes) in bare.objects().unwrap() { store.put(&key, bytes).await.unwrap(); }
-        assert!(HeadState::install(bare.root().unwrap(), &store, PageCache::new(MemoryBudget::new(1 << 20)), LiveIndex::new(None, TrieConfig::default())).await.is_err(),
+        assert!(HeadState::install(bare.root().unwrap(), &store, PageCache::new(MemoryBudget::new(1 << 20)), LiveIndex::new(None, TrieConfig::default()), IidKey::for_tests()).await.is_err(),
             "an image without fold metadata cannot be resumed");
         let delta = both.image().unwrap().write_delta(&empty(&store).catalog, Pos(4)).unwrap();
         for (key, bytes) in delta.objects().unwrap() { store.put(&key, bytes).await.unwrap(); }
 
-        let head = HeadState::install(delta.root().unwrap(), &store, PageCache::new(MemoryBudget::new(1 << 20)), LiveIndex::new(None, TrieConfig::default())).await.unwrap();
+        let head = HeadState::install(delta.root().unwrap(), &store, PageCache::new(MemoryBudget::new(1 << 20)), LiveIndex::new(None, TrieConfig::default()), IidKey::for_tests()).await.unwrap();
         assert_eq!(head.cut(), both.cut(), "the fold metadata is restored from the root");
         let limits = FoldMetaLimits { tables: 3, ..FoldMetaLimits::default() };
         assert_eq!(head.meta.limits(), FoldMetaLimits::default(), "limits are not part of the image");

@@ -247,17 +247,18 @@ impl OpenTransaction<'_> {
         if page.num_rows() == 0 { return Ok(()); }
         let ids = page.column(0).as_ref();
         let reader = ColumnReader::new(page.schema_ref().field(0))?;
+        let iids = self.buffer.iids(table);
         for row in 0..page.num_rows() {
-            self.buffer.erase_iid(table, receipt_erasure_iid(&reader, ids, row)?)?;
+            self.buffer.erase_iid(table, receipt_erasure_iid(&iids, &reader, ids, row)?)?;
         }
         Ok(())
     }
 }
 
-fn receipt_erasure_iid(reader: &ColumnReader<'_>, ids: &dyn Array, row: usize) -> Result<Iid> {
+fn receipt_erasure_iid(iids: &rtdb_types::TableIids, reader: &ColumnReader<'_>, ids: &dyn Array, row: usize) -> Result<Iid> {
     match reader.read_entity_id(ids, row) {
-        Ok(Some(id)) => Ok(id.iid()),
-        _ => Ok(reader.read(ids, row)?.entity_id()?.iid()),
+        Ok(Some(id)) => Ok(id.iid_in(iids)),
+        _ => Ok(iids.of(&reader.read(ids, row)?.entity_id()?)),
     }
 }
 
@@ -277,9 +278,10 @@ fn receipt_erasure_iids_match_raw_value_id_semantics() -> Result<()> {
     let field = to_field("_id", &ty)?;
     let array = build_array(&ty, &values)?;
     let reader = ColumnReader::new(&field)?;
+    let iids = rtdb_types::IidKey::for_tests().table(&TableRef::new("xt", "txs"));
     for row in 0..values.len() {
-        let expected = read_value(&field, array.as_ref(), row).and_then(|value| value.entity_id()).map(|id| id.iid());
-        assert_eq!(receipt_erasure_iid(&reader, array.as_ref(), row), expected);
+        let expected = read_value(&field, array.as_ref(), row).and_then(|value| value.entity_id()).map(|id| iids.of(&id));
+        assert_eq!(receipt_erasure_iid(&iids, &reader, array.as_ref(), row), expected);
     }
     Ok(())
 }

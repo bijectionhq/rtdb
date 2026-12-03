@@ -199,6 +199,9 @@ pub trait ResourceFactory: Send + Sync {
     fn table_history(&self, _configuration: &DatabaseConfig) -> Result<Option<Arc<dyn rtdb_maintenance::TableHistorySource>>> { Ok(None) }
     /// Holds each database's token keys. Without one, only an in-memory database issues tokens, under a volatile key service.
     fn key_service(&self) -> Option<Arc<dyn rtdb_crypt::KeyService>> { None }
+    /// The key home of every database's lineage secret, which the database derives its iids from when it opens.
+    /// Wrappers around another resource factory must forward this call.
+    fn lineage_secrets(&self) -> Result<Arc<dyn rtdb_types::LineageSecrets>> { Err(lineage_secrets_unconfigured()) }
 
     fn validate(&self, name: &str, configuration: &DatabaseConfig) -> Result<()>;
     /// Opens a fresh database storage region without opening logs; partial failures drain that region.
@@ -233,6 +236,10 @@ pub trait ResourceFactory: Send + Sync {
 
 type NativeServingAuthorities = BTreeMap<String, crate::serving::NativeServingAuthority>;
 
+fn lineage_secrets_unconfigured() -> Anomaly {
+    Anomaly::unsupported("rtdb/lineage-secrets-unconfigured", "The runtime has no key home for its databases' lineage secrets")
+}
+
 pub struct NativeResources {
     pub maximum_log_message_bytes: usize,
     pub log_queue_capacity: usize,
@@ -242,6 +249,7 @@ pub struct NativeResources {
     disk_cache: Option<Arc<DiskCache>>,
     pub(crate) classic_vault: Option<rtdb_storage::sealing::ClassicKeyVault>,
     key_service: Option<Arc<dyn rtdb_crypt::KeyService>>,
+    lineage_secrets: Option<Arc<dyn rtdb_types::LineageSecrets>>,
     native_checkpoint_keys: Option<Arc<dyn rtdb_crypt::KeyService>>,
     local_checkpoint_vault: Option<PathBuf>,
     kafka_checkpoint_vault: Option<PathBuf>,
@@ -259,7 +267,7 @@ pub struct NativeResources {
 impl Default for NativeResources {
     fn default() -> Self {
         Self { maximum_log_message_bytes: 64 * 1024 * 1024, log_queue_capacity: 64, read_only_log: ReadOnlyLocalLogOptions::default(),
-            log_factories: BTreeMap::new(), storage_factories: BTreeMap::new(), disk_cache: None, classic_vault: None, key_service: None, native_checkpoint_keys: None, local_checkpoint_vault: None, kafka_checkpoint_vault: None, io: IoRegion::new(),
+            log_factories: BTreeMap::new(), storage_factories: BTreeMap::new(), disk_cache: None, classic_vault: None, key_service: None, lineage_secrets: None, native_checkpoint_keys: None, local_checkpoint_vault: None, kafka_checkpoint_vault: None, io: IoRegion::new(),
             memory_transaction_clock: None, local_log_clock: Arc::new(|| Ok(crate::Clock::now(&crate::SystemClock))), local_log_uses_clock_for_non_transactions: false,
             apple_sync: AppleSync::Full, checkpoint_segments: false, single_journal: false,
             serving_authorities: BTreeMap::new() }
@@ -282,6 +290,10 @@ impl NativeResources {
     pub fn disk_cache(&self) -> Option<&Arc<DiskCache>> { self.disk_cache.as_ref() }
     pub fn with_key_service(mut self, keys: Arc<dyn rtdb_crypt::KeyService>) -> Self {
         self.key_service = Some(keys);
+        self
+    }
+    pub fn with_lineage_secrets(mut self, secrets: Arc<dyn rtdb_types::LineageSecrets>) -> Self {
+        self.lineage_secrets = Some(secrets);
         self
     }
     pub fn with_native_checkpoint_keys(mut self, keys: Arc<dyn rtdb_crypt::KeyService>) -> Self {
@@ -400,6 +412,9 @@ pub(crate) fn validate_database_shape(name: &str, configuration: &DatabaseConfig
 impl ResourceFactory for NativeResources {
     fn apple_sync(&self) -> AppleSync { self.apple_sync }
     fn key_service(&self) -> Option<Arc<dyn rtdb_crypt::KeyService>> { self.key_service.clone() }
+    fn lineage_secrets(&self) -> Result<Arc<dyn rtdb_types::LineageSecrets>> {
+        self.lineage_secrets.clone().ok_or_else(lineage_secrets_unconfigured)
+    }
 
     fn native_checkpoint_keys(&self) -> Option<Arc<dyn rtdb_crypt::KeyService>> { self.native_checkpoint_keys.clone() }
 

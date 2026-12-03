@@ -11,7 +11,6 @@ use rtdb_columnar::{ArrowCell, EntityIdRef, MemoryBudget, MemoryReservation, Own
 use rtdb_format::{envelope::{ReplicaBody, ReplicaEnvelope}, data::{StoredEvent, StoredOperation}, generated::xtdb::log::proto::{AcceptanceStage, ResolvedTx as WireResolvedTx, resolved_tx::DbOp}};
 use rtdb_format::transit::{self, TransitValue as T};
 use rtdb_index::{Snapshot, StagedWrite, TransactionBuffer};
-pub use rtdb_index::entity_iid;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryCursor, QueryOptions};
 use rtdb_storage::cache::BufferPool;
 use rtdb_types::{Anomaly, AnomalyCategory, EntityId, EventHeader, EventOp, Iid, Interval, LogicalType, OwnedRelation, PLACED_ATTEMPT_OUTCOME_TABLE, PlacedAttempt, Result, ScalarType, SourcePosition, TableRef, TimeUnit, Timestamp, TransactionKey, TxId, Value, kernel::Pos};
@@ -1076,6 +1075,9 @@ impl<'a> OpenTransaction<'a> {
     }
     pub fn tx_key(&self) -> TransactionKey { self.buffer.tx_key() }
 
+    /// The iids of `table` in the database this transaction writes.
+    pub fn iids(&self, table: &TableRef) -> rtdb_types::TableIids { self.buffer.iids(table) }
+
     fn decision_time(&self) -> Timestamp {
         self.clock_slot.map_or_else(|| self.receiver_time(), |slot| slot.reading)
     }
@@ -1100,13 +1102,14 @@ impl<'a> OpenTransaction<'a> {
             let archive_replay = result.committed() && self.hosted_replay.is_some();
             self.write_attempt_outcome(attempt, &result, clock.time, controls, worlds, archive_replay)?;
         }
+        let iid_key = self.buffer.iid_key().clone();
         let mut writes = self.buffer.stage()?;
         if let Some(prepared) = prepared {
             writes.install_prepared_generation(prepared, &self.context.memory)?;
         }
         if let Some(replay) = self.hosted_replay.as_ref().filter(|_| result.committed()) {
             crate::hosted_control::replay_rank::verify(
-                replay.rank(), writes.tables(), result.tx_key(), &self.context.memory,
+                replay.rank(), writes.tables(), result.tx_key(), &self.context.memory, &iid_key,
             )?;
         }
         ResolvedTx::new(writes, result, input, None, None, self.context)
@@ -1150,7 +1153,8 @@ impl<'a> OpenTransaction<'a> {
     pub fn append_arrow_deletes<'b>(
         &mut self, table: &TableRef, ids: impl ExactSizeIterator<Item = Result<EntityIdRef<'b>>> + Clone,
     ) -> Result<()> {
-        let iids = ids.map(|id| id.map(|id| entity_iid(table, id)));
+        let table_iids = self.buffer.iids(table);
+        let iids = ids.map(move |id| id.map(|id| id.iid_in(&table_iids)));
         if iids.len() == 0 { return Ok(()); }
         let system_from = self.tx_key().system_time;
         let mut checked_rows = 0;
@@ -1561,7 +1565,8 @@ impl<'a> OpenTransaction<'a> {
                     return Ok(());
                 }
                 if let Some(documents) = control.arrow_replacement() {
-                    return self.put_arrow_documents(&control.table(), documents, Some(&[control.id().iid()]),
+                    let iid = self.buffer.iids(&control.table()).of(control.id());
+                    return self.put_arrow_documents(&control.table(), documents, Some(&[iid]),
                         Some(Timestamp(0)), Some(Timestamp::MAX), false).await;
                 }
                 if let Some(replacement) = control.replacement() {
@@ -1630,7 +1635,7 @@ impl<'a> OpenTransaction<'a> {
                 check_table(table)?;
                 for id in ids.ids() {
                     self.buffer.erase(table.clone(), id)?;
-                    let iid = entity_iid(table, id.into());
+                    let iid = self.buffer.iids(table).of(id);
                     self.retire_unit_metadata(table, iid, None).await?;
                 }
                 Ok(())
@@ -1651,8 +1656,9 @@ impl<'a> OpenTransaction<'a> {
         let memory = &self.context.memory;
         let _iids = memory.reserve(documents.array().len().checked_mul(std::mem::size_of::<Iid>()).ok_or_else(overflow)?)?;
         let reader = documents.id_reader()?;
+        let table_iids = self.buffer.iids(table);
         let iids = (0..documents.array().len())
-            .map(|row| documents.with_entity_id(row, reader.as_ref(), memory, |id| entity_iid(table, id)))
+            .map(|row| documents.with_entity_id(row, reader.as_ref(), memory, |id| id.iid_in(&table_iids)))
             .collect::<Result<Vec<_>>>()?;
         let batch = documents.patch_parameter(&iids, &self.context.memory)?;
         let ty = rtdb_columnar::from_field(batch.batch().schema_ref().field(0))?;
@@ -2002,7 +2008,7 @@ impl<'a> OpenTransaction<'a> {
             .map_err(|error| Anomaly::fault("rtdb.owned/path-catalog", error.to_string()))?;
         let header = EventHeader { position: None,
             commit_position: 0,
-            iid: rtdb_types::EntityId::String(name.name().into()).iid(),
+            iid: self.buffer.iids(&catalog).of(&rtdb_types::EntityId::String(name.name().into())),
             system_from: self.tx_key().system_time,
             valid_time: Interval::ALL,
             op: EventOp::Put,
@@ -2075,7 +2081,7 @@ impl<'a> OpenTransaction<'a> {
         ]).map_err(|error| Anomaly::fault("rtdb.owned/path-catalog", error.to_string()))?;
         let header = EventHeader { position: None,
             commit_position: 0,
-            iid: rtdb_types::EntityId::String(name.name().into()).iid(),
+            iid: self.buffer.iids(&catalog).of(&rtdb_types::EntityId::String(name.name().into())),
             system_from: self.tx_key().system_time,
             valid_time: Interval::ALL,
             op: EventOp::Put,
@@ -3140,12 +3146,13 @@ impl<'a> OpenTransaction<'a> {
             return Err(purge_path_uncovered());
         }
         let fixed_before = self.fixed_range_before(owner, relation, id, valid).await;
+        let iid = self.buffer.iids(&relation.table(owner)).of(id);
         let position = self.buffer.append_to(&relation.table(owner), StoredEvent {
             position: None,
             origin: Some(origin),
             commit_position: 0,
             entity_key: Some(id.handle_bytes().into()),
-            iid: id.iid(),
+            iid,
             system_from: self.tx_key().system_time,
             valid_time: valid,
             operation: StoredOperation::Redacted,
@@ -3254,20 +3261,22 @@ impl<'a> OpenTransaction<'a> {
         // when the locality prefix is shared or the key has no live winner.
         let first_erase = !self.owned_changes.get(relation.name()).is_some_and(|group| group.erased);
         let fixed_before = self.fixed_range_before(owner, relation, id, Interval::ALL).await;
+        let iid = self.buffer.iids(&table).of(id);
         let position = self.buffer.append_to(&table, StoredEvent { position: None,
             origin: None,
             commit_position: 0,
-            entity_key: Some(id.handle_bytes().into()), iid: id.iid(),
+            entity_key: Some(id.handle_bytes().into()), iid,
             system_from: self.tx_key().system_time, valid_time: Interval::ALL,
             operation: StoredOperation::Erase, recency: None,
         })?;
-        self.retire_unit_metadata(&table, id.iid(), Some(&id.handle_bytes())).await?;
+        self.retire_unit_metadata(&table, iid, Some(&id.handle_bytes())).await?;
         let fixed = self.fixed_range_pair(id, fixed_before, |_| Ok(None));
         self.record_owned_change(relation, id.clone(), kind, Interval::ALL, position, fixed)?;
         let floors = relation.purge_floor_table(owner);
         let update = bucket.advance(id, ordered)?;
+        let update_iid = self.buffer.iids(&floors).of(update.id());
         if !update.arrow_document(&self.context.memory).ok().flatten().is_some_and(|document| {
-            self.try_stage_control_put(&floors, update.id().iid(), Interval::ALL, document)
+            self.try_stage_control_put(&floors, update_iid, Interval::ALL, document)
         }) {
             self.buffer.put(floors.clone(), update.document(), Interval::ALL)?;
         } else {
@@ -3348,8 +3357,9 @@ impl<'a> OpenTransaction<'a> {
         self.track_capacity_mutation(owner, relation, id, valid).await?;
         let fixed_before = self.fixed_range_before(owner, relation, id, valid).await;
         let system_from = self.tx_key().system_time;
+        let iid = self.buffer.iids(&relation.table(owner)).of(id);
         let position = self.buffer.append_to(&relation.table(owner), StoredEvent { position: None, origin: None, commit_position: 0, entity_key: Some(id.handle_bytes().into()),
-            iid: id.iid(), system_from, valid_time: valid, operation: StoredOperation::Delete, recency: None,
+            iid, system_from, valid_time: valid, operation: StoredOperation::Delete, recency: None,
         })?;
         let fixed = self.fixed_range_pair(id, fixed_before, |_| Ok(None));
         self.record_owned_change(relation, id.clone(), rtdb_types::OwnedChangeKind::Delete, valid, position, fixed)
@@ -3372,7 +3382,7 @@ impl<'a> OpenTransaction<'a> {
                 return Err(Anomaly::incorrect("xtdb/invalid-iids", "Document and IID counts differ"));
             }
             for (document, iid) in documents.rows().iter().zip(iids) {
-                if crate::source::owned_document_id(document, &self.context.memory)?.iid() != *iid {
+                if self.buffer.iids(&table).of(&crate::source::owned_document_id(document, &self.context.memory)?) != *iid {
                     return Err(Anomaly::incorrect("xtdb/invalid-iids", "Owned document IID does not match its identity"));
                 }
             }
@@ -3687,7 +3697,7 @@ impl<'a> OpenTransaction<'a> {
         let mut projection = OwnedPutProjection::default();
         for row in 0..array.len() {
             let (id, _identity) = read_id(row)?;
-            let iid = iids.map_or_else(|| entity_iid(&table, (&id).into()), |iids| iids[row]);
+            let iid = iids.map_or_else(|| self.buffer.iids(&table).of(&id), |iids| iids[row]);
             let mut positions = Vec::new();
             let mut kind = OwnedChangeKind::Put;
             for (position, cell) in row_cells(row).enumerate() {
@@ -3733,8 +3743,9 @@ impl<'a> OpenTransaction<'a> {
             if iids.len() != documents.row_count() {
                 return Err(Anomaly::incorrect("xtdb/invalid-iids", "Document and IID counts differ"));
             }
+            let table_iids = self.buffer.iids(&relation.table(owner));
             for (row, iid) in iids.iter().enumerate() {
-                if documents.owned_id_ref(row)?.iid() != *iid {
+                if documents.owned_id_ref(row)?.iid_in(&table_iids) != *iid {
                     return Err(Anomaly::incorrect("xtdb/invalid-iids", "Owned document IID does not match its identity"));
                 }
             }
@@ -3864,7 +3875,7 @@ impl<'a> OpenTransaction<'a> {
             let _id = memory.reserve(rtdb_columnar::estimate_copy_cell_bytes(id_cell.field, id_cell.array, row)?.saturating_mul(4))?;
             let id = documents.owned_id(row)?;
             require_root_carrier_id(relation, (&id).into())?;
-            let iid = entity_iid(&table, (&id).into());
+            let iid = self.buffer.iids(&table).of(&id);
             if !cell_is_present(id_cell)? || replay.is_some_and(|iids| iids[row] != iid) {
                 return Err(Anomaly::incorrect("xtdb/invalid-iids", "Owned document IID does not match its identity"));
             }
@@ -3992,7 +4003,7 @@ impl<'a> OpenTransaction<'a> {
         let key = if relation.is_world_catalog() {
             None
         } else {
-            if iid != entity_iid(table, id.into()) {
+            if iid != self.buffer.iids(table).of(id) {
                 return Err(Anomaly::incorrect("rtdb.owned/invalid-locality", "Owned row locality differs from the canonical key"));
             }
             self.track_unique_mutation(owner, relation, id, valid).await?;
@@ -4074,7 +4085,7 @@ impl<'a> OpenTransaction<'a> {
         ]).map_err(|error| Anomaly::fault("rtdb.owned/lifetime-floor", error.to_string()))?;
         let header = EventHeader {
             position: None,
-            commit_position: 0, iid: EntityId::String(relation.name().into()).iid(),
+            commit_position: 0, iid: self.buffer.iids(&relation.lifetime_table(owner)).of(&EntityId::String(relation.name().into())),
             system_from: self.tx_key().system_time, valid_time: Interval::ALL, op: EventOp::Put,
         };
         let batch = rtdb_format::data::owned_put_batch(Arc::new(StructArray::from(document)), &[header], None, &self.context.memory)?;
@@ -4094,7 +4105,7 @@ impl<'a> OpenTransaction<'a> {
         let is_content = |name: &str| !matches!(name, "_valid_from" | "_valid_to");
         for (index, document) in documents.rows().iter().enumerate() {
             let id = crate::source::owned_document_id(document, &self.context.memory)?;
-            let iid = match iids { Some(iids) => iids[index], None => entity_iid(table, (&id).into()) };
+            let iid = match iids { Some(iids) => iids[index], None => self.buffer.iids(table).of(&id) };
             let default_from = from.unwrap_or(self.terms_time);
             let default_to = to.unwrap_or(Timestamp::MAX);
             let row_from = document.get("_valid_from").map(|value| timestamp(value, default_from)).transpose()?.unwrap_or(default_from);
@@ -4249,10 +4260,11 @@ impl<'a> OpenTransaction<'a> {
             match column { Some(column) => column.time(row, default), None => Ok(default) }
         };
         let system_from = self.tx_key().system_time;
+        let table_iids = self.buffer.iids(table);
         let header = |row| {
             let iid = match iids {
                 Some(iids) => iids.get(row).copied().ok_or_else(|| Anomaly::incorrect("xtdb/invalid-iids", "Document and IID counts differ"))?,
-                None => documents.with_entity_id(row, id.as_ref(), &memory, |id| entity_iid(table, id))?,
+                None => documents.with_entity_id(row, id.as_ref(), &memory, |id| id.iid_in(&table_iids))?,
             };
             let valid_time = interval(row_time(&row_from, row, from.unwrap_or(system_from))?, row_time(&row_to, row, to.unwrap_or(Timestamp::MAX))?)?;
             Ok(EventHeader { position: None, commit_position: 0, iid, system_from, valid_time, op: EventOp::Put })
@@ -4329,11 +4341,13 @@ impl<'a> OpenTransaction<'a> {
 
             let unit = metadata.erasure_unit()?;
             let linked = match &unit {
-                Some(MetadataErasureUnit::Table { table, id }) => Some((table.clone(), id.iid(), None)),
+                Some(MetadataErasureUnit::Table { table, id }) => Some((table.clone(), self.buffer.iids(table).of(id), None)),
                 Some(MetadataErasureUnit::Owned { relation, id }) => self.options.user.as_deref()
                     .filter(|owner| !owner.is_empty()).map(|owner| {
                         let id = id.as_ref();
-                        (relation.table(owner), id.iid(), Some(id))
+                        let table = relation.table(owner);
+                        let iid = id.iid_in(&self.buffer.iids(&table));
+                        (table, iid, Some(id))
                     }),
                 None => None,
             };
@@ -5382,7 +5396,7 @@ mod tests {
             cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
             execution_observer: None, tracer: None,
         };
-        let partition = rtdb_index::PartitionState::empty(Default::default())?;
+        let partition = rtdb_index::PartitionState::empty(Default::default(), rtdb_types::IidKey::for_tests())?;
         let relation = OwnedRelation::new("scalar_facts")?;
         let schema = rtdb_types::OwnedSchema::from_json(br#"{
             "fields":[{"name":"v","type":{"kind":"decimal","precision":4,"scale":2,"bitWidth":128},"optional":true,"nullable":true}],
@@ -5463,7 +5477,7 @@ mod tests {
             cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
             execution_observer: None, tracer: None,
         };
-        let partition = rtdb_index::PartitionState::empty(Default::default())?;
+        let partition = rtdb_index::PartitionState::empty(Default::default(), rtdb_types::IidKey::for_tests())?;
         let relation = OwnedRelation::new("union_facts")?;
         let schema = rtdb_types::OwnedSchema::from_json(br#"{
             "version":2,"validity":"explicit",
@@ -5538,7 +5552,7 @@ mod tests {
             cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
             execution_observer: None, tracer: None,
         };
-        let partition = rtdb_index::PartitionState::empty(Default::default())?;
+        let partition = rtdb_index::PartitionState::empty(Default::default(), rtdb_types::IidKey::for_tests())?;
         let relation = OwnedRelation::new("expiring")?;
         let schema = rtdb_types::OwnedSchema::from_json(br#"{
             "fields":[{"name":"v","type":{"kind":"binary"},"optional":true,"nullable":true}],
@@ -5606,7 +5620,7 @@ mod tests {
         };
         let relation = rtdb_types::OwnedRelation::new("records")?;
         let table = relation.table("owner");
-        let snapshot = rtdb_index::PartitionState::empty(Default::default())?.snapshot();
+        let snapshot = rtdb_index::PartitionState::empty(Default::default(), rtdb_types::IidKey::for_tests())?.snapshot();
         let key = TransactionKey { tx_id: TxId(2), system_time: Timestamp(99) };
         let observed = Timestamp(100);
         for id in [
@@ -5657,24 +5671,25 @@ mod tests {
                 (&canonical, true, false),
             ] {
                 let mut tx = OpenTransaction::new(snapshot.clone(), key, &replayed.options, &context)?;
+                let iid = tx.iids(&table).of(&id);
                 let document = StructFields::from([("_id".into(), id.as_value())]);
                 if arrow {
                     let document = Value::Struct(document);
                     let array = rtdb_columnar::build_array(&document.logical_type(), std::slice::from_ref(&document))?;
                     let header = EventHeader {
-                        position: None, commit_position: 0, iid: id.iid(),
+                        position: None, commit_position: 0, iid: iid,
                         system_from: key.system_time, valid_time: Interval::ALL, op: EventOp::Put,
                     };
                     tx.buffer.append_owned_put(&table, array, header, handle, None)?;
                 } else {
                     tx.buffer.append(table.clone(), StoredEvent {
-                        position: None, origin: None, commit_position: 0, entity_key: Some(Arc::from(handle.as_slice())), iid: id.iid(),
+                        position: None, origin: None, commit_position: 0, entity_key: Some(Arc::from(handle.as_slice())), iid: iid,
                         system_from: key.system_time, valid_time: Interval::ALL, recency: None, operation: StoredOperation::Put(document),
                     })?;
                 }
                 if erased {
                     tx.buffer.append(table.clone(), StoredEvent {
-                        position: None, origin: None, commit_position: 0, entity_key: Some(Arc::from(handle.as_slice())), iid: id.iid(),
+                        position: None, origin: None, commit_position: 0, entity_key: Some(Arc::from(handle.as_slice())), iid: iid,
                         system_from: key.system_time, valid_time: Interval::ALL, recency: None, operation: StoredOperation::Erase,
                     })?;
                 }
@@ -5688,7 +5703,7 @@ mod tests {
                     let StoredOperation::Put(row) = event.operation else { panic!("Expected a retained receipt"); };
                     assert_eq!(row.get("user_metadata"), Some(&metadata));
                     assert_eq!(row.get(retention::METADATA_ERASURE_UNIT),
-                        Some(&Value::Utf8(retention::metadata_erasure_key(&table, id.iid(), Some(&canonical)))));
+                        Some(&Value::Utf8(retention::metadata_erasure_key(&table, iid, Some(&canonical)))));
                 }
             }
         }
@@ -5732,7 +5747,7 @@ mod tests {
             },
             cursor: None,
         };
-        let state = rtdb_index::PartitionState::empty(Default::default()).unwrap();
+        let state = rtdb_index::PartitionState::empty(Default::default(), rtdb_types::IidKey::for_tests()).unwrap();
         let cut = CatalogCut { through: ReplicaPosition(0), ..writer.proposed_floor };
         state.publish_catalog_cut(cut, rtdb_types::CatalogCheckpoint { boundary: cut.through, root: [1; 32] }).unwrap();
         let memory = MemoryBudget::new(1 << 24);
@@ -5783,7 +5798,7 @@ mod tests {
             cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
             execution_observer: None, tracer: None,
         };
-        let state = rtdb_index::PartitionState::empty(Default::default()).unwrap();
+        let state = rtdb_index::PartitionState::empty(Default::default(), rtdb_types::IidKey::for_tests()).unwrap();
         let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &memory).unwrap();
         let plans = Arc::clone(&resolver.plans);
         let mut position = 0;
@@ -5821,7 +5836,7 @@ mod tests {
             cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
             execution_observer: None, tracer: None,
         };
-        let state = rtdb_index::PartitionState::empty(Default::default()).unwrap();
+        let state = rtdb_index::PartitionState::empty(Default::default(), rtdb_types::IidKey::for_tests()).unwrap();
         let options = SubmitOptions::default();
         let mut tx = OpenTransaction::new(state.value().snapshot(), TransactionKey { tx_id: TxId(0), system_time: Timestamp(100) }, &options, &resolve).unwrap();
         let baseline = memory.used_bytes();
@@ -5909,7 +5924,7 @@ mod tests {
             execution_observer: None,
             tracer: None,
         };
-        let state = rtdb_index::PartitionState::empty(Default::default())?;
+        let state = rtdb_index::PartitionState::empty(Default::default(), rtdb_types::IidKey::for_tests())?;
         let options = SubmitOptions { user: Some("owner".into()), ..Default::default() };
         let mut installation = OpenTransaction::new(
             state.value().snapshot(), TransactionKey { tx_id: TxId(1), system_time: Timestamp(100) }, &options, &context,
@@ -5961,7 +5976,7 @@ mod tests {
             tracer: None,
         };
         let options = SubmitOptions { user: Some("owner".into()), ..Default::default() };
-        let state = rtdb_index::PartitionState::empty(Default::default())?;
+        let state = rtdb_index::PartitionState::empty(Default::default(), rtdb_types::IidKey::for_tests())?;
         let installed_at = TransactionKey { tx_id: TxId(1), system_time: Timestamp(100) };
         let mut installation = OpenTransaction::new(state.snapshot(), installed_at, &options, &context)?;
         let relation = OwnedRelation::new("places")?;
@@ -6087,7 +6102,7 @@ mod tests {
             execution_observer: None,
             tracer: None,
         };
-        let state = rtdb_index::PartitionState::empty(Default::default())?;
+        let state = rtdb_index::PartitionState::empty(Default::default(), rtdb_types::IidKey::for_tests())?;
         let options = SubmitOptions { user: Some("owner".into()), ..Default::default() };
         let cut = TransactionKey { tx_id: TxId(1), system_time: Timestamp(100) };
         let relation = OwnedRelation::new("facts")?;
@@ -6173,7 +6188,7 @@ mod tests {
             execution_observer: None,
             tracer: None,
         };
-        let state = rtdb_index::PartitionState::empty(Default::default())?;
+        let state = rtdb_index::PartitionState::empty(Default::default(), rtdb_types::IidKey::for_tests())?;
         let options = SubmitOptions { user: Some("owner".into()), ..Default::default() };
         let relation = OwnedRelation::new("facts")?;
         let schema = OwnedSchema::from_json(
@@ -6269,7 +6284,7 @@ mod tests {
             execution_observer: None,
             tracer: None,
         };
-        let state = rtdb_index::PartitionState::empty(Default::default())?;
+        let state = rtdb_index::PartitionState::empty(Default::default(), rtdb_types::IidKey::for_tests())?;
         let options = SubmitOptions { user: Some("owner".into()), ..Default::default() };
         let relation = OwnedRelation::new("facts")?;
         let schema = OwnedSchema::from_json(br#"{"fields":[
@@ -6428,7 +6443,7 @@ mod tests {
             execution_observer: None,
             tracer: None,
         };
-        let state = rtdb_index::PartitionState::empty(Default::default())?;
+        let state = rtdb_index::PartitionState::empty(Default::default(), rtdb_types::IidKey::for_tests())?;
         let options = SubmitOptions { user: Some("owner".into()), ..Default::default() };
         let relation = OwnedRelation::new("facts")?;
         let path = OwnedRelation::new("by-key")?;
@@ -6779,7 +6794,7 @@ mod tests {
                 default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
                 execution_observer: None, tracer: None,
             };
-            let base = rtdb_index::PartitionState::empty(Default::default())?;
+            let base = rtdb_index::PartitionState::empty(Default::default(), rtdb_types::IidKey::for_tests())?;
             let options = SubmitOptions::default();
             let mut tx = OpenTransaction::new(base.snapshot(), key, &options, &context)?;
             let page = OwnedBatch::new(page.clone(), &memory)?;
@@ -6831,7 +6846,7 @@ mod tests {
         let header = |row| Ok(EventHeader { position: None, commit_position: 0, iid: Iid([row as u8; 16]),
             system_from: key.system_time, valid_time: Interval::ALL, op: EventOp::Put });
         let base = Snapshot::new(Arc::new(rtdb_index::TrieCatalog::default()), Arc::new(rtdb_index::TableCatalog::default()),
-            Arc::new(rtdb_index::LiveIndex::new(None, rtdb_trie::TrieConfig::default())));
+            Arc::new(rtdb_index::LiveIndex::new(None, rtdb_trie::TrieConfig::default())), rtdb_types::IidKey::for_tests());
         let mut old = TransactionBuffer::new(base.clone(), key, Arc::clone(&memory)).unwrap();
         for row in 0..input.len() {
             let (document, offset) = mutation_document(&input, row).unwrap();
@@ -6910,7 +6925,7 @@ mod tests {
         ]))).collect::<Vec<_>>();
         let doc_type = docs[0].logical_type();
         let doc_field = rtdb_columnar::to_field("doc", &doc_type).unwrap();
-        let iids = (1i64..=2).map(|id| rtdb_types::EntityId::Integer(id).iid().0).collect::<Vec<_>>();
+        let iids = (1i64..=2).map(|id| rtdb_types::IidKey::for_tests().table(&TableRef::new("public", "docs")).of(&rtdb_types::EntityId::Integer(id)).0).collect::<Vec<_>>();
         let columns: Vec<ArrayRef> = vec![
             Arc::new(FixedSizeBinaryArray::try_from_iter(iids.iter()).unwrap()),
             Arc::new(TimestampMicrosecondArray::from(vec![12, 50]).with_timezone("UTC")),
@@ -6957,7 +6972,7 @@ mod tests {
         let other = TableRef::new("public", "other");
         let memory = MemoryBudget::new(1 << 24);
         let input_memory = MemoryBudget::new(1 << 24);
-        let base = rtdb_index::PartitionState::empty(Default::default())?;
+        let base = rtdb_index::PartitionState::empty(Default::default(), rtdb_types::IidKey::for_tests())?;
         let stage = |typed| {
             let mut buffer = TransactionBuffer::new(base.snapshot(), key, Arc::clone(&memory))?;
             let page = OwnedBatch::new(tombstone_selection(
@@ -6975,7 +6990,7 @@ mod tests {
             tombstones(&mut buffer, &other, MutationKind::Erase)?;
             let fields = document.iter().map(|(name, value)| (name.clone(), value.logical_type())).collect();
             let put = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None,
-                iid: EntityId::Integer(1).iid(), system_from: key.system_time, valid_time: Interval::ALL,
+                iid: buffer.iids(&table).of(&EntityId::Integer(1)), system_from: key.system_time, valid_time: Interval::ALL,
                 operation: StoredOperation::Put(document), recency: None };
             buffer.append_batch(&table, rtdb_format::data::owned_event_batch(&[put], Some(fields), false, &memory)?)?;
             tombstones(&mut buffer, &table, MutationKind::Erase)?;
@@ -7009,7 +7024,7 @@ mod tests {
     fn tombstone_page_fallback_keeps_row_errors_and_empty_schema_validation() -> Result<()> {
         let key = TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) };
         let table = TableRef::new("public", "items");
-        let base = rtdb_index::PartitionState::empty(Default::default())?;
+        let base = rtdb_index::PartitionState::empty(Default::default(), rtdb_types::IidKey::for_tests())?;
         let page = tombstone_selection(vec![Some([1; 16]), Some([2; 16]), None],
             vec![None, Some(20), None], vec![None, Some(20), None]);
         for (budget, error) in [(1, "rtdb/memory-budget-exceeded"), (1 << 20, "xtdb.indexer/invalid-valid-times")] {
@@ -7055,7 +7070,7 @@ mod tests {
         let options = SubmitOptions::default();
         let prior = TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) };
         let key = TransactionKey { tx_id: TxId(2), system_time: Timestamp(20) };
-        let base = rtdb_index::PartitionState::empty(Default::default())?;
+        let base = rtdb_index::PartitionState::empty(Default::default(), rtdb_types::IidKey::for_tests())?;
         let owner = "owner";
         let relation = OwnedRelation::new("facts")?;
         let table = relation.purge_floor_table(owner);
@@ -7081,7 +7096,8 @@ mod tests {
             let mut baseline = OpenTransaction::new(base.snapshot(), key, &options, &context)?;
             let mut positioned = OpenTransaction::new(base.snapshot(), key, &options, &context)?;
             baseline.buffer.put(table.clone(), update.document(), Interval::ALL)?;
-            assert!(positioned.try_stage_control_put(&table, uuid.iid(), Interval::ALL, arrow));
+            let uuid_iid = positioned.iids(&table).of(&uuid);
+            assert!(positioned.try_stage_control_put(&table, uuid_iid, Interval::ALL, arrow));
             if with_coverage {
                 for transaction in [&mut baseline, &mut positioned] {
                     transaction.buffer.put(table.clone(), rtdb_query::purge_coverage_document(2), Interval::ALL)?;
@@ -7101,7 +7117,7 @@ mod tests {
     fn a_tombstone_page_does_not_retain_a_reservation_per_row() -> Result<()> {
         let key = TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) };
         let table = TableRef::new("public", "items");
-        let base = rtdb_index::PartitionState::empty(Default::default())?;
+        let base = rtdb_index::PartitionState::empty(Default::default(), rtdb_types::IidKey::for_tests())?;
         let memory = MemoryBudget::new(128 << 10);
         let page = tombstone_selection(vec![Some([1; 16]); 64], vec![None; 64], vec![None; 64]);
         let mut buffer = TransactionBuffer::new(base.snapshot(), key, Arc::clone(&memory))?;
@@ -7129,7 +7145,7 @@ mod tests {
             items.clone(), receipts.clone(), crate::bounded_retry::bounded_receipts_table(),
             crate::replay_submission::replay_table(), TableRef::new("xt", rtdb_types::PLACED_ATTEMPT_OUTCOME_TABLE),
         ];
-        let base = rtdb_index::PartitionState::empty(Default::default())?;
+        let base = rtdb_index::PartitionState::empty(Default::default(), rtdb_types::IidKey::for_tests())?;
         let options = SubmitOptions::default();
         let mut tx = OpenTransaction::new(base.snapshot(), key, &options, &context)?;
         tx.buffer.put(items.clone(), StructFields::from([("_id".into(), Value::I64(1))]), Interval::new(Timestamp(10), Timestamp::MAX)?)?;
@@ -7161,7 +7177,7 @@ mod tests {
         };
         let key = TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) };
         let table = TableRef::new("public", "items");
-        let base = rtdb_index::PartitionState::empty(Default::default())?;
+        let base = rtdb_index::PartitionState::empty(Default::default(), rtdb_types::IidKey::for_tests())?;
         let options = SubmitOptions::default();
         let mut tx = OpenTransaction::new(base.snapshot(), key, &options, &context)?;
         tx.append_arrow_deletes(&table, (0u8..64).map(|id| Ok(EntityIdRef::Uuid([id; 16]))))?;
@@ -7196,7 +7212,7 @@ mod tests {
         for id in 0..66u8 {
             let event = events.header(usize::from(id))?;
             assert_eq!(event.position.unwrap().ordinal, u64::from(id));
-            assert_eq!(event.iid, entity_iid(&table, EntityIdRef::Uuid([id; 16])));
+            assert_eq!(event.iid, EntityIdRef::Uuid([id; 16]).iid_in(&rtdb_types::IidKey::for_tests().table(&table)));
             assert_eq!(event.op, EventOp::Delete);
             assert_eq!(event.valid_time, Interval::new(key.system_time, Timestamp::MAX)?);
         }
@@ -7216,7 +7232,7 @@ mod tests {
             cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
             execution_observer: None, tracer: None,
         };
-        let state = rtdb_index::PartitionState::empty(Default::default()).unwrap();
+        let state = rtdb_index::PartitionState::empty(Default::default(), rtdb_types::IidKey::for_tests()).unwrap();
         let options = SubmitOptions::default();
         let system_time = Timestamp(1_000_000);
         let mut tx = OpenTransaction::new(state.value().snapshot(), TransactionKey { tx_id: TxId(0), system_time }, &options, &resolve).unwrap();

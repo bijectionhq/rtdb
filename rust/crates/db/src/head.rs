@@ -33,7 +33,7 @@ pub(crate) fn incarnation(database: Uuid) -> Incarnation {
 /// The head of a database no flush has announced yet.
 pub(crate) fn empty(database: Uuid, catalogs: &Catalogs) -> HeadState {
     HeadState::empty(incarnation(database), FoldMeta::new(*database.as_bytes()).with_limits(catalogs.fold_meta_limits), &catalogs.store,
-        Arc::clone(&catalogs.cache), TrieConfig::default())
+        Arc::clone(&catalogs.cache), TrieConfig::default(), catalogs.iid_key.clone())
 }
 
 /// Why an announced root could not be installed, for the caller to act on: a deterministic refusal quarantines the
@@ -104,7 +104,7 @@ pub(crate) async fn open(root: ObjectRef, announce: &Announce, catalogs: &Catalo
         .map_err(|_| refused(&"an announced position exceeds the transaction id range"))?;
     let flushed = TransactionKey { tx_id, system_time: announce.t_through };
     let head = HeadState::install(root, &catalogs.store, Arc::clone(&catalogs.cache),
-        LiveIndex::new(Some(flushed), TrieConfig::default())).await
+        LiveIndex::new(Some(flushed), TrieConfig::default()), catalogs.iid_key.clone()).await
         .map_err(|error| match error.category {
             // Unavailable storage refuses nothing deterministically: the caller retries the install.
             AnomalyCategory::Unavailable | AnomalyCategory::Busy => error,
@@ -151,7 +151,8 @@ pub(crate) async fn open_fork(database: Uuid, parent: Uuid, pin: ForkPin, catalo
     let meta = FoldMeta::fork_child(&parent_meta, *parent.as_bytes(), *database.as_bytes(), pin.at, cut, lineage, catalogs.fold_meta_limits)
         .map_err(|error| refused(&error))?;
     let system_time = meta.head().system_time;
-    HeadState::from_parts(catalog, Arc::new(meta), LiveIndex::new(Some(TransactionKey { tx_id, system_time }), TrieConfig::default()))
+    HeadState::from_parts(catalog, Arc::new(meta), LiveIndex::new(Some(TransactionKey { tx_id, system_time }), TrieConfig::default()),
+        catalogs.iid_key.clone())
 }
 
 /// The bytes one batch-time lookup may read: a single `rtdb$batches` row.
@@ -169,7 +170,8 @@ async fn capped_cut(
     }
     let tx_id = i64::try_from(at).map(TxId).map_err(|_| Anomaly::incorrect("rtdb/fork-position", "The fork position exceeds the transaction id range"))?;
     let head = HeadState::from_parts(catalog.clone(), Arc::new(parent_meta.clone()),
-        LiveIndex::new(Some(TransactionKey { tx_id, system_time: parent_meta.head().system_time }), TrieConfig::default()))?;
+        LiveIndex::new(Some(TransactionKey { tx_id, system_time: parent_meta.head().system_time }), TrieConfig::default()),
+        catalogs.iid_key.clone())?;
     let storage = Arc::new(BufferPool::new(Arc::clone(&catalogs.store), BATCH_LOOKUP_POOL_BYTES));
     let position = batch_at(&head, &storage, time).await?;
     if position < parent_meta.store_history_floor() {
@@ -255,7 +257,7 @@ mod tests {
         let memory = MemoryBudget::new(64 << 20);
         Catalogs {
             store: Arc::new(MemoryStore::default()), cache: PageCache::new(memory.scope_with_limit(1 << 20)), memory,
-            fold_meta_limits: FoldMetaLimits::default(),
+            fold_meta_limits: FoldMetaLimits::default(), iid_key: rtdb_types::IidKey::for_tests(),
         }
     }
 

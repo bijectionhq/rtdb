@@ -316,7 +316,7 @@ mod tests {
             let store: Arc<dyn rtdb_storage::ObjectStore> = Arc::new(rtdb_storage::MemoryStore::default());
             let head = HeadState::empty(
                 rtdb_storage::reclaim::names::legacy_incarnation(Uuid::from_bytes(INCARNATION)), FoldMeta::new(INCARNATION), &store,
-                rtdb_index::catalog::PageCache::new(MemoryBudget::new(1 << 20)), Default::default(),
+                rtdb_index::catalog::PageCache::new(MemoryBudget::new(1 << 20)), Default::default(), rtdb_types::IidKey::for_tests(),
             );
             let mut state = TransactState::new(head, MemoryBudget::new(1 << 27));
             commit(&mut state, request(1, vec![Op::CreateCustodyGroup { group: GROUP }]));

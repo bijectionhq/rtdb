@@ -9,7 +9,7 @@ use arrow_schema::{DataType, Field};
 use rtdb_columnar::{EntityIdRef, MemoryBudget};
 use rtdb_plan::Catalog;
 use rtdb_types::{
-    Anomaly, AnomalyCategory, EntityId, OwnedRelation, Result, StructFields, Timestamp,
+    Anomaly, AnomalyCategory, EntityId, OwnedRelation, Result, StructFields, TableIids, Timestamp,
     TransactionKey, TxId, Value, OWNED_CHANGE_GROUP_BYTES,
 };
 
@@ -21,6 +21,7 @@ const COVERAGE: EntityId = EntityId::Uuid([0; 16]);
 pub struct OwnedPurgeBucket {
     id: EntityId,
     entries: Floors,
+    iids: TableIids,
 }
 
 enum BucketCell {
@@ -177,7 +178,7 @@ impl OwnedPurgeBucket {
                 "The exact purge bucket exceeds its bound",
             ));
         }
-        if bucket_id(identity.into()) != self.id
+        if bucket_id(&self.iids, identity.into()) != self.id
             || previous.is_some_and(|previous| previous.tx_id >= at.tx_id || previous.system_time >= at.system_time)
         {
             return Err(uncovered());
@@ -252,13 +253,14 @@ async fn read_owned_purge_bucket_for(
         return Err(uncovered());
     }
     let through = snapshot.relation_event_frontier(&relation.purge_table(owner))?;
-    let id = bucket_id(identity);
+    let iids = snapshot.iids(&relation.table(owner));
+    let id = bucket_id(&iids, identity);
     let empty = || Floors::Decoded(BTreeMap::new());
     if through == 0 {
         if snapshot.contains_table(&relation.purge_floor_table(owner)) {
             return Err(uncovered());
         }
-        return Ok(OwnedPurgeBucket { id, entries: empty() });
+        return Ok(OwnedPurgeBucket { id, entries: empty(), iids });
     }
     let coverage = cell(
         context.clone(),
@@ -288,7 +290,7 @@ async fn read_owned_purge_bucket_for(
             let mut previous = None;
             for row in 0..floors.entries.len() {
                 let (handle, at) = floors.entry(row).ok_or_else(uncovered)?;
-                validate_floor(&id, previous, handle, at, revision)?;
+                validate_floor(&iids, &id, previous, handle, at, revision)?;
                 previous = Some(handle);
             }
             Floors::Arrow(floors)
@@ -311,24 +313,24 @@ async fn read_owned_purge_bucket_for(
                     return Err(uncovered());
                 }
                 let at = TransactionKey { tx_id: TxId(*tx), system_time: Timestamp(*time) };
-                validate_floor(&id, entries.last_key_value().map(|(previous, _)| previous.as_slice()), handle, at, revision)?;
+                validate_floor(&iids, &id, entries.last_key_value().map(|(previous, _)| previous.as_slice()), handle, at, revision)?;
                 entries.insert(handle.clone(), at);
             }
             Floors::Decoded(entries)
         }
         Some((BucketCell::Decoded(_), _)) => return Err(uncovered()),
     };
-    Ok(OwnedPurgeBucket { id, entries })
+    Ok(OwnedPurgeBucket { id, entries, iids })
 }
 
-fn validate_floor(id: &EntityId, previous: Option<&[u8]>, handle: &[u8], at: TransactionKey, revision: Timestamp) -> Result<()> {
+fn validate_floor(iids: &TableIids, id: &EntityId, previous: Option<&[u8]>, handle: &[u8], at: TransactionKey, revision: Timestamp) -> Result<()> {
     if handle.len() > OWNED_CHANGE_GROUP_BYTES || at.tx_id.0 < 0 || at.system_time > revision
         || previous.is_some_and(|prior| prior >= handle)
     {
         return Err(uncovered());
     }
     let exact = EntityIdRef::from_handle_bytes(handle).map_err(|_| uncovered())?;
-    if bucket_id(exact) != *id {
+    if bucket_id(iids, exact) != *id {
         return Err(uncovered());
     }
     Ok(())
@@ -345,8 +347,7 @@ async fn cell<T>(
     let Some(mut cursor) = open_owned_table_point(
         context.clone(),
         relation.purge_floor_table(owner),
-        id.iid(),
-        Some(id),
+        id,
         None,
         Some(&[column]),
         false,
@@ -391,8 +392,8 @@ fn exceeds_handle_bound(id: EntityIdRef<'_>) -> bool {
     id.owned_payload_bytes() >= OWNED_CHANGE_GROUP_BYTES
 }
 
-fn bucket_id(id: EntityIdRef<'_>) -> EntityId {
-    let mut locator = id.iid().0;
+fn bucket_id(iids: &TableIids, id: EntityIdRef<'_>) -> EntityId {
+    let mut locator = id.iid_in(iids).0;
     // Keep the control entry outside the bucket address space.
     locator[0] |= 0x80;
     EntityId::Uuid(locator)
@@ -414,6 +415,8 @@ mod tests {
         TransactionKey { tx_id: TxId(tx), system_time: Timestamp(time) }
     }
 
+    fn iids() -> TableIids { rtdb_types::IidKey::for_tests().table(&rtdb_types::TableRef::new("public", "docs")) }
+
     fn canonical_bucket(
         id: EntityId, rows: impl IntoIterator<Item = (EntityId, TransactionKey)>,
         memory: &Arc<MemoryBudget>,
@@ -428,14 +431,14 @@ mod tests {
         let array = rtdb_columnar::build_array(&ty, &[floors.clone(), floors])?;
         let array = rtdb_columnar::retain_array(array.slice(1, 1), &memory.reserve(1 << 16)?)?;
         let source = CanonicalFloors::select(&field, &array).unwrap();
-        Ok(OwnedPurgeBucket { id, entries: Floors::Arrow(source) })
+        Ok(OwnedPurgeBucket { id, entries: Floors::Arrow(source), iids: iids() })
     }
 
     #[test]
     fn a_canonical_bucket_keeps_colliding_handles_in_order_when_inserting_or_advancing_a_floor() -> Result<()> {
         let identity = EntityId::String("same-digest".into());
-        let collision = EntityId::Uuid(identity.iid().0);
-        let id = bucket_id((&identity).into());
+        let collision = EntityId::Uuid([7; 16]);
+        let id = bucket_id(&iids(), (&identity).into());
         let memory = MemoryBudget::new(1 << 20);
         for replaces in [false, true] {
             let mut rows = Vec::new();
@@ -462,7 +465,7 @@ mod tests {
     #[test]
     fn a_canonical_bucket_requires_both_floor_coordinates_to_advance() -> Result<()> {
         let identity = EntityId::Binary(vec![1, 2, 3]);
-        let id = bucket_id((&identity).into());
+        let id = bucket_id(&iids(), (&identity).into());
         let memory = MemoryBudget::new(1 << 20);
         for attempted in [ordered(1, 21), ordered(2, 20)] {
             let bucket = canonical_bucket(id.clone(), [(identity.clone(), ordered(1, 20))], &memory)?;
@@ -474,18 +477,17 @@ mod tests {
     #[test]
     fn borrowed_purge_floor_distinguishes_complete_ids_at_the_same_bucket() {
         let identity = EntityId::String("same-digest".into());
-        let collision = EntityId::Uuid(identity.iid().0);
-        let id = bucket_id((&identity).into());
-        assert_eq!(id, bucket_id((&collision).into()));
+        let collision = EntityId::Uuid([7; 16]);
+        let id = bucket_id(&iids(), (&identity).into());
 
         let ordered = |tx, time| TransactionKey { tx_id: TxId(tx), system_time: Timestamp(time) };
         let mut entries = BTreeMap::from([(collision.handle_bytes(), ordered(1, 10))]);
-        let bucket = OwnedPurgeBucket { id: id.clone(), entries: Floors::Decoded(entries.clone()) };
+        let bucket = OwnedPurgeBucket { id: id.clone(), entries: Floors::Decoded(entries.clone()), iids: iids() };
         assert_eq!(bucket.floor((&identity).into()), None);
         assert_eq!(bucket.floor((&collision).into()), Some(Timestamp(10)));
 
         entries.insert(identity.handle_bytes(), ordered(2, 20));
-        let bucket = OwnedPurgeBucket { id, entries: Floors::Decoded(entries) };
+        let bucket = OwnedPurgeBucket { id, entries: Floors::Decoded(entries), iids: iids() };
         assert_eq!(bucket.floor((&identity).into()), Some(Timestamp(20)));
         assert_eq!(bucket.floor((&collision).into()), Some(Timestamp(10)));
     }

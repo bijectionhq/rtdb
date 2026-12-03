@@ -76,6 +76,9 @@ pub struct DomainOptions {
     pub read_cache: Option<Arc<rtdb_storage::disk_cache::DiskCache>>,
     /// The node's plaintext cache (DEC-E6), which the domain's units are kept in once opened; `None` opens every read.
     pub plaintext_cache: Option<Arc<rtdb_storage::sealing::plaintext_cache::PlaintextCache>>,
+    /// The lineage secret of each database the domain opens, from its key home. A fork child is asked by its own id
+    /// and answers with its parent's lineage secret, so that it shares its parent's iids.
+    pub lineage_secrets: Arc<dyn rtdb_types::LineageSecrets>,
 }
 
 /// Passive: the key ledgers a residence writes. A holder grants and prunes in its database's and its key domain's;
@@ -204,6 +207,11 @@ impl DomainStorage {
             .await.cloned()
     }
 
+    /// The key every iid of `inc` is derived under, from its lineage secret.
+    pub(crate) async fn iid_key(&self, inc: Uuid) -> Result<rtdb_types::IidKey> {
+        rtdb_types::IidKey::of(&*self.options.lineage_secrets.of(*inc.as_bytes())).await
+    }
+
     async fn open(
         &self, inc: Uuid, log: Option<LogHandle>, holder: Option<Arc<dyn rtdb_identity::Signer>>, tenure: Option<Epoch>,
     ) -> Result<MultiDatabase> {
@@ -229,6 +237,7 @@ impl DomainStorage {
             format_gate: self.format_gate.clone(),
             retired_generation_grace: self.options.retired_generation_grace,
             domain_storage: self.clone(),
+            iid_key: self.iid_key(inc).await?,
             ledgers: Arc::new(match holder {
                 Some(signer) => Ledgers::Holder(HolderLedgers {
                     database: KeyLedger::database(Arc::clone(&self.store), self.domain.as_str(), inc, Arc::clone(&cipher))?,

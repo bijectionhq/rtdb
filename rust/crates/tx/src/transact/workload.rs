@@ -433,7 +433,7 @@ pub enum Prepared {
 
 /// Runs `check` at the durable head through `set`, or names what `set` lacks.
 fn at_head<T>(state: &TransactState, set: &ReadSet, check: impl FnOnce(&View<'_>) -> Result<T>) -> Result<Lookup<T>> {
-    let reads = holder::Reads::new(set);
+    let reads = holder::Reads::new(set, state.head());
     let view = View { head: state.head(), cut: state.cut(), reads: &reads, pending: state.pending.is_some() };
     let result = check(&view);
     let misses = reads.misses();
@@ -443,8 +443,8 @@ fn at_head<T>(state: &TransactState, set: &ReadSet, check: impl FnOnce(&View<'_>
 
 impl Request {
     /// The first-round reads of [`Self::prepare`]: the point's row and the receipts its evidence names.
-    pub fn read_keys(&self) -> BTreeSet<ReadKey> {
-        let mut keys = BTreeSet::from([holder::point(&self.point.table, &self.point.id), placement_marker_key()]);
+    pub fn read_keys(&self, iid_key: &rtdb_types::IidKey) -> BTreeSet<ReadKey> {
+        let mut keys = BTreeSet::from([holder::point(iid_key, &self.point.table, &self.point.id), placement_marker_key()]);
         let mut evidence = Vec::new();
         match &self.operation {
             Operation::Status { key, .. } | Operation::Settle { key, .. } | Operation::Submit { key, .. } => {

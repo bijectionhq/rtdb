@@ -44,6 +44,7 @@ uuid.workspace = true
 zstd.workspace = true
 
 [dev-dependencies]
+rtdb-types = { workspace = true, features = ["test-key"] }
 async-trait.workspace = true
 journal-contract.workspace = true
 rtdb-directory.workspace = true

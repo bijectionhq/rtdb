@@ -124,7 +124,7 @@ impl SearchPage for Vec<SearchRow> {
         };
         let values = row.values.iter().map(|tokens| tokens.as_ref().map(StringArray::from_iter_values)).collect();
         let sql_id = match &row.identity {
-            Some(EntityId::Integer(id)) if EntityId::Integer(*id).iid() == header.iid => Some(*id),
+            Some(EntityId::Integer(id)) => Some(*id),
             _ => None,
         };
         Ok(IndexedRow { header, key: row.identity.as_ref().map(|id| Cow::Owned(id.handle_bytes())), sql_id, values, revisions: Vec::new() })
@@ -470,7 +470,7 @@ impl SearchFile {
 
     pub(crate) fn integer_id(&self, run: DocMatch) -> Option<i64> {
         match self.run_identity_key(run).ok()? {
-            rtdb_columnar::EntityIdRef::Integer(id) if EntityId::Integer(id).iid().0 == run.iid => Some(id),
+            rtdb_columnar::EntityIdRef::Integer(id) => Some(id),
             _ => None,
         }
     }
@@ -972,7 +972,7 @@ mod tests {
     fn arrow_search_owned_run_keys_retain_the_arrow_buffer() {
         let columns = vec!["body".to_string()];
         let id = EntityId::String("complete-id".into());
-        let row = SearchRow { position: None, identity: Some(id.clone()), iid: id.iid().0, system_from: 1, valid_from: 1, valid_to: 10,
+        let row = SearchRow { position: None, identity: Some(id.clone()), iid: rtdb_types::IidKey::for_tests().table(&rtdb_types::TableRef::new("public", "docs")).of(&id).0, system_from: 1, valid_from: 1, valid_to: 10,
             op: EventOp::Put, values: vec![Some(tokens("invoice"))] };
         let bytes = build_search_file(&columns, &[row], "owned-run").unwrap();
         let file = SearchFile::open(bytes, &columns).unwrap();
@@ -988,7 +988,7 @@ mod tests {
     fn search_file_cuts_only_the_matching_identity_in_a_shared_iid() {
         let columns = ["body".into()];
         let text = EntityId::String("invoice".into());
-        let iid = text.iid().0;
+        let iid = rtdb_types::IidKey::for_tests().table(&rtdb_types::TableRef::new("public", "docs")).of(&text).0;
         let uuid = EntityId::Uuid(iid);
         let event = |identity, system_from, op, values| SearchRow {
             position: None,
@@ -1304,7 +1304,7 @@ mod tests {
         let mut rows: Vec<_> = (-2500..2500).map(|id| {
             let identity = EntityId::Integer(id);
             let body = if id % 5 == 0 { "an overdue invoice overdue" } else { "invoice is paid" };
-            SearchRow { iid: identity.iid().0, identity: Some(identity), values: vec![Some(tokens(body))], ..row(0, 1, "", "") }
+            SearchRow { iid: rtdb_types::IidKey::for_tests().table(&rtdb_types::TableRef::new("public", "docs")).of(&identity).0, identity: Some(identity), values: vec![Some(tokens(body))], ..row(0, 1, "", "") }
         }).collect();
         rows.sort_unstable_by_key(|row| row.iid);
         let pages = Arc::new(SearchFile::open(build_search_file(&indexed, &rows, "new").unwrap(), &indexed).unwrap());
@@ -1357,7 +1357,7 @@ mod tests {
         let columns = ["body".to_owned()];
         let mut rows: Vec<_> = (0..8192).map(|id| {
             let identity = EntityId::Integer(id);
-            SearchRow { position: None, iid: identity.iid().0, identity: Some(identity),
+            SearchRow { position: None, iid: rtdb_types::IidKey::for_tests().table(&rtdb_types::TableRef::new("public", "docs")).of(&identity).0, identity: Some(identity),
                 values: vec![Some(tokens(&format!("invoice document{id}")))], ..row(0, 1, "", "") }
         }).collect();
         rows.sort_unstable_by_key(|row| row.iid);
@@ -1403,13 +1403,13 @@ mod tests {
         let columns = ["body".to_owned()];
         let mut rows: Vec<_> = (0..16_384).map(|id| {
             let identity = EntityId::Integer(id);
-            SearchRow { position: None, iid: identity.iid().0, identity: Some(identity),
+            SearchRow { position: None, iid: rtdb_types::IidKey::for_tests().table(&rtdb_types::TableRef::new("public", "docs")).of(&identity).0, identity: Some(identity),
                 values: vec![Some(tokens(&format!("invoice document{id}")))], ..row(0, 1, "", "") }
         }).collect();
         rows.sort_unstable_by_key(|row| row.iid);
         let mut on_disk = tempfile::tempfile().unwrap();
         write_versioned_group(&columns, [[Ok(rows.clone())]], "remote-v14", 42, None, &mut on_disk, None, TREE_FORMAT_VERSION).unwrap();
-        let encoded = EncodedTreeLocator::read(&mut on_disk, TREE_FORMAT_VERSION, false).unwrap();
+        let encoded = EncodedTreeLocator::read(&mut on_disk, TREE_FORMAT_VERSION).unwrap();
         let locator = TreeLocator::decode(&encoded.text).unwrap();
         use std::io::{Read, Seek};
         on_disk.rewind().unwrap();

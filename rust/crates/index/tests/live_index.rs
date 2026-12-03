@@ -6,7 +6,7 @@ use rtdb_columnar::MemoryBudget;
 use rtdb_format::keys::TrieKey;
 use rtdb_index::{CatalogTrie, PartitionState, Snapshot, StagedWrite, StoredOperation, TransactionBuffer};
 use rtdb_trie::TrieConfig;
-use rtdb_types::{kernel::Pos, EntityId, Interval, LogicalType, ScalarType, TableRef, Timestamp, TransactionKey, TxId, Value};
+use rtdb_types::{kernel::Pos, EntityId, IidKey, Interval, LogicalType, ScalarType, TableRef, Timestamp, TransactionKey, TxId, Value};
 
 fn table() -> TableRef { TableRef::new("public", "docs") }
 fn key(id: i64) -> TransactionKey { TransactionKey { tx_id: TxId(id), system_time: Timestamp(100 + id) } }
@@ -51,7 +51,7 @@ fn stored_event_copy_preserves_raw_decimal_and_retains_charge_after_index_releas
 
 #[test]
 fn uncommitted_rows_are_visible_only_to_transaction_snapshot() {
-    let state = PartitionState::empty(TrieConfig::default()).unwrap();
+    let state = PartitionState::empty(TrieConfig::default(), IidKey::for_tests()).unwrap();
     let budget = MemoryBudget::new(1 << 24);
     let mut tx = TransactionBuffer::new(state.resolving_snapshot(&[]).unwrap(), key(0), Arc::clone(&budget)).unwrap();
     tx.put(table(), document(0, 42), Interval::ALL).unwrap();
@@ -67,7 +67,7 @@ fn uncommitted_rows_are_visible_only_to_transaction_snapshot() {
 
 #[test]
 fn live_relation_packs_uneven_writes_and_keeps_pinned_table_prefixes() {
-    let state = PartitionState::empty(TrieConfig::default()).unwrap();
+    let state = PartitionState::empty(TrieConfig::default(), IidKey::for_tests()).unwrap();
     let memory = MemoryBudget::new(64 << 20);
     let table = table();
     let markers = TableRef::new("public", "markers");
@@ -104,7 +104,7 @@ fn live_relation_packs_uneven_writes_and_keeps_pinned_table_prefixes() {
     for row in 0..docs.row_count() {
         let source = docs.row(row).unwrap();
         let id = i64::from(row);
-        assert_eq!(source.header().unwrap().iid, EntityId::Integer(id).iid());
+        assert_eq!(source.header().unwrap().iid, current.iids(&table).of(&EntityId::Integer(id)));
         assert_eq!(source.event().unwrap().operation, StoredOperation::Put(document(id, id)));
         if row < prior_docs.row_count() {
             assert_eq!(prior_docs.row(row).unwrap().event().unwrap(), source.event().unwrap());
@@ -121,7 +121,7 @@ fn live_relation_packs_uneven_writes_and_keeps_pinned_table_prefixes() {
 
 #[test]
 fn rejected_event_releases_its_reservation_and_does_not_create_a_table() {
-    let state = PartitionState::empty(TrieConfig::default()).unwrap();
+    let state = PartitionState::empty(TrieConfig::default(), IidKey::for_tests()).unwrap();
     let budget = MemoryBudget::new(4096);
     let mut tx = TransactionBuffer::new(state.resolving_snapshot(&[]).unwrap(), key(0), Arc::clone(&budget)).unwrap();
     assert!(tx.put(table(), document(0, 42), Interval::ALL).is_err());
@@ -132,10 +132,11 @@ fn rejected_event_releases_its_reservation_and_does_not_create_a_table() {
 #[test]
 fn events_appended_by_reference_and_by_value_stage_as_one_tables_rows() {
     use rtdb_index::StoredEvent;
-    let state = PartitionState::empty(TrieConfig::default()).unwrap();
+    let state = PartitionState::empty(TrieConfig::default(), IidKey::for_tests()).unwrap();
     let budget = MemoryBudget::new(1 << 24);
     let mut tx = TransactionBuffer::new(state.resolving_snapshot(&[]).unwrap(), key(0), Arc::clone(&budget)).unwrap();
-    let event = |id| StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: EntityId::Integer(id).iid(), system_from: key(0).system_time, valid_time: Interval::ALL, operation: StoredOperation::Put(document(id, id)), recency: None };
+    let iids = tx.iids(&table());
+    let event = |id| StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: iids.of(&EntityId::Integer(id)), system_from: key(0).system_time, valid_time: Interval::ALL, operation: StoredOperation::Put(document(id, id)), recency: None };
     tx.append_to(&table(), event(1)).unwrap();
     tx.append(table(), event(2)).unwrap();
     tx.append_to(&table(), event(3)).unwrap();
@@ -146,7 +147,7 @@ fn events_appended_by_reference_and_by_value_stage_as_one_tables_rows() {
 
 #[test]
 fn staged_predecessors_and_own_writes_are_each_scanned_once() {
-    let state = PartitionState::empty(TrieConfig::default()).unwrap();
+    let state = PartitionState::empty(TrieConfig::default(), IidKey::for_tests()).unwrap();
     let budget = MemoryBudget::new(1 << 24);
     state.apply(&stage(&state, &budget, 0)).unwrap();
     let staged = Arc::new(stage(&state, &budget, 1));
@@ -163,7 +164,7 @@ fn staged_predecessors_and_own_writes_are_each_scanned_once() {
 
 #[test]
 fn an_applied_write_installs_once_and_a_rejected_one_leaves_the_partition_unchanged() {
-    let state = PartitionState::empty(TrieConfig::default()).unwrap();
+    let state = PartitionState::empty(TrieConfig::default(), IidKey::for_tests()).unwrap();
     let budget = MemoryBudget::new(1 << 24);
     let first = stage(&state, &budget, 0);
     state.apply(&first).unwrap();
@@ -181,7 +182,7 @@ fn an_applied_write_installs_once_and_a_rejected_one_leaves_the_partition_unchan
 
 #[test]
 fn writes_to_registered_tables_share_the_table_catalog_and_a_new_table_registers_once() {
-    let state = PartitionState::empty(TrieConfig::default()).unwrap();
+    let state = PartitionState::empty(TrieConfig::default(), IidKey::for_tests()).unwrap();
     let budget = MemoryBudget::new(1 << 24);
     let seeded = Arc::clone(state.value().table_catalog());
     assert!(seeded.entry(&table()).is_none());
@@ -212,7 +213,7 @@ fn writes_to_registered_tables_share_the_table_catalog_and_a_new_table_registers
 
 #[test]
 fn cached_snapshot_rebuilds_only_when_a_newer_basis_is_demanded() {
-    let state = PartitionState::empty(TrieConfig::default()).unwrap();
+    let state = PartitionState::empty(TrieConfig::default(), IidKey::for_tests()).unwrap();
     let budget = MemoryBudget::new(1 << 24);
     state.apply(&stage(&state, &budget, 0)).unwrap();
     let held = state.open_snapshot(Some(key(0).tx_id));
@@ -229,7 +230,7 @@ fn cached_snapshot_rebuilds_only_when_a_newer_basis_is_demanded() {
 
 #[test]
 fn an_absorbed_flush_cut_hides_live_rows_but_keeps_pinned_snapshots() {
-    let state = PartitionState::empty(TrieConfig::default()).unwrap();
+    let state = PartitionState::empty(TrieConfig::default(), IidKey::for_tests()).unwrap();
     let budget = MemoryBudget::new(1 << 24);
     state.apply(&stage(&state, &budget, 0)).unwrap();
     let held = state.open_snapshot(None);
@@ -251,7 +252,7 @@ fn an_absorbed_flush_cut_hides_live_rows_but_keeps_pinned_snapshots() {
 
 #[test]
 fn empty_declared_table_is_visible_to_later_staged_transactions() {
-    let state = PartitionState::empty(TrieConfig::default()).unwrap();
+    let state = PartitionState::empty(TrieConfig::default(), IidKey::for_tests()).unwrap();
     let budget = MemoryBudget::new(1 << 24);
     let mut creator = TransactionBuffer::new(state.resolving_snapshot(&[]).unwrap(), key(0), Arc::clone(&budget)).unwrap();
     creator.declare_table(table(), ["v".into()]).unwrap();
@@ -271,7 +272,7 @@ fn empty_declared_table_is_visible_to_later_staged_transactions() {
 
 #[test]
 fn put_omitting_a_declared_column_preserves_its_null_field() {
-    let state = PartitionState::empty(TrieConfig::default()).unwrap();
+    let state = PartitionState::empty(TrieConfig::default(), IidKey::for_tests()).unwrap();
     let budget = MemoryBudget::new(1 << 24);
     let mut tx = TransactionBuffer::new(state.resolving_snapshot(&[]).unwrap(), key(0), Arc::clone(&budget)).unwrap();
     tx.declare_table(table(), ["v".into()]).unwrap();
@@ -289,7 +290,7 @@ fn put_omitting_a_declared_column_preserves_its_null_field() {
 
 #[test]
 fn declared_document_types_do_not_make_written_columns_nullable() {
-    let state = PartitionState::empty(TrieConfig::default()).unwrap();
+    let state = PartitionState::empty(TrieConfig::default(), IidKey::for_tests()).unwrap();
     let budget = MemoryBudget::new(1 << 24);
     let mut tx = TransactionBuffer::new(state.resolving_snapshot(&[]).unwrap(), key(0), Arc::clone(&budget)).unwrap();
     tx.put(table(), StructFields::from([("_id".into(), Value::I64(1)), ("error".into(), Value::Null)]), Interval::ALL).unwrap();
@@ -302,7 +303,7 @@ fn declared_document_types_do_not_make_written_columns_nullable() {
 
 #[test]
 fn table_membership_includes_seeded_empty_catalogs_and_keeps_its_captured_generation() {
-    let state = PartitionState::empty(TrieConfig::default()).unwrap();
+    let state = PartitionState::empty(TrieConfig::default(), IidKey::for_tests()).unwrap();
     let before = state.open_snapshot(None);
     for name in [TableRef::new("xt", "txs"), TableRef::new("xt", "role_membership")] {
         assert!(before.contains_table(&name));
@@ -318,7 +319,7 @@ fn table_membership_includes_seeded_empty_catalogs_and_keeps_its_captured_genera
 
 #[test]
 fn retained_row_keeps_its_memory_budget_charged_after_partition_close() {
-    let state = PartitionState::empty(TrieConfig::default()).unwrap();
+    let state = PartitionState::empty(TrieConfig::default(), IidKey::for_tests()).unwrap();
     let budget = MemoryBudget::new(1 << 24);
     state.apply(&stage(&state, &budget, 0)).unwrap();
     let snapshot = state.open_snapshot(None);
@@ -333,7 +334,7 @@ fn retained_row_keeps_its_memory_budget_charged_after_partition_close() {
 
 #[test]
 fn staging_releases_the_segments_the_transactions_reads_built_before_building_the_write() {
-    let state = PartitionState::empty(TrieConfig::default()).unwrap();
+    let state = PartitionState::empty(TrieConfig::default(), IidKey::for_tests()).unwrap();
     let budget = MemoryBudget::new(1 << 26);
     let mut tx = TransactionBuffer::new(state.resolving_snapshot(&[]).unwrap(), key(0), Arc::clone(&budget)).unwrap();
     for id in 0..500 { tx.put(table(), document(id, id), Interval::ALL).unwrap(); }
@@ -342,4 +343,47 @@ fn staging_releases_the_segments_the_transactions_reads_built_before_building_th
     let staged = tx.stage().unwrap();
     assert_eq!(budget.peak_bytes(), before, "staging held the cached segments and the write together");
     drop(staged);
+}
+
+#[test]
+fn a_write_and_a_point_read_through_another_snapshot_agree_on_the_iid() {
+    let state = PartitionState::empty(TrieConfig::default(), IidKey::for_tests()).unwrap();
+    let budget = MemoryBudget::new(1 << 24);
+    let writing = state.resolving_snapshot(&[]).unwrap();
+    state.apply(&stage(&state, &budget, 1)).unwrap();
+    let reading = state.open_snapshot(None);
+    let id = EntityId::Integer(1);
+    let written = writing.iids(&table()).of(&id);
+    assert_eq!(reading.iids(&table()).of(&id), written);
+    let events = reading.live().point(&table(), written, &budget).unwrap();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].iid, written);
+    assert_eq!(events[0].operation, StoredOperation::Put(document(1, 1)));
+}
+
+#[test]
+fn databases_of_two_lineages_store_one_entity_under_two_iids() {
+    let budget = MemoryBudget::new(1 << 24);
+    let iid = |secret: u8| {
+        let state = PartitionState::empty(TrieConfig::default(), IidKey::derive(&[secret; 32]).unwrap()).unwrap();
+        state.apply(&stage(&state, &budget, 1)).unwrap();
+        state.open_snapshot(None).segments(&table())[0].row(0).unwrap().header().unwrap().iid
+    };
+    assert_ne!(iid(1), iid(2));
+    assert_eq!(iid(1), IidKey::derive(&[1; 32]).unwrap().table(&table()).of(&EntityId::Integer(1)));
+}
+
+#[test]
+fn one_id_in_two_tables_of_a_database_has_two_iids() {
+    let state = PartitionState::empty(TrieConfig::default(), IidKey::for_tests()).unwrap();
+    let budget = MemoryBudget::new(1 << 24);
+    let other = TableRef::new("public", "other");
+    let mut tx = TransactionBuffer::new(state.resolving_snapshot(&[]).unwrap(), key(0), Arc::clone(&budget)).unwrap();
+    tx.put(table(), document(1, 1), Interval::ALL).unwrap();
+    tx.put(other.clone(), document(1, 1), Interval::ALL).unwrap();
+    state.apply(&tx.stage().unwrap()).unwrap();
+    let snapshot = state.open_snapshot(None);
+    let stored = |table: &TableRef| snapshot.segments(table)[0].row(0).unwrap().header().unwrap().iid;
+    assert_ne!(stored(&table()), stored(&other));
+    assert_eq!(stored(&other), snapshot.iids(&other).of(&EntityId::Integer(1)));
 }

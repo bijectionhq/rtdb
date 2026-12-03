@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use rtdb_query::ScanRequest;
 use rtdb_text::Query;
-use rtdb_types::{EntityId, Iid, Result};
+use rtdb_types::{EntityId, Iid, Result, TableIids};
 
 use super::{Cutter, Found, Judged, SearchAccelerator, TrieFiles, by_file};
 use crate::file::{Ranked, experiment::{Bound, WindowSummary}};
@@ -45,10 +45,11 @@ pub struct PointRanking {
 }
 
 impl PointRanking {
-    pub fn new(ids: impl IntoIterator<Item = (Iid, i64)>) -> Option<Self> {
+    /// `None` where some pair's iid is not `id`'s iid of the table `iids` derives.
+    pub fn new(iids: &TableIids, ids: impl IntoIterator<Item = (Iid, i64)>) -> Option<Self> {
         let mut canonical = BTreeMap::new();
         for (iid, id) in ids {
-            if EntityId::Integer(id).iid() != iid || canonical.insert(iid, id).is_some_and(|old| old != id) {
+            if iids.of(&EntityId::Integer(id)) != iid || canonical.insert(iid, id).is_some_and(|old| old != id) {
                 return None;
             }
         }

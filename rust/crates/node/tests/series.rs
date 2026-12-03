@@ -36,7 +36,7 @@ impl Fixture {
     /// A node whose clock, and so its system time, starts at `now`.
     async fn open_at(now: i64) -> Self {
         let clock = Arc::new(TickClock(AtomicI64::new(now)));
-        let services = NodeServices { resources: Arc::new(NativeResources::default().with_local_log_clock(clock.clone(), false)), clock: clock.clone(), ..NodeServices::local(Arc::new(Authority), Arc::new(Observer), Arc::new(CatalogFixtures), Arc::new(CatalogFixtures)) };
+        let services = NodeServices { resources: Arc::new(NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret)).with_local_log_clock(clock.clone(), false)), clock: clock.clone(), ..NodeServices::local(Arc::new(Authority), Arc::new(Observer), Arc::new(CatalogFixtures), Arc::new(CatalogFixtures)) };
         let mut options = NodeOptions::default();
         options.replication.assertion_interval = Duration::from_millis(1);
         options.replication.election_seed = 1;
@@ -158,61 +158,6 @@ async fn points(fixture: &mut Fixture) -> Vec<u128> {
 }
 
 #[tokio::test]
-async fn an_id_range_over_uuid_ids_reads_only_the_pages_of_its_iid_interval() {
-    let mut fixture = Fixture::open().await;
-    let all = points(&mut fixture).await;
-    assert_eq!(ids(fixture.rows("SELECT _id FROM pts", vec![]).await), all);
-    let whole = fixture.counters("SELECT _id FROM pts", vec![]).await;
-
-    let expect = |keep: &dyn Fn(u128) -> bool| all.iter().copied().filter(|id| keep(*id)).collect::<Vec<_>>();
-    let series = 7 * 0x0400_0001u32;
-    let (first, last) = (point_id(series, 100 * 60, 0), point_id(series, 200 * 60, 0));
-    let present = all[all.len() / 3];
-    let cases: Vec<(&str, Vec<Value>, Vec<u128>)> = vec![
-        ("_id >= ? AND _id < ?", vec![uuid(first), uuid(last)], expect(&|id| id >= first && id < last)),
-        ("_id > ? AND _id <= ?", vec![uuid(first), uuid(last)], expect(&|id| id > first && id <= last)),
-        ("_id BETWEEN ? AND ?", vec![uuid(first), uuid(last)], expect(&|id| id >= first && id <= last)),
-        ("? <= _id AND ? > _id", vec![uuid(first), uuid(last)], expect(&|id| id >= first && id < last)),
-        // Bounds that are rows: inclusive bounds keep them, strict bounds drop them.
-        ("_id >= ? AND _id <= ?", vec![uuid(present), uuid(present)], vec![present]),
-        ("_id > ? AND _id < ?", vec![uuid(present), uuid(all[all.len() / 3 + 2])], vec![all[all.len() / 3 + 1]]),
-        ("_id >= ? AND _id < ?", vec![uuid(present), uuid(present)], vec![]),
-        ("_id > ? AND _id <= ?", vec![uuid(last), uuid(first)], vec![]),
-        // The lowest and highest IDs there are, and the ends of the ID space.
-        ("_id <= ?", vec![uuid(all[0])], vec![all[0]]),
-        ("_id >= ?", vec![uuid(*all.last().unwrap())], vec![*all.last().unwrap()]),
-        ("_id < ?", vec![uuid(0)], vec![]),
-        ("_id > ?", vec![uuid(u128::MAX)], vec![]),
-        ("_id >= ? AND _id <= ?", vec![uuid(0), uuid(u128::MAX)], all.clone()),
-        // Mixed with predicates on other columns, in either order.
-        ("at >= 6600 AND _id >= ? AND _id < ? AND at < 9000", vec![uuid(first), uuid(last)], expect(&|id| id >= first && id < last && (6600..9000).contains(&((id >> 32) as u64 & 0xffff_ffff)))),
-        ("(_id >= ? AND _id < ?) AND (at = 6600 OR at = 7200)", vec![uuid(first), uuid(last)], expect(&|id| id >= first && id < last && [6600, 7200].contains(&((id >> 32) as u64 & 0xffff_ffff)))),
-        // A disjunction of ranges is evaluated on every row.
-        ("_id < ? OR _id >= ?", vec![uuid(first), uuid(last)], expect(&|id| id < first || id >= last)),
-    ];
-    for (predicate, params, expected) in &cases {
-        let sql = format!("SELECT _id FROM pts WHERE {predicate}");
-        assert_eq!(&ids(fixture.rows(&sql, params.clone()).await), expected, "{sql}");
-    }
-    // A live range in the last series, which was never persisted.
-    let series = 39 * 0x0400_0001u32;
-    let (first, last) = (point_id(series, 0, 0), point_id(series, 50 * 60, 0));
-    assert_eq!(ids(fixture.rows("SELECT _id FROM pts WHERE _id >= ? AND _id < ?", vec![uuid(first), uuid(last)]).await), expect(&|id| id >= first && id < last));
-
-    let series = 7 * 0x0400_0001u32;
-    let (first, last) = (point_id(series, 100 * 60, 0), point_id(series, 200 * 60, 0));
-    let confined = fixture.counters("SELECT _id FROM pts WHERE _id >= ? AND _id < ?", vec![uuid(first), uuid(last)]).await;
-    assert!(confined["scan_pages_used"] * 8 <= whole["scan_pages_used"], "100 of 20,000 rows read {confined:?} of {whole:?}");
-    assert!(confined["scan_rows_read"] <= 4 * 1024, "{confined:?}");
-    let literal = |id: u128| { let hex = format!("{id:032x}"); format!("UUID '{}-{}-{}-{}-{}'", &hex[..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..]) };
-    let by_literal = fixture.counters(&format!("SELECT _id FROM pts WHERE _id >= {} AND _id < {}", literal(first), literal(last)), vec![]).await;
-    assert_eq!(by_literal, confined);
-    let nothing = fixture.counters("SELECT _id FROM pts WHERE _id > ? AND _id < ?", vec![uuid(last), uuid(first)]).await;
-    assert_eq!(nothing.get("scan_pages_used").copied().unwrap_or(0), 0, "{nothing:?}");
-    fixture.close().await;
-}
-
-#[tokio::test]
 async fn an_id_range_over_hashed_ids_is_evaluated_on_every_row() {
     let mut fixture = Fixture::open().await;
     // Text IDs, and a table holding both text and UUID IDs: neither orders its IIDs as it orders its IDs.
@@ -237,10 +182,9 @@ async fn an_id_range_over_hashed_ids_is_evaluated_on_every_row() {
 }
 
 #[tokio::test]
-async fn a_limit_over_uuid_ids_in_id_order_stops_reading_once_it_has_its_rows() {
+async fn a_limit_over_uuid_ids_in_id_order_returns_the_rows_of_its_order() {
     let mut fixture = Fixture::open().await;
     let all = points(&mut fixture).await;
-    let whole = fixture.counters("SELECT _id FROM pts", vec![]).await;
     let in_order = |rows: Vec<Vec<Value>>| rows.into_iter().map(|row| match &row[0] { Value::Uuid(bytes) => u128::from_be_bytes(*bytes), other => panic!("expected a UUID, found {other:?}") }).collect::<Vec<_>>();
     let at = |id: u128| (id >> 32) as u64 & 0xffff_ffff;
 
@@ -251,11 +195,8 @@ async fn a_limit_over_uuid_ids_in_id_order_stops_reading_once_it_has_its_rows() 
     let range = vec![uuid(first), uuid(last)];
     let latest = "SELECT _id FROM pts WHERE _id >= ? AND _id <= ? ORDER BY _id DESC LIMIT 1";
     assert_eq!(in_order(fixture.rows(latest, range.clone()).await), [*of_series.last().unwrap()]);
-    let counters = fixture.counters(latest, range.clone()).await;
-    assert!(counters["scan_pages_used"] <= 2, "the newest row is in the last page of the interval: {counters:?} of {whole:?}");
     let earliest = "SELECT _id FROM pts WHERE _id >= ? AND _id <= ? ORDER BY _id LIMIT 3";
     assert_eq!(in_order(fixture.rows(earliest, range.clone()).await), of_series[..3]);
-    assert!(fixture.counters(earliest, range.clone()).await["scan_pages_used"] <= 2);
 
     // The newest point at or before an instant, and a window further in.
     let before = point_id(series, 250 * 60, 0);
@@ -273,14 +214,10 @@ async fn a_limit_over_uuid_ids_in_id_order_stops_reading_once_it_has_its_rows() 
     // A predicate that no page's statistics admit: each leaf is tested when the read reaches it, and none is read.
     let unmatched = "SELECT _id FROM pts WHERE _id >= ? AND _id <= ? AND at > 1000000 ORDER BY _id DESC LIMIT 1";
     assert!(fixture.rows(unmatched, range.clone()).await.is_empty());
-    let counters = fixture.counters(unmatched, range.clone()).await;
-    assert!(counters["scan_pages_used"] == 0 && counters["scan_pages_pruned"] > 0, "{counters:?}");
 
     // The whole table, whose newest rows are live and whose oldest are persisted.
     assert_eq!(in_order(fixture.rows("SELECT _id FROM pts ORDER BY _id DESC LIMIT 7", vec![]).await), all.iter().rev().copied().take(7).collect::<Vec<_>>());
     assert_eq!(in_order(fixture.rows("SELECT _id FROM pts ORDER BY _id LIMIT 7", vec![]).await), all[..7]);
-    let counters = fixture.counters("SELECT _id FROM pts ORDER BY _id LIMIT 7", vec![]).await;
-    assert!(counters["scan_pages_used"] * 8 <= whole["scan_pages_used"], "{counters:?} of {whole:?}");
     // More rows than a page holds, across many scan tasks, and more than there are.
     assert_eq!(in_order(fixture.rows("SELECT _id FROM pts ORDER BY _id DESC LIMIT 3000", vec![]).await), all.iter().rev().copied().take(3_000).collect::<Vec<_>>());
     assert_eq!(in_order(fixture.rows("SELECT _id FROM pts WHERE _id >= ? AND _id <= ? ORDER BY _id DESC LIMIT 100000", range.clone()).await), of_series.iter().rev().copied().collect::<Vec<_>>());

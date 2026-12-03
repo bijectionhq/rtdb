@@ -57,7 +57,6 @@ fn strict_scalar_functions_with_pure_null_report_null_type_and_text_oid() {
         ("keyword", vec![L::Null]),
         ("namespace", vec![L::Null]),
         ("local_name", vec![L::Null]),
-        ("_iid", vec![L::Null]),
     ] {
         let ty = function_type(name, &args).unwrap();
         assert_eq!(ty, L::Null, "{name}({args:?})");

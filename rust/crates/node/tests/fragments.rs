@@ -41,6 +41,7 @@ const DATABASE: &str = "shop";
 
 #[async_trait]
 impl ResourceFactory for LoopbackResources {
+    fn lineage_secrets(&self) -> Result<Arc<dyn rtdb_types::LineageSecrets>> { self.0.lineage_secrets() }
     fn validate(&self, name: &str, configuration: &DatabaseConfig) -> Result<()> {
         self.0.validate(name, configuration)
     }
@@ -95,7 +96,7 @@ async fn start() -> (Node, tokio::task::JoinHandle<Result<()>>, Arc<Loopback>) {
     options.trie = rtdb_trie::TrieConfig::new(16, 32).unwrap();
     let clock = Arc::new(TickClock(AtomicI64::new(1_000_000)));
     let fragmenter = Arc::new(Loopback::default());
-    let resources = LoopbackResources(NativeResources::default().with_local_log_clock(clock.clone(), false));
+    let resources = LoopbackResources(NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret)).with_local_log_clock(clock.clone(), false));
     let services = NodeServices { resources: Arc::new(resources), clock, scan_fragmenter: Some(fragmenter.clone()),
         ..NodeServices::local(Arc::new(Authority), Arc::new(Observer), Arc::new(CatalogFixtures), Arc::new(CatalogFixtures)) };
     let (node, driver) = Node::open(options, services).await.unwrap();

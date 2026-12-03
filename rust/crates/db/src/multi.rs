@@ -246,6 +246,8 @@ pub struct MultiOptions {
     pub retired_generation_grace: Duration,
     /// The storage domain the database lives in, whose collection erases the ancestor copies its erases supersede.
     pub domain_storage: crate::domain::DomainStorage,
+    /// The key of the database's lineage, which every iid it writes or reads is derived under.
+    pub iid_key: rtdb_types::IidKey,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -411,7 +413,7 @@ impl MultiDatabase {
         let tokens = TokenAuthority::new(options.database, Arc::clone(stream.keys.service()), stream.keys.domain(), token_keys.clone());
         let catalogs = Catalogs {
             store: Arc::clone(&store), cache: flush::page_cache(options.cache_bytes, &options.memory), memory: Arc::clone(&options.memory),
-            fold_meta_limits: options.fold_meta_limits,
+            fold_meta_limits: options.fold_meta_limits, iid_key: options.iid_key.clone(),
         };
         let flush_cut = FlushCut::new(&options.limits, options.flush_max_age, Arc::clone(&options.memory));
         let unannounced = UnannouncedBudget::new(options.limits)?;

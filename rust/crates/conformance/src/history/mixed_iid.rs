@@ -25,7 +25,7 @@ const PATCH: &str = "PATCH INTO readings FOR VALID_TIME FROM TIMESTAMP '2020-01-
 const PATCH_READ: &str = "SELECT *, _valid_from, _valid_to FROM readings FOR ALL VALID_TIME WHERE _id = 7 ORDER BY _valid_from";
 
 async fn open(directory: &Path, clock: Arc<FixtureClock>) -> Result<RunningNode, Error> {
-    let resources = Arc::new(NativeResources::default().with_local_log_clock(clock.clone(), false));
+    let resources = Arc::new(NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret)).with_local_log_clock(clock.clone(), false));
     RunningNode::open_configured(directory, clock, Arc::new(Reads::default()), resources, false, |options| {
         options.default_timezone = "Europe/London".into();
         options.file_size_target = 16 * 1024;

@@ -1465,7 +1465,7 @@ mod tests {
         let row = crate::SearchRow {
             position: None,
             identity: Some(id.clone()),
-            iid: id.iid().0,
+            iid: rtdb_types::IidKey::for_tests().table(&rtdb_types::TableRef::new("public", "docs")).of(&id).0,
             system_from: 1,
             valid_from: 1,
             valid_to: 10,

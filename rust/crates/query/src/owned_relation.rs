@@ -22,7 +22,7 @@ pub async fn open_owned_point(
     if relation.is_world_catalog() && !matches!(id, EntityId::Uuid(_)) {
         return Err(rtdb_types::OwnedWorld::unavailable());
     }
-    open_owned_table_point(context, relation.table(owner), id.iid(), Some(id), valid, columns, false).await
+    open_owned_table_point(context, relation.table(owner), id, valid, columns, false).await
 }
 
 /// Project an owned point together with its winning event's ordinal.
@@ -39,7 +39,7 @@ pub async fn open_owned_assertion_point(
         }
     }
     open_owned_table_point_with_edges(
-        context, relation.table(owner), id.iid(), Some(id), valid, None, false, include_edges, true,
+        context, relation.table(owner), id, valid, None, false, include_edges, true,
     ).await
 }
 
@@ -134,7 +134,7 @@ pub async fn owned_revealed_timeline(
 
     if owner.is_empty() || relation.is_world_catalog() || valid.is_empty() { return Err(address_unavailable()); }
     let Some(mut cursor) = open_owned_table_point_with_edges(
-        Arc::clone(&context), relation.table(owner), id.iid(), Some(id), Some(valid), None, false, true, false,
+        Arc::clone(&context), relation.table(owner), id, Some(valid), None, false, true, false,
     ).await? else {
         return Ok(Some(Vec::new()));
     };
@@ -196,7 +196,7 @@ pub async fn open_owned_lifetime_point(
     context: Arc<QueryContext>, owner: &str, relation: &OwnedRelation, id: &EntityId, valid: Interval,
 ) -> Result<Option<QueryCursor>> {
     if owner.is_empty() || !relation.is_root_data() || valid.is_empty() { return Err(address_unavailable()); }
-    open_owned_table_point_with_edges(context, relation.table(owner), id.iid(), Some(id), Some(valid), None, false, true, true).await
+    open_owned_table_point_with_edges(context, relation.table(owner), id, Some(valid), None, false, true, true).await
 }
 
 /// Revalidates an immutable artefact's nominated row with its complete key.
@@ -210,7 +210,7 @@ pub async fn open_owned_artefact_candidate(
     if owner.is_empty() || relation.world().is_some() || relation.is_world_catalog() || valid.is_empty() {
         return Err(address_unavailable());
     }
-    open_owned_table_point(context, relation.table(owner), locator, Some(key), Some(valid), Some(columns), false).await
+    open_owned_table_located(context, relation.table(owner), locator, key, Some(valid), Some(columns), false).await
 }
 
 /// Projects the admitted complete keys at their recorded locators with one cursor.
@@ -254,6 +254,7 @@ pub async fn try_owned_lifetime_range_expiry(
         return Ok(None);
     }
     let Some((column, field)) = page.schema_ref().column_with_name("_id") else { return Ok(None); };
+    let iids = owned_iids(context, &relation.table(owner))?;
     let mut reservation = context.memory.reserve(4096)?;
     let reader = ColumnReader::new(field)?;
     let ids = page.column(column).as_ref();
@@ -262,7 +263,7 @@ pub async fn try_owned_lifetime_range_expiry(
     for row in 0..page.num_rows() {
         context.check_cancelled()?;
         let Some(id) = reader.read_owned_entity_id(ids, row)? else { return Ok(None); };
-        let iid = id.iid();
+        let iid = iids.of(&id);
         let Entry::Vacant(candidate) = candidates.entry(iid) else { return Ok(None); };
         let bytes = id.owned_payload_bytes().saturating_mul(2).saturating_add(512);
         let lease = Arc::get_mut(&mut reservation).expect("Unpublished range lookup owns its reservation");
@@ -335,7 +336,7 @@ pub async fn open_owned_valid_during_with_position_mask(
     }
     let context = owned_context_at_position(context, system, mask)?;
     open_owned_table_point_with_edges(
-        context, relation.table(owner), id.iid(), Some(id), Some(valid), None, true, true, true,
+        context, relation.table(owner), id, Some(valid), None, true, true, true,
     ).await
 }
 
@@ -369,7 +370,7 @@ pub async fn open_owned_valid_during_at(
     let context = owned_context_at_system(context, system)?;
     if owner.is_empty() { return Err(address_unavailable()); }
     open_owned_table_point_with_edges(
-        context, relation.table(owner), id.iid(), Some(id), Some(valid), None, true, true, true,
+        context, relation.table(owner), id, Some(valid), None, true, true, true,
     ).await
 }
 
@@ -383,7 +384,7 @@ pub async fn open_owned_valid_boundaries(
     }
     let context = owned_context_at_system(context, system)?;
     if owner.is_empty() { return Err(address_unavailable()); }
-    open_owned_table_point(context, relation.table(owner), id.iid(), Some(id), Some(valid), Some(&["_id"]), true).await
+    open_owned_table_point(context, relation.table(owner), id, Some(valid), Some(&["_id"]), true).await
 }
 
 /// Streams the projected members of an owned Root at the caller's admitted cut.
@@ -675,6 +676,7 @@ pub async fn collect_owned_identity_candidates<T>(
         return Err(unavailable());
     }
     let context = owned_context_at_system(context, system)?;
+    let iids = owned_iids(&context, &relation.table(owner))?;
     let mut charges = vec![context.memory.reserve(fetch * 128)?];
     let mut keys = init();
     let mut seen = 0;
@@ -705,7 +707,7 @@ pub async fn collect_owned_identity_candidates<T>(
                     return Err(unavailable());
                 }
                 let mut point = open_owned_table_selection(
-                    Arc::clone(&context), relation.table(owner), [key.iid()].into(),
+                    Arc::clone(&context), relation.table(owner), [key.iid_in(&iids)].into(),
                     OwnedSelection::Point(key.into_owned()), Some(Interval::at(valid)?), Some(&["_id"]),
                     false, false, false,
                 ).await?.ok_or_else(unavailable)?;
@@ -835,7 +837,7 @@ pub async fn open_owned_key_timeline(
 ) -> Result<Option<QueryCursor>> {
     if owner.is_empty() || valid.is_empty() { return Err(address_unavailable()); }
     open_owned_table_point(
-        context, relation.table(owner), id.iid(), Some(id), Some(valid), Some(&[column]), true,
+        context, relation.table(owner), id, Some(valid), Some(&[column]), true,
     ).await
 }
 
@@ -845,7 +847,7 @@ pub async fn open_owned_unique_point(
     valid: Option<Interval>, columns: &[&str],
 ) -> Result<Option<QueryCursor>> {
     if owner.is_empty() { return Err(address_unavailable()); }
-    open_owned_table_point(context, relation.unique_table(owner), id.iid(), Some(id), valid, Some(columns), false).await
+    open_owned_table_point(context, relation.unique_table(owner), id, valid, Some(columns), false).await
 }
 
 /// Resolve all winning holders of one complete key in the requested period.
@@ -855,7 +857,7 @@ pub async fn open_owned_unique_timeline(
 ) -> Result<Option<QueryCursor>> {
     if owner.is_empty() || valid.is_empty() { return Err(address_unavailable()); }
     open_owned_table_point(
-        context, relation.unique_table(owner), id.iid(), Some(id), Some(valid), Some(&["holder"]), true,
+        context, relation.unique_table(owner), id, Some(valid), Some(&["holder"]), true,
     ).await
 }
 
@@ -866,7 +868,7 @@ pub async fn open_owned_capacity_point(
     if owner.is_empty() {
         return Err(Anomaly::incorrect("rtdb.owned/no-owner", "Owned relations require an authenticated principal"));
     }
-    open_owned_table_point(context, relation.capacity_table(owner), id.iid(), Some(id), None, Some(columns), false).await
+    open_owned_table_point(context, relation.capacity_table(owner), id, None, Some(columns), false).await
 }
 
 /// Reads the exact immutable lifetime policy and its current creation floor.
@@ -886,7 +888,7 @@ pub async fn read_owned_lifetime_floor_table(
     let memory = Arc::clone(&context.memory);
     let columns = ["_id", "duration", "expired_created_through", "swept_present_through"];
     let Some(mut cursor) = open_owned_table_point(
-        context, table, id.iid(), Some(&id), None, Some(&columns), false,
+        context, table, &id, None, Some(&columns), false,
     ).await? else { return Err(malformed()); };
     let mut floor = None;
     while let Some(batch) = cursor.next_batch().await? {
@@ -915,7 +917,7 @@ pub async fn read_owned_adoption(
     let id = EntityId::String(relation.name().into());
     let columns = ["predecessor", "activation_tx", "activation_micros"];
     let Some(mut cursor) = open_owned_table_point(
-        context, OwnedRelation::adopted_catalog(owner), id.iid(), Some(&id), None, Some(&columns), false,
+        context, OwnedRelation::adopted_catalog(owner), &id, None, Some(&columns), false,
     ).await? else { return Ok(None); };
     let malformed = || Anomaly::fault("rtdb.owned/adoption-catalog", "Invalid stored relation adoption");
     let mut result = None;
@@ -944,7 +946,7 @@ pub async fn read_owned_relation_schema(
     let id = EntityId::String(relation.name().into());
     let memory = Arc::clone(&context.memory);
     let Some(mut cursor) = open_owned_table_point(
-        context, OwnedRelation::relation_catalog(owner), id.iid(), Some(&id), None,
+        context, OwnedRelation::relation_catalog(owner), &id, None,
         Some(&["schema"]), false,
     ).await? else { return Ok(None); };
     let malformed = || Anomaly::fault("rtdb.owned/schema-catalog", "Invalid stored owned declaration");
@@ -978,7 +980,7 @@ pub async fn read_owned_retirement(
     }
     let id = EntityId::String(relation.name().into());
     let Some(cursor) = open_owned_table_point(
-        context, OwnedRelation::retired_catalog(owner), id.iid(), Some(&id), None,
+        context, OwnedRelation::retired_catalog(owner), &id, None,
         Some(&["_id", "retired_at", "retain_micros"]), false,
     ).await? else { return Ok(None); };
     let mut retired = read_retirements(cursor).await?;
@@ -1045,20 +1047,34 @@ pub async fn read_owned_worlds(context: Arc<QueryContext>, catalog: TableRef) ->
     Ok(worlds)
 }
 
+/// The iids of an owned table, under the key of the default database it lives in.
+fn owned_iids(context: &QueryContext, table: &TableRef) -> Result<rtdb_types::TableIids> {
+    context.catalog.database(context.catalog.default_database())?.iids(table)
+}
+
 pub(crate) async fn open_owned_table_point(
-    context: Arc<QueryContext>, table: TableRef, locator: Iid, id: Option<&EntityId>,
+    context: Arc<QueryContext>, table: TableRef, id: &EntityId,
     valid: Option<Interval>, columns: Option<&[&str]>, history: bool,
 ) -> Result<Option<QueryCursor>> {
-    open_owned_table_point_with_edges(context, table, locator, id, valid, columns, history, history, false).await
+    open_owned_table_point_with_edges(context, table, id, valid, columns, history, history, false).await
+}
+
+/// A point read of `id` at a locator its caller already holds, rather than the iid the table derives for it.
+async fn open_owned_table_located(
+    context: Arc<QueryContext>, table: TableRef, locator: Iid, id: &EntityId,
+    valid: Option<Interval>, columns: Option<&[&str]>, history: bool,
+) -> Result<Option<QueryCursor>> {
+    use crate::context::OwnedSelection;
+    open_owned_table_selection(context, table, [locator].into(), OwnedSelection::Point(id.clone()), valid, columns, history, history, false).await
 }
 
 async fn open_owned_table_point_with_edges(
-    context: Arc<QueryContext>, table: TableRef, locator: Iid, id: Option<&EntityId>,
+    context: Arc<QueryContext>, table: TableRef, id: &EntityId,
     valid: Option<Interval>, columns: Option<&[&str]>, history: bool, edges: bool, assertion: bool,
 ) -> Result<Option<QueryCursor>> {
     use crate::context::OwnedSelection;
-    let selection = id.cloned().map_or(OwnedSelection::Relation, OwnedSelection::Point);
-    open_owned_table_selection(context, table, [locator].into(), selection, valid, columns, history, edges, assertion).await
+    let locator = owned_iids(&context, &table)?.of(id);
+    open_owned_table_selection(context, table, [locator].into(), OwnedSelection::Point(id.clone()), valid, columns, history, edges, assertion).await
 }
 
 async fn open_owned_table_selection(
@@ -1394,7 +1410,7 @@ pub async fn open_owned_path_catalog(
     };
     open_private_catalog(
         context, catalog.clone(), fields,
-        path.map(|name| EntityId::String(name.into()).iid()),
+        path.map(|name| EntityId::String(name.into())),
     ).await
 }
 
@@ -1402,12 +1418,13 @@ pub async fn open_native_spatial_builds(context: Arc<QueryContext>, id: Option<&
     let catalog = TableRef::new("xt", rtdb_types::rtdb_v1::SPATIAL_BUILD_CATALOG);
     open_private_catalog(context, catalog, &[
         "_id", "index_name", "schema_name", "table_name", "columns", "version", "geometry_encoding",
-    ], id.map(|id| EntityId::string_iid(id))).await
+    ], id.map(|id| EntityId::String(id.into()))).await
 }
 
 async fn open_private_catalog(
-    context: Arc<QueryContext>, catalog: TableRef, fields: &[&str], iid: Option<rtdb_types::Iid>,
+    context: Arc<QueryContext>, catalog: TableRef, fields: &[&str], id: Option<EntityId>,
 ) -> Result<Option<QueryCursor>> {
+    let iid = id.map(|id| owned_iids(&context, &catalog).map(|iids| iids.of(&id))).transpose()?;
     let ordered = catalog.is_owned_path_catalog();
     let name = QualifiedTable { database: context.catalog.default_database().to_owned(), table: catalog };
     let context = context.for_owned_relation(name.clone(), None);
@@ -1442,7 +1459,7 @@ pub async fn read_owned_world_clock_publication(
     let unavailable = rtdb_types::OwnedWorld::unavailable;
     let id = EntityId::Uuid(world.0);
     let Some(mut cursor) = open_owned_table_point(
-        Arc::clone(&context), OwnedRelation::world_clock_table(owner), world, Some(&id),
+        Arc::clone(&context), OwnedRelation::world_clock_table(owner), &id,
         None, Some(&["clock", rtdb_types::OWNED_EVENT_POSITION_COLUMN]), false,
     ).await? else { return Ok(None); };
     let mut clock = None;
@@ -1697,7 +1714,7 @@ pub async fn read_owned_fixed_range_rule(
     let id = EntityId::String("rule".into());
     let memory = Arc::clone(&context.memory);
     let Some(mut cursor) = open_owned_table_point(
-        context, relation.fixed_range_table(owner), id.iid(), Some(&id), None, Some(&["fixed_rule"]), false,
+        context, relation.fixed_range_table(owner), &id, None, Some(&["fixed_rule"]), false,
     ).await? else { return Ok(None); };
     let mut rule = None;
     while let Some(batch) = cursor.next_batch().await? {
@@ -1742,7 +1759,7 @@ async fn read_owned_journal_cell(
     let id = EntityId::Integer(revision);
     let memory = Arc::clone(&context.memory);
     let journal = relation.change_journal(owner)?;
-    let Some(mut cursor) = open_owned_table_point(context, journal, id.iid(), Some(&id), None, Some(&[cell, "through_events", rtdb_types::OWNED_EVENT_POSITION_COLUMN]), false).await? else {
+    let Some(mut cursor) = open_owned_table_point(context, journal, &id, None, Some(&[cell, "through_events", rtdb_types::OWNED_EVENT_POSITION_COLUMN]), false).await? else {
         return Ok(None);
     };
     let mut entry = None;

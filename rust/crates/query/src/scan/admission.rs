@@ -100,17 +100,6 @@ pub(crate) fn require_scan(
         .iids
         .as_ref()
         .map(Cow::Borrowed)
-        .or_else(|| super::id_selection(scan, parameters).map(Cow::Owned));
-    let interval = if read.uses_uuid_iids(table) {
-        let Ok(interval) = super::id_interval(scan, parameters) else {
-            return Ok(());
-        };
-        interval
-    } else {
-        None
-    };
-    refuse_if_erased(erasures.any(|erase| {
-        iids.as_ref().is_none_or(|iids| iids.contains(&erase.iid))
-            && interval.is_none_or(|(lo, hi)| lo <= erase.iid && erase.iid <= hi)
-    }))
+        .or_else(|| super::catalog_id_selection(scan, context, parameters).map(Cow::Owned));
+    refuse_if_erased(erasures.any(|erase| iids.as_ref().is_none_or(|iids| iids.contains(&erase.iid))))
 }

@@ -34,7 +34,7 @@ impl Clock for ManualClock { fn now(&self) -> Timestamp { Timestamp(self.0.load(
 type FixtureResources = Box<dyn FnOnce(Arc<dyn Clock>) -> Arc<dyn rtdb_node::ResourceFactory> + Send>;
 /// Native resources whose in-memory and local source logs both stamp transactions on `clock`, the clock the node reads at.
 fn fixture_resources(clock: Arc<dyn Clock>) -> rtdb_node::NativeResources {
-    rtdb_node::NativeResources::default().with_log_clock(Arc::new(move || Ok(clock.now())))
+    rtdb_node::NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret)).with_log_clock(Arc::new(move || Ok(clock.now())))
 }
 type StartFuture<'a> = std::pin::Pin<Box<dyn std::future::Future<Output = Running> + Send + 'a>>;
 

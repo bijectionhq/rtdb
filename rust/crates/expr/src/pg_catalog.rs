@@ -1,5 +1,5 @@
 use rtdb_plan::{CastTarget, Expr};
-use rtdb_types::{Anomaly, LogicalType, Result, ScalarType, TableRef, Value};
+use rtdb_types::{Anomaly, EntityId, Iid, LogicalType, Result, ScalarType, TableRef, Value};
 use crate::{EvalContext, EvaluationScope};
 
 /// Visits relation identities from the captured evaluation catalog.
@@ -30,6 +30,11 @@ pub trait PgCatalogLookup: Send + Sync {
             Ok(())
         })?;
         Ok(explicit.or(system).or(public))
+    }
+
+    /// The iid `id` has in `table` of `database`, under that database's lineage key.
+    fn entity_iid(&self, _database: &str, _table: &TableRef, _id: &EntityId) -> Result<Iid> {
+        Err(Anomaly::unsupported("rtdb.expr/iid-unavailable", "This catalog derives no iids"))
     }
 }
 
@@ -70,6 +75,7 @@ pub fn requires_pg_catalog(expression: &Expr) -> bool {
     expression.visit(&mut |expression| match expression {
         Expr::Cast { expr, target: destination } => required |= requires_target(destination) || contains(&expr.data_type()),
         Expr::Call { name, args, .. } if name.eq_ignore_ascii_case("str") => required |= args.iter().any(|expr| contains(&expr.data_type())),
+        Expr::Call { name, .. } if name == "_iid" => required = true,
         _ => (),
     });
     required

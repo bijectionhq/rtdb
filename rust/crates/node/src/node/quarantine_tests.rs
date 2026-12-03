@@ -27,7 +27,10 @@ impl SessionIdentity for Services {
 }
 
 async fn node() -> (Node, NodeDriver) {
-    let services = NodeServices::local(Arc::new(Services), Arc::new(Services), Arc::new(Services), Arc::new(Services));
+    let services = NodeServices {
+        resources: Arc::new(crate::NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret))),
+        ..NodeServices::local(Arc::new(Services), Arc::new(Services), Arc::new(Services), Arc::new(Services))
+    };
     Node::open(NodeOptions::default(), services).await.unwrap()
 }
 

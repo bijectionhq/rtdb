@@ -9,7 +9,7 @@ publish.workspace = true
 [dependencies]
 rtdb-format.workspace = true
 rtdb-temporal.workspace = true
-rtdb-types.workspace = true
+rtdb-types = { workspace = true, features = ["test-key"] }
 rtdb-storage.workspace = true
 rtdb-node.workspace = true
 rtdb-replication.workspace = true

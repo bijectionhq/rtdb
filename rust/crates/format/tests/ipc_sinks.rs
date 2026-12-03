@@ -217,7 +217,7 @@ fn file_and_stream_decoding_admit_logical_nulls_in_nested_dense_unions() {
             origin: None,
             commit_position: 0,
             entity_key: None,
-            iid: EntityId::Integer(index as i64).iid(),
+            iid: rtdb_types::IidKey::for_tests().table(&rtdb_types::TableRef::new("public", "docs")).of(&EntityId::Integer(index as i64)),
             system_from: Timestamp(100),
             valid_time: Interval::ALL,
             operation: StoredOperation::Put(StructFields::from([("v".into(), value)])),

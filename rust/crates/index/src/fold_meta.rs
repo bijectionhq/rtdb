@@ -893,8 +893,6 @@ impl FoldMeta {
     pub fn has_visibility_history(&self) -> bool {
         self.definitions.values().any(|history| history.iter().any(|defined| defined.definition.visibility.is_some()))
     }
-
-    pub fn physical_iid(&self, _table: &TableRef, id: &EntityId) -> Iid { id.iid() }
 }
 
 /// Evicts the oldest definitions of `history` that no read at or after `floor` resolves to: those whose successor was

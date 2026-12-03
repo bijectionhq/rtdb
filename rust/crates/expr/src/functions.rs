@@ -580,7 +580,15 @@ pub(crate) fn call_resolved(function: ResolvedFunction<'_>, args: &[Value], cont
             let nanos = u64::try_from(nanos).map_err(|_| overflow())?;
             Ok(Value::Binary(nanos.to_be_bytes().to_vec()))
         }
-        ScalarFunction::Iid => Ok(Value::FixedSizeBinary(args[0].entity_id()?.iid().0.to_vec())),
+        ScalarFunction::Iid => {
+            let [Value::Utf8(database), Value::Utf8(schema), Value::Utf8(table), id] = args else {
+                return Err(inapplicable(name, &args.iter().collect::<Vec<_>>()));
+            };
+            let catalog = context.catalog.ok_or_else(|| rtdb_types::Anomaly::fault(
+                "rtdb.expr/iid-without-catalog", "An iid is derived under its database's key, which only a captured catalog holds"))?;
+            let iid = catalog.entity_iid(database, &rtdb_types::TableRef::new(schema.as_str(), table.as_str()), &id.entity_id()?)?;
+            Ok(Value::FixedSizeBinary(iid.0.to_vec()))
+        }
         ScalarFunction::Keyword => match &args[0] {
             Value::Utf8(text) => Ok(Value::Keyword(rtdb_types::Keyword::from_name(text))),
             value => Err(inapplicable(name, &[value])),

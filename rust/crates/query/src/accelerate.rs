@@ -106,19 +106,6 @@ impl<'a> ScanRequest<'a> {
         Ok(scorer.ok().map(Arc::new))
     }
 
-    pub fn ranked_id_is_uuid(&self, id: ColumnId) -> bool {
-        let uuid = rtdb_types::LogicalType::Scalar(rtdb_types::ScalarType::Uuid);
-        self.scan.columns.iter().any(|field| field.id == id && field.name == "_id" && field.data_type == uuid)
-            && crate::scan::stores_uuid_ids(&self.scan.table.name.table, self.partitions)
-    }
-
-    pub fn permits_ranked_uuid_id(&self, id: ColumnId) -> bool {
-        let table = &self.scan.table.name.table;
-        !table.is_owned_event_data()
-            && self.ranked_id_is_uuid(id)
-            && self.snapshot.live_has_canonical_entity_iids(table)
-    }
-
     pub fn ranked_id_is_integer(&self, id: ColumnId) -> bool {
         use rtdb_types::{LogicalType, ScalarType};
         let integer = |data_type: &LogicalType| {

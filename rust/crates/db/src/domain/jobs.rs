@@ -82,7 +82,7 @@ impl DomainStorage {
     /// The compactions `root` of `inc` offers, as requests a worker can build.
     pub async fn compaction_requests(&self, inc: Uuid, root: JobRoot) -> Result<Vec<JobRequest>> {
         let Some(catalog) = self.root_catalog(inc, root).await? else { return Ok(Vec::new()); };
-        let erasures = Arc::new(self.erasures(inc, &catalog)?) as Arc<dyn rtdb_maintenance::ErasedSource>;
+        let erasures = Arc::new(self.erasures(inc, &catalog, self.iid_key(inc).await?)?) as Arc<dyn rtdb_maintenance::ErasedSource>;
         Ok(available_jobs_erasing(&catalog, &erasures, root.compaction_horizon()).await?.iter()
             .map(|job| JobRequest::compaction(*inc.as_bytes(), root, job)).collect())
     }
@@ -112,21 +112,22 @@ impl DomainStorage {
         let meta = catalog.fold_meta()?
             .ok_or_else(|| Anomaly::fault("rtdb.jobs/root-meta", "The job's root records no fold metadata"))?;
         let all = catalog.tables().cloned().collect::<Vec<_>>();
-        let head = HeadState::from_parts(catalog.as_ref().clone(), Arc::new(meta), LiveIndex::new(None, TrieConfig::default()))?
+        let iid_key = self.iid_key(inc).await?;
+        let head = HeadState::from_parts(catalog.as_ref().clone(), Arc::new(meta), LiveIndex::new(None, TrieConfig::default()), iid_key.clone())?
             .make_resident(tables.unwrap_or(&all)).await?;
         let flushed = TransactionKey {
             tx_id: TxId(i64::try_from(root.through).map_err(|_| Anomaly::incorrect("rtdb.jobs/root", "The root position overflows"))?),
             system_time: head.cut().system_time,
         };
         Ok(Some(Arc::new(PartitionValue::loaded(head.snapshot.trie_catalog().clone(), head.snapshot.table_catalog().clone(),
-            Some(flushed), TrieConfig::default()))))
+            Some(flushed), TrieConfig::default(), iid_key))))
     }
 
     async fn build_compaction(
         &self, inc: Uuid, root: JobRoot, table: &rtdb_types::TableRef, output: &str, cancellation: &CancellationToken,
     ) -> Result<Option<PublishRecord>> {
         let Some(catalog) = self.root_catalog(inc, root).await? else { return Ok(None); };
-        let erasures = Arc::new(self.erasures(inc, &catalog)?) as Arc<dyn rtdb_maintenance::ErasedSource>;
+        let erasures = Arc::new(self.erasures(inc, &catalog, self.iid_key(inc).await?)?) as Arc<dyn rtdb_maintenance::ErasedSource>;
         let Some(job) = offered_compaction(&catalog, &erasures, table, output, root.compaction_horizon()).await? else { return Ok(None); };
         let Some(value) = self.root_partition(inc, root, Some(std::slice::from_ref(table))).await? else { return Ok(None); };
         let compactor = SegmentCompactor::new(self.sealing(inc, root), Arc::new(AtRoot(value)),
@@ -135,9 +136,9 @@ impl DomainStorage {
     }
 
     /// The erases `inc`'s erasure rewrites of `catalog` mask, from its notices and those of the ancestors it records.
-    pub(crate) fn erasures(&self, inc: Uuid, catalog: &BoundedCatalog) -> Result<crate::multi::notices::NoticeErasures> {
+    pub(crate) fn erasures(&self, inc: Uuid, catalog: &BoundedCatalog, iid_key: rtdb_types::IidKey) -> Result<crate::multi::notices::NoticeErasures> {
         let ancestors = catalog.fold_meta()?.map(|meta| meta.ancestors().to_vec()).unwrap_or_default();
-        Ok(crate::multi::notices::NoticeErasures { store: Arc::clone(&self.store), domain: self.domain.as_str().to_owned(), inc, ancestors })
+        Ok(crate::multi::notices::NoticeErasures { store: Arc::clone(&self.store), domain: self.domain.as_str().to_owned(), inc, ancestors, iid_key })
     }
 
     /// The store a job of `inc` planned at `root` seals its outputs through.

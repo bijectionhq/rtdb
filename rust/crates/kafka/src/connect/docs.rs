@@ -39,14 +39,14 @@ impl DocsIndexer {
             record.reservations.push(memory.reserve(bound)?);
         }
         let id = conversion.resolve_id(&record)?;
-        let iid = id.entity_id()?.iid();
+        let entity = id.entity_id()?;
         let operation = if record.value.value == Value::Null { StoredOperation::Delete } else {
             let value = conversion.convert_with_schema(std::mem::replace(&mut record.value.value, Value::Null), record.value.schema.as_deref(), 0).map_err(|cause| record.context(cause))?;
             let Value::Struct(mut fields) = value else { return Err(record.context(error("docs-non-struct-value", "Expected Struct or Map at top level"))); };
             fields.insert("_id".into(), id);
             StoredOperation::Put(fields)
         };
-        Ok(Box::new(DocWriter { table: self.table.clone(), iid, operation: Some(operation), _reservations: record.reservations }))
+        Ok(Box::new(DocWriter { table: self.table.clone(), id: entity, operation: Some(operation), _reservations: record.reservations }))
     }
 }
 #[async_trait]
@@ -270,13 +270,14 @@ fn map_key(value: Value) -> Result<String> {
         _ => return Err(error("conversion-error", "Connect map key has no native Java string representation")),
     })
 }
-struct DocWriter { table: TableRef, iid: rtdb_types::Iid, operation: Option<StoredOperation>, _reservations: Vec<Arc<MemoryReservation>> }
+struct DocWriter { table: TableRef, id: rtdb_types::EntityId, operation: Option<StoredOperation>, _reservations: Vec<Arc<MemoryReservation>> }
 #[async_trait]
 impl TransactionWriter for DocWriter {
     async fn write(&mut self, transaction: &mut OpenTransaction<'_>) -> Result<WriterResult> {
         let system_from = transaction.tx_key().system_time;
         let operation = self.operation.take().ok_or_else(|| error("indexer-reused", "Document writer was already resolved"))?;
-        transaction.append(self.table.clone(), StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: self.iid, system_from, valid_time: Interval::new(system_from, Timestamp::MAX)?, operation, recency: None })?;
+        let iid = transaction.iids(&self.table).of(&self.id);
+        transaction.append(self.table.clone(), StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid, system_from, valid_time: Interval::new(system_from, Timestamp::MAX)?, operation, recency: None })?;
         Ok(WriterResult::Committed { user_metadata: None })
     }
 }

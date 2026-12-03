@@ -3,7 +3,8 @@ use arrow_array::{Decimal32Array, Decimal64Array, Decimal128Array, Decimal256Arr
 use rtdb_columnar::{ArrowCell, MemoryBudget, MemoryReservation};
 use rtdb_format::{bloom::BloomFilter, transit::{TransitValue, encode_msgpack}};
 use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, NamedExpr, Relation, RelationNode, Schema};
-use rtdb_types::{EntityId, Iid, LogicalType, Result, ScalarType, Value};
+use rtdb_columnar::EntityIdRef;
+use rtdb_types::{Iid, LogicalType, Result, ScalarType, TableIids, Value};
 use crate::{columnar::{Column, ColumnBatch, float_vector::nonnull}, context::Execution, invalid, scalar_key::ScalarKey, set_keys::{BloomKey, borrowed_key_value, direct_bloom_hashes}};
 
 struct IidEntries {
@@ -75,19 +76,22 @@ impl EntityIdDomain {
     }
 }
 
+/// Entity candidates hold the iids of their build values under the probe scan's table, bound when the builder is made.
 enum IidCandidates<Entries> {
     Raw(Entries),
-    Entity(EntityIdDomain, Entries),
+    Entity(EntityIdDomain, TableIids, Entries),
     UnresolvedEntity,
     LimitExceeded(usize),
 }
 
 impl IidCandidates<IidEntries> {
-    fn for_probe(field: &Field, limit: usize) -> Option<Self> {
+    fn for_probe(field: &Field, limit: usize, probe_iids: Option<&TableIids>) -> Option<Self> {
         match field.name.as_str() {
             "_iid" => Some(Self::Raw(IidEntries::new(limit))),
-            "_id" => Some(EntityIdDomain::of_type(&field.data_type)
-                .map_or(Self::UnresolvedEntity, |domain| Self::Entity(domain, IidEntries::new(limit)))),
+            "_id" => Some(match (EntityIdDomain::of_type(&field.data_type), probe_iids) {
+                (Some(domain), Some(iids)) => Self::Entity(domain, iids.clone(), IidEntries::new(limit)),
+                _ => Self::UnresolvedEntity,
+            }),
             _ => None,
         }
     }
@@ -100,9 +104,9 @@ impl IidCandidates<IidEntries> {
                 let Ok(bytes) = bytes.as_slice().try_into() else { return Ok(false); };
                 (Iid(bytes), entries)
             }
-            Self::Entity(domain, entries) if domain.contains(value) => {
+            Self::Entity(domain, iids, entries) if domain.contains(value) => {
                 scope.reserve(value.retained_bytes()?.checked_mul(3).and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?)?;
-                (value.entity_id()?.iid(), entries)
+                (iids.of(&value.entity_id()?), entries)
             }
             _ => return Ok(false),
         };
@@ -115,10 +119,10 @@ impl IidCandidates<IidEntries> {
     fn insert_scalar(&mut self, key: ScalarKey<'_>, memory: &Arc<MemoryBudget>) -> Result<bool> {
         let (iid, entries) = match (&mut *self, key) {
             (Self::LimitExceeded(_), _) => return Ok(true),
-            (Self::Entity(EntityIdDomain::Integer, entries), ScalarKey::Signed(value)) => (EntityId::Integer(value).iid(), entries),
-            (Self::Entity(EntityIdDomain::String, entries), ScalarKey::Text(value)) => (EntityId::string_iid(value), entries),
-            (Self::Entity(EntityIdDomain::Keyword, entries), ScalarKey::Keyword(value)) => (EntityId::keyword_iid(value), entries),
-            (Self::Entity(EntityIdDomain::Uuid, entries), ScalarKey::Uuid(value)) => (Iid(*value), entries),
+            (Self::Entity(EntityIdDomain::Integer, iids, entries), ScalarKey::Signed(value)) => (EntityIdRef::Integer(value).iid_in(iids), entries),
+            (Self::Entity(EntityIdDomain::String, iids, entries), ScalarKey::Text(value)) => (EntityIdRef::String(value).iid_in(iids), entries),
+            (Self::Entity(EntityIdDomain::Keyword, iids, entries), ScalarKey::Keyword(value)) => (EntityIdRef::Keyword(value).iid_in(iids), entries),
+            (Self::Entity(EntityIdDomain::Uuid, iids, entries), ScalarKey::Uuid(value)) => (EntityIdRef::Uuid(*value).iid_in(iids), entries),
             (Self::Raw(entries), ScalarKey::FixedBytes(value)) => {
                 let Ok(bytes) = value.try_into() else { return Ok(false); };
                 (Iid(bytes), entries)
@@ -134,7 +138,7 @@ impl IidCandidates<IidEntries> {
     fn finish(self) -> Result<IidCandidates<ExactIids>> {
         Ok(match self {
             Self::Raw(entries) => IidCandidates::Raw(entries.finish()?),
-            Self::Entity(domain, entries) => IidCandidates::Entity(domain, entries.finish()?),
+            Self::Entity(domain, iids, entries) => IidCandidates::Entity(domain, iids, entries.finish()?),
             Self::UnresolvedEntity => IidCandidates::UnresolvedEntity,
             Self::LimitExceeded(lower_bound) => IidCandidates::LimitExceeded(lower_bound),
         })
@@ -145,7 +149,7 @@ impl IidCandidates<ExactIids> {
     fn entries_for(&self, field: &Field, canonical_entity_iids: bool) -> Option<&[Iid]> {
         match self {
             Self::Raw(entries) if field.name == "_iid" => Some(&entries.values),
-            Self::Entity(domain, entries) if field.name == "_id"
+            Self::Entity(domain, _, entries) if field.name == "_id"
                 && (canonical_entity_iids || entries.values.is_empty())
                 && EntityIdDomain::of_type(&field.data_type) == Some(*domain) => Some(&entries.values),
             _ => None,
@@ -162,7 +166,7 @@ impl IidCandidates<ExactIids> {
 
     fn distinct_keys(&self) -> (usize, bool) {
         match self {
-            Self::Raw(entries) | Self::Entity(_, entries) => (entries.values.len(), true),
+            Self::Raw(entries) | Self::Entity(_, _, entries) => (entries.values.len(), true),
             Self::UnresolvedEntity => (0, true),
             Self::LimitExceeded(lower_bound) => (*lower_bound, false),
         }
@@ -362,7 +366,11 @@ impl PushdownBuilder {
         let bitmap_bound = usize::try_from(rows).ok().and_then(|rows| rows.checked_mul(160)).and_then(|bytes| bytes.checked_add(16_384)).unwrap_or(1 << 20).min(1 << 20);
         if let Some(condition) = condition {
             let iid_limit = iid_candidate_limit(probe_rows(probe_relation, &execution.context.catalog));
-            collect_keys(condition, build, probe, bitmap_bound, blooms, rows, iid_limit, execution, &mut keys)?;
+            let probe_iids = probe_scan(probe_relation).and_then(|scan| {
+                execution.context.catalog.database(&scan.table.name.database).ok()?.iids(&scan.table.name.table).ok()
+            });
+            let probe = ProbeSide { schema: probe, iids: probe_iids.as_ref() };
+            collect_keys(condition, build, &probe, bitmap_bound, blooms, rows, iid_limit, execution, &mut keys)?;
         }
         Ok(Self { keys, _reservation: reservation })
     }
@@ -466,10 +474,15 @@ fn decimal_bloom_hashes(column: &Column, row: usize, scope: &rtdb_expr::Evaluati
     Ok(Some((key.hash() as i32, key.murmur3() as i32)))
 }
 
-fn probe_rows(mut relation: &Relation, catalog: &crate::CatalogSnapshot) -> Option<u64> {
+fn probe_rows(relation: &Relation, catalog: &crate::CatalogSnapshot) -> Option<u64> {
+    crate::optimize::table_rows(catalog, &probe_scan(relation)?.table.name)
+}
+
+/// The one scan whose rows the probe side passes on unmerged, if it is one.
+fn probe_scan(mut relation: &Relation) -> Option<&rtdb_plan::Scan> {
     loop {
         relation = match relation.node() {
-            RelationNode::Scan(scan) => return crate::optimize::table_rows(catalog, &scan.table.name),
+            RelationNode::Scan(scan) => return Some(scan),
             RelationNode::Filter { input, .. } | RelationNode::Project { input, .. }
             | RelationNode::Rename { input, .. } | RelationNode::Extend { input, .. } => input,
             _ => return None,
@@ -477,20 +490,22 @@ fn probe_rows(mut relation: &Relation, catalog: &crate::CatalogSnapshot) -> Opti
     }
 }
 
+struct ProbeSide<'a> { schema: &'a Schema, iids: Option<&'a TableIids> }
+
 fn iid_candidate_limit(probe_rows: Option<u64>) -> usize {
     let cap = IidEntries::MAX_CANDIDATES as u64;
     probe_rows.map_or(cap, |rows| rows.saturating_sub(1).clamp(1, cap)) as usize
 }
 
 fn key_bound(expr: &Expr) -> usize { match expr { Expr::Binary { op: BinaryOp::And, left, right } => key_bound(left).saturating_add(key_bound(right)), _ => 1 } }
-fn collect_keys(expr: &Expr, build: &Schema, probe: &Schema, bitmap_bound: usize, blooms: bool, rows: i64, iid_limit: usize, execution: &Execution, keys: &mut Vec<Key>) -> Result<()> {
+fn collect_keys(expr: &Expr, build: &Schema, probe: &ProbeSide<'_>, bitmap_bound: usize, blooms: bool, rows: i64, iid_limit: usize, execution: &Execution, keys: &mut Vec<Key>) -> Result<()> {
     match expr {
         Expr::Binary { op: BinaryOp::And, left, right } => { collect_keys(left, build, probe, bitmap_bound, blooms, rows, iid_limit, execution, keys)?; collect_keys(right, build, probe, bitmap_bound, blooms, rows, iid_limit, execution, keys)?; }
         Expr::Binary { op: BinaryOp::Eq, left, right } => {
             for (expression, candidate) in [(left.as_ref(), right.as_ref()), (right.as_ref(), left.as_ref())] {
                 let Expr::Column { id, .. } = candidate else { continue; };
-                let Some(field) = probe.fields().iter().find(|field| field.id == *id) else { continue; };
-                let iids = IidCandidates::for_probe(field, iid_limit);
+                let Some(field) = probe.schema.fields().iter().find(|field| field.id == *id) else { continue; };
+                let iids = IidCandidates::for_probe(field, iid_limit, probe.iids);
                 if !blooms && iids.is_none() { continue; }
                 let columns = expression.referenced_columns();
                 if columns.is_empty() || columns.iter().any(|id| !build.fields().iter().any(|field| field.id == *id)) { continue; }
@@ -513,11 +528,13 @@ fn size_error() -> rtdb_types::Anomaly { invalid("pushdown-size", "Join filter a
 
 #[cfg(test)]
 mod tests {
-    use super::{BloomFilter, ColumnBatch, ColumnFilter, ColumnId, EntityId, Field, Iid, IidCandidates, IidEntries, Key,
+    use super::{BloomFilter, ColumnBatch, ColumnFilter, ColumnId, Field, Iid, IidCandidates, IidEntries, Key,
         LogicalType, MemoryBudget, Pending, PushdownBuilder, Pushdowns, RecordedIntegers, ScalarType, Schema, SortedIidProbe,
         Value, iid_candidate_limit};
     use rtdb_format::metadata::LeafColumns;
-    use rtdb_types::StructFields;
+    use rtdb_types::{EntityId, StructFields, TableIids};
+
+    fn probe_iids() -> TableIids { rtdb_types::IidKey::for_tests().table(&rtdb_types::TableRef::new("public", "docs")) }
     use std::sync::Arc;
 
     #[test]
@@ -664,7 +681,7 @@ mod tests {
                 probe: input.id,
                 filter: ColumnFilter {
                     bloom: Some(BloomFilter::default()),
-                    iids: IidCandidates::for_probe(&input, IidEntries::MAX_CANDIDATES),
+                    iids: IidCandidates::for_probe(&input, IidEntries::MAX_CANDIDATES, Some(&probe_iids())),
                     _reservation: memory.reserve(1024).unwrap(),
                 },
                 pending: Pending::Sorted(Vec::new()),
@@ -678,7 +695,7 @@ mod tests {
         assert!(filters.needs_entity_iid_proof(schema.fields()));
         assert!(filters.sorted_iid_probe(schema.fields(), false, Iid::MIN).is_none());
         let candidates = filters.iid_filter(schema.fields(), true).unwrap();
-        assert_eq!(candidates, &[EntityId::keyword_iid(&spelling)]);
+        assert_eq!(candidates, &[probe_iids().of(&EntityId::Keyword(rtdb_types::Keyword::from_name(spelling.as_str())))]);
     }
 
     #[test]
@@ -703,7 +720,7 @@ mod tests {
             let mut builder = PushdownBuilder {
                 keys: vec![Key {
                     expression: field.expression(), probe: field.id,
-                    filter: ColumnFilter { bloom: Some(BloomFilter::default()), iids: IidCandidates::for_probe(&field, 1),
+                    filter: ColumnFilter { bloom: Some(BloomFilter::default()), iids: IidCandidates::for_probe(&field, 1, Some(&probe_iids())),
                         _reservation: memory.reserve(1024).unwrap() },
                     pending: Pending::Sorted(Vec::new()),
                     recorded: RecordedIntegers::default(),
@@ -744,7 +761,7 @@ mod tests {
             keys: vec![Key {
                 expression: field.expression(),
                 probe: field.id,
-                filter: ColumnFilter { bloom: Some(BloomFilter::default()), iids: IidCandidates::for_probe(&field, IidEntries::MAX_CANDIDATES),
+                filter: ColumnFilter { bloom: Some(BloomFilter::default()), iids: IidCandidates::for_probe(&field, IidEntries::MAX_CANDIDATES, Some(&probe_iids())),
                     _reservation: memory.reserve(128 << 10).unwrap() },
                 pending: Pending::Sorted(Vec::new()),
                 recorded: RecordedIntegers::default(),
@@ -756,7 +773,7 @@ mod tests {
             builder.insert_arrow(&schema, &batch, row, &memory).unwrap();
         }
         builder.insert_arrow(&schema, &batch, len - 2, &memory).unwrap();
-        assert!(matches!(&builder.keys[0].filter.iids, Some(IidCandidates::Entity(_, entries)) if entries.values.len() == IidEntries::MAX_CANDIDATES));
+        assert!(matches!(&builder.keys[0].filter.iids, Some(IidCandidates::Entity(_, _, entries)) if entries.values.len() == IidEntries::MAX_CANDIDATES));
         builder.insert_arrow(&schema, &batch, IidEntries::MAX_CANDIDATES, &memory).unwrap();
         builder.insert_arrow(&schema, &batch, len - 1, &memory).unwrap();
 
@@ -767,7 +784,7 @@ mod tests {
         assert!(!evidence.complete);
         assert_eq!(evidence.admitted, 0);
         for value in [0, last - 1, last, last + 1] {
-            assert!(filters.iid_matches(schema.fields(), EntityId::Integer(value).iid(), true));
+            assert!(filters.iid_matches(schema.fields(), probe_iids().of(&EntityId::Integer(value)), true));
         }
         let mut last_bloom = BloomFilter::default();
         last_bloom.insert_value(&Value::I64(last)).unwrap();

@@ -170,7 +170,7 @@ pub fn function_type(name: &str, arguments: &[LogicalType]) -> Result<LogicalTyp
         "random" => (LogicalType::Scalar(S::F64), 0..=0, false),
         "sleep" => (LogicalType::Null, 1..=1, true),
         "snapshot_token" => (LogicalType::Scalar(S::Utf8).maybe(), 0..=0, false),
-        "_iid" => (LogicalType::Scalar(S::FixedSizeBinary(16)), 1..=1, true),
+        "_iid" => (LogicalType::Scalar(S::FixedSizeBinary(16)), 4..=4, true),
         "keyword" => (LogicalType::Scalar(S::Keyword), 1..=1, true),
         "namespace" => (LogicalType::Scalar(S::Utf8).maybe(), 1..=1, true),
         "local_name" => (LogicalType::Scalar(S::Utf8), 1..=1, true),

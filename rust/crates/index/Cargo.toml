@@ -32,6 +32,7 @@ store_filter = { package = "bijection-store-filter", path = "../../vendor/biject
 store.workspace = true
 
 [dev-dependencies]
+rtdb-types = { workspace = true, features = ["test-key"] }
 tokio.workspace = true
 
 [lints]

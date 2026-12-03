@@ -462,7 +462,7 @@ mod tests {
         let table = TableRef::new("public", "foo");
         let mut live = LiveIndex::new(None, rtdb_trie::TrieConfig::default());
         for id in 0..2i64 {
-            let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: EntityId::Integer(id).iid(),
+            let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: rtdb_types::IidKey::for_tests().table(&table).of(&EntityId::Integer(id)),
                 system_from: Timestamp(id), valid_time: Interval::ALL, operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(id))])), recency: None };
             let write = TableWrite::new(StructFields::new(), Some(IndexBatch::copy_events(&[event], &StructFields::new(), &memory).unwrap()));
             let key = TransactionKey { tx_id: TxId(id), system_time: Timestamp(id) };
@@ -501,7 +501,7 @@ mod tests {
         let memory = MemoryBudget::new(1 << 24);
         let table = TableRef::new("public", "foo");
         let rows = |ids: std::ops::Range<i64>, system_time: Timestamp| {
-            let events = ids.map(|id| StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: EntityId::Integer(id).iid(),
+            let events = ids.map(|id| StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: rtdb_types::IidKey::for_tests().table(&table).of(&EntityId::Integer(id)),
                 system_from: system_time, valid_time: Interval::ALL, operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(id))])), recency: None })
                 .collect::<Vec<_>>();
             TableWrite::new(StructFields::new(), Some(IndexBatch::copy_events(&events, &StructFields::new(), &memory).unwrap()))
@@ -538,7 +538,7 @@ mod tests {
         let keys = archive_keys().await;
         let memory = MemoryBudget::new(1 << 24);
         let table = TableRef::new("public", "foo");
-        let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: EntityId::Integer(1).iid(),
+        let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: rtdb_types::IidKey::for_tests().table(&table).of(&EntityId::Integer(1)),
             system_from: Timestamp(0), valid_time: Interval::ALL, operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(1))])), recency: None };
         let table_write = TableWrite::new(StructFields::new(), Some(IndexBatch::copy_events(&[event], &StructFields::new(), &memory).unwrap()));
         let live = LiveIndex::new(None, rtdb_trie::TrieConfig::default()).apply(&rtdb_index::StagedWrite::new(
@@ -568,7 +568,7 @@ mod tests {
         let keys = archive_keys().await;
         let memory = MemoryBudget::new(1 << 24);
         let table = TableRef::new("public", "foo");
-        let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: EntityId::Integer(1).iid(),
+        let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: rtdb_types::IidKey::for_tests().table(&table).of(&EntityId::Integer(1)),
             system_from: Timestamp(0), valid_time: Interval::ALL, operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(1))])), recency: None };
         let table_write = TableWrite::new(StructFields::new(), Some(IndexBatch::copy_events(&[event], &StructFields::new(), &memory).unwrap()));
         let live = LiveIndex::new(None, rtdb_trie::TrieConfig::default()).apply(&rtdb_index::StagedWrite::new(

@@ -62,6 +62,7 @@ uuid.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+rtdb-types = { workspace = true, features = ["test-key"] }
 tempfile.workspace = true
 rtdb-index.workspace = true
 rtdb-trie.workspace = true

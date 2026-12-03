@@ -207,7 +207,7 @@ pub(super) fn decide_request(view: &View<'_>, input: Input<'_>) -> Result<Decisi
     } else if let Some(command) = hold {
         let labels = scope.ok_or_else(invalid_scoped_hold)?;
         let publication = scoped_publication(view, command, labels)?;
-        view.meta().check_scoped_hold(command, now, publication.as_ref()).map(|()| {
+        view.meta().check_scoped_hold(command, now, publication.as_ref(), view.head.snapshot.iid_key()).map(|()| {
             let floor = view.head.catalog.fold().read_floor();
             (Outcome::Then, vec![Effect::Meta(FoldMetaEffect::ScopedHold { command: command.clone(), observed_at: now, floor })])
         })
@@ -513,7 +513,7 @@ fn scoped_publication(view: &View<'_>, command: &ScopedHoldCommand, labels: &Lab
         .filter(|definition| !definition.dropped).and_then(|definition| definition.visibility.clone()) else {
         return Ok(None);
     };
-    let events = rtdb_index::store::StoreReads::point(view.reads, table, hold.publication_id.iid())?;
+    let events = rtdb_index::store::StoreReads::point(view.reads, table, view.head.snapshot.iids(table).of(&hold.publication_id))?;
     let version = events.iter()
         .filter(|event| event.system_from <= cut.system_time)
         .take_while(|event| !matches!(event.operation, StoredOperation::Erase))

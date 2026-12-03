@@ -271,7 +271,7 @@ pub(super) async fn run(documents: i64, iterations: usize) {
     let capture = Instant::now();
     let ids = captured_ids(&mut session, basis).await;
     assert_eq!(ids.len(), documents as usize);
-    let mut ranker = PointRanking::new(ids).expect("Fixture SQL IDs must agree with stored IIDs");
+    let mut ranker = PointRanking::new(&snapshot.iids(&table), ids).expect("Fixture SQL IDs must agree with stored IIDs");
     let id_capture_ms = elapsed(capture);
     let mut results = Vec::new();
     for case in CASES {
@@ -391,7 +391,7 @@ fn sql_bench_services(clock: &Arc<TickClock>, remote: bool, cache: &std::path::P
         let mut services = services;
         let disk = rtdb_storage::disk_cache::DiskCache::open(cache, 2 << 30, rtdb_columnar::MemoryBudget::new(256 << 20)).unwrap();
         let clock = Arc::clone(clock);
-        services.resources = Arc::new(rtdb_node::NativeResources::default()
+        services.resources = Arc::new(rtdb_node::NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret))
             .with_log_clock(Arc::new(move || Ok(rtdb_node::Clock::now(&*clock))))
             .with_azure(Arc::new(BTreeMap::<String, rtdb_azure::AzureCredentials>::new())).unwrap()
             .with_disk_cache(disk));

@@ -96,6 +96,8 @@ pub(crate) struct NoticeErasures {
     pub(crate) domain: String,
     pub(crate) inc: Uuid,
     pub(crate) ancestors: Vec<rtdb_index::fold_meta::Ancestor>,
+    /// The lineage key the incarnation and its ancestors share, under which a notice's subjects become iids.
+    pub(crate) iid_key: rtdb_types::IidKey,
 }
 
 impl NoticeErasures {
@@ -152,7 +154,8 @@ impl rtdb_maintenance::ErasedSource for NoticeErasures {
     async fn subjects(&self, table: &TableRef, at: Pos, page: u32) -> Result<Vec<rtdb_types::Iid>> {
         let (owner, generation, index) = self.locate(table, at).await?;
         let ids = read_page(self.store.as_ref(), &self.domain, owner, at.0, generation, index, page).await?;
-        Ok(ids.iter().map(EntityId::iid).collect())
+        let iids = self.iid_key.table(table);
+        Ok(ids.iter().map(|id| iids.of(id)).collect())
     }
 }
 
@@ -237,8 +240,9 @@ impl MultiDatabase {
         let sealing = self.sealing();
         let mut tables = Vec::new();
         for (index, (table, mut ids)) in by_table(erased).into_iter().enumerate() {
-            ids.sort_by_key(EntityId::iid);
-            ids.dedup_by_key(|id| id.iid());
+            let iids = self.options.iid_key.table(&table);
+            ids.sort_by_key(|id| iids.of(id));
+            ids.dedup_by_key(|id| iids.of(id));
             let pages = ids.chunks(NOTICE_PAGE_SUBJECTS);
             let count = u32::try_from(pages.len()).map_err(corrupt)?;
             for (page, ids) in (0..count).zip(pages) {

@@ -27,5 +27,8 @@ tokio.workspace = true
 uuid.workspace = true
 zeroize = "1"
 
+[dev-dependencies]
+rtdb-types = { workspace = true, features = ["test-key"] }
+
 [lints]
 workspace = true

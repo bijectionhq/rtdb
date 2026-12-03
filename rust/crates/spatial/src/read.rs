@@ -675,8 +675,9 @@ pub async fn gather_document(
     valid_at: Timestamp, id: EntityIdRef<'_>, revision: Timestamp, columns: &[&str],
 ) -> Result<Page> {
     let projection = Projection::SelectedDocuments(columns);
+    let iid = id.iid_in(&context.catalog.database(context.catalog.default_database())?.iids(&relation.table(owner))?);
     let scan = rtdb_query::open_owned_spatial_scan(
-        Arc::clone(&context), owner, relation, None, &[], valid_at, [id.iid()].into(), projection, false,
+        Arc::clone(&context), owner, relation, None, &[], valid_at, [iid].into(), projection, false,
     ).await?;
     let missing = || Anomaly::fault("rtdb.spatial/gather", "The held spatial document changed identity or revision");
     let rtdb_query::OwnedSpatialScan { mut cursor, document_columns } = scan.ok_or_else(missing)?;

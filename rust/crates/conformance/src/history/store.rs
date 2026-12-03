@@ -15,6 +15,7 @@ impl Reads {
 pub(super) struct CountingResources { pub inner: Arc<dyn ResourceFactory>, pub reads: Arc<Reads> }
 #[async_trait]
 impl ResourceFactory for CountingResources {
+    fn lineage_secrets(&self) -> rtdb_types::Result<Arc<dyn rtdb_types::LineageSecrets>> { self.inner.lineage_secrets() }
     fn validate(&self, name: &str, configuration: &DatabaseConfig) -> rtdb_types::Result<()> { self.inner.validate(name, configuration) }
     async fn open_storage(&self, name: &str, configuration: &DatabaseConfig) -> rtdb_types::Result<DatabaseStorage> {
         let mut resources = self.inner.open_storage(name, configuration).await?;

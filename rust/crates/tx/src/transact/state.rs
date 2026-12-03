@@ -217,7 +217,7 @@ impl TransactState {
     /// (derives, closure folds) ask for the rest through [`Resolved::NeedReads`]. A scoped
     /// request passes its authority: its receipt lives in the admitted namespace.
     pub fn read_keys(&self, request: &Transact, authority: Option<ScopedTransact<'_>>) -> BTreeSet<ReadKey> {
-        read_keys(&self.head.meta, request, authority)
+        read_keys(&self.head.meta, self.head.snapshot.iid_key(), request, authority)
     }
 
     pub fn resolve(
@@ -572,7 +572,7 @@ pub(super) struct Input<'a> {
 pub(super) fn resolve(
     head: &HeadState, pending: bool, memory: &Arc<MemoryBudget>, set: &ReadSet, input: Input<'_>,
 ) -> Result<Resolved> {
-    let reads = Reads::new(set);
+    let reads = Reads::new(set, head);
     let view = View { head, cut: head_cut(head), reads: &reads, pending };
     let result = super::decide::decide_request(&view, input);
     let misses = reads.misses();
@@ -593,7 +593,10 @@ pub(super) fn resolve(
 
 /// The keys every decision of `request` reads before it can say anything: its receipt, the rows
 /// its guards and writes name, and the tables its whole-table predicates scan.
-pub(super) fn read_keys(meta: &FoldMeta, request: &Transact, authority: Option<ScopedTransact<'_>>) -> BTreeSet<ReadKey> {
+pub(super) fn read_keys(
+    meta: &FoldMeta, iid_key: &rtdb_types::IidKey, request: &Transact, authority: Option<ScopedTransact<'_>>,
+) -> BTreeSet<ReadKey> {
+    let point = |table: &TableRef, id: &EntityId| point(iid_key, table, id);
     let mut keys = BTreeSet::new();
     let namespace = request.receipt_namespace(authority.map(|authority| authority.receipt_namespace));
     keys.insert(ReceiptRow::read_key(namespace, &request.key));
@@ -635,8 +638,8 @@ pub(super) fn read_keys(meta: &FoldMeta, request: &Transact, authority: Option<S
             }
             Op::Store(append) | Op::StoreAddressCloses { append, .. } | Op::StoreCloses { append, .. }
             | Op::StoreReadmissionEpochs { append, .. } => {
-                keys.extend(append.writes.iter().map(|write| store_point(&write.key)));
-                keys.extend(append.bounds.iter().map(|bound| store_point(&bound.key)));
+                keys.extend(append.writes.iter().map(|write| store_point(iid_key, &write.key)));
+                keys.extend(append.bounds.iter().map(|bound| store_point(iid_key, &bound.key)));
             }
             _ => {}
         }

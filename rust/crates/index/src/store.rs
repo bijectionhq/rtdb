@@ -17,7 +17,7 @@ use std::{collections::{BTreeMap, BTreeSet}, ops::{Bound, RangeBounds}};
 
 use ::store::{derive, persistence::derive_work};
 use rtdb_format::data::StoredEvent;
-use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, EntityId, Iid, Interval, Result, StructFields, TableRef, Timestamp, Value, rtdb_v1::Basis};
+use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, EntityId, Iid, IidKey, Interval, Result, StructFields, TableIids, TableRef, Timestamp, Value, rtdb_v1::Basis};
 
 use crate::{TransactionBuffer, fold_meta::{Cut, FoldMeta}, visibility::{WRITTEN_BASIS_COLUMN, cells, visible_version, written_basis}};
 
@@ -877,11 +877,12 @@ pub struct StoreView<'a> {
     reads: &'a dyn StoreReads,
     meta: &'a FoldMeta,
     cut: Cut,
+    iids: TableIids,
 }
 
 impl<'a> StoreView<'a> {
-    pub fn new(reads: &'a dyn StoreReads, meta: &'a FoldMeta, cut: Cut) -> Self {
-        Self { reads, meta, cut }
+    pub fn new(reads: &'a dyn StoreReads, meta: &'a FoldMeta, cut: Cut, iid_key: &IidKey) -> Self {
+        Self { reads, meta, cut, iids: iid_key.table(&store_table()) }
     }
 
     pub fn cut(&self) -> Cut { self.cut }
@@ -900,7 +901,7 @@ impl<'a> StoreView<'a> {
 
     /// The live version of the store row `key` at this view's cut.
     pub fn row(&self, key: &[u8]) -> Result<Option<&'a StoredEvent>> {
-        let events = self.reads.point(&store_table(), EntityId::Binary(key.to_vec()).iid())?;
+        let events = self.reads.point(&store_table(), self.iids.of(&EntityId::Binary(key.to_vec())))?;
         Ok(self.visible(events))
     }
 
@@ -1071,7 +1072,8 @@ mod tests {
 
     impl StoreReads for Rows {
         fn point(&self, _table: &TableRef, iid: Iid) -> Result<&[StoredEvent]> {
-            Ok(self.0.iter().find(|(key, _)| EntityId::Binary(key.clone()).iid() == iid).map_or(&[], |(_, events)| events.as_slice()))
+            let iids = IidKey::for_tests().table(&store_table());
+            Ok(self.0.iter().find(|(key, _)| iids.of(&EntityId::Binary(key.clone())) == iid).map_or(&[], |(_, events)| events.as_slice()))
         }
 
         fn range(&self, _table: &TableRef, lo: &[u8], hi: &[u8]) -> Result<&[(Vec<u8>, Vec<StoredEvent>)]> {
@@ -1114,9 +1116,9 @@ mod tests {
         let meta = FoldMeta::new(INCARNATION).advance(cut(2))?;
         let all = KeyRange { start: b"a".to_vec(), end: Some(b"b".to_vec()) };
         let read = StoreRead { range: all.clone(), after: None, limit: 10, projection: Projection::Values, filter: None, reverse: false };
-        let early = StoreView::new(&rows, &meta, cut(1)).store_page(&read)?;
+        let early = StoreView::new(&rows, &meta, cut(1), &IidKey::for_tests()).store_page(&read)?;
         assert_eq!(early.entries.iter().map(|entry| entry.key.as_slice()).collect::<Vec<_>>(), [b"a1".as_slice(), b"a3"]);
-        let late = StoreView::new(&rows, &meta, cut(2));
+        let late = StoreView::new(&rows, &meta, cut(2), &IidKey::for_tests());
         let page = late.store_page(&StoreRead { limit: 1, ..read })?;
         assert_eq!(page.entries[0].value.as_deref(), Some(b"x".as_slice()));
         assert_eq!(page.entries[0].written, cut(1).basis);

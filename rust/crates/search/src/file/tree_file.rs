@@ -296,10 +296,10 @@ pub(crate) struct WrittenTree {
 }
 
 impl WrittenTree {
-    pub(crate) fn encode(self, canonical_uuid_iids: bool) -> EncodedTreeLocator {
+    pub(crate) fn encode(self) -> EncodedTreeLocator {
         let WrittenRoot { page, synopsis, inline } = self.root;
         let locator = TreeLocator { length: self.length, page, synopsis: Some(Arc::new(synopsis)),
-            format: self.format, inline_root: None, canonical_uuid_iids };
+            format: self.format, inline_root: None };
         EncodedTreeLocator { length: self.length, text: locator.encode_with_inline_root(|| inline) }
     }
 }
@@ -309,7 +309,6 @@ pub(crate) struct TreeLocator {
     pub length: u64,
     page: PageRef,
     synopsis: Option<Arc<[u8; SYNOPSIS_BYTES]>>,
-    canonical_uuid_iids: bool,
     format: i32,
     inline_root: Option<Bytes>,
 }
@@ -328,7 +327,7 @@ pub(crate) struct EncodedTreeLocator {
 
 #[cfg(test)]
 impl EncodedTreeLocator {
-    pub fn read(input: &mut File, format: i32, canonical_uuid_iids: bool) -> Result<Self> {
+    pub fn read(input: &mut File, format: i32) -> Result<Self> {
         let locator = FooterLocator::read(input)?;
         let footer_len = locator.length - locator.start - 10;
         input.seek(SeekFrom::Start(locator.start as u64)).map_err(fault)?;
@@ -357,7 +356,7 @@ impl EncodedTreeLocator {
         let bits = synopsis.column(0).as_any().downcast_ref::<arrow_array::FixedSizeBinaryArray>().expect("search synopsis layout");
         if bits.len() != 1 || bits.is_null(0) { return Err(corrupt("Search root has no complete term synopsis")); }
         let synopsis = bits.value(0).try_into().map_err(fault)?;
-        Ok(WrittenRoot { page, synopsis, inline: inline_root }.finish(locator.length as u64, format).encode(canonical_uuid_iids))
+        Ok(WrittenRoot { page, synopsis, inline: inline_root }.finish(locator.length as u64, format).encode())
     }
 }
 
@@ -376,12 +375,6 @@ impl TreeLocator {
         if let Some(root) = compressed_root() {
             encoded.push(':');
             encoded.push_str(&encode_hex(&root));
-        } else if self.format >= PACKED_FORMAT_VERSION && self.canonical_uuid_iids {
-            encoded.push(':');
-        }
-        if self.canonical_uuid_iids {
-            encoded.push(':');
-            encoded.push_str(&encode_hex(&uuid_evidence_digest(&self.page.digest)));
         }
         encoded
     }
@@ -414,9 +407,7 @@ impl TreeLocator {
         let synopsis = fields.next().and_then(decode_hex::<SYNOPSIS_BYTES>).zip(fields.next().and_then(decode_hex::<32>))
             .filter(|(bits, check)| synopsis_digest(&digest, bits) == *check).map(|(bits, _)| Arc::new(bits));
         let root = if format >= PACKED_FORMAT_VERSION { fields.next().filter(|hex| !hex.is_empty()) } else { None };
-        let canonical_uuid_iids = synopsis.is_some() && fields.next().and_then(decode_hex::<32>)
-            .is_some_and(|check| check == uuid_evidence_digest(&digest));
-        Some((Self { length, page, synopsis, format, inline_root: None, canonical_uuid_iids }, root))
+        Some((Self { length, page, synopsis, format, inline_root: None }, root))
     }
 
     fn admit_inline_root(&self, hex: &str, memory: &Arc<MemoryBudget>) -> Result<Option<AuthenticatedPage>> {
@@ -432,8 +423,6 @@ impl TreeLocator {
         let bytes = rtdb_columnar::retain_buffer(&Buffer::from_vec(bytes), &reservation);
         Ok(self.page.authenticate(bytes).ok())
     }
-
-    pub fn has_canonical_uuid_iids(&self) -> bool { self.canonical_uuid_iids }
 
     pub fn location(&self) -> TreeLocation { TreeLocation { length: self.length, page: self.page, format: self.format } }
     pub fn format(&self) -> i32 { self.format }
@@ -477,13 +466,6 @@ fn decode_hex<const N: usize>(hex: &str) -> Option<[u8; N]> {
         *byte = u8::from_str_radix(&hex[2 * position..2 * position + 2], 16).ok()?;
     }
     Some(bytes)
-}
-
-fn uuid_evidence_digest(root: &[u8; 32]) -> [u8; 32] {
-    let mut digest = Sha256::new();
-    digest.update(b"rtdb.search/canonical-uuid-iids");
-    digest.update(root);
-    digest.finalize().into()
 }
 
 fn synopsis_digest(root: &[u8; 32], bits: &[u8; SYNOPSIS_BYTES]) -> [u8; 32] {
@@ -1155,22 +1137,17 @@ mod tests {
         let columns = ["body".to_owned()];
         let mut rows: Vec<_> = (0..8192).map(|id| {
             let identity = EntityId::Integer(id);
-            super::super::SearchRow { position: None, iid: identity.iid().0, identity: Some(identity), system_from: 1, valid_from: 0,
+            let iid = rtdb_types::IidKey::for_tests().table(&rtdb_types::TableRef::new("public", "docs")).of(&identity).0;
+            super::super::SearchRow { position: None, iid, identity: Some(identity), system_from: 1, valid_from: 0,
                 valid_to: i64::MAX, op: EventOp::Put, values: vec![Some(tokens(if id % 2 == 0 { "report audit audit" }
                     else { "report audit about the library" }))] }
         }).collect();
         rows.sort_unstable_by_key(|row| row.iid);
         let mut file = tempfile::tempfile().unwrap();
         super::super::write_versioned_group(&columns, [[Ok(rows.clone())]], "tree", 42, None, &mut file, None, TREE_FORMAT_VERSION).unwrap();
-        let encoded = EncodedTreeLocator::read(&mut file, TREE_FORMAT_VERSION, false).unwrap();
+        let encoded = EncodedTreeLocator::read(&mut file, TREE_FORMAT_VERSION).unwrap();
         let locator = TreeLocator::decode(&encoded.text).unwrap();
         assert_eq!(locator.encode(), encoded.text);
-        assert!(!locator.has_canonical_uuid_iids());
-        let certified = EncodedTreeLocator::read(&mut file, TREE_FORMAT_VERSION, true).unwrap();
-        let certified = TreeLocator::decode(&certified.text).unwrap();
-        assert_eq!(certified, TreeLocator { canonical_uuid_iids: true, ..locator.clone() });
-        let wrong_proof = format!("{}:{}", locator.encode(), encode_hex(&uuid_evidence_digest(&[0; 32])));
-        assert_eq!(TreeLocator::decode(&wrong_proof), Some(locator.clone()));
         assert!(locator.might_contain(0, "report"));
         assert!(!locator.might_contain(0, "unpublished-term"));
         file.rewind().unwrap();
@@ -1225,7 +1202,7 @@ mod tests {
         }).collect::<Vec<_>>();
         let mut file = tempfile::tempfile().unwrap();
         super::super::write_versioned_group(&columns, [[Ok(rows)]], "sparse", 1, None, &mut file, None, PACKED_FORMAT_VERSION)?;
-        let encoded = EncodedTreeLocator::read(&mut file, PACKED_FORMAT_VERSION, false)?;
+        let encoded = EncodedTreeLocator::read(&mut file, PACKED_FORMAT_VERSION)?;
         let locator = TreeLocator::decode(&encoded.text).unwrap();
         file.rewind().unwrap();
         let mut bytes = Vec::new();
@@ -1280,20 +1257,18 @@ mod tests {
         ];
         let (_, _, tree) = super::super::write_group_as(&columns, members, "pack", Some(1), None, &mut file, None,
             PACKED_FORMAT_VERSION, super::super::BuildMode::Combined).unwrap();
-        let encoded = tree.unwrap().encode(true);
-        let readback = EncodedTreeLocator::read(&mut file, PACKED_FORMAT_VERSION, true).unwrap();
+        let encoded = tree.unwrap().encode();
+        let readback = EncodedTreeLocator::read(&mut file, PACKED_FORMAT_VERSION).unwrap();
         assert_eq!((encoded.length, &encoded.text), (readback.length, &readback.text));
         let locator = TreeLocator::decode(&encoded.text).unwrap();
-        assert!(locator.has_canonical_uuid_iids());
         assert_eq!(locator.encode(), encoded.text);
         assert_eq!(TreeLocator::decode_route(&encoded.text), Some(locator.without_inline_root()));
 
         let mut corrupt_root = locator.inline_root.as_ref().unwrap().to_vec();
         assert_eq!(locator.inline_root_bytes() as u64, locator.page.metadata as u64 + locator.page.body);
         corrupt_root[0] ^= 1;
-        let (prefix, proof) = encoded.text.rsplit_once(':').unwrap();
-        let (prefix, _) = prefix.rsplit_once(':').unwrap();
-        let corrupted = format!("{prefix}:{}:{proof}", encode_hex(&lz4_flex::block::compress(&corrupt_root)));
+        let (prefix, _) = encoded.text.rsplit_once(':').unwrap();
+        let corrupted = format!("{prefix}:{}", encode_hex(&lz4_flex::block::compress(&corrupt_root)));
         let fallback = TreeLocator::decode(&corrupted).unwrap();
         assert_eq!(fallback, locator.without_inline_root());
 
@@ -1361,7 +1336,7 @@ mod tests {
             let mut file = tempfile::tempfile().map_err(fault)?;
             let members = [[Ok(HistoryRows(0..before)), Ok(HistoryRows(before..after + 2))]];
             write_group_as(columns, members, "history", Some(1), None, &mut file, None, LOGICAL_FORMAT_VERSION, BuildMode::History)?;
-            let encoded = EncodedTreeLocator::read(&mut file, LOGICAL_FORMAT_VERSION, false)?;
+            let encoded = EncodedTreeLocator::read(&mut file, LOGICAL_FORMAT_VERSION)?;
             let locator = TreeLocator::decode(&encoded.text).unwrap();
             file.rewind().map_err(fault)?;
             let mut bytes = Vec::new();

@@ -478,6 +478,7 @@ impl FaultResources {
 }
 #[async_trait]
 impl rtdb_node::ResourceFactory for FaultResources {
+    fn lineage_secrets(&self) -> rtdb_types::Result<Arc<dyn rtdb_types::LineageSecrets>> { self.inner.lineage_secrets() }
     fn validate(&self, name: &str, configuration: &rtdb_format::database::proto::DatabaseConfig) -> rtdb_types::Result<()> {
         self.inner.validate(name, configuration)
     }

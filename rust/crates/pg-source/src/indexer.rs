@@ -5,8 +5,8 @@ use arrow_array::{RecordBatch, cast::AsArray, types::{
 use arrow_schema::DataType;
 use rtdb_columnar::{ArrowCell, EntityIdRef, MemoryBudget, read_entity_id};
 use rtdb_format::data::{StoredEvent, StoredOperation};
-use rtdb_tx::{OpenTransaction, TransactionWriter, WriterResult, entity_iid};
-use rtdb_types::{Anomaly, EventHeader, EventOp, Interval, Result, TableRef, Timestamp, Value};
+use rtdb_tx::{OpenTransaction, TransactionWriter, WriterResult};
+use rtdb_types::{Anomaly, EventHeader, EventOp, Interval, Result, TableIids, TableRef, Timestamp, Value};
 use std::sync::Arc;
 use crate::{ArrowChanges, ArrowPgTransaction, PgTransaction, RowKind, decoder::DecodedTransaction};
 
@@ -41,7 +41,7 @@ impl PgIndexer for DirectMirror {
                 }
                 RowKind::Delete => (Interval::new(system_from, Timestamp::MAX)?, StoredOperation::Delete),
             };
-            let iid = entity_iid(&operation.table, (&id).into());
+            let iid = target.iids(&operation.table).of(&id);
             target.append(operation.table.clone(), StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid, system_from, valid_time, operation: operation_value, recency: None })?;
             if index % 64 == 63 { tokio::task::yield_now().await; }
         }
@@ -63,6 +63,7 @@ async fn index_arrow_runs<'a>(
     for (index, (operation, rows)) in runs.enumerate() {
         let batch = operation.rows.batch();
         let missing = || missing_id(&operation.table, operation.kind);
+        let iids = target.iids(&operation.table);
         let id = batch.schema_ref().index_of("_id").map_err(|_| missing())?;
         let from = batch.schema_ref().index_of("_valid_from").ok();
         let to = batch.schema_ref().index_of("_valid_to").ok();
@@ -74,7 +75,7 @@ async fn index_arrow_runs<'a>(
                 let mut headers = Vec::with_capacity(rows.len());
                 let mut failure = None;
                 for row in rows.clone() {
-                    let header = put_header(&operation.table, batch, row, id, from, to, system_from, &missing);
+                    let header = put_header(&iids, batch, row, id, from, to, system_from, &missing);
                     match header {
                         Ok(header) => headers.push(header),
                         Err(error) => { failure = Some(error); break; }
@@ -125,10 +126,10 @@ fn cell_id(cell: ArrowCell<'_>) -> Result<Option<EntityIdRef<'_>>> {
 }
 
 fn put_header(
-    table: &TableRef, batch: &RecordBatch, row: usize, id: usize, from: Option<usize>, to: Option<usize>, system_from: Timestamp,
+    iids: &TableIids, batch: &RecordBatch, row: usize, id: usize, from: Option<usize>, to: Option<usize>, system_from: Timestamp,
     missing: impl FnOnce() -> Anomaly,
 ) -> Result<EventHeader> {
-    let iid = entity_iid(table, cell_id(cell(batch, id, row))?.ok_or_else(missing)?);
+    let iid = cell_id(cell(batch, id, row))?.ok_or_else(missing)?.iid_in(iids);
     let lower = from.map(|column| valid_time_cell(cell(batch, column, row), "_valid_from")).transpose()?.flatten();
     let upper = to.map(|column| valid_time_cell(cell(batch, column, row), "_valid_to")).transpose()?.flatten();
     if upper.is_some() && lower.is_none() {
@@ -196,7 +197,8 @@ mod tests {
         let field = Field::new("_id", DataType::Int32, true);
         let batch = RecordBatch::try_new(Arc::new(Schema::new(vec![field])), vec![Arc::new(Int32Array::from(vec![None::<i32>]))]).unwrap();
         let table = TableRef::new("public", "docs");
-        let error = put_header(&table, &batch, 0, 0, None, None, Timestamp(1), || missing_id(&table, RowKind::Put)).unwrap_err();
+        let iids = rtdb_types::IidKey::for_tests().table(&table);
+        let error = put_header(&iids, &batch, 0, 0, None, None, Timestamp(1), || missing_id(&table, RowKind::Put)).unwrap_err();
         assert_eq!(error.code, "xtdb.postgres/missing-id");
         assert_eq!(error.message.as_deref(), Some("Missing '_id' in row from public.docs"));
     }

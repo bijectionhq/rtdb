@@ -350,7 +350,7 @@ impl OpenTransaction<'_> {
                 origin: None,
                 commit_position: 0,
                 entity_key: Some(shadow.id.handle_bytes().into()),
-                iid: shadow.id.iid(),
+                iid: self.buffer.iids(&table).of(&shadow.id),
                 system_from: self.tx_key().system_time,
                 valid_time: shadow.valid,
                 operation: StoredOperation::Put(image.record(&shadow.id)?),

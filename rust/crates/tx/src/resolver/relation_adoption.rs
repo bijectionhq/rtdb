@@ -14,7 +14,7 @@ use rtdb_storage::{HeldView, IoRegion, ObjectKey};
 use rtdb_types::{
     Anomaly, AnomalyCategory, EntityId, EventHeader, EventOp, EventOrigin, Interval, LogicalType,
     OwnedChange, OwnedChangeKind, OwnedRelation, OwnedSchema, PlacedAttemptScope, Result, StructFields,
-    TableRef, Timestamp, Value,
+    TableIids, TableRef, Timestamp, Value,
 };
 
 use crate::{Documents, TxOp, source::Operation};
@@ -146,7 +146,7 @@ impl OpenTransaction<'_> {
             let journal = self.read_adoption_history(&base, &journal, captured.journal_events as usize, &mut bytes_left, &mut file_slots).await?;
             Ok::<_, Anomaly>((data, journal))
         }).await?;
-        verify_journal(&data_history.events, &journal_history.events, &previous)?;
+        verify_journal(&data_history.events, &journal_history.events, &self.buffer.iids(&data), &self.buffer.iids(&journal), &previous)?;
         let mut converted_bytes = MAX_INVENTORY_BYTES;
         for event in &mut data_history.events {
             self.context.check_cancelled()?;
@@ -594,13 +594,15 @@ impl EncodedEvent for PositionedAdoptionEvent<'_> {
     }
 }
 
-fn verify_journal(data: &[StoredEvent], journal: &[StoredEvent], schema: &OwnedSchema) -> Result<()> {
+fn verify_journal(
+    data: &[StoredEvent], journal: &[StoredEvent], data_iids: &TableIids, journal_iids: &TableIids, schema: &OwnedSchema,
+) -> Result<()> {
     let invalid = || uncovered("The source journal does not cover the original positioned population");
     let mut through = 0;
     for (revision, entry) in journal.iter().enumerate() {
         let StoredOperation::Put(document) = &entry.operation else { return Err(invalid()); };
         if entry.valid_time != Interval::ALL || document.get("_id") != Some(&Value::I64(revision as i64))
-            || entry.iid != EntityId::Integer(revision as i64).iid()
+            || entry.iid != journal_iids.of(&EntityId::Integer(revision as i64))
             || document.get("fixed_assertion_keys").is_some_and(|value| !matches!(value, Value::Undefined | Value::Null))
         {
             return Err(invalid());
@@ -619,7 +621,7 @@ fn verify_journal(data: &[StoredEvent], journal: &[StoredEvent], schema: &OwnedS
                         _ => return Err(invalid()),
                     };
                     schema.require_replayed_period(event.valid_time, event.system_from, header.op)?;
-                    if event.iid != touch.id.iid() || event.entity_key.as_deref() != Some(touch.id.handle_bytes().as_slice())
+                    if event.iid != data_iids.of(&touch.id) || event.entity_key.as_deref() != Some(touch.id.handle_bytes().as_slice())
                         || event.valid_time != touch.valid || kind != touch.kind
                         || event.position >= entry.position
                         || event.position.map(|position| position.transaction) != entry.position.map(|position| position.transaction)
@@ -654,7 +656,7 @@ mod tests {
     use rtdb_query::QueryOptions;
     use rtdb_storage::{MemoryStore, cache::BufferPool};
     use rtdb_types::{
-        DecimalValue, EntityId, EventOrigin, EventPosition, Interval, OwnedChange, OwnedChangeKind, OwnedRelation,
+        DecimalValue, EntityId, EventOrigin, EventPosition, Iid, IidKey, Interval, OwnedChange, OwnedChangeKind, OwnedRelation,
         OwnedSchema, PlacedAttemptScope, ROOT_ROW_CARRIERS, Result, RootRowCarrier, SHARED_COLUMN_CARRIERS,
         SourcePosition, StructFields, TableRef, Timestamp, TransactionKey, TxId, Value,
     };
@@ -666,6 +668,8 @@ mod tests {
     use super::super::{OpenTransaction, OwnedPathKind, ResolveContext, TransactionAuthorization, TxResolver, attempt_marker_document};
 
     const PAYLOAD: &str = "c_0123456789abcdef0123456789abcdef";
+
+    fn fixture_iid(id: &EntityId) -> Iid { IidKey::for_tests().table(&TableRef::new("public", "docs")).of(id) }
 
     fn read_durable_fixture(history: &mut History, batch: &IndexBatch, expected: usize, memory: &Arc<MemoryBudget>) -> Result<()> {
         let mut bytes = Cursor::new(write_file(batch.arrow().schema_ref(), std::slice::from_ref(batch.arrow()))?);
@@ -686,7 +690,7 @@ mod tests {
             position: Some(EventPosition { transaction: TxId(2), ordinal: 1 }),
             origin: Some(EventOrigin([1; 32])),
             entity_key: None,
-            iid: EntityId::Integer(42).iid(),
+            iid: fixture_iid(&EntityId::Integer(42)),
             system_from: Timestamp(200),
             commit_position: 0,
             valid_time: Interval::ALL,
@@ -717,7 +721,7 @@ mod tests {
             position: Some(EventPosition { transaction: TxId(transaction), ordinal }),
             origin: Some(EventOrigin([id as u8; 32])),
             entity_key: None,
-            iid: EntityId::Integer(id).iid(),
+            iid: fixture_iid(&EntityId::Integer(id)),
             system_from: Timestamp(200),
             commit_position: 0,
             valid_time: Interval::ALL,
@@ -802,7 +806,7 @@ mod tests {
                 position: Some(EventPosition { transaction: TxId(transaction), ordinal: u64::from(ordinal) }),
                 origin: Some(EventOrigin([ordinal as u8; 32])),
                 entity_key: Some(id.handle_bytes().into()),
-                iid: id.iid(),
+                iid: fixture_iid(&id),
                 system_from: Timestamp(200),
                 commit_position: ordinal,
                 valid_time,
@@ -927,26 +931,28 @@ mod tests {
         let assertion = EntityId::Binary(carrier.assertion_key());
         let retirement = EntityId::Binary(carrier.retirement_key());
         let position = |tx, ordinal| EventPosition { transaction: TxId(tx), ordinal };
-        let put = |id: &EntityId, position, valid_time, commit_position, mut fields: StructFields<Value>| {
+        let data_iids = IidKey::for_tests().table(&TableRef::new("owned", "data"));
+        let journal_iids = IidKey::for_tests().table(&TableRef::new("owned", "journal"));
+        let put = |iids: &rtdb_types::TableIids, id: &EntityId, position, valid_time, commit_position, mut fields: StructFields<Value>| {
             fields.insert("_id".into(), id.as_value());
             StoredEvent {
-                position: Some(position), origin: None, entity_key: None, iid: id.iid(),
+                position: Some(position), origin: None, entity_key: None, iid: iids.of(id),
                 system_from: Timestamp(200), valid_time, commit_position,
                 operation: StoredOperation::Put(fields), recency: None,
             }
         };
         let valid = Interval::new(Timestamp(180), Timestamp::MAX)?;
         let mut data = [
-            put(&assertion, position(10, 2), valid, 7, StructFields::from([
+            put(&data_iids, &assertion, position(10, 2), valid, 7, StructFields::from([
                 ("membership_until".into(), Value::Binary(i64::MAX.to_be_bytes().to_vec())),
             ])),
-            put(&retirement, position(11, 2), valid, 8, StructFields::new()),
+            put(&data_iids, &retirement, position(11, 2), valid, 8, StructFields::new()),
         ];
         for (event, id) in data.iter_mut().zip([&assertion, &retirement]) {
             event.entity_key = Some(id.handle_bytes().into());
         }
         let entry = |revision, position, through, value| {
-            put(&EntityId::Integer(revision), position, Interval::ALL, 0, StructFields::from([
+            put(&journal_iids, &EntityId::Integer(revision), position, Interval::ALL, 0, StructFields::from([
                 ("entry".into(), value), ("through_events".into(), Value::I64(through)),
             ]))
         };
@@ -958,24 +964,24 @@ mod tests {
             entry(1, position(10, 4), 1, touch(&assertion, 7)),
             entry(2, position(11, 3), 2, touch(&retirement, 8)),
         ];
-        verify_journal(&data, &journal, &schema)?;
-        assert!(verify_journal(&data, &journal[1..], &schema).is_err());
-        assert!(verify_journal(&data, &journal[..2], &schema).is_err());
-        assert!(verify_journal(&data[1..], &journal, &schema).is_err());
+        verify_journal(&data, &journal, &data_iids, &journal_iids, &schema)?;
+        assert!(verify_journal(&data, &journal[1..], &data_iids, &journal_iids, &schema).is_err());
+        assert!(verify_journal(&data, &journal[..2], &data_iids, &journal_iids, &schema).is_err());
+        assert!(verify_journal(&data[1..], &journal, &data_iids, &journal_iids, &schema).is_err());
 
         for wrong in [touch(&assertion, 8), touch(&retirement, 7)] {
             let mut substituted = journal.clone();
             substituted[2] = entry(2, position(11, 3), 2, wrong);
-            assert!(verify_journal(&data, &substituted, &schema).is_err());
+            assert!(verify_journal(&data, &substituted, &data_iids, &journal_iids, &schema).is_err());
         }
         let mut substituted = data.clone();
         substituted[1].entity_key = Some(assertion.handle_bytes().into());
-        assert!(verify_journal(&substituted, &journal, &schema).is_err());
+        assert!(verify_journal(&substituted, &journal, &data_iids, &journal_iids, &schema).is_err());
         data[1].valid_time = Interval::new(Timestamp(190), Timestamp::MAX)?;
-        assert!(verify_journal(&data, &journal, &schema).is_err());
+        assert!(verify_journal(&data, &journal, &data_iids, &journal_iids, &schema).is_err());
         data[1].valid_time = valid;
         data[1].position = Some(position(10, 5));
-        assert!(verify_journal(&data, &journal, &schema).is_err());
+        assert!(verify_journal(&data, &journal, &data_iids, &journal_iids, &schema).is_err());
         Ok(())
     }
 
@@ -1021,7 +1027,7 @@ mod tests {
                 ]}}, "optional": false, "nullable": true,
             }]}
         ]}))?;
-        let state = PartitionState::empty(Default::default())?;
+        let state = PartitionState::empty(Default::default(), rtdb_types::IidKey::for_tests())?;
         let key = |id, time| TransactionKey { tx_id: TxId(id), system_time: Timestamp(time) };
         let control = |id: &str, value| StructFields::from([
             ("_id".into(), Value::Utf8(id.into())), ("layout".into(), Value::I64(value)),
@@ -1130,8 +1136,8 @@ mod tests {
         let ReplicaBody::ResolvedTx(wire) = body.body() else { unreachable!() };
         let mut incomplete = wire.clone();
         incomplete.table_data.remove(&target.change_journal(owner)?.schema_and_table());
-        assert!(crate::decode_replica(&incomplete, base.tx_basis(), &memory).is_err());
-        let reopened = crate::decode_replica(wire, base.tx_basis(), &memory)?;
+        assert!(crate::decode_replica(&incomplete, base.tx_basis(), &memory, &rtdb_types::IidKey::for_tests()).is_err());
+        let reopened = crate::decode_replica(wire, base.tx_basis(), &memory, &rtdb_types::IidKey::for_tests())?;
         let table = target.table(owner);
         let data = reopened.writes.tables()[&table].batch().expect("adopted data");
         let journal = reopened.writes.tables()[&target.change_journal(owner)?].batch().expect("adopted journal");

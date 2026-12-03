@@ -1,4 +1,4 @@
-use std::{collections::BTreeSet, sync::Arc};
+use std::sync::Arc;
 
 use rtdb_temporal::basis::{Admission, Basis};
 use rtdb_types::{
@@ -23,7 +23,6 @@ pub struct ReadAdmission {
     seen: Pos,
     basis: Basis,
     erasures: Arc<[ErasureWitness]>,
-    uuid_iid_tables: Arc<BTreeSet<TableRef>>,
 }
 
 impl ReadAdmission {
@@ -69,14 +68,7 @@ impl ReadAdmission {
             seen,
             basis,
             erasures,
-            uuid_iid_tables: Arc::default(),
         })
-    }
-
-    /// Certifies which tables use UUIDs as IIDs in the projected cut.
-    pub fn with_uuid_iid_tables(mut self, tables: Arc<BTreeSet<TableRef>>) -> Self {
-        self.uuid_iid_tables = tables;
-        self
     }
 
     pub fn cut(&self) -> Cut {
@@ -115,10 +107,6 @@ impl ReadAdmission {
         self.erasures.iter().filter(move |erase| {
             &erase.table == table && self.basis.admit(erase.time, true, false) == Admission::Refuse
         })
-    }
-
-    pub(crate) fn uses_uuid_iids(&self, table: &TableRef) -> bool {
-        self.uuid_iid_tables.contains(table)
     }
 }
 

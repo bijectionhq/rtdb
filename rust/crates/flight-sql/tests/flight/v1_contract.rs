@@ -2276,7 +2276,7 @@ async fn query_parameter_binding_tracks_the_same_row_as_scalar_binding() {
     let evidence = authority.open_claim(&Claim::from_bytes(actual.claim.unwrap().value)).await.unwrap();
     assert_eq!(evidence.footprint.regions().unwrap(), &[ClaimRegion::Row {
         table: TableRef::new("public", "bound_claim_rows"),
-        iid: EntityId::Integer(-1).iid(),
+        iid: database.snapshot().iids(&TableRef::new("public", "bound_claim_rows")).of(&EntityId::Integer(-1)),
     }].into_iter().collect());
 
     client.headers.remove("cookie");
@@ -2601,8 +2601,8 @@ async fn rtdb_v1_tokens_survive_database_and_flight_restart() {
         let opened = authority.open_claim(&claim).await.unwrap();
         let table = TableRef::new("public", "wire_rows");
         assert_eq!(opened.footprint.regions().unwrap(), &[
-            ClaimRegion::Row { table: table.clone(), iid: EntityId::Integer(1).iid() },
-            ClaimRegion::Row { table, iid: EntityId::Integer(2).iid() },
+            ClaimRegion::Row { table: table.clone(), iid: database.snapshot().iids(&table).of(&EntityId::Integer(1)) },
+            ClaimRegion::Row { table: table.clone(), iid: database.snapshot().iids(&table).of(&EntityId::Integer(2)) },
         ].into_iter().collect());
         client.update("UPDATE wire_rows SET n = 200 WHERE _id = 2", None).await;
         let latest = v1::QueryRequest { page: None, track: false, ..request.clone() };
@@ -3032,6 +3032,7 @@ impl rtdb_node::ReplicaReadIndex for FixtureReadIndex {
 
 #[async_trait]
 impl rtdb_node::ResourceFactory for IndexedFixtureResources {
+    fn lineage_secrets(&self) -> rtdb_types::Result<Arc<dyn rtdb_types::LineageSecrets>> { self.native.lineage_secrets() }
     fn validate(
         &self,
         name: &str,
@@ -3113,7 +3114,7 @@ impl AppliedState {
         let head = rtdb_index::head::HeadState::empty(
             rtdb_storage::reclaim::names::legacy_incarnation(uuid::Uuid::from_bytes(FIXTURE_INCARNATION)),
             rtdb_index::fold_meta::FoldMeta::new(FIXTURE_INCARNATION), &store, rtdb_index::catalog::PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)),
-            Default::default(),
+            Default::default(), rtdb_types::IidKey::for_tests(),
         );
         Self {
             state: tokio::sync::Mutex::new(rtdb_tx::transact::TransactState::new(head, MemoryBudget::new(1 << 27))),
@@ -3384,6 +3385,7 @@ struct AppliedFixtureResources {
 
 #[async_trait]
 impl rtdb_node::ResourceFactory for AppliedFixtureResources {
+    fn lineage_secrets(&self) -> rtdb_types::Result<Arc<dyn rtdb_types::LineageSecrets>> { self.native.lineage_secrets() }
     async fn provision_managed_database(
         &self,
         name: &str,
@@ -3453,7 +3455,7 @@ fn scalar_cell(value: arrow_array::ArrayRef) -> v1::Cell {
 
 #[tokio::test]
 async fn rtdb_v1_ranks_rows_at_the_native_receipt_basis() {
-    let resources = rtdb_node::NativeResources::default().with_native_serving_authority(
+    let resources = rtdb_node::NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret)).with_native_serving_authority(
         "xtdb", rtdb_node::serving::NativeServingAuthority { incarnation: [32; 16], checkpoints: None },
     );
     let running = Running::start_with_resources(
@@ -3598,7 +3600,7 @@ async fn native_ivf_proves_the_generation_and_ranks_the_resolved_filtered_overla
     use rtdb_types::rtdb_v1::{Basis, RANKED_IVF};
     use tokio_util::sync::CancellationToken;
 
-    let resources = rtdb_node::NativeResources::default().with_native_serving_authority(
+    let resources = rtdb_node::NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret)).with_native_serving_authority(
         "xtdb", rtdb_node::serving::NativeServingAuthority { incarnation: [33; 16], checkpoints: None },
     );
     let options = NodeOptions { file_size_target: 1, automatic_artefacts: false, ..Default::default() };
@@ -4200,7 +4202,7 @@ async fn native_original_custody_mount_rechecks_the_writer_and_withdraws_old_own
     let successor = rtdb_crypt::ServiceGeneration { generation: 2, ..selected };
     keys.create(selected).await.unwrap();
     keys.create(successor).await.unwrap();
-    let resources = rtdb_node::NativeResources::default().with_native_serving_authority(
+    let resources = rtdb_node::NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret)).with_native_serving_authority(
         "xtdb", NativeServingAuthority { incarnation, checkpoints: Some(rtdb_replication::NativeCheckpointAuthority {
             keys: Arc::clone(&keys), generation: successor,
         }) },
@@ -4292,7 +4294,7 @@ async fn configured_custody_query_mounts_only_for_the_credentialed_owner() {
         custody_providers: [("xtdb".into(), provider.clone())].into(),
         ..Default::default()
     };
-    let resources = || Arc::new(rtdb_node::NativeResources::default().with_native_serving_authority(
+    let resources = || Arc::new(rtdb_node::NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret)).with_native_serving_authority(
         "xtdb", NativeServingAuthority { incarnation, checkpoints: None },
     ));
     let mut evidence_query = input("SELECT 42 AS n");

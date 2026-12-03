@@ -158,6 +158,7 @@ struct PartialUpload { marker: PathBuf, identity: Json, data_key: String, metada
 struct PartialResources { inner: Arc<dyn ResourceFactory>, fault: Arc<PartialUpload> }
 #[async_trait]
 impl ResourceFactory for PartialResources {
+    fn lineage_secrets(&self) -> rtdb_types::Result<Arc<dyn rtdb_types::LineageSecrets>> { self.inner.lineage_secrets() }
     fn validate(&self, name: &str, configuration: &DatabaseConfig) -> rtdb_types::Result<()> { self.inner.validate(name, configuration) }
     async fn open_storage(&self, name: &str, configuration: &DatabaseConfig) -> rtdb_types::Result<DatabaseStorage> {
         let mut resources = self.inner.open_storage(name, configuration).await?;
@@ -218,7 +219,7 @@ async fn run(request: &Request, fixture: &Fixture, manifest: &Json, output: &Pat
     let time = manifest["checkpoint"]["tx_key"]["system_time_micros"].as_i64().ok_or("manifest transaction is missing")?;
     let clock = Arc::new(FixtureClock(AtomicI64::new(time)));
     let counts = Arc::new(Reads::default());
-    let resources = Arc::new(NativeResources::default().with_local_log_clock(clock.clone(), false));
+    let resources = Arc::new(NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret)).with_local_log_clock(clock.clone(), false));
     let follower = RunningNode::open_with_resources(&request.directory, clock.clone(), counts.clone(), resources, true).await?;
     let work = async {
         let checkpoint = recovered(&follower.node, manifest, request.action == Action::Capture).await?;
@@ -227,7 +228,7 @@ async fn run(request: &Request, fixture: &Fixture, manifest: &Json, output: &Pat
     }.await;
     let mut result = combine(work, follower.close().await)?;
     if request.action == Action::Capture || (request.action == Action::Recover && !request.retry_compaction) { return Ok(result); }
-    let native = Arc::new(NativeResources::default().with_local_log_clock(clock.clone(), false));
+    let native = Arc::new(NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret)).with_local_log_clock(clock.clone(), false));
     let resources: Arc<dyn ResourceFactory> = if request.action == Action::PartialCompaction {
         let (data_key, metadata_key) = compaction_keys(request.compaction_target.as_deref().ok_or("missing compaction target")?)?;
         if [data_key.as_str(), metadata_key.as_str()].into_iter().any(|key| request.directory.join("storage/v06").join(key).exists()) {

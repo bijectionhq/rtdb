@@ -20,7 +20,7 @@ use rtdb_query::read_set::CountRange as CountKey;
 use rtdb_temporal::time_map::{RECEIPT_BODY, RECEIPT_KEY, RECEIPT_NAMESPACE, receipt_iid, receipts_columns};
 pub use rtdb_temporal::time_map::receipts_table;
 use rtdb_types::{
-    Anomaly, AnomalyCategory, EntityId, Iid, Interval, MemoryBudget, Result, StructFields, TableRef, Timestamp,
+    Anomaly, AnomalyCategory, EntityId, Iid, IidKey, Interval, MemoryBudget, Result, StructFields, TableRef, Timestamp,
     TransactionKey, TxId, Value,
     rtdb_v1::{Basis, WRITTEN_BASIS_COLUMN},
 };
@@ -46,12 +46,13 @@ pub(crate) fn whole_table(table: &TableRef) -> ReadKey {
     ReadKey::Range { table: table.clone(), lo: Vec::new(), hi: Vec::new() }
 }
 
-pub(crate) fn point(table: &TableRef, id: &EntityId) -> ReadKey {
-    ReadKey::Point { table: table.clone(), iid: id.iid() }
+/// The read of one entity of `table`, in the database `iid_key` keys.
+pub(crate) fn point(iid_key: &IidKey, table: &TableRef, id: &EntityId) -> ReadKey {
+    ReadKey::Point { table: table.clone(), iid: iid_key.table(table).of(id) }
 }
 
-pub(crate) fn store_point(key: &[u8]) -> ReadKey {
-    point(&store_table(), &EntityId::Binary(key.to_vec()))
+pub(crate) fn store_point(iid_key: &IidKey, key: &[u8]) -> ReadKey {
+    point(iid_key, &store_table(), &EntityId::Binary(key.to_vec()))
 }
 
 /// The read a count constraint over `index` makes, evaluated at `at`.
@@ -119,11 +120,15 @@ pub(crate) fn visible(history: &[Version], at: Timestamp) -> Option<&Version> {
 /// set faults `rtdb/read-set-miss` on a key it never fetched, so each lookup checks first.
 pub(crate) struct Reads<'a> {
     set: &'a ReadSet,
+    iid_key: IidKey,
     misses: RefCell<BTreeSet<ReadKey>>,
 }
 
 impl<'a> Reads<'a> {
-    pub(crate) fn new(set: &'a ReadSet) -> Self { Self { set, misses: RefCell::default() } }
+    /// `head` is the head `set` was prefetched for, whose database keys every point read.
+    pub(crate) fn new(set: &'a ReadSet, head: &HeadState) -> Self {
+        Self { set, iid_key: head.snapshot.iid_key().clone(), misses: RefCell::default() }
+    }
 
     fn held(&self, key: ReadKey) -> Result<()> {
         if self.set.contains(&key) { return Ok(()); }
@@ -134,11 +139,11 @@ impl<'a> Reads<'a> {
     pub(crate) fn misses(&self) -> BTreeSet<ReadKey> { self.misses.borrow().clone() }
 
     /// The ordered store at `cut`, read through this decision's set.
-    pub(crate) fn store<'m>(&'m self, meta: &'m FoldMeta, cut: Cut) -> StoreView<'m> { StoreView::new(self, meta, cut) }
+    pub(crate) fn store<'m>(&'m self, meta: &'m FoldMeta, cut: Cut) -> StoreView<'m> { StoreView::new(self, meta, cut, &self.iid_key) }
 
     /// Every version of one entity, newest first.
     pub(crate) fn history(&self, table: &TableRef, id: &EntityId) -> Result<Vec<Version>> {
-        self.history_iid(table, id.iid())
+        self.history_iid(table, self.iid_key.table(table).of(id))
     }
 
     pub(crate) fn history_iid(&self, table: &TableRef, iid: Iid) -> Result<Vec<Version>> {

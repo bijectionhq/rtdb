@@ -201,7 +201,7 @@ impl TransactPipeline {
 
     /// The first-round keys of `request`; see [`TransactState::read_keys`].
     pub fn read_keys(&self, request: &Transact, authority: Option<ScopedTransact<'_>>) -> BTreeSet<ReadKey> {
-        state::read_keys(&self.meta, request, authority)
+        state::read_keys(&self.meta, self.durable.head().snapshot.iid_key(), request, authority)
     }
 
     fn speculative(&self) -> Result<HeadState> {
@@ -213,7 +213,7 @@ impl TransactPipeline {
 
     pub fn next_closure_scan_route(&self, reads: &ReadSet, after: Option<ClosureRoute>) -> Result<Lookup<Option<ClosureRoute>>> {
         let head = self.speculative()?;
-        let reads = holder::Reads::new(reads);
+        let reads = holder::Reads::new(reads, &head);
         let view = state::View { head: &head, cut: self.cut, reads: &reads, pending: false };
         let result = address_close::scan::next_route(&view, after);
         let misses = reads.misses();
@@ -233,7 +233,7 @@ impl TransactPipeline {
         self.require_after_decided(position)?;
         let head = self.durable.head().clone();
         let set = reads;
-        let reads = holder::Reads::new(set);
+        let reads = holder::Reads::new(set, &head);
         let view = state::View { head: &head, cut: self.cut, reads: &reads, pending: false };
         let staged = (|| {
             address_close::scan::require_writer(&view, writer)?;
@@ -377,9 +377,9 @@ impl TransactPipeline {
             Err(keys) => return Ok((Decision::NeedReads(keys.clone()), Decision::NeedReads(keys))),
         };
         let TransactionRecord::Tx(written) = prepared.record() else { return Err(timed_store_refused()); };
-        let effect_reads = state::read_keys(&durable.meta, effect, None);
+        let effect_reads = state::read_keys(&durable.meta, durable.snapshot.iid_key(), effect, None);
         if written.effects.iter().filter_map(Effect::row_key)
-            .any(|(table, id)| effect_reads.contains(&holder::point(table, &id))
+            .any(|(table, id)| effect_reads.contains(&holder::point(durable.snapshot.iid_key(), table, &id))
                 || effect.guards.iter().any(|guard| matches!(guard, Guard::Unwritten { range, .. }
                     if *table == store_table() && matches!(&id, EntityId::Binary(key) if range.contains(key)))))
         {
@@ -668,7 +668,7 @@ mod reclaim_tests {
     fn reclaiming_store_history_raises_the_floor_the_next_decision_reads() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let head = HeadState::empty(Incarnation([3; 32]), FoldMeta::new([1; 16]), &store, PageCache::new(MemoryBudget::new(1 << 20)),
-            rtdb_trie::TrieConfig::default());
+            rtdb_trie::TrieConfig::default(), rtdb_types::IidKey::for_tests());
         let mut pipeline = TransactPipeline::new(TransactState::new(head, MemoryBudget::new(1 << 20)), 4).unwrap();
         pipeline.reclaim_store_history(5).unwrap();
         pipeline.reclaim_store_history(3).unwrap();
@@ -678,7 +678,7 @@ mod reclaim_tests {
     }
     fn pipeline(store: &Arc<dyn ObjectStore>) -> TransactPipeline {
         let head = HeadState::empty(Incarnation([3; 32]), FoldMeta::new([1; 16]), store, PageCache::new(MemoryBudget::new(1 << 20)),
-            rtdb_trie::TrieConfig::default());
+            rtdb_trie::TrieConfig::default(), rtdb_types::IidKey::for_tests());
         TransactPipeline::new(TransactState::new(head, MemoryBudget::new(1 << 20)), 4).unwrap()
     }
 
@@ -792,8 +792,8 @@ mod reclaim_tests {
             table: seats(), constraint: "per_room".into(), epoch: 1, group: 7u32.to_be_bytes().to_vec(),
         };
         let table = rtdb_index::fold_meta::group_counts_table();
-        let iid = group.id().iid();
         let head = pipeline.read_head(&declare).unwrap();
+        let iid = head.snapshot.iids(&table).of(&group.id());
         let storage = Arc::new(rtdb_storage::cache::BufferPool::new(Arc::clone(&store), 1 << 20));
         let budget = MemoryBudget::new(1 << 20);
         let mut admission = rtdb_index::catalog::pressure::Admission::read(&budget).unwrap();

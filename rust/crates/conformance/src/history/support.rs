@@ -33,7 +33,7 @@ impl Clock for FixtureClock { fn now(&self) -> Timestamp { Timestamp(self.0.load
 pub(super) struct RunningNode { pub node: Node, owner: tokio::task::JoinHandle<Result<()>>, observer: Arc<Observer> }
 impl RunningNode {
     pub async fn open(directory: &Path, clock: Arc<FixtureClock>, reads: Arc<Reads>) -> std::result::Result<Self, Error> {
-        let resources = Arc::new(NativeResources::default().with_local_log_clock(clock.clone(), false));
+        let resources = Arc::new(NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret)).with_local_log_clock(clock.clone(), false));
         Self::open_with_resources(directory, clock, reads, resources, false).await
     }
     pub async fn open_with_resources(directory: &Path, clock: Arc<FixtureClock>, reads: Arc<Reads>, resources: Arc<dyn ResourceFactory>, read_only: bool) -> std::result::Result<Self, Error> {

@@ -19,7 +19,7 @@ impl MultiServing {
         let head = head.make_resident(&tables).await?;
         let base = head.catalog.at();
         let value = Arc::new(PartitionValue::loaded(head.snapshot.trie_catalog().clone(),
-            head.catalog.table_catalog().as_ref().clone(), None, Default::default()));
+            head.catalog.table_catalog().as_ref().clone(), None, Default::default(), head.snapshot.iid_key().clone()));
         for builder in builders {
             let definitions = builder.retained_definitions(&builder.definitions(&value, cancellation).await?);
             for job in available_artefact_jobs(value.trie_catalog(), &definitions) {

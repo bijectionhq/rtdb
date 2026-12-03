@@ -111,7 +111,10 @@ pub(crate) fn timestamp_literal(value: i64) -> Expr { Expr::Literal(Value::Times
 
 fn lower(dml: Dml, catalog: &dyn Catalog) -> Result<Mutation> {
     Ok(match dml {
-        Dml::Insert { table, input } => Mutation::Put { table, input: canonical_put(input, None)? },
+        Dml::Insert { table, input } => {
+            let input = canonical_put(input, &table, None)?;
+            Mutation::Put { table, input }
+        }
         Dml::Update { table, input, target_columns, assignments, .. } => {
             let mut allocator = allocator(&input)?;
             let old: BTreeMap<_, _> = input.schema().fields().iter().filter(|field| target_columns.contains(&field.id)).map(|field| (field.name.clone(), field.expression())).collect();
@@ -135,7 +138,8 @@ fn lower(dml: Dml, catalog: &dyn Catalog) -> Result<Mutation> {
             let differs = differences.into_iter().reduce(|left, right| Expr::binary(BinaryOp::Or, left, right)).unwrap_or(Expr::Literal(Value::Bool(false)));
             let changed = Arc::new(evaluated.filter(differs)?);
             let updated = Arc::new(changed.project(expressions)?);
-            Mutation::Put { table, input: canonical_put(updated, Some("_iid"))? }
+            let input = canonical_put(updated, &table, Some("_iid"))?;
+            Mutation::Put { table, input }
         }
         Dml::Delete { table, input, .. } => Mutation::Delete { table, input: select(input, &["_iid", "_valid_from", "_valid_to"])? },
         Dml::Erase { table, input } => {
@@ -146,7 +150,7 @@ fn lower(dml: Dml, catalog: &dyn Catalog) -> Result<Mutation> {
         Dml::Patch { table, input, valid_time } => {
             let mut binder = allocator(&input)?;
             let id = input.schema().fields().iter().find(|field| field.name == "_id").ok_or_else(|| invalid("PATCH requires _id"))?.expression();
-            let iid = Expr::Call { name: "_iid".into(), args: vec![id], return_type: LogicalType::Scalar(ScalarType::FixedSizeBinary(16)) };
+            let iid = entity_iid(&table, id);
             let doc = Expr::Struct(input.schema().fields().iter().map(|field| (field.name.clone(), field.expression())).collect());
             let input = Arc::new(input.project(vec![NamedExpr { field: binder.field("_iid", None, iid.data_type())?, expr: iid }, NamedExpr { field: binder.field("doc", None, doc.data_type())?, expr: doc }])?);
             prepare_patch(table, input, valid_time, catalog)?
@@ -215,14 +219,24 @@ fn patch_bound(expression: Expr, fallback: i64) -> Expr {
     }
 }
 
-fn canonical_put(input: Arc<Relation>, iid_name: Option<&str>) -> Result<Arc<Relation>> {
+/// The keyed iid `id` has in `table`, which the query engine derives under the table's database's lineage key.
+fn entity_iid(table: &QualifiedTable, id: Expr) -> Expr {
+    let text = |value: &str| Expr::Literal(Value::Utf8(value.to_owned()));
+    Expr::Call {
+        name: "_iid".into(),
+        args: vec![text(&table.database), text(&table.table.schema), text(&table.table.table), id],
+        return_type: LogicalType::Scalar(ScalarType::FixedSizeBinary(16)),
+    }
+}
+
+fn canonical_put(input: Arc<Relation>, table: &QualifiedTable, iid_name: Option<&str>) -> Result<Arc<Relation>> {
     let mut allocator = allocator(&input)?;
     let find = |name: &str| input.schema().fields().iter().find(|field| field.name == name).map(Field::expression);
     let iid = match iid_name {
         Some(name) => find(name).ok_or_else(|| invalid("Mutation input has no IID"))?,
         None => {
             let id = find("_id").ok_or_else(|| invalid("INSERT requires an _id column"))?;
-            Expr::Call { name: "_iid".into(), args: vec![id], return_type: LogicalType::Scalar(ScalarType::FixedSizeBinary(16)) }
+            entity_iid(table, id)
         }
     };
     let now = Expr::Call { name: "current_timestamp".into(), args: vec![], return_type: instant_type() };

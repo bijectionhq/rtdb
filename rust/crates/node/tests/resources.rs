@@ -44,9 +44,9 @@ async fn reused_provider_factory_receives_a_distinct_region_for_each_node() {
     let second_cache = tempfile::tempdir().unwrap();
     let (opened, mut stores) = tokio::sync::mpsc::unbounded_channel();
     let provider = Arc::new(ScopedLocalRemote { root: provider_directory.path().to_owned(), opened });
-    let first = NativeResources::default().with_disk_cache(DiskCache::open(first_cache.path(), 1024, MemoryBudget::new(4 * 1024 * 1024)).unwrap())
+    let first = NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret)).with_disk_cache(DiskCache::open(first_cache.path(), 1024, MemoryBudget::new(4 * 1024 * 1024)).unwrap())
         .register_storage("test.Remote", provider.clone()).unwrap();
-    let second = NativeResources::default().with_disk_cache(DiskCache::open(second_cache.path(), 1024, MemoryBudget::new(4 * 1024 * 1024)).unwrap())
+    let second = NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret)).with_disk_cache(DiskCache::open(second_cache.path(), 1024, MemoryBudget::new(4 * 1024 * 1024)).unwrap())
         .register_storage("test.Remote", provider).unwrap();
     let first_database = first.open("xtdb", &configuration(b"first"), rtdb_node::LogAccess::ReadOnly, CancellationToken::new()).await.unwrap();
     let first_store = stores.recv().await.unwrap();
@@ -70,7 +70,7 @@ async fn database_region_closure_rejects_cached_and_remote_reads_without_closing
         let provider_directory = tempfile::tempdir().unwrap();
         let cache_directory = tempfile::tempdir().unwrap();
         let (opened, mut stores) = tokio::sync::mpsc::unbounded_channel();
-        let native = NativeResources::default()
+        let native = NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret))
             .with_disk_cache(DiskCache::open(cache_directory.path(), 1024, MemoryBudget::new(4 * 1024 * 1024)).unwrap())
             .register_storage("test.Remote", Arc::new(ScopedLocalRemote { root: provider_directory.path().to_owned(), opened })).unwrap();
         let first = native.open("first", &configuration(b"first"), rtdb_node::LogAccess::ReadOnly, CancellationToken::new()).await.unwrap();
@@ -129,7 +129,7 @@ async fn provider_open_failure_skips_logs_and_drains_only_the_partial_database_r
         let provider_directory = tempfile::tempdir().unwrap();
         let cache_directory = tempfile::tempdir().unwrap();
         let (opened, mut stores) = tokio::sync::mpsc::unbounded_channel();
-        let native = Arc::new(NativeResources::default()
+        let native = Arc::new(NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret))
             .with_disk_cache(DiskCache::open(cache_directory.path(), 1024, MemoryBudget::new(4 * 1024 * 1024)).unwrap())
             .register_storage("test.Remote", Arc::new(FailingRemote { root: provider_directory.path().to_owned(), opened })).unwrap()
             .register_log("test.UnopenedLog", Arc::new(UnopenedLog)).unwrap());
@@ -158,7 +158,7 @@ async fn log_open_failure_closes_the_already_opened_storage_region_without_closi
     let provider_directory = tempfile::tempdir().unwrap();
     let cache_directory = tempfile::tempdir().unwrap();
     let (opened, mut stores) = tokio::sync::mpsc::unbounded_channel();
-    let native = NativeResources::default()
+    let native = NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret))
         .with_disk_cache(DiskCache::open(cache_directory.path(), 1024, MemoryBudget::new(4 * 1024 * 1024)).unwrap())
         .register_storage("test.Remote", Arc::new(ScopedLocalRemote { root: provider_directory.path().to_owned(), opened })).unwrap()
         .register_log("test.FailingLog", Arc::new(FailingLog)).unwrap();
@@ -186,7 +186,7 @@ fn configuration(value: &[u8]) -> DatabaseConfig {
 
 #[tokio::test]
 async fn remote_resources_require_a_cache_and_cache_each_store_apart_whatever_the_database_name() {
-    let native = NativeResources::default().register_storage("test.Remote", Arc::new(Remote)).unwrap();
+    let native = NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret)).register_storage("test.Remote", Arc::new(Remote)).unwrap();
     assert!(native.validate("first", &configuration(b"one")).unwrap_err().message.as_deref().is_some_and(|message| message.contains("disk cache")));
     let directory = tempfile::tempdir().unwrap();
     let cache = DiskCache::open(directory.path(), 1024, MemoryBudget::new(4 * 1024 * 1024)).unwrap();
@@ -204,7 +204,7 @@ async fn remote_resources_require_a_cache_and_cache_each_store_apart_whatever_th
 async fn unusual_database_names_cannot_escape_or_alias_the_cache() {
     let directory = tempfile::tempdir().unwrap();
     let cache = DiskCache::open(directory.path(), 1024, MemoryBudget::new(4 * 1024 * 1024)).unwrap();
-    let native = NativeResources::default().with_disk_cache(cache).register_storage("test.Remote", Arc::new(Remote)).unwrap();
+    let native = NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret)).with_disk_cache(cache).register_storage("test.Remote", Arc::new(Remote)).unwrap();
     for (index, name) in ["../outside", "/absolute", "a/b", "~rtdb-612f62", "", ".tmp"].iter().enumerate() {
         let database = native.open(name, &configuration(&[index as u8]), rtdb_node::LogAccess::ReadWrite, CancellationToken::new()).await.unwrap();
         assert_eq!(database.store.get(&ObjectKey::new("same").unwrap()).await.unwrap().as_ref(), &[index as u8]);
@@ -222,7 +222,7 @@ async fn local_log_clock_applies_to_transactions_and_optionally_to_other_message
     impl rtdb_node::Clock for FixedClock { fn now(&self) -> Timestamp { Timestamp(123) } }
     for use_for_non_transactions in [false, true] {
         let directory = tempfile::tempdir().unwrap();
-        let native = NativeResources::default().with_local_log_clock(Arc::new(FixedClock), use_for_non_transactions);
+        let native = NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret)).with_local_log_clock(Arc::new(FixedClock), use_for_non_transactions);
         let config = DatabaseConfig { log: Some(database_config::Log::LocalLog(rtdb_format::database::proto::LocalLog {
             path: Some(directory.path().to_string_lossy().into_owned()), epoch: None,
         })), ..Default::default() };
@@ -249,7 +249,7 @@ async fn host_log_clock_stamps_local_source_transactions_and_keeps_the_non_trans
     impl rtdb_node::Clock for FixedClock { fn now(&self) -> Timestamp { Timestamp(123) } }
     for use_for_non_transactions in [false, true] {
         let directory = tempfile::tempdir().unwrap();
-        let native = NativeResources::default().with_local_log_clock(Arc::new(FixedClock), use_for_non_transactions).with_log_clock(Arc::new(|| Ok(Timestamp(456))));
+        let native = NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret)).with_local_log_clock(Arc::new(FixedClock), use_for_non_transactions).with_log_clock(Arc::new(|| Ok(Timestamp(456))));
         let config = DatabaseConfig { log: Some(database_config::Log::LocalLog(rtdb_format::database::proto::LocalLog {
             path: Some(directory.path().to_string_lossy().into_owned()), epoch: None,
         })), ..Default::default() };
@@ -270,7 +270,7 @@ async fn host_log_clock_stamps_local_source_transactions_and_keeps_the_non_trans
 async fn source_writer_log_access_leaves_replica_writer_ownership_available() {
     use rtdb_storage::log::{LocalLog, LocalLogOptions};
     let directory = tempfile::tempdir().unwrap();
-    let native = NativeResources::default();
+    let native = NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret));
     let config = DatabaseConfig { log: Some(database_config::Log::LocalLog(rtdb_format::database::proto::LocalLog {
         path: Some(directory.path().to_string_lossy().into_owned()), epoch: None,
     })), ..Default::default() };
@@ -287,7 +287,7 @@ async fn source_writer_log_access_leaves_replica_writer_ownership_available() {
 #[test]
 fn multi_partition_database_config_fails_with_xtdbs_error_code() {
     let config = DatabaseConfig { partitions: Some(2), ..Default::default() };
-    let error = NativeResources::default().validate("xtdb", &config).unwrap_err();
+    let error = NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret)).validate("xtdb", &config).unwrap_err();
     assert_eq!(error.code, "xtdb/multi-partition-not-yet-enabled");
     assert_eq!(error.context.get("partitions"), Some(&serde_json::json!(2)));
 }

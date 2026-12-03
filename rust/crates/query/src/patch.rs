@@ -23,7 +23,6 @@ struct PatchLayout {
 fn read_iid(value: &Value) -> Result<Iid> {
     match value {
         Value::Binary(bytes) | Value::FixedSizeBinary(bytes) => Iid::from_slice(bytes),
-        Value::Uuid(bytes) => Ok(Iid(*bytes)),
         _ => Err(invalid("patch-iid", "Patch input IID is not sixteen bytes")),
     }
 }

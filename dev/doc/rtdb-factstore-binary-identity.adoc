@@ -16,7 +16,7 @@ The ordering is unsigned lexicographic, with a shorter prefix before its extensi
 RTDB uses `EntityId::Binary(Vec<u8>)`, `EntityIdRef::Binary(&[u8])` and `Value::Binary` in owned paths.
 In a wire component that explicitly expects a complete typed handle, Binary uses tag byte `04` followed by the unmodified identity bytes.
 The enclosing component supplies its existing length framing.
-The IID is the first 16 bytes of SHA-256 over ASCII `b` followed by the identity bytes.
+The IID is keyed like every other: the first 16 bytes of HMAC-SHA256 under the database's iid key over the table and the complete typed handle.
 The IID routes to a bucket and the full typed key identifies the assertion within it.
 Arrow `_id` cells and compact Binary point/window entries carry the identity bytes directly.
 The typed-handle tag belongs only in handle components, including regional change bounds and expiry candidates.

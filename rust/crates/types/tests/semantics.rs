@@ -2,7 +2,7 @@ use rtdb_types::StructFields;
 #[cfg(feature = "arrow")]
 use rtdb_types::Value;
 use rtdb_types::{
-    EntityId, Iid, Interval, Keyword, ListKind, LogicalType as T, ReplicaPosition, RunEndWidth,
+    EntityId, Interval, Keyword, ListKind, LogicalType as T, ReplicaPosition, RunEndWidth,
     ScalarType as S, SourcePosition, StorageEpoch, TableRef, Timestamp, TxBasis, TxId,
 };
 use std::collections::BTreeMap;
@@ -34,19 +34,8 @@ fn structure(fields: &[(&str, T)]) -> T {
     T::Struct(fields.iter().map(|(name, ty)| ((*name).to_owned(), ty.clone())).collect())
 }
 
-#[test]
-fn iids_match_existing_arrow_golden_documents() {
-    for (id, expected) in [
-        (EntityId::String("foo".into()), "d9c7fae2a04e047164936265ba33cf80"),
-        (EntityId::String("bar".into()), "9e3f856e68998313827ff18dd4d88e78"),
-        (EntityId::String("baz".into()), "47a6245d9effb01c6b67db10b5d9aaa8"),
-        (EntityId::Integer(5), "0016cf5ed68e5a5349722594ae8f5926"),
-        (EntityId::Integer(28), "001e832ee50bb5bd3dab482eb130abf1"),
-        (EntityId::uuid("424f5622-c826-4ded-a5db-e2144d665c38").unwrap(), "424f5622c8264deda5dbe2144d665c38"),
-    ] {
-        assert_eq!(id.iid().to_string(), expected, "{id:?}");
-        assert_eq!(expected.parse::<Iid>().unwrap(), id.iid());
-    }
+fn iids() -> rtdb_types::TableIids {
+    rtdb_types::IidKey::derive(&[0x5a; 32]).unwrap().table(&TableRef::new("public", "docs"))
 }
 
 #[test]
@@ -67,26 +56,17 @@ fn binary_owned_handles_preserve_full_unsigned_byte_order_and_type() {
     }
     let text = EntityId::String("00ff".into());
     assert_ne!(text.handle_bytes(), ids[3].handle_bytes());
-    assert_ne!(text.iid(), ids[3].iid());
+    assert_ne!(iids().of(&text), iids().of(&ids[3]));
     assert!(EntityId::from_handle_bytes(&[5, 0]).is_err());
-}
-
-#[test]
-fn keyword_lookups_include_the_native_write_digest_and_reference_digest() {
-    let keyword = Keyword::parse(":solo").unwrap();
-    let [native, reference] = EntityId::keyword_lookup_iids(keyword.as_str());
-    assert_eq!(EntityId::Keyword(keyword).iid(), native);
-    assert_eq!(native.to_string(), "cf1a1098ce21209264ea9942c920ee6a");
-    assert_eq!(reference.to_string(), "e5c907a6fac1f49cb3f8599a43a7cbf9");
 }
 
 #[cfg(feature = "arrow")]
 #[test]
 fn signed_integer_width_does_not_change_identity() {
     let ids = [Value::I8(-1), Value::I16(-1), Value::I32(-1), Value::I64(-1)];
-    let iid = ids[0].entity_id().unwrap().iid();
-    for value in ids { assert_eq!(value.entity_id().unwrap().iid(), iid); }
-    assert_ne!(iid, EntityId::String("-1".into()).iid());
+    let iid = iids().of(&ids[0].entity_id().unwrap());
+    for value in ids { assert_eq!(iids().of(&value.entity_id().unwrap()), iid); }
+    assert_ne!(iid, iids().of(&EntityId::String("-1".into())));
     assert!(Value::U64(1).entity_id().is_err());
     assert!(Value::F64(1.0).entity_id().is_err());
     assert!(Value::Null.entity_id().is_err());

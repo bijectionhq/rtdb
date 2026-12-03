@@ -31,6 +31,7 @@ uuid.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+rtdb-types = { workspace = true, features = ["test-key"] }
 arrow-ipc.workspace = true
 
 [lints]

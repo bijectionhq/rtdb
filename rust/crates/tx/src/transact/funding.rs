@@ -316,7 +316,7 @@ pub(super) fn resolve_funding(
 fn prior(
     state: &TransactState, set: &ReadSet, key: &[u8], namespace: Option<[u8; 32]>, predecessor: Option<Basis>,
 ) -> (Option<StoredReceipt>, Option<Basis>) {
-    let reads = holder::Reads::new(set);
+    let reads = holder::Reads::new(set, state.head());
     let stored = reads.receipt(namespace, key).ok().flatten().and_then(|bytes| StoredReceipt::decode(&bytes).ok());
     let original = predecessor.and_then(|basis| state::exact(&reads, state.cut(), basis).ok()).map(|cut| cut.basis);
     (stored, original)

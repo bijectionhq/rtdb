@@ -195,7 +195,7 @@ fn strict_null_arguments_infer_null_type() {
     assert_eq!(function_type("least", &[i64_ty.clone(), LogicalType::Null, i64_ty.clone()]).unwrap(), LogicalType::Null);
     assert_eq!(function_type("greatest", &[i64_ty.clone(), LogicalType::Null]).unwrap(), LogicalType::Null);
     assert_eq!(function_type("least", &[i64_ty.clone(), i64_ty.clone().maybe()]).unwrap(), i64_ty.clone().maybe());
-    for name in ["abs", "floor", "ceil", "ceiling", "sqrt", "exp", "ln", "length", "cardinality", "_iid", "keyword", "namespace", "local_name", "lower_inf", "upper_inf"] {
+    for name in ["abs", "floor", "ceil", "ceiling", "sqrt", "exp", "ln", "length", "cardinality", "keyword", "namespace", "local_name", "lower_inf", "upper_inf"] {
         assert_eq!(function_type(name, &[LogicalType::Null]).unwrap(), LogicalType::Null, "{name}");
     }
     assert_eq!(function_type("power", &[i64_ty.clone(), LogicalType::Null]).unwrap(), LogicalType::Null);

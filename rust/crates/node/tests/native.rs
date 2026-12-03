@@ -39,10 +39,10 @@ struct TickClock(AtomicI64);
 impl Clock for TickClock { fn now(&self) -> Timestamp { Timestamp(self.0.fetch_add(1000, Ordering::Relaxed)) } }
 fn services() -> NodeServices {
     let clock = Arc::new(TickClock(AtomicI64::new(1_000_000)));
-    NodeServices { resources: Arc::new(NativeResources::default().with_local_log_clock(clock.clone(), false)), clock, ..NodeServices::local(Arc::new(Authority), Arc::new(Observer), Arc::new(CatalogFixtures), Arc::new(CatalogFixtures)) }
+    NodeServices { resources: Arc::new(NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret)).with_local_log_clock(clock.clone(), false)), clock, ..NodeServices::local(Arc::new(Authority), Arc::new(Observer), Arc::new(CatalogFixtures), Arc::new(CatalogFixtures)) }
 }
 fn fresh_local_services(template: &NodeServices) -> NodeServices {
-    NodeServices { resources: Arc::new(NativeResources::default().with_local_log_clock(Arc::clone(&template.clock), false)), ..template.clone() }
+    NodeServices { resources: Arc::new(NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret)).with_local_log_clock(Arc::clone(&template.clock), false)), ..template.clone() }
 }
 fn options() -> NodeOptions {
     let mut options = NodeOptions::default();
@@ -80,6 +80,7 @@ async fn an_implicit_basis_checks_the_replica_index_before_capturing_applied_his
     }
     #[async_trait]
     impl ResourceFactory for Resources {
+        fn lineage_secrets(&self) -> Result<Arc<dyn rtdb_types::LineageSecrets>> { self.native.lineage_secrets() }
         fn validate(&self, name: &str, config: &DatabaseConfig) -> Result<()> { self.native.validate(name, config) }
         async fn open_storage(&self, name: &str, config: &DatabaseConfig) -> Result<DatabaseStorage> {
             self.native.open_storage(name, config).await
@@ -94,7 +95,7 @@ async fn an_implicit_basis_checks_the_replica_index_before_capturing_applied_his
 
     let confirm = Arc::new(Semaphore::new(1));
     let replica = Arc::new(MemoryLog::new(1024));
-    let providers = Arc::new(Resources { native: NativeResources::default(), replica: replica.clone(), confirm: confirm.clone() });
+    let providers = Arc::new(Resources { native: NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret)), replica: replica.clone(), confirm: confirm.clone() });
     let mut config = options();
     config.membership = Membership::Placed;
     let (node, driver) = running(config, NodeServices { resources: providers, ..services() }).await;
@@ -564,8 +565,7 @@ async fn normal_owned_points_and_commits_keep_colliding_full_ids_independent() {
     let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
     let relation = OwnedRelation::new("colliding-ids").unwrap();
     let first = EntityId::String("same-canonical-iid".into());
-    let second = EntityId::Uuid(first.iid().0);
-    assert_eq!(first.iid(), second.iid());
+    let second = EntityId::Uuid([0x11; 16]);
     let documents = |id: &EntityId, value| Documents::new(vec![StructFields::from([
         ("_id".into(), id.as_value()), ("value".into(), Value::I64(value)),
     ])], node.memory()).unwrap();
@@ -621,7 +621,7 @@ async fn owned_erase_revokes_old_holds_without_erasing_a_colliding_identity() {
     let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
     let relation = OwnedRelation::new("ordered-purge").unwrap();
     let retained = EntityId::String("same-canonical-iid".into());
-    let erased = EntityId::Uuid(retained.iid().0);
+    let erased = EntityId::Uuid([0x11; 16]);
     let documents = Documents::new([&retained, &erased].into_iter().map(|id| StructFields::from([
         ("_id".into(), id.as_value()), ("payload".into(), Value::I64(1)),
     ])).collect(), node.memory()).unwrap();
@@ -1065,7 +1065,7 @@ async fn held_ranges_read_arrow_ids_at_lifetime_and_historical_cuts() {
     settings.automatic_artefacts = false;
     let clock = Arc::new(TickClock(AtomicI64::new(1_000_000)));
     let runtime = NodeServices {
-        resources: Arc::new(NativeResources::default().with_local_log_clock(clock.clone(), false)),
+        resources: Arc::new(NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret)).with_local_log_clock(clock.clone(), false)),
         clock: clock.clone(),
         ..services()
     };
@@ -1734,7 +1734,7 @@ async fn cancelled_sleep_in_begin_options_does_not_publish_a_partial_transaction
 #[tokio::test]
 async fn sql_snapshot_tokens_are_xtdb_time_bases_read_at_the_redeeming_clock() {
     let services = NodeServices {
-        resources: Arc::new(NativeResources::default().with_log_clock({ let clock = Arc::new(AtomicI64::new(1_000_000)); Arc::new(move || Ok(Timestamp(clock.fetch_add(1_000, Ordering::Relaxed)))) })),
+        resources: Arc::new(NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret)).with_log_clock({ let clock = Arc::new(AtomicI64::new(1_000_000)); Arc::new(move || Ok(Timestamp(clock.fetch_add(1_000, Ordering::Relaxed)))) })),
         ..services()
     };
     let (node, driver) = running(options(), services).await;
@@ -1783,7 +1783,7 @@ async fn capping_a_portable_snapshot_token_preserves_sparse_entries_and_nanoseco
     use rtdb_types::{Instant, TimeBasis};
 
     let services = NodeServices {
-        resources: Arc::new(NativeResources::default().with_log_clock(Arc::new(|| Ok(Timestamp(1_000_010))))),
+        resources: Arc::new(NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret)).with_log_clock(Arc::new(|| Ok(Timestamp(1_000_010))))),
         ..services()
     };
     let (node, driver) = running(options(), services).await;
@@ -1833,7 +1833,7 @@ async fn capping_a_portable_snapshot_token_preserves_sparse_entries_and_nanoseco
 #[tokio::test]
 async fn transactions_in_one_microsecond_get_distinct_system_times_that_tokens_name_unambiguously() {
     let services = NodeServices {
-        resources: Arc::new(NativeResources::default().with_log_clock(Arc::new(|| Ok(Timestamp(1_000_000))))),
+        resources: Arc::new(NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret)).with_log_clock(Arc::new(|| Ok(Timestamp(1_000_000))))),
         ..services()
     };
     let (node, driver) = running(options(), services).await;
@@ -1856,7 +1856,7 @@ async fn transactions_in_one_microsecond_get_distinct_system_times_that_tokens_n
 #[tokio::test]
 async fn sql_snapshot_tokens_combine_with_snapshot_time_await_token_and_clock_time() {
     let services = NodeServices {
-        resources: Arc::new(NativeResources::default().with_log_clock({
+        resources: Arc::new(NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret)).with_log_clock({
             let clock = Arc::new(AtomicI64::new(1_000_000));
             Arc::new(move || Ok(Timestamp(clock.fetch_add(1_000_000, Ordering::Relaxed))))
         })),
@@ -2337,7 +2337,7 @@ async fn classic_local_keeps_its_term_while_idle_and_replays_its_checkpoint_suff
             settings.membership = Membership::Durable { primary, skipped: BTreeSet::new() };
             let runtime = services();
             let open_services = || NodeServices {
-                resources: Arc::new(NativeResources::default()
+                resources: Arc::new(NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret))
                     .with_local_log_clock(Arc::clone(&runtime.clock), false)
                     .with_checkpoint_segments(segmented)),
                 ..runtime.clone()
@@ -2438,6 +2438,7 @@ async fn follower_compactor_publishes_results_through_the_writer_without_claimin
     }
     #[async_trait]
     impl ResourceFactory for SharedResources {
+        fn lineage_secrets(&self) -> Result<Arc<dyn rtdb_types::LineageSecrets>> { Ok(Arc::new(rtdb_types::TestLineageSecret)) }
         fn validate(&self, _: &str, _: &DatabaseConfig) -> Result<()> { Ok(()) }
         async fn open_storage(&self, _: &str, _: &DatabaseConfig) -> Result<DatabaseStorage> {
             Ok(DatabaseStorage {
@@ -2495,7 +2496,7 @@ async fn catalog_transactions_advance_system_time_and_replay_in_order() {
         let mut runtime = services();
         runtime.clock = clock.clone();
         let boot = || NodeServices {
-            resources: Arc::new(NativeResources::default().with_local_log_clock(runtime.clock.clone(), true)),
+            resources: Arc::new(NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret)).with_local_log_clock(runtime.clock.clone(), true)),
             ..runtime.clone()
         };
         let (node, driver) = running(settings.clone(), boot()).await;
@@ -2556,6 +2557,7 @@ struct HeldTeardown {
 }
 #[async_trait]
 impl ResourceFactory for HeldTeardown {
+    fn lineage_secrets(&self) -> Result<Arc<dyn rtdb_types::LineageSecrets>> { self.native.lineage_secrets() }
     async fn close(&self) -> Result<()> { self.native.close().await }
     fn validate(&self, name: &str, configuration: &DatabaseConfig) -> Result<()> { self.native.validate(name, configuration) }
     async fn open_storage(&self, name: &str, configuration: &DatabaseConfig) -> Result<DatabaseStorage> { self.native.open_storage(name, configuration).await }
@@ -2578,7 +2580,7 @@ impl ResourceFactory for HeldTeardown {
 #[tokio::test]
 async fn detach_removes_lookup_and_membership_before_join_but_reuses_the_name_only_after_join() {
     tokio::time::timeout(Duration::from_secs(30), async {
-        let resources = Arc::new(HeldTeardown { native: NativeResources::default(), armed: AtomicBool::new(true), started: Arc::new(Semaphore::new(0)), release: Arc::new(Semaphore::new(0)) });
+        let resources = Arc::new(HeldTeardown { native: NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret)), armed: AtomicBool::new(true), started: Arc::new(Semaphore::new(0)), release: Arc::new(Semaphore::new(0)) });
         let mut services = services();
         services.resources = resources.clone();
         let (node, driver) = running(options(), services).await;
@@ -2601,6 +2603,7 @@ async fn detach_removes_lookup_and_membership_before_join_but_reuses_the_name_on
 struct FailedResource { native: NativeResources, armed: AtomicBool }
 #[async_trait]
 impl ResourceFactory for FailedResource {
+    fn lineage_secrets(&self) -> Result<Arc<dyn rtdb_types::LineageSecrets>> { self.native.lineage_secrets() }
     async fn close(&self) -> Result<()> { self.native.close().await }
     fn validate(&self, name: &str, configuration: &DatabaseConfig) -> Result<()> { self.native.validate(name, configuration) }
     async fn open_storage(&self, name: &str, configuration: &DatabaseConfig) -> Result<DatabaseStorage> { self.native.open_storage(name, configuration).await }
@@ -2616,6 +2619,7 @@ impl ResourceFactory for FailedResource {
 struct ClosingResource { native: NativeResources, fail_open: bool, closing: Semaphore, release: Semaphore }
 #[async_trait]
 impl ResourceFactory for ClosingResource {
+    fn lineage_secrets(&self) -> Result<Arc<dyn rtdb_types::LineageSecrets>> { self.native.lineage_secrets() }
     fn validate(&self, name: &str, configuration: &DatabaseConfig) -> Result<()> { self.native.validate(name, configuration) }
     async fn open_storage(&self, name: &str, configuration: &DatabaseConfig) -> Result<DatabaseStorage> {
         if self.fail_open { return Err(Anomaly::fault("test/open-failed", "Injected resource opening failure")); }
@@ -2630,7 +2634,7 @@ async fn node_shutdown_and_failed_open_await_resource_region_close() {
     tokio::time::timeout(Duration::from_secs(20), async {
         for mode in 0..3 {
             let fail_open = mode == 1;
-            let resources = Arc::new(ClosingResource { native: NativeResources::default(), fail_open, closing: Semaphore::new(0), release: Semaphore::new(0) });
+            let resources = Arc::new(ClosingResource { native: NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret)), fail_open, closing: Semaphore::new(0), release: Semaphore::new(0) });
             let mut services = services(); services.resources = resources.clone();
             if fail_open {
                 let opening = tokio::spawn(Node::open(options(), services));
@@ -2654,7 +2658,7 @@ async fn node_shutdown_and_failed_open_await_resource_region_close() {
 async fn failed_database_remains_queryable_and_can_be_detached_after_its_driver_joined() {
     tokio::time::timeout(Duration::from_secs(20), async {
         let mut services = services();
-        services.resources = Arc::new(FailedResource { native: NativeResources::default(), armed: AtomicBool::new(true) });
+        services.resources = Arc::new(FailedResource { native: NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret)), armed: AtomicBool::new(true) });
         let (node, driver) = running(options(), services).await;
         let token = CancellationToken::new();
         assert!(node.attach_database("other".into(), Default::default(), &Authority, &token).await.unwrap().committed());
@@ -2676,6 +2680,7 @@ struct ObservedIoResources {
 }
 #[async_trait]
 impl ResourceFactory for ObservedIoResources {
+    fn lineage_secrets(&self) -> Result<Arc<dyn rtdb_types::LineageSecrets>> { self.native.lineage_secrets() }
     fn validate(&self, name: &str, configuration: &DatabaseConfig) -> Result<()> { self.native.validate(name, configuration) }
     async fn close(&self) -> Result<()> { self.native.close().await }
     async fn open_storage(&self, name: &str, configuration: &DatabaseConfig) -> Result<DatabaseStorage> {
@@ -2738,7 +2743,7 @@ async fn detach_holds_the_name_until_cancelled_io_drains_for_running_and_failed_
             let (opened, mut stores) = tokio::sync::mpsc::unbounded_channel();
             let failure = Arc::new(Semaphore::new(0));
             let mut services = services();
-            services.resources = Arc::new(ObservedIoResources { native: NativeResources::default().with_local_log_clock(Arc::clone(&services.clock), false), opened, fail: fail_worker.then(|| Arc::clone(&failure)) });
+            services.resources = Arc::new(ObservedIoResources { native: NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret)).with_local_log_clock(Arc::clone(&services.clock), false), opened, fail: fail_worker.then(|| Arc::clone(&failure)) });
             let (node, driver) = running(options(), services).await;
             let token = CancellationToken::new();
             assert!(node.attach_database("other".into(), local_database(directory.path()), &Authority, &token).await.unwrap().committed());
@@ -2778,6 +2783,7 @@ struct PartialIoResources {
 }
 #[async_trait]
 impl ResourceFactory for PartialIoResources {
+    fn lineage_secrets(&self) -> Result<Arc<dyn rtdb_types::LineageSecrets>> { self.native.lineage_secrets() }
     fn validate(&self, name: &str, configuration: &DatabaseConfig) -> Result<()> { self.native.validate(name, configuration) }
     async fn close(&self) -> Result<()> { self.native.close().await }
     async fn open_storage(&self, name: &str, configuration: &DatabaseConfig) -> Result<DatabaseStorage> { self.native.open_storage(name, configuration).await }
@@ -2800,7 +2806,7 @@ async fn failed_or_cancelled_attach_drains_partial_io_after_releasing_unstarted_
             let directory = tempfile::tempdir().unwrap();
             let (opened, mut stores) = tokio::sync::mpsc::unbounded_channel();
             let mut services = services();
-            services.resources = Arc::new(PartialIoResources { native: NativeResources::default(), opened, pending });
+            services.resources = Arc::new(PartialIoResources { native: NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret)), opened, pending });
             let (node, driver) = running(options(), services).await;
             let configuration = local_database(directory.path());
             let opening_node = node.clone();
@@ -3114,6 +3120,7 @@ mod peer_failure {
 
     #[async_trait]
     impl ResourceFactory for Resources {
+        fn lineage_secrets(&self) -> Result<Arc<dyn rtdb_types::LineageSecrets>> { self.native.lineage_secrets() }
         fn validate(&self, name: &str, config: &DatabaseConfig) -> Result<()> { self.native.validate(name, config) }
         async fn close(&self) -> Result<()> { self.native.close().await }
         async fn open_storage(&self, name: &str, config: &DatabaseConfig) -> Result<DatabaseStorage> {
@@ -3146,7 +3153,7 @@ mod peer_failure {
 
     async fn start(tail: Option<Arc<Gate>>) -> (Node, tokio::task::JoinHandle<Result<()>>, Arc<Resources>) {
         let resources = Arc::new(Resources {
-            native: NativeResources::default(),
+            native: NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret)),
             failure: Arc::new(Semaphore::new(0)),
             teardown: Arc::new(Gate::new()),
             tail,
@@ -3652,7 +3659,7 @@ async fn duplicate_transaction_outcomes_are_deployment_local_and_repeatable() {
     config.membership = Membership::Placed;
     let clock = Arc::new(TickClock(AtomicI64::new(1_000_000)));
     let services = NodeServices {
-        resources: Arc::new(NativeResources::default().with_local_log_clock(clock.clone(), false)),
+        resources: Arc::new(NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret)).with_local_log_clock(clock.clone(), false)),
         clock: clock.clone(),
         ..services()
     };
@@ -3715,7 +3722,7 @@ async fn legacy_source_and_typed_duplicate_outcomes_survive_recovery() {
         };
         let clock = Arc::new(ReplayTestClock(AtomicI64::new(1_000_000)));
         let runtime = NodeServices { clock: clock.clone(), ..services() };
-        let resources = NativeResources::default().with_local_log_clock(Arc::clone(&runtime.clock), false);
+        let resources = NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret)).with_local_log_clock(Arc::clone(&runtime.clock), false);
         let cancellation = CancellationToken::new();
         let mut seeded = resources.open("xtdb", &config, LogAccess::ReadWrite, cancellation.clone()).await.unwrap();
         let drivers: Vec<_> = std::mem::take(&mut seeded.logs.drivers).into_iter().map(tokio::spawn).collect();
@@ -3893,7 +3900,7 @@ async fn bounded_retries_preserve_terminal_aborts_and_do_not_reopen_after_clock_
 async fn ordered_present_is_applied_and_advances_when_the_append_clock_retreats() {
     let clock = Arc::new(ReplayTestClock(AtomicI64::new(1_000_000)));
     let log_clock = Arc::clone(&clock);
-    let resources = NativeResources::default().with_log_clock(Arc::new(move || Ok(log_clock.now())));
+    let resources = NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret)).with_log_clock(Arc::new(move || Ok(log_clock.now())));
     let services = NodeServices { clock: clock.clone(), resources: Arc::new(resources), ..services() };
     let (node, driver) = running(options(), services).await;
     let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
@@ -5671,7 +5678,7 @@ async fn root_identity_output_pages_keep_the_typed_order_and_hold_fences() {
     let mut settings = options();
     settings.owned_relations = true;
     let (node, driver) = running(settings, NodeServices {
-        resources: Arc::new(NativeResources::default().with_local_log_clock(clock.clone(), false)),
+        resources: Arc::new(NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret)).with_local_log_clock(clock.clone(), false)),
         clock: clock.clone(),
         ..services()
     }).await;
