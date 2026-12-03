@@ -76,8 +76,9 @@ impl Query {
 pub enum LogError {
     /// The head is no longer at the expected version; `current` is what it holds now.
     Moved { current: Versioned },
-    /// A `Cold` seal named a `through` other than the fenced segment's recovered end.
-    Behind { recovered: Lsn },
+    /// A `Cold` or `End` seal named a `through` other than the fenced segment's recovered end `end` (SPEC r4 §3.2 S6).
+    /// The sealer folds the records up to `end` into its root and seals again.
+    TailBeyondRoot { end: Lsn },
     /// The segment is fenced, or the caller is not its writer.
     Fenced,
     /// An append's position is not the segment's next position.
@@ -108,3 +109,6 @@ pub trait Log: Send + Sync {
     /// Stops appends at a quorum and returns the recovered end, replicated back to a quorum.
     fn fence(&self, segment: SegmentId) -> BoxFuture<'_, LogResult<Lsn>>;
 }
+
+#[cfg(any(test, feature = "testing"))]
+pub mod memory;
