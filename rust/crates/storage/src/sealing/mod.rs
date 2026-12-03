@@ -20,7 +20,6 @@ use std::{collections::BTreeMap, ops::Range, path::Path, sync::Arc};
 
 use async_trait::async_trait;
 use bytes::Bytes;
-use rtdb_format::trie_retirement::MAXIMUM_RECEIPT_BYTES;
 use rtdb_types::{Anomaly, Result};
 
 use crate::{
@@ -605,52 +604,6 @@ impl ObjectStore for EncryptingStore {
     async fn advance_catalog_floor(&self, installed: rtdb_types::CatalogCut) -> Result<bool> {
         self.inner.advance_catalog_floor(installed).await
     }
-    async fn release_trie_files(&self, receipt: &ObjectKey, contents: Bytes) -> Result<bool> {
-        if contents.len() > MAXIMUM_RECEIPT_BYTES
-            || self.get_fresh_exact(receipt, contents.len()).await? != contents
-        {
-            return Err(Anomaly::incorrect(
-                "rtdb.storage/trie-release-receipt",
-                "The trie release does not match its stored installation receipt",
-            ));
-        }
-        if self.classic_control.is_some()
-            && let ObjectKeys::Units(ledger) = &self.keys
-        {
-            return crate::classic_retirement::retire_with_keys(
-                self,
-                receipt,
-                contents,
-                Some(ledger.as_ref()),
-            )
-            .await;
-        }
-        self.inner.release_trie_files(receipt, contents).await
-    }
-
-    async fn close_classic_trie_admission(&self, cut: rtdb_types::CatalogCut, paths: &[Option<&str>]) -> Result<Vec<bool>> {
-        self.inner.close_classic_trie_admission(cut, paths).await
-    }
-
-    async fn classic_trie_retirement_ready(&self, key: &ObjectKey, version: Option<&rtdb_types::PhysicalObjectVersion>) -> Result<bool> {
-        self.inner.classic_trie_retirement_ready(key, version).await
-    }
-
-    async fn settle_classic_trie(&self, key: &ObjectKey, version: Option<&rtdb_types::PhysicalObjectVersion>) -> Result<()> {
-        if self.classic_control.as_ref() == Some(key) {
-            return Err(Error::InvalidKey(key.to_string()).into());
-        }
-        self.inner.settle_classic_trie(key, version).await
-    }
-
-    fn supports_directory_page_release(&self) -> bool { self.inner.supports_directory_page_release() }
-    async fn release_entity_directory_page(&self, key: &ObjectKey, cut: Option<rtdb_types::CatalogCut>) -> rtdb_types::Result<bool> {
-        self.inner.release_entity_directory_page(key, cut).await
-    }
-    async fn release_entity_directory_pages(&self, keys: &[ObjectKey], cut: Option<rtdb_types::CatalogCut>) -> rtdb_types::Result<usize> {
-        self.inner.release_entity_directory_pages(keys, cut).await
-    }
-
     async fn search_staging_owner(&self) -> Result<Option<rtdb_format::search_manifest::SearchStagingOwner>> {
         self.inner.search_staging_owner().await
     }
@@ -666,18 +619,6 @@ impl ObjectStore for EncryptingStore {
     async fn permits_search_tombstone_prune(&self, key: &ObjectKey, publication: Option<&rtdb_format::log::proto::PublishedObjectVersion>,
         checkpoint: rtdb_types::kernel::Pos, cut: rtdb_types::CatalogCut) -> Result<bool> {
         self.inner.permits_search_tombstone_prune(key, publication, checkpoint, cut).await
-    }
-    async fn release_search_run(
-        &self,
-        key: &ObjectKey,
-        publication: Option<&rtdb_format::log::proto::PublishedObjectVersion>,
-        cut: Option<rtdb_types::CatalogCut>,
-    ) -> Result<bool> {
-        if rtdb_format::search_manifest::is_ranged_run(key.as_str()) && self.classic_control.is_some() && self.releases_exact_search_runs()
-            && let ObjectKeys::Units(ledger) = &self.keys {
-            return crate::classic_retirement::retire_search_run(self, key, publication, cut, Some(ledger.as_ref())).await;
-        }
-        self.inner.release_search_run(key, publication, cut).await
     }
     async fn head(&self, key: &ObjectKey) -> crate::Result<StoredObject> {
         self.inner.head(key).await.and_then(|stored| self.plain(stored))

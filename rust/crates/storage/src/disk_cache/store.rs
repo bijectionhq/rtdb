@@ -112,43 +112,6 @@ impl ObjectStore for CachedStore {
     async fn advance_catalog_floor(&self, installed: rtdb_types::CatalogCut) -> rtdb_types::Result<bool> {
         self.remote.advance_catalog_floor(installed).await
     }
-    async fn release_trie_files(&self, receipt: &ObjectKey, contents: Bytes) -> rtdb_types::Result<bool> {
-        self.remote.release_trie_files(receipt, contents).await
-    }
-    async fn close_classic_trie_admission(&self, cut: rtdb_types::CatalogCut, paths: &[Option<&str>]) -> rtdb_types::Result<Vec<bool>> {
-        self.remote.close_classic_trie_admission(cut, paths).await
-    }
-    async fn classic_trie_retirement_ready(&self, key: &ObjectKey, version: Option<&rtdb_types::PhysicalObjectVersion>)
-        -> rtdb_types::Result<bool> {
-        self.remote.classic_trie_retirement_ready(key, version).await
-    }
-    async fn settle_classic_trie(&self, key: &ObjectKey, version: Option<&rtdb_types::PhysicalObjectVersion>)
-        -> rtdb_types::Result<()> {
-        let _scope = self.io.admit()?;
-        let _operation = self.cache.operations.admit()?;
-        self.cache.invalidate(&self.key(key)?)?;
-        self.remote.settle_classic_trie(key, version).await?;
-        self.cache.invalidate(&self.key(key)?)?;
-        Ok(())
-    }
-    fn supports_directory_page_release(&self) -> bool { self.remote.supports_directory_page_release() }
-    async fn release_entity_directory_page(&self, key: &ObjectKey, cut: Option<rtdb_types::CatalogCut>) -> rtdb_types::Result<bool> {
-        let _scope = self.io.admit()?;
-        let _operation = self.cache.operations.admit()?;
-        self.cache.invalidate(&self.key(key)?)?;
-        if !self.remote.release_entity_directory_page(key, cut).await? { return Ok(false); }
-        self.cache.invalidate(&self.key(key)?)?;
-        Ok(true)
-    }
-    async fn release_entity_directory_pages(&self, keys: &[ObjectKey], cut: Option<rtdb_types::CatalogCut>) -> rtdb_types::Result<usize> {
-        let _scope = self.io.admit()?;
-        let _operation = self.cache.operations.admit()?;
-        for key in keys { self.cache.invalidate(&self.key(key)?)?; }
-        let released = self.remote.release_entity_directory_pages(keys, cut).await?;
-        for key in &keys[..released] { self.cache.invalidate(&self.key(key)?)?; }
-        Ok(released)
-    }
-
     async fn search_staging_owner(&self) -> rtdb_types::Result<Option<rtdb_format::search_manifest::SearchStagingOwner>> {
         self.remote.search_staging_owner().await
     }
@@ -167,16 +130,6 @@ impl ObjectStore for CachedStore {
         let _scope = self.io.admit()?;
         self.remote.permits_search_tombstone_prune(key, publication, checkpoint, cut).await
     }
-    async fn release_search_run(&self, key: &ObjectKey, publication: Option<&rtdb_format::log::proto::PublishedObjectVersion>,
-        cut: Option<rtdb_types::CatalogCut>) -> rtdb_types::Result<bool> {
-        let _scope = self.io.admit()?;
-        let _operation = self.cache.operations.admit()?;
-        self.cache.invalidate(&self.key(key)?)?;
-        if !self.remote.release_search_run(key, publication, cut).await? { return Ok(false); }
-        self.cache.invalidate(&self.key(key)?)?;
-        Ok(true)
-    }
-
     async fn head(&self, key: &ObjectKey) -> Result<StoredObject> {
         let _scope = self.io.admit_read(self.cache.clone(), self.key(key)?)?;
         let _operation = self.cache.operations.admit()?;

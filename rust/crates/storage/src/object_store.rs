@@ -389,29 +389,6 @@ pub trait ObjectStore: Send + Sync {
     async fn advance_catalog_floor(&self, _installed: rtdb_types::CatalogCut) -> rtdb_types::Result<bool> {
         Ok(true)
     }
-    /// Submits the files selected by an installed trie-removal receipt to their storage authority.
-    /// Returns false while the authority retains the files and expects the caller to retry.
-    async fn release_trie_files(&self, _receipt: &ObjectKey, _contents: Bytes) -> rtdb_types::Result<bool> {
-        Err(rtdb_types::Anomaly::unsupported("rtdb.storage/trie-release", "This store has no coordinated trie release"))
-    }
-    /// Records the installed retirement and closes the publication of each exact Classic candidate, so a retired name is
-    /// never published again. A path is supplied only when the installed receipt identifies an immutable file of a
-    /// compacted trie.
-    async fn close_classic_trie_admission(&self, cut: rtdb_types::CatalogCut, paths: &[Option<&str>]) -> rtdb_types::Result<Vec<bool>> {
-        Ok(vec![self.advance_catalog_floor(cut).await?; paths.len()])
-    }
-    /// Provider preflight for an exact publication selected by the Classic grant.
-    async fn classic_trie_retirement_ready(&self, _key: &ObjectKey, version: Option<&rtdb_types::PhysicalObjectVersion>) -> rtdb_types::Result<bool> {
-        Ok(version.is_none())
-    }
-    /// Physical settlement, called by the Classic retirement owner after admission closes.
-    async fn settle_classic_trie(&self, key: &ObjectKey, version: Option<&rtdb_types::PhysicalObjectVersion>) -> rtdb_types::Result<()> {
-        if version.is_some() {
-            return Err(rtdb_types::Anomaly::unsupported("rtdb.storage/trie-release", "The provider cannot settle an exact object version"));
-        }
-        self.delete(key).await?;
-        Ok(())
-    }
     /// Returns the writer registration that owns a staged search run in this residence.
     /// `Ok(None)` is reserved for volatile storage whose runs disappear with the store.
     /// Stores without a staging owner or volatile lifetime return `Unsupported`.
@@ -446,28 +423,6 @@ pub trait ObjectStore: Send + Sync {
             if self.local_maintenance_store().is_none() || !self.advance_catalog_floor(cut).await? { return Ok(false); }
         }
         self.permits_search_release(key, publication, Some(cut)).await
-    }
-    async fn release_search_run(&self, key: &ObjectKey, _publication: Option<&rtdb_format::log::proto::PublishedObjectVersion>,
-        cut: Option<rtdb_types::CatalogCut>) -> rtdb_types::Result<bool> {
-        if self.defers_trie_releases() {
-            let Some(cut) = cut else { return Ok(false); };
-            if !self.advance_catalog_floor(cut).await? { return Ok(false); }
-        }
-        self.delete(key).await?;
-        Ok(true)
-    }
-    fn supports_directory_page_release(&self) -> bool { !self.defers_trie_releases() }
-    async fn release_entity_directory_page(&self, key: &ObjectKey, _cut: Option<rtdb_types::CatalogCut>) -> rtdb_types::Result<bool> {
-        if self.defers_trie_releases() { return Ok(false); }
-        self.delete(key).await?;
-        Ok(true)
-    }
-    /// Releases `keys` in order and stops at the first the store refuses, returning how many it released.
-    async fn release_entity_directory_pages(&self, keys: &[ObjectKey], cut: Option<rtdb_types::CatalogCut>) -> rtdb_types::Result<usize> {
-        for (released, key) in keys.iter().enumerate() {
-            if !self.release_entity_directory_page(key, cut).await? { return Ok(released); }
-        }
-        Ok(keys.len())
     }
     async fn head(&self, key: &ObjectKey) -> Result<StoredObject>;
     /// Reads current metadata for the key from the backing provider.
@@ -1446,22 +1401,20 @@ impl ObjectStore for LocalStore {
     fn defers_trie_releases(&self) -> bool { self.catalog.is_some() }
     fn releases_receipt_l0(&self) -> bool { self.catalog.is_some() }
 
-    async fn advance_catalog_floor(&self, installed: rtdb_types::CatalogCut) -> rtdb_types::Result<bool> {
-        if self.catalog.is_none() { return Ok(true); }
-        Ok(self.close_classic_trie_admission(installed, &[None]).await?[0])
-    }
-
-    async fn close_classic_trie_admission(&self, cut: rtdb_types::CatalogCut, paths: &[Option<&str>]) -> rtdb_types::Result<Vec<bool>> {
-        let Some(ledger) = self.catalog.clone() else { return Ok(vec![false; paths.len()]); };
-        let paths = paths.iter().map(|path| path.map(str::to_owned)).collect::<Vec<_>>();
-        self.io.read(ledger, (cut, paths), |ledger, (cut, paths)| {
-            let paths = paths.iter().map(Option::as_deref).collect::<Vec<_>>();
-            Ok(ledger.close_admission(*cut, &paths))
-        }).await?
-    }
-
-    async fn release_trie_files(&self, receipt: &ObjectKey, contents: Bytes) -> rtdb_types::Result<bool> {
-        crate::classic_retirement::retire(self, receipt, contents).await
+    async fn advance_catalog_floor(
+        &self,
+        installed: rtdb_types::CatalogCut,
+    ) -> rtdb_types::Result<bool> {
+        let Some(ledger) = self.catalog.clone() else {
+            return Ok(true);
+        };
+        self.io
+            .read(ledger, installed, |ledger, &cut| {
+                Ok(ledger
+                    .close_admission(cut, &[None])
+                    .map(|admitted| admitted[0]))
+            })
+            .await?
     }
 
     async fn search_staging_owner(&self) -> rtdb_types::Result<Option<rtdb_format::search_manifest::SearchStagingOwner>> {
@@ -1479,17 +1432,6 @@ impl ObjectStore for LocalStore {
     }
 
     fn releases_exact_search_runs(&self) -> bool { self.catalog.is_some() }
-
-    async fn release_search_run(&self, key: &ObjectKey, publication: Option<&rtdb_format::log::proto::PublishedObjectVersion>,
-        cut: Option<rtdb_types::CatalogCut>) -> rtdb_types::Result<bool> {
-        crate::classic_retirement::retire_search_run(self, key, publication, cut, None).await
-    }
-
-    fn supports_directory_page_release(&self) -> bool { true }
-
-    async fn release_entity_directory_page(&self, key: &ObjectKey, cut: Option<rtdb_types::CatalogCut>) -> rtdb_types::Result<bool> {
-        crate::classic_retirement::retire_search_run(self, key, None, cut, None).await
-    }
 
     async fn head(&self, key: &ObjectKey) -> Result<StoredObject> {
         let segments = Arc::clone(&self.segments);

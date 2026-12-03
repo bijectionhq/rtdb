@@ -14,7 +14,6 @@ pub mod reclaim;
 pub mod release;
 pub mod sealing;
 mod local_catalog;
-mod classic_retirement;
 mod remote_version_step;
 mod replay_replicas;
 mod durability;

@@ -447,7 +447,7 @@ mod tests {
 
     #[cfg(feature = "versioning")]
     #[tokio::test]
-    async fn classic_literal_s3_keeps_exact_keys_in_reads_listings_and_grants() {
+    async fn classic_literal_s3_keeps_exact_keys_in_reads_listings_and_version_inventory() {
         use std::{collections::BTreeMap, time::Duration};
         use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
         use tokio::net::TcpListener;
@@ -463,6 +463,11 @@ mod tests {
         let legacy_io = IoRegion::new();
         let store = config.open_classic_jvm_literal(&root, &remotes, literal_io.clone()).await.unwrap();
         let legacy = config.open(&root, &remotes, legacy_io.clone()).await.unwrap();
+        let inventory = config
+            .open_inventory(&root, &remotes)
+            .await
+            .unwrap()
+            .with_key_layout(RemoteKeyLayout::LiteralS3);
         let server = tokio::spawn(async move {
             let listing = "<ListBucketResult><Contents><Key>root%3F/data/t?</Key><Size>1</Size><LastModified>2026-01-01T00:00:00Z</LastModified></Contents><Contents><Key>root%3F/data/t%3F</Key><Size>1</Size><LastModified>2026-01-01T00:00:00Z</LastModified></Contents></ListBucketResult>";
             let versions = "<ListVersionsResult><IsTruncated>false</IsTruncated><Version><Key>root%3F/data/t?</Key><VersionId>literal-question</VersionId><IsLatest>true</IsLatest></Version></ListVersionsResult>";
@@ -471,8 +476,6 @@ mod tests {
                 ("GET", "/bucket/root%253F/data/t%253F", "literal-percent", "p"),
                 ("GET", "/bucket/root%25253F/data/t%253F", "escaped-question", "l"),
                 ("GET", "/bucket?list-type=2&prefix=root%253F%2Fdata%2F", "", listing),
-                ("HEAD", "/bucket/root%253F/data/t%3F", "literal-question", ""),
-                ("HEAD", "/bucket/root%253F/data/t%3F", "literal-question", ""),
                 ("GET", "/bucket", "", versions),
             ] {
                 let (stream, _) = listener.accept().await.unwrap();
@@ -513,8 +516,9 @@ mod tests {
             let listed = store.list(Some(&ObjectKey::new("data").unwrap())).await.unwrap();
             assert_eq!(listed.into_iter().map(|entry| entry.key).collect::<Vec<_>>(), [percent, question.clone()]);
 
-            assert!(!store.classic_trie_retirement_ready(&question, Some(&escaped)).await.unwrap());
-            assert!(store.classic_trie_retirement_ready(&question, Some(&exact)).await.unwrap());
+            assert!(!inventory.owns_publication(&question, &escaped));
+            assert!(inventory.owns_publication(&question, &exact));
+            assert!(!inventory.exact_retirement_absent(&question, &exact).await.unwrap());
             server.await.unwrap();
         }).await.unwrap();
         literal_io.close_and_wait().await;

@@ -328,79 +328,8 @@ impl ObjectStore for RemoteStore {
         self.io.run_async(async move { Ok(ledger.advance(cut).await) }).await?
     }
 
-    async fn release_trie_files(&self, receipt: &ObjectKey, contents: Bytes) -> rtdb_types::Result<bool> {
-        crate::classic_retirement::retire(self, receipt, contents).await
-    }
-
     fn requires_search_publication(&self) -> bool { self.releases_exact_search_runs() }
     fn releases_exact_search_runs(&self) -> bool { self.catalog.is_some() && self.classic_versions.is_some() }
-
-    async fn release_search_run(&self, key: &ObjectKey, publication: Option<&rtdb_format::log::proto::PublishedObjectVersion>,
-        cut: Option<rtdb_types::CatalogCut>) -> rtdb_types::Result<bool> {
-        if rtdb_format::search_manifest::is_ranged_run(key.as_str()) && self.releases_exact_search_runs() {
-            return crate::classic_retirement::retire_search_run(self, key, publication, cut, None).await;
-        }
-        if self.catalog.is_some() {
-            let Some(cut) = cut else { return Ok(false); };
-            if !self.advance_catalog_floor(cut).await? { return Ok(false); }
-        }
-        self.delete(key).await?;
-        Ok(true)
-    }
-
-    async fn close_classic_trie_admission(&self, cut: rtdb_types::CatalogCut, paths: &[Option<&str>]) -> rtdb_types::Result<Vec<bool>> {
-        let Some(ledger) = self.catalog.clone().filter(|_| self.classic_versions.is_some()) else {
-            return Ok(vec![self.advance_catalog_floor(cut).await?; paths.len()]);
-        };
-        let paths = paths.iter().map(|path| path.map(str::to_owned)).collect::<Vec<_>>();
-        self.io.run_async(async move {
-            let paths = paths.iter().map(Option::as_deref).collect::<Vec<_>>();
-            Ok(ledger.close_admission(cut, &paths).await)
-        }).await?
-    }
-
-    async fn classic_trie_retirement_ready(&self, key: &ObjectKey, version: Option<&PhysicalObjectVersion>) -> rtdb_types::Result<bool> {
-        let Some(inventory) = self.classic_versions.clone() else { return Ok(version.is_none()); };
-        // Key authority in a sealed Classic root is scoped to the logical
-        // path. Refuse to withdraw that slot if another version is visible.
-        if let Some(version) = version {
-            match self.observe_head(key).await {
-                Ok(current) if current.version.as_ref() == Some(version) => (),
-                Ok(_) => return Ok(false),
-                Err(Error::MissingObject(_)) => (),
-                Err(error) => return Err(error.into()),
-            }
-        }
-        let (key, version) = (key.clone(), version.cloned());
-        Ok(self.io.run_async(async move {
-            match version {
-                Some(version) => inventory.available(&key, &version).await,
-                None => inventory.require_never_versioned(&key).await.map(|()| true),
-            }
-        }).await?)
-    }
-
-    async fn settle_classic_trie(&self, key: &ObjectKey, version: Option<&PhysicalObjectVersion>) -> rtdb_types::Result<()> {
-        let Some(inventory) = self.classic_versions.clone() else {
-            if version.is_some() {
-                return Err(rtdb_types::Anomaly::unsupported("rtdb.storage/trie-release", "The provider cannot settle an exact object version"));
-            }
-            return self.delete(key).await.map_err(Into::into);
-        };
-        let (objects, key, version) = (Arc::clone(&self.objects), key.clone(), version.cloned());
-        Ok(self.io.run_async(async move {
-            if let Some(version) = version {
-                return inventory.erase(&key, &version).await;
-            }
-            inventory.require_never_versioned(&key).await?;
-            objects.delete(&key).await?;
-            match objects.head(&key).await {
-                Err(Error::MissingObject(_)) => Ok(()),
-                Err(error) => Err(error),
-                Ok(_) => Err(Error::ConflictingObject(key.to_string())),
-            }
-        }).await?)
-    }
 
     async fn head(&self, key: &ObjectKey) -> Result<StoredObject> {
         self.io.read_async(self.objects.clone(), key.clone(), move |objects, key| async move { objects.head(&key).await }).await
