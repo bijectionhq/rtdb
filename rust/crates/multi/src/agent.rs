@@ -807,7 +807,7 @@ impl Holding for Held {
         Box::pin(async move {
             let serving = self.agent()?.serving(self.inc, self.epoch)?;
             let database = serving.database();
-            let database = database.lock().await;
+            let mut database = database.lock().await;
             database.close_fork_edge(&child).await
         })
     }

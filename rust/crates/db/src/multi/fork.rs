@@ -17,9 +17,6 @@ use uuid::Uuid;
 use super::{Entry, Epoch, JournalError, Lsn, MultiDatabase, Tenure, flush::Trigger, journal_error};
 use crate::domain::RegisteredPin;
 
-/// How long a retained root outlives the call that retained it, unless a `Fork` pins it first.
-const RETAIN_MICROS: i64 = 15 * 60 * 1_000_000;
-
 /// Where a fork starts its child.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ForkFrom {
@@ -30,30 +27,50 @@ pub enum ForkFrom {
 }
 
 impl MultiDatabase {
-    /// The root a fork of `child` starts from, read only once the edge from this database to `child` is in its lineage
-    /// manifest (IDEAL §7 steps 1 and 2), and then recorded on the edge, which pins it until the fork settles (SPEC r4
-    /// Q13). A repeat keeps the edge and adds the root it reads.
+    /// The root a fork of `child` starts from (IDEAL §7 steps 1 and 2, SPEC r4 Q13).
+    /// The edge from this database to `child` goes into its lineage manifest first, pinning this database's newest
+    /// root by name while it is pending; then the root is read, held in the log until the edge closes, and recorded on
+    /// the edge, which pins it in collection. A repeat keeps the edge and adds the root it reads.
     pub async fn fork_root(&mut self, child: &str, from: ForkFrom) -> Result<ForkPoint> {
         Box::pin(async move {
-            self.authority()?;
-            crate::domain::open_edge(self.store.as_ref(), self.options.database, child, (self.clock)().0).await?;
+            let tenure = self.authority()?;
+            let newest = self.newest_retained_announce(None).map(|(_, through, root)| (through, root));
+            crate::domain::open_edge(self.store.as_ref(), self.options.database, child, (self.clock)().0, newest).await?;
             let point = match from {
                 ForkFrom::Root(at) => self.retained_root(at).await.map(|(at, root)| ForkPoint { at, root, cap: None })?,
                 ForkFrom::AsOf(time) => self.fork_point(time).await?,
             };
+            let (lsn, _, _) = self.newest_retained_announce(Some(point.at))
+                .filter(|(_, through, root)| (*through, *root) == (point.at, point.root))
+                .ok_or_else(basis_retired)?;
+            let id = edge_hold_id(child, point.at);
+            if !self.state().holds.contains(id) {
+                self.append_control(tenure, Record::Hold(Hold { id, from: lsn.0, until: None })).await?;
+            }
             crate::domain::root_edge(self.store.as_ref(), self.options.database, child, point.at, point.root).await?;
             Ok(point)
         }).await
     }
 
-    /// Closes the edge [`MultiDatabase::fork_root`] opened for `child`, once its pin or its abort has settled the fork.
-    pub async fn close_fork_edge(&self, child: &str) -> Result<()> {
-        crate::domain::close_edge(self.store.as_ref(), self.options.database, child).await
+    /// Releases the holds [`MultiDatabase::fork_root`] took for `child` and closes its edge, once its pin or its abort
+    /// has settled the fork.
+    pub async fn close_fork_edge(&mut self, child: &str) -> Result<()> {
+        Box::pin(async move {
+            self.refresh().await?;
+            let tenure = self.authority()?;
+            let edges = crate::domain::fork_edges(self.store.as_ref(), self.options.database).await?;
+            for (at, _) in edges.get(child).map_or(&[][..], |edge| &edge.roots[..]) {
+                let id = edge_hold_id(child, *at);
+                if self.state().holds.contains(id) {
+                    self.append_control(tenure, Record::Unhold { id }).await?;
+                }
+            }
+            crate::domain::close_edge(self.store.as_ref(), self.options.database, child).await
+        }).await
     }
 
     /// The newest announced root at or before `at` (the head, flushed, when `None`) that is still retained, and its
-    /// top-page digest. A hold keeps its `Announce` from trim, and so its objects from collection, for
-    /// `RETAIN_MICROS`; the fork that follows pins it for good.
+    /// top-page digest. Nothing holds it: a fork holds the root it reads through its edge.
     pub async fn retained_root(&mut self, at: Option<u64>) -> Result<(u64, Digest)> {
         Box::pin(async move {
             self.refresh().await?;
@@ -66,17 +83,12 @@ impl MultiDatabase {
                 // A definition or control record since the newest root is in no root until one is cut through it.
                 self.announce_catalog(tenure).await?;
             }
-            let (lsn, through, root) = self.newest_retained_announce(at).ok_or_else(basis_retired)?;
-            let id = retention_id(through);
-            if !self.state().holds.contains(id) {
-                let until = Timestamp(self.lower().saturating_add(RETAIN_MICROS));
-                self.append_control(tenure, Record::Hold(Hold { id, from: lsn.0, until: Some(until.0) })).await?;
-            }
+            let (_, through, root) = self.newest_retained_announce(at).ok_or_else(basis_retired)?;
             Ok((through, root))
         }).await
     }
 
-    fn newest_retained_announce(&self, at: Option<u64>) -> Option<(Lsn, u64, Digest)> {
+    pub(super) fn newest_retained_announce(&self, at: Option<u64>) -> Option<(Lsn, u64, Digest)> {
         let state = self.state();
         let fits = |through: u64| at.is_none_or(|at| through <= at);
         let retained = state.records.iter().enumerate().filter_map(|(offset, record)| match record {
@@ -239,8 +251,9 @@ pub struct RestorableRange {
     pub through: Timestamp,
 }
 
-fn retention_id(through: u64) -> [u8; 16] {
-    let digest = Sha256::new().chain_update(b"rtdb.db.retained-root.v1").chain_update(through.to_be_bytes()).finalize();
+pub(super) fn edge_hold_id(child: &str, through: u64) -> [u8; 16] {
+    let digest = Sha256::new().chain_update(b"rtdb.db.fork-edge-hold.v1").chain_update((child.len() as u64).to_be_bytes())
+        .chain_update(child.as_bytes()).chain_update(through.to_be_bytes()).finalize();
     digest[..16].try_into().expect("a SHA-256 digest is longer than 16 bytes")
 }
 

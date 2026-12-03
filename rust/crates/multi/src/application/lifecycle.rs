@@ -68,13 +68,6 @@ use super::port::{Activation, Holders, Holding, Restored};
 /// operation finishes in fewer; the bound stops a livelock under contention.
 const STEPS: usize = 16;
 
-/// How long after `retained_root` a recorded basis can still be pinned. The
-/// parent holds a retained root for 15 minutes (`rtdb_db`'s `RETAIN_MICROS`)
-/// unless a `fork` pins it first; three minutes are left for a slow step and
-/// clock skew. An intent that records a basis arms its lifecycle item within
-/// this bound, so a deadline driver redoes the `fork` while the root is held.
-const BASIS_HOLD: Duration = Duration::from_secs(12 * 60);
-
 /// Lifecycle requests. They arrive over the peer channel, authorized by the
 /// sender's certificate role and cell (`install.rs`); none carries a token.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -316,10 +309,9 @@ impl Lifecycle {
         self.within_fork_depth(parent, &parent_item.value)?;
         // Steps 1 and 2 before the intent, the edge and then the root: a
         // refusal closes the edge, and a holder elsewhere leaves nothing to
-        // undo. The root stays held although `fork` pins: `fork` pins only a
-        // root announced exactly at its `at`, which the holder makes at the
-        // head (flushing) or finds at or below `at`, and holds until the
-        // intent's `fork` runs (`BASIS_HOLD`).
+        // undo. The edge holds the root until the bind or abort closes it, so
+        // `fork`, which pins only a root announced exactly at its `at`, finds
+        // it whenever the intent's driver runs.
         let holding = match self.holders.activate(parent_inc.into()).await? {
             Activation::Held(holding) => holding,
             Activation::Redirect(node) => return Ok(Outcome::Redirect { node }),
@@ -353,7 +345,7 @@ impl Lifecycle {
             observed.as_ref().map(|observed| &observed.value), inc, Some(basis), depth, window, self.pool.clone(),
             self.cell.clone(),
         )?;
-        self.begin(child, observed.as_ref(), next, self.timing.lifecycle.min(BASIS_HOLD)).await?;
+        self.begin(child, observed.as_ref(), next, self.timing.lifecycle).await?;
         // Step 3, `fork` on the parent and the child's detach, is the drive's:
         // it runs before the genesis, and again before binding.
         self.drive(child, inc, Driver::Request, Some(genesis)).await

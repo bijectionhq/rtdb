@@ -29,9 +29,7 @@ pub use collection::{Collected, DisposalProgress};
 pub use ledger_key::ledger_generation;
 pub use lineage::ForkEdges;
 pub use lineage::ForkEdge;
-pub(crate) use lineage::{close_edge, open_edge, root_edge};
-#[cfg(test)]
-pub(crate) use lineage::edges as fork_edges;
+pub(crate) use lineage::{close_edge, edges as fork_edges, open_edge, root_edge};
 pub(crate) use unrooted::{record as record_unrooted, settle as settle_unrooted};
 pub use grant_signature::{check_grant, grant_anchored, grant_digest, issue as grant_issued};
 pub(crate) use grant_signature::sign as sign_grant;

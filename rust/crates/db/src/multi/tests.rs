@@ -3665,8 +3665,11 @@ async fn a_fork_opens_its_edge_before_it_reads_a_root_through_its_cut_and_its_se
     assert_eq!(edges["copy"].roots, [(point.at, point.root)], "the edge records the root its fork read");
     assert_eq!(parent.fork_root("copy", crate::ForkFrom::AsOf(cut)).await.unwrap().root, point.root, "a repeat keeps the edge");
 
+    let hold = super::fork::edge_hold_id("copy", point.at);
+    assert!(parent.state().holds.contains(hold), "the log holds the root's announce while the edge is open");
     parent.close_fork_edge("copy").await.unwrap();
     assert!(crate::domain::fork_edges(cell.store.as_ref(), DATABASE).await.unwrap().is_empty());
+    assert!(!parent.state().holds.contains(hold), "closing the edge releases the hold");
 }
 
 #[tokio::test]
@@ -3697,8 +3700,12 @@ async fn a_collection_pass_racing_a_fork_with_its_edge_but_no_root_yet_deletes_n
     let mut parent = cell.writer(DATABASE, &log, 1).await;
     parent.transact(&put(1, 1, "before the edge")).await.unwrap();
     parent.flush().await.unwrap();
-    crate::domain::open_edge(cell.store.as_ref(), DATABASE, "copy", 0).await.unwrap();
-    assert!(crate::domain::fork_edges(cell.store.as_ref(), DATABASE).await.unwrap()["copy"].roots.is_empty(), "the edge is pending");
+    let newest = parent.newest_retained_announce(None).map(|(_, through, root)| (through, root));
+    assert!(newest.is_some());
+    crate::domain::open_edge(cell.store.as_ref(), DATABASE, "copy", 0, newest).await.unwrap();
+    let pending = &crate::domain::fork_edges(cell.store.as_ref(), DATABASE).await.unwrap()["copy"];
+    assert!(pending.roots.is_empty(), "the edge is pending");
+    assert_eq!(pending.newest, newest, "and pins the parent's newest root by name");
     let pass = cell.storage.walk().await.unwrap();
     parent.transact(&put(2, 2, "after the pass computed its deletions")).await.unwrap();
     let point = parent.fork_root("copy", crate::ForkFrom::Root(None)).await.unwrap();
@@ -3737,6 +3744,25 @@ async fn a_published_but_unrooted_file_survives_collection_until_a_root_covers_i
     cell.at(10 + 2 * 60_000_005);
     cell.storage.collect().await.unwrap();
     assert!(cell.store.get_fresh(&file).await.is_err(), "a root past the position names it or proves nothing does");
+}
+
+#[tokio::test]
+async fn a_pending_edge_pins_the_parents_newest_root_by_name_whatever_the_registry_says() {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, &log, 1).await;
+    parent.transact(&put(1, 1, "under the newest root")).await.unwrap();
+    parent.flush().await.unwrap();
+    let (at, root) = parent.newest_retained_announce(None).map(|(_, through, root)| (through, root)).unwrap();
+    crate::domain::open_edge(cell.store.as_ref(), DATABASE, "copy", 0, Some((at, root))).await.unwrap();
+    crate::domain::forget_roots(cell.store.as_ref(), DATABASE).await.unwrap();
+    cell.storage.collect().await.unwrap();
+    cell.at(10 + 60_000_005);
+    cell.storage.collect().await.unwrap();
+
+    let child_log = cell.child_log(DATABASE, at, root).await;
+    let mut child = cell.reader(CHILD, &child_log).await;
+    assert!(child.tx_status(&[1; 16]).await.is_ok(), "the edge alone kept the root's files");
 }
 
 mod seated;

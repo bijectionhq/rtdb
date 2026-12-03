@@ -603,11 +603,9 @@ impl DomainStorage {
                 roots.push(root_ref(root.inc, root.through, root.digest));
             }
         }
-        // A pending edge needs nothing here: its fork reads a registered root of the parent, or flushes and registers a
-        // new one, and the pass walks both.
         for (parent, edges) in super::lineage::all_edges(self.store.as_ref()).await? {
             for edge in edges.values() {
-                roots.extend(edge.roots.iter().map(|(at, digest)| root_ref(parent, *at, *digest)));
+                roots.extend(edge.pinned().map(|(at, digest)| root_ref(parent, *at, *digest)));
             }
         }
         Ok(roots)

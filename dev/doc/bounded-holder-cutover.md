@@ -436,3 +436,10 @@ A pending edge is safe without a walk of its own: its fork reads a registered ro
 Before it appends a `Publish`, a holder records the publication's objects with the record's position in `unrooted/<db>`.
 Collection keeps them until a walked root of the database reaches that position, so a database left cold after a fenced tenure's last `Publish` keeps them however long it stays cold.
 The grace still applies on top, and so does its window between the last catch-up and a deletion; worker uploads not yet published have only the grace, until objects carry tenure tags (SPEC r4 §6.3).
+
+### 11.6 Edges hold their roots (SPEC r4 Q13)
+
+A fork edge records the parent's newest root by name when it opens, and collection walks it while the edge is open, so a pending edge needs no argument about the registry.
+The 15-minute basis hold is gone: `retained_root` holds nothing, `fork_root` appends a hold with no deadline for the root it reads, and `close_fork_edge` releases it as it closes the edge.
+The lifecycle's `BASIS_HOLD` bound on the intent's timer went with it.
+An edge whose bind or abort could not reach the parent's holder stays open, with its hold, until a later close.

@@ -72,13 +72,14 @@ entity ForkPin {
 
 entity ForkEdge {
     -- An edge from a parent to a fork child's name in the parent's lineage manifest, opened by compare-and-swap before the fork reads the root the child starts from.
-    -- A second compare-and-swap records on the edge each root its fork reads; an edge with none is pending.
-    -- Collection walks every root an edge records, so the edge pins it until the fork settles.
-    -- A pending edge needs no walk of its own: its fork reads a registered root of the parent, or flushes and registers a new one, and the pass walks both.
+    -- The edge records the parent's newest root by name when it opens, and a second compare-and-swap records each root its fork reads; an edge with no root read yet is pending.
+    -- Collection walks every root an edge records, the newest at opening included, until the edge closes, whatever the parent's registry says meanwhile.
+    -- The parent's log holds each root the fork reads, by a hold that never lapses, and closing the edge releases it.
     -- Closed once the child's pin or its abort settles the fork; a disposal sweeps its parent's manifest.
     -- See: db/src/domain/lineage.rs, db/src/multi/fork.rs (fork_root)
     parent: Bytes
     child: String
+    newest: RootRef?
     roots: Set<RootRef>
 }
 

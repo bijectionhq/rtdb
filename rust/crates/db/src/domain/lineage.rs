@@ -1,9 +1,8 @@
 //! A database's lineage manifest: one fork edge per child name, written by compare-and-swap before the fork reads the
 //! root the child starts from (IDEAL §7 step 1), which a second compare-and-swap records on the edge (SPEC r4 Q13).
 //!
-//! A root a fork reads after a collection pass computed its deletions is current after that computation, so it reaches
-//! nothing the pass found unreachable (gc.allium: CollectionPass, T4). Once recorded, the edge pins its root until the
-//! fork settles.
+//! Collection walks every root an edge names until the edge closes: the parent's newest root when the edge opened,
+//! which covers the fork while it is pending, and each root the fork has read since (gc.allium: ForkEdge, T4).
 
 use std::collections::BTreeMap;
 
@@ -16,12 +15,20 @@ use super::versioned::Versioned;
 
 const LINEAGE: &str = "lineage";
 
-/// One fork edge: when the fork opened it, and the roots it has read since, each as its position and top-page digest.
-/// No root yet is a pending edge.
+/// One fork edge: when the fork opened it, the parent's newest root then, and the roots the fork has read since, each
+/// as its position and top-page digest. No root read yet is a pending edge.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ForkEdge {
     pub opened: i64,
+    pub newest: Option<(u64, [u8; 32])>,
     pub roots: Vec<(u64, [u8; 32])>,
+}
+
+impl ForkEdge {
+    /// Every root the edge pins.
+    pub fn pinned(&self) -> impl Iterator<Item = &(u64, [u8; 32])> {
+        self.newest.iter().chain(self.roots.iter())
+    }
 }
 
 /// The edges of one parent, by child name.
@@ -42,11 +49,14 @@ fn decode(bytes: Option<&bytes::Bytes>) -> Result<ForkEdges> {
     bytes.map_or_else(|| Ok(ForkEdges::new()), |bytes| serde_json::from_slice(bytes).map_err(|_| malformed()))
 }
 
-/// Opens the edge from `parent` to `child`; a repeat keeps the first opening and its roots.
-pub(crate) async fn open_edge(store: &dyn ObjectStore, parent: Uuid, child: &str, now: i64) -> Result<()> {
+/// Opens the edge from `parent` to `child`, pinning `newest`, the parent's newest root; a repeat keeps the first
+/// opening and its roots.
+pub(crate) async fn open_edge(
+    store: &dyn ObjectStore, parent: Uuid, child: &str, now: i64, newest: Option<(u64, [u8; 32])>,
+) -> Result<()> {
     edit(store, parent, |edges| {
         if edges.contains_key(child) { return false; }
-        edges.insert(child.to_owned(), ForkEdge { opened: now, roots: Vec::new() });
+        edges.insert(child.to_owned(), ForkEdge { opened: now, newest, roots: Vec::new() });
         true
     }).await
 }

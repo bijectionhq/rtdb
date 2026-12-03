@@ -33,10 +33,11 @@ pub trait Holding: Send + Sync {
     /// Opens the fork edge to `child` in this database's lineage manifest,
     /// then reads the root the fork starts from (IDEAL §7 steps 1 and 2): its
     /// position, top-page digest and, for a fork as of a time below the head,
-    /// the cap in microseconds. The root is held for 15 minutes; with none
-    /// retained the call refuses `rtdb/basis-retired`.
+    /// the cap in microseconds. The root is held until the edge closes; with
+    /// none retained the call refuses `rtdb/basis-retired`.
     fn fork_root(&self, child: &str, from: ForkFrom) -> Fut<'_, (u64, Digest, Option<i64>)>;
-    /// Closes the fork edge to `child` once its pin or its abort settled it.
+    /// Releases the root's hold and closes the fork edge to `child` once its
+    /// pin or its abort settled it.
     fn close_fork_edge(&self, child: &str) -> Fut<'_, ()>;
     /// Pins the root announced at exactly `at` for `child`: registers the
     /// pin in the parent's root registry and appends `Fork{child, at, root}`
