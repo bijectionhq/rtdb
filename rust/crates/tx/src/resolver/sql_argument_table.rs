@@ -11,7 +11,7 @@ use crate::{SqlArguments, values::BoundArgumentRow};
 
 use super::{
     HOSTED_CAPACITY_DECLARATIONS, OpenTransaction, check_table, execute, mutation_put_batches, overflow,
-    plain_scalar_field, scalar_mutation_put_field,
+    plain_scalar_field, scalar_mutation_put_field, with_put_iids,
 };
 
 /// How the batched argument-table path ended: it wrote every row, or the statement's output has a shape only the
@@ -203,6 +203,14 @@ impl OpenTransaction<'_> {
         }
         drop(cursor);
         drop(parameter);
+        let iids = self.buffer.iids(table);
+        let (first, _first_iids) = {
+            let derived = with_put_iids(&first, &iids, memory)?;
+            drop(first);
+            derived
+        };
+        let (rest, _rest_iids): (Vec<_>, Vec<_>) = rest.into_iter()
+            .map(|page| with_put_iids(&page, &iids, memory)).collect::<Result<Vec<_>>>()?.into_iter().unzip();
         let Some(put) = mutation_put_batches(first.batch(), &rest, self.tx_key().system_time, memory)? else {
             return Ok(ArgumentTable::Unsupported);
         };

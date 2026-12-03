@@ -76,7 +76,7 @@ impl MutationPlans {
     pub(crate) fn len(&self) -> usize { self.plans().entries.len() }
 }
 
-/// Whether a plan may outlive its transaction: a put, delete or erase whose input carries no literal pages.
+/// Whether a plan may outlive its transaction: a put, patch, delete or erase whose input carries no literal pages.
 fn shareable(mutation: &rtdb_sql::Mutation) -> bool {
     fn literal(relation: &rtdb_plan::Relation) -> bool {
         use rtdb_plan::RelationNode as N;
@@ -84,7 +84,8 @@ fn shareable(mutation: &rtdb_sql::Mutation) -> bool {
             || relation.children().into_iter().any(|child| literal(child))
     }
     match mutation {
-        rtdb_sql::Mutation::Put { input, .. } | rtdb_sql::Mutation::Delete { input, .. } | rtdb_sql::Mutation::Erase { input, .. } => !literal(input),
+        rtdb_sql::Mutation::Put { input, .. } | rtdb_sql::Mutation::Patch { input, .. } | rtdb_sql::Mutation::Delete { input, .. }
+        | rtdb_sql::Mutation::Erase { input, .. } => !literal(input),
         _ => false,
     }
 }

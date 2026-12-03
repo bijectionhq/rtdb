@@ -313,7 +313,7 @@ async fn dml_period_names_keep_physical_null_scan_and_never_become_document_fiel
     let mutation = prepare_tx("UPDATE foo SET v=LOWER(_valid_time)", &context.catalog, &PrepareOptions::default()).unwrap();
     let Mutation::Put { input, .. } = mutation else { panic!("Expected put") };
     let rows = collect(input, Arc::clone(&context)).await.unwrap().1;
-    let V::Struct(doc) = &rows[0][3] else { panic!("Expected document") };
+    let V::Struct(doc) = &rows[0][2] else { panic!("Expected document") };
     assert_eq!(doc, &BTreeMap::from([("_id".into(), V::I64(1)), ("v".into(), V::Null)]));
     assert!(prepare_tx("ERASE FROM foo WHERE _valid_time IS NULL", &context.catalog, &PrepareOptions::default()).is_err());
     let Mutation::Delete { input, .. } = prepare_tx("DELETE FROM foo WHERE _valid_time IS NULL", &context.catalog, &PrepareOptions::default()).unwrap() else { panic!("Expected delete") };

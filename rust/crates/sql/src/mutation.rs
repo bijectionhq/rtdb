@@ -6,7 +6,11 @@ use rtdb_types::{Anomaly, LogicalType, MemoryBudget, Result, ScalarType, TimeUni
 
 #[derive(Clone, Debug)]
 pub enum Mutation {
+    /// `input` exposes `_valid_from`, `_valid_to` and a `doc` struct carrying `_id`; the writer derives each row's iid from its `_id`.
     Put { table: QualifiedTable, input: Arc<Relation> },
+    /// `input` exposes a `doc` struct carrying `_id`, and the `_valid_from` and `_valid_to` every row patches over.
+    /// The writer derives each row's iid and merges the documents through `prepare_patch`.
+    Patch { table: QualifiedTable, input: Arc<Relation> },
     Delete { table: QualifiedTable, input: Arc<Relation> },
     Erase { table: QualifiedTable, input: Arc<Relation> },
     Assert { input: Arc<Relation>, message: Option<String> },
@@ -103,17 +107,17 @@ pub fn prepare_tx_in(sql: &str, catalog: &dyn Catalog, options: &crate::PrepareO
 fn prepare_tx_with(sql: &str, catalog: &dyn Catalog, options: &crate::PrepareOptions, forms: crate::bind::FormAllocation<'_>) -> Result<Mutation> {
     let prepared = crate::prepare_with(sql, catalog, options, forms)?;
     let Statement::Dml(dml) = prepared.statement else { return Err(Anomaly::incorrect("xtdb.query/invalid-sql-tx-op", "Invalid SQL query sent as transaction operation")); };
-    lower(dml, catalog)
+    lower(dml)
 }
 
 pub(crate) fn instant_type() -> LogicalType { LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) }) }
 pub(crate) fn timestamp_literal(value: i64) -> Expr { Expr::Literal(Value::Timestamp { value, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) }) }
 
-fn lower(dml: Dml, catalog: &dyn Catalog) -> Result<Mutation> {
+fn lower(dml: Dml) -> Result<Mutation> {
     Ok(match dml {
         Dml::Insert { table, input } => {
-            let input = canonical_put(input, &table, None)?;
-            Mutation::Put { table, input }
+            if !input.schema().fields().iter().any(|field| field.name == "_id") { return Err(invalid("INSERT requires an _id column")); }
+            Mutation::Put { table, input: canonical_put(input)? }
         }
         Dml::Update { table, input, target_columns, assignments, .. } => {
             let mut allocator = allocator(&input)?;
@@ -138,8 +142,7 @@ fn lower(dml: Dml, catalog: &dyn Catalog) -> Result<Mutation> {
             let differs = differences.into_iter().reduce(|left, right| Expr::binary(BinaryOp::Or, left, right)).unwrap_or(Expr::Literal(Value::Bool(false)));
             let changed = Arc::new(evaluated.filter(differs)?);
             let updated = Arc::new(changed.project(expressions)?);
-            let input = canonical_put(updated, &table, Some("_iid"))?;
-            Mutation::Put { table, input }
+            Mutation::Put { table, input: canonical_put(updated)? }
         }
         Dml::Delete { table, input, .. } => Mutation::Delete { table, input: select(input, &["_iid", "_valid_from", "_valid_to"])? },
         Dml::Erase { table, input } => {
@@ -149,11 +152,12 @@ fn lower(dml: Dml, catalog: &dyn Catalog) -> Result<Mutation> {
         Dml::Assert { input, message } => Mutation::Assert { input, message },
         Dml::Patch { table, input, valid_time } => {
             let mut binder = allocator(&input)?;
-            let id = input.schema().fields().iter().find(|field| field.name == "_id").ok_or_else(|| invalid("PATCH requires _id"))?.expression();
-            let iid = entity_iid(&table, id);
+            if !input.schema().fields().iter().any(|field| field.name == "_id") { return Err(invalid("PATCH requires _id")); }
+            let (from, to) = patch_endpoints(valid_time)?;
             let doc = Expr::Struct(input.schema().fields().iter().map(|field| (field.name.clone(), field.expression())).collect());
-            let input = Arc::new(input.project(vec![NamedExpr { field: binder.field("_iid", None, iid.data_type())?, expr: iid }, NamedExpr { field: binder.field("doc", None, doc.data_type())?, expr: doc }])?);
-            prepare_patch(table, input, valid_time, catalog)?
+            let expressions = [("doc", doc), ("_valid_from", instant_cast(from)), ("_valid_to", instant_cast(to))].into_iter()
+                .map(|(name, expr)| Ok(NamedExpr { field: binder.field(name, None, expr.data_type())?, expr })).collect::<Result<_>>()?;
+            Mutation::Patch { table, input: Arc::new(input.project(expressions)?) }
         }
         Dml::CreateTable { table, columns } => Mutation::CreateTable { table, columns },
         Dml::GrantRole { user, role, revoke } => Mutation::GrantRole { user, role, revoke },
@@ -168,18 +172,9 @@ fn lower(dml: Dml, catalog: &dyn Catalog) -> Result<Mutation> {
 }
 
 /// The input exposes `_iid` and a non-null `doc` struct.
-/// Endpoints must be datetime literals, direct parameters or a zero-argument current timestamp; unsupported expressions return a planning anomaly.
-/// Literal NULL clause endpoints become start/end-of-time, and omitted valid time starts at the captured query clock.
+/// The put it lowers to carries no `_iid`: its writer derives each row's iid from the patched document's `_id`.
 pub fn prepare_patch(table: QualifiedTable, input: Arc<Relation>, valid_time: TemporalFilter, catalog: &dyn Catalog) -> Result<Mutation> {
-    let now = Expr::Call { name: "current_timestamp".into(), args: vec![], return_type: instant_type() };
-    let (from, to) = match valid_time {
-        TemporalFilter::Default => (now, timestamp_literal(i64::MAX)),
-        TemporalFilter::All => (timestamp_literal(i64::MIN), timestamp_literal(i64::MAX)),
-        TemporalFilter::FromTo { from, to } => (patch_bound(from, i64::MIN), patch_bound(to, i64::MAX)),
-        _ => return Err(invalid("PATCH requires ALL or FROM/TO valid time")),
-    };
-    PatchEndpoint::from_expr(&from)?;
-    PatchEndpoint::from_expr(&to)?;
+    let (from, to) = patch_endpoints(valid_time)?;
     let new_iid = input.schema().fields().iter().find(|field| field.name == "_iid").ok_or_else(|| invalid("PATCH input has no IID"))?.expression();
     let new_doc = input.schema().fields().iter().find(|field| field.name == "doc").ok_or_else(|| invalid("PATCH input has no document"))?.expression();
     let mut binder = allocator(&input)?;
@@ -205,8 +200,23 @@ pub fn prepare_patch(table: QualifiedTable, input: Arc<Relation>, valid_time: Te
     let joined = Arc::new(Relation::new(schema, RelationNode::Join { left: input, right: old, kind: JoinKind::Left, condition: Some(Expr::binary(BinaryOp::Eq, new_iid.clone(), old_iid.expression())) })?);
     let doc_args = vec![Expr::column(old_doc.id, old_doc.data_type.maybe()), new_doc];
     let doc = Expr::Call { name: "_patch".into(), return_type: function_type("_patch", &doc_args.iter().map(Expr::data_type).collect::<Vec<_>>())?, args: doc_args };
-    let expressions = [("_iid", new_iid), ("_valid_from", instant_cast(Expr::Coalesce(vec![old_from.expression(), from]))), ("_valid_to", instant_cast(Expr::Coalesce(vec![old_to.expression(), to]))), ("doc", doc)].into_iter().map(|(name, expr)| Ok(NamedExpr { field: binder.field(name, None, expr.data_type())?, expr })).collect::<Result<_>>()?;
+    let expressions = [("_valid_from", instant_cast(Expr::Coalesce(vec![old_from.expression(), from]))), ("_valid_to", instant_cast(Expr::Coalesce(vec![old_to.expression(), to]))), ("doc", doc)].into_iter().map(|(name, expr)| Ok(NamedExpr { field: binder.field(name, None, expr.data_type())?, expr })).collect::<Result<_>>()?;
     Ok(Mutation::Put { table, input: Arc::new(joined.project(expressions)?) })
+}
+
+/// Endpoints must be datetime literals, direct parameters or a zero-argument current timestamp; unsupported expressions return a planning anomaly.
+/// Literal NULL clause endpoints become start/end-of-time, and omitted valid time starts at the captured query clock.
+fn patch_endpoints(valid_time: TemporalFilter) -> Result<(Expr, Expr)> {
+    let now = Expr::Call { name: "current_timestamp".into(), args: vec![], return_type: instant_type() };
+    let (from, to) = match valid_time {
+        TemporalFilter::Default => (now, timestamp_literal(i64::MAX)),
+        TemporalFilter::All => (timestamp_literal(i64::MIN), timestamp_literal(i64::MAX)),
+        TemporalFilter::FromTo { from, to } => (patch_bound(from, i64::MIN), patch_bound(to, i64::MAX)),
+        _ => return Err(invalid("PATCH requires ALL or FROM/TO valid time")),
+    };
+    PatchEndpoint::from_expr(&from)?;
+    PatchEndpoint::from_expr(&to)?;
+    Ok((from, to))
 }
 
 fn patch_bound(expression: Expr, fallback: i64) -> Expr {
@@ -219,31 +229,14 @@ fn patch_bound(expression: Expr, fallback: i64) -> Expr {
     }
 }
 
-/// The keyed iid `id` has in `table`, which the query engine derives under the table's database's lineage key.
-fn entity_iid(table: &QualifiedTable, id: Expr) -> Expr {
-    let text = |value: &str| Expr::Literal(Value::Utf8(value.to_owned()));
-    Expr::Call {
-        name: "_iid".into(),
-        args: vec![text(&table.database), text(&table.table.schema), text(&table.table.table), id],
-        return_type: LogicalType::Scalar(ScalarType::FixedSizeBinary(16)),
-    }
-}
-
-fn canonical_put(input: Arc<Relation>, table: &QualifiedTable, iid_name: Option<&str>) -> Result<Arc<Relation>> {
+fn canonical_put(input: Arc<Relation>) -> Result<Arc<Relation>> {
     let mut allocator = allocator(&input)?;
     let find = |name: &str| input.schema().fields().iter().find(|field| field.name == name).map(Field::expression);
-    let iid = match iid_name {
-        Some(name) => find(name).ok_or_else(|| invalid("Mutation input has no IID"))?,
-        None => {
-            let id = find("_id").ok_or_else(|| invalid("INSERT requires an _id column"))?;
-            entity_iid(table, id)
-        }
-    };
     let now = Expr::Call { name: "current_timestamp".into(), args: vec![], return_type: instant_type() };
     let from = instant_cast(Expr::Coalesce(vec![find("_valid_from").unwrap_or(Expr::Literal(Value::Null)), now]));
     let to = instant_cast(Expr::Coalesce(vec![find("_valid_to").unwrap_or(Expr::Literal(Value::Null)), timestamp_literal(i64::MAX)]));
     let fields = input.schema().fields().iter().filter(|field| !["_iid", "_valid_from", "_valid_to", "_system_from", "_system_to"].contains(&field.name.as_str())).cloned().collect();
-    let expressions = [("_iid", iid), ("_valid_from", from), ("_valid_to", to), ("doc", Expr::RowCopy(fields))].into_iter()
+    let expressions = [("_valid_from", from), ("_valid_to", to), ("doc", Expr::RowCopy(fields))].into_iter()
         .map(|(name, expr)| Ok(NamedExpr { field: allocator.field(name, None, expr.data_type())?, expr })).collect::<Result<_>>()?;
     Ok(Arc::new(input.project(expressions)?))
 }

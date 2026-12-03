@@ -1201,7 +1201,7 @@ impl<'a> OpenTransaction<'a> {
     /// transaction's catalog answers the planning's lookups the same.
     async fn execute_sql_typed(&mut self, sql: &str, arguments: Option<BoundArgumentRow<'_>>, planned: &mut Option<PlannedMutation>) -> Result<()> {
         let (mutation, query, context, syntax) = self.plan_sql_mutation(sql, arguments, planned)?;
-        if self.interactive && !matches!(mutation, rtdb_sql::Mutation::Put { .. } | rtdb_sql::Mutation::Delete { .. }
+        if self.interactive && !matches!(mutation, rtdb_sql::Mutation::Put { .. } | rtdb_sql::Mutation::Patch { .. } | rtdb_sql::Mutation::Delete { .. }
             | rtdb_sql::Mutation::Assert { .. } | rtdb_sql::Mutation::CreateTable { .. })
         {
             return Err(interactive::unsupported());
@@ -1293,6 +1293,15 @@ impl<'a> OpenTransaction<'a> {
         use rtdb_sql::Mutation;
         let (table, input, kind) = match mutation {
             Mutation::Put { table, input } => (Some(table), input, MutationKind::Put),
+            Mutation::Patch { table, input } => {
+                if table.database != self.context.database { return Err(rtdb_plan::table_not_found("Mutation cannot write to another database")); }
+                check_table(&table.table)?;
+                let cursor = match query {
+                    Some(query) => execute_prepared(&input, query, context, arguments, syntax).await?,
+                    None => execute(input, context, arguments, syntax).await?,
+                };
+                return self.patch_sql_documents(&table.table, cursor).await;
+            }
             Mutation::Delete { table, input } => (Some(table), input, MutationKind::Delete),
             Mutation::Erase { table, input } => (Some(table), input, MutationKind::Erase),
             Mutation::Assert { input, message } => {
@@ -1417,7 +1426,10 @@ impl<'a> OpenTransaction<'a> {
         let system_time = self.tx_key().system_time;
         while let Some(batch) = cursor.next_batch().await? {
             match kind {
-                MutationKind::Put => self.stage_mutation_puts(&table.table, &batch, system_time)?,
+                MutationKind::Put => {
+                    let (page, _iids) = with_put_iids(&batch, &self.buffer.iids(&table.table), &self.context.memory)?;
+                    self.stage_mutation_puts(&table.table, &page, system_time)?
+                }
                 MutationKind::Erase => {
                     let batch = batch.batch();
                     stage_mutation_tombstones(&mut self.buffer, &table.table, batch, kind, system_time, &self.context.memory)?;
@@ -1642,6 +1654,30 @@ impl<'a> OpenTransaction<'a> {
             Operation::Removed(name) => Err(Anomaly::unsupported(if name == "xtql" { "xtdb/xtql-dml-removed" } else { "xtdb/tx-fns-removed" }, if name == "xtql" { "XTQL DML is no longer supported, as of 2.0.0-beta7. Please use SQL DML statements instead - see the release notes for more information." } else { "tx-fns are no longer supported, as of 2.0.0-beta7. Please use ASSERTs and SQL DML statements instead - see the release notes for more information." })),
         }
     }
+    /// Patches the documents a SQL PATCH's input yields over the valid time it evaluated, as a document patch does.
+    async fn patch_sql_documents(&mut self, table: &TableRef, mut cursor: QueryCursor) -> Result<()> {
+        let mut rows: Vec<StructFields<Value>> = Vec::new();
+        let mut valid = None;
+        while let Some(page) = cursor.next_batch().await? {
+            let batch = page.batch();
+            let documents = mutation_column(batch, "doc")?;
+            let from = mutation_column(batch, "_valid_from")?;
+            let to = mutation_column(batch, "_valid_to")?;
+            for row in 0..batch.num_rows() {
+                if valid.is_none() { valid = Some((from.time(row, Timestamp::MIN)?, to.time(row, Timestamp::MAX)?)); }
+                let Value::Struct(document) = documents.read(row)? else {
+                    return Err(Anomaly::fault("rtdb.tx/mutation-document", "Patch mutation has no document"));
+                };
+                rows.push(document.iter().filter(|(_, value)| !matches!(value, Value::Undefined))
+                    .map(|(name, value)| (name.clone(), value.clone())).collect());
+            }
+        }
+        drop(cursor);
+        let Some((from, to)) = valid else { return Ok(()); };
+        let documents = crate::Documents::new(rows, &self.context.memory)?;
+        self.patch_documents(table, &documents, Some(from), Some(to)).await
+    }
+
     async fn patch_documents(&mut self, table: &TableRef, documents: &crate::Documents, from: Option<Timestamp>, to: Option<Timestamp>) -> Result<()> {
         let documents = crate::source::owned_row_documents(documents, &self.context.memory)?;
         self.patch_arrow_documents(table, &documents, from, to).await
@@ -4400,7 +4436,8 @@ fn reads_tables(mutation: &rtdb_sql::Mutation) -> bool {
             || relation.children().into_iter().any(|child| reads(child))
     }
     match mutation {
-        rtdb_sql::Mutation::Put { input, .. } | rtdb_sql::Mutation::Delete { input, .. } | rtdb_sql::Mutation::Erase { input, .. } => reads(input),
+        rtdb_sql::Mutation::Put { input, .. } | rtdb_sql::Mutation::Patch { input, .. } | rtdb_sql::Mutation::Delete { input, .. }
+        | rtdb_sql::Mutation::Erase { input, .. } => reads(input),
         _ => true,
     }
 }
@@ -4415,10 +4452,11 @@ async fn execute_prepared(input: &rtdb_plan::Relation, query: PreparedQuery, con
     check_argument_count(input, arguments)?;
     run_prepared(query, context, arguments, syntax).await
 }
-/// The input of a put, delete or erase, prepared for execution.
+/// The input of a put, patch, delete or erase, prepared for execution.
 pub(super) fn mutation_query(mutation: &rtdb_sql::Mutation, memory: &Arc<MemoryBudget>) -> Result<Option<PreparedQuery>> {
     match mutation {
-        rtdb_sql::Mutation::Put { input, .. } | rtdb_sql::Mutation::Delete { input, .. } | rtdb_sql::Mutation::Erase { input, .. } =>
+        rtdb_sql::Mutation::Put { input, .. } | rtdb_sql::Mutation::Patch { input, .. } | rtdb_sql::Mutation::Delete { input, .. }
+        | rtdb_sql::Mutation::Erase { input, .. } =>
             PreparedQuery::new_in(Arc::clone(input), memory).map(Some),
         _ => Ok(None),
     }
@@ -5089,6 +5127,38 @@ fn mutation_run_batch(
         (array, copy)
     };
     rtdb_format::data::owned_put_batch(content, &headers, None, memory).map(Some)
+}
+
+/// A put's output with the `_iid` its rows' document `_id`s have in their table: SQL derives no iid, the resolver does.
+fn with_put_iids(page: &OwnedBatch, iids: &rtdb_types::TableIids, memory: &Arc<MemoryBudget>) -> Result<(OwnedBatch, Arc<MemoryReservation>)> {
+    let batch = page.batch();
+    let rows = batch.num_rows();
+    let charge = memory.reserve(rows.checked_mul(std::mem::size_of::<Iid>()).and_then(|bytes| bytes.checked_add(256)).ok_or_else(overflow)?)?;
+    let documents = batch.column_by_name("doc")
+        .ok_or_else(|| Anomaly::fault("rtdb.tx/mutation-document", "Put mutation has no document column"))?;
+    let mut derived = arrow_array::builder::FixedSizeBinaryBuilder::with_capacity(rows, 16);
+    for row in 0..rows {
+        derived.append_value(put_iid(documents.as_ref(), iids, row)?.0)
+            .map_err(|error| Anomaly::fault("rtdb.tx/mutation-schema", error.to_string()))?;
+    }
+    let schema = batch.schema_ref();
+    let mut fields = schema.fields().to_vec();
+    fields.push(Arc::new(arrow_schema::Field::new("_iid", DataType::FixedSizeBinary(16), false)));
+    let mut columns = batch.columns().to_vec();
+    columns.push(Arc::new(derived.finish()));
+    let batch = RecordBatch::try_new(Arc::new(Schema::new_with_metadata(fields, schema.metadata().clone())), columns)
+        .map_err(|error| Anomaly::fault("rtdb.tx/mutation-schema", error.to_string()))?;
+    Ok((page.with_retained_buffers(batch), charge))
+}
+
+fn put_iid(documents: &dyn Array, iids: &rtdb_types::TableIids, row: usize) -> Result<Iid> {
+    let (document, offset) = mutation_document(documents, row)
+        .ok_or_else(|| Anomaly::fault("rtdb.tx/mutation-document", "Put mutation has no document"))?;
+    let index = document.fields().iter().position(|field| field.name() == "_id")
+        .ok_or_else(|| Anomaly::invalid_entity_id("A put document has no _id"))?;
+    let field = &document.fields()[index];
+    let id = rtdb_columnar::read_value_as(&rtdb_columnar::from_field(field)?, field, document.column(index).as_ref(), offset)?;
+    Ok(iids.of(&id.entity_id()?))
 }
 
 fn mutation_column<'a>(batch: &'a RecordBatch, name: &str) -> Result<OutputColumn<'a>> {
@@ -6484,16 +6554,22 @@ mod tests {
     }
 
     /// The events a mutation's output writes when every cell is read through `read_value`, as each row once was.
-    async fn events_read_row_by_row(mut cursor: QueryCursor, kind: MutationKind, system_time: Timestamp) -> Vec<StoredEvent> {
+    async fn events_read_row_by_row(mut cursor: QueryCursor, kind: MutationKind, iids: &rtdb_types::TableIids, system_time: Timestamp) -> Vec<StoredEvent> {
         let mut events = Vec::new();
         while let Some(batch) = cursor.next_batch().await.unwrap() {
             let (batch, schema) = (batch.batch(), batch.batch().schema());
             let cell = |name: &str, row| { let index = schema.index_of(name).unwrap(); rtdb_columnar::read_value(schema.field(index), batch.column(index).as_ref(), row).unwrap() };
             for row in 0..batch.num_rows() {
-                let Value::FixedSizeBinary(iid) = cell("_iid", row) else { panic!("an IID") };
+                let iid = match kind {
+                    MutationKind::Put => {
+                        let Value::Struct(document) = cell("doc", row) else { panic!("a document") };
+                        iids.of(&document.get("_id").expect("an _id").entity_id().unwrap())
+                    }
+                    _ => { let Value::FixedSizeBinary(iid) = cell("_iid", row) else { panic!("an IID") }; Iid::from_slice(&iid).unwrap() }
+                };
                 let valid_time = match kind { MutationKind::Erase => Interval::ALL, _ => interval(timestamp(&cell("_valid_from", row), system_time).unwrap(), timestamp(&cell("_valid_to", row), Timestamp::MAX).unwrap()).unwrap() };
                 let operation = match kind { MutationKind::Put => { let Value::Struct(document) = cell("doc", row) else { panic!("a document") }; StoredOperation::Put(document) }, MutationKind::Delete => StoredOperation::Delete, MutationKind::Erase => StoredOperation::Erase };
-                events.push(StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid::from_slice(&iid).unwrap(), system_from: system_time, valid_time, operation, recency: None });
+                events.push(StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid, system_from: system_time, valid_time, operation, recency: None });
             }
         }
         events
@@ -6877,6 +6953,55 @@ mod tests {
         assert_eq!(error.code, "xtdb.indexer/invalid-valid-times");
     }
 
+    async fn query_rows(tx: &OpenTransaction<'_>, sql: &str) -> Result<Vec<Vec<Value>>> {
+        let mut cursor = tx.open_query(sql, Vec::new()).await?;
+        let mut rows = Vec::new();
+        while let Some(page) = cursor.next_batch().await? {
+            let batch = page.batch();
+            let schema = batch.schema();
+            for row in 0..batch.num_rows() {
+                rows.push((0..batch.num_columns())
+                    .map(|index| rtdb_columnar::read_value(schema.field(index), batch.column(index).as_ref(), row))
+                    .collect::<Result<Vec<_>>>()?);
+            }
+        }
+        Ok(rows)
+    }
+
+    #[tokio::test]
+    async fn sql_inserts_patches_and_updates_store_the_iid_their_transaction_derives_from_each_id() -> Result<()> {
+        let memory = MemoryBudget::new(1 << 26);
+        let context = ResolveContext {
+            footprint_grants: Default::default(), decision_clock: None, write_event_origins: false,
+            owned_witness_scope: None, world_constraints: None, database: "xtdb".into(),
+            storage: Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20)),
+            memory: Arc::clone(&memory), query_options: QueryOptions::default(),
+            scan_accelerators: Default::default(), cancellation: CancellationToken::new(),
+            default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
+            execution_observer: None, tracer: None,
+        };
+        let base = rtdb_index::PartitionState::empty(Default::default(), rtdb_types::IidKey::for_tests())?;
+        let key = TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) };
+        let options = SubmitOptions::default();
+        let mut tx = OpenTransaction::new(base.snapshot(), key, &options, &context)?;
+        tx.execute_sql("INSERT INTO docs RECORDS {_id: 1, v: 1}, {_id: 'two', v: 2}", None).await?;
+        tx.execute_sql("PATCH INTO docs RECORDS {_id: 1, w: 3}, {_id: 3, w: 4}", None).await?;
+        tx.execute_sql("UPDATE docs SET v = 5 WHERE _id = 'two'", None).await?;
+
+        let iids = tx.iids(&TableRef::new("public", "docs"));
+        let rows = query_rows(&tx, "SELECT _id, _iid FROM docs FOR ALL VALID_TIME").await?;
+        let mut ids = BTreeSet::new();
+        for row in &rows {
+            let Value::FixedSizeBinary(iid) = &row[1] else { panic!("an iid: {row:?}") };
+            assert_eq!(Iid::from_slice(iid)?, iids.of(&row[0].entity_id()?), "{row:?}");
+            ids.insert(format!("{:?}", row[0]));
+        }
+        assert_eq!(ids.len(), 3, "{rows:?}");
+        assert_eq!(query_rows(&tx, "SELECT v, w FROM docs WHERE _id = 1").await?, [vec![Value::I64(1), Value::I64(3)]],
+            "the patch merges onto the inserted document");
+        Ok(())
+    }
+
     #[test]
     fn nested_dml_payloads_use_arrow_with_distinct_per_row_valid_times() {
         use arrow_array::{ArrayRef, FixedSizeBinaryArray, TimestampMicrosecondArray};
@@ -7231,10 +7356,15 @@ mod tests {
                 _ => panic!("{statement} is a put or a delete"),
             };
             let query = PreparedQuery::new_in(input, &memory).unwrap();
-            let expected = events_read_row_by_row(query.execute(context(), vec![]).await.unwrap(), kind, system_time).await;
+            let target = if statement.starts_with("INSERT INTO copies") { TableRef::new("public", "copies") } else { table.clone() };
+            let iids = tx.buffer.iids(&target);
+            let expected = events_read_row_by_row(query.execute(context(), vec![]).await.unwrap(), kind, &iids, system_time).await;
             let mut cursor = query.execute_columns(context(), vec![]).await.unwrap();
             let mut actual = Vec::new();
-            while let Some(batch) = cursor.next_batch().await.unwrap() { mutation_events(batch.batch(), kind, system_time, |event| { actual.push(event); Ok(()) }).unwrap(); }
+            while let Some(batch) = cursor.next_batch().await.unwrap() {
+                let page = match kind { MutationKind::Put => with_put_iids(&batch, &iids, &memory).unwrap().0, _ => batch };
+                mutation_events(page.batch(), kind, system_time, |event| { actual.push(event); Ok(()) }).unwrap();
+            }
             assert_eq!(format!("{actual:?}"), format!("{expected:?}"), "{statement}");
             written += actual.len();
         }

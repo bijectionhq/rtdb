@@ -195,15 +195,26 @@ fn insert_records_uses_reference_column_grammar_and_keeps_nested_sources() {
 }
 
 #[test]
-fn patch_records_null_valid_time_4448_binds_gap_operator_and_merge() {
+fn patch_records_null_valid_time_4448_patches_over_all_valid_time() {
     let mutation = rtdb_sql::prepare_tx("PATCH INTO foo FOR PORTION OF VALID_TIME FROM NULL TO NULL RECORDS {_id: 1, price: 42}", &Fixture, &PrepareOptions::default()).unwrap();
-    let rtdb_sql::Mutation::Put { input, .. } = mutation else { panic!("Expected put plan") };
-    fn contains_gap(input: &Relation) -> bool { matches!(input.node(), RelationNode::PatchGaps { .. }) || input.children().iter().any(|child| contains_gap(child)) }
-    assert!(contains_gap(&input));
-    assert_eq!(input.schema().fields().iter().map(|field| field.name.as_str()).collect::<Vec<_>>(), ["_iid", "_valid_from", "_valid_to", "doc"]);
-    let mut has_patch = false;
-    for expr in input.expressions() { expr.visit(&mut |expr| { if matches!(expr, Expr::Call { name, .. } if name == "_patch") { has_patch = true; } }); }
-    assert!(has_patch);
+    let rtdb_sql::Mutation::Patch { input, .. } = mutation else { panic!("Expected patch plan") };
+    assert_eq!(input.schema().fields().iter().map(|field| field.name.as_str()).collect::<Vec<_>>(), ["doc", "_valid_from", "_valid_to"]);
+    let mut bounds = Vec::new();
+    for expr in input.expressions() {
+        expr.visit(&mut |expr| { if let Expr::Literal(Value::Timestamp { value, .. }) = expr { bounds.push(*value); } });
+    }
+    assert_eq!(bounds, [i64::MIN, i64::MAX]);
+}
+
+#[test]
+fn sql_writes_carry_no_iid_for_the_resolver_to_derive() {
+    for sql in ["INSERT INTO foo (_id, price) VALUES (1, 2)", "UPDATE foo SET price = 3 WHERE _id = 1", "PATCH INTO foo RECORDS {_id: 1, price: 4}"] {
+        let (rtdb_sql::Mutation::Put { input, .. } | rtdb_sql::Mutation::Patch { input, .. }) = rtdb_sql::prepare_tx(sql, &Fixture, &PrepareOptions::default()).unwrap() else { panic!("{sql} writes documents") };
+        assert!(input.schema().fields().iter().all(|field| field.name != "_iid"), "{sql}");
+        let mut calls = false;
+        for expr in input.expressions() { expr.visit(&mut |expr| { if matches!(expr, Expr::Call { name, .. } if name == "_iid") { calls = true; } }); }
+        assert!(!calls, "{sql}");
+    }
 }
 
 #[test]

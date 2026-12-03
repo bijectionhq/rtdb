@@ -691,6 +691,8 @@ variant TxMessage : SourceMessage {
     -- SQL source replay binds Arrow argument rows by position and reads a scalar parameter when evaluation reaches it.
     -- A source operation carries entity IDs and never IIDs: documents carry their `_id`, and delete and erase operations carry an `ids` list in the submitted order.
     -- Only the resolver derives an IID, from the table and the entity ID, through one derivation shared by every write path.
+    -- A SQL INSERT, UPDATE or PATCH plans rows that carry each document's `_id` and no IID, and the query engine evaluates no IID.
+    -- The resolver derives a SQL put row's IID from its document's `_id`, and patches the documents a SQL PATCH yields as it patches submitted documents.
     -- An IID is keyed: `HMAC-SHA256(iid key, table, typed entity ID)` cut to 16 bytes, under the iid key derived once from the database's lineage secret when the database opens.
     -- A reader derives a point-lookup IID through the same key, taken from the snapshot of the database it reads, so a write and a read of one entity agree.
     -- No entity IID is derived without a lineage key: a UUID ID is hashed like any other, so an entity's IID reveals neither its ID nor its table, and an `_id` range narrows no IID range.
