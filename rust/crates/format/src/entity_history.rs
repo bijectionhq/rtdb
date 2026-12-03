@@ -42,8 +42,28 @@ pub fn is_ranged_artefact(key: &str) -> bool {
     key.strip_prefix("tables/").and_then(|tail| tail.split_once("/artefacts/"))
         .and_then(|(slug, _)| TableSlug::recorded(slug).ok())
         .and_then(|slug| slug.parse_artefact_key(key))
-        .is_some_and(|(owner, kind, id, generation)| matches!(owner, crate::keys::ArtefactOwner::Trie(_))
-            && ((kind == KIND && id == id() && generation == VERSION) || (kind == "search" && id.encoding.ends_with("f16w"))))
+        .is_some_and(|(owner, kind, artefact, generation)| matches!(owner, crate::keys::ArtefactOwner::Trie(_))
+            && ((kind == KIND && artefact == id() && generation == VERSION)
+                || (kind == "search" && artefact.encoding.ends_with("f16w"))))
+}
+
+#[cfg(test)]
+mod ranged_artefact_tests {
+    use super::*;
+    use crate::keys::ArtefactId;
+    use rtdb_types::kernel::Pos;
+
+    #[test]
+    fn ranged_artefact_checks_the_builtin_identity_and_version() {
+        let slug = TableSlug::recorded("docs").unwrap();
+        let trie = TrieKey::l0(Pos(1)).unwrap();
+        let key = |kind: &str, artefact: &ArtefactId, version| slug.artefact_key(&trie, kind, artefact, version).unwrap();
+
+        assert!(is_ranged_artefact(&key(KIND, &id(), VERSION)));
+        assert!(!is_ranged_artefact(&key(KIND, &id(), VERSION + 1)));
+        assert!(!is_ranged_artefact(&key(KIND, &ArtefactId::new(1, ENCODING), VERSION)));
+        assert!(is_ranged_artefact(&key("search", &ArtefactId::new(1, "standard.a1p2f16w"), 7)));
+    }
 }
 
 pub fn owner(slug: &TableSlug, trie: &TrieKey) -> [u8; 32] {
