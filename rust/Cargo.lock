@@ -5154,17 +5154,20 @@ dependencies = [
  "arrow-select",
  "bijection-store",
  "bijection-store-filter",
+ "bincode",
  "bytes",
  "chrono",
  "imbl",
  "parking_lot",
  "rtdb-columnar",
  "rtdb-format",
+ "rtdb-storage",
  "rtdb-temporal",
  "rtdb-trie",
  "rtdb-types",
  "serde",
  "sha2 0.10.9",
+ "tokio",
 ]
 
 [[package]]
@@ -5891,6 +5894,7 @@ version = "0.1.0"
 dependencies = [
  "rtdb-types",
  "serde",
+ "sha2 0.10.9",
 ]
 
 [[package]]
