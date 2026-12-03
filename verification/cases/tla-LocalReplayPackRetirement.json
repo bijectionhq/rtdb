@@ -1,67 +1,49 @@
 {
   "defaults": {
     "tool": "tlc",
-    "config": "verification/tla/LocalReplayPackRetirement.cfg",
-    "source": "verification/tla/LocalReplayPackRetirement.tla"
+    "source": "verification/tla/RTDBReclaim.tla"
   },
   "cases": [
     {
       "order": 520,
-      "name": "tlc-local-replay-pack-retirement"
+      "name": "tlc-local-replay-pack-retirement",
+      "config": "verification/tla/RTDBReclaim-local-pack.cfg"
     },
     {
       "order": 521,
       "name": "tlc-local-replay-pack-primary-restore",
       "violation": "ServingCovered",
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"primary_restore\""
-      }
+      "config": "verification/tla/RTDBReclaim-local-pack-primary-restore.cfg"
     },
     {
       "order": 522,
       "name": "tlc-local-replay-pack-reader",
       "violation": "ServingCovered",
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"ignore_reader\""
-      }
+      "config": "verification/tla/RTDBReclaim-local-pack-reader.cfg"
     },
     {
       "order": 523,
       "name": "tlc-local-replay-pack-copy",
       "violation": "ReferencesCovered",
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"ignore_copy\""
-      }
+      "config": "verification/tla/RTDBReclaim-local-pack-copy.cfg"
     },
     {
       "order": 524,
       "name": "tlc-local-replay-pack-descendant",
       "violation": "ReferencesCovered",
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"ignore_descendant\""
-      }
+      "config": "verification/tla/RTDBReclaim-local-pack-descendant.cfg"
     },
     {
       "order": 525,
       "name": "tlc-local-replay-pack-journal",
       "violation": "BoundaryCovered",
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"ignore_journal\""
-      }
+      "config": "verification/tla/RTDBReclaim-local-pack-journal.cfg"
     },
     {
       "order": 526,
       "name": "tlc-local-replay-pack-retirement-witness",
       "violation": "NeverOpensAfterErasure",
-      "mutation": {
-        "find": "INVARIANTS ServingCovered ReferencesCovered BoundaryCovered",
-        "replace": "INVARIANT NeverOpensAfterErasure"
-      }
+      "config": "verification/tla/RTDBReclaim-local-pack-reopens-witness.cfg"
     }
   ]
 }
