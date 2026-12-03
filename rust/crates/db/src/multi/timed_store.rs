@@ -1,7 +1,7 @@
 //! Order a Kernel-owned authorization before its exact timed Store effect, admitted by signed time.
 //!
 //! The effect is admitted while the keepers' signed upper bound precedes `decision_before`, and `decision_before`
-//! is within the journal cutoff. A stamp taken after the effect is acknowledged bounds when it became durable.
+//! is within the journal cutoff. A witness taken after the effect is acknowledged bounds when it became durable.
 
 use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
@@ -70,7 +70,7 @@ impl MultiDatabase {
         if decision_before > cutoff.before() {
             return Err(late());
         }
-        let signed = crate::signed_time::fresh(self.stamps.as_ref()).await?;
+        let signed = crate::signed_time::fresh(self.time_witnesses.as_ref()).await?;
         if signed.lower >= decision_before {
             return Err(late());
         }
@@ -194,7 +194,7 @@ impl MultiDatabase {
         if !settled {
             return Err(late());
         }
-        let durable_by = SignedTime { upper: witnessed, ..crate::signed_time::fresh(self.stamps.as_ref()).await? };
+        let durable_by = SignedTime { upper: witnessed, ..crate::signed_time::fresh(self.time_witnesses.as_ref()).await? };
         Ok(TimedStoreReceipt {
             receipt: receipt_for(receipts, coordinates.position(terminal_at)?, &effect.key)?,
             admitted,

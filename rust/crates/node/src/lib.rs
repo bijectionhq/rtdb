@@ -73,5 +73,5 @@ pub use control::{ControlExecutionOptions, ControlFrontend, ControlResult, contr
 pub const WORKER_STACK_BYTES: usize = 16 << 20;
 
 mod signed_time;
-pub use signed_time::{CertifiedDecisionClock, FixedStamps, SignedTime, StampSource};
+pub use signed_time::{CertifiedDecisionClock, FixedWitnesses, SignedTime, WitnessSource};
 pub use rtdb_tx::{DecisionClock, DecisionObservation};

@@ -506,8 +506,8 @@ process writes.
   `test-util`), and the node's `multi_serving/read_fence.rs` moved into `multi_serving.rs`.
 - In this phase's writer-seam pass: `NodeSettings.keepers` and the node's keepers journal connection and renewal hook
   (`Keepers::connect` in `rtdb-multi node`). A writer appends through the head register's `Log`; `--journal` and the
-  cell limit flags are still accepted, unread, until the r4 `Log` adapter takes them. `KeeperStamps`/`NoStamps` left
-  `multi` with storage's `d290ce43b8` (a storage domain decides timed writes on its own clock); the `StampSource`
+  cell limit flags are still accepted, unread, until the r4 `Log` adapter takes them. `KeeperWitnesses`/`NoWitnesses` left
+  `multi` with storage's `d290ce43b8` (a storage domain decides timed writes on its own clock); the `WitnessSource`
   trait stays for flight-sql.
 
 **Closed by Logkeeper phase 2** (Logkeeper `b14c9c1d` deleted the rev-3 kernel, claims, tenures, steward, custody,
@@ -522,7 +522,7 @@ and the Flight DST effect queue is RTDB's (`rtdb_journal_logkeeper::testing::dst
 operator's `LossEvidence`; the memory mirror lets anyone fence a fenced segment, so a takeover passes; segment timers
 fence again (their markers carry the members); `DomainStorage::{residence(inc, signer), newest_root, lost_successor}`,
 `MultiDatabase::{lost_parent, unflushed_bytes, needs_reseal, fence_for_move}` and `Won::{reseal, failover}` are
-wired; `domain_storage` takes no `StampSource`.
+wired; `domain_storage` takes no `WitnessSource`.
 
 **Closed: TODO(r4-api).**
 - The free tier's 1-day history window cap: the tier is on the route (see "The tier (O7), on the route"), and

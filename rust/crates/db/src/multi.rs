@@ -229,7 +229,7 @@ pub struct MultiOptions {
     pub buffer_budget: Arc<rtdb_storage::cache::CacheBudget>,
     /// Replaces the keeper-witnessed interval timed and funded writes are decided on, for a simulation that drives
     /// time itself.
-    pub stamps: Option<Arc<dyn crate::StampSource>>,
+    pub time_witnesses: Option<Arc<dyn crate::WitnessSource>>,
     /// The domain's key service narrowed to this database, which holds its token keys.
     pub token_key_service: DatabaseKeys,
     /// This database's custody group keys, in the key home under its fork family's lineage.
@@ -375,11 +375,11 @@ pub struct MultiDatabase {
     token_keys: Arc<StoredTokenKeys>,
     tokens: TokenAuthority,
     /// One per residence, so each observation covers the ones before it.
-    decision_clock: Arc<rtdb_tx::StampDecisionClock>,
+    decision_clock: Arc<rtdb_tx::WitnessDecisionClock>,
     /// The interval the keepers witnessed at this residence's newest append, which its seat takes.
     witnessed: Arc<crate::WitnessedTime>,
     /// What timed and funded writes are decided on: `witnessed`, unless the options replace it.
-    stamps: Arc<dyn crate::StampSource>,
+    time_witnesses: Arc<dyn crate::WitnessSource>,
     row_custody: bool,
     catalogs: Catalogs,
     flush_cut: FlushCut,
@@ -436,8 +436,8 @@ impl MultiDatabase {
         let flush_cut = FlushCut::new(&options.limits, options.flush_max_age, Arc::clone(&options.memory));
         let unpublished = UnpublishedBudget::new(options.limits)?;
         let witnessed = Arc::new(crate::WitnessedTime::default());
-        let stamps = options.stamps.clone().unwrap_or_else(|| Arc::clone(&witnessed) as Arc<dyn crate::StampSource>);
-        let decision_clock = Arc::new(rtdb_tx::StampDecisionClock::new(Arc::clone(&stamps), *options.database.as_bytes()));
+        let time_witnesses = options.time_witnesses.clone().unwrap_or_else(|| Arc::clone(&witnessed) as Arc<dyn crate::WitnessSource>);
+        let decision_clock = Arc::new(rtdb_tx::WitnessDecisionClock::new(Arc::clone(&time_witnesses), *options.database.as_bytes()));
         Ok(Self {
             stream,
             options,
@@ -451,7 +451,7 @@ impl MultiDatabase {
             tokens,
             decision_clock,
             witnessed,
-            stamps,
+            time_witnesses,
             row_custody: false,
             catalogs,
             flush_cut,

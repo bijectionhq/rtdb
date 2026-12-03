@@ -28,7 +28,7 @@ use rtdb_journal_logkeeper::{
 use rtdb_maintenance::CollectionObserver;
 use rtdb_node::{
     ApplicationPlacement, Clock, Membership, MultiServing, NativeResources, Node, NodeOptions,
-    NodeServices, SignedTime, StampSource, TestCell,
+    NodeServices, SignedTime, WitnessSource, TestCell,
 };
 use rtdb_plan::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_storage::{Error as StorageError, ExpectedObject, MemoryStore, ObjectKey, ObjectStore, StoredObject};
@@ -54,7 +54,7 @@ use crate::{DeploymentAdminAuthority, FlightConfig, ServerDriver, ServerHandle};
 
 const DATABASE: &str = "xtdb";
 const UTC_ORIGIN_MICROS: i64 = 1_620_198_000_000_000;
-const STAMP_DRIFT_MICROS: i64 = 1;
+const WITNESS_DRIFT_MICROS: i64 = 1;
 const MEMORY: usize = 64 << 20;
 
 /// The bytes chosen at one journal position.
@@ -101,9 +101,9 @@ impl Fixture {
             io: io.clone(),
             store: MemoryStore::default(),
         });
-        let stamps = Arc::new(VirtualStamps {
+        let time_witnesses = Arc::new(VirtualWitnesses {
             clock: clock.clone(),
-            drift_micros: STAMP_DRIFT_MICROS,
+            drift_micros: WITNESS_DRIFT_MICROS,
         });
         let cell = TestCell::over(
             objects,
@@ -111,7 +111,7 @@ impl Fixture {
                 let clock = clock.clone();
                 move || clock.now()
             }),
-            stamps,
+            time_witnesses,
         );
         let database = Uuid::from_u128((0x5254_4442_4453_5401 << 64) | u128::from(seed));
         cell.create(database).await;
@@ -384,14 +384,14 @@ impl Clock for VirtualClock {
 }
 
 /// Signed time that follows the virtual clock: every challenge is answered with `[now - drift, now + drift]`.
-struct VirtualStamps {
+struct VirtualWitnesses {
     clock: Arc<VirtualClock>,
     drift_micros: i64,
 }
 
 #[async_trait]
-impl StampSource for VirtualStamps {
-    async fn stamp(&self, challenge: [u8; 32]) -> rtdb_types::Result<SignedTime> {
+impl WitnessSource for VirtualWitnesses {
+    async fn time_witness(&self, challenge: [u8; 32]) -> rtdb_types::Result<SignedTime> {
         let now = self.clock.now().0;
         Ok(SignedTime {
             challenge,

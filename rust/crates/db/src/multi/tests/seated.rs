@@ -734,7 +734,7 @@ async fn a_failover_from_a_flush_root_skips_the_publications_the_root_already_fo
 }
 
 async fn witnessed_lower(database: &MultiDatabase) -> rtdb_types::Timestamp {
-    crate::StampSource::stamp(database.witnessed.as_ref(), [0; 32]).await.unwrap().lower
+    crate::WitnessSource::time_witness(database.witnessed.as_ref(), [0; 32]).await.unwrap().lower
 }
 
 #[tokio::test]

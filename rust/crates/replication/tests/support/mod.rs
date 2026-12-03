@@ -26,7 +26,7 @@ use rtdb_storage::{
     log::{AppendBuffer, AppendMode, AppendReceipt, GuardedAppend, IntakeLog, Log, LogOffset, LogRange, LogRecord, LogTail, MemoryLog, SharedLog},
 };
 use rtdb_trie::TrieConfig;
-use rtdb_tx::{ChallengeStamps, DecisionClock, InteractiveTransaction, ResolveContext, SourceTransaction, StampDecisionClock, SubmitOptions, TransactionAuthorization, TxOp};
+use rtdb_tx::{ChallengeWitnesses, DecisionClock, InteractiveTransaction, ResolveContext, SourceTransaction, WitnessDecisionClock, SubmitOptions, TransactionAuthorization, TxOp};
 use rtdb_types::{Iid, MemoryBudget, ReplicaPosition, Result, SourcePosition, StorageEpoch, StructFields, TableRef, Timestamp, TransactionKey, Value, kernel::Pos};
 use tokio_util::sync::CancellationToken;
 
@@ -119,9 +119,9 @@ impl Harness {
         self
     }
 
-    /// Takes funded decisions, against a decision clock over `stamps` for this incarnation.
-    pub fn funded(mut self, stamps: Arc<dyn ChallengeStamps>) -> Self {
-        self.decision_clock = Some(Arc::new(StampDecisionClock::new(stamps, INCARNATION)));
+    /// Takes funded decisions, against a decision clock over `witnesses` for this incarnation.
+    pub fn funded(mut self, time_witnesses: Arc<dyn ChallengeWitnesses>) -> Self {
+        self.decision_clock = Some(Arc::new(WitnessDecisionClock::new(time_witnesses, INCARNATION)));
         self.replica_log = Arc::new(TimedOriginals(Arc::clone(&self.replica)));
         self
     }

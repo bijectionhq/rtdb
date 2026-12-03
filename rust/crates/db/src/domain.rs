@@ -98,7 +98,7 @@ pub struct DomainStorage {
     obligation_sink: Option<Arc<dyn crate::ObligationSink>>,
     format_gate: Option<Arc<dyn crate::FormatGate>>,
     /// Replaces each database's keeper-witnessed interval as the time timed and funded writes are decided on.
-    stamps: Option<Arc<dyn crate::StampSource>>,
+    time_witnesses: Option<Arc<dyn crate::WitnessSource>>,
     /// Fork parents' roots, remembered as forks are cut and fork children open, for Logkeeper's `RootFetch`.
     parent_roots: Arc<crate::multi::parent_roots::ParentRoots>,
 }
@@ -126,14 +126,14 @@ impl DomainStorage {
         let buffers = Arc::new(BufferPool::new(Arc::clone(&store), options.buffer_bytes));
         Ok(Self {
             domain, store, keys, options, families, units, buffers, obligation_sink: None, format_gate: None,
-            stamps: None, parent_roots: Arc::new(crate::multi::parent_roots::ParentRoots::cached()),
+            time_witnesses: None, parent_roots: Arc::new(crate::multi::parent_roots::ParentRoots::cached()),
         })
     }
 
-    /// Decides timed and funded writes on `stamps` in place of each database's keeper-witnessed interval: for a
+    /// Decides timed and funded writes on `witnesses` in place of each database's keeper-witnessed interval: for a
     /// simulation that drives time itself.
-    pub fn with_stamps(self, stamps: Arc<dyn crate::StampSource>) -> Self {
-        Self { stamps: Some(stamps), ..self }
+    pub fn with_witnesses(self, time_witnesses: Arc<dyn crate::WitnessSource>) -> Self {
+        Self { time_witnesses: Some(time_witnesses), ..self }
     }
 
 
@@ -203,7 +203,7 @@ impl DomainStorage {
             cache_bytes: self.options.cache_bytes,
             memory: Arc::clone(&self.options.memory),
             buffer_budget: Arc::clone(self.buffers.budget()),
-            stamps: self.stamps.clone(),
+            time_witnesses: self.time_witnesses.clone(),
             units: self.units.clone().confined_to(rtdb_types::kernel::LineageId(founder.into_bytes())),
             domain: self.domain.as_str().to_owned(),
             obligation_sink: self.obligation_sink.clone(),

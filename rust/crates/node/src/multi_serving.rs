@@ -2202,7 +2202,7 @@ mod tests {
     async fn a_scan_whose_file_is_deleted_mid_read_restarts_on_the_newer_root_and_returns_the_exact_answer() {
         let raw: Arc<dyn rtdb_store::ObjectStore> = Arc::new(rtdb_store::MemoryStore::default());
         let cell = TestCell::over(Arc::clone(&raw), Arc::new(|| Timestamp(10)),
-            Arc::new(crate::FixedStamps { lower: Timestamp(0), upper: Timestamp(1) }));
+            Arc::new(crate::FixedWitnesses { lower: Timestamp(0), upper: Timestamp(1) }));
         let id = Uuid::from_u128(1);
         cell.create(id).await;
         let cancellation = CancellationToken::new();

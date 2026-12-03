@@ -3,7 +3,7 @@ use rtdb_types::{Anomaly, Result, Timestamp};
 
 /// The time interval a timed or funded write is decided on; the decision clock and timed admission share the one
 /// implementation.
-pub use rtdb_tx::{ChallengeStamps as StampSource, StampedInterval as SignedTime};
+pub use rtdb_tx::{ChallengeWitnesses as WitnessSource, WitnessedInterval as SignedTime};
 
 /// The interval the keepers witnessed at one database's newest append: the least and greatest of its acking quorum's
 /// clocks. It decides every timed and funded write of the database, at no round trip beyond the appends themselves.
@@ -87,25 +87,25 @@ impl WitnessedTime {
 /// A witnessed interval answers any challenge: the witness is taken before the append that produced it returns, so it
 /// is never older than the newest append that returned before the caller asked.
 #[async_trait::async_trait]
-impl StampSource for WitnessedTime {
-    async fn stamp(&self, challenge: [u8; 32]) -> Result<SignedTime> {
+impl WitnessSource for WitnessedTime {
+    async fn time_witness(&self, challenge: [u8; 32]) -> Result<SignedTime> {
         let witness = self.latest().ok_or_else(|| Anomaly::new(rtdb_types::AnomalyCategory::Unavailable,
             "rtdb.clock/unwitnessed", "No keeper-witnessed interval is available to decide a timed or funded write"))?;
         Ok(SignedTime { challenge, lower: Timestamp(witness.lo), upper: Timestamp(witness.hi) })
     }
 }
 
-/// A stamp over a freshly drawn challenge, so its interval was signed after this call began: a stamp answering an
-/// older challenge could put the upper bound of a post-acknowledgement stamp before the acknowledgement.
-pub(crate) async fn fresh(stamps: &dyn StampSource) -> Result<SignedTime> {
+/// A witness over a freshly drawn challenge, so its interval was signed after this call began: a witness answering an
+/// older challenge could put the upper bound of a post-acknowledgement witness before the acknowledgement.
+pub(crate) async fn fresh(time_witnesses: &dyn WitnessSource) -> Result<SignedTime> {
     let mut challenge = [0; 32];
     ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut challenge)
-        .map_err(|_| Anomaly::fault("rtdb.clock/challenge", "Could not draw a stamp challenge"))?;
-    let stamp = stamps.stamp(challenge).await?;
-    if stamp.challenge != challenge || stamp.lower > stamp.upper {
-        return Err(Anomaly::fault("rtdb.clock/unanswered-challenge", "The stamp does not answer the drawn challenge"));
+        .map_err(|_| Anomaly::fault("rtdb.clock/challenge", "Could not draw a witness challenge"))?;
+    let time_witness = time_witnesses.time_witness(challenge).await?;
+    if time_witness.challenge != challenge || time_witness.lower > time_witness.upper {
+        return Err(Anomaly::fault("rtdb.clock/unanswered-challenge", "The witness does not answer the drawn challenge"));
     }
-    Ok(stamp)
+    Ok(time_witness)
 }
 
 #[cfg(test)]

@@ -103,7 +103,7 @@ pub trait DecisionClock: Send + Sync {
 
     fn funded_certificate(&self, _predecessor: Basis, _receiver: DecisionObservation) -> Option<[u8; 32]> { None }
 
-    /// The upper bound of a signed stamp over a fresh challenge, drawn once a funded original is durable: its terminal
+    /// The upper bound of a signed witness over a fresh challenge, drawn once a funded original is durable: its terminal
     /// settles only if this precedes the journal cutoff.
     async fn durable_by(&self) -> Result<Timestamp> { Err(crate::transact::funding_unsupported()) }
 
@@ -121,42 +121,42 @@ pub struct FundedCutoff {
     pub journal: TimedJournalCutoff,
 }
 
-/// A time interval the keepers signed over `challenge`: the true time of the stamp lies within `[lower, upper]`.
+/// A time interval the keepers signed over `challenge`: the true time of the witness lies within `[lower, upper]`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct StampedInterval {
+pub struct WitnessedInterval {
     pub challenge: [u8; 32],
     pub lower: Timestamp,
     pub upper: Timestamp,
 }
 
-/// The keepers' signed time, each stamp over the challenge its caller names.
+/// The keepers' signed time, each witness over the challenge its caller names.
 #[async_trait::async_trait]
-pub trait ChallengeStamps: Send + Sync {
-    async fn stamp(&self, challenge: [u8; 32]) -> Result<StampedInterval>;
+pub trait ChallengeWitnesses: Send + Sync {
+    async fn time_witness(&self, challenge: [u8; 32]) -> Result<WitnessedInterval>;
 }
 
-/// The decision clock of one database incarnation, backed by keeper-signed stamps.
-/// An observation is the lower bound of a stamp over a fresh challenge; a funded decision's certificate is the challenge
-/// that binds it to its predecessor and receiver observation, and an offer is admitted only while a stamp over that
+/// The decision clock of one database incarnation, backed by keeper-signed witnesses.
+/// An observation is the lower bound of a witness over a fresh challenge; a funded decision's certificate is the challenge
+/// that binds it to its predecessor and receiver observation, and an offer is admitted only while a witness over that
 /// challenge signs an upper bound before the decision closes.
-pub struct StampDecisionClock {
-    stamps: std::sync::Arc<dyn ChallengeStamps>,
+pub struct WitnessDecisionClock {
+    time_witnesses: std::sync::Arc<dyn ChallengeWitnesses>,
     domain: [u8; 16],
     requests: std::sync::atomic::AtomicU64,
     last: std::sync::Mutex<(u64, Timestamp)>,
 }
 
-impl StampDecisionClock {
-    pub fn new(stamps: std::sync::Arc<dyn ChallengeStamps>, domain: [u8; 16]) -> Self {
-        Self { stamps, domain, requests: std::sync::atomic::AtomicU64::new(0), last: std::sync::Mutex::new((0, Timestamp::MIN)) }
+impl WitnessDecisionClock {
+    pub fn new(time_witnesses: std::sync::Arc<dyn ChallengeWitnesses>, domain: [u8; 16]) -> Self {
+        Self { time_witnesses, domain, requests: std::sync::atomic::AtomicU64::new(0), last: std::sync::Mutex::new((0, Timestamp::MIN)) }
     }
 
-    async fn signed(&self, challenge: [u8; 32]) -> Result<StampedInterval> {
-        let stamp = self.stamps.stamp(challenge).await?;
-        if stamp.challenge != challenge || stamp.lower > stamp.upper {
-            return Err(Anomaly::fault("rtdb.clock/unanswered-challenge", "The keepers' stamp does not answer the drawn challenge"));
+    async fn signed(&self, challenge: [u8; 32]) -> Result<WitnessedInterval> {
+        let time_witness = self.time_witnesses.time_witness(challenge).await?;
+        if time_witness.challenge != challenge || time_witness.lower > time_witness.upper {
+            return Err(Anomaly::fault("rtdb.clock/unanswered-challenge", "The keepers' witness does not answer the drawn challenge"));
         }
-        Ok(stamp)
+        Ok(time_witness)
     }
 
     fn challenge(&self, parts: &[&[u8]]) -> [u8; 32] {
@@ -170,16 +170,16 @@ impl StampDecisionClock {
 }
 
 #[async_trait::async_trait]
-impl DecisionClock for StampDecisionClock {
+impl DecisionClock for WitnessDecisionClock {
     async fn observe(&self) -> Result<DecisionObservation> {
-        // A stale stamp only lowers the observed instant, which closes the decision window sooner, so the challenge
+        // A stale witness only lowers the observed instant, which closes the decision window sooner, so the challenge
         // needs to be distinct rather than unpredictable.
         let nonce = self.requests.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let stamp = self.signed(self.challenge(&[b"observe", &nonce.to_be_bytes()])).await?;
+        let time_witness = self.signed(self.challenge(&[b"observe", &nonce.to_be_bytes()])).await?;
         // Sequence and instant advance together, so a later observation covers every earlier one.
         let mut last = self.last.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         last.0 = last.0.checked_add(1).ok_or_else(invalid_observation)?;
-        last.1 = last.1.max(stamp.lower);
+        last.1 = last.1.max(time_witness.lower);
         Ok(DecisionObservation { domain: self.domain, epoch: 1, sequence: last.0, instant: last.1 })
     }
 
@@ -228,24 +228,24 @@ mod tests {
     struct Fixed(i64, i64);
 
     #[async_trait::async_trait]
-    impl ChallengeStamps for Fixed {
-        async fn stamp(&self, challenge: [u8; 32]) -> Result<StampedInterval> {
-            Ok(StampedInterval { challenge, lower: Timestamp(self.0), upper: Timestamp(self.1) })
+    impl ChallengeWitnesses for Fixed {
+        async fn time_witness(&self, challenge: [u8; 32]) -> Result<WitnessedInterval> {
+            Ok(WitnessedInterval { challenge, lower: Timestamp(self.0), upper: Timestamp(self.1) })
         }
     }
 
     struct Foreign;
 
     #[async_trait::async_trait]
-    impl ChallengeStamps for Foreign {
-        async fn stamp(&self, _challenge: [u8; 32]) -> Result<StampedInterval> {
-            Ok(StampedInterval { challenge: [1; 32], lower: Timestamp(0), upper: Timestamp(1) })
+    impl ChallengeWitnesses for Foreign {
+        async fn time_witness(&self, _challenge: [u8; 32]) -> Result<WitnessedInterval> {
+            Ok(WitnessedInterval { challenge: [1; 32], lower: Timestamp(0), upper: Timestamp(1) })
         }
     }
 
     #[tokio::test]
-    async fn a_stamp_clock_admits_an_offer_only_while_signed_time_precedes_the_decision() {
-        let clock = StampDecisionClock::new(std::sync::Arc::new(Fixed(90, 99)), [5; 16]);
+    async fn a_witness_clock_admits_an_offer_only_while_signed_time_precedes_the_decision() {
+        let clock = WitnessDecisionClock::new(std::sync::Arc::new(Fixed(90, 99)), [5; 16]);
         let first = clock.observe().await.unwrap();
         let second = clock.observe().await.unwrap();
         assert!(second.covers(first) && second.sequence > first.sequence && first.instant == Timestamp(90));
@@ -256,14 +256,14 @@ mod tests {
             "the journal cutoff carries the challenge that binds the decision");
         assert_ne!(clock.funded_certificate(Basis::new([5; 16], 8), first), clock.funded_certificate(predecessor, first));
         assert_eq!(clock.authorize_offer(predecessor, first, Timestamp(99)).await.unwrap_err().code, "rtdb.clock/decision-late");
-        let foreign = StampDecisionClock::new(std::sync::Arc::new(Foreign), [5; 16]);
+        let foreign = WitnessDecisionClock::new(std::sync::Arc::new(Foreign), [5; 16]);
         assert_eq!(foreign.observe().await.unwrap_err().code, "rtdb.clock/unanswered-challenge");
     }
 
     #[tokio::test]
-    async fn a_durability_stamp_is_the_upper_bound_of_a_stamp_answering_its_own_challenge() {
-        assert_eq!(StampDecisionClock::new(std::sync::Arc::new(Fixed(90, 99)), [5; 16]).durable_by().await.unwrap(), Timestamp(99));
-        let foreign = StampDecisionClock::new(std::sync::Arc::new(Foreign), [5; 16]);
+    async fn a_durability_witness_is_the_upper_bound_of_a_witness_answering_its_own_challenge() {
+        assert_eq!(WitnessDecisionClock::new(std::sync::Arc::new(Fixed(90, 99)), [5; 16]).durable_by().await.unwrap(), Timestamp(99));
+        let foreign = WitnessDecisionClock::new(std::sync::Arc::new(Foreign), [5; 16]);
         assert_eq!(foreign.durable_by().await.unwrap_err().code, "rtdb.clock/unanswered-challenge");
     }
 

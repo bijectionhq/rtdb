@@ -12,17 +12,17 @@ use crate::{DomainOptions, DomainStorage, ForkCut};
 
 /// Signs the intervals `(lower, upper)` the test queued, in order, repeating the last, over the challenge it is asked.
 #[derive(Default)]
-struct Stamps(std::sync::Mutex<std::collections::VecDeque<(Timestamp, Timestamp)>>);
+struct Witnesses(std::sync::Mutex<std::collections::VecDeque<(Timestamp, Timestamp)>>);
 
-impl Stamps {
+impl Witnesses {
     fn sign(&self, intervals: &[(i64, i64)]) {
         *self.0.lock().unwrap() = intervals.iter().map(|&(lower, upper)| (Timestamp(lower), Timestamp(upper))).collect();
     }
 }
 
 #[async_trait::async_trait]
-impl crate::StampSource for Stamps {
-    async fn stamp(&self, challenge: [u8; 32]) -> Result<crate::SignedTime> {
+impl crate::WitnessSource for Witnesses {
+    async fn time_witness(&self, challenge: [u8; 32]) -> Result<crate::SignedTime> {
         let mut queued = self.0.lock().unwrap();
         let (lower, upper) = if queued.len() > 1 { queued.pop_front() } else { queued.front().copied() }
             .ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.clock/unavailable", "No signed time"))?;
@@ -51,7 +51,7 @@ impl crate::JournalKeys for AskedJournalKeys {
 
 /// One cell: a head register, a domain store and key service, and a clock the test moves.
 struct Cell {
-    stamps: Arc<Stamps>,
+    time_witnesses: Arc<Witnesses>,
     logs: crate::LogCell,
     store: Arc<MemoryStore>,
     time: Arc<AtomicI64>,
@@ -95,7 +95,7 @@ impl Cell {
         let store = Arc::new(MemoryStore::default());
         let time = Arc::new(AtomicI64::new(10));
         let clock = Arc::clone(&time);
-        let stamps = Arc::new(Stamps::default());
+        let time_witnesses = Arc::new(Witnesses::default());
         let memory = rtdb_types::MemoryBudget::new(64 << 20);
         let home = futures::executor::block_on(keyhome::KeyHome::open("memory",
             Arc::new(keyhome::MemoryKeyBucket::new("primary")), Arc::new(keyhome::MemoryKeyBucket::new("secondary"))))
@@ -128,12 +128,12 @@ impl Cell {
             adapter_receipt_retention: crate::DEFAULT_ADAPTER_RECEIPT_RETENTION,
         };
         let storage = DomainStorage::new(StorageDomain::new("test").unwrap(), store.clone(),
-            Arc::new(LocalKeyService::default()), Arc::clone(&keyrings), options).unwrap().with_stamps(stamps.clone());
+            Arc::new(LocalKeyService::default()), Arc::clone(&keyrings), options).unwrap().with_witnesses(time_witnesses.clone());
         let logs = crate::LogCell::new(storage.clone(), store.clone());
         logs.log().set_limits(Some(LIMITS));
         // The keepers witness the cell's time, so timed and funded writes are decided where the test puts the clock.
         logs.log().set_time(time.load(Ordering::SeqCst));
-        Self { stamps, logs, store, time, keyrings, storage, epochs, journal_keys }
+        Self { time_witnesses, logs, store, time, keyrings, storage, epochs, journal_keys }
     }
 
     /// Creates `inc` born `Cold` on the empty root.
@@ -2389,7 +2389,7 @@ async fn a_timed_store_decision_is_admitted_only_while_signed_time_precedes_it()
     cell.create(DATABASE).await;
     let writer = cell.writer(DATABASE, 1).await;
     let cutoff = rtdb_types::TimedJournalCutoff::new(Timestamp(120), [9; 32]).unwrap();
-    let signed = |lower, upper| cell.stamps.sign(&[(lower, upper)]);
+    let signed = |lower, upper| cell.time_witnesses.sign(&[(lower, upper)]);
 
     signed(95, 100);
     assert!(writer.admit_timed(Timestamp(100), cutoff).await.is_ok(), "only the decision's own witness can find it late");
@@ -3200,7 +3200,7 @@ async fn booked(cell: &Cell, writer: &mut MultiDatabase) -> rtdb_tx::transact::F
     use rtdb_tx::transact::FundingCommand;
     let predecessor = writer.transact(&put(1, 1, "predecessor")).await.unwrap().basis;
     cell.at(1_000_000);
-    cell.stamps.sign(&[(1_000_000, 1_000_010)]);
+    cell.time_witnesses.sign(&[(1_000_000, 1_000_010)]);
     cell.logs.log().set_time(1_000_010);
     let booking = writer.transact_funded_serial(&funded(2), None, [3; 32], FundingCommand::Book { predecessor, booking: [7; 16] }, None)
         .await.unwrap();
@@ -3218,7 +3218,7 @@ async fn a_funded_booking_settles_when_witnessed_time_places_it_within_the_cutof
     assert!(writer.supports_funded_transact() && writer.supports_funded_appointment());
     let consume = booked(&cell, &mut writer).await;
 
-    cell.stamps.sign(&[IN_OFFER]);
+    cell.time_witnesses.sign(&[IN_OFFER]);
     cell.logs.log().set_time(IN_OFFER.1);
     let head = writer.state().head;
     let receipt = writer.transact_funded_serial(&funded(2), None, [3; 32], consume, None).await.unwrap();
@@ -3235,7 +3235,7 @@ async fn a_funded_original_durable_too_late_is_refused_and_not_booked() {
     let consume = booked(&cell, &mut writer).await;
 
     // Observed and admitted in time; the keepers witness the original's own append at the cutoff.
-    cell.stamps.sign(&[IN_OFFER]);
+    cell.time_witnesses.sign(&[IN_OFFER]);
     cell.logs.log().set_time(OFFER_CUTOFF);
     let receipt = writer.transact_funded_serial(&funded(2), None, [3; 32], consume, None).await.unwrap();
     let rtdb_tx::transact::Outcome::Refused { error } = &receipt.outcome else { panic!("{receipt:?}") };
@@ -3252,7 +3252,7 @@ async fn a_funded_original_left_pending_by_a_crash_is_refused_by_the_next_term()
     let mut writer = cell.writer(DATABASE, 1).await;
     let consume = booked(&cell, &mut writer).await;
 
-    cell.stamps.sign(&[IN_OFFER]);
+    cell.time_witnesses.sign(&[IN_OFFER]);
     cell.logs.log().set_time(IN_OFFER.1);
     let ordered = writer.order_funded(&funded(2), None, [3; 32], consume, None).await.unwrap();
     assert!(matches!(ordered, super::funded::Ordered::Pending(_)), "a consumption waits for its terminal");

@@ -2,18 +2,18 @@ use async_trait::async_trait;
 use rtdb_tx::transact::funding_unsupported;
 use rtdb_types::{Anomaly, Result, TimedJournalCutoff, Timestamp};
 
-pub use rtdb_tx::{ChallengeStamps as StampSource, StampedInterval as SignedTime};
+pub use rtdb_tx::{ChallengeWitnesses as WitnessSource, WitnessedInterval as SignedTime};
 
-/// A stamp source that signs the same interval over whatever challenge it is given.
+/// A witness source that signs the same interval over whatever challenge it is given.
 #[derive(Clone, Copy, Debug)]
-pub struct FixedStamps {
+pub struct FixedWitnesses {
     pub lower: Timestamp,
     pub upper: Timestamp,
 }
 
 #[async_trait]
-impl StampSource for FixedStamps {
-    async fn stamp(&self, challenge: [u8; 32]) -> Result<SignedTime> {
+impl WitnessSource for FixedWitnesses {
+    async fn time_witness(&self, challenge: [u8; 32]) -> Result<SignedTime> {
         Ok(SignedTime { challenge, lower: self.lower, upper: self.upper })
     }
 }

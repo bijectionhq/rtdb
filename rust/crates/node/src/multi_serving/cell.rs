@@ -11,7 +11,7 @@ use rtdb_stream_journal::{JournalId, log::LogLimits};
 use rtdb_types::{MemoryBudget, Result, Timestamp};
 use uuid::Uuid;
 
-use crate::{FixedStamps, StampSource};
+use crate::{FixedWitnesses, WitnessSource};
 
 /// The cell's limits every head register names, without which funded writes, timed Store appends and key rotations
 /// refuse.
@@ -26,13 +26,13 @@ pub struct TestCell {
 impl TestCell {
     /// A cell whose keepers sign the interval `[0, 1]` over every challenge.
     pub fn new(clock: Arc<dyn Fn() -> Timestamp + Send + Sync>) -> Self {
-        let stamps = Arc::new(FixedStamps { lower: Timestamp(0), upper: Timestamp(1) });
-        Self::over(Arc::new(MemoryStore::default()), clock, stamps)
+        let time_witnesses = Arc::new(FixedWitnesses { lower: Timestamp(0), upper: Timestamp(1) });
+        Self::over(Arc::new(MemoryStore::default()), clock, time_witnesses)
     }
 
-    /// A cell whose domain objects live in `store` and whose signed time comes from `stamps`.
+    /// A cell whose domain objects live in `store` and whose signed time comes from `witnesses`.
     pub fn over(
-        store: Arc<dyn ObjectStore>, clock: Arc<dyn Fn() -> Timestamp + Send + Sync>, stamps: Arc<dyn StampSource>,
+        store: Arc<dyn ObjectStore>, clock: Arc<dyn Fn() -> Timestamp + Send + Sync>, time_witnesses: Arc<dyn WitnessSource>,
     ) -> Self {
         let memory = MemoryBudget::new(64 << 20);
         let options = DomainOptions {
@@ -57,7 +57,7 @@ impl TestCell {
         };
         let storage = DomainStorage::new(
             StorageDomain::new("test").unwrap(), Arc::clone(&store), Arc::new(LocalKeyService::default()), UnitKeyrings::in_memory(), options,
-        ).unwrap().with_stamps(stamps);
+        ).unwrap().with_witnesses(time_witnesses);
         let logs = LogCell::new(storage, store);
         logs.log().set_limits(Some(LIMITS));
         Self { memory, buffers: storage.buffers(), logs }
