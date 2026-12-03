@@ -47,7 +47,7 @@ impl CatalogMetrics for NodeMetrics {
             let status = database.status();
             let leader = if matches!(status.role, rtdb_replication::Role::Leading(_)) { 1.0 } else { 0.0 };
             for (name, value) in [("node.tx.latestCompletedTxId", completed), ("node.tx.latestSubmittedMsgId", submitted.map_or(f64::NAN, |position| position.0 as f64)),
-                ("node.tx.latestProcessedMsgId", processed as f64), ("node.tx.lag.MsgId", lag), ("xtdb.log.leader", leader), ("xtdb.block.last_upload_time", status.last_block_upload_epoch_seconds as f64),
+                ("node.tx.latestProcessedMsgId", processed as f64), ("node.tx.lag.MsgId", lag), ("xtdb.log.leader", leader), ("xtdb.block.last_upload_time", status.last_flush_epoch_seconds as f64),
                 ("rtdb.live.retained", database.live_batch_bytes() as f64)] {
                 let unit = match name {
                     "xtdb.block.last_upload_time" => Some(rtdb_plan::CatalogMetricUnit::Seconds),
@@ -57,11 +57,15 @@ impl CatalogMetrics for NodeMetrics {
                 rows.push(CatalogMetric::Gauge { name: name.into(), tags: BTreeMap::from([("db".into(), database.name().into())]), unit, value });
             }
             rows.push(CatalogMetric::Counter {
-                name: "rtdb.block.memory.cuts".into(),
+                name: "rtdb.flush.cuts".into(),
                 tags: BTreeMap::from([("db".into(), database.name().into())]),
-                count: status.memory_block_cuts as f64,
+                count: status.flush_cuts as f64,
             });
-            let available = rtdb_maintenance::available_jobs(&database.trie_catalog()).map_or(f64::NAN, |jobs| jobs.len() as f64);
+            let available = if database.trie_catalog().tables().next().is_none() {
+                0.0
+            } else {
+                database.compaction().and_then(|compaction| compaction.available_jobs()).map_or(f64::NAN, |jobs| jobs as f64)
+            };
             rows.push(CatalogMetric::Gauge { name: "compactor.jobs.available".into(), tags: BTreeMap::from([("db".into(), database.name().into())]), unit: None, value: available });
             rows.push(CatalogMetric::Gauge { name: "rtdb.index.restoring.files".into(), tags: BTreeMap::from([("db".into(), database.name().into())]), unit: None, value: restoring.remaining() as f64 });
             for (table, capped) in restoring.tables() {

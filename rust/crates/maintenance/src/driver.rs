@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
+use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};
 use async_trait::async_trait;
 use futures::{FutureExt, StreamExt, future::BoxFuture, stream::FuturesUnordered};
 use rtdb_format::{PublishRecord, keys::TrieKey, log::proto};
@@ -22,9 +22,15 @@ pub struct CompactionHandle {
     requests: mpsc::Sender<Completion>,
     capacity: Arc<Semaphore>,
     ignore_signal: bool,
+    available: Arc<AtomicUsize>,
 }
 
 impl CompactionHandle {
+    pub fn available_jobs(&self) -> Option<usize> {
+        let count = self.available.load(Ordering::Relaxed);
+        (count != usize::MAX).then_some(count)
+    }
+
     pub fn signal_block(&self) { if !self.ignore_signal { let _ = self.signals.try_send(()); } }
     pub async fn compact_all(&self) -> Result<()> {
         let permit = Arc::clone(&self.capacity).acquire_owned().await.map_err(|_| crate::closed())?;
@@ -44,6 +50,7 @@ pub struct CompactionDriver {
     automatic: bool,
     signals: mpsc::Receiver<()>,
     requests: mpsc::Receiver<Completion>,
+    available: Arc<AtomicUsize>,
 }
 
 pub(crate) struct Completion { pub(crate) reply: oneshot::Sender<Result<()>>, pub(crate) _permit: OwnedSemaphorePermit }
@@ -57,9 +64,10 @@ impl CompactionDriver {
         if parallelism == 0 || request_capacity == 0 { return Err(crate::invalid("Maintenance concurrency and request capacity must be positive")); }
         let (signals, signal_receiver) = mpsc::channel(1);
         let (requests, request_receiver) = mpsc::channel(request_capacity);
+        let available = Arc::new(AtomicUsize::new(usize::MAX));
         Ok((Self { catalogs, executor, publisher, observer: Arc::new(LoggingCompactionObserver), job_slots: None, parallelism, automatic: !ignore_signal,
-                signals: signal_receiver, requests: request_receiver },
-            CompactionHandle { signals, requests, capacity: Arc::new(Semaphore::new(request_capacity)), ignore_signal }))
+                signals: signal_receiver, requests: request_receiver, available: Arc::clone(&available) },
+            CompactionHandle { signals, requests, capacity: Arc::new(Semaphore::new(request_capacity)), ignore_signal, available }))
     }
 
     /// Replaces the default stderr observer before the driver starts; the driver retains it until all workers finish.
@@ -87,7 +95,13 @@ impl CompactionDriver {
             if cancellation.is_cancelled() { break Ok(()); }
             let jobs = if self.automatic || !pending.is_empty() {
                 let catalog = self.catalogs.catalog();
-                match available_jobs(&catalog).await { Ok(jobs) => jobs, Err(error) => break Err(error) }
+                match available_jobs(&catalog).await {
+                    Ok(jobs) => {
+                        self.available.store(jobs.len(), Ordering::Relaxed);
+                        jobs
+                    }
+                    Err(error) => break Err(error),
+                }
             } else { Vec::new() };
             for job in jobs {
                 if running.len() == self.parallelism { break; }
@@ -148,6 +162,7 @@ impl CompactionDriver {
                 else => break Ok(()),
             }
         };
+        self.available.store(usize::MAX, Ordering::Relaxed);
         self.requests.close();
         self.signals.close();
         workers.cancel();
