@@ -19,6 +19,10 @@ TEMPORAL_TERMS = re.compile(r"owned(?:write|tx|transaction|publication)|archiv|c
 INSTALL = "RTDB.Reclaim.Concurrency"
 MODULE_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*")
 TOKEN = re.compile(r"«[^»]+»|[\w][\w']*|\.|\S")
+STEP_MODULES = {
+    "RTDB.Erase.Exec", "RTDB.Reclaim.Exec", "RTDB.Recovery.Oracle",
+    "RTDB.Recovery.Trace", "RTDB.Repr.Exec", "RTDB.Trace.Temporal",
+}
 
 AUDIT = """
 open Lean in
@@ -52,6 +56,38 @@ run_cmd do
   if checked == 0 then throwError "audited zero RTDB declarations"
   if !errors.isEmpty then throwError "{String.intercalate "\\n" errors.toList}"
   logInfo m!"Audited {checked} RTDB declarations"
+"""
+
+STEP_AUDIT = """
+open Lean Elab Command in
+run_cmd liftTermElabM do
+  let env ← getEnv
+  let mut checked : Nat := 0
+  let mut errors : Array String := #[]
+  for (decl, constant) in env.constants.toList do
+    let .defnInfo info := constant | continue
+    let some index := env.getModuleIdxFor? decl | continue
+    let mod := env.header.moduleNames[index.toNat]!
+    unless modules.contains mod do continue
+    let name := privateToUserName decl
+    if name.isInternalDetail || env.isProjectionFn decl || isNoncomputable env decl ||
+        (← Meta.isInstance decl) then continue
+    let executable ← Meta.forallTelescope info.type fun _ result => do
+      return !result.isSort && !(← Meta.isProp result) &&
+        !#[`IO, `BaseIO, `EIO].any result.getAppFn.isConstOf
+    unless executable do continue
+    checked := checked + 1
+    let aliases := #[decl.appendAfter "_sound", decl.appendAfter "_fn_sound",
+                     name.appendAfter "_sound", name.appendAfter "_fn_sound"]
+    let sound := aliases.any fun theoremName =>
+      match env.find? theoremName with
+      | some (.thmInfo proof) => proof.type.getUsedConstantsAsSet.contains decl
+      | _ => false
+    unless sound do
+      errors := errors.push s!"{mod}: {name} has no _sound or _fn_sound theorem that states a law about it"
+  if checked == 0 then throwError "audited zero executable definitions"
+  if !errors.isEmpty then throwError "{String.intercalate "\\n" (errors.toList.mergeSort (· ≤ ·))}"
+  logInfo m!"Audited soundness theorem coverage for {checked} executable definitions"
 """
 
 
@@ -165,13 +201,18 @@ def run_lean(*args, extra_path=None, capture_output=False):
     )
 
 
-def audit_declarations(modules, *, extra_path=None, capture_output=False):
+def audit_declarations(modules, *, steps=False, extra_path=None, capture_output=False):
     if not modules:
         raise ValueError("no built RTDB modules to audit; run lake build first")
     with tempfile.TemporaryDirectory(prefix="rtdb-axioms-") as temp:
         program = Path(temp) / "Audit.lean"
         header = "import Lean\n" + "".join(f"import {module}\n" for module in modules)
-        program.write_text(header + AUDIT, encoding="utf-8")
+        if steps:
+            names = ", ".join(f"`{module}" for module in modules)
+            program.write_text(header + f"private def modules : Array Lean.Name := #[{names}]\n" + STEP_AUDIT,
+                               encoding="utf-8")
+        else:
+            program.write_text(header + AUDIT, encoding="utf-8")
         return run_lean(program, extra_path=extra_path, capture_output=capture_output)
 
 
@@ -195,6 +236,32 @@ class FenceTests(unittest.TestCase):
     def test_fold_rejects_micros(self):
         sources = {"RTDB.Core.Fold": "def sample (reading : Micros) := reading"}
         self.assertEqual(fence_errors(sources), ["RTDB.Core.Fold: forbidden clock type Micros"])
+
+    def test_step_audit_requires_a_theorem_about_each_executable_definition(self):
+        with tempfile.TemporaryDirectory(prefix="rtdb-step-soundness-") as temp:
+            path = Path(temp) / "RTDB" / "StepSoundness.lean"
+            path.parent.mkdir()
+            path.write_text("""
+namespace StepSoundness
+def relation (a b : Nat) : Prop := b = a + 1
+def step (a : Nat) : Nat := a + 1
+theorem step_fn_sound (a : Nat) : relation a (step a) := rfl
+def launcher : IO Unit := pure ()
+private def missing (a : Nat) : Nat := a * 2
+def vacuous (a : Nat) : Nat := a
+theorem vacuous_sound : True := trivial
+end StepSoundness
+""", encoding="utf-8")
+            fixture = run_lean(f"--root={temp}", "-o", path.with_suffix(".olean"), path, capture_output=True)
+            self.assertEqual(fixture.returncode, 0, fixture.stdout + fixture.stderr)
+            result = audit_declarations(["RTDB.StepSoundness"], steps=True, extra_path=temp, capture_output=True)
+            diagnostic = result.stdout + result.stderr
+            self.assertNotEqual(result.returncode, 0, diagnostic)
+            self.assertIn("StepSoundness.missing has no _sound or _fn_sound theorem", diagnostic)
+            self.assertIn("StepSoundness.vacuous has no _sound or _fn_sound theorem", diagnostic)
+            self.assertNotIn("StepSoundness.step has no", diagnostic)
+            self.assertNotIn("StepSoundness.relation has no", diagnostic)
+            self.assertNotIn("StepSoundness.launcher has no", diagnostic)
 
     def test_clock_types_ignore_docs_but_check_quoted_code_identifiers(self):
         sources = {
@@ -243,6 +310,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--selftest", action="store_true")
     parser.add_argument("--module", action="append", default=[], help="require a built module (repeatable)")
+    parser.add_argument("--check-steps", nargs="*", metavar="MODULE",
+                        help="require soundness theorems for the C.2 executable modules or a selected subset")
     args = parser.parse_args()
     if args.selftest:
         return not unittest.TextTestRunner().run(unittest.defaultTestLoader.loadTestsFromTestCase(FenceTests)).wasSuccessful()
@@ -261,6 +330,11 @@ def main():
             modules.append(module)
     if missing := sorted(set(args.module) - set(modules)):
         parser.error(f"required modules missing oleans: {', '.join(missing)}")
+    if args.check_steps is not None:
+        selected = args.check_steps or sorted(STEP_MODULES | {module for module in sources if within(module, TEMPORAL)})
+        if missing := sorted(set(selected) - set(modules)):
+            parser.error(f"executable modules missing oleans: {', '.join(missing)}")
+        return audit_declarations(selected, steps=True).returncode
     if skipped := sorted(set(sources) - set(modules)):
         print(f"Source fences only for unbuilt modules: {', '.join(skipped)}", flush=True)
     try:
