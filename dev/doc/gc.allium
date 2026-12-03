@@ -691,6 +691,10 @@ contract LedgerBackedObjectCollection {
 
     @invariant RetentionByReachability
         -- Recovery, replay and read roots keep every allocation in their authenticated closure.
+        -- For an applied prefix containing a hold or release, the writer submits both the new head and the ordered root changes.
+        -- The writer supplies the edges from that same applied prefix under its publication lock.
+        -- The ledger commits that head and those changes in the same authenticated revision.
+        -- An archive uses its ordered hold after that revision is acknowledged.
         -- An exact session root protects its cut and its allocation closure.
         -- An unknown edge keeps its affected scope ineligible for a grant.
 

@@ -79,6 +79,26 @@ pub struct RecoveryCheckpoint<'a> {
     pub cover: &'a (dyn RecoveryEdges + Sync),
 }
 
+/// Hold changes decoded from one confirmed history prefix.
+/// The caller supplies every hold change in record order under the publication lock.
+pub struct AppliedHoldChanges<'a> {
+    pub after: Position,
+    pub through: Position,
+    pub changes: &'a [AppliedHoldChange],
+}
+
+/// The reachability effect of an ordered hold record.
+pub enum AppliedHoldChange {
+    Retain {
+        id: u128,
+        root: RootId,
+        target: Target,
+    },
+    Release {
+        id: u128,
+    },
+}
+
 /// Evidence that the writer epoch was installed in this database's ledger.
 #[derive(Debug, Eq, PartialEq)]
 pub struct InstalledEpoch {
@@ -424,6 +444,8 @@ impl ReclamationSnapshot {
 
     /// Records a newer applied head under the writer's publication lock.
     /// The caller folds the durable roots from the confirmed history before recording its head.
+    /// The prefix contains no ordered hold changes. Apply a prefix with a hold or release
+    /// through [Self::advance_head_with_holds].
     pub async fn advance_head(
         self,
         epoch: Epoch,
@@ -432,6 +454,45 @@ impl ReclamationSnapshot {
     ) -> Result<CasOutcome> {
         let installed = self.state.require_installed(epoch).map_err(refused)?;
         let state = rtdb_reclaim::advance_head(installed, edges, head).map_err(refused)?;
+        self.cas(state, "advance_head", &[]).await
+    }
+
+    /// Advances the applied head and projects the ordered hold changes in the same revision.
+    /// The writer holds its publication lock and supplies edges from the same applied history
+    /// through `applied.through`.
+    /// The acknowledged revision protects the archive hold's reachable allocations and log suffix.
+    pub async fn advance_head_with_holds(
+        self,
+        epoch: Epoch,
+        edges: &(dyn Edges + Sync),
+        applied: AppliedHoldChanges<'_>,
+    ) -> Result<CasOutcome> {
+        let installed = self.state.require_installed(epoch).map_err(refused)?;
+        if self.state.head() != applied.after {
+            return Ok(CasOutcome::Conflict);
+        }
+        if applied.after >= applied.through {
+            return Err(invalid(
+                "The hold changes need a new applied history prefix",
+            ));
+        }
+        let mut state =
+            rtdb_reclaim::advance_head(installed, edges, applied.through).map_err(refused)?;
+        for change in applied.changes {
+            state = match change {
+                AppliedHoldChange::Retain { id, root, target } => rtdb_reclaim::retain(
+                    state.require_installed(epoch).map_err(refused)?,
+                    edges,
+                    Owner::Hold(*id),
+                    *root,
+                    target.clone(),
+                ),
+                AppliedHoldChange::Release { id } => {
+                    rtdb_reclaim::end(&state, Owner::Hold(*id), Reason::Released)
+                }
+            }
+            .map_err(refused)?;
+        }
         self.cas(state, "advance_head", &[]).await
     }
 
@@ -2014,6 +2075,113 @@ mod tests {
             ),
             [key(1)].into(),
         );
+    }
+
+    #[tokio::test]
+    async fn ledger_advances_the_applied_head_with_an_ordered_hold_and_release() {
+        let ledger = Arc::new(ReclamationLedger::new(
+            Ledger::memory(),
+            Incarnation([4; 32]),
+            Arc::new(Cipher::new(&[2; 32]).unwrap()),
+        ));
+        ledger.initialize(1, Bytes::new()).await.unwrap();
+        let writer = AllocationWriter::new(Arc::clone(&ledger), Arc::new(MemoryStore::default()));
+        let stored = writer
+            .put_at(0, &EmptyEdges, &[], Bytes::from_static(b"archive input"))
+            .await
+            .unwrap();
+        writer.release(&stored).await.unwrap();
+        let name = ObjectCoordinate::Default(stored.name).name();
+        let id = 19;
+        let create = [AppliedHoldChange::Retain {
+            id,
+            root: RootId(7),
+            target: Target {
+                names: [name.clone()].into(),
+                cuts: None,
+                from: Some(1),
+            },
+        }];
+        let release = [AppliedHoldChange::Release { id }];
+        let release_prefix = || AppliedHoldChanges {
+            after: 1,
+            through: 2,
+            changes: &release,
+        };
+        let initial = ledger.read().await.unwrap();
+        let revision = initial.revision();
+        assert_eq!(
+            ledger
+                .read()
+                .await
+                .unwrap()
+                .advance_head_with_holds(1, &EmptyEdges, release_prefix())
+                .await
+                .unwrap(),
+            CasOutcome::Conflict,
+        );
+        assert_eq!(
+            initial
+                .advance_head_with_holds(
+                    1,
+                    &EmptyEdges,
+                    AppliedHoldChanges {
+                        after: 0,
+                        through: 1,
+                        changes: &create
+                    },
+                )
+                .await
+                .unwrap(),
+            CasOutcome::Committed {
+                revision: revision + 1
+            },
+        );
+        let held = ledger.read().await.unwrap();
+        assert_eq!(held.state().head(), 1);
+        assert!(
+            held.state()
+                .roots()
+                .any(|(root, value)| { root == RootId(7) && value.owner == Owner::Hold(id) })
+        );
+        assert!(matches!(
+            held.grant(1, &EmptyEdges, std::slice::from_ref(&name))
+                .await
+                .unwrap(),
+            GrantOutcome::NoEligibleObjects,
+        ));
+        assert!(
+            ledger
+                .read()
+                .await
+                .unwrap()
+                .grant_replica_trim(1, &EmptyEdges, 1)
+                .await
+                .is_err()
+        );
+
+        let after = ledger.read().await.unwrap();
+        assert_eq!(
+            after
+                .advance_head_with_holds(1, &EmptyEdges, release_prefix())
+                .await
+                .unwrap(),
+            CasOutcome::Committed {
+                revision: revision + 2
+            },
+        );
+        let released = ledger.read().await.unwrap();
+        assert_eq!(released.state().head(), 2);
+        assert!(
+            !released
+                .state()
+                .roots()
+                .any(|(_, root)| root.owner == Owner::Hold(id))
+        );
+        assert!(matches!(
+            released.grant(1, &EmptyEdges, &[name]).await.unwrap(),
+            GrantOutcome::Committed { .. },
+        ));
     }
 
     #[tokio::test]
