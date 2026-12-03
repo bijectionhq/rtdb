@@ -12,12 +12,12 @@ use std::{collections::{BTreeMap, HashMap}, sync::{Arc, Weak}};
 use bytes::Bytes;
 use imbl::OrdMap;
 use parking_lot::Mutex;
-use rtdb_format::{catalog::TableEntry, keys::TableSlug, log::proto::publication};
+use rtdb_format::{PublishRecord, catalog::TableEntry, keys::TableSlug, log::proto::publication};
 use rtdb_storage::{ObjectKey, ObjectStore};
 use rtdb_trie::metadata::{ClassMask, FileMeta, select_point};
 use rtdb_types::{
     Anomaly, Iid, Result, TableRef,
-    kernel::{Digest, Incarnation, ObjectName, ObjectRef, Pos, Publication},
+    kernel::{Digest, Incarnation, ObjectName, ObjectRef, Pos},
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
@@ -187,9 +187,9 @@ impl BoundedCatalog {
 
     pub fn l0_count(&self, table: &TableRef) -> u32 { self.tables.get(table).map_or(0, |slot| slot.scalars.l0) }
 
-    pub fn decide(&self, at: Pos, p: &Publication) -> Decision {
-        match self.table_cat(&p.table) {
-            Ok(cat) => cat.decide(at, p),
+    pub fn decide(&self, at: Pos, record: &PublishRecord) -> Decision {
+        match self.table_cat(&record.publication().table) {
+            Ok(cat) => cat.decide(at, record),
             Err(refusal) => refusal.0,
         }
     }
@@ -544,6 +544,7 @@ fn corrupt(message: impl std::fmt::Display) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use rtdb_storage::MemoryStore;
+    use rtdb_types::kernel::Publication;
 
     use super::*;
 
@@ -584,8 +585,8 @@ mod tests {
         let installed = BoundedCatalog::install(root, &store, PageCache::new(1 << 20)).await.unwrap();
         assert_eq!(installed.top_digest(), first.top_digest(), "PR-1: the image round-trips");
         assert_eq!(installed.l0_count(&table()), 1);
-        assert_eq!(installed.decide(Pos(3), &Publication { table: table(), base: Pos(1), inputs: vec![], tail: Some((Pos(1), Pos(2))),
-            outputs: vec![output(101)], drop_markers_below: None, absorbs_erase: None }), Decision::NotResident(table()));
+        let CatalogEvent::Publish(next) = flush(1, 2, 101) else { unreachable!() };
+        assert_eq!(installed.decide(Pos(3), &next), Decision::NotResident(table()));
         assert!(installed.resident_tries(&table()).is_none(), "an installed table's leaves are read only on demand");
         let tries = installed.tries(&table()).await.unwrap();
         assert_eq!(tries.files().len(), 1);

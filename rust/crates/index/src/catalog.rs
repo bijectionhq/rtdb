@@ -11,7 +11,7 @@ pub mod publish;
 
 pub use pages::{BoundedCatalog, CatalogDelta, FoldImage, PageCache, TableTries, page_key};
 pub use pressure::{Admission, Limits, OverloadCause, UnannouncedBudget, admit_bytes};
-pub use publish::{CatalogEvent, CatalogRefusal, Decision, Leaf, Life, LiveFile, TableCat};
+pub use publish::{CatalogEvent, CatalogRefusal, Decision, DerivedPublisher, Leaf, Life, LiveFile, TableCat};
 
 pub fn absent_type(types: &StructFields<LogicalType>) -> LogicalType {
     LogicalType::absent_contribution(types.values().any(|ty| *ty != LogicalType::Nothing))

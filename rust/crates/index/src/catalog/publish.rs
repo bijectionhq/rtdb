@@ -93,11 +93,21 @@ pub enum CatalogEvent {
     Retire { table: TableRef },
 }
 
+/// Where a builder of derived files submits the publication recording them: the leader's writer in replication's default
+/// mode, the database's writer in Multi.
+/// Resolves once the catalog has folded the publication, with its decision; `AlreadyApplied` and `InputNotLive` are
+/// outcomes rather than errors, and on `InputNotLive` the builder retries on the file that superseded the trie.
+#[async_trait::async_trait]
+pub trait DerivedPublisher: Send + Sync {
+    async fn publish_derived(&self, record: PublishRecord) -> Result<Decision>;
+}
+
 impl TableCat {
     pub fn live(&self) -> impl Iterator<Item = &FileMeta> { self.live_files().map(LiveFile::meta) }
     pub fn live_files(&self) -> impl Iterator<Item = &LiveFile> { self.leaves.values().flat_map(|leaf| leaf.live.values()) }
     pub fn life(&self) -> impl Iterator<Item = (&ObjectName, &Life)> { self.leaves.values().flat_map(|leaf| leaf.life.iter()) }
-    pub fn live_file(&self, name: &ObjectName) -> Option<&FileMeta> { self.leaves.values().find_map(|leaf| leaf.live.get(name)).map(LiveFile::meta) }
+    pub fn live_file(&self, name: &ObjectName) -> Option<&FileMeta> { self.live_entry(name).map(LiveFile::meta) }
+    pub fn live_entry(&self, name: &ObjectName) -> Option<&LiveFile> { self.leaves.values().find_map(|leaf| leaf.live.get(name)) }
     pub fn life_of(&self, name: &ObjectName) -> Option<&Life> { self.leaves.values().find_map(|leaf| leaf.life.get(name)) }
     pub fn l0_count(&self) -> u32 {
         self.live().filter(|file| file.class == FileClass::L0).count().try_into().unwrap_or(u32::MAX)
@@ -109,7 +119,35 @@ impl TableCat {
     /// Files consumed by a publication but not yet `Removed`: the second term of CB-4's bound.
     pub fn retiring(&self) -> usize { self.life().filter(|(_, life)| life.removed.is_some()).count() }
 
-    pub fn decide(&self, at: Pos, p: &Publication) -> Decision {
+    /// The decision on `record` at `at`: a derived publication's by `decide_derived`, any other's by `decide_files`.
+    pub fn decide(&self, at: Pos, record: &PublishRecord) -> Decision {
+        if record.derivations().is_empty() { self.decide_files(at, record.publication()) } else { self.decide_derived(at, record) }
+    }
+
+    /// A derived publication applies iff every trie it extends is still live and none of its new derived files reuses a
+    /// name the catalog knows; it is already applied once every derived file is recorded on its trie.
+    fn decide_derived(&self, at: Pos, record: &PublishRecord) -> Decision {
+        if self.retired.is_some() { return Decision::TableRetired; }
+        let mut extended = Vec::with_capacity(record.derivations().len());
+        for derivation in record.derivations() {
+            match self.live_entry(&derivation.trie()) {
+                Some(live) => extended.push((derivation, live)),
+                None => return Decision::InputNotLive(derivation.trie()),
+            }
+        }
+        let recorded = |live: &LiveFile, name: ObjectName| live.descriptor.object_names().any(|held| held == name);
+        let fresh: Vec<ObjectName> = extended.iter()
+            .flat_map(|&(derivation, live)| derivation.artefacts().iter().map(|(name, _)| *name).filter(move |name| !recorded(live, *name)))
+            .collect();
+        if fresh.is_empty() { return Decision::AlreadyApplied; }
+        if at <= record.publication().base { return Decision::BaseNotBeforePublication; }
+        if let Some(&name) = fresh.iter().find(|&&name| self.life_of(&name).is_some() || self.live_files().any(|live| recorded(live, name))) {
+            return Decision::OutputNotFresh(name);
+        }
+        Decision::Applied
+    }
+
+    fn decide_files(&self, at: Pos, p: &Publication) -> Decision {
         if self.retired.is_some() { return Decision::TableRetired; }
         let output_names: Vec<_> = p.outputs.iter().map(|output| output.name).collect();
         if !output_names.is_empty() && output_names.iter().all(|name| self.life_of(name).is_some())
@@ -150,10 +188,11 @@ impl TableCat {
 
     pub fn publish(&self, at: Pos, record: &PublishRecord) -> std::result::Result<Self, CatalogRefusal> {
         let p = record.publication();
-        match self.decide(at, p) {
+        match self.decide(at, record) {
             Decision::Applied => {}
             other => return Err(CatalogRefusal(other)),
         }
+        if !record.derivations().is_empty() { return Ok(self.derive(record)); }
         let first = p.inputs.iter().filter_map(|input| self.life_of(input)).map(|life| life.first)
             .chain(p.tail.map(|(lo, _)| Pos(lo.0.saturating_add(1)))).min().unwrap_or(at);
         let mut next = self.clone();
@@ -170,6 +209,26 @@ impl TableCat {
         }
         if let Some((_, hi)) = p.tail { next.flushed = hi; }
         Ok(next)
+    }
+
+    /// Records each derivation's derived files on the trie it extends, in place of any the trie held for the same definition
+    /// version; the trie's data and metadata objects, and its lifetime, are unchanged.
+    fn derive(&self, record: &PublishRecord) -> Self {
+        let mut next = self.clone();
+        for derivation in record.derivations() {
+            next.edit_leaf_of(&derivation.trie(), |leaf| {
+                let Some(live) = leaf.live.get_mut(&derivation.trie()) else { return; };
+                let descriptor = Arc::make_mut(&mut live.descriptor);
+                for (name, artefact) in derivation.artefacts() {
+                    if descriptor.object_names().any(|held| held == *name) { continue; }
+                    let identity = |file: &publication::DerivedFile| file.metadata.as_ref()
+                        .map(|record| (record.kind().to_owned(), record.definition_id().to_owned(), record.definition_version()));
+                    descriptor.artefacts.retain(|held| identity(held) != identity(artefact));
+                    descriptor.artefacts.push(artefact.clone());
+                }
+            });
+        }
+        next
     }
 
     /// CB-1: refuses `RemovedLive` if any name is live; otherwise forgets the lifetimes of `names`.
@@ -238,8 +297,8 @@ mod tests {
         let flushed = empty.publish(Pos(6), &record(flush(0, 5, 1))).unwrap();
         assert_eq!(flushed.flushed, Pos(5));
         assert_eq!(flushed.l0_count(), 1);
-        assert_eq!(flushed.decide(Pos(7), &flush(0, 5, 1)), Decision::AlreadyApplied);
-        assert_eq!(flushed.decide(Pos(9), &flush(4, 8, 2)), Decision::TailMismatch);
+        assert_eq!(flushed.decide(Pos(7), &record(flush(0, 5, 1))), Decision::AlreadyApplied);
+        assert_eq!(flushed.decide(Pos(9), &record(flush(4, 8, 2))), Decision::TailMismatch);
     }
 
     #[test]
@@ -251,9 +310,9 @@ mod tests {
         assert_eq!(compacted.remove(&[name(3)]), Err(CatalogRefusal(Decision::RemovedLive(name(3)))));
         let removed = compacted.remove(&[name(1), name(2)]).unwrap();
         assert_eq!(removed.retiring(), 0);
-        assert_eq!(removed.decide(Pos(11), &compact(9, &[1, 2], 3)), Decision::InputNotLive(name(1)),
+        assert_eq!(removed.decide(Pos(11), &record(compact(9, &[1, 2], 3))), Decision::InputNotLive(name(1)),
             "a re-applied publication whose receipt names are removed refuses without change (CB-2)");
-        assert_eq!(removed.decide(Pos(11), &compact(10, &[3], 1)), Decision::Applied,
+        assert_eq!(removed.decide(Pos(11), &record(compact(10, &[3], 1))), Decision::Applied,
             "a removed name is forgotten: its freshness rests on the writer's create-only naming (FreshOutputs)");
     }
 
@@ -261,10 +320,62 @@ mod tests {
     fn an_erase_after_the_plan_refuses_unless_witnessed() {
         let mut catalog = TableCat::default().publish(Pos(6), &record(flush(0, 5, 1))).unwrap();
         catalog.last_erase = Some(Pos(8));
-        assert_eq!(catalog.decide(Pos(10), &compact(7, &[1], 2)), Decision::ErasedSincePlan(Pos(8)));
+        assert_eq!(catalog.decide(Pos(10), &record(compact(7, &[1], 2))), Decision::ErasedSincePlan(Pos(8)));
         let witnessed = Publication { absorbs_erase: Some(Pos(8)), ..compact(7, &[1], 2) };
-        assert_eq!(catalog.decide(Pos(10), &witnessed), Decision::Applied);
+        assert_eq!(catalog.decide(Pos(10), &record(witnessed)), Decision::Applied);
         let early = Publication { absorbs_erase: Some(Pos(9)), ..compact(7, &[1], 2) };
-        assert_eq!(catalog.decide(Pos(10), &early), Decision::InvalidErasureWitness(Pos(9)));
+        assert_eq!(catalog.decide(Pos(10), &record(early)), Decision::InvalidErasureWitness(Pos(9)));
+    }
+
+    fn derived(trie: u64, seq: u64, version: i64) -> publication::DerivedFile {
+        publication::DerivedFile {
+            object: Some(publication::PhysicalObject { name: Some(name(seq).into()), sha256: Some(vec![1; 32]), length: Some(4), version: None }),
+            metadata: Some(rtdb_format::log::proto::ArtefactRecord { kind: Some("spatial".into()), definition_id: Some(format!("geo-{trie}")),
+                definition_version: Some(version), ..Default::default() }),
+        }
+    }
+    fn derive(base: u64, extends: &[(u64, publication::DerivedFile)]) -> PublishRecord {
+        rtdb_format::derived_publication(&table(), Pos(base),
+            extends.iter().map(|(trie, artefact)| (name(*trie), vec![artefact.clone()])).collect()).unwrap()
+    }
+    fn artefacts_of(cat: &TableCat, trie: u64) -> Vec<ObjectName> {
+        cat.live_entry(&name(trie)).unwrap().descriptor().artefacts.iter()
+            .map(|artefact| artefact.object.as_ref().unwrap().name.clone().unwrap().try_into().unwrap()).collect()
+    }
+
+    #[test]
+    fn a_derived_publication_records_its_files_on_the_live_trie_and_a_replay_is_already_applied() {
+        let catalog = TableCat::default().publish(Pos(6), &record(flush(0, 5, 1))).unwrap();
+        let publication = derive(6, &[(1, derived(1, 50, 1))]);
+        let extended = catalog.publish(Pos(8), &publication).unwrap();
+        assert_eq!(artefacts_of(&extended, 1), vec![name(50)]);
+        assert_eq!(extended.live_file(&name(1)), catalog.live_file(&name(1)), "the trie's objects and class are unchanged");
+        assert_eq!(extended.life_of(&name(1)), catalog.life_of(&name(1)));
+        assert_eq!(extended.flushed, catalog.flushed);
+        assert_eq!(extended.decide(Pos(9), &publication), Decision::AlreadyApplied);
+
+        let rebuilt = extended.publish(Pos(10), &derive(9, &[(1, derived(1, 51, 1))])).unwrap();
+        assert_eq!(artefacts_of(&rebuilt, 1), vec![name(51)], "a rebuild of the same definition version replaces the old file");
+        let next_version = rebuilt.publish(Pos(11), &derive(10, &[(1, derived(1, 52, 2))])).unwrap();
+        assert_eq!(artefacts_of(&next_version, 1), vec![name(51), name(52)]);
+    }
+
+    #[test]
+    fn a_derived_publication_refuses_a_compacted_trie_a_reused_name_or_a_future_base() {
+        let catalog = TableCat::default().publish(Pos(6), &record(flush(0, 5, 1))).unwrap()
+            .publish(Pos(8), &record(flush(5, 7, 2))).unwrap();
+        let compacted = catalog.publish(Pos(10), &record(compact(9, &[1, 2], 3))).unwrap();
+        assert_eq!(compacted.decide(Pos(11), &derive(8, &[(1, derived(1, 50, 1))])), Decision::InputNotLive(name(1)),
+            "the builder retries on the compaction's output");
+        assert_eq!(compacted.decide(Pos(11), &derive(10, &[(3, derived(3, 2, 1))])), Decision::OutputNotFresh(name(2)),
+            "a name with a lifetime is not fresh");
+        assert_eq!(catalog.decide(Pos(9), &derive(8, &[(1, derived(1, 2, 1))])), Decision::OutputNotFresh(name(2)),
+            "a live trie's data object is not fresh");
+        let extended = catalog.publish(Pos(9), &derive(8, &[(1, derived(1, 50, 1))])).unwrap();
+        assert_eq!(extended.decide(Pos(10), &derive(9, &[(2, derived(2, 50, 1))])), Decision::OutputNotFresh(name(50)),
+            "another trie's derived file is not fresh");
+        assert_eq!(catalog.decide(Pos(9), &derive(9, &[(1, derived(1, 50, 1))])), Decision::BaseNotBeforePublication);
+        assert_eq!(catalog.decide(Pos(9), &derive(8, &[(1, derived(1, 50, 1)), (2, derived(2, 50, 1))])), Decision::Applied,
+            "a group artefact is one object recorded on each trie it covers");
     }
 }

@@ -5152,6 +5152,7 @@ dependencies = [
  "arrow-array",
  "arrow-schema",
  "arrow-select",
+ "async-trait",
  "bijection-store",
  "bijection-store-filter",
  "bincode",

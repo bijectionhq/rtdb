@@ -1,4 +1,5 @@
 pub mod catalog;
+pub mod derived;
 mod event_revision;
 pub mod fold_meta;
 pub mod head;
@@ -20,6 +21,8 @@ pub use partition::{PartitionState, PartitionValue, PreparedWrite, TrieCollectio
 pub use rtdb_types::CatalogCut;
 pub use snapshot::{OwnedRoutingInventory, Snapshot};
 pub use trie_catalog::{CatalogTrie, Shard, TrieCatalog, TrieObjects, TrieState};
+pub use derived::{StagedDerived, publish_derived_file};
+pub use catalog::DerivedPublisher;
 pub use rtdb_format::catalog::TableEntry;
 pub use rtdb_format::data::{StoredEvent, StoredOperation};
 mod search_manifest;

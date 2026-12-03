@@ -1,0 +1,115 @@
+//! Derived files built over tries that are already published: stored under fresh object names, and recorded on their
+//! tries by a derived publication through the log.
+
+use std::path::Path;
+
+use rtdb_format::{derived_publication, keys::{TrieKey, published_object_key}, log::proto::{ArtefactRecord, publication}};
+use rtdb_storage::{ObjectKey, ObjectStore, allocation::ObjectAllocator};
+use rtdb_types::{Anomaly, Result, TableRef, kernel::{Digest, Pos}};
+
+use crate::{TrieCatalog, TrieObjects, catalog::{Decision, DerivedPublisher}};
+
+/// A derived file its builder has written to local disk, with the digest and length of those bytes.
+pub struct StagedDerived<'a> {
+    pub file: &'a Path,
+    pub sha256: Digest,
+    pub length: u64,
+    pub record: ArtefactRecord,
+}
+
+/// Stores `staged` under a fresh object name and publishes it as a derived file of each of `tries`, published tries of
+/// `table` in `catalog`, planned against the catalog at `base`.
+/// Returns the catalog's decision: on `InputNotLive` a trie was compacted away meanwhile, and the stored object is an orphan.
+pub async fn publish_derived_file(store: &dyn ObjectStore, publisher: &dyn DerivedPublisher, catalog: &TrieCatalog,
+    table: &TableRef, base: Pos, tries: &[TrieKey], staged: StagedDerived<'_>) -> Result<Decision>
+{
+    let extends = tries.iter().map(|key| match catalog.trie(table, key).map(|trie| &trie.objects) {
+        Some(TrieObjects::Published { data, .. }) => Ok(*data),
+        Some(TrieObjects::Keyed) => Err(Anomaly::incorrect("rtdb.index/derived-over-keyed-trie",
+            format!("Trie {key} of {table} was not published with object names, so no derived file can extend it"))),
+        None => Err(Anomaly::incorrect("rtdb.index/derived-over-unknown-trie", format!("Trie {key} is not in {table}'s catalog"))),
+    }).collect::<Result<Vec<_>>>()?;
+    let name = ObjectAllocator::fresh().allocate()?.history_name();
+    let version = store.put_file_with_publication(&ObjectKey::new(published_object_key(name)?)?, staged.file).await?.map(Into::into);
+    let file = publication::DerivedFile {
+        object: Some(publication::PhysicalObject {
+            name: Some(name.into()), sha256: Some(staged.sha256.to_vec()), length: Some(staged.length), version: version.clone(),
+        }),
+        metadata: Some(ArtefactRecord { published_version: version, ..staged.record }),
+    };
+    let record = derived_publication(table, base, extends.into_iter().map(|trie| (trie, vec![file.clone()])).collect())?;
+    publisher.publish_derived(record).await
+}
+
+/// Whether any of `tries` was published with object names, so that a file derived from it has to enter the catalog
+/// through `publish_derived_file` rather than under a key the table's slug derives.
+pub fn any_published(catalog: &TrieCatalog, table: &TableRef, tries: &[TrieKey]) -> bool {
+    tries.iter().any(|key| catalog.trie(table, key).is_some_and(|trie| matches!(trie.objects, TrieObjects::Published { .. })))
+}
+
+#[cfg(test)]
+mod tests {
+    use parking_lot::Mutex;
+    use rtdb_format::{PublishRecord, keys::PhysicalObjectName};
+    use rtdb_storage::MemoryStore;
+    use rtdb_types::{BlockIndex, Timestamp, kernel::ObjectName};
+
+    use super::*;
+    use crate::CatalogTrie;
+
+    #[derive(Default)]
+    struct Recording(Mutex<Vec<PublishRecord>>);
+
+    #[async_trait::async_trait]
+    impl DerivedPublisher for Recording {
+        async fn publish_derived(&self, record: PublishRecord) -> Result<Decision> {
+            self.0.lock().push(record);
+            Ok(Decision::Applied)
+        }
+    }
+
+    fn name(sequence: u64) -> ObjectName {
+        let producer: PhysicalObjectName = "~objects/00000000000040008000000000000001/00".parse().unwrap();
+        PhysicalObjectName { sequence, ..producer }.history_name()
+    }
+
+    fn object(sequence: u64) -> Option<publication::PhysicalObject> {
+        Some(publication::PhysicalObject { name: Some(name(sequence).into()), sha256: Some(vec![1; 32]), length: Some(8), version: None })
+    }
+
+    #[tokio::test]
+    async fn a_derived_file_is_stored_under_a_fresh_name_and_published_onto_its_trie() {
+        let table = TableRef::new("public", "docs");
+        let key = TrieKey::l0(BlockIndex(4)).unwrap();
+        let descriptor = publication::File { data: object(1), metadata: object(2), trie_key: Some(key.to_string()), ..Default::default() };
+        let catalog = TrieCatalog::default()
+            .with_live_tries(table.clone(), [CatalogTrie::published(&descriptor).unwrap()], Timestamp(0)).unwrap();
+        let file = std::env::temp_dir().join(format!("rtdb-index-derived-{}", std::process::id()));
+        std::fs::write(&file, b"postings").unwrap();
+        let store = MemoryStore::default();
+        let publisher = Recording::default();
+        let record = ArtefactRecord { kind: Some("spatial".into()), definition_id: Some("geo".into()), definition_version: Some(1), ..Default::default() };
+        let staged = StagedDerived { file: &file, sha256: rtdb_format::file_sha256(&file).unwrap(), length: 8, record: record.clone() };
+
+        assert_eq!(publish_derived_file(&store, &publisher, &catalog, &table, Pos(3), &[key.clone()], staged).await.unwrap(), Decision::Applied);
+        let published = publisher.0.lock().pop().unwrap();
+        assert!(published.publication().outputs.is_empty());
+        let derivation = &published.derivations()[0];
+        assert_eq!(derivation.trie(), name(1), "the derivation extends the trie's data object");
+        let (fresh, artefact) = &derivation.artefacts()[0];
+        assert!(![name(1), name(2)].contains(fresh));
+        assert_eq!(artefact.metadata.as_ref(), Some(&record));
+        assert_eq!(store.get(&ObjectKey::new(published_object_key(*fresh).unwrap()).unwrap()).await.unwrap().as_ref(), b"postings");
+
+        let mut extended = descriptor.clone();
+        extended.artefacts.push(artefact.clone());
+        let trie = CatalogTrie::published(&extended).unwrap();
+        let slug = rtdb_format::keys::TableSlug::recorded("docs").unwrap();
+        assert_eq!(trie.artefact_key(&slug, &record).unwrap(), ObjectKey::new(published_object_key(*fresh).unwrap()).unwrap());
+
+        let keyed = TrieCatalog::default();
+        assert!(!any_published(&keyed, &table, &[key.clone()]));
+        assert!(any_published(&catalog, &table, &[key]));
+        std::fs::remove_file(&file).unwrap();
+    }
+}
