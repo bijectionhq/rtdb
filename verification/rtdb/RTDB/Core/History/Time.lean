@@ -198,6 +198,12 @@ theorem fresh_trace_strict (lead : Option Nat) (requests : List TimeReq) :
       obtain ⟨time, outcome⟩ := pair
       simpa [trace, selected] using trace_strict lead time rest
 
+theorem unbounded_lead_preserves_the_mixed_clock_trace :
+    trace none none
+      [.explicit 5 10, .observed 2, .explicit 6 20, .explicit 7 20,
+        .explicit 30 20, .explicit 25 30, .observed 8] = [5, 6, 20, 21, 30, 31, 32] := by
+  decide
+
 inductive Completed (lead : Option Nat) :
     Option Int → List TimeReq → List Int → Option Int → Prop where
   | none (previous : Option Int) : Completed lead previous [] [] previous

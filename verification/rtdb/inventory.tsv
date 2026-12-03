@@ -395,7 +395,7 @@ verification/lean/SharedPlans.lean	-	lean	keep	r-w4-query	RTDB.Query	inferred	ac
 verification/lean/SharedReferenceRevision.lean	-	lean	port	r-w3-reclaim	RTDB.Reclaim.Graph / Safety / Interval / Process / Refines.Multi	inferred	active
 verification/lean/SnapshotOwnership.lean	-	lean	port	r-w3-reclaim	RTDB.Reclaim.Graph / Safety / Interval / Process / Refines.Multi	inferred	active
 verification/lean/StagedPrefix.lean	-	lean	port	r-w1-core	RTDB.Core.Resolve	design	retired
-verification/lean/SystemTime.lean	-	lean	port	r-w4-temporal	RTDB.Core.History.Time	design	active
+verification/lean/SystemTime.lean	-	lean	port	r-w4-temporal	RTDB.Core.History.Time (f31c593176)	design	retired
 verification/lean/TableSlugs.lean	-	lean	keep	r-w4-query	RTDB.Query	inferred	active
 verification/lean/Trace.lean	-	lean	port	r-w4-temporal	RTDB.Trace.Temporal	design	active
 verification/lean/TrieSiblingOrder.lean	-	lean	port	r-w5-compaction	RTDB.Repr.Heap / Den / Layout	design	active

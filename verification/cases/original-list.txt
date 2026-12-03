@@ -360,10 +360,6 @@ lean-survivor-checkpoint-baseline
 lean-survivor-checkpoint-drop-marker
 lean-survivor-checkpoint-include-another-head
 lean-survivor-checkpoint-keep-erased-origin
-lean-system-time-admit-an-equal-time
-lean-system-time-baseline
-lean-system-time-raw-catalog-clock
-lean-system-time-refuse-a-future-time
 lean-table-slugs-baseline
 lean-table-slugs-omit-old-records
 lean-table-slugs-scope-too-few-candidates
