@@ -467,11 +467,11 @@ class GateTests(unittest.TestCase):
              "print(*{case['tool'] for case in registered_cases()})"],
             cwd=runner.parent, text=True,
         )
-        retired = {"apalache", "maude", "mcrl2", "autohyper"}
+        retired = {"alloy", "apalache", "maude", "mcrl2", "autohyper"}
         self.assertFalse(retired.intersection(tools.split()))
 
         help_text = subprocess.check_output([sys.executable, runner, "--help"], text=True)
-        for option in ("--apalache", "--maude", "--mcrl2-bin", "--autohyper"):
+        for option in ("--alloy", "--apalache", "--maude", "--mcrl2-bin", "--autohyper"):
             self.assertNotIn(option, help_text)
 
     def test_readiness_uses_complete_build_and_test_evidence_and_phase_1b(self):

@@ -17,8 +17,8 @@ from residence_trace import REPAIR_INVENTORY, project, verify_joined
 
 ROOT = Path(__file__).resolve().parents[1]
 PARITY_TOOLS = {"lean", "tlc", "residence"}
-PERIPHERAL_TOOLS = {"alloy", "smt"}
-RETIRED_TOOLS = {"apalache", "maude", "mcrl2", "autohyper"}
+PERIPHERAL_TOOLS = {"smt"}
+RETIRED_TOOLS = {"alloy", "apalache", "maude", "mcrl2", "autohyper"}
 
 
 def replace_once(path, find, replacement):
@@ -510,7 +510,7 @@ def verify_tlc_case(args, scratch, case):
 def verify_registered(args, scratch, cases, *tools):
     runners = {
         "lean": verify_lean_case, "tlc": verify_tlc_case, "residence": verify_residence_case,
-        "alloy": verify_alloy_case, "smt": verify_smt_case,
+        "smt": verify_smt_case,
     }
     for case in cases:
         if case["tool"] in tools:
@@ -664,23 +664,6 @@ def model_copy(scratch, case):
     for mutation in case.get("mutations", []):
         replace_once(directory / mutation["file"], mutation["find"], mutation["replace"])
     return source, directory
-
-
-def verify_alloy_case(args, scratch, case):
-    source, _ = model_copy(scratch, case)
-    name = case["name"]
-    out = args.evidence / name
-    log = run_case(
-        [args.java, "-jar", args.alloy, "exec", "-o", str(out), "-c", "*", "-t", "json", source.name],
-        source.parent, args.evidence, name,
-    )
-    if log.returncode:
-        raise ValueError(f"{name}: Alloy failed to run")
-    commands = json.loads((out / "receipt.json").read_text())["commands"]
-    witnessed = {label: bool(command.get("solution")) for label, command in commands.items()}
-    if witnessed != case["outcomes"]:
-        raise ValueError(f"{name}: unexpected Alloy search outcomes: {witnessed}")
-    print(f"{name}: expected Alloy outcomes observed")
 
 
 def verify_smt_case(args, scratch, case):
@@ -1713,7 +1696,7 @@ def main():
     cases = registered_cases()
     tools = {case["tool"] for case in cases}
     parser = argparse.ArgumentParser(description=__doc__)
-    for tool in ("alloy", "lean", "tlc"):
+    for tool in ("lean", "tlc"):
         if tool in tools or (tool == "tlc" and "residence" in tools):
             parser.add_argument(f"--{tool}")
         else:
@@ -1738,10 +1721,10 @@ def main():
     if args.check_case_list:
         check_case_list(cases)
         return
-    required = {"verus", "z3", "evidence"} | tools & {"lean", "tlc", "alloy"}
+    required = {"verus", "z3", "evidence"} | tools & {"lean", "tlc"}
     if "residence" in tools:
         required.add("tlc")
-    if required & {"tlc", "alloy"}:
+    if "tlc" in required:
         required.add("java")
     if missing := [f"--{name}" for name in sorted(required) if getattr(args, name) is None]:
         parser.error(f"the following arguments are required: {', '.join(missing)}")
@@ -1750,7 +1733,7 @@ def main():
     args.evidence = args.evidence.resolve()
     args.evidence.mkdir(parents=True, exist_ok=False)
     supplied_tools = {name: getattr(args, name) for name in
-                      ("lean", "verus", "z3", "java", "tlc", "alloy") if getattr(args, name)}
+                      ("lean", "verus", "z3", "java", "tlc") if getattr(args, name)}
     if args.openjml:
         supplied_tools["openjml"] = args.openjml
     tools = {}
@@ -1767,7 +1750,7 @@ def main():
     }, indent=2) + "\n")
     source_paths = [
         path for path in (ROOT / "verification").rglob("*")
-        if path.is_file() and path.suffix in {".lean", ".tla", ".cfg", ".als", ".maude", ".mcrl2", ".hltl", ".smv", ".py", ".rs", ".json", ".tsv", ".smt2"}
+        if path.is_file() and path.suffix in {".lean", ".tla", ".cfg", ".maude", ".mcrl2", ".hltl", ".smv", ".py", ".rs", ".json", ".tsv", ".smt2"}
     ]
     source_paths.extend(ROOT / path for path in (
         "rust/crates/text/src/lib.rs",
@@ -1878,7 +1861,6 @@ def main():
         verify_rank_bound(args, directory)
         verify_registered(args, directory, cases, "smt")
         verify_rank_cutoff_order(args, directory)
-        verify_registered(args, directory, cases, "alloy")
         if args.rust_boundary or args.native_replay:
             source = directory / "production"
             capture_production(source)

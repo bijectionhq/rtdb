@@ -172,9 +172,7 @@ server/src/multi/**	eg-multi-agent
 server/tests/config.rs	r-w5-compaction
 server/tests/edn.rs	r-w5-compaction
 verification/**	r-w9-retire-docs
-verification/alloy/Reclamation.als	r-w3-reclaim
 verification/cases/README.md	r-w0-infra
-verification/cases/alloy-Reclamation.json	r-w3-reclaim
 verification/cases/autohyper-CheckpointRecovery.json	r-w9-retire-docs
 verification/cases/lean-BasisTokens.json	r-w4-temporal
 verification/cases/lean-CatalogAdmissionFloor.json	r-w3-reclaim

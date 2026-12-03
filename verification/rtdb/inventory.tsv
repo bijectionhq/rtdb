@@ -258,7 +258,7 @@ rust/crates/types/src/timestamp.rs	ceiling	verus	merge	r-w4-temporal	temporal	de
 rust/crates/types/src/timestamp.rs	temporal	verus	keep	r-w1-core	RTDB.Core.Temporal / RTDB.Repr.Temporal	design	active
 rust/vendor/bijection-store-judge/src/judge.rs	store_append_application	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
 rust/vendor/bijection-store-judge/src/judge.rs	store_append_judge	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
-verification/alloy/Reclamation.als	-	alloy	port	r-w3-reclaim	RTDB.Reclaim.Graph / Safety	design	active
+verification/alloy/Reclamation.als	-	alloy	port	r-w3-reclaim	RTDB.Reclaim.Collection	design	retired
 verification/future/README.md	-	tla	park	r-w9-retire-docs	verification/future/	design	active
 verification/future/ShardedOrder.cfg	-	tla	park	r-w9-retire-docs	verification/future/	design	active
 verification/future/ShardedOrder.tla	-	tla	park	r-w9-retire-docs	verification/future/	design	active

@@ -67,7 +67,6 @@
             "tlc",
             "apalache",
             "residence",
-            "alloy",
             "maude",
             "mcrl2",
             "autohyper",
@@ -180,14 +179,7 @@
           }
         },
         "outcomes": {
-          "oneOf": [
-            {
-              "type": "array"
-            },
-            {
-              "type": "object"
-            }
-          ]
+          "$ref": "#/$defs/strings"
         },
         "formula": {
           "type": "string"
