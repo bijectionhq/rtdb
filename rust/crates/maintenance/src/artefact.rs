@@ -81,6 +81,13 @@ pub trait ArtefactBuilder: Send + Sync {
     fn retained_definitions(&self, definitions: &[ArtefactDefinition]) -> Vec<ArtefactDefinition> { definitions.to_vec() }
     /// Uploads the artefact under its key and returns its record; an existing identical object is not an error.
     async fn build(&self, job: &ArtefactJob, source: ArtefactSource<'_>, snapshot: &Arc<PartitionValue>, cancellation: &CancellationToken) -> Result<ArtefactRecord>;
+
+    /// Builds `job` over tries published with object names, stores the file under a fresh object, and records it on its
+    /// tries through `publisher` as a derived publication planned against the catalog at `base`.
+    async fn build_derived(&self, _job: &ArtefactJob, _source: ArtefactSource<'_>, _snapshot: &Arc<PartitionValue>, _base: rtdb_types::kernel::Pos,
+        _publisher: &dyn rtdb_index::DerivedPublisher, _cancellation: &CancellationToken) -> Result<rtdb_index::catalog::Decision> {
+        Err(Anomaly::unsupported("rtdb.maintenance/derived-build", "This artefact kind builds no derived file over a published trie"))
+    }
     /// Jobs for artefacts already recorded whose files need building again, taken ahead of the snapshot's ordinary jobs.
     async fn repairs(&self, _snapshot: &Arc<PartitionValue>, _cancellation: &CancellationToken) -> Result<Vec<ArtefactJob>> { Ok(Vec::new()) }
     /// Completes when the builder has work the lane would otherwise wait for a block to find.
