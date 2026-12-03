@@ -135,6 +135,9 @@ When the headers match, replay installs the reference fold at the advertised pag
 The overlap check refuses a changed header on a retained duplicate even when its digest is unchanged.
 The overlap check returns no comparison at or below the trim floor.
 The [System proof audit](rtdb/evidence/W0-W10-default-retained-page.md) records the scope and the landed proof inputs.
+The [composed replay admission law](rtdb/RTDB/System/Compose/Database.lean) refuses cursor movement across an interval with a reported decoder failure.
+The [replay controls](rtdb/RTDB/System/Compose/Controls.lean) admit a valid Kafka barrier and refuse a reported malformed record.
+The [replay admission audit](rtdb/evidence/W0-W10-replay-rebase.md) covers the Default, storage, isolation and session consumers.
 
 **Earlier evidence:** The prior recovery models checked listing-based discovery, replay cursor admission and protection of installed checkpoints using TLC, Apalache, mCRL2, AutoHyper and Lean.
 
