@@ -253,11 +253,18 @@ pub enum Record {
     ForkReleased {
         child: Uuid,
     },
-    /// A fork child's first record: its basis is `parent`'s catalog root announced at `at`, pinned by its digest `root`.
+    /// A fork child's first record: its basis is `parent`'s catalog root announced at `at`, pinned by its digest `root`,
+    /// read as of the parent's system time `cap`, in microseconds, when the fork is at a cut below the root.
     Forked {
         parent: Uuid,
         at: u64,
         root: [u8; 32],
+        cap: Option<i64>,
+    },
+    /// No current file is a fork ancestor's under a cap at or below `at` any more: the child has rewritten every file
+    /// its caps named, and serves.
+    ForkMaterialized {
+        at: u64,
     },
     /// From here on, a reader needs format `version` or newer; an older reader stops at this record.
     FormatFloor {

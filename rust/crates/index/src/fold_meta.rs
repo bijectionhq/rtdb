@@ -346,6 +346,8 @@ pub enum FoldMetaEffect {
     GrantSettled { digest: [u8; 32] },
     /// Sets the database's history window; journalled as a `HistoryWindow` record, never in a transaction.
     SetHistoryWindow { micros: u64 },
+    /// No current file is a fork ancestor's under a cap at or below `at` any more: each such cap is dropped.
+    ForkMaterialized { at: u64 },
     /// Records that the erasure notice `ancestor` wrote at `position` is applied, and lowers the deadline of the erase
     /// that applied it to the notice's `erase_by`; journalled as a `NoticeApplied` record after that erase, never in a
     /// transaction.
@@ -653,6 +655,7 @@ impl FoldMeta {
             FoldMetaEffect::RetainStoreHold { held, lower } => self.retain_store_hold(held, lower),
             FoldMetaEffect::ReleaseStoreHold { id, lower } => self.release_store_hold(&id, lower),
             FoldMetaEffect::ExpireStoreHolds { lower } => self.expire_store_holds(lower),
+            FoldMetaEffect::ForkMaterialized { at } => self.fork_caps.retain(|cap| cap.at > at),
         }
         Ok(())
     }

@@ -36,6 +36,7 @@ impl MultiDatabase {
         Box::pin(async move {
             let reclaimed = async {
                 self.apply_erasure_notices().await?;
+                self.settle_fork_caps().await?;
                 self.wake_laggards().await?;
                 self.reclaim_generations().await
             }.await;

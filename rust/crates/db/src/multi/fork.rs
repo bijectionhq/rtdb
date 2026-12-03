@@ -10,6 +10,7 @@ use std::collections::BTreeSet;
 use rtdb_format::journal::{Hold, Record};
 use rtdb_index::fold_meta::{FoldMetaEffect, PinnedRoot};
 use rtdb_lineage::{Digest, Inc};
+use rtdb_stream_journal::ForkBasis;
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
 use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
@@ -89,18 +90,61 @@ impl MultiDatabase {
     /// A fork child's first holder writes the basis its log's genesis commits to as the log's first record; a log
     /// that already has records keeps them, and a log created without a basis is no fork child.
     pub(crate) async fn begin_fork(&self, epoch: Epoch) -> Result<()> {
+        self.begin_fork_capped(epoch, None).await
+    }
+
+    /// [`MultiDatabase::begin_fork`], with `cap` standing in for a genesis that records none.
+    pub(crate) async fn begin_fork_capped(&self, epoch: Epoch, cap: Option<Timestamp>) -> Result<()> {
         let head = self.stream.head_lin().await.map_err(journal_error)?;
         let Some(basis) = head.fork else { return Ok(()) };
         if head.head != Lsn(0) {
             return Ok(());
         }
-        let record = Record::Forked { parent: Uuid::from_u128(basis.parent.0), at: basis.at.0, root: basis.image };
+        let cap = genesis_cap(&basis).or(cap.map(|cap| cap.0));
+        let record = Record::Forked { parent: Uuid::from_u128(basis.parent.0), at: basis.at.0, root: basis.image, cap };
         let entry = Entry { epoch, generation: 1, record };
         let encoded = self.stream.encode(Lsn(1), &entry).await?;
         match self.stream.append(epoch, vec![(Lsn(1), encoded)]).await {
             Ok(_) | Err(JournalError::Conflict { .. }) => Ok(()),
             Err(error) => Err(journal_error(error)),
         }
+    }
+
+    /// The system times a fork or restore of this database may be taken at: from its history floor through its head.
+    /// Reads the folded head, with no flush and no hold.
+    pub fn restorable_range(&self) -> RestorableRange {
+        let head = self.state().transactions.head();
+        RestorableRange { from: head.catalog.fold().read_floor(), through: head.meta.head().system_time }
+    }
+
+    /// Where a fork or restore at system time `time` starts: the newest root, flushed and announced through the head
+    /// and held as [`MultiDatabase::retained_root`] holds it, read as of `time` when `time` is below the root's head.
+    /// The control plane records it, writes it into the child's genesis and then pins the root with
+    /// [`MultiDatabase::fork`]. Refuses `basis-retired` below [`MultiDatabase::restorable_range`].
+    pub async fn fork_point(&mut self, time: Timestamp) -> Result<ForkPoint> {
+        Box::pin(async move {
+            if time < self.restorable_range().from {
+                return Err(basis_retired());
+            }
+            let (at, root) = self.retained_root(None).await?;
+            let through = self.state().transactions.head().meta.head().system_time;
+            Ok(ForkPoint { at, root, cap: (time < through).then_some(time) })
+        }).await
+    }
+
+    /// Once no current file is a fork ancestor's under a cap any more, appends `ForkMaterialized` for the highest such
+    /// cap: the child has rewritten what its caps named, and serves. Answers whether the database still materializes.
+    pub async fn settle_fork_caps(&mut self) -> Result<bool> {
+        Box::pin(async move {
+            let Some(at) = self.state().transactions.head().meta.fork_caps().iter().map(|cap| cap.at).max() else { return Ok(false) };
+            let tenure = self.authority()?;
+            let catalog = std::sync::Arc::clone(&self.state().transactions.head().catalog);
+            if rtdb_maintenance::capped_files_remain(&catalog, at).await? {
+                return Ok(true);
+            }
+            self.append_control(tenure, Record::ForkMaterialized { at }).await?;
+            Ok(false)
+        }).await
     }
 
     /// Pins the root at `at` for `child` and appends `Fork`; a repeat for the same child returns its first pin.
@@ -144,6 +188,28 @@ impl MultiDatabase {
         }
         Ok(())
     }
+}
+
+/// What a fork or restore at a system time pins: the root announced at `at`, whose top-page digest is `root`, read as of
+/// `cap` when the time is below the root's head. The child's genesis carries all three.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ForkPoint {
+    pub at: u64,
+    pub root: Digest,
+    pub cap: Option<Timestamp>,
+}
+
+/// The system times a database can be forked or restored at, `from` its history floor `through` its head.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct RestorableRange {
+    pub from: Timestamp,
+    pub through: Timestamp,
+}
+
+/// The cap a fork child's genesis records, in the microseconds of [`Timestamp`]: none until the pinned journal's
+/// `ForkBasis` carries one, so until then every genesis is an uncapped fork at its root.
+fn genesis_cap(_basis: &ForkBasis) -> Option<i64> {
+    None
 }
 
 fn retention_id(through: u64) -> [u8; 16] {

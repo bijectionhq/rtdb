@@ -70,6 +70,14 @@ enum Kind {
     NoticeApplied(NoticeApplied),
     #[prost(message, tag = "31")]
     FlushCut(FlushCut),
+    #[prost(message, tag = "32")]
+    ForkMaterialized(ForkMaterialized),
+}
+
+#[derive(Message)]
+struct ForkMaterialized {
+    #[prost(uint64, tag = "1")]
+    at: u64,
 }
 
 #[derive(Message)]
@@ -142,7 +150,7 @@ struct FormatFloor {
     version: u64,
 }
 
-/// `Fork` names the child in `incarnation`, `Forked` the parent.
+/// `Fork` names the child in `incarnation`, `Forked` the parent and, for a fork at a cut below the root, its cap.
 #[derive(Message)]
 struct Fork {
     #[prost(bytes, tag = "1")]
@@ -151,6 +159,8 @@ struct Fork {
     at: u64,
     #[prost(bytes, tag = "3")]
     root: Vec<u8>,
+    #[prost(int64, optional, tag = "4")]
+    cap: Option<i64>,
 }
 
 #[derive(Message)]
@@ -366,9 +376,10 @@ impl TryFrom<&super::Record> for Record {
             },
             Hold(hold) => Kind::Hold(hold.into()),
             Unhold { id } => Kind::Unhold(self::Unhold { id: id.to_vec() }),
-            Fork { child, at, root } => Kind::Fork(self::Fork { incarnation: child.as_bytes().to_vec(), at: *at, root: root.to_vec() }),
+            Fork { child, at, root } => Kind::Fork(self::Fork { incarnation: child.as_bytes().to_vec(), at: *at, root: root.to_vec(), cap: None }),
             ForkReleased { child } => Kind::ForkReleased(self::ForkReleased { child: child.as_bytes().to_vec() }),
-            Forked { parent, at, root } => Kind::Forked(self::Fork { incarnation: parent.as_bytes().to_vec(), at: *at, root: root.to_vec() }),
+            Forked { parent, at, root, cap } => Kind::Forked(self::Fork { incarnation: parent.as_bytes().to_vec(), at: *at, root: root.to_vec(), cap: *cap }),
+            ForkMaterialized { at } => Kind::ForkMaterialized(self::ForkMaterialized { at: *at }),
             FormatFloor { version } => Kind::FormatFloor(self::FormatFloor { version: *version }),
             HistoryWindow { micros } => Kind::HistoryWindow(self::HistoryWindow { micros: *micros }),
             FlushCut { tx_lsn } => Kind::FlushCut(self::FlushCut { tx_lsn: *tx_lsn }),
@@ -479,8 +490,9 @@ impl TryFrom<Record> for super::Record {
                 Kind::ForkReleased(released) => Self::ForkReleased { child: uuid(&released.child)? },
                 Kind::Forked(fork) => Self::Forked {
                     parent: uuid(&fork.incarnation)?, at: fork.at,
-                    root: fork.root.try_into().map_err(|_| invalid("A fork root digest has 32 bytes"))?,
+                    root: fork.root.try_into().map_err(|_| invalid("A fork root digest has 32 bytes"))?, cap: fork.cap,
                 },
+                Kind::ForkMaterialized(materialized) => Self::ForkMaterialized { at: materialized.at },
                 Kind::FormatFloor(floor) => Self::FormatFloor { version: floor.version },
                 Kind::HistoryWindow(window) => Self::HistoryWindow { micros: window.micros },
                 Kind::FlushCut(cut) => Self::FlushCut { tx_lsn: cut.tx_lsn },

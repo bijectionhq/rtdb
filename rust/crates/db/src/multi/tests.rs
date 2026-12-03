@@ -153,6 +153,16 @@ impl Cell {
         database
     }
 
+    /// The writer residence of a fork child whose genesis records no cap, read as of `cap`.
+    async fn capped_writer(&self, inc: Uuid, log: &LogHandle, epoch: u64, cap: Timestamp) -> MultiDatabase {
+        let epoch = Epoch(epoch);
+        log.claim(epoch, ClaimKind::Writer).await.unwrap();
+        let signer = rtdb_identity::NodeKey::generate().unwrap().signer();
+        let mut database = self.storage.capped_residence(inc, log.clone(), epoch, signer, cap).await.unwrap();
+        database.open_from_root().await.unwrap();
+        database
+    }
+
     async fn reader(&self, inc: Uuid, log: &LogHandle) -> MultiDatabase {
         let mut database = self.storage.scratch(inc, Some(log.clone())).await.unwrap();
         database.open_from_root().await.unwrap();
@@ -962,6 +972,141 @@ async fn a_child_forked_between_its_parents_erase_and_rewrite_drops_the_erased_r
         opened += 1;
     }
     assert!(opened > 0, "the child sealed its rewrite under its own key");
+}
+
+/// Runs every compaction `writer`'s root offers until no file its fork caps name remains, flushing a write first.
+async fn materialize(cell: &Cell, inc: Uuid, writer: &mut MultiDatabase, key: u8) {
+    use rtdb_maintenance::jobs::{JobBuilder, JobReply};
+    let worker = crate::domain::DomainJobs(&cell.storage);
+    let cancellation = tokio_util::sync::CancellationToken::new();
+    writer.transact(&put(key, i64::from(key), "materialize")).await.unwrap();
+    writer.flush().await.unwrap();
+    for _ in 0..16 {
+        if !writer.settle_fork_caps().await.unwrap() { return; }
+        for request in cell.storage.compaction_requests(inc, writer.job_root().unwrap()).await.unwrap() {
+            if let Some(built) = worker.build(&request, &cancellation).await.unwrap() {
+                writer.accept_job(JobReply::Built(built)).await.unwrap();
+            }
+        }
+        writer.flush().await.unwrap();
+    }
+    panic!("the fork's capped files were not all rewritten");
+}
+
+/// A fork of `parent` at system time `time`, pinned and opened as `CHILD`'s writer.
+async fn capped_fork(cell: &Cell, parent: &mut MultiDatabase, time: Timestamp) -> MultiDatabase {
+    let point = parent.fork_point(time).await.unwrap();
+    assert_eq!(point.cap, Some(time), "a time below the head caps the fork");
+    assert_eq!(parent.fork(rtdb_lineage::Inc(CHILD), point.at).await.unwrap(), (point.at, point.root));
+    let child_log = cell.child_log(DATABASE, point.at, point.root).await;
+    cell.capped_writer(CHILD, &child_log, 1, time).await
+}
+
+#[tokio::test]
+async fn a_fork_at_a_cut_between_two_writes_has_the_first_and_not_the_second_and_keeps_its_own_after_compaction() {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, &log, 1).await;
+    parent.transact(&put(1, 1, "before the cut")).await.unwrap();
+    parent.flush().await.unwrap();
+    let cut = parent.head().cut().system_time;
+    parent.transact(&put(2, 2, "after the cut")).await.unwrap();
+    let range = parent.restorable_range();
+    assert!(range.from <= cut && cut < range.through, "the cut is inside the window");
+
+    let mut child = capped_fork(&cell, &mut parent, cut).await;
+    assert_eq!(child.head().meta.fork_caps().len(), 1, "the child serves nothing until it has rewritten what it inherits");
+    child.transact(&put(3, 3, "the child's own")).await.unwrap();
+    materialize(&cell, CHILD, &mut child, 10).await;
+
+    assert!(child.head().meta.fork_caps().is_empty(), "the cap is gone once every inherited file is rewritten");
+    assert!(child.tx_status(&[1; 16]).await.is_ok(), "the write before the cut is the child's");
+    assert!(child.tx_status(&[2; 16]).await.is_err(), "the write after the cut is not");
+    assert!(child.tx_status(&[3; 16]).await.is_ok(), "the child's own write survives its compaction");
+    assert!(child.tx_status(&[10; 16]).await.is_ok(), "and so does the one after its fork");
+    assert!(parent.tx_status(&[2; 16]).await.is_ok(), "the parent keeps its own");
+}
+
+#[tokio::test]
+async fn a_grandchild_of_a_capped_child_keeps_both_caps_until_it_has_rewritten_what_it_inherits() {
+    const GRANDCHILD: Uuid = Uuid::from_u128(0x323456789abcdef0123456789abcdef0);
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, &log, 1).await;
+    parent.transact(&put(1, 1, "before the cut")).await.unwrap();
+    parent.flush().await.unwrap();
+    let cut = parent.head().cut().system_time;
+    parent.transact(&put(2, 2, "after the cut")).await.unwrap();
+    let mut child = capped_fork(&cell, &mut parent, cut).await;
+    child.transact(&put(3, 3, "the child's own")).await.unwrap();
+    child.flush().await.unwrap();
+    let child_cut = child.head().cut().system_time;
+    child.transact(&put(4, 4, "after the child's cut")).await.unwrap();
+
+    let point = child.fork_point(child_cut).await.unwrap();
+    child.fork(rtdb_lineage::Inc(GRANDCHILD), point.at).await.unwrap();
+    let grandchild_log = cell.log_with(GRANDCHILD, Some(ForkBasis { parent: StreamId(CHILD.as_u128()), at: Lsn(point.at), image: point.root })).await;
+    let mut grandchild = cell.capped_writer(GRANDCHILD, &grandchild_log, 1, child_cut).await;
+    assert_eq!(grandchild.head().meta.fork_caps().len(), 2);
+    materialize(&cell, GRANDCHILD, &mut grandchild, 20).await;
+    for (key, kept) in [(1, true), (2, false), (3, true), (4, false)] {
+        assert_eq!(grandchild.tx_status(&[key; 16]).await.is_ok(), kept, "write {key}");
+    }
+}
+
+#[tokio::test]
+async fn an_erase_between_the_cut_and_the_fork_moment_never_reaches_the_child_as_rows() {
+    use rtdb_storage::sealing::{unit::UnitHeader, unit_keys::UnitKeys, unit_store::{UnitStore, is_unit}};
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, &log, 1).await;
+    let written = write_subject(&mut parent, 1).await;
+    let cut = parent.head().cut().system_time;
+    parent.transact(&put(5, 5, "after the cut")).await.unwrap();
+    parent.flush().await.unwrap();
+    let erased = parent.transact(&request(6, Op::Erase { table: table(), ids: vec![EntityId::String(SUBJECT.into())] })).await
+        .unwrap().basis.position();
+    assert!(erased > *written.last().unwrap());
+
+    let mut child = capped_fork(&cell, &mut parent, cut).await;
+    assert!(applied(&child, DATABASE) < erased, "the child's cursor starts at the cut, below the erase inside its root");
+    assert!(!child.head().meta.fork_caps().is_empty(), "before its compaction the child serves nothing");
+    child.reclaim_keys().await.unwrap();
+    assert!(applied(&child, DATABASE) >= erased, "the child applied the notice its cap would hide");
+    materialize(&cell, CHILD, &mut child, 10).await;
+
+    let raw: Arc<dyn rtdb_store::ObjectStore> = cell.store.clone();
+    let unit_keys = UnitKeys::new(Arc::clone(&raw), Arc::clone(child.stream.keys.service()), rtdb_types::MemoryBudget::new(1 << 20));
+    let units = UnitStore::new(Arc::clone(&raw), Arc::new(unit_keys));
+    let mut opened = 0;
+    for object in raw.list(None).await.unwrap() {
+        if !is_unit(&object.key) { continue; }
+        let sealed = raw.get(&object.key).await.unwrap();
+        if UnitHeader::parse(&object.key, &sealed).unwrap().key.domain != crate::head::incarnation(CHILD) { continue; }
+        assert!(!holds_subject(&units.get(&object.key).await.unwrap()), "{} holds the erased subject under the child's key", object.key);
+        opened += 1;
+    }
+    assert!(opened > 0, "the child sealed its rewrite under its own key");
+}
+
+#[tokio::test]
+async fn an_erase_after_the_root_is_pinned_and_before_the_childs_genesis_reaches_the_child_alike() {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, &log, 1).await;
+    write_subject(&mut parent, 1).await;
+    let cut = parent.head().cut().system_time;
+    parent.transact(&put(5, 5, "after the cut")).await.unwrap();
+    let point = parent.fork_point(cut).await.unwrap();
+    parent.fork(rtdb_lineage::Inc(CHILD), point.at).await.unwrap();
+    let erased = parent.transact(&request(6, Op::Erase { table: table(), ids: vec![EntityId::String(SUBJECT.into())] })).await
+        .unwrap().basis.position();
+    let child_log = cell.child_log(DATABASE, point.at, point.root).await;
+    let mut child = cell.capped_writer(CHILD, &child_log, 1, cut).await;
+    child.reclaim_keys().await.unwrap();
+    assert!(applied(&child, DATABASE) >= erased, "the notice after the root reaches the child as any later one does");
+    materialize(&cell, CHILD, &mut child, 10).await;
+    assert!(child.tx_status(&[5; 16]).await.is_err(), "the parent's write after the cut is not the child's");
 }
 
 /// Flushes `writer` past its retired generations: a write, every compaction and rewrite its root offers, then two

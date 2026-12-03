@@ -1,13 +1,21 @@
 //! The holder's glue around `HeadState` (bounded-holder-cutover §2.3, §2.9): how a database names its catalog, opens a head from an announced root, and folds a journal catalog record.
 
-use std::sync::Arc;
+use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_format::journal::Record;
-use rtdb_index::{LiveIndex, catalog::{BoundedCatalog, CatalogEvent, root_name}, fold_meta::FoldMeta, head::HeadState};
+use rtdb_index::{
+    LiveIndex,
+    catalog::{BoundedCatalog, CatalogEvent, Limits, UnannouncedBudget, root_name},
+    fold_meta::FoldMeta,
+    head::{Cut, HeadState},
+};
+use rtdb_query::{ReadKey, prefetch};
+use rtdb_storage::cache::BufferPool;
 use rtdb_trie::TrieConfig;
 use rtdb_types::{
-    Anomaly, AnomalyCategory, Result, TransactionKey, TxId,
+    Anomaly, AnomalyCategory, Result, Timestamp, TransactionKey, TxId,
     kernel::{Announce, Cut as KernelCut, Incarnation, Lineage, ObjectRef, Pos},
+    rtdb_v1::Basis,
 };
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -114,7 +122,9 @@ pub(crate) async fn open(root: ObjectRef, announce: &Announce, catalogs: &Catalo
 
 /// A fork child's head: `parent`'s root at `pin.at`, read in place, checked against the pinned digest, and
 /// re-incarnated so the child's cuts name new pages under its own incarnation while unchanged pages keep the parent's.
-/// The child's fold metadata is `FoldMeta::fork_child` of the parent's at the pinned root, with the parent cut as its lineage.
+/// The child's fold metadata is `FoldMeta::fork_child` of the parent's at the pinned root, as of the parent's last batch
+/// at or before `pin.cap` when the fork is capped, with the parent cut as its lineage.
+/// A cap below the root's history floor is refused `basis-retired`: the root's files no longer hold every version there.
 /// Its history floor is the parent's once the pinned root's `Announce` is folded.
 pub(crate) async fn open_fork(database: Uuid, parent: Uuid, pin: ForkPin, catalogs: &Catalogs) -> Result<HeadState> {
     let refused = |detail: &dyn std::fmt::Display| InstallRefusal::Refused.anomaly(detail);
@@ -129,14 +139,60 @@ pub(crate) async fn open_fork(database: Uuid, parent: Uuid, pin: ForkPin, catalo
     }
     let parent_meta = catalog.fold_meta()?.ok_or_else(|| refused(&"the parent's root records no fold metadata"))?;
     FormatFloor::require(parent_meta.format_floor().into())?;
+    let cut = match pin.cap {
+        Some(time) => Some(capped_cut(&catalog, &parent_meta, *parent.as_bytes(), pin.at, time, catalogs).await?),
+        None => None,
+    };
     let catalog = catalog.reincarnate(incarnation(database))
         .with_announced(parent_meta.head().system_time, parent_meta.readable_window());
     let tx_id = i64::try_from(pin.at).map(TxId).map_err(|_| refused(&"the fork position exceeds the transaction id range"))?;
     let lineage = Lineage { predecessor: KernelCut { incarnation: incarnation(parent), through: Pos(pin.at) }, evidence: pin.root };
-    let meta = FoldMeta::fork_child(&parent_meta, *parent.as_bytes(), *database.as_bytes(), pin.at, lineage, catalogs.fold_meta_limits)
+    let meta = FoldMeta::fork_child(&parent_meta, *parent.as_bytes(), *database.as_bytes(), pin.at, cut, lineage, catalogs.fold_meta_limits)
         .map_err(|error| refused(&error))?;
     let system_time = meta.head().system_time;
     HeadState::from_parts(catalog, Arc::new(meta), LiveIndex::new(Some(TransactionKey { tx_id, system_time }), TrieConfig::default()))
+}
+
+/// The bytes one batch-time lookup may read: a single `rtdb$batches` row.
+const BATCH_TIME_READ_BYTES: u64 = 64 << 10;
+
+/// The buffer pool a capped fork's open reads the parent root's batch times through.
+const BATCH_LOOKUP_POOL_BYTES: usize = 16 << 20;
+
+/// The parent's cut a fork capped at `time` reads its root as of: the last batch at or before `time`.
+async fn capped_cut(
+    catalog: &BoundedCatalog, parent_meta: &FoldMeta, parent: [u8; 16], at: u64, time: Timestamp, catalogs: &Catalogs,
+) -> Result<Cut> {
+    if time < catalog.fold().read_floor() {
+        return Err(Anomaly::incorrect("rtdb/basis-retired", "The fork's cap is below the parent's history floor"));
+    }
+    let tx_id = i64::try_from(at).map(TxId).map_err(|_| Anomaly::incorrect("rtdb/fork-position", "The fork position exceeds the transaction id range"))?;
+    let head = HeadState::from_parts(catalog.clone(), Arc::new(parent_meta.clone()),
+        LiveIndex::new(Some(TransactionKey { tx_id, system_time: parent_meta.head().system_time }), TrieConfig::default()))?;
+    let storage = Arc::new(BufferPool::new(Arc::clone(&catalogs.store), BATCH_LOOKUP_POOL_BYTES));
+    let position = batch_at(&head, &storage, time).await?;
+    Ok(Cut { basis: Basis::new(parent, position), system_time: time })
+}
+
+/// The system time of `head`'s batch at `position`.
+async fn batch_time(head: &HeadState, storage: &Arc<BufferPool>, position: u64) -> Result<Timestamp> {
+    let mut admission = UnannouncedBudget::new(Limits { unannounced_bytes: BATCH_TIME_READ_BYTES, l0_files_per_table: u32::MAX })?.admit(0, 0)?;
+    let reads = prefetch(head, storage, &BTreeSet::from([ReadKey::BatchTime { pos: position }]), head.cut(), &mut admission).await?;
+    reads.batch_time(position)?.ok_or_else(|| Anomaly::new(
+        AnomalyCategory::NotFound, "rtdb/basis-unretained", "The requested cut is no longer retained",
+    ))
+}
+
+/// The last of `head`'s batches at or before `time`. Batch times rise with position, so this bisects `[0, head]`.
+pub(crate) async fn batch_at(head: &HeadState, storage: &Arc<BufferPool>, time: Timestamp) -> Result<u64> {
+    let current = head.cut();
+    if time >= current.system_time { return Ok(current.basis.position()); }
+    let (mut low, mut high) = (0, current.basis.position());
+    while low < high {
+        let middle = low + (high - low).div_ceil(2);
+        if batch_time(head, storage, middle).await? <= time { low = middle } else { high = middle - 1 }
+    }
+    Ok(low)
 }
 
 /// The root an `Announce` names: the top page named for its cut `through`.
@@ -192,7 +248,7 @@ mod tests {
         let at = meta.head().basis.position();
         let empty = BoundedCatalog::empty(incarnation(PARENT), Default::default(), &catalogs.store, Arc::clone(&catalogs.cache));
         let root = write_root(&empty.with_fold_meta(meta).unwrap(), &empty, Pos(at), &catalogs.store).await.unwrap();
-        ForkPin { at, root: root.digest }
+        ForkPin { at, root: root.digest, cap: None }
     }
 
     #[tokio::test]

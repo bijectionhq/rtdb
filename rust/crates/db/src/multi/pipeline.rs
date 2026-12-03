@@ -1863,6 +1863,7 @@ fn control_effect(record: &Record) -> Option<FoldMetaEffect> {
         }),
         Record::ForkReleased { child } => Some(FoldMetaEffect::ForkReleased { child: child.into_bytes() }),
         Record::HistoryWindow { micros } => Some(FoldMetaEffect::SetHistoryWindow { micros: *micros }),
+        Record::ForkMaterialized { at } => Some(FoldMetaEffect::ForkMaterialized { at: *at }),
         Record::NoticeApplied { ancestor, position, erase_by } => Some(FoldMetaEffect::NoticeApplied {
             ancestor: ancestor.into_bytes(), position: *position, erase_by: rtdb_types::Timestamp(*erase_by),
         }),

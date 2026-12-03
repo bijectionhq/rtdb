@@ -144,11 +144,13 @@ pub(crate) struct PendingCut {
     pub(crate) meta: Arc<FoldMeta>,
 }
 
-/// A fork's basis, pinned by content: the catalog root announced at `at` and its top-page digest.
+/// A fork's basis, pinned by content: the catalog root announced at `at` and its top-page digest, read as of the
+/// parent's system time `cap` when the fork is at a cut below the root.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct ForkPin {
     pub(crate) at: u64,
     pub(crate) root: [u8; 32],
+    pub(crate) cap: Option<Timestamp>,
 }
 
 /// A decoded retained record, held only while open chooses its root.
@@ -437,7 +439,9 @@ impl Committed {
         });
         // A fork child with no root of its own opens from the parent root its first record pins.
         let forked = match decoded.first().map(|first| (first.at, &first.entry.record)) {
-            Some((Lsn(1), Record::Forked { parent, at, root })) => Some((*parent, ForkPin { at: *at, root: *root })),
+            Some((Lsn(1), Record::Forked { parent, at, root, cap })) => {
+                Some((*parent, ForkPin { at: *at, root: *root, cap: cap.map(Timestamp) }))
+            }
             _ => None,
         };
         if root.is_none() && floor != Lsn(1) {
@@ -653,7 +657,7 @@ impl Committed {
                 }
                 self.generation
             }
-            Record::Forked { parent, at, root } => {
+            Record::Forked { parent, at, root, cap } => {
                 let expected = Lineage {
                     predecessor: Cut {
                         incarnation: crate::head::incarnation(*parent),
@@ -664,7 +668,13 @@ impl Committed {
                 if lsn != Lsn(1) || self.transactions.head().meta.lineage() != Some(expected) {
                     return Err(invalid("A fork child's basis is its first record"));
                 }
-                self.forked = Some((*parent, ForkPin { at: *at, root: *root }));
+                self.forked = Some((*parent, ForkPin { at: *at, root: *root, cap: cap.map(Timestamp) }));
+                self.generation
+            }
+            Record::ForkMaterialized { at } => {
+                if !self.rooted(lsn)? {
+                    self.transactions.fold_control(FoldMetaEffect::ForkMaterialized { at: *at })?;
+                }
                 self.generation
             }
             // Never skipped: a node below the floor stops here and redirects to a newer one.

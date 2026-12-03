@@ -535,7 +535,8 @@ fn check_publication(meta: &FoldMeta, head: Cut, receipt: &Receipt, tx: &Resolve
             FoldMetaEffect::ReclaimStoreHistory { .. } | FoldMetaEffect::AttachDatabase { .. }
             | FoldMetaEffect::DetachDatabase { .. } | FoldMetaEffect::SetHistoryWindow { .. }
             | FoldMetaEffect::NoticeApplied { .. } | FoldMetaEffect::RetainStoreHold { .. }
-            | FoldMetaEffect::ReleaseStoreHold { .. } | FoldMetaEffect::ExpireStoreHolds { .. } => return Err(invalid_record()),
+            | FoldMetaEffect::ReleaseStoreHold { .. } | FoldMetaEffect::ExpireStoreHolds { .. }
+            | FoldMetaEffect::ForkMaterialized { .. } => return Err(invalid_record()),
             FoldMetaEffect::ActivateCustodyOccurrence { occurrence, .. }
             | FoldMetaEffect::ActivateDerivedCustodyOccurrence { occurrence, .. } => {
                 if namespace.is_some() && !matches!(workload, Some(WorkloadFamily::CustodyWrite | WorkloadFamily::OriginalFamilyWrite))

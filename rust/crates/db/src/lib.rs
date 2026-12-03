@@ -18,6 +18,7 @@ pub use multi::{
     AppliedWatch, DescendantWaker, ErasureObserver, ExactMirrorView, ExactQuorumHeadProbe, ExactQuorumMirror, DEFAULT_HISTORY_WINDOW, GenerationChecker, MAX_HISTORY_WINDOW, MultiDatabase, MultiOptions, Obligation, ObligationReason, ObligationSet, ObligationSink, Parked, QuorumHead, ReclaimedKeys, Role, RotationReceipt, StoreVersionHold, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest, WakeReason, WritePipeline,
 };
 pub use rtdb_stream_journal::JournalId;
+pub use multi::fork::{ForkPoint, RestorableRange};
 pub use multi::StoreReadTurn;
 pub use multi::AdapterReadView;
 pub use multi::{TimedStoreAppend, TimedStoreAuthorizer, TimedStoreCommitment, TimedStoreReceipt};
