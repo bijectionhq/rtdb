@@ -394,6 +394,12 @@ mod tests {
     const INCARNATION: [u8; 16] = [1; 16];
     const GROUP: CustodyGroupId = [2; 16];
 
+    fn head() -> HeadState {
+        let store: Arc<dyn rtdb_storage::ObjectStore> = Arc::new(rtdb_storage::MemoryStore::default());
+        HeadState::empty(rtdb_storage::reclaim::names::legacy_incarnation(uuid::Uuid::from_bytes(INCARNATION)), FoldMeta::new(INCARNATION), &store,
+            rtdb_index::catalog::PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)), Default::default())
+    }
+
     struct TestClock;
     impl Clock for TestClock {
         fn now(&self) -> Timestamp {
@@ -563,7 +569,7 @@ mod tests {
     #[tokio::test]
     async fn response_terminal_recovers_after_fence_lost_reply_and_registry_removal() {
         let driver = Driver {
-            state: Mutex::new(TransactState::new(INCARNATION)),
+            state: Mutex::new(TransactState::new(head(), rtdb_types::MemoryBudget::new(1 << 27))),
             lose_reply: AtomicBool::new(false),
         };
         let cancellation = CancellationToken::new();
