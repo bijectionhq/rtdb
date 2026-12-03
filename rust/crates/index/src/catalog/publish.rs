@@ -121,11 +121,12 @@ impl TableCat {
 
     /// The decision on `record` at `at`: a derived publication's by `decide_derived`, any other's by `decide_files`.
     pub fn decide(&self, at: Pos, record: &PublishRecord) -> Decision {
-        if record.derivations().is_empty() { self.decide_files(at, record.publication()) } else { self.decide_derived(at, record) }
+        if record.is_derived() { self.decide_derived(at, record) } else { self.decide_files(at, record.publication()) }
     }
 
     /// A derived publication applies iff every trie it extends is still live and none of its new derived files reuses a
-    /// name the catalog knows; it is already applied once every derived file is recorded on its trie.
+    /// name the catalog knows; it is already applied once no live trie records a file of a definition version it retires
+    /// and every derived file it adds is recorded on its trie.
     fn decide_derived(&self, at: Pos, record: &PublishRecord) -> Decision {
         if self.retired.is_some() { return Decision::TableRetired; }
         let mut extended = Vec::with_capacity(record.derivations().len());
@@ -139,7 +140,9 @@ impl TableCat {
         let fresh: Vec<ObjectName> = extended.iter()
             .flat_map(|&(derivation, live)| derivation.artefacts().iter().map(|(name, _)| *name).filter(move |name| !recorded(live, *name)))
             .collect();
-        if fresh.is_empty() { return Decision::AlreadyApplied; }
+        let retiring = record.retirements().iter()
+            .any(|retirement| self.live_files().any(|live| live.descriptor.artefacts.iter().any(|file| retirement.matches(file))));
+        if fresh.is_empty() && !retiring { return Decision::AlreadyApplied; }
         if at <= record.publication().base { return Decision::BaseNotBeforePublication; }
         if let Some(&name) = fresh.iter().find(|&&name| self.life_of(&name).is_some() || self.live_files().any(|live| recorded(live, name))) {
             return Decision::OutputNotFresh(name);
@@ -192,7 +195,7 @@ impl TableCat {
             Decision::Applied => {}
             other => return Err(CatalogRefusal(other)),
         }
-        if !record.derivations().is_empty() { return Ok(self.derive(record)); }
+        if record.is_derived() { return Ok(self.derive(record)); }
         let first = p.inputs.iter().filter_map(|input| self.life_of(input)).map(|life| life.first)
             .chain(p.tail.map(|(lo, _)| Pos(lo.0.saturating_add(1)))).min().unwrap_or(at);
         let mut next = self.clone();
@@ -211,10 +214,24 @@ impl TableCat {
         Ok(next)
     }
 
-    /// Records each derivation's derived files on the trie it extends, in place of any the trie held for the same definition
-    /// version; the trie's data and metadata objects, and its lifetime, are unchanged.
+    /// Drops every derived file of each retired definition version from every live trie, rewriting only the leaves that
+    /// held one, then records each derivation's derived files on the trie it extends, in place of any the trie held for the
+    /// same definition version.
+    /// The tries' data and metadata objects, and their lifetimes, are unchanged; a dropped file's object is reachable from
+    /// the catalog no longer.
     fn derive(&self, record: &PublishRecord) -> Self {
         let mut next = self.clone();
+        let retired = |file: &publication::DerivedFile| record.retirements().iter().any(|retirement| retirement.matches(file));
+        if !record.retirements().is_empty() {
+            for leaf in next.leaves.values_mut() {
+                if !leaf.live.values().any(|live| live.descriptor.artefacts.iter().any(retired)) { continue; }
+                for live in Arc::make_mut(leaf).live.values_mut() {
+                    if live.descriptor.artefacts.iter().any(retired) {
+                        Arc::make_mut(&mut live.descriptor).artefacts.retain(|file| !retired(file));
+                    }
+                }
+            }
+        }
         for derivation in record.derivations() {
             next.edit_leaf_of(&derivation.trie(), |leaf| {
                 let Some(live) = leaf.live.get_mut(&derivation.trie()) else { return; };
@@ -377,5 +394,48 @@ mod tests {
         assert_eq!(catalog.decide(Pos(9), &derive(9, &[(1, derived(1, 50, 1))])), Decision::BaseNotBeforePublication);
         assert_eq!(catalog.decide(Pos(9), &derive(8, &[(1, derived(1, 50, 1)), (2, derived(2, 50, 1))])), Decision::Applied,
             "a group artefact is one object recorded on each trie it covers");
+    }
+
+    fn shared(seq: u64, version: i64) -> publication::DerivedFile {
+        let mut file = derived(0, seq, version);
+        file.metadata.as_mut().unwrap().definition_id = Some("geo".into());
+        file
+    }
+    fn retirement(version: u64) -> rtdb_format::Retirement {
+        rtdb_format::Retirement { kind: "spatial".into(), definition: "geo".into(), version }
+    }
+    fn retire(base: u64, version: u64, extends: &[(u64, publication::DerivedFile)]) -> PublishRecord {
+        rtdb_format::derived_retirement(&table(), Pos(base), vec![retirement(version)],
+            extends.iter().map(|(trie, artefact)| (name(*trie), vec![artefact.clone()])).collect()).unwrap()
+    }
+
+    #[test]
+    fn a_retirement_drops_its_definition_versions_files_from_every_live_trie_and_a_replay_is_already_applied() {
+        let catalog = TableCat::default().publish(Pos(6), &record(flush(0, 5, 1))).unwrap()
+            .publish(Pos(8), &record(flush(5, 7, 2))).unwrap()
+            .publish(Pos(9), &derive(8, &[(1, shared(50, 1)), (2, shared(51, 1))])).unwrap()
+            .publish(Pos(10), &derive(9, &[(1, derived(1, 52, 1))])).unwrap();
+        let retirement = retire(10, 1, &[]);
+        assert_eq!(catalog.decide(Pos(11), &retirement), Decision::Applied);
+        let retired = catalog.publish(Pos(11), &retirement).unwrap();
+        assert_eq!(artefacts_of(&retired, 1), vec![name(52)], "another definition's file stays");
+        assert_eq!(artefacts_of(&retired, 2), Vec::<ObjectName>::new());
+        assert_eq!(retired.live_file(&name(1)), catalog.live_file(&name(1)), "the trie's objects and class are unchanged");
+        assert_eq!(retired.decide(Pos(12), &retirement), Decision::AlreadyApplied);
+        assert_eq!(TableCat::default().publish(Pos(6), &record(flush(0, 5, 1))).unwrap().decide(Pos(7), &retire(6, 1, &[])),
+            Decision::AlreadyApplied, "a version no trie records is already retired");
+        assert_eq!(catalog.retire(Pos(11)).decide(Pos(12), &retirement), Decision::TableRetired);
+    }
+
+    #[test]
+    fn a_retirement_with_derivations_replaces_one_version_with_the_next_in_one_step() {
+        let catalog = TableCat::default().publish(Pos(6), &record(flush(0, 5, 1))).unwrap()
+            .publish(Pos(7), &derive(6, &[(1, shared(50, 1))])).unwrap();
+        let replacement = retire(7, 1, &[(1, shared(51, 2))]);
+        let replaced = catalog.publish(Pos(8), &replacement).unwrap();
+        assert_eq!(artefacts_of(&replaced, 1), vec![name(51)]);
+        assert_eq!(replaced.decide(Pos(9), &replacement), Decision::AlreadyApplied);
+        assert!(rtdb_format::derived_retirement(&table(), Pos(7), vec![retirement(2)], vec![(name(1), vec![shared(51, 2)])]).is_err(),
+            "a publication does not add a file of a version it retires");
     }
 }

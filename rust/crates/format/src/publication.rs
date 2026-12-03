@@ -92,6 +92,7 @@ pub struct PublishRecord {
     publication: kernel::Publication,
     files: Vec<FileMeta>,
     derivations: Vec<Derivation>,
+    retirements: Vec<Retirement>,
 }
 
 /// The SHA-256 of the file at `path`, which a builder records as its derived file's digest.
@@ -126,6 +127,44 @@ impl Derivation {
     }
 }
 
+/// One definition version whose derived files a derived publication drops from every live trie of its table.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Retirement {
+    pub kind: String,
+    pub definition: String,
+    pub version: u64,
+}
+
+impl Retirement {
+    /// Whether `file` was derived for this definition version.
+    pub fn matches(&self, file: &publication::DerivedFile) -> bool {
+        file.metadata.as_ref().is_some_and(|record| Self::of(record).as_ref() == Some(self))
+    }
+
+    /// The definition version `record` was derived for.
+    pub fn of(record: &proto::ArtefactRecord) -> Option<Self> {
+        Some(Self {
+            kind: record.kind().to_owned(),
+            definition: record.definition_id().to_owned(),
+            version: u64::try_from(record.definition_version()).ok()?,
+        })
+    }
+
+    fn try_from_wire(wire: &publication::DerivedRetirement) -> Result<Self> {
+        Ok(Self {
+            kind: wire.kind.clone().ok_or_else(|| missing("retirement kind"))?,
+            definition: wire.definition.clone().ok_or_else(|| missing("retirement definition"))?,
+            version: wire.version.ok_or_else(|| missing("retirement version"))?,
+        })
+    }
+}
+
+impl From<&Retirement> for publication::DerivedRetirement {
+    fn from(retirement: &Retirement) -> Self {
+        Self { kind: Some(retirement.kind.clone()), definition: Some(retirement.definition.clone()), version: Some(retirement.version) }
+    }
+}
+
 /// The publication adding `derivations`' derived files to live tries of `table`, planned against the catalog at `base`.
 /// It has no inputs, tail or outputs: each trie keeps its data and metadata objects, and gains the derived files, which are
 /// stored under fresh object names.
@@ -139,6 +178,23 @@ pub fn derived_publication(table: &TableRef, base: Pos, derivations: Vec<(kernel
         derivations: derivations.into_iter()
             .map(|(trie, artefacts)| publication::Derivation { trie: Some(trie.into()), artefacts })
             .collect(),
+        ..Default::default()
+    })
+}
+
+/// The derived publication dropping every derived file of each of `retirements` from every live trie of `table`, then
+/// adding `derivations`' derived files, planned against the catalog at `base`.
+/// Carrying both makes replacing one definition version with the next a single step.
+pub fn derived_retirement(table: &TableRef, base: Pos, retirements: Vec<Retirement>,
+    derivations: Vec<(kernel::ObjectName, Vec<publication::DerivedFile>)>) -> Result<PublishRecord>
+{
+    PublishRecord::try_from(proto::Publication {
+        table: Some(publication::Table { schema: Some(table.schema.clone()), name: Some(table.table.clone()) }),
+        base: Some(base.0),
+        derivations: derivations.into_iter()
+            .map(|(trie, artefacts)| publication::Derivation { trie: Some(trie.into()), artefacts })
+            .collect(),
+        retirements: retirements.iter().map(Into::into).collect(),
         ..Default::default()
     })
 }
@@ -159,6 +215,7 @@ impl PublishRecord {
             drop_markers_below: drop_markers_below.map(|position| position.0),
             absorbs_erase: absorbs_erase.map(|position| position.0),
             derivations: Vec::new(),
+            retirements: Vec::new(),
         })?;
         if record.publication != *publication {
             return Err(invalid_publication("Publication outputs are not its descriptors' data objects, in order"));
@@ -176,6 +233,12 @@ impl PublishRecord {
     /// The live tries a derived publication extends; empty for any other publication.
     pub fn derivations(&self) -> &[Derivation] { &self.derivations }
 
+    /// The definition versions whose derived files this publication drops, before it adds its derivations'.
+    pub fn retirements(&self) -> &[Retirement] { &self.retirements }
+
+    /// Whether this is a derived publication: one that only drops or adds derived files of live tries.
+    pub fn is_derived(&self) -> bool { !self.derivations.is_empty() || !self.retirements.is_empty() }
+
     /// What replay folds: `CatalogEvent::Publish(publication, files)`.
     pub fn into_parts(self) -> (kernel::Publication, Vec<FileMeta>) { (self.publication, self.files) }
 }
@@ -191,7 +254,8 @@ impl TryFrom<proto::Publication> for PublishRecord {
         let files = publication_files(&wire)?;
         let publication = kernel::Publication::try_from(&wire)?;
         let derivations = wire.derivations.iter().map(Derivation::try_from_wire).collect::<Result<Vec<_>>>()?;
-        if !derivations.is_empty() && !(publication.inputs.is_empty() && publication.tail.is_none() && publication.outputs.is_empty()
+        let retirements = wire.retirements.iter().map(Retirement::try_from_wire).collect::<Result<Vec<_>>>()?;
+        if !(derivations.is_empty() && retirements.is_empty()) && !(publication.inputs.is_empty() && publication.tail.is_none() && publication.outputs.is_empty()
             && publication.drop_markers_below.is_none() && publication.absorbs_erase.is_none())
         {
             return Err(invalid_publication("A derived publication has inputs, a tail, outputs or an erasure field"));
@@ -200,7 +264,14 @@ impl TryFrom<proto::Publication> for PublishRecord {
         if let Some(derivation) = derivations.iter().find(|derivation| !tries.insert(derivation.trie)) {
             return Err(invalid_publication(format!("A derived publication extends {:?} twice", derivation.trie)));
         }
-        Ok(Self { wire, publication, files, derivations })
+        let mut retired = std::collections::BTreeSet::new();
+        if retirements.iter().any(|retirement| !retired.insert(retirement)) {
+            return Err(invalid_publication("A derived publication retires one definition version twice"));
+        }
+        if derivations.iter().flat_map(Derivation::artefacts).any(|(_, file)| retirements.iter().any(|retirement| retirement.matches(file))) {
+            return Err(invalid_publication("A derived publication adds a derived file of a definition version it retires"));
+        }
+        Ok(Self { wire, publication, files, derivations, retirements })
     }
 }
 
@@ -396,6 +467,25 @@ mod tests {
         let mut with_file = descriptor(7, TrieKey::l0(rtdb_types::BlockIndex(1)).unwrap());
         with_file.artefacts.push(derived_file(40));
         assert_eq!(with_file.object_names().collect::<Vec<_>>(), vec![name(7), name(107), name(40)]);
+    }
+
+    #[test]
+    fn a_retirement_round_trips_and_refuses_outputs_a_repeated_version_or_a_file_of_a_version_it_retires() {
+        let table = TableRef::new("public", "inventory");
+        let geo = |version| Retirement { kind: "spatial".into(), definition: "geo".into(), version };
+        let record = derived_retirement(&table, Pos(6), vec![geo(1)], Vec::new()).unwrap();
+        let decoded = PublishRecord::try_from(proto::Publication::decode(proto::Publication::from(&record).encode_to_vec().as_slice()).unwrap()).unwrap();
+        assert_eq!(decoded, record);
+        assert_eq!(decoded.retirements(), [geo(1)]);
+        assert!(decoded.is_derived() && decoded.derivations().is_empty() && decoded.files().is_empty());
+        assert!(geo(1).matches(&derived_file(40)) && !geo(2).matches(&derived_file(40)));
+
+        let wire = proto::Publication::from(&record);
+        assert!(PublishRecord::try_from(proto::Publication { outputs: outputs(), ..wire.clone() }).is_err());
+        assert!(PublishRecord::try_from(proto::Publication { tail: Some(publication::Tail { lower: Some(1), upper: Some(2) }), ..wire }).is_err());
+        assert!(derived_retirement(&table, Pos(6), vec![geo(1), geo(1)], Vec::new()).is_err());
+        assert!(derived_retirement(&table, Pos(6), vec![geo(1)], vec![(name(7), vec![derived_file(40)])]).is_err());
+        assert!(derived_retirement(&table, Pos(6), vec![geo(2)], vec![(name(7), vec![derived_file(40)])]).is_ok());
     }
 
     #[test]

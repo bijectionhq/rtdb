@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use rtdb_format::{derived_publication, keys::{TrieKey, published_object_key}, log::proto::{ArtefactRecord, publication}};
+use rtdb_format::{Retirement, derived_publication, derived_retirement, keys::{TrieKey, published_object_key}, log::proto::{ArtefactRecord, publication}};
 use rtdb_storage::{ObjectKey, ObjectStore, allocation::ObjectAllocator};
 use rtdb_types::{Anomaly, Result, TableRef, kernel::{Digest, Pos}};
 
@@ -39,6 +39,15 @@ pub async fn publish_derived_file(store: &dyn ObjectStore, publisher: &dyn Deriv
     };
     let record = derived_publication(table, base, extends.into_iter().map(|trie| (trie, vec![file.clone()])).collect())?;
     publisher.publish_derived(record).await
+}
+
+/// Publishes the retirement of every derived file of each of `retirements` from the live tries of `table`, planned
+/// against the catalog at `base`, for a definition version that has left force.
+/// The dropped files' objects are reachable from the catalog no longer, so garbage collection reclaims them.
+pub async fn retire_derived(publisher: &dyn DerivedPublisher, table: &TableRef, base: Pos, retirements: Vec<Retirement>)
+    -> Result<Decision>
+{
+    publisher.publish_derived(derived_retirement(table, base, retirements, Vec::new())?).await
 }
 
 /// Whether any of `tries` was published with object names, so that a file derived from it has to enter the catalog
@@ -111,5 +120,18 @@ mod tests {
         assert!(!any_published(&keyed, &table, &[key.clone()]));
         assert!(any_published(&catalog, &table, &[key]));
         std::fs::remove_file(&file).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_retirement_is_published_as_a_derived_publication_with_no_derivations() {
+        let table = TableRef::new("public", "docs");
+        let publisher = Recording::default();
+        let retirement = Retirement { kind: "spatial".into(), definition: "geo".into(), version: 1 };
+        assert_eq!(retire_derived(&publisher, &table, Pos(3), vec![retirement.clone()]).await.unwrap(), Decision::Applied);
+        let published = publisher.0.lock().pop().unwrap();
+        assert!(published.is_derived());
+        assert!(published.derivations().is_empty());
+        assert_eq!(published.retirements(), [retirement]);
+        assert_eq!(published.publication().base, Pos(3));
     }
 }

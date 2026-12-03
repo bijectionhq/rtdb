@@ -33,7 +33,7 @@ pub mod generated {
 }
 
 pub use generated::xtdb::{block, cols, database, log, postgres, trie};
-pub use publication::{Derivation, PublishRecord, derived_publication, file_meta, file_sha256, publication_files};
+pub use publication::{Derivation, PublishRecord, Retirement, derived_publication, derived_retirement, file_meta, file_sha256, publication_files};
 impl From<rtdb_types::PhysicalObjectVersion> for log::proto::PublishedObjectVersion {
     fn from(object: rtdb_types::PhysicalObjectVersion) -> Self {
         let rtdb_types::PhysicalObjectVersion { namespace, key, version } = object;

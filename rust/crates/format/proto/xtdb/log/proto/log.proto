@@ -125,6 +125,13 @@ message Publication {
         repeated DerivedFile artefacts = 2;
     }
 
+    // Every derived file of one definition version, dropped from every live trie of the table.
+    message DerivedRetirement {
+        string kind = 1;
+        string definition = 2;
+        uint64 version = 3;
+    }
+
     Table table = 1;
     uint64 base = 2;
     repeated ObjectName inputs = 3;
@@ -134,6 +141,8 @@ message Publication {
     uint64 absorbs_erase = 7;
     // Set only on a derived publication, which has no inputs, tail or outputs.
     repeated Derivation derivations = 8;
+    // Set only on a derived publication; applied before its derivations.
+    repeated DerivedRetirement retirements = 9;
 }
 
 // Files garbage collection deleted, folded only by the catalog.
