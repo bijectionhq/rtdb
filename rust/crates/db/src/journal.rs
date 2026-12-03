@@ -4,10 +4,13 @@
 
 use std::{sync::Arc, time::Duration};
 
-use bytes::Bytes;
 use rtdb_crypt::Context;
-use rtdb_format::journal::Record;
-use rtdb_stream_journal::{Epoch, HeadLin, JournalError, LogHandle, Lsn, Page, Result as JournalResult, StreamId};
+use rtdb_format::journal::{GrantAnchor, Record};
+use rtdb_index::fold_meta::FoldMetaEffect;
+use rtdb_stream_journal::{
+    Epoch, HeadLin, JournalError, LogHandle, Lsn, Page, Record as JournalRecord, Result as JournalResult, StreamId,
+};
+use rtdb_tx::transact::{Effect, TransactionRecord};
 use rtdb_store::DatabaseKeys;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use uuid::Uuid;
@@ -191,11 +194,12 @@ impl Stream {
         self.log()?.trim(epoch, certified.through).await
     }
 
-    pub(crate) async fn encode(&self, lsn: Lsn, entry: &Entry) -> Result<Bytes> {
+    pub(crate) async fn encode(&self, lsn: Lsn, entry: &Entry) -> Result<JournalRecord> {
         let record = pack_record(&entry.record)?;
         let plaintext = encode_entry(entry.epoch.0, &record);
         let context = Context::Journal { lsn: lsn.0 };
-        Ok(self.keys.seal(entry.generation, context, &plaintext).await?.into())
+        let bytes = self.keys.seal(entry.generation, context, &plaintext).await?.into();
+        Ok(JournalRecord { bytes, masking: masking(&entry.record)? })
     }
 
     pub(crate) async fn decode(&self, lsn: Lsn, bytes: &[u8]) -> Result<Entry> {
@@ -212,14 +216,14 @@ impl Stream {
     /// The one append path: `append(epoch, at, records)` with `at` the position after the acknowledged head.
     /// A group is split only at the journal's record and byte limits. An error may leave a committed prefix: the
     /// caller reads the head, then resends the identical remainder or withdraws.
-    pub(crate) async fn append(&self, epoch: Epoch, records: Vec<(Lsn, Bytes)>) -> JournalResult<Lsn> {
+    pub(crate) async fn append(&self, epoch: Epoch, records: Vec<(Lsn, JournalRecord)>) -> JournalResult<Lsn> {
         let log = self.log()?;
         let first = records.first().ok_or(JournalError::Unavailable)?.0;
-        for (index, (lsn, payload)) in records.iter().enumerate() {
+        for (index, (lsn, record)) in records.iter().enumerate() {
             if first.0.checked_add(index as u64) != Some(lsn.0) {
                 return Err(JournalError::Unavailable);
             }
-            if payload.len() > APPEND_BYTES {
+            if record.bytes.len() > APPEND_BYTES {
                 return Err(JournalError::TooLarge { max: APPEND_BYTES });
             }
         }
@@ -228,11 +232,11 @@ impl Stream {
         while let Some(&(at, _)) = records.peek() {
             let mut bytes = 0;
             let mut group = Vec::new();
-            while let Some((_, payload)) = records.peek() {
-                if group.len() == APPEND_RECORDS || bytes + payload.len() > APPEND_BYTES {
+            while let Some((_, record)) = records.peek() {
+                if group.len() == APPEND_RECORDS || bytes + record.bytes.len() > APPEND_BYTES {
                     break;
                 }
-                bytes += payload.len();
+                bytes += record.bytes.len();
                 group.push(records.next().expect("peeked record").1);
             }
             let expected = Lsn(at.0 + (group.len() as u64 - 1));
@@ -292,6 +296,62 @@ fn unpack_record(bytes: &[u8]) -> Result<Record> {
             }
             Record::decode(&decoded)
         }
+    }
+}
+
+/// Whether `record` can change what a cut below its own position reads: a row it erases, a floor it raises, custody
+/// it revokes or moves away, a key it condemns. A reader may serve such a cut from a head behind the journal only
+/// while no masking record lies between that head and the journal's.
+pub(crate) fn masking(record: &Record) -> Result<bool> {
+    Ok(match record {
+        Record::Tx { payload, .. } => match TransactionRecord::decode(payload)? {
+            TransactionRecord::Tx(tx) => tx.effects().iter().any(effect_masks),
+            TransactionRecord::Settle { .. } => true,
+            TransactionRecord::Refuse { .. } => false,
+        },
+        // A timed transaction's effects, an erase among them, take effect at its `Settle`, not at its own record.
+        Record::Settle { .. } => true,
+        Record::Refuse { .. } => false,
+        // Each raises the history floor or bounds the next raise.
+        Record::Announce(_) | Record::HistoryWindow { .. } | Record::NoticeApplied { .. } => true,
+        Record::StorePurgeFloor { .. } | Record::StorePurgeReclaim { .. } => true,
+        Record::KeyRetirement { .. } | Record::FormatFloor { .. } => true,
+        Record::GrantAnchor(GrantAnchor::Issued { .. }) => true,
+        Record::GrantAnchor(GrantAnchor::Settled { .. }) => false,
+        Record::Publish(_) | Record::Removed { .. } | Record::FlushCut { .. } => false,
+        Record::KeyRotate { .. } => false,
+        Record::Pin(_) | Record::Unpin { .. } | Record::Hold(_) | Record::Unhold { .. } | Record::StoreHold { .. } => false,
+        Record::Fork { .. } | Record::ForkReleased { .. } | Record::Forked { .. } => false,
+        Record::Lease { .. } | Record::WriterRelease { .. } | Record::HoldingRelease { .. }
+        | Record::DeploymentRetirement { .. } | Record::Commissioned => false,
+    })
+}
+
+fn effect_masks(effect: &Effect) -> bool {
+    match effect {
+        Effect::Erase { .. } => true,
+        Effect::Meta(change) => fold_meta_masks(change),
+        Effect::Put { .. } | Effect::Delete { .. } | Effect::StoreReading(_) | Effect::StoreKey(_)
+        | Effect::StoreSize { .. } | Effect::CountGroup { .. } => false,
+    }
+}
+
+fn fold_meta_masks(change: &FoldMetaEffect) -> bool {
+    match change {
+        FoldMetaEffect::RevokeCustodyGroup { .. } | FoldMetaEffect::CustodyRelease(_)
+        | FoldMetaEffect::NativeCustodyTransfer { .. } | FoldMetaEffect::NativeDependentCustody(_) => true,
+        FoldMetaEffect::ReclaimStoreHistory { .. } | FoldMetaEffect::SetHistoryWindow { .. }
+        | FoldMetaEffect::NoticeApplied { .. } => true,
+        FoldMetaEffect::GrantIssued { .. } | FoldMetaEffect::DetachDatabase { .. } => true,
+        // A cut below the head reads the definitions in force at its own system time.
+        FoldMetaEffect::Define { .. } => false,
+        FoldMetaEffect::CreateCustodyGroup { .. } | FoldMetaEffect::ReserveCustodyPlacement { .. }
+        | FoldMetaEffect::ActivateCustodyOccurrence { .. } | FoldMetaEffect::ActivateDerivedCustodyOccurrence { .. }
+        | FoldMetaEffect::ScopedHold { .. } => false,
+        FoldMetaEffect::StoreWriterFence { .. } | FoldMetaEffect::StoreWriterHandoff { .. }
+        | FoldMetaEffect::ClaimStoreWriter { .. } => false,
+        FoldMetaEffect::AttachDatabase { .. } | FoldMetaEffect::GrantSettled { .. } => false,
+        FoldMetaEffect::ForkPinned { .. } | FoldMetaEffect::ForkReleased { .. } => false,
     }
 }
 
@@ -364,6 +424,30 @@ mod tests {
         assert_eq!(unpack_record(&frame).unwrap_err().code, "rtdb/journal-record-compression");
         frame[start..start + 4].copy_from_slice(&((record.encode().unwrap().len() + 1) as u32).to_be_bytes());
         assert_eq!(unpack_record(&frame).unwrap_err().code, "rtdb/journal-record-compression");
+    }
+
+    #[test]
+    fn erases_revocations_settlements_and_floor_raises_mask_older_cuts_and_row_writes_do_not() {
+        use rtdb_types::{EntityId, Interval, TableRef};
+        let table = TableRef::new("public", "notes");
+        let id = EntityId::Integer(1);
+
+        assert!(effect_masks(&Effect::Erase { table: table.clone(), id: id.clone() }));
+        assert!(effect_masks(&Effect::Meta(FoldMetaEffect::RevokeCustodyGroup { group: [5; 16] })));
+        assert!(effect_masks(&Effect::Meta(FoldMetaEffect::SetHistoryWindow { micros: 5 })));
+        assert!(!effect_masks(&Effect::Delete { table, id, valid: Interval::ALL }));
+        assert!(!effect_masks(&Effect::Meta(FoldMetaEffect::CreateCustodyGroup { group: [5; 16] })));
+
+        for record in [Record::HistoryWindow { micros: 5 }, Record::Settle { tx_lsn: 1 },
+            Record::KeyRetirement { generation: 2, rotation_lsn: 3, observed_at: 4, unreadable_by: Some(5), armed: true }]
+        {
+            assert!(masking(&record).unwrap(), "{record:?}");
+        }
+        for record in [Record::FlushCut { tx_lsn: 1 }, Record::Refuse { tx_lsn: 1 }, Record::KeyRotate { generation: 2, at: 3 },
+            Record::Removed { names: Vec::new() }]
+        {
+            assert!(!masking(&record).unwrap(), "{record:?}");
+        }
     }
 
     #[test]

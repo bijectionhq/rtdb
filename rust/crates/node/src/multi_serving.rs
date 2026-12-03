@@ -105,7 +105,7 @@ pub struct MultiServing {
     residence_gate: Option<WriterWorkGate>,
     heads: view_cache::FreshViewCoalescer<Arc<HeadReply>>,
     exact_mirror: rtdb_db::ExactQuorumMirror,
-    quorum_head: view_cache::FreshViewCoalescer<u64>,
+    quorum_head: view_cache::FreshViewCoalescer<rtdb_db::QuorumHead>,
     root_leases: Option<Arc<NodeRootLeases>>,
     root_lease_length: Duration,
 }
@@ -650,8 +650,8 @@ impl MultiServing {
     }
 
     /// The committed head, read without the database lock, for an `Exactly` or `AtLeast` read whose basis it covers.
-    /// A journal past the mirrored head may hold another writer's erase or revocation, which a cut below it must
-    /// see, so the read then takes the confirmed path however old its basis.
+    /// Rows written past it leave its cuts as they were, but an erase, revocation or floor raise there, by this
+    /// writer or a successor, changes them, so the read then takes the confirmed path however old its basis.
     async fn mirrored_head(&self, at: At) -> Result<Option<HeadReply>> {
         let (At::Exactly(basis) | At::AtLeast(basis)) = at else { return Ok(None) };
         let known_current = Instant::now();
@@ -660,8 +660,7 @@ impl MultiServing {
             let probe = mirrored.probe.clone();
             async move { probe.head().await }
         }).await?;
-        rtdb_db::ExactQuorumHeadProbe::require_at_least(live, mirrored.committed_head)?;
-        if live != mirrored.committed_head {
+        if !live.agrees_through(mirrored.committed_head)? {
             return Ok(None);
         }
         let root = self.root_leases.as_ref()
@@ -2572,5 +2571,45 @@ mod tests {
             let error = view.root_lease.as_ref().unwrap().check().await.unwrap_err();
             assert_eq!(error.code, "rtdb/root-collected");
         }
+    }
+
+    /// A writer that committed row 1 ("one") and was then superseded by a successor at epoch 2, which writes on while
+    /// the first writer's mirror stays where it was: the first writer, the successor and the basis of row 1.
+    async fn superseded_writer() -> (TestCell, MultiServing, MultiDatabase, Basis) {
+        let cell = TestCell::new(Arc::new(|| Timestamp(10)));
+        let id = Uuid::from_u128(1);
+        let log = cell.log(id).await;
+        let writer = MultiServing::new(cell.writer(id, &log, 1).await, Arc::clone(&cell.memory), Arc::clone(&cell.buffers));
+        let written = writer.transact(note(1, 1, "one"), &CancellationToken::new()).await.unwrap().basis;
+        log.release(rtdb_stream_journal::Epoch(1), None).await.unwrap();
+        let successor = cell.writer(id, &log, 2).await;
+        (cell, writer, successor, written)
+    }
+
+    #[tokio::test]
+    #[ignore = "needs Logkeeper §5a in code"]
+    async fn an_exact_read_at_an_old_cut_is_served_from_the_mirror_while_the_journal_runs_ahead_with_row_writes() {
+        let (cell, writer, mut successor, written) = superseded_writer().await;
+        for key in 2..6 {
+            successor.transact(&note(key, i64::from(key), "later")).await.unwrap();
+        }
+
+        let mirrored = writer.mirrored_head(At::Exactly(written)).await.unwrap().expect("row writes leave the mirror serving");
+        assert!(mirrored.head.cut().basis < successor.head().cut().basis, "the journal ran ahead of the mirror");
+        let view = writer.open_view(Arc::new(mirrored), &notes_at(At::Exactly(written)), false).await.unwrap();
+        assert_eq!(view.cut.basis, written);
+        assert_eq!(titles(view, &cell).await, vec![Value::Utf8("one".into())]);
+    }
+
+    #[tokio::test]
+    async fn an_exact_read_at_an_old_cut_takes_the_confirmed_path_past_an_erase_and_reads_the_row_erased() {
+        let (cell, writer, mut successor, written) = superseded_writer().await;
+        successor.transact(&erase_note(2, 1)).await.unwrap();
+        successor.transact(&note(3, 3, "later")).await.unwrap();
+
+        assert!(writer.mirrored_head(At::Exactly(written)).await.unwrap().is_none());
+        let view = writer.query(notes_at(At::Exactly(written)), false, Timestamp(10), &CancellationToken::new()).await.unwrap();
+        assert_eq!(view.cut.basis, written);
+        assert_eq!(titles(view, &cell).await, Vec::<Value>::new());
     }
 }

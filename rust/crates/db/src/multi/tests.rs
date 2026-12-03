@@ -2942,3 +2942,13 @@ async fn a_revoked_custody_groups_key_is_owed_at_its_legal_deadline_when_the_dat
     let parked = writer.park().await.unwrap();
     assert_eq!(owed(&parked.obligations.obligations, ObligationReason::CustodyDestroy), Some(revoked.system_time.0 + bound));
 }
+
+#[test]
+fn a_committed_head_agrees_with_the_journal_until_a_masking_record_passes_it() {
+    let committed = 7;
+    assert!(QuorumHead { head: 7, last_masking: 3 }.agrees_through(committed).unwrap());
+    assert!(QuorumHead { head: 12, last_masking: 7 }.agrees_through(committed).unwrap(), "rows written past it");
+    assert!(!QuorumHead { head: 12, last_masking: 8 }.agrees_through(committed).unwrap());
+    let regressed = QuorumHead { head: 6, last_masking: 0 }.agrees_through(committed).unwrap_err();
+    assert_eq!(regressed.code, "rtdb/journal-regressed");
+}

@@ -96,8 +96,8 @@ impl MultiDatabase {
         }
         let record = Record::Forked { parent: Uuid::from_u128(basis.parent.0), at: basis.at.0, root: basis.image };
         let entry = Entry { epoch, generation: 1, record };
-        let bytes = self.stream.encode(Lsn(1), &entry).await?;
-        match self.stream.append(epoch, vec![(Lsn(1), bytes)]).await {
+        let encoded = self.stream.encode(Lsn(1), &entry).await?;
+        match self.stream.append(epoch, vec![(Lsn(1), encoded)]).await {
             Ok(_) | Err(JournalError::Conflict { .. }) => Ok(()),
             Err(error) => Err(journal_error(error)),
         }

@@ -7,7 +7,7 @@ use rtdb_tenure::port::{
     Pos, Promise, TenureKind, TerminalLog,
 };
 
-use crate::{Epoch, JournalError, LogHandle, Lsn, NodeId, Tenure};
+use crate::{Epoch, JournalError, LogHandle, Lsn, NodeId, Record, Tenure};
 
 impl FencedLog for LogHandle {
     type Batch = Vec<Bytes>;
@@ -28,8 +28,11 @@ impl FencedLog for LogHandle {
         at: Pos,
         batch: &'a Self::Batch,
     ) -> PortFuture<'a, Result<Pos, AppendError>> {
+        // The port's bytes carry no record kind, so each counts as masking: an over-report only costs readers the
+        // mirrored head.
+        let records: Vec<Record> = batch.iter().map(|bytes| Record { bytes: bytes.clone(), masking: true }).collect();
         Box::pin(async move {
-            LogHandle::append(self, Epoch(epoch.0), Lsn(at.0), batch.clone())
+            LogHandle::append(self, Epoch(epoch.0), Lsn(at.0), records)
                 .await
                 .map(|pos| Pos(pos.0))
                 .map_err(append_error)

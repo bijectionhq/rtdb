@@ -278,6 +278,9 @@ impl Keepers {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HeadLin {
     pub head: Lsn,
+    /// The highest position at or below `head` whose record is masking (CONTRACT §5a); `Lsn(0)` if none. It is read
+    /// in the same probe as `head`, and over-reports rather than misses.
+    pub last_masking: Lsn,
     pub floor: Lsn,
     pub epoch: Option<Epoch>,
     pub kind: Option<ClaimKind>,
@@ -299,9 +302,28 @@ pub struct HeadLin {
     pub fork: Option<ForkBasis>,
 }
 
+/// One record of an append (CONTRACT §5a): its bytes, and whether it changes what a cut below its own position reads.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Record {
+    pub bytes: Bytes,
+    pub masking: bool,
+}
+
+// CONTRACT §5a's `Record` and `View::last_masking` are not in the pinned Logkeeper's code yet. Until they are, the
+// masking bit stops at these two functions, and every position up to the head counts as masking, which keeps every
+// reader off the mirrored head whenever the journal is past it.
+fn contract_records(records: Vec<Record>) -> Vec<Bytes> {
+    records.into_iter().map(|record| record.bytes).collect()
+}
+
+fn last_masking(view: &View) -> Lsn {
+    view.head
+}
+
 impl From<View> for HeadLin {
     fn from(view: View) -> Self {
         Self {
+            last_masking: last_masking(&view),
             head: view.head,
             floor: view.floor,
             epoch: view.epoch,
@@ -402,8 +424,8 @@ impl LogHandle {
 
     /// Appends a contiguous batch at `at` under the caller's tenure. Under
     /// `Durability::Archived` it returns once the archive cut covers it.
-    pub async fn append(&self, epoch: Epoch, at: Lsn, records: Vec<Bytes>) -> Result<Lsn> {
-        self.journal().append(self.stream, epoch, at, records).await
+    pub async fn append(&self, epoch: Epoch, at: Lsn, records: Vec<Record>) -> Result<Lsn> {
+        self.journal().append(self.stream, epoch, at, contract_records(records)).await
     }
 
     /// Advances the retained floor through `through`: the older of the two

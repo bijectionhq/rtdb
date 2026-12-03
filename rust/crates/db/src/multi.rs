@@ -123,15 +123,26 @@ pub struct ExactQuorumHeadProbe {
 }
 
 impl ExactQuorumHeadProbe {
-    pub async fn head(&self) -> Result<u64> {
-        Ok(self.stream.head().await.map_err(journal_error)?.0)
+    pub async fn head(&self) -> Result<QuorumHead> {
+        let head = self.stream.head_lin().await.map_err(journal_error)?;
+        Ok(QuorumHead { head: head.head.0, last_masking: head.last_masking.0 })
     }
+}
 
-    pub fn require_at_least(head: u64, committed: u64) -> Result<()> {
-        if head < committed {
-            return Err(journal_head_regressed(Lsn(head), Lsn(committed)));
+/// The journal's linearizable head and the last masking record at or below it, from one probe.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct QuorumHead {
+    pub head: u64,
+    pub last_masking: u64,
+}
+
+impl QuorumHead {
+    /// Whether a head committed through `committed` reads every cut at or below it as this one does.
+    pub fn agrees_through(self, committed: u64) -> Result<bool> {
+        if self.head < committed {
+            return Err(journal_head_regressed(Lsn(self.head), Lsn(committed)));
         }
-        Ok(())
+        Ok(self.last_masking <= committed)
     }
 }
 
@@ -164,7 +175,7 @@ pub struct ExactQuorumMirror {
 
 impl ExactQuorumMirror {
     /// The mirrored head, when it covers `basis`.
-    /// It is the head the confirmed path would read only while the journal's head is still `committed_head`.
+    /// Its cuts read as the confirmed path's do only while the journal holds no masking record past `committed_head`.
     pub fn probe(&self, basis: Basis) -> Option<ExactMirrorView> {
         let guard = self.snapshot.read().unwrap_or_else(|e| e.into_inner());
         let state = guard.as_ref()?;
@@ -853,12 +864,12 @@ impl MultiDatabase {
             generation: self.state().generation,
             record,
         };
-        let bytes = self.stream.encode(at, &entry).await?;
-        let tail: [u8; 32] = Sha256::digest(&bytes).into();
-        let charge = retained_charge(bytes.len());
+        let encoded = self.stream.encode(at, &entry).await?;
+        let tail: [u8; 32] = Sha256::digest(&encoded.bytes).into();
+        let charge = retained_charge(encoded.bytes.len());
         self.require_authority(tenure)?;
         self.journal_budget().admit(charge, JournalAppend::Settlement)?;
-        match self.stream.append(tenure.epoch, vec![(at, bytes)]).await {
+        match self.stream.append(tenure.epoch, vec![(at, encoded)]).await {
             Ok(head) if head == at => {}
             Ok(_) => {
                 self.writer = None;

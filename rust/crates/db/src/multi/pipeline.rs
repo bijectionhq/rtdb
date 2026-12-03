@@ -473,19 +473,19 @@ impl Authority {
             }
             super::replay_protection::record(self.store.as_ref(), &write.entry.record)
                 .await.map_err(AttemptError::Local)?;
-            let bytes = self
+            let record = self
                 .stream
                 .encode(write.at, &write.entry)
                 .await
                 .map_err(AttemptError::Local)?;
-            records.push((write.at, bytes));
+            records.push((write.at, record));
         }
         let upper = self.upper();
         let cutoff = writes.iter().filter_map(|write| write.admit_before).min();
         if cutoff.is_some_and(|cutoff| upper >= cutoff) {
             return Err(AttemptError::Local(workload::denied()));
         }
-        let charges: Vec<_> = records.iter().map(|(_, bytes)| retained_charge(bytes.len())).collect();
+        let charges: Vec<_> = records.iter().map(|(_, record)| retained_charge(record.bytes.len())).collect();
         let append = if writes.iter().any(|write| matches!(write.entry.record, Record::Tx { .. })) {
             JournalAppend::Transaction
         } else {
@@ -501,9 +501,9 @@ impl Authority {
         };
         let bytes = charges.iter().sum::<u64>().saturating_add(reserve);
         self.budget.admit(bytes, append).map_err(AttemptError::Local)?;
-        let tail = Sha256::digest(&records.last().expect("nonempty append group").1).into();
+        let tail = Sha256::digest(&records.last().expect("nonempty append group").1.bytes).into();
         let trace = dst_trace::enabled().then(|| {
-            writes.iter().zip(&records).filter_map(|(write, (at, bytes))| {
+            writes.iter().zip(&records).filter_map(|(write, (at, record))| {
                 let fields = match &write.entry.record {
                     Record::Tx { payload, .. } => {
                         let TransactionRecord::Tx(tx) = TransactionRecord::decode(payload).ok()? else { return None };
@@ -514,7 +514,7 @@ impl Authority {
                         ("journal_terminal", serde_json::json!({"original_position": original_position, "outcome": outcome}))
                     }
                 };
-                Some((*at, dst_trace::digest(bytes), fields))
+                Some((*at, dst_trace::digest(&record.bytes), fields))
             }).collect::<Vec<_>>()
         });
         let file_gate = ["before_choice", "after_choice"].into_iter()
@@ -525,7 +525,7 @@ impl Authority {
         #[cfg(feature = "dst")]
         let stage = stage.or(reply_hook.map(|_| "after_choice"));
         let store_fields = stage.and_then(|stage| {
-            writes.iter().zip(&records).find_map(|(write, (position, bytes))| {
+            writes.iter().zip(&records).find_map(|(write, (position, record))| {
                 let Record::Tx { payload, .. } = &write.entry.record else { return None };
                 let TransactionRecord::Tx(tx) = TransactionRecord::decode(payload).ok()? else { return None };
                 let request = tx.canonical_request()?.decode().ok()?;
@@ -533,7 +533,7 @@ impl Authority {
                 Some(serde_json::json!({
                     "stage": stage, "key_sha256": dst_trace::digest(&request.key),
                     "stream_id": format!("{:032x}", self.stream.id.0), "epoch": self.tenure.epoch.0,
-                    "position": position.0, "payload_sha256": dst_trace::digest(bytes),
+                    "position": position.0, "payload_sha256": dst_trace::digest(&record.bytes),
                     "before_micros": before.0,
                 }))
             })
