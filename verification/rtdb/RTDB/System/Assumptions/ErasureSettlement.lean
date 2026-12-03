@@ -128,6 +128,40 @@ theorem first_receipt_revision_is_a_committed_settlement {Value : Type} {backend
   obtain ⟨time, _, withinBound, operation⟩ := projected_settlement_revision run (List.mem_filterMap.mpr ⟨_, present, committed⟩)
   exact ⟨time, by simpa using withinBound, operation⟩
 
+def terminalMarkerOfNative (identity : Reclaim.Native.TerminalIdentity) (deadline : Int) : TerminalMarker :=
+  ⟨identity.incarnation, identity.finalPosition, identity.lastRecordDigest, identity.terminalDigest, deadline⟩
+
+private theorem guard_then_ok {A : Type} (condition : Bool) (message : String) (next : Except String A)
+    (after : A) : (do Reclaim.Native.guard condition message; next) = .ok after ↔
+      condition = true ∧ next = .ok after := by
+  cases condition <;> simp [Reclaim.Native.guard, Bind.bind, Except.bind, Pure.pure, Except.pure]
+
+/-- Committed native disposal uses the marker and deadline acknowledged in the exact predecessor revision. -/
+theorem native_disposal_confirms_exact_marker {before after : Reclaim.Native.Ledger} {cas : Reclaim.Native.CAS}
+    {application : Reclaim.Native.TerminalApplication} (disposed : cas.edit = .dispose application)
+    (committed : before.commit cas = .ok after) :
+    ∃ arm, before.terminal = .active (some arm) ∧ arm.acknowledged = true ∧
+      terminalMarkerOfNative arm.identity arm.deadline = terminalMarkerOfNative application.identity application.deadline ∧
+      application.identity.finalPosition = before.head ∧ application.deadline ≤ application.appliedAt ∧
+      application.armReadbackRevision = before.revision ∧ after.terminal = .disposed application := by
+  cases terminal : before.terminal with
+  | disposed previous =>
+    simp [Reclaim.Native.Ledger.commit, disposed, terminal, guard_then_ok] at committed
+    have impossible := committed.2.2
+    cases impossible
+  | active prior =>
+    cases prior with
+    | none =>
+      simp [Reclaim.Native.Ledger.commit, disposed, terminal, guard_then_ok] at committed
+    | some arm =>
+      simp [Reclaim.Native.Ledger.commit, disposed, terminal, guard_then_ok] at committed
+      by_cases due : application.deadline ≤ application.appliedAt
+      · simp [Reclaim.Native.guard, due, Functor.map, Except.map, Pure.pure, Except.pure] at committed
+        obtain ⟨⟨revision, _⟩, _, _, atHead, readback, validArm, ⟨sameIdentity, sameDeadline⟩, step⟩ := committed
+        subst after
+        exact ⟨arm, rfl, validArm, by rw [sameIdentity, sameDeadline], atHead, due, readback.trans revision, rfl⟩
+      · simp [Reclaim.Native.guard, due, Functor.map, Except.map] at committed
+
 /-- A completed terminal disposal names the actual key settlements on the marker's incarnation. -/
 theorem terminal_disposal_completion_uses_committed_revisions {Value : Type} {backend : Backend Value}
     (run : Run (machine backend)) (ledgerName : String) (through : Nat) (arm : TerminalMarker)
