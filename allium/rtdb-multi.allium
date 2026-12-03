@@ -53,6 +53,78 @@ value Checkpoint {
     manifest: String
 }
 
+value ReaderLease {
+    -- A reader's, worker's or cache's claim, until `expires`, on the catalog roots it holds and the key generations it reads them with.
+    -- A session writes leases only in its database's lease register: it adds, renews and ends its own, and never deletes a register revision.
+    -- A scratch residence leases the root it installed and renews at a third of the lease's length until it closes, then ends the lease; a lease it cannot end lapses at its expiry.
+    -- See: storage/src/reclaim/key_ledger.rs, db/src/multi/scratch_lease.rs
+    session: String
+    expires: Timestamp
+    roots: Set<CatalogRootRef>
+    keys: Set<String>
+}
+
+value CatalogRootRef {
+    incarnation: String
+    through: Integer
+    digest: String
+}
+
+config {
+    -- How long an object stays unreachable before collection deletes it.
+    -- Longer than any flush cut takes to name the files it wrote in a registered root.
+    collectionGrace: Duration
+
+    -- How long past its retirement deadline a retired key generation stays before the holder condemns it.
+    retiredGenerationGrace: Duration
+}
+
+contract DomainCollection {
+    -- See: db/src/domain/collection.rs, db/src/multi/key_reclaim.rs
+
+    @invariant RootsRegisteredBeforeAnnounced
+        -- Each holder registers its retained roots under its incarnation before it announces a new one.
+
+    @invariant ReachabilityRoots
+        -- Collection walks from every registered root, every unexpired reader lease's roots, and every fork child's pinned parent root.
+        -- A fork marker whose child is already disposed is removed rather than walked.
+        -- A root reaches its catalog pages and every published object its table descriptors name.
+
+    @invariant UnreachableForTheGrace
+        -- A shared candidate ledger records when each unreachable object was first seen, and a first-seen time only ever moves earlier.
+        -- An object becomes due once it has stayed unreachable for collectionGrace.
+        -- A reachable object leaves the ledger, and an entry for an object no longer listed is forgotten after twice collectionGrace.
+
+    @invariant WalkBeforeEachDeletion
+        -- Just before each deletion the collector re-reads the registry and walks any root registered since its walk.
+        -- An object that the catch-up reaches is not deleted.
+        -- Several collectors may run at once; they merge into the candidate ledger by compare-and-swap.
+
+    @invariant LeasedKeysSurvive
+        -- A key generation that an unexpired reader lease names, or that another database refers to, is not condemned.
+        -- A custody group's key is destroyed only after its releases have drained and no retained root, fork pin or reader lease reads at a position before its revocation.
+        -- A retired key generation is condemned only after its retirement deadline plus retiredGenerationGrace, and only once no registered root names it.
+}
+
+rule LeaseReaderRoot {
+    when: ReaderInstallsRoot(session, root, keys)
+
+    ensures:
+        RecordReaderLease(session, root, keys)
+        RenewUntilClosed(session)
+        EndLeaseOnClose(session)
+}
+
+rule CollectUnreachableObjects {
+    when: CollectionPassRuns(domain)
+
+    ensures:
+        WalkFromRegisteredLeasedAndPinnedRoots(domain)
+        MergeFirstSeenTimesIntoCandidateLedger(domain)
+        DeleteObjectsUnreachableForCollectionGrace(domain)
+        ReportGenerationsNamedByRegisteredRoots(domain)
+}
+
 contract HostedMulti {
     @invariant AtomicJournalPayload
         -- An atomic application record occupies one application journal position.
