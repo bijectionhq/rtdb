@@ -171,7 +171,11 @@ struct State {
     resident: usize,
     on_disk: u64,
     clock: u64,
+    revocation: Arc<()>,
 }
+
+/// A pending cache insertion observed before leasing the key that opens the unit.
+pub(super) struct CacheInsertion(Arc<()>);
 
 /// Passive: the opened units of one node, behind one lock.
 pub struct PlaintextCache {
@@ -236,13 +240,27 @@ impl PlaintextCache {
         }
     }
 
+    pub(super) fn insertion(&self) -> CacheInsertion {
+        CacheInsertion(Arc::clone(&self.state.lock().revocation))
+    }
+
     /// Keeps `plaintext` as `key`'s, until `until`, the end of the lease of the unit key that opened it. An entry that
-    /// cannot be locked, charged or fitted is not kept.
-    pub fn insert(&self, key: &ObjectKey, plaintext: &[u8], tag: EntryTag, until: Instant) {
+    /// cannot be locked, charged or fitted is not kept. An eviction during the open invalidates the insertion.
+    pub(super) fn insert(
+        &self,
+        insertion: &CacheInsertion,
+        key: &ObjectKey,
+        plaintext: &[u8],
+        tag: EntryTag,
+        until: Instant,
+    ) {
         if plaintext.len() > self.capacity { return; }
         let Some(copy) = Plaintext::copy(plaintext, self.lock.as_ref()) else { return };
         let Ok(charge) = self.memory.reserve(plaintext.len()) else { return };
         let mut state = self.state.lock();
+        if !Arc::ptr_eq(&state.revocation, &insertion.0) {
+            return;
+        }
         if let Some(previous) = state.entries.remove(key) { state.resident -= previous.plaintext.len(); }
         while state.resident + plaintext.len() > self.capacity {
             let Some(coldest) = state.entries.iter().min_by_key(|(_, entry)| entry.used).map(|(key, _)| key.clone()) else { break };
@@ -271,6 +289,7 @@ impl PlaintextCache {
 
     fn evict(&self, matches: impl Fn(&EntryTag) -> bool) {
         let mut state = self.state.lock();
+        state.revocation = Arc::new(());
         let resident: Vec<ObjectKey> = state.entries.iter().filter(|(_, entry)| matches(&entry.tag)).map(|(key, _)| key.clone()).collect();
         for key in resident {
             if let Some(entry) = state.entries.remove(&key) { state.resident -= entry.plaintext.len(); }
@@ -409,7 +428,7 @@ mod tests {
         let cache = PlaintextCache::enable(&config(1_000, None, false), Arc::clone(&memory), Arc::new(Granted)).unwrap().unwrap();
         let until = Instant::now() + Duration::from_secs(30);
         for index in 0..10 {
-            cache.insert(&ObjectKey::new(format!("~objects/a/{index}")).unwrap(), &[7; 300], tag(), until);
+            cache.insert(&cache.insertion(), &ObjectKey::new(format!("~objects/a/{index}")).unwrap(), &[7; 300], tag(), until);
             assert!(cache.resident_bytes() <= 1_000);
             assert_eq!(memory.used_bytes(), cache.resident_bytes(), "every resident byte is charged, and only those");
         }
@@ -425,8 +444,14 @@ mod tests {
         let until = Instant::now() + Duration::from_secs(30);
         let (first, second) = (ObjectKey::new("~objects/a/0").unwrap(), ObjectKey::new("~objects/a/1").unwrap());
         let before = PlaintextCache::enable(&config(400, Some(spill.clone()), false), Arc::clone(&memory), Arc::new(Granted)).unwrap().unwrap();
-        before.insert(&first, b"the plaintext of a hot page, spilled", tag(), until);
-        before.insert(&second, &[1; 390], tag(), until);
+        before.insert(
+            &before.insertion(),
+            &first,
+            b"the plaintext of a hot page, spilled",
+            tag(),
+            until,
+        );
+        before.insert(&before.insertion(), &second, &[1; 390], tag(), until);
         let spilled = before.state.lock().spilled.get(&first).map(|spilled| (spilled.file.clone(), spilled.nonce)).expect("the colder page spilled");
         let sealed = std::fs::read(&spilled.0).unwrap();
         assert!(!sealed.windows(9).any(|window| window == b"plaintext"), "the spill is sealed");

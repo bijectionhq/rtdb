@@ -16,13 +16,15 @@ use rtdb_crypt::DataKey;
 use rtdb_types::kernel::KeyName;
 
 use super::{
-    plaintext_cache::{EntryTag, PlaintextCache},
+    plaintext_cache::{CacheInsertion, EntryTag, PlaintextCache},
     unit::{self, HEADER_BYTES, UnitHeader},
     unit_keys::UnitKeys,
 };
 use crate::{
-    Error, ExpectedObject, ObjectKey, ObjectStore, Result, StoredObject, StoredUnit, object_store::{digest_mismatch, sha256},
-    read_tiers::ReadTiers, reclaim::ledger::StoreLedgerRevision,
+    Error, ExpectedObject, ObjectKey, ObjectStore, Result, StoredObject, StoredUnit,
+    object_store::{digest_mismatch, sha256},
+    read_tiers::ReadTiers,
+    reclaim::ledger::StoreLedgerRevision,
 };
 
 /// The families of key a storage domain holds, by whether an object of one is sealed and whether a copy of it may
@@ -86,8 +88,13 @@ impl KeyFamily {
 /// object, a catalog page or an erasure notice.
 pub fn is_unit(key: &ObjectKey) -> bool { KeyFamily::of(key).sealed() }
 
-/// A unit's plaintext, with the generation that sealed it and the end of the lease of the key that opened it.
-type Leased = (Bytes, KeyName, Instant);
+/// A unit opened under a key lease, with an insertion for the cache that admitted it.
+struct Leased {
+    plaintext: Bytes,
+    generation: KeyName,
+    until: Instant,
+    insertion: Option<CacheInsertion>,
+}
 
 /// What a cached or peer-served copy opened to.
 enum Opened { Verified(Leased), Mismatched }
@@ -135,11 +142,20 @@ impl UnitStore {
     }
 
     /// Keeps `key`'s verified plaintext for the lease of the key that opened it, and returns it.
-    fn remember(&self, key: &ObjectKey, (plaintext, generation, until): Leased) -> Bytes {
-        if let Some(cache) = self.plaintext.as_ref().filter(|_| KeyFamily::of(key).cacheable()) {
-            cache.insert(key, &plaintext, EntryTag { generation, custody: None }, until);
+    fn remember(&self, key: &ObjectKey, leased: Leased) -> Bytes {
+        if let (Some(cache), Some(insertion)) = (&self.plaintext, &leased.insertion) {
+            cache.insert(
+                insertion,
+                key,
+                &leased.plaintext,
+                EntryTag {
+                    generation: leased.generation,
+                    custody: None,
+                },
+                leased.until,
+            );
         }
-        plaintext
+        leased.plaintext
     }
 
     /// The same store, reading its units through `tiers`, which read `inner`.
@@ -168,7 +184,7 @@ impl UnitStore {
 
     async fn opened(&self, key: &ObjectKey, sealed: &[u8], expected: &[u8; 32]) -> Result<Opened> {
         match self.open_leased(key, sealed).await {
-            Ok(leased) if sha256(&leased.0) == *expected => Ok(Opened::Verified(leased)),
+            Ok(leased) if sha256(&leased.plaintext) == *expected => Ok(Opened::Verified(leased)),
             Ok(_) | Err(Error::CorruptUnit { .. }) => Ok(Opened::Mismatched),
             Err(error) => Err(error),
         }
@@ -195,16 +211,26 @@ impl UnitStore {
     }
 
     async fn open(&self, key: &ObjectKey, sealed: &[u8]) -> Result<Bytes> {
-        Ok(self.open_leased(key, sealed).await?.0)
+        Ok(self.open_leased(key, sealed).await?.plaintext)
     }
 
     async fn open_leased(&self, key: &ObjectKey, sealed: &[u8]) -> Result<Leased> {
         let header = UnitHeader::parse(key, sealed)?;
+        let insertion = self
+            .plaintext
+            .as_ref()
+            .filter(|_| KeyFamily::of(key).cacheable())
+            .map(|cache| cache.insertion());
         let (unit_key, until) = self.keys.lease(header.key).await.map_err(|error| match error {
             Error::UnitErased { generation, .. } => Error::UnitErased { key: key.to_string(), generation },
             error => error,
         })?;
-        Ok((unit::open(&unit_key, key, sealed)?, header.key, until))
+        Ok(Leased {
+            plaintext: unit::open(&unit_key, key, sealed)?,
+            generation: header.key,
+            until,
+            insertion,
+        })
     }
 
     async fn header(store: &Arc<dyn ObjectStore>, key: &ObjectKey) -> Result<UnitHeader> {
@@ -598,15 +624,19 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_destroying_node_drops_a_generations_plaintext_before_the_lease_ends() {
+    async fn the_destroying_node_drops_plaintext_and_rejects_a_delayed_cache_fill() {
         let generation = KeyName { domain: Incarnation([10; 32]), generation: 1 };
-        let (_, service, store, _) = cached_store(generation).await;
+        let (raw, service, store, _) = cached_store(generation).await;
         let unit = ObjectKey::new("~objects/e/0").unwrap();
         store.sealing(generation).put_unit(&unit, Bytes::from_static(b"forgettable")).await.unwrap();
         assert_eq!(&store.get(&unit).await.unwrap()[..], b"forgettable");
+        let sealed = raw.get(&unit).await.unwrap();
+        let delayed = store.open_leased(&unit, &sealed).await.unwrap();
 
         service.destroy(&crate::reclaim::test_grants::condemn(generation)).await.unwrap();
         store.forget_generation(generation);
+        store.remember(&unit, delayed);
+        assert_eq!(store.plaintext.as_ref().unwrap().resident_bytes(), 0);
         assert_eq!(rtdb_types::Anomaly::from(store.get(&unit).await.unwrap_err()).code, "rtdb/unit-erased");
     }
 }

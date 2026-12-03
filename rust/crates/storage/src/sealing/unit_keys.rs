@@ -26,12 +26,56 @@ struct Cached {
     _charge: Arc<MemoryReservation>,
 }
 
+#[derive(Default)]
+struct KeyCache {
+    keys: BTreeMap<KeyName, Cached>,
+    openings: BTreeMap<KeyName, PendingKey>,
+}
+
+#[derive(Default)]
+struct PendingKey {
+    identity: Arc<()>,
+    count: usize,
+}
+
+/// Releases the generation's registration when an unwrap finishes or is cancelled.
+struct KeyOpening<'a> {
+    cache: &'a parking_lot::Mutex<KeyCache>,
+    generation: KeyName,
+    identity: Arc<()>,
+}
+
+impl KeyOpening<'_> {
+    fn current(&self, cache: &KeyCache) -> bool {
+        cache
+            .openings
+            .get(&self.generation)
+            .is_some_and(|pending| Arc::ptr_eq(&self.identity, &pending.identity))
+    }
+}
+
+impl Drop for KeyOpening<'_> {
+    fn drop(&mut self) {
+        let mut cache = self.cache.lock();
+        let Some(pending) = cache.openings.get_mut(&self.generation) else {
+            return;
+        };
+        if !Arc::ptr_eq(&self.identity, &pending.identity) {
+            return;
+        }
+        pending.count -= 1;
+        if pending.count == 0 {
+            cache.openings.remove(&self.generation);
+        }
+    }
+}
+
 /// The unit keys of the incarnations whose data lives in one store, with a bounded cache of the unwrapped ones.
 pub struct UnitKeys {
     store: Arc<dyn ObjectStore>,
     service: Arc<dyn KeyService>,
     memory: Arc<MemoryBudget>,
-    cache: parking_lot::Mutex<BTreeMap<KeyName, Cached>>,
+    cache: parking_lot::Mutex<KeyCache>,
     clock: Arc<dyn Fn() -> Instant + Send + Sync>,
 }
 
@@ -103,64 +147,173 @@ impl UnitKeys {
     /// The instant on the clock that times the cache's leases.
     pub fn now(&self) -> Instant { (self.clock)() }
 
-    /// Forgets `generation`'s unwrapped key, so the next use unwraps it again.
+    /// Forgets `generation`'s unwrapped key and invalidates its in-flight cache fills.
     pub fn forget(&self, generation: KeyName) {
-        self.cache.lock().remove(&generation);
+        let mut cache = self.cache.lock();
+        cache.keys.remove(&generation);
+        cache.openings.remove(&generation);
     }
 
     /// [`Self::key`], with the end of the lease it is served under.
     pub async fn lease(&self, generation: KeyName) -> crate::Result<(Arc<DataKey>, Instant)> {
-        let now = (self.clock)();
-        if let Some(cached) = self.cache.lock().get(&generation).filter(|cached| cached.until > now) {
-            return Ok((Arc::clone(&cached.key), cached.until));
+        loop {
+            let now = self.now();
+            let opening = {
+                let mut cache = self.cache.lock();
+                if let Some(cached) = cache
+                    .keys
+                    .get(&generation)
+                    .filter(|cached| cached.until > now)
+                {
+                    return Ok((Arc::clone(&cached.key), cached.until));
+                }
+                let pending = cache.openings.entry(generation).or_default();
+                pending.count += 1;
+                KeyOpening {
+                    cache: &self.cache,
+                    generation,
+                    identity: Arc::clone(&pending.identity),
+                }
+            };
+            let key = self.open(generation).await?;
+            let charge = self
+                .memory
+                .reserve(std::mem::size_of::<Cached>() + std::mem::size_of::<DataKey>())
+                .map_err(|anomaly| Error::Task(anomaly.to_string()))?;
+            let mut cache = self.cache.lock();
+            if !opening.current(&cache) {
+                continue;
+            }
+            cache.keys.retain(|_, cached| cached.until > now);
+            if cache.keys.len() >= CACHED_KEYS
+                && let Some(oldest) = cache
+                    .keys
+                    .iter()
+                    .min_by_key(|(_, cached)| cached.until)
+                    .map(|(name, _)| *name)
+            {
+                cache.keys.remove(&oldest);
+            }
+            let until = now + UNIT_KEY_LEASE;
+            cache.keys.insert(
+                generation,
+                Cached {
+                    key: Arc::clone(&key),
+                    until,
+                    _charge: charge,
+                },
+            );
+            return Ok((key, until));
         }
+    }
+
+    async fn open(&self, generation: KeyName) -> crate::Result<Arc<DataKey>> {
         let path = unit_key_object(generation)?;
         let sealed = match self.store.get_fresh(&path).await {
             Ok(sealed) => sealed,
             Err(Error::MissingObject(_)) => return Err(Error::UnitKeyMissing { key: path.to_string() }),
             Err(error) => return Err(error),
         };
-        let key = match open_in_generation(self.service.as_ref(), generation, context(generation), &sealed).await {
+        match open_in_generation(
+            self.service.as_ref(),
+            generation,
+            context(generation),
+            &sealed,
+        )
+        .await
+        {
             Ok(opened) => {
                 let bytes: [u8; 32] = opened.bytes.as_slice().try_into()
                     .map_err(|_| Error::CorruptUnit { key: path.to_string(), reason: "A unit key is not 32 bytes".into() })?;
-                Arc::new(DataKey::new(bytes))
+                Ok(Arc::new(DataKey::new(bytes)))
             }
             Err(KeyFailure::Destroyed) => {
-                self.cache.lock().remove(&generation);
-                return Err(Error::UnitErased { key: path.to_string(), generation: generation.generation });
+                self.forget(generation);
+                Err(Error::UnitErased {
+                    key: path.to_string(),
+                    generation: generation.generation,
+                })
             }
-            Err(KeyFailure::Unavailable(anomaly)) => return Err(Error::Remote { key: path.to_string(), message: anomaly.to_string() }),
-            Err(failure) => return Err(Error::CorruptUnit { key: path.to_string(), reason: rtdb_types::Anomaly::from(failure).to_string() }),
-        };
-        let charge = self.memory.reserve(std::mem::size_of::<Cached>() + std::mem::size_of::<DataKey>())
-            .map_err(|anomaly| Error::Task(anomaly.to_string()))?;
-        let mut cache = self.cache.lock();
-        cache.retain(|_, cached| cached.until > now);
-        if cache.len() >= CACHED_KEYS
-            && let Some(oldest) = cache.iter().min_by_key(|(_, cached)| cached.until).map(|(name, _)| *name)
-        {
-            cache.remove(&oldest);
+            Err(KeyFailure::Unavailable(anomaly)) => Err(Error::Remote {
+                key: path.to_string(),
+                message: anomaly.to_string(),
+            }),
+            Err(failure) => Err(Error::CorruptUnit {
+                key: path.to_string(),
+                reason: rtdb_types::Anomaly::from(failure).to_string(),
+            }),
         }
-        let until = now + UNIT_KEY_LEASE;
-        cache.insert(generation, Cached { key: Arc::clone(&key), until, _charge: charge });
-        Ok((key, until))
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use rtdb_crypt::{KeyService as _, LocalKeyService};
+    use rtdb_crypt::{Destroyed, DestructionGrant, LocalKeyService, Qualification};
     use rtdb_types::kernel::Incarnation;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tokio::sync::Notify;
 
     use super::*;
     use crate::MemoryStore;
+
+    #[derive(Default)]
+    struct PausedUnwrap {
+        inner: LocalKeyService,
+        opened: Notify,
+        resume: Notify,
+        successful_opens: AtomicUsize,
+    }
+
+    #[async_trait::async_trait]
+    impl KeyService for PausedUnwrap {
+        fn qualification(&self) -> Qualification {
+            self.inner.qualification()
+        }
+
+        async fn create(&self, generation: KeyName) -> rtdb_types::Result<()> {
+            self.inner.create(generation).await
+        }
+
+        async fn wrap(
+            &self,
+            generation: KeyName,
+            key: &DataKey,
+            context: &[u8],
+        ) -> rtdb_types::Result<Vec<u8>> {
+            self.inner.wrap(generation, key, context).await
+        }
+
+        async fn unwrap(
+            &self,
+            generation: KeyName,
+            wrapped: &[u8],
+            context: &[u8],
+        ) -> Result<DataKey, KeyFailure> {
+            let key = self.inner.unwrap(generation, wrapped, context).await?;
+            if self.successful_opens.fetch_add(1, Ordering::Relaxed) == 0 {
+                self.opened.notify_one();
+                self.resume.notified().await;
+            }
+            Ok(key)
+        }
+
+        async fn destroy(&self, grant: &DestructionGrant) -> rtdb_types::Result<Destroyed> {
+            self.inner.destroy(grant).await
+        }
+
+        async fn destroyed(&self, generation: KeyName) -> rtdb_types::Result<bool> {
+            self.inner.destroyed(generation).await
+        }
+    }
 
     #[tokio::test]
     async fn concurrent_creators_agree_on_one_unit_key() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let service = Arc::new(LocalKeyService::default());
-        let generation = KeyName { domain: Incarnation([5; 32]), generation: 1 };
+        let generation = KeyName {
+            domain: Incarnation([5; 32]),
+            generation: 1,
+        };
         service.create(generation).await.unwrap();
         let memory = MemoryBudget::new(usize::MAX);
         let first = UnitKeys::new(Arc::clone(&store), service.clone(), Arc::clone(&memory));
@@ -168,7 +321,92 @@ mod tests {
         let (created, raced) = tokio::join!(first.create(generation), second.create(generation));
         created.unwrap();
         raced.unwrap();
-        assert_eq!(**first.key(generation).await.unwrap(), **second.key(generation).await.unwrap());
-        assert_eq!(unit_key_generation(&unit_key_object(generation).unwrap()), Some(generation));
+        assert_eq!(
+            **first.key(generation).await.unwrap(),
+            **second.key(generation).await.unwrap()
+        );
+        assert_eq!(
+            unit_key_generation(&unit_key_object(generation).unwrap()),
+            Some(generation)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_provider_unwrap_delayed_past_local_revocation_cannot_restore_the_key() {
+        let store = Arc::new(MemoryStore::default());
+        let service = Arc::new(PausedUnwrap::default());
+        let generation = KeyName {
+            domain: Incarnation([5; 32]),
+            generation: 1,
+        };
+        service.create(generation).await.unwrap();
+        let keys = Arc::new(UnitKeys::new(
+            store,
+            service.clone(),
+            MemoryBudget::new(1 << 20),
+        ));
+        keys.create(generation).await.unwrap();
+
+        let opening = tokio::spawn({
+            let keys = Arc::clone(&keys);
+            async move { keys.lease(generation).await }
+        });
+        service.opened.notified().await;
+        service
+            .destroy(&crate::reclaim::test_grants::condemn(generation))
+            .await
+            .unwrap();
+        keys.forget(generation);
+        service.resume.notify_one();
+
+        assert!(matches!(
+            opening.await.unwrap(),
+            Err(Error::UnitErased { generation: 1, .. })
+        ));
+        let cache = keys.cache.lock();
+        assert!(cache.keys.is_empty());
+        assert!(cache.openings.is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_erased_generation_does_not_invalidate_an_unrelated_unwrap() {
+        let store = Arc::new(MemoryStore::default());
+        let service = Arc::new(PausedUnwrap::default());
+        let healthy = KeyName {
+            domain: Incarnation([5; 32]),
+            generation: 1,
+        };
+        let erased = KeyName {
+            generation: 2,
+            ..healthy
+        };
+        service.create(healthy).await.unwrap();
+        service.create(erased).await.unwrap();
+        let keys = Arc::new(UnitKeys::new(
+            store,
+            service.clone(),
+            MemoryBudget::new(1 << 20),
+        ));
+        keys.create(healthy).await.unwrap();
+        keys.create(erased).await.unwrap();
+        service
+            .destroy(&crate::reclaim::test_grants::condemn(erased))
+            .await
+            .unwrap();
+
+        let opening = tokio::spawn({
+            let keys = Arc::clone(&keys);
+            async move { keys.lease(healthy).await }
+        });
+        service.opened.notified().await;
+        assert!(matches!(
+            keys.lease(erased).await,
+            Err(Error::UnitErased { generation: 2, .. })
+        ));
+        service.resume.notify_one();
+
+        assert!(opening.await.unwrap().is_ok());
+        assert_eq!(service.successful_opens.load(Ordering::Relaxed), 1);
+        assert!(keys.cache.lock().openings.is_empty());
     }
 }
