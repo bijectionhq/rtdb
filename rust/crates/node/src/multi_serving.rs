@@ -26,8 +26,8 @@ use crate::serving::{
 use crate::{Database, DatabaseCatalog};
 
 mod derived;
-#[cfg(test)]
-mod cell;
+#[cfg(any(test, feature = "testing"))]
+pub(crate) mod cell;
 mod read_fence;
 mod view_cache;
 mod work_gate;
@@ -1123,7 +1123,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
-    use super::cell::TestCell;
+    use crate::TestCell;
     use crate::serving::{ChangeImages, ChangeKind};
 
     fn write(key: u8, title: &str, before: Option<Timestamp>) -> Transact {

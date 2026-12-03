@@ -10,6 +10,7 @@ publish.workspace = true
 default = ["search"]
 checkpoint-bench = ["rtdb-replication/checkpoint-bench"]
 multi = ["dep:rtdb-db"]
+testing = ["multi", "dep:journal-contract"]
 search = ["dep:rtdb-search", "dep:rtdb-text"]
 fts-experiments = ["search", "rtdb-search/experiments"]
 kafka = ["dep:rtdb-kafka"]
@@ -73,6 +74,7 @@ tokio.workspace = true
 tokio-util.workspace = true
 uuid.workspace = true
 tracing.workspace = true
+journal-contract = { workspace = true, optional = true }
 rtdb-stream-journal = { package = "rtdb-journal-logkeeper", path = "../journal-logkeeper" }
 
 [dev-dependencies]

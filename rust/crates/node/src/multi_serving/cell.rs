@@ -7,7 +7,7 @@ use rtdb_crypt::{LocalKeyService, StorageDomain};
 use rtdb_db::{DomainOptions, DomainStorage, MultiDatabase};
 use rtdb_index::catalog::Limits;
 use rtdb_storage::cache::BufferPool;
-use rtdb_store::MemoryStore;
+use rtdb_store::{MemoryStore, ObjectStore};
 use rtdb_stream_journal::{
     CellId, CellLimits, ClaimKind, Durability, Epoch, Keepers, LogHandle, LogSpec, NodeId, PoolId, Scope, StreamConfig,
 };
@@ -16,7 +16,7 @@ use uuid::Uuid;
 
 const LIMITS: CellLimits = CellLimits { q_cell_ms: 100, quota_bytes: 64 << 20, max_record_bytes: 1 << 20, max_batch_bytes: 4 << 20 };
 
-pub(crate) struct TestCell {
+pub struct TestCell {
     journal: MemoryJournal,
     pub memory: Arc<MemoryBudget>,
     pub buffers: Arc<BufferPool>,
@@ -29,7 +29,11 @@ fn scope() -> Scope {
 
 impl TestCell {
     pub fn new(clock: Arc<dyn Fn() -> Timestamp + Send + Sync>) -> Self {
-        let store = Arc::new(MemoryStore::default());
+        Self::over(Arc::new(MemoryStore::default()), clock)
+    }
+
+    /// A cell whose domain objects live in `store`.
+    pub fn over(store: Arc<dyn ObjectStore>, clock: Arc<dyn Fn() -> Timestamp + Send + Sync>) -> Self {
         let memory = MemoryBudget::new(64 << 20);
         let buffers = Arc::new(BufferPool::new(store.clone(), 1 << 20));
         let options = DomainOptions {
@@ -46,6 +50,11 @@ impl TestCell {
         };
         let storage = DomainStorage::new(StorageDomain::new("test").unwrap(), store, Arc::new(LocalKeyService::default()), options);
         Self { journal: MemoryJournal::new(), memory, buffers, storage }
+    }
+
+    /// `log` as node `node` of the cell opens it.
+    pub fn log_on(&self, node: u8, log: &LogHandle) -> LogHandle {
+        self.keepers(node).log(log.stream())
     }
 
     fn keepers(&self, node: u8) -> Keepers {
