@@ -69,9 +69,10 @@ fn record_kinds_round_trip_with_fixed_tags() {
         Record::Forked { parent: Uuid::from_u128(8), at: 1, root: [8; 32] },
         Record::FormatFloor { version: 2 },
         Record::GrantAnchor(GrantAnchor::Issued { ledger: "custody".into(), key: GrantKey { domain: [3; 32], generation: u64::MAX }, digest: [4; 32] }),
+        Record::HistoryWindow { micros: 35 * 24 * 60 * 60 * 1_000_000 },
     ];
     // Fields 2, 12 and 13 belonged to removed records and stay unused.
-    let fields = [1u8, 3, 4, 5, 6, 7, 8, 9, 10, 11, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27];
+    let fields = [1u8, 3, 4, 5, 6, 7, 8, 9, 10, 11, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28];
     assert_eq!(records.len(), fields.len());
     for (field, record) in fields.into_iter().zip(records) {
         let encoded = record.encode().unwrap();

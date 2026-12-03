@@ -3,6 +3,7 @@ use std::{collections::VecDeque, sync::Arc};
 use rtdb_format::journal::{Hold, Record, StoreHoldChange};
 use rtdb_index::{
     catalog::{BoundedCatalog, CatalogEvent, PageCache},
+    fold_meta::FoldMetaEffect,
     head::HeadState,
     store::{KeyRange, closure_fence::{check_unapplied_closures, needs_closure_check}},
 };
@@ -583,6 +584,12 @@ impl Committed {
             Record::GrantAnchor(anchor) => {
                 if !self.rooted(lsn)? {
                     self.transactions.fold_control(anchor.into())?;
+                }
+                self.generation
+            }
+            Record::HistoryWindow { micros } => {
+                if !self.rooted(lsn)? {
+                    self.transactions.fold_control(FoldMetaEffect::SetHistoryWindow { micros: *micros })?;
                 }
                 self.generation
             }

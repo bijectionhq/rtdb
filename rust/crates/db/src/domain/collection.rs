@@ -148,7 +148,27 @@ pub(crate) async fn registered_root(store: &dyn ObjectStore, inc: Uuid, through:
         .map(|(_, _, keys)| keys))
 }
 
-pub(crate) async fn unregister_roots(store: &dyn ObjectStore, inc: Uuid) -> Result<()> {
+/// Deregisters every root of the disposed `inc` as a tombstone stamped `now`, so that a read begun before the
+/// disposal keeps its files for the grace like any other deregistration.
+pub(crate) async fn unregister_roots(store: &dyn ObjectStore, inc: Uuid, retention: Retention, now: i64) -> Result<()> {
+    let registry = registry(inc);
+    loop {
+        let observed = registry.read(store).await?;
+        let Some(bytes) = observed.bytes.as_ref() else { return Ok(()) };
+        let current = decode_registry(bytes)?;
+        let next = current.replaced(current.epoch, &[], retention, now);
+        if next.tombstones.is_empty() {
+            return registry.remove(store).await;
+        }
+        if registry.swap(store, &observed, encode_registry(&next)?).await? {
+            return Ok(());
+        }
+    }
+}
+
+/// Removes `inc`'s registry outright, as though it had never registered a root.
+#[cfg(test)]
+pub(crate) async fn forget_roots(store: &dyn ObjectStore, inc: Uuid) -> Result<()> {
     registry(inc).remove(store).await
 }
 
@@ -288,9 +308,16 @@ impl DomainStorage {
         let (retention, now) = (self.retention(), (self.options.clock)().0);
         let mut walked = Vec::new();
         for inc in incs {
-            if let Some(bytes) = registry(inc).read(store).await?.bytes {
-                walked.push((inc, decode_registry(&bytes)?.walked(retention, now).cloned().collect()));
+            let Some(bytes) = registry(inc).read(store).await?.bytes else { continue };
+            let current = decode_registry(&bytes)?;
+            // Only a disposed incarnation's registry empties for good: no holder can register into it meanwhile.
+            if current.live.is_empty() && current.tombstones.iter().all(|tombstone| retention.lapsed(tombstone, now))
+                && super::disposed(store, inc).await?
+            {
+                registry(inc).remove(store).await?;
+                continue;
             }
+            walked.push((inc, current.walked(retention, now).cloned().collect()));
         }
         Ok(walked)
     }

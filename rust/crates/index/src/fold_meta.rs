@@ -1,4 +1,4 @@
-use std::{collections::BTreeMap, sync::Arc};
+use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
 /// Persistent ordered map: cloning is O(1) and an insert through a shared clone copies only the path to the changed
 /// leaf. Internal to this module; no signature exposes it.
@@ -245,6 +245,8 @@ pub enum FoldMetaEffect {
     GrantIssued { ledger: String, key: GrantedKey, digest: [u8; 32] },
     /// The destruction the grant `digest` allowed is confirmed, so nothing checks it any more.
     GrantSettled { digest: [u8; 32] },
+    /// Sets the database's history window; journalled as a `HistoryWindow` record, never in a transaction.
+    SetHistoryWindow { micros: u64 },
 }
 
 /// A secondary database's configuration, serialized as its protobuf encoding.
@@ -277,6 +279,11 @@ impl<'de> Deserialize<'de> for AttachedConfig {
 }
 
 fn is_first_format(floor: &u32) -> bool { *floor == 0 }
+
+fn is_zero(micros: &u64) -> bool { *micros == 0 }
+
+/// The most history a database may keep versions for in its current files.
+pub const MAX_HISTORY_WINDOW: Duration = Duration::from_secs(35 * 24 * 60 * 60);
 
 /// The bounded non-row state a holder folds alongside its rows: table definitions, custody, store-writer tenure,
 /// scoped holds and lineage.
@@ -314,6 +321,10 @@ pub struct FoldMeta {
     format_floor: u32,
     #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
     grants: Map<[u8; 32], grants::IssuedGrant>,
+    /// How far back in system time compaction keeps superseded versions in the current files. Zero, the default, is
+    /// not written, so it has one encoding.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    history_window_micros: u64,
     changed_catalog: Option<Basis>,
     #[serde(skip)]
     limits: FoldMetaLimits,
@@ -326,7 +337,7 @@ impl FoldMeta {
             lineage: None, store_history_floor: None, last_store_reading: None, store_writer_fences: Map::new(),
             definitions: Map::new(), custody: Map::new(), custody_transfers: Map::new(), inherited_custody: None,
             latest_custody_revocation: None, used_custody_placements: imbl::OrdSet::new(), scoped_holds: Map::new(),
-            attached: Map::new(), format_floor: 0, grants: Map::new(), changed_catalog: None, limits: FoldMetaLimits::default(),
+            attached: Map::new(), format_floor: 0, grants: Map::new(), history_window_micros: 0, changed_catalog: None, limits: FoldMetaLimits::default(),
         }
     }
 
@@ -346,6 +357,8 @@ impl FoldMeta {
     pub fn changed_catalog(&self) -> Option<Basis> { self.changed_catalog }
 
     pub fn format_floor(&self) -> u32 { self.format_floor }
+
+    pub fn history_window(&self) -> Duration { Duration::from_micros(self.history_window_micros) }
 
     /// Raises the format floor to `version`; a floor never falls, so a lower `version` leaves it where it is.
     pub fn raise_format_floor(&self, version: u32) -> Self {
@@ -413,6 +426,12 @@ impl FoldMeta {
             }
             FoldMetaEffect::GrantIssued { ledger, key, digest } => self.issue_grant(ledger, key, digest)?,
             FoldMetaEffect::GrantSettled { digest } => self.settle_grant(&digest),
+            FoldMetaEffect::SetHistoryWindow { micros } => {
+                if Duration::from_micros(micros) > MAX_HISTORY_WINDOW {
+                    return Err(Anomaly::incorrect("rtdb.multi/history-window", "A database's history window is at most 35 days"));
+                }
+                self.history_window_micros = micros;
+            }
         }
         Ok(())
     }
@@ -594,6 +613,18 @@ mod tests {
         assert_eq!(missing.code, "xtdb/no-such-db");
         assert_eq!(missing.context["db-name"], "secondary");
         assert!(detached.apply(attach("secondary")).is_ok(), "a detached name can be attached again");
+        Ok(())
+    }
+
+    #[test]
+    fn the_history_window_is_set_up_to_35_days() -> Result<()> {
+        let meta = FoldMeta::new([1; 16]);
+        assert_eq!(meta.history_window(), Duration::ZERO);
+        let most = u64::try_from(MAX_HISTORY_WINDOW.as_micros()).unwrap();
+        let set = meta.apply(FoldMetaEffect::SetHistoryWindow { micros: most })?;
+        assert_eq!(set.history_window(), MAX_HISTORY_WINDOW);
+        assert_eq!(set.apply(FoldMetaEffect::SetHistoryWindow { micros: 0 })?.history_window(), Duration::ZERO, "a window can shrink");
+        assert_eq!(set.apply(FoldMetaEffect::SetHistoryWindow { micros: most + 1 }).unwrap_err().code, "rtdb.multi/history-window");
         Ok(())
     }
 

@@ -398,6 +398,8 @@ async fn a_disposed_parent_keeps_what_a_live_child_pins_until_the_child_goes_and
     cell.storage.collect().await.unwrap();
     cell.at(10 + 60_000_005);
     cell.storage.collect().await.unwrap();
+    cell.at(10 + 120_000_010);
+    cell.storage.collect().await.unwrap();
     assert_eq!(pages(&cell).await, 0, "once the child goes, collection reclaims the parent's pages");
 }
 
@@ -417,6 +419,8 @@ async fn a_disposed_child_cannot_be_forked_and_a_late_marker_does_not_pin_the_pa
     cell.storage.dispose(DATABASE, None).await.unwrap();
     cell.storage.collect().await.unwrap();
     cell.at(10 + 60_000_005);
+    cell.storage.collect().await.unwrap();
+    cell.at(10 + 120_000_010);
     cell.storage.collect().await.unwrap();
     assert!(super::fork::ForkMarker::read(cell.store.as_ref(), CHILD).await.unwrap().is_none());
     let pages = cell.store.list(Some(&rtdb_store::ObjectKey::new("catalog").unwrap())).await.unwrap();
@@ -490,7 +494,7 @@ async fn a_root_reads_as_registered_until_its_registration_is_gone() {
     let root = writer.job_root().expect("a flushed holder has an announced root");
     assert!(cell.storage.root_registered(DATABASE, root.through, root.digest).await.unwrap());
     assert!(!cell.storage.root_registered(DATABASE, root.through + 1, root.digest).await.unwrap(), "another position is another root");
-    crate::domain::unregister_roots(cell.store.as_ref(), DATABASE).await.unwrap();
+    crate::domain::unregister_roots(cell.store.as_ref(), DATABASE, retention(), 10).await.unwrap();
     assert!(!cell.storage.root_registered(DATABASE, root.through, root.digest).await.unwrap());
 }
 
@@ -512,7 +516,7 @@ async fn concurrent_collectors_keep_a_file_whose_root_registers_mid_walk() {
 
     // The root is not registered yet when the first pass sees the files, nor when the second walks.
     let registered = writer.state().announces.clone().unwrap().1.announce;
-    crate::domain::unregister_roots(cell.store.as_ref(), DATABASE).await.unwrap();
+    crate::domain::forget_roots(cell.store.as_ref(), DATABASE).await.unwrap();
     cell.storage.collect().await.unwrap();
     cell.at(10 + 60_000_005);
     let first = cell.storage.walk().await.unwrap();
@@ -581,7 +585,7 @@ async fn a_file_marked_unreachable_before_its_root_registered_survives_a_read_th
     let cell = Cell::new();
     let log = cell.log(DATABASE).await;
     let (_writer, root, files) = flushed(&cell, &log).await;
-    crate::domain::unregister_roots(cell.store.as_ref(), DATABASE).await.unwrap();
+    crate::domain::forget_roots(cell.store.as_ref(), DATABASE).await.unwrap();
     cell.storage.collect().await.unwrap();
 
     let s0 = 10 + 59_000_000;
@@ -597,14 +601,33 @@ async fn a_file_marked_unreachable_before_its_root_registered_survives_a_read_th
 }
 
 #[tokio::test]
-async fn a_history_window_past_35_days_is_refused() {
+async fn a_history_window_survives_failover_and_trim_and_a_follower_reads_it() {
     let cell = Cell::new();
-    let scratch = || cell.storage.scratch(DATABASE, None);
-    assert_eq!(scratch().await.unwrap().history_window(), Duration::ZERO);
-    let kept = scratch().await.unwrap().with_history_window(crate::MAX_HISTORY_WINDOW).unwrap();
-    assert_eq!(kept.history_window(), crate::MAX_HISTORY_WINDOW);
-    let refused = scratch().await.unwrap().with_history_window(crate::MAX_HISTORY_WINDOW + Duration::from_micros(1));
-    assert_eq!(refused.err().map(|error| error.code), Some("rtdb.multi/history-window".into()));
+    let log = cell.log(DATABASE).await;
+    let mut first = cell.writer(DATABASE, &log, 1).await;
+    assert_eq!(first.history_window(), Duration::ZERO);
+    let refused = first.set_history_window(crate::MAX_HISTORY_WINDOW + Duration::from_micros(1)).await.unwrap_err();
+    assert_eq!(refused.code, "rtdb.multi/history-window");
+    assert_eq!(first.history_window(), Duration::ZERO, "a refused window appends nothing");
+
+    let window = Duration::from_secs(60 * 60);
+    first.set_history_window(window).await.unwrap();
+    assert_eq!(first.history_window(), window);
+    let set_at = first.state().head;
+    for key in [1, 2] {
+        first.transact(&put(key, i64::from(key), "after")).await.unwrap();
+        first.flush().await.unwrap().unwrap();
+    }
+    assert!(first.retained_floor().is_some_and(|floor| floor > set_at), "the window's record is trimmed");
+    assert_eq!(cell.reader(DATABASE, &log).await.history_window(), window, "a follower reads the holder's window");
+    log.release(Epoch(1), None).await.unwrap();
+
+    let mut second = cell.writer(DATABASE, &log, 2).await;
+    assert_eq!(second.history_window(), window, "the root carries the window across the failover");
+    second.set_history_window(crate::MAX_HISTORY_WINDOW).await.unwrap();
+    let mut follower = cell.reader(DATABASE, &log).await;
+    follower.refresh().await.unwrap();
+    assert_eq!(follower.history_window(), crate::MAX_HISTORY_WINDOW, "a follower replays the record past its root");
 }
 
 #[tokio::test]
@@ -622,6 +645,31 @@ async fn a_read_that_saw_its_root_current_keeps_its_files_through_half_the_grace
 }
 
 #[tokio::test]
+async fn a_read_begun_before_disposal_keeps_its_files_for_half_the_grace() {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let (_writer, root, files) = flushed(&cell, &log).await;
+    let s0 = 1_000_000;
+    cell.at(s0);
+    cell.storage.collect().await.unwrap();
+    cell.storage.dispose(DATABASE, None).await.unwrap();
+    assert!(!cell.storage.root_registered(DATABASE, root.0, root.1).await.unwrap());
+    assert!(present(&cell, &files).await, "disposal deletes nothing a tombstoned root reaches");
+    cell.at(s0 + 30_000_000 - 5 - 1);
+    cell.storage.collect().await.unwrap();
+    cell.storage.dispose(DATABASE, None).await.unwrap();
+    assert!(present(&cell, &files).await, "a read at s0 keeps its files through its unleased window");
+
+    cell.at(s0 + 60_000_005);
+    cell.storage.collect().await.unwrap();
+    cell.at(s0 + 120_000_010);
+    cell.storage.collect().await.unwrap();
+    assert!(!present(&cell, &files).await, "once the tombstones lapse and the grace passes, the files go");
+    let registries = cell.store.list(Some(&rtdb_store::ObjectKey::new("roots").unwrap())).await.unwrap();
+    assert!(registries.is_empty(), "a disposed incarnation's registry goes with its last tombstone");
+}
+
+#[tokio::test]
 async fn a_lease_taken_between_the_walk_and_the_deletions_keeps_its_roots_files() {
     let cell = Cell::new();
     let log = cell.log(DATABASE).await;
@@ -633,7 +681,7 @@ async fn a_lease_taken_between_the_walk_and_the_deletions_keeps_its_roots_files(
     assert!(!files.is_empty(), "the cut wrote its files");
 
     let root = writer.state().announces.clone().unwrap().1.announce;
-    crate::domain::unregister_roots(cell.store.as_ref(), DATABASE).await.unwrap();
+    crate::domain::forget_roots(cell.store.as_ref(), DATABASE).await.unwrap();
     cell.storage.collect().await.unwrap();
     cell.at(10 + 60_000_005);
     let walked = cell.storage.walk().await.unwrap();

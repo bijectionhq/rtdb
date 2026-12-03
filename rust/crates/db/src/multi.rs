@@ -4,6 +4,7 @@ use rtdb_crypt::{KeyFailure, tokens::TokenAuthority};
 use rtdb_format::journal::Record;
 use rtdb_index::{
     catalog::pressure::{Limits, UnannouncedBudget},
+    fold_meta::FoldMetaEffect,
     head::{Cut, HeadState},
     store::{KeyRange, StoreWriterHandoff},
 };
@@ -167,8 +168,7 @@ impl ExactQuorumMirror {
     }
 }
 
-/// The most history a database may keep versions for in its current files.
-pub const MAX_HISTORY_WINDOW: Duration = Duration::from_secs(35 * 24 * 60 * 60);
+pub use rtdb_index::fold_meta::MAX_HISTORY_WINDOW;
 
 pub struct MultiOptions {
     pub database: Uuid,
@@ -184,8 +184,6 @@ pub struct MultiOptions {
     pub flush_max_age: Duration,
     /// How long collection still walks a root once this holder deregisters it.
     pub collection_grace: Duration,
-    /// How far back in system time this database keeps versions in its current files; zero keeps only what is current.
-    pub history_window: Duration,
     /// This database's share of node `cache_bytes`, for its catalog pages.
     pub cache_bytes: u64,
     /// The node budget the flush, the prefetched read sets and the page cache charge.
@@ -388,17 +386,19 @@ impl MultiDatabase {
 
     pub fn token_authority(&self) -> TokenAuthority { self.tokens.clone() }
 
-    /// Keeps versions `window` back in system time in this database's current files; refuses a window past
-    /// [`MAX_HISTORY_WINDOW`].
-    pub fn with_history_window(mut self, window: Duration) -> Result<Self> {
-        if window > MAX_HISTORY_WINDOW {
-            return Err(Anomaly::incorrect("rtdb.multi/history-window", "A database's history window is at most 35 days"));
-        }
-        self.options.history_window = window;
-        Ok(self)
+    /// Has compaction keep the versions superseded within the last `window` of system time in this database's
+    /// current files, from the record this appends on; refuses a window past [`MAX_HISTORY_WINDOW`].
+    pub async fn set_history_window(&mut self, window: Duration) -> Result<()> {
+        let tenure = self.authority()?;
+        let micros = u64::try_from(window.as_micros()).unwrap_or(u64::MAX);
+        let effect = FoldMetaEffect::SetHistoryWindow { micros };
+        self.state().transactions.head().meta.apply(effect)?;
+        self.append_control(tenure, Record::HistoryWindow { micros }).await
     }
 
-    pub fn history_window(&self) -> Duration { self.options.history_window }
+    /// How far back in system time this database keeps superseded versions in its current files, as of its head;
+    /// zero keeps only what is current.
+    pub fn history_window(&self) -> Duration { self.state().transactions.head().meta.history_window() }
 
     /// Row erasure completes by rotating past the generation that sealed the erased rows and destroying it under a
     /// reclamation grant; custody groups are generations of their own in the same key service.

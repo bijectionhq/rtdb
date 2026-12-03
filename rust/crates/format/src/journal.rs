@@ -260,6 +260,11 @@ pub enum Record {
         version: u64,
     },
     GrantAnchor(GrantAnchor),
+    /// From here on, compaction keeps the versions superseded within the last `micros` of system time in the current
+    /// files.
+    HistoryWindow {
+        micros: u64,
+    },
 }
 
 /// A promise to keep journal positions from `from` on.

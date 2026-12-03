@@ -28,6 +28,8 @@ pub use ledger_key::ledger_generation;
 pub use grant_signature::{check_grant, grant_anchored, grant_digest, issue as grant_issued};
 pub(crate) use grant_signature::sign as sign_grant;
 pub(crate) use collection::{RegisteredRoot, Retention, register_roots, registered_root, unregister_roots};
+#[cfg(test)]
+pub(crate) use collection::forget_roots;
 pub(crate) use jobs::DomainJobs;
 pub use dispatch::{JobDispatcher, WorkerDirectory};
 use versioned::delete_missing_ok;
@@ -140,7 +142,6 @@ impl DomainStorage {
             fold_meta_limits: self.options.fold_meta_limits,
             flush_max_age: self.options.flush_max_age,
             collection_grace: self.options.collection_grace,
-            history_window: Duration::ZERO,
             cache_bytes: self.options.cache_bytes,
             memory: Arc::clone(&self.options.memory),
             buffers: Arc::clone(&self.options.buffers),
@@ -200,12 +201,13 @@ impl DomainStorage {
     }
 
     /// Removes `inc`'s objects that no remaining root reaches; repeatable. The caller ends the log.
-    /// A live fork child's pin keeps every page of `inc` the child can name. Pages of `inc`'s own parent that only
-    /// `inc` reached, and published files, leave through `collect` once unreachable for the grace period.
+    /// `inc`'s own roots stay walked as tombstones for the grace, and a live fork child's pin keeps every page of `inc`
+    /// the child can name. What those roots reached, pages of `inc`'s parent that only `inc` reached, and published
+    /// files leave through `collect` once unreachable for the grace period.
     pub async fn dispose(&self, inc: Uuid, _log: Option<LogHandle>) -> Result<()> {
         let store = self.store.as_ref();
         store.put(&tombstone(inc)?, bytes::Bytes::new()).await?;
-        unregister_roots(store, inc).await?;
+        unregister_roots(store, inc, self.retention(), (self.options.clock)().0).await?;
         ForkMarker::remove(store, inc).await?;
         let remaining = self.walk().await?;
         let incarnation: String = crate::head::incarnation(inc).0.iter().map(|byte| format!("{byte:02x}")).collect();

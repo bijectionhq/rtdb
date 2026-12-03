@@ -1361,6 +1361,7 @@ impl MultiDatabase {
         });
         let anchors = writes.iter().filter_map(|write| match &write.entry.record {
             Record::GrantAnchor(anchor) => Some(FoldMetaEffect::from(anchor)),
+            Record::HistoryWindow { micros } => Some(FoldMetaEffect::SetHistoryWindow { micros: *micros }),
             _ => None,
         }).collect::<Vec<_>>();
         if self.committed.is_none() {
@@ -1508,6 +1509,10 @@ impl MultiDatabase {
                 }
                 Record::GrantAnchor(anchor) => {
                     writer.pipeline.fold_control(anchor.into())?;
+                    None
+                }
+                Record::HistoryWindow { micros } => {
+                    writer.pipeline.fold_control(FoldMetaEffect::SetHistoryWindow { micros: *micros })?;
                     None
                 }
                 _ => None,
