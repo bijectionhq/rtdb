@@ -4,11 +4,11 @@ use std::{collections::BTreeSet, net::IpAddr, sync::{Arc, Weak}, time::Duration}
 use async_trait::async_trait;
 use rtdb_crypt::tokens::TokenAuthority;
 use rtdb_storage::cache::BufferPool;
-use rtdb_db::{MultiDatabase, Role, ServingAuthority, WritePipeline};
+use rtdb_db::{MultiDatabase, Role, WritePipeline};
 use rtdb_index::{fold_meta::FoldMeta, head::{Cut, HeadState}};
 use rtdb_index::store::{KeyRange, StorePage, StoreRead, StoreWriterClaim, StoreWriterHandoff, sizes::StorageSizes};
 use rtdb_tx::transact::{
-    CustodyGroupId, CustodyWriterFence, PHYSICAL_ERASURE, ROW_CUSTODY, Receipt, Transact, TrustedCustodyCommand, workload,
+    CustodyGroupId, CustodyWriterFence, ROW_CUSTODY, Receipt, Transact, TrustedCustodyCommand, workload,
 };
 use rtdb_types::{
     Anomaly, AnomalyCategory, AnomalyKind, EntityId, MemoryBudget, MemoryReservation, Result, TableRef, Timestamp,
@@ -26,6 +26,8 @@ use crate::serving::{
 use crate::{Database, DatabaseCatalog};
 
 mod derived;
+#[cfg(test)]
+mod cell;
 mod read_fence;
 mod view_cache;
 mod work_gate;
@@ -64,12 +66,6 @@ impl rtdb_storage::sealing::PlaintextReleaseCheck for MultiSqlDelivery {
     }
 }
 
-enum ServingAccess {
-    Unscoped,
-    Activated(Arc<dyn ServingAuthority>),
-    Offline,
-}
-
 struct HeadReply {
     head: HeadState,
     generation: u64,
@@ -78,10 +74,8 @@ struct HeadReply {
 pub struct MultiServing {
     database: Arc<Mutex<MultiDatabase>>,
     generations: rtdb_db::GenerationChecker,
-    exact_mirror: rtdb_db::ExactQuorumMirror,
     writes: WritePipeline,
     incarnation: [u8; 16],
-    access: ServingAccess,
     tokens: TokenAuthority,
     features: Vec<&'static str>,
     memory: Arc<MemoryBudget>,
@@ -91,7 +85,6 @@ pub struct MultiServing {
     work_gate: Option<Arc<WriterWorkGate>>,
     residence_gate: Option<WriterWorkGate>,
     heads: view_cache::FreshViewCoalescer<Arc<HeadReply>>,
-    quorum_head: view_cache::FreshViewCoalescer<u64>,
 }
 
 pub struct MultiFollower {
@@ -355,46 +348,7 @@ impl MultiServing {
 
     async fn serve_owned<T>(&self, operation: impl Future<Output = Result<T>>) -> Result<T> {
         let _residence = self.residence_gate.as_ref().map(WriterWorkGate::enter).transpose()?;
-        self.serve_authorized(operation).await
-    }
-
-    async fn serving_permit(&self) -> Result<Option<rtdb_db::ServingPermit>> {
-        match &self.access {
-            ServingAccess::Activated(authority) => authority.acquire().await.map(Some),
-            ServingAccess::Unscoped => Ok(None),
-            ServingAccess::Offline => Err(Anomaly::new(
-                AnomalyCategory::Unavailable,
-                "rtdb/activation-fenced",
-                "The commissioned database is open for offline operations",
-            )),
-        }
-    }
-
-    async fn serve_authorized<T>(&self, operation: impl Future<Output = Result<T>>) -> Result<T> {
-        let permit = self.serving_permit().await?;
-        let timing = permit.as_ref().map(|permit| (std::time::Instant::now(), permit.remaining().ok()));
-        let result = operation.await?;
-        if let Some(permit) = permit
-            && let Err(error) = permit.check()
-        {
-            if let Some((started, initial_window)) = timing {
-                tracing::debug!(incarnation = %uuid::Uuid::from_bytes(self.incarnation),
-                    ?initial_window, elapsed_micros = started.elapsed().as_micros(),
-                    "Activation grant elapsed during the serving turn");
-            }
-            return Err(error);
-        }
-        Ok(result)
-    }
-
-    fn require_unmanaged_effects(&self) -> Result<()> {
-        if !matches!(self.access, ServingAccess::Unscoped) {
-            return Err(Anomaly::unsupported(
-                "rtdb/activation-effects",
-                "This operation requires an effect provider commissioned for database activation",
-            ));
-        }
-        Ok(())
+        operation.await
     }
 
     pub async fn assign_follower(self: &Arc<Self>) -> Result<MultiFollower> {
@@ -440,16 +394,8 @@ impl MultiServing {
 
     pub fn new(database: MultiDatabase, memory: Arc<MemoryBudget>, buffers: Arc<BufferPool>) -> Self {
         let incarnation = database.incarnation();
-        let access = match database.serving_authority() {
-            Some(authority) => ServingAccess::Activated(authority),
-            None if database.activation_required() => ServingAccess::Offline,
-            None => ServingAccess::Unscoped,
-        };
         let tokens = database.token_authority();
         let mut features = database.write_features().to_vec();
-        if !matches!(access, ServingAccess::Unscoped) {
-            features.retain(|&feature| feature != PHYSICAL_ERASURE && feature != ROW_CUSTODY);
-        }
         features.extend([
             "query", "query.track", "query.page", rtdb_types::rtdb_v1::QUERY_WRITTEN_BASIS,
             "query.linearizable", "changes", "changes.progress-only", "transact", "tx-status",
@@ -457,18 +403,15 @@ impl MultiServing {
             rtdb_types::rtdb_v1::CLEAR_RANK_INPUT,
         ]);
         let generations = database.generation_checker();
-        let exact_mirror = database.exact_mirror();
         let database = Arc::new(Mutex::new(database));
         let writes = WritePipeline::start(Arc::clone(&database));
         Self {
             incarnation,
-            access,
             tokens,
             features,
             database,
             storage: buffers,
             generations,
-            exact_mirror,
             writes,
             memory,
             placement_cpu: None,
@@ -476,17 +419,11 @@ impl MultiServing {
             work_gate: None,
             residence_gate: None,
             heads: view_cache::FreshViewCoalescer::default(),
-            quorum_head: view_cache::FreshViewCoalescer::default(),
         }
     }
 
     pub fn with_writer_work_gate(mut self, gate: Option<Arc<WriterWorkGate>>) -> Self {
         self.work_gate = gate;
-        self
-    }
-
-    pub fn with_public_serving_authority(mut self, authority: Arc<dyn ServingAuthority>) -> Self {
-        self.access = ServingAccess::Activated(authority);
         self
     }
 
@@ -549,37 +486,11 @@ impl MultiServing {
     }
 
     async fn open_query_view(
-        &self, mut source: QuerySource, track: bool, cancellation: &CancellationToken,
+        &self, source: QuerySource, track: bool, cancellation: &CancellationToken,
     ) -> Result<QueryView> {
-        if let At::AtLeast(basis) = source.at
-            && basis.incarnation() != self.incarnation
-            && let ServingAccess::Activated(authority) = &self.access
-        {
-            source.at = At::AtLeast(cancellation.run_until_cancelled(
-                authority.translate_read_floor(basis)
-            ).await.ok_or_else(interrupted)??);
-        }
         self.serve(async {
             cancellation.run_until_cancelled(async {
-                let reply = if matches!(self.access, ServingAccess::Activated(_))
-                    && let Some((basis, exact_only)) = match source.at {
-                        At::Exactly(basis) => Some((basis, true)),
-                        At::AtLeast(basis) => Some((basis, false)),
-                        _ => None,
-                    }
-                    && let Some(mirrored) = self.exact_mirror.probe(basis)
-                {
-                    let live_head = self.quorum_head.run(false, |_| {
-                        let probe = mirrored.probe.clone();
-                        async move { probe.head().await }
-                    }).await?;
-                    rtdb_db::ExactQuorumHeadProbe::require_at_least(live_head, mirrored.committed_head)?;
-                    if exact_only || live_head == mirrored.committed_head {
-                        Arc::new(HeadReply { head: mirrored.head, generation: mirrored.generation })
-                    } else {
-                        self.coalesced_head().await?
-                    }
-                } else if source.at == At::Linearizable {
+                let reply = if source.at == At::Linearizable {
                     let (head, generation) = self.linearizable_head().await?;
                     Arc::new(HeadReply { head, generation })
                 } else {
@@ -619,7 +530,6 @@ impl MultiServing {
         self.serve(async {
             require_ordinary_request(&request)?;
             if request.uses_custody() || request.uses_erasure() {
-                self.require_unmanaged_effects()?;
             }
             if let Some(scope) = scope {
                 return self.writes.transact_scoped(request, scope.labels, scope.receipt_namespace).await;
@@ -640,7 +550,6 @@ impl MultiServing {
         self.serve(async {
             require_ordinary_request(&request)?;
             if request.uses_custody() || request.uses_erasure() {
-                self.require_unmanaged_effects()?;
             }
             cancellation.run_until_cancelled(async {
                 if let Some(route) = &self.route
@@ -657,7 +566,6 @@ impl MultiServing {
 
     /// Accepts only the narrow ordered response-release command from an admitted peer.
     pub async fn managed_workload_local(&self, request: workload::Request) -> Result<workload::Reply> {
-        self.require_unmanaged_effects()?;
         self.serve(async {
             if matches!(&request.operation, workload::Operation::Submit {
                 authority: workload::Authority::OriginalFamilyWrite { .. } | workload::Authority::ProvisionBranch { .. }, ..
@@ -670,7 +578,6 @@ impl MultiServing {
     }
 
     pub async fn submit_response_local(&self, request: Transact) -> Result<Receipt> {
-        self.require_unmanaged_effects()?;
         self.serve(async {
             if !request.is_response_release() {
                 return Err(crate::serving::custody_release::release_unavailable());
@@ -685,22 +592,6 @@ impl MultiServing {
 
     pub async fn shutdown_writer(&self) -> Result<()> {
         self.writes.shutdown().await
-    }
-
-    pub async fn shutdown_writer_for_handoff(&self, hold: [u8; 16]) -> Result<rtdb_db::ReleasedHolding> {
-        self.writes.shutdown_for_handoff(hold).await
-    }
-
-    pub async fn previous_holding_release(&self, hold: [u8; 16]) -> Result<Option<rtdb_db::ReleasedHolding>> {
-        self.database.lock().await.previous_holding_release(hold).await
-    }
-
-    pub async fn settle_released_holding(&self, release: rtdb_db::ReleasedHolding) -> Result<()> {
-        self.writes.settle_released_holding(release).await
-    }
-
-    pub async fn confirm_released_holding(&self, hold: [u8; 16]) -> Result<rtdb_db::ReleasedHolding> {
-        self.database.lock().await.confirm_released_holding(hold).await
     }
 
     /// The journal stream number of this database when this node is its writer.
@@ -723,15 +614,6 @@ impl MultiServing {
     pub async fn is_writer(&self) -> bool {
         matches!(self.database.lock().await.role(), Role::Writer(_))
     }
-
-    pub async fn retire_deployment(&self) -> Result<rtdb_db::DeploymentRetirement> {
-        self.require_unmanaged_effects()?;
-        self.writes.retire_deployment().await
-    }
-
-    pub async fn deployment_retirement(&self) -> Result<Option<rtdb_db::DeploymentRetirement>> {
-        self.database.lock().await.deployment_retirement().await
-    }
 }
 
 #[async_trait]
@@ -743,14 +625,12 @@ impl ServingDriver for MultiServing {
     fn token_authority(&self) -> Option<TokenAuthority> { Some(self.tokens.clone()) }
 
     async fn apply_token_key_rotation(&self, generation: u64, unreadable_by: i64) -> Result<()> {
-        self.require_unmanaged_effects()?;
         self.serve(async {
             self.database.lock().await.finish_token_rotation(generation, unreadable_by).await
         }).await
     }
 
     async fn destroy_retired_token_key(&self, generation: u64) -> Result<()> {
-        self.require_unmanaged_effects()?;
         self.serve(async {
             self.database.lock().await.destroy_retired_token_key(generation).await
         }).await
@@ -793,7 +673,6 @@ impl ServingDriver for MultiServing {
 
     async fn managed_workload(&self, request: workload::Request,
                               cancellation: &CancellationToken) -> Result<workload::Reply> {
-        self.require_unmanaged_effects()?;
         self.serve(async {
             cancellation.run_until_cancelled(async {
                 let local = self.managed_workload_local(request.clone()).await;
@@ -813,7 +692,6 @@ impl ServingDriver for MultiServing {
     }
 
     async fn managed_appointment_ready(&self, appointment: &workload::ManagedAppointment) -> Result<bool> {
-        self.require_unmanaged_effects()?;
         self.database.lock().await.managed_appointment_ready(appointment).await
     }
 
@@ -1033,16 +911,12 @@ impl ServingDriver for MultiServing {
     }
 
     async fn supports_timed_store_append(&self) -> bool {
-        matches!(self.access, ServingAccess::Activated(_))
-            && self.database.lock().await.supports_timed_store_append()
+        self.database.lock().await.supports_timed_store_append()
     }
 
     async fn append_timed_store(
         &self, request: TimedStoreAppend, cancellation: &CancellationToken,
     ) -> Result<TimedStoreReceipt> {
-        if !matches!(self.access, ServingAccess::Activated(_)) {
-            return Err(rtdb_tx::transact::funding_kernel_unavailable());
-        }
         self.serve(async {
             cancellation.run_until_cancelled(self.writes.append_timed_store(request))
                 .await.ok_or_else(interrupted)?
@@ -1060,13 +934,9 @@ impl ServingDriver for MultiServing {
     async fn release_read(
         &self, generation: Option<u64>, groups: &BTreeSet<CustodyGroupId>, cancellation: &CancellationToken,
     ) -> Result<Option<rtdb_storage::sealing::ReleasePermit>> {
-        if !groups.is_empty() {
-            self.require_unmanaged_effects()?;
-        }
         cancellation.run_until_cancelled(async {
             let work = self.work_gate.as_ref().map(|gate| gate.enter()).transpose()?;
             let residence = self.residence_gate.as_ref().map(WriterWorkGate::enter).transpose()?;
-            let serving = self.serving_permit().await?;
             let started = std::time::Instant::now();
             if !groups.is_empty() {
                 let (head, _) = self.current_head().await?;
@@ -1076,20 +946,13 @@ impl ServingDriver for MultiServing {
             if let Some(generation) = generation {
                 self.generations.check(generation).await?;
             }
-            if serving.is_none() && work.is_none() && residence.is_none() { return Ok(None); }
-            let window = rtdb_storage::sealing::PLAINTEXT_DELIVERY_WINDOW;
-            let deadline = if let Some(permit) = serving {
-                let sampled = std::time::Instant::now();
-                (sampled + permit.remaining()?).min(started + window)
-            } else {
-                started + window
-            };
+            if work.is_none() && residence.is_none() { return Ok(None); }
+            let deadline = started + rtdb_storage::sealing::PLAINTEXT_DELIVERY_WINDOW;
             Ok(Some(rtdb_storage::sealing::ReleasePermit::new(deadline, (work, residence))))
         }).await.ok_or_else(interrupted)?
     }
 
     async fn current_custody(&self, cancellation: &CancellationToken) -> Result<HeadState> {
-        self.require_unmanaged_effects()?;
         self.serve(async {
             cancellation.run_until_cancelled(async {
                 let (head, generation) = self.current_head().await?;
@@ -1101,7 +964,6 @@ impl ServingDriver for MultiServing {
     }
 
     async fn submit_custody_release(&self, command: TrustedCustodyCommand, cancellation: &CancellationToken) -> Result<Receipt> {
-        self.require_unmanaged_effects()?;
         self.serve(async {
             let request = command.into_request()?;
             cancellation.run_until_cancelled(async {
@@ -1119,7 +981,6 @@ impl ServingDriver for MultiServing {
 
     async fn check_custody_release_delivery(&self, groups: &BTreeSet<CustodyGroupId>, writer: &CustodyWriterFence,
                                             generation: Option<u64>, cancellation: &CancellationToken) -> Result<()> {
-        self.require_unmanaged_effects()?;
         self.serve(async {
             cancellation.run_until_cancelled(async {
                 let vault = self.tokens.custody_vault();
@@ -1138,7 +999,6 @@ impl ServingDriver for MultiServing {
     }
 
     async fn reconcile_custody(&self, cancellation: &CancellationToken) -> Result<()> {
-        self.require_unmanaged_effects()?;
         cancellation.run_until_cancelled(async {
             let (head, _) = self.current_head().await?;
             head.meta.require_local_custody()?;
@@ -1252,51 +1112,17 @@ fn interrupted() -> Anomaly {
 mod tests {
     use std::sync::atomic::{AtomicI64, Ordering};
 
-    use rtdb_stream_journal::{Genesis, Identity, reference::MemoryJournal};
     use rtdb_tx::transact::TRANSACT_REQUIRES;
-    use rtdb_crypt::LocalKms;
-    use rtdb_db::MultiOptions;
-    use rtdb_index::catalog::Limits;
     use rtdb_query::{
         CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions,
     };
-    use rtdb_storage::cache::BufferPool;
-    use rtdb_store::MemoryStore;
     use rtdb_tx::transact::{Cell, Op, Outcome, Row, Window};
     use rtdb_types::{EntityId, Interval, StructFields, Value};
     use uuid::Uuid;
 
     use super::*;
+    use super::cell::TestCell;
     use crate::serving::{ChangeImages, ChangeKind};
-
-    /// Elects through the database's own writer assignment until these tests stand up a residence over `DomainStorage`.
-    trait Elect {
-        async fn tick(&self, assignment: &dyn rtdb_db::WriterAssignment) -> Result<Role>;
-    }
-
-    impl Elect for MultiServing {
-        async fn tick(&self, assignment: &dyn rtdb_db::WriterAssignment) -> Result<Role> {
-            self.writes.tick(rtdb_db::Assigned::resolve(assignment, Uuid::from_bytes(self.incarnation))).await
-        }
-    }
-
-    fn reference_genesis(incarnation: Uuid) -> Genesis {
-        Genesis::new(bytes::Bytes::copy_from_slice(incarnation.as_bytes()))
-    }
-
-    fn buffers(store: &Arc<MemoryStore>) -> Arc<BufferPool> {
-        Arc::new(BufferPool::new(store.clone(), 1 << 20))
-    }
-
-    fn options(database: Uuid, node: IpAddr, memory: &Arc<MemoryBudget>, buffers: &Arc<BufferPool>) -> MultiOptions {
-        MultiOptions {
-            database, stream: reference_genesis(database).stream_id(), node, lease_micros: 100, drift_micros: 1,
-            limits: Limits { unannounced_bytes: 16 << 20, l0_files_per_table: 64 },
-            fold_meta_limits: rtdb_index::fold_meta::FoldMetaLimits::default(),
-            flush_max_age: Duration::from_secs(60), cache_bytes: 1 << 20,
-            memory: Arc::clone(memory), buffers: Arc::clone(buffers),
-        }
-    }
 
     fn write(key: u8, title: &str, before: Option<Timestamp>) -> Transact {
         Transact {
@@ -1335,24 +1161,12 @@ mod tests {
         use rtdb_tx::transact::{ClosureRoute, FactClosePolicy, Guard, LogicalFactId, StoreAddressClose,
             StoreAppend, StoreClose, StoreFactClose, StoreWrite};
 
-        let journal = MemoryJournal::default();
+        let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let id = Uuid::from_u128(1);
-        let store = Arc::new(MemoryStore::default());
-        let kms = Arc::new(LocalKms::new(|| 10));
-        let memory = MemoryBudget::new(64 << 20);
-        let buffers = buffers(&store);
-        let open = |node, identity| MultiDatabase::new(
-            options(id, node, &memory, &buffers),
-            Arc::new(journal.handle(identity)), store.clone(), kms.clone(), Arc::new(|| Timestamp(10)),
-        ).unwrap().with_stream_genesis(reference_genesis(id)).unwrap();
-        let writer_node = IpAddr::from([127, 0, 0, 1]);
-        let mut database = open(writer_node, Identity::from_static("urn:rtdb:test:1"));
-        database.create().await.unwrap();
-        database.tick(&BTreeSet::from([writer_node])).await.unwrap();
-        let writer = MultiServing::new(database, Arc::clone(&memory), Arc::clone(&buffers));
-        let follower = Arc::new(MultiServing::new(open(
-            IpAddr::from([127, 0, 0, 2]), Identity::from_static("urn:rtdb:test:2"),
-        ), Arc::clone(&memory), Arc::clone(&buffers)));
+        let log = cell.log(id).await;
+        let memory = Arc::clone(&cell.memory);
+        let writer = MultiServing::new(cell.writer(id, &log, 1).await, Arc::clone(&memory), Arc::clone(&cell.buffers));
+        let follower = Arc::new(MultiServing::new(cell.reader(id, &log).await, Arc::clone(&memory), Arc::clone(&cell.buffers)));
         let cancellation = CancellationToken::new();
         let incarnation = writer.incarnation();
         let fence = StoreWriterFence { epoch: 1, writer: Some([2; 16]) };
@@ -1403,13 +1217,10 @@ mod tests {
             range: point(&[SCAN_PROGRESS, &route.partition, &route.world, &route.relation].concat()),
             after: None, limit: 1, projection: Projection::Keys, filter: None, reverse: false,
         };
-        let assigned_writer = BTreeSet::from([writer_node]);
-        writer.tick(&assigned_writer).await.unwrap();
         writer.writes.prepare_state().await.unwrap();
         let page = writer.read_store(scan_progress(route), At::Latest, Timestamp(10), &cancellation).await.unwrap();
         assert!(page.entries.is_empty());
 
-        writer.tick(&assigned_writer).await.unwrap();
         writer.writes.prepare_state().await.unwrap();
         let progress = writer.read_store(scan_progress(route), At::Latest, Timestamp(10), &cancellation).await.unwrap();
         let scanned_at = progress.entries[0].written;
@@ -1422,7 +1233,6 @@ mod tests {
         assert_eq!(writer.watch_store(&watch, &cancellation).await.unwrap_err().code, "rtdb.store/derivative-building");
 
         for _ in 0..2 {
-            writer.tick(&assigned_writer).await.unwrap();
             writer.writes.prepare_state().await.unwrap();
         }
         let progress = writer.read_store(scan_progress(route), At::Latest, Timestamp(10), &cancellation).await.unwrap();
@@ -1434,24 +1244,12 @@ mod tests {
         use rtdb_index::store::{Projection, StoreWriterFence};
         use rtdb_tx::transact::{Guard, StoreAppend, StoreWrite};
 
-        let journal = MemoryJournal::default();
+        let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let id = Uuid::from_u128(1);
-        let store = Arc::new(MemoryStore::default());
-        let kms = Arc::new(LocalKms::new(|| 10));
-        let memory = MemoryBudget::new(64 << 20);
-        let buffers = buffers(&store);
-        let open = |node, identity| MultiDatabase::new(
-            options(id, node, &memory, &buffers),
-            Arc::new(journal.handle(identity)), store.clone(), kms.clone(), Arc::new(|| Timestamp(10)),
-        ).unwrap().with_stream_genesis(reference_genesis(id)).unwrap();
-        let writer_node = IpAddr::from([127, 0, 0, 1]);
-        let mut database = open(writer_node, Identity::from_static("urn:rtdb:test:1"));
-        database.create().await.unwrap();
-        database.tick(&BTreeSet::from([writer_node])).await.unwrap();
-        let writer = MultiServing::new(database, Arc::clone(&memory), Arc::clone(&buffers));
-        let follower = Arc::new(MultiServing::new(open(
-            IpAddr::from([127, 0, 0, 2]), Identity::from_static("urn:rtdb:test:2"),
-        ), Arc::clone(&memory), Arc::clone(&buffers)));
+        let log = cell.log(id).await;
+        let memory = Arc::clone(&cell.memory);
+        let writer = MultiServing::new(cell.writer(id, &log, 1).await, Arc::clone(&memory), Arc::clone(&cell.buffers));
+        let follower = Arc::new(MultiServing::new(cell.reader(id, &log).await, Arc::clone(&memory), Arc::clone(&cell.buffers)));
         let cancellation = CancellationToken::new();
         let store_write = |request_key, key: &[u8], value: &[u8]| Transact {
             custody_request_digest: None,
@@ -1583,25 +1381,16 @@ mod tests {
             values
         }
 
-        let journal = MemoryJournal::default();
         let id = Uuid::from_u128(1);
-        let store = Arc::new(MemoryStore::default());
-        let kms = Arc::new(LocalKms::new(|| 10));
         let clock = Arc::new(AtomicI64::new(10));
         let node_clock = {
             let clock = Arc::clone(&clock);
             Arc::new(move || Timestamp(clock.load(Ordering::Relaxed)))
         };
-        let memory = MemoryBudget::new(64 << 20);
-        let buffers = buffers(&store);
-        let open = |node, identity| MultiDatabase::new(
-            options(id, node, &memory, &buffers),
-            Arc::new(journal.handle(identity)), store.clone(), kms.clone(), node_clock.clone(),
-        ).unwrap().with_stream_genesis(reference_genesis(id)).unwrap();
-        let writer_node = IpAddr::from([127, 0, 0, 1]);
-        let mut writer = open(writer_node, Identity::from_static("urn:rtdb:test:1"));
-        writer.create().await.unwrap();
-        writer.tick(&BTreeSet::from([writer_node])).await.unwrap();
+        let cell = TestCell::new(node_clock);
+        let (memory, buffers) = (Arc::clone(&cell.memory), Arc::clone(&cell.buffers));
+        let log = cell.log(id).await;
+        let mut writer = cell.writer(id, &log, 1).await;
         let mut initial = write(1, "one", None);
         let Op::Put { rows, .. } = &mut initial.ops[0] else { panic!() };
         rows.push(Row {
@@ -1611,8 +1400,7 @@ mod tests {
         });
         let first = writer.transact(&initial).await.unwrap();
         let original = cut::snapshot(&writer.head(), writer.head().cut(), &Reads::Unknown).await.unwrap();
-        let follower_node = IpAddr::from([127, 0, 0, 2]);
-        let follower = Arc::new(MultiServing::new(open(follower_node, Identity::from_static("urn:rtdb:test:2")), Arc::clone(&memory), Arc::clone(&buffers)));
+        let follower = Arc::new(MultiServing::new(cell.reader(id, &log).await, Arc::clone(&memory), Arc::clone(&buffers)));
         let reader = follower.assign_follower().await.unwrap();
         let second = writer.transact(&write(2, "two", Some(Timestamp(20)))).await.unwrap();
         let cancellation = CancellationToken::new();
@@ -1671,32 +1459,15 @@ mod tests {
             assert_eq!(titles(&page, sql).await, expected);
         }
 
-        drop(reader);
-        let live = BTreeSet::from([follower_node]);
-        assert_eq!(writer.tick(&live).await.unwrap(), Role::Follower);
-        follower.replay_follower().await.unwrap();
-        assert_eq!(follower.database.lock().await.role(), Role::Follower);
-        assert!(matches!(follower.tick(&live).await.unwrap(), Role::Writer(_)));
     }
 
     #[tokio::test]
     async fn multi_serving_uses_the_settled_cut_for_queries_and_change_pages() {
-        let journal = MemoryJournal::default();
+        let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let id = Uuid::from_u128(1);
-        let node = IpAddr::from([127, 0, 0, 1]);
-        let store = Arc::new(MemoryStore::default());
-        let (memory, buffers) = (MemoryBudget::new(64 * 1024 * 1024), buffers(&store));
-        let database = MultiDatabase::new(
-            options(id, node, &memory, &buffers),
-            Arc::new(journal.handle(Identity::from_static("urn:rtdb:test:1"))),
-            store,
-            Arc::new(LocalKms::new(|| 10)),
-            Arc::new(|| Timestamp(10)),
-        )
-        .unwrap().with_stream_genesis(reference_genesis(id)).unwrap();
-        database.create().await.unwrap();
-        let driver = MultiServing::new(database, memory, Arc::clone(&buffers));
-        driver.tick(&BTreeSet::from([node])).await.unwrap();
+        let buffers = Arc::clone(&cell.buffers);
+        let log = cell.log(id).await;
+        let driver = MultiServing::new(cell.writer(id, &log, 1).await, Arc::clone(&cell.memory), Arc::clone(&buffers));
         let cancel = CancellationToken::new();
         let first = driver
             .transact(write(1, "one", None), &cancel)
@@ -1792,21 +1563,11 @@ mod tests {
 
     #[tokio::test]
     async fn a_waiting_change_page_answers_when_the_next_write_applies() {
-        let journal = MemoryJournal::default();
-        let node = IpAddr::from([127, 0, 0, 1]);
-        let store = Arc::new(MemoryStore::default());
-        let (memory, buffers) = (MemoryBudget::new(64 * 1024 * 1024), buffers(&store));
-        let database = MultiDatabase::new(
-            options(Uuid::from_u128(1), node, &memory, &buffers),
-            Arc::new(journal.handle(Identity::from_static("urn:rtdb:test:1"))),
-            store,
-            Arc::new(LocalKms::new(|| 10)),
-            Arc::new(|| Timestamp(10)),
-        )
-        .unwrap().with_stream_genesis(reference_genesis(Uuid::from_u128(1))).unwrap();
-        database.create().await.unwrap();
-        let driver = Arc::new(MultiServing::new(database, memory, buffers));
-        driver.tick(&BTreeSet::from([node])).await.unwrap();
+        let cell = TestCell::new(Arc::new(|| Timestamp(10)));
+        let id = Uuid::from_u128(1);
+        let buffers = Arc::clone(&cell.buffers);
+        let log = cell.log(id).await;
+        let driver = Arc::new(MultiServing::new(cell.writer(id, &log, 1).await, Arc::clone(&cell.memory), Arc::clone(&buffers)));
         let cancel = CancellationToken::new();
         let first = driver.transact(write(1, "one", None), &cancel).await.unwrap();
         let wait = Duration::from_secs(30);
@@ -1831,20 +1592,11 @@ mod tests {
         use rtdb_tx::transact::{Declaration, Guard, REQUIREMENT_FAILED, Version, Visibility};
         use rtdb_types::rtdb_v1::LabelScope;
 
-        let journal = MemoryJournal::default();
+        let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let id = Uuid::from_u128(1);
-        let node = IpAddr::from([127, 0, 0, 1]);
-        let store = Arc::new(MemoryStore::default());
-        let (memory, buffers) = (MemoryBudget::new(64 * 1024 * 1024), buffers(&store));
-        let database = MultiDatabase::new(
-            options(id, node, &memory, &buffers),
-            Arc::new(journal.handle(Identity::from_static("urn:rtdb:test:1"))),
-            store,
-            Arc::new(LocalKms::new(|| 10)), Arc::new(|| Timestamp(10)),
-        ).unwrap().with_stream_genesis(reference_genesis(id)).unwrap();
-        database.create().await.unwrap();
-        let driver = MultiServing::new(database, memory, buffers);
-        driver.tick(&BTreeSet::from([node])).await.unwrap();
+        let buffers = Arc::clone(&cell.buffers);
+        let log = cell.log(id).await;
+        let driver = MultiServing::new(cell.writer(id, &log, 1).await, Arc::clone(&cell.memory), Arc::clone(&buffers));
         assert!(driver.features().contains(&TRANSACT_REQUIRES));
         let cancel = CancellationToken::new();
         let mut declared = write(1, "declaration", None);

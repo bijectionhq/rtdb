@@ -5549,6 +5549,7 @@ dependencies = [
  "chrono-tz",
  "futures",
  "hex",
+ "journal-contract",
  "parking_lot",
  "prost",
  "prost-types",

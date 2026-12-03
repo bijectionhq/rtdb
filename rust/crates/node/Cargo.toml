@@ -76,6 +76,7 @@ tracing.workspace = true
 rtdb-stream-journal = { package = "rtdb-journal-logkeeper", path = "../journal-logkeeper" }
 
 [dev-dependencies]
+journal-contract.workspace = true
 rtdb-stream-journal = { package = "rtdb-journal-logkeeper", path = "../journal-logkeeper", features = ["testing"] }
 
 [[example]]
