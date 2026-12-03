@@ -46,6 +46,14 @@ impl MultiDatabase {
             .max())
     }
 
+    /// The descendants whose newest registered root has not applied this incarnation's newest notice. Notices are sealed
+    /// under the generation their erase retired, so destroying it before they apply loses their erasure sets.
+    pub(super) async fn notice_laggards(&self) -> Result<std::collections::BTreeSet<Uuid>> {
+        let Some(newest) = self.newest_erasure_notice().await? else { return Ok(Default::default()) };
+        let cache = super::page_cache(self.options.cache_bytes, &self.options.memory);
+        crate::domain::notice_laggards(&self.store, cache, self.options.database, newest).await
+    }
+
     /// Writes the notice of the erase this incarnation committed at `position`; a retry finds the same notice.
     pub(super) async fn write_erasure_notice(&self, position: u64, erased: Vec<(TableRef, EntityId)>) -> Result<()> {
         let mut bytes = Vec::new();

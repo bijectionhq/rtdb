@@ -695,6 +695,75 @@ async fn a_parents_erase_after_a_fork_reaches_the_childs_copies_through_its_noti
     assert!(child.tx_status(&[2; 16]).await.is_ok());
 }
 
+/// Flushes `writer` past its retired generations: a write, every compaction and rewrite its root offers, then two
+/// more cuts so that no retained root names what they replaced.
+async fn drain(cell: &Cell, inc: Uuid, writer: &mut MultiDatabase, key: u8) {
+    use rtdb_maintenance::jobs::{JobBuilder, JobReply};
+    let worker = crate::domain::DomainJobs(&cell.storage);
+    let cancellation = tokio_util::sync::CancellationToken::new();
+    writer.transact(&put(key, i64::from(key), "drain")).await.unwrap();
+    writer.flush().await.unwrap();
+    let root = writer.job_root().unwrap();
+    let mut requests = cell.storage.compaction_requests(inc, root).await.unwrap();
+    requests.extend(cell.storage.rewrite_requests(inc, root).await.unwrap());
+    for request in requests {
+        if let Some(built) = worker.build(&request, &cancellation).await.unwrap() {
+            writer.accept_job(JobReply::Built(built)).await.unwrap();
+        }
+    }
+    for key in [key + 1, key + 2] {
+        writer.transact(&put(key, i64::from(key), "drain")).await.unwrap();
+        writer.flush().await.unwrap();
+    }
+}
+
+/// A parent that forked a child, which then moved off the parent's generation without applying any notice, and then
+/// erased a row and drained its own files: only the child's unapplied notice still needs the retired generation.
+async fn erased_after_a_fork() -> (Cell, MultiDatabase, MultiDatabase, rtdb_store::DatabaseKeys, i64) {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, &log, 1).await;
+    let keys = parent.stream.keys.clone();
+    parent.transact(&put(1, 1, "erased")).await.unwrap();
+    let (at, root) = parent.retained_root(None).await.unwrap();
+    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+    let child_log = cell.child_log(DATABASE, at, root).await;
+    let mut child = cell.writer(CHILD, &child_log, 1).await;
+    child.rotate_keys().await.unwrap();
+    drain(&cell, CHILD, &mut child, 10).await;
+
+    parent.transact(&erase(3, 1)).await.unwrap();
+    let deadline = parent.finish_key_rotation().await.unwrap().expect("the erase rotated the generation").unreadable_by.0;
+    drain(&cell, DATABASE, &mut parent, 20).await;
+    (cell, parent, child, keys, deadline)
+}
+
+#[tokio::test]
+async fn an_erased_generation_outlives_its_own_drain_until_every_descendant_applies_its_notice() {
+    let (cell, mut parent, mut child, keys, deadline) = erased_after_a_fork().await;
+    cell.at(deadline + 1_000_000);
+    assert_eq!(parent.reclaim_keys().await.unwrap().retired_generation, None,
+        "the parent's files drained, but the child has not applied the notice the generation seals");
+    assert!(!keys.destroyed(1).await.unwrap());
+
+    child.reclaim_keys().await.unwrap();
+    child.retained_root(None).await.unwrap();
+    let reclaimed = parent.reclaim_keys().await.unwrap();
+    assert_eq!(reclaimed.retired_generation, Some(1), "once the child applied it, the generation goes before the erasure deadline");
+    assert!(reclaimed.forced_unreadable.is_empty());
+    assert!(keys.destroyed(1).await.unwrap());
+}
+
+#[tokio::test]
+async fn at_the_erasure_deadline_a_generation_goes_whatever_notice_a_descendant_has_not_applied() {
+    let (cell, mut parent, _child, keys, deadline) = erased_after_a_fork().await;
+    cell.at(deadline + 61_000_000);
+    let reclaimed = parent.reclaim_keys().await.unwrap();
+    assert_eq!(reclaimed.retired_generation, Some(1));
+    assert_eq!(reclaimed.forced_unreadable, [CHILD], "the child that never applied the notice is reported");
+    assert!(keys.destroyed(1).await.unwrap());
+}
+
 #[tokio::test]
 async fn a_grandchild_applies_its_grandparents_notice_and_a_fork_after_the_erase_does_not_reapply_it() {
     const GRANDCHILD: Uuid = Uuid::from_u128(0x423456789abcdef0123456789abcdef0);

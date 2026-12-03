@@ -67,29 +67,27 @@ impl MultiDatabase {
 
             let armed = self.writer.as_ref().ok_or_else(no_writer)?.rotation;
             let grace = i64::try_from(ledgers.grace.as_micros()).unwrap_or(i64::MAX);
-            let due = armed.filter(|armed| armed.pending_destruction_at().is_some_and(|deadline| now.0 >= deadline.saturating_add(grace)));
-            if let Some(armed) = due {
+            let reached = armed.filter(|armed| armed.pending_destruction_at().is_some_and(|deadline| now.0 >= deadline));
+            // The erasure deadline: rewrites and notices had from the rotation until now, and whatever still names the
+            // generation, or has not applied a notice it seals, is made unreadable rather than postponing destruction.
+            let forced = armed.is_some_and(|armed| armed.pending_destruction_at().is_some_and(|deadline| now.0 >= deadline.saturating_add(grace)));
+            if let Some(armed) = reached {
                 self.reannounce_past(tenure, armed.retired_generation()).await?;
             }
-            // `due` is the erasure deadline: rewrites had from the rotation until now to drain the generation, and
-            // whatever still names it is made unreadable rather than postponing the destruction.
-            if let Some(armed) = due {
+            // Between the retirement deadline and the erasure deadline the generation goes only cleanly: unnamed, and
+            // with every descendant's notices applied.
+            let clean = match reached {
+                Some(armed) => skip_busy(self.require_retired_unnamed(armed).await)?.is_some(),
+                None => false,
+            };
+            if let Some(armed) = reached.filter(|_| clean || forced) {
                 let old = armed.retired_generation();
-                let mut namers = match skip_busy(self.require_retired_unnamed(armed).await)? {
-                    Some(()) => std::collections::BTreeSet::new(),
-                    None => {
-                        let mut namers = crate::domain::generation_namers(self.store.as_ref()).await?
-                            .remove(&old).unwrap_or_default();
-                        // A child whose basis is only pinned has no registered root of its own yet.
-                        namers.extend(self.state().transactions.head().meta.fork_pins().map(|(child, _)| uuid::Uuid::from_bytes(child)));
-                        namers
-                    }
-                };
-                // A descendant that has not applied every notice keeps copies of the rows they erase, and once the
-                // generation sealing the notices goes, it never will.
-                if let Some(newest) = self.newest_erasure_notice().await? {
-                    let cache = super::page_cache(self.options.cache_bytes, &self.options.memory);
-                    namers.extend(crate::domain::notice_laggards(&self.store, cache, self.options.database, newest).await?);
+                let mut namers = std::collections::BTreeSet::new();
+                if !clean {
+                    namers.extend(crate::domain::generation_namers(self.store.as_ref()).await?.remove(&old).unwrap_or_default());
+                    // A child whose basis is only pinned has no registered root of its own yet.
+                    namers.extend(self.state().transactions.head().meta.fork_pins().map(|(child, _)| uuid::Uuid::from_bytes(child)));
+                    namers.extend(self.notice_laggards().await?);
                 }
                 let namers: Vec<uuid::Uuid> = namers.into_iter().collect();
                 if let Some(signed) = skip_busy(self.condemn_anchored(tenure, &ledgers.domain, old, producer, now, &sign).await)?.flatten() {
