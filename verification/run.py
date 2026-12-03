@@ -1203,19 +1203,19 @@ def verify_merge_replay(args, source):
     if checked.returncode or f"{test} ... ok" not in checked.stdout:
         raise ValueError("production merge did not agree with flatten-and-sort")
 
-    merge_dir = source / "rust/crates/maintenance/src/merge"
+    maintenance = source / "rust/crates/maintenance/src"
     controls = (
-        ("choose-later-child", "row_heap.rs", "precedes(right_key, child_key)", "precedes(child_key, right_key)",
+        ("choose-later-child", "merge/row_heap.rs", "precedes(right_key, child_key)", "precedes(child_key, right_key)",
          "merge order differs from sorting the input"),
-        ("drop-final-row", "row_heap.rs", "if row == page_length {\n        let last", "if row.saturating_add(1) >= page_length {\n        let last",
+        ("drop-final-row", "merge/row_heap.rs", "if row == page_length {\n        let last", "if row.saturating_add(1) >= page_length {\n        let last",
          "merge did not consume every input occurrence"),
-        ("return-first-coordinate", "row_heap.rs", "\n    result\n}", "\n    (result.0, 0)\n}",
+        ("return-first-coordinate", "merge/row_heap.rs", "\n    result\n}", "\n    (result.0, 0)\n}",
          "merge skipped or repeated a row in a stream"),
-        ("reverse-iid-bytes", "planner.rs", "u128::from_be_bytes", "u128::from_le_bytes",
-         "Compaction page is not IID ascending and system-time descending"),
+        ("reverse-iid-bytes", "compact/key.rs", "u128::from_be_bytes", "u128::from_le_bytes",
+         "page is not IID ascending and system-position descending"),
     )
     for name, file, find, replacement, expected in controls:
-        source_file = merge_dir / file
+        source_file = maintenance / file
         original = source_file.read_bytes()
         try:
             replace_once(source_file, find, replacement)

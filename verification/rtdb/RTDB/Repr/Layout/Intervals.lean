@@ -3,7 +3,7 @@ import RTDB.Repr.Events
 /-!
 | Port source | Theorem mapping |
 | --- | --- |
-| `verification/lean/CompactionIntervals.lean` | `RTDB.CompactionIntervals.<name>` → `RTDB.Repr.Layout.Intervals.<name>` for each theorem below. |
+| Legacy interval study | `RTDB.CompactionIntervals.<name>` → `RTDB.Repr.Layout.Intervals.<name>` for each theorem below. |
 -/
 
 namespace RTDB.Repr.Layout.Intervals

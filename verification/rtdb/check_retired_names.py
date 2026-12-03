@@ -96,6 +96,8 @@ def references(path, lines, patterns):
             marked = [line]
         elif suffix in {".json", ".py", ".sh", ".yml", ".yaml"} and not (verus_manifest or shell_manifest):
             marked = re.findall(r"""["']([^"']+)["']""", line)
+            if suffix in {".yml", ".yaml"} and re.fullmatch(r'\s*\["[^"]+"\]=\d+\s*', line):
+                marked = [literal for literal in marked if " " not in literal]
         else:
             marked = []
         for text in marked:
@@ -166,6 +168,16 @@ class RetirementTests(unittest.TestCase):
                          [(1, "Example.lean")])
         self.assertEqual(list(references("case.json", [f'{{"source": "{retired}"}}'], patterns)), [(1, retired)])
         self.assertEqual(list(references("use.lean", ["import Example"], patterns)), [(1, "Example")])
+
+    def test_quoted_module_commands_remain_distinct_from_numeric_shell_labels(self):
+        path = "verification/lean/Example.lean"
+        rows = [dict(path=path, area="-", state="retired")]
+        patterns = tuple(word_pattern(words) for words in retired_patterns(rows))
+        self.assertEqual(list(references("workflow.yml", [
+            '["Available Example Jobs"]=42', '["Example"]=18', 'module: "Example"',
+            'run: "lake build Example"', f'["{path}"]=12',
+        ], patterns)), [(2, "Example"), (3, "Example"), (4, "Example"), (5, path)])
+        self.assertEqual(list(references("runner.py", ['run("lake build Example")'], patterns)), [(1, "Example")])
 
     def test_retired_alloy_module_names_apply_to_alloy_imports(self):
         rows = [dict(path="verification/alloy/LegacyGraph.als", area="-", state="retired")]
