@@ -1,6 +1,8 @@
 use std::cmp::Ordering;
 
-use rtdb_types::{Iid, TemporalBounds, Timestamp, Value};
+use rtdb_types::{EventHeader, Iid, TemporalBounds, Timestamp, Value, kernel::ObjectRef};
+
+use crate::{base4_bucket, bloom::Bloom};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TemporalSummary {
@@ -30,6 +32,95 @@ pub struct PageSummary {
     pub recency: Option<Timestamp>,
     /// Inclusive extrema; absence requires retaining the page for an IID lookup.
     pub iid_range: Option<(Iid, Iid)>,
+    /// Every IID of the page; absence requires retaining the page for an IID lookup.
+    pub iid_filter: Option<Bloom>,
+}
+
+/// The summary of one page's rows, `rows` in any order; `recency` is the page's recency bound.
+pub fn summarize(page_index: u32, rows: &[EventHeader], recency: Option<Timestamp>) -> PageSummary {
+    let Some(first) = rows.first() else {
+        return PageSummary { page_index, temporal: None, recency, iid_range: None, iid_filter: None };
+    };
+    let mut temporal = TemporalSummary {
+        min_valid_from: first.valid_time.lower(), max_valid_to: first.valid_time.upper(),
+        min_system_from: first.system_from, max_system_from: first.system_from,
+    };
+    let mut iid_range = (first.iid, first.iid);
+    let mut iid_filter = Bloom::with_capacity(rows.len());
+    for row in rows {
+        temporal.min_valid_from = temporal.min_valid_from.min(row.valid_time.lower());
+        temporal.max_valid_to = temporal.max_valid_to.max(row.valid_time.upper());
+        temporal.min_system_from = temporal.min_system_from.min(row.system_from);
+        temporal.max_system_from = temporal.max_system_from.max(row.system_from);
+        iid_range = (iid_range.0.min(row.iid), iid_range.1.max(row.iid));
+        iid_filter.insert(&row.iid);
+    }
+    PageSummary { page_index, temporal: Some(temporal), recency, iid_range: Some(iid_range), iid_filter: Some(iid_filter) }
+}
+
+impl PageSummary {
+    fn may_hold(&self, iid: Iid) -> bool {
+        self.iid_range.is_none_or(|(lower, upper)| lower <= iid && iid <= upper)
+            && self.iid_filter.as_ref().is_none_or(|filter| filter.may_contain(&iid))
+    }
+}
+
+/// The pages that may hold a version of `iid`, in input order.
+pub fn select_point_pages(pages: &[PageSummary], iid: Iid) -> Vec<&PageSummary> {
+    pages.iter().filter(|page| page.may_hold(iid)).collect()
+}
+
+/// Where a file sits in a table's LSM: level 0, or a current or historical file from level 1.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum FileClass { L0, Current, Historical }
+
+/// A set of the places a read looks: the live index and the three file classes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct ClassMask(u8);
+
+impl ClassMask {
+    pub const NONE: Self = Self(0);
+    pub const LIVE: Self = Self(1);
+    pub const L0: Self = Self(1 << 1);
+    pub const CURRENT: Self = Self(1 << 2);
+    pub const HISTORICAL: Self = Self(1 << 3);
+    /// The places that hold every version with an open system time, which is all a head read needs.
+    pub const HEAD: Self = Self(Self::LIVE.0 | Self::L0.0 | Self::CURRENT.0);
+    pub const ALL: Self = Self(Self::HEAD.0 | Self::HISTORICAL.0);
+
+    pub const fn union(self, other: Self) -> Self { Self(self.0 | other.0) }
+    pub const fn contains(self, other: Self) -> bool { self.0 & other.0 == other.0 }
+
+    pub const fn admits(self, class: FileClass) -> bool {
+        self.contains(match class { FileClass::L0 => Self::L0, FileClass::Current => Self::CURRENT, FileClass::Historical => Self::HISTORICAL })
+    }
+}
+
+impl std::ops::BitOr for ClassMask {
+    type Output = Self;
+    fn bitor(self, other: Self) -> Self { self.union(other) }
+}
+
+/// One live data file of a table, as the catalog records it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileMeta {
+    pub object: ObjectRef,
+    pub level: u32,
+    /// The file's IID partition as base-4 digits; empty at level 0.
+    pub part: Vec<u8>,
+    pub class: FileClass,
+}
+
+impl FileMeta {
+    /// Whether every IID under this file's partition starts with `iid`'s digits, i.e. `part ⊑ iid`.
+    pub fn covers(&self, iid: Iid) -> bool {
+        self.part.iter().enumerate().all(|(depth, &digit)| base4_bucket(&iid.0, depth) == Some(digit))
+    }
+}
+
+/// The files of `class` whose partition covers `iid`, in input order.
+pub fn select_point(files: &[FileMeta], iid: Iid, class: ClassMask) -> Vec<&FileMeta> {
+    files.iter().filter(|file| class.admits(file.class) && file.covers(iid)).collect()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -81,10 +172,7 @@ fn select_pages_impl<'a>(
     eligible.clear();
     emitted.clear();
     dependent.clear();
-    eligible.extend(pages.filter(|page| match (options.iid, page.iid_range) {
-        (Some(iid), Some((lower, upper))) => lower <= iid && iid <= upper,
-        _ => true,
-    }));
+    eligible.extend(pages.filter(|page| options.iid.is_none_or(|iid| page.may_hold(iid))));
     if options.bypass_temporal_pruning || eligible.iter().any(|page| page.temporal.is_none() || page.recency.is_none()) {
         std::mem::swap(eligible, emitted);
         return;
@@ -128,6 +216,7 @@ mod tests {
             temporal: Some(TemporalSummary { min_valid_from, max_valid_to, min_system_from: Timestamp(5), max_system_from: Timestamp(5) }),
             recency: Some(Timestamp(100)),
             iid_range: None,
+            iid_filter: None,
         };
         let pages = [
             page(0, Timestamp::MIN, Timestamp::MAX),
@@ -167,6 +256,7 @@ mod tests {
             }),
             recency: Some(Timestamp(100)),
             iid_range: None,
+            iid_filter: None,
         };
         let pages = [
             page(8),
@@ -198,6 +288,41 @@ mod tests {
         let selected = select_pages_from_iter([2, 0, 3, 1, 4].into_iter().map(|index| &pages[index]), options,
             |_| panic!("Missing recency must skip content checks"));
         assert_eq!(selected, [&pages[2], &pages[0], &pages[1], &pages[4]]);
+    }
+
+    fn header(iid: Iid, valid: (i64, i64), system_from: i64) -> EventHeader {
+        EventHeader {
+            position: None, iid, system_from: Timestamp(system_from), commit_position: 0,
+            valid_time: Interval::new(Timestamp(valid.0), Timestamp(valid.1)).unwrap(), op: rtdb_types::EventOp::Put,
+        }
+    }
+
+    #[test]
+    fn a_summary_bounds_its_rows_and_its_filter_finds_every_iid() {
+        let rows = [header(Iid([4; 16]), (5, 9), 3), header(Iid([2; 16]), (1, 20), 7), header(Iid([6; 16]), (2, 3), 1)];
+        let summary = summarize(4, &rows, Some(Timestamp(50)));
+        assert_eq!(summary.temporal, Some(TemporalSummary {
+            min_valid_from: Timestamp(1), max_valid_to: Timestamp(20), min_system_from: Timestamp(1), max_system_from: Timestamp(7),
+        }));
+        assert_eq!(summary.iid_range, Some((Iid([2; 16]), Iid([6; 16]))));
+        let pages = [summary, summarize(5, &[], None)];
+        for row in &rows { assert_eq!(select_point_pages(&pages, row.iid), [&pages[0], &pages[1]]); }
+        assert_eq!(select_point_pages(&pages, Iid([9; 16])), [&pages[1]]);
+    }
+
+    #[test]
+    fn point_selection_keeps_files_of_the_class_whose_partition_covers_the_iid() {
+        let file = |seq, class, part: &[u8]| FileMeta {
+            object: ObjectRef { name: rtdb_types::kernel::ObjectName { incarnation: rtdb_types::kernel::Incarnation([0; 32]), seq }, digest: [0; 32] },
+            level: u32::from(class != FileClass::L0), part: part.to_vec(), class,
+        };
+        let files = [file(0, FileClass::L0, &[]), file(1, FileClass::Current, &[1]), file(2, FileClass::Current, &[2]),
+            file(3, FileClass::Historical, &[1, 3])];
+        let iid = Iid([0b0111_0000; 16]);
+        assert_eq!(select_point(&files, iid, ClassMask::HEAD), [&files[0], &files[1]]);
+        assert_eq!(select_point(&files, iid, ClassMask::ALL), [&files[0], &files[1], &files[3]]);
+        assert_eq!(select_point(&files, iid, ClassMask::CURRENT | ClassMask::HISTORICAL), [&files[1], &files[3]]);
+        assert!(ClassMask::HEAD.contains(ClassMask::LIVE) && !ClassMask::HEAD.admits(FileClass::Historical));
     }
 }
 

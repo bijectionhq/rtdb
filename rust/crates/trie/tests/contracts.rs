@@ -507,7 +507,7 @@ fn segment_merge_orders_histories_and_retains_equal_time_precedence() {
 fn page(index: u32, valid: (i64, i64), system: (i64, i64)) -> PageSummary {
     PageSummary { page_index: index, temporal: Some(TemporalSummary {
         min_valid_from: Timestamp(valid.0), max_valid_to: Timestamp(valid.1), min_system_from: Timestamp(system.0), max_system_from: Timestamp(system.1),
-    }), recency: Some(Timestamp::MAX), iid_range: None }
+    }), recency: Some(Timestamp::MAX), iid_range: None, iid_filter: None }
 }
 
 fn options(valid: (i64, i64), system: (i64, i64)) -> PruningOptions {
@@ -539,7 +539,7 @@ fn projected_temporal_bounds_retain_disjoint_valid_time_constraints() {
 
 #[test]
 fn missing_metadata_retains_pages_and_bypass_keeps_iid_filter() {
-    let pages = vec![page(0, (0, 10), (1, 1)), PageSummary { page_index: 1, temporal: None, recency: None, iid_range: None }];
+    let pages = vec![page(0, (0, 10), (1, 1)), PageSummary { page_index: 1, temporal: None, recency: None, iid_range: None, iid_filter: None }];
     assert_eq!(select_pages(&pages, options((100, 101), (100, 101)), |_| false).len(), 2);
     let mut pages = pages;
     pages[0].iid_range = Some((iid(1), iid(2)));
