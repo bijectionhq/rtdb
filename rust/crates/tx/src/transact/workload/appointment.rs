@@ -89,7 +89,9 @@ impl ManagedAppointment {
             _ => {}
         }
         if !matches!(command, AppointmentCommand::Prepare { .. }) {
-            self.point.check_write(&state.head().meta, tx, false)?;
+            let head = state.head();
+            self.point
+                .check_write(&head.meta, &head.snapshot.addresses(), tx, false)?;
         }
         for op in tx.ops.iter().chain(&tx.otherwise) {
             let within_receipt_scope = match op {
