@@ -5,15 +5,12 @@
 //! connections with the node's certificate, so keepers authorize every call
 //! by the node's `{cell, pool, role}` and by the key that sealed a tenure.
 //! There is no per-database credential, no root stream and no writer grant.
-//! Authority over a log is its tenure: one claim kind, admitted by keepers
-//! after a release or after the genesis `q_W` of quiet; a release ends the
-//! tenure; `end` ends the log.
-//!
-//! [`LogHandle`] binds a handle to one log. Its claim, release and stamps
-//! remain only for storage's scratch databases and tests; the control plane
-//! writes through the head register ([`log::Log`], SPEC r4 §2).
+//! Databases are written through the head register ([`log::Log`], SPEC r4
+//! §2), where authority over a log is the segment a writer's own seal
+//! installed. `Keepers` keeps genesis, signed time and the contract for the
+//! system trace.
 
-use std::{io, sync::Arc, time::Duration};
+use std::{io, sync::Arc};
 
 use signed_logkeeper::stream::{transport, writer};
 
@@ -292,20 +289,6 @@ impl Keepers {
         ))
     }
 
-    /// Creates the log named by `genesis`. Idempotent until the log ends.
-    pub async fn create(&self, genesis: Genesis) -> Result<LogHandle> {
-        let stream = self.journal.create(genesis).await?;
-        Ok(self.log(stream))
-    }
-
-    /// Binds this handle to one log.
-    pub fn log(&self, stream: StreamId) -> LogHandle {
-        LogHandle {
-            keepers: self.clone(),
-            stream,
-        }
-    }
-
     /// Signed time (L1-T): `f + 1` members of a verified anchor-set ensemble
     /// sign the fresh challenge.
     pub async fn stamp(&self, challenge: [u8; 32]) -> Result<KeeperStamp> {
@@ -386,105 +369,6 @@ impl HeadLin {
 
 }
 
-/// One node's handle on one log. Every position is virtual: segment
-/// boundaries, keeper loss and custody extends stay inside Logkeeper.
-#[derive(Clone)]
-pub struct LogHandle {
-    keepers: Keepers,
-    stream: StreamId,
-}
-
-impl LogHandle {
-    pub fn stream(&self) -> StreamId {
-        self.stream
-    }
-
-    pub fn keepers(&self) -> &Keepers {
-        &self.keepers
-    }
-
-    fn journal(&self) -> &dyn Journal {
-        self.keepers.journal.as_ref()
-    }
-
-    /// The one claim. Keepers grant it at once after a release (to this node
-    /// or to nobody), after `q_W` of quiet otherwise, and refuse `Active`.
-    /// Returns the head, including adopted records, or `Ended{size}` for a
-    /// terminal log. An ambiguous claim can recover the latter from a
-    /// terminal linearizable view.
-    pub async fn claim(&self, epoch: Epoch, kind: ClaimKind) -> Result<Lsn> {
-        let result = self.journal().claim(self.stream, epoch, kind).await;
-        if matches!(result, Err(JournalError::Unavailable))
-            && let Ok(head) = self.head_lin().await
-            && head.ended
-        {
-            return Err(JournalError::Ended { size: head.head });
-        }
-        result
-    }
-
-    /// The tenure's own end, addressed to `to` or to nobody. Irrevocable: close
-    /// the serving view and stop appending before calling it, and never serve
-    /// again under `epoch`, even on an ambiguous outcome.
-    pub async fn release(&self, epoch: Epoch, to: Option<NodeId>) -> Result<()> {
-        self.journal().release(self.stream, epoch, to).await
-    }
-
-    /// Appends a contiguous batch at `at` under the caller's tenure. Under
-    /// `Durability::Archived` it returns once the archive cut covers it.
-    pub async fn append(&self, epoch: Epoch, at: Lsn, records: Vec<Record>) -> Result<Lsn> {
-        self.journal().append(self.stream, epoch, at, records).await
-    }
-
-    /// Advances the retained floor through `through`: the older of the two
-    /// newest `Announce` positions (SPEC §5.5).
-    pub async fn trim(&self, epoch: Epoch, through: Lsn) -> Result<()> {
-        self.journal().trim(self.stream, epoch, through).await
-    }
-
-    /// Ends the log at `size`, which must be the head. `dispose` is the final
-    /// deletion grant for the incarnation (SPEC §5.8). To end a log whose
-    /// holder is gone, claim it first.
-    pub async fn end(&self, epoch: Epoch, size: Lsn, dispose: bool) -> Result<()> {
-        self.journal().end(self.stream, epoch, size, dispose).await
-    }
-
-    /// Under this node's Writer tenure, continues the log on `to`: a pool
-    /// move or a cross-cell move (SPEC §5.12). Returns the boundary head.
-    pub async fn extend(&self, epoch: Epoch, to: Placement) -> Result<Lsn> {
-        self.journal().extend(self.stream, epoch, to).await
-    }
-
-    /// `head_lin`.
-    pub async fn head_lin(&self) -> Result<HeadLin> {
-        self.journal()
-            .head(self.stream, Mode::Linearizable)
-            .await
-            .map(HeadLin::from)
-    }
-
-    /// A committed cut covering previous acknowledgements, without
-    /// contacting the holder.
-    pub async fn head_acknowledged(&self) -> Result<HeadLin> {
-        self.journal()
-            .head(self.stream, Mode::Acknowledged)
-            .await
-            .map(HeadLin::from)
-    }
-
-    /// The archive cut: the highest position confirmed on object storage.
-    pub async fn archived(&self) -> Result<Lsn> {
-        self.head_acknowledged().await.map(|head| head.archived)
-    }
-
-    /// Reads a committed slice from keepers or the verified archive.
-    /// A position below available coverage returns `Trimmed`.
-    /// A serving caller checks [`HeadLin::holds`] on its [`LogHandle::head_lin`] result.
-    pub async fn read(&self, from: Lsn, max: usize, wait: Duration) -> Result<Page> {
-        self.journal().read(self.stream, from, max, wait).await
-    }
-}
-
 /// Whether a claim at `epoch` that adopted `adopted` serves on `head`: the
 /// system trace's check of a writer's claim.
 #[cfg(any(test, feature = "system-trace"))]
@@ -508,9 +392,6 @@ fn confirm_serving(epoch: Epoch, adopted: Lsn, head: HeadLin) -> Result<HeadLin>
 
 #[cfg(test)]
 mod tests {
-    use bytes::Bytes;
-    use journal_contract::next::{MemoryJournal, Principal};
-
     use super::*;
 
     #[test]
@@ -564,123 +445,6 @@ mod tests {
                 current: Epoch(6),
                 tenure: Tenure::Writer,
             })
-        );
-    }
-
-    #[tokio::test]
-    async fn active_and_unauthorized_claims_leave_the_writer_serving() {
-        let journal = MemoryJournal::default();
-        let keepers = |id, pool| {
-            let node = NodeId(u128::from(id));
-            let scope = test_scope(pool);
-            let principal = Principal::node([id; 32], node, scope.clone());
-            Keepers::over(
-                Arc::new(journal.handle(principal)),
-                JournalId(1),
-                node,
-                scope,
-                CellLimits {
-                    q_cell_ms: 60_000,
-                    quota_bytes: 1_048_576,
-                    max_record_bytes: 4096,
-                    max_batch_bytes: 65_536,
-                },
-            )
-        };
-        let owner = keepers(1, "writers");
-        let contender = keepers(2, "writers");
-        let reader = keepers(3, "readers");
-        let genesis = owner
-            .genesis(LogSpec {
-                nonce: 31,
-                writer_scope: owner.scope().clone(),
-                reader_scope: reader.scope().clone(),
-                quiet_ms: None,
-                config: StreamConfig::default(),
-                durability: Durability::Quorum,
-                fork: None,
-            })
-            .unwrap();
-        let log = owner.create(genesis).await.unwrap();
-        assert_eq!(log.claim(Epoch(1), Tenure::Writer).await, Ok(Lsn(0)));
-        let contender = contender.log(log.stream());
-        assert_eq!(
-            contender.claim(Epoch(2), Tenure::Writer).await,
-            Err(JournalError::Active { quiet_ms: 60_000 })
-        );
-        let reader = reader.log(log.stream());
-        assert_eq!(
-            reader.claim(Epoch(2), Tenure::Writer).await,
-            Err(JournalError::Unauthorized)
-        );
-        assert_eq!(
-            log.append(
-                Epoch(1),
-                Lsn(1),
-                vec![Record {
-                    bytes: Bytes::from_static(b"record"),
-                    masking: false,
-                }],
-            )
-            .await,
-            Ok(Lsn(1))
-        );
-    }
-
-    #[tokio::test]
-    async fn an_ambiguous_claim_recovers_the_size_only_from_a_terminal_head() {
-        use crate::testing::{Call, Fault, FaultJournal};
-
-        let scope = test_scope("writers");
-        let node = NodeId(1);
-        let reference = MemoryJournal::default();
-        let caller = Principal::node([1; 32], node, scope.clone());
-        let journal = Arc::new(FaultJournal::new(Arc::new(reference.handle(caller))));
-        let keepers = Keepers::over(
-            journal.clone(),
-            JournalId(1),
-            node,
-            scope.clone(),
-            CellLimits {
-                q_cell_ms: 60_000,
-                quota_bytes: 1_048_576,
-                max_record_bytes: 4096,
-                max_batch_bytes: 65_536,
-            },
-        );
-        let genesis = keepers
-            .genesis(LogSpec {
-                nonce: 31,
-                writer_scope: scope.clone(),
-                reader_scope: scope,
-                quiet_ms: None,
-                config: StreamConfig {
-                    read_fanout: 1,
-                    ..StreamConfig::default()
-                },
-                durability: Durability::Quorum,
-                fork: None,
-            })
-            .unwrap();
-        let log = keepers.create(genesis).await.unwrap();
-        log.claim(Epoch(1), Tenure::Writer).await.unwrap();
-        let record = Record {
-            bytes: Bytes::from_static(b"record"),
-            masking: false,
-        };
-        let size = log.append(Epoch(1), Lsn(1), vec![record]).await.unwrap();
-
-        journal.inject(Call::Claim, Fault::Unavailable);
-        assert_eq!(
-            log.claim(Epoch(2), Tenure::Writer).await,
-            Err(JournalError::Unavailable)
-        );
-
-        log.end(Epoch(1), size, false).await.unwrap();
-        journal.inject(Call::Claim, Fault::Unavailable);
-        assert_eq!(
-            log.claim(Epoch(2), Tenure::Writer).await,
-            Err(JournalError::Ended { size })
         );
     }
 
