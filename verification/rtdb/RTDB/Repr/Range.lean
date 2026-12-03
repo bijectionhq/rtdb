@@ -87,6 +87,27 @@ theorem normalization_preserves_visible_points [DecidableEq Image] (rows : List 
   rw [normalizeRows, coalescing_preserves_visible_points]
   simp [Probe.observed]
 
+private theorem coalescing_preserves_system_time [DecidableEq Image] (rows : List (Row Nat Image))
+    (holds : RTDB.Core.Coord → RTDB.Core.Span → Prop)
+    (source : ∀ row ∈ rows, holds row.coord row.system) :
+    ∀ row ∈ coalesceAcrossPieces rows, holds row.coord row.system := by
+  induction rows with
+  | nil => simp [coalesceAcrossPieces]
+  | cons first rest smaller =>
+    have head := source first (by simp)
+    have tail := smaller (fun row member => source row (List.mem_cons_of_mem _ member))
+    cases normalized : coalesceAcrossPieces rest with
+    | nil =>
+      simpa [coalesceAcrossPieces, normalized] using head
+    | cons second remaining =>
+      by_cases adjacent : Adjacent first second
+      · intro row member
+        rcases List.mem_cons.mp (by simpa only [coalesceAcrossPieces, normalized, adjacent, ite_true]
+          using member : row ∈ combine first second :: remaining) with rfl | inTail
+        · exact head
+        · exact tail row (normalized.symm ▸ List.mem_cons_of_mem second inTail)
+      · simpa [coalesceAcrossPieces, normalized, adjacent, List.forall_mem_cons] using And.intro head tail
+
 private def laterEvents (events : List (RTDB.Core.Temporal.Event Nat Image)) (basis : Basis) (event : RTDB.Core.Temporal.Event Nat Image) :
     List (RTDB.Core.Temporal.Event Nat Image) :=
   ((liveEvents events basis).mergeSort newestFirst).filter
@@ -240,6 +261,82 @@ def answerPieces [DecidableEq Image] (pieces : List (Piece Image)) (basis : Basi
   if events.any (erasureTouches basis meets) then .error .erasedUnderView
   else .ok ((normalizeRows (rows events basis)).filterMap (project window))
 
+private theorem fold_ceiling_bound (events : List (RTDB.Core.Temporal.Event Nat Image))
+    (valid cap top : Int) (bounded : top ≤ RTDB.Core.tMax)
+    (shape : top < cap ∨ top = RTDB.Core.tMax)
+    (beforeCap : ∀ event ∈ events, event.time < cap) :
+    let ceiling := events.foldl (fun stop event => if event.covers valid then min stop event.time else stop) top
+    ceiling ≤ RTDB.Core.tMax ∧ (ceiling < cap ∨ ceiling = RTDB.Core.tMax) := by
+  induction events generalizing top with
+  | nil => exact ⟨bounded, shape⟩
+  | cons event rest prior =>
+    have later (next : RTDB.Core.Temporal.Event Nat Image) (member : next ∈ rest) :=
+      beforeCap next (List.mem_cons_of_mem _ member)
+    simp only [List.foldl_cons]
+    by_cases covers : event.covers valid = true
+    · simp only [covers, ↓reduceIte]
+      exact prior _ (Int.le_trans (Int.min_le_left ..) bounded)
+        (Or.inl (Int.lt_of_le_of_lt (Int.min_le_right ..) (beforeCap event (by simp)))) later
+    · simp only [covers]
+      exact prior top bounded shape later
+
+private theorem answered_rows_keep_system_time [DecidableEq Image] (pieces : List (Piece Image)) (basis : Basis)
+    (meets : Nat → Bool) (window : Window) (output : List (Row Nat Image))
+    (proper : ∀ piece ∈ pieces, piece.span.lower ≤ piece.span.upper)
+    (answered : answerPieces pieces basis meets window = .ok output) :
+    ∀ row ∈ output, row.system.lo = row.coord.t ∧ row.system.lo < row.system.hi ∧
+      row.system.hi ≤ RTDB.Core.tMax ∧ (row.system.hi < basis.cap ∨ row.system.hi = RTDB.Core.tMax) := by
+  let events := pieces.map referenceEvent
+  let holds (coord : RTDB.Core.Coord) (system : RTDB.Core.Span) :=
+    system.lo = coord.t ∧ system.lo < system.hi ∧ system.hi ≤ RTDB.Core.tMax ∧
+      (system.hi < basis.cap ∨ system.hi = RTDB.Core.tMax)
+  have generated (row : Row Nat Image) (member : row ∈ rows events basis) : holds row.coord row.system := by
+    obtain ⟨event, source, produced⟩ := List.mem_flatMap.mp member
+    have live := List.mem_mergeSort.mp source
+    obtain ⟨piece, inPieces, rfl⟩ := List.mem_map.mp (List.mem_filter.mp (List.mem_filter.mp live).1).1
+    let later := laterEvents events basis (referenceEvent piece)
+    change row ∈ rowsFor (referenceEvent piece) later at produced
+    obtain ⟨_, _, span, operation⟩ := from_rows_for produced
+    have spanProper : span.lo ≤ span.hi := by
+      rw [((put_before_projection piece row.value span).mp operation).2]
+      exact proper piece inPieces
+    rw [rowsFor, operation] at produced
+    obtain ⟨⟨cell, ceiling⟩, included, kept⟩ := List.mem_filterMap.mp produced
+    simp only [Option.ite_none_right_eq_some, Option.some.injEq] at kept
+    obtain ⟨nonempty, keptRow⟩ := kept
+    have covers : cell.mem cell.lo :=
+      ⟨Int.le_refl _, (canonicalCeiling_normal span later).2 _ included⟩
+    have computed := ((canonicalCeiling_spec spanProper later cell.lo ceiling).mp
+      ⟨cell, included, covers⟩).2
+    have beforeCap (next : RTDB.Core.Temporal.Event Nat Image) (member : next ∈ later) :
+        next.time < basis.cap := by
+      have selected := ((mem_later_events events basis _ next).mp member).1
+      have checks := (List.mem_filter.mp selected).2
+      simp only [liveIn, Bool.and_eq_true, Bool.not_eq_true'] at checks
+      simpa [gated, checks.1.2] using checks.1.1
+    have ends := fold_ceiling_bound later cell.lo basis.cap RTDB.Core.tMax
+      (Int.le_refl _) (Or.inr rfl) beforeCap
+    change sysTo later cell.lo ≤ RTDB.Core.tMax ∧
+      (sysTo later cell.lo < basis.cap ∨ sysTo later cell.lo = RTDB.Core.tMax) at ends
+    rw [← keptRow]
+    exact ⟨rfl, nonempty, computed ▸ ends⟩
+  have normalized : ∀ row ∈ normalizeRows (rows events basis), holds row.coord row.system :=
+    coalescing_preserves_system_time _ holds
+      (fun row member => generated row (List.mem_mergeSort.mp member))
+  intro row member
+  change (if events.any (erasureTouches basis meets) then Except.error Refusal.erasedUnderView
+    else Except.ok ((normalizeRows (rows events basis)).filterMap (project window))) =
+      Except.ok output at answered
+  by_cases erased : events.any (erasureTouches basis meets) = true
+  · simp [erased] at answered
+  · have equal : (normalizeRows (rows events basis)).filterMap (project window) = output := by
+      simpa [erased] using answered
+    obtain ⟨source, included, selected⟩ := List.mem_filterMap.mp (equal.symm ▸ member)
+    have before := normalized source included
+    simp only [project, Option.ite_none_right_eq_some, Option.some.injEq] at selected
+    obtain ⟨_, rfl⟩ := selected
+    cases window.clampValid <;> exact before
+
 theorem range_answer_factors [DecidableEq Image] (pieces : List (Piece Image)) (time : Nat → Int)
     (cut seen : Nat) (cap : Int) (meets : Nat → Bool) (window : Window) (point : Probe Image)
     (aligned : Aligned pieces time) (proper : ∀ piece ∈ pieces, piece.span.lower ≤ piece.span.upper)
@@ -290,6 +387,26 @@ def Version.segments [DecidableEq Image] (version : Version Image) (rows : List 
 
 def Version.probe (version : Version Image) (valid system : Int) : Probe Image :=
   ⟨version.iid, version.coord, version.image, system, valid⟩
+
+theorem answered_version_uses_system_time [DecidableEq Image] (pieces : List (Piece Image)) (basis : Basis)
+    (meets : Nat → Bool) (window : Window) (output : List (Row Nat Image)) (version : Version Image)
+    (proper : ∀ piece ∈ pieces, piece.span.lower ≤ piece.span.upper)
+    (answered : answerPieces pieces basis meets window = .ok output) :
+    (∀ row ∈ output, version.matches row → row.system.lo = version.coord.t) ∧
+      CeilingsAtCut (version.segments output) version.coord.t basis.cap RTDB.Core.tMax := by
+  have metadata := answered_rows_keep_system_time pieces basis meets window output proper answered
+  have starts (row : Row Nat Image) (member : row ∈ output) (matching : version.matches row) :
+      row.system.lo = version.coord.t :=
+    (metadata row member).1.trans (congrArg RTDB.Core.Coord.t matching.2.1)
+  refine ⟨starts, ?_⟩
+  rintro valid ceiling ⟨span, segment, _⟩
+  obtain ⟨row, member, selected⟩ := List.mem_filterMap.mp segment
+  simp only [Option.ite_none_right_eq_some, Option.some.injEq, Prod.mk.injEq] at selected
+  obtain ⟨matching, _, rfl⟩ := selected
+  obtain ⟨_, nonempty, upper, shape⟩ := metadata row member
+  exact ⟨starts row member matching ▸ nonempty, upper, shape⟩
+
+#print axioms answered_version_uses_system_time
 
 theorem version_segments_observe [DecidableEq Image] (version : Version Image)
     (rows : List (Row Nat Image)) (base valid system : Int) (afterBase : base ≤ system)

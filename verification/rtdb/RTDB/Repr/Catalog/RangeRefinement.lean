@@ -75,20 +75,20 @@ theorem admitted_catalog_version_has_the_same_canonical_segments [DecidableEq Im
     (logicalAnswer : Range.answerPieces history ⟨time cut, time seen, cap⟩ meets window = .ok logical)
     (admitted : floor.admits head ⟨cut, seen, version.iid, cap, version.coord.t, 0⟩)
     (bounded : cap ≤ RTDB.Core.tMax)
-    (physicalStart : ∀ row ∈ physical, version.matches row → row.system.lo = version.coord.t)
-    (logicalStart : ∀ row ∈ logical, version.matches row → row.system.lo = version.coord.t)
     (physicalNormal : Range.Canonical (version.segments physical))
     (logicalNormal : Range.Canonical (version.segments logical))
-    (physicalEnds : Range.CeilingsAtCut (version.segments physical) version.coord.t cap RTDB.Core.tMax)
-    (logicalEnds : Range.CeilingsAtCut (version.segments logical) version.coord.t cap RTDB.Core.tMax)
     (windowCovers : ∀ valid system, version.coord.t ≤ system → system < cap →
       ((version.probe valid system).observed physical ∨ (version.probe valid system).observed logical) →
         window.valid.mem valid ∧ window.system.mem system) :
     version.segments physical = version.segments logical := by
   obtain ⟨atCut, atStart, headSeen, cutSeen, startBeforeCap⟩ := admitted
+  have physicalTime := Range.answered_version_uses_system_time (catalog.live.flatMap contents ++ tail)
+    ⟨time cut, time seen, cap⟩ meets window physical version physicalProper physicalAnswer
+  have logicalTime := Range.answered_version_uses_system_time history
+    ⟨time cut, time seen, cap⟩ meets window logical version logicalProper logicalAnswer
   apply Range.canonical_answer_versions_are_determined_by_points
     version physical logical version.coord.t cap RTDB.Core.tMax startBeforeCap
-    physicalStart logicalStart physicalNormal logicalNormal physicalEnds logicalEnds
+    physicalTime.1 logicalTime.1 physicalNormal logicalNormal physicalTime.2 logicalTime.2
   intro valid system afterStart beforeCap
   let probe := version.probe valid system
   have agrees (visible : probe.observed physical ∨ probe.observed logical) :
