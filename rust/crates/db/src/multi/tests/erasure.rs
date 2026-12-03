@@ -285,3 +285,13 @@ async fn a_fork_child_derives_the_same_iids_as_its_parent() {
         assert_eq!(child.head().snapshot.iids(&table).of(&subject), parent.head().snapshot.iids(&table).of(&subject), "{table}");
     }
 }
+
+#[tokio::test]
+async fn a_lineage_reads_only_the_losses_its_chain_crosses() {
+    let cell = Cell::new();
+    let (unrelated, its_successor) = (Uuid::from_u128(0x7701), Uuid::from_u128(0x7702));
+    cell.storage.declare_lost(DATABASE, CHILD).await.unwrap();
+    cell.storage.declare_lost(unrelated, its_successor).await.unwrap();
+    let links = cell.storage.lost_links([SIBLING, DATABASE]).await.unwrap();
+    assert_eq!(links, std::collections::BTreeMap::from([(DATABASE, CHILD)]), "a loss outside the chain is never read");
+}

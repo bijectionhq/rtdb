@@ -248,6 +248,11 @@ impl DomainStorage {
         }
     }
 
+    /// The declared losses a lineage seeded with `seeds` crosses, by [`lost_links`].
+    pub(crate) async fn lost_links(&self, seeds: impl IntoIterator<Item = Uuid>) -> Result<std::collections::BTreeMap<Uuid, Uuid>> {
+        lost_links(self.store.as_ref(), seeds).await
+    }
+
     /// A declared-loss successor can wake only once the domain's loss record names it.
     pub async fn admits_cold_root(&self, database: Uuid, root: &crate::ColdRoot) -> Result<bool> {
         let crate::ColdRoot::Fork(fork) = root else { return Ok(true); };
@@ -300,19 +305,27 @@ fn lost(inc: Uuid) -> Result<ObjectKey> {
     Ok(ObjectKey::new(format!("{LOST}/{}", inc.simple()))?)
 }
 
-/// Every declared loss in the domain: each lost incarnation's successor.
-pub(crate) async fn lost_successors(store: &dyn ObjectStore) -> Result<std::collections::BTreeMap<Uuid, Uuid>> {
+/// The declared losses along a lineage: for each of `seeds`, and each successor a loss names transitively, the
+/// successor `lost/<inc>` names, read one key at a time rather than by listing the domain's losses.
+/// A loss's successor is a fork of the lost incarnation, so the predecessor of any database in a chain is already one
+/// of the chain's ancestors: seeding with a database and its ancestors finds every loss its chain crosses.
+pub(crate) async fn lost_links(store: &dyn ObjectStore, seeds: impl IntoIterator<Item = Uuid>) -> Result<std::collections::BTreeMap<Uuid, Uuid>> {
     let mut links = std::collections::BTreeMap::new();
-    for object in store.list(Some(&ObjectKey::new(LOST)?)).await? {
-        let Some(from) = object.key.as_str().rsplit('/').next().and_then(|inc| Uuid::try_parse(inc).ok()) else { continue };
-        let bytes = store.get_fresh(&object.key).await?;
-        let successor = Uuid::from_slice(&bytes)
-            .map_err(|_| rtdb_types::Anomaly::fault("rtdb.multi/lost-successor", format!("The successor of {from} is malformed")))?;
+    let mut seen = std::collections::BTreeSet::new();
+    let mut pending: Vec<Uuid> = seeds.into_iter().collect();
+    while let Some(from) = pending.pop() {
+        if !seen.insert(from) { continue; }
+        let successor = match store.get_fresh(&lost(from)?).await {
+            Ok(bytes) => Uuid::from_slice(&bytes)
+                .map_err(|_| rtdb_types::Anomaly::fault("rtdb.multi/lost-successor", format!("The successor of {from} is malformed")))?,
+            Err(rtdb_storage::Error::MissingObject(_)) => continue,
+            Err(error) => return Err(error.into()),
+        };
         links.insert(from, successor);
+        pending.push(successor);
     }
     Ok(links)
 }
-
 
 fn tombstone(inc: Uuid) -> Result<ObjectKey> {
     Ok(ObjectKey::new(format!("disposed/{}", inc.simple()))?)

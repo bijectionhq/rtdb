@@ -110,7 +110,7 @@ impl DomainStorage {
 
     /// `inc` followed by its lineage chain through `ancestors`, nearest first, losses included.
     pub(crate) async fn chain_of(&self, inc: Uuid, ancestors: Vec<Uuid>) -> Result<Vec<Uuid>> {
-        let lost = super::lost_successors(self.store.as_ref()).await?;
+        let lost = super::lost_links(self.store.as_ref(), std::iter::once(inc).chain(ancestors.iter().copied())).await?;
         Ok(std::iter::once(inc).chain(super::erasure::through_losses(inc, ancestors, &lost)).collect())
     }
 

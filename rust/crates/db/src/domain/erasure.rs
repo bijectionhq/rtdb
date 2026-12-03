@@ -104,7 +104,8 @@ impl LineageSuccessors {
 
     async fn lineage(&self) -> Result<&[[u8; 16]]> {
         self.lineage.get_or_try_init(|| async {
-            let lost = super::lost_successors(self.store.as_ref()).await?;
+            let seeds = std::iter::once(self.database).chain(self.ancestors.iter().copied());
+            let lost = super::lost_links(self.store.as_ref(), seeds).await?;
             let chain = through_losses(self.database, self.ancestors.clone(), &lost);
             Ok::<_, Anomaly>(std::iter::once(self.database).chain(chain).map(|db| *db.as_bytes()).collect())
         }).await.map(Vec::as_slice)
@@ -222,7 +223,6 @@ impl DomainStorage {
                 databases.insert(db);
             }
         }
-        let lost = super::lost_successors(self.store.as_ref()).await?;
         let cache = crate::multi::page_cache(self.options.cache_bytes, &self.options.memory);
         let mut members = Vec::new();
         for database in databases {
@@ -245,6 +245,7 @@ impl DomainStorage {
                 Some(parent) => std::iter::once(parent).chain(recorded).collect(),
                 None => recorded,
             };
+            let lost = super::lost_links(self.store.as_ref(), std::iter::once(database).chain(ancestors.iter().copied())).await?;
             let chain = through_losses(database, ancestors, &lost);
             let successors = LineageSuccessors::resolved(Arc::clone(&self.store), Arc::clone(self.units.keys()), database, &chain);
             members.push(Member { database, catalog: Arc::new(catalog.with_successors(Arc::new(successors))), through, chain });
@@ -268,12 +269,11 @@ impl DomainStorage {
         }
         let tenure = super::registered_tenure(self.store.as_ref(), issuer).await?;
         let members = self.members().await?;
-        let family = family(issuer, &super::lost_successors(self.store.as_ref()).await?);
-        let Some(lineage) = members.iter().find(|member| member.database == issuer)
-            .map(|member| member.catalog.fold_meta()).transpose()?.flatten().map(|meta| meta.lineage())
-        else {
-            return Ok(outcomes);
-        };
+        let Some(own) = members.iter().find(|member| member.database == issuer) else { return Ok(outcomes) };
+        let Some(lineage) = own.catalog.fold_meta()?.map(|meta| meta.lineage()) else { return Ok(outcomes) };
+        // The issuer's predecessors through losses are among its own chain, so its chain's losses are all `family` reads.
+        let lost = super::lost_links(self.store.as_ref(), std::iter::once(issuer).chain(own.chain.iter().copied())).await?;
+        let family = family(issuer, &lost);
         for position in positions {
             let covered = erase_ledger::covered(self.store.as_ref(), &domain, issuer, position).await?;
             let (entry, subjects) = erase_ledger::subjects(self.store.as_ref(), &domain, issuer, position).await?;
