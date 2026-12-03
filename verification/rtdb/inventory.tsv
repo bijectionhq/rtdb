@@ -150,6 +150,7 @@ rust/crates/index/src/branches/store/writer_fence.rs	hosted_ordinary_multikey_re
 rust/crates/index/src/branches/store/writer_fence.rs	hosted_ordinary_replay_pages	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_replay_pages	inferred	active
 rust/crates/index/src/branches/store/writer_fence.rs	hosted_same_incarnation_writer_replacement	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_same_incarnation_writer_replacement	inferred	active
 rust/crates/index/src/branches/store/writer_fence.rs	store_append_application	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
+rust/crates/index/src/branches/visibility.rs	label_projection	verus	keep	r-w4-query	RTDB.Read.Visibility scoped winning version (d1824f2539)	design	active
 rust/crates/index/src/branches/winner.rs	hosted_held_index_apply	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_index_apply	inferred	active
 rust/crates/index/src/branches/winner.rs	hosted_held_visible_rows	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_visible_rows	inferred	active
 rust/crates/index/src/branches/winner.rs	hosted_ordinary_checkpoint_prefix	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_checkpoint_prefix	inferred	active
@@ -1125,6 +1126,10 @@ verification/verus/key_state/area.json	-	verus	keep	r-w7-erase	RTDB.Erase.Keys	d
 verification/verus/key_state/area.json	key_state	verus	keep	r-w7-erase	RTDB.Erase.Keys	design	active
 verification/verus/key_state/proof.rs	-	verus	keep	r-w7-erase	RTDB.Erase.Keys	design	active
 verification/verus/key_state/proof.rs	key_state	verus	keep	r-w7-erase	RTDB.Erase.Keys	design	active
+verification/verus/label_projection/area.json	-	verus	keep	r-w4-query	RTDB.Read.Visibility scoped winning version (d1824f2539)	design	active
+verification/verus/label_projection/area.json	label_projection	verus	keep	r-w4-query	RTDB.Read.Visibility scoped winning version (d1824f2539)	design	active
+verification/verus/label_projection/proof.rs	-	verus	keep	r-w4-query	RTDB.Read.Visibility scoped winning version (d1824f2539)	design	active
+verification/verus/label_projection/proof.rs	label_projection	verus	keep	r-w4-query	RTDB.Read.Visibility scoped winning version (d1824f2539)	design	active
 verification/verus/limit_bounds/area.json	-	verus	keep	r-w4-query	RTDB.Query	design	active
 verification/verus/limit_bounds/area.json	limit_bounds	verus	keep	r-w4-query	RTDB.Query	design	active
 verification/verus/limit_bounds/proof.rs	-	verus	keep	r-w4-query	RTDB.Query	design	active
