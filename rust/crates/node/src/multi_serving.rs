@@ -784,6 +784,10 @@ impl ServingDriver for MultiServing {
         self.serve(async { self.database.lock().await.release_pin(&manifest.pin).await }).await
     }
 
+    async fn hold_feed(&self, name: String, after: u64, until: Timestamp, _cancellation: &CancellationToken) -> Result<rtdb_index::head::Cut> {
+        self.serve(async { self.database.lock().await.hold_feed(&name, after, until).await }).await
+    }
+
     async fn erase_rows(&self, request: rtdb_db::EraseRows, _cancellation: &CancellationToken) -> Result<rtdb_db::ErasedRows> {
         self.serve(async { self.database.lock().await.erase_rows(request).await }).await
     }

@@ -159,6 +159,9 @@ pub struct FlightConfig {
     /// `rtdb.adapter.v1.erase`; `crate::NodeErase` serves it through the attachment's own database.
     #[cfg(feature = "multi")]
     pub adapter_erase: Option<Arc<dyn crate::AdapterEraseRoute>>,
+    /// `rtdb.adapter.v1.hold`; `crate::NodeHold` serves it as a history pin of the attachment's own database.
+    #[cfg(feature = "multi")]
+    pub adapter_hold: Option<Arc<dyn crate::AdapterHoldRoute>>,
     /// Trusted process directory for independent Default Local deployments.
     #[cfg(feature = "multi")]
     pub default_checkpoint_restore_directory: Option<std::path::PathBuf>,
@@ -178,6 +181,8 @@ impl Default for FlightConfig {
             adapter_submit: None,
             #[cfg(feature = "multi")]
             adapter_erase: None,
+            #[cfg(feature = "multi")]
+            adapter_hold: None,
             #[cfg(feature = "multi")]
             default_checkpoint_restore_directory: None,
             #[cfg(all(feature = "multi", any(test, feature = "testing")))]

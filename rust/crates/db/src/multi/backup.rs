@@ -124,6 +124,17 @@ impl MultiDatabase {
         }
         crate::head::batch_time(&head, &self.options.buffers, basis.position()).await
     }
+
+    /// Holds this database's history from the batch at `after` until `until`, for a change-feed consumer: a pin named
+    /// `name`, which expires as any pin does once the folded keeper-witnessed lower bound reaches `until`.
+    /// Returns the cut at which the hold is recorded, after `after`.
+    /// Refuses as [`MultiDatabase::pin_time`] does.
+    pub async fn hold_feed(&mut self, name: &str, after: u64, until: Timestamp) -> Result<rtdb_index::head::Cut> {
+        self.refresh().await?;
+        let time = self.basis_time(Basis::new(self.incarnation(), after)).await?;
+        self.pin_time(name, time, until).await?;
+        Ok(self.head().cut())
+    }
 }
 
 fn pin_unknown() -> Anomaly {

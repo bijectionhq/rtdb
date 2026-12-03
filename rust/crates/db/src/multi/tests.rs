@@ -4276,3 +4276,17 @@ async fn an_adapter_erase_while_a_key_retirement_is_pending_is_overloaded_on_era
     assert_eq!((error.category, error.code.as_str()), (AnomalyCategory::Busy, rtdb_types::OverloadCause::Erase.code()),
         "the retiring generation has not been destroyed, so the erase admission is full");
 }
+
+#[tokio::test]
+async fn a_feed_hold_pins_the_cursors_batch_and_is_recorded_after_it() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let first = writer.transact(&put(1, 1, "held")).await.unwrap();
+    let after = first.basis.position();
+    let recorded = writer.hold_feed("feed", after, longest(first.system_time)).await.unwrap();
+    assert!(recorded.basis.position() > after, "the hold is recorded after its cursor");
+    assert_eq!(writer.head().meta.pin("feed").map(|pin| pin.time), Some(first.system_time));
+    let beyond = writer.hold_feed("late", after, Timestamp(longest(first.system_time).0 + 1)).await.unwrap_err();
+    assert_eq!(beyond.code, rtdb_types::PIN_OUT_OF_WINDOW);
+}

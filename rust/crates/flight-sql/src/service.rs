@@ -839,7 +839,7 @@ impl FlightService for Service {
         }
         #[cfg(feature = "multi")]
         if (self.0.config.adapter_route.is_some() || self.0.config.adapter_submit.is_some()
-            || self.0.config.adapter_erase.is_some())
+            || self.0.config.adapter_erase.is_some() || self.0.config.adapter_hold.is_some())
             && matches!(&self.0.binding, Binding::Ordinary)
             && !self.0.config.store_only
         {

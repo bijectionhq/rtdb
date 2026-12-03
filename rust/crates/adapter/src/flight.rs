@@ -223,6 +223,14 @@ pub trait EraseBackend: Send + Sync + 'static {
     async fn erase(&self, request: proto::EraseRequest) -> Outcome<proto::EraseRecorded>;
 }
 
+/// Feed holds on one authenticated database route.
+#[async_trait::async_trait]
+pub trait HoldBackend: Send + Sync + 'static {
+    /// Admit the requested journal, record the feed hold, and return its applied cut, which follows the cursor.
+    /// The hold expires once the folded keeper-witnessed lower bound reaches its `until`.
+    async fn hold(&self, request: FeedHoldRequest) -> Outcome<proto::Cut>;
+}
+
 /// The control plane's lifecycle actions. Each is idempotent under the request's retry key.
 #[async_trait::async_trait]
 pub trait LifecycleBackend: Send + Sync + 'static {
@@ -240,7 +248,7 @@ pub trait LifecycleBackend: Send + Sync + 'static {
 /// Hold orders a durable feed root.
 /// Handoff runs through the epoch-fenced writer port.
 #[async_trait::async_trait]
-pub trait Backend: SubmitBackend + EraseBackend {
+pub trait Backend: SubmitBackend + EraseBackend + HoldBackend {
     async fn read(&self, request: proto::ReadRequest) -> Outcome<ReadStream>;
     /// Poll one authorized snapshot with the selected-feed kernel.
     /// A cursor before a restore's cap pages through the cap and no further; a cursor in `[cap, at)` returns its
@@ -253,8 +261,6 @@ pub trait Backend: SubmitBackend + EraseBackend {
     /// Observe an applied position strictly above observed, including one reached before this call.
     async fn wait_for_changes(&self, request: &proto::ChangesRequest, observed: u64)
     -> Outcome<()>;
-    /// Admit the requested journal, record the feed hold, and return its original applied cut.
-    async fn hold(&self, request: FeedHoldRequest) -> Outcome<proto::Cut>;
     /// Return the ordered operation's authenticated predecessor epoch and committed handoff.
     /// Resolve an omitted epoch against that predecessor and claim its successor.
     async fn handoff(&self, request: proto::HandoffRequest) -> Outcome<(Epoch, proto::Handoff)>;
@@ -301,6 +307,21 @@ pub fn erase_exchange(
     }
     Ok(unary_frames(requests, move |frame, options| async move {
         erase(bound, &backend, frame, &options).await
+    }))
+}
+
+/// Serve one admitted Hold exchange on the route bound to `bound`.
+pub fn hold_exchange(
+    bound: DatabaseId,
+    backend: impl HoldBackend,
+    first: FlightData,
+    requests: impl Stream<Item = Result<FlightData, Status>> + Send + 'static,
+) -> Result<BoxStream<'static, Result<FlightData, Status>>, Status> {
+    if Verb::from_frame(&first)? != Verb::Hold {
+        return Err(Status::unimplemented("expected adapter Hold command"));
+    }
+    Ok(unary_frames(requests, move |frame, options| async move {
+        hold(bound, &backend, frame, &options).await
     }))
 }
 
@@ -588,44 +609,7 @@ async fn unary(
                 options,
             )
         }
-        Verb::Hold => {
-            use proto::hold_reply::Outcome;
-            let request = decode_control::<proto::HoldRequest>(frame)?;
-            let admitted = match request.until_micros {
-                None => Err(proto::refusal::Reason::OutOfWindow(
-                    proto::refusal::OutOfWindow {
-                        latest_until_micros: None,
-                    },
-                )),
-                Some(_) => bound.admit(&request.database_id),
-            };
-            let outcome = match admitted {
-                Ok(()) => {
-                    let request = FeedHoldRequest::try_from(request)?;
-                    let after = request.after;
-                    match backend.hold(request).await {
-                        Ok(cut) => {
-                            validate::outcome_cut(Some(&cut), &bound.0)?;
-                            if cut.position <= after.0 {
-                                return Err(Status::internal(
-                                    "adapter hold did not follow its cursor",
-                                ));
-                            }
-                            Outcome::Recorded(cut)
-                        }
-                        Err(reason) => Outcome::Refusal(refusal(reason)),
-                    }
-                }
-                Err(reason) => Outcome::Refusal(refusal(reason)),
-            };
-            encode_frame(
-                proto::HoldReply {
-                    outcome: Some(outcome),
-                },
-                Rows::empty(),
-                options,
-            )
-        }
+        Verb::Hold => hold(bound, backend, frame, options).await,
         Verb::Handoff => {
             use proto::handoff_reply::Outcome;
             let request: proto::HandoffRequest = decode_control(frame)?;
@@ -663,6 +647,50 @@ async fn unary(
             unreachable!("lifecycle commands are served by lifecycle_exchange")
         }
     }
+}
+
+async fn hold(
+    bound: DatabaseId,
+    backend: &impl HoldBackend,
+    frame: FlightData,
+    options: &IpcWriteOptions,
+) -> Result<FlightData, Status> {
+    use proto::hold_reply::Outcome;
+    let request = decode_control::<proto::HoldRequest>(frame)?;
+    let admitted = match request.until_micros {
+        None => Err(proto::refusal::Reason::OutOfWindow(
+            proto::refusal::OutOfWindow {
+                latest_until_micros: None,
+            },
+        )),
+        Some(_) => bound.admit(&request.database_id),
+    };
+    let outcome = match admitted {
+        Ok(()) => {
+            let request = FeedHoldRequest::try_from(request)?;
+            let after = request.after;
+            match backend.hold(request).await {
+                Ok(cut) => {
+                    validate::outcome_cut(Some(&cut), &bound.0)?;
+                    if cut.position <= after.0 {
+                        return Err(Status::internal(
+                            "adapter hold did not follow its cursor",
+                        ));
+                    }
+                    Outcome::Recorded(cut)
+                }
+                Err(reason) => Outcome::Refusal(refusal(reason)),
+            }
+        }
+        Err(reason) => Outcome::Refusal(refusal(reason)),
+    };
+    encode_frame(
+        proto::HoldReply {
+            outcome: Some(outcome),
+        },
+        Rows::empty(),
+        options,
+    )
 }
 
 async fn erase(

@@ -10,7 +10,7 @@ use bytes::Bytes;
 use futures::{StreamExt, TryStreamExt, stream};
 use prost::Message;
 use rtdb_adapter::{DatabaseId, Outcome, Rows, SubmitResult, WriterBinding, proto};
-use rtdb_flight_sql::{AdapterCall, AdapterRead, AdapterRoute, AdapterSubmitRoute, FlightConfig};
+use rtdb_flight_sql::{AdapterCall, AdapterHoldRoute, AdapterRead, AdapterRoute, AdapterSubmitRoute, FlightConfig};
 use rtdb_node::SessionIdentity;
 use rtdb_types::kernel::{Epoch, Incarnation};
 use tonic::Code;
@@ -324,5 +324,47 @@ async fn adapter_submit_uses_one_authenticated_writer_binding() {
     }
     assert_eq!(submit.bindings.load(Ordering::Relaxed), 1);
     assert_eq!(*submit.submissions.lock().unwrap(), [51, 52]);
+    running.stop().await;
+}
+
+#[derive(Debug)]
+struct RecordedHold;
+
+#[async_trait::async_trait]
+impl AdapterHoldRoute for RecordedHold {
+    fn database_id(&self, _: &AdapterCall) -> Option<DatabaseId> {
+        Some(TENANT)
+    }
+
+    async fn hold(&self, call: &AdapterCall, request: rtdb_adapter::FeedHoldRequest) -> Outcome<proto::Cut> {
+        assert_eq!(call.database.name(), "tenant");
+        Ok(proto::Cut { database_id: TENANT.to_wire(), position: request.after.0 + 1, time_micros: Some(request.until.0) })
+    }
+}
+
+async fn hold(client: &mut Client, database: DatabaseId) -> proto::hold_reply::Outcome {
+    let request = client.request(stream::iter(adapter_request(
+        "rtdb.adapter.v1.hold",
+        [proto::HoldRequest { database_id: database.to_wire(), hold_id: 3, after: 4, until_micros: Some(99) }],
+    )));
+    let response: Vec<_> = client.client.do_exchange(request).await.unwrap().into_inner().try_collect().await.unwrap();
+    let [_, reply] = response.as_slice() else { panic!("expected the schema and one Hold reply") };
+    proto::HoldReply::decode(reply.app_metadata.clone()).unwrap().outcome.unwrap()
+}
+
+#[tokio::test]
+async fn adapter_hold_is_served_by_its_registered_route_and_one_for_another_database_is_gone() {
+    let running = Running::start_with_placements(
+        Some("secret"),
+        FlightConfig { adapter_hold: Some(Arc::new(RecordedHold)), ..Default::default() },
+        &["tenant"],
+    )
+    .await;
+    let mut client =
+        Client::connect_with_database(&running.server, Some("xtdb:secret"), Some("tenant")).await;
+    let proto::hold_reply::Outcome::Recorded(cut) = hold(&mut client, TENANT).await else { panic!("expected a recorded hold") };
+    assert_eq!(cut.position, 5);
+    let proto::hold_reply::Outcome::Refusal(refusal) = hold(&mut client, DatabaseId([18; 16])).await else { panic!("expected a refusal") };
+    assert!(matches!(refusal.reason, Some(proto::refusal::Reason::Gone(_))));
     running.stop().await;
 }

@@ -149,6 +149,13 @@ impl Database {
     /// The 16-byte id of the database this attachment serves, when a serving driver owns it.
     pub fn database_id(&self) -> Option<[u8; 16]> { self.serving_driver().map(|driver| driver.incarnation()) }
 
+    /// The adapter's feed hold on this attachment's database.
+    #[cfg(feature = "multi")]
+    pub async fn hold_feed(&self, name: String, after: u64, until: rtdb_types::Timestamp, cancellation: &CancellationToken) -> Result<rtdb_index::head::Cut> {
+        let driver = self.serving_driver().ok_or_else(|| Anomaly::unsupported("rtdb/feed-hold", "This attachment holds no feed"))?;
+        driver.hold_feed(name, after, until, cancellation).await
+    }
+
     /// The adapter's erase on this attachment's database.
     #[cfg(feature = "multi")]
     pub async fn erase_rows(&self, request: rtdb_db::EraseRows, cancellation: &CancellationToken) -> Result<rtdb_db::ErasedRows> {

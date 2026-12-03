@@ -495,6 +495,12 @@ pub trait ServingDriver: Send + Sync {
         Err(export_unsupported())
     }
 
+    /// The adapter's feed hold: a pin of the database's history from the batch at `after` until `until`.
+    #[cfg(feature = "multi")]
+    async fn hold_feed(&self, _name: String, _after: u64, _until: Timestamp, _cancellation: &CancellationToken) -> Result<Cut> {
+        Err(rtdb_types::Anomaly::unsupported("rtdb/feed-hold", "This attachment holds no feed"))
+    }
+
     /// The adapter's erase, through the database's one erase entry point.
     #[cfg(feature = "multi")]
     async fn erase_rows(&self, _request: rtdb_db::EraseRows, _cancellation: &CancellationToken) -> Result<rtdb_db::ErasedRows> {

@@ -5,8 +5,8 @@ use arrow_flight::FlightData;
 use futures::StreamExt;
 use prost::Message;
 use rtdb_adapter::{
-    DatabaseId, EraseBackend, Outcome, ReadStream, Rows, SubmitBackend, SubmitResult, Verb, WriterBinding,
-    anomaly_refusal, erase_exchange,
+    DatabaseId, EraseBackend, FeedHoldRequest, HoldBackend, Outcome, ReadStream, Rows, SubmitBackend, SubmitResult, Verb, WriterBinding,
+    anomaly_refusal, erase_exchange, hold_exchange,
     proto::{self, EraseRecorded, EraseRequest, ReadRequest, SubmitRequest, refusal::Reason},
     read_exchange, submit_exchange,
 };
@@ -99,6 +99,53 @@ impl AdapterEraseRoute for NodeErase {
     }
 }
 
+/// The adapter's feed hold on an admitted database route.
+#[async_trait::async_trait]
+pub trait AdapterHoldRoute: Debug + Send + Sync {
+    /// The database the route binds the call to; a request naming another is refused `Gone{REBOUND}`.
+    fn database_id(&self, call: &AdapterCall) -> Option<DatabaseId> {
+        attached_database(call)
+    }
+
+    async fn hold(&self, call: &AdapterCall, request: FeedHoldRequest) -> Outcome<proto::Cut>;
+}
+
+/// The feed hold over the attachment's own database: a history pin from the cursor's batch until the hold's `until`,
+/// named by the authenticated principal and the client's hold id, so that a retry names the same pin.
+#[derive(Debug)]
+pub struct NodeHold;
+
+#[async_trait::async_trait]
+impl AdapterHoldRoute for NodeHold {
+    async fn hold(&self, call: &AdapterCall, request: FeedHoldRequest) -> Outcome<proto::Cut> {
+        let mut name = Sha256::new();
+        name.update(b"rtdb.adapter.v1.hold\0");
+        name.update(call.principal.user_id().unwrap_or_default().as_bytes());
+        name.update(b"\0");
+        name.update(request.client_id.to_be_bytes());
+        let name = name.finalize().iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+        let recorded = call.database.hold_feed(name, request.after.0, request.until, &call.cancellation).await
+            .map_err(|error| anomaly_refusal(&error).unwrap_or(Reason::Unavailable(proto::Empty {})))?;
+        Ok(proto::Cut {
+            database_id: request.database.to_wire(),
+            position: recorded.basis.position(),
+            time_micros: Some(recorded.system_time.0),
+        })
+    }
+}
+
+struct AdmittedHold {
+    call: AdapterCall,
+    route: Arc<dyn AdapterHoldRoute>,
+}
+
+#[async_trait::async_trait]
+impl HoldBackend for AdmittedHold {
+    async fn hold(&self, request: FeedHoldRequest) -> Outcome<proto::Cut> {
+        self.route.hold(&self.call, request).await
+    }
+}
+
 struct AdmittedErase {
     call: AdapterCall,
     route: Arc<dyn AdapterEraseRoute>,
@@ -150,13 +197,14 @@ enum RegisteredRoute {
     Read(Arc<dyn AdapterRoute>),
     Submit(Arc<dyn AdapterSubmitRoute>),
     Erase(Arc<dyn AdapterEraseRoute>),
+    Hold(Arc<dyn AdapterHoldRoute>),
 }
 
 impl RegisteredRoute {
     fn access(&self) -> DatabaseAccess {
         match self {
             Self::Read(_) => DatabaseAccess::Read,
-            Self::Submit(_) | Self::Erase(_) => DatabaseAccess::Write,
+            Self::Submit(_) | Self::Erase(_) | Self::Hold(_) => DatabaseAccess::Write,
         }
     }
 }
@@ -250,6 +298,12 @@ impl Service {
                 .adapter_erase
                 .clone()
                 .map(RegisteredRoute::Erase),
+            Some(Verb::Hold) => self
+                .0
+                .config
+                .adapter_hold
+                .clone()
+                .map(RegisteredRoute::Hold),
             _ => None,
         }
         .ok_or_else(|| call.error(unsupported()))?;
@@ -279,6 +333,10 @@ impl Service {
             }
             RegisteredRoute::Erase(route) => {
                 self.adapter_erase_exchange(call, route, admitted, first, requests)
+                    .await
+            }
+            RegisteredRoute::Hold(route) => {
+                self.adapter_hold_exchange(call, route, admitted, first, requests)
                     .await
             }
         }
@@ -400,6 +458,36 @@ impl Service {
         let backend = AdmittedErase { call: admitted, route };
         let mut frames =
             erase_exchange(bound, backend, first, requests).map_err(|error| call.error(error))?;
+        let headers = call.response(())?.metadata().clone();
+        let service = self.clone();
+        let stream: Output<FlightData> = Box::pin(async_stream::try_stream! {
+            while let Some(frame) = next_frame(&call, &mut frames).await? {
+                service.check_attachment(&call, &database)?;
+                yield retain_frame(frame, call.memory(), 1)?;
+            }
+        });
+        let mut response = Response::new(stream);
+        *response.metadata_mut() = headers;
+        Ok(response)
+    }
+}
+
+impl Service {
+    async fn adapter_hold_exchange(
+        &self,
+        call: Call,
+        route: Arc<dyn AdapterHoldRoute>,
+        admitted: AdapterCall,
+        first: FlightData,
+        requests: Output<FlightData>,
+    ) -> Result<Response<Output<FlightData>>, Status> {
+        let database = admitted.database.clone();
+        let bound = route.database_id(&admitted).ok_or_else(|| {
+            call.error(Status::unavailable("The adapter attachment names no database"))
+        })?;
+        let backend = AdmittedHold { call: admitted, route };
+        let mut frames =
+            hold_exchange(bound, backend, first, requests).map_err(|error| call.error(error))?;
         let headers = call.response(())?.metadata().clone();
         let service = self.clone();
         let stream: Output<FlightData> = Box::pin(async_stream::try_stream! {

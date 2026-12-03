@@ -70,6 +70,8 @@ The reader obtains both from the same authorized held view, with a genesis ancho
 A fold-backed reader can use `held_cut_evidence` to check the retained digest at the admitted cursor.
 A retained digest mismatch requires withdrawing the held view and obtaining the authoritative surviving head.
 The router registers Erase with `erase_exchange` and an `EraseBackend` bound to the admitted database; `rtdb_flight_sql::NodeErase` serves it through the database's single erase entry point.
+The router registers Hold with `hold_exchange` and a `HoldBackend`; `rtdb_flight_sql::NodeHold` records a feed hold as a history pin from the cursor's batch, named by the principal and the client's hold id, which expires once the folded keeper-witnessed lower bound reaches its `until`.
+The server registers both routes in production; Read, Submit, Changes and Handoff have no production route yet.
 The control plane registers the lifecycle verbs with `lifecycle_exchange` and a `LifecycleBackend`.
 The `Backend` performs authorization and executes the request through the ordered resolver, exact read path, authorized fold snapshot, durable retention, or fenced handoff port.
 For Submit, the transport calls `SubmitBackend::bind_writer` once at admission and passes that `WriterBinding` to every ordered submission.

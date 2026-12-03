@@ -265,21 +265,6 @@ impl Backend for TestBackend {
         Ok(())
     }
 
-    async fn hold(&self, request: FeedHoldRequest) -> Outcome<proto::Cut> {
-        use rtdb_types::{Timestamp, kernel::Pos};
-
-        assert_eq!(
-            request,
-            FeedHoldRequest {
-                database: BOUND,
-                client_id: 3,
-                after: Pos(1),
-                until: Timestamp(99),
-            }
-        );
-        Ok(self.recorded_hold.clone())
-    }
-
     async fn handoff(&self, request: proto::HandoffRequest) -> Outcome<(Epoch, proto::Handoff)> {
         let current = self.writer_epoch.load(Ordering::Acquire);
         if request.from_epoch.is_some_and(|epoch| epoch != current) {
@@ -293,6 +278,24 @@ impl Backend for TestBackend {
         self.writer_epoch
             .store(self.handed_off.epoch, Ordering::Release);
         Ok((Epoch(current), self.handed_off.clone()))
+    }
+}
+
+#[async_trait::async_trait]
+impl HoldBackend for TestBackend {
+    async fn hold(&self, request: FeedHoldRequest) -> Outcome<proto::Cut> {
+        use rtdb_types::{Timestamp, kernel::Pos};
+
+        assert_eq!(
+            request,
+            FeedHoldRequest {
+                database: BOUND,
+                client_id: 3,
+                after: Pos(1),
+                until: Timestamp(99),
+            }
+        );
+        Ok(self.recorded_hold.clone())
     }
 }
 
