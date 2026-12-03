@@ -76,6 +76,22 @@ enum Kind {
     HistoryPin(HistoryPin),
     #[prost(message, tag = "34")]
     HistoryPinReleased(HistoryPinReleased),
+    #[prost(message, tag = "35")]
+    Restored(Restored),
+}
+
+#[derive(Message)]
+struct Restored {
+    #[prost(int64, tag = "1")]
+    cap: i64,
+    #[prost(uint64, tag = "2")]
+    position: u64,
+    #[prost(uint64, tag = "3")]
+    at: u64,
+    #[prost(bytes, tag = "4")]
+    root: Vec<u8>,
+    #[prost(bytes, tag = "5")]
+    kept: Vec<u8>,
 }
 
 #[derive(Message)]
@@ -402,6 +418,9 @@ impl TryFrom<&super::Record> for Record {
             ForkMaterialized { at } => Kind::ForkMaterialized(self::ForkMaterialized { at: *at }),
             HistoryPin { name, time, expires } => Kind::HistoryPin(self::HistoryPin { name: name.clone(), time: *time, expires: *expires }),
             HistoryPinReleased { name } => Kind::HistoryPinReleased(self::HistoryPinReleased { name: name.clone() }),
+            Restored { cap, position, at, root, kept } => Kind::Restored(self::Restored {
+                cap: *cap, position: *position, at: *at, root: root.to_vec(), kept: kept.map_or_else(Vec::new, |kept| kept.as_bytes().to_vec()),
+            }),
             FormatFloor { version } => Kind::FormatFloor(self::FormatFloor { version: *version }),
             HistoryWindow { micros } => Kind::HistoryWindow(self::HistoryWindow { micros: *micros }),
             FlushCut { tx_lsn } => Kind::FlushCut(self::FlushCut { tx_lsn: *tx_lsn }),
@@ -517,6 +536,11 @@ impl TryFrom<Record> for super::Record {
                 Kind::ForkMaterialized(materialized) => Self::ForkMaterialized { at: materialized.at },
                 Kind::HistoryPin(pin) => Self::HistoryPin { name: pin.name, time: pin.time, expires: pin.expires },
                 Kind::HistoryPinReleased(released) => Self::HistoryPinReleased { name: released.name },
+                Kind::Restored(restored) => Self::Restored {
+                    cap: restored.cap, position: restored.position, at: restored.at,
+                    root: restored.root.try_into().map_err(|_| invalid("A restored root digest has 32 bytes"))?,
+                    kept: if restored.kept.is_empty() { None } else { Some(uuid(&restored.kept)?) },
+                },
                 Kind::FormatFloor(floor) => Self::FormatFloor { version: floor.version },
                 Kind::HistoryWindow(window) => Self::HistoryWindow { micros: window.micros },
                 Kind::FlushCut(cut) => Self::FlushCut { tx_lsn: cut.tx_lsn },

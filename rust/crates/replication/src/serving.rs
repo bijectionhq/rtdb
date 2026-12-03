@@ -4,7 +4,7 @@ use bytes::{Buf, BufMut, Bytes, BytesMut};
 use rtdb_columnar::MemoryBudget;
 use rtdb_crypt::{DataKey, KeyService, ServiceGeneration, tokens::VerifiedClaims};
 use rtdb_format::{envelope::{SourceBody, SourceMessage}, log::proto};
-use rtdb_index::{Snapshot, StagedWrite, catalog::{Admission, BoundedCatalog}};
+use rtdb_index::{Snapshot, StagedWrite, catalog::{Admission, BoundedCatalog}, fold_meta::Restore};
 use rtdb_query::{prefetch, projected_basis};
 use rtdb_storage::{ObjectStore, cache::BufferPool};
 use rtdb_tx::transact::{
@@ -122,6 +122,8 @@ const CHANGE_FILE_BYTES: u64 = 32 << 20;
 pub struct ChangedBatch {
     pub cut: Cut,
     pub previous: Cut,
+    /// The restore this batch is the first read above, when a read from files crossed one.
+    pub restored: Option<Restore>,
 }
 
 #[derive(Clone)]
@@ -588,7 +590,7 @@ impl NativeServing {
         };
         self.timed_source = None;
         if installed != source || receipt.basis.position() != position { return Err(invalid()); }
-        self.record_batch(ChangedBatch { cut: self.fold.cut(), previous });
+        self.record_batch(ChangedBatch { cut: self.fold.cut(), previous, restored: None });
         let meta = Some(Arc::clone(&self.fold.head().meta));
         Ok(AppliedRecord { reply: source.map(|source| (source, Ok(receipt))), staged: applied.staged, meta })
     }

@@ -7,6 +7,7 @@ use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_index::{
     head::{Cut, HeadState},
     store::{StoreReads, watch::{StoreWatchIndex, store_key}},
+    fold_meta::Restore,
     visibility::written_basis,
 };
 use rtdb_query::ReadKey;
@@ -57,6 +58,8 @@ pub(crate) struct AppliedBatch {
     pub cut: Cut,
     pub previous: Cut,
     pub writes: Vec<BatchWrite>,
+    /// The restore this batch is the first read above, when the read crossed one.
+    pub restored: Option<Restore>,
 }
 
 pub(crate) struct BatchWrite {
@@ -81,16 +84,19 @@ pub(crate) fn store_touches(batches: &[AppliedBatch]) -> StoreWatchIndex {
 }
 
 /// The batches of `(after, upper]` that wrote to `tables`, or to any table outside `rtdb` when `tables` is empty,
-/// ascending by position.
+/// ascending by position. The first batch above a restore the read crosses reports it; a read resuming after a batch
+/// a restore undid refuses `rtdb/feed-restored`.
 pub(crate) async fn read(
     head: &HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, recent: Recent<'_>, tables: &BTreeSet<TableRef>,
     after: u64, upper: u64,
 ) -> Result<Vec<AppliedBatch>> {
+    head.meta.check_feed_resume(after)?;
     let current = head.cut();
     let upper = upper.min(current.basis.position());
     if upper <= after {
         return Ok(Vec::new());
     }
+    let mut crossing = head.meta.restore_within(after, upper);
     let window = Window {
         after,
         upper,
@@ -171,7 +177,9 @@ pub(crate) async fn read(
     let cuts = batch_cuts(head, storage, recent, by_batch.keys().copied()).await?;
     Ok(by_batch.into_iter().map(|(position, writes)| {
         let (cut, previous) = cuts[&position];
-        AppliedBatch { cut, previous, writes }
+        let restored = crossing.filter(|restore| position > restore.at);
+        if restored.is_some() { crossing = None; }
+        AppliedBatch { cut, previous, writes, restored }
     }).collect())
 }
 
@@ -261,7 +269,7 @@ mod tests {
 
     fn batch(position: u64, time: i64) -> ChangedBatch {
         let cut = |position: u64, time: i64| Cut { basis: Basis::new([7; 16], position), system_time: Timestamp(time) };
-        ChangedBatch { cut: cut(position, time), previous: cut(position - 1, time - 10) }
+        ChangedBatch { cut: cut(position, time), previous: cut(position - 1, time - 10), restored: None }
     }
 
     /// A head at position 9 whose `docs` table has two flushed files, of the rows batches 1 and 2 wrote and of those

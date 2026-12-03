@@ -1005,15 +1005,93 @@ async fn materialize(cell: &Cell, inc: Uuid, writer: &mut MultiDatabase, key: u8
 
 /// How many `docs` rows `writer`'s head reads, resolved through the same reads a transaction makes.
 async fn visible_docs(writer: &MultiDatabase) -> u64 {
+    visible_docs_at(writer, writer.head().cut()).await
+}
+
+/// How many `docs` rows `writer`'s head reads as of `cut`.
+async fn visible_docs_at(writer: &MultiDatabase, cut: rtdb_index::head::Cut) -> u64 {
     use rtdb_index::catalog::{Limits, UnannouncedBudget};
     use rtdb_query::{CountRange, ReadKey};
     let head = writer.head();
     let key = ReadKey::Count { table: table(), range: CountRange::Present { columns: vec!["text".into()], valid_at: None } };
     let mut admission = UnannouncedBudget::new(Limits { unannounced_bytes: 1 << 20, l0_files_per_table: u32::MAX }).unwrap().admit(0, 0).unwrap();
-    let reads = rtdb_query::prefetch(&head, &writer.options.buffers, &std::collections::BTreeSet::from([key.clone()]), head.cut(), &mut admission)
+    let reads = rtdb_query::prefetch(&head, &writer.options.buffers, &std::collections::BTreeSet::from([key.clone()]), cut, &mut admission)
         .await.unwrap();
     reads.count(&key).expect("the count was prefetched")
 }
+
+/// A database with one flushed row at `c`, the time this returns, and a second row after it.
+/// It also returns the undone write's cut.
+async fn written_past(cell: &Cell, log: &LogHandle) -> (MultiDatabase, Timestamp, rtdb_index::head::Cut) {
+    let mut writer = cell.writer(DATABASE, log, 1).await;
+    writer.transact(&put(1, 1, "before the restore point")).await.unwrap();
+    writer.flush().await.unwrap();
+    let c = writer.head().cut().system_time;
+    let undone = writer.transact(&put(2, 2, "undone")).await.unwrap();
+    (writer, c, rtdb_index::head::Cut { basis: undone.basis, system_time: undone.system_time })
+}
+
+#[tokio::test]
+async fn a_restore_hides_the_writes_after_its_time_at_once_and_later_writes_read() {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let (mut writer, c, undone) = written_past(&cell, &log).await;
+    let restored = writer.restore_to(c, false).await.unwrap();
+    assert_eq!((restored.cap, restored.kept), (c, None));
+    assert_eq!(writer.last_restored(), Some(restored), "the fold keeps the restore, so a repeat at the same time is done");
+    assert_eq!(visible_docs(&writer).await, 1, "the write after the restore's time reads as never written");
+    assert!(writer.tx_status(&[2; 16]).await.is_err());
+    assert_eq!(visible_docs_at(&writer, undone).await, 1, "an as-of read between the restore's time and the restore reads the state then");
+    writer.transact(&put(3, 3, "after the restore")).await.unwrap();
+    assert_eq!(visible_docs(&writer).await, 2, "writes go on above the restore");
+    assert_eq!(visible_docs(&cell.reader(DATABASE, &log).await).await, 2, "a follower folds the restore alike");
+}
+
+#[tokio::test]
+async fn an_erase_between_the_restore_time_and_the_restore_stays_applied() {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let (mut writer, c, _) = written_past(&cell, &log).await;
+    writer.transact(&erase(4, 1)).await.unwrap();
+    writer.restore_to(c, false).await.unwrap();
+    assert_eq!(visible_docs(&writer).await, 0, "the erase is never undone, and the row after the restore's time is hidden");
+}
+
+#[tokio::test]
+async fn an_erase_after_a_restore_reaches_the_files_from_before_it_and_the_forks_taken_before_it() {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let (mut writer, c, _) = written_past(&cell, &log).await;
+    let (at, root) = writer.retained_root(None).await.unwrap();
+    writer.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+    let child_log = cell.child_log(DATABASE, at, root).await;
+    let mut child = cell.writer(CHILD, &child_log, 1).await;
+    writer.restore_to(c, false).await.unwrap();
+
+    let erased = writer.transact(&erase(5, 1)).await.unwrap().basis.position();
+    drain(&cell, DATABASE, &mut writer, 10).await;
+    let catalog = Arc::clone(&writer.state().transactions.head().catalog);
+    assert_eq!(catalog.tries(&table()).await.unwrap().tainted().filter(|tainted| *tainted).count(), 0,
+        "the masked rewrite reached the files admitted before the restore");
+    child.reclaim_keys().await.unwrap();
+    assert_eq!(applied(&child, DATABASE), erased, "a fork taken before the restore receives the erase's notice");
+}
+
+#[tokio::test]
+async fn keep_undone_forks_the_head_before_the_restore() {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let (mut writer, c, _) = written_past(&cell, &log).await;
+    let restored = writer.restore_to(c, true).await.unwrap();
+    let kept = restored.kept.expect("keep_undone names the fork that keeps the undone head");
+    let pin = writer.head().meta.fork_pin(kept.as_bytes()).expect("the undone head is pinned for the kept fork");
+    assert_eq!((pin.at, pin.root), (restored.at, restored.root));
+    let child_log = cell.child_log_for(kept, DATABASE, pin.at, pin.root).await;
+    let child = cell.writer(kept, &child_log, 1).await;
+    assert_eq!(visible_docs(&child).await, 2, "the kept fork reads the head the restore undid");
+    assert_eq!(visible_docs(&writer).await, 1);
+}
+
 
 /// A fork of `parent` at system time `time`, pinned and opened as `CHILD`'s writer.
 async fn capped_fork(cell: &Cell, parent: &mut MultiDatabase, time: Timestamp) -> MultiDatabase {

@@ -3252,6 +3252,22 @@ rule ForkReincarnatesCatalog {
         CatalogRoot.created(incarnation: child, through: parent_root.through, digest: parent_root.digest, fold_meta: fork_child(parent_root.fold_meta))
 }
 
+rule RestoreInPlace {
+    -- A restore to a time c in the database's own restorable range is a `Restored` record on the same incarnation, appended by the holder over a head flushed and announced through it.
+    -- Folding it rolls the definitions and custody groups back to those set by c and adds a cap at the record's position, so every file admitted before it is read under c, as a fork reads its parent's; erases are never capped.
+    -- Everything else in the fold, erase deadlines, ancestors, holds, pins, grants and the Store floors, carries through, and the journal and its descendants go on.
+    -- The holder refuses a compaction planned at or before the record, compaction rewrites the capped files in the background, and `ForkMaterialized` drops the cap once none remains.
+    -- The fold keeps the newest restores for the change feeds: a feed reading across one marks the first batch above it, and one resuming after a batch it undid is refused `rtdb/feed-restored` with c.
+    when: Restored(database, cap, position, at)
+
+    ensures:
+        CatalogRoot.created(incarnation: database, through: at, digest: database.root, fold_meta: restored(database.fold_meta, position, cap, at))
+}
+
+deferred restored -- see: ../../rust/crates/index/src/fold_meta/restore.rs
+  -- A fold restored in place to its batch at a position and time (RestoreInPlace).
+  -- See: index/src/fold_meta/restore.rs (FoldMeta::restored), index/src/head.rs (HeadState::restored), db/src/multi/restore.rs (MultiDatabase::restore_to)
+
 deferred write_root -- see: ../../rust/crates/replication/src/flush.rs
   -- Write the pages the catalog named since the previous root, ending with its top page named for `through`, and return the root an Announce names.
   -- See: replication/src/flush.rs (write_root), index/src/catalog/pages.rs (BoundedCatalog::write_delta)

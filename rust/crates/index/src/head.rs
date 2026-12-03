@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     CatalogTrie, LiveIndex, Snapshot, TableCatalog, TrieCatalog,
     catalog::{BoundedCatalog, CatalogEvent, CatalogRefusal, PageCache, TableTries},
-    fold_meta::{FoldMeta, FoldMetaLimits},
+    fold_meta::{FoldMeta, FoldMetaLimits, Restore},
 };
 
 /// An applied transaction cut: the position a request reads or writes at, and its system time.
@@ -106,6 +106,25 @@ impl HeadState {
         }
         let snapshot = self.snapshot.clone().with_trie_catalog(Arc::new(view));
         Ok(Self { snapshot, catalog: Arc::clone(&self.catalog), meta: Arc::clone(&self.meta) })
+    }
+
+    /// This head restored in place by `restore`: the fold rolled back and every file admitted before its record read
+    /// under its cap. The head's live index must be empty, every row flushed into the files the cap reaches.
+    pub fn restored(&self, restore: Restore) -> Result<Self> {
+        if !self.live().is_empty() {
+            return Err(Anomaly::incorrect("rtdb/restore-unflushed", "A restore folds only over a head with every row flushed"));
+        }
+        let meta = Arc::new(self.meta.restored(restore)?);
+        let mut view = TrieCatalog::default().with_cataloged_retirements(self.catalog.retired_tables());
+        for table in self.catalog.tables() {
+            if self.catalog.retirement(table).is_some() { continue; }
+            if let Some(tries) = self.catalog.resident_tries(table) {
+                view = view.with_live_tries(table.clone(), scan_tries(&tries, &meta)?, meta.head().system_time)?;
+            }
+        }
+        let view = view.with_fork_capped(true);
+        let snapshot = self.snapshot.clone().with_trie_catalog(Arc::new(view));
+        Ok(Self { snapshot, catalog: Arc::clone(&self.catalog), meta })
     }
 
     /// The tables whose leaves `step` needs resident to fold `event`.

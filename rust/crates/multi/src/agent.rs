@@ -629,26 +629,23 @@ impl Agent {
     }
 
     /// SPEC §5.9, in place: under this tenure, restore `inc` on its own journal, with its own keys, as of `as_of`
-    /// (UTC microseconds), then release to nobody so the next activation installs the restored head. The holder seals
-    /// its tenure first: the view closes and the writer stops, so no write lands between the seal and `Restored`. A
+    /// (UTC microseconds), then release to nobody so the next activation installs the restored head. Storage fences
+    /// the restore itself: it holds the database for the whole restore and appends under this tenure, so no write
+    /// lands between its flush and `Restored`. The seal follows, since a sealed holder's writer can append nothing. A
     /// repeat whose head's last `Restored` is already at `as_of` answers that record and leaves the holding serving.
     async fn restore_log(&self, inc: Inc, epoch: Epoch, as_of: i64, keep_undone: bool) -> Result<Restored> {
         let turn = self.turn(inc);
         let _turn = turn.lock().await;
-        {
+        let restored = {
             let serving = self.serving(inc, epoch)?;
             let database = serving.database();
-            let database = database.lock().await;
+            let mut database = database.lock().await;
             if let Some(done) = last_restored(&database).filter(|done| done.cap == as_of) {
                 return Ok(done);
             }
-        }
-        let (log, serving) = self.take(inc, epoch).await?;
-        let restored = {
-            let database = serving.database();
-            let mut database = database.lock().await;
             restore_to(&mut database, as_of, keep_undone).await
         };
+        let (log, serving) = self.take(inc, epoch).await?;
         // What the database owes is read after the restore, from the head the next holder installs.
         let owed = self.owed_at_end(inc, &serving, &log).await;
         drop(serving);
@@ -874,16 +871,6 @@ impl Holding for Held {
         Box::pin(async move { self.agent()?.restore_log(self.inc, self.epoch, as_of_micros, keep_undone).await })
     }
 }
-
-// TODO(storage round 32): confirm signature. These two functions are the only calls into storage's in-place restore,
-// so adopting the landed API is a change here alone. Expected shape:
-// - `MultiDatabase::restore_to(&mut self, as_of: Timestamp, keep_undone: bool) -> Result<rtdb_db::Restored>`, with
-//   `Restored { cap: Timestamp, at: u64, root: Digest, kept: Option<Uuid> }`. It appends `Restored{cap, at, root}`
-//   under the current tenure, with the masking bit set (CONTRACT §5a: it changes answers at older cuts), on the same
-//   journal and keys. With `keep_undone` it first forks the pre-restore head into the incarnation `kept`. If storage
-//   fences the tenure itself, the agent's `take` before it stays as the view close; if it does not, the seal is the
-//   agent's `take`, which closes the view and stops the writer.
-// - `MultiDatabase::last_restored(&self) -> Option<rtdb_db::Restored>`: the head's last `Restored`, from its fold.
 
 /// Storage's in-place restore of the holding's database as of `as_of` (UTC microseconds).
 async fn restore_to(database: &mut MultiDatabase, as_of: i64, keep_undone: bool) -> Result<Restored> {

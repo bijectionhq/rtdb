@@ -3,7 +3,7 @@ use std::{collections::VecDeque, sync::Arc};
 use rtdb_format::journal::{Hold, Record, StoreHoldChange};
 use rtdb_index::{
     catalog::{BoundedCatalog, CatalogEvent, FoldImage, PageCache},
-    fold_meta::{FoldMeta, FoldMetaEffect, PinnedRoot},
+    fold_meta::{FoldMeta, FoldMetaEffect, PinnedRoot, Restore},
     head::HeadState,
     store::{KeyRange, closure_fence::{check_unapplied_closures, needs_closure_check}},
 };
@@ -696,6 +696,17 @@ impl Committed {
                 if !self.rooted(lsn)? {
                     let effect = FoldMetaEffect::Pin { name: name.clone(), time: Timestamp(*time), expires: Timestamp(*expires) };
                     self.transactions.fold_control(effect)?;
+                }
+                self.generation
+            }
+            Record::Restored { cap, position, at, root, kept } => {
+                if !self.rooted(lsn)? {
+                    let restore = Restore {
+                        position: *position, cap: Timestamp(*cap), at: self.coordinates.position(lsn)?, through: *at, root: *root,
+                        kept: kept.map(Uuid::into_bytes),
+                    };
+                    let restored = self.transactions.head().restored(restore)?;
+                    self.transactions.rebase(restored)?;
                 }
                 self.generation
             }

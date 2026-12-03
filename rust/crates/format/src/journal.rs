@@ -276,6 +276,16 @@ pub enum Record {
     HistoryPinReleased {
         name: String,
     },
+    /// Restores this database in place, at its head at position `at` whose root's top-page digest is `root`, to its
+    /// batch at `position` at system time `cap`, in microseconds: every batch in `(position, at]` reads as never
+    /// written, and the journal goes on. `kept` is the fork child pinned on that root to keep the undone head.
+    Restored {
+        cap: i64,
+        position: u64,
+        at: u64,
+        root: [u8; 32],
+        kept: Option<Uuid>,
+    },
     /// From here on, a reader needs format `version` or newer; an older reader stops at this record.
     FormatFloor {
         version: u64,

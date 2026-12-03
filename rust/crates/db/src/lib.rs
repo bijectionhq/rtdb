@@ -20,6 +20,7 @@ pub use multi::{
 pub use rtdb_stream_journal::JournalId;
 pub use multi::fork::{ForkPoint, RestorableRange};
 pub use multi::backup::ExportManifest;
+pub use multi::restore::Restored;
 pub use multi::StoreReadTurn;
 pub use multi::AdapterReadView;
 pub use multi::{TimedStoreAppend, TimedStoreAuthorizer, TimedStoreCommitment, TimedStoreReceipt};

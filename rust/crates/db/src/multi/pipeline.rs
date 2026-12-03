@@ -1835,7 +1835,7 @@ pub(super) fn plan(decision: Decision, tenure: Tenure, generation: u64, coordina
 }
 
 fn reload_writer_fold(record: &Record) -> bool {
-    matches!(record, Record::KeyRetirement { armed: true, .. })
+    matches!(record, Record::KeyRetirement { armed: true, .. } | Record::Restored { .. })
 }
 
 fn journal_record(payload: Bytes, coordinates: JournalCoordinates) -> Result<Record> {

@@ -21,6 +21,7 @@ mod erasure;
 mod fork_child;
 mod fork_pins;
 mod pins;
+mod restore;
 mod grants;
 mod group_counts;
 mod schema;
@@ -31,6 +32,7 @@ pub use store_holds::StoreHeld;
 pub use erasure::{ERASURE_DESTROY_LEAD, ERASURE_DESTROY_MARGIN, EraseBy, LEGAL_ERASURE_BOUND, destroy_by};
 pub use fork_pins::PinnedRoot;
 pub use pins::HeldPin;
+pub use restore::{MAX_RESTORES, Restore};
 pub use grants::GrantedKey;
 pub use group_counts::{CountedGroup, GROUP_COUNT_COLUMNS, GroupCount, MAX_GROUP_COUNT_STEPS, group_counts_table, keeps_group_counts};
 pub use custody::{CustodyGroupAt, CustodyGroupId, CustodyInventory, CustodyPayload};
@@ -485,6 +487,9 @@ pub struct FoldMeta {
     /// cap has been rewritten.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     fork_caps: Vec<ForkCap>,
+    /// The newest in-place restores of this incarnation, oldest first, at most [`MAX_RESTORES`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    restores: Vec<Restore>,
     /// The legal deadline of each erase whose deadline the head has not passed, by position.
     #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
     erase_by: Map<u64, Timestamp>,
@@ -503,7 +508,7 @@ impl FoldMeta {
             lineage: None, store_history_floor: None, last_store_reading: None, store_writer_fences: Map::new(),
             definitions: Map::new(), custody: Map::new(), custody_transfers: Map::new(), inherited_custody: None,
             latest_custody_revocation: None, used_custody_placements: imbl::OrdSet::new(), scoped_holds: Map::new(), store_holds: Map::new(),
-            attached: Map::new(), format_floor: 0, grants: Map::new(), history_window_micros: 0, ancestors: Vec::new(), fork_pins: Map::new(), pins: Map::new(), fork_caps: Vec::new(), erase_by: Map::new(), erasures_closed_through: None, changed_catalog: None,
+            attached: Map::new(), format_floor: 0, grants: Map::new(), history_window_micros: 0, ancestors: Vec::new(), fork_pins: Map::new(), pins: Map::new(), fork_caps: Vec::new(), restores: Vec::new(), erase_by: Map::new(), erasures_closed_through: None, changed_catalog: None,
             limits: FoldMetaLimits::default(),
         }
     }

@@ -23,6 +23,8 @@ const ROW_BYTES: u64 = 64;
 
 /// The batches of `(from, to]`, ascending, from the `rtdb$batches` rows in the files of `head`'s catalog whose position
 /// ranges meet `(from, to]`.
+/// The first batch above a restore the range crosses reports it, and a range resuming after a batch a restore undid
+/// refuses `rtdb/feed-restored`.
 /// The rows are held within `bytes`; a range that needs more refuses `Overloaded`, and the caller asks for a shorter one.
 pub(super) fn changes(
     head: HeadState, storage: Arc<BufferPool>, memory: Arc<MemoryBudget>, from: Pos, to: Pos, bytes: u64,
@@ -43,7 +45,9 @@ async fn batches(
             format!("Changes after {} are older than the history floor {floor}", from.0))
             .with_context("history-floor", floor.into()));
     }
+    head.meta.check_feed_resume(from.0)?;
     if to <= from { return Ok(Vec::new()); }
+    let mut crossing = head.meta.restore_within(from.0, to.0);
     let table = batches_table();
     let flushed = head.catalog.flushed(&table).unwrap_or_default();
     if to > flushed {
@@ -75,7 +79,9 @@ async fn batches(
     let before = prefetch(head, storage, &before, head.cut(), &mut admission).await?.batch_time(from.0)?;
     let mut previous = cut(from.0, before.unwrap_or(Timestamp::MIN));
     Ok(rows.into_iter().map(|(position, time)| {
-        let batch = ChangedBatch { cut: cut(position, time), previous };
+        let restored = crossing.filter(|restore| position > restore.at);
+        if restored.is_some() { crossing = None; }
+        let batch = ChangedBatch { cut: cut(position, time), previous, restored };
         previous = batch.cut;
         batch
     }).collect())

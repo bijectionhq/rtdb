@@ -329,6 +329,8 @@ pub(crate) fn masking(record: &Record, settled: Option<&[Effect]>) -> Result<boo
         Record::Pin(_) | Record::Unpin { .. } | Record::Hold(_) | Record::Unhold { .. } | Record::StoreHold { .. } => false,
         Record::Fork { .. } | Record::ForkReleased { .. } | Record::Forked { .. } | Record::ForkMaterialized { .. } => false,
         Record::HistoryPin { .. } | Record::HistoryPinReleased { .. } => false,
+        // A restore hides every version above its time from the cuts it reaches back over.
+        Record::Restored { .. } => true,
         Record::Lease { .. } | Record::WriterRelease { .. } | Record::HoldingRelease { .. }
         | Record::DeploymentRetirement { .. } | Record::Commissioned => false,
     })

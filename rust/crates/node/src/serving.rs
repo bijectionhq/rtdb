@@ -5,7 +5,7 @@ use rtdb_crypt::tokens::{PageToken, TokenAuthority};
 use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_index::{
     Snapshot,
-    fold_meta::FoldMeta,
+    fold_meta::{FoldMeta, Restore},
     head::{Cut, HeadState},
     store::{KeyRange, StorePage, StoreRead, StoreWriterClaim, StoreWriterHandoff, closure_fence::needs_closure_check, sizes::StorageSizes},
 };
@@ -223,6 +223,9 @@ pub struct ChangePage {
 pub struct ChangeGroup {
     pub cut: Cut,
     pub rows: Vec<ChangeRow>,
+    /// The restore between the previous group and this one: every batch after its time up to it reads as never
+    /// written, so a consumer rebuilds from its time rather than apply this group over what it holds.
+    pub restored: Option<Restore>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -311,7 +314,7 @@ pub(crate) async fn change_page(source: ChangeSource<'_>, request: &Changes) -> 
             let previous = before.point(&write.table, write.event.iid)?;
             append_change_rows(&mut rows, &write.table, &write.id, &write.event, previous, request.images)?;
         }
-        page.push(ChangeGroup { cut: batch.cut, rows });
+        page.push(ChangeGroup { cut: batch.cut, rows, restored: batch.restored });
     }
     let through = match (descending, next, page.last()) {
         (true, Some(next), _) => next,

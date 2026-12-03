@@ -161,9 +161,18 @@ contract DomainCollection {
         -- An export is a read lease, never a copy: it names the files current at export, the pin's time as their cap, the definitions then, the key generations and the erase position at export, from which its reader applies the database's erase mask.
         -- A file that compaction or an erasure rewrite supersedes is not kept for an export, whose reads then refuse `rtdb/export-superseded` until it is exported again; an export is never a durable copy outside the domain, which would escape erasure.
         -- A backup is a pin and its export, taken on whatever cadence the control plane schedules.
-        -- A restore at a time replaces the name's incarnation with a fork of itself at that time, its point taken as a fork's is.
         -- No history pin outlives the 35-day maximum window: an expiry past it is brought within it, and the fold refuses one that is not.
         -- A snapshot kept longer is a parked fork, an ordinary database (LongTermSnapshotsAreParkedForks).
+
+    @invariant RestoreInPlace
+        -- A restore to a time c in the restorable range is an operation on the same incarnation: its journal, its vault, its keys and its descendants go on, and no successor incarnation or name move is involved.
+        -- The holder runs it under its own tenure: it flushes and announces its head, optionally pins that root for a fork child that keeps the undone head, then appends `Restored { cap, position, at, root }`.
+        -- From that record on, the definitions and custody groups are those set by c, and every file the catalog admitted before it is read under c as a fork reads its parent's, so every batch after c reads as never written, at the head and in every as-of read between c and the restore.
+        -- Erase markers and taint, erase deadlines, notices sent and applied, the history floor, holds and pins all carry through, and an erase between c and the restore stays applied, because a cap never hides an erase.
+        -- A later erase reaches every file the database holds, those admitted before the restore included, by its legal deadline, and every descendant, forks taken before the restore included, receives its notice.
+        -- A restore cannot be undone; a fork of the head before it can be read, and the `keep_undone` option takes one.
+        -- Compaction rewrites the capped files in the background, a job planned before the restore is refused, and history after c that nothing references any more is collected as usual.
+        -- A change feed reading across the restore reports it on the first batch above it, with c and the record's position, and one resuming after a batch the restore undid is refused `rtdb/feed-restored` and rebuilds from c.
 
     @invariant ForkPinsReleased
         -- A parent's `Fork` record folds a pin on the child's basis root, held in every root the parent announces after it.

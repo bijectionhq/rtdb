@@ -76,9 +76,11 @@ fn record_kinds_round_trip_with_fixed_tags() {
         Record::FlushCut { tx_lsn: u64::MAX },
         Record::HistoryPin { name: "nightly".into(), time: 150, expires: 300 },
         Record::HistoryPinReleased { name: "nightly".into() },
+        Record::Restored { cap: 150, position: 3, at: 9, root: [9; 32], kept: None },
+        Record::Restored { cap: 150, position: 3, at: 9, root: [9; 32], kept: Some(Uuid::from_u128(10)) },
     ];
     // Fields 2, 12 and 13 belonged to removed records and stay unused.
-    let fields = [1u32, 3, 4, 5, 6, 7, 8, 9, 10, 11, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 25, 32, 29, 26, 27, 28, 31, 33, 34];
+    let fields = [1u32, 3, 4, 5, 6, 7, 8, 9, 10, 11, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 25, 32, 29, 26, 27, 28, 31, 33, 34, 35, 35];
     assert_eq!(records.len(), fields.len());
     for (field, record) in fields.into_iter().zip(records) {
         let encoded = record.encode().unwrap();

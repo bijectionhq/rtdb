@@ -1,0 +1,116 @@
+//! Restoring a database in place, to a time in its own history.
+//!
+//! A restore keeps the incarnation, its journal, its keys and every piece of monotone or erasure state: erase
+//! deadlines, notices, ancestors, holds and pins, grants and the Store floors.
+//! It rolls the definitions and custody groups back to those set by the restore's time, and caps every file the
+//! catalog admitted up to the restore as a fork caps its parent's, so the history after that time reads as never
+//! written; erases are never capped, so an erase between that time and the restore stays applied.
+
+use std::sync::Arc;
+
+use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
+use serde::{Deserialize, Serialize};
+
+use super::{FoldMeta, ForkCap, Map};
+
+/// The newest restores a fold keeps for the change feeds to report; an older one has left every feed's window.
+pub const MAX_RESTORES: usize = 64;
+
+/// A restore folded at `at`, the position of its `Restored` record, back to the batch at `position` at system time
+/// `cap`: every batch in `(position, at)` reads as never written, and every file the catalog admitted before `at`
+/// is read under the cap. It restored the root announced through `through`, whose top-page digest is `root`, and
+/// `kept` is the fork child pinned on that root to keep the undone head.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Restore {
+    pub position: u64,
+    pub cap: Timestamp,
+    pub at: u64,
+    pub through: u64,
+    pub root: [u8; 32],
+    pub kept: Option<[u8; 16]>,
+}
+
+impl FoldMeta {
+    /// This fold restored by `restore`, whose record lies above its head.
+    pub fn restored(&self, restore: Restore) -> Result<Self> {
+        let Restore { position, cap, at, .. } = restore;
+        if at <= self.head.basis.position() || position > self.head.basis.position() || cap >= self.head.system_time {
+            return Err(Anomaly::incorrect("rtdb/restore-past-head", "A restore goes back to a batch below the head it restores"));
+        }
+        let incarnation = self.head.basis.incarnation();
+        let definitions = self.definitions.iter().filter_map(|(table, history)| {
+            let history = history.iter().filter(|defined| defined.set_by(cap)).cloned().collect::<Vec<_>>();
+            (!history.is_empty()).then(|| (table.clone(), Arc::new(history)))
+        }).collect::<Map<_, _>>();
+        let custody = self.custody.iter()
+            .filter_map(|(group, record)| Some((*group, Arc::new(record.in_child_at(incarnation, position, cap)?))))
+            .collect::<Map<_, _>>();
+        let mut restores = self.restores.clone();
+        restores.push(restore);
+        if restores.len() > MAX_RESTORES { restores.remove(0); }
+        let mut fork_caps = self.fork_caps.clone();
+        fork_caps.push(ForkCap { at, position, system_time: cap });
+        Ok(Self { definitions, custody, restores, fork_caps, changed_catalog: Some(self.head.basis), ..self.clone() })
+    }
+
+    /// The restores this fold keeps, oldest first.
+    pub fn restores(&self) -> &[Restore] { &self.restores }
+
+    /// Refuses `rtdb/feed-restored` for a change feed resuming after `after` when a restore undid that batch: the
+    /// consumer rebuilds from the restore's time, which the refusal carries.
+    pub fn check_feed_resume(&self, after: u64) -> Result<()> {
+        match self.restores.iter().rev().find(|restore| restore.position < after && after < restore.at) {
+            Some(restore) => Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/feed-restored",
+                "The database was restored to a time before this position; rebuild from the restore's time")
+                .with_context("cap", restore.cap.0.into())
+                .with_context("position", restore.position.into())
+                .with_context("at", restore.at.into())),
+            None => Ok(()),
+        }
+    }
+
+    /// The newest restore a change feed over `(after, upper]` crosses, which the first batch it reads above the
+    /// restore reports as a discontinuity.
+    pub fn restore_within(&self, after: u64, upper: u64) -> Option<Restore> {
+        self.restores.iter().rev().find(|restore| after <= restore.position && restore.at < upper).copied()
+    }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::head::Cut;
+    use rtdb_types::rtdb_v1::Basis;
+
+    fn at(position: u64, time: i64) -> FoldMeta {
+        FoldMeta::new([1; 16]).advance(Cut { basis: Basis::new([1; 16], position), system_time: Timestamp(time) }).unwrap()
+    }
+
+    fn restore(cap: i64) -> Restore {
+        Restore { position: 3, cap: Timestamp(cap), at: 10, through: 9, root: [9; 32], kept: None }
+    }
+
+    #[test]
+    fn a_restore_caps_every_file_before_its_record_and_keeps_the_fold_monotone() -> Result<()> {
+        let restored = at(9, 900).restored(restore(300))?;
+        assert_eq!(restored.inherited_cap(rtdb_types::kernel::Pos(10)), Some(Timestamp(300)));
+        assert_eq!(restored.inherited_cap(rtdb_types::kernel::Pos(11)), None, "a file admitted after the restore is its own");
+        assert_eq!(restored.restores(), &[restore(300)]);
+        assert_eq!(at(9, 900).restored(restore(900)).unwrap_err().code, "rtdb/restore-past-head");
+        Ok(())
+    }
+
+    #[test]
+    fn a_feed_past_a_restore_sees_it_and_one_resuming_inside_what_it_undid_is_refused() -> Result<()> {
+        let restored = at(9, 900).restored(restore(300))?;
+        assert_eq!(restored.restore_within(2, 12), Some(restore(300)),
+            "a consumer from before the restore's time reads across it as a discontinuity");
+        assert_eq!(restored.restore_within(10, 12), None, "one already past it reads on");
+        assert!(restored.check_feed_resume(3).is_ok());
+        let refused = restored.check_feed_resume(5).unwrap_err();
+        assert_eq!(refused.code, "rtdb/feed-restored", "a consumer resuming inside what the restore undid rebuilds from its time");
+        assert!(restored.check_feed_resume(10).is_ok() && restored.check_feed_resume(11).is_ok());
+        Ok(())
+    }
+}

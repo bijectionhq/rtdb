@@ -3303,6 +3303,7 @@ impl rtdb_node::serving::ServingDriver for AppliedFixture {
             scoped_custody: None,
             groups: vec![ChangeGroup {
                 cut,
+                restored: None,
                 rows: vec![ChangeRow {
                     table: TableRef::new("public", "wire_applied"),
                     id: EntityId::Integer(2),

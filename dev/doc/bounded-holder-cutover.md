@@ -328,8 +328,15 @@ Page and file statistics over hidden events only widen, but a capped file's rece
 Derived indexes stand aside while the view is capped (`TrieCatalog::fork_capped`), and relation adoption refuses a capped source.
 `ForkMaterialized { at }` (wire tag 32) is background cleanup: the holder appends it after a job or a reclaim pass leaves no inherited file.
 
-`Request::RestoreAt { name, as_of }` restores a name at a time: step 0 is the holder's `fork_point(as_of)`, and the rest is `Restore`'s, with the root's position as its cut.
-A repeat resumes the intent whose basis cap is its `as_of`.
+A restore is in place: `MultiDatabase::restore_to(time, keep_undone: bool) -> Result<Restored { cap, at, root, kept: Option<Uuid> }>` and `last_restored() -> Option<Restored>`, which the agent's `Holding::restore_to` calls.
+It fences itself: it runs under the holder's own tenure with the database held throughout, flushes and announces the head (`fork_point`), pins that root for a kept child when `keep_undone` (its id derived from the database, root and time, so a retry pins the same child), and appends `Restored { cap, position, at, root, kept }` (wire tag 35), classified as masking.
+It needs the writer, so the agent seals the tenure after it.
+A restore cannot be undone; the kept fork can be read.
+Folding it applies `FoldMeta::restored`: definitions and custody groups as set by the cap, a `ForkCap` at the record's position so every file admitted before it reads under the cap, and a `Restore` kept for the change feeds (the newest `MAX_RESTORES`).
+The holder refuses a compaction publish planned at or before the record, whose job read the files uncapped.
+The feeds mark the first batch above a restore with it (`ChangedBatch.restored`, `AppliedBatch.restored`, `ChangeGroup.restored`), and refuse `rtdb/feed-restored`, carrying the cap, to a consumer resuming inside what it undid.
+The Flight change encoding does not carry the marker yet.
+The lifecycle's `RestoreAt` and `Restore` requests are the control plane's, over `Holding::restore_to`.
 
 `MultiDatabase::pin_time(name, time, expires)` appends `HistoryPin { name, time, expires }` (wire tag 33), folded into `FoldMeta.pins`, and `release_pin(name)` appends `HistoryPinReleased` (tag 34).
 `expires` is brought within 35 days of `time`, a pin stops holding once the folded head reaches it, and `FoldMetaLimits.pins` (64) bounds the map.
