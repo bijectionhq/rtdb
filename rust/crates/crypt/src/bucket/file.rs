@@ -210,7 +210,7 @@ fn read_key(path: &Path) -> io::Result<DataKey> {
         }
     }
     let mut bytes = Zeroizing::new(Vec::with_capacity(33));
-    file.by_ref().take(33).read_to_end(&mut bytes)?;
+    Read::take(&mut file, 33).read_to_end(&mut bytes)?;
     let material: [u8; 32] = bytes.as_slice().try_into().map_err(|_| {
         io::Error::new(io::ErrorKind::InvalidData, "the domain key file is not 32 bytes")
     })?;
