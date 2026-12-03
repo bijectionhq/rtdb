@@ -241,7 +241,7 @@ fn masked_jobs(
     let tainted: BTreeSet<ObjectName> = tries.files().iter().zip(tries.tainted())
         .filter(|(_, tainted)| *tainted).map(|(meta, _)| meta.object.name).collect();
     let mut jobs = merge_jobs(tries, base, revoked, mask.is_some(), fold)?;
-    jobs.extend(cap_rewrites(tries, base, revoked, &jobs, &tainted, mask.is_some(), fold)?);
+    jobs.extend(cap_rewrites(tries, base, revoked, &jobs, &tainted, fold)?);
     let Some(mask) = mask else { return Ok(jobs) };
     for job in &mut jobs {
         if job.names().any(|name| tainted.contains(&name)) { job.erasure = Some(mask.clone()); }
@@ -272,14 +272,14 @@ pub const FORK_CAP_REWRITES_PER_PLAN: usize = 16;
 /// too.
 fn cap_rewrites(
     tries: &TableTries, base: Pos, revoked: &BTreeSet<[u8; 16]>, jobs: &[CompactionJob], tainted: &BTreeSet<ObjectName>,
-    masked: bool, fold: Option<&FoldMeta>,
+    fold: Option<&FoldMeta>,
 ) -> Result<Vec<CompactionJob>> {
     let Some(fold) = fold.filter(|fold| !fold.fork_caps().is_empty()) else { return Ok(Vec::new()) };
     let taken: BTreeSet<ObjectName> = jobs.iter().flat_map(CompactionJob::names).collect();
     tries.files().iter().zip(tries.descriptors()).zip(tries.admitted())
         .filter(|((meta, _), admitted)| {
             meta.level >= 1 && !taken.contains(&meta.object.name) && fold.inherited_cap(**admitted).is_some()
-                && !(masked && tainted.contains(&meta.object.name))
+                && !tainted.contains(&meta.object.name)
         })
         .take(FORK_CAP_REWRITES_PER_PLAN)
         .map(|((meta, descriptor), admitted)| {

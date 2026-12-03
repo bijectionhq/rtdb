@@ -182,6 +182,17 @@ async fn a_forks_inherited_files_above_level_zero_are_rewritten_alone_under_its_
 }
 
 #[tokio::test]
+async fn a_tainted_fork_input_requires_the_masked_route() {
+    let capped = catalog(vec![file(1, 2, &[1])]).with_fold_meta(&capped_fold(2)).unwrap();
+    assert_eq!(available_jobs(&capped).await.unwrap().len(), 1);
+
+    let table = TableRef::new("public", "foo");
+    let (taints, _notice) = Taint::erased(Pos(3), vec![(table, rtdb_types::EntityId::Integer(0))]);
+    let tainted = capped.step(Pos(3), &taints[0]).unwrap();
+    assert!(available_jobs(&tainted).await.unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn a_forks_own_files_are_never_capped() {
     // Admitted at positions 2 and 3: only the first is at or below the fork's position 2.
     let capped = catalog(vec![file(1, 2, &[1]), file(2, 2, &[2])]).with_fold_meta(&capped_fold(2)).unwrap();
