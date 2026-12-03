@@ -96,6 +96,9 @@ The separate custodian identity is deleted.
 **Reads.** `read_page(minimum_head)` becomes `Stream::read_through(from, through)`. It is a loop over plain `read` that returns only a page reaching `through`. A position is exact on its own because committed positions are immutable.
 
 **Signed history.** `rtdb-journal-logkeeper::history` provides `JournalTrustAnchor`, `JournalId`, `AuthenticatedCut`, `HistoryInclusion`, `HistoryArchive` and `VerifiedLeaf`. Every `verify` takes the anchor. RTDB never sees keys, ensembles or signatures.
+`AuthenticatedCut::verified_genesis_digest` verifies the cut against that anchor and returns the first genesis digest.
+The hosted Flight adapter contract uses this 32-byte digest as the cut incarnation.
+A stream keeps its original genesis through keeper repair and writer turnover. [Signed cut accessor](../../rust/crates/journal-logkeeper/src/history.rs)
 
 **One journal, one engine.** The hosted cell (`rtdb-multi`) stops hosting the default engine over its own log providers. It hosts the same `MultiDatabase`/`MultiServing` engine as server Multi:
 - Each tenant deployment is one stream on the cell's keepers.
