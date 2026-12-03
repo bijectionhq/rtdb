@@ -9,42 +9,20 @@ publish.workspace = true
 [dependencies]
 bytes.workspace = true
 journal-contract.workspace = true
-serde.workspace = true
-serde_json = { workspace = true, optional = true }
 journal-history.workspace = true
-kernel-contract = { package = "journal-contract", git = "https://github.com/bijectionhq/logkeeper.git", rev = "c0810e085c4ee23aeb9e11b619e1084a5a267824" }
-kernel-history = { package = "journal-history", git = "https://github.com/bijectionhq/logkeeper.git", rev = "c0810e085c4ee23aeb9e11b619e1084a5a267824" }
-kernel-logkeeper = { package = "logkeeper", git = "https://github.com/bijectionhq/logkeeper.git", rev = "c0810e085c4ee23aeb9e11b619e1084a5a267824", features = ["stream"] }
+rtdb-identity = { path = "../identity" }
 rtdb-tenure = { path = "../tenure" }
 sha2.workspace = true
-signed-logkeeper = { package = "logkeeper", git = "https://github.com/bijectionhq/logkeeper.git", rev = "6029404645cab9dcc987e2e5c5989b21878d7ff6", features = ["stream"] }
-uuid.workspace = true
+signed-logkeeper = { package = "logkeeper", git = "https://github.com/bijectionhq/logkeeper.git", branch = "main", features = ["stream"] }
 
 [features]
-# Test constructors that wrap a testing cluster's writers.
+# Logkeeper's in-process cluster harness for RTDB tests.
 testing = ["signed-logkeeper/testing"]
-dst = ["testing", "kernel-logkeeper/testing"]
-system-trace = [
-    "testing",
-    "journal-contract/serde",
-    "kernel-contract/conformance",
-    "kernel-contract/serde",
-    "kernel-logkeeper/testing",
-    "dep:serde_json",
-]
+dst = ["testing"]
 
 [dev-dependencies]
-journal-contract = { workspace = true, features = ["conformance"] }
-rtdb-fold = { path = "../fold" }
-rtdb-reclaim = { path = "../reclaim" }
-rtdb-types.workspace = true
-signed-logkeeper = { package = "logkeeper", git = "https://github.com/bijectionhq/logkeeper.git", rev = "6029404645cab9dcc987e2e5c5989b21878d7ff6", features = ["testing"] }
-serde_json.workspace = true
+signed-logkeeper = { package = "logkeeper", git = "https://github.com/bijectionhq/logkeeper.git", branch = "main", features = ["testing"] }
 tokio = { workspace = true, features = ["test-util"] }
-
-[[example]]
-name = "recovery-keeper-fixture"
-required-features = ["testing"]
 
 [lints]
 workspace = true

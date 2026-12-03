@@ -1,327 +1,406 @@
+//! RTDB's adapter over Logkeeper's virtual logs (`CONTRACT.md` revision 2,
+//! SPEC §2 P1).
+//!
+//! A [`Keepers`] handle belongs to one node: it opens mutually authenticated
+//! connections with the node's certificate, so keepers authorize every call
+//! by the node's `{cell, pool, role}` and by the key that sealed a tenure.
+//! There is no per-database credential, no root stream and no writer grant.
+//! Authority over a log is its tenure: one claim kind, admitted by keepers
+//! after a release or after the genesis `q_W` of quiet; a release ends the
+//! tenure; `end` ends the log.
+//!
+//! [`LogHandle`] binds a handle to one log. It also implements the tenure
+//! port (`rtdb_tenure::FencedLog`, `TerminalLog`) for the writer session.
+
 use std::{io, sync::Arc, time::Duration};
 
 use bytes::Bytes;
-pub use journal_contract::reference;
+use signed_logkeeper::stream::{transport, writer};
+
 pub use journal_contract::{
-    BoxFuture, Epoch, Genesis, Identity, Journal, JournalError, Lsn, Page, Result, StreamId, StreamKey,
+    BoxFuture, CellId, Durability, Epoch, Genesis, GenesisSpec, Journal, JournalError, JournalId,
+    KeyDigest, Lsn, MAX_APPEND_RECORDS, Mode, NodeId, Page, Placement, PoolId, Reader, Result,
+    Scope, ShareKey, StreamConfig, StreamId, Tenure, View,
 };
-use signed_logkeeper::stream::{
-    transport::{self, TcpTransport},
-    wire::KeeperId,
-    writer::{GrantCut, ObservedHead, Writer},
-};
+pub use rtdb_tenure::{Classification, HeadView};
 
-pub use journal_history::{GrantChange, ReleasedGrant, WriterGrant};
-pub use signed_logkeeper::stream::{transport::Credentials, wire::ReplayBookmark, writer::GrantOutcome};
-
-/// Upper bound on a keeper's record payload on the installed transport.
-pub const RECORD_FRAME_BYTES: u64 = signed_logkeeper::stream::codec::MAX_FRAME_BYTES as u64;
-
-pub mod history;
-pub mod next;
-#[cfg(feature = "system-trace")]
-pub mod system_trace;
+mod port;
+pub mod proof;
 pub mod text;
-pub use history::{
-    AuthenticatedCut, ClockBound, HistoryArchive, HistoryFrontier, HistoryInclusion, HistorySuffix, InvalidProof, JournalBinding, JournalId,
-    JournalTrustAnchor, KeeperRef, QuorumClock, Survivor, Timing, VerifiedLeaf,
-};
 
-pub fn validate_named_url(url: &str) -> io::Result<()> {
-    transport::journal_url_entries(url).map(|_| ())
-}
+#[cfg(any(test, feature = "testing"))]
+pub mod testing;
 
-/// The writer-driven journal: the seven-verb contract over a `Writer`, with
-/// signed history (`history`) and timed originals.
-#[derive(Clone)]
-pub struct StreamJournal {
-    writer: Writer,
-    anchor: JournalTrustAnchor,
-    stream_quota_bytes: u64,
-}
+/// The one claim's kind. RTDB nodes claim `Writer`; `Custody` belongs to
+/// Logkeeper's steward and is listed so a head can report it.
+pub use journal_contract::Tenure as ClaimKind;
 
+/// The cell's constants every genesis of the cell must satisfy.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RetainedPrefix {
+pub struct CellLimits {
+    /// `Q_cell`: the floor of every genesis `q_W` (a deploy gate keeps
+    /// `Q_cell ≥ Λ/(1−ρ)`). Keepers refuse a genesis below it.
+    pub q_cell_ms: u64,
+    /// Must satisfy `K·U + overhead ≤ quota_bytes` (SPEC §11.1).
+    pub quota_bytes: u64,
+    pub max_record_bytes: u32,
+    pub max_batch_bytes: u32,
+}
+
+/// What RTDB chooses for a new incarnation's log. Keepers fill in the
+/// ensemble, the roster position and `base = 0`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LogSpec {
+    /// Unique per incarnation: see [`nonce`].
+    pub nonce: u128,
+    /// Who may claim Writer tenures and append: the incarnation's pool.
+    pub writer_scope: Scope,
+    /// Who may read besides `writer_scope`.
+    pub reader_scope: Scope,
+    /// `q_W`. `None` takes `Q_cell`; a value below `Q_cell` is refused.
+    pub quiet_ms: Option<u64>,
+    /// `{share, read_fanout}`, changed later by a holder-committed `Config` record.
+    pub config: StreamConfig,
+    pub durability: Durability,
+}
+
+/// The genesis nonce of an incarnation: the first 16 bytes of its id.
+/// Incarnation ids are never reused, so neither is a log id.
+pub fn nonce(incarnation: &[u8; 32]) -> u128 {
+    let mut bytes = [0; 16];
+    bytes.copy_from_slice(&incarnation[..16]);
+    u128::from_be_bytes(bytes)
+}
+
+/// Converts an identity-lane scope into the contract's scope.
+pub fn scope(scope: &rtdb_identity::Scope) -> io::Result<Scope> {
+    let invalid = || io::Error::new(io::ErrorKind::InvalidInput, "invalid cell or pool name");
+    Ok(Scope {
+        cell: CellId::new(scope.cell.to_string()).ok_or_else(invalid)?,
+        pool: PoolId::new(scope.pool.to_string()).ok_or_else(invalid)?,
+    })
+}
+
+/// One node's handle on the keepers of one journal. Clones share the
+/// connections and the per-log sessions.
+#[derive(Clone)]
+pub struct Keepers {
+    journal: Arc<dyn Journal>,
+    keepers: Option<Arc<writer::Keepers>>,
+    home: JournalId,
+    node: NodeId,
+    scope: Scope,
+    limits: CellLimits,
+}
+
+impl Keepers {
+    /// Opens the node's handle: mutually authenticated TLS with the node's
+    /// certificate, discovery and anchors from the deployment environment.
+    pub async fn connect(
+        journal: JournalId,
+        identity: &rtdb_identity::NodeIdentity,
+        limits: CellLimits,
+    ) -> io::Result<Self> {
+        let node = NodeId::new(identity.node().to_string())
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "invalid node id"))?;
+        let scope = scope(identity.scope())?;
+        let tls = transport::NodeIdentity::load(
+            identity.certificate_path(),
+            identity.private_key_path(),
+        )?;
+        let keepers = Arc::new(writer::Keepers::connect(journal, tls).await?);
+        Ok(Self {
+            journal: keepers.clone(),
+            keepers: Some(keepers),
+            home: journal,
+            node,
+            scope,
+            limits,
+        })
+    }
+
+    /// A handle over any contract implementation, acting as `node` in `scope`:
+    /// the reference journals and the testing cluster. It has no signed time.
+    pub fn over(
+        journal: Arc<dyn Journal>,
+        home: JournalId,
+        node: NodeId,
+        scope: Scope,
+        limits: CellLimits,
+    ) -> Self {
+        Self {
+            journal,
+            keepers: None,
+            home,
+            node,
+            scope,
+            limits,
+        }
+    }
+
+    /// The journal new logs are created on.
+    pub fn journal(&self) -> JournalId {
+        self.home
+    }
+
+    /// This node's id, as its certificate names it.
+    pub fn node(&self) -> &NodeId {
+        &self.node
+    }
+
+    /// This node's `{cell, pool}`.
+    pub fn scope(&self) -> &Scope {
+        &self.scope
+    }
+
+    pub fn limits(&self) -> CellLimits {
+        self.limits
+    }
+
+    /// The genesis of a new log. Its id is known before any I/O; write the
+    /// name intent before `create` (SPEC §5.7).
+    pub fn genesis(&self, spec: LogSpec) -> io::Result<Genesis> {
+        let quiet_ms = spec.quiet_ms.unwrap_or(self.limits.q_cell_ms);
+        if quiet_ms < self.limits.q_cell_ms {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "q_W is below the cell floor Q_cell",
+            ));
+        }
+        Ok(Genesis::new(
+            self.home,
+            GenesisSpec {
+                nonce: spec.nonce,
+                writer_scope: spec.writer_scope,
+                reader_scope: spec.reader_scope,
+                quota_bytes: self.limits.quota_bytes,
+                quiet_ms,
+                config: spec.config,
+                max_record_bytes: self.limits.max_record_bytes,
+                max_batch_bytes: self.limits.max_batch_bytes,
+                durability: spec.durability,
+            },
+        ))
+    }
+
+    /// Creates the log named by `genesis`. Idempotent until the log ends.
+    pub async fn create(&self, genesis: Genesis) -> Result<LogHandle> {
+        let stream = self.journal.create(genesis).await?;
+        Ok(self.log(stream))
+    }
+
+    /// Binds this handle to one log.
+    pub fn log(&self, stream: StreamId) -> LogHandle {
+        LogHandle {
+            keepers: self.clone(),
+            stream,
+        }
+    }
+
+    /// Signed time (L1-T): `f + 1` members of a verified anchor-set ensemble
+    /// sign the fresh challenge.
+    pub async fn stamp(&self, challenge: [u8; 32]) -> Result<proof::VerifiedStamps> {
+        match &self.keepers {
+            Some(keepers) => keepers.stamp(challenge).await,
+            None => Err(JournalError::Unavailable),
+        }
+    }
+
+    /// The contract implementation under this handle.
+    pub fn contract(&self) -> &Arc<dyn Journal> {
+        &self.journal
+    }
+}
+
+/// A linearizable head (`head_lin`, SPEC §6.6). It reflects `End`, so a
+/// reader never serves an ended incarnation as current. `holder_node`,
+/// `released`, `released_to` and `writer_scope` are hints for redirects and
+/// decide nothing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HeadLin {
     pub head: Lsn,
     pub floor: Lsn,
-    pub checkpoint: Option<Lsn>,
-    pub replay: Option<ReplayBookmark>,
+    pub epoch: Option<Epoch>,
+    pub kind: Option<ClaimKind>,
+    /// This handle's own session holds the current Writer tenure.
+    pub mine: bool,
+    pub ended: bool,
+    pub holder_node: Option<NodeId>,
+    pub released: bool,
+    pub released_to: Option<NodeId>,
+    pub writer_scope: Scope,
+    /// The highest position confirmed on object storage. Monotone.
+    pub archived: Lsn,
     pub retained_bytes: Option<u64>,
 }
 
-impl From<ObservedHead> for RetainedPrefix {
-    fn from(view: ObservedHead) -> Self {
-        Self { head: view.through, floor: view.first_retained, checkpoint: view.bookmark, replay: view.replay, retained_bytes: view.retained_bytes }
+impl From<View> for HeadLin {
+    fn from(view: View) -> Self {
+        Self {
+            head: view.head,
+            floor: view.floor,
+            epoch: view.epoch,
+            kind: view.tenure,
+            mine: view.mine,
+            ended: view.ended,
+            holder_node: view.holder_node,
+            released: view.released,
+            released_to: view.released_to,
+            writer_scope: view.writer_scope,
+            archived: view.archived,
+            retained_bytes: view.retained_bytes,
+        }
     }
 }
 
-/// The authenticated historical cut and an observed retention view.
-/// The highest promise is an election hint and grants no serving authority.
-#[derive(Clone, Debug)]
-pub struct HistoricalPublishedCut {
-    pub proof: AuthenticatedCut,
-    pub prefix: RetainedPrefix,
-    pub highest_observed_promise: Option<Epoch>,
-}
+impl HeadLin {
+    /// This session holds the Writer tenure at `epoch` of a live log.
+    pub fn holds(&self, epoch: Epoch) -> bool {
+        !self.ended
+            && self.mine
+            && self.epoch == Some(epoch)
+            && self.kind == Some(ClaimKind::Writer)
+    }
 
-pub struct OrderedWriterCut(GrantCut);
-
-impl OrderedWriterCut {
-    pub fn historical(&self) -> HistoricalPublishedCut {
-        HistoricalPublishedCut {
-            proof: AuthenticatedCut(self.0.proof().clone()),
-            prefix: self.0.prefix().into(),
-            highest_observed_promise: None,
+    /// The tenure port's view of this head, relative to `epoch`.
+    pub fn view(&self, epoch: Epoch) -> HeadView<NodeId> {
+        HeadView {
+            head: rtdb_tenure::port::Head {
+                head: rtdb_tenure::port::Pos(self.head.0),
+                epoch: rtdb_tenure::port::Epoch(self.epoch.map_or(0, |epoch| epoch.0)),
+                tenure: self.kind.map(port::tenure_kind),
+                mine: self.holds(epoch),
+                ended: self.ended,
+            },
+            holder_node: self.holder_node.clone(),
+            released: self.released,
+            released_to: self.released_to.clone(),
         }
     }
 
-    pub fn grant(&self) -> WriterGrant { self.0.grant() }
-}
-
-impl StreamJournal {
-    /// Installs named routes and verifies each keeper's identity when it connects.
-    /// Call within a Tokio runtime for background proximity probes.
-    pub fn connect(binding: &JournalBinding, deadline: Duration) -> io::Result<Self> {
-        if binding.root_genesis.stream_id() != binding.root {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "the journal binding's root stream is not the ID of its root genesis",
-            ));
-        }
-        let credentials = Credentials::from_directory(&binding.tls_dir);
-        let (transport, keepers) = TcpTransport::open(&binding.url, &credentials, deadline)?;
-        Self::from_transport(transport, keepers, binding.anchor.clone()).map(|journal| journal.with_quota(binding))
-    }
-
-    fn with_quota(mut self, binding: &JournalBinding) -> Self {
-        if let Some(quota) = binding.stream_quota_bytes {
-            self.stream_quota_bytes = quota.get();
-        }
-        self
-    }
-
-    /// Opens a writer before the deployment has a root stream, which is only
-    /// `rtdb multi-journal init`'s case: it mints the root genesis with this
-    /// writer. Everything else connects through its binding.
-    pub async fn open(
-        url: &str,
-        credentials: &Credentials,
-        anchor: JournalTrustAnchor,
-        deadline: Duration,
-    ) -> io::Result<Self> {
-        let entries = transport::discover(url, credentials, deadline).await?;
-        let keepers = entries
-            .iter()
-            .map(|(keeper, _)| *keeper)
-            .collect::<Vec<_>>();
-        let transport = TcpTransport::new(credentials, entries, deadline)?;
-        Self::from_transport(transport, keepers, anchor)
-    }
-
-    fn from_transport(
-        transport: TcpTransport,
-        keepers: Vec<KeeperId>,
-        anchor: JournalTrustAnchor,
-    ) -> io::Result<Self> {
-        let writer = Writer::new(Arc::new(transport), keepers, anchor.0.clone())
-            .map_err(io::Error::other)?
-            // The writer clamps this to what the keepers' wire carries.
-            .with_timed_original(usize::MAX);
-        Ok(Self { writer, anchor, stream_quota_bytes: signed_logkeeper::stream::keeper::Limits::default().stream_quota_bytes })
-    }
-
-    /// A journal on a testing cluster, acting as `principal`.
-    #[cfg(any(test, feature = "testing"))]
-    pub fn for_cluster(
-        cluster: &testing::Cluster,
-        principal: &str,
-    ) -> io::Result<Self> {
-        Ok(Self {
-            writer: cluster.journal(principal)?,
-            anchor: JournalTrustAnchor(cluster.anchor().clone()),
-            stream_quota_bytes: signed_logkeeper::stream::keeper::Limits::default().stream_quota_bytes,
-        })
-    }
-
-    /// Create a new journal proposer for a distinct application residence.
-    pub fn new_proposer(&self) -> Result<Self> {
-        Ok(Self { writer: self.writer.new_proposer()?, ..self.clone() })
-    }
-
-    pub fn grant_actor(&self) -> [u8; 32] { self.writer.grant_actor() }
-
-    pub async fn stabilize_writer_grant(&self, stream: StreamId) -> Result<OrderedWriterCut> {
-        self.writer.stabilize(stream).await.map(OrderedWriterCut)
-    }
-
-    pub async fn ordered_writer_cut(&self, stream: StreamId) -> Result<OrderedWriterCut> {
-        self.writer.grant_cut(stream).await.map(OrderedWriterCut)
-    }
-
-    pub async fn change_writer_grant(&self, cut: &OrderedWriterCut, operation: u128, change: GrantChange) -> Result<GrantOutcome> {
-        self.writer.change_grant(&cut.0, operation, change).await
-    }
-
-    pub async fn verified_writer_grant(&self, stream: StreamId) -> Result<Option<WriterGrant>> {
-        self.writer.verified_grant(stream).await
-    }
-
-    pub fn stream_quota_bytes(&self) -> u64 { self.stream_quota_bytes }
-
-    /// The anchor every proof this journal returns was verified against.
-    pub fn anchor(&self) -> &JournalTrustAnchor {
-        &self.anchor
-    }
-
-    pub async fn verified_failure_domains(&self, stream: StreamId) -> Result<[String; 3]> {
-        self.writer.verified_failure_domains(stream).await
-    }
-
-    /// A fresh genesis for a new stream, on the newest verified roster. Its
-    /// stream ID is known before any I/O. Record it before `create`.
-    pub async fn genesis(&self) -> Result<Genesis> {
-        self.writer.genesis().await
-    }
-
-    pub async fn namespace_genesis(&self) -> Result<Genesis> {
-        self.writer.namespace_genesis().await
-    }
-
-    pub fn is_opening_namespace(genesis: &Genesis) -> bool {
-        journal_history::StreamGenesis::is_namespace(genesis)
-    }
-
-    pub fn open_keyed(&self, key: StreamKey) -> BoxFuture<'_, Result<StreamId>> {
-        Box::pin(self.writer.open_keyed(key))
-    }
-
-    #[cfg(any(test, feature = "testing"))]
-    pub fn fixture_namespace(cluster: &testing::Cluster, nonce: u128) -> Genesis {
-        let anchor = cluster.anchor();
-        journal_history::namespace_genesis(
-            anchor.journal(), &Identity::from_static("urn:logkeeper:client:namespace-fixture"),
-            nonce, journal_history::LinkIndex(0), &anchor.ensemble(),
-        )
-    }
-
-    pub async fn release_finished_writer(&self, stream: StreamId, epoch: Epoch, through: Lsn) -> bool {
-        self.writer.release_finished_writer(stream, epoch, through).await
-    }
-
-    /// Establishes a fresh head under this writer's own sealed epoch.
-    pub async fn confirm_writer_head(&self, stream: StreamId, epoch: Epoch) -> Result<Lsn> {
-        self.writer.confirm_writer_head(stream, epoch).await
-    }
-
-    /// The published head, retained floor and checkpoint from one quorum view.
-    pub async fn retained_prefix(&self, stream: StreamId) -> Result<RetainedPrefix> {
-        self.writer.observed_head(stream).await.map(Into::into)
-    }
-
-    /// Reads a published recovery cut and its retention metadata in one quorum view.
-    pub async fn published_prefix(&self, stream: StreamId) -> Result<RetainedPrefix> {
-        self.writer.published_prefix(stream).await.map(Into::into)
-    }
-
-    /// Recovers a quorum-confirmed prefix without changing the writer epoch.
-    pub async fn recover_published_prefix(&self, stream: StreamId) -> Result<RetainedPrefix> {
-        self.writer.recover_published_prefix(stream).await.map(Into::into)
-    }
-
-    /// Inspect an exact published cut even if current keeper promises disagree.
-    pub async fn historical_published_cut(&self, stream: StreamId) -> Result<HistoricalPublishedCut> {
-        let cut = self.writer.historical_published_cut(stream).await?;
-        Ok(HistoricalPublishedCut {
-            proof: AuthenticatedCut(cut.proof),
-            prefix: cut.prefix.into(),
-            highest_observed_promise: cut.highest_observed_promise,
-        })
-    }
-
-    /// Verify a retained record against the supplied historical cut.
-    pub async fn read_historical_record(&self, cut: &AuthenticatedCut, at: Lsn) -> Result<(Bytes, VerifiedLeaf)> {
-        let (bytes, leaf) = self.writer.read_historical_record(&cut.0, at).await?;
-        Ok((bytes, VerifiedLeaf::from(&leaf)))
-    }
-
-    pub async fn mark_replay(
-        &self, stream: StreamId, epoch: Epoch, through: Lsn, announced: Lsn,
-    ) -> Result<()> {
-        self.writer.mark_replay(stream, epoch, through, announced).await
-    }
-
-    pub async fn trim_with_checkpoint(
-        &self, stream: StreamId, epoch: Epoch, through: Lsn, announced: Lsn,
-    ) -> Result<()> {
-        self.writer.trim_with_bookmark(stream, epoch, through, announced).await
-    }
-}
-
-impl Journal for StreamJournal {
-    fn create(&self, genesis: Genesis) -> BoxFuture<'_, Result<StreamId>> {
-        self.writer.create(genesis)
-    }
-
-    fn seal(&self, stream: StreamId, epoch: Epoch) -> BoxFuture<'_, Result<Lsn>> {
-        self.writer.seal(stream, epoch)
-    }
-
-    fn append(
+    /// Activation classification (SPEC §5.1 A6) for the candidate `me`.
+    pub fn classify(
         &self,
-        stream: StreamId,
         epoch: Epoch,
-        at: Lsn,
-        records: Vec<Bytes>,
-    ) -> BoxFuture<'_, Result<Lsn>> {
-        self.writer.append(stream, epoch, at, records)
-    }
-
-    fn read(
-        &self,
-        stream: StreamId,
-        from: Lsn,
-        max: usize,
-        wait: Duration,
-    ) -> BoxFuture<'_, Result<Page>> {
-        self.writer.read(stream, from, max, wait)
-    }
-
-    fn head(&self, stream: StreamId) -> BoxFuture<'_, Result<Lsn>> {
-        self.writer.head(stream)
-    }
-
-    fn trim(&self, stream: StreamId, epoch: Epoch, through: Lsn) -> BoxFuture<'_, Result<()>> {
-        self.writer.trim(stream, epoch, through)
-    }
-
-    fn delete(&self, stream: StreamId) -> BoxFuture<'_, Result<()>> {
-        self.writer.delete(stream)
+        me: &NodeId,
+        reachable: impl FnOnce(&NodeId) -> bool,
+    ) -> Classification<NodeId> {
+        rtdb_tenure::plan(&self.view(epoch), me, reachable)
     }
 }
 
-/// More of Logkeeper's public harness for RTDB tests, beside
-/// `StreamJournal::for_cluster`.
-#[cfg(any(test, feature = "testing"))]
-pub mod testing {
-    #[cfg(feature = "dst")]
-    pub use signed_logkeeper::stream::{testing::dst, wire::KeeperId};
-    pub use journal_contract::StreamId;
-    pub use signed_logkeeper::stream::{
-        testing::{Call, Cluster, Fault, FaultJournal, Options},
-        transport::Config,
-    };
+/// One node's handle on one log. Every position is virtual: segment
+/// boundaries, keeper loss and custody extends stay inside Logkeeper.
+#[derive(Clone)]
+pub struct LogHandle {
+    keepers: Keepers,
+    stream: StreamId,
+}
 
-    use super::JournalTrustAnchor;
-
-    /// An anchor of another, independent journal.
-    pub fn foreign_anchor(cluster: &Cluster) -> JournalTrustAnchor {
-        JournalTrustAnchor(cluster.foreign_anchor())
+impl LogHandle {
+    pub fn stream(&self) -> StreamId {
+        self.stream
     }
 
-    pub fn genesis(cluster: &Cluster, nonce: u128) -> crate::Genesis {
-        cluster.genesis(nonce)
+    pub fn keepers(&self) -> &Keepers {
+        &self.keepers
+    }
+
+    fn journal(&self) -> &dyn Journal {
+        self.keepers.journal.as_ref()
+    }
+
+    /// The one claim. Keepers grant it at once after a release (to this node
+    /// or to nobody), after `q_W` of quiet otherwise, and refuse `Active`.
+    /// Returns the head, including adopted records. A claim may succeed on
+    /// an ended log; use [`LogHandle::claim_serving`] to serve.
+    pub async fn claim(&self, epoch: Epoch, kind: ClaimKind) -> Result<Lsn> {
+        self.journal().claim(self.stream, epoch, kind).await
+    }
+
+    /// Claims a Writer tenure and confirms that this session holds it on a
+    /// live log. `Ended{size}` if the log ended.
+    pub async fn claim_serving(&self, epoch: Epoch) -> Result<(Lsn, HeadLin)> {
+        let adopted = self.claim(epoch, ClaimKind::Writer).await?;
+        let head = self.head_lin().await?;
+        confirm_serving(epoch, adopted, head).map(|head| (adopted, head))
+    }
+
+    /// The tenure's own end, addressed to `to` or to nobody. Irrevocable: close
+    /// the serving view and stop appending before calling it, and never serve
+    /// again under `epoch`, even on an ambiguous outcome.
+    pub async fn release(&self, epoch: Epoch, to: Option<NodeId>) -> Result<()> {
+        self.journal().release(self.stream, epoch, to).await
+    }
+
+    /// Appends a contiguous batch at `at` under the caller's tenure. Under
+    /// `Durability::Archived` it returns once the archive cut covers it.
+    pub async fn append(&self, epoch: Epoch, at: Lsn, records: Vec<Bytes>) -> Result<Lsn> {
+        self.journal().append(self.stream, epoch, at, records).await
+    }
+
+    /// Advances the retained floor through `through`: the older of the two
+    /// newest `Announce` positions (SPEC §5.5).
+    pub async fn trim(&self, epoch: Epoch, through: Lsn) -> Result<()> {
+        self.journal().trim(self.stream, epoch, through).await
+    }
+
+    /// Ends the log at `size`, which must be the head. `dispose` is the final
+    /// deletion grant for the incarnation (SPEC §5.8). To end a log whose
+    /// holder is gone, claim it first.
+    pub async fn end(&self, epoch: Epoch, size: Lsn, dispose: bool) -> Result<()> {
+        self.journal().end(self.stream, epoch, size, dispose).await
+    }
+
+    /// Under this node's Writer tenure, continues the log on `to`: a pool
+    /// move or a cross-cell move (SPEC §5.12). Returns the boundary head.
+    pub async fn extend(&self, epoch: Epoch, to: Placement) -> Result<Lsn> {
+        self.journal().extend(self.stream, epoch, to).await
+    }
+
+    /// `head_lin`.
+    pub async fn head_lin(&self) -> Result<HeadLin> {
+        self.journal()
+            .head(self.stream, Mode::Linearizable)
+            .await
+            .map(HeadLin::from)
+    }
+
+    /// A committed cut covering previous acknowledgements, without
+    /// contacting the holder.
+    pub async fn head_acknowledged(&self) -> Result<HeadLin> {
+        self.journal()
+            .head(self.stream, Mode::Acknowledged)
+            .await
+            .map(HeadLin::from)
+    }
+
+    /// The archive cut: the highest position confirmed on object storage.
+    pub async fn archived(&self) -> Result<Lsn> {
+        self.head_acknowledged().await.map(|head| head.archived)
+    }
+
+    /// Reads a committed slice. Positions below the keeper floor return
+    /// `Trimmed`; the archive is not a read path.
+    pub async fn read(&self, from: Lsn, max: usize, wait: Duration) -> Result<Page> {
+        self.journal().read(self.stream, from, max, wait).await
     }
 }
 
-#[cfg(test)]
-mod tests;
+fn confirm_serving(epoch: Epoch, adopted: Lsn, head: HeadLin) -> Result<HeadLin> {
+    if head.ended {
+        return Err(JournalError::Ended { size: head.head });
+    }
+    if head.head < adopted {
+        return Err(JournalError::Corrupted);
+    }
+    if head.holds(epoch) {
+        return Ok(head);
+    }
+    match (head.epoch, head.kind) {
+        (Some(current), Some(tenure)) if current >= epoch => {
+            Err(JournalError::Fenced { current, tenure })
+        }
+        _ => Err(JournalError::Unavailable),
+    }
+}

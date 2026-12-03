@@ -1,119 +1,64 @@
-use crate::policy_rules::{Decision, choose};
-use crate::port::{Guard, Pos, TenureKind};
+//! Activation classification (SPEC §5.1 A5–A6): a pure function of one
+//! `head_lin` view. It decides where to go, never whether a claim is safe;
+//! the keepers decide that (L1).
 
-pub use crate::policy_rules::{accurate_clock_sample, handoff_observed, member_reachable};
-pub use crate::port::Plan;
+use crate::policy_rules::{Decision, classify};
+use crate::port::{HeadView, TenureKind};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Release<A> {
-    pub at: Pos,
-    pub to: Option<A>,
+/// What an activating candidate does after `head_lin`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Classification<N> {
+    /// The log ended: answer `Gone`.
+    Gone,
+    /// This session already holds the Writer tenure.
+    Serving,
+    /// Released to another node, or held by a node this candidate can reach:
+    /// answer `Redirect{to}`.
+    Redirect { to: N },
+    /// Released to this node or to nobody, or never claimed: the claim is
+    /// granted at once.
+    Wake,
+    /// An unreleased tenure whose holder is unknown or unreachable: the claim
+    /// waits for the keepers' `q_W`, and draws on the reserved failover share.
+    Failover,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Observation<A> {
-    pub preferred: Option<bool>,
-    pub active: bool,
-    pub holding: bool,
-    pub view_tenure: Option<TenureKind>,
-    pub released: Option<Release<A>>,
-    pub retiring: bool,
-    pub me: A,
-}
-
-pub fn plan<A: Eq>(observation: &Observation<A>, quiet_ms: u64) -> Plan<A> {
-    let expected = observation
-        .released
+/// Classify a linearizable head for the candidate `me`. `reachable` says
+/// whether this candidate can reach a node; it is asked only about a Writer
+/// holder other than `me`.
+pub fn plan<N: Eq + Clone>(
+    view: &HeadView<N>,
+    me: &N,
+    reachable: impl FnOnce(&N) -> bool,
+) -> Classification<N> {
+    let head = &view.head;
+    let never_claimed = head.tenure.is_none();
+    let released = view.released || never_claimed;
+    let released_elsewhere = view.released && view.released_to.as_ref().is_some_and(|to| to != me);
+    let writer = head.tenure == Some(TenureKind::Writer);
+    let other_holder = view
+        .holder_node
         .as_ref()
-        .filter(|release| release.to.as_ref().is_none_or(|to| to == &observation.me))
-        .map(|release| release.at.0);
-    match choose(
-        observation.active,
-        observation.holding,
-        observation.preferred == Some(true),
-        observation.preferred == Some(false),
-        observation.retiring,
-        expected,
-        matches!(observation.view_tenure, Some(TenureKind::Custody)),
+        .filter(|holder| writer && !released && !head.mine && *holder != me);
+    let holder_reachable = other_holder.is_some_and(reachable);
+    match classify(
+        head.ended,
+        head.mine && writer,
+        released,
+        released_elsewhere,
+        writer,
+        holder_reachable,
     ) {
-        Decision::Stay => Plan::Stay,
-        Decision::Quiet => Plan::Claim {
-            guard: Guard::Quiet { ms: quiet_ms },
-            expect: None,
+        Decision::Gone => Classification::Gone,
+        Decision::Serving => Classification::Serving,
+        Decision::RedirectReleased => Classification::Redirect {
+            to: view.released_to.clone().expect("released elsewhere names its addressee"),
         },
-        Decision::Direct { expect } => Plan::Claim {
-            guard: Guard::None,
-            expect: expect.map(Pos),
+        Decision::RedirectHolder => Classification::Redirect {
+            to: other_holder.cloned().expect("a reachable holder is named"),
         },
-        Decision::Release { retire } => Plan::Release { to: None, retire },
+        Decision::Wake => Classification::Wake,
+        Decision::Failover => Classification::Failover,
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn addressed_release_preserves_cut_only_for_its_recipient() {
-        let mut observation = Observation {
-            preferred: Some(true),
-            active: true,
-            holding: false,
-            view_tenure: Some(TenureKind::Writer),
-            released: Some(Release {
-                at: Pos(9),
-                to: Some(3),
-            }),
-            retiring: false,
-            me: 3,
-        };
-        assert_eq!(
-            plan(&observation, 3_000),
-            Plan::Claim {
-                guard: Guard::None,
-                expect: Some(Pos(9))
-            }
-        );
-        observation.me = 4;
-        assert_eq!(
-            plan(&observation, 3_000),
-            Plan::Claim {
-                guard: Guard::Quiet { ms: 3_000 },
-                expect: None
-            }
-        );
-        observation.view_tenure = Some(TenureKind::Custody);
-        assert_eq!(
-            plan(&observation, 3_000),
-            Plan::Claim {
-                guard: Guard::None,
-                expect: None
-            }
-        );
-    }
-
-    #[test]
-    fn inactive_and_idle_holders_do_not_schedule_work() {
-        let mut observation = Observation {
-            active: false,
-            preferred: Some(true),
-            holding: false,
-            view_tenure: None,
-            released: None,
-            retiring: false,
-            me: 1,
-        };
-        assert_eq!(plan(&observation, 3_000), Plan::Stay);
-        observation.active = true;
-        observation.holding = true;
-        assert_eq!(plan(&observation, 3_000), Plan::Stay);
-        observation.preferred = Some(false);
-        assert_eq!(
-            plan(&observation, 3_000),
-            Plan::Release {
-                to: None,
-                retire: false
-            }
-        );
-    }
-}

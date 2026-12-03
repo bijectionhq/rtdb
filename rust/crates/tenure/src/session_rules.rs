@@ -154,18 +154,6 @@ pub(crate) fn can_retake(
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (!retired && (if released { epoch > highest } else { epoch >= highest })),
-))]
-pub(crate) fn accepts_committed(retired: bool, released: bool, highest: u64, epoch: u64) -> bool {
-    !retired
-        && (if released {
-            epoch > highest
-        } else {
-            epoch >= highest
-        })
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (last > 0 && last <= applied && committed),
 ))]
 pub(crate) fn ack_if_applied(last: u64, applied: u64, committed: bool) -> bool {

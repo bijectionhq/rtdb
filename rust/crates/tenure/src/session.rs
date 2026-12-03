@@ -5,9 +5,7 @@ use crate::session_rules::{
     may_append, may_serve, retry,
 };
 
-use crate::port::{
-    AppendError, ClaimRefusal, Epoch, Guard, Head, Plan, Pos, Promise, TenureKind, Time,
-};
+use crate::port::{AppendError, ClaimRefusal, Epoch, Head, Plan, Pos, Promise, TenureKind, Time};
 
 pub use rtdb_types::kernel::Digest;
 
@@ -47,8 +45,12 @@ impl Group {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Withdrawal {
     WriterChanged,
+    /// A custody retake found a head other than the fenced group's basis.
     HandoffFenced,
+    /// The keepers refused this node's certificate: the log moved scope.
+    Unauthorized,
     Unknown,
+    /// A release was sent. The epoch never serves again, whatever its outcome.
     Released,
     Regressed,
     EpochExhausted,
@@ -60,7 +62,8 @@ pub enum Phase {
     Follower,
     Claiming {
         epoch: Epoch,
-        expect: Option<Pos>,
+        /// A custody retake of an in-flight group: the claim must adopt exactly its basis.
+        retake: Option<Pos>,
         requested_floor: Pos,
     },
     Install {
@@ -92,10 +95,6 @@ pub enum Retry {
 
 pub fn next_epoch(seen: Epoch) -> Option<Epoch> {
     crate::session_rules::next_epoch(seen.0).map(Epoch)
-}
-
-pub fn handoff_ok(expect: Option<Pos>, cover: Pos) -> bool {
-    crate::session_rules::handoff_ok(expect.map(|pos| pos.0), cover.0)
 }
 
 pub fn after_unavailable(
@@ -176,18 +175,9 @@ pub enum Event<A> {
         /// The last position whose bytes match the original submission.
         matched_through: Option<Pos>,
     },
-    ReleaseCommitted {
-        epoch: Epoch,
-        at: Pos,
-    },
     Ended {
         epoch: Epoch,
         at: Pos,
-    },
-    ReleaseFailed {
-        epoch: Epoch,
-        at: Pos,
-        error: AppendError,
     },
     Regressed,
 }
@@ -196,7 +186,6 @@ pub enum Event<A> {
 pub enum Effect<A> {
     Claim {
         epoch: Epoch,
-        guard: Guard,
     },
     LedgerInstall {
         epoch: Epoch,
@@ -232,11 +221,10 @@ pub enum Effect<A> {
     ReportUnknown {
         group: Group,
     },
+    /// Sent only after `Demote`: the view is closed and appends stopped.
     Release {
         epoch: Epoch,
-        at: Pos,
         to: Option<A>,
-        retire: bool,
     },
     End {
         epoch: Epoch,
@@ -267,9 +255,9 @@ struct InFlight {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Release<A> {
-    Draining { to: Option<A>, retire: bool },
-    Appending { at: Pos, retire: bool },
+struct Release<A> {
+    to: Option<A>,
+    retire: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -313,16 +301,16 @@ impl<A> Session<A> {
         }
     }
 
-    fn claim(&mut self, expect: Option<Pos>, guard: Guard, actions: &mut Vec<Effect<A>>) {
+    fn claim(&mut self, retake: Option<Pos>, actions: &mut Vec<Effect<A>>) {
         match next_epoch(self.seen) {
             Some(epoch) => {
                 self.seen = epoch;
                 self.phase = Phase::Claiming {
                     epoch,
-                    expect,
+                    retake,
                     requested_floor: self.applied,
                 };
-                actions.push(Effect::Claim { epoch, guard });
+                actions.push(Effect::Claim { epoch });
             }
             None => self.stop(Withdrawal::EpochExhausted, actions),
         }
@@ -406,21 +394,17 @@ impl<A> Session<A> {
             }
         }
         if self.inflight.is_none() {
-            if let Some(Release::Draining { .. }) = &self.release {
-                let Some(at) = self.applied.0.checked_add(1).map(Pos) else {
-                    self.stop(Withdrawal::PositionExhausted, actions);
-                    return;
-                };
-                let Some(Release::Draining { to, retire }) = self.release.take() else {
-                    unreachable!()
-                };
-                self.release = Some(Release::Appending { at, retire });
-                actions.push(Effect::Release {
-                    epoch,
-                    at,
-                    to,
-                    retire,
-                });
+            if let Some(Release { to, retire }) = self.release.take() {
+                // Close the view before the irrevocable step (T9).
+                actions.push(Effect::Demote);
+                if retire {
+                    let at = self.applied;
+                    self.phase = Phase::Ending { epoch, at };
+                    actions.push(Effect::End { epoch, at });
+                } else {
+                    self.phase = Phase::Withdrawn(Withdrawal::Released);
+                    actions.push(Effect::Release { epoch, to });
+                }
             }
         }
     }
@@ -437,13 +421,13 @@ pub fn step<A>(mut session: Session<A>, event: Event<A>) -> (Session<A>, Vec<Eff
         return (session, actions);
     }
     match (session.phase, event) {
-        (Phase::Follower | Phase::Withdrawn(_), Event::Plan(Plan::Claim { guard, expect })) => {
-            session.claim(expect, guard, &mut actions);
+        (Phase::Follower | Phase::Withdrawn(_), Event::Plan(Plan::Claim)) => {
+            session.claim(None, &mut actions);
         }
         (
             Phase::Claiming {
                 epoch,
-                expect,
+                retake,
                 requested_floor,
             },
             Event::Claimed {
@@ -453,7 +437,7 @@ pub fn step<A>(mut session: Session<A>, event: Event<A>) -> (Session<A>, Vec<Eff
         ) if epoch == actual => match admit_claim(
             epoch.0,
             session.seen.0,
-            expect.map(|position| position.0),
+            retake.map(|position| position.0),
             cover.0,
             requested_floor.0,
             session.applied.0,
@@ -485,6 +469,7 @@ pub fn step<A>(mut session: Session<A>, event: Event<A>) -> (Session<A>, Vec<Eff
                 session.unknown(&mut actions);
                 session.phase = Phase::Ended;
             }
+            ClaimRefusal::Unauthorized => session.stop(Withdrawal::Unauthorized, &mut actions),
             ClaimRefusal::Unavailable => session.stop(Withdrawal::Unknown, &mut actions),
         },
         (Phase::Install { epoch, cover }, Event::LedgerInstalled { epoch: installed })
@@ -607,55 +592,8 @@ pub fn step<A>(mut session: Session<A>, event: Event<A>) -> (Session<A>, Vec<Eff
         (Phase::Writable { .. }, Event::Plan(Plan::Release { to, retire }))
             if session.release.is_none() =>
         {
-            session.release = Some(Release::Draining { to, retire });
+            session.release = Some(Release { to, retire });
             session.advance(&mut actions);
-        }
-        (Phase::Writable { epoch, .. }, Event::ReleaseCommitted { epoch: actual, at })
-            if epoch == actual =>
-        {
-            if let Some(Release::Appending {
-                at: expected,
-                retire,
-            }) = session.release
-            {
-                if at == expected {
-                    session.release = None;
-                    session.phase = if retire {
-                        actions.push(Effect::End { epoch, at });
-                        Phase::Ending { epoch, at }
-                    } else {
-                        Phase::Withdrawn(Withdrawal::Released)
-                    };
-                    actions.push(Effect::Demote);
-                }
-            }
-        }
-        (
-            Phase::Writable { epoch, .. },
-            Event::ReleaseFailed {
-                epoch: actual,
-                at,
-                error,
-            },
-        ) if epoch == actual => {
-            if matches!(session.release, Some(Release::Appending { at: expected, .. }) if expected == at)
-            {
-                match error {
-                    AppendError::Fenced(Promise { current, .. }) => {
-                        session.seen = session.seen.max(current);
-                        session.displace(&mut actions);
-                    }
-                    AppendError::Conflict | AppendError::Unavailable => {
-                        session.stop(Withdrawal::Unknown, &mut actions)
-                    }
-                    AppendError::Full => session.release = None,
-                    AppendError::Ended => {
-                        session.release = None;
-                        session.phase = Phase::Ended;
-                        actions.push(Effect::Demote);
-                    }
-                }
-            }
         }
         (
             Phase::Ending { epoch, at },
@@ -707,7 +645,7 @@ impl<A> Session<A> {
                         progress: Progress::Retaking,
                         uncertain: true,
                     });
-                    self.claim(Some(group.basis), Guard::None, actions);
+                    self.claim(Some(group.basis), actions);
                 } else {
                     self.refuse(group, Refusal::WriterChanged, actions);
                     self.displace(actions);
@@ -828,14 +766,7 @@ mod tests {
     use super::*;
 
     fn claim(session: Session<()>) -> Session<()> {
-        step(
-            session,
-            Event::Plan(Plan::Claim {
-                guard: Guard::None,
-                expect: None,
-            }),
-        )
-        .0
+        step(session, Event::Plan(Plan::Claim)).0
     }
 
     fn writable() -> Session<()> {
@@ -1170,10 +1101,7 @@ mod tests {
         );
         assert_eq!(
             effects,
-            [Effect::Claim {
-                epoch: Epoch(4),
-                guard: Guard::None
-            }]
+            [Effect::Claim { epoch: Epoch(4) }]
         );
         let (_, effects) = step(
             claiming.clone(),
@@ -1239,66 +1167,6 @@ mod tests {
         assert_eq!(
             claim(stopped).phase(),
             Phase::Withdrawn(Withdrawal::Regressed)
-        );
-    }
-
-    #[test]
-    fn retirement_drains_group_and_orders_end_after_release_read_back() {
-        let group = Group::new(Pos(0), Pos(1), [1; 32]).unwrap();
-        let writing = step(writable(), Event::Submitted(group)).0;
-        let (draining, effects) = step(
-            writing,
-            Event::Plan(Plan::Release {
-                to: None,
-                retire: true,
-            }),
-        );
-        assert!(effects.is_empty());
-        let draining = step(
-            draining,
-            Event::Applied {
-                through: Pos(1),
-                stamp: Some(Timestamp(3)),
-            },
-        )
-        .0;
-        let (releasing, effects) = step(
-            draining,
-            Event::Committed {
-                epoch: Epoch(1),
-                at: Pos(1),
-                last: Pos(1),
-                digest: group.digest(),
-            },
-        );
-        assert_eq!(
-            effects,
-            [
-                Effect::Ack { group },
-                Effect::Release {
-                    epoch: Epoch(1),
-                    at: Pos(2),
-                    to: None,
-                    retire: true
-                }
-            ]
-        );
-        assert_eq!(
-            step(
-                releasing,
-                Event::ReleaseCommitted {
-                    epoch: Epoch(1),
-                    at: Pos(2)
-                }
-            )
-            .1,
-            [
-                Effect::End {
-                    epoch: Epoch(1),
-                    at: Pos(2)
-                },
-                Effect::Demote
-            ]
         );
     }
 }
