@@ -824,7 +824,8 @@ The bounded-lease path observes installed replica progress before taking a new s
 A system-role membership query takes its lease from the primary database whose snapshot it captures.
 It uses a separate status field that advances when deferred effects have applied.
 An unrecognized record freezes this progress even if the replica keeps receiving records.
-The cut embedded in a snapshot remains the authority for the exact captured catalog, including captures taken before the watch advanced. link:../../verification/tla/RTDBReclaim-catalog-cut.cfg[Capture and publication configuration] · link:../../rust/crates/replication/src/driver.rs[Driver transitions] · link:../../rust/crates/multi/src/catalog_readers.rs[Hosted reader registration]
+The cut embedded in a snapshot remains the authority for the exact captured catalog, including captures taken before the watch advanced.
+A Multi read using a root lease acquires it for the captured head and refuses if that root has already been collected. link:../../verification/tla/RTDBReclaim-catalog-cut.cfg[Capture and publication configuration] · link:../../rust/crates/replication/src/driver.rs[Driver transitions] · link:../../rust/crates/node/src/multi_serving.rs[Multi root lease].
 
 === Publication of retirement certificates
 
