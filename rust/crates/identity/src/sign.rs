@@ -60,6 +60,8 @@ pub trait Signer: Send + Sync {
     /// SHA-256 of the key's SubjectPublicKeyInfo DER.
     fn key_digest(&self) -> [u8; 32];
     fn algorithm(&self) -> SignatureAlgorithm;
+    /// The key's SubjectPublicKeyInfo DER, which `key_digest` hashes: what a verifier checks signatures against.
+    fn spki(&self) -> Vec<u8>;
 }
 
 /// The signer over a process key.
@@ -80,6 +82,10 @@ impl Signer for KeySigner {
 
     fn algorithm(&self) -> SignatureAlgorithm {
         self.algorithm
+    }
+
+    fn spki(&self) -> Vec<u8> {
+        rcgen::PublicKeyData::subject_public_key_info(&*self.pair)
     }
 }
 

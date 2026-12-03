@@ -245,6 +245,9 @@ pub struct HeadLin {
     pub mine: bool,
     pub ended: bool,
     pub holder_node: Option<NodeId>,
+    /// SHA-256 of the SPKI that sealed the current tenure (the ballot identity): what a holder's signed grants verify
+    /// against.
+    pub writer: Option<[u8; 32]>,
     pub released: bool,
     pub released_to: Option<NodeId>,
     pub writer_scope: Scope,
@@ -263,6 +266,7 @@ impl From<View> for HeadLin {
             mine: view.mine,
             ended: view.ended,
             holder_node: view.holder_node,
+            writer: view.writer,
             released: view.released,
             released_to: view.released_to,
             writer_scope: view.writer_scope,

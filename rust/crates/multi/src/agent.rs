@@ -369,7 +369,7 @@ impl Agent {
         database.open_from_root().await?;
         // Readers of this holding register their roots in the domain's ledger, so collection keeps what they read.
         let leases = Arc::new(rtdb_node::DomainRootLeases::new(Arc::new(self.residences.storage().clone()), inc.0));
-        let serving = Arc::new(MultiServing::new(database, Arc::clone(self.node.memory())).with_root_leases(leases));
+        let serving = Arc::new(MultiServing::new(database, Arc::clone(self.node.memory()), self.residences.storage().buffers()).with_root_leases(leases));
         let placement = ApplicationPlacement { installation: inc.0, directory_epoch: epoch.0 };
         let attached = self.node.attach_multi(catalog_name(inc), Arc::clone(&serving), placement, permit).await?;
         self.run_jobs(inc, &serving).await;

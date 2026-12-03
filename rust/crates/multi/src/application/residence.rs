@@ -26,7 +26,7 @@ use crate::worker::JobService;
 pub async fn residences(configuration: &NodeConfiguration, identity: &NodeIdentity, keepers: &Keepers, memory: &Arc<MemoryBudget>) -> Result<Arc<dyn Residences>> {
     let stamps: Arc<dyn StampSource> = Arc::new(rtdb_node::KeeperStamps(keepers.clone()));
     let storage = rtdb_server::multi::domain_storage(configuration, &identity.scope(), stamps, memory).await?;
-    Ok(Arc::new(DomainResidences { storage, keepers: Some(keepers.clone()) }))
+    Ok(Arc::new(DomainResidences { storage, keepers: Some(keepers.clone()), signer: Some(identity.signer()) }))
 }
 
 /// The restore drill's residences (SPEC §5.11 step 6): scratch installs only.
@@ -34,7 +34,7 @@ pub async fn residences(configuration: &NodeConfiguration, identity: &NodeIdenti
 /// read the archive through storage and never reach a keeper.
 pub async fn scratch_residences(configuration: &NodeConfiguration, identity: &NodeIdentity, memory: &Arc<MemoryBudget>) -> Result<Arc<dyn Residences>> {
     let storage = rtdb_server::multi::domain_storage(configuration, &identity.scope(), Arc::new(NoStamps), memory).await?;
-    Ok(Arc::new(DomainResidences { storage, keepers: None }))
+    Ok(Arc::new(DomainResidences { storage, keepers: None, signer: None }))
 }
 
 /// A worker's job service: compaction jobs from the pool's holders, over the
@@ -65,6 +65,8 @@ impl StampSource for NoStamps {
 struct DomainResidences {
     storage: DomainStorage,
     keepers: Option<Keepers>,
+    /// The tenure key that signs a writer's grants; scratch residences never write and hold none.
+    signer: Option<Arc<dyn rtdb_identity::Signer>>,
 }
 
 impl DomainResidences {
@@ -76,7 +78,10 @@ impl DomainResidences {
 #[async_trait::async_trait]
 impl Residences for DomainResidences {
     async fn residence(&self, inc: Inc, log: LogHandle, epoch: Epoch) -> Result<MultiDatabase> {
-        self.storage.residence(inc.0, log, epoch).await
+        let signer = self.signer.clone().ok_or_else(|| {
+            rtdb_types::Anomaly::incorrect("rtdb.multi/no-signer", "A scratch residence cannot open a writer")
+        })?;
+        self.storage.residence(inc.0, log, epoch, signer).await
     }
 
     async fn scratch(&self, inc: Inc) -> Result<MultiDatabase> {
