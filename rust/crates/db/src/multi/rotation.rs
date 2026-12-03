@@ -332,7 +332,7 @@ impl MultiDatabase {
         ErasurePlan::new(
             self.stream.keys.name(old),
             cut.0,
-            self.stream.quiet_micros(),
+            self.stream.cell_limits()?.quiet_micros,
             self.options.drift_micros as u64,
         )
     }

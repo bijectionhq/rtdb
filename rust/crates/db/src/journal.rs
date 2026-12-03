@@ -154,8 +154,8 @@ impl Stream {
         self.log_limits().map(|limits| limits.journal)
     }
 
-    /// The cell's limits a funded write or a timed Store append is decided under. Each must be set: neither runs
-    /// without a record cap, a quota, the writer silence `q` and the application journal.
+    /// The cell's limits a funded write, a timed Store append or a key rotation is decided under. Each must be set:
+    /// none runs without a record cap, a quota, the writer silence `q` and the application journal.
     pub(crate) fn cell_limits(&self) -> Result<CellLimits> {
         match (self.max_record_bytes(), self.quota_bytes(), self.journal(), self.quiet_micros()) {
             (Some(max_record_bytes), Some(quota_bytes), Some(journal), quiet_micros) if quiet_micros > 0 => {
@@ -593,7 +593,7 @@ pub(crate) const CELL_LIMITS_UNSET: &str = "rtdb/cell-limits-unset";
 
 pub(crate) fn cell_limits_unset() -> Anomaly {
     Anomaly::new(AnomalyCategory::Unavailable, CELL_LIMITS_UNSET,
-        "The log names no cell limits (record cap, quota, writer silence and journal); funded writes and timed Store appends wait for them")
+        "The log names no cell limits (record cap, quota, writer silence and journal); funded writes, timed Store appends and key rotations wait for them")
 }
 
 pub(crate) fn journal_regressed(detail: impl std::fmt::Display) -> Anomaly {

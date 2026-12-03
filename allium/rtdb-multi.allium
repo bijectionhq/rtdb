@@ -1011,9 +1011,10 @@ rule CellLimitsComeFromTheNode {
 
 rule UnsetCellLimitsFailClosed {
     -- A log that reports no limits, or a q of zero, has no cell limits.
-    -- A database on such a log refuses every funded write and timed Store append as unavailable with `rtdb/cell-limits-unset`, and advertises neither.
-    -- See: db/src/multi/funded.rs (order_funded), db/src/multi/timed_store.rs (order_timed_store)
-    when: FundedOrTimedStoreWrite(database, write)
+    -- A database on such a log refuses every funded write, timed Store append and key rotation as unavailable with `rtdb/cell-limits-unset`, and advertises neither kind of write.
+    -- The key rotation that finishes an erase is refused the same way.
+    -- See: db/src/multi/funded.rs (order_funded), db/src/multi/timed_store.rs (order_timed_store), db/src/multi/rotation.rs (rotation_plan)
+    when: LimitedWrite(database, write)
 
     requires: database.seat.log.limits is unset
 

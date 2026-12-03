@@ -7,10 +7,15 @@ use rtdb_db::{DomainOptions, DomainStorage, LogCell, MultiDatabase};
 use rtdb_index::catalog::Limits;
 use rtdb_storage::cache::BufferPool;
 use rtdb_store::{MemoryStore, ObjectStore};
+use rtdb_stream_journal::{JournalId, log::LogLimits};
 use rtdb_types::{MemoryBudget, Result, Timestamp};
 use uuid::Uuid;
 
 use crate::{FixedStamps, StampSource};
+
+/// The cell's limits every head register names, without which funded writes, timed Store appends and key rotations
+/// refuse.
+const LIMITS: LogLimits = LogLimits { quiet_ms: 100, quota_bytes: 64 << 20, max_record_bytes: 1 << 20, journal: JournalId(1) };
 
 pub struct TestCell {
     pub memory: Arc<MemoryBudget>,
@@ -50,7 +55,9 @@ impl TestCell {
         let storage = DomainStorage::new(
             StorageDomain::new("test").unwrap(), Arc::clone(&store), Arc::new(LocalKeyService::default()), options,
         ).unwrap().with_stamps(stamps);
-        Self { memory, buffers: storage.buffers(), logs: LogCell::new(storage, store) }
+        let logs = LogCell::new(storage, store);
+        logs.log().set_limits(Some(LIMITS));
+        Self { memory, buffers: storage.buffers(), logs }
     }
 
     pub fn storage(&self) -> &DomainStorage {

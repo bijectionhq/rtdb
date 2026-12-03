@@ -123,6 +123,7 @@ impl Cell {
         let storage = DomainStorage::new(StorageDomain::new("test").unwrap(), store.clone(),
             Arc::new(LocalKeyService::default()), options).unwrap().with_stamps(stamps.clone());
         let logs = crate::LogCell::new(storage.clone(), store.clone());
+        logs.log().set_limits(Some(LIMITS));
         // The keepers witness the cell's time, so timed and funded writes are decided where the test puts the clock.
         logs.log().set_time(time.load(Ordering::SeqCst));
         Self { forced, stamps, logs, store, time, storage }
@@ -3771,7 +3772,7 @@ fn funded(key: u8) -> Transact {
 #[tokio::test]
 async fn a_funded_write_without_the_cells_limits_is_refused_as_unavailable() {
     use rtdb_tx::transact::FundingCommand;
-    let cell = Cell::new();
+    let cell = unlimited();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     assert!(!writer.supports_funded_transact() && !writer.supports_timed_store_append());
@@ -3782,6 +3783,17 @@ async fn a_funded_write_without_the_cells_limits_is_refused_as_unavailable() {
     let refused = writer.transact_funded_serial(&funded(2), None, [3; 32], book, None).await.unwrap_err();
     assert_eq!((refused.category, refused.code.as_str()), (AnomalyCategory::Unavailable, crate::journal::CELL_LIMITS_UNSET));
     assert_eq!(writer.state().head, head, "nothing was appended without caps");
+}
+
+#[tokio::test]
+async fn a_key_rotation_without_the_cells_limits_is_refused_as_unavailable() {
+    let cell = unlimited();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.transact(&put(1, 1, "before")).await.unwrap();
+    let refused = writer.rotate_keys().await.unwrap_err();
+    assert_eq!((refused.category, refused.code.as_str()), (AnomalyCategory::Unavailable, crate::journal::CELL_LIMITS_UNSET));
+    assert_eq!(writer.state().generation, 1, "the old generation still seals new writes");
 }
 
 const OTHER: Uuid = Uuid::from_u128(0x323456789abcdef0123456789abcdef0);
@@ -3840,10 +3852,10 @@ const LIMITS: rtdb_stream_journal::log::LogLimits = rtdb_stream_journal::log::Lo
     quiet_ms: 100, quota_bytes: 64 << 20, max_record_bytes: 1 << 20, journal: rtdb_stream_journal::JournalId(1),
 };
 
-/// A cell whose head register names the cell's limits.
-fn limited() -> Cell {
+/// A cell whose head register names no cell limits.
+fn unlimited() -> Cell {
     let cell = Cell::new();
-    cell.logs.log().set_limits(Some(LIMITS));
+    cell.logs.log().set_limits(None);
     cell
 }
 
@@ -3868,7 +3880,7 @@ async fn booked(cell: &Cell, writer: &mut MultiDatabase) -> rtdb_tx::transact::F
 
 #[tokio::test]
 async fn a_funded_booking_settles_when_witnessed_time_places_it_within_the_cutoff() {
-    let cell = limited();
+    let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     assert!(writer.supports_funded_transact() && writer.supports_funded_appointment());
@@ -3885,7 +3897,7 @@ async fn a_funded_booking_settles_when_witnessed_time_places_it_within_the_cutof
 
 #[tokio::test]
 async fn a_funded_original_durable_too_late_is_refused_and_not_booked() {
-    let cell = limited();
+    let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     let consume = booked(&cell, &mut writer).await;
@@ -3903,7 +3915,7 @@ async fn a_funded_original_durable_too_late_is_refused_and_not_booked() {
 
 #[tokio::test]
 async fn a_funded_original_left_pending_by_a_crash_is_refused_by_the_next_term() {
-    let cell = limited();
+    let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     let consume = booked(&cell, &mut writer).await;
