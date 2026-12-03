@@ -4,7 +4,7 @@ use std::{collections::BTreeSet, net::IpAddr, sync::{Arc, Weak}, time::Duration}
 use async_trait::async_trait;
 use rtdb_crypt::tokens::TokenAuthority;
 use rtdb_storage::cache::BufferPool;
-use rtdb_db::{MultiDatabase, Role, WritePipeline};
+use rtdb_db::{MultiDatabase, ReclaimedKeys, Role, WritePipeline};
 use rtdb_index::{fold_meta::FoldMeta, head::{Cut, HeadState}};
 use rtdb_index::store::{KeyRange, StorePage, StoreRead, StoreWriterClaim, StoreWriterHandoff, sizes::StorageSizes};
 use rtdb_tx::transact::{
@@ -998,14 +998,12 @@ impl ServingDriver for MultiServing {
         }).await
     }
 
-    async fn destroy_custody_group(&self, group: CustodyGroupId, grant: &rtdb_crypt::DestructionGrant,
-                                   cancellation: &CancellationToken) -> Result<()> {
-        cancellation.run_until_cancelled(async {
-            let (head, _) = self.current_head().await?;
-            head.meta.require_local_custody()?;
-            crate::serving::custody::destroy_revoked(&head, &self.storage, &self.tokens.custody_vault(),
-                crate::Clock::now(&crate::SystemClock), group, grant).await
-        }).await.ok_or_else(interrupted)?
+    async fn reclaim_keys(&self, cancellation: &CancellationToken) -> Result<ReclaimedKeys> {
+        self.serve(async {
+            cancellation.run_until_cancelled(async {
+                self.database.lock().await.reclaim_keys().await
+            }).await.ok_or_else(interrupted)?
+        }).await
     }
 
     async fn tx_status(&self, key: &[u8], cancellation: &CancellationToken) -> Result<Receipt> {

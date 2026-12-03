@@ -491,10 +491,11 @@ pub trait ServingDriver: Send + Sync {
         Err(rtdb_types::Anomaly::unsupported("rtdb/custody-release", "The attachment has no original release delivery authority"))
     }
 
-    /// Destroys a revoked custody group's key under the reclamation grant that condemns it.
-    async fn destroy_custody_group(&self, _group: CustodyGroupId, _grant: &rtdb_crypt::DestructionGrant,
-                                   _cancellation: &CancellationToken) -> Result<()> {
-        Err(rtdb_types::Anomaly::unsupported("rtdb/custody-destruction", "The attachment has no custody key authority"))
+    /// Runs one key reclamation pass: destroys revoked custody groups' keys and the retired generation once nothing
+    /// needs them, under grants the holder commits to its key ledgers.
+    #[cfg(feature = "multi")]
+    async fn reclaim_keys(&self, _cancellation: &CancellationToken) -> Result<rtdb_db::ReclaimedKeys> {
+        Err(rtdb_types::Anomaly::unsupported("rtdb/key-reclamation", "The attachment holds no key ledgers"))
     }
 
     async fn query_scoped(&self, _source: QuerySource, _track: bool, _now: Timestamp,

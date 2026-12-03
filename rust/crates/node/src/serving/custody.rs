@@ -1,10 +1,9 @@
-use std::{collections::BTreeSet, sync::Arc};
+use std::collections::BTreeSet;
 
-use rtdb_crypt::{CustodyVault, DestructionGrant};
-use rtdb_index::{fold_meta::FoldMeta, head::HeadState};
-use rtdb_storage::cache::BufferPool;
+use rtdb_crypt::CustodyVault;
+use rtdb_index::fold_meta::FoldMeta;
 use rtdb_tx::transact::{CustodyGroupId, CustodyPayload};
-use rtdb_types::{Anomaly, AnomalyCategory, Result, StructFields, Timestamp, Value};
+use rtdb_types::{Anomaly, Result, StructFields, Value};
 
 pub(crate) use rtdb_tx::transact::prepare_custody as prepare;
 
@@ -29,22 +28,6 @@ pub(crate) async fn check_delivery(meta: &FoldMeta, vault: &CustodyVault, groups
     Ok(())
 }
 
-/// Destroys a revoked group's generation under `grant` once the revocation's batch time has passed and the
-/// group's releases have drained.
-pub(crate) async fn destroy_revoked(
-    head: &HeadState, storage: &Arc<BufferPool>, vault: &CustodyVault, now: Timestamp,
-    group: CustodyGroupId, grant: &DestructionGrant,
-) -> Result<()> {
-    let revoked = head.meta.custody_revocations().find_map(|(revoked, basis)| (revoked == group).then_some(basis))
-        .ok_or_else(|| Anomaly::incorrect("rtdb/custody-not-revoked", "The custody group has not been revoked"))?;
-    let deadline = super::reads::batch_time(head, storage, revoked.position()).await?;
-    if now < deadline || !head.meta.custody_releases_drained(group) {
-        return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/custody-revocation-pending",
-            "The revoked custody group's deadline has not passed or its releases have not drained"));
-    }
-    vault.destroy(group, grant).await.map(drop)
-}
-
 fn payload_error(error: serde_json::Error) -> Anomaly {
     Anomaly::fault("rtdb/custody-payload", error.to_string())
 }
@@ -53,7 +36,7 @@ fn payload_error(error: serde_json::Error) -> Anomaly {
 mod tests {
     use std::sync::Arc;
 
-    use rtdb_crypt::{LocalKeyService, ServiceGeneration};
+    use rtdb_crypt::{DestructionGrant, LocalKeyService, ServiceGeneration};
     use sha2::{Digest, Sha256};
     use rtdb_tx::transact::{Cell, CustodyPlacement, Op, Row, Transact, Window};
     use rtdb_types::{EntityId, TableRef, kernel::Incarnation};
