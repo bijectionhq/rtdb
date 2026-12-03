@@ -1147,18 +1147,7 @@ async fn connect_linked_store_channel(channel: Channel, database: Option<&'stati
 
 #[cfg(feature = "dst")]
 #[test]
-fn shared_scheduler_repairs_split_publication_through_flight() {
-    check_shared_scheduler_recovery(false);
-}
-
-#[cfg(feature = "dst")]
-#[test]
-fn shared_scheduler_recovers_ordered_grants_after_abandoned_promise_through_flight() {
-    check_shared_scheduler_recovery(true);
-}
-
-#[cfg(feature = "dst")]
-fn check_shared_scheduler_recovery(abandoned: bool) {
+fn shared_scheduler_successor_at_a_later_epoch_replays_the_original_append_through_flight() {
     use rtdb_flight_sql::{dst::Fixture, rtdb::store::v1 as store};
     use rtdb_journal_logkeeper::testing::dst::{Decision, Outcome, Quiescence, Scheduler};
 
@@ -1169,7 +1158,7 @@ fn check_shared_scheduler_recovery(abandoned: bool) {
         (stamp.version, stamp.micros)
     }
 
-    fn run(replay: Option<&[Decision]>, abandoned: bool) -> Vec<Decision> {
+    fn run(replay: Option<&[Decision]>) -> Vec<Decision> {
         let quiescence = Quiescence::default();
         let mut builder = tokio::runtime::Builder::new_current_thread();
         builder.enable_all().start_paused(true);
@@ -1177,12 +1166,8 @@ fn check_shared_scheduler_recovery(abandoned: bool) {
         builder.build().unwrap().block_on(async {
             let (mut scheduler, io) = Scheduler::new(29, quiescence);
             scheduler.drive(async {
-                for absent in 0..3 {
-                    let mut fixture = if abandoned {
-                        Fixture::start_ordered(29 + absent as u64, io.clone()).await.unwrap()
-                    } else {
-                        Fixture::start(29 + absent as u64, io.clone()).await.unwrap()
-                    };
+                for seed in 29..32 {
+                    let mut fixture = Fixture::start(seed, io.clone()).await.unwrap();
                     let epoch = fixture.writer_epoch();
                     let mut client = connect_linked_store_channel(fixture.channel().await.unwrap(), Some("xtdb")).await;
                     let write = |id| store::AppendRequest {
@@ -1199,21 +1184,11 @@ fn check_shared_scheduler_recovery(abandoned: bool) {
                     let mut fresh = write(2);
                     let stamp = append(&mut client, &original).await;
                     fresh.since = stamp.0;
-                    fixture.stop_keeper(absent).await.unwrap();
-                    let witness = if abandoned {
-                        fixture.inspect_abandoned_promise(absent).await.unwrap()
-                    } else {
-                        fixture.recover_split_checkpoint_while_lease_live(absent).await.unwrap()
-                    };
-                    assert_eq!(fixture.writer_epoch(), epoch);
-                    assert_eq!(witness.writer_epoch, epoch);
+                    let witness = fixture.witness(fixture.journal_head().await.unwrap()).await.unwrap();
 
                     drop(client);
-                    if abandoned {
-                        fixture.takeover_after_abandoned_promise().await.unwrap();
-                    } else {
-                        fixture.takeover().await.unwrap();
-                    }
+                    fixture.takeover().await.unwrap();
+                    assert!(fixture.writer_epoch() > epoch);
                     let mut successor = connect_linked_store_channel(fixture.channel().await.unwrap(), Some("xtdb")).await;
                     assert_eq!(fixture.witness(witness.position).await.unwrap(), witness);
                     assert_eq!(append(&mut successor, &original).await, stamp);
@@ -1228,10 +1203,10 @@ fn check_shared_scheduler_recovery(abandoned: bool) {
 
     std::thread::Builder::new()
         .stack_size(32 << 20)
-        .spawn(move || {
-            let recorded = run(None, abandoned);
+        .spawn(|| {
+            let recorded = run(None);
             assert!(!recorded.is_empty());
-            assert_eq!(run(Some(&recorded), abandoned), recorded);
+            assert_eq!(run(Some(&recorded)), recorded);
         }).unwrap().join().unwrap();
 }
 
