@@ -1189,6 +1189,7 @@ verification/verus/owned_change_group/**	r-w9-retire-docs
 verification/verus/owned_flight_decision/**	r-w9-retire-docs
 verification/verus/page_summary/**	r-w5-compaction
 verification/verus/prepared_landing_basis/**	r-w9-retire-docs
+verification/verus/protobuf_wire_port/**	r-w2-replication
 verification/verus/rank_cutoff/**	r-w4-query
 verification/verus/readback_identity/**	r-w2-fold
 verification/verus/receiver_clock/**	r-w6-tenure

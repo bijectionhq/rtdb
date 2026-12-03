@@ -17,6 +17,7 @@ mod decoder_leaves;
 mod detached;
 mod extension;
 mod framing_bytes;
+mod prost_port;
 pub mod intake;
 mod wire;
 pub use decoder::{ReplicaEnvelope, ReplicaFrame, SourceMessage, decode_replica_outcome_attempt, encode_replica_outcome_attempt};
@@ -76,8 +77,7 @@ impl SourceMessage {
     pub fn decode_wire_bytes(bytes: Bytes) -> Result<Option<Self>> {
         match bytes.first().copied() {
             Some(header) if decoder::is_source_header(header) => {
-                let message = crate::log::proto::SourceLogMessage::decode(bytes.slice(1..)).map_err(|error| invalid(error.to_string()))?;
-                Ok(message.message.map(Self::Protobuf))
+                Ok(prost_port::decode_source_buf(bytes.slice(1..))?.map(Self::Protobuf))
             }
             Some(header) => Err(decoder_leaves::unknown_header(header, "source")),
             None => Err(invalid("Empty source message")),
@@ -302,10 +302,10 @@ impl ReplicaFrame {
     }
 
     fn decode_body(body: impl prost::bytes::Buf) -> Result<Self> {
-        let message = crate::log::proto::ReplicaLogMessage::decode(body).map_err(|error| invalid(error.to_string()))?;
-        decoder_leaves::check_stage(&message.message)?;
-        let (term, term_sequence) = decoder::replica_coordinates(message.term_id, message.term_seq)?;
-        Ok(Self { term, term_sequence, message: message.message })
+        let (term, sequence, message) = prost_port::decode_replica_buf(body)?;
+        decoder_leaves::check_stage(&message)?;
+        let (term, term_sequence) = decoder::replica_coordinates(term, sequence)?;
+        Ok(Self { term, term_sequence, message })
     }
 }
 
@@ -427,13 +427,6 @@ fn varint_length(mut value: u64) -> usize {
     let mut length = 1;
     while value >= 128 { value >>= 7; length += 1; }
     length
-}
-
-fn headered<M: Message>(message: &M) -> Vec<u8> {
-    let mut encoded = Vec::with_capacity(message.encoded_len() + 1);
-    encoded.push(PROTOBUF_LOG_HEADER);
-    message.encode(&mut encoded).expect("a Vec can hold the advertised encoded protobuf length");
-    encoded
 }
 
 fn invalid(message: impl Into<String>) -> Anomaly {

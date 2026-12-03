@@ -1,0 +1,46 @@
+{
+  "summary": "The whole-buffer Protobuf port preserves a source body and the recorded replica fields under their codec round-trip premises.",
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::source_round_trip": "verification/verus/protobuf_wire_port/proof.rs",
+    "proof::replica_round_trip": "verification/verus/protobuf_wire_port/proof.rs"
+  },
+  "controls": {
+    "include_a_source_framing_byte": {
+      "defect": "The source decoder receives a framing byte as part of the Protobuf body.",
+      "mutate": [
+        {
+          "file": "verification/verus/protobuf_wire_port/proof.rs",
+          "find": "    let encoded = port.encode_source(&[], body);",
+          "replace": "    let encoded = port.encode_source(&[4], body);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/protobuf_wire_port/proof.rs",
+          "function": "source_round_trip",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "substitute_the_recorded_sequence": {
+      "defect": "The replica encoder discards the original sequence field.",
+      "mutate": [
+        {
+          "file": "verification/verus/protobuf_wire_port/proof.rs",
+          "find": "    let encoded = port.encode_replica(&[], term, sequence, body);",
+          "replace": "    let encoded = port.encode_replica(&[], term, None, body);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/protobuf_wire_port/proof.rs",
+          "function": "replica_round_trip",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
