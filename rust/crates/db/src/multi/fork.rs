@@ -13,7 +13,7 @@
 use std::{collections::BTreeSet, time::Duration};
 
 use bytes::Bytes;
-use rtdb_format::db_log::{Hold, Record};
+use rtdb_format::db_log::Record;
 use rtdb_index::fold_meta::{FoldMetaEffect, PinnedRoot};
 use rtdb_lineage::{Digest, Inc};
 use rtdb_store::ObjectStore;
@@ -22,7 +22,6 @@ use rtdb_stream_log::log::{
     root_digest,
 };
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, kernel::RootPublish};
-use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 
 use super::{Lsn, MultiDatabase, Tenure, flush::Trigger};
@@ -120,27 +119,18 @@ impl ParentRoot {
     }
 }
 
-impl MultiDatabase {
-    /// Releases the holds a fork of `child` took and closes its edge, once its pin or its abort has settled the fork.
-    pub async fn close_fork_edge(&mut self, child: &str) -> Result<()> {
-        Box::pin(async move {
-            self.refresh().await?;
-            let edges = crate::domain::fork_edges(self.store.as_ref(), self.options.database).await?;
-            let held: Vec<_> = edges.get(child).map_or(&[][..], |edge| &edge.roots[..]).iter()
-                .map(|(at, _)| edge_hold_id(child, *at))
-                .filter(|id| self.state().holds.contains(*id))
-                .collect();
-            if !held.is_empty() {
-                let tenure = self.authority()?;
-                for id in held {
-                    self.append_control(tenure, Record::Unhold { id }).await?;
-                }
-            }
-            crate::domain::close_edge(self.store.as_ref(), self.options.database, child).await?;
-            self.collect_or_warn().await;
-            Ok(())
-        }).await
+/// Closes the edge from `parent` to `child` once the child's own pin or its abort has settled the fork, from `parent`'s
+/// lineage manifest alone: no writer of `parent` takes part, and a parked parent stays parked. The edge is the only thing
+/// that held the roots it names, so a collection of `parent` follows; one that fails is retried by the next.
+pub async fn close_fork_edge(storage: &crate::DomainStorage, parent: Uuid, child: &str) -> Result<()> {
+    crate::domain::close_edge(storage.buffers().object_store().as_ref(), parent, child).await?;
+    if let Err(error) = storage.collect_db(parent).await {
+        tracing::warn!(database = %parent, code = %error.code, "Could not collect after a fork edge closed");
     }
+    Ok(())
+}
+
+impl MultiDatabase {
 
     /// The newest published root at or before `at` (the head, flushed, when `None`) that is still retained, and its
     /// top-page digest. Nothing holds it: a fork holds the root it reads through its edge.
@@ -327,15 +317,15 @@ impl MultiDatabase {
     /// writer: the newest retained root when it reaches the cut, else the root of a flush through the head. The parent
     /// keeps writing throughout, and nothing parks it.
     /// The edge goes into this database's lineage manifest first, pinning its newest root by name while it is pending;
-    /// then the root is chosen, held in the log until the edge closes, and recorded on the edge, which pins it in
-    /// collection. A repeat keeps the edge and adds the root it reads.
+    /// then the root is chosen and recorded on the edge, which alone pins it in collection until the edge closes
+    /// ([`close_fork_edge`]). A repeat keeps the edge and adds the root it reads.
     /// `parent` is the Logkeeper root this database's head continues ([`ParentRoot::continued`]), which the child's
     /// basis names and the inherited root is at or above; it is read and remembered for Logkeeper's `RootFetch`.
     /// Refuses as [`MultiDatabase::cold_fork_point`] does.
     pub async fn fork_root(&mut self, parent: &ParentRoot, child: &str, from: ForkFrom) -> Result<ForkPoint> {
         Box::pin(async move {
             self.refresh().await?;
-            let tenure = self.authority()?;
+            self.authority()?;
             self.forks_itself(parent)?;
             let depth = child_depth(&self.state().transactions.head().meta)?;
             let cap = self.fork_cap(from).await?;
@@ -348,14 +338,10 @@ impl MultiDatabase {
                 Some(reaching) => reaching,
                 None => self.retained_root(None).await?,
             };
-            let (lsn, root_publish) = self.newest_retained(Some(at))
+            let (_, root_publish) = self.newest_retained(Some(at))
                 .filter(|(_, root_publish)| (root_publish.through.0, root_publish.root) == (at, root))
                 .ok_or_else(basis_retired)?;
             let t_through = root_publish.t_through;
-            let id = edge_hold_id(child, at);
-            if !self.state().holds.contains(id) {
-                self.append_control(tenure, Record::Hold(Hold { id, from: lsn.0, until: None })).await?;
-            }
             crate::domain::root_edge(self.store.as_ref(), self.options.database, child, at, root).await?;
             parent.remember(self).await?;
             let window = self.state().transactions.head().meta.readable_window();
@@ -477,12 +463,6 @@ pub struct ForkPoint {
 pub struct RestorableRange {
     pub from: Timestamp,
     pub through: Timestamp,
-}
-
-pub(super) fn edge_hold_id(child: &str, through: u64) -> [u8; 16] {
-    let digest = Sha256::new().chain_update(b"rtdb.db.fork-edge-hold.v1").chain_update((child.len() as u64).to_be_bytes())
-        .chain_update(child.as_bytes()).chain_update(through.to_be_bytes()).finalize();
-    digest[..16].try_into().expect("a SHA-256 digest is longer than 16 bytes")
 }
 
 pub(crate) fn basis_retired() -> Anomaly {

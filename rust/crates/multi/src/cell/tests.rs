@@ -1199,7 +1199,9 @@ async fn a_fork_whose_edge_close_failed_has_it_closed_by_its_fork_edge_timer() {
         awake: Duration::from_secs(300), batch: 100,
     };
     runner.pass_prefix(armed[0].prefix(), armed[0].at).await.expect("pass");
-    assert_eq!(*storage.closed_edges.lock(), vec![(parent, child)], "the timer closes the edge and releases its hold");
+    assert_eq!(*storage.closed_edges.lock(), vec![(parent, child)], "the timer closes the edge");
+    assert!(matches!(head(&x.log, parent).await.head, Head::Cold { .. }), "closing the edge left the parent parked");
+    assert!(x.lifecycle.writing().is_empty(), "nothing woke the parent");
     assert!(markers(&registers, &p, child, DueKind::ForkEdge).await.is_empty());
 }
 

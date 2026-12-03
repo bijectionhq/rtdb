@@ -548,7 +548,7 @@ async fn a_fork_as_of_a_time_records_the_parked_root_on_its_edge_and_its_settlem
     assert_eq!(edges["copy"].roots, [(point.at, point.root)], "the edge records the root its fork read");
     assert_eq!(parent.cold_fork_point(&named, "copy", ForkFrom::AsOf(cut)).await.unwrap().root, point.root, "a repeat keeps the edge");
 
-    parent.close_fork_edge("copy").await.unwrap();
+    crate::close_fork_edge(&cell.storage, DATABASE, "copy").await.unwrap();
     assert!(crate::domain::fork_edges(cell.store.as_ref(), DATABASE).await.unwrap().is_empty());
 }
 
@@ -697,7 +697,7 @@ async fn a_fork_childs_birth_root_keeps_the_parents_root_through_a_collection_be
     let parked = writer.park_cold().await.unwrap();
     let sealed = writer.seal_parked(parked.clone()).await.unwrap();
     fork_parked(&cell, &handle, DATABASE, &sealed, CHILD).await;
-    cell.storage.scratch(DATABASE).await.unwrap().close_fork_edge(&CHILD.to_string()).await.unwrap();
+    crate::close_fork_edge(&cell.storage, DATABASE, &CHILD.to_string()).await.unwrap();
 
     // The parent moves on and nothing of its own names the root the child was born on.
     let mut writer = wake(&cell, &handle, sealed).await;

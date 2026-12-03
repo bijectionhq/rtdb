@@ -1071,12 +1071,24 @@ rule ParkOnHead {
 }
 
 rule ForkOnHead {
+    -- The edge in the parent's lineage manifest is the only hold on the root the fork reads: the parent's log takes no hold for it.
     when: ForkRequested(parent, child, cut)
 
     ensures:
         OpenEdgeInParentLineage(parent, child)
         ReadRootCoveringCut(parent, cut)
         CreateColdForkRootHead(child)
+}
+
+rule ForkEdgeClosesFromTheManifest {
+    -- A fork edge closes, once the child's own pin or its abort settled the fork, by an edit of the parent's lineage manifest alone, followed by a collection of the parent.
+    -- No writer of the parent takes part, so a parked parent stays parked and its `fork_edge` timer wakes nothing.
+    -- See: db/src/multi/fork.rs (close_fork_edge), multi/src/cell/timers.rs (LocalRequests::close_fork_edge)
+    when: ForkEdgeSettled(parent, child)
+
+    ensures:
+        CloseEdgeInParentLineage(parent, child)
+        CollectDatabase(parent)
 }
 
 ------------------------------------------------------------

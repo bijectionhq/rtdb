@@ -733,14 +733,10 @@ impl Storage for NodeStorage {
         })
     }
 
+    /// From the parent's lineage manifest alone, whether the parent is awake here, elsewhere or parked.
     fn close_fork_edge(&self, parent: Db, child: Db) -> Fut<'_, ()> {
         Box::pin(async move {
-            let agent = self.agent()?;
-            let held = agent.holdings.lock().get(&Inc(parent.0)).map(|tenancy| Arc::clone(&tenancy.serving));
-            match held {
-                Some(serving) => serving.database().lock().await.close_fork_edge(&child.to_string()).await,
-                None => agent.residences.scratch(Inc(parent.0)).await?.close_fork_edge(&child.to_string()).await,
-            }
+            rtdb_db::close_fork_edge(self.agent()?.residences.storage(), parent.0, &child.to_string()).await
         })
     }
 

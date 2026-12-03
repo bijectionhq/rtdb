@@ -174,18 +174,8 @@ impl Requests for LocalRequests {
 
     fn disposed(&self, db: Db) -> Fut<'_, bool> { self.storage.disposed(db) }
 
-    /// A parent that holds the edge's root releases it under its writer, so a parent with no writer here is woken first.
-    fn close_fork_edge(&self, parent: Db, child: Db) -> Fut<'_, ()> {
-        Box::pin(async move {
-            match self.storage.close_fork_edge(parent, child).await {
-                Err(error) if error.code == "rtdb/no-writer" => {
-                    self.lifecycle.wake(parent, false).await?;
-                    self.storage.close_fork_edge(parent, child).await
-                }
-                closed => closed,
-            }
-        })
-    }
+    /// Storage closes the edge from the parent's lineage manifest alone, so a parked parent is never woken for it.
+    fn close_fork_edge(&self, parent: Db, child: Db) -> Fut<'_, ()> { self.storage.close_fork_edge(parent, child) }
 }
 
 /// How many times an `awake` timer re-arms itself for a floor signature the keepers answered `Unavailable`.
