@@ -145,6 +145,8 @@ G19.4 Label-scoped noninterference::
 Queries and Changes evaluate the label projection associated with the authenticated capability before they select results.
 For fixed authorized inputs, data outside that projection cannot change rows, search scores, errors or change pages.
 Sharing forks stay within one tenant, and an ERASE capability covers every member of the sharing key domain.
+The Lean laws derive noninterference from equality of projected histories and show that an erasure hidden by the scope preserves the admitted observation. link:../../verification/rtdb/RTDB/Read/Visibility.lean[Label projection laws]
+The Verus area checks that the production projection admits a winning version exactly when the scope can read it. link:../../verification/verus/label_projection/area.json[Production projection check]
 
 == Bijection guarantees
 
