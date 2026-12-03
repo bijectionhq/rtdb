@@ -54,3 +54,75 @@ async fn a_writer_appends_nothing_until_the_head_names_its_segment() {
     let query = handle.query(segment).await.unwrap();
     assert!(query.commit.0 >= receipt.basis.position(), "the write is in the writer's own segment");
 }
+
+/// The segment the database's `Hot` head names.
+async fn segment(handle: &MemoryLogHandle) -> rtdb_stream_journal::log::SegmentId {
+    let Head::Hot { segment, .. } = handle.head(db()).await.unwrap().head else { panic!("the database is awake") };
+    segment
+}
+
+/// A history-window record encoded at the next position of `segment`, accepted by one keeper only.
+async fn adopt_window(log: &MemoryLog, handle: &MemoryLogHandle, writer: &MultiDatabase, micros: u64) {
+    let segment = segment(handle).await;
+    let at = Lsn(handle.query(segment).await.unwrap().target.0 + 1);
+    let entry = crate::journal::Entry {
+        epoch: Epoch(writer.head_version().unwrap().0), generation: 1, record: Record::HistoryWindow { micros },
+    };
+    log.accept_on_minority(segment, writer.stream.encode(at, &entry, None).await.unwrap());
+}
+
+#[tokio::test]
+async fn a_parked_database_wakes_from_its_root_with_every_write() {
+    let cell = Cell::new();
+    let log = MemoryLog::default();
+    let (handle, cold) = born(&log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    let last = writer.transact(&put(1, 1, "parked")).await.unwrap();
+
+    let parked = writer.park_cold().await.unwrap();
+    let sealed = writer.seal_parked(parked.clone()).await.unwrap();
+    assert_eq!(sealed.head, Head::Cold { root: parked.cold.root.clone(), through: parked.cold.through });
+    assert!(parked.due.iter().any(|due| due.kind == crate::DueKind::Collect), "the root moved past the empty one it opened from");
+    assert_eq!(crate::newest_root(cell.store.as_ref(), DATABASE).await.unwrap().map(|root| root.through), Some(parked.cold.through));
+
+    let mut woken = wake(&cell, &handle, sealed).await;
+    assert_eq!(woken.head().cut().basis, last.basis);
+    woken.transact(&put(2, 2, "after wake")).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_tail_adopted_at_recovery_ends_up_in_the_parked_root() {
+    let cell = Cell::new();
+    let log = MemoryLog::default();
+    let (handle, cold) = born(&log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.transact(&put(1, 1, "flushed")).await.unwrap();
+    writer.flush().await.unwrap();
+    adopt_window(&log, &handle, &writer, 3_600_000_000).await;
+
+    let parked = writer.park_cold().await.unwrap();
+    let end = handle.query(segment(&handle).await).await.unwrap().commit;
+    assert_eq!(parked.cold.through, end, "the root is exact at the end the fence recovered, past the flush");
+    let sealed = writer.seal_parked(parked).await.unwrap();
+
+    let woken = wake(&cell, &handle, sealed).await;
+    assert_eq!(woken.history_window(), Duration::from_secs(3600), "the adopted record is in the root");
+}
+
+#[tokio::test]
+async fn park_folds_a_record_a_keeper_accepted_after_its_fence_and_seals_again() {
+    let cell = Cell::new();
+    let log = MemoryLog::default();
+    let (handle, cold) = born(&log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.transact(&put(1, 1, "before")).await.unwrap();
+    let parked = writer.park_cold().await.unwrap();
+    adopt_window(&log, &handle, &writer, 7_200_000_000).await;
+
+    let sealed = writer.seal_parked(parked.clone()).await.unwrap();
+    let Head::Cold { through, .. } = &sealed.head else { panic!("the seal parks the database") };
+    assert_eq!(*through, Lsn(parked.cold.through.0 + 1), "the retry's root covers the record the second fence adopted");
+
+    let woken = wake(&cell, &handle, sealed).await;
+    assert_eq!(woken.history_window(), Duration::from_secs(7200));
+}

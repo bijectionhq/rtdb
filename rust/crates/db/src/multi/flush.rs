@@ -452,7 +452,7 @@ impl MultiDatabase {
 
 impl MultiDatabase {
     /// Links the retained frames between the newest root and the cut the next root covers.
-    async fn chain_at(&self, through: Pos) -> Result<Digest> {
+    pub(super) async fn chain_at(&self, through: Pos) -> Result<Digest> {
         let state = self.state();
         let target = state.coordinates.lsn(through.0)?;
         if target > state.head {

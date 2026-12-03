@@ -32,6 +32,8 @@ pub struct Won {
 pub(crate) struct WriterSeat {
     pub(crate) db: DbId,
     pub(crate) version: HeadVersion,
+    /// The `through` of the root this writer opened from.
+    pub(crate) opened: Lsn,
 }
 
 impl MultiDatabase {
@@ -55,7 +57,7 @@ impl MultiDatabase {
         // Head versions only grow, so they order this writer's entries after every earlier writer's.
         let tenure = Tenure { epoch: Epoch(won.version.0) };
         self.stream = self.stream.seated(Seat { log: Arc::clone(&won.log), segment: won.segment, tail: won.tail, epoch: tenure.epoch });
-        self.seat = Some(WriterSeat { db: won.db, version: won.version });
+        self.seat = Some(WriterSeat { db: won.db, version: won.version, opened: cold.through() });
         self.clear_exact_mirror();
         let state = Committed::from_cold(self.options.database, &self.catalogs, &cold).await?;
         self.install_committed(state);
