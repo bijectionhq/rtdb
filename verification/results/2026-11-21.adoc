@@ -1259,7 +1259,7 @@ The model takes final retirement as a premise and leaves reference transfers, ex
 
 The focused run used `lean -j 1` and the registered TLC cases.
 The full runner can replay both configurations and their controls.
-The completed input SHA-256 values are `2c319c0f45ffaeb5655deb8fe1f8c266e2379042ca52e321be4bc64febcfa6a7` for the TLA+ model and `3b7275266258436aaff94d6a7d95dd05efe74e38358c17ffdf9b85130956243f` for the Lean model. link:../README.adoc#_run_the_studies[Runner and pinned tools] · link:../tla/ResidenceReaderRetention.tla[TLA+ model] · link:../lean/ResidenceReaderRetention.lean[Lean laws]
+The completed input SHA-256 values are `2c319c0f45ffaeb5655deb8fe1f8c266e2379042ca52e321be4bc64febcfa6a7` for the TLA+ model and `3b7275266258436aaff94d6a7d95dd05efe74e38358c17ffdf9b85130956243f` for the Lean model. link:../README.adoc#_run_the_studies[Runner and pinned tools] · link:../tla/ResidenceReaderRetention.tla[TLA+ model] · link:https://github.com/bijectionhq/rtdb/blob/b3adb3df5661141f5c4e7984992d836df100d027/verification/lean/ResidenceReaderRetention.lean[Lean laws]
 
 === Independent and shared-reference fork publication
 
@@ -2747,7 +2747,7 @@ The reachability check found a redundant removal completing after settlement wit
 Apalache 0.63.0 checked safety through ten transitions and reproduced the partial-inventory counterexample.
 Lean 4.36.0 checked four theorems for arbitrary keys and version identities, including idempotence and preservation of other versions.
 Removing the version clause or weakening the inventory premise broke its declared theorem.
-The records are under `/private/tmp/rtdb-formal.QMjPSJsX/exact-retirement-formal-_0xdtvxt/`. link:../tla/ExactRetirementRetry.tla[Retry model] link:../lean/ExactRetirementRetry.lean[Exact retirement laws]
+The records are under `/private/tmp/rtdb-formal.QMjPSJsX/exact-retirement-formal-_0xdtvxt/`. link:../tla/ExactRetirementRetry.tla[Retry model] link:https://github.com/bijectionhq/rtdb/blob/ad130398c7bce8b32ad2f722529e0715a77f8907/verification/lean/ExactRetirementRetry.lean[Exact retirement laws]
 
 The native loopback test passed with the SDK request and listing response, and all four removal controls failed at their declared assertions.
 The existing observation replay also passed and rejected its invalid-identifier control.

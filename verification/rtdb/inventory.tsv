@@ -305,7 +305,7 @@ verification/lean/CompactionIntervals.lean	-	lean	port	r-w5-compaction	RTDB.Repr
 verification/lean/CompactionMerge.lean	-	lean	port	r-w5-compaction	RTDB.Repr.Heap / Den / Layout	design	active
 verification/lean/CompactionPlanner.lean	-	lean	port	r-w5-compaction	RTDB.Repr.Heap / Den / Layout	design	active
 verification/lean/DelegatedScan.lean	-	lean	keep	r-w4-query	RTDB.Query	inferred	active
-verification/lean/ExactRetirementRetry.lean	-	lean	port	r-w3-reclaim	RTDB.Reclaim.Minimality / Safety	design	active
+verification/lean/ExactRetirementRetry.lean	-	lean	retire	r-w3-reclaim	RTDB.Reclaim.Provider and the three checked case routes at 24e6c7d752	design	retired
 verification/lean/ExactTemporalCut.lean	-	lean	port	r-w4-temporal	RTDB.Core.Temporal.Fold / Refusal	design	active
 verification/lean/ExplicitSession.lean	-	lean	keep	r-w4-query	RTDB.Query	inferred	active
 verification/lean/FactClosePolicyJson.lean.in	-	lean	move	r-w9-retire-docs	Bijection Store adapter / RTDB.Core.Resolve	design	active
@@ -356,7 +356,7 @@ verification/lean/RepairArchiveCustody.lean	-	lean	retire	r-w9-retire-docs	RTDB 
 verification/lean/ReplicaHoldClose.lean	-	lean	port	r-w3-reclaim	RTDB.Reclaim.Graph / Safety / Interval / Process / Refines.Multi	inferred	active
 verification/lean/ReplicaPrefix.lean	-	lean	port	r-w1-log-link	RTDB.Log.Kafka	design	active
 verification/lean/ReplicaTrimAdmission.lean	-	lean	port	r-w3-reclaim	RTDB.Reclaim.Log	design	active
-verification/lean/ResidenceReaderRetention.lean	-	lean	port	r-w3-reclaim	RTDB.Reclaim.Graph / Safety / Interval / Process / Refines.Multi	inferred	active
+verification/lean/ResidenceReaderRetention.lean	-	lean	retire	r-w3-reclaim	RTDB.Reclaim.ReaderRetention and the six checked case routes at 48d0b30be3	design	retired
 verification/lean/RetirementCertificate.lean	-	lean	port	r-w3-reclaim	RTDB.Reclaim.Graph / Safety / Interval / Process / Refines.Multi	inferred	active
 verification/lean/RetirementIdentity.lean	-	lean	port	r-w3-reclaim	RTDB.Reclaim.Minimality / Safety	design	active
 verification/lean/RunEncoding.lean	-	lean	keep	r-w5-compaction	RTDB.Query / representation	inferred	active

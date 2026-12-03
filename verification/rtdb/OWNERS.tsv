@@ -381,7 +381,6 @@ verification/lean/CompactionIntervals.lean	r-w5-compaction
 verification/lean/CompactionMerge.lean	r-w5-compaction
 verification/lean/CompactionPlanner.lean	r-w5-compaction
 verification/lean/DelegatedScan.lean	r-w4-query
-verification/lean/ExactRetirementRetry.lean	r-w3-reclaim
 verification/lean/ExactTemporalCut.lean	r-w4-temporal
 verification/lean/ExplicitSession.lean	r-w4-query
 verification/lean/FactClosePolicyJson.lean.in	r-w9-retire-docs
@@ -432,7 +431,6 @@ verification/lean/RepairArchiveCustody.lean	r-w9-retire-docs
 verification/lean/ReplicaHoldClose.lean	r-w3-reclaim
 verification/lean/ReplicaPrefix.lean	r-w1-log-link
 verification/lean/ReplicaTrimAdmission.lean	r-w3-reclaim
-verification/lean/ResidenceReaderRetention.lean	r-w3-reclaim
 verification/lean/RetirementCertificate.lean	r-w3-reclaim
 verification/lean/RetirementIdentity.lean	r-w3-reclaim
 verification/lean/RunEncoding.lean	r-w5-compaction
