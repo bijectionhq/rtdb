@@ -517,6 +517,11 @@ Each live, retired or predecessor epoch derivative page also carries `presenter_
 A predecessor page uses the same written Basis as the predecessor inventory request, whose retired cuts and physical route roster are joined separately.
 RTDB rechecks the full mounted writer fence and the ordered close after live retirement observations and checks the full presenter fence around retired scans.
 
+All four epoch retirement actions stream `{"state":"page","route":{...},"keys":[...],"exhausted":false}` followed by `{"state":"retired","receipt":{...}}` or `{"state":"pending"}`.
+A page has at most 64 terminals in increasing reader-key fingerprint order within its route. Routes are visited in their canonical order and each ends with `exhausted: true`, including an authenticated empty route. The predecessor receipt carries `predecessor_source` so the streamed roster can be checked against the exact predecessor commitment.
+The terminal retains the existing closing and physical source bindings. RTDB erases no key through the scan. It rechecks the mounted writer before emitting any terminal, and the client verifies both routed census commitments and the timed Original key observations before accepting clean end of stream.
+Use the same canonical fingerprints and timed Original observations as for permanent rows. For an epoch predecessor select its earliest authenticated publication through its own confirmed physical retirement version. For the closing history use the held Original close cut.
+
 The first Query proof fields are `custody_release_evidence` at request tag 7 and `custody_release_proof` at trailer tag 6.
 A proof is issued only for an unscoped native view with complete placement evidence and uses that view's selected key generation.
 The cross-process bridge and action remain private while the active W10b consumers and protected reader coverage are incomplete.

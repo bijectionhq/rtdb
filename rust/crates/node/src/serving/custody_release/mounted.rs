@@ -16,7 +16,7 @@ use uuid::Uuid;
 
 use super::*;
 use super::derivative_retirement::FactRetirementScan;
-use super::epoch_retirement::{EpochEvidenceSource, EpochRetirement};
+use super::epoch_retirement::{EpochEvidenceSource, EpochRetirement, page::confirms_mounted_epoch_terminal};
 use crate::{
     Database, DatabaseCatalog,
     serving::{QuerySource, QueryView},
@@ -263,6 +263,50 @@ impl MountedFactRetirement<'_, '_> {
     }
 }
 
+pub struct MountedEpochRetirement<'read, 'mount> {
+    reader: &'read MountedResponseRelease<'mount>,
+    original: Option<OriginalEpochClose>,
+    writer: CustodyWriterFence,
+    source: EpochEvidenceSource,
+    scan: Option<EpochRetirement>,
+}
+
+impl MountedEpochRetirement<'_, '_> {
+    pub async fn next(&mut self) -> Result<Option<EpochRetirementFrame>> {
+        let reader = self.reader;
+        let installed = &reader.owner.provider.installation;
+        let authority = installed.authority;
+        let release = reader.release();
+        let Some(scan) = &mut self.scan else { return Ok(None) };
+        if scan.is_complete() {
+            let epoch = self.scan.take().and_then(EpochRetirement::finish);
+            let Some(epoch) = epoch else { return Ok(Some(EpochRetirementFrame::Pending)) };
+            let (index, after) = reader.while_mounted(release.current_with_writer(authority)).await?;
+            let original_matches = match &self.original {
+                Some(original) => OriginalEpochClose::authenticate(&index, original.request().clone())?.as_ref() == Some(original),
+                None => true,
+            };
+            reader.owner.with_live_mount(|| release.require_authority(authority))?;
+            let frame = if confirms_mounted_epoch_terminal(self.writer == after, original_matches) {
+                EpochRetirementFrame::Retired { receipt: self.source.receipt(authority.incarnation, epoch) }
+            } else {
+                EpochRetirementFrame::Pending
+            };
+            return Ok(Some(frame));
+        }
+        let page = reader.while_mounted(async {
+            let page = scan.next_page(authority, self.writer.written, installed.observations.as_ref(), &self.source, reader.cancellation).await?;
+            let index = release.driver.current_custody(reader.cancellation).await?;
+            Ok(if self.writer.matches(&index, reader.clock.now())? { page } else { None })
+        }).await?;
+        reader.owner.with_live_mount(|| release.require_authority(authority))?;
+        if page.is_none() {
+            self.scan = None;
+        }
+        Ok(Some(page.unwrap_or(EpochRetirementFrame::Pending)))
+    }
+}
+
 impl CustodyResponseOwner {
     pub fn mount_id(&self) -> Uuid {
         self.provider.id
@@ -371,113 +415,50 @@ impl<'mount> MountedResponseRelease<'mount> {
         Ok(Some(MountedFactRetirement { reader: self, memory, original: None, writer, scan: Some(scan), reader_key_backing: Vec::new() }))
     }
 
-    pub async fn epoch_close_derivatives_retired(
-        &self, request: EpochCloseRetirementRequest,
-    ) -> Result<Option<EpochDerivativeRetirement>> {
+    pub async fn open_epoch_retirement(
+        &self, close: EpochCloseRetirementRequest, retired: Option<(RetiredEpochSource, Vec<ClosureRoute>)>,
+        predecessor: Option<RetiredEpochSource>,
+    ) -> Result<Option<MountedEpochRetirement<'_, 'mount>>> {
         let installed = &self.owner.provider.installation;
         let authority = installed.authority;
-        if request.original != authority.incarnation {
+        let closing = retired.as_ref().map(|(source, _)| *source);
+        let closing_matches = match closing {
+            Some(source) => source.describes(authority.incarnation, &close),
+            None => close.original == authority.incarnation,
+        };
+        if !closing_matches || predecessor.is_some_and(|source| {
+            source.original == authority.incarnation || !source.describes_predecessor_of(close.original, &close)
+        }) {
             return Ok(None);
         }
         let release = self.release();
-        let disposition = self.while_mounted(async {
-            let (index, before) = release.current_with_writer(authority).await?;
-            let Some(original) = OriginalEpochClose::authenticate(&index, request)? else {
-                return Ok(None);
+        let opened = self.while_mounted(async {
+            let (index, writer) = release.current_with_writer(authority).await?;
+            let (original, scan, source) = match retired {
+                Some((retired, routes)) => {
+                    let Some(scan) = EpochRetirement::for_retired(close, routes) else { return Ok(None) };
+                    (None, scan, EpochEvidenceSource::Retired(retired))
+                },
+                None => {
+                    let Some(original) = OriginalEpochClose::authenticate(&index, close)? else { return Ok(None) };
+                    let scan = EpochRetirement::new(&original);
+                    (Some(original), scan, EpochEvidenceSource::Live)
+                },
             };
             drop(index);
-            let Some(confirmed) = EpochRetirement::new(&original)
-                .collect(authority, before.written, installed.observations.as_ref(), EpochEvidenceSource::Live, self.cancellation).await? else {
-                return Ok(None);
+            let (scan, source) = if let Some(predecessor) = predecessor {
+                let closing = closing.map_or(PredecessorClosingStore::Live, |source| PredecessorClosingStore::Retired { source });
+                let Some(retirement) = scan.for_predecessor(
+                    closing, predecessor, authority, writer.written, installed.observations.as_ref(), self.cancellation,
+                ).await? else { return Ok(None) };
+                retirement
+            } else {
+                (scan, source)
             };
-            let (index, after) = release.current_with_writer(authority).await?;
-            if before != after || OriginalEpochClose::authenticate(&index, original.request().clone())?.as_ref() != Some(&original) {
-                return Ok(None);
-            }
-            Ok(Some(confirmed))
+            Ok(Some(MountedEpochRetirement { reader: self, original, writer, source, scan: Some(scan) }))
         }).await?;
         self.owner.with_live_mount(|| release.require_authority(authority))?;
-        Ok(disposition)
-    }
-
-    pub async fn retired_epoch_close_derivatives_retired(
-        &self, retired: RetiredEpochSource, close: EpochCloseRetirementRequest, routes: Vec<ClosureRoute>,
-    ) -> Result<Option<RetiredEpochDerivativeRetirement>> {
-        let installed = &self.owner.provider.installation;
-        let authority = installed.authority;
-        if !retired.describes(authority.incarnation, &close) {
-            return Ok(None);
-        }
-        let Some(retirement) = EpochRetirement::for_retired(close, routes) else { return Ok(None) };
-        let release = self.release();
-        let confirmed = self.while_mounted(async {
-            let (_, before) = release.current_with_writer(authority).await?;
-            let Some(epoch) = retirement.collect(
-                authority, before.written, installed.observations.as_ref(),
-                EpochEvidenceSource::Retired(retired), self.cancellation,
-            ).await? else { return Ok(None) };
-            let (_, after) = release.current_with_writer(authority).await?;
-            if before != after {
-                return Ok(None);
-            }
-            Ok(Some(RetiredEpochDerivativeRetirement { retired, presenter: authority.incarnation, epoch }))
-        }).await?;
-        self.owner.with_live_mount(|| release.require_authority(authority))?;
-        Ok(confirmed)
-    }
-
-    pub async fn predecessor_epoch_derivatives_retired(
-        &self, predecessor: RetiredEpochSource, close: EpochCloseRetirementRequest,
-    ) -> Result<Option<PredecessorEpochDerivativeRetirement>> {
-        let installed = &self.owner.provider.installation;
-        let authority = installed.authority;
-        if !predecessor.describes_predecessor_of(authority.incarnation, &close) {
-            return Ok(None);
-        }
-        let release = self.release();
-        let confirmed = self.while_mounted(async {
-            let (index, before) = release.current_with_writer(authority).await?;
-            let Some(original) = OriginalEpochClose::authenticate(&index, close)? else {
-                return Ok(None);
-            };
-            drop(index);
-            let Some(confirmed) = EpochRetirement::new(&original).collect_predecessor(
-                PredecessorClosingStore::Live, predecessor, authority, before.written, installed.observations.as_ref(), self.cancellation,
-            ).await? else { return Ok(None) };
-            let (index, after) = release.current_with_writer(authority).await?;
-            if before != after || OriginalEpochClose::authenticate(&index, original.request().clone())?.as_ref() != Some(&original) {
-                return Ok(None);
-            }
-            Ok(Some(confirmed))
-        }).await?;
-        self.owner.with_live_mount(|| release.require_authority(authority))?;
-        Ok(confirmed)
-    }
-
-    pub async fn retired_predecessor_epoch_derivatives_retired(
-        &self, closing: RetiredEpochSource, predecessor: RetiredEpochSource,
-        close: EpochCloseRetirementRequest, routes: Vec<ClosureRoute>,
-    ) -> Result<Option<PredecessorEpochDerivativeRetirement>> {
-        let installed = &self.owner.provider.installation;
-        let authority = installed.authority;
-        if !closing.describes(authority.incarnation, &close) || predecessor.original == authority.incarnation
-            || !predecessor.describes_predecessor_of(close.original, &close)
-        {
-            return Ok(None);
-        }
-        let Some(retirement) = EpochRetirement::for_retired(close, routes) else { return Ok(None) };
-        let release = self.release();
-        let confirmed = self.while_mounted(async {
-            let (_, before) = release.current_with_writer(authority).await?;
-            let Some(confirmed) = retirement.collect_predecessor(
-                PredecessorClosingStore::Retired { source: closing }, predecessor, authority, before.written,
-                installed.observations.as_ref(), self.cancellation,
-            ).await? else { return Ok(None) };
-            let (_, after) = release.current_with_writer(authority).await?;
-            Ok((before == after).then_some(confirmed))
-        }).await?;
-        self.owner.with_live_mount(|| release.require_authority(authority))?;
-        Ok(confirmed)
+        Ok(opened)
     }
 
     pub async fn capture_ranked(&self, source: QuerySource) -> Result<CapturedCustodyRank> {

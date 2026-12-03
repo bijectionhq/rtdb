@@ -17,7 +17,7 @@ pub use derivative_retirement::{
     FactDerivativePage, FactDerivativePageRequest, FactRetirementFrame, RetiredFactCloseRequest,
 };
 pub use epoch_retirement::{
-    EpochDerivativeRetirement, EpochDerivativePage, EpochDerivativePageRequest,
+    EpochDerivativeRetirement, EpochDerivativePage, EpochDerivativePageRequest, EpochRetirementFrame, EpochRetirementReceipt,
     EpochSourceCut, EpochSourceElection, EpochSourceRetirement,
     PredecessorClosingStore, PredecessorEpochDerivativePageRequest, PredecessorEpochDerivativeRetirement, PredecessorEpochInventory,
     PredecessorEpochInventoryRequest,
@@ -26,7 +26,7 @@ pub use epoch_retirement::{
 pub(crate) use mounted::CustodyProviderSlot;
 pub use mounted::{
     CapturedCustodyRank, CustodyContributors, CustodyProviderInstallation, CustodyProviderMount,
-    CustodyResponseOwner, MountedFactRetirement, MountedResponseRelease, NativeAuthoring, NativeAuthoringLine, NativeAuthoringRewrite, NativeLandingOrder, NativeLandingReview, NativeLandingWitness,
+    CustodyResponseOwner, MountedEpochRetirement, MountedFactRetirement, MountedResponseRelease, NativeAuthoring, NativeAuthoringLine, NativeAuthoringRewrite, NativeLandingOrder, NativeLandingReview, NativeLandingWitness,
     RegisteredCustodyResponse, VerifiedNativeLanding,
     custody_frame_commitment,
 };

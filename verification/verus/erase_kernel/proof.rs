@@ -32,6 +32,22 @@ fn a_retirement_census_cannot_finish_on_a_proper_prefix(prior: u64, size: u64, t
     assert(truncated.is_none());
 }
 
+fn a_mounted_epoch_terminal_requires_the_same_writer_and_close() {
+    let changed_writer = retirement_page::confirms_mounted_epoch_terminal(false, true);
+    let changed_close = retirement_page::confirms_mounted_epoch_terminal(true, false);
+    let exact = retirement_page::confirms_mounted_epoch_terminal(true, true);
+    assert(!changed_writer && !changed_close && exact);
+}
+
+fn a_mounted_epoch_terminal_requires_every_route_to_end(complete: usize, total: usize)
+    requires 0 < complete < total,
+{
+    let active = retirement_page::completes_epoch_route_roster(true, total, total);
+    let missing = retirement_page::completes_epoch_route_roster(false, complete, total);
+    let exact = retirement_page::completes_epoch_route_roster(false, total, total);
+    assert(!active && !missing && exact);
+}
+
 fn a_retirement_terminal_requires_exhaustion_and_the_original_inventory(seen: u64) {
     let incomplete = retirement_page::completes_retirement_census(false, seen, seen, true);
     let wrong = retirement_page::completes_retirement_census(true, seen, seen, false);

@@ -22,6 +22,18 @@ pub(crate) fn completes_retirement_census(exhausted: bool, seen: u64, sealed: u6
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (!route_open && total > 0 && complete == total),
+))]
+pub(crate) fn completes_epoch_route_roster(route_open: bool, complete: usize, total: usize) -> bool {
+    !route_open && total > 0 && complete == total
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (same_writer && same_close),))]
+pub(crate) fn confirms_mounted_epoch_terminal(same_writer: bool, same_close: bool) -> bool {
+    same_writer && same_close
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out.is_some() <==> (size <= PAGE_KEYS && prior as int + size as int <= total as int
         && (if exhausted { prior as int + size as int == total as int }
             else { size > 0 && (prior as int + size as int) < total as int })),

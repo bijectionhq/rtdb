@@ -12,7 +12,8 @@ use rtdb_node::{
     serving::custody_release::{
         CustodyCarrierAuthority, CustodyContributors, CustodyProviderInstallation,
         CustodyProviderMount, CustodyReleasePhase, CustodyReleaseRegistration,
-        CustodyResponseAdmission, CustodyResponseOwner, CustodyResponsePart, FactRetirementFrame, OriginalReceipt, RetiredEpochSource, RetiredFactCloseRequest,
+        CustodyResponseAdmission, CustodyResponseOwner, CustodyResponsePart, EpochRetirementFrame, FactRetirementFrame,
+        MountedEpochRetirement, MountedFactRetirement, OriginalReceipt, RetiredEpochSource, RetiredFactCloseRequest,
     },
 };
 use rtdb_tx::transact::{ClosureRoute, CustodyGroupId, CustodyOccurrence, EpochCloseRetirementRequest, FactCloseRetirementRequest, Op, Outcome, Transact};
@@ -415,6 +416,35 @@ impl OriginalContributor {
     }
 }
 
+enum RetirementStream<'read, 'mount> {
+    Fact(Option<MountedFactRetirement<'read, 'mount>>),
+    Epoch(Option<MountedEpochRetirement<'read, 'mount>>),
+}
+
+#[derive(Serialize)]
+#[serde(untagged)]
+enum RetirementFrame {
+    Fact(FactRetirementFrame),
+    Epoch(EpochRetirementFrame),
+}
+
+impl RetirementFrame {
+    fn terminal(&self) -> bool {
+        !matches!(self, Self::Fact(FactRetirementFrame::Page { .. }) | Self::Epoch(EpochRetirementFrame::Page { .. }))
+    }
+}
+
+impl RetirementStream<'_, '_> {
+    async fn next(&mut self) -> Result<RetirementFrame, Status> {
+        match self {
+            Self::Fact(Some(scan)) => scan.next().await.map(|frame| frame.map(RetirementFrame::Fact)),
+            Self::Epoch(Some(scan)) => scan.next().await.map(|frame| frame.map(RetirementFrame::Epoch)),
+            Self::Fact(None) => Ok(Some(RetirementFrame::Fact(FactRetirementFrame::Pending))),
+            Self::Epoch(None) => Ok(Some(RetirementFrame::Epoch(EpochRetirementFrame::Pending))),
+        }.map_err(error::anomaly)?.ok_or_else(|| Status::internal("Retirement stream ended without a terminal receipt"))
+    }
+}
+
 #[derive(Serialize)]
 #[serde(untagged)]
 enum Reply {
@@ -445,15 +475,7 @@ enum Reply {
     Drain {
         drained: bool,
     },
-    EpochCloseDerivatives {
-        retirement: Option<rtdb_node::serving::custody_release::EpochDerivativeRetirement>,
-    },
-    RetiredEpochCloseDerivatives {
-        retirement: Option<rtdb_node::serving::custody_release::RetiredEpochDerivativeRetirement>,
-    },
-    PredecessorEpochDerivatives {
-        retirement: Option<rtdb_node::serving::custody_release::PredecessorEpochDerivativeRetirement>,
-    },
+
 }
 
 fn custody_result(call: &Call, reply: &impl Serialize) -> Result<flight::Result, Status> {
@@ -807,7 +829,11 @@ impl Service {
         }.await.map_err(|status| call.error(status))?;
         let deadline = self.custody_cutoff(cutoff).map_err(|status| call.error(status))?;
 
-        if matches!(&request, Request::FactCloseDerivativesRetired { .. } | Request::RetiredFactCloseDerivativesRetired(_)) {
+        if matches!(&request,
+            Request::FactCloseDerivativesRetired { .. } | Request::RetiredFactCloseDerivativesRetired(_)
+                | Request::EpochCloseDerivativesRetired { .. } | Request::RetiredEpochCloseDerivativesRetired { .. }
+                | Request::PredecessorEpochDerivativesRetired { .. } | Request::RetiredPredecessorEpochDerivativesRetired { .. },
+        ) {
             let owner = self.with_custody_cutoff(deadline, route.acquire(self, &call, &database)).await
                 .map_err(|status| call.error(status))?;
             let headers = call.response(())?.metadata().clone();
@@ -818,19 +844,21 @@ impl Service {
                     .map_err(error::anomaly).map_err(|status| call.error(status))?;
                 let mut scan = service.with_custody_cutoff(deadline, async {
                     match request {
-                        Request::FactCloseDerivativesRetired { close } => mounted.open_fact_retirement(close, call.memory()).await,
-                        Request::RetiredFactCloseDerivativesRetired(retired) => mounted.open_retired_fact_retirement(retired, call.memory()).await,
-                        _ => unreachable!("Selected a permanent row retirement action"),
+                        Request::FactCloseDerivativesRetired { close } => mounted.open_fact_retirement(close, call.memory()).await.map(RetirementStream::Fact),
+                        Request::RetiredFactCloseDerivativesRetired(retired) => mounted.open_retired_fact_retirement(retired, call.memory()).await.map(RetirementStream::Fact),
+                        Request::EpochCloseDerivativesRetired { close } => mounted.open_epoch_retirement(close, None, None).await.map(RetirementStream::Epoch),
+                        Request::RetiredEpochCloseDerivativesRetired { retired, close, routes } =>
+                            mounted.open_epoch_retirement(close, Some((retired, routes)), None).await.map(RetirementStream::Epoch),
+                        Request::PredecessorEpochDerivativesRetired { predecessor, close } =>
+                            mounted.open_epoch_retirement(close, None, Some(predecessor)).await.map(RetirementStream::Epoch),
+                        Request::RetiredPredecessorEpochDerivativesRetired { closing, predecessor, close, routes } =>
+                            mounted.open_epoch_retirement(close, Some((closing, routes)), Some(predecessor)).await.map(RetirementStream::Epoch),
+                        _ => unreachable!("Selected a custody retirement action"),
                     }.map_err(error::anomaly)
                 }).await.map_err(|status| call.error(status))?;
                 loop {
-                    let frame = match &mut scan {
-                        Some(scan) => service.with_custody_cutoff(deadline, async {
-                            scan.next().await.map_err(error::anomaly)
-                        }).await.map_err(|status| call.error(status))?,
-                        None => Some(FactRetirementFrame::Pending),
-                    }.ok_or_else(|| call.error(Status::internal("Retirement stream ended without a terminal receipt")))?;
-                    let terminal = !matches!(&frame, FactRetirementFrame::Page { .. });
+                    let frame = service.with_custody_cutoff(deadline, scan.next()).await.map_err(|status| call.error(status))?;
+                    let terminal = frame.terminal();
                     let result = custody_result(&call, &frame).map_err(|status| call.error(status))?;
                     service.check_attachment(&call, &database).map_err(|status| call.error(status))?;
                     service.require_custody_cutoff(deadline).map_err(|status| call.error(status))?;
@@ -1058,23 +1086,10 @@ impl Service {
                     .await
                     .map_err(error::anomaly)?,
             },
-            Request::FactCloseDerivativesRetired { .. } | Request::RetiredFactCloseDerivativesRetired(_) => return Err(unavailable()),
-            Request::EpochCloseDerivativesRetired { close } => Reply::EpochCloseDerivatives {
-                retirement: mounted.epoch_close_derivatives_retired(close).await.map_err(error::anomaly)?,
-            },
-            Request::RetiredEpochCloseDerivativesRetired { retired, close, routes } => {
-                Reply::RetiredEpochCloseDerivatives {
-                    retirement: mounted.retired_epoch_close_derivatives_retired(retired, close, routes).await.map_err(error::anomaly)?,
-                }
-            },
-            Request::PredecessorEpochDerivativesRetired { predecessor, close } => Reply::PredecessorEpochDerivatives {
-                retirement: mounted.predecessor_epoch_derivatives_retired(predecessor, close).await.map_err(error::anomaly)?,
-            },
-            Request::RetiredPredecessorEpochDerivativesRetired { closing, predecessor, close, routes } =>
-                Reply::PredecessorEpochDerivatives {
-                    retirement: mounted.retired_predecessor_epoch_derivatives_retired(closing, predecessor, close, routes)
-                        .await.map_err(error::anomaly)?,
-                },
+            Request::FactCloseDerivativesRetired { .. } | Request::RetiredFactCloseDerivativesRetired(_)
+                | Request::EpochCloseDerivativesRetired { .. } | Request::RetiredEpochCloseDerivativesRetired { .. }
+                | Request::PredecessorEpochDerivativesRetired { .. } | Request::RetiredPredecessorEpochDerivativesRetired { .. } =>
+                    return Err(unavailable()),
         };
         Ok(reply)
     }

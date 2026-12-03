@@ -23,6 +23,10 @@
     "proof::retired_cut::retired_cut_covers": "rust/crates/node/src/serving/custody_release/epoch_retirement/retired_cut.rs",
     "proof::retired_cut::retirement_presenter_cut_matches": "rust/crates/node/src/serving/custody_release/epoch_retirement/retired_cut.rs",
     "proof::retirement_page::confirms_retirement_page": "rust/crates/node/src/serving/custody_release/epoch_retirement/page.rs",
+    "proof::retirement_page::completes_epoch_route_roster": "rust/crates/node/src/serving/custody_release/epoch_retirement/page.rs",
+    "proof::retirement_page::confirms_mounted_epoch_terminal": "rust/crates/node/src/serving/custody_release/epoch_retirement/page.rs",
+    "proof::a_mounted_epoch_terminal_requires_the_same_writer_and_close": "verification/verus/erase_kernel/proof.rs",
+    "proof::a_mounted_epoch_terminal_requires_every_route_to_end": "verification/verus/erase_kernel/proof.rs",
     "proof::retirement_page::completes_retirement_census": "rust/crates/node/src/serving/custody_release/epoch_retirement/page.rs",
     "proof::a_retirement_terminal_requires_exhaustion_and_the_original_inventory": "verification/verus/erase_kernel/proof.rs",
     "proof::retirement_page::page_end": "rust/crates/node/src/serving/custody_release/epoch_retirement/page.rs",
@@ -32,6 +36,27 @@
     "proof::recovered_census_keeps_the_closing_store_cut_and_the_older_cut_distinct": "verification/verus/erase_kernel/proof.rs"
   },
   "controls": {
+    "accept_an_epoch_terminal_from_a_replaced_writer": {
+      "mutate": [
+        {
+          "file": "rust/crates/node/src/serving/custody_release/epoch_retirement/page.rs",
+          "find": "ensures out == (same_writer && same_close)",
+          "replace": "ensures out == same_close"
+        },
+        {
+          "file": "rust/crates/node/src/serving/custody_release/epoch_retirement/page.rs",
+          "find": "    same_writer && same_close\n}",
+          "replace": "    same_close\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/erase_kernel/proof.rs",
+          "function": "a_mounted_epoch_terminal_requires_the_same_writer_and_close",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "allow_a_retirement_terminal_before_exhaustion": {
       "mutate": [
         {
