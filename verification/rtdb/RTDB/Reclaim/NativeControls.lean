@@ -318,4 +318,48 @@ private def armedTerminal := headAt10 ++ [disposalArm 3 2 20 false, disposalArm 
 #guard rejects (armedTerminal ++ [disposal 5 4 2 4 20 20, cas 6 5 2 11 "advance_head"])
   "active mutation follows terminal disposal"
 
+private def coveredSlot (sequence revision cut : Nat) (session : String := producer) : String :=
+  event sequence "reclamation_local_admit"
+    [("session", toJson session), ("slot_sequence", toJson (0 : Nat)),
+      ("coverage_revision", toJson revision), ("cut", toJson cut)]
+
+#guard (checkRows (registered ++ [coveredSlot 4 3 4])).isOk
+
+#guard (checkRows (registered ++ [coveredSlot 4 3 5, slot 5 "reclamation_local_close" producer,
+  slot 6 "reclamation_local_drop" producer, sessionCAS 7 3 "replace_session" (some 4) none replacementCuts])).isOk
+
+private def annotatedSlot (sequence : Nat) (kind : String) (fields : List (String × Json)) : String :=
+  event sequence kind ([("session", toJson producer), ("slot_sequence", toJson (0 : Nat))] ++ fields)
+
+#guard (checkRows (registered ++ [annotatedSlot 4 "reclamation_local_admit" [("cut", toJson (4 : Nat))]])).isOk
+#guard rejects (registered ++ [annotatedSlot 4 "reclamation_local_admit" [("cut", toJson counterLimit)]])
+  "cut is out of range"
+#guard rejects (registered ++ [annotatedSlot 4 "reclamation_local_admit" [("coverage_revision", toJson (3 : Nat))]])
+  "local coverage revision requires its cut"
+#guard rejects (registered ++ [coveredSlot 4 3 4, annotatedSlot 5 "reclamation_io_begin"
+  [("cut", toJson (4 : Nat)), ("coverage_revision", toJson (3 : Nat))]])
+  "coverage fields are only valid on local admission"
+#guard rejects (registered ++ [coveredSlot 4 3 4, annotatedSlot 5 "reclamation_io_begin" [("cut", toJson (4 : Nat))]])
+  "coverage fields are only valid on local admission"
+
+#guard (checkRows (registered ++ [sessionCAS 4 3 "replace_session" (some 4) none replacementCuts,
+  coveredSlot 5 4 4])).isOk
+
+#guard rejects (registered ++ [sessionCAS 4 3 "replace_session" (some 4) none replacementCuts,
+  coveredSlot 5 4 5]) "local admission lies outside its committed coverage"
+
+#guard (checkRows (registered ++ [cas 4 3 2 11 "advance_head", coveredSlot 5 4 11])).isOk
+#guard rejects (registered ++ [cas 4 3 2 11 "advance_head", coveredSlot 5 3 11])
+  "local admission lies outside its committed coverage"
+
+#guard rejects (registered ++ [coveredSlot 4 3 4 (repeated 'e')])
+  "local admission lacks an active session at its revision"
+
+#guard rejects (registered ++ [sessionCAS 4 3 "expire_session" none (some 3) [], coveredSlot 5 4 4])
+  "local admission lacks an active session at its revision"
+
+#guard rejects (registered ++ [coveredSlot 4 4 4]) "local admission cites an absent ledger revision"
+
+#guard rejects (registered ++ [coveredSlot 4 counterLimit 4]) "coverage_revision is out of range"
+
 end RTDB.Reclaim.Native.Controls

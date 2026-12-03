@@ -113,10 +113,15 @@ structure LocalIdentity where
   sequence : Nat
   deriving DecidableEq
 
+structure LocalCoverage where
+  revision : Nat
+  cut : Position
+
 structure LocalObservation where
   sequence : Nat
   slot : LocalIdentity
   edit : LocalEdit
+  coverage : Option LocalCoverage
 
 def LocalEdit.event (slot : Nat) : LocalEdit → Exec.Observations.Event
   | .admit => .admitLocal slot
@@ -264,13 +269,33 @@ def verifyLocal (rows : List LocalObservation) : Except String Unit := do
       | throw s!"invalid local slot transition at observation {row.sequence}"
     state := next
 
+private def Ledger.checkLocalCoverage (ledger : Ledger) (observation : LocalObservation)
+    (coverage : LocalCoverage) : Except String Unit := do
+  let entry := ledger.sessions.find? fun entry => entry.1 == observation.slot.session
+  let some (_, .active session) := entry | throw "local admission lacks an active session at its revision"
+  guard (decide (coverage.cut ≤ ledger.head) && (session.cuts.any fun cuts =>
+    decide (cuts.first ≤ coverage.cut) && cuts.last.all fun last => decide (coverage.cut ≤ last)))
+    "local admission lies outside its committed coverage"
+
 def verifyLedger (rows : List Observation) : Except String Unit := do
+  let locals := rows.filterMap fun row => match row with
+    | .localSlot _ event => some event
+    | _ => none
+  let admissions := locals.filterMap fun observation => observation.coverage.map (fun coverage => (observation, coverage))
+  let mut pending := admissions.mergeSort fun left right => decide (left.2.revision ≤ right.2.revision)
   let writes := rows.filterMap fun row => match row with
     | .committed _ cas => some cas
     | _ => none
   let writes := writes.mergeSort fun left right => decide (left.replacement ≤ right.replacement)
-  let ledger ← writes.foldlM Ledger.commit {}
+  let mut ledger : Ledger := {}
+  for cas in writes do
+    ledger ← ledger.commit cas
+    let current := pending.takeWhile fun (_, coverage) => coverage.revision == ledger.revision
+    for (observation, coverage) in current do
+      ledger.checkLocalCoverage observation coverage
+    pending := pending.drop current.length
   guard (ledger.revision > 0) "no committed ledger history"
+  guard pending.isEmpty "local admission cites an absent ledger revision"
   let readbacks := rows.filterMap fun row => match row with
     | .readback _ read => some read
     | _ => none
@@ -293,9 +318,7 @@ def verifyLedger (rows : List Observation) : Except String Unit := do
       guard (deletions.any fun deletion =>
         decide (deletion.identity = identity ∧ deletion.sequence < cas.sequence))
         "settlement precedes its exact provider confirmation"
-  verifyLocal (rows.filterMap fun row => match row with
-    | .localSlot _ event => some event
-    | _ => none)
+  verifyLocal locals
 
 def verify (rows : List Observation) : Except String Nat := do
   guard (!rows.isEmpty) "no reclamation observations"
@@ -469,7 +492,15 @@ private def decodeLocal (sequence : Nat) (edit : LocalEdit) (row : Json) :
   let session ← decodeIncarnation session
   let slot ← row.getObjValAs? Nat "slot_sequence"
   guard (fitsU64 slot) "local slot sequence is out of range"
-  return ⟨sequence, ⟨session, slot⟩, edit⟩
+  let cut ← (row.getObjVal? "cut").toOption.mapM fun _ => decodeU64 row "cut"
+  let revision ← (row.getObjVal? "coverage_revision").toOption.mapM fun _ =>
+    decodeU64 row "coverage_revision"
+  let coverage ← match edit, cut, revision with
+    | .admit, some cut, some revision => pure (some ⟨revision, cut⟩)
+    | .admit, _, none | _, none, none => pure none
+    | .admit, none, some _ => throw "local coverage revision requires its cut"
+    | _, _, _ => throw "coverage fields are only valid on local admission"
+  return ⟨sequence, ⟨session, slot⟩, edit, coverage⟩
 
 private def decode (sequence : Nat) (kind : String) (row : Json) : Except String (Option Observation) := do
   if kind == "reclamation_cas" then
