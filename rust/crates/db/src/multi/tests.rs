@@ -407,9 +407,11 @@ async fn adapter_read_captures_the_selected_position_against_one_bounded_head() 
     let genesis = cell.genesis(DATABASE, None);
     let log = cell.log(DATABASE).await;
     let writer = cell.writer(DATABASE, &log, 1).await;
-    let pipeline = WritePipeline::start(Arc::new(tokio::sync::Mutex::new(writer)));
+    let residence = Arc::new(tokio::sync::Mutex::new(writer));
+    let pipeline = WritePipeline::start(Arc::clone(&residence));
     let first = pipeline.transact(put(1, 1, "first")).await.unwrap();
     let second = pipeline.transact(put(2, 2, "second")).await.unwrap();
+    residence.lock().await.hold_journal([11; 16], Lsn(1), None).await.unwrap();
 
     let at = Lsn(first.basis.position());
     let held = pipeline.capture_adapter_read(&genesis, Some(at)).await.unwrap();
@@ -418,6 +420,11 @@ async fn adapter_read_captures_the_selected_position_against_one_bounded_head() 
     assert_eq!(held.stream, log.stream());
     assert_eq!(held.basis, Some(first.basis));
     assert_eq!(held.head.cut().basis, second.basis);
+
+    let latest = pipeline.capture_adapter_read(&genesis, None).await.unwrap();
+    assert_eq!(latest.at, latest.confirmed);
+    assert!(latest.at.0 > second.basis.position());
+    assert_eq!(latest.basis, Some(second.basis));
 
     let empty = pipeline.capture_adapter_read(&genesis, Some(Lsn(0))).await.unwrap();
     assert_eq!(empty.basis, None);

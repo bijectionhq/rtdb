@@ -22,7 +22,8 @@ pub struct AdapterReadView {
     pub incarnation: Incarnation,
     pub confirmed: Lsn,
     pub at: Lsn,
-    /// `None` is the empty virtual prefix. A fork's inherited rows start at its first record.
+    /// Bounds the row projection. `at` remains the exact position for the proof, even when it is a control record.
+    /// `None` is a prefix before the first batch or inherited fork cut.
     pub basis: Option<Basis>,
 }
 
@@ -60,13 +61,16 @@ impl MultiDatabase {
         }
         let state = self.state();
         let head = self.head();
-        let basis = if at == Lsn(0) {
+        let current = head.cut().basis;
+        let basis = if at == Lsn(0) || current.position() == 0 {
             None
         } else {
-            Some(Basis::new(
-                head.cut().basis.incarnation(),
-                state.coordinates.position(at)?,
-            ))
+            let position = if let (Lsn(1), Some(lineage)) = (at, head.meta.lineage()) {
+                lineage.predecessor.through.0
+            } else {
+                state.coordinates.position(at)?.min(current.position())
+            };
+            Some(Basis::new(current.incarnation(), position))
         };
         Ok(AdapterReadView {
             head,
