@@ -1,20 +1,39 @@
 use std::sync::Arc;
 
 use bytes::Bytes;
-use rtdb_crypt::{SourceAdmissionKey, tokens::VerifiedClaims};
+use rtdb_columnar::{MemoryBudget, MemoryReservation};
+use rtdb_crypt::{Context, SourceAdmissionKey, tokens::VerifiedClaims};
+use rtdb_format::envelope::seal_header::{SealCoordinate, SealHeader};
 use rtdb_storage::{Error, ObjectKey, ObjectStore};
 use rtdb_tx::transact::{CUSTODY_RELEASE_NAMESPACE, CanonicalRequest, TrustedCustodyCommand, encoding};
 use rtdb_types::{Anomaly, Result, rtdb_v1::{Claim, ClaimEvidence, ClaimVerifier}};
 use serde::{Deserialize, Serialize};
 use tokio::sync::OnceCell;
 use uuid::Uuid;
+use zeroize::Zeroizing;
 
-use super::{NativeRequest, NativeServingScope};
+use super::{NativeCheckpointAuthority, NativeRequest, NativeServingScope};
 
 pub(crate) struct SourceAuthority {
     store: Arc<dyn ObjectStore>,
     incarnation: Uuid,
     key: OnceCell<SourceAdmissionKey>,
+    generation: Option<SourceGeneration>,
+}
+
+struct SourceGeneration {
+    authority: NativeCheckpointAuthority,
+    stream: [u8; 32],
+    memory: Arc<MemoryBudget>,
+}
+
+struct SealedAdmission {
+    bytes: Vec<u8>,
+    _memory: Arc<MemoryReservation>,
+}
+
+impl AsRef<[u8]> for SealedAdmission {
+    fn as_ref(&self) -> &[u8] { &self.bytes }
 }
 
 /// The version byte that leads a sealed admission's clear bytes.
@@ -57,7 +76,15 @@ impl ClaimVerifier for SourceClaims {
 
 impl SourceAuthority {
     pub(crate) fn new(store: Arc<dyn ObjectStore>, incarnation: [u8; 16]) -> Self {
-        Self { store, incarnation: Uuid::from_bytes(incarnation), key: OnceCell::new() }
+        Self { store, incarnation: Uuid::from_bytes(incarnation), key: OnceCell::new(), generation: None }
+    }
+
+    pub(super) fn with_generation(mut self, authority: NativeCheckpointAuthority, memory: Arc<MemoryBudget>) -> Self {
+        let mut binding = b"rtdb/source-admission/v2/".to_vec();
+        binding.extend_from_slice(self.incarnation.as_bytes());
+        let stream = rtdb_crypt::stored_frame_digest(&binding);
+        self.generation = Some(SourceGeneration { authority, stream, memory });
+        self
     }
 
     async fn key(&self, create: bool) -> Result<&SourceAdmissionKey> {
@@ -107,15 +134,34 @@ impl SourceAuthority {
             funded,
             release,
         };
-        let bytes = encoding::encode_versioned(ADMISSION_VERSION, &admission).map_err(|_| admission_encoding())?;
-        Ok(self.key(true).await?.seal(self.incarnation, &bytes)?.into())
+        let bytes = Zeroizing::new(encoding::encode_versioned(ADMISSION_VERSION, &admission).map_err(|_| admission_encoding())?);
+        match &self.generation {
+            Some(generation) => generation.seal(&bytes).await,
+            None => Ok(self.key(true).await?.seal(self.incarnation, &bytes)?.into()),
+        }
     }
 
     pub(crate) async fn open(&self, bytes: &[u8]) -> Result<Result<SourceRequest>> {
-        if let Err(error) = SourceAdmissionKey::check_envelope(bytes) { return Ok(Err(error)); }
-        let key = self.key(false).await?;
+        let _memory;
+        let clear = if SealHeader::recognizes(bytes) {
+            let generation = self.generation.as_ref().ok_or_else(|| Anomaly::new(
+                rtdb_types::AnomalyCategory::Unavailable, "rtdb/source-admission-key", "Source generation authority is unavailable",
+            ))?;
+            _memory = generation.memory.reserve(bytes.len())?;
+            match generation.open(bytes).await {
+                Ok(clear) => clear,
+                Err(error) if matches!(error.code.as_str(), "rtdb/source-admission" | "rtdb.crypt/invalid-envelope") => return Ok(Err(invalid_source())),
+                Err(error) => return Err(error),
+            }
+        } else {
+            if let Err(error) = SourceAdmissionKey::check_envelope(bytes) { return Ok(Err(error)); }
+            let key = self.key(false).await?;
+            match key.open(self.incarnation, bytes) {
+                Ok(clear) => clear,
+                Err(error) => return Ok(Err(error)),
+            }
+        };
         let request = (|| {
-            let clear = key.open(self.incarnation, bytes)?;
             let admission: Admission<SourceClaims> = match clear.split_first() {
                 Some((&ADMISSION_VERSION, admission)) => encoding::decode(admission).map_err(|_| admission_encoding())?,
                 _ => return Err(admission_encoding()),
@@ -151,6 +197,45 @@ impl SourceAuthority {
     }
 }
 
+impl SourceGeneration {
+    async fn seal(&self, bytes: &[u8]) -> Result<Bytes> {
+        let id = Uuid::new_v4().into_bytes();
+        let header = SealHeader { stream: self.stream, coordinate: SealCoordinate::Source { admission: id } };
+        let keys = self.authority.keys.as_ref();
+        let clear_bound = SealHeader::MAX_ENCODED_LEN.checked_add(bytes.len()).ok_or_else(admission_encoding)?;
+        let seal_bound = rtdb_crypt::sealed_record_size_bound(keys, clear_bound).ok_or_else(admission_encoding)?;
+        let reservation = self.memory.reserve(SealHeader::MAX_ENCODED_LEN.saturating_add(seal_bound))?;
+        let _scratch = self.memory.reserve(clear_bound.saturating_add(seal_bound.saturating_mul(2)))?;
+        let mut clear = Zeroizing::new(Vec::with_capacity(clear_bound));
+        header.encode(&mut *clear);
+        let header_len = clear.len();
+        clear.extend_from_slice(bytes);
+        let sealed = rtdb_crypt::seal_with_service(keys, self.authority.generation, Context::SourceAdmission { id }, &clear).await?;
+        let mut bytes = Vec::with_capacity(header_len + sealed.as_bytes().len());
+        bytes.extend_from_slice(&clear[..header_len]);
+        bytes.extend_from_slice(sealed.as_bytes());
+        Ok(Bytes::from_owner(SealedAdmission { bytes, _memory: reservation }))
+    }
+
+    async fn open(&self, bytes: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
+        let (header, sealed) = SealHeader::decode(self.stream, bytes).map_err(|_| invalid_source())?;
+        let SealCoordinate::Source { admission: id } = header.coordinate else { return Err(invalid_source()); };
+        let keys = self.authority.keys.as_ref();
+        let mut opened = rtdb_crypt::open(keys, self.authority.generation.domain, Context::SourceAdmission { id }, sealed).await?;
+        let payload = header.authenticated_payload(&opened.bytes).map_err(|_| invalid_source())?;
+        let prefix = opened.bytes.len() - payload.len();
+        if keys.destroyed(opened.generation).await? {
+            return Err(rtdb_crypt::erased_under_view());
+        }
+        opened.bytes.drain(..prefix);
+        Ok(opened.bytes)
+    }
+}
+
+fn invalid_source() -> Anomaly {
+    Anomaly::incorrect("rtdb/source-admission", "The source record has no valid admission authority")
+}
+
 fn admission_encoding() -> Anomaly {
     Anomaly::incorrect("rtdb/transaction-encoding", "The source admission is not in its binary encoding")
 }
@@ -181,6 +266,44 @@ mod tests {
     async fn truncated_source_admission_is_refused_before_key_publication() {
         let authority = SourceAuthority::new(Arc::new(MemoryStore::default()), [3; 16]);
         assert!(matches!(authority.open(b"truncated").await.unwrap(), Err(error) if error.code == "rtdb/source-admission"));
+    }
+
+    #[tokio::test]
+    async fn source_admission_uses_the_installed_generation_without_storing_a_legacy_key() {
+        let database = [7; 16];
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let memory = MemoryBudget::new(1 << 20);
+        let keys: Arc<dyn KeyService> = Arc::new(LocalKeyService::default());
+        let generation = ServiceGeneration {
+            domain: rtdb_storage::reclaim::names::legacy_incarnation(Uuid::from_bytes(database)),
+            generation: 3,
+        };
+        keys.create(generation).await.unwrap();
+        let authority = NativeCheckpointAuthority { keys, generation };
+        let submitter = SourceAuthority::new(Arc::clone(&store), database)
+            .with_generation(authority.clone(), Arc::clone(&memory));
+        let transaction = Transact {
+            key: vec![4; 16], require: Vec::new(), window: Window::default(), guards: Vec::new(),
+            ops: vec![Op::DropBranch { branch: "child".into() }], otherwise: Vec::new(),
+            requires: Vec::new(), custody_request_digest: None, request_memory: None,
+        };
+        let canonical = transaction.canonical_request().unwrap();
+        let bytes = submitter.seal(NativeRequest { transaction, scope: None, claims: VerifiedClaims::default(), funding: None }).await.unwrap();
+        assert!(SealHeader::recognizes(&bytes));
+        let legacy = ObjectKey::new(format!("~rtdb-v1/{}/source-admission-key", Uuid::from_bytes(database))).unwrap();
+        assert!(matches!(store.get(&legacy).await, Err(Error::MissingObject(_))));
+
+        let writer = SourceAuthority::new(Arc::clone(&store), database)
+            .with_generation(authority.clone(), Arc::clone(&memory));
+        let replayed = writer.open(&bytes).await.unwrap().unwrap();
+        assert_eq!(replayed.transaction.canonical_request().unwrap(), canonical);
+        let other = SourceAuthority::new(store, [8; 16]).with_generation(authority, memory);
+        assert!(matches!(other.open(&bytes).await.unwrap(), Err(error) if error.code == "rtdb/source-admission"));
+
+        let mut changed = bytes.to_vec();
+        let last = changed.len() - 1;
+        changed[last] ^= 1;
+        assert!(matches!(writer.open(&changed).await.unwrap(), Err(error) if error.code == "rtdb/source-admission"));
     }
 
     #[tokio::test]

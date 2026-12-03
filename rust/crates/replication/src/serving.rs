@@ -361,7 +361,11 @@ impl NativeServing {
         let floor = head.cut().basis;
         let key_generation = authority.checkpoints.as_ref().map(|keys| keys.generation.generation);
         let (view, receiver) = watch::channel(NativeServingView { head: head.clone(), batches: Arc::default(), floor, key_generation });
-        let source_authority = Arc::new(SourceAuthority::new(store, authority.incarnation));
+        let mut source_authority = SourceAuthority::new(store, authority.incarnation);
+        if let Some(keys) = &authority.checkpoints {
+            source_authority = source_authority.with_generation(keys.clone(), Arc::clone(&memory));
+        }
+        let source_authority = Arc::new(source_authority);
         (Self {
             funded_record_limit: None,
             authority, fold: TransactState::new(head, memory), pipeline: None,

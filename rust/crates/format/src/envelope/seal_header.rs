@@ -33,6 +33,10 @@ pub struct SealHeader {
 impl SealHeader {
     pub const MAX_ENCODED_LEN: usize = VERSION.len() + 32 + 1 + 8 + 16;
 
+    pub fn recognizes(bytes: &[u8]) -> bool {
+        bytes.starts_with(VERSION)
+    }
+
     pub fn encode(self, output: &mut impl BufMut) {
         output.put_slice(VERSION);
         output.put_slice(&self.stream);
