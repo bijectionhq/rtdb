@@ -40,7 +40,7 @@ pub mod backup;
 pub mod restore;
 pub mod roots;
 mod seat;
-pub use seat::Won;
+pub use seat::{FENCE_CERTIFICATE, Won, checked_head};
 mod park;
 pub use park::ColdParked;
 mod fresh;

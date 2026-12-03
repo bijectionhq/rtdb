@@ -905,36 +905,15 @@ pub(crate) fn millis(duration: Duration) -> Millis { i64::try_from(duration.as_m
 /// but a park to retry through storage, which folds the recovered tail into a new root and seals again.
 pub const ROOT_UNSETTLED: &str = "rtdb.multi/root-unsettled";
 
-/// The code of a head whose fence certificate does not admit the end it records, or a log refusal of one
-/// (`LogError::InvalidFence`).
-pub const FENCE_CERTIFICATE: &str = "rtdb/fence-certificate";
+pub use rtdb_db::FENCE_CERTIFICATE;
 
 pub(crate) fn fence_refused() -> Anomaly {
     Anomaly::fault(FENCE_CERTIFICATE, "A head's fence certificate does not admit the end and chain it records")
 }
 
-/// Checks a head value read from a register before anything acts on it: following its `successor`, adopting it,
-/// answering `Gone` or `Elsewhere` from it, waking or forking from it, a timer settling on it. The register's
-/// compare-and-set cannot inspect values (the TLA+ round-2 reader rule), so every reader checks the certificate a `Cold`
-/// or `End` carries rather than trust whoever wrote it. Refuses [`FENCE_CERTIFICATE`] when:
-/// - `Head::verify_recorded` fails: the replies are not from distinct members of the sealed segment signing under their
-///   `Member.key`, or neither a quorum's end and chain nor a declared loss's are the ones the head records;
-/// - a `Cold`, or an `End` that declares no loss, records its end on a certificate short of a quorum. Only a declared
-///   loss may (the answering minority's certificate, `end = base − 1`, the base chain), and `verify_recorded` alone
-///   would admit one on any head whose segment held nothing;
-/// - an `End` declares a loss with no sealed segment: a declared loss seals over the segment it lost.
-///
-/// A `Hot` value, and a `Cold` or `End` with no certificate (after a create, a fork, a cold re-root, or an adopt
-/// without one), pass. The loss evidence itself is not in the head (`Head::End` keeps only `lost`): Logkeeper's seal
-/// checked it against the genesis.
+/// [`rtdb_db::checked_head`]: every reader of a head, in the control plane and in storage, checks it the same way.
 pub(crate) fn checked(head: &Head) -> Result<()> {
-    let admitted = head.verify_recorded().is_ok() && match head {
-        Head::Cold { through: end, chain, sealed: Some(sealed), .. }
-        | Head::End { end, chain, sealed: Some(sealed), lost: false, .. } => sealed.admits(*end, chain, false).is_ok(),
-        Head::End { sealed: None, lost: true, .. } => false,
-        _ => true,
-    };
-    if admitted { Ok(()) } else { Err(fence_refused()) }
+    rtdb_db::checked_head(head)
 }
 
 pub(crate) fn log_error(error: LogError) -> Anomaly {

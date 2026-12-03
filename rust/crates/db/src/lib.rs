@@ -19,7 +19,7 @@ pub use multi::{
 pub use rtdb_stream_journal::JournalId;
 pub use multi::fork::{ForkFrom, ForkPoint, RestorableRange};
 pub use multi::roots::{ColdImage, ColdRoot, ForkCut, ForkRoot, RootRef, newest_cold, newest_root, put_birth_root};
-pub use multi::{ColdParked, FreshCut, FreshProbe, Won, due::{Due, DueKind}};
+pub use multi::{ColdParked, FENCE_CERTIFICATE, FreshCut, FreshProbe, Won, checked_head, due::{Due, DueKind}};
 #[cfg(any(test, feature = "test-util"))]
 pub use multi::LogCell;
 pub use multi::adapter_erase::{EraseReach, EraseRows, EraseSelector, ErasedRows};
