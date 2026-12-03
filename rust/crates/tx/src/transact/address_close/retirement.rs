@@ -12,7 +12,8 @@ use sha2::{Digest, Sha256};
 
 use super::{
     ADDRESS_CLOSE_ORDINAL_BASE, CLOSED, EPOCH_CLOSE_ROUTES, EPOCH_CLOSE_WINDOW, ClosureRoute, FactClosePolicy,
-    LogicalFactId, NativeClosureCoverage, QUEUE, ROOT, StoreStamp, append_position, scan,
+    LogicalFactId, NativeClosureCoverage, OriginalNativeReadiness, QUEUE, ROOT, StoreStamp, append_position,
+    scan::{self, NativeClose, admits_fact_followup}, survivor::one_partition,
 };
 
 mod clock;
@@ -39,6 +40,49 @@ impl FactCloseRetirementRequest {
             return None;
         }
         hold_cutoff_ns(self.first_micros, hold_window_micros, self.retire_ns)
+    }
+}
+
+/// A separate serving settlement for a repeated close of the same Original row.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FactCloseFollowup {
+    pub first: FactCloseRetirementRequest,
+    pub close_micros: i64,
+    pub close_version: u64,
+    pub close_ordinal: u64,
+}
+
+impl FactCloseFollowup {
+    pub(super) fn native_readiness(&self, index: &BranchIndex, observed_at: u64) -> Result<Option<OriginalNativeReadiness>> {
+        let close = &self.first;
+        if self.close_ordinal < ADDRESS_CLOSE_ORDINAL_BASE
+            || !admits_fact_followup(close.first_version, close.first_micros, self.close_version, self.close_micros, close.at)
+        {
+            return Ok(None);
+        }
+        let Some(first) = OriginalFactClose::authenticate(index, close.clone())? else { return Ok(None); };
+        let head = index.head();
+        let stamp = StoreStamp { micros: self.close_micros, version: self.close_version };
+        let view = index.view(MAIN_BRANCH, At::Exactly(Basis::new(close.original, close.at)), Layer::Merged, head.system_time)?;
+        let written = Basis::new(close.original, self.close_version);
+        let mut marker = close.source.fact_marker_prefix(&close.id);
+        append_position(&mut marker, stamp, self.close_ordinal);
+        if exact(&view, marker, written)?.as_deref() != Some(&[][..]) {
+            return Ok(None);
+        }
+        let input = first.input();
+        let Some((routes, policy)) = read_fact_occurrence(&view, close, stamp, self.close_ordinal, &input)? else { return Ok(None); };
+        if !one_partition(close.source, &routes) {
+            return Ok(None);
+        }
+        let roster = OriginalFactClose::route_commitment(&routes);
+        let coverage = scan::authenticate_native_coverage(index, close.original, NativeClose {
+            stamp, ordinal: self.close_ordinal, input: &input, routes: &routes, policy: policy.sha256, roster,
+        }, Some(first.native_close(&input)), observed_at)?;
+        Ok(coverage.map(|coverage| OriginalNativeReadiness {
+            routes, policy_sha256: policy.sha256, routes_sha256: roster, coverage,
+        }))
     }
 }
 
@@ -78,11 +122,19 @@ impl OriginalFactClose {
     }
 
     pub(super) fn native_coverage_at(&self, index: &BranchIndex, observed_at: u64) -> Result<Option<NativeClosureCoverage>> {
-        let close = &self.request;
-        let stamp = StoreStamp { micros: close.first_micros, version: close.first_version };
-        let input = [close.source.queue_source().as_slice(), close.id.0.as_bytes()].concat();
-        scan::authenticate_native_coverage(index, close.original, stamp, close.first_ordinal, &input, &self.routes,
-            self.policy_sha256, self.routes_sha256, observed_at)
+        scan::authenticate_native_coverage(index, self.request.original, self.native_close(&self.input()), None, observed_at)
+    }
+
+    fn input(&self) -> Vec<u8> {
+        [self.request.source.queue_source().as_slice(), self.request.id.0.as_bytes()].concat()
+    }
+
+    fn native_close<'a>(&'a self, input: &'a [u8]) -> NativeClose<'a> {
+        NativeClose {
+            stamp: StoreStamp { micros: self.request.first_micros, version: self.request.first_version },
+            ordinal: self.request.first_ordinal, input, routes: &self.routes,
+            policy: self.policy_sha256, roster: self.routes_sha256,
+        }
     }
 
     /// The caller validates the canonical route order before hashing it.
@@ -143,46 +195,56 @@ impl OriginalFactClose {
             return Ok(None);
         }
 
-        let mut roster_key = request.source.fact_routes_prefix(&request.id);
-        append_position(&mut roster_key, stamp, ordinal);
-        let Some(roster_bytes) = exact(&view, roster_key, written)? else { return Ok(None) };
-        let Some(routes) = request.source.decode_route_vector(&roster_bytes) else { return Ok(None) };
         let input = [
             request.source.queue_source().as_slice(),
             request.id.0.as_bytes(),
         ].concat();
-        for route in &routes {
-            let mut queue_key = route.namespace_at_relation(QUEUE);
-            append_position(&mut queue_key, stamp, ordinal);
-            if exact(&view, queue_key, written)?.as_deref() != Some(input.as_slice()) {
-                return Ok(None);
-            }
-        }
-
-        let mut policy_key = request.source.fact_policy_prefix(&request.id);
-        append_position(&mut policy_key, stamp, ordinal);
-        let Some(policy_bytes) = exact(&view, policy_key, written)? else {
-            return Ok(None);
-        };
-        let policy = FactClosePolicy::decode(&policy_bytes)?;
+        let Some((routes, policy)) = read_fact_occurrence(&view, &request, stamp, ordinal, &input)? else { return Ok(None); };
         let Some(hold_cutoff_ns) = hold_cutoff_ns(stamp.micros, policy.hold_window_micros, request.retire_ns)
         else {
             return Ok(None);
         };
-        if policy.audit.is_none() {
-            return Ok(None);
-        }
-        let mut hash = Sha256::new();
-        hash.update(b"bijection.owned.fact-close-policy.v1\0");
-        hash.update(policy_bytes);
         Ok(Some(Self {
             request,
-            policy_sha256: hash.finalize().into(),
+            policy_sha256: policy.sha256,
             routes_sha256: Self::route_commitment(&routes),
             routes,
             hold_cutoff_ns,
         }))
     }
+}
+
+struct ReadFactPolicy {
+    hold_window_micros: i64,
+    sha256: [u8; 32],
+}
+
+fn read_fact_occurrence(
+    view: &BranchView<'_>, request: &FactCloseRetirementRequest, stamp: StoreStamp, ordinal: u64, input: &[u8],
+) -> Result<Option<(Vec<ClosureRoute>, ReadFactPolicy)>> {
+    let written = Basis::new(request.original, stamp.version);
+    let mut roster_key = request.source.fact_routes_prefix(&request.id);
+    append_position(&mut roster_key, stamp, ordinal);
+    let Some(roster_bytes) = exact(view, roster_key, written)? else { return Ok(None); };
+    let Some(routes) = request.source.decode_route_vector(&roster_bytes) else { return Ok(None); };
+    for route in &routes {
+        let mut queue_key = route.namespace_at_relation(QUEUE);
+        append_position(&mut queue_key, stamp, ordinal);
+        if exact(view, queue_key, written)?.as_deref() != Some(input) {
+            return Ok(None);
+        }
+    }
+    let mut policy_key = request.source.fact_policy_prefix(&request.id);
+    append_position(&mut policy_key, stamp, ordinal);
+    let Some(policy_bytes) = exact(view, policy_key, written)? else { return Ok(None); };
+    let policy = FactClosePolicy::decode(&policy_bytes)?;
+    if policy.audit.is_none() {
+        return Ok(None);
+    }
+    let mut hash = Sha256::new();
+    hash.update(b"bijection.owned.fact-close-policy.v1\0");
+    hash.update(policy_bytes);
+    Ok(Some((routes, ReadFactPolicy { hold_window_micros: policy.hold_window_micros, sha256: hash.finalize().into() })))
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -279,8 +341,10 @@ impl OriginalEpochClose {
         let close = &self.request;
         let stamp = StoreStamp { micros: close.close_micros, version: close.close_version };
         let input = [close.source.queue_source().as_slice(), &close.family_token, &close.epoch.to_be_bytes()].concat();
-        scan::authenticate_native_coverage(index, close.original, stamp, close.close_ordinal, &input, &self.routes,
-            self.policy_sha256, self.routes_sha256, observed_at)
+        scan::authenticate_native_coverage(index, close.original, NativeClose {
+            stamp, ordinal: close.close_ordinal, input: &input, routes: &self.routes,
+            policy: self.policy_sha256, roster: self.routes_sha256,
+        }, None, observed_at)
     }
 
     pub fn authenticate(index: &BranchIndex, request: EpochCloseRetirementRequest) -> Result<Option<Self>> {

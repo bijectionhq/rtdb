@@ -3,7 +3,7 @@ use rtdb_types::Result;
 use serde::{Deserialize, Serialize};
 
 use super::{
-    ClosureRoute, EpochCloseRetirementRequest, FactCloseRetirementRequest, NativeClosureCoverage,
+    ClosureRoute, EpochCloseRetirementRequest, FactCloseFollowup, FactCloseRetirementRequest, NativeClosureCoverage,
     OriginalEpochClose, OriginalFactClose,
 };
 
@@ -12,6 +12,7 @@ use super::{
 pub enum OriginalClosureRequest {
     Epoch(EpochCloseRetirementRequest),
     Fact(FactCloseRetirementRequest),
+    FactFollowup(FactCloseFollowup),
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -28,6 +29,7 @@ impl OriginalClosureRequest {
         match self {
             Self::Epoch(close) => close.original,
             Self::Fact(close) => close.original,
+            Self::FactFollowup(close) => close.first.original,
         }
     }
 
@@ -35,6 +37,7 @@ impl OriginalClosureRequest {
         match self {
             Self::Epoch(close) => close.source,
             Self::Fact(close) => close.source,
+            Self::FactFollowup(close) => close.first.source,
         }
     }
 
@@ -42,6 +45,7 @@ impl OriginalClosureRequest {
         match self {
             Self::Epoch(close) => close.at,
             Self::Fact(close) => close.at,
+            Self::FactFollowup(close) => close.first.at,
         }
     }
 
@@ -60,6 +64,10 @@ impl OriginalClosureRequest {
                     version: close.first_version,
                 },
                 close.first_ordinal,
+            ),
+            Self::FactFollowup(close) => (
+                StoreStamp { micros: close.close_micros, version: close.close_version },
+                close.close_ordinal,
             ),
         }
     }
@@ -107,12 +115,13 @@ impl OriginalClosureRequest {
                         coverage,
                     })
             }
+            Self::FactFollowup(request) => request.native_readiness(index, observed_at)?,
         };
         Ok(readiness)
     }
 }
 
-fn one_partition(source: ClosureRoute, routes: &[ClosureRoute]) -> bool {
+pub(super) fn one_partition(source: ClosureRoute, routes: &[ClosureRoute]) -> bool {
     routes
         .iter()
         .all(|route| route.partition == source.partition)

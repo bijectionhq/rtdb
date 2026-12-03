@@ -18,7 +18,7 @@ mod retirement;
 pub(super) mod scan;
 pub(super) mod settlement;
 mod survivor;
-pub use retirement::{EpochCloseRetirementRequest, EpochRetirementProfile, FactCloseRetirementRequest, OriginalEpochClose, OriginalFactClose};
+pub use retirement::{EpochCloseRetirementRequest, EpochRetirementProfile, FactCloseFollowup, FactCloseRetirementRequest, OriginalEpochClose, OriginalFactClose};
 pub use scan::NativeClosureCoverage;
 pub use survivor::{OriginalClosureRequest, OriginalNativeReadiness};
 

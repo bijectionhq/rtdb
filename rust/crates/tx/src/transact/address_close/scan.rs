@@ -6,6 +6,7 @@ use super::{super::*, ADDRESS_CLOSE_ORDINAL_BASE, CLOSE_SOURCE_BYTES, ClosureRou
     marker::{ContributionKey, ContributionKind}};
 
 mod page;
+pub(super) use page::admits_fact_followup;
 use page::{SCAN_PAGE_ENTRIES, admits_marker_scan_page, admits_native_completion_observation, covers_native_contributor, preserves_native_coverage,
     publishes_native_completion};
 
@@ -201,43 +202,74 @@ pub(in crate::transact) fn check_custody_observation(
     Ok(())
 }
 
+pub(super) struct NativeClose<'a> {
+    pub stamp: StoreStamp,
+    pub ordinal: u64,
+    pub input: &'a [u8],
+    pub routes: &'a [ClosureRoute],
+    pub policy: [u8; 32],
+    pub roster: [u8; 32],
+}
+
+impl NativeClose<'_> {
+    fn position(&self) -> OrderedPosition {
+        let mut closure = [0; 24];
+        closure[..16].copy_from_slice(&self.stamp.encode());
+        closure[16..].copy_from_slice(&self.ordinal.to_be_bytes());
+        closure
+    }
+}
+
 pub(super) fn authenticate_native_coverage(
-    index: &BranchIndex, original: [u8; 16], stamp: StoreStamp, ordinal: u64,
-    input: &[u8], routes: &[ClosureRoute], policy: [u8; 32], roster: [u8; 32], observed_at: u64,
+    index: &BranchIndex, original: [u8; 16], close: NativeClose<'_>,
+    first_custody: Option<NativeClose<'_>>, observed_at: u64,
 ) -> Result<Option<NativeClosureCoverage>> {
     let head = index.head();
-    if original != head.basis.incarnation() || routes.is_empty() || stamp.version >= observed_at || observed_at > head.basis.position() {
+    if original != head.basis.incarnation() || close.routes.is_empty()
+        || close.stamp.version >= observed_at || observed_at > head.basis.position()
+    {
         return Ok(None);
     }
     index.require_local_custody()?;
     let view = index.view(MAIN_BRANCH, At::Exactly(Basis::new(original, observed_at)), Layer::Merged, head.system_time)?;
-    let mut closure = [0; 24];
-    closure[..16].copy_from_slice(&stamp.encode());
-    closure[16..].copy_from_slice(&ordinal.to_be_bytes());
-    let (fence_key, expected_fence) = custody_fence_point(original, closure, input, policy, roster)?;
+    let closure = close.position();
+    let custody = first_custody.as_ref().unwrap_or(&close);
+    if first_custody.is_some() && (custody.input != close.input
+        || ContributionKind::from_input(close.input) != Some(ContributionKind::Fact)
+        || !admits_fact_followup(custody.stamp.version, custody.stamp.micros, close.stamp.version, close.stamp.micros, observed_at))
+    {
+        return Ok(None);
+    }
+    let (fence_key, expected_fence) = custody_fence_point(original, custody.position(), custody.input, custody.policy, custody.roster)?;
     let Some(fence) = page(&view, point(&fence_key), None, 1)?.entries.into_iter().next() else { return Ok(None); };
     let written = fence.written.position();
     let writer_at_fence = index.store_writer_claim_at(written).is_some_and(|writer| writer.generation < written);
     if !admits_native_completion_observation(
         fence.key == fence_key, fence.written.incarnation() == original && writer_at_fence,
-        stamp.version, written, observed_at, fence.value.as_deref() == Some(expected_fence.as_slice()),
+        custody.stamp.version, written, observed_at, fence.value.as_deref() == Some(expected_fence.as_slice()),
     ) { return Ok(None); }
-    let input_sha256: [u8; 32] = Sha256::digest(input).into();
+    let input_sha256: [u8; 32] = Sha256::digest(close.input).into();
     let mut hash = Sha256::new();
-    hash.update(b"rtdb.store/closure-native-roster/v2\0");
+    if first_custody.is_some() {
+        hash.update(b"rtdb.store/closure-followup-native-roster/v1\0");
+        hash.update(close.policy);
+        hash.update(close.roster);
+    } else {
+        hash.update(b"rtdb.store/closure-native-roster/v2\0");
+    }
     hash.update(original);
     hash.update(closure);
     hash.update(input_sha256);
     hash.update(fence.written.to_bytes());
     hash.update(expected_fence);
-    for route in routes {
+    for route in close.routes {
         let key = completion_key(*route, closure);
         let Some(entry) = page(&view, point(&key), None, 1)?.entries.into_iter().next() else { return Ok(None); };
         let raw = entry.value.as_deref().ok_or_else(invalid)?;
         let receipt = encoding::decode::<NativeCompletion>(raw).map_err(|_| invalid())?;
         if !admits_native_completion_observation(
             entry.key == key, entry.written == receipt.published && receipt.published.incarnation() == original,
-            stamp.version, receipt.published.position(), observed_at,
+            close.stamp.version, receipt.published.position(), observed_at,
             receipt.input_sha256 == input_sha256 && receipt.coverage.transcript_sha256 != [0; 32],
         ) { return Err(invalid()); }
         hash.update(route.queue_source());

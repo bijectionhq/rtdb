@@ -277,6 +277,9 @@ surface StatelessDatabase {
         -- Exact closure controls, Root receipts, place journals, and catalog declarations remain readable for custody and recovery.
         -- Native ordered guards, bounds and unique claims refuse pending partitions before trusting their derivative state.
         -- Pending records carry the original incarnation and ordered close position.
+        -- Serving settlement for a repeated permanent close authenticates its own strictly later position, ordered roster and complete native route receipts.
+        -- It requires the same fact's installed first custody fence and its signed survivor evidence at the settlement cut.
+        -- The settlement clears only that occurrence's pending point and preserves the first close's fixed destruction policy.
         -- The writer capability is absent until the complete provider path is ready.
 
     @guarantee StoreReadmissionEpochSeeds

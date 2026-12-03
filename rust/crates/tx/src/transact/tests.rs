@@ -1043,6 +1043,89 @@ fn empty_fact_marker_pages_advance_each_queued_route_and_replay() {
 }
 
 #[test]
+fn repeated_fact_settlement_uses_its_roster_and_the_first_custody_fence() {
+    use rtdb_index::branches::store::closure_fence::PendingClosure;
+
+    let mut state = TransactState::new(INCARNATION);
+    let fence = StoreWriterFence { epoch: 1, writer: Some([3; 16]) };
+    let claim = [4; 16];
+    let generation = commit(&mut state, 1, &Transact::claim_store_writer(INCARNATION, fence, claim)).basis.position();
+    let writer = StoreWriterClaim { fence, generation, claim };
+    let admit = |mut command: Transact| {
+        command.guards.push(Guard::StoreWriterGeneration { incarnation: INCARNATION, fence, generation, claim });
+        command
+    };
+    let source = ClosureRoute { partition: *b"bijection.public", world: [0; 16], relation: [7; 16] };
+    let first_route = ClosureRoute { relation: [8; 16], ..source };
+    let later_route = ClosureRoute { relation: [9; 16], ..source };
+    let text = format!("a1_{}", "A".repeat(64));
+    let id = LogicalFactId::try_from(text.clone()).unwrap();
+    let close = |key, policy: &[u8], route| admit(request(key, vec![Op::StoreCloses {
+        append: StoreAppend { writes: vec![], bounds: vec![], derives: vec![], window: Window::default(), alternative: None },
+        closes: vec![StoreClose::Fact(StoreFactClose { logical_fact_id: id.clone(), source, routes: vec![source, route],
+            policy: FactClosePolicy::decode(policy).unwrap() })],
+    }]));
+    commit(&mut state, 2, &close(6, br#"{"hold_window_micros":100,"canonical_label":"private","covering_member_tags":[],"audit":{"id":"first","destruction_label":null}}"#, first_route));
+    commit(&mut state, 3, &close(7, br#"{"hold_window_micros":200,"canonical_label":"private","covering_member_tags":[],"audit":{"id":"later","destruction_label":null}}"#, later_route));
+
+    let ordinal = 1 << 63;
+    let first = FactCloseRetirementRequest {
+        original: INCARNATION, source, id, first_micros: 20, first_version: 2, first_ordinal: ordinal,
+        at: 3, retire_ns: 130_000,
+    };
+    let original = OriginalFactClose::authenticate(state.index(), first.clone()).unwrap().unwrap();
+    let mut followup = FactCloseFollowup { first, close_micros: 30, close_version: 3, close_ordinal: ordinal };
+    let read = |state: &TransactState, request: &FactCloseFollowup| {
+        OriginalClosureRequest::FactFollowup(request.clone()).native_readiness(state.index(), state.index().head().basis.position()).unwrap()
+    };
+    let scan = |state: &mut TransactState, route, position| {
+        let mut pipeline = TransactPipeline::new(state.clone(), position, 1).unwrap();
+        let Some(Decision::Append { record, .. }) = pipeline.decide_closure_scan(route, writer, Timestamp(position as i64 * 10)).unwrap()
+            else { panic!("expected a terminal empty route"); };
+        state.apply(position, TransactionRecord::decode(&record).unwrap()).unwrap();
+    };
+    scan(&mut state, source, 4);
+    scan(&mut state, source, 5);
+    let first_stamp = StoreStamp { micros: 20, version: 2 };
+    let later_stamp = StoreStamp { micros: 30, version: 3 };
+    let ordered = |stamp: StoreStamp| [stamp.encode().as_slice(), &ordinal.to_be_bytes()].concat();
+    let input = [source.partition.as_slice(), &source.world, &source.relation, text.as_bytes()].concat();
+    let (key, digest) = address_close::scan::custody_fence_point(INCARNATION, ordered(first_stamp).try_into().unwrap(), &input,
+        original.policy_sha256(), original.routes_sha256()).unwrap();
+    let point = |key: &[u8]| KeyRange { start: key.to_vec(), end: Some([key, &[0]].concat()) };
+    let write = |key, value| StoreWrite { key, value: Some(value), key_stamp: None, value_stamp: None };
+    let custody = admit(store_append(8, 5, vec![point(&key)], vec![write(key, digest.to_vec())], Window::default()));
+    let mut no_custody = state.clone();
+    commit(&mut state, 6, &custody);
+    assert!(read(&state, &followup).is_none());
+    scan(&mut no_custody, later_route, 6);
+    assert!(read(&no_custody, &followup).is_none());
+    scan(&mut state, later_route, 7);
+
+    let ready = read(&state, &followup).unwrap();
+    assert_eq!(ready.routes, vec![source, later_route]);
+    assert!(original.native_coverage(state.index()).unwrap().is_none());
+    for wrong in [
+        FactCloseFollowup { close_ordinal: ordinal + 1, ..followup.clone() },
+        FactCloseFollowup { close_micros: 20, close_version: 2, ..followup.clone() },
+        FactCloseFollowup { first: FactCloseRetirementRequest { first_micros: 30, first_version: 3, ..followup.first.clone() }, ..followup.clone() },
+    ] {
+        assert!(read(&state, &wrong).is_none());
+    }
+    followup.first.at = ready.coverage.observed_at;
+    let receipt_key = [b"\x00\x04hostowned.closure-settlement.v1\0\x01".as_slice(), &INCARNATION, &ordered(later_stamp)].concat();
+    let close = OriginalClosureRequest::FactFollowup(followup);
+    let payload = serde_json::to_vec(&serde_json::json!({"close": close, "native_commitment": ready.coverage.commitment,
+        "inventory_commitment": [3u8; 32], "disposition_commitment": [4u8; 32]})).unwrap();
+    commit(&mut state, 8, &admit(store_append(9, 7, vec![point(&receipt_key)], vec![write(receipt_key, payload)], Window::default())));
+    let view = state.index().view(MAIN_BRANCH, At::Latest, Layer::Merged, Timestamp(80)).unwrap();
+    let first_pending = PendingClosure { partition: source.partition, required: basis(2), stamp: first_stamp, ordinal };
+    let later_pending = PendingClosure { required: basis(3), stamp: later_stamp, ..first_pending };
+    assert!(view.store_value(&first_pending.bytes().0).unwrap().is_some());
+    assert!(view.store_value(&later_pending.bytes().0).unwrap().is_none());
+}
+
+#[test]
 fn fact_scan_stops_at_uncertified_contributions_and_keeps_the_serving_fence() {
     use ::store::derive::{self, Derive, DeriveEntry, DeriveInterval, DeriveLevel, DeriveMode, EntryKind};
     use rtdb_index::branches::store::{Projection, StoreRead, closure_fence::{CONTRIBUTION, FACT_CONTRIBUTION, MARKER_PUBLICATION}};

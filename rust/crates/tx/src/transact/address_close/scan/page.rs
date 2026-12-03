@@ -42,3 +42,10 @@ pub(super) fn admits_native_completion_observation(
 ) -> bool {
     exact_key && exact_publication && close > 0 && close < written && written <= head && exact_input
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (first > 0 && first < later && later <= held && first_micros <= later_micros),
+))]
+pub(crate) fn admits_fact_followup(first: u64, first_micros: i64, later: u64, later_micros: i64, held: u64) -> bool {
+    first > 0 && first < later && later <= held && first_micros <= later_micros
+}

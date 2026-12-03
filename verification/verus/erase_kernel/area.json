@@ -5,6 +5,8 @@
     "--crate-type=lib"
   ],
   "required_functions": {
+    "proof::marker_scan_page::admits_fact_followup": "rust/crates/tx/src/transact/address_close/scan/page.rs",
+    "proof::a_repeated_fact_close_requires_a_distinct_later_append_within_the_cut": "verification/verus/erase_kernel/proof.rs",
     "proof::survivor_readiness::confirms_survivor_readiness": "rust/crates/node/src/serving/custody_release/survivor_readiness/admission.rs",
     "proof::early_survivors_require_the_mounted_writer_and_the_exact_cut": "verification/verus/erase_kernel/proof.rs",
     "proof::closure_floor::covers_closure_floor": "rust/crates/index/src/branches/store/closure_fence/admission.rs",
@@ -63,6 +65,22 @@
     "proof::recovered_census_keeps_the_closing_store_cut_and_the_older_cut_distinct": "verification/verus/erase_kernel/proof.rs"
   },
   "controls": {
+    "settle_a_fact_followup_at_the_first_close": {
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/address_close/scan/page.rs",
+          "find": "    first > 0 && first < later && later <= held && first_micros <= later_micros\n}",
+          "replace": "    first > 0 && first <= later && later <= held && first_micros <= later_micros\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/address_close/scan/page.rs",
+          "function": "admits_fact_followup",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "serve_survivors_from_another_native_cut": {
       "mutate": [
         {

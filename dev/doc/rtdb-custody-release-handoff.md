@@ -533,6 +533,11 @@ RTDB rechecks the full mounted writer fence and the ordered close after live ret
 
 The managed `Dispose` grant or the authenticated Original owner can request `closure_survivors_ready` on `rtdb.custody.v1.Release`.
 The action takes `close: {"epoch": {...}}` or `close: {"fact": {...}}` with the same live Original close fields, and `local_enrollment: {"count": n, "sha256": [...]}`.
+A repeated permanent close takes `close: {"fact_followup": {"first": {...}, "close_micros": t, "close_version": v, "close_ordinal": o}}`, with the live fact request under `first`.
+The provider uses `first` for the installed custody fence, destruction deadline and frozen local enrollment.
+The other coordinates select a strictly later append for the same Original fact, which supplies its own marker, policy, route roster and route completion receipts.
+The later native commitment binds both the installed first custody fence and the independently completed later roster.
+The `fact_followup` form clears only the later occurrence's pending point.
 Compute the local seal over `bijection.owned.closure-local-enrollment.v1` followed by a zero byte and the distinct, locally authenticated Bijection publication fingerprints, in ascending byte order.
 The empty enrollment uses the hash of the domain alone.
 
@@ -540,7 +545,9 @@ RTDB first checks the Original close, its custody settlement and every native ro
 It contacts the commissioned provider only for a complete native roster in one written partition.
 The signed HTTPS `closure_survivors` request contains the mounted `authority`, `presenter_written`, `close`, `native` and `local_enrollment` in `request`.
 `native` carries the frozen `routes`, `policy_sha256`, `routes_sha256` and `coverage`, which contains `observed_at` and `commitment`.
-Open the independently frozen physical inventory for that exact close. Match the seal against the local Bijection publication population within that inventory.
+Open the independently frozen physical inventory for that exact close.
+For `fact_followup`, use the first close's frozen fact enrollment and corroborate the later occurrence's reported routes and serving disposition at the named cut.
+Match the seal against the local Bijection publication population within that inventory.
 Authenticate each old generation's exclusion from new serving and the exact selected survivor generation covering its accepted occurrences at `native.coverage.observed_at`.
 Sign `null` while any inventory, exclusion or survivor evidence is missing. Otherwise sign the echoed `request`, `generation_count`, `inventory_sha256` and `disposition_sha256`.
 The inventory commitment binds every generation in the frozen roster. The disposition commitment binds each old generation, its ordered serving exclusion and the selected survivor publication and covered close at the requested basis.

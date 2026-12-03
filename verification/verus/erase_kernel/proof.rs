@@ -27,6 +27,14 @@ fn early_survivors_require_the_mounted_writer_and_the_exact_cut() {
     assert(unchanged && !successor && !foreign_cut && !unsigned);
 }
 
+fn a_repeated_fact_close_requires_a_distinct_later_append_within_the_cut() {
+    let distinct = marker_scan_page::admits_fact_followup(2, 20, 3, 20, 3);
+    let same_append = marker_scan_page::admits_fact_followup(2, 20, 2, 20, 3);
+    let future = marker_scan_page::admits_fact_followup(2, 20, 4, 20, 3);
+    let earlier_instant = marker_scan_page::admits_fact_followup(2, 20, 3, 19, 3);
+    assert(distinct && !same_append && !future && !earlier_instant);
+}
+
 fn a_retained_raw_basis_cannot_use_a_later_settlement() {
     let before = closure_floor::covers_closure_floor(true, 9, 8);
     let exact = closure_floor::covers_closure_floor(true, 9, 9);
