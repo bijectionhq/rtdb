@@ -252,7 +252,7 @@ rust/crates/tx/src/transact/store_writer/close_cut.rs	hosted_ordinary_replay_pag
 rust/crates/tx/src/transact/store_writer/close_cut.rs	hosted_same_incarnation_writer_replacement	verus	keep	r-w4-temporal	active hosted production proof in hosted_same_incarnation_writer_replacement	inferred	active
 rust/crates/tx/src/transact/store_writer/close_cut.rs	retired_store_range	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
 rust/crates/types/src/interval_step.rs	interval_intersection	verus	keep	r-w4-temporal	RTDB.Core.History / RTDB.Core.Temporal	design	active
-rust/crates/types/src/journal_evidence.rs	sealed_stage_audit	verus	retire	r-w9-retire-docs	W4 cutoff preservation 218352096a; runtime helper detached by 7fc0b05ac9	port and detachment	retired
+rust/crates/types/src/journal_evidence.rs	sealed_stage_audit	verus	retire	r-w9-retire-docs	W4 cutoff preservation 218352096a; runtime helper detached by 7fc0b05ac9	design	retired
 rust/crates/types/src/term.rs	replica_admission	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
 rust/crates/types/src/timestamp.rs	ceiling	verus	merge	r-w4-temporal	temporal	design	active
 rust/crates/types/src/timestamp.rs	temporal	verus	keep	r-w1-core	RTDB.Core.Temporal / RTDB.Repr.Temporal	design	active
