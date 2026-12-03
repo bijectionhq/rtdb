@@ -1275,13 +1275,13 @@ fn outer_bindings_past_addressable_memory_are_a_program_limit() {
 #[tokio::test]
 async fn held_view_releases_live_snapshot_memory_while_retaining_delivery_custody() -> Result<()> {
     use rtdb_index::{LiveIndex, TableCatalog, TransactionBuffer, TrieCatalog};
-    use rtdb_types::{BlockIndex, Interval, StructFields, TransactionKey, TxId, Value};
+    use rtdb_types::{Interval, StructFields, TransactionKey, TxId, Value};
 
     let memory = MemoryBudget::new(4 << 20);
     let base = Snapshot::new(
         Arc::new(TrieCatalog::default()),
         Arc::new(TableCatalog::default()),
-        Arc::new(LiveIndex::new(BlockIndex(0), None, Default::default())),
+        Arc::new(LiveIndex::new(None, Default::default())),
     );
     let mut buffer = TransactionBuffer::new(
         base,
@@ -1293,7 +1293,7 @@ async fn held_view_releases_live_snapshot_memory_while_retaining_delivery_custod
         StructFields::from([("_id".into(), Value::I64(1)), ("label".into(), Value::Utf8("held".into()))]),
         Interval::ALL,
     )?;
-    let live = Arc::new(LiveIndex::new(BlockIndex(0), None, Default::default()).apply(&buffer.stage()?)?);
+    let live = Arc::new(LiveIndex::new(None, Default::default()).apply(&buffer.stage()?)?);
     let catalog_permit = Arc::new(());
     let read_permit = Arc::new(());
     let delivery_owner = Arc::new(());

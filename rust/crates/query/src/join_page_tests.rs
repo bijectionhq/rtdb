@@ -256,7 +256,7 @@ async fn returned_join_page_survives_cursor_drop_and_cancelled_next_pull() {
 fn outer_build_estimates_use_catalog_rows_and_preserve_unknown_live_only_counts() {
     use rtdb_index::{LiveIndex,Snapshot,TableCatalog,TableMeta,TrieCatalog};
     use rtdb_plan::{QualifiedTable,Scan,TableBinding,TemporalFilter};
-    use rtdb_types::{BlockIndex,TableRef};
+    use rtdb_types::TableRef;
     let table_name = TableRef::new("public","docs");
     let scan = Arc::new(Relation::scan(Scan {
         table: TableBinding { name: QualifiedTable { database: "xtdb".into(),table: table_name.clone() },oid: None,columns: StructFields::from([("c0".into(),LogicalType::Scalar(ScalarType::I64))]) },
@@ -267,7 +267,7 @@ fn outer_build_estimates_use_catalog_rows_and_preserve_unknown_live_only_counts(
             None => TableCatalog::default(),
             Some(rows) => TableCatalog::default().fold(&BTreeMap::from([(table_name.clone(),TableMeta { row_count: rows,..Default::default() })])).unwrap(),
         };
-        let snapshot = Snapshot::new(Arc::new(TrieCatalog::new(1 << 20).unwrap()),Arc::new(catalog),Arc::new(LiveIndex::new(BlockIndex(0),None,rtdb_trie::TrieConfig::default())));
+        let snapshot = Snapshot::new(Arc::new(TrieCatalog::new(1 << 20).unwrap()),Arc::new(catalog),Arc::new(LiveIndex::new(None, rtdb_trie::TrieConfig::default())));
         let database = DatabaseSnapshot { partitions: vec![snapshot],storage: Arc::new(BufferPool::new(Arc::new(MemoryStore::default()),1 << 20)) };
         let catalog = CatalogSnapshot::new("xtdb",BTreeMap::from([("xtdb".into(),database)]),false).unwrap();
         let context = QueryContext::new(catalog,MemoryBudget::new(1 << 24),Timestamp(0),"UTC",QueryOptions::default(),&CancellationToken::new()).unwrap();

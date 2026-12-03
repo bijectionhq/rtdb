@@ -318,7 +318,7 @@ mod tests {
     use super::*;
     use crate::SearchRowLocation;
     use rtdb_format::keys::TrieKey;
-    use rtdb_types::{BlockIndex, Iid, Interval, TemporalBounds, Timestamp};
+    use rtdb_types::{kernel::Pos, Iid, Interval, TemporalBounds, Timestamp};
 
     fn ranking(limit: usize, partitions: usize) -> QueryRanking {
         QueryRanking::new(NonZeroUsize::new(limit).unwrap(), partitions, &MemoryBudget::new(1 << 20)).unwrap()
@@ -328,7 +328,7 @@ mod tests {
         VerifiedRankRow { key, row: ResolvedSearchRow {
             version: RowVersion { position: None, iid: Iid([id; 16]), system_from: Timestamp(version), commit_position: 0 },
             origin: None,
-            location: SearchRowLocation::Persisted { trie: TrieKey::l0(BlockIndex(0)).unwrap(), page: 0, row: 0 },
+            location: SearchRowLocation::Persisted { trie: TrieKey::l0(Pos(0)).unwrap(), page: 0, row: 0 },
             visibility: TemporalBounds { valid_time: Interval::ALL, system_time: Interval::ALL },
         }, projection: None }
     }

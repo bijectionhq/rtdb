@@ -211,7 +211,7 @@ fn resolve_located_point_in<W: Copy>(mut history: BTreeMap<Iid, Vec<LocatedHisto
             if left.header.version() != right.header.version() { return false; }
             match (left.origin, right.origin) {
                 (Some(a), Some(b)) if a == b => left.header.op != right.header.op || left.header.valid_time.intersects(right.header.valid_time),
-                (Some(a), Some(b)) => a.0[..16] != b.0[..16] || a.source_block() != b.source_block() || a.ordinal() == b.ordinal(),
+                (Some(a), Some(b)) => a.0[..16] != b.0[..16] || a.source() != b.source() || a.ordinal() == b.ordinal(),
                 _ => true,
             }
         }) { return Ok(None); }
@@ -642,10 +642,10 @@ mod tests {
 
     #[test]
     fn located_point_preserves_breakpoints_and_witness_without_a_ceiling_allocation() {
-        use rtdb_types::{BlockIndex, EventOp, Interval, Timestamp};
+        use rtdb_types::{kernel::Pos, EventOp, Interval, Timestamp};
 
         let iid = Iid([1; 16]);
-        let trie = TrieKey::l0(BlockIndex(0)).unwrap();
+        let trie = TrieKey::l0(Pos(0)).unwrap();
         let events = [(5, 0, 100, EventOp::Redacted), (20, 0, 40, EventOp::Put),
             (10, 0, 100, EventOp::Put), (20, 60, 100, EventOp::Delete), (30, 40, 60, EventOp::Put)]
             .into_iter().enumerate().map(|(ordinal, (system, lower, upper, op))| {

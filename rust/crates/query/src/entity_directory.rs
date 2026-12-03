@@ -11,8 +11,8 @@ use rtdb_format::{
 };
 use rtdb_index::{Snapshot, TrieState};
 use rtdb_storage::cache::BufferPool;
-use rtdb_types::{
-    Anomaly, BlockIndex, EventHeader, EventOp, Iid, MemoryBudget, Result, TableRef,
+use rtdb_types::{kernel::Pos,
+    Anomaly, EventHeader, EventOp, Iid, MemoryBudget, Result, TableRef,
 };
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
@@ -98,7 +98,7 @@ pub async fn table_events_at(
             return Err(cancelled());
         }
         let event = LogicalEvent::decode(&row)?;
-        if event.origin.source_block().0 > receipt.through_block() {
+        if event.origin.source().0 as i64 > receipt.through_block() {
             return Err(invalid("Event lies after the directory boundary"));
         }
         count = count
@@ -164,7 +164,7 @@ pub async fn resolve_points(
         .table_entry(table)
         .ok_or_else(|| invalid("Directory table has no slug"))?;
     let root = receipt.reference()?;
-    let through = BlockIndex(receipt.through_block());
+    let through = Pos(u64::try_from(receipt.through_block()).map_err(|_| invalid("Directory precedes the log"))?);
     let mut histories = BTreeMap::<(Iid, Option<Vec<u8>>), Vec<LocatedHistoryEvent<()>>>::new();
     let mut charge = request.memory.reserve(4096)?;
     let (mut count, mut key_bytes) = (0usize, 0usize);
@@ -180,7 +180,7 @@ pub async fn resolve_points(
     };
     let read = DirectoryRead::from(request);
     visit_rows(&read, &entry.slug, &root, Some(crate::IidScope::Set(keys)), |event| {
-        if event.origin.source_block() > through {
+        if event.origin.source() > through {
             return Err(invalid("Event lies after the directory boundary"));
         }
         let (trie, page, row) = event
@@ -199,7 +199,7 @@ pub async fn resolve_points(
     .await?;
     for trie in catalog.iter_tries(table).filter(|trie| {
         trie.state == TrieState::Live
-            && trie.key.block_index() > through
+            && trie.key.through() > through
             && keys.iter().any(|&iid| contains(trie.key.part(), iid))
     }) {
         entity_history::visit_trie_events(
@@ -209,7 +209,7 @@ pub async fn resolve_points(
             Some(crate::IidScope::Set(keys)),
             usize::MAX,
             |event, key| match event.origin {
-                Some(origin) if origin.source_block() <= through => Ok(true),
+                Some(origin) if origin.source() <= through => Ok(true),
                 Some(_) => collect(event, key),
                 None => Err(invalid("A persisted tail row has no stable origin")),
             },
@@ -263,7 +263,7 @@ pub async fn resolve_points(
                 for trie in catalog.iter_tries(table).filter(|trie| {
                     trie.state == TrieState::Live
                         && contains(trie.key.part(), row.version.iid)
-                        && trie.key.block_index() >= origin.source_block()
+                        && trie.key.through() >= origin.source()
                 }) {
                     let mut matching = |candidate: LocatedHistoryEvent<()>, _: Option<&[u8]>| {
                         if candidate.origin == Some(origin)
@@ -304,15 +304,15 @@ pub async fn resolve_points(
 pub(crate) enum Nomination {
     /// The table has no entity directory.
     Undirected,
-    /// The directory covers every block through `through`, after `inspected` uncovered events were visited.
-    Nominated { through: BlockIndex, inspected: usize },
+    /// The directory covers every source through `through`, after `inspected` uncovered events were visited.
+    Nominated { through: Pos, inspected: usize },
     /// The uncovered events exceeded the limit, or the visitor stopped.
     OverBudget,
 }
 
 pub(crate) async fn nominate(
     request: &ScanRequest<'_>,
-    covered: &BTreeSet<BlockIndex>,
+    covered: &BTreeSet<Pos>,
     scope: Option<crate::IidScope<'_>>,
     limit: usize,
     visit: &mut (impl FnMut(EventHeader) -> Result<bool> + Send),
@@ -322,11 +322,7 @@ pub(crate) async fn nominate(
     let Some(receipt) = catalog.entity_directory(table) else {
         return Ok(Nomination::Undirected);
     };
-    let through = BlockIndex(receipt.through_block());
-    // A checkpoint can keep directory rows for compacted blocks with no L0 descriptor.
-    if every_block_is_live_or_posted(catalog, table, covered, through) {
-        return Ok(Nomination::Nominated { through, inspected: 0 });
-    }
+    let through = Pos(u64::try_from(receipt.through_block()).map_err(|_| invalid("Directory precedes the log"))?);
     let entry = request
         .snapshot
         .table_entry(table)
@@ -335,7 +331,7 @@ pub(crate) async fn nominate(
     let mut inspected = 0usize;
     let mut complete = true;
     visit_rows(&read, &entry.slug, &receipt.reference()?, scope, |event| {
-        let block = event.origin.source_block();
+        let block = event.origin.source();
         if covered.contains(&block)
             || catalog.trie(table, &TrieKey::l0(block)?).is_some_and(|trie| trie.state == TrieState::Live)
         {
@@ -350,20 +346,6 @@ pub(crate) async fn nominate(
         return Ok(Nomination::OverBudget);
     }
     Ok(Nomination::Nominated { through, inspected })
-}
-
-fn every_block_is_live_or_posted(catalog: &rtdb_index::TrieCatalog, table: &TableRef, covered: &BTreeSet<BlockIndex>, through: BlockIndex) -> bool {
-    let mut live_l0 = catalog
-        .l0_source(table, BlockIndex(-1), through)
-        .filter(|trie| trie.state == TrieState::Live)
-        .map(|trie| trie.key.block_index())
-        .peekable();
-    let mut posted = covered.range(BlockIndex(0)..=through).copied().peekable();
-    (0..=through.0).map(BlockIndex).all(|block| {
-        let has_live_l0 = live_l0.next_if_eq(&block).is_some();
-        let has_postings = posted.next_if_eq(&block).is_some();
-        has_live_l0 || has_postings
-    })
 }
 
 fn invalid(message: impl std::fmt::Display) -> Anomaly {

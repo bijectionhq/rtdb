@@ -592,7 +592,7 @@ async fn live_catalog_shows_staged_columns_before_applied_columns_and_respects_l
     pending.put(table(), StructFields::from([("_id".into(), Value::I64(2)), ("staged".into(), Value::I64(20))]), Interval::ALL).unwrap();
     let staged = [Arc::new(pending.stage().unwrap())];
     let uncovered = state.value().snapshot().with_staged(&staged).unwrap();
-    let key = TrieKey::l0(uncovered.block_index()).unwrap();
+    let key = TrieKey::l0(uncovered.through()).unwrap();
     let covering = CatalogTrie::notification(key, 0, None).unwrap();
     state.add_tries(&BTreeMap::from([(table(), vec![covering])]), Timestamp(30)).unwrap();
     let covered = state.value().snapshot().with_staged(&staged).unwrap();
@@ -620,7 +620,7 @@ async fn live_catalog_omits_tables_whose_live_rows_are_all_flushed() {
     let mut applied = tx(&state, &memory, 0, 10);
     applied.put(table(), StructFields::from([("_id".into(), Value::I64(1)), ("applied".into(), Value::I64(10))]), Interval::ALL).unwrap();
     state.apply(&applied.stage().unwrap()).unwrap();
-    let covering = CatalogTrie::notification(TrieKey::l0(state.value().snapshot().block_index()).unwrap(), 0, None).unwrap();
+    let covering = CatalogTrie::notification(TrieKey::l0(state.value().snapshot().through()).unwrap(), 0, None).unwrap();
     state.add_tries(&BTreeMap::from([(table(), vec![covering])]), Timestamp(30)).unwrap();
     let context = query_context(state.value().snapshot(), Arc::new(MemoryStore::default()), false);
     let docs = Value::Utf8("docs".into());
@@ -685,7 +685,7 @@ async fn persist_with_blooms(state: &PartitionState, store: &MemoryStore, blooms
         metadata.write_leaf(&batch).unwrap();
         let (metadata, statistics) = metadata.finish().unwrap();
         let bytes = write_file(batch.schema().as_ref(), &[batch]).unwrap();
-        let key = TrieKey::l0(prepared.block_index()).unwrap();
+        let key = TrieKey::l0(prepared.through()).unwrap();
         let slug = &catalog.entry(table).unwrap().slug;
         let size = bytes.len() as i64;
         store.put(&ObjectKey::new(slug.data_key(&key)).unwrap(), bytes.into()).await.unwrap();
@@ -695,14 +695,14 @@ async fn persist_with_blooms(state: &PartitionState, store: &MemoryStore, blooms
     let basis = prepared.value().live().latest_completed_tx();
     let block = BlockCatalog::from_proto(pb::Block {
         latest_processed_msg_id: Some(basis.map_or(-1, |tx| tx.tx_id.0)), boundary_replica_msg_id: Some(-1), term_id: Some(0),
-        block_index: Some(prepared.block_index().0), latest_completed_tx: basis.map(|key| pb::TxKey { tx_id: Some(key.tx_id.0), system_time: Some(key.system_time.0) }),
+        latest_completed_tx: basis.map(|key| pb::TxKey { tx_id: Some(key.tx_id.0), system_time: Some(key.system_time.0) }),
         tables: catalog.entries().map(|entry| entry.to_proto()).collect(), ..pb::Block::default()
     }).unwrap();
     let tables = prepared.table_blocks(&additions, Timestamp(1000)).unwrap();
     for (table, table_block) in &tables {
-        store.put(&ObjectKey::new(catalog.entry(table).unwrap().slug.block_key(prepared.block_index()).unwrap()).unwrap(), table_block.encode().into()).await.unwrap();
+        store.put(&ObjectKey::new(catalog.entry(table).unwrap().slug.block_key(prepared.through()).unwrap()).unwrap(), table_block.encode().into()).await.unwrap();
     }
-    store.put(&ObjectKey::new(block_key(prepared.block_index()).unwrap()).unwrap(), block.encode().into()).await.unwrap();
+    store.put(&ObjectKey::new(block_key(prepared.through()).unwrap()).unwrap(), block.encode().into()).await.unwrap();
     state.adopt_block(prepared, block.clone(), &tables, &additions, Timestamp(1000)).unwrap();
     (block, tables)
 }
@@ -1040,7 +1040,7 @@ async fn persisted_root_count(snapshot: &Snapshot, store: &MemoryStore, block: &
     use rtdb_format::metadata::{MetadataFile, MetadataNode};
 
     let slug = &snapshot.table_entry(&table()).unwrap().slug;
-    let trie_key = TrieKey::l0(block.block_index()).unwrap();
+    let trie_key = TrieKey::l0(block.through()).unwrap();
     let key = ObjectKey::new(slug.metadata_key(&trie_key)).unwrap();
     let bytes = store.get(&key).await.unwrap();
     let metadata = MetadataFile::read_reader(std::io::Cursor::new(bytes)).unwrap();

@@ -4,7 +4,7 @@ use futures::{FutureExt, TryStreamExt};
 use rtdb_format::entity_history::{self, HistoryRoot};
 use rtdb_index::{CatalogTrie, TrieState};
 use rtdb_storage::{ObjectKey, cache::{BufferPool, CacheLease}};
-use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, BlockIndex, EventHeader, EventOp, Iid, MemoryBudget, Result};
+use rtdb_types::{kernel::Pos, Anomaly, AnomalyCategory, AnomalyKind, EventHeader, EventOp, Iid, MemoryBudget, Result};
 
 use crate::{LocatedHistoryEvent, ResolvedSearchRow, ScanRequest, SearchRowLocation};
 
@@ -180,7 +180,7 @@ pub(crate) fn contains(part: &[u8], iid: Iid) -> bool {
 pub(crate) fn cancelled() -> Anomaly { Anomaly::new(AnomalyCategory::Interrupted, "rtdb.query/cancelled", "Entity history read cancelled") }
 
 /// `None` when more than `limit` IIDs, or more events than their budget, are uncovered.
-pub async fn uncovered_history_iids(request: &ScanRequest<'_>, covered: &BTreeSet<BlockIndex>,
+pub async fn uncovered_history_iids(request: &ScanRequest<'_>, covered: &BTreeSet<Pos>,
     scope: Option<crate::IidScope<'_>>, limit: usize) -> Result<Option<BTreeSet<Iid>>> {
     read_uncovered(request, covered, scope, limit).await
 }
@@ -218,7 +218,7 @@ pub(crate) async fn visit_trie_events(request: &ScanRequest<'_>, slug: &rtdb_for
     Ok(Some(inspected))
 }
 
-async fn read_uncovered(request: &ScanRequest<'_>, covered: &BTreeSet<BlockIndex>,
+async fn read_uncovered(request: &ScanRequest<'_>, covered: &BTreeSet<Pos>,
     scope: Option<crate::IidScope<'_>>, limit: usize) -> Result<Option<BTreeSet<Iid>>> {
     if request.cancellation.is_cancelled() { return Err(cancelled()); }
     let table = &request.scan.table.name.table;
@@ -248,12 +248,12 @@ async fn read_uncovered(request: &ScanRequest<'_>, covered: &BTreeSet<BlockIndex
     };
     for trie in request.snapshot.trie_catalog().iter_tries(table).filter(|trie| trie.state == TrieState::Live) {
         let is_l0 = trie.key.level() == 0;
-        let block = trie.key.block_index();
+        let block = trie.key.through();
         if (is_l0 && covered.contains(&block)) || (!is_l0 && through.is_some_and(|through| block <= through)) { continue; }
         if scope.is_some_and(|keys| !keys.iter().any(|key| contains(trie.key.part(), key))) { continue; }
         let Some(rows) = visit_trie_events(request, &entry.slug, trie, scope, budget.saturating_sub(inspected), |event, _| {
             if event.origin.is_some_and(|origin| {
-                let block = origin.source_block();
+                let block = origin.source();
                 covered.contains(&block) || (!is_l0 && through.is_some_and(|through| block <= through))
             }) { return Ok(true); }
             nominate(event.header)

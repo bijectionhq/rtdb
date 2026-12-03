@@ -3166,7 +3166,7 @@ impl PartitionScan {
         let mut tries = Vec::new();
         tries.try_reserve_exact(trie_count).map_err(|error| invalid("scan-candidate-size", error))?;
         tries.extend(current_tries());
-        tries.sort_unstable_by(|left, right| right.key.block_index().cmp(&left.key.block_index()).then_with(|| left.key.cmp(&right.key)));
+        tries.sort_unstable_by(|left, right| right.key.through().cmp(&left.key.through()).then_with(|| left.key.cmp(&right.key)));
         let memory = &self.execution.context.memory;
         let mut summary_reservation = if tries.is_empty() { None } else { Some(memory.reserve(summary_bytes(tries.len())?)?) };
         let mut combined = Vec::new();
@@ -5068,7 +5068,7 @@ mod tests {
         let scorer = rtdb_text::Scorer::new(query, None);
 
         let replaced = crate::ResolvedSearchRow { version, origin: None, visibility: bounds,
-            location: crate::SearchRowLocation::Persisted { trie: TrieKey::l0(state.value().live().block_index()).unwrap(), page: 0, row: 0 } };
+            location: crate::SearchRowLocation::Persisted { trie: TrieKey::l0(state.value().live().through()).unwrap(), page: 0, row: 0 } };
         let reread = verifier.verify_ranked(&BTreeSet::from([version.iid]), Some(vec![replaced]), ColumnId(0), None, &scorer)
             .await.unwrap().unwrap();
         assert_eq!(reread.len(), 1);
@@ -5521,7 +5521,7 @@ mod tests {
         let captured = state.value();
         let snapshot = captured.snapshot();
         let slug = snapshot.table_entry(&table).unwrap().slug.clone();
-        let trie = CatalogTrie::notification(TrieKey::l0(captured.live().block_index()).unwrap(), 0, None).unwrap();
+        let trie = CatalogTrie::notification(TrieKey::l0(captured.live().through()).unwrap(), 0, None).unwrap();
         let key = trie.data_key(&slug).unwrap();
         for (index, event) in events.iter_mut().enumerate() {
             let StoredOperation::Put(document) = &mut event.operation else { panic!("Expected a put") };
@@ -5579,7 +5579,7 @@ mod tests {
         let (state, table, events) = live_table();
         let captured = state.value();
         let table_entry = captured.table_catalog().entry(&table).unwrap();
-        let trie = TrieKey::l0(captured.live().block_index()).unwrap();
+        let trie = TrieKey::l0(captured.live().through()).unwrap();
         let put_fields = captured.live().tables()[&table].column_types().clone();
         let mut builder = MetadataBuilder::new(false, false);
         let mut children = [None; 4];
@@ -5630,7 +5630,7 @@ mod tests {
         }
         let captured = state.value();
         let table_entry = captured.table_catalog().entry(&table).unwrap();
-        let trie = TrieKey::l0(captured.live().block_index()).unwrap();
+        let trie = TrieKey::l0(captured.live().through()).unwrap();
         let mut put_fields = captured.live().tables()[&table].column_types().clone();
         put_fields.insert("unselected".into(), LogicalType::Scalar(ScalarType::Utf8));
         let page = build_event_batch(&events, Some(put_fields), None).unwrap();
@@ -5950,7 +5950,7 @@ mod tests {
         let (state, table, events, store, _) = persisted_page_fixture().await;
         let value = state.value();
         let entry = value.table_catalog().entry(&table).unwrap();
-        let trie = TrieKey::l0(value.live().block_index()).unwrap();
+        let trie = TrieKey::l0(value.live().through()).unwrap();
         let key = ObjectKey::new(entry.slug.data_key(&trie)).unwrap();
         let metadata_key = ObjectKey::new(entry.slug.metadata_key(&trie)).unwrap();
         let put_fields = value.live().tables()[&table].column_types().clone();
@@ -6044,8 +6044,8 @@ mod tests {
         let (state, table, events) = live_table();
         let value = state.value();
         let entry = value.table_catalog().entry(&table).unwrap();
-        let trie = TrieKey::l0(value.live().block_index()).unwrap();
-        let origins = [0, 1, 2].map(|row| rtdb_types::EventOrigin::at([1; 16], row, trie.block_index()));
+        let trie = TrieKey::l0(value.live().through()).unwrap();
+        let origins = [0, 1, 2].map(|row| rtdb_types::EventOrigin::at([1; 16], row, trie.through()));
         let mut first = events[0].clone();
         first.entity_key = Some(vec![1].into());
         first.origin = Some(origins[0]);
@@ -6132,7 +6132,7 @@ mod tests {
         let (state, table, events, store, _) = persisted_page_fixture().await;
         let value = state.value();
         let entry = value.table_catalog().entry(&table).unwrap();
-        let trie = TrieKey::l0(value.live().block_index()).unwrap();
+        let trie = TrieKey::l0(value.live().through()).unwrap();
         let key = ObjectKey::new(entry.slug.data_key(&trie)).unwrap();
         let snapshot = value.snapshot();
         for read_ahead in [false, true] {
@@ -6173,7 +6173,7 @@ mod tests {
         let (state, table, events, store, _) = persisted_page_fixture().await;
         let value = state.value();
         let entry = value.table_catalog().entry(&table).unwrap();
-        let trie = TrieKey::l0(value.live().block_index()).unwrap();
+        let trie = TrieKey::l0(value.live().through()).unwrap();
         store.delete(&ObjectKey::new(entry.slug.data_key(&trie)).unwrap()).await.unwrap();
         let storage = Arc::new(BufferPool::new(store, 1 << 20));
         let snapshot = value.snapshot();
@@ -6198,7 +6198,7 @@ mod tests {
         let (state, table, events, store, _) = persisted_page_fixture().await;
         let value = state.value();
         let entry = value.table_catalog().entry(&table).unwrap();
-        let trie = TrieKey::l0(value.live().block_index()).unwrap();
+        let trie = TrieKey::l0(value.live().through()).unwrap();
         let storage = Arc::new(BufferPool::new(store, 1 << 20));
         let snapshot = value.snapshot();
         let (scan, execution, memory) = descriptor_scan(snapshot.clone(), table, storage.clone());
@@ -6226,7 +6226,7 @@ mod tests {
         let (state, table, events) = live_table_with_values([Value::Utf8("wide".into())]);
         let value = state.value();
         let entry = value.table_catalog().entry(&table).unwrap();
-        let trie = TrieKey::l0(value.live().block_index()).unwrap();
+        let trie = TrieKey::l0(value.live().through()).unwrap();
         let put_fields = value.live().tables()[&table].column_types().clone();
         let mut event = events[0].clone();
         event.operation = StoredOperation::Put(StructFields::from([
@@ -6279,7 +6279,7 @@ mod tests {
             log::proto::{EntityDirectoryChange, EntityDirectoryRoot},
         };
         use rtdb_index::TrieCatalog;
-        use rtdb_types::{BlockIndex, EventOrigin};
+        use rtdb_types::{kernel::Pos, EventOrigin};
         use sha2::{Digest, Sha256};
 
         let (state, table, events) = live_table();
@@ -6293,12 +6293,12 @@ mod tests {
         let iid = |block| Iid([block as u8; 16]);
         let mut tries = Vec::new();
         let mut directory_rows = Vec::new();
-        for block in 0..=newest {
-            let trie = TrieKey::l0(BlockIndex(block)).unwrap();
+        for block in 1..=newest {
+            let trie = TrieKey::l0(Pos(block as u64)).unwrap();
             let count = if block == newest { newest_rows } else { 8 };
             let rows: Vec<_> = (0..count).rev().map(|row| StoredEvent {
                 iid: iid(block),
-                origin: Some(EventOrigin::at([block as u8; 16], row as u64, BlockIndex(block))),
+                origin: Some(EventOrigin::at([block as u8; 16], row as u64, Pos(block as u64))),
                 system_from: Timestamp(100 + block * 100 + row as i64),
                 ..events[0].clone()
             }).collect();
@@ -6336,7 +6336,7 @@ mod tests {
         state.add_tries(&BTreeMap::from([(table.clone(), tries)]), Timestamp(1400)).unwrap();
         state.add_artefacts(&table, vec![(newest_trie, directory.to_artefact().unwrap())]);
 
-        let nominate = async |snapshot: &Snapshot, covered: &BTreeSet<BlockIndex>| {
+        let nominate = async |snapshot: &Snapshot, covered: &BTreeSet<Pos>| {
             let (scan, execution, memory) = descriptor_scan(snapshot.clone(), table.clone(), storage.clone());
             let search_queries = SearchQueries::default();
             let constants = &ExecutionConstants { execution: &execution, search_queries: &search_queries };
@@ -6348,18 +6348,18 @@ mod tests {
                 candidate_iids: None, constants, verifier: &verifier, partitions: std::slice::from_ref(snapshot) };
             crate::uncovered_history_iids(&request, covered, None, 2).await.unwrap()
         };
-        let mut covered: BTreeSet<_> = (0..newest).map(BlockIndex).collect();
+        let mut covered: BTreeSet<_> = (1..newest as u64).map(Pos).collect();
         assert_eq!(nominate(&state.value().snapshot(), &covered).await, Some(BTreeSet::from([iid(newest)])));
 
-        let compacted = CatalogTrie::notification(TrieKey::new(1, None, vec![], BlockIndex(newest - 1)).unwrap(), 0, None).unwrap();
+        let compacted = CatalogTrie::notification(TrieKey::new(1, None, vec![], Pos(newest as u64 - 1)).unwrap(), 0, None).unwrap();
         state.add_tries(&BTreeMap::from([(table.clone(), vec![compacted])]), Timestamp(1500)).unwrap();
         let value = state.value();
         let snapshot = value.snapshot();
         assert_eq!(nominate(&snapshot, &covered).await, Some(BTreeSet::from([iid(newest)])));
 
-        let missing = BlockIndex(3);
+        let missing = Pos(3);
         covered.remove(&missing);
-        let expected = Some(BTreeSet::from([iid(missing.0), iid(newest)]));
+        let expected = Some(BTreeSet::from([iid(missing.0 as i64), iid(newest)]));
         assert_eq!(nominate(&snapshot, &covered).await, expected);
 
         let catalog = value.trie_catalog();
@@ -7499,7 +7499,6 @@ mod tests {
         let basis = prepared.value().live().latest_completed_tx().unwrap();
         let block = BlockCatalog::from_proto(pb::Block {
             latest_processed_msg_id: Some(basis.tx_id.0), boundary_replica_msg_id: Some(-1), term_id: Some(0),
-            block_index: Some(prepared.block_index().0),
             latest_completed_tx: Some(pb::TxKey { tx_id: Some(basis.tx_id.0), system_time: Some(basis.system_time.0) }),
             tables: catalog.entries().map(|entry| entry.to_proto()).collect(),
             ..pb::Block::default()
@@ -7507,10 +7506,10 @@ mod tests {
         let additions = BTreeMap::new();
         let table_blocks = prepared.table_blocks(&additions, Timestamp(200)).unwrap();
         for (table, table_block) in &table_blocks {
-            let key = catalog.entry(table).unwrap().slug.block_key(prepared.block_index()).unwrap();
+            let key = catalog.entry(table).unwrap().slug.block_key(prepared.through()).unwrap();
             store.put(&ObjectKey::new(key).unwrap(), table_block.encode().into()).await.unwrap();
         }
-        let key = block_key(prepared.block_index()).unwrap();
+        let key = block_key(prepared.through()).unwrap();
         store.put(&ObjectKey::new(key).unwrap(), block.encode().into()).await.unwrap();
         state.adopt_block(prepared, block, &table_blocks, &additions, Timestamp(200)).unwrap();
 
