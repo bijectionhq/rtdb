@@ -1,7 +1,7 @@
 # Composed-system trace format
 
 The UL10 differential uses UTF-8 JSON Lines, one file per simulation seed, named `<seed>.jsonl` with the seed in decimal.
-The recording contract connects the `rtdb-journal-logkeeper` seeded in-process test under `system-trace` to the Lean replay in `RTDB.System.Trace`.
+The original seeded test in `rtdb-journal-logkeeper` emitted the version 1 contract for the Lean checker described in the [compatibility record](../evidence/W0-W10-r8-compatibility-record.md).
 Version 1 uses the pre-cutover Logkeeper operation and result encodings published at `4b689e21`.
 Version 3 uses the scoped contract after the cutover.
 
@@ -115,7 +115,7 @@ Each seed includes RTDB transitions and keeper calls on control and application 
 The runner checks every emitted file and runs the same checker on a copy with one successful read reply's record bytes changed.
 The changed reply keeps its original position and byte count.
 That copy is rejected by the Logkeeper history replay, and the original file remains intact.
-Run `run.py --seeds COUNT --trace-dir DIRECTORY --checker CHECKER` to verify prebuilt inputs without acquiring a build slot.
+The compatibility record gives the replay command for archived inputs and the original checker.
 
 ## Version 2 whole-cell traces
 
