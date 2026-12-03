@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use futures::{Stream, StreamExt, stream};
@@ -7,7 +7,7 @@ use rtdb_index::{
     catalog::{Limits, UnannouncedBudget},
     head::{Cut, HeadState},
 };
-use rtdb_query::visit_full_trie_events;
+use rtdb_query::{ReadKey, prefetch, visit_full_trie_events};
 use rtdb_storage::cache::BufferPool;
 use rtdb_temporal::time_map::{BATCH_T, batch_pos, batches_table};
 use rtdb_columnar::MemoryBudget;
@@ -21,7 +21,8 @@ pub const CHANGE_FEED_COMPACTED: &str = "rtdb/change-feed-compacted";
 /// What one `(pos, t)` row costs against the read's budget.
 const ROW_BYTES: u64 = 64;
 
-/// The batches of `(from, to]`, ascending, from the `rtdb$batches` rows in the files of `head`'s catalog.
+/// The batches of `(from, to]`, ascending, from the `rtdb$batches` rows in the files of `head`'s catalog whose tries
+/// were flushed through a position after `from`.
 /// The rows are held within `bytes`; a range that needs more refuses `Overloaded`, and the caller asks for a shorter one.
 pub(super) fn changes(
     head: HeadState, storage: Arc<BufferPool>, memory: Arc<MemoryBudget>, from: Pos, to: Pos, bytes: u64,
@@ -51,21 +52,17 @@ async fn batches(
     }
     let mut admission = UnannouncedBudget::new(Limits { unannounced_bytes: bytes, l0_files_per_table: u32::MAX })?.admit(0, 0)?;
     let mut rows = BTreeMap::<u64, Timestamp>::new();
-    let mut before: Option<(u64, Timestamp)> = None;
     if let Some(entry) = head.snapshot.table_entry(&table) {
         let cancellation = CancellationToken::new();
-        for trie in head.snapshot.trie_entries(&table) {
+        // A trie holds rows no later than the tail it was first flushed through.
+        for trie in head.snapshot.trie_entries(&table).into_iter().filter(|trie| trie.key.through() > from) {
             visit_full_trie_events(storage, memory, &cancellation, &entry.slug, trie, |events| {
                 for row in 0..events.len() {
                     let event = events.read_event(row)?;
                     let (Some(position), StoredOperation::Put(cells)) = (batch_pos(event.iid), &event.operation) else { continue };
-                    let time = batch_time(cells.get(BATCH_T))?;
-                    if position <= from.0 {
-                        if before.is_none_or(|(latest, _)| position > latest) { before = Some((position, time)); }
-                    } else if position <= to.0 {
-                        admission.charge(ROW_BYTES)?;
-                        rows.insert(position, time);
-                    }
+                    if position <= from.0 || position > to.0 { continue; }
+                    admission.charge(ROW_BYTES)?;
+                    rows.insert(position, batch_time(cells.get(BATCH_T))?);
                 }
                 Ok(())
             }).await?;
@@ -73,7 +70,10 @@ async fn batches(
     }
     let incarnation = head.cut().basis.incarnation();
     let cut = |position: u64, system_time: Timestamp| Cut { basis: Basis::new(incarnation, position), system_time };
-    let mut previous = before.map_or(cut(from.0, Timestamp::MIN), |(position, time)| cut(position, time));
+    // The cut before the first batch is `from` at the time of the last batch at or below it.
+    let before = BTreeSet::from([ReadKey::BatchTime { pos: from.0 }]);
+    let before = prefetch(head, storage, &before, head.cut(), &mut admission).await?.batch_time(from.0)?;
+    let mut previous = cut(from.0, before.unwrap_or(Timestamp::MIN));
     Ok(rows.into_iter().map(|(position, time)| {
         let batch = ChangedBatch { cut: cut(position, time), previous };
         previous = batch.cut;
