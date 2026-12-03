@@ -29,7 +29,7 @@
         "rust/crates/replication/src/open.rs"
       ],
       "require": {
-        "discovery admits and verifies a chained frame before selecting its announcement": "(?s)fn newest_announce\\b.*?scan_fence\\.admit\\(frame\\.term, Some\\(frame\\.sequence\\)\\)\\?.*?link_header\\(previous_header, &frame, .*?stored\\.digest\\).*?ChainedBody::Announce\\(announce\\) => newest"
+        "discovery admits and verifies a chained frame before selecting its published root": "(?s)fn newest_publish\\b.*?scan_fence\\.admit\\(frame\\.term, Some\\(frame\\.sequence\\)\\)\\?.*?link_header\\(previous_header, &frame, .*?stored\\.digest\\).*?ChainedBody::RootPublish\\(root_publish\\) => newest"
       },
       "forbid": {
         "ambient clock in root discovery and restore": "\\b(?:Instant|SystemTime|Timestamp)::now\\s*\\("
