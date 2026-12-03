@@ -390,8 +390,11 @@ For record erasure on a live Multi incarnation, the holder can destroy a drained
 The holder schedules forced destruction 40 seconds before the unreadability deadline to leave a 30-second unit-key lease and 10 seconds for the destroy pass and clock skew.
 It reports the incarnations whose roots still name the generation or whose notices are still pending.
 New session leases on a capped key expire by the recorded unreadability deadline. [Generation retirement](../rust/crates/db/src/multi/key_reclaim.rs) · [Destroy time](../rust/crates/index/src/fold_meta/erasure.rs) · [Lease cap](../rust/crates/storage/src/reclaim/key_ledger.rs)
+A held pre-erase view may still need its first provider open during that 40-second interval.
+The standalone cold-view control reaches a destroyed key while the held view is still before its confirmed deadline, violating G11.2. [Cold held view and late disclosure controls](rtdb/evidence/W7-cold-hold-controls.md)
 Unit opens can use a cached generation key until its 30-second lease expires.
 The local plaintext cache renews an expired key lease before returning a hit, and a failed renewal for a destroyed generation evicts its entries.
+Local eviction invalidates plaintext insertions that were prepared before eviction, and the unit-key cache rechecks a pending unwrap that raced revocation.
 The physical inventory still needs timed evidence for remote eviction of resident entries and process-key-readable spill while the node is idle. [Unit key lease](../rust/crates/storage/src/sealing/unit_keys.rs) · [Plaintext cache](../rust/crates/storage/src/sealing/plaintext_cache.rs)
 Work waiting on erasure returns `rtdb/erasure-pending` with SQLSTATE `40001` or a Flight SQL retry delay.
 A read of a destroyed unit returns `rtdb/unit-erased` with SQLSTATE `42501` or Flight SQL `PermissionDenied`. [Pgwire error mapping](../rust/crates/pgwire/src/error.rs) · [Flight SQL error mapping](../rust/crates/flight-sql/src/v1/error.rs)
@@ -415,9 +418,10 @@ The composed deadline gate still needs a crash test between acknowledgement and 
 
 For `Exactly` and `AtLeast`, the mirror checks the last masking position in the same quorum probe as the head.
 The pinned Logkeeper adapter reports the journal head as that position, so the reader uses the confirmed path whenever the journal is ahead of the mirror.
-The candidate fast path separately bounds the floor raised by a later `Announce` for a new `Exactly` read, using the local clock, three times the configured drift and the narrowest applicable history window.
-An exact cut below that bound takes the confirmed path.
-Serving from the mirror past writes and flushes awaits the Logkeeper §5a masking watermark and its successor-writer test. [Mirror selection](../rust/crates/node/src/multi_serving.rs) · [Logkeeper adapter](../rust/crates/journal-logkeeper/src/lib.rs)
+The prospective fast path checks the captured root's own history floor and classifies later window changes and announcements as nonmasking.
+It classifies a timed settlement using the effects it settles, and a missing effect classification faults the append.
+Serving from the mirror past writes and flushes awaits the Logkeeper §5a masking watermark and its successor-writer test.
+The G5 gate still needs to check a new admission below a floor advanced in the journal and the separate case of an already admitted continuation. [Mirror selection](../rust/crates/node/src/multi_serving.rs) · [Mask classification](../rust/crates/db/src/journal.rs) · [Logkeeper adapter](../rust/crates/journal-logkeeper/src/lib.rs)
 
 **Done when:** every in-scope entry point either establishes the decision's premises or carries a recorded proof obligation. A bypass with unknown behaviour keeps its system claim open.
 

@@ -96,10 +96,11 @@ Nodes and workers serve their caches on `--peer-cache-port` (3003 by default) to
 Each database's history window (7 days by default, at most 35) lives in its own log as a folded `HistoryWindow` record.
 As-of reads reach any committed position whose system time is at or above the database's readable floor, `newest t_through − history window`, which only ever rises.
 Compaction keeps every row version superseded inside the window, so the window costs storage.
-`RestorePoints` reports the readable floor and an inclusive system-time interval from that floor through the current head.
+`RestorePoints` reports the readable floor and an inclusive system-time interval through the current head.
+The interval starts at the later of the readable floor and the first batch time at or above the Store history floor.
 The interval is the target for arbitrary-cut fork and restore in EG-W4.
-With the current Logkeeper pin, a fork below the newest root that needs a basis cap refuses `rtdb.multi/fork-cap`.
-Restore currently selects a retained root by position. link:control-plane-cutover.md[Restore-point query]
+With the current Logkeeper pin, a fork or `RestoreAt` that needs a basis cap refuses `rtdb.multi/fork-cap`.
+Position-based `Restore` selects a retained root. link:control-plane-cutover.md[Restore-point query]
 
 [[signed-time]]
 == Signed time
