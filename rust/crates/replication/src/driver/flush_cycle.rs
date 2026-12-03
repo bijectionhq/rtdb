@@ -164,11 +164,40 @@ pub(super) enum Flushing {
     Writing { cut: FrozenCut, files: BoxFuture<'static, Result<Vec<PublishRecord>>> },
     /// The cut's publications are appended; its root is written once the last of them is read back.
     Publishing { cut: FrozenCut, pending: Vec<Arc<PendingWrite>> },
-    Announcing(BoxFuture<'static, Result<()>>),
-    AwaitingReadback,
+    Announcing {
+        expected: PendingAnnouncement,
+        durable: BoxFuture<'static, Result<()>>,
+    },
+    AwaitingReadback(PendingAnnouncement),
+}
+
+pub(super) struct PendingAnnouncement {
+    at: Pos,
+    body: Announce,
+    image: Arc<BoundedCatalog>,
+}
+
+impl PendingAnnouncement {
+    fn check(&self, at: Pos, body: &ChainedBody) -> Result<()> {
+        if self.at != at
+            || !matches!(body, ChainedBody::Announce(announce) if announce == &self.body)
+        {
+            return Err(invalid(
+                "Flush read-back differs from the queued announcement",
+            ));
+        }
+        Ok(())
+    }
 }
 
 impl Flushing {
+    fn announcement(&self) -> Option<&PendingAnnouncement> {
+        match self {
+            Self::Announcing { expected, .. } | Self::AwaitingReadback(expected) => Some(expected),
+            Self::Writing { .. } | Self::Publishing { .. } => None,
+        }
+    }
+
     fn publication_index(
         &self,
         sequence: TermSequence,
@@ -203,8 +232,8 @@ pub(super) enum FlushEvent {
 pub(super) async fn pending_flush(flushing: &mut Option<Flushing>) -> FlushEvent {
     match flushing {
         Some(Flushing::Writing { files, .. }) => FlushEvent::Written(files.as_mut().await),
-        Some(Flushing::Announcing(future)) => FlushEvent::Announced(future.as_mut().await),
-        Some(Flushing::Publishing { .. } | Flushing::AwaitingReadback) | None => futures::future::pending().await,
+        Some(Flushing::Announcing { durable, .. }) => FlushEvent::Announced(durable.as_mut().await),
+        Some(Flushing::Publishing { .. } | Flushing::AwaitingReadback(_)) | None => futures::future::pending().await,
     }
 }
 
@@ -267,12 +296,11 @@ impl ReplicationDriver {
             }
             FlushEvent::Announced(result) => {
                 result?;
-                leader.flushing = Some(Flushing::AwaitingReadback);
-                let flushed = (self.clock)().0.div_euclid(1_000_000);
-                self.status.send_modify(|status| {
-                    status.last_flush_epoch_seconds = flushed;
-                    status.flush_cuts = status.flush_cuts.saturating_add(1);
-                });
+                let Some(Flushing::Announcing { expected, .. }) = leader.flushing.take()
+                else {
+                    return Err(invalid("A flush announced a root it did not write"));
+                };
+                leader.flushing = Some(Flushing::AwaitingReadback(expected));
             }
         }
         Ok(())
@@ -301,7 +329,7 @@ impl ReplicationDriver {
         if !catalog.image_complete(through) {
             return Err(invalid("The flush publications do not cover the announced cut"));
         }
-        let since = std::mem::replace(&mut self.fold.root, Arc::clone(&catalog));
+        let since = Arc::clone(&self.fold.root);
         self.fold.head.catalog = Arc::clone(&catalog);
         let chain = self.fold.header().prev;
         let store = Arc::clone(self.logs.store());
@@ -309,20 +337,29 @@ impl ReplicationDriver {
         let leader = self.leader.as_mut().ok_or_else(term_ended)?;
         let appender = leader.appender.clone();
         let reservation = appender.reserve()?;
-        leader.flushing = Some(Flushing::Announcing(Box::pin(async move {
+        let announce = Announce {
+            through,
+            root: catalog.top_digest(),
+            codec: CATALOG_CODEC,
+            keys,
+            chain,
+            fold: catalog.fold_digest(),
+            t_through: hi.system_time,
+        };
+        let expected = PendingAnnouncement {
+            at: reservation.pos(),
+            body: announce.clone(),
+            image: Arc::clone(&catalog),
+        };
+        let durable = Box::pin(async move {
             let root = write_root(&catalog, &since, through, &store).await?;
-            let announce = Announce {
-                through,
-                root: root.digest,
-                codec: CATALOG_CODEC,
-                keys,
-                chain,
-                fold: catalog.fold_digest(),
-                t_through: hi.system_time,
-            };
+            if root.digest != announce.root {
+                return Err(invalid("The written catalog root differs from its announcement"));
+            }
             let write = PendingWrite::new(WriteBody::Kernel(ChainedBody::Announce(announce)), None, &memory)?;
             appender.append_durable(reservation, write).await.map(|_| ())
-        })));
+        });
+        leader.flushing = Some(Flushing::Announcing { expected, durable });
         Ok(())
     }
 
@@ -330,6 +367,25 @@ impl ReplicationDriver {
     pub(super) async fn apply_kernel(&mut self, record: KernelRecord) -> Result<()> {
         let KernelRecord { metadata, frame, stored, .. } = record;
         let at = kernel_position(metadata.position, &self.logs)?;
+        let mut own_root = None;
+        if let Some(leader) = self
+            .leader
+            .as_ref()
+            .filter(|leader| leader.term == frame.term)
+        {
+            let expected = leader.flushing.as_ref().and_then(Flushing::announcement);
+            if matches!(&frame.body, ChainedBody::Announce(_))
+                || expected.is_some_and(|expected| expected.at == at)
+            {
+                let expected =
+                    expected.ok_or_else(|| invalid("The writer has no queued announcement"))?;
+                expected.check(at, &frame.body)?;
+                if at <= self.fold.head.catalog.at() {
+                    return Err(invalid("The queued announcement precedes the live catalog"));
+                }
+                own_root = Some(Arc::clone(&expected.image));
+            }
+        }
         self.fold.link(&frame, at, stored)?;
         let ChainedReplicaFrame { term, sequence, body, .. } = frame;
         let own = self.leader.as_ref().is_some_and(|leader| leader.term == term);
@@ -375,9 +431,15 @@ impl ReplicationDriver {
                 ChainedBody::Announce(announce) => {
                     self.pressure.set_live(self.partition.value().live().live_batch_bytes());
                     let previous = self.fold.announced.replace(Announced { at: metadata.position, term, announce });
-                    if own {
+                    if let Some(root) = own_root {
+                        self.fold.root = root;
                         let leader = self.leader.as_mut().ok_or_else(term_ended)?;
                         leader.flushing = None;
+                        let flushed = (self.clock)().0.div_euclid(1_000_000);
+                        self.status.send_modify(|status| {
+                            status.last_flush_epoch_seconds = flushed;
+                            status.flush_cuts = status.flush_cuts.saturating_add(1);
+                        });
                         if let Some(previous) = previous { self.logs.trim_replica_through(previous.at).await?; }
                     }
                     Ok(Applied::Control)
@@ -444,7 +506,6 @@ mod tests {
             announced: None,
             header: Some(expected),
             live: BTreeMap::new(),
-            cut: None,
         };
         let mut frame = ChainedReplicaFrame {
             header: Header {
@@ -556,6 +617,51 @@ mod tests {
         );
         cancellation.cancel();
         job.await.unwrap().unwrap();
+    }
+
+    #[test]
+    fn recovery_flush_authenticates_the_announcement_in_both_waiting_phases() {
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let head = HeadState::empty(
+            Incarnation([3; 32]),
+            FoldMeta::new([3; 16]),
+            &store,
+            PageCache::new(1 << 20),
+            TrieConfig::default(),
+        );
+        let body = Announce {
+            through: Pos(5),
+            root: head.catalog.top_digest(),
+            codec: CATALOG_CODEC,
+            keys: vec![],
+            chain: [0x12; 32],
+            fold: head.catalog.fold_digest(),
+            t_through: Timestamp(42),
+        };
+        let expected = || PendingAnnouncement {
+            at: Pos(7),
+            body: body.clone(),
+            image: Arc::clone(&head.catalog),
+        };
+        let frame = ChainedBody::Announce(body.clone());
+        let substituted = ChainedBody::Announce(Announce {
+            root: [0x17; 32],
+            ..body.clone()
+        });
+        for phase in [
+            Flushing::Announcing {
+                expected: expected(),
+                durable: Box::pin(async { Ok(()) }),
+            },
+            Flushing::AwaitingReadback(expected()),
+        ] {
+            let pending = phase.announcement().unwrap();
+            assert!(pending.check(Pos(7), &frame).is_ok());
+            assert!(Arc::ptr_eq(&pending.image, &head.catalog));
+            assert!(pending.check(Pos(8), &frame).is_err());
+            assert!(pending.check(Pos(7), &substituted).is_err());
+            assert!(pending.check(Pos(7), &ChainedBody::Claim([0; 16])).is_err());
+        }
     }
 
     #[test]
