@@ -80,3 +80,23 @@ fn journal_positions_convert_nonnegative_offsets_to_one_based_ordinals() {
         assert_eq!(Pos::from_zero_based_offset(offset), None);
     }
 }
+
+#[test]
+fn journal_positions_reject_offsets_outside_the_empty_prefix_and_record_range() {
+    for epoch in EPOCHS {
+        for offset in [i64::MIN, -2, LAST_OFFSET + 1, i64::MAX] {
+            assert_eq!(
+                SourcePosition::from_epoch_offset(epoch, offset)
+                    .unwrap_err()
+                    .code,
+                "xtdb/invalid-log-offset",
+            );
+            assert_eq!(
+                ReplicaPosition::from_epoch_offset(epoch, offset)
+                    .unwrap_err()
+                    .code,
+                "xtdb/invalid-log-offset",
+            );
+        }
+    }
+}

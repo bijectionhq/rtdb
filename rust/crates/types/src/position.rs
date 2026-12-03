@@ -140,10 +140,10 @@ fn encode_message_id(epoch: StorageEpoch, offset: i64) -> Result<i64> {
     if !is_encodable_log_epoch(epoch.0) {
         return Err(Anomaly::incorrect("xtdb/invalid-log-epoch", "Log epoch must be in 0..=32767"));
     }
-    if offset >= OFFSET_LIMIT {
-        return Err(Anomaly::incorrect("xtdb/invalid-log-offset", "Offset exceeds the 48-bit encoding limit"));
+    if !(-1..OFFSET_LIMIT).contains(&offset) {
+        return Err(Anomaly::incorrect("xtdb/invalid-log-offset", "Log offset must be the empty prefix or a nonnegative 48-bit value"));
     }
-    Ok((i64::from(epoch.0) << 48).wrapping_add(offset))
+    Ok((i64::from(epoch.0) << 48) + offset)
 }
 
 macro_rules! message_position {

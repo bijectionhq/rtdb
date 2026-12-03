@@ -10,6 +10,7 @@
 -- External: the multi-database orchestration layer (attach/detach), and leader election (log-processor-lifecycle.allium).
 --
 -- Source and replica are separate ordered streams.
+-- A packed journal cursor uses a nonnegative 48-bit provider offset or the empty-prefix offset of minus one.
 -- Classic uses two durable logs.
 -- On an Apple volume shared by a Classic source and replica, each full-sync writer selects its ready batch after taking its turn to append.
 -- Each writer acknowledges its batch after its own durability fence succeeds.
