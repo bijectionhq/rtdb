@@ -209,6 +209,7 @@ rule CollectionPass {
     -- No pass reads the domain: an idle database with no event costs nothing.
     -- The pass reads the lineage from the database to its top ancestor and down through every descendant, ended ones included, and refuses, deleting nothing, past the fork depth bound or the fan-out bound.
     -- So one pass reads at most `MAX_FORK_DEPTH` (8) manifests climbing, and at most the members of a tree `MAX_FORK_DEPTH` deep with `MAX_FORK_FANOUT` (256) children a node, each member's manifest, registry, tombstone and newest root object once per re-read.
+    -- Every manifest, unrooted-publication manifest and registry it reads leads with its format, and the pass refuses, deleting nothing, at a format it does not know.
     -- It walks only the current roots of those members, each at most once a pass, one at a time, and stops as soon as a walked root reaches the object it is deciding.
     -- A member's current roots are its registered and pinned roots, the roots its open fork edges record, and its newest root object, or for a child not yet rooted the parent's root its birth `ForkRoot` names; a disposed member keeps only its pins and edges.
     -- First it removes the tags of what a record's root adds, once the registry records that root as published.

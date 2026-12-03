@@ -32,7 +32,7 @@ use uuid::Uuid;
 
 use super::{
     DomainStorage,
-    versioned::{Versioned, delete_missing_ok},
+    versioned::{Versioned, delete_missing_ok, framed, unframed},
 };
 
 mod retirements;
@@ -42,6 +42,8 @@ pub(crate) use retirements::{Retirement, record as record_retirement};
 
 
 const ROOTS: &str = "roots";
+/// The root registry's format; a node refuses a registry of another (L8).
+const REGISTRY_FORMAT: u8 = 1;
 const PAGES: &str = "catalog";
 const OBJECTS: &str = "~objects";
 const DISPOSED: &str = "disposed";
@@ -246,7 +248,7 @@ fn encode_registry(registry: &Registry) -> Result<Bytes> {
         bytes.extend_from_slice(&through.to_be_bytes());
         bytes.extend_from_slice(digest);
     }
-    Ok(Bytes::from(bytes))
+    Ok(framed(REGISTRY_FORMAT, &bytes))
 }
 
 fn encode_root(bytes: &mut Vec<u8>, (through, digest): &RegisteredRoot) -> Result<()> {
@@ -256,6 +258,7 @@ fn encode_root(bytes: &mut Vec<u8>, (through, digest): &RegisteredRoot) -> Resul
 }
 
 fn decode_registry(bytes: &[u8]) -> Result<Registry> {
+    let bytes = unframed(bytes, REGISTRY_FORMAT, "rtdb/root-registry-format", "A root registry")?;
     let (epoch, rest) = bytes.split_first_chunk::<8>().ok_or_else(malformed)?;
     let (live, mut rest) = rest.split_first_chunk::<4>().ok_or_else(malformed)?;
     let mut registry = Registry { epoch: u64::from_be_bytes(*epoch), ..Registry::default() };
@@ -1033,5 +1036,29 @@ impl DomainStorage {
             }
         }
         Ok((strays, unreadable))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rtdb_types::AnomalyCategory;
+
+    use super::*;
+
+    #[test]
+    fn a_root_registry_of_an_unknown_format_is_refused() {
+        let registry = Registry {
+            epoch: 3,
+            live: vec![(9, [1; 32])],
+            pins: vec![RegisteredPin { child: Uuid::from_u128(2), root: (4, [2; 32]) }],
+            pending: vec![(9, [1; 32])],
+        };
+        let bytes = encode_registry(&registry).unwrap();
+        assert_eq!(decode_registry(&bytes).unwrap(), registry);
+
+        let mut other = bytes.to_vec();
+        other[0] = REGISTRY_FORMAT + 1;
+        let refused = decode_registry(&other).unwrap_err();
+        assert_eq!((refused.category, refused.code.as_str()), (AnomalyCategory::Unsupported, "rtdb/root-registry-format"));
     }
 }

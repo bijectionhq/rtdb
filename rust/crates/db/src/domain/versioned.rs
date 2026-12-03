@@ -75,3 +75,34 @@ pub(crate) async fn delete_missing_ok(store: &dyn ObjectStore, key: &ObjectKey) 
         Err(error) => Err(error.into()),
     }
 }
+
+/// `body` behind the leading byte that names its record format (L8).
+pub(crate) fn framed(format: u8, body: &[u8]) -> Bytes {
+    let mut bytes = Vec::with_capacity(body.len() + 1);
+    bytes.push(format);
+    bytes.extend_from_slice(body);
+    Bytes::from(bytes)
+}
+
+/// The body of a record `what` framed at `format`, refusing a record of any other format before reading its body.
+pub(crate) fn unframed<'a>(bytes: &'a [u8], format: u8, code: &'static str, what: &str) -> Result<&'a [u8]> {
+    match bytes.split_first() {
+        Some((found, body)) if *found == format => Ok(body),
+        Some((found, _)) => Err(Anomaly::unsupported(code, format!("{what} format {found} is not known to this node"))),
+        None => Err(Anomaly::fault(code, format!("{what} is empty"))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_framed_record_reads_back_only_at_its_own_format() {
+        let bytes = framed(1, b"body");
+        assert_eq!(unframed(&bytes, 1, "rtdb/test-format", "A test record").unwrap(), b"body");
+        let refused = unframed(&bytes, 2, "rtdb/test-format", "A test record").unwrap_err();
+        assert_eq!((refused.category, refused.code.as_str()), (rtdb_types::AnomalyCategory::Unsupported, "rtdb/test-format"));
+        assert!(unframed(&[], 1, "rtdb/test-format", "A test record").is_err());
+    }
+}

@@ -11,9 +11,11 @@ use rtdb_types::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::versioned::Versioned;
+use super::versioned::{Versioned, framed, unframed};
 
 const UNROOTED: &str = "unrooted";
+/// The manifest format; a node refuses a manifest of another (L8).
+const FORMAT: u8 = 1;
 
 /// One publication's objects and the position its record takes.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -34,7 +36,9 @@ pub(crate) fn manifest_prefix(database: Uuid) -> String {
 fn malformed() -> Anomaly { Anomaly::fault("rtdb/unrooted-manifest", "An unrooted-publication manifest is malformed") }
 
 fn decode(bytes: Option<&bytes::Bytes>) -> Result<Vec<Unrooted>> {
-    bytes.map_or_else(|| Ok(Vec::new()), |bytes| serde_json::from_slice(bytes).map_err(|_| malformed()))
+    let Some(bytes) = bytes else { return Ok(Vec::new()) };
+    let body = unframed(bytes, FORMAT, "rtdb/unrooted-manifest-format", "An unrooted-publication manifest")?;
+    serde_json::from_slice(body).map_err(|_| malformed())
 }
 
 async fn edit(store: &dyn ObjectStore, database: Uuid, change: impl Fn(&mut Vec<Unrooted>) -> bool) -> Result<()> {
@@ -43,8 +47,8 @@ async fn edit(store: &dyn ObjectStore, database: Uuid, change: impl Fn(&mut Vec<
         let observed = manifest.read(store).await?;
         let mut entries = decode(observed.bytes.as_ref())?;
         if !change(&mut entries) { return Ok(()); }
-        let bytes = serde_json::to_vec(&entries).map_err(|_| malformed())?;
-        if manifest.swap(store, &observed, bytes.into()).await? { return Ok(()); }
+        let bytes = framed(FORMAT, &serde_json::to_vec(&entries).map_err(|_| malformed())?);
+        if manifest.swap(store, &observed, bytes).await? { return Ok(()); }
     }
 }
 
@@ -71,4 +75,29 @@ pub(crate) async fn settle(store: &dyn ObjectStore, database: Uuid, through: u64
 /// `database`'s unrooted publications.
 pub(crate) async fn entries(store: &dyn ObjectStore, database: Uuid) -> Result<Vec<Unrooted>> {
     decode(manifest(database).read(store).await?.bytes.as_ref())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use rtdb_store::MemoryStore;
+    use rtdb_types::AnomalyCategory;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn an_unrooted_manifest_of_an_unknown_format_is_refused() {
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let (known, unknown) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let object = ObjectKey::new("data/one").unwrap();
+        record(store.as_ref(), known, 7, std::slice::from_ref(&object)).await.unwrap();
+        assert_eq!(entries(store.as_ref(), known).await.unwrap(), vec![Unrooted { at: 7, objects: vec!["data/one".to_owned()] }]);
+
+        let other = manifest(unknown);
+        let observed = other.read(store.as_ref()).await.unwrap();
+        assert!(other.swap(store.as_ref(), &observed, framed(FORMAT + 1, b"[]")).await.unwrap());
+        let refused = entries(store.as_ref(), unknown).await.unwrap_err();
+        assert_eq!((refused.category, refused.code.as_str()), (AnomalyCategory::Unsupported, "rtdb/unrooted-manifest-format"));
+    }
 }

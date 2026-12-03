@@ -15,9 +15,11 @@ use rtdb_types::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::{MAX_FORK_FANOUT, versioned::Versioned};
+use super::{MAX_FORK_FANOUT, versioned::{Versioned, framed, unframed}};
 
 const LINEAGE: &str = "lineage";
+/// The manifest format; a node refuses a manifest of another (L8).
+const FORMAT: u8 = 1;
 
 /// One fork edge: when the fork opened it, the parent's newest root then, and the roots the fork has read since, each
 /// as its position and top-page digest. No root read yet is a pending edge.
@@ -83,7 +85,13 @@ pub(crate) fn manifest_prefix(database: Uuid) -> String {
 fn malformed() -> Anomaly { Anomaly::fault("rtdb/lineage-manifest", "A lineage manifest is malformed") }
 
 fn decode(bytes: Option<&bytes::Bytes>) -> Result<Lineage> {
-    bytes.map_or_else(|| Ok(Lineage::default()), |bytes| serde_json::from_slice(bytes).map_err(|_| malformed()))
+    let Some(bytes) = bytes else { return Ok(Lineage::default()) };
+    let body = unframed(bytes, FORMAT, "rtdb/lineage-manifest-format", "A lineage manifest")?;
+    serde_json::from_slice(body).map_err(|_| malformed())
+}
+
+fn encode(lineage: &Lineage) -> Result<bytes::Bytes> {
+    Ok(framed(FORMAT, &serde_json::to_vec(lineage).map_err(|_| malformed())?))
 }
 
 /// Opens the edge from `parent` to `child`, pinning `newest`, the parent's newest root; a repeat keeps the first
@@ -159,8 +167,7 @@ async fn edit(store: &dyn ObjectStore, database: Uuid, mut change: impl FnMut(&m
         let observed = manifest.read(store).await?;
         let mut lineage = decode(observed.bytes.as_ref())?;
         if !change(&mut lineage) { return Ok(()); }
-        let bytes = serde_json::to_vec(&lineage).map_err(|_| malformed())?;
-        if manifest.swap(store, &observed, bytes.into()).await? { return Ok(()); }
+        if manifest.swap(store, &observed, encode(&lineage)?).await? { return Ok(()); }
     }
 }
 
@@ -177,4 +184,28 @@ pub(crate) async fn edges(store: &dyn ObjectStore, parent: Uuid) -> Result<ForkE
 /// Removes `database`'s manifest.
 pub(crate) async fn remove(store: &dyn ObjectStore, database: Uuid) -> Result<()> {
     manifest(database).remove(store).await
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use rtdb_store::MemoryStore;
+    use rtdb_types::AnomalyCategory;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn a_lineage_manifest_of_an_unknown_format_is_refused() {
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let (parent, child) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        record_child(store.as_ref(), parent, child, Birth::Fork).await.unwrap();
+        assert_eq!(lineage(store.as_ref(), parent).await.unwrap().children, BTreeSet::from([child]));
+
+        let other = manifest(Uuid::from_u128(3));
+        let observed = other.read(store.as_ref()).await.unwrap();
+        assert!(other.swap(store.as_ref(), &observed, framed(FORMAT + 1, b"{}")).await.unwrap());
+        let refused = lineage(store.as_ref(), Uuid::from_u128(3)).await.unwrap_err();
+        assert_eq!((refused.category, refused.code.as_str()), (AnomalyCategory::Unsupported, "rtdb/lineage-manifest-format"));
+    }
 }

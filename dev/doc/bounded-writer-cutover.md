@@ -514,8 +514,9 @@ The register of formats:
 | 42 | erase-job uploads tagged `tags/<issuer>/erase-pending/...` until the job's keyring swap names them, then `tags/<issuer>/erase-named/...`; a format 41 collector would read neither as a tag; refused. |
 | 43 | the IDEAL §12 vocabulary on disk: the single appender is the writer (`rtdb/*writer*` error codes, the adapter's `NotWriter` refusal, the SS8 grant's `writer_attempt` control column), and a unique key's holding entity its occupant (the owned-unique `occupant` column); refused. |
 | 44 | the masking `Punctured` log record (wire field 39: issuer, erase position), which a writer appends for each erase of its chain whose job punctured, and the erase ledger's `punctured/<issuer>/<position>[/<database>]` records; a format 43 reader has no such record.; refused. |
-| 45 | written: erasure patches named `data/<domain>/patches/<issuer>/<position:016x>-<id>`, so that a file's successors name the erase that condemned it; a format 44 patch name carries no position. |
+| 45 | erasure patches named `data/<domain>/patches/<issuer>/<position:016x>-<id>`, so that a file's successors name the erase that condemned it; a format 44 patch name carries no position; refused. |
 | 46 | the IDEAL §12 vocabulary on disk: the database's record stream is its log (`rtdb/log-*` error codes, the `log/LOG` and `log/REPLICA_LOG` paths, the `owned.*-log` labels other than the `owned.log` segment shared with Bijection's store, the epoch and record seal labels `rtdb/log/epoch/v1` and `rtdb/log/record/v1`, the adapter's `rtdb.adapter.v1.log` label, and every proto field named for it); refused. |
+| 47 | written: the lineage manifest, the unrooted-publication manifest and the `roots/<database>` registry each lead with a format byte (1), which a reader checks before it reads the body and refuses at any other value (`rtdb/lineage-manifest-format`, `rtdb/unrooted-manifest-format`, `rtdb/root-registry-format`). |
 
 The unit envelope's own format (`rtdb_storage::sealing::unit::FORMAT`, 2) is pinned beside it by `the_unit_envelope_format_is_registered_with_the_writer_format`, so a change to the envelope raises the writer format too.
 
