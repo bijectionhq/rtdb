@@ -86,6 +86,10 @@ The [reader profile](tla/RTDBReclaim-reader.cfg) checks that a root stays live t
 The [turnover profile](tla/RTDBReclaim-turnover.cfg) checks eventual grant settlement across a writer change.
 The [authority profile](tla/RTDBReclaim-authority.cfg) fences grants by both the writer epoch and the ledger revision, including a [same-epoch stale-revision control](tla/RTDBReclaim-stale-snapshot.cfg).
 The [composition profile](tla/RTDBReclaim-composition.cfg) checks live-reader, recovery and fork coverage under a common ledger.
+The [authenticated reclamation ledger](../rust/crates/storage/src/reclaim/ledger/authenticated.rs) binds the full 32-byte incarnation and exact revision.
+Ledger admission rejects cuts owned by a different incarnation.
+The [source interval encoding](../rust/crates/reclaim/src/name.rs) preserves the source time and ordinal when it reconstructs the shared coordinate.
+The [first activation audit](rtdb/evidence/W3-first-activation-audit.md) records the requirement for a fresh v2 ledger and a separately commissioned file key vault.
 
 **Earlier evidence:** Provider leases (hosted journal, sealed delivery) used bounded deadlines on monotonic clocks, checked when each provider request was admitted.
 Superseded tries and search runs were retained through the legacy garbage window.
