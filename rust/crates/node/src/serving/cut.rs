@@ -3,7 +3,7 @@ use std::{cell::RefCell, collections::BTreeSet, sync::Arc};
 use rtdb_index::{Snapshot, head::{Cut, HeadState}};
 use rtdb_plan::{Catalog, QualifiedTable, TableBinding};
 use rtdb_storage::cache::BufferPool;
-use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, Result, TableRef, rtdb_v1::{At, Basis}};
+use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, OverloadCause, Result, TableRef, rtdb_v1::{At, Basis}};
 
 use super::QueryHead;
 
@@ -37,7 +37,7 @@ pub const UNKNOWN_RESIDENCY_TABLES: usize = 64;
 
 fn within_residency(loading: usize, budget: usize) -> Result<()> {
     if loading <= budget { return Ok(()); }
-    Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/overloaded-residency",
+    Err(Anomaly::overloaded_with(OverloadCause::AwakeState,
         format!("A read that names no tables would load {loading} tables, over its residency budget of {budget}")))
 }
 
@@ -168,7 +168,7 @@ mod tests {
     fn a_read_that_names_no_tables_is_refused_past_its_residency_budget() {
         within_residency(2, 2).unwrap();
         let refused = within_residency(3, 2).unwrap_err();
-        assert_eq!(refused.code, "rtdb/overloaded-residency");
+        assert_eq!(refused.code, "rtdb/overloaded-awake-state");
         assert_eq!(refused.category, rtdb_types::AnomalyCategory::Busy);
     }
 

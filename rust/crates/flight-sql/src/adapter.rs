@@ -13,6 +13,7 @@ use rtdb_auth::Principal;
 use rtdb_columnar::MemoryBudget;
 use rtdb_node::{Database, DatabaseAccess, SessionIdentity};
 use rtdb_storage::sealing::{PlaintextDelivery, PlaintextView};
+use rtdb_types::Anomaly;
 use tokio_util::sync::CancellationToken;
 use tonic::{Response, Status, Streaming};
 
@@ -107,9 +108,13 @@ impl Service {
         let catalog = self.0.node.catalog();
         let database = match call.adapter_attachment.take() {
             Some(database) => database,
-            None if catalog.is_managed() => catalog
-                .database(&call.database)
-                .map_err(|error| call.error(status(error)))?,
+            // A name with no open database here was dropped or moved: the caller re-resolves it (SPEC §9.2).
+            None if catalog.is_managed() => catalog.database(&call.database).map_err(|_| {
+                call.error(status(Anomaly::gone(format!(
+                    "No open database is named {} here",
+                    call.database
+                ))))
+            })?,
             None => {
                 return Err(call.error(Status::permission_denied(
                     "The adapter requires an admitted Multi database",

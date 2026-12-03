@@ -6,6 +6,7 @@ pub mod proto {
     include!(concat!(env!("OUT_DIR"), "/rtdb.adapter.v1.rs"));
 }
 
+mod anomaly;
 mod feed;
 mod flight;
 mod held;
@@ -13,6 +14,7 @@ mod native;
 mod retention;
 mod validate;
 
+pub use anomaly::anomaly_refusal;
 pub use feed::{FeedPage, FeedValue, select_changes};
 pub use flight::{
     Backend, ChangePoll, Outcome, ReadStream, Row, Rows, SubmitBackend, SubmitResult, Verb,

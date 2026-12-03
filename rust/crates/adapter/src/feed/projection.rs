@@ -182,9 +182,10 @@ impl ReplyRows {
     }
 }
 
+/// A reply past Arrow's 32-bit offsets is a memory overload: refused before any effect.
 fn memory() -> refusal::Reason {
-    refusal::Reason::Budget(refusal::Budget {
-        kind: refusal::BudgetKind::Memory.into(),
+    refusal::Reason::Overloaded(refusal::Overloaded {
+        dimension: refusal::OverloadDimension::AwakeState.into(),
     })
 }
 

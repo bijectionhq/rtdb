@@ -309,7 +309,9 @@ fn submit_frames(
                     | Reason::Fenced(_)
                     | Reason::JournalRegressed(_)
                     | Reason::HistoryTruncated(_)
-                    | Reason::IncarnationMismatch(_)), ..
+                    | Reason::IncarnationMismatch(_)
+                    | Reason::Gone(_)
+                    | Reason::NotHolder(_)), ..
             }));
             yield encode_frame(proto::SubmitReply { outcome: Some(outcome) }, Rows::empty(), &options)?;
             if end_session {

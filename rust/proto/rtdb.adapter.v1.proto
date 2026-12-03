@@ -369,15 +369,24 @@ message Refusal {
     optional uint32 guard_index = 3;
   }
 
-  enum BudgetKind {
-    BUDGET_KIND_UNSPECIFIED = 0;
-    BUDGET_KIND_MEMORY = 1;
-    BUDGET_KIND_QUERIES = 2;
-    BUDGET_KIND_OBJECT_IO = 3;
-    BUDGET_KIND_JOURNAL = 4;
-    BUDGET_KIND_COLD_OPENS = 5;
+  // The dimensions of the one overload class (Logkeeper endgame SPEC §11.1).
+  // The Flight status detail of each is `rtdb/overloaded-<dimension>`, with the
+  // dimension in kebab case: `rtdb/overloaded-awake-state` and so on.
+  enum OverloadDimension {
+    OVERLOAD_DIMENSION_UNSPECIFIED = 0;
+    OVERLOAD_DIMENSION_AWAKE_STATE = 1;
+    OVERLOAD_DIMENSION_WAKES_IN_FLIGHT = 2;
+    OVERLOAD_DIMENSION_FORKS = 3;
+    OVERLOAD_DIMENSION_CONNECTIONS = 4;
+    OVERLOAD_DIMENSION_SHARE_STREAMS = 5;
+    OVERLOAD_DIMENSION_SHARE_BYTES = 6;
+    OVERLOAD_DIMENSION_UNANNOUNCED_BYTES = 7;
+    OVERLOAD_DIMENSION_COMPACTION_BACKLOG = 8;
+    OVERLOAD_DIMENSION_IO_LANE = 9;
   }
-  message Budget { BudgetKind kind = 1; }
+  // Refused before any effect, with no charge: the caller may retry the same
+  // request. A Submit session continues after it.
+  message Overloaded { OverloadDimension dimension = 1; }
 
   oneof reason {
     RetryUnverifiable retry_unverifiable = 1;
@@ -392,7 +401,6 @@ message Refusal {
     AssertFailed assert_failed = 10;
     Empty key_conflict = 11;
     Empty key_expired = 12;
-    Budget budget = 13;
     // For a write this leaves the outcome unknown.
     Empty unavailable = 14;
     Empty unauthorized = 15;
@@ -406,7 +414,17 @@ message Refusal {
     BasisAfterPredecessor basis_after_predecessor = 23;
     CounterType counter_type = 24;
     Empty epoch_exhausted = 26;
+    Overloaded overloaded = 27;
+    // The named database or incarnation no longer exists here: re-resolve the
+    // name (SPEC §9.2). Flight status detail `rtdb/gone`. Ends a Submit session.
+    Empty gone = 28;
+    // This node holds no writer tenure for the database. Nothing was applied;
+    // the caller resolves the holder and retries. Ends a Submit session.
+    Empty not_holder = 29;
   }
+  // `Budget budget = 13` is retired in favour of `overloaded`.
+  reserved 13;
+  reserved "budget";
   // Present for a refusal durably recorded in Submit history.
   Cut recorded_cut = 25;
 }

@@ -18,7 +18,7 @@ use parking_lot::Mutex;
 use rtdb_directory::names::Resolution;
 use rtdb_directory::{NameItem, Pool, Read, RouteItem, RouteState, Table};
 use rtdb_identity::Role;
-use rtdb_types::{Anomaly, AnomalyCategory, MemoryBudget, Result};
+use rtdb_types::{Anomaly, AnomalyCategory, MemoryBudget, OverloadCause, Result};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{Semaphore, watch};
@@ -357,7 +357,7 @@ pub async fn serve_flight(listener: TcpListener, ingress: Arc<Ingress>, tls: Arc
             let name = client.get_ref().1.server_name().and_then(sni_name)
                 .ok_or_else(|| Anomaly::incorrect("rtdb.multi/sni", "Flight SQL clients must name the database by SNI"))?;
             let _connection = ingress.admit_database(&name)
-                .ok_or_else(|| Anomaly::new(AnomalyCategory::Busy, "rtdb.multi/ingress-connections", "This database has reached its connection limit"))?;
+                .ok_or_else(|| Anomaly::overloaded_with(OverloadCause::Connections, "This database has reached its connection limit"))?;
             let splice = Splice { protocol: Protocol::FlightSql, vouched: None };
             let (mut backend, _, _) = ingress.connect(&name, &splice).await?;
             tokio::io::copy_bidirectional(&mut client, &mut backend).await.map_err(io)?;

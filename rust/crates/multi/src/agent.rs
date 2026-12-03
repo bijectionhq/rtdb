@@ -27,7 +27,7 @@ use rtdb_journal_logkeeper::{
 };
 use rtdb_lineage::Digest;
 use rtdb_node::{ApplicationPlacement, Database, MultiServing, Node};
-use rtdb_types::{Anomaly, AnomalyCategory, Result};
+use rtdb_types::{Anomaly, AnomalyCategory, OverloadCause, Result};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
@@ -50,7 +50,7 @@ pub struct AgentOptions {
     pub zone: String,
     /// The record and page formats this binary reads (OD-SP22), advertised on the member item.
     pub formats: Vec<u32>,
-    /// Activations in flight on this node at once; admission refuses `Overloaded{wakes}` above it.
+    /// Activations in flight on this node at once; admission refuses `Overloaded{WakesInFlight}` above it.
     pub activations_in_flight: usize,
     /// The share of `activations_in_flight` only failovers may use (O5: 20%).
     pub failover_share: f32,
@@ -243,9 +243,10 @@ impl Agent {
             Verdict::Accept { epoch } => Ok(Activation::Held(Arc::new(Held { agent: self.me.clone(), inc, epoch: Epoch(epoch) }))),
             Verdict::Redirect { to } => Ok(Activation::Redirect(to.map(|to| to.node))),
             Verdict::HolderActive { holder } => Ok(Activation::Redirect(holder.map(|holder| holder.node))),
-            Verdict::Overloaded { dim } => Err(Anomaly::new(
-                AnomalyCategory::Busy, "rtdb.multi/overloaded", format!("This node refused the activation: {dim}"),
-            )),
+            Verdict::Overloaded { dim } => Err(match OverloadCause::from_dimension(&dim) {
+                Some(cause) => Anomaly::overloaded_with(cause, format!("This node refused the activation: {dim}")),
+                None => Anomaly::fault("rtdb.multi/unknown-overload", format!("This node refused the activation on an unknown dimension: {dim}")),
+            }),
             Verdict::Gone { .. } => Ok(Activation::Gone),
         }
     }
@@ -302,7 +303,7 @@ impl Agent {
         };
         let admitted = match self.admit(takeover) {
             Ok(admitted) => admitted,
-            Err(dim) => return Ok(Verdict::Overloaded { dim: dim.into() }),
+            Err(cause) => return Ok(Verdict::Overloaded { dim: cause.dimension().into() }),
         };
         // A7: the keepers decide.
         let epoch = Epoch(head_epoch + 1);
@@ -343,16 +344,16 @@ impl Agent {
     }
 
     /// Node admission after classification, with a reserved failover share (SPEC §4.5, O5).
-    fn admit(&self, takeover: Takeover) -> std::result::Result<Admitted<'_>, &'static str> {
-        if self.options.max_holdings.is_some_and(|max| self.holdings.lock().len() >= max) { return Err("holdings"); }
-        if self.node.memory().available_bytes() == 0 { return Err("memory"); }
+    fn admit(&self, takeover: Takeover) -> std::result::Result<Admitted<'_>, OverloadCause> {
+        if self.options.max_holdings.is_some_and(|max| self.holdings.lock().len() >= max) { return Err(OverloadCause::AwakeState); }
+        if self.node.memory().available_bytes() == 0 { return Err(OverloadCause::AwakeState); }
         let limit = self.options.activations_in_flight.max(1);
         let reserved = ((limit as f32) * self.options.failover_share.clamp(0.0, 1.0)).ceil() as usize;
         let mut admission = self.admission.lock();
         let total = admission.wakes + admission.failovers;
         match takeover {
-            Takeover::Wake if total >= limit.saturating_sub(reserved) => return Err("wakes"),
-            Takeover::Failover if total >= limit => return Err("wakes"),
+            Takeover::Wake if total >= limit.saturating_sub(reserved) => return Err(OverloadCause::WakesInFlight),
+            Takeover::Failover if total >= limit => return Err(OverloadCause::WakesInFlight),
             Takeover::Wake => admission.wakes += 1,
             Takeover::Failover => admission.failovers += 1,
         }
@@ -361,7 +362,7 @@ impl Agent {
 
     async fn install(&self, inc: Inc, log: LogHandle, epoch: Epoch) -> Result<()> {
         let permit = self.node.try_reserve_placed_open()?.ok_or_else(|| {
-            Anomaly::new(AnomalyCategory::Busy, "rtdb.multi/no-open-slot", "The node has no free database open slot")
+            Anomaly::overloaded_with(OverloadCause::AwakeState, "The node has no free database open slot")
         })?;
         let mut database = self.residences.residence(inc, log.clone(), epoch).await?;
         // Fork and restore children open like any database: their residence appended `Forked`, and the catalog

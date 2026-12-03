@@ -411,6 +411,8 @@ async fn adapter_session_loss_delivers_the_refusal_and_stops_pipelined_writes() 
         Reason::Fenced(proto::refusal::Fenced { epoch: Some(9) }),
         Reason::JournalRegressed(proto::refusal::JournalRegressed { head: Some(cut(7)) }),
         Reason::HistoryTruncated(cut(7)),
+        Reason::Gone(proto::Empty {}),
+        Reason::NotHolder(proto::Empty {}),
     ];
 
     for reason in refusals {
