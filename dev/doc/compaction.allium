@@ -208,9 +208,9 @@ entity CompactionJob {
 -- A delete or tombstone is dropped only on the same recency test as any version, never because nothing below it survives.
 -- Positioned history, owned event data and world topology are planned with no horizon.
 -- An output the horizon empties is not published.
--- An untainted historical file whose whole partition ceiling is at or before the horizon, and which no other job takes, is rewritten alone to nothing, at most sixteen per table per plan, after every other job but the cap rewrites of tables without derived indexes.
+-- An untainted historical file whose whole partition ceiling is at or before the horizon, and which no other job takes, is rewritten alone to nothing, at most sixteen per table per plan, after every other job but the cap rewrites of tables that declare no such index.
 --
--- The planner offers erasure rewrites first; then cap rewrites, one capped file each, of a table whose files carry a derived file other than entity history; then compactions; then horizon rewrites; then the other tables' cap rewrites.
+-- The planner offers erasure rewrites first; then cap rewrites, one capped file each, of a table whose definition at the head declares an ordered, search, spatial or vector index; then compactions; then horizon rewrites; then the other tables' cap rewrites.
 -- A capped file's partition reads without its accelerators until the file is rewritten (db.allium: ForkReincarnatesCatalog), which is why an indexed table's cap rewrites go ahead of ordinary compaction.
 --
 -- At the end of each merge task (i.e. for each IID path prefix), accumulated rows for a spilled output are flushed to a temporary file on disk.

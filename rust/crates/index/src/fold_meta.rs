@@ -753,6 +753,12 @@ impl FoldMeta {
         self.definition(table, self.head.basis).filter(|definition| !definition.dropped)
     }
 
+    /// Whether the live definition of `table` at the head declares an index an accelerator answers from: an ordered
+    /// index, or a ranked one (search, spatial or vector).
+    pub fn declares_accelerators(&self, table: &TableRef) -> bool {
+        self.table(table).is_some_and(|definition| !definition.indexes.is_empty() || !definition.ranked_indexes.is_empty())
+    }
+
     /// The basis since which `index` has been declared unchanged on `table`, as of `at`.
     pub fn index_version(&self, table: &TableRef, index: &IndexDefinition, at: Basis) -> Option<Basis> {
         let mut since = None;

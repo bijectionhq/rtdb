@@ -104,7 +104,7 @@ impl CompactionJob {
         self.erasure.is_none() && matches!(self.inputs.as_slice(), [input] if input.cap.is_some())
     }
 
-    /// Where the planner orders this job, `indexed` saying whether its table's files carry derived indexes.
+    /// Where the planner orders this job, `indexed` saying whether its table declares an accelerated index.
     pub fn rank(&self, indexed: bool) -> JobRank {
         if self.erasure.is_some() { JobRank::Erasure }
         else if self.is_cap_rewrite() { if indexed { JobRank::RestoreIndexes } else { JobRank::Materialize } }
@@ -131,7 +131,7 @@ impl CompactionJob {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum JobRank {
     Erasure,
-    /// A cap rewrite of a table whose files carry derived indexes: its partition's accelerators stand aside until the
+    /// A cap rewrite of a table that declares an accelerated index: its partition's accelerators stand aside until the
     /// last capped file is gone.
     RestoreIndexes,
     Compaction,
@@ -140,19 +140,13 @@ pub enum JobRank {
     Materialize,
 }
 
-/// A rewrite of one file a fork ancestor's cap covers, by whether its table's files carry derived indexes.
+/// A rewrite of one file a fork ancestor's cap covers, by whether its table declares an accelerated index.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CapRewrite { Indexed, Unindexed }
 
-/// Whether any of `tries` carries a derived file an accelerator answers from. Entity history is not one: the primary
-/// scan reads it itself.
-pub fn has_derived_files(tries: &TableTries) -> bool {
-    tries.descriptors().iter().flat_map(|descriptor| &descriptor.artefacts)
-        .any(|artefact| artefact.metadata.as_ref().is_some_and(|record| record.kind() != rtdb_format::entity_history::KIND))
-}
-
 /// For a publication that rewrites one file a fork ancestor's cap covers in `catalog`, under `meta`, whether that file's
-/// table carries derived indexes. A re-seal, which copies its file under the same trie key, is not one.
+/// table declares an accelerated index at the head of `meta`. A re-seal, which copies its file under the same trie key,
+/// is not one.
 pub async fn cap_rewrite(catalog: &BoundedCatalog, meta: &FoldMeta, record: &PublishRecord) -> Result<Option<CapRewrite>> {
     let publication = record.publication();
     let ([input], None, None) = (publication.inputs.as_slice(), publication.tail, publication.absorbs_erase) else { return Ok(None) };
@@ -161,7 +155,7 @@ pub async fn cap_rewrite(catalog: &BoundedCatalog, meta: &FoldMeta, record: &Pub
     if meta.inherited_cap(tries.admitted()[index]).is_none() { return Ok(None) }
     let resealed = record.wire().outputs.first().is_some_and(|output| output.trie_key == tries.descriptors()[index].trie_key);
     if resealed { return Ok(None) }
-    Ok(Some(if has_derived_files(&tries) { CapRewrite::Indexed } else { CapRewrite::Unindexed }))
+    Ok(Some(if meta.declares_accelerators(&publication.table) { CapRewrite::Indexed } else { CapRewrite::Unindexed }))
 }
 
 /// Plans over the bounded catalog, loading one table's leaf pages at a time; tainted files wait for a planner with an
@@ -183,7 +177,7 @@ pub async fn available_jobs_erasing(catalog: &BoundedCatalog, erasures: &Arc<dyn
     let mut indexed = BTreeSet::new();
     for table in catalog.tables() {
         let tries = catalog.tries(table).await?;
-        if has_derived_files(&tries) { indexed.insert(table.clone()); }
+        if meta.as_ref().is_some_and(|meta| meta.declares_accelerators(table)) { indexed.insert(table.clone()); }
         let mask = match (tries.last_erase(), oldest_tainted(&tries)) {
             (Some(witness), Some(since)) => match erasures.erases(table, since, witness).await? {
                 Some(erases) => EraseMask::from_window(since, witness, table.clone(), erases, Arc::clone(erasures), &revocations)?,
@@ -403,5 +397,21 @@ mod tests {
         assert_eq!(ranks, [
             (JobRank::Erasure, 8), (JobRank::RestoreIndexes, 7), (JobRank::Compaction, 2), (JobRank::Horizon, 6), (JobRank::Materialize, 1),
         ], "a capped historical file under the horizon still ranks as its table's cap rewrite");
+    }
+
+    #[test]
+    fn an_ordered_index_only_tables_cap_rewrite_ranks_before_compaction() {
+        use rtdb_index::fold_meta::{BranchTable, FoldMetaEffect, IndexDefinition};
+        let (ordered, plain) = (TableRef::new("public", "ordered"), TableRef::new("public", "plain"));
+        let index = IndexDefinition { name: "by_v".into(), column: "v".into(), additional_columns: Vec::new() };
+        let definition = BranchTable { indexes: BTreeMap::from([(index.name.clone(), index)]), ..BranchTable::default() };
+        let meta = FoldMeta::new([1; 16]).apply(FoldMetaEffect::Define { table: ordered.clone(), definition }).unwrap()
+            .apply(FoldMetaEffect::Define { table: plain.clone(), definition: BranchTable::default() }).unwrap();
+        assert!(meta.declares_accelerators(&ordered) && !meta.declares_accelerators(&plain));
+        let rewrite = job("ordered", vec![input(1, FileClass::Current, Some(Timestamp(5)))], None, None);
+        let compaction = job("plain", (2..6).map(|seq| input(seq, FileClass::Current, None)).collect(), None, None);
+        let (rewrite, compaction) = (rewrite.rank(meta.declares_accelerators(&ordered)), compaction.rank(meta.declares_accelerators(&plain)));
+        assert_eq!((rewrite, compaction), (JobRank::RestoreIndexes, JobRank::Compaction));
+        assert!(rewrite < compaction);
     }
 }
