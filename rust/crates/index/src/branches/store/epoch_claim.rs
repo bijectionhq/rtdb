@@ -32,7 +32,7 @@ fn place(input: &Input) -> Place {
     Place { partition: input[..16].try_into().expect("fixed partition"), world: [0; 16] }
 }
 
-fn matches_carrier(input: &Input, manifest: &[u8]) -> bool {
+pub(super) fn matches_carrier(input: &Input, manifest: &[u8]) -> bool {
     let prefix = layout::stored(place(input), Family::Fact as u8, &segment::segment(&input[32..48]));
     manifest.strip_prefix(prefix.as_slice()).is_some_and(|tail| {
         ::store::derive::segment_end(tail, 0).is_some_and(|end| tail[end..] == [4])
@@ -45,20 +45,26 @@ fn address_key(input: &Input, namespace: &[u8], with_epoch: bool) -> Vec<u8> {
     key
 }
 
-fn ordered_epoch(view: &BranchView<'_>, work: &mut DeriveWorkBudget, input: &Input) -> Result<u64> {
+pub(super) fn ordered_epoch(view: &BranchView<'_>, work: &mut DeriveWorkBudget, input: &Input) -> Result<u64> {
     let key = address_key(input, EPOCH, false);
     let value = view.store_value(&key)?;
     work.record_entry(&key, value.map_or(0, <[u8]>::len))?;
     value.map_or(Ok(0), |value| value.try_into().map(u64::from_be_bytes).map_err(|_| invalid()))
 }
 
-fn epoch_closed(view: &BranchView<'_>, work: &mut DeriveWorkBudget, input: &Input) -> Result<bool> {
+pub(super) fn epoch_closed(view: &BranchView<'_>, work: &mut DeriveWorkBudget, input: &Input) -> Result<bool> {
+    Ok(epoch_close(view, work, input)?.is_some())
+}
+
+pub(super) fn epoch_close(view: &BranchView<'_>, work: &mut DeriveWorkBudget, input: &Input)
+    -> Result<Option<(super::StoreStamp, u64)>>
+{
     let table = store_table();
     let cut = view.cut();
     let mask_key = address_key(input, CLOSED, true);
     let Some(mask) = view.row(&table, &EntityId::Binary(mask_key.clone()), cut.system_time) else {
         work.record_entry(&mask_key, 0)?;
-        return Ok(false);
+        return Ok(None);
     };
     let mask_value = value_of(mask)?;
     work.record_entry(&mask_key, mask_value.len())?;
@@ -79,7 +85,7 @@ fn epoch_closed(view: &BranchView<'_>, work: &mut DeriveWorkBudget, input: &Inpu
     {
         return Err(invalid());
     }
-    Ok(true)
+    Ok(Some((super::StoreStamp { micros: ::store::derive::stamp_micros(stamp), version: written.position() }, ordinal)))
 }
 
 pub(super) fn prepare(

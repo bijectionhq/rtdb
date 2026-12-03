@@ -27,6 +27,7 @@ pub const PRESENCE_RETIRED: &[u8] = b"\x00\x04hostowned.closure-presence-retired
 pub const PRESENCE_FOLD_REQUEST: &[u8] = b"\x00\x04hostowned.presence-fold-request.v1\0\x01";
 pub const PRESENCE_FOLD_HEAD: &[u8] = b"\x00\x04hostowned.presence-fold-head.v1\0\x01";
 pub const PRESENCE_FOLD_MEMBER: &[u8] = b"\x00\x04hostowned.presence-fold-member.v1\0\x01";
+pub const EPOCH_PRESENCE_OWNER: &[u8] = b"\x00\x04hostowned.epoch-presence-owner.v1\0\x01";
 const RECEIPT: &[u8] = b"owned.receipt";
 const JOURNAL: &[u8] = b"owned.journal";
 const RELATION: &[u8] = b"owned.relation";
@@ -40,7 +41,7 @@ const READY_FROM: &[u8] = b"\x00\x04hostowned.closure-ready-from.v1\x00\x01";
 const SURVIVOR_SELECTION: &[u8] = b"\x00\x04hostowned.closure-selection.v1\0\x01";
 pub const SURVIVOR_REPORT: &[u8] = b"\x00\x04hostowned.closure-settlement.v2\0\x01";
 const PRIVATE_ROWS: &[&[u8]] = &[PENDING, READY_FROM, SURVIVOR_SELECTION, SCAN_ROUTES, SCAN_PROGRESS, SCANNED, SCAN_NATIVE_COMPLETION, COMPACT_OWNER, PRESENCE_RETIRED,
-    PRESENCE_FOLD_REQUEST, PRESENCE_FOLD_HEAD, PRESENCE_FOLD_MEMBER];
+    PRESENCE_FOLD_REQUEST, PRESENCE_FOLD_HEAD, PRESENCE_FOLD_MEMBER, EPOCH_PRESENCE_OWNER];
 const ORDERS: &[&[u8]] = &[EPOCH, EPOCH_SEED, CLOSED, EPOCH_CLOSE_WINDOW, EPOCH_CLOSE_ROUTES, FACT_CLOSED, FACT_CLOSE_POLICY, FACT_CLOSE_ROUTES, QUEUE, MARKER_PUBLICATION];
 const INVENTORY: &[&[u8]] = &[CONTRIBUTION, FACT_CONTRIBUTION];
 
@@ -277,19 +278,35 @@ impl BranchView<'_> {
             if suffix[..16] != written.incarnation() || &suffix[40..] != partition {
                 return Err(building());
             }
-            let key = EntityId::Binary(pointer.to_vec());
-            let selected = self.row(&table, &key, now).ok_or_else(building)?;
-            let receipt = EntityId::Binary([SURVIVOR_REPORT, suffix].concat());
-            let receipt = self.row(&table, &receipt, now).ok_or_else(building)?;
-            let (observed, digest) = receipt_value(selected)?.split_first_chunk::<8>().ok_or_else(building)?;
-            let close = u64::from_be_bytes(suffix[24..32].try_into().expect("Store close version"));
-            let hash: [u8; 32] = Sha256::digest(receipt_value(receipt)?).into();
-            if !admission::authenticates_selected_floor(close, u64::from_be_bytes(*observed), written.position(),
-                selected.written_basis() == Some(written), receipt.written_basis() == Some(written), digest == hash.as_slice()) {
-                return Err(building());
-            }
+            if !self.matches_survivor_selection(pointer, suffix, written)? { return Err(building()); }
         }
         Ok(())
+    }
+
+    fn matches_survivor_selection(&self, pointer: &[u8], suffix: &[u8; 56], written: Basis) -> Result<bool> {
+        let table = store_table();
+        let now = self.cut().system_time;
+        let key = EntityId::Binary(pointer.to_vec());
+        let Some(selected) = self.row(&table, &key, now) else { return Ok(false); };
+        let receipt = EntityId::Binary([SURVIVOR_REPORT, suffix.as_slice()].concat());
+        let Some(receipt) = self.row(&table, &receipt, now) else { return Ok(false); };
+        let (observed, digest) = receipt_value(selected)?.split_first_chunk::<8>().ok_or_else(building)?;
+        let close = u64::from_be_bytes(suffix[24..32].try_into().expect("Store close version"));
+        let hash: [u8; 32] = Sha256::digest(receipt_value(receipt)?).into();
+        Ok(admission::authenticates_selected_floor(close, u64::from_be_bytes(*observed), written.position(),
+            selected.written_basis() == Some(written), receipt.written_basis() == Some(written), digest == hash.as_slice()))
+    }
+
+    pub(super) fn has_exact_survivor_selection(&self, stamp: StoreStamp, ordinal: u64, partition: [u8; 16]) -> Result<bool> {
+        let served = self.cut().basis;
+        let pointer = survivor_selection_key(served.incarnation(), stamp, ordinal, partition);
+        let suffix = pointer.strip_prefix(SURVIVOR_SELECTION).and_then(|bytes| bytes.try_into().ok()).expect("selected receipt suffix");
+        let key = EntityId::Binary(pointer.clone());
+        let Some(written) = self.row(&store_table(), &key, self.cut().system_time).and_then(|row| row.written_basis()) else {
+            return Ok(false);
+        };
+        Ok(written.incarnation() == served.incarnation() && written <= served
+            && self.matches_survivor_selection(&pointer, suffix, written)?)
     }
 
     pub fn require_closure_ready_for_key(&self, key: &[u8]) -> Result<()> {

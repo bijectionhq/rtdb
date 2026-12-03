@@ -1341,6 +1341,7 @@ impl TransactState {
             }
             check_placeholders(&denial.writes)?;
             address_close::check_contribution_writes(&denial.writes)?;
+            if denial.writes.iter().any(address_close::marker::is_epoch_presence) { return Err(store_append_shape()); }
             check_denial_derives(&decoded_derives, selected_claims, &denial.derives, &denial.writes)
         }).transpose()?;
         let head = view.index.head();
@@ -1442,6 +1443,8 @@ impl TransactState {
         let has_derives = !decoded_derives.is_empty()
             || denial_derives.as_deref().is_some_and(|derives| !derives.is_empty());
         let mut marker_publications = address_close::marker::MarkerPublications::prepare(&append.writes, &decoded_derives);
+        let epoch_presence_owners = marker_publications.epoch_presence_owners(&append.writes, &decoded_derives)?;
+        let mut epoch_presence_writes = Vec::new();
         let mut derive_work = if has_derives
             && (selected_denial || (mutates && failed.is_empty() && failed_bound.is_none()))
         {
@@ -1457,7 +1460,7 @@ impl TransactState {
                 let prior_view = view.index.view(MAIN_BRANCH, At::Latest, Layer::Merged, guard_time)?;
                 prior_view.require_store_claims_ready(&decoded_derives)?;
                 let derived = resolve_derives_capturing(&prior_view, &decoded_derives, stamp, work,
-                    |derive, previous, ordinal, emitted| marker_publications.capture(derive, previous, ordinal, emitted, stamp))?;
+                    &epoch_presence_owners, &mut epoch_presence_writes, |derive, previous, ordinal, emitted| marker_publications.capture(derive, previous, ordinal, emitted, stamp))?;
                 let has_selected_claims = matches!(
                     append.alternative.as_ref().map(|denial| &denial.check),
                     Some(StoreDenialCheck::Claims(_)),
@@ -1641,9 +1644,10 @@ impl TransactState {
                     let prior = view.index.view(MAIN_BRANCH, At::Latest, Layer::Merged, guard_time)?;
                     fold.stage(&prior, stamp, &stamped)?
                 } else { Vec::new() };
+                if is_denial { epoch_presence_writes.clear(); }
                 let bound_writes = bound_updates.into_iter().map(|(key, next)| (key, Some(next.to_be_bytes().to_vec())));
                 for (key, value) in derived.into_iter().chain(stamped).chain(bound_writes).chain(address_writes)
-                    .chain(seed_writes).chain(marker_writes).chain(settlement_writes).chain(presence_writes)
+                    .chain(seed_writes).chain(marker_writes).chain(settlement_writes).chain(presence_writes).chain(epoch_presence_writes)
                 {
                     let id = EntityId::Binary(key);
                     // Consecutive puts and deletes keep their order, so a later write of a key wins.

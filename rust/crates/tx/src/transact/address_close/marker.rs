@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use ::store::{derive::{self, Applied, Derive, DeriveEntry, DeriveMode, EntryKind, KeyStamp, Manifest}, event::ordered_i64, keys};
-use rtdb_index::branches::{BranchEvent, BranchView, store::{StoreStamp, StoreWrite, VALUE_COLUMN, closure_fence::{COMPACT_OWNER, CONTRIBUTION, FACT_CONTRIBUTION, MARKER_PUBLICATION, PRESENCE_RETIRED, is_contribution_key}, epoch_claim::epoch_claim_value, store_table}};
+use rtdb_index::branches::{BranchEvent, BranchView, store::{EpochOwner, StoreStamp, StoreWrite, VALUE_COLUMN, closure_fence::{COMPACT_OWNER, CONTRIBUTION, FACT_CONTRIBUTION, MARKER_PUBLICATION, PRESENCE_RETIRED, is_contribution_key}, epoch_claim::epoch_claim_value, store_table}};
 use rtdb_types::{EntityId, Result, Timestamp, Value, rtdb_v1::Basis};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -83,11 +83,13 @@ impl<'a> ContributionKey<'a> {
     }
 
     pub(in crate::transact) fn carrier<'v>(&self, value: &'v [u8]) -> Option<Carrier<'v>> {
-        let presence = value.starts_with(&[6]);
-        let (carrier, compact_paths) = if let Some(indexed) = value.strip_prefix(&[5]) {
+        let presence = matches!(value.first(), Some(6 | 7));
+        let (carrier, compact_paths) = if let Some((tag @ (5 | 7), indexed)) = value.split_first() {
             let (width, rest) = indexed.split_first_chunk::<2>()?;
             let (id, rest) = rest.split_at_checked(usize::from(u16::from_be_bytes(*width)))?;
-            if self.kind != ContributionKind::Epoch || self.input[..32] != self.route.queue_source()[..32] {
+            if self.kind != ContributionKind::Epoch || self.input[..32] != self.route.queue_source()[..32]
+                || (*tag == 7 && (self.route.world != ROOT || self.input[..CLOSE_SOURCE_BYTES] != self.route.queue_source()))
+            {
                 return None;
             }
             (id, indexed_paths(rest)?)
@@ -349,6 +351,10 @@ struct Line<'a> {
 
 /// A passive collector invoked at the ordinary Store derive's actual emission.
 /// It retains physical keys only until the publication selects and binds them.
+pub(in crate::transact) fn is_epoch_presence(write: &StoreWrite) -> bool {
+    is_contribution_key(&write.key) && write.value.as_deref().is_some_and(|value| value.starts_with(&[7]))
+}
+
 pub(in crate::transact) struct MarkerPublications<'a> {
     lines: BTreeMap<Vec<u8>, Line<'a>>,
 }
@@ -381,6 +387,26 @@ impl<'a> MarkerPublications<'a> {
         Self { lines }
     }
 
+    pub(in crate::transact) fn epoch_presence_owners(
+        &self, writes: &[StoreWrite], derives: &[Derive],
+    ) -> Result<BTreeMap<Vec<u8>, EpochOwner>> {
+        let expected = writes.iter().filter(|write| is_epoch_presence(write)).count();
+        let mut owners = BTreeMap::new();
+        if expected == 0 { return Ok(owners); }
+        for derive in derives {
+            let Some(line) = self.lines.get(&derive.manifest_prefix) else { continue; };
+            if let [(pointer, carrier)] = line.pointers.as_slice()
+                && pointer.kind == ContributionKind::Epoch && carrier.presence
+            {
+                if !matches!(derive.mode, DeriveMode::Replace { .. }) { return Err(invalid_record()); }
+                let owner = pointer.input.try_into().map_err(|_| invalid_record())?;
+                owners.insert(derive.manifest_prefix.clone(), owner);
+            }
+        }
+        if owners.len() != expected { return Err(invalid_record()); }
+        Ok(owners)
+    }
+
     pub(in crate::transact) fn capture(&mut self, derive: &Derive, previous: &Manifest, manifest_ordinal: u64, applied: &Applied, stamp: StoreStamp) {
         let Some(line) = self.lines.get_mut(&derive.manifest_prefix) else { return; };
         let DeriveMode::Replace { entries, .. } = &derive.mode else { return; };
@@ -397,8 +423,7 @@ impl<'a> MarkerPublications<'a> {
             line.layout.expiry_time(&write.key).is_some_and(|(_, created)| created <= ordered_i64(stamp.micros))
         };
         let removed = applied.writes.iter().filter(|write| write.value.is_none());
-        let presence = matches!(line.pointers.as_slice(), [(pointer, carrier)]
-            if pointer.kind == ContributionKind::Fact && carrier.presence);
+        let presence = matches!(line.pointers.as_slice(), [(_, carrier)] if carrier.presence);
         let admits_entry = |entry| line.layout.admits_entry(entry, stamp.micros, &[])
             || (presence && line.layout.admits_presence(entry));
         let legacy = entries.iter().all(admits_entry) && removed.clone().all(is_expired);

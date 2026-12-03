@@ -1281,8 +1281,17 @@ fn epoch_compact_scan_keeps_a_reused_key_owned_by_the_successor() {
 
 #[test]
 fn a_reused_epoch_claim_is_counted_again_after_settlement() {
-    use ::store::{derive::{Derive, DeriveEntry, DeriveInterval, DeriveLevel, DeriveMode, EntryKind}, keys};
-    use rtdb_index::branches::store::closure_fence::CONTRIBUTION;
+    reused_epoch_is_counted_again(false);
+}
+
+#[test]
+fn a_reused_epoch_presence_count_is_counted_again_after_settlement() {
+    reused_epoch_is_counted_again(true);
+}
+
+fn reused_epoch_is_counted_again(with_presence: bool) {
+    use ::store::{derive::{self, Derive, DeriveEntry, DeriveInterval, DeriveLevel, DeriveMode, EntryKind}, keys};
+    use rtdb_index::branches::store::closure_fence::{CONTRIBUTION, EPOCH_PRESENCE_OWNER};
 
     let mut state = TransactState::new(INCARNATION);
     let fence = StoreWriterFence { epoch: 1, writer: Some([3; 16]) };
@@ -1298,6 +1307,10 @@ fn a_reused_epoch_claim_is_counted_again_after_settlement() {
     let place = ::store::layout::Place { partition: route.partition, world: route.world };
     let family_token = [8; 32];
     let claim_group = keys::claim_group(place, relation, "by_slot", b"slot");
+    let count_path = keys::presence_delta_key_prefix(place, relation, "all");
+    let count_at = |micros, version| derive::stamped_key(&count_path, &StoreStamp { micros, version }.encode(),
+        derive::DERIVE_ORDINAL_BASE + 1);
+
     let input = |epoch: u64| [route.partition.as_slice(), &route.world, &route.relation, &family_token, &epoch.to_be_bytes()].concat();
     let stamped = |mut key: Vec<u8>, value: Vec<u8>| {
         let key_stamp = Some(u32::try_from(key.len()).unwrap());
@@ -1311,22 +1324,44 @@ fn a_reused_epoch_claim_is_counted_again_after_settlement() {
         let manifest = [row.as_slice(), &[4]].concat();
         let input = input(epoch);
         let value = |delta: i64| [&delta.to_be_bytes()[..], b"BEC1", &input].concat();
+        let mut entries = vec![DeriveEntry {
+            kind: EntryKind::Claim, identity: claim_group.clone(), key_stamp: None, key_instants: vec![], value_instants: vec![],
+            enter_value: value(1), leave_value: value(-1),
+        }];
+        if with_presence {
+            entries.push(DeriveEntry {
+                kind: EntryKind::Boundary, identity: count_path.clone(), key_stamp: None, key_instants: vec![], value_instants: vec![],
+                enter_value: 1i64.to_be_bytes().to_vec(), leave_value: (-1i64).to_be_bytes().to_vec(),
+            });
+        }
         let derive = Derive {
             manifest_prefix: manifest.clone(), levels: vec![DeriveLevel { prefix: manifest, through: None }],
-            mode: DeriveMode::Replace { interval: DeriveInterval::fixed(at, i64::MAX), entries: vec![DeriveEntry {
-                kind: EntryKind::Claim, identity: claim_group.clone(), key_stamp: None, key_instants: vec![], value_instants: vec![],
-                enter_value: value(1), leave_value: value(-1),
-            }] },
+            mode: DeriveMode::Replace { interval: DeriveInterval::fixed(at, i64::MAX), entries },
         };
+        let tag = if with_presence { 7 } else { 5 };
         admit(request(key, vec![Op::Store(StoreAppend {
             writes: vec![stamped([row.as_slice(), &[2]].concat(), vec![91]),
                 stamped([route.namespace_at_relation(CONTRIBUTION).as_slice(), &input].concat(),
-                    [&[5, 0, 2][..], &carrier, &[9; 16]].concat())],
+                    [&[tag, 0, 2][..], &carrier, &[9; 16]].concat())],
             bounds: vec![], derives: vec![derive.encode()], window: Window::default(), alternative: None,
         })]))
     };
     let put_first = put(2, 1, 0, 20);
+    if with_presence {
+        let planned = plan(&state, &put_first, 2, 20, DEFAULT);
+        let TransactionRecord::Tx(tx) = planned.record() else { panic!("expected initial epoch presence publication"); };
+        let mut omitted = tx.clone();
+        let old_len = omitted.effects.len();
+        omitted.effects.retain(|effect| !matches!(effect, BranchEffect::Write { event, .. }
+            if matches!(&event.id, EntityId::Binary(key) if key.starts_with(EPOCH_PRESENCE_OWNER))));
+        assert_eq!(omitted.effects.len() + 1, old_len);
+        assert!(state.clone().apply(2, TransactionRecord::Tx(omitted)).is_err());
+    }
     assert_eq!(commit(&mut state, 2, &put_first).outcome, Outcome::Then);
+    if with_presence {
+        let view = state.index().view(MAIN_BRANCH, At::Latest, Layer::Merged, Timestamp(20)).unwrap();
+        assert_eq!(view.store_value(&count_at(20, 2)).unwrap(), Some(1i64.to_be_bytes().as_slice()));
+    }
     let close = admit(request(3, vec![Op::StoreAddressCloses {
         append: StoreAppend { writes: vec![], bounds: vec![], derives: vec![], window: Window::default(), alternative: None },
         closes: vec![StoreAddressClose { family_token, source: route, routes: vec![route],
@@ -1365,8 +1400,14 @@ fn a_reused_epoch_claim_is_counted_again_after_settlement() {
         "presenter": {"written": basis(1).to_bytes(), "store_generation": generation}})).unwrap();
     commit(&mut state, 6, &admit(store_append(6, 5, vec![point(&receipt_key)], vec![write(receipt_key, report)], Window::default())));
 
-    assert_eq!(refused(&state, &put(7, 1, 0, 70), 7, 70), "rtdb.store/epoch-claim-owner");
+    let stale = if with_presence { "rtdb.store/epoch-presence-owner" } else { "rtdb.store/epoch-claim-owner" };
+    assert_eq!(refused(&state, &put(7, 1, 0, 70), 7, 70), stale);
     assert_eq!(commit(&mut state, 7, &put(7, 1, 1, 70)).outcome, Outcome::Then);
+    if with_presence {
+        let view = state.index().view(MAIN_BRANCH, At::Latest, Layer::Merged, Timestamp(70)).unwrap();
+        assert!(view.store_value(&count_at(20, 2)).unwrap().is_none());
+        assert_eq!(view.store_value(&count_at(70, 7)).unwrap(), Some(1i64.to_be_bytes().as_slice()));
+    }
     let second = plan(&state, &put(8, 2, 1, 80), 8, 80, DEFAULT);
     let TransactionRecord::Tx(tx) = second.record() else { panic!("expected a duplicate claim decision"); };
     assert!(matches!(tx.receipt.outcome, Outcome::Refused { error } if error.code == STORE_CLAIM));

@@ -41,6 +41,8 @@
     "proof::marker_emission::admits_native_claim_delta": "rust/crates/tx/src/transact/address_close/marker/emission.rs",
     "proof::marker_emission::presence_disposition": "rust/crates/tx/src/transact/address_close/marker/emission.rs",
     "proof::a_presence_delta_requires_the_original_or_a_receipt": "verification/verus/erase_kernel/proof.rs",
+    "proof::epoch_presence::prior_presence": "rust/crates/index/src/branches/store/epoch_presence/admission.rs",
+    "proof::presence_reuse_drops_only_a_settled_predecessor_of_the_same_address": "verification/verus/erase_kernel/proof.rs",
     "proof::presence_fold::exact_fold": "rust/crates/tx/src/transact/address_close/presence_fold/admission.rs",
     "proof::presence_fold::admits_folded_delta": "rust/crates/tx/src/transact/address_close/presence_fold/admission.rs",
     "proof::presence_fold::corrected_count": "rust/crates/tx/src/transact/address_close/presence_fold/admission.rs",
@@ -438,6 +440,22 @@
         {
           "file": "rust/crates/tx/src/transact/address_close/presence_fold/admission.rs",
           "function": "admits_folded_delta",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "presence_reuse_drops_an_unsettled_predecessor": {
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/branches/store/epoch_presence/admission.rs",
+          "find": "else if previous < incoming && retired",
+          "replace": "else if previous < incoming"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/branches/store/epoch_presence/admission.rs",
+          "function": "prior_presence",
           "category": "postcondition not satisfied"
         }
       ]

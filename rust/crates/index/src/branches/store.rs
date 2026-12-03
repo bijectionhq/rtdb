@@ -19,6 +19,8 @@ use super::{BranchCut, BranchEffect, BranchEvent, BranchIndex, BranchView, Writt
 pub mod closure_fence;
 mod effect_key;
 pub mod epoch_claim;
+mod epoch_presence;
+pub use epoch_presence::EpochOwner;
 mod page;
 mod range;
 mod replayed_row;
@@ -384,7 +386,7 @@ pub fn resolve_derives(
     stamp: StoreStamp,
     work: &mut DeriveWorkBudget,
 ) -> Result<Vec<(Vec<u8>, Option<Vec<u8>>)>> {
-    resolve_derives_capturing(view, derives, stamp, work, |_, _, _, _| {})
+    resolve_derives_capturing(view, derives, stamp, work, &BTreeMap::new(), &mut Vec::new(), |_, _, _, _| {})
 }
 
 pub fn resolve_derives_capturing(
@@ -392,6 +394,8 @@ pub fn resolve_derives_capturing(
     derives: &[derive::Derive],
     stamp: StoreStamp,
     work: &mut DeriveWorkBudget,
+    epoch_presence_owners: &BTreeMap<Vec<u8>, EpochOwner>,
+    epoch_presence_writes: &mut Vec<(Vec<u8>, Option<Vec<u8>>)>,
     mut capture: impl FnMut(&derive::Derive, &derive::Manifest, u64, &derive::Applied),
 ) -> Result<Vec<(Vec<u8>, Option<Vec<u8>>)>> {
     if derives.is_empty() {
@@ -411,6 +415,8 @@ pub fn resolve_derives_capturing(
         match &derive.mode {
             derive::DeriveMode::Replace { .. } | derive::DeriveMode::Backfill { .. } => {
                 let mut previous = derive::Manifest::empty();
+                let epoch_owner = epoch_presence_owners.get(&derive.manifest_prefix);
+                let mut previous_key = None;
                 for level in &derive.levels {
                     if level.through.is_none() {
                         if let Some(list) = pending_manifests.get(&level.prefix)
@@ -418,6 +424,7 @@ pub fn resolve_derives_capturing(
                         {
                             work.record_entry(key, last.encoded_len())?;
                             previous = last.clone();
+                            previous_key = Some(key.as_slice());
                             break;
                         }
                         if purged_prefixes.contains(&level.prefix) {
@@ -431,11 +438,15 @@ pub fn resolve_derives_capturing(
                             end: Some([level.prefix.as_slice(), through.as_slice(), &[0xff; 8], &[0x00]].concat()),
                         },
                     };
-                    if let Some(raw) = latest_in_range(view, &range, work)? {
+                    if let Some((key, raw)) = latest_in_range(view, &range, work)? {
+                        previous_key = Some(key);
                         previous = derive::Manifest::decode(raw)
                             .map_err(|error| Anomaly::fault("rtdb.store/corrupt-derive-manifest", error.message))?;
                         break;
                     }
+                }
+                if let Some(owner) = epoch_owner {
+                    epoch_presence::prepare(view, work, derive, previous_key, &mut previous, owner)?;
                 }
                 // A closed line takes no further write (Bijection
                 // aggregates-close-2): no version is stored over it.
@@ -458,6 +469,11 @@ pub fn resolve_derives_capturing(
                 capture(derive, &previous, ordinal, &applied);
                 retain_emitted(&mut out, overlay.as_mut(), applied.writes, work)?;
                 let manifest_key = derive::stamped_key(&derive.manifest_prefix, &stamp_bytes, ordinal);
+                if let Some(owner) = epoch_owner {
+                    let write = epoch_presence::publication(&manifest_key, owner);
+                    work.record_entry(&write.0, owner.len())?;
+                    epoch_presence_writes.push(write);
+                }
                 ordinal = ordinal.wrapping_add(1);
                 work.record_entry(&manifest_key, applied.manifest.encoded_len())?;
                 if let Some(overlay) = overlay.as_mut() {
@@ -569,7 +585,7 @@ fn latest_in_range<'a>(
     view: &BranchView<'a>,
     range: &KeyRange,
     work: &mut DeriveWorkBudget,
-) -> Result<Option<&'a [u8]>> {
+) -> Result<Option<(&'a [u8], &'a [u8])>> {
     range.check()?;
     let table = store_table();
     let Some(rows) = view.data.tables.get(&table) else {
@@ -582,7 +598,7 @@ fn latest_in_range<'a>(
             Some(event) => {
                 let value = value_of(event)?;
                 work.record_entry(key, value.len())?;
-                return Ok(Some(value));
+                return Ok(Some((key, value)));
             },
             None => {
                 work.record_entry(key, 0)?;

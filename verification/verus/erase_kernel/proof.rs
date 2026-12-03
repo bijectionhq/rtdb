@@ -10,6 +10,8 @@ mod marker_scan_page;
 mod marker_emission;
 #[path = "../../../rust/crates/tx/src/transact/address_close/presence_fold/admission.rs"]
 mod presence_fold;
+#[path = "../../../rust/crates/index/src/branches/store/epoch_presence/admission.rs"]
+mod epoch_presence;
 #[path = "../../../rust/crates/reclaim/src/erase.rs"]
 mod production;
 #[path = "../../../rust/crates/index/src/branches/store/closure_fence/admission.rs"]
@@ -208,6 +210,17 @@ fn retiring_folded_presence_removes_its_signed_sum() {
     let no_change = presence_fold::corrected_count(8, 0);
     let overflow = presence_fold::corrected_count(i64::MAX, -1);
     assert(entering == Some(7) && leaving == Some(9) && no_change == Some(8) && overflow.is_none());
+}
+
+fn presence_reuse_drops_only_a_settled_predecessor_of_the_same_address() {
+    use epoch_presence::PriorPresence;
+    let live = epoch_presence::prior_presence(true, 3, 3, false);
+    let retired = epoch_presence::prior_presence(true, 3, 4, true);
+    let pending = epoch_presence::prior_presence(true, 3, 4, false);
+    let foreign = epoch_presence::prior_presence(false, 3, 4, true);
+    let regress = epoch_presence::prior_presence(true, 4, 3, true);
+    assert(live == PriorPresence::Keep && retired == PriorPresence::Drop);
+    assert(pending == PriorPresence::Refuse && foreign == PriorPresence::Refuse && regress == PriorPresence::Refuse);
 }
 
 fn an_empty_marker_scan_is_terminal_only() {
