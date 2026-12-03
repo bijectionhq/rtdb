@@ -46,7 +46,7 @@ The type system, history algorithm, and catalog transitions can be tested synchr
 | Partition state and snapshot | Passive partition state publishes a single immutable generation, each reader owns a retained reference to its snapshot | Catalogs, table schema, live rows and durable position agree at the snapshot boundary |
 | Log processor and leader term | Active processor chooses between replica delivery and lifecycle events, a leader term owns ordered staging, block-cut state and outstanding appends | Admit each record at its position in the replica log, apply in order, demotion terminates outstanding work |
 | Applied-position monitor | Monitor object owns the durable progress and error state on which clients wait | A waiter observes either its requested position or a terminal outcome, listener cancellation releases only its own wait |
-| Compaction and GC | Active maintenance drivers schedule work, passive merge and deletion jobs own their bounded local buffers | A compaction job has reproducible output, physical deletion and catalog publication follow the ordering for that file family |
+| Compaction and GC | Active maintenance drivers schedule work, passive merge and deletion jobs own their bounded local buffers | A compaction job atomically publishes a complete replacement for its named inputs and preserves answers at admitted cuts |
 | Storage and log adapters | Passive I/O objects own client handles, cache entries and buffer leases | Expose range reads, immutable object publication and ordered log operations with explicit completion and error semantics |
 
 Use separate Rust types for source position, replica position, transaction ID, block index, term, and sequence within a term.
@@ -70,14 +70,15 @@ A missing pruning statistic means the scan has to consider that file.
 An unrecognized required format or unavailable log range stops recovery with the database, partition, file or offset needed to diagnose it. [Block format](../../core/src/main/proto/xtdb/meta/block/proto/block.proto) · [Storage roots](../../core/src/main/kotlin/xtdb/api/storage/Storage.kt) · [Trie catalog](trie-cat.allium)
 
 Generate protobuf bindings from the repository schemas.
-Implement the framing around them, including legacy transaction headers, optional term sequence fields, Transit-encoded errors, and oversized payload references.
-Implement ID encoding directly from fixtures for strings, keywords, signed integers and UUIDs.
+Implement the framing around them, including legacy transaction headers, optional term sequence fields, Transit-encoded errors, and oversized payload references. [Source envelope](../../core/src/main/kotlin/xtdb/api/log/SourceMessage.kt) · [Replica envelope](../../core/src/main/kotlin/xtdb/api/log/ReplicaMessage.kt)
+Implement ID encoding directly from fixtures for strings, keywords, signed integers and UUIDs. [ID encoding](../../core/src/main/kotlin/xtdb/util/Iid.kt)
 Record the object keys, page boundaries, logical types, metadata values and content hashes for each storage fixture.
 Exercise both directions with independent processes, first with a JVM writer and Rust reader, then with a Rust writer and JVM reader.
-Use byte-identical output for every compaction or block job that either implementation can retry under an existing key.
-A JVM node can upload data and crash before publishing its metadata, leaving the same job for Rust after an exclusive handoff.
-Test both retry directions with an existing partial output.
-A future format that changes bytes under those keys requires a distinct versioned namespace and a catalog migration readable by the designated fallback. [ID encoding](../../core/src/main/kotlin/xtdb/util/Iid.kt) · [Source envelope](../../core/src/main/kotlin/xtdb/api/log/SourceMessage.kt) · [Replica envelope](../../core/src/main/kotlin/xtdb/api/log/ReplicaMessage.kt) · [Compaction contract](compaction.allium)
+The original shared-store plan called for retrying the same compaction key after a partial upload in either direction.
+
+RTDB compaction publishes fresh immutable outputs with one atomic replacement record naming its inputs.
+Page layout and object bytes may vary with the job's execution.
+The replacement preserves decoded point and range answers, temporal bounds, and applicable refusals at the same admitted cut. [Compaction contract](compaction.allium) · [Native layout and refinement checks](../../verification/rtdb/evidence/W5-maintenance-compaction-native-landed.md)
 
 ## 4. Query and temporal execution
 

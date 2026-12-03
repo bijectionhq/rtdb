@@ -409,7 +409,7 @@ This is bounded model evidence for those premises. The model does not implement 
 
 == Point reads through ordered compaction buckets
 
-Lean checked link:../lean/Compaction.lean[the projection from the reference history to one bucket] for every event list and every key-to-bucket function.
+Lean checked link:https://github.com/bijectionhq/rtdb/blob/7f38bfa7e80aa9d9b000fa2e9c999bcc5d8889eb/verification/lean/Compaction.lean[the projection from the reference history to one bucket] for every event list and every key-to-bucket function.
 Filtering a bucket again by key preserves exactly that key's ordered event sequence.
 The resulting point evaluation agrees with the unpartitioned reference at every system and valid coordinate.
 Both directions of routing are necessary.
@@ -860,7 +860,7 @@ Live S3 and DynamoDB were outside the run.
 
 == Same-time valid interval normalization
 
-The Lean model in link:../lean/CompactionIntervals.lean[CompactionIntervals.lean] treats a cohort as the put and delete commands for one IID at one system time, newest ordinal first.
+The link:https://github.com/bijectionhq/rtdb/blob/d3183053031fab3edcb071452c0706921df06813/verification/lean/CompactionIntervals.lean[historical interval model] treats a cohort as the put and delete commands for one IID at one system time, newest ordinal first.
 An older command contributes its valid interval minus every higher-priority command interval.
 The model proves exact half-open point coverage, disjoint fragments for well-formed intervals, and the same winning command or absence at every valid instant.
 The observed result distinguishes a winning delete from the absence of any command.
@@ -2319,7 +2319,7 @@ It checks the logical bytes returned by storage, including after decryption or u
 Older roots without a manifest retain the existing read path.
 
 Lean 4.36.0 audited four theorems about exact registry coverage, acceptance of the written metadata, equality of an accepted table block under the stated pairwise digest premise, and preservation of any dependencies derived from those bytes.
-The two mutations admit unregistered tables or accept any block at the expected path and fail at their declared laws. link:../lean/CheckpointTableManifest.lean[Table binding laws]
+The two mutations admit unregistered tables or accept any block at the expected path and fail at their declared laws. link:https://github.com/bijectionhq/rtdb/blob/385264ff64c9c5f4bb5499f366c1cba296a2527d/verification/lean/CheckpointTableManifest.lean[Historical table binding laws]
 TLC explored all 17 states for two tables, each with a write, confirmation and possible wrong-byte observation.
 It rejected premature root publication and accepting valid metadata under the wrong registered path, and reached an open complete checkpoint.
 Apalache checked eight transitions and independently rejected the path-only acceptance rule.

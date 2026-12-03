@@ -303,7 +303,7 @@ It also exercises the Azure adapter against a loopback provider and separately m
   The native replays exercised a mismatched checkpoint, a different journal, a prefix gap and recovery from a later boundary. link:results/2026-11-21.adoc[Historical replay results]
   The maintained recovery laws select eligible announcements from the retained journal and bind the authenticated image to the exact replay suffix. link:rtdb/RTDB/Recovery/Select.lean[Announcement selection] · link:rtdb/RTDB/System/Execution.lean[Recovery installation]
 * `tla/CheckpointTableManifest.tla` checks publication after table writes and acceptance only when the observed bytes match the checkpoint bindings.
-  `lean/CheckpointTableManifest.lean` proves registry coverage and preservation of derived dependencies under the stated digest premise.
+  The checkpoint manifest laws prove registry coverage and preservation of derived dependencies under the stated digest premise. link:rtdb/RTDB/Repr/Catalog/CheckpointManifest.lean[Table binding laws]
   The Rust replays check exact OID coverage and refusal when valid bytes for a different table appear under the expected path.
 * `tla/CheckpointPackEvidence.tla` compares a fresh storage observation with trusting staged bytes or a cached index.
   It also checks the difference between observing the pack and holding it through confirmation submission.
@@ -424,6 +424,8 @@ It also exercises the Azure adapter against a loopback provider and separately m
   The link:rtdb/RTDB/Serve/Lease.lean[serving lease law] keeps a strict cutoff for serving.
 * The link:tla/RTDBCompaction.cfg[compaction publication configuration] checks one durable, complete output group per replacement.
   The link:rtdb/evidence/W5-group-landed.md[standalone and composed gate] rejects an early child, a missing child and a child from another generation.
+  The post-erase controls reject an output prepared with an obsolete erase cut and a tainted output staged before its erase mask. link:rtdb/evidence/W5-compaction-taint-model-landed.md[Post-erase model gate]
+  The native Maintenance gate checks that ordinary compaction leaves tainted inputs for rewrite and exercises layout and representation refinement. link:rtdb/evidence/W5-maintenance-compaction-native-landed.md[Maintenance gate]
   The link:tla/RTDBCompactionOverlap.cfg[overlap configuration] stages sibling writes independently across two generations.
   Its link:tla/RTDBCompactionOverlap_control_watermark.cfg[watermark control] exposes activation without every sibling from the selected generation.
   The link:rtdb/RTDB/Repr/Catalog.lean[catalog laws] establish live membership for an applied publication.
