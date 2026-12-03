@@ -382,6 +382,8 @@ The G12 completion path still needs to join the exact key inventory, surviving f
 For record erasure on a live Multi incarnation, the holder can destroy a drained generation after the retirement deadline once descendant cursors cover the newest notice sealed under that generation.
 At the retirement deadline plus ledger grace, the holder can force destruction and report the incarnations whose roots still name the generation or whose notices are still pending.
 Unit opens can use a cached generation key until its 30-second lease expires. [Generation retirement](../rust/crates/db/src/multi/key_reclaim.rs) · [Unit key lease](../rust/crates/storage/src/sealing/unit_keys.rs)
+Work waiting on erasure returns `rtdb/erasure-pending` with SQLSTATE `40001` or a Flight SQL retry delay.
+A read of a destroyed unit returns `rtdb/unit-erased` with SQLSTATE `42501` or Flight SQL `PermissionDenied`. [Pgwire error mapping](../rust/crates/pgwire/src/error.rs) · [Flight SQL error mapping](../rust/crates/flight-sql/src/v1/error.rs)
 The current notice handler submits an entity-wide ERASE in each descendant.
 DEC-E11 requires an inherited event bound to preserve the descendant's later writes to the same entity.
 An unreadable notice stops advancement of that ancestor's notice cursor.
