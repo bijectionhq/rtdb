@@ -56,7 +56,7 @@ The timed acceptance audit requires the frame to repeat the sealed pair and retu
 Archive capture records the original stream's digest of each timed entry before opening its payload, so a resealed checkpoint transfer still names the entry its original voters hold.
 `verification/multi/lean/TimedEvidenceAudit.lean` proves both rules: the audit reports only the sealed clock evidence, and a resealed copy names its exact original voters while an original append cannot carry a digest.
 
-**Proof checked on 2026-11-23.** Verus 0.2026.11.20.9da409b verified six items and rejected all eleven controls in [`verification/verus/sealed_stage_audit`](../../verification/verus/sealed_stage_audit/area.json), each at its intended check.
+**Proof checked on 2026-11-23.** Verus 0.2026.11.20.9da409b verified six items and rejected all eleven controls at their intended checks. [Sealed journal evidence study](https://github.com/bijectionhq/rtdb/commit/caa85ae0c4495256c4ca03d22839bdcb382622df)
 The checked Rust decisions require both journal fields or neither, a positive journal cutoff at or above the stage cutoff, and a 32-byte digest with at least one nonzero byte.
 Audit accepts equal optional pairs, comparing the cutoff and every byte of the digest, and the checked round trip accepts a writer's unchanged timed pair.
 
