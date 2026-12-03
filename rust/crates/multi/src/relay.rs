@@ -72,7 +72,7 @@ impl Handler for NodeHandler {
                     None => Answer::Verdict(Verdict::Redirect { to: None }),
                 }
             }
-            Request::Activate { inc, splice, name } => match self.agent.activate_named(inc, name.as_deref()).await {
+            Request::Activate { inc, splice } => match self.agent.activate_verdict(inc).await {
                 Ok(Verdict::Accept { .. }) => match (splice, self.agent.use_holding(inc)) {
                     (Some(splice), Some((in_use, epoch))) => return self.splice(stream, inc, splice, epoch, in_use).await,
                     (None, Some((_, epoch))) => Answer::Verdict(Verdict::Accept { epoch }),
@@ -92,6 +92,7 @@ impl Handler for NodeHandler {
                 Answer::Done
             }
             Request::Dispose { inc } => done(self.agent.dispose(inc).await),
+            Request::Destroy { inc } => done(self.agent.destroy(inc).await),
             Request::Lifecycle(request) => match crate::install::answer(&self.lifecycle, &peer, request).await {
                 Ok(outcome) => Answer::Lifecycle(outcome),
                 Err(error) => Answer::refused(&error),

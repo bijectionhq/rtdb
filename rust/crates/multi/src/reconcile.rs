@@ -9,6 +9,7 @@
 //! | `Activate` | A node that holds `inc` answers `Accept`; otherwise the keepers admit one claim |
 //! | `Lifecycle` | The handler re-runs from the name item's recorded state; every step is idempotent (R7) |
 //! | `Dispose` | Disposal recomputes reachability and removes only what is unreachable; the node re-arms or clears the item conditionally on the version it read |
+//! | `Destroy` | Read-only in storage (`collect_disposed`); the node re-arms or clears the item conditionally on the version it read |
 //! | `Drill` | Read-only |
 
 use std::sync::Arc;
@@ -38,6 +39,9 @@ pub trait Acts: Send + Sync {
     async fn activate(&self, pool: &Pool, inc: Inc) -> Result<()>;
     /// Asks a node of `pool` to dispose of the ended `inc`: disposal recomputes reachability before removing anything.
     async fn dispose(&self, pool: &Pool, inc: Inc) -> Result<()>;
+    /// Asks a node of `pool` to settle `inc`'s `destroy` item. It never disposes: a destroy item may name a live
+    /// incarnation.
+    async fn destroy(&self, pool: &Pool, inc: Inc) -> Result<()>;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,6 +53,7 @@ pub enum Act {
     Activate { pool: Pool, inc: Inc },
     Lifecycle { key: DueKey, item: DueItem },
     Dispose { pool: Pool, inc: Inc },
+    Destroy { pool: Pool, inc: Inc },
     Drill { inc: Inc },
 }
 
@@ -63,8 +68,9 @@ pub fn plan(class: Class, observed: &Observed, now: Millis, drill_sample: usize)
             let inc = Inc(key.inc.0);
             match &item.obligation {
                 Obligation::Lifecycle { .. } => Act::Lifecycle { key: key.clone(), item: item.clone() },
-                // Destroy recomputes reachability on the node exactly as disposal does.
-                Obligation::Dispose { pool } | Obligation::Destroy { pool, .. } => Act::Dispose { pool: pool.clone(), inc },
+                Obligation::Dispose { pool } => Act::Dispose { pool: pool.clone(), inc },
+                // Never `Dispose`: a destroy item does not say its incarnation has ended.
+                Obligation::Destroy { pool, .. } => Act::Destroy { pool: pool.clone(), inc },
                 // Every other obligation (detach, erase pull, flush and erase) wakes the database; its holder runs the
                 // obligation and clears the item.
                 Obligation::Detach { pool } | Obligation::ErasePull { pool, .. } | Obligation::Flush { pool }
@@ -131,10 +137,21 @@ impl Acts for RequestActs {
     }
 
     async fn dispose(&self, pool: &Pool, inc: Inc) -> Result<()> {
+        self.on_pool_node(pool, inc, Request::Dispose { inc }).await
+    }
+
+    async fn destroy(&self, pool: &Pool, inc: Inc) -> Result<()> {
+        self.on_pool_node(pool, inc, Request::Destroy { inc }).await
+    }
+}
+
+impl RequestActs {
+    /// Sends `request` to the first of `inc`'s three best-ranked nodes of `pool` that answers `Done`.
+    async fn on_pool_node(&self, pool: &Pool, inc: Inc, request: Request) -> Result<()> {
         let members = candidates::members(self.table.as_ref(), pool, Read::Eventual).await?;
         let mut failure = None;
         for member in candidates::rank(inc, &members, now_ms(), None).into_iter().take(3) {
-            match self.dialer.request(&member.item.addr, &Request::Dispose { inc }).await {
+            match self.dialer.request(&member.item.addr, &request).await {
                 Ok((Answer::Done, ..)) => return Ok(()),
                 Ok((Answer::Refused { code, message }, ..)) => failure = Some(Anomaly::new(AnomalyCategory::Unavailable, code, message)),
                 Ok(_) => {}
@@ -224,6 +241,7 @@ impl Reconciler {
             Act::Activate { pool, inc } => self.acts.activate(pool, *inc).await,
             Act::Lifecycle { key, item } => self.lifecycle.resume(key, item, self.acts.as_ref()).await,
             Act::Dispose { pool, inc } => self.acts.dispose(pool, *inc).await,
+            Act::Destroy { pool, inc } => self.acts.destroy(pool, *inc).await,
             Act::Drill { inc } => {
                 let residences = self.drill.as_ref().expect("the drill class runs only with scratch installs");
                 // The scratch install never claims or appends: it proves the retained root still installs.

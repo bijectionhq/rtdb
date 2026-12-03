@@ -19,7 +19,6 @@ use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
 use rtdb_db::{DisposalProgress, DomainStorage, JobDispatcher, MultiDatabase};
-use rtdb_directory::names::Resolution;
 use rtdb_directory::{
     Condition, Domain, DueItem, DueKey, DueKind, Key, NodeId as MemberNode, Pool, Quarantine, Read, RouteItem, RouteState, Table,
     Value, Versioned,
@@ -80,9 +79,6 @@ pub struct AgentOptions {
     pub collection_every: Duration,
     /// How often each holding plans and dispatches its compaction jobs (`domainStorage.jobInterval`).
     pub job_every: Duration,
-    /// The history window of a name whose item sets none (O7): `--history-window`, 7 days by default. The lifecycle
-    /// handler takes the same value.
-    pub history_window: Duration,
 }
 
 impl Default for AgentOptions {
@@ -101,7 +97,6 @@ impl Default for AgentOptions {
             reach_timeout: Duration::from_millis(500),
             collection_every: Duration::from_secs(600),
             job_every: Duration::from_secs(30),
-            history_window: crate::application::HISTORY_WINDOW,
         }
     }
 }
@@ -264,12 +259,6 @@ impl Agent {
 
     /// `activate(inc)` on this node (A5 to A9). The verdict is the preamble answer; `Accept` means this node holds `inc`.
     pub async fn activate_verdict(&self, inc: Inc) -> Result<Verdict> {
-        self.activate_named(inc, None).await
-    }
-
-    /// `activate(inc)` for ingress, which resolved `inc` from `name`: an install reads `name`'s item for the history
-    /// window it applies (O7). Without a name the install keeps the window the log already folds.
-    pub async fn activate_named(&self, inc: Inc, name: Option<&str>) -> Result<Verdict> {
         if self.is_draining() || !self.standing.borrow().may_hold() { return Ok(Verdict::Redirect { to: None }); }
         let turn = self.turn(inc);
         let _turn = turn.lock().await;
@@ -343,7 +332,7 @@ impl Agent {
         }
         tracing::debug!(target: "rtdb_multi::activate", %inc, epoch = epoch.0, ?takeover, "Claimed the writer tenure");
         // A8: install from the newest Announce and catch up.
-        if let Err(error) = self.install(inc, log.clone(), epoch, name).await {
+        if let Err(error) = self.install(inc, log.clone(), epoch).await {
             if error.code == DETERMINISTIC_REFUSAL {
                 self.quarantine(inc, epoch, &head).await;
             }
@@ -377,7 +366,7 @@ impl Agent {
         Ok(Admitted { agent: self, kind: takeover })
     }
 
-    async fn install(&self, inc: Inc, log: LogHandle, epoch: Epoch, name: Option<&str>) -> Result<()> {
+    async fn install(&self, inc: Inc, log: LogHandle, epoch: Epoch) -> Result<()> {
         let permit = self.node.try_reserve_placed_open()?.ok_or_else(|| {
             Anomaly::overloaded_with(OverloadCause::AwakeState, "The node has no free database open slot")
         })?;
@@ -385,7 +374,6 @@ impl Agent {
         // Fork and restore children open like any database: their residence appended `Forked`, and the catalog
         // re-incarnates the parent's pages under the child (SPEC §5.7).
         database.open_from_root().await?;
-        self.apply_history_window(inc, name, &mut database).await;
         // Readers of this holding register their roots in the domain's ledger, so collection keeps what they read.
         let leases = Arc::new(rtdb_node::DomainRootLeases::new(Arc::new(self.residences.storage().clone()), inc.0));
         let serving = Arc::new(MultiServing::new(database, Arc::clone(self.node.memory()), self.residences.storage().buffers()).with_root_leases(leases));
@@ -397,29 +385,6 @@ impl Agent {
             epoch, log, serving, database: Arc::downgrade(&attached), last_used: now, in_use: 0, confirmed: now,
         });
         Ok(())
-    }
-
-    /// O7, on every install and wake: the holder appends `HistoryWindow` when the log's window differs from the
-    /// effective one, the name item's `history_window_secs` or else this node's default. Idempotent: an equal window
-    /// appends nothing. The window lives in the log, so a failover keeps it; an install that does not know the name
-    /// (a due obligation's wake) or cannot read it keeps the log's. Not on the install's path: a failure is logged.
-    async fn apply_history_window(&self, inc: Inc, name: Option<&str>, database: &mut MultiDatabase) {
-        let Some(name) = name else { return };
-        let item = match self.table.name(name, Read::Consistent).await {
-            Ok(Some(item)) => item.value,
-            Ok(None) => return,
-            Err(error) => {
-                tracing::warn!(%inc, name, code = %error.code, "Could not read the name item for its history window");
-                return;
-            }
-        };
-        // Only the item that serves `inc` speaks for it: a name that moved on is not this database's.
-        if !matches!(item.resolve(), Resolution::Serve { inc: served, .. } if served == incarnation(inc)) { return; }
-        let window = item.history_window_secs.map_or(self.options.history_window, Duration::from_secs);
-        if database.history_window() == window { return; }
-        if let Err(error) = database.set_history_window(window).await {
-            tracing::warn!(%inc, name, code = %error.code, "Could not apply the history window; the next install retries");
-        }
     }
 
     /// Starts the holding's job loop on the node's dispatcher, every `job_every`. Compaction is not on the install's
@@ -649,28 +614,59 @@ impl Agent {
     /// - `rtdb/not-disposed` (the disposal tombstone is not written yet) and any other failure re-arm the item
     ///   `DISPOSE_RETRY` ahead, so the deadlines class does not fire it every pass.
     ///
-    /// The item's version is read first, and every write is conditioned on it, so a `dispose` item armed again
-    /// meanwhile (a child's detach repeats step 6) is never cleared or moved by a stale pass.
+    /// The item's version is read before storage is asked, and every write is conditioned on it, so a `dispose` item
+    /// armed again meanwhile (a child's detach repeats step 6) is never cleared or moved by a stale pass.
     pub async fn dispose(&self, inc: Inc) -> Result<()> {
-        let storage = self.residences.storage();
-        let key = DueKey::new(Domain::new(storage.domain().as_str()), incarnation(inc), DueKind::Dispose);
-        let due = self.table.due(&key, Read::Consistent).await?;
+        let (key, due) = self.due_item(inc, DueKind::Dispose).await?;
         let progress = match self.residences.dispose(inc).await {
-            Ok(()) => storage.collect_disposed(inc.0).await,
+            Ok(()) => self.residences.storage().collect_disposed(inc.0).await,
             Err(error) => Err(error),
         };
+        self.settle(inc, key, due, progress).await
+    }
+
+    /// A `destroy` item of `inc` fired (SPEC P5, §5.8 step 5: the destroy delay of a key generation no reachable file
+    /// is wrapped under). It never disposes anything: it only asks storage how far collecting `inc` has got.
+    ///
+    /// Storage owns key destruction. A live incarnation's retired generations are destroyed by its holder once the
+    /// retired-generation grace has passed (`destroy_retired_generation`), and a disposed incarnation's unit keys go in
+    /// the same sweep as its files, which `collect_disposed` answers `Gone` for. So the item completes with that sweep:
+    /// `Gone` clears it and `Remaining{until}` re-arms it at `until`. `rtdb/not-disposed` clears it too: `inc` is then
+    /// not disposed, its holder's grace destroys its generations, and should it be disposed later, its `dispose`
+    /// item's `Gone` covers its keys.
+    pub async fn destroy(&self, inc: Inc) -> Result<()> {
+        let (key, due) = self.due_item(inc, DueKind::Destroy).await?;
+        let progress = match self.residences.storage().collect_disposed(inc.0).await {
+            Err(error) if error.code == "rtdb/not-disposed" => Ok(DisposalProgress::Gone),
+            progress => progress,
+        };
+        self.settle(inc, key, due, progress).await
+    }
+
+    /// `inc`'s `kind` item in this node's storage domain, read consistently with its version.
+    async fn due_item(&self, inc: Inc, kind: DueKind) -> Result<(DueKey, Option<Versioned<DueItem>>)> {
+        let domain = Domain::new(self.residences.storage().domain().as_str());
+        let key = DueKey::new(domain, incarnation(inc), kind);
+        let due = self.table.due(&key, Read::Consistent).await?;
+        Ok((key, due))
+    }
+
+    /// Clears the item `due` read at `key` once `progress` is `Gone`; otherwise re-arms it at `until`, or
+    /// `DISPOSE_RETRY` ahead after `rtdb/not-disposed` or a failure. Each write is conditioned on the version read.
+    async fn settle(&self, inc: Inc, key: DueKey, due: Option<Versioned<DueItem>>, progress: Result<DisposalProgress>) -> Result<()> {
+        let retry_at = now_ms() + DISPOSE_RETRY.as_millis() as i64;
         let (due_at, outcome) = match progress {
             Ok(DisposalProgress::Gone) => {
                 if let Some(due) = due {
-                    self.table.delete_if(&Key::due(key), Condition::Version(due.version)).await?;
+                    self.table.delete_if(&Key::due(key.clone()), Condition::Version(due.version)).await?;
                 }
-                tracing::info!(%inc, "Disposal complete");
+                tracing::info!(%inc, kind = key.kind.as_str(), "Collection of a disposed incarnation is complete");
                 return Ok(());
             }
             // `until` is in microseconds; due items are in milliseconds.
             Ok(DisposalProgress::Remaining { until }) => (until.0.div_euclid(1_000).max(now_ms() + 1_000), Ok(())),
-            Err(error) if error.code == "rtdb/not-disposed" => (now_ms() + DISPOSE_RETRY.as_millis() as i64, Ok(())),
-            Err(error) => (now_ms() + DISPOSE_RETRY.as_millis() as i64, Err(error)),
+            Err(error) if error.code == "rtdb/not-disposed" => (retry_at, Ok(())),
+            Err(error) => (retry_at, Err(error)),
         };
         if let Some(due) = due {
             let item = DueItem { obligation: due.value.obligation, due_at };

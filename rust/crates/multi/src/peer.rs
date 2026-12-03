@@ -72,19 +72,15 @@ pub enum Request {
     /// A3: serve `inc` if this node holds it. Never activates.
     Connect { inc: Inc, splice: Splice },
     /// A4 to A9: activate `inc` here, then serve it. Without a splice (a due obligation), the answer ends the connection.
-    /// `name` is the name ingress resolved `inc` from, if any: an install reads its item for the history window (O7).
-    Activate {
-        inc: Inc,
-        splice: Option<Splice>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        name: Option<String>,
-    },
+    Activate { inc: Inc, splice: Option<Splice> },
     /// Admin: release this node's holding of `inc`, addressed to `to` if given (SPEC §5.5).
     Release { inc: Inc, to: Option<String> },
     /// Admin: drain this node (SPEC §5.5), as `SIGTERM` does.
     Drain,
     /// The deadlines class: dispose of the ended `inc` (SPEC §5.8, step 5).
     Dispose { inc: Inc },
+    /// The deadlines class: a `destroy` item of `inc` fired (SPEC P5, §5.8 step 5). Never disposes anything.
+    Destroy { inc: Inc },
     /// A name lifecycle step (SPEC §5.7 to §5.13), answered by the node's lifecycle handler (`install.rs`).
     Lifecycle(crate::application::Request),
 }
@@ -128,7 +124,7 @@ pub fn admits(peer: &Certified, request: &Request) -> bool {
     match request {
         Request::Connect { .. } => matches!(peer.role, Role::Ingress | Role::Node),
         Request::Activate { .. } => matches!(peer.role, Role::Ingress | Role::Node | Role::Reconcile),
-        Request::Release { .. } | Request::Drain | Request::Dispose { .. } | Request::Lifecycle(_) => {
+        Request::Release { .. } | Request::Drain | Request::Dispose { .. } | Request::Destroy { .. } | Request::Lifecycle(_) => {
             matches!(peer.role, Role::Reconcile)
         }
     }

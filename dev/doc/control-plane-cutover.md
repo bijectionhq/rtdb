@@ -117,13 +117,20 @@ This pass adopts the storage names rtdb-3c landed on `main` (holder lane `8c45bf
   The lifecycle timings (`Timing`) now travel in the same options but keep their defaults; no flag sets them yet.
   A name item written before this field reads as depth 0, so a fork child that existed before the cutover counts as a root.
 - **History window (O7).** A point-in-time restore or an as-of read may reach any committed position within the database's history window: 7 days by default, 1 day on a free tier, at most 35 days (`W_max`).
-  - **A control-plane fact.** `NameItem.history_window_secs: Option<u64>` (serde default, omitted when `None`) holds it. `None` takes the node's default, `rtdb-multi node --history-window SECONDS` (default `HISTORY_WINDOW` = 7 days). The flag sets both `LifecycleOptions.history_window` and `AgentOptions.history_window`, and the node refuses a default over 35 days at startup.
-  - **Set at create, inherited by a fork.** `Request::Create` and `Request::Fork` take an optional `history_window_secs`. A fork child inherits its parent's window (`None` stays `None`) unless the request sets one. A restore or salvage keeps the item's window, because every transition but `Creating` keeps it (`names::admits`).
+  - **Where it lives.** The window takes effect in the database's own log. `Record::HistoryWindow` folds into the head (`c86d75fd21`), so every wake and failover keeps it without reading the table.
+    The control plane writes it only where it changes, and the lifecycle knows the name at each of those points.
+    `NameItem.history_window_secs: Option<u64>` (serde default, omitted when `None`) records what the log holds.
+  - **Default.** `rtdb-multi node --history-window SECONDS` (default `HISTORY_WINDOW` = 7 days, refused over 35 days at startup) sets `LifecycleOptions.history_window`.
+    It is only the value a create, fork or window change uses when its request gives none. The resolved value is always written to the item, so only an item written before the field reads `None` (and takes the default).
+  - **Create, fork and restore.** `Request::Create` and `Request::Fork` take an optional `history_window_secs`.
+    A fork uses the request's window, else its parent's, else the default. A restore or salvage keeps the item's window, so the successor keeps `from`'s: every transition but `Creating` and `Live → Live` keeps it (`names::admits`).
   - **Validated before any intent.** A window over `rtdb_db::MAX_HISTORY_WINDOW` (35 days) is refused with `rtdb.multi/history-window`, the code `MultiDatabase::set_history_window` uses.
-  - **Applied by the holder.** The log is where the window takes effect: `Record::HistoryWindow` folds into the head and survives failover (`c86d75fd21`). In `Agent::install`, after `open_from_root`, the holder computes the effective window (the item's `history_window_secs`, else its default). It calls `set_history_window` only if `history_window()` differs, so it does this on every install and wake at no cost. A failure is logged and does not fail the install.
-  - **The holder finds the item through ingress.** The table has no reverse index from incarnation to name, so `peer::Request::Activate` gains an optional `name` (the name ingress resolved `inc` from). `Agent::activate_named` reads that item consistently and applies its window only while the item still serves `inc`. An activation without a name keeps the window the log already folds; due-obligation wakes and the lifecycle's own activations are like this.
-  - **Changing it.** `Request::SetHistoryWindow{name, history_window_secs}` (role `Reconcile`; `None` returns to the default) applies only to a `Live` name. It CASes `Live(inc) → Live(inc)` with the new window, the one transition that may change the window. It then nudges the holder through `activate`, and `Holding::set_history_window` applies the window idempotently. A `Redirect` answer sends the same request to the holder, where the CAS is a no-op and the nudge runs. A nudge that is lost is finished by the holder's next named install.
-  - **Gap.** A new database's first install comes from ingress, so it applies the window at once. A fork child woken first by its `detach` item runs with the log's window, which is zero, until a client connects.
+  - **Applied before `Live`.** The drive runs `Finish::Bind` (`Creating → Live`, create and fork) and `Finish::Restored` (`Restoring → Live(to)`, restore and salvage) only once it has applied the item's window to the new incarnation.
+    To apply it, the drive activates the incarnation and calls `Holding::set_history_window`, which appends only when `history_window()` differs.
+    A redirect sends the request to the new incarnation's holder. `Gone` waits on the lifecycle item, and a failure fails the step, which is retried like the others.
+    So a `Live` name always has its window in its log, and the install path does no per-name work.
+  - **Changing it.** `Request::SetHistoryWindow{name, history_window_secs}` (role `Reconcile`; `None` means the node's default) applies only to a `Live` name.
+    It CASes `Live(inc) → Live(inc)`, the one transition that changes the window, and then applies the window through the holder. A redirect or a failure leaves the CAS in place, and resending the request is idempotent.
   - **Reads.** `MultiDatabase::history_floor() -> Timestamp` (`9af7022bcc`) is the earliest system time an old-cut read can reach. The control plane does not use it yet.
 - **Disposal completes through collection (SPEC §5.8 steps 4–7).** Storage no longer deletes a disposed incarnation's root registry: `DomainStorage::dispose` tombstones its roots, and its files go only once the tombstones have lapsed (`c86d75fd21`, `9af7022bcc`).
   - **The `dispose` item drives it.** When the item fires, the deadlines class sends `Dispose{inc}` to a node of the pool, and `Agent::dispose` runs there. No node needs to hold `inc`. The agent first reads the item's version, then runs `DomainStorage::dispose` (step 5, idempotent) and `DomainStorage::collect_disposed(inc)`, and acts on the answer:
@@ -132,7 +139,15 @@ This pass adopts the storage names rtdb-3c landed on `main` (holder lane `8c45bf
     - `rtdb/not-disposed`, or any other failure: it re-arms the item 30 seconds ahead (`DISPOSE_RETRY`), so the item is not fired on every pass. Only the other failures are returned.
   - **Safe to repeat.** Every re-arm and delete is conditioned on the version read first, so a `dispose` item that a child's detach armed again (step 6) is never moved or cleared by a stale pass.
   - **Collection of incarnations no node holds.** The domain-wide `collect` in `agent/collect.rs` now also sweeps every disposed incarnation whose tombstones have lapsed, so either path may finish first. A later `collect_disposed` then finds nothing left and answers `Gone`.
-  - **`Destroy` items.** These also reach the node as `Dispose{inc}`. They run the same storage calls but re-arm or clear only the `dispose` item; their own item still has no completion.
+  - **`Destroy` items have their own request.** Until now the reconciler sent a `destroy` item as `Dispose{inc}`, which would tombstone the roots of an incarnation that might still be live, and nothing ever cleared the item. Nothing in the tree arms a `destroy` item today.
+    Storage owns key destruction:
+    - a live incarnation's holder destroys its retired generations once the retired-generation grace has passed (`destroy_retired_generation`);
+    - a disposed incarnation's unit keys go in the sweep that `collect_disposed` answers `Gone` for.
+
+    So `Obligation::Destroy` now maps to `Act::Destroy` and `peer::Request::Destroy{inc}` (role `Reconcile`). `Agent::destroy` only calls `collect_disposed`, never `dispose`:
+    - `Gone` clears the item;
+    - `Remaining{until}` re-arms it at `until`;
+    - `rtdb/not-disposed` also clears it, because the holder's grace then owns the keys, and if the incarnation is disposed later its `dispose` item's `Gone` covers them.
 
 ### The Logkeeper fork-basis and renewal pass
 
@@ -310,5 +325,6 @@ These were not edited. Each listed file still uses the named mechanism, and rtdb
 
 - **Renewal of other chain copies.** Only the keepers' transport registers an install hook. Any other consumer that copies the chain at startup, rather than reading `NodeIdentity` at each handshake, keeps the old chain until it reconnects.
 - **A restore past the root's hold.** A restore's basis is held for 15 minutes only. If no driver reaches `fork` within that time, the restore reverts to `Live(from)`, and the owner must ask again at a cut that is still retained.
+- **History windows of names bound before O7.** The window is written to the log only before a name goes `Live` and by `SetHistoryWindow`. A name that was already `Live` before this change has `history_window_secs = None` and a log window of zero, which keeps no history, until someone sends it `SetHistoryWindow`. A one-off sweep over the existing names would close this gap. Fork children that were woken first by their `detach` item are no longer a gap: they are bound only after their window is applied.
 - **Pool moves.** A move does not check that both pools share a storage domain. The lifecycle cannot map a pool to its domain.
 - **Scripts and docs.** `rust/bench/*recovery*.py`, `rust/bench/local_planned_moves.py`, `rust/README.adoc` and `aws/terraform/rtdb-cluster/README.adoc` still name removed CLI commands. The superseded design docs are marked as such.

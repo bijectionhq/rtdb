@@ -117,9 +117,9 @@ pub enum Request {
     /// `name`. Without `inc`, the subject of the name's intent.
     Fire { name: String, inc: Option<Inc> },
     /// O7: set the history window of the `Live` name `name` to
-    /// `history_window_secs` (at most 35 days), or back to the node's default
-    /// when `None`. A CAS on the name item, then the holder applies it; a
-    /// holder that misses the nudge applies it at its next install.
+    /// `history_window_secs` (at most 35 days), or to the node's default when
+    /// `None`. A CAS on the name item, then the holder applies it to the log;
+    /// the request is done only once it has, and a resend is idempotent.
     SetHistoryWindow {
         name: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -175,8 +175,9 @@ pub struct Options {
     /// parent's fork depth ([`NameItem::depth`]) reaches it. This bounds the
     /// collection walks and the disposal delay across fork edges.
     pub fork_depth: u32,
-    /// The history window of a name whose item sets none (O7):
-    /// `rtdb-multi node --history-window`, 7 days by default.
+    /// The history window a create, fork or `SetHistoryWindow` applies when
+    /// its request gives none (O7): `rtdb-multi node --history-window`, 7
+    /// days by default. A fork inherits its parent's item's window first.
     pub history_window: Duration,
 }
 
@@ -245,7 +246,8 @@ impl Lifecycle {
         let genesis = self.genesis(fresh_nonce(), &pool, None)?;
         let inc = incarnation(&genesis);
         let next = NameItem::creating(
-            observed.as_ref().map(|observed| &observed.value), inc, None, 0, history_window_secs, pool, self.cell.clone(),
+            observed.as_ref().map(|observed| &observed.value), inc, None, 0, Some(self.resolved_window(history_window_secs)), pool,
+            self.cell.clone(),
         )?;
         self.begin(name, observed.as_ref(), next, self.timing.lifecycle).await?;
         self.drive(name, inc, Driver::Request, Some(genesis)).await
@@ -292,7 +294,7 @@ impl Lifecycle {
         let inc = incarnation(&genesis);
         let depth = parent_item.value.depth.saturating_add(1);
         // O7: the child inherits the parent's window unless the request sets one.
-        let window = history_window_secs.or(parent_item.value.history_window_secs);
+        let window = Some(self.resolved_window(history_window_secs.or(parent_item.value.history_window_secs)));
         let next = NameItem::creating(
             observed.as_ref().map(|observed| &observed.value), inc, Some(basis), depth, window, self.pool.clone(),
             self.cell.clone(),
@@ -420,14 +422,28 @@ impl Lifecycle {
         self.drive(name, inc, Driver::Request, None).await
     }
 
+    /// O7: the window a name item's `history_window_secs` asks for, or this
+    /// node's `--history-window` when it asks for none.
+    fn effective_window(&self, history_window_secs: Option<u64>) -> Duration {
+        history_window_secs.map_or(self.history_window, Duration::from_secs)
+    }
+
+    /// O7: the window in seconds a request asks for, or this node's default.
+    /// Create, fork and `SetHistoryWindow` record it in the name item, so the
+    /// item always says what the log holds; only an item written before the
+    /// field reads `None`, and takes the default.
+    fn resolved_window(&self, history_window_secs: Option<u64>) -> u64 {
+        history_window_secs.unwrap_or(self.history_window.as_secs())
+    }
+
     /// O7: `Live(inc) → Live(inc)` with the new window, by CAS on the name
-    /// item, then a nudge: the holder applies the effective window to the log.
-    /// The window is a fact of the name item, so a nudge that fails or never
-    /// reaches the holder is finished by the holder's next install, which
-    /// applies the effective window whenever the log's differs. A resent
-    /// request writes the same item again and nudges again.
+    /// item, then the holder applies it to the log (`Holding::set_history_window`,
+    /// idempotent). The request is done only once the log holds the window:
+    /// a redirect or a failure leaves the CAS in place, and the caller resends
+    /// the request, which writes the same item again (a no-op) and applies.
     async fn set_history_window(&self, name: &str, history_window_secs: Option<u64>) -> Result<Outcome> {
         within_history_limit(history_window_secs)?;
+        let history_window_secs = Some(self.resolved_window(history_window_secs));
         let mut attempts = 0;
         let inc = loop {
             attempts += 1;
@@ -449,7 +465,7 @@ impl Lifecycle {
                 rtdb_directory::Written::Conflict(_) => continue,
             }
         };
-        let window = history_window_secs.map_or(self.history_window, Duration::from_secs);
+        let window = self.effective_window(history_window_secs);
         match self.holders.activate(inc.into()).await? {
             Activation::Held(holding) => holding.set_history_window(window).await?,
             Activation::Redirect(node) => return Ok(Outcome::Redirect { node }),
@@ -505,6 +521,30 @@ impl Lifecycle {
                 (step, _) => step,
             };
             tracing::debug!(target: "rtdb_multi::lifecycle", name, inc = %subject, ?step, "Lifecycle step");
+            // O7: a name goes `Live` only once its database's log holds its
+            // history window. The window is a folded fact of the log
+            // (`Record::HistoryWindow`), so every later wake and failover keeps
+            // it with no table read; it is written here, before `Creating →
+            // Live` and `Restoring → Live(to)`, and by `SetHistoryWindow`.
+            // Until the apply succeeds the binding step is retried like any
+            // other: a redirect sends the request to the new database's holder.
+            if let Step::Finish(finish @ (Finish::Bind | Finish::Restored)) = &step
+                && let Some(observed) = observed.as_ref()
+            {
+                let target = match (finish, &observed.value.state) {
+                    (Finish::Bind, NameState::Creating { inc, .. }) => Some(*inc),
+                    (Finish::Restored, NameState::Restoring { to, .. }) => Some(*to),
+                    _ => None,
+                };
+                if let Some(target) = target {
+                    let window = self.effective_window(observed.value.history_window_secs);
+                    match self.holders.activate(target.into()).await? {
+                        Activation::Held(holding) => holding.set_history_window(window).await?,
+                        Activation::Redirect(node) => return Ok(Outcome::Redirect { node }),
+                        Activation::Gone => return self.wait(name, &key, driver, Some(observed)).await,
+                    }
+                }
+            }
             match step {
                 Step::Genesis { inc } => {
                     let Some(genesis) = genesis.clone().filter(|genesis| incarnation(genesis) == inc) else {

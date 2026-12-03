@@ -109,9 +109,10 @@ pub struct NameItem {
     #[serde(default, skip_serializing_if = "is_zero")]
     pub depth: u32,
     /// The database's history window in seconds (O7): how far back a point-in-time restore or an as-of read may reach.
-    /// `None` takes the node's default (`rtdb-multi node --history-window`, 7 days). Set when `Creating` is written (a
-    /// fork child inherits its parent's unless the request overrides it), kept by every transition, and changed only by
-    /// `Live(inc) → Live(inc)` ([`NameItem::with_history_window`]). The holder applies it to the log on every install.
+    /// Set when `Creating` is written (the request's, else a fork parent's, else the node's `--history-window`), kept by
+    /// every transition, and changed only by `Live(inc) → Live(inc)` ([`NameItem::with_history_window`]). The lifecycle
+    /// writes it into the database's log before the name goes `Live`, so the log's fold always holds it. `None` only in
+    /// an item written before this field, which takes the node's default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub history_window_secs: Option<u64>,
 }

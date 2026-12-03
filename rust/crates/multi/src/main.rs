@@ -117,14 +117,14 @@ async fn node(arguments: &Arguments) -> Result<()> {
     let allocation_limit_bytes = arguments.number("memory-limit", usize::MAX)?;
     let memory = execution_memory(&configuration, allocation_limit_bytes)?;
     let residences = rtdb_multi::application::residences(&configuration, &identity, &keepers, &memory).await?;
-    // O7: the history window of a name whose item sets none, `--history-window` seconds, else 7 days; at most 35 days.
+    // O7: the history window a create, fork or window change applies when its request gives none, `--history-window`
+    // seconds, else 7 days; at most 35 days.
     let history_window = seconds(arguments, "history-window", rtdb_multi::application::HISTORY_WINDOW)?;
     if history_window > rtdb_db::MAX_HISTORY_WINDOW {
         return Err(usage(format!("--history-window is at most {} seconds (35 days)", rtdb_db::MAX_HISTORY_WINDOW.as_secs())));
     }
     let defaults = AgentOptions::default();
     let agent = AgentOptions {
-        history_window,
         zone: arguments.optional("zone").unwrap_or(&defaults.zone).to_owned(),
         formats: formats(arguments)?,
         activations_in_flight: arguments.number("activations", defaults.activations_in_flight)?,
