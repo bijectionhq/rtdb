@@ -2,16 +2,90 @@ mod columns;
 mod selected;
 
 use rtdb_types::StructFields;
-use std::sync::Arc;
+use std::{cmp::Reverse, sync::Arc};
 
-use arrow_array::{Array, ArrayRef, BinaryArray, FixedSizeBinaryArray, NullArray, RecordBatch, StringArray, StructArray, TimestampMicrosecondArray, UInt32Array, UnionArray,
+use arrow_array::{Array, ArrayRef, BinaryArray, FixedSizeBinaryArray, NullArray, RecordBatch, StringArray, StructArray, TimestampMicrosecondArray, UInt32Array, UInt64Array, UnionArray,
     builder::{BinaryBuilder, FixedSizeBinaryBuilder}};
 use arrow_buffer::ScalarBuffer;
 use arrow_schema::{DataType, Field, Schema, SchemaRef, TimeUnit as ArrowTimeUnit, UnionFields, UnionMode};
 use rtdb_columnar::{BatchBuilder, IidView, MemoryBudget, MemoryReservation, OwnedBatch, build_array_refs, build_iids, build_struct_array, copy_array_refs, estimate_builder_bytes_refs, iid_data_type, retain_array, retain_buffer, struct_field_cell, to_field};
 use rtdb_types::{Anomaly, EventHeader, EventOp, EventOrigin, EventPosition, Iid, Interval, LogicalType, Result, RunEndWidth, ScalarType, Timestamp, Value};
+use rtdb_types::kernel::Coord;
 
 use arrow_array::cast::AsArray;
+
+/// Orders physical pieces by IID, descending event precedence and valid start.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct PieceKey(Iid, Reverse<Coord>, Timestamp);
+
+impl PieceKey {
+    pub const fn new(iid: Iid, precedence: Coord, valid_from: Timestamp) -> Self {
+        Self(iid, Reverse(precedence), valid_from)
+    }
+}
+
+pub const EVENT_ORDINAL_FIELD: &str = "_event_ordinal";
+
+pub fn event_ordinal_field() -> Field {
+    Field::new(EVENT_ORDINAL_FIELD, DataType::UInt64, false)
+}
+
+/// A coordinate view of an event page whose bytes the caller authenticates.
+/// The constructor checks the required coordinate columns and rejects retired position fields.
+pub struct EventCoordinates<'a> {
+    system_from: &'a TimestampMicrosecondArray,
+    ordinals: &'a UInt64Array,
+}
+
+impl<'a> EventCoordinates<'a> {
+    pub fn new(batch: &'a RecordBatch) -> Result<Self> {
+        let schema = batch.schema_ref();
+        if schema.index_of(EVENT_POSITION_FIELD).is_ok()
+            || schema.index_of(COMMIT_POSITION_FIELD).is_ok()
+        {
+            return Err(invalid("Event page uses a retired coordinate column"));
+        }
+        let column = |name: &str| {
+            let mut matching = schema
+                .fields()
+                .iter()
+                .enumerate()
+                .filter(|(_, field)| field.name().as_str() == name);
+            match (matching.next(), matching.next()) {
+                (Some((index, field)), None)
+                    if !field.is_nullable() && batch.column(index).null_count() == 0 =>
+                {
+                    Ok(batch.column(index).as_ref())
+                }
+                _ => Err(invalid(format!(
+                    "Event coordinates require one non-null {name} column"
+                ))),
+            }
+        };
+        let system_from = column("_system_from")?
+            .as_any()
+            .downcast_ref()
+            .ok_or_else(|| invalid("Event system time requires microsecond timestamps"))?;
+        let ordinals = column(EVENT_ORDINAL_FIELD)?
+            .as_any()
+            .downcast_ref()
+            .ok_or_else(|| invalid("Event ordinals require a UInt64 column"))?;
+        Ok(Self {
+            system_from,
+            ordinals,
+        })
+    }
+
+    pub fn at(&self, row: usize) -> Result<Coord> {
+        if row >= self.ordinals.len() {
+            return Err(invalid("Event coordinate row exceeds batch length"));
+        }
+        Ok(Coord {
+            t: Timestamp(self.system_from.value(row)),
+            ord: self.ordinals.value(row),
+        })
+    }
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum StoredOperation {
@@ -1529,6 +1603,94 @@ fn event_size() -> Anomaly { invalid("Event batch allocation exceeds addressable
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn piece_key_orders_by_iid_then_descending_coordinate_then_span_start() {
+        let iid = Iid([1; 16]);
+        let older = Coord { t: Timestamp(10), ord: 0 };
+        let newer = Coord { ord: 1, ..older };
+        let early = PieceKey::new(iid, newer, Timestamp(20));
+        let later = PieceKey::new(iid, newer, Timestamp(21));
+        assert!(early < later);
+        assert!(later < PieceKey::new(iid, older, Timestamp(19)));
+        assert!(PieceKey::new(Iid::MIN, older, Timestamp(25)) < early);
+    }
+
+    #[test]
+    fn event_coordinates_require_one_complete_ordinal_column() {
+        let system_time = Arc::new(TimestampMicrosecondArray::from(vec![-5, 6]));
+        let system_field = Field::new("_system_from", system_time.data_type().clone(), false);
+        let ordinal = Arc::new(UInt64Array::from(vec![0, u64::MAX]));
+        let ordinal_field = event_ordinal_field();
+        let batch = |fields: Vec<Field>, columns: Vec<ArrayRef>| {
+            RecordBatch::try_new(Arc::new(Schema::new(fields)), columns).unwrap()
+        };
+        let valid = batch(
+            vec![system_field.clone(), ordinal_field.clone()],
+            vec![system_time.clone(), ordinal.clone()],
+        );
+        let coordinates = EventCoordinates::new(&valid).unwrap();
+        assert_eq!(
+            coordinates.at(0).unwrap(),
+            Coord {
+                t: Timestamp(-5),
+                ord: 0
+            }
+        );
+        assert_eq!(
+            coordinates.at(1).unwrap(),
+            Coord {
+                t: Timestamp(6),
+                ord: u64::MAX
+            }
+        );
+        assert!(coordinates.at(2).is_err());
+
+        let missing = batch(vec![system_field.clone()], vec![system_time.clone()]);
+        let nullable = batch(
+            vec![
+                system_field.clone(),
+                Field::new(EVENT_ORDINAL_FIELD, DataType::UInt64, true),
+            ],
+            vec![
+                system_time.clone(),
+                Arc::new(UInt64Array::from(vec![Some(0), None])),
+            ],
+        );
+        let narrow = batch(
+            vec![
+                system_field.clone(),
+                Field::new(EVENT_ORDINAL_FIELD, DataType::UInt32, false),
+            ],
+            vec![system_time.clone(), Arc::new(UInt32Array::from(vec![0, 1]))],
+        );
+        let duplicate = batch(
+            vec![
+                system_field.clone(),
+                ordinal_field.clone(),
+                ordinal_field.clone(),
+            ],
+            vec![system_time.clone(), ordinal.clone(), ordinal.clone()],
+        );
+        for invalid in [missing, nullable, narrow, duplicate] {
+            assert!(EventCoordinates::new(&invalid).is_err());
+        }
+        for retired in [COMMIT_POSITION_FIELD, EVENT_POSITION_FIELD] {
+            let mixed = batch(
+                vec![
+                    system_field.clone(),
+                    ordinal_field.clone(),
+                    Field::new(retired, DataType::UInt32, false),
+                ],
+                vec![
+                    system_time.clone(),
+                    ordinal.clone(),
+                    Arc::new(UInt32Array::from(vec![0, 1])),
+                ],
+            );
+            assert!(EventCoordinates::new(&mixed).is_err());
+        }
+    }
     use rtdb_types::{EntityId, ScalarType};
 
     #[test]
