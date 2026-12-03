@@ -1,6 +1,7 @@
-use crate::anchor::{AnchorInstallation, RecoveryCollection, collect_recovery_file, install_anchor};
+use crate::anchor::{
+    AnchorInstallation, RecoveryCollection, collect_recovery_file, install_anchor,
+};
 use crate::digest::same_publication_digest;
-use crate::replay::{admits_repair_interval, exclusive_replay_end, matches_retained_boundary, matches_root};
 use vstd::prelude::*;
 
 verus! {
@@ -47,40 +48,6 @@ pub fn every_digest_byte_must_match(expected: [u8; 32], observed: [u8; 32], byte
 {
     let matches = same_publication_digest(expected, observed);
     assert(!matches);
-}
-
-pub fn a_root_requires_its_exact_block_and_digest(expected: i64, observed: i64, digest_matches: bool)
-{
-    let accepted = matches_root(expected, observed, digest_matches);
-    if accepted {
-        assert(expected == observed);
-        assert(digest_matches);
-    }
-}
-
-pub fn a_repair_interval_starts_and_ends_in_one_journal(after: i64, through: i64)
-{
-    let accepted = admits_repair_interval(after, through);
-    if accepted {
-        assert(0 <= after && after < through);
-        assert(after >> 48 == through >> 48);
-    }
-}
-
-pub fn an_export_cannot_substitute_another_retained_boundary(recorded: i64, observed: i64)
-    requires recorded != observed,
-{
-    let accepted = matches_retained_boundary(Some(recorded), observed);
-    assert(!accepted);
-}
-
-pub fn replay_end_includes_the_target_but_excludes_the_next_byte(through: i64, later: i64)
-    requires 0 <= through < i64::MAX, through < later,
-{
-    let end = exclusive_replay_end(through);
-    assert(end.is_some());
-    assert(through < end.unwrap());
-    assert(end.unwrap() <= later);
 }
 
 }

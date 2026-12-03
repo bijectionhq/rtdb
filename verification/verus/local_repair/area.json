@@ -1,11 +1,9 @@
 {
-  "summary": "The local repair code verifies monotone anchors, protected collection, exact roots, single-journal intervals, and the exclusive replay end.",
+  "summary": "The local storage repair code verifies monotone same-journal anchors, exact digest receipts, and synchronized collection before the retained anchor.",
   "flags": [
     "--no-external-by-default",
     "--verify-module",
     "anchor",
-    "--verify-module",
-    "replay",
     "--verify-module",
     "laws",
     "--verify-module",
@@ -15,20 +13,12 @@
     "proof::anchor::valid_anchor": "rust/crates/storage/src/repair_anchor_decision.rs",
     "proof::anchor::install_anchor": "rust/crates/storage/src/repair_anchor_decision.rs",
     "proof::anchor::collect_recovery_file": "rust/crates/storage/src/repair_anchor_decision.rs",
-    "proof::replay::matches_root": "rust/crates/replication/src/repair_decision.rs",
-    "proof::replay::admits_repair_interval": "rust/crates/replication/src/repair_decision.rs",
-    "proof::replay::matches_retained_boundary": "rust/crates/replication/src/repair_decision.rs",
-    "proof::replay::exclusive_replay_end": "rust/crates/replication/src/repair_decision.rs",
     "proof::digest::same_publication_digest": "rust/crates/format/src/publication_identity.rs",
     "proof::laws::only_a_same_journal_successor_replaces_an_anchor": "verification/verus/local_repair/laws.rs",
     "proof::laws::confirming_an_anchor_requires_its_exact_receipt": "verification/verus/local_repair/laws.rs",
     "proof::laws::files_at_and_after_an_anchor_stay": "verification/verus/local_repair/laws.rs",
     "proof::laws::an_anchored_removal_requires_synchronization": "verification/verus/local_repair/laws.rs",
-    "proof::laws::every_digest_byte_must_match": "verification/verus/local_repair/laws.rs",
-    "proof::laws::a_root_requires_its_exact_block_and_digest": "verification/verus/local_repair/laws.rs",
-    "proof::laws::a_repair_interval_starts_and_ends_in_one_journal": "verification/verus/local_repair/laws.rs",
-    "proof::laws::an_export_cannot_substitute_another_retained_boundary": "verification/verus/local_repair/laws.rs",
-    "proof::laws::replay_end_includes_the_target_but_excludes_the_next_byte": "verification/verus/local_repair/laws.rs"
+    "proof::laws::every_digest_byte_must_match": "verification/verus/local_repair/laws.rs"
   },
   "controls": {
     "cross_journal_replacement": {
@@ -114,45 +104,6 @@
         }
       ]
     },
-    "trust_block_number_alone": {
-      "defect": "A changed root is accepted when its block is unchanged.",
-      "mutate": [
-        {
-          "file": "rust/crates/replication/src/repair_decision.rs",
-          "find": "    expected == observed && digest_matches\n",
-          "replace": "    expected == observed\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/replication/src/repair_decision.rs",
-          "function": "matches_root",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "read_more_than_the_target": {
-      "defect": "The byte range includes another possible record after the exact target.",
-      "mutate": [
-        {
-          "file": "rust/crates/replication/src/repair_decision.rs",
-          "find": "    position.checked_add(1)",
-          "replace": "    position.checked_add(2)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/replication/src/repair_decision.rs",
-          "function": "exclusive_replay_end",
-          "category": "postcondition not satisfied"
-        },
-        {
-          "file": "rust/crates/replication/src/repair_decision.rs",
-          "function": "exclusive_replay_end",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "collect_without_sync_with_weakened_contract": {
       "defect": "A superseded anchor can authorize immediate unlink without confirming durability.",
       "mutate": [
@@ -177,23 +128,6 @@
           "file": "verification/verus/local_repair/laws.rs",
           "function": "an_anchored_removal_requires_synchronization",
           "category": "assertion failed"
-        }
-      ]
-    },
-    "ignore_retained_boundary": {
-      "defect": "An export with a different replica position substitutes for the persisted anchor.",
-      "mutate": [
-        {
-          "file": "rust/crates/replication/src/repair_decision.rs",
-          "find": "Some(boundary) => boundary == observed,",
-          "replace": "Some(_) => true,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/replication/src/repair_decision.rs",
-          "function": "matches_retained_boundary",
-          "category": "postcondition not satisfied"
         }
       ]
     },

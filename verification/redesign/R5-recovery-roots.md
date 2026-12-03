@@ -116,8 +116,9 @@ The check explores 5,766 states and rejects late admission of an older cut, remo
 It reaches physical removal of an older offload after advancing the anchor and restarting.
 The native regression runs the automatic collector, repairs to an older target using its real offloaded transaction, and observes removal after anchoring a newer export.
 The rebuild can select the persisted anchor directly under the original journal lock.
-[Verus](../verus/local_repair/proof.rs) checks the Rust decisions for monotone anchor replacement, exact receipt comparison, collection ordering, and the bounded replay interval.
-The native replay rejects a persisted boundary that disagrees with the checked base export, and the harness rejects a program that skips that comparison.
+Verus checks the storage decisions for monotone same-journal anchor replacement, exact receipt comparison and synchronized collection. [Local anchor proof](../verus/local_repair/proof.rs)
+The archived replication proof checks exact roots, single-journal replay and its exclusive end. [Archived replay proof](../rtdb/evidence/W9-checkpoint-repair-coverage.md)
+The historical native replay rejected a persisted boundary that disagreed with the checked base export.
 The filesystem lock, synchronization calls, and binding of the receipt to the actual journal media remain runtime premises.
 
 Coordinated native local startup holds a shared filesystem recovery gate while it discovers its checkpoint, loads table metadata and admits its replica cursor.

@@ -225,7 +225,7 @@ rust/crates/replication/src/readback_identity.rs	readback_identity	verus	keep	r-
 rust/crates/replication/src/recovery_promotion.rs	fold	verus	keep	r-w2-replication	fold	design	active
 rust/crates/replication/src/recovery_promotion.rs	recovered_writer_activation	verus	merge	r-w2-fold	fold	design	retired
 rust/crates/replication/src/recovery_promotion.rs	replica_admission	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
-rust/crates/replication/src/repair_decision.rs	local_repair	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
+rust/crates/replication/src/repair_decision.rs	local_repair	verus	retire	r-w9-retire-docs	bounded cutover removed replay helper at bd2a85c117, archived evidence in W9-checkpoint-repair-coverage	design	retired
 rust/crates/replication/src/replay_closure_algorithm.rs	reclaim_kernel	verus	keep	r-w2-replication	RTDB.Reclaim	design	retired
 rust/crates/replication/src/replay_closure_algorithm.rs	replay_closure	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
 rust/crates/replication/src/replay_floor.rs	fold	verus	keep	r-w2-replication	fold	design	active
