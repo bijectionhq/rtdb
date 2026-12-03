@@ -50,6 +50,6 @@ mod storage {
             retired_generation_grace: settings.retired_generation_grace,
             artefact_kinds: rtdb_node::default_artefact_kinds(rtdb_node::SearchFileFormat::default()),
         };
-        Ok(DomainStorage::new(domain, store, Arc::new(keys), options))
+        DomainStorage::new(domain, store, Arc::new(keys), options)
     }
 }

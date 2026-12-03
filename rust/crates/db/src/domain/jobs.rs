@@ -31,7 +31,7 @@ use super::{DomainStorage, disposed, registered_root};
 use crate::MultiDatabase;
 
 /// How long one grant of a job's lease lasts; the job renews it every third of that.
-const LEASE_MICROS: i64 = 60_000_000;
+pub(super) const LEASE_MICROS: i64 = 60_000_000;
 
 /// A fixed partition: the files of the root a job was planned at.
 struct AtRoot(Arc<PartitionValue>);

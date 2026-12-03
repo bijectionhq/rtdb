@@ -77,8 +77,26 @@ pub struct DomainStorage {
 }
 
 impl DomainStorage {
-    pub fn new(domain: DomainId, store: Arc<dyn ObjectStore>, keys: Arc<dyn KeyService>, options: DomainOptions) -> Self {
-        Self { domain, store, keys, options, ledger_key: Arc::default() }
+    /// Refuses `rtdb.multi/collection-grace` when `options.collection_grace` cannot cover what no registered root
+    /// reaches yet.
+    pub fn new(domain: DomainId, store: Arc<dyn ObjectStore>, keys: Arc<dyn KeyService>, options: DomainOptions) -> Result<Self> {
+        // Collection deletes what no registered root reaches once it has been unreachable for the grace, and nothing
+        // published after the newest Announce is reachable yet: the holder's live tries until a flush names them, and a
+        // job's output until its reply is applied and announced. A flush lands within `flush_max_age` of its oldest
+        // row, but its cut, its read-back and the Announce after it can each take as long again, so four ages cover a
+        // trie from its write to its root; a job's output also outlives its lease.
+        let job_lease = Duration::from_micros(jobs::LEASE_MICROS.unsigned_abs());
+        let needed = options.flush_max_age.saturating_mul(4).saturating_add(job_lease);
+        if options.collection_grace < needed {
+            return Err(rtdb_types::Anomaly::incorrect("rtdb.multi/collection-grace", format!(
+                "collection_grace must be at least {needed:?}: four flush ages and a job lease")));
+        }
+        Ok(Self { domain, store, keys, options, ledger_key: Arc::default() })
+    }
+
+    /// The buffer pool every residence of the domain reads its objects through.
+    pub fn buffers(&self) -> Arc<rtdb_storage::cache::BufferPool> {
+        Arc::clone(&self.options.buffers)
     }
 
     pub fn domain(&self) -> DomainId {

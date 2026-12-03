@@ -72,8 +72,14 @@ impl Cell {
             artefact_kinds: vec![Arc::new(rtdb_maintenance::EntityHistoryArtefacts)],
             stamps: stamps.clone(),
         };
+        let buffers = Arc::clone(&options.buffers);
+        let short = DomainOptions { flush_max_age: Duration::from_secs(1), ..options.clone() };
+        assert_eq!(DomainStorage::new(StorageDomain::new("test").unwrap(), store.clone(), Arc::new(LocalKeyService::default()), short)
+            .err().map(|error| error.code), Some("rtdb.multi/collection-grace".into()),
+            "a grace that cannot cover four flush ages and a job lease is refused");
         let storage = DomainStorage::new(StorageDomain::new("test").unwrap(), store.clone(),
-            Arc::new(LocalKeyService::default()), options);
+            Arc::new(LocalKeyService::default()), options).unwrap();
+        assert!(Arc::ptr_eq(&storage.buffers(), &buffers));
         Self { stamps, journal: MemoryJournal::new(), store, time, storage }
     }
 

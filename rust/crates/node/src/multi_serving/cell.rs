@@ -53,11 +53,11 @@ impl TestCell {
             buffers: Arc::clone(&buffers),
             stamps,
             clock,
-            collection_grace: Duration::from_secs(60),
+            collection_grace: Duration::from_secs(5 * 60),
             retired_generation_grace: Duration::from_secs(7 * 24 * 60 * 60),
             artefact_kinds: Vec::new(),
         };
-        let storage = DomainStorage::new(StorageDomain::new("test").unwrap(), store, Arc::new(LocalKeyService::default()), options);
+        let storage = DomainStorage::new(StorageDomain::new("test").unwrap(), store, Arc::new(LocalKeyService::default()), options).unwrap();
         Self { journal: MemoryJournal::new(), memory, buffers, storage }
     }
 

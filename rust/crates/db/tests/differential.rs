@@ -116,7 +116,7 @@ retired_generation_grace: Duration::from_secs(1),
         artefact_kinds: Vec::new(),
         stamps: Arc::new(NoStamps),
     };
-    let storage = DomainStorage::new(StorageDomain::new("test").unwrap(), store.clone(), Arc::new(LocalKeyService::default()), options);
+    let storage = DomainStorage::new(StorageDomain::new("test").unwrap(), store.clone(), Arc::new(LocalKeyService::default()), options).unwrap();
     let journal = MemoryJournal::new();
     let keepers = Keepers::over(Arc::new(journal.handle(Principal::node([1; 32], NodeId(1), scope()))),
         rtdb_stream_journal::JournalId(1), NodeId(1), scope(), LIMITS);
