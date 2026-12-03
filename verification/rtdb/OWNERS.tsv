@@ -591,7 +591,6 @@ verification/ordered-index/ErasureReleaseReplica.cfg	r-w7-erase
 verification/ordered-index/ErasureReleaseSuperseded.cfg	r-w7-erase
 verification/ordered-index/OrderedRead.lean	r-w5-compaction
 verification/ordered-index/README.md	r-w9-retire-docs
-verification/ordered-index/Reachability.lean	r-w3-reclaim
 verification/ordered-index/Recovery.lean	r-w2-fold
 verification/ordered-index/ScopeRetirement.cfg	r-w5-compaction
 verification/ordered-index/ScopeRetirement.tla	r-w5-compaction

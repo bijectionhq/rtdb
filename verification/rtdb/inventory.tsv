@@ -549,7 +549,7 @@ verification/ordered-index/ErasureReleaseReplica.cfg	-	tla	port	r-w7-erase	RTDBE
 verification/ordered-index/ErasureReleaseSuperseded.cfg	-	tla	port	r-w7-erase	RTDBErase.tla / RTDB.Erase (lineage with W8)	design	active
 verification/ordered-index/OrderedRead.lean	-	lean	port	r-w5-compaction	RTDB.Repr.Layout	design	active
 verification/ordered-index/README.md	-	docs	keep	r-w9-retire-docs	ordered-index model documentation	inferred	active
-verification/ordered-index/Reachability.lean	-	lean	port	r-w3-reclaim	RTDB.Reclaim.Graph	design	active
+verification/ordered-index/Reachability.lean	-	lean	port	r-w3-reclaim	RTDB.Reclaim.Graph	design	retired
 verification/ordered-index/Recovery.lean	-	lean	port	r-w2-fold	RTDB.Recovery.Select	design	active
 verification/ordered-index/ScopeRetirement.cfg	-	tla	retire	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr.Catalog	design	active
 verification/ordered-index/ScopeRetirement.tla	-	tla	retire	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr.Catalog	design	active
