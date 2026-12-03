@@ -6,13 +6,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Duration;
 
-use journal_contract::{MemoryJournal, Principal};
 use rtdb_crypt::{LocalKeyService, StorageDomain};
-use rtdb_db::{DomainOptions, DomainStorage, MultiDatabase};
+use rtdb_db::{DomainOptions, DomainStorage, LogCell, MultiDatabase};
 use rtdb_storage::MemoryStore;
-use rtdb_stream_journal::{
-    CellId, CellLimits, ClaimKind, Durability, Epoch, Keepers, LogHandle, LogSpec, NodeId, PoolId, Scope, StreamConfig,
-};
 use rtdb_tx::transact::{Cell, Op, Row, Transact, Window};
 use rtdb_types::{EntityId, Iid, MemoryBudget, StructFields, Timestamp, Value};
 use support::{Harness, docs, documents};
@@ -81,12 +77,9 @@ async fn default_route() -> [(Documents, Documents); 2] {
 }
 
 
-fn scope() -> Scope { Scope { cell: CellId::new("cell").unwrap(), pool: PoolId::new("pool").unwrap() } }
-
-const LIMITS: CellLimits = CellLimits { q_cell_ms: 100, quota_bytes: 64 << 20, max_record_bytes: 1 << 20, max_batch_bytes: 4 << 20 };
 const DATABASE: Uuid = Uuid::from_u128(0x123456789abcdef0123456789abcdef0);
 
-/// The Multi route at both cuts, over a reference journal: `(live, reopened)` as for the default route, where
+/// The Multi route at both cuts, over a memory head register: `(live, reopened)` as for the default route, where
 /// reopening is a fresh reader opened from the cut's root.
 async fn multi_route() -> [(Documents, Documents); 2] {
     let store = Arc::new(MemoryStore::default());
@@ -113,17 +106,9 @@ async fn multi_route() -> [(Documents, Documents); 2] {
     };
     let storage = DomainStorage::new(StorageDomain::new("test").unwrap(), store.clone(), Arc::new(LocalKeyService::default()), options).unwrap();
     let buffers = storage.buffers();
-    let journal = MemoryJournal::new();
-    let keepers = Keepers::over(Arc::new(journal.handle(Principal::node([1; 32], NodeId(1), scope()))),
-        rtdb_stream_journal::JournalId(1), NodeId(1), scope(), LIMITS);
-    let genesis = keepers.genesis(LogSpec {
-        nonce: DATABASE.as_u128(), writer_scope: scope(), reader_scope: scope(), quiet_ms: None,
-        config: StreamConfig::default(), durability: Durability::default(), fork: None,
-    }).unwrap();
-    let log: LogHandle = keepers.create(genesis).await.unwrap();
-    log.claim(Epoch(1), ClaimKind::Writer).await.unwrap();
-    let mut writer: MultiDatabase = storage.claimed_residence(DATABASE, log.clone(), Epoch(1), rtdb_identity::NodeKey::generate().unwrap().signer()).await.unwrap();
-    writer.open_from_root().await.unwrap();
+    let logs = LogCell::new(storage.clone(), store.clone());
+    logs.create(DATABASE).await.unwrap();
+    let mut writer: MultiDatabase = logs.writer(DATABASE, 1).await.unwrap();
 
     let mut cuts = Vec::new();
     let mut key = 0_u8;
@@ -135,8 +120,7 @@ async fn multi_route() -> [(Documents, Documents); 2] {
         }
         let live = documents(&writer.head(), &buffers, &memory, &docs()).await;
         writer.flush().await.unwrap().expect("live rows are due");
-        let mut reader = storage.scratch_on(DATABASE, log.clone()).await.unwrap();
-        reader.open_from_root().await.unwrap();
+        let reader = logs.reader(DATABASE).await.unwrap();
         cuts.push((live, documents(&reader.head(), &buffers, &memory, &docs()).await));
     }
     cuts.try_into().unwrap_or_else(|_| unreachable!())
