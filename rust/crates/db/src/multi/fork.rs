@@ -14,7 +14,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
 use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 
-use super::{Entry, Epoch, JournalError, Lsn, MultiDatabase, flush::Trigger, journal_error};
+use super::{Entry, Epoch, JournalError, Lsn, MultiDatabase, Tenure, flush::Trigger, journal_error};
 use crate::replay::ForkPin;
 use rtdb_store::{ObjectKey, ObjectStore};
 
@@ -60,9 +60,9 @@ impl MultiDatabase {
             .max_by_key(|(lsn, through, _)| (*through, *lsn))
     }
 
-    /// Registers every retained root with the domain's collector. A failure leaves the previous registration,
-    /// which the grace period covers until the next cut registers again.
-    pub(super) async fn register_roots(&self) {
+    /// Registers every retained root with the domain's collector, and `extra` with them: a cut registers its root
+    /// before appending its `Announce`, so no collection pass sees the root's objects unregistered.
+    pub(super) async fn register_roots(&self, tenure: Tenure, extra: Option<(u64, Digest)>) -> Result<()> {
         let state = self.state();
         let retained = state.records.iter().filter_map(|record| match record {
             Record::Announce(announce) => Some((announce.through.0, announce.root)),
@@ -71,11 +71,8 @@ impl MultiDatabase {
         let recovery = state.announces.iter()
             .flat_map(|(previous, newest)| previous.iter().chain(std::iter::once(newest)))
             .map(|announced| (announced.announce.through.0, announced.announce.root));
-        let roots: std::collections::BTreeSet<_> = retained.chain(recovery).collect();
-        let roots: Vec<_> = roots.into_iter().collect();
-        if let Err(error) = crate::domain::register_roots(self.store.as_ref(), self.options.database, &roots).await {
-            tracing::warn!(code = %error.code, "The retained roots could not be registered for collection");
-        }
+        let roots: std::collections::BTreeSet<_> = retained.chain(recovery).chain(extra).collect();
+        crate::domain::register_roots(self.store.as_ref(), self.options.database, tenure.epoch, roots).await
     }
 
     /// A fork child's first holder writes its basis as the log's first record; a log that already has records

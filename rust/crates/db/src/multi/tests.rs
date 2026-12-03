@@ -12,8 +12,20 @@ use rtdb_types::{EntityId, StructFields, TableRef, Value};
 use super::*;
 use crate::{DomainOptions, DomainStorage};
 
+/// Signs whatever interval the test last set.
+#[derive(Default)]
+struct Stamps(std::sync::Mutex<Option<crate::SignedTime>>);
+
+#[async_trait::async_trait]
+impl crate::StampSource for Stamps {
+    async fn stamp(&self) -> Result<crate::SignedTime> {
+        self.0.lock().unwrap().ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.clock/unavailable", "No signed time"))
+    }
+}
+
 /// One cell: a reference journal, a domain store and key service, and a clock the test moves.
 struct Cell {
+    stamps: Arc<Stamps>,
     journal: MemoryJournal,
     store: Arc<MemoryStore>,
     time: Arc<AtomicI64>,
@@ -35,6 +47,7 @@ impl Cell {
         let store = Arc::new(MemoryStore::default());
         let time = Arc::new(AtomicI64::new(10));
         let clock = Arc::clone(&time);
+        let stamps = Arc::new(Stamps::default());
         let memory = rtdb_types::MemoryBudget::new(64 << 20);
         let options = DomainOptions {
             drift_micros: 5,
@@ -46,10 +59,11 @@ impl Cell {
             buffers: Arc::new(rtdb_storage::cache::BufferPool::new(store.clone(), 1 << 20)),
             clock: Arc::new(move || Timestamp(clock.load(Ordering::SeqCst))),
             collection_grace: Duration::from_secs(60),
+            stamps: stamps.clone(),
         };
         let storage = DomainStorage::new(StorageDomain::new("test").unwrap(), store.clone(),
             Arc::new(LocalKeyService::default()), options);
-        Self { journal: MemoryJournal::new(), store, time, storage }
+        Self { stamps, journal: MemoryJournal::new(), store, time, storage }
     }
 
     fn keepers(&self, node: u8) -> Keepers {
@@ -274,6 +288,55 @@ async fn collection_deletes_an_unreachable_file_only_after_the_grace_period() {
     cell.at(10 + 60_000_000);
     assert_eq!(cell.storage.collect().await.unwrap().deleted, 1);
     assert!(cell.store.get(&stray).await.is_err());
+}
+
+#[tokio::test]
+async fn concurrent_collectors_keep_a_file_whose_root_registers_mid_walk() {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, &log, 1).await;
+    writer.transact(&put(1, 1, "kept")).await.unwrap();
+    writer.flush().await.unwrap().expect("live rows are due");
+    let objects = || async {
+        cell.store.list(Some(&rtdb_store::ObjectKey::new("~objects").unwrap())).await.unwrap()
+            .into_iter().map(|object| object.key).collect::<Vec<_>>()
+    };
+    let files = objects().await;
+    assert!(!files.is_empty(), "the cut wrote its files");
+    let stray = rtdb_store::ObjectKey::new(format!("~objects/{}/0000", Uuid::new_v4().simple())).unwrap();
+    cell.store.put(&stray, bytes::Bytes::from_static(b"stray")).await.unwrap();
+
+    // The root is not registered yet when the first pass sees the files, nor when the second walks.
+    let registered = writer.state().announces.clone().unwrap().1.announce;
+    crate::domain::unregister_roots(cell.store.as_ref(), DATABASE).await.unwrap();
+    cell.storage.collect().await.unwrap();
+    cell.at(10 + 60_000_000);
+    let first = cell.storage.walk().await.unwrap();
+
+    crate::domain::register_roots(cell.store.as_ref(), DATABASE, Epoch(1), [(registered.through.0, registered.root)]).await.unwrap();
+    cell.storage.collect().await.unwrap();
+    first.finish().await.unwrap();
+
+    assert!(cell.store.get(&stray).await.is_err());
+    for file in files {
+        assert!(cell.store.get(&file).await.is_ok(), "{file} is reachable from the root registered mid-walk");
+    }
+}
+
+#[tokio::test]
+async fn a_timed_store_decision_is_admitted_only_while_signed_time_precedes_it() {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let writer = cell.writer(DATABASE, &log, 1).await;
+    let cutoff = rtdb_types::TimedJournalCutoff::new(Timestamp(120), [9; 32]).unwrap();
+    let signed = |lower, upper| *cell.stamps.0.lock().unwrap() = Some(crate::SignedTime { lower: Timestamp(lower), upper: Timestamp(upper) });
+
+    signed(90, 99);
+    assert!(writer.admit_timed(Timestamp(100), cutoff).await.is_ok());
+    signed(95, 100);
+    assert_eq!(writer.admit_timed(Timestamp(100), cutoff).await.unwrap_err().code, "rtdb.clock/decision-late");
+    signed(90, 99);
+    assert_eq!(writer.admit_timed(Timestamp(130), cutoff).await.unwrap_err().code, "rtdb.clock/decision-late");
 }
 
 #[test]

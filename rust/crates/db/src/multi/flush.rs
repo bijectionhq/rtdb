@@ -128,7 +128,7 @@ impl MultiDatabase {
             self.append_group(tenure, publications).await?;
             let announced = self.announce_root(tenure, hi).await?;
             self.trim_to_recovery_roots(tenure).await?;
-            self.register_roots().await;
+            self.register_roots(tenure, None).await?;
             Ok(Some(announced))
         }).await
     }
@@ -143,6 +143,7 @@ impl MultiDatabase {
         let keys = vec![KeyName { domain: crate::head::incarnation(self.options.database), generation: state.generation }];
         let chain = self.chain_at_head().await?;
         let announce = self.flush_cut.announce(&catalog, &since, hi, keys, chain).await?;
+        self.register_roots(tenure, Some((announce.through.0, announce.root))).await?;
         self.append_group(tenure, vec![Record::Announce(announce)]).await
     }
 
@@ -190,7 +191,7 @@ impl MultiDatabase {
         let through = announce.through;
         let at = self.append_group(tenure, vec![Record::Announce(announce)]).await?;
         self.trim_to_recovery_roots(tenure).await?;
-        self.register_roots().await;
+        self.register_roots(tenure, None).await?;
         Ok(Parked { through, root, announce_at: Pos(self.state().coordinates.position(at)?) })
     }
 

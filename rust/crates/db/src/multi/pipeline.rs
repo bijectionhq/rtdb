@@ -96,6 +96,7 @@ enum Command {
     },
     Flush(Reply<Option<JournalPosition>>),
     Park(Reply<Parked>),
+    TimedStore(Box<super::TimedStoreAppend>, Reply<super::TimedStoreReceipt>),
     PublishDerived(Box<PublishRecord>, Reply<CatalogDecision>),
     ReleaseHold { id: [u8; 16], reply: Reply<bool> },
 }
@@ -125,6 +126,7 @@ impl Command {
             }
             Self::Flush(reply) => { reject!(reply); }
             Self::Park(reply) => { reject!(reply); }
+            Self::TimedStore(_, reply) => { reject!(reply); }
             Self::PublishDerived(_, reply) => { reject!(reply); }
             Self::ReleaseHold { reply, .. } => { reject!(reply); }
         }
@@ -231,6 +233,11 @@ impl WritePipeline {
     /// Parks the database between ordered writes (`MultiDatabase::park`).
     pub async fn park(&self) -> Result<Parked> {
         self.request(Command::Park).await
+    }
+
+    /// Orders a Kernel authorization and its timed Store effect between writes, admitted by signed time.
+    pub async fn append_timed_store(&self, request: super::TimedStoreAppend) -> Result<super::TimedStoreReceipt> {
+        self.request(|reply| Command::TimedStore(Box::new(request), reply)).await
     }
 
     /// Releases the journal hold `id` between ordered writes, and reports whether
@@ -415,9 +422,6 @@ impl Authority {
         let expected = writes.last().ok_or_else(|| AttemptError::Local(order_error("The append group is empty")))?.at;
         let mut records = Vec::with_capacity(writes.len());
         for (offset, write) in writes.iter().enumerate() {
-            if matches!(&write.entry.record, Record::Tx { payload, .. } if TransactionRecord::is_timed_store_record(payload)) {
-                return Err(AttemptError::Local(order_error("A timed Store record requires original quorum timing")));
-            }
             if !acknowledged::admits_entry(self.next.0, offset, write.at.0, self.tenure.epoch.0, write.entry.epoch.0) {
                 return Err(AttemptError::Local(order_error(
                     "The append group must follow the acknowledged prefix under the active writer epoch",
@@ -647,6 +651,10 @@ async fn run(
             }
             Command::Park(reply) => {
                 let result = Box::pin(async { database.lock().await.park().await }).await;
+                let _ = reply.send(result);
+            }
+            Command::TimedStore(request, reply) => {
+                let result = Box::pin(async { database.lock().await.append_timed_store_serial(*request).await }).await;
                 let _ = reply.send(result);
             }
             Command::PublishDerived(record, reply) => {

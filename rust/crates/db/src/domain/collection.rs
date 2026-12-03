@@ -1,0 +1,236 @@
+//! Collection: one reachability walk from every retained root in the domain, then deletion of what stayed
+//! unreachable for the grace period. Several collectors may run at once.
+//!
+//! - Each holder registers its retained roots under `roots/<inc>`, before it announces a new one.
+//! - The candidate ledger records when each unreachable object was first seen. Collectors merge into it by
+//!   compare-and-swap, and a first-seen time only ever moves earlier.
+//! - Just before each deletion the collector re-reads the registry and walks any root registered since its walk.
+
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
+
+use bytes::Bytes;
+use futures::StreamExt;
+use rtdb_index::catalog::{BoundedCatalog, pages::page_key, root_name};
+use rtdb_store::{ObjectKey, ObjectStore};
+use rtdb_stream_journal::Epoch;
+use rtdb_types::{Anomaly, Result, kernel::{ObjectRef, Pos}};
+use uuid::Uuid;
+
+use super::{
+    DomainStorage,
+    versioned::{Versioned, delete_missing_ok},
+};
+use crate::multi::fork::ForkMarker;
+
+const ROOTS: &str = "roots";
+const OBJECTS: &str = "~objects";
+const PAGES: &str = "catalog";
+const CANDIDATES: &str = "collection/candidates";
+
+/// What one collection pass did.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct Collected {
+    pub reachable: usize,
+    pub deleted: usize,
+    pub pending: usize,
+}
+
+fn registry(inc: Uuid) -> Versioned {
+    Versioned::new(format!("{ROOTS}/{}", inc.simple()))
+}
+
+/// Replaces `inc`'s registered roots, unless a holder under a later tenure registered first.
+pub(crate) async fn register_roots(
+    store: &dyn ObjectStore, inc: Uuid, epoch: Epoch, roots: impl IntoIterator<Item = (u64, [u8; 32])>,
+) -> Result<()> {
+    let mut bytes = epoch.0.to_be_bytes().to_vec();
+    for (through, digest) in roots {
+        bytes.extend_from_slice(&through.to_be_bytes());
+        bytes.extend_from_slice(&digest);
+    }
+    let bytes = Bytes::from(bytes);
+    let registry = registry(inc);
+    loop {
+        let observed = registry.read(store).await?;
+        if let Some(current) = &observed.bytes
+            && decode_roots(current)?.0 > epoch.0
+        {
+            return Ok(());
+        }
+        if registry.swap(store, &observed, bytes.clone()).await? {
+            return Ok(());
+        }
+    }
+}
+
+pub(crate) async fn unregister_roots(store: &dyn ObjectStore, inc: Uuid) -> Result<()> {
+    registry(inc).remove(store).await
+}
+
+fn decode_roots(bytes: &[u8]) -> Result<(u64, Vec<(u64, [u8; 32])>)> {
+    let malformed = || Anomaly::fault("rtdb/root-registry", "A root registry is malformed");
+    let (epoch, roots) = bytes.split_first_chunk::<8>().ok_or_else(malformed)?;
+    if roots.len() % 40 != 0 {
+        return Err(malformed());
+    }
+    Ok((u64::from_be_bytes(*epoch), roots.chunks_exact(40).map(|chunk| {
+        let (through, digest) = chunk.split_at(8);
+        (u64::from_be_bytes(through.try_into().expect("8 bytes")), digest.try_into().expect("32 bytes"))
+    }).collect()))
+}
+
+fn root_ref(inc: Uuid, through: u64, digest: [u8; 32]) -> ObjectRef {
+    ObjectRef { name: root_name(crate::head::incarnation(inc), Pos(through)), digest }
+}
+
+/// A root, identified for the walked set; `ObjectRef` has no order.
+fn identity(root: &ObjectRef) -> (Vec<u8>, u64, [u8; 32]) {
+    (root.name.incarnation.0.to_vec(), root.name.seq, root.digest)
+}
+
+fn decode_ledger(bytes: Option<&Bytes>) -> Result<BTreeMap<String, i64>> {
+    let Some(bytes) = bytes else { return Ok(BTreeMap::new()) };
+    let malformed = || Anomaly::fault("rtdb/collection", "The candidate ledger is malformed");
+    std::str::from_utf8(bytes).map_err(|_| malformed())?.lines().map(|line| {
+        let (since, key) = line.split_once(' ').ok_or_else(malformed)?;
+        Ok((key.to_owned(), since.parse().map_err(|_| malformed())?))
+    }).collect()
+}
+
+fn encode_ledger(ledger: &BTreeMap<String, i64>) -> Bytes {
+    ledger.iter().map(|(key, since)| format!("{since} {key}\n")).collect::<String>().into()
+}
+
+/// One pass, between its walk and its deletions.
+pub(crate) struct Collection<'a> {
+    storage: &'a DomainStorage,
+    walked: BTreeSet<(Vec<u8>, u64, [u8; 32])>,
+    reachable: BTreeSet<ObjectKey>,
+    listed: BTreeSet<ObjectKey>,
+}
+
+impl DomainStorage {
+    /// One collection pass: an object no registered or pinned root reaches is deleted once it has stayed
+    /// unreachable for `collection_grace`.
+    pub async fn collect(&self) -> Result<Collected> {
+        self.walk().await?.finish().await
+    }
+
+    async fn roots(&self) -> Result<Vec<ObjectRef>> {
+        let store = self.store.as_ref();
+        let mut incs = BTreeSet::new();
+        for object in store.list(Some(&ObjectKey::new(ROOTS)?)).await? {
+            let mut parts = object.key.as_str().split('/');
+            if let (Some(ROOTS), Some(inc)) = (parts.next(), parts.next())
+                && let Ok(inc) = Uuid::try_parse(inc)
+            {
+                incs.insert(inc);
+            }
+        }
+        let mut roots = Vec::new();
+        for inc in incs {
+            if let Some(bytes) = registry(inc).read(store).await?.bytes {
+                roots.extend(decode_roots(&bytes)?.1.into_iter().map(|(through, digest)| root_ref(inc, through, digest)));
+            }
+        }
+        for (_, marker) in ForkMarker::all(&self.store).await? {
+            roots.push(root_ref(marker.parent, marker.pin.at, marker.pin.root));
+        }
+        Ok(roots)
+    }
+
+    /// The pages and published files each root reaches.
+    async fn reach(&self, roots: &[ObjectRef], reachable: &mut BTreeSet<ObjectKey>) -> Result<()> {
+        let cache = crate::multi::page_cache(self.options.cache_bytes);
+        for root in roots {
+            let pages = BoundedCatalog::reachable_pages(*root, &self.store, Arc::clone(&cache));
+            futures::pin_mut!(pages);
+            while let Some(name) = pages.next().await {
+                reachable.insert(page_key(&name?)?);
+            }
+            let catalog = BoundedCatalog::install(*root, &self.store, Arc::clone(&cache)).await?;
+            let tables: Vec<_> = catalog.tables().cloned().collect();
+            for table in tables {
+                for descriptor in catalog.tries(&table).await?.descriptors() {
+                    for name in descriptor.object_names() {
+                        reachable.insert(ObjectKey::new(rtdb_format::keys::published_object_key(name)?)?);
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn walk(&self) -> Result<Collection<'_>> {
+        let mut listed = BTreeSet::new();
+        for prefix in [OBJECTS, PAGES] {
+            listed.extend(self.store.list(Some(&ObjectKey::new(prefix)?)).await?.into_iter().map(|object| object.key));
+        }
+        let roots = self.roots().await?;
+        let mut reachable = BTreeSet::new();
+        self.reach(&roots, &mut reachable).await?;
+        Ok(Collection { storage: self, walked: roots.iter().map(identity).collect(), reachable, listed })
+    }
+}
+
+impl Collection<'_> {
+    pub(crate) async fn finish(mut self) -> Result<Collected> {
+        let store = self.storage.store.as_ref();
+        let now = (self.storage.options.clock)().0;
+        let grace = i64::try_from(self.storage.options.collection_grace.as_micros()).unwrap_or(i64::MAX);
+        let ledger = Versioned::new(CANDIDATES);
+        let unreachable: Vec<ObjectKey> = self.listed.difference(&self.reachable).cloned().collect();
+        let due = loop {
+            let observed = ledger.read(store).await?;
+            let mut merged = decode_ledger(observed.bytes.as_ref())?;
+            merged.retain(|key, since| {
+                let key = ObjectKey::new(key.clone()).ok();
+                match key {
+                    Some(key) if self.reachable.contains(&key) => false,
+                    Some(key) if self.listed.contains(&key) => true,
+                    _ => now.saturating_sub(*since) < grace.saturating_mul(2),
+                }
+            });
+            for key in &unreachable {
+                merged.entry(key.as_str().to_owned()).and_modify(|since| *since = (*since).min(now)).or_insert(now);
+            }
+            let due: Vec<ObjectKey> = unreachable.iter()
+                .filter(|key| merged.get(key.as_str()).is_some_and(|since| now.saturating_sub(*since) >= grace))
+                .cloned().collect();
+            if ledger.swap(store, &observed, encode_ledger(&merged)).await? {
+                break due;
+            }
+        };
+        let mut deleted = BTreeSet::new();
+        for key in due {
+            self.catch_up().await?;
+            if self.reachable.contains(&key) {
+                continue;
+            }
+            delete_missing_ok(store, &key).await?;
+            deleted.insert(key.as_str().to_owned());
+        }
+        let pending = loop {
+            let observed = ledger.read(store).await?;
+            let mut merged = decode_ledger(observed.bytes.as_ref())?;
+            merged.retain(|key, _| !deleted.contains(key));
+            let pending = merged.len();
+            if deleted.is_empty() || ledger.swap(store, &observed, encode_ledger(&merged)).await? {
+                break pending;
+            }
+        };
+        Ok(Collected { reachable: self.reachable.len(), deleted: deleted.len(), pending })
+    }
+
+    /// Walks every root registered since this pass last looked.
+    async fn catch_up(&mut self) -> Result<()> {
+        let fresh: Vec<ObjectRef> = self.storage.roots().await?.into_iter()
+            .filter(|root| !self.walked.contains(&identity(root))).collect();
+        self.storage.reach(&fresh, &mut self.reachable).await?;
+        self.walked.extend(fresh.iter().map(identity));
+        Ok(())
+    }
+}

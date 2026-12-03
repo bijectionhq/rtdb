@@ -32,6 +32,7 @@ mod rotation;
 mod replay_protection;
 mod store_floor;
 pub(crate) mod store_hold;
+mod timed_store;
 pub use flush::Parked;
 use flush::FlushCut;
 pub(crate) use flush::page_cache;
@@ -39,6 +40,7 @@ pub use pipeline::WritePipeline;
 use pipeline::{Append, AttemptError, Planned, receipt_for};
 use rotation::ArmedRotation;
 pub use rotation::RotationReceipt;
+pub use timed_store::{TimedStoreAppend, TimedStoreAuthorizer, TimedStoreCommitment, TimedStoreReceipt};
 pub use store_hold::{StoreReadTurn, StoreVersionHold, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest};
 
 /// Wakes a waiter when its residence applies a new journal position, or when the journal holds an entry the residence has not applied, such as one another writer appended.
@@ -179,6 +181,8 @@ pub struct MultiOptions {
     pub memory: Arc<MemoryBudget>,
     /// The node buffer pool prefetch reads catalog files through.
     pub buffers: Arc<rtdb_storage::cache::BufferPool>,
+    /// Signed time, which admits timed Store writes.
+    pub stamps: Arc<dyn crate::StampSource>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -594,6 +598,10 @@ impl MultiDatabase {
             }
             self.refuse_pending(tenure).await?;
             self.open_writer(tenure)?;
+            if let Err(error) = self.register_roots(tenure, None).await {
+                self.withdraw_writer();
+                return Err(error);
+            }
             if let Err(error) = self.finish_pending_erasure().await {
                 self.withdraw_writer();
                 return Err(error);
