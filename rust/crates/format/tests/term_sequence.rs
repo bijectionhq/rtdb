@@ -149,6 +149,14 @@ fn a_physical_acceptance_stage_seals_its_journal_cutoff_with_the_clock_certifica
     let journal = stage(Some(210), Some(vec![7; 32])).checked_acceptance_stage().unwrap().unwrap().journal.unwrap();
     assert_eq!(journal.before(), Timestamp(210));
     assert_eq!(journal.certificate_sha256(), [7; 32]);
+    let equal = stage(Some(200), Some(vec![9; 32]))
+        .checked_acceptance_stage()
+        .unwrap()
+        .unwrap()
+        .journal
+        .unwrap();
+    assert_eq!(equal.before(), Timestamp(200));
+    assert_eq!(equal.certificate_sha256(), [9; 32]);
     assert!(stage(None, None).checked_acceptance_stage().unwrap().unwrap().journal.is_none());
     for (cutoff, certificate) in [
         (Some(210), None), (None, Some(vec![7; 32])), (Some(199), Some(vec![7; 32])),

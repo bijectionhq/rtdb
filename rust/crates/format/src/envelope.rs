@@ -2,8 +2,7 @@ use prost::{Message, bytes::{BufMut, Bytes}, encoding::int64};
 use sha2::{Digest, Sha256};
 use rtdb_types::{Anomaly, BlockIndex, PhysicalObjectVersion, PlacedAttempt, Result, S3ObjectNamespace, SourcePosition, StorageEpoch, StorageVersion, Term, TermSequence, Timestamp};
 
-use crate::stage_binding::stage_coordinates;
-use crate::stage_journal::{InvalidStageJournal, checked_journal_fields};
+use crate::stage_binding::{InvalidStageJournal, checked_journal_fields, stage_coordinates};
 use crate::{PROTOBUF_LOG_HEADER, RTDB_EXTENSION_LOG_HEADER, XTDB_REFUSAL_PREFIX};
 
 const REQUIRED_REPLICA_PREFIX: [u8; 3] = [RTDB_EXTENSION_LOG_HEADER, 0, 0];

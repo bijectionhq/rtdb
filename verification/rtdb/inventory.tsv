@@ -97,6 +97,7 @@ rust/crates/format/src/publication_identity.rs	fold	verus	keep	r-w2-replication	
 rust/crates/format/src/publication_identity.rs	local_repair	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
 rust/crates/format/src/reset_retirement_step.rs	reclaim_kernel	verus	keep	r-w2-replication	RTDB.Reclaim	design	active
 rust/crates/format/src/reset_retirement_step.rs	reset_retirement	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
+rust/crates/format/src/stage_binding.rs	acceptance_stage	verus	keep	r-w2-replication	acceptance stage field preservation	design	active
 rust/crates/format/src/stage_journal.rs	sealed_stage_audit	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
 rust/crates/format/src/trie_retirement_step.rs	reclaim_kernel	verus	keep	r-w2-replication	RTDB.Reclaim	design	active
 rust/crates/format/src/trie_retirement_step.rs	trie_retirement_intent	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
@@ -822,6 +823,12 @@ verification/tla/WriterClockLease.cfg	-	tla	retire	r-w6-tenure	RTDBTakeover.tla 
 verification/tla/WriterClockLease.tla	-	tla	retire	r-w6-tenure	RTDBTakeover.tla / RTDB.Serve.Lease	design	retired
 verification/tla/WriterClockLease_control_fence_last_stamp.cfg	-	tla	retire	r-w6-tenure	RTDBTakeover.tla / RTDB.Serve.Lease	design	retired
 verification/tla/WriterClockLease_witness.cfg	-	tla	retire	r-w6-tenure	RTDBTakeover.tla / RTDB.Serve.Lease	design	retired
+verification/verus/acceptance_stage/area.json	-	verus	keep	r-w2-replication	acceptance stage field preservation	design	active
+verification/verus/acceptance_stage/area.json	acceptance_stage	verus	keep	r-w2-replication	acceptance stage field preservation	design	active
+verification/verus/acceptance_stage/laws.rs	-	verus	keep	r-w2-replication	acceptance stage field preservation	design	active
+verification/verus/acceptance_stage/laws.rs	acceptance_stage	verus	keep	r-w2-replication	acceptance stage field preservation	design	active
+verification/verus/acceptance_stage/proof.rs	-	verus	keep	r-w2-replication	acceptance stage field preservation	design	active
+verification/verus/acceptance_stage/proof.rs	acceptance_stage	verus	keep	r-w2-replication	acceptance stage field preservation	design	active
 verification/verus/activation/area.json	-	verus	keep	r-w6-tenure	RTDB.Activation	design	active
 verification/verus/activation/area.json	activation	verus	keep	r-w6-tenure	RTDB.Activation	design	active
 verification/verus/activation/proof.rs	-	verus	keep	r-w6-tenure	RTDB.Activation	design	active

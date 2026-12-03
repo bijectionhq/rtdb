@@ -1,0 +1,120 @@
+{
+  "summary": "A committed placed outcome carries its exact admission coordinates and optional journal cutoff and certificate.",
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "stage_binding",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::stage_binding::stage_coordinates": "rust/crates/format/src/stage_binding.rs",
+    "proof::stage_binding::StageCoordinates::binds_outcome": "rust/crates/format/src/stage_binding.rs",
+    "proof::stage_binding::checked_journal_fields": "rust/crates/format/src/stage_binding.rs",
+    "proof::laws::stage_preserves_admitted_coordinates_and_certificate": "verification/verus/acceptance_stage/laws.rs"
+  },
+  "controls": {
+    "accept_partial_stage": {
+      "defect": "A cutoff or digest on its own is treated as an untimed stage.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/stage_binding.rs",
+          "find": "        (None, None) => Ok(None),\n        (Some(before), Some(certificate)) if before >= stage_cutoff => {",
+          "replace": "        (None, _) | (_, None) => Ok(None),\n        (Some(before), Some(certificate)) if before >= stage_cutoff => {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/stage_binding.rs",
+          "function": "checked_journal_fields",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "accept_earlier_journal_cutoff": {
+      "defect": "The journal cutoff may precede the stage cutoff.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/stage_binding.rs",
+          "find": "        (Some(before), Some(certificate)) if before >= stage_cutoff => {",
+          "replace": "        (Some(before), Some(certificate)) if before >= stage_cutoff || certificate.len() == 32 => {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/stage_binding.rs",
+          "function": "checked_journal_fields",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reject_equal_journal_cutoff": {
+      "defect": "A journal cutoff equal to the stage cutoff is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/stage_binding.rs",
+          "find": "        (Some(before), Some(certificate)) if before >= stage_cutoff => {",
+          "replace": "        (Some(before), Some(certificate)) if before > stage_cutoff => {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/stage_binding.rs",
+          "function": "checked_journal_fields",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "accept_wrong_digest_width": {
+      "defect": "A digest may contain fewer or more than 32 bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/stage_binding.rs",
+          "find": "            if certificate.len() != 32 {",
+          "replace": "            if certificate.len() < 31 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/stage_binding.rs",
+          "function": "checked_journal_fields",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "accept_clock_at_cutoff": {
+      "defect": "The clock sample is allowed to equal the stage cutoff.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/stage_binding.rs",
+          "find": "            && self.upper < self.cutoff",
+          "replace": "            && self.upper <= self.cutoff"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/stage_binding.rs",
+          "function": "binds_outcome",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "accept_unrelated_attempt": {
+      "defect": "A later source position can stand in for the committed attempt.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/stage_binding.rs",
+          "find": "        committed == Some(true)\n            && tx_id == Some(self.source)\n            && attempt_source == self.source",
+          "replace": "        committed == Some(true)\n            && tx_id == Some(self.source)\n            && attempt_source >= self.source"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/stage_binding.rs",
+          "function": "binds_outcome",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

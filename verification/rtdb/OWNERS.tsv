@@ -1143,6 +1143,7 @@ verification/tla/WriterClockLease_witness.cfg	r-w6-tenure
 verification/traces/**	r-w0-infra
 verification/traces/temporal.tsv	r-w4-temporal
 verification/verus/access/**	eg-w8-access
+verification/verus/acceptance_stage/**	r-w2-replication
 verification/verus/activation/**	r-w6-tenure
 verification/verus/apply_before_observe/**	r-w4-temporal
 verification/verus/catalog_cut/**	r-w2-fold
