@@ -850,6 +850,44 @@ async fn park_hands_the_control_plane_the_erasure_deadline_and_the_next_wake_and
 }
 
 #[tokio::test]
+async fn a_park_right_after_an_erase_hands_over_its_erasure_deadline() {
+    use crate::{Obligation, ObligationReason};
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, &log, 1).await;
+    writer.transact(&put(1, 1, "erased")).await.unwrap();
+    writer.transact(&erase(2, 1)).await.unwrap();
+    let deadline = writer.finish_key_rotation().await.unwrap().expect("the erase rotated the generation").unreadable_by.0;
+    let parked = writer.park().await.unwrap();
+    assert!(parked.obligations.contains(&Obligation { at: Timestamp(deadline + 60_000_000), reason: ObligationReason::ErasureDeadline }));
+}
+
+#[tokio::test]
+async fn a_rotation_that_crashed_before_recording_its_deadline_is_owed_from_storage_no_later_than_that_deadline() {
+    use crate::ObligationReason;
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, &log, 1).await;
+    writer.transact(&put(1, 1, "erased")).await.unwrap();
+    let tenure = writer.authority().unwrap();
+    writer.begin_key_rotation(tenure).await.unwrap();
+    drop(writer);
+    log.release(Epoch(1), None).await.unwrap();
+
+    let owed = cell.storage.obligations(DATABASE, log.clone()).await.unwrap();
+    let at = |reason| owed.iter().find(|obligation| obligation.reason == reason).map(|obligation| obligation.at.0);
+    assert!(at(ObligationReason::FinishRotation).is_some(), "the control plane wakes the database to record the deadline");
+    let floor = at(ObligationReason::ErasureDeadline).expect("the erasure deadline is owed before it is recorded");
+
+    let mut successor = cell.writer(DATABASE, &log, 2).await;
+    let deadline = successor.finish_key_rotation().await.unwrap().expect("the successor finished the rotation").unreadable_by.0;
+    let erasure = successor.park().await.unwrap().obligations.into_iter()
+        .find(|obligation| obligation.reason == ObligationReason::ErasureDeadline).expect("the recorded deadline").at.0;
+    assert_eq!(erasure, deadline + 60_000_000);
+    assert!(floor <= erasure, "the deadline owed before it was recorded is never later than the recorded one");
+}
+
+#[tokio::test]
 async fn at_the_erasure_deadline_a_generation_goes_whatever_notice_a_descendant_has_not_applied() {
     let (cell, mut parent, _child, keys, deadline, _) = erased_after_a_fork().await;
     cell.at(deadline + 61_000_000);

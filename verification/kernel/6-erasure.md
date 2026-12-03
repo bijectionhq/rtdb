@@ -142,10 +142,19 @@ A destroyed generation's units refuse `rtdb/unit-erased` to every reader within 
 The erasure deadline is the rotation's recorded retirement deadline plus the ledger grace; at it the generation is destroyed whatever still names it, and each incarnation whose registered or pinned root still names it is reported with an error-level event (`rtdb_erasure_forced_unreadable`).
 Every incarnation plans `Rewrite` jobs from the moment its root counts a generation other than its own, so descendants start draining at the rotation rather than at a margin before the deadline.
 DEC-E11 is implemented through erasure notices rather than a parent-held re-targeted `Fork` root.
-An erase writes a create-only notice of the rows it erases at `data/<domain>/erasures/<incarnation>/<position>`, sealed under the generation its rotation retires, before that rotation starts the erasure deadline; destroying the generation erases the notice too.
+An erase writes a create-only notice of the rows it erases at `data/<domain>/erasures/<incarnation>/<position>.<generation>`, sealed under the generation its rotation retires, before that rotation starts the erasure deadline; destroying the generation erases the notice too.
+The name carries the sealing generation, so a listing tells which generation each notice needs without opening it.
 Each incarnation's fold keeps its fork ancestors, parent first, with the position of the last notice of each it has applied; a child starts its parent's cursor at the fork position and inherits its parent's cursors for older ancestors, so an erase already absent from the copy is never re-applied.
 A holder's reclaim pass applies each newer notice as its own erase, keyed by the notice, followed by a `NoticeApplied` record; that erase taints the inherited copies, and the taint merge drops the rows.
-At the erasure deadline, an incarnation whose newest registered root has not applied the eraser's newest notice is reported with the generation's other namers.
+Only the notices sealed under a generation hold it: before the erasure deadline the generation goes only once every descendant's newest registered root has applied the eraser's newest notice sealed under it, so a rotation that wrote no notice is never held by a lagging or parked descendant.
+At the erasure deadline, an incarnation whose newest registered root has not applied that notice is reported with the generation's other namers.
+RTDB cannot start a parked database, so each reclaim pass asks the control plane's `DescendantWaker` to wake every descendant that has not applied one of the eraser's notices, at most once per descendant per collection grace.
+The woken descendant applies its notices in its own reclaim pass and parks again; `DomainStorage::owes_notices` tells the control plane whether it still owes one before it re-parks it.
+A parked database runs no reclaim pass, so every route to idle hands the control plane the database's timed obligations, and the control plane arms a durable due item for each, which activates the database, before it releases the tenure.
+An orderly park returns them in `Parked`; after a crash, a takeover or a drain, `DomainStorage::obligations` folds the same from the newest root and the journal tail, without the ledger key and without creating or writing anything.
+They are the retirement deadline and the erasure deadline of a retired generation not yet destroyed, and the next wake while a descendant lags its notice, capped at the erasure deadline.
+A rotation whose retirement deadline is not yet recorded owes an immediate wake, so that a writer finishes it, and owes the deadlines it would have if the writer recorded it now, the earliest the recorded deadline can be.
+The deadline cannot ride in the record that commits the rotation, because it is sampled only after that commit is read back (DEC-E3).
 Not implemented yet: the erase is entity-wide (no valid-time bound), and notices are never deleted, only erased with their generation.
 
 ### 2.1 State

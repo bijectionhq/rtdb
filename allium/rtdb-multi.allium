@@ -117,6 +117,8 @@ contract DomainCollection {
         -- A disposed incarnation's registry is deleted once its last tombstone has lapsed; no other registry is deleted.
         -- The pass that deletes it also deletes everything under the incarnation's own prefixes that no root reaches, its catalog pages, journal and database objects and ledgers among them, re-checking before each deletion that the incarnation is disposed.
         -- An erase reaches the fork descendants that copied its rows through a create-only erasure notice, sealed under the generation its rotation retires and written before that rotation; each descendant applies every ancestor notice newer than its fold's per-ancestor cursor as an erase of its own, and one it has not applied by the deadline is reported with the generation's namers.
+        -- A notice holds only the generation that seals it: that generation goes before its erasure deadline only once every descendant has applied the eraser's newest notice sealed under it, and a rotation with no notice is never held by a descendant.
+        -- Each reclaim pass asks the control plane to wake every descendant that has not applied one of the eraser's notices, at most once per descendant per collection grace, and the control plane can ask whether a descendant still owes one before re-parking it.
         -- A unit key whose generation is destroyed is a collection candidate too, as is every unit key of a disposed incarnation.
         -- A disposed incarnation's unit keys are collection candidates under the same marks, grace and catch-up re-read as published objects, and a walked root reaches every unit key whose `(incarnation, generation)` its sealed summaries count; destroying the unit keys erases what they sealed.
         -- A tombstone is not a registration: a reader that checks its root is registered finds it gone.
@@ -244,6 +246,9 @@ contract HostedMulti {
         -- A wake becomes serving only after its writer lease and local attachment verify.
         -- Replacing an authorized wake first withdraws its startup permission and advances the application fence.
         -- The parked state carries the certified exact committed cut and has no serving cell.
+        -- Every route to idle, whether an orderly park, a crash, a takeover or a drain, leaves the control plane a durable due item that activates the database for each of its timed obligations, armed before the tenure is released.
+        -- The obligations are the retired generation's retirement and erasure deadlines, the next wake of a descendant that lags an erasure notice, and an immediate wake for a rotation whose deadline is not yet recorded.
+        -- An orderly park returns them, and storage folds the same from the newest root and the journal tail without the ledger key or any write, so a holder that never parked leaves nothing owed unarmed.
         -- Wake verifies the cut and uses the same commissioned journal anchor, object namespace and generation vault namespace.
         -- A planned regional move reserves the destination and verifies its replay base while source grants remain open.
         -- The destination accepts the exact authorized move in its signed activation work queue.
