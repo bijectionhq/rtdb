@@ -21,7 +21,9 @@
 //! armed or cleared only by a fold at least as new as the one that wrote it (`Table::arm_owed`, `Table::clear_owed`).
 //! So the arms that race — a commit-time arm beside a `tend`, two commit-time arms, a park beside a reclaim pass's
 //! commit, and a late writer of an ended tenure beside its successor — need no coordination: whichever lands last, the
-//! table holds the newest fold. A write that loses its condition is not an error; a newer fold owns the item.
+//! table holds the newest fold. At one fold, an idle arm's exact times beat a serving holder's covering ones
+//! (`rtdb_directory::owed_rank`), so a cover never delays a parked database's deadline. A write that loses its
+//! condition is not an error; a newer fold, or an exact arm of the same fold, owns the item.
 //!
 //! The holder owns the items. A woken holder runs a reclaim pass (`reclaim_keys`: apply ancestors' notices, wake
 //! laggards, destroy what is due), then re-arms or clears each item ([`Agent::tend`]); the reconciler only fires them, so
@@ -200,28 +202,33 @@ impl Agent {
     }
 
     /// Brings `inc`'s owed items to `set`, with `pool` as where `Activate` goes: at the exact times when it goes idle,
-    /// or covering a crash when it keeps serving (`awake`). Each reason is armed or cleared under `set.through`, so a
-    /// write that finds an item of a newer fold leaves it, and that is success. Fails at the first write that fails;
-    /// the items written before it stand.
+    /// or covering a crash when it keeps serving (`awake`). Each reason is armed or cleared at rank `(set.through,
+    /// exact)`, `exact` for an idle arm, so a write that finds an item of a newer fold, or an exact item of the same
+    /// fold under an awake write, leaves it, and that is success. Fails at the first write that fails; the items
+    /// written before it stand.
     ///
     /// A cover re-armed at an equal `through` (the next pass with no commit between) applies and moves the item on, as
-    /// it should: the set is the same, and only the time it covers from has moved.
+    /// it should: the set is the same, and only the time it covers from has moved. An awake write at the `through` of an
+    /// exact arm cannot displace it, so a commit-time cover landing after a park's exact times leaves them standing. The
+    /// exact times are never later than the covers, so this only ever fires sooner; a park whose arm failed and that
+    /// keeps serving may see such an item fire at the holder until its next commit moves `through` on.
     pub(crate) async fn arm_owed(&self, inc: Inc, pool: &Pool, set: &ObligationSet, awake: bool) -> Result<()> {
         let domain = Domain::new(self.residences.storage().domain().as_str());
         for (reason, due_at) in plan(set, now_ms(), awake) {
             let key = DueKey::new(domain.clone(), incarnation(inc), reason.kind());
+            let exact = !awake;
             let written = match due_at {
                 Some(due_at) => {
-                    let obligation = Due::Owed { pool: pool.clone(), reason, through: set.through };
+                    let obligation = Due::Owed { pool: pool.clone(), reason, through: set.through, exact };
                     self.table.arm_owed(&key, DueItem { obligation, due_at }).await?
                 }
-                None => self.table.clear_owed(&key, set.through).await?,
+                None => self.table.clear_owed(&key, set.through, exact).await?,
             };
             match written {
                 Written::Applied(_) => tracing::debug!(target: "rtdb_multi::owed", %inc, reason = reason.kind().as_str(), ?due_at,
                     through = set.through, awake, "Wrote an owed item"),
                 Written::Conflict(_) => tracing::debug!(target: "rtdb_multi::owed", %inc, reason = reason.kind().as_str(),
-                    through = set.through, "A newer fold owns the owed item; left it"),
+                    through = set.through, awake, "A newer fold or an exact arm owns the owed item; left it"),
             }
         }
         Ok(())

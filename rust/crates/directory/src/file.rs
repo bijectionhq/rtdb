@@ -16,7 +16,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Condition, Domain, DueItem, DueKey, Key, Millis, MemberItem, NodeId, Obligation, Pool, Read, Stored, Table, Transacted, Value, Version,
+    Condition, Domain, DueItem, DueKey, Key, Millis, MemberItem, NodeId, Pool, Read, Stored, Table, Transacted, Value, Version,
     Versioned, Write, Written, check_write, outcome_unknown,
 };
 
@@ -88,9 +88,9 @@ fn holds(condition: Condition, current: Option<&Stored>, value: Option<&Value>) 
             (Some(Stored { value: Value::Route(stored), .. }), Some(Value::Route(next))) => stored.epoch <= next.epoch,
             _ => false,
         },
-        Condition::Through(through) => match current {
+        Condition::OwedRank(rank) => match current {
             None => true,
-            Some(Stored { value: Value::Due(DueItem { obligation: Obligation::Owed { through: stored, .. }, .. }), .. }) => *stored <= through,
+            Some(Stored { value: Value::Due(item), .. }) => item.obligation.owed_rank().is_some_and(|stored| stored <= rank),
             Some(_) => false,
         },
         Condition::Always => true,
@@ -289,27 +289,35 @@ fn codec(error: serde_json::Error) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Incarnation, OwedReason};
+    use crate::{Incarnation, Obligation, OwedReason};
 
-    fn owed(through: u64, due_at: Millis) -> DueItem {
-        DueItem { obligation: Obligation::Owed { pool: Pool::new("p"), reason: OwedReason::ErasureDeadline, through }, due_at }
+    fn owed(through: u64, exact: bool, due_at: Millis) -> DueItem {
+        DueItem { obligation: Obligation::Owed { pool: Pool::new("p"), reason: OwedReason::ErasureDeadline, through, exact }, due_at }
     }
 
     #[tokio::test]
     async fn an_owed_item_is_written_and_cleared_only_by_a_fold_at_least_as_new() {
         let table = FileTable::in_memory();
         let key = DueKey::new(Domain::new("d"), Incarnation::fresh(), OwedReason::ErasureDeadline.kind());
-        assert!(table.arm_owed(&key, owed(5, 100)).await.unwrap().applied().is_some());
-        // An older fold neither moves nor clears it.
-        assert!(table.arm_owed(&key, owed(4, 50)).await.unwrap().applied().is_none());
-        assert!(table.clear_owed(&key, 4).await.unwrap().applied().is_none());
-        assert_eq!(table.due(&key, Read::Consistent).await.unwrap().unwrap().value, owed(5, 100));
-        // The same fold overwrites (a later covering time), and a newer one clears.
-        assert!(table.arm_owed(&key, owed(5, 200)).await.unwrap().applied().is_some());
-        assert_eq!(table.due(&key, Read::Consistent).await.unwrap().unwrap().value, owed(5, 200));
-        assert!(table.clear_owed(&key, 6).await.unwrap().applied().is_some());
+        assert!(table.arm_owed(&key, owed(5, false, 100)).await.unwrap().applied().is_some());
+        // An older fold neither moves nor clears it, exact or not.
+        assert!(table.arm_owed(&key, owed(4, true, 50)).await.unwrap().applied().is_none());
+        assert!(table.clear_owed(&key, 4, true).await.unwrap().applied().is_none());
+        assert_eq!(table.due(&key, Read::Consistent).await.unwrap().unwrap().value, owed(5, false, 100));
+        // The same fold's cover moves a cover on.
+        assert!(table.arm_owed(&key, owed(5, false, 200)).await.unwrap().applied().is_some());
+        assert_eq!(table.due(&key, Read::Consistent).await.unwrap().unwrap().value, owed(5, false, 200));
+        // Exact beats cover at the same fold: the exact arm displaces the cover, and a later cover or a serving
+        // holder's clear at that fold leaves the exact time standing.
+        assert!(table.arm_owed(&key, owed(5, true, 150)).await.unwrap().applied().is_some());
+        assert!(table.arm_owed(&key, owed(5, false, 300)).await.unwrap().applied().is_none());
+        assert!(table.clear_owed(&key, 5, false).await.unwrap().applied().is_none());
+        assert_eq!(table.due(&key, Read::Consistent).await.unwrap().unwrap().value, owed(5, true, 150));
+        // A newer fold's cover wins over an older exact arm, and a newer fold clears.
+        assert!(table.arm_owed(&key, owed(6, false, 400)).await.unwrap().applied().is_some());
+        assert!(table.clear_owed(&key, 7, false).await.unwrap().applied().is_some());
         assert!(table.due(&key, Read::Consistent).await.unwrap().is_none());
         // Clearing what is not there applies.
-        assert!(table.clear_owed(&key, 1).await.unwrap().applied().is_some());
+        assert!(table.clear_owed(&key, 1, true).await.unwrap().applied().is_some());
     }
 }

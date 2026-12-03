@@ -514,8 +514,8 @@ impl Agent {
         // Each obligation becomes a due item before the tenure goes; without them the parked database would miss its
         // erasure deadline. An arm that fails keeps the holding serving.
         // The writes carry the parked fold's position. A commit-time arm of a commit after that fold (a `tend`'s reclaim
-        // pass commits outside the turn) has a higher one, so its set stands whichever lands last; one at the same
-        // position may leave covering times instead of exact ones, which delays an obligation by at most `COVER`.
+        // pass commits outside the turn) has a higher one, so its set stands whichever lands last. One at the same
+        // position cannot displace these: exact beats cover at an equal position, so no deadline fires late.
         if let Err(error) = self.arm_owed(inc, &self.pool, &parked.obligations, false).await {
             self.run_jobs(inc, &serving).await;
             return Err(error);

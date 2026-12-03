@@ -7,7 +7,7 @@
 //! | `route#<pool>#<inc>` | [`RouteItem`] | the node holding the newest epoch of `inc` | `epoch ≥ stored.epoch` ([`Condition::Epoch`]) |
 //! | `member#<pool>#<node>` | [`MemberItem`], with a TTL | that node | its own key |
 //! | `worker#<domain>#<node>` | [`MemberItem`] of a worker, with a TTL | that worker | its own key |
-//! | `due#<domain>#<bucket>#<inc>#<kind>` | [`DueItem`], in the due index | its armer | create; delete on clear; an `Owed` item only from a fold at least as new ([`Condition::Through`]) |
+//! | `due#<domain>#<bucket>#<inc>#<kind>` | [`DueItem`], in the due index | its armer | create; delete on clear; an `Owed` item only from a fold at least as new, exact before cover at one position ([`Condition::OwedRank`]) |
 //!
 //! `worker#` is the storage domain's worker roster, across every worker pool of the domain: holders dispatch
 //! compaction jobs over it. It is a `member#` item in another partition, and the same kind of hint. Workers
@@ -411,12 +411,16 @@ pub enum Obligation {
     ///
     /// `through` is the journal position of the head the obligations were folded at (`rtdb_db::ObligationSet`). It
     /// grows across epochs, so the item is written and cleared only by a fold at least as new as the one that wrote it
-    /// ([`Table::arm_owed`], [`Table::clear_owed`]). Items written before it existed read as 0.
+    /// ([`Table::arm_owed`], [`Table::clear_owed`]). `exact` marks an idle arm at the obligation's exact time, which
+    /// beats a serving holder's covering time at the same `through` ([`owed_rank`]), so a cover never delays an exact
+    /// deadline. Items written before these existed read as 0 and `false`.
     Owed {
         pool: Pool,
         reason: OwedReason,
         #[serde(default)]
         through: u64,
+        #[serde(default)]
+        exact: bool,
     },
 }
 
@@ -444,7 +448,21 @@ impl OwedReason {
     }
 }
 
+/// The order of `Owed` writes: `(through, exact)` lexicographically, as one number, so a newer fold always wins and an
+/// exact arm beats a cover at the same fold.
+pub fn owed_rank(through: u64, exact: bool) -> u64 {
+    through.saturating_mul(2).saturating_add(u64::from(exact))
+}
+
 impl Obligation {
+    /// The [`owed_rank`] of an `Owed` item; `None` for any other obligation.
+    pub fn owed_rank(&self) -> Option<u64> {
+        match self {
+            Self::Owed { through, exact, .. } => Some(owed_rank(*through, *exact)),
+            _ => None,
+        }
+    }
+
     pub fn kind(&self) -> DueKind {
         match self {
             Self::Lifecycle { .. } => DueKind::Lifecycle,
@@ -522,9 +540,9 @@ pub enum Condition {
     Version(Version),
     /// Routes only: the key holds nothing, or a route whose epoch is at most the new value's.
     Epoch,
-    /// `Owed` due items only: the key holds nothing, or an `Owed` item whose `through` is at most this one. A put must
-    /// carry the same `through`. Equal positions overwrite.
-    Through(u64),
+    /// `Owed` due items only: the key holds nothing, or an `Owed` item whose [`owed_rank`] is at most this one. A put
+    /// must carry the same rank. Equal ranks overwrite.
+    OwedRank(u64),
     /// No condition. Members' own key and idempotent clears only.
     Always,
 }
@@ -676,20 +694,20 @@ pub trait Table: Send + Sync {
         self.delete_if(&Key::due(key.clone()), Condition::Always).await
     }
 
-    /// Arms an `Owed` item folded at its `through`: applies when the key holds nothing or an item folded at the same
-    /// position or before. `Conflict` means a newer fold owns the item, which is not an error: the caller's set is stale.
+    /// Arms an `Owed` item at its [`owed_rank`]: applies when the key holds nothing or an item of the same rank or
+    /// lower. `Conflict` means a newer fold, or an exact arm of the same fold, owns the item, which is not an error.
     async fn arm_owed(&self, key: &DueKey, item: DueItem) -> Result<Written> {
-        let &Obligation::Owed { through, .. } = &item.obligation else {
+        let Some(rank) = item.obligation.owed_rank() else {
             return Err(Anomaly::incorrect("rtdb.directory/owed", "Only an Owed item is armed by its fold position"));
         };
         check_due(key, &item)?;
-        self.put_if(&Key::due(key.clone()), Condition::Through(through), Value::Due(item)).await
+        self.put_if(&Key::due(key.clone()), Condition::OwedRank(rank), Value::Due(item)).await
     }
 
-    /// Clears an `Owed` item for a fold at `through`: deletes it only when it was folded at the same position or
-    /// before. `Conflict` means a newer fold owns the item, which is not an error.
-    async fn clear_owed(&self, key: &DueKey, through: u64) -> Result<Written> {
-        self.delete_if(&Key::due(key.clone()), Condition::Through(through)).await
+    /// Clears an `Owed` item for a fold at `through`, `exact` for an idle clear and not for a serving holder's: deletes
+    /// it only when its [`owed_rank`] is at most this one. `Conflict` means a higher rank owns the item, not an error.
+    async fn clear_owed(&self, key: &DueKey, through: u64, exact: bool) -> Result<Written> {
+        self.delete_if(&Key::due(key.clone()), Condition::OwedRank(owed_rank(through, exact))).await
     }
 }
 
@@ -714,14 +732,14 @@ pub(crate) fn check_write(key: &Key, condition: Condition, value: Option<&Value>
         }
         if let (Key::Due(key), Value::Due(item)) = (key, value) { check_due(key, item)?; }
     }
-    if let Condition::Through(through) = condition {
+    if let Condition::OwedRank(rank) = condition {
         let owed = match value {
             None => key.class() == Class::Due,
-            Some(Value::Due(DueItem { obligation: Obligation::Owed { through: written, .. }, .. })) => *written == through,
+            Some(Value::Due(item)) => item.obligation.owed_rank() == Some(rank),
             Some(_) => false,
         };
         if !owed {
-            return Err(Anomaly::incorrect("rtdb.directory/condition", "Only an Owed item at its own fold position is written under Through"));
+            return Err(Anomaly::incorrect("rtdb.directory/condition", "Only an Owed item at its own rank is written under OwedRank"));
         }
         return Ok(());
     }
@@ -733,7 +751,7 @@ pub(crate) fn check_write(key: &Key, condition: Condition, value: Option<&Value>
         (Class::Route, false, Condition::Version(_) | Condition::Always) => true,
         (Class::Route, _, _) => false,
         (_, true, Condition::Epoch) => false,
-        (_, _, Condition::Through(_)) => false,
+        (_, _, Condition::OwedRank(_)) => false,
         (Class::Member | Class::Due, _, _) => true,
     };
     if !admitted {
