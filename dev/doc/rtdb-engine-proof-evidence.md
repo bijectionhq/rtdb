@@ -324,7 +324,7 @@ For an ordered source run, if the visited child runs match their prefixes, are i
 The count premise includes repeated ordinals.
 This composes at each branch given the ordered child runs, occurrence counts, and common IID interpretation.
 The production traversal and node adapter still need a refinement proof against those premises.
-Lean 4.35.0 audited seven theorems and rejected controls that select the wrong byte at depth, reverse sibling order, or drop the first visited row. [Sibling order proof](../../verification/lean/TrieSiblingOrder.lean) · [Checked Rust digit selector](../../rust/crates/trie/src/partition_step.rs) · [Checked subtree construction](#production-leaf-split)
+Lean 4.35.0 audited seven theorems and rejected controls that select the wrong byte at depth, reverse sibling order, or drop the first visited row. [Sibling order proof](../../verification/rtdb/RTDB/Repr/Layout/TrieSiblingOrder.lean) · [Checked Rust digit selector](../../rust/crates/trie/src/partition_step.rs) · [Checked subtree construction](#production-leaf-split)
 
 ### Production leaf merge
 
@@ -407,7 +407,7 @@ The proof that checking each adjacent pair implies full order supplies the loade
 A JVM protobuf leaf starts with the order serialized by the producer and requires a valid ordered input.
 Lean 4.35.0 audited seven theorems and rejected four mutations covering stale cached rows, lost pending rows on overflow, missing bucket filtering and skipped adjacent comparison.
 The model uses Lean's proved list sort and merge.
-Connecting all production sort, merge, restore and reader paths to those model transitions remains an implementation refinement. [Leaf-run proof](../../verification/lean/LeafRuns.lean) · [Native leaf operations](../../rust/crates/trie/src/memory.rs) · [JVM leaf operations](../../core/src/main/kotlin/xtdb/trie/MemoryHashTrie.kt)
+Connecting all production sort, merge, restore and reader paths to those model transitions remains an implementation refinement. [Leaf-run proof](../../verification/rtdb/RTDB/Repr/Layout/LeafRuns.lean) · [Native leaf operations](../../rust/crates/trie/src/memory.rs) · [JVM leaf operations](../../core/src/main/kotlin/xtdb/trie/MemoryHashTrie.kt)
 
 ### Live row addresses across chunk layouts
 
@@ -480,7 +480,7 @@ Lean proves that the wire round trip reconstructs every anchored path and preser
 The model starts with a well-placed four-bucket tree whose leaf rows have already been compacted and fit the wire's signed row-index field.
 Lean 4.35.0 audited six theorems and rejected mutations that omit the root or assign one child its neighbour's path.
 The JVM regressions check a rootless legacy message, a nonempty root with sparse children and equal-IID rows, actual IID-path selection, and insertion after reopening.
-Full refinement of the persistence and Arrow-backed lookup paths remains open. [Wire proof](../../verification/lean/TrieWirePaths.lean) · [JVM codec regressions](../../core/src/test/kotlin/xtdb/trie/MemoryHashTrieTest.kt)
+Full refinement of the persistence and Arrow-backed lookup paths remains open. [Wire proof](../../verification/rtdb/RTDB/Repr/Layout/WirePaths.lean) · [JVM codec regressions](../../core/src/test/kotlin/xtdb/trie/MemoryHashTrieTest.kt)
 Stable replay of aborted outcomes remains open in the Multi target. [Lean model](../../verification/lean/PrivateReplay.lean) · [Verus study](../../verification/verus/idempotency_window/area.json) · [Node tests](../../rust/crates/node/tests/native.rs) · [Wire tests](../../rust/crates/tx/tests/submission.rs) · [Transaction contract](db.allium)
 
 ## Multi evidence
