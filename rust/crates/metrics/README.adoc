@@ -148,4 +148,4 @@ Targets that stand for one of upstream's main loggers also answer to that logger
 
 Every other target is reachable only by its `xtdb.<crate>.<module>` name; lines name the logger by that name.
 RTDB's loggers default to INFO; other crates' loggers default to WARN, in place of the dependency loggers upstream quietens individually.
-`rtdb node`, `rtdb node --multi` and `rtdb dev` log to stdout as upstream does; commands that print their own results to stdout, Multi development qualification, the standalone and follower protocols, and `rtdb-multi` log to stderr.
+`rtdb node` and `rtdb dev` log to stdout as upstream does; commands that print their own results to stdout, the standalone protocol, and `rtdb-multi` log to stderr.

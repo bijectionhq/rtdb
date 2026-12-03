@@ -202,6 +202,7 @@ variable "domain_storage" {
       primary_bucket = string
       replica_bucket = string
       kms_key_arn    = string
+      replica_kms_key_arn = string
     })
   })
   default = null

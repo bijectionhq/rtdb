@@ -66,6 +66,7 @@ run "multi_launches_a_cell_node_over_its_storage_domain" {
         primary_bucket = "rtdb-keys-eu-north-1"
         replica_bucket = "rtdb-keys-eu-west-1"
         kms_key_arn    = "arn:aws:kms:eu-north-1:123456789012:key/mrk-0123456789abcdef0123456789abcdef"
+        replica_kms_key_arn = "arn:aws:kms:eu-west-1:123456789012:key/mrk-0123456789abcdef0123456789abcdef"
       }
     }
     journal_client_security_group_id = "sg-22222222"
@@ -88,6 +89,7 @@ run "multi_launches_a_cell_node_over_its_storage_domain" {
       local.environment.RTDB_KEY_PRIMARY_BUCKET == "rtdb-keys-eu-north-1" &&
       local.environment.RTDB_KEY_REPLICA_BUCKET == "rtdb-keys-eu-west-1" &&
       local.environment.RTDB_KEY_KMS_KEY_ARN == var.domain_storage.key_service.kms_key_arn &&
+      local.environment.RTDB_KEY_REPLICA_KMS_KEY_ARN == var.domain_storage.key_service.replica_kms_key_arn &&
       length(aws_iam_role_policy.cell) == 1 &&
       !contains(keys(local.environment), "RTDB_KAFKA_BOOTSTRAP")
     )
@@ -119,6 +121,7 @@ run "multi_static_identity_serves_one_node" {
         primary_bucket = "rtdb-keys-eu-north-1"
         replica_bucket = "rtdb-keys-eu-west-1"
         kms_key_arn    = "arn:aws:kms:eu-north-1:123456789012:key/mrk-0123456789abcdef0123456789abcdef"
+        replica_kms_key_arn = "arn:aws:kms:eu-west-1:123456789012:key/mrk-0123456789abcdef0123456789abcdef"
       }
     }
     journal_client_security_group_id = "sg-22222222"
@@ -160,6 +163,7 @@ run "multi_static_identity_rejects_several_nodes" {
         primary_bucket = "rtdb-keys-eu-north-1"
         replica_bucket = "rtdb-keys-eu-west-1"
         kms_key_arn    = "arn:aws:kms:eu-north-1:123456789012:key/mrk-0123456789abcdef0123456789abcdef"
+        replica_kms_key_arn = "arn:aws:kms:eu-west-1:123456789012:key/mrk-0123456789abcdef0123456789abcdef"
       }
     }
     journal_client_security_group_id = "sg-22222222"
@@ -211,6 +215,7 @@ run "multi_can_use_an_operator_owned_configuration" {
         primary_bucket = "rtdb-keys-eu-north-1"
         replica_bucket = "rtdb-keys-eu-west-1"
         kms_key_arn    = "arn:aws:kms:eu-north-1:123456789012:key/mrk-0123456789abcdef0123456789abcdef"
+        replica_kms_key_arn = "arn:aws:kms:eu-west-1:123456789012:key/mrk-0123456789abcdef0123456789abcdef"
       }
     }
     journal_client_security_group_id = "sg-22222222"
@@ -283,6 +288,7 @@ run "multi_rejects_a_cell_with_two_identities" {
         primary_bucket = "rtdb-keys-eu-north-1"
         replica_bucket = "rtdb-keys-eu-west-1"
         kms_key_arn    = "arn:aws:kms:eu-north-1:123456789012:key/mrk-0123456789abcdef0123456789abcdef"
+        replica_kms_key_arn = "arn:aws:kms:eu-west-1:123456789012:key/mrk-0123456789abcdef0123456789abcdef"
       }
     }
     journal_client_security_group_id = "sg-22222222"

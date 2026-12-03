@@ -47,9 +47,10 @@ Set `multi_cell` to the cell the nodes join:
   `identity_url` needs an `rtdb-multi` built with the `aws` feature, which the release image does not enable.
 * `limits`, the cell limits: `q_cell_ms`, `quota_bytes`, `max_record_bytes` and `max_batch_bytes`.
 
-Set `domain_storage` to the pool's storage domain: `domain`, an optional object `prefix`, and `key_service` with `primary_bucket`, `replica_bucket` and the domain's multi-Region `kms_key_arn`.
+Set `domain_storage` to the pool's storage domain: `domain`, an optional object `prefix`, and `key_service` with `primary_bucket`, `replica_bucket`, the domain's multi-Region key in the primary bucket's region as `kms_key_arn`, and its replica in the replica bucket's region as `replica_kms_key_arn`.
+Each key bucket must be in its key's region.
 The nodes keep their objects in `bucket` under that prefix, rooted at `data/<domain>/`.
-The module projects these settings into the task environment as `RTDB_BUCKET`, `RTDB_STORAGE_PREFIX`, `RTDB_STORAGE_DOMAIN`, `RTDB_KEY_PRIMARY_BUCKET`, `RTDB_KEY_REPLICA_BUCKET` and `RTDB_KEY_KMS_KEY_ARN`, and grants the node role object and key access to the two key buckets and the KMS key.
+The module projects these settings into the task environment as `RTDB_BUCKET`, `RTDB_STORAGE_PREFIX`, `RTDB_STORAGE_DOMAIN`, `RTDB_KEY_PRIMARY_BUCKET`, `RTDB_KEY_REPLICA_BUCKET`, `RTDB_KEY_KMS_KEY_ARN` and `RTDB_KEY_REPLICA_KMS_KEY_ARN`, and grants the node role object and key access to the two key buckets and both KMS keys.
 link:../../../dev/doc/rtdb-native-runtime.adoc[The native runtime reference] describes the `domainStorage` section.
 
 Commission the Logkeeper journal before starting the node service.

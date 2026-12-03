@@ -38,6 +38,7 @@ locals {
         primaryBucket: !Env RTDB_KEY_PRIMARY_BUCKET
         replicaBucket: !Env RTDB_KEY_REPLICA_BUCKET
         kmsKeyArn: !Env RTDB_KEY_KMS_KEY_ARN
+        replicaKmsKeyArn: !Env RTDB_KEY_REPLICA_KMS_KEY_ARN
   YAML
   secrets = merge(
     { RTDB_ROOT_PASSWORD = var.root_password_secret },
@@ -93,6 +94,7 @@ locals {
     RTDB_KEY_PRIMARY_BUCKET = try(local.domain_storage.key_service.primary_bucket, null)
     RTDB_KEY_REPLICA_BUCKET = try(local.domain_storage.key_service.replica_bucket, null)
     RTDB_KEY_KMS_KEY_ARN    = try(local.domain_storage.key_service.kms_key_arn, null)
+    RTDB_KEY_REPLICA_KMS_KEY_ARN = try(local.domain_storage.key_service.replica_kms_key_arn, null)
     } : {
     RTDB_KAFKA_BOOTSTRAP = var.kafka_bootstrap
     RTDB_KAFKA_TOPIC     = var.kafka_topic
@@ -275,7 +277,7 @@ resource "aws_iam_role_policy" "cell" {
       {
         Effect   = "Allow"
         Action   = ["kms:Encrypt", "kms:Decrypt", "kms:GenerateDataKey", "kms:DescribeKey"]
-        Resource = local.domain_storage.key_service.kms_key_arn
+        Resource = [local.domain_storage.key_service.kms_key_arn, local.domain_storage.key_service.replica_kms_key_arn]
       },
     ]
   })
