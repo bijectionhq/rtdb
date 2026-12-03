@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-use rtdb_db::{DomainStorage, MultiDatabase};
+use rtdb_db::{DomainStorage, MultiDatabase, ParentRoots};
 use rtdb_directory::{Domain, MemberRecord, MemberRole, Pool, Registers, now_ms};
 use rtdb_identity::{NodeIdentity, admit_pool};
 use rtdb_server::config::NodeConfiguration;
@@ -31,6 +31,7 @@ pub async fn residences(
     configuration: &NodeConfiguration, identity: &NodeIdentity, memory: &Arc<MemoryBudget>,
     registers: &Registers, pool: &Pool, cache: Option<&Arc<DiskCache>>,
     obligation_sink: Arc<dyn rtdb_db::ObligationSink>,
+    parent_roots: Option<Arc<ParentRoots>>,
 ) -> Result<Arc<dyn Residences>> {
     let node = rtdb_directory::NodeId::new(identity.node().to_string());
     let workers = MemberWorkers::new(registers.clone(), pool.clone());
@@ -39,6 +40,10 @@ pub async fn residences(
         .await?
         .with_obligation_sink(obligation_sink)
         .with_format_gate(gate);
+    let storage = match parent_roots {
+        Some(roots) => storage.with_parent_roots(roots),
+        None => storage,
+    };
     Ok(Arc::new(DomainResidences { storage, workers }))
 }
 

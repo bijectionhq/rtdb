@@ -1767,9 +1767,8 @@ async fn a_node_reads_the_keepers_from_their_own_hints_and_skips_the_forget_obje
     assert_eq!(eligible, 3, "an expired hint takes no new segment");
 }
 
-#[tokio::test]
-async fn a_node_writes_its_heads_on_the_in_process_keepers_under_its_certificates_key() {
-    use rtdb_logkeeper::log::{Next, logkeeper::{self, KeeperPort, MemoryKeepers}};
+async fn keeper_logs() -> (Arc<super::LogkeeperLogs>, WriterKey) {
+    use rtdb_logkeeper::log::logkeeper::{self, KeeperPort, MemoryKeepers};
     let authority = rtdb_identity::FakeAuthority::new(Arc::new(rtdb_identity::SystemClock), Duration::from_secs(3600)).unwrap();
     let identity = certified(&authority).await;
     let keepers = MemoryKeepers::new(6, 3, LIMITS.quiet_ms);
@@ -1780,15 +1779,60 @@ async fn a_node_writes_its_heads_on_the_in_process_keepers_under_its_certificate
     let discovery = discovery();
     let transport = logkeeper::connect(&identity, Arc::clone(&discovery)).unwrap();
     let logs = super::LogkeeperLogs::over(&identity, transport, discovery, port, &registers, keepers.members(), LIMITS, keepers.identities()).unwrap();
+    (logs, WriterKey(me))
+}
 
+#[tokio::test]
+async fn a_node_writes_its_heads_on_the_in_process_keepers_under_its_certificates_key() {
+    let (logs, writer_key) = keeper_logs().await;
     let log = logs.of(&pool("pool")).unwrap();
     assert_eq!(log.limits(), Some(LIMITS));
     let db = db_id(Db(uuid::Uuid::from_u128(7)));
     let born = log.create(db, Bytes::from_static(b"empty")).await.unwrap();
-    let won = log.seal(db, born.version, Next::Hot { writer: WriterKey(me) }).await.unwrap();
-    assert!(matches!(won.head, Head::Hot { writer, .. } if writer == WriterKey(me)), "the agent's `me` is the genesis writer");
+    let won = log.seal(db, born.version, Next::Hot { writer: writer_key }).await.unwrap();
+    assert!(matches!(won.head, Head::Hot { writer, .. } if writer == writer_key));
     let segment = won.head.segment().unwrap();
     log.append(&segment, Lsn(1), vec![Record::plain(Bytes::from_static(b"a"))]).await.unwrap();
+}
+
+#[tokio::test]
+async fn the_pool_log_uses_the_shared_parent_root_cache_for_fork_adoption() {
+    use rtdb_logkeeper::log::{CellId, ForkFrom, RootPrev, db_ref, root_digest};
+
+    let (logs, writer) = keeper_logs().await;
+    let pool = pool("pool");
+    let log = logs.of(&pool).unwrap();
+    let roots = logs.parent_roots().unwrap();
+    let parent_db = DbId(uuid::Uuid::from_u128(7));
+    let parent = db_ref(CellId::new("cell").unwrap(), pool_id(&pool).unwrap(), parent_db);
+    let child = DbId(uuid::Uuid::from_u128(8));
+    let root = Bytes::from_static(b"parent root");
+    let parked = log.create(parent_db, root.clone()).await.unwrap();
+    let basis = RootBasis::Fork {
+        parent: parent.clone(),
+        from: ForkFrom::Root(Box::new(RootPrev {
+            root: root_digest(&root),
+            through: Lsn(0),
+            chain: EMPTY_CHAIN,
+            basis: RootBasis::Empty,
+            leaves: Vec::new(),
+        })),
+        cap: Lsn(0),
+    };
+    let adopt = || {
+        log.adopt(
+            child, Bytes::from_static(b"child root"), Lsn(0), EMPTY_CHAIN,
+            basis.clone(), Lsn(0), HeadVersion(0),
+        )
+    };
+
+    assert_eq!(adopt().await.unwrap_err(), LogError::RootUnavailable);
+    assert_eq!(log.head(child).await.unwrap_err(), LogError::NotFound);
+    roots.remember(parent, &parked.head, log.verifier());
+
+    let born = adopt().await.unwrap();
+    let woken = log.seal(child, born.version, Next::Hot { writer }).await.unwrap();
+    assert_eq!(woken.head.segment().unwrap().genesis.base, Lsn(1));
 }
 
 #[tokio::test]

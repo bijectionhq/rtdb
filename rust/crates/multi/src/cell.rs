@@ -40,6 +40,7 @@ mod tests;
 use std::{sync::Arc, time::Duration};
 
 use bytes::Bytes;
+use rtdb_db::ParentRoots;
 use rtdb_directory::{ConditionalStore, Db, Expect, OUTCOME_UNKNOWN, Pool, Put, Registers};
 use rtdb_identity::NodeIdentity;
 use rtdb_logkeeper::log::{
@@ -55,6 +56,11 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result};
 /// its domain to read (a pool move's successor reads the old pool's `End`, SPEC r4 §5.2). IAM enforces the split.
 pub trait Logs: Send + Sync {
     fn of(&self, pool: &Pool) -> Result<Arc<dyn Log>>;
+
+    /// The root cache shared with the residences that open this log's forks.
+    fn parent_roots(&self) -> Option<Arc<ParentRoots>> {
+        None
+    }
 }
 
 pub(crate) fn db_id(db: Db) -> DbId { DbId(db.0) }
@@ -77,6 +83,7 @@ pub(crate) fn pool_of(id: &PoolId) -> Pool { Pool::new(id.as_str()) }
 /// safety.
 pub struct LogkeeperLogs {
     tier: LogTier,
+    parent_roots: Arc<ParentRoots>,
     transport: Arc<dyn Transport>,
     discovery: Arc<HintDiscovery>,
     hints: Arc<dyn ConditionalStore>,
@@ -164,7 +171,14 @@ impl LogkeeperLogs {
         )
         .map_err(tier_error)?;
         tier.set_identity(logkeeper::node_signer(identity).map_err(tier_error)?);
-        Ok(Arc::new(Self { tier, transport, discovery, hints: Arc::clone(registers.store()), cell: cell_name }))
+        Ok(Arc::new(Self {
+            tier,
+            parent_roots: Arc::new(ParentRoots::cached()),
+            transport,
+            discovery,
+            hints: Arc::clone(registers.store()),
+            cell: cell_name,
+        }))
     }
 
     /// SPEC P6: installs a renewed certificate into the keepers' transport, and into the identity floors are signed
@@ -178,7 +192,13 @@ impl LogkeeperLogs {
 
 impl Logs for LogkeeperLogs {
     fn of(&self, pool: &Pool) -> Result<Arc<dyn Log>> {
-        Ok(self.tier.log(&pool_id(pool)?).map_err(tier_error)? as Arc<dyn Log>)
+        let log = self.tier.log(&pool_id(pool)?).map_err(tier_error)?;
+        log.set_root_fetch(self.parent_roots.clone());
+        Ok(log)
+    }
+
+    fn parent_roots(&self) -> Option<Arc<ParentRoots>> {
+        Some(Arc::clone(&self.parent_roots))
     }
 }
 

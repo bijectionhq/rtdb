@@ -110,6 +110,8 @@ contract DomainCollection {
     @invariant ForkBasisInTheGenesis
         -- A fork child's log genesis commits to its basis, the parent's root and position, and a log whose genesis names a basis is a fork child.
         -- The child's first writer appends `Forked` with that basis when the log is empty, and opens from the parent root until its own first publish.
+        -- Fork adoption and the first wake match the immutable parent root to the root named by the fork basis.
+        -- A node that cannot retrieve that root refuses the transition.
 
     @invariant ForkAnywhereInTheWindow
         -- A database can be forked or restored at any system time in its restorable range, through its head system time, from the later of its history floor and the time of its first batch at or above its Store history floor; reading that range takes no flush and no hold, and a restore at its start never refuses its own point.
