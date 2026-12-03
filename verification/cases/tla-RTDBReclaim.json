@@ -323,6 +323,35 @@
       "name": "tlc-rtdb-reclaim-cache-late-loader",
       "config": "verification/tla/RTDBReclaim-cache-late-loader.cfg",
       "violation": "FreshLeaseReachable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-ordered-reader-drop-delivery-hold",
+      "config": "verification/tla/RTDBReclaim-ordered-reader-drop-delivery-hold.cfg",
+      "violation": "ProtectedDelivery"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-ordered-reader-ignore-cutoff",
+      "config": "verification/tla/RTDBReclaim-ordered-reader-ignore-cutoff.cfg",
+      "violation": "TimelyDelivery"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-ordered-reader-route-only",
+      "config": "verification/tla/RTDBReclaim-ordered-reader-route-only.cfg",
+      "violation": "EnrollmentOwnsLease"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-ordered-reader-same-offset",
+      "config": "verification/tla/RTDBReclaim-ordered-reader-same-offset.cfg",
+      "violation": "OriginalEvidence"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-ordered-reader-vacant-witness",
+      "config": "verification/tla/RTDBReclaim-ordered-reader-vacant-witness.cfg",
+      "violation": "VacantReleaseUnsupported"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-ordered-reader",
+      "config": "verification/tla/RTDBReclaim-ordered-reader.cfg"
     }
   ]
 }

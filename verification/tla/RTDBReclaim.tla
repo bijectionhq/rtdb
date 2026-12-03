@@ -35,6 +35,10 @@ repair == state.repairInventory
 prefix == state.prefix
 clock == state.receiptClock
 transport == state.transport
+ordered == state.orderedDelivery
+OrderedProfile == Profile = "ordered-reader"
+OriginalReceipt == [history |-> "origin", position |-> 1, frontier |-> 7]
+SubstitutedReceipt == [history |-> "other", position |-> 1, frontier |-> 7]
 TransportProfile == Profile = "erasure-transport" \/ ExtendedResidenceReplay
 TransportActive == transport.phase \in {"admitted", "writing"}
 PrefixProfile == Profile = "certified-prefix" \/ ExtendedResidenceReplay
@@ -61,6 +65,7 @@ ReachWithoutFork ==
     \cup (IF ledger.reader THEN Needs(0) ELSE {})
     \cup (IF prefix.readHeld THEN Needs(prefix.captureCut) ELSE {})
     \cup (IF TransportActive THEN Needs(0) ELSE {})
+    \cup (IF ordered.hold THEN Needs(1) ELSE {})
     \cup (IF SecondReaderNeedsOld /\ Mutation # "ignore-second-reader" THEN Needs(0) ELSE {})
     \cup (IF hold = "live" THEN {"old"} ELSE {})
     \cup (IF ledger.producer \/ DetachedRoot THEN {"orphan"} ELSE {})
@@ -115,6 +120,9 @@ Init ==
              erasure |-> "open",
              cacheOutcome |-> "unset",
              transport |-> [phase |-> "unset", now |-> 0, deadline |-> 0, writes |-> {}],
+             orderedDelivery |-> [origin |-> TRUE, witness |-> {}, enrolled |-> FALSE,
+                 hold |-> FALSE, lease |-> FALSE, applied |-> FALSE, evidence |-> {},
+                 released |-> FALSE, releasedAfterClosure |-> FALSE, everHeld |-> FALSE, now |-> 0],
              receiptClock |-> [chosen |-> 0, observed |-> 0, high |-> 0, regressed |-> FALSE,
                  mode |-> "unset", requested |-> 0, decision |-> "unset", retained |-> FALSE,
                  redemption |-> "unset", body |-> "unset", expired |-> FALSE],
@@ -659,11 +667,64 @@ TransportNext ==
     \/ DisposeResidence \/ EndSession
     \/ \E name \in Names : Collect(name) \/ Delete(name) \/ Settle(name)
 
+ReadOriginProof ==
+    /\ ordered.origin /\ ordered.witness = {}
+    /\ state' = [state EXCEPT !.orderedDelivery.witness = {OriginalReceipt}]
+
+CloseOrigin ==
+    /\ ordered.origin
+    /\ state' = [state EXCEPT !.orderedDelivery.origin = FALSE]
+
+ProtectOrderedDelivery(enrolled) ==
+    /\ head = 1 /\ ~ordered.everHeld /\ Needs(1) \cap ledger.granted = {}
+    /\ (enrolled \/ Mutation = "route-only-enrollment")
+    /\ state' = [state EXCEPT !.orderedDelivery.enrolled = enrolled,
+        !.orderedDelivery.hold = TRUE, !.orderedDelivery.everHeld = TRUE, !.ledger.version = @ + 1]
+
+LeaseOrderedDelivery ==
+    /\ ordered.hold /\ ordered.now < 2 /\ ~ordered.lease
+    /\ state' = [state EXCEPT !.orderedDelivery.lease = TRUE]
+
+ApplyOrderedDelivery ==
+    /\ ordered.lease /\ ordered.now < 2 /\ ~ordered.applied
+    /\ state' = [state EXCEPT !.orderedDelivery.applied = TRUE]
+
+ValidateOrderedReceipt(proof) ==
+    /\ ordered.applied /\ ordered.evidence = {}
+    /\ \/ proof \in ordered.witness
+       \/ Mutation = "ordered-same-offset" /\
+          (\E observed \in ordered.witness : observed.position = proof.position)
+    /\ state' = [state EXCEPT !.orderedDelivery.evidence = {proof}]
+
+DropOrderedHold ==
+    /\ ordered.hold /\ ~ordered.released
+    /\ (ordered.now = 2 \/ Mutation = "drop-delivery-hold")
+    /\ state' = [state EXCEPT !.orderedDelivery.hold = FALSE, !.orderedDelivery.lease = FALSE,
+                          !.ledger.version = @ + 1]
+
+ReleaseOrderedDelivery ==
+    /\ ordered.evidence # {} /\ ~ordered.released
+    /\ (ordered.now < 2 \/ Mutation = "ignore-delivery-cutoff")
+    /\ ((ordered.lease /\ ordered.hold) \/ Mutation = "drop-delivery-hold")
+    /\ state' = [state EXCEPT !.orderedDelivery.released = TRUE,
+                         !.orderedDelivery.releasedAfterClosure = ~ordered.origin]
+
+TickOrdered ==
+    /\ ordered.now < 2 /\ ~ordered.released
+    /\ state' = [state EXCEPT !.orderedDelivery.now = @ + 1]
+
+OrderedNext ==
+    \/ Publish \/ ReadOriginProof \/ CloseOrigin
+    \/ \E enrolled \in BOOLEAN : ProtectOrderedDelivery(enrolled)
+    \/ LeaseOrderedDelivery \/ ApplyOrderedDelivery \/ DropOrderedHold \/ ReleaseOrderedDelivery \/ TickOrdered
+    \/ \E proof \in {OriginalReceipt, SubstitutedReceipt} : ValidateOrderedReceipt(proof)
+
 Next == CASE Profile = "cache" -> CacheNext
           [] Profile = "dependencies" -> DependencyNext
           [] PrefixProfile -> PrefixNext
           [] Profile = "receipt-clock" -> ClockNext
           [] TransportProfile -> TransportNext
+          [] OrderedProfile -> OrderedNext
           [] OTHER -> NextAt(1)
 
 Fair ==
@@ -671,7 +732,7 @@ Fair ==
     /\ \A x \in Names : WF_Vars(Collect(x)) /\ WF_Vars(Delete(x)) /\ WF_Vars(Settle(x))
 
 Spec == Init /\ [][Next]_Vars /\
-    (Profile \notin {"cache", "dependencies", "certified-prefix", "receipt-clock", "erasure-transport"} => Fair)
+    (Profile \notin {"cache", "dependencies", "certified-prefix", "receipt-clock", "erasure-transport", "ordered-reader"} => Fair)
 
 TypeOK ==
     /\ term \in 1..2
@@ -755,6 +816,17 @@ TypeOK ==
     /\ transport.now \in 0..1
     /\ transport.deadline \in 0..1
     /\ transport.writes \subseteq 0..transport.now
+    /\ ordered.origin \in BOOLEAN
+    /\ ordered.witness \subseteq {OriginalReceipt}
+    /\ ordered.enrolled \in BOOLEAN
+    /\ ordered.hold \in BOOLEAN
+    /\ ordered.lease \in BOOLEAN
+    /\ ordered.applied \in BOOLEAN
+    /\ ordered.released \in BOOLEAN
+    /\ ordered.releasedAfterClosure \in BOOLEAN
+    /\ ordered.everHeld \in BOOLEAN
+    /\ ordered.evidence \subseteq {OriginalReceipt, SubstitutedReceipt}
+    /\ ordered.now \in 0..2
 
 NoGrantInReach == ledger.granted \cap ActualReach = {}
 LiveObjectsPresent == ActualReach \subseteq present
@@ -803,6 +875,13 @@ NeverDisposesAfterTrimAndForkCopy ==
 NeverReclaimsWhileCurrentQueryOpen == ~(Serving /\ state.currentQuery = "open" /\ "old" \notin present)
 EpochFencesGrants == grantEpoch = grantUnder
 AppendAfterInstall == installedAtAppend
+
+EnrollmentOwnsLease == ordered.lease => ordered.enrolled
+OriginalEvidence == ordered.evidence # {} =>
+    ordered.evidence = {OriginalReceipt} /\ OriginalReceipt \in ordered.witness
+ProtectedDelivery == ordered.released => ordered.hold /\ ordered.lease /\ Needs(1) \subseteq present
+TimelyDelivery == ordered.released => ordered.now < 2
+VacantReleaseUnsupported == ~ordered.releasedAfterClosure
 
 ErasureHasSuccessor == Serving /\ state.erasure \in {"armed", "revoked"} =>
     1 \in ledger.recovery /\ Needs(1) \subseteq present
