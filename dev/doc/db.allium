@@ -3066,12 +3066,28 @@ value Bytes {
 }
 
 value FoldMeta {
-    -- The frozen cut's fold metadata: the head cut, fork lineage, Store writer fences, branch table definitions, custody, scoped holds, attached databases and the format floor.
+    -- The frozen cut's fold metadata: the head cut, fork lineage, Store writer fences, branch table definitions, custody, scoped holds, attached databases, the ordered store's byte balances, the grouped constraints' counts and the format floor.
     -- CBOR-encoded with one encoding per value: an absent or empty field, and a format floor of 0, are omitted.
     -- Stored inline in the top page, or in meta pages the top page names when it outgrows the inline bound.
     -- Either way the top page's digest covers it, so the Fold digest an Announce names binds it.
     -- See: index/src/fold_meta.rs
     encoded: Bytes
+}
+
+value TallyEffect {
+    -- What a resolved transaction's row writes did to state the fold keeps beside the rows, carried with its record so that replay folds exactly what the leader decided.
+    -- The leader derives every tally from each written entity's history before and after the transaction, never from the client.
+    -- `StoreSize` adds a signed key-byte, value-byte and presence delta to one bucket of the ordered store's byte balances, a bucket being a size family (row or index) and a tablet.
+    -- A balance never falls below zero, and a bucket whose balance reaches zero leaves FoldMeta.
+    -- `CountGroup` adds signed steps over valid time to one group of a table's grouped constraint.
+    -- Steps before the head's system time merge into one step at the start of time, a group's running count never falls below zero, and a group left with no steps leaves FoldMeta.
+    -- A group holds a bounded number of steps, and a transaction that would exceed the bound is refused as busy (`rtdb/fold-meta-full`).
+    -- A grouped constraint is checked against its group's folded count, each check a point read of FoldMeta.
+    -- Redefining a table keeps a constraint's counts only while the table is neither dropped nor regenerated and the rule is unchanged; otherwise its counts leave FoldMeta and the defining transaction counts every row afresh.
+    -- `StoreKey` nominates a store key that became live in the order-preserving key index: a put into the store-keys table, addressed by the key's IID, at the transaction's system time.
+    -- `StoreSize` and `CountGroup` change FoldMeta; `StoreKey` writes a row, which the catalog stores like any other table's.
+    -- See: index/src/fold_meta/store_sizes.rs, index/src/fold_meta/group_counts.rs, index/src/store/sizes.rs, tx/src/transact/candidate/tally.rs, tx/src/transact/holder.rs
+    kind: StoreSize | CountGroup | StoreKey
 }
 
 value CatalogRoot {
