@@ -5,12 +5,12 @@
     "--crate-type=lib"
   ],
   "required_functions": {
-    "proof::closure_floor::admits_raw_basis": "rust/crates/index/src/branches/store/closure_fence/admission.rs",
-    "proof::closure_floor::authenticates_selected_floor": "rust/crates/index/src/branches/store/closure_fence/admission.rs",
+    "proof::closure_floor::admits_raw_basis": "rust/crates/index/src/store/closure_fence/admission.rs",
+    "proof::closure_floor::authenticates_selected_floor": "rust/crates/index/src/store/closure_fence/admission.rs",
     "proof::a_raw_floor_uses_the_same_original_and_one_selected_report": "verification/verus/erase_kernel/proof.rs",
     "proof::settlement_admission::admits_selection_format": "rust/crates/tx/src/transact/address_close/settlement/admission.rs",
     "proof::only_retained_records_may_replay_the_old_survivor_format": "verification/verus/erase_kernel/proof.rs",
-    "proof::closure_floor::admits_readmission_control": "rust/crates/index/src/branches/store/closure_fence/admission.rs",
+    "proof::closure_floor::admits_readmission_control": "rust/crates/index/src/store/closure_fence/admission.rs",
     "proof::readmission_control_requires_both_bounds_of_the_root_point": "verification/verus/erase_kernel/proof.rs",
     "proof::survivor_readiness::confirms_predecessor_census": "rust/crates/node/src/serving/custody_release/survivor_readiness/admission.rs",
     "proof::predecessor_census_cannot_omit_an_elected_history_or_substitute_its_enrollment": "verification/verus/erase_kernel/proof.rs",
@@ -28,9 +28,9 @@
     "proof::compact_marker_retirement_requires_a_permanent_carrier_and_an_old_write": "verification/verus/erase_kernel/proof.rs",
     "proof::marker_emission::epoch_compact_disposition": "rust/crates/tx/src/transact/address_close/marker/emission.rs",
     "proof::an_epoch_close_retires_only_a_compact_marker_owned_by_its_epoch": "verification/verus/erase_kernel/proof.rs",
-    "proof::epoch_claim_decision::prior_claim": "rust/crates/index/src/branches/store/epoch_claim/decision.rs",
+    "proof::epoch_claim_decision::prior_claim": "rust/crates/index/src/store/epoch_claim/decision.rs",
     "proof::a_prior_epoch_claim_is_discarded_only_after_its_close_is_serving_ready": "verification/verus/erase_kernel/proof.rs",
-    "proof::closure_floor::covers_closure_floor": "rust/crates/index/src/branches/store/closure_fence/admission.rs",
+    "proof::closure_floor::covers_closure_floor": "rust/crates/index/src/store/closure_fence/admission.rs",
     "proof::a_retained_raw_basis_cannot_use_a_later_settlement": "verification/verus/erase_kernel/proof.rs",
     "proof::marker_emission::marker_inventory_start": "rust/crates/tx/src/transact/address_close/marker/emission.rs",
     "proof::marker_emission::marker_key_frame": "rust/crates/tx/src/transact/address_close/marker/emission.rs",
@@ -43,12 +43,12 @@
     "proof::marker_emission::admits_native_claim_delta": "rust/crates/tx/src/transact/address_close/marker/emission.rs",
     "proof::marker_emission::presence_disposition": "rust/crates/tx/src/transact/address_close/marker/emission.rs",
     "proof::a_presence_delta_requires_the_original_or_a_receipt": "verification/verus/erase_kernel/proof.rs",
-    "proof::epoch_presence::prior_presence": "rust/crates/index/src/branches/store/epoch_presence/admission.rs",
-    "proof::epoch_presence::permits_owned_cleanup": "rust/crates/index/src/branches/store/epoch_presence/admission.rs",
-    "proof::epoch_presence::permits_unenrolled_rewrite": "rust/crates/index/src/branches/store/epoch_presence/admission.rs",
+    "proof::epoch_presence::prior_presence": "rust/crates/index/src/store/epoch_presence/admission.rs",
+    "proof::epoch_presence::permits_owned_cleanup": "rust/crates/index/src/store/epoch_presence/admission.rs",
+    "proof::epoch_presence::permits_unenrolled_rewrite": "rust/crates/index/src/store/epoch_presence/admission.rs",
     "proof::epoch_cleanup_requires_the_exact_settlement": "verification/verus/erase_kernel/proof.rs",
     "proof::a_material_backfill_cannot_discard_its_epoch_owner": "verification/verus/erase_kernel/proof.rs",
-    "proof::epoch_index_backfill::admits_historical_marker": "rust/crates/index/src/branches/store/epoch_index_backfill/admission.rs",
+    "proof::epoch_index_backfill::admits_historical_marker": "rust/crates/index/src/store/epoch_index_backfill/admission.rs",
     "proof::a_backfilled_departure_needs_both_original_events": "verification/verus/erase_kernel/proof.rs",
     "proof::presence_reuse_drops_only_a_settled_predecessor_of_the_same_address": "verification/verus/erase_kernel/proof.rs",
     "proof::presence_fold::exact_fold": "rust/crates/tx/src/transact/address_close/presence_fold/admission.rs",
@@ -109,14 +109,14 @@
     "allow_another_originals_raw_byte_cut": {
       "mutate": [
         {
-          "file": "rust/crates/index/src/branches/store/closure_fence/admission.rs",
+          "file": "rust/crates/index/src/store/closure_fence/admission.rs",
           "find": "    same_original && served <= indexed\n}",
           "replace": "    served <= indexed\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/branches/store/closure_fence/admission.rs",
+          "file": "rust/crates/index/src/store/closure_fence/admission.rs",
           "function": "admits_raw_basis",
           "category": "postcondition not satisfied"
         }
@@ -125,14 +125,14 @@
     "allow_a_raw_floor_with_a_substituted_report": {
       "mutate": [
         {
-          "file": "rust/crates/index/src/branches/store/closure_fence/admission.rs",
+          "file": "rust/crates/index/src/store/closure_fence/admission.rs",
           "find": "    0 < close && close < observed && observed < floor && selected_with_floor && report_with_floor && digest_matches\n}",
           "replace": "    0 < close && close < observed && observed < floor && selected_with_floor && report_with_floor\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/branches/store/closure_fence/admission.rs",
+          "file": "rust/crates/index/src/store/closure_fence/admission.rs",
           "function": "authenticates_selected_floor",
           "category": "postcondition not satisfied"
         }
@@ -157,14 +157,14 @@
     "allow_a_wider_readmission_range": {
       "mutate": [
         {
-          "file": "rust/crates/index/src/branches/store/closure_fence/admission.rs",
+          "file": "rust/crates/index/src/store/closure_fence/admission.rs",
           "find": "    canonical_start && canonical_end\n}",
           "replace": "    canonical_start\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/branches/store/closure_fence/admission.rs",
+          "file": "rust/crates/index/src/store/closure_fence/admission.rs",
           "function": "admits_readmission_control",
           "category": "postcondition not satisfied"
         }
@@ -173,19 +173,19 @@
     "drop_a_masked_claim_before_retirement": {
       "mutate": [
         {
-          "file": "rust/crates/index/src/branches/store/epoch_claim/decision.rs",
+          "file": "rust/crates/index/src/store/epoch_claim/decision.rs",
           "find": "    if !ready {\n        PriorClaim::Pending\n    } else if masked {\n        PriorClaim::Drop",
           "replace": "    if masked {\n        PriorClaim::Drop\n    } else if !ready {\n        PriorClaim::Pending"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/branches/store/epoch_claim/decision.rs",
+          "file": "rust/crates/index/src/store/epoch_claim/decision.rs",
           "function": "prior_claim",
           "category": "postcondition not satisfied"
         },
         {
-          "file": "rust/crates/index/src/branches/store/epoch_claim/decision.rs",
+          "file": "rust/crates/index/src/store/epoch_claim/decision.rs",
           "function": "prior_claim",
           "category": "postcondition not satisfied"
         }
@@ -343,14 +343,14 @@
     "serve_a_raw_basis_before_settlement": {
       "mutate": [
         {
-          "file": "rust/crates/index/src/branches/store/closure_fence/admission.rs",
+          "file": "rust/crates/index/src/store/closure_fence/admission.rs",
           "find": "    same_original && 0 < settled && settled <= served\n}",
           "replace": "    same_original && 0 < settled\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/branches/store/closure_fence/admission.rs",
+          "file": "rust/crates/index/src/store/closure_fence/admission.rs",
           "function": "covers_closure_floor",
           "category": "postcondition not satisfied"
         }
@@ -455,14 +455,14 @@
     "presence_cleanup_purges_before_settlement": {
       "mutate": [
         {
-          "file": "rust/crates/index/src/branches/store/epoch_presence/admission.rs",
+          "file": "rust/crates/index/src/store/epoch_presence/admission.rs",
           "find": "    purge && exact_settlement\n}",
           "replace": "    purge\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/branches/store/epoch_presence/admission.rs",
+          "file": "rust/crates/index/src/store/epoch_presence/admission.rs",
           "function": "permits_owned_cleanup",
           "category": "postcondition not satisfied"
         }
@@ -471,14 +471,14 @@
     "presence_backfill_may_drop_the_owner": {
       "mutate": [
         {
-          "file": "rust/crates/index/src/branches/store/epoch_presence/admission.rs",
+          "file": "rust/crates/index/src/store/epoch_presence/admission.rs",
           "find": "    !owned || metadata_only_backfill\n}",
           "replace": "    true\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/branches/store/epoch_presence/admission.rs",
+          "file": "rust/crates/index/src/store/epoch_presence/admission.rs",
           "function": "permits_unenrolled_rewrite",
           "category": "postcondition not satisfied"
         }
@@ -487,14 +487,14 @@
     "presence_reuse_drops_an_unsettled_predecessor": {
       "mutate": [
         {
-          "file": "rust/crates/index/src/branches/store/epoch_presence/admission.rs",
+          "file": "rust/crates/index/src/store/epoch_presence/admission.rs",
           "find": "else if previous < incoming && retired",
           "replace": "else if previous < incoming"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/branches/store/epoch_presence/admission.rs",
+          "file": "rust/crates/index/src/store/epoch_presence/admission.rs",
           "function": "prior_presence",
           "category": "postcondition not satisfied"
         }
@@ -519,14 +519,14 @@
     "backfill_admits_a_departure_without_its_prior_event": {
       "mutate": [
         {
-          "file": "rust/crates/index/src/branches/store/epoch_index_backfill/admission.rs",
+          "file": "rust/crates/index/src/store/epoch_index_backfill/admission.rs",
           "find": "    event > 0 && event < publication && (!departure || prior)\n}",
           "replace": "    event > 0 && event < publication\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index/src/branches/store/epoch_index_backfill/admission.rs",
+          "file": "rust/crates/index/src/store/epoch_index_backfill/admission.rs",
           "function": "admits_historical_marker",
           "category": "postcondition not satisfied"
         }
