@@ -426,3 +426,41 @@ fn scheduled_custody_preserves_a_batch_with_a_lost_acknowledgement() -> io::Resu
     )
     .map(|_| ())
 }
+
+#[test]
+fn scheduled_keeper_heads_report_the_real_masking_watermark() -> io::Result<()> {
+    scheduled(
+        44,
+        None,
+        |_| Outcome::Complete,
+        |effects| async move {
+            let fixture = fixture::Fixture::start(effects).await?;
+            let (owner, writer) = fixture.session(WRITER, "writers");
+            let (observer, reader) = fixture.session(READER, "readers");
+            let genesis = genesis(&owner, 101, 3, &writer, &reader)?;
+            let stream = genesis.stream_id();
+            let log = owner.create(genesis).await.map_err(io::Error::other)?;
+            let epoch = Epoch(1);
+            assert_eq!(log.claim(epoch, Tenure::Writer).await, Ok(Lsn(0)));
+            let records = [false, true, false]
+                .into_iter()
+                .map(|masking| Record {
+                    bytes: Bytes::from_static(b"record"),
+                    masking,
+                })
+                .collect();
+            assert_eq!(log.append(epoch, Lsn(1), records).await, Ok(Lsn(3)));
+            let observer = observer.log(stream);
+            let acknowledged = observer
+                .head_acknowledged()
+                .await
+                .map_err(io::Error::other)?;
+            let linearizable = observer.head_lin().await.map_err(io::Error::other)?;
+            for view in [acknowledged, linearizable] {
+                assert_eq!((view.head, view.last_masking), (Lsn(3), Lsn(2)));
+            }
+            fixture.close().await
+        },
+    )
+    .map(|_| ())
+}

@@ -580,6 +580,75 @@ async fn addressed_release_and_successor_claim_keep_their_contract_rows() {
     assert_eq!(rows[9]["session"]["node"], 2);
 }
 
+#[tokio::test]
+async fn masking_bits_and_the_observed_watermark_are_preserved() {
+    let trace = Trace::new(89);
+    let memory = MemoryJournal::default();
+    let node = writer_node(1);
+    let writer = memory.handle(node.clone());
+    let writer = trace.session(&writer, session(1, &node), Tenure::Writer);
+    let genesis = reference_genesis(4);
+    let stream = genesis.stream_id();
+    declare_application(&trace, stream);
+    assert_eq!(writer.create(genesis).await.result, Ok(stream));
+    assert_eq!(
+        writer
+            .claim(stream, Epoch(1), Tenure::Writer, None)
+            .await
+            .result,
+        Ok(Lsn(0))
+    );
+    let records = vec![
+        Record {
+            bytes: Bytes::from_static(b"x"),
+            masking: true,
+        },
+        Record {
+            bytes: Bytes::from_static(b"y"),
+            masking: false,
+        },
+    ];
+    assert_eq!(
+        writer
+            .append(stream, Epoch(1), Lsn(1), records, None)
+            .await
+            .result,
+        Ok(Lsn(2))
+    );
+    writer
+        .head(stream, Mode::Linearizable, None)
+        .await
+        .result
+        .unwrap();
+
+    let mut buffer = Vec::new();
+    trace.write(&mut buffer).unwrap();
+    let rows = str::from_utf8(&buffer)
+        .unwrap()
+        .lines()
+        .map(json_row)
+        .collect::<Vec<_>>();
+    let append = rows
+        .iter()
+        .find(|row| row["op"]["kind"] == "append")
+        .unwrap();
+    assert_eq!(
+        append["op"]["records"],
+        json!([{"bytes":[120], "masking": true}, [121]])
+    );
+    let head = rows
+        .iter()
+        .find(|row| row["result"]["kind"] == "view")
+        .unwrap();
+    assert_eq!(
+        (
+            head["result"]["head"].as_u64(),
+            head["result"]["last_masking"].as_u64()
+        ),
+        (Some(2), Some(1))
+    );
+}
+
 fn declare_application(trace: &Trace, stream: StreamId) {
     let members = [(0, "a"), (1, "b"), (2, "c")]
         .into_iter()

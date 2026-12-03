@@ -119,7 +119,7 @@ fn a_cross_journal_extend_preserves_root_identity_and_requires_the_predecessor()
         parent: StreamId(17),
         at: Lsn(41),
         image: [32; 32],
-        cap: None,
+        cap: Some(-7),
     });
     let first = kernel::Genesis {
         nonce: 31,
@@ -138,6 +138,7 @@ fn a_cross_journal_extend_preserves_root_identity_and_requires_the_predecessor()
             stream: first.stream_id().unwrap(),
             base: Lsn(1),
             epoch_floor: 1,
+            masking_base: Lsn(0),
             ensemble: first.members.clone(),
             writer_scope: first.writer_scope.clone(),
         }),
