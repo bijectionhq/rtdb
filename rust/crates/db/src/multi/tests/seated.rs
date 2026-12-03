@@ -65,7 +65,7 @@ async fn adopt_window(log: &MemoryLog, handle: &MemoryLogHandle, writer: &MultiD
     let segment = segment(handle).await;
     let at = Lsn(handle.query(&segment).await.unwrap().target.0 + 1);
     let mut entry = crate::journal::Entry {
-        epoch: Epoch(writer.head_version().unwrap().0), generation: 1, record: Record::HistoryWindow { micros }, witnessed: None,
+        epoch: Epoch(writer.head_version().unwrap().0), generation: 1, record: Record::HistoryWindow { micros }, witnessed: Vec::new(),
     };
     log.accept_on_minority(segment.id, writer.stream.encode(at, &mut entry, None).await.unwrap());
 }
@@ -548,4 +548,36 @@ async fn an_applied_before_t_write_is_backed_by_its_folded_witness_through_repla
     log.set_time(5_000);
     let (second, _) = fail_over(&cell, &log, KEY, WriterKey([2; 32])).await;
     assert_eq!(super::visible_docs(&second).await, 1);
+}
+
+#[tokio::test]
+async fn a_before_t_write_whose_writer_dies_before_its_terminal_is_absent_then_void_after_failover() {
+    let cell = Cell::new();
+    let log = MemoryLog::default();
+    let (handle, cold) = born(&log).await;
+    let mut first = wake(&cell, &handle, cold).await;
+    log.set_time(1_000);
+    // The original commits; the keepers stop answering before its terminal, whose header would fold the witness.
+    log.limit_appends(KEY, 1);
+    assert!(first.transact(&before(1, 1, 1_500)).await.is_err());
+    assert_eq!(super::visible_docs(&first).await, 0, "between the write and its witness the effect is pending, so absent");
+
+    let (second, _) = fail_over(&cell, &log, KEY, WriterKey([2; 32])).await;
+    assert_eq!(super::visible_docs(&second).await, 0, "with no folded witness the write is void");
+}
+
+#[tokio::test]
+async fn a_beacon_folds_the_newest_witness_when_no_write_follows() {
+    let cell = Cell::new();
+    let log = MemoryLog::default();
+    let (handle, cold) = born(&log).await;
+    let mut first = wake(&cell, &handle, cold).await;
+    log.set_time(1_000);
+    first.transact(&put(1, 1, "witnessed at 1000")).await.unwrap();
+    assert!(first.witness_beacon_due(std::time::Duration::ZERO));
+    log.set_time(3_000);
+    first.witness_beacon().await.unwrap();
+
+    let (second, _) = fail_over(&cell, &log, KEY, WriterKey([2; 32])).await;
+    assert_eq!(second.state().witnessed.as_ref().map(|witness| witness.lo), Some(1_000), "the beacon carried it");
 }

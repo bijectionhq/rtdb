@@ -873,7 +873,7 @@ impl MultiDatabase {
             epoch: tenure.epoch,
             generation: self.state().generation,
             record,
-            witnessed: None,
+            witnessed: Vec::new(),
         };
         let encoded = self.stream.encode(at, &mut entry, None).await?;
         let tail: [u8; 32] = Sha256::digest(&encoded.bytes).into();
@@ -932,6 +932,18 @@ impl MultiDatabase {
         result
     }
 
+    /// Whether the witness of this writer's newest append has waited `beta` with no append to fold it into.
+    pub fn witness_beacon_due(&self, beta: std::time::Duration) -> bool {
+        self.writer.is_some() && self.witnessed.beacon_due(beta)
+    }
+
+    /// Appends a `Beacon`, whose signed header folds the witness of this writer's newest append, so an "after T" action
+    /// does not wait on the next write for its interval to be in the log.
+    pub async fn witness_beacon(&mut self) -> Result<()> {
+        let tenure = self.authority()?;
+        self.append_control(tenure, Record::Beacon).await
+    }
+
     async fn append_control(&mut self, tenure: Tenure, record: Record) -> Result<()> {
         self.append_control_in_generation(tenure, self.state().generation, record)
             .await
@@ -962,7 +974,7 @@ impl MultiDatabase {
                 epoch: tenure.epoch,
                 generation,
                 record,
-                witnessed: None,
+                witnessed: Vec::new(),
             },
         })
     }

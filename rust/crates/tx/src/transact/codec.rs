@@ -208,7 +208,7 @@ impl ResolvedTransact {
                 .check_request(&request)
                 .map_err(|_| invalid_record())?;
             timing.check_receipt(&self.receipt)?;
-            if self.before.is_some()
+            if self.before != Some(timing.before)
                 || self.receipt_namespace.is_some()
                 || self.workload.is_some()
                 || self.effects.is_empty()

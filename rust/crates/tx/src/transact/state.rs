@@ -464,7 +464,8 @@ pub(super) fn check_store_binding(meta: &FoldMeta, tx: &ResolvedTransact) -> Res
         None => Sha256::digest(canonical.as_bytes()).into(),
     };
     if request.store_append().is_none() || request.key != tx.receipt.key || fingerprint != tx.fingerprint
-        || tx.before.is_some() || tx.receipt_namespace.is_some() || tx.workload.is_some() || tx.workload_digest.is_some()
+        || tx.before != tx.timed_store.map(|timing| timing.before) || tx.receipt_namespace.is_some() || tx.workload.is_some()
+        || tx.workload_digest.is_some()
         || tx.receipt.erasure.is_some() || tx.receipt.decision_clock.is_some()
     {
         return Err(invalid_record());

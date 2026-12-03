@@ -108,7 +108,7 @@ pub(crate) struct Entry {
     pub(crate) record: Record,
     /// The interval the keepers witnessed at an earlier append, folded into this entry's signed header: read on
     /// decode, and set on encode to what the seat folded.
-    pub(crate) witnessed: Option<rtdb_stream_journal::log::TimeWitness>,
+    pub(crate) witnessed: Vec<crate::FoldedWitness>,
 }
 
 impl Stream {
@@ -301,8 +301,8 @@ impl Stream {
     /// same witness replay will.
     pub(crate) async fn encode(&self, lsn: Lsn, entry: &mut Entry, settled: Option<&[Effect]>) -> Result<JournalRecord> {
         let record = pack_record(&entry.record)?;
-        entry.witnessed = self.seat.as_ref().and_then(|seat| seat.witnessed.unfolded(lsn));
-        let plaintext = encode_entry(entry.epoch.0, entry.witnessed.as_ref(), &record);
+        entry.witnessed = self.seat.as_ref().map(|seat| seat.witnessed.unfolded(lsn)).unwrap_or_default();
+        let plaintext = encode_entry(entry.epoch.0, &entry.witnessed, &record);
         let context = Context::Journal { lsn: lsn.0 };
         let bytes = self.keys.seal(entry.generation, context, &plaintext).await?.into();
         Ok(JournalRecord { bytes, masking: masking(&entry.record, settled)? })
@@ -363,7 +363,7 @@ impl Stream {
                 appended => appended.map_err(|error| log_error(error, epoch)),
             }?;
             seat.witnessed.committed(at, appended.end);
-            seat.witnessed.witnessed(appended.witnessed.clone());
+            seat.witnessed.witnessed(appended.end, appended.witnessed.clone());
             witnessed = Some(match witnessed.take() {
                 None => appended.witnessed,
                 Some(mut across) => {
@@ -408,60 +408,58 @@ fn log_error(error: rtdb_stream_journal::log::LogError, epoch: Epoch) -> Journal
     }
 }
 
-/// The plaintext of a journal entry: the writer epoch, then the packed record.
-/// The writer epoch, then a witnessed interval, if one is folded: a `1`, `lo`, `hi`, the ack count and each ack's keeper
-/// and time, or a `0` for none. The record follows.
-fn encode_entry(epoch: u64, witnessed: Option<&rtdb_stream_journal::log::TimeWitness>, record: &[u8]) -> Vec<u8> {
-    let mut bytes = Vec::with_capacity(9 + witnessed.map_or(0, |witness| 17 + 24 * witness.acks.len()) + record.len());
+/// The plaintext of a journal entry: the writer epoch, the count of folded witnesses and each one's `through`, `lo`, `hi`, ack count and each ack's
+/// keeper and time, then the record.
+fn encode_entry(epoch: u64, witnessed: &[crate::FoldedWitness], record: &[u8]) -> Vec<u8> {
+    let witnessed = &witnessed[..witnessed.len().min(usize::from(u8::MAX))];
+    let header: usize = witnessed.iter().map(|folded| 25 + 24 * folded.witness.acks.len().min(usize::from(u8::MAX))).sum();
+    let mut bytes = Vec::with_capacity(9 + header + record.len());
     bytes.extend_from_slice(&epoch.to_be_bytes());
-    match witnessed {
-        None => bytes.push(0),
-        Some(witness) => {
-            bytes.push(1);
-            bytes.extend_from_slice(&witness.lo.to_be_bytes());
-            bytes.extend_from_slice(&witness.hi.to_be_bytes());
-            bytes.push(u8::try_from(witness.acks.len()).unwrap_or(u8::MAX));
-            for (keeper, at) in witness.acks.iter().take(usize::from(u8::MAX)) {
-                bytes.extend_from_slice(&keeper.0.to_be_bytes());
-                bytes.extend_from_slice(&at.to_be_bytes());
-            }
+    bytes.push(witnessed.len() as u8);
+    for crate::FoldedWitness { through, witness } in witnessed {
+        bytes.extend_from_slice(&through.0.to_be_bytes());
+        bytes.extend_from_slice(&witness.lo.to_be_bytes());
+        bytes.extend_from_slice(&witness.hi.to_be_bytes());
+        let acks = &witness.acks[..witness.acks.len().min(usize::from(u8::MAX))];
+        bytes.push(acks.len() as u8);
+        for (keeper, at) in acks {
+            bytes.extend_from_slice(&keeper.0.to_be_bytes());
+            bytes.extend_from_slice(&at.to_be_bytes());
         }
     }
     bytes.extend_from_slice(record);
     bytes
 }
 
-fn decode_entry(bytes: &[u8]) -> Result<(u64, Option<rtdb_stream_journal::log::TimeWitness>, &[u8])> {
+fn decode_entry(bytes: &[u8]) -> Result<(u64, Vec<crate::FoldedWitness>, &[u8])> {
     use rtdb_stream_journal::log::{KeeperId, TimeWitness};
     let malformed = || Anomaly::fault("rtdb/journal-entry", "A journal entry's header is malformed");
     let (epoch, rest) = bytes.split_first_chunk::<8>()
         .ok_or_else(|| Anomaly::fault("rtdb/journal-entry", "A journal entry has no writer epoch"))?;
-    let (flag, mut rest) = rest.split_first().ok_or_else(malformed)?;
-    let witnessed = match flag {
-        0 => None,
-        1 => {
-            let i64_at = |rest: &mut &[u8]| -> Result<i64> {
-                let (value, tail) = rest.split_first_chunk::<8>().ok_or_else(malformed)?;
-                *rest = tail;
-                Ok(i64::from_be_bytes(*value))
-            };
-            let lo = i64_at(&mut rest)?;
-            let hi = i64_at(&mut rest)?;
-            let (count, tail) = rest.split_first().ok_or_else(malformed)?;
-            rest = tail;
-            let mut acks = Vec::with_capacity(usize::from(*count));
-            for _ in 0..*count {
-                let (keeper, tail) = rest.split_first_chunk::<16>().ok_or_else(malformed)?;
-                rest = tail;
-                acks.push((KeeperId(u128::from_be_bytes(*keeper)), i64_at(&mut rest)?));
-            }
-            if lo > hi {
-                return Err(malformed());
-            }
-            Some(TimeWitness { lo, hi, acks })
-        }
-        _ => return Err(malformed()),
+    let (count, mut rest) = rest.split_first().ok_or_else(malformed)?;
+    let chunk8 = |rest: &mut &[u8]| -> Result<[u8; 8]> {
+        let (value, tail) = rest.split_first_chunk::<8>().ok_or_else(malformed)?;
+        *rest = tail;
+        Ok(*value)
     };
+    let mut witnessed = Vec::with_capacity(usize::from(*count));
+    for _ in 0..*count {
+        let through = Lsn(u64::from_be_bytes(chunk8(&mut rest)?));
+        let lo = i64::from_be_bytes(chunk8(&mut rest)?);
+        let hi = i64::from_be_bytes(chunk8(&mut rest)?);
+        let (acks_count, tail) = rest.split_first().ok_or_else(malformed)?;
+        rest = tail;
+        let mut acks = Vec::with_capacity(usize::from(*acks_count));
+        for _ in 0..*acks_count {
+            let (keeper, tail) = rest.split_first_chunk::<16>().ok_or_else(malformed)?;
+            rest = tail;
+            acks.push((KeeperId(u128::from_be_bytes(*keeper)), i64::from_be_bytes(chunk8(&mut rest)?)));
+        }
+        if lo > hi {
+            return Err(malformed());
+        }
+        witnessed.push(crate::FoldedWitness { through, witness: TimeWitness { lo, hi, acks } });
+    }
     Ok((u64::from_be_bytes(*epoch), witnessed, rest))
 }
 
@@ -533,7 +531,7 @@ pub(crate) fn masking(record: &Record, settled: Option<&[Effect]>) -> Result<boo
         // A restore hides every version above its time from the cuts it reaches back over.
         Record::Restored { .. } => true,
         Record::Lease { .. } | Record::WriterRelease { .. } | Record::HoldingRelease { .. }
-        | Record::DeploymentRetirement { .. } | Record::Commissioned => false,
+        | Record::DeploymentRetirement { .. } | Record::Commissioned | Record::Beacon => false,
     })
 }
 
@@ -744,17 +742,20 @@ mod tests {
 
     #[test]
     fn an_entry_carries_its_writer_epoch_ahead_of_the_record() {
-        let encoded = encode_entry(7, None, b"record");
-        assert_eq!(decode_entry(&encoded).unwrap(), (7, None, &b"record"[..]));
+        let encoded = encode_entry(7, &[], b"record");
+        assert_eq!(decode_entry(&encoded).unwrap(), (7, Vec::new(), &b"record"[..]));
         assert!(decode_entry(&encoded[..7]).is_err());
     }
 
     #[test]
-    fn an_entry_folds_a_witnessed_interval_with_its_acks_into_its_header() {
+    fn an_entry_folds_each_witnessed_interval_with_its_position_and_acks_into_its_header() {
         use rtdb_stream_journal::log::{KeeperId, TimeWitness};
-        let witness = TimeWitness { lo: 700, hi: 1_000, acks: vec![(KeeperId(1), 1_000), (KeeperId(2), 700)] };
-        let encoded = encode_entry(7, Some(&witness), b"record");
-        assert_eq!(decode_entry(&encoded).unwrap(), (7, Some(witness), &b"record"[..]));
+        let witnessed = vec![
+            crate::FoldedWitness { through: Lsn(3), witness: TimeWitness { lo: 700, hi: 1_000, acks: vec![(KeeperId(1), 1_000), (KeeperId(2), 700)] } },
+            crate::FoldedWitness { through: Lsn(5), witness: TimeWitness { lo: 1_100, hi: 1_100, acks: vec![(KeeperId(3), 1_100)] } },
+        ];
+        let encoded = encode_entry(7, &witnessed, b"record");
+        assert_eq!(decode_entry(&encoded).unwrap(), (7, witnessed, &b"record"[..]));
         assert!(decode_entry(&encoded[..20]).is_err());
     }
 }

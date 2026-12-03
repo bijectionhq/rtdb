@@ -175,7 +175,8 @@ impl MultiDatabase {
         // The effect goes only once its authorization is durable; no other command holds either position.
         let admitted = self.admit_timed(decision_before, journal_cutoff).await?;
         let writer = self.writer.as_mut().ok_or_else(no_writer)?;
-        let frame = writer.frame(coordinates, effect.takes_terminal(None))?;
+        // The effect is a before-T write, so it reserves its terminal.
+        let frame = writer.frame(coordinates, true)?;
         let decision = writer.pipeline.decide_timed_store(frame, &effect, &reads, now, features, &claims, journal_cutoff)?;
         writer.took(coordinates, frame, &decision)?;
         let mut write = plan(decision, tenure, generation, coordinates).and_then(append)
@@ -184,14 +185,20 @@ impl MultiDatabase {
             .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))?;
         let effect_at = write.at;
         write.admit_before = Some(decision_before);
-        let (witnessed, receipts) = self.commit_one(tenure, write).await?;
-        // The effect's own witnessed `hi` is its verdict: a late effect is refused, not acknowledged.
-        if witnessed >= decision_before {
+        let (witnessed, _) = self.commit_one(tenure, write).await?;
+        // The effect's own witnessed `hi` is its verdict. Its terminal folds that witness, and the acknowledgement
+        // waits for the terminal, so the fold never contradicts it.
+        let (terminal, _) = self.decide_terminal(tenure, effect_at, witnessed)
+            .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))?;
+        let settled = matches!(terminal.entry.record, Record::Settle { .. });
+        let terminal_at = terminal.at;
+        let (_, receipts) = self.commit_one(tenure, terminal).await?;
+        if !settled {
             return Err(late());
         }
         let durable_by = SignedTime { upper: witnessed, ..crate::signed_time::fresh(self.stamps.as_ref()).await? };
         Ok(TimedStoreReceipt {
-            receipt: receipt_for(receipts, coordinates.position(effect_at)?, &effect.key)?,
+            receipt: receipt_for(receipts, coordinates.position(terminal_at)?, &effect.key)?,
             admitted,
             durable_by,
         })

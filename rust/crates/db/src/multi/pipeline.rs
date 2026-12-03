@@ -1518,7 +1518,7 @@ impl MultiDatabase {
                     epoch: tenure.epoch,
                     generation,
                     record,
-                    witnessed: None,
+                    witnessed: Vec::new(),
                 },
             },
             redecide,
@@ -1801,7 +1801,7 @@ pub(super) fn plan(decision: Decision, tenure: Tenure, generation: u64, coordina
                 epoch: tenure.epoch,
                 generation,
                 record: journal_record(record, coordinates)?,
-                witnessed: None,
+                witnessed: Vec::new(),
             },
         }),
     })

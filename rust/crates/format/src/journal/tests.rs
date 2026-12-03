@@ -74,6 +74,7 @@ fn record_kinds_round_trip_with_fixed_tags() {
         Record::GrantAnchor(GrantAnchor::Issued { ledger: "custody".into(), key: GrantKey { domain: [3; 32], generation: u64::MAX }, digest: [4; 32] }),
         Record::HistoryWindow { micros: 35 * 24 * 60 * 60 * 1_000_000 },
         Record::FlushCut { tx_lsn: u64::MAX },
+        Record::Beacon,
         Record::HistoryPin { name: "nightly".into(), time: 150, expires: 300 },
         Record::HistoryPinReleased { name: "nightly".into() },
         Record::Restored { cap: 150, position: 3, at: 9, root: [9; 32], kept: None },

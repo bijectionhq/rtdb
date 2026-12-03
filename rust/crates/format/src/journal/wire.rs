@@ -78,6 +78,8 @@ enum Kind {
     HistoryPinReleased(HistoryPinReleased),
     #[prost(message, tag = "35")]
     Restored(Restored),
+    #[prost(message, tag = "36")]
+    Beacon(Beacon),
 }
 
 #[derive(Message)]
@@ -117,6 +119,9 @@ struct ForkMaterialized {
     #[prost(uint64, tag = "1")]
     at: u64,
 }
+
+#[derive(Message)]
+struct Beacon {}
 
 #[derive(Message)]
 struct FlushCut {
@@ -428,6 +433,7 @@ impl TryFrom<&super::Record> for Record {
             FormatFloor { version } => Kind::FormatFloor(self::FormatFloor { version: *version }),
             HistoryWindow { micros } => Kind::HistoryWindow(self::HistoryWindow { micros: *micros }),
             FlushCut { tx_lsn } => Kind::FlushCut(self::FlushCut { tx_lsn: *tx_lsn }),
+            Beacon => Kind::Beacon(self::Beacon {}),
             NoticeApplied { ancestor, position, erase_by } => Kind::NoticeApplied(self::NoticeApplied {
                 ancestor: ancestor.as_bytes().to_vec(), position: *position, erase_by: *erase_by,
             }),
@@ -552,6 +558,7 @@ impl TryFrom<Record> for super::Record {
                 Kind::FormatFloor(floor) => Self::FormatFloor { version: floor.version },
                 Kind::HistoryWindow(window) => Self::HistoryWindow { micros: window.micros },
                 Kind::FlushCut(cut) => Self::FlushCut { tx_lsn: cut.tx_lsn },
+                Kind::Beacon(_) => Self::Beacon,
                 Kind::NoticeApplied(applied) => Self::NoticeApplied {
                     ancestor: uuid(&applied.ancestor)?, position: applied.position, erase_by: applied.erase_by,
                 },

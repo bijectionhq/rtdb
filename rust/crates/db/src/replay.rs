@@ -138,6 +138,9 @@ pub(crate) struct Committed {
     /// The newest keeper-witnessed interval an applied entry's header folded, from which a writer seated on this
     /// state resumes its time.
     pub(crate) witnessed: Option<rtdb_stream_journal::log::TimeWitness>,
+    /// The folded witnesses by the last position of the append each witnessed, kept while a before-T write is pending
+    /// so its terminal is judged by its own append's witness; otherwise only the newest.
+    witnesses: std::collections::BTreeMap<Lsn, rtdb_stream_journal::log::TimeWitness>,
     /// The digest of the journal bytes at `head`, when this state read them.
     tail: Option<[u8; 32]>,
 }
@@ -280,6 +283,7 @@ impl Committed {
             root_catalog,
             opened_before_announce: false,
             witnessed: None,
+            witnesses: std::collections::BTreeMap::new(),
             tail: None,
         }
     }
@@ -709,10 +713,16 @@ impl Committed {
         {
             return Err(invalid("The rotated announcement is awaiting key rotation"));
         }
-        if let Some(witness) = &entry.witnessed {
+        for crate::FoldedWitness { through, witness } in &entry.witnessed {
             // The lower bound never falls, as the writer that folded it kept it.
             let lo = self.witnessed.as_ref().map_or(witness.lo, |folded| folded.lo.max(witness.lo));
             self.witnessed = Some(rtdb_stream_journal::log::TimeWitness { lo, ..witness.clone() });
+            self.witnesses.insert(*through, witness.clone());
+        }
+        if self.transactions.recover_pending().is_none() && self.witnesses.len() > 1 {
+            let newest = self.witnesses.pop_last();
+            self.witnesses.clear();
+            self.witnesses.extend(newest);
         }
         let mut receipt = None;
         let generation = match &entry.record {
@@ -788,6 +798,8 @@ impl Committed {
                 }
                 self.generation
             }
+            // Its header's witness is all it carries, folded above.
+            Record::Beacon => self.generation,
             Record::HistoryWindow { micros } => {
                 if !self.rooted(lsn)? {
                     self.transactions.fold_control(FoldMetaEffect::SetHistoryWindow { micros: *micros })?;
@@ -818,10 +830,13 @@ impl Committed {
             }
             Record::Settle { tx_lsn } | Record::Refuse { tx_lsn } => {
                 if !self.rooted(lsn)? {
-                    let tx_lsn = self.coordinates.position(Lsn(*tx_lsn))?;
-                    // A before-T write settles only on a folded witness whose `hi` precedes T; without one, or with a later
-                    // `hi`, its effect is void however the record reads, as the writer that ordered it decided.
-                    let witnessed_in_time = |before: Timestamp| self.witnessed.as_ref().is_some_and(|witness| witness.hi < before.0);
+                    let original = Lsn(*tx_lsn);
+                    let tx_lsn = self.coordinates.position(original)?;
+                    // A before-T write settles only on its own append's folded witness, the first whose `through` reaches
+                    // it, with a `hi` before T; without one, or with a later `hi`, its effect is void however the record
+                    // reads, as the writer that ordered it decided.
+                    let witnessed_in_time = |before: Timestamp| self.witnesses.range(original..).next()
+                        .is_some_and(|(_, witness)| witness.hi < before.0);
                     let record = match &entry.record {
                         Record::Settle { .. } if self.transactions.pending_before(tx_lsn).is_none_or(witnessed_in_time) =>
                             TransactionRecord::Settle { tx_lsn },

@@ -68,6 +68,9 @@ struct State {
     now: i64,
     skew: HashMap<KeeperId, i64>,
     limits: Option<LogLimits>,
+    /// Appends each writer may still commit before the keepers stop answering it, for a test that kills a writer
+    /// between two of its appends.
+    append_budget: HashMap<WriterKey, usize>,
 }
 
 impl State {
@@ -146,6 +149,11 @@ impl MemoryLog {
     /// Sets the wall time every keeper's clock reads, before its own skew.
     pub fn set_time(&self, micros: i64) {
         self.state.lock().unwrap().now = micros;
+    }
+
+    /// Lets `writer` commit `appends` more appends; every one after is refused `Unavailable` and commits nothing.
+    pub fn limit_appends(&self, writer: WriterKey, appends: usize) {
+        self.state.lock().unwrap().append_budget.insert(writer, appends);
     }
 
     /// Offsets `keeper`'s clock from the others' by `micros`.
@@ -357,6 +365,11 @@ impl Log for MemoryLogHandle {
         ready(self.log.locked(|state| {
             let clock = |keeper: KeeperId| state.now.saturating_add(state.skew.get(&keeper).copied().unwrap_or(0));
             let witness: Vec<(KeeperId, i64)> = segment.members().iter().map(|member| (member.keeper, clock(member.keeper))).collect();
+            match state.append_budget.get_mut(&self.key) {
+                Some(0) => return Err(LogError::Unavailable),
+                Some(budget) => *budget -= 1,
+                None => {}
+            }
             let segment = state.segment_mut(segment)?;
             if segment.genesis.writer != self.key.0 {
                 return Err(LogError::NotWriter);

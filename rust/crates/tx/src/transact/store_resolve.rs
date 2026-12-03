@@ -313,11 +313,19 @@ pub(super) fn resolve_store(
     let system_time = crate::system_time::automatic_time(last_sql_time, sample.0)
         .filter(|&time| time < i64::MAX).map(Timestamp)
         .ok_or_else(|| crate::system_time::time_refusal(crate::system_time::TimeRefusal::Exhausted))?;
-    let cut = Cut { basis: Basis::new(head.basis.incarnation(), position), system_time };
+    // A timed Store effect is a before-T write: pending until its terminal, which the writer decides on the `hi` the
+    // keepers witnessed at the effect's own append, so its receipt takes the terminal's position.
+    let receipt_position = if timed_store.is_some() {
+        position.checked_add(1).ok_or_else(|| Anomaly::fault("rtdb/transaction-order", "The timed Store effect has no terminal position"))?
+    } else {
+        position
+    };
+    let cut = Cut { basis: Basis::new(head.basis.incarnation(), receipt_position), system_time };
     let record_decision = |outcome, effects| Decision::Append {
         position,
         tx: ResolvedTransact {
-            fingerprint, receipt: receipt(cut.basis, cut.system_time, outcome), effects, before: None,
+            fingerprint, receipt: receipt(cut.basis, cut.system_time, outcome), effects,
+            before: timed_store.map(|timing| timing.before),
             receipt_namespace: None, admitted_at: sample, workload: None, workload_digest: None,
             request: Some(canonical_request), timed_store,
         },

@@ -7,7 +7,7 @@ mod multi;
 mod replay;
 mod signed_time;
 
-pub use signed_time::{SignedTime, StampSource, WitnessedTime};
+pub use signed_time::{FoldedWitness, SignedTime, StampSource, WitnessedTime};
 
 pub use domain::{
     Collected, DisposalProgress, DomainId, DomainOptions, DomainStorage, HolderLedgers, JobDispatcher, Ledgers, WorkerDirectory, check_grant, grant_anchored,

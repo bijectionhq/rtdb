@@ -316,6 +316,9 @@ pub enum Record {
     FlushCut {
         tx_lsn: u64,
     },
+    /// Carries nothing of its own. A writer appends it when no other append follows its newest within β, so that
+    /// append's keeper-witnessed interval folds into a signed entry's header.
+    Beacon,
 }
 
 /// A promise to keep journal positions from `from` on.
