@@ -11,7 +11,7 @@ use arrow_buffer::{
     OffsetBuffer, ScalarBuffer,
 };
 use arrow_schema::{DataType, Field, UnionMode};
-use rtdb_types::{Anomaly, LogicalType, Result, Value};
+use rtdb_types::{Anomaly, LogicalType, Result, StatsSeed, Value};
 
 use crate::bloom::BloomFilter;
 
@@ -88,8 +88,12 @@ struct ColumnSummary {
     flavours: StructFields<Flavour>,
 }
 
-pub(crate) fn page_statistics(batch: &RecordBatch, calculate_blooms: bool, base: i32) -> Result<StructArray> {
-    let columns = event_statistics(batch, calculate_blooms, base)?;
+/// Which byte-backed columns get a value bloom — every one, or only a root `_iid` — and the seed they hash under.
+#[derive(Clone, Copy)]
+pub(crate) struct Blooms { pub all: bool, pub seed: StatsSeed }
+
+pub(crate) fn page_statistics(batch: &RecordBatch, blooms: Blooms, base: i32) -> Result<StructArray> {
+    let columns = event_statistics(batch, blooms, base)?;
     build_statistics(&columns)
 }
 
@@ -117,11 +121,11 @@ pub(crate) fn offset_page_children(columns: &StructArray, base: i32) -> Result<S
     StructArray::try_new(columns.fields().clone(), arrays, columns.nulls().cloned()).map_err(invalid)
 }
 
-pub fn columns_for_event_page(batch: &RecordBatch, calculate_blooms: bool) -> Result<Vec<Value>> {
-    event_statistics(batch, calculate_blooms, 0)?.into_iter().map(column_value).collect()
+pub fn columns_for_event_page(batch: &RecordBatch, calculate_blooms: bool, seed: StatsSeed) -> Result<Vec<Value>> {
+    event_statistics(batch, Blooms { all: calculate_blooms, seed }, 0)?.into_iter().map(column_value).collect()
 }
 
-fn event_statistics(batch: &RecordBatch, calculate_blooms: bool, base: i32) -> Result<Vec<ColumnSummary>> {
+fn event_statistics(batch: &RecordBatch, blooms: Blooms, base: i32) -> Result<Vec<ColumnSummary>> {
     let schema = batch.schema();
     let op_index = schema.index_of("op").map_err(invalid)?;
     let op = downcast::<UnionArray>(batch.column(op_index).as_ref())?;
@@ -132,7 +136,7 @@ fn event_statistics(batch: &RecordBatch, calculate_blooms: bool, base: i32) -> R
     for name in ["_iid", "_valid_from", "_valid_to", "_system_from", "_recency"] {
         match schema.index_of(name) {
             Ok(index) => {
-                let column = write_column(schema.field(index), batch.column(index).as_ref(), true, calculate_blooms, &Mask::All, &mut output, base, 0)?;
+                let column = write_column(schema.field(index), batch.column(index).as_ref(), true, blooms, &Mask::All, &mut output, base, 0)?;
                 if name == "_system_from" && has_redacted {
                     output[(column - base) as usize].flavours.insert("redacted?".into(), Flavour::Presence);
                 }
@@ -144,26 +148,27 @@ fn event_statistics(batch: &RecordBatch, calculate_blooms: bool, base: i32) -> R
     if let Some((id, field)) = fields.iter().find(|(_, field)| field.name() == "put") {
         let put = downcast::<StructArray>(op.child(id).as_ref())?;
         let DataType::Struct(fields) = field.data_type() else { return Err(invalid("Put operation must be a struct")); };
-        for (index, field) in fields.iter().enumerate() { write_column(field, put.column(index).as_ref(), true, calculate_blooms, &Mask::All, &mut output, base, 0)?; }
+        for (index, field) in fields.iter().enumerate() { write_column(field, put.column(index).as_ref(), true, blooms, &Mask::All, &mut output, base, 0)?; }
     }
     Ok(output)
 }
 
-pub fn column_metadata(field: &Field, array: &dyn Array, root: bool, calculate_blooms: bool, output: &mut Vec<Value>) -> Result<usize> {
+pub fn column_metadata(field: &Field, array: &dyn Array, root: bool, calculate_blooms: bool, seed: StatsSeed, output: &mut Vec<Value>) -> Result<usize> {
+    let blooms = Blooms { all: calculate_blooms, seed };
     let base = i32::try_from(output.len()).map_err(invalid)?;
     let mut columns = Vec::new();
-    let index = write_column(field, array, root, calculate_blooms, &Mask::All, &mut columns, base, 0)?;
+    let index = write_column(field, array, root, blooms, &Mask::All, &mut columns, base, 0)?;
     output.extend(columns.into_iter().map(column_value).collect::<Result<Vec<_>>>()?);
     Ok(index as usize)
 }
 
 #[allow(clippy::too_many_arguments)]
-fn write_column(field: &Field, array: &dyn Array, root: bool, calculate_blooms: bool, mask: &Mask,
+fn write_column(field: &Field, array: &dyn Array, root: bool, blooms: Blooms, mask: &Mask,
     output: &mut Vec<ColumnSummary>, base: i32, depth: usize) -> Result<i32> {
     if depth > 128 { return Err(invalid("Column metadata nesting exceeds 128 levels")); }
     let mut statistics = Statistics::default();
-    let with_bloom = calculate_blooms || (root && field.name() == "_iid");
-    fold(field, array, mask, with_bloom, calculate_blooms, output, &mut statistics, base, depth)?;
+    let with_bloom = blooms.all || (root && field.name() == "_iid");
+    fold(field, array, mask, with_bloom, blooms, output, &mut statistics, base, depth)?;
     let count = match present_cells(field, array, mask) {
         Some(count) => i64::try_from(count).map_err(invalid)?,
         None => {
@@ -365,7 +370,7 @@ fn run_presence_count<R: RunEndIndexType>(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn fold(field: &Field, array: &dyn Array, mask: &Mask, with_bloom: bool, calculate_blooms: bool, output: &mut Vec<ColumnSummary>, statistics: &mut Statistics, base: i32, depth: usize) -> Result<()> {
+fn fold(field: &Field, array: &dyn Array, mask: &Mask, with_bloom: bool, blooms: Blooms, output: &mut Vec<ColumnSummary>, statistics: &mut Statistics, base: i32, depth: usize) -> Result<()> {
     if depth > 128 { return Err(invalid("Column metadata nesting exceeds 128 levels")); }
     match field.data_type() {
         DataType::Union(fields, UnionMode::Dense) => {
@@ -385,7 +390,7 @@ fn fold(field: &Field, array: &dyn Array, mask: &Mask, with_bloom: bool, calcula
                         Mask::Selected { offset: 0, rows: selected.finish() }
                     }
                 };
-                fold(field, child.as_ref(), &child_mask, with_bloom, calculate_blooms, output, statistics, base, depth + 1)?;
+                fold(field, child.as_ref(), &child_mask, with_bloom, blooms, output, statistics, base, depth + 1)?;
             }
             return Ok(());
         }
@@ -401,7 +406,7 @@ fn fold(field: &Field, array: &dyn Array, mask: &Mask, with_bloom: bool, calcula
                         },
                         _ => Mask::Span(physical),
                     };
-                    fold(value, runs.values().as_ref(), &child_mask, with_bloom, calculate_blooms, output, statistics, base, depth + 1)
+                    fold(value, runs.values().as_ref(), &child_mask, with_bloom, blooms, output, statistics, base, depth + 1)
                 }};
             }
             return match ends.data_type() { DataType::Int16 => runs!(Int16Type), DataType::Int32 => runs!(Int32Type), DataType::Int64 => runs!(Int64Type), _ => Err(invalid("Invalid run-end index width")) };
@@ -411,7 +416,7 @@ fn fold(field: &Field, array: &dyn Array, mask: &Mask, with_bloom: bool, calcula
             let selection = field.is_nullable().then(|| mask.with_parent_validity(array)).flatten();
             let child_mask = selection.as_ref().unwrap_or(mask);
             let children = fields.iter().enumerate().map(|(index, field)| {
-                write_column(field, values.column(index).as_ref(), false, calculate_blooms, child_mask, output, base, depth + 1)
+                write_column(field, values.column(index).as_ref(), false, blooms, child_mask, output, base, depth + 1)
             }).collect::<Result<Vec<_>>>()?;
             statistics.flavours.insert("struct".into(), Flavour::Children(children));
             return Ok(());
@@ -421,7 +426,7 @@ fn fold(field: &Field, array: &dyn Array, mask: &Mask, with_bloom: bool, calcula
                 DataType::List(_) => downcast::<ListArray>(array)?.values(),
                 _ => downcast::<FixedSizeListArray>(array)?.values(),
             };
-            let child = write_column(element, values.as_ref(), false, calculate_blooms, &Mask::All, output, base, depth + 1)?;
+            let child = write_column(element, values.as_ref(), false, blooms, &Mask::All, output, base, depth + 1)?;
             let name = if field.metadata().get(rtdb_columnar::EXTENSION_NAME_KEY).is_some_and(|name| name == "set") { "set" } else { "list" };
             statistics.flavours.insert(name.into(), Flavour::Child(child));
             return Ok(());
@@ -443,8 +448,8 @@ fn fold(field: &Field, array: &dyn Array, mask: &Mask, with_bloom: bool, calcula
         statistics.bytes_seen = true;
         if with_bloom {
             let bloom = statistics.bloom.get_or_insert_with(BloomFilter::default);
-            if !bloom.insert_byte_cells(array, mask.rows(array.len())) {
-                for row in mask.rows(array.len()) { bloom.insert_cell(field, array, row)?; }
+            if !bloom.insert_byte_cells(array, mask.rows(array.len()), blooms.seed) {
+                for row in mask.rows(array.len()) { bloom.insert_cell(field, array, row, blooms.seed)?; }
             }
         }
         return Ok(());
@@ -560,7 +565,7 @@ mod tests {
                     (26, 0, 0, None),
                 ] {
                     let mut columns = Vec::new();
-                    column_metadata(&field, &runs.slice(start, len), true, false, &mut columns).unwrap();
+                    column_metadata(&field, &runs.slice(start, len), true, false, StatsSeed::for_tests(), &mut columns).unwrap();
                     assert_eq!(columns[0].field("count"), Some(&Value::I64(count)));
                     let numbers = columns[0].field("numbers").unwrap();
                     for name in ["min", "max"] {
@@ -607,7 +612,7 @@ mod tests {
         ));
         let field = Field::new("outer", outer.data_type().clone(), true);
         let mut columns = Vec::new();
-        column_metadata(&field, &outer, true, true, &mut columns).unwrap();
+        column_metadata(&field, &outer, true, true, StatsSeed::for_tests(), &mut columns).unwrap();
 
         let encoded = &columns[0];
         assert_eq!(encoded.field("col-name"), Some(&Value::Utf8("encoded".into())));
@@ -615,7 +620,7 @@ mod tests {
         assert_eq!(encoded.field("numbers").unwrap().field("max"), Some(&Value::Null));
         let mut bloom = BloomFilter::default();
         for value in ["first", "second"] {
-            bloom.insert_value(&Value::Utf8(value.into())).unwrap();
+            bloom.insert_value(&Value::Utf8(value.into()), StatsSeed::for_tests()).unwrap();
         }
         assert_eq!(encoded.field("bytes").unwrap().field("bloom"), Some(&Value::Binary(bloom.to_bytes().unwrap())));
     }
@@ -632,7 +637,7 @@ mod tests {
         for (nullable, max) in [(true, 7.0), (false, 999.0)] {
             let field = Field::new("root", array.data_type().clone(), nullable);
             columns.clear();
-            column_metadata(&field, &array, true, false, &mut columns).unwrap();
+            column_metadata(&field, &array, true, false, StatsSeed::for_tests(), &mut columns).unwrap();
             assert_eq!(columns[0].field("numbers").unwrap().field("max"), Some(&Value::F64(max)));
         }
     }
@@ -681,7 +686,7 @@ mod tests {
             let field = rtdb_columnar::to_field("d", &value.logical_type()).unwrap();
             let array = rtdb_columnar::copy_array(&value.logical_type(), &[value]).unwrap();
             let mut columns = Vec::new();
-            column_metadata(&field, array.as_ref(), true, false, &mut columns).unwrap();
+            column_metadata(&field, array.as_ref(), true, false, StatsSeed::for_tests(), &mut columns).unwrap();
             let Value::Struct(column) = &columns[0] else { panic!("Expected column metadata"); };
             let Value::Struct(numbers) = &column["numbers"] else { panic!("Expected numeric statistics"); };
             let Value::F64(min) = numbers["min"] else { panic!("Expected the minimum"); };
@@ -727,14 +732,14 @@ mod float_list_tests {
             Some(ScalarBuffer::from(vec![0, 0, 0, 1, 1])), vec![sets, more_sets, texts]).unwrap();
         let field = Field::new("payload", union.data_type().clone(), false);
         let mut actual = Vec::new();
-        column_metadata(&field, &union, true, true, &mut actual).unwrap();
+        column_metadata(&field, &union, true, true, StatsSeed::for_tests(), &mut actual).unwrap();
         let scalar_count = (0..union.len()).filter(|&row| {
             !matches!(rtdb_columnar::read_value(&field, &union, row).unwrap(), Value::Null | Value::Undefined)
         }).count();
         assert_eq!(scalar_count, 3);
         let mut bloom = BloomFilter::default();
-        bloom.insert_value(&Value::Utf8("word".into())).unwrap();
-        bloom.insert_value(&Value::Null).unwrap();
+        bloom.insert_value(&Value::Utf8("word".into()), StatsSeed::for_tests()).unwrap();
+        bloom.insert_value(&Value::Null, StatsSeed::for_tests()).unwrap();
         let mut expected = actual.clone();
         let Value::Struct(root) = expected.last_mut().unwrap() else { unreachable!() };
         root.insert("count".into(), Value::I64(scalar_count as i64));

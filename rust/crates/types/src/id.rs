@@ -55,13 +55,28 @@ impl FromStr for Iid {
     }
 }
 
-/// The key behind every iid of one lineage, derived from the lineage secret that every database of the fork family shares.
+/// The keys of one lineage, derived once from the lineage secret that every database of the fork family shares: the
+/// key behind its iids, the seeds of its value statistics and the key behind its object names.
+/// It is named for the iids, the use most of its holders have for it.
 #[derive(Clone)]
-pub struct IidKey(std::sync::Arc<LineageKeyMaterial>);
+pub struct IidKey(std::sync::Arc<LineageKeys>);
+
+struct LineageKeys {
+    iid: LineageKeyMaterial,
+    stats: StatsSeed,
+    object_names: ObjectNameKey,
+}
 
 struct LineageKeyMaterial {
     bytes: [u8; 32],
     hmac: ring::hmac::Key,
+}
+
+impl LineageKeyMaterial {
+    fn derive(lineage_secret: &[u8; 32], info: &'static [u8]) -> Result<Self> {
+        let bytes = lineage_subkey(lineage_secret, info)?;
+        Ok(Self { bytes, hmac: ring::hmac::Key::new(ring::hmac::HMAC_SHA256, &bytes) })
+    }
 }
 
 struct SubkeyLength;
@@ -74,9 +89,11 @@ impl IidKey {
     const INFO: &'static [u8] = b"rtdb/iid/v1";
 
     pub fn derive(lineage_secret: &[u8; 32]) -> Result<Self> {
-        let bytes = lineage_subkey(lineage_secret, Self::INFO)?;
-        let hmac = ring::hmac::Key::new(ring::hmac::HMAC_SHA256, &bytes);
-        Ok(Self(std::sync::Arc::new(LineageKeyMaterial { bytes, hmac })))
+        Ok(Self(std::sync::Arc::new(LineageKeys {
+            iid: LineageKeyMaterial::derive(lineage_secret, Self::INFO)?,
+            stats: StatsSeed::derive(lineage_secret)?,
+            object_names: ObjectNameKey::derive(lineage_secret)?,
+        })))
     }
 
     #[cfg(any(test, feature = "test-key"))]
@@ -86,10 +103,16 @@ impl IidKey {
     pub async fn of(secret: &dyn LineageSecret) -> Result<Self> { Self::derive(&secret.lineage_secret().await?) }
 
     pub fn table(&self, table: &TableRef) -> TableIids { TableIids { key: self.clone(), table: table.clone() } }
+
+    /// The seeds this lineage's value statistics are hashed under.
+    pub fn stats_seed(&self) -> StatsSeed { self.0.stats }
+
+    /// The key this lineage's content-addressed objects are named under.
+    pub fn object_names(&self) -> &ObjectNameKey { &self.0.object_names }
 }
 
 impl PartialEq for IidKey {
-    fn eq(&self, other: &Self) -> bool { self.0.bytes == other.0.bytes }
+    fn eq(&self, other: &Self) -> bool { self.0.iid.bytes == other.0.iid.bytes }
 }
 impl Eq for IidKey {}
 
@@ -107,6 +130,31 @@ fn lineage_subkey(lineage_secret: &[u8; 32], info: &'static [u8]) -> Result<[u8;
     Ok(bytes)
 }
 
+/// The seeds the hashes of a lineage's value-derived statistics are taken under: the column HLL sketches of the
+/// catalog's stats page and the value blooms of trie meta files.
+/// Keyed, a sketch's registers and a bloom's bits are no function of the values alone, so they cannot confirm a guess
+/// at a value without the lineage secret.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StatsSeed {
+    /// The seed of an HLL sketch's cell hash.
+    pub hll: u32,
+    /// The seeds of a value bloom's two hashes, xxHash32 then Murmur3.
+    pub bloom: (u32, u32),
+}
+
+impl StatsSeed {
+    const INFO: &'static [u8] = b"rtdb/stats/v1";
+
+    pub fn derive(lineage_secret: &[u8; 32]) -> Result<Self> {
+        let bytes = lineage_subkey(lineage_secret, Self::INFO)?;
+        let word = |index: usize| u32::from_be_bytes(bytes[4 * index..4 * index + 4].try_into().expect("four bytes"));
+        Ok(Self { hll: word(0), bloom: (word(1), word(2)) })
+    }
+
+    #[cfg(any(test, feature = "test-key"))]
+    pub fn for_tests() -> Self { Self::derive(&[0x5a; 32]).expect("the fixed test secret derives a seed") }
+}
+
 /// The key behind the names of a lineage's content-addressed objects: such an object is named by
 /// `HMAC-SHA256(object-name key, digest of its plaintext)`, which no one without the lineage secret can reproduce
 /// from a guess at the plaintext.
@@ -117,9 +165,7 @@ impl ObjectNameKey {
     const INFO: &'static [u8] = b"rtdb/object-name/v1";
 
     pub fn derive(lineage_secret: &[u8; 32]) -> Result<Self> {
-        let bytes = lineage_subkey(lineage_secret, Self::INFO)?;
-        let hmac = ring::hmac::Key::new(ring::hmac::HMAC_SHA256, &bytes);
-        Ok(Self(std::sync::Arc::new(LineageKeyMaterial { bytes, hmac })))
+        Ok(Self(std::sync::Arc::new(LineageKeyMaterial::derive(lineage_secret, Self::INFO)?)))
     }
 
     #[cfg(any(test, feature = "test-key"))]
@@ -194,7 +240,7 @@ impl TableIids {
 
     /// The iid of a complete typed handle, split as `EntityId::handle_parts` splits it.
     pub fn of_handle(&self, tag: u8, payload: &[u8]) -> Iid {
-        let mut context = ring::hmac::Context::with_key(&self.key.0.hmac);
+        let mut context = ring::hmac::Context::with_key(&self.key.0.iid.hmac);
         context.update(Self::DOMAIN);
         for part in [self.table.schema.as_bytes(), self.table.table.as_bytes()] {
             context.update(&(part.len() as u64).to_be_bytes());
@@ -923,7 +969,16 @@ mod iid_tests {
         assert_eq!(one.name(&digest), ObjectNameKey::derive(&[1; 32]).unwrap().name(&digest));
         assert_ne!(one.name(&digest), digest);
         assert_ne!(one.name(&digest), one.name(&[8; 32]));
-        assert_ne!(ObjectNameKey::for_tests().0.bytes, IidKey::for_tests().0.bytes, "each label derives its own key");
+        assert_ne!(ObjectNameKey::for_tests().0.bytes, IidKey::for_tests().0.iid.bytes, "each label derives its own key");
+        assert_eq!(IidKey::for_tests().object_names(), &ObjectNameKey::for_tests(), "a lineage's keys come from one secret");
+    }
+
+    #[test]
+    fn two_lineage_secrets_give_two_stats_seeds() {
+        let one = StatsSeed::derive(&[1; 32]).unwrap();
+        assert_ne!(one, StatsSeed::derive(&[2; 32]).unwrap());
+        assert_eq!(one, IidKey::derive(&[1; 32]).unwrap().stats_seed());
+        assert_ne!(one.bloom.0, one.bloom.1, "the two bloom hashes are seeded apart");
     }
 
     #[test]

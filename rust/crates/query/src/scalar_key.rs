@@ -6,7 +6,7 @@ use arrow_array::{
 };
 use arrow_schema::{DataType, Field};
 use rtdb_columnar::ArrowCell;
-use rtdb_types::{LogicalType, ScalarType, UriParts, Value};
+use rtdb_types::{LogicalType, ScalarType, StatsSeed, UriParts, Value};
 
 use crate::columnar::Column;
 
@@ -209,11 +209,12 @@ impl<'a> ScalarKey<'a> {
     }
 
     pub fn hash(self) -> u32 {
-        self.hash_with(rtdb_columnar::xxhash32)
+        self.hash_with(rtdb_columnar::xxhash32, 0)
     }
 
-    pub fn murmur3(self) -> u32 {
-        self.hash_with(rtdb_columnar::murmur3_32)
+    /// The two hashes a persisted value bloom written under `seed` holds for this key.
+    pub fn bloom_hashes(self, seed: StatsSeed) -> (i32, i32) {
+        (self.hash_with(rtdb_columnar::xxhash32, seed.bloom.0) as i32, self.hash_with(rtdb_columnar::murmur3_32, seed.bloom.1) as i32)
     }
 
     pub fn equal(self, other: Self) -> Option<bool> {
@@ -263,7 +264,7 @@ impl<'a> ScalarKey<'a> {
         })
     }
 
-    fn hash_with(self, hash: fn(&[u8], u32) -> u32) -> u32 {
+    pub(crate) fn hash_with(self, hash: fn(&[u8], u32) -> u32, seed: u32) -> u32 {
         match self {
             Self::Null => 0,
             Self::Bool(value) => {
@@ -273,12 +274,33 @@ impl<'a> ScalarKey<'a> {
                     19
                 }
             }
-            Self::Signed(value) => hash(&(value as f64).to_bits().to_be_bytes(), 0),
-            Self::Float(value) => hash(&value.to_bits().to_be_bytes(), 0),
-            Self::Text(text) | Self::Keyword(text) | Self::Uri(text) => hash(text.as_bytes(), 0),
-            Self::Bytes(bytes) | Self::FixedBytes(bytes) => hash(bytes, 0),
-            Self::Uuid(bytes) => hash(bytes, 0),
-            Self::Reference(value) => hash(&f64::from(value).to_bits().to_be_bytes(), 0),
+            Self::Signed(value) => hash(&(value as f64).to_bits().to_be_bytes(), seed),
+            Self::Float(value) => hash(&value.to_bits().to_be_bytes(), seed),
+            Self::Text(text) | Self::Keyword(text) | Self::Uri(text) => hash(text.as_bytes(), seed),
+            Self::Bytes(bytes) | Self::FixedBytes(bytes) => hash(bytes, seed),
+            Self::Uuid(bytes) => hash(bytes, seed),
+            Self::Reference(value) => hash(&f64::from(value).to_bits().to_be_bytes(), seed),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rtdb_types::{StatsSeed, Value};
+
+    use super::ScalarKey;
+
+    #[test]
+    fn join_hashes_stay_unseeded_while_bloom_hashes_follow_the_stats_seed() {
+        let seed = StatsSeed::derive(&[1; 32]).unwrap();
+        for value in [Value::I64(7), Value::Utf8("x".into()), Value::F64(-0.0), Value::Uuid([3; 16])] {
+            let key = ScalarKey::from_value(&value).unwrap();
+            assert_eq!(key.hash() as i32, rtdb_columnar::hash_value(&value, 0).unwrap(), "{value:?}");
+            assert_eq!(key.bloom_hashes(seed), (
+                rtdb_columnar::hash_value(&value, seed.bloom.0).unwrap(),
+                rtdb_columnar::hash_value_murmur3(&value, seed.bloom.1).unwrap(),
+            ), "{value:?}");
+            assert_ne!(key.bloom_hashes(seed).0, key.hash() as i32, "{value:?}");
         }
     }
 }

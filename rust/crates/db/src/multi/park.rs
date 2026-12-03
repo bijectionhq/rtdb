@@ -148,7 +148,8 @@ impl MultiDatabase {
                 _ => return Ok(false),
             },
         };
-        let upload = CutUpload::new(at.0, head.live().freeze(hi)?, Arc::clone(&head.catalog), self.sealing(), Arc::clone(&self.options.memory));
+        let upload = CutUpload::new(at.0, head.live().freeze(hi)?, Arc::clone(&head.catalog), head.snapshot.stats_seed(), self.sealing(),
+            Arc::clone(&self.options.memory));
         let uploaded = upload.upload().await?;
         let mut head = head.clone();
         for record in uploaded.publications {

@@ -4,7 +4,7 @@ use rtdb_columnar::{ArrowCell, MemoryBudget, MemoryReservation};
 use rtdb_format::{bloom::BloomFilter, transit::{TransitValue, encode_msgpack}};
 use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, NamedExpr, Relation, RelationNode, Schema};
 use rtdb_columnar::EntityIdRef;
-use rtdb_types::{Iid, LogicalType, Result, ScalarType, TableIids, Value};
+use rtdb_types::{Iid, LogicalType, Result, ScalarType, StatsSeed, TableIids, Value};
 use crate::{columnar::{Column, ColumnBatch, float_vector::nonnull}, context::Execution, invalid, scalar_key::ScalarKey, set_keys::{BloomKey, borrowed_key_value, direct_bloom_hashes}};
 
 struct IidEntries {
@@ -173,8 +173,12 @@ impl IidCandidates<ExactIids> {
     }
 }
 
+/// A build side's keys as a probe-side meta-file bloom written under `seed` holds them: only a page of that lineage can
+/// be tested against it.
+struct SeededBloom { seed: StatsSeed, filter: BloomFilter }
+
 struct ColumnFilter<Entries = ExactIids> {
-    bloom: Option<BloomFilter>,
+    bloom: Option<SeededBloom>,
     iids: Option<IidCandidates<Entries>>,
     _reservation: Arc<MemoryReservation>,
 }
@@ -271,16 +275,17 @@ impl Pushdowns {
         }
         evidence
     }
-    pub fn page_matches(&self, schema: &[Field], columns: &rtdb_format::metadata::LeafStatistics<'_>, memory: &Arc<MemoryBudget>) -> Result<bool> {
+    /// `seed` is the stats seed of the database the page belongs to.
+    pub fn page_matches(&self, schema: &[Field], columns: &rtdb_format::metadata::LeafStatistics<'_>, seed: StatsSeed, memory: &Arc<MemoryBudget>) -> Result<bool> {
         for field in schema {
             let Some((_, filter)) = self.columns.iter().find(|(id, _)| *id == field.id) else { continue; };
-            let Some(bloom) = &filter.bloom else { continue; };
+            let Some(bloom) = filter.bloom.as_ref().filter(|bloom| bloom.seed == seed) else { continue; };
             let Some(column) = columns.root_column(&field.name) else { return Ok(false); };
             // A mixed column's persisted byte Bloom does not cover its Date64 leg.
             if crate::page_metadata::may_have_date64(&field.data_type) { continue; }
             if let Some(bytes) = column.bloom() {
                 let _reservation = memory.reserve(bytes.len().checked_mul(8).and_then(|bytes| bytes.checked_add(1 << 20)).ok_or_else(size_error)?)?;
-                if !bloom.intersects(&BloomFilter::from_bytes(bytes)?) { return Ok(false); }
+                if !bloom.filter.intersects(&BloomFilter::from_bytes(bytes)?) { return Ok(false); }
             }
         }
         Ok(true)
@@ -295,7 +300,7 @@ impl Pushdowns {
         for field in schema {
             let Some((_, filter)) = self.columns.iter().find(|(id, _)| *id == field.id) else { continue; };
             let mut entries = vec![(keyword("column"), TransitValue::String(field.name.clone()))];
-            if let Some(bloom) = &filter.bloom { entries.push((keyword("bloom-filter"), TransitValue::Map(vec![(keyword("cardinality"), TransitValue::Integer(bloom.cardinality() as i64))]))); }
+            if let Some(bloom) = &filter.bloom { entries.push((keyword("bloom-filter"), TransitValue::Map(vec![(keyword("cardinality"), TransitValue::Integer(bloom.filter.cardinality() as i64))]))); }
             if let Some(count) = filter.iids.as_ref().and_then(|iids| iids.count_for(field, canonical_entity_iids)) { entries.push((keyword("iids"), TransitValue::Map(vec![(keyword("count"), TransitValue::Integer(count as i64))]))); }
             columns.push(TransitValue::Map(entries));
         }
@@ -345,9 +350,9 @@ impl Key {
     fn flush(&mut self) {
         let Some(bloom) = &mut self.filter.bloom else { return };
         match &mut self.pending {
-            Pending::Sorted(pending) => bloom.insert_positions(pending),
+            Pending::Sorted(pending) => bloom.filter.insert_positions(pending),
             Pending::Dense(words) => {
-                bloom.insert_sorted_positions(words.iter().enumerate().flat_map(|(index, word)| {
+                bloom.filter.insert_sorted_positions(words.iter().enumerate().flat_map(|(index, word)| {
                     let mut bits = *word;
                     std::iter::from_fn(move || (bits != 0).then(|| { let bit = bits.trailing_zeros(); bits &= bits - 1; index as u32 * 64 + bit }))
                 }));
@@ -370,19 +375,22 @@ impl PushdownBuilder {
                 execution.context.catalog.database(&scan.table.name.database).ok()?.iids(&scan.table.name.table).ok()
             });
             let probe = ProbeSide { schema: probe, iids: probe_iids.as_ref() };
+            // Without the probe's database to seed them, the keys go unfiltered by blooms rather than hashed under
+            // a seed no page of it was written under.
+            let blooms = blooms.then(|| probe_stats_seed(probe_relation, execution)).flatten();
             collect_keys(condition, build, &probe, bitmap_bound, blooms, rows, iid_limit, execution, &mut keys)?;
         }
         Ok(Self { keys, _reservation: reservation })
     }
     pub fn insert_arrow(&mut self, schema: &Schema, batch: &ColumnBatch, row: usize, memory: &Arc<MemoryBudget>) -> Result<()> {
         for key in &mut self.keys {
-            if key.filter.bloom.is_none() { continue; }
+            let Some(seed) = key.filter.bloom.as_ref().map(|bloom| bloom.seed) else { continue; };
             let Expr::Column { id, .. } = &key.expression else {
                 return Err(invalid("pushdown-key", "Arrow join filter requires a column key"));
             };
             let column = schema.position(*id).and_then(|position| batch.columns.get(position))
                 .ok_or_else(|| invalid("pushdown-key", "Build key column is outside its batch"))?;
-            if let Some(BloomKey { hashes: (xxhash, murmur3), scalar, retain_iid_limit }) = direct_bloom_hashes(column, row) {
+            if let Some(BloomKey { hashes: (xxhash, murmur3), scalar, retain_iid_limit }) = direct_bloom_hashes(column, row, seed) {
                 if let Some(ScalarKey::Signed(value)) = scalar && !key.recorded.record((value, xxhash, murmur3), memory)? { continue; }
                 key.add(rtdb_format::bloom::hashes(xxhash, murmur3));
                 let other_zero = match scalar {
@@ -391,8 +399,8 @@ impl PushdownBuilder {
                     _ => None,
                 };
                 if let Some(zero) = other_zero {
-                    let zero = ScalarKey::Float(zero);
-                    key.add(rtdb_format::bloom::hashes(zero.hash() as i32, zero.murmur3() as i32));
+                    let (xxhash, murmur3) = ScalarKey::Float(zero).bloom_hashes(seed);
+                    key.add(rtdb_format::bloom::hashes(xxhash, murmur3));
                 }
                 if let Some(iids) = &mut key.filter.iids {
                     let supported = match scalar {
@@ -405,7 +413,7 @@ impl PushdownBuilder {
                 continue;
             }
             let scope = rtdb_expr::EvaluationScope::new(memory)?;
-            if let Some((xxhash, murmur3)) = decimal_bloom_hashes(column, row, &scope)? {
+            if let Some((xxhash, murmur3)) = decimal_bloom_hashes(column, row, seed, &scope)? {
                 key.add(rtdb_format::bloom::hashes(xxhash, murmur3));
                 key.filter.iids = key.filter.iids.take().filter(|iids| matches!(iids, IidCandidates::LimitExceeded(_)));
                 continue;
@@ -417,7 +425,7 @@ impl PushdownBuilder {
                 }
                 None => Cow::Owned(column.expression_value(row, true, Some(&scope))?),
             };
-            key.add(BloomFilter::value_positions(&value)?);
+            key.add(BloomFilter::value_positions(&value, seed)?);
             if !matches!(value.as_ref(), Value::Null | Value::Undefined)
                 && let Some(iids) = &mut key.filter.iids && !iids.insert(&value, &scope, memory)? {
                 key.filter.iids = None;
@@ -443,14 +451,14 @@ impl PushdownBuilder {
     }
 }
 
-// `direct_bloom_hashes` and `decimal_bloom_hashes` hash keys as the persisted value blooms do, through `ScalarKey`'s
-// fixed seed 0 rather than the stats seed, so the stats seed cannot be keyed without keying them too.
-const _: () = {
-    let seed = rtdb_format::stats_seed::StatsSeed::current().bloom;
-    assert!(seed.0 == 0 && seed.1 == 0);
-};
+/// The stats seed of the database whose scan the probe side passes on, or else of the session's default database.
+fn probe_stats_seed(relation: &Relation, execution: &Execution) -> Option<StatsSeed> {
+    let catalog = &execution.context.catalog;
+    let database = probe_scan(relation).map_or(catalog.default_database.as_str(), |scan| scan.table.name.database.as_str());
+    catalog.database(database).ok()?.stats_seed().ok()
+}
 
-fn decimal_bloom_hashes(column: &Column, row: usize, scope: &rtdb_expr::EvaluationScope) -> Result<Option<(i32, i32)>> {
+fn decimal_bloom_hashes(column: &Column, row: usize, seed: StatsSeed, scope: &rtdb_expr::EvaluationScope) -> Result<Option<(i32, i32)>> {
     let Some(Some((array, field, logical, offset))) = column.arrow_cell(row) else { return Ok(None); };
     if !field.data_type().is_decimal() || field.metadata().contains_key(rtdb_columnar::EXTENSION_NAME_KEY) {
         return Ok(None);
@@ -471,7 +479,7 @@ fn decimal_bloom_hashes(column: &Column, row: usize, scope: &rtdb_expr::Evaluati
     scope.reserve(column.bound(row)?)?;
     let width = usize::from(*bit_width / 8);
     let key = ScalarKey::Float(rtdb_types::jvm_number::decimal_bytes_to_f64(&bytes[bytes.len() - width..], *scale));
-    Ok(Some((key.hash() as i32, key.murmur3() as i32)))
+    Ok(Some(key.bloom_hashes(seed)))
 }
 
 fn probe_rows(relation: &Relation, catalog: &crate::CatalogSnapshot) -> Option<u64> {
@@ -498,7 +506,7 @@ fn iid_candidate_limit(probe_rows: Option<u64>) -> usize {
 }
 
 fn key_bound(expr: &Expr) -> usize { match expr { Expr::Binary { op: BinaryOp::And, left, right } => key_bound(left).saturating_add(key_bound(right)), _ => 1 } }
-fn collect_keys(expr: &Expr, build: &Schema, probe: &ProbeSide<'_>, bitmap_bound: usize, blooms: bool, rows: i64, iid_limit: usize, execution: &Execution, keys: &mut Vec<Key>) -> Result<()> {
+fn collect_keys(expr: &Expr, build: &Schema, probe: &ProbeSide<'_>, bitmap_bound: usize, blooms: Option<StatsSeed>, rows: i64, iid_limit: usize, execution: &Execution, keys: &mut Vec<Key>) -> Result<()> {
     match expr {
         Expr::Binary { op: BinaryOp::And, left, right } => { collect_keys(left, build, probe, bitmap_bound, blooms, rows, iid_limit, execution, keys)?; collect_keys(right, build, probe, bitmap_bound, blooms, rows, iid_limit, execution, keys)?; }
         Expr::Binary { op: BinaryOp::Eq, left, right } => {
@@ -506,14 +514,14 @@ fn collect_keys(expr: &Expr, build: &Schema, probe: &ProbeSide<'_>, bitmap_bound
                 let Expr::Column { id, .. } = candidate else { continue; };
                 let Some(field) = probe.schema.fields().iter().find(|field| field.id == *id) else { continue; };
                 let iids = IidCandidates::for_probe(field, iid_limit, probe.iids);
-                if !blooms && iids.is_none() { continue; }
+                if blooms.is_none() && iids.is_none() { continue; }
                 let columns = expression.referenced_columns();
                 if columns.is_empty() || columns.iter().any(|id| !build.fields().iter().any(|field| field.id == *id)) { continue; }
-                let dense = blooms && rows > DENSE_ROWS;
-                let pending = if !blooms { 0 } else if dense { DENSE_WORDS * std::mem::size_of::<u64>() } else { PENDING_POSITIONS * std::mem::size_of::<u32>() };
-                let reservation = execution.context.memory.reserve(if blooms { bitmap_bound.saturating_add(pending) } else { 256 })?;
-                keys.push(Key { expression: expression.clone(), probe: *id, filter: ColumnFilter { bloom: blooms.then(BloomFilter::default), iids, _reservation: reservation },
-                    pending: if dense { Pending::Dense(vec![0; DENSE_WORDS]) } else { Pending::Sorted(Vec::with_capacity(if blooms { PENDING_POSITIONS } else { 0 })) },
+                let dense = blooms.is_some() && rows > DENSE_ROWS;
+                let pending = if blooms.is_none() { 0 } else if dense { DENSE_WORDS * std::mem::size_of::<u64>() } else { PENDING_POSITIONS * std::mem::size_of::<u32>() };
+                let reservation = execution.context.memory.reserve(if blooms.is_some() { bitmap_bound.saturating_add(pending) } else { 256 })?;
+                keys.push(Key { expression: expression.clone(), probe: *id, filter: ColumnFilter { bloom: blooms.map(|seed| SeededBloom { seed, filter: BloomFilter::default() }), iids, _reservation: reservation },
+                    pending: if dense { Pending::Dense(vec![0; DENSE_WORDS]) } else { Pending::Sorted(Vec::with_capacity(if blooms.is_some() { PENDING_POSITIONS } else { 0 })) },
                     recorded: RecordedIntegers::default() });
                 break;
             }
@@ -529,10 +537,13 @@ fn size_error() -> rtdb_types::Anomaly { invalid("pushdown-size", "Join filter a
 #[cfg(test)]
 mod tests {
     use super::{BloomFilter, ColumnBatch, ColumnFilter, ColumnId, Field, Iid, IidCandidates, IidEntries, Key,
-        LogicalType, MemoryBudget, Pending, PushdownBuilder, Pushdowns, RecordedIntegers, ScalarType, Schema, SortedIidProbe,
-        Value, iid_candidate_limit};
+        LogicalType, MemoryBudget, Pending, PushdownBuilder, Pushdowns, RecordedIntegers, ScalarType, Schema, SeededBloom,
+        SortedIidProbe, StatsSeed, Value, iid_candidate_limit};
     use rtdb_format::metadata::LeafColumns;
     use rtdb_types::{EntityId, StructFields, TableIids};
+
+    fn seed() -> StatsSeed { StatsSeed::for_tests() }
+    fn seeded() -> SeededBloom { SeededBloom { seed: seed(), filter: BloomFilter::default() } }
 
     fn probe_iids() -> TableIids { rtdb_types::IidKey::for_tests().table(&rtdb_types::TableRef::new("public", "docs")) }
     use std::sync::Arc;
@@ -581,8 +592,8 @@ mod tests {
     #[test]
     fn numeric_zero_join_bloom_covers_both_persisted_zero_encodings() {
         let memory = MemoryBudget::new(1 << 20);
-        let positive = BloomFilter::value_positions(&Value::F64(0.0)).unwrap();
-        let negative = BloomFilter::value_positions(&Value::F64(-0.0)).unwrap();
+        let positive = BloomFilter::value_positions(&Value::F64(0.0), seed()).unwrap();
+        let negative = BloomFilter::value_positions(&Value::F64(-0.0), seed()).unwrap();
         assert_ne!(positive, negative);
 
         for value in [Value::I64(0), Value::F32(-0.0), Value::F64(0.0)] {
@@ -592,7 +603,7 @@ mod tests {
             let mut builder = PushdownBuilder {
                 keys: vec![Key {
                     expression: field.expression(), probe: field.id,
-                    filter: ColumnFilter { bloom: Some(BloomFilter::default()), iids: None,
+                    filter: ColumnFilter { bloom: Some(seeded()), iids: None,
                         _reservation: memory.reserve(1024).unwrap() },
                     pending: Pending::Sorted(Vec::new()),
                     recorded: RecordedIntegers::default(),
@@ -600,13 +611,13 @@ mod tests {
                 _reservation: memory.reserve(1024).unwrap(),
             };
             let mut persisted = BloomFilter::default();
-            persisted.insert_value(&value).unwrap();
+            persisted.insert_value(&value, seed()).unwrap();
             assert_ne!(persisted.contains_positions(&positive), persisted.contains_positions(&negative));
 
             let batch = ColumnBatch::settled(vec![crate::columnar::Column::Values(vec![value])], 1, memory.reserve(4096).unwrap()).unwrap();
             builder.insert_arrow(&schema, &batch, 0, &memory).unwrap();
             let filters = builder.finish(&memory).unwrap().unwrap();
-            let bloom = filters.columns[0].1.bloom.as_ref().unwrap();
+            let bloom = &filters.columns[0].1.bloom.as_ref().unwrap().filter;
             assert!(bloom.contains_positions(&positive));
             assert!(bloom.contains_positions(&negative));
             assert!(bloom.intersects(&persisted));
@@ -630,10 +641,10 @@ mod tests {
                 1, memory.reserve(4096).unwrap()).unwrap();
             let value = batch.columns[0].value(0).unwrap();
             let mut expected = BloomFilter::default();
-            expected.insert_value(&value).unwrap();
+            expected.insert_value(&value, seed()).unwrap();
             let scope = rtdb_expr::EvaluationScope::new(&memory).unwrap();
-            assert_eq!(super::decimal_bloom_hashes(&batch.columns[0], 0, &scope).unwrap(), Some((
-                rtdb_columnar::hash_value(&value, 0).unwrap(), rtdb_columnar::hash_value_murmur3(&value, 0).unwrap(),
+            assert_eq!(super::decimal_bloom_hashes(&batch.columns[0], 0, seed(), &scope).unwrap(), Some((
+                rtdb_columnar::hash_value(&value, seed().bloom.0).unwrap(), rtdb_columnar::hash_value_murmur3(&value, seed().bloom.1).unwrap(),
             )));
 
             for iids in [IidCandidates::Raw(IidEntries::new(1)), IidCandidates::LimitExceeded(2)] {
@@ -641,7 +652,7 @@ mod tests {
                 let mut builder = PushdownBuilder {
                     keys: vec![Key {
                         expression: input.expression(), probe: input.id,
-                        filter: ColumnFilter { bloom: Some(BloomFilter::default()), iids: Some(iids),
+                        filter: ColumnFilter { bloom: Some(seeded()), iids: Some(iids),
                             _reservation: memory.reserve(1024).unwrap() },
                         pending: Pending::Sorted(Vec::new()), recorded: RecordedIntegers::default(),
                     }],
@@ -650,7 +661,7 @@ mod tests {
                 builder.insert_arrow(&schema, &batch, 0, &memory).unwrap();
                 let filters = builder.finish(&memory).unwrap().unwrap();
                 let filter = &filters.columns[0].1;
-                assert_eq!(filter.bloom.as_ref(), Some(&expected));
+                assert_eq!(filter.bloom.as_ref().map(|bloom| &bloom.filter), Some(&expected));
                 if exceeded {
                     assert!(matches!(filter.iids.as_ref(), Some(IidCandidates::LimitExceeded(2))));
                 } else {
@@ -680,7 +691,7 @@ mod tests {
                 expression: input.expression(),
                 probe: input.id,
                 filter: ColumnFilter {
-                    bloom: Some(BloomFilter::default()),
+                    bloom: Some(seeded()),
                     iids: IidCandidates::for_probe(&input, IidEntries::MAX_CANDIDATES, Some(&probe_iids())),
                     _reservation: memory.reserve(1024).unwrap(),
                 },
@@ -720,7 +731,7 @@ mod tests {
             let mut builder = PushdownBuilder {
                 keys: vec![Key {
                     expression: field.expression(), probe: field.id,
-                    filter: ColumnFilter { bloom: Some(BloomFilter::default()), iids: IidCandidates::for_probe(&field, 1, Some(&probe_iids())),
+                    filter: ColumnFilter { bloom: Some(seeded()), iids: IidCandidates::for_probe(&field, 1, Some(&probe_iids())),
                         _reservation: memory.reserve(1024).unwrap() },
                     pending: Pending::Sorted(Vec::new()),
                     recorded: RecordedIntegers::default(),
@@ -733,9 +744,9 @@ mod tests {
             let filters = builder.finish(&memory).unwrap().unwrap();
             assert!(filters.iid_filter(schema.fields(), true).is_none());
             let mut expected = BloomFilter::default();
-            expected.insert_value(&Value::Null).unwrap();
-            expected.insert_value(&list).unwrap();
-            assert_eq!(filters.columns[0].1.bloom.as_ref(), Some(&expected));
+            expected.insert_value(&Value::Null, seed()).unwrap();
+            expected.insert_value(&list, seed()).unwrap();
+            assert_eq!(filters.columns[0].1.bloom.as_ref().map(|bloom| &bloom.filter), Some(&expected));
         }
     }
 
@@ -761,7 +772,7 @@ mod tests {
             keys: vec![Key {
                 expression: field.expression(),
                 probe: field.id,
-                filter: ColumnFilter { bloom: Some(BloomFilter::default()), iids: IidCandidates::for_probe(&field, IidEntries::MAX_CANDIDATES, Some(&probe_iids())),
+                filter: ColumnFilter { bloom: Some(seeded()), iids: IidCandidates::for_probe(&field, IidEntries::MAX_CANDIDATES, Some(&probe_iids())),
                     _reservation: memory.reserve(128 << 10).unwrap() },
                 pending: Pending::Sorted(Vec::new()),
                 recorded: RecordedIntegers::default(),
@@ -787,18 +798,18 @@ mod tests {
             assert!(filters.iid_matches(schema.fields(), probe_iids().of(&EntityId::Integer(value)), true));
         }
         let mut last_bloom = BloomFilter::default();
-        last_bloom.insert_value(&Value::I64(last)).unwrap();
-        assert!(filters.columns[0].1.bloom.as_ref().unwrap().intersects(&last_bloom));
+        last_bloom.insert_value(&Value::I64(last), seed()).unwrap();
+        assert!(filters.columns[0].1.bloom.as_ref().unwrap().filter.intersects(&last_bloom));
     }
 
     #[test]
     fn byte_bloom_does_not_hide_a_date64_value_in_a_mixed_column() {
         let memory = MemoryBudget::new(2 << 20);
         let mut bloom = BloomFilter::default();
-        bloom.insert_value(&Value::DateDay(-1)).unwrap();
+        bloom.insert_value(&Value::DateDay(-1), seed()).unwrap();
         let filters = Pushdowns {
             columns: vec![(ColumnId(0), Arc::new(ColumnFilter {
-                bloom: Some(bloom),
+                bloom: Some(SeededBloom { seed: seed(), filter: bloom }),
                 iids: None,
                 _reservation: memory.reserve(1024).unwrap(),
             }))],
@@ -812,6 +823,45 @@ mod tests {
         let stats = page.statistics().unwrap();
         let field = Field { id: ColumnId(0), name: "d".into(), qualifier: None, qualified_only: false, unnamed: false,
             data_type: LogicalType::from_legs([LogicalType::Scalar(ScalarType::Utf8), LogicalType::Scalar(ScalarType::DateMilli)]) };
-        assert!(filters.page_matches(&[field], &stats, &memory).unwrap());
+        assert!(filters.page_matches(&[field], &stats, seed(), &memory).unwrap());
+    }
+
+    #[test]
+    fn a_join_bloom_finds_its_own_lineage_values_and_never_prunes_another_lineage_page() {
+        let memory = MemoryBudget::new(2 << 20);
+        let one = StatsSeed::derive(&[1; 32]).unwrap();
+        let two = StatsSeed::derive(&[2; 32]).unwrap();
+        let field = Field { id: ColumnId(0), name: "k".into(), qualifier: None, qualified_only: false, unnamed: false,
+            data_type: LogicalType::Scalar(ScalarType::Utf8) };
+        let schema = Schema::new(vec![field.clone()]).unwrap();
+        let mut builder = PushdownBuilder {
+            keys: vec![Key {
+                expression: field.expression(), probe: field.id,
+                filter: ColumnFilter { bloom: Some(SeededBloom { seed: one, filter: BloomFilter::default() }), iids: None,
+                    _reservation: memory.reserve(1024).unwrap() },
+                pending: Pending::Sorted(Vec::new()),
+                recorded: RecordedIntegers::default(),
+            }],
+            _reservation: memory.reserve(1024).unwrap(),
+        };
+        let batch = ColumnBatch::settled(vec![crate::columnar::Column::Values(vec![Value::Utf8("kept".into())])], 1,
+            memory.reserve(4096).unwrap()).unwrap();
+        builder.insert_arrow(&schema, &batch, 0, &memory).unwrap();
+        let filters = builder.finish(&memory).unwrap().unwrap();
+        let page = |seed, value: &str| {
+            let mut bloom = BloomFilter::default();
+            bloom.insert_value(&Value::Utf8(value.into()), seed).unwrap();
+            LeafColumns::new(vec![Value::Struct(StructFields::from([
+                ("col-name".into(), Value::Utf8("k".into())),
+                ("root-col?".into(), Value::Bool(true)),
+                ("bytes".into(), Value::Struct(StructFields::from([("bloom".into(), Value::Binary(bloom.to_bytes().unwrap()))]))),
+            ]))])
+        };
+        let matches = |columns: LeafColumns, seed| {
+            filters.page_matches(std::slice::from_ref(&field), &columns.statistics().unwrap(), seed, &memory).unwrap()
+        };
+        assert!(matches(page(one, "kept"), one), "a value written under the same lineage is found");
+        assert!(!matches(page(one, "other"), one), "a page of the same lineage without the value is pruned");
+        assert!(matches(page(two, "other"), two), "a page of another lineage is not tested against this bloom");
     }
 }

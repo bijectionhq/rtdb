@@ -242,6 +242,7 @@ async fn a_flush_cut_publishes_the_time_of_a_batch_without_rows() {
         2,
         head.live().freeze(key).unwrap(),
         Arc::clone(&head.catalog),
+        head.snapshot.stats_seed(),
         writer.sealing(),
         rtdb_types::MemoryBudget::new(1 << 20),
     );

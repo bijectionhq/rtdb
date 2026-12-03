@@ -23,7 +23,7 @@ use rtdb_temporal::time_map::{
 };
 use rtdb_trie::{TrieConfig, TrieNode};
 use rtdb_types::{
-    Anomaly, EventPosition, Interval, Result, StructFields, TimeUnit, TxId, Value,
+    Anomaly, EventPosition, Interval, Result, StatsSeed, StructFields, TimeUnit, TxId, Value,
     kernel::{ObjectName, ObjectRef, Pos, Publication},
 };
 use tokio_util::sync::CancellationToken;
@@ -54,12 +54,14 @@ impl FlushPolicy {
 /// record each table's file is published by.
 ///
 /// `through` is the log position of the record that applied `frozen.hi()`: every tail ends there.
+/// Each file's meta blooms hash under `seed`, the database's lineage's.
 pub async fn flush_cut(
     frozen: &FrozenLive,
     through: Pos,
     catalog: &BoundedCatalog,
     store: &Arc<dyn ObjectStore>,
     memory: &Arc<MemoryBudget>,
+    seed: StatsSeed,
 ) -> Result<Vec<PublishRecord>> {
     let hi = frozen.hi();
     if u64::try_from(hi.tx_id.0) != Ok(through.0) {
@@ -104,7 +106,7 @@ pub async fn flush_cut(
         if flushed == through {
             continue;
         }
-        let file = write_l0(live, through, store, memory, &mut names).await?;
+        let file = write_l0(live, through, store, memory, seed, &mut names).await?;
         let publication = Publication {
             table: table.clone(),
             base: through,
@@ -191,6 +193,7 @@ async fn write_l0(
     through: Pos,
     store: &Arc<dyn ObjectStore>,
     memory: &Arc<MemoryBudget>,
+    seed: StatsSeed,
     names: &mut FreshNames,
 ) -> Result<publication::File> {
     let cancellation = CancellationToken::new();
@@ -198,7 +201,7 @@ async fn write_l0(
     let temporary = tempfile::NamedTempFile::new().map_err(io_error)?;
     let handle = temporary.reopen().map_err(io_error)?;
     let mut writer = None;
-    let mut metadata = MetadataBuilder::new(false, false);
+    let mut metadata = MetadataBuilder::new(false, false, seed);
     let mut retained = Vec::new();
     let pages = live.block_pages(memory)?;
     let mut write =
@@ -451,11 +454,11 @@ mod tests {
             ]))
         );
 
-        let error = flush_cut(&frozen, Pos(2), &catalog, &store, &memory)
+        let error = flush_cut(&frozen, Pos(2), &catalog, &store, &memory, rtdb_types::StatsSeed::for_tests())
             .await
             .unwrap_err();
         assert_eq!(error.code, "rtdb.replication/invalid-flush");
-        let records = flush_cut(&frozen, Pos(3), &catalog, &store, &memory)
+        let records = flush_cut(&frozen, Pos(3), &catalog, &store, &memory, rtdb_types::StatsSeed::for_tests())
             .await
             .unwrap();
         assert_eq!(records.len(), 1);
@@ -481,7 +484,7 @@ mod tests {
             .step(Pos(4), &CatalogEvent::Publish(record))
             .unwrap();
         assert!(
-            flush_cut(&frozen, Pos(3), &applied, &store, &memory)
+            flush_cut(&frozen, Pos(3), &applied, &store, &memory, rtdb_types::StatsSeed::for_tests())
                 .await
                 .unwrap()
                 .is_empty()

@@ -7,7 +7,7 @@ use rtdb_types::Value;
 fn bounds(array: ArrayRef, group: &str) -> (Value, Value) {
     let field = Field::new("v", array.data_type().clone(), true);
     let mut columns = Vec::new();
-    rtdb_format::metadata::column_metadata(&field, array.as_ref(), true, false, &mut columns).unwrap();
+    rtdb_format::metadata::column_metadata(&field, array.as_ref(), true, false, rtdb_types::StatsSeed::for_tests(), &mut columns).unwrap();
     let numbers = columns[0].field(group).unwrap_or_else(|| panic!("{group} statistics for {:?}", array.data_type()));
     (numbers.field("min").cloned().unwrap(), numbers.field("max").cloned().unwrap())
 }

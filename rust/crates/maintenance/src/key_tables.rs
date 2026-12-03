@@ -6,7 +6,7 @@ use rtdb_format::{
     keys::TrieKey,
     log::proto::publication,
 };
-use rtdb_types::{Result, kernel::{ObjectRef, Publication}};
+use rtdb_types::{Result, StatsSeed, kernel::{ObjectRef, Publication}};
 use tokio_util::sync::CancellationToken;
 
 use crate::CompactionJob;
@@ -20,6 +20,7 @@ impl SegmentCompactor {
         entry: &TableEntry,
         directory: &Path,
         mut outputs: Vec<MergeOutput>,
+        seed: StatsSeed,
         cancellation: &CancellationToken,
     ) -> Result<PublishRecord> {
         for output in &mut outputs {
@@ -49,6 +50,7 @@ impl SegmentCompactor {
             let (_, summary, run_index) = output.normalize(
                 &self.config,
                 &self.memory,
+                seed,
                 &data_path,
                 &meta_path,
                 cancellation,

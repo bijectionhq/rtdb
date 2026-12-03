@@ -4,9 +4,7 @@ use arrow_array::{Array, cast::AsArray};
 use arrow_schema::Field;
 use roaring::RoaringBitmap;
 use rtdb_columnar::ArrowCell;
-use rtdb_types::{Anomaly, LogicalType, Result, ScalarType, Value};
-
-use crate::stats_seed::StatsSeed;
+use rtdb_types::{Anomaly, LogicalType, Result, ScalarType, StatsSeed, Value};
 
 /// The page IID filter lives in `rtdb-trie`, below this crate, so that `PageSummary` can carry it.
 pub use rtdb_trie::bloom::{Bloom, K, value_positions};
@@ -58,23 +56,23 @@ impl BloomFilter {
         for hash in hashes(hash1, hash2) { self.bitmap.insert(hash); }
     }
 
-    /// Adds the five JVM vector hashes, including the null vector's zero hashes.
-    /// Struct values must retain the source vector's field order.
-    /// The bit positions `insert_value` sets for `value`.
-    pub fn value_positions(value: &Value) -> Result<[u32; BLOOM_K as usize]> {
-        let (first, second) = value_hashes(value)?;
+    /// The bit positions `insert_value` sets for `value` under `seed`.
+    pub fn value_positions(value: &Value, seed: StatsSeed) -> Result<[u32; BLOOM_K as usize]> {
+        let (first, second) = value_hashes(value, seed)?;
         Ok(hashes(first, second))
     }
 
-    pub fn insert_value(&mut self, value: &Value) -> Result<()> {
-        let (first, second) = value_hashes(value)?;
+    /// Adds the five JVM vector hashes under `seed`, including the null vector's zero hashes.
+    /// Struct values must retain the source vector's field order.
+    pub fn insert_value(&mut self, value: &Value, seed: StatsSeed) -> Result<()> {
+        let (first, second) = value_hashes(value, seed)?;
         self.insert_hashes(first, second);
         Ok(())
     }
 
     /// Adds the `rows` of a string, binary or fixed-size binary array as `insert_cell` adds each, hashing every cell's
     /// bytes in place and entering their positions in one union; false, adding nothing, for any other layout.
-    pub fn insert_byte_cells<'a>(&mut self, array: &'a dyn Array, rows: impl Iterator<Item = usize>) -> bool {
+    pub fn insert_byte_cells<'a>(&mut self, array: &'a dyn Array, rows: impl Iterator<Item = usize>, seed: StatsSeed) -> bool {
         let cell: Box<dyn Fn(usize) -> &'a [u8] + 'a> = match array.data_type() {
             arrow_schema::DataType::Utf8 => { let array = array.as_string::<i32>(); Box::new(move |row| array.value(row).as_bytes()) }
             arrow_schema::DataType::Binary => { let array = array.as_binary::<i32>(); Box::new(move |row| array.value(row)) }
@@ -83,7 +81,7 @@ impl BloomFilter {
         };
         let mut positions = Vec::new();
         for row in rows {
-            let (first, second) = if array.is_null(row) { (0, 0) } else { hash_bytes(cell(row)) };
+            let (first, second) = if array.is_null(row) { (0, 0) } else { hash_bytes(cell(row), seed) };
             positions.extend(hashes(first, second));
         }
         if positions.len() >= 1024 {
@@ -98,8 +96,8 @@ impl BloomFilter {
         true
     }
 
-    pub fn insert_cell(&mut self, field: &Field, array: &dyn Array, row: usize) -> Result<()> {
-        let (first, second) = cell_hashes(field, array, row)?.unwrap_or((0, 0));
+    pub fn insert_cell(&mut self, field: &Field, array: &dyn Array, row: usize, seed: StatsSeed) -> Result<()> {
+        let (first, second) = cell_hashes(field, array, row, seed)?.unwrap_or((0, 0));
         self.insert_hashes(first, second);
         Ok(())
     }
@@ -120,19 +118,19 @@ impl BloomFilter {
         }
     }
 
-    pub fn contains_cell(&self, field: &Field, array: &dyn Array, row: usize) -> Result<bool> {
-        let (first, second) = cell_hashes(field, array, row)?.unwrap_or((0, 0));
+    pub fn contains_cell(&self, field: &Field, array: &dyn Array, row: usize, seed: StatsSeed) -> Result<bool> {
+        let (first, second) = cell_hashes(field, array, row, seed)?.unwrap_or((0, 0));
         Ok(self.contains_hashes(first, second))
     }
 
     /// Whether a byte-backed value's persisted-column hashes are all present.
-    pub fn contains_value(&self, value: &Value) -> Result<bool> {
-        Ok(self.contains_positions(&Self::byte_value_positions(value)?))
+    pub fn contains_value(&self, value: &Value, seed: StatsSeed) -> Result<bool> {
+        Ok(self.contains_positions(&Self::byte_value_positions(value, seed)?))
     }
 
-    /// The positions to probe in a persisted column Bloom filter for a byte-backed value.
-    pub fn byte_value_positions(value: &Value) -> Result<[u32; BLOOM_K as usize]> {
-        let (first, second) = byte_hashes(value)?;
+    /// The positions to probe in a persisted column Bloom filter written under `seed` for a byte-backed value.
+    pub fn byte_value_positions(value: &Value, seed: StatsSeed) -> Result<[u32; BLOOM_K as usize]> {
+        let (first, second) = byte_hashes(value, seed)?;
         Ok(hashes(first, second))
     }
 
@@ -252,7 +250,7 @@ impl<'a> SerializedContainer<'a> {
     }
 }
 
-fn cell_hashes(field: &Field, array: &dyn Array, row: usize) -> Result<Option<(i32, i32)>> {
+fn cell_hashes(field: &Field, array: &dyn Array, row: usize, seed: StatsSeed) -> Result<Option<(i32, i32)>> {
     let cell = ArrowCell { field, array, row };
     if let Ok(physical) = cell.physical()
         && let Ok(logical) = physical.logical_type()
@@ -272,22 +270,22 @@ fn cell_hashes(field: &Field, array: &dyn Array, row: usize) -> Result<Option<(i
             LogicalType::Scalar(ScalarType::Uuid | ScalarType::FixedSizeBinary(_)) => Some(array.as_fixed_size_binary().value(row)),
             _ => None,
         };
-        if let Some(bytes) = bytes { return Ok(Some(hash_bytes(bytes))); }
+        if let Some(bytes) = bytes { return Ok(Some(hash_bytes(bytes, seed))); }
     }
     match rtdb_columnar::read_value(field, array, row)? {
         Value::Null | Value::Undefined => Ok(None),
-        value => byte_hashes(&value).map(Some),
+        value => byte_hashes(&value, seed).map(Some),
     }
 }
 
-fn hash_bytes(bytes: &[u8]) -> (i32, i32) {
-    let (first, second) = StatsSeed::current().bloom;
+fn hash_bytes(bytes: &[u8], seed: StatsSeed) -> (i32, i32) {
+    let (first, second) = seed.bloom;
     (rtdb_columnar::xxhash32(bytes, first) as i32, rtdb_columnar::murmur3_32(bytes, second) as i32)
 }
 
 /// The JVM vector hashes of `value` under the bloom seed.
-fn value_hashes(value: &Value) -> Result<(i32, i32)> {
-    let (first, second) = StatsSeed::current().bloom;
+fn value_hashes(value: &Value, seed: StatsSeed) -> Result<(i32, i32)> {
+    let (first, second) = seed.bloom;
     Ok((rtdb_columnar::hash_value(value, first)?, rtdb_columnar::hash_value_murmur3(value, second)?))
 }
 
@@ -311,7 +309,7 @@ fn radix_pass(source: &[u32], target: &mut [u32], shift: u32) {
     }
 }
 
-fn byte_hashes(value: &Value) -> Result<(i32, i32)> {
+fn byte_hashes(value: &Value, seed: StatsSeed) -> Result<(i32, i32)> {
     let bytes: &[u8] = match value {
         Value::Null | Value::Undefined => return Ok((0, 0)),
         Value::Utf8(value) | Value::Uri(value) => value.as_bytes(),
@@ -320,18 +318,18 @@ fn byte_hashes(value: &Value) -> Result<(i32, i32)> {
         Value::Uuid(value) => value,
         _ => return Err(Anomaly::unsupported("rtdb.format/non-byte-bloom", "Persisted column Bloom metadata supports byte-backed values")),
     };
-    Ok(hash_bytes(bytes))
+    Ok(hash_bytes(bytes, seed))
 }
 
 pub fn hashes(hash1: i32, hash2: i32) -> [u32; BLOOM_K as usize] {
     std::array::from_fn(|index| hash1.wrapping_add(hash2.wrapping_mul(index as i32)) as u32 & ((1 << BLOOM_BITS) - 1))
 }
 
-pub fn from_column(field: &Field, array: &dyn Array) -> Result<BloomFilter> {
+pub fn from_column(field: &Field, array: &dyn Array, seed: StatsSeed) -> Result<BloomFilter> {
     let mut bloom = BloomFilter::default();
     rtdb_columnar::from_field(field)?;
     for row in 0..array.len() {
-        if let Some((first, second)) = cell_hashes(field, array, row)? {
+        if let Some((first, second)) = cell_hashes(field, array, row, seed)? {
             bloom.insert_hashes(first, second);
         }
     }
@@ -346,7 +344,7 @@ fn invalid(error: impl std::fmt::Display) -> Anomaly {
 mod bulk_tests {
     use arrow_schema::Field;
     use roaring::RoaringBitmap;
-    use rtdb_types::{LogicalType, Value};
+    use rtdb_types::{LogicalType, StatsSeed, Value};
     use super::{BloomFilter, byte_hashes, probe_serialized};
 
     #[test]
@@ -440,13 +438,14 @@ mod bulk_tests {
         let values = [Value::Null, Value::Keyword(Keyword::from_name("ns/x")), Value::Binary(vec![0, 0xff]), Value::Uuid([3; 16])];
         let field = rtdb_columnar::to_field("id", &logical).unwrap();
         let array = rtdb_columnar::build_array(&logical, &values).unwrap();
+        let seed = StatsSeed::for_tests();
         let mut expected = BloomFilter::default();
         let mut actual = BloomFilter::default();
         for (row, value) in values.iter().enumerate() {
-            let (first, second) = byte_hashes(value).unwrap();
+            let (first, second) = byte_hashes(value, seed).unwrap();
             expected.insert_hashes(first, second);
-            actual.insert_cell(&field, array.as_ref(), row).unwrap();
-            assert!(actual.contains_cell(&field, array.as_ref(), row).unwrap());
+            actual.insert_cell(&field, array.as_ref(), row, seed).unwrap();
+            assert!(actual.contains_cell(&field, array.as_ref(), row, seed).unwrap());
         }
         assert_eq!(actual.to_bytes().unwrap(), expected.to_bytes().unwrap());
     }
@@ -466,13 +465,14 @@ mod bulk_tests {
         ]).unwrap();
         let field = Field::new("id", array.data_type().clone(), false);
         let expected = rtdb_columnar::read_value(&field, &array, 0).unwrap_err();
-        let actual = BloomFilter::default().insert_cell(&field, &array, 0).unwrap_err();
+        let actual = BloomFilter::default().insert_cell(&field, &array, 0, StatsSeed::for_tests()).unwrap_err();
         assert_eq!(actual, expected);
     }
 
     #[test]
     fn selected_byte_cells_produce_the_same_bloom_bytes_as_individual_inserts() {
         let field = Field::new("sku", arrow_schema::DataType::Utf8, true);
+        let seed = StatsSeed::for_tests();
         for len in [128, 1024] {
             let array = arrow_array::StringArray::from_iter(
                 (0..len).map(|row| (row % 7 != 0).then(|| format!("sku-{}", row % 500))),
@@ -480,10 +480,10 @@ mod bulk_tests {
             let rows = (0..len).filter(|row| row % 4 != 0);
             let mut expected = BloomFilter::default();
             for row in rows.clone() {
-                expected.insert_cell(&field, &array, row).unwrap();
+                expected.insert_cell(&field, &array, row, seed).unwrap();
             }
             let mut bulk = BloomFilter::default();
-            assert!(bulk.insert_byte_cells(&array, rows));
+            assert!(bulk.insert_byte_cells(&array, rows, seed));
             assert_eq!(bulk.to_bytes().unwrap(), expected.to_bytes().unwrap());
         }
     }
@@ -491,15 +491,33 @@ mod bulk_tests {
     #[test]
     fn positions_added_in_bulk_set_the_same_bits_as_values_added_one_by_one() {
         let values: Vec<Value> = (0..5000).map(|index| if index % 7 == 0 { Value::Utf8(format!("k{}", index % 300)) } else { Value::I64(index % 1000) }).collect();
+        let seed = StatsSeed::for_tests();
         let mut single = BloomFilter::default();
-        for value in &values { single.insert_value(value).unwrap(); }
+        for value in &values { single.insert_value(value, seed).unwrap(); }
         let mut bulk = BloomFilter::default();
         let mut pending = Vec::new();
         for (index, value) in values.iter().enumerate() {
-            pending.extend(BloomFilter::value_positions(value).unwrap());
+            pending.extend(BloomFilter::value_positions(value, seed).unwrap());
             if index % 777 == 0 { bulk.insert_positions(&mut pending); }
         }
         bulk.insert_positions(&mut pending);
         assert_eq!(bulk, single);
+    }
+
+    #[test]
+    fn two_lineages_set_different_bits_for_the_same_values_and_each_finds_its_own() {
+        let field = Field::new("sku", arrow_schema::DataType::Utf8, true);
+        let array = arrow_array::StringArray::from_iter_values((0..64).map(|row| format!("sku-{row}")));
+        let one = StatsSeed::derive(&[1; 32]).unwrap();
+        let two = StatsSeed::derive(&[2; 32]).unwrap();
+        let first = super::from_column(&field, &array, one).unwrap();
+        let second = super::from_column(&field, &array, two).unwrap();
+        assert_ne!(first.to_bytes().unwrap(), second.to_bytes().unwrap());
+        for row in 0..64 {
+            let value = Value::Utf8(format!("sku-{row}"));
+            assert!(first.contains_value(&value, one).unwrap(), "{value:?} under its own lineage");
+            assert!(second.contains_value(&value, two).unwrap(), "{value:?} under its own lineage");
+        }
+        assert_ne!(BloomFilter::value_positions(&Value::I64(7), one).unwrap(), BloomFilter::value_positions(&Value::I64(7), two).unwrap());
     }
 }

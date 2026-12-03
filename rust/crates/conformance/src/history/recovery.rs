@@ -322,7 +322,7 @@ mod tests {
         let orphan = inspect()?;
         assert!(orphan["metadata"].is_null());
         assert_eq!(orphan["page_rows"], json!([2]));
-        let mut meta = MetadataBuilder::new(false, true);
+        let mut meta = MetadataBuilder::new(false, true, rtdb_types::StatsSeed::for_tests());
         meta.write_leaf(&page)?;
         let metadata_bytes = meta.finish()?.0.write()?;
         fs::write(&metadata, metadata_bytes)?;

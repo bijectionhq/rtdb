@@ -758,17 +758,19 @@ impl LiveTable {
         };
         Ok(BlockPages { table: self, sources, schema, include_origins, memory: Arc::clone(memory), _reservation, _schema_reservation })
     }
-    pub fn block_metadata(&self) -> Result<(TableMeta, Option<Arc<MemoryReservation>>)> {
-        self.block_metadata_with_sketches(None)
+    /// The table's statistics, its column sketches hashed under `seed`.
+    pub fn block_metadata(&self, seed: rtdb_types::StatsSeed) -> Result<(TableMeta, Option<Arc<MemoryReservation>>)> {
+        self.block_metadata_with_sketches(None, seed)
     }
 
-    pub(crate) fn block_metadata_with_sketches(&self, previous: Option<(&rtdb_format::hll::EventSketches, u32)>) -> Result<(TableMeta, Option<Arc<MemoryReservation>>)> {
+    /// `seed` begins a fold; an extended `previous` keeps the seed it was begun with.
+    pub(crate) fn block_metadata_with_sketches(&self, previous: Option<(&rtdb_format::hll::EventSketches, u32)>, seed: rtdb_types::StatsSeed) -> Result<(TableMeta, Option<Arc<MemoryReservation>>)> {
         let (hlls, reservation) = if let Some((_, first)) = self.relation.first() {
             let budget = first.arrow_reservation().budget();
             let budget = budget.snapshot_budget().unwrap_or(budget);
             let sketches = match previous {
                 Some((previous, rows)) => previous.extend(self.batches_from(rows).map(|(batch, start)| (batch.arrow(), start..batch.len())), budget)?,
-                None => rtdb_format::hll::EventSketches::new(self.batches().map(|batch| (batch.arrow(), 0..batch.len())), budget)?,
+                None => rtdb_format::hll::EventSketches::new(self.batches().map(|batch| (batch.arrow(), 0..batch.len())), budget, seed)?,
             };
             let (hlls, reservation) = sketches.into_columns();
             (hlls, Some(reservation))

@@ -27,7 +27,7 @@ fn flat_column_counts_are_the_cells_that_read_as_present() {
     for array in arrays {
         let field = Field::new("v", array.data_type().clone(), true);
         let mut columns = Vec::new();
-        rtdb_format::metadata::column_metadata(&field, array.as_ref(), true, true, &mut columns).unwrap();
+        rtdb_format::metadata::column_metadata(&field, array.as_ref(), true, true, rtdb_types::StatsSeed::for_tests(), &mut columns).unwrap();
         assert_eq!(count(&columns[0]), present(&field, array.as_ref(), 0..array.len()), "{:?}", array.data_type());
     }
 }
@@ -39,7 +39,7 @@ fn a_nullable_structs_child_counts_only_the_present_cells_of_present_rows() {
     let parent = StructArray::new(Fields::from(vec![Arc::clone(&child_field)]), vec![Arc::clone(&child)], Some(NullBuffer::from(vec![true, true, false, true, true])));
     let field = Field::new("v", parent.data_type().clone(), true);
     let mut columns = Vec::new();
-    rtdb_format::metadata::column_metadata(&field, &parent, true, true, &mut columns).unwrap();
+    rtdb_format::metadata::column_metadata(&field, &parent, true, true, rtdb_types::StatsSeed::for_tests(), &mut columns).unwrap();
     let child_column = columns.iter().find(|column| column.field("col-name") == Some(&Value::Utf8("s".into()))).unwrap();
     assert_eq!(count(child_column), present(&child_field, child.as_ref(), [0, 1, 3, 4].into_iter()));
 }

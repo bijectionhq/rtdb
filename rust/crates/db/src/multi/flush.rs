@@ -17,7 +17,7 @@ use rtdb_replication::flush::{FlushPolicy, flush_cut, write_root};
 use rtdb_storage::{ObjectKey, ObjectStore};
 use rtdb_stream_journal::Lsn;
 use rtdb_types::{
-    Anomaly, AnomalyCategory, MemoryBudget, Result, Timestamp, TxId,
+    Anomaly, AnomalyCategory, MemoryBudget, Result, StatsSeed, Timestamp, TxId,
     kernel::{Announce, KeyName, ObjectRef, Pos},
 };
 
@@ -81,11 +81,12 @@ impl FlushCut {
 }
 
 /// One flush cut's upload, taken from the head at its `FlushCut` and run off the writer: the frozen rows, the catalog
-/// they publish against, and the store and memory the upload runs in.
+/// they publish against, the seed their meta blooms hash under, and the store and memory the upload runs in.
 pub(crate) struct CutUpload {
     at: u64,
     frozen: FrozenLive,
     catalog: Arc<BoundedCatalog>,
+    seed: StatsSeed,
     store: Arc<dyn ObjectStore>,
     memory: Arc<MemoryBudget>,
     #[cfg(test)]
@@ -99,9 +100,11 @@ pub(crate) struct UploadedCut {
 }
 
 impl CutUpload {
-    pub(super) fn new(at: u64, frozen: FrozenLive, catalog: Arc<BoundedCatalog>, store: Arc<dyn ObjectStore>, memory: Arc<MemoryBudget>) -> Self {
+    pub(super) fn new(
+        at: u64, frozen: FrozenLive, catalog: Arc<BoundedCatalog>, seed: StatsSeed, store: Arc<dyn ObjectStore>, memory: Arc<MemoryBudget>,
+    ) -> Self {
         Self {
-            at, frozen, catalog, store, memory,
+            at, frozen, catalog, seed, store, memory,
             #[cfg(test)]
             gate: None,
         }
@@ -120,7 +123,7 @@ impl CutUpload {
         } else {
             let through = Pos(u64::try_from(self.frozen.hi().tx_id.0)
                 .map_err(|_| Anomaly::fault("rtdb/flush", "A live batch precedes the journal"))?);
-            flush_cut(&self.frozen, through, &self.catalog, &self.store, &self.memory).await?
+            flush_cut(&self.frozen, through, &self.catalog, &self.store, &self.memory, self.seed).await?
                 .into_iter()
                 .map(Record::Publish)
                 .collect()
@@ -199,6 +202,7 @@ impl MultiDatabase {
             cut.at,
             head.live().freeze(cut.hi)?,
             Arc::clone(&head.catalog),
+            head.snapshot.stats_seed(),
             self.sealing(),
             Arc::clone(&self.flush_cut.memory),
         );

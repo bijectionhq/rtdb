@@ -4,9 +4,7 @@ use std::{ops::Range, sync::Arc};
 use arrow_array::{Array, RecordBatch, StructArray, UnionArray};
 use arrow_schema::{DataType, Field};
 use rtdb_columnar::ColumnPresence;
-use rtdb_types::{Anomaly, MemoryBudget, MemoryReservation, Result};
-
-use crate::stats_seed::StatsSeed;
+use rtdb_types::{Anomaly, MemoryBudget, MemoryReservation, Result, StatsSeed};
 
 pub const DEFAULT_REGISTER_COUNT: usize = 1024;
 
@@ -88,26 +86,27 @@ pub fn combine(left: &[u8], right: &[u8]) -> Result<Vec<u8>> {
     Ok(combined)
 }
 
-pub fn from_column(field: &Field, array: &dyn Array) -> Result<Vec<u8>> {
+pub fn from_column(field: &Field, array: &dyn Array, seed: StatsSeed) -> Result<Vec<u8>> {
     let mut hll = Hll::default();
     let reader = ColumnPresence::new(field)?;
     if !reader.is_bottom() {
         for row in 0..array.len() {
-            if let Some(hash) = cell_hash(&reader, field, array, row)? { hll.insert_hash(hash); }
+            if let Some(hash) = cell_hash(&reader, field, array, row, seed)? { hll.insert_hash(hash); }
         }
     }
     Ok(hll.into_bytes())
 }
 
-pub fn from_event_batch(batch: &RecordBatch, rows: Range<usize>) -> Result<BTreeMap<String, Vec<u8>>> {
-    event_sketches([(batch, rows)], |_| Ok(()))
+pub fn from_event_batch(batch: &RecordBatch, rows: Range<usize>, seed: StatsSeed) -> Result<BTreeMap<String, Vec<u8>>> {
+    event_sketches([(batch, rows)], seed, |_| Ok(()))
 }
 
 pub fn from_event_batches<'a>(
     batches: impl IntoIterator<Item = (&'a RecordBatch, Range<usize>)>,
     reservation: &mut MemoryReservation,
+    seed: StatsSeed,
 ) -> Result<BTreeMap<String, Vec<u8>>> {
-    event_sketches(batches, |name| {
+    event_sketches(batches, seed, |name| {
         admit_sketch(reservation, name)
     })
 }
@@ -121,28 +120,30 @@ fn admit_sketch(reservation: &mut MemoryReservation, name: &str) -> Result<()> {
 
 /// A funded fold over event rows that can resume when its caller proves the physical prefix.
 pub struct EventSketches {
+    seed: StatsSeed,
     columns: BTreeMap<String, (usize, Hll)>,
     reservation: Arc<MemoryReservation>,
 }
 
 impl EventSketches {
+    /// A fold whose sketches hash under `seed`, as every later `extend` of it does.
     pub fn new<'a>(
-        batches: impl IntoIterator<Item = (&'a RecordBatch, Range<usize>)>, memory: &Arc<MemoryBudget>,
+        batches: impl IntoIterator<Item = (&'a RecordBatch, Range<usize>)>, memory: &Arc<MemoryBudget>, seed: StatsSeed,
     ) -> Result<Self> {
-        Self { columns: BTreeMap::new(), reservation: memory.reserve(0)? }.fold(batches)
+        Self { seed, columns: BTreeMap::new(), reservation: memory.reserve(0)? }.fold(batches)
     }
 
     pub fn extend<'a>(
         &self, batches: impl IntoIterator<Item = (&'a RecordBatch, Range<usize>)>, memory: &Arc<MemoryBudget>,
     ) -> Result<Self> {
         let reservation = memory.reserve(self.reservation.bytes())?;
-        Self { columns: self.columns.clone(), reservation }.fold(batches)
+        Self { seed: self.seed, columns: self.columns.clone(), reservation }.fold(batches)
     }
 
     fn fold<'a>(mut self, batches: impl IntoIterator<Item = (&'a RecordBatch, Range<usize>)>) -> Result<Self> {
         let reservation = Arc::get_mut(&mut self.reservation).expect("Sketch fold owns its allocation");
         for (batch, rows) in batches {
-            fold_event_batch(batch, rows, &mut self.columns, &mut |name| admit_sketch(reservation, name))?;
+            fold_event_batch(batch, rows, self.seed, &mut self.columns, &mut |name| admit_sketch(reservation, name))?;
         }
         Ok(self)
     }
@@ -154,11 +155,12 @@ impl EventSketches {
 
 fn event_sketches<'a>(
     batches: impl IntoIterator<Item = (&'a RecordBatch, Range<usize>)>,
+    seed: StatsSeed,
     mut admit_column: impl FnMut(&str) -> Result<()>,
 ) -> Result<BTreeMap<String, Vec<u8>>> {
     let mut sketches = BTreeMap::<String, (usize, Hll)>::new();
     for (batch, rows) in batches {
-        fold_event_batch(batch, rows, &mut sketches, &mut admit_column)?;
+        fold_event_batch(batch, rows, seed, &mut sketches, &mut admit_column)?;
     }
     Ok(sketches.into_iter().map(|(name, (_, sketch))| (name, sketch.into_bytes())).collect())
 }
@@ -166,6 +168,7 @@ fn event_sketches<'a>(
 fn fold_event_batch(
     batch: &RecordBatch,
     rows: Range<usize>,
+    seed: StatsSeed,
     sketches: &mut BTreeMap<String, (usize, Hll)>,
     admit_column: &mut impl FnMut(&str) -> Result<()>,
 ) -> Result<()> {
@@ -193,7 +196,7 @@ fn fold_event_batch(
         if reader.is_bottom() { continue; }
         let (last, hll) = sketches.get_mut(field.name()).expect("PUT field has a sketch");
         for row in rows.clone().filter(|&row| op.type_id(row) == put_id) {
-            if let Some(hash) = cell_hash(&reader, field, put.column(index).as_ref(), op.value_offset(row))? {
+            if let Some(hash) = cell_hash(&reader, field, put.column(index).as_ref(), op.value_offset(row), seed)? {
                 if *last == index { hll.insert_hash(hash); }
             }
         }
@@ -201,9 +204,9 @@ fn fold_event_batch(
     Ok(())
 }
 
-fn cell_hash(reader: &ColumnPresence<'_>, field: &Field, array: &dyn Array, row: usize) -> Result<Option<i32>> {
+fn cell_hash(reader: &ColumnPresence<'_>, field: &Field, array: &dyn Array, row: usize, seed: StatsSeed) -> Result<Option<i32>> {
     if reader.is_present(array, row)? {
-        return rtdb_columnar::hash_cell(field, array, row, StatsSeed::current().hll).map(Some);
+        return rtdb_columnar::hash_cell(field, array, row, seed.hll).map(Some);
     }
     Ok(None)
 }
@@ -218,15 +221,16 @@ fn union_and_run_end_nulls_do_not_add_hll_registers() {
 
     let values = [Value::Null, Value::Utf8("hello".into()), Value::Utf8("hello".into()), Value::I64(7), Value::Null];
     let ty = LogicalType::join_all(values.iter().map(Value::logical_type).collect::<Vec<_>>().iter());
+    let seed = StatsSeed::for_tests();
     let mut expected = Hll::default();
     for value in values.iter().filter(|value| **value != Value::Null) {
-        expected.insert_hash(rtdb_columnar::hash_value(value, 0).unwrap());
+        expected.insert_hash(rtdb_columnar::hash_value(value, seed.hll).unwrap());
     }
     let encoded = ty.clone().run_end_encoded(RunEndWidth::I32).unwrap();
     for ty in [ty, encoded] {
         let field = rtdb_columnar::to_field("v", &ty).unwrap();
         let array = rtdb_columnar::build_array(&ty, &values).unwrap();
-        assert_eq!(from_column(&field, array.as_ref()).unwrap(), expected.bytes);
+        assert_eq!(from_column(&field, array.as_ref(), seed).unwrap(), expected.bytes);
     }
 }
 
@@ -257,22 +261,37 @@ fn event_chunks_keep_last_named_child_and_fold_only_selected_puts() {
     let empty_range = batch(vec![Field::new("empty", DataType::Int64, true)], vec![ints(vec![Some(5), None])]);
     let last = batch(vec![v], vec![ints(vec![None, Some(31)])]);
 
+    let seed = StatsSeed::for_tests();
     let memory = MemoryBudget::new(16 * 1024);
     let mut reservation = memory.reserve(0).unwrap();
     let sketches = from_event_batches([(&first, 1..3), (&empty_range, 0..0), (&last, 0..3)],
-        Arc::get_mut(&mut reservation).unwrap()).unwrap();
+        Arc::get_mut(&mut reservation).unwrap(), seed).unwrap();
     let mut expected = Hll::default();
     for value in [23, 31] {
-        expected.insert_hash(rtdb_columnar::hash_value(&Value::I64(value), 0).unwrap());
+        expected.insert_hash(rtdb_columnar::hash_value(&Value::I64(value), seed.hll).unwrap());
     }
     assert_eq!(sketches, BTreeMap::from([
         ("bottom".to_owned(), Hll::default().into_bytes()),
         ("empty".to_owned(), Hll::default().into_bytes()),
         ("v".to_owned(), expected.into_bytes()),
     ]));
-    assert_eq!(from_event_batch(&first, 0..4).unwrap_err().code, "rtdb.format/invalid-hll");
+    assert_eq!(from_event_batch(&first, 0..4, seed).unwrap_err().code, "rtdb.format/invalid-hll");
     assert!(reservation.bytes() >= sketches.values().map(Vec::len).sum::<usize>());
     drop(sketches);
     drop(reservation);
     assert_eq!(memory.used_bytes(), 0);
+}
+
+#[test]
+fn two_lineages_sketch_the_same_values_into_different_registers() {
+    use rtdb_types::{LogicalType, ScalarType, Value};
+
+    let ty = LogicalType::Scalar(ScalarType::Utf8);
+    let values: Vec<_> = (0..256).map(|index| Value::Utf8(format!("name-{index}"))).collect();
+    let field = rtdb_columnar::to_field("v", &ty).unwrap();
+    let array = rtdb_columnar::build_array(&ty, &values).unwrap();
+    let one = from_column(&field, array.as_ref(), StatsSeed::derive(&[1; 32]).unwrap()).unwrap();
+    let two = from_column(&field, array.as_ref(), StatsSeed::derive(&[2; 32]).unwrap()).unwrap();
+    assert_ne!(one, two);
+    assert_eq!(one, from_column(&field, array.as_ref(), StatsSeed::derive(&[1; 32]).unwrap()).unwrap());
 }

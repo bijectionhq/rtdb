@@ -3,7 +3,7 @@
 
 use rtdb_format::{bloom::{BLOOM_K, BloomFilter}, metadata::LeafStatistics};
 use rtdb_plan::{BinaryOp, Expr, Scan, Schema};
-use rtdb_types::{LogicalType, Result, ScalarType, Value};
+use rtdb_types::{LogicalType, Result, ScalarType, StatsSeed, Value};
 use crate::context::Execution;
 
 #[derive(Clone, Copy)]
@@ -21,18 +21,19 @@ pub(crate) enum PageTest {
 }
 
 impl PageTest {
-    pub(crate) async fn for_scan(scan: &Scan, execution: &Execution) -> Result<Self> {
+    /// `seed` is the stats seed the scanned database's meta-file blooms were written under.
+    pub(crate) async fn for_scan(scan: &Scan, execution: &Execution, seed: StatsSeed) -> Result<Self> {
         let mut tests = Vec::with_capacity(scan.predicates.len());
-        for predicate in &scan.predicates { tests.push(Box::pin(Self::build(predicate, scan, execution)).await?); }
+        for predicate in &scan.predicates { tests.push(Box::pin(Self::build(predicate, scan, execution, seed)).await?); }
         Ok(Self::all(tests))
     }
 
-    async fn build(expr: &Expr, scan: &Scan, execution: &Execution) -> Result<Self> {
+    async fn build(expr: &Expr, scan: &Scan, execution: &Execution, seed: StatsSeed) -> Result<Self> {
         let Expr::Binary { op, left, right } = expr else { return Ok(Self::Always) };
         match op {
             BinaryOp::And | BinaryOp::Or => {
-                let left = Box::pin(Self::build(left, scan, execution)).await?;
-                let right = Box::pin(Self::build(right, scan, execution)).await?;
+                let left = Box::pin(Self::build(left, scan, execution, seed)).await?;
+                let right = Box::pin(Self::build(right, scan, execution, seed)).await?;
                 Ok(if *op == BinaryOp::And { Self::all(vec![left, right]) } else { Self::any(vec![left, right]) })
             }
             BinaryOp::Eq | BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq => {
@@ -45,13 +46,13 @@ impl PageTest {
                 };
                 let value = execution.evaluate(&execution.scope()?, value, &Schema::default(), &[]).await?;
                 let may_have_legacy_date64 = may_have_date64(&column.data_type);
-                Self::comparison(*op, column.name.clone(), value, column_first, may_have_legacy_date64)
+                Self::comparison(*op, column.name.clone(), value, column_first, may_have_legacy_date64, seed)
             }
             _ => Ok(Self::Always),
         }
     }
 
-    fn comparison(op: BinaryOp, column: String, value: Value, column_first: bool, may_have_legacy_date64: bool) -> Result<Self> {
+    fn comparison(op: BinaryOp, column: String, value: Value, column_first: bool, may_have_legacy_date64: bool, seed: StatsSeed) -> Result<Self> {
         use {BinaryOp as B, Extremum::*};
         let bound = |extremum, op| match meta_double(&value) {
             Some((flavour, value)) => Self::Bound { column: column.clone(), flavour, extremum, op, value, may_have_legacy_date64 },
@@ -62,7 +63,7 @@ impl PageTest {
             (B::Gt, true) => bound(Max, B::Gt), (B::GtEq, true) => bound(Max, B::GtEq),
             (B::Lt, false) => bound(Max, B::Gt), (B::LtEq, false) => bound(Max, B::GtEq),
             (B::Gt, false) => bound(Min, B::Lt), (B::GtEq, false) => bound(Min, B::LtEq),
-            _ if is_bytes(&value) => Self::Bloom { column, positions: BloomFilter::byte_value_positions(&value)? },
+            _ if is_bytes(&value) => Self::Bloom { column, positions: BloomFilter::byte_value_positions(&value, seed)? },
             _ => {
                 let mut tests = vec![bound(Min, B::LtEq), bound(Max, B::GtEq)];
                 if column_first { if let Some(leg) = presence_leg(&value) { tests.push(Self::Presence { column, leg }); } }
@@ -175,12 +176,12 @@ mod tests {
             let field = rtdb_columnar::to_field("payload", &ty).unwrap();
             let array = rtdb_columnar::build_array(&ty, std::slice::from_ref(&value)).unwrap();
             let mut columns = Vec::new();
-            rtdb_format::metadata::column_metadata(&field, array.as_ref(), true, true, &mut columns).unwrap();
+            rtdb_format::metadata::column_metadata(&field, array.as_ref(), true, true, rtdb_types::StatsSeed::for_tests(), &mut columns).unwrap();
             let page = LeafColumns::new(columns);
             let stats = page.statistics().unwrap();
             assert!(stats.root_column("payload").unwrap().bloom().is_some(), "{value:?}");
             for column_first in [false, true] {
-                let test = PageTest::comparison(BinaryOp::Eq, "payload".into(), value.clone(), column_first, false).unwrap();
+                let test = PageTest::comparison(BinaryOp::Eq, "payload".into(), value.clone(), column_first, false, rtdb_types::StatsSeed::for_tests()).unwrap();
                 assert!(test.matches(&stats).unwrap(), "{value:?}");
                 assert!(!test.matches(&miss.statistics().unwrap()).unwrap(), "{value:?}");
             }
@@ -190,7 +191,7 @@ mod tests {
     #[test]
     fn byte_equality_validates_blooms_only_when_reached() {
         let equality = |column: &str| PageTest::comparison(
-            BinaryOp::Eq, column.into(), Value::Utf8("needle".into()), true, false,
+            BinaryOp::Eq, column.into(), Value::Utf8("needle".into()), true, false, rtdb_types::StatsSeed::for_tests(),
         ).unwrap();
         let mut trailing = BloomFilter::default().to_bytes().unwrap();
         trailing.push(0);
@@ -212,7 +213,7 @@ mod tests {
             assert!(!all.matches(&stats).unwrap());
             assert!(any.matches(&stats).unwrap());
             assert_eq!(equality("payload").matches(&stats).unwrap_err().code, "rtdb.format/invalid-bloom");
-            let transit = PageTest::comparison(BinaryOp::Eq, "payload".into(), Value::Transit(vec![1]), true, false).unwrap();
+            let transit = PageTest::comparison(BinaryOp::Eq, "payload".into(), Value::Transit(vec![1]), true, false, rtdb_types::StatsSeed::for_tests()).unwrap();
             assert!(!transit.matches(&stats).unwrap());
         }
     }
@@ -229,7 +230,7 @@ mod tests {
         ]))]);
         let stats = page.statistics().unwrap();
         let matches = |date, compatibility| {
-            PageTest::comparison(BinaryOp::Eq, "d".into(), date, true, compatibility)
+            PageTest::comparison(BinaryOp::Eq, "d".into(), date, true, compatibility, rtdb_types::StatsSeed::for_tests())
                 .unwrap().matches(&stats).unwrap()
         };
         assert!(matches(Value::DateDay(-1), true));

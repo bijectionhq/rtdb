@@ -63,7 +63,7 @@ async fn recency_at_cut_keeps_the_compacted_historical_winner() -> Result<()> {
         let trie: TrieKey = name.parse()?;
         let page = build_event_batch(std::slice::from_ref(event), Some(fields.clone()), None)?;
         let data = write_file(page.schema_ref(), std::slice::from_ref(&page))?;
-        let mut builder = MetadataBuilder::new(false, false);
+        let mut builder = MetadataBuilder::new(false, false, rtdb_types::StatsSeed::for_tests());
         builder.write_leaf(&page)?;
         let (metadata, summary) = builder.finish()?;
         store

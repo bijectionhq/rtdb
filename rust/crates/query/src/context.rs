@@ -28,6 +28,12 @@ impl DatabaseSnapshot {
         self.partitions.first().map(|snapshot| snapshot.iids(table))
             .ok_or_else(|| Anomaly::fault("rtdb.query/no-partition", "A database snapshot has no partition to derive iids under"))
     }
+
+    /// The seeds this database's meta-file blooms are hashed under, which every partition shares with its lineage.
+    pub fn stats_seed(&self) -> Result<rtdb_types::StatsSeed> {
+        self.partitions.first().map(Snapshot::stats_seed)
+            .ok_or_else(|| Anomaly::fault("rtdb.query/no-partition", "A database snapshot has no partition to seed its statistics"))
+    }
 }
 
 /// The custody the storage owner grants for reading this snapshot's captured catalog, reusing custody already attached

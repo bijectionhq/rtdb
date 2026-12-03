@@ -137,9 +137,9 @@ mod tests {
             live.freeze(key(txs[1])).unwrap()
         };
         let catalog = BoundedCatalog::empty(Incarnation([1; 32]), TableCatalog::default(), &store, PageCache::new(MemoryBudget::new(1 << 20)));
-        let [earlier] = <[_; 1]>::try_from(crate::flush_cut(&frozen(None, [1, 2]), Pos(2), &catalog, &store, &memory).await.unwrap()).unwrap();
+        let [earlier] = <[_; 1]>::try_from(crate::flush_cut(&frozen(None, [1, 2]), Pos(2), &catalog, &store, &memory, rtdb_types::StatsSeed::for_tests()).await.unwrap()).unwrap();
         let catalog = catalog.step(Pos(3), &CatalogEvent::Publish(earlier)).unwrap();
-        let [later] = <[_; 1]>::try_from(crate::flush_cut(&frozen(Some(key(2)), [4, 5]), Pos(5), &catalog, &store, &memory).await.unwrap()).unwrap();
+        let [later] = <[_; 1]>::try_from(crate::flush_cut(&frozen(Some(key(2)), [4, 5]), Pos(5), &catalog, &store, &memory, rtdb_types::StatsSeed::for_tests()).await.unwrap()).unwrap();
         let data = later.publication().outputs[0].name;
         let catalog = catalog.step(Pos(6), &CatalogEvent::Publish(later)).unwrap();
         store.delete(&rtdb_storage::ObjectKey::new(rtdb_format::keys::published_object_key(data).unwrap()).unwrap()).await.unwrap();

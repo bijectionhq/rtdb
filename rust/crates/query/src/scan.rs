@@ -3000,7 +3000,7 @@ impl PartitionScan {
             self.initialized = true;
             return Ok(());
         }
-        let page_test = crate::page_metadata::PageTest::for_scan(&self.scan, &self.execution).await?;
+        let page_test = crate::page_metadata::PageTest::for_scan(&self.scan, &self.execution, self.snapshot.stats_seed()).await?;
         let table = &self.scan.table.name.table;
         let catalog = self.snapshot.trie_catalog();
         // A trie without rows has no temporal bounds to record, and a candidate without bounds stops the selection below
@@ -3192,7 +3192,7 @@ impl PartitionScan {
     /// A redacted candidate needs temporal resolution even when no put can satisfy the predicates.
     fn leaf_matches(&self, columns: &rtdb_format::metadata::LeafStatistics<'_>, page_test: &crate::page_metadata::PageTest) -> Result<bool> {
         if columns.has_redacted_assertions() { return Ok(true); }
-        Ok(self.pushdowns.as_ref().map(|filters| filters.page_matches(&self.scan.columns, columns, &self.execution.context.memory)).transpose()?.unwrap_or(true)
+        Ok(self.pushdowns.as_ref().map(|filters| filters.page_matches(&self.scan.columns, columns, self.snapshot.stats_seed(), &self.execution.context.memory)).transpose()?.unwrap_or(true)
             && may_satisfy_not_null(&self.scan, columns) && page_test.matches(columns)?)
     }
     async fn scan_batch(&mut self, selected: &[usize]) -> Result<Option<ScanBatch>> {
@@ -4520,7 +4520,7 @@ mod tests {
         scan.predicates.push(Expr::unary(UnaryOp::IsNotNull, scan.columns[0].expression()));
         let cursor = ScanCursor::new(scan, execution, None).await.unwrap();
         let part = cursor.front_partition().unwrap();
-        let test = crate::page_metadata::PageTest::for_scan(&part.scan, &part.execution).await.unwrap();
+        let test = crate::page_metadata::PageTest::for_scan(&part.scan, &part.execution, part.snapshot.stats_seed()).await.unwrap();
 
         for (operation, retained) in [(StoredOperation::Delete, false), (StoredOperation::Redacted, true)] {
             let id = EntityId::Integer(1);
@@ -4529,7 +4529,7 @@ mod tests {
                 origin: Some(rtdb_types::EventOrigin([9; 32])), operation, ..events[0].clone()
             };
             let page = build_event_batch(&[event], Some(put_fields.clone()), None).unwrap();
-            let mut builder = MetadataBuilder::new(false, false);
+            let mut builder = MetadataBuilder::new(false, false, rtdb_types::StatsSeed::for_tests());
             builder.write_leaf(&page).unwrap();
             let (metadata, _) = builder.finish().unwrap();
             let stored = MetadataFile::read(metadata.write().unwrap().into()).unwrap();
@@ -5410,7 +5410,7 @@ mod tests {
         let table_entry = captured.table_catalog().entry(&table).unwrap();
         let trie = TrieKey::l0(captured.live().through()).unwrap();
         let put_fields = captured.live().tables()[&table].column_types().clone();
-        let mut builder = MetadataBuilder::new(false, false);
+        let mut builder = MetadataBuilder::new(false, false, rtdb_types::StatsSeed::for_tests());
         let mut children = [None; 4];
         let mut pages = Vec::new();
         for (slot, event) in children.iter_mut().zip(&events) {
@@ -5463,7 +5463,7 @@ mod tests {
         let mut put_fields = captured.live().tables()[&table].column_types().clone();
         put_fields.insert("unselected".into(), LogicalType::Scalar(ScalarType::Utf8));
         let page = build_event_batch(&events, Some(put_fields), None).unwrap();
-        let mut metadata = MetadataBuilder::new(false, false);
+        let mut metadata = MetadataBuilder::new(false, false, rtdb_types::StatsSeed::for_tests());
         metadata.write_leaf(&page).unwrap();
         let (metadata, statistics) = metadata.finish().unwrap();
         let data = write_file(page.schema().as_ref(), &[page]).unwrap();
@@ -5793,7 +5793,7 @@ mod tests {
             build_event_batch_with_recency(&first, Some(put_fields.clone()), None, true).unwrap(),
             build_event_batch_with_recency(&[second], Some(put_fields), None, true).unwrap(),
         ];
-        let mut metadata = MetadataBuilder::new(true, false);
+        let mut metadata = MetadataBuilder::new(true, false, rtdb_types::StatsSeed::for_tests());
         let first_leaf = metadata.write_leaf(&pages[0]).unwrap();
         let second_leaf = metadata.write_leaf(&pages[1]).unwrap();
         metadata.write_recency_branch(vec![(Timestamp(100), first_leaf), (Timestamp::MAX, second_leaf)]).unwrap();
@@ -5890,7 +5890,7 @@ mod tests {
         let puts = value.live().tables()[&table].column_types().clone();
         let page = build_event_batch(&[first, second, other], Some(puts), None).unwrap();
         let data = write_file(page.schema().as_ref(), std::slice::from_ref(&page)).unwrap();
-        let mut builder = MetadataBuilder::new(false, false);
+        let mut builder = MetadataBuilder::new(false, false, rtdb_types::StatsSeed::for_tests());
         builder.write_leaf(&page).unwrap();
         let (metadata, summary) = builder.finish().unwrap();
         let addition = CatalogTrie::notification(trie.clone(), data.len() as i64, Some(summary)).unwrap();
@@ -5950,7 +5950,7 @@ mod tests {
         let puts = value.live().tables()[&table].column_types().clone();
         let page = build_event_batch(&[erase, newer, older], Some(puts), None).unwrap();
         let data = write_file(page.schema().as_ref(), std::slice::from_ref(&page)).unwrap();
-        let mut builder = MetadataBuilder::new(false, false);
+        let mut builder = MetadataBuilder::new(false, false, rtdb_types::StatsSeed::for_tests());
         builder.write_leaf(&page).unwrap();
         let (metadata, summary) = builder.finish().unwrap();
         let addition = CatalogTrie::notification(trie.clone(), data.len() as i64, Some(summary)).unwrap();
@@ -6107,7 +6107,7 @@ mod tests {
         ]));
         let rows: Vec<_> = (0..33).rev().map(|row| StoredEvent { system_from: Timestamp(100 + row), ..event.clone() }).collect();
         let page = build_event_batch(&rows, Some(put_fields), None).unwrap();
-        let mut metadata = MetadataBuilder::new(false, false);
+        let mut metadata = MetadataBuilder::new(false, false, rtdb_types::StatsSeed::for_tests());
         metadata.write_leaf(&page).unwrap();
         let (metadata, statistics) = metadata.finish().unwrap();
         let bytes = write_file(page.schema().as_ref(), &[page]).unwrap();

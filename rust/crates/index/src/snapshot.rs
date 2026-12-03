@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::any::{Any, TypeId};
 
-use rtdb_types::{Anomaly, CatalogCheckpoint, CatalogCut, IidKey, LogicalType, OwnedRelation, Result, TableIids, TableRef, Timestamp, TransactionKey, kernel::Pos};
+use rtdb_types::{Anomaly, CatalogCheckpoint, CatalogCut, IidKey, LogicalType, OwnedRelation, Result, StatsSeed, TableIids, TableRef, Timestamp, TransactionKey, kernel::Pos};
 
 use crate::{CatalogTrie, LiveIndex, LiveTable, StagedWrite, TableCatalog, TableEntry, TrieCatalog, absent_type};
 
@@ -130,6 +130,9 @@ impl Snapshot {
 
     /// The iids of `table` in this database.
     pub fn iids(&self, table: &TableRef) -> TableIids { self.visible.iid_key.table(table) }
+
+    /// The seeds this database's meta-file blooms and column sketches are hashed under.
+    pub fn stats_seed(&self) -> StatsSeed { self.visible.iid_key.stats_seed() }
 
     fn mutate_visible(&mut self, mutate: impl FnOnce(&mut VisibleState) -> Result<()>) -> Result<()> {
         let mut next = (*self.visible).clone();

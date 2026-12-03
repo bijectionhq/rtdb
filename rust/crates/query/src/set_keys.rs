@@ -4,7 +4,7 @@ use arrow_array::{Array, FixedSizeListArray, ListArray, cast::AsArray, types::{D
 use arrow_buffer::BooleanBufferBuilder;
 use arrow_schema::DataType;
 use rtdb_columnar::{ArrowCell, MemoryBudget, MemoryReservation};
-use rtdb_types::{ListKind, LogicalType, Result, ScalarType, TimeUnit, Value};
+use rtdb_types::{ListKind, LogicalType, Result, ScalarType, StatsSeed, TimeUnit, Value};
 
 use crate::{
     QueryContext,
@@ -227,10 +227,10 @@ impl<'a> PlainListKey<'a> {
         Some(Self { fixed: matches!(kind, ListKind::FixedSizeList(_)), children, rows })
     }
 
-    fn hash(&self, hash_key: fn(ScalarKey<'a>) -> u32) -> i32 {
+    fn hash(&self, hash_bytes: fn(&[u8], u32) -> u32, seed: u32) -> i32 {
         let mut hash = 0i32;
         self.children.visit(self.rows.clone().map(Some), |key| {
-            hash = hash.wrapping_mul(31).wrapping_add(hash_key(key) as i32);
+            hash = hash.wrapping_mul(31).wrapping_add(key.hash_with(hash_bytes, seed) as i32);
             Ok::<_, Infallible>(())
         }).unwrap();
         hash
@@ -424,7 +424,7 @@ impl<'a> DirectKey<'a> {
     }
 
     fn hash(self) -> i32 {
-        self.hash_with(ScalarKey::hash, rtdb_columnar::xxhash32)
+        self.hash_with(rtdb_columnar::xxhash32, 0)
     }
 
     fn set_hash(self, timezone: &str) -> u32 {
@@ -437,14 +437,14 @@ impl<'a> DirectKey<'a> {
         }
     }
 
-    fn hash_with(self, hash_key: fn(ScalarKey<'a>) -> u32, hash_bytes: fn(&[u8], u32) -> u32) -> i32 {
+    fn hash_with(self, hash_bytes: fn(&[u8], u32) -> u32, seed: u32) -> i32 {
         match self {
-            Self::Scalar(key) => hash_key(key) as i32,
-            Self::Timestamp(key) => hash_key(ScalarKey::Float(key.value as f64 / key.unit.units_per_second() as f64)) as i32,
-            Self::Date(days) => hash_key(ScalarKey::Float(days.wrapping_mul(86_400) as f64)) as i32,
-            Self::ScalarList(list) => list.hash(hash_key),
+            Self::Scalar(key) => key.hash_with(hash_bytes, seed) as i32,
+            Self::Timestamp(key) => ScalarKey::Float(key.value as f64 / key.unit.units_per_second() as f64).hash_with(hash_bytes, seed) as i32,
+            Self::Date(days) => ScalarKey::Float(days.wrapping_mul(86_400) as f64).hash_with(hash_bytes, seed) as i32,
+            Self::ScalarList(list) => list.hash(hash_bytes, seed),
             Self::FloatList(vector) => rtdb_columnar::hash_float_components(
-                vector.range.clone().map(|index| vector.float_component(index)), 0, hash_bytes,
+                vector.range.clone().map(|index| vector.float_component(index)), seed, hash_bytes,
             ),
         }
     }
@@ -460,11 +460,13 @@ pub(crate) struct BloomKey<'a> {
     pub retain_iid_limit: bool,
 }
 
-pub(crate) fn direct_bloom_hashes(column: &Column, row: usize) -> Option<BloomKey<'_>> {
+/// The hashes a persisted value bloom written under `seed` holds for the key at `row`, apart from the hash a join
+/// keys its table by.
+pub(crate) fn direct_bloom_hashes(column: &Column, row: usize, seed: StatsSeed) -> Option<BloomKey<'_>> {
     let key = DirectKey::read_with_temporals(column, row, true)?;
     let scalar = match key { DirectKey::Scalar(scalar) => Some(scalar), _ => None };
     let retain_iid_limit = matches!(key, DirectKey::ScalarList(_) | DirectKey::Timestamp(_) | DirectKey::Date(_));
-    let hashes = (key.clone().hash(), key.hash_with(ScalarKey::murmur3, rtdb_columnar::murmur3_32));
+    let hashes = (key.clone().hash_with(rtdb_columnar::xxhash32, seed.bloom.0), key.hash_with(rtdb_columnar::murmur3_32, seed.bloom.1));
     Some(BloomKey { hashes, scalar, retain_iid_limit })
 }
 
@@ -1553,7 +1555,10 @@ mod tests {
                 let cell = direct.clone().hash();
                 assert_eq!(cell, rtdb_columnar::hash_value(&value, 0).unwrap(), "direct and vector cell hash of {value:?}");
                 assert_eq!(cell as u32, crate::operators::equality_cell_hash(&value, &context.timezone), "direct and set cell hash of {value:?}");
-                assert_eq!(direct_bloom_hashes(&batch.columns[0], 0).map(|key| key.hashes.0), Some(cell), "Bloom hash of {value:?}");
+                let seed = StatsSeed::for_tests();
+                assert_eq!(direct_bloom_hashes(&batch.columns[0], 0, seed).map(|key| key.hashes),
+                    Some((rtdb_columnar::hash_value(&value, seed.bloom.0).unwrap(), rtdb_columnar::hash_value_murmur3(&value, seed.bloom.1).unwrap())),
+                    "Bloom hashes of {value:?}");
             }
         }
     }
@@ -1588,8 +1593,9 @@ mod tests {
                 assert!(key.cached(0).is_none());
                 assert_eq!(hash, crate::operators::equality_hash(std::slice::from_ref(&value), &context.timezone));
                 assert_eq!(key.vector_hash().unwrap(), crate::join_storage::hash_values([&value]).unwrap());
-                let bloom = direct_bloom_hashes(&decorated.columns[0], row).unwrap();
-                assert_eq!(bloom.hashes, (rtdb_columnar::hash_value(&value, 0).unwrap(), rtdb_columnar::hash_value_murmur3(&value, 0).unwrap()));
+                let seed = StatsSeed::for_tests();
+                let bloom = direct_bloom_hashes(&decorated.columns[0], row, seed).unwrap();
+                assert_eq!(bloom.hashes, (rtdb_columnar::hash_value(&value, seed.bloom.0).unwrap(), rtdb_columnar::hash_value_murmur3(&value, seed.bloom.1).unwrap()));
             }
             for (left, right, expected) in [(0, 0, Some(true)), (0, 1, None), (2, 1, Some(false))] {
                 assert_eq!(direct_key_equal(&plain.columns[0], left, &decorated.columns[0], right, false), Some(expected));
@@ -1637,8 +1643,9 @@ mod tests {
             assert_eq!(hash, crate::operators::equality_hash(&days[row..=row], &context.timezone));
             assert_eq!(l.vector_hash().unwrap(), crate::join_storage::hash_values(&days[row..=row]).unwrap());
             assert_eq!(r.vector_hash().unwrap(), crate::join_storage::hash_values(&millis[row..=row]).unwrap());
-            let bloom = direct_bloom_hashes(&probe.columns[0], row).unwrap();
-            assert_eq!(bloom.hashes, (rtdb_columnar::hash_value(&millis[row], 0).unwrap(), rtdb_columnar::hash_value_murmur3(&millis[row], 0).unwrap()));
+            let seed = StatsSeed::for_tests();
+            let bloom = direct_bloom_hashes(&probe.columns[0], row, seed).unwrap();
+            assert_eq!(bloom.hashes, (rtdb_columnar::hash_value(&millis[row], seed.bloom.0).unwrap(), rtdb_columnar::hash_value_murmur3(&millis[row], seed.bloom.1).unwrap()));
             assert!(bloom.scalar.is_none() && bloom.retain_iid_limit);
             assert_eq!(l.equal_at(&r, 0, false, &context, None).unwrap(), Some(true));
         }
@@ -2069,9 +2076,10 @@ mod tests {
         assert_eq!(first.vector_hash().unwrap(), crate::join_storage::hash_values(&expected).unwrap());
         assert_eq!(first.equal_at(&second, 0, false, &context, None).unwrap(), Some(true));
         assert!(!first.equals(ArrowKey { columns: &batch.columns, row: 1, projected: false }, None, &context).unwrap());
-        assert_eq!(direct_bloom_hashes(&batch.columns[0], 0).unwrap().hashes, (
-            rtdb_columnar::hash_value(&expected[0], 0).unwrap(),
-            rtdb_columnar::hash_value_murmur3(&expected[0], 0).unwrap(),
+        let seed = StatsSeed::for_tests();
+        assert_eq!(direct_bloom_hashes(&batch.columns[0], 0, seed).unwrap().hashes, (
+            rtdb_columnar::hash_value(&expected[0], seed.bloom.0).unwrap(),
+            rtdb_columnar::hash_value_murmur3(&expected[0], seed.bloom.1).unwrap(),
         ));
     }
 

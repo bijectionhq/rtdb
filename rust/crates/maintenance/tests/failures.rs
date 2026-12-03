@@ -324,7 +324,7 @@ async fn actual_metadata_upload_failure_preserves_storage_anomaly_and_emits_the_
         let rows = [StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([0; 16]), system_from: Timestamp(1), valid_time: Interval::ALL,
             operation: StoredOperation::Put(StructFields::from([("value".into(), Value::I64(1))])), recency: None }];
         let data = build_event_batch(&rows, Some(StructFields::from([("value".into(), LogicalType::Scalar(ScalarType::I64))])), None).unwrap();
-        let mut metadata = MetadataBuilder::new(false, true); metadata.write_leaf(&data).unwrap();
+        let mut metadata = MetadataBuilder::new(false, true, rtdb_types::StatsSeed::for_tests()); metadata.write_leaf(&data).unwrap();
         let (metadata, _) = metadata.finish().unwrap();
         let data = Bytes::from(write_file(&data.schema(), &[data]).unwrap());
         let metadata = Bytes::from(metadata.write().unwrap());

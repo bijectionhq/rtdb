@@ -272,8 +272,9 @@ impl ReplicationDriver {
         let catalog = Arc::clone(&self.fold.head.catalog);
         let store = Arc::clone(self.logs.store());
         let memory = Arc::clone(&self.resolve.memory);
+        let seed = self.fold.head.snapshot.stats_seed();
         leader.flushing = Some(Flushing::Writing { cut, files: Box::pin(async move {
-            flush_cut(&frozen, through, &catalog, &store, &memory).await
+            flush_cut(&frozen, through, &catalog, &store, &memory, seed).await
         }) });
         Ok(())
     }

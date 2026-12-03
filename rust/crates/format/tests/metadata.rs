@@ -82,7 +82,7 @@ fn metadata_counts_masked_struct_children_and_keeps_numeric_bounds() {
     let field = rtdb_columnar::to_field("doc", &ty).unwrap();
     let array = rtdb_columnar::build_array(&ty, &values).unwrap();
     let mut columns = Vec::new();
-    let root = rtdb_format::metadata::column_metadata(&field, array.as_ref(), true, false, &mut columns).unwrap();
+    let root = rtdb_format::metadata::column_metadata(&field, array.as_ref(), true, false, rtdb_types::StatsSeed::for_tests(), &mut columns).unwrap();
     assert_eq!(root, 1);
     assert_eq!(columns[0].field("count"), Some(&Value::I64(2)));
     assert_eq!(columns[0].field("root-col?"), Some(&Value::Bool(false)));
@@ -99,11 +99,11 @@ fn iid_metadata_builds_bloom_when_other_columns_do_not() {
     let field = rtdb_columnar::to_field("_iid", &ty).unwrap();
     let array = rtdb_columnar::build_array(&ty, &values).unwrap();
     let mut columns = Vec::new();
-    rtdb_format::metadata::column_metadata(&field, array.as_ref(), true, false, &mut columns).unwrap();
+    rtdb_format::metadata::column_metadata(&field, array.as_ref(), true, false, rtdb_types::StatsSeed::for_tests(), &mut columns).unwrap();
     let Value::Binary(bytes) = columns[0].field("bytes").unwrap().field("bloom").unwrap() else { panic!("IID bloom is required") };
     let bloom = BloomFilter::from_bytes(bytes).unwrap();
-    assert!(bloom.contains_cell(&field, array.as_ref(), 0).unwrap());
-    assert!(bloom.contains_cell(&field, array.as_ref(), 1).unwrap());
+    assert!(bloom.contains_cell(&field, array.as_ref(), 0, rtdb_types::StatsSeed::for_tests()).unwrap());
+    assert!(bloom.contains_cell(&field, array.as_ref(), 1, rtdb_types::StatsSeed::for_tests()).unwrap());
 }
 
 #[test]
@@ -123,7 +123,7 @@ fn metadata_pages_keep_their_summaries_after_releasing_page_scratch() {
     let fields = BTreeMap::from([("_id".into(), LogicalType::Scalar(ScalarType::I64))]);
     let page = build_event_batch(&events, Some(fields.into()), None).unwrap();
     let memory = MemoryBudget::new(64 << 20);
-    let mut builder = MetadataBuilder::new(false, true);
+    let mut builder = MetadataBuilder::new(false, true, rtdb_types::StatsSeed::for_tests());
     let leaves = (0..64).map(|_| builder.write_leaf_reserved(&page, &memory).unwrap().1).collect::<Vec<_>>();
     assert!(memory.used_bytes() < 8 << 20);
     let serialization = memory.reserve(builder.serialization_bound().unwrap()).unwrap();
@@ -147,7 +147,7 @@ fn metadata_builder_rebases_nested_column_indices_across_data_pages() {
     let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([1; 16]), system_from: Timestamp(10), valid_time: Interval::from_micros(0, 100).unwrap(), operation: StoredOperation::Put(document.clone().into()), recency: None };
     let fields = document.iter().map(|(name, value)| (name.clone(), value.logical_type())).collect();
     let batch = build_event_batch(&[event], Some(fields), None).unwrap();
-    let mut writer = MetadataBuilder::new(false, false);
+    let mut writer = MetadataBuilder::new(false, false, rtdb_types::StatsSeed::for_tests());
     let first = writer.write_leaf(&batch).unwrap();
     let second = writer.write_leaf(&batch).unwrap();
     writer.write_iid_branch([Some(first), None, None, Some(second)]).unwrap();
@@ -172,7 +172,7 @@ fn a_sliced_pages_temporal_bounds_are_those_of_its_own_rows() {
 
     let event = |n: i64| StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([n as u8; 16]), system_from: Timestamp(10 * n), valid_time: Interval::from_micros(n, 100 * n).unwrap(), operation: StoredOperation::Delete, recency: None };
     let batch = build_event_batch(&[event(1), event(2), event(3), event(4)], None, None).unwrap().slice(1, 2);
-    let mut writer = MetadataBuilder::new(false, false);
+    let mut writer = MetadataBuilder::new(false, false, rtdb_types::StatsSeed::for_tests());
     writer.write_leaf(&batch).unwrap();
     let temporal = writer.finish().unwrap().1.temporal_metadata.unwrap();
     assert_eq!((temporal.min_valid_from, temporal.max_valid_from, temporal.min_valid_to, temporal.max_valid_to), (Some(2), Some(3), Some(200), Some(300)));
@@ -186,7 +186,7 @@ fn a_read_metadata_file_retains_its_stored_nodes_rather_than_their_decoded_stati
     use rtdb_format::metadata::MetadataBuilder;
     use rtdb_types::{EntityId, Interval};
 
-    let mut builder = MetadataBuilder::new(false, true);
+    let mut builder = MetadataBuilder::new(false, true, rtdb_types::StatsSeed::for_tests());
     let mut written = Vec::new();
     for page in 0..64i64 {
         let events = (page * 1024..page * 1024 + 1024).map(|id| StoredEvent { position: None,
@@ -214,7 +214,7 @@ fn a_read_metadata_file_retains_its_stored_nodes_rather_than_their_decoded_stati
         let sku = statistics.root_column("sku").unwrap();
         assert_eq!(sku.count(), Some(1024));
         let bloom = rtdb_format::bloom::BloomFilter::from_bytes(sku.bloom().unwrap()).unwrap();
-        assert!(bloom.contains_value(&Value::Utf8(format!("sku-{}", page * 1024))).unwrap());
+        assert!(bloom.contains_value(&Value::Utf8(format!("sku-{}", page * 1024)), rtdb_types::StatsSeed::for_tests()).unwrap());
     }
     let present = |columns: &[Value]| columns.iter().map(|column| match column {
         Value::Struct(fields) => Value::Struct(fields.iter().filter(|(_, value)| !matches!(value, Value::Null)).map(|(key, value)| (key.clone(), value.clone())).collect()),
@@ -238,7 +238,7 @@ fn run_index_admits_its_prefix_before_allocating_and_checks_the_recorded_extent(
     let batch = copy_event_batch_with_recency(&[event], None, None, true).unwrap();
     let data = write_file(&batch.schema(), &[batch.clone(), batch.clone()]).unwrap();
     let memory = MemoryBudget::new(16 << 20);
-    let mut metadata = MetadataBuilder::new(true, true);
+    let mut metadata = MetadataBuilder::new(true, true, rtdb_types::StatsSeed::for_tests());
     let first = metadata.write_leaf(&batch).unwrap();
     let second = metadata.write_leaf(&batch).unwrap();
     metadata.write_recency_branch(vec![(Timestamp(100), first), (Timestamp::MAX, second)]).unwrap();

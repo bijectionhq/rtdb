@@ -844,7 +844,7 @@ async fn persist_with_blooms(state: &PartitionState, store: &MemoryStore, blooms
     for (table, live) in frozen.tables() {
         let events = live.ordered_events().unwrap().iter().map(|event| event.source.event()).collect::<Result<Vec<_>>>().unwrap();
         let batch = build_event_batch(&events, Some(live.column_types().clone()), None).unwrap();
-        let mut metadata = MetadataBuilder::new(false, blooms);
+        let mut metadata = MetadataBuilder::new(false, blooms, rtdb_types::StatsSeed::for_tests());
         metadata.write_leaf(&batch).unwrap();
         let (metadata, statistics) = metadata.finish().unwrap();
         let bytes = write_file(batch.schema().as_ref(), &[batch]).unwrap();

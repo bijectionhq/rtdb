@@ -8,7 +8,7 @@ use std::path::Path;
 use std::sync::Arc;
 use rtdb_columnar::{MemoryBudget, MemoryReservation, OwnedBatch};
 use rtdb_format::{data::{EventBatch, PageEvent}, ipc::ArrowFileWriter, metadata::MetadataBuilder};
-use rtdb_types::{AnomalyKind, Iid, Result, Timestamp};
+use rtdb_types::{AnomalyKind, Iid, Result, StatsSeed, Timestamp};
 use tokio_util::sync::CancellationToken;
 use super::{MergeConfig, MergeOutput, MergePages, OutputSchema, create_file, disk_remaining, limit_writer, open_input, read_page, row_bytes};
 use super::planner::bucket;
@@ -266,17 +266,17 @@ impl StreamingTrie {
     }
 }
 
-pub(super) fn normalize(input: &MergeOutput, config: &MergeConfig, memory: &Arc<MemoryBudget>,
+pub(super) fn normalize(input: &MergeOutput, config: &MergeConfig, memory: &Arc<MemoryBudget>, seed: StatsSeed,
     data_path: &Path, meta_path: &Path, cancellation: &CancellationToken) -> Result<(u64, rtdb_format::log::proto::publication::Summary, RunIndexRef)> {
     if cancellation.is_cancelled() { return Err(crate::closed()); }
     match &input.pages {
-        MergePages::Retained(retained) => normalize_to_files(&input.schema, config, memory, data_path, meta_path, cancellation, |output| {
+        MergePages::Retained(retained) => normalize_to_files(&input.schema, config, memory, seed, data_path, meta_path, cancellation, |output| {
             let read = |page: usize| retained.batches.get(page).cloned().ok_or_else(|| crate::invalid("Retained merge page is missing"));
             normalize_pages(output, read, input, config.page_size)
         }),
         MergePages::Spilled => {
             let (mut reader, _reader_charge) = open_input(File::open(&input.path).map_err(crate::invalid)?, memory)?;
-            normalize_to_files(&input.schema, config, memory, data_path, meta_path, cancellation, |output| {
+            normalize_to_files(&input.schema, config, memory, seed, data_path, meta_path, cancellation, |output| {
                 normalize_pages(output, |page| read_page(&mut reader, page, memory), input, config.page_size)
             })
         }
@@ -284,12 +284,12 @@ pub(super) fn normalize(input: &MergeOutput, config: &MergeConfig, memory: &Arc<
     }
 }
 
-fn normalize_to_files(schema: &OutputSchema, config: &MergeConfig, memory: &Arc<MemoryBudget>, data_path: &Path,
+fn normalize_to_files(schema: &OutputSchema, config: &MergeConfig, memory: &Arc<MemoryBudget>, seed: StatsSeed, data_path: &Path,
     meta_path: &Path, cancellation: &CancellationToken, pages: impl FnOnce(&mut FinalWriter<'_>) -> Result<()>,
 ) -> Result<(u64, rtdb_format::log::proto::publication::Summary, RunIndexRef)> {
     let directory = data_path.parent().ok_or_else(|| crate::invalid("Output path has no parent"))?;
     let arrow_schema = schema.schema()?;
-    let mut output = FinalWriter { data: ArrowFileWriter::new_bounded_reserved(create_file(data_path)?, &arrow_schema, disk_remaining(directory, config.temporary_byte_limit)?, memory)?, metadata: MetadataBuilder::new(schema.recency, true), schema, arrow_schema, memory, metadata_charges: Vec::new(), cancellation, directory, disk_limit: config.temporary_byte_limit };
+    let mut output = FinalWriter { data: ArrowFileWriter::new_bounded_reserved(create_file(data_path)?, &arrow_schema, disk_remaining(directory, config.temporary_byte_limit)?, memory)?, metadata: MetadataBuilder::new(schema.recency, true, seed), schema, arrow_schema, memory, metadata_charges: Vec::new(), cancellation, directory, disk_limit: config.temporary_byte_limit };
     pages(&mut output)?;
     limit_writer(&mut output.data, directory, config.temporary_byte_limit)?;
     let mut data = output.data.finish()?;

@@ -1237,6 +1237,7 @@ config {
 --   2. Compute the trie layout those L0 tries imply, which is what the per-table block files record and what the trie catalog will hold once the adopt has added them.
 --   3. Build the per-table block files and upload one for EVERY table the table catalog knows, not only the tables from step 1.
 --      Per-table cardinality sketches hash the captured live Arrow cells in physical field order and exclude logical nulls.
+--      Those sketches, like the value blooms of meta files, hash under the lineage's stats seed, derived from the lineage secret under `rtdb/stats/v1`, so neither is a function of the values alone.
 --      Native block preparation retains one funded sketch per observed put column, including bottom columns and columns whose selected cells are all absent.
 --      Native block preparation can extend a funded sketch over the suffix of a live table whose retained prefix matches the sketch.
 --      XTDB's per-table block sweep depends on this (BlockGarbageCollector.kt).
@@ -2743,6 +2744,7 @@ surface QueryAccess {
         -- A JVM join probing an IID column uses existing 16-byte IID values and keeps the Bloom filter when it cannot derive a complete candidate set.
         -- A captured probe table row estimate limits a candidate set larger than a singleton to fewer IIDs than the estimated rows.
         -- When an additional distinct candidate exceeds the bound, the probe scan uses the Bloom filter and the join still checks exact equality.
+        -- The pushdown Bloom filter hashes its keys under the stats seed of the database the probe scan reads, and tests only pages written under that seed; the join's own key hash stays unseeded.
         -- The candidate set is stored as a charged sorted slice, and a scan task walks it in the order in which it merges event headers.
         -- Pruning by entity ID requires matching identity domains and proof that the scan's snapshot uses canonical IIDs.
         -- JVM equality filters on an Arrow parameter derive an IID only for a supported identity value.

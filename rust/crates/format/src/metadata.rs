@@ -12,12 +12,13 @@ use arrow_data::{
 };
 use arrow_schema::{DataType, Field, Fields, Schema, SchemaRef, TimeUnit as ArrowTimeUnit, UnionFields, UnionMode};
 use rtdb_columnar::{ArrowCell, MemoryBudget, MemoryReservation};
-use rtdb_types::{Anomaly, Iid, Interval, LogicalType, Result, TimeUnit, Timestamp, Value};
+use rtdb_types::{Anomaly, Iid, Interval, LogicalType, Result, StatsSeed, TimeUnit, Timestamp, Value};
 
 use crate::{
     ipc::{ArrowFile, PageDecoder, inspect_file_reserved},
     page_directory::{PageDirectory, frame_digest},
     run_index::{self, IndexWriter, PointDirectory, PointNode, RunIndexRef, StatisticsReader},
+    statistics::Blooms,
 };
 
 const PAGE_DIRECTORY: &str = "rtdb.page_directory";
@@ -223,7 +224,7 @@ pub struct MetadataBuilder {
     temporal: crate::log::proto::TemporalMetadata,
     iids: Option<crate::IidPrefixRange>,
     recency_branches: bool,
-    calculate_blooms: bool,
+    blooms: Blooms,
 }
 
 struct LeafMetadata {
@@ -235,14 +236,14 @@ struct LeafMetadata {
 
 /// L0 page statistics with page-relative child offsets and a retained allocation.
 #[derive(Clone)]
-pub struct PreparedLeafMetadata(Arc<(LeafMetadata, Arc<MemoryReservation>)>);
+pub struct PreparedLeafMetadata(Arc<(LeafMetadata, StatsSeed, Arc<MemoryReservation>)>);
 
 impl PreparedLeafMetadata {
-    pub fn new(batch: &RecordBatch, memory: &Arc<MemoryBudget>) -> Result<Self> {
+    pub fn new(batch: &RecordBatch, memory: &Arc<MemoryBudget>, seed: StatsSeed) -> Result<Self> {
         let mut reservation = memory.reserve(page_metadata_reservation(batch)?)?;
-        let page = LeafMetadata::measure(batch, false, false, 0)?;
+        let page = LeafMetadata::measure(batch, false, Blooms { all: false, seed }, 0)?;
         retain_leaf_metadata(&mut reservation, &page.columns)?;
-        Ok(Self(Arc::new((page, reservation))))
+        Ok(Self(Arc::new((page, seed, reservation))))
     }
 }
 
@@ -291,9 +292,11 @@ fn retained_node_bytes(node: &MetadataNode) -> Result<usize> {
 fn metadata_size() -> Anomaly { invalid("Metadata allocation exceeds addressable memory") }
 
 impl MetadataBuilder {
-    pub fn new(recency_branches: bool, calculate_blooms: bool) -> Self {
+    /// A file whose blooms, every byte-backed column's when `calculate_blooms` and a root `_iid`'s always, hash under `seed`.
+    pub fn new(recency_branches: bool, calculate_blooms: bool, seed: StatsSeed) -> Self {
         Self { nodes: Vec::new(), column_count: 0, page_count: 0, row_count: 0,
-            temporal: crate::log::proto::TemporalMetadata::default(), iids: None, recency_branches, calculate_blooms }
+            temporal: crate::log::proto::TemporalMetadata::default(), iids: None, recency_branches,
+            blooms: Blooms { all: calculate_blooms, seed } }
     }
 
     pub fn write_nil(&mut self) -> Result<usize> { self.push(MetadataNode::Nil) }
@@ -314,14 +317,15 @@ impl MetadataBuilder {
 
     pub fn write_leaf(&mut self, batch: &RecordBatch) -> Result<usize> {
         let base = i32::try_from(self.column_count).map_err(invalid)?;
-        let page = LeafMetadata::measure(batch, self.recency_branches, self.calculate_blooms, base)?;
+        let page = LeafMetadata::measure(batch, self.recency_branches, self.blooms, base)?;
         self.append_leaf(&page, page.columns.clone())
     }
 
     /// Installs earlier L0 statistics at their actual position in the metadata file.
     pub fn write_prepared_leaf(&mut self, prepared: &PreparedLeafMetadata, memory: &Arc<MemoryBudget>) -> Result<(usize, Arc<MemoryReservation>)> {
-        if self.recency_branches || self.calculate_blooms { return Err(invalid("Prepared statistics require L0 metadata")); }
-        let (page, retained) = prepared.0.as_ref();
+        let (page, seed, retained) = prepared.0.as_ref();
+        if self.recency_branches || self.blooms.all { return Err(invalid("Prepared statistics require L0 metadata")); }
+        if *seed != self.blooms.seed { return Err(invalid("Prepared statistics were hashed under another lineage's seed")); }
         let base = i32::try_from(self.column_count).map_err(invalid)?;
         let LeafSource::Page(columns) = page.columns.0.as_ref() else { unreachable!("Prepared statistics are constructed from a page"); };
         if base == 0 || !crate::statistics::has_child_offsets(columns) {
@@ -386,7 +390,7 @@ impl MetadataBuilder {
 }
 
 impl LeafMetadata {
-    fn measure(batch: &RecordBatch, recency: bool, blooms: bool, base: i32) -> Result<Self> {
+    fn measure(batch: &RecordBatch, recency: bool, blooms: Blooms, base: i32) -> Result<Self> {
         if batch.schema().index_of("_recency").is_ok() != recency { return Err(invalid("Data recency column does not match metadata schema")); }
         let events = crate::data::EventBatch::new(batch.clone())?;
         let iids = events.iids()?;
@@ -1165,7 +1169,7 @@ mod metadata_wave_tests {
             }).collect();
             crate::data::build_event_batch(&events, None, None).unwrap()
         };
-        let mut builder = MetadataBuilder::new(false, true);
+        let mut builder = MetadataBuilder::new(false, true, StatsSeed::for_tests());
         assert_eq!(builder.iid_prefixes(), None);
         builder.write_leaf(&page(&[[5; 16], [7; 16]])).unwrap();
         builder.write_leaf(&page(&[[1; 16], [3; 16]])).unwrap();
@@ -1213,7 +1217,7 @@ mod metadata_wave_tests {
     fn metadata_typed_legs_match_the_legacy_ipc_bytes() {
         for recency in [false, true] {
             for blooms in [false, true] {
-                let mut file = MetadataBuilder::new(recency, blooms);
+                let mut file = MetadataBuilder::new(recency, blooms, StatsSeed::for_tests());
                 file.write_nil().unwrap();
                 let values = [
                     Value::F64(-0.0),

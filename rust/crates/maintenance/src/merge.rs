@@ -26,7 +26,7 @@ use rtdb_format::{data::{EncodedEvent, EventBatch, PageEvent, compacted_event_sc
     log::proto, metadata::MetadataFile};
 use rtdb_index::PartitionValue;
 use rtdb_storage::{ExpectedObject, HeldView, IoRegion, LocalFile, ObjectKey, ObjectStore, ReadReservation, RetainedBytes};
-use rtdb_types::{AnomalyKind, EventOp, Iid, LogicalType, Result, RunEndWidth, ScalarType, StorageEpoch, StorageVersion, TableRef, Timestamp};
+use rtdb_types::{AnomalyKind, EventOp, Iid, LogicalType, Result, RunEndWidth, ScalarType, StatsSeed, StorageEpoch, StorageVersion, TableRef, Timestamp};
 use tokio_util::sync::CancellationToken;
 use crate::{CompactionExecutor, CompactionJob, RecencyMode, SnapshotSource};
 use compact::key::same_time_key;
@@ -672,7 +672,7 @@ impl SegmentCompactor {
                 result => break (directory, result?),
             }
         };
-        self.publish_outputs(job, &entry, directory.path(), outputs, cancellation).await
+        self.publish_outputs(job, &entry, directory.path(), outputs, snapshot.snapshot().stats_seed(), cancellation).await
     }
 
     async fn merge_inputs(&self, job: &CompactionJob, snapshot: &PartitionValue, slug: &rtdb_format::keys::TableSlug, directory: &Path,
@@ -985,9 +985,9 @@ impl MergeOutput {
         Ok(())
     }
 
-    fn normalize(&mut self, config: &MergeConfig, memory: &Arc<MemoryBudget>, data: &Path, meta: &Path,
+    fn normalize(&mut self, config: &MergeConfig, memory: &Arc<MemoryBudget>, seed: StatsSeed, data: &Path, meta: &Path,
         cancellation: &CancellationToken) -> Result<(u64, rtdb_format::log::proto::publication::Summary, RunIndexRef)> {
-        let result = layout::normalize(self, config, memory, data, meta, cancellation);
+        let result = layout::normalize(self, config, memory, seed, data, meta, cancellation);
         if !matches!(self.pages, MergePages::Retained(_)) || !result.as_ref().is_err_and(|error| error.is(AnomalyKind::ResourceExhausted)) {
             return result;
         }
@@ -997,7 +997,7 @@ impl MergeOutput {
         }
         self.start_spill(config, memory, cancellation)?;
         self.finish(config, memory, cancellation)?;
-        layout::normalize(self, config, memory, data, meta, cancellation)
+        layout::normalize(self, config, memory, seed, data, meta, cancellation)
     }
 }
 
@@ -1187,7 +1187,7 @@ mod tests {
         let mut output = compactor.merge_tasks(&job, &mut inputs, &plan, initial, &CancellationToken::new()).await?;
         let [current] = output.as_mut_slice() else { panic!("expected one current output") };
         let (data, meta) = (directory.path().join("rewritten.arrow"), directory.path().join("rewritten.meta.arrow"));
-        current.normalize(&MergeConfig::default(), &memory, &data, &meta, &CancellationToken::new())?;
+        current.normalize(&MergeConfig::default(), &memory, StatsSeed::for_tests(), &data, &meta, &CancellationToken::new())?;
 
         let metadata = MetadataFile::read_reader(File::open(meta).map_err(crate::invalid)?)?;
         let leaves: Vec<_> = metadata.nodes().iter()
@@ -1199,9 +1199,9 @@ mod tests {
             "the bounds the erased rows set are recomputed from the rows that remain");
         let name = statistics.root_column("name").and_then(|column| column.bloom()).expect("the page records a bloom of its names");
         let bloom = BloomFilter::from_bytes(name)?;
-        assert!(bloom.contains_value(&Value::Utf8("kept".into()))?);
+        assert!(bloom.contains_value(&Value::Utf8("kept".into()), StatsSeed::for_tests())?);
         for erased in ["lowest", "highest"] {
-            assert!(!bloom.contains_value(&Value::Utf8(erased.into()))?, "the bloom no longer holds {erased}");
+            assert!(!bloom.contains_value(&Value::Utf8(erased.into()), StatsSeed::for_tests())?, "the bloom no longer holds {erased}");
         }
         Ok(())
     }
@@ -1854,7 +1854,7 @@ mod tests {
             let normalize = |output: &mut MergeOutput, name| {
                 let data = directory.join(format!("{name}.arrow"));
                 let meta = directory.join(format!("{name}.meta.arrow"));
-                output.normalize(&config, &memory, &data, &meta, &cancellation).unwrap();
+                output.normalize(&config, &memory, StatsSeed::for_tests(), &data, &meta, &cancellation).unwrap();
                 (Arc::<[u8]>::from(std::fs::read(data).unwrap()), MetadataFile::read_reader(File::open(meta).unwrap()).unwrap())
             };
             let (retained_data, retained_meta) = normalize(&mut retained, "retained");
@@ -1918,7 +1918,7 @@ mod tests {
                 output.finish(&config, &memory, &cancellation).unwrap();
                 let data = directory.join(format!("{name}.arrow"));
                 let meta = directory.join(format!("{name}.meta.arrow"));
-                output.normalize(&config, &memory, &data, &meta, &cancellation).unwrap();
+                output.normalize(&config, &memory, StatsSeed::for_tests(), &data, &meta, &cancellation).unwrap();
                 (Arc::<[u8]>::from(std::fs::read(data).unwrap()), MetadataFile::read_reader(File::open(meta).unwrap()).unwrap())
             };
             let (data, meta) = normalize(&mut retained, "retained");
@@ -2019,13 +2019,13 @@ mod tests {
         cancelled.cancel();
         let meta = directory.path().join("meta.arrow");
         let data = directory.path().join("cancelled.arrow");
-        assert_eq!(output.normalize(&config, &memory, &data, &meta, &cancelled).unwrap_err().code, crate::closed().code);
+        assert_eq!(output.normalize(&config, &memory, StatsSeed::for_tests(), &data, &meta, &cancelled).unwrap_err().code, crate::closed().code);
         assert!(!data.exists());
         assert!(!meta.exists());
 
         let limited = MergeConfig { temporary_byte_limit: disk_usage(directory.path()).unwrap() + 1, ..config };
         let data = directory.path().join("limited.arrow");
-        let error = output.normalize(&limited, &memory, &data, &meta, &CancellationToken::new()).unwrap_err();
+        let error = output.normalize(&limited, &memory, StatsSeed::for_tests(), &data, &meta, &CancellationToken::new()).unwrap_err();
         assert!(error.message.unwrap().contains("Arrow output byte limit exceeded"));
         assert!(disk_usage(directory.path()).unwrap() <= limited.temporary_byte_limit);
         assert!(!meta.exists());
@@ -2055,14 +2055,14 @@ mod tests {
 
         let data = directory.path().join("data.arrow");
         let meta = directory.path().join("meta.arrow");
-        let (data_size, _, _) = output.normalize(&config, &memory, &data, &meta, &cancellation).unwrap();
+        let (data_size, _, _) = output.normalize(&config, &memory, StatsSeed::for_tests(), &data, &meta, &cancellation).unwrap();
         let expected = std::fs::read(&meta).unwrap();
         remove_temporary_file(&data).unwrap();
         remove_temporary_file(&meta).unwrap();
 
         let exact = data_size + expected.len() as u64;
         let limited = MergeConfig { temporary_byte_limit: exact - 1, ..config.clone() };
-        let error = output.normalize(&limited, &memory, &data, &meta, &cancellation).unwrap_err();
+        let error = output.normalize(&limited, &memory, StatsSeed::for_tests(), &data, &meta, &cancellation).unwrap_err();
         assert_eq!(error.message.as_deref(), Some("Compaction temporary disk budget exceeded"));
         assert!(!meta.exists());
         assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 1);
@@ -2070,7 +2070,7 @@ mod tests {
         remove_temporary_file(&data).unwrap();
 
         let limited = MergeConfig { temporary_byte_limit: exact, ..config };
-        output.normalize(&limited, &memory, &data, &meta, &cancellation).unwrap();
+        output.normalize(&limited, &memory, StatsSeed::for_tests(), &data, &meta, &cancellation).unwrap();
         assert_eq!(std::fs::read(&meta).unwrap(), expected);
         assert_eq!(disk_usage(directory.path()).unwrap(), exact);
         drop(output);
@@ -2121,7 +2121,7 @@ mod tests {
         let mut writer = ArrowFileWriter::new(create_file(&reference).unwrap(), expected.schema_ref()).unwrap();
         writer.write_event_page(&expected, &memory).unwrap();
         writer.finish().unwrap();
-        let mut metadata = rtdb_format::metadata::MetadataBuilder::new(false, true);
+        let mut metadata = rtdb_format::metadata::MetadataBuilder::new(false, true, StatsSeed::for_tests());
         metadata.write_leaf(&expected).unwrap();
         let (metadata, _) = metadata.finish().unwrap();
 
@@ -2187,7 +2187,7 @@ mod tests {
 
             let reference = directory.join("rebuilt.arrow");
             let mut writer = ArrowFileWriter::new(create_file(&reference).unwrap(), &schema).unwrap();
-            let mut metadata = rtdb_format::metadata::MetadataBuilder::new(false, true);
+            let mut metadata = rtdb_format::metadata::MetadataBuilder::new(false, true, StatsSeed::for_tests());
             let mut leaves = Vec::new();
             for events in events.chunks(page_size) {
                 let batch = rtdb_format::data::copy_event_batch_with_recency(events, fields.clone(), None, false).unwrap();
