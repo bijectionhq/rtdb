@@ -146,7 +146,7 @@ pub(super) fn detail(native: Anomaly) -> Error {
         Native::Fault => Category::Fault,
     };
     let stable = match native.code.as_str() {
-        "rtdb/erased-under-view" | "rtdb/cursor-expired" | "rtdb/unknown-branch"
+        "rtdb/erased-under-view" | "rtdb/unit-erased" | "rtdb/history-window" | "rtdb/cursor-expired" | "rtdb/unknown-branch"
         | "rtdb.store/hold-deadline" | "rtdb.store/hold-quota" | "rtdb.store/hold-unavailable"
         | "rtdb.store/hold-unsupported"
         | "rtdb.store/derivation-work-bound"
@@ -268,6 +268,21 @@ mod tests {
             let bytes = status.metadata().get_bin("rtdb-error-bin").unwrap().to_bytes().unwrap();
             assert_eq!(status.code(), grpc);
             assert_eq!(Error::decode(bytes).unwrap().code, code);
+        }
+    }
+
+    #[test]
+    fn historical_read_refusals_keep_their_codes_through_native_flight() {
+        for (native, code, category, grpc) in [
+            (Native::Forbidden, "rtdb/unit-erased", Category::Forbidden, Code::PermissionDenied),
+            (Native::Incorrect, "rtdb/history-window", Category::Incorrect, Code::InvalidArgument),
+        ] {
+            let status = map_status(crate::error::status(Anomaly::new(native, code, "Historical read refused")));
+            let bytes = status.metadata().get_bin("rtdb-error-bin").unwrap().to_bytes().unwrap();
+            let detail = Error::decode(bytes).unwrap();
+            assert_eq!(status.code(), grpc);
+            assert_eq!(detail.code, code);
+            assert_eq!(detail.category, category as i32);
         }
     }
 

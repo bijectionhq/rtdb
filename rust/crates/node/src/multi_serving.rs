@@ -303,11 +303,11 @@ impl MultiFollower {
 
     /// Select a locally retained head for an assigned exact scope, whose statements each make their own tables resident.
     pub async fn retained_head(
-        &self, basis: Basis, _now: Timestamp, cancellation: &CancellationToken,
+        &self, basis: Basis, now: Timestamp, cancellation: &CancellationToken,
     ) -> Result<QueryHead> {
         self.serving.serve(async {
             cancellation.run_until_cancelled(async {
-                let (head, cut, generation, root_lease) = self.select(At::Exactly(basis)).await?;
+                let (head, cut, generation, root_lease) = self.select(At::Exactly(basis), now).await?;
                 let custody_scan = CustodyScan::at(&head.meta, self.serving.tokens.custody_vault());
                 Ok(QueryHead { head, cut, custody_groups: BTreeSet::new(), custody_scan, key_generation: Some(generation), root_lease })
             }).await.ok_or_else(interrupted)?
@@ -315,11 +315,11 @@ impl MultiFollower {
     }
 
     async fn query_view(
-        &self, source: QuerySource, _now: Timestamp, cancellation: &CancellationToken,
+        &self, source: QuerySource, now: Timestamp, cancellation: &CancellationToken,
     ) -> Result<QueryView> {
         self.serving.serve(async {
             cancellation.run_until_cancelled(async {
-                let (head, selected, generation, root_lease) = self.select(source.at).await?;
+                let (head, selected, generation, root_lease) = self.select(source.at, now).await?;
                 Ok(QueryView {
                     snapshot: cut::snapshot(&head, selected, &source.reads).await?, cut: selected, claim: None, custody_groups: BTreeSet::new(),
                     custody_contributors: Some(BTreeSet::new()), scoped_source_basis: None, label_filter: None,
@@ -330,13 +330,14 @@ impl MultiFollower {
         }).await
     }
 
-    async fn select(&self, at: At) -> Result<(HeadState, Cut, u64, Option<RootLease>)> {
+    async fn select(&self, at: At, now: Timestamp) -> Result<(HeadState, Cut, u64, Option<RootLease>)> {
         let at = self.confirmed(at).await?;
         if !matches!(at, At::Latest | At::AtLeast(_) | At::Exactly(_)) {
             return Err(Anomaly::unsupported("rtdb/follower-source", "The follower selects Latest, AtLeast or Exactly"));
         }
         let (head, generation, root_lease) = self.leased_follower_head().await?;
         let selected = cut::resolve(&head, &self.serving.storage, at).await?;
+        self.serving.require_history(&head, selected, now).await?;
         Ok((head, selected, generation, root_lease))
     }
 
@@ -597,6 +598,17 @@ impl MultiServing {
         database.job_root().map(|root| LeasedRoot { inc: Uuid::from_bytes(self.incarnation), through: root.through, digest: root.digest })
     }
 
+    /// Refuses a cut below `head` that the history window no longer covers. The floor is the newest announced root
+    /// rather than the oldest retained one, which this residence does not learn.
+    async fn require_history(&self, head: &HeadState, selected: Cut, now: Timestamp) -> Result<()> {
+        if selected == head.cut() { return Ok(()); }
+        let (window, root) = {
+            let database = self.database.lock().await;
+            (database.history_window(), database.job_root())
+        };
+        cut::within_history(selected, root.map(|root| root.through), window, now)
+    }
+
     /// `head` with a guard on its root, for a read that finishes within the call.
     async fn leased(&self, head: impl Future<Output = Result<HeadReply>>) -> Result<(HeadState, u64, Option<RootLease>)> {
         let reply = head.await?;
@@ -628,12 +640,13 @@ impl MultiServing {
         Ok(reply)
     }
 
-    async fn open_query_head(&self, at: At, cancellation: &CancellationToken) -> Result<QueryHead> {
+    async fn open_query_head(&self, at: At, now: Timestamp, cancellation: &CancellationToken) -> Result<QueryHead> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
                 let reply = self.query_reply(at).await?;
                 let root_lease = self.lease(&reply);
                 let selected = cut::resolve(&reply.head, &self.storage, at).await?;
+                self.require_history(&reply.head, selected, now).await?;
                 self.generations.check(reply.generation).await?;
                 Ok(QueryHead {
                     head: reply.head.clone(), cut: selected, custody_groups: BTreeSet::new(),
@@ -645,7 +658,7 @@ impl MultiServing {
     }
 
     async fn open_query_view(
-        &self, source: QuerySource, track: bool, cancellation: &CancellationToken,
+        &self, source: QuerySource, track: bool, now: Timestamp, cancellation: &CancellationToken,
     ) -> Result<QueryView> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
@@ -654,6 +667,7 @@ impl MultiServing {
                 let head = &reply.head;
                 let generation = reply.generation;
                 let selected = cut::resolve(head, &self.storage, source.at).await?;
+                self.require_history(head, selected, now).await?;
                 let snapshot = cut::snapshot(head, selected, &source.reads).await?;
                 let custody_scan = CustodyScan::at(&head.meta, self.tokens.custody_vault());
                 drop(reply);
@@ -847,6 +861,7 @@ impl ServingDriver for MultiServing {
                     head.meta.require_local_custody()?;
                     match scope.query(&head, &self.storage, &self.memory, source, now).await {
                         Ok((mut view, raw)) => {
+                            self.require_history(&head, Cut { basis: raw, system_time: view.cut.system_time }, now).await?;
                             if track {
                                 view.claim = Some(self.tokens.issuer().await?.seal_scoped_claim(raw, &scope.labels).await?);
                             }
@@ -937,13 +952,13 @@ impl ServingDriver for MultiServing {
     }
 
     async fn query(
-        &self, source: QuerySource, track: bool, _now: Timestamp, cancellation: &CancellationToken,
+        &self, source: QuerySource, track: bool, now: Timestamp, cancellation: &CancellationToken,
     ) -> Result<QueryView> {
-        self.open_query_view(source, track, cancellation).await
+        self.open_query_view(source, track, now, cancellation).await
     }
 
-    async fn query_head(&self, at: At, _now: Timestamp, cancellation: &CancellationToken) -> Result<QueryHead> {
-        self.open_query_head(at, cancellation).await
+    async fn query_head(&self, at: At, now: Timestamp, cancellation: &CancellationToken) -> Result<QueryHead> {
+        self.open_query_head(at, now, cancellation).await
     }
 
     async fn read_store(
@@ -1035,7 +1050,7 @@ impl ServingDriver for MultiServing {
     }
 
     async fn query_workload_root(
-        &self, source: QuerySource, cut: WorkloadReadCut, _now: Timestamp, cancellation: &CancellationToken,
+        &self, source: QuerySource, cut: WorkloadReadCut, now: Timestamp, cancellation: &CancellationToken,
     ) -> Result<QueryView> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
@@ -1052,6 +1067,7 @@ impl ServingDriver for MultiServing {
                         "The requested basis is outside the admitted writer cut").with_kind(AnomalyKind::BasisAhead)),
                 };
                 let selected = crate::serving::cut::exact(&head, &self.storage, basis).await?;
+                self.require_history(&head, selected, now).await?;
                 let snapshot = cut::snapshot(&head, selected, &source.reads).await?;
                 self.database.lock().await.check_generation(generation).await?;
                 Ok(QueryView {
@@ -2177,5 +2193,69 @@ mod tests {
         let [group] = page.groups.as_slice() else { panic!("expected one change group"); };
         let [row] = group.rows.as_slice() else { panic!("expected one changed row"); };
         assert_eq!(row.id, EntityId::Integer(4));
+    }
+
+    fn notes_at(at: At) -> QuerySource {
+        QuerySource { at, reads: Reads::Tables(vec![TableRef::new("public", "notes")]) }
+    }
+
+    async fn windowed_writer(window: Duration) -> (TestCell, Arc<AtomicI64>, MultiServing) {
+        let clock = Arc::new(AtomicI64::new(10));
+        let cell = TestCell::new({
+            let clock = Arc::clone(&clock);
+            Arc::new(move || Timestamp(clock.load(Ordering::Relaxed)))
+        });
+        let id = Uuid::from_u128(1);
+        let log = cell.log(id).await;
+        let database = cell.writer(id, &log, 1).await.with_history_window(window).unwrap();
+        let writer = MultiServing::new(database, Arc::clone(&cell.memory), Arc::clone(&cell.buffers));
+        (cell, clock, writer)
+    }
+
+    #[tokio::test]
+    async fn an_as_of_read_is_served_inside_the_history_window_and_refused_just_outside_it() {
+        let window = Duration::from_micros(100);
+        let (cell, clock, writer) = windowed_writer(window).await;
+        let now = || Timestamp(clock.load(Ordering::Relaxed));
+        let cancellation = CancellationToken::new();
+        let first = writer.transact(write(1, "one", None), &cancellation).await.unwrap();
+        clock.store(20, Ordering::Relaxed);
+        writer.transact(write(2, "two", None), &cancellation).await.unwrap();
+        writer.database().lock().await.retained_root(None).await.unwrap();
+
+        let earliest = first.system_time.0;
+        clock.store(earliest + i64::try_from(window.as_micros()).unwrap(), Ordering::Relaxed);
+        let view = writer.query(notes_at(At::AsOf(first.system_time)), false, now(), &cancellation).await.unwrap();
+        assert_eq!(view.cut.basis, first.basis);
+        assert_eq!(titles(view, &cell).await, vec![Value::Utf8("one".into())]);
+
+        clock.fetch_add(1, Ordering::Relaxed);
+        let refused = writer.query(notes_at(At::AsOf(first.system_time)), false, now(), &cancellation).await.err().unwrap();
+        assert_eq!(refused.code, "rtdb/history-window");
+        assert_eq!(refused.category, AnomalyCategory::Incorrect);
+        assert_eq!(refused.context["earliest-system-time"], earliest + 1);
+        let held = writer.query_head(At::AsOf(first.system_time), now(), &cancellation).await.err().unwrap();
+        assert_eq!(held.code, "rtdb/history-window");
+    }
+
+    #[tokio::test]
+    async fn without_a_history_window_an_exact_read_from_the_newest_root_on_is_still_served() {
+        let (cell, clock, writer) = windowed_writer(Duration::ZERO).await;
+        let now = || Timestamp(clock.load(Ordering::Relaxed));
+        let cancellation = CancellationToken::new();
+        let first = writer.transact(write(1, "one", None), &cancellation).await.unwrap();
+        clock.store(20, Ordering::Relaxed);
+        let second = writer.transact(write(2, "two", None), &cancellation).await.unwrap();
+        let (through, _) = writer.database().lock().await.retained_root(None).await.unwrap();
+        assert!(second.basis.position() >= through, "the second write is at or after the newest root");
+        clock.store(30, Ordering::Relaxed);
+        writer.transact(write(3, "three", None), &cancellation).await.unwrap();
+        clock.store(40, Ordering::Relaxed);
+
+        let view = writer.query(notes_at(At::Exactly(second.basis)), false, now(), &cancellation).await.unwrap();
+        assert_eq!(view.cut.basis, second.basis);
+        assert_eq!(titles(view, &cell).await, vec![Value::Utf8("two".into())]);
+        let refused = writer.query(notes_at(At::Exactly(first.basis)), false, now(), &cancellation).await.err().unwrap();
+        assert_eq!(refused.code, "rtdb/history-window");
     }
 }

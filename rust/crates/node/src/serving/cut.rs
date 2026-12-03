@@ -1,9 +1,9 @@
-use std::{cell::RefCell, collections::BTreeSet, sync::Arc};
+use std::{cell::RefCell, collections::BTreeSet, sync::Arc, time::Duration};
 
 use rtdb_index::{Snapshot, head::{Cut, HeadState}};
 use rtdb_plan::{Catalog, QualifiedTable, TableBinding};
 use rtdb_storage::cache::BufferPool;
-use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, OverloadCause, Result, TableRef, rtdb_v1::{At, Basis}};
+use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, OverloadCause, Result, TableRef, Timestamp, rtdb_v1::{At, Basis}};
 
 use super::QueryHead;
 
@@ -65,6 +65,18 @@ pub async fn exact(head: &HeadState, storage: &Arc<BufferPool>, basis: Basis) ->
     if basis > current.basis { return Err(basis_ahead()); }
     if basis == current.basis { return Ok(current); }
     Ok(Cut { basis, system_time: super::reads::batch_time(head, storage, basis.position()).await? })
+}
+
+/// Refuses `cut` when its system time is earlier than `now - window`, unless it is at or after the batch position
+/// `rooted_through` of the newest root. Without a root nothing has been compacted, so every cut is still readable.
+pub fn within_history(cut: Cut, rooted_through: Option<u64>, window: Duration, now: Timestamp) -> Result<()> {
+    let earliest = Timestamp(now.0.saturating_sub(i64::try_from(window.as_micros()).unwrap_or(i64::MAX)));
+    if cut.system_time >= earliest || rooted_through.is_none_or(|through| cut.basis.position() >= through) {
+        return Ok(());
+    }
+    Err(Anomaly::incorrect("rtdb/history-window",
+        format!("The read's system time is outside the database's history window; the earliest readable system time is {} microseconds since the epoch", earliest.0))
+        .with_context("earliest-system-time", earliest.0.into()))
 }
 
 /// The head's snapshot with the files of the tables `reads` scans, capped at the cut's system time below the head.
@@ -165,7 +177,25 @@ mod tests {
     use rtdb_index::{catalog::PageCache, fold_meta::FoldMeta, head::HeadState};
     use rtdb_storage::{MemoryStore, ObjectStore, reclaim::names::legacy_incarnation};
 
-    use super::{Reads, snapshot, within_residency};
+    use std::time::Duration;
+
+    use rtdb_index::head::Cut;
+    use rtdb_types::{Timestamp, rtdb_v1::Basis};
+
+    use super::{Reads, snapshot, within_history, within_residency};
+
+    #[test]
+    fn a_cut_before_the_window_is_readable_only_from_the_newest_root_on() {
+        let cut = |position, time| Cut { basis: Basis::new([1; 16], position), system_time: Timestamp(time) };
+        let window = Duration::from_micros(100);
+        within_history(cut(3, 900), Some(5), window, Timestamp(1_000)).unwrap();
+        within_history(cut(5, 10), Some(5), window, Timestamp(1_000)).unwrap();
+        within_history(cut(3, 10), None, window, Timestamp(1_000)).unwrap();
+        let refused = within_history(cut(4, 899), Some(5), window, Timestamp(1_000)).unwrap_err();
+        assert_eq!(refused.code, "rtdb/history-window");
+        assert_eq!(refused.category, rtdb_types::AnomalyCategory::Incorrect);
+        assert_eq!(refused.context["earliest-system-time"], 900);
+    }
 
     #[test]
     fn a_read_that_names_no_tables_is_refused_past_its_residency_budget() {
