@@ -1,5 +1,8 @@
+import RTDB.Core.History.Time
+import RTDB.Read.Visibility
 import RTDB.System.Default.Port
 import RTDB.System.Compose.Kafka
+import RTDB.System.Execution.ErasureRead
 import RTDB.Writer.Kafka
 
 set_option autoImplicit false
@@ -79,5 +82,35 @@ theorem accepted_source_coordinate_matches_the_kafka_slot {Value : Type}
   obtain ⟨positive, frame, batch, atSlot, entry, recorded⟩ := resolved_intake_points_to_batch _ accepted
   have actual := kafka_frame_uses_physical_index ((run.state time).log db) (position - 1) atSlot
   exact ⟨frame, batch, atSlot, actual.trans (Nat.sub_add_cancel (Nat.succ_le_of_lt positive)), entry, recorded⟩
+
+theorem using_raw_kafka_time_can_distinguish_scoped_receipts :
+    let caller : SessionId := ⟨1, 1⟩
+    let digest : Core.Digest := Vector.replicate 32 0
+    let atSlot (position : Nat) (entry : Core.Entry Nat) : Core.Framed Nat :=
+      ⟨position, ⟨digest, none⟩, ⟨entry, digest⟩⟩
+    let batch (time : Int) (label : Nat) (iidByte : UInt8) : Core.Entry Nat :=
+      let iid := Vector.replicate 16 iidByte
+      .batch ⟨time, [.put ⟨"public", "items"⟩ iid ⟨0, 1⟩ label], none, none⟩
+    let part (suffix : List (Kafka.Produced Nat)) : Kafka.Partition Nat :=
+      ⟨.claim caller 1 .none 0 (atSlot 1 (.claim ⟨1, .writer⟩)) ::
+        .write caller 1 0 0 (atSlot 2 (batch 10 1 0)) :: suffix, 0, Nat.zero_le _⟩
+    let baseline := part [.write caller 1 1 0 (atSlot 3 (batch 20 1 1))]
+    let withHidden := part [.write caller 1 1 0 (atSlot 3 (batch 20 2 2)),
+      .write caller 1 2 0 (atSlot 4 (batch 21 1 1))]
+    let labelled (journal : Kafka.Partition Nat) : List (Read.Visibility.LabelledBatch Nat) :=
+      journal.view.history.filterMap fun slot => do
+        let frame ← slot
+        let .batch content := frame.stored.entry | none
+        let labels := content.ops.filterMap fun
+          | .put _ _ _ label => some label
+          | _ => none
+        pure ⟨frame.pos, labels⟩
+    Core.History.Time.assign none (some 10) (.observed 20) = .ok 20 ∧
+      Core.History.Time.assign none (some 20) (.observed 20) = .ok 21 ∧
+      Read.Visibility.projectedCoordinates (· == 1) 3 (labelled baseline) = (2, 2) ∧
+      Read.Visibility.projectedCoordinates (· == 1) 4 (labelled withHidden) = (2, 2) ∧
+      Execution.recordedTimeThrough baseline.view 3 = 20 ∧
+      Execution.recordedTimeThrough withHidden.view 4 = 21 := by
+  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 end RTDB.System.Default
