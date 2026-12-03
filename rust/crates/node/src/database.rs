@@ -514,7 +514,8 @@ impl DatabaseFactory {
                 "node_allocated_bytes": self.memory.used_bytes(),
                 "node_limit_bytes": self.memory.limit_bytes(),
             }));
-            let secondaries = BTreeMap::new();
+            let secondaries = recovered.partition.value().head()?.meta.attached_databases()
+                .map(|(name, configuration)| (name.to_owned(), configuration.clone())).collect::<BTreeMap<_, _>>();
             let partition = Arc::clone(&recovered.partition);
             let opened_catalog = Arc::clone(&recovered.catalog);
             let progress = ProgressMonitor::new(recovered.progress.clone());

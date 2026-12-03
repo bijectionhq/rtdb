@@ -2641,6 +2641,7 @@ async fn catalog_transactions_advance_system_time_and_replay_in_order() {
         let (reopened, driver) = running(settings, boot()).await;
         reopened.sync_all(Duration::from_secs(10), &token).await.unwrap();
         assert!(reopened.catalog().secondary_databases().contains_key("secondary"));
+        assert!(reopened.catalog().database("secondary").is_ok(), "the reopened primary re-attaches its secondary from the installed root");
         assert_eq!(reopened.catalog().database("xtdb").unwrap().progress().current().tx_key, Some(refused.tx_key()));
         let mut session = reopened.session("xtdb", Arc::new(Authority)).unwrap();
         let cursor = session.query_sql("SELECT committed FROM xt.txs FOR ALL VALID_TIME ORDER BY _id", vec![]).await.unwrap();
