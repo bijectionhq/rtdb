@@ -95,7 +95,7 @@ rust/crates/format/src/envelope/wire.rs	native_append_projection	verus	merge	r-w
 rust/crates/format/src/publication_identity.rs	catalog_cut	verus	merge	r-w2-fold	fold	design	retired
 rust/crates/format/src/publication_identity.rs	certified_checkpoint	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
 rust/crates/format/src/publication_identity.rs	fold	verus	keep	r-w2-replication	fold	design	active
-rust/crates/format/src/publication_identity.rs	local_repair	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
+rust/crates/format/src/publication_identity.rs	local_repair	verus	retire	r-w9-retire-docs	local anchor removed at d7654ac126, exact archived baseline and controls in W9-local-repair-anchor	design	retired
 rust/crates/format/src/reset_retirement_step.rs	reclaim_kernel	verus	keep	r-w2-replication	RTDB.Reclaim	design	active
 rust/crates/format/src/reset_retirement_step.rs	reset_retirement	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
 rust/crates/format/src/stage_binding.rs	acceptance_stage	verus	keep	r-w2-replication	acceptance stage field preservation	design	active
@@ -244,7 +244,7 @@ rust/crates/storage/src/log/guarded_sample.rs	guarded_append_sample	verus	merge	
 rust/crates/storage/src/read_drain_decision.rs	hosted_replay_custody	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
 rust/crates/storage/src/remote_version_step.rs	reclaim_kernel	verus	keep	r-w3-storage	RTDB.Reclaim	design	active
 rust/crates/storage/src/remote_version_step.rs	s3_object_version	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
-rust/crates/storage/src/repair_anchor_decision.rs	local_repair	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
+rust/crates/storage/src/repair_anchor_decision.rs	local_repair	verus	retire	r-w9-retire-docs	local anchor removed at d7654ac126, exact archived baseline and controls in W9-local-repair-anchor	design	retired
 rust/crates/temporal/src/basis_step.rs	temporal	verus	keep	r-w4-temporal	RTDB.Core.Temporal / RTDB.Repr.Temporal	design	active
 rust/crates/temporal/src/ceiling_step.rs	ceiling	verus	merge	r-w4-temporal	temporal	design	active
 rust/crates/temporal/src/ceiling_step.rs	temporal	verus	keep	r-w4-temporal	RTDB.Core.Temporal / RTDB.Repr.Temporal	design	active
@@ -1227,12 +1227,12 @@ verification/verus/live_row_address/laws.rs	-	verus	keep	r-w5-compaction	RTDB.Re
 verification/verus/live_row_address/laws.rs	live_row_address	verus	keep	r-w5-compaction	RTDB.Repr	design	active
 verification/verus/live_row_address/proof.rs	-	verus	keep	r-w5-compaction	RTDB.Repr	design	active
 verification/verus/live_row_address/proof.rs	live_row_address	verus	keep	r-w5-compaction	RTDB.Repr	design	active
-verification/verus/local_repair/area.json	-	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
-verification/verus/local_repair/area.json	local_repair	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
-verification/verus/local_repair/laws.rs	-	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
-verification/verus/local_repair/laws.rs	local_repair	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
-verification/verus/local_repair/proof.rs	-	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
-verification/verus/local_repair/proof.rs	local_repair	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
+verification/verus/local_repair/area.json	-	verus	retire	r-w9-retire-docs	local anchor removed at d7654ac126, exact archived baseline and controls in W9-local-repair-anchor	design	retired
+verification/verus/local_repair/area.json	local_repair	verus	retire	r-w9-retire-docs	local anchor removed at d7654ac126, exact archived baseline and controls in W9-local-repair-anchor	design	retired
+verification/verus/local_repair/laws.rs	-	verus	retire	r-w9-retire-docs	local anchor removed at d7654ac126, exact archived baseline and controls in W9-local-repair-anchor	design	retired
+verification/verus/local_repair/laws.rs	local_repair	verus	retire	r-w9-retire-docs	local anchor removed at d7654ac126, exact archived baseline and controls in W9-local-repair-anchor	design	retired
+verification/verus/local_repair/proof.rs	-	verus	retire	r-w9-retire-docs	local anchor removed at d7654ac126, exact archived baseline and controls in W9-local-repair-anchor	design	retired
+verification/verus/local_repair/proof.rs	local_repair	verus	retire	r-w9-retire-docs	local anchor removed at d7654ac126, exact archived baseline and controls in W9-local-repair-anchor	design	retired
 verification/verus/maintenance_class/README.md	-	verus	rewrite	r-w2-fold	checkpoint bound	design	active
 verification/verus/maintenance_class/area.json	-	verus	rewrite	r-w2-fold	checkpoint bound	design	active
 verification/verus/maintenance_class/area.json	maintenance_class	verus	rewrite	r-w2-fold	checkpoint bound	design	active

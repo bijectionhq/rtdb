@@ -108,18 +108,18 @@ Production cutover requires checkpoint enumeration and collection to use the all
 
 [RepairAnchorRetention](../lean/RepairAnchorRetention.lean) proves coverage for arbitrary file identities and finite schedules of publication, head advance, anchor replacement, selection, removal, and restart.
 The model assumes durable publication and a monotone serving head.
-The native installer checks the exact current head and export before publishing the anchor.
-The native collector holds the filesystem gate through the deletion decision and effect.
+The block-era installer checked the exact current head and export before publishing the anchor.
+The local collector keeps the filesystem recovery gate through the deletion decision and effect.
 [The bounded TLC model](../tla/RepairAnchorRetention.tla) includes three block indices and checkpoint catalog, table and offload files at each index.
 It distinguishes the visible anchor from its last durable value.
 The check explores 5,766 states and rejects late admission of an older cut, removal without the anchor check, an acknowledged anchor lost on restart, and removal based on an unsynchronized successor.
 It reaches physical removal of an older offload after advancing the anchor and restarting.
-The native regression runs the automatic collector, repairs to an older target using its real offloaded transaction, and observes removal after anchoring a newer export.
-The rebuild can select the persisted anchor directly under the original journal lock.
-Verus checks the storage decisions for monotone same-journal anchor replacement, exact receipt comparison and synchronized collection. [Local anchor proof](../verus/local_repair/proof.rs)
+The historical native regression ran the collector, repaired to an older target using its offloaded transaction, and observed removal after anchoring a newer export.
+The rebuild selected the persisted anchor under the original journal lock.
+The archived Verus proof checks monotone same-journal anchor replacement, exact receipt comparison and synchronized collection. [Local anchor evidence](../rtdb/evidence/W9-local-repair-anchor.md)
 The archived replication proof checks exact roots, single-journal replay and its exclusive end. [Archived replay proof](../rtdb/evidence/W9-checkpoint-repair-coverage.md)
 The historical native replay rejected a persisted boundary that disagreed with the checked base export.
-The filesystem lock, synchronization calls, and binding of the receipt to the actual journal media remain runtime premises.
+The current prune decision takes the through-position of the oldest retained root. [Storage prune interface](../../rust/crates/storage/src/object_store.rs)
 
 Coordinated native local startup holds a shared filesystem recovery gate while it discovers its checkpoint, loads table metadata and admits its replica cursor.
 Trie deletion grants and collection of old local checkpoint files or detached payloads require exclusive use of the gate through provider completion.
