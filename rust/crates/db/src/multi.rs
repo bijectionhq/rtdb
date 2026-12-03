@@ -345,6 +345,9 @@ pub struct MultiDatabase {
     /// Holds each cut's upload until a test releases a permit.
     #[cfg(test)]
     upload_gate: Option<Arc<tokio::sync::Semaphore>>,
+    /// How many derived publications the pipeline's waiting slot holds.
+    #[cfg(test)]
+    waiting_held: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 impl MultiDatabase {
@@ -396,6 +399,8 @@ impl MultiDatabase {
             woken: std::collections::BTreeMap::new(),
             #[cfg(test)]
             upload_gate: None,
+            #[cfg(test)]
+            waiting_held: Arc::default(),
         })
     }
 

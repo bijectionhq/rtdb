@@ -1370,20 +1370,37 @@ async fn a_compaction_submitted_while_a_cut_uploads_under_a_continuous_writer_wa
         }
     }).await.expect("the continuous writer's first group begins a cut");
     let head_at_cut = database.lock().await.state().head;
+    let outputs = compaction.publication().outputs.iter().map(|output| output.name).collect::<Vec<_>>();
+    let published = |database: &MultiDatabase| {
+        let catalog = Arc::clone(&database.state().transactions.head().catalog);
+        let outputs = outputs.clone();
+        async move { catalog.tries(&table()).await.unwrap().files().iter().any(|file| outputs.contains(&file.object.name)) }
+    };
+    let held = Arc::clone(&database.lock().await.waiting_held);
 
     let submitted = {
         let pipeline = Arc::clone(&pipeline);
         tokio::spawn(async move { pipeline.publish_derived(compaction).await })
     };
-    tokio::time::sleep(Duration::from_millis(100)).await;
-    assert!(!submitted.is_finished(), "the compaction waits in the slot while the cut uploads");
-    assert_eq!(database.lock().await.state().cut.as_ref().map(|pending| pending.at), Some(cut.at));
-    assert!(database.lock().await.state().head > head_at_cut, "writes go on committing while the cut uploads");
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while held.load(Ordering::SeqCst) == 0 || database.lock().await.state().head <= head_at_cut {
+            tokio::task::yield_now().await;
+        }
+    }).await.expect("the compaction reaches the waiting slot while writes commit");
+    {
+        let database = database.lock().await;
+        assert_eq!(held.load(Ordering::SeqCst), 1, "the slot holds the compaction while the cut uploads");
+        assert!(!published(&database).await, "the compaction's Publish waits for the cut's Announce");
+        assert_eq!(database.state().cut.as_ref().map(|pending| pending.at), Some(cut.at), "the cut stays pending");
+        assert!(database.state().head > head_at_cut, "writes go on committing while the cut uploads");
+    }
 
     gate.add_permits(2);
     let decision = tokio::time::timeout(Duration::from_secs(10), submitted).await
         .expect("the compaction lands once the cut is announced").unwrap().unwrap();
     assert_eq!(decision, rtdb_index::catalog::Decision::Applied);
+    assert_eq!(held.load(Ordering::SeqCst), 0, "the gap after the Announce empties the slot");
+    assert!(published(&*database.lock().await).await, "the compaction's outputs are in the catalog");
     let announced = database.lock().await.state().announces.clone().unwrap().1.announce.through.0;
     assert!(announced >= cut.at, "the cut the compaction waited for is announced, with at most one more let through");
 

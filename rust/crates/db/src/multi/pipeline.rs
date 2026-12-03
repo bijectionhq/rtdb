@@ -568,6 +568,10 @@ async fn run(
     // The flush cut whose files are uploading while groups go on committing, and the derived publications it holds back.
     let mut upload: Option<JoinHandle<Result<UploadedCut>>>;
     let mut waiting = Waiting::default();
+    #[cfg(test)]
+    {
+        waiting.held = Arc::clone(&database.lock().await.waiting_held);
+    }
     upload = start_cut(&database, &append_settlement).await;
     loop {
         let command = if let Some(control) = pending.take() {
@@ -817,6 +821,8 @@ const WAITING_CAPACITY: usize = 16;
 pub(super) struct Waiting {
     entries: Vec<(DerivedClass, u64, Box<PublishRecord>, Reply<CatalogDecision>)>,
     arrivals: u64,
+    #[cfg(test)]
+    held: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 impl Waiting {
@@ -829,12 +835,16 @@ impl Waiting {
         }
         self.arrivals += 1;
         self.entries.push((class, self.arrivals, record, reply));
+        #[cfg(test)]
+        self.held.store(self.entries.len(), std::sync::atomic::Ordering::SeqCst);
         Ok(())
     }
 
     /// Every waiting publication, in admission order: by class, erasures by deadline, then by arrival.
     pub(super) fn drain(&mut self) -> Vec<(DerivedClass, Box<PublishRecord>, Reply<CatalogDecision>)> {
         let mut entries = std::mem::take(&mut self.entries);
+        #[cfg(test)]
+        self.held.store(0, std::sync::atomic::Ordering::SeqCst);
         entries.sort_by_key(|(class, arrival, ..)| (*class, *arrival));
         entries.into_iter().map(|(class, _, record, reply)| (class, record, reply)).collect()
     }
