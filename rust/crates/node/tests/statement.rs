@@ -972,10 +972,10 @@ fn query_rebinding_admits_syntax_in_the_reached_budget_through_plan_admission() 
 
     let schema = statement.result_schema(&reached, &[]).unwrap();
     assert_eq!(schema.schema().fields()[0].name, "value");
-    assert_eq!(probe.used_bytes(), schema_bytes);
-    assert_eq!(origin.used_bytes(), origin_retained, "the statement replaces its cached plan in its own budget");
+    assert_eq!(probe.used_bytes(), 0);
+    assert_eq!(origin.used_bytes(), origin_retained + schema_bytes);
     let reused = statement.result_schema(&rebound_context(&plan_short), &[]).unwrap();
-    assert_eq!(reused.schema().fields()[0].name, "value");
+    assert!(Arc::ptr_eq(&reused, &schema));
     drop((reused, schema));
     assert_eq!(plan_short.used_bytes(), 0);
     drop((statement, dml));
