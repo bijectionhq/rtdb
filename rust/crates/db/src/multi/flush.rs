@@ -198,6 +198,32 @@ impl MultiDatabase {
         Ok(Parked { through, root, announce_at: Pos(self.state().coordinates.position(at)?) })
     }
 
+    /// Re-announces the newest root under the current generation until no retained root names `retired`.
+    /// Only a parked head is re-announced: with rows live, the next two flushes drain it instead.
+    pub(super) async fn reannounce_past(&mut self, tenure: Tenure, retired: KeyName) -> Result<()> {
+        loop {
+            let state = self.state();
+            let Some((previous, newest)) = state.announces.clone() else { return Ok(()) };
+            if !previous.iter().chain([&newest]).any(|announced| announced.announce.keys.contains(&retired)) {
+                return Ok(());
+            }
+            let head = state.transactions.head();
+            if !self.settled_for_flush(tenure)?
+                || !head.live().last_writes().is_empty()
+                || !head.catalog.image_complete(newest.announce.through)
+                || head.image()?.top_digest() != newest.announce.root
+            {
+                return Ok(());
+            }
+            let current = KeyName { domain: crate::head::incarnation(self.options.database), generation: state.generation };
+            let mut announce = newest.announce;
+            announce.keys = vec![current];
+            self.append_group(tenure, vec![Record::Announce(announce)]).await?;
+            self.trim_to_recovery_roots(tenure).await?;
+            self.register_roots(tenure, None).await?;
+        }
+    }
+
     /// Appends consecutive control records as one acknowledged group and reports the position of the last.
     async fn append_group(&mut self, tenure: Tenure, records: Vec<Record>) -> Result<Lsn> {
         let generation = self.state().generation;

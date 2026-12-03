@@ -620,7 +620,6 @@ async fn a_retired_generation_is_destroyed_after_its_grace_once_the_last_root_na
         "collection reports the generation a registered root names");
     let receipt = writer.rotate_keys().await.unwrap();
     cell.at(receipt.unreadable_by.0 + 2_000_000);
-    assert_eq!(writer.reclaim_keys().await.unwrap().retired_generation, None, "the re-announced root still names it");
 
     for key in [2, 3] {
         writer.transact(&put(key, key, "after")).await.unwrap();
@@ -629,6 +628,27 @@ async fn a_retired_generation_is_destroyed_after_its_grace_once_the_last_root_na
     assert!(keys.destroyed(1).await.unwrap(), "the flush that dropped the last root naming it destroyed it");
     assert!(!keys.destroyed(2).await.unwrap());
     assert_eq!(writer.reclaim_keys().await.unwrap(), crate::ReclaimedKeys::default());
+    assert!(writer.tx_status(&[1; 16]).await.is_ok());
+}
+
+#[tokio::test]
+async fn an_idle_database_drains_its_retired_generation_once_the_grace_has_passed() {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, &log, 1).await;
+    let keys = writer.stream.keys.clone();
+    writer.transact(&put(1, 1, "before")).await.unwrap();
+    writer.retained_root(None).await.unwrap();
+    let receipt = writer.rotate_keys().await.unwrap();
+    assert_eq!(writer.reclaim_keys().await.unwrap().retired_generation, None, "the deadline has not passed");
+
+    cell.at(receipt.unreadable_by.0 + 2_000_000);
+    assert_eq!(writer.reclaim_keys().await.unwrap().retired_generation, Some(1), "no write arrives, yet the generation drains");
+    assert!(keys.destroyed(1).await.unwrap());
+    let current = keys.name(2);
+    let (previous, newest) = writer.state().announces.clone().unwrap();
+    assert!(previous.iter().chain([&newest]).all(|announced| announced.announce.keys == [current]),
+        "every retained root names only the current generation");
     assert!(writer.tx_status(&[1; 16]).await.is_ok());
 }
 

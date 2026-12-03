@@ -50,9 +50,12 @@ impl MultiDatabase {
             }
 
             let armed = self.writer.as_ref().ok_or_else(no_writer)?.rotation;
-            if let Some(armed) = armed
-                && let Some(deadline) = armed.pending_destruction_at()
-                && now.0 >= deadline.saturating_add(i64::try_from(ledgers.grace.as_micros()).unwrap_or(i64::MAX))
+            let grace = i64::try_from(ledgers.grace.as_micros()).unwrap_or(i64::MAX);
+            let due = armed.filter(|armed| armed.pending_destruction_at().is_some_and(|deadline| now.0 >= deadline.saturating_add(grace)));
+            if let Some(armed) = due {
+                self.reannounce_past(tenure, armed.retired_generation()).await?;
+            }
+            if let Some(armed) = due
                 && skip_busy(self.require_retired_unnamed(armed).await)?.is_some()
             {
                 let old = armed.retired_generation();

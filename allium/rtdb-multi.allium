@@ -105,6 +105,7 @@ contract DomainCollection {
         -- A key generation that an unexpired reader lease names, or that another database refers to, is not condemned.
         -- A custody group's key is destroyed only after its releases have drained and no retained root, fork pin or reader lease reads at a position before its revocation.
         -- A retired key generation is condemned only after its retirement deadline plus retiredGenerationGrace, and only once no registered root names it.
+        -- Once that grace has passed, a holder whose head is parked re-announces its newest root under the current generation until no retained root names the retired one.
 }
 
 rule LeaseReaderRoot {
