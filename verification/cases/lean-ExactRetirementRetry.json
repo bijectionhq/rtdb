@@ -2,10 +2,10 @@
   "defaults": {
     "tool": "lean",
     "args": [
-      "verification/lean/ExactRetirementRetry.lean"
+      "verification/rtdb/RTDB/Reclaim/Provider.lean"
     ],
     "files": [
-      "verification/lean/ExactRetirementRetry.lean"
+      "verification/rtdb/RTDB/Reclaim/Provider.lean"
     ]
   },
   "cases": [
@@ -26,7 +26,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/ExactRetirementRetry.lean",
+          "file": "verification/rtdb/RTDB/Reclaim/Provider.lean",
           "find": "¬ (listedKey = key ∧ listedVersion = version)",
           "replace": "¬ (listedKey = key)"
         }
@@ -42,7 +42,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/ExactRetirementRetry.lean",
+          "file": "verification/rtdb/RTDB/Reclaim/Provider.lean",
           "find": "  actual key version → listed key version",
           "replace": "  listed key version → actual key version"
         }
