@@ -356,13 +356,32 @@ async fn park_leaves_no_live_rows_and_a_successor_opens_from_the_parked_root() {
 
     let parked = writer.park().await.unwrap();
     assert!(parked.through.0 > last.basis.position(), "the parked root covers the write and the publications after it");
+    assert_eq!(parked.through.0 + 1, parked.announce_at.0);
+    assert_eq!(writer.retained_floor(), Some(Lsn(parked.announce_at.0)));
     assert!(writer.head().live().last_writes().is_empty());
     assert!(!writer.parking, "admission reopens once parking returns");
     log.release(Epoch(1), None).await.unwrap();
 
-    let woken = cell.writer(DATABASE, &log, 2).await;
+    let mut woken = cell.writer(DATABASE, &log, 2).await;
     assert!(woken.head().live().last_writes().is_empty());
     assert_eq!(woken.head().cut().basis, last.basis);
+    woken.transact(&put(2, 2, "after wake")).await.unwrap();
+    assert!(woken.flush().await.unwrap().is_some());
+}
+
+#[tokio::test]
+async fn park_can_announce_an_empty_database() {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, &log, 1).await;
+    let empty = writer.head().cut();
+
+    let parked = writer.park().await.unwrap();
+    assert_eq!(parked.through.0 + 1, parked.announce_at.0);
+    log.release(Epoch(1), None).await.unwrap();
+
+    let woken = cell.writer(DATABASE, &log, 2).await;
+    assert_eq!(woken.head().cut(), empty);
 }
 
 #[tokio::test]

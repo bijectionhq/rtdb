@@ -41,7 +41,7 @@ pub(crate) enum Trigger {
     Park,
 }
 
-/// The parked image: no live rows remain, and two `Announce` records name the same `through`.
+/// A parked image with no live rows, named by an `Announce` that covers its predecessor.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Parked {
     pub through: Pos,
@@ -204,7 +204,9 @@ impl MultiDatabase {
         let head = state.transactions.head();
         let covered = i64::try_from(through.0).map(TxId)
             .map_err(|_| Anomaly::fault("rtdb/flush", "An announced position exceeds the transaction id range"))?;
-        if !head.live().tables_through(covered).is_empty() {
+        if !head.live().tables_through(covered).is_empty()
+            || head.live().batch_times().range(..=through.0).next().is_some()
+        {
             return Err(Anomaly::fault("rtdb/root-covers-unflushed", "A root would cover rows that no file it names holds"));
         }
         let t_through = meta.head().system_time;
@@ -219,6 +221,16 @@ impl MultiDatabase {
         let announce = self.flush_cut.announce(&catalog, &since, through, t_through, keys, chain, &self.sealing()).await?;
         self.register_roots(tenure, Some(&announce)).await?;
         self.append_group(tenure, vec![Record::Announce(announce)]).await
+    }
+
+    async fn announce_current_root(&mut self, tenure: Tenure) -> Result<Lsn> {
+        if !self.settled_for_flush(tenure)? {
+            return Err(Anomaly::fault("rtdb/root-unsettled", "A root would be cut below an appended record"));
+        }
+        let state = self.state();
+        let through = Pos(state.coordinates.position(state.head)?);
+        let meta = Arc::clone(&state.transactions.head().meta);
+        self.announce_root(tenure, through, &meta).await
     }
 
     /// Appends a builder's derived publication as the next record and reports the catalog's decision on it, then
@@ -247,7 +259,7 @@ impl MultiDatabase {
         Ok(decision)
     }
 
-    /// Flushes until `image_complete` holds at the head, then appends a second `Announce` at the same `through`.
+    /// Flushes until `image_complete` holds, then announces a root covering the first announcement.
     /// Admission refuses new batches with `rtdb/parking` until this returns.
     pub async fn park(&mut self) -> Result<Parked> {
         self.refresh().await?;
@@ -260,19 +272,25 @@ impl MultiDatabase {
 
     async fn park_as(&mut self, tenure: Tenure) -> Result<Parked> {
         while self.flush_as(tenure, Trigger::Park).await?.is_some() {}
-        self.announce_catalog(tenure).await?;
+        if self.state().announces.is_none() {
+            self.announce_current_root(tenure).await?;
+        } else {
+            self.announce_catalog(tenure).await?;
+        }
         let state = self.state();
         let head = state.transactions.head();
         if !head.live().last_writes().is_empty() || !head.live().batch_times().is_empty() || state.cut.is_some() {
             return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/parking", "Batches remain unflushed at the parked head"));
         }
-        let (announce, root) = state.announces.as_ref().map(|(_, newest)| (newest.announce.clone(), newest.root))
+        let (_, newest) = state.announces.as_ref()
             .ok_or_else(|| Anomaly::new(AnomalyCategory::Busy, "rtdb/parking", "The database has no announced root to park on"))?;
-        if !head.catalog.image_complete(announce.through) || !state.names_newest_root()? {
+        if !head.catalog.image_complete(newest.announce.through) || !state.names_newest_root()? {
             return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/parking", "The catalog moved past its newest root"));
         }
-        let through = announce.through;
-        let at = self.append_group(tenure, vec![Record::Announce(announce)]).await?;
+        let at = self.announce_current_root(tenure).await?;
+        let (_, newest) = self.state().announces.as_ref().filter(|(_, newest)| newest.at == at)
+            .ok_or_else(|| Anomaly::fault("rtdb/parking", "The parked root did not apply"))?;
+        let (through, root) = (newest.announce.through, newest.root);
         self.trim_to_recovery_roots(tenure).await?;
         self.register_roots(tenure, None).await?;
         let announce_at = Pos(self.state().coordinates.position(at)?);
@@ -298,9 +316,7 @@ impl MultiDatabase {
         if state.names_newest_root()? && !head.catalog.reseal_pending(current) {
             return Ok(None);
         }
-        let through = Pos(state.coordinates.position(state.head)?);
-        let meta = Arc::clone(&head.meta);
-        let at = self.announce_root(tenure, through, &meta).await?;
+        let at = self.announce_current_root(tenure).await?;
         self.trim_to_recovery_roots(tenure).await?;
         self.register_roots(tenure, None).await?;
         Ok(Some(at))
@@ -344,12 +360,10 @@ impl MultiDatabase {
             {
                 return Ok(());
             }
-            let mut announce = newest.announce;
-            announce.keys = self.root_keys(head.catalog.as_ref());
-            if announce.keys.contains(&retired) {
+            if self.root_keys(head.catalog.as_ref()).contains(&retired) {
                 return Ok(());
             }
-            self.append_group(tenure, vec![Record::Announce(announce)]).await?;
+            self.announce_current_root(tenure).await?;
             self.trim_to_recovery_roots(tenure).await?;
             self.register_roots(tenure, None).await?;
         }
@@ -378,7 +392,8 @@ impl MultiDatabase {
     /// Trims through the previous `Announce`, keeping two recovery roots, unless a hold or a Store watch retains it.
     pub(super) async fn trim_to_recovery_roots(&mut self, tenure: Tenure) -> Result<()> {
         let Some((Some(previous), newest)) = self.state().announces.clone() else { return Ok(()) };
-        if previous.at < self.state().journal_floor || self.trim_refusal(previous.at)?.is_some() {
+        let covered = self.state().coordinates.lsn(newest.announce.through.0)?;
+        if previous.at > covered || previous.at < self.state().journal_floor || self.trim_refusal(previous.at)?.is_some() {
             return Ok(());
         }
         let certified = self.stream.certify_announce(previous.at, newest.at, self.state().head).await?;
