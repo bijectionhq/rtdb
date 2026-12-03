@@ -776,6 +776,7 @@ verification/rtdb/evidence/EG-W3-4.md	r-w2-fold
 verification/rtdb/evidence/EG-W3-5.md	r-w4-temporal
 verification/rtdb/evidence/EG-W3-6.md	r-w2-replication
 verification/rtdb/evidence/W2-bounded-cargo-resolution.md	r-w2-replication
+verification/rtdb/evidence/W2-committed-trim-port-landed.md	r-w2-replication
 verification/rtdb/evidence/W2-default-recovery-structure.md	r-w2-replication
 verification/rtdb/evidence/W2-G1-allium-W2.md	r-w2-replication
 verification/rtdb/evidence/W2-kafka-transport.md	r-w2-replication
