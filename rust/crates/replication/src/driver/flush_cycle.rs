@@ -8,10 +8,11 @@ use rtdb_index::{
     catalog::{BoundedCatalog, CatalogEvent, Decision, FoldImage},
     fold_meta::FoldMeta,
     head::HeadState,
+    snapshot::Snapshot,
 };
 use rtdb_storage::reclaim::names::legacy_incarnation;
 use rtdb_types::{
-    Anomaly, ReplicaPosition, Result, TransactionKey,
+    ReplicaPosition, Result, SourcePosition, TransactionKey,
     kernel::{Announce, Digest, Header, KeyName, Pos, Removed},
     rtdb_v1::Basis,
 };
@@ -26,21 +27,23 @@ use crate::open::{Announced, RecoveredPartition, kernel_position};
 const CATALOG_CODEC: u64 = 1;
 
 /// What every node folds from the kernel frames it reads back: the catalog and its file view, the newest announced
-/// root, the kernel chain, and the log positions of the live transactions a flush tail can end at.
+/// root, the kernel chain, and the live transactions a flush tail can end at.
 /// Only the writer moves `root`, the image its next delta is written against.
 ///
-/// `head`'s live index is the one at open and is never read: the partition owns the live rows, and takes `head`'s
-/// catalog and file view only when an `Announce` absorbs the cut, so no row is read both from a file and the live index.
+/// `head`'s live index is the one at open and is never read: the partition owns the live rows, and each catalog step
+/// is taken over them, so a publication that completes a flush tail absorbs its rows as it lands.
 pub(super) struct CatalogFold {
     head: HeadState,
     announced: Option<Announced>,
     root: Arc<BoundedCatalog>,
     /// The next kernel header, seeded from read-back when reopening a retained prefix.
     header: Option<Header>,
-    live: BTreeMap<Pos, TransactionKey>,
-    /// The cut of flush publications applied but not yet announced, absorbed when their `Announce` is read back.
-    cut: Option<TransactionKey>,
+    live: BTreeMap<Pos, LiveTransaction>,
 }
+
+/// A transaction the live index holds, with the source-log position its batch consumed through.
+#[derive(Clone, Copy)]
+struct LiveTransaction { key: TransactionKey, source: SourcePosition }
 
 impl CatalogFold {
     pub(super) fn open(recovered: &RecoveredPartition) -> Result<Self> {
@@ -54,7 +57,6 @@ impl CatalogFold {
             root: Arc::clone(&recovered.catalog),
             header,
             live: BTreeMap::new(),
-            cut: None,
         })
     }
 
@@ -69,10 +71,12 @@ impl CatalogFold {
     }
 
     /// Records where a transaction that the live index now holds was read back.
-    pub(super) fn applied_transaction(&mut self, at: Pos, key: TransactionKey) { self.live.insert(at, key); }
+    pub(super) fn applied_transaction(&mut self, at: Pos, key: TransactionKey, source: SourcePosition) {
+        self.live.insert(at, LiveTransaction { key, source });
+    }
 
     /// The newest live transaction and its log position: the cut a flush freezes at.
-    fn head(&self) -> Option<(Pos, TransactionKey)> { self.live.last_key_value().map(|(at, key)| (*at, *key)) }
+    fn head(&self) -> Option<(Pos, TransactionKey)> { self.live.last_key_value().map(|(at, tx)| (*at, tx.key)) }
 
     fn link(&mut self, frame: &ChainedReplicaFrame, at: Pos, stored: Digest) -> Result<()> {
         if self.header.is_some_and(|header| header != frame.header) {
@@ -90,27 +94,33 @@ impl CatalogFold {
         Ok(())
     }
 
-    /// Steps the catalog and its file view, loading the leaf pages the event decides against first.
-    async fn step(&mut self, at: Pos, event: &CatalogEvent) -> Result<()> {
+    /// Steps the catalog and its file view over the partition's live rows, loading the leaf pages the event decides
+    /// against first. A step that absorbs a flush tail drops the tail's rows from the partition in the same turn.
+    async fn step(&mut self, at: Pos, event: &CatalogEvent, partition: &PartitionState) -> Result<()> {
         let tables = self.head.touched_tables(event);
-        self.head = self.head.make_resident(&tables).await?.step(at, event)?;
+        let resident = self.head.make_resident(&tables).await?;
+        let live = Arc::clone(partition.value().live());
+        let current = HeadState {
+            snapshot: Snapshot::new(Arc::clone(resident.snapshot.trie_catalog_ref()), Arc::clone(resident.catalog.table_catalog()), Arc::clone(&live)),
+            catalog: resident.catalog, meta: resident.meta,
+        };
+        let stepped = current.step(at, event)?;
+        if !Arc::ptr_eq(stepped.snapshot.live_ref(), &live) {
+            let CatalogEvent::Publish(record) = event else { return Err(invalid("Only a flush publication absorbs live rows")); };
+            let (_, hi) = record.publication().tail.ok_or_else(|| invalid("Only a flush tail absorbs live rows"))?;
+            let key = self.live.get(&hi).ok_or_else(|| invalid("A flush tail ends at no live transaction"))?.key;
+            partition.install_head(Arc::clone(&stepped.catalog), Arc::clone(&stepped.meta), Arc::clone(stepped.snapshot.trie_catalog_ref()));
+            partition.absorb(key)?;
+            self.live.retain(|_, tx| tx.key.tx_id > key.tx_id);
+        }
+        self.head = stepped;
         Ok(())
     }
 
-    fn publish_cut(&mut self, tail: (Pos, Pos)) -> Result<()> {
-        let hi = *self.live.get(&tail.1).ok_or_else(|| invalid("A flush tail ends at no live transaction"))?;
-        self.cut = Some(self.cut.map_or(hi, |cut| cut.max(hi)));
-        Ok(())
-    }
-
-    /// Absorbs the announced cut: the live rows at or below it are now read from its files.
-    fn absorb(&mut self, partition: &PartitionState) -> Result<()> {
-        let Some(hi) = self.cut.take() else { return Ok(()); };
-        partition.install_head(Arc::clone(&self.head.catalog), Arc::clone(&self.head.meta),
-            Arc::clone(self.head.snapshot.trie_catalog_ref()));
-        partition.absorb(hi)?;
-        self.live.retain(|_, key| key.tx_id > hi.tx_id);
-        Ok(())
+    /// The source-log position a cut at `hi` consumed through.
+    fn source_through(&self, hi: TransactionKey) -> Result<SourcePosition> {
+        self.live.values().find(|tx| tx.key == hi).map(|tx| tx.source)
+            .ok_or_else(|| invalid("A flush cut ends at no live transaction"))
     }
 }
 
@@ -123,10 +133,12 @@ fn database_incarnation(catalog: &BoundedCatalog) -> [u8; 16] {
 pub(super) struct FrozenCut {
     hi: TransactionKey,
     meta: Arc<FoldMeta>,
+    /// Captured with the cut, since the step that absorbs the tail drops `hi` from the fold's live transactions.
+    source: SourcePosition,
 }
 
 impl FrozenCut {
-    fn capture(hi: TransactionKey, through: Pos, metadata: &FoldMeta) -> Result<Self> {
+    fn capture(hi: TransactionKey, through: Pos, source: SourcePosition, metadata: &FoldMeta) -> Result<Self> {
         let head = metadata.head();
         let basis = Basis::new(head.basis.incarnation(), through.0);
         let cut = Cut {
@@ -141,6 +153,7 @@ impl FrozenCut {
         Ok(Self {
             hi,
             meta: Arc::new(at_cut),
+            source,
         })
     }
 }
@@ -199,7 +212,7 @@ impl ReplicationDriver {
             .as_ref()
             .map(|serving| serving.classic_write_authority())
             .unwrap_or(self.fold.head.meta.as_ref());
-        let cut = FrozenCut::capture(hi, through, metadata)?;
+        let cut = FrozenCut::capture(hi, through, self.fold.source_through(hi)?, metadata)?;
         let frozen = self.partition.freeze()?;
         if frozen.hi() != hi { return Err(invalid("The frozen cut is not the newest read-back transaction")); }
         let catalog = Arc::clone(&self.fold.head.catalog);
@@ -244,8 +257,8 @@ impl ReplicationDriver {
         let keys = self.serving.as_ref().and_then(|serving| serving.key_generation())
             .map(|generation| KeyName { domain: legacy_incarnation(uuid::Uuid::from_bytes(database_incarnation(&self.fold.head.catalog))), generation })
             .into_iter().collect::<Vec<_>>();
-        let intake_hw = u64::try_from(hi.tx_id.0).map_err(|_| invalid("A flushed transaction precedes the log"))?;
-        let through = Pos(intake_hw);
+        let through = u64::try_from(hi.tx_id.0).map(Pos).map_err(|_| invalid("A flushed transaction precedes the log"))?;
+        let intake_hw = u64::try_from(cut.source.0).map_err(|_| invalid("A flushed transaction precedes the source log"))?;
         let catalog = Arc::new(
             self.fold
                 .head
@@ -264,6 +277,7 @@ impl ReplicationDriver {
         let memory = Arc::clone(&self.resolve.memory);
         let leader = self.leader.as_mut().ok_or_else(term_ended)?;
         let appender = leader.appender.clone();
+        let reservation = appender.reserve()?;
         leader.flushing = Some(Flushing::Announcing(Box::pin(async move {
             let root = write_root(&catalog, &since, through, &store).await?;
             let announce = Announce {
@@ -276,7 +290,7 @@ impl ReplicationDriver {
                 t_through: hi.system_time,
             };
             let write = PendingWrite::new(WriteBody::Kernel(ChainedBody::Announce(announce)), None, &memory)?;
-            appender.append_durable(appender.reserve()?, write).await.map(|_| ())
+            appender.append_durable(reservation, write).await.map(|_| ())
         })));
         Ok(())
     }
@@ -294,11 +308,10 @@ impl ReplicationDriver {
             match body {
                 ChainedBody::Publication(record) => {
                     self.fold.head.catalog.tries(&record.publication().table).await?;
-                    let decision = self.fold.head.catalog.decide(at, record.publication());
+                    let decision = self.fold.head.catalog.decide(at, &record);
                     let tail = record.publication().tail;
                     if decision == Decision::Applied {
-                        self.fold.step(at, &CatalogEvent::Publish(record)).await?;
-                        if let Some(tail) = tail { self.fold.publish_cut(tail)?; }
+                        self.fold.step(at, &CatalogEvent::Publish(record), &self.partition).await?;
                         self.pressure.observe(&self.fold.head.catalog);
                     }
                     if own && tail.is_some() {
@@ -318,11 +331,10 @@ impl ReplicationDriver {
                     Ok(Applied::Publication(decision))
                 }
                 ChainedBody::Removed(Removed { names }) => {
-                    self.fold.step(at, &CatalogEvent::Removed(names)).await?;
+                    self.fold.step(at, &CatalogEvent::Removed(names), &self.partition).await?;
                     Ok(Applied::Control)
                 }
                 ChainedBody::Announce(announce) => {
-                    self.fold.absorb(&self.partition)?;
                     self.pressure.set_live(self.partition.value().live().live_batch_bytes());
                     let previous = self.fold.announced.replace(Announced { at: metadata.position, term, announce });
                     if own {
@@ -359,9 +371,9 @@ impl ReplicationDriver {
     }
 
     /// Where the replica record of a transaction this node applied lies, for the flush tail that may end there.
-    pub(super) fn observe_transaction(&mut self, replica: ReplicaPosition, key: TransactionKey) -> Result<()> {
+    pub(super) fn observe_transaction(&mut self, replica: ReplicaPosition, key: TransactionKey, source: SourcePosition) -> Result<()> {
         let at = kernel_position(replica, &self.logs)?;
-        self.fold.applied_transaction(at, key);
+        self.fold.applied_transaction(at, key, source);
         Ok(())
     }
 }
@@ -428,14 +440,14 @@ mod tests {
             tx_id: TxId(3),
             system_time: Timestamp(42),
         };
-        let frozen = FrozenCut::capture(hi, Pos(3), &head).unwrap();
+        let frozen = FrozenCut::capture(hi, Pos(3), SourcePosition(3), &head).unwrap();
         let next = TransactionKey {
             tx_id: TxId(4),
             system_time: Timestamp(43),
         };
-        let later = FrozenCut::capture(next, Pos(4), &frozen.meta).unwrap();
+        let later = FrozenCut::capture(next, Pos(4), SourcePosition(4), &frozen.meta).unwrap();
         assert_eq!(frozen.meta.head().basis, Basis::new(incarnation, 3));
         assert_eq!(frozen.meta.head().system_time, hi.system_time);
-        assert!(FrozenCut::capture(hi, Pos(3), &later.meta).is_err());
+        assert!(FrozenCut::capture(hi, Pos(3), SourcePosition(3), &later.meta).is_err());
     }
 }

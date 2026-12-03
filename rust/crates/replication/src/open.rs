@@ -5,7 +5,7 @@ use rtdb_format::envelope::chained::{self, ChainedBody, ChainedReplicaFrame};
 use rtdb_index::{
     LiveIndex, PartitionState, PartitionValue, TableCatalog,
     catalog::{BoundedCatalog, PageCache, root_name},
-    fold_meta::FoldMeta,
+    fold_meta::{FoldMeta, FoldMetaLimits},
     head::HeadState,
 };
 use rtdb_storage::{object_store::ReadReservation, reclaim::names::legacy_incarnation};
@@ -83,6 +83,7 @@ pub async fn open_from_root(
     incarnation: [u8; 16],
     cache: Arc<PageCache>,
     config: TrieConfig,
+    limits: FoldMetaLimits,
     cancellation: &CancellationToken,
 ) -> Result<RecoveredPartition> {
     let work = async {
@@ -119,7 +120,7 @@ pub async fn open_from_root(
                 .ok_or_else(|| invalid("The announced catalog has no Fold metadata"))?
         } else {
             FoldMeta::new(incarnation)
-        });
+        }.with_limits(limits));
         let flushed = announced
             .as_ref()
             .map(|announced| root_cut(&meta, incarnation, &announced.announce))

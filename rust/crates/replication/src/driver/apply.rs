@@ -6,6 +6,7 @@ impl ReplicationDriver {
         write: &StagedWrite,
         search_delta: Option<SearchDelta>,
         replica: ReplicaPosition,
+        source: SourcePosition,
     ) -> Result<()> {
         let _apply = rtdb_plan::ExecutionSample::new(
             self.resolve.execution_observer.clone(),
@@ -14,7 +15,7 @@ impl ReplicationDriver {
         self.install_classic_transaction(write, search_delta)
             .await?;
         self.rebase_serving()?;
-        self.observe_transaction(replica, write.tx_key)
+        self.observe_transaction(replica, write.tx_key, source)
     }
 
     async fn install_classic_transaction(
@@ -133,7 +134,7 @@ impl ReplicationDriver {
                                 if let Some(rejection) = &prepared.rejected { rejection.settle_prepaid(); }
                             } else {
                                 let delta = confirmed_search_delta(pending.body.search_delta(), message.search_delta.as_ref());
-                                self.apply_transaction(head.writes(), delta, record.metadata.position).await?;
+                                self.apply_transaction(head.writes(), delta, record.metadata.position, head.source_position()).await?;
                             }
                             if head.result().committed() {
                                 self.observe_erasure(record.metadata.position, head.writes())?;
@@ -183,6 +184,7 @@ impl ReplicationDriver {
                             &writes,
                             message.search_delta.clone().map(SearchDelta::Replayed),
                             record.metadata.position,
+                            source_position,
                         )
                         .await?;
                         if result.committed() {
