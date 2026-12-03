@@ -12,10 +12,10 @@ The [kernel design](../kernel/README.md) and its [applied decisions](../kernel/D
 | R1 System time bounded by the source log | — | Landed `d85286ba2` |
 | R2 Engine-owned retry receipts | — | Landed `85a868c07` (receipts are bitemporal rows in `xt.idempotency_receipts`; R8 removes them physically) |
 | R3 Epoch-qualified physical names | — | Landed `ae7b66e10` (naming epoch only; an input digest proved unnecessary) |
-| R4 Residence ledger, holds and collection floor | [R4-residence-ledger.md](R4-residence-ledger.md) | Multi and native local storage enforce a catalog admission floor and retry retirement from installed receipts. Remote classic storage, renewable holds and timer removal remain. |
+| R4 Residence ledger, holds and collection floor | [R4-residence-ledger.md](R4-residence-ledger.md) | Native local storage enforces a catalog admission floor. Multi collects per database from retained roots and restarts reads that lose a file before output. Both need exact provider effect and restart evidence for their release gates. |
 | R5 Recovery roots; collectable L0 | [R5-recovery-roots.md](R5-recovery-roots.md) | Multi commits its replay inventory and suffix together before trim and trie-file retirement, and archive copies protect their journal range through provider drain. Offline native repair rebuilds after source checkpoint and L0 loss, and a retained local export can protect its successor metadata and offloaded replay payloads across restarts. Online reset and automatic L0 collection still need held known-good cuts, and terminal pack coverage and provider qualification remain open. |
-| R6 Sealing with destroyable data keys | [Earlier sealing design](R6-sealing.md) | Superseded for the rollout by sealed frames and ledger-derived generation inventories under G12 |
-| R7 History collection and privacy erasure | [Earlier erasure design](R7-eraser.md) | Superseded for the rollout by G11.2 and G12 with timed refusal, rotation, root clipping and physical completion |
+| R6 Sealing with destroyable data keys | [Earlier sealing design](R6-sealing.md) | G12 uses generation inventories in Default and publication keyrings and keeper epoch keys in Multi. |
+| R7 History collection and privacy erasure | [Earlier erasure design](R7-eraser.md) | G11.2 and G12 govern timed refusal and physical completion. Default rotates generations. Multi installs scoped replacements and punctures retired pages. |
 | R8 Retention of receipts and transaction metadata | [R8-metadata-retention.md](R8-metadata-retention.md) | Ordered expiry and receipt compaction land. New checkpoints omit covered receipt tries. Directory deployments retire exact loose receipt L0 after successor publication and replay exclusion. Classic local retirement uses a detached repair anchor. Closure over remaining copies stays open. |
 | R9 Capabilities and composed model | [R9-capabilities-and-composition.md](R9-capabilities-and-composition.md) | Typed query holds, fresh-read and retirement authority, revocable-store cache exclusion, and hosted feedback recovery gates land. The bounded model represents R1–R8 and the T1/T2 prerequisites. Native captures join recovery owners. Full provider, cursor-local key and cross-owner replay coverage remains open. |
 
@@ -40,7 +40,8 @@ Dependency order: R4 and R6 can proceed in parallel; R5 needs R4; R7 needs R5 an
 - **System time** strictly increases on batches and is recorded once.
 - **Event order** is the pair of batch system time and operation ordinal.
 - **Read basis** selects a positional prefix, with a separate system-time cap.
-- **Receipt expiry** uses the recorded history time.
+- **Receipt expiry** uses recorded history time in Default.
+  Multi adapter receipts expire by folded keeper-witnessed time.
 
 ## Second review
 

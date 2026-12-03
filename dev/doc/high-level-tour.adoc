@@ -130,7 +130,8 @@ The cell's member records provide routing hints.
 The winning writer opens the authenticated root and applies the fenced tail before it appends or serves as writer.
 An acknowledgement follows read-back of its admitted batch.
 To park, the holder closes admission, recovers the fenced tail and installs a `Cold` root at that exact end.
-The new agent path still needs its live Logkeeper transport. link:control-plane-cutover.md[Control-plane cutover] · link:https://github.com/bijectionhq/logkeeper/blob/8c311e5bd24d77e3258d9b1e089c94f2343ed843/docs/endgame/SPEC-r4-authority.md[Head-register design]
+The node builds its Logkeeper transport from the configured keepers, and the checked-root pin has landed journal-adapter evidence.
+Release qualification exercises that transport from a configured node through head comparison, takeover and the first acknowledged write. link:control-plane-cutover.md[Control-plane cutover] · link:../../rust/crates/journal-logkeeper/evidence/root-basis-adapter.md[Checked-root adapter tests]
 
 === JVM log processor
 

@@ -4,10 +4,12 @@ The [unified design](../kernel/README.md) and [applied decisions](../kernel/DECI
 A recorded history floor retires logical history, while an ERASE removes targeted versions from the fold.
 A fresh admission to a cut earlier than an observed erase refuses with `rtdb/erased-under-view` when the erase touches the requested scope.
 Already admitted readers keep their view until the recorded erasure deadline, when the timed gate withholds affected bytes from any work still draining.
-After a clean rotation and the deadline, the writer clips affected roots, retargets sharing-fork roots, and obtains key destruction for unreachable generations.
-The provider's destruction receipts close the ledger-derived inventory, including source frames, in-domain backups and process-local roots.
-Default ERASE covers its issuer and descendants, and the deferred family-wide operation requires authority at the lineage root.
-The composed gate still needs inherited event bounds and the durable condemned-copy obligation across a publication retry or crash. [Erasure scope and physical retirement](../kernel/6-erasure.md)
+After a clean Default rotation and the deadline, the writer clips affected roots, retargets sharing-fork roots, and obtains key destruction for unreachable generations.
+The provider's destruction receipts close the ledger-derived Default inventory, including source frames, in-domain backups and process-local roots.
+Multi records the subjects and deadline, writes replacement descriptors in sealed patches, and records scoped successors in the original keyrings.
+It punctures pages whose copies no database outside the erase scope still uses.
+The Multi adapter authorizes family-wide erase at the lineage root or its declared successor.
+The composed gate still needs to enforce the inherited event bound and settle the exact puncture inputs across a failed provider effect or restart. [Erasure scope and physical retirement](../kernel/6-erasure.md) · [Multi erase job](../../rust/crates/db/src/domain/erasure.rs)
 The [Default erasure inventory](../../dev/doc/rtdb-default-erasure-inventory.md#kernel-inventory-and-settlement) states the boundary and records the existing provider routes.
 The [erasure replay fixture](../rtdb/RTDB/Erase/Exec.lean) generates cases for deadline rearming, view refusal, inherited fork bounds, root clipping, disposal receipts and in-domain backup refusal.
 Its output law proves that the generated fixture contains 4,096 tab-separated lines of 19 numeric fields each.

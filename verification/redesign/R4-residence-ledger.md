@@ -1,10 +1,12 @@
 # R4 · Residence ledger, reader holds and deletion grants
 
 The [reclamation boundary](../kernel/2-reclamation.md) and the [unified design](../kernel/README.md) specify the kernel rollout.
-Each incarnation uses one conditional ledger, with session, hold, recovery and fork roots.
+The kernel model gives each incarnation one conditional ledger, with session, hold, recovery and fork roots.
 The writer that installed the current journal epoch grants an allocated name only when no live root reaches it.
 Floor advancement governs logical read admission, and the recovery roots bound journal trim.
-The newer Multi collector records upload tenures and walks retained roots and unrooted publications before deleting objects.
+The Multi collector records upload tenures and walks the retained lineage roots and unrooted publications for one database before deleting objects.
+The collector persists the seals it needs to retry puncture after an interrupted delete.
+If a read loses a file before it returns any rows, the read can restart from the database's newest root. [Read restart policy](../../rust/crates/node/src/serving/restart.rs)
 Its gate still needs to show that settling a publication uses the exact root already walked and that a new reference cannot cross the final reachability check and provider deletion. [Multi collector](../../rust/crates/db/src/domain/collection.rs) · [Publication handoff](../rtdb/RTDB/Reclaim/Refines/Multi.lean)
 The design below records the earlier residence-ledger approach.
 
