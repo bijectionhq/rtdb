@@ -741,3 +741,16 @@ async fn may_serve_is_refused_before_declare_lost() {
     assert!(storage.may_serve(successor, &point.fork_root).await.expect("may serve"));
     assert_eq!(o.lifecycle.wake(successor, false).await.expect("serves"), Outcome::Writing { db: successor });
 }
+
+#[tokio::test]
+async fn logkeepers_head_registers_are_compare_and_set_on_the_nodes_store() {
+    use rtdb_journal_logkeeper::log::logkeeper::{Condition, RegisterError, RegisterStore};
+    let heads = super::HeadRegisters(Arc::clone(registers().store()));
+    let key = "head/pool/0a/00000000000000000000000000000007";
+    assert_eq!(heads.get(key).await, Ok(None));
+    let first = heads.put(key, Bytes::from_static(b"cold"), Condition::Absent).await.unwrap();
+    assert_eq!(heads.put(key, Bytes::from_static(b"again"), Condition::Absent).await, Err(RegisterError::Lost), "create-only");
+    let second = heads.put(key, Bytes::from_static(b"hot"), Condition::Matches(first.clone())).await.unwrap();
+    assert_eq!(heads.put(key, Bytes::from_static(b"stale"), Condition::Matches(first)).await, Err(RegisterError::Lost));
+    assert_eq!(heads.get(key).await, Ok(Some((Bytes::from_static(b"hot"), second))));
+}

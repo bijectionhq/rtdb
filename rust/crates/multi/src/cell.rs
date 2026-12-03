@@ -36,11 +36,18 @@ pub mod wire;
 #[cfg(test)]
 mod tests;
 
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
-use rtdb_directory::{Db, Pool};
-use rtdb_journal_logkeeper::log::{DbId, Log, PoolId};
-use rtdb_types::{Anomaly, Result};
+use bytes::Bytes;
+use rtdb_directory::{ConditionalStore, Db, Expect, OUTCOME_UNKNOWN, Pool, Put, Registers};
+use rtdb_identity::NodeIdentity;
+use rtdb_journal_logkeeper::log::{
+    BoxFuture, CellId, DbId, Log, LogLimits, PoolId,
+    logkeeper::{
+        self, Condition, KeeperEndpoint, LogConfig, LogTier, RegisterError, RegisterStore, Tag, Transport, TransportPort,
+    },
+};
+use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
 /// The head registers of every pool, as this node may use them: its own pool's to read and seal, any other pool's of
 /// its domain to read (a pool move's successor reads the old pool's `End`, SPEC r4 §5.2). IAM enforces the split.
@@ -56,42 +63,83 @@ pub(crate) fn pool_id(pool: &Pool) -> Result<PoolId> {
 
 pub(crate) fn pool_of(id: &PoolId) -> Pool { Pool::new(id.as_str()) }
 
-/// The production head registers, through Logkeeper. TODO(r4-api): Logkeeper's r4 `Log` landed (`e296a974`); until the
-/// journal-logkeeper mirror (storage's) passes it straight through, every head-register act answers `Unavailable`,
-/// so a node starts and serves nothing it would need a head for.
-pub fn logkeeper_logs() -> Arc<dyn Logs> { Arc::new(Unshipped) }
-
-struct Unshipped;
-
-impl Logs for Unshipped {
-    fn of(&self, _pool: &Pool) -> Result<Arc<dyn Log>> { Ok(Arc::new(Unshipped)) }
+/// The production log tier, through Logkeeper: heads in the node's registers store, segments on the cell's keepers over
+/// mTLS with the node's certificate, written under the cell's limits.
+pub struct LogkeeperLogs {
+    tier: LogTier,
+    transport: Arc<dyn Transport>,
 }
 
-mod unshipped {
-    use bytes::Bytes;
-    use rtdb_journal_logkeeper::log::{
-        Appended, BoxFuture, DbId, Fresh, HeadVersion, Log, LogError, LogLimits, LogResult, Lsn, Member, Next, Page, Query, Record, SegmentId, SegmentRef,
-        Versioned,
+impl LogkeeperLogs {
+    /// The node's log tier. `limits.quiet_ms` must be the keepers' own `q`.
+    pub fn connect(identity: &NodeIdentity, registers: &Registers, keepers: Vec<KeeperEndpoint>, limits: LogLimits) -> Result<Arc<Self>> {
+        let transport = logkeeper::connect(identity, &keepers).map_err(tier_error)?;
+        let cell = CellId::new(identity.scope().cell)
+            .ok_or_else(|| Anomaly::incorrect("rtdb.multi/cell", "The node certificate names no valid cell"))?;
+        let tier = LogTier::new(
+            Arc::new(TransportPort::new(Arc::clone(&transport))),
+            Arc::new(HeadRegisters(Arc::clone(registers.store()))),
+            keepers.into_iter().map(|endpoint| endpoint.member).collect(),
+            cell,
+            limits,
+            LogConfig::new(Duration::from_millis(limits.quiet_ms)),
+        )
+        .map_err(tier_error)?;
+        Ok(Arc::new(Self { tier, transport }))
+    }
+
+    /// SPEC P6: installs a renewed certificate into the keepers' transport, for `Renewal::on_renew`.
+    pub fn renew(&self, identity: &NodeIdentity) -> Result<()> {
+        logkeeper::renew(self.transport.as_ref(), identity).map_err(tier_error)
+    }
+}
+
+impl Logs for LogkeeperLogs {
+    fn of(&self, pool: &Pool) -> Result<Arc<dyn Log>> {
+        Ok(self.tier.log(&pool_id(pool)?).map_err(tier_error)? as Arc<dyn Log>)
+    }
+}
+
+fn tier_error(error: std::io::Error) -> Anomaly {
+    let category = match error.kind() {
+        std::io::ErrorKind::InvalidInput => AnomalyCategory::Incorrect,
+        _ => AnomalyCategory::Unavailable,
     };
+    Anomaly::new(category, "rtdb.multi/log-tier", error.to_string())
+}
 
-    fn unavailable<'a, T: Send + 'a>() -> BoxFuture<'a, LogResult<T>> { Box::pin(async { Err(LogError::Unavailable) }) }
+/// Logkeeper's head registers on the node's conditional store: `head/<pool>/<hh>/<db>` beside the directory's own
+/// registers.
+struct HeadRegisters(Arc<dyn ConditionalStore>);
 
-    impl Log for super::Unshipped {
-        fn head(&self, _: DbId) -> BoxFuture<'_, LogResult<Versioned>> { unavailable() }
-        fn create(&self, _: DbId, _: Bytes) -> BoxFuture<'_, LogResult<Versioned>> { unavailable() }
-        fn adopt(&self, _: DbId, _: Bytes, _: Lsn, _: Lsn) -> BoxFuture<'_, LogResult<Versioned>> { unavailable() }
-        fn seal(&self, _: DbId, _: HeadVersion, _: Next) -> BoxFuture<'_, LogResult<Versioned>> { unavailable() }
-        fn reseal(&self, _: DbId) -> BoxFuture<'_, LogResult<Versioned>> { unavailable() }
-        fn limits(&self) -> Option<LogLimits> { None }
-        fn needs_reseal(&self, _: SegmentId) -> bool { false }
-        fn append<'a>(&'a self, _: &'a SegmentRef, _: Lsn, _: Vec<Record>) -> BoxFuture<'a, LogResult<Appended>> { unavailable() }
-        fn query<'a>(&'a self, _: &'a SegmentRef) -> BoxFuture<'a, LogResult<Query>> { unavailable() }
-        fn fresh(&self, _: DbId) -> BoxFuture<'_, LogResult<Fresh>> { unavailable() }
-        fn genesis<'a>(&'a self, _: SegmentId, _: &'a [Member]) -> BoxFuture<'a, LogResult<SegmentRef>> { unavailable() }
-        fn predecessor<'a>(&'a self, _: &'a SegmentRef) -> BoxFuture<'a, LogResult<Option<SegmentRef>>> { unavailable() }
-        fn read<'a>(&'a self, _: &'a SegmentRef, _: Lsn, _: usize) -> BoxFuture<'a, LogResult<Page>> { unavailable() }
-        fn fence<'a>(&'a self, _: &'a SegmentRef) -> BoxFuture<'a, LogResult<Lsn>> { unavailable() }
-        fn trim<'a>(&'a self, _: &'a SegmentRef, _: Lsn) -> BoxFuture<'a, LogResult<()>> { unavailable() }
-        fn drop_segment<'a>(&'a self, _: &'a SegmentRef) -> BoxFuture<'a, LogResult<()>> { unavailable() }
+fn register_error(error: Anomaly) -> RegisterError {
+    if error.code == OUTCOME_UNKNOWN {
+        RegisterError::Ambiguous
+    } else if error.category == AnomalyCategory::Busy {
+        RegisterError::Busy
+    } else {
+        RegisterError::Failed(format!("{}: {}", error.code, error.message.unwrap_or_default()))
+    }
+}
+
+impl RegisterStore for HeadRegisters {
+    fn get<'a>(&'a self, key: &'a str) -> BoxFuture<'a, std::result::Result<Option<(Bytes, Tag)>, RegisterError>> {
+        Box::pin(async move {
+            let held = self.0.get(key).await.map_err(register_error)?;
+            Ok(held.map(|(bytes, tag)| (Bytes::from(bytes), Tag(tag.0))))
+        })
+    }
+
+    fn put<'a>(&'a self, key: &'a str, bytes: Bytes, condition: Condition) -> BoxFuture<'a, std::result::Result<Tag, RegisterError>> {
+        Box::pin(async move {
+            let expect = match condition {
+                Condition::Absent => Expect::Absent,
+                Condition::Matches(tag) => Expect::Tag(rtdb_directory::Tag(tag.0)),
+            };
+            match self.0.put(key, bytes.to_vec(), expect).await.map_err(register_error)? {
+                Put::Applied(tag) => Ok(Tag(tag.0)),
+                Put::Conflict => Err(RegisterError::Lost),
+            }
+        })
     }
 }

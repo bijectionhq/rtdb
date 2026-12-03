@@ -55,3 +55,25 @@ Not started.
 ## Step 6: family-wide erase
 
 Not started.
+
+## The Logkeeper log adapter
+
+`rtdb_journal_logkeeper::log::logkeeper` implements RTDB's `Log` mirror as a pass-through to Logkeeper's r4 `Log` (`next::log`, pinned at Logkeeper `37d6fa6c`).
+It adds only the `DbRef` around a `DbId`, from the `{cell, pool}` a handle is bound to.
+Segment geneses, ids, members, loss evidence and `Appended` are Logkeeper's own types, re-exported by the mirror, so a segment id is always the digest of Logkeeper's canonical genesis bytes.
+`LogTier` hands out one handle per pool for the process's life, because Logkeeper's `Log` keeps the writer state of the segments its own seal installed.
+
+Error mapping is one to one, with one exception.
+A keeper's `Trimmed { floor }` names the highest trimmed position, and RTDB's names the first position a read still returns, so the adapter adds one.
+An append to a segment the keepers expired surfaces as `Fenced` (its tombstone) or `Unavailable` (a keeper's `NotFound`, which Logkeeper's append folds), and both set `needs_reseal`.
+
+The node wires it in `cell::LogkeeperLogs`:
+- `--keepers <uuid>/<zone>@<host:port>,...` names the keepers segments go on, and the mTLS transport reaches them with the node certificate;
+- the head registers live in the node's `--registers` store, under Logkeeper's `head/<pool>/<hh>/<db>` keys;
+- `--q-cell-ms`, `--quota-bytes`, `--max-record-bytes` and `--journal` become the `LogLimits` every handle reports, and `--q-cell-ms` is also the writer silence `q` the keepers use;
+- the certificate renewal hook installs a renewed chain into the keepers' transport.
+
+`--max-batch-bytes` is gone: r4 bounds an append by its record count alone.
+Funded writes and timed Store appends refuse with `rtdb/cell-limits-unset` on a log that names no limits.
+
+The conformance tests in `log/logkeeper/tests.rs` run each lifecycle scenario against `MemoryLog` and against the adapter over Logkeeper's in-process keepers.

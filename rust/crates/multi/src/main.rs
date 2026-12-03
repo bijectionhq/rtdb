@@ -14,7 +14,10 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use rtdb_identity::{Certificate, NodeIdentity, NodeKey, Standing, Trust};
+use rtdb_journal_logkeeper::JournalId;
+use rtdb_journal_logkeeper::log::{LogLimits, logkeeper::parse_keepers};
 use rtdb_multi::agent::AgentOptions;
+use rtdb_multi::cell::LogkeeperLogs;
 use rtdb_multi::ingress::IngressOptions;
 use rtdb_multi::peer::{Answer, Dialer, Request, parse_inc};
 use rtdb_multi::process::{self, IngressSettings, NodeSettings};
@@ -30,7 +33,7 @@ use tokio_util::sync::CancellationToken;
 const HELP: &str = "RTDB cell processes\n\n\
 Usage: rtdb-multi --build-info\n\
        rtdb-multi node IDENTITY --registers REGISTERS --config FILE --cache PATH --peer ADDR [--advertise-host HOST]\n\
-                  [--journal HEX --q-cell-ms MS --quota-bytes N --max-record-bytes N --max-batch-bytes N (unread)]\n\
+                  --keepers UUID/ZONE@HOST:PORT,... --q-cell-ms MS --quota-bytes N --max-record-bytes N --journal HEX\n\
                   [--zone ZONE] [--park-after SECONDS] [--member-ttl SECONDS]\n\
                   [--max-holdings N] [--activations N] [--drain-per-second N] [--no-local-compaction] [--memory-limit BYTES]\n\
                   [--peer-cache-port PORT]\n\
@@ -45,6 +48,8 @@ Usage: rtdb-multi --build-info\n\
 IDENTITY is --trust FILE and either --identity-url URL (the issuance function; needs the `aws` feature) or\n\
 --certificate FILE --private-key FILE (a PKCS#8 DER key; the certificate is not renewed).\n\
 REGISTERS is file:PATH (a directory, for development) or s3://BUCKET/PREFIX (needs the `s3` feature).\n\
+A node places segments on the --keepers it lists, one or more per zone; --q-cell-ms is the keepers' writer silence q.\n\
+--quota-bytes, --max-record-bytes and --journal (the application journal, in hex) bound funded and timed Store writes.\n\
 An admin JSON request is one of {\"operation\":\"create\",\"name\":N,\"pool\":P}, drop, fork, restore (keep_undone),\n\
 move (to_pool), declare_loss (keepers, terminated, statement, confirmed), route, set_history_window (window_secs,\n\
 at most 35 days) or restore_points; see `control::Request`.\n\
@@ -105,11 +110,22 @@ async fn run(arguments: Vec<String>) -> Result<()> {
 
 /// `node`: the agent, the relay and the serving engine. `SIGTERM` drains (OD-SP12); the agent's exit stops the process.
 async fn node(arguments: &Arguments) -> Result<()> {
-    // The renewal runs for the process's life. No writer holds a keepers claim (draft 4): a writer appends through
-    // the head register's `Log` (`logs`), so the keepers journal connection and its renewal hook are gone.
-    // `--journal` and the cell limits are accepted and unread until the r4 `Log` adapter takes them (TODO(r4-api)).
-    let (identity, standing, _renewal) = identity(arguments).await?;
+    let (identity, standing, renewal) = identity(arguments).await?;
     let registers = registers(arguments.required("registers")?).await?;
+    let limits = LogLimits {
+        quiet_ms: arguments.required_number("q-cell-ms")?,
+        quota_bytes: arguments.required_number("quota-bytes")?,
+        max_record_bytes: arguments.required_number("max-record-bytes")?,
+        journal: journal(arguments.required("journal")?)?,
+    };
+    let keepers = parse_keepers(arguments.required("keepers")?).map_err(|error| usage(error.to_string()))?;
+    let logs = LogkeeperLogs::connect(&identity, &registers, keepers, limits)?;
+    // SPEC P6: a renewal installs the new chain into the keepers' transport in place, so a writer keeps its segments
+    // across it.
+    if let Some(renewal) = &renewal {
+        let logs = Arc::clone(&logs);
+        renewal.on_renew(Arc::new(move |renewed: &NodeIdentity| logs.renew(renewed)));
+    }
     let configuration = configuration(arguments)?;
     let allocation_limit_bytes = arguments.number("memory-limit", usize::MAX)?;
     let memory = execution_memory(&configuration, allocation_limit_bytes)?;
@@ -130,7 +146,7 @@ async fn node(arguments: &Arguments) -> Result<()> {
     };
     let peer = arguments.address("peer")?;
     let running = process::start_node(NodeSettings {
-        identity, registers, logs: rtdb_multi::cell::logkeeper_logs(), standing, configuration,
+        identity, registers, logs, standing, configuration,
         allocation_limit_bytes, memory,
         peer,
         advertise_host: arguments.optional("advertise-host").map(str::to_owned),
@@ -328,6 +344,11 @@ async fn s3_registers(_: &str, _: &str) -> Result<rtdb_directory::Registers> {
     Err(Anomaly::unsupported("rtdb.multi/s3", "This binary was built without the s3 feature"))
 }
 
+/// `--journal`: the application journal id, in hex.
+fn journal(hex: &str) -> Result<JournalId> {
+    u128::from_str_radix(hex, 16).map(JournalId).map_err(|_| usage("--journal must be the journal id in hex".into()))
+}
+
 /// The process's execution memory budget, from the configuration and `--memory-limit`.
 fn execution_memory(configuration: &NodeConfiguration, allocation_limit_bytes: usize) -> Result<Arc<rtdb_types::MemoryBudget>> {
     Ok(rtdb_types::MemoryBudget::new(configuration.node_options(allocation_limit_bytes)?.execution_memory_bytes))
@@ -372,8 +393,8 @@ impl Arguments {
         let own: &[&str] = match command {
             "help" | "--help" | "-h" => &[],
             "node" => &[
-                "journal", "config", "cache", "peer", "advertise-host", "q-cell-ms", "quota-bytes", "max-record-bytes",
-                "max-batch-bytes", "zone", "park-after", "member-ttl", "max-holdings", "activations",
+                "journal", "keepers", "config", "cache", "peer", "advertise-host", "q-cell-ms", "quota-bytes",
+                "max-record-bytes", "zone", "park-after", "member-ttl", "max-holdings", "activations",
                 "drain-per-second", "no-local-compaction", "memory-limit", "peer-cache-port", "registers",
             ],
             "worker" => &["registers", "config", "listen", "advertise-host", "zone", "memory-limit", "cache", "peer-cache-port"],

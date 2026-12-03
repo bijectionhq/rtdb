@@ -128,7 +128,7 @@ locals {
       "--q-cell-ms", tostring(local.multi_config.limits.q_cell_ms),
       "--quota-bytes", tostring(local.multi_config.limits.quota_bytes),
       "--max-record-bytes", tostring(local.multi_config.limits.max_record_bytes),
-      "--max-batch-bytes", tostring(local.multi_config.limits.max_batch_bytes),
+      "--keepers", local.multi_config.logkeeper.keepers,
     ])
     worker = concat(["worker"], local.multi_identity_arguments, [
       "--registers", local.multi_registers,
@@ -158,7 +158,6 @@ locals {
       RTDB_ADVERTISE      = "1"
       RTDB_CONFIGURATION  = local.multi_config.node_configuration_secret == null ? local.multi_node_configuration : null
       LOGKEEPER_DISCOVERY = local.multi_config.logkeeper.discovery_domain
-      LOGKEEPER_KEEPERS   = local.multi_config.logkeeper.keepers
     }
     worker = {
       RTDB_ADVERTISE     = "1"

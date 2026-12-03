@@ -9,7 +9,8 @@ variable "multi" {
     - `pools`: the cell's pools, keyed by pool name, with the node and worker sizing of each. A pool's task roles are
       `rtdb.<cell>.<pool>.node` and `rtdb.<cell>.<pool>.worker`. The issuance function maps a role name to the
       certificate's `{cell, pool, role}`, with the reserved pool `*` for a cell-wide role (P6, OD-SP13).
-    - `journal_id`, `limits`: the cell's Logkeeper journal (hex) and cell limits.
+    - `journal_id`, `limits`: the application journal (hex) and the cell limits: `q_cell_ms` is the keepers' writer
+      silence `q`; the quota and record cap bound funded and timed Store writes.
     - `identity`: optional. An existing issuance function's URL and ARN and the cell's AWS Private CA, whose
       certificate and chain become every process's `--trust`. When null (the default), multi_identity.tf creates the
       cell's CA (`ca`) and issuance function (`issuer`), and every process defaults to them.
@@ -17,7 +18,8 @@ variable "multi" {
       SUBORDINATE is signed by `parent_arn`, the regional root, with `parent_signing_algorithm`.
     - `issuer`: the issuance function's package when `identity` is null: a zip whose root holds `bootstrap`, the
       `rtdb-identity-issuer` binary built for Linux arm64.
-    - `logkeeper`: how nodes reach keepers (`discovery_domain` or a static `keepers` list, exactly one) and the SSM
+    - `logkeeper`: the keepers nodes place segments on, `keepers` as `<uuid>/<zone>@<host:port>,...` with one or more
+      keepers in each of at least three zones (a node's `--keepers`), an optional `discovery_domain`, and the SSM
       parameter ARNs of the journal anchors keyed by journal ID in hex (the cell journal and the region anchor
       journal). Nodes also join `journal_client_security_group_id`.
     - `control_principals`: optional IAM principal ARNs, besides ECS tasks, that may assume the cell's `control`
@@ -50,7 +52,6 @@ variable "multi" {
       q_cell_ms        = number
       quota_bytes      = number
       max_record_bytes = number
-      max_batch_bytes  = number
     })
     identity = optional(object({
       url          = string
@@ -69,7 +70,7 @@ variable "multi" {
     }))
     logkeeper = object({
       discovery_domain      = optional(string)
-      keepers               = optional(string)
+      keepers               = string
       anchor_parameter_arns = map(string)
     })
     control_principals = optional(list(string), [])
@@ -152,7 +153,7 @@ variable "multi" {
 
   validation {
     condition = var.multi == null || try(
-      (var.multi.logkeeper.discovery_domain == null) != (var.multi.logkeeper.keepers == null) &&
+      can(regex("^([0-9a-f-]{36}/[^/@,]+@[^,@]+)(,[0-9a-f-]{36}/[^/@,]+@[^,@]+)*$", var.multi.logkeeper.keepers)) &&
       length(var.multi.logkeeper.anchor_parameter_arns) > 0 &&
       alltrue([for principal in var.multi.control_principals : can(regex("^arn:[a-z0-9-]+:(iam|sts)::[0-9]{12}:.+$", principal))]) &&
       alltrue([for journal, arn in var.multi.logkeeper.anchor_parameter_arns :
@@ -160,7 +161,7 @@ variable "multi" {
       ]),
       false
     )
-    error_message = "Supply exactly one of logkeeper.discovery_domain and logkeeper.keepers, the anchor parameter ARNs keyed by journal ID in hex, and IAM ARNs in control_principals."
+    error_message = "Supply logkeeper.keepers as <uuid>/<zone>@<host:port>,..., the anchor parameter ARNs keyed by journal ID in hex, and IAM ARNs in control_principals."
   }
 
   validation {

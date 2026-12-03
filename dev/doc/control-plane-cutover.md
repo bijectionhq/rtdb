@@ -493,9 +493,6 @@ fence again (their markers carry the members); `DomainStorage::{residence(inc, s
 wired; `domain_storage` takes no `StampSource`.
 
 **Open: TODO(r4-api).**
-- Logkeeper's head register in production: `cell::logkeeper_logs` answers `Unavailable` until an adapter passes the
-  journal-logkeeper `log::Log` mirror through to Logkeeper's r4 `LogApi` (`e296a974`). That adapter also takes the
-  node's `--journal` and cell limit flags and the certificate renewal hook. Storage owns it.
 - The free tier's 1-day history window cap: the control plane has no tier flag (not in the name record, the
   certificate or the request), so only the 35-day cap is enforced. Add the check to `check_history_window` once a
   tier is recorded.
