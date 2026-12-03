@@ -303,12 +303,16 @@ impl MultiDatabase {
                 );
                 break;
             };
-            let catalog = self.state().transactions.head().snapshot.table_catalog().clone();
+            let head = self.state().transactions.head().clone();
+            let catalog = head.snapshot.table_catalog();
             let mut erased = Vec::new();
             for (index, (oid, pages)) in tables.into_iter().enumerate() {
                 // A table the ancestor registered after the fork may hold no oid here, or another table's. The
                 // iid binds the table's name, so the latter matches none of this incarnation's rows either.
+                // An oid this incarnation renewed when it redeclared a dropped table also names none, and a table
+                // dropped here is skipped: it holds no rows an erase reaches.
                 let Some(table) = catalog.table_of(oid) else { continue };
+                if head.meta.definition(table, head.meta.head().basis).is_some_and(|definition| definition.dropped) { continue; }
                 let mut iids = Vec::new();
                 for page in 0..pages {
                     iids.extend(read_page(self.store.as_ref(), &self.options.domain, inc, position, generation, index, page).await?);

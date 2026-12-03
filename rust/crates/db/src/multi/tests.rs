@@ -937,6 +937,41 @@ async fn a_notice_names_its_rows_by_oid_and_keyed_iid_and_the_child_erases_the_e
 }
 
 #[tokio::test]
+async fn a_fork_child_derives_the_same_iids_as_its_parent() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    parent.transact(&put_subject(1, 0)).await.unwrap();
+    let (at, root) = parent.retained_root(None).await.unwrap();
+    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+    cell.child(DATABASE, at, root).await;
+    let child = cell.writer(CHILD, 1).await;
+    let subject = EntityId::String(SUBJECT.into());
+    for table in [table(), TableRef::new("public", "registered_after_the_fork")] {
+        assert_eq!(child.head().snapshot.iids(&table).of(&subject), parent.head().snapshot.iids(&table).of(&subject), "{table}");
+    }
+}
+
+#[tokio::test]
+async fn a_child_that_dropped_the_table_applies_its_parents_notice_and_skips_the_table() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    parent.transact(&put_subject(1, 0)).await.unwrap();
+    let (at, root) = parent.retained_root(None).await.unwrap();
+    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+    cell.child(DATABASE, at, root).await;
+    let mut child = cell.writer(CHILD, 1).await;
+    let dropped = child.transact(&request(2, Op::Declare { table: table(), change: rtdb_tx::transact::Declaration::Drop })).await.unwrap();
+    assert!(matches!(dropped.outcome, rtdb_tx::transact::Outcome::Then), "{dropped:?}");
+
+    let subject = EntityId::String(SUBJECT.into());
+    let erased = parent.transact(&request(3, Op::Erase { table: table(), ids: vec![subject] })).await.unwrap().basis.position();
+    child.reclaim_keys().await.unwrap();
+    assert_eq!(applied(&child, DATABASE), erased, "the notice is applied, its dropped table skipped rather than refused");
+}
+
+#[tokio::test]
 async fn a_child_forked_between_its_parents_erase_and_rewrite_drops_the_erased_rows_from_its_copies() {
     use rtdb_storage::sealing::{unit::UnitHeader, unit_keys::UnitKeys, unit_store::{UnitStore, is_unit}};
     let cell = Cell::new();

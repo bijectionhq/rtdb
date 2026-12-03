@@ -177,6 +177,9 @@ impl<'a> Candidate<'a> {
                 }
                 Op::EraseIids { table, iids } => {
                     self.require_unrestricted()?;
+                    // A descendant applying an ancestor's notice skips a table it has dropped since, rather than refuse
+                    // the whole notice and apply none of it.
+                    if self.meta.definition(table, self.cut.basis).is_some_and(|definition| definition.dropped) { continue; }
                     self.write_definition(table)?;
                     self.erase_iids(table, iids)?;
                 }
