@@ -200,6 +200,7 @@ G19.4 Label-scoped noninterference::
 Queries and Changes evaluate the label projection associated with the authenticated capability before they select results.
 For fixed authorized inputs, data outside that projection cannot change rows, search scores, errors or change pages.
 A scoped receipt carries the projected basis and logical system time at its own admitted cut.
+The visibility proof preserves both coordinates when the raw cut advances through a sequence of off-scope batches. link:../../verification/rtdb/evidence/W4-scoped-coordinate-laws-landed.md[Scoped coordinate audit]
 The shared native helper computes the projected batch position and currently returns the recorded unprojected system time.
 The release case needs equal scoped receipts for identical authorized history and clock input when an off-scope batch advances the underlying journal time. link:rtdb-v1.allium[Scoped receipt contract] · link:../../rust/crates/replication/src/serving.rs[Shared receipt projection]
 Sharing forks stay within one tenant, and an ERASE capability covers every member of the sharing key domain.
