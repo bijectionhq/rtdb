@@ -1,11 +1,13 @@
 use ::store::order::prefix_successor;
 use rtdb_index::branches::store::{Projection, StoreEntry, StorePage, StoreRead, closure_fence::{SCANNED, SCAN_PROGRESS, SCAN_ROUTES}};
 
-use super::{super::*, ADDRESS_CLOSE_ORDINAL_BASE, CLOSE_SOURCE_BYTES, ClosureRoute, QUEUE,
+use super::{super::*, ADDRESS_CLOSE_ORDINAL_BASE, ClosureRoute, QUEUE,
     marker::{ContributionKey, ContributionKind}};
 
+mod page;
+use page::{SCAN_PAGE_ENTRIES, admits_marker_scan_page};
+
 const CANONICAL: &[u8] = b"\xffrtdb.store.closure-scan.v1\0";
-const PAGE_ENTRIES: usize = 32;
 type OrderedPosition = [u8; 24];
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -153,18 +155,13 @@ impl PreparedScan {
         }
         let kind = ContributionKind::from_input(input).ok_or_else(invalid)?;
         let exact_fact = kind == ContributionKind::Fact;
-        if exact_fact && &input[..CLOSE_SOURCE_BYTES] != route.queue_source().as_slice() {
-            return Ok(None);
-        }
 
         let prefix = [route.namespace_at_relation(kind.namespace()).as_slice(), input].concat();
         let on_inventory = |position: OrderedPosition| [prefix.as_slice(), &position].concat();
         let start = prefix.clone();
         let range = KeyRange { start, end: Some(on_inventory(closure)) };
         let prior = cursor.filter(|saved| saved.closure == closure).and_then(|saved| saved.after);
-        let inventory = page(&view, range, prior.map(on_inventory), PAGE_ENTRIES)?;
-        // Empty by-ID inventory has no generation enrollment to attest.
-        if exact_fact && inventory.entries.is_empty() { return Ok(None); }
+        let inventory = page(&view, range, prior.map(on_inventory), SCAN_PAGE_ENTRIES)?;
         let mut after = prior;
         let mut carriers = Vec::new();
         let mut marker_retirements = BTreeSet::new();
@@ -187,9 +184,8 @@ impl PreparedScan {
             after = Some(position);
             carriers.push((position, value));
         }
-        if inventory.resume.as_deref().is_some_and(|resume| {
-            carriers.len() != PAGE_ENTRIES || Some(resume) != after.map(on_inventory).as_deref()
-        }) {
+        let resume = inventory.resume.as_deref();
+        if !admits_marker_scan_page(carriers.len(), resume.is_some(), resume == after.map(on_inventory).as_deref()) {
             return Err(invalid());
         }
         let through = Cursor { original: predecessor.basis.incarnation(), closure, after, exhausted: inventory.resume.is_none() };

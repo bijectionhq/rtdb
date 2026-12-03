@@ -5,6 +5,9 @@
     "--crate-type=lib"
   ],
   "required_functions": {
+    "proof::marker_scan_page::admits_marker_scan_page": "rust/crates/tx/src/transact/address_close/scan/page.rs",
+    "proof::an_empty_marker_scan_is_terminal_only": "verification/verus/erase_kernel/proof.rs",
+    "proof::a_marker_scan_continuation_needs_the_exact_last_key": "verification/verus/erase_kernel/proof.rs",
     "proof::retirement_page::advances_retirement_reader_key": "rust/crates/node/src/serving/custody_release/epoch_retirement/page.rs",
     "proof::fact_retirement_reader_key_must_advance": "verification/verus/erase_kernel/proof.rs",
     "proof::production::should_withhold": "rust/crates/reclaim/src/erase.rs",
@@ -38,6 +41,38 @@
     "proof::recovered_census_keeps_the_closing_store_cut_and_the_older_cut_distinct": "verification/verus/erase_kernel/proof.rs"
   },
   "controls": {
+    "stall_an_exhausted_empty_marker_scan": {
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/address_close/scan/page.rs",
+          "find": "    count <= SCAN_PAGE_ENTRIES && (!resumes || (count == SCAN_PAGE_ENTRIES && same_cursor))\n}",
+          "replace": "    count > 0 && count <= SCAN_PAGE_ENTRIES && (!resumes || (count == SCAN_PAGE_ENTRIES && same_cursor))\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/address_close/scan/page.rs",
+          "function": "admits_marker_scan_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "accept_a_substituted_marker_scan_cursor": {
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/address_close/scan/page.rs",
+          "find": "    count <= SCAN_PAGE_ENTRIES && (!resumes || (count == SCAN_PAGE_ENTRIES && same_cursor))\n}",
+          "replace": "    count <= SCAN_PAGE_ENTRIES && (!resumes || count == SCAN_PAGE_ENTRIES)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/address_close/scan/page.rs",
+          "function": "admits_marker_scan_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "accept_a_repeated_fact_reader_key": {
       "mutate": [
         {

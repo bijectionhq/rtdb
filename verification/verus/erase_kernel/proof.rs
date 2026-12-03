@@ -4,12 +4,26 @@
 mod retired_cut;
 #[path = "../../../rust/crates/node/src/serving/custody_release/epoch_retirement/page.rs"]
 mod retirement_page;
+#[path = "../../../rust/crates/tx/src/transact/address_close/scan/page.rs"]
+mod marker_scan_page;
 #[path = "../../../rust/crates/reclaim/src/erase.rs"]
 mod production;
 
 use vstd::prelude::*;
 
 verus! {
+
+fn an_empty_marker_scan_is_terminal_only() {
+    let exhausted = marker_scan_page::admits_marker_scan_page(0, false, false);
+    let nonterminal = marker_scan_page::admits_marker_scan_page(0, true, true);
+    assert(exhausted && !nonterminal);
+}
+
+fn a_marker_scan_continuation_needs_the_exact_last_key() {
+    let exact = marker_scan_page::admits_marker_scan_page(32, true, true);
+    let substituted = marker_scan_page::admits_marker_scan_page(32, true, false);
+    assert(exact && !substituted);
+}
 
 fn fact_retirement_reader_key_must_advance(prior: &[u8; 32]) {
     let duplicate = retirement_page::advances_retirement_reader_key(prior, prior);

@@ -776,6 +776,52 @@ fn closure_scan_retires_only_certified_original_markers_at_the_current_cut() {
 }
 
 #[test]
+fn empty_fact_marker_pages_advance_each_queued_route_and_replay() {
+    let mut state = TransactState::new(INCARNATION);
+    let fence = StoreWriterFence { epoch: 1, writer: Some([3; 16]) };
+    let claim = [4; 16];
+    let generation = commit(&mut state, 1, &Transact::claim_store_writer(INCARNATION, fence, claim)).basis.position();
+    let writer = StoreWriterClaim { fence, generation, claim };
+    let source = ClosureRoute { partition: *b"bijection.public", world: [0; 16], relation: [7; 16] };
+    let derivative = ClosureRoute { relation: [8; 16], ..source };
+    let policy = br#"{"hold_window_micros":100,"canonical_label":"public","covering_member_tags":[]}"#;
+    for (position, key, digit) in [(2, 6, "A"), (3, 7, "B")] {
+        let close = StoreClose::Fact(StoreFactClose {
+            logical_fact_id: LogicalFactId::try_from(format!("a1_{}", digit.repeat(64))).unwrap(),
+            source,
+            routes: vec![source, derivative],
+            policy: FactClosePolicy::decode(policy).unwrap(),
+        });
+        let mut command = request(key, vec![Op::StoreCloses {
+            append: StoreAppend { writes: vec![], bounds: vec![], derives: vec![], window: Window::default(), alternative: None },
+            closes: vec![close],
+        }]);
+        command.guards.push(Guard::StoreWriterGeneration { incarnation: INCARNATION, fence, generation, claim });
+        commit(&mut state, position, &command);
+    }
+
+    let mut pipeline = TransactPipeline::new(state.clone(), 4, 1).unwrap();
+    for (route, positions) in [(source, [4, 5]), (derivative, [6, 7])] {
+        for expected in positions {
+            let Some(Decision::Append { position, record }) = pipeline.decide_closure_scan(route, writer, Timestamp(90)).unwrap()
+                else { panic!("expected a terminal empty marker page"); };
+            assert_eq!(position, expected);
+            let TransactionRecord::Tx(scanned) = TransactionRecord::decode(&record).unwrap()
+                else { panic!("expected marker scan transaction"); };
+            assert_eq!(address_close::scan::scanned_count(&scanned), 0);
+            assert!(scanned.effects.iter().all(|effect| matches!(effect, BranchEffect::Write { event, .. } if event.image.is_some())));
+            state.apply(position, TransactionRecord::Tx(scanned)).unwrap();
+            pipeline.acknowledge(position).unwrap();
+        }
+        assert!(pipeline.decide_closure_scan(route, writer, Timestamp(90)).unwrap().is_none());
+    }
+    assert_eq!(state.encode_binary_checkpoint().unwrap(), pipeline.durable().encode_binary_checkpoint().unwrap());
+    let protected = source.place_prefix(16);
+    let read = KeyRange { start: protected.clone(), end: Some([protected.as_slice(), &[0]].concat()) };
+    assert_eq!(state.index().require_store_closure_ready(&[read]).unwrap_err().code, "rtdb.store/derivative-building");
+}
+
+#[test]
 fn fact_scan_stops_at_uncertified_contributions_and_keeps_the_serving_fence() {
     use ::store::derive::{self, Derive, DeriveEntry, DeriveInterval, DeriveLevel, DeriveMode, EntryKind};
     use rtdb_index::branches::store::{Projection, StoreRead, closure_fence::{CONTRIBUTION, FACT_CONTRIBUTION}};
