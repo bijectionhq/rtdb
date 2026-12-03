@@ -1,7 +1,7 @@
-//! The applied batches a change feed reads (bounded-holder-cutover §2.8): each batch's cut from `rtdb$batches`, and the
-//! rows it wrote, read from the live index and the files of the head's catalog under a stated byte budget.
+//! The applied batches a change feed reads (bounded-holder-cutover §2.8): each batch's cut, from the engine's recent
+//! batches or below them from `rtdb$batches`, and the rows it wrote, read from the live index and the files of the head's catalog under a stated byte budget.
 
-use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet, VecDeque}, sync::Arc};
 
 use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_index::{
@@ -13,9 +13,41 @@ use rtdb_query::ReadKey;
 use rtdb_storage::cache::BufferPool;
 use rtdb_temporal::time_map;
 use rtdb_types::{EntityId, Iid, MemoryBudget, Result, TableRef, Timestamp, Value, rtdb_v1::Basis};
+use rtdb_replication::ChangedBatch;
 use tokio_util::sync::CancellationToken;
 
 use super::reads;
+
+static NO_BATCHES: VecDeque<ChangedBatch> = VecDeque::new();
+
+/// The batches the engine recorded as it applied them, ascending; older batches are read from `rtdb$batches`.
+#[derive(Clone, Copy)]
+pub(crate) struct Recent<'a>(pub &'a VecDeque<ChangedBatch>);
+
+impl Recent<'static> {
+    pub(crate) fn none() -> Self { Self(&NO_BATCHES) }
+}
+
+impl Recent<'_> {
+    fn batch(&self, position: u64) -> Option<&ChangedBatch> {
+        let index = self.0.binary_search_by_key(&position, |batch| batch.cut.basis.position()).ok()?;
+        self.0.get(index)
+    }
+
+    fn cuts(&self, position: u64) -> Option<(Cut, Cut)> { self.batch(position).map(|batch| (batch.cut, batch.previous)) }
+
+    fn time(&self, position: u64) -> Option<Timestamp> {
+        self.batch(position).map(|batch| batch.cut.system_time)
+            .or_else(|| self.0.front().filter(|first| first.previous.basis.position() == position).map(|first| first.previous.system_time))
+    }
+
+    /// The last batch at or before `time`, when the recent batches reach back that far.
+    fn at(&self, time: Timestamp) -> Option<u64> {
+        if self.0.front().is_none_or(|first| time < first.cut.system_time) { return None; }
+        let index = self.0.partition_point(|batch| batch.cut.system_time <= time);
+        Some(self.0[index - 1].cut.basis.position())
+    }
+}
 
 /// The bytes the rows, batch times and identities of one change read may hold; a read past it refuses `Overloaded`.
 pub(crate) const CHANGE_READ_BYTES: u64 = 32 << 20;
@@ -51,7 +83,7 @@ pub(crate) fn store_touches(batches: &[AppliedBatch]) -> StoreWatchIndex {
 /// The batches of `(after, upper]` that wrote to `tables`, or to any table outside `rtdb` when `tables` is empty,
 /// ascending by position.
 pub(crate) async fn read(
-    head: &HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, tables: &BTreeSet<TableRef>,
+    head: &HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, recent: Recent<'_>, tables: &BTreeSet<TableRef>,
     after: u64, upper: u64,
 ) -> Result<Vec<AppliedBatch>> {
     let current = head.cut();
@@ -62,8 +94,16 @@ pub(crate) async fn read(
     let window = Window {
         after,
         upper,
-        from: if after == 0 { Timestamp::MIN } else { reads::batch_time(head, storage, after).await? },
-        through: if upper == current.basis.position() { current.system_time } else { reads::batch_time(head, storage, upper).await? },
+        from: match recent.time(after) {
+            _ if after == 0 => Timestamp::MIN,
+            Some(time) => time,
+            None => reads::batch_time(head, storage, after).await?,
+        },
+        through: match recent.time(upper) {
+            _ if upper == current.basis.position() => current.system_time,
+            Some(time) => time,
+            None => reads::batch_time(head, storage, upper).await?,
+        },
     };
     let tables = if tables.is_empty() {
         head.snapshot.tables().into_iter().filter(|table| table.schema != time_map::SCHEMA).collect::<Vec<_>>()
@@ -110,7 +150,10 @@ pub(crate) async fn read(
         let position = match placements.get(&event.system_from) {
             Some(&position) => position,
             None => {
-                let position = reads::batch_at(head, storage, event.system_from).await?;
+                let position = match recent.at(event.system_from) {
+                    Some(position) => position,
+                    None => reads::batch_at(head, storage, event.system_from).await?,
+                };
                 placements.insert(event.system_from, position);
                 position
             }
@@ -123,18 +166,22 @@ pub(crate) async fn read(
         let Some(id) = ids.get(&(table.clone(), event.iid)).cloned() else { continue };
         by_batch.entry(position).or_default().push(BatchWrite { table, id, event });
     }
-    let cuts = batch_cuts(head, storage, by_batch.keys().copied()).await?;
+    let cuts = batch_cuts(head, storage, recent, by_batch.keys().copied()).await?;
     Ok(by_batch.into_iter().map(|(position, writes)| {
         let (cut, previous) = cuts[&position];
         AppliedBatch { cut, previous, writes }
     }).collect())
 }
 
-/// Each position's cut and the cut before it, from one read of `rtdb$batches`.
+/// Each position's cut and the cut before it: from the recent batches, else from one read of `rtdb$batches`.
 async fn batch_cuts(
-    head: &HeadState, storage: &Arc<BufferPool>, positions: impl Iterator<Item = u64>,
+    head: &HeadState, storage: &Arc<BufferPool>, recent: Recent<'_>, positions: impl Iterator<Item = u64>,
 ) -> Result<BTreeMap<u64, (Cut, Cut)>> {
-    let positions = positions.collect::<Vec<_>>();
+    let (known, positions): (Vec<_>, Vec<_>) = positions.map(|position| (position, recent.cuts(position)))
+        .partition(|(_, cuts)| cuts.is_some());
+    let mut found = known.into_iter().filter_map(|(position, cuts)| Some((position, cuts?))).collect::<BTreeMap<_, _>>();
+    let positions = positions.into_iter().map(|(position, _)| position).collect::<Vec<_>>();
+    if positions.is_empty() { return Ok(found); }
     let keys = positions.iter()
         .flat_map(|&position| [position, position.saturating_sub(1)])
         .map(|pos| ReadKey::BatchTime { pos })
@@ -144,9 +191,10 @@ async fn batch_cuts(
     let cut = |position: u64| -> Result<Cut> {
         Ok(Cut { basis: Basis::new(incarnation, position), system_time: times.batch_time(position)?.unwrap_or(Timestamp::MIN) })
     };
-    positions.into_iter()
-        .map(|position| Ok((position, (cut(position)?, cut(position.saturating_sub(1))?))))
-        .collect()
+    for position in positions {
+        found.insert(position, (cut(position)?, cut(position.saturating_sub(1))?));
+    }
+    Ok(found)
 }
 
 /// The `_id` of every entity in `written`: from the version itself, else from the entity's history at the head.
@@ -203,4 +251,28 @@ fn event_bytes(event: &StoredEvent) -> Result<u64> {
     };
     let key = event.entity_key.as_ref().map_or(0, |key| key.len());
     Ok((document.saturating_add(key) as u64).saturating_add(EVENT_OVERHEAD))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn batch(position: u64, time: i64) -> ChangedBatch {
+        let cut = |position: u64, time: i64| Cut { basis: Basis::new([7; 16], position), system_time: Timestamp(time) };
+        ChangedBatch { cut: cut(position, time), previous: cut(position - 1, time - 10) }
+    }
+
+    #[test]
+    fn recent_batches_answer_only_the_positions_and_times_they_cover() {
+        let batches = VecDeque::from([batch(5, 50), batch(6, 60), batch(7, 70)]);
+        let recent = Recent(&batches);
+        assert_eq!(recent.cuts(6).map(|(cut, previous)| (cut.system_time, previous.system_time)), Some((Timestamp(60), Timestamp(50))));
+        assert_eq!(recent.cuts(4), None);
+        assert_eq!(recent.time(4), Some(Timestamp(40)));
+        assert_eq!(recent.time(3), None);
+        assert_eq!(recent.at(Timestamp(65)), Some(6));
+        assert_eq!(recent.at(Timestamp(70)), Some(7));
+        assert_eq!(recent.at(Timestamp(49)), None);
+        assert_eq!(Recent::none().at(Timestamp(65)), None);
+    }
 }

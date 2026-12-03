@@ -24,7 +24,7 @@ use rtdb_types::{
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
-mod batches;
+pub(crate) mod batches;
 pub(crate) mod custody;
 pub mod custody_release;
 pub mod cut;
@@ -185,13 +185,14 @@ pub(crate) struct ChangeSource<'a> {
     pub memory: &'a Arc<MemoryBudget>,
     pub floor: u64,
     pub generation: Option<u64>,
+    pub recent: batches::Recent<'a>,
 }
 
 impl ChangeSource<'_> {
     fn through(&self) -> u64 { self.head.cut().basis.position() }
 
     async fn batches(&self, tables: &BTreeSet<TableRef>, after: u64, upper: u64) -> Result<Vec<batches::AppliedBatch>> {
-        batches::read(self.head, self.storage, self.memory, tables, after, upper).await
+        batches::read(self.head, self.storage, self.memory, self.recent, tables, after, upper).await
     }
 }
 
@@ -718,22 +719,22 @@ impl StoreReads for WholeStore<'_> {
 
 /// The store keys each batch of `(after, through]` touched.
 pub(crate) async fn store_touches(
-    head: &HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, after: Basis, through: Basis,
+    head: &HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, recent: batches::Recent<'_>, after: Basis, through: Basis,
 ) -> Result<StoreWatchIndex> {
     let store = BTreeSet::from([rtdb_index::store::store_table()]);
-    let batches = batches::read(head, storage, memory, &store, after.position(), through.position()).await?;
+    let batches = batches::read(head, storage, memory, recent, &store, after.position(), through.position()).await?;
     Ok(batches::store_touches(&batches))
 }
 
 /// One page of the store keys changed in `(changes.after, changes.through]`, retained above `floor`.
 pub(crate) async fn changed_store_keys(
-    head: &HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, changes: &StoreChanges, floor: Basis,
+    head: &HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, recent: batches::Recent<'_>, changes: &StoreChanges, floor: Basis,
 ) -> Result<StoreChangedKeys> {
     require_store_closure_ready(head, storage, changes.ranges(), changes.after).await?;
     let through = head.cut().basis;
     let store = BTreeSet::from([rtdb_index::store::store_table()]);
     let upper = changes.through().position().min(through.position());
-    let batches = batches::read(head, storage, memory, &store, changes.after.position(), upper).await?;
+    let batches = batches::read(head, storage, memory, recent, &store, changes.after.position(), upper).await?;
     changes.page(floor, through, batches.iter().map(|batch| (batch.cut.basis, batch.writes.len(), batch.store_keys())))
 }
 

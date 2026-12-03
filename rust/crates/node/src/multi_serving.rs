@@ -319,7 +319,7 @@ impl MultiServing {
                 let (head, generation) = self.current_head().await?;
                 require_unlabelled_store(&head.meta)?;
                 let floor = Basis::new(self.incarnation, head.meta.store_history_floor());
-                let page = crate::serving::changed_store_keys(&head, &self.storage, &self.memory, changes, floor).await?;
+                let page = crate::serving::changed_store_keys(&head, &self.storage, &self.memory, crate::serving::batches::Recent::none(), changes, floor).await?;
                 Ok((page, generation))
             }).await.ok_or_else(interrupted)?
         }).await
@@ -336,7 +336,7 @@ impl MultiServing {
                     let floor = Basis::new(self.incarnation, head.meta.store_history_floor());
                     let through = head.cut().basis;
                     crate::serving::require_store_closure_ready(&head, &self.storage, &watch.ranges, watch.after).await?;
-                    let touches = crate::serving::store_touches(&head, &self.storage, &self.memory, watch.after, through).await?;
+                    let touches = crate::serving::store_touches(&head, &self.storage, &self.memory, crate::serving::batches::Recent::none(), watch.after, through).await?;
                     let result = watch.inspect(&touches, floor, through)?;
                     if result.touched.is_some() || Instant::now() >= watch.deadline {
                         return Ok((result, generation));
@@ -536,7 +536,7 @@ impl MultiServing {
 
     /// Flushed files keep every batch, so a change feed reads from position zero.
     fn change_source<'a>(&'a self, head: &'a HeadState, generation: u64) -> crate::serving::ChangeSource<'a> {
-        crate::serving::ChangeSource { head, storage: &self.storage, memory: &self.memory, floor: 0, generation: Some(generation) }
+        crate::serving::ChangeSource { head, storage: &self.storage, memory: &self.memory, floor: 0, generation: Some(generation), recent: crate::serving::batches::Recent::none() }
     }
 
     async fn coalesced_head(&self) -> Result<Arc<HeadReply>> {

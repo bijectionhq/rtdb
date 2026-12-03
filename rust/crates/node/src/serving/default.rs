@@ -34,7 +34,7 @@ impl DefaultServing {
     fn change_source<'a>(&self, view: &'a NativeServingView) -> ChangeSource<'a> {
         ChangeSource {
             head: &view.head, storage: &self.storage, memory: &self.memory, floor: view.floor.position(),
-            generation: view.key_generation,
+            generation: view.key_generation, recent: super::batches::Recent(&view.batches),
         }
     }
 
@@ -356,7 +356,7 @@ impl ServingDriver for DefaultServing {
                 view.floor.position(), view.head.meta.store_history_floor(),
             ));
             super::require_store_closure_ready(&view.head, &self.storage, &watch.ranges, watch.after).await?;
-            let touches = super::store_touches(&view.head, &self.storage, &self.memory, watch.after, head).await?;
+            let touches = super::store_touches(&view.head, &self.storage, &self.memory, super::batches::Recent(&view.batches), watch.after, head).await?;
             let result = watch.inspect(&touches, floor, head)?;
             if result.touched.is_some() || tokio::time::Instant::now() >= watch.deadline {
                 return Ok(result);
@@ -373,7 +373,7 @@ impl ServingDriver for DefaultServing {
         let view = self.store_snapshot(At::Latest, cancellation).await?;
         let head = view.head.cut().basis;
         let floor = view.floor.max(Basis::new(head.incarnation(), view.head.meta.store_history_floor()));
-        super::changed_store_keys(&view.head, &self.storage, &self.memory, changes, floor).await
+        super::changed_store_keys(&view.head, &self.storage, &self.memory, super::batches::Recent(&view.batches), changes, floor).await
     }
 
     async fn changes(&self, request: Changes, cancellation: &CancellationToken) -> Result<ChangePage> {
