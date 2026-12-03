@@ -188,6 +188,7 @@ pub struct MultiOptions {
     /// Signed time, which admits timed Store writes.
     pub stamps: Arc<dyn crate::StampSource>,
     pub ledgers: Arc<crate::domain::Ledgers>,
+    pub unit_keys: Arc<rtdb_storage::sealing::unit_keys::UnitKeys>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -370,6 +371,7 @@ impl MultiDatabase {
     /// Creates the incarnation's first key generation and token keys; both are idempotent.
     pub(crate) async fn create_keys(&self) -> Result<()> {
         self.stream.create_keys().await?;
+        self.options.unit_keys.create(self.stream.keys.name(1)).await?;
         self.token_keys.install(&self.stream.keys, 1).await
     }
 

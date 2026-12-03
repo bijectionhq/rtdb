@@ -6,7 +6,7 @@
 use std::{sync::Arc, time::Duration};
 
 use rtdb_crypt::KeyService;
-use rtdb_storage::{reclaim::key_ledger::{KeyLedger, LeaseLedger, SessionLease}, sealing::cipher::Cipher};
+use rtdb_storage::{reclaim::key_ledger::{KeyLedger, LeaseLedger, SessionLease}, sealing::{cipher::Cipher, unit_keys::UnitKeys}};
 use rtdb_store::{DatabaseKeys, ObjectKey, ObjectStore};
 use rtdb_stream_journal::{Epoch, LogHandle};
 use rtdb_types::{Result, Timestamp};
@@ -79,6 +79,7 @@ pub struct DomainStorage {
     keys: Arc<dyn KeyService>,
     options: DomainOptions,
     ledger_key: Arc<tokio::sync::OnceCell<Arc<Cipher>>>,
+    unit_keys: Arc<UnitKeys>,
 }
 
 impl DomainStorage {
@@ -96,7 +97,8 @@ impl DomainStorage {
             return Err(rtdb_types::Anomaly::incorrect("rtdb.multi/collection-grace", format!(
                 "collection_grace must be at least {needed:?}: four flush ages and a job lease")));
         }
-        Ok(Self { domain, store, keys, options, ledger_key: Arc::default() })
+        let unit_keys = Arc::new(UnitKeys::new(Arc::clone(&store), Arc::clone(&keys), Arc::clone(&options.memory)));
+        Ok(Self { domain, store, keys, options, ledger_key: Arc::default(), unit_keys })
     }
 
     /// The buffer pool every residence of the domain reads its objects through.
@@ -134,6 +136,7 @@ impl DomainStorage {
             memory: Arc::clone(&self.options.memory),
             buffers: Arc::clone(&self.options.buffers),
             stamps: Arc::clone(&self.options.stamps),
+            unit_keys: Arc::clone(&self.unit_keys),
             ledgers: Arc::new(match holder {
                 Some((_, signer)) => Ledgers::Holder(HolderLedgers {
                     database: KeyLedger::database(Arc::clone(&self.store), self.domain.as_str(), inc, Arc::clone(&cipher))?,

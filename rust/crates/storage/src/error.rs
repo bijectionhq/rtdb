@@ -81,6 +81,9 @@ pub enum Error {
     /// The key generation the unit is sealed under has been destroyed, so its plaintext is gone.
     #[error("unit {key} was sealed under destroyed generation {generation}")]
     UnitErased { key: String, generation: u64 },
+    /// No holder has created the unit key of the generation a unit is to be sealed or opened under yet.
+    #[error("no unit key at {key}")]
+    UnitKeyMissing { key: String },
     #[error("{upload}; multipart abort also failed: {abort}")]
     MultipartAbort { #[source] upload: Box<Error>, abort: Box<Error> },
 }
@@ -132,6 +135,7 @@ impl From<Error> for rtdb_types::Anomaly {
             Error::PermissionDenied { key, .. } => (Category::Forbidden, "rtdb.storage/permission-denied", serde_json::json!({"key": key})),
             Error::CorruptUnit { key, .. } => (Category::Fault, "rtdb.storage/corrupt-unit", serde_json::json!({"key": key})),
             Error::UnitErased { key, generation } => (Category::Forbidden, "rtdb/unit-erased", serde_json::json!({"key": key, "generation": generation})),
+            Error::UnitKeyMissing { key } => (Category::Unavailable, "rtdb/unit-key-missing", serde_json::json!({"key": key})),
             Error::ErasedUnderView => (Category::Forbidden, "rtdb/erased-under-view", serde_json::json!({})),
             Error::ReadLeaseExpired { cutoff: LeaseCutoff::Clocked } => (Category::Unavailable, "rtdb.storage/read-lease-expired", serde_json::json!({})),
             // The provider withdrew the serving view, as when a placement moves; the read is closed rather than late.

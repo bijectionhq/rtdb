@@ -76,6 +76,7 @@ impl MultiDatabase {
             let cut = self.state().head.0.checked_add(1).map(Lsn).ok_or_else(missing_rotation)?;
             let generation = self.rotation_plan(self.state().generation, cut)?.next_generation();
             self.stream.keys.create(generation.generation).await?;
+            self.options.unit_keys.create(generation).await?;
             self.append_control_in_generation(tenure, generation.generation, Record::Announce(newest.announce)).await?;
             self.finish_key_rotation().await?.ok_or_else(missing_rotation)
         }).await
