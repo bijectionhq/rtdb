@@ -333,7 +333,7 @@ Reader and recovery dependencies outside that snapshot, generation fencing, prov
 
 == Complete sibling publication
 
-TLC explored all 163 states of link:../tla/CompactionGroup.tla[the single-group model], with four buckets, one durable input and one cursor that may close and reopen.
+TLC explored all 163 states of the single-group model, with four buckets, one durable input and one cursor that may close and reopen. link:https://github.com/bijectionhq/rtdb/blob/fed43da745827ae58770393e6edcb683a403b862/verification/tla/CompactionGroup.tla[Historical single-group model]
 The model distinguishes durable output writes, independent notices, and the catalog change that activates the complete replacement.
 Each fresh capture has exactly one source of coverage for each bucket.
 All published outputs have completed their writes.
