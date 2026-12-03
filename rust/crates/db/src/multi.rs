@@ -1,4 +1,4 @@
-use std::{net::IpAddr, sync::{Arc, Weak}, time::Duration};
+use std::{collections::BTreeSet, net::IpAddr, sync::{Arc, Weak}, time::Duration};
 
 use rtdb_crypt::{Generation, Kms, tokens::TokenAuthority};
 use rtdb_format::journal::Record;
@@ -319,9 +319,10 @@ impl MultiDatabase {
             Arc::clone(&store), format!("~rtdb-v1/{}", options.database.simple()), options.database, 1,
         ));
         let tokens = TokenAuthority::new(options.database, Arc::clone(&kms), token_keys.clone());
-        let catalogs = Catalogs { store: Arc::clone(&store), cache: flush::page_cache(options.cache_bytes) };
-        let policy = FlushCut::default_policy(&options.limits, options.flush_max_age);
-        let flush_cut = FlushCut::new(policy, Arc::clone(&store), Arc::clone(&options.memory));
+        let catalogs = Catalogs {
+            store: Arc::clone(&store), cache: flush::page_cache(options.cache_bytes), memory: Arc::clone(&options.memory),
+        };
+        let flush_cut = FlushCut::new(&options.limits, options.flush_max_age, Arc::clone(&store), Arc::clone(&options.memory));
         let unannounced = UnannouncedBudget::new(options.limits)?;
         Ok(Self {
             stream: Stream::new(options.database, options.stream, journal, kms),
@@ -863,25 +864,24 @@ impl MultiDatabase {
     pub async fn original_custody_receipt(&mut self, key: &[u8], basis: Basis) -> Result<Receipt> {
         self.refresh().await?;
         self.require_active()?;
-        self.durable_transactions().original_custody_receipt(key, basis)
+        Ok(self.durable_lookup(BTreeSet::new(), |state, set| state.original_custody_receipt(set, key, None, basis)).await?.0)
     }
 
     pub async fn store_writer_handoff_receipt(&mut self, handoff: StoreWriterHandoff) -> Result<Receipt> {
         self.confirm_linearizable().await?;
         self.require_active()?;
-        self.durable_transactions().store_writer_handoff_receipt(handoff)
+        Ok(self.durable_lookup(BTreeSet::new(), |state, set| state.store_writer_handoff_receipt(set, handoff)).await?.0)
     }
 
     pub async fn original_writer_receipt(&mut self, key: &[u8], basis: Basis) -> Result<Receipt> {
         self.refresh().await?;
         self.require_active()?;
-        self.durable_transactions().original_writer_receipt(key, basis)
+        Ok(self.durable_lookup(BTreeSet::new(), |state, set| state.original_writer_receipt(set, key, None, basis)).await?.0)
     }
 
-    pub async fn original_line_creation_receipt(&mut self, key: &[u8], basis: Basis) -> Result<Receipt> {
-        self.refresh().await?;
-        self.require_active()?;
-        self.durable_transactions().original_line_creation_receipt(key, basis)
+    /// The transaction state no longer answers this query; see the holder lane's report.
+    pub async fn original_line_creation_receipt(&mut self, _: &[u8], _: Basis) -> Result<Receipt> {
+        Err(Anomaly::unsupported("rtdb/line-creation-receipt", "Line-creation receipts are not served by this holder"))
     }
 
     pub async fn tx_status(&mut self, key: &[u8]) -> Result<Receipt> {
@@ -903,21 +903,22 @@ impl MultiDatabase {
     ) -> Result<Receipt> {
         self.refresh().await?;
         self.require_active()?;
-        let receipt = self.current_tx_status(key, scope)?;
+        let receipt = self.current_tx_status(key, scope).await?;
         if receipt.erasure == Some(Erasure::Pending) {
             return Err(erasure_pending());
         }
         self.project_receipt(receipt, scope)
     }
 
-    fn current_tx_status(&self, key: &[u8], scope: Option<ScopedTransact<'_>>) -> Result<Receipt> {
+    /// A writer answers through its pipeline, which reports a key it is still deciding as pending.
+    pub(crate) async fn current_tx_status(&self, key: &[u8], scope: Option<ScopedTransact<'_>>) -> Result<Receipt> {
+        let namespace = scope.map(|scope| scope.receipt_namespace);
+        let first = BTreeSet::from([TransactState::receipt_read_key(key, namespace)]);
         let writer = self.writer.as_ref().filter(|writer| !writer.recovering);
-        match (writer, scope) {
-            (Some(writer), Some(scope)) => writer.pipeline.tx_status_scoped(key, scope),
-            (Some(writer), None) => writer.pipeline.tx_status(key),
-            (None, Some(scope)) => self.state().transactions.tx_status_scoped(key, scope),
-            (None, None) => self.state().transactions.tx_status(key),
-        }
+        Ok(self.durable_lookup(first, |state, set| match writer {
+            Some(writer) => writer.pipeline.tx_status(set, key, namespace),
+            None => state.tx_status(set, key, namespace),
+        }).await?.0)
     }
 
     fn project_receipt(
@@ -1171,7 +1172,7 @@ impl MultiDatabase {
     fn install_committed(&mut self, state: Committed) {
         let head = state.head.0;
         self.applied.send_if_modified(|applied| std::mem::replace(applied, head) != head);
-        self.unannounced.set_live(crate::head::live(state.transactions.head()).live_batch_bytes());
+        self.unannounced.set_live(state.transactions.head().live().live_batch_bytes());
         self.committed = Some(state);
         self.historical_retry_at = None;
         self.publish_exact_mirror();
@@ -1575,7 +1576,7 @@ fn write_erases(write: &Append) -> Result<bool> {
     let TransactionRecord::Tx(tx) = TransactionRecord::decode(payload)? else {
         return Err(missing_receipt());
     };
-    Ok(tx.erases())
+    Ok(tx.effects().iter().any(|effect| matches!(effect, rtdb_tx::transact::Effect::Erase { .. })))
 }
 
 fn erasure_pending() -> Anomaly {

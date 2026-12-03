@@ -48,11 +48,7 @@ impl MultiDatabase {
     pub(super) async fn complete_erase_receipt(&mut self, mut receipt: Receipt, scope: Option<ScopedTransact<'_>>) -> Result<Receipt> {
         if receipt.erasure == Some(Erasure::Pending) {
             self.finish_pending_erasure().await?;
-            let transactions = &self.state().transactions;
-            let stored = match scope {
-                Some(scope) => transactions.tx_status_scoped(&receipt.key, scope)?,
-                None => transactions.tx_status(&receipt.key)?,
-            };
+            let stored = self.current_tx_status(&receipt.key, scope).await?;
             if !matches!(stored.erasure, Some(Erasure::Armed { .. })) {
                 return Err(erasure_pending());
             }

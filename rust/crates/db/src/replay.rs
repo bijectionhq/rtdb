@@ -55,10 +55,8 @@ pub(crate) struct RetirementObservation {
 pub(crate) struct Announced {
     pub(crate) at: Lsn,
     pub(crate) announce: Announce,
-    /// The top page the announcement names, written when the catalog folded its last event at `catalog_at`.
+    /// The top page the announcement names.
     pub(crate) root: ObjectRef,
-    /// Trims keep this catalog record so a later open can still name the root.
-    pub(crate) catalog_at: Lsn,
 }
 
 /// Why a replay stopped short of the position it was asked to reach.
@@ -90,6 +88,8 @@ impl ReplayError {
 pub(crate) struct Catalogs {
     pub(crate) store: Arc<dyn ObjectStore>,
     pub(crate) cache: Arc<PageCache>,
+    /// The budget the transaction state's decisions charge.
+    pub(crate) memory: Arc<rtdb_types::MemoryBudget>,
 }
 
 /// The folded holder state through `head`: the transaction state over the head (live index, bounded catalog, fold metadata) and the control state of the retained journal.
@@ -118,6 +118,8 @@ pub(crate) struct Committed {
     pub(crate) root: Option<Announced>,
     /// The previous and the newest applied `Announce`: the two recovery roots (K = 2).
     pub(crate) announces: Option<(Option<Announced>, Announced)>,
+    /// The catalog the newest root names: the base the next cut writes its page delta against.
+    pub(crate) root_catalog: Option<Arc<BoundedCatalog>>,
     /// The digest of the journal bytes at `head`, when this state read them.
     tail: Option<[u8; 32]>,
     /// The authenticated historical cut `(end, root)` whose full prefix through `head` this state verified.
@@ -230,10 +232,11 @@ impl Committed {
     }
 
     /// A state over `head`, with no journal record applied yet.
-    fn over(head: HeadState, floor: Lsn, root: Option<Announced>) -> Self {
+    fn over(head: HeadState, catalogs: &Catalogs, floor: Lsn, root: Option<Announced>) -> Self {
         let announces = root.clone().map(|root| (None, root));
+        let root_catalog = root.as_ref().map(|_| Arc::clone(&head.catalog));
         Self {
-            transactions: TransactState::new(head),
+            transactions: TransactState::new(head, Arc::clone(&catalogs.memory)),
             floor,
             journal_floor: floor,
             head: Lsn(floor.0 - 1),
@@ -253,13 +256,14 @@ impl Committed {
             holds: Holds::default(),
             root,
             announces,
+            root_catalog,
             tail: None,
             verified_cut: None,
         }
     }
 
     pub(crate) fn empty_for(database: Uuid, catalogs: &Catalogs, floor: Lsn) -> Self {
-        Self::over(crate::head::empty(database, catalogs), floor, None)
+        Self::over(crate::head::empty(database, catalogs), catalogs, floor, None)
     }
 
     pub(crate) async fn read_through(
@@ -451,7 +455,7 @@ impl Committed {
                 if let Some(grant) = source.grants.and_then(|history| history.before(lsn)) {
                     state.apply_writer_grant(grant);
                 }
-                if let Err(error) = crate::head::make_resident(state.transactions.head(), &entry.record).await {
+                if let Err(error) = state.make_resident(&entry.record).await {
                     return Err(ReplayError::failed(error, Some(state)));
                 }
                 // A failed entry may have applied part of itself, so the state
@@ -526,25 +530,14 @@ impl Committed {
             };
         }
         let floor = floor.unwrap_or(from);
-        let mut catalog_at = None;
-        let mut root = None;
-        for decoded in &decoded {
-            match &decoded.entry.record {
-                Record::Publish(_) | Record::Removed { .. } => catalog_at = Some(decoded.at),
-                Record::Announce(announce) => {
-                    let catalog_at = catalog_at.ok_or_else(|| ReplayError::failed(
-                        invalid("The retained journal does not hold the catalog record its announced root was written at"), None))?;
-                    let position = Pos(stream_position(catalog_at));
-                    root = Some(Announced {
-                        at: decoded.at,
-                        announce: announce.clone(),
-                        root: crate::head::root(stream.database, position, announce),
-                        catalog_at,
-                    });
-                }
-                _ => {}
-            }
-        }
+        let root = decoded.iter().rev().find_map(|decoded| match &decoded.entry.record {
+            Record::Announce(announce) => Some(Announced {
+                at: decoded.at,
+                announce: announce.clone(),
+                root: crate::head::root(stream.database, announce),
+            }),
+            _ => None,
+        });
         if root.is_none() && floor != Lsn(1) {
             return Err(ReplayError::failed(invalid("The retained journal names no announced catalog root"), None));
         }
@@ -559,13 +552,12 @@ impl Committed {
             }
             None => crate::head::empty(stream.database, catalogs),
         };
-        let mut state = Self::over(head, floor, root);
+        let mut state = Self::over(head, catalogs, floor, root);
         for Decoded { at, entry, charge, digest } in decoded {
             if let Some(grant) = source.grants.and_then(|history| history.before(at)) {
                 state.apply_writer_grant(grant);
             }
-            crate::head::make_resident(state.transactions.head(), &entry.record).await
-                .map_err(|error| ReplayError::failed(error, None))?;
+            state.make_resident(&entry.record).await.map_err(|error| ReplayError::failed(error, None))?;
             state.apply(at, entry, charge).map_err(|error| ReplayError::failed(error, None))?;
             state.tail = Some(digest);
         }
@@ -702,12 +694,21 @@ impl Committed {
         self.root.as_ref().is_some_and(|root| lsn <= root.at)
     }
 
-    /// Steps the catalog, whose touched tables `head::make_resident` already loaded.
+    /// Loads the catalog leaves `record` folds, ahead of the synchronous `apply` that steps them.
+    pub(crate) async fn make_resident(&mut self, record: &Record) -> Result<()> {
+        if let Some(event) = crate::head::catalog_event(record) {
+            let head = self.transactions.head();
+            let resident = head.make_resident(&head.touched_tables(&event)).await?;
+            self.transactions.rebase(resident)?;
+        }
+        Ok(())
+    }
+
+    /// Steps the catalog, whose touched tables `make_resident` already loaded.
     fn step_catalog(&mut self, lsn: Lsn, event: CatalogEvent) -> Result<()> {
         let at = Pos(self.coordinates.position(lsn)?);
-        let stepped = crate::head::step(self.transactions.head(), at, &event)?;
-        self.transactions.set_head(stepped);
-        Ok(())
+        let stepped = self.transactions.head().step(at, &event)?;
+        self.transactions.rebase(stepped)
     }
 
     pub(crate) fn apply(&mut self, lsn: Lsn, entry: Entry, charge: u64) -> Result<Option<Receipt>> {
@@ -758,7 +759,7 @@ impl Committed {
             }
             Record::Publish(publication) => {
                 if !self.rooted_catalog(lsn) {
-                    self.step_catalog(lsn, crate::head::publish_event(publication)?)?;
+                    self.step_catalog(lsn, CatalogEvent::Publish(publication.clone()))?;
                 }
                 self.generation
             }
@@ -785,13 +786,13 @@ impl Committed {
                             retirement_armed: false,
                         });
                     }
-                    let catalog = &self.transactions.head().catalog;
+                    let catalog = Arc::clone(&self.transactions.head().catalog);
                     let newest = Announced {
                         at: lsn,
                         announce: announce.clone(),
                         root: ObjectRef { name: catalog.top_name(), digest: announce.root },
-                        catalog_at: self.coordinates.lsn(catalog.at().0)?,
                     };
+                    self.root_catalog = Some(catalog);
                     self.announces = Some(match self.announces.take() {
                         Some((_, current)) => (Some(current), newest),
                         None => (None, newest),
@@ -859,7 +860,7 @@ impl Committed {
                 self.store_holds.check_floor(*keep_from, lower)?;
                 self.store_holds.expire(lower);
                 if reclaim {
-                    self.transactions.reclaim_store_history(*keep_from);
+                    crate::head::reclaim_store_history(&mut self.transactions, *keep_from)?;
                 }
                 self.store_purge_floor = self.store_purge_floor.max(*keep_from);
                 self.generation
@@ -970,7 +971,3 @@ fn invalid(message: &str) -> Anomaly {
     Anomaly::fault("rtdb/multi-replay", message)
 }
 
-/// Journal positions and batch positions coincide (`JournalCoordinates::offset` is zero).
-fn stream_position(lsn: Lsn) -> u64 {
-    lsn.0
-}

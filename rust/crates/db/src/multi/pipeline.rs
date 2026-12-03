@@ -1,5 +1,5 @@
 use std::{
-    collections::VecDeque,
+    collections::{BTreeSet, VecDeque},
     net::IpAddr,
     sync::Arc,
 };
@@ -11,7 +11,7 @@ use rtdb_crypt::tokens::{TokenAuthority, VerifiedClaims};
 use rtdb_format::journal::{Record, StoreWatchReceiver};
 use rtdb_tx::transact::{
     COUNT_RANGE_CONSTRAINT, ClosureRoute, Decision, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, PHYSICAL_ERASURE, RELATIVE_VALID_TIME, Receipt, ScopedTransact, TIMED_TRANSACT, TRANSACT_REQUIRES, Terminal, Transact,
-    PipelineResolved, TransactPipeline, TransactState, TransactionRecord, TxKey, ROW_CUSTODY, prepare_custody, workload,
+    Lookup, Op, ReadKey, TransactPipeline, TransactState, TransactionRecord, TxKey, ROW_CUSTODY, prepare_custody, workload,
 };
 use rtdb_index::{
     catalog::pressure::Admission,
@@ -21,7 +21,7 @@ use rtdb_index::{
 use rtdb_query::read_set::{ReadSet, prefetch};
 use rtdb_storage::cache::BufferPool;
 use rtdb_stream_journal::Lsn as JournalPosition;
-use rtdb_types::{Anomaly, AnomalyCategory, MemoryReservation, Result, Timestamp, dst_trace, rtdb_v1::{At, Basis, ClaimVerifier, LabelScope}};
+use rtdb_types::{Anomaly, AnomalyCategory, MemoryReservation, TableRef, Result, Timestamp, dst_trace, rtdb_v1::{At, Basis, ClaimVerifier, LabelScope}};
 use tokio::{
     sync::{Mutex, OnceCell, mpsc, oneshot},
     task::JoinHandle,
@@ -438,7 +438,7 @@ impl PreparedWrite {
 impl Authority {
     async fn append_funded(
         &self, write: Append, decision_before: Timestamp, cutoff: rtdb_types::TimedJournalCutoff,
-        managed: Option<(&workload::ManagedAppointment, &TransactState)>,
+        managed: Option<(&workload::ManagedAppointment, &TransactState, &ReadSet)>,
     ) -> std::result::Result<JournalAck<(TimedOriginalProof, Acknowledged<Append>)>, AttemptError> {
         self.stream.timed_original_capacity().await.map_err(AttemptError::Local)?
             .ok_or_else(|| AttemptError::Local(rtdb_tx::transact::funding_unsupported()))?;
@@ -448,8 +448,11 @@ impl Authority {
         let admit_before = write.admit_before;
         let prepared = self.prepare_timed(write, cutoff).await.map_err(AttemptError::Local)?;
         let upper = self.upper();
-        if let Some((appointment, state)) = managed {
-            appointment.check_current(state, upper).map_err(AttemptError::Local)?;
+        if let Some((appointment, state, reads)) = managed {
+            match appointment.check_current(state, reads, upper).map_err(AttemptError::Local)? {
+                Lookup::Found(()) => {}
+                Lookup::NeedReads(_) => return Err(AttemptError::Local(workload::denied())),
+            }
         }
         if admit_before.is_some_and(|expiry| upper >= expiry || cutoff.before() > expiry) {
             return Err(AttemptError::Local(workload::denied()));
@@ -1078,34 +1081,49 @@ impl Planned {
     }
 }
 
-/// One prefetch round, for the single-operation funded and workload shapes, which resolve without further reads.
-async fn prefetch_once(
-    pipeline: &TransactPipeline, buffers: &Arc<BufferPool>, request: &Transact, labels: Option<&LabelScope>,
-    admission: &mut Admission,
-) -> Result<ReadSet> {
-    let head = pipeline.head();
-    prefetch(&head, buffers, &pipeline.read_keys(request, labels), head.cut(), admission).await
-}
-
-/// Prefetches what `request` reads, within its admission, and resolves; a resolve that needs more reads runs another round charged to the same admission (§2.5).
+/// Prefetches the first-round keys of `request` within its admission and decides; a decision that names more keys prefetches them at the same cut and decides again (§2.5).
 async fn resolve_rounds(
     pipeline: &mut TransactPipeline,
     buffers: &Arc<BufferPool>,
     request: &Transact,
-    labels: Option<&LabelScope>,
+    authority: Option<ScopedTransact<'_>>,
     admission: &mut Admission,
-    mut decide: impl FnMut(&mut TransactPipeline, &ReadSet) -> Result<PipelineResolved>,
+    mut decide: impl FnMut(&mut TransactPipeline, &ReadSet) -> Result<Decision>,
 ) -> Result<Decision> {
-    let head = pipeline.head();
-    let mut reads = prefetch(&head, buffers, &pipeline.read_keys(request, labels), head.cut(), admission).await?;
+    let head = pipeline.read_head(request)?;
+    let cut = head.cut();
+    let mut reads = prefetch(&head, buffers, &pipeline.read_keys(request, authority), cut, admission).await?;
     loop {
         match decide(pipeline, &reads)? {
-            PipelineResolved::Decided(decision) => return Ok(decision),
-            PipelineResolved::NeedReads(more) => {
-                let head = pipeline.head();
-                reads.merge(prefetch(&head, buffers, &more, reads.cut(), admission).await?)?;
-            }
+            Decision::NeedReads(more) => reads.merge(prefetch(&head, buffers, &more, cut, admission).await?)?,
+            decided => return Ok(decided),
         }
+    }
+}
+
+/// Answers a read-only query at `head`, prefetching `first` and then each set of keys the query names, and returns the reads it answered over.
+pub(super) async fn read_until<T>(
+    head: &HeadState, buffers: &Arc<BufferPool>, admission: &mut Admission, first: BTreeSet<ReadKey>,
+    mut query: impl FnMut(&ReadSet) -> Result<Lookup<T>>,
+) -> Result<(T, ReadSet)> {
+    let cut = head.cut();
+    let mut reads = prefetch(head, buffers, &first, cut, admission).await?;
+    loop {
+        match query(&reads)? {
+            Lookup::Found(found) => return Ok((found, reads)),
+            Lookup::NeedReads(more) => reads.merge(prefetch(head, buffers, &more, cut, admission).await?)?,
+        }
+    }
+}
+
+impl MultiDatabase {
+    /// A read-only query at the durable head, charged to an admission of no batch bytes.
+    pub(super) async fn durable_lookup<T>(
+        &self, first: BTreeSet<ReadKey>, mut query: impl FnMut(&TransactState, &ReadSet) -> Result<Lookup<T>>,
+    ) -> Result<(T, ReadSet)> {
+        let state = self.durable_transactions().clone();
+        let mut admission = self.unannounced.admit(0, 0)?;
+        read_until(state.head(), &self.options.buffers, &mut admission, first, |set| query(&state, set)).await
     }
 }
 
@@ -1124,7 +1142,7 @@ impl MultiDatabase {
         self.refresh().await?;
         self.require_active()?;
         let lease = self.authority()?;
-        self.check_managed_appointment(lease.epoch, appointment, Timestamp::MIN)?;
+        self.check_managed_appointment(lease.epoch, appointment, Timestamp::MIN).await?;
         Ok(self.supports_funded_appointment() && self.stream.timed_original_capacity().await?.is_some_and(|limit| limit > 1024))
     }
 
@@ -1133,14 +1151,14 @@ impl MultiDatabase {
         self.refresh().await?;
         self.require_active()?;
         let lease = self.authority()?;
-        self.check_managed_appointment(lease.epoch, appointment, Timestamp::MIN)?;
-        appointment.status(self.durable_transactions(), key)
+        self.check_managed_appointment(lease.epoch, appointment, Timestamp::MIN).await?;
+        Ok(self.durable_lookup(appointment.read_keys(), |state, set| appointment.status(state, set, key)).await?.0)
     }
 
-    fn check_managed_appointment(&self, epoch: Epoch, appointment: &workload::ManagedAppointment, at: Timestamp) -> Result<()> {
-        let state = self.durable_transactions();
-        let now = self.append_authority(epoch)?.upper().max(state.head().cut().system_time.next()?).max(at);
-        appointment.check_current(state, now)
+    /// Checks the appointment is current, and returns the reads that showed it, for the append's final check.
+    async fn check_managed_appointment(&self, epoch: Epoch, appointment: &workload::ManagedAppointment, at: Timestamp) -> Result<ReadSet> {
+        let now = self.append_authority(epoch)?.upper().max(self.durable_transactions().cut().system_time.next()?).max(at);
+        Ok(self.durable_lookup(appointment.read_keys(), |state, set| appointment.check_current(state, set, now)).await?.1)
     }
 
     async fn transact_funded_serial(
@@ -1170,7 +1188,7 @@ impl MultiDatabase {
         let (mut funding, claims) = if let Some(appointment) = managed {
             let rtdb_tx::transact::FundingCommand::Appointment(command) = command else { return Err(workload::denied()); };
             let lease = self.authority()?;
-            self.check_managed_appointment(lease.epoch, appointment, Timestamp::MIN)?;
+            self.check_managed_appointment(lease.epoch, appointment, Timestamp::MIN).await?;
             appointment.check_request(self.durable_transactions(), request, command)?;
             (rtdb_tx::transact::FundingInput::managed_appointment(command, appointment),
                 self.tokens.verify_workload_claims(request.claims(), appointment.claim_binding()?).await)
@@ -1178,11 +1196,17 @@ impl MultiDatabase {
             (rtdb_tx::transact::FundingInput::new(command, owner),
                 self.tokens.verify_claims_in(request.claims(), scope.map(|scope| scope.labels)).await)
         };
-        funding.verify(request, self.durable_transactions(), scope, clock).await;
+        let namespace = scope.map(|scope| scope.receipt_namespace);
+        let durable = self.durable_transactions().clone();
+        let evidence = prefetch(durable.head(), &buffers, &TransactState::funding_read_keys(request, &funding, namespace),
+            durable.cut(), &mut held).await?;
+        funding.verify(request, &durable, &evidence, scope, clock).await;
         let lease = self.authority()?;
-        if let Some(appointment) = managed {
-            self.check_managed_appointment(lease.epoch, appointment, funding.appointment_observed_at().unwrap_or(Timestamp::MIN))?;
-        }
+        let appointment_reads = match managed {
+            Some(appointment) => Some(self.check_managed_appointment(
+                lease.epoch, appointment, funding.appointment_observed_at().unwrap_or(Timestamp::MIN)).await?),
+            None => None,
+        };
         let generation = self.state().generation;
         let coordinates = self.state().coordinates;
         let now = (self.clock)();
@@ -1190,8 +1214,9 @@ impl MultiDatabase {
             else if scope.is_some() { SCOPED_FEATURES }
             else { self.write_features() };
         let pipeline = &mut self.writer.as_mut().ok_or_else(no_writer)?.pipeline;
-        let reads = prefetch_once(pipeline, &buffers, request, scope.map(|scope| scope.labels), &mut held).await?;
-        let decision = pipeline.decide_funded(request, &reads, now, features, &claims, scope, funding, record_limit)?;
+        let decide = |pipeline: &mut TransactPipeline, reads: &ReadSet|
+            pipeline.decide_funded(request, reads, now, features, &claims, scope, funding, record_limit);
+        let decision = resolve_rounds(pipeline, &buffers, request, scope, &mut held, decide).await?;
         let mut write = match plan(decision, lease, generation, coordinates)?.holding(held) {
             Planned::Answer(receipt) => return self.project_receipt(receipt, scope),
             Planned::Append(write) => write,
@@ -1207,7 +1232,8 @@ impl MultiDatabase {
         };
         let receipts = if let Some((_, decision_before, cutoff)) = funded {
             let authority = self.append_authority(lease.epoch)?;
-            let admission = managed.map(|appointment| (appointment, self.durable_transactions()));
+            let admission = managed.zip(appointment_reads.as_ref())
+                .map(|(appointment, reads)| (appointment, self.durable_transactions(), reads));
             let ack = match authority.append_funded(write, decision_before, cutoff, admission).await {
                 Ok(ack) => ack,
                 Err(error) => {
@@ -1231,23 +1257,34 @@ impl MultiDatabase {
 
     pub(super) fn new_pipeline(&self) -> Result<TransactPipeline> {
         let state = self.state();
-        let durable = state.transactions.pipeline_seed()?;
+        let durable = state.transactions.clone();
         TransactPipeline::new(durable, state.coordinates.position(next(state.head)?)?, CAPACITY)
     }
 
     async fn scan_store_closure(&mut self, after: &mut Option<ClosureRoute>) -> Result<()> {
         let Some(writer) = self.writer.as_ref() else { return Ok(()); };
-        let head = writer.pipeline.durable().head();
+        let head = writer.pipeline.durable().head().clone();
         let Some(claim) = head.meta.store_writer_claim_at(head.cut().basis.position()) else { return Ok(()); };
-        let Some(route) = writer.pipeline.next_closure_scan_route(*after)? else { return Ok(()); };
+        let buffers = Arc::clone(&self.options.buffers);
+        let mut admission = self.unannounced.admit(0, 0)?;
+        let previous = *after;
+        let pipeline = &writer.pipeline;
+        let (route, mut reads) = read_until(&head, &buffers, &mut admission, BTreeSet::new(),
+            |set| pipeline.next_closure_scan_route(set, previous)).await?;
+        let Some(route) = route else { return Ok(()); };
         *after = Some(route);
         let lease = self.authority()?;
         self.require_armed_rotation()?;
         let generation = self.state().generation;
         let coordinates = self.state().coordinates;
         let now = (self.clock)();
-        let Some(decision) = self.writer.as_mut().ok_or_else(no_writer)?.pipeline.decide_closure_scan(route, claim, now)? else {
-            return Ok(());
+        let decision = loop {
+            let pipeline = &mut self.writer.as_mut().ok_or_else(no_writer)?.pipeline;
+            match pipeline.decide_closure_scan(route, claim, &reads, now)? {
+                None => return Ok(()),
+                Some(Decision::NeedReads(more)) => reads.merge(prefetch(&head, &buffers, &more, head.cut(), &mut admission).await?)?,
+                Some(decision) => break decision,
+            }
         };
         let result = match plan(decision, lease, generation, coordinates) {
             Ok(Planned::Append(write)) => self.commit_one(lease, write).await.map(|_| ()),
@@ -1274,7 +1311,6 @@ impl MultiDatabase {
         let buffers = Arc::clone(&self.options.buffers);
         let now = self.sample_ordering_clock(request).await;
         let features = self.write_features();
-        let labels = scope.map(|scope| scope.labels);
         let decide = |pipeline: &mut TransactPipeline, reads: &ReadSet| match scope {
             Some(scope) => pipeline.decide_scoped(request, reads, now, SCOPED_FEATURES, claims, scope),
             None => pipeline.decide(request, reads, now, features, claims),
@@ -1288,9 +1324,9 @@ impl MultiDatabase {
                 Some(pipeline) => pipeline,
                 None => &mut self.writer.as_mut().ok_or_else(no_writer)?.pipeline,
             };
-            return match resolve_rounds(pipeline, &buffers, request, labels, &mut admission, decide).await? {
+            return match resolve_rounds(pipeline, &buffers, request, scope, &mut admission, decide).await? {
                 Decision::Answer(receipt) => Ok(Planned::Answer(receipt)),
-                Decision::Append { .. } => Err(order_error("Validation allocated a journal record")),
+                Decision::Append { .. } | Decision::NeedReads(_) => Err(order_error("Validation allocated a journal record")),
             };
         }
         let lease = self.authority()?;
@@ -1298,7 +1334,7 @@ impl MultiDatabase {
         let generation = self.state().generation;
         let coordinates = self.state().coordinates;
         let pipeline = &mut self.writer.as_mut().ok_or_else(no_writer)?.pipeline;
-        let decision = resolve_rounds(pipeline, &buffers, request, labels, &mut admission, decide).await?;
+        let decision = resolve_rounds(pipeline, &buffers, request, scope, &mut admission, decide).await?;
         plan(decision, lease, generation, coordinates).map(|planned| planned.holding(admission))
     }
 
@@ -1310,8 +1346,9 @@ impl MultiDatabase {
                 "The database is parking and admits no new batch"));
         }
         let head = self.durable_transactions().head();
-        let max_l0 = request.tables().iter().map(|table| head.catalog.l0_count(table)).max().unwrap_or(0);
-        self.unannounced.admit(request.admission_bytes(), max_l0)
+        let max_l0 = written_tables(request).iter().map(|table| head.catalog.l0_count(table)).max().unwrap_or(0);
+        let batch = u64::try_from(request.canonical_request()?.as_bytes().len()).unwrap_or(u64::MAX);
+        self.unannounced.admit(batch, max_l0)
     }
 
     async fn decide_group(
@@ -1378,10 +1415,10 @@ impl MultiDatabase {
         };
         let now = (self.clock)();
         let upper = self.append_authority(lease.epoch)?.upper();
-        let state = self.durable_transactions();
-        let decision_time = now.max(state.head().cut().system_time.next()?);
+        let decision_time = now.max(self.durable_transactions().cut().system_time.next()?);
         request.check_expiry(upper.max(decision_time))?;
-        let (mut transaction, admission) = match request.prepare(state, decision_time)? {
+        let (prepared, _) = self.durable_lookup(request.read_keys(), |state, set| request.prepare(state, set, decision_time)).await?;
+        let (mut transaction, admission) = match prepared {
             workload::Prepared::Answer(reply) => return Ok(reply),
             workload::Prepared::Append { transaction, admission } => (transaction, admission),
         };
@@ -1402,7 +1439,7 @@ impl MultiDatabase {
             prepare_custody(&mut transaction, &vault).await?;
             let clock = self.append_authority(lease.epoch)?.upper();
             if clock >= cutoff { return Err(workload::denied()); }
-            request.check_effect(self.durable_transactions(), clock)?;
+            self.durable_lookup(request.read_keys(), |state, set| request.check_effect(state, set, clock)).await?;
             features.push(ROW_CUSTODY);
             (self.clock)()
         } else {
@@ -1411,8 +1448,9 @@ impl MultiDatabase {
         let generation = self.state().generation;
         let coordinates = self.state().coordinates;
         let pipeline = &mut self.writer.as_mut().ok_or_else(no_writer)?.pipeline;
-        let reads = prefetch_once(pipeline, &buffers, &transaction, None, &mut held).await?;
-        let decision = pipeline.decide_workload(&transaction, &reads, now, &features, &claims, &admission)?;
+        let decide = |pipeline: &mut TransactPipeline, reads: &ReadSet|
+            pipeline.decide_workload(&transaction, reads, now, &features, &claims, &admission);
+        let decision = resolve_rounds(pipeline, &buffers, &transaction, None, &mut held, decide).await?;
         let mut write = match plan(decision, lease, generation, coordinates)?.holding(held) {
             Planned::Answer(receipt) => return Ok(workload::Reply::Receipt(receipt)),
             Planned::Append(write) => write,
@@ -1422,7 +1460,8 @@ impl MultiDatabase {
         let (upper, receipts) = self.commit_one(lease, write).await?;
         let (position, receipts) = if let Some(cutoff) = admission.cutoff() {
             let upper = upper.max(self.append_authority(lease.epoch)?.upper());
-            let terminal_clock = if request.check_terminal(self.durable_transactions(), upper, &claims).is_ok() {
+            let current = self.durable_lookup(request.read_keys(), |state, set| request.check_terminal(state, set, upper, &claims)).await;
+            let terminal_clock = if current.is_ok() {
                 upper
             } else {
                 Timestamp::MAX
@@ -1515,7 +1554,7 @@ impl MultiDatabase {
         // Each admission drops here, once its batch is in the live index.
         for (Append { at, entry, .. }, charge) in writes.into_iter().zip(charges) {
             if at > state.head {
-                crate::head::make_resident(state.transactions.head(), &entry.record).await?;
+                state.make_resident(&entry.record).await?;
                 state.apply(at, entry, charge)?;
                 if at == through {
                     state.read_back(tail);
@@ -1528,6 +1567,7 @@ impl MultiDatabase {
             permit.check()?;
         }
         let coordinates = self.state().coordinates;
+        let folded = self.state().transactions.head().clone();
         let reloaded = reload.then(|| self.new_pipeline()).transpose()?;
         let writer = self
             .writer
@@ -1540,11 +1580,15 @@ impl MultiDatabase {
             return Ok(Vec::new());
         }
         if let Some(keep_from) = store_purge_floor {
-            writer.pipeline.durable_mut().reclaim_store_history(keep_from);
+            crate::head::reclaim_store_history(writer.pipeline.durable_mut(), keep_from)?;
         }
         match writer.pipeline.acknowledge(coordinates.position(through)?) {
             Ok(receipts) => {
                 writer.acknowledged = through;
+                // Catalog records fold only through replay; the pipeline adopts the head that absorbed them.
+                if writer.pipeline.durable().cut() == folded.cut() {
+                    writer.pipeline.durable_mut().rebase(folded)?;
+                }
                 Ok(receipts)
             }
             Err(error) => {
@@ -1647,7 +1691,7 @@ impl MultiDatabase {
                     Some(writer.pipeline.recover(logical, &bytes))
                 }
                 Record::StorePurgeReclaim { keep_from, .. } => {
-                    writer.pipeline.durable_mut().reclaim_store_history(*keep_from);
+                    crate::head::reclaim_store_history(writer.pipeline.durable_mut(), *keep_from)?;
                     None
                 }
                 _ => None,
@@ -1658,6 +1702,9 @@ impl MultiDatabase {
             writer.acknowledged = Lsn(position);
         }
         writer.pipeline.resume(coordinates.position(next(head)?)?)?;
+        if writer.pipeline.durable().cut() == state.transactions.cut() {
+            writer.pipeline.durable_mut().rebase(state.transactions.head().clone())?;
+        }
         if let Some((epoch, until)) = state.lease
             && epoch == lease.epoch
         {
@@ -1735,6 +1782,7 @@ impl Appended {
 pub(super) fn plan(decision: Decision, lease: Lease, generation: u64, coordinates: JournalCoordinates) -> Result<Planned> {
     Ok(match decision {
         Decision::Answer(receipt) => Planned::Answer(receipt),
+        Decision::NeedReads(_) => return Err(order_error("A decision asked for reads after its read rounds ended")),
         Decision::Append { position, record } => Planned::Append(Append {
             at: coordinates.lsn(position)?,
             admit_before: None,
@@ -1746,6 +1794,15 @@ pub(super) fn plan(decision: Decision, lease: Lease, generation: u64, coordinate
             },
         }),
     })
+}
+
+/// The tables a request writes rows into: the ones whose level-0 backlog admission weighs.
+fn written_tables(request: &Transact) -> BTreeSet<TableRef> {
+    request.ops.iter().filter_map(|op| match op {
+        Op::Put { table, .. } | Op::Delete { table, .. } | Op::Erase { table, .. } | Op::Declare { table, .. }
+        | Op::PlaceCustodyRow { table, .. } => Some(table.clone()),
+        _ => None,
+    }).collect()
 }
 
 fn reload_writer_fold(record: &Record) -> bool {

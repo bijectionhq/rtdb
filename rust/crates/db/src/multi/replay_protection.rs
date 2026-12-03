@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use rtdb_format::journal::{ObjectId, Record};
-use rtdb_index::catalog::pages::object_key;
+use rtdb_replication::flush::object_key;
 use rtdb_storage::{ObjectKey, ObjectStore};
 use rtdb_types::Result;
 
@@ -13,9 +13,9 @@ pub(super) async fn record(store: &dyn ObjectStore, record: &Record) -> Result<(
     if !store.protects_replay() { return Ok(()); }
     match record {
         Record::Tx { objects, .. } if !objects.is_empty() => protect(store, objects.iter().copied()).await,
-        Record::Publish(publication) => {
-            for output in &publication.outputs {
-                store.protect_replay_object(&object_key(&output.name)?).await?;
+        Record::Publish(publish) => {
+            for output in &publish.publication().outputs {
+                store.protect_replay_object(&object_key(output.name)?).await?;
             }
             Ok(())
         }

@@ -1,25 +1,28 @@
 //! The holder's flush cut (bounded-holder-cutover §2.3).
 //!
-//! A cut freezes the live index at the applied head, writes the L0 files of every table written since its last flush, appends one `Publish` per table and then one `Announce`, and trims the journal through the previous `Announce`.
-//! The live index absorbs a table's rows when replay reads its `Publish` back, so a writer and its followers drop them at the same journal position.
+//! A cut freezes the live index at the applied head, writes one L0 file per table written since its last flush, and appends one `Publish` per table.
+//! Replay folds each `Publish` into the catalog, and the live index absorbs the cut once every table has; the writer then writes the catalog pages, appends an `Announce` naming their root, and trims the journal through the previous `Announce`.
 
 use std::{sync::Arc, time::Duration};
 
 use rtdb_format::journal::Record;
 use rtdb_fold::digest::{Digest, chain_link, chain_seed, stored_frame_digest};
 use rtdb_index::{
-    catalog::{PageCache, pressure::Limits},
+    catalog::{BoundedCatalog, PageCache, pressure::Limits},
     head::HeadState,
 };
-use rtdb_replication::flush::{FlushOutputs, FlushPolicy, flush_cut};
+use rtdb_replication::flush::{FlushPolicy, flush_cut, write_root};
 use rtdb_storage::ObjectStore;
 use rtdb_stream_journal::Lsn;
 use rtdb_types::{
-    Anomaly, AnomalyCategory, MemoryBudget, Result, Timestamp,
-    kernel::{ObjectRef, Pos},
+    Anomaly, AnomalyCategory, MemoryBudget, Result, Timestamp, TransactionKey,
+    kernel::{Announce, KeyName, ObjectRef, Pos, Publication},
 };
 
 use super::{Lease, MultiDatabase, no_writer};
+
+/// The catalog page codec an `Announce` names.
+const CATALOG_CODEC: u64 = 1;
 
 /// Passive: when to cut and the bounded resources a cut runs in.
 /// It holds no journal state; the applied `Announce` positions live on `Committed`, where followers fold them too.
@@ -45,40 +48,46 @@ pub struct Parked {
 }
 
 impl FlushCut {
-    pub(crate) fn new(policy: FlushPolicy, store: Arc<dyn ObjectStore>, memory: Arc<MemoryBudget>) -> Self {
-        Self { policy, store, memory }
-    }
-
-    /// The default policy: cut at half the unannounced budget, so admission refuses only once flushing falls behind.
-    pub(crate) fn default_policy(limits: &Limits, max_age: Duration) -> FlushPolicy {
-        FlushPolicy { bytes: limits.unannounced_bytes / 2, max_age }
+    pub(crate) fn new(limits: &Limits, max_age: Duration, store: Arc<dyn ObjectStore>, memory: Arc<MemoryBudget>) -> Self {
+        Self { policy: FlushPolicy::for_budget(limits.unannounced_bytes, max_age), store, memory }
     }
 
     pub(crate) fn due(&self, head: &HeadState, now: Timestamp, trigger: Trigger) -> bool {
-        let live = crate::head::live(head);
+        let live = head.live();
         if live.last_writes().is_empty() {
             return false;
         }
-        if trigger == Trigger::Park || live.live_batch_bytes() >= self.policy.bytes {
-            return true;
-        }
-        let max_age = i64::try_from(self.policy.max_age.as_micros()).unwrap_or(i64::MAX);
-        live.batch_times().values().next().is_some_and(|oldest| now.0.saturating_sub(oldest.0) >= max_age)
+        let oldest = live.batch_times().values().next()
+            .map(|oldest| Duration::from_micros(u64::try_from(now.0.saturating_sub(oldest.0)).unwrap_or(0)));
+        trigger == Trigger::Park || self.policy.due(live.live_batch_bytes(), oldest)
     }
 
-    /// Writes the L0 files and catalog pages of every live row.
-    /// Nothing is appended here: the outputs are durable objects that only an applied `Announce` makes reachable.
-    pub(crate) async fn write(&self, head: &HeadState) -> Result<Option<FlushOutputs>> {
-        let live = crate::head::live(head);
+    /// Writes the L0 files of every live row, and returns the cut's `hi` and one `Publish` per table.
+    /// Nothing is appended here: the files are durable objects that only an applied `Announce` makes reachable.
+    pub(crate) async fn write(&self, head: &HeadState) -> Result<Option<(TransactionKey, Vec<Record>)>> {
+        let live = head.live();
         let Some(hi) = live.latest_completed_tx() else { return Ok(None) };
         let frozen = live.freeze(hi)?;
         if frozen.is_empty() {
             return Ok(None);
         }
-        let outputs = flush_cut(&frozen, &head.catalog, &self.store, &self.memory).await?;
-        // The pages must be durable before the `Announce` that names their root is appended.
-        crate::head::put_pages(&self.store, &outputs.pages.pages).await?;
-        Ok(Some(outputs))
+        let through = Pos(u64::try_from(hi.tx_id.0).map_err(|_| Anomaly::fault("rtdb/flush", "A live batch precedes the journal"))?);
+        let mut records = Vec::new();
+        for mut wire in flush_cut(&frozen, through, &head.catalog, &self.store, &self.memory).await? {
+            let outputs = std::mem::take(&mut wire.outputs);
+            let mut publication = Publication::try_from(wire)?;
+            publication.outputs = outputs.iter().cloned().map(ObjectRef::try_from).collect::<Result<_>>()?;
+            records.push(Record::publish(&publication, outputs)?);
+        }
+        Ok((!records.is_empty()).then_some((hi, records)))
+    }
+
+    /// Writes the catalog pages named since the previous root and returns the `Announce` that names the new one.
+    pub(crate) async fn announce(
+        &self, catalog: &BoundedCatalog, since: &BoundedCatalog, keys: Vec<KeyName>, chain: Digest, t_through: Timestamp,
+    ) -> Result<Announce> {
+        let root = write_root(catalog, since, &self.store).await?;
+        Ok(Announce { through: catalog.at(), root: root.digest, codec: CATALOG_CODEC, keys, chain, fold: root.digest, t_through })
     }
 }
 
@@ -109,16 +118,28 @@ impl MultiDatabase {
             if !self.flush_cut.due(&head, (self.clock)(), trigger) {
                 return Ok(None);
             }
-            let Some(FlushOutputs { publications, framed: _, mut announce, pages: _ }) = self.flush_cut.write(&head).await? else {
+            let Some((hi, publications)) = self.flush_cut.write(&head).await? else {
                 return Ok(None);
             };
-            announce.chain = self.chain_at_head().await?;
-            let mut records: Vec<_> = publications.into_iter().map(Record::Publish).collect();
-            records.push(Record::Announce(announce));
-            let announced = self.append_group(lease, records).await?;
+            // Read-back folds each `Publish`; the catalog then sits at the last of them, which is what the `Announce` names.
+            self.append_group(lease, publications).await?;
+            let announced = self.announce_root(lease, hi.system_time).await?;
             self.trim_to_recovery_roots(lease).await?;
             Ok(Some(announced))
         }).await
+    }
+
+    async fn announce_root(&mut self, lease: Lease, t_through: Timestamp) -> Result<Lsn> {
+        let state = self.state();
+        let catalog = Arc::clone(&state.transactions.head().catalog);
+        let since = match &state.root_catalog {
+            Some(since) => Arc::clone(since),
+            None => Arc::clone(&crate::head::empty(self.options.database, &self.catalogs).catalog),
+        };
+        let keys = vec![KeyName { domain: crate::head::incarnation(self.options.database), generation: state.generation }];
+        let chain = self.chain_at_head().await?;
+        let announce = self.flush_cut.announce(&catalog, &since, keys, chain, t_through).await?;
+        self.append_group(lease, vec![Record::Announce(announce)]).await
     }
 
     /// Flushes until `image_complete` holds at the head, then appends a second `Announce` at the same `through`.
@@ -135,11 +156,15 @@ impl MultiDatabase {
     async fn park_as(&mut self, lease: Lease) -> Result<Parked> {
         while self.flush_as(lease, Trigger::Park).await?.is_some() {}
         let state = self.state();
-        if !crate::head::live(state.transactions.head()).last_writes().is_empty() {
+        let head = state.transactions.head();
+        if !head.live().last_writes().is_empty() {
             return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/parking", "Rows remain unflushed at the parked head"));
         }
         let (announce, root) = state.announces.as_ref().map(|(_, newest)| (newest.announce.clone(), newest.root))
             .ok_or_else(|| Anomaly::new(AnomalyCategory::Busy, "rtdb/parking", "The database has no announced root to park on"))?;
+        if !head.catalog.image_complete(announce.through) || head.catalog.top_digest() != announce.root {
+            return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/parking", "The catalog moved past its newest root"));
+        }
         let through = announce.through;
         let at = self.append_group(lease, vec![Record::Announce(announce)]).await?;
         self.trim_to_recovery_roots(lease).await?;
@@ -169,19 +194,10 @@ impl MultiDatabase {
     /// Trims through the previous `Announce`, keeping two recovery roots, unless a hold or a Store watch retains it.
     pub(super) async fn trim_to_recovery_roots(&mut self, lease: Lease) -> Result<()> {
         let Some((Some(previous), newest)) = self.state().announces.clone() else { return Ok(()) };
-        // A re-announced root (park, key rotation) was written before `previous`; its catalog record stays so an open can name it.
-        let through = if newest.catalog_at < previous.at {
-            match self.announce_at_or_before(newest.catalog_at) {
-                Some(at) => at,
-                None => return Ok(()),
-            }
-        } else {
-            previous.at
-        };
-        if through < self.state().journal_floor || self.trim_refusal(through)?.is_some() {
+        if previous.at < self.state().journal_floor || self.trim_refusal(previous.at)?.is_some() {
             return Ok(());
         }
-        let certified = self.stream.certify_announce(through, newest.at, self.state().head).await?;
+        let certified = self.stream.certify_announce(previous.at, newest.at, self.state().head).await?;
         self.require_authority(lease)?;
         self.stream.trim(lease.epoch, certified).await.map_err(|error| self.mutation_failed(error))?;
         self.refresh().await?;
@@ -200,16 +216,6 @@ impl MultiDatabase {
 }
 
 impl MultiDatabase {
-    /// The newest retained `Announce` below `lsn`: the furthest a trim may go while keeping `lsn`.
-    fn announce_at_or_before(&self, lsn: Lsn) -> Option<Lsn> {
-        let state = self.state();
-        state.records.iter().enumerate()
-            .take_while(|(offset, _)| state.floor.0 + (*offset as u64) < lsn.0)
-            .filter(|(_, record)| matches!(record, Record::Announce(_)))
-            .map(|(offset, _)| Lsn(state.floor.0 + offset as u64))
-            .last()
-    }
-
     /// The kernel chain digest through the head: the newest root's `chain`, linked with the stored frame of every record after its `through`.
     /// That suffix is retained, because a trim never passes the newest root's `through`, and it is bounded by one flush cut.
     async fn chain_at_head(&self) -> Result<Digest> {

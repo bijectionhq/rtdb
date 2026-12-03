@@ -1,20 +1,13 @@
-//! How the holder builds and steps its `HeadState` from the bounded catalog (bounded-holder-cutover §2.3, §2.9).
-//! Passive: plain functions over values, called by replay on both the writer and its followers.
+//! The holder's glue around `HeadState` (bounded-holder-cutover §2.3, §2.9): how a database names its catalog, opens a head from an announced root, and folds a journal catalog record.
 
 use std::sync::Arc;
 
 use rtdb_format::journal::Record;
-use rtdb_index::{
-    LiveIndex, Snapshot, TrieCatalog,
-    catalog::{BoundedCatalog, CatalogEvent, Decision, page_key, pages::TOP_PAGE_SEQ},
-    fold_meta::FoldMeta,
-    head::HeadState,
-};
-use rtdb_storage::ObjectStore;
-use rtdb_trie::{FileClass, FileMeta, TrieConfig};
+use rtdb_index::{LiveIndex, catalog::{BoundedCatalog, CatalogEvent, pages::TOP_PAGE_SEQ}, fold_meta::FoldMeta, head::HeadState};
+use rtdb_trie::TrieConfig;
 use rtdb_types::{
-    Anomaly, Result, Timestamp, TransactionKey, TxId,
-    kernel::{Announce, Incarnation, ObjectName, ObjectRef, Pos, Publication},
+    Anomaly, Result, TransactionKey, TxId,
+    kernel::{Announce, Incarnation, ObjectName, ObjectRef},
 };
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -31,96 +24,37 @@ pub(crate) fn incarnation(database: Uuid) -> Incarnation {
 
 /// The head of a database no flush has announced yet.
 pub(crate) fn empty(database: Uuid, catalogs: &Catalogs) -> HeadState {
-    let catalog = BoundedCatalog::empty(incarnation(database), Default::default(), &catalogs.store, Arc::clone(&catalogs.cache));
-    over(catalog, Arc::new(FoldMeta::new(*database.as_bytes())), LiveIndex::new(None, TrieConfig::default()))
+    HeadState::empty(incarnation(database), FoldMeta::new(*database.as_bytes()), &catalogs.store,
+        Arc::clone(&catalogs.cache), TrieConfig::default())
 }
 
 /// The head opened from an installed root: an empty live index above the root's `through`.
 pub(crate) fn open(database: Uuid, catalog: BoundedCatalog, announce: &Announce) -> Result<HeadState> {
     let meta = catalog.fold_meta()?.unwrap_or_else(|| FoldMeta::new(*database.as_bytes()));
-    let flushed = TransactionKey { tx_id: tx_id(announce.through)?, system_time: announce.t_through };
-    Ok(over(catalog, Arc::new(meta), LiveIndex::new(Some(flushed), TrieConfig::default())))
+    let tx_id = i64::try_from(announce.through.0).map(TxId)
+        .map_err(|_| Anomaly::fault("rtdb/head-open", "An announced position exceeds the transaction id range"))?;
+    let flushed = TransactionKey { tx_id, system_time: announce.t_through };
+    HeadState::from_parts(catalog, Arc::new(meta), LiveIndex::new(Some(flushed), TrieConfig::default()))
 }
 
-fn over(catalog: BoundedCatalog, meta: Arc<FoldMeta>, live: LiveIndex) -> HeadState {
-    let snapshot = Snapshot::new(Arc::new(TrieCatalog::default()), Arc::clone(catalog.table_catalog()), Arc::new(live));
-    HeadState { snapshot, catalog: Arc::new(catalog), meta }
+/// The root an `Announce` names.
+/// A cut announces the catalog it folded through its last `Publish`, and that position is the `through` the top page is named at.
+pub(crate) fn root(database: Uuid, announce: &Announce) -> ObjectRef {
+    ObjectRef { name: ObjectName { incarnation: incarnation(database), seq: TOP_PAGE_SEQ | announce.through.0 }, digest: announce.root }
 }
 
-pub(crate) fn live(head: &HeadState) -> &LiveIndex {
-    head.snapshot.live()
-}
-
-/// The root an `Announce` names: the top page written when the catalog last folded an event, at `catalog_at`.
-pub(crate) fn root(database: Uuid, catalog_at: Pos, announce: &Announce) -> ObjectRef {
-    ObjectRef { name: ObjectName { incarnation: incarnation(database), seq: TOP_PAGE_SEQ | catalog_at.0 }, digest: announce.root }
-}
-
-/// `decide` and `step` refuse a table whose leaves are not resident, so a catalog record waits for them here first.
-pub(crate) async fn make_resident(head: &HeadState, record: &Record) -> Result<()> {
+/// The catalog event a journal record folds, if any.
+pub(crate) fn catalog_event(record: &Record) -> Option<CatalogEvent> {
     match record {
-        Record::Publish(publication) => {
-            head.catalog.tries(&publication.table).await?;
-        }
-        Record::Removed { .. } => {
-            for table in head.catalog.tables() {
-                head.catalog.tries(table).await?;
-            }
-        }
-        _ => {}
+        Record::Publish(publish) => Some(CatalogEvent::Publish(publish.clone())),
+        Record::Removed { names } => Some(CatalogEvent::Removed(names.clone())),
+        _ => None,
     }
-    Ok(())
 }
 
-/// Folds one catalog event; a flush `Publish` also absorbs the live index through its tail (§2.3 step 5).
-pub(crate) fn step(head: &HeadState, at: Pos, event: &CatalogEvent) -> Result<HeadState> {
-    if let CatalogEvent::Publish(publication, _) = event {
-        let decision = head.catalog.decide(at, publication);
-        if decision != Decision::Applied {
-            return Err(invalid(&format!("The publication was refused: {decision:?}")));
-        }
-    }
-    let catalog = head.catalog.step(at, event)
-        .map_err(|refusal| invalid(&format!("The catalog refused an event: {:?}", refusal.0)))?;
-    let live = match event {
-        CatalogEvent::Publish(Publication { inputs, tail: Some((_, hi)), .. }, _) if inputs.is_empty() => {
-            let live = live(head);
-            let system_time = live.batch_times().get(&hi.0).copied()
-                .or_else(|| live.latest_completed_tx().map(|key| key.system_time))
-                .unwrap_or(Timestamp(0));
-            live.absorb(TransactionKey { tx_id: tx_id(*hi)?, system_time })?
-        }
-        _ => live(head).clone(),
-    };
-    let snapshot = Snapshot::new(Arc::new(TrieCatalog::default()), Arc::clone(catalog.table_catalog()), Arc::new(live));
-    Ok(HeadState { snapshot, catalog: Arc::new(catalog), meta: Arc::clone(&head.meta) })
-}
-
-/// The `FileMeta` the catalog folds for a journalled `Publish`.
-/// The journal record carries only kernel outputs, so the descriptors are known only for a flush, whose outputs are whole-key L0 files.
-pub(crate) fn publish_event(publication: &Publication) -> Result<CatalogEvent> {
-    if !publication.inputs.is_empty() || publication.tail.is_none() {
-        return Err(Anomaly::unsupported("rtdb/publication-descriptors",
-            "A compaction publication needs file descriptors the journal record does not carry"));
-    }
-    let files = publication.outputs.iter()
-        .map(|object| FileMeta { object: *object, level: 0, part: Vec::new(), class: FileClass::L0 })
-        .collect();
-    Ok(CatalogEvent::Publish(publication.clone(), files))
-}
-
-/// Writes catalog pages under their names before any `Announce` names their root.
-pub(crate) async fn put_pages(store: &Arc<dyn ObjectStore>, pages: &[(ObjectName, bytes::Bytes)]) -> Result<()> {
-    for (name, bytes) in pages {
-        store.put(&page_key(name)?, bytes.clone()).await?;
-    }
-    Ok(())
-}
-
-fn tx_id(position: Pos) -> Result<TxId> {
-    i64::try_from(position.0).map(TxId).map_err(|_| invalid("A batch position exceeds the transaction id range"))
-}
-
-fn invalid(message: &str) -> Anomaly {
-    Anomaly::fault("rtdb/head-fold", message)
+/// Raises the store history floor in the head's fold metadata; the cut is unchanged, so the state rebases onto it.
+pub(crate) fn reclaim_store_history(transactions: &mut rtdb_tx::transact::TransactState, keep_from: u64) -> Result<()> {
+    let head = transactions.head();
+    let next = HeadState { meta: Arc::new(head.meta.reclaim_store_history(keep_from)), ..head.clone() };
+    transactions.rebase(next)
 }

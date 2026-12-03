@@ -4,8 +4,8 @@ use std::{collections::BTreeSet, time::Duration};
 
 use rtdb_stream_journal::BoxFuture;
 use rtdb_format::journal::Record;
-use rtdb_tx::transact::{Outcome, Receipt, Transact, TransactionRecord};
-use rtdb_types::{Anomaly, AnomalyCategory, Result, TimedJournalCutoff, Timestamp};
+use rtdb_tx::transact::{Effect, Outcome, Receipt, Transact, TransactionRecord};
+use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Result, TableRef, TimedJournalCutoff, Timestamp};
 use rtdb_stream_journal::JournalId;
 use uuid::Uuid;
 
@@ -177,8 +177,18 @@ fn require_separate_writes(companion: &Append, effect: &Append) -> Result<()> {
     }
     let companion = transaction(companion)?;
     let effect = transaction(effect)?;
-    let authorized: BTreeSet<_> = companion.written_rows().collect();
-    if effect.has_non_row_writes() || effect.written_rows().any(|row| authorized.contains(&row)) {
+    let authorized = companion.effects().iter().filter_map(written_row).collect::<Result<BTreeSet<_>>>()?;
+    let mut overwrites = false;
+    for written in effect.effects() {
+        match written {
+            Effect::Put { .. } | Effect::Delete { .. } => {
+                overwrites |= written_row(written).transpose()?.is_some_and(|row| authorized.contains(&row));
+            }
+            Effect::StoreReading(_) => {}
+            Effect::Erase { .. } | Effect::Meta(_) => overwrites = true,
+        }
+    }
+    if overwrites {
         return Err(invalid("The Store effect cannot overwrite its authorization"));
     }
     Ok(())
@@ -194,4 +204,16 @@ fn funding_unavailable() -> Anomaly {
 
 fn authorization_expired() -> Anomaly {
     Anomaly::new(AnomalyCategory::Conflict, "rtdb/window-expired", "The Kernel did not confirm authorization before the dispatch cutoff")
+}
+
+/// The row a put or delete writes; nothing for an effect that writes no single row.
+fn written_row(effect: &Effect) -> Option<Result<(TableRef, EntityId)>> {
+    match effect {
+        Effect::Put { table, cells, .. } => Some(cells.get("_id")
+            .ok_or_else(|| invalid("A put has no _id"))
+            .and_then(|id| id.entity_id())
+            .map(|id| (table.clone(), id))),
+        Effect::Delete { table, id, .. } => Some(Ok((table.clone(), id.clone()))),
+        Effect::Erase { .. } | Effect::Meta(_) | Effect::StoreReading(_) => None,
+    }
 }
