@@ -63,6 +63,8 @@ pub struct DomainOptions {
     /// The node's or worker's disk cache, which the domain's units are read through as stored, and through which the
     /// zone's peers it consults; `None` reads every object from the provider.
     pub read_cache: Option<Arc<rtdb_storage::disk_cache::DiskCache>>,
+    /// The node's plaintext cache (DEC-E6), which the domain's units are kept in once opened; `None` opens every read.
+    pub plaintext_cache: Option<Arc<rtdb_storage::sealing::plaintext_cache::PlaintextCache>>,
 }
 
 /// Passive: the key ledgers a residence writes. A holder grants and prunes in its database's and its key domain's;
@@ -123,6 +125,10 @@ impl DomainStorage {
                 let namespace = ObjectKey::new(format!("domain/{}", domain.as_str()))?;
                 units.with_read_tiers(Arc::new(ReadTiers::new(Arc::clone(cache), namespace, store)?))
             }
+            None => units,
+        };
+        let units = match &options.plaintext_cache {
+            Some(cache) => units.with_plaintext_cache(Arc::clone(cache)),
             None => units,
         };
         let store: Arc<dyn ObjectStore> = Arc::new(units.clone());

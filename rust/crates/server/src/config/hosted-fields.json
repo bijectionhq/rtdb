@@ -32,7 +32,8 @@
   "diskCache": {"path": true, "maxSizeBytes": true, "maxSizeRatio": true},
   "domainStorage": {
     "bucket": true, "prefix": true, "domain": true, "collectionInterval": true, "collectionGrace": true, "retiredGenerationGrace": true, "jobInterval": true,
-    "keyService": {"primaryBucket": true, "replicaBucket": true, "kmsKeyArn": true, "replicaKmsKeyArn": true}
+    "keyService": {"primaryBucket": true, "replicaBucket": true, "kmsKeyArn": true, "replicaKmsKeyArn": true},
+    "plaintextCache": {"memoryBytes": true, "spillPath": true, "spillBytes": true, "swapEncrypted": true}
   },
   "flightSql": {
     "host": true, "port": true, "kernelTimedStorePrincipal": true, "kernelTimedStoreTlsDirectory": true,

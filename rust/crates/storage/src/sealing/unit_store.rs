@@ -5,9 +5,10 @@
 //! object is read from the provider alone.
 //!
 //! A unit is never offered as a local file (see `local_file`), so a scan reads its ranges through the store and opens
-//! only the frames it covers. A plaintext local copy held only while a root lease reaches it is a later step (DEC-E6).
+//! only the frames it covers. With a [`PlaintextCache`], a whole unit's opened bytes are kept for the lease of the key
+//! that opened them (DEC-E6).
 
-use std::{ops::Range, path::Path, sync::Arc};
+use std::{ops::Range, path::Path, sync::Arc, time::Instant};
 
 use async_trait::async_trait;
 use bytes::Bytes;
@@ -15,6 +16,7 @@ use rtdb_crypt::DataKey;
 use rtdb_types::kernel::KeyName;
 
 use super::{
+    plaintext_cache::{EntryTag, PlaintextCache},
     unit::{self, HEADER_BYTES, UnitHeader},
     unit_keys::UnitKeys,
 };
@@ -84,8 +86,11 @@ impl KeyFamily {
 /// object, a catalog page or an erasure notice.
 pub fn is_unit(key: &ObjectKey) -> bool { KeyFamily::of(key).sealed() }
 
+/// A unit's plaintext, with the generation that sealed it and the end of the lease of the key that opened it.
+type Leased = (Bytes, KeyName, Instant);
+
 /// What a cached or peer-served copy opened to.
-enum Opened { Verified(Bytes), Mismatched }
+enum Opened { Verified(Leased), Mismatched }
 
 #[derive(Clone)]
 pub struct UnitStore {
@@ -93,12 +98,48 @@ pub struct UnitStore {
     keys: Arc<UnitKeys>,
     sealing: Option<KeyName>,
     tiers: Option<Arc<ReadTiers>>,
+    plaintext: Option<Arc<PlaintextCache>>,
 }
 
 impl UnitStore {
     /// A store that opens units and refuses to write one.
     pub fn new(inner: Arc<dyn ObjectStore>, keys: Arc<UnitKeys>) -> Self {
-        Self { inner, keys, sealing: None, tiers: None }
+        Self { inner, keys, sealing: None, tiers: None, plaintext: None }
+    }
+
+    /// The same store, keeping the whole units it opens in `cache`.
+    pub fn with_plaintext_cache(self, cache: Arc<PlaintextCache>) -> Self {
+        Self { plaintext: Some(cache), ..self }
+    }
+
+    /// Forgets `generation`'s unit key and every plaintext this node opened under it; a destroy of the generation
+    /// calls this before it reports done.
+    pub fn forget_generation(&self, generation: KeyName) {
+        self.keys.forget(generation);
+        if let Some(cache) = &self.plaintext { cache.evict_generation(generation); }
+    }
+
+    /// Forgets every plaintext this node keeps of the custody group `group` that `origin` created; a destroy of the
+    /// group's key calls this before it reports done.
+    pub fn forget_custody(&self, origin: [u8; 16], group: [u8; 16]) {
+        if let Some(cache) = &self.plaintext { cache.evict_custody(origin, group); }
+    }
+
+    /// `key`'s plaintext from the cache, which refuses an erased generation as this store's reads do.
+    async fn cached(&self, key: &ObjectKey) -> Result<Option<Bytes>> {
+        let Some(cache) = self.plaintext.as_ref().filter(|_| KeyFamily::of(key).cacheable()) else { return Ok(None) };
+        cache.get(key, &self.keys).await.map_err(|error| match error {
+            Error::UnitErased { generation, .. } => Error::UnitErased { key: key.to_string(), generation },
+            error => error,
+        })
+    }
+
+    /// Keeps `key`'s verified plaintext for the lease of the key that opened it, and returns it.
+    fn remember(&self, key: &ObjectKey, (plaintext, generation, until): Leased) -> Bytes {
+        if let Some(cache) = self.plaintext.as_ref().filter(|_| KeyFamily::of(key).cacheable()) {
+            cache.insert(key, &plaintext, EntryTag { generation, custody: None }, until);
+        }
+        plaintext
     }
 
     /// The same store, reading its units through `tiers`, which read `inner`.
@@ -126,8 +167,8 @@ impl UnitStore {
     }
 
     async fn opened(&self, key: &ObjectKey, sealed: &[u8], expected: &[u8; 32]) -> Result<Opened> {
-        match self.open(key, sealed).await {
-            Ok(plaintext) if sha256(&plaintext) == *expected => Ok(Opened::Verified(plaintext)),
+        match self.open_leased(key, sealed).await {
+            Ok(leased) if sha256(&leased.0) == *expected => Ok(Opened::Verified(leased)),
             Ok(_) | Err(Error::CorruptUnit { .. }) => Ok(Opened::Mismatched),
             Err(error) => Err(error),
         }
@@ -154,13 +195,76 @@ impl UnitStore {
     }
 
     async fn open(&self, key: &ObjectKey, sealed: &[u8]) -> Result<Bytes> {
+        Ok(self.open_leased(key, sealed).await?.0)
+    }
+
+    async fn open_leased(&self, key: &ObjectKey, sealed: &[u8]) -> Result<Leased> {
         let header = UnitHeader::parse(key, sealed)?;
-        let unit_key = self.unit_key(key, header.key).await?;
-        unit::open(&unit_key, key, sealed)
+        let (unit_key, until) = self.keys.lease(header.key).await.map_err(|error| match error {
+            Error::UnitErased { generation, .. } => Error::UnitErased { key: key.to_string(), generation },
+            error => error,
+        })?;
+        Ok((unit::open(&unit_key, key, sealed)?, header.key, until))
     }
 
     async fn header(store: &Arc<dyn ObjectStore>, key: &ObjectKey) -> Result<UnitHeader> {
         UnitHeader::parse(key, &store.get_range(key, 0..HEADER_BYTES as u64).await?)
+    }
+
+    /// Reads a unit from this node's cache, then the zone peer its rank prefers, then the provider, keeping a peer's
+    /// copy only once it opens to `expected`; a copy that does not is forgotten and the next tier read.
+    async fn open_expecting(&self, key: &ObjectKey, expected: &[u8; 32]) -> Result<Leased> {
+        if let Some(tiers) = self.tiers(key) {
+            if let Some(sealed) = tiers.local(key) {
+                match self.opened(key, &sealed, expected).await? {
+                    Opened::Verified(plaintext) => return Ok(plaintext),
+                    Opened::Mismatched => tiers.forget(key),
+                }
+            }
+            if let Some(sealed) = tiers.peer(key).await {
+                match self.opened(key, &sealed, expected).await {
+                    Ok(Opened::Verified(plaintext)) => {
+                        tiers.keep(key, &sealed);
+                        return Ok(plaintext);
+                    }
+                    _ => tracing::warn!(%key, "A zone peer's copy does not open to its expected digest; reading the provider"),
+                }
+            }
+            match self.opened(key, &tiers.store().get(key).await?, expected).await? {
+                Opened::Verified(plaintext) => return Ok(plaintext),
+                Opened::Mismatched => tiers.forget(key),
+            }
+        }
+        match self.opened(key, &self.inner.get(key).await?, expected).await? {
+            Opened::Verified(plaintext) => Ok(plaintext),
+            Opened::Mismatched => Err(digest_mismatch(key)),
+        }
+    }
+
+    /// The tiered read [`ObjectStore::get_expecting_sealed`] describes.
+    async fn open_expecting_sealed(&self, key: &ObjectKey, expected: &ExpectedObject) -> Result<Leased> {
+        let matches = |sealed: &Bytes| sha256(sealed) == expected.sha256;
+        if let Some(tiers) = self.tiers(key) {
+            if let Some(sealed) = tiers.local(key) {
+                if matches(&sealed) { return self.open_leased(key, &sealed).await; }
+                tiers.forget(key);
+            }
+            if expected.length.is_some() {
+                self.prefetch_sealed(key, expected).await?;
+            } else if let Some(sealed) = tiers.peer(key).await {
+                if matches(&sealed) {
+                    tiers.keep(key, &sealed);
+                    return self.open_leased(key, &sealed).await;
+                }
+                tracing::warn!(%key, "A zone peer's copy does not match its catalog digest; reading the provider");
+            }
+            let sealed = tiers.store().get(key).await?;
+            if matches(&sealed) { return self.open_leased(key, &sealed).await; }
+            tiers.forget(key);
+        }
+        let sealed = self.inner.get(key).await?;
+        if !matches(&sealed) { return Err(digest_mismatch(key)); }
+        self.open_leased(key, &sealed).await
     }
 
     /// Accepts an existing unit as a completed retry when it opens to the same plaintext, whatever its salt or generation.
@@ -189,38 +293,18 @@ impl ObjectStore for UnitStore {
 
     async fn get(&self, key: &ObjectKey) -> Result<Bytes> {
         if !is_unit(key) { return self.inner.get(key).await; }
-        self.tiered(key, move |store| async move { self.open(key, &store.get(key).await?).await }).await
+        if let Some(plaintext) = self.cached(key).await? { return Ok(plaintext); }
+        let leased = self.tiered(key, move |store| async move { self.open_leased(key, &store.get(key).await?).await }).await?;
+        Ok(self.remember(key, leased))
     }
 
     /// Reads a unit from this node's cache, then the zone peer its rank prefers, then the provider, keeping a peer's
     /// copy only once it opens to `expected`; a copy that does not is forgotten and the next tier read.
     async fn get_expecting(&self, key: &ObjectKey, expected: &[u8; 32]) -> Result<Bytes> {
         if !is_unit(key) { return self.inner.get_expecting(key, expected).await; }
-        if let Some(tiers) = self.tiers(key) {
-            if let Some(sealed) = tiers.local(key) {
-                match self.opened(key, &sealed, expected).await? {
-                    Opened::Verified(plaintext) => return Ok(plaintext),
-                    Opened::Mismatched => tiers.forget(key),
-                }
-            }
-            if let Some(sealed) = tiers.peer(key).await {
-                match self.opened(key, &sealed, expected).await {
-                    Ok(Opened::Verified(plaintext)) => {
-                        tiers.keep(key, &sealed);
-                        return Ok(plaintext);
-                    }
-                    _ => tracing::warn!(%key, "A zone peer's copy does not open to its expected digest; reading the provider"),
-                }
-            }
-            match self.opened(key, &tiers.store().get(key).await?, expected).await? {
-                Opened::Verified(plaintext) => return Ok(plaintext),
-                Opened::Mismatched => tiers.forget(key),
-            }
-        }
-        match self.opened(key, &self.inner.get(key).await?, expected).await? {
-            Opened::Verified(plaintext) => Ok(plaintext),
-            Opened::Mismatched => Err(digest_mismatch(key)),
-        }
+        if let Some(plaintext) = self.cached(key).await? { return Ok(plaintext); }
+        let leased = self.open_expecting(key, expected).await?;
+        Ok(self.remember(key, leased))
     }
 
     /// Reads a unit's stored bytes from this node's cache, then the zone peer its rank prefers, then the provider,
@@ -229,28 +313,9 @@ impl ObjectStore for UnitStore {
     /// size; without it, in one request of at most [`crate::peer_cache::MAX_PEER_RANGE_BYTES`].
     async fn get_expecting_sealed(&self, key: &ObjectKey, expected: &ExpectedObject) -> Result<Bytes> {
         if !is_unit(key) { return self.inner.get_expecting_sealed(key, expected).await; }
-        let matches = |sealed: &Bytes| sha256(sealed) == expected.sha256;
-        if let Some(tiers) = self.tiers(key) {
-            if let Some(sealed) = tiers.local(key) {
-                if matches(&sealed) { return self.open(key, &sealed).await; }
-                tiers.forget(key);
-            }
-            if expected.length.is_some() {
-                self.prefetch_sealed(key, expected).await?;
-            } else if let Some(sealed) = tiers.peer(key).await {
-                if matches(&sealed) {
-                    tiers.keep(key, &sealed);
-                    return self.open(key, &sealed).await;
-                }
-                tracing::warn!(%key, "A zone peer's copy does not match its catalog digest; reading the provider");
-            }
-            let sealed = tiers.store().get(key).await?;
-            if matches(&sealed) { return self.open(key, &sealed).await; }
-            tiers.forget(key);
-        }
-        let sealed = self.inner.get(key).await?;
-        if !matches(&sealed) { return Err(digest_mismatch(key)); }
-        self.open(key, &sealed).await
+        if let Some(plaintext) = self.cached(key).await? { return Ok(plaintext); }
+        let leased = self.open_expecting_sealed(key, expected).await?;
+        Ok(self.remember(key, leased))
     }
 
     /// Fills this node's cache with a unit from the zone peer its rank prefers, in ranges, where the cache holds
@@ -480,5 +545,68 @@ mod tests {
         assert!(matches!(&erased, Error::UnitErased { generation: 1, .. }));
         assert_eq!(rtdb_types::Anomaly::from(erased).code, "rtdb/unit-erased");
         assert_eq!(rtdb_types::Anomaly::from(store.get_range(&unit, 0..4).await.unwrap_err()).code, "rtdb/unit-erased");
+    }
+
+    /// A store over a fresh key service whose unit keys lease on a clock the test moves, keeping plaintext in a cache.
+    async fn cached_store(generation: KeyName) -> (Arc<MemoryStore>, Arc<LocalKeyService>, UnitStore, Arc<parking_lot::Mutex<std::time::Duration>>) {
+        use super::super::plaintext_cache::{PageLock, PlaintextCache, PlaintextCacheConfig};
+        struct Granted;
+        impl PageLock for Granted {
+            fn lock(&self, _: &[u8]) -> std::io::Result<()> { Ok(()) }
+            fn unlock(&self, _: &[u8]) {}
+        }
+        let raw = Arc::new(MemoryStore::default());
+        let service = Arc::new(LocalKeyService::default());
+        service.create(generation).await.unwrap();
+        let start = std::time::Instant::now();
+        let offset = Arc::new(parking_lot::Mutex::new(std::time::Duration::ZERO));
+        let clock = Arc::clone(&offset);
+        let keys = UnitKeys::new(raw.clone(), service.clone(), MemoryBudget::new(usize::MAX))
+            .with_clock(Arc::new(move || start + *clock.lock()));
+        keys.create(generation).await.unwrap();
+        let config = PlaintextCacheConfig { memory_bytes: 1 << 20, spill: None, swap_encrypted: false };
+        let cache = PlaintextCache::enable(&config, MemoryBudget::new(1 << 20), Arc::new(Granted)).unwrap().expect("the lock is granted");
+        (raw.clone(), service, UnitStore::new(raw, Arc::new(keys)).with_plaintext_cache(cache), offset)
+    }
+
+    #[tokio::test]
+    async fn a_hot_unit_is_opened_once() {
+        let generation = KeyName { domain: Incarnation([8; 32]), generation: 1 };
+        let (raw, _, store, _) = cached_store(generation).await;
+        let unit = ObjectKey::new("~objects/c/0").unwrap();
+        store.sealing(generation).put_unit(&unit, Bytes::from_static(b"hot page")).await.unwrap();
+        assert_eq!(&store.get(&unit).await.unwrap()[..], b"hot page");
+        raw.delete(&unit).await.unwrap();
+        for _ in 0..3 {
+            assert_eq!(&store.get(&unit).await.unwrap()[..], b"hot page", "served without reading or opening the unit again");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_destroyed_generations_cached_plaintext_refuses_as_erased_once_the_key_lease_ends_and_never_serves_again() {
+        let generation = KeyName { domain: Incarnation([9; 32]), generation: 1 };
+        let (_, service, store, offset) = cached_store(generation).await;
+        let unit = ObjectKey::new("~objects/d/0").unwrap();
+        store.sealing(generation).put_unit(&unit, Bytes::from_static(b"forgettable")).await.unwrap();
+        assert_eq!(&store.get(&unit).await.unwrap()[..], b"forgettable");
+
+        service.destroy(&crate::reclaim::test_grants::condemn(generation)).await.unwrap();
+        *offset.lock() = super::super::unit_keys::UNIT_KEY_LEASE;
+        for _ in 0..2 {
+            assert_eq!(rtdb_types::Anomaly::from(store.get(&unit).await.unwrap_err()).code, "rtdb/unit-erased");
+        }
+    }
+
+    #[tokio::test]
+    async fn the_destroying_node_drops_a_generations_plaintext_before_the_lease_ends() {
+        let generation = KeyName { domain: Incarnation([10; 32]), generation: 1 };
+        let (_, service, store, _) = cached_store(generation).await;
+        let unit = ObjectKey::new("~objects/e/0").unwrap();
+        store.sealing(generation).put_unit(&unit, Bytes::from_static(b"forgettable")).await.unwrap();
+        assert_eq!(&store.get(&unit).await.unwrap()[..], b"forgettable");
+
+        service.destroy(&crate::reclaim::test_grants::condemn(generation)).await.unwrap();
+        store.forget_generation(generation);
+        assert_eq!(rtdb_types::Anomaly::from(store.get(&unit).await.unwrap_err()).code, "rtdb/unit-erased");
     }
 }

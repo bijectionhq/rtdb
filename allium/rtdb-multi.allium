@@ -571,6 +571,17 @@ contract HostedMulti {
         -- Collection and disposal drop the node's local copy of each object they delete, best-effort, since a surviving copy is only bytes under a dead key.
         -- The cache's bytes come from the node's or worker's memory budget and disk configuration.
 
+    @invariant PlaintextCacheFollowsKeyLeases
+        -- Above the sealed tiers a node may keep the opened bytes of whole units in a plaintext cache, so a hot unit is opened once.
+        -- Each entry is tagged with the generation that sealed it, and with its custody group's origin and group where it holds a custody cell.
+        -- An entry expires when the lease of the unit key that opened it ends, and is renewed only by leasing that key again, so it never outlives the key lease.
+        -- A generation destroyed elsewhere stops being served within the unit key lease; the node that destroys a generation or a custody key drops its entries before the destroy reports done.
+        -- The read-time erase mask applies above the cache, which keeps bytes and never query answers.
+        -- Its memory is charged to the node's memory budget and locked against paging; a node that cannot lock it runs no plaintext cache unless its configuration declares its swap encrypted.
+        -- Enabling it turns off core dumps for the process.
+        -- An entry evicted for space may spill to a local directory sealed under a key held only in the process's memory, so a restart leaves the spill unreadable.
+        -- It is never shared with zone peers.
+
     @invariant NativeSqlCheckpointReads
         -- An eligible checkpoint announces a read catalog, sealed primary runs and ordered writer recovery state at one cut and generation.
         -- Each retained checkpoint protects its read and recovery objects.

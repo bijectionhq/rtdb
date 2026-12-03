@@ -170,6 +170,7 @@ impl MultiDatabase {
 
     async fn destroy_armed(&mut self, mut armed: ArmedRotation, grant: &DestructionGrant) -> Result<()> {
         armed.retirement.destroy(&self.stream.keys, grant, (self.clock)().0).await?;
+        self.options.units.forget_generation(armed.retired_generation());
         armed.destroyed = true;
         self.writer.as_mut().ok_or_else(no_writer)?.rotation = Some(armed);
         Ok(())

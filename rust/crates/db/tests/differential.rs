@@ -116,6 +116,7 @@ retired_generation_grace: Duration::from_secs(60),
         stamps: Arc::new(NoStamps),
         erasure_observer: None,
         read_cache: None,
+        plaintext_cache: None,
     };
     let storage = DomainStorage::new(StorageDomain::new("test").unwrap(), store.clone(), Arc::new(LocalKeyService::default()), options).unwrap();
     let buffers = storage.buffers();

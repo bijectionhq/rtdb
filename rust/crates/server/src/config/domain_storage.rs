@@ -20,6 +20,18 @@ pub struct DomainStorageSettings {
     /// How often a holder plans and dispatches its jobs (`MultiServing::run_jobs`).
     pub job_interval: Duration,
     pub key_service: KeyServiceSettings,
+    pub plaintext_cache: Option<PlaintextCacheSettings>,
+}
+
+/// `domainStorage.plaintextCache`: the node's cache of opened units (DEC-E6), `memoryBytes` of them locked in memory,
+/// spilling up to `spillBytes` under `spillPath`, sealed under a key that dies with the process.
+/// `swapEncrypted` declares the node's swap encrypted, which lets the cache run where it cannot lock its memory.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlaintextCacheSettings {
+    pub memory_bytes: usize,
+    pub spill_path: Option<PathBuf>,
+    pub spill_bytes: u64,
+    pub swap_encrypted: bool,
 }
 
 /// The domain's two key media.
@@ -71,6 +83,7 @@ impl DomainStorageSettings {
         let retired_generation_grace = duration(&mut fields, "retiredGenerationGrace", 7 * 24 * 60 * 60)?;
         let job_interval = duration(&mut fields, "jobInterval", 30)?;
         let key_service = KeyServiceSettings::decode(fields.require("keyService")?)?;
+        let plaintext_cache = fields.take_nullable("plaintextCache").map(PlaintextCacheSettings::decode).transpose()?;
         fields.finish()?;
         if collection_interval.is_zero() {
             return Err(invalid("domainStorage.collectionInterval must be positive"));
@@ -81,7 +94,28 @@ impl DomainStorageSettings {
         if collection_grace < collection_interval.saturating_mul(2) {
             return Err(invalid("domainStorage.collectionGrace must be at least twice collectionInterval"));
         }
-        Ok(Self { bucket, prefix, domain, collection_interval, collection_grace, retired_generation_grace, job_interval, key_service })
+        Ok(Self { bucket, prefix, domain, collection_interval, collection_grace, retired_generation_grace, job_interval, key_service, plaintext_cache })
+    }
+}
+
+impl PlaintextCacheSettings {
+    fn decode(value: Yaml) -> Result<Self> {
+        let mut fields = YamlFields::new(value, "domainStorage.plaintextCache")?;
+        let bytes = |fields: &mut YamlFields, key: &str| -> Result<Option<u64>> {
+            fields.string(key)?.map(|value| value.parse::<u64>().ok().filter(|bytes| *bytes > 0)
+                .ok_or_else(|| invalid(format!("domainStorage.plaintextCache.{key} must be a positive integer")))).transpose()
+        };
+        let memory_bytes = bytes(&mut fields, "memoryBytes")?
+            .ok_or_else(|| invalid("domainStorage.plaintextCache.memoryBytes is required"))?;
+        let memory_bytes = usize::try_from(memory_bytes).map_err(|_| invalid("domainStorage.plaintextCache.memoryBytes is too large"))?;
+        let spill_path = fields.string("spillPath")?.map(PathBuf::from);
+        let spill_bytes = bytes(&mut fields, "spillBytes")?.unwrap_or(0);
+        if spill_path.is_some() != (spill_bytes > 0) {
+            return Err(invalid("domainStorage.plaintextCache.spillPath and spillBytes go together"));
+        }
+        let swap_encrypted = fields.boolean("swapEncrypted")?.unwrap_or(false);
+        fields.finish()?;
+        Ok(Self { memory_bytes, spill_path, spill_bytes, swap_encrypted })
     }
 }
 

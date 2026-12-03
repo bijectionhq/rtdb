@@ -9,7 +9,10 @@ mod storage {
 
     use rtdb_db::{DomainOptions, DomainStorage, ErasureObserver, StampSource};
     use rtdb_index::{catalog::Limits, fold_meta::FoldMetaLimits};
-    use rtdb_storage::{IoRegion, ObjectKey, disk_cache::DiskCache};
+    use rtdb_storage::{
+        IoRegion, ObjectKey, disk_cache::DiskCache,
+        sealing::plaintext_cache::{PlaintextCache, PlaintextCacheConfig, SpillConfig, SystemPageLock},
+    };
     use rtdb_types::{Anomaly, MemoryBudget, Result, Timestamp};
 
     use crate::config::NodeConfiguration;
@@ -69,7 +72,22 @@ mod storage {
             artefact_kinds: rtdb_node::default_artefact_kinds(rtdb_node::SearchFileFormat::default()),
             erasure_observer,
             read_cache: cache.cloned(),
+            plaintext_cache: plaintext_cache(settings, memory)?,
         };
         DomainStorage::new(domain, store, Arc::new(keys), options)
+    }
+
+    /// The plaintext cache `settings` configure, charged to `memory`; `None` where none is configured or the node
+    /// may not run one (DEC-E6), which `PlaintextCache::enable` warns of.
+    fn plaintext_cache(
+        settings: &crate::config::DomainStorageSettings, memory: &Arc<MemoryBudget>,
+    ) -> Result<Option<Arc<PlaintextCache>>> {
+        let Some(cache) = &settings.plaintext_cache else { return Ok(None) };
+        let config = PlaintextCacheConfig {
+            memory_bytes: cache.memory_bytes,
+            spill: cache.spill_path.clone().map(|directory| SpillConfig { directory, bytes: cache.spill_bytes }),
+            swap_encrypted: cache.swap_encrypted,
+        };
+        Ok(PlaintextCache::enable(&config, memory.scope(), Arc::new(SystemPageLock))?)
     }
 }

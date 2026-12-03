@@ -57,6 +57,7 @@ impl TestCell {
             artefact_kinds: Vec::new(),
             erasure_observer: None,
             read_cache: None,
+            plaintext_cache: None,
         };
         let storage = DomainStorage::new(StorageDomain::new("test").unwrap(), store, Arc::new(LocalKeyService::default()), options).unwrap();
         Self { journal: MemoryJournal::new(), memory, buffers: storage.buffers(), storage }

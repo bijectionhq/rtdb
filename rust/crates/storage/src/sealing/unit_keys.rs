@@ -97,9 +97,22 @@ impl UnitKeys {
 
     /// `generation`'s unwrapped unit key; [`Error::UnitErased`] once the generation is destroyed.
     pub async fn key(&self, generation: KeyName) -> crate::Result<Arc<DataKey>> {
+        Ok(self.lease(generation).await?.0)
+    }
+
+    /// The instant on the clock that times the cache's leases.
+    pub fn now(&self) -> Instant { (self.clock)() }
+
+    /// Forgets `generation`'s unwrapped key, so the next use unwraps it again.
+    pub fn forget(&self, generation: KeyName) {
+        self.cache.lock().remove(&generation);
+    }
+
+    /// [`Self::key`], with the end of the lease it is served under.
+    pub async fn lease(&self, generation: KeyName) -> crate::Result<(Arc<DataKey>, Instant)> {
         let now = (self.clock)();
         if let Some(cached) = self.cache.lock().get(&generation).filter(|cached| cached.until > now) {
-            return Ok(Arc::clone(&cached.key));
+            return Ok((Arc::clone(&cached.key), cached.until));
         }
         let path = unit_key_object(generation)?;
         let sealed = match self.store.get_fresh(&path).await {
@@ -129,8 +142,9 @@ impl UnitKeys {
         {
             cache.remove(&oldest);
         }
-        cache.insert(generation, Cached { key: Arc::clone(&key), until: now + UNIT_KEY_LEASE, _charge: charge });
-        Ok(key)
+        let until = now + UNIT_KEY_LEASE;
+        cache.insert(generation, Cached { key: Arc::clone(&key), until, _charge: charge });
+        Ok((key, until))
     }
 }
 

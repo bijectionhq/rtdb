@@ -104,6 +104,7 @@ impl Cell {
             stamps: stamps.clone(),
             erasure_observer: Some(forced.clone()),
             read_cache: None,
+            plaintext_cache: None,
         };
         let short = DomainOptions { flush_max_age: Duration::from_secs(1), ..options.clone() };
         assert_eq!(DomainStorage::new(StorageDomain::new("test").unwrap(), store.clone(), Arc::new(LocalKeyService::default()), short)

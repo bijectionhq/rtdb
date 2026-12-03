@@ -87,6 +87,7 @@ impl MultiDatabase {
                 let Some(signed) = skip_busy(self.condemn_anchored(tenure, &ledgers.database, key, producer, now, &sign, condemnation).await)?
                     .flatten() else { continue };
                 vault.destroy(group, &signed.grant).await?;
+                self.options.units.forget_custody(*self.options.database.as_bytes(), group);
                 ledgers.database.settle(&signed.grant).await?;
                 self.settle_anchor(tenure, grant_digest(&signed.message)).await?;
                 reclaimed.custody_groups.push(group);
