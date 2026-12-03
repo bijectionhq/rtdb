@@ -7,7 +7,7 @@ use rtdb_index::{
     Cut, PartitionState,
     catalog::{BoundedCatalog, CatalogEvent, Decision, FoldImage},
     fold_meta::FoldMeta,
-    head::HeadState,
+    head::{CatalogApplyOutcome, HeadState},
     snapshot::Snapshot,
 };
 use rtdb_types::{
@@ -110,25 +110,30 @@ impl CatalogFold {
 
     /// Steps the catalog and its file view over the partition's live rows, loading the leaf pages the event decides
     /// against first. A step that absorbs a flush tail drops the tail's rows from the partition in the same turn.
-    async fn step(&mut self, at: Pos, event: &CatalogEvent, partition: &PartitionState) -> Result<()> {
-        let tables = self.head.touched_tables(event);
-        let resident = self.head.make_resident(&tables).await?;
+    async fn step(&mut self, at: Pos, event: &CatalogEvent, partition: &PartitionState) -> Result<Decision> {
         let live = Arc::clone(partition.value().live());
         let current = HeadState {
-            snapshot: Snapshot::new(Arc::clone(resident.snapshot.trie_catalog_ref()), Arc::clone(resident.catalog.table_catalog()), Arc::clone(&live)),
-            catalog: resident.catalog, meta: resident.meta,
+            snapshot: Snapshot::new(Arc::clone(self.head.snapshot.trie_catalog_ref()), Arc::clone(self.head.catalog.table_catalog()), Arc::clone(&live)),
+            catalog: Arc::clone(&self.head.catalog), meta: Arc::clone(&self.head.meta),
         };
-        let stepped = current.step(at, event)?;
-        if !Arc::ptr_eq(stepped.snapshot.live_ref(), &live) {
+        let stepped = match current.apply_catalog_event(at, event).await? {
+            CatalogApplyOutcome::Applied(stepped) => stepped,
+            CatalogApplyOutcome::Unchanged(refusal) => return Ok(refusal.0),
+        };
+        let absorbed = if !Arc::ptr_eq(stepped.snapshot.live_ref(), &live) {
             let CatalogEvent::Publish(record) = event else { return Err(invalid("Only a flush publication absorbs live rows")); };
             let (_, hi) = record.publication().tail.ok_or_else(|| invalid("Only a flush tail absorbs live rows"))?;
-            let key = self.live.get(&hi).ok_or_else(|| invalid("A flush tail ends at no live transaction"))?.key;
-            partition.install_head(Arc::clone(&stepped.catalog), Arc::clone(&stepped.meta), Arc::clone(stepped.snapshot.trie_catalog_ref()));
+            Some(self.live.get(&hi).ok_or_else(|| invalid("A flush tail ends at no live transaction"))?.key)
+        } else {
+            None
+        };
+        partition.install_head(Arc::clone(&stepped.catalog), Arc::clone(&stepped.meta), Arc::clone(stepped.snapshot.trie_catalog_ref()));
+        if let Some(key) = absorbed {
             partition.absorb(key)?;
             self.live.retain(|_, tx| tx.key.tx_id > key.tx_id);
         }
         self.head = stepped;
-        Ok(())
+        Ok(Decision::Applied)
     }
 
     /// The source-log position a cut at `hi` consumed through.
@@ -418,11 +423,10 @@ impl ReplicationDriver {
                     } else {
                         None
                     };
-                    self.fold.head.catalog.tries(&record.publication().table).await?;
-                    let decision = self.fold.head.catalog.decide(at, &record);
+                    let decision = self.fold.step(at, &CatalogEvent::Publish(record), &self.partition).await?;
                     if decision == Decision::Applied {
-                        self.fold.step(at, &CatalogEvent::Publish(record), &self.partition).await?;
                         self.pressure.observe(&self.fold.head.catalog);
+                        self.rebase_serving()?;
                     }
                     if let Some(index) = flush_index {
                         if decision != Decision::Applied {
@@ -441,7 +445,11 @@ impl ReplicationDriver {
                     Ok(Applied::Publication(decision))
                 }
                 ChainedBody::Removed(Removed { names }) => {
-                    self.fold.step(at, &CatalogEvent::Removed(names), &self.partition).await?;
+                    let decision = self.fold.step(at, &CatalogEvent::Removed(names), &self.partition).await?;
+                    if decision != Decision::Applied {
+                        return Err(invalid(format!("The catalog refused an ordered removal: {decision:?}")));
+                    }
+                    self.rebase_serving()?;
                     Ok(Applied::Control)
                 }
                 ChainedBody::Announce(announce) => {
@@ -501,6 +509,33 @@ mod tests {
     use rtdb_storage::{MemoryStore, ObjectStore};
     use rtdb_trie::TrieConfig;
     use rtdb_types::{Term, Timestamp, TxId, kernel::Incarnation};
+
+    #[tokio::test]
+    async fn recovery_catalog_step_installs_a_head_without_absorbing_rows() {
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let head = HeadState::empty(
+            Incarnation([3; 32]),
+            FoldMeta::new([3; 16]),
+            &store,
+            PageCache::new(1 << 20),
+            TrieConfig::default(),
+        );
+        let partition = PartitionState::empty(TrieConfig::default()).unwrap();
+        let before = Arc::clone(partition.value().live());
+        let mut fold = CatalogFold {
+            root: Arc::clone(&head.catalog),
+            head,
+            announced: None,
+            header: None,
+            live: BTreeMap::new(),
+        };
+        let applied = fold.step(Pos(2), &CatalogEvent::Advance, &partition).await.unwrap();
+        assert_eq!(applied, Decision::Applied);
+        let value = partition.value();
+        assert!(Arc::ptr_eq(value.live(), &before));
+        assert!(Arc::ptr_eq(&value.head().unwrap().catalog, fold.catalog()));
+        assert_eq!(fold.catalog().at(), Pos(2));
+    }
 
     #[test]
     fn recovery_readback_rejects_a_substituted_replay_pointer() {
