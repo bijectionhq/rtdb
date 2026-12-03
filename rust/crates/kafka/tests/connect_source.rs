@@ -16,7 +16,6 @@ struct Effects;
 impl rtdb_replication::DatabaseEffects for Effects {
     fn check_db_op(&self, _: &rtdb_format::log::proto::resolved_tx::DbOp) -> rtdb_types::Result<()> { Ok(()) }
     async fn apply_db_op(&self, _: &rtdb_format::log::proto::resolved_tx::DbOp) -> rtdb_types::Result<()> { Ok(()) }
-    fn secondary_databases(&self) -> rtdb_types::Result<BTreeMap<String, rtdb_format::database::proto::DatabaseConfig>> { Ok(Default::default()) }
 }
 struct Authority;
 impl rtdb_tx::TransactionAuthorization for Authority { fn check_role_membership(&self, _: &str, _: Option<&str>) -> rtdb_types::Result<()> { Ok(()) } }

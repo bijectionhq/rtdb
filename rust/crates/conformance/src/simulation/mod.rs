@@ -2,11 +2,11 @@ mod tape;
 mod transport;
 
 use rtdb_types::StructFields;
-use std::{collections::BTreeMap, fs::{self, File, OpenOptions}, io::{Read, Write}, path::Path, sync::{Arc, OnceLock}, time::Duration};
+use std::{fs::{self, File, OpenOptions}, io::{Read, Write}, path::Path, sync::{Arc, OnceLock}, time::Duration};
 
 use async_trait::async_trait;
 use rtdb_columnar::MemoryBudget;
-use rtdb_format::{data::{StoredEvent, StoredOperation}, database::proto::DatabaseConfig, envelope::{ReplicaBody, ReplicaEnvelope, SourceBody, SourceMessage, chained::{self, ChainedBody, ChainedReplicaFrame}}, keys::CURRENT_STORAGE_VERSION, log::proto::{FlushBlock, resolved_tx::DbOp}};
+use rtdb_format::{data::{StoredEvent, StoredOperation}, envelope::{ReplicaBody, ReplicaEnvelope, SourceBody, SourceMessage, chained::{self, ChainedBody, ChainedReplicaFrame}}, keys::CURRENT_STORAGE_VERSION, log::proto::{FlushBlock, resolved_tx::DbOp}};
 use rtdb_index::{PartitionState, catalog::PageCache, fold_meta::FoldMetaLimits};
 use rtdb_replication::{DatabaseEffects, ExternalReceipt, PartitionLogs, ProgressMonitor, ReplicationClock, ReplicationConfig, ReplicationDriver, ReplicationHandle, Role, TermFence, Verdict};
 use rtdb_storage::{MemoryStore, cache::BufferPool, log::{Log, LogOffset, MemoryLog}, object_store::ReadReservation};
@@ -34,7 +34,6 @@ struct DatabasePolicy;
 impl DatabaseEffects for DatabasePolicy {
     fn check_db_op(&self, _: &DbOp) -> rtdb_types::Result<()> { Err(unexpected()) }
     async fn apply_db_op(&self, _: &DbOp) -> rtdb_types::Result<()> { Err(unexpected()) }
-    fn secondary_databases(&self) -> rtdb_types::Result<BTreeMap<String, DatabaseConfig>> { Ok(BTreeMap::new()) }
 }
 impl TransactionAuthorization for DatabasePolicy {
     fn check_role_membership(&self, _: &str, _: Option<&str>) -> rtdb_types::Result<()> { Err(unexpected()) }
