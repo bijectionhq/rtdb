@@ -994,7 +994,7 @@ impl ReplicationDriver {
             let storage = Arc::clone(&self.resolve.storage);
             let status = async {
                 let serving = self.serving.as_ref().ok_or_else(serving::unavailable)?;
-                let mut admission = self.pressure.admit(0)?;
+                let mut admission = self.pressure.admit_read()?;
                 match lookup {
                     serving::ReceiptLookup::Status(scope) => serving.status(&key, scope.as_ref(), &storage, &mut admission).await,
                     serving::ReceiptLookup::ExactRequest { scope, fingerprint } =>
@@ -1018,7 +1018,7 @@ impl ReplicationDriver {
                 let now = (self.clock)();
                 let receipt = async {
                     let serving = self.serving.as_ref().ok_or_else(serving::unavailable)?;
-                    let mut admission = self.pressure.admit(0)?;
+                    let mut admission = self.pressure.admit_read()?;
                     serving.validate(request, now, &storage, &mut admission).await
                 }.await;
                 let _ = completion.send(receipt);

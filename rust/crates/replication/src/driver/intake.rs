@@ -497,7 +497,7 @@ impl ReplicationDriver {
                 clock.filter(|_| self.logs.replica_timed_original_append_limit().is_some())
             {
                 let verified = async {
-                    let mut admission = self.pressure.admit(0)?;
+                    let mut admission = self.pressure.admit_read()?;
                     candidate.verify_funding(serving, clock.as_ref(), &self.resolve.storage, &mut admission).await
                 };
                 if let Err(error) = self.cancellation.run_until_cancelled(verified).await.ok_or_else(stopped)? {

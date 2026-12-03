@@ -3,15 +3,18 @@ use std::sync::{Arc, atomic::{AtomicU32, Ordering}};
 use rtdb_index::catalog::{Admission, BoundedCatalog, Limits, UnannouncedBudget};
 use rtdb_types::Result;
 
-/// The database's unannounced budget and compaction backlog, shared by the submit path and the driver.
+/// The database's unannounced budget and compaction backlog, shared by the submit path and the driver, and the
+/// separate budget serving reads reserve from.
 pub(crate) struct Pressure {
     budget: Arc<UnannouncedBudget>,
+    reads: Arc<UnannouncedBudget>,
     max_l0: AtomicU32,
 }
 
 impl Pressure {
     pub(crate) fn new(limits: Limits) -> Result<Self> {
-        Ok(Self { budget: UnannouncedBudget::new(limits)?, max_l0: AtomicU32::new(0) })
+        let reads = UnannouncedBudget::new(Limits { unannounced_bytes: limits.unannounced_bytes, l0_files_per_table: u32::MAX })?;
+        Ok(Self { budget: UnannouncedBudget::new(limits)?, reads, max_l0: AtomicU32::new(0) })
     }
 
     pub(crate) fn limits(&self) -> &Limits { self.budget.limits() }
@@ -21,6 +24,9 @@ impl Pressure {
     pub(crate) fn admit(&self, batch: u64) -> Result<Admission> {
         self.budget.admit(batch, self.max_l0.load(Ordering::Acquire))
     }
+
+    /// A serving read's reservation, which neither `U` nor the compaction backlog limits.
+    pub(crate) fn admit_read(&self) -> Result<Admission> { self.reads.admit(0, 0) }
 
     /// The live index's retained bytes, which a flush cut releases by absorbing.
     pub(crate) fn set_live(&self, bytes: u64) { self.budget.set_live(bytes); }
@@ -45,5 +51,13 @@ mod tests {
         assert_eq!(refused.overload_cause(), Some(OverloadCause::UnannouncedBytes));
         let _admitted = pressure.admit(40).unwrap();
         assert_eq!(pressure.admit(1).unwrap_err().overload_cause(), Some(OverloadCause::UnannouncedBytes));
+    }
+
+    #[test]
+    fn a_read_is_admitted_while_the_unannounced_budget_is_full() {
+        let pressure = Pressure::new(Limits { unannounced_bytes: 100, l0_files_per_table: 4 }).unwrap();
+        pressure.set_live(101);
+        assert_eq!(pressure.admit(0).unwrap_err().overload_cause(), Some(OverloadCause::UnannouncedBytes));
+        let _read = pressure.admit_read().unwrap();
     }
 }
