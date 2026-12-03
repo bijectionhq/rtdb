@@ -20,7 +20,7 @@ use rtdb_directory::{Cell, Db, DueKind, DueMarker, Millis, NodeId, Pool, Put, Re
 use rtdb_journal_logkeeper::log::{Head, HeadVersion, Log, LogError, Next, Versioned, WriterKey};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
-use super::seam::{ChildWindow, RestoreMark, RestorePoints, Rooted, Storage, Writer};
+use super::seam::{ChildWindow, ForkAt, RestoreMark, RestorePoints, Rooted, Storage, Writer};
 use super::timers::{arm_owed, awake_marker, orphan_marker, segment_subject};
 use super::{Logs, db_id, pool_id, pool_of};
 use rtdb_directory::now_ms;
@@ -591,13 +591,13 @@ impl CellLifecycle {
     /// then the edge closes.
     /// The child is born keeping `window` resolved over the parent's.
     pub async fn fork(&self, parent: &str, child: &str, as_of_micros: Option<i64>, window: ChildWindow) -> Result<Outcome> {
-        self.fork_as(parent, child, as_of_micros, window, None).await
+        self.fork_as(parent, child, ForkAt::as_of(as_of_micros), window, None).await
     }
 
     /// [`CellLifecycle::fork`] to the child database `planned`, when the caller chose its id before acting, as
     /// [`CellLifecycle::create_as`]: a repeat finds the child its earlier attempt made and binds it, rather than fork
     /// again.
-    pub async fn fork_as(&self, parent: &str, child: &str, as_of_micros: Option<i64>, window: ChildWindow, planned: Option<Db>) -> Result<Outcome> {
+    pub async fn fork_as(&self, parent: &str, child: &str, from: ForkAt, window: ChildWindow, planned: Option<Db>) -> Result<Outcome> {
         rtdb_lineage::validate_deployment_name(child)?;
         // The depth limit is storage's: `fork_cold` refuses `rtdb/fork-depth` when the child would exceed it.
         let (parent_db, _) = match self.bound(parent).await? {
@@ -634,10 +634,10 @@ impl CellLifecycle {
                 Head::Hot { .. } => {
                     if !self.held.lock().contains_key(&parent_db) { self.wake_locked(parent_db, false).await?; }
                     let writer = self.writer(parent_db).ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/fork", "The parent's writer is not here"))?;
-                    writer.fork_root(db, as_of_micros, window).await?
+                    writer.fork_root(db, from, window).await?
                 }
                 Head::Cold { root, through, last_masking } => {
-                    self.storage.cold_fork_root(parent_db, Rooted { root, through, last_masking }, db, as_of_micros, window).await?
+                    self.storage.cold_fork_root(parent_db, Rooted { root, through, last_masking }, db, from, window).await?
                 }
             }
         };
@@ -688,7 +688,7 @@ impl CellLifecycle {
             // is the restored name's, capped by that tier.
             Some(keep_as) => {
                 let window = ChildWindow { asked: None, cap: self.tier(name).await?.max_history_window() };
-                match self.fork_as(name, keep_as, None, window, kept).await? {
+                match self.fork_as(name, keep_as, ForkAt::Head, window, kept).await? {
                     Outcome::Created { db } => Some(db),
                     other => return Ok((other, None, None)),
                 }
@@ -753,14 +753,14 @@ impl CellLifecycle {
     /// fork point; either way at most the child's tier's cap. The child is born keeping it ([`ChildWindow`]): a fork
     /// either exists with its window or does not exist.
     pub async fn fork_windowed(&self, parent: &str, child: &str, as_of_micros: Option<i64>, window: Option<Duration>) -> Result<Outcome> {
-        self.fork_windowed_as(parent, child, as_of_micros, window, None).await
+        self.fork_windowed_as(parent, child, ForkAt::as_of(as_of_micros), window, None).await
     }
 
     /// [`CellLifecycle::fork_windowed`] to the child database `planned` ([`CellLifecycle::fork_as`]).
-    pub async fn fork_windowed_as(&self, parent: &str, child: &str, as_of_micros: Option<i64>, window: Option<Duration>, planned: Option<Db>) -> Result<Outcome> {
+    pub async fn fork_windowed_as(&self, parent: &str, child: &str, from: ForkAt, window: Option<Duration>, planned: Option<Db>) -> Result<Outcome> {
         let tier = self.tier(child).await?;
         if let Some(window) = window { check_window(tier, window)?; }
-        self.fork_as(parent, child, as_of_micros, ChildWindow { asked: window, cap: tier.max_history_window() }, planned).await
+        self.fork_as(parent, child, from, ChildWindow { asked: window, cap: tier.max_history_window() }, planned).await
     }
 
     /// The writer tick's beacons: each database this node writes whose keeper witness has waited `beta` with no append

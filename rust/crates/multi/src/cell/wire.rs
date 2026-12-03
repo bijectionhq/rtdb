@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use super::edge::writer_digest;
 use super::lifecycle::{CellLifecycle, LossEvidence, Outcome};
-use super::seam::{RestoreMark, RestorePoints};
+use super::seam::{ForkAt, RestoreMark, RestorePoints};
 
 /// One lifecycle act a node runs on its own pool's lifecycle.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -40,6 +40,9 @@ pub enum Act {
         as_of_micros: Option<i64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         window_secs: Option<u64>,
+        /// Fork exactly at this commit position of the parent instead (the adapter's `ForkRequest.at`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        at_position: Option<u64>,
         /// The child's id, when the caller planned it ([`CellLifecycle::fork_as`]).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         db: Option<Db>,
@@ -159,8 +162,9 @@ pub async fn run(lifecycle: &CellLifecycle, act: Act) -> Result<Acted> {
     Ok(match act {
         Act::Create { name, window_secs, db } => plain(lifecycle.create_windowed_as(&name, window_secs.map(Duration::from_secs), db).await?),
         Act::Drop { name } => plain(lifecycle.drop_name(&name).await?),
-        Act::Fork { parent, child, as_of_micros, window_secs, db } => {
-            plain(lifecycle.fork_windowed_as(&parent, &child, as_of_micros, window_secs.map(Duration::from_secs), db).await?)
+        Act::Fork { parent, child, as_of_micros, window_secs, at_position, db } => {
+            let from = at_position.map_or_else(|| ForkAt::as_of(as_of_micros), ForkAt::Position);
+            plain(lifecycle.fork_windowed_as(&parent, &child, from, window_secs.map(Duration::from_secs), db).await?)
         }
         Act::Restore { name, as_of_micros, keep_as, kept } => {
             let (outcome, kept, restored) = lifecycle.restore_as(&name, as_of_micros, keep_as.as_deref(), kept).await?;
@@ -204,6 +208,6 @@ mod tests {
         assert_eq!(act, Act::Create { name: "n".into(), window_secs: None, db: None });
         assert_eq!(serde_json::to_string(&act).unwrap(), r#"{"act":"create","name":"n"}"#);
         let act: Act = serde_json::from_str(r#"{"act":"fork","parent":"p","child":"c","window_secs":3600}"#).unwrap();
-        assert_eq!(act, Act::Fork { parent: "p".into(), child: "c".into(), as_of_micros: None, window_secs: Some(3_600), db: None });
+        assert_eq!(act, Act::Fork { parent: "p".into(), child: "c".into(), as_of_micros: None, window_secs: Some(3_600), at_position: None, db: None });
     }
 }

@@ -172,7 +172,7 @@ impl ControlPlane {
                 let pool = route.pool;
                 let db = self.bound(&pool, &parent).await?;
                 self.control.route_new(&child, &pool, tier).await?;
-                let act = Act::Fork { parent, child: child.clone(), as_of_micros, window_secs, db: None };
+                let act = Act::Fork { parent, child: child.clone(), as_of_micros, window_secs, at_position: None, db: None };
                 self.created(&child, self.act(&pool, db, &act).await?)
             }
             Request::Restore { name, as_of_micros, keep_undone } => {

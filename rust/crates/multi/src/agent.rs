@@ -34,7 +34,7 @@ use tokio_util::sync::CancellationToken;
 use crate::residence::{MemberWorkers, worker_client_tls};
 use crate::cell::edge::writer_digest;
 use crate::cell::lifecycle::{CellLifecycle, Options as CellOptions, Outcome, Timing, loss_undeclared};
-use crate::cell::seam::{ChildWindow, ForkPoint, Fut, Owed, ReadableFloor, RestorableRange, RestoreMark, RestorePoints, Rooted, Storage, Writer};
+use crate::cell::seam::{ChildWindow, ForkAt, ForkPoint, Fut, Owed, ReadableFloor, RestorableRange, RestoreMark, RestorePoints, Rooted, Storage, Writer};
 use crate::cell::wire::parse_writer;
 use crate::cell::timers::{LocalRequests, Runner, TimerSink};
 use crate::cell::{Logs, rank};
@@ -571,6 +571,17 @@ fn owed(due: Vec<rtdb_db::Due>) -> Vec<Owed> {
     due.into_iter().map(|due| Owed { kind: due.kind, at: micros_to_millis(due.at) }).collect()
 }
 
+/// A fork asked at a commit position lands exactly there, or is refused before its child exists.
+fn exact_fork(at: ForkAt, landed: u64) -> Result<()> {
+    match at {
+        ForkAt::Position(position) if position != landed => Err(Anomaly::unsupported(
+            "rtdb.multi/fork-position",
+            format!("No root is exact at position {position} (the nearest is at {landed}); fork at a flushed position"),
+        ).with_context("feature", "fork.position".into())),
+        _ => Ok(()),
+    }
+}
+
 /// The fold's newest restore as its marker, when the fold holds more restores than `before` or the newest goes back to
 /// `as_of_micros` (a retry of a restore that landed). `None` when the restore changed nothing.
 fn restore_mark(database: &MultiDatabase, before: usize, as_of_micros: i64) -> Option<RestoreMark> {
@@ -641,11 +652,13 @@ impl Storage for NodeStorage {
         })
     }
 
-    fn cold_fork_root(&self, parent: Db, from: Rooted, child: Db, as_of_micros: Option<i64>, window: ChildWindow) -> Fut<'_, ForkPoint> {
+    fn cold_fork_root(&self, parent: Db, from: Rooted, child: Db, at: ForkAt, window: ChildWindow) -> Fut<'_, ForkPoint> {
         Box::pin(async move {
             let mut database = self.agent()?.residences.scratch(Inc(parent.0)).await?;
             let image = ColdImage { root: from.root, through: from.through, last_masking: from.last_masking };
-            let point = database.cold_fork_point(&image, &child.to_string(), as_of_micros.map(Timestamp)).await?;
+            let as_of = match at { ForkAt::AsOf(micros) => Some(Timestamp(micros)), ForkAt::Head | ForkAt::Position(_) => None };
+            let point = database.cold_fork_point(&image, &child.to_string(), as_of).await?;
+            exact_fork(at, point.at)?;
             let cold = point.cold(parent.0, window.of(point.window))?;
             // Before the child's `Log::create`: its failover finds the fork root by digest.
             let buffers = self.agent()?.residences.storage().buffers();
@@ -755,12 +768,19 @@ impl Writer for NodeWriter {
         })
     }
 
-    fn fork_root(&self, child: Db, as_of_micros: Option<i64>, window: ChildWindow) -> Fut<'_, ForkPoint> {
+    fn fork_root(&self, child: Db, at: ForkAt, window: ChildWindow) -> Fut<'_, ForkPoint> {
         Box::pin(async move {
-            let from = match as_of_micros { Some(at) => ForkFrom::AsOf(Timestamp(at)), None => ForkFrom::Root(None) };
             let mut database = self.serving.database().lock().await;
+            let from = match at {
+                ForkAt::Head => ForkFrom::Root(None),
+                ForkAt::AsOf(micros) => ForkFrom::AsOf(Timestamp(micros)),
+                // At the head, the root after a flush is exact there; below it, the newest retained root at or below.
+                ForkAt::Position(position) if position >= database.head().cut().basis.position() => ForkFrom::Root(None),
+                ForkAt::Position(position) => ForkFrom::Root(Some(position)),
+            };
             let point = database.fork_root(&child.to_string(), from).await?;
             drop(database);
+            exact_fork(at, point.at)?;
             let cold = point.cold(self.inc.0, window.of(point.window))?;
             // Before the child's `Log::create`: its failover finds the fork root by digest. A restore's kept fork comes
             // through here too.
