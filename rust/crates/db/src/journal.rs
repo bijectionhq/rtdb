@@ -127,17 +127,14 @@ pub(crate) struct Stream {
     journal: Arc<dyn Journal>,
     genesis: Option<Genesis>,
     pub(crate) history: Option<Arc<StreamJournal>>,
+    /// Verified history replayed by retirement inspection.
+    pub(crate) verified_archive: Option<Arc<HistoryArchive>>,
     pub(crate) ordered_writer_grants: bool,
     protected_journal: Arc<tokio::sync::OnceCell<()>>,
     pub(crate) stream_quota_bytes: Option<u64>,
-    /// Verified history supplied by offline salvage for replay.
-    pub(crate) verified_archive: Option<Arc<HistoryArchive>>,
     pub(crate) serving_authority: Option<Arc<dyn crate::ServingAuthority>>,
     pub(crate) activation_scope: Option<ActivationScope>,
     pub(crate) kms: Arc<dyn Kms>,
-    pub(crate) manifests: Arc<crate::replay::ManifestCache>,
-    pub(crate) prepared_checkpoints: Option<Arc<crate::PreparedCheckpointCache>>,
-    pub(crate) staging_prepared_restore: bool,
     tail: Arc<TailPoll>,
 }
 
@@ -146,12 +143,11 @@ pub(crate) struct JournalAck<T> {
     pub(crate) permit: Option<ServingPermit>,
 }
 
-/// A trim position that an exact committed checkpoint announcement covers.
-pub(crate) struct CertifiedCheckpoint {
+/// A trim through one committed `Announce` that keeps a newer committed `Announce` as the replay root.
+pub(crate) struct CertifiedAnnounce {
     stream_id: StreamId,
     through: Lsn,
-    announced: Lsn,
-    pub(crate) trace_payload: Option<[u8; 32]>,
+    root: Lsn,
 }
 
 /// One journal long poll shared by every waiter of a stream: the first waiter
@@ -193,16 +189,13 @@ impl Stream {
             journal,
             genesis: None,
             history: None,
+            verified_archive: None,
             ordered_writer_grants: false,
             protected_journal: Arc::default(),
             stream_quota_bytes: None,
-            verified_archive: None,
             serving_authority: None,
             activation_scope: None,
             kms,
-            manifests: Arc::default(),
-            prepared_checkpoints: None,
-            staging_prepared_restore: false,
             tail: Arc::default(),
         }
     }
@@ -390,7 +383,7 @@ impl Stream {
 
     pub(crate) async fn read(&self, from: Lsn) -> JournalResult<Page> {
         let page = self.page(from, PAGE_SIZE, Duration::ZERO).await?;
-        // Materialized salvage pages have already been checked against the archive.
+        // Materialized archive pages have already been checked against the archive.
         if let (Some(_), Some(archive)) = (&self.history, &self.verified_archive) {
             if page.head != archive.end() {
                 return Err(JournalError::Corrupted);
@@ -423,7 +416,7 @@ impl Stream {
         Ok(None)
     }
 
-    pub(crate) async fn read_checkpoint_record(&self, announced: Lsn) -> JournalResult<Page> {
+    pub(crate) async fn read_record(&self, announced: Lsn) -> JournalResult<Page> {
         self.page(announced, 1, Duration::ZERO).await
     }
 
@@ -472,66 +465,38 @@ impl Stream {
         }
     }
 
-    pub(crate) async fn certify_checkpoint(
-        &self,
-        base: &crate::replay::ReplayBase,
-        minimum_head: Lsn,
-    ) -> Result<CertifiedCheckpoint> {
-        let through = Lsn(base.checkpoint.through);
-        let invalid = || Anomaly::fault(
-            "rtdb/checkpoint-trim-proof",
-            "The trim does not name an exact committed checkpoint",
-        );
-        if through >= base.announced
-            || base.announced > minimum_head
-            || base.checkpoint.manifest.database != self.database
-        {
+    /// Certifies a trim through the `Announce` at `through` that keeps the newer `Announce` at `root` retained.
+    pub(crate) async fn certify_announce(&self, through: Lsn, root: Lsn, minimum_head: Lsn) -> Result<CertifiedAnnounce> {
+        let invalid = || Anomaly::fault("rtdb/announce-trim-proof", "The trim does not name two committed announcements");
+        if through >= root || root > minimum_head {
             return Err(invalid());
         }
-        let page = self.page(base.announced, 1, Duration::ZERO).await.map_err(journal_error)?;
-        if page.head < minimum_head {
-            return Err(journal_error(JournalError::Unavailable));
+        for at in [through, root] {
+            let page = self.page(at, 1, Duration::ZERO).await.map_err(journal_error)?;
+            if page.head < minimum_head {
+                return Err(journal_error(JournalError::Unavailable));
+            }
+            let [(read, bytes)] = page.records.as_slice() else { return Err(invalid()); };
+            if *read != at || page.floor > at
+                || !matches!(self.decode_unproven(at, bytes).await?.record, Record::Announce(_))
+            {
+                return Err(invalid());
+            }
         }
-        let [(announced, bytes)] = page.records.as_slice() else { return Err(invalid()); };
-        if *announced != base.announced || page.floor > *announced {
-            return Err(invalid());
-        }
-        let entry = self.decode_unproven(*announced, bytes).await?;
-        if entry.generation != base.checkpoint.key_generation
-            || !matches!(entry.record, Record::Checkpoint(checkpoint) if checkpoint == base.checkpoint)
-        {
-            return Err(invalid());
-        }
-        let trace_payload = rtdb_types::dst_trace::enabled().then(|| Sha256::digest(bytes).into());
-        Ok(CertifiedCheckpoint { stream_id: self.id, through, announced: base.announced, trace_payload })
-    }
-
-    pub(crate) async fn mark_replay(&self, epoch: Epoch, checkpoint: CertifiedCheckpoint) -> JournalResult<()> {
-        if checkpoint.stream_id != self.id {
-            return Err(JournalError::Corrupted);
-        }
-        if let Some(journal) = &self.history {
-            self.authorize_mutation().await?;
-            journal.mark_replay(self.id, epoch, checkpoint.through, checkpoint.announced).await?;
-        }
-        Ok(())
+        Ok(CertifiedAnnounce { stream_id: self.id, through, root })
     }
 
     /// Discards records through the certified position. Only the sealed
     /// epoch may trim.
-    pub(crate) async fn trim(
-        &self,
-        epoch: Epoch,
-        checkpoint: CertifiedCheckpoint,
-    ) -> JournalResult<()> {
-        if checkpoint.stream_id != self.id {
+    pub(crate) async fn trim(&self, epoch: Epoch, certified: CertifiedAnnounce) -> JournalResult<()> {
+        if certified.stream_id != self.id {
             return Err(JournalError::Corrupted);
         }
         self.authorize_mutation().await?;
         if let Some(journal) = &self.history {
-            return journal.trim_with_checkpoint(self.id, epoch, checkpoint.through, checkpoint.announced).await;
+            return journal.trim_with_checkpoint(self.id, epoch, certified.through, certified.root).await;
         }
-        self.journal.trim(self.id, epoch, checkpoint.through).await
+        self.journal.trim(self.id, epoch, certified.through).await
     }
 
     pub(crate) async fn encode(&self, lsn: Lsn, entry: &Entry) -> Result<Bytes> {
