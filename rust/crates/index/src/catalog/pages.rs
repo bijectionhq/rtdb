@@ -1190,6 +1190,66 @@ mod tests {
         CatalogEvent::Publish(rtdb_format::PublishRecord::new(&publication, vec![l0(out)]).unwrap())
     }
 
+    fn catalog_fixture_event(seed: u64, at: u64) -> CatalogEvent {
+        let first = 1 + seed * 8;
+        let second = first + 1;
+        let compacted = first + 2;
+        let merged = first + 3;
+        let (base, inputs, outputs, tail, witness, prune) = match at {
+            4 => (0, vec![], vec![first, second], Some((0, 3)), None, None),
+            5..=7 => (4, vec![first], vec![compacted], None, None, None),
+            8 => return CatalogEvent::Erase {
+                scope: rtdb_types::kernel::EraseScope { table: table(), iids: vec![Iid::MIN] }, at: Pos(at),
+            },
+            9 => (4, vec![second], vec![merged], None, None, None),
+            10 => (5, vec![second, compacted], vec![merged], None, Some(7), None),
+            11 | 17 => (5, vec![second, compacted], vec![merged], None, Some(8), None),
+            12 => return CatalogEvent::TableFloor { table: table(), through: Pos(3) },
+            13 => (11, vec![], vec![first + 4], Some((1, 3)), None, None),
+            14 | 15 => (13, vec![merged], vec![], None, None, Some(3 + seed % 2)),
+            16 | 18 => return CatalogEvent::RetireTables(DropTableBatch::new(vec![table()], Timestamp(at as i64)).unwrap()),
+            _ => panic!("Invalid catalog fixture position {at}"),
+        };
+        let publication = Publication {
+            table: table(), base: Pos(base), inputs: inputs.into_iter().map(|seq| output(seq).name).collect(),
+            outputs: outputs.iter().copied().map(output).collect(), tail: tail.map(|(lo, hi)| (Pos(lo), Pos(hi))),
+            drop_markers_below: prune.map(Pos), absorbs_erase: witness.map(Pos),
+        };
+        let mut descriptors: Vec<_> = outputs.into_iter().map(l0).collect();
+        if at == 7 { descriptors[0].data.as_mut().unwrap().length = Some(2); }
+        CatalogEvent::Publish(PublishRecord::new(&publication, descriptors).unwrap())
+    }
+
+    #[test]
+    fn publish_effects_match_the_lean_catalog_fixture() {
+        let fixture = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../verification/rtdb/RTDB/Repr/fixtures/catalog.tsv"));
+        assert!(!fixture.is_empty());
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let empty = BoundedCatalog::empty(incarnation(), TableCatalog::default(), &store, PageCache::new(MemoryBudget::new(0)));
+        let mut catalog = empty.clone();
+        let mut current_seed = None;
+        for line in fixture.lines() {
+            let fields: Vec<_> = line.split('\t').collect();
+            let [seed, position, outcome, expected_live, expected_removed, flushed, floor, retired]: [&str; 8] = fields.try_into().unwrap();
+            let seed = seed.parse().unwrap();
+            let position = position.parse().unwrap();
+            if current_seed != Some(seed) {
+                catalog = empty.clone();
+                current_seed = Some(seed);
+            }
+            let decision = catalog.step(Pos(position), &catalog_fixture_event(seed, position));
+            assert_eq!(decision.is_ok(), outcome == "applied", "seed {seed}, position {position}");
+            if let Ok(next) = decision { catalog = next; }
+            let view = catalog.table_cat(&table()).unwrap();
+            let live = view.live().map(|file| file.object.name.seq.to_string()).collect::<Vec<_>>().join(",");
+            let removed = view.life().filter_map(|(name, life)| life.removed.map(|cut| format!("{}@{}", name.seq, cut.0)))
+                .collect::<Vec<_>>().join(",");
+            let retired_at = view.retired.map_or_else(|| "-".to_owned(), |retirement| retirement.at.0.to_string());
+            assert_eq!([live.as_str(), removed.as_str(), &view.flushed.0.to_string(), &view.floor.0.to_string(), retired_at.as_str()],
+                [expected_live, expected_removed, flushed, floor, retired], "seed {seed}, position {position}");
+        }
+    }
+
     async fn written(catalog: &BoundedCatalog, since: &BoundedCatalog, store: &Arc<dyn ObjectStore>) -> ObjectRef {
         let delta = catalog.write_delta(since, catalog.at()).unwrap();
         for (key, bytes) in delta.objects().unwrap() { store.put(&key, bytes).await.unwrap(); }
