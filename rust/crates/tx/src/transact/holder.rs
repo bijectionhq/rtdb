@@ -24,10 +24,7 @@ use rtdb_types::{
     rtdb_v1::{Basis, WRITTEN_BASIS_COLUMN},
 };
 
-/// A protected row's custody group, as a 16-byte binary cell.
-pub const CUSTODY_GROUP_COLUMN: &str = "_rtdb_custody_group";
-/// A protected row's sealed payload: the envelope is already ciphertext.
-pub const CUSTODY_PAYLOAD_COLUMN: &str = "_rtdb_custody_payload";
+pub use rtdb_index::visibility::{CUSTODY_BINDING_COLUMN, CUSTODY_GROUP_COLUMN, CUSTODY_PAYLOAD_COLUMN};
 
 pub(crate) const NEED_READS: &str = "rtdb.tx/need-reads";
 
@@ -103,7 +100,7 @@ impl Version {
     /// The application cells, without the columns the resolver writes for itself.
     pub(crate) fn clear_cells(&self) -> Option<StructFields<Value>> {
         let mut cells = self.cells.clone()?;
-        for column in [WRITTEN_BASIS_COLUMN, CUSTODY_GROUP_COLUMN, CUSTODY_PAYLOAD_COLUMN] {
+        for column in [WRITTEN_BASIS_COLUMN, CUSTODY_GROUP_COLUMN, CUSTODY_BINDING_COLUMN, CUSTODY_PAYLOAD_COLUMN] {
             cells.remove(column);
         }
         Some(cells)
@@ -253,6 +250,8 @@ pub(crate) fn stage(
     let mut labels = Vec::new();
     for effect in effects {
         match effect {
+            // A marker row is addressed by its receipt IID, which `_id` alone would not derive.
+            Effect::Put { table, cells, .. } if *table == receipts_table() => ReceiptRow::from_cells(cells)?.append(cut, &mut buffer)?,
             Effect::Put { table, valid, cells } => {
                 if let Some(label) = meta.table(table).and_then(|definition| definition.visibility.as_ref()?.label(cells)) {
                     labels.push(label.to_vec());
@@ -289,6 +288,20 @@ impl ReceiptRow {
     }
 
     pub(crate) fn iid(&self) -> Iid { receipt_iid(self.namespace, &self.key) }
+
+    fn from_cells(cells: &StructFields<Value>) -> Result<Self> {
+        let invalid = || Anomaly::fault("rtdb.tx/receipt-row", "A receipt-row effect lacks its namespace, key or body");
+        let namespace = match cells.get(RECEIPT_NAMESPACE) {
+            Some(Value::FixedSizeBinary(bytes)) => Some(<[u8; 32]>::try_from(bytes.as_slice()).map_err(|_| invalid())?),
+            Some(Value::Null) | None => None,
+            Some(_) => return Err(invalid()),
+        };
+        let binary = |column| match cells.get(column) {
+            Some(Value::Binary(bytes)) => Ok(bytes.clone()),
+            _ => Err(invalid()),
+        };
+        Ok(Self { namespace, key: binary(RECEIPT_KEY)?, encoded: binary(RECEIPT_BODY)? })
+    }
 
     pub(crate) fn cells(self) -> StructFields<Value> {
         let iid = self.iid();

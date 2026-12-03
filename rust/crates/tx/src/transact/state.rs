@@ -2,7 +2,7 @@
 //! (`dev/doc/bounded-holder-cutover.md` §2.7).
 
 use rtdb_types::MemoryBudget;
-use rtdb_index::live::StagedWrite;
+use rtdb_index::{live::StagedWrite, store::StoreView};
 
 use super::holder::{
     Cut, Effect, FoldMeta, FoldMetaEffect, HeadState, NEED_READS, ReadKey, ReadSet, ReceiptRow, Reads, Staged,
@@ -97,6 +97,15 @@ impl View<'_> {
     /// The cut of an applied basis of this incarnation, from `rtdb$batches`.
     pub(crate) fn exact(&self, basis: Basis) -> Result<Cut> {
         exact(self.reads, self.cut, basis)
+    }
+
+    /// The ordered store at the decision's cut.
+    pub(crate) fn store(&self) -> StoreView<'_> { self.reads.store(self.meta(), self.cut) }
+
+    /// The ordered store at an older applied basis. The head's read set serves it: a store row
+    /// records its written basis, so the view drops what was written after `basis`.
+    pub(crate) fn store_at(&self, basis: Basis) -> Result<StoreView<'_>> {
+        Ok(self.reads.store(self.meta(), self.exact(basis)?))
     }
 }
 
@@ -499,6 +508,7 @@ pub(super) fn read_keys(meta: &FoldMeta, request: &Transact, authority: Option<S
     let mut keys = BTreeSet::new();
     let namespace = request.receipt_namespace(authority.map(|authority| authority.receipt_namespace));
     keys.insert(ReceiptRow::read_key(namespace, &request.key));
+    keys.extend(funding::appointment::address_read_key(request));
     for guard in request.requires.iter().chain(&request.guards) {
         match guard {
             Guard::Version { table, id, .. } => { keys.insert(point(table, id)); }

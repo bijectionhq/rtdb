@@ -423,7 +423,7 @@ impl TxResolver {
 
     pub async fn resolve_source_with_authority(&mut self, durable: Snapshot, position: SourcePosition, log_time: Timestamp,
         request: SourceTransaction, context: &ResolveContext, writer: Option<WriterPublication<'_>>,
-        classic_authority: Option<&rtdb_index::branches::BranchIndex>,
+        classic_authority: Option<&rtdb_index::fold_meta::FoldMeta>,
     ) -> std::result::Result<Arc<ResolvedTx>, SourceFailure> {
         let (resolved, receipt_time) = self.build_source(durable, position, log_time, request, context, writer, classic_authority).await?;
         self.stage_resolved(resolved, receipt_time).map_err(SourceFailure::from)
@@ -437,7 +437,7 @@ impl TxResolver {
         mut request: SourceTransaction,
         context: &ResolveContext,
         writer: Option<WriterPublication<'_>>,
-        classic_authority: Option<&rtdb_index::branches::BranchIndex>,
+        classic_authority: Option<&rtdb_index::fold_meta::FoldMeta>,
     ) -> std::result::Result<(ResolvedTx, Timestamp), SourceFailure> {
         let _sample = rtdb_plan::ExecutionSample::new(context.execution_observer.clone(), rtdb_plan::ExecutionTimer::TxOp);
         let span = context.transaction_span(None, "xtdb.transaction", &[("operations.count", rtdb_plan::TraceValue::Unsigned(request.operations.len() as u64))]);
@@ -788,7 +788,7 @@ impl TxResolver {
 
     pub async fn resolve_local_interactive<T>(
         &mut self, durable: Snapshot, position: SourcePosition, log_time: Timestamp, request: SourceTransaction,
-        context: &ResolveContext, authority: Option<&rtdb_index::branches::BranchIndex>, skipped: bool,
+        context: &ResolveContext, authority: Option<&rtdb_index::fold_meta::FoldMeta>, skipped: bool,
         preflight: impl Fn(&ResolvedTx, &Arc<MemoryBudget>) -> Result<T>,
     ) -> Result<(Arc<ResolvedTx>, T, Option<Arc<MemoryBudget>>)> {
         let funding = request.local_interactive_rejection_budget()

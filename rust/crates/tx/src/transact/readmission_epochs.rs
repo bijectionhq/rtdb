@@ -3,12 +3,9 @@ use std::{
     ops::Bound::{Included, Unbounded},
 };
 
-use rtdb_index::branches::{
-    BranchView,
-    store::{
-        Projection, StoreRead,
-        closure_fence::{EPOCH, EPOCH_SEED},
-    },
+use rtdb_index::store::{
+    Projection, StoreRead, StoreView,
+    closure_fence::{EPOCH, EPOCH_SEED},
 };
 use rtdb_types::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
@@ -187,7 +184,7 @@ impl ReadmissionEpochSeeds {
 
     pub(super) fn stage(
         &self,
-        prior: &BranchView<'_>,
+        prior: &StoreView<'_>,
         ordinary: &[(Vec<u8>, Option<Vec<u8>>)],
     ) -> Result<Vec<(Vec<u8>, Option<Vec<u8>>)>> {
         let attempt = [
@@ -245,7 +242,7 @@ impl ReadmissionEpochSeeds {
     }
 }
 
-fn first_key(prior: &BranchView<'_>, range: KeyRange, reverse: bool) -> Result<Option<Vec<u8>>> {
+fn first_key(prior: &StoreView<'_>, range: KeyRange, reverse: bool) -> Result<Option<Vec<u8>>> {
     let page = prior.store_page(&StoreRead {
         range,
         after: None,

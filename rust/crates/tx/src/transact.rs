@@ -40,7 +40,7 @@ mod erase_apply;
 use erase_apply::erasure_pending;
 mod funding;
 pub mod holder;
-pub use holder::{CUSTODY_GROUP_COLUMN, CUSTODY_PAYLOAD_COLUMN, Cut, Effect, FoldMeta, FoldMetaEffect, HeadState, ReadKey, ReadSet, receipts_table};
+pub use holder::{CUSTODY_BINDING_COLUMN, CUSTODY_GROUP_COLUMN, CUSTODY_PAYLOAD_COLUMN, Cut, Effect, FoldMeta, FoldMetaEffect, HeadState, ReadKey, ReadSet, receipts_table};
 mod pipeline;
 mod publication;
 mod readmission_epochs;

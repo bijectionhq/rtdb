@@ -208,7 +208,7 @@ pub(super) fn resolve_store(
         matches!(&denial.check, StoreDenialCheck::Bound(ordinal) if failed_bound == Some(*ordinal))
     });
     let admitted_backfill_path = if failed.is_empty() && let Some(backfill) = &epoch_backfill {
-        Some(backfill.admit(view, &append.writes[1])?)
+        Some(backfill.admit(store, &append.writes[1])?)
     } else { None };
     let has_derives = !decoded_derives.is_empty()
         || denial_derives.as_deref().is_some_and(|derives| !derives.is_empty());
@@ -367,7 +367,7 @@ pub(super) fn resolve_store(
                 return Err(Anomaly::incorrect("rtdb.store/address-close-overlap", "An ordinary write overlaps receiver-owned address state"));
             }
             let address_writes = if store_apply::should_stage_primary_closes(&apply_decision) && let Some(closes) = close_batch {
-                match address_close::stage(view, closes, stamp, ordinary_writes())? {
+                match address_close::stage(store, closes, stamp, ordinary_writes())? {
                     address_close::ClosePlan::Writes(writes) => writes,
                     address_close::ClosePlan::ClosedByOwnErasure => {
                         let error = Anomaly::new(AnomalyCategory::Conflict, STORE_CLOSED_BY_OWN_ERASURE,
@@ -379,7 +379,7 @@ pub(super) fn resolve_store(
                 Vec::new()
             };
             let seed_writes = match epoch_seeds {
-                Some(seeds) => seeds.stage(view, &stamped)?,
+                Some(seeds) => seeds.stage(store, &stamped)?,
                 None => Vec::new(),
             };
             let marker_writes = if is_denial { Vec::new() }
@@ -387,7 +387,7 @@ pub(super) fn resolve_store(
             let settlement_writes = settlement.as_ref().map(|settlement| settlement.stage(view))
                 .transpose()?.unwrap_or_default();
             let presence_writes = match presence_fold {
-                Some(fold) => fold.stage(view, stamp, &stamped)?,
+                Some(fold) => fold.stage(store, stamp, &stamped)?,
                 None => Vec::new(),
             };
             if epoch_backfill.is_some() {
@@ -396,7 +396,7 @@ pub(super) fn resolve_store(
             if !epoch_presence_writes.is_empty() {
                 if !generation_writer { return Err(store_append_shape()); }
                 meta.require_local_custody()?;
-                let event_owners = address_close::marker::retire_event_owners(view, &stamped, &epoch_presence_writes)?;
+                let event_owners = address_close::marker::retire_event_owners(store, &stamped, &epoch_presence_writes)?;
                 epoch_presence_writes.extend(event_owners);
             }
             let bound_writes = bound_updates.into_iter().map(|(key, next)| (key, Some(next.to_be_bytes().to_vec())));

@@ -25,7 +25,7 @@ impl CustodyWriterFence {
 
     pub fn read_key(&self) -> holder::ReadKey { holder::point(&self.table, &self.id) }
 
-    fn check(&self, rows: &dyn Rows, now: Timestamp) -> Result<bool> {
+    pub(super) fn check(&self, rows: &dyn Rows, now: Timestamp) -> Result<bool> {
         let current = now.max(rows.head().system_time);
         for valid_at in [self.valid_at, current] {
             if rows.row(&self.table, &self.id, valid_at)?.and_then(|row| row.written()) != Some(self.written) {

@@ -1,6 +1,6 @@
 //! One arm of a decision: its operations as effects, read back through its own writes.
 
-use super::holder::{CUSTODY_GROUP_COLUMN, CUSTODY_PAYLOAD_COLUMN, Cut, Effect, FoldMeta, FoldMetaEffect, Reads, Version, visible};
+use super::holder::{CUSTODY_BINDING_COLUMN, CUSTODY_GROUP_COLUMN, CUSTODY_PAYLOAD_COLUMN, Cut, Effect, FoldMeta, FoldMetaEffect, Reads, Version, visible};
 use super::state::{Rows, View, current_generation};
 use super::*;
 
@@ -277,10 +277,9 @@ impl<'a> Candidate<'a> {
         let expires_at = definition.ttl_micros.map(|ttl| expiry(cut.system_time, ttl)).transpose()?;
         self.authorize_write(table, &row.id, valid, definition, Some(&cells))?;
         if let (Some(group), Some(payload)) = (row.custody_group, &row.custody_payload) {
-            let sealed = encoding::encode(payload)
-                .map_err(|error| Anomaly::fault("rtdb/custody-payload", error.to_string()))?;
             cells.insert(CUSTODY_GROUP_COLUMN.into(), Value::Binary(group.to_vec()));
-            cells.insert(CUSTODY_PAYLOAD_COLUMN.into(), Value::Binary(sealed));
+            cells.insert(CUSTODY_BINDING_COLUMN.into(), Value::Binary(payload.binding.to_vec()));
+            cells.insert(CUSTODY_PAYLOAD_COLUMN.into(), Value::Binary(payload.envelope.clone()));
         }
         Ok((valid, cells, expires_at))
     }
@@ -604,7 +603,7 @@ fn validate_table(table: &TableRef) -> Result<()> {
 
 fn validate_column(name: &str) -> Result<()> {
     if name.is_empty() || matches!(name, "_id" | "_iid" | "_valid_from" | "_valid_to" | "_system_from" | "_system_to"
-        | WRITTEN_BASIS_COLUMN | CUSTODY_GROUP_COLUMN | CUSTODY_PAYLOAD_COLUMN)
+        | WRITTEN_BASIS_COLUMN | CUSTODY_GROUP_COLUMN | CUSTODY_BINDING_COLUMN | CUSTODY_PAYLOAD_COLUMN)
     {
         return Err(Anomaly::incorrect("rtdb/reserved-field", format!("Invalid document column {name}")));
     }

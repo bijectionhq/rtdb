@@ -173,7 +173,10 @@ pub(super) fn decide_request(view: &View<'_>, input: Input<'_>) -> Result<Decisi
     };
     let result = if let Some(appointment) = appointment {
         let (offer, decision) = match appointment {
-            AppointmentDecision::Prepare(offer) => (offer, (Outcome::Then, Vec::new())),
+            AppointmentDecision::Prepare(offer) => {
+                let address = offer.appointment_address().ok_or_else(invalid_record)?;
+                (offer, (Outcome::Then, vec![funding::appointment::address_marker(address, &request.key)]))
+            }
             AppointmentDecision::Activate { appointment, sample } => (appointment, decide(sample, sample, None, Some(sample))?),
             AppointmentDecision::Consume { appointment, sample } =>
                 (appointment, decide(sample, sample, None, Some(appointment.reading()))?),
@@ -219,6 +222,10 @@ pub(super) fn decide_request(view: &View<'_>, input: Input<'_>) -> Result<Decisi
         Err(error) if error.is_caller_error() => (Outcome::Refused { error }, Vec::new()),
         Err(error) => return Err(error),
     };
+    let mut effects = effects;
+    if family == Some(workload::Family::AdvancePlacement) && matches!(outcome, Outcome::Then) {
+        effects.push(workload::placement_marker());
+    }
     if address_close::has_owned_effects(&effects) || address_close::has_protected_append_effects(&effects)
         || address_close::changes_owned_store_table(view.meta(), &effects)
     {
