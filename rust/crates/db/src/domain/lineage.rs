@@ -15,6 +15,8 @@ use rtdb_types::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use rtdb_index::fold_meta::MAX_FORK_DEPTH;
+
 use super::{MAX_FORK_FANOUT, versioned::{Versioned, framed, unframed}};
 
 const LINEAGE: &str = "lineage";
@@ -176,6 +178,33 @@ pub(crate) async fn lineage(store: &dyn ObjectStore, database: Uuid) -> Result<L
     decode(manifest(database).read(store).await?.bytes.as_ref())
 }
 
+/// The lineage tree `database` belongs to, each member with its manifest: its ancestors to the top, then every
+/// descendant of the top, ended ones included, read through the manifests' links and never by listing the domain.
+/// Refuses a tree deeper than [`MAX_FORK_DEPTH`] or a member with more than [`MAX_FORK_FANOUT`] children, so one walk
+/// reads a bounded number of manifests (L9).
+pub(crate) async fn tree(store: &dyn ObjectStore, database: Uuid) -> Result<Vec<(Uuid, Lineage)>> {
+    let mut top = database;
+    for depth in 0.. {
+        let Some(parent) = lineage(store, top).await?.parent() else { break };
+        if depth >= MAX_FORK_DEPTH {
+            return Err(Anomaly::fault("rtdb/lineage-too-deep", "A database's lineage is deeper than a fork may go"));
+        }
+        top = parent;
+    }
+    let (mut seen, mut members) = (BTreeSet::new(), Vec::new());
+    let mut next = vec![(top, 0)];
+    while let Some((member, depth)) = next.pop() {
+        if !seen.insert(member) { continue; }
+        let manifest = lineage(store, member).await?;
+        if manifest.children.len() > MAX_FORK_FANOUT || (depth >= MAX_FORK_DEPTH && !manifest.children.is_empty()) {
+            return Err(Anomaly::fault("rtdb/lineage-too-wide", "A database's lineage is wider or deeper than a walk reads"));
+        }
+        next.extend(manifest.children.iter().map(|child| (*child, depth + 1)));
+        members.push((member, manifest));
+    }
+    Ok(members)
+}
+
 /// The open edges of `parent`.
 pub(crate) async fn edges(store: &dyn ObjectStore, parent: Uuid) -> Result<ForkEdges> {
     Ok(lineage(store, parent).await?.edges)
@@ -207,5 +236,32 @@ mod tests {
         assert!(other.swap(store.as_ref(), &observed, framed(FORMAT + 1, b"{}")).await.unwrap());
         let refused = lineage(store.as_ref(), Uuid::from_u128(3)).await.unwrap_err();
         assert_eq!((refused.category, refused.code.as_str()), (AnomalyCategory::Unsupported, "rtdb/lineage-manifest-format"));
+    }
+
+    #[tokio::test]
+    async fn a_tree_walk_from_any_member_finds_the_whole_family_and_nothing_else() {
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let [top, child, grandchild, sibling, stranger] = [1, 2, 3, 4, 5].map(Uuid::from_u128);
+        record_child(store.as_ref(), top, child, Birth::Fork).await.unwrap();
+        record_child(store.as_ref(), child, grandchild, Birth::Fork).await.unwrap();
+        record_child(store.as_ref(), top, sibling, Birth::DeclaredLoss).await.unwrap();
+        record_child(store.as_ref(), stranger, Uuid::from_u128(6), Birth::Fork).await.unwrap();
+
+        let family = BTreeSet::from([top, child, grandchild, sibling]);
+        for member in family.clone() {
+            let walked: BTreeSet<Uuid> = tree(store.as_ref(), member).await.unwrap().into_iter().map(|(db, _)| db).collect();
+            assert_eq!(walked, family, "the walk from {member} reads only its own family");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_tree_walk_refuses_a_chain_deeper_than_a_fork_may_go() {
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let chain: Vec<Uuid> = (1..=MAX_FORK_DEPTH as u128 + 2).map(Uuid::from_u128).collect();
+        for pair in chain.windows(2) {
+            record_child(store.as_ref(), pair[0], pair[1], Birth::Fork).await.unwrap();
+        }
+        let refused = tree(store.as_ref(), *chain.last().unwrap()).await.unwrap_err();
+        assert_eq!(refused.code, "rtdb/lineage-too-deep");
     }
 }

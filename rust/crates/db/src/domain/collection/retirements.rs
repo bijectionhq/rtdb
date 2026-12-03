@@ -104,18 +104,6 @@ pub(crate) async fn pending(store: &dyn ObjectStore, db: Uuid) -> Result<Vec<(Ob
     Ok(records)
 }
 
-/// Every database with a record, for the audit.
-pub(crate) async fn databases(store: &dyn ObjectStore) -> Result<std::collections::BTreeMap<Uuid, usize>> {
-    let mut databases = std::collections::BTreeMap::new();
-    for object in store.list(Some(&ObjectKey::new(RETIRED)?)).await? {
-        let db = object.key.as_str().strip_prefix(RETIRED).and_then(|rest| rest.split('/').nth(1));
-        if let Some(db) = db.and_then(|db| Uuid::try_parse(db).ok()) {
-            *databases.entry(db).or_insert(0) += 1;
-        }
-    }
-    Ok(databases)
-}
-
 const PUNCTURES: &str = "collection/punctures";
 
 /// The prefix of `db`'s records' seals, which its disposal sweeps with its records.

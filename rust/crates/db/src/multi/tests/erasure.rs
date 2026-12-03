@@ -113,6 +113,22 @@ async fn a_parked_descendant_is_covered_without_being_woken() {
     assert_eq!(visible_docs(&child).await, 1, "neither the inherited nor the child's own erased version is read");
 }
 
+#[tokio::test]
+async fn an_erase_pass_reads_only_its_issuers_lineage_tree() {
+    let (cell, parent, child) = erased_in_a_family().await;
+    drop(child);
+    drop(parent);
+    // A root object no node could read, for each database outside the family: a domain-wide pass would refuse on it.
+    for n in 0..32u128 {
+        let root = crate::multi::roots::root_key(Uuid::from_u128(0x9000 + n), Lsn(1)).unwrap();
+        cell.store.put(&root, bytes::Bytes::from_static(b"not a root")).await.unwrap();
+    }
+
+    let outcome = cell.storage.run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    assert!(outcome.reached.contains(&CHILD), "the pass still reaches the issuer's descendants");
+    assert!(cell.storage.audit_erasures(DATABASE).await.unwrap().values().all(crate::domain::EraseAudit::passed));
+}
+
 async fn patches(cell: &Cell, issuer: Uuid) -> usize {
     cell.store.list(Some(&rtdb_store::ObjectKey::new(format!("data/test/patches/{}", issuer.simple())).unwrap())).await.unwrap().len()
 }

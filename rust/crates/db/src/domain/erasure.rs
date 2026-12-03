@@ -478,19 +478,12 @@ fn in_subtree(family: &BTreeSet<Uuid>, member: &Member) -> bool {
 }
 
 impl DomainStorage {
-    /// Every database of the domain with a root, by listing `db/*/roots`, each with its newest root installed. A fork
-    /// child that cut no root of its own reads the parent's root it was born on, so that root stands for it. A
-    /// declared loss's successor counts as a descendant of the lost database id, and so do the successor's forks.
-    async fn members(&self) -> Result<Vec<Member>> {
-        let mut databases = BTreeSet::new();
-        for object in self.store.list(Some(&ObjectKey::new("db")?)).await? {
-            let mut parts = object.key.as_str().split('/');
-            if let (Some("db"), Some(db), Some("roots")) = (parts.next(), parts.next(), parts.next())
-                && let Ok(db) = Uuid::try_parse(db)
-            {
-                databases.insert(db);
-            }
-        }
+    /// Every database of `of`'s lineage tree with a root, read through the lineage manifests (L9), each with its newest
+    /// root installed. Only a member of the tree shares a file with `of`'s subtree. A fork child that cut no root of
+    /// its own reads the parent's root it was born on, so that root stands for it. A declared loss's successor is the
+    /// lost database id's child, so it and its forks count as the lost database id's descendants.
+    async fn members(&self, of: Uuid) -> Result<Vec<Member>> {
+        let databases: Vec<Uuid> = super::lineage::tree(self.store.as_ref(), of).await?.into_iter().map(|(db, _)| db).collect();
         let cache = crate::multi::page_cache(self.options.cache_bytes, &self.options.memory);
         let mut members = Vec::new();
         for database in databases {
@@ -538,7 +531,7 @@ impl DomainStorage {
         }
         // The successors record it as provenance; it fences nothing, since collection spares the uploads until named.
         let tenure = super::registered_tenure(self.store.as_ref(), issuer).await?;
-        let members = self.members().await?;
+        let members = self.members(issuer).await?;
         let Some(own) = members.iter().find(|member| member.database == issuer) else { return Ok(outcomes) };
         if own.catalog.fold_meta()?.is_none() { return Ok(outcomes) }
         // The issuer's predecessors through losses are among its own chain, so its chain's losses are all `family` reads.
@@ -623,7 +616,7 @@ impl DomainStorage {
     /// passes read clean; it records nothing.
     pub(crate) async fn audit_erasures(&self, issuer: Uuid) -> Result<BTreeMap<u64, EraseAudit>> {
         let domain = self.domain.as_str();
-        let members = self.members().await?;
+        let members = self.members(issuer).await?;
         let Some(own) = members.iter().find(|member| member.database == issuer) else { return Ok(BTreeMap::new()) };
         let lost = super::loss_links(self.store.as_ref(), std::iter::once(issuer).chain(own.chain.iter().copied())).await?;
         let family = family(issuer, &lost);
@@ -643,7 +636,7 @@ impl DomainStorage {
         let mut audit = EraseAudit::default();
         let (mut files, mut runs, mut bearing) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
         let tables = erased.tables();
-        let members = self.members().await?;
+        let members = self.members(erased.issuer).await?;
         let subtree: BTreeSet<Uuid> = members.iter().filter(|member| in_subtree(family, member)).map(|member| member.database).collect();
         let outside = self.outside_reach(erased.issuer, &members, &subtree, &tables).await?;
         let mut sketches = BTreeSet::new();

@@ -320,13 +320,14 @@ rule DisposalPass {
 }
 
 rule CollectionAudit {
-    -- `DomainStorage::audit`, run every collection interval by one node per pool, and the one walk of every database's current roots left.
-    -- It counts each database's records and tags and the disposed databases, and names as strays the stored pages and published objects that no tag, record or `UnrootedPublication` names and no current root reaches.
-    -- Every upload is tagged before it is written, so a stray is an incident; the audit deletes nothing, starts no pass, and names no stray while some database's state cannot be read.
-    when: AuditDue()
+    -- `DomainStorage::audit` over one database's lineage tree, run every collection interval by each node for the trees of the databases it writes, once per tree.
+    -- It reads the tree through the lineage manifests, bounded as a `CollectionPass` is, and lists only its members' own prefixes: no audit lists the domain.
+    -- It counts each member's records and tags and the disposed members, and names as strays the stored pages and published objects under those prefixes that no tag, record or `UnrootedPublication` names and no current root reaches.
+    -- Every upload is tagged before it is written, so a stray is an incident; the audit deletes nothing, starts no pass, and names no stray while some member's state cannot be read.
+    when: AuditDue(database)
 
     ensures:
-        AuditReported(strays: stored_objects().filter(o => not tagged(o) and not recorded(o) and not reached_by_any_current_root(o)))
+        AuditReported(strays: stored_objects(lineage_members(database)).filter(o => not tagged(o) and not recorded(o) and not reached_by_any_current_root(o)))
 }
 
 deferred kept_root_object
@@ -360,7 +361,8 @@ deferred current_root_object
     -- Whether the object is the root object of a current root of the database.
 
 deferred stored_objects
-    -- The stored catalog pages and published objects, listed before anything else the audit reads, each read again before it is named.
+    -- The stored catalog pages under the members' page prefixes, and the published objects under each object allocation a member's tags, records or current roots name.
+    -- Listed before the audit's final read of the members' tags, records and roots, each read again before it is named.
     -- See: db/src/domain/collection.rs (strays)
 
 deferred tagged

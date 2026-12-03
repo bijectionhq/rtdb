@@ -3082,16 +3082,16 @@ async fn each_root_cut_records_what_it_retires_until_a_pass_carries_it_out() {
         publish_root(&mut writer, key).await;
     }
     let pending = |audit: crate::Audit| audit.retirements.get(&DATABASE).copied().unwrap_or(0);
-    let before = pending(cell.storage.audit().await.unwrap());
+    let before = pending(cell.storage.audit(DATABASE).await.unwrap());
     assert!(before >= 2, "a record per root cut");
     cell.storage.collect_db(DATABASE).await.unwrap();
-    let after = pending(cell.storage.audit().await.unwrap());
+    let after = pending(cell.storage.audit(DATABASE).await.unwrap());
     assert!(after < before, "a pass deletes the records it carried out");
     assert!(after >= 1, "the newest root's record waits while the root before it is current");
 }
 
 #[tokio::test]
-async fn a_pass_over_one_database_reads_none_of_the_idle_ones() {
+async fn a_pass_and_an_audit_over_one_database_read_none_of_the_idle_ones() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
@@ -3108,9 +3108,9 @@ async fn a_pass_over_one_database_reads_none_of_the_idle_ones() {
     }
 
     cell.storage.collect_db(DATABASE).await.expect("the pass reads only its own database's lineage");
-    let audit = cell.storage.audit().await.unwrap();
-    assert!(audit.retirements.len() >= 32, "the audit only counts, and so reads none of them either");
-    assert!(audit.strays.is_empty() && audit.unreadable.len() >= 32, "an audit that cannot read a database names no stray");
+    let audit = cell.storage.audit(DATABASE).await.unwrap();
+    assert_eq!(audit.members, std::collections::BTreeSet::from([DATABASE]), "the audit reads only the database's lineage tree");
+    assert!(audit.unreadable.is_empty() && audit.retirements.keys().all(|db| *db == DATABASE));
     assert!(cell.storage.collect_db(Uuid::from_u128(0x9000)).await.is_err(), "while a pass over an idle database reads its own");
 }
 
@@ -3128,7 +3128,7 @@ async fn the_audit_names_an_object_nothing_accounts_for_as_a_stray_and_deletes_n
     crate::domain::tags::tag(cell.store.as_ref(), DATABASE, 1, &tagged).await.unwrap();
     cell.store.put(&tagged, bytes::Bytes::from_static(b"tagged")).await.unwrap();
 
-    let audit = cell.storage.audit().await.unwrap();
+    let audit = cell.storage.audit(DATABASE).await.unwrap();
     assert!(audit.unreadable.is_empty());
     assert_eq!(audit.strays, vec![stray.clone()], "only the untagged object no root reaches is a stray");
     assert!(cell.store.get(&stray).await.is_ok(), "the audit deletes nothing");
