@@ -260,6 +260,29 @@ pub(crate) fn root_key(db: Uuid, through: Lsn) -> Result<ObjectKey> {
     Ok(ObjectKey::new(format!("{}/{:020}", roots_prefix(db), through.0))?)
 }
 
+/// A root object read back from the store at `through`: durably written, whatever its `Announce` has done since.
+/// Only [`durable_root`] builds one, and a trim is certified only over one whose `Announce` has committed.
+pub(crate) struct DurableRoot {
+    through: Lsn,
+    announce: Announce,
+}
+
+impl DurableRoot {
+    pub(crate) fn through(&self) -> Lsn { self.through }
+    pub(crate) fn announce(&self) -> &Announce { &self.announce }
+}
+
+/// Reads back `db`'s root object at `through`. Refuses one that is missing, a birth root, or named for another position.
+pub(crate) async fn durable_root(store: &dyn ObjectStore, db: Uuid, through: Lsn) -> Result<DurableRoot> {
+    let ColdRoot::Root(root) = ColdRoot::decode(&store.get(&root_key(db, through)?).await?)? else {
+        return Err(malformed("a trim's root is not a root the database cut"));
+    };
+    if root.through != through {
+        return Err(malformed("a root object is named for another position"));
+    }
+    Ok(DurableRoot { through, announce: root.announce })
+}
+
 /// Writes `root` as `db`'s root object at its `through`, before the `Announce` that names it, so an announced root
 /// always has its object. It carries no tenure tag: collection retires root objects by [`retired`], never by tag, and
 /// never one of the two newest, so a root being written is never a candidate. A repeat with the same bytes is a

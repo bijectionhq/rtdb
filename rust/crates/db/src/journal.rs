@@ -71,7 +71,9 @@ impl StreamHead {
     }
 }
 
-/// A trim through one committed `Announce` that keeps a newer committed `Announce` as the replay root.
+/// A trim through one committed `Announce` that keeps a newer committed `Announce` as the replay root, whose root
+/// object is durably written and covers the trim: every trimmed position is in a root that a committed `Announce`
+/// names, which a keeper's `Feed::History { floor }` relies on.
 pub(crate) struct CertifiedAnnounce {
     stream_id: StreamId,
     through: Lsn,
@@ -261,10 +263,13 @@ impl Stream {
         }
     }
 
-    /// Certifies a trim through the `Announce` at `through` that keeps the newer `Announce` at `root` retained.
-    pub(crate) async fn certify_announce(&self, through: Lsn, root: Lsn, minimum_head: Lsn) -> Result<CertifiedAnnounce> {
+    /// Certifies a trim through the `Announce` at `through` that keeps the newer `Announce` at `root` retained, where
+    /// the committed `Announce` at `root` names `durable`, read back from the store, and `durable` covers `through`.
+    pub(crate) async fn certify_announce(&self, through: Lsn, root: Lsn, minimum_head: Lsn, durable: &crate::multi::roots::DurableRoot)
+        -> Result<CertifiedAnnounce>
+    {
         let invalid = || Anomaly::fault("rtdb/announce-trim-proof", "The trim does not name two committed announcements");
-        if through >= root || root > minimum_head {
+        if through >= root || root > minimum_head || through > durable.through() {
             return Err(invalid());
         }
         for at in [through, root] {
@@ -273,7 +278,8 @@ impl Stream {
                 return Err(journal_error(JournalError::Unavailable));
             }
             let [(read, bytes)] = page.records.as_slice() else { return Err(invalid()); };
-            if *read != at || page.floor > at || !matches!(self.decode(at, bytes).await?.record, Record::Announce(_)) {
+            let Record::Announce(announce) = self.decode(at, bytes).await?.record else { return Err(invalid()) };
+            if *read != at || page.floor > at || (at == root && announce != *durable.announce()) {
                 return Err(invalid());
             }
         }

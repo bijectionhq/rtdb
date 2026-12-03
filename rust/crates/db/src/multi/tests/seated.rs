@@ -560,7 +560,7 @@ async fn a_before_t_write_whose_writer_dies_before_its_terminal_is_absent_then_v
     let mut first = wake(&cell, &handle, cold).await;
     log.set_time(1_000);
     // The original commits; the keepers stop answering before its terminal, whose header would fold the witness.
-    log.limit_appends(KEY, 1);
+    log.limit_appends(KEY, 2);
     assert!(first.transact(&before(1, 1, 1_500)).await.is_err());
     assert_eq!(super::visible_docs(&first).await, 0, "between the write and its witness the effect is pending, so absent");
 
@@ -601,4 +601,28 @@ async fn a_fork_with_a_birth_window_out_of_bounds_is_refused_before_its_edge_ope
     }
     assert!(!crate::domain::fork_edges(cell.store.as_ref(), DATABASE).await.unwrap().contains_key("child"),
         "nothing was written for the refused child");
+}
+
+#[tokio::test]
+async fn a_root_written_whose_announce_never_commits_does_not_advance_the_trim() {
+    let cell = Cell::new();
+    let log = MemoryLog::default();
+    let (handle, cold) = born(&log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    for key in 1..=2 {
+        writer.transact(&put(key, i64::from(key), "announced")).await.unwrap();
+        writer.flush().await.unwrap().expect("live rows are due");
+    }
+    let newest = writer.state().announces.clone().unwrap().1;
+    let announced = crate::newest_root(cell.store.as_ref(), DATABASE).await.unwrap().expect("a root").through;
+
+    writer.transact(&put(3, 3, "unannounced")).await.unwrap();
+    log.limit_appends(KEY, 2);
+    writer.flush().await.expect_err("the crash: the cut's FlushCut and Publish records commit, its Announce does not");
+    let orphan = crate::newest_root(cell.store.as_ref(), DATABASE).await.unwrap().expect("a root").through;
+    assert!(orphan > announced, "the root object was written ahead of its Announce");
+
+    let page = handle.read(&segment(&handle).await, newest.at, 1).await
+        .expect("the newest committed Announce is still in the log: no trim went past it");
+    assert_eq!(page.records.first().map(|(at, _)| *at), Some(newest.at));
 }

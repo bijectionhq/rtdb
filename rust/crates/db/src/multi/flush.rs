@@ -474,7 +474,8 @@ impl MultiDatabase {
         if previous.at > covered || previous.at < self.state().journal_floor || self.trim_refusal(previous.at)?.is_some() {
             return Ok(());
         }
-        let certified = self.stream.certify_announce(previous.at, newest.at, self.state().head).await?;
+        let durable = super::roots::durable_root(self.store.as_ref(), self.options.database, covered).await?;
+        let certified = self.stream.certify_announce(previous.at, newest.at, self.state().head, &durable).await?;
         self.require_authority(tenure)?;
         self.stream.trim(tenure.epoch, certified).await.map_err(|error| self.mutation_failed(error))?;
         self.refresh().await
