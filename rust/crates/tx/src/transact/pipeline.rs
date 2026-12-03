@@ -907,20 +907,20 @@ mod reclaim_tests {
     async fn a_put_if_absent_ignores_an_erased_entity() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let mut pipeline = pipeline(&store);
-        let put = |key: &[u8]| transact(key, vec![Op::Put { table: seats(), rows: vec![seat(1, 7)], if_absent: true }]);
-        assert!(matches!(decide_at(&mut pipeline, &store, Frame::at(1), &put(b"first")).await.unwrap(), Decision::Append { position: 1, .. }));
-        pipeline.acknowledge(1).unwrap();
-        let refused = decide_at(&mut pipeline, &store, Frame::at(2), &put(b"again")).await.err()
-            .expect("an existing row refuses put-if-absent");
-        assert_eq!(refused.code, "rtdb/already-present");
+        let put = |retry: u8| transact(&[retry; 16], vec![Op::Put { table: seats(), rows: vec![seat(1, 7)], if_absent: true }]);
+        assert!(matches!(decide_at(&mut pipeline, &store, Frame::at(1), &put(1)).await.unwrap(), Decision::Append { position: 1, .. }));
+        assert!(matches!(pipeline.acknowledge(1).unwrap().as_slice(), [Receipt { outcome: Outcome::Then, .. }]));
+        assert!(matches!(decide_at(&mut pipeline, &store, Frame::at(2), &put(2)).await.unwrap(), Decision::Append { position: 2, .. }));
+        assert!(matches!(pipeline.acknowledge(2).unwrap().as_slice(),
+            [Receipt { outcome: Outcome::Refused { error }, .. }] if error.code == "rtdb/already-present"));
         let iid = pipeline.durable().head().snapshot.iids(&seats()).of(&EntityId::Integer(1));
         let mut erased = rtdb_index::LineageErasures::default();
         erased.add(&rtdb_index::footprint::ErasedSubjects {
             t_e: pipeline.durable().cut().system_time, tables: BTreeMap::from([(seats(), BTreeSet::from([iid]))]),
         });
         pipeline.set_lineage_erasures(Arc::new(erased));
-        assert!(matches!(decide_at(&mut pipeline, &store, Frame::at(2), &put(b"erased")).await.unwrap(), Decision::Append { position: 2, .. }),
-            "the resolver reads the erased seat as absent");
+        assert!(matches!(decide_at(&mut pipeline, &store, Frame::at(3), &put(3)).await.unwrap(), Decision::Append { position: 3, .. }));
+        assert!(matches!(pipeline.acknowledge(3).unwrap().as_slice(), [Receipt { outcome: Outcome::Then, .. }]));
     }
 
     #[test]
