@@ -12,6 +12,7 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
+use rtdb_storage::{ObjectKey, ObjectStore};
 use rtdb_types::OverloadCause;
 use tokio::sync::Notify;
 use uuid::Uuid;
@@ -159,9 +160,26 @@ pub struct Load {
     pub writes_in_flight: usize,
 }
 
-/// The fork family whose lineage key an activation unwraps.
+/// The fork family whose lineage key an activation unwraps, named by its founder's database id.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Lineage(pub Uuid);
+
+/// The most fork steps [`family_of`] follows, as storage bounds a fork chain.
+const MAX_FORK_DEPTH: usize = 8;
+
+/// The fork family of the database `db`: the founder its `family/<db>` birth records lead to, the record naming
+/// itself, as storage's `lineage_of` resolves it. `None` for a database with no birth record or a chain storage cannot
+/// read now.
+pub async fn family_of(store: &dyn ObjectStore, db: Uuid) -> Option<Lineage> {
+    let mut at = db;
+    for _ in 0..=MAX_FORK_DEPTH {
+        let key = ObjectKey::new(format!("family/{}", at.simple())).ok()?;
+        let parent = Uuid::from_slice(&store.get_fresh(&key).await.ok()?).ok()?;
+        if parent == at { return Some(Lineage(at)); }
+        at = parent;
+    }
+    None
+}
 
 /// A token bucket: `rate` a second, at most one second's worth held.
 #[derive(Debug)]
@@ -199,7 +217,12 @@ pub struct Admission {
     options: AdmissionOptions,
     state: Mutex<State>,
     changed: Notify,
+    /// Each database's resolved family: a birth record never changes, so a resolution holds for good.
+    families: Mutex<HashMap<Uuid, Lineage>>,
 }
+
+/// The most resolved families [`Admission`] keeps before it forgets them all.
+const MAX_FAMILIES: usize = 1 << 16;
 
 /// One admitted activation, counted until it installs or fails.
 pub struct Admitted<'a> {
@@ -226,7 +249,20 @@ impl Admission {
             }),
             options,
             changed: Notify::new(),
+            families: Mutex::new(HashMap::new()),
         }
+    }
+
+    /// The fork family `db` paces as ([`family_of`]), cached once its founder is found: forks of one family share one
+    /// unwrap pace, as they share one lineage key. A database whose family is unresolved paces as its own; its open
+    /// still resolves the lineage and refuses there if it must.
+    pub async fn family(&self, store: &dyn ObjectStore, db: Uuid) -> Lineage {
+        if let Some(family) = self.families.lock().get(&db) { return *family; }
+        let Some(family) = family_of(store, db).await else { return Lineage(db) };
+        let mut families = self.families.lock();
+        if families.len() >= MAX_FAMILIES { families.clear(); }
+        families.insert(db, family);
+        family
     }
 
     /// Admits one activation of a database of `lineage` stored under `prefix`, queueing while [`decide`] says so, for at
@@ -389,6 +425,25 @@ mod tests {
         let other = tokio::time::timeout(Duration::from_millis(20),
             admission.admit(Activation::Failover, Lineage(Uuid::from_u128(2)), 2, load)).await;
         assert!(other.is_err(), "another lineage waits for the unwrap pace to refill");
+    }
+
+    #[tokio::test]
+    async fn forks_of_one_family_pace_as_their_founder() {
+        use bytes::Bytes;
+        let store = rtdb_storage::MemoryStore::default();
+        let (founder, child, grandchild, stranger) = (Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3), Uuid::from_u128(4));
+        for (db, parent) in [(founder, founder), (child, founder), (grandchild, child), (stranger, stranger)] {
+            store.put(&ObjectKey::new(format!("family/{}", db.simple())).unwrap(), Bytes::copy_from_slice(parent.as_bytes())).await.unwrap();
+        }
+        let admission = Admission::new(AdmissionOptions { kms_unwraps_per_second: 1.0, ..AdmissionOptions::default() });
+        assert_eq!(admission.family(&store, grandchild).await, Lineage(founder));
+        assert_eq!(admission.family(&store, Uuid::from_u128(9)).await, Lineage(Uuid::from_u128(9)), "an unborn database paces alone");
+        let first = admission.admit(Activation::Failover, admission.family(&store, child).await, 0, load).await.unwrap();
+        let second = admission.admit(Activation::Failover, admission.family(&store, grandchild).await, 1, load).await.unwrap();
+        drop((first, second));
+        let other = tokio::time::timeout(Duration::from_millis(20),
+            admission.admit(Activation::Failover, admission.family(&store, stranger).await, 2, load)).await;
+        assert!(other.is_err(), "another family waits for the unwrap pace to refill");
     }
 
     #[tokio::test]

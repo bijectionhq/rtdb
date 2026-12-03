@@ -39,7 +39,7 @@ use crate::cell::lifecycle::{CellLifecycle, Options as CellOptions, Outcome, Tim
 use crate::cell::seam::{ChildWindow, ForkAt, ForkPoint, Fut, Owed, ReadableFloor, RestorableRange, RestoreMark, RestorePoints, Storage, Writer};
 use crate::cell::wire::parse_writer;
 use crate::cell::timers::{LocalRequests, Runner, TimerSink};
-use admission::{Activation, Admission, AdmissionOptions, Admitted, Lineage, Load, store_prefix};
+use admission::{Activation, Admission, AdmissionOptions, Admitted, Load, store_prefix};
 use crate::cell::fresh::FreshProbes;
 use crate::cell::{Logs, rank};
 use crate::peer::{Answer, Dialer, LineageDbId, NodeRef, Request, Verdict, catalog_name};
@@ -377,9 +377,11 @@ impl Agent {
     }
 
     /// Node admission over the node's budgets (`admission::decide`): a recovery queues where a wake refuses.
-    /// A database's own id stands for its fork family in the unwrap pace, since its lineage is read only at open.
+    /// The unwrap pace is kept per fork family, named by the founder `db`'s birth records lead to.
     async fn admit(&self, activation: Activation, db: Db) -> std::result::Result<Admitted<'_>, OverloadCause> {
-        self.admission.admit(activation, Lineage(db.0), store_prefix(db.0), || self.load()).await
+        let buffers = self.residences.storage().buffers();
+        let family = self.admission.family(buffers.object_store().as_ref(), db.0).await;
+        self.admission.admit(activation, family, store_prefix(db.0), || self.load()).await
     }
 
     /// The node's own load, as admission reads it.
