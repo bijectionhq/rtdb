@@ -1121,8 +1121,7 @@ impl FileDescriptors {
 
 /// A file page carries its trie's fork cap, if the file is a fork ancestor's: the scan skips its events above it.
 enum PageSource { Live { table: Arc<LiveTable>, rows: Arc<LocatedRows> }, File { file: usize, page: usize, trie: Arc<TrieKey>, cap: Option<Timestamp> } }
-/// `unread` names the metadata node whose statistics have not been tested yet: until they are, the page counts as matching and has no temporal bounds.
-struct Page { lower: Iid, upper: Iid, priority: usize, source: PageSource, summary: PageSummary, content_matches: bool, unread: Option<usize> }
+struct Page { lower: Iid, upper: Iid, priority: usize, source: PageSource, summary: PageSummary, content_matches: bool }
 
 #[derive(Default)]
 struct PageDescriptors {
@@ -1461,10 +1460,6 @@ pub(crate) struct PartitionScan {
     observe_join_iids: bool,
     /// The inclusive IID range the scan is confined to, by its fragment's prefix and its `_id` range predicates; every IID, otherwise.
     confined: Option<(Iid, Iid)>,
-    /// Set where the scan's rows must leave it in the order of their IIDs; they leave page by page, otherwise.
-    order: Option<IidOrder>,
-    /// The scan's predicates as tests of a page's statistics, kept by an ordered scan for the leaves it has yet to reach.
-    page_test: Option<crate::page_metadata::PageTest>,
     /// Parallel to the scan's matches: the query (`None` where it is null, so MATCH is too), and an accelerator's answers for some of the partition's data files.
     matches: Vec<ScanMatch>,
     ranking: Option<RankProjection>,
@@ -1566,10 +1561,6 @@ fn collect_array_iids(parameters: rtdb_expr::Parameters<'_>, index: usize, table
     }
     Some(())
 }
-/// The order of a scan's rows by IID.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum IidOrder { Ascending, Descending }
-
 /// The UUID a literal or parameter is, or that the cast of a string one to UUID gives, which is how `UUID '...'` is bound.
 fn uuid_constant(expr: &Expr, parameters: rtdb_expr::Parameters<'_>) -> Option<[u8; 16]> {
     fn constant<'v>(expr: &'v Expr, parameters: rtdb_expr::Parameters<'v>) -> Option<&'v Value> {
@@ -1716,16 +1707,15 @@ impl ScanCursor {
             return Err(invalid("scan-iid-scope", "An owned spatial candidate scan already has a fixed IID scope"));
         }
         Self::over_with_queries(scan, execution, pushdowns, &database.partitions, &database.storage,
-            true, None, &SearchQueries::default(), restricted_iids).await
+            true, &SearchQueries::default(), restricted_iids).await
     }
     /// A scan of the given partitions of its database, which share `storage`.
-    /// With an `order`, each partition's rows leave in that order of their IIDs, and the partition is read here rather than split into fragments.
     async fn over(scan: Scan, execution: Execution, pushdowns: Option<Arc<crate::pushdown::Pushdowns>>,
-        database_partitions: &[Snapshot], storage: &Arc<BufferPool>, accelerate: bool, order: Option<IidOrder>) -> Result<Self> {
-        Self::over_with_queries(scan, execution, pushdowns, database_partitions, storage, accelerate, order, &SearchQueries::default(), None).await
+        database_partitions: &[Snapshot], storage: &Arc<BufferPool>, accelerate: bool) -> Result<Self> {
+        Self::over_with_queries(scan, execution, pushdowns, database_partitions, storage, accelerate, &SearchQueries::default(), None).await
     }
 
-    async fn over_with_queries(mut scan: Scan, execution: Execution, pushdowns: Option<Arc<crate::pushdown::Pushdowns>>, database_partitions: &[Snapshot], storage: &Arc<BufferPool>, accelerate: bool, order: Option<IidOrder>, search_queries: &SearchQueries, restricted_iids: Option<&crate::CandidateIids>) -> Result<Self> {
+    async fn over_with_queries(mut scan: Scan, execution: Execution, pushdowns: Option<Arc<crate::pushdown::Pushdowns>>, database_partitions: &[Snapshot], storage: &Arc<BufferPool>, accelerate: bool, search_queries: &SearchQueries, restricted_iids: Option<&crate::CandidateIids>) -> Result<Self> {
         if !execution.context.catalog.permits_table(&scan.table.name) {
             return Err(Anomaly::incorrect("rtdb.owned/scan-scope", "The relation is outside the admitted scan scope"));
         }
@@ -1794,7 +1784,7 @@ impl ScanCursor {
         }).collect();
         let query_winners = Box::pin(async {
             let Some(top) = scan.top_k.as_ref() else { return Ok(None); };
-            if !accelerate || order.is_some() || execution.context.accelerators.is_empty() { return Ok(None); }
+            if !accelerate || execution.context.accelerators.is_empty() { return Ok(None); }
             let Some(snapshot) = database_partitions.first() else { return Ok(None); };
             let context = &execution.context;
             let request = crate::ScanRequest { database: &name, scan: &scan, candidate_iids: None, snapshot, storage,
@@ -1857,7 +1847,7 @@ impl ScanCursor {
                         Err(error) => return Err(error),
                     }
                 }
-                if accelerate && order.is_none() && pushdowns.is_none()
+                if accelerate && pushdowns.is_none()
                     && scan.top_k.is_none() && scan.ordered_top_k.is_none() && scan.matches.is_empty()
                     && bounds.valid_time.is_point() && bounds.system_time.is_point()
                     && let Some(iids) = scan.iids.as_ref().filter(|iids| (1..=128).contains(&iids.len())) {
@@ -1958,11 +1948,11 @@ impl ScanCursor {
                     initialized: false, files: FileDescriptors::default(), pages: PageDescriptors::default(),
                     tasks: None, read_ahead: None, loaded: BTreeMap::new(), output: VecDeque::new(),
                     output_reservation: None, filter: None, evidence: observe.then(ProjectionEvidence::default), counts: ScanCounts::default(), pushdowns: pushdowns.clone(),
-                    canonical_entity_iids, observe_join_iids, confined, order, page_test: None,
+                    canonical_entity_iids, observe_join_iids, confined,
                 };
                 // A scan narrowed to named IIDs reads a few pages wherever they are; only a whole scan of a single-partition database is split.
                 let split = match (fragmenter, snapshot.tx_basis()) {
-                    (Some(fragmenter), Some(basis)) if order.is_none() && candidate_iids.is_none() && scan.iids.is_none() && scan.matches.is_empty() && ranking.is_none() && database_partitions.len() == 1 && !snapshot.has_overlays() =>
+                    (Some(fragmenter), Some(basis)) if candidate_iids.is_none() && scan.iids.is_none() && scan.matches.is_empty() && ranking.is_none() && database_partitions.len() == 1 && !snapshot.has_overlays() =>
                         fragmenter.depth(name, &scan.table.name.table, persisted_bytes(snapshot)).map(|depth| (depth, basis)),
                     _ => None,
                 };
@@ -1996,7 +1986,7 @@ impl PartitionScan {
         let observe_join_iids = pushdowns.is_some() && crate::trace::operator_evidence_enabled(&execution.context);
         Self { snapshot, storage, scan, execution, bounds, matches: Vec::new(), ranking: None, candidate_iids: None, slots, metadata_time: None, initialized: false, files: FileDescriptors::default(), pages: PageDescriptors::default(), tasks: None, read_ahead: None, loaded: BTreeMap::new(),
             output: VecDeque::new(), output_reservation: None, filter: None, evidence: None, counts: ScanCounts::default(), pushdowns, canonical_entity_iids,
-            observe_join_iids, confined, order: None, page_test: None }
+            observe_join_iids, confined }
     }
     /// The scan another node asked this one for: its fragment's rows within the bounds that node evaluated.
     pub(crate) fn fragment(snapshot: Snapshot, storage: Arc<BufferPool>, fragment: &ScanFragment, execution: Execution) -> Result<BoxBatchCursor> {
@@ -2505,7 +2495,7 @@ impl crate::CandidateVerifier for ScanVerifier<'_> {
         let predicate = scan.predicates.iter().cloned().reduce(|left, right| Expr::binary(rtdb_plan::BinaryOp::And, left, right));
         scan.iids = None;
         let mut cursor = Box::pin(ScanCursor::over_with_queries(scan, self.execution.clone(), self.pushdowns.clone(),
-            std::slice::from_ref(self.partition), self.storage, false, None, self.constants.search_queries, Some(&iids))).await?;
+            std::slice::from_ref(self.partition), self.storage, false, self.constants.search_queries, Some(&iids))).await?;
         let _visibility = memory.reserve(256usize.saturating_add(iids.len()))?;
         let mut visible = vec![false; iids.len()];
         while let Some(batch) = cursor.next_batch().await? {
@@ -2713,7 +2703,7 @@ impl ScanVerifier<'_> {
         let predicate = scan.predicates.iter().cloned().reduce(|left, right| Expr::binary(rtdb_plan::BinaryOp::And, left, right));
         scan.iids = Some(iids);
         let mut cursor = Box::pin(ScanCursor::over_with_queries(scan, self.execution.clone(), self.pushdowns.clone(),
-            std::slice::from_ref(self.partition), self.storage, false, None, self.constants.search_queries, None)).await?;
+            std::slice::from_ref(self.partition), self.storage, false, self.constants.search_queries, None)).await?;
         let mut selected_rows = 0usize;
         while let Some(batch) = cursor.next_batch().await? {
             let crate::columnar::Column::Arrow { array, .. } = &batch.columns[iid_at] else {
@@ -2968,7 +2958,7 @@ fn document_columns(scan: &Scan, names: impl IntoIterator<Item = String>) -> Vec
 
 impl PartitionScan {
     fn can_filter_before_gather(&self) -> bool {
-        self.order.is_none() && self.scan.matches.is_empty() && self.scan.top_k.is_none() && self.scan.ordered_top_k.is_none()
+        self.scan.matches.is_empty() && self.scan.top_k.is_none() && self.scan.ordered_top_k.is_none()
             && !self.scan.table.name.table.is_owned_event_data() && !projects_archive_history(&self.scan)
             && !retained_metadata::is_projected(&self.scan)
             && !self.execution.context.catalog.admits_owned_event_positions(&self.scan.table.name)
@@ -2982,7 +2972,6 @@ impl PartitionScan {
         self.pages = PageDescriptors::default();
         self.tasks = None;
         self.read_ahead = None;
-        self.page_test = None;
     }
 
     fn pruning(&self) -> PruningOptions {
@@ -3066,7 +3055,7 @@ impl PartitionScan {
                     segment.located_rows(leaf)?
                 };
                 let temporal = summarize_headers(rows.headers.iter().copied());
-                pages.push(Page { lower, upper, priority, source: PageSource::Live { table: Arc::clone(segment), rows }, content_matches: true, unread: None,
+                pages.push(Page { lower, upper, priority, source: PageSource::Live { table: Arc::clone(segment), rows }, content_matches: true,
                     summary: PageSummary { page_index: 0, temporal, recency: Some(Timestamp::MAX), iid_range: Some((lower, upper)), iid_filter: None } }, &self.execution.context.memory)
             })?;
         }
@@ -3134,7 +3123,7 @@ impl PartitionScan {
             let mut predicate_reader = None;
             if self.scan.iids.is_none() && self.candidate_iids.is_none()
                 && self.scan.matches.is_empty() && self.ranking.is_none()
-                && !self.execution.context.spatial_refinement && self.order.is_none()
+                && !self.execution.context.spatial_refinement
             {
                 let columns = document_columns(&self.scan, scan_put_columns(&self.scan, &self.ranking, &reader, 0));
                 let store = self.storage.object_store();
@@ -3180,12 +3169,9 @@ impl PartitionScan {
                         }
                     }
                     MetadataNode::Leaf { data_page_index, columns } => {
-                        // An ordered scan may stop after its first tasks, so it reads a leaf's statistics when it reaches the leaf's task.
-                        let (content_matches, temporal, unread) = if self.order.is_some() { (true, None, Some(visit.node)) } else {
-                            let columns = &columns.statistics()?;
-                            (self.leaf_matches(columns, &page_test)?, page_temporal(columns), None)
-                        };
-                        pages.push(Page { lower, upper, priority: live_segment_count + index, content_matches, unread,
+                        let columns = &columns.statistics()?;
+                        let (content_matches, temporal) = (self.leaf_matches(columns, &page_test)?, page_temporal(columns));
+                        pages.push(Page { lower, upper, priority: live_segment_count + index, content_matches,
                             source: PageSource::File { file, page: *data_page_index, trie: Arc::clone(&trie_key), cap: trie.fork_cap },
                             summary: PageSummary { page_index: 0, temporal,
                                 recency: trie.fork_cap.is_none().then_some(visit.recency), iid_range: Some((lower, upper)), iid_filter: None } }, &self.execution.context.memory)?
@@ -3197,10 +3183,9 @@ impl PartitionScan {
         drop(tries);
         drop(candidate_reservation);
         for (index, page) in pages.entries.iter_mut().enumerate() { page.summary.page_index = u32::try_from(index).map_err(|error| invalid("page-count", error))?; }
-        self.tasks = Some(ScanTaskPlan::new(pages.entries.iter().map(|page|PageRange { lower: page.lower,upper: page.upper }),self.order == Some(IidOrder::Descending),&self.execution.context.memory)?);
+        self.tasks = Some(ScanTaskPlan::new(pages.entries.iter().map(|page|PageRange { lower: page.lower,upper: page.upper }),&self.execution.context.memory)?);
         self.files = files;
         self.pages = pages;
-        self.page_test = self.order.map(|_| page_test);
         self.initialized = true;
         Ok(())
     }
@@ -3209,30 +3194,6 @@ impl PartitionScan {
         if columns.has_redacted_assertions() { return Ok(true); }
         Ok(self.pushdowns.as_ref().map(|filters| filters.page_matches(&self.scan.columns, columns, &self.execution.context.memory)).transpose()?.unwrap_or(true)
             && may_satisfy_not_null(&self.scan, columns) && page_test.matches(columns)?)
-    }
-    /// Tests the statistics an ordered scan left unread for the pages of the task it has reached.
-    /// The metadata is read from the pool that `initialize` decoded it into; where the pool no longer holds a file, its
-    /// pages stay as they are, read and resolved without pruning.
-    fn read_statistics(&mut self, pages: &[usize]) -> Result<()> {
-        let Some(page_test) = &self.page_test else { return Ok(()) };
-        for index in pages {
-            let page = &self.pages.entries[*index];
-            let (Some(node), PageSource::File { file, .. }) = (page.unread, &page.source) else { continue };
-            let file = &self.files.entries[*file];
-            let read = match file.reader.storage.view::<CachedMetadata>(&file.metadata.0, file.metadata.1) {
-                Some(cached) => {
-                    let _charge = self.execution.context.memory.reserve(cached.bound)?;
-                    let Some(MetadataNode::Leaf { columns, .. }) = cached.metadata.nodes().get(node) else { return Err(invalid("metadata-node", "A page's metadata node is not a leaf")) };
-                    let columns = &columns.statistics()?;
-                    Some((self.leaf_matches(columns, page_test)?, page_temporal(columns)))
-                }
-                None => None,
-            };
-            let page = &mut self.pages.entries[*index];
-            page.unread = None;
-            if let Some((content_matches, temporal)) = read { page.content_matches = content_matches; page.summary.temporal = temporal; }
-        }
-        Ok(())
     }
     async fn scan_batch(&mut self, selected: &[usize]) -> Result<Option<ScanBatch>> {
         if self.execution.context.spatial_refinement || selected.len() < 2 || self.loaded.contains_key(&selected[0]) {
@@ -3289,7 +3250,7 @@ impl PartitionScan {
     }
 
     fn scan_ahead(&mut self, index: usize, pruning: PruningOptions) -> Result<Option<ScanBatch>> {
-        if self.counts.rows_read == 0 || self.order.is_some() || self.confined.is_some() || self.scan.iids.is_some()
+        if self.counts.rows_read == 0 || self.confined.is_some() || self.scan.iids.is_some()
             || self.candidate_iids.is_some() || self.pushdowns.is_some() || self.execution.context.spatial_refinement
         {
             return Ok(None);
@@ -3489,7 +3450,6 @@ impl PartitionScan {
     async fn resolve_task(&mut self, task: ScanTask, filter: Option<&Schema>) -> Result<ResolvedScanTask> {
         let bound = task.pages.len().checked_mul(std::mem::size_of::<PageSummary>() + std::mem::size_of::<Head>() + std::mem::size_of::<PageBuilder>() + std::mem::size_of::<OwnedPage>() + 256).and_then(|bytes|bytes.checked_add(4096)).ok_or_else(||invalid("scan-task-size","Scan task scratch exceeds addressable memory"))?;
         let reservation = self.execution.context.memory.reserve(bound)?;
-        self.read_statistics(&task.pages)?;
         let entries = &self.pages.entries;
         let summaries = task.pages.iter().map(|&index| &entries[index].summary);
         let pruning = self.pruning();
@@ -3702,8 +3662,7 @@ impl PartitionScan {
                 page[slot] = u32::try_from(batches.len() - 1).map_err(|_| invalid("scan-row-size", "A task reads more batches than u32 names"))?;
             }
             let source = (page[slot], row);
-            // The merge visits rows in IID order across the task's pages, which one group keeps and a group per page does not.
-            let group: &mut Vec<_> = &mut groups[if self.order.is_some() { 0 } else { head.active }];
+            let group: &mut Vec<_> = &mut groups[head.active];
             let memory = &self.execution.context.memory;
             let mut emit = |valid_time, system_time| {
                 if group.len() == group.capacity() {
@@ -3731,10 +3690,8 @@ impl PartitionScan {
             self.counts.join_iid_headers_checked = self.counts.join_iid_headers_checked.saturating_add(visited as u64);
             self.counts.join_iid_headers_rejected = self.counts.join_iid_headers_rejected.saturating_add(rejected_iids);
         }
-        if self.order == Some(IidOrder::Descending) && let Some(rows) = groups.first_mut() { rows.reverse(); }
-        // A page is kept for the tasks still to come that read it: those above this one, or below it in a descending scan.
-        if self.order == Some(IidOrder::Descending) { self.loaded.retain(|index,_| self.pages.entries[*index].lower < task.range.lower); }
-        else { self.loaded.retain(|index,_| self.pages.entries[*index].upper > task.range.upper); }
+        // A page is kept for the tasks still to come that read it: those above this one.
+        self.loaded.retain(|index,_| self.pages.entries[*index].upper > task.range.upper);
         Ok(ResolvedScanTask { selected, groups, batches, file_pages, reservation, _group_reservations: group_reservations })
     }
 
@@ -5276,7 +5233,7 @@ mod tests {
             let partition = cursor.front_partition_mut().unwrap();
             partition.initialize(None).await.unwrap();
             let plan_memory = MemoryBudget::new(memory.limit_bytes());
-            let plan = ScanTaskPlan::new(partition.pages.entries.iter().map(|page| PageRange { lower: page.lower, upper: page.upper }), false, &plan_memory).unwrap();
+            let plan = ScanTaskPlan::new(partition.pages.entries.iter().map(|page| PageRange { lower: page.lower, upper: page.upper }), &plan_memory).unwrap();
             assert_eq!(memory.used_bytes(), cursor_open + file_extent + replacement_extent + plan_memory.used_bytes());
             drop(plan);
             drop(partition.tasks.take().unwrap());
