@@ -765,6 +765,25 @@
       "name": "tlc-rtdb-reclaim-handoff-after-prior-settlement-witness",
       "config": "verification/tla/RTDBReclaim-handoff-after-prior-settlement-witness.cfg",
       "violation": "action:NeverCopiesAfterOrphanSettlement"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-authority-composition-dispose-held-read",
+      "config": "verification/tla/RTDBReclaim-authority-composition-dispose-held-read.cfg",
+      "violation": "ClosedAfterDrain"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-authority-composition-drop-io-root",
+      "config": "verification/tla/RTDBReclaim-authority-composition-drop-io-root.cfg",
+      "violation": "CertifiedIoRetained"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-authority-composition-floor-ignores-transport",
+      "config": "verification/tla/RTDBReclaim-authority-composition-floor-ignores-transport.cfg",
+      "violation": "FloorKeepsHeldCatalogs"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-authority-composition",
+      "config": "verification/tla/RTDBReclaim-authority-composition.cfg"
     }
   ]
 }

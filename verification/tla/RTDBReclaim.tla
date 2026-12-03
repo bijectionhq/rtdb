@@ -9,6 +9,8 @@ Vars == <<state>>
 BaseResidenceReplay == Profile = "residence-replay"
 ExtendedResidenceReplay == Profile = "residence-authority-replay"
 ResidenceReplay == BaseResidenceReplay \/ ExtendedResidenceReplay
+AuthorityComposition == Profile = "authority-composition"
+ResidenceProfile == Profile = "residence" \/ AuthorityComposition
 
 ledger == state.ledger
 term == state.term
@@ -68,9 +70,9 @@ ReaderReplicaRoots == UNION {IF replica.readers[readerId].pin = NoPin THEN {}
 ArchiveReplicaRoots == IF archive.pin = "journal" \/ archive.copying THEN {ReplicaRecord(0)} ELSE {}
 OriginalReceipt == [history |-> "origin", position |-> 1, frontier |-> 7]
 SubstitutedReceipt == [history |-> "other", position |-> 1, frontier |-> 7]
-TransportProfile == Profile = "erasure-transport" \/ ExtendedResidenceReplay
+TransportProfile == Profile = "erasure-transport" \/ ExtendedResidenceReplay \/ AuthorityComposition
 TransportActive == transport.phase \in {"admitted", "writing"}
-PrefixProfile == Profile = "certified-prefix" \/ ExtendedResidenceReplay
+PrefixProfile == Profile = "certified-prefix" \/ ExtendedResidenceReplay \/ AuthorityComposition
 DecisionVisible == Cardinality(prefix.publications) >= 2
 
 ReplicaPositions == {1, 2}
@@ -134,6 +136,10 @@ CatalogFloorHold == IF catalogFloor.readPhase = "held" THEN
     ELSE {}
 NoAttempt == [epoch |-> 0, version |-> 0, candidates |-> {}]
 SecondReaderNeedsOld == secondReader = "open" \/ secondIO = "active"
+OldReaderNeeds == IF reader = "open" \/ io = "active" \/ SecondReaderNeedsOld THEN Needs(0) ELSE {}
+CurrentReaderNeeds == IF state.currentQuery = "open" \/ state.currentIO = "active" THEN Needs(1) ELSE {}
+OldPrefixHold == prefix.readHeld /\ prefix.captureCut = 0
+OldCutHeld == OldReaderNeeds # {} \/ OldPrefixHold \/ TransportActive
 
 ReachWithoutFork == IF MetadataProfile THEN MetadataReach ELSE
     (IF Serving THEN Needs(head)
@@ -141,11 +147,12 @@ ReachWithoutFork == IF MetadataProfile THEN MetadataReach ELSE
     \cup (CASE Mutation = "ignore-recovery-on-grant" -> {}
           [] Mutation \in {"ignore-admitted-recovery-on-grant", "ignore-selected-checkpoint"} -> DurableRecoveryNeeds
           [] OTHER -> RecoveryNeeds)
-    \cup (IF Profile = "residence" /\ (RecoveryNeedsBody \/ state.bodyIO = "active")
+    \cup (IF ResidenceProfile /\ (RecoveryNeedsBody \/ state.bodyIO = "active")
         THEN {"orphan"} ELSE {})
     \cup (IF ledger.reader THEN Needs(0) ELSE {})
     \cup (IF prefix.readHeld THEN Needs(prefix.captureCut) ELSE {})
     \cup (IF TransportActive THEN Needs(0) ELSE {})
+    \cup CurrentReaderNeeds
     \cup (IF ordered.hold THEN Needs(1) ELSE {})
     \cup (IF ReplicaProfile THEN ReaderReplicaRoots \cup ArchiveReplicaRoots ELSE {})
     \cup (IF ReferenceProfile THEN reference.current ELSE {})
@@ -162,7 +169,7 @@ Reach == ReachWithoutFork \cup
     (IF ForkNeedsSource \/ state.forkPreparation \in {"selected", "verified"}
         THEN Needs(ForkCut) \ (IF ResidenceReplay THEN state.forkCopy ELSE {}) ELSE {})
 
-ReaderNeeds == IF reader = "open" \/ io = "active" \/ SecondReaderNeedsOld THEN Needs(0) ELSE {}
+ReaderNeeds == OldReaderNeeds \cup CurrentReaderNeeds
 ActualReach == IF MetadataProfile THEN Reach \cup HeldMetadata
     ELSE Reach \cup ReaderNeeds \cup RecoveryNeeds \cup HandoffNeeds \cup (IF CatalogAdmitted THEN Needs(catalog.capture) ELSE {})
 Candidates == Names \ (ledger.granted \cup
@@ -212,6 +219,7 @@ Init ==
              finishedRecovery |-> FALSE,
              cutFloor |-> 0,
              currentQuery |-> "none",
+             currentIO |-> "idle",
              bodyDependency |-> [holds |-> {}, coverage |-> {}, inherited |-> {}, released |-> {},
                  read |-> FALSE, upload |-> FALSE, historicalJournal |-> TRUE,
                  certified |-> FALSE, publications |-> {}, phase |-> "unseen"],
@@ -247,7 +255,9 @@ Init ==
                         loading |-> FALSE, freshLease |-> FALSE]]
 
 Seal ==
-    /\ Profile \in {"turnover", "composition", "reader", "certified-prefix", "retry", "catalog-floor"}
+    /\ Serving
+    /\ (Profile \in {"turnover", "composition", "reader", "certified-prefix", "retry", "catalog-floor"}
+        \/ AuthorityComposition)
     /\ term = 1
     /\ state' = [state EXCEPT !.term = 2]
 
@@ -365,9 +375,11 @@ DrainSecondIO ==
         THEN [ledger EXCEPT !.version = @ + 1] ELSE ledger]
 
 BeginIO ==
-    /\ reader = "open"
+    /\ (reader = "open" \/ (AuthorityComposition /\ OldPrefixHold))
     /\ io = "idle"
-    /\ state' = [state EXCEPT !.io = "active"]
+    /\ state' = [state EXCEPT !.io = "active",
+        !.ledger = IF AuthorityComposition /\ ~ledger.reader /\ Mutation # "drop-certified-io-root"
+                   THEN [ledger EXCEPT !.reader = TRUE, !.version = @ + 1] ELSE ledger]
 
 CloseReader ==
     /\ reader = "open"
@@ -379,7 +391,7 @@ CloseReader ==
 DrainIO ==
     /\ io = "active"
     /\ state' = [state EXCEPT !.io = "drained",
-                         !.ledger = IF reader = "closed"
+                         !.ledger = IF reader # "open"
         THEN [ledger EXCEPT !.reader = FALSE, !.version = @ + 1]
         ELSE ledger]
 
@@ -402,7 +414,9 @@ EndSession ==
 Collect(x) ==
     /\ x \notin ledger.granted
     /\ (~UsesDetachedSteps(x) \/ (x = "orphan" /\ body.phase = "candidate"))
-    /\ (~PrefixProfile \/ UsesDetachedSteps(x) \/ (x = "old" /\ (prefix.fence \/ Mutation = "grant-without-fence")))
+    /\ (~PrefixProfile \/ UsesDetachedSteps(x) \/ (AuthorityComposition /\ ~Serving)
+        \/ (x = "old" /\ (prefix.fence \/ Mutation = "grant-without-fence")))
+    /\ (AuthorityComposition /\ Serving /\ x = "old" => state.cutFloor = 1)
     /\ (~OffloadedProfile \/
         (x = OffloadedSource /\ offloaded.bound /\ offloaded.fenced /\ Mutation # "offloaded-global-floor"))
     /\ \/ x \in Candidates
@@ -481,7 +495,7 @@ CancelForkPreparation ==
                          !.ledger = [ledger EXCEPT !.version = @ + 1]]
 
 BeginBodyIO ==
-    /\ Profile = "residence"
+    /\ ResidenceProfile
     /\ Serving
     /\ state.bodyIO = "idle"
     /\ \/ RecoveryNeedsBody /\ "orphan" \notin ledger.granted
@@ -495,7 +509,7 @@ DrainBodyIO ==
                          !.ledger = [ledger EXCEPT !.version = @ + 1]]
 
 AdmitRecovery(cut) ==
-    /\ (Profile = "residence" \/ RecoveryProfile \/ ResidenceReplay) /\ Serving
+    /\ (ResidenceProfile \/ RecoveryProfile \/ ResidenceReplay) /\ Serving
     /\ state.activeRecovery = 2 /\ (~state.finishedRecovery \/ RecoveryProfile)
     /\ cut \in (IF RecoveryProfile THEN state.recoveryImages ELSE ledger.recovery)
     /\ (ledger.floor <= cut \/ (RecoveryProfile /\ Mutation = "select-checkpoint-below-floor"))
@@ -521,7 +535,7 @@ OpenRecoveryCheckpoint ==
     /\ state' = CompletedRecovery(FALSE, state.activeRecovery = 1 /\ "old" \notin present /\ ledger.floor = 1)
 
 OpenCurrentQuery ==
-    /\ Profile = "residence"
+    /\ ResidenceProfile
     /\ Serving
     /\ head = 1
     /\ state.currentQuery = "none"
@@ -531,21 +545,33 @@ CloseCurrentQuery ==
     /\ state.currentQuery = "open"
     /\ state' = [state EXCEPT !.currentQuery = "closed"]
 
+BeginCurrentIO ==
+    /\ Serving /\ state.currentIO = "idle"
+    /\ (state.currentQuery = "open" \/ (prefix.readHeld /\ prefix.captureCut = 1))
+    /\ state' = [state EXCEPT !.currentIO = "active"]
+
+DrainCurrentIO ==
+    /\ state.currentIO = "active"
+    /\ state' = [state EXCEPT !.currentIO = "drained"]
+
 AdvanceCutFloor ==
-    /\ Profile = "residence"
+    /\ ResidenceProfile
     /\ Serving
     /\ head = 1
     /\ state.cutFloor = 0
-    /\ (ReaderNeeds = {} \/ Mutation = "ignore-live-cuts")
+    /\ \/ (OldReaderNeeds = {} /\ ~OldPrefixHold
+          /\ (~TransportActive \/ Mutation = "floor-ignores-transport"))
+       \/ Mutation = "ignore-live-cuts"
     /\ state' = [state EXCEPT !.cutFloor = 1,
                          !.ledger = [ledger EXCEPT !.version = @ + 1]]
 
 DisposeResidence ==
-    /\ (Profile = "residence" \/ TransportProfile \/ ResidenceReplay)
+    /\ (ResidenceProfile \/ TransportProfile \/ ResidenceReplay)
     /\ Serving
     /\ ledger.epoch = term
     /\ reader # "open"
-    /\ state.currentQuery # "open"
+    /\ state.currentQuery # "open" /\ state.currentIO # "active"
+    /\ (~prefix.readHeld \/ Mutation = "dispose-ignores-certified-query")
     /\ ((io # "active" /\ state.bodyIO # "active") \/ Mutation = "dispose-before-drain")
     /\ (~TransportActive \/ Mutation = "dispose-ignores-answer")
     /\ (state.activeRecovery = 2 \/ Mutation = "dispose-ignores-recovery-drain")
@@ -871,20 +897,24 @@ PublishRecoveryClosure ==
     /\ state' = [state EXCEPT !.ledger = [ledger EXCEPT !.recovery = @ \cup {1}, !.version = @ + 1]]
 
 CertifyDecision ==
+    /\ (~AuthorityComposition \/ Serving)
     /\ head = 1 /\ ~prefix.certified /\ ledger.epoch = term
     /\ state' = [state EXCEPT !.prefix.certified = TRUE]
 
 PublishDecision(peer) ==
+    /\ (~AuthorityComposition \/ Serving)
     /\ prefix.certified /\ peer \in {1, 2, 3} \ prefix.publications
     /\ state' = [state EXCEPT !.prefix.publications = @ \cup {peer},
         !.prefix.activationFloor = IF ledger.epoch = 2 /\ prefix.publications # {} THEN 1 ELSE @]
 
 AcknowledgeDecision ==
+    /\ (~AuthorityComposition \/ Serving)
     /\ prefix.certified /\ ~prefix.acknowledged /\ ledger.epoch = term
     /\ (DecisionVisible \/ Mutation = "ack-payload-quorum")
     /\ state' = [state EXCEPT !.prefix.acknowledged = TRUE]
 
 ConfirmReadIndex ==
+    /\ (~AuthorityComposition \/ Serving)
     /\ prefix.indexEpoch # term /\ ledger.epoch = term
     /\ \/ head = 0
        \/ DecisionVisible /\ (term = 1 \/ prefix.activationFloor >= head)
@@ -892,6 +922,7 @@ ConfirmReadIndex ==
     /\ state' = [state EXCEPT !.prefix.indexEpoch = term, !.prefix.indexThrough = head]
 
 CaptureFresh ==
+    /\ (~AuthorityComposition \/ Serving)
     /\ prefix.captureEpoch = 0 /\ prefix.indexEpoch # 0 /\ ledger.epoch = term
     /\ (prefix.indexEpoch = term \/ Mutation = "use-stale-index")
     /\ head >= ledger.floor /\ head >= prefix.indexThrough
@@ -904,11 +935,13 @@ ReleaseFresh ==
     /\ state' = [state EXCEPT !.prefix.readHeld = FALSE]
 
 AcknowledgeClosure ==
+    /\ (~AuthorityComposition \/ Serving)
     /\ head = 1 /\ ~prefix.closureAcknowledged /\ ledger.epoch = term
     /\ ((1 \in ledger.recovery /\ Needs(1) \subseteq present) \/ Mutation = "ack-before-closure")
     /\ state' = [state EXCEPT !.prefix.closureAcknowledged = TRUE]
 
 InstallRecoveryFence ==
+    /\ (~AuthorityComposition \/ Serving)
     /\ ~prefix.fence /\ ledger.epoch = term /\ DecisionVisible
     /\ ledger.recovery = {1} /\ Needs(1) \subseteq present
     /\ state' = [state EXCEPT !.prefix.fence = TRUE, !.ledger.version = @ + 1]
@@ -973,7 +1006,7 @@ ArmErasure ==
     /\ state' = [state EXCEPT !.erasure = "armed"]
 
 AdmitTransport ==
-    /\ Serving /\ reader = "open" /\ transport.phase = "unset"
+    /\ Serving /\ (reader = "open" \/ (AuthorityComposition /\ OldPrefixHold)) /\ transport.phase = "unset"
     /\ state.erasure \in {"open", "prepared"}
     /\ state' = [state EXCEPT !.transport.phase = "admitted", !.transport.deadline = 1]
 
@@ -1356,7 +1389,22 @@ MetadataNext ==
     \/ \E r \in MetadataReaders : CloseMetadataReader(r) \/ (\E g \in 1..3 : AdmitMetadataReader(r, g))
     \/ \E x \in Names : Collect(x) \/ Delete(x) \/ Settle(x)
 
+AuthorityCompositionNext ==
+    \/ PrefixNext
+    \/ BeginIO \/ DrainIO
+    \/ \E cut \in 0..1 : AdmitRecovery(cut)
+    \/ FinishRecovery(FALSE) \/ BeginBodyIO \/ DrainBodyIO
+    \/ OpenCurrentQuery \/ CloseCurrentQuery \/ BeginCurrentIO \/ DrainCurrentIO
+    \/ AdmitTransport \/ AdvanceTransportTime \/ RefuseTransport
+    \/ \E complete \in BOOLEAN : WriteTransport(complete)
+    \/ AdvanceCutFloor \/ DisposeResidence \/ EndSession \/ SettleResidence
+    \/ \E name \in Names : Collect(name) \/ Delete(name) \/ Settle(name)
+
+AuthorityCompositionState == [state EXCEPT !.ledger.version = 0,
+    !.prefix.publications = Cardinality(@)]
+
 Next == CASE Profile = "cache" -> CacheNext
+          [] AuthorityComposition -> AuthorityCompositionNext
           [] RetryProfile -> RetryNext
           [] MetadataProfile -> MetadataNext
           [] CatalogFloorProfile -> CatalogFloorNext
@@ -1384,7 +1432,7 @@ Spec ==
     /\ (HandoffProfile => HandoffFair)
     /\ (OffloadedProfile => OffloadedFair)
     /\ (Profile \notin {"cache", "dependencies", "certified-prefix", "receipt-clock", "erasure-transport",
-                            "ordered-reader", "retry", "catalog-floor", "replica-reader", "replica-archive", "reference-manifest",
+                            "ordered-reader", "retry", "catalog-floor", "authority-composition", "replica-reader", "replica-archive", "reference-manifest",
                             "shared-reference-revision", "offloaded-replica"} => Fair)
 
 TypeOK ==
@@ -1444,6 +1492,7 @@ TypeOK ==
     /\ state.cutFloor \in 0..head
     /\ state.currentQuery \in {"none", "open", "closed"}
     /\ retryScan \in BOOLEAN
+    /\ state.currentIO \in {"idle", "active", "drained"}
     /\ cache.generation \in 0..1
     /\ cache.canonical \in {"none", "old", "fresh"}
     /\ cache.oldEntry \in {"none", "canonical", "private"}
@@ -1574,8 +1623,9 @@ PublishedForkHasInventory == Profile \in {"residence", "dependencies"} /\ fork =
     state.forkInventoryComplete
 ClosedAfterDrain == ~Serving =>
     /\ reader # "open" /\ state.currentQuery # "open" /\ io # "active" /\ state.bodyIO # "active"
-    /\ ~TransportActive /\ state.activeRecovery = 2
-FloorKeepsHeldCatalogs == state.cutFloor = 1 => ReaderNeeds = {}
+    /\ ~TransportActive /\ ~prefix.readHeld /\ state.activeRecovery = 2 /\ state.currentIO # "active"
+FloorKeepsHeldCatalogs == state.cutFloor = 1 => ~OldCutHeld
+CertifiedIoRetained == AuthorityComposition /\ io = "active" => Needs(0) \subseteq Reach
 RetainedCutsReadable == (ReaderNeeds \cup RecoveryNeeds) \subseteq present /\
     (Serving => Needs(head) \subseteq present)
 ReplaySurvivesTrim ==
@@ -1679,9 +1729,10 @@ AcknowledgedDecision == prefix.acknowledged => DecisionVisible
 FreshIndexHasPublication == prefix.indexThrough = 1 => DecisionVisible
 DecisionSurvivesActivation == ledger.epoch = 2 /\ prefix.acknowledged => prefix.activationFloor = 1
 FreshCapture == prefix.captureEpoch = prefix.captureIndex
-AcknowledgedClosure == prefix.closureAcknowledged =>
+AcknowledgedClosure == (~AuthorityComposition \/ Serving) /\ prefix.closureAcknowledged =>
     1 \in ledger.recovery /\ Needs(1) \subseteq present /\ ledger.floor <= 1
-RecoveryFenceProtectsDeletion == ("old" \in ledger.granted \/ ledger.floor = 1) => prefix.fence
+RecoveryFenceProtectsDeletion ==
+    (((~AuthorityComposition \/ Serving) /\ "old" \in ledger.granted) \/ ledger.floor = 1) => prefix.fence
 BoundedAppend == clock.decision # "unset" => clock.chosen > 0 /\ clock.chosen <= clock.observed
 ExternalClamp == clock.mode = "external" =>
     clock.chosen = (IF clock.requested > clock.observed THEN clock.observed ELSE clock.requested)
