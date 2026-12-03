@@ -133,6 +133,60 @@ theorem bounded_condition_applies_its_delta_only_on_the_primary_branch :
       Resolve.runProgram counterPort 2 program = .ok [counterWrite 9] := by
   exact ⟨rfl, rfl⟩
 
+theorem inverted_bounds_refuse_a_bounded_alternative :
+    let condition : Resolve.AlternativeCondition := .boundedAdd counterCell ⟨1, 2, 0⟩
+    let fallback : Resolve.ProposedOp Int64 := .write (counterWrite 9)
+    Resolve.runProgram counterPort 1 (.assertElse condition .empty fallback) =
+      .error (.counterOutOfBounds counterCell) := rfl
+
+private def secondCounterCell : Resolve.CounterCell :=
+  { counterCell with iid := Vector.replicate 16 8 }
+
+private def pairedCounters : Resolve.ProgramPort (Int64 × Int64) Int64 where
+  holds := fun _ _ => .ok false
+  counter := fun (first, second) cell =>
+    .ok (some (if cell.iid = counterCell.iid then first else second))
+  counterValue := fun _ _ value => value
+  apply := fun current op => match op with
+    | .put _ iid _ value =>
+      if iid = counterCell.iid then (value, current.2) else (current.1, value)
+    | _ => current
+
+private def counterGroup : Resolve.BoundedAddGroup where
+  adds := [(counterCell, ⟨1, 0, 9⟩), (secondCounterCell, ⟨2, 0, 3⟩)]
+  nonempty := by simp
+  distinct := by decide
+
+theorem a_counter_group_prepends_every_write_or_only_runs_the_fallback :
+    let primary : Resolve.ProposedOp Int64 := .boundedAdd counterCell ⟨1, 0, 9⟩
+    let fallback : Resolve.ProposedOp Int64 := .boundedAdd counterCell ⟨7, 0, 9⟩
+    let program := Resolve.ProposedOp.assertElse (.boundedAddGroup counterGroup) primary fallback
+    let second : Op Int64 := .put secondCounterCell.table secondCounterCell.iid secondCounterCell.valid 3
+    Resolve.runProgram pairedCounters (1, 1) program = .ok [counterWrite 2, second, counterWrite 3] ∧
+      Resolve.runProgram pairedCounters (1, 2) program = .ok [counterWrite 8] := by
+  exact ⟨rfl, rfl⟩
+
+theorem a_counter_group_checks_later_evidence_after_a_bound_miss :
+    let port : Resolve.ProgramPort (Int64 × Int64) Int64 :=
+      { pairedCounters with
+        counter := fun state cell =>
+          if cell.iid = secondCounterCell.iid then
+            .error (.counterUnavailable cell)
+          else
+            pairedCounters.counter state cell }
+    let fallback : Resolve.ProposedOp Int64 := .write (counterWrite 9)
+    Resolve.runProgram port (9, 0) (.assertElse (.boundedAddGroup counterGroup) .empty fallback) =
+      .error (.counterUnavailable secondCounterCell) := rfl
+
+theorem an_assertion_group_checks_later_evidence_after_a_false_predicate :
+    let unavailable : Digest := Vector.replicate 32 1
+    let group : Resolve.AssertionGroup := ⟨[stagedDigest, unavailable], by simp⟩
+    let port := { counterPort with holds := fun _ predicate =>
+      if predicate = unavailable then .error (.assertionUnavailable predicate) else .ok false }
+    let fallback : Resolve.ProposedOp Int64 := .write (counterWrite 9)
+    Resolve.runProgram port 0 (.assertElse (.assertAll group) .empty fallback) =
+      .error (.assertionUnavailable unavailable) := rfl
+
 private def counterMachine : Machine Int64 (Batch Int64) :=
   ⟨0, fun current batch => batch.ops.foldl counterStep current⟩
 

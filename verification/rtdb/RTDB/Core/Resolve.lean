@@ -227,9 +227,22 @@ structure CounterCell where
   valid : Span
   deriving DecidableEq, Repr
 
+structure BoundedAddGroup where
+  adds : List (CounterCell × BoundedAdd)
+  nonempty : adds ≠ []
+  distinct : (adds.map fun (cell, _) => (cell.table, cell.iid)).Nodup
+  deriving Repr
+
+structure AssertionGroup where
+  predicates : List Digest
+  nonempty : predicates ≠ []
+  deriving Repr
+
 inductive AlternativeCondition where
   | assertion (predicate : Digest)
+  | assertAll (group : AssertionGroup)
   | boundedAdd (cell : CounterCell) (spec : BoundedAdd)
+  | boundedAddGroup (group : BoundedAddGroup)
   deriving Repr
 
 inductive ProposedOp (V : Type) where
@@ -258,8 +271,14 @@ structure ProgramPort (S V : Type) where
 private def boundedWrite (port : ProgramPort S V) (s : S) (cell : CounterCell) (spec : BoundedAdd) :
     Except ProgramRefusal (Option (Op V)) := do
   let current ← port.counter s cell
+  if spec.max.toInt < spec.min.toInt then throw (.counterOutOfBounds cell)
   return (spec.apply (current.getD 0)).map fun next =>
     .put cell.table cell.iid cell.valid (port.counterValue s cell next)
+
+private def boundedGroupWrites (port : ProgramPort S V) (s : S) (group : BoundedAddGroup) :
+    Except ProgramRefusal (Option (List (Op V))) := do
+  let checked ← group.adds.mapM fun (cell, spec) => boundedWrite port s cell spec
+  return checked.mapM id
 
 def runProgram (port : ProgramPort S V) (s : S) : ProposedOp V → Except ProgramRefusal (List (Op V))
   | .write op => .ok [op]
@@ -269,12 +288,21 @@ def runProgram (port : ProgramPort S V) (s : S) : ProposedOp V → Except Progra
     | some op => .ok [op]
   | .assertElse (.assertion predicate) primary fallback => do
     if ← port.holds s predicate then runProgram port s primary else runProgram port s fallback
+  | .assertElse (.assertAll group) primary fallback => do
+    let outcomes ← group.predicates.mapM (port.holds s)
+    if outcomes.all id then runProgram port s primary else runProgram port s fallback
   | .assertElse (.boundedAdd cell spec) primary fallback => do
     match ← boundedWrite port s cell spec with
     | none => runProgram port s fallback
     | some op =>
       let ops ← runProgram port (port.apply s op) primary
       return op :: ops
+  | .assertElse (.boundedAddGroup group) primary fallback => do
+    match ← boundedGroupWrites port s group with
+    | none => runProgram port s fallback
+    | some writes =>
+      let ops ← runProgram port (writes.foldl port.apply s) primary
+      return writes ++ ops
   | .sequence first next => do
     let before ← runProgram port s first
     let after ← runProgram port (before.foldl port.apply s) next
