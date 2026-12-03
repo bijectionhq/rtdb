@@ -199,6 +199,11 @@ NominalReaderSweepRoots == UNION {ReaderSweepNeeds(cut) : cut \in CurrentSweepRe
 CapturedReaderSweepRoots == IF ExactReaderSweep THEN readerSweep.plan.protected ELSE
     {name \in ReaderSweepNames : readerSweep.plan.floor < ReaderSweepRetired(name) /\ Mutation # "sweep-trusts-late-release"}
 
+\* Version 0 is hidden older data. The durable decision closes version 1.
+\* Versions 2 and 3 are newer publications at the same key.
+exactRetry == state.exactRetry
+ExactRetryProfile == Profile = "exact-retirement-retry"
+
 catalog == state.catalog
 CatalogCutProfile == Profile = "catalog-cut"
 CatalogAdmitted == catalog.readState = "admitted"
@@ -318,6 +323,7 @@ Init ==
     \E releaseReceipt \in (IF ReleaseReceiptProfile THEN {"matching", "other-cut", "unsigned"} ELSE {"matching"}) :
     \E initialObject \in (IF UnversionedProfile THEN {"original", "missing"} ELSE {"original"}) :
     \E initialCopySource \in (IF CopyEvidenceProfile THEN {0, 1, 3, 4} ELSE {1}) :
+    \E initialVersions \in (IF ExactRetryProfile THEN {{1}, {0, 1}} ELSE {{1}}) :
     state = [ledger |-> [epoch |-> 1, version |-> 0, reader |-> FALSE,
                   recovery |-> (IF RetryProfile THEN {1} ELSE {0}), producer |-> ~ResidenceReplay, floor |-> 0,
                   granted |-> {}, dead |-> {}],
@@ -360,6 +366,9 @@ Init ==
                                 copied |-> MissingCopyEvidence, copiedMetadata |-> 0, published |-> FALSE],
              readerSweep |-> [current |-> 0, readers |-> [id \in ReaderSweepReaders |-> NoSweepReader],
                               released |-> {}, plan |-> NoReaderSweep],
+             exactRetry |-> [versions |-> initialVersions, published |-> {}, issued |-> {}, pending |-> {},
+                             acknowledged |-> FALSE, observedAbsent |-> FALSE,
+                             settled |-> FALSE, completedAfterSettlement |-> FALSE],
              catalog |-> [received |-> 0, transactionHead |-> 0, floor |-> 0,
                           capture |-> 0, stamp |-> 0, readState |-> "idle"],
              catalogFloor |-> [head |-> 0, receipt |-> 0, floor |-> 0, readPhase |-> "idle", cut |-> OpaqueView,
@@ -2069,6 +2078,40 @@ RepairAnchorNext ==
     \/ \E file \in present : SelectRepairDeletion(file)
     \/ \E file \in RepairFiles : Collect(file) \/ Delete(file) \/ Settle(file)
 
+SubmitExactVersionRemoval(request) ==
+    /\ ~exactRetry.settled /\ request \in {1, 2} \ exactRetry.issued
+    /\ (0 \notin exactRetry.versions \/ exactRetry.published # {} \/ Mutation = "exact-retry-skips-current-version")
+    /\ state' = [state EXCEPT !.exactRetry.issued = @ \cup {request}, !.exactRetry.pending = @ \cup {request}]
+
+PublishExactVersionReplacement(version) ==
+    /\ version \in {2, 3} \ exactRetry.published
+    /\ state' = [state EXCEPT !.exactRetry.versions = @ \cup {version}, !.exactRetry.published = @ \cup {version}]
+
+AcknowledgeExactVersionRemoval ==
+    /\ exactRetry.pending # {} /\ ~exactRetry.acknowledged
+    /\ state' = [state EXCEPT !.exactRetry.acknowledged = TRUE]
+
+ApplyExactVersionRemoval(request) ==
+    /\ request \in exactRetry.pending
+    /\ state' = [state EXCEPT !.exactRetry.pending = @ \ {request},
+        !.exactRetry.versions = IF Mutation = "exact-retry-removes-path" THEN {} ELSE @ \ {1},
+        !.exactRetry.completedAfterSettlement = (@ \/ (exactRetry.settled /\ 2 \in exactRetry.versions))]
+
+ObserveExactVersionAbsence ==
+    /\ exactRetry.issued # {} /\ ~exactRetry.observedAbsent
+    /\ (1 \notin exactRetry.versions \/ Mutation = "exact-retry-trusts-partial-inventory")
+    /\ state' = [state EXCEPT !.exactRetry.observedAbsent = TRUE]
+
+SettleExactVersionRemoval ==
+    /\ ~exactRetry.settled
+    /\ (exactRetry.observedAbsent \/ (exactRetry.acknowledged /\ Mutation = "exact-retry-trusts-reply"))
+    /\ state' = [state EXCEPT !.exactRetry.settled = TRUE]
+
+ExactRetryNext ==
+    \/ \E request \in {1, 2} : SubmitExactVersionRemoval(request) \/ ApplyExactVersionRemoval(request)
+    \/ \E version \in {2, 3} : PublishExactVersionReplacement(version)
+    \/ AcknowledgeExactVersionRemoval \/ ObserveExactVersionAbsence \/ SettleExactVersionRemoval
+
 Next == CASE Profile = "cache" -> CacheNext
           [] AuthorityComposition -> AuthorityCompositionNext
           [] RetryProfile -> RetryNext
@@ -2097,6 +2140,7 @@ Next == CASE Profile = "cache" -> CacheNext
           [] RetirementProfile -> ResidenceRetirementNext
           [] PublicationRetirementProfile -> PublicationRetirementNext
           [] RepairAnchorProfile -> RepairAnchorNext
+          [] ExactRetryProfile -> ExactRetryNext
           [] OTHER -> NextAt(1)
 
 Fair ==
@@ -2112,7 +2156,7 @@ Spec ==
                             "ordered-reader", "retry", "catalog-floor", "authority-composition", "replica-reader", "replica-archive", "reference-manifest",
                             "shared-reference-revision", "offloaded-replica", "checkpoint-replay-copy", "reset-retirement", "retained-release-receipt",
                             "fragment-residence", "unversioned-retirement", "checkpoint-copy-evidence", "reader-sweep-floor", "reader-sweep-exact",
-                            "residence-retirement", "retirement-publication", "repair-anchor-retention"} => Fair)
+                            "residence-retirement", "retirement-publication", "repair-anchor-retention", "exact-retirement-retry"} => Fair)
 
 PublicationCertificateFollowsInstall == publicationRetirement.certified => publicationRetirement.installed >= 1
 PublicationCurrentCatalogReadable == PublicationHeadNames \subseteq present
@@ -2417,6 +2461,12 @@ ReleasedWhileLatestReaderNeverObserved == ~("old" \notin present /\ "overlap" \n
     /\ \E id \in ReaderSweepReaders : readerSweep.readers[id].open /\ readerSweep.readers[id].catalog = 2)
 LaterObjectRetainedWithEarlierReader == (readerSweep.current = 2 /\ 0 \in CurrentSweepReaders)
     => "later" \in present
+
+SettlementRequiresExactAbsence == exactRetry.settled => 1 \notin exactRetry.versions
+ReplacementSurvivesRemoval == exactRetry.published \subseteq exactRetry.versions
+OlderDataStaysHidden == exactRetry.versions # {0}
+NeverCompletesAfterSettlement == ~exactRetry.completedAfterSettlement
+
 
 CatalogReadable == CatalogAdmitted => Needs(catalog.capture) \subseteq present
 NoRefusedStale == catalog.readState # "refused"

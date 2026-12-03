@@ -1214,6 +1214,35 @@
       "name": "tlc-rtdb-reclaim-repair-anchor-granted-at-restart-witness",
       "config": "verification/tla/RTDBReclaim-repair-anchor-granted-at-restart-witness.cfg",
       "violation": "action:NeverDeletesRepairAfterRestart"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-exact-retirement-retry",
+      "config": "verification/tla/RTDBReclaim-exact-retirement-retry.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-exact-retirement-retry-delete-by-path",
+      "config": "verification/tla/RTDBReclaim-exact-retirement-retry-delete-by-path.cfg",
+      "violation": "ReplacementSurvivesRemoval"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-exact-retirement-retry-trust-reply",
+      "config": "verification/tla/RTDBReclaim-exact-retirement-retry-trust-reply.cfg",
+      "violation": "SettlementRequiresExactAbsence"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-exact-retirement-retry-trust-partial-inventory",
+      "config": "verification/tla/RTDBReclaim-exact-retirement-retry-trust-partial-inventory.cfg",
+      "violation": "SettlementRequiresExactAbsence"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-exact-retirement-retry-expose-older-data",
+      "config": "verification/tla/RTDBReclaim-exact-retirement-retry-expose-older-data.cfg",
+      "violation": "OlderDataStaysHidden"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-exact-retirement-retry-late-retry-witness",
+      "config": "verification/tla/RTDBReclaim-exact-retirement-retry-late-retry-witness.cfg",
+      "violation": "NeverCompletesAfterSettlement"
     }
   ]
 }

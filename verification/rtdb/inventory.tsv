@@ -777,6 +777,12 @@ verification/tla/RTDBReclaim-erasure-ignore-transport.cfg	-	tla	keep	r-w3-reclai
 verification/tla/RTDBReclaim-erasure-skip-transport-deadline.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
 verification/tla/RTDBReclaim-erasure-transport.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
 verification/tla/RTDBReclaim-erasure-use-revoked-cache.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
+verification/tla/RTDBReclaim-exact-retirement-retry-delete-by-path.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
+verification/tla/RTDBReclaim-exact-retirement-retry-expose-older-data.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
+verification/tla/RTDBReclaim-exact-retirement-retry-late-retry-witness.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
+verification/tla/RTDBReclaim-exact-retirement-retry-trust-partial-inventory.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
+verification/tla/RTDBReclaim-exact-retirement-retry-trust-reply.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
+verification/tla/RTDBReclaim-exact-retirement-retry.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
 verification/tla/RTDBReclaim-fragment-residence-ignore-epoch.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
 verification/tla/RTDBReclaim-fragment-residence-matching-witness.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
 verification/tla/RTDBReclaim-fragment-residence-rebind.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
