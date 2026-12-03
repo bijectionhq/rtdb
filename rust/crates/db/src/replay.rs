@@ -3,14 +3,14 @@ use std::{collections::VecDeque, sync::Arc};
 use rtdb_format::journal::{Hold, Record, StoreHoldChange};
 use rtdb_index::{
     catalog::{BoundedCatalog, CatalogEvent, FoldImage, PageCache},
-    fold_meta::{FoldMetaEffect, PinnedRoot},
+    fold_meta::{FoldMeta, FoldMetaEffect, PinnedRoot},
     head::HeadState,
     store::{KeyRange, closure_fence::{check_unapplied_closures, needs_closure_check}},
 };
 use rtdb_store::ObjectStore;
 use rtdb_stream_journal::{Epoch, JournalError, Lsn};
 use rtdb_tx::transact::{Receipt, TransactState, TransactionRecord};
-use rtdb_types::{Anomaly, Result, Timestamp, kernel::{Announce, ObjectRef, Pos}, rtdb_v1::Basis};
+use rtdb_types::{Anomaly, Result, Timestamp, TransactionKey, kernel::{Announce, ObjectRef, Pos}, rtdb_v1::Basis};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
@@ -58,6 +58,14 @@ pub(crate) struct Announced {
     pub(crate) announce: Announce,
     /// The top page the announcement names.
     pub(crate) root: ObjectRef,
+}
+
+impl Announced {
+    /// Whether `announce` names this root again: a root is its `through` and its digest together, and an equal image
+    /// announced at a later `through` is another root.
+    fn names_root_of(&self, announce: &Announce) -> bool {
+        (self.announce.through, self.announce.root) == (announce.through, announce.root)
+    }
 }
 
 /// Why a replay stopped short of the position it was asked to reach.
@@ -120,10 +128,22 @@ pub(crate) struct Committed {
     pub(crate) root: Option<Announced>,
     /// The previous and the newest applied `Announce`: the two recovery roots (K = 2).
     pub(crate) announces: Option<(Option<Announced>, Announced)>,
+    /// The flush cut whose `FlushCut` is applied and whose `Announce` is not.
+    pub(crate) cut: Option<PendingCut>,
     /// The catalog the newest root names: the base the next cut writes its page delta against.
     pub(crate) root_catalog: Option<Arc<BoundedCatalog>>,
     /// The digest of the journal bytes at `head`, when this state read them.
     tail: Option<[u8; 32]>,
+}
+
+/// A flush cut between its `FlushCut` and its `Announce`: the live rows through `hi` are frozen in their own segment, and
+/// the root the cut announces is the catalog with the cut's publications and `meta`, the fold metadata at the `FlushCut`
+/// record at `at`.
+#[derive(Clone)]
+pub(crate) struct PendingCut {
+    pub(crate) at: u64,
+    pub(crate) hi: TransactionKey,
+    pub(crate) meta: Arc<FoldMeta>,
 }
 
 /// A fork's basis, pinned by content: the catalog root announced at `at` and its top-page digest.
@@ -204,6 +224,7 @@ impl Committed {
             holds: Holds::default(),
             root,
             announces,
+            cut: None,
             root_catalog,
             tail: None,
         }
@@ -537,7 +558,7 @@ impl Committed {
     }
 
     /// Loads the catalog leaves the entry at `lsn` folds, ahead of the synchronous `apply` that steps them.
-    /// An `Announce` of a new root, a catalog-only one at the newest root's `through` included, names the catalog as
+    /// An `Announce` of a new root, a catalog-only one or one with an equal image included, names the catalog as
     /// `BoundedCatalog::sealed_under` its generation derives it, whose re-sealing reads pages from the store, so the head
     /// adopts that catalog here; one that re-announces the newest root names it unchanged.
     pub(crate) async fn make_resident(&mut self, lsn: Lsn, entry: &Entry) -> Result<()> {
@@ -548,7 +569,7 @@ impl Committed {
         }
         if let Record::Announce(announce) = &entry.record
             && !self.rooted_catalog(lsn)
-            && self.announces.as_ref().is_none_or(|(_, newest)| newest.announce.root != announce.root)
+            && self.announces.as_ref().is_none_or(|(_, newest)| !newest.names_root_of(announce))
         {
             let head = self.transactions.head().clone();
             let key = rtdb_types::kernel::KeyName { domain: head.catalog.incarnation(), generation: entry.generation };
@@ -662,31 +683,56 @@ impl Committed {
                 }
                 self.generation
             }
+            Record::FlushCut { tx_lsn } => {
+                if !self.rooted(lsn)? {
+                    let hi = self.transactions.head().live().latest_completed_tx()
+                        .filter(|hi| u64::try_from(hi.tx_id.0).ok() == self.coordinates.position(Lsn(*tx_lsn)).ok())
+                        .ok_or_else(|| invalid("A flush cut must freeze the live head"))?;
+                    if self.cut.is_some() || self.transactions.recover_pending().is_some() {
+                        return Err(invalid("A flush cut begins while another is unannounced or a write is undecided"));
+                    }
+                    let head = self.transactions.head().seal_live();
+                    self.cut = Some(PendingCut { at: self.coordinates.position(lsn)?, hi, meta: Arc::clone(&head.meta) });
+                    self.transactions.rebase(head)?;
+                }
+                self.generation
+            }
             Record::Announce(announce) => {
                 if !self.rooted_catalog(lsn) {
                     // A re-announcement names the newest root again, whose own announcement the head has since folded.
-                    let reannounced = self.announces.as_ref().is_some_and(|(_, newest)| newest.announce.root == announce.root);
+                    let reannounced = self.announces.as_ref().is_some_and(|(_, newest)| newest.names_root_of(announce));
+                    // A data root is the state at its `FlushCut`: the catalog with the cut's publications, and the fold
+                    // metadata frozen there. A catalog-only root is the state after the record before its announcement.
+                    let cut = self.cut.as_ref().filter(|cut| !reannounced && announce.through.0 == cut.at).cloned();
+                    if !reannounced && cut.is_none() && announce.through.0 != self.coordinates.position(lsn)? - 1 {
+                        return Err(invalid("The announcement names a position other than the one its root covers"));
+                    }
                     // The floor trails the root by the window its own image folded, which is what a replica opening
                     // from it reads.
-                    let (image, window) = match self.root_catalog.as_ref().filter(|_| reannounced) {
-                        Some(root) if self.names_newest_root()? => {
+                    let (image, window) = match (self.root_catalog.as_ref().filter(|_| reannounced), &cut) {
+                        (Some(root), _) if self.names_newest_root()? => {
                             let meta = root.fold_meta()?.ok_or_else(|| invalid("The re-announced root records no fold metadata"))?;
                             ((**root).clone(), meta.readable_window())
                         }
-                        Some(_) => return Err(invalid("The re-announced root is not the applied catalog")),
-                        None => (self.transactions.head().image()?, self.transactions.head().meta.readable_window()),
+                        (Some(_), _) => return Err(invalid("The re-announced root is not the applied catalog")),
+                        (None, Some(cut)) => (self.transactions.head().catalog.with_fold_meta(&cut.meta)?, cut.meta.readable_window()),
+                        (None, None) => (self.transactions.head().image()?, self.transactions.head().meta.readable_window()),
                     };
                     if image.top_digest() != announce.root || image.fold_digest() != announce.fold {
                         return Err(invalid("The announcement names a catalog root other than the applied one"));
                     }
-                    // A root is the state after the record at its `through`: a new one is cut at the record before
-                    // its announcement, and a re-announcement keeps the original's.
-                    let through = match self.announces.as_ref().filter(|_| reannounced) {
-                        Some((_, newest)) => newest.announce.through.0,
-                        None => self.coordinates.position(lsn)? - 1,
-                    };
-                    if announce.through.0 != through {
-                        return Err(invalid("The announcement names a position other than the one its root covers"));
+                    if let Some((_, newest)) = self.announces.as_ref().filter(|_| reannounced)
+                        && newest.announce.t_through != announce.t_through
+                    {
+                        return Err(invalid("The re-announcement names its root at another system time"));
+                    }
+                    if !self.transactions.head().live().tables_through(rtdb_types::TxId(i64::try_from(announce.through.0)
+                        .map_err(|_| invalid("An announced position exceeds the transaction id range"))?)).is_empty()
+                    {
+                        return Err(invalid("The announced root covers live rows no file it names holds"));
+                    }
+                    if cut.is_some() {
+                        self.cut = None;
                     }
                     if entry.generation != self.generation {
                         if self.generation.checked_add(1) != Some(entry.generation) {

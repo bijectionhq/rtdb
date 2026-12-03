@@ -3116,7 +3116,8 @@ value TallyEffect {
 
 value CatalogRoot {
     -- The top page of one catalog image, named `root_name(incarnation, through)` and stored under that name and its digest.
-    -- A root is the state after the journal record at its `through`: its image folds every record at or below it, definitions and control records included, and every row at or below it is in a file it names.
+    -- A root is the state at its `through`, where its fold metadata and its rows are both exact: its image folds every transaction and control record at or below it, and every row at or below it is in a file it names.
+    -- A data root's `through` is its cut's `FlushCut` record, and its image is the catalog with that cut's publications and the fold metadata at the `FlushCut`; a catalog-only root's is the record before its Announce, with the head's fold metadata.
     -- A root is identified by its `through` and its digest together, in the root registry, leases and fork pins alike.
     -- The top page records the format, the writing incarnation, the position it was folded at, the next page sequence, the fold image, FoldMeta, the table entries and statistics, and one reference per table page.
     -- Each table page lists its leaf pages, and each leaf page holds the live descriptors and file lifetimes of one IID partition prefix.
@@ -3135,7 +3136,8 @@ value Announce {
     -- A replica that opens from a root folds that root's own announcement as it opens, and a fork child starts from its parent's floor at the pinned root, with that root's announcement folded.
     -- The floor is a function of `Announce` and `HistoryWindow` records alone, never of a clock or a replica's retained journal, so the holder, every follower and every root agree on it.
     -- It is held in one place, the image, and an old-cut read's gate and definition eviction both read it; compaction's drop test is to read it too.
-    -- A new root's `through` is the position of the record before its Announce, and a re-announcement keeps the original's; replay refuses any other.
+    -- A new data root's `through` is the position of its pending cut's `FlushCut`, a catalog-only root's the position of the record before its Announce, and a re-announcement keeps the original's; replay refuses any other, and any root that covers a live row.
+    -- A re-announcement names the newest root's `through` and digest together, and its `t_through` too; an equal image announced at a later `through` is a new root.
     through: trie_cat/Position
     root: Bytes                      -- the top page's digest
     codec: Integer
@@ -3160,27 +3162,31 @@ surface CatalogExecution {
 }
 
 rule HolderFlushCut {
-    -- A cut freezes the live index at its head `hi`, writes one L0 file per table written since the last flush, and appends one Publish per table as one acknowledged group.
-    -- Each L0 key is `TrieKey::l0(through)`, with `through = hi.tx_id`; nothing is reachable from a root until an Announce names it.
-    -- Replay folds each Publish into the catalog (rule FoldPublish), and the live index absorbs the cut once every table has.
-    -- The holder then writes the pages changed since its previous root, registers the new root, appends the Announce, trims the journal through its recovery roots and registers what it retains.
+    -- A cut begins between append groups by appending `FlushCut` through the newest completed transaction `hi`; every node folding it seals the live index there and keeps the fold metadata at the record, so writes after it apply to a new live segment.
+    -- Only an undecided timed write holds a cut back; in-flight groups above `hi` do not.
+    -- The holder uploads one L0 file per table with frozen rows off the writer, without holding the database, while later groups go on committing.
+    -- Each L0 key is `TrieKey::l0(hi)`; nothing is reachable from a root until an Announce names it.
+    -- Once the upload completes, the holder appends one Publish per table as one acknowledged group between later groups; replay folds each (rule FoldPublish), and the live index absorbs only the frozen segment once every table has.
+    -- The holder then writes the pages changed since its previous root, registers the new root, appends the Announce through the `FlushCut`, trims the journal through its recovery roots and registers what it retains.
+    -- From `FlushCut` to its Announce the only catalog records are the cut's own Publishes: a derived publication waits in a bounded slot on the writer, refused `rtdb/cut-in-progress` when offered directly, and catalog-only roots wait too; fold metadata records interleave freely, and replay from the root applies them once.
+    -- In the gap after each Announce, before the next cut can begin, the writer admits every waiting publication: erasure rewrites, those absorbing an erase, first, since the database has one open erasure deadline; then a catalog-only root that re-seals pages; then compactions and the rest, each in arrival order.
+    -- The frozen segment stays in the live index until it is absorbed, so admission charges it against the unannounced budget with the rows written since.
+    -- A writer that stops between `FlushCut` and its Announce leaves the cut pending in the journal; its successor uploads the frozen rows not yet published and announces it.
     -- L0 files and pages are sealed under the holder's current generation; a job's outputs under the generation its request names, whose unit key the holder created first.
     -- A root that is not a re-announcement adds its generation to the image's page generations, and re-seals a bounded batch of the pages still sealed under another generation (trie_cat); replay derives the same image before checking the Announce.
     -- A holder with no rows to flush announces a catalog-only root through its head whenever its image has moved past the newest root, as a published rewrite or a definition moves it, or pages remain to re-seal; key reclamation runs it, so an idle database drains a retired generation with no user write.
-    -- A root is cut only at a settled head with no live rows, since it claims every row at or below its `through`; a cut that would cover an unflushed row is a fault (`rtdb/root-covers-unflushed`), and a holder with rows live flushes them first.
+    -- A root claims every row at or below its `through`, so one that would cover a live row there is a fault (`rtdb/root-covers-unflushed`); a catalog-only root is cut only at a settled head with no live rows and no cut pending.
     -- A file admitted before its table's last erase is tainted, and its compaction plan rewrites it alone at its own level, dropping the erased rows.
     -- At the retired generation's erasure deadline, its retirement deadline plus the ledger grace, the holder destroys it whatever still names it, and reports each incarnation whose registered or pinned root still does; readers refuse `rtdb/unit-erased` within the unit-key cache lease.
     -- While a root's files are sealed under a generation other than its own, it offers Rewrite jobs: each copies a bounded batch of one table's files, lowest generation first, under fresh names sealed under the current generation, and publishes the copies as a replacement with the same tries and lifetimes.
-    -- A cut waits for in-flight writes to apply first, so the Announce names a catalog that covers the cut exactly.
     when: FlushDue(hi)
 
-    let through = hi.tx_id
-    let covered = processor.applied_head
+    let cut = FlushCut.created(hi: hi)
 
     ensures:
         for table in live_index.tables_written_since_flush:
-            PublishL0(table, trie_cat/TrieKey.l0(through))
-        Announce.created(through: covered, root: write_root(covered).digest)
+            PublishL0(table, trie_cat/TrieKey.l0(hi.tx_id))
+        Announce.created(through: cut.position, root: write_root(cut.position).digest)
 }
 
 rule FoldPublish {
@@ -3196,6 +3202,7 @@ rule FoldPublish {
 
 rule ReaderInstallsAnnouncedRoot {
     -- Opening, recovery and a reader that does not fold the journal all install a root an Announce names, then replay the records after its `through`, so none the image already folds is folded twice.
+    -- Transaction and control records after `through` apply, those between a data root's `FlushCut` and its Announce included; catalog records at or before the Announce are in the image and are skipped.
     -- Installation checks the codec, the top page's digest against `root`, and σ_cat of the installed image against `fold`, and restores FoldMeta before replay.
     -- An image whose flush coverage falls short of `through`, or whose FoldMeta runs past it, is refused.
     when: ReaderInstallsAnnouncedRoot(announce)

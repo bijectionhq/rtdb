@@ -68,6 +68,14 @@ enum Kind {
     ForkReleased(ForkReleased),
     #[prost(message, tag = "30")]
     NoticeApplied(NoticeApplied),
+    #[prost(message, tag = "31")]
+    FlushCut(FlushCut),
+}
+
+#[derive(Message)]
+struct FlushCut {
+    #[prost(uint64, tag = "1")]
+    tx_lsn: u64,
 }
 
 #[derive(Message)]
@@ -361,6 +369,7 @@ impl TryFrom<&super::Record> for Record {
             Forked { parent, at, root } => Kind::Forked(self::Fork { incarnation: parent.as_bytes().to_vec(), at: *at, root: root.to_vec() }),
             FormatFloor { version } => Kind::FormatFloor(self::FormatFloor { version: *version }),
             HistoryWindow { micros } => Kind::HistoryWindow(self::HistoryWindow { micros: *micros }),
+            FlushCut { tx_lsn } => Kind::FlushCut(self::FlushCut { tx_lsn: *tx_lsn }),
             NoticeApplied { ancestor, position } => Kind::NoticeApplied(self::NoticeApplied {
                 ancestor: ancestor.as_bytes().to_vec(), position: *position,
             }),
@@ -472,6 +481,7 @@ impl TryFrom<Record> for super::Record {
                 },
                 Kind::FormatFloor(floor) => Self::FormatFloor { version: floor.version },
                 Kind::HistoryWindow(window) => Self::HistoryWindow { micros: window.micros },
+                Kind::FlushCut(cut) => Self::FlushCut { tx_lsn: cut.tx_lsn },
                 Kind::NoticeApplied(applied) => Self::NoticeApplied { ancestor: uuid(&applied.ancestor)?, position: applied.position },
                 Kind::GrantAnchor(anchor) => Self::GrantAnchor(match anchor.change.ok_or_else(|| invalid("A grant anchor records its change"))? {
                     AnchorChange::Issued(issued) => super::GrantAnchor::Issued {

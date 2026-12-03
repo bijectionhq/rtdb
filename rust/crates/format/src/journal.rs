@@ -274,6 +274,11 @@ pub enum Record {
         ancestor: uuid::Uuid,
         position: u64,
     },
+    /// A flush cut froze the live rows through the transaction at `tx_lsn`: later rows go to a new live segment, and
+    /// the cut's `Publish` records and its `Announce`, through this record, follow.
+    FlushCut {
+        tx_lsn: u64,
+    },
 }
 
 /// A promise to keep journal positions from `from` on.

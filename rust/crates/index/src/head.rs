@@ -67,6 +67,14 @@ impl HeadState {
         Self::from_parts(catalog, Arc::new(meta), live)
     }
 
+    /// This head with its live index sealed, so the rows applied so far can be frozen for a flush cut while later
+    /// applies go to a new segment.
+    pub fn seal_live(&self) -> Self {
+        let live = Arc::new(self.live().seal());
+        let snapshot = Snapshot::new(Arc::clone(self.snapshot.trie_catalog_ref()), Arc::clone(self.catalog.table_catalog()), live);
+        Self { snapshot, ..self.clone() }
+    }
+
     /// This head with `limits` on its fold metadata's maps: they are not part of the image, so an installed head starts
     /// with the defaults.
     pub fn with_limits(&self, limits: FoldMetaLimits) -> Self {

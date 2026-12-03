@@ -1,7 +1,7 @@
 //! The holder's flush cut (bounded-holder-cutover §2.3).
 //!
-//! A cut freezes the live index at the applied head, writes one L0 file per table written since its last flush, and appends one `Publish` per table.
-//! Replay folds each `Publish` into the catalog, and the live index absorbs the cut once every table has; the writer then writes the catalog pages, appends an `Announce` naming their root, and trims the journal through the previous `Announce`.
+//! A cut appends `FlushCut` through the newest completed transaction, which seals the live index there, and uploads one L0 file per table written since its last flush while later writes go on committing.
+//! It then appends one `Publish` per table, which the live index absorbs once every table has, writes the catalog pages, appends an `Announce` through the `FlushCut`, and trims the journal through the previous `Announce`.
 
 use std::{sync::Arc, time::Duration};
 
@@ -9,13 +9,15 @@ use rtdb_format::{PublishRecord, journal::Record};
 use rtdb_fold::digest::{Digest, chain_link, chain_seed, stored_frame_digest};
 use rtdb_index::{
     catalog::{BoundedCatalog, Decision, PageCache, pressure::Limits},
+    FrozenLive,
+    fold_meta::FoldMeta,
     head::HeadState,
 };
 use rtdb_replication::flush::{FlushPolicy, flush_cut, write_root};
 use rtdb_storage::ObjectStore;
 use rtdb_stream_journal::Lsn;
 use rtdb_types::{
-    Anomaly, AnomalyCategory, MemoryBudget, Result, Timestamp, TransactionKey,
+    Anomaly, AnomalyCategory, MemoryBudget, Result, Timestamp, TxId,
     kernel::{Announce, KeyName, ObjectRef, Pos, Publication},
 };
 
@@ -64,27 +66,6 @@ impl FlushCut {
         trigger == Trigger::Park || self.policy.due(live.live_batch_bytes(), oldest)
     }
 
-    /// Writes the L0 files of every live row, and returns the cut's `hi` and one `Publish` per table.
-    /// Nothing is appended here: the files are durable objects that only an applied `Announce` makes reachable.
-    /// `store` seals the files under the writer's current generation.
-    pub(crate) async fn write(&self, head: &HeadState, store: &Arc<dyn ObjectStore>) -> Result<Option<(TransactionKey, Vec<Record>)>> {
-        let live = head.live();
-        let Some(hi) = live.latest_completed_tx() else { return Ok(None) };
-        let frozen = live.freeze(hi)?;
-        if frozen.is_empty() {
-            return Ok(None);
-        }
-        let through = Pos(u64::try_from(hi.tx_id.0).map_err(|_| Anomaly::fault("rtdb/flush", "A live batch precedes the journal"))?);
-        let mut records = Vec::new();
-        for mut wire in flush_cut(&frozen, through, &head.catalog, store, &self.memory).await? {
-            let outputs = std::mem::take(&mut wire.outputs);
-            let mut publication = Publication::try_from(wire)?;
-            publication.outputs = outputs.iter().cloned().map(ObjectRef::try_from).collect::<Result<_>>()?;
-            records.push(Record::publish(&publication, outputs)?);
-        }
-        Ok((!records.is_empty()).then_some((hi, records)))
-    }
-
     /// Writes the pages of `catalog`, the head's image, named since the previous root, and returns the `Announce` that names the new
     /// one by the position `through` it covers and the system time of the newest transaction folded into it.
     pub(crate) async fn announce(
@@ -96,6 +77,42 @@ impl FlushCut {
     }
 }
 
+/// One flush cut's upload, taken from the head at its `FlushCut` and run off the writer: the frozen rows, the catalog
+/// they publish against, and the store and memory the upload runs in.
+pub(crate) struct CutUpload {
+    at: u64,
+    frozen: FrozenLive,
+    catalog: Arc<BoundedCatalog>,
+    store: Arc<dyn ObjectStore>,
+    memory: Arc<MemoryBudget>,
+}
+
+/// The `Publish` records of the cut whose `FlushCut` is at `at`.
+pub(crate) struct UploadedCut {
+    pub(super) at: u64,
+    pub(super) publications: Vec<Record>,
+}
+
+impl CutUpload {
+    /// Writes one L0 file per table with frozen rows, sealed under the generation the cut began in, and returns one
+    /// `Publish` per table. Nothing is appended: the files are durable objects that only an applied `Announce` makes
+    /// reachable.
+    pub(crate) async fn upload(self) -> Result<UploadedCut> {
+        let mut publications = Vec::new();
+        if !self.frozen.is_empty() {
+            let through = Pos(u64::try_from(self.frozen.hi().tx_id.0)
+                .map_err(|_| Anomaly::fault("rtdb/flush", "A live batch precedes the journal"))?);
+            for mut wire in flush_cut(&self.frozen, through, &self.catalog, &self.store, &self.memory).await? {
+                let outputs = std::mem::take(&mut wire.outputs);
+                let mut publication = Publication::try_from(wire)?;
+                publication.outputs = outputs.iter().cloned().map(ObjectRef::try_from).collect::<Result<_>>()?;
+                publications.push(Record::publish(&publication, outputs)?);
+            }
+        }
+        Ok(UploadedCut { at: self.at, publications })
+    }
+}
+
 impl MultiDatabase {
     /// Runs one flush cut if policy calls for it, and reports the journal position of its `Announce`.
     pub async fn flush(&mut self) -> Result<Option<Lsn>> {
@@ -104,55 +121,79 @@ impl MultiDatabase {
         self.flush_as(tenure, Trigger::Policy).await
     }
 
-    /// The pipeline's cut between commit groups: no refresh, and nothing at all unless policy calls for a cut.
-    pub(super) async fn flush_if_due(&mut self) -> Result<Option<Lsn>> {
-        let Ok(tenure) = self.authority() else { return Ok(None) };
-        self.flush_as(tenure, Trigger::Policy).await
-    }
-
+    /// One whole flush cut, its upload included, as the direct API, a park, a fork basis and a rotation run it.
     pub(super) async fn flush_as(&mut self, tenure: Tenure, trigger: Trigger) -> Result<Option<Lsn>> {
         Box::pin(async move {
-            if !self.settled_for_flush(tenure)? {
-                return match trigger {
-                    Trigger::Policy => Ok(None),
-                    Trigger::Park => Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/flush-unsettled",
-                        "A flush cut waits for the in-flight writes to apply")),
-                };
-            }
-            let head = self.state().transactions.head().clone();
-            if !self.flush_cut.due(&head, (self.clock)(), trigger) {
-                return Ok(None);
-            }
-            let Some((_, publications)) = self.flush_cut.write(&head, &self.sealing()).await? else {
-                return Ok(None);
-            };
-            // Read-back folds each `Publish`, and the live index absorbs the cut at the last of them.
-            self.append_group(tenure, publications).await?;
-            let announced = self.announce_root(tenure).await?;
-            self.trim_to_recovery_roots(tenure).await?;
-            self.register_roots(tenure, None).await?;
-            if let Err(error) = self.reclaim_generations().await {
-                tracing::warn!(code = %error.code, "Key reclamation after a flush did not finish; the next flush retries it");
-            }
-            Ok(Some(announced))
+            let Some(upload) = self.begin_cut(tenure, trigger).await? else { return Ok(None) };
+            let uploaded = upload.upload().await?;
+            self.finish_cut(tenure, uploaded).await
         }).await
     }
 
-    /// Announces the head as a root through the head's position. Its image is the state after every record so far, so it
-    /// may be cut only at a settled head, once every row at or below it is in a file it names.
-    async fn announce_root(&mut self, tenure: Tenure) -> Result<Lsn> {
-        if !self.settled_for_flush(tenure)? {
-            return Err(Anomaly::fault("rtdb/root-unsettled", "A root would be cut below an appended record"));
+    /// Begins a flush cut if policy calls for one, or resumes the one a `FlushCut` left unannounced, and returns its
+    /// upload. A new cut appends `FlushCut` through the newest completed transaction, which seals the live index there:
+    /// later writes apply to a new segment while the upload runs. Only an undecided timed write holds a cut back.
+    pub(crate) async fn begin_cut(&mut self, tenure: Tenure, trigger: Trigger) -> Result<Option<CutUpload>> {
+        if self.state().cut.is_none() {
+            let state = self.state();
+            if state.transactions.recover_pending().is_some() {
+                return match trigger {
+                    Trigger::Policy => Ok(None),
+                    Trigger::Park => Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/flush-unsettled",
+                        "A flush cut waits for the undecided timed write")),
+                };
+            }
+            let head = state.transactions.head();
+            if !self.flush_cut.due(head, (self.clock)(), trigger) {
+                return Ok(None);
+            }
+            let Some(hi) = head.live().latest_completed_tx() else { return Ok(None) };
+            let position = u64::try_from(hi.tx_id.0).map_err(|_| Anomaly::fault("rtdb/flush", "A live batch precedes the journal"))?;
+            let tx_lsn = state.coordinates.lsn(position)?;
+            self.append_group(tenure, vec![Record::FlushCut { tx_lsn: tx_lsn.0 }]).await?;
         }
         let state = self.state();
+        let cut = state.cut.clone().ok_or_else(|| Anomaly::fault("rtdb/flush", "The flush cut did not fold"))?;
         let head = state.transactions.head();
-        if !head.live().last_writes().is_empty() {
+        Ok(Some(CutUpload {
+            at: cut.at,
+            frozen: head.live().freeze(cut.hi)?,
+            catalog: Arc::clone(&head.catalog),
+            store: self.sealing(),
+            memory: Arc::clone(&self.flush_cut.memory),
+        }))
+    }
+
+    /// Appends an uploaded cut's `Publish` records, which the live index absorbs at the last of them, then its
+    /// `Announce` through the `FlushCut`. An upload for a cut another path already announced appends nothing; its files
+    /// are collected unreachable.
+    pub(crate) async fn finish_cut(&mut self, tenure: Tenure, uploaded: UploadedCut) -> Result<Option<Lsn>> {
+        let Some(cut) = self.state().cut.clone().filter(|cut| cut.at == uploaded.at) else { return Ok(None) };
+        if !uploaded.publications.is_empty() {
+            self.append_group(tenure, uploaded.publications).await?;
+        }
+        let announced = self.announce_root(tenure, Pos(cut.at), &cut.meta).await?;
+        self.trim_to_recovery_roots(tenure).await?;
+        self.register_roots(tenure, None).await?;
+        if let Err(error) = self.reclaim_generations().await {
+            tracing::warn!(code = %error.code, "Key reclamation after a flush did not finish; the next flush retries it");
+        }
+        Ok(Some(announced))
+    }
+
+    /// Announces the head's catalog with `meta`, the fold metadata at `through`, as a root through `through`.
+    /// A root claims every row at or below `through`, so none may still be live.
+    pub(super) async fn announce_root(&mut self, tenure: Tenure, through: Pos, meta: &FoldMeta) -> Result<Lsn> {
+        let state = self.state();
+        let head = state.transactions.head();
+        let covered = i64::try_from(through.0).map(TxId)
+            .map_err(|_| Anomaly::fault("rtdb/flush", "An announced position exceeds the transaction id range"))?;
+        if !head.live().tables_through(covered).is_empty() {
             return Err(Anomaly::fault("rtdb/root-covers-unflushed", "A root would cover rows that no file it names holds"));
         }
-        let through = Pos(state.coordinates.position(state.head)?);
-        let t_through = head.meta.head().system_time;
+        let t_through = meta.head().system_time;
         let current = KeyName { domain: crate::head::incarnation(self.options.database), generation: state.generation };
-        let catalog = head.catalog.sealed_under(current).await?.with_fold_meta(&head.meta)?;
+        let catalog = head.catalog.sealed_under(current).await?.with_fold_meta(meta)?;
         let since = match &state.root_catalog {
             Some(since) => Arc::clone(since),
             None => Arc::clone(&crate::head::empty(self.options.database, &self.catalogs).catalog),
@@ -173,6 +214,9 @@ impl MultiDatabase {
         if !self.settled_for_flush(tenure)? {
             return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/publish-unsettled",
                 "A derived publication waits for the in-flight writes to apply"));
+        }
+        if self.state().cut.is_some() {
+            return Err(cut_in_progress());
         }
         let state = self.state();
         let at = Pos(state.coordinates.position(next(state.head)?)?);
@@ -203,7 +247,7 @@ impl MultiDatabase {
         self.announce_catalog(tenure).await?;
         let state = self.state();
         let head = state.transactions.head();
-        if !head.live().last_writes().is_empty() {
+        if !head.live().last_writes().is_empty() || state.cut.is_some() {
             return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/parking", "Rows remain unflushed at the parked head"));
         }
         let (announce, root) = state.announces.as_ref().map(|(_, newest)| (newest.announce.clone(), newest.root))
@@ -227,6 +271,7 @@ impl MultiDatabase {
         let Some((_, newest)) = state.announces.clone() else { return Ok(None) };
         let head = state.transactions.head();
         if !self.settled_for_flush(tenure)?
+            || state.cut.is_some()
             || !head.live().last_writes().is_empty()
             || !head.catalog.image_complete(newest.announce.through)
         {
@@ -236,7 +281,9 @@ impl MultiDatabase {
         if state.names_newest_root()? && !head.catalog.reseal_pending(current) {
             return Ok(None);
         }
-        let at = self.announce_root(tenure).await?;
+        let through = Pos(state.coordinates.position(state.head)?);
+        let meta = Arc::clone(&head.meta);
+        let at = self.announce_root(tenure, through, &meta).await?;
         self.trim_to_recovery_roots(tenure).await?;
         self.register_roots(tenure, None).await?;
         Ok(Some(at))
@@ -272,6 +319,7 @@ impl MultiDatabase {
             let state = self.state();
             let head = state.transactions.head();
             if !self.settled_for_flush(tenure)?
+                || state.cut.is_some()
                 || !head.live().last_writes().is_empty()
                 || !head.catalog.image_complete(newest.announce.through)
                 || !state.names_newest_root()?
@@ -290,7 +338,7 @@ impl MultiDatabase {
     }
 
     /// Appends consecutive control records as one acknowledged group and reports the position of the last.
-    async fn append_group(&mut self, tenure: Tenure, records: Vec<Record>) -> Result<Lsn> {
+    pub(super) async fn append_group(&mut self, tenure: Tenure, records: Vec<Record>) -> Result<Lsn> {
         let generation = self.state().generation;
         let mut writes = Vec::with_capacity(records.len());
         for record in records {
@@ -355,4 +403,8 @@ impl MultiDatabase {
 /// to the database's memory budget.
 pub(crate) fn page_cache(bytes: u64, memory: &Arc<MemoryBudget>) -> Arc<PageCache> {
     PageCache::new(memory.scope_with_limit(usize::try_from(bytes).unwrap_or(usize::MAX)))
+}
+
+pub(crate) fn cut_in_progress() -> Anomaly {
+    Anomaly::new(AnomalyCategory::Busy, "rtdb/cut-in-progress", "The catalog waits for the flush cut in progress to be announced")
 }

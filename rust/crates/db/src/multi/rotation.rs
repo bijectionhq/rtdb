@@ -79,6 +79,8 @@ impl MultiDatabase {
     /// Re-announces the newest root under the next generation, which folds the rotation it commits.
     pub(super) async fn begin_key_rotation(&mut self, tenure: Tenure) -> Result<()> {
         while self.flush_as(tenure, Trigger::Park).await?.is_some() {}
+        // A data root holds the fold metadata at its cut, so the records after it are named by a catalog-only root first.
+        self.announce_catalog(tenure).await?;
         let (_, newest) = self.state().announces.clone()
             .ok_or_else(|| rotation_busy("The database has no announced root to rotate under"))?;
         let cut = self.state().head.0.checked_add(1).map(Lsn).ok_or_else(missing_rotation)?;

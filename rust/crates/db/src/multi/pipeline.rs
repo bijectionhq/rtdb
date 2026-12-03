@@ -33,6 +33,7 @@ use crate::replay::JournalCoordinates;
 use crate::acknowledged::{self, Acknowledged};
 use crate::journal::retained_charge;
 
+use super::flush::UploadedCut;
 use super::{
     Entry, JournalAppend, JournalBudget, Tenure, MultiDatabase, Parked, Role, StoreReadTurn, StoreVersionHoldKey, StoreVersionHoldReply,
     StoreVersionHoldRequest, Stream, Uuid, Writer, missing_receipt, next, no_writer,
@@ -463,7 +464,7 @@ impl Authority {
         } else {
             use rtdb_format::journal::{GrantAnchor, StoreHoldChange};
             match &writes[0].entry.record {
-                Record::Publish(_) | Record::Announce(_) | Record::Removed { .. } => JournalAppend::Flush,
+                Record::Publish(_) | Record::Announce(_) | Record::Removed { .. } | Record::FlushCut { .. } => JournalAppend::Flush,
                 Record::Unhold { .. } | Record::Unpin { .. } | Record::Settle { .. } | Record::Refuse { .. } | Record::ForkReleased { .. }
                 | Record::KeyRotate { .. } | Record::KeyRetirement { .. } | Record::GrantAnchor(GrantAnchor::Settled { .. })
                 | Record::StoreHold { change: StoreHoldChange::Release(_) | StoreHoldChange::DrainedWatch { .. }, .. }
@@ -564,6 +565,10 @@ async fn run(
     let mut barrier = None;
     let mut pending = None;
     let mut closure_route = None;
+    // The flush cut whose files are uploading while groups go on committing, and the derived publications it holds back.
+    let mut upload: Option<JoinHandle<Result<UploadedCut>>>;
+    let mut waiting = Waiting::default();
+    upload = start_cut(&database, &append_settlement).await;
     loop {
         let command = if let Some(control) = pending.take() {
             match control {
@@ -582,15 +587,34 @@ async fn run(
                     pending = control;
                     continue;
                 }
+                uploaded = async { upload.as_mut().expect("guarded by the branch condition").await }, if upload.is_some() => {
+                    upload = None;
+                    Box::pin(finish_cut(&database, &append_settlement, uploaded, &mut waiting)).await;
+                    continue;
+                }
             }
         };
+        match &command {
+            Command::Shutdown { .. } => {
+                // The `FlushCut` stays in the journal, and the next writer resumes the cut.
+                if let Some(handle) = upload.take() {
+                    handle.abort();
+                }
+            }
+            Command::Flush(_) | Command::Park(_) => {
+                if let Some(handle) = upload.take() {
+                    Box::pin(finish_cut(&database, &append_settlement, handle.await, &mut waiting)).await;
+                }
+            }
+            _ => {}
+        }
         match command {
             Command::Transact(work) if work.batchable() => {
                 Box::pin(burst(&database, &append_settlement, &mut input, &mut barrier, &mut controls, &mut pending, work)).await;
-                let _settlement = append_settlement.lock().await;
-                if let Err(error) = Box::pin(async { database.lock().await.flush_if_due().await }).await {
-                    tracing::warn!(code = %error.code, "A flush cut after a commit group did not finish; the next group retries it");
+                if upload.is_none() {
+                    upload = start_cut(&database, &append_settlement).await;
                 }
+                let _settlement = append_settlement.lock().await;
                 if let Err(error) = Box::pin(async { database.lock().await.scan_store_closure(&mut closure_route).await }).await {
                     tracing::warn!(code = %error.code, "A Store closure scan could not advance");
                 }
@@ -679,10 +703,134 @@ async fn run(
                 let _ = reply.send(result);
             }
             Command::PublishDerived(record, reply) => {
-                let result = Box::pin(async { database.lock().await.publish_derived(*record).await }).await;
-                let _ = reply.send(result);
+                if upload.is_none() {
+                    upload = start_cut(&database, &append_settlement).await;
+                }
+                if upload.is_some() {
+                    if let Err((_, reply)) = waiting.offer(record, reply) {
+                        let _ = reply.send(Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/derived-waiting-full",
+                            "Derived publications are waiting for the flush cut in progress")));
+                    }
+                } else {
+                    let result = Box::pin(async { database.lock().await.publish_derived(*record).await }).await;
+                    let _ = reply.send(result);
+                }
             }
         }
+    }
+}
+
+/// Begins a flush cut if policy calls for one, or resumes an unannounced one, between append groups, and spawns its
+/// upload: the database is not held while the files are written.
+async fn start_cut(database: &Mutex<MultiDatabase>, append_settlement: &Mutex<()>) -> Option<JoinHandle<Result<UploadedCut>>> {
+    let _settlement = append_settlement.lock().await;
+    let begun = Box::pin(async {
+        let mut database = database.lock().await;
+        let Ok(tenure) = database.authority() else { return Ok(None) };
+        database.begin_cut(tenure, super::flush::Trigger::Policy).await
+    }).await;
+    match begun {
+        Ok(cut) => cut.map(|cut| tokio::spawn(cut.upload())),
+        Err(error) => {
+            tracing::warn!(code = %error.code, "A flush cut did not begin; the next group retries it");
+            None
+        }
+    }
+}
+
+/// Appends an uploaded cut's publications and its `Announce` between append groups, then admits what waited for it:
+/// erasure rewrites, then re-sealing, then the other derived publications.
+async fn finish_cut(
+    database: &Mutex<MultiDatabase>,
+    append_settlement: &Mutex<()>,
+    uploaded: std::result::Result<Result<UploadedCut>, tokio::task::JoinError>,
+    waiting: &mut Waiting,
+) {
+    let _settlement = append_settlement.lock().await;
+    let mut database = database.lock().await;
+    let finished = match uploaded {
+        Ok(Ok(uploaded)) => match database.authority() {
+            Ok(tenure) => Box::pin(database.finish_cut(tenure, uploaded)).await.map(drop),
+            Err(error) => Err(error),
+        },
+        Ok(Err(error)) => Err(error),
+        Err(_) => Err(Anomaly::fault("rtdb/flush", "The flush cut's upload stopped")),
+    };
+    if let Err(error) = finished {
+        tracing::warn!(code = %error.code, "A flush cut did not finish; the next group resumes it");
+    }
+    let mut resealed = false;
+    for (class, record, reply) in waiting.drain() {
+        if class != DerivedClass::Erasure && !std::mem::replace(&mut resealed, true)
+            && let Ok(tenure) = database.authority()
+            && let Err(error) = Box::pin(database.announce_catalog(tenure)).await
+        {
+            tracing::warn!(code = %error.code, "Re-sealing after a flush cut did not finish; key reclamation retries it");
+        }
+        let result = Box::pin(database.publish_derived(*record)).await;
+        let _ = reply.send(result);
+    }
+    if !resealed
+        && let Ok(tenure) = database.authority()
+        && let Err(error) = Box::pin(database.announce_catalog(tenure)).await
+    {
+        tracing::warn!(code = %error.code, "Re-sealing after a flush cut did not finish; key reclamation retries it");
+    }
+}
+
+/// Which derived publications a flush cut admits first once it is announced: by deadline, so a backlog of compactions
+/// never holds an erasure past its δ_e.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum DerivedClass {
+    /// A rewrite that absorbs an erase. A database has one open δ_e, so these are admitted in arrival order.
+    Erasure,
+    /// A rewrite that moves files to the current key generation, one for one.
+    Reseal,
+    Compaction,
+}
+
+impl DerivedClass {
+    pub(super) fn of(record: &PublishRecord) -> Self {
+        let publication = record.publication();
+        if publication.absorbs_erase.is_some() {
+            Self::Erasure
+        } else if publication.tail.is_none() && publication.drop_markers_below.is_none()
+            && publication.inputs.len() == publication.outputs.len()
+        {
+            Self::Reseal
+        } else {
+            Self::Compaction
+        }
+    }
+}
+
+const WAITING_CAPACITY: usize = 16;
+
+/// Passive: the bounded slot of derived publications a flush cut in progress holds back.
+#[derive(Default)]
+pub(super) struct Waiting {
+    entries: Vec<(DerivedClass, u64, Box<PublishRecord>, Reply<CatalogDecision>)>,
+    arrivals: u64,
+}
+
+impl Waiting {
+    /// Holds `record` until the cut is announced, or hands it back when the slot is full.
+    pub(super) fn offer(&mut self, record: Box<PublishRecord>, reply: Reply<CatalogDecision>)
+        -> std::result::Result<(), (Box<PublishRecord>, Reply<CatalogDecision>)>
+    {
+        if self.entries.len() >= WAITING_CAPACITY {
+            return Err((record, reply));
+        }
+        self.arrivals += 1;
+        self.entries.push((DerivedClass::of(&record), self.arrivals, record, reply));
+        Ok(())
+    }
+
+    /// Every waiting publication, in admission order.
+    pub(super) fn drain(&mut self) -> Vec<(DerivedClass, Box<PublishRecord>, Reply<CatalogDecision>)> {
+        let mut entries = std::mem::take(&mut self.entries);
+        entries.sort_by_key(|(class, arrival, ..)| (*class, *arrival));
+        entries.into_iter().map(|(class, _, record, reply)| (class, record, reply)).collect()
     }
 }
 
@@ -1663,5 +1811,45 @@ fn control_effect(record: &Record) -> Option<FoldMetaEffect> {
             ancestor: ancestor.into_bytes(), position: *position,
         }),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod waiting_tests {
+    use rtdb_types::{TableRef, kernel::{Incarnation, ObjectName, Pos, Publication}};
+
+    use super::*;
+
+    fn record(inputs: u64, absorbs_erase: Option<Pos>) -> Box<PublishRecord> {
+        let publication = Publication {
+            table: TableRef::new("public", "docs"),
+            base: Pos(1),
+            inputs: (0..inputs).map(|seq| ObjectName { incarnation: Incarnation([1; 32]), seq }).collect(),
+            tail: None,
+            outputs: Vec::new(),
+            drop_markers_below: None,
+            absorbs_erase,
+        };
+        Box::new(PublishRecord::new(&publication, Vec::new()).unwrap())
+    }
+
+    #[test]
+    fn an_erasure_rewrite_is_admitted_before_a_reseal_and_a_compaction_that_waited_longer() {
+        let mut waiting = Waiting::default();
+        for record in [record(2, None), record(0, None), record(0, Some(Pos(1)))] {
+            assert!(waiting.offer(record, oneshot::channel().0).is_ok());
+        }
+        let classes = waiting.drain().into_iter().map(|(class, ..)| class).collect::<Vec<_>>();
+        assert_eq!(classes, [DerivedClass::Erasure, DerivedClass::Reseal, DerivedClass::Compaction]);
+        assert!(waiting.drain().is_empty(), "one gap admits every waiting publication");
+    }
+
+    #[test]
+    fn a_full_slot_hands_the_publication_back() {
+        let mut waiting = Waiting::default();
+        for _ in 0..WAITING_CAPACITY {
+            assert!(waiting.offer(record(2, None), oneshot::channel().0).is_ok());
+        }
+        assert!(waiting.offer(record(2, None), oneshot::channel().0).is_err());
     }
 }

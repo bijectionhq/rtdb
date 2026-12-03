@@ -1163,6 +1163,34 @@ async fn a_catalog_only_root_is_not_cut_over_unflushed_rows_and_the_flush_root_c
 }
 
 #[tokio::test]
+async fn roots_with_equal_images_at_different_positions_both_replay() {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, &log, 1).await;
+    writer.transact(&put(1, 1, "flushed")).await.unwrap();
+    writer.flush().await.unwrap().expect("live rows are due");
+    let mut follower = cell.reader(DATABASE, &log).await;
+    let tenure = writer.authority().unwrap();
+    let mut roots = Vec::new();
+    for id in [7u8, 8] {
+        writer.hold_journal([id; 16], Lsn(1), None).await.unwrap();
+        let through = rtdb_types::kernel::Pos(writer.state().coordinates.position(writer.state().head).unwrap());
+        let meta = Arc::clone(&writer.head().meta);
+        writer.announce_root(tenure, through, &meta).await.unwrap();
+        roots.push(writer.state().announces.clone().unwrap().1.announce);
+    }
+    assert_eq!(roots[0].root, roots[1].root, "a hold leaves the image unchanged");
+    assert!(roots[0].through < roots[1].through);
+
+    follower.refresh().await.unwrap();
+    let newest = follower.state().announces.clone().unwrap().1.announce;
+    assert_eq!((newest.through, newest.root), (roots[1].through, roots[1].root), "the follower folds both as new roots");
+    assert_eq!(follower.head().image().unwrap().fold_digest(), writer.head().image().unwrap().fold_digest());
+    let mut reopened = cell.reader(DATABASE, &log).await;
+    assert!(reopened.tx_status(&[1; 16]).await.is_ok(), "a residence opens from the later root");
+}
+
+#[tokio::test]
 async fn a_fork_from_a_catalog_only_root_inherits_the_definition_since_the_last_flush() {
     let cell = Cell::new();
     let log = cell.log(DATABASE).await;
@@ -1180,6 +1208,129 @@ async fn a_fork_from_a_catalog_only_root_inherits_the_definition_since_the_last_
     assert_eq!(head.meta.definition_at(&table(), head.cut().system_time).and_then(|definition| definition.ttl_micros),
         Some(1_000_000));
     assert!(child.tx_status(&[1; 16]).await.is_ok());
+}
+
+#[tokio::test]
+async fn writes_commit_while_a_cut_uploads_and_a_follower_from_its_root_has_every_acknowledged_write() {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, &log, 1).await;
+    writer.transact(&put(1, 1, "frozen")).await.unwrap();
+    let tenure = writer.authority().unwrap();
+    let upload = writer.begin_cut(tenure, flush::Trigger::Park).await.unwrap().expect("live rows are due");
+    let cut = writer.state().cut.clone().expect("the FlushCut folded");
+
+    writer.transact(&put(2, 2, "during the upload")).await.expect("a write commits while the cut uploads");
+    let declared = writer.transact(&ttl(3, 1_000_000)).await.unwrap();
+    assert!(declared.basis.position() > cut.at, "the definition follows the cut");
+    let uploaded = upload.upload().await.unwrap();
+    writer.finish_cut(tenure, uploaded).await.unwrap().expect("the cut is announced");
+    let (_, newest) = writer.state().announces.clone().unwrap();
+    assert_eq!(newest.announce.through.0, cut.at, "a data root is the state at its FlushCut");
+    assert_eq!(newest.announce.t_through, cut.meta.head().system_time);
+    assert!(writer.state().cut.is_none());
+    assert!(writer.tx_status(&[2; 16]).await.is_ok(), "the write after the cut stays live");
+    writer.transact(&put(4, 4, "after")).await.unwrap();
+
+    let mut follower = cell.reader(DATABASE, &log).await;
+    for key in [1u8, 2, 4] {
+        assert!(follower.tx_status(&[key; 16]).await.is_ok(), "the follower has write {key}");
+    }
+    let head = follower.head();
+    assert_eq!(head.meta.definition_at(&table(), head.cut().system_time).and_then(|definition| definition.ttl_micros),
+        Some(1_000_000), "the definition after the cut folds once, from the journal");
+    assert_eq!(head.image().unwrap().fold_digest(), writer.head().image().unwrap().fold_digest());
+}
+
+#[tokio::test]
+async fn a_writer_that_stopped_between_a_cuts_publications_and_its_announce_is_succeeded_with_no_loss() {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, &log, 1).await;
+    writer.transact(&put(1, 1, "published")).await.unwrap();
+    let tenure = writer.authority().unwrap();
+    let upload = writer.begin_cut(tenure, flush::Trigger::Park).await.unwrap().expect("live rows are due");
+    writer.transact(&put(2, 2, "live")).await.unwrap();
+    let uploaded = upload.upload().await.unwrap();
+    writer.append_group(tenure, uploaded.publications).await.unwrap();
+    drop(writer);
+    log.release(Epoch(1), None).await.unwrap();
+
+    let mut successor = cell.writer(DATABASE, &log, 2).await;
+    assert!(successor.state().cut.is_some(), "the successor replays the unannounced cut");
+    successor.flush().await.unwrap().expect("the successor announces the cut it resumed");
+    assert!(successor.state().cut.is_none());
+    let mut follower = cell.reader(DATABASE, &log).await;
+    assert!(follower.tx_status(&[1; 16]).await.is_ok(), "the published row is in the root's files");
+    assert!(follower.tx_status(&[2; 16]).await.is_ok(), "the later row replays from the journal");
+}
+
+#[tokio::test]
+async fn a_derived_publication_waits_for_the_cut_in_progress_and_lands_after_its_announce() {
+    use rtdb_maintenance::jobs::{JobBuilder, JobReply};
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, &log, 1).await;
+    writer.transact(&put(1, 1, "before")).await.unwrap();
+    writer.flush().await.unwrap().expect("live rows are due");
+    writer.rotate_keys().await.unwrap();
+    let requests = cell.storage.rewrite_requests(DATABASE, writer.job_root().unwrap()).await.unwrap();
+    let built = crate::domain::DomainJobs(&cell.storage).build(&requests[0], &tokio_util::sync::CancellationToken::new())
+        .await.unwrap().expect("the root offers the rewrite");
+
+    writer.transact(&put(2, 2, "cut")).await.unwrap();
+    let tenure = writer.authority().unwrap();
+    let upload = writer.begin_cut(tenure, flush::Trigger::Park).await.unwrap().expect("live rows are due");
+    let JobReply::Built(record) = built else { panic!("a built job") };
+    assert_eq!(writer.publish_derived(record.clone()).await.unwrap_err().code, "rtdb/cut-in-progress");
+    let uploaded = upload.upload().await.unwrap();
+    writer.finish_cut(tenure, uploaded).await.unwrap().expect("the cut is announced");
+    assert_eq!(writer.publish_derived(record).await.unwrap(), rtdb_index::catalog::Decision::Applied);
+
+    let follower = cell.reader(DATABASE, &log).await;
+    assert_eq!(follower.head().image().unwrap().fold_digest(), writer.head().image().unwrap().fold_digest());
+}
+
+#[tokio::test]
+async fn admission_counts_the_rows_a_stalled_upload_holds() {
+    let cell = Cell::with_limits(Limits { unannounced_bytes: 256 << 10, l0_files_per_table: 64 });
+    let log = cell.log(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, &log, 1).await;
+    let text = "x".repeat(16 << 10);
+    let mut key = 0u8;
+    loop {
+        key += 1;
+        match writer.transact(&put(key, i64::from(key), &text)).await {
+            Ok(_) => {}
+            Err(error) => {
+                assert_eq!(error.code, "rtdb/overloaded-unannounced-bytes");
+                break;
+            }
+        }
+        assert!(key < 200, "admission refuses before U is exceeded");
+    }
+    let tenure = writer.authority().unwrap();
+    let _stalled = writer.begin_cut(tenure, flush::Trigger::Park).await.unwrap().expect("live rows are due");
+    assert_eq!(writer.transact(&put(key, i64::from(key), &text)).await.unwrap_err().code,
+        "rtdb/overloaded-unannounced-bytes", "the frozen rows still count against U while their upload is stalled");
+    assert!(writer.unannounced.unannounced() <= 256 << 10);
+}
+
+#[tokio::test]
+async fn a_continuous_writer_through_the_pipeline_still_cuts_and_a_follower_has_every_write() {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let writer = cell.writer(DATABASE, &log, 1).await;
+    let database = Arc::new(tokio::sync::Mutex::new(writer));
+    let pipeline = crate::WritePipeline::start(Arc::clone(&database));
+    for key in 1..=40u8 {
+        pipeline.transact(put(key, i64::from(key), "continuous")).await.unwrap();
+    }
+    assert!(database.lock().await.state().announces.is_some(), "cuts ran between the groups with no explicit flush");
+    let mut follower = cell.reader(DATABASE, &log).await;
+    for key in 1..=40u8 {
+        assert!(follower.tx_status(&[key; 16]).await.is_ok(), "the follower has write {key}");
+    }
 }
 
 #[tokio::test]
