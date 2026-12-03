@@ -44,8 +44,8 @@ Whole-residence disposal requires the provider read to drain, excludes fork publ
 The bounded model has two catalog cuts, three publications, one query, one in-flight provider read, one recovery cursor and one fork.
 TLC explored 1,063 distinct states. Nine weakened rules violate the corresponding composed invariant.
 The reachability cases cover exact reclamation while a current query is open and whole-residence settlement after a trim and fork copy.
-Apalache independently checks the conjunction and the trim control.
-See the [runner](../README.adoc#_run_the_studies) for reproduction.
+A historical symbolic run independently checked the conjunction and the trim control.
+See the [runner](../README.adoc#_run_the_studies) for the TLC cases.
 
 In this slice, directory changes are atomic and publication identity remains stable across retries.
 The model abstracts the network, staging retries, multiple simultaneous holds per kind, bitemporal resolution, key revocation and application-level receipt publication.

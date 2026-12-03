@@ -242,10 +242,11 @@ It also exercises the Azure adapter against a loopback provider and separately m
 * `tla/Kernel.tla` explores a bounded protocol with one durable log and two terms and requests, plus the pinned and copied read variants.
   It assumes durable append is atomic and does not implement a consensus provider.
 * `tla/Resolution.tla` compares serialized, validated and blind optimistic resolution under the same increment program.
-  Apalache checks the same TLA+ transitions symbolically.
+  An earlier bounded symbolic run checked the same TLA+ transitions.
   The kernel's link:rtdb/RTDB/Core/Resolve.lean[resolution laws] prove that each accepted batch uses the ordered predecessor and that publishing a confirmed staged head preserves the resolver view.
 * `tla/SystemClock.tla` explores timestamp assignment across staged transactions, ordered publication, crash and restart.
-  Its bounds admit two pending outcomes and four timestamps. TLC exhausts the model and Apalache checks the order law through eight transitions.
+  Its bounds admit two pending outcomes and four timestamps.
+  TLC exhausts the model, and a historical symbolic run checked the order law through eight transitions.
 * `tla/CacheGeneration.tla` models the cache pathname ownership race independently from the shared artefact reference counts.
 * `tla/ReadBack.tla` separates append, record delivery, apply, and acknowledgement across a crash and restart.
   The link:verus/fold/area.json[fold area] checks the shipped read-back identity and transaction completion decisions.
@@ -262,22 +263,24 @@ It also exercises the Azure adapter against a loopback provider and separately m
 * The historical `tla/ForkPublication.tla` model compares the retired Classic fork policies for independent checkpoint copies and shared references.
   Both variants separate child publication, reaper inventory, deletion authorization and the provider effect.
   The controls check stale inventory, missed admission fencing, early source deletion and incomplete destination publication.
-  Apalache checks both policies and the stale-inventory control through eight transitions.
+  A historical symbolic run checked both policies and the stale-inventory control through eight transitions.
 * `tla/ResidenceReaderRetention.tla` compares a generation cutoff and exact dependency holds across independent readers and a reaper.
   Both models separate catalog publication, release certification, a captured sweep and later deletion, and keep closed readers' provider work protected until drain.
   `lean/ResidenceReaderRetention.lean` proves safety conditional on the retirement certificate and the captured-reader premise.
   It proves that exact tracking permits every cutoff deletion and exhibits a dependency-independent deletion that only exact tracking permits.
 * `tla/CatalogAdmissionFloor.tla` models independent reader and floor proposals over the same versioned record.
   TLC covers one reader, three cuts and six directory version increments.
-  Apalache checks through eight transitions, including a stale floor write control.
+  A historical symbolic run checked through eight transitions, including a stale floor write control.
   `lean/CatalogAdmissionFloor.lean` proves that every finite history of guarded atomic steps preserves held readers for any finite reader list.
   It separately proves floor monotonicity for each step.
   It assumes each successful update sees the authoritative ledger at its linearization point.
 * `tla/RecoveryCollection.tla` checks overlapping checkpoint generations, an active recovery reference, the required log suffix, and delayed object deletion.
-  TLC explores its finite state space and Apalache independently checks the same safety conditions up to ten transitions.
+  TLC explores its finite state space.
+  A historical symbolic run checked the same safety conditions up to ten transitions.
 * `tla/InstalledCheckpoint.tla` models the local trie collector while compaction, checkpoint publication, checkpoint adoption, readers, and physical deletion advance separately.
   It checks the distinct requirements supplied by live and nascent checkpoint entries and allows old files to be collected after the replacement is installed.
-  TLC explores its finite state space, and Apalache cross-checks retention through ten transitions.
+  TLC explores its finite state space.
+  A historical symbolic run checked retention through ten transitions.
 * `tla/RecoveryDiscovery.tla` models a separate fallback for missing checkpoint metadata during startup.
   The fallback requires a newer checkpoint in a refreshed listing and has no effect on replica-log retention.
 * `tla/CheckpointMetadataRetention.tla` models the held block lower bound, monotone publication and delayed metadata removal across independent authorities.
@@ -352,7 +355,7 @@ It also exercises the Azure adapter against a loopback provider and separately m
   `lean/CheckpointSourceHandoff.lean` proves preservation for arbitrary exact physical dependency sets and finite schedules.
   `lean/CheckpointMetadataRetention.lean` checks archival metadata handoff for arbitrary finite histories, and `verus/checkpoint_metadata` checks the production admission guard.
 * `tla/HostedPackRetirement.tla` checks same-version member coverage, the successor and hold guards, exact removal and later settlement of residual markers.
-  Apalache independently checks the bounded model and the incomplete-coverage control.
+  A historical symbolic run checked the bounded model and the incomplete-coverage control.
   Lean proves that the greatest covered block bounds each member, and `verus/checkpoint_metadata` checks the Rust guard used inside the owner's CAS.
   The native replay exercises hosted path fallback, incomplete coverage, an active startup hold and settlement alongside a replacement.
   Native compile-fail cases check the local eraser's visibility and keep the simulation control restricted to in-memory stores.
@@ -379,7 +382,7 @@ It also exercises the Azure adapter against a loopback provider and separately m
   `verus/trie_retirement_intent` checks the receipt's journal and its order relative to the persisted selection cut.
   The associated native replay checks restart on both sides of installation and after a partial release. Its controls cover durable staging, replay, receipt and floor ordering, file accounting and metadata ordering.
 * `tla/HostedTrieRelease.tla` checks the ordering from installed receipt through admission floor to queued release, with one older reader and a restart during handoff.
-  Apalache independently checks the safety conjunction and loss of the pending plan.
+  A historical symbolic run checked the safety conjunction and loss of the pending plan.
   `lean/HostedTrieRelease.lean` checks release authority and complete accounting for arbitrary file plans over finite histories.
 * The earlier currency-anchor studies checked competing clock and tip observations for catalog read leases.
   The kernel's link:rtdb/RTDB/Read/Fresh.lean[fresh read law] covers earlier acknowledgements from a linearizable head observation.

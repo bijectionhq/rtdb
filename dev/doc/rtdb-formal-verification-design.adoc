@@ -1170,12 +1170,6 @@ Provider fences and synchronization establish that a value checked in Rust remai
 |===
 |Tool |Use in RTDB |Evidence and limits
 
-|Apalache
-|Cross-check the TLA+ resolution and retention invariants symbolically.
-Use it to vary numbers of readers, generations, retries, and depth when the model and solver support them.
-|The configured check holds through its reported number of transitions and parameter bounds.
-Keep the relation to the TLC model explicit. https://apalache-mc.org/docs/apalache/running.html[Running Apalache]
-
 |Alloy
 |Check the static relation between catalog entries, generations, shared artefacts, required objects, reader obligations, and recovery roots.
 Ask for a genuine shared-file witness as well as a deletion counterexample.
@@ -1272,7 +1266,7 @@ Re-run the original trace and the affected composed checks.
 |TX-2
 |Allow a resolved write to publish using an obsolete predecessor, or drop a same-batch predecessor.
 |Two increments produce one increment, or a required local read loses its own write.
-|A02 through TLC, Apalache, Maude and the production resolver.
+|A02 through TLC and the production resolver, with independent historical checks.
 
 |SNAP-1 and GC-1
 |Admit a stale follower without protection, ignore active I/O on expiry, or delete when the first shared reference disappears.
@@ -1333,7 +1327,7 @@ For each requirement, write a sufficient reference transition and a weakening or
 Use TLA+ to compare serialized and validated resolution, safe representation publication, restart under retained roots, and candidate retention protocols.
 Extend the reader model with multiple readers and generations, begin/end of I/O, expiry, stale followers, cancellation and authority turnover.
 Extend checkpoint closure to interacting compaction, retired roots, outstanding recovery reads and log retention.
-Use Alloy for shared reference structure, Apalache for deeper traces where feasible, and Maude or mCRL2 for independently useful comparisons.
+Use Alloy for shared reference structure, TLC for deeper traces where feasible, and Maude or mCRL2 for independently useful comparisons.
 
 The stage is complete for a property when the documented model checks have a passing baseline, a specific negative control, a reachability witness, and an explicit bound or theorem.
 Record any inequivalence between alternative designs as an observation with its responsible requirement.
@@ -1411,7 +1405,7 @@ The seeded trace agreed with both native resolvers and unbounded visibility on 4
 |System-time assignment
 |Verus checks the exact Rust admission and clock decisions over signed timestamps.
 Lean proves that every modeled mixed history is strictly ordered and that a completed prefix supplies the clock seed for the rest of that history.
-TLC and Apalache check bounded staging over a private resolved prefix, publication, and restart.
+TLC and earlier symbolic runs checked bounded staging over a private resolved prefix, publication, and restart.
 A local node test observes a successful attach and a refused detach advance past an explicit later time, then replays their outcomes.
 |Establish the durable-to-resolved handoff across all providers and identify which imported histories satisfy strict system-time ordering.
 
@@ -1431,14 +1425,14 @@ link:../../verification/results/2026-11-23.adoc[Collector turnover evidence]
 |Hosted catalog admission
 |The same directory CAS coordinates reader registration and an installed retirement floor.
 TLC explores stale reads and writes, opaque captures and writer replacement.
-Apalache cross-checks the bounded safety property and the stale floor write control.
+A historical symbolic run checked the bounded safety property and the stale floor write control.
 Lean proves preservation for arbitrary lists of readers over serialized ledger transitions.
 Verus checks the exact cutoff decision.
 |Bind the floor and exact physical grant at one linearization point, bring recovery roots under the same authority and emit refinement traces.
 
 |Hosted trie release handoff
 |The collector queues the staged files only after the installed receipt and admission floor cover the same catalog cut.
-TLC and Apalache check the handoff with an older reader and an interrupted release.
+TLC and earlier symbolic runs checked the handoff with an older reader and an interrupted release.
 Lean proves release authority, retention of unfinished plans and complete file accounting for arbitrary plans and finite model histories.
 |Carry one exact grant from the residence ledger to the physical reaper and cover recovery roots and fork references.
 
@@ -1451,7 +1445,7 @@ Lean checks identity matching, exact erase and qualified names, with four contro
 
 |Concurrent design models
 |TLC covers bounded writer admission, query capture, resolution, recovery, cache, reader I/O, and compaction publication variants.
-The ledger gives per-model state counts and scopes, plus bounded Apalache, Alloy, and Maude results.
+The ledger gives per-model state counts and scopes, plus historical bounded symbolic, Alloy, and Maude results.
 |Connect multi-generation reader and recovery overlap and the modeled in-flight I/O transitions to production synchronization and the chosen liveness assumptions.
 
 |Ranking
@@ -1485,7 +1479,8 @@ The writer checks the recovered current checkpoint before submitting its confirm
 Verus verifies checked pack extents. The bounded model distinguishes evidence at the probe from a hold that keeps the pack through submission.
 For versioned S3 packs the packing adapter uses the provider identity from the same response as each observation.
 A cached index is scoped to that publication, and opening a relocated fork copy checks its own index.
-Lean proves preservation over finite observation schedules. TLC and Apalache check the bounded failure and copy transitions.
+Lean proves preservation over finite observation schedules.
+TLC and earlier symbolic runs checked the bounded failure and copy transitions.
 New hosted directory checkpoints bind the exact adopted catalog bytes by SHA-256.
 Cold startup uses the admitted receipt for its root selection and validates a fresh read before loading table blocks.
 The same startup registration protects the catalog metadata and first required replica offset until the prepared cursor takes over.
@@ -1496,7 +1491,8 @@ It includes data and metadata for usable tries and retained level-zero replay in
 A shared artefact appears once under its group key.
 A copy checks the metadata again against the bytes used for discovery and publishes only after copying the required files.
 Archive receipts and staged inventories carry the scope used to derive them. Existing receipts preserve their original primary scope.
-Lean checks inventory membership over arbitrary finite catalogues. TLC and Apalache cover copy ordering, replaced metadata and source availability in the bounded model.
+Lean checks inventory membership over arbitrary finite catalogues.
+TLC and earlier symbolic runs checked copy ordering, replaced metadata and source availability in the bounded model.
 The running-system cases check archive and independent-fork copies with retained level-zero files and a shared group artefact.
 Archive registration admits its source metadata hold with the selected checkpoint and keeps that hold through provider drain.
 A retry can inherit continuous protection for an older checkpoint or verify an already completed archive in its own storage.
@@ -1511,7 +1507,7 @@ Packed members carry their containing pack's identity. A repair-backed member ca
 The exact read checks the body response against the planned namespace, physical key and version token, and separately checks the logical length and any bound metadata digest.
 The archive preflights its sealed byte budget before copying the body inventory.
 Verus checks the production debit step for every representable size, and Lean checks its composition over arbitrary lists of costs.
-TLC and Apalache check a changed physical source, including equal version tokens under different paths.
+TLC and earlier symbolic runs checked a changed physical source, including equal version tokens under different paths.
 Native selections use a read through the real storage layers and a loopback S3 response.
 A second bounded model compares a single atomic admission with separate acquisition from two physical owners.
 Both preserve the source obligation when reading requires every owner's hold, local admission accounts for earlier removal authorizations, and cancellation waits for provider drain.
@@ -1527,12 +1523,12 @@ The native memory-provider run selects a later checkpoint and replays its retain
 TLC checks cursor admission, reuse and strict progress before refusal and reaches a state with later trimming after admission.
 mCRL2 checks the observable results of the staged discovery model against the atomic contract for three reported indices.
 AutoHyper checks that startup with one transient collection interruption agrees with direct startup on the eventually admitted block when both observe the same stable replacement.
-TLC and Apalache check two overlapping checkpoint generations, one recovery reference, protected objects, and its required log suffix under delayed collection.
+TLC and earlier symbolic runs checked two overlapping checkpoint generations, one recovery reference, protected objects, and its required log suffix under delayed collection.
 Lean checks the pending historical promotion reconstructed from a checkpoint. Verus checks the exact four-member guard in the tiered catalog.
 The native trie collector protects live and nascent trie files from the latest installed checkpoint within one partition authority.
 The reference comes from the persisted table blocks, and it changes atomically with local block adoption.
 Verus checks the selection decision independently of whether a query reader exists.
-TLC and Apalache check the installed-checkpoint rule separately from the current catalog, including nascent trie dependencies and delayed deletion.
+TLC and earlier symbolic runs checked the installed-checkpoint rule separately from the current catalog, including nascent trie dependencies and delayed deletion.
 |Bind the admitted root to its provider identity and its exact trie and artefact publications, then extend protection across multiple authorities.
 Protect the required log suffix through replay and account for deletion entry points outside trie collection.
 Establish supported remote configurations and any eventual retry and staging cleanup guarantees.

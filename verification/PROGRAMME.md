@@ -147,7 +147,7 @@ The [held-read evidence law](rtdb/RTDB/System/Default/HeldEvidence.lean) binds a
 A changed retained digest reports regression. Missing evidence or a missing required predecessor reports frame unavailability.
 The [held evidence audit](rtdb/evidence/W0-W10-held-kafka-evidence.md) covers the law and the inert-record and predecessor controls.
 
-**Earlier evidence:** The prior recovery models checked listing-based discovery, replay cursor admission and protection of installed checkpoints using TLC, Apalache, mCRL2, AutoHyper and Lean.
+**Earlier evidence:** The prior recovery models checked listing-based discovery, replay cursor admission and protection of installed checkpoints using TLC, bounded symbolic exploration, mCRL2, AutoHyper and Lean.
 
 Archive capture now acquires or inherits a source metadata hold and keeps it until the provider work drains.
 A model compares exact physical and whole-residence source holds and records the extra reclamation possible with exact holds.
