@@ -12,11 +12,13 @@ use rtdb_format::{
     log::proto,
     PublishRecord,
 };
-use rtdb_index::{PartitionState, catalog::{BoundedCatalog, Decision}};
+use rtdb_index::{PartitionState, catalog::{BoundedCatalog, Decision, Limits}};
 use rtdb_maintenance::{CatalogSource, CompactionDriver, CompactionPublisher, MergeConfig, SegmentCompactor};
-use rtdb_replication::{ChangedBatch, INSTALL_REFUSED, NativeServingHandle, ReplicationHandle};
+use rtdb_replication::{ChangedBatch, INSTALL_REFUSED, NativeServingHandle, ReplicationConfig, ReplicationHandle};
+use rtdb_storage::log::Log;
 use rtdb_temporal::time_map::batches_table;
-use rtdb_types::{Result, StorageEpoch, kernel::Pos};
+use rtdb_tx::{SourceTransaction, SubmitOptions, TxOp};
+use rtdb_types::{OverloadCause, Result, StorageEpoch, kernel::Pos};
 use support::{Harness, docs, documents};
 use tokio_util::sync::CancellationToken;
 
@@ -149,4 +151,70 @@ async fn a_root_whose_catalog_cannot_be_read_is_refused_at_its_announcement_on_r
     assert_eq!(refused.code, INSTALL_REFUSED);
     assert_eq!(refused.context["position"], serde_json::json!(announced.at.offset() + 1), "the refusal names the announcement");
     assert!(refused.context.contains_key("reason"));
+}
+
+const BOUNDED_U: u64 = 256 << 10;
+
+#[tokio::test]
+async fn a_database_larger_than_its_budgets_runs_within_them_and_reopens() {
+    let config = ReplicationConfig { limits: Limits { unannounced_bytes: BOUNDED_U, l0_files_per_table: 4096 }, ..Default::default() };
+    let harness = Harness::with(config, 8 << 20, 256 << 10);
+    let running = harness.start().await;
+    let text = "x".repeat(32 << 10);
+    let rows = 320;
+    let mut last = None;
+    let mut written = 0_usize;
+    for id in 0..rows {
+        let sql = format!("INSERT INTO docs (_id, text) VALUES ({id}, '{text}')");
+        loop {
+            match running.write(&harness, &sql).await {
+                Ok(key) => { last = Some(key); written += sql.len(); break; }
+                Err(error) if error.overload_cause() == Some(OverloadCause::UnannouncedBytes) => {
+                    running.flush(&harness, last.expect("a budget that admits one row")).await;
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+                Err(error) => panic!("{error:?}"),
+            }
+        }
+        assert!(running.partition.value().live_batch_bytes() <= BOUNDED_U, "the live index stays within U");
+        assert!(harness.memory.used_bytes() <= harness.memory.limit_bytes());
+    }
+    running.flush(&harness, last.unwrap()).await;
+    assert!(written > harness.memory.limit_bytes() + usize::try_from(BOUNDED_U).unwrap() + harness.cache_bytes,
+        "the database outgrows every budget together");
+    assert!(harness.memory.peak_bytes() <= harness.memory.limit_bytes());
+    running.stop().await;
+
+    let reopened = harness.open().await.unwrap();
+    let head = reopened.partition.value().head().unwrap();
+    assert_eq!(documents(&head, &harness.storage(), &harness.memory, &docs()).await.len(), rows);
+    assert!(harness.memory.peak_bytes() <= harness.memory.limit_bytes());
+}
+
+#[tokio::test]
+async fn a_write_over_the_unannounced_budget_is_refused_overloaded_before_any_effect() {
+    let config = ReplicationConfig { limits: Limits { unannounced_bytes: 64 << 10, l0_files_per_table: 4096 }, ..Default::default() };
+    let harness = Harness::with(config, 8 << 20, 256 << 10);
+    let running = harness.start().await;
+    running.write(&harness, "INSERT INTO docs (_id, text) VALUES (1, 'small')").await.unwrap();
+
+    let source = harness.source.latest().unwrap();
+    let replica = harness.replica.latest().unwrap();
+    let progress = running.handle.progress().current();
+    let live = running.partition.value().live_batch_bytes();
+    let rows = documents(&running.head(), &running.storage, &harness.memory, &docs()).await;
+    let memory = harness.memory.used_bytes();
+
+    let sql = format!("INSERT INTO docs (_id, text) VALUES (2, '{}')", "x".repeat(128 << 10));
+    let transaction = SourceTransaction::new(vec![TxOp::Sql { sql, args: None }], SubmitOptions::default(), &harness.memory).unwrap();
+    let refused = running.handle.submit_source_encoded(transaction.encode().unwrap().into_bytes(), harness.tick()).await.unwrap_err();
+    assert_eq!(refused.overload_cause(), Some(OverloadCause::UnannouncedBytes));
+
+    assert_eq!(harness.source.latest().unwrap(), source, "no source record");
+    assert_eq!(harness.replica.latest().unwrap(), replica, "no replica record");
+    assert_eq!(running.handle.progress().current().tx_key, progress.tx_key);
+    assert_eq!(running.partition.value().live_batch_bytes(), live);
+    assert_eq!(documents(&running.head(), &running.storage, &harness.memory, &docs()).await, rows);
+    assert_eq!(harness.memory.used_bytes(), memory, "the refused request's reservation is released");
+    running.stop().await;
 }
