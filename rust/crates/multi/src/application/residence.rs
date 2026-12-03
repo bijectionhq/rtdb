@@ -5,11 +5,10 @@
 //! and disposal. The control plane only says which log, at which epoch.
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use rtdb_db::{DomainStorage, MultiDatabase};
 use rtdb_node::StampSource;
-use rtdb_directory::{Domain, NodeId, Read, Table};
+use rtdb_directory::{Domain, Read, Table};
 use rtdb_identity::{NodeIdentity, Role, admit_roles};
 use rtdb_journal_logkeeper::{Epoch, Keepers, LogHandle};
 use rtdb_server::config::NodeConfiguration;
@@ -18,7 +17,7 @@ use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
 
 use crate::agent::Residences;
-use crate::candidates::{self, now_ms};
+use crate::candidates::now_ms;
 use crate::peer::{Inc, stream};
 use crate::worker::JobService;
 
@@ -39,17 +38,13 @@ pub async fn scratch_residences(configuration: &NodeConfiguration, identity: &No
 }
 
 /// A worker's job service: compaction jobs from the pool's holders, over the
-/// worker's verified listener, and the domain's collection. Only `node`
-/// certificates of the cell may send jobs (OD-SP14).
-pub async fn jobs(configuration: &NodeConfiguration, identity: &NodeIdentity, table: Arc<dyn Table>, memory: &Arc<MemoryBudget>) -> Result<Arc<dyn JobService>> {
+/// worker's verified listener. Only `node` certificates of the cell may send
+/// jobs (OD-SP14). Workers never collect: their role cannot delete, so the
+/// domain's nodes do (`agent::collect`).
+pub async fn jobs(configuration: &NodeConfiguration, identity: &NodeIdentity, memory: &Arc<MemoryBudget>) -> Result<Arc<dyn JobService>> {
     let storage = rtdb_server::multi::domain_storage(configuration, &identity.scope(), Arc::new(NoStamps), memory).await?;
-    let every = configuration.domain_storage.as_ref().map_or(COLLECT_EVERY, |settings| settings.collection_interval);
-    Ok(Arc::new(Jobs { storage, table, every }))
+    Ok(Arc::new(Jobs { storage }))
 }
-
-/// How often a worker considers a collection pass over its domain, before
-/// jitter, when `domainStorage.collectionInterval` does not say.
-const COLLECT_EVERY: Duration = Duration::from_secs(300);
 
 /// The stamp source of a process with no keepers handle: scratch installs and
 /// workers never decide timed or funded writes, so a stamp is never owed and
@@ -91,12 +86,14 @@ impl Residences for DomainResidences {
     async fn dispose(&self, inc: Inc) -> Result<()> {
         self.storage.dispose(inc.0, self.log(inc)).await
     }
+
+    fn storage(&self) -> &DomainStorage {
+        &self.storage
+    }
 }
 
 struct Jobs {
     storage: DomainStorage,
-    table: Arc<dyn Table>,
-    every: Duration,
 }
 
 #[async_trait::async_trait]
@@ -105,66 +102,11 @@ impl JobService for Jobs {
         Domain::new(self.storage.domain().as_str())
     }
 
-    /// Serves jobs and drives the domain's collection until `cancellation`.
+    /// Serves jobs until `cancellation`.
     async fn serve(&self, listener: TcpListener, identity: NodeIdentity, cancellation: CancellationToken) -> Result<()> {
         let tls = identity.server_config(admit_roles(identity.scope().cell, &[Role::Node]))?;
-        tokio::select! {
-            served = self.storage.serve_jobs(listener, tls, cancellation.clone()) => served,
-            () = self.collect(&identity, cancellation.clone()) => Ok(()),
-        }
+        self.storage.serve_jobs(listener, tls, cancellation).await
     }
-}
-
-impl Jobs {
-    /// The node serving a domain's jobs drives its `collect`, every
-    /// `domainStorage.collectionInterval` with jitter, until `cancellation`.
-    ///
-    /// Only the worker that `rank`s first for the domain over the domain's
-    /// worker roster (`worker#<domain>#…`, every worker pool of the domain)
-    /// collects. The gate is a load hint, not a safety gate:
-    /// `DomainStorage::collect` is duplicate-safe, because db merges the
-    /// candidate ledger and the root registries conditionally and re-checks
-    /// the registered roots before each delete. Two workers with different
-    /// views of the members may both collect, at the cost of a second walk.
-    async fn collect(&self, identity: &NodeIdentity, cancellation: CancellationToken) {
-        let me = NodeId::new(identity.node().to_string());
-        let domain = JobService::domain(self);
-        loop {
-            tokio::select! {
-                () = cancellation.cancelled() => return,
-                () = tokio::time::sleep(jittered(self.every)) => {}
-            }
-            match self.collector(&me, &domain).await {
-                Ok(true) => {}
-                Ok(false) => continue,
-                Err(error) => {
-                    tracing::warn!(code = %error.code, "Could not read the domain's worker roster to pick its collector");
-                    continue;
-                }
-            }
-            tokio::select! {
-                () = cancellation.cancelled() => return,
-                collected = self.storage.collect() => match collected {
-                    Ok(collected) => tracing::info!(domain = domain.as_str(), reachable = collected.reachable,
-                        deleted = collected.deleted, pending = collected.pending, "Collected the storage domain"),
-                    Err(error) => tracing::warn!(domain = domain.as_str(), code = %error.code, "A collection pass failed"),
-                },
-            }
-        }
-    }
-
-    /// Whether this worker ranks first for `domain` in the domain's roster.
-    async fn collector(&self, me: &NodeId, domain: &Domain) -> Result<bool> {
-        let workers = candidates::workers(self.table.as_ref(), domain, Read::Eventual).await?;
-        Ok(candidates::collector(domain, &workers, now_ms()).is_some_and(|first| first.node == *me))
-    }
-}
-
-/// `base` scaled by a factor drawn from [0.5, 1.5), so a pool's workers do not
-/// collect in step.
-fn jittered(base: Duration) -> Duration {
-    let fraction = (uuid::Uuid::new_v4().as_u128() % 1_000) as u32;
-    base / 2 + base * fraction / 1_000
 }
 
 /// How long a node reuses a domain's worker list before reading the roster again.

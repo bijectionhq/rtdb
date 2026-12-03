@@ -191,7 +191,6 @@ pub async fn run_reconciler(process: ReconcileProcess, cancellation: Cancellatio
     let acts = Arc::new(RequestActs { ingress, table: Arc::clone(&process.table), dialer });
     let reconciler = Arc::new(Reconciler {
         table: process.table, acts, lifecycle: process.lifecycle, drill: process.drill, settings: process.settings,
-        alarms: Default::default(),
     });
     reconciler.run(cancellation).await
 }

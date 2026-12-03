@@ -3,8 +3,9 @@
 //! accept by appending. Its task role may create and read, never delete (OD-SP14).
 //!
 //! This module owns the worker's place in the control plane: its member item and its entry in the storage domain's
-//! worker roster (`worker#<domain>#<node>`, which elects the domain's collector), both refreshed with `expires_at`, and
-//! its verified peer listener. The job protocol itself belongs to storage, behind `JobService`.
+//! worker roster (`worker#<domain>#<node>`, which holders dispatch jobs over), both refreshed with `expires_at`, and
+//! its verified peer listener. The job protocol itself belongs to storage, behind `JobService`. A worker never
+//! collects: its role cannot delete, so the domain's nodes collect (`agent::collect`).
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -20,7 +21,7 @@ use crate::candidates::now_ms;
 /// Storage's job service, served on the worker's verified listener.
 #[async_trait::async_trait]
 pub trait JobService: Send + Sync {
-    /// The storage domain the jobs and collection are for.
+    /// The storage domain the jobs are for.
     fn domain(&self) -> Domain;
     async fn serve(&self, listener: TcpListener, identity: NodeIdentity, cancellation: CancellationToken) -> Result<()>;
 }

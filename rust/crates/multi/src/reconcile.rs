@@ -12,7 +12,6 @@
 //! | `Drill` | Read-only |
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use rtdb_directory::names::Resolution;
@@ -148,17 +147,6 @@ impl Acts for RequestActs {
     }
 }
 
-/// Alarm metrics the reconciler raises. Reading one is the only effect; nothing acts on them.
-#[derive(Debug, Default)]
-pub struct Alarms {
-    /// How many of this replica's domains had no live worker in their roster at the last check, so no collector:
-    /// published files the domain no longer reaches are not deleted.
-    pub collectorless_domains: AtomicUsize,
-}
-
-/// How often the `deadlines` class checks that each domain has a collector.
-const COLLECTOR_CHECK_EVERY: Duration = Duration::from_secs(60);
-
 pub struct Reconciler {
     pub table: Arc<dyn Table>,
     pub acts: Arc<dyn Acts>,
@@ -166,7 +154,6 @@ pub struct Reconciler {
     /// The scratch installs the drill runs; `None` turns the drill class off.
     pub drill: Option<Arc<dyn Residences>>,
     pub settings: ReconcileSettings,
-    pub alarms: Alarms,
 }
 
 impl Reconciler {
@@ -185,12 +172,7 @@ impl Reconciler {
             Class::Drill => return,
         };
         let mut bucket = TokenBucket::new(rate, rate.max(1.0));
-        let mut collectors_checked: Option<Instant> = None;
         loop {
-            if class == Class::Deadlines && collectors_checked.is_none_or(|at| at.elapsed() >= COLLECTOR_CHECK_EVERY) {
-                self.check_collectors().await;
-                collectors_checked = Some(Instant::now());
-            }
             let observed = self.observe(class).await;
             for act in plan(class, &observed, now_ms(), self.settings.drill_sample) {
                 tokio::select! {
@@ -212,25 +194,6 @@ impl Reconciler {
                 _ = tokio::time::sleep(every) => {}
             }
         }
-    }
-
-    /// Raises `collectorless_domains` for every domain whose worker roster has no live worker: the domain's collector
-    /// is elected from that roster (`candidates::collector`), so nobody collects there. An alarm only.
-    async fn check_collectors(&self) {
-        let now = now_ms();
-        let mut collectorless = 0;
-        for domain in &self.settings.domains {
-            match candidates::workers(self.table.as_ref(), domain, Read::Eventual).await {
-                Ok(workers) if candidates::collector(domain, &workers, now).is_none() => {
-                    collectorless += 1;
-                    tracing::error!(target: "rtdb_multi::reconcile", alarm = "rtdb.multi/no-collector", domain = %domain.as_str(),
-                        "No worker serves the storage domain, so nothing collects its unreachable files");
-                }
-                Ok(_) => {}
-                Err(error) => tracing::warn!(domain = %domain.as_str(), code = %error.code, "Could not read a domain's worker roster"),
-            }
-        }
-        self.alarms.collectorless_domains.store(collectorless, Ordering::Relaxed);
     }
 
     async fn observe(&self, class: Class) -> Observed {

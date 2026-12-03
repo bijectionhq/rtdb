@@ -9,8 +9,9 @@
 //! | `worker#<domain>#<node>` | [`MemberItem`] of a worker, with a TTL | that worker | its own key |
 //! | `due#<domain>#<bucket>#<inc>#<kind>` | [`DueItem`], in the due index | its armer | create; delete on clear |
 //!
-//! `worker#` is the storage domain's worker roster, across every worker pool of the domain: the domain's
-//! collector is ranked over it. It is a `member#` item in another partition, and the same kind of hint.
+//! `worker#` is the storage domain's worker roster, across every worker pool of the domain: holders dispatch
+//! compaction jobs over it. It is a `member#` item in another partition, and the same kind of hint. Workers
+//! never collect (OD-SP14); a pool's collector is ranked over its `member#` nodes.
 //!
 //! Only the name item carries authority (T7). Routes, members and deadlines are hints: every theorem
 //! except T4 and T7 holds with their values replaced arbitrarily (T2). Nothing in this crate decides who

@@ -8,6 +8,7 @@
 //! Release order (R-BREAK-7, T9): a holding leaves the node's map, then its view closes and its appends stop, and only
 //! then is `release` sent. A sent release is irrevocable, so the agent never serves again under that tenure.
 
+mod collect;
 mod member;
 mod watch;
 
@@ -17,7 +18,7 @@ use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
-use rtdb_db::MultiDatabase;
+use rtdb_db::{DomainStorage, MultiDatabase};
 use rtdb_directory::{NodeId as MemberNode, Pool, Quarantine, Read, RouteItem, RouteState, Table, Versioned};
 use rtdb_identity::{NodeIdentity, Standing};
 use rtdb_journal_logkeeper::{
@@ -66,6 +67,9 @@ pub struct AgentOptions {
     pub quarantine_ttl_max: Duration,
     /// How long a candidate waits to reach a holder before treating it as unreachable (A6).
     pub reach_timeout: Duration,
+    /// How often, before jitter, the node considers a collection pass over its storage domain
+    /// (`domainStorage.collectionInterval`).
+    pub collection_every: Duration,
 }
 
 impl Default for AgentOptions {
@@ -82,6 +86,7 @@ impl Default for AgentOptions {
             drain_per_second: 20,
             quarantine_ttl_max: Duration::from_secs(600),
             reach_timeout: Duration::from_millis(500),
+            collection_every: Duration::from_secs(600),
         }
     }
 }
@@ -96,6 +101,8 @@ pub trait Residences: Send + Sync {
     async fn scratch(&self, inc: Inc) -> Result<MultiDatabase>;
     /// Disposal of an ended incarnation by reachability (SPEC §5.8, step 5). Idempotent.
     async fn dispose(&self, inc: Inc) -> Result<()>;
+    /// The storage domain itself: the node collects it and dispatches its holders' jobs over it.
+    fn storage(&self) -> &DomainStorage;
 }
 
 /// Which admission share an activation draws on (A6).
@@ -193,14 +200,15 @@ impl Agent {
     /// The incarnations this node holds, with their tenure epochs.
     pub fn held(&self) -> BTreeMap<Inc, u64> { self.holdings.lock().iter().map(|(inc, tenancy)| (*inc, tenancy.epoch.0)).collect() }
 
-    /// Runs the node's background duties until cancelled: the member item, the watchdog, idle parking and the
-    /// certificate standing.
+    /// Runs the node's background duties until cancelled: the member item, the watchdog, idle parking, the
+    /// certificate standing and the storage domain's collection.
     pub async fn run(self: Arc<Self>, cancellation: CancellationToken) {
         tokio::join!(
             Arc::clone(&self).run_member(cancellation.clone()),
             Arc::clone(&self).run_watchdog(cancellation.clone()),
             Arc::clone(&self).run_idle(cancellation.clone()),
-            Arc::clone(&self).run_standing(cancellation),
+            Arc::clone(&self).run_standing(cancellation.clone()),
+            Arc::clone(&self).run_collect(cancellation),
         );
     }
 

@@ -121,6 +121,7 @@ async fn node(arguments: &Arguments) -> Result<()> {
         w_serve: seconds(arguments, "w-serve", defaults.w_serve)?,
         member_ttl: seconds(arguments, "member-ttl", defaults.member_ttl)?,
         drain_per_second: arguments.number("drain-per-second", defaults.drain_per_second)?,
+        collection_every: configuration.domain_storage.as_ref().map_or(defaults.collection_every, |settings| settings.collection_interval),
         ..defaults
     };
     // The pool's storage domain: `--domain`, else `domainStorage.domain`.
@@ -155,7 +156,7 @@ async fn worker(arguments: &Arguments) -> Result<()> {
     let listener = tokio::net::TcpListener::bind(arguments.address("listen")?).await.map_err(io)?;
     let addr = process::advertised(listener.local_addr().map_err(io)?, arguments.optional("advertise-host"))?;
     let memory = execution_memory(&configuration, arguments.number("memory-limit", usize::MAX)?)?;
-    let jobs = rtdb_multi::application::jobs(&configuration, &identity, Arc::clone(&table), &memory).await?;
+    let jobs = rtdb_multi::application::jobs(&configuration, &identity, &memory).await?;
     let settings = WorkerSettings {
         identity, table, jobs, listener, addr,
         zone: arguments.optional("zone").unwrap_or("local").to_owned(),

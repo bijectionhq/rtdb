@@ -32,16 +32,18 @@ pub async fn members(table: &dyn Table, pool: &Pool, read: Read) -> Result<Vec<M
         .map(|(node, versioned)| Member { node, item: versioned.value }).collect())
 }
 
-/// Every worker in `domain`'s roster, across all its worker pools, expired or not.
+/// Every worker in `domain`'s roster, across all its worker pools, expired or not: the workers holders dispatch jobs to.
 pub async fn workers(table: &dyn Table, domain: &Domain, read: Read) -> Result<Vec<Member>> {
     Ok(table.query_workers(domain, read).await?.into_iter()
         .filter(|(_, versioned)| versioned.value.role == MemberRole::Worker)
         .map(|(node, versioned)| Member { node, item: versioned.value }).collect())
 }
 
-/// The domain's collector: the first worker of its roster by `rank` for the domain, after the hard filters.
-pub fn collector<'a>(domain: &Domain, workers: &'a [Member], now: Millis) -> Option<&'a Member> {
-    rank_key(domain.as_str(), workers, now, None).into_iter().next()
+/// The pool's collector for `domain`: the first of the pool's node `members` by `rank` for the domain, after the hard
+/// filters. Workers never collect (OD-SP14). Each pool of a domain picks its own; collection is duplicate-safe, so this
+/// is a load hint only.
+pub fn collector<'a>(domain: &Domain, members: &'a [Member], now: Millis) -> Option<&'a Member> {
+    rank_key(domain.as_str(), members, now, None).into_iter().next()
 }
 
 /// Every member of the pool that passes the hard filters (serving, unexpired by the reader's clock, able to read the
@@ -50,7 +52,7 @@ pub fn rank(inc: Inc, members: &[Member], now: Millis, floor: Option<FormatVersi
     rank_key(&crate::peer::catalog_name(inc), members, now, floor)
 }
 
-/// `rank` for any key, such as a storage domain whose collector the domain's workers pick.
+/// `rank` for any key, such as a storage domain whose collector a pool's nodes pick.
 pub fn rank_key<'a>(key: &str, members: &'a [Member], now: Millis, floor: Option<FormatVersion>) -> Vec<&'a Member> {
     let eligible: Vec<&Member> = members.iter().filter(|member| member.item.is_candidate(now, floor)).collect();
     rtdb_affinity::rank(key, &eligible, |member| member.node.as_str()).into_iter().copied().collect()
