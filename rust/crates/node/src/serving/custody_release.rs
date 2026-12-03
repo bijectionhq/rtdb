@@ -381,7 +381,7 @@ mod tests {
     };
     use rtdb_types::{
         EntityId, Interval, StructFields, TableRef, Timestamp, Value,
-        rtdb_v1::{At, ClaimSealer, Layer, MAIN_BRANCH},
+        rtdb_v1::ClaimSealer,
     };
     use tokio::sync::Mutex;
 
@@ -412,8 +412,8 @@ mod tests {
             &[]
         }
 
-        async fn current_custody(&self, _: &CancellationToken) -> Result<BranchIndex> {
-            Ok(self.state.lock().await.index().clone())
+        async fn current_custody(&self, _: &CancellationToken) -> Result<HeadState> {
+            Ok(self.state.lock().await.head().clone())
         }
 
         async fn submit_custody_release(
@@ -434,12 +434,12 @@ mod tests {
             if generation == Some(7) {
                 return Err(rtdb_crypt::erased_under_view());
             }
-            let index = self.current_custody(cancellation).await?;
-            if !writer.matches(&index, index.head().system_time)? {
+            let head = self.current_custody(cancellation).await?;
+            if !writer.matches(&head.meta, head.cut().system_time)? {
                 return Err(release_unavailable());
             }
             for &group in groups {
-                if !index.custody_group_live(group)? {
+                if !head.meta.custody_group_live(group)? {
                     return Err(rtdb_crypt::erased_under_view());
                 }
             }
@@ -448,7 +448,7 @@ mod tests {
 
         async fn transact(&self, request: Transact, _: &CancellationToken) -> Result<Receipt> {
             let mut state = self.state.lock().await;
-            let position = state.index().head().basis.position() + 1;
+            let position = state.head().cut().basis.position() + 1;
             let claims = ClaimSealer::new(INCARNATION, [3; 32]);
             let receipt = match state.resolve(
                 &request,
@@ -574,7 +574,6 @@ mod tests {
                 request(
                     1,
                     vec![Op::Put {
-                        branch: MAIN_BRANCH.into(),
                         table: writer.table.clone(),
                         if_absent: false,
                         rows: vec![Row {
@@ -612,7 +611,6 @@ mod tests {
                     vec![
                         Op::CreateCustodyGroup { group: GROUP },
                         Op::PlaceCustodyRow {
-                            branch: MAIN_BRANCH.into(),
                             table: TableRef::new("public", "documents"),
                             row,
                             placement: CustodyPlacement {
@@ -634,12 +632,10 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(placed.outcome, Outcome::Then);
-        let index = driver.current_custody(&cancellation).await.unwrap();
-        let view = index
-            .view(MAIN_BRANCH, At::Latest, Layer::Merged, Timestamp(10))
-            .unwrap();
-        let occurrence = view
-            .custody_placements()
+        let head = driver.current_custody(&cancellation).await.unwrap();
+        let occurrence = head
+            .meta
+            .custody_placements(head.cut().basis)
             .next()
             .unwrap()
             .occurrence
@@ -712,7 +708,7 @@ mod tests {
                 .await
                 .is_err()
         );
-        let inventory_sha256 = index.custody_inventory(GROUP).unwrap().sha256;
+        let inventory_sha256 = head.meta.custody_inventory(GROUP).unwrap().sha256;
         let fenced = driver
             .transact(
                 request(
@@ -752,6 +748,7 @@ mod tests {
                 .current_custody(&cancellation)
                 .await
                 .unwrap()
+                .meta
                 .custody_releases_drained(GROUP)
         );
 
@@ -771,7 +768,7 @@ mod tests {
         {
             let mut state = driver.state.lock().await;
             let checkpoint = state.encode_checkpoint().unwrap();
-            *state = TransactState::decode_checkpoint(&checkpoint, state.index().head()).unwrap();
+            *state = TransactState::decode_checkpoint(&checkpoint, state.head().cut()).unwrap();
         }
         assert_eq!(
             release.dispose(registration).await.unwrap(),
@@ -784,6 +781,7 @@ mod tests {
                 .current_custody(&cancellation)
                 .await
                 .unwrap()
+                .meta
                 .custody_releases_drained(GROUP)
         );
         assert!(
