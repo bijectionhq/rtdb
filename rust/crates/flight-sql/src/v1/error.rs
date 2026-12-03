@@ -154,7 +154,7 @@ pub(super) fn detail(native: Anomaly) -> Error {
         Native::Fault => Category::Fault,
     };
     let stable = match native.code.as_str() {
-        "rtdb/erased-under-view" | "rtdb/unit-erased" | "rtdb/history-window" | "rtdb/cursor-expired" | "rtdb/page-token-expired" | "rtdb/unknown-branch"
+        "rtdb/erased-under-view" | "rtdb/unit-erased" | "rtdb/unit-unreadable" | "rtdb/history-window" | "rtdb/cursor-expired" | "rtdb/page-token-expired" | "rtdb/unknown-branch"
         | "rtdb.store/hold-deadline" | "rtdb.store/hold-quota" | "rtdb.store/hold-unavailable"
         | "rtdb.store/hold-unsupported"
         | "rtdb.store/derivation-work-bound"
@@ -284,6 +284,7 @@ mod tests {
     fn historical_read_refusals_keep_their_codes_through_native_flight() {
         for (native, code, category, grpc) in [
             (Native::Forbidden, "rtdb/unit-erased", Category::Forbidden, Code::PermissionDenied),
+            (Native::Fault, "rtdb/unit-unreadable", Category::Fault, Code::Internal),
             (Native::Incorrect, "rtdb/history-window", Category::Incorrect, Code::InvalidArgument),
             (Native::Incorrect, "rtdb/page-token-expired", Category::Incorrect, Code::InvalidArgument),
         ] {
