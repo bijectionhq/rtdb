@@ -1,4 +1,6 @@
+import RTDB.Core.Resolve
 import RTDB.Core.Temporal.Fold
+import RTDB.Core.Temporal.History
 
 namespace RTDB.Core.Temporal.Controls
 
@@ -35,6 +37,90 @@ theorem a_later_put_overrides_only_its_span_after_a_same_batch_delete :
   simp [visibleValue, winner, liveEvents, inCut, liveIn, gated, erases, Event.earlier,
     Event.covers, Event.time, Event.ordinal, newestFirst, Operation.valid, Operation.isErase,
     Operation.erasesAt, RTDB.Core.Span.mem, List.mergeSort]
+
+private def accounts : TableRef := ⟨"public", "accounts"⟩
+
+private def debitIid : Iid := Vector.replicate 16 0
+
+private def creditIid : Iid := Vector.replicate 16 1
+
+private def accountWrite (iid : Iid) (balance : Nat) : Op Nat :=
+  .put accounts iid ⟨0, 10⟩ balance
+
+private inductive AccountRequest where
+  | put (balance : Nat)
+  | require (balance : Nat)
+
+private def accountResolver : Resolve.Resolver (Option Nat) AccountRequest Nat Unit where
+  decide current
+    | .put balance => .ok [accountWrite debitIid balance]
+    | .require balance => if current = some balance then .ok [] else .error ()
+  apply current
+    | .put _ _ _ balance => some balance
+    | _ => current
+
+theorem committed_state_alone_cannot_decide_a_later_request :
+    ¬ ∃ accepts : Option Nat → Bool, ∀ priorWrites : List Nat,
+      accepts none = (Resolve.evaluate accountResolver none
+        (priorWrites.map AccountRequest.put ++ [.require 20])).isOk := by
+  rintro ⟨accepts, agrees⟩
+  have before : accepts none = false := agrees []
+  have after : accepts none = true := agrees [20]
+  rw [before] at after
+  contradiction
+
+private def accountsMachine (initial : Nat × Nat) : Machine (Nat × Nat) (Batch Nat) :=
+  ⟨initial, fun state batch => batch.ops.foldl (fun (debit, credit) op =>
+    match op with
+    | .put _ iid _ balance => if iid = debitIid then (balance, credit) else (debit, balance)
+    | _ => (debit, credit)) state⟩
+
+private def transfer (initial : Nat × Nat) (amount : Nat) : Batch Nat :=
+  ⟨2, [accountWrite debitIid (initial.1 - amount), accountWrite creditIid (initial.2 + amount)],
+    none, none⟩
+
+theorem a_whole_transfer_preserves_balance (initial : Nat × Nat) (amount : Nat)
+    (available : amount ≤ initial.1) :
+    let posted := RTDB.Core.fold (accountsMachine initial) [.batch (transfer initial amount)]
+    posted.1 + posted.2 = initial.1 + initial.2 := by
+  have distinct : creditIid ≠ debitIid := by decide
+  simp [RTDB.Core.fold, applyEntry, accountsMachine, transfer, accountWrite, distinct]
+  omega
+
+theorem publishing_a_transfer_exposes_both_writes :
+    let original := (10, 0)
+    let pending : Resolve.Staged Nat := ⟨0, Vector.replicate 32 0, transfer original 3⟩
+    let pipeline : Resolve.Pipeline Nat := ⟨[], [pending]⟩
+    let appliedBalances := fun (p : Resolve.Pipeline Nat) =>
+      RTDB.Core.fold (accountsMachine original) (p.applied.filterMap id)
+    appliedBalances pipeline = original ∧
+      (pipeline.publish ⟨1, pending.digest, true⟩).map appliedBalances = some (7, 3) := by
+  decide
+
+theorem visible_half_transfer_breaks_balance :
+    let posted := RTDB.Core.fold (accountsMachine (10, 0))
+      [.batch ⟨2, [accountWrite debitIid 7], none, none⟩]
+    posted.1 + posted.2 ≠ 10 := by
+  decide
+
+private def accountPoint (ops : List (Op Nat)) : Except ProjectionRefusal (Option Nat) := do
+  let events ← eventsFor [.batch ⟨2, ops, none, none⟩] accounts
+  return visibleValue events ⟨2, 2, 3⟩ debitIid 2 3
+
+theorem reversing_operations_inside_one_batch_changes_its_answer :
+    let erase : Op Nat := .erase ⟨accounts, [debitIid]⟩ 1
+    let putBack := accountWrite debitIid 35
+    accountPoint [erase, putBack] = .ok (some 35) ∧
+      accountPoint [putBack, erase] = .ok none := by
+  change Except.ok (visibleValue
+      [⟨debitIid, ⟨2, 0⟩, .erase⟩, ⟨debitIid, ⟨2, 1⟩, .put 35 ⟨0, 10⟩⟩]
+      ⟨2, 2, 3⟩ debitIid 2 3) = .ok (some 35) ∧
+    Except.ok (visibleValue
+      [⟨debitIid, ⟨2, 0⟩, .put 35 ⟨0, 10⟩⟩, ⟨debitIid, ⟨2, 1⟩, .erase⟩]
+      ⟨2, 2, 3⟩ debitIid 2 3) = (.ok none : Except ProjectionRefusal (Option Nat))
+  simp [visibleValue, winner, liveEvents, inCut, liveIn, gated, erases, Event.earlier,
+    Event.covers, Event.time, Event.ordinal, Operation.valid, Operation.isErase,
+    Operation.erasesAt, RTDB.Core.Span.mem]
 
 theorem adjacent_spans_at_one_system_end_form_one_row :
     Segments.coalesce [(⟨0, 5⟩, 2), (⟨5, 10⟩, 2)] = [(⟨0, 10⟩, 2)] := by
