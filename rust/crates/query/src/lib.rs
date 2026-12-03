@@ -7,6 +7,8 @@ pub use ranking::{QueryRanking, QueryWinners, RankOutcome, RankSource, RankWork,
 mod aggregate;
 mod context;
 mod read_capture;
+mod read_set;
+pub use read_set::{CountRange, ReadKey, ReadSet, prefetch, projected_basis};
 mod parameters;
 pub use parameters::BoundParameters;
 mod cursor;

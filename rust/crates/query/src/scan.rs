@@ -919,6 +919,57 @@ async fn route_pages(
     Ok(RoutedPages { file, pages, _compact: compact, _full: full })
 }
 
+/// Every event, with its document, whose IID lies in `lower..=upper` in one persisted trie, in the trie's order.
+pub(crate) async fn trie_events_in(
+    storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
+    slug: &TableSlug, trie: &CatalogTrie, (lower, upper): (Iid, Iid),
+    mut visit: impl FnMut(rtdb_index::StoredEvent) -> Result<()>,
+) -> Result<()> {
+    let routed = route_pages(storage, memory, cancellation, slug, &trie.key, Some(trie),
+        |first, last| first <= upper && last >= lower).await?;
+    let RoutedPages { mut file, pages, .. } = routed;
+    if pages.is_empty() { return Ok(()); }
+    file.open(memory).await?;
+    for page in pages.into_keys() {
+        if cancellation.is_cancelled() { return Err(point_cancelled()); }
+        let (batch, _charge) = file.decode_event_page(page, memory, DataProjection::Full, true).await?;
+        let events = EventBatch::new(batch)?;
+        let iids = events.iids()?;
+        for row in 0..events.len() {
+            let iid = iids.get(row)?;
+            if iid < lower || iid > upper { continue; }
+            visit(events.read_event(row)?)?;
+        }
+    }
+    Ok(())
+}
+
+/// The event with the greatest IID at or below `target` in one persisted trie, reading pages from the highest down.
+pub(crate) async fn trie_predecessor(
+    storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
+    slug: &TableSlug, trie: &CatalogTrie, target: Iid,
+) -> Result<Option<rtdb_index::StoredEvent>> {
+    let routed = route_pages(storage, memory, cancellation, slug, &trie.key, Some(trie), |first, _| first <= target).await?;
+    let RoutedPages { mut file, pages, .. } = routed;
+    let mut pages: Vec<_> = pages.into_iter().map(|(page, ((lower, _), _))| (lower, page)).collect();
+    pages.sort_unstable_by(|left, right| right.cmp(left));
+    if pages.is_empty() { return Ok(None); }
+    file.open(memory).await?;
+    for (_, page) in pages {
+        if cancellation.is_cancelled() { return Err(point_cancelled()); }
+        let (batch, _charge) = file.decode_event_page(page, memory, DataProjection::Full, true).await?;
+        let events = EventBatch::new(batch)?;
+        let iids = events.iids()?;
+        let mut best: Option<(Iid, usize)> = None;
+        for row in 0..events.len() {
+            let iid = iids.get(row)?;
+            if iid <= target && best.is_none_or(|(found, _)| iid > found) { best = Some((iid, row)); }
+        }
+        if let Some((_, row)) = best { return events.read_event(row).map(Some); }
+    }
+    Ok(None)
+}
+
 /// The events of `keys`, or of every entity, in one primary trie, read from the data pages whose metadata path covers them.
 /// `None` once more than `max_rows` rows would be inspected.
 pub(crate) async fn primary_point_events(
