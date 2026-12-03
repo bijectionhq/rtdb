@@ -1,5 +1,4 @@
-//! Logkeeper's public harness for RTDB tests: in-process keepers on loopback
-//! TLS or in memory, fault injection and a deterministic scheduler.
+//! Logkeeper fault injection and deterministic I/O effects for RTDB tests.
 
 pub use journal_history::KeeperId;
 #[cfg(feature = "dst")]

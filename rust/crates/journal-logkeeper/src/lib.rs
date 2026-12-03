@@ -26,6 +26,8 @@ pub use rtdb_tenure::{Classification, HeadView};
 
 mod port;
 pub mod proof;
+#[cfg(feature = "system-trace")]
+pub mod system_trace;
 pub mod text;
 
 #[cfg(any(test, feature = "testing"))]
