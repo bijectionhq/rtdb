@@ -25,11 +25,9 @@ use crate::serving::{
 };
 use crate::{Database, DatabaseCatalog};
 
-mod ranked;
 mod read_fence;
 mod view_cache;
 mod work_gate;
-pub use ranked::MaintenanceSchedule;
 pub use work_gate::WriterWorkGate;
 
 pub(crate) struct MultiSqlDelivery {
@@ -89,7 +87,6 @@ pub struct MultiServing {
     storage: Arc<BufferPool>,
     placement_cpu: Option<Arc<rtdb_query::QueryCpu>>,
     route: Option<Arc<dyn MultiWriteRoute>>,
-    ranked_schedule: Mutex<Option<Instant>>,
     work_gate: Option<Arc<WriterWorkGate>>,
     residence_gate: Option<WriterWorkGate>,
     fresh_views: view_cache::FreshViewCoalescer<Arc<FreshViewReply>>,
@@ -197,21 +194,16 @@ impl MultiFollower {
         Ok((page, delivery))
     }
 
-    pub async fn query_ranked_ivf(&self, source: QuerySource, target: &crate::serving::ranked_ivf::Target,
-        now: Timestamp, observe_progress: bool, cancellation: &CancellationToken,
+    pub async fn query_ranked_ivf(&self, _source: QuerySource, _target: &crate::serving::ranked_ivf::Target,
+        _now: Timestamp, _observe_progress: bool, _cancellation: &CancellationToken,
     ) -> Result<(QueryView, crate::serving::ranked_ivf::Catalog, Option<MultiFollowerProgress>)> {
-        if !self.supports_ranked_ivf() { return Err(crate::serving::ranked_ivf::unsupported()); }
-        let (view, catalog) = self.serving.ranked_query(source, target, now, Some(&self.owner), cancellation).await?;
-        let progress = self.progress(view.cut, observe_progress, cancellation).await?;
-        Ok((view, catalog, progress))
+        Err(crate::serving::ranked_ivf::unsupported())
     }
 
-    pub async fn query_ranked_artefacts(&self, database: &str, source: QuerySource, now: Timestamp,
+    pub async fn query_ranked_artefacts(&self, _database: &str, source: QuerySource, now: Timestamp,
         observe_progress: bool, cancellation: &CancellationToken,
     ) -> Result<(QueryView, Option<MultiFollowerProgress>)> {
-        let view = self.serving.ranked_artefacts(database, source, now, Some(&self.owner), cancellation).await?;
-        let progress = self.progress(view.cut, observe_progress, cancellation).await?;
-        Ok((view, progress))
+        self.query(source.at, now, observe_progress, cancellation).await
     }
 
     async fn progress(&self, cut: Cut, observe: bool, cancellation: &CancellationToken)
@@ -487,7 +479,7 @@ impl MultiServing {
             "query", "query.track", "query.page", rtdb_types::rtdb_v1::QUERY_WRITTEN_BASIS,
             "query.linearizable", "changes", "changes.progress-only", "transact", "tx-status",
             "sql.history", "sql.search", "sql.search-table", "sql.nearest-table", "sql.cosine-distance",
-            rtdb_types::rtdb_v1::CLEAR_RANK_INPUT, rtdb_types::rtdb_v1::RANKED_ARTEFACT_READINESS,
+            rtdb_types::rtdb_v1::CLEAR_RANK_INPUT,
         ]);
         let generations = database.generation_checker();
         let exact_mirror = database.exact_mirror();
@@ -507,7 +499,6 @@ impl MultiServing {
             memory,
             placement_cpu: None,
             route: None,
-            ranked_schedule: Mutex::new(None),
             work_gate: None,
             residence_gate: None,
             fresh_views: view_cache::FreshViewCoalescer::default(),
@@ -738,6 +729,12 @@ impl MultiServing {
         self.recovered_database().await?.confirm_released_holding(hold).await
     }
 
+    /// The journal stream number of this database when this node is its writer.
+    pub async fn written_stream(&self) -> Option<u128> {
+        let database = self.database.lock().await;
+        matches!(database.role(), Role::Writer(_)).then(|| database.journal_stream().0)
+    }
+
     pub async fn local_writer_epoch(&self) -> Option<u64> {
         match self.database.lock().await.role() {
             Role::Follower => None,
@@ -794,23 +791,6 @@ impl ServingDriver for MultiServing {
     }
 
     fn supports_row_visibility(&self) -> bool { true }
-
-    fn supports_ranked_ivf(&self) -> bool { cfg!(feature = "search") }
-
-    async fn query_ranked_ivf(&self, source: QuerySource, target: &crate::serving::ranked_ivf::Target,
-        now: Timestamp, cancellation: &CancellationToken) -> Result<(QueryView, crate::serving::ranked_ivf::Catalog)> {
-        self.serve_after_recovery(Some(cancellation), async {
-            if !self.supports_ranked_ivf() { return Err(crate::serving::ranked_ivf::unsupported()); }
-            self.ranked_query(source, target, now, None, cancellation).await
-        }).await
-    }
-
-    async fn query_ranked_artefacts(&self, database: &str, source: QuerySource, now: Timestamp,
-        cancellation: &CancellationToken) -> Result<QueryView> {
-        self.serve_after_recovery(Some(cancellation), async {
-            self.ranked_artefacts(database, source, now, None, cancellation).await
-        }).await
-    }
 
     async fn query_scoped(&self, source: QuerySource, track: bool, now: Timestamp,
                           scope: &ServingScope, cancellation: &CancellationToken) -> Result<QueryView> {
