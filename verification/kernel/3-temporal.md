@@ -199,7 +199,8 @@ pub(crate) fn step(c: &mut Ceiling, cur: &mut Option<Cursor>, e: &Event, a: Admi
 ### 2.4 Why this is minimal
 
 - **`assign` is forced by G1.4.** Three request kinds are the least that keep SQL's "explicit, else abort" (SR line 11), CDC's "hint, stepped" (SR line 33) and automatic smoothing.
-- **A two-time basis `(cut, cap)` is forced.** `verification/lean/Minimality.lean:5` `single_system_coordinate_cannot_express_fresh_erase` proves that no read indexed by one system coordinate matches fresh-erase semantics. `seen` is forced by TD4: without it, whether a read refuses depends on which representation it happened to consult.
+- **A two-time basis `(cut, cap)` is forced.** The maintained `two_coordinates_needed` theorem proves that no read indexed by one system coordinate matches fresh-erase semantics. [Temporal reference laws](../rtdb/RTDB/Core/Temporal/Laws.lean)
+  TD4 requires `seen` so that every representation makes the same refusal decision.
 - **`admit` is forced** because erase and cap differ exactly here. Without it, either the cap masks erases (resurrection) or the cap selects a cut (a G5.5 violation).
 - **`step` is forced by G4's range answers.** Point answers alone could use a scan, but `_system_to` and range rows need the ceiling.
 - **Representations are not forced.** Each is kept only with an `α` theorem; OD-T12 lets the owner drop them.

@@ -222,7 +222,9 @@ It also exercises the Azure adapter against a loopback provider and separately m
   The link:rtdb/RTDB/Trace/Temporal.lean[kernel oracle] generates the link:traces/temporal.tsv[tracked fixture] read by the Rust temporal replay.
   The fixture contains 4,096 point and 1,024 range observations and separate recorded clock cases.
   The link:rtdb/evidence/W4-temporal-oracle-audit.md[clean oracle gate] checks byte-for-byte regeneration and audits the trace module.
-* `lean/History.lean` proves laws over a mathematical history and audits the axioms used.
+* The link:rtdb/RTDB/Core/Temporal/Ref.lean[history reference] defines cut admission and row projection.
+  The link:rtdb/RTDB/Repr/Temporal/Recency.lean[recency laws] justify an early stop when no remaining valid end can advance the answer.
+  The link:rtdb/RTDB/Query/RankCutoff.lean[rank laws] cover pending candidates and unread windows. link:rtdb/evidence/W4-history-rank-controls-audit.md[Rank controls]
   The kernel oracle preserves the seven smoke observations for a DELETE and PUT that overlap within one batch. link:https://github.com/bijectionhq/rtdb/commit/e69af5e246[Temporal replay port]
   The temporal controls show why admission needs a separate horizon, resolution needs its private prefix, and reads need a complete batch with its original operation order. link:rtdb/RTDB/Core/Temporal/Controls.lean[Kernel witnesses] · link:rtdb/evidence/W4-temporal-minimality-audit.md[Witness audit]
   The ceiling laws prove that updates preserve points outside the updated span, and the point-answer laws prove uniqueness at an admitted time and coordinate. link:rtdb/RTDB/Core/Temporal/Ceiling.lean[Ceiling laws] · link:rtdb/RTDB/Core/Temporal/PointAnswers.lean[Point-answer laws]
@@ -441,7 +443,8 @@ It also exercises the Azure adapter against a loopback provider and separately m
   `smt/rank-cutoff-order.smt2` checks strict score order on all admitted binary64 encodings, with a control that distinguishes the two signed zeroes.
   The Lean frontier proof assumes coverage by pending scores or unread windows.
 * `verus/` checks the exact Rust functions called by the search builder, temporal resolvers, half-open interval operations and replica fence.
-  The ceiling area checks the in-place vector transitions and window clipping while the interval area checks per-fragment admission.
+  The link:verus/temporal/area.json[temporal area] checks in-place ceiling updates, window clipping and event admission. link:rtdb/evidence/W4-ceiling-area-audit.md[Combined ceiling gate]
+  The interval area checks per-fragment admission.
   The historical catalog reclamation checks covered the latest block and last held sibling. link:https://github.com/bijectionhq/rtdb/commit/1e335516330c50dcfd0a8f0fbfae7dc21891524d[Original catalog proof handoff].
   The maintained collection law protects every object reachable from a live root. link:rtdb/RTDB/Reclaim/Collection.lean[Collection laws].
   The tiered publication area checks that all four serving siblings for the same block exist before the catalog retires the parent.
