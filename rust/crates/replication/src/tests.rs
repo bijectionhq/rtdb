@@ -628,10 +628,12 @@ async fn queued_attach_readback(fixture: &mut Fixture, operation: &DbOp, positio
     let effects = Arc::clone(&fixture.driver.effects);
     let resolver = fixture.driver.leader.as_mut().unwrap().resolver_mut().unwrap();
     let verdict = super::check_db_op(effects.as_ref(), resolver, operation);
-    let staged = resolver.resolve_db_op(snapshot, rtdb_types::kernel::Pos(u64::try_from(position.0).unwrap()), position, Timestamp(100), operation.clone(), verdict, &resolve).await.unwrap();
+    let reservation = fixture.driver.leader.as_ref().unwrap().appender.reserve().unwrap();
+    let resolver = fixture.driver.leader.as_mut().unwrap().resolver_mut().unwrap();
+    let staged = resolver.resolve_db_op(snapshot, reservation.pos(), position, Timestamp(100), operation.clone(), verdict, &resolve).await.unwrap();
     let key = staged.result().tx_key();
     let (completion, receipt) = oneshot::channel();
-    fixture.driver.enqueue_resolved(staged, Some(completion), None).await.unwrap();
+    fixture.driver.enqueue_resolved(reservation, staged, Some(completion), None).await.unwrap();
 
     let mut tail = fixture.logs.replica_tail(fixture.driver.read_position).await.unwrap();
     let mut records = tail.poll(Duration::from_secs(5)).await.unwrap();
