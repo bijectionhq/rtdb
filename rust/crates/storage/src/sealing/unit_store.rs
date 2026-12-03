@@ -262,4 +262,30 @@ mod tests {
         store.put(&control, Bytes::from_static(b"plain")).await.unwrap();
         assert_eq!(&raw.get(&control).await.unwrap()[..], b"plain");
     }
+
+    #[tokio::test]
+    async fn a_destroyed_generations_units_refuse_as_erased_once_the_cached_key_lease_ends() {
+        use std::time::{Duration, Instant};
+        let generation = KeyName { domain: Incarnation([7; 32]), generation: 1 };
+        let raw = Arc::new(MemoryStore::default());
+        let service = Arc::new(LocalKeyService::default());
+        service.create(generation).await.unwrap();
+        let start = Instant::now();
+        let offset = Arc::new(parking_lot::Mutex::new(Duration::ZERO));
+        let clock = Arc::clone(&offset);
+        let keys = UnitKeys::new(raw.clone(), service.clone(), MemoryBudget::new(usize::MAX))
+            .with_clock(Arc::new(move || start + *clock.lock()));
+        keys.create(generation).await.unwrap();
+        let store = UnitStore::new(raw, Arc::new(keys));
+        let unit = ObjectKey::new("~objects/b/0").unwrap();
+        store.sealing(generation).put_unit(&unit, Bytes::from_static(b"forgettable")).await.unwrap();
+
+        service.destroy(&crate::reclaim::test_grants::condemn(generation)).await.unwrap();
+        assert_eq!(&store.get(&unit).await.unwrap()[..], b"forgettable", "a cached key serves until its lease ends");
+        *offset.lock() = super::super::unit_keys::UNIT_KEY_LEASE;
+        let erased = store.get(&unit).await.unwrap_err();
+        assert!(matches!(&erased, Error::UnitErased { generation: 1, .. }));
+        assert_eq!(rtdb_types::Anomaly::from(erased).code, "rtdb/unit-erased");
+        assert_eq!(rtdb_types::Anomaly::from(store.get_range(&unit, 0..4).await.unwrap_err()).code, "rtdb/unit-erased");
+    }
 }

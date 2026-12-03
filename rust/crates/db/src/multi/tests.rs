@@ -131,29 +131,7 @@ impl Cell {
 const DATABASE: Uuid = Uuid::from_u128(0x123456789abcdef0123456789abcdef0);
 const CHILD: Uuid = Uuid::from_u128(0x223456789abcdef0123456789abcdef0);
 
-fn condemn(generation: rtdb_crypt::ServiceGeneration) -> rtdb_crypt::DestructionGrant {
-    use rtdb_storage::reclaim::kernel::{
-        EdgeSet, Edges, Name, Position, SourcePosition, SourceWatermarks, Src, State, grant, install, release_allocation,
-    };
-    struct Empty(std::collections::BTreeMap<Src, SourcePosition>);
-    impl SourceWatermarks for Empty {
-        fn intake_at(&self, _: &Src, _: Position) -> Option<SourcePosition> { None }
-    }
-    impl Edges for Empty {
-        fn catalog(&self, _: std::ops::RangeInclusive<Position>) -> EdgeSet { EdgeSet::Known(Vec::new()) }
-        fn replica(&self, _: std::ops::RangeInclusive<Position>) -> EdgeSet { EdgeSet::Known(Vec::new()) }
-        fn source(&self, _: &Src, _: std::ops::RangeInclusive<SourcePosition>) -> EdgeSet { EdgeSet::Known(Vec::new()) }
-        fn source_heads(&self) -> Option<&std::collections::BTreeMap<Src, SourcePosition>> { Some(&self.0) }
-    }
-    let producer = rtdb_types::kernel::Incarnation([99; 32]);
-    let name = Name::Key(generation);
-    let initial = install(&State::new(generation.domain), 1).unwrap();
-    let allocated = initial.allocate_key(initial.require_installed(1).unwrap(), producer, generation.domain, generation.generation)
-        .unwrap();
-    let released = release_allocation(&allocated, producer, &name).unwrap();
-    let (committed, grants) = grant(released.require_installed(1).unwrap(), &Empty(Default::default()), &[name]);
-    rtdb_crypt::DestructionGrant::from_committed(&committed, grants.into_iter().next().unwrap()).unwrap()
-}
+use rtdb_storage::reclaim::test_grants::condemn;
 
 #[tokio::test]
 async fn rotation_moves_writes_to_the_next_generation_and_a_grant_destroys_the_old_one_after_its_deadline() {

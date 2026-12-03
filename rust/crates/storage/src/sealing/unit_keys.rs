@@ -32,6 +32,7 @@ pub struct UnitKeys {
     service: Arc<dyn KeyService>,
     memory: Arc<MemoryBudget>,
     cache: parking_lot::Mutex<BTreeMap<KeyName, Cached>>,
+    clock: Arc<dyn Fn() -> Instant + Send + Sync>,
 }
 
 /// The object `generation`'s unit key is stored as.
@@ -55,7 +56,12 @@ fn hex(bytes: &[u8]) -> String {
 
 impl UnitKeys {
     pub fn new(store: Arc<dyn ObjectStore>, service: Arc<dyn KeyService>, memory: Arc<MemoryBudget>) -> Self {
-        Self { store, service, memory, cache: parking_lot::Mutex::default() }
+        Self { store, service, memory, cache: parking_lot::Mutex::default(), clock: Arc::new(Instant::now) }
+    }
+
+    /// The same keys, timing the cache lease on `clock`.
+    pub fn with_clock(self, clock: Arc<dyn Fn() -> Instant + Send + Sync>) -> Self {
+        Self { clock, ..self }
     }
 
     /// Stores `generation`'s unit key, which the key service must already hold; concurrent creators agree on the one
@@ -77,7 +83,7 @@ impl UnitKeys {
 
     /// `generation`'s unwrapped unit key; [`Error::UnitErased`] once the generation is destroyed.
     pub async fn key(&self, generation: KeyName) -> crate::Result<Arc<DataKey>> {
-        let now = Instant::now();
+        let now = (self.clock)();
         if let Some(cached) = self.cache.lock().get(&generation).filter(|cached| cached.until > now) {
             return Ok(Arc::clone(&cached.key));
         }

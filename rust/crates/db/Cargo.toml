@@ -46,6 +46,7 @@ zstd.workspace = true
 async-trait.workspace = true
 journal-contract.workspace = true
 rtdb-directory.workspace = true
+rtdb-storage = { workspace = true, features = ["test-grants"] }
 rtdb-stream-journal = { package = "rtdb-journal-logkeeper", path = "../journal-logkeeper", features = ["testing"] }
 tempfile.workspace = true
 

@@ -7,5 +7,7 @@ pub mod ledger;
 pub mod names;
 pub mod roots;
 mod trace;
+#[cfg(any(test, feature = "test-grants"))]
+pub mod test_grants;
 
 pub use rtdb_reclaim::{self as kernel, Settled};
