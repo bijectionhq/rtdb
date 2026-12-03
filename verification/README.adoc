@@ -244,9 +244,10 @@ It also exercises the Azure adapter against a loopback provider and separately m
   The merge replay checks the native heap and page adapter on finite batches. Temporal resolution and compaction output layout have separate refinement obligations.
 * `tla/Kernel.tla` explores a bounded protocol with one durable log and two terms and requests, plus the pinned and copied read variants.
   It assumes durable append is atomic and does not implement a consensus provider.
-* `tla/Resolution.tla` compares serialized, validated and blind optimistic resolution under the same increment program.
-  An earlier bounded symbolic run checked the same TLA+ transitions.
-  The kernel's link:rtdb/RTDB/Core/Resolve.lean[resolution laws] prove that each accepted batch uses the ordered predecessor and that publishing a confirmed staged head preserves the resolver view.
+* The link:rtdb/RTDB/Core/Resolve.lean[resolution laws] prove that serialized and validated resolution preserve every increment in the comparison program.
+  The link:rtdb/RTDB/Core/Controls.lean[blind-publish control] reaches a lost increment when both writers stage against the same predecessor and both publish.
+  The kernel also checks that accepted batches use the ordered predecessor and that publishing a confirmed staged head preserves the resolver view.
+  The original bounded resolution study compared those same three modes. link:https://github.com/bijectionhq/rtdb/commit/34ef82f408[Original resolution study] · link:rtdb/evidence/W1-LOG3-controls.md[Checked resolution controls]
 * The strict system-time laws advance each recorded assignment past its predecessor and preserve that ordering when replay resumes from a completed prefix. link:rtdb/RTDB/Core/History/Time.lean[Assignment and restart] · link:rtdb/evidence/W4-temporal-laws-audit.md[Temporal proof gate]
   The earlier bounded clock study explored two pending outcomes and four timestamps across staging, publication and restart. link:results/2026-11-21.adoc#_system_time_assignment_for_catalog_transactions[Historical clock results]
 * The cache profile checks pathname ownership when a late loader publishes after another generation. link:tla/RTDBReclaim-cache.cfg[Cache baseline], link:rtdb/evidence/W3-cache-profile-landed.md[Late loader control].
