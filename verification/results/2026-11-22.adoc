@@ -336,7 +336,7 @@ The native recovery trace retained the subscriber's first required record at off
 Its 26 directory revisions passed the trace validator, and five corrupted traces failed their expected checks.
 A provider-counting regression verifies two pack members with one pack observation and refuses a replacement of that physical key.
 The replay commitment keeps its existing encoding.
-link:../tla/ReplicaTrimArchive.tla[Archive handoff model] · link:../recovery_trace.py[Native trace validator]
+link:https://github.com/bijectionhq/rtdb/blob/e10b505f99b54561abea91631871273df608e931/verification/tla/ReplicaTrimArchive.tla[Archive handoff model] · link:../recovery_trace.py[Native trace validator]
 
 The combined Gradle rerun with the rebuilt native library passed 3,198 standard, 3,348 property and 5,629 integration cases.
 The PostgreSQL slot-recreation fixture was skipped.

@@ -1144,7 +1144,7 @@ The native control's original `logs.rs` SHA-256 is `9e29de26443852521f5fc1a494b3
 TLC explored 22,494 reachable states with two hold identities, three offsets, a delayed directory admission, and independently delayed physical trim.
 The safety checks cover closure after a drain or confirmed stop, retention through an active or draining read, and the inability of a delayed admission to recreate a released hold.
 The three controls reject premature closure on cancellation, treating timeout as stop evidence, and skipping the closing CAS when no hold is visible.
-A fourth case reaches a physical trim after an owner's stop is confirmed and the hold is removed. link:../tla/ReplicaHoldLifecycle.tla[Lifecycle model]
+A fourth case reaches a physical trim after an owner's stop is confirmed and the hold is removed. link:https://github.com/bijectionhq/rtdb/blob/1dd4b2a420ea0d9123113e1ddfaab9a03398dfc6/verification/tla/ReplicaHoldLifecycle.tla[Lifecycle model]
 
 Lean proves `close_consumes_only_its_hold`, `close_fences_prior_admissions`, and `a_missing_hold_still_fences_its_ambiguous_admission` for arbitrary reader identities with decidable equality.
 The proofs use `propext` and `Quot.sound` and assume a monotone directory revision and a successful atomic close.
@@ -1217,14 +1217,14 @@ The model abstracts the clock threshold, provider transport, and ancestry refere
 TLC explored 79 reachable states with two readers and three blocks.
 It rejected stale admissions, overlooking existing holds, and backward publication at the named safety properties.
 The reachability witness removes both old blocks and retains the latest one with a live startup reader.
-Use `java -cp tla2tools.jar tlc2.TLC -config verification/tla/CheckpointMetadataRetention.cfg verification/tla/CheckpointMetadataRetention.tla` from the repository root.
+At `ae095767838d8efffeb7fb0b75e3a2e54698ba27`, run `java -cp tla2tools.jar tlc2.TLC -config verification/tla/CheckpointMetadataRetention.cfg verification/tla/CheckpointMetadataRetention.tla` from the repository root.
 
 Lean checked `plans_survive_interleavings`, `reachable_plans_are_safe`, and `admitted_metadata_cannot_be_deleted` for finite histories with arbitrary reader identities and block indices.
 The axiom audit reports `propext` and `Quot.sound` only.
 Replay the positive proof with `lean verification/lean/CheckpointMetadataRetention.lean` on Lean 4.36.0.
 The standard local Lean run reached its wall-clock timeout during host contention.
 A focused rerun with `lean -j 1` and the default proof budgets verified the same baseline and rejected all three controls at `plans_survive_interleavings`.
-The registered runner cases specify the bounded witnesses, mutations, and expected failure sites. link:../lean/CheckpointMetadataRetention.lean[Lean laws] · link:../tla/CheckpointMetadataRetention.tla[TLA+ model]
+The registered runner cases specify the bounded witnesses, mutations, and expected failure sites. link:../lean/CheckpointMetadataRetention.lean[Lean laws] · link:https://github.com/bijectionhq/rtdb/blob/ae095767838d8efffeb7fb0b75e3a2e54698ba27/verification/tla/CheckpointMetadataRetention.tla[TLA+ model]
 
 === Cross-node serving snapshot retention
 
@@ -1399,7 +1399,7 @@ The checked model SHA-256 is `e8a9bc8601faff7c96713c0e208872f4fe3dcbf21863a24f2a
 Both tools run these cases through the combined runner.
 The finite study assumes the directory's retirement floor already has a valid producer.
 The Rust driver facts used in the refinement brief are its separate receive and apply boundaries and its independently published status watch.
-The storage receipt and reader admission adapter still need an installed catalog cut in production. link:../tla/CatalogCutPublication.tla[Comparison and controls]
+The storage receipt and reader admission adapter still need an installed catalog cut in production. link:https://github.com/bijectionhq/rtdb/blob/5ac4d4a85af02d2557afc7bfff835fbca4e9ac6f/verification/tla/CatalogCutPublication.tla[Comparison and controls]
 
 === Delegated scan storage and journal identity
 
@@ -1864,7 +1864,7 @@ TLC exhausted 2,112 distinct states to graph depth 15 with one reader, three cat
 It rejected four controls that admit an older capture, ignore an opaque hold, skip the reader CAS or skip the floor CAS.
 A separate reachable state witnesses admission of a current reader after the floor advances and the writer changes.
 Apalache independently checked the same safety laws through eight transitions and found the stale-floor-write counterexample.
-The model assumes a linearizable directory CAS and a receipt from an installed replica prefix. link:../tla/CatalogAdmissionFloor.tla[Catalog admission model]
+The model assumes a linearizable directory CAS and a receipt from an installed replica prefix. link:https://github.com/bijectionhq/rtdb/blob/3d2ef08381e1ce5c0e379f2c554957b5559f14cb/verification/tla/CatalogAdmissionFloor.tla[Catalog admission model]
 
 Lean checked four theorems over arbitrary finite lists of registered readers and finite histories of atomic changes.
 Three negative controls removed registration validation, removed held-reader validation, or permitted a rewind.
@@ -2486,7 +2486,7 @@ TLC revision `bc1b506` explored all 264 states for one root, two possible table 
 Five weakened transitions violated the declared invariant.
 The reachability witness copied the artefact before its disappearance and still published a complete destination.
 Apalache 0.63.0 confirmed the bounded baseline through ten transitions and found counterexamples for changed copied metadata and an omitted artefact.
-The records are under `/private/tmp/rtdb-formal.QMjPSJsX/checkpoint-replay-closure-models-fdmx96rb/`. link:../tla/CheckpointReplayClosure.tla[State machine]
+The records are under `/private/tmp/rtdb-formal.QMjPSJsX/checkpoint-replay-closure-models-fdmx96rb/`. link:https://github.com/bijectionhq/rtdb/blob/3c0868e23d0a003aaa1be08eb92a64ad7c9510e1/verification/tla/CheckpointReplayClosure.tla[State machine]
 Lean 4.36.0 checked four theorems about the required inventory over arbitrary finite lists of normalized trie entries.
 Removing retained input or artefact inclusion failed at the corresponding membership law.
 The records are under `/private/tmp/rtdb-formal.QMjPSJsX/checkpoint-replay-closure-lean-vcxsi_kl/`. link:../lean/CheckpointReplayClosure.lean[Membership theorems]
@@ -2622,7 +2622,7 @@ A second TLC comparison checked all 98 separate-admission states and 81 atomic-a
 It reached successful publication, partial admission and cleanup after the second owner refused.
 Three controls admit a read after only one owner agrees, skip a prior removal authorization, or release before provider drain.
 Apalache cross-checked separate admission through ten transitions and reproduced the one-owner read counterexample.
-The records are under `/private/tmp/rtdb-formal.QMjPSJsX/checkpoint-physical-owners-model-1omsk52p/`. link:../tla/CheckpointPhysicalOwners.tla[Physical owner comparison]
+The records are under `/private/tmp/rtdb-formal.QMjPSJsX/checkpoint-physical-owners-model-1omsk52p/`. link:https://github.com/bijectionhq/rtdb/blob/6e55bc6c560c96f12da6037b63a8270e350fa1c6/verification/tla/CheckpointPhysicalOwners.tla[Physical owner comparison]
 
 On parent `a6cf6d730` with these changes, the affected Rust selections passed 332 tests, including 96 hosted cell tests, with one optional test ignored.
 The native cases check the actual wrapped storage paths for inherited packs, loose files and archived repair as well as a loopback S3 full-object response.
@@ -2779,7 +2779,7 @@ Apalache 0.63.0 checked safety through nine transitions and reproduced the desce
 Lean 4.36.0 proved four laws over arbitrary finite publication histories. Both controls failed the declared laws.
 Verus checked six functions in the new directory area. Its eight production and joint controls matched their declared diagnostics.
 All 39 Verus areas passed and matched 201 controls.
-The records are under `/private/tmp/rtdb-formal.QMjPSJsX/shared-reference-formal-v7i5_30v/`. link:../tla/SharedReferenceRevision.tla[Publication and inventory model] link:../lean/SharedReferenceRevision.lean[Shared revision laws]
+The records are under `/private/tmp/rtdb-formal.QMjPSJsX/shared-reference-formal-v7i5_30v/`. link:https://github.com/bijectionhq/rtdb/blob/555fe7ec62c8bb45d495573120382147f464fe1d/verification/tla/SharedReferenceRevision.tla[Publication and inventory model] link:../lean/SharedReferenceRevision.lean[Shared revision laws]
 
 The separate authority model checks one immutable source version, one direct reader, and one shared fork through preparation, transfer, removal and settlement.
 TLC explored all 19 states and rejected four controls.
@@ -2837,7 +2837,7 @@ Lean 4.36.0 proved seven laws over arbitrary name-owner relations and natural-nu
 Removing withdrawal or allowing the head to be pruned failed the declared laws.
 Verus checked four functions in the new manifest area and matched all four of its production and joint controls.
 The full run passed 40 Verus areas and matched 205 controls.
-The records are under `/private/tmp/rtdb-formal.QMjPSJsX/monotone-reference-formal-n7ifp186/`. link:../tla/MonotoneReferenceManifest.tla[Manifest model] link:../lean/MonotoneReferenceManifest.lean[Withdrawal and cleanup laws]
+The records are under `/private/tmp/rtdb-formal.QMjPSJsX/monotone-reference-formal-n7ifp186/`. link:https://github.com/bijectionhq/rtdb/blob/e0537f85922615f35507b6cc39e14e987b7c62da/verification/tla/MonotoneReferenceManifest.tla[Manifest model] link:../lean/MonotoneReferenceManifest.lean[Withdrawal and cleanup laws]
 
 Four production replays passed with five controls failing at their declared assertions.
 The delayed writer replay covers a conflicting immutable slot and a slot that was pruned and then accepted a late write.
