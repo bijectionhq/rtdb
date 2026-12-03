@@ -100,7 +100,12 @@ Clip ==
     /\ state' = [state EXCEPT !.clipped = TRUE]
 
 Grant ==
-    /\ state.clipped \/ Mutation = "grant_before_clip"
+    /\ \/ state.clipped
+       \/ Mutation = "grant_before_clip"
+       \/ /\ Mutation = "destroy_a_lease_early"
+          /\ state.rotated
+          /\ state.stage = "confirmed"
+          /\ LocalWall + Lease >= state.deadline
     /\ ~state.granted
     /\ state' = [state EXCEPT !.granted = TRUE]
 
@@ -166,6 +171,12 @@ TypeOK ==
 NoForeignLedgerWrites == state.inheritanceWriter /= "parent"
 CanAcknowledge == state.stage = "confirmed"
 NoLateDisclosure == ~state.lateDisclosure
+ColdHoldReadable ==
+    (/\ state.reader = "old"
+     /\ state.stage = "confirmed"
+     /\ LocalWall < state.deadline
+     /\ state.now - state.leaseFrom < Lease)
+    => ~state.clipped /\ ~state.destroyed
 KeySafe == state.granted => state.rotated /\ state.clipped
 ReceiptSettled == state.receipt =>
     /\ state.granted

@@ -719,6 +719,7 @@ verification/tla/RTDBCompaction_control_partial_group.cfg	-	tla	keep	r-w5-compac
 verification/tla/RTDBCompaction_control_tainted_output.cfg	-	tla	keep	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr	design	active
 verification/tla/RTDBErase.cfg	-	tla	keep	r-w7-erase	RTDBErase.tla / RTDB.Erase	design	active
 verification/tla/RTDBErase.tla	-	tla	keep	r-w7-erase	RTDBErase.tla / RTDB.Erase	design	active
+verification/tla/RTDBEraseDestroyBeforeColdHold.cfg	-	tla	keep	r-w7-erase	RTDBErase.tla / RTDB.Erase	design	active
 verification/tla/RTDBEraseForgetOnRestart.cfg	-	tla	keep	r-w7-erase	RTDBErase.tla / RTDB.Erase	design	active
 verification/tla/RTDBEraseGrantBeforeClip.cfg	-	tla	keep	r-w7-erase	RTDBErase.tla / RTDB.Erase	design	active
 verification/tla/RTDBEraseNC32.cfg	-	tla	keep	r-w7-erase	RTDBErase.tla / RTDB.Erase	design	active
