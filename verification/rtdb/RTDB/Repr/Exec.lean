@@ -24,6 +24,28 @@ def observe (state : TableCat) (position : Pos) (outcome : Outcome) : Observatio
     floor := state.floor
     retired := state.retired }
 
+theorem observe_sound (state : TableCat) (position : Pos) (outcome : Outcome) :
+    let observation := observe state position outcome
+    observation.position = position ∧ observation.outcome = outcome ∧
+      observation.live.Perm state.liveNames ∧
+      (∀ name cut, (name, cut) ∈ observation.removed ↔
+        ∃ life ∈ state.life, life.file.name = name ∧ life.removed = some cut) ∧
+      observation.flushed = state.flushed ∧ observation.floor = state.floor ∧
+      observation.retired = state.retired := by
+  refine ⟨rfl, rfl, List.mergeSort_perm _ _, ?_, rfl, rfl, rfl⟩
+  intro name cut
+  simp only [observe, List.mem_mergeSort, List.mem_filterMap]
+  constructor
+  · rintro ⟨life, member, selected⟩
+    cases removed : life.removed with
+    | none => simp [removed] at selected
+    | some through =>
+      have fields : life.file.name = name ∧ through = cut := by
+        simpa [removed] using selected
+      exact ⟨life, member, fields.1, removed.trans (congrArg some fields.2)⟩
+  · rintro ⟨life, member, named, removed⟩
+    exact ⟨life, member, by simp [named, removed]⟩
+
 def run (start : TableCat) : List (Pos × Record) → TableCat × List Observation
   | [] => (start, [])
   | (position, record) :: rest =>
@@ -31,18 +53,35 @@ def run (start : TableCat) : List (Pos × Record) → TableCat × List Observati
     let (finish, tail) := run next rest
     (finish, observe next position outcome :: tail)
 
-theorem run_finishes_at_catalog_fold (start : TableCat) (history : List (Pos × Record)) :
-    (run start history).1 = foldCatalog start history := by
+theorem run_fn_sound (start : TableCat) (history : List (Pos × Record)) :
+    let result := run start history
+    result.1 = foldCatalog start history ∧
+      result.2.map Observation.position = history.map Prod.fst := by
   induction history generalizing start with
-  | nil => rfl
+  | nil => exact ⟨rfl, rfl⟩
   | cons entry rest ih =>
     rcases entry with ⟨position, record⟩
-    simp [run, foldCatalog, ih, List.foldl_cons]
+    obtain ⟨finish, trace⟩ := ih (step start position record).1
+    constructor
+    · simpa [run, foldCatalog] using finish
+    · simpa [run, observe] using congrArg (List.cons position) trace
 
 private def file (name first last : Nat) : File := ⟨name, name, name + 100, first, last, true⟩
 
+private theorem file_sound (name first last : Nat) :
+    let result := file name first last
+    result.name = name ∧ result.first = first ∧ result.last = last ∧ result.hasRows = true ∧
+      result.digest = name ∧ result.descriptor = result.digest + 100 :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+
 private def compaction (base : Pos) (inputs : List Name) (outputs : List File) : Publication :=
   ⟨base, inputs, none, outputs, none, none⟩
+
+private theorem compaction_sound (base : Pos) (inputs : List Name) (outputs : List File) :
+    let result := compaction base inputs outputs
+    result.base = base ∧ result.inputs = inputs ∧ result.outputs = outputs ∧ result.tail = none ∧
+      result.dropMarkersBelow = none ∧ result.absorbsErase = none :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 def catalogScenario (seed : Nat) : List (Pos × Record) :=
   let first := 1 + seed * 8
@@ -65,6 +104,11 @@ def catalogScenario (seed : Nat) : List (Pos × Record) :=
     (14, .publication prune), (15, .publication prune), (16, .retireTable),
     (17, .publication eraseRewrite), (18, .retireTable) ]
 
+theorem catalogScenario_sound (seed : Nat) :
+    (catalogScenario seed).map Prod.fst = List.range' 4 15 ∧
+      (catalogScenario seed).getLast? = some (18, .retireTable) :=
+  ⟨rfl, rfl⟩
+
 private def outcomeText : Outcome → String
   | .applied => "applied"
   | .alreadyApplied => "alreadyApplied"
@@ -80,6 +124,17 @@ private def outcomeText : Outcome → String
     | .markerAboveFloor => "markerAboveFloor"
     | .incompleteBelow name => s!"incompleteBelow={name}"
 
+private theorem outcomeText_sound (outcome : Outcome) :
+    (outcomeText outcome).toList.head? = some 'a' ↔
+      outcome = .applied ∨ outcome = .alreadyApplied := by
+  cases outcome with
+  | applied | alreadyApplied => decide
+  | refused cause =>
+    have text (value : String) : toString value = value := rfl
+    cases cause <;> first
+      | decide
+      | simp [outcomeText, String.toList_append, text]
+
 private def renderObservation (seed : Nat) (obs : Observation) : String :=
   let names := String.intercalate "," (obs.live.map toString)
   let lifetimes := String.intercalate "," (obs.removed.map fun (name, cut) => s!"{name}@{cut}")
@@ -87,9 +142,44 @@ private def renderObservation (seed : Nat) (obs : Observation) : String :=
   String.intercalate "\t" [toString seed, toString obs.position, outcomeText obs.outcome, names,
     lifetimes, toString obs.flushed, toString obs.floor, retired]
 
+private theorem renderObservation_sound (seed : Nat) (obs : Observation) :
+    ∃ payload : List String, payload.length = 6 ∧ payload.head? = some (outcomeText obs.outcome) ∧
+      renderObservation seed obs = String.intercalate "\t" (toString seed :: toString obs.position :: payload) := by
+  let payload : List String := [outcomeText obs.outcome, String.intercalate "," (obs.live.map toString),
+    String.intercalate "," (obs.removed.map fun (name, cut) => s!"{name}@{cut}"),
+    toString obs.flushed, toString obs.floor, obs.retired.elim "-" toString]
+  refine ⟨payload, rfl, rfl, ?_⟩
+  simp only [renderObservation, payload]
+
 def catalogFixture (seeds : Nat := 8) : String :=
   (String.intercalate "\n" <| (List.range seeds).flatMap fun seed =>
     ((run {} (catalogScenario seed)).2).map (renderObservation seed)) ++ "\n"
+
+theorem catalogFixture_sound (seeds : Nat) :
+    ∃ lines : List String, lines.length = seeds * 15 ∧
+      (∀ line ∈ lines, ∃ seed < seeds, ∃ observed ∈ (run {} (catalogScenario seed)).2,
+        line = renderObservation seed observed) ∧
+      catalogFixture seeds = String.intercalate "\n" lines ++ "\n" := by
+  let lines := (List.range seeds).flatMap fun seed =>
+    ((run {} (catalogScenario seed)).2).map (renderObservation seed)
+  have traceSize (seed : Nat) : (run {} (catalogScenario seed)).2.length = 15 := by
+    have trace := congrArg List.length (run_fn_sound {} (catalogScenario seed)).2
+    have scenario := congrArg List.length (catalogScenario_sound seed).1
+    simp only [List.length_map, List.length_range'] at trace scenario
+    exact trace.trans scenario
+  have count (indices : List Nat) :
+      (indices.flatMap fun seed => ((run {} (catalogScenario seed)).2).map
+        (renderObservation seed)).length = indices.length * 15 := by
+    induction indices with
+    | nil => rfl
+    | cons seed rest ih =>
+      simp [List.flatMap_cons, traceSize, ih, Nat.succ_mul, Nat.add_comm]
+  refine ⟨lines, ?_, ?_, rfl⟩
+  · simpa only [lines, List.length_range] using count (List.range seeds)
+  · intro line member
+    obtain ⟨seed, inside, row⟩ := List.mem_flatMap.mp member
+    obtain ⟨observed, onTrace, rfl⟩ := List.mem_map.mp row
+    exact ⟨seed, List.mem_range.mp inside, observed, onTrace, rfl⟩
 
 def emitFixture (defaultSeeds : Nat) (render : Nat → String) (args : List String) : IO UInt32 := do
   let seeds := match args with
@@ -104,6 +194,8 @@ def emitFixture (defaultSeeds : Nat) (render : Nat → String) (args : List Stri
     IO.eprintln "Expected --seeds with a positive count"
     pure 2
 
-#print axioms run_finishes_at_catalog_fold
+#print axioms observe_sound
+#print axioms run_fn_sound
+#print axioms catalogFixture_sound
 
 end RTDB.Repr.Exec
