@@ -1,0 +1,35 @@
+[package]
+name = "rtdb-e2e"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "RTDB Multi on Logkeeper, end to end in one process"
+
+[dependencies]
+bytes.workspace = true
+chrono.workspace = true
+keyhome.workspace = true
+rtdb-columnar.workspace = true
+rtdb-crypt.workspace = true
+rtdb-db.workspace = true
+rtdb-directory.workspace = true
+rtdb-identity.workspace = true
+rtdb-index.workspace = true
+rtdb-logkeeper = { path = "../logkeeper", features = ["testing"] }
+rtdb-lineage.workspace = true
+rtdb-multi.workspace = true
+rtdb-node = { workspace = true, features = ["multi"] }
+rtdb-server = { workspace = true, features = ["multi"] }
+rtdb-storage.workspace = true
+rtdb-tx.workspace = true
+rtdb-types.workspace = true
+async-trait.workspace = true
+tokio.workspace = true
+tokio-postgres = "0.7"
+tokio-util.workspace = true
+uuid.workspace = true
+
+[lints]
+workspace = true

@@ -5050,8 +5050,8 @@ dependencies = [
  "rtdb-format",
  "rtdb-identity",
  "rtdb-index",
- "rtdb-logkeeper",
  "rtdb-lineage",
+ "rtdb-logkeeper",
  "rtdb-maintenance",
  "rtdb-query",
  "rtdb-replication",
@@ -5088,6 +5088,34 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "tokio",
+ "uuid",
+]
+
+[[package]]
+name = "rtdb-e2e"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "chrono",
+ "keyhome",
+ "rtdb-columnar",
+ "rtdb-crypt",
+ "rtdb-db",
+ "rtdb-directory",
+ "rtdb-identity",
+ "rtdb-index",
+ "rtdb-lineage",
+ "rtdb-logkeeper",
+ "rtdb-multi",
+ "rtdb-node",
+ "rtdb-server",
+ "rtdb-storage",
+ "rtdb-tx",
+ "rtdb-types",
+ "tokio",
+ "tokio-postgres",
+ "tokio-util",
  "uuid",
 ]
 
@@ -5375,20 +5403,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rtdb-logkeeper"
-version = "0.1.0"
-dependencies = [
- "bytes",
- "journal-contract",
- "journal-history",
- "logkeeper",
- "rtdb-identity",
- "serde_json",
- "tokio",
- "uuid",
-]
-
-[[package]]
 name = "rtdb-kafka"
 version = "0.1.0"
 dependencies = [
@@ -5452,6 +5466,20 @@ version = "0.1.0"
 dependencies = [
  "rtdb-types",
  "serde",
+ "uuid",
+]
+
+[[package]]
+name = "rtdb-logkeeper"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "journal-contract",
+ "journal-history",
+ "logkeeper",
+ "rtdb-identity",
+ "serde_json",
+ "tokio",
  "uuid",
 ]
 
@@ -5526,8 +5554,8 @@ dependencies = [
  "rtdb-directory",
  "rtdb-flight-sql",
  "rtdb-identity",
- "rtdb-logkeeper",
  "rtdb-lineage",
+ "rtdb-logkeeper",
  "rtdb-metrics",
  "rtdb-node",
  "rtdb-pgwire",
@@ -5574,8 +5602,8 @@ dependencies = [
  "rtdb-gcs",
  "rtdb-identity",
  "rtdb-index",
- "rtdb-logkeeper",
  "rtdb-kafka",
+ "rtdb-logkeeper",
  "rtdb-maintenance",
  "rtdb-pg-source",
  "rtdb-plan",
