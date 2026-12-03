@@ -15,6 +15,16 @@ const KERNEL_TAG: u8 = 0;
 const DIGEST_LENGTH: usize = 32;
 const HEADER_LENGTH: usize = PREFIX.len() + DIGEST_LENGTH + size_of::<u64>();
 
+/// Bounds the complete chained frame before allocating its protobuf table list.
+pub fn sketch_drop_encoded_len_bound(tables: usize) -> Option<usize> {
+    const VARINT_FIELD: usize = 1 + 10;
+    const DROPPED_SKETCHES: usize = (1 + 5) + (1 + size_of::<i64>());
+    const RECORD_HEADER: usize = HEADER_LENGTH + 1 + 3 * VARINT_FIELD;
+    tables
+        .checked_mul(VARINT_FIELD + DROPPED_SKETCHES)?
+        .checked_add(RECORD_HEADER)
+}
+
 pub(super) fn encode_header(header: Header, output: &mut impl BufMut) -> Result<()> {
     if header.replay_from == Some(Pos(0)) {
         return Err(super::invalid(
@@ -458,6 +468,23 @@ mod tests {
         .encode(&mut encoded)
         .unwrap();
         assert!(ChainedReplicaFrame::decode(Bytes::from(encoded)).is_err(), "an empty drop is refused on read");
+    }
+
+    #[test]
+    fn envelope_chained_sketch_drop_bounds_the_complete_table_list() {
+        let tables: Vec<_> = (u32::MAX - 1499..=u32::MAX)
+            .map(|oid| crate::journal::DroppedSketches { oid, through: i64::MIN })
+            .collect();
+        let bound = sketch_drop_encoded_len_bound(tables.len()).unwrap();
+        let frame = ChainedReplicaFrame {
+            header: Header { prev: [7; DIGEST_LENGTH], replay_from: Some(Pos(u64::MAX)) },
+            term: Term(i64::MAX),
+            sequence: TermSequence(i64::MAX),
+            body: ChainedBody::SketchesDropped(tables),
+        };
+        let encoded = frame.encode().unwrap();
+        assert!(encoded.capacity() <= bound);
+        assert!(sketch_drop_encoded_len_bound(usize::MAX).is_none());
     }
 
     #[test]
