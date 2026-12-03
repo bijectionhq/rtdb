@@ -717,4 +717,6 @@ fn invalid(message: &'static str) -> io::Error {
 }
 
 #[cfg(test)]
+mod scenario;
+#[cfg(test)]
 mod tests;
