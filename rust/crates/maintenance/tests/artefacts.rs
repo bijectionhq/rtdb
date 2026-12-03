@@ -116,7 +116,7 @@ async fn a_stored_artefact_build_registers_no_catalog() {
     let state = headed(PartitionValue::loaded(catalog, tables, None, TrieConfig::default()));
     let selected = CatalogCut { storage_version: StorageVersion(7), storage_epoch: StorageEpoch(0),
         replica_epoch: StorageEpoch(0), through: ReplicaPosition(1) };
-    state.publish_catalog_cut(selected).unwrap();
+    state.publish_catalog_cut(selected, rtdb_types::CatalogCheckpoint { boundary: selected.through, root: [1; 32] }).unwrap();
 
     let directory = tempfile::tempdir().unwrap();
     let open = || Arc::new(LocalStore::open(directory.path()).unwrap().with_catalog_ledger(StorageEpoch(0)));

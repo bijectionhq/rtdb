@@ -193,7 +193,7 @@ impl Database {
             return Ok(snapshot);
         }
         let cut = snapshot.catalog_cut();
-        let checkpoint = snapshot.catalog_checkpoint()?;
+        let checkpoint = snapshot.catalog_checkpoint();
         match self.storage.admit_writer_catalog(cut, checkpoint).await? {
             Some(permit) => Ok(snapshot.with_catalog_read(permit)),
             None => Ok(snapshot),

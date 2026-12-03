@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::any::{Any, TypeId};
 
-use rtdb_types::{Anomaly, CatalogCut, LogicalType, OwnedRelation, Result, TableRef, Timestamp, TransactionKey, kernel::Pos};
+use rtdb_types::{Anomaly, CatalogCheckpoint, CatalogCut, LogicalType, OwnedRelation, Result, TableRef, Timestamp, TransactionKey, kernel::Pos};
 
 use crate::{CatalogTrie, LiveIndex, LiveTable, StagedWrite, TableCatalog, TableEntry, TrieCatalog, absent_type};
 
@@ -73,10 +73,16 @@ impl VisibleState {
     }
 }
 
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct CatalogPublication {
+    pub cut: CatalogCut,
+    pub checkpoint: CatalogCheckpoint,
+}
+
 #[derive(Clone, Debug)]
 pub struct Snapshot {
     visible: Arc<VisibleState>,
-    catalog_cut: Option<CatalogCut>,
+    catalog_publication: Option<CatalogPublication>,
     catalog_read: Option<CatalogRead>,
     read_custody: Option<(CatalogRead, std::time::Instant)>,
     certified_read: Option<Arc<rtdb_types::residence_trace::CertifiedRead>>,
@@ -113,7 +119,7 @@ impl Snapshot {
                 trie_catalog, table_catalog, durable: live, layered: BTreeMap::new(),
                 basis, system_time_cap, memos: SnapshotMemos::default(),
             }),
-            catalog_cut: None, catalog_read: None, read_custody: None, certified_read: None,
+            catalog_publication: None, catalog_read: None, read_custody: None, certified_read: None,
         }
     }
 
@@ -124,8 +130,8 @@ impl Snapshot {
         Ok(())
     }
 
-    pub fn with_catalog_cut(mut self, catalog_cut: Option<CatalogCut>) -> Self {
-        self.catalog_cut = catalog_cut;
+    pub(crate) fn with_catalog_publication(mut self, publication: Option<CatalogPublication>) -> Self {
+        self.catalog_publication = publication;
         self
     }
 
@@ -145,7 +151,13 @@ impl Snapshot {
     }
     /// Returns the conservative installed prefix captured with this physical catalog.
     /// Callers must also bind the opened database and residence before comparing cuts across nodes.
-    pub fn catalog_cut(&self) -> Option<CatalogCut> { self.catalog_cut }
+    pub fn catalog_cut(&self) -> Option<CatalogCut> { self.catalog_publication.map(|publication| publication.cut) }
+
+    /// The announced checkpoint captured with the installed replica prefix.
+    pub fn catalog_checkpoint(&self) -> Option<CatalogCheckpoint> {
+        self.catalog_publication.map(|publication| publication.checkpoint)
+    }
+
     /// Transfers custody a storage owner granted for this captured catalog into this snapshot and its clones.
     pub fn with_catalog_read(mut self, permit: Arc<dyn std::any::Any + Send + Sync>) -> Self {
         self.catalog_read = Some(CatalogRead { permit });
@@ -439,7 +451,7 @@ fn ordered_index_snapshot_memos_follow_the_captured_basis() {
     let snapshot = Snapshot::new(Arc::new(TrieCatalog::default()), Arc::new(TableCatalog::default()), Arc::new(live));
     let memo = snapshot.memo::<Memo>();
     assert!(Arc::ptr_eq(&memo, &snapshot.clone().memo::<Memo>()));
-    assert!(Arc::ptr_eq(&memo, &snapshot.clone().with_catalog_cut(None).memo::<Memo>()));
+    assert!(Arc::ptr_eq(&memo, &snapshot.clone().with_catalog_publication(None).memo::<Memo>()));
     assert!(Arc::ptr_eq(&memo, &snapshot.clone().with_system_time_cap(Some(Timestamp(10))).unwrap().memo::<Memo>()));
     assert!(!Arc::ptr_eq(&memo, &snapshot.clone().with_system_time_cap(Some(Timestamp(9))).unwrap().memo::<Memo>()));
     assert!(!Arc::ptr_eq(&memo, &snapshot.with_transaction_segments(transaction, &BTreeMap::new()).unwrap().memo::<Memo>()));

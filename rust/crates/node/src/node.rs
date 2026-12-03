@@ -720,7 +720,7 @@ impl Node {
                 // An anchored catalog is a hosted journal's protected snapshot, which must grant custody. Any other store
                 // keeps no reader state: the GC window keeps the captured catalog readable.
                 let permit = if database.requires_anchored_catalog() {
-                    let checkpoint = snapshot.catalog_checkpoint()?.ok_or_else(applied_catalog_unretained)?;
+                    let checkpoint = snapshot.catalog_checkpoint().ok_or_else(applied_catalog_unretained)?;
                     Some(storage.admit_catalog(Some(cut), Some(checkpoint)).await?.ok_or_else(applied_catalog_unretained)?)
                 } else {
                     storage.admit_catalog(Some(cut), None).await?

@@ -156,7 +156,7 @@ impl rtdb_query::SnapshotAdmission for SqlSnapshotAdmission {
 mod tests {
     use super::*;
     use rtdb_index::{PartitionState, TransactionBuffer};
-    use rtdb_types::{ReplicaPosition, StorageEpoch, StorageVersion, Timestamp, TransactionKey, TxId};
+    use rtdb_types::{CatalogCheckpoint, ReplicaPosition, StorageEpoch, StorageVersion, Timestamp, TransactionKey, TxId};
 
     fn cut() -> CatalogCut {
         CatalogCut { storage_version: StorageVersion(2), storage_epoch: StorageEpoch(7), replica_epoch: StorageEpoch(1), through: ReplicaPosition(20) }
@@ -184,12 +184,13 @@ mod tests {
         };
         let head = TransactionKey { tx_id: TxId(5), system_time: Timestamp(22) };
         apply(head);
-        partition.publish_catalog_cut(cut()).unwrap();
+        let checkpoint = CatalogCheckpoint { boundary: ReplicaPosition(10), root: [1; 32] };
+        partition.publish_catalog_cut(cut(), checkpoint).unwrap();
         let issued = vec![Some(Instant::from(Timestamp(22)))];
 
         // Later transactions and catalog generations do not invalidate the token: there is no expiry or hold.
         apply(TransactionKey { tx_id: TxId(6), system_time: Timestamp(30) });
-        partition.publish_catalog_cut(CatalogCut { through: ReplicaPosition(40), ..cut() }).unwrap();
+        partition.publish_catalog_cut(CatalogCut { through: ReplicaPosition(40), ..cut() }, checkpoint).unwrap();
         let redeemed = read_at(Some(&issued), &[partition.snapshot()]).unwrap().pop().unwrap();
         assert_eq!(redeemed.system_time_cap(), Some(Timestamp(22)));
         assert_eq!(redeemed.tx_basis().map(|key| key.tx_id), Some(TxId(6)));
