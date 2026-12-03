@@ -605,7 +605,6 @@ verification/ordered-index/domain.rs	r-w5-compaction
 verification/ordered-index/seek.rs	r-w5-compaction
 verification/recovery_trace.py	r-w2-fold
 verification/redesign/**	r-w9-retire-docs
-verification/residence_trace.py	r-w3-reclaim
 verification/results/**	r-w0-infra
 verification/rtdb/OWNERS.tsv	r-w0-infra
 verification/rtdb/RTDB.lean	r-w1-core
@@ -1105,7 +1104,6 @@ verification/tla/ResetRetirement.cfg	r-w3-reclaim
 verification/tla/ResetRetirement.tla	r-w3-reclaim
 verification/tla/ResidenceComposition.cfg	r-w3-reclaim
 verification/tla/ResidenceComposition.tla	r-w3-reclaim
-verification/tla/ResidenceCompositionReplay.tla	r-w3-reclaim
 verification/tla/ResidenceReaderRetention.cfg	r-w3-reclaim
 verification/tla/ResidenceReaderRetention.tla	r-w3-reclaim
 verification/tla/ResidenceRetirement.cfg	r-w3-reclaim
