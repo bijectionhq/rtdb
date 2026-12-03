@@ -400,7 +400,7 @@ The input manifest SHA-256 is `f1781a86a23686c9a02089b36a13d53aa6fca2d8745833b67
 
 == Multiple-reader deletion authorization
 
-TLC explored all 97 states of link:../tla/ReclamationAuthority.tla[the authorization model], with two readers, at most one protected operation per reader, and two generations.
+TLC explored all 97 states of https://github.com/bijectionhq/rtdb/blob/5f39e0ac9367b6a344d908ff7a8078d8be4e9f70/verification/tla/ReclamationAuthority.tla[the authorization model], with two readers, at most one protected operation per reader, and two generations.
 A reachability control shows that the old generation can be deleted.
 Ignoring the second reader, granting a stale admission after authorizing deletion, and reusing a physical pathname each violate the recorded invariant.
 The baseline preserves both readers' dependencies and the current generation through a delayed deletion.

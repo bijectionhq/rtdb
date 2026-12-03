@@ -950,8 +950,6 @@ verification/tla/CheckpointSourceHandoff.cfg	r-w3-reclaim
 verification/tla/CheckpointSourceHandoff.tla	r-w3-reclaim
 verification/tla/CheckpointTableManifest.cfg	r-w5-compaction
 verification/tla/CheckpointTableManifest.tla	r-w5-compaction
-verification/tla/CollectorTurnover.cfg	r-w3-reclaim
-verification/tla/CollectorTurnover.tla	r-w3-reclaim
 verification/tla/CompactionGroup.cfg	r-w5-compaction
 verification/tla/CompactionGroup.tla	r-w5-compaction
 verification/tla/CompactionOverlap.cfg	r-w5-compaction
@@ -1064,12 +1062,8 @@ verification/tla/ReadBack.cfg	r-w2-fold
 verification/tla/ReadBack.tla	r-w2-fold
 verification/tla/ReadCurrencyAnchor.cfg	r-w9-retire-docs
 verification/tla/ReadCurrencyAnchor.tla	r-w9-retire-docs
-verification/tla/ReaderIO.cfg	r-w3-reclaim
-verification/tla/ReaderIO.tla	r-w3-reclaim
 verification/tla/ReceiptedCheckpointStartup.cfg	r-w9-retire-docs
 verification/tla/ReceiptedCheckpointStartup.tla	r-w9-retire-docs
-verification/tla/ReclamationAuthority.cfg	r-w3-reclaim
-verification/tla/ReclamationAuthority.tla	r-w3-reclaim
 verification/tla/RecoveryCollection.cfg	r-w3-reclaim
 verification/tla/RecoveryCollection.tla	r-w3-reclaim
 verification/tla/RecoveryCustodyHandoff.cfg	r-w9-retire-docs

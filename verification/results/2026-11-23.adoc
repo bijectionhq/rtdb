@@ -36,7 +36,7 @@ Provider duration, the scheduling of real elections, and reclamation through res
 The native fixture exercises collector replacement with an eligible catalog and manual clocks.
 
 The maintained runner is link:../run.py[verification/run.py].
-The selected cases use link:../tla/CollectorTurnover.cfg[CollectorTurnover.cfg] and the native replay `a_replacement_collector_waits_a_whole_lease_on_its_own_clock`.
+The selected cases use https://github.com/bijectionhq/rtdb/blob/4bed8fe25f86d32e5ec5c1c3ae1283f269a4c3b8/verification/tla/CollectorTurnover.cfg[CollectorTurnover.cfg] and the native replay `a_replacement_collector_waits_a_whole_lease_on_its_own_clock`.
 Exact commands and logs are in `collector-turnover-tlc-wv642cbw/` and `collector-turnover-native-7y0po1n3/` under `/private/tmp/rtdb-formal.QMjPSJsX/`.
 
 The targeted suite repeated after rebase at `4bed8fe25f` in `collector-turnover-land-d9jr3wxr/`.

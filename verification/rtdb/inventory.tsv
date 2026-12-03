@@ -563,8 +563,8 @@ verification/tla/CheckpointSourceHandoff.cfg	-	tla	retire	r-w3-reclaim	RTDBRecla
 verification/tla/CheckpointSourceHandoff.tla	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
 verification/tla/CheckpointTableManifest.cfg	-	tla	port	r-w5-compaction	RTDB.Repr.Catalog	design	active
 verification/tla/CheckpointTableManifest.tla	-	tla	port	r-w5-compaction	RTDB.Repr.Catalog	design	active
-verification/tla/CollectorTurnover.cfg	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
-verification/tla/CollectorTurnover.tla	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
+verification/tla/CollectorTurnover.cfg	-	tla	retire	r-w3-reclaim	Verified RTDBReclaim turnover and successor settlement	design	retired
+verification/tla/CollectorTurnover.tla	-	tla	retire	r-w3-reclaim	Verified RTDBReclaim turnover and successor settlement	design	retired
 verification/tla/CompactionGroup.cfg	-	tla	retire	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr.Catalog	design	active
 verification/tla/CompactionGroup.tla	-	tla	retire	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr.Catalog	design	active
 verification/tla/CompactionOverlap.cfg	-	tla	retire	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr.Catalog	design	active
@@ -744,12 +744,12 @@ verification/tla/ReadBack.cfg	-	tla	port	r-w2-fold	RTDB.Recovery / RTDB.Read.Ack
 verification/tla/ReadBack.tla	-	tla	port	r-w2-fold	RTDB.Recovery / RTDB.Read.Ack	inferred	active
 verification/tla/ReadCurrencyAnchor.cfg	-	tla	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
 verification/tla/ReadCurrencyAnchor.tla	-	tla	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
-verification/tla/ReaderIO.cfg	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
-verification/tla/ReaderIO.tla	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
+verification/tla/ReaderIO.cfg	-	tla	retire	r-w3-reclaim	Clock-free RTDBReclaim configurations and audited RL-15	design	retired
+verification/tla/ReaderIO.tla	-	tla	retire	r-w3-reclaim	Clock-free RTDBReclaim configurations and audited RL-15	design	retired
 verification/tla/ReceiptedCheckpointStartup.cfg	-	tla	retire	r-w9-retire-docs	RTDB.tla recovery laws (with W2)	design	active
 verification/tla/ReceiptedCheckpointStartup.tla	-	tla	retire	r-w9-retire-docs	RTDB.tla recovery laws (with W2)	design	active
-verification/tla/ReclamationAuthority.cfg	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
-verification/tla/ReclamationAuthority.tla	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
+verification/tla/ReclamationAuthority.cfg	-	tla	retire	r-w3-reclaim	Verified RTDBReclaim reader and two-reader authority controls	design	retired
+verification/tla/ReclamationAuthority.tla	-	tla	retire	r-w3-reclaim	Verified RTDBReclaim reader and two-reader authority controls	design	retired
 verification/tla/RecoveryCollection.cfg	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
 verification/tla/RecoveryCollection.tla	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
 verification/tla/RecoveryCustodyHandoff.cfg	-	tla	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
