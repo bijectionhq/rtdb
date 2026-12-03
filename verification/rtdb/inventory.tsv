@@ -334,7 +334,7 @@ verification/lean/Compaction.lean	-	lean	port	r-w5-compaction	RTDB.Repr.Heap / D
 verification/lean/CompactionIntervals.lean	-	lean	port	r-w5-compaction	RTDB.Repr.Heap / Den / Layout	design	retired
 verification/lean/CompactionMerge.lean	-	lean	port	r-w5-compaction	RTDB.Repr.Heap / Den / Layout	design	active
 verification/lean/CompactionPlanner.lean	-	lean	port	r-w5-compaction	RTDB.Repr.Heap / Den / Layout	design	active
-verification/lean/DelegatedScan.lean	-	lean	keep	r-w4-query	RTDB.Query	inferred	active
+verification/lean/DelegatedScan.lean	-	lean	port	r-w4-query	RTDB.Query.DelegatedScan, clean audit 7176ffe35f	inferred	retired
 verification/lean/ExactRetirementRetry.lean	-	lean	retire	r-w3-reclaim	RTDB.Reclaim.Provider and the three checked case routes at 24e6c7d752	design	retired
 verification/lean/ExactTemporalCut.lean	-	lean	port	r-w4-temporal	RTDB.Core.Temporal Laws / Refusal / FoldRows (f31c593176)	design	retired
 verification/lean/ExplicitSession.lean	-	lean	keep	r-w4-query	RTDB.Query	inferred	active
