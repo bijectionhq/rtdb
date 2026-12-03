@@ -177,8 +177,8 @@ impl Service {
         if validation || effect_validation {
             return Err(error::incorrect("The timed Store pair requires two appends with effects"));
         }
-        let application_log = LogId(uuid::Uuid::from_bytes(fixed_bytes(begin.application_log, "application log ID")?));
-        if application_log.0.is_nil() {
+        let application_log = LogId(u128::from_be_bytes(fixed_bytes(begin.application_log, "application log ID")?));
+        if application_log.0 == 0 {
             return Err(error::incorrect("Missing pinned application log ID"));
         }
         let decision_before = Timestamp(begin.decision_before_micros);
@@ -280,7 +280,7 @@ fn fixed_bytes<const N: usize>(bytes: Vec<u8>, field: &str) -> Result<[u8; N], S
 
 fn wire_commitment(commitment: TimedStoreCommitment) -> proto::TimedAppendCommitment {
     proto::TimedAppendCommitment {
-        db_log: commitment.db_log.0.as_bytes().to_vec(),
+        db_log: commitment.db_log.0.to_be_bytes().to_vec(),
         database_id: commitment.database_id.as_bytes().to_vec(),
         position: commitment.position,
         effect_sha256: commitment.effect.to_vec(),

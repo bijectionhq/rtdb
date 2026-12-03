@@ -162,7 +162,7 @@ impl AdapterEraseRoute for NodeErase {
 
         let table = request.table.as_ref().ok_or(Reason::UnknownTable(proto::Empty {}))?;
         let permit_digest = request.permit_digest.as_ref().try_into().map_err(|_| Reason::Unavailable(proto::Empty {}))?;
-        let selector = match request.selector {
+        let selector = match &request.selector {
             Some(Selector::Keys(keys)) => rtdb_node::EraseSelector::Keys(keys.keys.iter().map(|key| key.to_vec()).collect()),
             Some(Selector::Predicate(predicate)) => rtdb_node::EraseSelector::Predicate(
                 predicate.ranges.iter().map(|range| (range.start.to_vec(), range.end.as_ref().map(|end| end.to_vec()))).collect(),

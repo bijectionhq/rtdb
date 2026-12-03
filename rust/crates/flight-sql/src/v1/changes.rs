@@ -927,9 +927,8 @@ impl Service {
                 .map_err(error::anomaly)?;
             let snapshot = &catalog.partitions[0];
             let floor = snapshot
-                .table_catalog()
-                .block()
-                .and_then(|block| block.latest_completed_tx())
+                .live()
+                .flushed()
                 .map_or(Timestamp::MIN, |tx| tx.system_time);
             if request.after < floor {
                 return Err(cursor_expired());
