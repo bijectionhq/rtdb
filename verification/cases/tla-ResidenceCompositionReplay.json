@@ -553,6 +553,226 @@
       "refusal_offset": 0,
       "trace_file": "verification/traces/residence-authorities.json",
       "project_trace": true
+    },
+    {
+      "name": "tlc-rtdb-reclaim-replay-retirement-before-floor",
+      "source": "verification/tla/RTDBReclaimReplay.tla",
+      "files": [
+        "verification/tla/RTDBReclaim.tla",
+        "verification/tla/RTDBReclaimReplay.tla"
+      ],
+      "trace_file": "verification/traces/residence-composition.json",
+      "operations": [
+        {
+          "splice": {
+            "range": [
+              "advance-floor",
+              "authorize-version"
+            ],
+            "events": [
+              "finish-recovery",
+              "drain-provider-read",
+              "authorize-version",
+              "advance-floor"
+            ]
+          }
+        }
+      ],
+      "refusal_offset": 2
+    },
+    {
+      "name": "tlc-rtdb-reclaim-replay-retirement-during-fork-prepare",
+      "source": "verification/tla/RTDBReclaimReplay.tla",
+      "files": [
+        "verification/tla/RTDBReclaim.tla",
+        "verification/tla/RTDBReclaimReplay.tla"
+      ],
+      "trace_file": "verification/traces/residence-composition.json",
+      "operations": [
+        {
+          "splice": {
+            "range": [
+              "authorize-version",
+              "prepare-fork"
+            ],
+            "events": [
+              "prepare-fork",
+              "authorize-version",
+              "remove-version",
+              "settle-version",
+              "trim"
+            ]
+          }
+        }
+      ],
+      "refusal_offset": 1
+    },
+    {
+      "name": "tlc-rtdb-reclaim-replay-disposal-before-retirement-settlement",
+      "source": "verification/tla/RTDBReclaimReplay.tla",
+      "files": [
+        "verification/tla/RTDBReclaim.tla",
+        "verification/tla/RTDBReclaimReplay.tla"
+      ],
+      "trace_file": "verification/traces/residence-composition.json",
+      "operations": [
+        {
+          "splice": {
+            "range": [
+              "authorize-version",
+              "authorize-disposal"
+            ],
+            "events": [
+              "prepare-fork",
+              "publish-fork",
+              "authorize-version",
+              "remove-version",
+              "trim",
+              "authorize-disposal",
+              "settle-version"
+            ]
+          }
+        }
+      ],
+      "refusal_offset": 5
+    },
+    {
+      "name": "tlc-rtdb-reclaim-replay-receipt-attempt-after-install",
+      "source": "verification/tla/RTDBReclaimReplay.tla",
+      "files": [
+        "verification/tla/RTDBReclaim.tla",
+        "verification/tla/RTDBReclaimReplay.tla"
+      ],
+      "trace_file": "verification/traces/residence-authorities.json",
+      "operations": [
+        {
+          "splice": {
+            "range": [
+              "attempt-outcome",
+              "install"
+            ],
+            "events": [
+              "open-query",
+              "begin-provider-read",
+              "admit-recovery",
+              "read-index",
+              "install",
+              "attempt-outcome"
+            ]
+          }
+        }
+      ],
+      "refusal_offset": 5,
+      "project_trace": true
+    },
+    {
+      "name": "tlc-rtdb-reclaim-replay-floor-crosses-live-transport",
+      "source": "verification/tla/RTDBReclaimReplay.tla",
+      "files": [
+        "verification/tla/RTDBReclaim.tla",
+        "verification/tla/RTDBReclaimReplay.tla"
+      ],
+      "trace_file": "verification/traces/residence-authorities.json",
+      "operations": [
+        {
+          "splice": {
+            "range": [
+              "advance-transport-time",
+              "advance-floor"
+            ],
+            "events": [
+              "close-query",
+              "drain-provider-read",
+              "advance-floor",
+              "advance-transport-time",
+              "refuse-transport-answer",
+              "revoke-key",
+              "read-old-cache",
+              "change-loglet",
+              "read-index",
+              "capture-fresh",
+              "finish-recovery"
+            ]
+          }
+        }
+      ],
+      "refusal_offset": 2,
+      "project_trace": true
+    },
+    {
+      "name": "tlc-rtdb-reclaim-replay-base",
+      "source": "verification/tla/RTDBReclaimReplay.tla",
+      "files": [
+        "verification/tla/RTDBReclaim.tla",
+        "verification/tla/RTDBReclaimReplay.tla"
+      ],
+      "trace_file": "verification/traces/residence-composition.json"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-replay-authority",
+      "source": "verification/tla/RTDBReclaimReplay.tla",
+      "files": [
+        "verification/tla/RTDBReclaim.tla",
+        "verification/tla/RTDBReclaimReplay.tla"
+      ],
+      "trace_file": "verification/traces/residence-authorities.json",
+      "project_trace": true
+    },
+    {
+      "name": "tlc-rtdb-reclaim-replay-retirement-after-disposal",
+      "source": "verification/tla/RTDBReclaimReplay.tla",
+      "files": [
+        "verification/tla/RTDBReclaim.tla",
+        "verification/tla/RTDBReclaimReplay.tla"
+      ],
+      "trace_file": "verification/traces/residence-composition.json",
+      "operations": [
+        {
+          "splice": {
+            "range": [
+              "authorize-version",
+              "authorize-disposal"
+            ],
+            "events": [
+              "trim",
+              "prepare-fork",
+              "publish-fork",
+              "authorize-disposal",
+              "authorize-version",
+              "remove-version",
+              "settle-version"
+            ]
+          }
+        }
+      ],
+      "refusal_offset": 4
+    },
+    {
+      "name": "tlc-rtdb-reclaim-replay-fork-during-retirement",
+      "source": "verification/tla/RTDBReclaimReplay.tla",
+      "files": [
+        "verification/tla/RTDBReclaim.tla",
+        "verification/tla/RTDBReclaimReplay.tla"
+      ],
+      "trace_file": "verification/traces/residence-composition.json",
+      "operations": [
+        {
+          "splice": {
+            "range": [
+              "authorize-version",
+              "prepare-fork"
+            ],
+            "events": [
+              "authorize-version",
+              "prepare-fork",
+              "remove-version",
+              "settle-version",
+              "trim"
+            ]
+          }
+        }
+      ],
+      "refusal_offset": 1
     }
   ]
 }

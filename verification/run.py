@@ -620,17 +620,25 @@ def check_residence_trace(args, scratch, case, trace, refusal, *, extended):
     for file in case["files"]:
         clone_file(Path(file), directory)
     source = directory / case["source"]
-    if not extended:
-        trace = [[kind, cut, publication, -1, "", -1] for kind, cut, publication in trace]
+    if source.name == "RTDBReclaimReplay.tla":
+        module = "RTDBReclaimReplayEvents"
+        event_settings = ""
+        profile = "residence-authority-replay" if extended else "residence-replay"
+        model_settings = f'CONSTANT Profile = "{profile}"\nINVARIANT ReplaySafety\n'
+    else:
+        module = "ResidenceCompositionEvents"
+        event_settings = "DisposalEffectsOnly == FALSE\n"
+        authorities = "TRUE" if extended else "FALSE"
+        model_settings = f"CONSTANT ExtendAuthorities = {authorities}\nINVARIANT Safe\n"
+        if not extended:
+            trace = [[kind, cut, publication, -1, "", -1] for kind, cut, publication in trace]
     encoded = ", ".join("<<" + ", ".join(json.dumps(field) for field in event) + ">>" for event in trace)
-    source.with_name("ResidenceCompositionEvents.tla").write_text(
-        "---- MODULE ResidenceCompositionEvents ----\nEXTENDS Integers\n"
-        f"Events == <<{encoded}>>\nDisposalEffectsOnly == FALSE\n====\n"
+    source.with_name(f"{module}.tla").write_text(
+        f"---- MODULE {module} ----\nEXTENDS Integers\nEvents == <<{encoded}>>\n{event_settings}====\n"
     )
     config = source.with_suffix(".cfg")
-    authorities = "TRUE" if extended else "FALSE"
     config.write_text('SPECIFICATION TraceSpec\nCONSTANT Mutation = "none"\n'
-                      f"CONSTANT ExtendAuthorities = {authorities}\nINVARIANT Safe\nPROPERTY ReplayTerminates\n")
+                      f"{model_settings}PROPERTY ReplayTerminates\n")
     with tempfile.TemporaryDirectory(prefix="states-", dir=directory) as metadir:
         checked = run_case(
             [args.java, "-XX:+UseParallelGC", "-Xmx1g", "-cp", args.tlc, "tlc2.TLC",

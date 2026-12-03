@@ -6,6 +6,9 @@ CONSTANTS Profile, Mutation
 VARIABLE state
 
 Vars == <<state>>
+BaseResidenceReplay == Profile = "residence-replay"
+ExtendedResidenceReplay == Profile = "residence-authority-replay"
+ResidenceReplay == BaseResidenceReplay \/ ExtendedResidenceReplay
 
 ledger == state.ledger
 term == state.term
@@ -32,17 +35,18 @@ repair == state.repairInventory
 prefix == state.prefix
 clock == state.receiptClock
 transport == state.transport
-TransportProfile == Profile = "erasure-transport"
+TransportProfile == Profile = "erasure-transport" \/ ExtendedResidenceReplay
 TransportActive == transport.phase \in {"admitted", "writing"}
-PrefixProfile == Profile = "certified-prefix"
+PrefixProfile == Profile = "certified-prefix" \/ ExtendedResidenceReplay
 DecisionVisible == Cardinality(prefix.publications) >= 2
 
 ReplicaPositions == {1, 2}
 BodyPosition == 2
-DetachedRoot == Profile = "dependencies" /\
+UsesDetachedSteps(name) == Profile = "dependencies" \/ (ExtendedResidenceReplay /\ name = "orphan")
+DetachedRoot == UsesDetachedSteps("orphan") /\
     (body.coverage = {} \/ BodyPosition \in body.holds \/ body.read \/ body.upload)
 
-Names == {"old", "new", "shared", "orphan"}
+Names == {"old", "new", "shared"} \cup (IF BaseResidenceReplay THEN {} ELSE {"orphan"})
 Needs(c) == IF c = 0 THEN {"old", "shared"} ELSE {"new", "shared"}
 RecoveryNeeds == IF Serving THEN UNION {Needs(c) : c \in ledger.recovery} ELSE {}
 NoAttempt == [epoch |-> 0, version |-> 0, candidates |-> {}]
@@ -63,7 +67,7 @@ ReachWithoutFork ==
 
 Reach == ReachWithoutFork \cup
     (IF ForkNeedsSource \/ state.forkPreparation \in {"selected", "verified"}
-        THEN Needs(ForkCut) ELSE {})
+        THEN Needs(ForkCut) \ (IF ResidenceReplay THEN state.forkCopy ELSE {}) ELSE {})
 
 ReaderNeeds == IF reader = "open" \/ io = "active" \/ SecondReaderNeedsOld THEN Needs(0) ELSE {}
 ActualReach == Reach \cup ReaderNeeds \cup RecoveryNeeds
@@ -72,7 +76,7 @@ Candidates == Names \ (ledger.granted \cup
 
 Init ==
     state = [ledger |-> [epoch |-> 1, version |-> 0, reader |-> FALSE,
-                  recovery |-> {0}, producer |-> TRUE, floor |-> 0,
+                  recovery |-> {0}, producer |-> ~ResidenceReplay, floor |-> 0,
                   granted |-> {}, dead |-> {}],
              term |-> 1,
              head |-> 0,
@@ -191,7 +195,7 @@ Trim ==
 
 OpenReader ==
     /\ Serving
-    /\ Profile \in {"turnover", "reader", "composition", "authority", "residence", "erasure-transport"}
+    /\ (Profile \in {"turnover", "reader", "composition", "authority", "residence", "erasure-transport"} \/ ResidenceReplay)
     /\ reader = "none"
     /\ \/ /\ (Profile # "authority" \/ head = 0)
           /\ state.cutFloor = 0
@@ -265,8 +269,8 @@ EndSession ==
 Collect(x) ==
     /\ Mutation # "only-block-signals"
     /\ x \notin ledger.granted
-    /\ (Profile # "dependencies" \/ (x = "orphan" /\ body.phase = "candidate"))
-    /\ (~PrefixProfile \/ (x = "old" /\ (prefix.fence \/ Mutation = "grant-without-fence")))
+    /\ (~UsesDetachedSteps(x) \/ (x = "orphan" /\ body.phase = "candidate"))
+    /\ (~PrefixProfile \/ UsesDetachedSteps(x) \/ (x = "old" /\ (prefix.fence \/ Mutation = "grant-without-fence")))
     /\ \/ x \in Candidates
        \/ Mutation = "grant-reachable"
        \/ Mutation = "grant-held-body" /\ x = "orphan" /\ 0 \in ledger.recovery
@@ -276,23 +280,23 @@ Collect(x) ==
                          !.grantEpoch = ledger.epoch,
                          !.grantUnder = ledger.epoch,
                          !.orphanGrantEpoch = IF x = "orphan" THEN ledger.epoch ELSE @,
-                         !.bodyDependency.phase = IF Profile = "dependencies" THEN "granted" ELSE @]
+                         !.bodyDependency.phase = IF UsesDetachedSteps(x) THEN "granted" ELSE @]
 
 Delete(x) ==
     /\ x \in ledger.granted \cap present
-    /\ (Profile # "dependencies" \/ body.phase = "key-withdrawn")
+    /\ (~UsesDetachedSteps(x) \/ body.phase = "key-withdrawn")
     /\ state' = [state EXCEPT !.present = present \ ({x} \cup
         (IF Mutation = "reuse-generation-path" /\ x = "old" THEN {"new"} ELSE {})),
-        !.bodyDependency.phase = IF Profile = "dependencies" THEN "removed" ELSE @]
+        !.bodyDependency.phase = IF UsesDetachedSteps(x) THEN "removed" ELSE @]
 
 SettlementDue(x) == x \in ledger.granted \ (ledger.dead \cup present)
 
 Settle(x) ==
     /\ Mutation # "withhold-settlement"
     /\ SettlementDue(x)
-    /\ (Profile # "dependencies" \/ body.phase = "removed")
+    /\ (~UsesDetachedSteps(x) \/ body.phase = "removed")
     /\ state' = [state EXCEPT !.ledger = [ledger EXCEPT !.dead = @ \cup {x}, !.version = @ + 1],
-                             !.bodyDependency.phase = IF Profile = "dependencies" THEN "settled" ELSE @]
+                             !.bodyDependency.phase = IF UsesDetachedSteps(x) THEN "settled" ELSE @]
 
 LatePut ==
     /\ Profile = "composition"
@@ -301,7 +305,7 @@ LatePut ==
     /\ state' = [state EXCEPT !.latePut = TRUE,
                          !.present = present \cup {"orphan"}]
 PrepareFork ==
-    /\ Profile \in {"residence", "dependencies"}
+    /\ (Profile \in {"residence", "dependencies"} \/ ResidenceReplay)
     /\ Serving
     /\ state.forkPreparation = "none"
     /\ Needs(head) \cap ledger.granted = {}
@@ -361,7 +365,7 @@ AdvanceCutFloor ==
                          !.ledger = [ledger EXCEPT !.version = @ + 1]]
 
 DisposeResidence ==
-    /\ (Profile = "residence" \/ TransportProfile)
+    /\ (Profile = "residence" \/ TransportProfile \/ ResidenceReplay)
     /\ Serving
     /\ ledger.epoch = term
     /\ reader # "open"
@@ -458,7 +462,10 @@ PublishCheckpointDecision(peer) ==
     /\ state' = [state EXCEPT !.bodyDependency.publications = @ \cup {peer}]
 
 InstallBodyCensus ==
-    /\ body.publications = {1, 2} /\ body.coverage = {}
+    /\ IF ExtendedResidenceReplay
+       THEN prefix.certified /\ DecisionVisible /\ 1 \in ledger.recovery
+       ELSE body.publications = {1, 2}
+    /\ body.coverage = {}
     /\ state' = [state EXCEPT !.bodyDependency.coverage = ReplicaPositions,
                  !.bodyDependency.inherited = body.holds, !.bodyDependency.phase = "candidate"]
 
@@ -561,6 +568,8 @@ PrefixNext ==
     \/ Collect("old") \/ Delete("old") \/ Settle("old")
 
 AppendAttempt(mode, requested, decision) ==
+    /\ Serving /\ head = 0
+    /\ mode \in {"ordinary", "external"} /\ requested \in {1, 3} /\ decision \in {"accepted", "refused"}
     /\ clock.decision = "unset"
     /\ (mode = "external" \/ requested <= 2 \/ Mutation = "accept-future-time")
     /\ state' = [state EXCEPT !.receiptClock = [clock EXCEPT
@@ -569,12 +578,14 @@ AppendAttempt(mode, requested, decision) ==
         !.decision = decision, !.retained = TRUE]]
 
 ObserveReceiptClock(sample) ==
+    /\ Serving
     /\ clock.decision # "unset"
     /\ ((sample = 3 /\ clock.high < 3) \/ (sample = 0 /\ clock.high = 3 /\ ~clock.regressed))
     /\ state' = [state EXCEPT !.receiptClock.high = IF sample > @ \/ Mutation = "rewind-receipt-clock" THEN sample ELSE @,
                           !.receiptClock.regressed = (sample = 0)]
 
 CollectReceipt ==
+    /\ Serving
     /\ clock.retained /\ (clock.high >= 3 \/ Mutation = "collect-live-receipt")
     /\ state' = [state EXCEPT !.receiptClock.retained = FALSE]
 
@@ -582,6 +593,8 @@ ReceiptAnswer(bodyTag, expired, decision) ==
     IF expired THEN "expired" ELSE IF bodyTag = "original" THEN decision ELSE "conflict"
 
 RedeemReceipt(bodyTag, answer) ==
+    /\ Serving
+    /\ bodyTag \in {"original", "other"}
     /\ clock.decision # "unset" /\ clock.redemption = "unset"
     /\ LET expired == clock.high >= 3 IN
         /\ (answer = ReceiptAnswer(bodyTag, expired, clock.decision)
@@ -771,12 +784,12 @@ ReplaySurvivesTrim == \A c \in ledger.recovery : ledger.floor <= c
 ReceiptConfirmsAbsence == state.residence = "settled" => present = {} /\ ledger.dead = Names
 PublicationRespectsClose == ~state.stalePublication
 ClosedBodyDependencies ==
-    IF Profile = "dependencies"
+    IF UsesDetachedSteps("orphan")
     THEN /\ (body.holds \cap body.coverage) \subseteq body.inherited
          /\ body.holds \cap body.released = {}
     ELSE state.bodyIO = "active" => "orphan" \notin ledger.granted
 BodyGrantExcludesRecovery ==
-    IF Profile = "dependencies"
+    IF UsesDetachedSteps("orphan")
     THEN "orphan" \in ledger.granted =>
         BodyPosition \in body.coverage /\ BodyPosition \notin body.holds /\ ~body.read /\ ~body.upload
     ELSE 0 \in ledger.recovery => "orphan" \notin ledger.granted

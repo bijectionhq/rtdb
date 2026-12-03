@@ -768,6 +768,7 @@ verification/tla/RTDBReclaim-trim-past-recovery.cfg	-	tla	keep	r-w3-reclaim	RTDB
 verification/tla/RTDBReclaim-turnover.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
 verification/tla/RTDBReclaim-withhold-settlement.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
 verification/tla/RTDBReclaim.tla	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
+verification/tla/RTDBReclaimReplay.tla	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
 verification/tla/RTDBTakeover.cfg	-	tla	keep	r-w6-tenure	RTDBTakeover.tla / RTDB.Writer	design	active
 verification/tla/RTDBTakeover.tla	-	tla	keep	r-w6-tenure	RTDBTakeover.tla / RTDB.Writer	design	active
 verification/tla/RTDBTakeoverReceipts.cfg	-	tla	keep	r-w6-tenure	RTDBTakeover.tla / RTDB.Writer	design	active
