@@ -373,6 +373,12 @@ The design doc's *Production boundary and responsibilities* table names one owne
 3. Where a call-path audit shows the effect can be reached without admission, add a compiler-enforced token and a compile-fail control. The replica admission witness is the existing pattern; R9 generalizes it.
 4. Cache: prove generation-specific finalization, and replay paused old loads against real file leases.
 
+Multi's disposal sweep reports `Gone` when the incarnation's registry and swept namespaces are clear.
+Unit keys now follow the separate collection walk, which marks the sealing generations named by retained catalog roots, including inherited files in sharing forks.
+That walk waits for unreachable keys to clear the collection grace. [Disposal collection](../rust/crates/db/src/domain/collection.rs)
+The Multi agent clears the due item on `Gone`.
+The G12 completion path still needs to join the exact key inventory, surviving fork roots and confirmed key settlement before the terminal receipt can attest physical erasure. [Due item settlement](../rust/crates/multi/src/agent.rs) · [Terminal receipt law](rtdb/RTDB/System/Assumptions/ErasureSettlement.lean)
+
 **Done when:** every in-scope entry point either establishes the decision's premises or carries a recorded proof obligation. A bypass with unknown behaviour keeps its system claim open.
 
 ## W8 · Liveness and optional contracts
