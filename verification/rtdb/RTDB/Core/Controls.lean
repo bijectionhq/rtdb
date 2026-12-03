@@ -11,6 +11,16 @@ private def counting : Machine Nat (Batch Unit) := ⟨0, fun count _ => count + 
 
 private def delivery (t : Time) : Entry Unit := .batch ⟨t, [], none, some duplicate⟩
 
+theorem applying_release_as_a_batch_violates_control_invariance :
+    let history : List (Entry Unit) := [delivery 0, .release ⟨none, false⟩]
+    let mutant := fun (count : Nat) (entry : Entry Unit) =>
+      match entry with
+      | .release _ => count + 1
+      | _ => applyEntry counting count entry
+    fold counting history = fold counting (history.filter Entry.isBatch) ∧
+      history.foldl mutant counting.init ≠ (history.filter Entry.isBatch).foldl mutant counting.init := by
+  exact ⟨control_invariance _ _, by decide⟩
+
 theorem apply_ignoring_intake_hw_duplicates_resolution :
     Intake.accepts Intake.empty submissions = [(duplicate, 2)] ∧
       ¬ (submissions.map Prod.fst).Nodup ∧
