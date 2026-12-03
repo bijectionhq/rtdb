@@ -33,8 +33,8 @@ pub trait Holding: Send + Sync {
     /// step 2). The root is held for 15 minutes; with none retained the call
     /// refuses `rtdb/basis-retired` before any effect (SPEC §5.9 step 0).
     fn retained_root(&self, at: Option<u64>) -> Fut<'_, (u64, Digest)>;
-    /// Pins the root announced at exactly `at` for `child`: writes the
-    /// domain's `forks/<child>` marker and appends `Fork{child, at, root}`
+    /// Pins the root announced at exactly `at` for `child`: registers the
+    /// pin in the parent's root registry and appends `Fork{child, at, root}`
     /// (SPEC §5.7 step 3). Returns the pin; a repeat for the child returns its
     /// first pin, and a different `at` refuses `rtdb/fork-conflict`.
     fn fork(&self, child: Inc, at: u64) -> Fut<'_, (u64, Digest)>;

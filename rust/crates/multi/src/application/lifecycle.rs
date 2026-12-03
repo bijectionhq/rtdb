@@ -32,10 +32,11 @@
 //! It may do so only while `from` has not been ended: the `Successor` step,
 //! the only one that pins, runs before `End{from}`, and once `end(from)` is
 //! granted the restore is committed and only finishes. Either abort arms the
-//! retired child's `dispose` item, whose disposal removes any `forks/<child>`
-//! marker the parent's `fork` wrote. `fork` also writes the domain's
-//! `forks/<child>` marker; the child's first residence
-//! (`DomainStorage::residence`) appends `Forked{parent, at, root}` from it.
+//! retired child's `dispose` item; the parent drops its pin with
+//! `ForkReleased{child}` once the child is disposed. `fork` registers the pin
+//! in the parent's own root registry; the child's first residence
+//! (`DomainStorage::residence`) appends `Forked{parent, at, root}` from its
+//! genesis's `ForkBasis` alone (parent = `Uuid::from_u128(fork.parent.0)`).
 //!
 //! The child's genesis carries the recorded basis as its `ForkBasis{parent
 //! log, at, image: root}` (SPEC §5.7), and that basis is part of the log id,
@@ -44,8 +45,8 @@
 //! genesis builds it from the recorded [`Basis`]: a fork's request chooses
 //! the nonce and the basis together, and a restore's `Successor` step
 //! rebuilds `restore_nonce(from, cut, lineage)` with the intent's basis, so a
-//! redo lands on the same log. The `forks/<child>` marker is a cache of that
-//! basis, to be checked against the child genesis's `ForkBasis`.
+//! redo lands on the same log. The genesis is the only record of the basis on
+//! the child's side: there is no `forks/` marker.
 
 use std::{sync::Arc, time::Duration};
 
