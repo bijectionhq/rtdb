@@ -5,6 +5,7 @@
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -20,9 +21,12 @@ use rtdb_replication::{
     DatabaseEffects, NativeServingAuthority, NativeServingHandle, PartitionLogs, ProgressMonitor, RecoveredPartition,
     ReplicationConfig, ReplicationDriver, ReplicationHandle, Role, open_from_root,
 };
-use rtdb_storage::{MemoryStore, ObjectKey, ObjectStore, cache::BufferPool, log::{IntakeLog, Log, LogOffset, LogRecord, MemoryLog}};
+use rtdb_storage::{
+    MemoryStore, ObjectKey, ObjectStore, cache::BufferPool,
+    log::{AppendBuffer, AppendMode, AppendReceipt, GuardedAppend, IntakeLog, Log, LogOffset, LogRange, LogRecord, LogTail, MemoryLog, SharedLog},
+};
 use rtdb_trie::TrieConfig;
-use rtdb_tx::{ResolveContext, SourceTransaction, SubmitOptions, TransactionAuthorization, TxOp};
+use rtdb_tx::{ChallengeStamps, DecisionClock, ResolveContext, SourceTransaction, StampDecisionClock, SubmitOptions, TransactionAuthorization, TxOp};
 use rtdb_types::{Iid, MemoryBudget, Result, SourcePosition, StorageEpoch, StructFields, TableRef, Timestamp, TransactionKey, Value};
 use tokio_util::sync::CancellationToken;
 
@@ -52,7 +56,11 @@ pub struct Harness {
     /// The catalog page cache, a share of `memory`, kept across opens as a node keeps it.
     pub pages: Arc<PageCache>,
     pub config: ReplicationConfig,
-    clock: std::sync::atomic::AtomicI64,
+    /// The driver's clock, which `tick` advances and `at` sets.
+    clock: Arc<AtomicI64>,
+    /// The replica log as the driver appends to it: `replica`, or `replica` taking timed originals.
+    replica_log: Arc<dyn Log>,
+    decision_clock: Option<Arc<dyn DecisionClock>>,
 }
 
 /// One driver over the harness's logs, leading its partition.
@@ -71,18 +79,21 @@ impl Harness {
     /// caches `cache_bytes` of objects.
     pub fn with(config: ReplicationConfig, memory_bytes: usize, cache_bytes: usize, pages_bytes: usize) -> Self {
         let memory = MemoryBudget::new(memory_bytes);
+        let replica = Arc::new(MemoryLog::new(1 << 26));
         Self {
             pages: PageCache::new(memory.scope_with_limit(pages_bytes)),
             store: Arc::new(MemoryStore::default()),
             source: Arc::new(MemoryLog::new(1 << 26)),
-            replica: Arc::new(MemoryLog::new(1 << 26)),
             memory,
             cache_bytes,
             config: ReplicationConfig {
                 may_lead: true, idle_heartbeat: false, assertion_interval: Duration::from_millis(5),
                 flush_max_age: Duration::from_secs(24 * 60 * 60), ..config
             },
-            clock: std::sync::atomic::AtomicI64::new(1_000),
+            clock: Arc::new(AtomicI64::new(1_000)),
+            replica_log: Arc::clone(&replica) as Arc<dyn Log>,
+            replica,
+            decision_clock: None,
         }
     }
 
@@ -92,12 +103,19 @@ impl Harness {
         self
     }
 
+    /// Takes funded decisions, against a decision clock over `stamps` for this incarnation.
+    pub fn funded(mut self, stamps: Arc<dyn ChallengeStamps>) -> Self {
+        self.decision_clock = Some(Arc::new(StampDecisionClock::new(stamps, INCARNATION)));
+        self.replica_log = Arc::new(TimedOriginals(Arc::clone(&self.replica)));
+        self
+    }
+
     pub fn storage(&self) -> Arc<BufferPool> {
         Arc::new(BufferPool::new(Arc::clone(&self.store) as Arc<dyn ObjectStore>, self.cache_bytes))
     }
 
     pub fn logs(&self) -> Arc<PartitionLogs> {
-        PartitionLogs::new(Arc::clone(&self.source), Arc::clone(&self.replica) as Arc<dyn Log>, StorageEpoch(0), StorageEpoch(0),
+        PartitionLogs::new(Arc::clone(&self.source), Arc::clone(&self.replica_log), StorageEpoch(0), StorageEpoch(0),
             CURRENT_STORAGE_VERSION, StorageEpoch(0), Arc::clone(&self.store) as Arc<dyn ObjectStore>, self.storage(),
             Arc::clone(&self.memory)).unwrap()
     }
@@ -119,13 +137,14 @@ impl Harness {
         let partition = Arc::clone(&recovered.partition);
         let progress = ProgressMonitor::new(recovered.progress.clone());
         let resolve = Arc::new(ResolveContext {
-            footprint_grants: Default::default(), decision_clock: None, write_event_origins: false, owned_witness_scope: None,
+            footprint_grants: Default::default(), decision_clock: self.decision_clock.clone(), write_event_origins: false, owned_witness_scope: None,
             world_constraints: None, database: "xtdb".into(), storage: Arc::clone(&storage), memory: Arc::clone(&self.memory),
             query_options: Default::default(), scan_accelerators: Default::default(), cancellation: CancellationToken::new(),
             default_tz: "UTC".into(), authorization: Arc::new(AllowRoles), execution_observer: None, tracer: None,
         });
-        let (handle, mut driver) = ReplicationDriver::new(self.config.clone(), logs, recovered, progress, resolve,
-            Arc::new(NoEffects), CancellationToken::new()).unwrap();
+        let clock = Arc::clone(&self.clock);
+        let (handle, mut driver) = ReplicationDriver::new_with_clock(self.config.clone(), logs, recovered, progress, resolve,
+            Arc::new(NoEffects), CancellationToken::new(), Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))).unwrap();
         let serving = if serving {
             let authority = NativeServingAuthority { incarnation: INCARNATION, checkpoints: None };
             Some(driver.attach_native_serving(handle.clone(), authority).await.unwrap())
@@ -154,8 +173,11 @@ impl Harness {
     }
 
     pub fn tick(&self) -> Timestamp {
-        Timestamp(self.clock.fetch_add(1_000, std::sync::atomic::Ordering::SeqCst))
+        Timestamp(self.clock.fetch_add(1_000, Ordering::SeqCst))
     }
+
+    /// Sets the driver's clock to `micros`.
+    pub fn at(&self, micros: i64) { self.clock.store(micros, Ordering::SeqCst); }
 
     /// The replica log's records, oldest first.
     pub async fn replica_records(&self) -> Vec<LogRecord> {
@@ -263,3 +285,27 @@ pub async fn documents(head: &HeadState, storage: &Arc<BufferPool>, memory: &Arc
 }
 
 pub fn docs() -> TableRef { TableRef::new("public", "docs") }
+
+/// A memory replica log that takes guarded timed originals, as a keeper log does.
+struct TimedOriginals(Arc<MemoryLog>);
+#[async_trait]
+impl Log for TimedOriginals {
+    fn shared(&self) -> Option<&dyn SharedLog> { self.0.shared() }
+    fn maximum_append_bytes(&self) -> Option<usize> { self.0.maximum_append_bytes() }
+    fn maximum_guarded_append_bytes(&self) -> Option<usize> { self.0.maximum_guarded_append_bytes() }
+    fn maximum_timed_original_append_bytes(&self) -> Option<usize> { Some(1 << 20) }
+    async fn enqueue(&self, payload: Bytes, timestamp: Timestamp) -> rtdb_storage::Result<AppendReceipt> { self.0.enqueue(payload, timestamp).await }
+    async fn enqueue_guarded(&self, payload: Bytes, guard: GuardedAppend<'_>) -> rtdb_storage::Result<AppendReceipt> {
+        self.0.enqueue_guarded(payload, guard).await
+    }
+    async fn enqueue_buffer(&self, buffer: &mut AppendBuffer, mode: AppendMode<'_>) -> rtdb_storage::Result<AppendReceipt> {
+        self.0.enqueue_buffer(buffer, mode).await
+    }
+    fn latest(&self) -> rtdb_storage::Result<LogOffset> { self.0.latest() }
+    async fn retained_floor(&self) -> rtdb_storage::Result<Option<LogOffset>> { self.0.retained_floor().await }
+    async fn trim_before(&self, boundary: LogOffset) -> rtdb_storage::Result<()> { self.0.trim_before(boundary).await }
+    async fn recovery_tail(&self, after: LogOffset) -> rtdb_storage::Result<Option<Box<dyn LogTail>>> { self.0.recovery_tail(after).await }
+    async fn tail(&self, after: LogOffset) -> rtdb_storage::Result<Box<dyn LogTail>> { self.0.tail(after).await }
+    async fn range(&self, from: LogOffset, to: LogOffset) -> rtdb_storage::Result<Box<dyn LogRange>> { self.0.range(from, to).await }
+    async fn read_range(&self, from: LogOffset, to: LogOffset) -> rtdb_storage::Result<Vec<LogRecord>> { self.0.read_range(from, to).await }
+}

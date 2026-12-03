@@ -103,6 +103,10 @@ pub trait DecisionClock: Send + Sync {
 
     fn funded_certificate(&self, _predecessor: Basis, _receiver: DecisionObservation) -> Option<[u8; 32]> { None }
 
+    /// The upper bound of a signed stamp over a fresh challenge, drawn once a funded original is durable: its terminal
+    /// settles only if this precedes the journal cutoff.
+    async fn durable_by(&self) -> Result<Timestamp> { Err(crate::transact::funding_unsupported()) }
+
     /// An installed verifier supplies the original receiver certificate's cutoffs.
     async fn authorize_offer(
         &self, _predecessor: Basis, _receiver: DecisionObservation, _before: Timestamp,
@@ -179,6 +183,11 @@ impl DecisionClock for StampDecisionClock {
         Ok(DecisionObservation { domain: self.domain, epoch: 1, sequence: last.0, instant: last.1 })
     }
 
+    async fn durable_by(&self) -> Result<Timestamp> {
+        let nonce = self.requests.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        Ok(self.signed(self.challenge(&[b"durable", &nonce.to_be_bytes()])).await?.upper)
+    }
+
     fn supports_funded_offers(&self) -> bool { true }
 
     async fn funded_offers_for(&self, incarnation: [u8; 16]) -> bool { incarnation == self.domain }
@@ -249,6 +258,13 @@ mod tests {
         assert_eq!(clock.authorize_offer(predecessor, first, Timestamp(99)).await.unwrap_err().code, "rtdb.clock/decision-late");
         let foreign = StampDecisionClock::new(std::sync::Arc::new(Foreign), [5; 16]);
         assert_eq!(foreign.observe().await.unwrap_err().code, "rtdb.clock/unanswered-challenge");
+    }
+
+    #[tokio::test]
+    async fn a_durability_stamp_is_the_upper_bound_of_a_stamp_answering_its_own_challenge() {
+        assert_eq!(StampDecisionClock::new(std::sync::Arc::new(Fixed(90, 99)), [5; 16]).durable_by().await.unwrap(), Timestamp(99));
+        let foreign = StampDecisionClock::new(std::sync::Arc::new(Foreign), [5; 16]);
+        assert_eq!(foreign.durable_by().await.unwrap_err().code, "rtdb.clock/unanswered-challenge");
     }
 
     #[test]

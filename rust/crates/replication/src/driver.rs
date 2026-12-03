@@ -806,6 +806,14 @@ impl ReplicationDriver {
         self.serving.as_ref().is_some_and(NativeServing::holds_source)
     }
 
+    /// The upper bound of a signed stamp drawn now, after a funded original was read back: its terminal settles only
+    /// if this precedes the journal cutoff. Without a stamp the original's durability is unproven, so it refuses.
+    async fn funded_durable_by(&self) -> Result<Timestamp> {
+        let Some(clock) = self.resolve.decision_clock.clone() else { return Ok(Timestamp::MAX); };
+        let stamp = self.cancellation.run_until_cancelled(clock.durable_by()).await.ok_or_else(stopped)?;
+        Ok(stamp.unwrap_or(Timestamp::MAX))
+    }
+
     async fn drive_serving_terminal(&mut self) -> Result<()> {
         // An own timed write's terminal position is already reserved, and every later record waits behind it.
         let reserved = self.serving.as_ref().is_some_and(NativeServing::holds_terminal_slot);
@@ -814,10 +822,13 @@ impl ReplicationDriver {
                 && leader.awaiting_placed.is_none() && !leader.settling_placed
                 && !leader.pending.front().is_some_and(|pending| pending.interactive.is_some())
         })) { return Ok(()); }
+        let upper = if self.serving.as_ref().is_some_and(NativeServing::settles_funded) {
+            self.funded_durable_by().await?
+        } else {
+            Timestamp((self.clock)().0.saturating_add(SERVING_CLOCK_UNCERTAINTY_MICROS))
+        };
         let Some(serving) = &mut self.serving else { return Ok(()); };
         let appender = self.leader.as_ref().ok_or_else(term_ended)?.appender.clone();
-        let now = (self.clock)();
-        let upper = Timestamp(now.0.saturating_add(SERVING_CLOCK_UNCERTAINTY_MICROS));
         let Some((at, message)) = serving.progress_timed(upper, || appender.reserve())? else { return Ok(()); };
         let leader = self.leader.as_mut().ok_or_else(term_ended)?;
         leader.enqueue_at(at, WriteBody::Message(ReplicaBody::NoOp(message)), None, &self.resolve.memory)?;

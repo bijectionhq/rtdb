@@ -322,6 +322,10 @@ pub(crate) struct AppliedRecord {
 
 /// Native transactions in default mode.
 ///
+/// A reserved terminal position, and whether the original it settles spends a funded offer, whose terminal settles
+/// only on a signed stamp drawn after the original is read back.
+struct TerminalSlot { at: Reservation, funded: bool }
+
 /// `fold` is every node's read-back state; the leader decides speculatively in `pipeline`, whose durable state
 /// follows `fold` through acknowledgements. Both decide over the partition's snapshot, which `rebase` keeps current.
 pub(crate) struct NativeServing {
@@ -331,7 +335,7 @@ pub(crate) struct NativeServing {
     pub(crate) funded_record_limit: Option<usize>,
     pending: BTreeMap<u64, proto::NoOp>,
     /// The position an own timed write reserved for its terminal record, held until the record fills it.
-    terminal_slot: Option<Reservation>,
+    terminal_slot: Option<TerminalSlot>,
     timed_source: Option<SourcePosition>,
     pending_replies: usize,
     view: watch::Sender<NativeServingView>,
@@ -410,7 +414,11 @@ impl NativeServing {
         if self.pipeline.is_none() {
             self.pipeline = Some(TransactPipeline::new(self.fold.clone(), MAX_IN_FLIGHT)?);
         }
-        let terminal = if request.funding.is_none() && request.transaction.takes_terminal(None) {
+        let takes_terminal = match request.funding {
+            Some(funding) => funding.takes_terminal(),
+            None => request.transaction.takes_terminal(None),
+        };
+        let terminal = if takes_terminal {
             let terminal = reserve()?;
             if Some(terminal.pos().0) != at.pos().0.checked_add(1) {
                 return Err(invalid());
@@ -432,7 +440,7 @@ impl NativeServing {
                     (Some(input), None | Some(0)) if input.is_appointment() =>
                         Err(rtdb_tx::transact::appointment_unavailable()),
                     (Some(funding), Some(limit)) => pipeline.decide_funded(
-                        frame.position, &request.transaction, &reads, now, &features, &request.claims, scope, funding, limit),
+                        frame, &request.transaction, &reads, now, &features, &request.claims, scope, funding, limit),
                     (Some(_), None) => Err(rtdb_tx::transact::funding_unsupported()),
                     (None, _) => pipeline.decide_after(frame, &request.transaction, &reads, now, &features, &request.claims, scope),
                 }?;
@@ -450,7 +458,7 @@ impl NativeServing {
             Err(error) => Err(error),
             Ok(Decision::Append { position, record }) => {
                 if position != at.pos().0 { return Err(invalid()); }
-                if terminal.is_some() { self.terminal_slot = terminal; }
+                if let Some(at) = terminal { self.terminal_slot = Some(TerminalSlot { at, funded: request.funding.is_some() }); }
                 let installs_source = request.funding.is_some() || request.transaction.window.before.is_none();
                 let funded = request.funding.is_some() && record_funded_guard(&record)?.is_some();
                 let frame = if funded { FUNDED_DECISION_FRAME } else { SOURCE_DECISION_FRAME };
@@ -497,6 +505,12 @@ impl NativeServing {
 
     pub(crate) fn holds_terminal_slot(&self) -> bool { self.terminal_slot.is_some() }
 
+    /// Whether the terminal due next settles an own funded original that has been read back, and so needs a fresh
+    /// signed stamp rather than the local clock.
+    pub(crate) fn settles_funded(&self) -> bool {
+        self.terminal_slot.as_ref().is_some_and(|slot| slot.funded) && self.durable().recover_pending().is_some()
+    }
+
     pub(crate) fn holds_source(&self) -> bool {
         self.durable().recover_pending().is_some()
             || self.pipeline.as_ref().is_some_and(|pipeline| pipeline.awaiting_terminal().next().is_some())
@@ -512,7 +526,7 @@ impl NativeServing {
         };
         let (at, record) = match &mut self.pipeline {
             Some(pipeline) => {
-                let Some(at) = self.terminal_slot.take() else { return Ok(None); };
+                let Some(TerminalSlot { at, .. }) = self.terminal_slot.take() else { return Ok(None); };
                 let terminal = pipeline.terminal(tx_lsn, clock_upper)?;
                 if terminal.position != at.pos().0 || !terminal.redecide.is_empty() { return Err(invalid()); }
                 (at, terminal.record)
