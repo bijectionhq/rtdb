@@ -55,6 +55,57 @@ theorem clipped_write_is_disjoint (piece : Piece Image) (write : piece.event.op.
   have sameStart := congrArg (fun key : Nat × Prec × Int => key.2.2) equal
   exact Int.ne_of_lt startsBefore sameStart
 
+theorem clipping_shadowed_write_preserves_context (piece : Piece Image)
+    (write : piece.event.op.isErase = false) (blockers : List (Piece Image))
+    (context : Den Image) (cut seen iid : Nat) (valid : Int)
+    (newer : ∀ blocker ∈ blockers, blocker.event.op.isErase = false ∧
+      blocker.event.iid = piece.event.iid ∧ blocker.event.pos ≤ cut ∧
+      piece.event.prec.before blocker.event.prec) :
+    ∀ event, Winner (context.join (den (piece :: blockers))) cut seen iid valid event ↔
+      Winner (context.join (den (clipWrite piece write (blockers.map Piece.span) ++ blockers)))
+        cut seen iid valid event := by
+  let spans := blockers.map Piece.span
+  change ∀ event, Winner (context.join (den ([piece] ++ blockers))) cut seen iid valid event ↔
+    Winner (context.join (den (clipWrite piece write spans ++ blockers))) cut seen iid valid event
+  rw [den_add [piece], den_add (clipWrite piece write spans)]
+  apply drop_invisible_in_context
+  · have noMarker : (den (clipWrite piece write spans)).erases = fun _ => False := by
+      funext event
+      apply propext
+      refine ⟨?_, False.elim⟩
+      rintro ⟨marker, fragment, member, rfl⟩
+      obtain ⟨_, _, rfl⟩ := List.mem_map.mp member
+      simp [clippedPiece, write] at marker
+    have originalHasNoMarker : (den [piece]).erases = fun _ => False := by
+      funext event
+      apply propext
+      refine ⟨?_, False.elim⟩
+      rintro ⟨marker, original, member, rfl⟩
+      have same : original = piece := by simpa using member
+      subst original
+      simp [write] at marker
+    simp only [Den.join, originalHasNoMarker, noMarker]
+  · rintro event (kept | other)
+    · obtain ⟨rfl, covers, _⟩ :=
+        (clipped_writes_cover_exactly_unblocked_points piece write spans valid event).mp kept
+      exact Or.inl ⟨write, piece, by simp, rfl, covers⟩
+    · exact Or.inr other
+  · rintro event key _ (⟨_, original, member, rfl, covers⟩ | present) removed
+    · have eq : original = piece := by simpa using member
+      subst original
+      apply Classical.byContradiction
+      intro noSuccessor
+      apply removed
+      apply Or.inl
+      apply (clipped_writes_cover_exactly_unblocked_points piece write spans valid piece.event).mpr
+      refine ⟨rfl, covers, ?_⟩
+      intro span selected covered
+      obtain ⟨blocker, present, rfl⟩ := List.mem_map.mp selected
+      obtain ⟨writes, sameIid, admitted, later⟩ := newer blocker present
+      exact noSuccessor ⟨blocker.event, sameIid.trans key, admitted,
+        Or.inr ⟨writes, blocker, present, rfl, covered⟩, later⟩
+    · exact False.elim (removed (Or.inr present))
+
 inductive Class
   | current
   | historical (ceiling : Int)
@@ -151,6 +202,7 @@ theorem below_floor_marker_elides (route : Route) (floor : PruneBound)
 #print axioms erase_routes_current
 #print axioms clipped_writes_cover_exactly_unblocked_points
 #print axioms clipped_write_is_disjoint
+#print axioms clipping_shadowed_write_preserves_context
 #print axioms partition_preserves_occurrences
 #print axioms cut_floor_keeps_readable_cell
 #print axioms admitted_marker_routes_current
