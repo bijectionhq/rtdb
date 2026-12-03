@@ -20,7 +20,7 @@ mod authenticated;
 #[cfg(feature = "remote")]
 mod remote;
 pub(in crate::reclaim) struct ErasureKeyBirth {
-    pub producer: rtdb_reclaim::Incarnation,
+    pub producer: rtdb_reclaim::DatabaseId,
     pub generation: u64,
 }
 

@@ -480,12 +480,12 @@ pub(super) fn stage<'w>(
             scan_routes.insert(*route);
         }
     }
-    let required = Basis::new(prior.cut().basis.incarnation(), stamp.version);
+    let required = Basis::new(prior.cut().basis.database_id(), stamp.version);
     expanded.extend(pending.into_iter().map(|(partition, ordinal)| {
         let (key, value) = PendingClosure { partition, required, stamp, ordinal }.bytes();
         (key, Some(value))
     }));
-    expanded.extend(scan_routes.into_iter().map(|route| (route.scan_key(SCAN_ROUTES), Some(required.incarnation().to_vec()))));
+    expanded.extend(scan_routes.into_iter().map(|route| (route.scan_key(SCAN_ROUTES), Some(required.database_id().to_vec()))));
     let distinct: BTreeSet<_> = expanded.iter().map(|(key, _)| key.as_slice()).collect();
     if distinct.len() != expanded.len() || written.into_iter().any(|key| distinct.contains(key)) {
         return Err(Anomaly::incorrect("rtdb.store/address-close-overlap", "The primary append overlaps receiver-owned address writes"));

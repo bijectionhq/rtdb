@@ -58,7 +58,6 @@ message Cut {
   uint64 position = 2;
   // Absent if no Batch has assigned history time at or below position.
   optional sint64 time_micros = 3;
-  reserved "incarnation";
 }
 
 message Unchanged {
@@ -153,7 +152,6 @@ message SubmitRequest {
   repeated Guard guards = 4;
   repeated Mutation mutations = 5;
   Alternative alternative = 6;
-  reserved "incarnation";
 }
 
 message Applied {
@@ -202,7 +200,6 @@ message ReadRequest {
   bool require_cut_evidence = 6;
   // Require an original write position for each returned row.
   bool require_row_origins = 7;
-  reserved "incarnation";
 }
 
 message RangePage {
@@ -227,7 +224,6 @@ message RowOrigin {
   // its position in that ancestor's log.
   optional bytes database_id = 1;
   uint64 position = 2;
-  reserved "incarnation";
 }
 
 message ReadPage {
@@ -274,7 +270,6 @@ message ChangesRequest {
   // Maximum selected batch groups. Zero selects the server default.
   uint32 limit_groups = 7;
   Table table = 8;
-  reserved "incarnation";
 }
 
 message Touch {
@@ -349,7 +344,6 @@ message HoldRequest {
   // now reaches this instant, never by a node's clock. An absent until, or one
   // beyond the database's history window, is refused OutOfWindow.
   optional sint64 until_micros = 4;
-  reserved "incarnation";
 }
 
 message HoldReply {
@@ -363,7 +357,6 @@ message HandoffRequest {
   bytes database_id = 1;
   // When absent, the authorized handoff resolves the current epoch in order.
   optional uint64 from_epoch = 2;
-  reserved "incarnation";
 }
 
 message Handoff {
@@ -678,7 +671,6 @@ message Refusal {
   reserved "budget";
   // A database id mismatch is Gone{REBOUND}.
   reserved 19;
-  reserved "incarnation_mismatch";
   // Present for a refusal durably recorded in Submit history.
   Cut recorded_cut = 25;
 }

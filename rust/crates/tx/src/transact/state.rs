@@ -98,7 +98,7 @@ impl View<'_> {
         self.reads.receipt(namespace, key)?.map(|bytes| StoredReceipt::decode(&bytes)).transpose()
     }
 
-    /// The cut of an applied basis of this incarnation, from `rtdb$batches`.
+    /// The cut of an applied basis of this database id, from `rtdb$batches`.
     pub(crate) fn exact(&self, basis: Basis) -> Result<Cut> {
         exact(self.reads, self.cut, basis)
     }
@@ -114,7 +114,7 @@ impl View<'_> {
 }
 
 pub(crate) fn exact(reads: &Reads<'_>, head: Cut, basis: Basis) -> Result<Cut> {
-    if basis.incarnation() != head.basis.incarnation() || basis.position() > head.basis.position() {
+    if basis.database_id() != head.basis.database_id() || basis.position() > head.basis.position() {
         return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb/unknown-basis", "The basis is not an applied cut of this history"));
     }
     if basis == head.basis { return Ok(head); }
@@ -345,12 +345,12 @@ impl TransactState {
         let head = self.cut();
         let booking = match receipt.decision_clock {
             Some(offer) if offer.is_appointment() => offer.appointment_address().is_some(),
-            Some(offer) => offer.booked() || offer.original().incarnation() == head.basis.incarnation(),
+            Some(offer) => offer.booked() || offer.original().database_id() == head.basis.database_id(),
             None => true,
         };
         if self.pending.is_some() || position <= head.basis.position()
             || Some(receipt.basis.position()) != expected
-            || receipt.basis.incarnation() != head.basis.incarnation()
+            || receipt.basis.database_id() != head.basis.database_id()
             || receipt.system_time == Timestamp::MAX
             || (head.basis.position() > 0 && receipt.system_time <= head.system_time)
             || receipt.replayed || validate_key(&receipt.key).is_err()
@@ -434,7 +434,7 @@ fn taints(
     before: &HeadState, after: &FoldMeta, effects: &[Effect], position: u64,
 ) -> Result<(Vec<(rtdb_types::kernel::Pos, CatalogEvent)>, Option<OwedNotice>)> {
     let at = rtdb_types::kernel::Pos(position);
-    let own = before.meta.head().basis.incarnation();
+    let own = before.meta.head().basis.database_id();
     let erased = effects.iter().filter_map(|effect| match effect {
         Effect::Erase { table, id } => Some((table.clone(), before.snapshot.iids(table).of(id))),
         Effect::EraseIid { table, iid } => Some((table.clone(), *iid)),
@@ -499,7 +499,7 @@ pub const LATE_DURABILITY: &str = "rtdb.clock/late-durability";
 
 pub(super) fn refused_terminal(original: &Receipt, position: u64) -> Receipt {
     let mut receipt = original.clone();
-    receipt.basis = Basis::new(receipt.basis.incarnation(), position);
+    receipt.basis = Basis::new(receipt.basis.database_id(), position);
     receipt.erasure = None;
     if !matches!(receipt.outcome, Outcome::Refused { .. }) {
         receipt.outcome = Outcome::Refused {
@@ -527,9 +527,9 @@ fn check_publication(meta: &FoldMeta, head: Cut, receipt: &Receipt, tx: &Resolve
     for effect in effects {
         let Effect::Meta(effect) = effect else { continue; };
         match effect {
-            FoldMetaEffect::StoreWriterFence { incarnation, fence } => {
+            FoldMetaEffect::StoreWriterFence { database_id, fence } => {
                 if namespace != Some(store_writer::receipt_namespace())
-                    || receipt.key != Transact::set_store_writer(*incarnation, *fence).key
+                    || receipt.key != Transact::set_store_writer(*database_id, *fence).key
                     || fence.writer.is_some() || workload.is_some()
                     || receipt.erasure.is_some() || receipt.decision_clock.is_some() || receipt.store_reading.is_some()
                     || tx.timed_store.is_some()
@@ -538,10 +538,10 @@ fn check_publication(meta: &FoldMeta, head: Cut, receipt: &Receipt, tx: &Resolve
                     return Err(invalid_record());
                 }
             }
-            FoldMetaEffect::StoreWriterHandoff { incarnation, handoff } => {
-                let fence = meta.prepare_store_writer_handoff(*incarnation, *handoff)?;
+            FoldMetaEffect::StoreWriterHandoff { database_id, handoff } => {
+                let fence = meta.prepare_store_writer_handoff(*database_id, *handoff)?;
                 if namespace != Some(store_writer::receipt_namespace())
-                    || receipt.key != Transact::handoff_store_writer(*incarnation, *handoff).key
+                    || receipt.key != Transact::handoff_store_writer(*database_id, *handoff).key
                     || workload.is_some() || receipt.erasure.is_some() || receipt.decision_clock.is_some()
                     || receipt.store_reading.is_some() || tx.timed_store.is_some()
                     || receipt.outcome != store_writer::close_outcome(meta, head, fence.epoch)
@@ -549,9 +549,9 @@ fn check_publication(meta: &FoldMeta, head: Cut, receipt: &Receipt, tx: &Resolve
                     return Err(invalid_record());
                 }
             }
-            FoldMetaEffect::ClaimStoreWriter { incarnation, fence, attempt } => {
+            FoldMetaEffect::ClaimStoreWriter { database_id, fence, attempt } => {
                 if namespace != Some(store_writer::receipt_namespace())
-                    || receipt.key != Transact::claim_store_writer(*incarnation, *fence, *attempt).key
+                    || receipt.key != Transact::claim_store_writer(*database_id, *fence, *attempt).key
                     || receipt.outcome != Outcome::Then || workload.is_some() || *attempt == [0; 16]
                 {
                     return Err(invalid_record());

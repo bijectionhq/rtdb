@@ -4,11 +4,11 @@ use rtdb_format::{PublishRecord, keys::TrieKey, log::proto::publication};
 use rtdb_index::{TableCatalog, catalog::{BoundedCatalog, CatalogEvent, Decision, PageCache}};
 use rtdb_maintenance::{CatalogSource, CompactionDriver, CompactionExecutor, CompactionJob, CompactionPublisher, CycleDriver, CycleWorker, available_jobs};
 use rtdb_storage::{MemoryStore, ObjectStore};
-use rtdb_types::{Anomaly, Result, TableRef, kernel::{Incarnation, ObjectName, ObjectRef, Pos, Publication}};
+use rtdb_types::{Anomaly, Result, TableRef, kernel::{DatabaseId, ObjectName, ObjectRef, Pos, Publication}};
 use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
 
-fn name(seq: u64) -> ObjectName { ObjectName { incarnation: Incarnation([7; 32]), seq } }
+fn name(seq: u64) -> ObjectName { ObjectName { database_id: DatabaseId([7; 32]), seq } }
 
 /// The descriptor of a file named `seq` under `key`.
 fn descriptor(seq: u64, key: &TrieKey) -> publication::File {
@@ -28,7 +28,7 @@ struct Catalogs { catalog: Mutex<Arc<BoundedCatalog>>, calls: AtomicUsize }
 impl Catalogs {
     fn new() -> Arc<Self> {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let catalog = BoundedCatalog::empty(Incarnation([1; 32]), TableCatalog::default().with_entries_for([TableRef::new("public", "foo")]).unwrap(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)));
+        let catalog = BoundedCatalog::empty(DatabaseId([1; 32]), TableCatalog::default().with_entries_for([TableRef::new("public", "foo")]).unwrap(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)));
         Arc::new(Self { catalog: Mutex::new(Arc::new(catalog)), calls: AtomicUsize::new(0) })
     }
 

@@ -6,7 +6,7 @@ type Map<K, V> = imbl::OrdMap<K, V>;
 
 use rtdb_types::{
     Anomaly, AnomalyCategory, AnomalyKind, EntityId, Iid, LogicalType, Result, StructFields, TableRef, Timestamp, Value,
-    kernel::{Cut as KernelCut, ForkEdge as KernelEdge, Incarnation, LineageId, Pos},
+    kernel::{Cut as KernelCut, ForkEdge as KernelEdge, DatabaseId, LineageId, Pos},
     rtdb_v1::{Basis, NativeCheckpointCustody, NativeDependentCustodyOrder},
 };
 use prost::Message;
@@ -284,14 +284,14 @@ pub struct ForkEdge {
 
 impl From<KernelEdge> for ForkEdge {
     fn from(lineage: KernelEdge) -> Self {
-        Self { predecessor: lineage.predecessor.incarnation.0, through: lineage.predecessor.through.0, evidence: lineage.evidence }
+        Self { predecessor: lineage.predecessor.database_id.0, through: lineage.predecessor.through.0, evidence: lineage.evidence }
     }
 }
 
 impl From<ForkEdge> for KernelEdge {
     fn from(lineage: ForkEdge) -> Self {
         Self {
-            predecessor: KernelCut { incarnation: Incarnation(lineage.predecessor), through: Pos(lineage.through) },
+            predecessor: KernelCut { database_id: DatabaseId(lineage.predecessor), through: Pos(lineage.through) },
             evidence: lineage.evidence,
         }
     }
@@ -343,9 +343,9 @@ pub enum FoldMetaEffect {
     /// Every Store hold past `lower` expired, as a Store purge observes.
     ExpireStoreHolds { lower: i64 },
     NativeDependentCustody(NativeDependentCustodyOrder),
-    StoreWriterFence { incarnation: [u8; 16], fence: StoreWriterFence },
-    StoreWriterHandoff { incarnation: [u8; 16], handoff: StoreWriterHandoff },
-    ClaimStoreWriter { incarnation: [u8; 16], fence: StoreWriterFence, attempt: [u8; 16] },
+    StoreWriterFence { database_id: [u8; 16], fence: StoreWriterFence },
+    StoreWriterHandoff { database_id: [u8; 16], handoff: StoreWriterHandoff },
+    ClaimStoreWriter { database_id: [u8; 16], fence: StoreWriterFence, attempt: [u8; 16] },
     /// Raises the floor below which store history is no longer served; logged as a `StorePurgeReclaim`, never in a
     /// transaction.
     ReclaimStoreHistory { keep_from: u64 },
@@ -433,16 +433,16 @@ fn is_first_depth(depth: &u32) -> bool { *depth == 0 }
 /// The deepest fork chain a database may sit at the end of (SPEC r4 §8 limit 18): a fork past it is refused.
 pub const MAX_FORK_DEPTH: u32 = 8;
 
-/// A fork ancestor, and the position through which this incarnation's history is the ancestor's.
+/// A fork ancestor, and the position through which this database id's history is the ancestor's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Ancestor {
-    pub incarnation: [u8; 16],
+    pub database_id: [u8; 16],
     pub forked_at: u64,
 }
 
 /// A fork at a cut below its basis root: the events of every file the catalog admitted at or before `at`, the root's
 /// position, are visible only at or below `system_time`, the cut's, which `position` names in the parent's log.
-/// A file the incarnation admitted later is its own and uncapped; its compaction applies the cap while reading the
+/// A file the database id admitted later is its own and uncapped; its compaction applies the cap while reading the
 /// capped inputs, so an output is never capped.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ForkCap {
@@ -531,7 +531,7 @@ pub struct FoldMeta {
     /// Zero is not written, so it has one encoding.
     #[serde(default, skip_serializing_if = "is_zero")]
     log_offset: u64,
-    /// This incarnation's fork ancestors, parent first.
+    /// This database id's fork ancestors, parent first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     ancestors: Vec<Ancestor>,
     #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
@@ -539,11 +539,11 @@ pub struct FoldMeta {
     /// The named holds on this database's own history, each at the system time it holds from, until it expires.
     #[serde(skip)]
     pins: Map<String, HeldPin>,
-    /// The caps of the forks this incarnation descends from at a cut below their basis root, until every file they
+    /// The caps of the forks this database id descends from at a cut below their basis root, until every file they
     /// cap has been rewritten.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     fork_caps: Vec<ForkCap>,
-    /// The newest in-place restores of this incarnation, oldest first, at most [`MAX_RESTORES`].
+    /// The newest in-place restores of this database id, oldest first, at most [`MAX_RESTORES`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     restores: Vec<Restore>,
     /// The name each kept restore's fork is bound to, by the fork.
@@ -568,10 +568,10 @@ pub struct FoldMeta {
 }
 
 impl FoldMeta {
-    pub fn new(incarnation: [u8; 16]) -> Self {
+    pub fn new(database_id: [u8; 16]) -> Self {
         Self {
-            head: Cut { basis: Basis::new(incarnation, 0), system_time: Timestamp::MIN },
-            lineage: LineageId(incarnation), edge: None, store_history_floor: None, last_store_reading: None, store_writer_fences: Map::new(),
+            head: Cut { basis: Basis::new(database_id, 0), system_time: Timestamp::MIN },
+            lineage: LineageId(database_id), edge: None, store_history_floor: None, last_store_reading: None, store_writer_fences: Map::new(),
             definitions: Map::new(), custody: Map::new(), custody_transfers: Map::new(), inherited_custody: None,
             latest_custody_revocation: None, used_custody_placements: imbl::OrdSet::new(), scoped_holds: Map::new(), store_holds: Map::new(),
             attached: Map::new(), format_floor: 0, history_window_micros: 0, fork_depth: 0, succeeds_loss: false, log_offset: 0, ancestors: Vec::new(), fork_pins: Map::new(), pins: Map::new(), fork_caps: Vec::new(), restores: Vec::new(), kept_names: Map::new(), erase_by: Map::new(), erasures_closed_through: None, witnessed_lo: None, changed_catalog: None,
@@ -621,7 +621,7 @@ impl FoldMeta {
 
     /// The parent this database succeeds as a declared loss, if it is a loss successor.
     pub fn succeeds_loss(&self) -> Option<[u8; 16]> {
-        self.succeeds_loss.then(|| self.ancestors.first().map(|parent| parent.incarnation)).flatten()
+        self.succeeds_loss.then(|| self.ancestors.first().map(|parent| parent.database_id)).flatten()
     }
 
     /// How far this database's application positions run ahead of its log positions.
@@ -647,7 +647,7 @@ impl FoldMeta {
 
     /// A fork child's ancestors: `parent`, forked from at `at`, then the parent's own.
     pub fn with_ancestors(mut self, parent: [u8; 16], at: u64, parent_meta: &FoldMeta) -> Self {
-        self.ancestors = std::iter::once(Ancestor { incarnation: parent, forked_at: at })
+        self.ancestors = std::iter::once(Ancestor { database_id: parent, forked_at: at })
             .chain(parent_meta.ancestors.iter().copied())
             .collect();
         self
@@ -658,7 +658,7 @@ impl FoldMeta {
     pub fn fork_caps(&self) -> &[ForkCap] { &self.fork_caps }
 
     /// The system time above which the events of a file the catalog admitted at `admitted` are invisible here: the
-    /// lowest cap of a fork whose basis root holds the file. `None` for a file of this incarnation's own.
+    /// lowest cap of a fork whose basis root holds the file. `None` for a file of this database id's own.
     pub fn inherited_cap(&self, admitted: Pos) -> Option<Timestamp> {
         self.fork_caps.iter().filter(|cap| admitted.0 <= cap.at).map(|cap| cap.system_time).min()
     }
@@ -683,7 +683,7 @@ impl FoldMeta {
     }
 
     pub fn advance(&self, cut: Cut) -> Result<Self> {
-        self.require_incarnation(cut.basis)?;
+        self.require_database_id(cut.basis)?;
         if cut.basis <= self.head.basis || cut.system_time < self.head.system_time {
             return Err(Anomaly::fault("rtdb/transaction-order", "The applied transaction cut must advance position and system time"));
         }
@@ -747,9 +747,9 @@ impl FoldMeta {
             FoldMetaEffect::NativeCustodyTransfer { custody, destination } => self.apply_native_custody_transfer(custody, destination)?,
             FoldMetaEffect::ScopedHold { command, observed_at, floor } => self.apply_scoped_hold(command, observed_at, floor, addressed()?)?,
             FoldMetaEffect::NativeDependentCustody(order) => self.apply_native_dependent_custody(order)?,
-            FoldMetaEffect::StoreWriterFence { incarnation, fence } => self.apply_store_writer_fence(incarnation, fence)?,
-            FoldMetaEffect::StoreWriterHandoff { incarnation, handoff } => self.apply_store_writer_handoff(incarnation, handoff)?,
-            FoldMetaEffect::ClaimStoreWriter { incarnation, fence, attempt } => self.apply_store_writer_claim(incarnation, fence, attempt)?,
+            FoldMetaEffect::StoreWriterFence { database_id, fence } => self.apply_store_writer_fence(database_id, fence)?,
+            FoldMetaEffect::StoreWriterHandoff { database_id, handoff } => self.apply_store_writer_handoff(database_id, handoff)?,
+            FoldMetaEffect::ClaimStoreWriter { database_id, fence, attempt } => self.apply_store_writer_claim(database_id, fence, attempt)?,
             FoldMetaEffect::ReclaimStoreHistory { keep_from } => self.raise_store_history_floor(keep_from),
             FoldMetaEffect::AttachDatabase { name, config } => {
                 if self.attached.contains_key(&name) {
@@ -808,16 +808,16 @@ impl FoldMeta {
         }
     }
 
-    pub(crate) fn require_incarnation(&self, basis: Basis) -> Result<()> {
-        if basis.incarnation() != self.head.basis.incarnation() {
-            return Err(Anomaly::incorrect("rtdb/foreign-basis", "The basis belongs to another database incarnation"));
+    pub(crate) fn require_database_id(&self, basis: Basis) -> Result<()> {
+        if basis.database_id() != self.head.basis.database_id() {
+            return Err(Anomaly::incorrect("rtdb/foreign-basis", "The basis belongs to another database id"));
         }
         Ok(())
     }
 
-    /// Checks that `basis` names an applied position of this incarnation; batch times live in `rtdb$batches`.
+    /// Checks that `basis` names an applied position of this database id; batch times live in `rtdb$batches`.
     pub fn require_applied(&self, basis: Basis) -> Result<()> {
-        self.require_incarnation(basis)?;
+        self.require_database_id(basis)?;
         if basis > self.head.basis {
             return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb/unknown-basis", "The database has no transaction at this basis")
                 .with_kind(AnomalyKind::UnknownBasis));

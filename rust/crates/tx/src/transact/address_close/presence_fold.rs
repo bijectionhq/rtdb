@@ -109,7 +109,7 @@ impl Fold {
                 let head = read_head(view, &self.path)?;
                 let first = match head {
                     Some(head) if head.through == current && head.written == base.written.position()
-                        && base.written.incarnation() == basis.incarnation() => head.first,
+                        && base.written.database_id() == basis.database_id() => head.first,
                     Some(_) => return Err(invalid()),
                     None => stamp.version,
                 };
@@ -124,13 +124,13 @@ impl Fold {
         loop {
             let page = view.store_page(&read(range.clone(), after, actual.len().saturating_sub(members.len()).saturating_add(1)))?;
             for entry in page.entries {
-                let unit = exact_input(&entry, &self.path, previous_through, basis.incarnation())?;
+                let unit = exact_input(&entry, &self.path, previous_through, basis.database_id())?;
                 if actual.get(entry.key.as_slice()) != Some(&None) || !expected.insert(entry.key.clone()) { return Err(invalid()); }
                 total += i128::from(unit);
                 let membership = member_key(&entry.key);
                 if view.store_value(&membership)?.is_some() { return Err(invalid()); }
                 members.push((membership, Some([
-                    &basis.incarnation()[..], &entry.written.position().to_be_bytes(), &unit.to_be_bytes(),
+                    &basis.database_id()[..], &entry.written.position().to_be_bytes(), &unit.to_be_bytes(),
                     &first.to_be_bytes(),
                 ].concat())));
             }
@@ -155,7 +155,7 @@ fn exact_input(entry: &StoreEntry, path: &Path, previous: Option<[u8; 16]>, orig
     let order: &[u8; 24] = entry.key.strip_prefix(path.delta.as_slice()).and_then(|bytes| bytes.try_into().ok()).ok_or_else(invalid)?;
     let stamp: [u8; 16] = order[..16].try_into().map_err(|_| invalid())?;
     if previous.is_some_and(|previous| stamp <= previous)
-        || entry.written.incarnation() != original
+        || entry.written.database_id() != original
         || Stamp::decode(&stamp).map_err(|_| invalid())?.version.0 != entry.written.position()
     {
         return Err(invalid());
@@ -184,7 +184,7 @@ fn read_head(view: &StoreView<'_>, path: &Path) -> Result<Option<FoldHead>> {
     let Some(event) = store_row(view, &row)? else {
         return Ok(None);
     };
-    let written = written_basis(event).filter(|written| written.incarnation() == view.cut().basis.incarnation()).ok_or_else(invalid)?;
+    let written = written_basis(event).filter(|written| written.database_id() == view.cut().basis.database_id()).ok_or_else(invalid)?;
     let bytes = original_value(event, written).ok_or_else(invalid)?;
     let (birth, through) = bytes.split_first_chunk::<8>().ok_or_else(invalid)?;
     let first = u64::from_be_bytes(*birth);
@@ -209,16 +209,16 @@ pub(super) fn folded_removal(view: &StoreView<'_>, delta: &[u8], original: Basis
     let Some(fold) = written_basis(member) else { return Ok(None); };
     let Some(head) = read_head(view, &path)? else { return Ok(None); };
     let expected = [
-        &original.incarnation()[..], &original.position().to_be_bytes(), &unit.to_be_bytes(), &head.first.to_be_bytes(),
+        &original.database_id()[..], &original.position().to_be_bytes(), &unit.to_be_bytes(), &head.first.to_be_bytes(),
     ].concat();
     let base = path.base_key(&head.through);
     let Some(event) = store_row(view, &EntityId::Binary(base.clone()))? else { return Ok(None); };
-    let base_basis = Basis::new(original.incarnation(), head.written);
+    let base_basis = Basis::new(original.database_id(), head.written);
     let value = original_value(event, base_basis);
     let bases = view.presence_fold_bases(path.place, &path.relation, &path.field)?;
     let sole_base = matches!(bases.as_slice(), [live] if live.key == base && live.written == base_basis);
     if !admits_folded_delta(
-        fold.incarnation() == original.incarnation(), original_value(member, fold) == Some(expected.as_slice()),
+        fold.database_id() == original.database_id(), original_value(member, fold) == Some(expected.as_slice()),
         order[..16] <= head.through[..], sole_base && value.is_some(), original.position(), head.first, fold.position(), head.written,
     ) {
         return Ok(None);

@@ -18,7 +18,7 @@ use rtdb_format::db_log::Record;
 use rtdb_index::fold_meta::{BranchTable, FoldMetaEffect, HeldPin};
 use rtdb_types::{
     Anomaly, AnomalyCategory, Result, TableRef, Timestamp,
-    kernel::{Incarnation, KeyringId, ObjectName, ObjectRef},
+    kernel::{DatabaseId, KeyringId, ObjectName, ObjectRef},
     rtdb_v1::Basis,
 };
 use uuid::Uuid;
@@ -122,10 +122,10 @@ impl MultiDatabase {
     }
 
     /// The system time of this database's batch at `basis`; refuses `basis-retired` for a basis of another
-    /// incarnation or past the head.
+    /// database id or past the head.
     pub async fn basis_time(&self, basis: Basis) -> Result<Timestamp> {
         let head = self.state().transactions.head().clone();
-        if basis.incarnation() != self.incarnation() || basis.position() > head.cut().basis.position() {
+        if basis.database_id() != self.database_id() || basis.position() > head.cut().basis.position() {
             return Err(basis_retired());
         }
         crate::head::batch_time(&head, &self.buffers, basis.position()).await
@@ -139,7 +139,7 @@ impl MultiDatabase {
     /// exactly rather than by the cursor's batch time.
     pub async fn hold_feed(&mut self, name: &str, after: u64, until: Timestamp) -> Result<rtdb_index::head::Cut> {
         self.refresh().await?;
-        let time = self.basis_time(Basis::new(self.incarnation(), after)).await?;
+        let time = self.basis_time(Basis::new(self.database_id(), after)).await?;
         let held = match self.head().meta.pin(name) {
             Some(held) if held.after != Some(after) => {
                 return Err(Anomaly::incorrect(rtdb_types::PIN_CONFLICT, "The hold id names a hold from another cursor")
@@ -153,7 +153,7 @@ impl MultiDatabase {
         };
         let at = held.at.ok_or_else(|| Anomaly::fault("rtdb/pin-position", "A logged pin carries its record's position"))?;
         let system_time = crate::head::batch_time(&self.head(), &self.buffers, at).await?;
-        Ok(rtdb_index::head::Cut { basis: Basis::new(self.incarnation(), at), system_time })
+        Ok(rtdb_index::head::Cut { basis: Basis::new(self.database_id(), at), system_time })
     }
 }
 
@@ -180,7 +180,7 @@ impl ExportManifest {
         let ticket = Ticket {
             source: *self.source.as_bytes(), pin: self.pin.clone(), head: self.head, cap: self.cap.map(|cap| cap.0),
             definitions: self.definitions.clone(),
-            files: self.files.iter().map(|file| (file.name.incarnation.0, file.name.seq, file.digest)).collect(),
+            files: self.files.iter().map(|file| (file.name.database_id.0, file.name.seq, file.digest)).collect(),
             keyrings: self.keyrings.clone(), erased_through: self.erased_through,
         };
         let mut bytes = Vec::new();
@@ -196,7 +196,7 @@ impl ExportManifest {
             source: Uuid::from_bytes(ticket.source), pin: ticket.pin, head: ticket.head, cap: ticket.cap.map(Timestamp),
             definitions: ticket.definitions,
             files: ticket.files.into_iter()
-                .map(|(incarnation, seq, digest)| ObjectRef { name: ObjectName { incarnation: Incarnation(incarnation), seq }, digest })
+                .map(|(database_id, seq, digest)| ObjectRef { name: ObjectName { database_id: DatabaseId(database_id), seq }, digest })
                 .collect(),
             keyrings: ticket.keyrings,
             erased_through: ticket.erased_through,
@@ -210,7 +210,7 @@ mod tests {
 
     #[test]
     fn an_export_ticket_round_trips_and_nothing_else_decodes_as_one() {
-        let object = ObjectRef { name: ObjectName { incarnation: Incarnation([1; 32]), seq: 7 }, digest: [2; 32] };
+        let object = ObjectRef { name: ObjectName { database_id: DatabaseId([1; 32]), seq: 7 }, digest: [2; 32] };
         let manifest = ExportManifest {
             source: Uuid::from_bytes([3; 16]), pin: "nightly".into(), head: 9, cap: Some(Timestamp(150)), definitions: vec![],
             files: vec![object],

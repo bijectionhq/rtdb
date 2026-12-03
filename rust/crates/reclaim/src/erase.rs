@@ -119,7 +119,7 @@ mod model {
 
     use rtdb_types::{
         Iid, TableRef,
-        kernel::{Incarnation as HistoryIncarnation, KeyName, Op, Pos, Receipt},
+        kernel::{DatabaseId as HistoryDatabaseId, KeyName, Op, Pos, Receipt},
     };
 
     use super::{
@@ -171,9 +171,9 @@ mod model {
         disposal: Option<ArmedDisposal>,
     }
 
-    pub type ErasureIdentity = HistoryIncarnation;
+    pub type ErasureIdentity = HistoryDatabaseId;
 
-    fn key_name(domain: HistoryIncarnation, generation: u64) -> crate::Name {
+    fn key_name(domain: HistoryDatabaseId, generation: u64) -> crate::Name {
         crate::Name::Key(KeyName { domain, generation })
     }
 
@@ -184,7 +184,7 @@ mod model {
     }
 
     impl ErasureState {
-        /// Use the incarnation from the authenticated database opening.
+        /// Use the database id from the authenticated database opening.
         pub fn new(identity: ErasureIdentity, current: u64, profile: ErasureProfile) -> Self {
             Self {
                 identity,
@@ -248,14 +248,14 @@ mod model {
     pub struct DisposalPlan {
         pub through: u64,
         pub destroy: BTreeSet<u64>,
-        pub retain: BTreeMap<u64, BTreeSet<HistoryIncarnation>>,
+        pub retain: BTreeMap<u64, BTreeSet<HistoryDatabaseId>>,
         pub delay_micros: i64,
     }
 
     impl DisposalPlan {
-        pub fn plan_bytes(&self, incarnation: HistoryIncarnation) -> Vec<u8> {
+        pub fn plan_bytes(&self, database_id: HistoryDatabaseId) -> Vec<u8> {
             let mut fields = b"RTDB-disposal-plan\x01".to_vec();
-            fields.extend_from_slice(&incarnation.0);
+            fields.extend_from_slice(&database_id.0);
             fields.extend_from_slice(&self.through.to_be_bytes());
             fields.extend_from_slice(&self.delay_micros.to_be_bytes());
             fields.extend_from_slice(&(self.destroy.len() as u64).to_be_bytes());
@@ -275,12 +275,12 @@ mod model {
 
         pub fn disposal_op<V>(
             &self,
-            incarnation: HistoryIncarnation,
+            database_id: HistoryDatabaseId,
             digest: impl FnOnce(&[u8]) -> crate::Digest,
         ) -> Op<V> {
             Op::Receipt(Receipt::DisposalPlan {
-                incarnation,
-                plan: digest(&self.plan_bytes(incarnation)),
+                database_id,
+                plan: digest(&self.plan_bytes(database_id)),
             })
         }
     }
@@ -288,7 +288,7 @@ mod model {
     #[derive(Clone, Debug, Eq, PartialEq)]
     pub struct DisposalRecord {
         plan: DisposalPlan,
-        incarnation: HistoryIncarnation,
+        database_id: HistoryDatabaseId,
         position: u64,
         digest: crate::Digest,
     }
@@ -302,17 +302,17 @@ mod model {
             digest: impl FnOnce(&[u8]) -> crate::Digest,
         ) -> Option<Self> {
             let Op::Receipt(Receipt::DisposalPlan {
-                incarnation,
+                database_id,
                 plan: evidence,
             }) = operation
             else {
                 return None;
             };
             (plan.through.checked_add(1) == Some(position)
-                && digest(&plan.plan_bytes(*incarnation)) == *evidence)
+                && digest(&plan.plan_bytes(*database_id)) == *evidence)
                 .then_some(Self {
                     plan,
-                    incarnation: *incarnation,
+                    database_id: *database_id,
                     position,
                     digest: record_digest,
                 })
@@ -325,7 +325,7 @@ mod model {
 
     #[derive(Clone, Copy, Debug, Eq, PartialEq)]
     pub struct TerminalReadback {
-        pub incarnation: HistoryIncarnation,
+        pub database_id: HistoryDatabaseId,
         pub final_database_position: u64,
         pub last_record_digest: [u8; 32],
         pub terminal_digest: [u8; 32],
@@ -460,7 +460,7 @@ mod model {
                     || arm.erase.bound > at
                     || at > ledger.head()
                     || arm.deadline.identity.position != at
-                    || arm.deadline.identity.incarnation != identity
+                    || arm.deadline.identity.database_id != identity
                     || arm.from.checked_add(1) != Some(arm.to)
                     || arm.to > image.current
                     || !allocated(arm.from)
@@ -520,9 +520,9 @@ mod model {
             let mut inherited = BTreeSet::new();
             if image.inherited.iter().any(|pending| {
                 let origin = pending.op.origin;
-                origin.incarnation == identity
+                origin.database_id == identity
                     || pending.op.bound > origin.position
-                    || !inherited.insert((origin.incarnation, origin.position))
+                    || !inherited.insert((origin.database_id, origin.position))
             }) {
                 return Err(EraseRestoreError::InvalidInherited);
             }
@@ -533,12 +533,12 @@ mod model {
                     let terminal = arm.terminal;
                     let receipt = DisposalRecord {
                         plan: arm.plan,
-                        incarnation: identity,
+                        database_id: identity,
                         position: arm.plan_record_position,
                         digest: arm.plan_record_digest,
                     };
-                    if terminal.incarnation != identity
-                        || source.incarnation != identity
+                    if terminal.database_id != identity
+                        || source.database_id != identity
                         || source.position != terminal.final_database_position
                         || source.digest != terminal.terminal_digest
                         || terminal.final_database_position != ledger.head()
@@ -582,7 +582,7 @@ mod model {
         sample: ArmSample,
         policy: ArmPolicy,
     ) -> Result<Arm, ArmRefusal> {
-        if readback.incarnation != state.identity
+        if readback.database_id != state.identity
             || erase.at != readback.position
             || erase.bound > erase.at
         {
@@ -813,7 +813,7 @@ mod model {
 
     #[derive(Clone, Debug, Eq, PartialEq)]
     pub struct RotationReadback {
-        pub incarnation: HistoryIncarnation,
+        pub database_id: HistoryDatabaseId,
         pub through: u64,
         pub generation: u64,
         pub manifest: crate::Name,
@@ -832,7 +832,7 @@ mod model {
         use crate::{Cuts, Name, Owner};
 
         if state.identity != ledger.database()
-            || state.identity != readback.incarnation
+            || state.identity != readback.database_id
             || plan.generation != readback.generation
             || ledger.head() < readback.through
             || !matches!(readback.manifest, Name::Obj(..))
@@ -1100,7 +1100,7 @@ mod model {
     impl ErasureReceipt {
         pub fn canonical_bytes(&self) -> Vec<u8> {
             let mut fields = b"RTDB-erasure-receipt\x01".to_vec();
-            fields.extend_from_slice(&self.erase.incarnation.0);
+            fields.extend_from_slice(&self.erase.database_id.0);
             fields.extend_from_slice(&self.erase.position.to_be_bytes());
             fields.extend_from_slice(&self.erase.digest);
             fields.extend_from_slice(&self.deadline.to_be_bytes());
@@ -1363,7 +1363,7 @@ mod model {
     pub fn disposal_inventory(
         through: u64,
         born_keys: impl IntoIterator<Item = u64>,
-        mut retained_by_fork: impl FnMut(u64) -> BTreeSet<HistoryIncarnation>,
+        mut retained_by_fork: impl FnMut(u64) -> BTreeSet<HistoryDatabaseId>,
     ) -> DisposalPlan {
         let mut retain = BTreeMap::new();
         let mut destroy = BTreeSet::new();
@@ -1386,7 +1386,7 @@ mod model {
     fn live_fork_coverages(
         ledger: &crate::State,
         edges: &dyn crate::Edges,
-    ) -> Result<Vec<(HistoryIncarnation, crate::Reach)>, EraseProgressError> {
+    ) -> Result<Vec<(HistoryDatabaseId, crate::Reach)>, EraseProgressError> {
         ledger
             .roots()
             .filter_map(|(root_id, root)| {
@@ -1407,7 +1407,7 @@ mod model {
         state: &ErasureState,
         ledger: &crate::State,
         edges: &dyn crate::Edges,
-    ) -> Result<BTreeSet<HistoryIncarnation>, EraseProgressError> {
+    ) -> Result<BTreeSet<HistoryDatabaseId>, EraseProgressError> {
         if state.identity != ledger.database() {
             return Err(EraseProgressError::InconsistentKeyScope);
         }
@@ -1419,7 +1419,7 @@ mod model {
                     closure.contains(key_name(ledger.database(), generation))
                 })
             })
-            .map(|(incarnation, _)| incarnation)
+            .map(|(database_id, _)| database_id)
             .chain([state.identity])
             .collect())
     }
@@ -1435,7 +1435,7 @@ mod model {
             forks
                 .iter()
                 .filter(|(_, closure)| closure.contains(&key))
-                .map(|(incarnation, _)| *incarnation)
+                .map(|(database_id, _)| *database_id)
                 .collect()
         }))
     }
@@ -1450,7 +1450,7 @@ mod model {
             && plan.retain.iter().all(|(generation, db_writers)| {
                 !db_writers.is_empty() && !plan.destroy.contains(generation)
             })
-            && receipt.incarnation == terminal.incarnation
+            && receipt.database_id == terminal.database_id
             && receipt.position == terminal.final_database_position
             && receipt.digest == terminal.last_record_digest)
             .then_some(receipt)
@@ -1463,7 +1463,7 @@ mod model {
         sample: ArmSample,
         policy: ArmPolicy,
     ) -> Result<Arm, ArmRefusal> {
-        if end.incarnation != state.identity {
+        if end.database_id != state.identity {
             return Err(ArmRefusal::AnotherErasure);
         }
         disposal_receipt(&receipt, end).ok_or(ArmRefusal::AnotherErasure)?;
@@ -1478,7 +1478,7 @@ mod model {
             return Ok(Arm::Acknowledged(due));
         }
         let identity = CommittedErase {
-            incarnation: end.incarnation,
+            database_id: end.database_id,
             position: end.final_database_position,
             digest: end.terminal_digest,
         };
@@ -1681,14 +1681,14 @@ mod model {
 
     #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
     pub struct CommittedErase {
-        pub incarnation: HistoryIncarnation,
+        pub database_id: HistoryDatabaseId,
         pub position: u64,
         pub digest: [u8; 32],
     }
 
     /// Call with the batch and stored digest from the same applied log record.
     pub fn committed_batch_erase<V>(
-        incarnation: HistoryIncarnation,
+        database_id: HistoryDatabaseId,
         position: Pos,
         stored_digest: crate::Digest,
         batch: &rtdb_types::kernel::Batch<V>,
@@ -1723,7 +1723,7 @@ mod model {
             bound: bound.0,
         };
         let readback = CommittedErase {
-            incarnation,
+            database_id,
             position: position.0,
             digest: stored_digest,
         };
@@ -1961,11 +1961,11 @@ mod model {
             .retain(|pending| !already_committed.contains(&pending.op.origin));
         for observed in observed {
             let origin = observed.op.origin;
-            if origin.incarnation == state.identity || observed.op.bound > origin.position {
+            if origin.database_id == state.identity || observed.op.bound > origin.position {
                 return Err(ChangedInheritedErase(origin));
             }
             let same_coordinate = |other: CommittedErase| {
-                other.incarnation == origin.incarnation && other.position == origin.position
+                other.database_id == origin.database_id && other.position == origin.position
             };
             if already_committed.contains(&origin) {
                 continue;
@@ -2001,11 +2001,11 @@ mod model {
         }
     }
 
-    pub fn fork_domain<Incarnation: Ord>(
-        source: Incarnation,
-        databases: impl IntoIterator<Item = Incarnation>,
-        reaches_scope: impl FnMut(&Incarnation) -> bool,
-    ) -> BTreeSet<Incarnation> {
+    pub fn fork_domain<DatabaseId: Ord>(
+        source: DatabaseId,
+        databases: impl IntoIterator<Item = DatabaseId>,
+        reaches_scope: impl FnMut(&DatabaseId) -> bool,
+    ) -> BTreeSet<DatabaseId> {
         databases
             .into_iter()
             .filter(reaches_scope)
@@ -2016,7 +2016,7 @@ mod model {
     #[derive(Clone, Debug, Eq, PartialEq)]
     pub struct CondemnedKey {
         grant: crate::Grant,
-        domain: crate::Incarnation,
+        domain: crate::DatabaseId,
         generation: u64,
     }
 
@@ -2041,7 +2041,7 @@ mod model {
         pub fn grant(&self) -> &crate::Grant {
             &self.grant
         }
-        pub fn domain(&self) -> crate::Incarnation {
+        pub fn domain(&self) -> crate::DatabaseId {
             self.domain
         }
         pub fn generation(&self) -> u64 {
@@ -2088,7 +2088,7 @@ mod model {
     pub fn arm_in_ledger(
         installed: crate::Installed<'_>,
         state: &ErasureState,
-        producer: crate::Incarnation,
+        producer: crate::DatabaseId,
         erase: Erase,
         readback: CommittedErase,
         sample: ArmSample,
@@ -2121,10 +2121,10 @@ mod model {
     mod tests {
         use super::*;
 
-        const IDENTITY: ErasureIdentity = HistoryIncarnation([1; 32]);
+        const IDENTITY: ErasureIdentity = HistoryDatabaseId([1; 32]);
 
         const ERASE: CommittedErase = CommittedErase {
-            incarnation: IDENTITY,
+            database_id: IDENTITY,
             position: 9,
             digest: [2; 32],
         };
@@ -2201,7 +2201,7 @@ mod model {
         #[test]
         fn erase_arm_reserves_the_next_key_in_the_same_ledger_proposal() {
             let domain = IDENTITY;
-            let producer = HistoryIncarnation([7; 32]);
+            let producer = HistoryDatabaseId([7; 32]);
             let mut ledger = crate::install(&crate::State::new(domain), 3).unwrap();
             let state = ErasureState::new(IDENTITY, 5, ErasureProfile::Qualified);
             let erase = Erase {
@@ -2229,7 +2229,7 @@ mod model {
             ledger.head = ERASE.position;
             let installed = ledger.require_installed(3).unwrap();
             let mut other_history = ERASE;
-            other_history.incarnation.0[31] ^= 1;
+            other_history.database_id.0[31] ^= 1;
             assert!(matches!(
                 arm_in_ledger(
                     installed,
@@ -2470,13 +2470,13 @@ mod model {
 
             let edges = Edgeless(BTreeMap::new());
             let database = IDENTITY;
-            let producer = HistoryIncarnation([27; 32]);
+            let producer = HistoryDatabaseId([27; 32]);
             let older = key_name(database, 3);
             let old = key_name(database, 5);
             let next_key = key_name(database, 6);
             let checkpoint_manifest = Edge {
                 name: Name::Obj(rtdb_types::kernel::ObjectName {
-                    incarnation: producer,
+                    database_id: producer,
                     seq: 1,
                 }),
                 digest: [9; 32],
@@ -2517,7 +2517,7 @@ mod model {
                 },
             )
             .unwrap();
-            let fork = Owner::Fork(HistoryIncarnation([83; 32]));
+            let fork = Owner::Fork(HistoryDatabaseId([83; 32]));
             ledger = retain(
                 ledger.require_installed(1).unwrap(),
                 &edges,
@@ -2557,7 +2557,7 @@ mod model {
                 panic!()
             };
             let armed = confirm_arm(&next, attempt, 1).unwrap();
-            let fork_history = HistoryIncarnation([83; 32]);
+            let fork_history = HistoryDatabaseId([83; 32]);
             assert_eq!(
                 fork_domain_in_ledger(&armed, &ledger, &edges),
                 Ok([IDENTITY, fork_history].into())
@@ -2574,7 +2574,7 @@ mod model {
             let manifest = BTreeMap::<Name, _>::new();
             let plan = plan_rotation(&armed, &BTreeMap::<Name, _>::new()).unwrap();
             let readback = RotationReadback {
-                incarnation: IDENTITY,
+                database_id: IDENTITY,
                 through: 12,
                 generation: 6,
                 manifest: checkpoint_manifest.name,
@@ -2760,7 +2760,7 @@ mod model {
 
         #[test]
         fn erase_disposal_arms_from_terminal_readback_and_preserves_fork_roots() {
-            let db_writer = HistoryIncarnation([7; 32]);
+            let db_writer = HistoryDatabaseId([7; 32]);
             let plan = disposal_inventory(10, [2, 3, 4], |key| {
                 (key == 2).then_some(db_writer).into_iter().collect()
             });
@@ -2774,7 +2774,7 @@ mod model {
             let receipt =
                 DisposalRecord::from_readback(plan, 11, [2; 32], &operation, |_| [8; 32]).unwrap();
             let end = TerminalReadback {
-                incarnation: IDENTITY,
+                database_id: IDENTITY,
                 final_database_position: 11,
                 last_record_digest: [2; 32],
                 terminal_digest: [3; 32],
@@ -2829,7 +2829,7 @@ mod model {
 
             use crate::{AllocationStatus, State, install};
 
-            let writer = HistoryIncarnation([31; 32]);
+            let writer = HistoryDatabaseId([31; 32]);
             let mut ledger = install(&State::new(IDENTITY), 1).unwrap();
             ledger.head = end.final_database_position;
             for generation in [2, 3, 4] {
@@ -3028,7 +3028,7 @@ mod model {
                 Err(AppendRefusal::UnexpectedInherited)
             );
             assert_eq!(
-                fork_domain(1, [1, 2, 3, 4], |inc| inc % 2 == 0),
+                fork_domain(1, [1, 2, 3, 4], |db_id| db_id % 2 == 0),
                 [1, 2, 4].into()
             );
         }
@@ -3042,7 +3042,7 @@ mod model {
             };
             let inherited = inherited_for(&erase, ERASE, 500, 7, |_, _| true).unwrap();
             let empty = BTreeSet::new();
-            let child = HistoryIncarnation([5; 32]);
+            let child = HistoryDatabaseId([5; 32]);
             let state = pull_inherited(
                 &ErasureState::new(child, 0, ErasureProfile::Qualified),
                 [inherited.clone()],
@@ -3182,12 +3182,12 @@ mod model {
                     plan: disposal_inventory(rotation, [0, 1], |k| {
                         (k == 0).then_some(IDENTITY).into_iter().collect()
                     }),
-                    incarnation: IDENTITY,
+                    database_id: IDENTITY,
                     position: rotation + 1,
                     digest: [17; 32],
                 };
                 let terminal = TerminalReadback {
-                    incarnation: ERASE.incarnation,
+                    database_id: ERASE.database_id,
                     final_database_position: final_position,
                     last_record_digest: [17; 32],
                     terminal_digest: [18; 32],

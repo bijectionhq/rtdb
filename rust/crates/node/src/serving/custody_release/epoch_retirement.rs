@@ -16,7 +16,7 @@ use retired_cut::{retired_cut_covers, retirement_presenter_cut_matches, successo
 
 pub(super) fn has_retirement_presenter(authority: CustodyCarrierAuthority, written: &[u8; Basis::WIDTH]) -> bool {
     Basis::from_bytes(written).is_ok_and(|basis| {
-        retirement_presenter_cut_matches(basis.incarnation() == authority.incarnation, basis.position())
+        retirement_presenter_cut_matches(basis.database_id() == authority.database_id, basis.position())
     })
 }
 
@@ -148,10 +148,10 @@ pub struct PredecessorEpochInventoryRequest {
 impl PredecessorEpochInventoryRequest {
     pub fn matches_presenter(&self, authority: CustodyCarrierAuthority) -> bool {
         let closing = match self.closing {
-            PredecessorClosingStore::Live => self.close.original == authority.incarnation,
-            PredecessorClosingStore::Retired { source } => source.describes(authority.incarnation, &self.close),
+            PredecessorClosingStore::Live => self.close.original == authority.database_id,
+            PredecessorClosingStore::Retired { source } => source.describes(authority.database_id, &self.close),
         };
-        self.authority == authority && closing && self.predecessor.original != authority.incarnation
+        self.authority == authority && closing && self.predecessor.original != authority.database_id
             && self.predecessor.describes_predecessor_of(self.close.original, &self.close)
             && has_retirement_presenter(authority, &self.presenter_written)
     }
@@ -533,14 +533,14 @@ mod tests {
             relation: [2; 16],
         };
         let authority = CustodyCarrierAuthority {
-            incarnation: [3; 16],
+            database_id: [3; 16],
             source_history: [4; 32],
             installation: [5; 16],
             registry: [6; 32],
             original_writer: [7; 32],
         };
         let close = EpochCloseRetirementRequest {
-            original: authority.incarnation,
+            original: authority.database_id,
             source: route,
             family_token: [8; 32],
             epoch: 0,
@@ -554,7 +554,7 @@ mod tests {
         RouteRetirement::start(
             EpochDerivativePageRequest {
                 authority,
-                presenter_written: Basis::new(authority.incarnation, 1).to_bytes(),
+                presenter_written: Basis::new(authority.database_id, 1).to_bytes(),
                 close,
                 policy_sha256: [9; 32],
                 routes_sha256: [10; 32],
@@ -716,7 +716,7 @@ mod tests {
         let authority = page.authority;
         let retired = RetiredEpochSource {
             original: [20; 16],
-            election: EpochSourceElection { capture: [21; 16], successor: authority.incarnation },
+            election: EpochSourceElection { capture: [21; 16], successor: authority.database_id },
             confirmed_version: 2,
             source: EpochSourceRetirement {
                 through: EpochSourceCut { offset: 1, ordered_at: 20_000 }, handoff: [22; 32],
@@ -724,20 +724,20 @@ mod tests {
         };
         let request = PredecessorEpochInventoryRequest {
             authority, predecessor: retired, closing: PredecessorClosingStore::Live,
-            presenter_written: Basis::new(authority.incarnation, 1).to_bytes(), close: page.close.clone(),
+            presenter_written: Basis::new(authority.database_id, 1).to_bytes(), close: page.close.clone(),
             policy_sha256: page.policy_sha256, closing_routes_sha256: page.routes_sha256,
         };
         assert!(request.matches_presenter(authority));
-        let current = CustodyCarrierAuthority { incarnation: [26; 16], ..authority };
+        let current = CustodyCarrierAuthority { database_id: [26; 16], ..authority };
         let closing = RetiredEpochSource {
-            original: authority.incarnation,
-            election: EpochSourceElection { capture: [27; 16], successor: current.incarnation },
+            original: authority.database_id,
+            election: EpochSourceElection { capture: [27; 16], successor: current.database_id },
             confirmed_version: request.close.at,
             ..retired
         };
         let restored = PredecessorEpochInventoryRequest {
             authority: current, closing: PredecessorClosingStore::Retired { source: closing },
-            presenter_written: Basis::new(current.incarnation, 1).to_bytes(), ..request.clone()
+            presenter_written: Basis::new(current.database_id, 1).to_bytes(), ..request.clone()
         };
         assert!(restored.matches_presenter(current));
         assert!(!PredecessorEpochInventoryRequest {
@@ -746,10 +746,10 @@ mod tests {
         assert!(!PredecessorEpochInventoryRequest {
             predecessor: closing, ..restored
         }.matches_presenter(current));
-        assert!(!retired.describes(authority.incarnation, &page.close));
-        assert!(!RetiredEpochSource { confirmed_version: 0, ..retired }.describes_predecessor_of(authority.incarnation, &page.close));
+        assert!(!retired.describes(authority.database_id, &page.close));
+        assert!(!RetiredEpochSource { confirmed_version: 0, ..retired }.describes_predecessor_of(authority.database_id, &page.close));
         let foreign = EpochCloseRetirementRequest { original: [23; 16], ..page.close.clone() };
-        assert!(!retired.describes_predecessor_of(authority.incarnation, &foreign));
+        assert!(!retired.describes_predecessor_of(authority.database_id, &foreign));
         assert!(!PredecessorEpochInventoryRequest {
             presenter_written: Basis::new(retired.original, 1).to_bytes(), ..request.clone()
         }.matches_presenter(authority));
@@ -764,7 +764,7 @@ mod tests {
         inventory.request.predecessor.confirmed_version += 1;
         assert_ne!(inventory.routes_commitment(), Some(exact));
         inventory.request.predecessor.confirmed_version -= 1;
-        inventory.request.presenter_written = Basis::new(authority.incarnation, 5).to_bytes();
+        inventory.request.presenter_written = Basis::new(authority.database_id, 5).to_bytes();
         assert_eq!(inventory.routes_commitment(), Some(exact));
         inventory.request.close.epoch += 1;
         assert_ne!(inventory.routes_commitment(), Some(exact));
@@ -780,7 +780,7 @@ mod tests {
         let authority = held.request.authority;
         assert!(held.request.matches_presenter(authority));
         let mut foreign = page(&held, &[1], vec![key(1)], true);
-        foreign.request.presenter_written = Basis::new(authority.incarnation, 2).to_bytes();
+        foreign.request.presenter_written = Basis::new(authority.database_id, 2).to_bytes();
         assert!(foreign.request.matches_presenter(authority));
         assert!(held.advance(&foreign).is_none());
 

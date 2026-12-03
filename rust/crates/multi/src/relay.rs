@@ -36,10 +36,10 @@ impl NodeHandler {
 impl Handler for NodeHandler {
     async fn handle(&self, peer: Certified, request: Request, mut stream: Box<dyn Transport>) {
         let answer = match request {
-            Request::Release { inc, to } => done(self.agent.release(inc, to).await),
+            Request::Release { db_id, to } => done(self.agent.release(db_id, to).await),
             // Only a node of this pool hands a database over; the activation itself re-reads the head.
-            Request::Takeover { inc } if self.pool_node(&peer).await => {
-                match self.agent.take_over(inc).await {
+            Request::Takeover { db_id } if self.pool_node(&peer).await => {
+                match self.agent.take_over(db_id).await {
                     Ok(verdict) => Answer::Verdict(verdict),
                     Err(error) => Answer::refused(&error),
                 }
@@ -48,9 +48,9 @@ impl Handler for NodeHandler {
                 AnomalyCategory::Forbidden, "rtdb.multi/takeover-pool", "Only a node of this pool hands a database over",
             )),
             // As a takeover: only a node of this pool claims a handoff here; the claim itself re-reads the head.
-            Request::ClaimHandoff { inc, handed, last_writer } if self.pool_node(&peer).await => {
+            Request::ClaimHandoff { db_id, handed, last_writer } if self.pool_node(&peer).await => {
                 let (handed, last_writer) = (rtdb_logkeeper::log::HeadVersion(handed), rtdb_logkeeper::log::WriterKey(last_writer));
-                match self.agent.claim_handoff(inc, handed, last_writer).await {
+                match self.agent.claim_handoff(db_id, handed, last_writer).await {
                     Ok(verdict) => Answer::Verdict(verdict),
                     Err(error) => Answer::refused(&error),
                 }

@@ -34,7 +34,7 @@ Families are addressed within the attached deployment.
 The vault record of client family `F` in deployment `D` is the first 16 bytes of `SHA-256("rtdb.owned/assertion-family/v1\0" ‖ D ‖ F)`.
 A client cannot name another deployment's family, and a dependent fork, which has a different deployment identity, cannot open or fence its parent's families.
 
-Every capability in a request must name the attached deployment and its current incarnation.
+Every capability in a request must name the attached deployment and its current database id.
 Any other capability is refused with `rtdb.owned/assertion-family-scope` before the vault is touched.
 The Root line is the first 16 bytes of `SHA-256("rtdb.owned/assertion-line/v1\0" ‖ deployment UUID ‖ directory log epoch (signed i32 big-endian))`.
 World positions identify the authoring world, including winners inherited by a child world.
@@ -55,7 +55,7 @@ Lengths are exact: trailing bytes are refused.
 | `uuid` | 16 | Raw UUID bytes; the nil UUID is refused wherever an identity is expected. |
 | `position` | 32 | `rtdb_types::Position::to_bytes`: line generation (16), publication (u64), ordinal (u64, nonzero). |
 | `assertion` | 32 | `rtdb_types::AssertionId::to_bytes`. |
-| `stage` | 40 | deployment `uuid`, incarnation (u64, nonzero), stage `uuid`. |
+| `stage` | 40 | deployment `uuid`, database id (u64, nonzero), stage `uuid`. |
 | `placement` | 241 | `rtdb_types::PlacementBinding::to_bytes`. |
 | `occurrence` | 104 | `position`, `assertion`, `stage`. |
 | `reservation` | 176 | source `position`, destination `assertion`, capability `stage`, link `stage`, review commitment (32, nonzero). |
@@ -71,7 +71,7 @@ A successful action that returns no data replies with the single byte `0x01`.
 
 Request: empty.
 
-Reply: deployment `uuid`, current incarnation (u64, nonzero), Root line (16).
+Reply: deployment `uuid`, current database id (u64, nonzero), Root line (16).
 
 ### `rtdb.owned.EnrollAssertionFamily.v1`
 
@@ -103,7 +103,7 @@ A fenced family refuses with `rtdb/erased-under-view`, and a position with a dur
 Request: family `uuid`, `reservation`.
 
 Enrolls the destination and link capabilities before either can seal.
-The source must be a member position (the original or an accepted landing), both capabilities must be distinct, unused anywhere in the family, and share one deployment and incarnation.
+The source must be a member position (the original or an accepted landing), both capabilities must be distinct, unused anywhere in the family, and share one deployment and database id.
 The destination assertion must differ from the original's.
 An exact retry succeeds; a different reservation for the same destination is refused.
 
@@ -180,7 +180,7 @@ For an exact frozen overlay winner on the live installed writer, `rtdb.owned.fro
 RTDB verifies the original event transaction against the authoring world's accepted publication. The application checks that the carrier and its protected log have distinct events from the same writer and transaction, with the same accepted reading.
 A positive carrier still requires its family assertion ordinal and the original family and response admission. The protected log uses its retained event position.
 An explicit overlay tombstone returns zero rows and no positive point revision. The application admits a frozen negative only when both the carrier and log have matching, explicit tombstone evidence. It refuses missing or mismatched evidence.
-A successor archive copy needs a durable route authenticated to the Original deployment, incarnation, ordered log position and current family authority.
+A successor archive copy needs a durable route authenticated to the Original deployment, database id, ordered log position and current family authority.
 A frozen capture proves the historical assertion and bytes. Recall through a new deployment also needs access to the Original ordered marker and release owner through any source retirement.
 Successor replay of a family carrier refuses until that route is available.
 An exact retry succeeds and conflicting reuse of a stage or slot is refused.
@@ -261,7 +261,7 @@ The original vault retains a terminal record before acknowledging disposal or re
 A deadline refuses further release but supplies no disposal evidence.
 A drain checks the current original marker and the exact inventory before declaring all family holds terminal.
 Hosted protocol 221 advertises `rtdb.owned.FamilyResponseRelease.v1` to the installed writer.
-It reuses the current original placement, hosted `bj_installation` incarnation and writer, and the canonical `bj_external_key_recovery` table.
+It reuses the current original placement, hosted `bj_installation` database id and writer, and the canonical `bj_external_key_recovery` table.
 Recovery requires the same linked original writer and leaves the registry row in place until the vault acknowledges terminal custody.
 The action refuses mounted, restored or cross-source placements.
 
@@ -277,7 +277,7 @@ Kind 4 carries the 104-byte `occurrence` followed by the 248-byte `root-binding`
 The occurrence names the original Root line and agrees with the binding's position, assertion and stage.
 Prepare and Stage require the exact activation, and the registration commits to the full binding.
 Promote, Check, Cancel and Dispose keep the same registration encoding and cutoff.
-The RTDB adapter derives the registry commitment from the original placed history, the installed incarnation, and the registry table name.
+The RTDB adapter derives the registry commitment from the original placed history, the installed database id, and the registry table name.
 It authenticates the exact row creator against the current original `bj_installation` writer and checks the original registry address at the same barrier.
 Registration observation also requires the current Original control view to cover the exact transaction sampled when it opened the carrier log authority.
 Flight and archive rank outputs also carry a bounded current marker check through the plaintext handoff.
@@ -301,9 +301,9 @@ An authenticated read session can discover the retired-family feature in `rtdb.v
 An approval worker authenticates the assigned target replay receipt and uses the existing Original recovery TLS client binding to request the endorsement.
 The `protected_root_custody_identity` recovery action returns the Original placed history and logical family custody for the selected capture and manifest.
 The `endorse_protected_root_custody` recovery action takes the exact lowercase-hex `RFC1` body and the same manifest, then returns its SHA-256 and the endorsement.
-The reaper checks the recovery credential, organization, Original installation, accepted capture, incarnation, capture time and key namespace.
+The reaper checks the recovery credential, organization, Original installation, accepted capture, database id, capture time and key namespace.
 Original custody orders the grant and its replay authorization together under `fenced-family-custody/<grant SHA-256>` and `fenced-family-replay/<replay binding SHA-256>` in the Original restore control table.
-The grant binds the deployment incarnation, placed history, family vault, Original and target installations, archive fence and frontier, exact target replay receipt and Root activation.
+The grant binds the deployment id, placed history, family vault, Original and target installations, archive fence and frontier, exact target replay receipt and Root activation.
 The writer checks both exact signed rows at a fresh Original barrier after the retired frontier.
 The reader and Original controller have distinct Ed25519 keys.
 The successor uses an authenticated Flight session with read access to the current Original attachment and signs its request with the enrolled reader key.
@@ -409,11 +409,11 @@ This comparison includes the effective world payload-read gate at the reviewed s
 Matching label strings alone does not establish equality.
 Proposal authoring, review and approval grants give no payload-read standing.
 Bijection's direct app landing resolves the approved branch at its original audience.
-The Proposal owner and Root hold bind the deployment, serving incarnation, concrete label registration, installed grant catalog and exact table declaration.
+The Proposal owner and Root hold bind the deployment, serving database id, concrete label registration, installed grant catalog and exact table declaration.
 The current caller's Clear grant and the original approval invitation are checked independently.
 The private acceptance names that audience commitment and orders its current authority checks together with the selected world point and Root predecessor.
 The admitted direct app cases are an acceptance-valid keyed creation and that creation followed by one registered rewrite of its original copy in the same Proposal.
-Both require an unchanged Root publication, the same complete key and protected incarnation, and no Root winner.
+Both require an unchanged Root publication, the same complete key and protected database id, and no Root winner.
 For a pair, the reviewer authenticates both original receipt pairs and both exact ordered source cuts, including the retained creation and the winning rewrite.
 Each registered execution receipt authenticates its sealed review commitment and its guest rerun command, which is sealed under the same source family.
 Each receipt and observation consumes its place in the Proposal's original exact review budget.
@@ -469,7 +469,7 @@ Its authoring scope binds the private family identity and the Root target.
 ## World search
 
 A derived overlay row stores its projection in the declared opaque binary field `sealed_world_projection`.
-The carrier is ASCII `BJWP1`, family UUID, deployment UUID, incarnation, stage UUID, assertion ID, member assertion ID, disclosure scope (32), and the `RTAS` envelope.
+The carrier is ASCII `BJWP1`, family UUID, deployment UUID, database id, stage UUID, assertion ID, member assertion ID, disclosure scope (32), and the `RTAS` envelope.
 The codec is the u32 representation of ASCII `BJWR`.
 Ranking takes the authoring world, relation and row key from the winning overlay layer and checks the current family and derived stage before and after opening the envelope.
 The opened body is transient ranking input.
@@ -532,7 +532,7 @@ Ciphertext then ages out with its world or archive.
 
 ### Destination-bound checkpoint custody
 
-The private vault can retain a `FamilyTransfer` for the original source history, its exact pinned checkpoint and one prepared destination incarnation.
+The private vault can retain a `FamilyTransfer` for the original source history, its exact pinned checkpoint and one prepared destination database id.
 The agreement preserves every admitted original occurrence and selected derived artifact with its original capability and exact envelope commitment.
 A source observation authenticates the pinned manifest, complete inventory and chosen destination at the original boundary.
 A destination observation authenticates the reciprocal agreement, the prepared destination identity and, once installed, its durable backing and drained copy workers.
@@ -551,14 +551,14 @@ The custody handoff describes the installed scope and the outstanding generic pl
 | `rtdb.multi/assertion-family-mismatch` | Conflict | The request does not match the recorded family. |
 | `rtdb.multi/assertion-family-contention` | Conflict | The record changed concurrently through every retry; the client retries. |
 | `rtdb.multi/assertion-family-size` | Incorrect | The family record or its derived inventory exceeds its limit. |
-| `rtdb.owned/assertion-family-scope` | Forbidden | A capability names another deployment or incarnation, or a position names a foreign line. |
+| `rtdb.owned/assertion-family-scope` | Forbidden | A capability names another deployment or database id, or a position names a foreign line. |
 | `rtdb.owned/assertion-profile-uninstalled` | Unsupported | Settlement requires the fixed assertion profile. |
 | `rtdb.world/unavailable` | Incorrect | The session is not the placed writer or the host has no family vault. |
 
 ## Founding World rank transfer authority
 
 The host-only [World rank transfer authority](../../rust/crates/multi/src/keys/assertion/family/world_rank_transfer.rs) adapts the Original vault agreement, reciprocal observation and read checks from the managed checkpoint transfer.
-The agreement uses the current [retired Original handoff](../../rust/crates/node/src/node/hosted_control/retired_original.rs), the frozen archive digest, the exact destination installation, incarnation and hold, and one co-ordered Binary rank derivative per founding member.
+The agreement uses the current [retired Original handoff](../../rust/crates/node/src/node/hosted_control/retired_original.rs), the frozen archive digest, the exact destination installation, database id and hold, and one co-ordered Binary rank derivative per founding member.
 The Original validates the live member, both stages, the bound World and complete slot, and the registered derivative inventory.
 The host authenticates both envelopes without opening the payloads and supplies the full frozen contributor census, including retained and shadowed images.
 The Original enrolls one agreement in every contributing family before acknowledging the bound transfer.
@@ -576,7 +576,7 @@ Its hex-encoded 228-byte `WRC1` grant carries the capture UUID, decoded manifest
 SHA-256, exact captured transaction, transfer address, agreement and inventory
 digests, and distinct reader and controller public keys. It returns the grant
 SHA-256 and a 32-byte endorsement. The cell endorsement binds the Original
-deployment, history, key namespace and incarnation. The controller orders the
+deployment, history, key namespace and database id. The controller orders the
 grant and endorsement as the Binary `binding` of
 `bj_rtdb_restore_hold/fenced-world-rank-custody/<hex address>` after the capture.
 
@@ -604,7 +604,7 @@ carries the complete census in one bounded Flight frame. An oversized or
 incomplete census refuses preparation before transfer enrollment.
 
 The controller may attest preparation only after reading the reciprocal hold
-ordered on the exact destination deployment and incarnation. It orders the
+ordered on the exact destination deployment and database id. It orders the
 signed observation as the Binary `binding` of
 `bj_rtdb_restore_hold/fenced-world-rank-state/<hex address>` after enrollment.
 The frame is the 64-byte controller signature followed by phase and a 32-byte
@@ -614,7 +614,7 @@ and Original copy drain digests. Phase 2 carries only both positive discard
 drains, in the same order. The signature covers
 `SHA256("rtdb.owned/retired-world-rank-state/v1\0" || grant_sha256 || phase_and_fields)`.
 It attests the destination ledger and the copy owners' observations. The
-ordered Original log and live destination incarnation must still agree
+ordered Original log and live destination database id must still agree
 on delivery. The controller acknowledges operation 4 before it withdraws
 installed destination custody. The vault records revocation irreversibly
 and retains positive drains for Original family settlement.
@@ -628,7 +628,7 @@ The separate `WRT2` agreement admits one non-expiring accepted Proposal landing 
 ## Inherited Held Root rank
 
 A retained child of a Held Root publication can rank a co-ordered `BJFR2` derivative with non-expiring membership while it shares the Original installation.
-The installed Held search and nearest paths carry the retained world and pin, exact registration occurrence, parent transaction receipt, writer epoch, incarnation and storage generation into Root rank admission.
+The installed Held search and nearest paths carry the retained world and pin, exact registration occurrence, parent transaction receipt, writer epoch, database id and storage generation into Root rank admission.
 The rank projection also supplies the original event positions of the carrier, assertion log and derivative.
 The serving owner checks those positions against the current winners at the requested valid instant and checks the same active landing in the Original family vault.
 It checks the original applied transactions, exact current world registration, complete Binary-key purge floors and the ordered erasure marker for the rank relation.

@@ -93,7 +93,7 @@ impl Database {
         AttachedCustodyCarrierLog::new(driver, authority, writer, original)
     }
 
-    pub async fn wire_incarnation(&self) -> Result<uuid::Uuid> { self.tokens.incarnation().await }
+    pub async fn wire_database_id(&self) -> Result<uuid::Uuid> { self.tokens.database_id().await }
 
     pub async fn token_authority(&self) -> Result<rtdb_crypt::tokens::TokenAuthority> {
         if let Some(driver) = self.serving_driver().filter(|driver| !driver.uses_database_tokens()) {
@@ -125,7 +125,7 @@ impl Database {
     pub fn name(&self) -> &str { &self.name }
 
     /// The 16-byte id of the database this attachment serves, when a serving driver owns it.
-    pub fn database_id(&self) -> Option<[u8; 16]> { self.serving_driver().map(|driver| driver.incarnation()) }
+    pub fn database_id(&self) -> Option<[u8; 16]> { self.serving_driver().map(|driver| driver.database_id()) }
 
     /// The adapter's feed hold on this attachment's database.
     #[cfg(feature = "multi")]
@@ -569,35 +569,35 @@ impl DatabaseFactory {
                 None
             };
             if sealed_local_erasure && native_authority.is_some() { return Err(local_erasure_unavailable()); }
-            let incarnation = serving.as_ref().map(|driver| driver.incarnation())
-                .or_else(|| native_authority.as_ref().map(|authority| authority.incarnation))
+            let database_id = serving.as_ref().map(|driver| driver.database_id())
+                .or_else(|| native_authority.as_ref().map(|authority| authority.database_id))
                 .map(uuid::Uuid::from_bytes);
             let tokens = Arc::new(tokens::DatabaseTokens::new(&name, &configuration, read_only, Arc::clone(storage.object_store()),
-                self.resources.key_service(), incarnation));
+                self.resources.key_service(), database_id));
             let native_authority = match native_authority {
                 None if can_attach_native && self.options.default_v1_serving && name == "xtdb" => {
-                    let database = tokens.incarnation().await?;
-                    let incarnation = *database.as_bytes();
+                    let database = tokens.database_id().await?;
+                    let database_id = *database.as_bytes();
                     let checkpoints = self.resources.native_checkpoint_keys().map(|keys|
                         crate::serving::NativeCheckpointAuthority { keys, generation: rtdb_crypt::ServiceGeneration {
-                            domain: rtdb_storage::reclaim::names::legacy_incarnation(database),
+                            domain: rtdb_storage::reclaim::names::legacy_database_id(database),
                             generation: tokens::DATA_GENERATION,
                         } });
                     Some(crate::serving::NativeServingAuthority {
-                        incarnation, checkpoints,
+                        database_id, checkpoints,
                     })
                 }
                 authority => authority,
             };
-            let incarnation = match (&native_authority, &serving) {
-                (Some(authority), _) => authority.incarnation,
-                (None, Some(driver)) => driver.incarnation(),
-                (None, None) => *tokens.incarnation().await?.as_bytes(),
+            let database_id = match (&native_authority, &serving) {
+                (Some(authority), _) => authority.database_id,
+                (None, Some(driver)) => driver.database_id(),
+                (None, None) => *tokens.database_id().await?.as_bytes(),
             };
             // Open reads the newest RootPublish at or below the replica head, installs its catalog root and
             // replays at most `U` bytes of log above it, whatever the size of the database.
-            let lineage_keys = rtdb_types::LineageKeys::of(&*self.resources.lineage_secrets()?.of(incarnation)).await?;
-            let recovered = rtdb_replication::open_from_root(&logs, incarnation, PageCache::new(memory.scope_with_limit(CATALOG_PAGE_BYTES)), self.options.trie, FoldMetaLimits::default(), lineage_keys, replay, &cancellation).await?;
+            let lineage_keys = rtdb_types::LineageKeys::of(&*self.resources.lineage_secrets()?.of(database_id)).await?;
+            let recovered = rtdb_replication::open_from_root(&logs, database_id, PageCache::new(memory.scope_with_limit(CATALOG_PAGE_BYTES)), self.options.trie, FoldMetaLimits::default(), lineage_keys, replay, &cancellation).await?;
             #[cfg(feature = "checkpoint-bench")]
             eprintln!("RTDB_CHECKPOINT_RECOVERY_MEMORY {}", serde_json::json!({
                 "database": &name,

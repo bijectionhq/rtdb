@@ -838,7 +838,7 @@ impl Service {
             .open_change_page(&call, database, request, shared_images)
             .await
             .map_err(|status| call.error(status))?;
-        let scope = database.wire_incarnation().await.map_err(error::anomaly)?;
+        let scope = database.wire_database_id().await.map_err(error::anomaly)?;
         let through = tokens::basis(scope, page.through).into();
         let service = self.clone();
         let schema = schema();
@@ -881,7 +881,7 @@ impl Service {
         request: proto::ChangesRequest,
         shared_images: bool,
     ) -> Result<(Arc<Database>, Page), Status> {
-        let scope = database.wire_incarnation().await.map_err(error::anomaly)?;
+        let scope = database.wire_database_id().await.map_err(error::anomaly)?;
         let tables = tables(&request.tables)?;
         let read_basis = |basis| tokens::read_basis(scope, basis).map_err(|_| cursor_expired());
         let after = request
@@ -986,14 +986,14 @@ impl Service {
             ) {
                 return Err(error::unsupported(APPLIED_POSITIONS));
             }
-            let incarnation = visibility.as_ref().map_or_else(|| driver.incarnation(), |scope| {
-                scope.labels.main_read_incarnation(driver.incarnation())
+            let database_id = visibility.as_ref().map_or_else(|| driver.database_id(), |scope| {
+                scope.labels.main_read_database_id(driver.database_id())
             });
             let tables = tables(&request.tables)?;
             let read_basis = |basis: proto::Basis| {
                 Basis::from_bytes(&basis.value)
                     .ok()
-                    .filter(|basis| basis.incarnation() == incarnation)
+                    .filter(|basis| basis.database_id() == database_id)
                     .ok_or_else(cursor_expired)
             };
             let after = request.after.map(read_basis).transpose()?;
@@ -1103,10 +1103,10 @@ impl Service {
             service.check_attachment(&call, &database)?;
             call.handoff(initial, cutoff).map_err(error::map_status)?;
             yield schema_frame;
-            let incarnation = page.through.incarnation();
+            let database_id = page.through.database_id();
             if let Some(mark) = page.restored {
                 service.check_attachment(&call, &database)?;
-                yield restored_frame(incarnation, mark);
+                yield restored_frame(database_id, mark);
             }
             for group in page.groups {
                 for row in group.rows.into_iter().filter(|_| !progress_only) {
@@ -1166,12 +1166,12 @@ impl Service {
 }
 
 /// The metadata-only frame a change stream yields ahead of every group of a page whose cursor crosses a restore.
-fn restored_frame(incarnation: [u8; 16], mark: RestoreMark) -> FlightData {
+fn restored_frame(database_id: [u8; 16], mark: RestoreMark) -> FlightData {
     trailer(proto::ChangesFrame {
         frame: Some(proto::changes_frame::Frame::Restored(proto::ChangesRestored {
-            position: Some(Basis::new(incarnation, mark.position).into()),
+            position: Some(Basis::new(database_id, mark.position).into()),
             cap_micros: mark.cap.0,
-            at: Some(Basis::new(incarnation, mark.at).into()),
+            at: Some(Basis::new(database_id, mark.at).into()),
         })),
     })
 }

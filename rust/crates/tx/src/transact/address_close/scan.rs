@@ -166,8 +166,8 @@ pub(in crate::transact) fn next_route(index: &View<'_>, after: Option<ClosureRou
         world: world.try_into().map_err(|_| invalid())?,
         relation: relation.try_into().map_err(|_| invalid())?,
     };
-    if entry.value.as_deref() != Some(head.basis.incarnation().as_slice())
-        || entry.written.incarnation() != head.basis.incarnation()
+    if entry.value.as_deref() != Some(head.basis.database_id().as_slice())
+        || entry.written.database_id() != head.basis.database_id()
         || entry.written.position() == 0 || entry.written > head.basis
     {
         return Err(invalid());
@@ -240,7 +240,7 @@ pub(in crate::transact) fn check_custody_observation(
     let range = point(&write.key);
     if version == 0 || ordinal < ADDRESS_CLOSE_ORDINAL_BASE
         || !guards.iter().any(|guard| matches!(guard, Guard::Unwritten { range: watched, since }
-            if watched == &range && since.incarnation() == original && since.position() >= version))
+            if watched == &range && since.database_id() == original && since.position() >= version))
     {
         return Err(invalid_observation());
     }
@@ -271,7 +271,7 @@ pub(super) fn authenticate_native_coverage(
 ) -> Result<Option<NativeClosureCoverage>> {
     let head = index.cut;
     let routes_in_scope = partition.is_none_or(|part| close.routes.iter().all(|route| route.partition == part));
-    if original != head.basis.incarnation() || !admits_partition_native_census(!close.routes.is_empty(), routes_in_scope)
+    if original != head.basis.database_id() || !admits_partition_native_census(!close.routes.is_empty(), routes_in_scope)
         || close.stamp.version >= observed_at || observed_at > head.basis.position()
     {
         return Ok(None);
@@ -296,7 +296,7 @@ pub(super) fn authenticate_native_coverage(
     let written = fence.written.position();
     let writer_at_fence = index.meta().store_writer_claim_at(written).is_some_and(|writer| writer.generation < written);
     if !admits_native_completion_observation(
-        fence.key == fence_key, fence.written.incarnation() == original && writer_at_fence,
+        fence.key == fence_key, fence.written.database_id() == original && writer_at_fence,
         custody.stamp.version, written, observed_at, fence.value.as_deref() == Some(expected_fence.as_slice()),
     ) { return Ok(None); }
     let input_sha256: [u8; 32] = Sha256::digest(close.input).into();
@@ -320,7 +320,7 @@ pub(super) fn authenticate_native_coverage(
         let raw = entry.value.as_deref().ok_or_else(invalid)?;
         let receipt = encoding::decode::<NativeCompletion>(raw).map_err(|_| invalid())?;
         if !admits_native_completion_observation(
-            entry.key == key, entry.written == receipt.published && receipt.published.incarnation() == original,
+            entry.key == key, entry.written == receipt.published && receipt.published.database_id() == original,
             close.stamp.version, receipt.published.position(), observed_at,
             receipt.input_sha256 == input_sha256 && receipt.coverage.transcript_sha256 != [0; 32],
         ) { return Err(invalid()); }
@@ -350,7 +350,7 @@ fn ordinal(position: OrderedPosition) -> u64 {
 
 fn original_entry(entry: &StoreEntry, position: OrderedPosition, cut: Basis) -> Result<()> {
     let version = version(position);
-    if version == 0 || version > cut.position() || entry.written != Basis::new(cut.incarnation(), version) {
+    if version == 0 || version > cut.position() || entry.written != Basis::new(cut.database_id(), version) {
         return Err(invalid());
     }
     Ok(())
@@ -366,8 +366,8 @@ impl PreparedScan {
         let cursor = progress.map(|entry| {
             let raw = entry.value.as_deref().ok_or_else(invalid)?;
             let saved: Cursor = encoding::decode(raw).map_err(|_| invalid())?;
-            if entry.key != progress_key || saved.original != predecessor.basis.incarnation()
-                || entry.written.incarnation() != saved.original || entry.written.position() > predecessor.basis.position()
+            if entry.key != progress_key || saved.original != predecessor.basis.database_id()
+                || entry.written.database_id() != saved.original || entry.written.position() > predecessor.basis.position()
                 || version(saved.closure) == 0 || version(saved.closure) >= entry.written.position()
                 || saved.after.is_some_and(|after| after >= saved.closure) || (!saved.exhausted && saved.after.is_none())
             {
@@ -421,7 +421,7 @@ impl PreparedScan {
         let prior = previous.and_then(|saved| saved.after);
         // Cursor and tombstone validation use the acknowledged predecessor.
         // The inventory itself remains fixed at the Original close.
-        let close_cut = Basis::new(predecessor.basis.incarnation(), version(closure));
+        let close_cut = Basis::new(predecessor.basis.database_id(), version(closure));
         let inventory_view = index.store_at(close_cut)?;
         let inventory = page(&inventory_view, range, prior.map(on_inventory), SCAN_PAGE_ENTRIES)?;
         let mut after = prior;
@@ -475,7 +475,7 @@ impl PreparedScan {
         }.map_err(|_| invalid())?;
         let digest = Sha256::digest(&frozen).into();
         let retired = Sha256::digest(&retired).into();
-        let original = predecessor.basis.incarnation();
+        let original = predecessor.basis.database_id();
         let prior_native = previous.and_then(|saved| saved.native);
         let native = if preserves_native_coverage(previous.is_some(), prior_native.is_some(), observed_complete) {
             let prefix = prior_native.unwrap_or_else(|| NativeCoverage::start(original, route, closure, input_sha256));
@@ -504,7 +504,7 @@ impl PreparedScan {
         let request = CanonicalRequest([format, &payload].concat());
         let fingerprint: [u8; 32] = Sha256::digest(request.as_bytes()).into();
         let key = fingerprint.to_vec();
-        let cut = Cut { basis: Basis::new(predecessor.basis.incarnation(), position), system_time: now.max(predecessor.system_time.next()?) };
+        let cut = Cut { basis: Basis::new(predecessor.basis.database_id(), position), system_time: now.max(predecessor.system_time.next()?) };
         let progress = encoding::encode(&self.page.through).map_err(|_| invalid())?;
         let scanned = self.route.scan_key(SCANNED);
         let scanned_key = [scanned.as_slice(), &self.page.through.closure, &position.to_be_bytes()].concat();
@@ -559,7 +559,7 @@ impl PreparedScan {
 
 pub(in crate::transact) fn require_writer(index: &View<'_>, writer: StoreWriterClaim) -> Result<()> {
     if writer.generation == 0 { return Err(invalid()); }
-    index.meta().require_store_writer(Some((index.cut.basis.incarnation(), writer.fence, writer.generation, writer.claim)))
+    index.meta().require_store_writer(Some((index.cut.basis.database_id(), writer.fence, writer.generation, writer.claim)))
 }
 
 pub(in crate::transact) fn validate_log_admission(tx: &ResolvedTransact) -> Result<()> {

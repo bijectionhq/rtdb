@@ -73,7 +73,7 @@ impl DefaultServing {
 
 #[async_trait]
 impl ServingDriver for DefaultServing {
-    fn incarnation(&self) -> [u8; 16] { self.handle.authority().incarnation }
+    fn database_id(&self) -> [u8; 16] { self.handle.authority().database_id }
     fn uses_database_tokens(&self) -> bool { true }
     fn supports_query_tokens(&self) -> bool { true }
     fn supports_row_visibility(&self) -> bool { self.tokens.supported() }
@@ -300,7 +300,7 @@ impl ServingDriver for DefaultServing {
         loop {
             let view = self.store_snapshot(At::Latest, cancellation).await?;
             let head = view.head.cut().basis;
-            let floor = Basis::new(view.floor.incarnation(), super::store_watch_window::retained_floor(
+            let floor = Basis::new(view.floor.database_id(), super::store_watch_window::retained_floor(
                 view.floor.position(), view.head.meta.store_history_floor(),
             ));
             super::require_store_closure_ready(&view.head, &self.storage, &watch.ranges, watch.after).await?;
@@ -320,7 +320,7 @@ impl ServingDriver for DefaultServing {
     async fn changed_store_keys(&self, changes: &StoreChanges, cancellation: &CancellationToken) -> Result<StoreChangedKeys> {
         let view = self.store_snapshot(At::Latest, cancellation).await?;
         let head = view.head.cut().basis;
-        let floor = view.floor.max(Basis::new(head.incarnation(), view.head.meta.store_history_floor()));
+        let floor = view.floor.max(Basis::new(head.database_id(), view.head.meta.store_history_floor()));
         super::changed_store_keys(&view.head, &self.storage, &self.memory, super::batches::Recent(&view.batches), changes, floor).await
     }
 

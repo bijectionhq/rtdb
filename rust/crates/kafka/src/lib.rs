@@ -777,7 +777,7 @@ mod producer_rights_tests {
         options.request_timeout = std::time::Duration::from_millis(10);
         let authority = || KafkaGenerationAuthority {
             keys: Arc::new(rtdb_crypt::LocalKeyService::default()),
-            generation: rtdb_crypt::ServiceGeneration { domain: rtdb_types::kernel::Incarnation([1; 32]), generation: 0 },
+            generation: rtdb_crypt::ServiceGeneration { domain: rtdb_types::kernel::DatabaseId([1; 32]), generation: 0 },
             original_topic: [2; 16],
         };
         let observer: Arc<dyn KafkaObserver> = Arc::new(Observer);

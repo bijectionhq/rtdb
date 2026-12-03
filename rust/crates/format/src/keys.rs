@@ -1,7 +1,7 @@
 use std::fmt;
 use std::str::FromStr;
 
-use rtdb_types::kernel::{Incarnation, ObjectName};
+use rtdb_types::kernel::{DatabaseId, ObjectName};
 use rtdb_types::{Anomaly, CivilDate, Result, StorageEpoch, StorageVersion, kernel::Pos};
 use serde::Serialize;
 use uuid::{Uuid, Variant};
@@ -61,7 +61,7 @@ fn invalid_key(value: &str) -> Anomaly {
 /// The immutable address of an allocation within one storage root.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct PhysicalObjectName {
-    pub incarnation: Uuid,
+    pub database_id: Uuid,
     pub sequence: u64,
 }
 
@@ -69,22 +69,22 @@ impl PhysicalObjectName {
     /// Maps the allocation to its identity in the shared history.
     pub fn history_name(self) -> ObjectName {
         let mut bytes = [0; 32];
-        bytes[16..].copy_from_slice(self.incarnation.as_bytes());
+        bytes[16..].copy_from_slice(self.database_id.as_bytes());
         ObjectName {
-            incarnation: Incarnation(bytes),
+            database_id: DatabaseId(bytes),
             seq: self.sequence,
         }
     }
 
     /// Resolves an allocation made by a UUID v4 producer in the default storage namespace.
     pub fn from_history_name(name: ObjectName) -> Option<Self> {
-        let (prefix, uuid) = name.incarnation.0.split_at(16);
-        let incarnation = Uuid::from_bytes(uuid.try_into().expect("allocation UUID width"));
+        let (prefix, uuid) = name.database_id.0.split_at(16);
+        let database_id = Uuid::from_bytes(uuid.try_into().expect("allocation UUID width"));
         (prefix == [0; 16]
-            && incarnation.get_variant() == Variant::RFC4122
-            && incarnation.get_version_num() == 4)
+            && database_id.get_variant() == Variant::RFC4122
+            && database_id.get_version_num() == 4)
             .then_some(Self {
-                incarnation,
+                database_id,
                 sequence: name.seq,
             })
     }
@@ -102,7 +102,7 @@ impl fmt::Display for PhysicalObjectName {
         write!(
             formatter,
             "~objects/{}/{}",
-            self.incarnation.simple(),
+            self.database_id.simple(),
             lex_hex(self.sequence),
         )
     }
@@ -112,12 +112,12 @@ impl FromStr for PhysicalObjectName {
     type Err = Anomaly;
 
     fn from_str(key: &str) -> Result<Self> {
-        let (incarnation, sequence) = key
+        let (database_id, sequence) = key
             .strip_prefix("~objects/")
             .and_then(|tail| tail.split_once('/'))
             .ok_or_else(|| invalid_key(key))?;
         let name = Self {
-            incarnation: Uuid::parse_str(incarnation).map_err(|_| invalid_key(key))?,
+            database_id: Uuid::parse_str(database_id).map_err(|_| invalid_key(key))?,
             sequence: parse_lex_hex(sequence).map_err(|_| invalid_key(key))?,
         };
         if name.to_string() != key {
@@ -588,10 +588,10 @@ mod catalog_retirement_tests {
 
     #[test]
     fn physical_keys_have_one_encoding_per_allocation() {
-        let incarnation = Uuid::from_u128(0xa);
+        let database_id = Uuid::from_u128(0xa);
         for sequence in [0, 15, 16, u64::MAX] {
             let name = PhysicalObjectName {
-                incarnation,
+                database_id,
                 sequence,
             };
             assert_eq!(
@@ -615,13 +615,13 @@ mod catalog_retirement_tests {
         let key = "~objects/00000000000040008000000000000001/110";
         let name = key.parse::<PhysicalObjectName>().unwrap();
         let history = name.history_name();
-        assert_eq!(&history.incarnation.0[..16], &[0; 16]);
+        assert_eq!(&history.database_id.0[..16], &[0; 16]);
         assert_eq!(PhysicalObjectName::from_history_name(history), Some(name));
         let mut nonlocal = history;
-        nonlocal.incarnation.0[0] = 1;
+        nonlocal.database_id.0[0] = 1;
         assert_eq!(PhysicalObjectName::from_history_name(nonlocal), None);
         let reserved = ObjectName {
-            incarnation: Incarnation([0; 32]),
+            database_id: DatabaseId([0; 32]),
             ..history
         };
         assert_eq!(PhysicalObjectName::from_history_name(reserved), None);

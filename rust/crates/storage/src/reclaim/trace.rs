@@ -1,5 +1,5 @@
 use rtdb_reclaim::{
-    Cuts, DisposalImage, Epoch, Grant, Incarnation, LocalId, Name, Position, Settled,
+    Cuts, DisposalImage, Epoch, Grant, DatabaseId, LocalId, Name, Position, Settled,
     SourcePosition, Src, erase::TerminalReadback,
 };
 use rtdb_types::{
@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 pub(super) enum CasChange {
     Other(&'static str),
     Session {
-        session: Incarnation,
+        session: DatabaseId,
         transition: SessionTransition,
     },
     TerminalArm {
@@ -134,7 +134,7 @@ impl CasChange {
 }
 
 pub(super) struct CasObservation {
-    pub database: Incarnation,
+    pub database: DatabaseId,
     pub epoch: Option<Epoch>,
     pub head: Position,
     pub change: CasChange,
@@ -155,7 +155,7 @@ pub(super) fn observe_cas(
 
 fn terminal_identity(terminal: &TerminalReadback) -> Value {
     json!({
-        "incarnation": incarnation(terminal.incarnation),
+        "database_id": database_id(terminal.database_id),
         "final_position": terminal.final_database_position,
         "last_record_digest": dst_trace::hex(&terminal.last_record_digest),
         "terminal_digest": dst_trace::hex(&terminal.terminal_digest),
@@ -178,7 +178,7 @@ fn cas_fields(
         },
     });
     if let Some(context) = context {
-        event["database"] = json!(incarnation(context.database));
+        event["database"] = json!(database_id(context.database));
         event["epoch"] = json!(context.epoch);
         event["head"] = json!(context.head);
         event["change"] = json!(context.change.label());
@@ -194,7 +194,7 @@ fn cas_fields(
         ) = (&context.change, &context.session)
         {
             event["session"] = json!({
-                "identity": incarnation(*session),
+                "identity": database_id(*session),
                 "renewal_revision": coverage.renewal_revision,
                 "observed_renewal_revision": transition.observed_renewal_revision(),
                 "cuts": coverage.cuts.iter().map(|cuts| json!({
@@ -225,7 +225,7 @@ pub(super) enum LocalChange {
     Drop,
 }
 
-pub(super) fn observe_local(database: Incarnation, slot: LocalId, change: LocalChange) {
+pub(super) fn observe_local(database: DatabaseId, slot: LocalId, change: LocalChange) {
     let label = match change {
         LocalChange::Admit { .. } => "reclamation_local_admit",
         LocalChange::Begin => "reclamation_io_begin",
@@ -242,10 +242,10 @@ pub(super) fn observe_local(database: Incarnation, slot: LocalId, change: LocalC
     });
 }
 
-fn local_fields(database: Incarnation, session: Incarnation, sequence: u64) -> Value {
+fn local_fields(database: DatabaseId, session: DatabaseId, sequence: u64) -> Value {
     json!({
-        "database": incarnation(database),
-        "session": incarnation(session),
+        "database": database_id(database),
+        "session": database_id(session),
         "slot_sequence": sequence,
     })
 }
@@ -253,14 +253,14 @@ fn local_fields(database: Incarnation, session: Incarnation, sequence: u64) -> V
 pub(super) fn observe_grant(grant: &Grant, revision: u64) {
     dst_trace::record(
         "reclamation_grant_readback",
-        || json!({"database": incarnation(grant.database()), "revision": revision, "grant": grant_identity(grant)}),
+        || json!({"database": database_id(grant.database()), "revision": revision, "grant": grant_identity(grant)}),
     );
 }
 
 pub(super) fn observe_delete(grant: &Grant, outcome: Settled) {
     dst_trace::record("reclamation_delete_confirmed", || {
         json!({
-            "database": incarnation(grant.database()),
+            "database": database_id(grant.database()),
             "grant": grant_identity(grant),
             "outcome": match outcome {
                 Settled::Deleted => "deleted",
@@ -270,7 +270,7 @@ pub(super) fn observe_delete(grant: &Grant, outcome: Settled) {
     });
 }
 
-fn incarnation(id: Incarnation) -> String {
+fn database_id(id: DatabaseId) -> String {
     dst_trace::hex(&id.0)
 }
 
@@ -284,17 +284,17 @@ fn grant_identity(grant: &Grant) -> Value {
 fn name(name: &Name) -> Value {
     match name {
         Name::Obj(ObjectName {
-            incarnation: producer,
+            database_id: producer,
             seq,
-        }) => json!({"object": {"producer": incarnation(*producer), "sequence": seq}}),
+        }) => json!({"object": {"producer": database_id(*producer), "sequence": seq}}),
         Name::Key(KeyName { domain, generation }) => {
-            json!({"key": {"domain": incarnation(*domain), "generation": generation}})
+            json!({"key": {"domain": database_id(*domain), "generation": generation}})
         }
         Name::Pos(Pos(position)) => json!({"replica": position}),
         Name::Cut(Cut {
-            incarnation: database,
+            database_id: database,
             through,
-        }) => json!({"cut": {"database": incarnation(*database), "through": through.0}}),
+        }) => json!({"cut": {"database": database_id(*database), "through": through.0}}),
         Name::Src(Intake { src, coord }) => match src {
             Src::Source => {
                 json!({"source": {"kind": "source", "time": coord.t.0, "ordinal": coord.ord}})
@@ -312,12 +312,12 @@ mod tests {
 
     #[test]
     fn ledger_trace_local_slots_bind_the_complete_database_and_session() {
-        let database = Incarnation([4; 32]);
+        let database = DatabaseId([4; 32]);
         let mut first = [0; 32];
         first[31] = 3;
         let mut second = first;
         second[0] = 2;
-        let capture = |session| local_fields(database, Incarnation(session), u64::MAX);
+        let capture = |session| local_fields(database, DatabaseId(session), u64::MAX);
         let first = capture(first);
         let second = capture(second);
         let database_hex = "04".repeat(32);
@@ -328,9 +328,9 @@ mod tests {
 
     #[test]
     fn ledger_trace_records_session_coverage_and_the_compared_expiry_renewal() {
-        let session = Incarnation([5; 32]);
+        let session = DatabaseId([5; 32]);
         let mut context = CasObservation {
-            database: Incarnation([4; 32]),
+            database: DatabaseId([4; 32]),
             epoch: Some(1),
             head: 13,
             change: CasChange::Session {
@@ -411,7 +411,7 @@ mod tests {
         ];
         for (change, label, expected) in cases {
             let context = CasObservation {
-                database: Incarnation([4; 32]),
+                database: DatabaseId([4; 32]),
                 epoch: Some(1),
                 head: 12,
                 change,
@@ -426,9 +426,9 @@ mod tests {
 
     #[test]
     fn ledger_trace_terminal_arm_records_the_exact_replacement_and_acknowledgement() {
-        let database = Incarnation([4; 32]);
+        let database = DatabaseId([4; 32]);
         let identity = TerminalReadback {
-            incarnation: database,
+            database_id: database,
             final_database_position: 12,
             last_record_digest: [5; 32],
             terminal_digest: [6; 32],
@@ -458,7 +458,7 @@ mod tests {
             assert_eq!(
                 event["terminal"],
                 json!({
-                    "incarnation": "04".repeat(32),
+                    "database_id": "04".repeat(32),
                     "final_position": 12,
                     "last_record_digest": "05".repeat(32),
                     "terminal_digest": "06".repeat(32),
@@ -472,7 +472,7 @@ mod tests {
 
     #[test]
     fn ledger_trace_disposal_binds_the_terminal_readback_and_arm_revision() {
-        let database = Incarnation([4; 32]);
+        let database = DatabaseId([4; 32]);
         let context = CasObservation {
             database,
             epoch: Some(1),
@@ -480,7 +480,7 @@ mod tests {
             change: CasChange::TerminalDisposal {
                 marker: DisposalImage {
                     terminal: rtdb_reclaim::erase::TerminalReadback {
-                        incarnation: database,
+                        database_id: database,
                         final_database_position: 12,
                         last_record_digest: [5; 32],
                         terminal_digest: [6; 32],
@@ -497,7 +497,7 @@ mod tests {
         assert_eq!(
             event["terminal"],
             json!({
-                "incarnation": "04".repeat(32),
+                "database_id": "04".repeat(32),
                 "final_position": 12,
                 "last_record_digest": "05".repeat(32),
                 "terminal_digest": "06".repeat(32),
@@ -511,7 +511,7 @@ mod tests {
     #[test]
     fn ledger_trace_distinguishes_confirmed_conflicted_and_uncertain_cas() {
         let context = CasObservation {
-            database: Incarnation([0xff; 32]),
+            database: DatabaseId([0xff; 32]),
             epoch: Some(u64::MAX),
             head: 12,
             change: "advance_head".into(),

@@ -334,7 +334,7 @@ impl Service {
         let transport = request.extensions().get::<crate::server::FlightConnectInfo>();
         let is_handshake = matches!(kind, CallKind::Handshake);
         #[cfg(feature = "multi")]
-        let timed_store = crate::v1::store::timed_append::requested_incarnation(request.metadata())?;
+        let timed_store = crate::v1::store::timed_append::requested_database_id(request.metadata())?;
         #[cfg(not(feature = "multi"))]
         let timed_store: Option<[u8; 16]> = None;
         if timed_store.is_some() && (!is_handshake || self.follower_only()
@@ -586,8 +586,8 @@ impl Service {
             } else { None };
             #[cfg(feature = "multi")]
             let (placement, timed_store_session) = match timed_store {
-                Some(incarnation) => {
-                    let (database, session) = self.admit_timed_store_handshake(&caller, placed_name()?, incarnation).await?;
+                Some(database_id) => {
+                    let (database, session) = self.admit_timed_store_handshake(&caller, placed_name()?, database_id).await?;
                     (Some(SessionPlacement::catalog(&database, false)), Some(session))
                 }
                 None => (placement, None),
@@ -754,7 +754,7 @@ impl FlightService for Service {
         let owned_store = retained_basis_append && self.admits_owned_store_handshake(&call).await;
         let address_closes = owned_store && crate::v1::store::ADDRESS_CLOSE_PROVIDER_READY;
         #[cfg(feature = "multi")]
-        let timed_append = call.session.timed_store_incarnation();
+        let timed_append = call.session.timed_store_database_id();
         #[cfg(feature = "multi")]
         let version_hold = call.minted && self.supports_store_version_holds(&call).await;
         let exact_resume_principal = if call.minted && call.session.exact_read_only() {
@@ -762,11 +762,11 @@ impl FlightService for Service {
         } else { None };
         let mut reply = result_stream(call, Vec::new())?;
         #[cfg(feature = "multi")]
-        if let Some(incarnation) = timed_append {
+        if let Some(database_id) = timed_append {
             reply.metadata_mut().insert(crate::v1::store::TIMED_APPEND_CAPABILITY, tonic::metadata::MetadataValue::from_static("1"));
             reply.metadata_mut().insert_bin(
-                crate::v1::store::timed_append::INCARNATION_HEADER,
-                tonic::metadata::MetadataValue::from_bytes(&incarnation),
+                crate::v1::store::timed_append::DATABASE_ID_HEADER,
+                tonic::metadata::MetadataValue::from_bytes(&database_id),
             );
         }
         if retained_basis_append {

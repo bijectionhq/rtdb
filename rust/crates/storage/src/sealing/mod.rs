@@ -538,7 +538,7 @@ impl ObjectStore for EncryptingStore {
     async fn get_expecting_sealed(&self, key: &ObjectKey, _expected: &ExpectedObject) -> crate::Result<Bytes> { self.get(key).await }
     fn open_reclamation_ledger(
         &self,
-        database: crate::reclaim::kernel::Incarnation,
+        database: crate::reclaim::kernel::DatabaseId,
         cipher: Arc<crate::sealing::cipher::Cipher>,
     ) -> rtdb_types::Result<crate::reclaim::ledger::ReclamationLedger> {
         self.inner.open_reclamation_ledger(database, cipher)

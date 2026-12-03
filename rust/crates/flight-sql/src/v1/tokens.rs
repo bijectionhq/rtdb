@@ -19,10 +19,10 @@ impl From<Basis> for proto::Basis {
 
 pub(super) fn read_basis(scope: Uuid, basis: &proto::Basis) -> Result<Timestamp, Status> {
     let basis = Basis::from_bytes(&basis.value).map_err(error::anomaly)?;
-    if basis.incarnation() != *scope.as_bytes() {
+    if basis.database_id() != *scope.as_bytes() {
         return Err(error::not_found(
             "rtdb/unknown-basis",
-            "Basis is unknown in this database incarnation",
+            "Basis is unknown in this database id",
         ));
     }
     Ok(Timestamp((basis.position() ^ TIMESTAMP_SIGN) as i64))

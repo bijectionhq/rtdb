@@ -30,7 +30,7 @@ impl MultiDatabase {
         };
         if let Err(error) = armed {
             tracing::error!(
-                metric = "rtdb_obligation_arm_failed", inc = %self.options.database, %error,
+                metric = "rtdb_obligation_arm_failed", db_id = %self.options.database, %error,
                 "The control plane did not arm this database's obligations; the next reclaim pass or tend arms them",
             );
         }

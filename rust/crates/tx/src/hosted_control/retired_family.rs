@@ -138,7 +138,7 @@ impl<'a> RetiredFamilyFence<'a> {
         let row = installation.batch();
         let cell = |name| ArrowCell::named(row, name, 0);
         if cell("kind").and_then(ArrowCell::utf8) != Some("hosted")
-            || cell("incarnation").and_then(ArrowCell::binary) != Some(self.installation.as_slice())
+            || cell("database_id").and_then(ArrowCell::binary) != Some(self.installation.as_slice())
             || cell("writer").and_then(ArrowCell::utf8) != Some("")
             || cell("placement_assignment").and_then(ArrowCell::binary) != Some(&[][..])
             || owned_row_event_position(row, 0)?.transaction != self.fence.tx_id
@@ -188,7 +188,7 @@ pub fn bind_retired_family_authority(
     let fence = RetiredFamilyFence::decode(enrollment)?;
     let (index, control) = installed_authority_control(controls.iter())?;
     if control.expected() != Some(fence.fence.system_time)
-        || authority.revision != fence.fence.system_time || authority.incarnation != fence.installation
+        || authority.revision != fence.fence.system_time || authority.database_id != fence.installation
         || authority.writer != [0; 16]
     {
         return Err(authority_required());

@@ -72,7 +72,7 @@ Use the primary source selection and canonical event ordering for all evidence.
 Treat deletes, erases, non-text puts, and unresolved or missing pages as first-class cases.
 
 Intersect term frequencies first and load position pages for the remaining phrase candidates before fetching their document and IID visibility pages.
-Cache pages by database incarnation, immutable object identity and page range.
+Cache pages by database id, immutable object identity and page range.
 The cache shares concurrent fills, makes failed or cancelled fills retryable, and admits page bytes before retaining a checked batch.
 For missing pages, the range planner coalesces gaps of up to 64 KiB into spans of up to 1 MiB and fetches up to eight spans concurrently.
 It requests the whole object when the missing pages cover at least three quarters of it.

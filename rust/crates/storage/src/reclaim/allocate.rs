@@ -8,17 +8,17 @@ use std::{
 use bytes::Bytes;
 use ring::digest::{SHA256, digest};
 use rtdb_format::{keys::PhysicalObjectName, log::proto::publication};
-use rtdb_reclaim::{Digest, Edge, Edges, Incarnation, Position};
+use rtdb_reclaim::{Digest, Edge, Edges, DatabaseId, Position};
 use rtdb_types::{Anomaly, AnomalyCategory, PhysicalObjectPublication, Result};
 
 use crate::{Error, ObjectStore, allocation::ObjectAllocator};
 
 use super::{
     ledger::{CasOutcome, ReclamationLedger},
-    names::legacy_incarnation,
+    names::legacy_database_id,
 };
 
-/// Writes fresh allocation names within one producer incarnation.
+/// Writes fresh allocation names within one producer database id.
 pub struct AllocationWriter {
     names: Arc<ObjectAllocator>,
     ledger: Arc<ReclamationLedger>,
@@ -60,7 +60,7 @@ impl StoredAllocation {
         let name = self.name.history_name();
         publication::PhysicalObject { sealed: None,
             name: Some(publication::ObjectName {
-                incarnation: Some(name.incarnation.0.to_vec()),
+                database_id: Some(name.database_id.0.to_vec()),
                 sequence: Some(name.seq),
             }),
             sha256: Some(self.digest.to_vec()),
@@ -89,8 +89,8 @@ impl AllocationWriter {
     }
 
     /// Identifies this producer to the owner that tracks session expiry.
-    pub fn producer(&self) -> Incarnation {
-        legacy_incarnation(self.names.incarnation())
+    pub fn producer(&self) -> DatabaseId {
+        legacy_database_id(self.names.database_id())
     }
 
     /// Records the allocation and its authenticated children before any provider write.

@@ -1278,7 +1278,7 @@ async fn with_native_serving_attached_a_flush_freezes_the_folds_attached_databas
     let mut fixture = fixture(ReplicationConfig { may_lead: false, idle_heartbeat: false, ..Default::default() }, 1 << 27).await;
     let (operation, _called, finish) = hold_catalog_effect(&mut fixture);
     let (_, _receipt, record) = queued_attach_readback(&mut fixture, &operation, SourcePosition(0)).await;
-    let serving = fixture.driver.attach_native_serving(fixture.handle.clone(), NativeServingAuthority { incarnation: [7; 16], checkpoints: None })
+    let serving = fixture.driver.attach_native_serving(fixture.handle.clone(), NativeServingAuthority { database_id: [7; 16], checkpoints: None })
         .await.unwrap();
     finish.send(Ok(())).unwrap();
     tokio::time::timeout(Duration::from_secs(5), fixture.driver.consume(record)).await.unwrap().unwrap();
@@ -1764,12 +1764,12 @@ async fn a_placed_writer_claims_without_an_election_wait_and_an_idle_term_append
 async fn admission_claim_receipt_binds_the_stored_replica_slot_and_nonce() {
     use rtdb_fold::cursor::Cursor;
     use rtdb_storage::object_store::ReadReservation;
-    use rtdb_types::kernel::{Epoch, Incarnation, Pos};
+    use rtdb_types::kernel::{Epoch, DatabaseId, Pos};
 
     use super::{replay_frame::{KafkaReplayFrame, WriteStamp}, writer_session::append_claim};
 
     let f = fixture(ReplicationConfig::default(), 1 << 20).await;
-    let cursor = Cursor::new(Incarnation([1; 32]));
+    let cursor = Cursor::new(DatabaseId([1; 32]));
     let nonce = [3; 16];
     let expected = append_claim(&f.logs, &cursor, Epoch(1), nonce, Timestamp(10)).await.unwrap();
     let mut tail = f.logs.replica_replay(f.logs.replica_floor().unwrap()).await.unwrap();

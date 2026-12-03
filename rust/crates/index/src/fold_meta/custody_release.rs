@@ -12,7 +12,7 @@ const MAX_RELEASE_MICROS: i64 = 120_000_000;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CustodyCarrierAuthority {
-    pub incarnation: [u8; 16],
+    pub database_id: [u8; 16],
     pub source_history: [u8; 32],
     pub installation: [u8; 16],
     pub registry: [u8; 32],
@@ -45,7 +45,7 @@ impl CustodyReleaseRegistration {
     pub fn attempt(self) -> [u8; 32] {
         let mut hash = Sha256::new();
         hash.update(b"rtdb/v1/custody-response-attempt\0");
-        hash.update(self.authority.incarnation);
+        hash.update(self.authority.database_id);
         hash.update(self.authority.source_history);
         hash.update(self.group);
         hash.update(self.original);
@@ -110,7 +110,7 @@ impl CustodyResponseAdmission {
         let part = first.part;
         let mut hash = Sha256::new();
         hash.update(b"rtdb/v1/custody-response-admission\0");
-        hash.update(first.authority.incarnation);
+        hash.update(first.authority.database_id);
         hash.update(part.transport_history);
         hash.update(part.producer);
         hash.update(part.consumer);
@@ -140,7 +140,7 @@ impl FoldMeta {
         let first = admission.registrations.first().ok_or_else(release_conflict)?;
         if admission.registrations.len() > 512 || admission.frame_sha256 == [0; 32]
             || admission.read_proofs_sha256 == Some([0; 32])
-            || admission.selected_basis.incarnation() != first.authority.incarnation
+            || admission.selected_basis.database_id() != first.authority.database_id
             || admission.selected_basis >= self.head.basis
             || admission.registrations.windows(2).any(|pair| {
                 (pair[0].group, pair[0].occurrence) >= (pair[1].group, pair[1].occurrence)
@@ -172,7 +172,7 @@ impl FoldMeta {
             .ok_or_else(release_conflict)?;
         let authority = registration.authority;
         let part = registration.part;
-        if authority.incarnation != self.head.basis.incarnation()
+        if authority.database_id != self.head.basis.database_id()
             || authority.source_history == [0; 32]
             || authority.installation == [0; 16]
             || authority.registry == [0; 32]

@@ -42,7 +42,7 @@ struct Grant {
     version: u32,
     audience: String,
     database: String,
-    incarnation: [u8; 16],
+    database_id: [u8; 16],
     grant_id: [u8; 16],
 }
 
@@ -95,7 +95,7 @@ impl Credential {
     fn create_body(&self) -> Bytes {
         CreateDeploymentRequest {
             deployment: self.rtdb_workload_grant.database.clone(),
-            incarnation: Some(self.rtdb_workload_grant.incarnation.to_vec()),
+            database_id: Some(self.rtdb_workload_grant.database_id.to_vec()),
         }
         .encode_to_vec()
         .into()
@@ -105,7 +105,7 @@ impl Credential {
         let grant = &self.rtdb_workload_grant;
         let mut hash = Sha256::new();
         hash.update(b"rtdb.v1/workload-receipt\0");
-        hash.update(grant.incarnation);
+        hash.update(grant.database_id);
         hash.update(grant.grant_id);
         for identity in [
             self.issuer.as_deref().expect("assignment issuer"),
@@ -189,8 +189,8 @@ async fn combined_local_workload_oidc_exact_roles() {
     let deployment = Deployment::decode(response[0].body.clone()).expect("Create receipt");
     assert_eq!(deployment.deployment, create.rtdb_workload_grant.database);
     assert_eq!(
-        deployment.incarnation.as_slice(),
-        &create.rtdb_workload_grant.incarnation
+        deployment.database_id.as_slice(),
+        &create.rtdb_workload_grant.database_id
     );
     expect_role_refusal(&mut create_client, ADVANCE, body.clone()).await;
 
@@ -222,8 +222,8 @@ async fn combined_local_workload_oidc_exact_roles() {
     let basis = Basis::from_bytes(&receipt.basis.expect("ordered receipt basis").value)
         .expect("valid ordered receipt basis");
     assert_eq!(
-        basis.incarnation(),
-        assignment.rtdb_workload_grant.incarnation
+        basis.database_id(),
+        assignment.rtdb_workload_grant.database_id
     );
     assert!(basis.position() > 0);
 }

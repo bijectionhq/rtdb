@@ -4,7 +4,7 @@
 //! One storage domain has one multi-Region KMS key and two key buckets: a
 //! primary in the serving region and a replica in the recovery region. A
 //! generation's master key is stored only as KMS ciphertext under the
-//! encryption context `{domain, incarnation, generation}`, as one object per
+//! encryption context `{domain, database id, generation}`, as one object per
 //! generation, in both buckets. Wrapped generations never enter the log, the
 //! archive or catalog pages; those hold generation ids only.
 //!
@@ -296,7 +296,7 @@ impl BucketKeyService {
     fn context(&self, generation: ServiceGeneration) -> EncryptionContext {
         BTreeMap::from([
             ("domain", self.domain.to_string()),
-            ("incarnation", hex(&generation.domain.0)),
+            ("database_id", hex(&generation.domain.0)),
             ("generation", generation.generation.to_string()),
         ])
     }

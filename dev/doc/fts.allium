@@ -646,7 +646,7 @@ contract SealedDerivedSearchSegments {
 
     @invariant WorldRankOccurrence
         -- Opening a protected World projection requires a registered derivative and its accepted member occurrence before and after the authenticated open.
-        -- A derivative shares the member's deployment and incarnation, with a distinct stage bound to the exact authoring world, relation and Binary key.
+        -- A derivative shares the member's deployment and database id, with a distinct stage bound to the exact authoring world, relation and Binary key.
         -- Transport still requires the current family release fence for each retained contributor.
 
     @invariant HeldOriginalRootRank

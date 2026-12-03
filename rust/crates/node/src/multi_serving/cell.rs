@@ -72,23 +72,23 @@ impl TestCell {
         &self.logs
     }
 
-    /// Creates `inc` born `Cold` on the empty root.
-    pub async fn create(&self, inc: Uuid) {
-        self.logs.create(inc).await.unwrap();
+    /// Creates `db_id` born `Cold` on the empty root.
+    pub async fn create(&self, db_id: Uuid) {
+        self.logs.create(db_id).await.unwrap();
     }
 
-    /// Node `node`'s writer of `inc`: it wakes `inc`, or fails it over from the writer that holds it.
-    pub async fn writer(&self, inc: Uuid, node: u8) -> MultiDatabase {
-        self.try_writer(inc, node).await.unwrap()
+    /// Node `node`'s writer of `db_id`: it wakes `db_id`, or fails it over from the writer that holds it.
+    pub async fn writer(&self, db_id: Uuid, node: u8) -> MultiDatabase {
+        self.try_writer(db_id, node).await.unwrap()
     }
 
     /// [`Self::writer`], refusing when the seal or the open does.
-    pub async fn try_writer(&self, inc: Uuid, node: u8) -> Result<MultiDatabase> {
-        self.logs.writer(inc, node).await
+    pub async fn try_writer(&self, db_id: Uuid, node: u8) -> Result<MultiDatabase> {
+        self.logs.writer(db_id, node).await
     }
 
-    /// A reader of `inc` that never seals.
-    pub async fn reader(&self, inc: Uuid) -> MultiDatabase {
-        self.logs.reader(inc).await.unwrap()
+    /// A reader of `db_id` that never seals.
+    pub async fn reader(&self, db_id: Uuid) -> MultiDatabase {
+        self.logs.reader(db_id).await.unwrap()
     }
 }

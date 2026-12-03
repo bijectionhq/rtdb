@@ -47,7 +47,7 @@ pub(crate) async fn batch_at(head: &HeadState, storage: &Arc<BufferPool>, time: 
 pub(crate) async fn projected(
     head: &HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, scope: &LabelScope, cut: Cut,
 ) -> Result<Basis> {
-    Ok(Basis::new(cut.basis.incarnation(), projected_basis(head, storage, memory, cut, scope).await?))
+    Ok(Basis::new(cut.basis.database_id(), projected_basis(head, storage, memory, cut, scope).await?))
 }
 
 /// The last raw cut at which `scope` sees exactly `projected` batches, so that a projected cursor stands past every
@@ -56,11 +56,11 @@ pub(crate) async fn source_cut(
     head: &HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, scope: &LabelScope, projected: Basis,
 ) -> Result<Cut> {
     let current = head.cut();
-    if projected.incarnation() != current.basis.incarnation() {
+    if projected.database_id() != current.basis.database_id() {
         return Err(Anomaly::incorrect("rtdb/foreign-basis", "The basis belongs to another read scope"));
     }
     let at = |position: u64| async move {
-        let basis = Basis::new(current.basis.incarnation(), position);
+        let basis = Basis::new(current.basis.database_id(), position);
         let cut = if position == current.basis.position() { current } else { Cut { basis, system_time: batch_time(head, storage, position).await? } };
         Ok::<_, Anomaly>((cut, projected_basis(head, storage, memory, cut, scope).await?))
     };

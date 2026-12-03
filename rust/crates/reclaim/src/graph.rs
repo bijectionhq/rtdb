@@ -7,7 +7,7 @@ use rtdb_types::kernel::{Intake, Pos};
 
 use crate::state::State;
 use crate::{
-    Cuts, EdgeSet, Edges, Incarnation, Name, Owner, Position, RootId, Scope, SourcePosition, Src,
+    Cuts, EdgeSet, Edges, DatabaseId, Name, Owner, Position, RootId, Scope, SourcePosition, Src,
     Target,
 };
 
@@ -57,7 +57,7 @@ impl Intervals {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Reach {
-    incarnation: Incarnation,
+    database_id: DatabaseId,
     names: BTreeSet<Name>,
     cuts: Intervals,
     replica_from: Option<Position>,
@@ -76,7 +76,7 @@ impl Reach {
                     && (self.database || self.replica_from.is_some_and(|first| first <= *at))
             }
             Name::Cut(cut) => {
-                cut.incarnation == self.incarnation
+                cut.database_id == self.database_id
                     && (self.cut_floor..=self.head).contains(&cut.through.0)
                     && (self.database || self.cuts.contains(u128::from(cut.through.0)))
             }
@@ -215,7 +215,7 @@ impl<'a> Closure<'a> {
             paths: trace.then(Vec::new),
             database_path: None,
             reached: Reach {
-                incarnation: state.database,
+                database_id: state.database,
                 names: BTreeSet::new(),
                 cuts: Intervals::default(),
                 replica_from: None,
@@ -350,7 +350,7 @@ impl<'a> Closure<'a> {
             let at = match work {
                 Work::Name(name) => {
                     match &name {
-                        Name::Cut(cut) if cut.incarnation == self.state.database => {
+                        Name::Cut(cut) if cut.database_id == self.state.database => {
                             self.cut_range(Cuts::point(cut.through.0), parent);
                         }
                         Name::Cut(_) => self.unknown(Scope::Database, parent),

@@ -506,15 +506,15 @@ impl<'a> RootRowCarrier<'a> {
         if image.len() > Self::MAX_IMAGE || image[0] != Self::REFERENCE { return None; }
         let mut at = 1;
         let mut partition = 0;
-        let mut incarnation = false;
+        let mut database_id = false;
         while let Some((&byte, rest)) = payload.split_first() {
             payload = if byte == 0 { rest.strip_prefix(&[255])? } else { rest };
             if at <= 2 { partition = partition * 256 + usize::from(byte); }
-            else if (3 + partition..3 + partition + 32).contains(&at) { incarnation |= byte != 0; }
+            else if (3 + partition..3 + partition + 32).contains(&at) { database_id |= byte != 0; }
             at += 1;
         }
         let width = at.checked_sub(3 + partition + 32)?;
-        (partition <= 4096 && incarnation && matches!(width, 32 | 64 | 128 | 256 | 512 | 1024 | 2048 | 4096))
+        (partition <= 4096 && database_id && matches!(width, 32 | 64 | 128 | 256 | 512 | 1024 | 2048 | 4096))
             .then_some(Self(image))
     }
 

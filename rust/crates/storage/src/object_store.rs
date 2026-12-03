@@ -2,7 +2,7 @@ use crate::reclaim::allocate::ReservedAllocation;
 use crate::reclaim::{
     Settled,
     deletion::{ConfirmedDeletion, GrantedDeletion},
-    kernel::Incarnation,
+    kernel::DatabaseId,
     ledger::{Ledger, ReclamationLedger, StoreLedgerRevision},
 };
 use crate::sealing::cipher::Cipher;
@@ -374,11 +374,11 @@ pub trait ObjectStore: Send + Sync {
     }
     fn local_maintenance_store(&self) -> Option<&LocalStore> { None }
     /// Constructs a handle for this store's physical reclamation ledger.
-    /// The caller supplies the authoritative database incarnation and stable ledger cipher.
+    /// The caller supplies the authoritative database id and stable ledger cipher.
     /// Reads authenticate existing revisions. Initialization binds an empty ledger to that pair.
     fn open_reclamation_ledger(
         &self,
-        _database: Incarnation,
+        _database: DatabaseId,
         _cipher: Arc<Cipher>,
     ) -> rtdb_types::Result<ReclamationLedger> {
         Err(rtdb_types::Anomaly::unsupported(
@@ -776,7 +776,7 @@ impl ObjectStore for MemoryStore {
     async fn get_expecting_sealed(&self, key: &ObjectKey, _expected: &ExpectedObject) -> Result<Bytes> { self.get(key).await }
     fn open_reclamation_ledger(
         &self,
-        database: Incarnation,
+        database: DatabaseId,
         cipher: Arc<Cipher>,
     ) -> rtdb_types::Result<ReclamationLedger> {
         let ledger = self.reclamation.get_or_init(Ledger::memory).clone();
@@ -1516,7 +1516,7 @@ impl ObjectStore for LocalStore {
     fn local_maintenance_store(&self) -> Option<&LocalStore> { Some(self) }
     fn open_reclamation_ledger(
         &self,
-        database: Incarnation,
+        database: DatabaseId,
         cipher: Arc<Cipher>,
     ) -> rtdb_types::Result<ReclamationLedger> {
         Ok(ReclamationLedger::new(Ledger::local(self), database, cipher))

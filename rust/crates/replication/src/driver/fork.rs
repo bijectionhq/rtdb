@@ -7,11 +7,11 @@ use rtdb_format::envelope::{lineage::LineageBootstrap, seal_header::SealCoordina
 use rtdb_storage::log::{LogOffset, StoredLogRecord};
 use rtdb_types::{
     Anomaly, Result,
-    kernel::{Digest, Entry, Framed, Header, Incarnation, ForkEdge, Pos, StoredEntry},
+    kernel::{Digest, Entry, Framed, Header, DatabaseId, ForkEdge, Pos, StoredEntry},
 };
 
 pub(super) struct ExpectedFork {
-    child: Incarnation,
+    child: DatabaseId,
     stream: Digest,
     bootstrap: LineageBootstrap,
     parent_chain: Digest,
@@ -25,12 +25,12 @@ pub(super) enum ForkInstallError<M: Machine> {
 impl ExpectedFork {
     /// The caller obtains the predecessor chain and lineage evidence from the retained parent root.
     pub(super) fn new(
-        child: Incarnation,
+        child: DatabaseId,
         stream: Digest,
         lineage: ForkEdge,
         parent_chain: Digest,
     ) -> Result<Self> {
-        if lineage.predecessor.incarnation == child {
+        if lineage.predecessor.database_id == child {
             return Err(invalid_genesis());
         }
         Ok(Self {
@@ -76,7 +76,7 @@ impl ExpectedFork {
         let plan = parent.plan();
         let evidence = plan.evidence();
         if evidence.kind != EvidenceKind::Fork
-            || evidence.incarnation != predecessor.incarnation
+            || evidence.database_id != predecessor.database_id
             || plan.target() != predecessor.through.0
         {
             return Err(ForkInstallError::Fault(invalid_genesis()));
@@ -143,12 +143,12 @@ mod tests {
 
     #[test]
     fn db_op_fork_genesis_binds_the_first_stored_record_to_the_child_and_parent() {
-        let parent = Incarnation([1; 32]);
-        let child = Incarnation([2; 32]);
+        let parent = DatabaseId([1; 32]);
+        let child = DatabaseId([2; 32]);
         let stream = [3; 32];
         let lineage = ForkEdge {
             predecessor: Cut {
-                incarnation: parent,
+                database_id: parent,
                 through: Pos(10),
             },
             evidence: [4; 32],
@@ -248,8 +248,8 @@ mod tests {
             kafka_fold::{KafkaFold, KafkaOrigin, KafkaReplayAnchor},
         };
 
-        let parent = Incarnation([1; 32]);
-        let child = Incarnation([2; 32]);
+        let parent = DatabaseId([1; 32]);
+        let child = DatabaseId([2; 32]);
         let stream = [3; 32];
         let parent_start = Folded::start(parent, Applied(0));
         let parent_batch = delivery(
@@ -283,13 +283,13 @@ mod tests {
                 Candidate {
                     evidence: Some(Evidence {
                         kind: EvidenceKind::Fork,
-                        incarnation: parent,
+                        database_id: parent,
                         floor: 3,
                         head: 3,
                     }),
                     publish_at: 3,
                     root_published: ImageHeader {
-                        incarnation: parent,
+                        database_id: parent,
                         through: root_published.through.0,
                         chain: root_published.chain,
                         root: root_published.root,
@@ -320,7 +320,7 @@ mod tests {
         };
         let lineage = ForkEdge {
             predecessor: Cut {
-                incarnation: parent,
+                database_id: parent,
                 through: Pos(3),
             },
             evidence: [9; 32],
@@ -337,7 +337,7 @@ mod tests {
             .ok()
             .unwrap();
         let head = fresh.history();
-        assert_eq!(head.cursor().incarnation(), child);
+        assert_eq!(head.cursor().database_id(), child);
         assert_eq!(
             head.cursor().chain(),
             chain_link(chain_seed(child), first.digest)

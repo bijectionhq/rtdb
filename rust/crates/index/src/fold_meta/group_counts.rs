@@ -155,12 +155,12 @@ mod tests {
     use super::*;
     use crate::fold_meta::{Cut, FoldMetaEffect, GroupedCount};
 
-    const INCARNATION: [u8; 16] = [3; 16];
+    const DATABASE_ID: [u8; 16] = [3; 16];
 
     fn table() -> TableRef { TableRef::new("public", "seats") }
 
     fn at(meta: &FoldMeta, position: u64) -> FoldMeta {
-        meta.advance(Cut { basis: Basis::new(INCARNATION, position), system_time: Timestamp(position as i64) }).unwrap()
+        meta.advance(Cut { basis: Basis::new(DATABASE_ID, position), system_time: Timestamp(position as i64) }).unwrap()
     }
 
     fn definition(n: u64) -> BranchTable {
@@ -210,7 +210,7 @@ mod tests {
 
     #[test]
     fn changing_or_dropping_a_grouped_constraint_starts_a_new_counting_epoch() {
-        let meta = define(&FoldMeta::new(INCARNATION), 1, definition(2));
+        let meta = define(&FoldMeta::new(DATABASE_ID), 1, definition(2));
         assert_eq!(meta.group_count_epoch(&table(), "per_room"), Some(1));
         let kept = define(&meta, 2, definition(2));
         assert_eq!(kept.group_count_epoch(&table(), "per_room"), Some(1));

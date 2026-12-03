@@ -79,7 +79,7 @@ fn entity_id(key: &[u8]) -> EntityId {
 fn head(view: &View<'_>) -> Head {
     let position = view.cut.basis.position();
     Head {
-        cut: KernelCut { incarnation: adapter::log_incarnation(view.cut.basis.incarnation()), through: Pos(position) },
+        cut: KernelCut { database_id: adapter::log_database_id(view.cut.basis.database_id()), through: Pos(position) },
         time: (position > 0).then_some(view.cut.system_time),
     }
 }
@@ -103,7 +103,7 @@ impl ViewPredecessor {
         let expired = |time: Timestamp| receipt_expired(time, retention, view.meta().witnessed_lo());
         let receipt = match stored {
             Some(stored) if expired(stored.receipt.system_time) => Some(RetainedReceipt::Expired),
-            Some(stored) => Some(retained(stored, head.cut.incarnation)?),
+            Some(stored) => Some(retained(stored, head.cut.database_id)?),
             None if expired(submit.requested) => Some(RetainedReceipt::Expired),
             None => None,
         };
@@ -154,11 +154,11 @@ impl Predecessor for ViewPredecessor {
 }
 
 /// A stored receipt as the adapter retains it. A receipt whose body was redacted answers only its position.
-fn retained(stored: &StoredReceipt, db_log: rtdb_types::kernel::Incarnation) -> Result<RetainedReceipt> {
+fn retained(stored: &StoredReceipt, db_log: rtdb_types::kernel::DatabaseId) -> Result<RetainedReceipt> {
     let receipt = &stored.receipt;
     let position = Pos(receipt.basis.position());
     let Some(fingerprint) = stored.fingerprint.digest() else { return Ok(RetainedReceipt::Redacted { position }); };
-    let head = Head { cut: KernelCut { incarnation: db_log, through: position }, time: Some(receipt.system_time) };
+    let head = Head { cut: KernelCut { database_id: db_log, through: position }, time: Some(receipt.system_time) };
     let recorded = receipt.adapter.and_then(|evidence| evidence.recorded(head)).ok_or_else(conflicting_key)?;
     Ok(RetainedReceipt::Comparable { fingerprint, recorded })
 }
@@ -190,7 +190,7 @@ fn table_changes(
     view: &View<'_>, table: &TableRef, since: Pos, ranges: &[&ByteRange],
 ) -> Result<std::result::Result<Vec<Change>, ChangeError>> {
     let head = view.cut;
-    let after = match view.exact(Basis::new(head.basis.incarnation(), since.0)) {
+    let after = match view.exact(Basis::new(head.basis.database_id(), since.0)) {
         Ok(cut) => cut.system_time,
         Err(error) if error.code == db_writer::NEED_READS => return Err(error),
         Err(_) => return Ok(Err(ChangeError::Unavailable)),
@@ -283,7 +283,7 @@ pub(super) fn resolve_adapter(
     }
     let frame = batch.encode_frame()?;
     let evidence = SubmitFrame::decode(&frame)?.evidence(adapter::batch_digest(&frame));
-    let cut = Cut { basis: Basis::new(view.cut.basis.incarnation(), position), system_time: batch.time() };
+    let cut = Cut { basis: Basis::new(view.cut.basis.database_id(), position), system_time: batch.time() };
     let (outcome, effects) = match batch.outcome() {
         BatchOutcome::Writes { writes, .. } => {
             let mut then = Candidate::new(view, cut, None)?;
@@ -347,11 +347,11 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut) -> Result<()> {
     let frame = SubmitFrame::decode(frame_bytes)?;
     let receipt = &tx.receipt;
     let applied = frame.head();
-    let db_log = adapter::log_incarnation(head.basis.incarnation());
+    let db_log = adapter::log_database_id(head.basis.database_id());
     if request.key != adapter::receipt_key(principal, &submit.retry_key) || receipt.key != request.key
         || frame.principal() != principal || frame.retry_key() != submit.retry_key.as_slice()
         || frame.fingerprint() != &tx.fingerprint
-        || frame.predecessor().cut != (KernelCut { incarnation: db_log, through: Pos(head.basis.position()) })
+        || frame.predecessor().cut != (KernelCut { database_id: db_log, through: Pos(head.basis.position()) })
         || applied.cut.through.0 != receipt.basis.position() || applied.time != Some(receipt.system_time)
         || receipt.adapter != Some(frame.evidence(adapter::batch_digest(frame_bytes)))
         || tx.before.is_some() || tx.receipt_namespace.is_some() || tx.workload.is_some() || tx.timed_store.is_some()
@@ -398,7 +398,7 @@ mod tests {
 
     impl Predecessor for Genesis {
         fn head(&self) -> Head {
-            Head { cut: KernelCut { incarnation: adapter::log_incarnation(DATABASE), through: Pos(0) }, time: None }
+            Head { cut: KernelCut { database_id: adapter::log_database_id(DATABASE), through: Pos(0) }, time: None }
         }
         fn receipt(&self, _: &[u8; 32], _: &[u8]) -> std::result::Result<Option<RetainedReceipt>, Refusal> { Ok(None) }
         fn changes(&self, _: &TableRef, _: Pos) -> std::result::Result<&[Change], ChangeError> { Ok(&[]) }
@@ -411,7 +411,7 @@ mod tests {
 
     fn submit() -> adapter::Submit {
         adapter::Submit {
-            incarnation: adapter::log_incarnation(DATABASE).0,
+            database_id: adapter::log_database_id(DATABASE).0,
             retry_key: vec![1; 16],
             requested: Timestamp(100),
             guards: Vec::new(),

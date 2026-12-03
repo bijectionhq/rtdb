@@ -68,21 +68,21 @@ async fn select(head: &HeadState, storage: &Arc<BufferPool>, at: At) -> Result<C
     match at {
         At::Latest | At::Linearizable => Ok(current),
         At::AtLeast(basis) => {
-            require_incarnation(current, basis)?;
+            require_database_id(current, basis)?;
             if basis > current.basis { return Err(basis_ahead()); }
             Ok(current)
         }
         At::Exactly(basis) => exact(head, storage, basis).await,
         At::AsOf(time) => {
             let position = super::reads::batch_at(head, storage, time).await?;
-            exact(head, storage, Basis::new(current.basis.incarnation(), position)).await
+            exact(head, storage, Basis::new(current.basis.database_id(), position)).await
         }
     }
 }
 
 pub async fn exact(head: &HeadState, storage: &Arc<BufferPool>, basis: Basis) -> Result<Cut> {
     let current = head.cut();
-    require_incarnation(current, basis)?;
+    require_database_id(current, basis)?;
     if basis > current.basis { return Err(basis_ahead()); }
     if basis == current.basis { return Ok(current); }
     Ok(Cut { basis, system_time: super::reads::batch_time(head, storage, basis.position()).await? })
@@ -162,9 +162,9 @@ impl Catalog for Lookups<'_> {
     }
 }
 
-fn require_incarnation(head: Cut, basis: Basis) -> Result<()> {
-    if basis.incarnation() != head.basis.incarnation() {
-        return Err(Anomaly::incorrect("rtdb/foreign-basis", "The basis belongs to another database incarnation"));
+fn require_database_id(head: Cut, basis: Basis) -> Result<()> {
+    if basis.database_id() != head.basis.database_id() {
+        return Err(Anomaly::incorrect("rtdb/foreign-basis", "The basis belongs to another database id"));
     }
     Ok(())
 }
@@ -179,7 +179,7 @@ mod tests {
     use std::sync::Arc;
 
     use rtdb_index::{catalog::PageCache, fold_meta::FoldMeta, head::HeadState};
-    use rtdb_storage::{MemoryStore, ObjectStore, reclaim::names::legacy_incarnation};
+    use rtdb_storage::{MemoryStore, ObjectStore, reclaim::names::legacy_database_id};
 
 
     use super::{Reads, read, within_residency};
@@ -195,7 +195,7 @@ mod tests {
     #[tokio::test]
     async fn a_statement_that_does_not_bind_returns_its_bind_error() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let head = HeadState::empty(legacy_incarnation(uuid::Uuid::from_bytes([7; 16])), FoldMeta::new([7; 16]), &store,
+        let head = HeadState::empty(legacy_database_id(uuid::Uuid::from_bytes([7; 16])), FoldMeta::new([7; 16]), &store,
             PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)), Default::default(), rtdb_types::LineageKeys::for_tests());
         let reads = Reads::Sql { database: "xtdb".into(), sql: "SELECT * FROM missing".into() };
         assert!(read(&head, head.cut(), &reads).await.is_err());

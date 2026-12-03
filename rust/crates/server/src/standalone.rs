@@ -133,7 +133,7 @@ impl Target {
             .with_native_serving_authority(
                 self.name.clone(),
                 NativeServingAuthority {
-                    incarnation: *self.id.as_bytes(),
+                    database_id: *self.id.as_bytes(),
                     checkpoints: Some(NativeCheckpointAuthority {
                         keys,
                         generation: self.checkpoint_generation(),
@@ -144,7 +144,7 @@ impl Target {
 
     fn checkpoint_generation(&self) -> ServiceGeneration {
         ServiceGeneration {
-            domain: rtdb_storage::reclaim::names::legacy_incarnation(self.id),
+            domain: rtdb_storage::reclaim::names::legacy_database_id(self.id),
             generation: CHECKPOINT_GENERATION,
         }
     }
@@ -339,7 +339,7 @@ pub async fn serve_with_sync(
     .await?;
     let attachment = async {
         let database = handle.node().catalog().database(&target.name)?;
-        if database.wire_incarnation().await? != target.id
+        if database.wire_database_id().await? != target.id
             || database
                 .token_authority()
                 .await?
@@ -434,7 +434,7 @@ async fn ready<'a>(
     let native = database
         .serving_driver()
         .ok_or_else(|| invalid("The native serving route is missing"))?;
-    if native.incarnation() != *target.id.as_bytes() || !native.features().contains(&"transact") {
+    if native.database_id() != *target.id.as_bytes() || !native.features().contains(&"transact") {
         return Err(invalid(
             "The recovered native serving route does not match the installed database",
         ));

@@ -179,14 +179,14 @@ mod tests {
     use std::collections::BTreeMap;
 
     use rtdb_storage::{MemoryStore, ObjectStore};
-    use rtdb_types::{Iid, LineageKeys, kernel::Incarnation, rtdb_v1::Basis};
+    use rtdb_types::{Iid, LineageKeys, kernel::DatabaseId, rtdb_v1::Basis};
 
     use super::*;
     use crate::{catalog::PageCache, footprint::ErasedSubjects};
 
     fn head() -> HeadState {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        HeadState::empty(Incarnation([7; 32]), FoldMeta::new([7; 16]), &store,
+        HeadState::empty(DatabaseId([7; 32]), FoldMeta::new([7; 16]), &store,
             PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)), Default::default(), LineageKeys::for_tests())
     }
 

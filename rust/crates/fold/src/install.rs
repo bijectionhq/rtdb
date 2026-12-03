@@ -1,4 +1,4 @@
-use rtdb_types::{TableRef, kernel::{Entry, Incarnation}};
+use rtdb_types::{TableRef, kernel::{Entry, DatabaseId}};
 
 use crate::{
     admission_bounds::{SuffixVerdict, published_in_evidence, fold_matches, suffix_verdict},
@@ -23,7 +23,7 @@ impl Capture {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ImageAnchor {
-    pub incarnation: Incarnation,
+    pub database_id: DatabaseId,
     pub through: u64,
     pub chain: Digest,
     pub replay_from: Option<u64>,
@@ -32,7 +32,7 @@ pub struct ImageAnchor {
 
 pub fn capture(cursor: &Cursor) -> Capture {
     Capture(ImageAnchor {
-        incarnation: cursor.incarnation(),
+        database_id: cursor.database_id(),
         through: cursor.cut(),
         chain: cursor.chain(),
         replay_from: cursor.replay_from(),
@@ -44,7 +44,7 @@ pub fn capture(cursor: &Cursor) -> Capture {
 pub enum Refusal {
     Unverified,
     Unpublished,
-    IncarnationMismatch,
+    DatabaseIdMismatch,
     RootMismatch,
     CodecUnsupported,
     HeaderMismatch,
@@ -53,7 +53,7 @@ pub enum Refusal {
     Trimmed,
     InexactSuffix,
     InvalidWindow,
-    ReusedIncarnation,
+    ReusedDatabaseId,
     InvalidLineage,
     /// The image's catalog has rows of `table` neither flushed nor below `through`, so replay from
     /// `through + 1` would miss them.
@@ -88,7 +88,7 @@ pub enum EvidenceKind {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Evidence {
     pub kind: EvidenceKind,
-    pub incarnation: Incarnation,
+    pub database_id: DatabaseId,
     pub floor: u64,
     pub head: u64,
 }
@@ -105,7 +105,7 @@ pub struct CandidateSummary<'a> {
 }
 
 pub struct ImageHeader {
-    pub incarnation: Incarnation,
+    pub database_id: DatabaseId,
     pub through: u64,
     pub chain: Digest,
     pub root: Digest,
@@ -146,9 +146,9 @@ pub fn admit(summary: &CandidateSummary<'_>) -> Result<CutPlan, Refusal> {
     ) {
         return Err(Refusal::Unpublished);
     }
-    if evidence.incarnation != root_published.incarnation || root_published.incarnation != decoded.incarnation
+    if evidence.database_id != root_published.database_id || root_published.database_id != decoded.database_id
     {
-        return Err(Refusal::IncarnationMismatch);
+        return Err(Refusal::DatabaseIdMismatch);
     }
     if root_published.root != decoded.root {
         return Err(Refusal::RootMismatch);
@@ -217,7 +217,7 @@ pub struct ReplayCursor {
 impl ReplayCursor {
     fn restore(anchor: ImageAnchor, evidence: Evidence) -> Result<Self, Refusal> {
         let cursor = Cursor::from_capture(
-            anchor.incarnation,
+            anchor.database_id,
             anchor.through,
             anchor.chain,
             anchor.replay_from,
@@ -252,7 +252,7 @@ impl ReplayCursor {
 
 fn decoded_header<M>(decoded: &Decoded<M>) -> ImageHeader {
     ImageHeader {
-        incarnation: decoded.capture.incarnation,
+        database_id: decoded.capture.database_id,
         through: decoded.capture.through,
         chain: decoded.capture.chain,
         root: decoded.root,
@@ -378,17 +378,17 @@ pub fn install<M: Machine>(
 
 pub fn genesis<M: Machine>(
     cut: VerifiedCut<M>,
-    incarnation: Incarnation,
+    database_id: DatabaseId,
     first: &Delivery<M::Value>,
 ) -> Result<Folded<M>, InstallError<M::Retry, M::Invalid>> {
-    if incarnation == cut.plan.evidence.incarnation {
-        return Err(InstallError::Refused(Refusal::ReusedIncarnation));
+    if database_id == cut.plan.evidence.database_id {
+        return Err(InstallError::Refused(Refusal::ReusedDatabaseId));
     }
     let Some(Entry::Lineage(lineage)) = first.entry() else {
         return Err(InstallError::Refused(Refusal::InvalidLineage));
     };
-    let mut cursor = Cursor::new(incarnation);
-    if lineage.predecessor.incarnation != cut.plan.evidence.incarnation
+    let mut cursor = Cursor::new(database_id);
+    if lineage.predecessor.database_id != cut.plan.evidence.database_id
         || lineage.predecessor.through.0 != cut.plan.target()
         || first.decide(&cursor) != Decision::Apply
     {
@@ -406,7 +406,7 @@ mod tests {
 
     fn header() -> ImageHeader {
         ImageHeader {
-            incarnation: Incarnation([1; 32]),
+            database_id: DatabaseId([1; 32]),
             through: 5,
             chain: [2; 32],
             root: [3; 32],
@@ -422,7 +422,7 @@ mod tests {
         CandidateSummary {
             evidence: Some(Evidence {
                 kind: EvidenceKind::Restart,
-                incarnation: Incarnation([1; 32]),
+                database_id: DatabaseId([1; 32]),
                 floor: 6,
                 head: 8,
             }),
@@ -539,8 +539,8 @@ mod tests {
     fn install_replays_only_the_certified_suffix_from_the_decoded_image() {
         use rtdb_types::kernel::{RootPublish, Pos};
 
-        let incarnation = Incarnation([1; 32]);
-        let folded = Folded::start(incarnation, Count(0));
+        let database_id = DatabaseId([1; 32]);
+        let folded = Folded::start(database_id, Count(0));
         let first = framed(1, folded.cursor(), batch());
         let (folded, _) = step(folded, &first).ok().unwrap();
         let base = capture(folded.cursor()).into_anchor();
@@ -560,13 +560,13 @@ mod tests {
         let candidate = Candidate {
             evidence: Some(Evidence {
                 kind: EvidenceKind::Restart,
-                incarnation,
+                database_id,
                 floor: 2,
                 head: 3,
             }),
             publish_at: 2,
             root_published: ImageHeader {
-                incarnation,
+                database_id,
                 through: 1,
                 chain: base.chain,
                 root: [2; 32],
@@ -626,15 +626,15 @@ mod tests {
     }
 
     #[test]
-    fn successor_requires_a_fresh_incarnation_and_the_exact_predecessor_cut() {
+    fn successor_requires_a_fresh_database_id_and_the_exact_predecessor_cut() {
         use rtdb_types::kernel::{Cut, ForkEdge, Pos};
 
-        let predecessor = Incarnation([1; 32]);
-        let successor = Incarnation([2; 32]);
+        let predecessor = DatabaseId([1; 32]);
+        let successor = DatabaseId([2; 32]);
         let verified_predecessor = || {
             let cursor = Cursor::new(predecessor);
             let image = ImageHeader {
-                incarnation: predecessor,
+                database_id: predecessor,
                 through: 0,
                 chain: cursor.chain(),
                 root: [3; 32],
@@ -645,7 +645,7 @@ mod tests {
                 Candidate {
                     evidence: Some(Evidence {
                         kind: EvidenceKind::Archive,
-                        incarnation: predecessor,
+                        database_id: predecessor,
                         floor: 1,
                         head: 1,
                     }),
@@ -674,7 +674,7 @@ mod tests {
                 &Cursor::new(successor),
                 Entry::Lineage(ForkEdge {
                     predecessor: Cut {
-                        incarnation: predecessor,
+                        database_id: predecessor,
                         through,
                     },
                     evidence: [6; 32],
@@ -682,7 +682,7 @@ mod tests {
             )
         };
         let initialized = genesis(verified_predecessor(), successor, &lineage(Pos(0))).unwrap();
-        assert_eq!(initialized.cursor().incarnation(), successor);
+        assert_eq!(initialized.cursor().database_id(), successor);
         assert_eq!(initialized.cursor().cut(), 1);
         assert!(matches!(
             genesis(verified_predecessor(), successor, &lineage(Pos(1))),
@@ -690,7 +690,7 @@ mod tests {
         ));
         assert!(matches!(
             genesis(verified_predecessor(), predecessor, &lineage(Pos(0))),
-            Err(InstallError::Refused(Refusal::ReusedIncarnation))
+            Err(InstallError::Refused(Refusal::ReusedDatabaseId))
         ));
     }
 }

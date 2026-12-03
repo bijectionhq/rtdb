@@ -19,7 +19,7 @@ pub struct CurrentWriter {
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub struct RequestedWriter {
-    pub incarnation: [u8; 16],
+    pub database_id: [u8; 16],
     pub epoch: u64,
     pub writer: Option<[u8; 16]>,
     pub generation: u64,
@@ -51,14 +51,14 @@ pub fn eq_bytes_16(a: &[u8; 16], b: &[u8; 16]) -> bool {
 verus! {
 
 pub open spec fn admits_store_writer_spec(
-    head_incarnation: Seq<u8>,
+    head_database_id: Seq<u8>,
     current: Option<CurrentWriter>,
     requested: Option<RequestedWriter>,
 ) -> bool {
     match (current, requested) {
         (None, None) => true,
         (Some(cur), Some(req)) => {
-            &&& req.incarnation@ == head_incarnation
+            &&& req.database_id@ == head_database_id
             &&& cur.writer matches Some(cw)
             &&& req.writer matches Some(rw)
             &&& cw@ == rw@
@@ -76,17 +76,17 @@ pub open spec fn admits_store_writer_spec(
 /// Exact blind writer fence check enforced by `FoldMeta::require_store_writer`
 /// before any `rtdb.store.v1.Append` is resolved or ordered.
 #[cfg_attr(verus_keep_ghost, verus_spec(admitted => ensures
-    admitted == admits_store_writer_spec(head_incarnation@, current, requested),
+    admitted == admits_store_writer_spec(head_database_id@, current, requested),
 ))]
 pub fn admits_store_writer(
-    head_incarnation: &[u8; 16],
+    head_database_id: &[u8; 16],
     current: Option<CurrentWriter>,
     requested: Option<RequestedWriter>,
 ) -> bool {
     match (current, requested) {
         (None, None) => true,
         (Some(cur), Some(req)) => {
-            if !eq_bytes_16(&req.incarnation, head_incarnation) {
+            if !eq_bytes_16(&req.database_id, head_database_id) {
                 return false;
             }
             if cur.epoch != req.epoch || req.generation != cur.generation {

@@ -61,7 +61,7 @@ This pass adopts the storage names rtdb-3c landed on `main` (writer lane `8c45bf
   The drive pins the basis before the child's genesis and again before binding, so a deadline driver that finds the intent after a crash redoes `fork` with the same `at`.
   When the returned pin differs from the recorded basis, or the parent refuses `rtdb/basis-retired` or `rtdb/fork-conflict`, the create aborts, as an orphan create does.
   (This pass also had restore fork a successor; the in-place restore pass below replaced that.)
-- **Abort before effect.** A fork aborts through the orphan abort, `Creating(inc) → Dropped`.
+- **Abort before effect.** A fork aborts through the orphan abort, `Creating(db_id) → Dropped`.
   Every aborted child gets a `dispose`; the parent drops its pin with `ForkReleased{child}` once the child is disposed.
   One race is left for storage: a driver that read the intent before the abort can run `fork` after the child's disposal and write the marker again.
   That marker keeps the parent's root from collection for good. It is a leak, not a safety problem.
@@ -118,33 +118,33 @@ This pass adopts the storage names rtdb-3c landed on `main` (writer lane `8c45bf
   - **Create, fork and restore.** `Request::Create` and `Request::Fork` take an optional `history_window_secs`.
     A fork uses the request's window, else its parent's, else the default. A restore keeps the log's own window. A salvage keeps the item's window, so the successor keeps `from`'s: every transition but `Creating` and `Live → Live` keeps it (`names::admits`).
   - **Validated before any intent.** A window over `rtdb_db::MAX_HISTORY_WINDOW` (35 days) is refused with `rtdb.multi/history-window`, the code `MultiDatabase::set_history_window` uses.
-  - **Applied before `Live`.** The drive runs `Finish::Bind` (`Creating → Live`, create and fork) and `Finish::Salvaged` (`Salvaging → Live(to)`) only once it has applied the item's window to the new incarnation.
-    To apply it, the drive activates the incarnation and calls `Holding::set_history_window`, which appends only when `history_window()` differs.
-    A redirect sends the request to the new incarnation's writer. `Gone` waits on the lifecycle item, and a failure fails the step, which is retried like the others.
+  - **Applied before `Live`.** The drive runs `Finish::Bind` (`Creating → Live`, create and fork) and `Finish::Salvaged` (`Salvaging → Live(to)`) only once it has applied the item's window to the new database id.
+    To apply it, the drive activates the database id and calls `Holding::set_history_window`, which appends only when `history_window()` differs.
+    A redirect sends the request to the new database id's writer. `Gone` waits on the lifecycle item, and a failure fails the step, which is retried like the others.
     So a `Live` name always has its window in its log, and the install path does no per-name work.
   - **Changing it.** `Request::SetHistoryWindow{name, history_window_secs}` (role `Reconcile`; `None` means the node's default) applies only to a `Live` name.
-    It CASes `Live(inc) → Live(inc)`, the one transition that changes the window, and then applies the window through the writer. A redirect or a failure leaves the CAS in place, and resending the request is idempotent.
+    It CASes `Live(db_id) → Live(db_id)`, the one transition that changes the window, and then applies the window through the writer. A redirect or a failure leaves the CAS in place, and resending the request is idempotent.
   - **Reads.** `MultiDatabase::history_floor() -> Timestamp` (`9af7022bcc`) is the earliest system time an old-cut read can reach. `RestorePoints` reports it as the readable floor.
 - **Restore points (SPEC §5.9, limit 12; EG-W4).** A fork or restore can land on any system time in the restorable range, as a fork of the current root capped at that time (storage `0ca17b9e60`…`8a15a2bc6e`). The readable floor and the restorable range are reported apart.
   - **Query.** `Request::RestorePoints{name}` (role `Reconcile`, read only) resolves like any name request and is answered by the writer through `Holding::restore_points`. Activating wakes a parked database, which is acceptable for a query.
   - **Answer.** `port::RestorePoints { readable_floor: {system_time_micros, history_window_secs}, restorable: {from_micros, through_micros} }`, from `history_floor()`, `history_window()` and `MultiDatabase::restorable_range()` (read only, no flush or hold).
   - **Restore refusal.** A `rtdb/basis-retired` refusal of `Restore{cut}` keeps its code, category and context, and its message names the restorable range and the readable floor.
-- **Disposal completes through collection (SPEC §5.8 steps 4–7).** Storage no longer deletes a disposed incarnation's root registry: `DomainStorage::dispose` tombstones its roots, and its files go only once the tombstones have lapsed (`c86d75fd21`, `9af7022bcc`).
-  - **The `dispose` item drives it.** When the item fires, the deadlines class sends `Dispose{inc}` to a node of the pool, and `Agent::dispose` runs there. No node needs to hold `inc`. The agent first reads the item's version, then runs `DomainStorage::dispose` (step 5, idempotent) and `DomainStorage::collect_disposed(inc)`, and acts on the answer:
+- **Disposal completes through collection (SPEC §5.8 steps 4–7).** Storage no longer deletes a disposed database id's root registry: `DomainStorage::dispose` tombstones its roots, and its files go only once the tombstones have lapsed (`c86d75fd21`, `9af7022bcc`).
+  - **The `dispose` item drives it.** When the item fires, the deadlines class sends `Dispose{db_id}` to a node of the pool, and `Agent::dispose` runs there. No node needs to hold `db_id`. The agent first reads the item's version, then runs `DomainStorage::dispose` (step 5, idempotent) and `DomainStorage::collect_disposed(db_id)`, and acts on the answer:
     - `Remaining{until}`: it re-arms the item at `until`, which is about one collection grace ahead. `until` is a `rtdb_types::Timestamp` in microseconds, and the item's `due_at` is `Millis`, so the agent divides by 1000 and fires no sooner than one second from now.
-    - `Gone`: step 7. Storage has already deleted `inc`'s registry, prefixes, ledgers and unit keys, so the agent only deletes the `dispose` item. The name went `Dropped`, or `Live(successor)`, when the item was armed (`names::finish`).
+    - `Gone`: step 7. Storage has already deleted `db_id`'s registry, prefixes, ledgers and unit keys, so the agent only deletes the `dispose` item. The name went `Dropped`, or `Live(successor)`, when the item was armed (`names::finish`).
     - `rtdb/not-disposed`, or any other failure: it re-arms the item 30 seconds ahead (`DISPOSE_RETRY`), so the item is not fired on every pass. Only the other failures are returned.
   - **Safe to repeat.** Every re-arm and delete is conditioned on the version read first, so a `dispose` item that a child's detach armed again (step 6) is never moved or cleared by a stale pass.
-  - **Collection of incarnations no node holds.** The domain-wide `collect` in `agent/collect.rs` now also sweeps every disposed incarnation whose tombstones have lapsed, so either path may finish first. A later `collect_disposed` then finds nothing left and answers `Gone`.
-  - **`Destroy` items have their own request.** Until now the reconciler sent a `destroy` item as `Dispose{inc}`, which would tombstone the roots of an incarnation that might still be live, and nothing ever cleared the item. Nothing in the tree arms a `destroy` item today.
+  - **Collection of database ids no node holds.** The domain-wide `collect` in `agent/collect.rs` now also sweeps every disposed database id whose tombstones have lapsed, so either path may finish first. A later `collect_disposed` then finds nothing left and answers `Gone`.
+  - **`Destroy` items have their own request.** Until now the reconciler sent a `destroy` item as `Dispose{db_id}`, which would tombstone the roots of a database id that might still be live, and nothing ever cleared the item. Nothing in the tree arms a `destroy` item today.
     Storage owns key destruction:
-    - a live incarnation's writer destroys its retired generations once the retired-generation grace has passed (`destroy_retired_generation`);
-    - a disposed incarnation's unit keys go in the sweep that `collect_disposed` answers `Gone` for.
+    - a live database id's writer destroys its retired generations once the retired-generation grace has passed (`destroy_retired_generation`);
+    - a disposed database id's unit keys go in the sweep that `collect_disposed` answers `Gone` for.
 
-    So `Obligation::Destroy` now maps to `Act::Destroy` and `peer::Request::Destroy{inc}` (role `Reconcile`). `Agent::destroy` only calls `collect_disposed`, never `dispose`:
+    So `Obligation::Destroy` now maps to `Act::Destroy` and `peer::Request::Destroy{db_id}` (role `Reconcile`). `Agent::destroy` only calls `collect_disposed`, never `dispose`:
     - `Gone` clears the item;
     - `Remaining{until}` re-arms it at `until`;
-    - `rtdb/not-disposed` also clears it, because the writer's grace then owns the keys, and if the incarnation is disposed later its `dispose` item's `Gone` covers them.
+    - `rtdb/not-disposed` also clears it, because the writer's grace then owns the keys, and if the database id is disposed later its `dispose` item's `Gone` covers them.
 
 ### The Logkeeper fork-basis and renewal pass
 
@@ -153,8 +153,8 @@ This pass adopts Logkeeper main `7d93a78` (fork basis in the root genesis), `bb6
 - **Fork basis in the child's genesis (SPEC §5.7).** `GenesisSpec.fork: Option<ForkBasis{parent, at, image}>` is part of the root bytes, so of the log id.
   The adapter's `LogSpec` gains `fork: Option<ForkBasis>`; `Keepers::genesis` passes it through and refuses a malformed basis (`parent == 0` or `at == 0`) with `InvalidInput` before any I/O.
   `HeadLin.fork` exposes `View.fork`: a reader of a child learns its basis from the log.
-  A fork child's genesis carries `ForkBasis{parent: StreamId(parent inc), at: basis.at, image: basis.root}`, built from the recorded `Basis` (`lifecycle::fork_basis`). A create carries `None`.
-- **The incarnation id covers the basis.** `incarnation(&genesis)` is the stream id, so two children with the same nonce and different bases are different logs. Every genesis of a child is built from the basis its intent records:
+  A fork child's genesis carries `ForkBasis{parent: StreamId(parent db_id), at: basis.at, image: basis.root}`, built from the recorded `Basis` (`lifecycle::fork_basis`). A create carries `None`.
+- **The database id id covers the basis.** `database id(&genesis)` is the stream id, so two children with the same nonce and different bases are different logs. Every genesis of a child is built from the basis its intent records:
   - A fork's request builds the basis first, then the genesis from a fresh nonce and that basis, and records both in `Creating`. Only that request holds the nonce, so only it creates the log; a deadline driver that finds the intent without it takes the orphan abort, as before.
 - **The genesis is the child's only record of its basis.** The `forks/<child>` marker is deleted (storage seams lane). The first residence builds `Forked{parent, at, root}` from `HeadLin.fork` alone, with parent = `Uuid::from_u128(fork.parent.0)`. The parent's pins live in its root registry and are released by `ForkReleased{child}` once the child has its own registered root or is disposed.
 - **Renewal in place (SPEC P6).** `rtdb_logkeeper::Keepers::renew(&rtdb_identity::NodeIdentity) -> io::Result<()>` converts to Logkeeper's `transport::NodeIdentity` and calls Logkeeper's `Keepers::renew`. It refuses another key or other names, and keeps the current chain on any refusal. A handle built with `Keepers::over` has no certificate and returns `Ok`.
@@ -165,15 +165,15 @@ This pass adopts Logkeeper main `7d93a78` (fork basis in the root genesis), `bb6
 
 ### The in-place restore pass
 
-Restore no longer forks a successor incarnation, ends the old one and moves the name.
+Restore no longer forks a successor database id, ends the old one and moves the name.
 That design broke erasure: an erase in the successor never reached the ended predecessor's files and keys before δ_e.
-A restore now happens in place, on the same incarnation, log, keys and name (SPEC §5.9).
+A restore now happens in place, on the same database id, log, keys and name (SPEC §5.9).
 
 - **Requests.** `Request::RestoreAt{name, as_of, keep_undone}` and `Request::Restore{name, cut, keep_undone}` (`keep_undone` is serde default `false` and omitted when false).
-  Both resolve the name item, which must be `Live(inc)`, activate `inc`'s writer, and call `Holding::restore_to(as_of_micros, keep_undone) -> Restored`.
+  Both resolve the name item, which must be `Live(db_id)`, activate `db_id`'s writer, and call `Holding::restore_to(as_of_micros, keep_undone) -> Restored`.
   `Restore{cut}` first maps the cut to the system time of the newest retained root at or below it (`Holding::cut_time`: `retained_root(Some(cut))`, then `MultiDatabase::basis_time`).
-  The answer is `Outcome::Restored{name, inc, restored: {cap, at, root, kept}}`.
-- **No intent, no transition.** The name item is only read as `Live(inc)` and stays `Live(inc)`; there is no CAS, no lifecycle item and nothing for `reconcile.rs` to resume.
+  The answer is `Outcome::Restored{name, db_id, restored: {cap, at, root, kept}}`.
+- **No intent, no transition.** The name item is only read as `Live(db_id)` and stays `Live(db_id)`; there is no CAS, no lifecycle item and nothing for `reconcile.rs` to resume.
   A concurrent drop or move is decided by the log: the writer's tenure is fenced or the log is ended, and the restore's append is refused.
 - **Writer side (`Agent::restore_log`).** Under the holding's tenure and its turn lock, the writer:
   1. answers the head's last `Restored` when it is already at `as_of`, and changes nothing (idempotent repeat);
@@ -182,10 +182,10 @@ A restore now happens in place, on the same incarnation, log, keys and name (SPE
   4. arms what the restored head owes, then releases to nobody, so the next activation installs the restored head.
   The storage calls sit in two functions behind one `TODO(storage round 32): confirm signature` in `agent.rs`, so adopting the landed API is a one-spot change. If `restore_to` fences the tenure itself, step 2 stays as the view close.
 - **Masking.** A `Restored` record changes answers at older cuts, so it is appended with the masking bit (CONTRACT §5a). Storage sets it; the control plane only calls `restore_to`.
-- **`keep_undone`.** Storage first forks the pre-restore head into a new incarnation and reports it as `kept`, which the answer carries so the caller can find it. Binding it to a name of the caller's choice (`keep_as`) is not done yet (see the gaps).
-- **Salvage still moves the name.** A declared-loss salvage builds a new incarnation from the archive because the old log has lost its majority and cannot take an append. It keeps its own minimal state, `Salvaging{from, to, cut, lost}`, and its existing steps: wait for `to`'s log, `End{from}` (best effort), then `Finish::Salvaged` (`Salvaging → Live(to)`). `End{successor}` otherwise remains only for drop and pool moves.
+- **`keep_undone`.** Storage first forks the pre-restore head into a new database id and reports it as `kept`, which the answer carries so the caller can find it. Binding it to a name of the caller's choice (`keep_as`) is not done yet (see the gaps).
+- **Salvage still moves the name.** A declared-loss salvage builds a new database id from the archive because the old log has lost its majority and cannot take an append. It keeps its own minimal state, `Salvaging{from, to, cut, lost}`, and its existing steps: wait for `to`'s log, `End{from}` (best effort), then `Finish::Salvaged` (`Salvaging → Live(to)`). `End{successor}` otherwise remains only for drop and pool moves.
 - **Deleted.** `NameState::Restoring` and its `admits` rules, `NameItem::{restoring, restored, reverted}`, `rtdb_lineage::{restore_nonce, Step::Successor, Finish::{Restored, Reverted}}`, the `Successor` step, the revert path and the rule that a restore keeps the fork depth.
-- **Name states** (`rtdb_directory::names`): `Creating{inc, basis?}`, `Live{inc}`, `Dropping{inc}`, `Salvaging{from, to, cut, lost}`, `Moving{inc, from_pool, to_pool}` and `Dropped`. A restore is not among them.
+- **Name states** (`rtdb_directory::names`): `Creating{db_id, basis?}`, `Live{db_id}`, `Dropping{db_id}`, `Salvaging{from, to, cut, lost}`, `Moving{db_id, from_pool, to_pool}` and `Dropped`. A restore is not among them.
 
 ### Certificates name no role
 
@@ -255,8 +255,8 @@ Storage's zone peer cache (`5adf445528`) asks a same-zone peer for a disk-cache 
 
 ### Placement gaps
 
-1. **The writer outside the reader set.** After a move, drain or overload, the writer can sit outside `rank(inc)[..read_fanout]`.
-   **Choice:** the writer stays in the reader set; nothing rebinds it toward `rank[0]`. `candidates::readers(inc, route, members, now, read_fanout)` returns the writer first, when the route names a member that passes the hard filters, then `rank` without it, `read_fanout` members in all.
+1. **The writer outside the reader set.** After a move, drain or overload, the writer can sit outside `rank(db_id)[..read_fanout]`.
+   **Choice:** the writer stays in the reader set; nothing rebinds it toward `rank[0]`. `candidates::readers(db_id, route, members, now, read_fanout)` returns the writer first, when the route names a member that passes the hard filters, then `rank` without it, `read_fanout` members in all.
    Reasons:
    - The writer is the one reader that never catches up.
    - A rebind costs a tenure handoff. It would also fight the drain or overload that moved the writer: `rank[0]` may be the node that shed it.
@@ -288,12 +288,12 @@ Storage's zone peer cache (`5adf445528`) asks a same-zone peer for a disk-cache 
 A database that commits an `Erase` and then scales to zero must still meet its legal erasure deadline δ_e.
 A parked database runs nothing, so the control plane wakes it. This pass wires the storage ports landed in `54acf2aa68`, `30d026b686`, `500fa4c301` and `ca461f956e`.
 
-- **Owed items.** `rtdb_directory::Obligation::Owed{pool, reason, through, exact}` is a P4 due item, `due#<domain>#<bucket>#<inc>#<reason>`.
+- **Owed items.** `rtdb_directory::Obligation::Owed{pool, reason, through, exact}` is a P4 due item, `due#<domain>#<bucket>#<db_id>#<reason>`.
   - `through` is the log position of the head the obligations were folded at (`rtdb_db::ObligationSet`, storage `44850ed37c`), serde default 0. Positions grow across epochs.
   - `exact` (serde default `false`) marks an idle arm at the obligation's exact time (park, tenure end, pool move); a serving writer's arms and clears (`tend`, commit-time) are not exact.
   - Every write of an owed item is conditioned on its rank `owed_rank(through, exact) = through * 2 + exact`, which orders `(through, exact)` lexicographically in one number. `Table::arm_owed` writes only when the key holds nothing or an item of rank `≤` the new one, and `Table::clear_owed(key, through, exact)` deletes only an item of rank `≤` its own. Equal ranks overwrite. Both use `Condition::OwedRank`: one comparison on the `owed_rank` attribute on DynamoDB (an item without it reads as 0), and the check under the file table's lock elsewhere. A failed condition is success: a newer fold, or an exact arm of the same fold, owns the item.
   - `OwedReason` mirrors `rtdb_db::ObligationReason`: `FinishRotation`, `WakeLaggards`, `RetirementDeadline` and `ErasureDeadline`.
-  - Each reason has its own `DueKind` (`finish_rotation`, `wake_laggards`, `retirement_deadline`, `erasure_deadline`), so an incarnation holds at most one item per reason. Storage reports at most one obligation per reason.
+  - Each reason has its own `DueKind` (`finish_rotation`, `wake_laggards`, `retirement_deadline`, `erasure_deadline`), so a database id holds at most one item per reason. Storage reports at most one obligation per reason.
   - The deadlines class maps all four to `Act::Activate` in `pool`, as it does detach, erase pull, flush and erase.
   - The writer owns the items, and the reconciler only fires them. A wake that fails leaves the item due, so it fires again.
   - The items are timeliness only (EA15). An item that fires early or twice wakes a database that owes nothing, and that writer clears it.
@@ -303,14 +303,14 @@ A parked database runs nothing, so the control plane wakes it. This pass wires t
     If an arm fails, the park is refused: the job loop restarts, nothing is released, and the holding keeps serving.
   - *Planned release, drain, serving watchdog and certificate standing* (`Agent::end_tenancy`):
     1. The view closes and `shutdown_writer` stops appends.
-    2. The agent folds the obligations from the closed database (`MultiDatabase::obligations`). If that fails, it uses `DomainStorage::obligations(inc, log)`.
+    2. The agent folds the obligations from the closed database (`MultiDatabase::obligations`). If that fails, it uses `DomainStorage::obligations(db_id, log)`.
     3. It arms them at their exact times, then releases.
 
     If an arm fails, no release is sent. The tenure then fails over after `q_W`, and the items the writer armed while it served stand.
   - *Pool move* (`Agent::extend_log`): the same, with `Activate` aimed at the new pool once `extend` succeeds, and at this pool otherwise.
   - *End* (`Agent::end_log`): arms nothing. An ended log is disposed of, and its keys go with its files.
   - *Fenced holding*: arms nothing. The new tenure's writer owns the items.
-  - *Crash*: there is no RTDB route. The writer's process is gone, and Logkeeper's steward takes custody without telling RTDB. The RT reconciler observes only due items and drill names, never an idle incarnation, so it never sees one to arm for.
+  - *Crash*: there is no RTDB route. The writer's process is gone, and Logkeeper's steward takes custody without telling RTDB. The RT reconciler observes only due items and drill names, never an idle database id, so it never sees one to arm for.
     So a writer keeps its items armed while it serves:
     - `Agent::run_owed` runs every `TEND_EVERY` (60 seconds) and calls `Agent::tend` for each holding.
     - An obligation due within `COVER` (5 minutes) is armed `COVER` ahead. The serving writer does that work itself, so the item only covers its crash.
@@ -327,9 +327,9 @@ A parked database runs nothing, so the control plane wakes it. This pass wires t
   - *Install failure after a claim* (`activate_verdict`): the release is immediate, and nothing new is armed, because nothing was served. The item that fired the wake is still due, so it fires again.
 - **On wake.** `open_writer` finishes a pending erasure (`finish_pending_erasure`) but runs no reclaim pass. `park` doesn't run one either, and a flush runs only `reclaim_generations`, and only after a cut.
   So applying ancestors' notices, waking laggards, and destroying a generation at its deadline need `reclaim_keys`.
-  After each install, `Agent::install` spawns `tend(inc, reclaim = true)`. It runs `reclaim_keys` off the activation's path, then re-arms the items as a serving writer does.
+  After each install, `Agent::install` spawns `tend(db_id, reclaim = true)`. It runs `reclaim_keys` off the activation's path, then re-arms the items as a serving writer does.
   The periodic tend runs `reclaim_keys` again whenever an obligation is due.
-- **No park while notices are owed.** After `serving.park()`, and before arming or releasing, `Agent::park` checks `DomainStorage::owes_notices(inc)`.
+- **No park while notices are owed.** After `serving.park()`, and before arming or releasing, `Agent::park` checks `DomainStorage::owes_notices(db_id)`.
   While it is true, or when the check fails, the agent runs `reclaim_keys` to apply the notices, restarts the job loop, and keeps serving.
   The check reads the newest *registered* root, so it runs after the park's flush has registered the root that applies the notices. Checking before the flush would never let a freshly woken descendant park.
 - **Waker** (`multi/src/waker.rs`). `PoolWaker` implements `rtdb_db::DescendantWaker` as `Activate` without a splice: `Ingress::wake` over the node's own `Dialer`, since the `Node` role may send `Activate`.
@@ -488,7 +488,7 @@ process writes.
   (`rtdb/fork-depth`) own it.
 - `Role::Reconcile`, replaced by `Role::Control`; then `Role::Steward`.
 - The intent-state lifecycle: `multi/src/application.rs`, `application/{lifecycle,port}.rs`, `install.rs`,
-  `directory/src/names.rs` and `rtdb_lineage`'s name states, plans and nonces (`rtdb-lineage` keeps `Inc`, `Digest`
+  `directory/src/names.rs` and `rtdb_lineage`'s name states, plans and nonces (`rtdb-lineage` keeps `LineageDbId`, `Digest`
   and `validate_deployment_name`).
 - The reconciler (`reconcile.rs`, `rtdb-multi reconcile`, `Forward`) and the `Lifecycle`, `Dispose` and `Destroy`
   peer requests.
@@ -518,7 +518,7 @@ and the Flight DST effect queue is RTDB's (`rtdb_logkeeper::testing::dst`).
 **Closed by storage's writer-seam rounds 3 and 4** (`f4e7999506`, `edc5bb4db9`, `b74e972cc4`, `d154db8655`,
 `d290ce43b8`, `c7bf0db7d6`): the mirror carries `Next::End{lost, evidence}` and the control plane passes the
 operator's `LossEvidence`; the memory mirror lets anyone fence a fenced segment, so a takeover passes; segment timers
-fence again (their markers carry the members); `DomainStorage::{residence(inc, signer), newest_root, lost_successor}`,
+fence again (their markers carry the members); `DomainStorage::{residence(db_id, signer), newest_root, lost_successor}`,
 `MultiDatabase::{lost_parent, unflushed_bytes, needs_reseal, fence_for_move}` and `Won::{reseal, failover}` are
 wired; `domain_storage` takes no `WitnessSource`.
 
@@ -620,7 +620,7 @@ The control role already reads `name/` and `member/` and writes `route/`. Nodes 
 | `rtdb-directory` | The registers (`route/`, `name/`, `member/`, `due/`) on a `ConditionalStore` | none |
 | `rtdb-tenure` | The writer session Kafka replication's writer driver runs | none |
 | `rtdb-logkeeper` | P1 adapter: the `log::Log` mirror and its pass-through to Logkeeper's r4 log | `rtdb-identity`, Logkeeper `main` |
-| `rtdb-lineage` | `Inc`, `Digest`, `validate_deployment_name` | none |
+| `rtdb-lineage` | `LineageDbId`, `Digest`, `validate_deployment_name` | none |
 | `rtdb-crypt` | P5 `BucketKeyService` (plus the old `Kms`/`LocalKms` storage still uses) | none |
 | `rtdb-multi` | Processes `node`, `worker`, `ingress`, `control`: agent, relay, ingress, the cell lifecycle, the admin API, the adapter's lifecycle actions | all of the above, plus `rtdb-db`, `rtdb-node`, `rtdb-server` |
 | `rtdb-simulation` | Session splice simulation | `rtdb-multi` |
@@ -635,7 +635,7 @@ Those marked *new* do not exist yet.
 pub async fn park(&mut self) -> Result<Parked>;                       // dev/doc/bounded-writer-cutover.md §6
 pub async fn open_writer(&mut self, won: Won) -> Result<Pos>;         // §6.1
 pub async fn retained_root(&mut self, at: Option<u64>) -> Result<(u64, rtdb_lineage::Digest)>;   // landed: held 15 min, else rtdb/basis-retired
-pub async fn fork(&mut self, child: rtdb_lineage::Inc, at: u64) -> Result<(u64, rtdb_lineage::Digest)>;   // landed: marker + Fork{child, at, root}; rtdb/fork-conflict
+pub async fn fork(&mut self, child: rtdb_lineage::LineageDbId, at: u64) -> Result<(u64, rtdb_lineage::Digest)>;   // landed: marker + Fork{child, at, root}; rtdb/fork-conflict
 pub async fn set_history_window(&mut self, window: Duration) -> Result<()>;   // landed: writer only; rtdb.multi/history-window past 35 d
 pub fn history_window(&self) -> Duration;                                     // landed: the head's fold
 pub fn history_floor(&self) -> Timestamp;                                     // landed: the readable floor
@@ -650,12 +650,12 @@ pub enum RetainedKind { Head, Recovery, Held }                                //
 // rtdb_db::DomainStorage (landed): one storage domain's objects and keys, rooted at data/<domain>/
 pub fn new(domain: DomainId, store: Arc<dyn ObjectStore>, keys: Arc<dyn KeyService>, options: DomainOptions) -> Self;
 pub fn domain(&self) -> DomainId;                                                                 // = rtdb_crypt::StorageDomain
-pub async fn residence(&self, inc: Uuid, signer: Arc<dyn rtdb_identity::Signer>) -> Result<MultiDatabase>;   // seated by open_writer(Won)
-pub async fn scratch(&self, inc: Uuid) -> Result<MultiDatabase>;                                   // never claims or appends
-pub async fn dispose(&self, inc: Uuid) -> Result<()>;                                              // tombstones the roots, idempotent
+pub async fn residence(&self, db_id: Uuid, signer: Arc<dyn rtdb_identity::Signer>) -> Result<MultiDatabase>;   // seated by open_writer(Won)
+pub async fn scratch(&self, db_id: Uuid) -> Result<MultiDatabase>;                                   // never claims or appends
+pub async fn dispose(&self, db_id: Uuid) -> Result<()>;                                              // tombstones the roots, idempotent
 pub async fn newest_root(&self, db: Uuid) -> Result<Option<ColdImage>>;                            // a cut root or the birth ForkRoot
 pub async fn lost_successor(&self, from: Uuid) -> Result<Option<Uuid>>;                            // lost/<from>
-pub async fn collect_disposed(&self, inc: Uuid) -> Result<DisposalProgress>;                       // Remaining{until: Timestamp} | Gone; rtdb/not-disposed
+pub async fn collect_disposed(&self, db_id: Uuid) -> Result<DisposalProgress>;                       // Remaining{until: Timestamp} | Gone; rtdb/not-disposed
 pub async fn collect(&self) -> Result<Collected>;                                                 // run on nodes; duplicate-safe
 pub async fn serve_jobs(&self, listener: TcpListener, tls: Arc<rustls::ServerConfig>, cancel: CancellationToken) -> Result<()>;   // workers
 
@@ -723,7 +723,7 @@ These were not edited. Each listed file still uses the named mechanism, and rtdb
 
    `RootCertStore` must be the same `rustls` 0.23 that RTDB patches in from `vendor/rustls`.
 3. **Storage names.** `Agent::install` calls `MultiServing::new(database, memory)`; `main` takes a third `buffers: Arc<BufferPool>`, and neither `DomainStorage` nor `Node` exposes the pool.
-   Storage is also expected to change `DomainStorage::residence(inc, log, epoch, signer)`; the node will pass `identity.signer()` (`rtdb_identity::Signer`) once it lands.
+   Storage is also expected to change `DomainStorage::residence(db_id, log, epoch, signer)`; the node will pass `identity.signer()` (`rtdb_identity::Signer`) once it lands.
 4. **Storage crates.** The storage crates listed above do not compile until rtdb-3c finishes. This includes `server/src/multi.rs`, which `rtdb-multi` links through `rtdb-server`.
 5. **Cargo.lock.** It must be regenerated: it lacks `rtdb-identity-issuer`, `rtdb-identity`, `aws-sdk-kms` and `aws-sdk-acmpca`, and still lists `rtdb-keystore-file` and the removed dependencies. `aws-sdk-acmpca` is not in the local cache, so the `aws` feature needs network access on its first build.
 6. **Verus.** Areas in `verification/verus` name deleted tenure functions: `takeover_policy` (`choose`), `activation` (`fresh`, `drained`, `at_inspected_head`) and `writer_session` (`accepts_committed`). This change does not touch `verification/`.
@@ -733,7 +733,7 @@ These were not edited. Each listed file still uses the named mechanism, and rtdb
 
 - **Renewal of other chain copies.** Only the keepers' transport registers an install hook. Any other consumer that copies the chain at startup, rather than reading `NodeIdentity` at each handshake, keeps the old chain until it reconnects.
 - **In-place restore waits for storage round 32.** `MultiDatabase::restore_to` and `last_restored` are not on `main`; `agent.rs` is written against the expected shape behind one `TODO(storage round 32)`.
-- **`keep_undone` forks have no name.** The kept incarnation is reported in `Outcome::Restored` only. Binding it to a caller-chosen name (`keep_as`) through the create path needs its basis in storage's answer; until then nothing arms its `detach` or `dispose`, so an unwanted kept fork is a storage leak (`TODO(keep_as)` in `lifecycle.rs`).
+- **`keep_undone` forks have no name.** The kept database id is reported in `Outcome::Restored` only. Binding it to a caller-chosen name (`keep_as`) through the create path needs its basis in storage's answer; until then nothing arms its `detach` or `dispose`, so an unwanted kept fork is a storage leak (`TODO(keep_as)` in `lifecycle.rs`).
 - **A restore drops the holding.** The writer releases after `Restored`, so open sessions reconnect and the next activation reinstalls the restored head.
 - **Items written as `restoring`.** A name item left in the old `Restoring` state no longer deserializes. None should exist before the cutover runs.
 - **History-window and restore-point requests: closed.** They are admin requests again (`78fc1c7b65`), bounded by the

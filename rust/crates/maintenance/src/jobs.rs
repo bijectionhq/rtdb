@@ -4,7 +4,7 @@
 //! that root, read-only, writes its outputs under fresh object names, and answers with the job's `Publish`. The writer
 //! decides that record and appends it through its own write pipeline; a worker never writes a log.
 //!
-//! - A job names its database incarnation, the root it was planned at and its identity at that root, never its inputs:
+//! - A job names its database id, the root it was planned at and its identity at that root, never its inputs:
 //!   the worker plans the job again from the root, so a request cannot make it read what the root does not name.
 //! - Building is idempotent. A job the root no longer offers is `NotOffered`, and the writer's decision on a stale
 //!   result (`AlreadyApplied`, `InputNotLive`) is an outcome, not an error.
@@ -55,7 +55,7 @@ pub enum JobKind {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct JobRequest {
-    pub incarnation: [u8; 16],
+    pub database_id: [u8; 16],
     pub root: JobRoot,
     pub job: JobKind,
     /// The erase ledgers of the database's lineage chain as the writer read them when it planned the job: the worker
@@ -84,14 +84,14 @@ impl LedgerMark {
 }
 
 impl JobRequest {
-    /// The request for `job`, planned at `root` of the database `incarnation`.
-    pub fn compaction(incarnation: [u8; 16], root: JobRoot, ledger: LedgerMark, job: &CompactionJob) -> Self {
-        Self { incarnation, root, ledger, job: JobKind::Compaction { table: job.table.clone(), output: job.output.to_string() } }
+    /// The request for `job`, planned at `root` of the database `database id`.
+    pub fn compaction(database_id: [u8; 16], root: JobRoot, ledger: LedgerMark, job: &CompactionJob) -> Self {
+        Self { database_id, root, ledger, job: JobKind::Compaction { table: job.table.clone(), output: job.output.to_string() } }
     }
 
-    pub fn artefact(incarnation: [u8; 16], root: JobRoot, ledger: LedgerMark, job: &ArtefactJob) -> Self {
+    pub fn artefact(database_id: [u8; 16], root: JobRoot, ledger: LedgerMark, job: &ArtefactJob) -> Self {
         let ArtefactDefinition { table, kind, id, version, .. } = &job.definition;
-        Self { incarnation, root, ledger, job: JobKind::Artefact {
+        Self { database_id, root, ledger, job: JobKind::Artefact {
             table: table.clone(), kind: kind.clone(), id: id.to_string(), version: *version,
             tries: job.tries().iter().map(ToString::to_string).collect(),
         } }
@@ -99,7 +99,7 @@ impl JobRequest {
 
     /// What a dispatcher ranks workers by: one table's jobs, or one kind's pass, go to the same worker while it lives.
     pub fn affinity(&self) -> Vec<u8> {
-        let mut key = self.incarnation.to_vec();
+        let mut key = self.database_id.to_vec();
         match &self.job {
             JobKind::Compaction { table, .. } | JobKind::Artefact { table, .. } => {
                 key.extend_from_slice(table.schema.as_bytes());
@@ -239,7 +239,7 @@ mod tests {
 
     fn request(output: &str) -> JobRequest {
         JobRequest {
-            incarnation: [1; 16], root: JobRoot { through: 9, digest: [2; 32], horizon: Timestamp::MIN, epoch: 1 },
+            database_id: [1; 16], root: JobRoot { through: 9, digest: [2; 32], horizon: Timestamp::MIN, epoch: 1 },
             ledger: LedgerMark::default(), job: JobKind::Compaction { table: TableRef::new("public", "docs"), output: output.into() },
         }
     }

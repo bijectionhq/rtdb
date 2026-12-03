@@ -35,7 +35,7 @@ pub struct CustodyPayload {
 /// placements that commit to them.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub(super) struct CustodyGroup {
-    /// The incarnation that created the group, whose key seals its rows in every descendant.
+    /// The database id that created the group, whose key seals its rows in every descendant.
     origin: [u8; 16],
     #[serde(default)]
     created: Option<Basis>,
@@ -83,7 +83,7 @@ impl CustodyGroup {
         if self.created.is_some_and(|created| created > at) { return None; }
         let mut hash = Sha256::new();
         hash.update(b"rtdb/v2/custody-inventory\0");
-        hash.update(at.incarnation());
+        hash.update(at.database_id());
         hash.update(group);
         let mut placements = 0;
         if let Some(original) = self.original.as_ref().filter(|original| placed_by(original.written, at)) {
@@ -111,19 +111,19 @@ impl CustodyGroup {
         })
     }
 
-    /// This group in a fork child `incarnation`: its creation and revocation re-expressed at the same positions, since
+    /// This group in a fork child `database id`: its creation and revocation re-expressed at the same positions, since
     /// they only order; its placements keep the bases their protected rows and commitments name.
     /// The child settles nothing of the releases still live at the fork, which the parent's carriers deliver; it holds
     /// them as drained, so its own revocation does not wait on them.
     /// [`CustodyGroup::in_child`] for a fork at the parent's cut `(position, time)` below its basis root: `None` for a
     /// group created after the cut, and a group revoked after it is live in the child.
     /// Its reservations and terminal releases are kept whatever their time: each only refuses a reuse of its placement.
-    pub(super) fn in_child_at(&self, incarnation: [u8; 16], position: u64, time: Timestamp) -> Option<Self> {
+    pub(super) fn in_child_at(&self, database_id: [u8; 16], position: u64, time: Timestamp) -> Option<Self> {
         let after = |basis: Option<Basis>, at: Option<Timestamp>| {
             basis.is_some_and(|basis| basis.position() > position) || at.is_some_and(|at| at > time)
         };
         if after(self.created, self.created_at) { return None; }
-        let mut child = self.in_child(incarnation);
+        let mut child = self.in_child(database_id);
         if after(self.revoked, self.revoked_at) {
             child.revoked = None;
             child.revoked_at = None;
@@ -131,7 +131,7 @@ impl CustodyGroup {
         Some(child)
     }
 
-    /// This group after a restore of its own incarnation to the cut `(position, time)`: `None` for a group created
+    /// This group after a restore of its own database id to the cut `(position, time)`: `None` for a group created
     /// after the cut that has been neither revoked nor released, and otherwise the group as it stands, its revocation and
     /// releases included whatever their time.
     pub(super) fn restored_at(&self, position: u64, time: Timestamp) -> Option<Self> {
@@ -140,8 +140,8 @@ impl CustodyGroup {
         (!created_after || self.revoked.is_some() || !self.releases.is_empty()).then(|| self.clone())
     }
 
-    pub(super) fn in_child(&self, incarnation: [u8; 16]) -> Self {
-        let rebase = |basis: Basis| Basis::new(incarnation, basis.position());
+    pub(super) fn in_child(&self, database_id: [u8; 16]) -> Self {
+        let rebase = |basis: Basis| Basis::new(database_id, basis.position());
         let releases = self.releases.iter().filter(|(_, release)| release.phase.terminal())
             .map(|(id, release)| (*id, release.clone())).collect();
         Self { created: self.created.map(rebase), revoked: self.revoked.map(rebase), releases, live_releases: 0, ..self.clone() }
@@ -233,7 +233,7 @@ impl FoldMeta {
         })
     }
 
-    /// The incarnation that created `group`, under whose key its rows are sealed.
+    /// The database id that created `group`, under whose key its rows are sealed.
     pub fn custody_origin(&self, group: CustodyGroupId) -> Option<[u8; 16]> {
         Some(self.custody.get(&group)?.origin)
     }
@@ -246,13 +246,13 @@ impl FoldMeta {
     /// The groups an ancestor created that this fold has revoked: its own copies of their rows are dropped, while the
     /// ancestor's key, which it does not own, stays.
     pub fn revoked_inherited_custody(&self) -> impl Iterator<Item = CustodyGroupId> + '_ {
-        let own = self.head.basis.incarnation();
+        let own = self.head.basis.database_id();
         self.custody.iter().filter(move |(_, group)| group.revoked.is_some() && group.origin != own).map(|(id, _)| *id)
     }
 
-    /// Each custody group an ancestor created that this incarnation's history revoked, with the revocation's position.
+    /// Each custody group an ancestor created that this database id's history revoked, with the revocation's position.
     pub fn inherited_revocations(&self) -> impl Iterator<Item = (CustodyGroupId, rtdb_types::kernel::Pos)> + '_ {
-        let own = self.head.basis.incarnation();
+        let own = self.head.basis.database_id();
         self.custody.iter().filter(move |(_, group)| group.origin != own)
             .filter_map(|(id, group)| Some((*id, rtdb_types::kernel::Pos(group.revoked?.position()))))
     }
@@ -261,10 +261,10 @@ impl FoldMeta {
         self.custody.get(&group)?.revoked
     }
 
-    /// Each group this incarnation created and has revoked, with the legal deadline by which its rows are unreadable
+    /// Each group this database id created and has revoked, with the legal deadline by which its rows are unreadable
     /// everywhere: the revocation's system time plus [`super::LEGAL_ERASURE_BOUND`].
     pub fn custody_erase_by(&self) -> impl Iterator<Item = (CustodyGroupId, Timestamp)> + '_ {
-        let own = self.head.basis.incarnation();
+        let own = self.head.basis.database_id();
         let bound = i64::try_from(super::LEGAL_ERASURE_BOUND.as_micros()).unwrap_or(i64::MAX);
         self.custody.iter().filter(move |(_, group)| group.origin == own)
             .filter_map(move |(id, group)| Some((*id, Timestamp(group.revoked_at?.0.saturating_add(bound)))))
@@ -287,7 +287,7 @@ impl FoldMeta {
             return Err(Anomaly::fault("rtdb/custody-fold", "Invalid resolved custody group creation"));
         }
         self.custody.insert(id, Arc::new(CustodyGroup {
-            origin: self.head.basis.incarnation(), created: Some(self.head.basis), created_at: Some(self.head.system_time),
+            origin: self.head.basis.database_id(), created: Some(self.head.basis), created_at: Some(self.head.system_time),
             ..CustodyGroup::default()
         }));
         Ok(())

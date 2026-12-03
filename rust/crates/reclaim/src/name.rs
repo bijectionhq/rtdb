@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-pub use rtdb_types::kernel::{Digest, Incarnation, Name, Src};
+pub use rtdb_types::kernel::{Digest, DatabaseId, Name, Src};
 use rtdb_types::{Timestamp, kernel::Coord};
 
 pub type Position = u64;
@@ -45,9 +45,9 @@ impl From<SourcePosition> for Coord {
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum Owner {
-    Session(Incarnation),
+    Session(DatabaseId),
     Hold(u128),
-    Fork(Incarnation),
+    Fork(DatabaseId),
     Recovery(u128),
 }
 

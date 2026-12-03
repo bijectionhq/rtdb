@@ -13,7 +13,7 @@ impl FoldMeta {
     /// format floor and the history window, and its lineage, so the child joins the parent's fork family.
     /// The placements, the store floor and reading and the format floor are not versioned, so the child takes the
     /// root's: each only refuses more than the cut's would have.
-    /// It starts fresh with what belongs to the parent's incarnation or tenure: (2) its head, fork edge, store-writer
+    /// It starts fresh with what belongs to the parent's database id or tenure: (2) its head, fork edge, store-writer
     /// fences, custody transfers, scoped and Store holds, attached databases, fork pins and its erases' deadlines.
     /// It derives (3) the ancestor and successor cursors from the parent's metadata, with the parent's cursor at the
     /// cut's position so the child applies every notice the parent wrote after the cut, including those inside the root.
@@ -61,14 +61,14 @@ impl FoldMeta {
             return Err(Anomaly::fault("rtdb/fork-past-pin", "The pinned root's fold metadata runs past the pinned position"));
         }
         if let Some(cut) = cut
-            && (cut.basis.incarnation() != parent_id || cut.basis.position() > at || cut.system_time > head.system_time)
+            && (cut.basis.database_id() != parent_id || cut.basis.position() > at || cut.system_time > head.system_time)
         {
             return Err(Anomaly::incorrect("rtdb/fork-past-root", "A fork's cut must be the parent's, at or below its basis root"));
         }
         // A cut at the root's own head caps nothing.
         let cap = cut.filter(|cut| cut.system_time < head.system_time)
             .map(|cut| ForkCap { at, position: cut.basis.position(), system_time: cut.system_time });
-        // A definition's basis only orders it against the child's own bases, which name the child's incarnation.
+        // A definition's basis only orders it against the child's own bases, which name the child's database id.
         let rebase = |basis: Basis| Basis::new(child, basis.position());
         let definitions = definitions.iter().filter_map(|(table, history)| {
             let history = history.iter().filter(|defined| cap.is_none_or(|cap| defined.set_by(cap.system_time))).map(|defined| {
@@ -113,7 +113,7 @@ pub fn fork_too_deep() -> Anomaly {
 mod tests {
     use rtdb_types::{
         EntityId, Interval, TableRef, Timestamp,
-        kernel::{Cut as KernelCut, Incarnation, LineageId, Pos},
+        kernel::{Cut as KernelCut, DatabaseId, LineageId, Pos},
     };
 
     use super::*;
@@ -129,7 +129,7 @@ mod tests {
     }
 
     fn lineage(at: u64) -> ForkEdge {
-        ForkEdge { predecessor: KernelCut { incarnation: Incarnation([1; 32]), through: Pos(at) }, evidence: [7; 32] }
+        ForkEdge { predecessor: KernelCut { database_id: DatabaseId([1; 32]), through: Pos(at) }, evidence: [7; 32] }
     }
 
     fn parent() -> Result<FoldMeta> {
@@ -179,7 +179,7 @@ mod tests {
         assert_eq!(child.history_window(), std::time::Duration::from_micros(5));
         assert_eq!(child.edge(), Some(lineage(3)));
         assert_eq!(child.lineage(), LineageId(PARENT), "a fork child joins its parent's fork family");
-        assert_eq!(child.ancestors(), [crate::fold_meta::Ancestor { incarnation: PARENT, forked_at: 3 }]);
+        assert_eq!(child.ancestors(), [crate::fold_meta::Ancestor { database_id: PARENT, forked_at: 3 }]);
 
         let placed = child.custody_placement_at([5; 16], PLACEMENT, child.head().basis)?.and_then(|entry| entry.occurrence);
         assert_eq!(placed.map(|occurrence| occurrence.written), Some(Basis::new(PARENT, 1)),
@@ -239,7 +239,7 @@ mod tests {
         assert_eq!(child.fork_caps(), [ForkCap { at: 3, position: 1, system_time: Timestamp(150) }]);
         assert_eq!(child.inherited_cap(Pos(3)), Some(Timestamp(150)), "a file the root holds is capped at the cut");
         assert_eq!(child.inherited_cap(Pos(4)), None, "a file the child admits is its own");
-        assert_eq!(child.ancestors(), [crate::fold_meta::Ancestor { incarnation: PARENT, forked_at: 3 }]);
+        assert_eq!(child.ancestors(), [crate::fold_meta::Ancestor { database_id: PARENT, forked_at: 3 }]);
         assert_eq!(child.history_window(), parent.history_window());
         assert_eq!(child.materialized_through(3).fork_caps(), []);
         Ok(())
@@ -254,7 +254,7 @@ mod tests {
 
 
     #[test]
-    fn a_cut_above_the_root_or_of_another_incarnation_is_refused() -> Result<()> {
+    fn a_cut_above_the_root_or_of_another_database_id_is_refused() -> Result<()> {
         let parent = parent()?;
         for cut in [timed(4, 300), Cut { basis: Basis::new(CHILD, 1), system_time: Timestamp(100) }, timed(2, 301)] {
             let refused = FoldMeta::fork_child(&parent, PARENT, CHILD, 3, Some(cut), lineage(3), FoldMetaLimits::default()).unwrap_err();
@@ -279,8 +279,8 @@ mod tests {
         assert_eq!(grandchild.inherited_cap(Pos(6)), None);
         assert_eq!(grandchild.lineage(), LineageId(PARENT), "every generation of forks shares the founder's lineage");
         assert_eq!(grandchild.ancestors(), [
-            crate::fold_meta::Ancestor { incarnation: CHILD, forked_at: 5 },
-            crate::fold_meta::Ancestor { incarnation: PARENT, forked_at: 3 },
+            crate::fold_meta::Ancestor { database_id: CHILD, forked_at: 5 },
+            crate::fold_meta::Ancestor { database_id: PARENT, forked_at: 3 },
         ]);
         Ok(())
     }

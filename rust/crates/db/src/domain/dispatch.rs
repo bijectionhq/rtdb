@@ -70,15 +70,15 @@ impl JobDispatcher {
         request_job(&mut stream, request).await
     }
 
-    /// One pass over `inc`'s jobs at its writer's newest root: its retirements, then each compaction and artefact job
+    /// One pass over `db_id`'s jobs at its writer's newest root: its retirements, then each compaction and artefact job
     /// it offers, dispatched and decided in turn. Reports the decision on each built job.
-    pub async fn pass(&self, inc: Uuid, db_writer: &WritePipeline, cancellation: &CancellationToken) -> Result<Vec<Decision>> {
+    pub async fn pass(&self, db_id: Uuid, db_writer: &WritePipeline, cancellation: &CancellationToken) -> Result<Vec<Decision>> {
         let Some(root) = db_writer.job_root().await else { return Ok(Vec::new()) };
-        if let Err(error) = self.storage.retire_artefacts(inc, root, db_writer, cancellation).await {
+        if let Err(error) = self.storage.retire_artefacts(db_id, root, db_writer, cancellation).await {
             tracing::warn!(code = %error.code, "Retiring derived files failed; the next pass retries");
         }
-        let mut requests = self.storage.compaction_requests(inc, root).await?;
-        requests.extend(self.storage.artefact_requests(inc, root, cancellation).await?);
+        let mut requests = self.storage.compaction_requests(db_id, root).await?;
+        requests.extend(self.storage.artefact_requests(db_id, root, cancellation).await?);
         let mut decisions = Vec::new();
         for request in requests {
             if cancellation.is_cancelled() { break; }
@@ -96,9 +96,9 @@ impl JobDispatcher {
     }
 
     /// Runs a pass every `every` until `cancellation`.
-    pub async fn run(&self, inc: Uuid, db_writer: &WritePipeline, every: Duration, cancellation: CancellationToken) {
+    pub async fn run(&self, db_id: Uuid, db_writer: &WritePipeline, every: Duration, cancellation: CancellationToken) {
         loop {
-            if let Err(error) = self.pass(inc, db_writer, &cancellation).await {
+            if let Err(error) = self.pass(db_id, db_writer, &cancellation).await {
                 tracing::warn!(code = %error.code, "A job pass failed");
             }
             tokio::select! {
@@ -126,11 +126,11 @@ mod tests {
     #[test]
     fn rendezvous_order_is_stable_and_losing_a_worker_keeps_the_others_in_order() {
         let workers = (1..=5u128).map(|id| (NodeId(Uuid::from_u128(id)), SocketAddr::from(([127, 0, 0, 1], id as u16)))).collect::<Vec<_>>();
-        let order = ranked(b"inc/docs", workers.clone());
+        let order = ranked(b"db_id/docs", workers.clone());
         let mut shuffled = workers.clone();
         shuffled.reverse();
-        assert_eq!(ranked(b"inc/docs", shuffled), order);
-        let without_first = ranked(b"inc/docs", workers.into_iter().filter(|worker| *worker != order[0]).collect());
+        assert_eq!(ranked(b"db_id/docs", shuffled), order);
+        let without_first = ranked(b"db_id/docs", workers.into_iter().filter(|worker| *worker != order[0]).collect());
         assert_eq!(without_first, order[1..]);
     }
 }

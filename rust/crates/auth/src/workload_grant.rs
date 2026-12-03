@@ -104,7 +104,7 @@ struct Claim<'a> {
     version: u32,
     audience: &'a str,
     database: &'a str,
-    incarnation: [u8; 16],
+    database_id: [u8; 16],
     grant_id: [u8; 16],
     expires_at_micros: i64,
     operations: Option<[WorkloadOperation; 1]>,
@@ -148,7 +148,7 @@ pub enum StoreFence {
 }
 
 /// A managed Original's provisioning (grant version 7): `rtdb.store.v1`
-/// calls on the database at one incarnation, confined to the scope's keys
+/// calls on the database at one database id, confined to the scope's keys
 /// (its catalog's declarations), which install its catalog at its first
 /// placement. The cell's assignment issuer mints it, short-lived, for the
 /// first placement's retained intent only.
@@ -184,7 +184,7 @@ impl StoreGrant {
 
 pub struct VerifiedWorkloadGrant {
     database: String,
-    incarnation: [u8; 16],
+    database_id: [u8; 16],
     permission: Permission,
     receipt_namespace: [u8; 32],
     expires_at: Timestamp,
@@ -215,7 +215,7 @@ impl VerifiedWorkloadGrant {
             || !valid_identity(subject)
             || !valid_identity(claim.database)
             || claim.database == "*"
-            || claim.incarnation == [0; 16]
+            || claim.database_id == [0; 16]
             || claim.grant_id == [0; 16]
             || !lifetime.is_some_and(|micros| (1..=MAX_LIFETIME_MICROS).contains(&micros))
             || token_expiry <= now
@@ -257,14 +257,14 @@ impl VerifiedWorkloadGrant {
                 if config.funded_appointment_client_prefix.is_some()
                     && claim_field_absent(raw, "operations") && claim_field_absent(raw, "original_custody")
                     && point.table != scope.receipt.table
-                    && Authority::FundedAppointment(scope.clone()).valid(claim.incarnation) =>
+                    && Authority::FundedAppointment(scope.clone()).valid(claim.database_id) =>
                 Permission::FundedAppointment { scope: Box::new(scope), point: point.clone() },
             (2, None, Some(authority), None, Some(point)) if claim_field_absent(raw, "operations")
-                && claim_field_absent(raw, "original_custody") && authority.valid(claim.incarnation)
+                && claim_field_absent(raw, "original_custody") && authority.valid(claim.database_id)
                 && !matches!(authority, Authority::FundedAppointment(_)) =>
                 Permission::Assignment { authority: Box::new(authority), point: point.clone() },
             (3, None, None, Some(control), Some(_)) if claim_field_absent(raw, "operations")
-                && claim_field_absent(raw, "authority") && control.authority.incarnation == claim.incarnation
+                && claim_field_absent(raw, "authority") && control.authority.database_id == claim.database_id
                 && control.authority.installation != [0; 16] && control.authority.source_history != [0; 32]
                 && control.authority.registry != [0; 32] && control.authority.original_writer != [0; 32] =>
                 Permission::OriginalCustody(control),
@@ -273,7 +273,7 @@ impl VerifiedWorkloadGrant {
         };
         let mut hash = Sha256::new();
         hash.update(b"rtdb.v1/workload-receipt\0");
-        hash.update(claim.incarnation);
+        hash.update(claim.database_id);
         hash.update(claim.grant_id);
         for identity in [issuer, audience, subject, claim.database] {
             hash.update((identity.len() as u64).to_be_bytes());
@@ -285,7 +285,7 @@ impl VerifiedWorkloadGrant {
         }
         Ok(Self {
             database: claim.database.into(),
-            incarnation: claim.incarnation,
+            database_id: claim.database_id,
             permission,
             receipt_namespace: hash.finalize().into(),
             expires_at: Timestamp(claim.expires_at_micros).min(token_expiry),
@@ -312,10 +312,10 @@ impl VerifiedWorkloadGrant {
     }
 
     pub fn admit_placement_fence(
-        &self, database: &str, incarnation: [u8; 16], requested: PlacementFence, now: Timestamp,
+        &self, database: &str, database_id: [u8; 16], requested: PlacementFence, now: Timestamp,
     ) -> Result<()> {
         if !matches!(self.permission, Permission::PlacementFence(fence) if fence == requested)
-            || self.database != database || self.incarnation != incarnation
+            || self.database != database || self.database_id != database_id
         {
             return Err(invalid_grant());
         }
@@ -329,11 +329,11 @@ impl VerifiedWorkloadGrant {
     }
 
     /// Admit a store call of a store grant on `database` at its current
-    /// `incarnation`, while the grant lives, and return the scope the call
+    /// `database id`, while the grant lives, and return the scope the call
     /// must keep every key it touches inside before any effect.
-    pub fn admit_store(&self, database: &str, incarnation: [u8; 16], now: Timestamp) -> Result<&StoreScope> {
+    pub fn admit_store(&self, database: &str, database_id: [u8; 16], now: Timestamp) -> Result<&StoreScope> {
         let Permission::Store(grant) = &self.permission else { return Err(invalid_grant()) };
-        if self.database != database || self.incarnation != incarnation {
+        if self.database != database || self.database_id != database_id {
             return Err(invalid_grant());
         }
         self.revalidate(now)?;
@@ -348,10 +348,10 @@ impl VerifiedWorkloadGrant {
         matches!(self.permission, Permission::FundedAppointment { .. })
     }
 
-    pub fn funded_appointment(&self, database: &str, incarnation: [u8; 16], now: Timestamp) -> Result<ManagedAppointment> {
+    pub fn funded_appointment(&self, database: &str, database_id: [u8; 16], now: Timestamp) -> Result<ManagedAppointment> {
         self.revalidate(now)?;
         match &self.permission {
-            Permission::FundedAppointment { scope, point } if self.database == database && self.incarnation == incarnation =>
+            Permission::FundedAppointment { scope, point } if self.database == database && self.database_id == database_id =>
                 ManagedAppointment::new(point.clone(), scope.as_ref().clone(), self.receipt_namespace, self.expires_at),
             _ => Err(invalid_grant()),
         }
@@ -361,7 +361,7 @@ impl VerifiedWorkloadGrant {
         &self, database: &str, authority: CustodyCarrierAuthority, operation: OriginalCustodyOperation,
         now: Timestamp,
     ) -> Result<Timestamp> {
-        if self.database != database || self.incarnation != authority.incarnation
+        if self.database != database || self.database_id != authority.database_id
             || !matches!(&self.permission, Permission::OriginalCustody(control)
                 if control.operation == operation && control.authority == authority)
         {
@@ -393,22 +393,22 @@ impl VerifiedWorkloadGrant {
         &self,
         operation: WorkloadOperation,
         database: &str,
-        incarnation: [u8; 16],
+        database_id: [u8; 16],
         now: Timestamp,
     ) -> Result<()> {
         if !matches!(self.permission, Permission::Create(granted) if granted == operation)
             || self.database != database
-            || self.incarnation != incarnation
+            || self.database_id != database_id
         {
             return Err(invalid_grant());
         }
         self.revalidate(now)
     }
 
-    pub fn assignment(&self, database: &str, incarnation: [u8; 16], now: Timestamp)
+    pub fn assignment(&self, database: &str, database_id: [u8; 16], now: Timestamp)
         -> Result<(&Authority, &Point, Timestamp)>
     {
-        if self.database != database || self.incarnation != incarnation {
+        if self.database != database || self.database_id != database_id {
             return Err(invalid_grant());
         }
         self.revalidate(now)?;
@@ -455,7 +455,7 @@ mod tests {
 
     #[test]
     fn funded_appointment_v2_requires_enrollment_and_preserves_the_exact_scope_on_renewal() {
-        let incarnation = [1; 16];
+        let database_id = [1; 16];
         let point = Point::new("public.writer", "authority".into(), Timestamp(0)).unwrap();
         let assignment = WorkloadGrantConfig::new("assignment".into(), "assignment-".into())
             .unwrap().with_assignment(point);
@@ -463,7 +463,7 @@ mod tests {
         assert!(enrolled.funded_appointment_client("assignment-funded-booking"));
         assert!(!enrolled.funded_appointment_client("assignment-writer"));
         let applied = |namespace, position| Applied {
-            namespace, key: vec![position as u8; 16], basis: Basis::new(incarnation, position).to_bytes(),
+            namespace, key: vec![position as u8; 16], basis: Basis::new(database_id, position).to_bytes(),
             system_time_micros: position as i64,
         };
         let scope = FundedAppointmentScope {
@@ -477,7 +477,7 @@ mod tests {
         let authority = json!(Authority::FundedAppointment(scope));
         assert_eq!(authority["role"], "funded-appointment");
         let raw = |expires_at_micros| json!({
-            "version": 2, "audience": "assignment", "database": "exact", "incarnation": incarnation,
+            "version": 2, "audience": "assignment", "database": "exact", "database_id": database_id,
             "grant_id": ([8; 16]), "expires_at_micros": expires_at_micros, "authority": authority,
         });
         let verify = |raw: &serde_json::Value, config: &WorkloadGrantConfig| VerifiedWorkloadGrant::from_userinfo(
@@ -487,11 +487,11 @@ mod tests {
         let first = verify(&raw(80), &enrolled).unwrap();
         let renewed = verify(&raw(90), &enrolled).unwrap();
         assert_eq!(first.receipt_namespace(), renewed.receipt_namespace());
-        assert!(first.assignment("exact", incarnation, Timestamp(0)).is_err());
-        assert!(first.funded_appointment("other", incarnation, Timestamp(0)).is_err());
+        assert!(first.assignment("exact", database_id, Timestamp(0)).is_err());
+        assert!(first.funded_appointment("other", database_id, Timestamp(0)).is_err());
         assert!(first.funded_appointment("exact", [9; 16], Timestamp(0)).is_err());
-        assert!(first.funded_appointment("exact", incarnation, Timestamp(80)).is_err());
-        let context = first.funded_appointment("exact", incarnation, Timestamp(0)).unwrap();
+        assert!(first.funded_appointment("exact", database_id, Timestamp(80)).is_err());
+        let context = first.funded_appointment("exact", database_id, Timestamp(0)).unwrap();
         assert!(context.check_key(&[5; 32]).is_ok());
         assert!(context.check_key(&[6; 32]).is_err());
         let mut changed = raw(90);
@@ -501,7 +501,7 @@ mod tests {
 
     #[test]
     fn placement_fence_grants_admit_only_the_named_close_or_assignment_claim() {
-        let incarnation = [1; 16];
+        let database_id = [1; 16];
         let assignment = [3; 16];
         let epoch = 2;
         let identity = WorkloadGrantConfig::new("assignment".into(), "assignment-".into()).unwrap();
@@ -512,7 +512,7 @@ mod tests {
             raw, "https://assignment.example.invalid/", config, "controller", Timestamp(100), Timestamp(0),
         );
         let mut raw = json!({
-            "version": 8, "audience": "assignment", "database": "exact", "incarnation": incarnation,
+            "version": 8, "audience": "assignment", "database": "exact", "database_id": database_id,
             "grant_id": ([2; 16]), "expires_at_micros": 80,
             "placement_fence": { "role": "claim", "epoch": epoch, "assignment": assignment }
         });
@@ -521,38 +521,38 @@ mod tests {
         let grant = verify(&raw, &issuer).unwrap();
         assert!(grant.is_placement_fence() && grant.is_assignment_issued());
         assert!(!grant.is_store_grant());
-        assert!(grant.admit_store("exact", incarnation, Timestamp(0)).is_err());
-        assert!(grant.admit_placement_fence("exact", incarnation, claim, Timestamp(0)).is_ok());
-        assert!(grant.admit_placement_fence("exact", incarnation, close, Timestamp(0)).is_err());
-        assert!(grant.admit_placement_fence("other", incarnation, claim, Timestamp(0)).is_err());
+        assert!(grant.admit_store("exact", database_id, Timestamp(0)).is_err());
+        assert!(grant.admit_placement_fence("exact", database_id, claim, Timestamp(0)).is_ok());
+        assert!(grant.admit_placement_fence("exact", database_id, close, Timestamp(0)).is_err());
+        assert!(grant.admit_placement_fence("other", database_id, claim, Timestamp(0)).is_err());
         assert!(grant.admit_placement_fence("exact", [8; 16], claim, Timestamp(0)).is_err());
-        assert!(grant.admit_placement_fence("exact", incarnation, claim, Timestamp(80)).is_err());
-        assert!(grant.admit_placement_fence("exact", incarnation, PlacementFence::Claim { epoch, assignment: [9; 16] }, Timestamp(0)).is_err());
+        assert!(grant.admit_placement_fence("exact", database_id, claim, Timestamp(80)).is_err());
+        assert!(grant.admit_placement_fence("exact", database_id, PlacementFence::Claim { epoch, assignment: [9; 16] }, Timestamp(0)).is_err());
         assert!(verify(&raw, &identity).is_err());
 
         raw["placement_fence"] = json!({ "role": "close", "epoch": epoch });
         let grant = verify(&raw, &issuer).unwrap();
-        assert!(grant.admit_placement_fence("exact", incarnation, close, Timestamp(0)).is_ok());
-        assert!(grant.admit_placement_fence("exact", incarnation, claim, Timestamp(0)).is_err());
+        assert!(grant.admit_placement_fence("exact", database_id, close, Timestamp(0)).is_ok());
+        assert!(grant.admit_placement_fence("exact", database_id, claim, Timestamp(0)).is_err());
         let operation = [5; 16];
         let predecessor = Some([6; 16]);
         let successor = Some(assignment);
         raw["placement_fence"] = json!({ "role": "handoff", "operation": operation, "predecessor": predecessor, "successor": successor });
         let owner = verify(&raw, &issuer).unwrap();
         let exact = PlacementFence::Handoff { operation, predecessor, successor };
-        assert!(owner.admit_placement_fence("exact", incarnation, exact, Timestamp(0)).is_ok());
-        assert!(owner.admit_placement_fence("exact", incarnation, PlacementFence::Handoff { operation, predecessor, successor: None }, Timestamp(0)).is_err());
-        assert!(owner.admit_placement_fence("exact", incarnation, close, Timestamp(0)).is_err());
+        assert!(owner.admit_placement_fence("exact", database_id, exact, Timestamp(0)).is_ok());
+        assert!(owner.admit_placement_fence("exact", database_id, PlacementFence::Handoff { operation, predecessor, successor: None }, Timestamp(0)).is_err());
+        assert!(owner.admit_placement_fence("exact", database_id, close, Timestamp(0)).is_err());
         raw["store_provisioning"] = serde_json::Value::Null;
         assert!(verify(&raw, &issuer).is_err());
     }
 
     #[test]
-    fn a_store_grant_admits_only_its_database_incarnation_and_scope_from_the_assignment_issuer() {
-        let incarnation = [1; 16];
+    fn a_store_grant_admits_only_its_database_database_id_and_scope_from_the_assignment_issuer() {
+        let database_id = [1; 16];
         let raw = |version: u32, field: &str, grant: serde_json::Value| {
             let mut raw = json!({
-                "version": version, "audience": "assignment", "database": "exact", "incarnation": incarnation,
+                "version": version, "audience": "assignment", "database": "exact", "database_id": database_id,
                 "grant_id": ([2; 16]), "expires_at_micros": 80,
             });
             raw[field] = grant;
@@ -576,18 +576,18 @@ mod tests {
             verify(&raw(7, "store_provisioning", provisioning.clone()), &assignment).unwrap(),
         ] {
             assert!(grant.is_store_grant() && grant.is_assignment_issued() && !grant.is_assignment());
-            assert!(grant.admit_placement_fence("exact", incarnation, PlacementFence::Close { epoch: 2 }, Timestamp(0)).is_err());
-            let admitted = grant.admit_store("exact", incarnation, Timestamp(0)).unwrap();
+            assert!(grant.admit_placement_fence("exact", database_id, PlacementFence::Close { epoch: 2 }, Timestamp(0)).is_err());
+            let admitted = grant.admit_store("exact", database_id, Timestamp(0)).unwrap();
             let key = [row.as_slice(), b"a"].concat();
             assert!(admitted.admits_write(&key, None));
             assert!(admitted.admits_read(&key, Some(&[key.as_slice(), &[0]].concat())));
             let outside = [public.as_slice(), b"catalog/"].concat();
             assert!(!admitted.admits_write(&outside, None), "a key outside the scope refuses");
             assert!(!admitted.admits_read(&outside, Some(&[outside.as_slice(), &[0]].concat())));
-            assert!(grant.admit_store("other", incarnation, Timestamp(0)).is_err());
+            assert!(grant.admit_store("other", database_id, Timestamp(0)).is_err());
             assert!(grant.admit_store("exact", [3; 16], Timestamp(0)).is_err());
-            assert!(grant.admit_store("exact", incarnation, Timestamp(80)).is_err());
-            assert!(grant.assignment("exact", incarnation, Timestamp(0)).is_err());
+            assert!(grant.admit_store("exact", database_id, Timestamp(80)).is_err());
+            assert!(grant.assignment("exact", database_id, Timestamp(0)).is_err());
         }
         assert!(verify(&raw(6, "store_fence", json!({ "role": "fence-placement", "epoch": 0, "scope": scope })), &assignment).is_err());
         assert!(verify(&raw(6, "store_fence", json!({ "role": "fence-placement", "epoch": 2 })), &assignment).is_err(),
@@ -622,7 +622,7 @@ mod tests {
         );
         let raw = |version: u32, field: &str, grant: serde_json::Value| {
             let mut raw = json!({
-                "version": version, "audience": "assignment", "database": "exact", "incarnation": ([1u8; 16]),
+                "version": version, "audience": "assignment", "database": "exact", "database_id": ([1u8; 16]),
                 "grant_id": ([2u8; 16]), "expires_at_micros": 80,
             });
             raw[field] = grant;
@@ -631,7 +631,7 @@ mod tests {
         assert!(verify(raw(4, "original_family", json!({}))).is_err());
         assert!(verify(raw(5, "original_family_readback", json!({}))).is_err());
         let authority = CustodyCarrierAuthority {
-            incarnation: [1; 16], installation: [2; 16], source_history: [3; 32], registry: [4; 32], original_writer: [5; 32],
+            database_id: [1; 16], installation: [2; 16], source_history: [3; 32], registry: [4; 32], original_writer: [5; 32],
         };
         assert!(verify(raw(3, "original_custody", json!({ "operation": "release", "authority": authority }))).is_ok());
         assert!(verify(raw(3, "original_custody", json!({ "operation": "private-replay", "authority": authority }))).is_err());

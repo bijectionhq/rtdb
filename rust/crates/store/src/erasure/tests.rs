@@ -1,11 +1,11 @@
-use rtdb_types::kernel::Incarnation;
+use rtdb_types::kernel::DatabaseId;
 
 use super::*;
 
 #[test]
 fn erasure_plan_rejects_position_generation_and_deadline_overflow() {
     let old = KeyName {
-        domain: Incarnation([0; 32]),
+        domain: DatabaseId([0; 32]),
         generation: 1,
     };
     assert!(ErasurePlan::new(old, 0, 0, 0).is_err());

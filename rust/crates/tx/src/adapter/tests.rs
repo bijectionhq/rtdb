@@ -1,10 +1,10 @@
 use std::cell::Cell;
 
-use rtdb_types::kernel::Incarnation;
+use rtdb_types::kernel::DatabaseId;
 
 use super::*;
 
-const INCARNATION: Incarnation = Incarnation([3; 32]);
+const DATABASE_ID: DatabaseId = DatabaseId([3; 32]);
 const PRINCIPAL: Digest = [8; 32];
 
 struct View {
@@ -76,7 +76,7 @@ impl Predecessor for View {
 fn head(position: u64, time: Option<i64>) -> Head {
     Head {
         cut: Cut {
-            incarnation: INCARNATION,
+            database_id: DATABASE_ID,
             through: Pos(position),
         },
         time: time.map(Timestamp),
@@ -104,7 +104,7 @@ fn unchanged(start: &[u8], end: &[u8], since: u64) -> Guard {
 
 fn submit() -> Submit {
     Submit {
-        incarnation: INCARNATION.0,
+        database_id: DATABASE_ID.0,
         retry_key: vec![9; 16],
         requested: Timestamp(110),
         guards: Vec::new(),
@@ -719,7 +719,7 @@ fn submit_frame_refuses_invalid_bytes_and_mismatched_application_identity() {
     let frame = SubmitFrame::decode(&bytes).unwrap();
     let foreign = Head {
         cut: Cut {
-            incarnation: Incarnation([7; 32]),
+            database_id: DatabaseId([7; 32]),
             through: Pos(6),
         },
         time: Some(Timestamp(110)),

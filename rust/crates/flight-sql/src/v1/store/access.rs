@@ -13,10 +13,10 @@ pub(crate) fn probe(headers: &MetadataMap, handshake: bool) -> Result<Option<[u8
     let mut values = values.iter();
     let Some(value) = values.next() else { return Ok(None); };
     if !handshake || values.next().is_some() {
-        return Err(error::incorrect("A Store access probe belongs on a new handshake and names one incarnation"));
+        return Err(error::incorrect("A Store access probe belongs on a new handshake and names one database id"));
     }
     let bytes = value.to_bytes().map_err(|_| error::incorrect("Invalid Store access probe"))?;
-    Ok(Some(super::incarnation(&bytes)?))
+    Ok(Some(super::database_id(&bytes)?))
 }
 
 pub(crate) fn store_denial(caller: &Caller, database: &Database, expected: [u8; 16]) -> Status {
@@ -24,13 +24,13 @@ pub(crate) fn store_denial(caller: &Caller, database: &Database, expected: [u8; 
         return Status::unauthenticated("A Store access probe requires a verified principal");
     };
     let Some(driver) = database.serving_driver() else { return error::unsupported("store.access-probe"); };
-    if driver.incarnation() != expected {
-        return Status::failed_precondition("The store incarnation changed");
+    if driver.database_id() != expected {
+        return Status::failed_precondition("The store database id changed");
     }
     match caller.principal.authorize_database(database.name(), DatabaseAccess::Read) {
         Err(error) if error.code == "xtdb.authz/database-not-granted" => {
             let denial = proto::StoreAccessDenial {
-                database: database.name().into(), incarnation: expected.to_vec(), principal: principal.into(),
+                database: database.name().into(), database_id: expected.to_vec(), principal: principal.into(),
             };
             let mut status = Status::permission_denied("The verified principal was denied access to the placed store");
             status.metadata_mut().insert_bin(DENIAL, MetadataValue::from_bytes(&denial.encode_to_vec()));

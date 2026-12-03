@@ -10,7 +10,7 @@ use rtdb_maintenance::{CatalogSource, CompactionDriver, CompactionExecutor, Comp
 use rtdb_storage::{Error as StorageError, MemoryStore, ObjectKey, ObjectStore, StoredObject};
 use rtdb_trie::TrieConfig;
 use rtdb_types::{Anomaly, AnomalyCategory, Iid, Interval, LogicalType, Result, ScalarType, StorageEpoch, StorageVersion, TableRef, Timestamp, Value,
-    kernel::{Incarnation, ObjectName, ObjectRef, Pos, Publication}};
+    kernel::{DatabaseId, ObjectName, ObjectRef, Pos, Publication}};
 use sha2::{Digest, Sha256};
 use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
@@ -34,8 +34,8 @@ impl CatalogSource for FixedCatalog {
 }
 
 fn input_name(sequence: u64) -> ObjectName {
-    let incarnation = uuid::Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0001);
-    PhysicalObjectName { incarnation, sequence }.history_name()
+    let database_id = uuid::Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0001);
+    PhysicalObjectName { database_id, sequence }.history_name()
 }
 
 fn stored_object(name: ObjectName, bytes: &[u8]) -> publication::PhysicalObject {
@@ -45,7 +45,7 @@ fn stored_object(name: ObjectName, bytes: &[u8]) -> publication::PhysicalObject 
 
 fn flushed_catalog(store: &Arc<dyn ObjectStore>, tables: TableCatalog, file: publication::File) -> Arc<FixedCatalog> {
     let table_oid = tables.entry(&TableRef::new("public", "foo")).unwrap().oid;
-    let catalog = BoundedCatalog::empty(Incarnation([1; 32]), tables, store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)));
+    let catalog = BoundedCatalog::empty(DatabaseId([1; 32]), tables, store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)));
     let flush = Publication { table_oid, base: Pos(1), inputs: Vec::new(),
         tail: Some((Pos(0), Pos(1))), outputs: vec![ObjectRef::try_from(&file).unwrap()],
         drop_markers_below: None, absorbs_erase: None, horizon: None };

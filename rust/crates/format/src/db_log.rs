@@ -102,7 +102,7 @@ pub struct Pin {
     pub until: Option<i64>,
 }
 
-/// A private byte retention promise in one Store incarnation. The reader
+/// A private byte retention promise in one Store database id. The reader
 /// is an opaque identity and the deadline is exclusive in UTC microseconds.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct OrderedStoreHold {
@@ -200,7 +200,7 @@ pub enum Record {
     },
     /// Establishes the activation scope of a fresh immutable application history.
     Commissioned,
-    /// Store versions are transaction positions in `since`'s incarnation.
+    /// Store versions are transaction positions in `since`'s database id.
     StorePurgeFloor {
         since: Basis,
         keep_from: u64,
@@ -222,7 +222,7 @@ pub enum Record {
     Unhold {
         id: [u8; 16],
     },
-    /// A sharing fork: the incarnation `child` starts from this incarnation's catalog root published at `at`, whose top
+    /// A sharing fork: the database id `child` starts from this database id's catalog root published at `at`, whose top
     /// page digest is `root`.
     Fork {
         child: Uuid,

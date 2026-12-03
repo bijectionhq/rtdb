@@ -12,7 +12,7 @@ use prost::Message;
 use rtdb_adapter::{DatabaseId, Outcome, Rows, SubmitResult, WriterBinding, proto};
 use rtdb_flight_sql::{AdapterCall, AdapterHoldRoute, AdapterLifecycleRoute, AdapterRead, AdapterRoute, AdapterSubmitRoute, FlightConfig};
 use rtdb_node::SessionIdentity;
-use rtdb_types::kernel::{Epoch, Incarnation};
+use rtdb_types::kernel::{Epoch, DatabaseId as KernelDatabaseId};
 use tonic::Code;
 
 use super::{Client, Running};
@@ -239,7 +239,7 @@ impl AdapterSubmitRoute for OrderedSubmit {
         self.bindings.fetch_add(1, Ordering::Relaxed);
         Ok(WriterBinding {
             database: TENANT,
-            db_log: Incarnation([17; 32]),
+            db_log: KernelDatabaseId([17; 32]),
             epoch: Epoch(9),
         })
     }

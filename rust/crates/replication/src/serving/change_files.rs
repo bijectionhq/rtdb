@@ -68,8 +68,8 @@ async fn batches(
             }).await?;
         }
     }
-    let incarnation = head.cut().basis.incarnation();
-    let cut = |position: u64, system_time: Timestamp| Cut { basis: Basis::new(incarnation, position), system_time };
+    let database_id = head.cut().basis.database_id();
+    let cut = |position: u64, system_time: Timestamp| Cut { basis: Basis::new(database_id, position), system_time };
     // The cut before the first batch is `from` at the time of the last batch at or below it.
     let before = BTreeSet::from([ReadKey::BatchTime { pos: from.0 }]);
     let before = prefetch(head, storage, &before, head.cut(), &mut admission).await?.batch_time(from.0)?;
@@ -93,13 +93,13 @@ mod tests {
     use rtdb_index::{catalog::PageCache, fold_meta::FoldMeta};
     use rtdb_storage::{MemoryStore, ObjectStore};
     use rtdb_trie::TrieConfig;
-    use rtdb_types::{TableRef, kernel::Incarnation};
+    use rtdb_types::{TableRef, kernel::DatabaseId};
 
     use super::*;
 
     fn head(history_floor: u64) -> HeadState {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let head = HeadState::empty(Incarnation([1; 32]), FoldMeta::new([1; 16]), &store, PageCache::new(MemoryBudget::new(1 << 20)), TrieConfig::default(),
+        let head = HeadState::empty(DatabaseId([1; 32]), FoldMeta::new([1; 16]), &store, PageCache::new(MemoryBudget::new(1 << 20)), TrieConfig::default(),
             rtdb_types::LineageKeys::for_tests());
         let catalog = head.catalog.with_fold(rtdb_index::catalog::FoldImage { history_floor, ..head.catalog.fold().clone() });
         HeadState { catalog: Arc::new(catalog), ..head }
@@ -129,7 +129,7 @@ mod tests {
             }
             live.freeze(key(txs[1])).unwrap()
         };
-        let catalog = BoundedCatalog::empty(Incarnation([1; 32]), TableCatalog::default().with_system_tables().unwrap(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)));
+        let catalog = BoundedCatalog::empty(DatabaseId([1; 32]), TableCatalog::default().with_system_tables().unwrap(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)));
         let stores = |_: &TableRef| Arc::clone(&store);
         let [earlier] = <[_; 1]>::try_from(crate::flush_cut(&frozen(None, [1, 2]), Pos(2), &catalog, &stores, &memory, rtdb_types::StatsSeed::for_tests()).await.unwrap()).unwrap();
         let catalog = catalog.step(Pos(3), &CatalogEvent::Publish(earlier)).unwrap();

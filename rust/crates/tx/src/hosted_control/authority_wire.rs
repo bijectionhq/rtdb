@@ -30,27 +30,27 @@ pub(super) fn split_fields(bytes: &[u8; 40]) -> ([u8; 8], [u8; 16], [u8; 16]) {
         revision[i] = bytes[i];
         i += 1;
     }
-    let mut incarnation = [0; 16];
+    let mut database_id = [0; 16];
     let mut writer = [0; 16];
     let mut i = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(invariant
         i <= 16,
-        forall|j: int| 0 <= j < i ==> incarnation@[j] == bytes@[8 + j],
+        forall|j: int| 0 <= j < i ==> database_id@[j] == bytes@[8 + j],
         forall|j: int| 0 <= j < i ==> writer@[j] == bytes@[24 + j],
         decreases 16 - i,
     ))]
     while i < 16 {
-        incarnation[i] = bytes[8 + i];
+        database_id[i] = bytes[8 + i];
         writer[i] = bytes[24 + i];
         i += 1;
     }
     #[cfg(verus_keep_ghost)]
     proof! {
         assert(revision@ =~= bytes@.subrange(0, 8));
-        assert(incarnation@ =~= bytes@.subrange(8, 24));
+        assert(database_id@ =~= bytes@.subrange(8, 24));
         assert(writer@ =~= bytes@.subrange(24, 40));
     }
-    (revision, incarnation, writer)
+    (revision, database_id, writer)
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(matches => ensures matches == (expected == Some(visible))))]
@@ -59,26 +59,26 @@ pub(super) fn revision_matches(expected: Option<i64>, visible: i64) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(matches => ensures
-    matches == (observed@ == incarnation@),
+    matches == (observed@ == database_id@),
 ))]
-fn incarnation_matches(incarnation: &[u8; 16], observed: &[u8]) -> bool {
+fn database_id_matches(database_id: &[u8; 16], observed: &[u8]) -> bool {
     if observed.len() != 16 {
         return false;
     }
     let mut i = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(invariant
         i <= 16, observed@.len() == 16,
-        forall|j: int| 0 <= j < i ==> observed@[j] == incarnation@[j],
+        forall|j: int| 0 <= j < i ==> observed@[j] == database_id@[j],
         decreases 16 - i,
     ))]
     while i < 16 {
-        if observed[i] != incarnation[i] {
+        if observed[i] != database_id[i] {
             return false;
         }
         i += 1;
     }
     #[cfg(verus_keep_ghost)]
-    proof! { assert(observed@ =~= incarnation@); }
+    proof! { assert(observed@ =~= database_id@); }
     true
 }
 
@@ -114,17 +114,17 @@ fn writer_matches(writer: &[u8; 16], observed: &[u8]) -> bool {
 
 #[cfg_attr(verus_keep_ghost, verus_spec(matches => ensures
     matches == ((kind@ == "hosted"@ || kind@ == "standalone"@)
-        && observed_incarnation@ == incarnation@ && observed_writer@.len() == 32
+        && observed_database_id@ == database_id@ && observed_writer@.len() == 32
         && forall|i: int| 0 <= i < 16 ==> #[trigger] writer_byte_matches(writer@, observed_writer@, i)),
 ))]
 pub(super) fn identity_matches(
-    incarnation: &[u8; 16],
+    database_id: &[u8; 16],
     writer: &[u8; 16],
     kind: &str,
-    observed_incarnation: &[u8],
+    observed_database_id: &[u8],
     observed_writer: &[u8],
 ) -> bool {
     (kind == "hosted" || kind == "standalone")
-        && incarnation_matches(incarnation, observed_incarnation)
+        && database_id_matches(database_id, observed_database_id)
         && writer_matches(writer, observed_writer)
 }

@@ -366,7 +366,7 @@ fn require_claim_sequence(term: Term, sequence: Option<TermSequence>) -> Result<
 
 #[cfg(test)]
 mod tests {
-    use rtdb_types::kernel::Incarnation;
+    use rtdb_types::kernel::DatabaseId;
 
     use super::*;
     use crate::envelope::ReplicaEnvelope;
@@ -375,7 +375,7 @@ mod tests {
     fn envelope_chained_publication_requires_a_writer_sequence() {
         let output = rtdb_types::kernel::ObjectRef {
             name: rtdb_types::kernel::ObjectName {
-                incarnation: Incarnation([5; 32]),
+                database_id: DatabaseId([5; 32]),
                 seq: 3,
             },
             digest: [6; 32],

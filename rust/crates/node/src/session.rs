@@ -1030,7 +1030,7 @@ mod capture_tests {
     use rtdb_trie::TrieConfig;
     use rtdb_types::{
         EntityId, Interval, StructFields, TableRef, Timestamp, TransactionKey, TxId, Value,
-        kernel::{Incarnation, ObjectName, ObjectRef, Pos, Publication},
+        kernel::{DatabaseId, ObjectName, ObjectRef, Pos, Publication},
     };
 
     use super::{CaptureResidency, LogQueryCapture};
@@ -1040,7 +1040,7 @@ mod capture_tests {
     fn other() -> TableRef { TableRef::new("public", "other") }
     fn registry() -> rtdb_index::TableCatalog {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        HeadState::empty(Incarnation([3; 32]), FoldMeta::new([1; 16]), &store, PageCache::new(MemoryBudget::new(1 << 20)), TrieConfig::default(),
+        HeadState::empty(DatabaseId([3; 32]), FoldMeta::new([1; 16]), &store, PageCache::new(MemoryBudget::new(1 << 20)), TrieConfig::default(),
             rtdb_types::LineageKeys::for_tests()).catalog.table_catalog().with_entries_for([docs(), other()]).unwrap()
     }
 
@@ -1055,7 +1055,7 @@ mod capture_tests {
     }
 
     fn flush(table: TableRef, hi: u64, seq: u64) -> CatalogEvent {
-        let output = ObjectRef { name: ObjectName { incarnation: Incarnation([9; 32]), seq }, digest: [seq as u8; 32] };
+        let output = ObjectRef { name: ObjectName { database_id: DatabaseId([9; 32]), seq }, digest: [seq as u8; 32] };
         let descriptor = publication::File {
             data: Some(publication::PhysicalObject { sealed: None, name: Some(output.name.into()), sha256: Some(output.digest.to_vec()), length: Some(64), version: None }),
             metadata: Some(publication::PhysicalObject { sealed: None,
@@ -1076,7 +1076,7 @@ mod capture_tests {
     async fn installed_head() -> HeadState {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let memory = MemoryBudget::new(1 << 24);
-        let empty = HeadState::empty(Incarnation([3; 32]), FoldMeta::new([1; 16]), &store,
+        let empty = HeadState::empty(DatabaseId([3; 32]), FoldMeta::new([1; 16]), &store,
             PageCache::new(MemoryBudget::new(1 << 20)), TrieConfig::default(), rtdb_types::LineageKeys::for_tests());
         let live = put(&put(&LiveIndex::new(None, TrieConfig::default()), &docs(), 1, &memory), &other(), 2, &memory).seal();
         let registered = empty.catalog.with_allocations_of(&registry()).unwrap();

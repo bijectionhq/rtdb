@@ -1051,7 +1051,7 @@ mod tests {
         catalog::PageCache, fold_meta::FoldMeta};
     use rtdb_maintenance::{HistoryVisitor, TableHistorySource};
     use rtdb_storage::{LocalStore, MemoryStore, ObjectStore, cache::BufferPool};
-    use rtdb_types::{CatalogCut, LogicalType, ReplicaPosition, ScalarType, StorageEpoch, StorageVersion, StructFields, Value, kernel::Incarnation};
+    use rtdb_types::{CatalogCut, LogicalType, ReplicaPosition, ScalarType, StorageEpoch, StorageVersion, StructFields, Value, kernel::DatabaseId};
 
     const REPLAY_THROUGH: ReplicaPosition = ReplicaPosition(17);
     const TEST_STORAGE: (StorageVersion, StorageEpoch) = (StorageVersion(6), StorageEpoch(0));
@@ -1205,7 +1205,7 @@ mod tests {
         let files = published_files(tables, runs, through);
         let schema = table_catalog(&files, i64::try_from(through).unwrap() + 1);
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let catalog = Arc::new(BoundedCatalog::empty(Incarnation([0; 32]), schema.clone(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(rtdb_types::MemoryBudget::new(1 << 20))));
+        let catalog = Arc::new(BoundedCatalog::empty(DatabaseId([0; 32]), schema.clone(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(rtdb_types::MemoryBudget::new(1 << 20))));
         let partition = PartitionState::new(PartitionValue::loaded(TrieCatalog::default(), schema, None, Default::default(), rtdb_types::LineageKeys::for_tests()));
         let cut = replay_cut();
         partition.publish_catalog_cut(cut, rtdb_types::CatalogCheckpoint { boundary: cut.through, root: [1; 32] }).unwrap();

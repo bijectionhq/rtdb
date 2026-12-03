@@ -73,7 +73,7 @@ pub(crate) fn read_settings(value: Yaml) -> Result<Settings> {
         ),
     };
     let authority = CustodyCarrierAuthority {
-        incarnation: fixed_hex(&fields.required_string("incarnation")?)?,
+        database_id: fixed_hex(&fields.required_string("database_id")?)?,
         source_history: fixed_hex(&fields.required_string("sourceHistory")?)?,
         installation: fixed_hex(&fields.required_string("installation")?)?,
         registry: fixed_hex(&fields.required_string("registry")?)?,
@@ -82,7 +82,7 @@ pub(crate) fn read_settings(value: Yaml) -> Result<Settings> {
     let public_key = fixed_hex(&fields.required_string("providerPublicKey")?)?;
     let ca_certificate = fields.nullable_string("caCertificate")?;
     fields.finish()?;
-    if authority.incarnation == [0; 16]
+    if authority.database_id == [0; 16]
         || authority.installation == [0; 16]
         || authority.source_history == [0; 32]
         || authority.registry == [0; 32]
@@ -280,7 +280,7 @@ struct Provider {
 
 impl Settings {
     pub(crate) fn matches_installation(&self, name: &str, id: Uuid) -> bool {
-        self.database == name && self.authority.incarnation == *id.as_bytes()
+        self.database == name && self.authority.database_id == *id.as_bytes()
     }
 
     pub(crate) fn installation(
@@ -398,7 +398,7 @@ impl OriginalCarrierObservations for Provider {
         request: &EpochDerivativePageRequest,
         cancellation: &CancellationToken,
     ) -> Result<Option<EpochDerivativePage>> {
-        if !request.matches_presenter(self.authority) || request.close.original != self.authority.incarnation {
+        if !request.matches_presenter(self.authority) || request.close.original != self.authority.database_id {
             return Err(unavailable());
         }
         self.observe(
@@ -413,7 +413,7 @@ impl OriginalCarrierObservations for Provider {
         cancellation: &CancellationToken,
     ) -> Result<Option<EpochDerivativePage>> {
         if !request.page.matches_presenter(self.authority)
-            || !request.retired.describes(self.authority.incarnation, &request.page.close)
+            || !request.retired.describes(self.authority.database_id, &request.page.close)
         {
             return Err(unavailable());
         }

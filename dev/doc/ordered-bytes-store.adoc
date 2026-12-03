@@ -60,7 +60,7 @@ The reply carries the serving node's clock sample at the read, `clock_micros`, s
 With `reverse`, each page descends by key: the limit counts from the range's end and a stopped page names its smallest key, before which the next page resumes.
 A reverse read equals the ascending read at the same version reversed, for every projection and filter, so "the latest at or before" is a one-entry read and no caller inverts its keys.
 All ranges of one request read the same version.
-Flight verifies that every requested range has a page at the selected version of the admitted incarnation before returning Read results or handing pages to Rank.
+Flight verifies that every requested range has a page at the selected version of the admitted database id before returning Read results or handing pages to Rank.
 The Default driver holds one applied view while it materializes the whole batch, including each batch issued by Rank.
 A page stops at its limit and names the key to resume after.
 A projection selects what each entry returns of its value: the whole value, nothing, or one byte slice at a fixed offset.
@@ -71,7 +71,7 @@ A filtered read returns exactly what an unfiltered read of the same ranges and v
 Bijection defines what a filter means; RTDB only runs it next to the data.
 With `arrow`, each page is one Arrow IPC stream with columns `key`, `written` and `value`.
 
-`rtdb.store.v1.StorageSizes`:: Returns the installation-wide logical size rollup with the selected retained version and its incarnation.
+`rtdb.store.v1.StorageSizes`:: Returns the installation-wide logical size rollup with the selected retained version and its database id.
 An unscoped database read grant admits the projection.
 Prefix-limited store grants cannot authorize the installation-wide projection.
 Each bucket names one structural key family (16 or 17) and one opaque tablet, and reports the full encoded key and value byte counts of the entries visible at that cut.
@@ -112,20 +112,20 @@ An exact retry confirms the current closed fence without advancing the store.
 `rtdb.store.v1.ClaimWriter`:: Orders an initial claim, a claim of the exact closed epoch, or a new claim by the current placement assignment.
 Each fresh claim names an opaque nonzero 16-byte attempt identity and earns its own monotonically increasing generation at the ordered position.
 An exact retry returns the prior generation while it remains current.
-A superseded attempt, changed incarnation, earlier epoch or incompatible assignment refuses.
+A superseded attempt, changed database id, earlier epoch or incompatible assignment refuses.
 Each new Append after fencing requires the live placement epoch, assignment, generation and opaque claim identity in `writer_fence`.
 An exact retry still recovers the previously ordered append's receipt.
 Every new release-checked Store session acknowledges the writer-fence protocol with exactly one `x-rtdb-store-writer-fence: 2` header.
 This applies to both writer and reader routes.
-A checkpoint preserves the fence at its selected cut, and a restored incarnation starts with that epoch closed for a new claim.
+A checkpoint preserves the fence at its selected cut, and a restored database id starts with that epoch closed for a new claim.
 Fence changes produce no byte-key writes or range-watch matches.
 Both control actions accept a verified installation-wide write credential or the exact managed placement fence grant for that action.
 See link:rtdb-managed-workload-grants.adoc#_placement_fence_grants[Placement fence grants].
 
 An authenticated access probe supports checking isolation at an exact placed Store endpoint.
-The caller sends the 16 incarnation bytes in the binary `x-rtdb-store-access-probe-bin` metadata of a new Flight handshake.
+The caller sends the 16 database id bytes in the binary `x-rtdb-store-access-probe-bin` metadata of a new Flight handshake.
 A verified principal denied database read access receives `PERMISSION_DENIED` with `StoreAccessDenial` in `x-rtdb-store-access-denial-bin`.
-The denial binds the selected database, current incarnation and authenticated principal.
+The denial binds the selected database, current database id and authenticated principal.
 Probes issue no session.
 
 *Derived writes.* A write may be a _derive_, also called retire-on-write.
@@ -172,7 +172,7 @@ A reply without a touch covers all requested ranges through the reported positio
 A watch whose cursor crosses an in-place restore's record reports the restore's marker, with its cap, record position and cap time, before any touch past the record.
 A watch from below the cap reports no further than the cap.
 
-`rtdb.store.v1.ChangedKeys`:: Pages the effects of a fixed `(after, through]` interval under the session's admitted ranges and incarnation.
+`rtdb.store.v1.ChangedKeys`:: Pages the effects of a fixed `(after, through]` interval under the session's admitted ranges and database id.
 Each page returns the sorted distinct keys of at most one matching commit, including keys deleted by that commit.
 An empty page still reports the log position it completely inspected.
 A split group reports coverage through the preceding position and resumes with that position and the last returned key.
@@ -185,9 +185,9 @@ A continuation from a cap into the undone interval gets the marker and restarts 
 == Invariants
 
 * Keys are compared bytewise and ranges are half-open.
-* A version is a commit position within one incarnation of the database.
-  A reset starts a new incarnation, and a request naming another one is refused.
-  An in-place restore keeps the incarnation, and the feeds report it with its marker.
+* A version is a commit position within one database id of the database.
+  A reset starts a new database id, and a request naming another one is refused.
+  An in-place restore keeps the database id, and the feeds report it with its marker.
 * The conflict condition is range intersection only.
   A write outside every read range never refuses an append.
   The host makes labels key partitions, so a write the reader's label does not admit lies outside the reader's ranges and never refuses it.
@@ -241,7 +241,7 @@ The canonical request binds the entire seed batch to the exact retry, and recove
 The staged writer protocol includes the ordered closure batch in the canonical request and only publishes its controls on primary acceptance.
 The address-close capability carries a strictly ascending set of excluded dependency epochs per opaque family, with a batch limit of 262,144 epochs.
 When a prospective primary selects an excluded epoch from that family's Root slot at its ordered predecessor, the append records `ClosedByOwnErasure` and publishes zero Store effects.
-The Flight reply carries the original request key and incarnation, and an exact retry recovers that refusal even after a later append advances the slot.
+The Flight reply carries the original request key and database id, and an exact retry recovers that refusal even after a later append advances the slot.
 An epoch closure advances the Root slot and writes its marker and route steps at the primary stamp.
 The same append writes the epoch's declared hold window with the source relation and ordered batch position in `owned.address-close-window.v1`.
 A permanent fact close writes its immutable empty marker, its exact-source hold policy and the route steps at the same position.

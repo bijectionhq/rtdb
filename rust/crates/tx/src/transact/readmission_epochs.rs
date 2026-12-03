@@ -19,7 +19,7 @@ const MASK: &[u8] = b"owned.readmission-epoch-mask";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReadmissionEpochSeeds {
-    pub incarnation: [u8; 16],
+    pub database_id: [u8; 16],
     pub request_sha256: [u8; 32],
     pub archive_manifest_sha256: [u8; 32],
     pub parts: Vec<ReadmissionEpochPart>,
@@ -105,7 +105,7 @@ impl ReadmissionEpochPart {
 
 impl ReadmissionEpochSeeds {
     pub fn check(&self) -> Result<()> {
-        if self.incarnation == [0; 16]
+        if self.database_id == [0; 16]
             || self.request_sha256 == [0; 32]
             || self.archive_manifest_sha256 == [0; 32]
             || self.parts.is_empty()
@@ -123,7 +123,7 @@ impl ReadmissionEpochSeeds {
                         seed.next_epoch == 0
                             || seed.relation[0] & 0x80 != 0
                             || seed.original_store == [0; 16]
-                            || seed.original_store == self.incarnation
+                            || seed.original_store == self.database_id
                     })
             })
         {
@@ -188,7 +188,7 @@ impl ReadmissionEpochSeeds {
         ordinary: &[(Vec<u8>, Option<Vec<u8>>)],
     ) -> Result<Vec<(Vec<u8>, Option<Vec<u8>>)>> {
         let attempt = [
-            self.incarnation.as_slice(),
+            self.database_id.as_slice(),
             &self.request_sha256,
             &self.archive_manifest_sha256,
         ]
@@ -200,7 +200,7 @@ impl ReadmissionEpochSeeds {
                 .next()
                 .is_some_and(|key| range.contains(key))
         };
-        if prior.cut().basis.incarnation() != self.incarnation
+        if prior.cut().basis.database_id() != self.database_id
             || prior.store_value(ATTEMPT)? != Some(attempt.as_slice())
             || first_key(prior, writer.clone(), false)?.is_some()
             || keys.len() != ordinary.len()

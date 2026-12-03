@@ -4,7 +4,7 @@ use rtdb_reclaim::{
     Name,
     erase::{ErasureState, ManifestEntry, RotationPlan, admit_publish},
 };
-use rtdb_types::{Anomaly, Result, kernel::Incarnation};
+use rtdb_types::{Anomaly, Result, kernel::DatabaseId};
 use zeroize::Zeroizing;
 
 use crate::{
@@ -18,14 +18,14 @@ const ENTRY_BYTES: usize = 113;
 
 pub fn object_context(name: ObjectName) -> Context {
     Context::Object {
-        producer: name.incarnation.0,
+        producer: name.database_id.0,
         sequence: name.seq,
     }
 }
 
 fn table_context(name: ObjectName) -> Context {
     Context::ManifestKeyTable {
-        producer: name.incarnation.0,
+        producer: name.database_id.0,
         sequence: name.seq,
     }
 }
@@ -56,7 +56,7 @@ impl KeyTable {
     pub async fn add_envelope(
         &mut self,
         service: &dyn KeyService,
-        database: Incarnation,
+        database: DatabaseId,
         name: ObjectName,
         envelope: &[u8],
     ) -> Result<()> {
@@ -156,7 +156,7 @@ impl KeyTable {
 
     pub async fn open(
         service: &dyn KeyService,
-        database: Incarnation,
+        database: DatabaseId,
         manifest: ObjectName,
         envelope: &[u8],
     ) -> Result<(ServiceGeneration, Self)> {
@@ -188,7 +188,7 @@ impl KeyTable {
         bytes.extend_from_slice(HEADER);
         bytes.extend_from_slice(&count.to_be_bytes());
         for (name, entry) in &self.entries {
-            bytes.extend_from_slice(&name.incarnation.0);
+            bytes.extend_from_slice(&name.database_id.0);
             bytes.extend_from_slice(&name.seq.to_be_bytes());
             bytes.extend_from_slice(&entry.birth.domain.0);
             bytes.extend_from_slice(&entry.birth.generation.to_be_bytes());
@@ -219,7 +219,7 @@ impl KeyTable {
                 _ => return Err(invalid_table()),
             };
             let name = ObjectName {
-                incarnation: Incarnation(*producer),
+                database_id: DatabaseId(*producer),
                 seq: u64::from_be_bytes(*seq),
             };
             if previous.is_some_and(|earlier| earlier >= name) {
@@ -229,7 +229,7 @@ impl KeyTable {
                 name,
                 UnitKey {
                     birth: ServiceGeneration {
-                        domain: Incarnation(*database),
+                        domain: DatabaseId(*database),
                         generation: u64::from_be_bytes(*number),
                     },
                     encoding,
@@ -261,7 +261,7 @@ mod tests {
     use std::{collections::BTreeMap, ops::RangeInclusive};
 
     use rtdb_reclaim::{
-        EdgeSet, Edges, Incarnation, Name, Position, SourcePosition, SourceWatermarks, Src, State,
+        EdgeSet, Edges, DatabaseId, Name, Position, SourcePosition, SourceWatermarks, Src, State,
         erase::CondemnedKey, grant, install, release_allocation,
     };
 
@@ -298,7 +298,7 @@ mod tests {
 
     fn condemn(generation: ServiceGeneration) -> CondemnedKey {
         let database = generation.domain;
-        let producer = Incarnation([99; 32]);
+        let producer = DatabaseId([99; 32]);
         let name = Name::Key(generation);
         let initial = install(&State::new(database), 1).unwrap();
         let allocated = initial
@@ -321,7 +321,7 @@ mod tests {
     #[tokio::test]
     async fn service_envelopes_authenticate_the_full_domain() {
         let local = LocalKeyService::default();
-        let domain = Incarnation([3; 32]);
+        let domain = DatabaseId([3; 32]);
         let mut other = domain;
         other.0[0] ^= 0x80;
         let first = ServiceGeneration {
@@ -364,7 +364,7 @@ mod tests {
     #[tokio::test]
     async fn framed_key_keeps_its_birth_binding_when_rewrapped() {
         let service = LocalKeyService::default();
-        let database = Incarnation([19; 32]);
+        let database = DatabaseId([19; 32]);
         let birth = ServiceGeneration {
             domain: database,
             generation: 1,
@@ -374,7 +374,7 @@ mod tests {
             generation: 2,
         };
         let object = ObjectName {
-            incarnation: Incarnation([4; 32]),
+            database_id: DatabaseId([4; 32]),
             seq: 100,
         };
         let other = ObjectName { seq: 101, ..object };
@@ -423,7 +423,7 @@ mod tests {
     #[tokio::test]
     async fn rewrapped_manifest_opens_only_the_named_survivor_after_birth_key_destruction() {
         let service = LocalKeyService::default();
-        let database = Incarnation([17; 32]);
+        let database = DatabaseId([17; 32]);
         let birth = ServiceGeneration {
             domain: database,
             generation: 1,
@@ -435,7 +435,7 @@ mod tests {
         service.create(birth).await.unwrap();
         service.create(current).await.unwrap();
         let object = ObjectName {
-            incarnation: Incarnation([11; 32]),
+            database_id: DatabaseId([11; 32]),
             seq: 3,
         };
         let erased = ObjectName { seq: 4, ..object };
@@ -462,7 +462,7 @@ mod tests {
                 bound: 9,
             },
             CommittedErase {
-                incarnation: identity,
+                database_id: identity,
                 position: 9,
                 digest: [1; 32],
             },

@@ -145,9 +145,9 @@ mod tests {
                     }),
                     HttpRequest::Form { .. } => json!({"access_token":"token", "expires_in":60}),
                     HttpRequest::Get { bearer: Some(_), .. } => {
-                        let incarnation = [1; 16];
+                        let database_id = [1; 16];
                         json!({ "sub":"client", "rtdb_label_scope": {
-                            "database":"main", "incarnation":incarnation, "read":[[1]], "write":[],
+                            "database":"main", "database_id":database_id, "read":[[1]], "write":[],
                         } })
                     }
                 };

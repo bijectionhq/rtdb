@@ -151,7 +151,7 @@ impl QuorumHead {
 /// The committed head and the root it was built on, swapped whole on each install.
 #[derive(Clone)]
 struct VerifiedExactState {
-    incarnation: [u8; 16],
+    database_id: [u8; 16],
     head: HeadState,
     root: Option<rtdb_maintenance::jobs::JobRoot>,
     committed_head: u64,
@@ -180,7 +180,7 @@ impl ExactQuorumMirror {
     pub fn probe(&self, basis: Basis) -> Option<ExactMirrorView> {
         let guard = self.snapshot.read().unwrap_or_else(|e| e.into_inner());
         let state = guard.as_ref()?;
-        if basis.incarnation() != state.incarnation || basis > state.head.cut().basis {
+        if basis.database_id() != state.database_id || basis > state.head.cut().basis {
             return None;
         }
         Some(ExactMirrorView {
@@ -512,7 +512,7 @@ impl MultiDatabase {
 
     pub fn supports_row_custody(&self) -> bool { self.row_custody }
 
-    pub fn incarnation(&self) -> [u8; 16] {
+    pub fn database_id(&self) -> [u8; 16] {
         *self.options.database.as_bytes()
     }
 
@@ -575,7 +575,7 @@ impl MultiDatabase {
         } else if obligation_sink::revokes_custody(request) {
             // A failed revocation of the key is retried by the due item `revoke_custody_keys` arms.
             if let Err(error) = self.revoke_custody_keys().await {
-                tracing::warn!(inc = %self.options.database, %error, "A revoked custody group's key was not destroyed yet");
+                tracing::warn!(db_id = %self.options.database, %error, "A revoked custody group's key was not destroyed yet");
             }
             self.arm_obligations().await;
         }
@@ -710,7 +710,7 @@ impl MultiDatabase {
     pub(crate) async fn cover_unrooted(&mut self) -> Result<()> {
         let Some(mark) = self.unrooted.take() else { return Ok(()) };
         let ancestors = self.state().transactions.head().meta.ancestors().iter()
-            .map(|ancestor| Uuid::from_bytes(ancestor.incarnation)).collect();
+            .map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect();
         let chain = match self.options.domain_storage.chain_of(self.options.database, ancestors).await {
             Ok(chain) => chain,
             Err(error) => {
@@ -752,11 +752,11 @@ impl MultiDatabase {
         }
     }
 
-    /// Re-reads the erase ledgers of this database's lineage chain, those of its ancestors and of the lost incarnations
+    /// Re-reads the erase ledgers of this database's lineage chain, those of its ancestors and of the lost database ids
     /// it succeeds, whose entries issued after the fork still cover it: what a fresh read and a flush cut start from.
     pub(crate) async fn refresh_ledgers(&mut self) -> Result<()> {
         let ancestors = self.committed.as_ref().map(|state| state.transactions.head().meta.ancestors().iter()
-            .map(|ancestor| Uuid::from_bytes(ancestor.incarnation)).collect()).unwrap_or_default();
+            .map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect()).unwrap_or_default();
         let chain = self.options.domain_storage.chain_of(self.options.database, ancestors).await?;
         let erasures = self.ledger_reads.refresh(self.store.as_ref(), &self.options.domain, self.options.database, &chain, self.options.erase_ledger_bytes).await?;
         if let Some(writer) = self.writer.as_mut() {
@@ -767,8 +767,8 @@ impl MultiDatabase {
 
     /// The head as of `at` (§2.8): the current catalog under the system-time cap of `at`, after replaying at least to its basis.
     pub async fn head_at(&mut self, at: Cut) -> Result<HeadState> {
-        if at.basis.incarnation() != self.incarnation() {
-            return Err(Anomaly::incorrect("rtdb/foreign-basis", "The basis belongs to another database incarnation"));
+        if at.basis.database_id() != self.database_id() {
+            return Err(Anomaly::incorrect("rtdb/foreign-basis", "The basis belongs to another database id"));
         }
         self.refresh().await?;
         let head = self.durable_transactions().head();
@@ -824,7 +824,7 @@ impl MultiDatabase {
 
     fn publish_exact_mirror(&self) {
         let next = self.committed.as_ref().map(|state| VerifiedExactState {
-            incarnation: self.incarnation(),
+            database_id: self.database_id(),
             head: self.durable_transactions().head().with_lineage_erasures(self.ledger_reads.current()),
             root: self.job_root(),
             committed_head: state.head.0,
@@ -854,8 +854,8 @@ impl MultiDatabase {
     /// The final byte reply must still admit its oldest consulted basis.
     pub async fn check_local_store_basis(&mut self, basis: Basis, ranges: &[KeyRange], turn: Option<&StoreReadTurn>) -> Result<()> {
         self.refresh().await?;
-        if basis.incarnation() != self.incarnation() {
-            return Err(Anomaly::incorrect("rtdb/foreign-basis", "The basis belongs to another database incarnation"));
+        if basis.database_id() != self.database_id() {
+            return Err(Anomaly::incorrect("rtdb/foreign-basis", "The basis belongs to another database id"));
         }
         let turn = turn.ok_or_else(store_hold::stale_read_turn)?;
         self.require_local_store_turn(basis, turn).await?;

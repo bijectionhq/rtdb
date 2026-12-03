@@ -179,7 +179,7 @@ impl Fixture {
             .await?)
     }
 
-    pub fn incarnation(&self) -> [u8; 16] {
+    pub fn database_id(&self) -> [u8; 16] {
         *self.database.as_bytes()
     }
 

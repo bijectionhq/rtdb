@@ -1,6 +1,6 @@
 //! Restoring a database in place (SPEC §5.9).
 //!
-//! A restore is an operation on the same incarnation: its log, its vault and its descendants go on, and the
+//! A restore is an operation on the same database id: its log, its vault and its descendants go on, and the
 //! history after the restore's time reads as never written from the `Restored` record on.
 //! A restore cannot be undone; a fork of the head before it, which `keep_undone` takes, can be read afterwards.
 

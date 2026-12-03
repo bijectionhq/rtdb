@@ -90,7 +90,7 @@ async fn visibility_native_nearest_refuses_before_opening_the_shortlist() -> Res
     use rtdb_index::fold_meta::{RankedIndexDeclaration, RankedIndexDefinition, RankedIndexKind};
     use rtdb_query::{AdmittedDatabase, ErasureWitness, ReadAdmission};
     use rtdb_search::{HeldVectorOverlay, NearestQuery, nearest::NativeNearest};
-    use rtdb_types::kernel::{Cut, Incarnation, Pos};
+    use rtdb_types::kernel::{Cut, DatabaseId, Pos};
 
     let snapshot = history(false)?;
     let memory = MemoryBudget::new(1 << 24);
@@ -98,7 +98,7 @@ async fn visibility_native_nearest_refuses_before_opening_the_shortlist() -> Res
     let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
     let table = TableRef::new("public", "docs");
     let cut = Cut {
-        incarnation: Incarnation([3; 32]),
+        database_id: DatabaseId([3; 32]),
         through: Pos(2),
     };
     let erased = ErasureWitness {

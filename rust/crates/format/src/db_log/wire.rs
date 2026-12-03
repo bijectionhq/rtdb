@@ -176,11 +176,11 @@ struct FormatFloor {
     version: u64,
 }
 
-/// `Fork` names the child in `incarnation`, `Forked` the parent and, for a fork at a cut below the root, its cap.
+/// `Fork` names the child in `database id`, `Forked` the parent and, for a fork at a cut below the root, its cap.
 #[derive(Message)]
 struct Fork {
     #[prost(bytes, tag = "1")]
-    incarnation: Vec<u8>,
+    database_id: Vec<u8>,
     #[prost(uint64, tag = "2")]
     at: u64,
     #[prost(bytes, tag = "3")]
@@ -367,9 +367,9 @@ impl TryFrom<&super::Record> for Record {
             },
             Hold(hold) => Kind::Hold(hold.into()),
             Unhold { id } => Kind::Unhold(self::Unhold { id: id.to_vec() }),
-            Fork { child, at, root } => Kind::Fork(self::Fork { incarnation: child.as_bytes().to_vec(), at: *at, root: root.to_vec(), cap: None }),
+            Fork { child, at, root } => Kind::Fork(self::Fork { database_id: child.as_bytes().to_vec(), at: *at, root: root.to_vec(), cap: None }),
             ForkReleased { child } => Kind::ForkReleased(self::ForkReleased { child: child.as_bytes().to_vec() }),
-            Forked { parent, at, root, cap } => Kind::Forked(self::Fork { incarnation: parent.as_bytes().to_vec(), at: *at, root: root.to_vec(), cap: *cap }),
+            Forked { parent, at, root, cap } => Kind::Forked(self::Fork { database_id: parent.as_bytes().to_vec(), at: *at, root: root.to_vec(), cap: *cap }),
             ForkMaterialized { at } => Kind::ForkMaterialized(self::ForkMaterialized { at: *at }),
             HistoryPin { name, time, expires, after } => Kind::HistoryPin(self::HistoryPin { name: name.clone(), time: *time, expires: *expires, after: *after }),
             HistoryPinReleased { name } => Kind::HistoryPinReleased(self::HistoryPinReleased { name: name.clone() }),
@@ -466,12 +466,12 @@ impl TryFrom<Record> for super::Record {
                     id: unhold.id.try_into().map_err(|_| invalid("A log hold ID has 16 bytes"))?,
                 },
                 Kind::Fork(fork) => Self::Fork {
-                    child: uuid(&fork.incarnation)?, at: fork.at,
+                    child: uuid(&fork.database_id)?, at: fork.at,
                     root: fork.root.try_into().map_err(|_| invalid("A fork root digest has 32 bytes"))?,
                 },
                 Kind::ForkReleased(released) => Self::ForkReleased { child: uuid(&released.child)? },
                 Kind::Forked(fork) => Self::Forked {
-                    parent: uuid(&fork.incarnation)?, at: fork.at,
+                    parent: uuid(&fork.database_id)?, at: fork.at,
                     root: fork.root.try_into().map_err(|_| invalid("A fork root digest has 32 bytes"))?, cap: fork.cap,
                 },
                 Kind::ForkMaterialized(materialized) => Self::ForkMaterialized { at: materialized.at },

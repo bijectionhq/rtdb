@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use bytes::Bytes;
 use rtdb_reclaim::{
     AllocationRecord, AllocationStatus, Cuts, Digest, DisposalImage, Edge, EdgeSet, Epoch,
-    Incarnation, Name, Owner, Position, Reason, Root, RootId, Scope, SourcePosition, Src, State,
+    DatabaseId, Name, Owner, Position, Reason, Root, RootId, Scope, SourcePosition, Src, State,
     StateImage, Target, TerminalState, TerminalStateImage, erase::TerminalReadback,
 };
 use rtdb_types::{
@@ -48,7 +48,7 @@ struct TerminalImage {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct TerminalMarker {
-    incarnation: Digest,
+    database_id: Digest,
     final_position: Position,
     last_record_digest: Digest,
     terminal_digest: Digest,
@@ -58,7 +58,7 @@ struct TerminalMarker {
 impl From<DisposalImage> for TerminalMarker {
     fn from(image: DisposalImage) -> Self {
         Self {
-            incarnation: image.terminal.incarnation.0,
+            database_id: image.terminal.database_id.0,
             final_position: image.terminal.final_database_position,
             last_record_digest: image.terminal.last_record_digest,
             terminal_digest: image.terminal.terminal_digest,
@@ -71,7 +71,7 @@ impl From<TerminalMarker> for DisposalImage {
     fn from(marker: TerminalMarker) -> Self {
         Self {
             terminal: TerminalReadback {
-                incarnation: Incarnation(marker.incarnation),
+                database_id: DatabaseId(marker.database_id),
                 final_database_position: marker.final_position,
                 last_record_digest: marker.last_record_digest,
                 terminal_digest: marker.terminal_digest,
@@ -203,7 +203,7 @@ fn image_with_settlements(state: StateImage, key_settlements: &KeySettlements) -
 }
 
 pub(super) fn decode(
-    database: Incarnation,
+    database: DatabaseId,
     revision: u64,
     bytes: &[u8],
 ) -> Result<(State, KeySettlements)> {
@@ -222,7 +222,7 @@ fn decode_key_settlements(
 ) -> Result<KeySettlements> {
     unique_map(records.into_iter().map(|record| {
         let key = KeyName {
-            domain: Incarnation(record.domain),
+            domain: DatabaseId(record.domain),
             generation: record.generation,
         };
         if record.first_revision == 0
@@ -251,7 +251,7 @@ pub(super) fn encode_terminal(
 }
 
 pub(super) fn decode_terminal(
-    database: Incarnation,
+    database: DatabaseId,
     revision: u64,
     bytes: &[u8],
 ) -> Result<(TerminalState, KeySettlements)> {
@@ -311,7 +311,7 @@ impl TryFrom<Image> for StateImage {
 
     fn try_from(image: Image) -> Result<Self> {
         Ok(Self {
-            database: Incarnation(image.database),
+            database: DatabaseId(image.database),
             epoch: image.epoch,
             head: image.head,
             trim_floor: image.trim_floor,
@@ -369,13 +369,13 @@ impl From<Source> for Src {
 impl From<Name> for WireName {
     fn from(name: Name) -> Self {
         match name {
-            Name::Obj(ObjectName { incarnation, seq }) => Self::Object(incarnation.0, seq),
+            Name::Obj(ObjectName { database_id, seq }) => Self::Object(database_id.0, seq),
             Name::Pos(Pos(position)) => Self::Position(position),
             Name::Src(Intake { src, coord }) => Self::Source(src.into(), coord.t.0, coord.ord),
             Name::Cut(Cut {
-                incarnation,
+                database_id,
                 through,
-            }) => Self::Cut(incarnation.0, through.0),
+            }) => Self::Cut(database_id.0, through.0),
             Name::Key(KeyName { domain, generation }) => Self::Key(domain.0, generation),
         }
     }
@@ -385,7 +385,7 @@ impl From<WireName> for Name {
     fn from(name: WireName) -> Self {
         match name {
             WireName::Object(producer, sequence) => Self::Obj(ObjectName {
-                incarnation: Incarnation(producer),
+                database_id: DatabaseId(producer),
                 seq: sequence,
             }),
             WireName::Position(position) => Self::Pos(Pos(position)),
@@ -396,12 +396,12 @@ impl From<WireName> for Name {
                     ord: ordinal,
                 },
             }),
-            WireName::Cut(incarnation, position) => Self::Cut(Cut {
-                incarnation: Incarnation(incarnation),
+            WireName::Cut(database_id, position) => Self::Cut(Cut {
+                database_id: DatabaseId(database_id),
                 through: Pos(position),
             }),
             WireName::Key(domain, generation) => Self::Key(KeyName {
-                domain: Incarnation(domain),
+                domain: DatabaseId(domain),
                 generation,
             }),
         }
@@ -422,9 +422,9 @@ impl From<Owner> for RootOwner {
 impl From<RootOwner> for Owner {
     fn from(owner: RootOwner) -> Self {
         match owner {
-            RootOwner::Session(id) => Self::Session(Incarnation(id)),
+            RootOwner::Session(id) => Self::Session(DatabaseId(id)),
             RootOwner::Hold(id) => Self::Hold(id),
-            RootOwner::Fork(id) => Self::Fork(Incarnation(id)),
+            RootOwner::Fork(id) => Self::Fork(DatabaseId(id)),
             RootOwner::Recovery(id) => Self::Recovery(id),
         }
     }
@@ -502,7 +502,7 @@ impl TryFrom<Allocation> for AllocationRecord {
             ),
             RecordedEdges::Names(names) => EdgeSet::Unknown(Scope::Names(unique_names(names)?)),
             RecordedEdges::Producer(producer) => {
-                EdgeSet::Unknown(Scope::Producer(Incarnation(producer)))
+                EdgeSet::Unknown(Scope::Producer(DatabaseId(producer)))
             }
             RecordedEdges::Database => EdgeSet::Unknown(Scope::Database),
         };
@@ -513,7 +513,7 @@ impl TryFrom<Allocation> for AllocationRecord {
             Status::Settled => AllocationStatus::Settled,
         };
         Ok(Self {
-            producer: Incarnation(record.producer),
+            producer: DatabaseId(record.producer),
             digest: record.digest,
             edges,
             status,
@@ -563,14 +563,14 @@ mod tests {
 
     #[test]
     fn ledger_terminal_codec_preserves_the_exact_authenticated_pair() {
-        let database = Incarnation([9; 32]);
+        let database = DatabaseId([9; 32]);
         let active = State::new(database);
         let mut ledger = active.to_image();
         ledger.epoch = Some(2);
         ledger.head = 3;
         let disposal = DisposalImage {
             terminal: TerminalReadback {
-                incarnation: database,
+                database_id: database,
                 final_database_position: ledger.head,
                 last_record_digest: [4; 32],
                 terminal_digest: [5; 32],
@@ -605,14 +605,14 @@ mod tests {
 
     #[test]
     fn ledger_image_preserves_shared_name_width_and_source_identity() {
-        let identity = Incarnation([0xd1; 32]);
+        let identity = DatabaseId([0xd1; 32]);
         let names = [
             Name::Obj(ObjectName {
-                incarnation: identity,
+                database_id: identity,
                 seq: u64::MAX,
             }),
             Name::Cut(Cut {
-                incarnation: identity,
+                database_id: identity,
                 through: Pos(u64::MAX - 1),
             }),
             Name::Key(KeyName {

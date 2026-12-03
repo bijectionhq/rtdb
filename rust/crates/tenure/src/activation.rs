@@ -1,4 +1,4 @@
-//! When a successor incarnation may be published under a name (SPEC §5.9,
+//! When a successor database id may be published under a name (SPEC §5.9,
 //! T7): only after its predecessor's log ended at the successor's base, or
 //! after an owner-declared loss whose survivor was drained at that base.
 

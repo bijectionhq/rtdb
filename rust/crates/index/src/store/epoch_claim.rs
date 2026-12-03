@@ -70,7 +70,7 @@ pub(super) fn epoch_close(view: &StoreView<'_>, work: &mut DeriveWorkBudget, inp
     work.record_entry(&mask_key, mask_value.len())?;
     let written = written_basis(mask).ok_or_else(invalid)?;
     let stamp: &[u8; 16] = mask_value.try_into().map_err(|_| invalid())?;
-    if written.incarnation() != cut.basis.incarnation() || written.position() == 0 || written > cut.basis
+    if written.database_id() != cut.basis.database_id() || written.position() == 0 || written > cut.basis
         || stamp[8..] != written.position().to_be_bytes()
     {
         return Err(invalid());

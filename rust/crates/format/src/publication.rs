@@ -1,6 +1,6 @@
 use prost::Message;
 use rtdb_trie::{FileClass, FileMeta};
-use rtdb_types::{Anomaly, Iid, Result, Timestamp, kernel::{self, Digest, Incarnation, ObjectRef, Pos}};
+use rtdb_types::{Anomaly, Iid, Result, Timestamp, kernel::{self, Digest, DatabaseId, ObjectRef, Pos}};
 use sha2::{Digest as _, Sha256};
 
 use crate::{keys::TrieKey, log::proto::{self, publication}};
@@ -147,7 +147,7 @@ impl publication::SealedUnder {
 
 impl From<kernel::ObjectName> for publication::ObjectName {
     fn from(name: kernel::ObjectName) -> Self {
-        Self { incarnation: Some(name.incarnation.0.to_vec()), sequence: Some(name.seq) }
+        Self { database_id: Some(name.database_id.0.to_vec()), sequence: Some(name.seq) }
     }
 }
 
@@ -156,7 +156,7 @@ impl TryFrom<publication::ObjectName> for kernel::ObjectName {
 
     fn try_from(wire: publication::ObjectName) -> Result<Self> {
         Ok(Self {
-            incarnation: Incarnation(digest(wire.incarnation, "object name incarnation")?),
+            database_id: DatabaseId(digest(wire.database_id, "object name database id")?),
             seq: wire.sequence.ok_or_else(|| missing("object name sequence"))?,
         })
     }
@@ -502,7 +502,7 @@ mod tests {
         );
     }
 
-    fn name(seq: u64) -> kernel::ObjectName { kernel::ObjectName { incarnation: Incarnation([3; 32]), seq } }
+    fn name(seq: u64) -> kernel::ObjectName { kernel::ObjectName { database_id: DatabaseId([3; 32]), seq } }
 
     fn descriptor(seq: u64, key: TrieKey) -> publication::File {
         publication::File {
@@ -599,7 +599,7 @@ mod tests {
             ..wire.clone()
         }).is_err());
         let mut short = wire.clone();
-        short.inputs[0].incarnation = Some(vec![3; 31]);
+        short.inputs[0].database_id = Some(vec![3; 31]);
         assert!(PublishRecord::try_from(short).is_err());
         let mut keyless = wire;
         keyless.outputs[0].trie_key = None;

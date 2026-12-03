@@ -75,9 +75,9 @@ pub struct FactDerivativePageRequest {
 impl FactDerivativePageRequest {
     pub fn matches_presenter(&self, authority: CustodyCarrierAuthority) -> bool {
         let observes_original = match self.source {
-            FactRetirementSource::Original => self.close.original == authority.incarnation,
+            FactRetirementSource::Original => self.close.original == authority.database_id,
             FactRetirementSource::Retired { retired, hold_window_micros } =>
-                retired.describes_fact(authority.incarnation, &self.close)
+                retired.describes_fact(authority.database_id, &self.close)
                     && self.close.hold_cutoff_ns(hold_window_micros).is_some(),
         };
         observes_original && self.authority == authority && self.policy_sha256 != [0; 32]
@@ -224,7 +224,7 @@ impl FactRetirementScan {
             return None;
         }
         Some(FactDerivativeRetirement {
-            presenter: self.request.authority.incarnation, source: self.request.source,
+            presenter: self.request.authority.database_id, source: self.request.source,
             close: self.request.close, policy_sha256: self.request.policy_sha256, routes_sha256: self.request.routes_sha256,
             generation_count: count, inventory_sha256, disposition_sha256: self.disposition.finalize().into(), native_coverage: None,
         })
@@ -280,11 +280,11 @@ mod tests {
 
     fn scan() -> FactRetirementScan {
         let authority = CustodyCarrierAuthority {
-            incarnation: [1; 16], source_history: [2; 32], installation: [3; 16],
+            database_id: [1; 16], source_history: [2; 32], installation: [3; 16],
             registry: [4; 32], original_writer: [5; 32],
         };
         let close = FactCloseRetirementRequest {
-            original: authority.incarnation,
+            original: authority.database_id,
             source: ClosureRoute { partition: [6; 16], world: [0; 16], relation: [7; 16] },
             id: LogicalFactId::try_from(format!("a1_{}", "A".repeat(64))).unwrap(),
             first_micros: 10, first_version: 2, first_ordinal: 1 << 63, at: 4, retire_ns: 20_000,
@@ -292,7 +292,7 @@ mod tests {
         let routes = vec![close.source];
         let routes_sha256 = OriginalFactClose::route_commitment(&routes);
         FactRetirementScan::new(FactDerivativePageRequest {
-            authority, presenter_written: Basis::new(authority.incarnation, 1).to_bytes(), source: FactRetirementSource::Original, close,
+            authority, presenter_written: Basis::new(authority.database_id, 1).to_bytes(), source: FactRetirementSource::Original, close,
             policy_sha256: [14; 32], routes, routes_sha256, after_reader_key: None,
         }, 10_000, 15_000)
     }
@@ -302,10 +302,10 @@ mod tests {
         use super::super::{EpochSourceCut, EpochSourceElection, EpochSourceRetirement};
         let template = scan();
         let authority = template.request.authority;
-        let writer = Basis::new(authority.incarnation, 1);
+        let writer = Basis::new(authority.database_id, 1);
         let original = [9; 16];
         let retired = RetiredEpochSource {
-            original, election: EpochSourceElection { capture: [10; 16], successor: authority.incarnation },
+            original, election: EpochSourceElection { capture: [10; 16], successor: authority.database_id },
             confirmed_version: 20, source: EpochSourceRetirement {
                 through: EpochSourceCut { offset: 4, ordered_at: 30 }, handoff: [11; 32],
             },
@@ -378,7 +378,7 @@ mod tests {
     fn terminal_pages_refuse_a_different_writer_or_a_reused_reader_key() {
         let mut held = scan();
         let mut foreign = page(&held, &[8], vec![key(8)], true);
-        foreign.request.presenter_written = Basis::new(held.request.authority.incarnation, 2).to_bytes();
+        foreign.request.presenter_written = Basis::new(held.request.authority.database_id, 2).to_bytes();
         assert!(held.advance(&foreign).is_none());
         let mut held = scan();
         assert_eq!(held.advance(&page(&held, &[8, 10], vec![key(8)], false)), Some(()));

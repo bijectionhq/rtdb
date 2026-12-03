@@ -158,18 +158,18 @@ impl KeyTableReference {
 
 #[cfg(test)]
 mod key_table_reference_tests {
-    use rtdb_types::kernel::Incarnation;
+    use rtdb_types::kernel::DatabaseId;
 
     use super::*;
 
     #[test]
     fn erasure_table_reference_binds_the_full_manifest_name_and_stored_bytes() {
         let manifest = ObjectName {
-            incarnation: Incarnation([5; 32]),
+            database_id: DatabaseId([5; 32]),
             seq: 2,
         };
         let sealing_key = KeyName {
-            domain: Incarnation([7; 32]),
+            domain: DatabaseId([7; 32]),
             generation: 1,
         };
         let bytes = b"sealed key table";
@@ -182,7 +182,7 @@ mod key_table_reference_tests {
         assert_eq!(verified.reference(), reference);
         assert_eq!(verified.bytes(), bytes);
         let mut other = manifest;
-        other.incarnation.0[0] ^= 1;
+        other.database_id.0[0] ^= 1;
         assert!(reference.verify(other, bytes).is_err());
         assert!(reference.verify(manifest, b"other sealed table").is_err());
     }

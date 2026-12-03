@@ -240,12 +240,12 @@ mod tests {
     use std::sync::Arc;
 
     use rtdb_crypt::LocalKeyService;
-    use rtdb_types::kernel::Incarnation;
+    use rtdb_types::kernel::DatabaseId;
 
     use super::*;
 
     async fn keys(database: Uuid) -> DatabaseKeys {
-        let keys = DatabaseKeys::new(Arc::new(LocalKeyService::default()), database, Incarnation([5; 32]));
+        let keys = DatabaseKeys::new(Arc::new(LocalKeyService::default()), database, DatabaseId([5; 32]));
         keys.create(0).await.unwrap();
         keys
     }

@@ -229,9 +229,9 @@ impl FundedReceipt {
     ) -> Result<()> {
         let clock = self.clock;
         let end = clock.reading.0.checked_add(1_000_000).map(Timestamp).ok_or_else(invalid_record)?;
-        if self.booking == [0; 16] || self.owner == [0; 32] || self.original.incarnation() != receipt.basis.incarnation()
+        if self.booking == [0; 16] || self.owner == [0; 32] || self.original.database_id() != receipt.basis.database_id()
             || self.original.position() >= position || (namespace.is_none() && self.predecessor != self.original)
-            || (namespace.is_some() && self.predecessor.incarnation() == self.original.incarnation())
+            || (namespace.is_some() && self.predecessor.database_id() == self.original.database_id())
             || namespace.is_some_and(|namespace| namespace != self.owner)
             || DecisionObservation::decode(&clock.issued.encode()).is_err()
             || clock_slot_reading(clock.issued.instant) != Some(clock.reading)

@@ -99,8 +99,8 @@
 -- A placed transaction's source position identifies its original admission even when the replica position differs.
 -- A chained database control outcome carries its replica transaction position and its independent source admission position.
 -- Database control replay requires the stored transaction position to equal the admitted replica position.
--- Certified replay binds the attached incarnation or detached name, the assigned time and the source watermark to the stored control outcome.
--- The stored attachment includes a database configuration as well as its incarnation and log identity.
+-- Certified replay binds the attached database id or detached name, the assigned time and the source watermark to the stored control outcome.
+-- The stored attachment includes a database configuration as well as its database id and log identity.
 -- A chained table-drop batch binds its ordered table identities and effective time and contributes exactly those DropTable operations.
 -- A committed database operation updates the folded attachment set before it reaches the node's attachment effect.
 -- When the provider observes a retained position before fetching its frame, the recovery scan waits for that frame or cancellation.
@@ -150,7 +150,7 @@
 -- Retained replay requires the Default recovery fence before it can cross a pending erase or copy its checkpoint.
 -- A default attachment with a stable branch authority shares main-branch relation effects between the physical partition and the v1 transaction fold.
 -- Default development and the bundled default cluster configuration enable this route for the primary database.
--- Replicas use the incarnation published in that database's object store.
+-- Replicas use the database id published in that database's object store.
 -- The Classic partition continues to install transactions from its source log.
 -- Classic transaction bookkeeping and role membership stay in the physical catalog and do not close the branch intake path.
 -- Classic read-back projects resolved user table effects into the v1 fold at the admitted replica cut, using physical IIDs for deletes and erases.
@@ -199,18 +199,18 @@
 -- Sealed or custody-held histories require an explicit destination binding for Default export.
 -- Histories with retained label-controlled definitions also require a protected destination binding.
 -- A trusted Default Local restore authenticates the exact source attachment and original ordered receipt.
--- The destination uses a fresh incarnation, independently synced storage and its own source and replica logs.
+-- The destination uses a fresh database id, independently synced storage and its own source and replica logs.
 -- The destination seed preserves the selected transaction state and starts both logs at a new epoch floor.
 -- The synced installation terminal binds the receipt, selected source coordinates, destination root and log floors before catalog attachment can be ordered.
--- Reopening an attachment verifies the checkpoint against the installed incarnation and durable log heads.
--- An ordered catalog attachment consumes its installation, and replay or a retry returns the same active incarnation after a lost reply.
+-- Reopening an attachment verifies the checkpoint against the installed database id and durable log heads.
+-- An ordered catalog attachment consumes its installation, and replay or a retry returns the same active database id after a lost reply.
 -- An ordered pin release rejects new restore admissions and reclaims the plain archive after admitted copies have drained.
 -- Release retains the original pin and ordered release receipts for replay and retry.
--- A Multi byte-store floor preflight checks the settled writer prefix and requires the plan's basis to name a readable transaction cut in that incarnation.
+-- A Multi byte-store floor preflight checks the settled writer prefix and requires the plan's basis to name a readable transaction cut in that database id.
 -- Each opaque guard range must be unchanged after that cut, including when a key written in the range is now absent.
 -- An advancing candidate is refused while a checkpoint pin, scoped hold or surviving native branch ancestry can retain affected history.
 -- A Multi writer orders an advancing store floor in the next log slot of the checked prefix under its current writer fence.
--- Replay advances the floor monotonically within the retained incarnation.
+-- Replay advances the floor monotonically within the retained database id.
 -- A reclaim authorization withdraws older cuts from new reads, watches, append guards, forks and exports at that slot.
 -- Replay prunes superseded plain byte-entry versions strictly below the floor while preserving the value or deletion at the retained boundary, newer events and exact retry receipts.
 -- A permission-only record can be consumed by a new checked authorization at the same floor.
@@ -3225,12 +3225,12 @@ value TallyEffect {
 }
 
 value CatalogRoot {
-    -- The top page of one catalog image, named `root_name(incarnation, through)` and stored under that name and its digest keyed by the lineage's object-name key.
+    -- The top page of one catalog image, named `root_name(database id, through)` and stored under that name and its digest keyed by the lineage's object-name key.
     -- Only a writer of the lineage secret can name the stored object, so installing or walking a root takes the key of the lineage the root belongs to.
     -- A root is the state at its `through`, where its fold metadata and its rows are both exact: its image folds every transaction and control record at or below it, and every row at or below it is in a file it names.
     -- A data root's `through` is its cut's `FlushCut` record, and its image is the catalog with that cut's publications and the fold metadata at the `FlushCut`; a catalog-only root's is the record before its RootPublish, with the head's fold metadata.
     -- A root is identified by its `through` and its digest together, in the root registry, leases and fork pins alike.
-    -- The top page records the format, the writing incarnation, the position it was folded at, the next page sequence, the fold image, FoldMeta's value-free part, references to the schema and stats pages, per table oid with sketches a reference to its sketch page, and per table oid its scalars and one reference to its table page.
+    -- The top page records the format, the writing database id, the position it was folded at, the next page sequence, the fold image, FoldMeta's value-free part, references to the schema and stats pages, per table oid with sketches a reference to its sketch page, and per table oid its scalars and one reference to its table page.
     -- Names are values, since a schemaless document's keys become column names, so the top, table, leaf and meta pages hold positions, times, counts, digests and IID prefixes, and no name.
     -- The schema page holds names: each table's oid with its name, slug, column types and declared columns, and FoldMeta's name-bearing part.
     -- The stats page holds, per table oid, its row count, its last sketch drop and its sketch generation, none of which a value derives.
@@ -3277,7 +3277,7 @@ value CatalogRoot {
     -- Definitions and their constraint literals are not entity data, so no erasure rewrites the schema page.
     -- Each table page lists its leaf pages, and each leaf page holds the live descriptors and file lifetimes of one IID partition prefix.
     -- Every page reference carries the referenced page's digest, so installing a root authenticates every page it loads.
-    incarnation: Bytes
+    database id: Bytes
     through: trie_cat/Position
     digest: Bytes
     fold_meta: FoldMeta
@@ -3390,13 +3390,13 @@ rule ReaderInstallsPublishedRoot {
 }
 
 rule ForkReincarnatesCatalog {
-    -- A fork child takes its parent's image at the fork cut under its own incarnation.
+    -- A fork child takes its parent's image at the fork cut under its own database id.
     -- A child cut at system time c inherits the parent's newest root whose system time reaches c, read as of c: a parked parent's root, or an awake parent's newest retained root, or else a root its writer flushes through the head while it keeps writing.
     -- A cut through a commit position is the cut at the system time of the batch there.
     -- A cut below the parent's restorable range is refused `rtdb/history-window`.
     -- A declared-loss successor inherits its lost parent's newest durable root whole.
     -- The parent opens the fork edge in its lineage manifest (gc.allium: ForkEdge) before it reads the root the child starts from.
-    -- Pages the child has not changed keep naming the parent's stored pages; the child's first write writes only pages under its own incarnation whose sequence is at or above the image's next page, and its top page.
+    -- Pages the child has not changed keep naming the parent's stored pages; the child's first write writes only pages under its own database id whose sequence is at or above the image's next page, and its top page.
     -- The child's head is adopted at version one on Logkeeper's `RootBasis::Fork`, with `from` set to the checked parent root and `cap` set to that root's `through`.
     -- The parent root commits to its digest, `through`, chain and basis with no leaves, and the child's log starts at that root's `through` and chain.
     -- That root is the parked root a parked parent's child inherits, or the root an awake or lost parent's head continues, at or below the flush root the child inherits.
@@ -3408,7 +3408,7 @@ rule ForkReincarnatesCatalog {
     -- The parent's root stays registered through the child's fork pin in the parent's fold (gc.allium: ForkPin) until a `ForkReleased` drops it, once the child has a registered root of its own or has been disposed.
     -- The child's fold metadata carries what describes the rows it inherits from the parent's at the pinned root: table definitions with their times, custody groups with their placements and releases, the Store history floor and last Store reading, and the format floor.
     -- Its history window is the one its `ForkRoot` names, which its creator resolved from the parent's in effect at the fork point and the child's own bounds, not the parent's folded one; a later `HistoryWindow` record may change it.
-    -- It starts its head at the fork cut, its lineage at the parent cut, and its ancestors from the parent's; everything bound to the parent's incarnation or tenure starts empty: Store writer fences, custody transfers, scoped holds, attached databases, anchored grants and fork pins.
+    -- It starts its head at the fork cut, its lineage at the parent cut, and its ancestors from the parent's; everything bound to the parent's database id or tenure starts empty: Store writer fences, custody transfers, scoped holds, attached databases, anchored grants and fork pins.
     -- The fork cut is the pinned root's `through`, so the child inherits exactly the state that root holds; a retained root for the head is cut through the head first, so it holds the definitions and control records since the last flush.
     -- A child refuses a pinned root whose format floor is above what its node reads, or whose fold metadata runs past the fork cut.
     -- A fork at a parent system time c below the root's head, with the root's history floor at or below c and its first batch at or above the Store history floor at or before c, is capped at c: `Forked` carries the cap, and the child resolves it to the parent's last batch at or before c by its batch times.
@@ -3425,11 +3425,11 @@ rule ForkReincarnatesCatalog {
     when: ForkReincarnatesCatalog(parent_root, child)
 
     ensures:
-        CatalogRoot.created(incarnation: child, through: parent_root.through, digest: parent_root.digest, fold_meta: fork_child(parent_root.fold_meta))
+        CatalogRoot.created(database id: child, through: parent_root.through, digest: parent_root.digest, fold_meta: fork_child(parent_root.fold_meta))
 }
 
 rule RestoreInPlace {
-    -- A restore to a time c in the database's own restorable range is a `Restored` record on the same incarnation, appended by the writer over a head flushed and published through it.
+    -- A restore to a time c in the database's own restorable range is a `Restored` record on the same database id, appended by the writer over a head flushed and published through it.
     -- Folding it rolls the definitions and custody groups back to those set by c and adds a cap at the record's position, so every file admitted before it is read under c, as a fork reads its parent's; erases are never capped.
     -- Everything else in the fold, erase deadlines, ancestors, holds, pins and the Store floors, carries through, and the log and its descendants go on.
     -- The writer refuses a compaction planned at or before the record, compaction rewrites the capped files in the background, and `ForkMaterialized` drops the cap once none remains.
@@ -3437,7 +3437,7 @@ rule RestoreInPlace {
     when: Restored(database, cap, position, at)
 
     ensures:
-        CatalogRoot.created(incarnation: database, through: at, digest: database.root, fold_meta: restored(database.fold_meta, position, cap, at))
+        CatalogRoot.created(database id: database, through: at, digest: database.root, fold_meta: restored(database.fold_meta, position, cap, at))
 }
 
 value RootObject {

@@ -771,7 +771,7 @@ pub(crate) const INSTALLATION_AUTHORITY_ID: &str = "authority";
 #[derive(Clone, Copy)]
 pub struct HostedAuthority {
     revision: Timestamp,
-    incarnation: [u8; 16],
+    database_id: [u8; 16],
     writer: [u8; 16],
 }
 
@@ -779,19 +779,19 @@ impl HostedAuthority {
     pub const WIDTH: usize = 40;
 
     pub fn decode(bytes: &[u8; Self::WIDTH]) -> Result<Self> {
-        let (revision, incarnation, writer) = authority_wire::split_fields(bytes);
-        Self::new(Timestamp(i64::from_be_bytes(revision)), incarnation, writer)
+        let (revision, database_id, writer) = authority_wire::split_fields(bytes);
+        Self::new(Timestamp(i64::from_be_bytes(revision)), database_id, writer)
     }
 
-    fn new(revision: Timestamp, incarnation: [u8; 16], writer: [u8; 16]) -> Result<Self> {
-        if revision.0 <= 0 || incarnation == [0; 16] {
+    fn new(revision: Timestamp, database_id: [u8; 16], writer: [u8; 16]) -> Result<Self> {
+        if revision.0 <= 0 || database_id == [0; 16] {
             return Err(authority_required());
         }
-        Ok(Self { revision, incarnation, writer })
+        Ok(Self { revision, database_id, writer })
     }
 
-    pub(crate) fn matches(self, kind: &str, incarnation: &[u8], writer: &str) -> bool {
-        authority_wire::identity_matches(&self.incarnation, &self.writer, kind, incarnation, writer.as_bytes())
+    pub(crate) fn matches(self, kind: &str, database_id: &[u8], writer: &str) -> bool {
+        authority_wire::identity_matches(&self.database_id, &self.writer, kind, database_id, writer.as_bytes())
     }
 
     pub(crate) fn matches_revision(self, observed: Option<Timestamp>) -> bool {
@@ -799,13 +799,13 @@ impl HostedAuthority {
     }
 
     fn from_control(revision: Option<Timestamp>, row: &StructFields<Value>) -> Result<Self> {
-        let (Some(revision), Some(Value::Binary(incarnation)), Some(Value::Binary(writer))) =
-            (revision, row.get("incarnation"), row.get("writer"))
+        let (Some(revision), Some(Value::Binary(database_id)), Some(Value::Binary(writer))) =
+            (revision, row.get("database_id"), row.get("writer"))
         else { return Err(authority_required()); };
         if row.len() != 3 || row.get("_id") != Some(&Value::Utf8(INSTALLATION_AUTHORITY_ID.into())) {
             return Err(authority_required());
         }
-        Self::new(revision, incarnation.as_slice().try_into().map_err(|_| authority_required())?,
+        Self::new(revision, database_id.as_slice().try_into().map_err(|_| authority_required())?,
             writer.as_slice().try_into().map_err(|_| authority_required())?)
     }
 }
@@ -838,7 +838,7 @@ pub fn bind_installed_authority(
     if !proof.matches_revision(control.expected()) { return Err(authority_required()); }
     controls[index].document = HostedControlDocument::Row(HostedControlRow::new(StructFields::from([
         ("_id".into(), Value::Utf8(INSTALLATION_AUTHORITY_ID.into())),
-        ("incarnation".into(), Value::Binary(proof.incarnation.to_vec())),
+        ("database_id".into(), Value::Binary(proof.database_id.to_vec())),
         ("writer".into(), Value::Binary(proof.writer.to_vec())),
     ])));
     Ok(())

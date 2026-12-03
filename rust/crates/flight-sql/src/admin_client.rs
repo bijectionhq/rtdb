@@ -55,10 +55,10 @@ impl DeploymentAdminClient {
         request: proto::CreateDeploymentRequest,
     ) -> Result<proto::Deployment> {
         let deployment = request.deployment.clone();
-        let incarnation = request.incarnation.clone();
+        let database_id = request.database_id.clone();
         let reply: proto::Deployment = self.invoke(crate::admin::CREATE, request).await?;
         if reply.deployment != deployment
-            || incarnation.is_some_and(|incarnation| reply.incarnation != incarnation)
+            || database_id.is_some_and(|database_id| reply.database_id != database_id)
         {
             return Err(invalid_result());
         }

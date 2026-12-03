@@ -1,13 +1,13 @@
 use std::collections::BTreeMap;
 
 use crate::{
-    AllocationRecord, DisposalImage, Epoch, Incarnation, Name, Owner, Position, Reason, Root,
+    AllocationRecord, DisposalImage, Epoch, DatabaseId, Name, Owner, Position, Reason, Root,
     RootId, SourcePosition, Src, State,
 };
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct StateImage {
-    pub database: Incarnation,
+    pub database: DatabaseId,
     pub epoch: Option<Epoch>,
     pub head: Position,
     pub trim_floor: Position,
@@ -46,12 +46,12 @@ impl State {
 
     /// Restore the reclamation subrecord of the atomically read ledger.
     /// The caller authenticates the envelope and verifies its provider CAS revision.
-    pub fn restore(database: Incarnation, image: StateImage) -> Result<Self, RestoreError> {
+    pub fn restore(database: DatabaseId, image: StateImage) -> Result<Self, RestoreError> {
         Self::restore_image(database, image, None)
     }
 
     pub(crate) fn restore_image(
-        database: Incarnation,
+        database: DatabaseId,
         image: StateImage,
         disposal: Option<DisposalImage>,
     ) -> Result<Self, RestoreError> {
@@ -69,7 +69,7 @@ impl State {
         for (name, record) in &image.allocations {
             match name {
                 Name::Obj(object)
-                    if object.incarnation == record.producer && record.digest.is_some() => {}
+                    if object.database_id == record.producer && record.digest.is_some() => {}
                 Name::Key(key) if key.domain == database && record.digest.is_none() => {}
                 _ => return Err(RestoreError::InvalidAllocation(name.clone())),
             }
@@ -102,7 +102,7 @@ impl State {
         if let Some(disposal) = state.disposal {
             let terminal = disposal.terminal;
             if state.epoch.is_none()
-                || terminal.incarnation != state.database
+                || terminal.database_id != state.database
                 || terminal.final_database_position != state.head
                 || state
                     .roots()

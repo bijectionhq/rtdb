@@ -10,7 +10,7 @@ use rtdb_identity::NodeIdentity;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
 use crate::cell::rank;
-use crate::peer::{Answer, Dialer, Inc, Request, Verdict};
+use crate::peer::{Answer, Dialer, LineageDbId, Request, Verdict};
 
 const CLAIM_WITHIN: Duration = Duration::from_secs(30);
 
@@ -34,16 +34,16 @@ impl ClaimSuccessor {
     }
 
     async fn claim(&self, handed: HandedOff) -> Result<()> {
-        let inc = Inc(uuid::Uuid::from_bytes(handed.database.0));
-        let ranked = rank::successors(&self.registers, &self.pool, &Db(inc.0).to_string(), &self.member, now_ms()).await?;
+        let db_id = LineageDbId(uuid::Uuid::from_bytes(handed.database.0));
+        let ranked = rank::successors(&self.registers, &self.pool, &Db(db_id.0).to_string(), &self.member, now_ms()).await?;
         let successor = ranked.into_iter().next().ok_or_else(|| {
             Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/handoff-successor", "No other node of the pool ranks for the database")
         })?;
-        let request = Request::ClaimHandoff { inc, handed: handed.version, last_writer: handed.last_writer };
+        let request = Request::ClaimHandoff { db_id, handed: handed.version, last_writer: handed.last_writer };
         match self.dialer.request(&successor.record.addr, &request).await?.0 {
             Answer::Verdict(Verdict::Accept { .. }) => Ok(()),
             other => Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/handoff-claim",
-                format!("{} did not claim {inc} ({other:?})", successor.record.addr))),
+                format!("{} did not claim {db_id} ({other:?})", successor.record.addr))),
         }
     }
 }
@@ -124,7 +124,7 @@ mod tests {
         hook.handed_off(HandedOff { database: DatabaseId(*database.as_bytes()), version: 7, last_writer: [1; 32] }).await;
         cancellation.cancel();
 
-        assert_eq!(*recorded.0.lock(), vec![Request::ClaimHandoff { inc: Inc(database), handed: 7, last_writer: [1; 32] }],
+        assert_eq!(*recorded.0.lock(), vec![Request::ClaimHandoff { db_id: LineageDbId(database), handed: 7, last_writer: [1; 32] }],
             "the old writer's node never claims for itself");
     }
 }

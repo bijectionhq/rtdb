@@ -2,7 +2,7 @@ use super::{
     BucketKeyService, Context, KeyService, ServiceGeneration, StorageDomain, open, seal_record,
     sealed_record_size_bound, stored_frame_digest,
 };
-use rtdb_types::kernel::Incarnation;
+use rtdb_types::kernel::DatabaseId;
 use sha2::{Digest, Sha256};
 
 #[tokio::test]
@@ -11,7 +11,7 @@ async fn generation_envelopes_authenticate_the_record_kind_and_coordinate() {
         .await
         .unwrap();
     let generation = ServiceGeneration {
-        domain: Incarnation([17; 32]),
+        domain: DatabaseId([17; 32]),
         generation: 2,
     };
     kms.create(generation).await.unwrap();

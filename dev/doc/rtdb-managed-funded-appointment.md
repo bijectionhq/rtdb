@@ -25,7 +25,7 @@ Its `authority` object has `role = "funded-appointment"` and these fields.
 Use the application’s installed receipt relation, exact typed ID and literal valid instant.
 The application must retain its stable native key as the receipt’s transaction locator.
 
-Keep the issuer, audience, UserInfo `sub`, database, incarnation, `grant_id` and full authority stable through renewal and recovery.
+Keep the issuer, audience, UserInfo `sub`, database, database id, `grant_id` and full authority stable through renewal and recovery.
 The five-minute maximum grant lifetime is further bounded by the access token expiry.
 The grant identity and scope determine the private receipt namespace, so renewal can extend access to the same appointment without moving its existing records.
 

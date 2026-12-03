@@ -267,7 +267,7 @@ impl<M: Machine> KafkaRestart<M> {
 
 fn root_published(evidence: &Evidence, root_publish: &RootPublish) -> ImageHeader {
     ImageHeader {
-        incarnation: evidence.incarnation,
+        database_id: evidence.database_id,
         through: root_publish.through.0,
         chain: root_publish.chain,
         root: root_publish.root,
@@ -286,7 +286,7 @@ mod tests {
     use rtdb_storage::log::{LogMetadata, LogOffset, LogRecord};
     use rtdb_types::{
         Term, TermSequence, Timestamp,
-        kernel::{Header, Incarnation},
+        kernel::{Header, DatabaseId},
     };
 
     use super::*;
@@ -335,7 +335,7 @@ mod tests {
         let mut requested = Vec::new();
         let evidence = Evidence {
             kind: EvidenceKind::Restart,
-            incarnation: Incarnation([5; 32]),
+            database_id: DatabaseId([5; 32]),
             floor: 3,
             head: 8,
         };
@@ -372,7 +372,7 @@ mod tests {
     async fn recovery_publication_scans_the_retained_log_after_an_invalid_hint() {
         let evidence = Evidence {
             kind: EvidenceKind::Restart,
-            incarnation: Incarnation([5; 32]),
+            database_id: DatabaseId([5; 32]),
             floor: 3,
             head: 8,
         };
@@ -404,7 +404,7 @@ mod tests {
         let mut requested = Vec::new();
         let evidence = Evidence {
             kind: EvidenceKind::Restart,
-            incarnation: Incarnation([5; 32]),
+            database_id: DatabaseId([5; 32]),
             floor: 3,
             head: 5,
         };

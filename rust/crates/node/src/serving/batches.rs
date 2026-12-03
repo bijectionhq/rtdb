@@ -191,9 +191,9 @@ async fn batch_cuts(
         .map(|pos| ReadKey::BatchTime { pos })
         .collect::<BTreeSet<_>>();
     let times = reads::read(head, storage, &keys, head.cut(), CHANGE_READ_BYTES).await?;
-    let incarnation = head.cut().basis.incarnation();
+    let database_id = head.cut().basis.database_id();
     let cut = |position: u64| -> Result<Cut> {
-        Ok(Cut { basis: Basis::new(incarnation, position), system_time: times.batch_time(position)?.unwrap_or(Timestamp::MIN) })
+        Ok(Cut { basis: Basis::new(database_id, position), system_time: times.batch_time(position)?.unwrap_or(Timestamp::MIN) })
     };
     for position in positions {
         found.insert(position, (cut(position)?, cut(position.saturating_sub(1))?));
@@ -273,7 +273,7 @@ mod tests {
         use rtdb_index::{IndexBatch, LiveIndex, StagedWrite, TableCatalog, TableWrite, catalog::{BoundedCatalog, CatalogEvent, PageCache}, fold_meta::FoldMeta};
         use rtdb_storage::{MemoryStore, ObjectKey, ObjectStore};
         use rtdb_trie::TrieConfig;
-        use rtdb_types::{Interval, StructFields, TransactionKey, TxId, kernel::Incarnation};
+        use rtdb_types::{Interval, StructFields, TransactionKey, TxId, kernel::DatabaseId};
 
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let memory = MemoryBudget::new(1 << 22);
@@ -294,7 +294,7 @@ mod tests {
             }
             live.freeze(key(txs[1])).unwrap()
         };
-        let mut catalog = BoundedCatalog::empty(Incarnation([1; 32]), TableCatalog::default().with_system_tables().unwrap().with_entries_for([docs()]).unwrap(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)));
+        let mut catalog = BoundedCatalog::empty(DatabaseId([1; 32]), TableCatalog::default().with_system_tables().unwrap().with_entries_for([docs()]).unwrap(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)));
         let stores = |_: &TableRef| Arc::clone(&store);
         for (at, record) in (3..).zip(rtdb_replication::flush_cut(&frozen(None, [1, 2]), Pos(2), &catalog, &stores, &memory, rtdb_types::StatsSeed::for_tests()).await.unwrap()) {
             catalog = catalog.step(Pos(at), &CatalogEvent::Publish(record)).unwrap();
@@ -348,9 +348,9 @@ mod tests {
         let head = HeadState { meta: Arc::new(head.meta.restored(restore).unwrap()), ..head };
         let memory = MemoryBudget::new(1 << 20);
         let labels = rtdb_types::rtdb_v1::LabelScope::default();
-        let incarnation = head.cut().basis.incarnation();
+        let database_id = head.cut().basis.database_id();
         let cap = projected(&head, &storage, &memory, &labels,
-            Cut { basis: Basis::new(incarnation, 2), system_time: Timestamp(20) }).await.unwrap();
+            Cut { basis: Basis::new(database_id, 2), system_time: Timestamp(20) }).await.unwrap();
         let scope = ServingScope { labels, receipt_namespace: [0; 32], custody_evidence: true, hold: None };
         let source = ChangeSource { head: &head, storage: &storage, memory: &memory, floor: 0, generation: None, recent: Recent::none() };
         let request = Changes {
@@ -373,7 +373,7 @@ mod tests {
         let labels = rtdb_types::rtdb_v1::LabelScope::default();
         let tip = head.cut();
         let cap = projected(&head, &storage, &memory, &labels,
-            Cut { basis: Basis::new(tip.basis.incarnation(), 2), system_time: Timestamp(20) }).await.unwrap();
+            Cut { basis: Basis::new(tip.basis.database_id(), 2), system_time: Timestamp(20) }).await.unwrap();
         assert_eq!(projected(&head, &storage, &memory, &labels, tip).await.unwrap(), cap, "the scope sees no undone batch");
         let raw = source_cut(&head, &storage, &memory, &labels, cap).await.unwrap();
         assert_eq!(raw.basis, tip.basis, "the cursor stands past every batch it cannot see, not at the first raw cut");
@@ -388,7 +388,7 @@ mod tests {
         let memory = MemoryBudget::new(1 << 20);
         let mark = rtdb_index::fold_meta::RestoreMark { position: 2, cap: Timestamp(20), at: 10 };
         let tip = head.cut().basis;
-        let at = |position| Basis::new(tip.incarnation(), position);
+        let at = |position| Basis::new(tip.database_id(), position);
 
         let touches = store_touches(&head, &storage, &memory, Recent::none(), at(2), tip).await.unwrap();
         assert_eq!((touches.restored, touches.through), (Some(mark), at(2)),

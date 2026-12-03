@@ -60,7 +60,7 @@ async fn current_writer(
 }
 
 impl KafkaLog {
-    /// Applies a committed replica trim floor to this incarnation's original topic.
+    /// Applies a committed replica trim floor to this database id's original topic.
     /// The attachment supplies the original topic ID and permanently reserves its name.
     pub async fn trim_replica_prefix(
         &self,
@@ -85,7 +85,7 @@ impl KafkaLog {
         .await
     }
 
-    /// Applies a committed native source floor to this incarnation's original source topic.
+    /// Applies a committed native source floor to this database id's original source topic.
     /// The attachment supplies the original topic ID and the source log epoch.
     pub async fn trim_source_prefix(
         &self,
@@ -266,13 +266,13 @@ mod tests {
     async fn trim_requires_an_epoch_still_installed_in_the_same_ledger() {
         use bytes::Bytes;
         use rtdb_storage::{reclaim::ledger::Ledger, sealing::cipher::Cipher};
-        use rtdb_types::kernel::Incarnation;
+        use rtdb_types::kernel::DatabaseId;
         use std::sync::Arc;
 
-        let open = |incarnation| {
+        let open = |database_id| {
             ReclamationLedger::new(
                 Ledger::memory(),
-                Incarnation([incarnation; 32]),
+                DatabaseId([database_id; 32]),
                 Arc::new(Cipher::new(&[2; 32]).unwrap()),
             )
         };

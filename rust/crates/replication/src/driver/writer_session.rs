@@ -7,7 +7,7 @@ use rtdb_tenure::{
 use rtdb_storage::reclaim::ledger::{InstalledEpoch, ReclamationLedger};
 use rtdb_types::{
     Anomaly, Result, Term,
-    kernel::{Header, Incarnation},
+    kernel::{Header, DatabaseId},
 };
 
 use crate::PartitionLogs;
@@ -82,7 +82,7 @@ impl<A> KafkaWriter<A> {
         }
         match installed {
             EpochInstall::Committed { authority, .. }
-                if authority.database() == anchor.incarnation()
+                if authority.database() == anchor.database_id()
                     && authority.epoch() == requested.0 =>
             {
                 let (writer, effects) = self.dispatch(Event::LedgerInstalled { epoch: requested });
@@ -124,10 +124,10 @@ pub(super) enum EpochInstall {
 
 pub(super) async fn install_ledger_epoch(
     ledger: &ReclamationLedger,
-    incarnation: Incarnation,
+    database_id: DatabaseId,
     requested: Epoch,
 ) -> EpochInstall {
-    if ledger.database() != incarnation {
+    if ledger.database() != database_id {
         return EpochInstall::Refused {
             requested,
             current: None,

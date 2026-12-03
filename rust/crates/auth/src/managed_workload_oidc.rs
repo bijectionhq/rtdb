@@ -366,11 +366,11 @@ mod tests {
     }
 
     fn claim(assignment: bool) -> Value {
-        let incarnation = [7; 16];
+        let database_id = [7; 16];
         let grant_id = [9; 16];
         let mut claim = json!({
             "version": if assignment { 2 } else { 1 }, "audience": "cell", "database": "db",
-            "incarnation": incarnation, "grant_id": grant_id, "expires_at_micros": 800_000,
+            "database_id": database_id, "grant_id": grant_id, "expires_at_micros": 800_000,
         });
         if assignment {
             let original_namespace = [8; 32];
@@ -528,7 +528,7 @@ mod tests {
 
         let memory = MemoryBudget::new(8 << 20);
         let authority = CustodyCarrierAuthority {
-            incarnation: [7; 16], source_history: [2; 32], installation: [3; 16],
+            database_id: [7; 16], source_history: [2; 32], installation: [3; 16],
             registry: [4; 32], original_writer: [5; 32],
         };
         let grant_id = [9_u8; 16];
@@ -537,7 +537,7 @@ mod tests {
             ("dispose", OriginalCustodyOperation::Dispose, OriginalCustodyOperation::Release),
         ] {
             let claim = json!({
-                "version": 3, "audience": "cell", "database": "db", "incarnation": authority.incarnation,
+                "version": 3, "audience": "cell", "database": "db", "database_id": authority.database_id,
                 "grant_id": grant_id, "expires_at_micros": 800_000,
                 "original_custody": { "operation": name, "authority": authority },
             });
@@ -550,7 +550,7 @@ mod tests {
             let grant = principal.workload_grant().unwrap();
             assert!(grant.is_original_custody_control());
             assert!(!grant.is_assignment());
-            assert!(grant.assignment("db", authority.incarnation, Timestamp(0)).is_err());
+            assert!(grant.assignment("db", authority.database_id, Timestamp(0)).is_err());
             assert_eq!(grant.admit_original_custody("db", authority, operation, Timestamp(0)).unwrap(), Timestamp(800_000));
             assert!(grant.admit_original_custody("db", authority, other, Timestamp(0)).is_err());
             assert!(grant.admit_original_custody("db", authority, operation, Timestamp(800_000)).is_err());
@@ -621,8 +621,8 @@ mod tests {
     #[tokio::test]
     async fn scoped_audience_only_accepts_an_expiring_label_reader_from_its_own_issuer() {
         let memory = MemoryBudget::new(8 << 20);
-        let incarnation = [7; 16];
-        let scope = json!({"database":"db", "incarnation":incarnation, "read":[[6]], "write":[], "protected_reads":true});
+        let database_id = [7; 16];
+        let scope = json!({"database":"db", "database_id":database_id, "read":[[6]], "write":[], "protected_reads":true});
         let create = Arc::new(Issuer::new(CREATE, "create-", claim(false), &memory));
         let mut assignment = Issuer::new(ASSIGNMENT, "assignment-", claim(true), &memory);
         assignment.userinfo = json!({"sub":"subject", "rtdb_label_scope":scope});
@@ -670,8 +670,8 @@ mod tests {
             if allowed {
                 let principal = result.unwrap();
                 let scope = principal.label_scope().unwrap();
-                scope.admit("db", incarnation).unwrap();
-                assert!(scope.admit("other", incarnation).is_err());
+                scope.admit("db", database_id).unwrap();
+                assert!(scope.admit("other", database_id).is_err());
                 assert!(scope.admit("db", [8; 16]).is_err());
                 assert!(scope.permits_protected_reads());
                 assert!(principal.workload_grant().is_none());

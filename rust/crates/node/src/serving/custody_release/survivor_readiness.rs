@@ -66,12 +66,12 @@ impl ClosureSurvivorRequest {
     pub fn matches_presenter(&self, authority: CustodyCarrierAuthority) -> bool {
         let expected = self.native.coverage.predecessors;
         let cohort = match self.predecessor_enrollment {
-            None => expected == EpochPredecessorRoster::empty(authority.incarnation),
+            None => expected == EpochPredecessorRoster::empty(authority.database_id),
             Some(enrollment) => matches!(&self.close, OriginalClosureRequest::Epoch(_))
                 && expected.histories > 0 && enrollment.roster == expected && enrollment.sha256 != [0; 32],
         };
         self.authority == authority
-            && self.close.original() == authority.incarnation
+            && self.close.original() == authority.database_id
             && has_retirement_presenter(authority, &self.presenter_written)
             && u64::from_be_bytes(self.presenter_written[16..].try_into().expect("fixed Basis position"))
                 <= self.native.coverage.observed_at
@@ -116,7 +116,7 @@ fn the_signed_reply_cannot_substitute_the_native_cut_or_local_enrollment() {
 
     let original = [1; 16];
     let authority = CustodyCarrierAuthority {
-        incarnation: original,
+        database_id: original,
         installation: [2; 16],
         source_history: [3; 32],
         registry: [4; 32],

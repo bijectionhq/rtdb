@@ -189,6 +189,6 @@ message DefaultControlBatch {
 
 message AttachControl {
     AttachDatabase database = 1;
-    bytes incarnation = 2;
+    bytes database_id = 2;
     string log = 3;
 }

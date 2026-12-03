@@ -25,7 +25,7 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
 use crate::agent::{Agent, InUse};
-use crate::peer::{Inc, Verdict, catalog_name};
+use crate::peer::{LineageDbId, Verdict, catalog_name};
 
 /// ALPN of pgwire over direct TLS (PostgreSQL 17 `sslnegotiation=direct`).
 pub const PGWIRE_ALPN: &[u8] = b"postgresql";
@@ -100,9 +100,9 @@ impl Front {
             .ok_or_else(|| refused("The client named no database by SNI"))?;
         let protocol = hello.alpn().and_then(Protocol::offered)
             .ok_or_else(|| refused("The client offered neither ALPN postgresql nor h2"))?;
-        let inc = self.database(&name).await?;
+        let db_id = self.database(&name).await?;
         // Dropping `start` before the handshake closes the connection with no byte sent: the edge's refusal signal.
-        let (in_use, _) = self.serving(inc).await?;
+        let (in_use, _) = self.serving(db_id).await?;
         let mut config = (*self.tls).clone();
         config.alpn_protocols = vec![protocol.alpn().to_vec()];
         let mut client = start.into_stream(Arc::new(config)).await.map_err(io)?;
@@ -113,7 +113,7 @@ impl Front {
         let mut local = TcpStream::connect(target).await.map_err(io)?;
         let _ = local.set_nodelay(true);
         if protocol == Protocol::Pgwire {
-            let startup = tokio::time::timeout(HELLO_WITHIN, startup(&mut client, inc)).await
+            let startup = tokio::time::timeout(HELLO_WITHIN, startup(&mut client, db_id)).await
                 .map_err(|_| refused("The client did not send its startup in time"))??;
             local.write_all(&startup).await.map_err(io)?;
         }
@@ -123,25 +123,25 @@ impl Front {
     }
 
     /// The database `name` binds in this node's pool. A name another pool serves is refused here.
-    async fn database(&self, name: &str) -> Result<Inc> {
+    async fn database(&self, name: &str) -> Result<LineageDbId> {
         match self.registers.name(self.agent.pool(), name).await?.map(|observed| observed.value) {
-            Some(NameRecord::Bound { db, .. }) => Ok(Inc(db.0)),
+            Some(NameRecord::Bound { db, .. }) => Ok(LineageDbId(db.0)),
             _ => Err(refused("This pool serves no database by that name")),
         }
     }
 
-    /// Holds `inc` in use while this node writes it, activating it here first if the head lets this node.
-    async fn serving(&self, inc: Inc) -> Result<(InUse, u64)> {
-        if let Some(held) = self.agent.use_holding(inc) { return Ok(held); }
-        match self.agent.activate_verdict(inc).await? {
-            Verdict::Accept { .. } => self.agent.use_holding(inc).ok_or_else(|| refused("The database moved during activation")),
+    /// Holds `db_id` in use while this node writes it, activating it here first if the head lets this node.
+    async fn serving(&self, db_id: LineageDbId) -> Result<(InUse, u64)> {
+        if let Some(held) = self.agent.use_holding(db_id) { return Ok(held); }
+        match self.agent.activate_verdict(db_id).await? {
+            Verdict::Accept { .. } => self.agent.use_holding(db_id).ok_or_else(|| refused("The database moved during activation")),
             _ => Err(refused("Another node writes this database")),
         }
     }
 }
 
-/// Reads the client's first message and points it at `inc`. A cancel request passes unchanged.
-async fn startup(client: &mut (impl AsyncRead + Unpin), inc: Inc) -> Result<Vec<u8>> {
+/// Reads the client's first message and points it at `db_id`. A cancel request passes unchanged.
+async fn startup(client: &mut (impl AsyncRead + Unpin), db_id: LineageDbId) -> Result<Vec<u8>> {
     let length = client.read_i32().await.map_err(io)?;
     let length = usize::try_from(length).ok().filter(|length| (8..=MAXIMUM_STARTUP_BYTES).contains(length))
         .ok_or_else(|| Anomaly::incorrect("rtdb.multi/startup", "Startup message length is out of range"))?;
@@ -161,7 +161,7 @@ async fn startup(client: &mut (impl AsyncRead + Unpin), inc: Inc) -> Result<Vec<
     parameters.remove(rtdb_pgwire::CAPABILITY_PARAMETER);
     parameters.retain(|key, _| !key.eq_ignore_ascii_case(rtdb_pgwire::REQUIRED_INSTALLATION_PARAMETER)
         && !key.eq_ignore_ascii_case(rtdb_pgwire::VERIFIED_INSTALLATION_PARAMETER));
-    parameters.insert("database".into(), catalog_name(inc));
+    parameters.insert("database".into(), catalog_name(db_id));
     Ok(encode_startup(&parameters))
 }
 
@@ -192,18 +192,18 @@ mod tests {
 
     #[tokio::test]
     async fn a_startup_names_the_catalog_database_and_drops_granted_parameters() {
-        let inc = Inc(uuid::Uuid::from_u128(7));
+        let db_id = LineageDbId(uuid::Uuid::from_u128(7));
         let sent = encode_startup(&BTreeMap::from([
             ("database".to_owned(), "orders".to_owned()),
             ("user".to_owned(), "alice".to_owned()),
             (rtdb_pgwire::CAPABILITY_PARAMETER.to_owned(), "forged".to_owned()),
         ]));
-        let rewritten = startup(&mut sent.as_slice(), inc).await.unwrap();
+        let rewritten = startup(&mut sent.as_slice(), db_id).await.unwrap();
         assert_eq!(rewritten, encode_startup(&BTreeMap::from([
-            ("database".to_owned(), catalog_name(inc)),
+            ("database".to_owned(), catalog_name(db_id)),
             ("user".to_owned(), "alice".to_owned()),
         ])));
         let cancel = [0, 0, 0, 16, 4, 210, 22, 46, 0, 0, 0, 1, 0, 0, 0, 2];
-        assert_eq!(startup(&mut cancel.as_slice(), inc).await.unwrap(), cancel.to_vec());
+        assert_eq!(startup(&mut cancel.as_slice(), db_id).await.unwrap(), cancel.to_vec());
     }
 }

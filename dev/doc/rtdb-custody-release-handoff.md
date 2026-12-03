@@ -87,7 +87,7 @@ The vault uses durable file locking, atomic record replacement and a separate fa
 Reopen the same directory through restart and retain the installed Original custody authority.
 Authoritative writer identity changes require a custody handoff before the replacement can reopen these records.
 The configured line registry is a qualified table on the native Original attachment.
-The family vault pins that table for the database incarnation.
+The family vault pins that table for the database id.
 
 #### Managed Multi authoring
 
@@ -96,7 +96,7 @@ Use a distinct HTTPS origin, private root and disjoint client prefix.
 Configure the matching custody provider with its exact `owner`, the existing vault and line registry, and `originalFamilyAuthoringKey`, the independent Ed25519 placement verifier in lowercase hex.
 The provider's signed writer observation must name the exact namespaced ClaimWriter receipt and use the same relation, row and valid instant as the assignment authority point.
 
-The family issuer's UserInfo returns `sub` equal to that `owner` and `rtdb_workload_grant` version 4 with `audience`, `database`, `incarnation`, `grant_id`, `expires_at_micros` and `original_family`.
+The family issuer's UserInfo returns `sub` equal to that `owner` and `rtdb_workload_grant` version 4 with `audience`, `database`, `database id`, `grant_id`, `expires_at_micros` and `original_family`.
 The `original_family` object contains `authority` (the installed Original carrier authority), `fence` and `writer` (the existing typed assignment fence and applied ClaimWriter receipt), `branch`, `created` (the 24-byte branch creation Basis), `family` and `group` (nonzero UUID bytes).
 OIDC byte arrays are JSON number arrays with their exact widths.
 Use a bounded Client handshake and keep its bearer for the entire review and reserve exchange.
@@ -159,11 +159,11 @@ originalFamilyReadbackLayout:
 The layout supplies the physical relations for every application projection.
 The action continues to select the fixed columns, points and validity instants described below.
 The UserInfo subject matches the installed custody provider owner.
-The issuer commissions the exact current installation, database, incarnation, assignment writer and fence, ClaimWriter and named Fork creation.
+The issuer commissions the exact current installation, database, database id, assignment writer and fence, ClaimWriter and named Fork creation.
 After Classic import the ordered ClaimWriter follows the assignment fence and the Fork follows that ClaimWriter.
 A Client handshake pins the local writer attachment for that session.
 
-UserInfo issues `rtdb_workload_grant` with `version: 5`, `audience`, `database`, `incarnation`, `grant_id`, `expires_at_micros` and `original_family_readback`.
+UserInfo issues `rtdb_workload_grant` with `version: 5`, `audience`, `database`, `database id`, `grant_id`, `expires_at_micros` and `original_family_readback`.
 All binary OIDC fields are JSON byte arrays.
 The readback scope has these fields.
 
@@ -195,7 +195,7 @@ Infinity is `i64::MAX`.
 
 | Request | Response |
 | --- | --- |
-| `{"op":"scope"}` | `database`, `incarnation`, `branch`, `created_basis`, `line_generation`, `creation_key`, `family`, `group`, effective `expires_at_micros`, optional `observation_basis`, optional literal `carrier` identity and valid instant, and optional `witness` with its applied receipt coordinate and placement. |
+| `{"op":"scope"}` | `database`, `database id`, `branch`, `created_basis`, `line_generation`, `creation_key`, `family`, `group`, effective `expires_at_micros`, optional `observation_basis`, optional literal `carrier` identity and valid instant, and optional `witness` with its applied receipt coordinate and placement. |
 | `{"op":"lineage","basis":"..."}` | `cut`, exact `branch`, `base_branch`, `base_basis`, `base_system_time_micros`, `created_basis`, `writable`, optional `expires_at_micros` and optional `dropped_basis`. The parent time comes from the authenticated Fork coordinate, including a retained parent below the import or receipt floor. |
 | `{"op":"registry","basis":"...","location":"main"}` | `cut`, `point` and `cells` for the configured registry at valid time zero. Use `"location":"named"` for the live cursor on the named line. The fixed fields are `frame`, `parent`, `parent_micros`, `base_source`, `base_clock`, `initial_clock`, `clock`, `created_basis`, `writable`, `expires`, `dropped_basis`, `retained_owner`, `proposal_owner`, `line_generation` and `creation_key`. |
 | `{"op":"carrier","basis":"..."}` | `cut`, `valid_at_micros` and either `state:"written"` with the exact `point`, or `state:"absent"` with the exact `id`. Erasure, withheld metadata and mismatched custody refuse the action. |
@@ -410,7 +410,7 @@ The response body limit is 512 KiB.
   Return the live exact carrier part with the full distinct protected contributor set, including dependencies that never appear in the frame.
   The maximum is 512 contributors.
 
-`authority` has `incarnation` (16), `source_history` (32), `installation` (16), `registry` (32), and `original_writer` (32).
+`authority` has `database id` (16), `source_history` (32), `installation` (16), `registry` (32), and `original_writer` (32).
 `original_writer` is SHA-256 over `rtdb/v1/custody-original-writer\0`, the installation bytes and the confirmed writer request key.
 `part` has `transport_history`, `producer`, `consumer`, `response` (16 each) and positive `ordinal`.
 `registration` has `authority`, `group` (16), `original` (32), `occurrence` (32), `carrier_receipt_sha256` (32), `part` and `expires_at` in microseconds.
@@ -472,7 +472,7 @@ The ordered phase checks both the configured valid instant and the current decis
 Use `rtdb standalone --custody-provider-config FILE` to bind the provider to the installed standalone principal.
 The file has one `custodyProviders` entry for the original database with `owner: xtdb`.
 
-The configuration entry has `database`, `endpoint`, `bearerToken`, `providerPublicKey`, `incarnation`, `sourceHistory`, `installation`, `registry`, `originalWriter`, `writerTable`, `writerId` and `writerValidAtMicros`.
+The configuration entry has `database`, `endpoint`, `bearerToken`, `providerPublicKey`, `database id`, `sourceHistory`, `installation`, `registry`, `originalWriter`, `writerTable`, `writerId` and `writerValidAtMicros`.
 Use `!Env` for the dedicated bearer credential and lowercase hexadecimal for the public key and authority identifiers.
 `writerTable` is `schema.table`, `writerId` is the exact string row identity, and `writerValidAtMicros` selects its stable valid instant.
 Keep the ordinary Flight connection on the existing authenticated host transport and configure the provider endpoint as HTTPS.
@@ -518,7 +518,7 @@ Append a single byte `0` and the raw survivor fingerprint for a rebuilt generati
 The client consumes a retirement receipt after independently checking the expected route commitment, streamed terminals and both census digests, then observing clean end of stream.
 
 For a Bijection aggregate segment, select its earliest authenticated Original publication at the held close cut, breaking a same-stamp tie by the byte order of the stored publication key.
-Its `publication_sha256` hashes `bijection.aggregate.retirement-publication.v1`, a zero byte, the 16 Original incarnation bytes, the 32 segment generation bytes, the raw 16-byte Store stamp, the publication key length as unsigned 64-bit big-endian, the stored publication key and the sealed publication bytes in that order.
+Its `publication_sha256` hashes `bijection.aggregate.retirement-publication.v1`, a zero byte, the 16 Original database id bytes, the 32 segment generation bytes, the raw 16-byte Store stamp, the publication key length as unsigned 64-bit big-endian, the stored publication key and the sealed publication bytes in that order.
 
 An Original epoch inventory entry for a native Lake key encodes byte `3`, the 32-byte nonzero capsule generation, and the canonical carrier ID.
 The source and carrier share the exact Root place.
@@ -555,11 +555,11 @@ The empty enrollment uses the hash of the domain alone.
 For an epoch inherited from elected predecessors the action also carries `predecessor_enrollment: {"roster": {"histories": n, "sha256": [...]}, "publications": m, "sha256": [...]}`.
 Permanent facts and epochs without predecessors have no predecessor enrollment.
 The ordered Kernel custody observation carries the roster seal from the installed quorum fence, and RTDB copies that seal into `native.coverage.predecessors`.
-Compute the roster digest over `bijection.owned.closure-predecessor-roster.v1` followed by a zero byte and the closing Store incarnation.
-Append each certified edge from newest to oldest in this order: Original incarnation, capture, elected successor, confirmed physical Store version, signed source offset, source ordering marker and handoff digest.
-Incarnations and captures are 16 raw bytes, handoff digests are 32 raw bytes and the three numeric fields are 8-byte big-endian integers.
+Compute the roster digest over `bijection.owned.closure-predecessor-roster.v1` followed by a zero byte and the closing Store database id.
+Append each certified edge from newest to oldest in this order: Original database id, capture, elected successor, confirmed physical Store version, signed source offset, source ordering marker and handoff digest.
+DatabaseIds and captures are 16 raw bytes, handoff digests are 32 raw bytes and the three numeric fields are 8-byte big-endian integers.
 Compute the predecessor enrollment digest over `bijection.owned.closure-predecessor-enrollment.v1` followed by a zero byte, the roster digest and the selected closing partition.
-Append each Original incarnation, its mapped Original partition, the 8-byte big-endian publication count and the local enrollment seal from that Original partition in the same edge order.
+Append each Original database id, its mapped Original partition, the 8-byte big-endian publication count and the local enrollment seal from that Original partition in the same edge order.
 Include empty enrollments, and set `publications` to the sum of those counts.
 
 RTDB checks the Original close, its custody settlement and every native route receipt in the selected partition at one captured basis.
@@ -622,17 +622,17 @@ Qualification must cover the crate-visible checkpoint bytes accessor and the pen
 ### Protected Multi checkpoint transfer
 
 `PinnedExport::checkpoint_identity()` provides the verified v1 Basis, pin UUID bytes, exact manifest identity and ordered pin lifetime.
-The Basis includes the source v1 incarnation.
+The Basis includes the source v1 database id.
 The protected transfer requires a pin without a deadline so expiry cannot skip the positive copy drain.
-`FamilyTransferSource` additionally pins the original hosted deployment, custody incarnation, source history, installation and writer commitment.
-The destination binds a different deployment and v1 incarnation plus the immutable preparation commitment of its trusted installed owner.
+`FamilyTransferSource` additionally pins the original hosted deployment, custody database id, source history, installation and writer commitment.
+The destination binds a different deployment and v1 database id plus the immutable preparation commitment of its trusted installed owner.
 
 `FamilyTransferAuthority::source_export` must independently resolve the complete protected contributor census of that exact live export and authenticate the agreement for the chosen destination.
 `destination_custody` must independently resolve the same agreement from the destination's durable reverse binding.
 The inventory includes all original occurrences and selected derived rows, with the original capabilities and SHA-256 of each exact opaque envelope.
 The contract orders contributors by family UUID, original position and assertion ID, and orders each derived list by its `DerivedRow` identity.
 The v1 digests cover the corresponding domain string in `transfer.rs` followed by the typed compact JSON bytes in declaration order.
-The original vault addresses the record by source deployment, v1 incarnation and pin so a replacement cut, manifest, inventory or destination cannot use the same pin identity.
+The original vault addresses the record by source deployment, v1 database id and pin so a replacement cut, manifest, inventory or destination cannot use the same pin identity.
 
 `prepare_checkpoint_transfer` confirms both observations and enrolls the same forward entry in every known contributing family before marking the reciprocal agreement bound.
 It retains the exact agreement across restart and commits each forward entry in the same family CAS as the fence inventory.
@@ -650,11 +650,11 @@ Use it around opening and at the final held delivery barrier with the original p
 
 `ManagedFamilyTransfer` implements the host-only `rtdb_node::ManagedCheckpointProvider` on the existing independent Local or S3 family vault.
 The source obtains a non-expiring `RTEX2` pin through `MultiServing::pin_managed_checkpoint` after the managed catalog reserves the destination.
-Its sealed manifest commits the pin UUID, native source cut, private destination incarnation and stable catalog request digest.
+Its sealed manifest commits the pin UUID, native source cut, private destination database id and stable catalog request digest.
 The catalog must bind the exact manifest while the destination is `TransferPending` and retain the resulting control-row Basis as `ManagedCheckpointReservation.reserved_at` across retries and readiness.
-Construct `ManagedCheckpointReservation` from the pinned identity, reserved destination incarnation and request digest, and that bound control Basis.
-The trusted host supplies the authenticated source's `OriginalAssertionFamilyReader`, original custody incarnation and independent vault to `ManagedFamilyTransfer::new`.
-The original reader must resolve the same installed deployment as the native source Basis incarnation and report its hosted installation, owner namespace and writer.
+Construct `ManagedCheckpointReservation` from the pinned identity, reserved destination database id and request digest, and that bound control Basis.
+The trusted host supplies the authenticated source's `OriginalAssertionFamilyReader`, original custody database id and independent vault to `ManagedFamilyTransfer::new`.
+The original reader must resolve the same installed deployment as the native source Basis database id and report its hosted installation, owner namespace and writer.
 The managed pin and provider are internal host interfaces with no customer codec or unconditional feature advertisement.
 
 The provider claims one durable copy worker before inspecting the retained export.
@@ -680,7 +680,7 @@ A trusted reader uses `Node::check_managed_checkpoint_read` in its `PlaintextVie
 Delivery rechecks the attachment, destination generation and tracked Original contributor fences after opening, and the transport still requires its existing ordered hold and release.
 For a source with native groups, the authorized stock Flight Fork chooses the private custody route and requires a pin without a deadline.
 The native provider accepts the settled source head with exact positioned carrier receipts and a complete live group inventory.
-The retained group state includes original occurrences, inactive reservations, activated placements and response release phases under the source incarnation.
+The retained group state includes original occurrences, inactive reservations, activated placements and response release phases under the source database id.
 Group key custody and original receipt lookup remain on the source.
 Ordinary `BranchIndex::checkpoint_at` and `restore_in` still refuse custody groups.
 
@@ -703,7 +703,7 @@ Root-derived rows need an authenticated dependent erasure projection and settlem
 
 A trusted `NativeDependentCustodyAuthority` is installed on the hosts eligible to own the source writer; the in-process `MultiRuntime` that accepted it has been removed.
 The authority resolves the independently commissioned destination owner and application scope from the exact `NativeDependentCustodyScope`.
-The scope binds the source incarnation, cut, pin and manifest, catalog reservation and request, destination incarnation and restore Basis, source enrollment Basis, group and pinned group commitment.
+The scope binds the source database id, cut, pin and manifest, catalog reservation and request, destination database id and restore Basis, source enrollment Basis, group and pinned group commitment.
 The provider reads local authoritative state or an authenticated owner endpoint selected for that scope.
 The same destination owner and application scope cover every group in the transfer.
 
@@ -744,10 +744,10 @@ Carrier delivery requires a paired consumer with independent application family 
 
 Set `RTDB_NATIVE_DEPENDENT_CUSTODY_FILE` on the installed Multi hosts that perform this work.
 Its JSON contains optional `observers` and `ingress` fields.
-Each observer has `source_incarnation` and `destination_incarnation` as UUID strings, a commissioned `owner` and `application_scope` as 32-byte arrays, and a `connection` profile.
+Each observer has `source_database_id` and `destination_database_id` as UUID strings, a commissioned `owner` and `application_scope` as 32-byte arrays, and a `connection` profile.
 A connection has `endpoint` as a private HTTPS origin with no path or query, `ca_file`, `client_certificate_file`, `client_private_key_file` and `server_certificate_sha256`.
 The client requires both the dedicated CA chain and the pinned leaf DER SHA-256 before sending the request.
-The source selects the observer from the exact commissioned source and destination incarnation pair and verifies the returned owner and application scope.
+The source selects the observer from the exact commissioned source and destination database id pair and verifies the returned owner and application scope.
 The destination commissions the dedicated RTDB source writer client leaf for that pair and independently recovers its durable owner record.
 
 The source sends `POST /rtdb/native-dependent-custody/v1/observe` with `application/json`.
@@ -759,10 +759,10 @@ Only the matching positive result can order source evidence.
 A timeout or temporarily unavailable observer leaves the current obligation pending.
 Wrong identity, scope, reply binding, or result leaves it unresolved.
 Each request and response body is bounded to 1 MiB.
-Use the existing Rust serde field shapes, including `Basis` as `{"incarnation":[...],"position":n}` and bytes as JSON integer arrays.
+Use the existing Rust serde field shapes, including `Basis` as `{"database id":[...],"position":n}` and bytes as JSON integer arrays.
 
 An ingress profile contains `port`, `certificate_file`, `private_key_file`, `client_ca_file`, and optional `metadata` and `operators` lists.
-Each list entry binds `client_certificate_sha256` to `source_incarnation` and `destination_incarnation`.
+Each list entry binds `client_certificate_sha256` to `source_database_id` and `destination_database_id`.
 Use separate client leaves for the metadata reader and the settlement operator.
 A metadata entry also commissions the exact destination catalog name in `destination`, `relation` as `{"schema":"public","table":"fact_custody_members"}` for Bijection, and `body_column` as `"body"`.
 The destination owner sends `POST /rtdb/native-dependent-custody/v1/metadata` with `{"version":1,"scope":{...}}` over that separate mTLS connection.
@@ -799,7 +799,7 @@ The operator client rejects redirects and verifies the raw request digest, deriv
 
 #### Private native inherited proof
 
-Add an `inherited` entry to the Original host ingress profile with a distinct `client_certificate_sha256`, the exact `source_incarnation`, `destination_incarnation`, destination catalog name in `destination`, and the enrolled `owner` and `application_scope`.
+Add an `inherited` entry to the Original host ingress profile with a distinct `client_certificate_sha256`, the exact `source_database_id`, `destination_database_id`, destination catalog name in `destination`, and the enrolled `owner` and `application_scope`.
 The source ingress uses the existing mTLS server and the existing bounded JSON reply envelope.
 Use the selected current Original writer host with its mounted Original custody provider.
 
@@ -884,7 +884,7 @@ Exercise the private selector with a substitute placement, a different typed ent
 Rotate the destination generation between selector observations and again before `/inherited/read` to check retry and refusal at the correct boundary.
 Exercise the separate metadata, settlement and inherited reader leaves and confirm that the selector carries neither the application key nor any carrier bytes.
 At the installed boundary, lose replies after the source pin, destination append, reverse-vault terminal and source unpin, and recover the same terminal from trimmed history.
-Exercise multiple original families and ranked derivatives, an unknown group or missing source carrier, a substituted row slot, wrong source and destination incarnations, a changed reservation Basis, and a concurrent fence of each contributing family.
+Exercise multiple original families and ranked derivatives, an unknown group or missing source carrier, a substituted row slot, wrong source and destination database ids, a changed reservation Basis, and a concurrent fence of each contributing family.
 Rotate the destination generation between protected opening and delivery, and verify that late replies cannot admit a send, that settled send evidence survives restart, and that ordinary export and unpin cannot bypass the managed fence.
 
 ## Scoped v1 reads and exact holds
@@ -925,15 +925,15 @@ Database and scope protection can close the lease early when the retained visibl
 
 Before enabling a Bijection consumer, qualify the paired wire and Original provider in both serving modes.
 Existing checkpoints that already erased labelled history without projection metadata cannot reconstruct that history from the clean fold.
-Application funded-offer admission, cross-incarnation projected continuation, and hosted consumers with a separate Original provider attachment need their own evidence and qualification.
+Application funded-offer admission, cross-database-id projected continuation, and hosted consumers with a separate Original provider attachment need their own evidence and qualification.
 
 
 ### Managed Multi Original control
 
 The assignment issuer can issue a dedicated client credential with an `rtdb_workload_grant` of version 3.
-Keep the usual `audience`, `database`, `incarnation`, `grant_id` and `expires_at_micros` envelope.
+Keep the usual `audience`, `database`, `database id`, `grant_id` and `expires_at_micros` envelope.
 Set `original_custody` to an object containing `operation` and `authority`.
-The authority is the configured Original tuple with `incarnation`, `source_history`, `installation`, `registry` and `original_writer` as unsigned byte arrays.
+The authority is the configured Original tuple with `database id`, `source_history`, `installation`, `registry` and `original_writer` as unsigned byte arrays.
 The verified subject must equal the explicit `owner` on that database's custody provider entry.
 Use independent client credentials and grant IDs for `release` and `dispose`.
 

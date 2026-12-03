@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use bytes::Bytes;
-use rtdb_types::kernel::{Cut, Digest, Incarnation, Pos};
+use rtdb_types::kernel::{Cut, Digest, DatabaseId, Pos};
 use rtdb_types::{TableRef, Timestamp};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
@@ -158,7 +158,7 @@ pub struct Alternative {
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct Submit {
-    pub incarnation: [u8; 32],
+    pub database_id: [u8; 32],
     pub retry_key: Vec<u8>,
     pub requested: Timestamp,
     pub guards: Vec<Guard>,
@@ -342,11 +342,11 @@ pub fn receipt_key(principal: &Digest, retry_key: &[u8]) -> Vec<u8> {
 }
 
 /// The log identity a submission binds: one per database, so a submission bound to another database's writer never resolves here.
-pub fn log_incarnation(database: [u8; 16]) -> Incarnation {
+pub fn log_database_id(database: [u8; 16]) -> DatabaseId {
     let mut digest = Sha256::new();
     digest.update(b"rtdb.adapter.v1.log\0");
     digest.update(database);
-    Incarnation(digest.finalize().into())
+    DatabaseId(digest.finalize().into())
 }
 
 /// The digest an applied receipt names its batch by: SHA-256 of the submit frame its record carries.
@@ -612,7 +612,7 @@ pub fn resolve(
     lead_micros: u64,
 ) -> Result<Resolution, Refusal> {
     let head = view.head();
-    if submit.incarnation != head.cut.incarnation.0 {
+    if submit.database_id != head.cut.database_id.0 {
         return Err(Refusal::HistoryRegressed { head });
     }
     if !(16..=64).contains(&submit.retry_key.len()) {

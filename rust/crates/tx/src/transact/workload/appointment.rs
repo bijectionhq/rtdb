@@ -12,8 +12,8 @@ pub struct FundedAppointmentScope {
 }
 
 impl FundedAppointmentScope {
-    pub(super) fn valid(&self, incarnation: [u8; 16]) -> bool {
-        self.read_authority().valid(incarnation)
+    pub(super) fn valid(&self, database_id: [u8; 16]) -> bool {
+        self.read_authority().valid(database_id)
             && self.key != [0; 32]
             && self.intent_sha256 != [0; 32]
             && self.funding_policy_sha256 != [0; 32]

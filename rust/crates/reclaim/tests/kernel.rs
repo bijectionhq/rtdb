@@ -8,9 +8,9 @@ use rtdb_reclaim::erase::{
 use rtdb_reclaim::*;
 use rtdb_types::kernel::{Cut, Intake, KeyName, ObjectName, Pos};
 
-const DATABASE: Incarnation = Incarnation([10; 32]);
-const PRODUCER: Incarnation = Incarnation([11; 32]);
-const SESSION: Incarnation = Incarnation([12; 32]);
+const DATABASE: DatabaseId = DatabaseId([10; 32]);
+const PRODUCER: DatabaseId = DatabaseId([11; 32]);
+const SESSION: DatabaseId = DatabaseId([12; 32]);
 const EPOCH: Epoch = 7;
 
 #[derive(Default)]
@@ -84,7 +84,7 @@ impl RecoveryEdges for Cover {
 
 fn object(sequence: u64) -> Name {
     Name::Obj(ObjectName {
-        incarnation: PRODUCER,
+        database_id: PRODUCER,
         seq: sequence,
     })
 }
@@ -416,7 +416,7 @@ fn clipping_follows_rotation_and_requires_clean_fork_retargeting() {
     let history = History::default();
     let state = boot(&history, 9);
     let state = retain_session(&state, &history, SESSION, RootId(1), point(5)).unwrap();
-    let fork = Owner::Fork(Incarnation([19; 32]));
+    let fork = Owner::Fork(DatabaseId([19; 32]));
     let state = retain(
         state.require_installed(EPOCH).unwrap(),
         &history,
@@ -756,7 +756,7 @@ fn differential_lean_reclamation_traces() {
             .iter()
             .map(|(name, allocation)| {
                 let Name::Obj(ObjectName {
-                    incarnation: PRODUCER,
+                    database_id: PRODUCER,
                     seq: id,
                 }) = name
                 else {
@@ -769,7 +769,7 @@ fn differential_lean_reclamation_traces() {
                             Edge {
                                 name:
                                     Name::Obj(ObjectName {
-                                        incarnation: PRODUCER,
+                                        database_id: PRODUCER,
                                         seq: child,
                                     }),
                                 digest,
@@ -793,7 +793,7 @@ fn differential_lean_reclamation_traces() {
                 let (
                     1,
                     Some(Name::Obj(ObjectName {
-                        incarnation: PRODUCER,
+                        database_id: PRODUCER,
                         seq: target,
                     })),
                 ) = (root.target.names.len(), root.target.names.first())
@@ -912,7 +912,7 @@ fn differential_lean_reclamation_traces() {
 }
 
 #[test]
-fn shared_names_preserve_full_incarnations_and_external_source_ids() {
+fn shared_names_preserve_full_database_ids_and_external_source_ids() {
     let source = Src::External("region/warehouse/orders".into());
     let other_source = Src::External("region/warehouse/orders-copy".into());
     let coordinate = SourcePosition::from_parts(-1, u64::MAX);
@@ -928,17 +928,17 @@ fn shared_names_preserve_full_incarnations_and_external_source_ids() {
     let state = boot(&history, 1);
     let mut foreign_id = DATABASE.0;
     foreign_id[31] ^= 1;
-    let foreign_database = Incarnation(foreign_id);
+    let foreign_database = DatabaseId(foreign_id);
     let foreign = Name::Cut(Cut {
-        incarnation: foreign_database,
+        database_id: foreign_database,
         through: Pos(1),
     });
     let local_object = Name::Obj(ObjectName {
-        incarnation: DATABASE,
+        database_id: DATABASE,
         seq: 7,
     });
     let foreign_object = Name::Obj(ObjectName {
-        incarnation: foreign_database,
+        database_id: foreign_database,
         seq: 7,
     });
     let state = create(&state, &history, DATABASE, &local_object, [0; 32], &[]).unwrap();
@@ -970,7 +970,7 @@ fn feed_hold_ends_at_its_recorded_history_time() {
     struct Applied(Option<Timestamp>);
 
     impl FeedHoldHistory for Applied {
-        fn time_through(&self, database: Incarnation, head: Position) -> Option<Timestamp> {
+        fn time_through(&self, database: DatabaseId, head: Position) -> Option<Timestamp> {
             assert_eq!(database, DATABASE);
             assert_eq!(head, 5);
             self.0
@@ -978,7 +978,7 @@ fn feed_hold_ends_at_its_recorded_history_time() {
 
         fn feed_hold_until(
             &self,
-            database: Incarnation,
+            database: DatabaseId,
             id: u128,
             head: Position,
         ) -> Option<Timestamp> {
@@ -1098,7 +1098,7 @@ const DISPOSAL_DUE_MICROS: i64 = 130_000_000;
 fn confirmed_disposal(terminal: TerminalReadback) -> ErasureState {
     let through = terminal.final_database_position.checked_sub(1).unwrap();
     let plan_input = disposal_inventory(through, [4], |_| BTreeSet::new());
-    let operation = plan_input.disposal_op::<()>(terminal.incarnation, |_| [8; 32]);
+    let operation = plan_input.disposal_op::<()>(terminal.database_id, |_| [8; 32]);
     let receipt = DisposalRecord::from_readback(
         plan_input,
         terminal.final_database_position,
@@ -1107,7 +1107,7 @@ fn confirmed_disposal(terminal: TerminalReadback) -> ErasureState {
         |_| [8; 32],
     )
     .unwrap();
-    let active = ErasureState::new(terminal.incarnation, 4, ErasureProfile::Qualified);
+    let active = ErasureState::new(terminal.database_id, 4, ErasureProfile::Qualified);
     let Arm::Propose { next, attempt, .. } = arm_disposal(
         &active,
         receipt,
@@ -1156,7 +1156,7 @@ fn disposed_ledger_protects_only_live_fork_closure_after_reopen() {
     )
     .unwrap();
     let (state, _) = grant_trim(state.require_installed(EPOCH).unwrap(), &history, 1).unwrap();
-    let child = Incarnation([21; 32]);
+    let child = DatabaseId([21; 32]);
     let state = retain(
         state.require_installed(EPOCH).unwrap(),
         &history,
@@ -1179,7 +1179,7 @@ fn disposed_ledger_protects_only_live_fork_closure_after_reopen() {
     assert!(plan(&state, &history, &candidates).is_empty());
 
     let terminal = TerminalReadback {
-        incarnation: DATABASE,
+        database_id: DATABASE,
         final_database_position: 2,
         last_record_digest: [5; 32],
         terminal_digest: [6; 32],
@@ -1254,7 +1254,7 @@ fn disposed_ledger_protects_only_live_fork_closure_after_reopen() {
     assert!(no_forks.plan(&history, &candidates).contains(&fork));
 
     let image = disposed.to_image().encode_with(|ledger, mut disposal| {
-        disposal.terminal.incarnation = PRODUCER;
+        disposal.terminal.database_id = PRODUCER;
         TerminalStateImage::from_authenticated_parts(ledger, disposal)
     });
     assert_eq!(
@@ -1283,7 +1283,7 @@ fn disposed_ledger_reopens_with_no_trim_floor_or_recovery_roots() {
         )
         .unwrap();
     let readback = TerminalReadback {
-        incarnation: DATABASE,
+        database_id: DATABASE,
         final_database_position: 1,
         last_record_digest: [4; 32],
         terminal_digest: [5; 32],

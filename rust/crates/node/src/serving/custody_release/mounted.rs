@@ -306,7 +306,7 @@ impl MountedEpochRetirement<'_, '_> {
                         original.native_coverage_at_head(&head, set)
                     }).await);
                 }
-                EpochRetirementFrame::Retired { receipt: self.source.receipt(authority.incarnation, epoch) }
+                EpochRetirementFrame::Retired { receipt: self.source.receipt(authority.database_id, epoch) }
             } else {
                 EpochRetirementFrame::Pending
             };
@@ -413,7 +413,7 @@ impl<'mount> MountedResponseRelease<'mount> {
     ) -> Result<Option<ClosureSurvivorAttestation>> {
         let installed = &self.owner.provider.installation;
         let authority = installed.authority;
-        if close.original() != authority.incarnation || !local_enrollment.is_canonical() { return Ok(None); }
+        if close.original() != authority.database_id || !local_enrollment.is_canonical() { return Ok(None); }
         let release = self.release();
         let attestation = self.while_mounted(async {
             let (head, writer) = release.current_with_writer(authority).await?;
@@ -443,7 +443,7 @@ impl<'mount> MountedResponseRelease<'mount> {
     ) -> Result<Option<MountedFactRetirement<'read, 'mount>>> {
         let installed = &self.owner.provider.installation;
         let authority = installed.authority;
-        if request.original != authority.incarnation {
+        if request.original != authority.database_id {
             return Ok(None);
         }
         let release = self.release();
@@ -475,11 +475,11 @@ impl<'mount> MountedResponseRelease<'mount> {
         let authority = installed.authority;
         let closing = retired.as_ref().map(|(source, _)| *source);
         let closing_matches = match closing {
-            Some(source) => source.describes(authority.incarnation, &close),
-            None => close.original == authority.incarnation,
+            Some(source) => source.describes(authority.database_id, &close),
+            None => close.original == authority.database_id,
         };
         if !closing_matches || predecessor.is_some_and(|source| {
-            source.original == authority.incarnation || !source.describes_predecessor_of(close.original, &close)
+            source.original == authority.database_id || !source.describes_predecessor_of(close.original, &close)
         }) {
             return Ok(None);
         }
@@ -527,7 +527,7 @@ impl<'mount> MountedResponseRelease<'mount> {
                     .await
             })
             .await?;
-        if view.cut.basis.incarnation() != authority.incarnation
+        if view.cut.basis.database_id() != authority.database_id
             || view.custody_contributors.is_none()
         {
             return Err(release_unavailable());
@@ -789,7 +789,7 @@ mod tests {
     fn registered_frame_rejects_omitted_contributors_and_transport_substitution() {
         let registration = CustodyReleaseRegistration {
             authority: CustodyCarrierAuthority {
-                incarnation: [1; 16],
+                database_id: [1; 16],
                 source_history: [2; 32],
                 installation: [3; 16],
                 registry: [4; 32],

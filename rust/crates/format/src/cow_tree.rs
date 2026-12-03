@@ -122,7 +122,7 @@ impl RootRef {
 
 fn encode_allocation(name: PhysicalObjectName) -> [u8; ALLOCATION_BYTES] {
     let mut bytes = [0; ALLOCATION_BYTES];
-    bytes[..16].copy_from_slice(name.incarnation.as_bytes());
+    bytes[..16].copy_from_slice(name.database_id.as_bytes());
     bytes[16..].copy_from_slice(&name.sequence.to_be_bytes());
     bytes
 }
@@ -131,12 +131,12 @@ fn decode_allocation(bytes: &[u8]) -> Result<PhysicalObjectName> {
     let bytes: &[u8; ALLOCATION_BYTES] = bytes
         .try_into()
         .map_err(|_| invalid("Invalid page allocation address width"))?;
-    let incarnation = Uuid::from_bytes(bytes[..16].try_into().expect("incarnation width"));
-    if incarnation.get_variant() != Variant::RFC4122 || incarnation.get_version_num() != 4 {
-        return Err(invalid("Invalid page allocation incarnation"));
+    let database_id = Uuid::from_bytes(bytes[..16].try_into().expect("database id width"));
+    if database_id.get_variant() != Variant::RFC4122 || database_id.get_version_num() != 4 {
+        return Err(invalid("Invalid page allocation database id"));
     }
     Ok(PhysicalObjectName {
-        incarnation,
+        database_id,
         sequence: u64::from_be_bytes(bytes[16..].try_into().expect("sequence width")),
     })
 }
@@ -1369,7 +1369,7 @@ mod tests {
                 self.get_page(&child).await?;
             }
             let name = PhysicalObjectName {
-                incarnation: Uuid::from_u128(0x00000000_0000_4000_8000_000000000001),
+                database_id: Uuid::from_u128(0x00000000_0000_4000_8000_000000000001),
                 sequence: self.next.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             };
             assert!(self.allocated.lock().unwrap().insert(name, bytes).is_none());

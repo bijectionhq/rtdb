@@ -81,7 +81,7 @@ pub(crate) enum ReceiptLookup {
 
 #[derive(Clone)]
 pub struct NativeServingAuthority {
-    pub incarnation: [u8; 16],
+    pub database_id: [u8; 16],
     pub checkpoints: Option<NativeCheckpointAuthority>,
 }
 
@@ -206,7 +206,7 @@ impl NativeServingHandle {
         let mut view = self.view.clone();
         view.has_changed().map_err(|_| unavailable())?;
         if let At::AtLeast(basis) = at {
-            if basis.incarnation() != self.authority.incarnation { return Err(foreign_basis()); }
+            if basis.database_id() != self.authority.database_id { return Err(foreign_basis()); }
             cancellation.run_until_cancelled(view.wait_for(|applied| applied.head.cut().basis >= basis))
                 .await.ok_or_else(interrupted)?.map_err(|_| unavailable())?;
         }
@@ -214,7 +214,7 @@ impl NativeServingHandle {
     }
 
     pub async fn after(&self, basis: Basis, cancellation: &CancellationToken) -> Result<()> {
-        if basis.incarnation() != self.authority.incarnation { return Err(foreign_basis()); }
+        if basis.database_id() != self.authority.database_id { return Err(foreign_basis()); }
         let mut view = self.view.clone();
         cancellation.run_until_cancelled(view.wait_for(|applied| applied.head.cut().basis > basis))
             .await.ok_or_else(interrupted)?.map_err(|_| unavailable())?;
@@ -371,7 +371,7 @@ impl NativeServing {
         let floor = head.cut().basis;
         let key_generation = authority.checkpoints.as_ref().map(|keys| keys.generation.generation);
         let (view, receiver) = watch::channel(NativeServingView { head: head.clone(), batches: Arc::default(), floor, key_generation });
-        let mut source_authority = SourceAuthority::new(store, authority.incarnation);
+        let mut source_authority = SourceAuthority::new(store, authority.database_id);
         if let Some(keys) = &authority.checkpoints {
             source_authority = source_authority.with_generation(keys.clone(), Arc::clone(&memory));
         }
@@ -686,7 +686,7 @@ impl NativeServing {
         }
     }
 
-    pub(crate) fn incarnation(&self) -> [u8; 16] { self.authority.incarnation }
+    pub(crate) fn database_id(&self) -> [u8; 16] { self.authority.database_id }
 
     /// A native decision is waiting for read-back; a Classic write must not order ahead of it.
     pub(crate) fn main_write_pending(&self) -> bool { !self.pending.is_empty() }
@@ -709,7 +709,7 @@ pub async fn project_scoped_receipt(
 ) -> Result<Receipt> {
     let cut = Cut { basis: receipt.basis, system_time: receipt.system_time };
     let position = projected_basis(head, storage, memory, cut, labels).await?;
-    receipt.basis = Basis::new(receipt.basis.incarnation(), position);
+    receipt.basis = Basis::new(receipt.basis.database_id(), position);
     Ok(receipt)
 }
 
@@ -793,7 +793,7 @@ pub(crate) fn interrupted() -> Anomaly {
     Anomaly::new(AnomalyCategory::Interrupted, "rtdb/interrupted", "The serving request was interrupted")
 }
 fn foreign_basis() -> Anomaly {
-    Anomaly::new(AnomalyCategory::NotFound, "rtdb/unknown-basis", "The basis belongs to another database incarnation").with_kind(rtdb_types::AnomalyKind::UnknownBasis)
+    Anomaly::new(AnomalyCategory::NotFound, "rtdb/unknown-basis", "The basis belongs to another database id").with_kind(rtdb_types::AnomalyKind::UnknownBasis)
 }
 fn invalid() -> Anomaly {
     Anomaly::fault("rtdb/default-serving-record", "The serving record does not extend the applied prefix")
@@ -806,21 +806,21 @@ mod tests {
     #[tokio::test]
     async fn recovery_checkpoint_readiness_requires_the_named_key_domain() {
         use rtdb_crypt::LocalKeyService;
-        use rtdb_types::kernel::Incarnation;
+        use rtdb_types::kernel::DatabaseId;
 
         let keys: Arc<dyn KeyService> = Arc::new(LocalKeyService::default());
         let generation = ServiceGeneration {
-            domain: Incarnation([3; 32]),
+            domain: DatabaseId([3; 32]),
             generation: 1,
         };
         keys.create(ServiceGeneration {
-            domain: Incarnation([4; 32]),
+            domain: DatabaseId([4; 32]),
             ..generation
         })
         .await
         .unwrap();
         let authority = NativeServingAuthority {
-            incarnation: [3; 16],
+            database_id: [3; 16],
             checkpoints: Some(NativeCheckpointAuthority {
                 keys: Arc::clone(&keys),
                 generation,

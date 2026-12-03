@@ -14,7 +14,7 @@ The link:rtdb-kernel-guarantees.adoc[RTDB kernel guarantees] define the target f
 * An await token establishes a causal lower bound.
   A system-time cap filters the chosen prefix, and a fresh admission can include later corrections below that cap.
   An issued exact snapshot token identifies the same applied cut on every successful re-admission under current authorization, retention and custody.
-  A token names a logical database incarnation and cut.
+  A token names a logical database id and cut.
   Re-admission applies the original statement context and checks the current history floor and erasure state.
 * A view admitted before an erasure keeps its answers until the recorded deadline.
   At and after that deadline a touching read at an earlier cut refuses with `rtdb/erased-under-view`.
@@ -31,7 +31,7 @@ The link:rtdb-kernel-guarantees.adoc[RTDB kernel guarantees] define the target f
 
 == Coordinates
 
-A batch's identity and serialization order use its database incarnation and log position.
+A batch's identity and serialization order use its database id and log position.
 Its recorded system time strictly increases in batch order (TS1, TS6).
 Automatic assignment uses the observed time at genesis and the maximum of the observation and the preceding system time plus one microsecond thereafter (TS2).
 An explicit request preserves the requested time if it follows its predecessor, fits the configured lead bound and is addressable (TS3).
@@ -131,7 +131,7 @@ Corpus-relative scores take the corpus statistics as arguments.
 |Scan-driven registration of SQL score parameters.
 
 |No reference authority
-|One conditional-write ledger per incarnation.
+|One conditional-write ledger per database id.
 Readers register their session before opening storage.
 Live roots and digest-bearing edges define physical reachability.
 The logical history floor controls read admission, and the recovery-root closure bounds log trim.

@@ -5,7 +5,7 @@ use rtdb_node::{DatabaseAccess, SessionIdentity};
 use rtdb_tx::transact::{Outcome, Receipt, Transact};
 use tonic::Status;
 
-use super::{Call, Service, error, incarnation, proto};
+use super::{Call, Service, error, database_id, proto};
 
 pub(crate) const FENCE_WRITER: &str = "rtdb.store.v1.FenceWriter";
 pub(crate) const HANDOFF_WRITER: &str = "rtdb.store.v1.HandoffWriter";
@@ -39,7 +39,7 @@ fn close_reply(
         return Err(Status::internal("The fence did not return its ordered close receipt"));
     };
     if epoch == 0 || expected_epoch.is_some_and(|expected| epoch != expected)
-        || final_cut.basis.incarnation() != expected
+        || final_cut.basis.database_id() != expected
         || final_cut.basis.position() >= receipt.basis.position()
     {
         return Err(Status::internal("The ordered closure belongs to another request or source"));
@@ -50,7 +50,7 @@ fn close_reply(
             generation: claim.generation, claim: claim.claim.to_vec() })
     }).transpose()?;
     Ok(proto::FenceWriterReply {
-        incarnation: expected.to_vec(), epoch,
+        database_id: expected.to_vec(), epoch,
         fenced: Some(proto::Stamp { version: receipt.basis.position(), micros: receipt.system_time.0 }),
         final_cut: Some(proto::Stamp { version: final_cut.basis.position(), micros: final_cut.system_time.0 }),
         previous,
@@ -84,7 +84,7 @@ impl Service {
         if request.writer.is_some() {
             return Err(error::incorrect("Use ClaimWriter to obtain an ordered writer generation"));
         }
-        let expected = incarnation(&request.incarnation)?;
+        let expected = database_id(&request.database_id)?;
         let fence = fence(request.epoch, None)?;
         let receipt = self.order_store_writer(call, expected, PlacementFence::Close { epoch: fence.epoch },
             Transact::set_store_writer(expected, fence)).await?;
@@ -94,7 +94,7 @@ impl Service {
     pub(super) async fn store_handoff_writer(
         &self, call: &Call, request: proto::HandoffWriterRequest,
     ) -> Result<Vec<u8>, Status> {
-        let expected = incarnation(&request.incarnation)?;
+        let expected = database_id(&request.database_id)?;
         let handoff = handoff_request(&request)?;
         let authority = PlacementFence::Handoff {
             operation: handoff.operation, predecessor: handoff.predecessor, successor: handoff.successor,
@@ -110,7 +110,7 @@ impl Service {
         if self.follower_only() || call.session.fresh_replica || !call.session.caller.verified_credential {
             return Err(error::unsupported(READ_WRITER_HANDOFF));
         }
-        let expected = incarnation(&request.incarnation)?;
+        let expected = database_id(&request.database_id)?;
         let handoff = handoff_request(&request)?;
         let (database, _, scope) = self.store_database(call, DatabaseAccess::Read, Some(&expected)).await?;
         if scope.is_some() {
@@ -126,7 +126,7 @@ impl Service {
     pub(super) async fn store_claim_writer(
         &self, call: &Call, request: proto::ClaimWriterRequest,
     ) -> Result<Vec<u8>, Status> {
-        let expected = incarnation(&request.incarnation)?;
+        let expected = database_id(&request.database_id)?;
         let assignment: [u8; 16] = request.assignment.as_slice().try_into()
             .map_err(|_| error::incorrect("A store placement assignment has 16 bytes"))?;
         let attempt: [u8; 16] = request.attempt.as_slice().try_into()
@@ -172,8 +172,8 @@ impl Service {
             return Err(error::unsupported(FENCE_WRITER));
         }
         let driver = database.serving_driver().ok_or_else(|| error::unsupported(FENCE_WRITER))?;
-        if driver.incarnation() != expected {
-            return Err(Status::failed_precondition("The store incarnation changed"));
+        if driver.database_id() != expected {
+            return Err(Status::failed_precondition("The store database id changed"));
         }
         caller.principal.revalidate(self.0.node.now()).await.map_err(error::anomaly)?;
         self.check_attachment(call, &database)?;
@@ -183,7 +183,7 @@ impl Service {
         caller.principal.revalidate(self.0.node.now()).await.map_err(error::anomaly)?;
         match &receipt.outcome {
             Outcome::Refused { error: refusal } => Err(error::anomaly(refusal.clone())),
-            _ if receipt.basis.incarnation() == expected => Ok(receipt),
+            _ if receipt.basis.database_id() == expected => Ok(receipt),
             _ => Err(Status::internal("The store writer fence did not confirm its ordered request")),
         }
     }

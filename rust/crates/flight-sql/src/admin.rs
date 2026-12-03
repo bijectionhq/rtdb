@@ -82,16 +82,16 @@ impl Service {
                 return Err(Status::permission_denied("The session cannot create a managed deployment"));
             }
             let request: proto::CreateDeploymentRequest = decode(body)?;
-            let incarnation = request.incarnation.as_deref().ok_or_else(|| {
-                error::incorrect("An explicit deployment incarnation is required for this grant")
-            }).and_then(deployment_incarnation)?;
+            let database_id = request.database_id.as_deref().ok_or_else(|| {
+                error::incorrect("An explicit deployment id is required for this grant")
+            }).and_then(deployment_id)?;
             grant.admit(
                 WorkloadOperation::CreateDeployment,
                 &request.deployment,
-                *incarnation.as_bytes(),
+                *database_id.as_bytes(),
                 self.0.node.now(),
             ).map_err(error::anomaly)?;
-            return self.create_deployment(request.deployment, Some(incarnation)).await;
+            return self.create_deployment(request.deployment, Some(database_id)).await;
         }
         let authority = self
             .0
@@ -115,7 +115,7 @@ impl Service {
                         },
                     )
                     .map_err(error::anomaly)?;
-                let expected = request.incarnation.as_deref().map(deployment_incarnation).transpose()?;
+                let expected = request.database_id.as_deref().map(deployment_id).transpose()?;
                 self.create_deployment(request.deployment, expected).await
             }
             DELETE => {
@@ -189,12 +189,12 @@ impl Service {
     }
 
     async fn create_deployment(&self, deployment: String, expected: Option<Uuid>) -> Result<Vec<u8>, Status> {
-        let incarnation = self.0.node.create_managed_deployment(deployment.clone(), expected)
+        let database_id = self.0.node.create_managed_deployment(deployment.clone(), expected)
             .await.map_err(error::anomaly)?;
         Ok(proto::Deployment {
             deployment,
             basis: None,
-            incarnation: incarnation.as_bytes().to_vec(),
+            database_id: database_id.as_bytes().to_vec(),
         }.encode_to_vec())
     }
 }
@@ -228,11 +228,11 @@ fn pin(bytes: &[u8]) -> Result<Uuid, Status> {
         .ok_or_else(|| error::incorrect("A nonzero checkpoint pin ID is required"))
 }
 
-fn deployment_incarnation(bytes: &[u8]) -> Result<Uuid, Status> {
+fn deployment_id(bytes: &[u8]) -> Result<Uuid, Status> {
     Uuid::from_slice(bytes)
         .ok()
-        .filter(|incarnation| !incarnation.is_nil())
-        .ok_or_else(|| error::incorrect("A nonzero deployment incarnation UUID is required"))
+        .filter(|database_id| !database_id.is_nil())
+        .ok_or_else(|| error::incorrect("A nonzero deployment id UUID is required"))
 }
 
 #[cfg(test)]

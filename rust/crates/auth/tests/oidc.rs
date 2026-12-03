@@ -121,9 +121,9 @@ async fn client_credentials_refreshes_with_its_own_client_and_no_expiry_never_re
 }
 
 #[tokio::test]
-async fn label_scope_is_bound_to_the_issuer_database_and_incarnation() {
-    let incarnation = [7; 16];
-    let claim = json!({"database":"catalog", "incarnation":incarnation, "read":[[1, 2]], "write":[[3]]});
+async fn label_scope_is_bound_to_the_issuer_database_and_database_id() {
+    let database_id = [7; 16];
+    let claim = json!({"database":"catalog", "database_id":database_id, "read":[[1, 2]], "write":[[3]]});
     let (auth, script, _) = setup(vec![
         (200, json!({"access_token":"scoped", "expires_in":1})),
         (200, json!({"sub":"service", "rtdb_label_scope":claim})),
@@ -143,9 +143,9 @@ async fn label_scope_is_bound_to_the_issuer_database_and_incarnation() {
 
 #[tokio::test]
 async fn label_scope_rejects_an_invalid_claim_or_a_token_without_expiry() {
-    let incarnation = [7; 16];
-    let valid = json!({"database":"catalog", "incarnation": incarnation, "read":[], "write":[]});
-    let invalid = json!({"database":"catalog", "incarnation": incarnation, "read":[[]], "write":[]});
+    let database_id = [7; 16];
+    let valid = json!({"database":"catalog", "database_id": database_id, "read":[], "write":[]});
+    let invalid = json!({"database":"catalog", "database_id": database_id, "read":[[]], "write":[]});
     for (grant, claim) in [(json!({"access_token":"scoped"}), valid),
         (json!({"access_token":"scoped", "expires_in":1}), invalid)]
     {
@@ -160,8 +160,8 @@ async fn label_scope_rejects_an_invalid_claim_or_a_token_without_expiry() {
 
 #[tokio::test]
 async fn label_scope_requires_a_new_session_if_assigned_during_refresh() {
-    let incarnation = [7; 16];
-    let scope = json!({"database":"catalog", "incarnation":incarnation, "read":[[1]], "write":[]});
+    let database_id = [7; 16];
+    let scope = json!({"database":"catalog", "database_id":database_id, "read":[[1]], "write":[]});
     let (auth, _, clock) = setup(vec![
         (200, json!({"access_token":"original", "expires_in":0})),
         (200, json!({"sub":"service"})),
@@ -175,9 +175,9 @@ async fn label_scope_requires_a_new_session_if_assigned_during_refresh() {
 }
 
 fn create_claim(grant_id: [u8; 16], expires_at_micros: i64) -> Value {
-    let incarnation = [7; 16];
+    let database_id = [7; 16];
     json!({
-        "version": 1, "audience": "cell", "database": "catalog", "incarnation": incarnation,
+        "version": 1, "audience": "cell", "database": "catalog", "database_id": database_id,
         "grant_id": grant_id, "expires_at_micros": expires_at_micros, "operations": ["create-deployment"],
     })
 }
@@ -226,7 +226,7 @@ async fn workload_enrollment_refuses_missing_invalid_and_mixed_claims() {
         ("version", json!(2)),
         ("audience", json!("another")),
         ("database", json!("*")),
-        ("incarnation", json!([7])),
+        ("database_id", json!([7])),
         ("grant_id", json!(zero)),
         ("expires_at_micros", json!(0)),
         ("expires_at_micros", json!(300_000_001)),
@@ -315,10 +315,10 @@ async fn principals_and_device_requests_keep_response_payloads_charged_until_the
 async fn assignment_recovery_uses_a_distinct_bounded_authority() {
     use rtdb_tx::transact::workload::{Authority, Family, Point};
 
-    let incarnation = [7; 16];
+    let database_id = [7; 16];
     let original_namespace = [8; 32];
     let mut claim = json!({
-        "version":2, "audience":"cell", "database":"catalog", "incarnation":incarnation,
+        "version":2, "audience":"cell", "database":"catalog", "database_id":database_id,
         "grant_id":([9; 16]), "expires_at_micros":800_000,
         "authority":{"role":"receipt-recovery", "original_namespace":original_namespace, "family":"write"}
     });
@@ -334,10 +334,10 @@ async fn assignment_recovery_uses_a_distinct_bounded_authority() {
     assert!(auth.verify_password("recovery", "secret").await.is_err());
     let principal = auth.verify_client_credentials("workload-recovery", "secret").await.unwrap();
     let grant = principal.workload_grant().unwrap();
-    assert_eq!(grant.assignment("catalog", incarnation, Timestamp(0)).unwrap(),
+    assert_eq!(grant.assignment("catalog", database_id, Timestamp(0)).unwrap(),
         (&Authority::ReceiptRecovery { original_namespace, family: Family::Write }, &point, Timestamp(800_000)));
     assert!(grant.assignment("catalog", [6; 16], Timestamp(0)).is_err());
-    assert!(grant.admit(WorkloadOperation::CreateDeployment, "catalog", incarnation, Timestamp(0)).is_err());
+    assert!(grant.admit(WorkloadOperation::CreateDeployment, "catalog", database_id, Timestamp(0)).is_err());
     assert!(principal.authorize_database("catalog", rtdb_node::DatabaseAccess::Write).is_err());
     assert!(principal.revalidate(Timestamp(800_000)).await.is_err());
 

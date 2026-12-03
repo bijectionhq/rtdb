@@ -156,7 +156,7 @@ impl OriginalFactClose {
         index: &View<'_>, request: FactCloseRetirementRequest, queues: CloseQueues,
     ) -> Result<Option<Self>> {
         let head = index.cut;
-        if request.original != head.basis.incarnation()
+        if request.original != head.basis.database_id()
             || request.source.world != ROOT
             || request.first_version == 0
             || request.first_version > request.at
@@ -379,7 +379,7 @@ impl OriginalEpochClose {
 
     pub(super) fn authenticate_scoped(index: &View<'_>, request: EpochCloseRetirementRequest, queues: CloseQueues) -> Result<Option<Self>> {
         let head = index.cut;
-        if request.original != head.basis.incarnation()
+        if request.original != head.basis.database_id()
             || request.source.world != ROOT
             || request.close_version == 0
             || request.close_version > request.at

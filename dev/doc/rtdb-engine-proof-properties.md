@@ -205,8 +205,8 @@ Sources include [garbage collection](gc.allium), [offline maintenance contracts]
 - **GC08 · Compactor reset.** Given the required exclusive window, reset adopts the selected replacement catalog before deletion and preserves recoverability at interruption points covered by the contract.
 - **GC09 · Logical erase and physical disposal.** The recorded erasure deadline governs disclosure.
   By that deadline plus the declared physical-erasure bound, the engine custody inventory can no longer yield erased material, including sealed frames, retained object versions, in-domain backups, sharing forks and opened plaintext.
-  The terminal disposal bound covers the whole recorded incarnation. [G11 and G12](rtdb-kernel-guarantees.adoc)
-- **GC10 · Receipt completeness.** Successful terminal disposal is backed by the committed terminal marker, the matching incarnation and ledger, and the declared inventory of copies and keys.
+  The terminal disposal bound covers the whole recorded database id. [G11 and G12](rtdb-kernel-guarantees.adoc)
+- **GC10 · Receipt completeness.** Successful terminal disposal is backed by the committed terminal marker, the matching database id and ledger, and the declared inventory of copies and keys.
   Settlement evidence identifies the committed ledger revision for each required key destruction, and completion requires the deadline and drain obligations to be satisfied. [Terminal settlement laws](../../verification/rtdb/RTDB/System/Assumptions/ErasureSettlement.lean) · [Inventory and receipt laws](../../verification/rtdb/RTDB/System/Assumptions/ErasureReceipts.lean)
 
 ## 12. Database membership, multi-cell placement, and lineage

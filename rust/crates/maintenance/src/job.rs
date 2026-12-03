@@ -401,14 +401,14 @@ fn merge_jobs(tries: &TableTries, base: Pos, revoked: &BTreeSet<[u8; 16]>, maske
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use rtdb_types::kernel::{Incarnation, ObjectRef};
+    use rtdb_types::kernel::{DatabaseId, ObjectRef};
 
     use super::*;
 
     /// A level-1 file admitted at position 1.
     pub(crate) fn input(seq: u64, class: FileClass, cap: Option<Timestamp>) -> CompactionInput {
-        let name = ObjectName { incarnation: Incarnation([1; 32]), seq };
-        let metadata = ObjectName { incarnation: Incarnation([2; 32]), seq };
+        let name = ObjectName { database_id: DatabaseId([1; 32]), seq };
+        let metadata = ObjectName { database_id: DatabaseId([2; 32]), seq };
         CompactionInput {
             meta: FileMeta { object: ObjectRef { name, digest: [0; 32] }, level: 1, part: Vec::new(), class },
             admitted: Pos(1),

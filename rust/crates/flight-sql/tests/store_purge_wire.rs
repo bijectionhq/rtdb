@@ -3,9 +3,9 @@ use rtdb_flight_sql::rtdb::store::v1::{KeyRange, PurgeFloorReply, PurgeFloorRequ
 
 #[test]
 fn purge_request_keeps_zero_versions_and_exact_guard_order_on_the_wire() {
-    let incarnation = [0x11; 16];
+    let database_id = [0x11; 16];
     let request = PurgeFloorRequest {
-        incarnation: incarnation.to_vec(),
+        database_id: database_id.to_vec(),
         since: Some(0),
         keep_from: Some(0),
         reads: vec![
@@ -16,7 +16,7 @@ fn purge_request_keeps_zero_versions_and_exact_guard_order_on_the_wire() {
         retention_micros: Some(0),
     };
     let mut wire = vec![0x0a, 16];
-    wire.extend(incarnation);
+    wire.extend(database_id);
     wire.extend([0x10, 0x00, 0x18, 0x00]);
     wire.extend([0x22, 3, 0x0a, 1, b'z']);
     wire.extend([0x22, 6, 0x0a, 1, b'a', 0x12, 1, b'b']);
@@ -31,10 +31,10 @@ fn purge_request_keeps_zero_versions_and_exact_guard_order_on_the_wire() {
 
 #[test]
 fn purge_reply_confirms_an_explicit_zero_minimum() {
-    let incarnation = [0x11; 16];
-    let reply = PurgeFloorReply { incarnation: incarnation.to_vec(), keep_from: Some(0) };
+    let database_id = [0x11; 16];
+    let reply = PurgeFloorReply { database_id: database_id.to_vec(), keep_from: Some(0) };
     let mut wire = vec![0x0a, 16];
-    wire.extend(incarnation);
+    wire.extend(database_id);
     wire.extend([0x10, 0x00]);
     assert_eq!(reply.encode_to_vec(), wire);
     assert_eq!(PurgeFloorReply::decode(wire.as_slice()).unwrap(), reply);

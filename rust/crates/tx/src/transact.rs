@@ -384,11 +384,11 @@ pub enum Guard {
     Unwritten { range: KeyRange, since: Basis },
     /// The store's final private guard names an exact retained dependency.
     RetainedStoreBasis { basis: Basis },
-    StoreWriter { incarnation: [u8; 16], fence: StoreWriterFence },
-    SetStoreWriter { incarnation: [u8; 16], fence: StoreWriterFence },
-    HandoffStoreWriter { incarnation: [u8; 16], handoff: StoreWriterHandoff },
-    ClaimStoreWriter { incarnation: [u8; 16], fence: StoreWriterFence, attempt: [u8; 16] },
-    StoreWriterGeneration { incarnation: [u8; 16], fence: StoreWriterFence, generation: u64, claim: [u8; 16] },
+    StoreWriter { database_id: [u8; 16], fence: StoreWriterFence },
+    SetStoreWriter { database_id: [u8; 16], fence: StoreWriterFence },
+    HandoffStoreWriter { database_id: [u8; 16], handoff: StoreWriterHandoff },
+    ClaimStoreWriter { database_id: [u8; 16], fence: StoreWriterFence, attempt: [u8; 16] },
+    StoreWriterGeneration { database_id: [u8; 16], fence: StoreWriterFence, generation: u64, claim: [u8; 16] },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -546,7 +546,7 @@ fn invalid_scoped_hold() -> Anomaly {
 fn native_custody_key(custody: &NativeCheckpointCustody, installed: bool) -> Vec<u8> {
     let mut hash = Sha256::new();
     hash.update(b"rtdb/v1/native-checkpoint-command\0");
-    hash.update(custody.reservation.target.incarnation);
+    hash.update(custody.reservation.target.database_id);
     hash.update([u8::from(installed)]);
     hash.finalize().to_vec()
 }

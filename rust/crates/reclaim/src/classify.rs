@@ -1,6 +1,6 @@
 use std::ops::Bound;
 
-use crate::{Incarnation, Owner, Position, Reason, Root, RootId, State};
+use crate::{DatabaseId, Owner, Position, Reason, Root, RootId, State};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ReadOutcome {
@@ -32,7 +32,7 @@ pub fn classify(state: &State, id: RootId, cut: Position) -> ReadOutcome {
 /// Classify a provider miss on an object reached through an admitted local slot's cut.
 /// Pass the slot's session and cut and a fresh committed snapshot of its database.
 /// A local read can keep its cut while the session replaces the durable root that covers it.
-pub fn classify_session(state: &State, session: Incarnation, cut: Position) -> ReadOutcome {
+pub fn classify_session(state: &State, session: DatabaseId, cut: Position) -> ReadOutcome {
     if state.disposal().is_some() {
         return ReadOutcome::Refusal(Reason::Disposed);
     }

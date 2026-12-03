@@ -42,7 +42,7 @@ use super::{
 pub(super) fn follower_assignment(route: &crate::follower::FollowerRoute) -> proto::FollowerProgress {
     proto::FollowerProgress {
         database: route.assignment.database.clone(),
-        incarnation: route.assignment.incarnation.as_bytes().to_vec(),
+        database_id: route.assignment.database_id.as_bytes().to_vec(),
         placement_epoch: route.assignment.placement_epoch,
         assignment: route.assignment.assignment.as_bytes().to_vec(),
         endpoint: route.endpoint.to_string(),
@@ -394,7 +394,7 @@ impl Service {
         if call.session.caller.principal.workload_grant().is_some() {
             let (admitted, cut) = self.workload_root_cut(call).await?;
             if !std::ptr::eq(admitted.as_ref(), database) || !groups.is_empty()
-                || _basis.incarnation() != cut.basis.incarnation() || _basis > cut.basis
+                || _basis.database_id() != cut.basis.database_id() || _basis > cut.basis
             {
                 return Err(error::unsupported("managed-workload.read-root"));
             }
@@ -497,7 +497,7 @@ impl Service {
             Parameters::read(Buffer::from(call.retain_request_bytes(bytes)), &context.memory)
         }).transpose()?;
         let types = parameters.as_ref().map_or(&[][..], |params| params.types.as_slice());
-        let scope = uuid::Uuid::from_bytes(replica.driver.incarnation());
+        let scope = uuid::Uuid::from_bytes(replica.driver.database_id());
         let prepared = self.0.v1.plans.prepare(scope, &request.sql, &context, types)?;
         let (cursor, _) = open_query(prepared, context, parameters.as_ref(), false).await?;
         let page = PageToken { basis: view.cut.basis, clock, offset, request: request_hash };
@@ -659,15 +659,15 @@ impl Service {
             Some(database.token_authority().await.map_err(error::anomaly)?)
         } else { None };
         let raw_scope = match driver {
-            Some(driver) => uuid::Uuid::from_bytes(driver.incarnation()),
-            None => database.wire_incarnation().await.map_err(error::anomaly)?,
+            Some(driver) => uuid::Uuid::from_bytes(driver.database_id()),
+            None => database.wire_database_id().await.map_err(error::anomaly)?,
         };
         let scope = visibility.as_ref().map_or(raw_scope, |scope| {
-            uuid::Uuid::from_bytes(scope.labels.main_read_incarnation(*raw_scope.as_bytes()))
+            uuid::Uuid::from_bytes(scope.labels.main_read_database_id(*raw_scope.as_bytes()))
         });
         let workload_binding = workload.map(|grant| {
             let driver = driver.ok_or_else(|| error::unsupported("managed-workload.read-root"))?;
-            let (authority, _, _) = grant.assignment(&call.database, driver.incarnation(), self.0.node.now())
+            let (authority, _, _) = grant.assignment(&call.database, driver.database_id(), self.0.node.now())
                 .map_err(error::anomaly)?;
             authority.assignment_binding().map_err(error::anomaly)?
                 .ok_or_else(|| error::unsupported("managed-workload.read-root"))

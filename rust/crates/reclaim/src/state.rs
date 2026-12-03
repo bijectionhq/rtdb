@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use rtdb_types::kernel::{Cut, Pos};
 
 use crate::{
-    Digest, DisposalImage, EdgeSet, Epoch, Incarnation, Name, Owner, Position, Reason, Refusal,
+    Digest, DisposalImage, EdgeSet, Epoch, DatabaseId, Name, Owner, Position, Reason, Refusal,
     RootId, SourcePosition, Src, Target,
 };
 
@@ -17,7 +17,7 @@ pub enum AllocationStatus {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AllocationRecord {
-    pub producer: Incarnation,
+    pub producer: DatabaseId,
     pub digest: Option<Digest>,
     pub edges: EdgeSet,
     pub status: AllocationStatus,
@@ -32,7 +32,7 @@ pub struct Root {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct State {
-    pub(crate) database: Incarnation,
+    pub(crate) database: DatabaseId,
     pub(crate) epoch: Option<Epoch>,
     pub(crate) head: Position,
     pub(crate) disposal: Option<DisposalImage>,
@@ -45,7 +45,7 @@ pub struct State {
 }
 
 impl State {
-    pub fn new(database: Incarnation) -> Self {
+    pub fn new(database: DatabaseId) -> Self {
         Self {
             database,
             epoch: None,
@@ -60,13 +60,13 @@ impl State {
         }
     }
 
-    pub fn database(&self) -> Incarnation {
+    pub fn database(&self) -> DatabaseId {
         self.database
     }
 
     pub fn cut_name(&self, cut: Position) -> Name {
         Name::Cut(Cut {
-            incarnation: self.database,
+            database_id: self.database,
             through: Pos(cut),
         })
     }

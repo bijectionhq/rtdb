@@ -1,4 +1,4 @@
-use rtdb_types::{Result, kernel::Incarnation};
+use rtdb_types::{Result, kernel::DatabaseId};
 use zeroize::Zeroizing;
 
 use crate::{
@@ -86,7 +86,7 @@ pub async fn seal_with_service(
 
 pub async fn open_with_service(
     keys: &dyn KeyService,
-    domain: Incarnation,
+    domain: DatabaseId,
     context: Context,
     envelope: &[u8],
 ) -> Result<ServicePlaintext> {
@@ -130,7 +130,7 @@ async fn open_envelope(
 
 pub async fn unwrap_object_key(
     keys: &dyn KeyService,
-    domain: Incarnation,
+    domain: DatabaseId,
     context: Context,
     envelope: &[u8],
 ) -> Result<(ServiceGeneration, DataKey)> {

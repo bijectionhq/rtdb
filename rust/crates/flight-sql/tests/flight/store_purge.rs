@@ -4,16 +4,16 @@ use rtdb_node::serving::NativeServingAuthority;
 use tonic::Code;
 
 const ACTION: &str = "rtdb.store.v1.PurgeFloor";
-const INCARNATION: [u8; 16] = [51; 16];
+const DATABASE_ID: [u8; 16] = [51; 16];
 
 fn resources() -> FixtureResources {
     Box::new(|clock| Arc::new(fixture_resources(clock).with_native_serving_authority("xtdb",
-        NativeServingAuthority { incarnation: INCARNATION, checkpoints: None })))
+        NativeServingAuthority { database_id: DATABASE_ID, checkpoints: None })))
 }
 
-fn request(incarnation: [u8; 16]) -> Bytes {
+fn request(database_id: [u8; 16]) -> Bytes {
     PurgeFloorRequest {
-        incarnation: incarnation.to_vec(), since: Some(0), keep_from: Some(0),
+        database_id: database_id.to_vec(), since: Some(0), keep_from: Some(0),
         reads: vec![KeyRange { start: vec![1], end: None }],
         writer_fence: Some(WriterFence { epoch: 1, writer: vec![2; 16], generation: 3, claim: vec![4; 16] }),
         retention_micros: Some(0),
@@ -26,7 +26,7 @@ async fn trust_only_flight_cannot_purge_store_history() {
         None, FlightConfig::default(), &[], None, Default::default(), Some(resources()),
     ).await;
     let mut client = Client::connect(&running.server, Some("xtdb:unverified")).await;
-    let refusal = client.action(ACTION, request(INCARNATION)).await.unwrap_err();
+    let refusal = client.action(ACTION, request(DATABASE_ID)).await.unwrap_err();
     assert_eq!(refusal.code(), Code::PermissionDenied);
 
     let mut handshake = Request::new(futures::stream::iter([arrow_flight::HandshakeRequest::default()]));
@@ -39,7 +39,7 @@ async fn trust_only_flight_cannot_purge_store_history() {
 }
 
 #[tokio::test]
-async fn the_default_store_refuses_a_purge_and_a_foreign_incarnation() {
+async fn the_default_store_refuses_a_purge_and_a_foreign_database_id() {
     let config = FlightConfig { store_only: true, ..Default::default() };
     let running = Running::start_with_clocked_resources(
         Some("secret"), config, &[], None, Default::default(), Some(resources()),
@@ -47,7 +47,7 @@ async fn the_default_store_refuses_a_purge_and_a_foreign_incarnation() {
     let mut client = connect_linked_store(&running.server).await;
     let refusal = client.action(ACTION, request([0; 16])).await.unwrap_err();
     assert_eq!(refusal.code(), Code::FailedPrecondition);
-    let refusal = client.action(ACTION, request(INCARNATION)).await.unwrap_err();
+    let refusal = client.action(ACTION, request(DATABASE_ID)).await.unwrap_err();
     assert_eq!(refusal.code(), Code::Unimplemented);
 
     let request = client.request(arrow_flight::Empty {});

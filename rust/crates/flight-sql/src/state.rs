@@ -100,7 +100,7 @@ pub(crate) struct Session {
 }
 
 pub(crate) struct TimedStoreSession {
-    pub(crate) incarnation: [u8; 16],
+    pub(crate) database_id: [u8; 16],
     #[cfg(feature = "multi")]
     pub(crate) clock: Arc<rtdb_node::CertifiedDecisionClock>,
 }
@@ -160,7 +160,7 @@ impl Session {
             _ => None,
         }
     }
-    pub(crate) fn timed_store_incarnation(&self) -> Option<[u8; 16]> { self.timed_store.as_ref().map(|timed| timed.incarnation) }
+    pub(crate) fn timed_store_database_id(&self) -> Option<[u8; 16]> { self.timed_store.as_ref().map(|timed| timed.database_id) }
     pub fn holds_attachment(&self, database: &Database) -> bool {
         self.placement.as_ref().and_then(SessionPlacement::attachment)
             .is_some_and(|attachment| std::ptr::eq(attachment.as_ptr(), database))

@@ -1,18 +1,18 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use arrow_array::{BinaryArray, Int64Array, RecordBatch};
-use rtdb_types::kernel::{Cut, Epoch, Incarnation, Pos};
+use rtdb_types::kernel::{Cut, Epoch, DatabaseId as KernelDatabaseId, Pos};
 
 use super::*;
 
-const INCARNATION: [u8; 32] = [3; 32];
+const DATABASE_ID: [u8; 32] = [3; 32];
 const DATABASE: DatabaseId = DatabaseId([4; 16]);
 const PRINCIPAL: Digest = [8; 32];
 
 fn writer() -> WriterBinding {
     WriterBinding {
         database: DATABASE,
-        db_log: Incarnation(INCARNATION),
+        db_log: KernelDatabaseId(DATABASE_ID),
         epoch: Epoch(1),
     }
 }
@@ -50,7 +50,7 @@ impl tx::Predecessor for View {
 fn head(position: u64, micros: i64) -> tx::Head {
     tx::Head {
         cut: Cut {
-            incarnation: Incarnation(INCARNATION),
+            database_id: KernelDatabaseId(DATABASE_ID),
             through: Pos(position),
         },
         time: Some(Timestamp(micros)),
@@ -150,7 +150,7 @@ fn adapter_native_submit_is_fenced_when_the_predecessor_left_the_bound_log() {
         receipt: None,
         values: BTreeMap::new(),
     };
-    view.head.cut.incarnation = Incarnation([12; 32]);
+    view.head.cut.database_id = KernelDatabaseId([12; 32]);
     assert!(matches!(
         resolve_submit(&writer(), &view, PRINCIPAL, &request, Timestamp(90), 0),
         Err(proto::refusal::Reason::Fenced(proto::refusal::Fenced { epoch: None }))

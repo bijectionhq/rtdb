@@ -2,14 +2,14 @@ use std::{borrow::Cow, collections::BTreeMap};
 
 use rtdb_types::{TableRef, kernel::Time};
 
-use crate::{Incarnation, Owner, Position, Reason, Refusal, State};
+use crate::{DatabaseId, Owner, Position, Reason, Refusal, State};
 
-/// Both lookups use the same authenticated, applied prefix of the named incarnation.
+/// Both lookups use the same authenticated, applied prefix of the named database id.
 pub trait FeedHoldHistory {
     /// The last assigned time at or before `head`, if known.
-    fn time_through(&self, database: Incarnation, head: Position) -> Option<Time>;
+    fn time_through(&self, database: DatabaseId, head: Position) -> Option<Time>;
     /// The recorded deadline of a feed hold at `head`, if known and applicable.
-    fn feed_hold_until(&self, database: Incarnation, id: u128, head: Position) -> Option<Time>;
+    fn feed_hold_until(&self, database: DatabaseId, id: u128, head: Position) -> Option<Time>;
 }
 
 /// Projects feed expiration at the applied head for reachability and read classification.

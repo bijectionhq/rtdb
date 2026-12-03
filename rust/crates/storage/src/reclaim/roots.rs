@@ -5,7 +5,7 @@ use std::sync::{
 
 use parking_lot::Mutex;
 use rtdb_reclaim::{
-    Age, Cuts, Dropped, Edges, Incarnation, IoPermit, LocalId, Position, Proposal, ReadOutcome,
+    Age, Cuts, Dropped, Edges, DatabaseId, IoPermit, LocalId, Position, Proposal, ReadOutcome,
     RootError, RootId, RootTable, Target,
 };
 use rtdb_types::{
@@ -19,7 +19,7 @@ use crate::{Error, IoRegion, ObjectStore, Result, allocation::ObjectAllocator};
 use super::{
     allocate::AllocationWriter,
     ledger::{CasOutcome, ReclamationLedger, SessionWrite, refusal},
-    names::legacy_incarnation,
+    names::legacy_database_id,
     trace::{LocalChange, observe_local},
 };
 
@@ -76,7 +76,7 @@ impl SessionRegistration {
                 "The process registration has already issued its root table",
             )
         })?;
-        let session = legacy_incarnation(self.names.incarnation());
+        let session = legacy_database_id(self.names.database_id());
         let target = Target {
             cuts: Some(Cuts::suffix(self.first)),
             ..Target::default()
@@ -117,8 +117,8 @@ impl SessionRegistration {
 
 impl SessionRoots {
     /// Identifies this process in the ledger for the session owner.
-    pub fn session(&self) -> Incarnation {
-        legacy_incarnation(self.names.incarnation())
+    pub fn session(&self) -> DatabaseId {
+        legacy_database_id(self.names.database_id())
     }
 
     /// Shares the registered producer and sequence across this session's allocation writers.
@@ -287,7 +287,7 @@ impl ReadRoot {
     /// The caller obtains the cut from the authenticated catalog and retains the permit through the work.
     pub fn begin_io_for(&self, expected: Cut) -> Result<Arc<RootIo>> {
         let held = Cut {
-            incarnation: self.session.ledger.database(),
+            database_id: self.session.ledger.database(),
             through: Pos(self.cut),
         };
         if held != expected {

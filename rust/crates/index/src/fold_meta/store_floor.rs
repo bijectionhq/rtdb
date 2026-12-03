@@ -9,7 +9,7 @@ impl FoldMeta {
 
     pub fn require_store_history(&self, basis: Basis) -> Result<()> {
         if self.store_history_floor.is_some() {
-            self.require_incarnation(basis)?;
+            self.require_database_id(basis)?;
             if basis.position() < self.store_history_floor() {
                 return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb/cursor-expired",
                     "The requested basis precedes the retained store history"));

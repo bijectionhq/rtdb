@@ -489,7 +489,7 @@ impl Service {
 
     fn serving_scope(&self, call: &Call, driver: &dyn ServingDriver) -> Result<Option<ServingScope>, Status> {
         let Some(scope) = call.session.caller.principal.label_scope() else { return Ok(None); };
-        scope.admit(&call.database, driver.incarnation()).map_err(error::anomaly)?;
+        scope.admit(&call.database, driver.database_id()).map_err(error::anomaly)?;
         scope.revalidate(self.0.node.now()).map_err(error::anomaly)?;
         if !driver.supports_row_visibility() { return Err(error::unsupported(ROW_VISIBILITY)); }
         Ok(Some(ServingScope { labels: scope.labels().clone(), receipt_namespace: scope.receipt_namespace(), custody_evidence: false, hold: None }))

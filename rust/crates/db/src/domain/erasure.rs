@@ -101,7 +101,7 @@ async fn read_patch(store: &dyn ObjectStore, successor: &Successor) -> Result<Op
     entry.map(|bytes| publication::File::decode_descriptor_body(&bytes)).transpose()
 }
 
-/// The successors one database follows: those scoped to it, to any of its ancestors, or to a lost incarnation's
+/// The successors one database follows: those scoped to it, to any of its ancestors, or to a lost database id's
 /// successor it descends from through a declared loss, nearest first.
 pub(crate) struct LineageSuccessors {
     store: Arc<dyn ObjectStore>,
@@ -116,7 +116,7 @@ impl LineageSuccessors {
     /// The successors `database` follows, whose ancestors `meta`, its fold metadata, records: a pre-loss sibling fork
     /// of a lost database follows the successors its declared successor's erases scope to it.
     pub(crate) fn of(store: Arc<dyn ObjectStore>, keys: Arc<UnitKeyrings>, database: Uuid, meta: &rtdb_index::fold_meta::FoldMeta) -> Self {
-        let ancestors = meta.ancestors().iter().map(|ancestor| Uuid::from_bytes(ancestor.incarnation)).collect();
+        let ancestors = meta.ancestors().iter().map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect();
         Self { store, keys, database, ancestors, lineage: tokio::sync::OnceCell::new() }
     }
 
@@ -187,7 +187,7 @@ struct Member {
     catalog: Arc<BoundedCatalog>,
     /// The through of the root `catalog` installs, which coverage is recorded against.
     through: u64,
-    /// Every database whose erase reaches this one: the fold's ancestors, each preceded by the lost incarnations whose
+    /// Every database whose erase reaches this one: the fold's ancestors, each preceded by the lost database ids whose
     /// declared successor it, or this database, is.
     chain: Vec<Uuid>,
 }
@@ -207,7 +207,7 @@ impl Erased<'_> {
     /// writer appends for it; a fork child born on a root reads that root's image.
     fn undropped(&self, catalog: &BoundedCatalog) -> BTreeSet<u32> {
         let tables = self.tables();
-        if catalog.incarnation() != crate::head::incarnation(self.issuer) { return catalog.undropped_oids(&tables, self.subjects.t_e) }
+        if catalog.database_id() != crate::head::database_id(self.issuer) { return catalog.undropped_oids(&tables, self.subjects.t_e) }
         if catalog.at().0 >= self.position { return BTreeSet::new() }
         tables.iter().filter_map(|table| catalog.table_catalog().entry(table)).map(|entry| entry.oid).collect()
     }
@@ -439,7 +439,7 @@ fn data_key(file: &publication::File, slug: &TableSlug) -> Result<Option<ObjectK
 }
 
 /// The lineage chain of `database` whose fold records `ancestors`: the ancestors nearest first, each followed by the
-/// lost incarnations whose declared successor it is and by the successors of any it lost, transitively, so that a
+/// lost database ids whose declared successor it is and by the successors of any it lost, transitively, so that a
 /// declared loss's successor and the forks taken of the lost database before the loss read each other's erases.
 pub(crate) fn through_losses(database: Uuid, ancestors: Vec<Uuid>, lost: &super::LossLinks) -> Vec<Uuid> {
     let mut chain: Vec<Uuid> = Vec::new();
@@ -459,7 +459,7 @@ pub(crate) fn through_losses(database: Uuid, ancestors: Vec<Uuid>, lost: &super:
     chain
 }
 
-/// The databases whose descendants `issuer`'s erase reaches: `issuer`, and every incarnation declared lost whose chain
+/// The databases whose descendants `issuer`'s erase reaches: `issuer`, and every database id declared lost whose chain
 /// of successors leads to it, so that the forks taken of a lost database before its loss are its successor's family.
 fn family(issuer: Uuid, lost: &super::LossLinks) -> BTreeSet<Uuid> {
     let mut family = BTreeSet::from([issuer]);
@@ -480,7 +480,7 @@ fn in_subtree(family: &BTreeSet<Uuid>, member: &Member) -> bool {
 impl DomainStorage {
     /// Every database of the domain with a root, by listing `db/*/roots`, each with its newest root installed. A fork
     /// child that cut no root of its own reads the parent's root it was born on, so that root stands for it. A
-    /// declared loss's successor counts as a descendant of the lost incarnation, and so do the successor's forks.
+    /// declared loss's successor counts as a descendant of the lost database id, and so do the successor's forks.
     async fn members(&self) -> Result<Vec<Member>> {
         let mut databases = BTreeSet::new();
         for object in self.store.list(Some(&ObjectKey::new("db")?)).await? {
@@ -496,18 +496,18 @@ impl DomainStorage {
         for database in databases {
             let (root, through, born_of) = match newest_cold(self.store.as_ref(), database).await? {
                 Some(ColdRoot::Root(root)) => (rtdb_types::kernel::ObjectRef {
-                    name: rtdb_index::catalog::root_name(crate::head::incarnation(database), root.root_publish.through),
+                    name: rtdb_index::catalog::root_name(crate::head::database_id(database), root.root_publish.through),
                     digest: root.root_publish.root,
                 }, root.root_publish.through.0, None),
                 Some(ColdRoot::Fork(fork)) => (rtdb_types::kernel::ObjectRef {
-                    name: rtdb_index::catalog::root_name(crate::head::incarnation(fork.parent), Pos(fork.at)),
+                    name: rtdb_index::catalog::root_name(crate::head::database_id(fork.parent), Pos(fork.at)),
                     digest: fork.root,
                 }, fork.at, Some(fork.parent)),
                 Some(ColdRoot::Empty { .. }) | None => continue,
             };
             let catalog = BoundedCatalog::install(root, &self.store, self.object_names(database).await?, Arc::clone(&cache)).await?;
             let recorded: Vec<Uuid> = catalog.fold_meta()?.map(|meta| meta.ancestors().iter()
-                .map(|ancestor| Uuid::from_bytes(ancestor.incarnation)).collect()).unwrap_or_default();
+                .map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect()).unwrap_or_default();
             // A child born on its parent's root reads the parent's fold, whose ancestors are the parent's.
             let ancestors = match born_of {
                 Some(parent) => std::iter::once(parent).chain(recorded).collect(),

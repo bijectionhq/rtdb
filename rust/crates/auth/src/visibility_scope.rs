@@ -10,7 +10,7 @@ pub(super) const CLAIM: &str = "rtdb_label_scope";
 #[serde(deny_unknown_fields)]
 struct ScopeClaim {
     database: String,
-    incarnation: [u8; 16],
+    database_id: [u8; 16],
     read: BTreeSet<Vec<u8>>,
     write: BTreeSet<Vec<u8>>,
     #[serde(default)]
@@ -19,7 +19,7 @@ struct ScopeClaim {
 
 pub struct VerifiedLabelScope {
     database: String,
-    incarnation: [u8; 16],
+    database_id: [u8; 16],
     labels: LabelScope,
     receipt_namespace: [u8; 32],
     expires_at: Timestamp,
@@ -51,10 +51,10 @@ impl VerifiedLabelScope {
             return Err(invalid_scope());
         }
         let labels = LabelScope { read: claim.read, write: claim.write };
-        let receipt_namespace = receipt_namespace(claim.incarnation, issuer, subject, &claim.database, &labels);
+        let receipt_namespace = receipt_namespace(claim.database_id, issuer, subject, &claim.database, &labels);
         Ok(Self {
             database: claim.database,
-            incarnation: claim.incarnation,
+            database_id: claim.database_id,
             labels,
             receipt_namespace,
             expires_at,
@@ -72,9 +72,9 @@ impl VerifiedLabelScope {
         self.receipt_namespace
     }
 
-    pub fn admit(&self, database: &str, incarnation: [u8; 16]) -> Result<()> {
+    pub fn admit(&self, database: &str, database_id: [u8; 16]) -> Result<()> {
         self.admit_database_name(database)?;
-        if incarnation != self.incarnation {
+        if database_id != self.database_id {
             return Err(invalid_scope());
         }
         Ok(())
@@ -103,11 +103,11 @@ impl VerifiedLabelScope {
 }
 
 fn receipt_namespace(
-    incarnation: [u8; 16], issuer: &str, subject: &str, database: &str, labels: &LabelScope,
+    database_id: [u8; 16], issuer: &str, subject: &str, database: &str, labels: &LabelScope,
 ) -> [u8; 32] {
     let mut hash = Sha256::new();
     hash.update(b"rtdb.v1/scoped-receipt");
-    hash.update(incarnation);
+    hash.update(database_id);
     for identity in [issuer, subject, database] {
         hash.update((identity.len() as u64).to_be_bytes());
         hash.update(identity.as_bytes());
@@ -138,11 +138,11 @@ mod tests {
     fn receipt_namespace_binds_the_verified_scope() {
         let original = [7; 16];
         let successor = [8; 16];
-        let credential = |incarnation, issuer, subject, database, read| {
+        let credential = |database_id, issuer, subject, database, read| {
             VerifiedLabelScope::from_userinfo(
                 &serde_json::json!({
                     "database": database,
-                    "incarnation": incarnation,
+                    "database_id": database_id,
                     "read": [[read]],
                     "write": [[3]],
                 }),

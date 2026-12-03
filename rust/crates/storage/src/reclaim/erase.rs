@@ -11,7 +11,7 @@ use rtdb_reclaim::{
 };
 use rtdb_types::{
     Anomaly, Iid, Result, TableRef,
-    kernel::{Digest, Incarnation, Op, Pos, Receipt},
+    kernel::{Digest, DatabaseId, Op, Pos, Receipt},
 };
 use serde::{Deserialize, Serialize};
 
@@ -94,7 +94,7 @@ struct Image {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Commit {
-    incarnation: Digest,
+    database_id: Digest,
     position: u64,
     digest: Digest,
 }
@@ -102,7 +102,7 @@ struct Commit {
 impl From<CommittedErase> for Commit {
     fn from(value: CommittedErase) -> Self {
         Self {
-            incarnation: value.incarnation.0,
+            database_id: value.database_id.0,
             position: value.position,
             digest: value.digest,
         }
@@ -112,7 +112,7 @@ impl From<CommittedErase> for Commit {
 impl From<Commit> for CommittedErase {
     fn from(value: Commit) -> Self {
         Self {
-            incarnation: Incarnation(value.incarnation),
+            database_id: DatabaseId(value.database_id),
             position: value.position,
             digest: value.digest,
         }
@@ -277,7 +277,7 @@ struct Disposal {
     delay_micros: i64,
     plan_position: u64,
     plan_digest: Digest,
-    terminal_incarnation: Digest,
+    terminal_database_id: Digest,
     terminal_position: u64,
     last_record_digest: Digest,
     terminal_digest: Digest,
@@ -300,7 +300,7 @@ impl From<DisposalArmImage> for Disposal {
             delay_micros: value.plan.delay_micros,
             plan_position: value.plan_record_position,
             plan_digest: value.plan_record_digest,
-            terminal_incarnation: value.terminal.incarnation.0,
+            terminal_database_id: value.terminal.database_id.0,
             terminal_position: value.terminal.final_database_position,
             last_record_digest: value.terminal.last_record_digest,
             terminal_digest: value.terminal.terminal_digest,
@@ -319,7 +319,7 @@ impl Disposal {
                     .retain
                     .into_iter()
                     .map(|(generation, forks)| {
-                        (generation, forks.into_iter().map(Incarnation).collect())
+                        (generation, forks.into_iter().map(DatabaseId).collect())
                     })
                     .collect(),
                 delay_micros: self.delay_micros,
@@ -327,7 +327,7 @@ impl Disposal {
             plan_record_position: self.plan_position,
             plan_record_digest: self.plan_digest,
             terminal: TerminalReadback {
-                incarnation: Incarnation(self.terminal_incarnation),
+                database_id: DatabaseId(self.terminal_database_id),
                 final_database_position: self.terminal_position,
                 last_record_digest: self.last_record_digest,
                 terminal_digest: self.terminal_digest,
@@ -344,7 +344,7 @@ mod tests {
     use super::*;
 
     fn fixture() -> (State, ErasureIdentity, ErasureState, CommittedErase) {
-        let identity = Incarnation([3; 32]);
+        let identity = DatabaseId([3; 32]);
         let ledger = rtdb_reclaim::install(&State::new(identity), 1).unwrap();
         let ledger = ledger
             .allocate_key(ledger.require_installed(1).unwrap(), identity, identity, 5)
@@ -354,7 +354,7 @@ mod tests {
             .unwrap();
         let state = ErasureState::new(identity, 5, ErasureProfile::Qualified);
         let committed = CommittedErase {
-            incarnation: identity,
+            database_id: identity,
             position: 0,
             digest: [9; 32],
         };
@@ -460,7 +460,7 @@ mod tests {
             [InheritedErase {
                 op: InheritedOp {
                     origin: CommittedErase {
-                        incarnation: Incarnation([1; 32]),
+                        database_id: DatabaseId([1; 32]),
                         position: u64::MAX,
                         digest: [8; 32],
                     },

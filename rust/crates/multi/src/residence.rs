@@ -17,7 +17,7 @@ use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
 
 use crate::agent::Residences;
-use crate::peer::Inc;
+use crate::peer::LineageDbId;
 use crate::worker::JobService;
 
 /// A node's residences, built once the serving node is open. Its writers:
@@ -57,20 +57,20 @@ struct DomainResidences {
 
 #[async_trait::async_trait]
 impl Residences for DomainResidences {
-    async fn residence(&self, inc: Inc) -> Result<MultiDatabase> {
-        self.storage.residence(inc.0).await
+    async fn residence(&self, db_id: LineageDbId) -> Result<MultiDatabase> {
+        self.storage.residence(db_id.0).await
     }
 
-    async fn newest_root(&self, inc: Inc) -> Result<Option<rtdb_db::ColdImage>> {
-        self.storage.newest_root(inc.0).await
+    async fn newest_root(&self, db_id: LineageDbId) -> Result<Option<rtdb_db::ColdImage>> {
+        self.storage.newest_root(db_id.0).await
     }
 
-    async fn scratch(&self, inc: Inc) -> Result<MultiDatabase> {
-        self.storage.scratch(inc.0).await
+    async fn scratch(&self, db_id: LineageDbId) -> Result<MultiDatabase> {
+        self.storage.scratch(db_id.0).await
     }
 
-    async fn dispose(&self, inc: Inc) -> Result<()> {
-        self.storage.dispose(inc.0).await
+    async fn dispose(&self, db_id: LineageDbId) -> Result<()> {
+        self.storage.dispose(db_id.0).await
     }
 
     fn storage(&self) -> &DomainStorage {

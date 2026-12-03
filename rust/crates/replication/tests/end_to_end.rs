@@ -331,7 +331,7 @@ impl Puncturing {
 
 #[async_trait]
 impl ObjectStore for Puncturing {
-    fn open_reclamation_ledger(&self, database: rtdb_storage::reclaim::kernel::Incarnation, cipher: Arc<rtdb_storage::sealing::cipher::Cipher>)
+    fn open_reclamation_ledger(&self, database: rtdb_storage::reclaim::kernel::DatabaseId, cipher: Arc<rtdb_storage::sealing::cipher::Cipher>)
         -> Result<rtdb_storage::reclaim::ledger::ReclamationLedger> {
         self.inner.open_reclamation_ledger(database, cipher)
     }

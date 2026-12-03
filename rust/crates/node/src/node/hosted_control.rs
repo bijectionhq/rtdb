@@ -58,7 +58,7 @@ impl RootCatalogRead {
 
     fn query(self) -> String {
         let (columns, condition) = match self {
-            Self::Installation => ("incarnation, kind, writer, _system_from", "_id = 'authority'"),
+            Self::Installation => ("database id, kind, writer, _system_from", "_id = 'authority'"),
             Self::RestoreHold => ("binding", "_id = 'restore'"),
             Self::RestoreRelease => ("_system_from", "_id = 'released'"),
             Self::Custody => ("fingerprint", "_id = 'authority'"),
@@ -99,7 +99,7 @@ impl OwnedReadSession {
         let field = |name| ArrowCell::named(row, name, 0);
         if revision.0 <= 0
             || field("kind").and_then(ArrowCell::utf8) != Some("hosted")
-            || !field("incarnation").and_then(ArrowCell::binary).is_some_and(|id| id.len() == 16 && id.iter().any(|&byte| byte != 0))
+            || !field("database_id").and_then(ArrowCell::binary).is_some_and(|id| id.len() == 16 && id.iter().any(|&byte| byte != 0))
             || !field("writer").and_then(ArrowCell::utf8).is_some_and(|id|
                 id.len() == 32 && id.bytes().all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase()))
         {

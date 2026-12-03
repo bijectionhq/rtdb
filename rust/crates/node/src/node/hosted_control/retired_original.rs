@@ -109,7 +109,7 @@ impl CurrentAssertionFamilyRead {
         if closed_at != revision
             || owned_row_event_position(installation.batch(), 0)?.transaction != source.fence.tx_id
             || cell("kind").and_then(ArrowCell::utf8) != Some("hosted")
-            || cell("incarnation").and_then(ArrowCell::binary) != Some(source.installation.as_bytes().as_slice())
+            || cell("database_id").and_then(ArrowCell::binary) != Some(source.installation.as_bytes().as_slice())
             || cell("writer").and_then(ArrowCell::utf8) != Some("")
             || cell("placement_assignment").and_then(ArrowCell::binary) != Some(&[][..])
             || cell("placement_epoch").and_then(ArrowCell::utf8) != Some(format!("{:020}", handoff.placement_epoch).as_str())
@@ -194,7 +194,7 @@ impl RetiredOriginalFamilyRead {
         let creator = ArrowCell::named(registration.batch(), "creator", 0).and_then(ArrowCell::utf8);
         if creator != Some(writer) || revision > registered.system_time
             || cell("kind").and_then(ArrowCell::utf8) != Some("hosted")
-            || cell("incarnation").and_then(ArrowCell::binary) != Some(self.installation.as_bytes().as_slice())
+            || cell("database_id").and_then(ArrowCell::binary) != Some(self.installation.as_bytes().as_slice())
         {
             return Err(unavailable());
         }

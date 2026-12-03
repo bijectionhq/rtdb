@@ -19,7 +19,7 @@ service Rtdb {
   rpc Changes(ChangesRequest) returns (stream ChangesFrame);
 }
 
-// Opaque cut ordered within the database incarnation that issued it.
+// Opaque cut ordered within the database id that issued it.
 message Basis { bytes value = 1; }
 // Opaque authenticated read evidence scoped to the branch and basis that issued it.
 message Claim { bytes value = 1; }
@@ -151,7 +151,7 @@ message QueryTrailer {
   // Present only on the authenticated Original owner's proof route. The
   // sealed proof and this inventory cover the same complete contributor set.
   CustodyReadInventory custody_release_inventory = 7;
-  // Compare positions only within the same database incarnation and branch.
+  // Compare positions only within the same database id and branch.
   optional uint64 applied_position = 8;
   // Present for observe_applied_position on an assigned Multi follower.
   // On exact-scope pages only the assignment fields are present.
@@ -160,7 +160,7 @@ message QueryTrailer {
 }
 message FollowerProgress {
   string database = 1;
-  bytes incarnation = 2;
+  bytes database_id = 2;
   uint64 placement_epoch = 3;
   bytes assignment = 4;
   string endpoint = 5;
@@ -607,7 +607,7 @@ message ChangesRequest {
   // Return the schema and normal coverage trailer with no row batches.
   bool progress_only = 9;
   // Append the native applied_position to each row on an unscoped route.
-  // Positions are comparable within the issuing database incarnation and branch.
+  // Positions are comparable within the issuing database id and branch.
   bool observe_applied_positions = 10;
   bool custody_release_evidence = 11;
 }

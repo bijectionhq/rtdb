@@ -62,7 +62,7 @@ impl FoldMeta {
     }
 
     /// The destination's metadata for a native transfer of this database at its head, rebased into the target
-    /// incarnation with custody inherited from the source.
+    /// database id with custody inherited from the source.
     pub fn restore_native_checkpoint(&self, custody: &NativeCheckpointCustody) -> Result<Self> {
         require_binding_shape(custody)?;
         let reservation = custody.reservation;
@@ -72,8 +72,8 @@ impl FoldMeta {
         {
             return Err(transfer_conflict());
         }
-        let incarnation = reservation.target.incarnation;
-        let rebase = |basis: Basis| Basis::new(incarnation, basis.position());
+        let database_id = reservation.target.database_id;
+        let rebase = |basis: Basis| Basis::new(database_id, basis.position());
         let mut next = self.clone();
         next.store_writer_fences = self.store_writer_fences.values().next_back().map_or_else(Map::new, |fence| {
             Map::unit(self.head.basis.position(), StoreWriterState { writer: None, claim: None, handoff: None, ..*fence })
@@ -126,7 +126,7 @@ impl FoldMeta {
         &self,
         reservation: ManagedCheckpointReservation,
     ) -> Result<Option<(&NativeCheckpointCustody, Option<Basis>)>> {
-        let Some(forward) = self.custody_transfers.get(&reservation.target.incarnation) else {
+        let Some(forward) = self.custody_transfers.get(&reservation.target.database_id) else {
             return Ok(None);
         };
         if forward.custody.reservation != reservation {
@@ -149,7 +149,7 @@ impl FoldMeta {
         self.require_local_custody()?;
         require_binding_shape(custody)?;
         let reservation = custody.reservation;
-        if reservation.source.basis.incarnation() != self.head.basis.incarnation() {
+        if reservation.source.basis.database_id() != self.head.basis.database_id() {
             return Err(transfer_conflict());
         }
         let prior = self.native_checkpoint_forward(reservation)?;
@@ -169,7 +169,7 @@ impl FoldMeta {
                 if prior == custody
                     && destination
                         == Basis::new(
-                            reservation.target.incarnation,
+                            reservation.target.database_id,
                             reservation.source.basis.position(),
                         ) =>
             {
@@ -186,7 +186,7 @@ impl FoldMeta {
     ) -> Result<()> {
         self.check_native_custody_transfer(&custody, destination)?;
         self.custody_transfers.insert(
-            custody.reservation.target.incarnation,
+            custody.reservation.target.database_id,
             Forward {
                 custody,
                 destination,
@@ -220,7 +220,7 @@ impl FoldMeta {
             hash.update(reservation.source.basis.to_bytes());
             hash.update(reservation.source.pin);
             hash.update(reservation.source.manifest_sha256);
-            hash.update(reservation.target.incarnation);
+            hash.update(reservation.target.database_id);
             hash.update(reservation.target.request);
             hash.update(reservation.reserved_at.to_bytes());
             hash.update(forward.custody.enrolled_at.to_bytes());
@@ -265,15 +265,15 @@ impl FoldMeta {
 
 fn require_binding_shape(custody: &NativeCheckpointCustody) -> Result<()> {
     let reservation = custody.reservation;
-    if reservation.target.incarnation == reservation.source.basis.incarnation()
-        || reservation.target.incarnation == [0; 16]
+    if reservation.target.database_id == reservation.source.basis.database_id()
+        || reservation.target.database_id == [0; 16]
         || reservation.source.pin == [0; 16]
         || reservation.source.until.is_some()
         || reservation.target.request == [0; 32]
         || reservation.source.manifest_sha256 == [0; 32]
-        || reservation.reserved_at.incarnation() == [0; 16]
+        || reservation.reserved_at.database_id() == [0; 16]
         || reservation.reserved_at.position() == 0
-        || custody.enrolled_at.incarnation() != reservation.source.basis.incarnation()
+        || custody.enrolled_at.database_id() != reservation.source.basis.database_id()
         || custody.enrolled_at <= reservation.source.basis
         || custody.groups.is_empty()
         || custody.groups.len() > 512

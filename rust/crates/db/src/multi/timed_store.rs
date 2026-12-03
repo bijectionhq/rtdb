@@ -17,11 +17,11 @@ use super::pipeline::{Append, AttemptError, Planned, plan, receipt_for};
 use super::{MultiDatabase, next, no_writer};
 use crate::SignedTime;
 
-/// What the Kernel authorizes: the exact effect record, at its position in this incarnation's log.
+/// What the Kernel authorizes: the exact effect record, at its position in this database id's log.
 #[derive(Clone, Copy, Debug)]
 pub struct TimedStoreCommitment {
     pub db_log: LogId,
-    pub incarnation: Uuid,
+    pub database_id: Uuid,
     pub position: u64,
     /// SHA-256 of the effect's transaction record.
     pub effect: [u8; 32],
@@ -137,7 +137,7 @@ impl MultiDatabase {
         let (_, candidate) = self.preview_pair(&preview, &effect, &mut reads, now, &claims, log_cutoff, &mut admission).await?;
         let commitment = TimedStoreCommitment {
             db_log,
-            incarnation: self.options.database,
+            database_id: self.options.database,
             position: self.state().coordinates.position(candidate.at)?,
             effect: record_digest(&candidate)?,
         };

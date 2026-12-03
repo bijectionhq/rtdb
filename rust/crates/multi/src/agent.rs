@@ -42,7 +42,7 @@ use crate::cell::timers::{LocalRequests, Runner, TimerSink};
 use admission::{Activation, Admission, AdmissionOptions, Admitted, Lineage, Load, store_prefix};
 use crate::cell::fresh::FreshProbes;
 use crate::cell::{Logs, rank};
-use crate::peer::{Answer, Dialer, Inc, NodeRef, Request, Verdict, catalog_name};
+use crate::peer::{Answer, Dialer, LineageDbId, NodeRef, Request, Verdict, catalog_name};
 
 /// The install refusal for a record or page format this binary cannot read. Never a poison.
 pub const FORMAT_UNSUPPORTED: &str = "rtdb.fold/format-unsupported";
@@ -103,14 +103,14 @@ impl Default for AgentOptions {
 /// What the node needs from storage to build and dispose of databases.
 #[async_trait::async_trait]
 pub trait Residences: Send + Sync {
-    /// A database over `inc`'s storage, not yet seated: `MultiDatabase::open_writer` seats it on a head this node won.
-    async fn residence(&self, inc: Inc) -> Result<MultiDatabase>;
-    /// A database over `inc` that never writes: a cold restore's, a cold fork's and the drill's.
-    async fn scratch(&self, inc: Inc) -> Result<MultiDatabase>;
+    /// A database over `db_id`'s storage, not yet seated: `MultiDatabase::open_writer` seats it on a head this node won.
+    async fn residence(&self, db_id: LineageDbId) -> Result<MultiDatabase>;
+    /// A database over `db_id` that never writes: a cold restore's, a cold fork's and the drill's.
+    async fn scratch(&self, db_id: LineageDbId) -> Result<MultiDatabase>;
     /// Disposal of an ended database by reachability. Idempotent.
-    async fn dispose(&self, inc: Inc) -> Result<()>;
-    /// The newest root object of `inc` (`rtdb_db::newest_root`), from which a failover or a move opens.
-    async fn newest_root(&self, inc: Inc) -> Result<Option<ColdImage>>;
+    async fn dispose(&self, db_id: LineageDbId) -> Result<()>;
+    /// The newest root object of `db_id` (`rtdb_db::newest_root`), from which a failover or a move opens.
+    async fn newest_root(&self, db_id: LineageDbId) -> Result<Option<ColdImage>>;
     /// The storage domain itself: the node collects it and dispatches its writers' jobs over it.
     fn storage(&self) -> &DomainStorage;
 }
@@ -126,12 +126,12 @@ struct Tenancy {
 }
 
 /// Keeps a database in use while a splice or call runs on it.
-pub struct InUse { agent: Weak<Agent>, inc: Inc, version: u64 }
+pub struct InUse { agent: Weak<Agent>, db_id: LineageDbId, version: u64 }
 
 impl Drop for InUse {
     fn drop(&mut self) {
         let Some(agent) = self.agent.upgrade() else { return };
-        let serving = match agent.holdings.lock().get_mut(&self.inc).filter(|tenancy| tenancy.version == self.version) {
+        let serving = match agent.holdings.lock().get_mut(&self.db_id).filter(|tenancy| tenancy.version == self.version) {
             Some(tenancy) => {
                 tenancy.in_use -= 1;
                 tenancy.last_used = Instant::now();
@@ -144,7 +144,7 @@ impl Drop for InUse {
         if serving.database().try_lock().is_ok_and(|database| database.needs_reseal())
             && let Ok(runtime) = tokio::runtime::Handle::try_current()
         {
-            let db = Db(self.inc.0);
+            let db = Db(self.db_id.0);
             runtime.spawn(async move { agent.reseal(db).await });
         }
     }
@@ -175,7 +175,7 @@ pub struct Agent {
     options: AgentOptions,
     /// The certificate's renewal standing (P6): `Release` moves everything away and refuses wakes until `Serving`.
     standing: watch::Receiver<Standing>,
-    holdings: Mutex<BTreeMap<Inc, Tenancy>>,
+    holdings: Mutex<BTreeMap<LineageDbId, Tenancy>>,
     admission: Admission,
     draining: AtomicBool,
     /// Cancelled when the node must exit: drained, or certificate expired.
@@ -239,7 +239,7 @@ impl Agent {
     pub fn timer_sink(registers: Registers, pool: Pool, node: &str) -> Arc<TimerSink> { TimerSink::new(registers, pool, node) }
 
     /// The databases this node writes, with the head versions its CAS installed.
-    pub fn held(&self) -> BTreeMap<Inc, u64> { self.holdings.lock().iter().map(|(inc, tenancy)| (*inc, tenancy.version)).collect() }
+    pub fn held(&self) -> BTreeMap<LineageDbId, u64> { self.holdings.lock().iter().map(|(db_id, tenancy)| (*db_id, tenancy.version)).collect() }
 
     /// Runs the node's background duties until cancelled: the member record, idle parking, the certificate standing,
     /// the storage domain's collection, the node's share of the pool's `due/` timers and the writer tick's self-seal.
@@ -266,30 +266,30 @@ impl Agent {
         runner.run(self.options.timers_every, cancellation).await;
     }
 
-    /// Marks the database `inc` in use for a splice or call, if this node writes it.
+    /// Marks the database `db_id` in use for a splice or call, if this node writes it.
     /// A database storage's adapter handoff withdrew ([`handed_off`]) is not held: the request goes on to activation,
     /// which redirects it.
-    pub fn use_holding(&self, inc: Inc) -> Option<(InUse, u64)> {
+    pub fn use_holding(&self, db_id: LineageDbId) -> Option<(InUse, u64)> {
         let mut holdings = self.holdings.lock();
-        let tenancy = holdings.get_mut(&inc)?;
+        let tenancy = holdings.get_mut(&db_id)?;
         if handed_off(&tenancy.serving) { return None; }
         tenancy.in_use += 1;
         tenancy.last_used = Instant::now();
-        Some((InUse { agent: self.me.clone(), inc, version: tenancy.version }, tenancy.version))
+        Some((InUse { agent: self.me.clone(), db_id, version: tenancy.version }, tenancy.version))
     }
 
-    /// Serves `inc` here if this node writes it, wakes it if it is parked, fails it over if its writer is silent, and
+    /// Serves `db_id` here if this node writes it, wakes it if it is parked, fails it over if its writer is silent, and
     /// otherwise redirects to its writer. `Accept{epoch}` carries the head version this node's CAS installed.
-    pub async fn activate_verdict(&self, inc: Inc) -> Result<Verdict> { self.activate_with(inc, false).await }
+    pub async fn activate_verdict(&self, db_id: LineageDbId) -> Result<Verdict> { self.activate_with(db_id, false).await }
 
     /// A planned move's second half: the old writer stopped and fenced its segment and asks this node to seal the head
     /// to itself (`Hot{old} → Hot{me}`), since a seal installs only the sealer's own key.
-    pub async fn take_over(&self, inc: Inc) -> Result<Verdict> { self.activate_with(inc, true).await }
+    pub async fn take_over(&self, db_id: LineageDbId) -> Result<Verdict> { self.activate_with(db_id, true).await }
 
-    async fn activate_with(&self, inc: Inc, takeover: bool) -> Result<Verdict> {
+    async fn activate_with(&self, db_id: LineageDbId, takeover: bool) -> Result<Verdict> {
         if self.is_draining() || !self.standing.borrow().may_hold() { return Ok(Verdict::Redirect { to: None }); }
-        if let Some(verdict) = self.held_verdict(inc).await { return verdict; }
-        let db = Db(inc.0);
+        if let Some(verdict) = self.held_verdict(db_id).await { return verdict; }
+        let db = Db(db_id.0);
         let failover = takeover || self.writer_silent(db).await?;
         let admitted = match self.admit(if failover { Activation::Failover } else { Activation::Wake }, db).await {
             Ok(admitted) => admitted,
@@ -300,13 +300,13 @@ impl Agent {
         self.verdict(db, outcome).await
     }
 
-    /// An adapter handoff's successor claim (`CellLifecycle::claim_handoff`): the old writer of `inc` replied
+    /// An adapter handoff's successor claim (`CellLifecycle::claim_handoff`): the old writer of `db_id` replied
     /// `last_writer` and the epoch `handed + 1`, and withdrew; this node seals the head to itself expecting `handed`.
     /// Admitted as a failover. A head that moved since the handoff answers as an activation would.
-    pub async fn claim_handoff(&self, inc: Inc, handed: HeadVersion, last_writer: WriterKey) -> Result<Verdict> {
+    pub async fn claim_handoff(&self, db_id: LineageDbId, handed: HeadVersion, last_writer: WriterKey) -> Result<Verdict> {
         if self.is_draining() || !self.standing.borrow().may_hold() { return Ok(Verdict::Redirect { to: None }); }
-        if let Some(verdict) = self.held_verdict(inc).await { return verdict; }
-        let db = Db(inc.0);
+        if let Some(verdict) = self.held_verdict(db_id).await { return verdict; }
+        let db = Db(db_id.0);
         let admitted = match self.admit(Activation::Failover, db).await {
             Ok(admitted) => admitted,
             Err(cause) => return Ok(Verdict::Overloaded { dim: cause.dimension().into() }),
@@ -316,20 +316,20 @@ impl Agent {
         self.verdict(db, outcome).await
     }
 
-    /// The verdict for `inc` when this node holds it: `Accept`, unless storage's adapter handoff withdrew its writer
+    /// The verdict for `db_id` when this node holds it: `Accept`, unless storage's adapter handoff withdrew its writer
     /// ([`handed_off`]). Then never `Accept`: a redirect to the writer the checked head names, once the successor
     /// claimed it, else the retryable not-held refusal while the head still names this node. `handed_off` reads false
     /// while the database's lock is busy, so this is a hint; the writer tick's release stays the backstop. `None` when
-    /// this node does not hold `inc`.
-    async fn held_verdict(&self, inc: Inc) -> Option<Result<Verdict>> {
+    /// this node does not hold `db_id`.
+    async fn held_verdict(&self, db_id: LineageDbId) -> Option<Result<Verdict>> {
         let (epoch, serving) = {
             let mut holdings = self.holdings.lock();
-            let tenancy = holdings.get_mut(&inc)?;
+            let tenancy = holdings.get_mut(&db_id)?;
             tenancy.last_used = Instant::now();
             (tenancy.version, Arc::clone(&tenancy.serving))
         };
         if !handed_off(&serving) { return Some(Ok(Verdict::Accept { epoch })); }
-        Some(match handed_off_writer(self.log.as_ref(), Db(inc.0), self.writer_key).await {
+        Some(match handed_off_writer(self.log.as_ref(), Db(db_id.0), self.writer_key).await {
             Ok(Some(writer)) => Ok(Verdict::Redirect { to: self.node_of(writer).await }),
             Ok(None) => Err(not_held()),
             Err(error) => Err(error),
@@ -461,42 +461,42 @@ impl Agent {
     /// parent's checked `End` does not name it is refused `rtdb.multi/loss-undeclared` (the fold's marker outlives its
     /// `ForkRoot`, so this holds after the successor cut roots of its own).
     async fn open_won(&self, db: Db, won: Won) -> Result<Arc<dyn Writer>> {
-        let inc = Inc(db.0);
+        let db_id = LineageDbId(db.0);
         let version = won.version;
         let permit = self.node.try_reserve_placed_open()?.ok_or_else(|| {
             Anomaly::overloaded_with(OverloadCause::AwakeState, "The node has no free database open slot")
         })?;
-        let mut database = self.residences.residence(inc).await?;
+        let mut database = self.residences.residence(db_id).await?;
         database.read_fresh(self.fresh.of(db));
         database.open_writer(won).await?;
         if !self.loss_declared(db, database.lost_parent()).await? {
             return Err(loss_undeclared(db));
         }
         let serving = Arc::new(MultiServing::new(database, Arc::clone(self.node.memory())));
-        let placement = ApplicationPlacement { installation: inc.0, directory_epoch: version.0 };
-        let attached = self.node.attach_multi(catalog_name(inc), Arc::clone(&serving), placement, permit).await?;
-        self.run_jobs(inc, &serving).await;
-        self.holdings.lock().insert(inc, Tenancy {
+        let placement = ApplicationPlacement { installation: db_id.0, directory_epoch: version.0 };
+        let attached = self.node.attach_multi(catalog_name(db_id), Arc::clone(&serving), placement, permit).await?;
+        self.run_jobs(db_id, &serving).await;
+        self.holdings.lock().insert(db_id, Tenancy {
             version: version.0, serving: Arc::clone(&serving), database: Arc::downgrade(&attached), last_used: Instant::now(), in_use: 0,
         });
-        Ok(Arc::new(NodeWriter { agent: self.me.clone(), inc, serving, parked: Mutex::new(None) }))
+        Ok(Arc::new(NodeWriter { agent: self.me.clone(), db_id, serving, parked: Mutex::new(None) }))
     }
 
     /// Starts the database's job loop on the node's dispatcher. Compaction is not on the open's path: a loop that does
     /// not start is logged and the database serves without it.
-    async fn run_jobs(&self, inc: Inc, serving: &MultiServing) {
+    async fn run_jobs(&self, db_id: LineageDbId, serving: &MultiServing) {
         if let Err(error) = serving.run_jobs(Arc::clone(&self.jobs), self.options.job_every).await {
-            tracing::warn!(%inc, code = %error.code, "The job loop did not start; the database serves without compaction");
+            tracing::warn!(%db_id, code = %error.code, "The job loop did not start; the database serves without compaction");
         }
     }
 
-    /// Closes the node's view of `inc`: it stops answering for it.
-    async fn close_view(&self, inc: Inc) {
-        let name = catalog_name(inc);
+    /// Closes the node's view of `db_id`: it stops answering for it.
+    async fn close_view(&self, db_id: LineageDbId) {
+        let name = catalog_name(db_id);
         if self.node.catalog().database(&name).is_ok()
             && let Err(error) = self.node.detach_local(name.clone()).await
         {
-            tracing::warn!(%inc, code = %error.code, "The local detach failed");
+            tracing::warn!(%db_id, code = %error.code, "The local detach failed");
         }
         tokio::select! {
             _ = self.node.catalog().detached(&name) => {}
@@ -504,21 +504,21 @@ impl Agent {
         }
     }
 
-    /// Ends this node's serving of `inc` after a seal moved its head away (or a failed one left it `Hot{me}` with no
+    /// Ends this node's serving of `db_id` after a seal moved its head away (or a failed one left it `Hot{me}` with no
     /// writer): out of the map, view closed, write pipeline and jobs stopped.
-    async fn retire(&self, inc: Inc) {
-        let removed = self.holdings.lock().remove(&inc);
-        self.close_view(inc).await;
+    async fn retire(&self, db_id: LineageDbId) {
+        let removed = self.holdings.lock().remove(&db_id);
+        self.close_view(db_id).await;
         if let Some(tenancy) = removed
             && let Err(error) = tenancy.serving.shutdown_writer().await
         {
-            tracing::warn!(%inc, code = %error.code, "The writer did not shut down cleanly");
+            tracing::warn!(%db_id, code = %error.code, "The writer did not shut down cleanly");
         }
     }
 
-    /// A planned move (`Hot{me} → Hot{to}`), or with no `to`, a park. Nothing happens unless this node writes `inc`.
-    pub async fn release(&self, inc: Inc, to: Option<String>) -> Result<()> {
-        let db = Db(inc.0);
+    /// A planned move (`Hot{me} → Hot{to}`), or with no `to`, a park. Nothing happens unless this node writes `db_id`.
+    pub async fn release(&self, db_id: LineageDbId, to: Option<String>) -> Result<()> {
+        let db = Db(db_id.0);
         match to {
             Some(to) => {
                 let (key, addr) = self.member_named(&to).await.ok_or_else(|| {
@@ -531,21 +531,21 @@ impl Agent {
     }
 
     /// Park when idle (`Hot{me} → Cold{root, through: E}`): storage's `park_cold`, the timers it owes, `seal_parked`.
-    pub async fn park(&self, inc: Inc) -> Result<()> {
-        if self.holdings.lock().get(&inc).is_none_or(|tenancy| tenancy.in_use != 0) { return Ok(()); }
-        self.cell.park(Db(inc.0)).await.map(drop)
+    pub async fn park(&self, db_id: LineageDbId) -> Result<()> {
+        if self.holdings.lock().get(&db_id).is_none_or(|tenancy| tenancy.in_use != 0) { return Ok(()); }
+        self.cell.park(Db(db_id.0)).await.map(drop)
     }
 
     /// A planned move to the member `to` at `addr`: this node stops, drains and fences its segment, then asks `to` to
     /// seal the head to itself. If `to` does not, the database waits for the `awake` timer's failover.
     async fn hand_over(&self, db: Db, to: WriterKey, addr: &str) -> Result<()> {
         if self.cell.move_writer(db, to).await? != (Outcome::Redirect { writer: to }) { return Ok(()); }
-        let inc = Inc(db.0);
-        match self.dialer.request(addr, &Request::Takeover { inc }).await?.0 {
+        let db_id = LineageDbId(db.0);
+        match self.dialer.request(addr, &Request::Takeover { db_id }).await?.0 {
             Answer::Verdict(Verdict::Accept { .. }) => Ok(()),
             Answer::Refused { code, message } => Err(Anomaly::new(AnomalyCategory::Unavailable, code, message)),
             other => Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/takeover",
-                format!("{addr} did not take {inc} over ({other:?}); it fails over after q"))),
+                format!("{addr} did not take {db_id} over ({other:?}); it fails over after q"))),
         }
     }
 
@@ -592,9 +592,9 @@ impl Agent {
 
     /// Disposal of an ended database by reachability, as its `dispose` timer asks. `Some(at)`: files remain, fire again
     /// at `at` (milliseconds).
-    pub async fn dispose_until(&self, inc: Inc) -> Result<Option<Millis>> {
-        self.residences.dispose(inc).await?;
-        match self.residences.storage().collect_disposed(inc.0).await {
+    pub async fn dispose_until(&self, db_id: LineageDbId) -> Result<Option<Millis>> {
+        self.residences.dispose(db_id).await?;
+        match self.residences.storage().collect_disposed(db_id.0).await {
             Ok(DisposalProgress::Gone) => Ok(None),
             Ok(DisposalProgress::Remaining { until }) => Ok(Some(until.0.div_euclid(1_000).max(now_ms() + 1_000))),
             Err(error) if error.code == "rtdb/not-disposed" => Ok(Some(now_ms() + 30_000)),
@@ -700,7 +700,7 @@ impl Storage for NodeStorage {
 
     fn cold_restore(&self, db: Db, log: Arc<dyn Log>, as_of_micros: i64) -> Fut<'_, Option<RestoreMark>> {
         Box::pin(async move {
-            let mut database = self.agent()?.residences.scratch(Inc(db.0)).await?;
+            let mut database = self.agent()?.residences.scratch(LineageDbId(db.0)).await?;
             // The scratch residence opens with no fold to count restores in: a restore that sealed a new head is new.
             let before = log.head(DbId(db.0)).await.ok().map(|head| head.version);
             let (after, _) = database.restore_cold(log.as_ref(), DbId(db.0), Timestamp(as_of_micros)).await?;
@@ -711,7 +711,7 @@ impl Storage for NodeStorage {
 
     fn cold_fork_root(&self, parent: Db, from: ParentRoot, child: Db, at: ForkAt, window: ChildWindow) -> Fut<'_, ForkPoint> {
         Box::pin(async move {
-            let mut database = self.agent()?.residences.scratch(Inc(parent.0)).await?;
+            let mut database = self.agent()?.residences.scratch(LineageDbId(parent.0)).await?;
             let point = database.cold_fork_point(&from, &child.to_string(), fork_from(at)).await?;
             let cold = point.cold(&from, window.of(point.window))?;
             // Before the child's `Log::adopt`: its failover finds the fork root by digest.
@@ -724,10 +724,10 @@ impl Storage for NodeStorage {
     fn loss_successor_root(&self, lost: Db, from: ParentRoot, successor: Db) -> Fut<'_, ForkPoint> {
         Box::pin(async move {
             let agent = self.agent()?;
-            let newest = agent.residences.newest_root(Inc(lost.0)).await?.ok_or_else(|| {
+            let newest = agent.residences.newest_root(LineageDbId(lost.0)).await?.ok_or_else(|| {
                 Anomaly::unsupported("rtdb/fork-unrooted", format!("{lost} has no root to continue from"))
             })?;
-            let mut database = agent.residences.scratch(Inc(lost.0)).await?;
+            let mut database = agent.residences.scratch(LineageDbId(lost.0)).await?;
             let cold = database.fork_lost(&from, &newest, successor.0).await?;
             Ok(ForkPoint { fork_root: cold.root })
         })
@@ -741,7 +741,7 @@ impl Storage for NodeStorage {
     }
 
     fn dispose(&self, db: Db) -> Fut<'_, Option<Millis>> {
-        Box::pin(async move { self.agent()?.dispose_until(Inc(db.0)).await })
+        Box::pin(async move { self.agent()?.dispose_until(LineageDbId(db.0)).await })
     }
 
     fn collect(&self, db: Db) -> Fut<'_, ()> {
@@ -763,7 +763,7 @@ impl Storage for NodeStorage {
 /// One database this node writes, as the cell lifecycle acts on it.
 struct NodeWriter {
     agent: Weak<Agent>,
-    inc: Inc,
+    db_id: LineageDbId,
     serving: Arc<MultiServing>,
     /// What `park_cold` cut, for `seal_parked`.
     parked: Mutex<Option<ColdParked>>,
@@ -776,14 +776,14 @@ impl NodeWriter {
 impl Writer for NodeWriter {
     fn stop(&self) -> Fut<'_, ()> {
         Box::pin(async move {
-            self.agent()?.close_view(self.inc).await;
+            self.agent()?.close_view(self.db_id).await;
             self.serving.shutdown_writer().await
         })
     }
 
     fn fence_for_move(&self) -> Fut<'_, Lsn> {
         Box::pin(async move {
-            self.agent()?.close_view(self.inc).await;
+            self.agent()?.close_view(self.db_id).await;
             self.serving.shutdown_writer().await?;
             self.serving.database().lock().await.fence_for_move().await
         })
@@ -878,7 +878,7 @@ impl Writer for NodeWriter {
 
     fn close(&self) -> Fut<'_, ()> {
         Box::pin(async move {
-            self.agent()?.retire(self.inc).await;
+            self.agent()?.retire(self.db_id).await;
             Ok(())
         })
     }

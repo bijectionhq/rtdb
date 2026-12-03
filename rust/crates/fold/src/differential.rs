@@ -3,7 +3,7 @@ use std::{collections::BTreeMap, fmt::Write};
 use rtdb_types::{
     Timestamp,
     kernel::{
-        RootPublish, Batch, Coord, Entry, Framed, Header, Incarnation, Pos, Src,
+        RootPublish, Batch, Coord, Entry, Framed, Header, DatabaseId, Pos, Src,
         StoredEntry,
     },
 };
@@ -35,7 +35,7 @@ fn install_verdict(error: Refusal) -> &'static str {
     match error {
         Refusal::Unverified => "unverified",
         Refusal::Unpublished => "unpublished",
-        Refusal::IncarnationMismatch => "incarnation-mismatch",
+        Refusal::DatabaseIdMismatch => "database-id-mismatch",
         Refusal::RootMismatch => "root-mismatch",
         Refusal::CodecUnsupported => "codec-unsupported",
         Refusal::HeaderMismatch => "header-mismatch",
@@ -44,7 +44,7 @@ fn install_verdict(error: Refusal) -> &'static str {
         Refusal::Trimmed => "trimmed",
         Refusal::InexactSuffix => "inexact-suffix",
         Refusal::InvalidWindow => "invalid-window",
-        Refusal::ReusedIncarnation => "reused-incarnation",
+        Refusal::ReusedDatabaseId => "reused-database-id",
         Refusal::InvalidLineage => "invalid-lineage",
         Refusal::ImageIncomplete { .. } => "image-incomplete",
     }
@@ -122,8 +122,8 @@ fn next_batch(cursor: &Cursor) -> Delivery<()> {
 }
 
 fn install_sum(through: u64, tail: u64) -> u64 {
-    let incarnation = Incarnation([11; 32]);
-    let mut folded = Folded::start(incarnation, Sum(0));
+    let database_id = DatabaseId([11; 32]);
+    let mut folded = Folded::start(database_id, Sum(0));
     for _ in 0..through {
         let delivery = next_batch(folded.cursor());
         folded = step(folded, &delivery).ok().unwrap().0;
@@ -151,13 +151,13 @@ fn install_sum(through: u64, tail: u64) -> u64 {
     let candidate = Candidate {
         evidence: Some(Evidence {
             kind: EvidenceKind::Restart,
-            incarnation,
+            database_id,
             floor: through + 1,
             head: target,
         }),
         publish_at: through + 1,
         root_published: ImageHeader {
-            incarnation,
+            database_id,
             through,
             chain: base.chain,
             root: [21; 32],
@@ -216,9 +216,9 @@ fn differential_fold_and_install_agree_with_the_lean_oracle() {
             "seed {seed}"
         );
         let head = through + 5;
-        let incarnation = Incarnation([7; 32]);
+        let database_id = DatabaseId([7; 32]);
         let root_published = ImageHeader {
-            incarnation,
+            database_id,
             through,
             chain: [8; 32],
             root: [9; 32],
@@ -237,10 +237,10 @@ fn differential_fold_and_install_agree_with_the_lean_oracle() {
             } else {
                 root_published.fold
             },
-            incarnation: if variant == 2 {
-                Incarnation([8; 32])
+            database_id: if variant == 2 {
+                DatabaseId([8; 32])
             } else {
-                incarnation
+                database_id
             },
             ..root_published
         };
@@ -257,7 +257,7 @@ fn differential_fold_and_install_agree_with_the_lean_oracle() {
         let candidate = CandidateSummary {
             evidence: (variant != 0).then_some(Evidence {
                 kind: EvidenceKind::Restart,
-                incarnation,
+                database_id,
                 floor,
                 head,
             }),

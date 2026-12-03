@@ -11,7 +11,7 @@ use rtdb_trie::TrieConfig;
 use rtdb_types::{
     AnomalyCategory, EntityId, Iid, Interval, Result, StructFields, TableRef, Timestamp,
     TransactionKey, TxId, Value,
-    kernel::{Cut, Incarnation, Pos},
+    kernel::{Cut, DatabaseId, Pos},
 };
 use tokio_util::sync::CancellationToken;
 
@@ -41,7 +41,7 @@ impl ScanAccelerator for LegacyAccelerator {
 #[test]
 fn erased_under_view_admission_allows_control_positions_without_batch_times() -> Result<()> {
     let cut = |position| Cut {
-        incarnation: Incarnation([3; 32]),
+        database_id: DatabaseId([3; 32]),
         through: Pos(position),
     };
     let empty = ReadAdmission::from_capture(cut(1), None, Pos(2), None, Arc::from([]))?;
@@ -77,7 +77,7 @@ async fn erased_under_view_uses_admission_before_any_union_rows() -> Result<()> 
     let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
     let (scan, _, memory) = descriptor_scan(snapshot.clone(), table.clone(), Arc::clone(&storage));
     let cut = Cut {
-        incarnation: Incarnation([3; 32]),
+        database_id: DatabaseId([3; 32]),
         through: Pos(1),
     };
     let erase = ErasureWitness {
@@ -202,7 +202,7 @@ async fn erased_under_view_cap_cannot_mask_an_erasure_in_the_cut() -> Result<()>
     state.apply(&write.stage()?)?;
 
     let cut = Cut {
-        incarnation: Incarnation([3; 32]),
+        database_id: DatabaseId([3; 32]),
         through: erasure.at,
     };
     let time = Some(erasure.time);

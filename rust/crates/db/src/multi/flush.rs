@@ -367,7 +367,7 @@ impl MultiDatabase {
     /// One listing per ledger of the chain.
     pub(super) async fn log_punctures(&mut self, tenure: Tenure) -> Result<()> {
         let ancestors = self.state().transactions.head().meta.ancestors().iter()
-            .map(|ancestor| uuid::Uuid::from_bytes(ancestor.incarnation)).collect();
+            .map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();
         let chain = self.options.domain_storage.chain_of(self.options.database, ancestors).await?;
         let (store, domain, database) = (Arc::clone(&self.store), self.options.domain.clone(), self.options.database);
         for issuer in chain {
@@ -382,7 +382,7 @@ impl MultiDatabase {
     /// Arms each erase job of the lineage chain, so that a pass covers the root that follows the drop.
     async fn rerun_erasures(&self) {
         let ancestors = self.state().transactions.head().meta.ancestors().iter()
-            .map(|ancestor| uuid::Uuid::from_bytes(ancestor.incarnation)).collect();
+            .map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();
         match self.options.domain_storage.chain_of(self.options.database, ancestors).await {
             Ok(chain) => for issuer in chain {
                 self.arm_erasure(issuer).await;
@@ -521,7 +521,7 @@ impl MultiDatabase {
         let tenure = self.authority()?;
         if let Some(planned) = &planned {
             let ancestors = self.state().transactions.head().meta.ancestors().iter()
-                .map(|ancestor| uuid::Uuid::from_bytes(ancestor.incarnation)).collect();
+                .map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();
             if self.options.domain_storage.ledger_overtaken(self.options.database, ancestors, planned).await? {
                 return Err(crate::domain::erase_ledger::overtaken_refusal());
             }
@@ -677,7 +677,7 @@ impl MultiDatabase {
             Some(_) => return Err(Anomaly::fault("rtdb/flush-chain", "The root precedes the newest covered position")),
             // A fork child's log starts after the parent root it was cut at, with `Forked`.
             None if state.log_floor == Lsn(1) || state.forked.is_some() => {
-                (chain_seed(crate::head::incarnation(self.options.database)), state.log_floor)
+                (chain_seed(crate::head::database_id(self.options.database)), state.log_floor)
             }
             None => return Err(Anomaly::fault("rtdb/flush-chain", "The log was trimmed with no published root")),
         };

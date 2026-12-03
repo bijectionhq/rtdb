@@ -78,19 +78,19 @@ impl LogCell {
         RecordingLog::new(Arc::new(self.log.as_writer(Self::key(node))), Arc::clone(&self.history.0))
     }
 
-    pub async fn head(&self, inc: Uuid) -> Result<Versioned> {
-        self.handle(OBSERVER).head(DbId(inc)).await.map_err(log_anomaly)
+    pub async fn head(&self, db_id: Uuid) -> Result<Versioned> {
+        self.handle(OBSERVER).head(DbId(db_id)).await.map_err(log_anomaly)
     }
 
-    /// Creates `inc`'s head, born `Cold` on the empty root with the default window.
-    pub async fn create(&self, inc: Uuid) -> Result<Versioned> {
-        self.create_windowed(inc, rtdb_index::fold_meta::DEFAULT_HISTORY_WINDOW).await
+    /// Creates `db_id`'s head, born `Cold` on the empty root with the default window.
+    pub async fn create(&self, db_id: Uuid) -> Result<Versioned> {
+        self.create_windowed(db_id, rtdb_index::fold_meta::DEFAULT_HISTORY_WINDOW).await
     }
 
-    /// Creates `inc`'s head, born `Cold` on the empty root keeping `window`, as its creator does: its root object
+    /// Creates `db_id`'s head, born `Cold` on the empty root keeping `window`, as its creator does: its root object
     /// first, then its head.
-    pub async fn create_windowed(&self, inc: Uuid, window: std::time::Duration) -> Result<Versioned> {
-        self.bear(inc, &ColdImage::empty(window)?).await
+    pub async fn create_windowed(&self, db_id: Uuid, window: std::time::Duration) -> Result<Versioned> {
+        self.bear(db_id, &ColdImage::empty(window)?).await
     }
 
     /// Creates `child` parked on its empty birth root `cold`, as its creator does: its root object first, then its head.
@@ -128,26 +128,26 @@ impl LogCell {
         db_ref(CellId::new("cell").expect("a valid cell name"), PoolId::new("pool").expect("a valid pool name"), DbId(db))
     }
 
-    /// What `inc`'s history has committed: its segment's committed end while it is awake, what its head records
+    /// What `db_id`'s history has committed: its segment's committed end while it is awake, what its head records
     /// otherwise.
-    pub async fn committed(&self, inc: Uuid) -> Result<Lsn> {
-        let head = self.head(inc).await?;
+    pub async fn committed(&self, db_id: Uuid) -> Result<Lsn> {
+        let head = self.head(db_id).await?;
         match head.head.segment() {
             Some(segment) => Ok(self.handle(OBSERVER).query(&segment).await.map_err(log_anomaly)?.commit),
             None => Ok(head.head.recorded()),
         }
     }
 
-    /// Node `node`'s writer of `inc`. A parked database wakes from its root. An awake one is failed over: the keepers
+    /// Node `node`'s writer of `db_id`. A parked database wakes from its root. An awake one is failed over: the keepers
     /// stop hearing from the writer its head names, node `node` seals over that writer's segment and opens from what
     /// the genesis walk finds. Node `node` sealing over its own segment is a restart on the same node.
-    pub async fn writer(&self, inc: Uuid, node: u8) -> Result<MultiDatabase> {
-        self.writer_on(inc, node, Arc::new(self.handle(node))).await
+    pub async fn writer(&self, db_id: Uuid, node: u8) -> Result<MultiDatabase> {
+        self.writer_on(db_id, node, Arc::new(self.handle(node))).await
     }
 
     /// [`Self::writer`], with node `node` calling the register through `log`: its own handle, or one that wraps it.
-    pub async fn writer_on(&self, inc: Uuid, node: u8, log: Arc<dyn Log>) -> Result<MultiDatabase> {
-        let db = DbId(inc);
+    pub async fn writer_on(&self, db_id: Uuid, node: u8, log: Arc<dyn Log>) -> Result<MultiDatabase> {
+        let db = DbId(db_id);
         let key = Self::key(node);
         let current = log.head(db).await.map_err(log_anomaly)?;
         checked_head(&current.head, log.verifier())?;
@@ -167,14 +167,14 @@ impl LogCell {
             }
             Head::End { .. } => return Err(Anomaly::gone("The database has ended")),
         };
-        let mut database = self.storage.residence(inc).await?;
+        let mut database = self.storage.residence(db_id).await?;
         database.open_writer(won).await?;
         Ok(database)
     }
 
-    /// The committed record at `at`, from the change feed of `inc`; `None` past the committed end.
-    pub async fn record(&self, inc: Uuid, at: Lsn) -> Result<Option<Record>> {
-        match self.handle(OBSERVER).feed(DbId(inc), at, 1).await.map_err(log_anomaly)? {
+    /// The committed record at `at`, from the change feed of `db_id`; `None` past the committed end.
+    pub async fn record(&self, db_id: Uuid, at: Lsn) -> Result<Option<Record>> {
+        match self.handle(OBSERVER).feed(DbId(db_id), at, 1).await.map_err(log_anomaly)? {
             Feed::Records { records, .. } => Ok(records.into_iter().find(|(position, _)| *position == at).map(|(_, record)| record)),
             Feed::History { .. } => {
                 Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb.log-cell/below-root", "The position lies under a root"))
@@ -182,25 +182,25 @@ impl LogCell {
         }
     }
 
-    /// A reader of `inc` that never appends. It opens from the root a `Cold` head names; while the database is awake,
+    /// A reader of `db_id` that never appends. It opens from the root a `Cold` head names; while the database is awake,
     /// from the newest root object and every committed record of the segments above it. Its fresh reads ask the
     /// register.
-    pub async fn reader(&self, inc: Uuid) -> Result<MultiDatabase> {
-        self.reader_opening(inc, None).await
+    pub async fn reader(&self, db_id: Uuid) -> Result<MultiDatabase> {
+        self.reader_opening(db_id, None).await
     }
 
-    /// A reader of `inc` like [`LogCell::reader`] that opens from `root` rather than the root its head names, and
+    /// A reader of `db_id` like [`LogCell::reader`] that opens from `root` rather than the root its head names, and
     /// folds every committed record above it: what a replica opening from an older retained root does.
-    pub async fn reader_from(&self, inc: Uuid, root: ColdRoot) -> Result<MultiDatabase> {
-        self.reader_opening(inc, Some(root)).await
+    pub async fn reader_from(&self, db_id: Uuid, root: ColdRoot) -> Result<MultiDatabase> {
+        self.reader_opening(db_id, Some(root)).await
     }
 
-    async fn reader_opening(&self, inc: Uuid, opening: Option<ColdRoot>) -> Result<MultiDatabase> {
-        let db = DbId(inc);
+    async fn reader_opening(&self, db_id: Uuid, opening: Option<ColdRoot>) -> Result<MultiDatabase> {
+        let db = DbId(db_id);
         let log: Arc<dyn Log> = Arc::new(self.handle(OBSERVER));
         let head = log.head(db).await.map_err(log_anomaly)?;
         checked_head(&head.head, log.verifier())?;
-        let mut database = self.storage.scratch(inc).await?;
+        let mut database = self.storage.scratch(db_id).await?;
         let root = match head.head.clone() {
             Head::Cold { root, through, last_masking, .. } => ColdImage { root, through, last_masking },
             Head::Hot { .. } => {
@@ -218,7 +218,7 @@ impl LogCell {
             Some(opening) => opening,
             None => root.decode()?,
         };
-        let state = Committed::from_cold(inc, &database.catalogs, &root).await?;
+        let state = Committed::from_cold(db_id, &database.catalogs, &root).await?;
         database.install_committed(state);
         database.read_fresh(FreshProbe::new(log, db));
         if database.stream.seat().is_some() {

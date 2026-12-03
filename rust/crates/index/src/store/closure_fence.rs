@@ -64,7 +64,7 @@ impl PendingClosure {
         let stamp = self.stamp.encode();
         let ordinal = self.ordinal.to_be_bytes();
         let key = [PENDING, &self.partition, &stamp, &ordinal].concat();
-        let value = [self.required.incarnation().as_slice(), &stamp, &ordinal].concat();
+        let value = [self.required.database_id().as_slice(), &stamp, &ordinal].concat();
         (key, value)
     }
 }
@@ -208,7 +208,7 @@ fn closure_markers_cover_every_row_the_fence_reads() {
     let served = Basis::new([1; 16], 9);
     let stamp = StoreStamp { micros: 20, version: 5 };
     let (pending, _) = PendingClosure { partition, required: served, stamp, ordinal: 1 }.bytes();
-    let selection = survivor_selection_key(served.incarnation(), stamp, 1, partition);
+    let selection = survivor_selection_key(served.database_id(), stamp, 1, partition);
     let report = [SURVIVOR_REPORT, &selection[SURVIVOR_SELECTION.len()..]].concat();
     let start = [PARTITIONS, &partition, &[17, 7]].concat();
     let data = KeyRange { end: Some([start.as_slice(), &[0]].concat()), start };
@@ -264,7 +264,7 @@ pub fn closure_marker_ranges(ranges: &[KeyRange], served: Basis) -> Vec<KeyRange
         .collect();
     if markers.is_empty() { return markers; }
     for namespace in [SURVIVOR_SELECTION, SURVIVOR_REPORT] {
-        let prefix = [namespace, served.incarnation().as_slice()].concat();
+        let prefix = [namespace, served.database_id().as_slice()].concat();
         let end = prefix_successor(&prefix).expect("The survivor namespace has an upper bound");
         markers.push(KeyRange { start: prefix, end: Some(end) });
     }
@@ -313,7 +313,7 @@ impl StoreView<'_> {
         // A retained byte cut can predate the current Original's closure.
         let head = self.meta().head();
         if self.cut() != head
-            || !admission::admits_raw_basis(served.incarnation() == head.basis.incarnation(), served.position(), head.basis.position())
+            || !admission::admits_raw_basis(served.database_id() == head.basis.database_id(), served.position(), head.basis.position())
         {
             return Err(building());
         }
@@ -337,13 +337,13 @@ impl StoreView<'_> {
             let partition = floor.strip_prefix(READY_FROM).filter(|bytes| bytes.len() == 16).ok_or_else(building)?;
             let floor = self.visible(events).ok_or_else(building)?;
             let written = written_basis(floor).ok_or_else(building)?;
-            if !admission::covers_closure_floor(written.incarnation() == served.incarnation(), written.position(), served.position()) {
+            if !admission::covers_closure_floor(written.database_id() == served.database_id(), written.position(), served.position()) {
                 return Err(building());
             }
             let pointer = receipt_value(floor)?;
             let suffix: &[u8; 56] = pointer.strip_prefix(SURVIVOR_SELECTION)
                 .and_then(|suffix| suffix.try_into().ok()).ok_or_else(building)?;
-            if suffix[..16] != written.incarnation() || &suffix[40..] != partition {
+            if suffix[..16] != written.database_id() || &suffix[40..] != partition {
                 return Err(building());
             }
             if !self.matches_survivor_selection(pointer, suffix, written)? { return Err(building()); }
@@ -363,12 +363,12 @@ impl StoreView<'_> {
 
     pub(super) fn has_exact_survivor_selection(&self, stamp: StoreStamp, ordinal: u64, partition: [u8; 16]) -> Result<bool> {
         let served = self.cut().basis;
-        let pointer = survivor_selection_key(served.incarnation(), stamp, ordinal, partition);
+        let pointer = survivor_selection_key(served.database_id(), stamp, ordinal, partition);
         let suffix = pointer.strip_prefix(SURVIVOR_SELECTION).and_then(|bytes| bytes.try_into().ok()).expect("selected receipt suffix");
         let Some(written) = self.row(&pointer)?.and_then(written_basis) else {
             return Ok(false);
         };
-        Ok(written.incarnation() == served.incarnation() && written <= served
+        Ok(written.database_id() == served.database_id() && written <= served
             && self.matches_survivor_selection(&pointer, suffix, written)?)
     }
 

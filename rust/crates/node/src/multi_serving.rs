@@ -69,7 +69,7 @@ pub struct MultiServing {
     database: Arc<Mutex<MultiDatabase>>,
     writes: Arc<WritePipeline>,
     jobs: std::sync::Mutex<Option<CancellationToken>>,
-    incarnation: [u8; 16],
+    database_id: [u8; 16],
     tokens: TokenAuthority,
     features: Vec<&'static str>,
     memory: Arc<MemoryBudget>,
@@ -96,7 +96,7 @@ pub struct FollowerStoreDelivery {
 
 impl FollowerStoreDelivery {
     pub fn include(&mut self, other: Self) -> Result<()> {
-        if !self.owner.ptr_eq(&other.owner) || self.basis.incarnation() != other.basis.incarnation() {
+        if !self.owner.ptr_eq(&other.owner) || self.basis.database_id() != other.basis.database_id() {
             return Err(interrupted());
         }
         self.basis = self.basis.min(other.basis);
@@ -152,7 +152,7 @@ impl MultiFollower {
                     return Err(interrupted());
                 }
                 let head = self.follower_head().await?;
-                if head.cut().basis.incarnation() != delivery.basis.incarnation() {
+                if head.cut().basis.database_id() != delivery.basis.database_id() {
                     return Err(interrupted());
                 }
                 self.serving.database.lock().await.check_follower_store_basis(&self.owner, delivery.basis, ranges).await
@@ -196,9 +196,9 @@ impl MultiFollower {
                 let mut database = self.serving.database.lock().await;
                 database.follower_head(&self.owner)?;
                 let applied_position = cut.basis.position();
-                let retained_from = Basis::new(cut.basis.incarnation(), 0);
+                let retained_from = Basis::new(cut.basis.database_id(), 0);
                 let (writer_head, writer_head_position) = database.follower_writer_head(&self.owner).await?;
-                if writer_head.incarnation() != cut.basis.incarnation() || writer_head_position < applied_position {
+                if writer_head.database_id() != cut.basis.database_id() || writer_head_position < applied_position {
                     return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/follower-progress-unavailable", "The writer head does not cover the selected follower cut"));
                 }
                 Ok(Some(MultiFollowerProgress { applied_position, retained_from, writer_head, writer_head_position }))
@@ -292,14 +292,14 @@ pub struct ManagedCheckpointRead<'a> {
     pub carrier: &'a [u8],
 }
 
-/// The host can route an already authorized write to the node appointed for this incarnation.
+/// The host can route an already authorized write to the node appointed for this database id.
 #[async_trait]
 pub trait MultiWriteRoute: Send + Sync {
     async fn forward(
-        &self, incarnation: [u8; 16], request: &Transact, admission: MultiWriteAdmission<'_>,
+        &self, database_id: [u8; 16], request: &Transact, admission: MultiWriteAdmission<'_>,
     ) -> Result<Option<Receipt>>;
 
-    async fn forward_workload(&self, _incarnation: [u8; 16], _request: workload::Request)
+    async fn forward_workload(&self, _database_id: [u8; 16], _request: workload::Request)
         -> Result<workload::Reply> {
         Err(Anomaly::unsupported("rtdb/managed-workload-route", "The host has no managed workload peer route"))
     }
@@ -316,7 +316,7 @@ impl MultiServing {
             cancellation.run_until_cancelled(async {
                 let head = self.current_head().await?;
                 require_unlabelled_store(&head.meta)?;
-                let floor = Basis::new(self.incarnation, head.meta.store_history_floor());
+                let floor = Basis::new(self.database_id, head.meta.store_history_floor());
                 let page = crate::serving::changed_store_keys(&head, &self.storage, &self.memory, crate::serving::batches::Recent::none(), changes, floor).await?;
                 Ok(page)
             }).await.ok_or_else(interrupted)?
@@ -331,7 +331,7 @@ impl MultiServing {
                     applied.mark_seen();
                     let head = self.current_head().await?;
                     require_unlabelled_store(&head.meta)?;
-                    let floor = Basis::new(self.incarnation, head.meta.store_history_floor());
+                    let floor = Basis::new(self.database_id, head.meta.store_history_floor());
                     let through = head.cut().basis;
                     crate::serving::require_store_closure_ready(&head, &self.storage, &watch.ranges, watch.after).await?;
                     let touches = crate::serving::store_touches(&head, &self.storage, &self.memory, crate::serving::batches::Recent::none(), watch.after, through).await?;
@@ -400,7 +400,7 @@ impl MultiServing {
     /// Serves `database`, reading its files through the database's own pool, confined to its fork family.
     pub fn new(database: MultiDatabase, memory: Arc<MemoryBudget>) -> Self {
         let buffers = database.buffers();
-        let incarnation = database.incarnation();
+        let database_id = database.database_id();
         let tokens = database.token_authority();
         let mut features = database.write_features().to_vec();
         features.extend([
@@ -413,7 +413,7 @@ impl MultiServing {
         let database = Arc::new(Mutex::new(database));
         let writes = Arc::new(WritePipeline::start(Arc::clone(&database)));
         Self {
-            incarnation,
+            database_id,
             tokens,
             features,
             database,
@@ -635,7 +635,7 @@ impl MultiServing {
             cancellation.run_until_cancelled(async {
                 if let Some(route) = &self.route
                     && let Some(receipt) = route.forward(
-                        self.incarnation, &request, MultiWriteAdmission::Ordinary(scope.as_ref()),
+                        self.database_id, &request, MultiWriteAdmission::Ordinary(scope.as_ref()),
                     ).await?
                 {
                     return Ok(receipt);
@@ -689,8 +689,8 @@ impl MultiServing {
             return Err(no_writer());
         }
         let cancellation = CancellationToken::new();
-        let (writes, inc, token) = (Arc::clone(&self.writes), Uuid::from_bytes(self.incarnation), cancellation.clone());
-        tokio::spawn(async move { dispatcher.run(inc, &writes, every, token).await });
+        let (writes, db_id, token) = (Arc::clone(&self.writes), Uuid::from_bytes(self.database_id), cancellation.clone());
+        tokio::spawn(async move { dispatcher.run(db_id, &writes, every, token).await });
         if let Some(previous) = self.jobs.lock().expect("job loop lock").replace(cancellation) {
             previous.cancel();
         }
@@ -727,8 +727,8 @@ impl MultiServing {
 
 #[async_trait]
 impl ServingDriver for MultiServing {
-    fn incarnation(&self) -> [u8; 16] {
-        self.incarnation
+    fn database_id(&self) -> [u8; 16] {
+        self.database_id
     }
 
     fn token_authority(&self) -> Option<TokenAuthority> { Some(self.tokens.clone()) }
@@ -853,7 +853,7 @@ impl ServingDriver for MultiServing {
                 if local.as_ref().err().is_some_and(|error| error.is(AnomalyKind::NoWriter))
                     && let Some(route) = &self.route
                 {
-                    return route.forward_workload(self.incarnation, request).await;
+                    return route.forward_workload(self.database_id, request).await;
                 }
                 local
             }).await.ok_or_else(interrupted)?
@@ -1014,12 +1014,12 @@ impl ServingDriver for MultiServing {
             cancellation.run_until_cancelled(async {
                 let head = self.current_head().await?;
                 head.meta.require_local_custody()?;
-                if head.meta.has_visibility_history() || cut.basis.incarnation() != self.incarnation {
+                if head.meta.has_visibility_history() || cut.basis.database_id() != self.database_id {
                     return Err(workload::denied());
                 }
                 let basis = match source.at {
-                    At::Exactly(basis) if basis.incarnation() == self.incarnation && basis <= cut.basis => basis,
-                    At::AtLeast(basis) if basis.incarnation() == self.incarnation && basis <= cut.basis => cut.basis,
+                    At::Exactly(basis) if basis.database_id() == self.database_id && basis <= cut.basis => basis,
+                    At::AtLeast(basis) if basis.database_id() == self.database_id && basis <= cut.basis => cut.basis,
                     At::Linearizable => cut.basis,
                     _ => return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/basis-ahead",
                         "The requested basis is outside the admitted writer cut").with_kind(AnomalyKind::BasisAhead)),
@@ -1052,7 +1052,7 @@ impl ServingDriver for MultiServing {
                 let head = self.current_head().await?;
                 let meta = &head.meta;
                 meta.require_local_custody()?;
-                if meta.has_visibility_history() || cut.incarnation() != self.incarnation
+                if meta.has_visibility_history() || cut.database_id() != self.database_id
                     || meta.has_custody_groups() && (request.tables.is_empty()
                         || request.tables.iter().any(|table| meta.has_custody_relation(table, &head.snapshot.addresses())))
                 {
@@ -1132,7 +1132,7 @@ impl ServingDriver for MultiServing {
             cancellation.run_until_cancelled(async {
                 if let Some(route) = &self.route
                     && let Some(receipt) = route.forward(
-                        self.incarnation, &request, MultiWriteAdmission::CustodyResponse,
+                        self.database_id, &request, MultiWriteAdmission::CustodyResponse,
                     ).await?
                 {
                     return Ok(receipt);
@@ -1416,14 +1416,14 @@ mod tests {
         let writer = MultiServing::new(cell.writer(id, 1).await, Arc::clone(&memory));
         let follower = Arc::new(MultiServing::new(cell.reader(id).await, Arc::clone(&memory)));
         let cancellation = CancellationToken::new();
-        let incarnation = writer.incarnation();
+        let database_id = writer.database_id();
         let fence = StoreWriterFence { epoch: 1, writer: Some([2; 16]) };
         let claim = [3; 16];
-        let generation = writer.transact(Transact::claim_store_writer(incarnation, fence, claim), &cancellation)
+        let generation = writer.transact(Transact::claim_store_writer(database_id, fence, claim), &cancellation)
             .await.unwrap().basis.position();
         let request = |key, op| Transact {
             key: vec![key; 16], require: vec![], window: Window::default(),
-            guards: vec![Guard::StoreWriterGeneration { incarnation, fence, generation, claim }],
+            guards: vec![Guard::StoreWriterGeneration { database_id, fence, generation, claim }],
             ops: vec![op], otherwise: vec![], requires: vec![], custody_request_digest: None, request_memory: None,
         };
         let route = ClosureRoute { partition: [4; 16], world: [0; 16], relation: [5; 16] };
@@ -1518,10 +1518,10 @@ mod tests {
         let first = writer.transact(store_write(1, b"a", b"original"), &cancellation).await.unwrap().basis;
         let assigned = follower.assign_follower().await.unwrap();
         let floor = writer.transact(store_write(2, b"a", b"replacement"), &cancellation).await.unwrap().basis;
-        let incarnation = floor.incarnation();
+        let database_id = floor.database_id();
         let fence = StoreWriterFence { epoch: 1, writer: Some([2; 16]) };
         let first_attempt = [3; 16];
-        let first_claim = writer.transact(Transact::claim_store_writer(incarnation, fence, first_attempt), &cancellation)
+        let first_claim = writer.transact(Transact::claim_store_writer(database_id, fence, first_attempt), &cancellation)
             .await.unwrap().basis;
         let first_writer = StoreWriterClaim { fence, generation: first_claim.position(), claim: first_attempt };
         let guards = || vec![KeyRange { start: b"b".to_vec(), end: Some(b"c".to_vec()) }];
@@ -1578,7 +1578,7 @@ mod tests {
         assert_eq!(expired.code, "rtdb/cursor-expired");
 
         let second_attempt = [4; 16];
-        let second_claim = writer.transact(Transact::claim_store_writer(incarnation, fence, second_attempt), &cancellation)
+        let second_claim = writer.transact(Transact::claim_store_writer(database_id, fence, second_attempt), &cancellation)
             .await.unwrap().basis;
         let current_writer = StoreWriterClaim { fence, generation: second_claim.position(), claim: second_attempt };
         assert_eq!(writer.check_local_store_basis(floor, &[], &cancellation, Some(&old_writer_turn)).await.unwrap_err().code,
@@ -1605,7 +1605,7 @@ mod tests {
 
         let mut write = store_write(3, b"b", b"new");
         write.guards.push(Guard::StoreWriterGeneration {
-            incarnation, fence, generation: current_writer.generation, claim: current_writer.claim,
+            database_id, fence, generation: current_writer.generation, claim: current_writer.claim,
         });
         writer.transact(write, &cancellation).await.unwrap();
         let refusal = writer.publish_store_purge_floor(floor, floor.position(), 0, guards(), current_writer, reserve(), &cancellation)
@@ -1873,7 +1873,7 @@ mod tests {
         let source = QuerySource::new(At::Linearizable, Reads::Unknown);
         let view = driver.query_scoped(source, true, Timestamp(11), &scope, &cancel).await.unwrap();
         assert_eq!(view.cut.basis, receipt.basis);
-        assert_ne!(view.cut.basis.incarnation(), raw.basis.incarnation());
+        assert_ne!(view.cut.basis.database_id(), raw.basis.database_id());
         let claim = view.claim.unwrap();
         let changes = || Changes {
             tables: BTreeSet::new(), after: Some(receipt.basis), until: None,
@@ -2050,7 +2050,7 @@ mod tests {
         let (_cell, _clock, writer) = clocked_writer().await;
         let cancellation = CancellationToken::new();
         let first = writer.transact(write(1, "one", None), &cancellation).await.unwrap();
-        let ahead = Basis::new(first.basis.incarnation(), first.basis.position() + 1);
+        let ahead = Basis::new(first.basis.database_id(), first.basis.position() + 1);
         for at in [At::Latest, At::Linearizable, At::AsOf(first.system_time), At::Exactly(ahead), At::AtLeast(ahead)] {
             assert!(writer.mirrored_head(at).await.unwrap().is_none(), "{at:?}");
         }
@@ -2436,7 +2436,7 @@ mod tests {
         async fn put(writer: &mut MultiDatabase, clock: &AtomicI64, epoch: u64, retry: u8, value: &'static [u8]) -> rtdb_tx::transact::Receipt {
             let requested = Timestamp(clock.fetch_add(10, Ordering::SeqCst) + 10);
             let submit = adapter::Submit {
-                incarnation: adapter::log_incarnation(writer.incarnation()).0,
+                database_id: adapter::log_database_id(writer.database_id()).0,
                 retry_key: vec![retry; 16],
                 requested,
                 guards: vec![],

@@ -1693,7 +1693,7 @@ fn hint(keeper: u128, zone: &str, expires_at_ms: u64) -> rtdb_logkeeper::log::lo
     rtdb_logkeeper::log::logkeeper::KeeperHint {
         keeper: rtdb_logkeeper::log::KeeperId(keeper), zone: zone.to_owned(), address: format!("10.0.0.{keeper}:5448"),
         formats: vec![rtdb_logkeeper::log::LOG_FORMAT], state: rtdb_logkeeper::log::logkeeper::HintState::Serving,
-        expires_at_ms, free: 10, day: 0, epochs: Default::default(), born: 0, since: 0, incarnation: 1, forgotten: 0,
+        expires_at_ms, free: 10, day: 0, epochs: Default::default(), born: 0, since: 0, database_id: 1, forgotten: 0,
     }
 }
 

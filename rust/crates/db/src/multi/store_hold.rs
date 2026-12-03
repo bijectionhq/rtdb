@@ -79,7 +79,7 @@ impl StoreReadTurn {
     }
 
     pub fn same_writer(&self, other: &Self) -> bool {
-        self.basis.incarnation() == other.basis.incarnation()
+        self.basis.database_id() == other.basis.database_id()
             && self.epoch == other.epoch
             && self.writer_fence_position == other.writer_fence_position
     }
@@ -358,9 +358,9 @@ impl MultiDatabase {
             StoreReadPoint::Watch(after) => (HeldReadMode::Watch, Some(after)),
             _ => return Err(watch_gap()),
         };
-        let same_incarnation = requested.is_none_or(|basis| basis.incarnation() == hold.basis.incarnation());
-        if hold.basis.incarnation() != self.incarnation()
-            || !admission::admits_request(mode, hold.basis.position(), requested.map(Basis::position), same_incarnation)
+        let same_database_id = requested.is_none_or(|basis| basis.database_id() == hold.basis.database_id());
+        if hold.basis.database_id() != self.database_id()
+            || !admission::admits_request(mode, hold.basis.position(), requested.map(Basis::position), same_database_id)
         {
             return Err(watch_gap());
         }
@@ -415,7 +415,7 @@ impl MultiDatabase {
             "The requested basis precedes the admitted Store floor");
         let basis = match point {
             StoreReadPoint::Read(at) | StoreReadPoint::ReadWindow(at) => {
-                if matches!(at, At::Exactly(basis) if basis.incarnation() == self.incarnation() && basis.position() < floor) {
+                if matches!(at, At::Exactly(basis) if basis.database_id() == self.database_id() && basis.position() < floor) {
                     return Err(expired());
                 }
                 let basis = self.store_read_basis(at, floor).await?;
@@ -425,8 +425,8 @@ impl MultiDatabase {
                 basis
             }
             StoreReadPoint::Watch(after) => {
-                if after.incarnation() != head.cut().basis.incarnation() {
-                    return Err(Anomaly::incorrect("rtdb/foreign-basis", "The watch cursor belongs to another database incarnation"));
+                if after.database_id() != head.cut().basis.database_id() {
+                    return Err(Anomaly::incorrect("rtdb/foreign-basis", "The watch cursor belongs to another database id"));
                 }
                 if after.position() < floor.max(state.retained_changes_after()?) {
                     return Err(expired());
@@ -442,7 +442,7 @@ impl MultiDatabase {
         };
         let retained_from = retained.map_or(basis, |hold| hold.basis);
         if !admission::admits_retained_span(floor, retained_from.position(), basis.position(),
-            retained_from.incarnation() == basis.incarnation())
+            retained_from.database_id() == basis.database_id())
         {
             return Err(watch_gap());
         }
@@ -484,11 +484,11 @@ impl MultiDatabase {
                 "The mode driver must capture a fresh prefix before opening the view",
             )),
             At::Exactly(basis) | At::AtLeast(basis)
-                if basis.incarnation() != current.basis.incarnation() =>
+                if basis.database_id() != current.basis.database_id() =>
             {
                 Err(Anomaly::incorrect(
                     "rtdb/foreign-basis",
-                    "The basis belongs to another database incarnation",
+                    "The basis belongs to another database id",
                 ))
             }
             At::Exactly(basis) => {
@@ -547,7 +547,7 @@ impl MultiDatabase {
                         high = middle;
                     }
                 }
-                Ok(Basis::new(current.basis.incarnation(), low))
+                Ok(Basis::new(current.basis.database_id(), low))
             }
         }
     }
@@ -593,8 +593,8 @@ impl MultiDatabase {
         &mut self, reader: [u8; 32], request: StoreVersionHoldRequest,
     ) -> Result<StoreVersionHoldReply> {
         let basis = request.basis();
-        if basis.incarnation() != self.incarnation() {
-            return Err(Anomaly::incorrect("rtdb/foreign-basis", "The basis belongs to another database incarnation"));
+        if basis.database_id() != self.database_id() {
+            return Err(Anomaly::incorrect("rtdb/foreign-basis", "The basis belongs to another database id"));
         }
         self.refresh().await?;
         let tenure = self.settled_store_writer()?;

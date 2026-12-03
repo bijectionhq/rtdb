@@ -1,9 +1,9 @@
 use super::*;
 
-const INCARNATION: [u8; 16] = [7; 16];
+const DATABASE_ID: [u8; 16] = [7; 16];
 
 fn applied(namespace: u8, position: u64) -> Applied {
-    Applied { namespace: [namespace; 32], key: vec![namespace; 16], basis: Basis::new(INCARNATION, position).to_bytes(), system_time_micros: 10 }
+    Applied { namespace: [namespace; 32], key: vec![namespace; 16], basis: Basis::new(DATABASE_ID, position).to_bytes(), system_time_micros: 10 }
 }
 
 fn fence() -> Fence {
@@ -27,18 +27,18 @@ fn branch_line_authorities_are_never_valid() {
         },
     };
     let family = Authority::OriginalFamilyWrite {
-        fence: fence(), writer: applied(2, 4), branch: "authored".into(), created: Basis::new(INCARNATION, 2),
+        fence: fence(), writer: applied(2, 4), branch: "authored".into(), created: Basis::new(DATABASE_ID, 2),
         group: [4; 16], session: [5; 32], request_digest: [6; 32], authoring_controls: BTreeSet::new(),
     };
-    assert!(!provision.valid(INCARNATION));
-    assert!(!family.valid(INCARNATION));
-    assert!(Authority::Write { fence: fence(), writer: applied(2, 4) }.valid(INCARNATION));
+    assert!(!provision.valid(DATABASE_ID));
+    assert!(!family.valid(DATABASE_ID));
+    assert!(Authority::Write { fence: fence(), writer: applied(2, 4) }.valid(DATABASE_ID));
 }
 
 #[test]
 fn original_family_claim_scope_commits_to_the_session() {
     let mut authority = Authority::OriginalFamilyWrite {
-        fence: fence(), writer: applied(2, 4), branch: "authored".into(), created: Basis::new(INCARNATION, 9),
+        fence: fence(), writer: applied(2, 4), branch: "authored".into(), created: Basis::new(DATABASE_ID, 9),
         group: [4; 16], session: [5; 32], request_digest: [6; 32], authoring_controls: BTreeSet::new(),
     };
     let binding = authority.original_family_claim_scope([7; 32]).unwrap().binding;

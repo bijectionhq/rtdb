@@ -14,7 +14,7 @@ use rtdb_identity::Standing;
 use tokio_util::sync::CancellationToken;
 
 use super::Agent;
-use crate::peer::Inc;
+use crate::peer::LineageDbId;
 
 impl Agent {
     pub(crate) async fn run_idle(self: Arc<Self>, cancellation: CancellationToken) {
@@ -26,12 +26,12 @@ impl Agent {
                 _ = self.exit.cancelled() => return,
                 _ = tokio::time::sleep(interval) => {}
             }
-            let idle: Vec<Inc> = self.holdings.lock().iter()
+            let idle: Vec<LineageDbId> = self.holdings.lock().iter()
                 .filter(|(_, tenancy)| tenancy.in_use == 0 && tenancy.last_used.elapsed() >= park_after)
-                .map(|(inc, _)| *inc).collect();
-            for inc in idle {
-                if let Err(error) = self.park(inc).await {
-                    tracing::warn!(%inc, code = %error.code, "Parking failed; the holding keeps serving");
+                .map(|(db_id, _)| *db_id).collect();
+            for db_id in idle {
+                if let Err(error) = self.park(db_id).await {
+                    tracing::warn!(%db_id, code = %error.code, "Parking failed; the holding keeps serving");
                 }
             }
         }

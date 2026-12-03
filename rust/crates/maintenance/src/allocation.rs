@@ -6,7 +6,7 @@ use rtdb_storage::{
     reclaim::{
         allocate::{AllocationWriter, CompletedFile, StoredAllocation},
         kernel::{Edge, Edges, Position},
-        names::{ObjectCoordinate, legacy_incarnation},
+        names::{ObjectCoordinate, legacy_database_id},
     },
 };
 use rtdb_types::Result;
@@ -55,14 +55,14 @@ pub async fn allocate_trie_files(
     Ok(AllocatedTrieFiles { data, metadata })
 }
 
-/// Output names under a producer incarnation drawn for one job, so a retried job never reuses a name.
-pub(super) struct FreshNames { incarnation: uuid::Uuid, sequence: u64 }
+/// Output names under a producer database id drawn for one job, so a retried job never reuses a name.
+pub(super) struct FreshNames { database_id: uuid::Uuid, sequence: u64 }
 
 impl FreshNames {
-    pub(super) fn new() -> Self { Self { incarnation: uuid::Uuid::new_v4(), sequence: 0 } }
+    pub(super) fn new() -> Self { Self { database_id: uuid::Uuid::new_v4(), sequence: 0 } }
 
     fn next(&mut self) -> PhysicalObjectName {
-        let name = PhysicalObjectName { incarnation: self.incarnation, sequence: self.sequence };
+        let name = PhysicalObjectName { database_id: self.database_id, sequence: self.sequence };
         self.sequence += 1;
         name
     }
@@ -79,7 +79,7 @@ impl SegmentCompactor {
         })?;
         Ok(publication::PhysicalObject {
             sealed: rtdb_format::sealed_under(stored.sealed),
-            name: Some(ObjectName { incarnation: legacy_incarnation(name.incarnation), seq: name.sequence }.into()),
+            name: Some(ObjectName { database_id: legacy_database_id(name.database_id), seq: name.sequence }.into()),
             sha256: Some(stored.sha256.to_vec()),
             length: Some(stored.length),
             version: None,
@@ -95,7 +95,7 @@ mod tests {
     use rtdb_storage::{
         MemoryStore,
         reclaim::{
-            kernel::{EdgeSet, Incarnation, SourcePosition, SourceWatermarks, Src},
+            kernel::{EdgeSet, DatabaseId, SourcePosition, SourceWatermarks, Src},
             ledger::{Ledger, ReclamationLedger},
         },
         sealing::cipher::Cipher,
@@ -130,7 +130,7 @@ mod tests {
     async fn allocated_trie_metadata_holds_the_exact_data_allocation() {
         let ledger = Arc::new(ReclamationLedger::new(
             Ledger::memory(),
-            Incarnation([4; 32]),
+            DatabaseId([4; 32]),
             Arc::new(Cipher::new(&[2; 32]).unwrap()),
         ));
         ledger.initialize(1, Bytes::new()).await.unwrap();

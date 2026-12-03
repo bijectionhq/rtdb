@@ -1013,7 +1013,7 @@ mod tests {
 
     use super::*;
 
-    const INCARNATION: [u8; 16] = [7; 16];
+    const DATABASE_ID: [u8; 16] = [7; 16];
 
     /// The SHA-256 of Bijection's `crates/fact_store/src/persistence/filter.rs`.
     /// Bijection's `fact_store` pins the same digest of its own copy
@@ -1032,7 +1032,7 @@ mod tests {
     }
 
     fn cut(position: u64) -> Cut {
-        Cut { basis: Basis::new(INCARNATION, position), system_time: Timestamp(position as i64 * 10) }
+        Cut { basis: Basis::new(DATABASE_ID, position), system_time: Timestamp(position as i64 * 10) }
     }
 
     fn event(at: Cut, value: Option<&[u8]>) -> StoredEvent {
@@ -1097,7 +1097,7 @@ mod tests {
             (b"a3".to_vec(), vec![event(cut(2), None), event(cut(1), Some(b"gone"))]),
             (b"b1".to_vec(), vec![event(cut(1), Some(b"y"))]),
         ]);
-        let meta = FoldMeta::new(INCARNATION).advance(cut(2))?;
+        let meta = FoldMeta::new(DATABASE_ID).advance(cut(2))?;
         let all = KeyRange { start: b"a".to_vec(), end: Some(b"b".to_vec()) };
         let read = StoreRead { range: all.clone(), after: None, limit: 10, projection: Projection::Values, filter: None, reverse: false };
         let early = StoreView::new(&rows, &meta, cut(1), &LineageKeys::for_tests()).store_page(&read)?;

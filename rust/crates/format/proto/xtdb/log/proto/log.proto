@@ -68,7 +68,7 @@ message FlushBlock {
 
 message Publication {
     message ObjectName {
-        bytes incarnation = 1;
+        bytes database_id = 1;
         uint64 sequence = 2;
     }
 

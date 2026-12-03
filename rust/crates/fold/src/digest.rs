@@ -1,5 +1,5 @@
 pub use rtdb_types::kernel::Digest;
-use rtdb_types::kernel::{Incarnation, Pos, Src};
+use rtdb_types::kernel::{DatabaseId, Pos, Src};
 use sha2::{Digest as _, Sha256};
 
 use crate::intake::Watermarks;
@@ -8,8 +8,8 @@ pub fn stored_frame_digest(stored: &[u8]) -> Digest {
     Sha256::digest(stored).into()
 }
 
-pub fn chain_seed(incarnation: Incarnation) -> Digest {
-    hash_digests(b"rtdb.fold.chain.seed.v1", [incarnation.0])
+pub fn chain_seed(database_id: DatabaseId) -> Digest {
+    hash_digests(b"rtdb.fold.chain.seed.v1", [database_id.0])
 }
 
 pub fn chain_link(previous: Digest, stored: Digest) -> Digest {

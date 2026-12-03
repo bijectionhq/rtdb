@@ -5,10 +5,10 @@
 use vstd::prelude::*;
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (same_incarnation && written > 0),
+    out == (same_database_id && written > 0),
 ))]
-pub(crate) fn retirement_presenter_cut_matches(same_incarnation: bool, written: u64) -> bool {
-    same_incarnation && written > 0
+pub(crate) fn retirement_presenter_cut_matches(same_database_id: bool, written: u64) -> bool {
+    same_database_id && written > 0
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures

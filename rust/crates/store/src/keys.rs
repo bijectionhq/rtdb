@@ -6,7 +6,7 @@ use rtdb_crypt::{
 };
 use rtdb_types::{
     Anomaly, AnomalyCategory, Result,
-    kernel::{Incarnation, KeyName},
+    kernel::{DatabaseId, KeyName},
 };
 use uuid::Uuid;
 
@@ -15,11 +15,11 @@ use uuid::Uuid;
 pub struct DatabaseKeys {
     service: Arc<dyn KeyService>,
     database: Uuid,
-    domain: Incarnation,
+    domain: DatabaseId,
 }
 
 impl DatabaseKeys {
-    pub fn new(service: Arc<dyn KeyService>, database: Uuid, domain: Incarnation) -> Self {
+    pub fn new(service: Arc<dyn KeyService>, database: Uuid, domain: DatabaseId) -> Self {
         Self { service, database, domain }
     }
 
@@ -31,7 +31,7 @@ impl DatabaseKeys {
         self.database
     }
 
-    pub fn domain(&self) -> Incarnation {
+    pub fn domain(&self) -> DatabaseId {
         self.domain
     }
 

@@ -17,7 +17,7 @@ pub struct Pos(pub u64);
 pub struct Epoch(pub u64);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Incarnation(pub Digest);
+pub struct DatabaseId(pub Digest);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Coord {
@@ -51,7 +51,7 @@ pub struct RetryKey {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Cut {
-    pub incarnation: Incarnation,
+    pub database_id: DatabaseId,
     pub through: Pos,
 }
 
@@ -84,26 +84,26 @@ pub struct Ctx {
     pub labels: LabelScope,
 }
 
-/// A v1 basis token identifying a position within an incarnation.
+/// A v1 basis token identifying a position within a database id.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename = "Basis")]
 pub struct WireBasis {
-    incarnation: [u8; 16],
+    database_id: [u8; 16],
     position: u64,
 }
 
 impl WireBasis {
     pub const WIDTH: usize = 24;
 
-    pub fn new(incarnation: [u8; 16], position: u64) -> Self {
+    pub fn new(database_id: [u8; 16], position: u64) -> Self {
         Self {
-            incarnation,
+            database_id,
             position,
         }
     }
 
-    pub fn incarnation(self) -> [u8; 16] {
-        self.incarnation
+    pub fn database_id(self) -> [u8; 16] {
+        self.database_id
     }
 
     pub fn position(self) -> u64 {
@@ -112,15 +112,15 @@ impl WireBasis {
 
     pub fn to_bytes(self) -> [u8; Self::WIDTH] {
         let mut bytes = [0; Self::WIDTH];
-        bytes[..16].copy_from_slice(&self.incarnation);
+        bytes[..16].copy_from_slice(&self.database_id);
         bytes[16..].copy_from_slice(&self.position.to_be_bytes());
         bytes
     }
 
     pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
-        let (incarnation, rest) = bytes.split_first_chunk::<16>().ok_or_else(invalid_basis)?;
+        let (database_id, rest) = bytes.split_first_chunk::<16>().ok_or_else(invalid_basis)?;
         let position = rest.try_into().map_err(|_| invalid_basis())?;
-        Ok(Self::new(*incarnation, u64::from_be_bytes(position)))
+        Ok(Self::new(*database_id, u64::from_be_bytes(position)))
     }
 }
 
@@ -130,13 +130,13 @@ fn invalid_basis() -> Anomaly {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ObjectName {
-    pub incarnation: Incarnation,
+    pub database_id: DatabaseId,
     pub seq: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct KeyName {
-    pub domain: Incarnation,
+    pub domain: DatabaseId,
     pub generation: u64,
 }
 
@@ -178,9 +178,9 @@ pub enum Name {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Owner {
-    Session(Incarnation),
+    Session(DatabaseId),
     Hold(HoldId),
-    Fork(Incarnation),
+    Fork(DatabaseId),
     Recovery(Pos),
     Head,
 }
@@ -198,7 +198,7 @@ pub enum Receipt {
         evidence: Digest,
     },
     DisposalPlan {
-        incarnation: Incarnation,
+        database_id: DatabaseId,
         plan: Digest,
     },
 }
@@ -231,7 +231,7 @@ pub enum Op<V> {
     },
     Attach {
         name: String,
-        incarnation: Incarnation,
+        database_id: DatabaseId,
         log: String,
     },
     Detach {
@@ -405,16 +405,16 @@ mod tests {
 
     #[test]
     fn kernel_wire_basis_keeps_v1_encoding() {
-        let incarnation = [42; 16];
+        let database_id = [42; 16];
         let position = 0x0102_0304_0506_0708;
-        let token: crate::rtdb_v1::Basis = WireBasis::new(incarnation, position);
-        let expected = incarnation.into_iter().chain(1..=8).collect::<Vec<_>>();
+        let token: crate::rtdb_v1::Basis = WireBasis::new(database_id, position);
+        let expected = database_id.into_iter().chain(1..=8).collect::<Vec<_>>();
         assert_eq!(token.to_bytes().as_slice(), expected);
         assert_eq!(WireBasis::from_bytes(&expected).unwrap(), token);
         assert!(WireBasis::from_bytes(&expected[..23]).is_err());
         assert_eq!(
             serde_json::to_value(token).unwrap(),
-            serde_json::json!({"incarnation": incarnation, "position": position}),
+            serde_json::json!({"database_id": database_id, "position": position}),
         );
     }
 

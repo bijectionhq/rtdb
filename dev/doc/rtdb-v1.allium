@@ -1,17 +1,17 @@
 -- allium: 3
 -- The consumer boundary for a database served by the default or Multi driver.
--- Multi deployment registration uses an internal log stream. Its writer reserves the name and incarnation before provisioning the data stream.
--- The writer orders readiness after observing the selected data stream and key authority. Nodes attach the ready incarnation and recover it on restart.
+-- Multi deployment registration uses an internal log stream. Its writer reserves the name and database id before provisioning the data stream.
+-- The writer orders readiness after observing the selected data stream and key authority. Nodes attach the ready database id and recover it on restart.
 -- Flight administration requires a verified credential and an authority for the action and resources it names.
 -- The installed administrative authorizer sees both resources for restore and fork.
--- Multi deletion first orders a terminal in the settled deployment stream. The catalog retains the incarnation, terminal, key generation and immutable retirement cutoff.
+-- Multi deletion first orders a terminal in the settled deployment stream. The catalog retains the database id, terminal, key generation and immutable retirement cutoff.
 -- Key destruction and permanent log deletion complete before the catalog records and authenticates erasure evidence.
 -- A retirement with live dependent pins or unverified independent custody keys cannot close the deployment.
--- A private Multi custody transfer selects one source pin, source cut, destination incarnation and ordered reservation.
+-- A private Multi custody transfer selects one source pin, source cut, destination database id and ordered reservation.
 -- The source pin has no deadline and the destination stays private until its original authority confirms the installed backing and both copy drains.
 -- A retry preserves the exact bound reservation through readiness and can recover the provider terminal after source pin release.
 -- An inherited carrier read requires the mounted original authority and the destination's held generation through delivery.
--- A native custody fork selects the complete settled source cut and keeps original occurrence, placement and release identities under their source incarnation.
+-- A native custody fork selects the complete settled source cut and keeps original occurrence, placement and release identities under their source database id.
 -- The source orders one forward enrollment for the exact copy and includes it in every contributing group's revocation inventory and drain.
 -- The destination checkpoint retains the reciprocal enrollment and the source orders its drain after observing that readable backing.
 -- Inherited native custody stays behind the original group authority and the original response admission.
@@ -29,7 +29,7 @@ external entity ConsumerClient {
 }
 
 external entity WireDatabase {
-    -- The database incarnation selected when the call is admitted.
+    -- The database id selected when the call is admitted.
 }
 
 actor WireConsumer {
@@ -47,8 +47,8 @@ surface StatelessDatabase {
 
     @guarantee ManagedWorkloadCreate
         -- A managed route accepts workload credentials from its configured issuer for its own audience.
-        -- A workload credential binds one operation to an exact deployment name and incarnation for a bounded lifetime.
-        -- Managed Create requires the explicit name and incarnation authorized by the credential.
+        -- A workload credential binds one operation to an exact deployment name and database id for a bounded lifetime.
+        -- Managed Create requires the explicit name and database id authorized by the credential.
         -- The catalog orders that identity before provisioning and the reply confirms the current matching attachment.
         -- A retry with a renewed grant can recover the same ordered identity.
 
@@ -62,13 +62,13 @@ surface StatelessDatabase {
     @guarantee IndependentScopedAudienceIssuer
         -- The combined native Multi listener can enroll a third dedicated HTTPS origin and private roots for audience credentials.
         -- A reserved prefix selects this origin before token exchange and is disjoint from both workload prefixes.
-        -- The audience issuer supplies an expiring label scope bound to the exact database name and incarnation with read labels and an empty write set.
+        -- The audience issuer supplies an expiring label scope bound to the exact database name and database id with read labels and an empty write set.
         -- Audience calls use the verified scoped route and retain the same projected coordinates and receipt identity.
         -- Protected proof capture requires a separate positive grant in the label scope.
         -- Release and disposal use the separately authenticated Original custody authority.
 
     @guarantee ManagedWorkloadAssignment
-        -- A bounded issuer grant authorizes one exact operation on the Original incarnation.
+        -- A bounded issuer grant authorizes one exact operation on the Original database id.
         -- The deployment owner configures the original main-branch authority point.
         -- Placement compares the applied predecessor version and requires positive original writer and close evidence for a retired writer.
         -- Claim compares the accepted fence version and orders its writer image and receipt together.
@@ -79,7 +79,7 @@ surface StatelessDatabase {
         -- The current authority image must match at the configured valid time and at the writer's decision time.
         -- The original writer orders closure, placement replacement and mutation in the same stream.
         -- A cluster peer relays verified workload admission to the writer under the same configured issuer and authority point.
-        -- The receiver checks the current incarnation and orders the unchanged namespace, attempt commitment and cutoff.
+        -- The receiver checks the current database id and orders the unchanged namespace, attempt commitment and cutoff.
         -- An exact Root read captures at or before a cut confirmed by the active writer and rechecks the assignment before delivery.
         -- A tracked Root claim binds the original placement and writer and can guard writes in that exact assignment.
         -- A custody write grant commits the exact submitted action and admits only checked main-branch custody enrollment and data operations.
@@ -98,9 +98,9 @@ surface StatelessDatabase {
 
     @guarantee CapturedRead
         -- Each successful query reports the basis of the database cut used for its rows.
-        -- The database incarnation survives node restart and is shared by routes to the same database.
-        -- A basis orders cuts within the selected database incarnation.
-        -- The shared v1 encoding places the 16 incarnation bytes first, then the unsigned position as eight big-endian bytes.
+        -- The database id survives node restart and is shared by routes to the same database.
+        -- A basis orders cuts within the selected database id.
+        -- The shared v1 encoding places the 16 database id bytes first, then the unsigned position as eight big-endian bytes.
         -- Applied-position drivers supply their applied position in this field.
         -- A branch query selects the requested branch and layer in the same fold that supplies transaction receipts.
         -- A Classic catalog query selects the installed replica cut as its basis.
@@ -116,7 +116,7 @@ surface StatelessDatabase {
         -- A continuation reopens the same read basis and interpretation for the same ordered query and parameters.
         -- The continuation binds the submitted parameter IPC bytes, including field metadata.
         -- A successful final page has no continuation.
-        -- Any authorized route to the same database incarnation can redeem a continuation while its cut and key generation are readable and before its sealed expiry.
+        -- Any authorized route to the same database id can redeem a continuation while its cut and key generation are readable and before its sealed expiry.
         -- An expired continuation is refused with page-token-expired before its request binding is compared.
         -- A continuation binds its query, execution clock and next offset to the captured basis.
         -- Successive pages preserve the original token generation and share its retirement deadline.
@@ -132,7 +132,7 @@ surface StatelessDatabase {
     @guarantee RankedIvfQuery
         -- The negotiated ranked IVF query names one table, index and declaration generation at the tracked clear exact merged-main cut.
         -- A serving reader proves the generation against its retained primary catalogue and resolves the selected candidates at that same cut.
-        -- Multi admits a writer-published catalogue for the exact incarnation, merged-main basis, clock and readable storage key generation.
+        -- Multi admits a writer-published catalogue for the exact database id, merged-main basis, clock and readable storage key generation.
         -- An assigned follower selects the catalogue in its applied prefix and retains it through delivery.
         -- Staged masks compare complete typed identities and filters constrain the effective candidate set before the zero-offset window.
         -- The trailer carries the executed generation, scored candidate count and approximation status with the basis and claim.
@@ -147,18 +147,18 @@ surface StatelessDatabase {
         -- The authority issues identical claim bytes for the same evidence under one key generation.
 
     @guarantee AssignedFollowerQuery
-        -- The cell binds a private TLS listener to one exact local plain Multi replica under its deployment incarnation, placement epoch and assignment identity.
-        -- A verified client presents the exact database and incarnation selector to use Capabilities and native Query on the assigned listener.
+        -- The cell binds a private TLS listener to one exact local plain Multi replica under its deployment id, placement epoch and assignment identity.
+        -- A verified client presents the exact database and database id selector to use Capabilities and native Query on the assigned listener.
         -- The assigned residence follows the authenticated log for the life of the listener.
         -- An installed follower node attaches the one prepared replica whose ready catalog registration matches the assignment.
         -- Its local copy follows the authenticated log without entering writer election or recovery for the life of the process.
         -- Latest and AtLeast select the replica's locally applied head on merged main.
         -- Exactly selects a retained applied cut on merged main and echoes its opaque basis.
-        -- A cut ahead of local apply, a missing retained cut and a different incarnation have distinct refusals.
+        -- A cut ahead of local apply, a missing retained cut and a different database id have distinct refusals.
         -- A progress reply binds the selected query basis and its recorded position to the assignment and the settled writer head from the authenticated committed prefix.
-        -- The two positions share the incarnation's applied transaction coordinate.
+        -- The two positions share the database id's applied transaction coordinate.
         -- The cell drains admitted reads before stopping the assigned listener and retiring the assignment.
-        -- The installed follower confirms detach for the exact slot, database, incarnation, placement epoch, assignment and bound endpoint after its listener, node and resource owners finish.
+        -- The installed follower confirms detach for the exact slot, database, database id, placement epoch, assignment and bound endpoint after its listener, node and resource owners finish.
 
     @guarantee AssignedFollowerExactScope
         -- An open on the assigned follower retains the selected exact view under the authenticated Flight session for at most two seconds.
@@ -211,7 +211,7 @@ surface StatelessDatabase {
         -- A new or renewed Store session repeats the agreement.
 
     @guarantee StoreRangeBatch
-        -- A Store Read and each range batch in Store Rank return one page per requested range at one version of the admitted incarnation.
+        -- A Store Read and each range batch in Store Rank return one page per requested range at one version of the admitted database id.
         -- An exact request uses its requested version.
         -- An empty range result carries its page's version.
         -- A range page returns the first matching live entries after its exclusive cursor in the requested direction.
@@ -220,7 +220,7 @@ surface StatelessDatabase {
         -- A continuation names the last returned key and requires a further matching live entry at that same version.
 
     @guarantee StoreWatchCut
-        -- Watch admits a cursor in the inspected incarnation at or above the later of the retained change-log floor and the ordered Store history floor.
+        -- Watch admits a cursor in the inspected database id at or above the later of the retained change-log floor and the ordered Store history floor.
         -- A projected Watch cut also bounds admission by the complete suffix loaded into its effect index.
         -- A cursor covered by retained history but preceding that suffix requires replay from the retained history.
         -- Watch indexes the original binary keys of store.entries writes on main and Store erasures that apply to main.
@@ -232,14 +232,14 @@ surface StatelessDatabase {
         -- When no range was touched, the reply certifies coverage through the inspected head.
 
     @guarantee StoreChangedKeysPage
-        -- ChangedKeys reads at most one matching group in a bounded page over a fixed version interval and the admitted incarnation.
+        -- ChangedKeys reads at most one matching group in a bounded page over a fixed version interval and the admitted database id.
         -- It yields distinct ascending keys from that version, including deleted keys, under the requested ranges.
         -- Each complete page certifies coverage through its last fully consulted version even when no key matched.
         -- A split group reports coverage through the preceding position; the last returned key continues the group strictly after that key.
         -- The original lower position must remain at or above the retained history floor through delivery.
 
     @guarantee StoreStorageSizes
-        -- An installation-wide database read grant admits StorageSizes for the current store incarnation.
+        -- An installation-wide database read grant admits StorageSizes for the current store database id.
         -- StorageSizes returns a complete byte balance for one retained version, grouped by structural key family and opaque tablet.
         -- Each included key contributes its visible encoded size at that version, including after replacement, deletion, or restore.
         -- Reconciliation replaces the rollup with a census of one retained version before publishing the result.
@@ -270,14 +270,14 @@ surface StatelessDatabase {
         -- The canonical request binds the full address batch to its idempotency identity.
         -- Recovery redecides a tagged request at its ordered predecessor and checks the exact stored receipt and effects.
         -- Exact retries recover the original refusal after a later append advances the epoch.
-        -- The refusal reply carries the original request key and incarnation.
+        -- The refusal reply carries the original request key and database id.
         -- Ordinary writes and untagged records cannot supply receiver-owned address state.
         -- Each affected partition gets durable pending coverage in the same primary decision.
         -- While coverage is pending, Store Read, Rank, Watch and ChangedKeys at that partition refuse rtdb.store/derivative-building even for retained byte cuts.
         -- A follower checks its authenticated log suffix for pending coverage before delivering a reply from an older applied prefix.
         -- Exact closure controls, Root receipts, place logs, and catalog declarations remain readable for custody and recovery.
         -- Native ordered guards, bounds and unique claims refuse pending partitions before trusting their derivative state.
-        -- Pending records carry the original incarnation and ordered close position.
+        -- Pending records carry the original database id and ordered close position.
         -- Serving settlement selects a written partition and authenticates all and only its route completion receipts.
         -- Signed survivor evidence and the ordered settlement point bind the exact close occurrence and partition.
         -- An inherited epoch also binds the installed custody predecessor roster and its serving evidence at each elected physical retirement cut.
@@ -322,7 +322,7 @@ surface StatelessDatabase {
 
     @guarantee StoreWriterFence
         -- A verified installation-wide writer or exact managed placement grant orders the authorized fence action at the same point as Store Append.
-        -- Each change names the current physical incarnation and a positive epoch.
+        -- Each change names the current physical database id and a positive epoch.
         -- A higher epoch closes the installation for that placement.
         -- The close result retains the exact ordered predecessor of the close as its final cut.
         -- Replay confirms the predecessor's version and system time before retaining that close result.
@@ -332,25 +332,25 @@ surface StatelessDatabase {
         -- An exact retry confirms the current result, and a superseded or incompatible request refuses.
         -- At most one writer generation per placement admits a new append at any order point.
         -- A new append after fencing requires the exact current placement, generation and claim identity.
-        -- A managed close grant names one database incarnation and close epoch and admits only FenceWriter.
-        -- A managed claim grant names one database incarnation, epoch and assignment and admits only ClaimWriter.
+        -- A managed close grant names one database id and close epoch and admits only FenceWriter.
+        -- A managed claim grant names one database id, epoch and assignment and admits only ClaimWriter.
         -- An exact retry may recover a previously ordered append receipt.
         -- Replay and checkpoints preserve the fence at their selected position.
-        -- A restore to a new incarnation carries the fence epoch in the closed state.
+        -- A restore to a new database id carries the fence epoch in the closed state.
 
     @guarantee PlacedStoreIsolationProbe
-        -- A new handshake can probe a verified principal's read admission at the named placed store incarnation.
-        -- An authorization denial binds the selected database, current incarnation and authenticated principal.
+        -- A new handshake can probe a verified principal's read admission at the named placed store database id.
+        -- An authorization denial binds the selected database, current database id and authenticated principal.
         -- A probe issues no session.
 
     @guarantee StorePurgeFloor
-        -- PurgeFloor requires a verified credential with unscoped database write access to the attached Multi incarnation.
+        -- PurgeFloor requires a verified credential with unscoped database write access to the attached Multi database id.
         -- The request names one retained basis, a minimum retained version at or below that basis, and the original ordered list of half-open guards.
         -- The request also names its current placement epoch, assignment, ordered writer generation and opaque claim identity.
         -- The local Multi writer checks the exact claim, basis and every guard against its settled prefix, including when the durable floor already covers the request.
         -- An authenticated handshake on a route that supports this check advertises x-rtdb-store-purge-writer: 1.
         -- An admitted publication retains its request reservation through the ordered decision even if the Flight call ends.
-        -- A successful reply names the same incarnation and the requested minimum once the durable floor covers it.
+        -- A successful reply names the same database id and the requested minimum once the durable floor covers it.
         -- The writer reclaims superseded history within that floor under its retention and checkpoint rules.
         -- A materialized Read or Rank reply rechecks its oldest consulted byte version against the ordered floor before release.
         -- A Watch reply checks its original cursor even when the scan visited later effect pages.
@@ -360,11 +360,11 @@ surface StatelessDatabase {
 
     @guarantee StoreVersionHold
         -- The hosted Multi writer orders exact physical Version admission and release alongside Store floor publication.
-        -- Retain requires a settled writer prefix, a current fence, the exact physical incarnation and a known retained Version at or above the admitted Store floor.
+        -- Retain requires a settled writer prefix, a current fence, the exact physical database id and a known retained Version at or above the admitted Store floor.
         -- The writer assigns a quota-accounted opaque identity and an exclusive deadline.
         -- Reopen and Release require the original identity, exact Version and verified reader binding.
         -- An exact retained read selects the held Version.
-        -- A retained read window selects the held Version or a later Version in the same incarnation.
+        -- A retained read window selects the held Version or a later Version in the same database id.
         -- Delivery confirms the oldest Version retained by the admitted turn against the ordered floor.
         -- A live hold prevents the writer from advancing the Store floor past its Version.
         -- Reopen stops at the upper clock bound. Expiry alone releases floor protection only once the lower bound has reached the deadline.
@@ -409,7 +409,7 @@ surface StatelessDatabase {
         -- The SQL branch view preserves a retained put's written basis on the visible part of its interval, and a delete masks the expired part of that interval.
 
     @guarantee TokenAuthority
-        -- All routes to an incarnation use the same wrapped token key for each published generation.
+        -- All routes to a database id use the same wrapped token key for each published generation.
         -- New queries use the latest published generation.
         -- An earlier generation remains usable until its retirement deadline while the selected view is readable.
         -- Redeeming a token whose generation is erased returns erased-under-view.
@@ -549,7 +549,7 @@ surface StatelessDatabase {
     @guarantee ScopedVisibilityCapability
         -- Scoped visibility is a target capability specified by ScopedRowVisibility in allium/rtdb-multi.allium.
         -- A route without an applied scoped projection omits row-visibility from Capabilities.
-        -- An OIDC label scope binds its credential to the verified database name and incarnation.
+        -- An OIDC label scope binds its credential to the verified database name and database id.
         -- A scoped credential requires a route that enforces that scope for every admitted operation.
         -- The initial scoped serving path selects merged main and uses a logical system-time coordinate.
         -- Default mode and Multi use the same scoped projection for Query, Changes, and transaction receipts.
@@ -580,7 +580,7 @@ surface StatelessDatabase {
         -- Original writer identity and delivery fences remain current when the writer admits the response.
 
     @guarantee ManagedOriginalFamilyPlacement
-        -- An independently commissioned issuer and placement signer authorize one Original owner, database incarnation, named writable branch creation, custody family, group and assignment epoch.
+        -- An independently commissioned issuer and placement signer authorize one Original owner, database id, named writable branch creation, custody family, group and assignment epoch.
         -- The active local writer verifies the mounted Original's signed writer observation against the exact ordered assignment and writer receipts.
         -- The family credential serves capabilities, the private family action and an exact tracked merged Query selecting a confirmed occurrence.
         -- The Query exposes the selected point identity and binds its claim, reviewed evidence and delivery to that session, mount and credential lifetime.

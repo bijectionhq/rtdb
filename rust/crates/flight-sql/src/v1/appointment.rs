@@ -35,7 +35,7 @@ impl Service {
         let grant = caller.principal.workload_grant().ok_or_else(denied)?;
         let database = self.0.node.catalog().database(&call.database).map_err(error::anomaly)?;
         let driver = database.serving_driver().filter(|_| !database.read_only()).ok_or_else(denied)?;
-        let appointment = grant.funded_appointment(&call.database, driver.incarnation(), self.0.node.now()).map_err(error::anomaly)?;
+        let appointment = grant.funded_appointment(&call.database, driver.database_id(), self.0.node.now()).map_err(error::anomaly)?;
         self.check_attachment(call, &database)?;
         Ok((database, appointment))
     }

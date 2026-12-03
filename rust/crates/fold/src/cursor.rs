@@ -1,6 +1,6 @@
 use std::collections::VecDeque;
 
-use rtdb_types::kernel::Incarnation;
+use rtdb_types::kernel::DatabaseId;
 
 pub use crate::cursor_decision::{ClaimDecision, Decision};
 use crate::cursor_decision::{classify, classify_claim};
@@ -40,7 +40,7 @@ pub struct ChainEntry {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Cursor {
-    incarnation: Incarnation,
+    database_id: DatabaseId,
     cut: u64,
     chain: Digest,
     replay_from: Option<u64>,
@@ -48,18 +48,18 @@ pub struct Cursor {
 }
 
 impl Cursor {
-    pub fn new(incarnation: Incarnation) -> Self {
+    pub fn new(database_id: DatabaseId) -> Self {
         Self {
-            incarnation,
+            database_id,
             cut: 0,
-            chain: chain_seed(incarnation),
+            chain: chain_seed(database_id),
             replay_from: None,
             window: VecDeque::new(),
         }
     }
 
-    pub fn incarnation(&self) -> Incarnation {
-        self.incarnation
+    pub fn database_id(&self) -> DatabaseId {
+        self.database_id
     }
 
     pub fn cut(&self) -> u64 {
@@ -76,7 +76,7 @@ impl Cursor {
 
     pub fn retained_chain(&self, at: u64) -> Option<Digest> {
         if at == 0 {
-            return Some(chain_seed(self.incarnation));
+            return Some(chain_seed(self.database_id));
         }
         self.retained(at).map(|entry| entry.chain)
     }
@@ -173,7 +173,7 @@ impl Cursor {
     }
 
     pub(crate) fn from_capture(
-        incarnation: Incarnation,
+        database_id: DatabaseId,
         cut: u64,
         chain: Digest,
         replay_from: Option<u64>,
@@ -182,13 +182,13 @@ impl Cursor {
         let expected_window = usize::try_from(cut.min(CHAIN_WINDOW as u64)).ok()?;
         if window.len() != expected_window
             || replay_from.is_some_and(|at| at == 0 || at > cut)
-            || (cut == 0 && chain != chain_seed(incarnation))
+            || (cut == 0 && chain != chain_seed(database_id))
             || window.last().is_some_and(|tip| tip.chain != chain)
         {
             return None;
         }
         Some(Self {
-            incarnation,
+            database_id,
             cut,
             chain,
             replay_from,
@@ -220,7 +220,7 @@ mod tests {
 
     #[test]
     fn kafka_claim_that_loses_the_predecessor_race_is_inert_and_retains_its_bytes() {
-        let mut cursor = Cursor::new(Incarnation([1; 32]));
+        let mut cursor = Cursor::new(DatabaseId([1; 32]));
         let incumbent = frame(&cursor, b"incumbent write");
         let contender = FrameIdentity::from_stored(2, incumbent.prev, None, b"stale claim");
         assert_eq!(cursor.decide_claim(contender), ClaimDecision::Gap);
@@ -246,7 +246,7 @@ mod tests {
 
     #[test]
     fn kafka_raw_position_checks_overlap_before_term_admission() {
-        let mut cursor = Cursor::new(Incarnation([1; 32]));
+        let mut cursor = Cursor::new(DatabaseId([1; 32]));
         let original = frame(&cursor, b"accepted write in an older term");
         cursor.advance(original, false);
         let barrier = stored_frame_digest(b"barrier");
@@ -274,7 +274,7 @@ mod tests {
 
     #[test]
     fn cursor_detects_a_rewrite_behind_the_tip_and_a_gap_ahead() {
-        let mut cursor = Cursor::new(Incarnation([1; 32]));
+        let mut cursor = Cursor::new(DatabaseId([1; 32]));
         let first = frame(&cursor, b"sealed bytes at one");
         assert_eq!(cursor.decide(first), Decision::Apply);
         cursor.advance(first, false);
@@ -296,7 +296,7 @@ mod tests {
 
     #[test]
     fn cursor_requires_the_latest_publish_strictly_before_the_record() {
-        let mut cursor = Cursor::new(Incarnation([1; 32]));
+        let mut cursor = Cursor::new(DatabaseId([1; 32]));
         let root_publish = frame(&cursor, b"publish");
         assert_eq!(cursor.decide(root_publish), Decision::Apply);
         cursor.advance(root_publish, true);
@@ -315,7 +315,7 @@ mod tests {
 
     #[test]
     fn cursor_retains_only_the_bounded_window() {
-        let mut cursor = Cursor::new(Incarnation([1; 32]));
+        let mut cursor = Cursor::new(DatabaseId([1; 32]));
         for at in 1..=CHAIN_WINDOW + 1 {
             let frame = frame(&cursor, &at.to_be_bytes());
             cursor.advance(frame, false);
@@ -328,7 +328,7 @@ mod tests {
 
     #[test]
     fn inert_kafka_offsets_advance_the_cut_without_invalidating_a_concurrent_writer_frame() {
-        let mut cursor = Cursor::new(Incarnation([1; 32]));
+        let mut cursor = Cursor::new(DatabaseId([1; 32]));
         let first = frame(&cursor, b"writer frame");
         cursor.advance(first, false);
         let writer_prev = cursor.chain();

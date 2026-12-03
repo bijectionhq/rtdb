@@ -13,7 +13,7 @@
 //!
 //! Markers are create-only and keyed by `(pool, hh, at, kind, id)`, so re-arming is idempotent and no arm displaces
 //! another. That is why the P4 table's fold-position rank (`owed_rank`) is gone: it ordered overwrites of one mutable
-//! item per `(inc, reason)`, and here nothing is overwritten. A stale or duplicate marker only wakes a database whose
+//! item per `(db_id, reason)`, and here nothing is overwritten. A stale or duplicate marker only wakes a database whose
 //! fold then says it owes nothing.
 //!
 //! **The runner.** Each pool node runs [`Runner::pass`]: for each of the 256 hashed prefixes it is `rank(hh)[0]` of,

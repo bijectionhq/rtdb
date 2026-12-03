@@ -116,7 +116,7 @@ pub(crate) struct Committed {
     pub(crate) log_floor: Lsn,
     pub(crate) head: Lsn,
     pub(crate) epoch: Epoch,
-    /// The parent root this incarnation was forked from, when its first record is `Forked`.
+    /// The parent root this database id was forked from, when its first record is `Forked`.
     pub(crate) forked: Option<(Uuid, ForkPin)>,
     pub(crate) records: Vec<Record>,
     record_charges: VecDeque<u64>,
@@ -187,8 +187,8 @@ impl Committed {
             StoreHoldChange::Retain(hold) | StoreHoldChange::Release(hold)
                 | StoreHoldChange::DrainedWatch { turn: hold, .. } => hold,
         };
-        if hold.basis.incarnation() != head.cut().basis.incarnation() {
-            return Err(invalid("A Store hold belongs to another incarnation"));
+        if hold.basis.database_id() != head.cut().basis.database_id() {
+            return Err(invalid("A Store hold belongs to another database id"));
         }
         if matches!(change, StoreHoldChange::Retain(_)) {
             if head.meta.has_custody_groups() || head.meta.has_visibility_history() {
@@ -717,7 +717,7 @@ impl Committed {
         }
         if let Record::RootPublish(root_publish) = &entry.record && self.transactions.head().catalog.adopts_sketches() {
             let head = self.transactions.head();
-            let root = ObjectRef { name: rtdb_index::catalog::root_name(head.catalog.incarnation(), root_publish.through), digest: root_publish.root };
+            let root = ObjectRef { name: rtdb_index::catalog::root_name(head.catalog.database_id(), root_publish.through), digest: root_publish.root };
             let adopted = head.with_adopted_sketches(root).await?;
             self.transactions.rebase(adopted)?;
         }
@@ -763,7 +763,7 @@ impl Committed {
             Record::Forked { parent, at, root, cap } => {
                 let expected = ForkEdge {
                     predecessor: Cut {
-                        incarnation: crate::head::incarnation(*parent),
+                        database_id: crate::head::database_id(*parent),
                         through: Pos(*at),
                     },
                     evidence: *root,
@@ -928,7 +928,7 @@ impl Committed {
                     let newest = RootPublished {
                         at: lsn,
                         root_publish: root_publish.clone(),
-                        root: ObjectRef { name: rtdb_index::catalog::root_name(image.incarnation(), root_publish.through), digest: root_publish.root },
+                        root: ObjectRef { name: rtdb_index::catalog::root_name(image.database_id(), root_publish.through), digest: root_publish.root },
                     };
                     // The head goes on from the published image, so the pages it names next follow the ones this root wrote,
                     // with the root's own publication folded into it.

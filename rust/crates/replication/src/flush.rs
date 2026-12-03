@@ -17,7 +17,7 @@ use rtdb_index::catalog::BoundedCatalog;
 use rtdb_index::{
     BlockPages, FrozenLive, IndexBatch, LiveTable, StoredEvent, StoredOperation, TableWrite,
 };
-use rtdb_storage::{ObjectKey, ObjectStore, StoredUnit, reclaim::names::legacy_incarnation};
+use rtdb_storage::{ObjectKey, ObjectStore, StoredUnit, reclaim::names::legacy_database_id};
 use rtdb_temporal::time_map::{
     BATCH_LABELS, BATCH_POS, BATCH_T, batch_iid, batches_columns, batches_table,
 };
@@ -294,23 +294,23 @@ async fn write_l0(
     })
 }
 
-/// Names under a producer incarnation drawn for this cut alone, so no two cuts, nor a retried cut, reuse a name.
+/// Names under a producer database id drawn for this cut alone, so no two cuts, nor a retried cut, reuse a name.
 struct FreshNames {
-    incarnation: uuid::Uuid,
+    database_id: uuid::Uuid,
     sequence: u64,
 }
 
 impl FreshNames {
     fn new() -> Self {
         Self {
-            incarnation: uuid::Uuid::new_v4(),
+            database_id: uuid::Uuid::new_v4(),
             sequence: 0,
         }
     }
 
     fn next(&mut self) -> PhysicalObjectName {
         let name = PhysicalObjectName {
-            incarnation: self.incarnation,
+            database_id: self.database_id,
             sequence: self.sequence,
         };
         self.sequence += 1;
@@ -323,7 +323,7 @@ fn physical(name: PhysicalObjectName, stored: StoredUnit) -> publication::Physic
         sealed: rtdb_format::sealed_under(stored.sealed),
         name: Some(
             ObjectName {
-                incarnation: legacy_incarnation(name.incarnation),
+                database_id: legacy_database_id(name.database_id),
                 seq: name.sequence,
             }
             .into(),
@@ -448,11 +448,11 @@ mod tests {
             catalog::{CatalogEvent, PageCache},
         };
         use rtdb_storage::MemoryStore;
-        use rtdb_types::{Timestamp, TransactionKey, kernel::Incarnation};
+        use rtdb_types::{Timestamp, TransactionKey, kernel::DatabaseId};
 
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let catalog = BoundedCatalog::empty(
-            Incarnation([3; 32]),
+            DatabaseId([3; 32]),
             TableCatalog::default().with_system_tables().unwrap(),
             &store,
             rtdb_types::ObjectNameKey::for_tests(),
@@ -554,12 +554,12 @@ mod tests {
     async fn recovery_flush_orders_batch_times_before_user_files() {
         use rtdb_index::{HeadState, TransactionBuffer, catalog::PageCache, fold_meta::FoldMeta};
         use rtdb_storage::MemoryStore;
-        use rtdb_types::{TableRef, Timestamp, TransactionKey, kernel::Incarnation};
+        use rtdb_types::{TableRef, Timestamp, TransactionKey, kernel::DatabaseId};
 
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let memory = MemoryBudget::new(1 << 24);
         let head = HeadState::empty(
-            Incarnation([3; 32]),
+            DatabaseId([3; 32]),
             FoldMeta::new([2; 16]),
             &store,
             PageCache::new(Arc::clone(&memory)),
@@ -618,7 +618,7 @@ mod tests {
         let second = names.next();
         assert_ne!(first, second);
         let kernel = ObjectName {
-            incarnation: legacy_incarnation(first.incarnation),
+            database_id: legacy_database_id(first.database_id),
             seq: first.sequence,
         };
         assert_eq!(object_key(kernel).unwrap().as_str(), first.to_string());

@@ -14,7 +14,7 @@ use rtdb_format::envelope::{
     seal_header::{SealCoordinate, SealHeader},
 };
 use rtdb_storage::log::{AuthenticatedFrame, LogMetadata, LogRecord, StoredLogRecord};
-use rtdb_types::{Anomaly, Result, Term, TermSequence, kernel::Incarnation};
+use rtdb_types::{Anomaly, Result, Term, TermSequence, kernel::DatabaseId};
 use zeroize::Zeroizing;
 
 const CLEAR_LENGTH_BYTES: usize = size_of::<u32>();
@@ -326,7 +326,7 @@ impl AsRef<[u8]> for ClearPayload {
 
 pub(crate) async fn open_kafka_frame<'a>(
     keys: &'a dyn KeyService,
-    domain: Incarnation,
+    domain: DatabaseId,
     stream: [u8; 32],
     stored: &[u8],
     memory: &Arc<MemoryBudget>,
@@ -439,7 +439,7 @@ mod tests {
     }
 
     fn condemn(generation: ServiceGeneration) -> CondemnedKey {
-        let producer = Incarnation([99; 32]);
+        let producer = DatabaseId([99; 32]);
         let name = Name::Key(generation);
         let initial = install(&State::new(generation.domain), 1).unwrap();
         let allocated = initial
@@ -463,7 +463,7 @@ mod tests {
     async fn seal_service_binds_source_and_replica_frames_to_the_full_generation() {
         let keys = LocalKeyService::default();
         let generation = ServiceGeneration {
-            domain: Incarnation([3; 32]),
+            domain: DatabaseId([3; 32]),
             generation: 1,
         };
         let mut foreign = generation;
@@ -517,7 +517,7 @@ mod tests {
 
         let keys: Arc<dyn KeyService> = Arc::new(LocalKeyService::default());
         let generation = ServiceGeneration {
-            domain: Incarnation([3; 32]),
+            domain: DatabaseId([3; 32]),
             generation: 1,
         };
         keys.create(generation).await.unwrap();
@@ -594,7 +594,7 @@ mod tests {
     async fn seal_checks_the_prepared_delivery_size_against_the_authenticated_payload() {
         let keys = LocalKeyService::default();
         let generation = ServiceGeneration {
-            domain: Incarnation([3; 32]),
+            domain: DatabaseId([3; 32]),
             generation: 1,
         };
         keys.create(generation).await.unwrap();
@@ -631,7 +631,7 @@ mod tests {
         let keys = LocalKeyService::default();
         let memory = MemoryBudget::new(1 << 20);
         let generation = ServiceGeneration {
-            domain: Incarnation([17; 32]),
+            domain: DatabaseId([17; 32]),
             generation: 2,
         };
         keys.create(generation).await.unwrap();
@@ -708,7 +708,7 @@ mod tests {
         let keys = LocalKeyService::default();
         let memory = MemoryBudget::new(1 << 20);
         let generation = ServiceGeneration {
-            domain: Incarnation([17; 32]),
+            domain: DatabaseId([17; 32]),
             generation: 2,
         };
         keys.create(generation).await.unwrap();
@@ -737,7 +737,7 @@ mod tests {
     async fn seal_holds_memory_charges_until_the_last_stored_and_clear_clone_drops() {
         let keys = LocalKeyService::default();
         let generation = ServiceGeneration {
-            domain: Incarnation([17; 32]),
+            domain: DatabaseId([17; 32]),
             generation: 2,
         };
         keys.create(generation).await.unwrap();
@@ -787,7 +787,7 @@ mod tests {
         let keys = LocalKeyService::default();
         let memory = MemoryBudget::new(1 << 20);
         let generation = ServiceGeneration {
-            domain: Incarnation([17; 32]),
+            domain: DatabaseId([17; 32]),
             generation: 2,
         };
         keys.create(generation).await.unwrap();

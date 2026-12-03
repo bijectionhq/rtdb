@@ -8,7 +8,7 @@ The applied confirmation, unique window and World archive callers were traced at
 
 Use the complete canonical `AddressRef::encode()` as a non-null Arrow `Binary` `_id`.
 Preserve the custody check in `AddressRef::to_wire()` by requiring current native custody before emitting those bytes.
-The image includes the address kind, table incarnation and escaped complete key.
+The image includes the address kind, table database id and escaped complete key.
 Decode a returned fact identity with `AddressRef::decode` and validate the expected table and canonical image at the caller boundary.
 Construct seek boundaries with the same binary order-image writer and original boundary extent, including synthetic prefix successors from `wire_order_boundary`.
 The ordering is unsigned lexicographic, with a shorter prefix before its extensions.

@@ -56,7 +56,7 @@ pub(crate) async fn read(
         }
         Some(position) => {
             let system_time = if position == 0 { Timestamp::MIN } else { super::reads::batch_time(head, storage, position).await? };
-            let cut = Cut { basis: Basis::new(current.basis.incarnation(), position), system_time };
+            let cut = Cut { basis: Basis::new(current.basis.database_id(), position), system_time };
             rtdb_index::read::within_floor(cut, head.catalog.fold().read_floor())?;
             cut
         }
@@ -67,7 +67,7 @@ pub(crate) async fn read(
     let keys = ranges.iter().map(key).collect::<BTreeSet<_>>();
     let set = super::reads::read(head, storage, &keys, cut, ADAPTER_READ_BYTES).await?;
     let erasures = head.snapshot.lineage_erasures();
-    let own = current.basis.incarnation();
+    let own = current.basis.database_id();
     let mut read = Vec::with_capacity(ranges.len());
     for range in ranges {
         let entries = set.range(&range.table, &range.start, range.end.as_deref().unwrap_or_default())?;
@@ -76,7 +76,7 @@ pub(crate) async fn read(
             let Some(version) = visible(events, cut.system_time, |event| erasures.hides(&range.table, event.iid, event.system_from, event.valid_time)) else { continue };
             let StoredOperation::Put(cells) = &version.operation else { continue };
             let origin = match written(cells) {
-                Some(basis) => AdapterOrigin { database: (basis.incarnation() != own).then_some(basis.incarnation()), position: basis.position() },
+                Some(basis) => AdapterOrigin { database: (basis.database_id() != own).then_some(basis.database_id()), position: basis.position() },
                 None => AdapterOrigin { database: None, position: super::reads::batch_at(head, storage, version.system_from).await? },
             };
             rows.push((key.clone(), value(&range.table, cells)?, origin));

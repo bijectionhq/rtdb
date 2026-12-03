@@ -9,7 +9,7 @@ use rtdb_types::{Timestamp, rtdb_v1::Basis};
 use sha2::{Digest, Sha256};
 use tonic::Status;
 
-use super::{Call, HOLD_VERSION, Service, error, incarnation, proto::{self, hold_version_reply::Outcome, hold_version_request::Operation}};
+use super::{Call, HOLD_VERSION, Service, error, database_id, proto::{self, hold_version_reply::Outcome, hold_version_request::Operation}};
 use crate::store_release::StoreRelease;
 
 pub(super) fn reader_account(call: &Call) -> Result<(Option<&str>, &str), Status> {
@@ -20,10 +20,10 @@ pub(super) fn reader_account(call: &Call) -> Result<(Option<&str>, &str), Status
     Err(Status::permission_denied("Store Version holds require verified database reader authority"))
 }
 
-pub(super) fn reader_identity(incarnation: [u8; 16], (issuer, subject): (Option<&str>, &str)) -> [u8; 32] {
+pub(super) fn reader_identity(database_id: [u8; 16], (issuer, subject): (Option<&str>, &str)) -> [u8; 32] {
     let mut reader = Sha256::new();
     reader.update(b"rtdb.store.v1.HoldVersion.reader");
-    reader.update(incarnation);
+    reader.update(database_id);
     match issuer {
         Some(issuer) => {
             reader.update([1]);
@@ -36,13 +36,13 @@ pub(super) fn reader_identity(incarnation: [u8; 16], (issuer, subject): (Option<
     reader.finalize().into()
 }
 
-fn exact(incarnation: [u8; 16], at: Option<u64>) -> Result<Basis, Status> {
-    Ok(Basis::new(incarnation, at.ok_or_else(|| error::incorrect("A Store hold states its exact Version"))?))
+fn exact(database_id: [u8; 16], at: Option<u64>) -> Result<Basis, Status> {
+    Ok(Basis::new(database_id, at.ok_or_else(|| error::incorrect("A Store hold states its exact Version"))?))
 }
 
-pub(super) fn hold_key(incarnation: [u8; 16], key: proto::HeldVersionKey) -> Result<StoreVersionHoldKey, Status> {
+pub(super) fn hold_key(database_id: [u8; 16], key: proto::HeldVersionKey) -> Result<StoreVersionHoldKey, Status> {
     let id = key.hold_id.try_into().map_err(|_| error::incorrect("A Store hold identity has 16 bytes"))?;
-    Ok(StoreVersionHoldKey { basis: exact(incarnation, key.at)?, id })
+    Ok(StoreVersionHoldKey { basis: exact(database_id, key.at)?, id })
 }
 
 pub(super) fn encode_key(key: StoreVersionHoldKey) -> proto::HeldVersionKey {
@@ -50,10 +50,10 @@ pub(super) fn encode_key(key: StoreVersionHoldKey) -> proto::HeldVersionKey {
 }
 
 pub(super) fn retained_receiver(
-    call: &Call, incarnation: [u8; 16],
+    call: &Call, database_id: [u8; 16],
 ) -> Result<([u8; 32], rtdb_format::db_log::StoreWatchReceiver), Status> {
     call.require_retained_store_transport()?;
-    let reader = reader_identity(incarnation, reader_account(call)?);
+    let reader = reader_identity(database_id, reader_account(call)?);
     let session = uuid::Uuid::parse_str(&call.session.id)
         .map_err(|_| Status::internal("The Store session has no receiver identity"))?;
     Ok((reader, rtdb_format::db_log::StoreWatchReceiver {
@@ -63,21 +63,21 @@ pub(super) fn retained_receiver(
 }
 
 fn decode_request(request: proto::HoldVersionRequest) -> Result<([u8; 16], StoreVersionHoldRequest), Status> {
-    let incarnation = incarnation(&request.incarnation)?;
+    let database_id = database_id(&request.database_id)?;
     let operation = match request.operation.ok_or_else(|| error::incorrect("A Store hold names an operation"))? {
         Operation::Retain(retain) => StoreVersionHoldRequest::Retain {
-            basis: exact(incarnation, retain.at)?,
+            basis: exact(database_id, retain.at)?,
             expires_at: Timestamp(retain.expires_at_micros.ok_or_else(|| error::incorrect("A Store hold states its deadline"))?),
             change_history: retain.change_history.ok_or_else(|| error::incorrect("A Store hold states its retention coverage"))?,
         },
-        Operation::Reopen(key) => StoreVersionHoldRequest::Reopen(hold_key(incarnation, key)?),
-        Operation::Release(key) => StoreVersionHoldRequest::Release(hold_key(incarnation, key)?),
+        Operation::Reopen(key) => StoreVersionHoldRequest::Reopen(hold_key(database_id, key)?),
+        Operation::Release(key) => StoreVersionHoldRequest::Release(hold_key(database_id, key)?),
         Operation::DrainWatch(drain) => StoreVersionHoldRequest::DrainWatch {
-            key: hold_key(incarnation, drain.key.ok_or_else(|| error::incorrect("A Store watch drain requires its receipt"))?)?,
+            key: hold_key(database_id, drain.key.ok_or_else(|| error::incorrect("A Store watch drain requires its receipt"))?)?,
             proof: WatchDrainProof::decode(&drain.proof).map_err(error::anomaly)?,
         },
     };
-    Ok((incarnation, operation))
+    Ok((database_id, operation))
 }
 
 impl Service {
@@ -100,9 +100,9 @@ impl Service {
         let account = reader_account(call)?;
         let principal = &call.session.caller.principal;
         let (stated, operation) = decode_request(request)?;
-        let (database, incarnation, _) = self.store_database(call, DatabaseAccess::Read, Some(&stated)).await?;
+        let (database, database_id, _) = self.store_database(call, DatabaseAccess::Read, Some(&stated)).await?;
         let driver = database.serving_driver().ok_or_else(|| error::unsupported(HOLD_VERSION))?;
-        let reader = reader_identity(incarnation, account);
+        let reader = reader_identity(database_id, account);
         principal.revalidate(self.0.node.now()).await.map_err(error::anomaly)?;
         self.check_hold_attachment(call, &database)?;
         let reply = driver.store_version_hold(reader, operation, &call.cancellation).await.map_err(error::anomaly)?;
@@ -121,7 +121,7 @@ impl Service {
                 key: Some(encode_key(key)), receiver: receiver.to_vec(),
             }),
         };
-        Ok(proto::HoldVersionReply { incarnation: incarnation.to_vec(), outcome: Some(outcome) }.encode_to_vec())
+        Ok(proto::HoldVersionReply { database_id: database_id.to_vec(), outcome: Some(outcome) }.encode_to_vec())
     }
 
     fn check_hold_attachment(&self, call: &Call, database: &Arc<Database>) -> Result<(), Status> {
@@ -140,7 +140,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn durable_reader_identity_includes_incarnation_authenticated_issuer_and_subject() {
+    fn durable_reader_identity_includes_database_id_authenticated_issuer_and_subject() {
         let account = (Some("https://issuer.example"), "reader");
         let original = reader_identity([1; 16], account);
         assert_eq!(reader_identity([1; 16], account), original);
@@ -154,13 +154,13 @@ mod tests {
     #[test]
     fn retain_requires_an_explicit_version_including_zero() {
         let request = |at| proto::HoldVersionRequest {
-            incarnation: vec![1; 16],
+            database_id: vec![1; 16],
             operation: Some(Operation::Retain(proto::RetainVersion { at, expires_at_micros: Some(100), change_history: Some(true) })),
         };
         assert!(decode_request(request(None)).is_err());
-        let (incarnation, operation) = decode_request(request(Some(0))).unwrap();
-        assert_eq!(incarnation, [1; 16]);
+        let (database_id, operation) = decode_request(request(Some(0))).unwrap();
+        assert_eq!(database_id, [1; 16]);
         assert!(matches!(operation, StoreVersionHoldRequest::Retain { basis, expires_at: Timestamp(100), change_history: true }
-            if basis == Basis::new(incarnation, 0)));
+            if basis == Basis::new(database_id, 0)));
     }
 }

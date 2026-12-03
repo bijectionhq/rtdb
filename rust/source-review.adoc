@@ -1134,7 +1134,7 @@ The explicit NullNode default conflict remains recorded with its original assert
 Ordered Metadata can send an explicit empty topic list and address an existing learned native broker by ID.
 Broker-only requests use version 1 or later, with version 4 as the minimum when auto-creation is disabled.
 The request remains bound to the selected native broker owner through retries and reconnects.
-Exact bootstrap endpoint and connection-incarnation targeting, actual native connection observations and the network/DLQ owner remain open.
+Exact bootstrap endpoint and connection-database-id targeting, actual native connection observations and the network/DLQ owner remain open.
 
 The passive producer metadata can retain an admitted resolved bootstrap address list, publish bootstrap and rebootstrap snapshots, and retain qualified Cluster node order for initial, full and partial response generations.
 The initial Cluster acquisition precedes backoff math.

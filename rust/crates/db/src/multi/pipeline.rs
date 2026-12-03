@@ -1884,7 +1884,7 @@ fn control_effect(record: &Record, position: u64) -> Option<FoldMetaEffect> {
 
 #[cfg(test)]
 mod waiting_tests {
-    use rtdb_types::kernel::{Incarnation, ObjectName, Pos, Publication};
+    use rtdb_types::kernel::{DatabaseId, ObjectName, Pos, Publication};
 
     use super::*;
 
@@ -1892,7 +1892,7 @@ mod waiting_tests {
         let publication = Publication {
             table_oid: 1,
             base: Pos(1),
-            inputs: (0..inputs).map(|seq| ObjectName { incarnation: Incarnation([1; 32]), seq }).collect(),
+            inputs: (0..inputs).map(|seq| ObjectName { database_id: DatabaseId([1; 32]), seq }).collect(),
             tail: None,
             outputs: Vec::new(),
             drop_markers_below: None,

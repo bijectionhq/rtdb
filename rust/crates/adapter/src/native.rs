@@ -32,8 +32,8 @@ pub fn resolve_submit(
     observed: Timestamp,
     lead_micros: u64,
 ) -> Outcome<SubmitDecision> {
-    if predecessor.head().cut.incarnation != writer.db_log
-        || request.incarnation != writer.db_log.0
+    if predecessor.head().cut.database_id != writer.db_log
+        || request.database_id != writer.db_log.0
     {
         return Err(proto::refusal::Reason::Fenced(proto::refusal::Fenced {
             epoch: None,
@@ -86,7 +86,7 @@ pub fn receipt_submit(database: DatabaseId, receipt: &rtdb_tx::transact::Receipt
     use rtdb_types::kernel::{Cut, Pos};
 
     let applied = tx::Head {
-        cut: Cut { incarnation: tx::log_incarnation(receipt.basis.incarnation()), through: Pos(receipt.basis.position()) },
+        cut: Cut { database_id: tx::log_database_id(receipt.basis.database_id()), through: Pos(receipt.basis.position()) },
         time: Some(receipt.system_time),
     };
     match receipt.adapter {
@@ -214,7 +214,7 @@ pub fn lower_data_submit(
         })
         .transpose()?;
     Ok(tx::Submit {
-        incarnation: writer.db_log.0,
+        database_id: writer.db_log.0,
         retry_key: request.retry_key.to_vec(),
         requested: Timestamp(request.requested_micros.ok_or_else(invalid)?),
         guards: request

@@ -17,7 +17,7 @@ use rtdb_storage::{
 };
 use rtdb_types::{
     Anomaly, Result, TableRef,
-    kernel::{Incarnation, ObjectName},
+    kernel::{DatabaseId, ObjectName},
 };
 
 /// The metadata root and its data and artefact children in a confirmed trie descriptor.
@@ -75,7 +75,7 @@ fn physical_edge(record: Option<&publication::PhysicalObject>) -> Result<Edge> {
         let record = record?;
         let name = record.name.as_ref()?;
         let name = PhysicalObjectName::from_history_name(ObjectName {
-            incarnation: Incarnation(name.incarnation.as_deref()?.try_into().ok()?),
+            database_id: DatabaseId(name.database_id.as_deref()?.try_into().ok()?),
             seq: name.sequence?,
         })?;
         let _length = record.length?;

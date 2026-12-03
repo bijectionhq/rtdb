@@ -1,5 +1,5 @@
 //! The erases a database reads under (IDEAL §4): those in its own erase ledger and in its lineage's, each ancestor's and
-//! each lost incarnation's it succeeds, issued before or after the fork alike.
+//! each lost database id's it succeeds, issued before or after the fork alike.
 //!
 //! An entity erased at `t_e` reads as absent at every cut for every version with system time at or below `t_e`,
 //! including a descendant's own later versions up to `t_e`; a version written after `t_e` is new data.

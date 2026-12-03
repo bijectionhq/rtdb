@@ -474,7 +474,7 @@ mod retained_capacity_tests {
             },
             sealing::cipher::Cipher,
         };
-        use rtdb_types::{StorageEpoch, kernel::Incarnation};
+        use rtdb_types::{StorageEpoch, kernel::DatabaseId};
         use std::{collections::BTreeMap, ops::RangeInclusive};
 
         struct ResolvedSource(BTreeMap<Src, SourcePosition>);
@@ -492,7 +492,7 @@ mod retained_capacity_tests {
             fn source_heads(&self) -> Option<&BTreeMap<Src, SourcePosition>> { Some(&self.0) }
         }
 
-        let ledger = ReclamationLedger::new(Ledger::memory(), Incarnation([4; 32]), Arc::new(Cipher::new(&[2; 32]).unwrap()));
+        let ledger = ReclamationLedger::new(Ledger::memory(), DatabaseId([4; 32]), Arc::new(Cipher::new(&[2; 32]).unwrap()));
         let writer = ledger.initialize(1, Bytes::new()).await.unwrap();
         let coordinate = SourcePosition::from_parts(0, 0);
         let edges = ResolvedSource(BTreeMap::from([(Src::Source, coordinate)]));

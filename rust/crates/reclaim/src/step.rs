@@ -5,20 +5,20 @@ use rtdb_types::kernel::{KeyName, Pos};
 use crate::graph::{clip_target, reach, reach_target};
 use crate::state::{AllocationRecord, AllocationStatus};
 use crate::{
-    Digest, Edge, EdgeSet, Edges, Incarnation, Installed, Name, Owner, Position, Reason, Refusal,
+    Digest, Edge, EdgeSet, Edges, DatabaseId, Installed, Name, Owner, Position, Reason, Refusal,
     Root, RootId, SourcePosition, State, Target,
 };
 
 pub fn create(
     state: &State,
     edges: &dyn Edges,
-    producer: Incarnation,
+    producer: DatabaseId,
     name: &Name,
     digest: Digest,
     children: &[Edge],
 ) -> Result<State, Refusal> {
     state.require_active()?;
-    if !matches!(name, Name::Obj(object) if object.incarnation == producer) {
+    if !matches!(name, Name::Obj(object) if object.database_id == producer) {
         return Err(Refusal::WrongProducer(name.clone()));
     }
     let reachable = reach(state, edges);
@@ -69,8 +69,8 @@ impl State {
     pub fn allocate_key(
         &self,
         installed: Installed<'_>,
-        producer: Incarnation,
-        domain: Incarnation,
+        producer: DatabaseId,
+        domain: DatabaseId,
         generation: u64,
     ) -> Result<Self, Refusal> {
         if !std::ptr::eq(installed.state, self) {
@@ -94,7 +94,7 @@ impl State {
 
 fn allocate(
     state: &State,
-    producer: Incarnation,
+    producer: DatabaseId,
     name: Name,
     digest: Option<Digest>,
     edges: EdgeSet,
@@ -121,7 +121,7 @@ fn allocate(
 pub fn retain_session(
     state: &State,
     edges: &dyn Edges,
-    session: Incarnation,
+    session: DatabaseId,
     id: RootId,
     target: Target,
 ) -> Result<State, Refusal> {
@@ -230,7 +230,7 @@ pub(crate) fn validate_target(state: &State, target: &Target) -> Result<(), Refu
     for name in &target.names {
         match name {
             Name::Cut(cut) => {
-                if cut.incarnation != state.database {
+                if cut.database_id != state.database {
                     return Err(Refusal::InvalidTarget);
                 }
                 validate_cut(state, cut.through.0)?;
@@ -287,7 +287,7 @@ pub fn release(state: &State, id: RootId, reason: Reason) -> Result<State, Refus
 
 pub fn release_allocation(
     state: &State,
-    producer: Incarnation,
+    producer: DatabaseId,
     name: &Name,
 ) -> Result<State, Refusal> {
     let Some(allocation) = state.allocations.get(name) else {

@@ -272,7 +272,7 @@ impl ResponseRelease<'_> {
     fn require_authority(&self, authority: CustodyCarrierAuthority) -> Result<()> {
         if self.cancellation.is_cancelled()
             || self.original.authority(self.driver)? != authority
-            || self.driver.incarnation() != authority.incarnation
+            || self.driver.database_id() != authority.database_id
         {
             return Err(release_unavailable());
         }
@@ -415,12 +415,12 @@ mod tests {
     use super::*;
     use crate::serving::{ChangePage, Changes, QuerySource, QueryView};
 
-    const INCARNATION: [u8; 16] = [1; 16];
+    const DATABASE_ID: [u8; 16] = [1; 16];
     const GROUP: CustodyGroupId = [2; 16];
 
     fn head() -> HeadState {
         let store: Arc<dyn rtdb_storage::ObjectStore> = Arc::new(rtdb_storage::MemoryStore::default());
-        HeadState::empty(rtdb_storage::reclaim::names::legacy_incarnation(uuid::Uuid::from_bytes(INCARNATION)), FoldMeta::new(INCARNATION), &store,
+        HeadState::empty(rtdb_storage::reclaim::names::legacy_database_id(uuid::Uuid::from_bytes(DATABASE_ID)), FoldMeta::new(DATABASE_ID), &store,
             rtdb_index::catalog::PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)), Default::default(), rtdb_types::LineageKeys::for_tests())
     }
 
@@ -438,8 +438,8 @@ mod tests {
 
     #[async_trait]
     impl ServingDriver for Driver {
-        fn incarnation(&self) -> [u8; 16] {
-            INCARNATION
+        fn database_id(&self) -> [u8; 16] {
+            DATABASE_ID
         }
         fn features(&self) -> &[&str] {
             &[]
@@ -482,7 +482,7 @@ mod tests {
         async fn transact(&self, request: Transact, _: &CancellationToken) -> Result<Receipt> {
             let mut state = self.state.lock().await;
             let position = state.head().cut().basis.position() + 1;
-            let claims = ClaimSealer::new(INCARNATION, [3; 32]);
+            let claims = ClaimSealer::new(DATABASE_ID, [3; 32]);
             let receipt = match state.resolve(
                 &request,
                 position,
@@ -676,7 +676,7 @@ mod tests {
             .commitment(GROUP);
         let registration = CustodyReleaseRegistration {
             authority: CustodyCarrierAuthority {
-                incarnation: INCARNATION,
+                database_id: DATABASE_ID,
                 source_history: [6; 32],
                 installation: [7; 16],
                 registry: [8; 32],

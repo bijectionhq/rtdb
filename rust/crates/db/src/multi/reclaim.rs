@@ -57,7 +57,7 @@ impl MultiDatabase {
             Err(error) => Err(error),
         };
         if let Err(error) = armed {
-            tracing::error!(metric = "rtdb_obligation_arm_failed", inc = %self.options.database, code = %error.code,
+            tracing::error!(metric = "rtdb_obligation_arm_failed", db_id = %self.options.database, code = %error.code,
                 "A revoked custody key's retry could not be armed; the next commit or writer start retries it");
         }
     }

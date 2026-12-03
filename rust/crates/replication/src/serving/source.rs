@@ -16,7 +16,7 @@ use super::{NativeCheckpointAuthority, NativeRequest, NativeServingScope};
 
 pub(crate) struct SourceAuthority {
     store: Arc<dyn ObjectStore>,
-    incarnation: Uuid,
+    database_id: Uuid,
     key: OnceCell<SourceAdmissionKey>,
     generation: Option<SourceGeneration>,
 }
@@ -75,13 +75,13 @@ impl ClaimVerifier for SourceClaims {
 }
 
 impl SourceAuthority {
-    pub(crate) fn new(store: Arc<dyn ObjectStore>, incarnation: [u8; 16]) -> Self {
-        Self { store, incarnation: Uuid::from_bytes(incarnation), key: OnceCell::new(), generation: None }
+    pub(crate) fn new(store: Arc<dyn ObjectStore>, database_id: [u8; 16]) -> Self {
+        Self { store, database_id: Uuid::from_bytes(database_id), key: OnceCell::new(), generation: None }
     }
 
     pub(super) fn with_generation(mut self, authority: NativeCheckpointAuthority, memory: Arc<MemoryBudget>) -> Self {
         let mut binding = b"rtdb/source-admission/v2/".to_vec();
-        binding.extend_from_slice(self.incarnation.as_bytes());
+        binding.extend_from_slice(self.database_id.as_bytes());
         let stream = rtdb_crypt::stored_frame_digest(&binding);
         self.generation = Some(SourceGeneration { authority, stream, memory });
         self
@@ -89,7 +89,7 @@ impl SourceAuthority {
 
     async fn key(&self, create: bool) -> Result<&SourceAdmissionKey> {
         self.key.get_or_try_init(|| async {
-            let key = ObjectKey::new(format!("~rtdb-v1/{}/source-admission-key", self.incarnation))?;
+            let key = ObjectKey::new(format!("~rtdb-v1/{}/source-admission-key", self.database_id))?;
             let stored = match self.store.get_fresh_exact(&key, 32).await {
                 Err(Error::MissingObject(_)) if create => {
                     let generated = SourceAdmissionKey::generate()?;
@@ -137,7 +137,7 @@ impl SourceAuthority {
         let bytes = Zeroizing::new(encoding::encode_versioned(ADMISSION_VERSION, &admission).map_err(|_| admission_encoding())?);
         match &self.generation {
             Some(generation) => generation.seal(&bytes).await,
-            None => Ok(self.key(true).await?.seal(self.incarnation, &bytes)?.into()),
+            None => Ok(self.key(true).await?.seal(self.database_id, &bytes)?.into()),
         }
     }
 
@@ -159,7 +159,7 @@ impl SourceAuthority {
             (None, false) => {
                 if let Err(error) = SourceAdmissionKey::check_envelope(bytes) { return Ok(Err(error)); }
                 let key = self.key(false).await?;
-                match key.open(self.incarnation, bytes) {
+                match key.open(self.database_id, bytes) {
                     Ok(clear) => clear,
                     Err(error) => return Ok(Err(error)),
                 }
@@ -279,7 +279,7 @@ mod tests {
         let memory = MemoryBudget::new(1 << 20);
         let keys: Arc<dyn KeyService> = Arc::new(LocalKeyService::default());
         let generation = ServiceGeneration {
-            domain: rtdb_storage::reclaim::names::legacy_incarnation(Uuid::from_bytes(database)),
+            domain: rtdb_storage::reclaim::names::legacy_database_id(Uuid::from_bytes(database)),
             generation: 3,
         };
         keys.create(generation).await.unwrap();
@@ -325,7 +325,7 @@ mod tests {
     async fn source_reopen_authenticates_the_canonical_request_scope_and_claim_verdict() {
         let database = Uuid::from_bytes([7; 16]);
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let domain = rtdb_storage::reclaim::names::legacy_incarnation(database);
+        let domain = rtdb_storage::reclaim::names::legacy_database_id(database);
         let keys: Arc<dyn KeyService> = Arc::new(LocalKeyService::default());
         let key = TokenKey::create(keys.as_ref(), ServiceGeneration { domain, generation: 0 }).await.unwrap();
         let tokens = TokenAuthority::new(database, keys, domain, Arc::new(Keys(key)));
@@ -376,15 +376,15 @@ mod release_tests {
 
     #[tokio::test]
     async fn trusted_source_release_reopens_only_with_its_canonical_request_and_private_namespace() {
-        let incarnation = [1; 16];
+        let database_id = [1; 16];
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let submitter = SourceAuthority::new(Arc::clone(&store), incarnation);
-        let writer = SourceAuthority::new(store, incarnation);
+        let submitter = SourceAuthority::new(Arc::clone(&store), database_id);
+        let writer = SourceAuthority::new(store, database_id);
         let command = TrustedCustodyRelease {
             release: CustodyRelease {
                 registration: CustodyReleaseRegistration {
                     authority: CustodyCarrierAuthority {
-                        incarnation, source_history: [2; 32], installation: [3; 16], registry: [4; 32], original_writer: [5; 32],
+                        database_id, source_history: [2; 32], installation: [3; 16], registry: [4; 32], original_writer: [5; 32],
                     },
                     group: [6; 16], original: [7; 32], occurrence: [8; 32], carrier_receipt_sha256: [15; 32], expires_at: Timestamp(100),
                     part: CustodyResponsePart {
@@ -394,7 +394,7 @@ mod release_tests {
                 phase: CustodyReleasePhase::Disposed { evidence_sha256: [13; 32] },
             },
             writer: CustodyWriterFence {
-                table: TableRef::new("public", "installation"), id: EntityId::Integer(1), valid_at: Timestamp(10), written: Basis::new(incarnation, 2),
+                table: TableRef::new("public", "installation"), id: EntityId::Integer(1), valid_at: Timestamp(10), written: Basis::new(database_id, 2),
             },
         };
         let request = command.clone().into_request();
@@ -421,7 +421,7 @@ mod release_tests {
 
         let admit = TrustedCustodyCommand::Admit(TrustedCustodyAdmission {
             admission: CustodyResponseAdmission { registrations: vec![command.release.registration],
-                frame_sha256: [16; 32], read_proofs_sha256: Some([17; 32]), selected_basis: Basis::new(incarnation, 3), key_generation: Some(7) },
+                frame_sha256: [16; 32], read_proofs_sha256: Some([17; 32]), selected_basis: Basis::new(database_id, 3), key_generation: Some(7) },
             writer: command.writer,
         });
         let transaction = admit.clone().into_request().unwrap();

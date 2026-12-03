@@ -14,7 +14,7 @@ The rest of this document describes the listener's contract for a host that does
 Run `ServerDriver::run(self)` and publish `ServerHandle::address()` as `FollowerAssignment.endpoint` only for that assignment.
 The bound address identifies the transport, while a successful authenticated progress probe establishes readiness.
 The worker can pass that endpoint, the TLS trust and the Basic credential to `native_store_runtime::rtdb::FollowerRoute::plain_multi`.
-Send exactly one `x-xtdb-database` header on each call with the value `NAME@INCARNATION`, where the incarnation is 32 lowercase hex digits without hyphens.
+Send exactly one `x-xtdb-database` header on each call with the value `NAME@DATABASE_ID`, where the database id is 32 lowercase hex digits without hyphens.
 The listener admits authenticated Flight handshake, `rtdb.v1.Capabilities`, the exact scope actions and Query DoGet.
 With a linked Store release, a verified handshake that agrees on that release also admits `rtdb.store.v1.Read`, `Watch`, `ChangedKeys` and `Rank` for the assigned database.
 Capabilities advertises `query`, `query.track`, `query.page`, `query.applied-position`, `query.follower-progress` and `query.exact-scope`.
@@ -32,7 +32,7 @@ Use `Source { branch: "main", layer: MERGED, at: Latest | AtLeast(basis) | Exact
 Latest and AtLeast capture the current locally applied cut.
 An ahead request can be retried as apply progresses.
 Exactly echoes the retained cut byte-for-byte, including on an empty or continued page.
-Tracking and pagination use the existing native token authority for the same incarnation.
+Tracking and pagination use the existing native token authority for the same database id.
 Receiver clock and protected release evidence require their owning routes.
 
 Use `rtdb.v1.OpenExactRead` with the exact Basis, tracking mode and a TTL of at most 2,000 milliseconds.
@@ -49,20 +49,20 @@ An expired scope fails with `rtdb/exact-scope-expired`.
 
 For `FollowerPlacement::watermarks`, issue `SELECT 1 LIMIT 0` at `Exactly(actual_basis)` with `QueryRequest.observe_applied_position = true` (tag 9) over the same private TLS route.
 Check that `QueryTrailer.basis` (tag 1) exactly equals `actual_basis` and `QueryTrailer.applied_position` (tag 8) is present.
-Require `QueryTrailer.follower_progress` (tag 9) and compare the database, incarnation, positive placement epoch, assignment ID and endpoint to the installed assignment.
+Require `QueryTrailer.follower_progress` (tag 9) and compare the database, database id, positive placement epoch, assignment ID and endpoint to the installed assignment.
 `FollowerProgress.writer_head` (tag 6) is the opaque Basis of the settled writer head and `FollowerProgress.writer_head_position` (tag 7) is its comparable position.
 Return the selected Basis and position as `applied`, the two writer-head fields as `writer_head`, and the native oldest retained cut and position as `retained_from`.
 The retained floor helps choose a worker and each native open verifies the actual cut.
-Both positions come from the incarnation's recorded transaction cuts and may skip log positions used for controls or unsettled transactions.
+Both positions come from the database id's recorded transaction cuts and may skip log positions used for controls or unsettled transactions.
 The writer head is sampled from the authenticated committed log prefix after the replica takes its local selection, with a live writer lease in that prefix.
-Subtract positions only within the verified assignment's incarnation and keep both Basis values opaque.
+Subtract positions only within the verified assignment's database id and keep both Basis values opaque.
 The progress reply is authenticated by the live TLS connection to that assignment's endpoint.
 
 | Condition | Flight result |
 | --- | --- |
 | Exactly or AtLeast names a cut ahead of local apply | `rtdb/basis-ahead` |
 | Exact cut no longer readable or no retained cut at that position | `rtdb/cursor-expired` or `rtdb/erased-under-view` |
-| Basis belongs to another incarnation | `rtdb/foreign-basis` |
+| Basis belongs to another database id | `rtdb/foreign-basis` |
 | Selector differs from the installed assignment | `rtdb/follower-assignment` |
 | Exact local attachment has detached | `rtdb/follower-unavailable` |
 | Writer head cannot cover the selected cut or its current lease is absent | `rtdb/follower-progress-unavailable` |

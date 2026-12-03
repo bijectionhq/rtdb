@@ -9,7 +9,7 @@ use rtdb_format::keys::{ArtefactId, ArtefactOwner, TableSlug, TrieKey};
 use rtdb_maintenance::{ArtefactBuilder, ArtefactDefinition, ArtefactDriver, ArtefactJob, SnapshotSource, available_artefact_jobs, retired_artefacts, stray_artefacts};
 use rtdb_storage::{ObjectKey, ObjectStore};
 use rtdb_trie::TrieConfig;
-use rtdb_types::{Result, StorageEpoch, StorageVersion, TableRef, Timestamp, kernel::{Incarnation, Pos}};
+use rtdb_types::{Result, StorageEpoch, StorageVersion, TableRef, Timestamp, kernel::{DatabaseId, Pos}};
 use tokio_util::sync::CancellationToken;
 
 fn table() -> TableRef { TableRef::new("public", "docs") }
@@ -47,7 +47,7 @@ fn settled_live_tries_lacking_an_artefact_become_jobs_current_side_and_higher_le
 /// A partition over `value` with a catalog root installed, as the lane plans derived publications against one.
 fn headed(value: PartitionValue) -> Arc<PartitionState> {
     let store: Arc<dyn ObjectStore> = Arc::new(rtdb_storage::MemoryStore::default());
-    let catalog = BoundedCatalog::empty(Incarnation([0; 32]), value.table_catalog().as_ref().clone(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)));
+    let catalog = BoundedCatalog::empty(DatabaseId([0; 32]), value.table_catalog().as_ref().clone(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)));
     let trie_catalog = Arc::clone(value.trie_catalog());
     let state = Arc::new(PartitionState::new(value));
     state.install_head(Arc::new(catalog), Arc::new(FoldMeta::new([0; 16])), trie_catalog);
@@ -246,7 +246,7 @@ async fn build_all_deciding(decision: Decision) -> Result<()> {
 
 #[tokio::test]
 async fn a_superseded_input_or_a_repeated_publication_is_an_outcome_and_any_other_refusal_fails_the_job() {
-    let superseded = rtdb_types::kernel::ObjectName { incarnation: Incarnation([0; 32]), seq: 1 };
+    let superseded = rtdb_types::kernel::ObjectName { database_id: DatabaseId([0; 32]), seq: 1 };
     build_all_deciding(Decision::InputNotLive(superseded)).await.unwrap();
     build_all_deciding(Decision::AlreadyApplied).await.unwrap();
     assert!(build_all_deciding(Decision::TailMismatch).await.is_err());

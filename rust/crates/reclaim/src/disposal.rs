@@ -1,5 +1,5 @@
 use crate::{
-    AllocationRecord, Edges, Epoch, Explanation, Grant, Incarnation, Name, Owner, Position,
+    AllocationRecord, Edges, Epoch, Explanation, Grant, DatabaseId, Name, Owner, Position,
     ReadOutcome, Reason, Refusal, RestoreError, Root, RootId, Settled, State, StateImage,
     erase::{
         DisposalAuthorization, EraseRestoreError, ErasureState, ErasureStateImage, TerminalReadback,
@@ -36,7 +36,7 @@ pub struct TerminalState(State);
 impl TerminalState {
     /// Restore the authenticated terminal ledger image.
     /// Validate the erasure subrecord from the same revision with [`Self::restore_erasure`].
-    pub fn restore(database: Incarnation, image: TerminalStateImage) -> Result<Self, RestoreError> {
+    pub fn restore(database: DatabaseId, image: TerminalStateImage) -> Result<Self, RestoreError> {
         State::restore_image(database, image.ledger, Some(image.disposal)).map(Self)
     }
 
@@ -53,7 +53,7 @@ impl TerminalState {
         }) {
             return Err(EraseRestoreError::InvalidDisposal);
         }
-        ErasureState::restore_erasure(&self.0, marker.terminal.incarnation, image)
+        ErasureState::restore_erasure(&self.0, marker.terminal.database_id, image)
     }
 
     pub fn to_image(&self) -> TerminalStateImage {
@@ -85,7 +85,7 @@ impl TerminalState {
         crate::classify(&self.0, root, cut)
     }
 
-    pub fn classify_session(&self, session: Incarnation, cut: Position) -> ReadOutcome {
+    pub fn classify_session(&self, session: DatabaseId, cut: Position) -> ReadOutcome {
         crate::classify_session(&self.0, session, cut)
     }
 
@@ -123,7 +123,7 @@ impl TerminalState {
         self.0.is_settled(name)
     }
 
-    pub fn end_fork(&self, child: Incarnation) -> Result<Self, Refusal> {
+    pub fn end_fork(&self, child: DatabaseId) -> Result<Self, Refusal> {
         crate::end(&self.0, Owner::Fork(child), Reason::Released).map(Self)
     }
 }

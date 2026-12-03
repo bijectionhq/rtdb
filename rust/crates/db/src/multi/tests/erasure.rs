@@ -12,7 +12,7 @@ async fn erased_in_a_family() -> (Cell, MultiDatabase, MultiDatabase) {
     parent.transact(&put(1, 1, "inherited")).await.unwrap();
     parent.transact(&put(2, 2, "kept")).await.unwrap();
     let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+    parent.fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
     let mut child = cell.writer(CHILD, 1).await;
     cell.at(2_000);
@@ -164,8 +164,8 @@ async fn a_lost_databases_successor_and_the_forks_taken_before_the_loss_are_cove
     let mut parent = cell.writer(DATABASE, 1).await;
     parent.transact(&put(1, 1, "shared")).await.unwrap();
     let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
-    parent.fork(rtdb_lineage::Inc(SIBLING), at).await.unwrap();
+    parent.fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
+    parent.fork(rtdb_lineage::LineageDbId(SIBLING), at).await.unwrap();
     cell.loss_successor(DATABASE, at, root).await;
     cell.child_for(SIBLING, DATABASE, at, root).await;
     drop(parent);
@@ -210,7 +210,7 @@ async fn a_descendants_unflushed_version_is_hidden_at_once_and_never_reaches_an_
     let mut parent = cell.writer(DATABASE, 1).await;
     parent.transact(&put(1, 2, "kept")).await.unwrap();
     let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+    parent.fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
     let mut child = cell.writer(CHILD, 1).await;
     cell.at(2_000);
@@ -287,8 +287,8 @@ async fn a_fork_taken_before_a_loss_reads_the_successors_its_lost_parents_succes
     parent.transact(&put(1, 1, "erased")).await.unwrap();
     parent.transact(&put(2, 2, "kept")).await.unwrap();
     let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
-    parent.fork(rtdb_lineage::Inc(SIBLING), at).await.unwrap();
+    parent.fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
+    parent.fork(rtdb_lineage::LineageDbId(SIBLING), at).await.unwrap();
     cell.loss_successor(DATABASE, at, root).await;
     cell.child_for(SIBLING, DATABASE, at, root).await;
     drop(parent);
@@ -318,7 +318,7 @@ async fn a_fork_child_derives_the_same_iids_as_its_parent() {
     let mut parent = cell.writer(DATABASE, 1).await;
     parent.transact(&put_subject(1, 0)).await.unwrap();
     let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+    parent.fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
     let child = cell.writer(CHILD, 1).await;
     let subject = EntityId::String(SUBJECT.into());
@@ -376,7 +376,7 @@ async fn an_erase_covers_a_descendants_dropped_table_file_that_only_an_older_ret
     let mut parent = cell.writer(DATABASE, 1).await;
     parent.transact(&put(1, 2, "kept")).await.unwrap();
     let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+    parent.fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
     let mut child = cell.writer(CHILD, 1).await;
     cell.at(2_000);
@@ -598,7 +598,7 @@ async fn a_parked_descendants_sketch_page_is_punctured_and_its_first_root_after_
     let mut parent = cell.writer(DATABASE, 1).await;
     parent.transact(&put(1, 1, "inherited")).await.unwrap();
     let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+    parent.fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
     let mut child = cell.writer(CHILD, 1).await;
     cell.at(2_000);
@@ -676,7 +676,7 @@ async fn an_erase_punctures_what_an_ended_ancestor_holds_that_only_its_subtree_r
     let mut parent = cell.writer(DATABASE, 1).await;
     parent.transact(&put(1, 1, "inherited")).await.unwrap();
     let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+    parent.fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
     drop(parent);
     cell.storage.dispose(DATABASE).await.unwrap();

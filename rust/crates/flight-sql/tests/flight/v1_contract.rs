@@ -5,9 +5,9 @@ async fn store_changed_keys_resumes_within_one_commit_and_covers_the_quiet_tail(
     use rtdb_flight_sql::rtdb::store::v1 as store;
     use rtdb_node::serving::NativeServingAuthority;
 
-    let incarnation = [54; 16];
+    let database_id = [54; 16];
     let resources: FixtureResources = Box::new(move |clock| Arc::new(super::fixture_resources(clock)
-        .with_native_serving_authority("xtdb", NativeServingAuthority { incarnation, checkpoints: None })));
+        .with_native_serving_authority("xtdb", NativeServingAuthority { database_id, checkpoints: None })));
     let running = Running::start_with_clocked_resources(
         Some("secret"), FlightConfig { store_only: true, ..Default::default() },
         &[], None, Default::default(), Some(resources),
@@ -27,7 +27,7 @@ async fn store_changed_keys_resumes_within_one_commit_and_covers_the_quiet_tail(
         vec![write(b"z", Some(vec![4]))],
     ].into_iter().enumerate() {
         let append = store::AppendRequest {
-            key: vec![ordinal as u8 + 1; 16], incarnation: incarnation.to_vec(), writes, ..Default::default()
+            key: vec![ordinal as u8 + 1; 16], database_id: database_id.to_vec(), writes, ..Default::default()
         };
         let replies = writer.action("rtdb.store.v1.Append", append.encode_to_vec().into()).await.unwrap();
         let reply = store::AppendReply::decode(replies[0].body.clone()).unwrap();
@@ -37,7 +37,7 @@ async fn store_changed_keys_resumes_within_one_commit_and_covers_the_quiet_tail(
 
     let [first, deleted, quiet]: [u64; 3] = versions.try_into().unwrap();
     let mut request = store::ChangedKeysRequest {
-        incarnation: incarnation.to_vec(),
+        database_id: database_id.to_vec(),
         ranges: vec![store::KeyRange { start: b"k".to_vec(), end: Some(b"l".to_vec()) }; 2],
         after: first - 1, through: quiet, after_key: None, limit: 1, retention: None,
     };
@@ -49,7 +49,7 @@ async fn store_changed_keys_resumes_within_one_commit_and_covers_the_quiet_tail(
     ] {
         let replies = reader.action("rtdb.store.v1.ChangedKeys", request.encode_to_vec().into()).await.unwrap();
         let reply = store::ChangedKeysReply::decode(replies[0].body.clone()).unwrap();
-        assert_eq!(reply.incarnation, incarnation);
+        assert_eq!(reply.database_id, database_id);
         assert_eq!(reply.version, version);
         assert_eq!(reply.covered_through, through);
         assert_eq!(reply.keys, key.into_iter().map(|key| key.to_vec()).collect::<Vec<_>>());
@@ -65,9 +65,9 @@ async fn store_watch_returns_the_first_touch_and_resumes_across_disjoint_writes(
     use rtdb_flight_sql::rtdb::store::v1 as store;
     use rtdb_node::serving::NativeServingAuthority;
 
-    let incarnation = [53; 16];
+    let database_id = [53; 16];
     let resources: FixtureResources = Box::new(move |clock| Arc::new(super::fixture_resources(clock)
-        .with_native_serving_authority("xtdb", NativeServingAuthority { incarnation, checkpoints: None })));
+        .with_native_serving_authority("xtdb", NativeServingAuthority { database_id, checkpoints: None })));
     let running = Running::start_with_clocked_resources(
         Some("secret"), FlightConfig { store_only: true, ..Default::default() },
         &[], None, Default::default(), Some(resources),
@@ -84,7 +84,7 @@ async fn store_watch_returns_the_first_touch_and_resumes_across_disjoint_writes(
         (b"a", Some(vec![4])), (b"z", None), (b"m", Some(vec![6]))].into_iter().enumerate()
     {
         let append = store::AppendRequest {
-            key: vec![ordinal as u8 + 1; 16], incarnation: incarnation.to_vec(),
+            key: vec![ordinal as u8 + 1; 16], database_id: database_id.to_vec(),
             writes: vec![store::Write { key: key.to_vec(), value, ..Default::default() }],
             ..Default::default()
         };
@@ -104,12 +104,12 @@ async fn store_watch_returns_the_first_touch_and_resumes_across_disjoint_writes(
         (None, &[][..]),
     ] {
         let request = store::WatchRequest {
-            incarnation: incarnation.to_vec(), ranges: watched.clone(), after,
+            database_id: database_id.to_vec(), ranges: watched.clone(), after,
             wait_millis: if touched.is_some() { 0 } else { 10 }, retention: None,
         };
         let replies = reader.action("rtdb.store.v1.Watch", request.encode_to_vec().into()).await.unwrap();
         let reply = store::WatchReply::decode(replies[0].body.clone()).unwrap();
-        assert_eq!(reply.incarnation, incarnation);
+        assert_eq!(reply.database_id, database_id);
         assert_eq!(reply.touched, touched);
         assert_eq!(reply.through, touched.unwrap_or(positions[5]));
         assert_eq!(reply.matched_ranges, matched_ranges);
@@ -410,7 +410,7 @@ async fn exact_replica_sessions_serve_only_exact_queries_outside_the_writer_cata
 
     let installation = uuid::Uuid::new_v4();
     let instance = uuid::Uuid::new_v4();
-    let database = uuid::Uuid::from_bytes(FIXTURE_INCARNATION);
+    let database = uuid::Uuid::from_bytes(FIXTURE_DATABASE_ID);
     let tokens = fixture_tokens(database).await;
     let memory = MemoryBudget::new(1 << 27);
     let driver = Arc::new(AppliedFixture {
@@ -621,7 +621,7 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
 
     let installation = uuid::Uuid::new_v4();
     let instance = uuid::Uuid::new_v4();
-    let database = uuid::Uuid::from_bytes(FIXTURE_INCARNATION);
+    let database = uuid::Uuid::from_bytes(FIXTURE_DATABASE_ID);
     let keys: Arc<dyn KeyService> = Arc::new(LocalKeyService::default());
     let token_gen = fixture_generation(database, 0);
     let data_gen = fixture_generation(database, 1);
@@ -656,7 +656,7 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
 
     #[async_trait]
     impl rtdb_node::serving::ServingDriver for FencedExactDriver {
-        fn incarnation(&self) -> [u8; 16] { self.inner.incarnation() }
+        fn database_id(&self) -> [u8; 16] { self.inner.database_id() }
         fn token_authority(&self) -> Option<rtdb_crypt::tokens::TokenAuthority> { self.inner.token_authority() }
         fn features(&self) -> &[&str] { self.inner.features() }
 
@@ -903,9 +903,9 @@ async fn a_store_access_probe_binds_a_verified_denial_to_the_placed_store() {
 
     const PROBE: &str = "x-rtdb-store-access-probe-bin";
     const DENIAL: &str = "x-rtdb-store-access-denial-bin";
-    let incarnation = [54; 16];
+    let database_id = [54; 16];
     let resources: FixtureResources = Box::new(move |clock| Arc::new(super::fixture_resources(clock)
-        .with_native_serving_authority("catalog", NativeServingAuthority { incarnation, checkpoints: None })));
+        .with_native_serving_authority("catalog", NativeServingAuthority { database_id, checkpoints: None })));
     let running = Running::start_with_clocked_resources(
         None, FlightConfig::default(), &["catalog"], None, Default::default(), Some(resources),
     ).await;
@@ -933,14 +933,14 @@ async fn a_store_access_probe_binds_a_verified_denial_to_the_placed_store() {
         headers.insert_bin(PROBE, tonic::metadata::MetadataValue::from_bytes(&expected));
         request
     };
-    let refusal = client.handshake(probe("tenant:secret", incarnation)).await.err().unwrap();
+    let refusal = client.handshake(probe("tenant:secret", database_id)).await.err().unwrap();
     assert_eq!(refusal.code(), tonic::Code::PermissionDenied);
     let details = refusal.metadata().get_bin(DENIAL).unwrap().to_bytes().unwrap();
     assert_eq!(StoreAccessDenial::decode(details).unwrap(), StoreAccessDenial {
-        database: "catalog".into(), incarnation: incarnation.to_vec(), principal: "tenant".into(),
+        database: "catalog".into(), database_id: database_id.to_vec(), principal: "tenant".into(),
     });
     assert!(!refusal.metadata().contains_key("authorization"));
-    for (credential, expected) in [("tenant:wrong", incarnation), ("tenant:secret", [1; 16]), ("owner:secret", incarnation)] {
+    for (credential, expected) in [("tenant:wrong", database_id), ("tenant:secret", [1; 16]), ("owner:secret", database_id)] {
         let refusal = client.handshake(probe(credential, expected)).await.err().unwrap();
         assert!(refusal.metadata().get_bin(DENIAL).is_none());
     }
@@ -960,9 +960,9 @@ async fn exact_logical_store_handoff_requires_the_owner_and_admits_only_its_succ
     const CLAIM: &str = "rtdb.store.v1.ClaimWriter";
     const FENCE: &str = "rtdb.store.v1.FenceWriter";
 
-    let incarnation = [53; 16];
+    let database_id = [53; 16];
     let resources: FixtureResources = Box::new(move |clock| Arc::new(super::fixture_resources(clock)
-        .with_native_serving_authority("xtdb", NativeServingAuthority { incarnation, checkpoints: None })));
+        .with_native_serving_authority("xtdb", NativeServingAuthority { database_id, checkpoints: None })));
     let running = Running::start_with_clocked_resources(
         None, FlightConfig::default(), &["xtdb"], None, Default::default(), Some(resources),
     ).await;
@@ -986,7 +986,7 @@ async fn exact_logical_store_handoff_requires_the_owner_and_admits_only_its_succ
     let mut data = Client::handshake(&server, Some("data:secret"), Some("xtdb"), None, true).await;
 
     let order = store::HandoffWriterRequest {
-        incarnation: incarnation.to_vec(), operation: vec![1; 16], predecessor: None, successor: Some(vec![3; 16]),
+        database_id: database_id.to_vec(), operation: vec![1; 16], predecessor: None, successor: Some(vec![3; 16]),
     };
     assert_eq!(data.action(HANDOFF, order.encode_to_vec().into()).await.unwrap_err().code(), tonic::Code::PermissionDenied);
     let response = owner.action(HANDOFF, order.encode_to_vec().into()).await.unwrap();
@@ -995,13 +995,13 @@ async fn exact_logical_store_handoff_requires_the_owner_and_admits_only_its_succ
     let epoch = first.close.unwrap().epoch;
 
     let wrong = store::ClaimWriterRequest {
-        incarnation: incarnation.to_vec(), epoch, assignment: vec![4; 16], attempt: vec![5; 16],
+        database_id: database_id.to_vec(), epoch, assignment: vec![4; 16], attempt: vec![5; 16],
         reading_floor_micros: None,
     };
     assert_eq!(data.action(CLAIM, wrong.encode_to_vec().into()).await.unwrap_err().code(), tonic::Code::Aborted);
     let claim = store::ClaimWriterRequest { assignment: vec![3; 16], ..wrong };
     data.action(CLAIM, claim.encode_to_vec().into()).await.unwrap();
-    let bypass = store::FenceWriterRequest { incarnation: incarnation.to_vec(), epoch: epoch + 1, writer: None };
+    let bypass = store::FenceWriterRequest { database_id: database_id.to_vec(), epoch: epoch + 1, writer: None };
     assert_eq!(owner.action(FENCE, bypass.encode_to_vec().into()).await.unwrap_err().code(), tonic::Code::PermissionDenied);
 
     let release = store::HandoffWriterRequest {
@@ -1029,9 +1029,9 @@ async fn store_appends_require_the_latest_claim_for_the_same_placement() {
     const CLAIM: &str = "rtdb.store.v1.ClaimWriter";
     const APPEND: &str = "rtdb.store.v1.Append";
     const READ: &str = "rtdb.store.v1.Read";
-    let incarnation = [53; 16];
+    let database_id = [53; 16];
     let resources: FixtureResources = Box::new(move |clock| Arc::new(super::fixture_resources(clock)
-        .with_native_serving_authority("xtdb", NativeServingAuthority { incarnation, checkpoints: None })));
+        .with_native_serving_authority("xtdb", NativeServingAuthority { database_id, checkpoints: None })));
     let config = FlightConfig { store_only: true, ..Default::default() };
     let running = Running::start_with_clocked_resources(
         Some("secret"), config, &[], None, Default::default(), Some(resources),
@@ -1042,16 +1042,16 @@ async fn store_appends_require_the_latest_claim_for_the_same_placement() {
     })).await.unwrap().unwrap();
     let mut client = connect_linked_store(&running.server).await;
 
-    let order = |epoch, writer| store::FenceWriterRequest { incarnation: incarnation.to_vec(), epoch, writer }.encode_to_vec().into();
+    let order = |epoch, writer| store::FenceWriterRequest { database_id: database_id.to_vec(), epoch, writer }.encode_to_vec().into();
     let append = |key, writer_fence| store::AppendRequest {
         claim_alternative: None,
-        key: vec![key; 16], incarnation: incarnation.to_vec(), writer_fence,
+        key: vec![key; 16], database_id: database_id.to_vec(), writer_fence,
         writes: vec![store::Write { key: vec![b'h', key], value: Some(vec![key]), ..Default::default() }],
         ..Default::default()
     }.encode_to_vec().into();
     let writer = [3; 16].to_vec();
     let claim = |attempt| store::ClaimWriterRequest {
-        incarnation: incarnation.to_vec(), epoch: 1, assignment: writer.clone(), attempt: vec![attempt; 16],
+        database_id: database_id.to_vec(), epoch: 1, assignment: writer.clone(), attempt: vec![attempt; 16],
         reading_floor_micros: None,
     };
     let first = claim(1);
@@ -1072,7 +1072,7 @@ async fn store_appends_require_the_latest_claim_for_the_same_placement() {
     let Some(store::append_reply::Outcome::Committed(last_write)) = reply.outcome else { panic!("expected commit"); };
     let reply = client.action(FENCE, order(2, None)).await.unwrap();
     let closed = store::FenceWriterReply::decode(reply[0].body.clone()).unwrap();
-    assert_eq!((closed.incarnation.as_slice(), closed.epoch), (incarnation.as_slice(), 2));
+    assert_eq!((closed.database_id.as_slice(), closed.epoch), (database_id.as_slice(), 2));
     assert_eq!(closed.previous, successor);
     let retired = closed.final_cut.unwrap().version;
     assert_eq!(retired, last_write.version);
@@ -1081,13 +1081,13 @@ async fn store_appends_require_the_latest_claim_for_the_same_placement() {
     assert_eq!(client.action(APPEND, append(3, None)).await.unwrap_err().code(), tonic::Code::Aborted);
 
     let claim = store::ClaimWriterRequest {
-        incarnation: incarnation.to_vec(), epoch: 2, assignment: vec![4; 16], attempt: vec![5; 16],
+        database_id: database_id.to_vec(), epoch: 2, assignment: vec![4; 16], attempt: vec![5; 16],
         reading_floor_micros: None,
     };
     let reply = client.action(CLAIM, claim.encode_to_vec().into()).await.unwrap();
     let reply = store::ClaimWriterReply::decode(reply[0].body.clone()).unwrap();
     let changed = store::AppendRequest {
-        key: vec![4; 16], incarnation: incarnation.to_vec(),
+        key: vec![4; 16], database_id: database_id.to_vec(),
         writer_fence: Some(store::WriterFence { epoch: 2, writer: claim.assignment,
             generation: reply.generation, claim: claim.attempt }),
         writes: vec![
@@ -1106,13 +1106,13 @@ async fn store_appends_require_the_latest_claim_for_the_same_placement() {
         for (page, (key, written)) in winners.into_iter().enumerate() {
             let key = vec![b'h', key];
             let read = store::ReadRequest {
-                incarnation: incarnation.to_vec(), at: Some(at), limit: 1, after,
+                database_id: database_id.to_vec(), at: Some(at), limit: 1, after,
                 ranges: vec![store::KeyRange { start: vec![b'h'], end: Some(vec![b'i']) }],
                 ..Default::default()
             };
             let replies = client.action(READ, read.encode_to_vec().into()).await.unwrap();
             let reply = store::ReadReply::decode(replies[0].body.clone()).unwrap();
-            assert_eq!(reply.incarnation, incarnation);
+            assert_eq!(reply.database_id, database_id);
             assert_eq!(reply.at, at);
             let [returned]: [store::RangePage; 1] = reply.pages.try_into().expect("one requested range");
             assert_eq!(returned.entries, [store::Entry { key: key.clone(), value: Some(vec![key[1]]), written }]);
@@ -1174,7 +1174,7 @@ fn shared_scheduler_successor_at_a_later_epoch_replays_the_original_append_throu
                     let mut client = connect_linked_store_channel(fixture.channel().await.unwrap(), Some("xtdb")).await;
                     let write = |id| store::AppendRequest {
                         key: vec![id; 16],
-                        incarnation: fixture.incarnation().to_vec(),
+                        database_id: fixture.database_id().to_vec(),
                         writes: vec![store::Write {
                             key: vec![id],
                             value: Some(vec![id]),
@@ -1246,7 +1246,7 @@ fn dst_write(fixture: &rtdb_flight_sql::dst::Fixture, id: u8) -> rtdb_flight_sql
     use rtdb_flight_sql::rtdb::store::v1 as store;
     store::AppendRequest {
         key: vec![id; 16],
-        incarnation: fixture.incarnation().to_vec(),
+        database_id: fixture.database_id().to_vec(),
         writes: vec![store::Write { key: vec![id], value: Some(vec![id]), ..Default::default() }],
         ..Default::default()
     }
@@ -1362,9 +1362,9 @@ fn an_administrator_runs_a_key_reclamation_pass_on_the_multi_writer() {
 async fn linked_store() -> (Running, Client, [u8; 16]) {
     use rtdb_node::serving::NativeServingAuthority;
 
-    let incarnation = [51; 16];
+    let database_id = [51; 16];
     let resources: FixtureResources = Box::new(move |clock| Arc::new(super::fixture_resources(clock)
-        .with_native_serving_authority("xtdb", NativeServingAuthority { incarnation, checkpoints: None })));
+        .with_native_serving_authority("xtdb", NativeServingAuthority { database_id, checkpoints: None })));
     let config = FlightConfig { store_only: true, ..Default::default() };
     let running = Running::start_with_clocked_resources(
         Some("secret"), config, &[], None, Default::default(), Some(resources),
@@ -1374,7 +1374,7 @@ async fn linked_store() -> (Running, Client, [u8; 16]) {
         matches!(status.role, rtdb_replication::Role::Leading(_))
     })).await.unwrap().unwrap();
     let client = connect_linked_store(&running.server).await;
-    (running, client, incarnation)
+    (running, client, database_id)
 }
 
 #[tokio::test]
@@ -1389,7 +1389,7 @@ async fn linked_rank_reads_the_stated_cut_and_refuses_the_old_digest() {
     };
     use rtdb_flight_sql::rtdb::store::v1 as proto;
 
-    let (running, mut client, incarnation) = linked_store().await;
+    let (running, mut client, database_id) = linked_store().await;
     let relation = "documents";
     let path = "embedding";
     let place = Place { partition: [7; 16], world: [0; 16] };
@@ -1428,12 +1428,12 @@ async fn linked_rank_reads_the_stated_cut_and_refuses_the_old_digest() {
             key: event_key, value: Some(event.encode_value()), key_stamp: Some(event_stamp), ..Default::default()
         },
     ];
-    let append = proto::AppendRequest { key: vec![1; 16], incarnation: incarnation.to_vec(), writes, ..Default::default() };
+    let append = proto::AppendRequest { key: vec![1; 16], database_id: database_id.to_vec(), writes, ..Default::default() };
     let replies = client.action("rtdb.store.v1.Append", append.encode_to_vec().into()).await.unwrap();
     let reply = proto::AppendReply::decode(replies[0].body.clone()).unwrap();
     let Some(proto::append_reply::Outcome::Committed(original)) = reply.outcome else { panic!("{reply:?}"); };
     let delete = proto::AppendRequest {
-        key: vec![2; 16], incarnation: incarnation.to_vec(), since: original.version,
+        key: vec![2; 16], database_id: database_id.to_vec(), since: original.version,
         writes: vec![proto::Write { key: path_key, ..Default::default() }],
         ..Default::default()
     };
@@ -1455,12 +1455,12 @@ async fn linked_rank_reads_the_stated_cut_and_refuses_the_old_digest() {
             filters: vec![], probe: vec![1.0], k: 1, valid: None, staged: vec![], project: None,
         })).encode().unwrap()
     };
-    let request = |program| proto::RankRequest { incarnation: incarnation.to_vec(), program, retention: None }.encode_to_vec().into();
+    let request = |program| proto::RankRequest { database_id: database_id.to_vec(), program, retention: None }.encode_to_vec().into();
     let original_version = original.version;
     let bytes = program(original);
     let replies = client.action("rtdb.store.v1.Rank", request(bytes.clone())).await.unwrap();
     let reply = proto::RankReply::decode(replies[0].body.clone()).unwrap();
-    assert_eq!(reply.incarnation, incarnation);
+    assert_eq!(reply.database_id, database_id);
     assert!(reply.retention.is_none());
     let RankReply::Vector(page) = RankReply::decode(&reply.reply).unwrap() else { panic!("expected a vector window"); };
     assert_eq!(page.hits.len(), 1);
@@ -1469,12 +1469,12 @@ async fn linked_rank_reads_the_stated_cut_and_refuses_the_old_digest() {
     assert_eq!(page.reads.len(), 1);
     assert_eq!(page.reads[0].len(), 1);
 
-    let foreign = proto::RankRequest { incarnation: vec![0; 16], program: bytes.clone(), retention: None };
+    let foreign = proto::RankRequest { database_id: vec![0; 16], program: bytes.clone(), retention: None };
     let status = client.action("rtdb.store.v1.Rank", foreign.encode_to_vec().into()).await.unwrap_err();
     assert_eq!(status.code(), tonic::Code::FailedPrecondition);
 
     let retained = proto::RankRequest {
-        incarnation: incarnation.to_vec(), program: bytes.clone(),
+        database_id: database_id.to_vec(), program: bytes.clone(),
         retention: Some(proto::HeldVersionKey { hold_id: vec![1; 16], at: Some(original_version) }),
     };
     let status = client.action("rtdb.store.v1.Rank", retained.encode_to_vec().into()).await.unwrap_err();
@@ -1493,11 +1493,11 @@ async fn linked_rank_reads_the_stated_cut_and_refuses_the_old_digest() {
 }
 
 #[tokio::test]
-async fn store_sizes_reports_the_committed_version_and_checks_incarnation() {
+async fn store_sizes_reports_the_committed_version_and_checks_database_id() {
     use ::store::segment::segment;
     use rtdb_flight_sql::rtdb::store::v1 as store;
 
-    let (running, mut client, incarnation) = linked_store().await;
+    let (running, mut client, database_id) = linked_store().await;
     let tablet = [8; 16];
     let mut key = vec![0, 1, b'p', 16];
     key.extend(segment(&[7; 16]));
@@ -1506,7 +1506,7 @@ async fn store_sizes_reports_the_committed_version_and_checks_incarnation() {
     key.push(0);
     let append = store::AppendRequest {
         claim_alternative: None,
-        key: vec![1; 16], incarnation: incarnation.to_vec(),
+        key: vec![1; 16], database_id: database_id.to_vec(),
         writes: vec![store::Write { key: key.clone(), value: Some(vec![0; 42]), ..Default::default() }],
         ..Default::default()
     };
@@ -1516,7 +1516,7 @@ async fn store_sizes_reports_the_committed_version_and_checks_incarnation() {
 
     let replies = client.action("rtdb.store.v1.StorageSizes", Bytes::new()).await.unwrap();
     let reply = store::StorageSizesReply::decode(replies[0].body.clone()).unwrap();
-    assert_eq!(reply.incarnation, incarnation);
+    assert_eq!(reply.database_id, database_id);
     let snapshot = reply.snapshot.unwrap();
     assert_eq!(snapshot.at, stamp.version);
     assert_eq!(snapshot.buckets, [store::SizeBucket {
@@ -1528,7 +1528,7 @@ async fn store_sizes_reports_the_committed_version_and_checks_incarnation() {
     let flushed = store::StorageSizesReply::decode(replies[0].body.clone()).unwrap().snapshot.unwrap();
     assert_eq!(flushed.buckets, snapshot.buckets, "the balances are rows, read back from the flushed files");
 
-    let stale = store::StorageSizesRequest { incarnation: vec![0; 16], reconcile_epoch: Some(1) };
+    let stale = store::StorageSizesRequest { database_id: vec![0; 16], reconcile_epoch: Some(1) };
     let refusal = client.action("rtdb.store.v1.StorageSizes", stale.encode_to_vec().into()).await.unwrap_err();
     assert_eq!(refusal.code(), tonic::Code::FailedPrecondition);
     running.stop().await;
@@ -1539,9 +1539,9 @@ async fn default_store_reads_every_range_at_the_selected_retained_version() {
     use rtdb_flight_sql::rtdb::store::v1 as store;
     use rtdb_node::serving::NativeServingAuthority;
 
-    let incarnation = [52; 16];
+    let database_id = [52; 16];
     let resources: FixtureResources = Box::new(move |clock| Arc::new(super::fixture_resources(clock)
-        .with_native_serving_authority("xtdb", NativeServingAuthority { incarnation, checkpoints: None })));
+        .with_native_serving_authority("xtdb", NativeServingAuthority { database_id, checkpoints: None })));
     let config = FlightConfig { store_only: true, ..Default::default() };
     let running = Running::start_with_clocked_resources(
         Some("secret"), config, &[], None, Default::default(), Some(resources),
@@ -1559,7 +1559,7 @@ async fn default_store_reads_every_range_at_the_selected_retained_version() {
         }).collect();
         let append = store::AppendRequest {
             claim_alternative: None,
-            key: vec![value; 16], incarnation: incarnation.to_vec(), writes, ..Default::default()
+            key: vec![value; 16], database_id: database_id.to_vec(), writes, ..Default::default()
         };
         let replies = client.action("rtdb.store.v1.Append", append.encode_to_vec().into()).await.unwrap();
         let reply = store::AppendReply::decode(replies[0].body.clone()).unwrap();
@@ -1571,11 +1571,11 @@ async fn default_store_reads_every_range_at_the_selected_retained_version() {
     for (at, version, value) in [(Some(versions[0]), versions[0], 1), (None, versions[1], 2)] {
         let read = store::ReadRequest {
             ranges: vec![range(b'c', b'd'), range(b'b', b'c'), range(b'a', b'b')],
-            incarnation: incarnation.to_vec(), at, limit: 1, ..Default::default()
+            database_id: database_id.to_vec(), at, limit: 1, ..Default::default()
         };
         let replies = client.action("rtdb.store.v1.Read", read.encode_to_vec().into()).await.unwrap();
         let reply = store::ReadReply::decode(replies[0].body.clone()).unwrap();
-        assert_eq!(reply.incarnation, incarnation);
+        assert_eq!(reply.database_id, database_id);
         assert_eq!(reply.at, version);
         let pages: Vec<_> = reply.pages.into_iter().map(|page| page.entries).collect();
         let entry = |key: &[u8]| store::Entry { key: key.to_vec(), value: Some(vec![value]), written: version };
@@ -1589,9 +1589,9 @@ async fn a_store_range_read_returns_its_keys_in_key_order_whatever_their_iids() 
     use rtdb_flight_sql::rtdb::store::v1 as store;
     use rtdb_node::serving::NativeServingAuthority;
 
-    let incarnation = [54; 16];
+    let database_id = [54; 16];
     let resources: FixtureResources = Box::new(move |clock| Arc::new(super::fixture_resources(clock)
-        .with_native_serving_authority("xtdb", NativeServingAuthority { incarnation, checkpoints: None })));
+        .with_native_serving_authority("xtdb", NativeServingAuthority { database_id, checkpoints: None })));
     let config = FlightConfig { store_only: true, ..Default::default() };
     let running = Running::start_with_clocked_resources(
         Some("secret"), config, &[], None, Default::default(), Some(resources),
@@ -1605,7 +1605,7 @@ async fn a_store_range_read_returns_its_keys_in_key_order_whatever_their_iids() 
     let keys: [&[u8]; 6] = [b"m1", b"a9", b"zz", b"abcdefghijklmnopq", b"ab", b"abcdefghijklmnop"];
     let writes = keys.iter().map(|key| store::Write { key: key.to_vec(), value: Some(vec![1]), ..Default::default() }).collect();
     let append = store::AppendRequest {
-        claim_alternative: None, key: vec![9; 16], incarnation: incarnation.to_vec(), writes, ..Default::default()
+        claim_alternative: None, key: vec![9; 16], database_id: database_id.to_vec(), writes, ..Default::default()
     };
     let replies = client.action("rtdb.store.v1.Append", append.encode_to_vec().into()).await.unwrap();
     let reply = store::AppendReply::decode(replies[0].body.clone()).unwrap();
@@ -1613,7 +1613,7 @@ async fn a_store_range_read_returns_its_keys_in_key_order_whatever_their_iids() 
 
     let read = store::ReadRequest {
         ranges: vec![store::KeyRange { start: b"a".to_vec(), end: Some(b"z".to_vec()) }],
-        incarnation: incarnation.to_vec(), limit: 16, ..Default::default()
+        database_id: database_id.to_vec(), limit: 16, ..Default::default()
     };
     let replies = client.action("rtdb.store.v1.Read", read.encode_to_vec().into()).await.unwrap();
     let reply = store::ReadReply::decode(replies[0].body.clone()).unwrap();
@@ -1632,9 +1632,9 @@ async fn an_append_whose_reads_omit_a_key_ignores_later_writes_to_it() {
     use rtdb_flight_sql::rtdb::store::v1 as store;
     use rtdb_node::serving::NativeServingAuthority;
 
-    let incarnation = [53; 16];
+    let database_id = [53; 16];
     let resources: FixtureResources = Box::new(move |clock| Arc::new(super::fixture_resources(clock)
-        .with_native_serving_authority("xtdb", NativeServingAuthority { incarnation, checkpoints: None })));
+        .with_native_serving_authority("xtdb", NativeServingAuthority { database_id, checkpoints: None })));
     let config = FlightConfig { store_only: true, ..Default::default() };
     let running = Running::start_with_clocked_resources(
         Some("secret"), config, &[], None, Default::default(), Some(resources),
@@ -1647,17 +1647,17 @@ async fn an_append_whose_reads_omit_a_key_ignores_later_writes_to_it() {
 
     let (open, hidden, other) = (b"fact\x01open".to_vec(), b"fact\x01secret".to_vec(), b"other".to_vec());
     async fn append(
-        client: &mut Client, incarnation: [u8; 16], serial: u8, since: u64, reads: Vec<store::KeyRange>, key: &[u8],
+        client: &mut Client, database_id: [u8; 16], serial: u8, since: u64, reads: Vec<store::KeyRange>, key: &[u8],
     ) -> Option<store::append_reply::Outcome> {
         let request = store::AppendRequest {
-            key: vec![serial; 16], incarnation: incarnation.to_vec(), since, reads,
+            key: vec![serial; 16], database_id: database_id.to_vec(), since, reads,
             writes: vec![store::Write { key: key.to_vec(), value: Some(vec![serial]), ..Default::default() }],
             ..Default::default()
         };
         let replies = client.action("rtdb.store.v1.Append", request.encode_to_vec().into()).await.unwrap();
         store::AppendReply::decode(replies[0].body.clone()).unwrap().outcome
     }
-    let Some(store::append_reply::Outcome::Committed(base)) = append(&mut client, incarnation, 1, 0, vec![], &open).await else {
+    let Some(store::append_reply::Outcome::Committed(base)) = append(&mut client, database_id, 1, 0, vec![], &open).await else {
         panic!("expected the fact to commit");
     };
     // The reader's field range, and the same range without the hidden key:
@@ -1667,22 +1667,22 @@ async fn an_append_whose_reads_omit_a_key_ignores_later_writes_to_it() {
         store::KeyRange { start: fields.start.clone(), end: Some(hidden.clone()) },
         store::KeyRange { start: [hidden.clone(), vec![0]].concat(), end: fields.end.clone() },
     ];
-    assert!(matches!(append(&mut client, incarnation, 2, base.version, vec![], &hidden).await, Some(store::append_reply::Outcome::Committed(_))));
+    assert!(matches!(append(&mut client, database_id, 2, base.version, vec![], &hidden).await, Some(store::append_reply::Outcome::Committed(_))));
 
     // The hidden column changed after the read: reading all fields conflicts,
     // reading all but that column does not.
     assert!(matches!(
-        append(&mut client, incarnation, 3, base.version, vec![fields], &other).await,
+        append(&mut client, database_id, 3, base.version, vec![fields], &other).await,
         Some(store::append_reply::Outcome::Conflict(0))
     ));
     assert!(matches!(
-        append(&mut client, incarnation, 4, base.version, visible.clone(), &other).await,
+        append(&mut client, database_id, 4, base.version, visible.clone(), &other).await,
         Some(store::append_reply::Outcome::Committed(_))
     ));
     // A later write to a key it reads does conflict, and names that range.
-    assert!(matches!(append(&mut client, incarnation, 5, base.version, vec![], &open).await, Some(store::append_reply::Outcome::Committed(_))));
+    assert!(matches!(append(&mut client, database_id, 5, base.version, vec![], &open).await, Some(store::append_reply::Outcome::Committed(_))));
     assert!(matches!(
-        append(&mut client, incarnation, 6, base.version, visible, b"later").await,
+        append(&mut client, database_id, 6, base.version, visible, b"later").await,
         Some(store::append_reply::Outcome::Conflict(_))
     ));
     running.stop().await;
@@ -1800,7 +1800,7 @@ async fn managed_workload_can_only_create_and_reopen_its_exact_deployment() {
                     let grant_id = [17; 16];
                     json!({"sub": "provisioner", "rtdb_workload_grant": {
                         "version": 1, "audience": "cell", "database": "reports",
-                        "incarnation": FIXTURE_INCARNATION, "grant_id": grant_id,
+                        "database_id": FIXTURE_DATABASE_ID, "grant_id": grant_id,
                         "expires_at_micros": 60_000_000, "operations": ["create-deployment"],
                     }})
                 }
@@ -1819,7 +1819,7 @@ async fn managed_workload_can_only_create_and_reopen_its_exact_deployment() {
         rules: vec![MethodRule::any(Method::ClientCredentials)],
         workload_grants: Some(WorkloadGrantConfig::new("cell".into(), "workload-".into()).unwrap()),
     }), memory.clone(), clock.clone(), Arc::new(Issuer(memory.clone()))).await.unwrap();
-    let uuid = uuid::Uuid::from_bytes(FIXTURE_INCARNATION);
+    let uuid = uuid::Uuid::from_bytes(FIXTURE_DATABASE_ID);
     let tokens = fixture_tokens(uuid).await;
     let provisioned = Arc::new(Mutex::new(Vec::new()));
     let resources = Arc::new(AppliedFixtureResources {
@@ -1857,13 +1857,13 @@ async fn managed_workload_can_only_create_and_reopen_its_exact_deployment() {
     let mut client = Client { client: FlightServiceClient::new(channel), headers: MetadataMap::new() };
     client.headers.insert("authorization", format!("Client {}", STANDARD.encode("workload-create:secret")).parse().unwrap());
     let create = "rtdb.admin.v1.CreateDeployment";
-    let request = |name: &str, incarnation| Bytes::from(CreateDeploymentRequest {
+    let request = |name: &str, database_id| Bytes::from(CreateDeploymentRequest {
         deployment: name.into(),
-        incarnation,
+        database_id,
     }.encode_to_vec());
     for (action, body) in [
         (create, request("reports", None)),
-        (create, request("other", Some(FIXTURE_INCARNATION.to_vec()))),
+        (create, request("other", Some(FIXTURE_DATABASE_ID.to_vec()))),
         (create, request("reports", Some(vec![7; 16]))),
         ("rtdb.admin.v1.DeleteDeployment", Bytes::new()),
         ("rtdb.v1.Transact", Bytes::new()),
@@ -1875,7 +1875,7 @@ async fn managed_workload_can_only_create_and_reopen_its_exact_deployment() {
     }
     assert!(provisioned.lock().await.is_empty());
 
-    let body = request("reports", Some(FIXTURE_INCARNATION.to_vec()));
+    let body = request("reports", Some(FIXTURE_DATABASE_ID.to_vec()));
     let first = client.action(create, body.clone()).await.unwrap();
     let handshake = client.request(futures::stream::iter([arrow_flight::HandshakeRequest::default()]));
     let response = client.client.handshake(handshake).await.unwrap();
@@ -1885,7 +1885,7 @@ async fn managed_workload_can_only_create_and_reopen_its_exact_deployment() {
     let replay = client.action(create, body.clone()).await.unwrap();
     let deployment = Deployment::decode(first[0].body.clone()).unwrap();
     assert_eq!(deployment.deployment, "reports");
-    assert_eq!(deployment.incarnation, FIXTURE_INCARNATION);
+    assert_eq!(deployment.database_id, FIXTURE_DATABASE_ID);
     assert_eq!(replay[0].body, first[0].body);
     assert_eq!(*provisioned.lock().await, [(String::from("reports"), uuid), (String::from("reports"), uuid)]);
 
@@ -2913,7 +2913,7 @@ async fn rtdb_v1_changes_packs_rows_and_progress_covers_the_same_groups() {
             v1::Order::Descending => {
                 let basis = Basis::from_bytes(&later.basis.as_ref().unwrap().value).unwrap();
                 v1::Basis {
-                    value: Basis::new(basis.incarnation(), basis.position() - 1)
+                    value: Basis::new(basis.database_id(), basis.position() - 1)
                         .to_bytes()
                         .to_vec(),
                 }
@@ -3136,7 +3136,7 @@ async fn rtdb_v1_placed_attachment_uses_the_replica_read_index() {
     running.stop().await;
 }
 
-const FIXTURE_INCARNATION: [u8; 16] = [41; 16];
+const FIXTURE_DATABASE_ID: [u8; 16] = [41; 16];
 
 /// A transaction state over an empty head, with the in-memory pool its reads prefetch through.
 struct AppliedState {
@@ -3148,8 +3148,8 @@ impl AppliedState {
     fn new() -> Self {
         let store: Arc<dyn rtdb_storage::ObjectStore> = Arc::new(rtdb_storage::MemoryStore::default());
         let head = rtdb_index::head::HeadState::empty(
-            rtdb_storage::reclaim::names::legacy_incarnation(uuid::Uuid::from_bytes(FIXTURE_INCARNATION)),
-            rtdb_index::fold_meta::FoldMeta::new(FIXTURE_INCARNATION), &store, rtdb_index::catalog::PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)),
+            rtdb_storage::reclaim::names::legacy_database_id(uuid::Uuid::from_bytes(FIXTURE_DATABASE_ID)),
+            rtdb_index::fold_meta::FoldMeta::new(FIXTURE_DATABASE_ID), &store, rtdb_index::catalog::PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)),
             Default::default(), rtdb_types::LineageKeys::for_tests(),
         );
         Self {
@@ -3180,7 +3180,7 @@ struct AppliedFixture {
 struct FixtureTokenKeys(rtdb_crypt::tokens::TokenKey);
 
 fn fixture_generation(database: uuid::Uuid, generation: u64) -> rtdb_crypt::ServiceGeneration {
-    rtdb_crypt::ServiceGeneration { domain: rtdb_storage::reclaim::names::legacy_incarnation(database), generation }
+    rtdb_crypt::ServiceGeneration { domain: rtdb_storage::reclaim::names::legacy_database_id(database), generation }
 }
 
 /// A token authority whose one key is generation 0 of `database`'s domain in a volatile key service.
@@ -3205,7 +3205,7 @@ fn condemn(generation: rtdb_crypt::ServiceGeneration) -> rtdb_crypt::Destruction
         fn source(&self, _: &Src, _: std::ops::RangeInclusive<SourcePosition>) -> EdgeSet { EdgeSet::Known(Vec::new()) }
         fn source_heads(&self) -> Option<&std::collections::BTreeMap<Src, SourcePosition>> { Some(&self.0) }
     }
-    let producer = rtdb_types::kernel::Incarnation([99; 32]);
+    let producer = rtdb_types::kernel::DatabaseId([99; 32]);
     let name = Name::Key(generation);
     let initial = install(&State::new(generation.domain), 1).unwrap();
     let allocated = initial.allocate_key(initial.require_installed(1).unwrap(), producer, generation.domain, generation.generation)
@@ -3226,8 +3226,8 @@ impl rtdb_crypt::tokens::TokenKeys for FixtureTokenKeys {
 
 #[async_trait]
 impl rtdb_node::serving::ServingDriver for AppliedFixture {
-    fn incarnation(&self) -> [u8; 16] {
-        FIXTURE_INCARNATION
+    fn database_id(&self) -> [u8; 16] {
+        FIXTURE_DATABASE_ID
     }
 
     fn token_authority(&self) -> Option<rtdb_crypt::tokens::TokenAuthority> { Some(self.tokens.clone()) }
@@ -3368,7 +3368,7 @@ impl rtdb_node::serving::ServingDriver for AppliedFixture {
 
 #[tokio::test]
 async fn rtdb_v1_changes_report_a_restore_ahead_of_the_group_above_it_and_refuse_a_resume_inside_what_it_undid() {
-    let database = uuid::Uuid::from_bytes(FIXTURE_INCARNATION);
+    let database = uuid::Uuid::from_bytes(FIXTURE_DATABASE_ID);
     let tokens = fixture_tokens(database).await;
     let mark = rtdb_index::fold_meta::RestoreMark { position: 1, cap: rtdb_types::Timestamp(5), at: 4 };
     let driver = Arc::new(AppliedFixture {
@@ -3385,7 +3385,7 @@ async fn rtdb_v1_changes_report_a_restore_ahead_of_the_group_above_it_and_refuse
     let running = Running::start_with_resources(None, FlightConfig::default(), &[], None, Default::default(), Some(resources)).await;
     let mut client = Client::connect(&running.server, None).await;
     let basis = |position| Some(v1::Basis {
-        value: rtdb_types::rtdb_v1::Basis::new(FIXTURE_INCARNATION, position).to_bytes().to_vec(),
+        value: rtdb_types::rtdb_v1::Basis::new(FIXTURE_DATABASE_ID, position).to_bytes().to_vec(),
     });
     let request = v1::ChangesRequest {
         branch: "main".into(),
@@ -3428,9 +3428,9 @@ impl rtdb_node::ResourceFactory for AppliedFixtureResources {
         expected: Option<uuid::Uuid>,
     ) -> Result<(rtdb_format::database::proto::DatabaseConfig, uuid::Uuid)> {
         let provisioned = self.provisioned.as_ref().unwrap();
-        let incarnation = expected.unwrap();
-        provisioned.lock().await.push((name.into(), incarnation));
-        Ok((Default::default(), incarnation))
+        let database_id = expected.unwrap();
+        provisioned.lock().await.push((name.into(), database_id));
+        Ok((Default::default(), database_id))
     }
 
     fn serving_driver(
@@ -3492,7 +3492,7 @@ fn scalar_cell(value: arrow_array::ArrayRef) -> v1::Cell {
 #[tokio::test]
 async fn rtdb_v1_ranks_rows_at_the_native_receipt_basis() {
     let resources = rtdb_node::NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret)).with_native_serving_authority(
-        "xtdb", rtdb_node::serving::NativeServingAuthority { incarnation: [32; 16], checkpoints: None },
+        "xtdb", rtdb_node::serving::NativeServingAuthority { database_id: [32; 16], checkpoints: None },
     );
     let running = Running::start_with_resources(
         None, FlightConfig::default(), &[], None, Default::default(), Some(Arc::new(resources)),
@@ -3637,7 +3637,7 @@ async fn native_ivf_proves_the_generation_and_ranks_the_resolved_filtered_overla
     use tokio_util::sync::CancellationToken;
 
     let resources = rtdb_node::NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret)).with_native_serving_authority(
-        "xtdb", rtdb_node::serving::NativeServingAuthority { incarnation: [33; 16], checkpoints: None },
+        "xtdb", rtdb_node::serving::NativeServingAuthority { database_id: [33; 16], checkpoints: None },
     );
     let options = NodeOptions { file_size_target: 1, automatic_artefacts: false, ..Default::default() };
     let running = Running::start_with_resources(
@@ -3761,9 +3761,9 @@ async fn native_ivf_proves_the_generation_and_ranks_the_resolved_filtered_overla
 async fn rtdb_v1_reads_compound_index_catalog_at_the_declaration_receipt() {
     use rtdb_node::serving::NativeServingAuthority;
 
-    let incarnation = [29; 16];
+    let database_id = [29; 16];
     let resources: FixtureResources = Box::new(move |clock| Arc::new(super::fixture_resources(clock)
-        .with_native_serving_authority("xtdb", NativeServingAuthority { incarnation, checkpoints: None })));
+        .with_native_serving_authority("xtdb", NativeServingAuthority { database_id, checkpoints: None })));
     let running = Running::start_with_clocked_resources(
         None, FlightConfig::default(), &[], None, Default::default(), Some(resources),
     ).await;
@@ -3897,7 +3897,7 @@ async fn rtdb_v1_reads_compound_index_catalog_at_the_declaration_receipt() {
 
 #[tokio::test]
 async fn rtdb_v1_serving_driver_uses_one_applied_basis_for_query_claim_write_and_changes() {
-    let database = uuid::Uuid::from_bytes(FIXTURE_INCARNATION);
+    let database = uuid::Uuid::from_bytes(FIXTURE_DATABASE_ID);
     let tokens = fixture_tokens(database).await;
     let driver = Arc::new(AppliedFixture {
         applied: AppliedState::new(),
@@ -4027,7 +4027,7 @@ async fn rtdb_v1_serving_driver_uses_one_applied_basis_for_query_claim_write_and
     let basis =
         rtdb_types::rtdb_v1::Basis::from_bytes(&main.basis.as_ref().unwrap().value).unwrap();
     assert_eq!(basis.position(), 1);
-    assert_eq!(basis.incarnation(), FIXTURE_INCARNATION);
+    assert_eq!(basis.database_id(), FIXTURE_DATABASE_ID);
 
     let validate_key = vec![2; 16];
     let validated = transact_wire(
@@ -4232,14 +4232,14 @@ async fn native_original_custody_mount_rechecks_the_writer_and_withdraws_old_own
     use rtdb_types::rtdb_v1::{At, Basis};
     use tokio_util::sync::CancellationToken;
 
-    let incarnation = [74; 16];
+    let database_id = [74; 16];
     let keys: Arc<dyn KeyService> = Arc::new(LocalKeyService::default());
-    let selected = fixture_generation(uuid::Uuid::from_bytes(incarnation), 1);
+    let selected = fixture_generation(uuid::Uuid::from_bytes(database_id), 1);
     let successor = rtdb_crypt::ServiceGeneration { generation: 2, ..selected };
     keys.create(selected).await.unwrap();
     keys.create(successor).await.unwrap();
     let resources = rtdb_node::NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret)).with_native_serving_authority(
-        "xtdb", NativeServingAuthority { incarnation, checkpoints: Some(rtdb_replication::NativeCheckpointAuthority {
+        "xtdb", NativeServingAuthority { database_id, checkpoints: Some(rtdb_replication::NativeCheckpointAuthority {
             keys: Arc::clone(&keys), generation: successor,
         }) },
     );
@@ -4268,7 +4268,7 @@ async fn native_original_custody_mount_rechecks_the_writer_and_withdraws_old_own
     };
     let installation = |proof: OriginalReceipt| CustodyProviderInstallation {
         authority: CustodyCarrierAuthority {
-            incarnation, source_history: [77; 32], installation: [78; 16], registry: [79; 32],
+            database_id, source_history: [77; 32], installation: [78; 16], registry: [79; 32],
             original_writer: original_writer_commitment([78; 16], &observed.key),
         },
         writer: OriginalWriterPoint { table: TableRef::new("public", "installation"), id: EntityId::Integer(1), valid_at: observed.system_time },
@@ -4315,12 +4315,12 @@ async fn configured_custody_query_mounts_only_for_the_credentialed_owner() {
     }};
     use rtdb_types::rtdb_v1::Basis;
 
-    let incarnation = [84; 16];
+    let database_id = [84; 16];
     let key = vec![85; 16];
     let observations = Arc::new(CustodyMountObservations(Default::default()));
     let provider = Arc::new(rtdb_flight_sql::CustodyProviderRoute::new(CustodyProviderInstallation {
         authority: CustodyCarrierAuthority {
-            incarnation, source_history: [86; 32], installation: [87; 16], registry: [88; 32],
+            database_id, source_history: [86; 32], installation: [87; 16], registry: [88; 32],
             original_writer: original_writer_commitment([87; 16], &key),
         },
         writer: OriginalWriterPoint { table: TableRef::new("public", "installation"), id: EntityId::Integer(1), valid_at: Timestamp(0) },
@@ -4331,7 +4331,7 @@ async fn configured_custody_query_mounts_only_for_the_credentialed_owner() {
         ..Default::default()
     };
     let resources = || Arc::new(rtdb_node::NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret)).with_native_serving_authority(
-        "xtdb", NativeServingAuthority { incarnation, checkpoints: None },
+        "xtdb", NativeServingAuthority { database_id, checkpoints: None },
     ));
     let mut evidence_query = input("SELECT 42 AS n");
     evidence_query.custody_release_evidence = true;

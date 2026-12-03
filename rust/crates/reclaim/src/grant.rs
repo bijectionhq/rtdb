@@ -5,18 +5,18 @@ use rtdb_types::kernel::{Intake, Pos};
 use crate::graph::{Reach, reach};
 use crate::state::AllocationStatus;
 use crate::{
-    Digest, Edges, Incarnation, Installed, Name, Position, Refusal, SourcePosition, Src, State,
+    Digest, Edges, DatabaseId, Installed, Name, Position, Refusal, SourcePosition, Src, State,
 };
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Grant {
-    database: Incarnation,
+    database: DatabaseId,
     name: Name,
     digest: Option<Digest>,
 }
 
 impl Grant {
-    pub fn database(&self) -> Incarnation {
+    pub fn database(&self) -> DatabaseId {
         self.database
     }
 
@@ -132,12 +132,12 @@ pub fn trim_bound_src(state: &State, edges: &dyn Edges, source: &Src) -> Option<
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct TrimGrant {
-    database: Incarnation,
+    database: DatabaseId,
     through: Position,
 }
 
 impl TrimGrant {
-    pub fn database(self) -> Incarnation {
+    pub fn database(self) -> DatabaseId {
         self.database
     }
 
@@ -170,13 +170,13 @@ pub fn grant_trim(
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SourceTrimGrant {
-    database: Incarnation,
+    database: DatabaseId,
     source: Src,
     through: SourcePosition,
 }
 
 impl SourceTrimGrant {
-    pub fn database(&self) -> Incarnation {
+    pub fn database(&self) -> DatabaseId {
         self.database
     }
 

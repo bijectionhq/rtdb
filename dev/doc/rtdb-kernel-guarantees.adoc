@@ -44,7 +44,7 @@ The link:../../verification/rtdb/evidence/W2-changes-link.md[window admission li
 == Recovery and availability
 
 G8.5 In-domain backups::
-The recorded backup contract requires an admitted in-domain backup at cut `c` to restore offline into a fresh incarnation at exactly the state folded through `c`.
+The recorded backup contract requires an admitted in-domain backup at cut `c` to restore offline into a fresh database id at exactly the state folded through `c`.
 If an ERASE committed after `c` has reached its physical-erasure deadline, restoration refuses with `rtdb/backup-erased{e}`, where `e` is the erasing position.
 An independent export is re-encrypted under its own keys and has its own erasure authority.
 The IDEAL rollout removed offline checkpoint restore and fork-by-checkpoint from the administrative surface.
@@ -137,7 +137,7 @@ For any deployment serving epoch-key records, the release gate has to preserve t
 The newer Terraform deployment grants segment-key operations to node roles and gives keeper roles ciphertext storage and hint access.
 The segment-key release gate needs the native writer and reader on that identity, and a drop that removes both wrapped copies and drains every opened copy within the declared bound. link:https://github.com/bijectionhq/rtdb/commit/ca78bd32db7c5153f6870780b22c7d72f3cad94f[Segment-key deployment]
 Default-mode physical erasure requires sealed log frames.
-Disposal applies the corresponding bound to the whole incarnation, accounting for keys retained by sharing forks.
+Disposal applies the corresponding bound to the whole database id, accounting for keys retained by sharing forks.
 The engine records an erasure receipt in a system batch.
 The link:../../verification/rtdb/RTDB/Erase/Physical.lean[published predecessor receipt proof] uses sound summaries and admitted publications to place the recorded wraps of erased material in the predecessor generation set.
 The link:../../verification/rtdb/RTDB/System/Assumptions/ErasureReceipts.lean[system receipt proof] keeps the material identity from the inventory.
@@ -162,7 +162,7 @@ An artefact with an opaque summary is treated as tainted.
 Live query, I/O and cache state follows its process-local root and drops plaintext at release or clip.
 Key destruction runs only after the ledger grants the now-unreachable generation, and completion requires the corresponding destruction evidence.
 
-== Incarnations and scope
+== DatabaseIds and scope
 
 G15 Database noninterference::
 For fixed identities, grants, bases and statement context, a database's answers, history, outcomes and recovery are invariant under another database's activity or faults, subject to declared shared budgets.
@@ -180,14 +180,14 @@ Kafka discharges the log and request premises for operations on another partitio
 Multi still needs the corresponding Logkeeper premises and the same-tenant fork erasure composition.
 
 G16 Name binding and lineage::
-At each control observation a name resolves to at most one active incarnation.
-A conditional update changes the binding, and a retired or superseded incarnation cannot commit or reuse its identity.
+At each control observation a name resolves to at most one active database id.
+A conditional update changes the binding, and a retired or superseded database id cannot commit or reuse its identity.
 Multi's head-register cutover changes name bindings by compare-and-swap in the selected pool's name register. link:../../rust/crates/directory/src/registers.rs[Pool name register]
 Creation establishes its head before publishing the name, and disposal ends the head before dropping the binding.
 The G16 gate needs concurrent creation, orphan cleanup and wake to preserve that ordering and keep a successful name attached to a live head.
 Default mode orders `Attach` and `Detach` operations in its primary database's history.
 A Multi successor or fork starts at exactly the state folded through one verified source cut and records that lineage before serving.
-A declared-loss successor can wake only when the predecessor's lost `End` names that exact incarnation.
+A declared-loss successor can wake only when the predecessor's lost `End` names that exact database id.
 Storage follows the loss link in both lineage manifests, including after the birth root retires.
 The release case needs to retain that link after collecting the birth root once the successor has its own eligible floor root. link:https://github.com/bijectionhq/rtdb/commit/590b60a9a839cc5815c637ffa7085652b2e49e00[Retained loss link and birth-root control]
 Once a declared-loss successor is published, the predecessor stops issuing acknowledgements and admitting by-name reads.
@@ -200,7 +200,7 @@ The log epoch fences writers, and exact recovery restores the admitted prefix.
 The takeover bound follows G14.2.
 
 G18 Verifiable Multi history::
-Given the configured log trust anchor and proof, any third party can verify the stored frame digest at an incarnation and position, consistency of two prefixes and lineage to a successor cut.
+Given the configured log trust anchor and proof, any third party can verify the stored frame digest at a database id and position, consistency of two prefixes and lineage to a successor cut.
 This evidence survives trims, writer and keeper changes, recovery and quorum loss.
 The proof identifies the encoded transaction while the body is retained and its key is live.
 The retained proof after erasure authenticates the sealed frame digest.

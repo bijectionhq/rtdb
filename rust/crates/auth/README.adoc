@@ -28,7 +28,7 @@ Configured users and superuser flags are exposed through a charged `CatalogUsers
 
 OIDC supports password, client-credentials, device, and refresh-token grants.
 An issuer can attach `rtdb_label_scope` to its UserInfo response.
-The scope names the `database`, its `incarnation` as 16 bytes, and separate `read` and `write` sets of nonempty byte-string labels.
+The scope names the `database`, its `database id` as 16 bytes, and separate `read` and `write` sets of nonempty byte-string labels.
 Each byte string in the JSON response is an array of integers from 0 through 255.
 The credential must expire and the caller must authenticate again after expiry to obtain a fresh scope.
 Flight routes without scoped serving support refuse credentials with this claim.

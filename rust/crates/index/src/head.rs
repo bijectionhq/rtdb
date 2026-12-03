@@ -2,7 +2,7 @@ use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_storage::ObjectStore;
 use rtdb_trie::TrieConfig;
-use rtdb_types::{Anomaly, LineageKeys, Result, TableRef, Timestamp, TransactionKey, TxId, kernel::{Incarnation, ObjectRef, Pos}, rtdb_v1::Basis};
+use rtdb_types::{Anomaly, LineageKeys, Result, TableRef, Timestamp, TransactionKey, TxId, kernel::{DatabaseId, ObjectRef, Pos}, rtdb_v1::Basis};
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -37,14 +37,14 @@ pub enum CatalogApplyOutcome {
 }
 
 impl HeadState {
-    /// The head of a database no flush has published yet: a catalog named under `incarnation` and an empty live index.
+    /// The head of a database no flush has published yet: a catalog named under `database id` and an empty live index.
     /// Its registry holds the batch-time table alone, which a flush publishes though no transaction writes it.
     pub fn empty(
-        incarnation: Incarnation, meta: FoldMeta, store: &Arc<dyn ObjectStore>, cache: Arc<PageCache>, config: TrieConfig, lineage_keys: LineageKeys,
+        database_id: DatabaseId, meta: FoldMeta, store: &Arc<dyn ObjectStore>, cache: Arc<PageCache>, config: TrieConfig, lineage_keys: LineageKeys,
     ) -> Self {
         let registry = TableCatalog::default().with_entries_for([rtdb_temporal::time_map::batches_table()])
             .expect("the batch-time table is a supported name");
-        let catalog = BoundedCatalog::empty(incarnation, registry, store, lineage_keys.object_names().clone(), cache);
+        let catalog = BoundedCatalog::empty(database_id, registry, store, lineage_keys.object_names().clone(), cache);
         let snapshot = Snapshot::new(Arc::default(), Arc::clone(catalog.table_catalog()), Arc::new(LiveIndex::new(None, config)), lineage_keys);
         Self { snapshot, catalog: Arc::new(catalog), meta: Arc::new(meta) }
     }
@@ -373,7 +373,7 @@ mod tests {
 
     /// The `Publish` of `table`'s level-0 file `seq` holding the rows of `(0, hi]`.
     fn flush(table: TableRef, hi: u64, seq: u64) -> CatalogEvent {
-        let output = ObjectRef { name: ObjectName { incarnation: Incarnation([9; 32]), seq }, digest: [seq as u8; 32] };
+        let output = ObjectRef { name: ObjectName { database_id: DatabaseId([9; 32]), seq }, digest: [seq as u8; 32] };
         let descriptor = publication::File {
             data: Some(publication::PhysicalObject { sealed: None, name: Some(output.name.into()), sha256: Some(output.digest.to_vec()), length: Some(64), version: None }),
             metadata: Some(publication::PhysicalObject { sealed: None,
@@ -393,7 +393,7 @@ mod tests {
     fn empty(store: &Arc<dyn ObjectStore>) -> HeadState { empty_with(store, PageCache::new(MemoryBudget::new(1 << 20))) }
 
     fn empty_with(store: &Arc<dyn ObjectStore>, cache: Arc<PageCache>) -> HeadState {
-        HeadState::empty(Incarnation([3; 32]), FoldMeta::new([1; 16]), store, cache, TrieConfig::default(), LineageKeys::for_tests())
+        HeadState::empty(DatabaseId([3; 32]), FoldMeta::new([1; 16]), store, cache, TrieConfig::default(), LineageKeys::for_tests())
     }
 
     fn flushed_head(store: &Arc<dyn ObjectStore>) -> (HeadState, HeadState) {
@@ -559,15 +559,15 @@ mod tests {
 
     /// An object name under a producer's allocation, which a published object's store key requires.
     fn allocated(seq: u64) -> ObjectName {
-        let mut incarnation = [0x11; 32];
-        incarnation[..16].fill(0);
-        incarnation[22] = 0x41;
-        incarnation[24] = 0x81;
-        ObjectName { incarnation: Incarnation(incarnation), seq }
+        let mut database_id = [0x11; 32];
+        database_id[..16].fill(0);
+        database_id[22] = 0x41;
+        database_id[24] = 0x81;
+        ObjectName { database_id: DatabaseId(database_id), seq }
     }
 
     /// The file `flush(docs(), 3, 10)` publishes.
-    fn flushed_docs() -> ObjectName { ObjectName { incarnation: Incarnation([9; 32]), seq: 10 } }
+    fn flushed_docs() -> ObjectName { ObjectName { database_id: DatabaseId([9; 32]), seq: 10 } }
 
     /// The head with `docs`' rows 1 to 3 flushed, and that head once an erase of row 2 is folded at 5.
     fn erased_head(store: &Arc<dyn ObjectStore>) -> (HeadState, HeadState) {

@@ -222,7 +222,7 @@ impl<'a> AttachedCustodyCarrierLog<'a> {
         writer: OriginalWriterPoint,
         original: &'a dyn OriginalCarrierObservations,
     ) -> Result<Self> {
-        if authority.incarnation != attachment.incarnation()
+        if authority.database_id != attachment.database_id()
             || authority.source_history == [0; 32]
             || authority.installation == [0; 16]
             || authority.registry == [0; 32]
@@ -252,7 +252,7 @@ impl<'a> AttachedCustodyCarrierLog<'a> {
     }
 
     fn confirm_receipt(&self, expected: &OriginalReceipt, receipt: &Receipt) -> Result<()> {
-        if expected.basis.incarnation() != self.authority.incarnation
+        if expected.basis.database_id() != self.authority.database_id
             || receipt.key != expected.key
             || receipt.basis != expected.basis
             || receipt.system_time != expected.system_time

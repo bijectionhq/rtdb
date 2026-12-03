@@ -64,13 +64,13 @@ Part 4a2, unverified:
 - A declared loss joins its successor's family, both in the subtree and in each database's lineage chain.
 - A keyring `Successor` records the issuer's tenure the erase job ran under (keyring format 2), and collection never deletes a patch by its tag: a swap can name it after the tenure ended.
 - The erase job walks every root a member's registry names beside its newest, since a drop retires the table's files from the newest root's slot (`TableCat::retire` clears its live files and keeps only their lifetimes) while an older retained root still reads them.
-- A lineage's losses are read one `lost/<inc>` key at a time, from the database and its ancestors and each successor found, never by listing the domain's losses: a successor is a fork of what it succeeds, so its predecessor is already an ancestor.
+- A lineage's losses are read one `lost/<db_id>` key at a time, from the database and its ancestors and each successor found, never by listing the domain's losses: a successor is a fork of what it succeeds, so its predecessor is already an ancestor.
 - A successor rewrite is a `SuccessorJob`; `Replacement::of` refuses a split, and a replacement names no derived files.
 - `BoundedCatalog::resident_tries` answers nothing for a catalog whose reader follows successors, so no sync path shows a replaced file.
 
 Part 4a3, unverified:
 
-- `rtdb_index::LineageErasures`, carried on every snapshot, maps each erased `(table, iid)` of a database's lineage chain to its latest `t_e`; the chain is the database, its ancestors and the lost incarnations each succeeds, every ledger read whole.
+- `rtdb_index::LineageErasures`, carried on every snapshot, maps each erased `(table, iid)` of a database's lineage chain to its latest `t_e`; the chain is the database, its ancestors and the lost database ids each succeeds, every ledger read whole.
 - `MultiDatabase` caches the chain's ledgers (`LedgerReads`) and re-reads them at a fresh read and at each flush cut; the scan, point reads, ranked search verification and a transaction's read set skip what they hide.
 - A flush cut masks what they hide as payload-free erases (`FrozenLive::masking_erased`).
 - A job request records its `LedgerMark`; compactions drop the chain's erases by system time (`CompactionJob::scoped_erases`), and `accept_job` and the dispatcher refuse a result the ledgers have overtaken.

@@ -227,7 +227,7 @@ impl<'a> ContributionKey<'a> {
                 receipt_value.extend_from_slice(emission.value(carrier.id));
                 let exact_live = current.and_then(|event| original_value(event, written)) == Some(emission.value(carrier.id));
                 let exact_receipt = receipt.is_some_and(|event| written_basis(event).is_some_and(|basis| {
-                    basis.incarnation() == written.incarnation() && basis.position() > written.position()
+                    basis.database_id() == written.database_id() && basis.position() > written.position()
                         && original_value(event, basis) == Some(receipt_value.as_slice())
                 }));
                 match presence_disposition(current.is_some(), exact_live, receipt.is_some(), exact_receipt) {
@@ -254,7 +254,7 @@ impl<'a> ContributionKey<'a> {
                 let owner_key = EntityId::Binary(layout.compact_owner_key(key));
                 let owner = store_row(view, &owner_key)?.and_then(|owner| original_value(owner, current_written));
                 let owns_closed = owner.and_then(|owner| epoch_owner_contains(owner, self.route, self.input));
-                match epoch_compact_disposition(current_written.incarnation() == closing.incarnation(),
+                match epoch_compact_disposition(current_written.database_id() == closing.database_id(),
                     original_value(current, current_written) == Some(emission.value(carrier.id)), owns_closed,
                     written.position(), current_written.position(), closing.position())
                 {
@@ -264,7 +264,7 @@ impl<'a> ContributionKey<'a> {
                 }
             } else if emission == Emission::Compact {
                 let Some(current_written) = written_basis(current) else { return Ok(None); };
-                if !retires_compact_marker(self.kind == ContributionKind::Fact, current_written.incarnation() == closing.incarnation(),
+                if !retires_compact_marker(self.kind == ContributionKind::Fact, current_written.database_id() == closing.database_id(),
                     original_value(current, current_written) == Some(emission.value(carrier.id)),
                     written.position(), current_written.position(), closing.position())
                 {
@@ -301,7 +301,7 @@ impl<'a> ContributionKey<'a> {
             let owner = store_row(view, &EntityId::Binary(layout.compact_owner_key(marker.key)))?
                 .and_then(|owner| original_value(owner, seen));
             let owns_closed = owner.and_then(|owner| epoch_owner_contains(owner, self.route, self.input));
-            match epoch_compact_disposition(seen.incarnation() == closing.incarnation(),
+            match epoch_compact_disposition(seen.database_id() == closing.database_id(),
                 original_value(current, seen) == Some(&[1][..]), owns_closed,
                 written.position(), seen.position(), closing.position())
             {
@@ -640,7 +640,7 @@ pub(in crate::transact) fn retire_event_owners(
     let retired: std::collections::BTreeSet<_> = native.iter()
         .filter_map(|(key, value)| value.is_none().then_some(key.as_slice())).collect();
     if retired.is_empty() { return Ok(Vec::new()); }
-    let original = view.cut().basis.incarnation();
+    let original = view.cut().basis.database_id();
     let mut keys = std::collections::BTreeSet::new();
     for (event, value) in plain {
         if value.is_some() { continue; }
@@ -755,7 +755,7 @@ impl<'a> CarrierLayout<'a> {
 
     fn presence_receipt_key(&self, delta: &[u8], written: Basis) -> Vec<u8> {
         let mut key = self.route.scan_key(PRESENCE_RETIRED);
-        key.extend_from_slice(&written.incarnation());
+        key.extend_from_slice(&written.database_id());
         key.extend_from_slice(&Sha256::digest(delta));
         key
     }

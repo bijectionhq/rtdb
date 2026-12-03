@@ -2,7 +2,7 @@ use rtdb_format::{
     db_log::{ObjectId, ObjectKind},
     keys::PhysicalObjectName,
 };
-use rtdb_reclaim::{Digest, Grant, Incarnation, Name};
+use rtdb_reclaim::{Digest, Grant, DatabaseId, Name};
 use rtdb_types::kernel::ObjectName;
 use uuid::{Uuid, Variant};
 
@@ -14,43 +14,43 @@ pub enum ObjectCoordinate {
     Store(ObjectId),
 }
 
-/// Embeds a deployment's existing UUID in the shared incarnation namespace.
-pub fn legacy_incarnation(uuid: Uuid) -> Incarnation {
+/// Embeds a deployment's existing UUID in the shared database id namespace.
+pub fn legacy_database_id(uuid: Uuid) -> DatabaseId {
     padded_uuid(*uuid.as_bytes())
 }
 
-fn padded_uuid(uuid: [u8; 16]) -> Incarnation {
-    let mut incarnation = [0; 32];
-    incarnation[16..].copy_from_slice(&uuid);
-    Incarnation(incarnation)
+fn padded_uuid(uuid: [u8; 16]) -> DatabaseId {
+    let mut database_id = [0; 32];
+    database_id[16..].copy_from_slice(&uuid);
+    DatabaseId(database_id)
 }
 
-fn uuid_bytes(incarnation: Incarnation) -> Option<[u8; 16]> {
-    let [prefix, uuid] = incarnation.0.as_chunks::<16>().0 else {
-        unreachable!("incarnation width")
+fn uuid_bytes(database_id: DatabaseId) -> Option<[u8; 16]> {
+    let [prefix, uuid] = database_id.0.as_chunks::<16>().0 else {
+        unreachable!("database id width")
     };
     (*prefix == [0; 16]).then_some(*uuid)
 }
 
 impl ObjectCoordinate {
-    pub fn from_listing(key: &ObjectKey, database: Incarnation) -> Option<Self> {
+    pub fn from_listing(key: &ObjectKey, database: DatabaseId) -> Option<Self> {
         if let Ok(name) = key.as_str().parse::<PhysicalObjectName>() {
-            return is_default_producer(name.incarnation).then_some(Self::Default(name));
+            return is_default_producer(name.database_id).then_some(Self::Default(name));
         }
         let id = key.as_str().parse::<ObjectId>().ok()?;
-        (legacy_incarnation(id.database) == database && id.to_string() == key.as_str())
+        (legacy_database_id(id.database) == database && id.to_string() == key.as_str())
             .then_some(Self::Store(id))
     }
 
     pub fn from_grant(grant: &Grant) -> Option<Self> {
-        let Name::Obj(ObjectName { incarnation, seq }) = grant.name() else {
+        let Name::Obj(ObjectName { database_id, seq }) = grant.name() else {
             return None;
         };
-        let producer = uuid_bytes(*incarnation)?;
+        let producer = uuid_bytes(*database_id)?;
         let uuid = Uuid::from_bytes(producer);
         if is_default_producer(uuid) {
             return Some(Self::Default(PhysicalObjectName {
-                incarnation: uuid,
+                database_id: uuid,
                 sequence: *seq,
             }));
         }
@@ -69,8 +69,8 @@ impl ObjectCoordinate {
     }
 
     pub fn name(self) -> Name {
-        let (incarnation, seq) = match self {
-            Self::Default(name) => (legacy_incarnation(name.incarnation), name.sequence),
+        let (database_id, seq) = match self {
+            Self::Default(name) => (legacy_database_id(name.database_id), name.sequence),
             Self::Store(id) => {
                 let mut producer = [0; 16];
                 let kind = match id.kind {
@@ -82,7 +82,7 @@ impl ObjectCoordinate {
                 (padded_uuid(producer), id.seq)
             }
         };
-        Name::Obj(ObjectName { incarnation, seq })
+        Name::Obj(ObjectName { database_id, seq })
     }
 
     pub fn key(self) -> Result<ObjectKey> {
@@ -100,8 +100,8 @@ impl ObjectCoordinate {
     }
 }
 
-fn is_default_producer(incarnation: Uuid) -> bool {
-    incarnation.get_variant() == Variant::RFC4122 && incarnation.get_version_num() == 4
+fn is_default_producer(database_id: Uuid) -> bool {
+    database_id.get_variant() == Variant::RFC4122 && database_id.get_version_num() == 4
 }
 
 #[cfg(test)]
@@ -129,23 +129,23 @@ mod tests {
         };
         assert_ne!(ObjectCoordinate::Store(manifest).name(), file_name);
         let key = ObjectCoordinate::Store(original).key().unwrap();
-        let owner = legacy_incarnation(database);
+        let owner = legacy_database_id(database);
         assert_eq!(
             ObjectCoordinate::from_listing(&key, owner),
             Some(ObjectCoordinate::Store(original))
         );
-        assert!(ObjectCoordinate::from_listing(&key, Incarnation([0xff; 32])).is_none());
+        assert!(ObjectCoordinate::from_listing(&key, DatabaseId([0xff; 32])).is_none());
         let alias = ObjectKey::new(key.as_str().replace("abab", "ABAB")).unwrap();
         assert!(ObjectCoordinate::from_listing(&alias, owner).is_none());
 
         let reserved = PhysicalObjectName {
-            incarnation: Uuid::from_bytes(uuid_bytes(file.incarnation).unwrap()),
+            database_id: Uuid::from_bytes(uuid_bytes(file.database_id).unwrap()),
             sequence: file.seq,
         };
         let alias = ObjectKey::new(reserved.to_string()).unwrap();
         assert!(ObjectCoordinate::from_listing(&alias, owner).is_none());
         let mut expanded = owner.0;
         expanded[0] = 1;
-        assert!(ObjectCoordinate::from_listing(&key, Incarnation(expanded)).is_none());
+        assert!(ObjectCoordinate::from_listing(&key, DatabaseId(expanded)).is_none());
     }
 }

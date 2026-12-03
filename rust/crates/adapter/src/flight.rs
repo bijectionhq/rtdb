@@ -19,7 +19,7 @@ use bytes::Bytes;
 use futures::{Stream, StreamExt, stream::BoxStream};
 use prost::Message;
 use rtdb_fold::changes::feed::Poll;
-use rtdb_types::kernel::{Epoch, Incarnation};
+use rtdb_types::kernel::{Epoch, DatabaseId as KernelDatabaseId};
 
 use crate::DatabaseId;
 use std::time::Duration;
@@ -193,7 +193,7 @@ pub enum SubmitResult {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct WriterBinding {
     pub database: DatabaseId,
-    pub db_log: Incarnation,
+    pub db_log: KernelDatabaseId,
     pub epoch: Epoch,
 }
 

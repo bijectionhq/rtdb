@@ -128,7 +128,7 @@ fn binding_error(error: impl std::fmt::Display) -> Anomaly { invalid(error.to_st
 #[cfg(test)]
 mod tests {
     use rtdb_crypt::LocalKeyService;
-    use rtdb_types::kernel::Incarnation;
+    use rtdb_types::kernel::DatabaseId;
 
     use super::*;
 
@@ -157,7 +157,7 @@ mod tests {
         assert!(unrelated.open_replay(io.clone(), AppleSync::Full).await.is_err());
 
         let database = Uuid::new_v4();
-        let keys = crate::DatabaseKeys::new(Arc::new(LocalKeyService::default()), database, Incarnation([1; 32]));
+        let keys = crate::DatabaseKeys::new(Arc::new(LocalKeyService::default()), database, DatabaseId([1; 32]));
         keys.create(1).await.unwrap();
         let file = crate::WriterObjects::new(database, 1).file(&keys, 1, b"replay").await.unwrap();
         let store = config.open_replay(io.clone(), AppleSync::Full).await.unwrap();

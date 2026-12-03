@@ -1,4 +1,4 @@
-//! Database identity shared by storage and the control plane: [`Inc`], the id of one database's history, its root
+//! Database identity shared by storage and the control plane: [`LineageDbId`], the id of one database's history, its root
 //! digests, and the rule a database name must meet.
 //!
 //! The name lifecycle that lived here (the intent states and the idempotent step plan over the P4 name item) is gone:
@@ -15,9 +15,9 @@ pub type Digest = [u8; 32];
 /// head register, and the stream id storage's log names it by.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(transparent)]
-pub struct Inc(pub Uuid);
+pub struct LineageDbId(pub Uuid);
 
-impl Inc {
+impl LineageDbId {
     pub fn from_stream(stream: u128) -> Self {
         Self(Uuid::from_u128(stream))
     }
@@ -32,7 +32,7 @@ impl Inc {
     }
 }
 
-impl std::fmt::Display for Inc {
+impl std::fmt::Display for LineageDbId {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         self.0.simple().fmt(formatter)
     }

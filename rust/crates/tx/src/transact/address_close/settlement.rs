@@ -84,7 +84,7 @@ impl Settlement {
         let observed_at = settlement.close.checked_at();
         let guard_at = if let Some(presenter) = &settlement.presenter {
             let written = Basis::from_bytes(&presenter.written).map_err(|_| invalid())?;
-            if !admission::admits_presentation(written.incarnation() == original,
+            if !admission::admits_presentation(written.database_id() == original,
                 written.position(), presenter.store_generation, stamp.version, observed_at) {
                 return Err(invalid());
             }
@@ -99,7 +99,7 @@ impl Settlement {
             || write.key_stamp.is_some() || write.value_stamp.is_some()
             || [settlement.native_commitment, settlement.inventory_commitment, settlement.disposition_commitment].contains(&[0; 32])
             || !guards.iter().any(|guard| matches!(guard, Guard::Unwritten { range: watched, since }
-                if watched == &range && since.incarnation() == original
+                if watched == &range && since.database_id() == original
                     && (since.position() == guard_at || (settlement.presenter.is_none() && since.position() > guard_at))))
         {
             return Err(invalid());

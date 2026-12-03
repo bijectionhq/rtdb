@@ -172,7 +172,7 @@ impl CustodyProviderRoute {
         let authority = self.installation.authority;
         let mut hash = Sha256::new();
         hash.update(b"rtdb/v1/custody-read-owner\0");
-        hash.update(authority.incarnation);
+        hash.update(authority.database_id);
         hash.update(authority.source_history);
         hash.update(authority.installation);
         hash.update(authority.registry);
@@ -488,8 +488,8 @@ impl Service {
         let owner = route.acquire(self, call, database).await.map_err(|_| unavailable())?;
         let release = owner.response_release(&SystemClock, &call.cancellation).map_err(|_| unavailable())?;
         release.require_original_writer().await.map_err(|_| unavailable())?;
-        if source.incarnation() != route.installation.authority.incarnation
-            || projected.incarnation() != scope.labels().main_read_incarnation(source.incarnation())
+        if source.database_id() != route.installation.authority.database_id
+            || projected.database_id() != scope.labels().main_read_database_id(source.database_id())
         {
             return Err(unavailable());
         }
@@ -573,7 +573,7 @@ impl Service {
         let cutoff = grant.admit_original_custody(&call.database, authority, operation, self.0.node.now())
             .map_err(error::anomaly)?;
         let database = self.0.node.catalog().database(&call.database).map_err(error::anomaly)?;
-        if database.read_only() || database.serving_driver().is_none_or(|driver| driver.incarnation() != authority.incarnation) {
+        if database.read_only() || database.serving_driver().is_none_or(|driver| driver.database_id() != authority.database_id) {
             return Err(unavailable());
         }
         self.check_attachment(call, &database)?;
@@ -982,7 +982,7 @@ mod tests {
     #[test]
     fn managed_original_control_classifies_only_scoped_release_and_exact_disposition() {
         let authority = CustodyCarrierAuthority {
-            incarnation: [1; 16], source_history: [2; 32], installation: [3; 16],
+            database_id: [1; 16], source_history: [2; 32], installation: [3; 16],
             registry: [4; 32], original_writer: [5; 32],
         };
         let part = CustodyResponsePart {
@@ -1013,13 +1013,13 @@ mod tests {
                 ),
                 "drained" => (
                     serde_json::json!({ "operation": operation, "authority": authority, "group": group,
-                        "revoked_at": Basis::new(authority.incarnation, 1).to_bytes(), "inventory_sha256": inventory_sha256 }),
+                        "revoked_at": Basis::new(authority.database_id, 1).to_bytes(), "inventory_sha256": inventory_sha256 }),
                     Some(OriginalCustodyOperation::Dispose),
                 ),
                 "dispose" => (serde_json::json!({ "operation": operation, "registration": registration }), Some(OriginalCustodyOperation::Dispose)),
                 "fact_close_derivatives_retired" => (
                     serde_json::json!({ "operation": operation, "close": {
-                        "original": authority.incarnation,
+                        "original": authority.database_id,
                         "source": source,
                         "id": format!("a1_{}", "A".repeat(64)), "first_micros": 1,
                         "first_version": 1, "first_ordinal": 1_u64 << 63, "at": 2, "retire_ns": 10_000,
@@ -1029,7 +1029,7 @@ mod tests {
                 "retired_fact_close_derivatives_retired" => (
                     serde_json::json!({ "operation": operation, "retired": {
                         "original": vec![18u8; 16],
-                        "election": { "capture": vec![19u8; 16], "successor": authority.incarnation },
+                        "election": { "capture": vec![19u8; 16], "successor": authority.database_id },
                         "confirmed_version": 2, "source": {
                             "through": { "offset": 1, "ordered_at": 2000 }, "handoff": vec![20u8; 32],
                         },
@@ -1041,7 +1041,7 @@ mod tests {
                 ),
                 "epoch_close_derivatives_retired" => (
                     serde_json::json!({ "operation": operation, "close": {
-                        "original": authority.incarnation, "source": source, "family_token": vec![16u8; 32],
+                        "original": authority.database_id, "source": source, "family_token": vec![16u8; 32],
                         "epoch": 0, "close_micros": 1, "close_version": 1, "close_ordinal": 1_u64 << 63,
                         "hold_window_micros": 1, "at": 2, "retire_ns": 10_000,
                     }}),
@@ -1050,7 +1050,7 @@ mod tests {
                 "retired_epoch_close_derivatives_retired" => (
                     serde_json::json!({ "operation": operation, "retired": {
                         "original": vec![18u8; 16],
-                        "election": { "capture": vec![19u8; 16], "successor": authority.incarnation },
+                        "election": { "capture": vec![19u8; 16], "successor": authority.database_id },
                         "confirmed_version": 2, "source": {
                             "through": { "offset": 1, "ordered_at": 2000 }, "handoff": vec![20u8; 32],
                         },
@@ -1064,12 +1064,12 @@ mod tests {
                 "predecessor_epoch_derivatives_retired" => (
                     serde_json::json!({ "operation": operation, "predecessor": {
                         "original": vec![18u8; 16],
-                        "election": { "capture": vec![19u8; 16], "successor": authority.incarnation },
+                        "election": { "capture": vec![19u8; 16], "successor": authority.database_id },
                         "confirmed_version": 2, "source": {
                             "through": { "offset": 1, "ordered_at": 2000 }, "handoff": vec![20u8; 32],
                         },
                     }, "close": {
-                        "original": authority.incarnation, "source": source, "family_token": vec![16u8; 32],
+                        "original": authority.database_id, "source": source, "family_token": vec![16u8; 32],
                         "epoch": 0, "close_micros": 1, "close_version": 3, "close_ordinal": 1_u64 << 63,
                         "hold_window_micros": 1, "at": 4, "retire_ns": 10_000,
                     }}),
@@ -1078,7 +1078,7 @@ mod tests {
                 "retired_predecessor_epoch_derivatives_retired" => (
                     serde_json::json!({ "operation": operation, "closing": {
                         "original": vec![18u8; 16],
-                        "election": { "capture": vec![19u8; 16], "successor": authority.incarnation },
+                        "election": { "capture": vec![19u8; 16], "successor": authority.database_id },
                         "confirmed_version": 4, "source": {
                             "through": { "offset": 3, "ordered_at": 2000 }, "handoff": vec![20u8; 32],
                         },

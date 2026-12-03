@@ -26,7 +26,7 @@ impl FoldMeta {
         let custody = self.inherited_custody().ok_or_else(dependent_conflict)?;
         if custody.reservation != scope.reservation
             || custody.enrolled_at != scope.source_enrolled_at
-            || scope.destination.incarnation() != scope.reservation.target.incarnation
+            || scope.destination.database_id() != scope.reservation.target.database_id
             || scope.destination.position() != scope.reservation.source.basis.position()
             || custody.groups.binary_search(&(scope.group, scope.checkpoint_group_sha256)).is_err()
         {
@@ -128,7 +128,7 @@ impl FoldMeta {
         self.require_local_custody()?;
         let forward = self
             .custody_transfers
-            .get(&reservation.target.incarnation)
+            .get(&reservation.target.database_id)
             .ok_or_else(dependent_conflict)?;
         if forward.custody.reservation != reservation
             || forward.destination != Some(basis)
@@ -147,7 +147,7 @@ impl FoldMeta {
         self.require_local_custody()?;
         let forward = self
             .custody_transfers
-            .get(&scope.reservation.target.incarnation)
+            .get(&scope.reservation.target.database_id)
             .filter(|forward| {
                 forward.custody.reservation == scope.reservation
                     && forward.custody.enrolled_at == scope.source_enrolled_at
@@ -285,7 +285,7 @@ impl FoldMeta {
         let scope = order.scope();
         let forward = self
             .custody_transfers
-            .get_mut(&scope.reservation.target.incarnation)
+            .get_mut(&scope.reservation.target.database_id)
             .ok_or_else(dependent_conflict)?;
         match order {
             NativeDependentCustodyOrder::Enroll(enrollment) => {

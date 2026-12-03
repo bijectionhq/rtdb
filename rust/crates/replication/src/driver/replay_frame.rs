@@ -229,17 +229,17 @@ fn project_entry<V>(
                 (
                     Some(Op::Attach {
                         name,
-                        incarnation,
+                        database_id,
                         log,
                     }),
                     Op::Attach {
                         name: expected_name,
-                        incarnation: expected_incarnation,
+                        database_id: expected_database_id,
                         log: expected_log,
                     },
                 ) => {
                     name == &expected_name
-                        && *incarnation == expected_incarnation
+                        && *database_id == expected_database_id
                         && log == &expected_log
                 }
                 (Some(Op::Detach { name }), Op::Detach { name: expected }) => name == &expected,
@@ -368,7 +368,7 @@ mod tests {
     use rtdb_storage::log::{AuthenticatedFrame, LogOffset, LogRecord};
     use rtdb_types::{
         Term, TermSequence, Timestamp,
-        kernel::{Batch, Header, Incarnation},
+        kernel::{Batch, Header, DatabaseId},
     };
 
     use super::*;
@@ -513,7 +513,7 @@ mod tests {
         use rtdb_format::PublishRecord;
         use rtdb_types::kernel::Publication;
 
-        let state = Folded::start(Incarnation([1; 32]), ReplayState);
+        let state = Folded::start(DatabaseId([1; 32]), ReplayState);
         let published = Publication {
             table_oid: 7,
             base: Pos(0),
@@ -559,13 +559,13 @@ mod tests {
         };
         use rtdb_types::kernel::Coord;
 
-        let state = Folded::start(Incarnation([1; 32]), ReplayState);
+        let state = Folded::start(DatabaseId([1; 32]), ReplayState);
         let operation = ControlOp::Attach {
             database: proto::AttachDatabase {
                 db_name: Some("inventory".into()),
                 config: Some(Default::default()),
             },
-            incarnation: Incarnation([8; 32]),
+            database_id: DatabaseId([8; 32]),
             log: "inventory-original".into(),
         };
         let outcome = proto::ResolvedTx {
@@ -609,7 +609,7 @@ mod tests {
 
         let substitute = Op::Attach {
             name: "inventory".into(),
-            incarnation: Incarnation([9; 32]),
+            database_id: DatabaseId([9; 32]),
             log: "inventory-original".into(),
         };
         assert!(
@@ -636,7 +636,7 @@ mod tests {
             log::proto,
         };
 
-        let state = Folded::start(Incarnation([1; 32]), ReplayState);
+        let state = Folded::start(DatabaseId([1; 32]), ReplayState);
         let claim = entry_record(1, header(state.cursor()), 1, 0);
         let (state, fence) = install(state, &TermFence::default(), claim);
         let database = "inventory".to_owned();
@@ -692,7 +692,7 @@ mod tests {
         use rtdb_format::envelope::chained::DropTableBatch;
         use rtdb_types::TableRef;
 
-        let state = Folded::start(Incarnation([1; 32]), ReplayState);
+        let state = Folded::start(DatabaseId([1; 32]), ReplayState);
         let drop = DropTableBatch::new(vec![TableRef::new("public", "x")], Timestamp(42)).unwrap();
         let frame = ChainedReplicaFrame {
             header: header(state.cursor()),
@@ -730,10 +730,10 @@ mod tests {
     fn admission_requires_the_removal_names_from_the_stored_frame() {
         use rtdb_types::kernel::{ObjectName, Removed};
 
-        let state = Folded::start(Incarnation([1; 32]), ReplayState);
+        let state = Folded::start(DatabaseId([1; 32]), ReplayState);
         let removed = Removed {
             names: vec![ObjectName {
-                incarnation: Incarnation([1; 32]),
+                database_id: DatabaseId([1; 32]),
                 seq: 4,
             }],
         };
@@ -762,7 +762,7 @@ mod tests {
 
     #[test]
     fn admission_stale_claim_and_barrier_keep_the_incumbent() {
-        let mut state = Folded::start(Incarnation([1; 32]), ReplayState);
+        let mut state = Folded::start(DatabaseId([1; 32]), ReplayState);
         let mut fence = TermFence::default();
         let first = entry_record(1, header(state.cursor()), 1, 0);
         (state, fence) = install(state, &fence, first);
@@ -804,7 +804,7 @@ mod tests {
 
     #[test]
     fn admission_voids_a_higher_term_without_projecting_its_write() {
-        let state = Folded::start(Incarnation([1; 32]), ReplayState);
+        let state = Folded::start(DatabaseId([1; 32]), ReplayState);
         let fence = TermFence::default();
         let record = entry_record(1, header(state.cursor()), 4, 1);
         let replay = KafkaReplayFrame::decode(&record).unwrap();
@@ -827,7 +827,7 @@ mod tests {
 
     #[test]
     fn admission_requires_kafka_payload_to_match_its_generation_selector() {
-        let cursor = Cursor::new(Incarnation([1; 32]));
+        let cursor = Cursor::new(DatabaseId([1; 32]));
         let mut delivery = entry_record(1, header(&cursor), 4, 0);
         let authenticated = |coordinate| {
             Some(AuthenticatedFrame {

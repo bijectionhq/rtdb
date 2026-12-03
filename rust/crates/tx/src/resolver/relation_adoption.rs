@@ -1039,7 +1039,7 @@ mod tests {
         }
         install.buffer.put(TableRef::new("public", "bj_installation"), StructFields::from([
             ("_id".into(), Value::Utf8("authority".into())), ("kind".into(), Value::Utf8("hosted".into())),
-            ("incarnation".into(), Value::Binary(vec![7; 16])),
+            ("database_id".into(), Value::Binary(vec![7; 16])),
             ("writer".into(), Value::Utf8("11111111111111111111111111111111".into())),
         ]), installed)?;
         install.declare_owned_relation(&source, &original_schema).await?;

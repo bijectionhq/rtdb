@@ -176,12 +176,12 @@ pub enum Authority {
 }
 
 impl Authority {
-    pub fn valid(&self, incarnation: [u8; 16]) -> bool {
+    pub fn valid(&self, database_id: [u8; 16]) -> bool {
         let applied = |value: &Applied| {
             valid_key(&value.key)
                 && value.namespace != [0; 32]
                 && Basis::from_bytes(&value.basis)
-                    .is_ok_and(|basis| basis.incarnation() == incarnation && basis.position() > 0)
+                    .is_ok_and(|basis| basis.database_id() == database_id && basis.position() > 0)
         };
         let fence = |value: &Fence| value.placement.valid() && applied(&value.applied);
         let held = |value: &Fence| value.placement.assignment.is_some() && fence(value);
@@ -227,7 +227,7 @@ impl Authority {
                 request_digest,
             } => held(fence) && applied(writer) && *request_digest != [0; 32],
             Self::ProvisionBranch { .. } | Self::OriginalFamilyWrite { .. } => false,
-            Self::FundedAppointment(scope) => scope.valid(incarnation),
+            Self::FundedAppointment(scope) => scope.valid(database_id),
             Self::CloseWriter {
                 fence,
                 writer,
@@ -487,7 +487,7 @@ impl Request {
                     fence: fence.clone(),
                     writer: writer.clone(),
                 };
-                if !authority.valid(state.cut.basis.incarnation()) {
+                if !authority.valid(state.cut.basis.database_id()) {
                     return Err(denied());
                 }
                 self.point.check_current(state, now, &authority)?;
@@ -503,7 +503,7 @@ impl Request {
                     writer: writer.clone(),
                     groups: groups.clone(),
                 };
-                if !authority.valid(state.cut.basis.incarnation()) {
+                if !authority.valid(state.cut.basis.database_id()) {
                     return Err(denied());
                 }
                 self.point.check_current(state, now, &authority)?;
@@ -536,7 +536,7 @@ impl Request {
                 if matches!(authority, Authority::ProvisionBranch { .. } | Authority::OriginalFamilyWrite { .. }) {
                     return Err(branches_retired());
                 }
-                if !authority.valid(state.cut.basis.incarnation())
+                if !authority.valid(state.cut.basis.database_id())
                     || matches!(authority, Authority::CloseWriter { closure, .. } | Authority::CloseWriterGuarded { closure, .. }
                         | Authority::CloseEmptyAssignment { closure, .. }
                         if key.as_slice() != closure.as_slice())
@@ -745,15 +745,15 @@ impl Point {
         if transaction.is_some() && !matches!(authority, Authority::CloseWriterGuarded { .. }) {
             return Err(denied());
         }
-        self.write_placement(&mut control, state.cut.basis.incarnation(), &placement, fence_basis, writer, retirement)?;
+        self.write_placement(&mut control, state.cut.basis.database_id(), &placement, fence_basis, writer, retirement)?;
         Ok(control)
     }
 
-    fn write_placement(&self, control: &mut Transact, incarnation: [u8; 16], placement: &Placement,
+    fn write_placement(&self, control: &mut Transact, database_id: [u8; 16], placement: &Placement,
         fence_basis: Cell, writer: String, retirement: Option<Basis>,
     ) -> Result<()> {
         let mut cells = StructFields::from_iter([
-            ("incarnation".into(), binary_cell(incarnation)),
+            ("database_id".into(), binary_cell(database_id)),
             ("kind".into(), text_cell("hosted".into())),
             (
                 "placement_epoch".into(),
@@ -1054,7 +1054,7 @@ impl Point {
             || text("placement_epoch") != Some(format!("{:020}", fence.placement.epoch).as_str())
             || text("placement_writer") != Some(assignment.map_or("", |a| a.db_writer.as_str()))
             || text("writer") != Some(writer.as_str())
-            || binary("incarnation") != Some(basis.incarnation().as_slice())
+            || binary("database_id") != Some(basis.database_id().as_slice())
             || binary("placement_assignment")
                 != Some(assignment.map_or(&[][..], |a| a.assignment_id.as_slice()))
             || binary("placement_fence_basis") != Some(fence.applied.basis.as_slice())

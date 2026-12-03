@@ -24,7 +24,7 @@ While tracking a catalog cut, the replica driver identifies the first applied er
 The reclamation kernel separately validates the committed erase identity and supplies the arm, rotation and settlement transitions.
 The authenticated storage ledger encodes the erasure subrecord with the same history identity and validates it against the ledger on reopen. [Replica observation](../../rust/crates/replication/src/driver/erasure.rs) · [Erasure transitions](../../rust/crates/reclaim/src/erase.rs) · [Storage image](../../rust/crates/storage/src/reclaim/erase.rs)
 
-The release case joins the applied erase, durable deadline, replacement closure, old-key settlement and provider I/O drain for the same incarnation.
+The release case joins the applied erase, durable deadline, replacement closure, old-key settlement and provider I/O drain for the same database id.
 It must reopen a qualified Local and Kafka profile from the recorded progress and confirm that a refused or interrupted settlement cannot release a success receipt.
 The terminal proof binds completion to the exact marker, deadline and ledger revisions of destroyed keys. [Terminal settlement laws](../../verification/rtdb/RTDB/System/Assumptions/ErasureSettlement.lean)
 
@@ -61,7 +61,7 @@ The Local ledger persists the name digest and settlement cursor, so repeating an
 
 That implementation enrolled a fresh native Local primary for public v1 Erase using `defaultLocalErasure: true` or `RTDB_DEFAULT_LOCAL_ERASURE=1` when the key was absent, with `defaultV1Serving`, `RTDB_CLASSIC_KEY_VAULT` and `RTDB_V1_CHECKPOINT_KEY_VAULT`.
 The payload and log directories and both private vaults must belong to the same original installation.
-The Local provider serializes enrollment with attachment, verifies that the payload and log locations are pristine, and durably binds their directory and log identities to the checkpoint vault and database incarnation.
+The Local provider serializes enrollment with attachment, verifies that the payload and log locations are pristine, and durably binds their directory and log identities to the checkpoint vault and database id.
 The versioned storage marker requires this authority at reopen.
 Existing Classic histories and legacy sealed enrollments retain their current transaction paths without public Erase capability.
 The enrollment only covers the installation's own storage and delivery paths. [Original Local enrollment](https://github.com/bijectionhq/rtdb/blob/a83c8a3c6796d9ff05fc19dbc8a9b494ad94645d/rust/crates/storage/src/sealing/classic/local_erasure.rs)

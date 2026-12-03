@@ -100,7 +100,7 @@ pub trait FencedLog: Send + Sync {
 
 pub trait TerminalLog: FencedLog {
     /// The terminal link, conditional on the committed head being `at`.
-    /// `dispose` is the final deletion grant for the incarnation.
+    /// `dispose` is the final deletion grant for the database id.
     fn end(&self, epoch: Epoch, at: Pos, dispose: bool) -> PortFuture<'_, Result<(), AppendError>>;
 }
 

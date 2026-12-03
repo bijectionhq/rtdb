@@ -1,9 +1,9 @@
 use rtdb_fold::{Folded, Machine, Stepped, digest::stored_frame_digest, step};
-use rtdb_types::kernel::{Batch, Entry, Framed, Header, Incarnation, Pos, Release, StoredEntry};
+use rtdb_types::kernel::{Batch, Entry, Framed, Header, DatabaseId as KernelDatabaseId, Pos, Release, StoredEntry};
 
 use super::*;
 
-const INCARNATION: Incarnation = Incarnation([19; 32]);
+const DATABASE_ID: KernelDatabaseId = KernelDatabaseId([19; 32]);
 const DATABASE: DatabaseId = DatabaseId([19; 16]);
 
 struct ControlOnly;
@@ -35,7 +35,7 @@ fn cut(position: u64) -> proto::Cut {
 fn adapter_held_read_cut_evidence_certifies_the_exact_control_frame() {
     use proto::read_cut_evidence::Anchor;
 
-    let state = Folded::start(INCARNATION, ControlOnly);
+    let state = Folded::start(DATABASE_ID, ControlOnly);
     let digest = stored_frame_digest(b"recorded Release frame");
     let record = Framed {
         at: Pos(1),
@@ -80,7 +80,7 @@ fn adapter_held_read_cut_evidence_requires_the_exact_database_and_position() {
     use proto::read_cut_evidence::Anchor;
 
     let mut cut = cut(0);
-    let cursor = Cursor::new(INCARNATION);
+    let cursor = Cursor::new(DATABASE_ID);
     assert!(matches!(
         held_cut_evidence::<()>(&cut, DATABASE, &cursor, None).unwrap().anchor,
         Some(Anchor::Genesis(_))
@@ -95,7 +95,7 @@ fn adapter_held_read_cut_evidence_requires_the_exact_database_and_position() {
 #[test]
 fn adapter_held_read_cut_evidence_checks_the_exact_inert_record_digest() {
     let stored = stored_frame_digest(b"recorded inert record");
-    let state = Folded::start(INCARNATION, ControlOnly);
+    let state = Folded::start(DATABASE_ID, ControlOnly);
     let delivery = Delivery::Inert { at: Pos(1), stored };
     let Ok((state, Stepped::AppliedControl)) = step(state, &delivery) else {
         panic!("expected a recorded inert position");

@@ -6,7 +6,7 @@ use rtdb_crypt::{
     tokens::{TokenAuthority, TokenKeys},
 };
 use rtdb_format::database::proto::{DatabaseConfig, database_config};
-use rtdb_storage::{Error, ObjectKey, ObjectStore, reclaim::names::legacy_incarnation};
+use rtdb_storage::{Error, ObjectKey, ObjectStore, reclaim::names::legacy_database_id};
 use rtdb_store::{DatabaseKeys, StoredTokenKeys};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use sha2::{Digest, Sha256};
@@ -28,8 +28,8 @@ pub(crate) struct DatabaseTokens {
     prefix: String,
     read_only: bool,
     custody: Custody,
-    driver_incarnation: Option<Uuid>,
-    incarnation: OnceCell<Uuid>,
+    driver_database_id: Option<Uuid>,
+    database_id: OnceCell<Uuid>,
     authority: OnceCell<TokenAuthority>,
 }
 
@@ -48,7 +48,7 @@ impl DatabaseTokens {
         read_only: bool,
         store: Arc<dyn ObjectStore>,
         keys: Option<Arc<dyn KeyService>>,
-        driver_incarnation: Option<Uuid>,
+        driver_database_id: Option<Uuid>,
     ) -> Self {
         let volatile = matches!(
             &config.storage,
@@ -64,19 +64,19 @@ impl DatabaseTokens {
             prefix: format!("~rtdb-v1/{:x}", Sha256::digest(name)),
             read_only: read_only && !volatile,
             custody,
-            driver_incarnation,
-            incarnation: OnceCell::new(),
+            driver_database_id,
+            database_id: OnceCell::new(),
             authority: OnceCell::new(),
         }
     }
 
-    pub(super) async fn incarnation(&self) -> Result<Uuid> {
-        if let Some(incarnation) = self.driver_incarnation {
-            return Ok(incarnation);
+    pub(super) async fn database_id(&self) -> Result<Uuid> {
+        if let Some(database_id) = self.driver_database_id {
+            return Ok(database_id);
         }
-        self.incarnation
+        self.database_id
             .get_or_try_init(|| async {
-                let marker = ObjectKey::new(format!("{}/incarnation", self.prefix))?;
+                let marker = ObjectKey::new(format!("{}/database_id", self.prefix))?;
                 let bytes = match self.store.get_fresh_exact(&marker, 16).await {
                     Ok(bytes) => bytes,
                     Err(Error::MissingObject(_)) if self.read_only => return Err(unavailable()),
@@ -110,8 +110,8 @@ impl DatabaseTokens {
                     Custody::Volatile => Arc::new(LocalKeyService::default()),
                     Custody::Missing => return Err(unavailable()),
                 };
-                let incarnation = self.incarnation().await?;
-                let keys = DatabaseKeys::new(Arc::clone(&service), incarnation, legacy_incarnation(incarnation));
+                let database_id = self.database_id().await?;
+                let keys = DatabaseKeys::new(Arc::clone(&service), database_id, legacy_database_id(database_id));
                 let tokens = Arc::new(StoredTokenKeys::new(
                     Arc::clone(&self.store), self.prefix.clone(), keys.domain(), DATA_GENERATION,
                 ));
@@ -120,7 +120,7 @@ impl DatabaseTokens {
                 } else {
                     tokens.install(&keys, DATA_GENERATION).await?;
                 }
-                Ok(TokenAuthority::new(incarnation, service, keys.domain(), tokens))
+                Ok(TokenAuthority::new(database_id, service, keys.domain(), tokens))
             })
             .await
             .cloned()

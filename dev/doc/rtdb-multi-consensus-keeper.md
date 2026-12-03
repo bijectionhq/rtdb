@@ -59,7 +59,7 @@ A key rotation can stage a clean checkpoint and select it once the provider has 
 Older clusters use the same verified selection after appending the publication. A cold reader uses the keeper's selected checkpoint when available, including when an earlier retained publication covers the same cut.
 A history change under the same ID faults the residence.
 The keeper manages replica replacement for immutable streams.
-To adopt this mode for existing databases, restore a verified application cut into a fresh database incarnation and stream before changing the database route.
+To adopt this mode for existing databases, restore a verified application cut into a fresh database id and stream before changing the database route.
 
 ## Operator recovery
 
@@ -118,7 +118,7 @@ The key custodian uses its separate `release-recovery-key` action.
 
 ## Independent database activation
 
-A Multi runtime can bind a stable name and its exact database incarnation to a separately commissioned immutable activation log.
+A Multi runtime can bind a stable name and its exact database id to a separately commissioned immutable activation log.
 A serving grant requires a fresh quorum-confirmed head of the name's control stream and the validated binding at that position.
 Renewal uses a reader identity and leaves the activation log unchanged.
 A residence can reuse its validated state when a metadata-only page covers the same control head and reports the position as retained at its source.
@@ -127,7 +127,7 @@ A successor publication compares the original activation revision and requires c
 The activation authority waits a full conservative grant window after reading the committed freeze, then records completion in signed control history.
 A restarted operator reuses a committed drain for that operation.
 An operator that observes closure without matching drain evidence waits the full window.
-Publication rejects a retired incarnation as a successor.
+Publication rejects a retired database id as a successor.
 The protocol allows at most five seconds in real time per grant and assumes that its suspend-aware monotonic clocks stay within 1,000 parts per million of real time.
 Writers expire early and publication waits late under that rate allowance.
 Linux uses `CLOCK_BOOTTIME` and macOS uses `CLOCK_MONOTONIC_RAW`.
@@ -142,11 +142,11 @@ The runtime rejects authority and application catalogs with a shared keeper iden
 Enroll the runtime's TLS identity only in the activation keeper cluster's `readers` list.
 Use a different TLS identity with write access for the operator commands that change bindings.
 The operator process owns the activation log's writer credential and the runtime exposes reader operations through its activation handle.
-The runtime gates client operations, peer writes, log mutations, and retained result delivery on the incarnation's grant.
+The runtime gates client operations, peer writes, log mutations, and retained result delivery on the database id's grant.
 Transactions with an external custody or erasure effect, funded dispatch, and the existing local catalog's create, erase and checkpoint-transfer operations return an explicit refusal in activation mode.
 Those capabilities require separately commissioned effect fences before they can serve an activated database name.
 Funded dispatch checks this fence before contacting the receiver clock, even when the application log supports timed originals.
-Ranked catalogue maintenance skips staging and publication for a commissioned incarnation until derivative custody is commissioned.
+Ranked catalogue maintenance skips staging and publication for a commissioned database id until derivative custody is commissioned.
 
 On installed Multi nodes, `RTDB_ACTIVATION_LOG_URL` selects the independent immutable consensus authority and `RTDB_ACTIVATION_AUTHORITY_ID` identifies it.
 Installed activation requires `multiLog: {immutableStreams: true}` for the application log.
@@ -154,12 +154,12 @@ The authority reader TLS files come from `RTDB_ACTIVATION_READER_CERTIFICATE_PAT
 All replicas of the authority protect its state against rewind and survive failure of the databases they activate.
 
 `rtdb multi-activation` supplies `bootstrap`, `status`, `upgrade-grants`, `candidate`, `freeze`, `attest`, and `publish` operator actions.
-`upgrade-grants` moves an existing binding to elapsed-time grants at the expected incarnation and revision.
+`upgrade-grants` moves an existing binding to elapsed-time grants at the expected database id and revision.
 After upgrade, older binaries reject that authority format.
 Publication waits an additional allowance for any outstanding legacy wall-clock grants.
-`freeze` and `publish` compare the expected incarnation and activation revision.
-`candidate` derives the destination incarnation from the active name, its next revision, and the recovery operation ID.
-Restore into that incarnation with `multi-backup restore --immutable-streams --authority-id UUID`.
+`freeze` and `publish` compare the expected database id and activation revision.
+`candidate` derives the destination database id from the active name, its next revision, and the recovery operation ID.
+Restore into that database id with `multi-backup restore --immutable-streams --authority-id UUID`.
 For same-host recovery, `publish` verifies the commissioned scope and committed portable restore in the configured stopped destination.
 For cross-cell recovery, it verifies a signed installation attestation and records the destination cell with the successor.
 Use the same recovery operation ID for candidate selection and publication.
@@ -200,11 +200,11 @@ For same-host verification, the broker account owns the stopped destination's da
 Configure `ranked_providers` in the broker configuration as a map from operator-selected names to S3 settings. Each allocation requires an explicit region. Keep the original bucket, endpoint and prefix registered while its recovery outcomes are needed. Credentials may rotate without changing the allocation identity.
 Ranked commissioning requires a versioned S3 allocation and the `all-backends` release variant or a build with `backup-object-holds`.
 
-Commission a provider against the active binding before enabling the ranked writer for that incarnation.
+Commission a provider against the active binding before enabling the ranked writer for that database id.
 
 ```sh
 rtdb multi-activation commission-ranked xtdb --authority-socket "$SOCKET" --provider "$PROVIDER" \
-  --expected-incarnation "$PREDECESSOR" --expected-revision "$REVISION"
+  --expected-database-id "$PREDECESSOR" --expected-revision "$REVISION"
 ```
 
 Reopen the native S3-backed writer after commissioning so it loads the binding.
@@ -241,7 +241,7 @@ Pass the returned `next_after` value as `--after` until the response ends the sc
 
 ```sh
 rtdb multi-activation ranked-outcomes xtdb --authority-socket "$SOCKET" \
-  --expected-incarnation "$PREDECESSOR" --expected-revision "$REVISION"
+  --expected-database-id "$PREDECESSOR" --expected-revision "$REVISION"
 ```
 
 ### Cross-cell publication
@@ -254,20 +254,20 @@ Keep the Ed25519 private key in a mode-0600 PKCS#8 DER file owned by the destina
 The verifier account runs inside the destination cell and uses its read-only log TLS principal and the stopped installation's existing data and key vault.
 
 Run `candidate` with the expected binding, recovery operation ID and `--cell-id`.
-Stage the portable archive on the selected cell using the returned incarnation, `--immutable-streams`, the authority ID and the same `--cell-id`.
+Stage the portable archive on the selected cell using the returned database id, `--immutable-streams`, the authority ID and the same `--cell-id`.
 Use the selected archive's SHA-256 from `multi-backup export` when requesting and presenting the attestation.
 
 ```sh
 # On the destination, after a committed restore.
 rtdb multi-activation attest xtdb --authority-id "$AUTHORITY" \
-  --expected-incarnation "$PREDECESSOR" --expected-revision "$REVISION" --operation-id "$OPERATION" \
+  --expected-database-id "$PREDECESSOR" --expected-revision "$REVISION" --operation-id "$OPERATION" \
   --cell-id "$CELL" --manifest-sha256 "$ARCHIVE_SHA256" --attestation-signing-key /etc/rtdb/attestor.pkcs8 \
   --data /var/lib/rtdb/staged --log-url logkeeper-consensus:///etc/rtdb/destination-log.json \
   --tls-dir /etc/rtdb/destination-reader --immutable-streams > installation.json
 
 # From the operator account, after freeze on the same expected binding.
 rtdb multi-activation publish xtdb --authority-socket /run/rtdb-activation/authority.sock \
-  --expected-incarnation "$PREDECESSOR" --expected-revision "$REVISION" --operation-id "$OPERATION" \
+  --expected-database-id "$PREDECESSOR" --expected-revision "$REVISION" --operation-id "$OPERATION" \
   --cell-id "$CELL" --manifest-sha256 "$ARCHIVE_SHA256" --installation-proof installation.json
 ```
 
@@ -278,18 +278,18 @@ The destination can issue the same receipt again after restart. A retry after pu
 
 The staged restore's committed checkpoint and subsequent checkpoints retain its data and file closure.
 Keep the staged log, object store and keys in the destination's custody until activation or until the authority advances past this recovery intent. The destination's storage administrators are trusted to retain those resources.
-Starting a serving listener for the staged incarnation requires a grant for both its incarnation and cell.
-Set `RTDB_ACTIVATION_CELL_ID` on the selected cell when serving or reopening the incarnation.
+Starting a serving listener for the staged database id requires a grant for both its database id and cell.
+Set `RTDB_ACTIVATION_CELL_ID` on the selected cell when serving or reopening the database id.
 Cross-cell publication upgrades the binding to cell-aware grant protocol version 3. Earlier readers reject that binding.
 
 ### Durable recovery
 
-Pass the same `--expected-incarnation`, `--expected-revision`, and
+Pass the same `--expected-database-id`, `--expected-revision`, and
 `--operation-id` to each command that changes recovery state.
 
 1. Run `begin-recovery --loss-policy lossless|accept-unknown-tail`. Pass
    `--cell-id` for a remote destination. The authority records the predecessor,
-   operation, destination, and loss policy and returns the candidate incarnation.
+   operation, destination, and loss policy and returns the candidate database id.
 2. For a planned regional lossless move, complete any pre-stage and obtain
    `recovery_prepared` from the exact destination before running `freeze-recovery`.
    Run `freeze-recovery` to close predecessor grant issuance for that exact intent.
@@ -315,7 +315,7 @@ Use the destination installer's `release_recovery` with that same order to recla
 
 An accepted-unknown-tail recovery can record the installation before freezing.
 With an operation ID, `recovery-status` checks the exact pending operation or the latest completed publication.
-If the operation ID was lost, omit `--operation-id` and provide the exact predecessor incarnation and revision.
+If the operation ID was lost, omit `--operation-id` and provide the exact predecessor database id and revision.
 The authority returns the selected operation after supersession or publication, including the original successor binding and any recorded installation, source cut, and custody evidence.
 The same lookup works through the local broker or a direct consensus reader and can retrieve a publication after later successors have been published.
 Historical discovery reports the published evidence, and opening that candidate requires its current serving authorization and the retained provider holds for its selected cut.
@@ -327,7 +327,7 @@ To replace an unfinished attempt, supply `--supersede-operation-id` with a new o
 This preserves an existing freeze and any sealed lossless source cut.
 
 Lossless source sealing uses a broker-configured stopped deployment with its
-incarnation, optional cell, and protected data directory and source log
+database id, optional cell, and protected data directory and source log
 TLS credentials in `source.location`. The broker checks the local database ID,
 log marker, and encrypted commissioning scope before using the source
 writer credential. The provider configuration is installed with the broker.
@@ -349,8 +349,8 @@ Operations that share a version need an ordered record of which recovery operati
 
 With the `backup-object-holds` build feature, use `rtdb multi-backup stage` to install a portable `xtdb` backup into the S3 serving allocation for a pending recovery with a destination cell.
 Configure the independent activation reader using the `RTDB_ACTIVATION_*` settings above.
-Supply the predecessor incarnation and revision, recovery operation ID, source archive and vault, destination vault, destination log writer TLS and versioned S3 bucket.
-The activation log selects the destination incarnation and cell.
+Supply the predecessor database id and revision, recovery operation ID, source archive and vault, destination vault, destination log writer TLS and versioned S3 bucket.
+The activation log selects the destination database id and cell.
 Lossless staging requires the archive to end at the predecessor's sealed final log position.
 Before opening the destination stream or allocating its generation, staging records the exact intent, destination log connection and original vault identity in the S3 allocation.
 The destination vault retains the exact generation before the staging writer puts the relocated files or publishes their checkpoint.
@@ -361,7 +361,7 @@ Staging closes and drains the ledger before returning a receipt for acquisition.
 Save the stage result with the archive.
 It reports the destination and the key hold bound to the same consensus trust and installation coordinates used by the activation proof.
 A retry before the authority records the installation reopens the original checkpoint and checks its active key hold.
-Run `rtdb multi-backup acquire-object-holds` as the object custodian with the same archive, destination incarnation, authority and cell, destination log reader TLS, key vault and S3 allocation.
+Run `rtdb multi-backup acquire-object-holds` as the object custodian with the same archive, destination database id, authority and cell, destination log reader TLS, key vault and S3 allocation.
 Give it the stage receipt and configure the independent activation reader used for staging.
 Acquisition requires the original S3 namespace in that receipt.
 For an earlier receipt without that namespace, rerun `stage` against the original allocation while the recovery is pending.
@@ -376,12 +376,12 @@ Run `rtdb multi-backup abandon-object-acquisition --stage-receipt FILE --authori
 The command checks the original vault's exact generation record before changing keeper or object custody.
 To recover a saved acquisition when the local stage receipt is lost, configure the destination's `object_namespace` in the broker's `destination_log_readers` entry with `require_object_custody` enabled.
 Use the bucket, endpoint and region reported in the stage receipt for the commissioned allocation.
-Run the same command with `--authority-id UUID --incarnation UUID` in place of `--stage-receipt FILE` to load the plan from that allocation.
+Run the same command with `--authority-id UUID --database-id UUID` in place of `--stage-receipt FILE` to load the plan from that allocation.
 Plans created before the original intent was recorded still require the stage receipt.
 The original activation broker verifies abandonment and the original destination log on each attempt.
 Settlement of a saved acquisition also verifies the selected checkpoint.
 The command settles the keeper's exact checkpoint hold, deletes the exact planned S3 versions, verifies their absence, and releases the held key generation.
-If staging stopped before saving an acquisition plan, use the same authority and incarnation selector to find its staging record.
+If staging stopped before saving an acquisition plan, use the same authority and database id selector to find its staging record.
 The original allocation records a terminal decision in the acquisition slot, which fences any later acquisition.
 The custodian closes the staging upload ledger and drains the recorded upload before retiring the abandoned log and generation.
 For new staging orders, it purges the abandoned candidate's object and wrapped-key prefixes and reports `objects_purged` when the provider confirms both are empty.
@@ -398,7 +398,7 @@ Protect acquisition records against deletion and replacement through settlement.
 Scope the custodian's S3 version reads and legal-hold writes to the operation-exclusive candidate paths.
 
 With the `backup-object-holds` build feature, run `rtdb multi-backup verify-object-holds` against a commissioned portable install staged in the S3 serving allocation.
-Supply the selected archive, destination incarnation, authority and cell, log reader TLS, destination key vault and S3 bucket.
+Supply the selected archive, destination database id, authority and cell, log reader TLS, destination key vault and S3 bucket.
 The command checks the archive digest, rereads the staged checkpoint, all of its files and the wrapped token key, and requires S3 legal hold `ON` on the exact versions that supplied those bytes.
 It accepts a staged cut whose retained suffix contains the selected checkpoint and ordinary lease records.
 Supply `--stage-receipt FILE` to reconstruct the hold from the installed checkpoint and check that the original vault still holds that exact generation.
@@ -456,17 +456,17 @@ A hosted key custodian must retain decryption of the exact copies' generations a
 Key readability at the time of verification proves one read.
 Bijection's native capture holds the original key groups enrolled by a management-signed grant until the threshold ledger records a disposition. [Capture hold](https://github.com/bijectionhq/bijection/blob/41f92ae5615786dab694a8643d6aaca55339c0ce/crates/quorum/src/custody_lifecycle.rs#L194-L230) [Disposition](https://github.com/bijectionhq/bijection/blob/41f92ae5615786dab694a8643d6aaca55339c0ce/crates/quorum/src/custody_lifecycle.rs#L166-L178)
 Its captured Root reader provides read-only access while the original grant and reader session remain valid. [Captured Root reader](https://github.com/bijectionhq/bijection/blob/41f92ae5615786dab694a8643d6aaca55339c0ce/crates/quorum/src/custody_view/capture.rs#L355-L379) [Key operations](https://github.com/bijectionhq/bijection/blob/41f92ae5615786dab694a8643d6aaca55339c0ce/crates/quorum/src/custody_view/capture.rs#L454-L482)
-Using Bijection for staged destination custody requires a writable original key group and a provider handle bound to the exact RTDB destination incarnation and generation.
+Using Bijection for staged destination custody requires a writable original key group and a provider handle bound to the exact RTDB destination database id and generation.
 Staging and serving wrap the destination log and object data keys under that handle.
 The verifier and successor reopen those envelopes through the same generation authority.
 The custodian needs a provider route that orders the exact recovery hold and its release against retirement of that handle.
 After the source capture settles and the staging and verifier processes exit, verify that the successor can still decrypt the staged log and objects.
 For an AWS KMS design, establish which authority can disable or schedule deletion of a held key, since a key in pending deletion cannot decrypt. [AWS KMS key deletion](https://docs.aws.amazon.com/kms/latest/developerguide/deleting-keys.html)
-The object and key custodian receipts must bind the same recovery operation, destination incarnation and verified dependency closure.
+The object and key custodian receipts must bind the same recovery operation, destination database id and verified dependency closure.
 Any finite hold must still cover the activation decision when it commits.
 Release after publication requires a handoff to the destination's serving custody.
 
-Ranked derivative publication needs an authority that admits staging for the current incarnation and fences or drains provider work before that incarnation loses authority.
+Ranked derivative publication needs an authority that admits staging for the current database id and fences or drains provider work before that database id loses authority.
 The closed ranked prefix accounts for admitted catalogues.
 The provider closure drains an outstanding recorded multipart upload and binds the exact completed versions it discovers, including a completion whose reply was lost.
 Derivative custody must retain or retire the exact primary cut, derivative object versions and generation keys.
@@ -501,13 +501,13 @@ The installed node command loads `certificate.pem` and `key.pem` from the absolu
 
 For a placed cell worker serving multiple installations, configure `fundedReceiverClockFleet` with the trusted `issuer` public key in hex, the commissioning `purpose`, `cell` and `image`, and an absolute `installationDirectory`.
 Set `transport.socket`, `transport.verificationKey` and `transport.timeoutMillis` for the private receiver.
-The host publishes `<incarnation UUID>.json` with `domain` (a UUID), `service_scope` (the signed hex scope), and `certificate` (the exact signed JSON encoded as a string).
+The host publishes `<database id UUID>.json` with `domain` (a UUID), `service_scope` (the signed hex scope), and `certificate` (the exact signed JSON encoded as a string).
 Publish those files atomically and allow the node read access.
-The Flight handshake checks the certificate issuer, installation, incarnation, cell, image and scope, and the receiver signs the request for the certificate's evidence hash.
+The Flight handshake checks the certificate issuer, installation, database id, cell, image and scope, and the receiver signs the request for the certificate's evidence hash.
 Each timed Store session holds its certificate and clock binding for the life of the session.
 Clients open a fresh session after a certificate rotation, and the keeper authenticates the exact certificate and cutoff when staging new originals.
 On the Kernel, use `timed_store_application_catalog` in the hosted Store binding to install the direct TLS `writer_url`, the catalog UUID in `catalog`, and its genesis digest in `root_sha256`.
-The timed writer negotiates its exact incarnation before the Kernel requests a slot. A writer without this capability cannot book a fresh timed call.
+The timed writer negotiates its exact database id before the Kernel requests a slot. A writer without this capability cannot book a fresh timed call.
 The exchange prepares one exact log leaf, orders the Kernel's authorization, and then dispatches the prepared leaf against its original cutoff.
 The activation authority refuses the former signed-import protocols 9 through 11.
 Portable restore refuses version 11 transaction checkpoints from that import path.
@@ -530,15 +530,15 @@ A plain Store receipt alone leaves a predecessor authorization pending.
 For an included record at the authorized position that matches the append's identity, missing timing evidence also leaves the authorization pending.
 Conflicting timing evidence rejects the proof and leaves the authorization unsettled.
 
-The activation authority publishes one segment when it selects the surviving history of a predecessor incarnation and installs the successor binding.
+The activation authority publishes one segment when it selects the surviving history of a predecessor database id and installs the successor binding.
 The publication names the exact application catalog and stream, the signed application head, the inclusive segment end, the successor and the previous lineage publication.
 The same decision orders the segment and the successor binding in the independent control log.
-A writer takeover can fence an earlier epoch within the application stream while that incarnation's lineage publication is still pending.
+A writer takeover can fence an earlier epoch within the application stream while that database id's lineage publication is still pending.
 
-While an incarnation serves, the authority can publish its authenticated prefix as the incarnation's open lineage floor.
-Every later cut of that incarnation keeps the floor, so a recovery whose cut ends before it is refused with `rtdb/lineage-floor` until a backup through the floor is restored.
-An append inside a published floor is part of the lineage, so its authorization settles without waiting for the incarnation to end.
-Use `rtdb multi-activation lineage-floor` with control-log operator credentials, the current incarnation and revision, and `--application-log` pointing to the application reader's signed log binding.
+While a database id serves, the authority can publish its authenticated prefix as the database id's open lineage floor.
+Every later cut of that database id keeps the floor, so a recovery whose cut ends before it is refused with `rtdb/lineage-floor` until a backup through the floor is restored.
+An append inside a published floor is part of the lineage, so its authorization settles without waiting for the database id to end.
+Use `rtdb multi-activation lineage-floor` with control-log operator credentials, the current database id and revision, and `--application-log` pointing to the application reader's signed log binding.
 Pass `--through` a log position you can restore, such as the source LSN of a retained portable backup, because no cut may end before the floor.
 It prints the floor's control publication proof, which verifies like a lineage proof.
 A floor only grows, and publishing an equal or lower prefix returns the current floor.
@@ -627,7 +627,7 @@ The command checks the immutable source's commissioning identity and creates an 
 For lossless recovery, export after `seal-source` so the archive covers the sealed segment end required by the activation broker.
 
 ```sh
-rtdb multi-backup export-hosted --archive "$ARCHIVE" --incarnation "$PREDECESSOR" \
+rtdb multi-backup export-hosted --archive "$ARCHIVE" --database-id "$PREDECESSOR" \
   --authority-id "$AUTHORITY" --authority-log "$CONTROL_LOG" --cell-id "$SOURCE_CELL" \
   --log "$SOURCE_LOG" \
   --key-vault "$SOURCE_KEY_VAULT" --bucket "$SOURCE_BUCKET" --region "$SOURCE_REGION"
@@ -640,10 +640,10 @@ The object release command reads that name from the signed installation proof.
 An immutable export takes the existing local log lock and replays a quorum-confirmed head directly from the application stream using reader credentials.
 Legacy exports and destination installation acquire the writer lease.
 For an ordinary cut, the archive carries the complete checkpoint, retained receipt index, and verified checkpoint files under the source key generation.
-Its authenticated header binds the source incarnation, basis, system time, and log position.
+Its authenticated header binds the source database id, basis, system time, and log position.
 The archive contains a wrapped data key. The source generation key remains in its vault.
 
-`rtdb multi-backup restore` reads the archive with an explicitly supplied source key vault and installs the cut into a fresh development incarnation and log stream.
+`rtdb multi-backup restore` reads the archive with an explicitly supplied source key vault and installs the cut into a fresh development database id and log stream.
 The source log, object store, and process can be absent.
 An authenticated archive preserves the selected head and independent access to the material needed to prove any leaf in its cut.
 Keep source key custody available independently until a restore is admitted; retired key generations follow their existing deadlines.
@@ -651,11 +651,11 @@ The destination checkpoint records the source coordinates and archive digest so 
 Each captured file is sealed under a fresh destination object identity.
 The committed destination checkpoint retains the source-to-destination file index and the new file identities through subsequent checkpoints.
 Opening the installation proof rereads the selected replay checkpoint from its backing store and verifies the index and each relocated file using the destination's custody.
-Recovered ordinary receipts use the new incarnation's basis, and the archive retains the original receipts.
+Recovered ordinary receipts use the new database id's basis, and the archive retains the original receipts.
 The commands work with the local development log and the optional loopback Logkeeper connections configured with `--log-url` and `--tls-dir`.
 For a version 4 immutable stream, pass `--immutable-streams` to export, restore, and activation publication.
 Pass the commissioning `--authority-id UUID` when exporting a commissioned source or staging a commissioned destination.
-A history created before durable commissioning can become an activated name by restoring a cut into a fresh commissioned incarnation.
+A history created before durable commissioning can become an activated name by restoring a cut into a fresh commissioned database id.
 Withdraw access to the uncommissioned predecessor's endpoints before publishing the first commissioned successor.
 
 Existing inline archives remain readable.

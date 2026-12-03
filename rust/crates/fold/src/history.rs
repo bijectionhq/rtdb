@@ -1,4 +1,4 @@
-use rtdb_types::kernel::{Batch, Entry, Framed, Incarnation, Pos};
+use rtdb_types::kernel::{Batch, Entry, Framed, DatabaseId, Pos};
 
 use crate::{
     cursor::{Cursor, Decision, FrameIdentity},
@@ -23,9 +23,9 @@ pub struct Folded<M> {
 }
 
 impl<M> Folded<M> {
-    pub fn start(incarnation: Incarnation, machine: M) -> Self {
+    pub fn start(database_id: DatabaseId, machine: M) -> Self {
         Self {
-            cursor: Cursor::new(incarnation),
+            cursor: Cursor::new(database_id),
             machine,
             intake: Watermarks::default(),
         }
@@ -239,7 +239,7 @@ mod tests {
 
     #[test]
     fn step_applies_one_source_resolution_across_duplicate_delivery_and_duplicate_intake() {
-        let start = Folded::start(Incarnation([1; 32]), Resolved::default());
+        let start = Folded::start(DatabaseId([1; 32]), Resolved::default());
         let coordinate = Coord {
             t: Timestamp(10),
             ord: 2,
@@ -272,7 +272,7 @@ mod tests {
     #[test]
     fn retryable_prepare_leaves_the_cut_and_watermark_at_the_prior_prefix() {
         let start = Folded::start(
-            Incarnation([1; 32]),
+            DatabaseId([1; 32]),
             Resolved {
                 temporarily_unreadable: true,
                 ..Resolved::default()
@@ -297,7 +297,7 @@ mod tests {
     fn publication_cannot_bind_a_future_or_rewritten_cut() {
         use rtdb_types::kernel::RootPublish;
 
-        let state = Folded::start(Incarnation([1; 32]), Resolved::default());
+        let state = Folded::start(DatabaseId([1; 32]), Resolved::default());
         let root_publish = |through, chain| {
             Delivery::Admitted(Framed {
                 at: Pos(1),

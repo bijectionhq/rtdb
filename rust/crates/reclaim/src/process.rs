@@ -1,19 +1,19 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::{Cuts, Incarnation, Owner, Position, State, Target};
+use crate::{Cuts, DatabaseId, Owner, Position, State, Target};
 
 pub type Age = u64;
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct LocalId {
-    database: Incarnation,
-    session: Incarnation,
+    database: DatabaseId,
+    session: DatabaseId,
     sequence: u64,
 }
 
 impl LocalId {
     /// The process session that admitted this slot.
-    pub fn session(self) -> Incarnation {
+    pub fn session(self) -> DatabaseId {
         self.session
     }
 
@@ -67,7 +67,7 @@ impl Coverage {
             })
     }
 
-    fn acknowledged(&self, session: Incarnation, committed: &State) -> bool {
+    fn acknowledged(&self, session: DatabaseId, committed: &State) -> bool {
         self.targets().all(|target| {
             committed
                 .roots()
@@ -78,8 +78,8 @@ impl Coverage {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Proposal {
-    database: Incarnation,
-    session: Incarnation,
+    database: DatabaseId,
+    session: DatabaseId,
     sequence: u64,
     coverage: Coverage,
 }
@@ -109,8 +109,8 @@ struct Slot<T> {
 
 #[derive(Debug)]
 pub struct RootTable<T = ()> {
-    database: Incarnation,
-    session: Incarnation,
+    database: DatabaseId,
+    session: DatabaseId,
     next_local: u64,
     next_proposal: u64,
     live: BTreeMap<LocalId, Slot<T>>,
@@ -120,7 +120,7 @@ pub struct RootTable<T = ()> {
 
 impl<T> RootTable<T> {
     pub fn new(
-        session: Incarnation,
+        session: DatabaseId,
         first: Position,
         committed: &State,
     ) -> Result<Self, RootError> {

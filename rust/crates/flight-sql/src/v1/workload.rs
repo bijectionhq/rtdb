@@ -30,7 +30,7 @@ impl Service {
         let (database, grant) = self.managed_workload_attachment(call)?;
         let driver = database.serving_driver().ok_or_else(denied)?;
         let (authority, point, expires_at) = grant
-            .assignment(&call.database, driver.incarnation(), self.0.node.now())
+            .assignment(&call.database, driver.database_id(), self.0.node.now())
             .map_err(error::anomaly)?;
         let (operation, custody_groups) = match authority {
             Authority::ReadRoot { fence, writer } => (
@@ -71,7 +71,7 @@ impl Service {
         };
         self.check_attachment(call, &database)?;
         grant
-            .assignment(&call.database, driver.incarnation(), self.0.node.now())
+            .assignment(&call.database, driver.database_id(), self.0.node.now())
             .map_err(error::anomaly)?;
         Ok((
             database,
@@ -90,7 +90,7 @@ impl Service {
         let (database, grant) = self.managed_workload_attachment(call)?;
         let driver = database.serving_driver().ok_or_else(denied)?;
         let (authority, point, expires_at) = grant
-            .assignment(&call.database, driver.incarnation(), self.0.node.now())
+            .assignment(&call.database, driver.database_id(), self.0.node.now())
             .map_err(error::anomaly)?;
         let digest = attempt_digest(&body);
         let request: proto::ManagedWorkloadRequest = decode(body)?;
@@ -100,7 +100,7 @@ impl Service {
         let reply = driver.managed_workload(request, &call.cancellation).await.map_err(error::anomaly)?;
         self.check_attachment(call, &database)?;
         grant
-            .assignment(&call.database, driver.incarnation(), self.0.node.now())
+            .assignment(&call.database, driver.database_id(), self.0.node.now())
             .map_err(error::anomaly)?;
         Ok(response(reply, namespace)?.encode_to_vec())
     }
@@ -113,7 +113,7 @@ impl Service {
         let (database, grant) = self.managed_workload_attachment(call)?;
         let driver = database.serving_driver().ok_or_else(denied)?;
         let (authority, point, expires_at) = grant
-            .assignment(&call.database, driver.incarnation(), self.0.node.now())
+            .assignment(&call.database, driver.database_id(), self.0.node.now())
             .map_err(error::anomaly)?;
         let Authority::ReceiptRecovery {
             original_namespace,
@@ -139,7 +139,7 @@ impl Service {
             .map_err(error::anomaly)?;
         self.check_attachment(call, &database)?;
         grant
-            .assignment(&call.database, driver.incarnation(), self.0.node.now())
+            .assignment(&call.database, driver.database_id(), self.0.node.now())
             .map_err(error::anomaly)?;
         let workload::Reply::Receipt(receipt) = reply else {
             return Err(denied());

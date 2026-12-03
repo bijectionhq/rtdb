@@ -241,10 +241,10 @@ A bounded wall-time guarantee requires a separately qualified time source.
 Provider work checks the schedule before and after cryptography.
 The directory reaper can resume the scheduled revocation and waits for admitted regions before removing ciphertext.
 
-The authenticated native recovery socket accepts `close_archive_revocations` and `read_archive_revocation_outcomes` for the original installation UUID and capture incarnation.
+The authenticated native recovery socket accepts `close_archive_revocations` and `read_archive_revocation_outcomes` for the original installation UUID and capture database id.
 Both actions use the nil UUID in the request's `capture` field and require the original enrolled key vault.
-Closing records a durable fence against further operation-only revocation admissions for that incarnation.
-Close admission when ending work for that incarnation.
+Closing records a durable fence against further operation-only revocation admissions for that database id.
+Close admission when ending work for that database id.
 The closed set starts at durable vault admission. The directory retains its own capture retirement preparations.
 The vault continues previously admitted orders and returns them in UUID order, with their request digest and any terminal withdrawal time.
 Pass the returned `next_after` UUID as `after` to continue until `next_after` is null.
@@ -1082,7 +1082,7 @@ Placement must follow load and the fleet must scale both ways (spec surface `Con
 Supply the same private JSON file via `rtdb-multi node --placement-capacity-plan FILE` on every worker in the guarded pool.
 The file contains `workers` keyed by fixed advertised control socket address and `installations` keyed by directory installation UUID.
 Each worker has a `zone`, `pool`, `engine_version` and `capacity`.
-Each installation has an `incarnation`, `primary`, `backup` and `demand`.
+Each installation has an `database id`, `primary`, `backup` and `demand`.
 Both resource vectors contain `memory_bytes`, `cpu_millis_per_second` and `replay_bytes`.
 The worker validates each primary and its cross-zone backup for matching engine and pool, and checks each survivor's normal demand plus its incoming backups from each possible lost zone.
 The primary can take a normal activation, and its designated backup can take over when no live primary can hold it.

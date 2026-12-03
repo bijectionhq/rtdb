@@ -162,7 +162,7 @@ pub(super) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
             (head.basis.position() > 0).then_some(head.system_time.0),
             crate::system_time::TimeReq::Observed(now.max(receiver_time).0),
         ).map(Timestamp).map_err(crate::system_time::time_refusal)?;
-        Cut { basis: Basis::new(head.basis.incarnation(), receipt_position), system_time }
+        Cut { basis: Basis::new(head.basis.database_id(), receipt_position), system_time }
     };
     let appointment = match appointment {
         Some(FundingInput::Appointment { owner, command, sample, .. }) => {
@@ -445,7 +445,7 @@ impl Guard {
 }
 
 fn validate_written_basis(head: Cut, basis: Basis) -> Result<()> {
-    if basis.incarnation() != head.basis.incarnation() || basis.position() > head.basis.position() {
+    if basis.database_id() != head.basis.database_id() || basis.position() > head.basis.position() {
         return Err(Anomaly::incorrect("rtdb/written-basis", "The written basis is not an applied cut of this history"));
     }
     Ok(())

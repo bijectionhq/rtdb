@@ -56,28 +56,28 @@ pub struct TimedStoreWriter {
 
 #[async_trait::async_trait]
 pub trait TimedStoreClocks: std::fmt::Debug + Send + Sync {
-    async fn clock_for(&self, placement: Option<rtdb_node::ApplicationPlacement>, incarnation: [u8; 16])
+    async fn clock_for(&self, placement: Option<rtdb_node::ApplicationPlacement>, database_id: [u8; 16])
         -> Result<Option<Arc<CertifiedDecisionClock>>>;
 }
 
-/// Admits timed Store appends for whichever incarnation the attachment serves, on the keeper-witnessed interval
-/// that incarnation's writer decides them on.
+/// Admits timed Store appends for whichever database id the attachment serves, on the keeper-witnessed interval
+/// that database id's writer decides them on.
 #[derive(Clone, Copy, Debug)]
 pub struct WitnessedClocks;
 
 #[async_trait::async_trait]
 impl TimedStoreClocks for WitnessedClocks {
-    async fn clock_for(&self, _: Option<rtdb_node::ApplicationPlacement>, incarnation: [u8; 16])
+    async fn clock_for(&self, _: Option<rtdb_node::ApplicationPlacement>, database_id: [u8; 16])
         -> Result<Option<Arc<CertifiedDecisionClock>>> {
-        Ok(Some(Arc::new(CertifiedDecisionClock::new(incarnation))))
+        Ok(Some(Arc::new(CertifiedDecisionClock::new(database_id))))
     }
 }
 
 #[async_trait::async_trait]
 impl TimedStoreClocks for Arc<CertifiedDecisionClock> {
-    async fn clock_for(&self, _: Option<rtdb_node::ApplicationPlacement>, incarnation: [u8; 16])
+    async fn clock_for(&self, _: Option<rtdb_node::ApplicationPlacement>, database_id: [u8; 16])
         -> Result<Option<Arc<CertifiedDecisionClock>>> {
-        Ok(self.supports_timed_store(incarnation).then(|| self.clone()))
+        Ok(self.supports_timed_store(database_id).then(|| self.clone()))
     }
 }
 

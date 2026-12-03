@@ -1,7 +1,7 @@
 //! One storage domain's objects and keys, and the residences opened over them (SPEC §5.7–§5.9).
 //!
 //! The store a `DomainStorage` is given is rooted at `data/<domain>/`. Every object key under it already names the
-//! incarnation that wrote it, so a fork child reads its parent's objects in place.
+//! database id that wrote it, so a fork child reads its parent's objects in place.
 
 use std::{sync::Arc, time::Duration};
 
@@ -175,14 +175,14 @@ impl DomainStorage {
     }
 
 
-    /// The key every iid of `inc` is derived under, from its lineage secret.
-    pub(crate) async fn lineage_keys(&self, inc: Uuid) -> Result<rtdb_types::LineageKeys> {
-        rtdb_types::LineageKeys::of(&*self.options.lineage_secrets.of(*inc.as_bytes())).await
+    /// The key every iid of `db_id` is derived under, from its lineage secret.
+    pub(crate) async fn lineage_keys(&self, db_id: Uuid) -> Result<rtdb_types::LineageKeys> {
+        rtdb_types::LineageKeys::of(&*self.options.lineage_secrets.of(*db_id.as_bytes())).await
     }
 
-    /// The key `inc`'s catalog top pages are named under, from its lineage secret.
-    pub(crate) async fn object_names(&self, inc: Uuid) -> Result<rtdb_types::ObjectNameKey> {
-        collection::object_names(&*self.options.lineage_secrets, inc).await
+    /// The key `db_id`'s catalog top pages are named under, from its lineage secret.
+    pub(crate) async fn object_names(&self, db_id: Uuid) -> Result<rtdb_types::ObjectNameKey> {
+        collection::object_names(&*self.options.lineage_secrets, db_id).await
     }
 
     /// The secrets each database's lineage keys derive from.
@@ -191,11 +191,11 @@ impl DomainStorage {
     #[cfg(test)]
     pub(crate) fn families(&self) -> &KeyHomeLineageSecrets { &self.families }
 
-    async fn open(&self, inc: Uuid) -> Result<MultiDatabase> {
-        let founder = lineage_secrets::lineage_of(self.store.as_ref(), inc).await?;
+    async fn open(&self, db_id: Uuid) -> Result<MultiDatabase> {
+        let founder = lineage_secrets::lineage_of(self.store.as_ref(), db_id).await?;
         let options = MultiOptions {
-            database: inc,
-            stream: rtdb_stream_log::StreamId(rtdb_lineage::Inc(inc).stream()),
+            database: db_id,
+            stream: rtdb_stream_log::StreamId(rtdb_lineage::LineageDbId(db_id).stream()),
             drift_micros: self.options.drift_micros,
             limits: self.options.limits,
             fold_meta_limits: self.options.fold_meta_limits,
@@ -209,48 +209,48 @@ impl DomainStorage {
             obligation_sink: self.obligation_sink.clone(),
             format_gate: self.format_gate.clone(),
             domain_storage: self.clone(),
-            lineage_keys: self.lineage_keys(inc).await?,
-            token_key_service: DatabaseKeys::new(Arc::clone(&self.keys), inc, crate::head::incarnation(inc)),
-            custody_keys: self.families.custody_keys(inc),
+            lineage_keys: self.lineage_keys(db_id).await?,
+            token_key_service: DatabaseKeys::new(Arc::clone(&self.keys), db_id, crate::head::database_id(db_id)),
+            custody_keys: self.families.custody_keys(db_id),
             erase_backlog: self.options.erase_backlog,
             erase_ledger_bytes: self.options.erase_ledger_bytes,
             adapter_receipt_retention: self.options.adapter_receipt_retention,
         };
-        let stream = Stream::new(inc, options.stream, Arc::clone(&self.options.db_log_keys));
+        let stream = Stream::new(db_id, options.stream, Arc::clone(&self.options.db_log_keys));
         MultiDatabase::open(options, stream, Arc::clone(&self.options.clock))
     }
 
-    /// A residence of `inc` that writes once [`MultiDatabase::open_writer`] installs it on a `Hot` head this node's CAS
+    /// A residence of `db_id` that writes once [`MultiDatabase::open_writer`] installs it on a `Hot` head this node's CAS
     /// won: the head's version is its fencing token, and the `Log` in `Won` is the only log it appends to.
-    pub async fn residence(&self, inc: Uuid) -> Result<MultiDatabase> {
-        let database = self.open(inc).await?;
+    pub async fn residence(&self, db_id: Uuid) -> Result<MultiDatabase> {
+        let database = self.open(db_id).await?;
         database.create_keys().await?;
         Ok(database)
     }
 
-    /// A reader of `inc` that never appends or creates keys, over what storage holds: it restores, forks and closes
+    /// A reader of `db_id` that never appends or creates keys, over what storage holds: it restores, forks and closes
     /// fork edges from `Cold` images, and has no segment to read from.
-    pub async fn scratch(&self, inc: Uuid) -> Result<MultiDatabase> {
-        self.open(inc).await
+    pub async fn scratch(&self, db_id: Uuid) -> Result<MultiDatabase> {
+        self.open(db_id).await
     }
 
-    /// Marks `inc` disposed, records everything its roots reached as retired, and runs its first disposal pass;
+    /// Marks `db_id` disposed, records everything its roots reached as retired, and runs its first disposal pass;
     /// repeatable. The caller ends the log.
-    /// `inc`'s own roots are deregistered at once. A live fork child's pin, which `inc`'s writer registered with its
-    /// roots, keeps every page of `inc` the child can name: a pin whose child is neither disposed nor registered stays
+    /// `db_id`'s own roots are deregistered at once. A live fork child's pin, which `db_id`'s writer registered with its
+    /// roots, keeps every page of `db_id` the child can name: a pin whose child is neither disposed nor registered stays
     /// registered, and the disposal pass deregisters it once the child is either. What a pass cannot delete yet, the
     /// `dispose` item's later passes do (`collect_disposed`).
-    pub async fn dispose(&self, inc: Uuid) -> Result<()> {
+    pub async fn dispose(&self, db_id: Uuid) -> Result<()> {
         let store = self.store.as_ref();
-        store.put(&tombstone(inc)?, bytes::Bytes::new()).await?;
-        self.seal_disposal(inc).await?;
-        self.collect_disposed(inc).await?;
+        store.put(&tombstone(db_id)?, bytes::Bytes::new()).await?;
+        self.seal_disposal(db_id).await?;
+        self.collect_disposed(db_id).await?;
         Ok(())
     }
 
-    /// Whether `inc` is disposed: its tombstone `disposed/<inc>`, read fresh.
-    pub async fn disposed(&self, inc: Uuid) -> Result<bool> {
-        disposed(self.store.as_ref(), inc).await
+    /// Whether `db_id` is disposed: its tombstone `disposed/<db_id>`, read fresh.
+    pub async fn disposed(&self, db_id: Uuid) -> Result<bool> {
+        disposed(self.store.as_ref(), db_id).await
     }
 
     /// The newest root object of `db` in this domain's store: a root it cut, or the birth root it was created with.
@@ -312,7 +312,7 @@ pub(crate) type LossLinks = std::collections::BTreeSet<(Uuid, Uuid)>;
 /// its lineage manifest lists whose own manifest records them born of it as `DeclaredLoss`. Both manifests are written
 /// before the successor exists and both name it, so no other object can place a database in a lineage through a loss,
 /// and both stay for as long as the successor does.
-/// A loss's successor is a fork of the lost incarnation, so the predecessor of any database in a chain is already one
+/// A loss's successor is a fork of the lost database id, so the predecessor of any database in a chain is already one
 /// of the chain's ancestors: seeding with a database and its ancestors finds every loss its chain crosses.
 pub(crate) async fn loss_links(store: &dyn ObjectStore, seeds: impl IntoIterator<Item = Uuid>) -> Result<LossLinks> {
     let mut links = LossLinks::new();
@@ -331,12 +331,12 @@ pub(crate) async fn loss_links(store: &dyn ObjectStore, seeds: impl IntoIterator
     Ok(links)
 }
 
-fn tombstone(inc: Uuid) -> Result<ObjectKey> {
-    Ok(ObjectKey::new(format!("disposed/{}", inc.simple()))?)
+fn tombstone(db_id: Uuid) -> Result<ObjectKey> {
+    Ok(ObjectKey::new(format!("disposed/{}", db_id.simple()))?)
 }
 
-pub(crate) async fn disposed(store: &dyn ObjectStore, inc: Uuid) -> Result<bool> {
-    match store.get_fresh(&tombstone(inc)?).await {
+pub(crate) async fn disposed(store: &dyn ObjectStore, db_id: Uuid) -> Result<bool> {
+    match store.get_fresh(&tombstone(db_id)?).await {
         Ok(_) => Ok(true),
         Err(rtdb_storage::Error::MissingObject(_)) => Ok(false),
         Err(error) => Err(error.into()),

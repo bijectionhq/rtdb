@@ -10,7 +10,7 @@ use rtdb_format::{
     log::proto::publication,
 };
 use rtdb_index::catalog::BoundedCatalog;
-use rtdb_storage::{ObjectKey, ObjectStore, reclaim::names::legacy_incarnation};
+use rtdb_storage::{ObjectKey, ObjectStore, reclaim::names::legacy_database_id};
 use rtdb_types::{
     Anomaly, Result, TableRef,
     kernel::{ObjectName, ObjectRef, Pos, Publication},
@@ -70,12 +70,12 @@ async fn copy(store: &Arc<dyn ObjectStore>, object: &publication::PhysicalObject
         at = end;
     }
     staged.as_file().sync_all().map_err(staging)?;
-    let target = PhysicalObjectName { incarnation: fresh.0, sequence: fresh.1 };
+    let target = PhysicalObjectName { database_id: fresh.0, sequence: fresh.1 };
     fresh.1 += 1;
     let stored = store.put_unit_file(&ObjectKey::new(target.to_string())?, staged.path()).await?;
     Ok(publication::PhysicalObject {
         sealed: rtdb_format::sealed_under(stored.sealed),
-        name: Some(ObjectName { incarnation: legacy_incarnation(target.incarnation), seq: target.sequence }.into()),
+        name: Some(ObjectName { database_id: legacy_database_id(target.database_id), seq: target.sequence }.into()),
         sha256: Some(stored.sha256.to_vec()),
         length: Some(stored.length),
         version: None,

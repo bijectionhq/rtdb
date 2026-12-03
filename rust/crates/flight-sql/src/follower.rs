@@ -11,7 +11,7 @@ use uuid::Uuid;
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct NativeFollowerAssignment {
     pub database: String,
-    pub incarnation: Uuid,
+    pub database_id: Uuid,
     pub placement_epoch: u64,
     pub assignment: Uuid,
 }
@@ -33,11 +33,11 @@ impl FollowerRoute {
     ) -> Result<Self> {
         if assignment.database != attachment.name()
             || assignment.database.contains('@')
-            || assignment.incarnation.is_nil()
+            || assignment.database_id.is_nil()
             || assignment.placement_epoch == 0
             || assignment.assignment.is_nil()
             || !attachment.serving_driver().is_some_and(|driver| {
-                driver.incarnation() == *assignment.incarnation.as_bytes()
+                driver.database_id() == *assignment.database_id.as_bytes()
                     && reader.matches_driver(driver)
             })
         {
@@ -49,7 +49,7 @@ impl FollowerRoute {
         let selector = format!(
             "{}@{}",
             assignment.database,
-            assignment.incarnation.simple()
+            assignment.database_id.simple()
         );
         if selector.parse::<tonic::metadata::AsciiMetadataValue>().is_err() {
             return Err(Anomaly::incorrect(
@@ -74,7 +74,7 @@ impl FollowerRoute {
             return Err(Anomaly::new(
                 AnomalyCategory::Forbidden,
                 "rtdb/follower-assignment",
-                "The request must name the assigned database incarnation",
+                "The request must name the assigned database id",
             ));
         }
         Ok(&self.assignment.database)

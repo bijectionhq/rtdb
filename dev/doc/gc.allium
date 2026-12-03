@@ -6,7 +6,7 @@
 -- RTDB collects by reachability, and no collection decision depends on a trie's state or on a time horizon.
 -- Candidates come from what each new root retires and from the uploads of ended tenures, one database at a time, never from a mark over the domain (IDEAL §5).
 -- An object is retained while a current root of its database's lineage reaches it or its tenure tag protects it, and deleted by the first pass of its database that finds neither; no clock and no grace decide a deletion.
--- A catalog root is named by the incarnation that wrote it and the `through` of the cut it publishes (db.allium: CatalogRoot).
+-- A catalog root is named by the database id that wrote it and the `through` of the cut it publishes (db.allium: CatalogRoot).
 -- A root reaches its own catalog pages (top, table, leaf and fold-metadata pages) and every object a live descriptor in its leaves names: the trie's data and metadata files and each derived file recorded on it.
 -- A trie superseded by compaction, a derived file a `Retirement` dropped, and a page a later root rewrote are therefore collected by the same rule once the roots that named them are released.
 -- Several collectors may run against one storage domain at once; none of them is a leader, and no replica-log record reports a deletion.
@@ -62,18 +62,18 @@ entity PublicationKeyring {
 }
 
 value RootRef {
-    -- A catalog root: the top page `root_name(incarnation, through)` and the digest its `RootPublish` names.
+    -- A catalog root: the top page `root_name(database id, through)` and the digest its `RootPublish` names.
     -- Its top page is stored under that digest keyed by its database's lineage key, so collection walks each root under the key of the database that registered, pinned or leased it, which it derives from that database's lineage secret.
     -- A root whose lineage secret cannot be read fails the pass rather than leaving the root's pages unreached.
-    incarnation: Bytes
+    database id: Bytes
     through: trie_cat/Position
     digest: Bytes
 }
 
 entity RootRegistration {
-    -- One per writer incarnation, stored under `roots/<incarnation>`: the roots that writer retains, the one among them not yet published, and the tenure epoch that wrote them.
+    -- One per writer database id, stored under `roots/<database id>`: the roots that writer retains, the one among them not yet published, and the tenure epoch that wrote them.
     -- Replaced whole by compare-and-swap, so a collector sees one writer's roots as one value.
-    incarnation: Bytes
+    database id: Bytes
     epoch: Integer
     roots: Set<RootRef>
 }
@@ -183,9 +183,9 @@ rule WriterRegistersRoots {
     -- A writer registers a root before it publishes it, and again after every trim, park or fork that changes what it retains.
     -- A registration from an earlier tenure epoch than the one stored is dropped, so a superseded writer can never shrink its successor's roots.
     -- See: db/src/domain/collection.rs (register_roots), db/src/multi/flush.rs (publish_root)
-    when: WriterRegistersRoots(incarnation, epoch, roots)
+    when: WriterRegistersRoots(database id, epoch, roots)
 
-    let registration = RootRegistration{incarnation}
+    let registration = RootRegistration{database id}
 
     ensures:
         if registration = null or registration.epoch <= epoch:
@@ -376,7 +376,7 @@ rule RetireEmptiedKeyring {
     -- A pass that deletes an object retires the keyring the object was sealed under, or that its tag names, once nothing that keyring covers is stored.
     -- A published keyring is emptied once none of the objects it names remains; one that names none, its publication never published, once every tenure that tagged an upload with it has ended.
     -- A keyring leaves only with its objects, so an object a root reaches always opens.
-    -- A disposed incarnation's sweep deletes its erase ledger and its erasure patches once its lineage manifest names no child, and retires their keyrings the same way.
+    -- A disposed database id's sweep deletes its erase ledger and its erasure patches once its lineage manifest names no child, and retires their keyrings the same way.
     -- See: db/src/domain/collection.rs (puncture_retired, sweep_disposed)
     when: DeleteUnreachable(o)
 

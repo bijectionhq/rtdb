@@ -6,14 +6,14 @@
 
 use rtdb_index::head::Cut;
 use rtdb_tx::{adapter, transact::{Receipt, Transact}};
-use rtdb_types::{ADAPTER_FENCED, Anomaly, AnomalyCategory, Result, kernel::Incarnation};
+use rtdb_types::{ADAPTER_FENCED, Anomaly, AnomalyCategory, Result, kernel::DatabaseId};
 
 use super::{MultiDatabase, Role, no_writer, park::fenced_end, seat::{Seating, log_anomaly}};
 
 /// The writer an adapter exchange binds to at admission: the log it appends to and its tenure epoch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AdapterWriter {
-    pub db_log: Incarnation,
+    pub db_log: DatabaseId,
     pub epoch: u64,
 }
 
@@ -64,7 +64,7 @@ impl MultiDatabase {
     pub async fn adapter_writer(&mut self) -> Result<AdapterWriter> {
         self.refresh().await?;
         match self.role() {
-            Role::Writer(epoch) => Ok(AdapterWriter { db_log: adapter::log_incarnation(self.incarnation()), epoch: epoch.0 }),
+            Role::Writer(epoch) => Ok(AdapterWriter { db_log: adapter::log_database_id(self.database_id()), epoch: epoch.0 }),
             Role::Follower => Err(no_writer()),
         }
     }

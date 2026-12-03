@@ -9,7 +9,7 @@ use rtdb_types::{
         Basis, Claim, ClaimEvidence, ClaimRegion, ClaimScope, ClaimVerifier, LabelScope, Layer, MAIN_BRANCH,
         MAX_CLAIM_PAYLOAD_BYTES, valid_branch_name,
     },
-    kernel::Incarnation,
+    kernel::DatabaseId,
 };
 use uuid::Uuid;
 use zeroize::Zeroizing;
@@ -83,7 +83,7 @@ impl TokenKey {
             return Err(invalid_metadata());
         }
         let generation = ServiceGeneration {
-            domain: Incarnation(*domain),
+            domain: DatabaseId(*domain),
             generation: u64::from_be_bytes(*number),
         };
         Ok(Self {
@@ -108,8 +108,8 @@ pub trait TokenKeys: Send + Sync {
 
 #[derive(Clone)]
 pub struct TokenAuthority {
-    incarnation: Uuid,
-    domain: Incarnation,
+    database_id: Uuid,
+    domain: DatabaseId,
     service: Arc<dyn KeyService>,
     keys: Arc<dyn TokenKeys>,
     /// Where the database's custody group keys live, for a Multi database; a classic one's are generations of `service`.
@@ -182,13 +182,13 @@ pub struct OriginalFamilyClaimScope<'a> {
 }
 
 impl OriginalFamilyClaimScope<'_> {
-    fn matches(&self, evidence: &ClaimEvidence, incarnation: [u8; 16]) -> bool {
+    fn matches(&self, evidence: &ClaimEvidence, database_id: [u8; 16]) -> bool {
         self.binding != [0; 32]
             && self.branch != MAIN_BRANCH
             && valid_branch_name(self.branch)
-            && self.created.incarnation() == incarnation
+            && self.created.database_id() == database_id
             && self.created.position() > 0
-            && evidence.scope.basis.incarnation() == incarnation
+            && evidence.scope.basis.database_id() == database_id
             && evidence.scope.basis >= self.created
             && evidence.scope.branch == self.branch
             && evidence.scope.layer == Layer::Merged
@@ -270,8 +270,8 @@ impl TokenAuthority {
 
     pub fn custody_vault(&self) -> crate::CustodyVault {
         match &self.custody {
-            Some(custody) => crate::CustodyVault::in_home(self.incarnation, Arc::clone(custody)),
-            None => crate::CustodyVault::new(self.incarnation, Arc::clone(&self.service)),
+            Some(custody) => crate::CustodyVault::in_home(self.database_id, Arc::clone(custody)),
+            None => crate::CustodyVault::new(self.database_id, Arc::clone(&self.service)),
         }
     }
 
@@ -282,13 +282,13 @@ impl TokenAuthority {
 
     /// Token keys are generations of `service` in `domain`; `keys` lists their wrapped metadata.
     pub fn new(
-        incarnation: Uuid,
+        database_id: Uuid,
         service: Arc<dyn KeyService>,
-        domain: Incarnation,
+        domain: DatabaseId,
         keys: Arc<dyn TokenKeys>,
     ) -> Self {
         Self {
-            incarnation,
+            database_id,
             domain,
             service,
             keys,
@@ -296,8 +296,8 @@ impl TokenAuthority {
         }
     }
 
-    pub fn incarnation(&self) -> Uuid {
-        self.incarnation
+    pub fn database_id(&self) -> Uuid {
+        self.database_id
     }
 
     pub async fn seal_claim(&self, evidence: &ClaimEvidence) -> Result<Claim> {
@@ -308,7 +308,7 @@ impl TokenAuthority {
         let (bytes, _) = self.open(Purpose::Claim, claim.as_bytes()).await?;
         let evidence: ClaimEvidence =
             serde_json::from_slice(&bytes).map_err(|_| Purpose::Claim.invalid())?;
-        if evidence.scope.basis.incarnation() != *self.incarnation.as_bytes()
+        if evidence.scope.basis.database_id() != *self.database_id.as_bytes()
             || !valid_branch_name(&evidence.scope.branch)
         {
             return Err(Purpose::Claim.invalid());
@@ -357,7 +357,7 @@ impl TokenAuthority {
         let (payload, _) = self.open(purpose, claim.as_bytes()).await?;
         let (claimed, bytes) = payload.split_first_chunk::<32>().ok_or_else(|| purpose.invalid())?;
         let evidence: ClaimEvidence = serde_json::from_slice(bytes).map_err(|_| purpose.invalid())?;
-        if *claimed != binding || evidence.scope.basis.incarnation() != *self.incarnation.as_bytes()
+        if *claimed != binding || evidence.scope.basis.database_id() != *self.database_id.as_bytes()
             || evidence.scope.branch != MAIN_BRANCH || evidence.scope.layer != Layer::Merged
         {
             return Err(purpose.invalid());
@@ -390,7 +390,7 @@ impl TokenAuthority {
             return Err(purpose.invalid());
         }
         let evidence = serde_json::from_slice(bytes).map_err(|_| purpose.invalid())?;
-        if !scope.matches(&evidence, *self.incarnation.as_bytes()) {
+        if !scope.matches(&evidence, *self.database_id.as_bytes()) {
             return Err(purpose.invalid());
         }
         Ok(evidence)
@@ -402,8 +402,8 @@ impl TokenAuthority {
         let (basis, rest) = payload.split_first_chunk::<{ Basis::WIDTH }>().ok_or_else(|| Purpose::Claim.invalid())?;
         let (namespace, nonce) = rest.split_first_chunk::<16>().ok_or_else(|| Purpose::Claim.invalid())?;
         let basis = Basis::from_bytes(basis).map_err(|_| Purpose::Claim.invalid())?;
-        if nonce.len() != 16 || basis.incarnation() != *self.incarnation.as_bytes()
-            || *namespace != scope.main_read_incarnation(*self.incarnation.as_bytes())
+        if nonce.len() != 16 || basis.database_id() != *self.database_id.as_bytes()
+            || *namespace != scope.main_read_database_id(*self.database_id.as_bytes())
         { return Err(Purpose::Claim.invalid()); }
         Ok(ClaimEvidence { scope: ClaimScope { basis, branch: MAIN_BRANCH.into(), layer: Layer::Merged }, footprint: Default::default() })
     }
@@ -417,7 +417,7 @@ impl TokenAuthority {
     }
 
     pub async fn seal_export(&self, ticket: ExportTicket) -> Result<Vec<u8>> {
-        if ticket.pin.is_nil() || ticket.basis.incarnation() != *self.incarnation.as_bytes() {
+        if ticket.pin.is_nil() || ticket.basis.database_id() != *self.database_id.as_bytes() {
             return Err(Purpose::Export.invalid());
         }
         let issuer = self.issuer().await?;
@@ -435,15 +435,15 @@ impl TokenAuthority {
         let (basis, digest) = bytes.split_first_chunk::<{ Basis::WIDTH }>().ok_or_else(invalid)?;
         let pin = Uuid::from_bytes(*pin);
         let basis = Basis::from_bytes(basis).map_err(|_| invalid())?;
-        if pin.is_nil() || basis.incarnation() != *self.incarnation.as_bytes() {
+        if pin.is_nil() || basis.database_id() != *self.database_id.as_bytes() {
             return Err(invalid());
         }
         Ok(ExportTicket { pin, basis, manifest_sha256: digest.try_into().map_err(|_| invalid())? })
     }
 
     pub async fn seal_deployment_erasure(&self, evidence: DeploymentErasureEvidence) -> Result<Vec<u8>> {
-        if evidence.catalog_basis.incarnation() != *self.incarnation.as_bytes()
-            || evidence.deployment.is_nil() || evidence.deployment == self.incarnation
+        if evidence.catalog_basis.database_id() != *self.database_id.as_bytes()
+            || evidence.deployment.is_nil() || evidence.deployment == self.database_id
             || evidence.terminal == 0 || evidence.generation == 0
         {
             return Err(Purpose::DeploymentErasure.invalid());
@@ -468,7 +468,7 @@ impl TokenAuthority {
         let (terminal, bytes) = bytes.split_first_chunk::<8>().ok_or_else(invalid)?;
         let (generation, time) = bytes.split_first_chunk::<8>().ok_or_else(invalid)?;
         let catalog_basis = Basis::from_bytes(basis).map_err(|_| invalid())?;
-        if catalog_basis.incarnation() != *self.incarnation.as_bytes() { return Err(invalid()); }
+        if catalog_basis.database_id() != *self.database_id.as_bytes() { return Err(invalid()); }
         Ok(DeploymentErasureEvidence {
             catalog_basis,
             deployment: Uuid::from_bytes(*deployment),
@@ -487,7 +487,7 @@ impl TokenAuthority {
         let (observed_at, bytes) = bytes.split_first_chunk::<8>().ok_or_else(invalid)?;
         let (request, bound_session) = bytes.split_first_chunk::<32>().ok_or_else(invalid)?;
         let basis = Basis::from_bytes(basis).map_err(|_| invalid())?;
-        if basis.incarnation() != *self.incarnation.as_bytes() || bound_session != session.as_slice() {
+        if basis.database_id() != *self.database_id.as_bytes() || bound_session != session.as_slice() {
             return Err(invalid());
         }
         Ok(ReceiverClockObservation {
@@ -515,7 +515,7 @@ impl TokenAuthority {
             }
             _ => return Err(invalid()),
         };
-        if basis.incarnation() != *self.incarnation.as_bytes() || *bound_owner != owner || *bound_session != session
+        if basis.database_id() != *self.database_id.as_bytes() || *bound_owner != owner || *bound_session != session
             || bytes.len() / 48 > MAX_CUSTODY_CONTRIBUTORS
         { return Err(invalid()); }
         let key_generation = match (*tag, u64::from_be_bytes(*generation)) {
@@ -563,8 +563,8 @@ impl TokenAuthority {
             return Err(page_token_expired());
         }
         let basis = Basis::from_bytes(basis).map_err(|_| invalid())?;
-        let incarnation = *self.incarnation.as_bytes();
-        if basis.incarnation() != scope.map_or(incarnation, |scope| scope.main_read_incarnation(incarnation)) {
+        let database_id = *self.database_id.as_bytes();
+        if basis.database_id() != scope.map_or(database_id, |scope| scope.main_read_database_id(database_id)) {
             return Err(invalid());
         }
         let page = PageToken {
@@ -585,7 +585,7 @@ impl TokenAuthority {
         }
         let material = self.material(key).await?;
         let mut header = FORMAT.to_vec();
-        header.extend_from_slice(self.incarnation.as_bytes());
+        header.extend_from_slice(self.database_id.as_bytes());
         header.extend_from_slice(&key.generation.generation.to_be_bytes());
         header.push(purpose as u8);
         let ciphertext = siv(&material)?
@@ -627,7 +627,7 @@ impl TokenAuthority {
         let rest = header.strip_prefix(FORMAT).ok_or_else(invalid)?;
         let (database, rest) = rest.split_first_chunk::<16>().ok_or_else(invalid)?;
         let (number, kind) = rest.split_first_chunk::<8>().ok_or_else(invalid)?;
-        if database != self.incarnation.as_bytes() || kind != [purpose as u8] {
+        if database != self.database_id.as_bytes() || kind != [purpose as u8] {
             return Err(invalid());
         }
         Ok((header, u64::from_be_bytes(*number), ciphertext))
@@ -647,7 +647,7 @@ impl TokenAuthority {
 
 impl TokenIssuer {
     pub async fn seal_custody_read(&self, proof: &CustodyReadProof, owner: [u8; 32], session: [u8; 32]) -> Result<Vec<u8>> {
-        if proof.basis.incarnation() != *self.authority.incarnation.as_bytes() || proof.expires_at.0 <= 0
+        if proof.basis.database_id() != *self.authority.database_id.as_bytes() || proof.expires_at.0 <= 0
             || proof.contributors.len() > MAX_CUSTODY_CONTRIBUTORS
             || proof.contributors.windows(2).any(|pair| pair[0] >= pair[1])
             || proof.contributors.iter().any(|(group, occurrence)| *group == [0; 16] || *occurrence == [0; 32])
@@ -671,7 +671,7 @@ impl TokenIssuer {
     }
 
     pub async fn seal_receiver_clock(&self, observation: ReceiverClockObservation) -> Result<Vec<u8>> {
-        if observation.basis.incarnation() != *self.authority.incarnation.as_bytes() {
+        if observation.basis.database_id() != *self.authority.database_id.as_bytes() {
             return Err(Purpose::ReceiverClock.invalid());
         }
         let mut bytes = Vec::with_capacity(OBSERVATION_BYTES);
@@ -684,7 +684,7 @@ impl TokenIssuer {
     }
 
     pub async fn seal_claim(&self, evidence: &ClaimEvidence) -> Result<Claim> {
-        if evidence.scope.basis.incarnation() != *self.authority.incarnation.as_bytes()
+        if evidence.scope.basis.database_id() != *self.authority.database_id.as_bytes()
             || !valid_branch_name(&evidence.scope.branch)
         {
             return Err(Purpose::Claim.invalid());
@@ -700,7 +700,7 @@ impl TokenIssuer {
 
     pub async fn seal_workload_claim(&self, evidence: &ClaimEvidence, binding: [u8; 32]) -> Result<Claim> {
         let purpose = Purpose::WorkloadClaim;
-        if evidence.scope.basis.incarnation() != *self.authority.incarnation.as_bytes()
+        if evidence.scope.basis.database_id() != *self.authority.database_id.as_bytes()
             || evidence.scope.branch != MAIN_BRANCH || evidence.scope.layer != Layer::Merged
         {
             return Err(purpose.invalid());
@@ -714,7 +714,7 @@ impl TokenIssuer {
         &self, evidence: &ClaimEvidence, scope: &OriginalFamilyClaimScope<'_>, request: [u8; 32],
     ) -> Result<Claim> {
         let purpose = Purpose::OriginalFamilyClaim;
-        if !scope.matches(evidence, *self.authority.incarnation.as_bytes()) {
+        if !scope.matches(evidence, *self.authority.database_id.as_bytes()) {
             return Err(purpose.invalid());
         }
         let mut bytes = Zeroizing::new(scope.binding.to_vec());
@@ -725,20 +725,20 @@ impl TokenIssuer {
     }
 
     pub async fn seal_scoped_claim(&self, basis: Basis, scope: &LabelScope) -> Result<Claim> {
-        let incarnation = *self.authority.incarnation.as_bytes();
-        if basis.incarnation() != incarnation { return Err(Purpose::Claim.invalid()); }
+        let database_id = *self.authority.database_id.as_bytes();
+        if basis.database_id() != database_id { return Err(Purpose::Claim.invalid()); }
         let mut nonce = [0; 16];
         SystemRandom::new().fill(&mut nonce).map_err(|_| Anomaly::fault("rtdb/claim-randomness", "Could not generate a claim nonce"))?;
         let mut bytes = Zeroizing::new(SCOPED_CLAIM_DOMAIN.to_vec());
         bytes.extend_from_slice(&basis.to_bytes());
-        bytes.extend_from_slice(&scope.main_read_incarnation(incarnation));
+        bytes.extend_from_slice(&scope.main_read_database_id(database_id));
         bytes.extend_from_slice(&nonce);
         Ok(Claim::from_bytes(self.authority.seal(&self.key, Purpose::Claim, &bytes).await?))
     }
 
     pub async fn seal_page_in(&self, page: &PageToken, scope: Option<&LabelScope>, expires_at: Timestamp) -> Result<Vec<u8>> {
-        let incarnation = *self.authority.incarnation.as_bytes();
-        if page.basis.incarnation() != scope.map_or(incarnation, |scope| scope.main_read_incarnation(incarnation)) {
+        let database_id = *self.authority.database_id.as_bytes();
+        if page.basis.database_id() != scope.map_or(database_id, |scope| scope.main_read_database_id(database_id)) {
             return Err(Purpose::Page.invalid());
         }
         let mut bytes = page.basis.to_bytes().to_vec();
@@ -824,7 +824,7 @@ mod tests {
 
     struct Keys(Vec<Vec<u8>>);
 
-    const DOMAIN: Incarnation = Incarnation([7; 32]);
+    const DOMAIN: DatabaseId = DatabaseId([7; 32]);
 
     async fn service() -> Arc<dyn KeyService> {
         Arc::new(
@@ -853,7 +853,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn peer_envelopes_bind_cluster_incarnation_and_direction() {
+    async fn peer_envelopes_bind_cluster_id_and_direction() {
         let database = Uuid::from_u128(61);
         let kms = service().await;
         let metadata = TokenKey::create(kms.as_ref(), generation(0))
@@ -980,14 +980,14 @@ mod tests {
     #[tokio::test]
     async fn scoped_tokens_bind_the_read_set_without_exposing_raw_cut_equality() {
         let database = Uuid::from_u128(42);
-        let incarnation = *database.as_bytes();
+        let database_id = *database.as_bytes();
         let kms = service().await;
         let metadata = TokenKey::create(kms.as_ref(), generation(0)).await.unwrap().encode();
         let authority = TokenAuthority::new(database, kms, DOMAIN, Arc::new(Keys(vec![metadata])));
         let read = LabelScope { read: [vec![1]].into(), ..Default::default() };
         let other = LabelScope { read: [vec![2]].into(), ..Default::default() };
         let issuer = authority.issuer().await.unwrap();
-        let source = Basis::new(incarnation, 129);
+        let source = Basis::new(database_id, 129);
         let first = issuer.seal_scoped_claim(source, &read).await.unwrap();
         let second = issuer.seal_scoped_claim(source, &read).await.unwrap();
         assert_eq!(first.as_bytes().len(), second.as_bytes().len());
@@ -996,7 +996,7 @@ mod tests {
         assert!(authority.open_scoped_claim(&first, &other).await.is_err());
         assert!(authority.open_claim(&first).await.is_err());
 
-        let page = PageToken { basis: Basis::new(read.main_read_incarnation(incarnation), 1),
+        let page = PageToken { basis: Basis::new(read.main_read_database_id(database_id), 1),
             clock: Timestamp(13), offset: 2, request: [4; 32] };
         let token = issuer.seal_page_in(&page, Some(&read), Timestamp(100)).await.unwrap();
         assert_eq!(authority.resume_page_in(&token, Some(&read), Timestamp(99)).await.unwrap().0, page);

@@ -178,7 +178,7 @@ pub trait ResourceFactory: Send + Sync {
 
     #[cfg(feature = "multi")]
     async fn check_managed_checkpoint_read(
-        &self, _name: &str, _incarnation: [u8; 16], _read: crate::ManagedCheckpointRead<'_>,
+        &self, _name: &str, _database_id: [u8; 16], _read: crate::ManagedCheckpointRead<'_>,
         _cancellation: &CancellationToken,
     ) -> Result<()> {
         Err(Anomaly::unsupported("rtdb/managed-checkpoint-read", "The runtime has no managed checkpoint read authority"))
@@ -345,7 +345,7 @@ impl NativeResources {
         self.native_checkpoint_keys = Some(keys);
         self
     }
-    /// Installs the same durable database incarnation and claim authority on each replica.
+    /// Installs the same durable database id and claim authority on each replica.
     pub fn with_native_serving_authority(mut self, database: impl Into<String>, authority: crate::serving::NativeServingAuthority) -> Self {
         self.serving_authorities.insert(database.into(), authority);
         self

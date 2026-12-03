@@ -342,11 +342,11 @@ mod tests {
     #[tokio::test]
     async fn seal_crash_payload_binds_the_object_address_and_full_generation() {
         use rtdb_crypt::{KeyService, LocalKeyService, ServiceGeneration, open_in_generation};
-        use rtdb_types::kernel::Incarnation;
+        use rtdb_types::kernel::DatabaseId;
 
         let keys = LocalKeyService::default();
         let generation = ServiceGeneration {
-            domain: Incarnation([17; 32]),
+            domain: DatabaseId([17; 32]),
             generation: 2,
         };
         let mut foreign = generation;
@@ -386,7 +386,7 @@ mod tests {
     async fn archive_keys() -> NativeCheckpointAuthority {
         let keys: Arc<dyn rtdb_crypt::KeyService> = Arc::new(rtdb_crypt::LocalKeyService::default());
         let generation = rtdb_crypt::ServiceGeneration {
-            domain: rtdb_types::kernel::Incarnation([17; 32]),
+            domain: rtdb_types::kernel::DatabaseId([17; 32]),
             generation: 1,
         };
         keys.create(generation).await.unwrap();

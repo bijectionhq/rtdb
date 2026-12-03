@@ -132,7 +132,7 @@ struct StoreRanges<'a> {
     service: &'a Service,
     driver: &'a dyn rtdb_node::serving::ServingDriver,
     scope: Option<&'a StoreScope>,
-    incarnation: [u8; 16],
+    database_id: [u8; 16],
     now: rtdb_types::Timestamp,
     cancellation: &'a tokio_util::sync::CancellationToken,
     observation: std::sync::Mutex<RankObservation>,
@@ -151,7 +151,7 @@ struct RankObservation {
 impl ::store::source::RangeSource for StoreRanges<'_> {
     fn read(&self, read: ::store::source::RangeRead) -> impl std::future::Future<Output = anyhow::Result<::store::source::RangePages>> + Send {
         async move {
-            let at = read.at.map_or(At::Latest, |at| At::Exactly(Basis::new(self.incarnation, at.0)));
+            let at = read.at.map_or(At::Latest, |at| At::Exactly(Basis::new(self.database_id, at.0)));
             if self.retained_basis.is_some_and(|basis| at != At::Exactly(basis)) {
                 return Err(error::incorrect("A retained ranked page must read its admitted Version").into());
             }
@@ -167,7 +167,7 @@ impl ::store::source::RangeSource for StoreRanges<'_> {
                 let after = read.after.clone().filter(|after| range.contains(after));
                 StoreRead { range, after, limit, projection: Projection::Values, filter: None, reverse: read.reverse }
             });
-            let batch = self.service.read_store_batch(self.driver, &mut reads, at, self.incarnation, self.now, self.cancellation,
+            let batch = self.service.read_store_batch(self.driver, &mut reads, at, self.database_id, self.now, self.cancellation,
                 #[cfg(feature = "multi")]
                 None,
             ).await?;
@@ -241,11 +241,11 @@ fn reads_within(scope: Option<&StoreScope>, ranges: &[KeyRange]) -> Result<(), S
     within(scope, |scope| ranges.iter().all(|range| scope.admits_read(&range.start, range.end.as_deref())))
 }
 
-fn incarnation(bytes: &[u8]) -> Result<[u8; 16], Status> {
-    bytes.try_into().map_err(|_| error::incorrect("A store incarnation has 16 bytes"))
+fn database_id(bytes: &[u8]) -> Result<[u8; 16], Status> {
+    bytes.try_into().map_err(|_| error::incorrect("A store database id has 16 bytes"))
 }
 
-fn read_batch_basis(at: At, incarnation: [u8; 16], expected_pages: usize, pages: &[StorePage]) -> Result<Basis, Status> {
+fn read_batch_basis(at: At, database_id: [u8; 16], expected_pages: usize, pages: &[StorePage]) -> Result<Basis, Status> {
     use read_reply::PageBasisMatch;
 
     let first = pages.first().filter(|_| pages.len() == expected_pages)
@@ -253,14 +253,14 @@ fn read_batch_basis(at: At, incarnation: [u8; 16], expected_pages: usize, pages:
     let basis = first.cut.basis;
     let mut same_version = match at {
         At::Exactly(expected) => matches!(read_reply::match_page_basis(
-            expected.incarnation(), expected.position(), basis.incarnation(), basis.position(),
+            expected.database_id(), expected.position(), basis.database_id(), basis.position(),
         ), PageBasisMatch::Exact),
         _ => true,
     };
     for page in pages {
         let observed = page.cut.basis;
-        match read_reply::match_page_basis(incarnation, basis.position(), observed.incarnation(), observed.position()) {
-            PageBasisMatch::ForeignIncarnation => return Err(Status::failed_precondition("The store incarnation changed")),
+        match read_reply::match_page_basis(database_id, basis.position(), observed.database_id(), observed.position()) {
+            PageBasisMatch::ForeignDatabaseId => return Err(Status::failed_precondition("The store database id changed")),
             PageBasisMatch::WrongVersion => same_version = false,
             PageBasisMatch::Exact => (),
         }
@@ -291,9 +291,9 @@ impl Service {
         }
     }
 
-    /// Selects the unscoped serving driver and checks a stated incarnation.
+    /// Selects the unscoped serving driver and checks a stated database id.
     /// A store grant is admitted on its exact database and current
-    /// incarnation while it lives, and its scope returned: the action keeps
+    /// database id while it lives, and its scope returned: the action keeps
     /// every key it touches inside it before any effect.
     async fn store_database<'c>(
         &self, call: &'c Call, access: DatabaseAccess, stated: Option<&[u8]>,
@@ -312,8 +312,8 @@ impl Service {
             self.wire_attachment(call, access).await?
         };
         let driver = database.serving_driver().ok_or_else(|| error::unsupported("rtdb.store.v1"))?;
-        let current = driver.incarnation();
-        if let Some(expected) = call.session.timed_store_incarnation()
+        let current = driver.database_id();
+        if let Some(expected) = call.session.timed_store_database_id()
             && (expected != current || !call.session.holds_attachment(&database))
         {
             return Err(Status::failed_precondition("The timed Store session's writer attachment changed"));
@@ -323,16 +323,16 @@ impl Service {
             None => None,
         };
         if let Some(stated) = stated.filter(|stated| !stated.is_empty())
-            && incarnation(stated)? != current
+            && database_id(stated)? != current
         {
-            return Err(Status::failed_precondition("The store incarnation changed"));
+            return Err(Status::failed_precondition("The store database id changed"));
         }
         Ok((database, current, scope))
     }
 
     async fn read_store_batch(
         &self, driver: &dyn rtdb_node::serving::ServingDriver,
-        reads: &mut (dyn ExactSizeIterator<Item = StoreRead> + Send), at: At, incarnation: [u8; 16], now: Timestamp,
+        reads: &mut (dyn ExactSizeIterator<Item = StoreRead> + Send), at: At, database_id: [u8; 16], now: Timestamp,
         cancellation: &tokio_util::sync::CancellationToken,
         #[cfg(feature = "multi")] retained: Option<rtdb_node::serving::StoreReadTurn>,
     ) -> Result<StoreBatch, Status> {
@@ -360,7 +360,7 @@ impl Service {
         };
         #[cfg(not(feature = "multi"))]
         let pages = driver.read_store_batch(reads, at, now, cancellation).await.map_err(error::anomaly)?;
-        let basis = read_batch_basis(at, incarnation, expected_pages, &pages)?;
+        let basis = read_batch_basis(at, database_id, expected_pages, &pages)?;
         Ok(StoreBatch {
             basis, clock: now, pages,
             #[cfg(feature = "multi")]
@@ -439,21 +439,21 @@ impl Service {
         if request.ranges.is_empty() {
             return Err(error::incorrect("A read names at least one range"));
         }
-        if request.at.is_some() && request.incarnation.is_empty() {
-            return Err(error::incorrect("A versioned read states its incarnation"));
+        if request.at.is_some() && request.database_id.is_empty() {
+            return Err(error::incorrect("A versioned read states its database id"));
         }
-        let (database, incarnation, scope) = self.store_database(call, DatabaseAccess::Read, Some(&request.incarnation)).await?;
+        let (database, database_id, scope) = self.store_database(call, DatabaseAccess::Read, Some(&request.database_id)).await?;
         let read_ranges = ranges(request.ranges)?;
         reads_within(scope, &read_ranges)?;
         let driver = database.serving_driver().ok_or_else(|| error::unsupported("rtdb.store.v1"))?;
-        let at = request.at.map_or(At::Latest, |at| At::Exactly(Basis::new(incarnation, at)));
+        let at = request.at.map_or(At::Latest, |at| At::Exactly(Basis::new(database_id, at)));
         #[cfg(feature = "multi")]
         let (at, retained, retention) = match request.retention {
             Some(key) => {
                 if !request.retention_window && !matches!(at, At::Exactly(_)) {
                     return Err(error::incorrect("A retained Store read states its exact Version"));
                 }
-                let (turn, key) = self.enter_retained_snapshot(call, driver, incarnation, at, request.retention_window, key).await?;
+                let (turn, key) = self.enter_retained_snapshot(call, driver, database_id, at, request.retention_window, key).await?;
                 (At::Exactly(turn.basis()), Some(turn), Some(key))
             },
             None if request.retention_window => return Err(error::incorrect("A Store read window needs its retention receipt")),
@@ -482,11 +482,11 @@ impl Service {
             StoreRead { range, after, limit, projection, filter: filter.clone(), reverse: request.reverse }
         });
         let sample = self.0.node.now();
-        let batch = self.read_store_batch(driver, &mut reads, at, incarnation, sample, &call.cancellation,
+        let batch = self.read_store_batch(driver, &mut reads, at, database_id, sample, &call.cancellation,
             #[cfg(feature = "multi")]
             retained,
         ).await?;
-        let header = read_reply::header(batch.basis.incarnation(), batch.basis.position(), batch.clock.0);
+        let header = read_reply::header(batch.basis.database_id(), batch.basis.position(), batch.clock.0);
         let pages = batch.pages.into_iter().map(|page| proto::RangePage {
             entries: page.entries.into_iter().map(|entry| proto::Entry {
                 key: entry.key, value: entry.value, written: entry.written.position(),
@@ -494,7 +494,7 @@ impl Service {
             resume: page.resume,
         }).collect();
         let reply = proto::ReadReply {
-            incarnation: header.incarnation.to_vec(),
+            database_id: header.database_id.to_vec(),
             at: header.at,
             pages,
             clock_micros: header.clock_micros,
@@ -519,13 +519,13 @@ impl Service {
     #[cfg(feature = "multi")]
     async fn enter_retained_snapshot(
         &self, call: &Call, driver: &dyn rtdb_node::serving::ServingDriver,
-        incarnation: [u8; 16], at: At, retention_window: bool, key: proto::HeldVersionKey,
+        database_id: [u8; 16], at: At, retention_window: bool, key: proto::HeldVersionKey,
     ) -> Result<(rtdb_node::serving::StoreReadTurn, proto::HeldVersionKey), Status> {
         if self.follower_only() || self.follower().is_some() || call.session.fresh_replica {
             return Err(error::unsupported("An exact retained Store snapshot requires its writer"));
         }
-        let (reader, receiver) = hold_version::retained_receiver(call, incarnation)?;
-        let key = hold_version::hold_key(incarnation, key)?;
+        let (reader, receiver) = hold_version::retained_receiver(call, database_id)?;
+        let key = hold_version::hold_key(database_id, key)?;
         let turn = driver.enter_held_store_read(at, retention_window, reader, key, receiver, &call.cancellation)
             .await.map_err(error::anomaly)?;
         Ok((turn, hold_version::encode_key(key)))
@@ -549,7 +549,7 @@ impl Service {
 
     async fn store_append(&self, call: &Call, request: proto::AppendRequest) -> Result<Vec<u8>, Status> {
         let input = StoreAppendInput::parse(request)?;
-        let (database, incarnation, scope) = self.store_database(call, DatabaseAccess::Write, Some(&input.request.incarnation)).await?;
+        let (database, database_id, scope) = self.store_database(call, DatabaseAccess::Write, Some(&input.request.database_id)).await?;
         let admits_retained_basis = call.session.caller.verified_credential
             && scope.is_none() && !call.session.fresh_replica && !self.follower_only();
         let admits_native_write = scope.is_none() && !call.minted && !database.read_only()
@@ -560,7 +560,7 @@ impl Service {
         if !ADDRESS_CLOSE_PROVIDER_READY && input.address_closes.iter().any(|close| matches!(close, StoreClose::Address(_))) {
             return Err(error::unsupported(ADDRESS_CLOSE_CAPABILITY));
         }
-        let (transaction, validation) = input.transaction(incarnation, scope, admits_retained_basis,
+        let (transaction, validation) = input.transaction(database_id, scope, admits_retained_basis,
             admits_native_write, call.request_reservation())?;
         let driver = database.serving_driver().ok_or_else(|| error::unsupported("rtdb.store.v1"))?;
         let trace_key = dst_trace::enabled().then(|| dst_trace::digest(&transaction.key));
@@ -572,7 +572,7 @@ impl Service {
             if decided.is_ok() {
                 self.check_attachment(call, &database)?;
             }
-            append_reply(incarnation, decided, validation)
+            append_reply(database_id, decided, validation)
         })().inspect_err(|status| {
             if let Some(key_sha256) = &trace_key {
                 let detail = status.metadata().get_bin("rtdb-error-bin")
@@ -617,8 +617,8 @@ struct StoreAppendInput {
 impl StoreAppendInput {
     fn parse(mut request: proto::AppendRequest) -> Result<Self, Status> {
         check_key(&request.key)?;
-        if request.incarnation.is_empty() {
-            return Err(error::incorrect("An append states its incarnation"));
+        if request.database_id.is_empty() {
+            return Err(error::incorrect("An append states its database id"));
         }
         let alt_has_bound = request.claim_alternative.as_ref().is_some_and(|alt| alt.bound.is_some() || alt.bound_group);
         let alt_claims_empty = request.claim_alternative.as_ref().is_none_or(|alt| alt.claims.is_empty());
@@ -629,7 +629,7 @@ impl StoreAppendInput {
         });
         if !append_decode::admits_append_parse(
             true,
-            !request.incarnation.is_empty(),
+            !request.database_id.is_empty(),
             window_preview.not_before.map(|t| t.0),
             window_preview.before.map(|t| t.0),
             has_alternative,
@@ -673,7 +673,7 @@ impl StoreAppendInput {
             StoreClose::check_batch(&address_closes).map_err(error::anomaly)?;
         }
         let epoch_seeds = request.readmission_epoch_seeds.take()
-            .map(|wire| decode_epoch_seeds(&request.incarnation, wire)).transpose()?;
+            .map(|wire| decode_epoch_seeds(&request.database_id, wire)).transpose()?;
         if epoch_seeds.is_some() && (!address_closes.is_empty() || request.writer_fence.is_some()) {
             return Err(error::incorrect("Epoch seeds require a readmission append before the Store writer is claimed"));
         }
@@ -682,7 +682,7 @@ impl StoreAppendInput {
 
     fn transaction(
         self,
-        incarnation: [u8; 16],
+        database_id: [u8; 16],
         scope: Option<&StoreScope>,
         admits_retained_basis: bool,
         admits_native_write: bool,
@@ -690,7 +690,7 @@ impl StoreAppendInput {
     ) -> Result<(Transact, bool), Status> {
         let Self { request, writes, bounds, alternative, window, address_closes, epoch_seeds } = self;
         if epoch_seeds.as_ref().is_some_and(|seeds| {
-            scope.is_some() || !admits_native_write || seeds.incarnation != incarnation
+            scope.is_some() || !admits_native_write || seeds.database_id != database_id
         }) {
             return Err(Status::permission_denied("Epoch seeds require the verified pre-writer restore route"));
         }
@@ -743,7 +743,7 @@ impl StoreAppendInput {
             }
             return Err(error::incorrect("Invalid store append guard"));
         }
-        let since = Basis::new(incarnation, request.since);
+        let since = Basis::new(database_id, request.since);
         let mut guards = read_guards.into_iter()
             .map(|range| Guard::Unwritten { range, since })
             .collect::<Vec<_>>();
@@ -754,17 +754,17 @@ impl StoreAppendInput {
             if required > request.since {
                 return Err(error::incorrect("The required basis cannot exceed the append predecessor"));
             }
-            guards.push(Guard::RetainedStoreBasis { basis: Basis::new(incarnation, required) });
+            guards.push(Guard::RetainedStoreBasis { basis: Basis::new(database_id, required) });
         }
         if let Some(binding) = request.writer_fence {
             let fence = writer::fence(binding.epoch, Some(binding.writer))?;
             guards.push(if binding.generation == 0 {
                 if !binding.claim.is_empty() { return Err(error::incorrect("A writer claim requires its ordered generation")); }
-                Guard::StoreWriter { incarnation, fence }
+                Guard::StoreWriter { database_id, fence }
             } else {
                 let rtdb_index::store::StoreWriterClaim { fence, generation, claim } =
                     writer::ordered_claim(fence, binding.generation, &binding.claim)?;
-                Guard::StoreWriterGeneration { incarnation, fence, generation, claim }
+                Guard::StoreWriterGeneration { database_id, fence, generation, claim }
             });
         }
         let append = StoreAppend { writes, bounds, derives: request.derives, window, alternative };
@@ -802,7 +802,7 @@ fn decode_epoch_seeds(stated: &[u8], wire: proto::ReadmissionEpochSeeds) -> Resu
     }
 
     let seeds = ReadmissionEpochSeeds {
-        incarnation: incarnation(stated)?,
+        database_id: database_id(stated)?,
         request_sha256: fixed(wire.restore_request_sha256)?,
         archive_manifest_sha256: fixed(wire.archive_manifest_sha256)?,
         parts: wire.parts.into_iter().map(|part| {
@@ -860,7 +860,7 @@ fn decode_address_close(close: proto::AddressClose) -> Result<StoreClose, Status
 }
 
 fn append_reply(
-    incarnation: [u8; 16],
+    database_id: [u8; 16],
     decided: rtdb_types::Result<rtdb_tx::transact::Receipt>,
     validation: bool,
 ) -> Result<proto::AppendReply, Status> {
@@ -940,7 +940,7 @@ fn append_reply(
         },
         _ => return Err(Status::internal("Inconsistent Store append reply")),
     };
-    Ok(proto::AppendReply { incarnation: incarnation.to_vec(), outcome: Some(outcome) })
+    Ok(proto::AppendReply { database_id: database_id.to_vec(), outcome: Some(outcome) })
 }
 
 impl Service {
@@ -952,8 +952,8 @@ impl Service {
             if self.follower_only() || call.session.fresh_replica {
                 return Err(error::unsupported("Exact retained Store change intervals on this route"));
             }
-            let (reader, receiver) = hold_version::retained_receiver(call, basis.incarnation())?;
-            let key = hold_version::hold_key(basis.incarnation(), retention)?;
+            let (reader, receiver) = hold_version::retained_receiver(call, basis.database_id())?;
+            let key = hold_version::hold_key(basis.database_id(), retention)?;
             let turn = driver.enter_held_store_watch(basis, reader, key, receiver, &call.cancellation)
                 .await.map_err(error::anomaly)?;
             Ok((Some(turn), Some(hold_version::encode_key(key))))
@@ -969,16 +969,16 @@ impl Service {
         if request.ranges.is_empty() {
             return Err(error::incorrect("A watch names at least one range"));
         }
-        if request.incarnation.is_empty() {
-            return Err(error::incorrect("A watch states its incarnation"));
+        if request.database_id.is_empty() {
+            return Err(error::incorrect("A watch states its database id"));
         }
-        let (database, incarnation, scope) = self.store_database(call, DatabaseAccess::Read, Some(&request.incarnation)).await?;
+        let (database, database_id, scope) = self.store_database(call, DatabaseAccess::Read, Some(&request.database_id)).await?;
         let watched = ranges(request.ranges)?;
         reads_within(scope, &watched)?;
         let driver = database.serving_driver().ok_or_else(|| error::unsupported("rtdb.store.v1"))?;
         let wait = Duration::from_millis(request.wait_millis).min(MAX_WAIT);
         let deadline = tokio::time::Instant::now() + wait;
-        let original = Basis::new(incarnation, request.after);
+        let original = Basis::new(database_id, request.after);
         #[cfg(feature = "multi")]
         let (hold, retention) = self.store_change_turn(call, driver, original, request.retention).await?;
         #[cfg(not(feature = "multi"))]
@@ -1008,7 +1008,7 @@ impl Service {
         #[cfg(not(feature = "multi"))]
         let result = driver.watch_store(&watch, &call.cancellation).await.map_err(error::anomaly)?;
         let reply = proto::WatchReply {
-            incarnation: incarnation.to_vec(),
+            database_id: database_id.to_vec(),
             touched: result.touched.map(|basis| basis.position()),
             through: result.through.position(),
             matched_ranges: result.matched_ranges.into_iter().map(u32::try_from)
@@ -1035,15 +1035,15 @@ impl Service {
     }
 
     async fn store_changed_keys(&self, call: &Call, request: proto::ChangedKeysRequest) -> Result<Vec<u8>, Status> {
-        if request.incarnation.is_empty() {
-            return Err(error::incorrect("A changed-keys page states its incarnation"));
+        if request.database_id.is_empty() {
+            return Err(error::incorrect("A changed-keys page states its database id"));
         }
-        let (database, incarnation, scope) = self.store_database(call, DatabaseAccess::Read, Some(&request.incarnation)).await?;
+        let (database, database_id, scope) = self.store_database(call, DatabaseAccess::Read, Some(&request.database_id)).await?;
         let ranges = ranges(request.ranges)?;
         reads_within(scope, &ranges)?;
         let driver = database.serving_driver().ok_or_else(|| error::unsupported("rtdb.store.v1"))?;
-        let after = Basis::new(incarnation, request.after);
-        let through = Basis::new(incarnation, request.through);
+        let after = Basis::new(database_id, request.after);
+        let through = Basis::new(database_id, request.through);
         let changes = StoreChanges::new(ranges, after, through, request.after_key, request.limit as usize).map_err(error::anomaly)?;
         #[cfg(feature = "multi")]
         let (hold, retention) = self.store_change_turn(call, driver, after, request.retention).await?;
@@ -1061,7 +1061,7 @@ impl Service {
         #[cfg(not(feature = "multi"))]
         let page = driver.changed_store_keys(&changes, &call.cancellation).await.map_err(error::anomaly)?;
         let reply = proto::ChangedKeysReply {
-            incarnation: incarnation.to_vec(),
+            database_id: database_id.to_vec(),
             keys: page.keys,
             version: page.version.map(|basis| basis.position()),
             covered_through: page.covered_through.position(),
@@ -1087,21 +1087,21 @@ impl Service {
     }
 
     async fn store_rank(&self, call: &Call, request: proto::RankRequest) -> Result<Vec<u8>, Status> {
-        if request.incarnation.is_empty() {
-            return Err(error::incorrect("A ranked read states its incarnation"));
+        if request.database_id.is_empty() {
+            return Err(error::incorrect("A ranked read states its database id"));
         }
         let program = ::store::rank::RankRequest::decode(&request.program).map_err(|refused| error::incorrect(&refused.to_string()))?;
-        let (database, incarnation, scope) = self.store_database(call, DatabaseAccess::Read, Some(&request.incarnation)).await?;
+        let (database, database_id, scope) = self.store_database(call, DatabaseAccess::Read, Some(&request.database_id)).await?;
         let driver = database.serving_driver().ok_or_else(|| error::unsupported("rtdb.store.v1"))?;
         #[cfg(feature = "multi")]
         let (held, retention, retained_basis) = match request.retention {
             Some(key) => {
                 let first = program.frames.first().ok_or_else(|| error::incorrect("A retained rank requires a frame"))?;
-                let basis = Basis::new(incarnation, first.version.0);
+                let basis = Basis::new(database_id, first.version.0);
                 if program.frames.iter().any(|frame| frame.version != first.version) {
                     return Err(error::incorrect("A retained rank requires one exact Version"));
                 }
-                let (turn, key) = self.enter_retained_snapshot(call, driver, basis.incarnation(), At::Exactly(basis), false, key).await?;
+                let (turn, key) = self.enter_retained_snapshot(call, driver, basis.database_id(), At::Exactly(basis), false, key).await?;
                 (Some(turn), Some(key), Some(basis))
             },
             None => (None, None, None),
@@ -1113,7 +1113,7 @@ impl Service {
             (None, None)
         };
         let source = StoreRanges {
-            service: self, driver, scope, incarnation, now: self.0.node.now(), cancellation: &call.cancellation,
+            service: self, driver, scope, database_id, now: self.0.node.now(), cancellation: &call.cancellation,
             observation: std::sync::Mutex::new(RankObservation { oldest: retained_basis, ranges: Vec::new() }),
             retained_basis,
             #[cfg(feature = "multi")]
@@ -1128,7 +1128,7 @@ impl Service {
             }
         })?;
         let reply = reply.encode().map_err(|failed| Status::internal(failed.to_string()))?;
-        let reply = proto::RankReply { incarnation: incarnation.to_vec(), reply, retention }.encode_to_vec();
+        let reply = proto::RankReply { database_id: database_id.to_vec(), reply, retention }.encode_to_vec();
         #[cfg(feature = "multi")]
         let delivery = source.delivery.into_inner().map_err(|_| Status::internal("Rank delivery state is unavailable"))?;
         #[cfg(feature = "multi")]
@@ -1160,7 +1160,7 @@ mod close_decode_tests {
     fn a_malformed_epoch_seed_batch_is_never_an_ordinary_append() {
         let request = proto::AppendRequest {
             key: vec![1; 16],
-            incarnation: vec![2; 16],
+            database_id: vec![2; 16],
             readmission_epoch_seeds: Some(proto::ReadmissionEpochSeeds::default()),
             ..Default::default()
         };
@@ -1203,7 +1203,7 @@ mod close_decode_tests {
             excluded_epochs, ..wire(vec![token; 32], "", &[])
         };
         let parse = |address_closes| StoreAppendInput::parse(proto::AppendRequest {
-            key: vec![4; 16], incarnation: vec![7; 16], address_closes, ..Default::default()
+            key: vec![4; 16], database_id: vec![7; 16], address_closes, ..Default::default()
         });
         let parsed = parse(vec![family(1, vec![0, 7, u64::MAX]), family(2, vec![7])]).unwrap();
         let [StoreClose::Address(first), StoreClose::Address(second)] = parsed.address_closes.as_slice() else {
@@ -1227,22 +1227,22 @@ mod close_decode_tests {
     fn own_erasure_wire_refusal_carries_the_retained_request_key() {
         use rtdb_tx::transact::Receipt;
 
-        let incarnation = [7; 16];
+        let database_id = [7; 16];
         let key = vec![4; 16];
         let refusal = Anomaly::new(AnomalyCategory::Conflict, STORE_CLOSED_BY_OWN_ERASURE, "An excluded epoch was selected");
         let receipt = Receipt {
-            key: key.clone(), basis: Basis::new(incarnation, 2), system_time: Timestamp(21),
+            key: key.clone(), basis: Basis::new(database_id, 2), system_time: Timestamp(21),
             outcome: Outcome::Refused { error: refusal.clone() }, replayed: false,
             erasure: None, decision_clock: None, store_reading: Some(Timestamp(20)), adapter: None,
         };
         for replayed in [false, true] {
-            let reply = append_reply(incarnation, Ok(Receipt { replayed, ..receipt.clone() }), false).unwrap();
+            let reply = append_reply(database_id, Ok(Receipt { replayed, ..receipt.clone() }), false).unwrap();
             let decoded = proto::AppendReply::decode(reply.encode_to_vec().as_slice()).unwrap();
-            assert_eq!(decoded.incarnation, incarnation);
+            assert_eq!(decoded.database_id, database_id);
             assert_eq!(decoded.outcome, Some(proto::append_reply::Outcome::ClosedByOwnErasure(key.clone())));
         }
-        assert!(append_reply(incarnation, Ok(receipt), true).is_err());
-        assert!(append_reply(incarnation, Err(refusal), false).is_err());
+        assert!(append_reply(database_id, Ok(receipt), true).is_err());
+        assert!(append_reply(database_id, Err(refusal), false).is_err());
     }
 }
 
@@ -1252,7 +1252,7 @@ mod read_batch_tests {
     use rtdb_index::head::Cut;
     use tonic::Code;
 
-    const INCARNATION: [u8; 16] = [7; 16];
+    const DATABASE_ID: [u8; 16] = [7; 16];
 
     fn page(basis: Basis) -> StorePage {
         StorePage { cut: Cut { basis, system_time: Timestamp(0) }, entries: Vec::new(), resume: None }
@@ -1260,17 +1260,17 @@ mod read_batch_tests {
 
     #[test]
     fn empty_range_pages_can_carry_version_zero() {
-        let basis = Basis::new(INCARNATION, 0);
+        let basis = Basis::new(DATABASE_ID, 0);
         let pages = [page(basis), page(basis)];
         for at in [At::Latest, At::Exactly(basis)] {
-            assert_eq!(read_batch_basis(at, INCARNATION, 2, &pages).unwrap(), basis);
+            assert_eq!(read_batch_basis(at, DATABASE_ID, 2, &pages).unwrap(), basis);
         }
     }
 
     #[test]
     fn read_batches_refuse_missing_ranges_and_inconsistent_bases() {
-        let basis = Basis::new(INCARNATION, 3);
-        let later = Basis::new(INCARNATION, 4);
+        let basis = Basis::new(DATABASE_ID, 3);
+        let later = Basis::new(DATABASE_ID, 4);
         let foreign = Basis::new([8; 16], 3);
         for (at, expected_pages, pages, code) in [
             (At::Latest, 1, vec![], Code::Internal),
@@ -1280,7 +1280,7 @@ mod read_batch_tests {
             (At::Exactly(basis), 1, vec![page(later)], Code::Internal),
             (At::Latest, 2, vec![page(basis), page(foreign)], Code::FailedPrecondition),
         ] {
-            assert_eq!(read_batch_basis(at, INCARNATION, expected_pages, &pages).unwrap_err().code(), code);
+            assert_eq!(read_batch_basis(at, DATABASE_ID, expected_pages, &pages).unwrap_err().code(), code);
         }
     }
 }

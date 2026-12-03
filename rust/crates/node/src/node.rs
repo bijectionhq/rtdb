@@ -1158,13 +1158,13 @@ impl Node {
         if !self.catalog.is_managed() {
             return Err(Anomaly::unsupported("rtdb/deployment-catalog", "The runtime has no ordered deployment catalog"));
         }
-        let (configuration, incarnation) = self.factory.resources.provision_managed_database(&name, expected).await?;
+        let (configuration, database_id) = self.factory.resources.provision_managed_database(&name, expected).await?;
         let database = self.database_or_attach(name, configuration).await?.ok_or_else(closed)?;
         self.catalog.with_current_attachment(&database, || {
-            if database.serving_driver().is_some_and(|driver| driver.incarnation() == *incarnation.as_bytes()) {
-                Ok(incarnation)
+            if database.serving_driver().is_some_and(|driver| driver.database_id() == *database_id.as_bytes()) {
+                Ok(database_id)
             } else {
-                Err(Anomaly::fault("rtdb/deployment-incarnation", "The attachment differs from the ordered deployment registration"))
+                Err(Anomaly::fault("rtdb/deployment-id", "The attachment differs from the ordered deployment registration"))
             }
         })
     }
@@ -1191,10 +1191,10 @@ impl Node {
         let database = self.database_or_attach(destination.to_owned(), configuration)
             .await?.ok_or_else(closed)?;
         self.catalog.with_current_attachment(&database, || {
-            if database.serving_driver().is_some_and(|driver| driver.incarnation() == basis.incarnation()) {
+            if database.serving_driver().is_some_and(|driver| driver.database_id() == basis.database_id()) {
                 Ok(basis)
             } else {
-                Err(Anomaly::fault("rtdb/deployment-incarnation", "The attachment differs from the restored deployment"))
+                Err(Anomaly::fault("rtdb/deployment-id", "The attachment differs from the restored deployment"))
             }
         })
     }
@@ -1212,11 +1212,11 @@ impl Node {
         if !PlaintextView::has_delivery_scope() { return Err(unavailable()); }
         let attachment = self.catalog.database(destination)?;
         self.catalog.with_current_attachment(&attachment, || Ok(()))?;
-        let incarnation = attachment.serving_driver().ok_or_else(unavailable)?.incarnation();
-        self.factory.resources.check_managed_checkpoint_read(destination, incarnation, read, cancellation).await?;
+        let database_id = attachment.serving_driver().ok_or_else(unavailable)?.database_id();
+        self.factory.resources.check_managed_checkpoint_read(destination, database_id, read, cancellation).await?;
         let mut key = Sha256::new();
         key.update(b"rtdb.multi/managed-checkpoint-attachment/v1\0");
-        key.update(incarnation);
+        key.update(database_id);
         self.catalog.with_current_attachment(&attachment, || {
             PlaintextView::track_release_check(key.finalize().into(), Arc::new(crate::multi_serving::MultiSqlDelivery {
                 catalog: Arc::clone(&self.catalog), attachment: Arc::downgrade(&attachment),

@@ -789,7 +789,7 @@ mod tests {
         let logs = PartitionLogs::new(Arc::new(MemoryLog::new(1 << 20)), replica.clone(), StorageEpoch(0), StorageEpoch(0), rtdb_format::keys::CURRENT_STORAGE_VERSION, StorageEpoch(0), store, cache, Arc::clone(&memory)).unwrap();
         let cancellation = CancellationToken::new();
         let (handle, appender) = ReplicaAppender::new(Arc::clone(&logs), Arc::clone(&memory), Term(1), Pos(1), Duration::from_secs(60), cancellation.clone(), Arc::new(now));
-        let initial = rtdb_fold::digest::chain_seed(rtdb_types::kernel::Incarnation([0; 32]));
+        let initial = rtdb_fold::digest::chain_seed(rtdb_types::kernel::DatabaseId([0; 32]));
         let pump = tokio::spawn(appender.chained_from(Header { prev: initial, replay_from: None }).run());
         let noop = |source| PendingWrite::new(WriteBody::Message(ReplicaBody::NoOp(proto::NoOp { src_msg_id: Some(source), ..Default::default() })), None, &memory).unwrap();
         let first = handle.reserve().unwrap();

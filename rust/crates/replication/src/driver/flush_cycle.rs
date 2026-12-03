@@ -71,7 +71,7 @@ impl CatalogFold {
 
     pub(super) fn header(&self) -> Header {
         self.header.unwrap_or_else(|| Header {
-            prev: rtdb_fold::digest::chain_seed(self.head.catalog.incarnation()),
+            prev: rtdb_fold::digest::chain_seed(self.head.catalog.database_id()),
             replay_from: None,
         })
     }
@@ -150,7 +150,7 @@ impl FrozenCut {
 
     fn capture(hi: TransactionKey, through: Pos, source: SourcePosition, chain: Digest, metadata: &FoldMeta, schema: Arc<TableCatalog>) -> Result<Self> {
         let head = metadata.head();
-        let basis = Basis::new(head.basis.incarnation(), through.0);
+        let basis = Basis::new(head.basis.database_id(), through.0);
         let cut = Cut {
             basis,
             system_time: hi.system_time,
@@ -594,13 +594,13 @@ mod tests {
     use rtdb_index::catalog::PageCache;
     use rtdb_storage::{MemoryStore, ObjectStore};
     use rtdb_trie::TrieConfig;
-    use rtdb_types::{Term, TxId, kernel::Incarnation};
+    use rtdb_types::{Term, TxId, kernel::DatabaseId};
 
     #[tokio::test]
     async fn recovery_catalog_step_installs_a_head_without_absorbing_rows() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let head = HeadState::empty(
-            Incarnation([3; 32]),
+            DatabaseId([3; 32]),
             FoldMeta::new([3; 16]),
             &store,
             PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)),
@@ -628,7 +628,7 @@ mod tests {
     fn recovery_readback_rejects_a_substituted_replay_pointer() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let head = HeadState::empty(
-            Incarnation([3; 32]),
+            DatabaseId([3; 32]),
             FoldMeta::new([3; 16]),
             &store,
             PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)),
@@ -765,7 +765,7 @@ mod tests {
     fn recovery_flush_authenticates_the_publication_in_both_waiting_phases() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let head = HeadState::empty(
-            Incarnation([3; 32]),
+            DatabaseId([3; 32]),
             FoldMeta::new([3; 16]),
             &store,
             PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)),
@@ -808,8 +808,8 @@ mod tests {
 
     #[test]
     fn recovery_flush_keeps_the_fold_metadata_of_the_frozen_cut() {
-        let incarnation = [3; 16];
-        let head = FoldMeta::new(incarnation);
+        let database_id = [3; 16];
+        let head = FoldMeta::new(database_id);
         let hi = TransactionKey {
             tx_id: TxId(3),
             system_time: Timestamp(42),
@@ -824,7 +824,7 @@ mod tests {
         };
         let schema = Arc::new(frozen.schema.with_entries_for([late_table.clone()]).unwrap());
         let later = FrozenCut::capture(next, Pos(4), SourcePosition(4), [4; 32], &frozen.meta, schema).unwrap();
-        assert_eq!(frozen.meta.head().basis, Basis::new(incarnation, 3));
+        assert_eq!(frozen.meta.head().basis, Basis::new(database_id, 3));
         assert_eq!(frozen.meta.head().system_time, hi.system_time);
         assert_eq!(frozen.chain, [3; 32]);
         assert_eq!(later.chain, [4; 32]);

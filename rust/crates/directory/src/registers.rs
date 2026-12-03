@@ -31,7 +31,7 @@
 //!
 //! A marker is never moved or overwritten, so two arms never race: arming the same `(db, kind, at)` twice is one
 //! marker, and arming another `at` is another marker. The P4 table needed a fold-position rank (`owed_rank`) because
-//! its due item was one mutable cell per `(inc, reason)` that a newer fold and an older one could both overwrite; with
+//! its due item was one mutable cell per `(db_id, reason)` that a newer fold and an older one could both overwrite; with
 //! create-only markers no write can displace another, so no rank is kept. What replaces it is the fire rule: a fired
 //! marker wakes or acts on its database, whose own folded obligations then decide what is owed, and only after that is
 //! the marker deleted. An obsolete marker therefore costs one wake, never a missed deadline.

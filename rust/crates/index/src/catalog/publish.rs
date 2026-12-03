@@ -347,11 +347,11 @@ impl TableCat {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_types::kernel::{Incarnation, ObjectRef};
+    use rtdb_types::kernel::{DatabaseId, ObjectRef};
 
     use super::*;
 
-    fn name(seq: u64) -> ObjectName { ObjectName { incarnation: Incarnation([7; 32]), seq } }
+    fn name(seq: u64) -> ObjectName { ObjectName { database_id: DatabaseId([7; 32]), seq } }
     fn object(seq: u64) -> ObjectRef { ObjectRef { name: name(seq), digest: [seq as u8; 32] } }
     /// The record publishing `p`, each of whose outputs is a level-0 file.
     fn record(p: Publication) -> PublishRecord {

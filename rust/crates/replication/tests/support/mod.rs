@@ -30,7 +30,7 @@ use rtdb_tx::{ChallengeWitnesses, DecisionClock, InteractiveTransaction, Resolve
 use rtdb_types::{Iid, MemoryBudget, ReplicaPosition, Result, SourcePosition, StorageEpoch, StructFields, TableRef, Timestamp, TransactionKey, Value, kernel::Pos};
 use tokio_util::sync::CancellationToken;
 
-pub const INCARNATION: [u8; 16] = [7; 16];
+pub const DATABASE_ID: [u8; 16] = [7; 16];
 const WAIT: Duration = Duration::from_secs(10);
 
 struct AllowRoles;
@@ -119,9 +119,9 @@ impl Harness {
         self
     }
 
-    /// Takes funded decisions, against a decision clock over `witnesses` for this incarnation.
+    /// Takes funded decisions, against a decision clock over `witnesses` for this database id.
     pub fn funded(mut self, time_witnesses: Arc<dyn ChallengeWitnesses>) -> Self {
-        self.decision_clock = Some(Arc::new(WitnessDecisionClock::new(time_witnesses, INCARNATION)));
+        self.decision_clock = Some(Arc::new(WitnessDecisionClock::new(time_witnesses, DATABASE_ID)));
         self.replica_log = Arc::new(TimedOriginals(Arc::clone(&self.replica)));
         self
     }
@@ -148,7 +148,7 @@ impl Harness {
 
     /// Opens the partition from its newest published root, as a restarting node does.
     pub async fn open(&self) -> Result<RecoveredPartition> {
-        open_from_root(&self.logs(), INCARNATION, Arc::clone(&self.pages), TrieConfig::default(), FoldMetaLimits::default(),
+        open_from_root(&self.logs(), DATABASE_ID, Arc::clone(&self.pages), TrieConfig::default(), FoldMetaLimits::default(),
             rtdb_types::LineageKeys::for_tests(), Replay::All, &CancellationToken::new()).await
     }
 
@@ -189,7 +189,7 @@ impl Harness {
 
     async fn run(&self, replay: Replay, config: ReplicationConfig, serving: bool) -> Running {
         let logs = self.logs();
-        let recovered = open_from_root(&logs, INCARNATION, Arc::clone(&self.pages), TrieConfig::default(),
+        let recovered = open_from_root(&logs, DATABASE_ID, Arc::clone(&self.pages), TrieConfig::default(),
             FoldMetaLimits::default(), rtdb_types::LineageKeys::for_tests(), replay, &CancellationToken::new()).await.unwrap();
         let storage = self.storage();
         let partition = Arc::clone(&recovered.partition);
@@ -204,7 +204,7 @@ impl Harness {
         let (handle, mut driver) = ReplicationDriver::new_with_clock(config, logs, recovered, progress, Arc::clone(&resolve),
             Arc::new(NoEffects), CancellationToken::new(), Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))).unwrap();
         let serving = if serving {
-            let authority = NativeServingAuthority { incarnation: INCARNATION, checkpoints: None };
+            let authority = NativeServingAuthority { database_id: DATABASE_ID, checkpoints: None };
             Some(driver.attach_native_serving(handle.clone(), authority).await.unwrap())
         } else { None };
         let task = tokio::spawn(driver.run());

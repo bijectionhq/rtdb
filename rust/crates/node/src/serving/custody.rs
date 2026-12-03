@@ -197,7 +197,7 @@ mod tests {
     use rtdb_crypt::{DestructionGrant, LocalKeyService, ServiceGeneration};
     use sha2::{Digest, Sha256};
     use rtdb_tx::transact::{Cell, CustodyPlacement, Op, Row, Transact, Window};
-    use rtdb_types::{EntityId, TableRef, kernel::Incarnation};
+    use rtdb_types::{EntityId, TableRef, kernel::DatabaseId};
     use uuid::Uuid;
 
     use super::*;
@@ -216,7 +216,7 @@ mod tests {
             fn source(&self, _: &Src, _: std::ops::RangeInclusive<SourcePosition>) -> EdgeSet { EdgeSet::Known(Vec::new()) }
             fn source_heads(&self) -> Option<&std::collections::BTreeMap<Src, SourcePosition>> { Some(&self.0) }
         }
-        let producer = Incarnation([99; 32]);
+        let producer = DatabaseId([99; 32]);
         let name = Name::Key(generation);
         let initial = install(&State::new(generation.domain), 1).unwrap();
         let allocated = initial.allocate_key(initial.require_installed(1).unwrap(), producer, generation.domain, generation.generation)
@@ -267,11 +267,11 @@ mod tests {
 
     #[tokio::test]
     async fn prepare_leaves_request_unsealed_when_a_later_row_is_erased() {
-        let incarnation = [11; 16];
+        let database_id = [11; 16];
         let live_group = [12; 16];
         let erased_group = [13; 16];
         let table = TableRef::new("public", "documents");
-        let vault = CustodyVault::new(Uuid::from_bytes(incarnation), Arc::new(LocalKeyService::default()));
+        let vault = CustodyVault::new(Uuid::from_bytes(database_id), Arc::new(LocalKeyService::default()));
         vault.create(live_group).await.unwrap();
         vault.create(erased_group).await.unwrap();
         vault.destroy(erased_group, &condemn(vault.generation(erased_group))).await.unwrap();
@@ -316,7 +316,7 @@ mod tests {
         use super::*;
         use crate::serving::cut::{self, Reads};
 
-        const INCARNATION: [u8; 16] = [21; 16];
+        const DATABASE_ID: [u8; 16] = [21; 16];
         const GROUP: [u8; 16] = [22; 16];
 
         fn documents() -> TableRef { TableRef::new("public", "documents") }
@@ -330,7 +330,7 @@ mod tests {
 
         fn commit(state: &mut TransactState, request: Transact) {
             let position = state.head().cut().basis.position() + 1;
-            let claims = ClaimSealer::new(INCARNATION, [3; 32]);
+            let claims = ClaimSealer::new(DATABASE_ID, [3; 32]);
             match state.resolve(&request, position, Timestamp(10), &[ROW_CUSTODY, TRANSACT_REQUIRES], &claims).unwrap() {
                 Resolution::Answer(_) => panic!("the request was answered without appending"),
                 Resolution::Append(append) => {
@@ -342,11 +342,11 @@ mod tests {
 
         /// A head holding one public row and one row sealed under `GROUP`, and the vault that sealed it.
         async fn sealed() -> (HeadState, CustodyVault) {
-            let vault = CustodyVault::new(Uuid::from_bytes(INCARNATION), Arc::new(LocalKeyService::default()));
+            let vault = CustodyVault::new(Uuid::from_bytes(DATABASE_ID), Arc::new(LocalKeyService::default()));
             vault.create(GROUP).await.unwrap();
             let store: Arc<dyn rtdb_storage::ObjectStore> = Arc::new(rtdb_storage::MemoryStore::default());
             let head = HeadState::empty(
-                rtdb_storage::reclaim::names::legacy_incarnation(Uuid::from_bytes(INCARNATION)), FoldMeta::new(INCARNATION), &store,
+                rtdb_storage::reclaim::names::legacy_database_id(Uuid::from_bytes(DATABASE_ID)), FoldMeta::new(DATABASE_ID), &store,
                 rtdb_index::catalog::PageCache::new(MemoryBudget::new(1 << 20)), Default::default(), rtdb_types::LineageKeys::for_tests(),
             );
             let mut state = TransactState::new(head, MemoryBudget::new(1 << 27));

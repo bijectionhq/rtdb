@@ -1,6 +1,6 @@
 use rtdb_types::{
     Result,
-    kernel::{Cut, Digest, Incarnation, ForkEdge, Pos},
+    kernel::{Cut, Digest, DatabaseId, ForkEdge, Pos},
 };
 
 use crate::RTDB_EXTENSION_LOG_HEADER;
@@ -22,7 +22,7 @@ impl LineageBootstrap {
 
         output.put_slice(&PREFIX);
         output.put_slice(&self.prev);
-        output.put_slice(&self.lineage.predecessor.incarnation.0);
+        output.put_slice(&self.lineage.predecessor.database_id.0);
         output.put_u64(self.lineage.predecessor.through.0);
         output.put_slice(&self.lineage.evidence);
         bytes
@@ -34,13 +34,13 @@ impl LineageBootstrap {
         };
         let invalid = || super::invalid("Invalid lineage bootstrap length");
         let (prev, body) = body.split_first_chunk().ok_or_else(invalid)?;
-        let (incarnation, body) = body.split_first_chunk().ok_or_else(invalid)?;
+        let (database_id, body) = body.split_first_chunk().ok_or_else(invalid)?;
         let (through, evidence) = body.split_first_chunk().ok_or_else(invalid)?;
         Ok(Some(Self {
             prev: *prev,
             lineage: ForkEdge {
                 predecessor: Cut {
-                    incarnation: Incarnation(*incarnation),
+                    database_id: DatabaseId(*database_id),
                     through: Pos(u64::from_be_bytes(*through)),
                 },
                 evidence: evidence.try_into().map_err(|_| invalid())?,
@@ -59,7 +59,7 @@ mod tests {
             prev: [7; 32],
             lineage: ForkEdge {
                 predecessor: Cut {
-                    incarnation: Incarnation([4; 32]),
+                    database_id: DatabaseId([4; 32]),
                     through: Pos(0x0012_3456_7890_abcd),
                 },
                 evidence: [9; 32],

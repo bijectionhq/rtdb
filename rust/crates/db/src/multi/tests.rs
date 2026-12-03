@@ -136,9 +136,9 @@ impl Cell {
         Self { time_witnesses, logs, store, time, keyrings, storage, epochs, db_log_keys }
     }
 
-    /// Creates `inc` born `Cold` on the empty root.
-    async fn create(&self, inc: Uuid) {
-        self.logs.create(inc).await.unwrap();
+    /// Creates `db_id` born `Cold` on the empty root.
+    async fn create(&self, db_id: Uuid) {
+        self.logs.create(db_id).await.unwrap();
     }
 
     /// Creates `CHILD` parked on a fork of `parent`'s root published through `at` with top-page digest `root`.
@@ -160,18 +160,18 @@ impl Cell {
         self.logs.bear_fork(child, parent, at, root, ForkCut::AsOf(cap), crate::DEFAULT_HISTORY_WINDOW).await.unwrap();
     }
 
-    /// Node `node`'s writer of `inc`: it wakes `inc`, or fails it over from the writer that holds it.
-    async fn writer(&self, inc: Uuid, node: u8) -> MultiDatabase {
-        self.logs.writer(inc, node).await.unwrap()
+    /// Node `node`'s writer of `db_id`: it wakes `db_id`, or fails it over from the writer that holds it.
+    async fn writer(&self, db_id: Uuid, node: u8) -> MultiDatabase {
+        self.logs.writer(db_id, node).await.unwrap()
     }
 
-    async fn reader(&self, inc: Uuid) -> MultiDatabase {
-        self.logs.reader(inc).await.unwrap()
+    async fn reader(&self, db_id: Uuid) -> MultiDatabase {
+        self.logs.reader(db_id).await.unwrap()
     }
 
-    /// The position `inc`'s log has committed.
-    async fn committed(&self, inc: Uuid) -> Lsn {
-        self.logs.committed(inc).await.unwrap()
+    /// The position `db_id`'s log has committed.
+    async fn committed(&self, db_id: Uuid) -> Lsn {
+        self.logs.committed(db_id).await.unwrap()
     }
 
     fn at(&self, micros: i64) {
@@ -378,7 +378,7 @@ async fn store_read_turn_selects_exact_and_as_of_bases_at_the_bounded_head() {
     let mut writer = cell.writer(DATABASE, 1).await;
     let first = writer.transact(&put(1, 1, "first")).await.unwrap();
     writer.hold_log([11; 16], Lsn(1), None).await.unwrap();
-    let control = Basis::new(first.basis.incarnation(), writer.state().head.0);
+    let control = Basis::new(first.basis.database_id(), writer.state().head.0);
     let second = writer.transact(&put(2, 2, "second")).await.unwrap();
 
     assert_eq!(writer.enter_local_store_read(At::Exactly(first.basis)).await.unwrap().basis(), first.basis);
@@ -395,8 +395,8 @@ async fn a_fork_child_writes_from_the_pinned_parent_root_and_the_parent_is_unaff
     let forked = parent.transact(&put(1, 1, "shared")).await.unwrap();
     let (at, root) = parent.retained_root(None).await.unwrap();
     assert!(at > forked.basis.position(), "the pinned root covers the write and the publications after it");
-    assert_eq!(parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap(), (at, root));
-    assert_eq!(parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap(), (at, root), "a repeat returns the first pin");
+    assert_eq!(parent.fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap(), (at, root));
+    assert_eq!(parent.fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap(), (at, root), "a repeat returns the first pin");
     parent.transact(&put(2, 2, "parent only")).await.unwrap();
 
     cell.child(DATABASE, at, root).await;
@@ -432,7 +432,7 @@ async fn a_fork_child_starts_from_the_parents_history_floor_at_the_pin() {
     let (at, root) = parent.retained_root(None).await.unwrap();
     let floor = parent.history_floor();
     assert!(floor > Timestamp::MIN, "the narrowed window put the parent's floor just below its root");
-    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+    parent.fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
 
     cell.child(DATABASE, at, root).await;
     assert_eq!(cell.writer(CHILD, 1).await.history_floor(), floor);
@@ -449,7 +449,7 @@ async fn a_fork_child_born_with_a_narrower_window_than_its_parents_publishes_und
     parent.transact(&put(1, 1, "shared")).await.unwrap();
     let (at, root) = parent.retained_root(None).await.unwrap();
     let floor = parent.history_floor();
-    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+    parent.fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
 
     cell.logs.bear_fork(CHILD, DATABASE, at, root, ForkCut::Head, day).await.unwrap();
     let mut child = cell.writer(CHILD, 1).await;
@@ -496,7 +496,7 @@ async fn a_fork_at_a_position_no_root_publishes_refuses_as_basis_retired() {
     let mut parent = cell.writer(DATABASE, 1).await;
     parent.transact(&put(1, 1, "a")).await.unwrap();
     let (old, _) = parent.retained_root(None).await.unwrap();
-    assert_eq!(parent.fork(rtdb_lineage::Inc(CHILD), old + 1).await.unwrap_err().code, "rtdb/basis-retired");
+    assert_eq!(parent.fork(rtdb_lineage::LineageDbId(CHILD), old + 1).await.unwrap_err().code, "rtdb/basis-retired");
 }
 
 #[tokio::test]
@@ -519,12 +519,12 @@ async fn a_grandchild_keeps_its_disposed_ancestors_keyrings_while_its_root_reach
     let (at, root) = parent.retained_root(None).await.unwrap();
     let parents: std::collections::BTreeSet<_> = unit_rings(&cell).await.into_values().collect();
     assert!(!parents.is_empty(), "the parent sealed its root's files under keyrings");
-    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+    parent.fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
     let mut child = cell.writer(CHILD, 1).await;
     child.transact(&put(2, 2, "child")).await.unwrap();
     let (child_at, child_root) = child.retained_root(None).await.unwrap();
-    child.fork(rtdb_lineage::Inc(GRANDCHILD), child_at).await.unwrap();
+    child.fork(rtdb_lineage::LineageDbId(GRANDCHILD), child_at).await.unwrap();
     cell.child_for(GRANDCHILD, CHILD, child_at, child_root).await;
     let mut grandchild = cell.writer(GRANDCHILD, 1).await;
     grandchild.transact(&put(3, 3, "grandchild")).await.unwrap();
@@ -555,7 +555,7 @@ async fn a_disposed_parent_keeps_what_a_live_child_pins_until_the_child_goes_and
     let mut parent = cell.writer(DATABASE, 1).await;
     parent.transact(&put(1, 1, "shared")).await.unwrap();
     let (at, _) = parent.retained_root(None).await.unwrap();
-    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+    parent.fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
     let pages = |cell: &Cell| {
         let store = cell.store.clone();
         async move { store.list(Some(&rtdb_store::ObjectKey::new("catalog").unwrap())).await.unwrap().len() }
@@ -584,7 +584,7 @@ async fn a_disposed_child_cannot_be_forked() {
     parent.transact(&put(1, 1, "shared")).await.unwrap();
     let (at, _) = parent.retained_root(None).await.unwrap();
     cell.storage.dispose(CHILD).await.unwrap();
-    assert_eq!(parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap_err().code, "rtdb/fork-child-disposed");
+    assert_eq!(parent.fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap_err().code, "rtdb/fork-child-disposed");
 }
 
 #[tokio::test]
@@ -594,7 +594,7 @@ async fn a_fork_child_opens_from_its_birth_root_alone() {
     let mut parent = cell.writer(DATABASE, 1).await;
     parent.transact(&put(1, 1, "shared")).await.unwrap();
     let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+    parent.fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
     assert!(cell.store.list(Some(&rtdb_store::ObjectKey::new("forks").unwrap())).await.unwrap().is_empty(), "no fork marker is written");
 
     cell.child(DATABASE, at, root).await;
@@ -612,7 +612,7 @@ async fn a_fork_keeps_its_position_offset_after_reopening_past_its_first_record(
     let mut parent = cell.writer(DATABASE, 1).await;
     parent.transact(&put(1, 1, "parent")).await.unwrap();
     let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+    parent.fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
 
     cell.child(DATABASE, at, root).await;
     let mut child = cell.writer(CHILD, 1).await;
@@ -633,7 +633,7 @@ async fn a_fork_pin_is_registered_and_keeps_the_parent_root_before_the_child_pub
     let mut parent = cell.writer(DATABASE, 1).await;
     parent.transact(&put(1, 1, "shared")).await.unwrap();
     let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+    parent.fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
     let pin = parent.state().transactions.head().meta.fork_pin(CHILD.as_bytes());
     assert_eq!(pin.map(|pin| (pin.at, pin.root)), Some((at, root)));
     assert!(cell.storage.root_registered(DATABASE, at, root).await.unwrap());
@@ -655,7 +655,7 @@ async fn a_released_pin_lets_the_parent_files_go_once_the_child_has_published() 
     let mut parent = cell.writer(DATABASE, 1).await;
     parent.transact(&put(1, 1, "shared")).await.unwrap();
     let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+    parent.fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
     let mut child = cell.writer(CHILD, 1).await;
     child.transact(&put(3, 3, "child only")).await.unwrap();
@@ -663,9 +663,9 @@ async fn a_released_pin_lets_the_parent_files_go_once_the_child_has_published() 
 
     parent.reclaim_keys().await.unwrap();
     assert!(parent.state().transactions.head().meta.fork_pin(CHILD.as_bytes()).is_none(), "the child's own root releases the pin");
-    let incarnation: String = crate::head::incarnation(DATABASE).0.iter().map(|byte| format!("{byte:02x}")).collect();
+    let database_id: String = crate::head::database_id(DATABASE).0.iter().map(|byte| format!("{byte:02x}")).collect();
     let pages = |cell: &Cell| {
-        let (store, prefix) = (cell.store.clone(), format!("catalog/{incarnation}"));
+        let (store, prefix) = (cell.store.clone(), format!("catalog/{database_id}"));
         async move { store.list(Some(&rtdb_store::ObjectKey::new(prefix).unwrap())).await.unwrap().len() }
     };
     let before = pages(&cell).await;
@@ -684,7 +684,7 @@ async fn a_disposed_childs_pin_is_released() {
     let mut parent = cell.writer(DATABASE, 1).await;
     parent.transact(&put(1, 1, "shared")).await.unwrap();
     let (at, _) = parent.retained_root(None).await.unwrap();
-    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+    parent.fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
     cell.storage.dispose(CHILD).await.unwrap();
     parent.reclaim_keys().await.unwrap();
     assert!(parent.state().transactions.head().meta.fork_pin(CHILD.as_bytes()).is_none());
@@ -697,7 +697,7 @@ async fn a_parent_disposed_right_after_a_fork_keeps_the_childs_basis_until_the_c
     let mut parent = cell.writer(DATABASE, 1).await;
     parent.transact(&put(1, 1, "shared")).await.unwrap();
     let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+    parent.fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
     cell.storage.dispose(DATABASE).await.unwrap();
 
     let pages = |cell: &Cell| {
@@ -936,7 +936,7 @@ async fn a_fork_childs_units_seal_under_its_parents_lineage() {
     let lineages: std::collections::BTreeSet<_> = parents.values().map(|ring| ring.lineage).collect();
     assert_eq!(lineages.len(), 1, "one database seals under one fork family's lineage");
 
-    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+    parent.fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
     let mut child = cell.writer(CHILD, 1).await;
     child.transact(&put(2, 2, "child")).await.unwrap();
@@ -960,7 +960,7 @@ async fn a_database_reads_its_fork_familys_units_and_is_refused_another_familys(
     let parents = unit_names(&cell).await;
     assert!(parents.iter().any(|name| name.starts_with("~objects/")), "the parent sealed data units");
 
-    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+    parent.fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
     let child = cell.writer(CHILD, 1).await;
     let other = cell.writer(OTHER, 1).await;
@@ -1037,7 +1037,7 @@ async fn an_erase_leaves_no_sketch_of_the_erased_table_holding_its_values() {
 
 
 /// Runs every compaction `writer`'s root offers until no file its fork caps name remains, flushing a write first.
-async fn materialize(cell: &Cell, inc: Uuid, writer: &mut MultiDatabase, key: u8) {
+async fn materialize(cell: &Cell, db_id: Uuid, writer: &mut MultiDatabase, key: u8) {
     use rtdb_maintenance::jobs::{JobBuilder, JobReply};
     let worker = crate::domain::DomainJobs(&cell.storage);
     let cancellation = tokio_util::sync::CancellationToken::new();
@@ -1045,7 +1045,7 @@ async fn materialize(cell: &Cell, inc: Uuid, writer: &mut MultiDatabase, key: u8
     writer.flush().await.unwrap();
     for _ in 0..16 {
         if !writer.settle_fork_caps().await.unwrap() { return; }
-        for request in cell.storage.compaction_requests(inc, writer.job_root().unwrap()).await.unwrap() {
+        for request in cell.storage.compaction_requests(db_id, writer.job_root().unwrap()).await.unwrap() {
             if let Some(built) = worker.build(&request, &cancellation).await.unwrap() {
                 writer.accept_job(&request, JobReply::Built(built)).await.unwrap();
             }
@@ -1138,7 +1138,7 @@ async fn a_fork_of_the_root_a_restore_publishes_opens_at_the_restored_state() {
     writer.restore_to(c, None).await.unwrap();
     let (at, root) = writer.retained_root(None).await.unwrap();
     assert!(at > writer.head().cut().basis.position(), "the root runs through the restore record, above the last batch");
-    writer.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+    writer.fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
     let child = cell.writer(CHILD, 1).await;
     assert_eq!(visible_docs(&child).await, 1, "the child reads the restored state, the undone write hidden");
@@ -1172,7 +1172,7 @@ async fn capped_fork(cell: &Cell, parent: &mut MultiDatabase, time: Timestamp) -
 async fn capped_fork_as(cell: &Cell, parent: &mut MultiDatabase, time: Timestamp, child: Uuid) -> MultiDatabase {
     let point = parent.fork_point(time).await.unwrap();
     assert_eq!(point.cap, Some(time), "a time below the head caps the fork");
-    assert_eq!(parent.fork(rtdb_lineage::Inc(child), point.at).await.unwrap(), (point.at, point.root));
+    assert_eq!(parent.fork(rtdb_lineage::LineageDbId(child), point.at).await.unwrap(), (point.at, point.root));
     cell.capped_child(child, DATABASE, point.at, point.root, time).await;
     cell.writer(child, 1).await
 }
@@ -1207,11 +1207,11 @@ async fn a_fork_at_a_cut_between_two_writes_has_the_first_and_not_the_second_and
 }
 
 /// Runs once every compaction `writer`'s root offers.
-async fn compact_all(cell: &Cell, inc: Uuid, writer: &mut MultiDatabase) {
+async fn compact_all(cell: &Cell, db_id: Uuid, writer: &mut MultiDatabase) {
     use rtdb_maintenance::jobs::{JobBuilder, JobReply};
     let worker = crate::domain::DomainJobs(&cell.storage);
     let cancellation = tokio_util::sync::CancellationToken::new();
-    for request in cell.storage.compaction_requests(inc, writer.job_root().unwrap()).await.unwrap() {
+    for request in cell.storage.compaction_requests(db_id, writer.job_root().unwrap()).await.unwrap() {
         if let Some(built) = worker.build(&request, &cancellation).await.unwrap() {
             writer.accept_job(&request, JobReply::Built(built)).await.unwrap();
         }
@@ -1373,7 +1373,7 @@ async fn a_grandchild_of_a_capped_child_keeps_both_caps_until_it_has_rewritten_w
     child.transact(&put(4, 4, "after the child's cut")).await.unwrap();
 
     let point = child.fork_point(child_cut).await.unwrap();
-    child.fork(rtdb_lineage::Inc(GRANDCHILD), point.at).await.unwrap();
+    child.fork(rtdb_lineage::LineageDbId(GRANDCHILD), point.at).await.unwrap();
     cell.capped_child(GRANDCHILD, CHILD, point.at, point.root, child_cut).await;
     let mut grandchild = cell.writer(GRANDCHILD, 1).await;
     assert_eq!(grandchild.head().meta.fork_caps().len(), 2);
@@ -1385,14 +1385,14 @@ async fn a_grandchild_of_a_capped_child_keeps_both_caps_until_it_has_rewritten_w
 
 /// Flushes `writer` past what its jobs replace: a write, every compaction its root offers, then two more cuts so that no
 /// retained root names what they replaced.
-async fn drain(cell: &Cell, inc: Uuid, writer: &mut MultiDatabase, key: u8) {
+async fn drain(cell: &Cell, db_id: Uuid, writer: &mut MultiDatabase, key: u8) {
     use rtdb_maintenance::jobs::{JobBuilder, JobReply};
     let worker = crate::domain::DomainJobs(&cell.storage);
     let cancellation = tokio_util::sync::CancellationToken::new();
     writer.transact(&put(key, i64::from(key), "drain")).await.unwrap();
     writer.flush().await.unwrap();
     let root = writer.job_root().unwrap();
-    for request in cell.storage.compaction_requests(inc, root).await.unwrap() {
+    for request in cell.storage.compaction_requests(db_id, root).await.unwrap() {
         if let Some(built) = worker.build(&request, &cancellation).await.unwrap() {
             writer.accept_job(&request, JobReply::Built(built)).await.unwrap();
         }
@@ -1606,7 +1606,7 @@ async fn a_fork_from_a_catalog_only_root_inherits_the_definition_since_the_last_
     let declared = parent.transact(&ttl(2, 1_000_000)).await.unwrap();
     let (at, root) = parent.retained_root(None).await.unwrap();
     assert!(at >= declared.basis.position(), "the retained root covers the definition");
-    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+    parent.fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
 
     cell.child(DATABASE, at, root).await;
     let mut child = cell.writer(CHILD, 1).await;
@@ -1628,7 +1628,7 @@ async fn writes_commit_while_a_cut_uploads_and_a_follower_from_its_root_has_ever
     let prefix = writer.stream.read(Lsn(1)).await.unwrap();
     assert_eq!(prefix.records.last().map(|(lsn, _)| lsn.0), Some(cut.at));
     let chain = prefix.records.iter().fold(
-        rtdb_fold::digest::chain_seed(crate::head::incarnation(DATABASE)),
+        rtdb_fold::digest::chain_seed(crate::head::database_id(DATABASE)),
         |chain, (_, bytes)| rtdb_fold::digest::chain_link(chain, rtdb_fold::digest::stored_frame_digest(bytes)),
     );
 
@@ -1945,7 +1945,7 @@ async fn a_file_a_descendants_root_reaches_survives_its_parents_retirement() {
     parent.flush().await.unwrap().expect("live rows are due");
     let inherited = current_files(&parent).await;
     let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+    parent.fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
     let mut child = cell.writer(CHILD, 1).await;
     child.transact(&put(3, 3, "child only")).await.unwrap();
@@ -2154,7 +2154,7 @@ async fn a_history_window_survives_failover_and_trim_and_a_follower_reads_it() {
 }
 
 #[tokio::test]
-async fn a_disposed_incarnations_files_go_in_the_next_pass() {
+async fn a_disposed_database_ids_files_go_in_the_next_pass() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (_writer, root, files) = flushed(&cell).await;
@@ -2164,16 +2164,16 @@ async fn a_disposed_incarnations_files_go_in_the_next_pass() {
 
     collect_all(&cell).await;
     assert!(!present(&cell, &files).await, "no grace keeps them; a read still on the root restarts or holds a lease");
-    assert!(incarnation_objects(&cell, DATABASE).await.is_empty(), "the same pass sweeps the incarnation's prefixes");
+    assert!(database_id_objects(&cell, DATABASE).await.is_empty(), "the same pass sweeps the database id's prefixes");
 }
 
-/// What is left under `inc`'s own prefixes that disposal sweeps: its registry, catalog pages, log and database
+/// What is left under `db_id`'s own prefixes that disposal sweeps: its registry, catalog pages, log and database
 /// objects.
-async fn incarnation_objects(cell: &Cell, inc: Uuid) -> Vec<rtdb_store::ObjectKey> {
-    let incarnation: String = crate::head::incarnation(inc).0.iter().map(|byte| format!("{byte:02x}")).collect();
+async fn database_id_objects(cell: &Cell, db_id: Uuid) -> Vec<rtdb_store::ObjectKey> {
+    let database_id: String = crate::head::database_id(db_id).0.iter().map(|byte| format!("{byte:02x}")).collect();
     let mut left = Vec::new();
-    for prefix in [format!("roots/{}", inc.simple()), format!("catalog/{incarnation}"), format!("~rtdb-v1/{}", inc.simple()),
-        format!("db/{inc}")]
+    for prefix in [format!("roots/{}", db_id.simple()), format!("catalog/{database_id}"), format!("~rtdb-v1/{}", db_id.simple()),
+        format!("db/{db_id}")]
     {
         left.extend(cell.store.list(Some(&rtdb_store::ObjectKey::new(prefix).unwrap())).await.unwrap().into_iter().map(|object| object.key));
     }
@@ -2187,7 +2187,7 @@ async fn a_disposed_parents_birth_record_stays_while_its_fork_child_lives_and_go
     let mut parent = cell.writer(DATABASE, 1).await;
     parent.transact(&put(1, 1, "shared")).await.unwrap();
     let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+    parent.fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
     let mut child = cell.writer(CHILD, 1).await;
     child.transact(&put(2, 2, "child")).await.unwrap();
@@ -2216,7 +2216,7 @@ async fn the_family_lineage_secret_is_destroyed_with_its_last_member_and_never_c
     let mut parent = cell.writer(DATABASE, 1).await;
     parent.transact(&put(1, 1, "shared")).await.unwrap();
     let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+    parent.fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
     cell.writer(CHILD, 1).await.park().await.unwrap();
     drop(parent);
@@ -2236,16 +2236,16 @@ async fn the_family_lineage_secret_is_destroyed_with_its_last_member_and_never_c
 }
 
 #[tokio::test]
-async fn collecting_a_disposed_incarnation_is_gone_once_no_child_needs_its_pins() {
+async fn collecting_a_disposed_database_id_is_gone_once_no_child_needs_its_pins() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (_writer, _root, _files) = flushed(&cell).await;
     assert_eq!(cell.storage.collect_disposed(DATABASE).await.unwrap_err().code, "rtdb/not-disposed");
-    assert!(!incarnation_objects(&cell, DATABASE).await.is_empty());
+    assert!(!database_id_objects(&cell, DATABASE).await.is_empty());
 
     cell.storage.dispose(DATABASE).await.unwrap();
     assert_eq!(cell.storage.collect_disposed(DATABASE).await.unwrap(), crate::DisposalProgress::Gone, "no tombstone to wait out");
-    assert!(incarnation_objects(&cell, DATABASE).await.is_empty());
+    assert!(database_id_objects(&cell, DATABASE).await.is_empty());
     assert_eq!(cell.storage.collect_disposed(DATABASE).await.unwrap(), crate::DisposalProgress::Gone, "a repeat finds it gone");
 }
 
@@ -2362,13 +2362,13 @@ async fn a_disposal_that_fails_part_way_completes_on_the_next_dispose_and_a_thir
 
     failing.store(true, Ordering::SeqCst);
     assert!(cell.storage.dispose(DATABASE).await.is_err(), "the pass fails once the key home refuses its punctures");
-    assert!(!incarnation_objects(&cell, DATABASE).await.is_empty(), "the failed pass left the incarnation's prefixes unswept");
+    assert!(!database_id_objects(&cell, DATABASE).await.is_empty(), "the failed pass left the database id's prefixes unswept");
 
     failing.store(false, Ordering::SeqCst);
     cell.storage.dispose(DATABASE).await.unwrap();
     assert_eq!(cell.storage.collect_disposed(DATABASE).await.unwrap(), crate::DisposalProgress::Gone);
     assert!(!present(&cell, &files).await);
-    assert!(incarnation_objects(&cell, DATABASE).await.is_empty());
+    assert!(database_id_objects(&cell, DATABASE).await.is_empty());
 
     let settled = all(&cell).await;
     cell.storage.dispose(DATABASE).await.unwrap();
@@ -2422,7 +2422,7 @@ async fn custody_after_a_fork() -> (Cell, MultiDatabase, MultiDatabase, Vec<u8>)
     parent.transact(&put(1, 1, "inherited")).await.unwrap();
     let sealed = parent.token_authority().custody_vault().seal(group, [9; 32], b"protected").await.unwrap();
     let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+    parent.fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
     let child = cell.writer(CHILD, 1).await.with_row_custody().unwrap();
     (cell, parent, child, sealed)
@@ -2476,7 +2476,7 @@ async fn a_parents_revocation_leaves_no_fork_descendant_able_to_read_what_it_inh
     let group = [5; 16];
     let (cell, mut parent, mut child, sealed) = custody_after_a_fork().await;
     let (child_at, child_root) = child.retained_root(None).await.unwrap();
-    child.fork(rtdb_lineage::Inc(GRANDCHILD), child_at).await.unwrap();
+    child.fork(rtdb_lineage::LineageDbId(GRANDCHILD), child_at).await.unwrap();
     cell.child(CHILD, child_at, child_root).await;
     let grandchild = cell.writer(GRANDCHILD, 1).await.with_row_custody().unwrap();
     assert_eq!(&custody_vault(&grandchild).open(group, [9; 32], &sealed).await.unwrap().bytes[..], b"protected");
@@ -2624,7 +2624,7 @@ async fn a_writer_reaches_a_worker_over_mutual_tls_and_a_peer_of_another_cell_is
         async move { storage.serve_jobs(listener, tls, cancellation).await }
     });
     let request = JobRequest {
-        incarnation: *DATABASE.as_bytes(), root: JobRoot { through: 1, digest: [0; 32], horizon: Timestamp::MIN, epoch: 1 },
+        database_id: *DATABASE.as_bytes(), root: JobRoot { through: 1, digest: [0; 32], horizon: Timestamp::MIN, epoch: 1 },
         ledger: rtdb_maintenance::jobs::LedgerMark::default(), job: JobKind::Compaction { table: table(), output: "unplanned".into() },
     };
     assert!(matches!(writer_jobs.dispatch(request.clone()).await.unwrap(), Some(JobReply::NotOffered)),
@@ -2891,7 +2891,7 @@ async fn a_fork_child_writes_an_inherited_entity_under_its_parents_iid() {
     let mut parent = cell.writer(DATABASE, &log, 1).await;
     parent.transact(&put(1, 1, "shared")).await.unwrap();
     let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+    parent.fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
 
     let child_log = cell.child_log(DATABASE, at, root).await;
     let mut child = cell.writer(CHILD, &child_log, 1).await;
@@ -2908,17 +2908,17 @@ async fn collection_keeps_every_catalog_page_of_registered_roots_of_two_lineages
     let store: Arc<dyn rtdb_store::ObjectStore> = cell.store.clone();
     let mut reached = Vec::new();
     let mut tops = Vec::new();
-    for (inc, secret) in secrets {
-        cell.create(inc).await;
-        let mut writer = cell.writer(inc, 1).await;
+    for (db_id, secret) in secrets {
+        cell.create(db_id).await;
+        let mut writer = cell.writer(db_id, 1).await;
         writer.transact(&put(1, 1, "rooted")).await.unwrap();
         writer.flush().await.unwrap().expect("live rows are due");
         let root_publish = writer.state().root_publishes.clone().unwrap().1.root_publish;
         let epoch = writer.authority().unwrap().epoch;
-        crate::domain::register_roots(cell.store.as_ref(), inc, epoch, vec![(root_publish.through.0, root_publish.root, root_publish.keys.clone())], None, Vec::new())
+        crate::domain::register_roots(cell.store.as_ref(), db_id, epoch, vec![(root_publish.through.0, root_publish.root, root_publish.keys.clone())], None, Vec::new())
             .await.unwrap();
         let root = rtdb_types::kernel::ObjectRef {
-            name: rtdb_index::catalog::root_name(crate::head::incarnation(inc), rtdb_types::kernel::Pos(root_publish.through.0)),
+            name: rtdb_index::catalog::root_name(crate::head::database_id(db_id), rtdb_types::kernel::Pos(root_publish.through.0)),
             digest: root_publish.root,
         };
         let names = rtdb_types::ObjectNameKey::derive(&secret).unwrap();
@@ -2928,8 +2928,8 @@ async fn collection_keeps_every_catalog_page_of_registered_roots_of_two_lineages
         ).try_collect().await.unwrap();
         reached.extend(pages);
     }
-    for (inc, _) in secrets {
-        cell.storage.collect_db(inc).await.unwrap();
+    for (db_id, _) in secrets {
+        cell.storage.collect_db(db_id).await.unwrap();
     }
     for key in tops.iter().chain(&reached) {
         assert!(cell.store.get(key).await.is_ok(), "{key}, which a registered root reaches under its own lineage, survives collection");
@@ -2940,9 +2940,9 @@ mod adapter;
 mod erasure;
 mod seated;
 
-/// `inc`'s root objects, oldest first, with the published position and top digest each names.
-async fn root_objects(cell: &Cell, inc: Uuid) -> Vec<(rtdb_store::ObjectKey, u64, [u8; 32])> {
-    super::roots::root_objects(cell.store.as_ref(), inc).await.unwrap().into_iter().filter_map(|(key, root)| match root {
+/// `db_id`'s root objects, oldest first, with the published position and top digest each names.
+async fn root_objects(cell: &Cell, db_id: Uuid) -> Vec<(rtdb_store::ObjectKey, u64, [u8; 32])> {
+    super::roots::root_objects(cell.store.as_ref(), db_id).await.unwrap().into_iter().filter_map(|(key, root)| match root {
         super::roots::ColdRoot::Root(root) => Some((key, root.root_publish.through.0, root.root_publish.root)),
         _ => None,
     }).collect()
@@ -3038,9 +3038,9 @@ const OTHER: Uuid = Uuid::from_u128(0x323456789abcdef0123456789abcdef0);
 
 /// Every object under `db`'s own prefixes.
 async fn own_objects(cell: &Cell, db: Uuid) -> std::collections::BTreeSet<rtdb_store::ObjectKey> {
-    let incarnation: String = crate::head::incarnation(db).0.iter().map(|byte| format!("{byte:02x}")).collect();
+    let database_id: String = crate::head::database_id(db).0.iter().map(|byte| format!("{byte:02x}")).collect();
     let mut objects = std::collections::BTreeSet::new();
-    for prefix in [format!("catalog/{incarnation}"), format!("db/{db}"), format!("roots/{}", db.simple()),
+    for prefix in [format!("catalog/{database_id}"), format!("db/{db}"), format!("roots/{}", db.simple()),
         format!("tags/{}", db.simple()), format!("collection/retired/{}", db.simple()), format!("lineage/{}", db.simple())]
     {
         objects.extend(cell.store.list(Some(&rtdb_store::ObjectKey::new(prefix).unwrap())).await.unwrap().into_iter().map(|object| object.key));
@@ -3155,7 +3155,7 @@ async fn a_pin_release_retires_the_root_that_pin_protected() {
     parent.transact(&put(1, 1, "shared")).await.unwrap();
     parent.flush().await.unwrap();
     let (pinned, at, root) = root_objects(&cell, DATABASE).await.into_iter().next_back().unwrap();
-    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+    parent.fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
     let mut child = cell.writer(CHILD, 1).await;
     child.transact(&put(3, 3, "child only")).await.unwrap();
@@ -3308,8 +3308,8 @@ async fn a_family_erase_is_forbidden_below_the_lineage_root_and_reaches_every_fo
     parent.transact(&erasable(2)).await.unwrap();
     parent.flush().await.unwrap().expect("live rows are due");
     let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
-    parent.fork(rtdb_lineage::Inc(SIBLING), at).await.unwrap();
+    parent.fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
+    parent.fork(rtdb_lineage::LineageDbId(SIBLING), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
     cell.child_for(SIBLING, DATABASE, at, root).await;
     let mut child = cell.writer(CHILD, 1).await;
@@ -3334,7 +3334,7 @@ async fn a_lost_roots_successor_holds_the_lineage_roots_authority() {
     parent.transact(&put_binary_subject(1)).await.unwrap();
     parent.transact(&erasable(2)).await.unwrap();
     let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+    parent.fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
     cell.loss_successor(DATABASE, at, root).await;
     drop(parent);
     let mut successor = cell.writer(CHILD, 1).await;

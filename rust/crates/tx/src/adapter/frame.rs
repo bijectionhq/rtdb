@@ -1,4 +1,4 @@
-use rtdb_types::kernel::{Cut, Digest, Incarnation, Pos};
+use rtdb_types::kernel::{Cut, Digest, DatabaseId, Pos};
 use rtdb_types::{Anomaly, Result, Timestamp};
 use serde::{Deserialize, Serialize};
 
@@ -10,7 +10,7 @@ const VERSION: u8 = 1;
 
 #[derive(Serialize, Deserialize)]
 struct FrameV1<K, W> {
-    incarnation: Digest,
+    database_id: Digest,
     predecessor_position: u64,
     predecessor_time: Option<Timestamp>,
     position: u64,
@@ -55,7 +55,7 @@ impl PreparedBatch {
             BatchOutcome::Refused(_) => return Err(invalid_frame()),
         };
         let frame = FrameV1 {
-            incarnation: self.predecessor.cut.incarnation.0,
+            database_id: self.predecessor.cut.database_id.0,
             predecessor_position: self.predecessor.cut.through.0,
             predecessor_time: self.predecessor.time,
             position: self.position.0,
@@ -84,7 +84,7 @@ impl SubmitFrame {
             encoding::decode(payload).map_err(|_| invalid_frame())?;
         let predecessor = Head {
             cut: Cut {
-                incarnation: Incarnation(frame.incarnation),
+                database_id: DatabaseId(frame.database_id),
                 through: Pos(frame.predecessor_position),
             },
             time: frame.predecessor_time,
@@ -137,7 +137,7 @@ impl SubmitFrame {
     pub fn head(&self) -> Head {
         Head {
             cut: Cut {
-                incarnation: self.predecessor().cut.incarnation,
+                database_id: self.predecessor().cut.database_id,
                 through: self.0.position(),
             },
             time: Some(self.0.time()),
@@ -213,7 +213,7 @@ mod tests {
     #[test]
     fn submit_frame_checks_order_time_and_nonempty_writes_at_decode() {
         let valid = || FrameV1::<Vec<u8>, Vec<Write>> {
-            incarnation: [1; 32],
+            database_id: [1; 32],
             predecessor_position: 5,
             predecessor_time: Some(Timestamp(100)),
             position: 6,

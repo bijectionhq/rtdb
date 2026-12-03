@@ -1,6 +1,6 @@
 use rtdb_types::{
     Result, SourcePosition, TableRef, Timestamp,
-    kernel::{Incarnation, Op, Pos},
+    kernel::{DatabaseId, Op, Pos},
 };
 
 use crate::log::proto;
@@ -9,7 +9,7 @@ use crate::log::proto;
 pub enum ControlOp {
     Attach {
         database: proto::AttachDatabase,
-        incarnation: Incarnation,
+        database_id: DatabaseId,
         log: String,
     },
     Detach(proto::DetachDatabase),
@@ -89,11 +89,11 @@ impl ControlBatch {
         match &self.operation {
             ControlOp::Attach {
                 database,
-                incarnation,
+                database_id,
                 log,
             } => Op::Attach {
                 name: database.db_name.clone().expect("checked attach name"),
-                incarnation: *incarnation,
+                database_id: *database_id,
                 log: log.clone(),
             },
             ControlOp::Detach(database) => Op::Detach {
@@ -122,11 +122,11 @@ impl From<ControlBatch> for proto::DefaultControlBatch {
         let operation = match batch.operation {
             ControlOp::Attach {
                 database,
-                incarnation,
+                database_id,
                 log,
             } => Operation::Attach(proto::AttachControl {
                 database: Some(database),
-                incarnation: Some(incarnation.0.to_vec()),
+                database_id: Some(database_id.0.to_vec()),
                 log: Some(log),
             }),
             ControlOp::Detach(database) => Operation::Detach(database),
@@ -147,12 +147,12 @@ impl TryFrom<proto::DefaultControlBatch> for ControlBatch {
         let operation = match wire.operation.ok_or_else(missing)? {
             Operation::Attach(attach) => ControlOp::Attach {
                 database: attach.database.ok_or_else(missing)?,
-                incarnation: Incarnation(
+                database_id: DatabaseId(
                     attach
-                        .incarnation
+                        .database_id
                         .ok_or_else(missing)?
                         .try_into()
-                        .map_err(|_| super::invalid("Invalid database incarnation width"))?,
+                        .map_err(|_| super::invalid("Invalid database id width"))?,
                 ),
                 log: attach.log.ok_or_else(missing)?,
             },
@@ -316,13 +316,13 @@ mod tests {
             (
                 ControlOp::Attach {
                     database: attachment.clone(),
-                    incarnation: Incarnation([7; 32]),
+                    database_id: DatabaseId([7; 32]),
                     log: "inventory-epoch-7".into(),
                 },
                 proto::resolved_tx::DbOp::AttachDatabase(attachment),
                 Op::<()>::Attach {
                     name: "inventory".into(),
-                    incarnation: Incarnation([7; 32]),
+                    database_id: DatabaseId([7; 32]),
                     log: "inventory-epoch-7".into(),
                 },
             ),
@@ -370,16 +370,16 @@ mod tests {
             db_name: Some("inventory".into()),
             config: None,
         };
-        let incarnation = Incarnation([7; 32]);
+        let database_id = DatabaseId([7; 32]);
         let log = "inventory-epoch-7".to_owned();
         assert!(ControlBatch::new(outcome.clone(), ControlOp::Attach {
-            database: database.clone(), incarnation, log: log.clone(),
+            database: database.clone(), database_id, log: log.clone(),
         }).is_err());
         let wire = proto::DefaultControlBatch {
             outcome: Some(outcome),
             operation: Some(proto::default_control_batch::Operation::Attach(proto::AttachControl {
                 database: Some(database),
-                incarnation: Some(incarnation.0.to_vec()),
+                database_id: Some(database_id.0.to_vec()),
                 log: Some(log),
             })),
         };

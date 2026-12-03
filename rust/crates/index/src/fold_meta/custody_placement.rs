@@ -85,14 +85,14 @@ impl ReservationRequest {
 }
 
 impl CustodyReservation {
-    pub fn commitment(&self, incarnation: [u8; 16], group: CustodyGroupId) -> [u8; 32] {
+    pub fn commitment(&self, database_id: [u8; 16], group: CustodyGroupId) -> [u8; 32] {
         let mut hash = Sha256::new();
         if self.target.valid.is_literal() {
             hash.update(b"rtdb/v2/custody-reservation\0");
         } else {
             hash.update(b"rtdb/v2/custody-reservation-relative\0");
         }
-        hash.update(incarnation);
+        hash.update(database_id);
         hash.update(group);
         hash.update(self.original);
         hash.update(self.source);
@@ -197,15 +197,15 @@ pub(super) struct ReservedPlacement {
 }
 
 impl ReservedPlacement {
-    /// Committed under the incarnation that made the reservation, which a fork child's reader is not.
+    /// Committed under the database id that made the reservation, which a fork child's reader is not.
     pub(super) fn commitment(&self, group: CustodyGroupId) -> [u8; 32] {
-        self.reservation.commitment(self.at.incarnation(), group)
+        self.reservation.commitment(self.at.database_id(), group)
     }
 }
 
 /// Whether a placement at `placed` is applied at `at`.
-/// A fold holds its own incarnation's bases and the ancestors' it inherited at or below the fork position, and positions
-/// continue across a fork, so the position alone orders them: the bases' derived order compares incarnations first.
+/// A fold holds its own database id's bases and the ancestors' it inherited at or below the fork position, and positions
+/// continue across a fork, so the position alone orders them: the bases' derived order compares database ids first.
 pub(super) fn placed_by(placed: Basis, at: Basis) -> bool { placed.position() <= at.position() }
 
 impl FoldMeta {
@@ -376,7 +376,7 @@ impl FoldMeta {
         }
         if let Some(derived) = derived {
             let reservation = self.derived_custody_reservation(group, &occurrence, derived)?;
-            occurrence.reservation = Some(reservation.commitment(self.head.basis.incarnation(), group));
+            occurrence.reservation = Some(reservation.commitment(self.head.basis.database_id(), group));
             self.record_custody_reservation(group, reservation, Some(occurrence));
             return Ok(());
         }

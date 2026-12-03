@@ -41,7 +41,7 @@
     "sessionIdleTimeout": true, "sessionUnclaimedTimeout": true, "pageTokenTtl": true,
     "custodyProviders": [{
       "database": true, "owner": true, "endpoint": true, "bearerToken": true, "writerTable": true,
-      "writerId": true, "writerValidAtMicros": true, "incarnation": true, "sourceHistory": true,
+      "writerId": true, "writerValidAtMicros": true, "database id": true, "sourceHistory": true,
       "installation": true, "registry": true, "originalWriter": true, "providerPublicKey": true,
       "caCertificate": true
     }]

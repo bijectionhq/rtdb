@@ -12,7 +12,7 @@ use super::LogOffset;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ReplicaObjectScope {
     pub deployment: uuid::Uuid,
-    pub incarnation: uuid::Uuid,
+    pub database_id: uuid::Uuid,
     pub group: uuid::Uuid,
     pub generation: u64,
     pub writer_epoch: u64,
@@ -200,7 +200,7 @@ mod tests {
         let key = ObjectKey::new(frame.oversized_payload(CURRENT_STORAGE_VERSION, epoch).unwrap().unwrap()).unwrap();
         let scope = ReplicaObjectScope {
             deployment: uuid::Uuid::new_v4(),
-            incarnation: uuid::Uuid::new_v4(),
+            database_id: uuid::Uuid::new_v4(),
             group: uuid::Uuid::new_v4(),
             generation: 1,
             writer_epoch: 2,

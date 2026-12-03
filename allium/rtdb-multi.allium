@@ -38,7 +38,7 @@ entity Installation {
     id: DeploymentId
     name: String
     organisation: String
-    incarnation: Integer
+    database id: Integer
     directory_version: Integer
     directory_epoch: Integer
     assigned: MemberId?
@@ -54,7 +54,7 @@ value Checkpoint {
 }
 
 value CatalogRootRef {
-    incarnation: String
+    database id: String
     through: Integer
     digest: String
 }
@@ -72,7 +72,7 @@ contract DomainCollection {
     -- See: db/src/domain/collection.rs, db/src/multi/reclaim.rs
 
     @invariant RootsRegisteredBeforePublished
-        -- Each writer registers its newest root, and the roots its fork children pin, under its incarnation before it publishes a new one; no older root is current, so a read on one restarts on the newest once a file it needs has gone.
+        -- Each writer registers its newest root, and the roots its fork children pin, under its database id before it publishes a new one; no older root is current, so a read on one restarts on the newest once a file it needs has gone.
 
     @invariant ProtectionSet
         -- Collection deletes no object that any of these protects:
@@ -89,9 +89,9 @@ contract DomainCollection {
 
     @invariant DeregisteredRootsAreGone
         -- A root that leaves the registry is walked no longer, and leaves nothing behind in the registry.
-        -- Disposing an incarnation deregisters every live root; a pin a fork child still needs is the exception (ForkPinsReleased).
-        -- A disposed incarnation's registry is deleted once it holds no pin; no other registry is deleted.
-        -- The pass that deletes it also deletes everything under the incarnation's own prefixes that no root reaches, its catalog pages, log and database objects and ledgers among them, re-checking before each deletion that the incarnation is disposed.
+        -- Disposing a database id deregisters every live root; a pin a fork child still needs is the exception (ForkPinsReleased).
+        -- A disposed database id's registry is deleted once it holds no pin; no other registry is deleted.
+        -- The pass that deletes it also deletes everything under the database id's own prefixes that no root reaches, its catalog pages, log and database objects and ledgers among them, re-checking before each deletion that the database id is disposed.
         -- An erase ledger entry names each subject by its keyed iid, never by an id; every fork descendant shares the issuer's lineage key, so the entry names the descendant's copies by the same iids.
         -- Every published object, catalog page, erase ledger entry and erasure patch is sealed under its own publication's keyring, and a pass retires a keyring once it has deleted every object the keyring covers (gc.allium RetireEmptiedKeyring).
         -- A disposed issuer's erase ledger and patches go with its other prefixes once no database with a registered root lists it among its ancestors, and their keyrings with them.
@@ -148,7 +148,7 @@ contract DomainCollection {
         -- A later pass reads a file a database already reads through a successor before it rewrites it, and rewrites it only if it holds an erased version, so a replacement is not replaced again for want of a recorded coverage.
         -- An original the locators reach is read first too, its routed data pages and every search run it carries, and is left as it is only where the pass read it whole and found no erased version; one the page budget leaves unread is rewritten.
         -- Coverage is recorded per database and per root, so a root a descendant cuts after a pass, holding a flush of versions at or below t_e, is walked by a later pass.
-        -- Every read of a database applies the erases of its lineage chain at once, before any job runs: its own erase ledger, every ancestor's and every lost incarnation's it succeeds, each read whole, entries issued after the fork included.
+        -- Every read of a database applies the erases of its lineage chain at once, before any job runs: its own erase ledger, every ancestor's and every lost database id's it succeeds, each read whole, entries issued after the fork included.
         -- A read skips every non-erase version of an erased iid at or below its latest t_e, unflushed versions included, and the scan, point reads, ranked search verification and a transaction's read set apply the same rule; the writer's resolver reads its predecessors and constraint counts at a head carrying the erasures its database last read.
         -- A database re-reads its chain's ledgers at a fresh read and at each flush cut, each ledger cached by its newest entry.
         -- What a database, or one job, holds of its chain's ledgers is bounded by `erase_ledger_bytes` (64 MiB unless a deployment names one), at 64 bytes an erased iid; a refresh past it refuses `Overloaded{erase}` and keeps what it last held.
@@ -178,9 +178,9 @@ contract DomainCollection {
         -- A snapshot kept longer is a parked fork, an ordinary database (LongTermSnapshotsAreParkedForks).
 
     @invariant RestoreInPlace
-        -- A restore to a time c in the restorable range is an operation on the same incarnation: its log, its vault, its keys and its descendants go on, and no successor incarnation or name move is involved.
+        -- A restore to a time c in the restorable range is an operation on the same database id: its log, its vault, its keys and its descendants go on, and no successor database id or name move is involved.
         -- The writer runs it under its own tenure: it flushes and publishes its head, then appends `Restored { cap, position, at, root, kept }`.
-        -- With `keep_undone`, the name for a fork that keeps the undone head, the same record pins the head's root for that fork, whose incarnation is derived from the database, the name and the head it keeps, so a kept fork never exists without the name it is bound to and two restores keeping one name keep two forks.
+        -- With `keep_undone`, the name for a fork that keeps the undone head, the same record pins the head's root for that fork, whose database id is derived from the database, the name and the head it keeps, so a kept fork never exists without the name it is bound to and two restores keeping one name keep two forks.
         -- The writer refuses `rtdb/name-taken` when an earlier restore's kept fork still pinned by the database holds the name; the control plane refuses a name any other database holds when it binds it.
         -- From that record on, the definitions are those set by c, the custody groups created after c are gone unless revoked or released, and every file the catalog admitted before it is read under c as a fork reads its parent's, so every batch after c reads as never written, at the head and in every as-of read between c and the restore.
         -- Erase markers and taint, erase deadlines, notices sent and applied, the history floor, holds and pins all carry through, and an erase between c and the restore stays applied, because a cap never hides an erase.
@@ -212,7 +212,7 @@ contract DomainCollection {
 
     @invariant CustodyKeysInTheKeyHome
         -- A custody group's key lives in the key home under the fork family's lineage, at `lineage/<lineage>/custody/<origin>/<group>`, so every fork of the family reads an inherited group under the one key.
-        -- The key belongs to the incarnation that created it, its origin, and only that incarnation's revocation destroys it: the writer writes a tombstone in both buckets once the revocation commits, and where that fails arms a due item, due at once, whose sweep reaches the writer to write it again.
+        -- The key belongs to the database id that created it, its origin, and only that database id's revocation destroys it: the writer writes a tombstone in both buckets once the revocation commits, and where that fails arms a due item, due at once, whose sweep reaches the writer to write it again.
         -- Until the tombstone is written the fold already refuses the group's rows, so a failed destruction delays nothing a reader sees.
         -- Once a group's key is a tombstone no fork can open the group's values, nor create the group again.
         -- A fork child reads inherited groups under that key and keys the groups it creates itself, under the same lineage with itself as origin.
@@ -244,9 +244,9 @@ contract HostedMulti {
         -- Replay verifies the exact log bytes and restores the original record at that position.
 
     @invariant ExactServingScope
-        -- A request names the installation and incarnation selected by activation.
+        -- A request names the installation and database id selected by activation.
         -- The node checks the selected stream, storage namespace and a live serving grant.
-        -- Serving grant renewal compares the incarnation, activation revision, serving cell and serving epoch of its original binding.
+        -- Serving grant renewal compares the database id, activation revision, serving cell and serving epoch of its original binding.
 
     @invariant GrantExpiryRecordRollout
         -- Activation writers enable new durable grant expiry fields after every activation reader supports them.
@@ -293,7 +293,7 @@ contract HostedMulti {
         -- After sealing, the staged replay applies the exact committed suffix through the parked cut before assignment.
         -- The source releases its charged directory slot after the exact signed park certifies the cut.
         -- The destination reserves capacity in Restoring and replays the checkpoint and committed suffix before assignment.
-        -- The signed wake assigns one serving cell in the next serving epoch of the same incarnation.
+        -- The signed wake assigns one serving cell in the next serving epoch of the same database id.
         -- Wake checks the destination's permanent exclusion at the head it seals.
         -- The directory opens only its exact reserved serving epoch once signed activation selects that cell.
         -- An exact retry adopts the recorded cut or assignment.
@@ -301,14 +301,14 @@ contract HostedMulti {
         -- An authenticated controller can read the certified current park order and resume it after restart.
         -- Independent-custody recovery from a parked installation keeps its sealed cut as the minimum recoverable prefix.
 
-    @invariant HostedIncarnationIdentity
-        -- A hosted incarnation is the stream ID derived from its recorded genesis.
-        -- The deployment identity survives a change of incarnation.
+    @invariant HostedDatabaseIdIdentity
+        -- A hosted database id is the stream ID derived from its recorded genesis.
+        -- The deployment identity survives a change of database id.
         -- Activation records the exact initial genesis, log trust anchor digest, object namespace and generation vault namespace before the installer creates its stream.
         -- A retry adopts the genesis selected for the exact installation and durability media.
         -- Hosted recovery attests the destination log anchor and both storage namespaces before publication.
         -- A recovery with independent custody changes the log anchor, object namespace and generation vault namespace.
-        -- Serving verifies the log anchor and directory storage namespaces against the current incarnation's signed durability record.
+        -- Serving verifies the log anchor and directory storage namespaces against the current database id's signed durability record.
         -- The authenticated application scope uses the custody cell selected for the stream.
 
     @invariant RegionalInstallationAdmission
@@ -316,7 +316,7 @@ contract HostedMulti {
         -- Directory admission retains the exact attempt and checks the cell's occupancy in the same decision.
         -- A retry compares the installation, organization, cell and attempt in the signed genesis selection.
         -- The controller may change the selected cell only after the selected directory proves its attempt was closed without admitting the installation.
-        -- Route readback verifies inclusion of the open activation head and associates its current incarnation and destination with the retained original installation.
+        -- Route readback verifies inclusion of the open activation head and associates its current database id and destination with the retained original installation.
         -- The regional serving resolver uses the canonical name to read the activation head and compares the recorded deployment identity.
         -- Its mutually authenticated endpoint returns the cell for an open binding. A regional wake must also retain its verified first writer epoch.
         -- A cached route never grants serving authority.
@@ -361,13 +361,13 @@ contract HostedMulti {
         -- A shared worker pool needs a complete demand sample to produce a headroom verdict.
 
     @invariant PlacementCapacity
-        -- A configured plan binds each installation incarnation to an eligible primary and backup in distinct zones.
+        -- A configured plan binds each installation database id to an eligible primary and backup in distinct zones.
         -- For every single-zone loss, each surviving worker fits its normal assignments and the backups it takes from that zone within all three declared resource limits.
         -- A backup can open when its primary is unavailable.
         -- A worker atomically charges declared memory, CPU and replay demand before taking a placement.
         -- Replay capacity becomes available after the open completes.
         -- A failed open or a closed residence releases its charge.
-        -- A move holds a destination replay slot and any configured resource charge against its exact directory intent and incarnation before the source releases.
+        -- A move holds a destination replay slot and any configured resource charge against its exact directory intent and database id before the source releases.
         -- Expiry or cancellation releases an unconsumed reservation.
         -- A directory-managed route also fences writer placement at its capacity revision.
         -- A planned change funds the next pair across the normal and failure scenarios while the previous pair remains funded.
@@ -527,11 +527,11 @@ contract HostedMulti {
         -- The durable keeper promise and signed release remain available to the successor.
 
     @invariant PlacedTimedStoreClockBinding
-        -- A private timed Store handshake binds the authenticated caller to the attached deployment and incarnation.
-        -- A shared writer listener verifies that the mounted receiver certificate names that deployment and incarnation.
+        -- A private timed Store handshake binds the authenticated caller to the attached deployment and database id.
+        -- A shared writer listener verifies that the mounted receiver certificate names that deployment and database id.
         -- The session uses the certified clock selected during that handshake.
-        -- Append admission checks the same attachment and the certificate digest named by the log cutoff, and the incarnation's writer decides the effect by the `hi` the keepers witnessed at the effect's own append, with no separate signed sample.
-        -- A fresh handshake needs the current mounted certificate for its incarnation.
+        -- Append admission checks the same attachment and the certificate digest named by the log cutoff, and the database id's writer decides the effect by the `hi` the keepers witnessed at the effect's own append, with no separate signed sample.
+        -- A fresh handshake needs the current mounted certificate for its database id.
 
     @invariant CheckpointRecovery
         -- The log retains the publication that exactly covers its retained floor minus one.
@@ -545,7 +545,7 @@ contract HostedMulti {
         -- Protected published-prefix recovery installs the exact admitted head, retained floor and checkpoint after checking its replay dependencies.
         -- Cold views and full replay verify the same checkpoint scope, key generation, and prepared restore origin.
         -- A commissioned restore is the replay base as soon as the restore is applied.
-        -- A prepared writer view supplies receipt and entity facts in the selected incarnation.
+        -- A prepared writer view supplies receipt and entity facts in the selected database id.
         -- An active hold prevents trim from crossing its protected position.
         -- A settled replay can forget expired log holds below the certified physical floor.
         -- Append admission charges the full group against the retained record and byte budgets.
@@ -688,8 +688,8 @@ contract HostedMulti {
         -- A predecessor that released its slot at a certified park keeps the slot vacant while its custodian settles provider disposal.
         -- After lossless recovery publishes, the former compute cell can release its exact signed wake placement when custody belonged to a different cell.
         -- The release orders the original installation attempt and wake assignment against the directory slot and preserves later assignments on retry.
-        -- A pool operator can settle the exact departed incarnation from signed publication and mounted media after the original cell directory is gone.
-        -- The pool's predecessor plan and receipt fix the release identity and cannot transfer to another pool or incarnation on retry.
+        -- A pool operator can settle the exact departed database id from signed publication and mounted media after the original cell directory is gone.
+        -- The pool's predecessor plan and receipt fix the release identity and cannot transfer to another pool or database id on retry.
         -- The old serving slot vacates independently after signed publication while the pool retains its outstanding provider duties.
         -- The activation head addresses each source cell's last serving assignment and predecessor receipt by its exact cell identity.
         -- Predecessor retirement checks the source's last serving assignment at the head it seals.
@@ -699,7 +699,7 @@ contract HostedMulti {
         -- Every retry of the same operation adopts the recorded destination.
         -- A superseded operation cannot reopen, and its selected destination remains available by its exact operation identity.
         -- A recovery uses a fresh successor and an eligible certified source cut.
-        -- Closing open grants for a funded lossless recovery to another custody cell records that its source incarnation must close permanently.
+        -- Closing open grants for a funded lossless recovery to another custody cell records that its source database id must close permanently.
         -- Superseding that operation preserves the lossless requirement and any certified source cut.
         -- The source keepers recover the exact committed prefix and certify a close that prevents further appends under every writer epoch.
         -- The close preserves the retained recovery records until independent predecessor disposal.
@@ -728,7 +728,7 @@ contract HostedMulti {
         -- A coordinator can count that window from its local observation of signed closure or verify expiry from a quorum clock deadline recorded for the exact operation after closure.
         -- A restarted coordinator without a verified deadline or drain counts a full window from its new observation.
         -- Superseding a recovery excludes its signed census from the successor operation.
-        -- Publication records the retired incarnation by its exact identity and excludes all previous incarnations from future selections.
+        -- Publication records the retired database id by its exact identity and excludes all previous database ids from future selections.
         -- Activation publishes the exact verified destination before granting it serving.
         -- A reaper that publishes a recovery attempts to open the destination placement for the signed successor in the same pass.
         -- The recovery work is acknowledged after the destination records checkpoint assessment for that successor or the authority proves that the work is obsolete.
@@ -794,7 +794,7 @@ contract HostedMulti {
         -- An eligible prepared base also carries authenticated SQL runs at the same cut in the same held provider version.
         -- Primary run images that represent a writer event exactly can supply its row during full recovery.
         -- Warm work names the exact pending recovery and leaves source grants open.
-        -- An authenticated destination standby can verify a prepared page directory or hydrate a whole image using a transient offer scoped to the selected incarnation.
+        -- An authenticated destination standby can verify a prepared page directory or hydrate a whole image using a transient offer scoped to the selected database id.
         -- Reuse of hydrated state requires the exact version, key, and cut under live custody.
         -- Volatile warmth expires, and an eligible cold attempt can reopen the same durable image.
         -- For an ordinary write tail, the installer extends the saved frontier with exact record digests and verifies the result against the certified source seal before applying records.
@@ -811,8 +811,8 @@ contract HostedMulti {
         -- Recovery opens the restore root using destination objects and keys after source retirement.
         -- A cold successor of an eligible paged restore can decide an ordinary point transaction using the rebased catalog, certified tail, and selected writer facts.
         -- It can serve covered clear main SQL cuts from the prepared runs and effects that followed the prepared cut.
-        -- The run exposes each written basis in the successor incarnation at its original logical position.
-        -- A returned archived receipt preserves its key, position, system time and request binding in the successor incarnation.
+        -- The run exposes each written basis in the successor database id at its original logical position.
+        -- A returned archived receipt preserves its key, position, system time and request binding in the successor database id.
         -- The successor verifies the bound provider version and authenticates each page before it uses a fact.
         -- A full-state operation can read the entire paged checkpoint and apply the same certified tail.
         -- The restore hold retains the root and its exact base while that checkpoint is retained.

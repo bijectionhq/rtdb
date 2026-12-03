@@ -365,9 +365,9 @@ Page and file statistics over hidden events only widen, but a capped file's rece
 Derived indexes stand aside while the view is capped (`TrieCatalog::fork_capped`), and relation adoption refuses a capped source.
 `ForkMaterialized { at }` (wire tag 32) is background cleanup: the writer appends it after a job or a reclaim pass leaves no inherited file.
 
-A restore is in place: `MultiDatabase::restore_to(time, keep_undone: Option<String>) -> Result<Restored { cap, at, root, kept: Option<KeptFork { child, name }> }>` and `last_restored() -> Option<Restored>`, which the agent's `Holding::restore_to(as_of_micros, keep_undone: Option<String>) -> Restored { cap, at, root, kept: Option<Kept { inc, name }> }` calls.
+A restore is in place: `MultiDatabase::restore_to(time, keep_undone: Option<String>) -> Result<Restored { cap, at, root, kept: Option<KeptFork { child, name }> }>` and `last_restored() -> Option<Restored>`, which the agent's `Holding::restore_to(as_of_micros, keep_undone: Option<String>) -> Restored { cap, at, root, kept: Option<Kept { db_id, name }> }` calls.
 It fences itself: it runs under the writer's own tenure with the database held throughout, flushes and publishes the head (`fork_point`), and appends `Restored { cap, position, at, root, kept }` (wire tag 35), classified as masking.
-`keep_undone` names the fork that keeps the undone head: its incarnation is derived from the database, the name and `at`, and folding the same record pins the head's root for it, so no kept fork exists without its name and two restores keeping one name keep two forks.
+`keep_undone` names the fork that keeps the undone head: its database id is derived from the database, the name and `at`, and folding the same record pins the head's root for it, so no kept fork exists without its name and two restores keeping one name keep two forks.
 A retry of a restore that landed reads the kept fork from `last_restored`.
 The writer refuses `rtdb/name-taken` when an earlier restore's kept fork, still pinned, holds the name; the control plane checks every other database's names when it binds the name, and creates the kept fork's log from the basis `{parent, at, root, cap: None}`.
 It needs the writer, so the agent seals the tenure after it.
@@ -475,7 +475,7 @@ The register of formats:
 | 3 | tagged sealing handles, roots written before their `RootPublish` and carrying the fork depth, log entries whose signed header folds the previous append's keeper-witnessed interval and acks, root objects and `Cold` root bytes in root format 2 (any `ColdRoot`, with the fork depth and a `ForkCut` of `Head`, `AsOf` or `DeclaredLoss`), `ColdImage` and catalog-only park roots, the sealed schema and stats pages, salted directory pages, no entity directory, a collection registry without tombstones, 4-byte iid prefixes in file summaries, and transactions carrying entity ids; refused. |
 | 4 | meta-file value blooms and stats-page column sketches hashed under the lineage's stats seed (`StatsSeed`, HKDF label `rtdb/stats/v1`) rather than the unkeyed JVM seed; refused. |
 | 5 | fold metadata naming custody placements, custody reservations and scoped holds by table oid and keyed iid, and their commitments binding the row by its iid; log entries whose signed header folds every not yet folded append's keeper-witnessed interval and acks, each named by the last position its append committed; the `Beacon` log record (wire tag 36); and timed Store effects that are pending until their terminal; refused. |
-| 6 | catalog top pages stored as `catalog/<incarnation>/<seq>-<hex(ObjectNameKey::name(σ_cat))>`, the digest keyed by the lineage's object-name key rather than in plaintext; refused. |
+| 6 | catalog top pages stored as `catalog/<database id>/<seq>-<hex(ObjectNameKey::name(σ_cat))>`, the digest keyed by the lineage's object-name key rather than in plaintext; refused. |
 | 7 | erasure notices naming their tables by catalog oid and their subjects by keyed iid, and transactions carrying an erase by iid; refused. |
 | 8 | fold metadata naming a restore's kept fork by its id alone, the fork's name held in the sealed schema page with the other named state; refused. |
 | 9 | root objects and `Cold` root bytes in root format 3, whose empty root and `ForkRoot` carry the history window the database is born with, and every database's birth root written as its root object before its head; refused. |
@@ -562,7 +562,7 @@ So an untagged object under `~objects/` or `catalog/` comes from outside the dom
 
 A Flight v1 query opens and pulls its first batch in a loop that starts again on the database's newest root when a file it reads has gone, up to `READ_RESTARTS` (3) times, then refuses `rtdb/read-restarts-exhausted`.
 A read that has delivered part of its answer fails on a lost file rather than finishing from another root.
-With that in place, `collection_grace` and registry tombstones are gone: a deregistered root is walked no longer, and a disposed incarnation's registry goes once no fork child needs a pin.
+With that in place, `collection_grace` and registry tombstones are gone: a deregistered root is walked no longer, and a disposed database id's registry goes once no fork child needs a pin.
 Root leases are gone: no read, job or scratch residence leases its root, and a job whose root is collected under it fails on the missing file and is offered again.
 `retired_generation_grace` has to cover a read's lifetime, since a lost key does not restart a read; keyring puncture (part 4) replaces the key ledger's sessions.
 Disposal pacing is `DomainOptions::disposal_pace`, which the server sets to `collectionInterval`, and the laggard wake cadence is `notice_cadence`.

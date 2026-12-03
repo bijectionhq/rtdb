@@ -25,9 +25,9 @@ pub(super) fn resolve_store(
     let meta = view.meta();
     let store = &view.reads.store(meta, view.cut);
     let (guards, writer) = match request.guards.split_last() {
-        Some((Guard::StoreWriterGeneration { incarnation, fence, generation, claim }, guards)) =>
-            (guards, Some((*incarnation, *fence, *generation, *claim))),
-        Some((Guard::StoreWriter { incarnation, fence }, guards)) => (guards, Some((*incarnation, *fence, 0, [0; 16]))),
+        Some((Guard::StoreWriterGeneration { database_id, fence, generation, claim }, guards)) =>
+            (guards, Some((*database_id, *fence, *generation, *claim))),
+        Some((Guard::StoreWriter { database_id, fence }, guards)) => (guards, Some((*database_id, *fence, 0, [0; 16]))),
         _ => (request.guards.as_slice(), None),
     };
     let (read_guards, retained_basis) = match guards.split_last() {
@@ -320,7 +320,7 @@ pub(super) fn resolve_store(
     } else {
         position
     };
-    let cut = Cut { basis: Basis::new(head.basis.incarnation(), receipt_position), system_time };
+    let cut = Cut { basis: Basis::new(head.basis.database_id(), receipt_position), system_time };
     let record_decision = |outcome, effects| Decision::Append {
         position,
         tx: ResolvedTransact {
@@ -391,7 +391,7 @@ pub(super) fn resolve_store(
                 None => Vec::new(),
             };
             let marker_writes = if is_denial { Vec::new() }
-                else { marker_publications.writes(&derived, &stamped, &bound_updates, stamp, head.basis.incarnation())? };
+                else { marker_publications.writes(&derived, &stamped, &bound_updates, stamp, head.basis.database_id())? };
             let settlement_writes = settlement.as_ref().map(|settlement| settlement.stage(view))
                 .transpose()?.unwrap_or_default();
             let presence_writes = match presence_fold {

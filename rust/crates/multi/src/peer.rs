@@ -36,19 +36,19 @@ const REQUEST_WITHIN: Duration = Duration::from_secs(10);
 /// The TLS server name a peer dials. Peers are verified by their certificate's URI SAN, never by DNS name.
 const PEER_SERVER_NAME: &str = "rtdb-peer";
 
-pub use rtdb_lineage::Inc;
+pub use rtdb_lineage::LineageDbId;
 
-/// The name the node's catalog attaches an incarnation under, and the key `rank` orders candidates by: its simple hex.
-pub fn catalog_name(inc: Inc) -> String { inc.to_string() }
+/// The name the node's catalog attaches a database id under, and the key `rank` orders candidates by: its simple hex.
+pub fn catalog_name(db_id: LineageDbId) -> String { db_id.to_string() }
 
-/// Parses a catalog name back into an incarnation.
-pub fn parse_inc(text: &str) -> Result<Inc> {
-    uuid::Uuid::try_parse(text).map(Inc)
-        .map_err(|_| Anomaly::incorrect("rtdb.multi/incarnation", format!("{text} is not an incarnation")))
+/// Parses a catalog name back into a database id.
+pub fn parse_db_id(text: &str) -> Result<LineageDbId> {
+    uuid::Uuid::try_parse(text).map(LineageDbId)
+        .map_err(|_| Anomaly::incorrect("rtdb.multi/database_id", format!("{text} is not a database id")))
 }
 
 /// The database's log stream id, as storage's scratch residences and disposal name it.
-pub fn stream(inc: Inc) -> rtdb_logkeeper::StreamId { rtdb_logkeeper::StreamId(inc.stream()) }
+pub fn stream(db_id: LineageDbId) -> rtdb_logkeeper::StreamId { rtdb_logkeeper::StreamId(db_id.stream()) }
 
 /// The pool this process's certificate names, which is the only pool it acts for. No database lives in the control
 /// pool, so a process that advertises a member record refuses to run under a control certificate.
@@ -61,15 +61,15 @@ pub fn own_pool(scope: &Scope) -> Result<rtdb_directory::Pool> {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Request {
-    /// Operator: a planned move of `inc` to the node `to` (`Hot{me} → Hot{to}`), or without one a park.
-    Release { inc: Inc, to: Option<String> },
+    /// Operator: a planned move of `db_id` to the node `to` (`Hot{me} → Hot{to}`), or without one a park.
+    Release { db_id: LineageDbId, to: Option<String> },
     /// A planned move's second half, from the old writer of the same pool once it stopped and fenced its segment:
     /// seal the head to this node and serve. A seal installs only the sealer's own key, so the new writer seals.
-    Takeover { inc: Inc },
-    /// An adapter handoff's successor claim, from a node of the same pool: the old writer of `inc` withdrew at head
+    Takeover { db_id: LineageDbId },
+    /// An adapter handoff's successor claim, from a node of the same pool: the old writer of `db_id` withdrew at head
     /// version `handed` and replied `last_writer` and epoch `handed + 1`; seal the head to this node expecting `handed`
     /// (`CellLifecycle::claim_handoff`), and answer as an activation does.
-    ClaimHandoff { inc: Inc, handed: u64, last_writer: [u8; 32] },
+    ClaimHandoff { db_id: LineageDbId, handed: u64, last_writer: [u8; 32] },
     /// Operator: drain this node, as `SIGTERM` does.
     Drain,
     /// The control process: one lifecycle act on this node's pool (`cell::wire`).
@@ -259,10 +259,10 @@ mod tests {
     #[test]
     fn a_node_of_pool_a_is_refused_a_pool_b_takeover() {
         let pool_b = Scope::new("cell-a", "pool-b").unwrap();
-        let takeover = Request::Takeover { inc: Inc(uuid::Uuid::from_u128(7)) };
+        let takeover = Request::Takeover { db_id: LineageDbId(uuid::Uuid::from_u128(7)) };
         assert!(!admits(&pool_b, &certified("pool-a"), &takeover));
         assert!(admits(&pool_b, &certified("pool-b"), &takeover));
-        let claim = Request::ClaimHandoff { inc: Inc(uuid::Uuid::from_u128(7)), handed: 3, last_writer: [0; 32] };
+        let claim = Request::ClaimHandoff { db_id: LineageDbId(uuid::Uuid::from_u128(7)), handed: 3, last_writer: [0; 32] };
         assert!(!admits(&pool_b, &certified("pool-a"), &claim));
         assert!(!admits(&pool_b, &certified(CONTROL_POOL), &claim), "the control plane writes no database");
     }
@@ -270,7 +270,7 @@ mod tests {
     #[test]
     fn only_the_control_pool_sends_operator_requests() {
         let pool_b = Scope::new("cell-a", "pool-b").unwrap();
-        for request in [Request::Drain, Request::Release { inc: Inc(uuid::Uuid::from_u128(7)), to: None }] {
+        for request in [Request::Drain, Request::Release { db_id: LineageDbId(uuid::Uuid::from_u128(7)), to: None }] {
             assert!(!admits(&pool_b, &certified("pool-b"), &request), "{request:?}");
             assert!(!admits(&pool_b, &certified("pool-a"), &request), "{request:?}");
             assert!(admits(&pool_b, &certified(CONTROL_POOL), &request), "{request:?}");

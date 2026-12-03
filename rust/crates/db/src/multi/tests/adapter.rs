@@ -19,7 +19,7 @@ fn key(bytes: &'static [u8]) -> Key {
 /// A submission of `ops` under `guards`, requested just after the writer's head.
 fn submission(writer: &MultiDatabase, retry: u8, guards: Vec<Guard>, ops: Vec<adapter::Op>) -> adapter::Submit {
     adapter::Submit {
-        incarnation: adapter::log_incarnation(writer.incarnation()).0,
+        database_id: adapter::log_database_id(writer.database_id()).0,
         retry_key: vec![retry; 16],
         requested: Timestamp(writer.head().cut().system_time.0.max(0) + 1),
         guards,

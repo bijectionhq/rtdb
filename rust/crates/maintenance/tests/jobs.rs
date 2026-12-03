@@ -3,11 +3,11 @@ use std::sync::Arc;
 use rtdb_format::{PublishRecord, keys::TrieKey, log::proto::publication};
 use rtdb_index::{TableCatalog, catalog::{BoundedCatalog, CatalogEvent, PageCache, Taint}};
 use rtdb_maintenance::{ErasedSource, NoErasures, RecencyMode, available_jobs, available_jobs_erasing};
-use rtdb_storage::{MemoryStore, ObjectStore, reclaim::{kernel::{Edge, Name}, names::legacy_incarnation}};
-use rtdb_types::{TableRef, Timestamp, kernel::{Incarnation, ObjectName, ObjectRef, Pos, Publication}};
+use rtdb_storage::{MemoryStore, ObjectStore, reclaim::{kernel::{Edge, Name}, names::legacy_database_id}};
+use rtdb_types::{TableRef, Timestamp, kernel::{DatabaseId, ObjectName, ObjectRef, Pos, Publication}};
 
 fn name(seq: u64) -> ObjectName {
-    ObjectName { incarnation: legacy_incarnation(uuid::Uuid::from_bytes([0x17, 7, 7, 7, 7, 7, 0x47, 7, 0x87, 7, 7, 7, 7, 7, 7, 7])), seq }
+    ObjectName { database_id: legacy_database_id(uuid::Uuid::from_bytes([0x17, 7, 7, 7, 7, 7, 0x47, 7, 0x87, 7, 7, 7, 7, 7, 7, 7])), seq }
 }
 
 fn object(seq: u64) -> publication::PhysicalObject {
@@ -25,7 +25,7 @@ fn file(seq: u64, level: i64, part: &[u8]) -> publication::File {
 fn catalog(files: Vec<publication::File>) -> BoundedCatalog {
     let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
     let table = TableRef::new("public", "foo");
-    let mut catalog = BoundedCatalog::empty(Incarnation([1; 32]), TableCatalog::default().with_entries_for([table.clone()]).unwrap(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)));
+    let mut catalog = BoundedCatalog::empty(DatabaseId([1; 32]), TableCatalog::default().with_entries_for([table.clone()]).unwrap(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)));
     for (index, file) in files.into_iter().enumerate() {
         let flushed = Pos(index as u64);
         let publication = Publication { table_oid: catalog.table_catalog().entry(&table).unwrap().oid, base: flushed, inputs: Vec::new(), tail: Some((flushed, Pos(flushed.0 + 1))),
@@ -127,10 +127,10 @@ async fn compact_jobs_leave_tainted_inputs_for_a_masked_rewrite() {
 }
 
 #[tokio::test]
-async fn job_edges_preserve_both_authenticated_objects_and_full_incarnations() {
+async fn job_edges_preserve_both_authenticated_objects_and_full_database_ids() {
     let mut descriptor = file(1, 0, &[]);
-    let data = ObjectName { incarnation: Incarnation([0x12; 32]), seq: 1 };
-    let metadata = ObjectName { incarnation: Incarnation([0x71; 32]), seq: 1 };
+    let data = ObjectName { database_id: DatabaseId([0x12; 32]), seq: 1 };
+    let metadata = ObjectName { database_id: DatabaseId([0x71; 32]), seq: 1 };
     descriptor.data.as_mut().unwrap().name = Some(data.into());
     let metadata_object = descriptor.metadata.as_mut().unwrap();
     metadata_object.name = Some(metadata.into());
@@ -161,7 +161,7 @@ fn capped_fold(at: u64) -> rtdb_index::fold_meta::FoldMeta {
     const PARENT: [u8; 16] = [3; 16];
     let parent = FoldMeta::new(PARENT).advance(Cut { basis: Basis::new(PARENT, at), system_time: Timestamp(200) }).unwrap();
     let cut = Cut { basis: Basis::new(PARENT, 1), system_time: Timestamp(100) };
-    let lineage = ForkEdge { predecessor: KernelCut { incarnation: Incarnation([3; 32]), through: Pos(at) }, evidence: [7; 32] };
+    let lineage = ForkEdge { predecessor: KernelCut { database_id: DatabaseId([3; 32]), through: Pos(at) }, evidence: [7; 32] };
     FoldMeta::fork_child(&parent, PARENT, [4; 16], at, Some(cut), lineage, FoldMetaLimits::default()).unwrap()
 }
 

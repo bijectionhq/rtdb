@@ -836,10 +836,10 @@ Readers already registered below that floor keep their holds until they drain.
 An opaque reader registered before the floor advances blocks generation-based authorization until it drains.
 After the floor advances, serving an opaque capture requires a separate retention authority.
 
-The bounded retirement-publication model checks one reader, three cuts and two physical incarnations of the same logical key.
+The bounded retirement-publication model checks one reader, three cuts and two physical database ids of the same logical key.
 It separates the request, catalog installation, durable certificate, authorization and deletion.
 Its controls check premature certification, missing admission fencing and deletion by logical key.
-A successful sequence retires and erases the first incarnation and publishes a readable second incarnation.
+A successful sequence retires and erases the first database id and publishes a readable second database id.
 The model allows a provider to retry an already authorized deletion.
 Production must therefore either prevent key reuse in the certified namespace or support deletion conditional on the authorized physical identity.
 
@@ -914,7 +914,7 @@ A currently installed serving catalog can exclude an object that a still-admissi
 Retiring a packed entry must account for the other entries and for manifests that name the pack.
 An exact recovery or a shared-reference fork must establish its objects under its own authority before the source may remove them.
 The composed residence model checks one checkpoint, one recovery cursor, one fork, one serving reader, and one provider request that can outlive its reader.
-Its three generations retain a shared file through an intermediate catalog and distinguish two physical incarnations of one logical key.
+Its three generations retain a shared file through an intermediate catalog and distinguish two physical database ids of one logical key.
 It checks that an accepted intent survives until certification even when the writer crashes after installation.
 A reachable execution collects the older objects while the replacement stays readable.
 Crash releases the local holds only in the model transition that establishes their work has stopped.
@@ -923,7 +923,7 @@ Pack views, independent residences, and runtime traces at the directory and prov
 A migration activates certified collection only where every serving owner enforces the same admission floor.
 The collector retains uncertified releases in that namespace until they can be matched to authoritative retirement evidence.
 A mixed-version owner that cannot register its captured cut needs a separate hold before any deletion can proceed.
-The runtime replay must cover restart before and after publication, a reader that keeps provider work after cancellation, a fork using physical objects from the old residence, and a new incarnation after a delayed delete.
+The runtime replay must cover restart before and after publication, a reader that keeps provider work after cancellation, a fork using physical objects from the old residence, and a new database id after a delayed delete.
 
 
 === Hosted key custody

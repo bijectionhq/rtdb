@@ -99,7 +99,7 @@ pub trait DecisionClock: Send + Sync {
 
     fn supports_funded_offers(&self) -> bool { false }
 
-    async fn funded_offers_for(&self, _incarnation: [u8; 16]) -> bool { false }
+    async fn funded_offers_for(&self, _database_id: [u8; 16]) -> bool { false }
 
     fn funded_certificate(&self, _predecessor: Basis, _receiver: DecisionObservation) -> Option<[u8; 32]> { None }
 
@@ -135,7 +135,7 @@ pub trait ChallengeWitnesses: Send + Sync {
     async fn time_witness(&self, challenge: [u8; 32]) -> Result<WitnessedInterval>;
 }
 
-/// The decision clock of one database incarnation, backed by keeper-signed witnesses.
+/// The decision clock of one database id, backed by keeper-signed witnesses.
 /// An observation is the lower bound of a witness over a fresh challenge; a funded decision's certificate is the challenge
 /// that binds it to its predecessor and receiver observation, and an offer is admitted only while a witness over that
 /// challenge signs an upper bound before the decision closes.
@@ -190,7 +190,7 @@ impl DecisionClock for WitnessDecisionClock {
 
     fn supports_funded_offers(&self) -> bool { true }
 
-    async fn funded_offers_for(&self, incarnation: [u8; 16]) -> bool { incarnation == self.domain }
+    async fn funded_offers_for(&self, database_id: [u8; 16]) -> bool { database_id == self.domain }
 
     fn funded_certificate(&self, predecessor: Basis, receiver: DecisionObservation) -> Option<[u8; 32]> {
         Some(self.challenge(&[b"funded", &predecessor.to_bytes(), &receiver.encode()]))

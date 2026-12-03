@@ -190,7 +190,7 @@ mod tests {
         sealing::cipher::Cipher,
     };
     use rtdb_format::cow_tree::{self, Edit, NoSummary, Row};
-    use rtdb_reclaim::{EdgeSet, Incarnation, SourcePosition, SourceWatermarks, Src};
+    use rtdb_reclaim::{EdgeSet, DatabaseId, SourcePosition, SourceWatermarks, Src};
     use rtdb_types::MemoryBudget;
 
     struct EmptyHistory;
@@ -230,7 +230,7 @@ mod tests {
         };
         let ledger = Arc::new(ReclamationLedger::new(
             Ledger::memory(),
-            Incarnation([15; 32]),
+            DatabaseId([15; 32]),
             Arc::new(Cipher::new(&[2; 32]).unwrap()),
         ));
         ledger.initialize(1, Bytes::new()).await.unwrap();
@@ -288,7 +288,7 @@ mod tests {
         };
         let ledger = Arc::new(ReclamationLedger::new(
             Ledger::memory(),
-            Incarnation([15; 32]),
+            DatabaseId([15; 32]),
             Arc::new(Cipher::new(&[2; 32]).unwrap()),
         ));
         ledger.initialize(1, Bytes::new()).await.unwrap();

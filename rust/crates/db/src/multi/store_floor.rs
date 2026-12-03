@@ -36,7 +36,7 @@ impl MultiDatabase {
 
         let basis = state.transactions.head();
         let meta = &basis.meta;
-        meta.require_store_writer(writer.map(|claim| (since.incarnation(), claim.fence, claim.generation, claim.claim)))?;
+        meta.require_store_writer(writer.map(|claim| (since.database_id(), claim.fence, claim.generation, claim.claim)))?;
         meta.check_store_purge_basis(since, keep_from)?;
         if !reads.is_empty() {
             let keys = reads.iter().map(|range| {

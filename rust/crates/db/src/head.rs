@@ -14,7 +14,7 @@ use rtdb_storage::cache::BufferPool;
 use rtdb_trie::TrieConfig;
 use rtdb_types::{
     Anomaly, AnomalyCategory, Result, Timestamp, TransactionKey, TxId,
-    kernel::{RootPublish, Cut as KernelCut, Incarnation, ForkEdge, ObjectRef, Pos},
+    kernel::{RootPublish, Cut as KernelCut, DatabaseId, ForkEdge, ObjectRef, Pos},
     rtdb_v1::Basis,
 };
 use sha2::{Digest, Sha256};
@@ -22,22 +22,22 @@ use uuid::Uuid;
 
 use crate::replay::{Catalogs, ForkPin};
 
-/// The incarnation a database's catalog pages are named under.
-pub(crate) fn incarnation(database: Uuid) -> Incarnation {
+/// The database id a database's catalog pages are named under.
+pub(crate) fn database_id(database: Uuid) -> DatabaseId {
     let mut hash = Sha256::new();
-    hash.update(b"rtdb.db.catalog-incarnation.v1");
+    hash.update(b"rtdb.db.catalog-database-id.v1");
     hash.update(database.as_bytes());
-    Incarnation(hash.finalize().into())
+    DatabaseId(hash.finalize().into())
 }
 
 /// The head of a database no flush has published yet.
 pub(crate) fn empty(database: Uuid, catalogs: &Catalogs) -> HeadState {
-    HeadState::empty(incarnation(database), FoldMeta::new(*database.as_bytes()).with_limits(catalogs.fold_meta_limits), &catalogs.store,
+    HeadState::empty(database_id(database), FoldMeta::new(*database.as_bytes()).with_limits(catalogs.fold_meta_limits), &catalogs.store,
         Arc::clone(&catalogs.cache), TrieConfig::default(), catalogs.lineage_keys.clone())
 }
 
 /// Why a published root could not be installed, for the caller to act on: a deterministic refusal quarantines the
-/// incarnation, an unsupported format redirects it to a node that reads it.
+/// database id, an unsupported format redirects it to a node that reads it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum InstallRefusal {
     Refused,
@@ -124,14 +124,14 @@ pub(crate) async fn open(root: ObjectRef, root_publish: &RootPublish, catalogs: 
 }
 
 /// A fork child's head: `parent`'s root at `pin.at`, read in place, checked against the pinned digest, and
-/// re-incarnated so the child's cuts name new pages under its own incarnation while unchanged pages keep the parent's.
+/// re-incarnated so the child's cuts name new pages under its own database id while unchanged pages keep the parent's.
 /// The child's fold metadata is `FoldMeta::fork_child` of the parent's at the pinned root, as of the parent's last batch
 /// at or before `pin.cap` when the fork is capped, with the parent cut as its lineage.
 /// A cap below the root's history floor is refused `basis-retired`: the root's files no longer hold every version there.
 /// Its history floor is the parent's once the pinned root's `RootPublish` is folded.
 pub(crate) async fn open_fork(database: Uuid, parent: Uuid, pin: ForkPin, catalogs: &Catalogs) -> Result<HeadState> {
     let refused = |detail: &dyn std::fmt::Display| InstallRefusal::Refused.anomaly(detail);
-    let name = root_name(incarnation(parent), Pos(pin.at));
+    let name = root_name(database_id(parent), Pos(pin.at));
     let catalog = BoundedCatalog::install(ObjectRef { name, digest: pin.root }, &catalogs.store, catalogs.lineage_keys.object_names().clone(), Arc::clone(&catalogs.cache)).await
         .map_err(|error| match error.category {
             AnomalyCategory::Unavailable | AnomalyCategory::Busy => error,
@@ -146,10 +146,10 @@ pub(crate) async fn open_fork(database: Uuid, parent: Uuid, pin: ForkPin, catalo
         Some(time) => Some(capped_cut(&catalog, &parent_meta, *parent.as_bytes(), pin.at, time, catalogs).await?),
         None => None,
     };
-    let catalog = catalog.reincarnate(incarnation(database))
+    let catalog = catalog.reincarnate(database_id(database))
         .with_published(parent_meta.head().system_time, parent_meta.readable_window(), None);
     let tx_id = i64::try_from(pin.at).map(TxId).map_err(|_| refused(&"the fork position exceeds the transaction id range"))?;
-    let edge = ForkEdge { predecessor: KernelCut { incarnation: incarnation(parent), through: Pos(pin.at) }, evidence: pin.root };
+    let edge = ForkEdge { predecessor: KernelCut { database_id: database_id(parent), through: Pos(pin.at) }, evidence: pin.root };
     let meta = FoldMeta::fork_child(&parent_meta, *parent.as_bytes(), *database.as_bytes(), pin.at, cut, edge, catalogs.fold_meta_limits)
         .map_err(|error| refused(&error))?;
     let system_time = meta.head().system_time;
@@ -224,7 +224,7 @@ pub(crate) async fn batch_at(head: &HeadState, storage: &Arc<BufferPool>, time: 
 
 /// The root an `RootPublish` names: the top page named for its cut `through`.
 pub(crate) fn root(database: Uuid, root_publish: &RootPublish) -> ObjectRef {
-    ObjectRef { name: root_name(incarnation(database), root_publish.through), digest: root_publish.root }
+    ObjectRef { name: root_name(database_id(database), root_publish.through), digest: root_publish.root }
 }
 
 /// The catalog event a log record folds, if any.
@@ -284,7 +284,7 @@ mod tests {
     /// The parent's root at its fold's head, as a flush publishes it.
     async fn pinned(catalogs: &Catalogs, meta: &FoldMeta) -> ForkPin {
         let at = meta.head().basis.position();
-        let empty = BoundedCatalog::empty(incarnation(PARENT), Default::default(), &catalogs.store, catalogs.lineage_keys.object_names().clone(), Arc::clone(&catalogs.cache));
+        let empty = BoundedCatalog::empty(database_id(PARENT), Default::default(), &catalogs.store, catalogs.lineage_keys.object_names().clone(), Arc::clone(&catalogs.cache));
         let (root, _) = write_root(&empty.with_fold_meta(meta).unwrap(), &empty, Pos(at), &catalogs.store).await.unwrap();
         ForkPin { at, root: root.digest, cap: None }
     }

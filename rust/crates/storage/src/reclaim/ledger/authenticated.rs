@@ -3,7 +3,7 @@ use std::{cmp::Reverse, collections::BTreeMap, num::NonZeroUsize, sync::Arc};
 use bytes::{BufMut, Bytes, BytesMut};
 use rtdb_format::keys::PhysicalObjectName;
 use rtdb_reclaim::{
-    Digest, Edge, Edges, Epoch, Grant, Incarnation, Name, Owner, Position, Reason, RecoveryEdges,
+    Digest, Edge, Edges, Epoch, Grant, DatabaseId, Name, Owner, Position, Reason, RecoveryEdges,
     Refusal, RootId, Settled, SourcePosition, Src, State, Target,
     erase::{EraseClip, ErasureIdentity, ForkRetarget, clip_for_commit},
 };
@@ -17,7 +17,7 @@ use crate::{
         deletion::ConfirmedDeletion,
         erase::encode_erasure_state,
         image::{self, KeySettlements},
-        names::{ObjectCoordinate, legacy_incarnation},
+        names::{ObjectCoordinate, legacy_database_id},
         trace::{CasChange, CasObservation, SessionObservation, SessionTransition, observe_grant},
     },
     sealing::cipher::Cipher,
@@ -26,7 +26,7 @@ use crate::{
 /// The authenticated state of one database's reclamation ledger.
 pub struct ReclamationLedger {
     storage: Ledger,
-    database: Incarnation,
+    database: DatabaseId,
     cipher: Arc<Cipher>,
 }
 
@@ -34,26 +34,26 @@ pub struct ReclamationLedger {
 pub struct ReclamationSnapshot {
     storage: LedgerSnapshot,
     state: State,
-    renewals: BTreeMap<Incarnation, u64>,
+    renewals: BTreeMap<DatabaseId, u64>,
     key_settlements: KeySettlements,
     erasure: Bytes,
     cipher: Arc<Cipher>,
 }
 
-/// The latest renewal of a process session in one database incarnation.
+/// The latest renewal of a process session in one database id.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SessionRenewal {
-    database: Incarnation,
-    session: Incarnation,
+    database: DatabaseId,
+    session: DatabaseId,
     revision: u64,
 }
 
 impl SessionRenewal {
-    pub fn database(self) -> Incarnation {
+    pub fn database(self) -> DatabaseId {
         self.database
     }
 
-    pub fn session(self) -> Incarnation {
+    pub fn session(self) -> DatabaseId {
         self.session
     }
 
@@ -103,13 +103,13 @@ pub enum AppliedHoldChange {
 /// Evidence that the writer epoch was installed in this database's ledger.
 #[derive(Debug, Eq, PartialEq)]
 pub struct InstalledEpoch {
-    database: Incarnation,
+    database: DatabaseId,
     epoch: Epoch,
     revision: u64,
 }
 
 impl InstalledEpoch {
-    pub fn database(&self) -> Incarnation {
+    pub fn database(&self) -> DatabaseId {
         self.database
     }
 
@@ -125,13 +125,13 @@ impl InstalledEpoch {
 /// An authenticated inclusive replica trim floor.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct CommittedReplicaTrim {
-    database: Incarnation,
+    database: DatabaseId,
     through: Position,
     revision: u64,
 }
 
 impl CommittedReplicaTrim {
-    pub fn database(self) -> Incarnation {
+    pub fn database(self) -> DatabaseId {
         self.database
     }
 
@@ -154,14 +154,14 @@ pub enum ReplicaTrimOutcome {
 /// An authenticated inclusive trim floor for one source.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CommittedSourceTrim {
-    database: Incarnation,
+    database: DatabaseId,
     source: Src,
     through: SourcePosition,
     revision: u64,
 }
 
 impl CommittedSourceTrim {
-    pub fn database(&self) -> Incarnation {
+    pub fn database(&self) -> DatabaseId {
         self.database
     }
 
@@ -207,8 +207,8 @@ pub enum GrantOutcome {
 }
 
 impl ReclamationLedger {
-    /// Uses the incarnation's stable ledger cipher across writer turnover and data key erasure.
-    pub fn new(storage: Ledger, database: Incarnation, cipher: Arc<Cipher>) -> Self {
+    /// Uses the database id's stable ledger cipher across writer turnover and data key erasure.
+    pub fn new(storage: Ledger, database: DatabaseId, cipher: Arc<Cipher>) -> Self {
         Self {
             storage,
             database,
@@ -216,7 +216,7 @@ impl ReclamationLedger {
         }
     }
 
-    pub fn database(&self) -> Incarnation {
+    pub fn database(&self) -> DatabaseId {
         self.database
     }
 
@@ -247,7 +247,7 @@ impl ReclamationLedger {
         })
     }
 
-    /// Creates the ledger at the first installed epoch of a new incarnation.
+    /// Creates the ledger at the first installed epoch of a new database id.
     pub async fn initialize(&self, epoch: Epoch, erasure: Bytes) -> Result<InstalledEpoch> {
         self.initialize_with_erasure(epoch, None, erasure).await
     }
@@ -324,7 +324,7 @@ fn already_initialized() -> Anomaly {
     Anomaly::new(
         AnomalyCategory::Conflict,
         "rtdb.storage/reclaim-ledger-exists",
-        "The reclamation ledger already exists for this incarnation",
+        "The reclamation ledger already exists for this database id",
     )
 }
 
@@ -467,7 +467,7 @@ impl ReclamationSnapshot {
         let state = rtdb_reclaim::create(
             &self.state,
             edges,
-            legacy_incarnation(name.incarnation),
+            legacy_database_id(name.database_id),
             &ObjectCoordinate::Default(name).name(),
             digest,
             children,
@@ -478,7 +478,7 @@ impl ReclamationSnapshot {
 
     pub(in crate::reclaim) async fn release_allocation(
         self,
-        producer: Incarnation,
+        producer: DatabaseId,
         name: PhysicalObjectName,
     ) -> Result<bool> {
         let name = ObjectCoordinate::Default(name).name();
@@ -603,7 +603,7 @@ impl ReclamationSnapshot {
 
     pub(in crate::reclaim) fn has_session_root(
         &self,
-        session: Incarnation,
+        session: DatabaseId,
         id: RootId,
         target: &Target,
     ) -> bool {
@@ -613,7 +613,7 @@ impl ReclamationSnapshot {
 
     pub(in crate::reclaim) async fn register_session(
         mut self,
-        session: Incarnation,
+        session: DatabaseId,
         root: RootId,
         target: Target,
         edges: &(dyn Edges + Sync),
@@ -644,7 +644,7 @@ impl ReclamationSnapshot {
 
     pub(in crate::reclaim) async fn renew_session(
         mut self,
-        session: Incarnation,
+        session: DatabaseId,
     ) -> Result<CasOutcome> {
         if !self.renewals.contains_key(&session)
             || session_cut_roots(&self.state, session).next().is_none()
@@ -703,7 +703,7 @@ impl ReclamationSnapshot {
 
     pub(in crate::reclaim) fn has_session_coverage(
         &self,
-        session: Incarnation,
+        session: DatabaseId,
         targets: &[Target],
     ) -> bool {
         let current = session_cut_roots(&self.state, session)
@@ -714,7 +714,7 @@ impl ReclamationSnapshot {
 
     pub(in crate::reclaim) async fn replace_session(
         mut self,
-        session: Incarnation,
+        session: DatabaseId,
         edges: &(dyn Edges + Sync),
         targets: &[Target],
     ) -> Result<SessionWrite> {
@@ -749,7 +749,7 @@ impl ReclamationSnapshot {
 
     pub(in crate::reclaim) async fn fence_session_attempt(
         self,
-        session: Incarnation,
+        session: DatabaseId,
     ) -> Result<CasOutcome> {
         let same = self.state.clone();
         self.cas(
@@ -938,7 +938,7 @@ impl ReclamationSnapshot {
 
 fn session_cut_roots(
     state: &State,
-    session: Incarnation,
+    session: DatabaseId,
 ) -> impl Iterator<Item = (RootId, &rtdb_reclaim::Root)> {
     state.roots().filter(move |(_, entry)| {
         entry.owner == Owner::Session(session)
@@ -948,14 +948,14 @@ fn session_cut_roots(
     })
 }
 
-fn associated(database: Incarnation, revision: u64) -> String {
+fn associated(database: DatabaseId, revision: u64) -> String {
     format!(
         "rtdb.reclaim/ledger-v2/session-policy/{}/{revision}",
         rtdb_types::dst_trace::hex(&database.0)
     )
 }
 
-fn associated_legacy(database: Incarnation, revision: u64) -> String {
+fn associated_legacy(database: DatabaseId, revision: u64) -> String {
     format!(
         "rtdb.reclaim/ledger-v2/{}/{revision}",
         rtdb_types::dst_trace::hex(&database.0)
@@ -963,7 +963,7 @@ fn associated_legacy(database: Incarnation, revision: u64) -> String {
 }
 
 fn decode_legacy(
-    database: Incarnation,
+    database: DatabaseId,
     revision: u64,
     plaintext: Bytes,
 ) -> Result<(State, KeySettlements, Bytes)> {
@@ -983,7 +983,7 @@ const SESSION_RECORD_BYTES: usize = 40;
 
 fn encode(
     state: &State,
-    renewals: &BTreeMap<Incarnation, u64>,
+    renewals: &BTreeMap<DatabaseId, u64>,
     key_settlements: &KeySettlements,
     erasure: &[u8],
 ) -> Result<Bytes> {
@@ -1000,9 +1000,9 @@ fn encode(
     Ok(buffer.freeze())
 }
 
-type DecodedLedger = (State, BTreeMap<Incarnation, u64>, KeySettlements, Bytes);
+type DecodedLedger = (State, BTreeMap<DatabaseId, u64>, KeySettlements, Bytes);
 
-fn decode(database: Incarnation, revision: u64, plaintext: Bytes) -> Result<DecodedLedger> {
+fn decode(database: DatabaseId, revision: u64, plaintext: Bytes) -> Result<DecodedLedger> {
     let header = plaintext
         .first_chunk::<16>()
         .ok_or_else(|| invalid("The authenticated ledger header is incomplete"))?;
@@ -1025,7 +1025,7 @@ fn decode(database: Incarnation, revision: u64, plaintext: Bytes) -> Result<Deco
     let mut renewals = BTreeMap::new();
     for record in plaintext[state_end..renewals_end].chunks_exact(SESSION_RECORD_BYTES) {
         let (identity, coordinate) = record.split_at(32);
-        let session = Incarnation(identity.try_into().expect("session identity width"));
+        let session = DatabaseId(identity.try_into().expect("session identity width"));
         let renewed = u64::from_be_bytes(coordinate.try_into().expect("session revision width"));
         if renewed == 0 || renewed > revision || renewals.insert(session, renewed).is_some() {
             return Err(invalid(
@@ -1111,7 +1111,7 @@ mod tests {
     ) -> (Arc<ReclamationLedger>, Arc<SessionRoots>) {
         let ledger = Arc::new(ReclamationLedger::new(
             storage,
-            Incarnation([10; 32]),
+            DatabaseId([10; 32]),
             Arc::new(Cipher::new(&[1; 32]).unwrap()),
         ));
         ledger.initialize(1, Bytes::new()).await.unwrap();
@@ -1129,14 +1129,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn io_region_a_catalog_permit_requires_the_exact_incarnation_and_cut() {
+    async fn io_region_a_catalog_permit_requires_the_exact_database_id_and_cut() {
         use rtdb_types::kernel::{Cut, Pos};
 
         let (ledger, roots) = acknowledged_session().await;
         let older = roots.admit(2, 0).unwrap();
         let newer = roots.admit(3, 0).unwrap();
         let earlier_catalog = Cut {
-            incarnation: ledger.database(),
+            database_id: ledger.database(),
             through: Pos(2),
         };
         let later_catalog = Cut {
@@ -1144,7 +1144,7 @@ mod tests {
             ..earlier_catalog
         };
         let mut foreign_catalog = earlier_catalog;
-        foreign_catalog.incarnation.0[0] ^= 1;
+        foreign_catalog.database_id.0[0] ^= 1;
 
         assert!(matches!(
             older.begin_io_for(later_catalog),
@@ -1249,18 +1249,18 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn ledger_renewals_preserve_the_entire_session_incarnation() {
+    async fn ledger_renewals_preserve_the_entire_session_id() {
         let ledger = ReclamationLedger::new(
             Ledger::memory(),
-            Incarnation([4; 32]),
+            DatabaseId([4; 32]),
             Arc::new(Cipher::new(&[2; 32]).unwrap()),
         );
         ledger.initialize(1, Bytes::new()).await.unwrap();
         let same_suffix = [8; 32];
         let mut distinct = same_suffix;
         distinct[0] = 9;
-        let first = Incarnation(same_suffix);
-        let second = Incarnation(distinct);
+        let first = DatabaseId(same_suffix);
+        let second = DatabaseId(distinct);
         for (root, session) in [(RootId(1), first), (RootId(2), second)] {
             let target = Target {
                 cuts: Some(Cuts::suffix(0)),
@@ -1362,7 +1362,7 @@ mod tests {
         let local = LocalStore::open(directory.path()).unwrap();
         let ledger = Arc::new(ReclamationLedger::new(
             Ledger::local(&local),
-            Incarnation([11; 32]),
+            DatabaseId([11; 32]),
             Arc::new(Cipher::new(&[1; 32]).unwrap()),
         ));
         ledger.initialize(1, Bytes::new()).await.unwrap();
@@ -1451,7 +1451,7 @@ mod tests {
         let b = second.put_at(4, &EmptyEdges, &[], body).await.unwrap();
         assert_eq!(first.producer(), roots.session());
         assert_eq!(second.producer(), roots.session());
-        assert_eq!(a.name.incarnation, b.name.incarnation);
+        assert_eq!(a.name.database_id, b.name.database_id);
         assert_eq!(a.name.sequence + 1, b.name.sequence);
         let state = ledger.read().await.unwrap().state().to_image();
         for allocation in [a, b] {
@@ -1494,7 +1494,7 @@ mod tests {
     async fn ledger_keeps_the_newest_confirmed_recovery_roots() {
         let ledger = Arc::new(ReclamationLedger::new(
             Ledger::memory(),
-            Incarnation([3; 32]),
+            DatabaseId([3; 32]),
             Arc::new(Cipher::new(&[2; 32]).unwrap()),
         ));
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
@@ -1573,7 +1573,7 @@ mod tests {
     async fn allocation_writer_registers_distinct_names_for_equal_bytes() {
         let ledger = Arc::new(ReclamationLedger::new(
             Ledger::memory(),
-            Incarnation([4; 32]),
+            DatabaseId([4; 32]),
             Arc::new(Cipher::new(&[2; 32]).unwrap()),
         ));
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
@@ -1617,7 +1617,7 @@ mod tests {
         let objects: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let ledger = Arc::new(ReclamationLedger::new(
             Ledger::memory(),
-            Incarnation([4; 32]),
+            DatabaseId([4; 32]),
             Arc::new(Cipher::new(&[2; 32]).unwrap()),
         ));
         let initialized = ledger.initialize(1, Bytes::new()).await.unwrap();
@@ -1686,7 +1686,7 @@ mod tests {
         };
         let ledger = Arc::new(ReclamationLedger::new(
             Ledger::memory(),
-            Incarnation([4; 32]),
+            DatabaseId([4; 32]),
             Arc::new(Cipher::new(&[2; 32]).unwrap()),
         ));
         ledger.initialize(1, Bytes::new()).await.unwrap();
@@ -1694,7 +1694,7 @@ mod tests {
         for store in stores {
             let writer = AllocationWriter::new(Arc::clone(&ledger), Arc::clone(&store));
             let name = PhysicalObjectName {
-                incarnation: uuid::Uuid::from_bytes(writer.producer().0[16..].try_into().unwrap()),
+                database_id: uuid::Uuid::from_bytes(writer.producer().0[16..].try_into().unwrap()),
                 sequence: 0,
             };
             let key = ObjectCoordinate::Default(name).key().unwrap();
@@ -1721,7 +1721,7 @@ mod tests {
         let local = Arc::new(LocalStore::open(directory.path()).unwrap());
         let ledger = Arc::new(ReclamationLedger::new(
             Ledger::local(&local),
-            Incarnation([4; 32]),
+            DatabaseId([4; 32]),
             Arc::new(Cipher::new(&[2; 32]).unwrap()),
         ));
         let store: Arc<dyn ObjectStore> = local;
@@ -1765,7 +1765,7 @@ mod tests {
         let retired_key = retired.key().unwrap();
         let foreign = ReclamationLedger::new(
             Ledger::memory(),
-            Incarnation([5; 32]),
+            DatabaseId([5; 32]),
             Arc::new(Cipher::new(&[2; 32]).unwrap()),
         );
         let other: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
@@ -1801,7 +1801,7 @@ mod tests {
     #[tokio::test]
     async fn ledger_reopens_an_authenticated_revision_with_no_session_subrecord() {
         let storage = Ledger::memory();
-        let database = Incarnation([10; 32]);
+        let database = DatabaseId([10; 32]);
         let cipher = Arc::new(Cipher::new(&[2; 32]).unwrap());
         let state = image::encode(
             &install_state(&State::new(database), 1).unwrap(),
@@ -1829,8 +1829,8 @@ mod tests {
 
     #[tokio::test]
     async fn ledger_key_settlement_retains_its_first_confirmed_revision() {
-        let database = Incarnation([11; 32]);
-        let producer = Incarnation([12; 32]);
+        let database = DatabaseId([11; 32]);
+        let producer = DatabaseId([12; 32]);
         let storage = Ledger::memory();
         let cipher = Arc::new(Cipher::new(&[8; 32]).unwrap());
         let ledger = ReclamationLedger::new(storage.clone(), database, Arc::clone(&cipher));
@@ -1929,11 +1929,11 @@ mod tests {
 
         use crate::reclaim::deletion::destroy_key_grant;
 
-        let database = Incarnation([14; 32]);
-        let producer = Incarnation([15; 32]);
+        let database = DatabaseId([14; 32]);
+        let producer = DatabaseId([15; 32]);
         let cipher = Arc::new(Cipher::new(&[8; 32]).unwrap());
         let ledger = ReclamationLedger::new(Ledger::memory(), database, Arc::clone(&cipher));
-        let foreign = ReclamationLedger::new(Ledger::memory(), Incarnation([16; 32]), cipher);
+        let foreign = ReclamationLedger::new(Ledger::memory(), DatabaseId([16; 32]), cipher);
         let key = KeyName {
             domain: database,
             generation: 1,
@@ -2004,7 +2004,7 @@ mod tests {
     async fn ledger_epoch_install_preserves_the_erasure_subrecord() {
         let ledger = ReclamationLedger::new(
             Ledger::memory(),
-            Incarnation([0xff; 32]),
+            DatabaseId([0xff; 32]),
             Arc::new(Cipher::new(&[0x42; 32]).unwrap()),
         );
         let erasure = Bytes::from_static(b"the erasure subrecord");
@@ -2013,7 +2013,7 @@ mod tests {
         assert_eq!(initial.revision(), 1);
         assert!(ledger.initialize(7, Bytes::new()).await.is_err());
         let installed = ledger.install(7).await.unwrap();
-        assert_eq!(installed.database(), Incarnation([0xff; 32]));
+        assert_eq!(installed.database(), DatabaseId([0xff; 32]));
         assert_eq!(installed.epoch(), 7);
         assert_eq!(installed.revision(), 2);
         assert_eq!(ledger.install(7).await.unwrap(), installed);
@@ -2028,9 +2028,9 @@ mod tests {
         let storage = Ledger::memory();
         let cipher = Arc::new(Cipher::new(&[3; 32]).unwrap());
         let first =
-            ReclamationLedger::new(storage.clone(), Incarnation([1; 32]), Arc::clone(&cipher));
+            ReclamationLedger::new(storage.clone(), DatabaseId([1; 32]), Arc::clone(&cipher));
         first.initialize(1, Bytes::new()).await.unwrap();
-        let other = ReclamationLedger::new(storage.clone(), Incarnation([2; 32]), cipher);
+        let other = ReclamationLedger::new(storage.clone(), DatabaseId([2; 32]), cipher);
         assert!(other.read().await.is_err());
 
         let raw = storage.read().await.unwrap();
@@ -2077,7 +2077,7 @@ mod tests {
             .with_exact_allocation_deletion(Arc::new(Provider(provider)));
         let ledger = Arc::new(ReclamationLedger::new(
             ordinary.reclamation_ledger().unwrap(),
-            Incarnation([4; 32]),
+            DatabaseId([4; 32]),
             Arc::new(Cipher::new(&[2; 32]).unwrap()),
         ));
         ledger.initialize(1, Bytes::new()).await.unwrap();
@@ -2125,7 +2125,7 @@ mod tests {
             TerminalReadback, arm_disposal, disposal_inventory,
         };
 
-        let database = Incarnation([19; 32]);
+        let database = DatabaseId([19; 32]);
         let ledger = ReclamationLedger::new(
             Ledger::memory(),
             database,
@@ -2154,7 +2154,7 @@ mod tests {
         let op = plan.disposal_op::<()>(database, |_| [6; 32]);
         let receipt = DisposalRecord::from_readback(plan, 3, [7; 32], &op, |_| [6; 32]).unwrap();
         let terminal = TerminalReadback {
-            incarnation: database,
+            database_id: database,
             final_database_position: 3,
             last_record_digest: [7; 32],
             terminal_digest: [9; 32],
@@ -2213,8 +2213,8 @@ mod tests {
 
     #[tokio::test]
     async fn ledger_commits_erasure_and_key_birth_without_replacing_existing_grants() {
-        let database = Incarnation([4; 32]);
-        let producer = Incarnation([5; 32]);
+        let database = DatabaseId([4; 32]);
+        let producer = DatabaseId([5; 32]);
         let ledger = Arc::new(ReclamationLedger::new(
             Ledger::memory(),
             database,
@@ -2309,8 +2309,8 @@ mod tests {
         };
         use rtdb_types::{Iid, TableRef};
 
-        let database = Incarnation([4; 32]);
-        let producer = Incarnation([5; 32]);
+        let database = DatabaseId([4; 32]);
+        let producer = DatabaseId([5; 32]);
         let ledger = Arc::new(ReclamationLedger::new(
             Ledger::memory(),
             database,
@@ -2343,7 +2343,7 @@ mod tests {
                 scope: Scope::from_entities([(TableRef::new("public", "people"), Iid([1; 16]))]),
             },
             CommittedErase {
-                incarnation: database,
+                database_id: database,
                 position: erase_at,
                 digest: [3; 32],
             },
@@ -2416,7 +2416,7 @@ mod tests {
                     state,
                     &EmptyEdges,
                     RotationReadback {
-                        incarnation: database,
+                        database_id: database,
                         through: rotation_cut,
                         generation: 2,
                         manifest: manifest_name,
@@ -2474,7 +2474,7 @@ mod tests {
     async fn ledger_advances_the_applied_head_with_an_ordered_hold_and_release() {
         let ledger = Arc::new(ReclamationLedger::new(
             Ledger::memory(),
-            Incarnation([4; 32]),
+            DatabaseId([4; 32]),
             Arc::new(Cipher::new(&[2; 32]).unwrap()),
         ));
         ledger.initialize(1, Bytes::new()).await.unwrap();
@@ -2579,7 +2579,7 @@ mod tests {
 
     #[tokio::test]
     async fn ledger_reopens_the_same_residence_through_an_object_store() {
-        let database = Incarnation([4; 32]);
+        let database = DatabaseId([4; 32]);
         let cipher = Arc::new(Cipher::new(&[2; 32]).unwrap());
         let directory = tempfile::tempdir().unwrap();
         let memory: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
@@ -2599,7 +2599,7 @@ mod tests {
             assert_eq!(observed.state().epoch(), Some(7));
             assert!(second.initialize(8, Bytes::new()).await.is_err());
             let wrong_database = reopened
-                .open_reclamation_ledger(Incarnation([5; 32]), Arc::clone(&cipher))
+                .open_reclamation_ledger(DatabaseId([5; 32]), Arc::clone(&cipher))
                 .unwrap();
             assert!(wrong_database.read().await.is_err());
         }
@@ -2608,7 +2608,7 @@ mod tests {
     #[tokio::test]
     async fn ledger_trim_witnesses_require_a_committed_cover_and_the_exact_source() {
         capture_native_trace();
-        let database = Incarnation([4; 32]);
+        let database = DatabaseId([4; 32]);
         let ledger = Arc::new(ReclamationLedger::new(
             Ledger::memory(),
             database,
@@ -2759,10 +2759,10 @@ mod tests {
 
     #[tokio::test]
     async fn ledger_reopens_with_the_same_grant_after_fencing_the_old_writer() {
-        let database = Incarnation([0xff; 32]);
-        let producer = Incarnation([0xfe; 32]);
+        let database = DatabaseId([0xff; 32]);
+        let producer = DatabaseId([0xfe; 32]);
         let object = Name::Obj(ObjectName {
-            incarnation: producer,
+            database_id: producer,
             seq: u64::MAX - 1,
         });
         let directory = tempfile::tempdir().unwrap();

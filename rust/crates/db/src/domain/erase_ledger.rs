@@ -370,7 +370,7 @@ impl LedgerErasures {
         let mut owner = self.database;
         for ancestor in &self.ancestors {
             if at.0 > ancestor.forked_at { break; }
-            owner = Uuid::from_bytes(ancestor.incarnation);
+            owner = Uuid::from_bytes(ancestor.database_id);
         }
         owner
     }
@@ -378,7 +378,7 @@ impl LedgerErasures {
     /// Each database of the chain, with the highest of its positions this database shares.
     fn chain(&self) -> impl Iterator<Item = (Uuid, u64)> + '_ {
         std::iter::once((self.database, u64::MAX))
-            .chain(self.ancestors.iter().map(|ancestor| (Uuid::from_bytes(ancestor.incarnation), ancestor.forked_at)))
+            .chain(self.ancestors.iter().map(|ancestor| (Uuid::from_bytes(ancestor.database_id), ancestor.forked_at)))
     }
 }
 

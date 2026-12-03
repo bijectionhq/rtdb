@@ -31,7 +31,7 @@ impl AdminOptions {
             .ok_or_else(|| invalid("admin requires create or delete"))?;
         let mut endpoint = None;
         let mut authorization_file = None;
-        let mut incarnation = None;
+        let mut database_id = None;
         let mut targets = Vec::new();
         while let Some(arg) = args.next() {
             match arg.as_str() {
@@ -42,13 +42,13 @@ impl AdminOptions {
                     authorization_file =
                         Some(PathBuf::from(option(&mut args, "--authorization-file")?))
                 }
-                "--incarnation" if verb == "create" && incarnation.is_none() => {
-                    let id = option(&mut args, "--incarnation")?;
+                "--database-id" if verb == "create" && database_id.is_none() => {
+                    let id = option(&mut args, "--database-id")?;
                     let id = Uuid::parse_str(&id)
                         .ok()
                         .filter(|id| !id.is_nil())
-                        .ok_or_else(|| invalid("Expected a nonzero deployment incarnation UUID"))?;
-                    incarnation = Some(id.as_bytes().to_vec());
+                        .ok_or_else(|| invalid("Expected a nonzero deployment id UUID"))?;
+                    database_id = Some(id.as_bytes().to_vec());
                 }
                 _ if arg.starts_with('-') => {
                     return Err(invalid(
@@ -62,7 +62,7 @@ impl AdminOptions {
         let operation = match (verb.as_str(), args.as_slice()) {
             ("create", [deployment]) => Operation::Create(proto::CreateDeploymentRequest {
                 deployment: (*deployment).into(),
-                incarnation,
+                database_id,
             }),
             ("delete", [deployment]) => Operation::Delete(proto::DeleteDeploymentRequest {
                 deployment: (*deployment).into(),
@@ -127,10 +127,10 @@ fn option(args: &mut impl Iterator<Item = String>, name: &str) -> Result<String>
 }
 
 fn deployment(reply: proto::Deployment) -> Value {
-    let incarnation = Uuid::from_slice(&reply.incarnation)
+    let database_id = Uuid::from_slice(&reply.database_id)
         .ok()
         .filter(|id| !id.is_nil());
-    json!({"deployment": reply.deployment, "basis": reply.basis.map(|basis| encode_hex(&basis.value)), "incarnation": incarnation})
+    json!({"deployment": reply.deployment, "basis": reply.basis.map(|basis| encode_hex(&basis.value)), "database_id": database_id})
 }
 
 fn encode_hex(bytes: &[u8]) -> String {

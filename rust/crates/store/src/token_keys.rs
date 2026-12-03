@@ -5,20 +5,20 @@ use rtdb_crypt::tokens::{TokenKey, TokenKeys};
 
 use crate::DatabaseKeys;
 use rtdb_storage::{Error, ObjectKey, ObjectStore, ObjectVersionHold};
-use rtdb_types::{Anomaly, AnomalyCategory, PhysicalObjectVersion, Result, kernel::{Incarnation, KeyName}};
+use rtdb_types::{Anomaly, AnomalyCategory, PhysicalObjectVersion, Result, kernel::{DatabaseId, KeyName}};
 
 use crate::objects::read_versioned_bytes;
 
 pub struct StoredTokenKeys {
     store: Arc<dyn ObjectStore>,
     prefix: String,
-    domain: Incarnation,
+    domain: DatabaseId,
     hint: AtomicU64,
 }
 
 impl StoredTokenKeys {
     /// Token key `n` is wrapped under generation `n` of `domain`, so destroying a data generation retires its tokens.
-    pub fn new(store: Arc<dyn ObjectStore>, prefix: String, domain: Incarnation, initial_generation: u64) -> Self {
+    pub fn new(store: Arc<dyn ObjectStore>, prefix: String, domain: DatabaseId, initial_generation: u64) -> Self {
         Self { store, prefix, domain, hint: AtomicU64::new(initial_generation) }
     }
 

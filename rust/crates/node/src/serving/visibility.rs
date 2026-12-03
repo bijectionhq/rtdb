@@ -85,7 +85,7 @@ impl ServingScope {
         let (head, storage, memory) = (source.head, source.storage, source.memory);
         let projected_head = projected(head, storage, memory, &self.labels, head.cut()).await?;
         let position = |basis: Basis| {
-            if basis.incarnation() != projected_head.incarnation() {
+            if basis.database_id() != projected_head.database_id() {
                 return Err(Anomaly::incorrect("rtdb/foreign-basis", "The basis belongs to another read scope"));
             }
             Ok(basis.position())
@@ -97,7 +97,7 @@ impl ServingScope {
         }
         let upper = until.unwrap_or(u64::MAX).min(projected_head.position());
         let raw_after = match request.after {
-            Some(basis) if after > projected_head.position() => Basis::new(basis.incarnation(), head.cut().basis.position()),
+            Some(basis) if after > projected_head.position() => Basis::new(basis.database_id(), head.cut().basis.position()),
             Some(basis) => {
                 // The scope sees no batch a restore undid, so the last raw position of a cursor at a cap can lie inside
                 // the undone interval: the cursor stands at the cap, where it gets the marker.
@@ -105,22 +105,22 @@ impl ServingScope {
                 let cap = head.meta.restores().iter().rev()
                     .find(|restore| restore.position < last.position() && last.position() < restore.at)
                     .map(|restore| restore.position);
-                Basis::new(last.incarnation(), cap.unwrap_or(last.position()))
+                Basis::new(last.database_id(), cap.unwrap_or(last.position()))
             }
-            _ => Basis::new(projected_head.incarnation(), 0),
+            _ => Basis::new(projected_head.database_id(), 0),
         };
         let raw_head = head.cut().basis;
         let bound = head.meta.feed_bound(raw_after.position(), raw_head.position())?;
         let upper = match bound.stop {
             Some(stop) => {
-                let cap = Cut { basis: Basis::new(raw_head.incarnation(), stop.position), system_time: stop.cap };
+                let cap = Cut { basis: Basis::new(raw_head.database_id(), stop.position), system_time: stop.cap };
                 upper.min(projected(head, storage, memory, &self.labels, cap).await?.position())
             }
             // The page carries the marker of a restore whose record lies past the head, so it reads no batch: it
             // advances the reader to the cap, never past it into the undone interval.
             None if bound.through < raw_head.position() => match bound.restored {
                 Some(mark) => {
-                    let cap = Cut { basis: Basis::new(raw_head.incarnation(), mark.position), system_time: mark.cap };
+                    let cap = Cut { basis: Basis::new(raw_head.database_id(), mark.position), system_time: mark.cap };
                     upper.min(projected(head, storage, memory, &self.labels, cap).await?.position()).max(after)
                 }
                 None => upper.min(after),
@@ -176,7 +176,7 @@ impl ServingScope {
             restored: bound.restored,
             scoped_custody: Some((head.cut().basis, BTreeSet::new())),
             groups,
-            through: Basis::new(projected_head.incarnation(), through),
+            through: Basis::new(projected_head.database_id(), through),
             complete: !more && until.is_none_or(|until| until <= projected_head.position()),
             custody_groups: BTreeSet::new(),
             key_generation: source.generation,

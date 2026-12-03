@@ -164,12 +164,12 @@ pub(crate) struct StoreTouches {
 
 impl StoreWatch {
     pub(crate) fn inspect(&self, watches: &StoreWatchIndex, floor: Basis, through: Basis) -> Result<StoreWatchResult> {
-        if floor.incarnation() != through.incarnation() {
-            return Err(Anomaly::fault("rtdb.store/watch-cut", "The Store watch floor belongs to another incarnation"));
+        if floor.database_id() != through.database_id() {
+            return Err(Anomaly::fault("rtdb.store/watch-cut", "The Store watch floor belongs to another database id"));
         }
         let after = self.after.position();
-        let same_incarnation = self.after.incarnation() == through.incarnation();
-        match store_watch_window::cursor(same_incarnation, after, floor.position(), through.position()) {
+        let same_database_id = self.after.database_id() == through.database_id();
+        match store_watch_window::cursor(same_database_id, after, floor.position(), through.position()) {
             store_watch_window::Cursor::Expired => {
                 return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb/cursor-expired", "The Store watch cursor is below the retained floor"));
             }
@@ -184,7 +184,7 @@ impl StoreWatch {
         if !store_watch_window::admits_touch(after, through.position(), touch.position) {
             return Err(Anomaly::fault("rtdb.store/watch-cut", "The Store watch touch is outside the inspected history"));
         }
-        let touched = Basis::new(through.incarnation(), touch.position);
+        let touched = Basis::new(through.database_id(), touch.position);
         Ok(StoreWatchResult { touched: Some(touched), through: touched, matched_ranges: touch.matched_ranges, restored: None })
     }
 
@@ -202,21 +202,21 @@ impl StoreWatch {
 
 #[test]
 fn store_watch_rejects_an_expired_cursor_and_a_touch_past_the_head() {
-    let incarnation = [1; 16];
+    let database_id = [1; 16];
     let watch = StoreWatch {
         ranges: vec![KeyRange { start: b"a".to_vec(), end: Some(b"b".to_vec()) }],
-        after: Basis::new(incarnation, 7),
+        after: Basis::new(database_id, 7),
         deadline: Instant::now(),
     };
-    let head = Basis::new(incarnation, 9);
+    let head = Basis::new(database_id, 9);
     let mut watches = StoreWatchIndex::default();
     watches.record(b"a", 10);
-    let expired = watch.inspect(&watches, Basis::new(incarnation, 8), head).unwrap_err();
+    let expired = watch.inspect(&watches, Basis::new(database_id, 8), head).unwrap_err();
     assert_eq!(expired.category, AnomalyCategory::NotFound);
     let invalid = watch.inspect(&watches, watch.after, head).unwrap_err();
     assert_eq!(invalid.category, AnomalyCategory::Fault);
-    let result = watch.inspect(&watches, watch.after, Basis::new(incarnation, 10)).unwrap();
-    assert_eq!(result.touched, Some(Basis::new(incarnation, 10)));
+    let result = watch.inspect(&watches, watch.after, Basis::new(database_id, 10)).unwrap();
+    assert_eq!(result.touched, Some(Basis::new(database_id, 10)));
     assert_eq!(result.matched_ranges, vec![0]);
 }
 
@@ -276,10 +276,10 @@ impl ChangeSource<'_> {
 pub(crate) const CHANGE_IMAGE_READ_BYTES: u64 = 8 << 20;
 
 pub(crate) async fn change_page(source: ChangeSource<'_>, request: &Changes) -> Result<ChangePage> {
-    let incarnation = source.head.cut().basis.incarnation();
+    let database_id = source.head.cut().basis.database_id();
     let position = |basis: Basis| {
-        if basis.incarnation() != incarnation {
-            return Err(Anomaly::incorrect("rtdb/foreign-basis", "The basis belongs to another database incarnation"));
+        if basis.database_id() != database_id {
+            return Err(Anomaly::incorrect("rtdb/foreign-basis", "The basis belongs to another database id"));
         }
         Ok(basis.position())
     };
@@ -336,7 +336,7 @@ pub(crate) async fn change_page(source: ChangeSource<'_>, request: &Changes) -> 
         restored: bound.restored,
         scoped_custody: None,
         groups: page,
-        through: Basis::new(incarnation, through),
+        through: Basis::new(database_id, through),
         complete: next.is_none() && until.is_none_or(|until| until <= head),
         custody_groups: BTreeSet::new(),
         key_generation: source.generation,
@@ -458,7 +458,7 @@ impl AppliedWatch {
 /// An admitted database attachment. Each mode establishes its own barriers and publishes only applied state.
 #[async_trait]
 pub trait ServingDriver: Send + Sync {
-    fn incarnation(&self) -> [u8; 16];
+    fn database_id(&self) -> [u8; 16];
     fn features(&self) -> &[&str];
     fn token_authority(&self) -> Option<TokenAuthority> { None }
     fn uses_database_tokens(&self) -> bool { false }
@@ -852,7 +852,7 @@ pub(crate) async fn store_touches(
     let batches = batches::read(head, storage, memory, recent, &store, after.position(), bound.through).await?;
     Ok(StoreTouches {
         index: batches::store_touches(&batches),
-        through: Basis::new(through.incarnation(), bound.through),
+        through: Basis::new(through.database_id(), bound.through),
         restored: bound.restored,
     })
 }
@@ -875,7 +875,7 @@ pub(crate) async fn changed_store_keys(
     };
     let batches = batches::read(head, storage, memory, recent, &store, changes.after.position(), bound.through).await?;
     let groups = batches.iter().map(|batch| (batch.cut.basis, batch.writes.len(), batch.store_keys()));
-    let page = changes.page(floor, through, Basis::new(through.incarnation(), bound.through), groups)?;
+    let page = changes.page(floor, through, Basis::new(through.database_id(), bound.through), groups)?;
     Ok(StoreChangedKeys { restored: bound.restored, ..page })
 }
 
@@ -903,7 +903,7 @@ pub async fn current_images(
     for (_, history) in reads.range(table, &[], &[])? {
         let Some(current) = history.iter().find(|event| event.valid_time.contains(cut.system_time)) else { continue };
         let StoredOperation::Put(cells) = &current.operation else { continue };
-        let written = Basis::new(cut.basis.incarnation(), reads::batch_at(head, storage, current.system_from).await?);
+        let written = Basis::new(cut.basis.database_id(), reads::batch_at(head, storage, current.system_from).await?);
         images.push((written, Arc::new(cells.clone())));
     }
     Ok(images)

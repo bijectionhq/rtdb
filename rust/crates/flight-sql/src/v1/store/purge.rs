@@ -6,7 +6,7 @@ use rtdb_node::{Database, DatabaseAccess, SessionIdentity};
 use rtdb_types::{Anomaly, AnomalyCategory, rtdb_v1::Basis};
 use tonic::Status;
 
-use super::{Call, Service, error, incarnation, proto, ranges, writer};
+use super::{Call, Service, error, database_id, proto, ranges, writer};
 use crate::store_release::StoreRelease;
 
 pub(crate) const PURGE_FLOOR: &str = "rtdb.store.v1.PurgeFloor";
@@ -24,7 +24,7 @@ impl TryFrom<proto::PurgeFloorRequest> for PurgePlan {
     type Error = Status;
 
     fn try_from(request: proto::PurgeFloorRequest) -> Result<Self, Self::Error> {
-        let incarnation = incarnation(&request.incarnation)?;
+        let database_id = database_id(&request.database_id)?;
         let since = request.since.ok_or_else(|| error::incorrect("A purge floor states its basis version"))?;
         let keep_from = request.keep_from.ok_or_else(|| error::incorrect("A purge floor states its minimum version"))?;
         let retention_micros = request.retention_micros.filter(|time| *time >= 0)
@@ -40,7 +40,7 @@ impl TryFrom<proto::PurgeFloorRequest> for PurgePlan {
         let binding = request.writer_fence.ok_or_else(|| error::incorrect("A purge floor requires its ordered writer claim"))?;
         let fence = writer::fence(binding.epoch, Some(binding.writer))?;
         let writer = writer::ordered_claim(fence, binding.generation, &binding.claim)?;
-        Ok(Self { since: Basis::new(incarnation, since), keep_from, retention_micros, reads: ranges(request.reads)?, writer })
+        Ok(Self { since: Basis::new(database_id, since), keep_from, retention_micros, reads: ranges(request.reads)?, writer })
     }
 }
 
@@ -87,14 +87,14 @@ impl Service {
         }
         require_purge_credential(call)?;
         let PurgePlan { since, keep_from, retention_micros, reads, writer } = request.try_into()?;
-        let (database, incarnation, _) = self.store_database(call, DatabaseAccess::Write, Some(&since.incarnation())).await?;
+        let (database, database_id, _) = self.store_database(call, DatabaseAccess::Write, Some(&since.database_id())).await?;
         let driver = database.serving_driver().ok_or_else(|| error::unsupported(PURGE_FLOOR))?;
         call.session.caller.principal.revalidate(self.0.node.now()).await.map_err(error::anomaly)?;
         self.check_purge_attachment(call, &database)?;
         driver.publish_store_purge_floor(since, keep_from, retention_micros, reads, writer, call.request_reservation(), &call.cancellation)
             .await.map_err(error::purge_floor)?;
         self.check_purge_attachment(call, &database)?;
-        Ok(proto::PurgeFloorReply { incarnation: incarnation.to_vec(), keep_from: Some(keep_from) }.encode_to_vec())
+        Ok(proto::PurgeFloorReply { database_id: database_id.to_vec(), keep_from: Some(keep_from) }.encode_to_vec())
     }
 }
 
@@ -104,7 +104,7 @@ mod tests {
 
     fn plan() -> proto::PurgeFloorRequest {
         proto::PurgeFloorRequest {
-            incarnation: vec![9; 16], since: Some(0), keep_from: Some(0),
+            database_id: vec![9; 16], since: Some(0), keep_from: Some(0),
             reads: vec![
                 proto::KeyRange { start: vec![9], end: None },
                 proto::KeyRange { start: vec![1], end: Some(vec![2]) },
@@ -115,7 +115,7 @@ mod tests {
     }
 
     #[test]
-    fn checked_purge_plan_preserves_incarnation_zero_and_exact_guards() {
+    fn checked_purge_plan_preserves_database_id_zero_and_exact_guards() {
         let checked = PurgePlan::try_from(plan()).unwrap();
         assert_eq!(checked.since, Basis::new([9; 16], 0));
         assert_eq!(checked.keep_from, 0);
@@ -131,10 +131,10 @@ mod tests {
     }
 
     #[test]
-    fn purge_plan_requires_incarnation_versions_and_nonempty_guard_ranges() {
+    fn purge_plan_requires_database_id_versions_and_nonempty_guard_ranges() {
         for request in [
-            proto::PurgeFloorRequest { incarnation: vec![], ..plan() },
-            proto::PurgeFloorRequest { incarnation: vec![1; 15], ..plan() },
+            proto::PurgeFloorRequest { database_id: vec![], ..plan() },
+            proto::PurgeFloorRequest { database_id: vec![1; 15], ..plan() },
             proto::PurgeFloorRequest { since: None, ..plan() },
             proto::PurgeFloorRequest { keep_from: None, ..plan() },
             proto::PurgeFloorRequest { retention_micros: None, ..plan() },

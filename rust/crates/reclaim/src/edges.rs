@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::RangeInclusive;
 
-use crate::{Digest, Incarnation, Name, Position, SourcePosition, Src};
+use crate::{Digest, DatabaseId, Name, Position, SourcePosition, Src};
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct Edge {
@@ -12,7 +12,7 @@ pub struct Edge {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Scope {
     Names(BTreeSet<Name>),
-    Producer(Incarnation),
+    Producer(DatabaseId),
     Database,
 }
 

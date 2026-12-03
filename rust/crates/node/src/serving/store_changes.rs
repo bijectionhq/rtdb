@@ -29,7 +29,7 @@ pub struct StoreChangedKeys {
 impl StoreChanges {
     pub fn new(mut ranges: Vec<KeyRange>, after: Basis, through: Basis, after_key: Option<Vec<u8>>, limit: usize) -> Result<Self> {
         if ranges.is_empty() || ranges.len() > MAX_RANGES || !(1..=MAX_PAGE_ENTRIES).contains(&limit)
-            || after.incarnation() != through.incarnation() || after > through
+            || after.database_id() != through.database_id() || after > through
             || after_key.as_ref().is_some_and(|key| after == through || !ranges.iter().any(|range| range.contains(key)))
         {
             return Err(Anomaly::incorrect("rtdb.store/change-range", "Invalid Store change interval, ranges or page limit"));
@@ -72,7 +72,7 @@ impl StoreChanges {
     pub(crate) fn page<'a, K: Iterator<Item = &'a [u8]>>(
         &self, floor: Basis, head: Basis, upper: Basis, groups: impl IntoIterator<Item = (Basis, usize, K)>,
     ) -> Result<StoreChangedKeys> {
-        if self.after.incarnation() != head.incarnation() || self.after < floor {
+        if self.after.database_id() != head.database_id() || self.after < floor {
             return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb/cursor-expired", "The Store change cursor is below the retained floor"));
         }
         if self.through > head {
@@ -126,7 +126,7 @@ impl StoreChanges {
         }
         if keys.is_empty() { return Ok(StoreChangedKeys::covered(version)); }
         let covered_through = if more {
-            Basis::new(version.incarnation(), version.position() - 1)
+            Basis::new(version.database_id(), version.position() - 1)
         } else {
             version
         };

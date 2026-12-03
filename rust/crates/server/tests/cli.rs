@@ -66,7 +66,7 @@ fn the_in_process_multi_runtime_is_gone_from_dev_and_node() {
         &["dev", "--multi"],
         &["dev", "--multi-log", "log.json"],
         &["dev", "--multi-tls-dir", "tls"],
-        &["dev", "--incarnation", "01234567-89ab-4def-8000-000000000001"],
+        &["dev", "--database-id", "01234567-89ab-4def-8000-000000000001"],
         &["dev", "--custody-provider-config", "provider.yaml"],
         &["node", "--multi", "-f", "cluster.yaml"],
         &["node", "--config-env", "MULTI_NODE_YAML"],

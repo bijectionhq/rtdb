@@ -15,7 +15,7 @@ pub mod store_watch_drain;
 pub use source::SourceAdmissionKey;
 pub mod tokens;
 
-use rtdb_types::{Anomaly, AnomalyCategory, Result, kernel::Incarnation};
+use rtdb_types::{Anomaly, AnomalyCategory, Result, kernel::DatabaseId};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 use zeroize::Zeroizing;
@@ -238,7 +238,7 @@ pub fn open_detached(
 /// Opens a record sealed in `domain`. A destroyed generation reads as `erased_under_view`.
 pub async fn open(
     keys: &dyn KeyService,
-    domain: Incarnation,
+    domain: DatabaseId,
     context: Context,
     envelope: &[u8],
 ) -> Result<Plaintext> {

@@ -33,7 +33,7 @@ pub struct EntryTag {
     pub lineage: LineageId,
 }
 
-/// A custody group, named with the incarnation that created it.
+/// A custody group, named with the database id that created it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CustodyTag {
     pub origin: [u8; 16],

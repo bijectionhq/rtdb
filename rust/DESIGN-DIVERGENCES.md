@@ -174,7 +174,7 @@ On remote stores with catalog-ledger coordination, level >= 1 trie releases go t
 For RTDB's expiring receipt tables (`xt.idempotency_receipts`, `xt.bounded_retry_receipts`, `xt.rtdb_replay_keys`, and placed-attempt tables), compaction folds every L0 into L1 and GC deletes their L0 files (framed for XTDB refusal).
 
 **Why.**
-RTDB's secondary indexes, native v1 incarnations, and expiring receipt tables need dedicated storage namespaces and safe versioned deletion.
+RTDB's secondary indexes, native v1 database ids, and expiring receipt tables need dedicated storage namespaces and safe versioned deletion.
 
 **What a user sees.**
 An XTDB node running GC against a bucket that also holds RTDB-only prefixes would leak those objects.
@@ -325,7 +325,7 @@ Offline repair and active standalone compaction work out of the box without a li
 ### 2.6 Additional log backends and native Kafka Connect plugin model
 
 **What differs.**
-Alongside InMemory, Local, ReadOnlyLocal, and Kafka, RTDB supports Classic Logkeeper quorum logs and, for Multi, Logkeeper virtual logs: one log per database incarnation, written by the node whose `Writer` claim the keepers admitted.
+Alongside InMemory, Local, ReadOnlyLocal, and Kafka, RTDB supports Classic Logkeeper quorum logs and, for Multi, Logkeeper virtual logs: one log per database id, written by the node whose `Writer` claim the keepers admitted.
 For Kafka, RTDB uses `librdkafka`, translates supported Java client properties, and refuses `transactional.id`.
 The native adapter supports Kerberos login, unsecured OAuthBearer login for development, and client-credentials OIDC with token refresh.
 For OIDC, list the exact token endpoint in `RTDB_KAFKA_OAUTHBEARER_ALLOWED_URLS` before opening a broker client.

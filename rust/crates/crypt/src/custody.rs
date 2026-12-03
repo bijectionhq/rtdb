@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, future::Future, pin::Pin, sync::Arc};
 
 use ring::{aead::{AES_256_GCM, Aad, LessSafeKey, NONCE_LEN, Nonce, UnboundKey}, rand::{SecureRandom, SystemRandom}};
-use rtdb_types::{Anomaly, Result, kernel::Incarnation};
+use rtdb_types::{Anomaly, Result, kernel::DatabaseId};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 use zeroize::Zeroizing;
@@ -32,43 +32,43 @@ enum Keys {
     Home(Arc<dyn CustodyKeys>),
 }
 
-/// A custody group's key belongs to the incarnation that created the group, its origin, so a fork child reads the
+/// A custody group's key belongs to the database id that created the group, its origin, so a fork child reads the
 /// groups it inherits under its ancestor's key and seals its own new groups under its own.
 #[derive(Clone)]
 pub struct CustodyVault {
-    incarnation: Uuid,
+    database_id: Uuid,
     keys: Keys,
-    /// The groups an ancestor created, by origin; every other group is this incarnation's own.
+    /// The groups an ancestor created, by origin; every other group is this database id's own.
     inherited: Arc<BTreeMap<[u8; 16], Uuid>>,
 }
 
 impl CustodyVault {
     /// A classic vault, whose group keys are generations of `keys`.
-    pub fn new(incarnation: Uuid, keys: Arc<dyn KeyService>) -> Self {
-        Self { incarnation, keys: Keys::Service(keys), inherited: Arc::default() }
+    pub fn new(database_id: Uuid, keys: Arc<dyn KeyService>) -> Self {
+        Self { database_id, keys: Keys::Service(keys), inherited: Arc::default() }
     }
 
     /// A Multi vault, whose group keys are in the key home.
-    pub fn in_home(incarnation: Uuid, keys: Arc<dyn CustodyKeys>) -> Self {
-        Self { incarnation, keys: Keys::Home(keys), inherited: Arc::default() }
+    pub fn in_home(database_id: Uuid, keys: Arc<dyn CustodyKeys>) -> Self {
+        Self { database_id, keys: Keys::Home(keys), inherited: Arc::default() }
     }
 
     /// This vault as a fold with these `(group, origin)` custody groups resolves them; a vault that never learns a
-    /// group's origin derives it from its own incarnation.
+    /// group's origin derives it from its own database id.
     pub fn with_origins(self, origins: impl IntoIterator<Item = ([u8; 16], [u8; 16])>) -> Self {
-        let own = *self.incarnation.as_bytes();
+        let own = *self.database_id.as_bytes();
         let inherited = origins.into_iter().filter(|(_, origin)| *origin != own)
             .map(|(group, origin)| (group, Uuid::from_bytes(origin))).collect();
         Self { inherited: Arc::new(inherited), ..self }
     }
 
-    /// Whether `group`'s key is this incarnation's, which only its own revocation may destroy.
+    /// Whether `group`'s key is this database id's, which only its own revocation may destroy.
     pub fn owns(&self, group: [u8; 16]) -> bool {
         !self.inherited.contains_key(&group)
     }
 
     fn origin(&self, group: [u8; 16]) -> Uuid {
-        *self.inherited.get(&group).unwrap_or(&self.incarnation)
+        *self.inherited.get(&group).unwrap_or(&self.database_id)
     }
 
     pub async fn create(&self, group: [u8; 16]) -> Result<()> {
@@ -124,7 +124,7 @@ impl CustodyVault {
         keys.destroy(grant).await
     }
 
-    /// Destroys the key of `group`, one this incarnation owns, for every fork of its family; repeatable.
+    /// Destroys the key of `group`, one this database id owns, for every fork of its family; repeatable.
     pub async fn revoke(&self, group: [u8; 16]) -> Result<()> {
         let Keys::Home(keys) = &self.keys else {
             return Err(Anomaly::incorrect("rtdb.crypt/custody-revoke", "A classic custody group is destroyed under a reclamation grant"));
@@ -132,7 +132,7 @@ impl CustodyVault {
         if !self.owns(group) {
             return Err(Anomaly::incorrect("rtdb.crypt/custody-revoke", "Only the database that created a custody group destroys its key"));
         }
-        keys.revoke(self.incarnation, group).await
+        keys.revoke(self.database_id, group).await
     }
 
     /// The name of `group`'s key: a classic P5 generation, named by the group's origin.
@@ -143,7 +143,7 @@ impl CustodyVault {
         digest.update(origin.as_bytes());
         digest.update(group);
         ServiceGeneration {
-            domain: Incarnation(digest.finalize().into()),
+            domain: DatabaseId(digest.finalize().into()),
             generation: 0,
         }
     }

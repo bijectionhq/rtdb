@@ -12,14 +12,14 @@ use vstd::prelude::*;
 /// Whether a decoded `proto::AppendRequest` passes pre-ordering structural
 /// checks (`StoreAppendInput::parse`):
 /// - idempotency key length valid (`16..=64`),
-/// - stated incarnation non-empty,
+/// - stated database id non-empty,
 /// - half-open clock window `[not_before, before)` non-empty (`not_before < before`),
 /// - optional `ClaimAlternative` names EITHER a bound with empty claims OR
 ///   non-empty claims with no bound.
 #[cfg_attr(verus_keep_ghost, verus_spec(admitted => ensures
     admitted <==> (
         key_valid
-        && incarnation_nonempty
+        && database_id_nonempty
         && match (not_before, before) {
             (Some(start), Some(end)) => start < end,
             _ => true,
@@ -29,14 +29,14 @@ use vstd::prelude::*;
 ))]
 pub fn admits_append_parse(
     key_valid: bool,
-    incarnation_nonempty: bool,
+    database_id_nonempty: bool,
     not_before: Option<i64>,
     before: Option<i64>,
     has_alternative: bool,
     alt_has_bound: bool,
     alt_claims_empty: bool,
 ) -> bool {
-    if !key_valid || !incarnation_nonempty {
+    if !key_valid || !database_id_nonempty {
         return false;
     }
     if match (not_before, before) {

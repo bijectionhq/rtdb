@@ -70,7 +70,7 @@ impl<'a> Carrier<'a> {
             .and_then(|bytes| bytes.try_into().ok()).ok_or_else(invalid)?;
         let publication = u64::from_be_bytes(order[8..16].try_into().expect("fixed event stamp"));
         let cut = view.cut();
-        let expected = rtdb_types::rtdb_v1::Basis::new(cut.basis.incarnation(), publication);
+        let expected = rtdb_types::rtdb_v1::Basis::new(cut.basis.database_id(), publication);
         let witness_key = original_epoch_event_key(event_key);
         let witness = view.row(&witness_key)?.ok_or_else(invalid)?;
         let (original, rest) = value_of(witness)?.split_first_chunk::<16>().ok_or_else(invalid)?;
@@ -78,7 +78,7 @@ impl<'a> Carrier<'a> {
         let manifest = u64::from_be_bytes(manifest.try_into().map_err(|_| invalid())?);
         work.record_entry(&witness_key, 16 + 88 + 8)?;
         let event = view.row(event_key)?.ok_or_else(invalid)?;
-        if *original != cut.basis.incarnation() || owner != self.owner || publication == 0
+        if *original != cut.basis.database_id() || owner != self.owner || publication == 0
             || written_basis(witness) != Some(expected) || written_basis(event) != Some(expected)
             || manifest < derive::DERIVE_ORDINAL_BASE
         {

@@ -19,26 +19,26 @@ use crate::{
     wire,
 };
 
-pub(crate) const INCARNATION_HEADER: &str = "x-rtdb-store-timed-incarnation-bin";
+pub(crate) const DATABASE_ID_HEADER: &str = "x-rtdb-store-timed-database-id-bin";
 const MAX_BODY_BYTES: usize = (64 << 20) - 1024;
 const BEGIN_TIMEOUT: Duration = Duration::from_secs(30);
 
-pub(crate) fn requested_incarnation(metadata: &MetadataMap) -> Result<Option<[u8; 16]>, Status> {
+pub(crate) fn requested_database_id(metadata: &MetadataMap) -> Result<Option<[u8; 16]>, Status> {
     let values = metadata.get_all(TIMED_APPEND_CAPABILITY);
     let mut values = values.iter();
-    let pins = metadata.get_all_bin(INCARNATION_HEADER);
+    let pins = metadata.get_all_bin(DATABASE_ID_HEADER);
     let mut pins = pins.iter();
     match (values.next(), pins.next()) {
         (None, None) => Ok(None),
         (Some(version), Some(pin)) if version == "1" && values.next().is_none() && pins.next().is_none() => {
-            let bytes = pin.to_bytes().map_err(|_| error::incorrect("Invalid timed Store incarnation header"))?;
-            let incarnation = super::incarnation(&bytes)?;
-            if incarnation == [0; 16] {
-                return Err(error::incorrect("Timed Store requires a nonzero incarnation"));
+            let bytes = pin.to_bytes().map_err(|_| error::incorrect("Invalid timed Store database id header"))?;
+            let database_id = super::database_id(&bytes)?;
+            if database_id == [0; 16] {
+                return Err(error::incorrect("Timed Store requires a nonzero database id"));
             }
-            Ok(Some(incarnation))
+            Ok(Some(database_id))
         },
-        _ => Err(error::incorrect("A timed Store capability offer requires one version and one incarnation")),
+        _ => Err(error::incorrect("A timed Store capability offer requires one version and one database id")),
     }
 }
 
@@ -97,11 +97,11 @@ impl Service {
     async fn require_timed_store_attachment(
         &self,
         database: &Database,
-        incarnation: [u8; 16],
+        database_id: [u8; 16],
     ) -> Result<(), Status> {
         let driver = database.serving_driver().ok_or_else(unavailable)?;
-        if driver.incarnation() != incarnation {
-            return Err(Status::failed_precondition("The timed Store incarnation changed"));
+        if driver.database_id() != database_id {
+            return Err(Status::failed_precondition("The timed Store database id changed"));
         }
         if database.read_only() {
             return Err(unavailable());
@@ -113,7 +113,7 @@ impl Service {
     }
 
     pub(crate) async fn admit_timed_store_handshake(
-        &self, caller: &Caller, database: &str, incarnation: [u8; 16],
+        &self, caller: &Caller, database: &str, database_id: [u8; 16],
     ) -> Result<(Arc<Database>, TimedStoreSession), Status> {
         let writer = self.timed_store_writer(caller)?;
         let catalog = self.0.node.catalog();
@@ -121,14 +121,14 @@ impl Service {
             return Err(unavailable());
         }
         if database.contains('@') {
-            return Err(error::incorrect("The timed Store handshake names its database and incarnation separately"));
+            return Err(error::incorrect("The timed Store handshake names its database and database id separately"));
         }
         caller.principal.authorize_database(database, DatabaseAccess::Write).map_err(error::anomaly)?;
         let database = catalog.database(database).map_err(error::anomaly)?;
-        self.require_timed_store_attachment(&database, incarnation).await?;
-        let clock = writer.clocks.clock_for(database.application_placement(), incarnation).await.map_err(error::anomaly)?
-            .filter(|clock| clock.supports_timed_store(incarnation)).ok_or_else(unavailable)?;
-        Ok((database, TimedStoreSession { incarnation, clock }))
+        self.require_timed_store_attachment(&database, database_id).await?;
+        let clock = writer.clocks.clock_for(database.application_placement(), database_id).await.map_err(error::anomaly)?
+            .filter(|clock| clock.supports_timed_store(database_id)).ok_or_else(unavailable)?;
+        Ok((database, TimedStoreSession { database_id, clock }))
     }
 
     async fn timed_store_target(
@@ -140,13 +140,13 @@ impl Service {
             return Err(Status::permission_denied("Timed Store requires the installed Kernel writer"));
         }
         self.timed_store_writer(&call.session.caller)?;
-        let (database, incarnation, scope) = self.store_database(call, DatabaseAccess::Write, Some(&session.incarnation)).await?;
+        let (database, database_id, scope) = self.store_database(call, DatabaseAccess::Write, Some(&session.database_id)).await?;
         if scope.is_some() {
             return Err(unavailable());
         }
-        self.require_timed_store_attachment(&database, incarnation).await?;
+        self.require_timed_store_attachment(&database, database_id).await?;
         self.check_attachment(call, &database)?;
-        Ok((database, incarnation, session.clock.clone()))
+        Ok((database, database_id, session.clock.clone()))
     }
 
     pub(crate) async fn timed_store_exchange(
@@ -157,7 +157,7 @@ impl Service {
         if call.minted {
             return Err(Status::permission_denied("Timed Store requires an authenticated Store session"));
         }
-        let (database, incarnation, clock) = self.timed_store_target(&call).await.map_err(|status| call.error(status))?;
+        let (database, database_id, clock) = self.timed_store_target(&call).await.map_err(|status| call.error(status))?;
         let mut input = Input { stream, remaining: self.0.config.maximum_message_bytes.min(MAX_BODY_BYTES) };
         let first = call.cancellation.run_until_cancelled(tokio::time::timeout(BEGIN_TIMEOUT, input.message(&call))).await
             .ok_or_else(crate::error::cancelled)?
@@ -167,13 +167,13 @@ impl Service {
         };
         let preview = begin.preview.ok_or_else(|| error::incorrect("Missing Kernel authorization preview"))?;
         let effect = begin.effect.ok_or_else(|| error::incorrect("Missing timed Store effect"))?;
-        let fence = append_fence(&preview, incarnation)?;
-        if append_fence(&effect, incarnation)? != fence || preview.key == effect.key {
+        let fence = append_fence(&preview, database_id)?;
+        if append_fence(&effect, database_id)? != fence || preview.key == effect.key {
             return Err(error::incorrect("The timed Store pair needs matching writer fences and different keys"));
         }
         let shape = companion_shape(preview.clone());
-        let (preview, validation) = StoreAppendInput::parse(preview)?.transaction(incarnation, None, true, false, Arc::clone(&memory))?;
-        let (effect, effect_validation) = StoreAppendInput::parse(effect)?.transaction(incarnation, None, true, false, memory)?;
+        let (preview, validation) = StoreAppendInput::parse(preview)?.transaction(database_id, None, true, false, Arc::clone(&memory))?;
+        let (effect, effect_validation) = StoreAppendInput::parse(effect)?.transaction(database_id, None, true, false, memory)?;
         if validation || effect_validation {
             return Err(error::incorrect("The timed Store pair requires two appends with effects"));
         }
@@ -186,7 +186,7 @@ impl Service {
             Timestamp(begin.log_before_micros),
             fixed_bytes(begin.receiver_certificate_sha256, "receiver certificate digest")?,
         ).map_err(error::anomaly)?;
-        clock.admit_timed_store(incarnation, decision_before, log_cutoff).await.map_err(error::anomaly)?;
+        clock.admit_timed_store(database_id, decision_before, log_cutoff).await.map_err(error::anomaly)?;
         self.check_attachment(&call, &database)?;
 
         let call = Arc::new(call);
@@ -198,7 +198,7 @@ impl Service {
             let service = service.clone();
             Box::new(move |commitment| Box::pin(async move {
                 call.cancellation.run_until_cancelled(async {
-                    if commitment.incarnation.as_bytes() != &incarnation
+                    if commitment.database_id.as_bytes() != &database_id
                         || commitment.db_log != application_log
                         || commitment.effect == [0; 32]
                     {
@@ -210,13 +210,13 @@ impl Service {
                     let proto::timed_append_input::Message::Confirm(confirmed) = message else {
                         return Err(protocol_error(error::incorrect("Expected the Kernel authorization confirmation")));
                     };
-                    if append_fence(&confirmed, incarnation).map_err(protocol_error)? != fence
+                    if append_fence(&confirmed, database_id).map_err(protocol_error)? != fence
                         || companion_shape(confirmed.clone()) != shape
                     {
                         return Err(protocol_error(error::incorrect("The Kernel confirmation changed its prepared append shape")));
                     }
                     let (confirmed, _) = StoreAppendInput::parse(confirmed).map_err(protocol_error)?
-                        .transaction(incarnation, None, true, false, memory).map_err(protocol_error)?;
+                        .transaction(database_id, None, true, false, memory).map_err(protocol_error)?;
                     input.end().await.map_err(protocol_error)?;
                     call.session.caller.principal.revalidate(service.0.node.now()).await?;
                     service.check_attachment(&call, &database).map_err(protocol_error)?;
@@ -248,7 +248,7 @@ impl Service {
             }.map_err(error::timed_append)?;
             let commitment = commitment.ok_or_else(|| Status::internal("The timed Store committed without its preparation"))?;
             service.check_attachment(&call, &database)?;
-            let receipt = committed_reply(incarnation, decision_before, commitment, committed)?;
+            let receipt = committed_reply(database_id, decision_before, commitment, committed)?;
             service.publish();
             yield frame(proto::timed_append_output::Message::Committed(receipt));
         });
@@ -258,9 +258,9 @@ impl Service {
     }
 }
 
-fn append_fence(request: &proto::AppendRequest, incarnation: [u8; 16]) -> Result<Option<proto::WriterFence>, Status> {
-    if request.incarnation.as_slice() != incarnation {
-        return Err(Status::failed_precondition("The timed Store incarnation changed"));
+fn append_fence(request: &proto::AppendRequest, database_id: [u8; 16]) -> Result<Option<proto::WriterFence>, Status> {
+    if request.database_id.as_slice() != database_id {
+        return Err(Status::failed_precondition("The timed Store database id changed"));
     }
     Ok(request.writer_fence.clone())
 }
@@ -281,7 +281,7 @@ fn fixed_bytes<const N: usize>(bytes: Vec<u8>, field: &str) -> Result<[u8; N], S
 fn wire_commitment(commitment: TimedStoreCommitment) -> proto::TimedAppendCommitment {
     proto::TimedAppendCommitment {
         db_log: commitment.db_log.0.as_bytes().to_vec(),
-        incarnation: commitment.incarnation.as_bytes().to_vec(),
+        database_id: commitment.database_id.as_bytes().to_vec(),
         position: commitment.position,
         effect_sha256: commitment.effect.to_vec(),
     }
@@ -292,18 +292,18 @@ fn wire_time(time: SignedTime) -> proto::SignedTimeInterval {
 }
 
 fn committed_reply(
-    incarnation: [u8; 16],
+    database_id: [u8; 16],
     decision_before: Timestamp,
     commitment: TimedStoreCommitment,
     committed: TimedStoreReceipt,
 ) -> Result<proto::TimedAppendReceipt, Status> {
-    if committed.receipt.basis.incarnation() != incarnation
+    if committed.receipt.basis.database_id() != database_id
         || committed.admitted.upper >= decision_before
         || committed.durable_by.lower < committed.admitted.lower
     {
         return Err(Status::internal("The timed Store acknowledgement differs from its admission"));
     }
-    let reply = append_reply(incarnation, Ok(committed.receipt), false)?;
+    let reply = append_reply(database_id, Ok(committed.receipt), false)?;
     if !matches!(reply.outcome, Some(proto::append_reply::Outcome::Committed(_))) {
         return Err(Status::internal("The timed Store did not commit its prepared effect"));
     }
@@ -344,7 +344,7 @@ mod tests {
         proto::AppendRequest {
             claim_alternative: None,
             key: vec![1; 16],
-            incarnation: vec![2; 16],
+            database_id: vec![2; 16],
             since: 7,
             writes: vec![proto::Write {
                 key: b"authorization".to_vec(),
@@ -357,24 +357,24 @@ mod tests {
     }
 
     #[test]
-    fn timed_append_capability_requires_one_known_version_and_exact_incarnation() {
+    fn timed_append_capability_requires_one_known_version_and_exact_database_id() {
         let mut metadata = MetadataMap::new();
-        assert_eq!(requested_incarnation(&metadata).unwrap(), None);
-        metadata.insert_bin(INCARNATION_HEADER, tonic::metadata::MetadataValue::from_bytes(&[4; 16]));
-        assert!(requested_incarnation(&metadata).is_err());
+        assert_eq!(requested_database_id(&metadata).unwrap(), None);
+        metadata.insert_bin(DATABASE_ID_HEADER, tonic::metadata::MetadataValue::from_bytes(&[4; 16]));
+        assert!(requested_database_id(&metadata).is_err());
         metadata.insert(TIMED_APPEND_CAPABILITY, "0".parse().unwrap());
-        assert!(requested_incarnation(&metadata).is_err());
+        assert!(requested_database_id(&metadata).is_err());
         metadata.insert(TIMED_APPEND_CAPABILITY, "1".parse().unwrap());
-        assert_eq!(requested_incarnation(&metadata).unwrap(), Some([4; 16]));
-        metadata.append_bin(INCARNATION_HEADER, tonic::metadata::MetadataValue::from_bytes(&[4; 16]));
-        assert!(requested_incarnation(&metadata).is_err());
-        metadata.remove_bin(INCARNATION_HEADER);
-        assert!(requested_incarnation(&metadata).is_err());
-        metadata.insert_bin(INCARNATION_HEADER, tonic::metadata::MetadataValue::from_bytes(&[0; 16]));
-        assert!(requested_incarnation(&metadata).is_err());
-        metadata.insert_bin(INCARNATION_HEADER, tonic::metadata::MetadataValue::from_bytes(&[4; 16]));
+        assert_eq!(requested_database_id(&metadata).unwrap(), Some([4; 16]));
+        metadata.append_bin(DATABASE_ID_HEADER, tonic::metadata::MetadataValue::from_bytes(&[4; 16]));
+        assert!(requested_database_id(&metadata).is_err());
+        metadata.remove_bin(DATABASE_ID_HEADER);
+        assert!(requested_database_id(&metadata).is_err());
+        metadata.insert_bin(DATABASE_ID_HEADER, tonic::metadata::MetadataValue::from_bytes(&[0; 16]));
+        assert!(requested_database_id(&metadata).is_err());
+        metadata.insert_bin(DATABASE_ID_HEADER, tonic::metadata::MetadataValue::from_bytes(&[4; 16]));
         metadata.append(TIMED_APPEND_CAPABILITY, "1".parse().unwrap());
-        assert!(requested_incarnation(&metadata).is_err());
+        assert!(requested_database_id(&metadata).is_err());
     }
 
     #[test]
@@ -401,12 +401,12 @@ mod tests {
     }
 
     #[test]
-    fn timed_append_without_transport_fence_still_requires_the_exact_incarnation() {
+    fn timed_append_without_transport_fence_still_requires_the_exact_database_id() {
         let mut preview = companion();
         preview.writer_fence = None;
         assert_eq!(append_fence(&preview, [2; 16]).unwrap(), None);
         assert!(append_fence(&preview, [3; 16]).is_err());
-        preview.incarnation.clear();
+        preview.database_id.clear();
         assert!(append_fence(&preview, [2; 16]).is_err());
     }
 

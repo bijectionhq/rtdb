@@ -19,10 +19,10 @@ syntax = "proto3";
 //   rtdb.store.v1.ClaimWriter ClaimWriterRequest -> ClaimWriterReply
 //   rtdb.store.v1.PurgeFloor PurgeFloorRequest -> PurgeFloorReply (Multi writer)
 //
-// A version is a commit position within one store incarnation. A reset starts
-// a new incarnation; a request naming another incarnation fails with
+// A version is a commit position within one store database id. A reset starts
+// a new database id; a request naming another database id fails with
 // FAILED_PRECONDITION and the caller starts again from a fresh read. An
-// in-place restore keeps the incarnation, and Watch and ChangedKeys report it
+// in-place restore keeps the database id, and Watch and ChangedKeys report it
 // with StoreRestored to every cursor that crosses its record.
 //
 // A stamp is what the store assigns a committing append under its ordering:
@@ -53,7 +53,7 @@ message ReadRequest {
   // Absent reads the latest committed version.
   optional uint64 at = 2;
   // Required whenever at is present.
-  bytes incarnation = 3;
+  bytes database_id = 3;
   // Resume strictly after this key, within the range it falls in.
   optional bytes after = 4;
   // Maximum entries per range; the server caps it.
@@ -97,7 +97,7 @@ message RangePage {
 }
 
 message ReadReply {
-  bytes incarnation = 1;
+  bytes database_id = 1;
   // The version every page was read at.
   uint64 at = 2;
   // One page per requested range, in request order.
@@ -156,7 +156,7 @@ enum Side {
 message AppendRequest {
   // Idempotency key, 16 to 64 bytes. A retried append returns its first reply.
   bytes key = 1;
-  bytes incarnation = 2;
+  bytes database_id = 2;
   // The version the reads were taken at.
   uint64 since = 3;
   // Fails when a write committed after since intersects any of these.
@@ -186,15 +186,15 @@ message AppendRequest {
   // Optional ordered denial effects for one selected bound or fixed claims.
   optional ClaimAlternative claim_alternative = 10;
   // Inclusive oldest committed basis the ordered append requires to remain
-  // available. It uses this request's incarnation and must be at or below since.
+  // available. It uses this request's database id and must be at or below since.
   optional uint64 required_basis = 11;
-  // The writer identity and epoch assigned for this incarnation.
+  // The writer identity and epoch assigned for this database id.
   optional WriterFence writer_fence = 12;
   // The receiver orders these only on primary acceptance, under the exact
   // live writer generation, under the separately negotiated capability for each kind.
   repeated AddressClose address_closes = 13;
   // Requires the negotiated x-rtdb-store-readmission-epoch-seeds capability.
-  // The enclosing incarnation is the successor and each part is at its original Root partition.
+  // The enclosing database id is the successor and each part is at its original Root partition.
   ReadmissionEpochSeeds readmission_epoch_seeds = 14;
 }
 
@@ -251,7 +251,7 @@ message WriterFence {
 }
 
 // The timed writer handshake offers and echoes x-rtdb-store-timed-append: 1
-// and x-rtdb-store-timed-incarnation-bin with the exact 16-byte incarnation.
+// and x-rtdb-store-timed-database-id-bin with the exact 16-byte database id.
 // Select the database by its bare name on that bearer.
 // Use Flight DoExchange with x-rtdb-store-exchange: timed-append-v1.
 // Each envelope is a single FlightData body without Arrow metadata.
@@ -283,8 +283,8 @@ message TimedAppendOutput {
 
 message TimedAppendCommitment {
   bytes db_log = 1;
-  // Exact 16-byte incarnation UUID.
-  bytes incarnation = 2;
+  // Exact 16-byte database id UUID.
+  bytes database_id = 2;
   uint64 position = 3;
   // SHA-256 of the effect's transaction record.
   bytes effect_sha256 = 4;
@@ -306,14 +306,14 @@ message TimedAppendReceipt {
 }
 
 message FenceWriterRequest {
-  bytes incarnation = 1;
+  bytes database_id = 1;
   uint64 epoch = 2;
   // Obsolete claim field. A populated field is refused.
   optional bytes writer = 3;
 }
 
 message HandoffWriterRequest {
-  bytes incarnation = 1;
+  bytes database_id = 1;
   bytes operation = 2;
   // The exact previous handoff operation. Absent for the first handoff.
   optional bytes predecessor = 3;
@@ -328,7 +328,7 @@ message HandoffWriterReply {
 
 // x-rtdb-store-close-receipt: 1 requires the settled close receipt.
 message FenceWriterReply {
-  bytes incarnation = 1;
+  bytes database_id = 1;
   uint64 epoch = 2;
   reserved 3;
   // The control transaction that ordered the writer close.
@@ -340,7 +340,7 @@ message FenceWriterReply {
 }
 
 message ClaimWriterRequest {
-  bytes incarnation = 1;
+  bytes database_id = 1;
   uint64 epoch = 2;
   bytes assignment = 3;
   // One opaque 16-byte identity per claim. Retries reuse it.
@@ -351,14 +351,14 @@ message ClaimWriterRequest {
 
 message ClaimWriterReply {
   ClaimWriterRequest claim = 1;
-  // The ordered position of this claim within the incarnation.
+  // The ordered position of this claim within the database id.
   uint64 generation = 2;
 }
 
 // Returned in x-rtdb-store-access-denial-bin on a denied access probe.
 message StoreAccessDenial {
   string database = 1;
-  bytes incarnation = 2;
+  bytes database_id = 2;
   string principal = 3;
 }
 
@@ -372,7 +372,7 @@ message ClaimAlternative {
 }
 
 message AppendReply {
-  bytes incarnation = 1;
+  bytes database_id = 1;
   oneof outcome {
     // Committed with this stamp; every placeholder received it.
     Stamp committed = 2;
@@ -407,7 +407,7 @@ message WatchRequest {
   // Exclusive prefix cursor. Resume from a previous reply's through while
   // that prefix remains retained.
   uint64 after = 2;
-  bytes incarnation = 3;
+  bytes database_id = 3;
   // Maximum wait; the server caps it.
   uint64 wait_millis = 4;
   // Exact resume on the ordinary Multi writer. This live receipt belongs
@@ -417,7 +417,7 @@ message WatchRequest {
 }
 
 message WatchReply {
-  bytes incarnation = 1;
+  bytes database_id = 1;
   // The first version after `after` that wrote into a range, if one exists.
   optional uint64 touched = 2;
   // Inspected log prefix, including control records. Continue watching
@@ -449,7 +449,7 @@ message ChangedKeysRequest {
   repeated KeyRange ranges = 1;
   uint64 after = 2;
   uint64 through = 3;
-  bytes incarnation = 4;
+  bytes database_id = 4;
   // Continue the group at after + 1 strictly past this key.
   optional bytes after_key = 5;
   uint32 limit = 6;
@@ -457,7 +457,7 @@ message ChangedKeysRequest {
 }
 
 message ChangedKeysReply {
-  bytes incarnation = 1;
+  bytes database_id = 1;
   repeated bytes keys = 2;
   optional uint64 version = 3;
   uint64 covered_through = 4;
@@ -471,14 +471,14 @@ message ChangedKeysReply {
 // The linked Store's RankRequest encoding supplies opaque partition prefixes,
 // versions, cuts and the query. The engine refuses sealed partitions.
 message RankRequest {
-  bytes incarnation = 1;
+  bytes database_id = 1;
   bytes program = 2;
   // Every frame and consulted page uses this exact held Version.
   HeldVersionKey retention = 3;
 }
 
 message RankReply {
-  bytes incarnation = 1;
+  bytes database_id = 1;
   // `store::rank::RankReply`: the window (or a split read's part) and
   // the ranges each partition consulted.
   bytes reply = 2;
@@ -486,13 +486,13 @@ message RankReply {
 }
 
 message StorageSizesRequest {
-  // Empty asks the server to identify the current incarnation.
-  bytes incarnation = 1;
+  // Empty asks the server to identify the current database id.
+  bytes database_id = 1;
   optional uint64 reconcile_epoch = 2;
 }
 
 message StorageSizesReply {
-  bytes incarnation = 1;
+  bytes database_id = 1;
   // Present only for a complete rollup.
   SizeSnapshot snapshot = 2;
 }
@@ -511,11 +511,11 @@ message SizeBucket {
   uint64 presences = 5;
 }
 
-// The local Multi writer orders rtdb.store.v1.PurgeFloor for its attached incarnation.
-// The effect covers the entire store incarnation and requires a verified credential with unscoped database write access.
+// The local Multi writer orders rtdb.store.v1.PurgeFloor for its attached database id.
+// The effect covers the entire store database id and requires a verified credential with unscoped database write access.
 message PurgeFloorRequest {
-  // Exactly 16 bytes, identifying the store incarnation observed by the planner.
-  bytes incarnation = 1;
+  // Exactly 16 bytes, identifying the store database id observed by the planner.
+  bytes database_id = 1;
   // Required, including when zero. The retained Version of every guard observation.
   optional uint64 since = 2;
   // Required, including when zero. Versions strictly below this bound may become eligible for reclamation.
@@ -533,7 +533,7 @@ message PurgeFloorRequest {
 }
 
 message PurgeFloorReply {
-  bytes incarnation = 1;
+  bytes database_id = 1;
   // Present on success and equal to the request's keep_from. The durable floor is at least this Version.
   // Physical collection follows the writer's checkpoint and retention policy.
   // Every retry must pass current writer, basis and guard admission, even when the floor already covers the request.
@@ -545,10 +545,10 @@ message PurgeFloorReply {
 // A retained Watch additionally requires the gateway's enrolled Store drain session and
 // a request with x-rtdb-retained-watch: 1 to isolate the watch's provider socket.
 // Reopen and release require database read access for the same authenticated account
-// and issuer in this incarnation. The receipt carries no data authority.
+// and issuer in this database id. The receipt carries no data authority.
 message HoldVersionRequest {
-  // Exact 16-byte physical incarnation previously observed by the reader.
-  bytes incarnation = 1;
+  // Exact 16-byte physical database id previously observed by the reader.
+  bytes database_id = 1;
   oneof operation {
     RetainVersion retain = 2;
     HeldVersionKey reopen = 3;
@@ -590,7 +590,7 @@ message HeldVersion {
 }
 
 message HoldVersionReply {
-  bytes incarnation = 1;
+  bytes database_id = 1;
   oneof outcome {
     HeldVersion held = 2;
     HeldVersionKey released = 3;

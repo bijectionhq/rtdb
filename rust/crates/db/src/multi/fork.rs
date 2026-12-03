@@ -15,7 +15,7 @@ use std::{collections::BTreeSet, time::Duration};
 use bytes::Bytes;
 use rtdb_format::db_log::Record;
 use rtdb_index::fold_meta::{FoldMetaEffect, PinnedRoot};
-use rtdb_lineage::{Digest, Inc};
+use rtdb_lineage::{Digest, LineageDbId};
 use rtdb_store::ObjectStore;
 use rtdb_stream_log::log::{
     DbId, DbRef, ForkFrom as LogForkFrom, Head, HeadVersion, Log, LogResult, Predecessor, RootBasis, RootPrev, Versioned, continues,
@@ -238,7 +238,7 @@ impl MultiDatabase {
     }
 
     /// Pins the root at `at` for `child` and appends `Fork`; a repeat for the same child returns its first pin.
-    pub async fn fork(&mut self, child: Inc, at: u64) -> Result<(u64, Digest)> {
+    pub async fn fork(&mut self, child: LineageDbId, at: u64) -> Result<(u64, Digest)> {
         Box::pin(async move {
             self.refresh().await?;
             let tenure = self.authority()?;

@@ -1,6 +1,6 @@
 use super::*;
 
-const DOMAIN: Incarnation = Incarnation([17; 32]);
+const DOMAIN: DatabaseId = DatabaseId([17; 32]);
 
 fn generation(generation: u64) -> ServiceGeneration {
     ServiceGeneration {
@@ -20,7 +20,7 @@ async fn envelopes_authenticate_domain_purpose_position_and_bytes() {
     let keys = memory().await;
     let generation = generation(1);
     keys.create(generation).await.unwrap();
-    let other_domain = Incarnation([18; 32]);
+    let other_domain = DatabaseId([18; 32]);
     keys.create(ServiceGeneration {
         domain: other_domain,
         ..generation

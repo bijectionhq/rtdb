@@ -80,7 +80,7 @@ Bijection's `exclusive_wire_cutoff` Verus law establishes that comparing an inte
 The RTDB check takes both cutoffs in microseconds.
 Physical acceptance still depends on the installed clock bounds and timely original-quorum durability.
 
-For a strict placed acceptance, `rtdb-multi audit-acceptance` reads one replica offset for the exact installation, incarnation and log epoch.
+For a strict placed acceptance, `rtdb-multi audit-acceptance` reads one replica offset for the exact installation, database id and log epoch.
 It requires a matching write quorum, checks the sealed record against that quorum's digest, and exports the original staging sample, cutoff and append timestamp.
 Each log records its own upper clock sample after syncing the original guarded append.
 The sample is synced as local metadata before the reply and survives restart and compaction with the exact entry.
@@ -210,7 +210,7 @@ RTDB `ERASE` removes visible versions.
 Assertion erasure keeps the original position and valid extent so the erased winner continues to shadow.
 Each payload needs its own wrapped data key and destructible wrapping capability, including when several assertions belong to one erasure unit.
 
-The local operation broker can stage an assertion envelope under a single-use identity scoped to the original deployment and incarnation.
+The local operation broker can stage an assertion envelope under a single-use identity scoped to the original deployment and database id.
 It authenticates the wrapped key and sealed body for separate purposes and keeps the wrapping capability out of the general key and archive APIs.
 A broker tombstone refuses both further opens and reuse of that stage.
 The hosted S3 key service has a distinct object prefix for assertion capabilities.
@@ -294,7 +294,7 @@ These are recorded as open questions in `rtdb-multi.allium`, to be folded into i
 ## Commissioning
 
 Hosted gateway, node and reaper roles use signed application and activation log bindings.
-The private installation gateway prepares the hosted incarnation in activation and publishes its certified commissioning cut.
+The private installation gateway prepares the hosted database id in activation and publishes its certified commissioning cut.
 Native backup and recovery use authenticated checkpoint manifests and signed stream history.
 See [Hosted Multi](rtdb-multi-writer-driven.md#412-hosted-multi) for runtime configuration and ownership.
 

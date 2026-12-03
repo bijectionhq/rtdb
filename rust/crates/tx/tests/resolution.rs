@@ -1796,7 +1796,7 @@ async fn hosted_control_replacement_and_owned_facts_abort_together() {
         documents: Documents::new(vec![StructFields::from([
             ("_id".into(), Value::Utf8("authority".into())),
             ("kind".into(), Value::Utf8("hosted".into())),
-            ("incarnation".into(), Value::Binary(vec![7; 16])),
+            ("database_id".into(), Value::Binary(vec![7; 16])),
             ("writer".into(), Value::Utf8(writer.into())),
         ])], &context.memory).unwrap(),
         valid_from: Some(Timestamp(0)), valid_to: None,

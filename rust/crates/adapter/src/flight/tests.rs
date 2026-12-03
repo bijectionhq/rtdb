@@ -142,7 +142,7 @@ impl SubmitBackend for TestBackend {
     fn bind_writer(&self) -> Outcome<WriterBinding> {
         Ok(WriterBinding {
             database: BOUND,
-            db_log: Incarnation([17; 32]),
+            db_log: KernelDatabaseId([17; 32]),
             epoch: Epoch(self.writer_epoch.load(Ordering::Acquire)),
         })
     }

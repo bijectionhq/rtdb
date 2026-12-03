@@ -75,7 +75,7 @@ impl OverloadCause {
     }
 }
 
-/// The code of the refusal that says the named database or incarnation no longer exists here: the caller
+/// The code of the refusal that says the named database or database id no longer exists here: the caller
 /// re-resolves the name (Logkeeper endgame SPEC §9.2 `Gone`).
 pub const GONE: &str = "rtdb/gone";
 
@@ -141,7 +141,7 @@ pub enum AnomalyKind {
     GrammarRejected,
     /// A read asked for a basis this node has not applied yet.
     BasisAhead,
-    /// A read asked for a basis this database never had, or one from another incarnation.
+    /// A read asked for a basis this database never had, or one from another database id.
     UnknownBasis,
     /// This node holds no writer lease for the database, so a write must go to the node that does.
     NoWriter,
@@ -292,7 +292,7 @@ impl Anomaly {
         Self::new(AnomalyCategory::Busy, cause.code(), message)
     }
 
-    /// The named database or incarnation no longer exists here; the caller re-resolves the name.
+    /// The named database or database id no longer exists here; the caller re-resolves the name.
     pub fn gone(message: impl Into<String>) -> Self {
         Self::new(AnomalyCategory::NotFound, GONE, message)
     }

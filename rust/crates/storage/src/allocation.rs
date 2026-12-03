@@ -4,16 +4,16 @@ use rtdb_format::keys::PhysicalObjectName;
 use rtdb_types::{Anomaly, Result};
 use uuid::Uuid;
 
-/// Issues allocation names from a single producer incarnation.
+/// Issues allocation names from a single producer database id.
 pub struct ObjectAllocator {
-    incarnation: Uuid,
+    database_id: Uuid,
     next: AtomicU64,
 }
 
 impl ObjectAllocator {
     pub fn fresh() -> Self {
         Self {
-            incarnation: Uuid::new_v4(),
+            database_id: Uuid::new_v4(),
             next: AtomicU64::new(0),
         }
     }
@@ -31,13 +31,13 @@ impl ObjectAllocator {
                 )
             })?;
         Ok(PhysicalObjectName {
-            incarnation: self.incarnation,
+            database_id: self.database_id,
             sequence,
         })
     }
 
-    pub fn incarnation(&self) -> Uuid {
-        self.incarnation
+    pub fn database_id(&self) -> Uuid {
+        self.database_id
     }
 }
 
@@ -46,16 +46,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn allocators_use_distinct_incarnations() {
+    fn allocators_use_distinct_database_ids() {
         let first = ObjectAllocator::fresh();
         let second = ObjectAllocator::fresh();
         let allocated = first.allocate().unwrap();
         assert_ne!(
-            allocated.incarnation,
-            second.allocate().unwrap().incarnation
+            allocated.database_id,
+            second.allocate().unwrap().database_id
         );
         let next = first.allocate().unwrap();
-        assert_eq!(allocated.incarnation, next.incarnation);
+        assert_eq!(allocated.database_id, next.database_id);
         assert_eq!(allocated.sequence + 1, next.sequence);
     }
 

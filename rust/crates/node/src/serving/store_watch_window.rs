@@ -18,12 +18,12 @@ pub(super) fn retained_floor(log_floor: u64, physical_floor: u64) -> u64 {
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        matches!(out, Cursor::Expired) == (!same_incarnation || after < floor),
-        matches!(out, Cursor::Ahead) == (same_incarnation && floor <= after && through < after),
-        matches!(out, Cursor::Retained) == (same_incarnation && floor <= after <= through),
+        matches!(out, Cursor::Expired) == (!same_database_id || after < floor),
+        matches!(out, Cursor::Ahead) == (same_database_id && floor <= after && through < after),
+        matches!(out, Cursor::Retained) == (same_database_id && floor <= after <= through),
 ))]
-pub(super) fn cursor(same_incarnation: bool, after: u64, floor: u64, through: u64) -> Cursor {
-    if !same_incarnation || after < floor {
+pub(super) fn cursor(same_database_id: bool, after: u64, floor: u64, through: u64) -> Cursor {
+    if !same_database_id || after < floor {
         Cursor::Expired
     } else if after > through {
         Cursor::Ahead

@@ -9,7 +9,7 @@ use rtdb_format::envelope::{chained::ChainedReplicaFrame, intake::ExternalResume
 use rtdb_storage::log::{LogMetadata, StoredLogRecord};
 use rtdb_types::{
     Anomaly, Result, Term, TermSequence,
-    kernel::{Digest, Entry, Incarnation, Pos, Time},
+    kernel::{Digest, Entry, DatabaseId, Pos, Time},
 };
 
 use super::{
@@ -27,7 +27,7 @@ pub(super) enum KafkaOrigin {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct KafkaReplayAnchor {
-    incarnation: Incarnation,
+    database_id: DatabaseId,
     pub raw: Pos,
     pub effective: Pos,
     pub term: Term,
@@ -45,7 +45,7 @@ impl KafkaReplayAnchor {
         origin: KafkaOrigin,
     ) -> Self {
         Self {
-            incarnation: cursor.incarnation(),
+            database_id: cursor.database_id(),
             raw: Pos(cursor.cut()),
             effective,
             term: fence.highest_term(),
@@ -55,7 +55,7 @@ impl KafkaReplayAnchor {
     }
 
     pub(super) fn reopen(self, cursor: &Cursor) -> Result<TermFence> {
-        if self.incarnation != cursor.incarnation() || self.raw.0 != cursor.cut() {
+        if self.database_id != cursor.database_id() || self.raw.0 != cursor.cut() {
             return Err(invalid_anchor());
         }
         self.fence()
@@ -73,8 +73,8 @@ impl KafkaReplayAnchor {
         TermFence::from_boundary(self.term, self.sequence).map_err(|_| invalid_anchor())
     }
 
-    pub(super) fn incarnation(self) -> Incarnation {
-        self.incarnation
+    pub(super) fn database_id(self) -> DatabaseId {
+        self.database_id
     }
 
     pub(super) fn encode(self) -> [u8; REPLAY_ANCHOR_LEN] {
@@ -84,7 +84,7 @@ impl KafkaReplayAnchor {
             TermPosition::Voided => 0,
         };
         bytes[0] = self.origin as u8;
-        bytes[1..33].copy_from_slice(&self.incarnation.0);
+        bytes[1..33].copy_from_slice(&self.database_id.0);
         bytes[33..41].copy_from_slice(&self.raw.0.to_be_bytes());
         bytes[41..49].copy_from_slice(&self.effective.0.to_be_bytes());
         bytes[49..57].copy_from_slice(&self.term.0.to_be_bytes());
@@ -106,7 +106,7 @@ impl KafkaReplayAnchor {
             _ => return Err(invalid_anchor()),
         };
         let anchor = Self {
-            incarnation: Incarnation(bytes[1..33].try_into().expect("incarnation width")),
+            database_id: DatabaseId(bytes[1..33].try_into().expect("database id width")),
             raw: Pos(u64::from_be_bytes(
                 bytes[33..41].try_into().expect("raw position width"),
             )),
@@ -175,9 +175,9 @@ impl AppliedDelivery {
 }
 
 impl<M: Machine> KafkaFold<M> {
-    pub(super) fn start(incarnation: Incarnation, machine: M) -> Self {
+    pub(super) fn start(database_id: DatabaseId, machine: M) -> Self {
         Self {
-            history: Folded::start(incarnation, machine),
+            history: Folded::start(database_id, machine),
             external_resumes: ExternalResumes::default(),
             fence: TermFence::default(),
             effective: Pos(0),
@@ -406,7 +406,7 @@ mod tests {
 
     fn start() -> KafkaFold<AppliedCounter> {
         let fold = KafkaFold::start(
-            Incarnation([1; 32]),
+            DatabaseId([1; 32]),
             AppliedCounter {
                 count: 0,
                 available: Rc::new(Cell::new(true)),
@@ -419,7 +419,7 @@ mod tests {
     #[test]
     fn admission_acknowledgement_confirms_only_the_own_installed_frame() {
         let fold = KafkaFold::start(
-            Incarnation([1; 32]),
+            DatabaseId([1; 32]),
             AppliedCounter {
                 count: 0,
                 available: Rc::new(Cell::new(true)),
@@ -472,7 +472,7 @@ mod tests {
         };
 
         let fold = KafkaFold::start(
-            Incarnation([1; 32]),
+            DatabaseId([1; 32]),
             AppliedCounter {
                 count: 0,
                 available: Rc::new(Cell::new(true)),
@@ -560,26 +560,26 @@ mod tests {
         };
 
         let (writer, anchor) = pending_install();
-        let open_ledger = |incarnation| {
+        let open_ledger = |database_id| {
             ReclamationLedger::new(
                 Ledger::memory(),
-                incarnation,
+                database_id,
                 Arc::new(Cipher::new(&[2; 32]).unwrap()),
             )
         };
-        let mut other_incarnation = anchor.incarnation();
-        other_incarnation.0[0] ^= 0x80;
-        let foreign = open_ledger(other_incarnation);
+        let mut other_database_id = anchor.database_id();
+        other_database_id.0[0] ^= 0x80;
+        let foreign = open_ledger(other_database_id);
         foreign.initialize(1, Bytes::new()).await.unwrap();
         assert!(matches!(
-            install_ledger_epoch(&foreign, anchor.incarnation(), requested).await,
+            install_ledger_epoch(&foreign, anchor.database_id(), requested).await,
             EpochInstall::Refused { current: None, .. },
         ));
         assert_eq!(foreign.read().await.unwrap().state().epoch(), Some(1));
 
-        let ledger = open_ledger(anchor.incarnation());
+        let ledger = open_ledger(anchor.database_id());
         ledger.initialize(1, Bytes::new()).await.unwrap();
-        let outcome = install_ledger_epoch(&ledger, anchor.incarnation(), requested).await;
+        let outcome = install_ledger_epoch(&ledger, anchor.database_id(), requested).await;
         assert_eq!(writer.installed_writer(anchor), None);
         let (writer, effects, authority) = writer.finish_ledger_install(outcome, anchor);
         assert_eq!(authority.unwrap().epoch(), requested.0);
@@ -600,7 +600,7 @@ mod tests {
             },
         ] {
             let (writer, _) = pending_install();
-            let outcome = install_ledger_epoch(&ledger, anchor.incarnation(), requested).await;
+            let outcome = install_ledger_epoch(&ledger, anchor.database_id(), requested).await;
             let (writer, effects, authority) = writer.finish_ledger_install(outcome, displaced);
             assert!(authority.is_none());
             assert_eq!(effects, [Effect::Demote]);
@@ -609,7 +609,7 @@ mod tests {
 
         ledger.install(3).await.unwrap();
         let (writer, _) = pending_install();
-        let outcome = install_ledger_epoch(&ledger, anchor.incarnation(), requested).await;
+        let outcome = install_ledger_epoch(&ledger, anchor.database_id(), requested).await;
         assert!(matches!(
             &outcome,
             EpochInstall::Refused {
@@ -771,7 +771,7 @@ mod tests {
         let publish_at = Pos(root_publication.through.0.checked_add(1).unwrap());
         let evidence = Evidence {
             kind: EvidenceKind::Restart,
-            incarnation: cursor.incarnation(),
+            database_id: cursor.database_id(),
             floor: publish_at.0,
             head,
         };
@@ -879,7 +879,7 @@ mod tests {
         let memory = MemoryBudget::new(1 << 20);
         let mut tail = log.read_after(LogOffset(-1)).await.unwrap();
         let empty = KafkaFold::start(
-            Incarnation([1; 32]),
+            DatabaseId([1; 32]),
             AppliedCounter {
                 count: 0,
                 available: Rc::new(Cell::new(true)),
@@ -1122,7 +1122,7 @@ mod tests {
     }
 
     #[test]
-    fn recovery_kafka_anchor_binds_dense_progress_to_the_same_incarnation() {
+    fn recovery_kafka_anchor_binds_dense_progress_to_the_same_database_id() {
         let fold = start();
         let saved = fold.anchor();
         let encoded = saved.encode();
@@ -1132,10 +1132,10 @@ mod tests {
         assert_eq!(restored.anchor(), saved);
         let mut changed = encoded;
         changed[1] ^= 0x80;
-        let other_incarnation = KafkaReplayAnchor::decode(&changed).unwrap();
+        let other_database_id = KafkaReplayAnchor::decode(&changed).unwrap();
         let refused = KafkaFold::restore(
             restored.history,
-            other_incarnation,
+            other_database_id,
             restored.external_resumes,
         )
         .err()

@@ -209,10 +209,10 @@ fn object_id(key: &ObjectKey) -> Result<ObjectId> {
 
 fn named(key: &ObjectKey) -> bool {
     if key.as_str() == CELL_STORAGE_NAMESPACE_MARKER { return true; }
-    let Some((incarnation, number)) = key.as_str().strip_prefix("~rtdb-v1/").and_then(|path| path.split_once("/keys/")) else {
+    let Some((database_id, number)) = key.as_str().strip_prefix("~rtdb-v1/").and_then(|path| path.split_once("/keys/")) else {
         return false;
     };
-    incarnation.len() == 32 && Uuid::try_parse(incarnation).is_ok()
+    database_id.len() == 32 && Uuid::try_parse(database_id).is_ok()
         && number.len() == 16 && u64::from_str_radix(number, 16).is_ok()
 }
 

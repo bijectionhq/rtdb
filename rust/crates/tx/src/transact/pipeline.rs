@@ -677,14 +677,14 @@ fn exhausted() -> Anomaly { order_error("The log position space is exhausted") }
 mod reclaim_tests {
     use rtdb_index::catalog::PageCache;
     use rtdb_storage::{MemoryStore, ObjectStore};
-    use rtdb_types::{MemoryBudget, kernel::Incarnation};
+    use rtdb_types::{MemoryBudget, kernel::DatabaseId};
 
     use super::*;
 
     #[test]
     fn reclaiming_store_history_raises_the_floor_the_next_decision_reads() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let head = HeadState::empty(Incarnation([3; 32]), FoldMeta::new([1; 16]), &store, PageCache::new(MemoryBudget::new(1 << 20)),
+        let head = HeadState::empty(DatabaseId([3; 32]), FoldMeta::new([1; 16]), &store, PageCache::new(MemoryBudget::new(1 << 20)),
             rtdb_trie::TrieConfig::default(), rtdb_types::LineageKeys::for_tests());
         let mut pipeline = TransactPipeline::new(TransactState::new(head, MemoryBudget::new(1 << 20)), 4).unwrap();
         pipeline.reclaim_store_history(5).unwrap();
@@ -694,7 +694,7 @@ mod reclaim_tests {
         assert_eq!(pipeline.cut, pipeline.durable().cut());
     }
     fn pipeline(store: &Arc<dyn ObjectStore>) -> TransactPipeline {
-        let head = HeadState::empty(Incarnation([3; 32]), FoldMeta::new([1; 16]), store, PageCache::new(MemoryBudget::new(1 << 20)),
+        let head = HeadState::empty(DatabaseId([3; 32]), FoldMeta::new([1; 16]), store, PageCache::new(MemoryBudget::new(1 << 20)),
             rtdb_trie::TrieConfig::default(), rtdb_types::LineageKeys::for_tests());
         TransactPipeline::new(TransactState::new(head, MemoryBudget::new(1 << 20)), 4).unwrap()
     }
@@ -783,8 +783,8 @@ mod reclaim_tests {
     -> Result<()> {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let mut head = pipeline(&store).durable().head().clone();
-        let incarnation = head.cut().basis.incarnation();
-        let basis = |position| Basis::new(incarnation, position);
+        let database_id = head.cut().basis.database_id();
+        let basis = |position| Basis::new(database_id, position);
         let budget = MemoryBudget::new(1 << 20);
         for (position, time) in [(5, 10), (9, 20)] {
             let cut = Cut {

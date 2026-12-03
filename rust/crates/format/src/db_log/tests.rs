@@ -1,5 +1,5 @@
 use super::*;
-use rtdb_types::{Timestamp, kernel::{Incarnation, ObjectRef, Pos}};
+use rtdb_types::{Timestamp, kernel::{DatabaseId, ObjectRef, Pos}};
 
 fn object(kind: ObjectKind) -> ObjectId {
     ObjectId {
@@ -85,7 +85,7 @@ fn record_kinds_round_trip_with_fixed_tags() {
 }
 
 fn name(seq: u64) -> kernel::ObjectName {
-    kernel::ObjectName { incarnation: Incarnation([9; 32]), seq }
+    kernel::ObjectName { database_id: DatabaseId([9; 32]), seq }
 }
 
 fn publication() -> kernel::Publication {

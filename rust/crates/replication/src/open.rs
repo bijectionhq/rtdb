@@ -20,12 +20,12 @@ use rtdb_storage::{
     Error as StorageError,
     log::{LogReplayTail, ReplayHead},
     object_store::ReadReservation,
-    reclaim::names::legacy_incarnation,
+    reclaim::names::legacy_database_id,
 };
 use rtdb_trie::TrieConfig;
 use rtdb_types::{
     Anomaly, LineageKeys, ReplicaPosition, Result, SourcePosition, Term, TermSequence, TransactionKey, TxId,
-    kernel::{RootPublish, Digest, Header, Incarnation, ObjectRef, Pos},
+    kernel::{RootPublish, Digest, Header, DatabaseId, ObjectRef, Pos},
 };
 use tokio_util::sync::CancellationToken;
 
@@ -137,7 +137,7 @@ impl RecoveredPartition {
 #[allow(clippy::too_many_arguments)]
 pub async fn open_from_root(
     logs: &Arc<PartitionLogs>,
-    incarnation: [u8; 16],
+    database_id: [u8; 16],
     cache: Arc<PageCache>,
     config: TrieConfig,
     limits: FoldMetaLimits,
@@ -146,7 +146,7 @@ pub async fn open_from_root(
     cancellation: &CancellationToken,
 ) -> Result<RecoveredPartition> {
     let work = async {
-        let kernel = legacy_incarnation(uuid::Uuid::from_bytes(incarnation));
+        let kernel = legacy_database_id(uuid::Uuid::from_bytes(database_id));
         let after = logs.retained_replica_start().await?;
         let observed = logs.latest_replica_position()?;
         let replay_through = match replay {
@@ -204,13 +204,13 @@ pub async fn open_from_root(
                 .and_then(|meta| meta.ok_or_else(|| invalid("The published catalog has no Fold metadata")))
                 .map_err(refuse)?
         } else {
-            FoldMeta::new(incarnation)
+            FoldMeta::new(database_id)
         }.with_limits(limits));
         // A rootless scan checks the format floor before accepting a state-changing record.
         if root_published.is_some() { rtdb_format::require_format(meta.format_floor())?; }
         let flushed = root_published
             .as_ref()
-            .map(|root_published| root_cut(&meta, incarnation, &root_published.root_publish))
+            .map(|root_published| root_cut(&meta, database_id, &root_published.root_publish))
             .transpose()
             .map_err(refuse)?;
         let head = HeadState::from_parts(
@@ -309,7 +309,7 @@ fn validate_open_image(
     root_publication: &RootPublish,
 ) -> Result<()> {
     if root_publication.through >= published_at
-        || root.name != root_name(catalog.incarnation(), root_publication.through)
+        || root.name != root_name(catalog.database_id(), root_publication.through)
         || catalog.at() >= published_at
     {
         return Err(invalid("The catalog top page has a different position"));
@@ -331,15 +331,15 @@ fn validate_open_image(
     Ok(())
 }
 
-/// The top page a publish names: the catalog incarnation's page for the published position.
-pub(crate) fn root_of(incarnation: Incarnation, root_publish: &RootPublish) -> ObjectRef {
-    ObjectRef { name: root_name(incarnation, root_publish.through), digest: root_publish.root }
+/// The top page a publish names: the catalog database id's page for the published position.
+pub(crate) fn root_of(database_id: DatabaseId, root_publish: &RootPublish) -> ObjectRef {
+    ObjectRef { name: root_name(database_id, root_publish.through), digest: root_publish.root }
 }
 
 /// The transaction cut named by both the image and the publication.
-fn root_cut(meta: &FoldMeta, incarnation: [u8; 16], root_publish: &RootPublish) -> Result<TransactionKey> {
+fn root_cut(meta: &FoldMeta, database_id: [u8; 16], root_publish: &RootPublish) -> Result<TransactionKey> {
     let cut = meta.head();
-    if cut.basis.incarnation() != incarnation
+    if cut.basis.database_id() != database_id
         || cut.basis.position() != root_publish.through.0
         || cut.system_time != root_publish.t_through
     {
@@ -743,8 +743,8 @@ mod tests {
         use rtdb_storage::{cache::BufferPool, log::{Log, MemoryLog}};
         use rtdb_types::{StorageEpoch, rtdb_v1::Basis};
 
-        let incarnation = [3; 16];
-        let kernel = legacy_incarnation(uuid::Uuid::from_bytes(incarnation));
+        let database_id = [3; 16];
+        let kernel = legacy_database_id(uuid::Uuid::from_bytes(database_id));
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let memory = MemoryBudget::new(1 << 20);
         let cache = Arc::new(BufferPool::new(Arc::clone(&store), 1 << 20));
@@ -757,8 +757,8 @@ mod tests {
         ).unwrap();
         let through = Pos(3);
         let recorded_time = Timestamp(i64::MAX - 1);
-        let meta = FoldMeta::new(incarnation).raise_format_floor(rtdb_format::FORMAT_VERSION).advance(rtdb_index::Cut {
-            basis: Basis::new(incarnation, through.0), system_time: recorded_time,
+        let meta = FoldMeta::new(database_id).raise_format_floor(rtdb_format::FORMAT_VERSION).advance(rtdb_index::Cut {
+            basis: Basis::new(database_id, through.0), system_time: recorded_time,
         }).unwrap();
         let empty = BoundedCatalog::empty(kernel, TableCatalog::default(), &store, rtdb_types::ObjectNameKey::for_tests(), Arc::clone(&pages));
         let candidate = empty.with_fold(FoldImage { t_through: recorded_time.0, ..Default::default() })
@@ -783,7 +783,7 @@ mod tests {
         };
         replica.enqueue(transaction.encode().into(), Timestamp(7)).await.unwrap().durable().await.unwrap();
         let cancel = CancellationToken::new();
-        let reopen = |cache| open_from_root(&logs, incarnation, cache, TrieConfig::default(), FoldMetaLimits::default(), LineageKeys::for_tests(), Replay::All, &cancel);
+        let reopen = |cache| open_from_root(&logs, database_id, cache, TrieConfig::default(), FoldMetaLimits::default(), LineageKeys::for_tests(), Replay::All, &cancel);
         let before_publish = reopen(Arc::clone(&pages)).await.unwrap();
         assert!(before_publish.root_published.is_none());
         assert!(before_publish.progress.tx_key.is_none());
@@ -862,7 +862,7 @@ mod tests {
     async fn recovery_open_requires_the_authenticated_time_and_complete_catalog_cut() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let empty = BoundedCatalog::empty(
-            Incarnation([3; 32]),
+            DatabaseId([3; 32]),
             TableCatalog::default(),
             &store,
             rtdb_types::ObjectNameKey::for_tests(),
@@ -877,10 +877,10 @@ mod tests {
             fold: [0; 32],
             t_through: Timestamp(42),
         };
-        let incarnation = [3; 16];
-        let meta = FoldMeta::new(incarnation)
+        let database_id = [3; 16];
+        let meta = FoldMeta::new(database_id)
             .advance(rtdb_index::Cut {
-                basis: rtdb_types::rtdb_v1::Basis::new(incarnation, at.0),
+                basis: rtdb_types::rtdb_v1::Basis::new(database_id, at.0),
                 system_time: Timestamp(42),
             })
             .unwrap();
@@ -898,7 +898,7 @@ mod tests {
             .unwrap();
         root_publication.root = root.digest;
         root_publication.fold = written.fold_digest().unwrap();
-        assert_eq!(root_of(empty.incarnation(), &root_publication), root);
+        assert_eq!(root_of(empty.database_id(), &root_publication), root);
         let names = rtdb_types::ObjectNameKey::for_tests();
         let object = rtdb_index::catalog::pages::root_key(&root, &names).unwrap();
         let damaged: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
@@ -917,22 +917,22 @@ mod tests {
             .unwrap();
         validate_open_image(&installed, root, Pos(2), &root_publication).unwrap();
         let future_cut = RootPublish { through: Pos(2), ..root_publication.clone() };
-        let future_root = root_of(installed.incarnation(), &future_cut);
+        let future_root = root_of(installed.database_id(), &future_cut);
         assert!(validate_open_image(&installed, future_root, Pos(2), &future_cut).is_err());
         let substituted = RootPublish { root: [0x25; 32], ..root_publication.clone() };
-        let substituted_root = root_of(installed.incarnation(), &substituted);
+        let substituted_root = root_of(installed.database_id(), &substituted);
         let error = validate_open_image(&installed, substituted_root, Pos(2), &substituted).unwrap_err();
         assert_eq!(error.message.as_deref(), Some("The decoded catalog top page differs from the published root"));
         let recovered = installed.fold_meta().unwrap().unwrap();
         assert_eq!(
-            root_cut(&recovered, incarnation, &root_publication).unwrap(),
+            root_cut(&recovered, database_id, &root_publication).unwrap(),
             TransactionKey {
                 tx_id: TxId(1),
                 system_time: Timestamp(42)
             },
         );
         assert!(root_cut(&recovered, [9; 16], &root_publication).is_err());
-        assert!(root_cut(&recovered, incarnation, &future_cut).is_err());
+        assert!(root_cut(&recovered, database_id, &future_cut).is_err());
 
         let fold = root_publication.fold;
         root_publication.fold = root_publication.root;

@@ -52,11 +52,11 @@ References:
 
 **One idea.** Every concept the consensus keeper held for RTDB becomes either an RTDB record in the database's own stream or a check RTDB makes from that stream's records. The log sequences bytes, fences writers and signs prefixes. Nothing else.
 
-**Streams.** Each database incarnation keeps one stream, and each activated database has one control stream.
+**Streams.** Each database id keeps one stream, and each activated database has one control stream.
 Logkeeper derives the stream ID from its genesis and creates it idempotently.
 RTDB commits the exact genesis before creating a stream, so a competing or restarted installer adopts the same stream.
 For a hosted deployment's initial installation, the independent control stream commits the genesis and later the certified commissioning position.
-The root stream retains bindings for control streams, local incarnations, forks and staged successors.
+The root stream retains bindings for control streams, local database ids, forks and staged successors.
 The control stream retains its publication history.
 
 **Writers.** A writer seals its epoch with `seal(epoch)`. The Logkeeper `Writer` instance's proposal ID is the session. Takeover stays RTDB's lease rule: the `Lease`, `WriterRelease` and `DeploymentRetirement` records that already exist. `WriterFence`, `WriterSessionId`, `seal_session` and `append_session_batch` are deleted.
@@ -73,7 +73,7 @@ The separate custodian identity is deleted.
 
 **Immutable history.** Every stream is immutable by construction. IDs are created once and never reused, positions are never rewound because no minority recovery exists, committed records never change, and signed leaves outlive trims. `create_immutable` and `require_immutable` are deleted.
 
-**Recovery.** No log operator recovery exists. If an ensemble loses one keeper, Logkeeper repairs it and RTDB re-takes the writer role once. If it loses quorum, the stream fails closed. Recovery is RTDB's activation recovery (`LossPolicy::AcceptUnknownTail`) into a fresh successor incarnation. It compares **salvage** candidates with portable backups and chooses the greatest eligible certified cut. Both paths install a cut verified against the source anchor and fail closed otherwise. `Recovered`, `recovery_fence`, `acknowledge_recovery*`, `Checkpoint.recovery_epoch` and `holdWritesAfterRecovery` are deleted.
+**Recovery.** No log operator recovery exists. If an ensemble loses one keeper, Logkeeper repairs it and RTDB re-takes the writer role once. If it loses quorum, the stream fails closed. Recovery is RTDB's activation recovery (`LossPolicy::AcceptUnknownTail`) into a fresh successor database id. It compares **salvage** candidates with portable backups and chooses the greatest eligible certified cut. Both paths install a cut verified against the source anchor and fail closed otherwise. `Recovered`, `recovery_fence`, `acknowledge_recovery*`, `Checkpoint.recovery_epoch` and `holdWritesAfterRecovery` are deleted.
 
 **Timed Store.** A timed Store write uses the plain `append_timed_original` under the writer's current seal. The application pin becomes a 16-byte `LogId` instead of a 32-byte catalog root.
 
@@ -83,7 +83,7 @@ The separate custodian identity is deleted.
 
 **Signed history.** `rtdb-logkeeper::history` provides `LogTrustAnchor`, `LogId`, `AuthenticatedCut`, `HistoryInclusion`, `HistoryArchive` and `VerifiedLeaf`. Every `verify` takes the anchor. RTDB never sees keys, ensembles or signatures.
 `AuthenticatedCut::verified_genesis_digest` verifies the cut against that anchor and returns the first genesis digest.
-The hosted Flight adapter contract uses this 32-byte digest as the cut incarnation.
+The hosted Flight adapter contract uses this 32-byte digest as the cut database id.
 A stream keeps its original genesis through keeper repair and writer turnover. [Signed cut accessor](../../rust/crates/logkeeper/src/history.rs)
 
 **One log, one engine.** The hosted cell (`rtdb-multi`) stops hosting the default engine over its own log providers. It hosts the same `MultiDatabase`/`MultiServing` engine as server Multi:
@@ -106,7 +106,7 @@ PostgreSQL session and Flight call admission permits as `pgwire_sessions` and
 **Bijection.** Bijection uses `rtdb.store.v1` for the funded-call path.
 The installation config provides the signed RTDB binding, the application anchor, and the commissioned activation shard profile.
 Bijection installs the ordered shard bindings and their private credentials before writing the activation profile.
-The hosted predecessor incarnation equals its application stream ID.
+The hosted predecessor database id equals its application stream ID.
 Bijection matches the authorization stream to the signed predecessor cut, and RTDB verifies that cut against its application anchor.
 The deployment evidence records `logkeeper_commit`.
 
@@ -125,7 +125,7 @@ The contract is aligned with Logkeeper `writer-driven/endgame-spec`, `verificati
 | `read(stream, from, max, wait) -> Page` | Replay, tailing and exact reads. `Page { floor, records, head }`. |
 | `head(stream) -> Lsn` | Linearizable freshness bound. |
 | `trim_with_bookmark(stream, epoch, through, published)` | Advances the retained floor and records the opaque publication position in the same log operation. |
-| `delete(stream)` | Abandoned candidates and retired incarnations. It commits a terminal `Delete` link. |
+| `delete(stream)` | Abandoned candidates and retired database ids. It commits a terminal `Delete` link. |
 | `Writer::append_timed_original` / `prove_timed_original -> Inclusion` | Timed Store effects. The proof is a history inclusion whose leaf carries the timing (D11, section 4.9). |
 | Signed-history operations `cut`, `inclusion`, `consistency`, `archive`, `survivors`, `salvage_read` and `salvage_archive` | Signed history (section 4.11) and salvage (section 4.8). |
 
@@ -149,8 +149,8 @@ The contract is aligned with Logkeeper `writer-driven/endgame-spec`, `verificati
 ## 3. Streams and identities
 
 **Stream identity.** A `StreamId` is derived from the genesis before `create(genesis)`.
-An incarnation UUID identifies the RTDB database for its keys and objects.
-A hosted incarnation UUID is the 16-byte application stream ID.
+A database id UUID identifies the RTDB database for its keys and objects.
+A hosted database id UUID is the 16-byte application stream ID.
 The directory installation retains its own stable deployment UUID.
 Initial hosted activation records the selected genesis before creating its stream.
 
@@ -159,7 +159,7 @@ Each commissioned log binding names a root stream for the mappings that log owns
 Its `StreamId` is part of the RTDB log binding beside the log trust anchor.
 `rtdb multi-log init --log FILE` persists the root ID and genesis before issuing idempotent `create`.
 Readers with read-only credentials open the existing root.
-A root binding maps a local incarnation UUID to a stream ID and its exact genesis.
+A root binding maps a local database id UUID to a stream ID and its exact genesis.
 Readers check `stream == stream_id(genesis)`.
 
 **Binding protocol: record then create.**
@@ -169,18 +169,18 @@ It conditionally appends the binding and its new index path together at the next
 A retry after an ambiguous append starts at a fresh head and adopts any binding already committed for the key.
 The winner can create the stream once the append commits.
 Any subsequent opener can finish the same creation with the recorded genesis, including after the binder crashes.
-A recovery successor or fork receives a new incarnation key.
+A recovery successor or fork receives a new database id key.
 
 | Stream | Key | Writer | Trimmed |
 | --- | --- | --- | --- |
 | Root | In the log binding | Any binder, serialized by the root fence | Never |
 | Activation control | `Control { authority, name }` | Activation operator | Never |
-| Database incarnation | `Incarnation { incarnation }` | Serving node holding the lease, or installer before activation | Under the trim rule |
+| Database database id | `DatabaseId { database id }` | Serving node holding the lease, or installer before activation | Under the trim rule |
 
 **Failures.**
 - Two creators race: one binding wins. The loser's genesis was never recorded or created, so it discards it.
 - A creator crashes after the binding but before `create`: the next `open` creates the stream.
-- `create` returns `Deleted` for a bound stream: the incarnation was retired, which is a fault for any writer and fails closed.
+- `create` returns `Deleted` for a bound stream: the database id was retired, which is a fault for any writer and fails closed.
 - Root-stream quorum loss: serving continues with cached bindings. Source recovery can resolve an existing binding from a keeper's certified root prefix and install under a live destination root (section 4.8). The source log URL must name keeper UUIDs so a surviving route can be opened independently.
 
 ### Cell metadata and discovery
@@ -217,24 +217,24 @@ Every eligible cell uses the same commissioned activation shard profile and reta
 The installer token is scoped to the gateway's configured installation organization.
 
 Use one JSON document followed by a newline for each request.
-The common fields are `token`, `name`, `org`, `authority` (the installation's stable UUID), `incarnation` (the initial physical incarnation, `1`), `activation_authority`, and `control_connection_sha256`.
+The common fields are `token`, `name`, `org`, `authority` (the installation's stable UUID), `database id` (the initial physical database id, `1`), `activation_authority`, and `control_connection_sha256`.
 Use the `authority_id` and `control_connection_sha256` fields from `rtdb multi-activation profile-id --authority-log FILE` for `activation_authority` and `control_connection_sha256`.
 
 - `admit_install` also requires the target `cell` UUID and a positive `attempt` number.
   The gateway returns `admitted` after the exact Directory placement has a commissioned, signed application floor.
   `admission_closed` proves the Directory durably closed that attempt without admitting the installation.
-  Both outcomes echo `name`, `org`, `authority`, `incarnation`, `cell`, and `attempt`.
+  Both outcomes echo `name`, `org`, `authority`, `database id`, `cell`, and `attempt`.
   Retry the same tuple after `deferred` or a lost response.
 - `active_binding` reads by the stable installation identity.
-  An `active_binding` response echoes `name`, `org`, and `authority` and reports the verified `active_incarnation`, `cell`, and `revision`.
-  A recovered incarnation also reports the signed `recovery_operation` UUID.
+  An `active_binding` response echoes `name`, `org`, and `authority` and reports the verified `active_database_id`, `cell`, and `revision`.
+  A recovered database id also reports the signed `recovery_operation` UUID.
   `inactive` reports a reachable authority with no commissioned open binding.
-- `prepare_recovery` requires the target `cell` and a `recovery` object containing `operation_id` and the `predecessor` binding (`incarnation` UUID and `revision`).
+- `prepare_recovery` requires the target `cell` and a `recovery` object containing `operation_id` and the `predecessor` binding (`database id` UUID and `revision`).
   The gateway verifies that signed activation selected this cell for the exact operation.
   It accepts a pending lossless operation while the source still serves and accepts an unknown-tail recovery after freeze.
   The gateway pins its mounted log, object namespace and key vault in activation before charging the standby.
   If pre-staging already pinned the destination, the gateway requires the same durability identity.
-  `recovery_prepared` echoes `name`, `org`, `authority`, `incarnation`, `cell`, `recovery_operation`, and `predecessor`.
+  `recovery_prepared` echoes `name`, `org`, `authority`, `database id`, `cell`, `recovery_operation`, and `predecessor`.
   While recovery is pending, the charged destination stands in `Restoring` and cannot claim a writer.
   The gateway acknowledges the exact standby to activation after the Directory has committed its capacity charge.
   After the signed publication selects the same operation, the reaper or an exact `prepare_recovery` retry verifies the published successor's durability identity and opens the row for placement.
@@ -281,19 +281,19 @@ Use the `authority_id` and `control_connection_sha256` fields from `rtdb multi-a
   Use this operation when the predecessor was serving from a cell other than its durability custodian.
   The gateway verifies the signed publication and releases the exact previous wake assignment.
   `recovered_placement_released` echoes the installation, cell and handoff, and an exact retry preserves any newer assignment.
-  A pool operator uses `rtdb-multi settle-pool-predecessor` for physical disposal of the exact departed incarnation.
+  A pool operator uses `rtdb-multi settle-pool-predecessor` for physical disposal of the exact departed database id.
   The request supplies the fixed pool release and its log, replay and vault identities.
   RTDB verifies the historical signed publication, checks the mounted media, and records the terminal plan and receipt in activation.
   A pool worker can retry after the former serving and custody cells have both been removed.
 
 A regional gateway takes initial installations through `admit_install`.
-The commissioning record binds the log trust anchor, the object namespace and the generation vault namespace to the initial incarnation.
+The commissioning record binds the log trust anchor, the object namespace and the generation vault namespace to the initial database id.
 The installer resumes commissioning only with these exact resources.
 When a worker opens the application, it checks the directory's storage namespaces against the signed record and opens the stream under its recorded custody scope.
 Only a returned `admission_closed` permits the controller to advance an unpublished reservation to another cell.
-Recovery publishes a new active incarnation under the same retained original installation identity.
+Recovery publishes a new active database id under the same retained original installation identity.
 The hosted recovery attestation binds the successor's log anchor, object namespace and generation vault namespace.
-Once published, that incarnation can park and wake within its own commissioned durability domain.
+Once published, that database id can park and wake within its own commissioned durability domain.
 The regional controller uses `active_binding` to resolve the serving cell and connects the client directly to that cell's gateway.
 The Pgwire gateway routes reads and writes to an eligible writer in its own directory, and the node checks the selected binding and serving grant.
 The writer renews grants for the exact activation revision, serving epoch and cell it originally opened.
@@ -306,14 +306,14 @@ The activation authority can park the exact binding and serving epoch of a regio
 It closes grants, waits for them to drain, and records the log seal epoch so a retried park cannot advance the fence after a later wake.
 It certifies the exact sealed cut while the application has no serving cell.
 An exact wake compares the commissioned durability media and verifies the cut before assigning the next serving epoch to one cell.
-The incarnation, custody cell and signed lineage remain attached to the same application stream.
+The database id, custody cell and signed lineage remain attached to the same application stream.
 The serving directory records capacity and assignment progress for its own cell.
 The vacant source row retains its installation identity and last serving epoch for exact retries.
 The activation history indexes each completed park while the same stream continues through later serving assignments.
 A retry can recover the exact earlier cut to release a delayed source slot.
 Independent-custody recovery can start from an already parked deployment and uses the certified parked cut as its lineage floor.
 Lossless recovery adopts that seal immediately and stages only a successor verified against the exact cut.
-The custodian can settle the departed incarnation's storage and keys while its directory slot remains vacant.
+The custodian can settle the departed database id's storage and keys while its directory slot remains vacant.
 
 For an unattended planned move between durability domains, submit `multi-activation plan-recovery` with the exact source binding, operation ID and destination cell.
 Supply `--delta-records`, `--delta-bytes`, and an absolute Unix deadline in milliseconds with `--expires-at-unix-ms`.
@@ -420,9 +420,9 @@ For a whole-state image, the authenticated standby can hydrate it from a transie
 The hydrated image expires with its process-local cache slot.
 A fresh writer can reopen the durable paged root using destination custody, even after the source quorum and vault disappear.
 Eligible SQL queries open the same native run layout as an ordinary cold restart and merge it with changes in the certified source tail and the acknowledged successor log.
-The runs carry the successor incarnation in their written bases and preserve the original positions and times.
+The runs carry the successor database id in their written bases and preserve the original positions and times.
 A point transaction loads the authenticated receipt, entity history, and historical time pages its decision requires.
-The selected facts use the successor incarnation and retain their original logical positions and times.
+The selected facts use the successor database id and retain their original logical positions and times.
 A full-state operation reassembles the writer pages and any shared row images from the same object, then applies the same certified tail.
 Paged descriptors require matching support in the installer and serving processes that open them.
 The installer adds references to the verified pre-staged versions for matching file identities and transfers the remaining payloads.
@@ -454,7 +454,7 @@ Logkeeper still verifies its stream authority chain, whose size depends on seals
 Binding proofs retain the original binding record and its signed inclusion proof.
 Survivor recovery still verifies and replays a certified root prefix, including duplicate-key checks, to resolve an existing source binding when the live root loses quorum.
 A survivor miss carries no authority over the unknown tail.
-A tombstoned incarnation retains its binding, and `create` refuses to recreate its stream.
+A tombstoned database id retains its binding, and `create` refuses to recreate its stream.
 Prepared followers still open only their selected application and catalogue bindings and validate the target logs and applicable activation grant.
 This slice uses point discovery and snapshot resync for the root.
 The subscription contract applies when a discovery consumer needs continuous updates.
@@ -477,7 +477,7 @@ Earlier database stream (`rtdb_format::log::Record`):
 
 | Record | Status | Fields | Meaning |
 | --- | --- | --- | --- |
-| `Commissioned` | unchanged | — | LSN 1 of a fresh incarnation: binds the activation scope |
+| `Commissioned` | unchanged | — | LSN 1 of a fresh database id: binds the activation scope |
 | `Lease` | unchanged | `until` | Idle writer liveness |
 | `WriterRelease` | unchanged | `lease_until` | Planned handoff |
 | `DeploymentRetirement` | unchanged | `lease_until` | Closes admission permanently |
@@ -597,7 +597,7 @@ The writer recovery image stores transaction state in CBOR.
 The cold checkpoint view and full replay use the same verifier for the published manifest and prepared restore origin.
 Full replay records the installed restore as its checkpoint base even while the commissioning record remains retained.
 The view supplies authenticated SQL ranges and writer facts at the selected cut.
-For a prepared successor, the checkpoint reader projects retained receipts and entity histories into the successor incarnation before the ordinary transaction resolver consumes them.
+For a prepared successor, the checkpoint reader projects retained receipts and entity histories into the successor database id before the ordinary transaction resolver consumes them.
 
 Each placed node shares one object I/O budget among hosted deployments.
 Foreground operations, replay and checkpoint builds each reserve request slots and byte credits and compete for the remaining credits by weighted service.
@@ -628,7 +628,7 @@ The first read in a read-only transaction pins both the cut and the evaluation c
 This lets SQL observe an acknowledged write while the receiver's next clock sample is still pending.
 Explicit clock and historical snapshot settings retain their requested semantics.
 For a hosted native query with an `AtLeast` basis from a predecessor, activation verifies every publication from the original stream to the current assignment.
-The query preserves the minimum logical position in the current incarnation when each certified source cut includes it.
+The query preserves the minimum logical position in the current database id when each certified source cut includes it.
 A position beyond a retained cut returns `rtdb/basis-unavailable`.
 Timed log operations continue to use the receiver's own clock observation.
 The cold writer can open an exact or time-capped snapshot between the checkpoint cut and its verified head.
@@ -751,7 +751,7 @@ This keeps hold state out of checkpoint manifests.
    The attester verifies one `HistoryInclusion` for `a` under a cut at the observed head against the destination anchor.
    It signs `Evidence { …, hold: HoldRef }`.
 3. **Publish.** The activation authority records `Installation.hold`.
-4. **Release.** The serving writer of the published successor appends `Unhold { id }` once its activation state shows the publication: its maintenance turn reads the authority, and when the current binding is this incarnation, published by the operation `id`, it releases the hold as one writer turn. Normal checkpoints and trims follow.
+4. **Release.** The serving writer of the published successor appends `Unhold { id }` once its activation state shows the publication: its maintenance turn reads the authority, and when the current binding is this database id, published by the operation `id`, it releases the hold as one writer turn. Normal checkpoints and trims follow.
 5. **Abandon.** An unpublished candidate is deleted (`delete`), exactly as `retire_unacquired` does today, without the immutable-mode probe.
 6. **Released?** A custody release is complete when the candidate stream has released the hold (`Unhold { id }`) **and** its floor is above `hold.from`, which means a newer base replaced the restored one. Anyone verifies it by reading. It replaces `require_replacement` and keyed-custody release checks. A reader with the stream's keys checks both (`MultiDatabase::hold_released`). A reader without keys, such as the activation broker, checks the floor alone (`HoldRef::released(floor)`), and that is enough: the trim rule T2 refuses any trim that reaches a held position, so a floor above `hold.from` exists only after the `Unhold`. The `Unhold` record itself may already be trimmed by then, so the floor is the one thing that stays readable.
 
@@ -840,13 +840,13 @@ There is no `install_checkpoint`, `trim`, `preserve_publication` or `Fence` enum
 - `lineage_publication_proof` produces `HistoryInclusion` of that record's own position.
 - `lineage-proof` exports that proof under `publication` alongside the directly addressed `control_stream`, encoded as 32 lowercase hexadecimal digits.
 - Published `recovery-status` and `verify-settlement` with verified publication evidence report the same `publication_sha256` of the original committed control record.
-- An operation-scoped status or publication retry returns its retained publication after subsequent incarnations publish.
+- An operation-scoped status or publication retry returns its retained publication after subsequent database ids publish.
 - Selection and supersession update the operation receipt index in the same control record.
 - The head carries the latest index root, and a point lookup retrieves the original record for an exact operation.
 - The index records a cell's latest serving assignment and its exact predecessor disposal receipt.
 - Recovery and same-stream wake check the destination's permanent exclusion at the head they seal.
 - Predecessor retirement checks the source's last serving assignment at the head it seals.
-- Publication records the predecessor under its exact retired incarnation key and compares its successor against that index at the sealed head.
+- Publication records the predecessor under its exact retired database id key and compares its successor against that index at the sealed head.
 - The hosted route queue appends one work item and its changed index path, or removes that item's path from the current root.
 - Once its oldest live item trails the queue by 32 records, a mutation relocates the item before the requested append in the same log batch, unless the mutation removes that item.
 - A partial commit of the batch can relocate an item without changing the active work set.
@@ -897,7 +897,7 @@ The standalone successor operation derives its candidate from authority, name, r
 2. `change(None -> initial)`.
 
 Both steps are idempotent.
-A second bootstrap of the same incarnation finds its work done, and another incarnation is refused with `rtdb/activation-conflict`.
+A second bootstrap of the same database id finds its work done, and another database id is refused with `rtdb/activation-conflict`.
 Readers and reapers derive the address locally and read the selected stream directly.
 
 An authority names its control shards with a profile file (`--authority-log FILE`, `RTDB_ACTIVATION_LOG`).
@@ -915,7 +915,7 @@ It keeps no signed history, so it proves nothing.
 
 **Records:**
 - `ActivationRecord` (section 4.1), JSON.
-- An ordinary record holds the current decision and the roots of its history and retired incarnation indexes.
+- An ordinary record holds the current decision and the roots of its history and retired database id indexes.
 - A transition that changes an indexed decision also holds that decision's changed path.
 - Quota: 8 GiB per stream is about 10^5 maximum-size changes, which is far beyond any activation lifetime.
 
@@ -950,7 +950,7 @@ It keeps no signed history, so it proves nothing.
 `create_immutable`, `require_immutable`, `with_immutable_history`, `with_immutable_log`, `immutable_history()`, `verify_history`, `multiLog.immutableStreams` and `--immutable-streams` are deleted. P8 deleted the keeper-side checkpoint custody, the atomic checkpoint install and selection, and the keeper-selected base. What remains of the immutable session path (`db/src/log/immutable.rs`, `DevelopmentStreamLog::new`, `Streams::Named`, the consensus `authenticated` handle) is marked `P0 shim: removed by P9`: lineage cuts and installation anchors, the timed Store and settlement still prove from the consensus keeper's authenticated catalogue until P9 moves them onto signed history, and those proofs need the application streams to be that catalogue's immutable streams.
 
 **Commissioning** (`Stream::commission`):
-1. `root.bind(Incarnation { incarnation })`: record-then-create, or adopt the race winner.
+1. `root.bind(DatabaseId { database id })`: record-then-create, or adopt the race winner.
 2. `head == 0` means `seal(Epoch(1))`, and a sealed head of 0 means append `Commissioned` at LSN 1.
 3. `Fenced` (a racing commissioner) or `Conflict` means `check_commissioning(head)`, which requires that the record at `head` decode under this activation scope.
 
@@ -1008,10 +1008,10 @@ It compares all verified overlapping prefixes, including any timing evidence in 
 An archive must match the exact cut discovered on that keeper.
 
 The writer-driven portable format binds the exact history archive into the source checkpoint's authenticated encryption context.
-Verification pins the caller's source log anchor, predecessor stream and incarnation.
+Verification pins the caller's source log anchor, predecessor stream and database id.
 The engine's `RecoveryBackup::select` ranks verified portable and live survivor cuts together and compares Merkle roots for the overlapping authenticated prefixes, including timing where present.
 Hosted `multi-backup export-hosted` resolves the exact installation and cell through `--authority-log FILE` and writes a verified archive from the original log, object store and key vault.
-For an older incarnation, export and hosted lag use its original cell and stream from certified activation history.
+For an older database id, export and hosted lag use its original cell and stream from certified activation history.
 Hosted staging carries a writer-driven cut into the candidate checkpoint and the signed installation attestation.
 Hosted `multi-backup stage` uses the same selector for certified survivor cuts and an optional portable backup supplied with `--archive`.
 Manual staging uses the activation operator's configured binding and sets `RTDB_ACTIVATION_CELL_ID` to the destination cell.
@@ -1019,7 +1019,7 @@ The embedded reaper uses its enrolled destination operator.
 The installer reads the selected predecessor and cell from the pending operation's activation record.
 The pending operation reports `candidate: null` until the destination selects its exact genesis in activation.
 Staging, attestation, and retirement access the selected stream directly.
-Before a provider staging record exists, use `abandon-object-acquisition` with the exact recovery operation and the selected incarnation to close upload admission and tombstone the stream.
+Before a provider staging record exists, use `abandon-object-acquisition` with the exact recovery operation and the selected database id to close upload admission and tombstone the stream.
 The signed lineage floor or published installation anchor selects the application stream even when every application keeper is offline.
 The application archive proves the records and cut under that application's independent log anchor.
 A contradictory certified prefix or records that fail verification stop staging.
@@ -1091,8 +1091,8 @@ After ordering that booking, a crash can leave an authorized effect that still n
 A single-record Store contract would need a distinct effect digest and a replacement for that recoverable booking state.
 The writer checks the dispatch deadline after acquiring the serving grant, and the grant used for dispatch must still hold when RTDB acknowledges the committed result.
 If authority expires after durability, the committed occurrence stays available to an authorized retry or status lookup.
-The Store exchange pins the application log identity and its authenticated connection pins the database incarnation.
-The returned commitment identifies the bound log stream separately from the incarnation.
+The Store exchange pins the application log identity and its authenticated connection pins the database id.
+The returned commitment identifies the bound log stream separately from the database id.
 Offline salvage verifies timing against the exact authenticated archive leaf so replay can proceed with a lost source quorum.
 
 **G mapping.**
@@ -1217,14 +1217,14 @@ RTDB never names keepers, ensembles, keys or signatures. Under chained authority
 
 **The lineage root without `CatalogRoot`.** `CatalogRoot` was the consensus catalog's genesis digest. Under chained authority it has no equivalent, and RTDB needs **no RTDB-level root**:
 - **Trust** is two anchors: the control log's and the application log's. They are configured, never carried, and must be `independent_of` each other. Bijection pins them as opaque files.
-- **Each incarnation's prefix** is an `AuthenticatedCut` of its own stream: a per-stream signed head verified from the application anchor's genesis through the stream's own authority chain.
+- **Each database id's prefix** is an `AuthenticatedCut` of its own stream: a per-stream signed head verified from the application anchor's genesis through the stream's own authority chain.
 - **The lineage chain** is the sequence of `LineageSegment { authority, database, predecessor, successor, source: AuthenticatedCut, previous: digest }` already in the code. `previous` links segments by digest, and each segment lives in a control-stream record.
 - **The chain's tip** is proved by a `HistoryInclusion` of that control record under the control anchor (`PublicationProof`). So "lineage root" means *the control anchor plus the authority ID*. A settlement verifier needs exactly `(authority, control anchor, application anchor)`, which is what `verify-settlement` takes.
 - **The application pin** in timed Store (`TimedStoreCommitment.log`) is the application anchor's `LogId`. It names which anchor a later settlement verifies under. It replaces the 32-byte catalog root, and the 16-byte catalog UUID merges into it.
 
 The signed offline settlement command takes `--application-anchor FILE --application-stream HEX` and `--authority-log FILE --control-stream HEX`.
 Expected predecessor and successor coordinates select one control publication, and the reply includes the digest of its exact control record.
-The signed `lineage-floor --application-log FILE` command reads a hosted incarnation from its activation selection or a local incarnation from its root binding.
+The signed `lineage-floor --application-log FILE` command reads a hosted database id from its activation selection or a local database id from its root binding.
 It authenticates the prefix under the selected application's log anchor.
 A recovery using catalog evidence cannot replace a signed floor.
 
@@ -1270,10 +1270,10 @@ The default RTDB engine continues to serve standalone default deployments.
 **Unused owned writer fence.**
 A standalone owner supplies its installed signed activation authority and cell, owner binding, logical service, slot, and launch attempt in `RTDB_WRITER_ASSIGNMENT`.
 The ECS entrypoint adds the exact standalone task ARN and its availability zone from task metadata and gives the native node a private `--writer-assignment` file.
-Startup verifies the assignment against the bound activation authority and registers the launch attempt once as the directory member incarnation.
+Startup verifies the assignment against the bound activation authority and registers the launch attempt once as the directory member database id.
 `rtdb-multi resolve-writer-assignment --directory DIR --request FILE` compares an installed owner binding, slot, launch attempt, and task ARN with the exact live member in one directory point read.
 It returns the authenticated registration and current placement state for the authority's subsequent proof checks.
-The first attempted application placement irreversibly marks that incarnation used before the placement write.
+The first attempted application placement irreversibly marks that database id used before the placement write.
 `rtdb-multi seal-unused-writer --directory DIR --request FILE` takes the exact assignment, operation, reservation, and membership revision and orders the unused member's drain on the same conditional member row.
 Its replayable seal proves empty application decision, data, and duty manifests for that recipient.
 A used member needs the occupied-writer handoff, including custody for any earlier work.
@@ -1331,7 +1331,7 @@ Set `RTDB_ACTIVATION_LOG` to the activation shard profile, `RTDB_ACTIVATION_AUTH
 An installed binding loads named keeper routes and authenticates each peer when opening its connection.
 The availability of each stream follows its own quorum.
 
-A hosted worker opens the stream named by the selected incarnation's signed lineage floor or recovery installation anchor.
+A hosted worker opens the stream named by the selected database id's signed lineage floor or recovery installation anchor.
 Its configured application log must match that selection, and its head must cover the selected position before the activation scope is checked.
 Parked maintenance uses the same activation selection.
 The gateway needs credentials for activation preparation and commissioning. Node credentials can read activation control and obtain a writer
@@ -1358,17 +1358,17 @@ Supply the control credential through `RTDB_CELL_SECRET`.
 It reads the same application binding and key-vault namespace.
 It takes up to 64 due probes per pass from the directory and checks the record and byte bounds of the retained application log.
 A provably small retained suffix completes the exact claimed probe when there is no pending recovery work.
-When recovery work is pending or an observation cannot prove both bounds, the node compares the exact directory placement and signed application incarnation before taking the log writer role for maintenance.
+When recovery work is pending or an observation cannot prove both bounds, the node compares the exact directory placement and signed application database id before taking the log writer role for maintenance.
 A node that has applied its ordered writer release atomically completes the new parked generation when the retained state is below both bounds.
 A probe that is still unfinished becomes due again after a minute, including when the reaper stops after taking the batch.
 A completed parked generation stays out of the work index until a new park or recovery publication.
 The hosted recovery reaper records the new signed activation revision in the destination's directory row before acknowledging publication.
-A writer from an earlier incarnation cannot clear the new obligation when it parks.
+A writer from an earlier database id cannot clear the new obligation when it parks.
 The current serving writer releases its published recovery's log hold before completing the new parked generation.
 
 Install a fresh directory for this record format.
 The directory retains the installation identity, exact regional admission attempt, compute placement, application maintenance state and signed-disposal observation.
-The activation log selects the application incarnation.
+The activation log selects the application database id.
 The application log and verified manifests carry the recovery boundaries, checkpoints and replay holds.
 The DynamoDB directory uses the deployments, deployment-names and members tables.
 The local directory uses snapshot format 2.
@@ -1622,7 +1622,7 @@ A Custody tenure permits the immediate claim in the takeover scenario above.
 | | Writer | Checkpoint | Hold/trim | Reads | Activation | Immutable | Recovery | Timed Store | Placement | Signed history |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | G1 acknowledged writes survive | seal covers acks | trim only behind durable manifest | held never trimmed | — | no trim | I2, I3 | single-zone loss is lossless; beyond that, declared | ack after quorum | move copies history | leaves survive |
-| G2 one writer | log epoch fence | writer-only trim | writer-only | — | conditional append at sealed control head | — | fresh successor incarnation | ordinary RTDB batches | preferred-writer policy | — |
+| G2 one writer | log epoch fence | writer-only trim | writer-only | — | conditional append at sealed control head | — | fresh successor database id | ordinary RTDB batches | preferred-writer policy | — |
 | G3 exact reads | ordered apply | first-match base | replayed holds | immutable + head | head record | one record per position | exact cut | re-proved | — | root |
 | G4 retry returns original | identical append retry | — | duplicate-id refused | — | idempotent operator calls | — | per operation | retained proof | — | — |
 | G5 funded call at most once | refuse after takeover | dedup in checkpoint | — | — | ranked closure | — | settlement at cut | fixed `c + 1`, `Refuse` | — | settlement proof |
@@ -1635,7 +1635,7 @@ Bijection's hosted fleet configuration supplies a signed application allocation 
 Deploy the gateway, node, controller and application reaper from the hosted Multi image.
 The application and activation log bindings select their own Logkeeper deployments.
 Use the external Logkeeper operator tools to enroll or retire keepers and inspect the stream's signed history.
-Use RTDB's activation recovery and portable backup commands to restore a certified prefix into a fresh application incarnation.
+Use RTDB's activation recovery and portable backup commands to restore a certified prefix into a fresh application database id.
 
 The hosted runtime has no Classic startup, keeper role, archive import, replay broker or cell-transfer relay.
 Logical Bijection archive and restoration use the installed signed RTDB gateway.

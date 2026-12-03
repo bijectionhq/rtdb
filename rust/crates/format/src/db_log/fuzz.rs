@@ -24,7 +24,7 @@ fn seeded_checkpoint_envelopes() {
     for seed in first..first.checked_add(count).unwrap() {
         let mut state = seed;
         let mut name = || kernel::ObjectName {
-            incarnation: kernel::Incarnation(std::array::from_fn(|_| random(&mut state) as u8)),
+            database_id: kernel::DatabaseId(std::array::from_fn(|_| random(&mut state) as u8)),
             seq: random(&mut state),
         };
         let inputs = (0..seed % 4).map(|_| name()).collect::<Vec<_>>();

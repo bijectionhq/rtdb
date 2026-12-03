@@ -40,7 +40,7 @@ pub async fn open_framed_key(
 
 fn framed_context(object: ObjectName) -> Context {
     Context::FramedObject {
-        producer: object.incarnation.0,
+        producer: object.database_id.0,
         sequence: object.seq,
     }
 }

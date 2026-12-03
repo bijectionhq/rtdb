@@ -85,7 +85,7 @@ The server registers Read, Submit, Changes, Handoff, Erase and Hold in productio
 The node's Flight router serves the lifecycle verbs with `lifecycle_exchange` over the `AdapterLifecycleRoute` hook, which `rtdb-multi node --control ADDR` installs as a `LifecycleRelay` bound to the authenticated principal; the relay forwards each request to the control process, which authorizes and acts.
 The `Backend` performs authorization and executes the request through the ordered resolver, exact read path, authorized fold snapshot, durable retention, or fenced handoff port.
 For Submit, the transport calls `SubmitBackend::bind_writer` once at admission and passes that `WriterBinding` to every ordered submission.
-The binding carries the database id, the log incarnation and the writer epoch; the backend must check the log and epoch at ordered append and return a typed fence after a handoff supersedes the binding.
+The binding carries the database id, the log database id and the writer epoch; the backend must check the log and epoch at ordered append and return a typed fence after a handoff supersedes the binding.
 The Hold backend receives a `FeedHoldRequest` with the log, retry ID, cursor and history-time deadline already decoded.
 It uses `FeedHoldRequest::into_hold` with the admitted database id, authenticated client principal and ordered hold ID to construct the log entry.
 The ordered backend scopes retries to the authenticated principal and log and returns the original applied cut.

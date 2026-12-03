@@ -18,7 +18,7 @@
 //! The stats page changes with every flush and the schema page seldom does, so each is renamed alone.
 //!
 //! Page names come from a counter in the top page, so a delta is exactly the pages named since the previous image.
-//! Leaf and table pages use `LEAF_PAGE_SEQ`'s subspace of the incarnation's names and top pages `TOP_PAGE_SEQ`'s, keyed
+//! Leaf and table pages use `LEAF_PAGE_SEQ`'s subspace of the database id's names and top pages `TOP_PAGE_SEQ`'s, keyed
 //! by the `through` of the `RootPublish` that names them ([`root_name`]); data files must not be named in either.
 //! A top page is stored under its digest as well ([`root_key`]), since a catalog-only publish names a second root at
 //! the same `through`; the name carries the digest keyed by the lineage's [`ObjectNameKey`], so it confirms no guess at
@@ -36,7 +36,7 @@ use rtdb_storage::{ObjectKey, ObjectStore, reclaim::kernel::{Edge, Name}};
 use rtdb_trie::FileMeta;
 use rtdb_types::{
     Anomaly, LogicalType, MemoryBudget, MemoryReservation, Result, StructFields, TableRef, Timestamp,
-    ObjectNameKey, kernel::{Coord, Digest, Incarnation, ObjectName, ObjectRef, Pos, Src},
+    ObjectNameKey, kernel::{Coord, Digest, DatabaseId, ObjectName, ObjectRef, Pos, Src},
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
@@ -58,7 +58,7 @@ pub fn page_key(name: &ObjectName) -> Result<ObjectKey> {
     if is_top(name) {
         return Err(Anomaly::incorrect("rtdb.catalog/page-key", "A top page is stored under its digest"));
     }
-    ObjectKey::new(format!("catalog/{}/{:016x}", hex(&name.incarnation.0), name.seq))
+    ObjectKey::new(format!("catalog/{}/{:016x}", hex(&name.database_id.0), name.seq))
         .map_err(|error| Anomaly::fault("rtdb.catalog/page-key", error.to_string()))
 }
 
@@ -67,7 +67,7 @@ pub fn root_key(root: &ObjectRef, names: &ObjectNameKey) -> Result<ObjectKey> {
     if !is_top(&root.name) {
         return Err(Anomaly::incorrect("rtdb.catalog/root-name", "A catalog root is named in the top-page subspace"));
     }
-    ObjectKey::new(format!("catalog/{}/{:016x}-{}", hex(&root.name.incarnation.0), root.name.seq, hex(&names.name(&root.digest))))
+    ObjectKey::new(format!("catalog/{}/{:016x}-{}", hex(&root.name.database_id.0), root.name.seq, hex(&names.name(&root.digest))))
         .map_err(|error| Anomaly::fault("rtdb.catalog/page-key", error.to_string()))
 }
 
@@ -76,7 +76,7 @@ fn stored_key(page: PageRef, names: &ObjectNameKey) -> Result<ObjectKey> {
 }
 
 /// The name of the top page an `RootPublish` with `through` names: the root's transaction id is its cut.
-pub fn root_name(incarnation: Incarnation, through: Pos) -> ObjectName { ObjectName { incarnation, seq: TOP_PAGE_SEQ | through.0 } }
+pub fn root_name(database_id: DatabaseId, through: Pos) -> ObjectName { ObjectName { database_id, seq: TOP_PAGE_SEQ | through.0 } }
 
 /// What one catalog image reaches that a later one does not (`retired_*`), and the reverse (`added_*`), from
 /// [`BoundedCatalog::changes_to`]. Pages are named by their stored keys, published objects by their names.
@@ -328,7 +328,7 @@ impl std::fmt::Debug for PageStore {
 #[derive(Clone, Debug)]
 pub struct BoundedCatalog {
     store: PageStore,
-    incarnation: Incarnation,
+    database_id: DatabaseId,
     at: Pos,
     next_page: u64,
     fold: FoldImage,
@@ -416,22 +416,22 @@ impl TableTries {
 
 impl BoundedCatalog {
     /// `names` keys the names of the top pages this catalog writes: its lineage's [`ObjectNameKey`].
-    pub fn empty(incarnation: Incarnation, schema: TableCatalog, store: &Arc<dyn ObjectStore>, names: ObjectNameKey, cache: Arc<PageCache>) -> Self {
+    pub fn empty(database_id: DatabaseId, schema: TableCatalog, store: &Arc<dyn ObjectStore>, names: ObjectNameKey, cache: Arc<PageCache>) -> Self {
         // A seeded schema's page is named by the first step or fold metadata, so a delta from this image writes it.
-        Self { store: PageStore { objects: Arc::clone(store), names }, incarnation, at: Pos(0), next_page: 0, fold: FoldImage::default(),
+        Self { store: PageStore { objects: Arc::clone(store), names }, database_id, at: Pos(0), next_page: 0, fold: FoldImage::default(),
             fold_meta: MetaImage::default(), schema: Arc::new(schema), schema_page: SchemaImage::default(),
             stats_page: StatsImage::default(), sketches: OrdMap::new(), tables: OrdMap::new(), cache,
             successors: Arc::new(super::NoSuccessors), absorbed: None }
     }
 
-    /// Installs the image an `RootPublish` names: `root` is `root_name(incarnation, publish.through)` and the published digest.
+    /// Installs the image an `RootPublish` names: `root` is `root_name(database id, publish.through)` and the published digest.
     /// `names` is the key of the lineage `root` belongs to.
     pub async fn install(root: ObjectRef, store: &Arc<dyn ObjectStore>, names: ObjectNameKey, cache: Arc<PageCache>) -> Result<Self> {
         let store = PageStore { objects: Arc::clone(store), names };
         let bytes = store.fetch(PageRef { name: root.name, digest: root.digest }).await?;
         let top: TopPage = decode(&bytes)?;
-        if top.format != PAGE_FORMAT || top.incarnation != root.name.incarnation.0 {
-            return Err(corrupt("The catalog root belongs to another incarnation or page format"));
+        if top.format != PAGE_FORMAT || top.database_id != root.name.database_id.0 {
+            return Err(corrupt("The catalog root belongs to another database id or page format"));
         }
         let schema_ref = top.schema.map(WireRef::into_ref);
         let (schema_bytes, page) = match schema_ref {
@@ -522,7 +522,7 @@ impl BoundedCatalog {
                 MetaImage { bytes: Arc::new(bytes), pages }
             }
         };
-        Ok(Self { store, incarnation: root.name.incarnation, at: Pos(top.at), next_page: top.next_page, fold: top.fold,
+        Ok(Self { store, database_id: root.name.database_id, at: Pos(top.at), next_page: top.next_page, fold: top.fold,
             fold_meta, schema: Arc::new(schema), schema_page, stats_page, sketches, tables, cache,
             successors: Arc::new(super::NoSuccessors), absorbed: None })
     }
@@ -584,21 +584,21 @@ impl BoundedCatalog {
     /// untouched keeps naming the stored page of the image it was forked from.
     /// So the child's first `write_delta`, from this image, writes only the pages changed since the fork and its top page.
     /// The image must be one whose pages are all stored, as an installed one's are.
-    pub fn reincarnate(&self, child: Incarnation) -> Self {
-        Self { incarnation: child, next_page: 0, ..self.clone() }
+    pub fn reincarnate(&self, child: DatabaseId) -> Self {
+        Self { database_id: child, next_page: 0, ..self.clone() }
     }
 
     /// A new name for a page whose bytes are unchanged.
     fn rename(&mut self, digest: Digest) -> PageRef { PageRef { name: self.next_name(), digest } }
 
-    /// The next page name of this incarnation.
+    /// The next page name of this database id.
     fn next_name(&mut self) -> ObjectName {
-        let name = ObjectName { incarnation: self.incarnation, seq: LEAF_PAGE_SEQ | self.next_page };
+        let name = ObjectName { database_id: self.database_id, seq: LEAF_PAGE_SEQ | self.next_page };
         self.next_page += 1;
         name
     }
 
-    pub fn incarnation(&self) -> Incarnation { self.incarnation }
+    pub fn database_id(&self) -> DatabaseId { self.database_id }
     /// The position of the last event folded.
     pub fn at(&self) -> Pos { self.at }
     pub fn fold(&self) -> &FoldImage { &self.fold }
@@ -1105,13 +1105,13 @@ impl BoundedCatalog {
     /// Sketch pages are not among them: [`BoundedCatalog::with_sealed_sketches`] stores them first, since the top page
     /// names each by the digest storing it gives.
     pub fn write_delta(&self, since: &BoundedCatalog, through: Pos) -> Result<CatalogDelta> {
-        if since.incarnation != self.incarnation || since.next_page > self.next_page {
+        if since.database_id != self.database_id || since.next_page > self.next_page {
             return Err(Anomaly::incorrect("rtdb.catalog/delta-base", "A catalog delta must start from an earlier image of the same catalog"));
         }
         if through.0 & TOP_PAGE_SEQ != 0 {
             return Err(Anomaly::incorrect("rtdb.catalog/root-cut", "A catalog root's cut exceeds the top-page name space"));
         }
-        let fresh = |page: &PageRef| page.name.incarnation == self.incarnation && page.name.seq & !LEAF_PAGE_SEQ >= since.next_page;
+        let fresh = |page: &PageRef| page.name.database_id == self.database_id && page.name.seq & !LEAF_PAGE_SEQ >= since.next_page;
         let mut pages = Vec::new();
         for slot in self.tables.values() {
             if !fresh(&slot.page) { continue; }
@@ -1132,7 +1132,7 @@ impl BoundedCatalog {
             pages.push((page.name, self.stats_page.bytes.clone()));
         }
         let (top, digest) = self.top_page()?;
-        pages.push((root_name(self.incarnation, through), top));
+        pages.push((root_name(self.database_id, through), top));
         Ok(CatalogDelta { pages, top: digest, names: self.store.names.clone() })
     }
 
@@ -1143,7 +1143,7 @@ impl BoundedCatalog {
 
     fn top_page(&self) -> Result<(Bytes, Digest)> {
         let top = TopPage {
-            format: PAGE_FORMAT, incarnation: self.incarnation.0, at: self.at.0, next_page: self.next_page,
+            format: PAGE_FORMAT, database_id: self.database_id.0, at: self.at.0, next_page: self.next_page,
             fold: self.fold.clone(),
             fold_meta: if self.fold_meta.pages.is_empty() { TopMeta::Inline(self.fold_meta.bytes.as_ref().clone()) }
                 else { TopMeta::Paged(self.fold_meta.pages.iter().copied().map(WireRef::of).collect()) },
@@ -1345,7 +1345,7 @@ impl BoundedCatalog {
     }
 
     fn name_page<T: Serialize>(&mut self, page: &T) -> PageRef {
-        let name = ObjectName { incarnation: self.incarnation, seq: LEAF_PAGE_SEQ | self.next_page };
+        let name = ObjectName { database_id: self.database_id, seq: LEAF_PAGE_SEQ | self.next_page };
         self.next_page += 1;
         let digest = sha256(&encode(page).expect("catalog pages are plain data and always encode"));
         PageRef { name, digest }
@@ -1364,8 +1364,8 @@ impl ReachWalk {
             if let Some(page) = self.ready.pop() { return Ok(Some((store.key(page)?, self))); }
             if let Some(root) = self.root.take() {
                 let top: TopPage = decode(&store.fetch(PageRef { name: root.name, digest: root.digest }).await?)?;
-                if top.format != PAGE_FORMAT || top.incarnation != root.name.incarnation.0 {
-                    return Err(corrupt("The catalog root belongs to another incarnation or page format"));
+                if top.format != PAGE_FORMAT || top.database_id != root.name.database_id.0 {
+                    return Err(corrupt("The catalog root belongs to another database id or page format"));
                 }
                 if let TopMeta::Paged(pages) = top.fold_meta {
                     self.ready.extend(pages.into_iter().map(WireRef::into_ref));
@@ -1480,12 +1480,12 @@ impl PageCache {
 }
 
 #[derive(Serialize, Deserialize)]
-struct WireRef { incarnation: Digest, seq: u64, digest: Digest }
+struct WireRef { database_id: Digest, seq: u64, digest: Digest }
 
 impl WireRef {
-    fn of(page: PageRef) -> Self { Self { incarnation: page.name.incarnation.0, seq: page.name.seq, digest: page.digest } }
+    fn of(page: PageRef) -> Self { Self { database_id: page.name.database_id.0, seq: page.name.seq, digest: page.digest } }
     fn into_ref(self) -> PageRef {
-        PageRef { name: ObjectName { incarnation: Incarnation(self.incarnation), seq: self.seq }, digest: self.digest }
+        PageRef { name: ObjectName { database_id: DatabaseId(self.database_id), seq: self.seq }, digest: self.digest }
     }
 }
 
@@ -1505,7 +1505,7 @@ struct TopTable {
 #[derive(Serialize, Deserialize)]
 struct TopPage {
     format: u32,
-    incarnation: Digest,
+    database_id: Digest,
     at: u64,
     next_page: u64,
     fold: FoldImage,
@@ -1612,7 +1612,7 @@ impl TablePage {
 }
 
 #[derive(Serialize, Deserialize)]
-struct WireLife { incarnation: Digest, seq: u64, admitted: u64, removed: Option<u64>, first: u64 }
+struct WireLife { database_id: Digest, seq: u64, admitted: u64, removed: Option<u64>, first: u64 }
 
 #[derive(Serialize, Deserialize)]
 struct LeafPage {
@@ -1646,7 +1646,7 @@ impl LeafPage {
         Self {
             live: leaf.live.values().map(|file| file.descriptor().descriptor_body()).collect(),
             life: leaf.life.iter().map(|(name, life)| WireLife {
-                incarnation: name.incarnation.0, seq: name.seq, admitted: life.admitted.0, removed: life.removed.map(|pos| pos.0),
+                database_id: name.database_id.0, seq: name.seq, admitted: life.admitted.0, removed: life.removed.map(|pos| pos.0),
                 first: life.first.0,
             }).collect(),
         }
@@ -1660,7 +1660,7 @@ impl LeafPage {
             leaf.live.insert(file.meta().object.name, file);
         }
         for life in self.life {
-            leaf.life.insert(ObjectName { incarnation: Incarnation(life.incarnation), seq: life.seq },
+            leaf.life.insert(ObjectName { database_id: DatabaseId(life.database_id), seq: life.seq },
                 Life { admitted: Pos(life.admitted), removed: life.removed.map(Pos), first: Pos(life.first) });
         }
         Ok(leaf)
@@ -1713,7 +1713,7 @@ mod tests {
 
     use super::*;
 
-    fn incarnation() -> Incarnation { Incarnation([3; 32]) }
+    fn database_id() -> DatabaseId { DatabaseId([3; 32]) }
     fn table() -> TableRef { TableRef::new("public", "docs") }
     /// The registry the database's allocator would hold once transactions had written each table these tests name.
     fn registry() -> TableCatalog {
@@ -1721,7 +1721,7 @@ mod tests {
             .map(|name| TableRef::new("public", name))).unwrap()
     }
     fn oid(table: &TableRef) -> u32 { registry().entry(table).unwrap().oid }
-    fn output(seq: u64) -> ObjectRef { ObjectRef { name: ObjectName { incarnation: incarnation(), seq }, digest: [seq as u8; 32] } }
+    fn output(seq: u64) -> ObjectRef { ObjectRef { name: ObjectName { database_id: database_id(), seq }, digest: [seq as u8; 32] } }
     fn l0(seq: u64) -> publication::File {
         publication::File {
             data: Some(publication::PhysicalObject { sealed: None,
@@ -1740,7 +1740,7 @@ mod tests {
     #[test]
     fn horizon_admission_checks_retained_files_at_the_planning_cut() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let catalog = BoundedCatalog::empty(incarnation(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(0)))
+        let catalog = BoundedCatalog::empty(database_id(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(0)))
             .step(Pos(6), &flush(0, 5, 1)).unwrap()
             .step(Pos(7), &flush(5, 6, 2)).unwrap();
         let compact = |base, inputs: &[u64], out, horizon| {
@@ -1797,7 +1797,7 @@ mod tests {
         let fixture = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../verification/rtdb/RTDB/Repr/fixtures/catalog.tsv"));
         assert!(!fixture.is_empty());
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let empty = BoundedCatalog::empty(incarnation(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(0)));
+        let empty = BoundedCatalog::empty(database_id(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(0)));
         let mut catalog = empty.clone();
         let mut current_seed = None;
         for line in fixture.lines() {
@@ -1828,14 +1828,14 @@ mod tests {
         let delta = catalog.write_delta(since, catalog.at()).unwrap();
         for (key, bytes) in delta.objects().unwrap() { store.put(&key, bytes).await.unwrap(); }
         assert_eq!(delta.top, catalog.top_digest().unwrap());
-        assert_eq!(delta.root().unwrap().name, root_name(catalog.incarnation(), catalog.at()));
+        assert_eq!(delta.root().unwrap().name, root_name(catalog.database_id(), catalog.at()));
         delta.root().unwrap()
     }
 
     #[test]
     fn publish_requires_an_erase_at_its_ordered_catalog_position() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let catalog = BoundedCatalog::empty(incarnation(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(0)))
+        let catalog = BoundedCatalog::empty(database_id(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(0)))
             .step(Pos(2), &flush(0, 1, 100)).unwrap();
         let erase = |at| {
             crate::catalog::Taint::erased(at, rtdb_types::Timestamp(0), vec![(table(), rtdb_types::Iid([0; 16]))]).0.remove(0)
@@ -1856,7 +1856,7 @@ mod tests {
     async fn publish_view_taints_a_resident_file_at_the_erase_cut_before_new_pages() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let cache = PageCache::new(MemoryBudget::new(1 << 20));
-        let empty = BoundedCatalog::empty(incarnation(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), Arc::clone(&cache));
+        let empty = BoundedCatalog::empty(database_id(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), Arc::clone(&cache));
         let resident = empty.step(Pos(2), &flush(0, 1, 100)).unwrap();
         let root = written(&resident, &empty, &store).await;
         let cached = BoundedCatalog::install(root, &store, rtdb_types::ObjectNameKey::for_tests(), cache).await.unwrap();
@@ -1874,7 +1874,7 @@ mod tests {
     #[tokio::test]
     async fn retire_batch_with_a_missing_later_table_page_leaves_the_first_table_live() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let empty = BoundedCatalog::empty(incarnation(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(0)));
+        let empty = BoundedCatalog::empty(database_id(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(0)));
         let later = TableRef::new("public", "later");
         let publication = Publication {
             table_oid: oid(&later), base: Pos(1), inputs: vec![], tail: Some((Pos(0), Pos(1))),
@@ -1958,7 +1958,7 @@ mod tests {
     #[tokio::test]
     async fn catalog_delta_life_edges_follow_each_captured_roots_live_descriptors() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let empty = BoundedCatalog::empty(incarnation(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)));
+        let empty = BoundedCatalog::empty(database_id(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)));
         let publish = |sequence: u64, base: Pos, tail, inputs| {
             let mut file = l0(sequence);
             let metadata = output(sequence + 1_000);
@@ -1994,7 +1994,7 @@ mod tests {
     #[test]
     fn catalog_delta_life_edges_retain_fold_metadata_pages_across_deltas() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let empty = BoundedCatalog::empty(incarnation(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(0)));
+        let empty = BoundedCatalog::empty(database_id(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(0)));
         let catalog = empty.with_fold_meta(&FoldMeta::new([1; 16])).unwrap();
         let first = catalog.write_delta(&empty, Pos(1)).unwrap();
         let second = catalog.write_delta(&catalog, Pos(2)).unwrap();
@@ -2011,7 +2011,7 @@ mod tests {
     async fn catalog_history_floor_is_monotone_and_scoped_to_its_table() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let empty = BoundedCatalog::empty(
-            incarnation(),
+            database_id(),
             registry(),
             &store,
             rtdb_types::ObjectNameKey::for_tests(),
@@ -2063,7 +2063,7 @@ mod tests {
     #[tokio::test]
     async fn removal_checks_cold_tables_and_preserves_every_lifetime_on_refusal() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let empty = BoundedCatalog::empty(incarnation(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(0)));
+        let empty = BoundedCatalog::empty(database_id(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(0)));
         let live_table = TableRef::new("public", "still_live");
         let live = Publication {
             table_oid: oid(&live_table),
@@ -2106,7 +2106,7 @@ mod tests {
     async fn an_installed_root_restores_the_catalog_and_a_delta_rewrites_only_changed_pages() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let cache = PageCache::new(MemoryBudget::new(1 << 20));
-        let empty = BoundedCatalog::empty(incarnation(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), Arc::clone(&cache));
+        let empty = BoundedCatalog::empty(database_id(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), Arc::clone(&cache));
         let first = empty.step(Pos(1), &CatalogEvent::BatchTouch { tables: vec![table()], at: Pos(1) }).unwrap()
             .step(Pos(2), &flush(0, 1, 100)).unwrap();
         let root = written(&first, &empty, &store).await;
@@ -2130,15 +2130,15 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_fork_child_writes_only_the_pages_changed_since_the_fork_under_its_own_incarnation() {
+    async fn a_fork_child_writes_only_the_pages_changed_since_the_fork_under_its_own_database_id() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let empty = BoundedCatalog::empty(incarnation(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)));
+        let empty = BoundedCatalog::empty(database_id(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)));
         let other = TableRef::new("public", "other");
         let parent = empty.step(Pos(1), &CatalogEvent::BatchTouch { tables: vec![table(), other.clone()], at: Pos(1) }).unwrap()
             .step(Pos(2), &flush(0, 1, 100)).unwrap();
         let root = written(&parent, &empty, &store).await;
 
-        let child = Incarnation([4; 32]);
+        let child = DatabaseId([4; 32]);
         let installed = BoundedCatalog::install(root, &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20))).await.unwrap();
         let forked = installed.reincarnate(child);
         installed.tries(&table()).await.unwrap();
@@ -2151,17 +2151,17 @@ mod tests {
             .step(Pos(4), &flush(1, 3, 101)).unwrap();
         let delta = next.write_delta(&forked, Pos(4)).unwrap();
         assert_eq!(delta.pages.len(), 3, "the changed leaf, its table page and the top page");
-        assert!(delta.pages.iter().all(|(name, _)| name.incarnation == child), "the child names every page it writes");
+        assert!(delta.pages.iter().all(|(name, _)| name.database_id == child), "the child names every page it writes");
         for (key, bytes) in delta.objects().unwrap() { store.put(&key, bytes).await.unwrap(); }
 
         let reopened = BoundedCatalog::install(delta.root().unwrap(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20))).await.unwrap();
-        assert_eq!(reopened.incarnation(), child);
+        assert_eq!(reopened.database_id(), child);
         assert_eq!(reopened.top_digest().unwrap(), next.top_digest().unwrap());
         assert_eq!(reopened.tries(&table()).await.unwrap().files().len(), 2);
         assert!(reopened.tries(&other).await.unwrap().files().is_empty(), "an untouched table reads the parent's page");
         let reached = BoundedCatalog::reachable_pages(delta.root().unwrap(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(0)));
         let reached: Vec<_> = futures::TryStreamExt::try_collect::<Vec<_>>(reached).await.unwrap();
-        let parent: String = incarnation().0.iter().map(|byte| format!("{byte:02x}")).collect();
+        let parent: String = database_id().0.iter().map(|byte| format!("{byte:02x}")).collect();
         assert!(reached.iter().any(|key| key.as_str().starts_with(&format!("catalog/{parent}/"))), "the child still reaches the parent's pages");
     }
 
@@ -2169,7 +2169,7 @@ mod tests {
     async fn reachable_pages_name_every_page_of_a_root_and_none_of_a_superseded_top() {
         use futures::TryStreamExt as _;
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let empty = BoundedCatalog::empty(incarnation(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)));
+        let empty = BoundedCatalog::empty(database_id(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)));
         let first = empty.step(Pos(1), &CatalogEvent::BatchTouch { tables: vec![table()], at: Pos(1) }).unwrap()
             .step(Pos(2), &flush(0, 1, 100)).unwrap();
         let first_delta = first.write_delta(&empty, first.at()).unwrap();
@@ -2195,7 +2195,7 @@ mod tests {
         use futures::TryStreamExt as _;
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let (one, two) = (ObjectNameKey::derive(&[1; 32]).unwrap(), ObjectNameKey::derive(&[2; 32]).unwrap());
-        let empty = |names| BoundedCatalog::empty(incarnation(), registry(), &store, names, PageCache::new(MemoryBudget::new(1 << 20)));
+        let empty = |names| BoundedCatalog::empty(database_id(), registry(), &store, names, PageCache::new(MemoryBudget::new(1 << 20)));
         let delta = |names: &ObjectNameKey| {
             let empty = empty(names.clone());
             let flushed = empty.step(Pos(1), &CatalogEvent::BatchTouch { tables: vec![table()], at: Pos(1) }).unwrap()
@@ -2225,7 +2225,7 @@ mod tests {
         use futures::TryStreamExt as _;
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let cache = PageCache::new(MemoryBudget::new(1 << 20));
-        let empty = BoundedCatalog::empty(incarnation(), registry(), &store, ObjectNameKey::for_tests(), Arc::clone(&cache));
+        let empty = BoundedCatalog::empty(database_id(), registry(), &store, ObjectNameKey::for_tests(), Arc::clone(&cache));
         let first = empty.step(Pos(1), &CatalogEvent::BatchTouch { tables: vec![table()], at: Pos(1) }).unwrap()
             .step(Pos(2), &flush(0, 1, 100)).unwrap()
             .step(Pos(3), &CatalogEvent::BatchTouch { tables: vec![table()], at: Pos(3) }).unwrap()
@@ -2253,7 +2253,7 @@ mod tests {
     #[test]
     fn removed_refuses_a_live_name_and_leaves_the_catalog_unchanged() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let catalog = BoundedCatalog::empty(incarnation(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)))
+        let catalog = BoundedCatalog::empty(database_id(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)))
             .step(Pos(2), &flush(0, 1, 100)).unwrap();
         let refused = catalog.step(Pos(3), &CatalogEvent::Removed(vec![output(100).name])).unwrap_err();
         assert_eq!(refused, CatalogRefusal(Decision::RemovedLive(output(100).name)));
@@ -2263,7 +2263,7 @@ mod tests {
     async fn fold_metadata_reopens_a_catalog_without_a_read_floor() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let cache = PageCache::new(MemoryBudget::new(0));
-        let empty = BoundedCatalog::empty(incarnation(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), Arc::clone(&cache));
+        let empty = BoundedCatalog::empty(database_id(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), Arc::clone(&cache));
         let first = empty.step(Pos(2), &flush(0, 1, 100)).unwrap();
         let root = written(&first, &empty, &store).await;
         let reopened = BoundedCatalog::install(root, &store, rtdb_types::ObjectNameKey::for_tests(), cache).await.unwrap();
@@ -2277,7 +2277,7 @@ mod tests {
     #[tokio::test]
     async fn fold_metadata_and_sigma_cat_are_restored_by_install() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let empty = BoundedCatalog::empty(incarnation(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)));
+        let empty = BoundedCatalog::empty(database_id(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)));
         let meta = FoldMeta::new([1; 16]);
         let fold = FoldImage { intake_hw: 2, history_floor: 0, t_through: 5, external_intake: BTreeMap::from([("pg".into(), (4, 2))]),
             readable_from: Some(4), ..FoldImage::default() };
@@ -2303,7 +2303,7 @@ mod tests {
     async fn attached_databases_are_restored_by_install_and_covered_by_sigma_cat() {
         use crate::fold_meta::{AttachedConfig, FoldMetaEffect};
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let empty = BoundedCatalog::empty(incarnation(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)));
+        let empty = BoundedCatalog::empty(database_id(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)));
         let bare = FoldMeta::new([1; 16]);
         let attached = bare.apply(FoldMetaEffect::AttachDatabase {
             name: "secondary".into(), config: AttachedConfig(rtdb_format::database::proto::DatabaseConfig::default()),
@@ -2323,7 +2323,7 @@ mod tests {
     #[tokio::test]
     async fn the_format_floor_is_restored_by_install_and_covered_by_sigma_cat() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let empty = BoundedCatalog::empty(incarnation(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)));
+        let empty = BoundedCatalog::empty(database_id(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)));
         let bare = FoldMeta::new([1; 16]);
         let stepped = empty.step(Pos(2), &flush(0, 1, 100)).unwrap();
         let without = stepped.with_fold_meta(&bare).unwrap();
@@ -2341,13 +2341,13 @@ mod tests {
     #[tokio::test]
     async fn a_root_is_named_by_the_cut_its_publish_names() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let empty = BoundedCatalog::empty(incarnation(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)));
+        let empty = BoundedCatalog::empty(database_id(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)));
         let catalog = empty.step(Pos(2), &flush(0, 1, 100)).unwrap();
         assert!(catalog.write_delta(&empty, Pos(TOP_PAGE_SEQ)).is_err());
         let delta = catalog.write_delta(&empty, Pos(1)).unwrap();
         for (key, bytes) in delta.objects().unwrap() { store.put(&key, bytes).await.unwrap(); }
         let root = delta.root().unwrap();
-        assert_eq!(root.name, root_name(incarnation(), Pos(1)), "the flush's cut names the root, below its own Publish");
+        assert_eq!(root.name, root_name(database_id(), Pos(1)), "the flush's cut names the root, below its own Publish");
         let installed = BoundedCatalog::install(root, &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20))).await.unwrap();
         assert_eq!(installed.at(), Pos(2));
         assert_eq!(installed.top_digest().unwrap(), catalog.top_digest().unwrap(), "the cut names the page without changing its digest");
@@ -2386,7 +2386,7 @@ mod tests {
     async fn the_top_page_and_fold_metadata_hold_no_names_and_each_name_resolves_through_the_schema_page() {
         use crate::fold_meta::{AttachedConfig, BranchTable, FoldMetaEffect, IndexDefinition};
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let empty = BoundedCatalog::empty(incarnation(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)));
+        let empty = BoundedCatalog::empty(database_id(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)));
         let secret = TableRef::new("public", "secret_table");
         let definition = BranchTable {
             indexes: BTreeMap::from([("secret_index".to_owned(), IndexDefinition {
@@ -2444,7 +2444,7 @@ mod tests {
     #[tokio::test]
     async fn column_types_row_counts_and_sketches_planning_reads_are_restored_from_the_schema_and_stats_pages() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let empty = BoundedCatalog::empty(incarnation(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)));
+        let empty = BoundedCatalog::empty(database_id(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)));
         let schema = sketched_into(&TableCatalog::default(), sketched(3, &[0x7eed_5eed]));
         let stats = schema.metadata(&table()).cloned();
         let catalog = empty.with_table_catalog(Arc::new(schema)).step(Pos(2), &flush(0, 1, 100)).unwrap();
@@ -2461,7 +2461,7 @@ mod tests {
     #[tokio::test]
     async fn no_catalog_page_but_the_tables_sketch_page_holds_a_sketch() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let empty = BoundedCatalog::empty(incarnation(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)));
+        let empty = BoundedCatalog::empty(database_id(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)));
         let stats = sketched(3, &[0x7eed_5eed, -0x1234_5678]);
         let sketch = stats.hlls["name"].clone();
         let schema = sketched_into(&TableCatalog::default(), stats);
@@ -2480,7 +2480,7 @@ mod tests {
     #[test]
     fn a_change_of_statistics_alone_renames_the_stats_page_and_keeps_the_schema_page() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let empty = BoundedCatalog::empty(incarnation(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)));
+        let empty = BoundedCatalog::empty(database_id(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)));
         let first = sketched_into(&TableCatalog::default(), sketched(3, &[1]));
         let catalog = empty.with_table_catalog(Arc::new(first.clone()));
         let next = catalog.with_table_catalog(Arc::new(sketched_into(&first, sketched(2, &[2]))));
@@ -2512,7 +2512,7 @@ mod tests {
     #[tokio::test]
     async fn every_replica_takes_a_sketch_pages_digest_from_the_root_its_writer_stored_it_for() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let empty = BoundedCatalog::empty(incarnation(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)));
+        let empty = BoundedCatalog::empty(database_id(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)));
         let base = installed(written(&empty.with_table_catalog(Arc::new(sketched_into(&TableCatalog::default(), sketched(3, &[1]))))
             .step(Pos(2), &flush(0, 1, 100)).unwrap(), &empty, &store).await, &store).await;
         let replica = punctured(&base);
@@ -2537,7 +2537,7 @@ mod tests {
         }
 
         let mut elsewhere = punctured(&base);
-        elsewhere.sketches.insert(oid(&table()), SketchImage::Unsealed { name: ObjectName { incarnation: incarnation(), seq: LEAF_PAGE_SEQ | 9_999 }, bytes: None });
+        elsewhere.sketches.insert(oid(&table()), SketchImage::Unsealed { name: ObjectName { database_id: database_id(), seq: LEAF_PAGE_SEQ | 9_999 }, bytes: None });
         assert!(elsewhere.with_adopted_sketches(root).await.unwrap().top_digest().is_err(),
             "a page named other than the replica named it is not taken, so the root is still refused");
         let mut disagreeing = reader.clone();
@@ -2551,7 +2551,7 @@ mod tests {
     #[tokio::test]
     async fn a_writer_cannot_store_a_sketch_page_it_cannot_encode() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let empty = BoundedCatalog::empty(incarnation(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)));
+        let empty = BoundedCatalog::empty(database_id(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)));
         let base = installed(written(&empty.with_table_catalog(Arc::new(sketched_into(&TableCatalog::default(), sketched(3, &[1]))))
             .step(Pos(2), &flush(0, 1, 100)).unwrap(), &empty, &store).await, &store).await;
         let replica = punctured(&base);
@@ -2605,7 +2605,7 @@ mod tests {
     async fn once_a_sketch_page_is_punctured_nothing_a_retained_root_holds_confirms_a_guessed_register() {
         let sealing = Arc::new(Sealing::default());
         let store: Arc<dyn ObjectStore> = Arc::clone(&sealing) as Arc<dyn ObjectStore>;
-        let empty = BoundedCatalog::empty(incarnation(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)));
+        let empty = BoundedCatalog::empty(database_id(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)));
         let erased = sketched(3, &[0x7eed_5eed]);
         let guess = encode(&SketchPage { hlls: erased.hlls.clone() }).unwrap();
         let catalog = empty.with_table_catalog(Arc::new(sketched_into(&TableCatalog::default(), erased))).step(Pos(2), &flush(0, 1, 100)).unwrap();
@@ -2633,7 +2633,7 @@ mod tests {
     async fn install_verifies_each_sketch_page_it_fetches_concurrently_against_the_roots_digest() {
         let sealing = Arc::new(Sealing::default());
         let store: Arc<dyn ObjectStore> = Arc::clone(&sealing) as Arc<dyn ObjectStore>;
-        let empty = BoundedCatalog::empty(incarnation(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)));
+        let empty = BoundedCatalog::empty(database_id(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)));
         let tables = ["docs", "other", "archive", "still_live", "later"].map(|name| TableRef::new("public", name));
         let mut schema = registry();
         for (n, table) in tables.iter().enumerate() {
@@ -2672,7 +2672,7 @@ mod tests {
     #[tokio::test]
     async fn a_renewed_oid_takes_its_tables_sketch_page_across_so_a_fresh_install_still_reads_the_sketches() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let empty = BoundedCatalog::empty(incarnation(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)));
+        let empty = BoundedCatalog::empty(database_id(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)));
         let base = installed(written(&empty.with_table_catalog(Arc::new(sketched_into(&registry(), sketched(3, &[1, 2]))))
             .step(Pos(2), &flush(0, 1, 100)).unwrap(), &empty, &store).await, &store).await;
         let held = base.table_catalog().metadata(&table()).unwrap().hlls.clone();
@@ -2704,7 +2704,7 @@ mod tests {
     async fn a_definition_ended_below_the_published_floor_is_pruned_alike_on_writer_and_follower() {
         use crate::catalog::{DefinitionEvent, DefinitionKey, DefinitionRow};
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let empty = BoundedCatalog::empty(incarnation(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)));
+        let empty = BoundedCatalog::empty(database_id(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)));
         let key = |version| DefinitionKey { scope: "xt".into(), id: "body".into(), version };
         let row = DefinitionRow { relation: "search_indexes".into(), iid: rtdb_types::Iid([7; 16]) };
         let put = |version, at| DefinitionEvent::Put { key: key(version), row: row.clone(), at: Timestamp(at), onward: true };
@@ -2739,7 +2739,7 @@ mod tests {
     #[test]
     fn a_clear_of_the_sketches_brings_a_replica_that_cannot_read_them_back_to_its_writers_image() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let empty = BoundedCatalog::empty(incarnation(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)));
+        let empty = BoundedCatalog::empty(database_id(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)));
         let mut writer = empty.with_table_catalog(Arc::new(sketched_into(&TableCatalog::default(), sketched(3, &[1]))))
             .step(Pos(2), &flush(0, 1, 100)).unwrap();
         let name = match writer.sketches.get(&oid(&table())) { Some(SketchImage::Unsealed { name, .. }) => *name, other => panic!("{other:?}") };
@@ -2761,7 +2761,7 @@ mod tests {
     async fn an_oid_survives_install_and_a_renewed_tables_old_oid_is_never_given_again() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let cache = PageCache::new(MemoryBudget::new(1 << 20));
-        let empty = BoundedCatalog::empty(incarnation(), TableCatalog::default(), &store, rtdb_types::ObjectNameKey::for_tests(), Arc::clone(&cache));
+        let empty = BoundedCatalog::empty(database_id(), TableCatalog::default(), &store, rtdb_types::ObjectNameKey::for_tests(), Arc::clone(&cache));
         let other = TableRef::new("public", "other");
         let allocated = TableCatalog::default().with_entries_for([table(), other.clone()]).unwrap();
         let held = allocated.entry(&other).unwrap().oid;
@@ -2783,7 +2783,7 @@ mod tests {
     #[test]
     fn an_event_naming_a_table_no_transaction_registered_is_refused() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let empty = BoundedCatalog::empty(incarnation(), TableCatalog::default(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(0)));
+        let empty = BoundedCatalog::empty(database_id(), TableCatalog::default(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(0)));
         assert_eq!(empty.step(Pos(2), &flush(0, 1, 100)).unwrap_err(), CatalogRefusal(Decision::Unregistered(table())));
         assert_eq!(empty.step(Pos(1), &CatalogEvent::BatchTouch { tables: vec![table()], at: Pos(1) }).unwrap_err(),
             CatalogRefusal(Decision::Unregistered(table())));

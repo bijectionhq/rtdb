@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use rtdb_crypt::{KeyService, condemned_generation};
-use rtdb_reclaim::{Grant, Incarnation, erase::CondemnedKey};
+use rtdb_reclaim::{Grant, DatabaseId, erase::CondemnedKey};
 use rtdb_types::Anomaly;
 
 use crate::{Error, ObjectKey, ObjectStore, Result};
@@ -14,7 +14,7 @@ use super::{
 
 /// Performs physical reclamation in one database residence.
 pub struct ReclamationDeleter {
-    database: Incarnation,
+    database: DatabaseId,
     objects: Arc<dyn ObjectStore>,
 }
 
@@ -95,7 +95,7 @@ impl ReclamationDeleter {
     pub async fn delete_grant(&self, grant: &CommittedGrant) -> Result<ConfirmedDeletion> {
         if self.database != grant.grant().database() {
             return Err(Error::Closed(
-                "The grant belongs to another database incarnation".into(),
+                "The grant belongs to another database id".into(),
             ));
         }
         self.objects

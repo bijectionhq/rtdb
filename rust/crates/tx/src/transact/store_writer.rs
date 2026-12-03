@@ -7,16 +7,16 @@ pub(super) fn receipt_namespace() -> [u8; 32] {
 }
 
 impl Transact {
-    pub fn set_store_writer(incarnation: [u8; 16], fence: StoreWriterFence) -> Self {
-        WriterCommand { incarnation, change: WriterChange::Close(fence) }.transaction()
+    pub fn set_store_writer(database_id: [u8; 16], fence: StoreWriterFence) -> Self {
+        WriterCommand { database_id, change: WriterChange::Close(fence) }.transaction()
     }
 
-    pub fn claim_store_writer(incarnation: [u8; 16], fence: StoreWriterFence, attempt: [u8; 16]) -> Self {
-        WriterCommand { incarnation, change: WriterChange::Claim { fence, attempt } }.transaction()
+    pub fn claim_store_writer(database_id: [u8; 16], fence: StoreWriterFence, attempt: [u8; 16]) -> Self {
+        WriterCommand { database_id, change: WriterChange::Claim { fence, attempt } }.transaction()
     }
 
-    pub fn handoff_store_writer(incarnation: [u8; 16], handoff: StoreWriterHandoff) -> Self {
-        WriterCommand { incarnation, change: WriterChange::Handoff(handoff) }.transaction()
+    pub fn handoff_store_writer(database_id: [u8; 16], handoff: StoreWriterHandoff) -> Self {
+        WriterCommand { database_id, change: WriterChange::Handoff(handoff) }.transaction()
     }
 
     /// The successor claim's earliest admissible clock sample.
@@ -27,12 +27,12 @@ impl Transact {
 
     pub(super) fn store_writer_change(&self) -> Option<WriterCommand> {
         match self.guards.as_slice() {
-            [Guard::SetStoreWriter { incarnation, fence }] =>
-                Some(WriterCommand { incarnation: *incarnation, change: WriterChange::Close(*fence) }),
-            [Guard::ClaimStoreWriter { incarnation, fence, attempt }] =>
-                Some(WriterCommand { incarnation: *incarnation, change: WriterChange::Claim { fence: *fence, attempt: *attempt } }),
-            [Guard::HandoffStoreWriter { incarnation, handoff }] =>
-                Some(WriterCommand { incarnation: *incarnation, change: WriterChange::Handoff(*handoff) }),
+            [Guard::SetStoreWriter { database_id, fence }] =>
+                Some(WriterCommand { database_id: *database_id, change: WriterChange::Close(*fence) }),
+            [Guard::ClaimStoreWriter { database_id, fence, attempt }] =>
+                Some(WriterCommand { database_id: *database_id, change: WriterChange::Claim { fence: *fence, attempt: *attempt } }),
+            [Guard::HandoffStoreWriter { database_id, handoff }] =>
+                Some(WriterCommand { database_id: *database_id, change: WriterChange::Handoff(*handoff) }),
             _ => None,
         }
     }
@@ -41,7 +41,7 @@ impl Transact {
 impl TransactState {
     /// Confirm the exact retained receipt while its handoff still governs the writer.
     pub fn store_writer_handoff_receipt(&self, set: &db_writer::ReadSet, handoff: StoreWriterHandoff) -> Result<Lookup<Receipt>> {
-        let request = Transact::handoff_store_writer(self.cut().basis.incarnation(), handoff);
+        let request = Transact::handoff_store_writer(self.cut().basis.database_id(), handoff);
         let meta = &self.head().meta;
         let found = self.tx_status(set, &request.key, Some(receipt_namespace()))?;
         let Lookup::Found(receipt) = found else { return Ok(found); };
@@ -57,7 +57,7 @@ impl TransactState {
 }
 
 pub(super) struct WriterCommand {
-    incarnation: [u8; 16],
+    database_id: [u8; 16],
     change: WriterChange,
 }
 
@@ -70,29 +70,29 @@ enum WriterChange {
 
 impl WriterCommand {
     pub(super) fn transaction(&self) -> Transact {
-        let Self { incarnation, change } = *self;
+        let Self { database_id, change } = *self;
         let mut hash = Sha256::new();
         let guard = match change {
             WriterChange::Close(fence) => {
                 hash.update(b"rtdb.store/writer-fence/v1\0");
-                hash.update(incarnation);
+                hash.update(database_id);
                 hash.update(fence.epoch.to_be_bytes());
                 if let Some(writer) = fence.writer { hash.update(writer); }
-                Guard::SetStoreWriter { incarnation, fence }
+                Guard::SetStoreWriter { database_id, fence }
             }
             WriterChange::Claim { fence, attempt } => {
                 hash.update(b"rtdb.store/writer-claim/v1\0");
-                hash.update(incarnation);
+                hash.update(database_id);
                 hash.update(fence.epoch.to_be_bytes());
                 if let Some(writer) = fence.writer { hash.update(writer); }
                 hash.update(attempt);
-                Guard::ClaimStoreWriter { incarnation, fence, attempt }
+                Guard::ClaimStoreWriter { database_id, fence, attempt }
             }
             WriterChange::Handoff(handoff) => {
                 hash.update(b"rtdb.store/writer-handoff/v1\0");
-                hash.update(incarnation);
+                hash.update(database_id);
                 hash.update(handoff.operation);
-                Guard::HandoffStoreWriter { incarnation, handoff }
+                Guard::HandoffStoreWriter { database_id, handoff }
             }
         };
         Transact {
@@ -116,7 +116,7 @@ pub(super) fn resolve_change(
     prior: Option<&StoredReceipt>,
 ) -> Result<decide::Decision> {
     if view.pending { return Err(pending_error()); }
-    let WriterCommand { incarnation, change } = command;
+    let WriterCommand { database_id, change } = command;
     let head = view.cut;
     let meta = view.meta();
     let namespace = Some(receipt_namespace());
@@ -140,24 +140,24 @@ pub(super) fn resolve_change(
                 if reading_floor.is_some_and(|floor| prior.receipt.store_reading.is_none_or(|sample| sample < floor)) {
                     return Err(store_time_order());
                 }
-                meta.require_store_writer(Some((incarnation, fence, prior.receipt.basis.position(), attempt)))?;
+                meta.require_store_writer(Some((database_id, fence, prior.receipt.basis.position(), attempt)))?;
                 return Ok(decide::Decision::Answer(replay(&prior.receipt)));
             }
-            meta.check_store_writer_claim(incarnation, fence)?;
-            (FoldMetaEffect::ClaimStoreWriter { incarnation, fence, attempt }, Outcome::Then)
+            meta.check_store_writer_claim(database_id, fence)?;
+            (FoldMetaEffect::ClaimStoreWriter { database_id, fence, attempt }, Outcome::Then)
         }
         WriterChange::Close(fence) => {
             if fence.writer.is_some() {
                 return Err(Anomaly::incorrect("rtdb.store/writer-close", "A close command cannot claim the writer"));
             }
-            if !meta.check_store_writer_fence(incarnation, fence)? {
+            if !meta.check_store_writer_fence(database_id, fence)? {
                 let owned = prior.filter(|prior| matches!(prior.receipt.outcome,
                     Outcome::StoreWriterClosed { epoch, .. } if epoch == fence.epoch))
                     .ok_or_else(|| Anomaly::new(AnomalyCategory::Conflict, "rtdb.store/writer-close-unavailable",
                         "The closed writer has no exact original closure receipt"))?;
                 return Ok(decide::Decision::Answer(replay(&owned.receipt)));
             }
-            (FoldMetaEffect::StoreWriterFence { incarnation, fence }, close_outcome(meta, head, fence.epoch))
+            (FoldMetaEffect::StoreWriterFence { database_id, fence }, close_outcome(meta, head, fence.epoch))
         }
         WriterChange::Handoff(handoff) => {
             if let Some(prior) = prior {
@@ -167,8 +167,8 @@ pub(super) fn resolve_change(
                 }
                 return Ok(decide::Decision::Answer(replay(&prior.receipt)));
             }
-            let fence = meta.prepare_store_writer_handoff(incarnation, handoff)?;
-            (FoldMetaEffect::StoreWriterHandoff { incarnation, handoff }, close_outcome(meta, head, fence.epoch))
+            let fence = meta.prepare_store_writer_handoff(database_id, handoff)?;
+            (FoldMetaEffect::StoreWriterHandoff { database_id, handoff }, close_outcome(meta, head, fence.epoch))
         }
     };
     if position <= head.basis.position() || prior.is_some() {
@@ -179,7 +179,7 @@ pub(super) fn resolve_change(
         (head.basis.position() > 0).then_some(head.system_time.0),
         crate::system_time::TimeReq::Observed(now.0),
     ).map(Timestamp).map_err(crate::system_time::time_refusal)?;
-    let cut = Cut { basis: Basis::new(incarnation, position), system_time };
+    let cut = Cut { basis: Basis::new(database_id, position), system_time };
     let tx = ResolvedTransact {
         fingerprint, receipt: receipt(cut, outcome), effects: vec![Effect::Meta(effect)], before: None,
         receipt_namespace: namespace, admitted_at: now, workload: None, workload_digest: None,

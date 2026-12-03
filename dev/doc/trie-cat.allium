@@ -32,9 +32,9 @@ value Position {
 }
 
 value ObjectName {
-    -- An immutable object, named by the incarnation that wrote it and a sequence within that incarnation.
+    -- An immutable object, named by the database id that wrote it and a sequence within that database id.
     -- See: types/src/kernel.rs (ObjectName)
-    incarnation: Bytes
+    database id: Bytes
     seq: Long
 }
 

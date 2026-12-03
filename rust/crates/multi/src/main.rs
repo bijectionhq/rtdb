@@ -19,7 +19,7 @@ use rtdb_logkeeper::log::LogLimits;
 use rtdb_multi::agent::{AgentOptions, admission::AdmissionOptions};
 use rtdb_multi::cell::{KEEPER_HINTS_EVERY, LogkeeperLogs};
 use rtdb_multi::ingress::IngressOptions;
-use rtdb_multi::peer::{Answer, Dialer, Request, parse_inc};
+use rtdb_multi::peer::{Answer, Dialer, Request, parse_db_id};
 use rtdb_multi::process::{self, IngressSettings, NodeSettings};
 use rtdb_multi::worker::{WorkerSettings, run_worker};
 use rtdb_multi::zone_peers;
@@ -44,7 +44,7 @@ Usage: rtdb-multi --build-info\n\
                   [--k N] [--max-connections N] [--max-connections-per-database N] [--shutdown-grace SECONDS]\n\
        rtdb-multi control IDENTITY --registers REGISTERS --listen ADDR [--lifecycle-pool POOL] [--lifecycle-tier TIER]\n\
        rtdb-multi admin IDENTITY --control ADDR --request JSON\n\
-       rtdb-multi release IDENTITY --node ADDR --inc UUID [--to NODE-ID]\n\
+       rtdb-multi release IDENTITY --node ADDR --db-id UUID [--to NODE-ID]\n\
        rtdb-multi drain IDENTITY --node ADDR\n\n\
 IDENTITY is --trust FILE and either --identity-url URL (the issuance function; needs the `aws` feature) or\n\
 --certificate FILE --private-key FILE (a PKCS#8 DER key; the certificate is not renewed).\n\
@@ -121,8 +121,8 @@ async fn run(arguments: Vec<String>) -> Result<()> {
         }
         "release" => {
             let to = arguments.optional("to").map(str::to_owned);
-            let inc = parse_inc(arguments.required("inc")?)?;
-            operator(&arguments, "node", Request::Release { inc, to }).await
+            let db_id = parse_db_id(arguments.required("db-id")?)?;
+            operator(&arguments, "node", Request::Release { db_id, to }).await
         }
         "drain" => operator(&arguments, "node", Request::Drain).await,
         _ => Err(usage(format!("Unknown command {command}"))),
@@ -445,7 +445,7 @@ impl Arguments {
             ],
             "control" => &["registers", "listen", "lifecycle-pool", "lifecycle-tier"],
             "admin" => &["control", "request"],
-            "release" => &["node", "inc", "to"],
+            "release" => &["node", "db-id", "to"],
             "drain" => &["node"],
             _ => return Err(usage(format!("Unknown command {command}"))),
         };

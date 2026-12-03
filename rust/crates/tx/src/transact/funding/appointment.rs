@@ -411,7 +411,7 @@ impl FundedReceipt {
         let Phase::Appointment(state) = self.phase else { return false; };
         let original = self.original;
         let clock = self.clock;
-        let ordered = |left: Basis, right: Basis| left.incarnation() == right.incarnation() && left < right;
+        let ordered = |left: Basis, right: Basis| left.database_id() == right.database_id() && left < right;
         let prepared = state.prepared.cut;
         if self.booking == [0; 16] || self.owner == [0; 32] || state.intent == [0; 32] || state.address == [0; 32]
             || original != self.predecessor || !ordered(original, prepared.basis)

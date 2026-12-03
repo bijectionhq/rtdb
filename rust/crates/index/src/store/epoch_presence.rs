@@ -26,7 +26,7 @@ pub(super) fn prior_owner(
         return Err(invalid());
     };
     let stamp_version = key.strip_prefix(manifest).and_then(|order| order.get(8..16)).ok_or_else(invalid)?;
-    if written_basis(owner) != Some(original) || original.incarnation() != view.cut().basis.incarnation()
+    if written_basis(owner) != Some(original) || original.database_id() != view.cut().basis.database_id()
         || stamp_version != original.position().to_be_bytes() || !matches_carrier(&input, manifest)
     {
         return Err(invalid());

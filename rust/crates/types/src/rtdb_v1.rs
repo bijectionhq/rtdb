@@ -108,10 +108,10 @@ impl From<Interval> for ValidTime {
 }
 
 impl LabelScope {
-    pub fn main_read_incarnation(&self, database_incarnation: [u8; 16]) -> [u8; 16] {
+    pub fn main_read_database_id(&self, database_database_id: [u8; 16]) -> [u8; 16] {
         let mut hash = digest::Context::new(&digest::SHA256);
         hash.update(b"rtdb.v1/main-merged-visibility");
-        hash.update(&database_incarnation);
+        hash.update(&database_database_id);
         for label in &self.read {
             hash.update(&(label.len() as u64).to_be_bytes());
             hash.update(label);
@@ -132,7 +132,7 @@ pub struct PinnedCheckpointIdentity {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ManagedCheckpointTarget {
-    pub incarnation: [u8; 16],
+    pub database_id: [u8; 16],
     pub request: [u8; 32],
 }
 
@@ -448,10 +448,10 @@ const NONCE_BYTES: usize = 12;
 const CLAIM_HEADER_BYTES: usize = Basis::WIDTH + 1;
 const MAX_CLAIM_BYTES: usize = NONCE_BYTES + CLAIM_HEADER_BYTES + MAX_BRANCH_BYTES + 16;
 
-/// Seals a conservative whole-branch footprint using the incarnation's stable claim key.
+/// Seals a conservative whole-branch footprint using the database id's stable claim key.
 pub struct ClaimSealer {
     key: aead::LessSafeKey,
-    incarnation: [u8; 16],
+    database_id: [u8; 16],
 }
 
 impl ClaimVerifier for ClaimSealer {
@@ -470,10 +470,10 @@ impl ClaimSealer {
         }
         Scoped(self, scope)
     }
-    pub fn new(incarnation: [u8; 16], key: [u8; 32]) -> Self {
+    pub fn new(database_id: [u8; 16], key: [u8; 32]) -> Self {
         let key = aead::UnboundKey::new(&aead::AES_256_GCM, &key)
             .expect("AES-256-GCM keys are 32 bytes");
-        Self { key: aead::LessSafeKey::new(key), incarnation }
+        Self { key: aead::LessSafeKey::new(key), database_id }
     }
 
     pub fn seal(&self, scope: &ClaimScope) -> Result<Claim> {
@@ -481,11 +481,11 @@ impl ClaimSealer {
     }
 
     pub fn seal_scoped(&self, scope: &ClaimScope, labels: &LabelScope) -> Result<Claim> {
-        self.seal_for(scope, &labels.main_read_incarnation(self.incarnation))
+        self.seal_for(scope, &labels.main_read_database_id(self.database_id))
     }
 
     fn seal_for(&self, scope: &ClaimScope, domain: &[u8]) -> Result<Claim> {
-        if scope.basis.incarnation() != self.incarnation || !valid_branch_name(&scope.branch) {
+        if scope.basis.database_id() != self.database_id || !valid_branch_name(&scope.branch) {
             return Err(invalid_claim());
         }
         let mut nonce = [0; NONCE_BYTES];
@@ -507,7 +507,7 @@ impl ClaimSealer {
     }
 
     pub fn open_scoped(&self, claim: &Claim, labels: &LabelScope) -> Result<ClaimScope> {
-        self.open_for(claim, &labels.main_read_incarnation(self.incarnation))
+        self.open_for(claim, &labels.main_read_database_id(self.database_id))
     }
 
     fn open_for(&self, claim: &Claim, domain: &[u8]) -> Result<ClaimScope> {
@@ -523,7 +523,7 @@ impl ClaimSealer {
         let basis = Basis::from_bytes(basis)?;
         let (layer, branch) = rest.split_first().ok_or_else(invalid_claim)?;
         let branch = std::str::from_utf8(branch).map_err(|_| invalid_claim())?;
-        if basis.incarnation() != self.incarnation || !valid_branch_name(branch) {
+        if basis.database_id() != self.database_id || !valid_branch_name(branch) {
             return Err(invalid_claim());
         }
         let layer = match layer {

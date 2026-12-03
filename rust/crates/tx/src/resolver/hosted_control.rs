@@ -763,10 +763,10 @@ impl OpenTransaction<'_> {
                 let (index, field) = row.schema_ref().column_with_name(name).ok_or_else(stale)?;
                 rtdb_columnar::read_value(field, row.column(index).as_ref(), 0)
             };
-            let (Value::Utf8(kind), Value::Binary(incarnation), Value::Utf8(writer)) =
-                (field("kind")?, field("incarnation")?, field("writer")?)
+            let (Value::Utf8(kind), Value::Binary(database_id), Value::Utf8(writer)) =
+                (field("kind")?, field("database_id")?, field("writer")?)
             else { return Err(stale()); };
-            proof.matches(&kind, &incarnation, &writer)
+            proof.matches(&kind, &database_id, &writer)
         };
         if !authority_current {
             return Err(stale());

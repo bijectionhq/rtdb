@@ -1,4 +1,4 @@
-//! Funded and managed-appointment dispatch, decided against the incarnation's stamp-backed decision clock.
+//! Funded and managed-appointment dispatch, decided against the database id's stamp-backed decision clock.
 //!
 //! A booking publishes at its own position. An original that spends an offer reserves the adjacent terminal and stays
 //! pending until it: signed time admits its append while the keepers' upper bound precedes the decision's close, and
@@ -84,7 +84,7 @@ impl MultiDatabase {
         if command.is_appointment() && !self.supports_funded_appointment() {
             return Err(rtdb_tx::transact::appointment_unavailable());
         }
-        if !self.supports_funded_transact() || !clock.funded_offers_for(self.incarnation()).await {
+        if !self.supports_funded_transact() || !clock.funded_offers_for(self.database_id()).await {
             return Err(rtdb_tx::transact::funding_unsupported());
         }
         self.require_armed_erasure()?;

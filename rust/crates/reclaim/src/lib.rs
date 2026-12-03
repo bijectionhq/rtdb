@@ -26,7 +26,7 @@ pub use grant::{
 pub use graph::{Explanation, Origin, PathStep, Reach, reach, why};
 pub use image::{RestoreError, StateImage};
 pub use name::{
-    Cuts, Digest, Epoch, Incarnation, Name, Owner, Position, Reason, Refusal, RootId,
+    Cuts, Digest, Epoch, DatabaseId, Name, Owner, Position, Reason, Refusal, RootId,
     SourcePosition, Src, Target,
 };
 pub use policy::{FeedHoldHistory, HistoryFloor, check_history_floor, expire_feed_holds};
