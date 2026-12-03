@@ -221,6 +221,7 @@ verification/cases/lean-QueuedReadBack.json	r-w1-core
 verification/cases/lean-ReadBackIdentity.json	r-w2-fold
 verification/cases/lean-ReadBackInterleaving.json	r-w1-core
 verification/cases/lean-ReadCurrencyAnchor.json	r-w2-fold
+verification/cases/lean-RankCutoff.json	r-w4-temporal
 verification/cases/lean-ReadIndexFrontiers.json	r-w4-temporal
 verification/cases/lean-ReaderReclamationMinimality.json	r-w3-reclaim
 verification/cases/lean-ReaderRetention.json	r-w9-retire-docs

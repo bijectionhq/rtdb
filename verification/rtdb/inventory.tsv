@@ -342,7 +342,7 @@ verification/lean/ExplicitSession.lean	-	lean	keep	r-w4-query	RTDB.Query	inferre
 verification/lean/FactClosePolicyJson.lean.in	-	lean	move	r-w9-retire-docs	Bijection Store adapter / RTDB.Core.Resolve	design	active
 verification/lean/GenerationRetention.lean	-	lean	port	r-w3-reclaim	RTDB.Reclaim.Graph / Safety / Interval / Process / Refines.Multi	inferred	retired
 verification/lean/GroupPublication.lean	-	lean	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
-verification/lean/History.lean	-	lean	port	r-w4-temporal	RTDB.Core.Temporal / RTDB.Repr.Recency (with W5)	design	active
+verification/lean/History.lean	-	lean	port	r-w4-temporal	RTDB.Core.Temporal, RTDB.Repr.Temporal.Recency and RTDB.Query.RankCutoff; clean evidence f31c593176 and 3cb81c0274	design	retired
 verification/lean/HostedTrieRelease.lean	-	lean	port	r-w3-reclaim	RTDB.Reclaim.Graph / Safety / Interval / Process / Refines.Multi	design	retired
 verification/lean/IidByteOrder.lean	-	lean	port	r-w1-core	RTDB.Core.Values	design	retired
 verification/lean/JvmTriePendingLogs.lean	-	lean	retire	r-w9-retire-docs	E27 and OD-20; archived JVM laws 59e70e3f53; native layout laws 568f84e532	design	retired

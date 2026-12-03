@@ -63,7 +63,6 @@ apalache-source-retirement-delete-by-current-path
 apalache-source-retirement-exact-version
 apalache-validated
 lean-allow-tied-cutoff
-lean-baseline
 lean-catalog-floor-preservation-admit-without-floor-check
 lean-catalog-floor-preservation-advance-across-a-reader
 lean-catalog-floor-preservation-baseline
@@ -93,7 +92,6 @@ lean-checkpoint-source-handoff-release-before-drain
 lean-checkpoint-table-manifest-baseline
 lean-checkpoint-table-manifest-include-unregistered-tables
 lean-checkpoint-table-manifest-trust-any-table-block
-lean-closed-upper
 lean-compaction-baseline
 lean-compaction-intervals-baseline
 lean-compaction-intervals-drop-first-uncovered-point
@@ -114,7 +112,6 @@ lean-delegated-scan-accept-private-overlay
 lean-delegated-scan-allow-later-head
 lean-delegated-scan-baseline
 lean-delegated-scan-erase-witness-without-advance
-lean-erase-at-query-time
 lean-exact-retirement-retry-baseline
 lean-exact-retirement-retry-ignore-version
 lean-exact-retirement-retry-trust-incomplete-inventory

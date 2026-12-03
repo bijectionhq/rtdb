@@ -1,0 +1,52 @@
+{
+  "defaults": {
+    "tool": "lean"
+  },
+  "cases": [
+    {
+      "order": 316,
+      "name": "lean-allow-tied-cutoff",
+      "args": [
+        "verification/rtdb/RTDB/Query/RankCutoff.lean"
+      ],
+      "files": [
+        "verification/rtdb/RTDB/Query/RankCutoff.lean"
+      ],
+      "expect": {
+        "failed_theorems": [
+          "cutoff_keeps_possible_ties",
+          "unverified_row_prevents_cutoff"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/rtdb/RTDB/Query/RankCutoff.lean",
+          "find": "    \u00ac frontier < kth := by omega",
+          "replace": "    \u00ac frontier \u2264 kth := by omega"
+        }
+      ]
+    },
+    {
+      "order": 317,
+      "name": "lean-ignore-unexpanded-windows",
+      "args": [
+        "verification/rtdb/RTDB/Query/RankCutoff.lean"
+      ],
+      "files": [
+        "verification/rtdb/RTDB/Query/RankCutoff.lean"
+      ],
+      "expect": {
+        "failed_theorems": [
+          "frontier_covers_supported_row"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/rtdb/RTDB/Query/RankCutoff.lean",
+          "find": "  (pending ++ windows).max?\n",
+          "replace": "  pending.max?\n"
+        }
+      ]
+    }
+  ]
+}
