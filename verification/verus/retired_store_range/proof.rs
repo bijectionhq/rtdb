@@ -1,13 +1,13 @@
 #![allow(unexpected_cfgs)]
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/index/src/branches/store/page.rs"]
+#[path = "../../../rust/crates/index/src/store/page.rs"]
 mod page;
-#[path = "../../../rust/crates/index/src/branches/store/range.rs"]
+#[path = "../../../rust/crates/index/src/store/range.rs"]
 mod range;
 #[path = "../../../rust/crates/tx/src/transact/store_writer/close_cut.rs"]
 mod close_cut;
-#[path = "../../../rust/crates/index/src/branches/winner.rs"]
+#[path = "../../../rust/crates/index/src/visibility/winner.rs"]
 mod winner;
 
 use range::{LowerBound, UpperBound};
