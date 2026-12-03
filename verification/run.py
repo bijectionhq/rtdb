@@ -8,6 +8,7 @@ from pathlib import Path
 import random
 import re
 import shutil
+import signal
 import subprocess
 import tarfile
 import tempfile
@@ -19,6 +20,8 @@ ROOT = Path(__file__).resolve().parents[1]
 PARITY_TOOLS = {"lean", "tlc", "residence"}
 PERIPHERAL_TOOLS = {"smt"}
 RETIRED_TOOLS = {"apalache", "mcrl2", "autohyper"}
+VERUS_TIMEOUT_SECONDS = 120
+VERUS_TIMEOUT_STATUS = 124
 
 
 def replace_once(path, find, replacement):
@@ -136,6 +139,18 @@ def require_verified_functions(report, required, case):
         raise ValueError(f"{case}: required functions lack solver evidence: {sorted(missing)}")
 
 
+def run_verus_in_slot(command):
+    with subprocess.Popen(command, start_new_session=True) as process:
+        try:
+            return process.wait(timeout=VERUS_TIMEOUT_SECONDS)
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            return VERUS_TIMEOUT_STATUS
+
+
 def verify_verus(args, scratch, areas=None, required_functions=None):
     for manifest in sorted((ROOT / "verification/verus").glob("*/area.json")):
         area = manifest.parent.relative_to(ROOT)
@@ -168,10 +183,15 @@ def verify_verus(args, scratch, areas=None, required_functions=None):
                     raise ValueError(f"{case}: {name} has no captured owner at {file}")
             timing = ["--time-expanded"] if required else []
             command = [args.verus, "--output-json", "--multiple-errors", "5", *timing, *config["flags"], str(harness)]
+            env = getattr(args, "verus_env", None)
             if wrap := getattr(args, "verus_command", None):
                 args.verus_wait()
                 command = wrap(command)
-            output = run_case(command, directory, args.evidence, case, getattr(args, "verus_env", None))
+                output = run_case_with_timeout(command, directory, args.evidence, case, env, None)
+                if output.returncode == VERUS_TIMEOUT_STATUS:
+                    raise TimeoutError(f"{case} Verus launcher timed out after {VERUS_TIMEOUT_SECONDS} seconds in a build slot")
+            else:
+                output = run_case(command, directory, args.evidence, case, env)
             report = json.loads(output.stdout)
             result = report["verification-results"]
             expected = sorted(
@@ -202,7 +222,7 @@ def verus_coverage_selftest():
     from unittest.mock import patch
 
     class CoverageTests(unittest.TestCase):
-        def verify_area(self, manifest, functions):
+        def verify_area(self, manifest, functions, *, semaphore=False, returncode=0):
             report = {
                 "times-ms": {"smt": {"smt-run-module-times": [{"function-breakdown": functions}]}},
                 "verification-results": {"encountered-vir-error": False, "errors": 0, "verified": len(functions)},
@@ -213,9 +233,19 @@ def verus_coverage_selftest():
                 area.mkdir(parents=True)
                 (area / "area.json").write_text(json.dumps({"flags": [], "controls": {}, **manifest}))
                 (area / "proof.rs").write_text("proof fn required() {}\nproof fn unrelated() {}\n")
-                result = SimpleNamespace(returncode=0, stdout=json.dumps(report), stderr="")
-                with patch(__name__ + ".ROOT", root), patch(__name__ + ".run_case", return_value=result) as case:
-                    verify_verus(SimpleNamespace(verus="verus", evidence=root), root / "scratch")
+                result = SimpleNamespace(returncode=returncode, stdout=json.dumps(report), stderr="")
+                options = SimpleNamespace(verus="verus", evidence=root)
+                if semaphore:
+                    options.verus_command = lambda command: ["semaphore", *command]
+                    options.verus_wait = lambda: None
+                with (patch(__name__ + ".ROOT", root),
+                      patch(__name__ + ".run_case", return_value=result) as case,
+                      patch(__name__ + ".run_case_with_timeout", return_value=result) as queued_case):
+                    verify_verus(options, root / "scratch")
+                    if semaphore:
+                        case.assert_not_called()
+                        self.assertIsNone(queued_case.call_args.args[-1])
+                        return queued_case.call_args.args[0]
                     return case.call_args.args[0]
 
         def test_required_function_needs_its_own_successful_solver_result(self):
@@ -230,6 +260,22 @@ def verus_coverage_selftest():
 
         def test_legacy_count_does_not_gate_verification(self):
             self.assertNotIn("--time-expanded", self.verify_area({"min_verified_functions": 500}, []))
+
+        def test_semaphore_wait_has_no_case_timeout(self):
+            self.assertEqual(self.verify_area({}, [], semaphore=True)[:2], ["semaphore", "verus"])
+
+        def test_verus_in_slot_times_out_and_reports_the_case(self):
+            with (patch.object(subprocess, "Popen") as start, patch.object(os, "killpg") as kill):
+                process = start.return_value.__enter__.return_value
+                process.pid = 7
+                process.wait.side_effect = subprocess.TimeoutExpired(["verus"], VERUS_TIMEOUT_SECONDS)
+                self.assertEqual(run_verus_in_slot(["verus"]), VERUS_TIMEOUT_STATUS)
+                start.assert_called_once_with(["verus"], start_new_session=True)
+                process.wait.assert_called_once_with(timeout=VERUS_TIMEOUT_SECONDS)
+                kill.assert_called_once_with(7, signal.SIGKILL)
+                start.return_value.__exit__.assert_called_once()
+            with self.assertRaisesRegex(TimeoutError, "fixture-baseline Verus launcher timed out after 120 seconds in a build slot"):
+                self.verify_area({}, [], semaphore=True, returncode=VERUS_TIMEOUT_STATUS)
 
     suite = unittest.defaultTestLoader.loadTestsFromTestCase(CoverageTests)
     raise SystemExit(not unittest.TextTestRunner().run(suite).wasSuccessful())

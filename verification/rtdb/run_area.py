@@ -1,6 +1,7 @@
 """List or run Verus areas, optionally selecting them by changed proof inputs."""
 
 import argparse
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -66,10 +67,14 @@ def main():
             scratch = Path(directory)
             evidence = args.evidence.resolve() if args.evidence else scratch / "evidence"
             evidence.mkdir(parents=True, exist_ok=False)
+
+            def in_slot(command):
+                worker = [sys.executable, str(Path(__file__).resolve()), "--verus-in-slot", *command[1:]]
+                return guarded(worker, env, heavy=True)
+
             options = SimpleNamespace(
                 verus=env["RTDB_VERUS"], evidence=evidence,
-                verus_command=lambda command: guarded(command, env, heavy=True), verus_env=env,
-                verus_wait=wait_for_disk,
+                verus_command=in_slot, verus_env=env, verus_wait=wait_for_disk,
             )
             run.verify_verus(options, scratch, areas=selected)
         return 0
@@ -79,4 +84,9 @@ def main():
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--verus-in-slot"]:
+        # The machine semaphore invokes this worker with the slot already held.
+        if os.environ.get("BIJECTION_LOCAL_EXECUTION") != "owner-authorized":
+            raise SystemExit("local proof execution requires BIJECTION_LOCAL_EXECUTION=owner-authorized")
+        sys.exit(run.run_verus_in_slot([tool_environment()["RTDB_VERUS"], *sys.argv[2:]]))
     sys.exit(main())
