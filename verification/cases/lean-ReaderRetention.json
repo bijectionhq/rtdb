@@ -2,10 +2,10 @@
   "defaults": {
     "tool": "lean",
     "args": [
-      "verification/lean/ReaderRetention.lean"
+      "verification/rtdb/RTDB/Reclaim/GenerationRetention.lean"
     ],
     "files": [
-      "verification/lean/ReaderRetention.lean"
+      "verification/rtdb/RTDB/Reclaim/GenerationRetention.lean"
     ]
   },
   "cases": [
@@ -13,23 +13,40 @@
       "order": 184,
       "name": "lean-reader-retention-baseline",
       "expect": {
-        "axiom_reports": 3,
-        "axioms_only": true
+        "axiom_reports": 5
       }
+    },
+    {
+      "order": 184,
+      "name": "lean-reader-retention-serving-baseline",
+      "args": [
+        "verification/rtdb/RTDB/Serve/Lease.lean"
+      ],
+      "files": [
+        "verification/rtdb/RTDB/Serve/Lease.lean"
+      ],
+      "expect": {}
     },
     {
       "order": 185,
       "name": "lean-reader-retention-include-expiry",
+      "args": [
+        "verification/rtdb/RTDB/Serve/Lease.lean"
+      ],
+      "files": [
+        "verification/rtdb/RTDB/Serve/Lease.lean"
+      ],
       "expect": {
         "failed_theorems": [
-          "lease_read_finishes_before_reclamation"
+          "completed_renewal_permits_iff",
+          "stale_service_bounded"
         ]
       },
       "mutations": [
         {
-          "file": "verification/lean/ReaderRetention.lean",
-          "find": "readerClock + skewBound + ioBound < expiry",
-          "replace": "readerClock + skewBound + ioBound ≤ expiry"
+          "file": "verification/rtdb/RTDB/Serve/Lease.lean",
+          "find": "requestedAt ≤ now ∧ now - requestedAt < window",
+          "replace": "requestedAt ≤ now ∧ now - requestedAt ≤ window"
         }
       ]
     },
@@ -38,14 +55,14 @@
       "name": "lean-reader-retention-drop-on-close",
       "expect": {
         "failed_theorems": [
-          "pin_step_preserves_entitlement"
+          "closing_a_reader_preserves_its_inflight_operations"
         ]
       },
       "mutations": [
         {
-          "file": "verification/lean/ReaderRetention.lean",
-          "find": "opened := false, pinned := decide (0 < s.active)",
-          "replace": "opened := false, pinned := false"
+          "file": "verification/rtdb/RTDB/Reclaim/GenerationRetention.lean",
+          "find": "state with readers := state.readers.erase generation }",
+          "replace": "state with readers := state.readers.erase generation, inflight := [] }"
         }
       ]
     }

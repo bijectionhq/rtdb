@@ -52,7 +52,9 @@ Lean 4.36.0 checked all seven ordered-index law modules and audited 19 exported 
 TLC 1.7.4 checked 540 reachable states for each hosted scope safety and conditional liveness model with two publishers and two reader permits.
 The liveness check assumes weak fairness for the release and acknowledgement actions stated in the model.
 The controls reached three distinct violations for unsettled uploads, undrained readers, and replay of uncleared content.
-The original native and Verus checks and their revisions remain identified in the ordered-index record. [Ordered-index evidence](../../verification/ordered-index/README.md) · [Reader entitlement proofs](../../verification/lean/ReaderRetention.lean)
+The original native and Verus checks and their revisions remain identified in the ordered-index record. [Ordered-index evidence](../../verification/ordered-index/README.md)
+The maintained reader-entitlement proof retains active I/O through reader close and only releases it on completion.
+The serving lease proof rules out service at expiry. [Reader lifetime audit](../../verification/rtdb/evidence/W3-reader-lifetime-lean-landed.md) · [Strict serving expiry proof](../../verification/rtdb/RTDB/Serve/Lease.lean)
 
 The prepared replay check enumerated 171 states and includes a reachable trace where trimming follows cursor admission.
 The separate trim admission model assumes a single durable authority that atomically orders new recovery holds and trim authorization. [Prepared replay model](../../verification/tla/PreparedReplay.tla) · [Trim admission proof](../../verification/rtdb/RTDB/Reclaim/ReplicaTrimAdmission.lean) · [Dated results](../../verification/results/2026-11-21.adoc)

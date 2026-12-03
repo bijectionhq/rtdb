@@ -377,7 +377,7 @@ verification/lean/ReadBackInterleaving.lean	-	lean	port	r-w1-core	RTDB.Core.Reso
 verification/lean/ReadCurrencyAnchor.lean	-	lean	port	r-w2-fold	RTDB.Read.Fresh	inferred	active
 verification/lean/ReadIndexFrontiers.lean	-	lean	port	r-w4-temporal	RTDB.Core.Temporal.Basis with controls, clean audit 82baf8ba5c	inferred	retired
 verification/lean/ReaderReclamationMinimality.lean	-	lean	retire	r-w3-reclaim	RTDB.Reclaim.Minimality with unchanged proofs	design	retired
-verification/lean/ReaderRetention.lean	-	lean	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
+verification/lean/ReaderRetention.lean	-	lean	retire	r-w9-retire-docs	RTDB.Reclaim.GenerationRetention (55e3925e5b) and RTDB.Serve.Lease (4ed110a47d); both controls preserved	design	retired
 verification/lean/ReceiptedCheckpointStartup.lean	-	lean	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
 verification/lean/RecoveryCustodyHandoff.lean	-	lean	port	r-w7-erase	RTDB.Erase (ER-9 / ER-15 / ER-19)	design	active
 verification/lean/ReferenceDisposalPublication.lean	-	lean	port	r-w7-erase	RTDB.Erase (ER-9 / ER-15 / ER-19)	design	active

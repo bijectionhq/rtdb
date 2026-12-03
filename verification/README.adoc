@@ -420,14 +420,14 @@ It also exercises the Azure adapter against a loopback provider and separately m
   Each guard has a production-only and a jointly weakened contract control.
 * The fragment residence configuration checks exact storage and journal identity when a database moves or changes journal. link:tla/RTDBReclaim-fragment-residence.cfg[Fragment residence], link:rtdb/evidence/W3-reset-receipt-fragment-landed.md[Checked fragment and reset cases].
   Its controls bind the request to the latest route, trust placement at read time, and ignore the journal epoch.
-  `lean/ReaderRetention.lean` proves strict lease timing and preservation of an abstract counted pin, with matching expiry and close controls.
-  `rtdb/RTDB/Reclaim/GenerationRetention.lean` proves that a coordinated registry keeps every object required by the current generation, open readers, and in-flight operations available across arbitrary finite histories.
+  The link:rtdb/RTDB/Reclaim/GenerationRetention.lean[generation retention laws] prove that a coordinated registry keeps every object required by the current generation, open readers, and in-flight operations available across arbitrary finite histories.
   Each read completion releases exactly one reference, and an unreferenced object admits authorization followed by collection.
   The model treats reference accounting and collection authorization as atomic and requires a conclusive provider completion for the deletion step.
   Verus checks the native reader selection decision over the locally captured catalog list.
   The selected Rust maintenance and storage tests exercise the single-partition authority and the transfer of its lifetime into provider I/O.
   The link:rtdb/RTDB/Reclaim/Process.lean[rooted I/O laws] check drain before release.
   The link:rtdb/RTDB/Serve/Lease.lean[serving lease law] keeps a strict cutoff for serving.
+  The link:cases/lean-ReaderRetention.json[registered controls] reject dropping active I/O on reader close and permitting serving at the exact expiry.
 * The link:tla/RTDBCompaction.cfg[compaction publication configuration] checks one durable, complete output group per replacement.
   The link:rtdb/evidence/W5-group-landed.md[standalone and composed gate] rejects an early child, a missing child and a child from another generation.
   The post-erase controls reject an output prepared with an obsolete erase cut and a tainted output staged before its erase mask. link:rtdb/evidence/W5-compaction-taint-model-landed.md[Post-erase model gate]
