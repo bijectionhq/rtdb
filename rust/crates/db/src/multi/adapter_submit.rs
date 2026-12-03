@@ -17,11 +17,21 @@ pub struct AdapterWriter {
     pub epoch: u64,
 }
 
-/// A departing writer's handoff: the cut its last batch committed at, and the epoch it departs from.
+/// A departing writer's handoff: the epoch it departs from, the cut its last batch committed at, and what the successor's
+/// claim needs.
+///
+/// The claim is the cell lifecycle's planned move on the successor node: its seal of the head register at `version`
+/// to `Hot{successor}`, which installs head version `version + 1` as the successor's epoch, then
+/// `MultiDatabase::open_writer` on the `Won` that seal returns. A seal expecting any other version fails, so no other
+/// claim lands between this handoff and that one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AdapterHandoff {
     pub epoch: u64,
     pub cut: Cut,
+    /// The head register's version this writer's seat stands at: the version the successor's seal expects.
+    pub version: u64,
+    /// The departing writer's key, the `writer` of the `Hot` head the successor's seal replaces.
+    pub last_writer: [u8; 32],
 }
 
 fn fenced(current: Option<u64>) -> Anomaly {
@@ -60,7 +70,7 @@ impl MultiDatabase {
 
     /// Hands the writer tenure off from `from_epoch`, or the current epoch when none is named: flushes and announces
     /// the head, then withdraws this residence's writer so no submission bound to the departing epoch applies here
-    /// again. The successor epoch is claimed by the control plane.
+    /// again. The successor claims its epoch through the cell lifecycle, as [`AdapterHandoff`] describes.
     pub async fn adapter_handoff(&mut self, from_epoch: Option<u64>) -> Result<AdapterHandoff> {
         self.refresh().await?;
         let epoch = match self.role() {
@@ -72,7 +82,9 @@ impl MultiDatabase {
         }
         self.park().await?;
         let cut = self.head().cut();
+        let version = self.seat.ok_or_else(no_writer)?.version.0;
+        let last_writer = self.stream.seat().ok_or_else(no_writer)?.segment.genesis.writer;
         self.withdraw_writer();
-        Ok(AdapterHandoff { epoch, cut })
+        Ok(AdapterHandoff { epoch, cut, version, last_writer })
     }
 }

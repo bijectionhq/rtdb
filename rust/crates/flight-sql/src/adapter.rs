@@ -308,8 +308,8 @@ pub trait AdapterHandoffRoute: Debug + Send + Sync {
 }
 
 /// The handoff route over the attachment's own database: the departing epoch flushes and announces its head and stops
-/// appending, so a submission still bound to it refuses `Fenced`; the reply names the successor epoch for the control
-/// plane to claim.
+/// appending, so a submission still bound to it refuses `Fenced`. The reply names the departing writer's key and the
+/// successor's epoch, the head version the cell lifecycle's planned-move seal installs; that seal is the claim.
 #[derive(Debug)]
 pub struct NodeHandoff;
 
@@ -318,7 +318,7 @@ impl AdapterHandoffRoute for NodeHandoff {
     async fn handoff(&self, call: &AdapterCall, request: HandoffRequest) -> Outcome<(Epoch, proto::Handoff)> {
         let handed = call.database.adapter_handoff(request.from_epoch, &call.cancellation).await
             .map_err(|error| refusal_of(&error))?;
-        let successor = handed.epoch.checked_add(1).ok_or(Reason::EpochExhausted(proto::Empty {}))?;
+        let successor = handed.version.checked_add(1).ok_or(Reason::EpochExhausted(proto::Empty {}))?;
         Ok((Epoch(handed.epoch), proto::Handoff {
             cut: Some(proto::Cut {
                 database_id: request.database_id.clone(),
@@ -326,7 +326,7 @@ impl AdapterHandoffRoute for NodeHandoff {
                 time_micros: (handed.cut.basis.position() > 0).then_some(handed.cut.system_time.0),
             }),
             epoch: successor,
-            last_writer: None,
+            last_writer: Some(bytes::Bytes::copy_from_slice(&handed.last_writer)),
         }))
     }
 }

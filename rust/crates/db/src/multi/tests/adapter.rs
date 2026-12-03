@@ -100,6 +100,12 @@ async fn a_submission_bound_to_a_departed_epoch_is_fenced() {
     assert_eq!(handed.epoch, epoch);
     let after = writer.adapter_submit(epoch, PRINCIPAL, submission(&writer, 2, vec![], vec![put_value(b"k", b"two")])).await;
     assert_eq!(after.unwrap_err().code, ADAPTER_FENCED, "the departed writer's binding no longer applies");
+
+    let successor = cell.writer(DATABASE, 2).await;
+    assert_eq!(successor.role(), Role::Writer(rtdb_stream_journal::Epoch(handed.version + 1)),
+        "the successor's seal over the version the handoff names installs the epoch after it");
+    assert_ne!(handed.last_writer, [0; 32]);
+    assert!(successor.head().cut().basis.position() >= handed.cut.basis.position(), "the successor opens past the handed-off cut");
 }
 
 #[tokio::test]
