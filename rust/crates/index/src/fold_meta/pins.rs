@@ -6,16 +6,19 @@
 //! by a batch's system time, which a writer's clock stamps. Holder, followers and roots fold the same witnesses, so
 //! they drop a pin alike. A database holds at most its quota of pins; one more refuses `Overloaded{pins}`.
 
-use rtdb_types::{Anomaly, AnomalyCategory, OverloadCause, PIN_OUT_OF_WINDOW, Result, Timestamp};
+use rtdb_types::{Anomaly, OverloadCause, PIN_CONFLICT, PIN_OUT_OF_WINDOW, Result, Timestamp};
 use serde::{Deserialize, Serialize};
 
 use super::{FoldMeta, MAX_HISTORY_WINDOW};
 
 /// A folded pin: it holds history from `time` while the folded keeper-witnessed lower bound is below `expires`.
+/// `at` is the position of the record that first set it, which a repeat of the same pin answers with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HeldPin {
     pub time: Timestamp,
     pub expires: Timestamp,
+    #[serde(default)]
+    pub at: Option<u64>,
 }
 
 impl HeldPin {
@@ -52,9 +55,9 @@ impl FoldMeta {
         }
         match self.pins.get(&name) {
             Some(held) if held.time == pin.time => {
-                self.pins.insert(name, HeldPin { expires: held.expires.max(pin.expires), ..pin });
+                self.pins.insert(name, HeldPin { expires: held.expires.max(pin.expires), at: held.at.or(pin.at), ..pin });
             }
-            Some(_) => return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/pin-conflict", "A pin of that name holds another time")
+            Some(_) => return Err(Anomaly::incorrect(PIN_CONFLICT, "A pin of that name holds another time")
                 .with_context("pin", name.into())),
             None => { self.pins.insert(name, pin); }
         }
@@ -82,7 +85,7 @@ mod tests {
     use crate::fold_meta::{FoldMetaEffect, FoldMetaLimits};
 
     fn pin(name: &str, time: i64, expires: i64) -> FoldMetaEffect {
-        FoldMetaEffect::Pin { name: name.into(), time: Timestamp(time), expires: Timestamp(expires) }
+        FoldMetaEffect::Pin { name: name.into(), time: Timestamp(time), expires: Timestamp(expires), at: None }
     }
 
     #[test]
@@ -129,10 +132,19 @@ mod tests {
         let held = FoldMeta::new([1; 16]).apply(pin("snapshot", 0, 10))?;
         let expired = held.apply(witnessed(10))?;
         let reused = expired.apply(pin("snapshot", 5, 15))?;
-        assert_eq!(reused.pin("snapshot"), Some(HeldPin { time: Timestamp(5), expires: Timestamp(15) }));
+        assert_eq!(reused.pin("snapshot"), Some(HeldPin { time: Timestamp(5), expires: Timestamp(15), at: None }));
 
         let cleaned = expired.apply(FoldMetaEffect::ReleasePin { name: "other".into() })?;
         assert!(cleaned.pins.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn a_repeat_of_a_pin_keeps_the_position_of_the_record_that_first_set_it() -> Result<()> {
+        let at = |position| FoldMetaEffect::Pin { name: "feed".into(), time: Timestamp(5), expires: Timestamp(100), at: Some(position) };
+        let meta = FoldMeta::new([1; 16]).apply(at(7))?.apply(at(9))?;
+        assert_eq!(meta.pin("feed").and_then(|held| held.at), Some(7));
+        assert_eq!(meta.apply(pin("feed", 6, 100)).unwrap_err().category, rtdb_types::AnomalyCategory::Incorrect);
         Ok(())
     }
 

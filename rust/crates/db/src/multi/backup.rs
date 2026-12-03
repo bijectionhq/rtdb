@@ -54,7 +54,7 @@ impl MultiDatabase {
             if time < range.from || time > range.through {
                 return Err(basis_retired());
             }
-            let effect = FoldMetaEffect::Pin { name: name.to_owned(), time, expires };
+            let effect = FoldMetaEffect::Pin { name: name.to_owned(), time, expires, at: None };
             let pinned = self.state().transactions.head().meta.apply(effect)?;
             let held = pinned.pin(name).ok_or_else(|| Anomaly::incorrect("rtdb/pin-expiry", "The pin would expire before it is held"))?;
             self.append_control(tenure, Record::HistoryPin { name: name.to_owned(), time: time.0, expires: held.expires.0 }).await?;
@@ -127,13 +127,26 @@ impl MultiDatabase {
 
     /// Holds this database's history from the batch at `after` until `until`, for a change-feed consumer: a pin named
     /// `name`, which expires as any pin does once the folded keeper-witnessed lower bound reaches `until`.
-    /// Returns the cut at which the hold is recorded, after `after`.
-    /// Refuses as [`MultiDatabase::pin_time`] does.
+    /// Returns the cut of the hold's record, after `after`; a repeat with the same name and `after` returns that same
+    /// cut and appends nothing, so a retried hold is idempotent.
+    /// Refuses as [`MultiDatabase::pin_time`] does, and `rtdb/pin-conflict` for a name held from another `after`.
     pub async fn hold_feed(&mut self, name: &str, after: u64, until: Timestamp) -> Result<rtdb_index::head::Cut> {
         self.refresh().await?;
         let time = self.basis_time(Basis::new(self.incarnation(), after)).await?;
-        self.pin_time(name, time, until).await?;
-        Ok(self.head().cut())
+        let held = match self.head().meta.pin(name) {
+            Some(held) if held.time != time => {
+                return Err(Anomaly::incorrect(rtdb_types::PIN_CONFLICT, "The hold id names a hold from another cursor")
+                    .with_context("pin", name.into()));
+            }
+            Some(held) if held.at.is_some() => held,
+            _ => {
+                self.pin_time(name, time, until).await?;
+                self.head().meta.pin(name).ok_or_else(pin_unknown)?
+            }
+        };
+        let at = held.at.ok_or_else(|| Anomaly::fault("rtdb/pin-position", "A journalled pin carries its record's position"))?;
+        let system_time = crate::head::batch_time(&self.head(), &self.options.buffers, at).await?;
+        Ok(rtdb_index::head::Cut { basis: Basis::new(self.incarnation(), at), system_time })
     }
 }
 

@@ -1557,13 +1557,15 @@ impl MultiDatabase {
             Record::StorePurgeReclaim { keep_from, .. } => Some(*keep_from),
             _ => None,
         });
-        let anchors = writes.iter().flat_map(|write| {
-            let witnessed = write.entry.witnessed.iter()
-                .map(|folded| FoldMetaEffect::Witnessed { lo: Timestamp(folded.witness.lo) });
-            witnessed.chain(control_effect(&write.entry.record))
-        }).collect::<Vec<_>>();
         if self.committed.is_none() {
             self.catch_up(through).await?;
+        }
+        let coordinates = self.state().coordinates;
+        let mut anchors = Vec::new();
+        for write in &writes {
+            anchors.extend(write.entry.witnessed.iter()
+                .map(|folded| FoldMetaEffect::Witnessed { lo: Timestamp(folded.witness.lo) }));
+            anchors.extend(control_effect(&write.entry.record, coordinates.position(write.at)?));
         }
         let mut state = self.committed.take().ok_or_else(no_writer)?;
         // Each admission drops here, once its batch is in the live index.
@@ -1706,7 +1708,7 @@ impl MultiDatabase {
                     None
                 }
                 record => {
-                    if let Some(effect) = control_effect(record) {
+                    if let Some(effect) = control_effect(record, logical) {
                         writer.pipeline.fold_control(effect)?;
                     }
                     None
@@ -1856,9 +1858,9 @@ fn pipeline_closed() -> Anomaly {
     )
 }
 
-/// The fold-metadata effect of a control record that changes no rows: a grant anchor, a fork pin or its release, or the
-/// history window.
-fn control_effect(record: &Record) -> Option<FoldMetaEffect> {
+/// The fold-metadata effect of a control record at `position` that changes no rows: a grant anchor, a fork pin or its
+/// release, or the history window.
+fn control_effect(record: &Record, position: u64) -> Option<FoldMetaEffect> {
     match record {
         Record::GrantAnchor(anchor) => Some(FoldMetaEffect::from(anchor)),
         Record::Fork { child, at, root } => Some(FoldMetaEffect::ForkPinned {
@@ -1868,7 +1870,7 @@ fn control_effect(record: &Record) -> Option<FoldMetaEffect> {
         Record::HistoryWindow { micros } => Some(FoldMetaEffect::SetHistoryWindow { micros: *micros }),
         Record::ForkMaterialized { at } => Some(FoldMetaEffect::ForkMaterialized { at: *at }),
         Record::HistoryPin { name, time, expires } => Some(FoldMetaEffect::Pin {
-            name: name.clone(), time: rtdb_types::Timestamp(*time), expires: rtdb_types::Timestamp(*expires),
+            name: name.clone(), time: rtdb_types::Timestamp(*time), expires: rtdb_types::Timestamp(*expires), at: Some(position),
         }),
         Record::HistoryPinReleased { name } => Some(FoldMetaEffect::ReleasePin { name: name.clone() }),
         Record::NoticeApplied { ancestor, position, erase_by } => Some(FoldMetaEffect::NoticeApplied {

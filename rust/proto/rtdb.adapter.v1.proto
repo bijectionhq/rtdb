@@ -340,7 +340,9 @@ message ChangesRestored {
 message HoldRequest {
   bytes database_id = 1;
   // Identity of this durable hold, scoped to the authenticated principal.
-  // Retrying the same identity and body returns the original outcome.
+  // Retrying the same identity and cursor returns the original recorded cut
+  // and appends nothing. The same identity with another cursor is refused
+  // HoldConflict.
   uint64 hold_id = 2;
   uint64 after = 3;
   // Required. The hold expires once the folded keeper-witnessed lower bound on
@@ -661,6 +663,9 @@ message Refusal {
     // erase from a database other than the lineage root.
     Empty forbidden = 35;
     Unsupported unsupported = 36;
+    // The hold id names a hold from another cursor, or a pin of that name
+    // holds another time. Nothing was applied; the request is invalid as sent.
+    Empty hold_conflict = 37;
   }
   // `Budget budget = 13` is retired in favour of `overloaded`.
   reserved 13;

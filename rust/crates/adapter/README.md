@@ -43,6 +43,8 @@ Feed holds pin the required journal suffix against trimming until history reache
 A hold names its `until`; an absent one, or one beyond the maximum history window, refuses `OutOfWindow`.
 A pin expires once the folded keeper-witnessed lower bound on now reaches its `until`, never by a node's clock.
 A database holds at most 64 pins, and one more refuses `Overloaded{pins}`.
+A repeated hold with the same hold id and cursor returns the cut of its original record and appends nothing.
+The same hold id with another cursor refuses `HoldConflict`.
 
 Erase is its own command and never a submit mutation.
 It names its rows by entity key or by byte ranges of key, never by iid.

@@ -2,7 +2,7 @@
 
 use rtdb_types::{
     Anomaly, AnomalyCategory, AnomalyKind, ERASE_FAMILY_FORBIDDEN, INVALID_PREDICATE, NOT_ERASABLE,
-    OverloadCause, PIN_OUT_OF_WINDOW, UNKNOWN_TABLE,
+    OverloadCause, PIN_CONFLICT, PIN_OUT_OF_WINDOW, UNKNOWN_TABLE,
 };
 
 use crate::proto::{
@@ -31,7 +31,7 @@ impl From<OverloadCause> for OverloadDimension {
 /// The typed refusal for an anomaly a route raised before any effect: `Overloaded{dimension}` for
 /// `rtdb/overloaded-<dimension>`, `Gone` for `rtdb/gone`, `NotHolder` for a node without the writer
 /// tenure, `Unsupported` for any unsupported anomaly, naming its `feature` context or else its code,
-/// and the erase and pin refusals by their codes. Any other anomaly is not one of these refusals.
+/// and the erase and pin refusals by their codes, a pin conflict as `HoldConflict`. Any other anomaly is not one of these refusals.
 pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
     if let Some(cause) = error.overload_cause() {
         return Some(Reason::Overloaded(Overloaded {
@@ -57,6 +57,7 @@ pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         NOT_ERASABLE => Some(Reason::NotErasable(Empty {})),
         INVALID_PREDICATE => Some(Reason::InvalidPredicate(Empty {})),
         ERASE_FAMILY_FORBIDDEN => Some(Reason::Forbidden(Empty {})),
+        PIN_CONFLICT => Some(Reason::HoldConflict(Empty {})),
         PIN_OUT_OF_WINDOW => Some(Reason::OutOfWindow(OutOfWindow {
             latest_until_micros: error
                 .context
@@ -117,6 +118,10 @@ mod tests {
             Some(Reason::OutOfWindow(OutOfWindow {
                 latest_until_micros: None
             }))
+        );
+        assert_eq!(
+            anomaly_refusal(&Anomaly::incorrect(PIN_CONFLICT, "")),
+            Some(Reason::HoldConflict(Empty {}))
         );
         let no_writer = Anomaly::new(AnomalyCategory::Unavailable, "rtdb/no-writer", "elsewhere")
             .with_kind(AnomalyKind::NoWriter);

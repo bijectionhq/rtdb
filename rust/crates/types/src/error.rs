@@ -94,6 +94,9 @@ pub const ERASE_FAMILY_FORBIDDEN: &str = "rtdb/erase-family-forbidden";
 /// A pin's expiry is absent or beyond the history window.
 pub const PIN_OUT_OF_WINDOW: &str = "rtdb/pin-out-of-window";
 
+/// A pin's name is held at another time, or a feed hold's id names a hold from another cursor.
+pub const PIN_CONFLICT: &str = "rtdb/pin-conflict";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum AnomalyCategory {

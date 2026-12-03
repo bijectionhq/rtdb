@@ -2337,7 +2337,7 @@ mod tests {
             .apply(FoldMetaEffect::AttachDatabase {
                 name: "secret_database".into(), config: AttachedConfig(rtdb_format::database::proto::DatabaseConfig::default()),
             }).unwrap()
-            .apply(FoldMetaEffect::Pin { name: "secret_pin".into(), time: Timestamp(0), expires: Timestamp(1_000) }).unwrap();
+            .apply(FoldMetaEffect::Pin { name: "secret_pin".into(), time: Timestamp(0), expires: Timestamp(1_000), at: None }).unwrap();
         let catalog = empty.step(Pos(1), &CatalogEvent::BatchTouch { tables: vec![secret.clone()], at: Pos(1) }).unwrap()
             .with_fold_meta(&meta).unwrap();
         let delta = catalog.write_delta(&empty, Pos(1)).unwrap();

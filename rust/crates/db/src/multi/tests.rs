@@ -4290,3 +4290,26 @@ async fn a_feed_hold_pins_the_cursors_batch_and_is_recorded_after_it() {
     let beyond = writer.hold_feed("late", after, Timestamp(longest(first.system_time).0 + 1)).await.unwrap_err();
     assert_eq!(beyond.code, rtdb_types::PIN_OUT_OF_WINDOW);
 }
+
+#[tokio::test]
+async fn a_repeated_feed_hold_returns_its_original_cut_and_another_cursor_under_its_id_conflicts() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let first = writer.transact(&put(1, 1, "held")).await.unwrap();
+    let recorded = writer.hold_feed("feed", first.basis.position(), longest(first.system_time)).await.unwrap();
+    let second = writer.transact(&put(2, 2, "later")).await.unwrap();
+    let repeated = writer.hold_feed("feed", first.basis.position(), longest(first.system_time)).await.unwrap();
+    assert_eq!(repeated, recorded, "a retry answers with the cut of the hold's own record");
+    assert_eq!(writer.head().cut().basis.position(), second.basis.position(), "a retry appends nothing");
+    let moved = writer.hold_feed("feed", second.basis.position(), longest(second.system_time)).await.unwrap_err();
+    assert_eq!(moved.code, rtdb_types::PIN_CONFLICT);
+    assert_eq!(moved.category, rtdb_types::AnomalyCategory::Incorrect);
+    drop(writer);
+
+    let mut reopened = cell.writer(DATABASE, 2).await;
+    assert_eq!(
+        reopened.hold_feed("feed", first.basis.position(), longest(first.system_time)).await.unwrap(), recorded,
+        "replay folds the record's position into the pin",
+    );
+}

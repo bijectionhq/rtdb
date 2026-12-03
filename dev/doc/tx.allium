@@ -2164,6 +2164,8 @@ surface ConnectionLifecycle {
 -- Its retry identity includes the authenticated principal, the journal and the client's hold id.
 -- The hold record in that journal carries the cursor, deadline, authenticated principal and client hold id together under its ordered identity.
 -- A successful feed hold reports its recorded position after the requested cursor in the same database.
+-- A repeated hold with the same retry identity and cursor reports the position of its original record and records nothing.
+-- The same retry identity with another cursor refuses HoldConflict.
 -- Handoff resolves an omitted predecessor epoch from the authenticated current writer in the same ordered operation.
 -- A successful handoff reports a cut in the requested database and the writer epoch immediately following the effective predecessor epoch.
 -- An exhausted handoff epoch returns a typed terminal refusal.

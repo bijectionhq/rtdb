@@ -375,7 +375,14 @@ pub enum FoldMetaEffect {
     ForkReleased { child: [u8; 16] },
     /// A `HistoryPin` holds the database's history from `time` on under `name` until `expires`, at most
     /// [`MAX_HISTORY_WINDOW`] after `time`; journalled, never in a transaction.
-    Pin { name: String, time: Timestamp, expires: Timestamp },
+    /// `at` is the position of that record, absent for an effect checked before it is journalled.
+    Pin {
+        name: String,
+        time: Timestamp,
+        expires: Timestamp,
+        #[serde(default)]
+        at: Option<u64>,
+    },
     /// A `HistoryPinReleased` drops the pin `name`.
     ReleasePin { name: String },
     /// An entry's header folded a keeper witness whose lower bound on now is `lo`; the pins it passes expire.
@@ -809,7 +816,7 @@ impl FoldMeta {
             FoldMetaEffect::ReleaseStoreHold { id, lower } => self.release_store_hold(&id, lower),
             FoldMetaEffect::ExpireStoreHolds { lower } => self.expire_store_holds(lower),
             FoldMetaEffect::ForkMaterialized { at } => self.fork_caps.retain(|cap| cap.at > at),
-            FoldMetaEffect::Pin { name, time, expires } => self.apply_pin(name, HeldPin { time, expires })?,
+            FoldMetaEffect::Pin { name, time, expires, at } => self.apply_pin(name, HeldPin { time, expires, at })?,
             FoldMetaEffect::ReleasePin { name } => self.release_pin(&name),
             FoldMetaEffect::Witnessed { lo } => {
                 self.witnessed_lo = Some(self.witnessed_lo.map_or(lo, |folded| folded.max(lo)));
