@@ -476,7 +476,7 @@ impl PagedRanked {
 
     pub(crate) fn bound(&self) -> Option<RankKey> { self.windows.get(self.next).map(|&(key, _)| key) }
 
-    fn block_key(&self, term: usize, window: u32) -> Option<(usize, usize)> {
+    fn window_block(&self, term: usize, window: u32) -> Option<(usize, usize)> {
         self.terms[term].window(window).map(|(index, _)| (term, index))
     }
 
@@ -487,13 +487,13 @@ impl PagedRanked {
         let end = self.next.saturating_add(4).min(self.windows.len());
         let windows = &self.windows[self.next..end];
         let keys: BTreeSet<_> = windows.iter().flat_map(|&(_, window)| ranker.required.iter().chain(&ranker.scored)
-            .filter_map(move |&term| ranker.block_key(term, window))).collect();
+            .filter_map(move |&term| ranker.window_block(term, window))).collect();
         let reader = &self.file.reader;
         reader.prefetch(keys.iter().map(|&key| self.block(key).page)).await?;
         let frequency = keys.into_iter().map(|key| {
             Ok((key, Frequencies::read(reader, self.block(key), self.file.manifest.documents)?))
         }).collect::<Result<BTreeMap<_, _>>>()?;
-        let frequency_for = |term, window| self.block_key(term, window).map(|key| &frequency[&key]);
+        let frequency_for = |term, window| self.window_block(term, window).map(|key| &frequency[&key]);
         let mut candidates = Vec::new();
         for &(_, window) in windows {
             let (start, end) = document_range(window);
@@ -516,7 +516,7 @@ impl PagedRanked {
 
         let phrase_terms: BTreeSet<_> = self.phrases.iter().flatten().copied().collect();
         let position_keys: BTreeSet<_> = candidates.iter().flat_map(|&(window, _)| {
-            phrase_terms.iter().filter_map(move |&term| ranker.block_key(term, window))
+            phrase_terms.iter().filter_map(move |&term| ranker.window_block(term, window))
         }).collect();
         reader.prefetch(position_keys.iter().map(|&key| self.block(key).page + 1)).await?;
         let positions = position_keys.into_iter().map(|key| {
@@ -527,7 +527,7 @@ impl PagedRanked {
         let mut frequencies = Vec::with_capacity(self.scored.len());
         for (window, doc) in candidates {
             let occurrences = |term| {
-                let key = self.block_key(term, window).expect("all phrase terms have a block");
+                let key = self.window_block(term, window).expect("all phrase terms have a block");
                 let row = frequency[&key].index(doc).expect("candidate contains all phrase terms");
                 position_values(&positions[&key], row)
             };
