@@ -108,27 +108,32 @@ structure TerminalMarker where
   deadline : Int
   deriving DecidableEq
 
-def disposalCompletion (database : String) (observations : List RTDB.Reclaim.Native.Observation)
+@[simp] def disposalCompletionFromIndex (lookup : RTDB.Core.KeyName → Option Nat)
     (committed confirmed : Option TerminalMarker) (now : Int)
     (destroyed : List RTDB.Core.KeyName) (settled : RTDB.Core.KeyName → Bool) : Option (List Nat) :=
   match confirmed with
   | none => none
   | some arm =>
       if committed = some arm ∧ arm.deadline ≤ now ∧ destroyed.all settled = true then
-        let versions := destroyed.map (firstSettlementRevision database observations)
+        let versions := destroyed.map lookup
         if versions.all Option.isSome then some (versions.filterMap id) else none
       else none
 
-theorem disposal_completion_reopens_same_terminal {database observations committed confirmed now destroyed settled result}
-    (completed : disposalCompletion database observations committed confirmed now destroyed settled = some result) :
+def disposalCompletion (database : String) (observations : List RTDB.Reclaim.Native.Observation)
+    (committed confirmed : Option TerminalMarker) (now : Int)
+    (destroyed : List RTDB.Core.KeyName) (settled : RTDB.Core.KeyName → Bool) : Option (List Nat) :=
+  disposalCompletionFromIndex (firstSettlementRevision database observations)
+    committed confirmed now destroyed settled
+
+theorem disposal_completion_index_reopens_same_terminal {lookup committed confirmed now destroyed settled result}
+    (completed : disposalCompletionFromIndex lookup committed confirmed now destroyed settled = some result) :
     ∃ arm, confirmed = some arm ∧ committed = some arm ∧ arm.deadline ≤ now ∧
-      (∀ key ∈ destroyed, settled key = true ∧
-        ∃ rev, firstSettlementRevision database observations key = some rev) ∧
-      result = destroyed.filterMap (firstSettlementRevision database observations) := by
+      (∀ key ∈ destroyed, settled key = true ∧ ∃ rev, lookup key = some rev) ∧
+      result = destroyed.filterMap lookup := by
   cases confirmed with
-  | none => simp [disposalCompletion] at completed
+  | none => simp [disposalCompletionFromIndex] at completed
   | some arm =>
-      simp only [disposalCompletion] at completed
+      simp only [disposalCompletionFromIndex] at completed
       split at completed
       · rename_i eligible
         obtain ⟨paired, due, allSettled⟩ := eligible
@@ -138,12 +143,29 @@ theorem disposal_completion_reopens_same_terminal {database observations committ
           · intro key member
             refine ⟨List.all_eq_true.mp allSettled key member, ?_⟩
             have recorded := List.all_eq_true.mp allRecorded _ (List.mem_map_of_mem member)
-            cases version : firstSettlementRevision database observations key with
+            cases version : lookup key with
             | none => simp [version] at recorded
             | some rev => exact ⟨rev, rfl⟩
           · simpa [List.filterMap_map, Function.id_comp] using (Option.some.inj completed).symm
         · contradiction
       · contradiction
+
+theorem disposal_completion_reopens_same_terminal {database observations committed confirmed now destroyed settled result}
+    (completed : disposalCompletion database observations committed confirmed now destroyed settled = some result) :
+    ∃ arm, confirmed = some arm ∧ committed = some arm ∧ arm.deadline ≤ now ∧
+      (∀ key ∈ destroyed, settled key = true ∧
+        ∃ rev, firstSettlementRevision database observations key = some rev) ∧
+      result = destroyed.filterMap (firstSettlementRevision database observations) :=
+  disposal_completion_index_reopens_same_terminal completed
+
+theorem disposal_completion_requires_settlement_revision {lookup committed confirmed now destroyed settled key}
+    (inScope : key ∈ destroyed) (unrecorded : lookup key = none) :
+    disposalCompletionFromIndex lookup committed confirmed now destroyed settled = none := by
+  have incomplete : ¬ (destroyed.map lookup).all Option.isSome = true := by
+    intro all
+    have known := List.all_eq_true.mp all _ (List.mem_map_of_mem inScope)
+    simp [unrecorded] at known
+  cases confirmed <;> simp [disposalCompletionFromIndex, incomplete]
 
 theorem disposal_completion_requires_committed_marker {database observations committed arm now destroyed settled}
     (wrongMarker : committed ≠ some arm) :

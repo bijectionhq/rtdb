@@ -1,6 +1,7 @@
 import RTDB.Erase.Forks
 import RTDB.Erase.Ledger
 import RTDB.Erase.Physical
+import RTDB.Erase.Receipts
 import RTDB.Erase.Temporal
 import RTDB.Erase.Timed
 import RTDB.Erase.Views
@@ -86,5 +87,17 @@ theorem key_refusal_cannot_render_a_query_erasure :
     keyRefusalAsErasure failure = .erasedUnderView ∧
       Views.deliveryFailure false none (some failure) = some (.keyRead failure) := by
   decide
+
+theorem terminal_receipt_cannot_invent_legacy_revision (marker : Receipts.TerminalMarker)
+    (key : RTDB.Core.KeyName) :
+    Receipts.disposalCompletionFromIndex (fun _ => none) (some marker) (some marker)
+      marker.deadline [key] (fun _ => true) = none :=
+  Receipts.disposal_completion_requires_settlement_revision (key := key) (by simp) rfl
+
+theorem terminal_receipt_reuses_the_recorded_revision (marker : Receipts.TerminalMarker)
+    (key : RTDB.Core.KeyName) (settledAt : Nat) :
+    Receipts.disposalCompletionFromIndex (fun candidate => if candidate = key then some settledAt else none)
+      (some marker) (some marker) marker.deadline [key] (fun _ => true) = some [settledAt] := by
+  simp
 
 end RTDB.Erase.Controls
