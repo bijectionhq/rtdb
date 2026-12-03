@@ -33,7 +33,7 @@ ENV SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH}
 
 FROM build-environment AS multi-build
 RUN test "$(rustc --version | cut -d ' ' -f 2)" = 1.94.1 \
-    && cargo build --manifest-path rust/Cargo.toml --release --locked --offline -p rtdb-multi --features dynamodb
+    && cargo build --manifest-path rust/Cargo.toml --release --locked --offline -p rtdb-multi --features dynamodb,aws
 
 FROM build-environment AS build
 RUN test "$(rustc --version | cut -d ' ' -f 2)" = 1.94.1 \
@@ -102,7 +102,7 @@ COPY --from=build /source/rust/target/release/librtdb_ffi.a /usr/local/lib/librt
 COPY rust/crates/ffi/include/rtdb.h /usr/local/include/rtdb.h
 COPY rust/release/default.yaml /usr/local/lib/xtdb/config.yaml
 COPY --chmod=0555 rust/release/install-recovery-reader.sh /usr/local/bin/rtdb-install-recovery-reader
-COPY rust/release/cluster-default.yaml rust/release/cluster-multi.yaml /etc/rtdb/
+COPY rust/release/cluster-default.yaml /etc/rtdb/
 ENV LD_PRELOAD=libjemalloc.so.2
 ENV MALLOC_CONF=background_thread:true,dirty_decay_ms:1000,muzzy_decay_ms:0
 USER rtdb

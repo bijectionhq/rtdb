@@ -35,7 +35,7 @@ def selected_features(matrix, variant, platform):
     if matrix.get("schema_version") != 1 or platform not in matrix["platforms"]:
         raise ValueError("release selection is absent from the source matrix")
     if variant == "multi":
-        return ["rtdb-multi/dynamodb"]
+        return ["rtdb-multi/dynamodb", "rtdb-multi/aws"]
     if variant not in matrix["variants"]:
         raise ValueError("release selection is absent from the source matrix")
     features = matrix["variants"][variant]
@@ -289,7 +289,7 @@ def build(args):
         raise ValueError("release packaging requires a clean source checkout")
     if git(REPOSITORY, "status", "--porcelain", "--untracked-files=all"):
         raise ValueError("release driver requires a clean implementation checkout")
-    driver_inputs = capture_driver_inputs(REPOSITORY, [Path(__file__).resolve(), HERE / "matrix.json", HERE / "Dockerfile", HERE / "build-git/git", HERE / "default.yaml", HERE / "install-recovery-reader.sh", HERE / "cluster-default.yaml", HERE / "cluster-multi.yaml",
+    driver_inputs = capture_driver_inputs(REPOSITORY, [Path(__file__).resolve(), HERE / "matrix.json", HERE / "Dockerfile", HERE / "build-git/git", HERE / "default.yaml", HERE / "install-recovery-reader.sh", HERE / "cluster-default.yaml", HERE / "multi-entrypoint.sh",
         HERE.parent / "conformance/run_controls.py", HERE.parent / "conformance/run_clients.py", HERE.parent / "conformance/client_results.py"])
     input_digests = {item["path"]: item["sha256"] for item in driver_inputs["files"]}
     matrix = json.loads((HERE / "matrix.json").read_bytes())

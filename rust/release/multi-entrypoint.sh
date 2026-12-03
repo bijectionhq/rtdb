@@ -2,59 +2,34 @@
 set -eu
 umask 077
 
+# ECS injects secrets as environment variables, and rtdb-multi reads its identity and configuration only from files.
+# Flags the caller passes come after the ones added here, so the caller's win.
 case "${1:-}" in
-    gateway | node | controller)
-        role=$1
+    node | worker | ingress)
+        command=$1
         shift
-        cd "$(mktemp -d /tmp/rtdb-installation.XXXXXXXX)"
-        printf '%s' "${RTDB_CELL_SECRET:?Missing cell secret}" > cell.secret
-        case "$role" in
-            gateway)
-                printf '%s' "${RTDB_TLS_KEYSTORE:?Missing TLS keystore}" | base64 --decode > gateway.p12
-                printf '%s' "${RTDB_CONFIGURATION:?Missing gateway configuration}" > config.yaml
-                set -- --config config.yaml "$@"
-                if [ -n "${RTDB_INSTALL_TOKEN:-}" ]; then
-                    printf '%s' "$RTDB_INSTALL_TOKEN" > install.token
-                    set -- --install-token-file install.token "$@"
-                fi
-                if [ -n "${RTDB_DISPOSAL_TOKEN:-}" ]; then
-                    printf '%s' "$RTDB_DISPOSAL_TOKEN" > disposal.token
-                    set -- --disposal-token-file disposal.token "$@"
-                fi
-                ;;
-            node)
-                printf '%s' "${RTDB_CONFIGURATION:?Missing node configuration}" > config.yaml
-                set -- --config config.yaml "$@"
-                if [ -n "${ECS_CONTAINER_METADATA_URI_V4:-}" ]; then
-                    task_metadata=$(curl --fail --silent --max-time 5 "$ECS_CONTAINER_METADATA_URI_V4")
-                    address=$(printf '%s' "$task_metadata" | jq -er '[.Networks[] | select(.NetworkMode == "awsvpc") | .IPv4Addresses[]] | if length == 1 then .[0] else error("Expected one task IPv4 address") end')
-                    set -- --advertise-host "$address" "$@"
-                fi
-                if [ "${RTDB_WRITER_ASSIGNMENT+x}" ]; then
-                    task=$(curl --fail --silent --max-time 5 "${ECS_CONTAINER_METADATA_URI_V4:?Missing ECS metadata}/task")
-                    printf '%s' "$task" | jq -ce --argjson assignment "$RTDB_WRITER_ASSIGNMENT" '
-                        if .LaunchType == "FARGATE" and ((.ServiceName // "") == "")
-                            and (.TaskARN | type == "string") and (.AvailabilityZone | type == "string")
-                        then $assignment + {task_arn: .TaskARN, zone: .AvailabilityZone}
-                        else error("Expected exact standalone ECS task and zone")
-                        end' > writer-assignment.json
-                    set -- "$@" --writer-assignment "$PWD/writer-assignment.json"
-                fi
-                ;;
-        esac
-        unset RTDB_CONFIGURATION RTDB_TLS_KEYSTORE RTDB_INSTALL_TOKEN RTDB_DISPOSAL_TOKEN RTDB_CELL_SECRET RTDB_WRITER_ASSIGNMENT
-        exec /usr/local/bin/rtdb-multi "$role" --cell-secret cell.secret "$@"
-        ;;
-    reaper)
-        shift
-        if [ -n "${RTDB_RECOVERY_TOKEN:-}" ]; then
-            printf '%s\n' 'Configure signed recovery with --application-recovery-config' >&2
-            exit 1
+        directory=$(mktemp -d /tmp/rtdb-multi.XXXXXXXX)
+        if [ -n "${RTDB_TRUST:-}" ]; then
+            printf '%s' "$RTDB_TRUST" > "$directory/trust.pem"
+            set -- --trust "$directory/trust.pem" "$@"
         fi
-        cd "$(mktemp -d /tmp/rtdb-recovery.XXXXXXXX)"
-        printf '%s' "${RTDB_CELL_SECRET:?Missing cell secret}" > cell.secret
-        unset RTDB_CONFIGURATION RTDB_TLS_KEYSTORE RTDB_RECOVERY_TOKEN RTDB_CELL_SECRET
-        exec /usr/local/bin/rtdb-multi reaper --cell-secret cell.secret "$@"
+        if [ -n "${RTDB_CERTIFICATE:-}" ]; then
+            printf '%s' "$RTDB_CERTIFICATE" > "$directory/certificate.pem"
+            printf '%s' "${RTDB_PRIVATE_KEY:?Missing private key for RTDB_CERTIFICATE}" | base64 --decode > "$directory/private-key.der"
+            set -- --certificate "$directory/certificate.pem" --private-key "$directory/private-key.der" "$@"
+        fi
+        if [ "$command" != ingress ]; then
+            if [ -n "${RTDB_CONFIGURATION:-}" ]; then
+                printf '%s' "$RTDB_CONFIGURATION" > "$directory/config.yaml"
+                set -- --config "$directory/config.yaml" "$@"
+            fi
+            if [ -n "${ECS_CONTAINER_METADATA_URI_V4:-}" ]; then
+                address=$(curl --fail --silent --max-time 5 "$ECS_CONTAINER_METADATA_URI_V4" | jq -er '[.Networks[] | select(.NetworkMode == "awsvpc") | .IPv4Addresses[]] | if length == 1 then .[0] else error("Expected one task IPv4 address") end')
+                set -- --advertise-host "$address" "$@"
+            fi
+        fi
+        unset RTDB_CONFIGURATION RTDB_TRUST RTDB_CERTIFICATE RTDB_PRIVATE_KEY
+        exec /usr/local/bin/rtdb-multi "$command" "$@"
         ;;
     *)
         exec /usr/local/bin/rtdb-multi "$@"
