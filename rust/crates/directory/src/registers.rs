@@ -3,7 +3,7 @@
 //!
 //! | Key | Value | Only writer | Write |
 //! | --- | --- | --- | --- |
-//! | `route/<cell>/<name>` | [`RouteRecord`]: the name's pool | the control plane | CAS (`If-None-Match` / `If-Match`) |
+//! | `route/<cell>/<name>` | [`RouteRecord`]: the name's pool and [`Tier`] | the control plane | CAS (`If-None-Match` / `If-Match`) |
 //! | `name/<pool>/<name>` | [`NameRecord`]: `Bound{db}`, `Dropped{db}` or `Moved{pool}` | a node of that pool | create-only to bind, CAS to change |
 //! | `member/<pool>/<ring>/<node>` | [`MemberRecord`]: a hint, of a node or a worker | that node or worker | its own key; delete on drain |
 //! | `due/<pool>/<hh>/<at>/<kind>/<id>` | [`DueMarker`]: a timer | a node of that pool | create only; delete once done |
@@ -35,6 +35,7 @@
 
 use std::fmt;
 use std::sync::Arc;
+use std::time::Duration;
 
 use rtdb_types::{Anomaly, Result};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -72,12 +73,67 @@ pub fn ring_position(key: &str) -> String {
     digest[..8].iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-/// `route/<cell>/<name>`: the pool a name lives in. Written only by the control plane, read-only for nodes, cached by
-/// the edge.
+/// `route/<cell>/<name>`: the pool a name lives in, and its tier. Written only by the control plane, read-only for
+/// nodes, cached by the edge.
+///
+/// Wire shape (format 1): `{"pool": "<pool>"}` or `{"pool": "<pool>", "tier": "free"}`. `tier` is `"free"` or
+/// `"standard"`; absent reads as `"standard"`, so records written before the tier existed decode unchanged. A
+/// `Standard` route is written without the field, so readers that predate the tier keep reading every route they could
+/// read before; only a `Free` route needs a reader that knows the field.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RouteRecord {
     pub pool: Pool,
+    #[serde(default, skip_serializing_if = "Tier::is_standard")]
+    pub tier: Tier,
+}
+
+impl RouteRecord {
+    pub fn new(pool: Pool, tier: Tier) -> Self { Self { pool, tier } }
+}
+
+const DAY: Duration = Duration::from_secs(86_400);
+
+/// A name's service tier (owner decision O7), carried on its route. It bounds the history window: `Free` keeps at most
+/// one day of superseded versions, `Standard` at most 35 days (storage's `MAX_HISTORY_WINDOW`). Only the control
+/// process writes it; the node that applies a window re-reads it from the route.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Tier {
+    Free,
+    #[default]
+    Standard,
+}
+
+impl Tier {
+    /// The widest history window the tier allows: 1 day for `Free`, 35 days for `Standard`.
+    pub const fn max_history_window(self) -> Duration {
+        match self {
+            Self::Free => DAY,
+            Self::Standard => Duration::from_secs(35 * 86_400),
+        }
+    }
+
+    /// The window a new database of the tier keeps unless asked otherwise: 1 day for `Free`, 7 days for `Standard`.
+    pub const fn default_history_window(self) -> Duration {
+        match self {
+            Self::Free => DAY,
+            Self::Standard => Duration::from_secs(7 * 86_400),
+        }
+    }
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Free => "free",
+            Self::Standard => "standard",
+        }
+    }
+
+    pub fn is_standard(&self) -> bool { *self == Self::Standard }
+}
+
+impl fmt::Display for Tier {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { f.write_str(self.as_str()) }
 }
 
 /// `name/<pool>/<name>`: what a name is in that pool. Three states, none an intent (SPEC r4 §5.1): every lifecycle step
@@ -621,6 +677,23 @@ mod tests {
     fn registers() -> Registers { Registers::new(Arc::new(FileStore::in_memory())) }
 
     fn db(n: u128) -> Db { Db(uuid::Uuid::from_u128(n)) }
+
+    #[test]
+    fn a_route_without_a_tier_reads_as_standard() {
+        let old = br#"{"format":1,"value":{"pool":"p"}}"#;
+        assert_eq!(decode::<RouteRecord>(old).unwrap(), RouteRecord::new(Pool::new("p"), Tier::Standard));
+        let standard = encode(&RouteRecord::new(Pool::new("p"), Tier::Standard)).unwrap();
+        assert_eq!(standard, old.to_vec(), "a standard route keeps the shape older readers know");
+        let free = encode(&RouteRecord::new(Pool::new("p"), Tier::Free)).unwrap();
+        assert_eq!(free, br#"{"format":1,"value":{"pool":"p","tier":"free"}}"#.to_vec());
+        assert_eq!(decode::<RouteRecord>(&free).unwrap().tier, Tier::Free);
+        assert_eq!(decode::<RouteRecord>(br#"{"format":1,"value":{"pool":"p","tier":"standard"}}"#).unwrap().tier, Tier::Standard);
+        assert!(decode::<RouteRecord>(br#"{"format":1,"value":{"pool":"p","tier":"gold"}}"#).is_err());
+        assert_eq!(Tier::Free.max_history_window(), Duration::from_secs(86_400));
+        assert_eq!(Tier::Standard.max_history_window(), Duration::from_secs(35 * 86_400));
+        assert_eq!(Tier::Free.default_history_window(), Duration::from_secs(86_400));
+        assert_eq!(Tier::Standard.default_history_window(), Duration::from_secs(7 * 86_400));
+    }
 
     #[test]
     fn a_marker_key_round_trips_and_sorts_by_time_within_its_prefix() {

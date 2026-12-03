@@ -419,7 +419,7 @@ Markers are create-only, so no arm displaces another. This is why the fold-posit
 
 **The control process** (`multi/src/control.rs`, `rtdb-multi control`, role `control`). It serves the admin API over
 the peer protocol (`rtdb-multi admin --control ADDR --request JSON`): `create`, `drop`, `fork`, `restore` with
-`keep_undone`, `move` (pool move), `declare_loss`, `route`, `set_history_window` and `restore_points`. It writes only `route/` (`cell::edge::Control`); every
+`keep_undone`, `move` (pool move), `declare_loss`, `route`, `set_history_window`, `set_tier` and `restore_points`. It writes only `route/` (`cell::edge::Control`); every
 other step is a `cell::wire::Act` sent to a ranked node of the database's pool, which runs it on its own
 `CellLifecycle` under the pool's IAM grants and answers `Redirect` to the writer or `Elsewhere`. A declared loss is
 operator-only and carries termination evidence: at least two distinct segment keepers by id, the terminated
@@ -447,8 +447,35 @@ are back as acts.
   window. Widening applies only going forward: history the old window let go stays gone.
 - Restore points answer `{readable_floor: {system_time_micros, history_window_secs}, restorable: {from_micros,
   through_micros}}`, from `history_floor()`, `history_window()` and `restorable_range()`.
-- Bounds: more than 0 (storage reads 0 as the default) and at most 35 days (`check_history_window`, code
-  `rtdb.multi/history-window`, the same check as storage's), checked at the control process and again on the node.
+- Bounds: more than 0 (storage reads 0 as the default) and at most the name's tier's cap (`check_window`, code
+  `rtdb.multi/history-window`; the 35-day ceiling is storage's own check), checked at the control process and again
+  on the node.
+
+**The tier (O7), on the route.** Owner decision: a name's tier lives on its route record, which only the control
+process writes.
+- `route/<cell>/<name>` holds `RouteRecord{pool, tier}` (`rtdb_directory::Tier`, `free` or `standard`). Register
+  format 1 is unchanged: `tier` has serde default `standard`, so a route written before the tier decodes as
+  `standard`, and a `standard` route is written without the field, so a reader that predates the tier still reads it.
+  Only a `free` route needs a reader that knows the field.
+- Caps and defaults: `Tier::max_history_window()` is 1 day for `free` and 35 days (`rtdb_db::MAX_HISTORY_WINDOW`) for
+  `standard`; `Tier::default_history_window()` is 1 day and 7 days (`rtdb_db::DEFAULT_HISTORY_WINDOW`).
+- `create{name, pool, tier?, window_secs?}`: `tier` defaults to `standard`. The route is written with the tier; the
+  node creates and then, when the window (the request's, else the tier's default) differs from storage's 7-day
+  default, sets it on the new database's writer (`CellLifecycle::create_windowed`), so a `free` database keeps 1 day
+  from birth.
+- `fork{parent, child, as_of_micros?, tier?, window_secs?}`: `tier` defaults to the parent's. With a window, the child
+  is set to it; without one it keeps the window it inherits from the parent (storage's fork), narrowed to the child's
+  cap when wider (`CellLifecycle::fork_windowed`). A `keep_undone` fork's route takes the restored name's tier.
+- A window past the tier's cap is refused `rtdb.multi/history-window` by the control process before any route is
+  written, and again by the node, which reads the route's tier from the register (`CellLifecycle::tier`; a name with
+  no route reads as `standard`) before it creates, forks or sets a window.
+- `set_tier{name, tier}`: the route is rewritten by CAS (`Control::set_tier`). When the new cap is below 35 days (a
+  downgrade to `free`), the control process then reads the window (`RestorePoints`) and, if it is wider than the cap,
+  sets it to the cap (`SetHistoryWindow`), in the same request and after the route. The narrowed window applies going
+  forward, as every window change does. An upgrade changes only the route; the window widens only when
+  `set_history_window` asks. A retry re-checks the window, so a downgrade whose narrowing failed is finished by
+  sending it again.
+- A route repair (`route`) and a pool move keep the tier the route has.
 
 **Deleted in this phase.**
 - The agent's claim and release, its tenancy epochs, the serving watchdog (`w_serve`, `--w-serve`), tenure
@@ -492,12 +519,11 @@ fence again (their markers carry the members); `DomainStorage::{residence(inc, s
 `MultiDatabase::{lost_parent, unflushed_bytes, needs_reseal, fence_for_move}` and `Won::{reseal, failover}` are
 wired; `domain_storage` takes no `StampSource`.
 
-**Open: TODO(r4-api).**
-- The free tier's 1-day history window cap: the control plane has no tier flag (not in the name record, the
-  certificate or the request), so only the 35-day cap is enforced. Add the check to `check_history_window` once a
-  tier is recorded.
-- `create` and `fork` take no history window: a new database starts at storage's default (7 days), and a fork child
-  carries its parent's. Set it afterwards with `set_history_window`.
+**Closed: TODO(r4-api).**
+- The free tier's 1-day history window cap: the tier is on the route (see "The tier (O7), on the route"), and
+  `check_window` enforces its cap at the control process and on the node.
+- `create` and `fork` take a history window (`window_secs`) and a tier. A `free` create starts at 1 day; a fork
+  without a window keeps its parent's, narrowed to its tier's cap.
 
 ## Crate map
 
@@ -623,9 +649,8 @@ These were not edited. Each listed file still uses the named mechanism, and rtdb
 - **`keep_undone` forks have no name.** The kept incarnation is reported in `Outcome::Restored` only. Binding it to a caller-chosen name (`keep_as`) through the create path needs its basis in storage's answer; until then nothing arms its `detach` or `dispose`, so an unwanted kept fork is a storage leak (`TODO(keep_as)` in `lifecycle.rs`).
 - **A restore drops the holding.** The holder releases after `Restored`, so open sessions reconnect and the next activation reinstalls the restored head.
 - **Items written as `restoring`.** A name item left in the old `Restoring` state no longer deserializes. None should exist before the cutover runs.
-- **No history-window or restore-point requests.** `SetHistoryWindow` and `RestorePoints` went with the intent-state
-  lifecycle, and `--history-window` with it; a database keeps the window storage's fold gives it until the admin API
-  grows these.
+- **History-window and restore-point requests: closed.** They are admin requests again (`78fc1c7b65`), bounded by the
+  route's tier (see "The tier (O7), on the route").
 - **Workers occupy ring slots.** `rank` reads `k` ring members and then drops workers, so a pool with many workers
   ranks fewer than `k` nodes for some databases.
 - **A wake for a moved descendant is a no-op.** The waker arms a timer in the node's own pool; a descendant moved to

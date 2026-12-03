@@ -20,16 +20,23 @@ use super::seam::RestorePoints;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "act", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Act {
-    /// Create (born `Cold{empty}`) and bind `name`.
-    Create { name: String },
+    /// Create (born `Cold{empty}`) and bind `name`, keeping `window_secs` of history, or the route's tier's default.
+    Create {
+        name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        window_secs: Option<u64>,
+    },
     /// Drop: `dispose` timer, `seal(End)`, then the name `Dropped`.
     Drop { name: String },
-    /// Fork `parent → child`, as of `as_of_micros` or at the head.
+    /// Fork `parent → child`, as of `as_of_micros` or at the head. The child keeps `window_secs` of history, or the
+    /// parent's window narrowed to the child's tier's cap.
     Fork {
         parent: String,
         child: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         as_of_micros: Option<i64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        window_secs: Option<u64>,
     },
     /// Restore in place to `as_of_micros`; with `keep_as`, the undone head is first forked to a database bound to it.
     Restore {
@@ -57,7 +64,7 @@ impl Act {
     /// The name the act is about: the edge ranks the pool's nodes for its database.
     pub fn name(&self) -> &str {
         match self {
-            Self::Create { name } | Self::Drop { name } | Self::Restore { name, .. } | Self::MoveOut { name, .. }
+            Self::Create { name, .. } | Self::Drop { name } | Self::Restore { name, .. } | Self::MoveOut { name, .. }
             | Self::AdoptMoved { name, .. } | Self::MarkMoved { name, .. } | Self::DeclareLost { name, .. }
             | Self::SetHistoryWindow { name, .. } | Self::RestorePoints { name } => name,
             Self::Fork { parent, .. } => parent,
@@ -138,9 +145,11 @@ pub fn parse_keeper(text: &str) -> Result<u128> {
 pub async fn run(lifecycle: &CellLifecycle, act: Act) -> Result<Acted> {
     let plain = |outcome: Outcome| Acted { outcome: outcome.into(), kept: None, points: None };
     Ok(match act {
-        Act::Create { name } => plain(lifecycle.create(&name).await?),
+        Act::Create { name, window_secs } => plain(lifecycle.create_windowed(&name, window_secs.map(Duration::from_secs)).await?),
         Act::Drop { name } => plain(lifecycle.drop_name(&name).await?),
-        Act::Fork { parent, child, as_of_micros } => plain(lifecycle.fork(&parent, &child, as_of_micros).await?),
+        Act::Fork { parent, child, as_of_micros, window_secs } => {
+            plain(lifecycle.fork_windowed(&parent, &child, as_of_micros, window_secs.map(Duration::from_secs)).await?)
+        }
         Act::Restore { name, as_of_micros, keep_as } => {
             let (outcome, kept) = lifecycle.restore(&name, as_of_micros, keep_as.as_deref()).await?;
             Acted { outcome: outcome.into(), kept, points: None }
@@ -175,5 +184,14 @@ mod tests {
             assert_eq!(serde_json::from_str::<Answered>(&wire).unwrap().outcome().unwrap(), outcome);
         }
         assert!(Answered::Redirect { writer: "zz".into() }.outcome().is_err());
+    }
+
+    #[test]
+    fn a_create_or_fork_without_a_window_keeps_its_old_wire_shape() {
+        let act: Act = serde_json::from_str(r#"{"act":"create","name":"n"}"#).unwrap();
+        assert_eq!(act, Act::Create { name: "n".into(), window_secs: None });
+        assert_eq!(serde_json::to_string(&act).unwrap(), r#"{"act":"create","name":"n"}"#);
+        let act: Act = serde_json::from_str(r#"{"act":"fork","parent":"p","child":"c","window_secs":3600}"#).unwrap();
+        assert_eq!(act, Act::Fork { parent: "p".into(), child: "c".into(), as_of_micros: None, window_secs: Some(3_600) });
     }
 }

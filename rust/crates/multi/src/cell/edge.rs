@@ -5,14 +5,14 @@
 //! costs a redirect, never safety: the node re-reads the head and answers [`Outcome::Redirect`] with the writer's key,
 //! or [`Outcome::Elsewhere`] with the pool, and the edge follows it ([`Edge::follow`]).
 //!
-//! Only the control plane writes `route/` ([`Control`]); ingress holds read grants on `route/`, `name/` and `member/`
-//! only.
+//! Only the control plane writes `route/` ([`Control`]), the name's [`Tier`] included; ingress holds read grants on
+//! `route/`, `name/` and `member/` only.
 
 use std::collections::HashMap;
 use std::time::Duration;
 
 use parking_lot::Mutex;
-use rtdb_directory::{Cell, Db, FormatVersion, MemberRecord, Millis, NameRecord, Pool, Put, Registers, RouteRecord, now_ms};
+use rtdb_directory::{Cell, Db, FormatVersion, MemberRecord, Millis, NameRecord, Pool, Put, Registers, RouteRecord, Tagged, Tier, now_ms};
 use rtdb_journal_logkeeper::log::WriterKey;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
@@ -183,6 +183,32 @@ impl<T: PoolSide + ?Sized> PoolSide for std::sync::Arc<T> {
     fn mark_moved<'a>(&'a self, name: &'a str, to: &'a Pool) -> Fut<'a, Outcome> { (**self).mark_moved(name, to) }
 }
 
+/// The history window of a name, as the control process reaches it through its pool: the window in effect, and setting
+/// it on the writer. [`Control::set_tier`] narrows a downgraded name's window through it.
+pub trait WindowSide: Send + Sync {
+    /// The window `name`'s database keeps; `None` when the name binds nothing (dropped, moved away).
+    fn history_window<'a>(&'a self, name: &'a str) -> Fut<'a, Option<Duration>>;
+    /// Sets the window on the writer; the node re-checks it against the route's tier.
+    fn set_history_window<'a>(&'a self, name: &'a str, window: Duration) -> Fut<'a, Outcome>;
+}
+
+impl WindowSide for CellLifecycle {
+    fn history_window<'a>(&'a self, name: &'a str) -> Fut<'a, Option<Duration>> {
+        Box::pin(async move {
+            match CellLifecycle::restore_points(self, name).await? {
+                (Outcome::Done, Some(points)) => Ok(Some(Duration::from_secs(points.readable_floor.history_window_secs))),
+                (Outcome::Gone | Outcome::Elsewhere { .. }, _) => Ok(None),
+                (other, _) => Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/history-window-unread",
+                    format!("{name}'s window was not read here ({other:?}); retry"))),
+            }
+        })
+    }
+
+    fn set_history_window<'a>(&'a self, name: &'a str, window: Duration) -> Fut<'a, Outcome> {
+        Box::pin(CellLifecycle::set_history_window(self, name, window))
+    }
+}
+
 /// The control plane: the only writer of `route/` (the `control` role).
 pub struct Control {
     pub registers: Registers,
@@ -193,17 +219,24 @@ impl Control {
     /// Routes a new name to `pool`. Create-only, so two creates of one name race on `route/` too. A route left by a
     /// name that no longer binds anything in its pool (dropped, or never bound) is CASed to `pool`; a route whose pool
     /// still binds the name, or is moving it, refuses `name-taken`.
-    pub async fn route_new(&self, name: &str, pool: &Pool) -> Result<()> {
+    ///
+    /// The route carries `tier`; a retry with the same pool and tier finds its own route and goes on. A route to the
+    /// same pool with another tier is rewritten only while the name binds nothing there.
+    pub async fn route_new(&self, name: &str, pool: &Pool, tier: Tier) -> Result<()> {
         let taken = |why: &str| Anomaly::new(AnomalyCategory::Conflict, "rtdb/name-taken", format!("{name} {why}"));
+        let wanted = RouteRecord::new(pool.clone(), tier);
         let observed = self.registers.route(&self.cell, name).await?;
         if let Some(route) = &observed {
-            if route.value.pool == *pool { return Ok(()); }
+            if route.value == wanted { return Ok(()); }
             match self.registers.name(&route.value.pool, name).await?.map(|observed| observed.value) {
+                Some(NameRecord::Bound { .. } | NameRecord::Moved { .. }) if route.value.pool == *pool => {
+                    return Err(taken(format!("is bound in {pool} as {}", route.value.tier).as_str()));
+                }
                 Some(NameRecord::Bound { .. } | NameRecord::Moved { .. }) => return Err(taken("routes to another pool")),
                 Some(NameRecord::Dropped { .. }) | None => {}
             }
         }
-        match self.registers.put_route(&self.cell, name, observed.as_ref().map(|route| &route.tag), &RouteRecord { pool: pool.clone() }).await? {
+        match self.registers.put_route(&self.cell, name, observed.as_ref().map(|route| &route.tag), &wanted).await? {
             Put::Applied(_) => Ok(()),
             Put::Conflict => Err(taken("was routed concurrently")),
         }
@@ -217,7 +250,9 @@ impl Control {
         }
         let observed = self.registers.route(&self.cell, name).await?;
         if observed.as_ref().is_some_and(|route| route.value.pool == *pool) { return Ok(()); }
-        match self.registers.put_route(&self.cell, name, observed.as_ref().map(|route| &route.tag), &RouteRecord { pool: pool.clone() }).await? {
+        // A repaired route keeps the tier it had; a name with no route left is `Standard` until `set_tier` says otherwise.
+        let tier = observed.as_ref().map_or_else(Tier::default, |route| route.value.tier);
+        match self.registers.put_route(&self.cell, name, observed.as_ref().map(|route| &route.tag), &RouteRecord::new(pool.clone(), tier)).await? {
             Put::Applied(_) => Ok(()),
             Put::Conflict => Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/lifecycle-conflict", format!("{name}'s route moved; retry"))),
         }
@@ -235,9 +270,38 @@ impl Control {
         if route.value.pool != *from {
             return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/move", format!("{name} routes to {}, not {from}", route.value.pool)));
         }
-        match self.registers.put_route(&self.cell, name, Some(&route.tag), &RouteRecord { pool: to.clone() }).await? {
+        match self.registers.put_route(&self.cell, name, Some(&route.tag), &RouteRecord::new(to.clone(), route.value.tier)).await? {
             Put::Applied(_) => Ok(()),
             Put::Conflict => Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/lifecycle-conflict", format!("{name}'s route moved; retry"))),
+        }
+    }
+
+    /// `name`'s route as the register holds it now (never the edge's cache: a tier just changed must bind).
+    pub async fn route_record(&self, name: &str) -> Result<Tagged<RouteRecord>> {
+        self.registers.route(&self.cell, name).await?
+            .ok_or_else(|| Anomaly::new(AnomalyCategory::NotFound, "rtdb.multi/unknown-name", format!("{name} has no route")))
+    }
+
+    /// Sets `name`'s tier (O7): the route first, by CAS, then, when the tier's cap is below 35 days (a downgrade to
+    /// `Free`), the window narrowed to that cap if it is wider. An upgrade changes only the route: the window widens
+    /// only when the operator sets it. Idempotent: a retry finds the route already rewritten and re-checks the window,
+    /// so a downgrade whose narrowing failed is finished by sending it again.
+    pub async fn set_tier(&self, name: &str, tier: Tier, side: &(impl WindowSide + ?Sized)) -> Result<Outcome> {
+        let route = self.route_record(name).await?;
+        if route.value.tier != tier {
+            match self.registers.put_route(&self.cell, name, Some(&route.tag), &RouteRecord::new(route.value.pool.clone(), tier)).await? {
+                Put::Applied(_) => {}
+                Put::Conflict => {
+                    return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/lifecycle-conflict", format!("{name}'s route changed; retry")));
+                }
+            }
+        }
+        let cap = tier.max_history_window();
+        if cap >= rtdb_db::MAX_HISTORY_WINDOW { return Ok(Outcome::Done); }
+        match side.history_window(name).await? {
+            None => Ok(Outcome::Gone),
+            Some(window) if window > cap => side.set_history_window(name, cap).await,
+            Some(_) => Ok(Outcome::Done),
         }
     }
 

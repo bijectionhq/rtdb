@@ -16,7 +16,7 @@ use std::time::Duration;
 
 use parking_lot::Mutex;
 use rtdb_directory::registers::NameRecord;
-use rtdb_directory::{Cell, Db, DueKind, DueMarker, Millis, NodeId, Pool, Put, Registers, Tagged};
+use rtdb_directory::{Cell, Db, DueKind, DueMarker, Millis, NodeId, Pool, Put, Registers, Tagged, Tier};
 use rtdb_journal_logkeeper::log::{Head, HeadVersion, Log, LogError, Next, Versioned, WriterKey};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
@@ -655,16 +655,67 @@ impl CellLifecycle {
     // History window (O7)
 
     /// O7: set `name`'s history window, on its writer. A parked database wakes for it: the window is a journalled
-    /// record, so a writer appends it. Bounds: `(0, 35 d]` ([`check_history_window`]). Widening applies only going
-    /// forward; history the old window already let go stays gone.
+    /// record, so a writer appends it. Bounds: `(0, cap]`, the cap being the route's tier's ([`check_window`]): this
+    /// node re-reads the route rather than trust the control process's check. Widening applies only going forward;
+    /// history the old window already let go stays gone.
     pub async fn set_history_window(&self, name: &str, window: Duration) -> Result<Outcome> {
-        check_history_window(window)?;
+        check_window(self.tier(name).await?, window)?;
         let writer = match self.on_writer(name).await? {
             Ok(writer) => writer,
             Err(outcome) => return Ok(outcome),
         };
         writer.set_history_window(window).await?;
         Ok(Outcome::Done)
+    }
+
+    /// The tier `name`'s route names, read from the register (not a cache: a downgrade must bind the next window). A
+    /// name with no route reads as `Standard`: the control process routes every name before its create or fork, and
+    /// routes are inert (T9), so this only bounds what an operator may ask.
+    pub async fn tier(&self, name: &str) -> Result<Tier> {
+        Ok(self.registers.route(&self.options.cell, name).await?.map_or_else(Tier::default, |route| route.value.tier))
+    }
+
+    /// Create with a history window: `window`, or the route's tier's default. The window is checked against the tier
+    /// before anything is created; a window other than storage's default is then set on the new database's writer
+    /// (waking it here), applying from its birth.
+    pub async fn create_windowed(&self, name: &str, window: Option<Duration>) -> Result<Outcome> {
+        let window = create_window(self.tier(name).await?, window)?;
+        let outcome = self.create(name).await?;
+        if let (Outcome::Created { .. }, Some(window)) = (&outcome, window) { self.apply_window(name, window).await?; }
+        Ok(outcome)
+    }
+
+    /// Fork with a history window. With `window`, checked against the child's tier first and set once the child is
+    /// bound. Without one, the child keeps the window it inherits from the parent (storage's fork), narrowed to the
+    /// child's tier's cap when wider.
+    pub async fn fork_windowed(&self, parent: &str, child: &str, as_of_micros: Option<i64>, window: Option<Duration>) -> Result<Outcome> {
+        let tier = self.tier(child).await?;
+        if let Some(window) = window { check_window(tier, window)?; }
+        let outcome = self.fork(parent, child, as_of_micros).await?;
+        if !matches!(outcome, Outcome::Created { .. }) { return Ok(outcome); }
+        match window {
+            Some(window) => self.apply_window(child, window).await?,
+            None if tier.max_history_window() < rtdb_db::MAX_HISTORY_WINDOW => {
+                let cap = tier.max_history_window();
+                if let (Outcome::Done, Some(points)) = self.restore_points(child).await?
+                    && Duration::from_secs(points.readable_floor.history_window_secs) > cap
+                {
+                    self.apply_window(child, cap).await?;
+                }
+            }
+            None => {}
+        }
+        Ok(outcome)
+    }
+
+    /// Sets the window of a database this node just created and bound.
+    async fn apply_window(&self, name: &str, window: Duration) -> Result<()> {
+        match self.set_history_window(name, window).await? {
+            Outcome::Done => Ok(()),
+            other => Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/history-window-unapplied", format!(
+                "{name} exists, but its history window of {} s was not set ({other:?}); run set_history_window", window.as_secs(),
+            ))),
+        }
     }
 
     /// `name`'s readable floor and restorable range, read on its writer. A parked database wakes to answer: the range
@@ -786,8 +837,7 @@ pub(crate) fn log_error(error: LogError) -> Anomaly {
 }
 
 /// The bounds of a history window (O7): more than zero (storage reads zero as "the default"), at most
-/// [`rtdb_db::MAX_HISTORY_WINDOW`] (35 days). The free tier's 1-day cap needs a tier flag, which the control plane does
-/// not have yet.
+/// [`rtdb_db::MAX_HISTORY_WINDOW`] (35 days). A name's tier may cap it lower ([`check_window`]).
 pub fn check_history_window(window: Duration) -> Result<()> {
     if window.is_zero() || window > rtdb_db::MAX_HISTORY_WINDOW {
         return Err(Anomaly::incorrect("rtdb.multi/history-window", format!(
@@ -796,6 +846,32 @@ pub fn check_history_window(window: Duration) -> Result<()> {
         )));
     }
     Ok(())
+}
+
+/// A history window within `tier`'s cap (O7): 1 day for `Free`, 35 days for `Standard`. Refused
+/// `rtdb.multi/history-window`, by the control process and again by the node that applies it.
+pub fn check_window(tier: Tier, window: Duration) -> Result<()> {
+    check_history_window(window)?;
+    let cap = tier.max_history_window();
+    if window > cap {
+        return Err(Anomaly::incorrect("rtdb.multi/history-window", format!(
+            "A {tier} database keeps at most {} s of history; {} s was asked", cap.as_secs(), window.as_secs(),
+        )));
+    }
+    Ok(())
+}
+
+/// The window a new database is set to after its create: `asked` (checked against `tier`), else the tier's default.
+/// `None` when that is storage's own default, which a new database already keeps, so nothing is appended.
+pub fn create_window(tier: Tier, asked: Option<Duration>) -> Result<Option<Duration>> {
+    let window = match asked {
+        Some(window) => {
+            check_window(tier, window)?;
+            window
+        }
+        None => tier.default_history_window(),
+    };
+    Ok((window != rtdb_db::DEFAULT_HISTORY_WINDOW).then_some(window))
 }
 
 /// The code a declared-loss successor answers until `lost/<parent>` names it.

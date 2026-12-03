@@ -9,15 +9,20 @@
 //!
 //! | Request | Route | Acts |
 //! | --- | --- | --- |
-//! | `create` | create-only `route → pool` first | `Create` in the pool |
+//! | `create` | create-only `route → pool, tier` first | `Create{window_secs}` in the pool |
 //! | `drop` | unchanged; the name answers `Dropped` | `Drop` |
-//! | `fork` | `route child → parent's pool` | `Fork` on the parent's writer |
-//! | `restore` | with `keep_undone`, `route keep → pool` | `Restore{keep_as}` on the writer |
+//! | `fork` | `route child → parent's pool, tier` | `Fork{window_secs}` on the parent's writer |
+//! | `restore` | with `keep_undone`, `route keep → pool, name's tier` | `Restore{keep_as}` on the writer |
 //! | `move` | `route A → B` after `B` binds | `MoveOut` in A, `AdoptMoved` in B, then `MarkMoved` in A |
 //! | `declare_loss` | unchanged | `DeclareLost`, with the operator's termination evidence |
 //! | `route` | `route → pool`, once `pool` binds the name | none |
-//! | `set_history_window` | unchanged | `SetHistoryWindow` on the writer (O7) |
+//! | `set_history_window` | unchanged; read for its tier's cap | `SetHistoryWindow` on the writer (O7) |
 //! | `restore_points` | unchanged | `RestorePoints` on the writer (O7) |
+//! | `set_tier` | `tier` rewritten by CAS | downgrade: `RestorePoints`, then `SetHistoryWindow(cap)` if wider |
+//!
+//! The tier (O7, [`Tier`]) lives on the route: `free` caps the history window at 1 day and defaults it to 1 day,
+//! `standard` caps it at 35 days and defaults it to 7. The control process checks a window against the route's tier,
+//! and the node that applies it checks again from the route, refusing `rtdb.multi/history-window` past the cap.
 //!
 //! It replaces the RT reconciler and the intent-state lifecycle: there are no intents to resume, because each act's
 //! timers (`cell::timers`) finish or undo what a crashed act left, in the pool, without this process.
@@ -25,15 +30,15 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use rtdb_directory::{Cell, Db, NameRecord, Pool, Registers, now_ms};
+use rtdb_directory::{Cell, Db, NameRecord, Pool, Registers, Tier, now_ms};
 use rtdb_identity::{Certified, NodeIdentity, Role};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize};
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
 
-use crate::cell::edge::{Control, Edge, PoolSide};
-use crate::cell::lifecycle::{Outcome, check_history_window};
+use crate::cell::edge::{Control, Edge, PoolSide, WindowSide};
+use crate::cell::lifecycle::{Outcome, check_window};
 use crate::cell::rank::{self, Candidate, K};
 use crate::cell::seam::{Fut, RestorePoints};
 use crate::cell::wire::{Act, Acted};
@@ -52,16 +57,29 @@ pub const ACT_TIMEOUT: Duration = Duration::from_secs(120);
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "operation", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
-    /// A new, empty database named `name` in `pool`.
-    Create { name: String, pool: Pool },
+    /// A new, empty database named `name` in `pool`, of `tier` (default `standard`), keeping `window_secs` of history
+    /// (default: the tier's, 1 day for `free`, 7 days for `standard`; at most the tier's cap).
+    Create {
+        name: String,
+        pool: Pool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tier: Option<Tier>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        window_secs: Option<u64>,
+    },
     /// End the database `name` binds; disposal follows from its timer.
     Drop { name: String },
-    /// A new database `child`, forked from `parent` as of `as_of_micros` or at its head, in the parent's pool.
+    /// A new database `child`, forked from `parent` as of `as_of_micros` or at its head, in the parent's pool. `tier`
+    /// defaults to the parent's; `window_secs` to the parent's window, narrowed to the child's tier's cap.
     Fork {
         parent: String,
         child: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         as_of_micros: Option<i64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tier: Option<Tier>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        window_secs: Option<u64>,
     },
     /// Restore `name` in place to `as_of_micros`. With `keep_undone`, the undone head is first kept as a fork bound to
     /// that name, in the same pool; a taken name refuses before the restore begins.
@@ -79,9 +97,13 @@ pub enum Request {
     DeclareLoss { name: String, keepers: Vec<String>, terminated: Vec<String>, statement: String, confirmed: bool },
     /// Point `name`'s route at `pool`, which must bind it: repairs a route a crashed create or move left.
     Route { name: String, pool: Pool },
-    /// O7: keep `name`'s superseded versions for `window_secs` of system time: 7 days unless set, more than 0 and at
-    /// most 35 days. Widening applies only going forward: history the old window already let go stays gone.
+    /// O7: keep `name`'s superseded versions for `window_secs` of system time: more than 0 and at most the route's
+    /// tier's cap (1 day `free`, 35 days `standard`). Widening applies only going forward: history the old window
+    /// already let go stays gone.
     SetHistoryWindow { name: String, window_secs: u64 },
+    /// O7: set `name`'s tier on its route. A downgrade narrows a window wider than the new cap to the cap, after the
+    /// route is rewritten; an upgrade changes only the route (the window widens only when set).
+    SetTier { name: String, tier: Tier },
     /// O7: `name`'s readable floor and restorable range. A parked database wakes to answer.
     RestorePoints { name: String },
 }
@@ -127,10 +149,12 @@ impl ControlPlane {
     /// Answers one admin request.
     pub async fn handle(&self, request: Request) -> Result<Reply> {
         match request {
-            Request::Create { name, pool } => {
+            Request::Create { name, pool, tier, window_secs } => {
                 rtdb_lineage::validate_deployment_name(&name)?;
-                self.control.route_new(&name, &pool).await?;
-                self.created(&name, self.act(&pool, None, &Act::Create { name: name.clone() }).await?)
+                let tier = tier.unwrap_or_default();
+                asked_window(tier, window_secs)?;
+                self.control.route_new(&name, &pool, tier).await?;
+                self.created(&name, self.act(&pool, None, &Act::Create { name: name.clone(), window_secs }).await?)
             }
             Request::Drop { name } => {
                 let pool = self.edge.route(&name).await?;
@@ -140,19 +164,24 @@ impl ControlPlane {
                     other => Err(unexpected(&other)),
                 }
             }
-            Request::Fork { parent, child, as_of_micros } => {
+            Request::Fork { parent, child, as_of_micros, tier, window_secs } => {
                 rtdb_lineage::validate_deployment_name(&child)?;
-                let pool = self.edge.route(&parent).await?;
+                let route = self.control.route_record(&parent).await?.value;
+                let tier = tier.unwrap_or(route.tier);
+                asked_window(tier, window_secs)?;
+                let pool = route.pool;
                 let db = self.bound(&pool, &parent).await?;
-                self.control.route_new(&child, &pool).await?;
-                self.created(&child, self.act(&pool, db, &Act::Fork { parent, child: child.clone(), as_of_micros }).await?)
+                self.control.route_new(&child, &pool, tier).await?;
+                let act = Act::Fork { parent, child: child.clone(), as_of_micros, window_secs };
+                self.created(&child, self.act(&pool, db, &act).await?)
             }
             Request::Restore { name, as_of_micros, keep_undone } => {
                 let pool = self.edge.route(&name).await?;
                 let db = self.bound(&pool, &name).await?;
                 if let Some(keep) = &keep_undone {
                     rtdb_lineage::validate_deployment_name(keep)?;
-                    self.control.route_new(keep, &pool).await?;
+                    let tier = self.control.route_record(&name).await?.value.tier;
+                    self.control.route_new(keep, &pool, tier).await?;
                 }
                 let acted = self.act(&pool, db, &Act::Restore { name: name.clone(), as_of_micros, keep_as: keep_undone }).await?;
                 match acted.outcome.outcome()? {
@@ -181,10 +210,21 @@ impl ControlPlane {
                 Ok(Reply::Done)
             }
             Request::SetHistoryWindow { name, window_secs } => {
-                check_history_window(Duration::from_secs(window_secs))?;
-                let pool = self.edge.route(&name).await?;
+                let route = self.control.route_record(&name).await?.value;
+                check_window(route.tier, Duration::from_secs(window_secs))?;
+                let pool = route.pool;
                 let db = self.bound(&pool, &name).await?;
                 match self.act(&pool, db, &Act::SetHistoryWindow { name, window_secs }).await?.outcome.outcome()? {
+                    Outcome::Done => Ok(Reply::Done),
+                    Outcome::Gone => Ok(Reply::Gone),
+                    other => Err(unexpected(&other)),
+                }
+            }
+            Request::SetTier { name, tier } => {
+                let pool = self.control.route_record(&name).await?.value.pool;
+                let outcome = self.control.set_tier(&name, tier, &Remote { plane: self, pool }).await;
+                self.edge.forget(&name);
+                match outcome? {
                     Outcome::Done => Ok(Reply::Done),
                     Outcome::Gone => Ok(Reply::Gone),
                     other => Err(unexpected(&other)),
@@ -274,6 +314,14 @@ impl ControlPlane {
     }
 }
 
+/// Refuses a create's or fork's window past `tier`'s cap, before any route is written.
+fn asked_window(tier: Tier, window_secs: Option<u64>) -> Result<()> {
+    match window_secs {
+        Some(secs) => check_window(tier, Duration::from_secs(secs)),
+        None => Ok(()),
+    }
+}
+
 /// Whether a node's refusal leaves another node of the pool to try.
 fn retryable(refusal: &Anomaly) -> bool {
     matches!(refusal.code.as_str(), "rtdb.multi/stopping" | "rtdb.multi/peer-io" | "rtdb.multi/peer-unreachable")
@@ -295,6 +343,24 @@ impl Remote<'_> {
     async fn step(&self, name: &str, act: Act) -> Result<Outcome> {
         let db = self.plane.bound(&self.pool, name).await?;
         self.plane.act(&self.pool, db, &act).await?.outcome.outcome()
+    }
+}
+
+impl WindowSide for Remote<'_> {
+    fn history_window<'a>(&'a self, name: &'a str) -> Fut<'a, Option<Duration>> {
+        Box::pin(async move {
+            let db = self.plane.bound(&self.pool, name).await?;
+            let acted = self.plane.act(&self.pool, db, &Act::RestorePoints { name: name.to_owned() }).await?;
+            match (acted.outcome.outcome()?, acted.points) {
+                (Outcome::Done, Some(points)) => Ok(Some(Duration::from_secs(points.readable_floor.history_window_secs))),
+                (Outcome::Gone | Outcome::Elsewhere { .. }, _) => Ok(None),
+                (other, _) => Err(unexpected(&other)),
+            }
+        })
+    }
+
+    fn set_history_window<'a>(&'a self, name: &'a str, window: Duration) -> Fut<'a, Outcome> {
+        Box::pin(self.step(name, Act::SetHistoryWindow { name: name.to_owned(), window_secs: window.as_secs() }))
     }
 }
 
@@ -363,6 +429,40 @@ mod tests {
         assert_eq!(request, Request::SetHistoryWindow { name: "orders".into(), window_secs: 86_400 });
         let request: Request = serde_json::from_str(r#"{"operation":"restore_points","name":"orders"}"#).unwrap();
         assert_eq!(request, Request::RestorePoints { name: "orders".into() });
+        let request: Request = serde_json::from_str(r#"{"operation":"set_tier","name":"orders","tier":"free"}"#).unwrap();
+        assert_eq!(request, Request::SetTier { name: "orders".into(), tier: Tier::Free });
+        let request: Request = serde_json::from_str(r#"{"operation":"create","name":"x","pool":"p"}"#).unwrap();
+        assert_eq!(request, Request::Create { name: "x".into(), pool: Pool::new("p"), tier: None, window_secs: None });
+        let request: Request = serde_json::from_str(r#"{"operation":"fork","parent":"x","child":"y","tier":"standard","window_secs":60}"#).unwrap();
+        assert_eq!(request, Request::Fork { parent: "x".into(), child: "y".into(), as_of_micros: None, tier: Some(Tier::Standard), window_secs: Some(60) });
+    }
+
+    #[test]
+    fn the_tier_caps_match_storage() {
+        assert_eq!(Tier::Standard.max_history_window(), rtdb_db::MAX_HISTORY_WINDOW);
+        assert_eq!(Tier::Standard.default_history_window(), rtdb_db::DEFAULT_HISTORY_WINDOW);
+        assert!(Tier::Free.max_history_window() < rtdb_db::MAX_HISTORY_WINDOW);
+    }
+
+    #[test]
+    fn a_free_create_defaults_to_one_day() {
+        use crate::cell::lifecycle::create_window;
+        let day = Duration::from_secs(86_400);
+        assert_eq!(create_window(Tier::Free, None).unwrap(), Some(day), "a free database is set to 1 d at birth");
+        assert_eq!(create_window(Tier::Standard, None).unwrap(), None, "a standard one keeps storage's 7 d default");
+        assert_eq!(create_window(Tier::Standard, Some(35 * day)).unwrap(), Some(35 * day));
+        assert_eq!(create_window(Tier::Free, Some(2 * day)).unwrap_err().code, "rtdb.multi/history-window");
+    }
+
+    #[test]
+    fn a_free_window_past_one_day_is_refused_at_control() {
+        let day = 86_400;
+        assert!(asked_window(Tier::Free, None).is_ok());
+        assert!(asked_window(Tier::Free, Some(day)).is_ok());
+        assert_eq!(asked_window(Tier::Free, Some(2 * day)).unwrap_err().code, "rtdb.multi/history-window");
+        assert!(asked_window(Tier::Standard, Some(35 * day)).is_ok());
+        assert_eq!(check_window(Tier::Free, Duration::from_secs(2 * day)).unwrap_err().code, "rtdb.multi/history-window");
+        assert!(check_window(Tier::Standard, Duration::from_secs(35 * day)).is_ok(), "an upgrade allows 35 d");
     }
 
     #[test]
@@ -382,6 +482,7 @@ mod tests {
 
     #[test]
     fn a_history_window_is_bounded() {
+        use crate::cell::lifecycle::check_history_window;
         assert!(check_history_window(Duration::from_secs(1)).is_ok());
         assert!(check_history_window(rtdb_db::MAX_HISTORY_WINDOW).is_ok());
         assert_eq!(check_history_window(Duration::ZERO).unwrap_err().code, "rtdb.multi/history-window");

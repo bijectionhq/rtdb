@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use parking_lot::Mutex;
-use rtdb_directory::{Cell, Db, DueKind, DueMarker, FileStore, MemberRecord, Millis, NameRecord, NodeId, Pool, Registers, now_ms};
+use rtdb_directory::{Cell, ConditionalStore, Db, DueKind, DueMarker, Expect, FileStore, MemberRecord, Millis, NameRecord, NodeId, Pool, Registers, Tier, now_ms};
 use rtdb_journal_logkeeper::log::memory::MemoryLog;
 use rtdb_journal_logkeeper::log::{
     Appended, BoxFuture, DbId, Fresh, Head, HeadVersion, Log, LogError, LogLimits, LogResult, Lsn, Member, Next, Page, Predecessor, Query, Record,
@@ -397,7 +397,7 @@ async fn a_pool_move_ends_the_old_head_with_its_successor_and_the_new_pool_adopt
         (b.clone(), Arc::new(log_b.as_writer(key(2))) as Arc<dyn Log>), (a.clone(), Arc::new(log_a.as_writer(key(2))) as Arc<dyn Log>),
     ], "y", key(2));
     let control = Control { registers: registers.clone(), cell: Cell::new("c") };
-    control.route_new("n", &a).await.expect("route");
+    control.route_new("n", &a, Tier::Standard).await.expect("route");
     let db = created(&x, "n").await;
     assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
 
@@ -429,7 +429,7 @@ async fn a_request_sent_by_a_stale_ring_is_redirected_to_the_writer() {
     let y = node(&registers, &storage, vec![(p.clone(), Arc::new(shared.as_writer(key(2))) as Arc<dyn Log>)], "y", key(2));
     advertise(&registers, &p, "x", key(1)).await;
     let control = Control { registers: registers.clone(), cell: Cell::new("c") };
-    control.route_new("n", &p).await.expect("route");
+    control.route_new("n", &p, Tier::Standard).await.expect("route");
     let db = created(&x, "n").await;
     let edge = Edge::new(registers.clone(), Cell::new("c"), Duration::from_secs(60), None);
     // The edge caches a ring in which only x exists.
@@ -609,6 +609,101 @@ async fn history_window_and_restore_points_run_on_the_writer() {
     let refused = x.lifecycle.set_history_window("n", rtdb_db::MAX_HISTORY_WINDOW + Duration::from_secs(1)).await.unwrap_err();
     assert_eq!(refused.code, "rtdb.multi/history-window");
     assert_eq!(*storage.window.lock(), day);
+}
+
+// -------------------------------------------------------------------------------------------------
+// The tier on the route (O7)
+
+const DAY: Duration = Duration::from_secs(86_400);
+
+/// A `free` route makes a create's window 1 day, and the node refuses a wider one: at set, at create and at fork.
+#[tokio::test]
+async fn a_free_database_keeps_one_day_and_the_node_refuses_more() {
+    let registers = registers();
+    let storage = Arc::new(FakeStorage::default());
+    let p = pool("p");
+    let x = node(&registers, &storage, vec![(p.clone(), Arc::new(MemoryLog::default().as_writer(key(1))) as Arc<dyn Log>)], "x", key(1));
+    let control = Control { registers: registers.clone(), cell: Cell::new("c") };
+    control.route_new("n", &p, Tier::Free).await.expect("route");
+    assert_eq!(x.lifecycle.tier("n").await.expect("tier"), Tier::Free);
+    let Outcome::Created { db } = x.lifecycle.create_windowed("n", None).await.expect("create") else { panic!("not created") };
+    assert_eq!(*storage.window.lock(), DAY, "a free create defaults to 1 d");
+    assert_eq!(x.lifecycle.writing(), vec![db], "the window was set on the new database's writer");
+    // The control process checks too, but the node re-reads the route and refuses on its own.
+    let refused = x.lifecycle.set_history_window("n", 2 * DAY).await.unwrap_err();
+    assert_eq!(refused.code, "rtdb.multi/history-window");
+    assert_eq!(*storage.window.lock(), DAY);
+    control.route_new("m", &p, Tier::Free).await.expect("route");
+    assert_eq!(x.lifecycle.create_windowed("m", Some(2 * DAY)).await.unwrap_err().code, "rtdb.multi/history-window");
+    assert!(registers.name(&p, "m").await.expect("name").is_none(), "refused before anything was created");
+    control.route_new("c", &p, Tier::Free).await.expect("route");
+    assert_eq!(x.lifecycle.fork_windowed("n", "c", None, Some(2 * DAY)).await.unwrap_err().code, "rtdb.multi/history-window");
+    assert!(registers.name(&p, "c").await.expect("name").is_none());
+}
+
+/// A `free` fork of a `standard` parent with no window narrows the 7 d it inherits to 1 d; a `standard` create keeps
+/// storage's default and wakes nothing.
+#[tokio::test]
+async fn a_free_fork_narrows_the_window_it_inherits() {
+    let registers = registers();
+    let storage = Arc::new(FakeStorage::default());
+    let p = pool("p");
+    let x = node(&registers, &storage, vec![(p.clone(), Arc::new(MemoryLog::default().as_writer(key(1))) as Arc<dyn Log>)], "x", key(1));
+    let control = Control { registers: registers.clone(), cell: Cell::new("c") };
+    control.route_new("n", &p, Tier::Standard).await.expect("route");
+    assert!(matches!(x.lifecycle.create_windowed("n", None).await.expect("create"), Outcome::Created { .. }));
+    assert!(x.lifecycle.writing().is_empty(), "a standard create keeps storage's default without a wake");
+    assert_eq!(x.lifecycle.set_history_window("n", 7 * DAY).await.expect("set"), Outcome::Done);
+    control.route_new("c", &p, Tier::Free).await.expect("route");
+    assert!(matches!(x.lifecycle.fork_windowed("n", "c", None, None).await.expect("fork"), Outcome::Created { .. }));
+    // The double keeps one window for every database: the child's narrowing is what it holds now.
+    assert_eq!(*storage.window.lock(), DAY);
+}
+
+/// `set_tier`: a downgrade rewrites the route and then narrows a 7 d window to the 1 d cap; an upgrade rewrites only
+/// the route, after which 35 d is allowed.
+#[tokio::test]
+async fn a_downgrade_narrows_the_window_and_an_upgrade_allows_35_days() {
+    let registers = registers();
+    let storage = Arc::new(FakeStorage::default());
+    let p = pool("p");
+    let x = node(&registers, &storage, vec![(p.clone(), Arc::new(MemoryLog::default().as_writer(key(1))) as Arc<dyn Log>)], "x", key(1));
+    let control = Control { registers: registers.clone(), cell: Cell::new("c") };
+    control.route_new("n", &p, Tier::Standard).await.expect("route");
+    created(&x, "n").await;
+    assert_eq!(x.lifecycle.set_history_window("n", 7 * DAY).await.expect("set"), Outcome::Done);
+
+    assert_eq!(control.set_tier("n", Tier::Free, x.lifecycle.as_ref()).await.expect("downgrade"), Outcome::Done);
+    let route = registers.route(&Cell::new("c"), "n").await.expect("route").expect("routed").value;
+    assert_eq!((route.pool, route.tier), (p.clone(), Tier::Free));
+    assert_eq!(*storage.window.lock(), DAY, "the 7 d window was narrowed to the free cap");
+    // A repeat finds nothing left to do.
+    assert_eq!(control.set_tier("n", Tier::Free, x.lifecycle.as_ref()).await.expect("repeat"), Outcome::Done);
+
+    assert_eq!(control.set_tier("n", Tier::Standard, x.lifecycle.as_ref()).await.expect("upgrade"), Outcome::Done);
+    assert_eq!(*storage.window.lock(), DAY, "an upgrade leaves the window until it is set");
+    assert_eq!(x.lifecycle.set_history_window("n", rtdb_db::MAX_HISTORY_WINDOW).await.expect("35 d"), Outcome::Done);
+    assert_eq!(*storage.window.lock(), rtdb_db::MAX_HISTORY_WINDOW);
+}
+
+/// A route written before the tier existed reads as `standard`, and a repair or move keeps the tier it has.
+#[tokio::test]
+async fn an_old_route_reads_as_standard_and_route_writes_keep_the_tier() {
+    let registers = registers();
+    let storage = Arc::new(FakeStorage::default());
+    let p = pool("p");
+    let x = node(&registers, &storage, vec![(p.clone(), Arc::new(MemoryLog::default().as_writer(key(1))) as Arc<dyn Log>)], "x", key(1));
+    let old = Registers::route_key(&Cell::new("c"), "old").expect("key");
+    registers.store().put(&old, br#"{"format":1,"value":{"pool":"p"}}"#.to_vec(), Expect::Absent).await.expect("old route");
+    assert_eq!(x.lifecycle.tier("old").await.expect("tier"), Tier::Standard);
+    let control = Control { registers: registers.clone(), cell: Cell::new("c") };
+    assert_eq!(control.route_record("old").await.expect("route").value.tier, Tier::Standard);
+
+    control.route_new("n", &p, Tier::Free).await.expect("route");
+    created(&x, "n").await;
+    assert_eq!(control.route_new("n", &p, Tier::Standard).await.unwrap_err().code, "rtdb/name-taken", "a bound name keeps its tier");
+    control.route_to("n", &p).await.expect("repair");
+    assert_eq!(x.lifecycle.tier("n").await.expect("tier"), Tier::Free);
 }
 
 // -------------------------------------------------------------------------------------------------

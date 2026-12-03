@@ -50,9 +50,10 @@ IDENTITY is --trust FILE and either --identity-url URL (the issuance function; n
 REGISTERS is file:PATH (a directory, for development) or s3://BUCKET/PREFIX (needs the `s3` feature).\n\
 A node places segments on the --keepers it lists, one or more per zone; --q-cell-ms is the keepers' writer silence q.\n\
 --quota-bytes, --max-record-bytes and --journal (the application journal, in hex) bound funded and timed Store writes.\n\
-An admin JSON request is one of {\"operation\":\"create\",\"name\":N,\"pool\":P}, drop, fork, restore (keep_undone),\n\
-move (to_pool), declare_loss (keepers, terminated, statement, confirmed), route, set_history_window (window_secs,\n\
-at most 35 days) or restore_points; see `control::Request`.\n\
+An admin JSON request is one of {\"operation\":\"create\",\"name\":N,\"pool\":P} (tier, window_secs), drop, fork\n\
+(tier, window_secs), restore (keep_undone), move (to_pool), declare_loss (keepers, terminated, statement, confirmed),\n\
+route, set_history_window (window_secs, at most 1 day free or 35 days standard), set_tier (tier: free or standard)\n\
+or restore_points; see `control::Request`.\n\
 A node or worker with a disk cache serves it to its zone's nodes and workers on --peer-cache-port (default 3003, on\n\
 the IP of --peer or --listen; 0 picks a free port) unless the configuration sets peerCache.enabled: false.\n";
 
