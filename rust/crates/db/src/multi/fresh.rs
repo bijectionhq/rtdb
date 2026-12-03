@@ -12,7 +12,7 @@ use rtdb_stream_journal::{
 };
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
-use super::{MultiDatabase, QuorumHead, seat::log_anomaly};
+use super::{MultiDatabase, QuorumHead, seat::{checked_head, log_anomaly}};
 
 /// Where a fresh read answers.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -48,11 +48,14 @@ impl FreshProbe {
     pub async fn cut(&self) -> Result<FreshCut> {
         match self.log.fresh(self.db).await.map_err(log_anomaly)? {
             Fresh::Hot { query, .. } => Ok(FreshCut::Hot { target: query.target, last_masking: query.last_masking }),
-            Fresh::Settled(head) => match head.head {
-                Head::Cold { through, last_masking, .. } => Ok(FreshCut::Cold { through, last_masking }),
-                Head::End { .. } => Err(Anomaly::gone("The database has ended")),
-                Head::Hot { .. } => Err(Anomaly::fault("rtdb/fresh-settled-hot", "A settled fresh read named a Hot head")),
-            },
+            Fresh::Settled(head) => {
+                checked_head(&head.head)?;
+                match head.head {
+                    Head::Cold { through, last_masking, .. } => Ok(FreshCut::Cold { through, last_masking }),
+                    Head::End { .. } => Err(Anomaly::gone("The database has ended")),
+                    Head::Hot { .. } => Err(Anomaly::fault("rtdb/fresh-settled-hot", "A settled fresh read named a Hot head")),
+                }
+            }
         }
     }
 

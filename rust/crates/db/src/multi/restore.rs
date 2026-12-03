@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use rtdb_stream_journal::log::{DbId, Head, Log, Record as LogRecord, Versioned, chain_step};
 
-use super::{MultiDatabase, roots::{ColdImage, ColdRoot}, seat::log_anomaly};
+use super::{MultiDatabase, roots::{ColdImage, ColdRoot}, seat::{checked_head, log_anomaly}};
 use crate::{journal::next, replay::Committed};
 
 /// What [`MultiDatabase::restore_to`] did: the time the database now reads as of, the root announced through `at`
@@ -117,11 +117,11 @@ impl MultiDatabase {
                 return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/restore-awake", "A writer restores with restore_to"));
             }
             let head = log.head(db).await.map_err(log_anomaly)?;
+            checked_head(&head.head)?;
             let Head::Cold { root, through, chain: log_chain, last_masking, .. } = head.head.clone() else {
                 return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/restore-awake",
                     "The database is awake; its writer restores it"));
             };
-            head.head.verify_recorded().map_err(log_anomaly)?;
             let ColdRoot::Root(parked) = (ColdImage { root, through, last_masking }).decode()? else {
                 return Err(Anomaly::unsupported("rtdb/restore-unrooted", "A database restores only once it has a root of its own"));
             };

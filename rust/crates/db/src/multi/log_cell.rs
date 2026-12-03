@@ -23,7 +23,7 @@ use uuid::Uuid;
 use super::{
     FreshProbe, MultiDatabase, Won,
     roots::{ColdImage, ColdRoot, ForkCut, ForkRoot},
-    seat::log_anomaly,
+    seat::{checked_head, log_anomaly},
 };
 use crate::{DomainStorage, journal::Seat, replay::Committed};
 
@@ -131,9 +131,9 @@ impl LogCell {
         let db = DbId(inc);
         let key = Self::key(node);
         let current = log.head(db).await.map_err(log_anomaly)?;
+        checked_head(&current.head)?;
         let won = match current.head.clone() {
             Head::Cold { root, through, last_masking, .. } => {
-                current.head.verify_recorded().map_err(log_anomaly)?;
                 let sealed = log.seal(db, current.version, Next::Hot { writer: key }).await.map_err(log_anomaly)?;
                 let segment = sealed.head.segment().ok_or_else(super::no_writer)?;
                 let root = ColdImage { root, through, last_masking };
@@ -170,12 +170,10 @@ impl LogCell {
         let db = DbId(inc);
         let log: Arc<dyn Log> = Arc::new(self.handle(OBSERVER));
         let head = log.head(db).await.map_err(log_anomaly)?;
+        checked_head(&head.head)?;
         let mut database = self.storage.scratch(inc).await?;
         let root = match head.head.clone() {
-            Head::Cold { root, through, last_masking, .. } => {
-                head.head.verify_recorded().map_err(log_anomaly)?;
-                ColdImage { root, through, last_masking }
-            }
+            Head::Cold { root, through, last_masking, .. } => ColdImage { root, through, last_masking },
             Head::Hot { .. } => {
                 let won = Won::failover(Arc::clone(&log), self.store.as_ref(), db, head).await?;
                 let seat = Seat {

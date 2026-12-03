@@ -1,7 +1,8 @@
 //! The writer on the head register: `open_writer`, `park_cold`, the cold restore and the fork root.
 
 use rtdb_stream_journal::log::{
-    DbId, Head, Log, Next, Predecessor, SegmentRef, Versioned, WriterKey,
+    Appended, BoxFuture, DbId, Digest32, FenceCertificate, Fresh, Head, HeadVersion, Log, LogLimits, LogResult, Member, Next, Page,
+    Predecessor, Query, Record as JournalRecord, SealedEnd, SegmentId, SegmentRef, Versioned, WriterKey,
     memory::{MemoryLog, MemoryLogHandle},
 };
 
@@ -698,4 +699,109 @@ async fn recovery_from_the_newest_root_never_asks_for_a_day_the_epoch_trim_passe
     assert!(!cell.journal_keys.take_asked().contains(&0), "recovery asked the journal for the forgotten day's key");
     assert!(!read.contains(&0), "recovery read a log record of the forgotten day");
     assert!(punctured.is_empty(), "recovery met a punctured day: {punctured:?}");
+}
+
+/// A `Cold` or `End` whose certificate keeps one reply: a minority, which only a declared loss may record.
+fn forged_minority(mut head: Head) -> Head {
+    if let Head::Cold { sealed: Some(sealed), .. } | Head::End { sealed: Some(sealed), .. } = &mut head {
+        sealed.certificate.replies.truncate(1);
+    }
+    head
+}
+
+/// A register whose head and settled fresh reads come back through `forge`, as a writer of the register could leave
+/// them: its compare-and-set never inspects the value it installs.
+struct Forged {
+    inner: MemoryLogHandle,
+    forge: fn(Head) -> Head,
+}
+
+impl Log for Forged {
+    fn head(&self, db: DbId) -> BoxFuture<'_, LogResult<Versioned>> {
+        Box::pin(async move {
+            let mut read = self.inner.head(db).await?;
+            read.head = (self.forge)(read.head);
+            Ok(read)
+        })
+    }
+    fn fresh(&self, db: DbId) -> BoxFuture<'_, LogResult<Fresh>> {
+        Box::pin(async move {
+            Ok(match self.inner.fresh(db).await? {
+                Fresh::Settled(mut read) => {
+                    read.head = (self.forge)(read.head);
+                    Fresh::Settled(read)
+                }
+                hot => hot,
+            })
+        })
+    }
+    fn create(&self, db: DbId, root: bytes::Bytes) -> BoxFuture<'_, LogResult<Versioned>> { self.inner.create(db, root) }
+    fn adopt(&self, db: DbId, root: bytes::Bytes, through: Lsn, chain: Digest32, sealed: Option<SealedEnd>, last_masking: Lsn)
+        -> BoxFuture<'_, LogResult<Versioned>>
+    {
+        self.inner.adopt(db, root, through, chain, sealed, last_masking)
+    }
+    fn seal(&self, db: DbId, expected: HeadVersion, next: Next) -> BoxFuture<'_, LogResult<Versioned>> { self.inner.seal(db, expected, next) }
+    fn reseal(&self, db: DbId) -> BoxFuture<'_, LogResult<Versioned>> { self.inner.reseal(db) }
+    fn limits(&self) -> Option<LogLimits> { self.inner.limits() }
+    fn needs_reseal(&self, segment: SegmentId) -> bool { self.inner.needs_reseal(segment) }
+    fn oldest_epoch_held(&self, segment: SegmentId) -> Option<u32> { self.inner.oldest_epoch_held(segment) }
+    fn append<'a>(&'a self, segment: &'a SegmentRef, at: Lsn, records: Vec<JournalRecord>) -> BoxFuture<'a, LogResult<Appended>> {
+        self.inner.append(segment, at, records)
+    }
+    fn query<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, LogResult<Query>> { self.inner.query(segment) }
+    fn genesis<'a>(&'a self, segment: SegmentId, members: &'a [Member]) -> BoxFuture<'a, LogResult<SegmentRef>> {
+        self.inner.genesis(segment, members)
+    }
+    fn predecessor<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, LogResult<Option<SegmentRef>>> {
+        self.inner.predecessor(segment)
+    }
+    fn read<'a>(&'a self, segment: &'a SegmentRef, from: Lsn, max: usize) -> BoxFuture<'a, LogResult<Page>> {
+        self.inner.read(segment, from, max)
+    }
+    fn fence<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, LogResult<FenceCertificate>> { self.inner.fence(segment) }
+    fn trim<'a>(&'a self, segment: &'a SegmentRef, through: Lsn) -> BoxFuture<'a, LogResult<()>> { self.inner.trim(segment, through) }
+    fn drop_segment<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, LogResult<()>> { self.inner.drop_segment(segment) }
+}
+
+/// A database parked on a quorum's certificate, and the head that records it.
+async fn parked_on_a_quorum(cell: &Cell, log: &MemoryLog) -> (MemoryLogHandle, Versioned) {
+    let (handle, cold) = born(log).await;
+    let mut writer = wake(cell, &handle, cold).await;
+    writer.transact(&put(1, 1, "parked")).await.unwrap();
+    let parked = writer.park_cold().await.unwrap();
+    let sealed = writer.seal_parked(parked).await.unwrap();
+    assert!(matches!(sealed.head, Head::Cold { sealed: Some(_), .. }), "a park records the segment it sealed");
+    (handle, sealed)
+}
+
+#[tokio::test]
+async fn a_parked_head_passes_the_check_until_its_certificate_is_short_of_a_quorum() {
+    let cell = Cell::new();
+    let log = MemoryLog::default();
+    let (_, sealed) = parked_on_a_quorum(&cell, &log).await;
+    assert_eq!(crate::checked_head(&sealed.head), Ok(()));
+    assert_eq!(crate::checked_head(&forged_minority(sealed.head)).unwrap_err().code, crate::FENCE_CERTIFICATE);
+}
+
+#[tokio::test]
+async fn a_cold_restore_of_a_head_on_a_minority_certificate_is_refused_before_its_seal() {
+    let cell = Cell::new();
+    let log = MemoryLog::default();
+    let (handle, sealed) = parked_on_a_quorum(&cell, &log).await;
+    let forged = Forged { inner: handle.clone(), forge: forged_minority };
+    let mut restorer = cell.storage.scratch(DATABASE).await.unwrap();
+    let refused = restorer.restore_cold(&forged, db(), Timestamp(0)).await.unwrap_err();
+    assert_eq!(refused.code, crate::FENCE_CERTIFICATE);
+    assert_eq!(handle.head(db()).await.unwrap(), sealed, "nothing was sealed");
+}
+
+#[tokio::test]
+async fn a_fresh_read_settled_on_a_minority_certificate_is_refused() {
+    let cell = Cell::new();
+    let log = MemoryLog::default();
+    let (handle, _) = parked_on_a_quorum(&cell, &log).await;
+    assert!(matches!(crate::FreshProbe::new(Arc::new(handle.clone()), db()).cut().await.unwrap(), crate::FreshCut::Cold { .. }));
+    let forged = crate::FreshProbe::new(Arc::new(Forged { inner: handle, forge: forged_minority }), db());
+    assert_eq!(forged.cut().await.unwrap_err().code, crate::FENCE_CERTIFICATE);
 }
