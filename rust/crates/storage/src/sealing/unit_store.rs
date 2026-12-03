@@ -625,6 +625,21 @@ mod tests {
         assert_eq!(store.head(&unit).await.unwrap().size, body.len() as u64);
 
         assert!(store.put_unit(&unit, Bytes::from_static(b"x")).await.is_err(), "a store without a sealing generation writes no unit");
+        writer
+            .put_unit(&unit, Bytes::from(body))
+            .await
+            .expect("a retry of the same plaintext is a completed write");
+        assert!(matches!(
+            writer.put_unit(&unit, Bytes::from_static(b"other")).await,
+            Err(Error::ConflictingObject(_))
+        ));
+
+        let control = ObjectKey::new("roots/x").unwrap();
+        store
+            .put(&control, Bytes::from_static(b"plain"))
+            .await
+            .unwrap();
+        assert_eq!(&raw.get(&control).await.unwrap()[..], b"plain");
     }
 
     #[tokio::test]
@@ -636,12 +651,6 @@ mod tests {
             assert!(matches!(store.put(&key, Bytes::from_static(b"x")).await, Err(Error::UntaggedUpload { .. })), "{key} has no tag");
             assert!(raw.get(&key).await.is_err(), "and nothing reached the provider");
         }
-        writer.put_unit(&unit, Bytes::from(body)).await.expect("a retry of the same plaintext is a completed write");
-        assert!(matches!(writer.put_unit(&unit, Bytes::from_static(b"other")).await, Err(Error::ConflictingObject(_))));
-
-        let control = ObjectKey::new("roots/x").unwrap();
-        store.put(&control, Bytes::from_static(b"plain")).await.unwrap();
-        assert_eq!(&raw.get(&control).await.unwrap()[..], b"plain");
     }
 
     #[tokio::test]
