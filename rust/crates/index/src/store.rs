@@ -44,24 +44,15 @@ pub const MAX_PAGE_ENTRIES: usize = 4096;
 
 pub fn store_table() -> TableRef { TableRef::new(STORE_SCHEMA, STORE_RELATION) }
 
-/// The store's order-preserving key index: one `_id`-keyed nomination each time a key becomes live. A range read
-/// visits it in IID order and point-reads each nominated key from [`store_table`].
+/// The store's key index: one `_id`-keyed nomination each time a key becomes live, much smaller than the key's row in
+/// [`store_table`].
+/// A nomination is stored under its key's keyed iid, so key order lives only inside the index's sealed pages: a range
+/// read visits every nomination, keeps the keys of its range in key order and point-reads each from [`store_table`].
 pub fn store_keys_table() -> TableRef { TableRef::new(STORE_SCHEMA, "keys") }
 
-/// A key's IID in [`store_keys_table`]: its first 16 bytes, zero-padded. Keys sharing those bytes share the IID and
-/// are told apart by the full key each nomination carries, so the index is read only as nominations, never as one
-/// entity's history.
-pub fn store_key_iid(key: &[u8]) -> Iid {
-    let mut iid = [0; 16];
-    let len = key.len().min(16);
-    iid[..len].copy_from_slice(&key[..len]);
-    Iid(iid)
-}
-
-/// The inclusive IID span of [`store_keys_table`] that holds every key of `[lo, hi)`; an empty `hi` is unbounded.
-pub fn store_key_span(lo: &[u8], hi: &[u8]) -> (Iid, Iid) {
-    (store_key_iid(lo), if hi.is_empty() { Iid::MAX } else { store_key_iid(hi) })
-}
+/// A key's iid in [`store_keys_table`], derived under the lineage's key like any entity's, so that it reveals neither
+/// the key's bytes nor its place in key order.
+pub fn store_key_iid(iids: &TableIids, key: &[u8]) -> Iid { iids.of(&EntityId::Binary(key.to_vec())) }
 
 /// A half-open key range `[start, end)`. `None` leaves the end unbounded.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -1084,16 +1075,17 @@ mod tests {
     }
 
     #[test]
-    fn the_key_index_span_of_a_range_holds_every_key_of_it_whatever_its_length() {
-        let keys: [&[u8]; 6] = [b"", b"a", b"a\0", b"abcdefghijklmnop", b"abcdefghijklmnopq", b"abcdefghijklmnoq"];
-        for window in keys.windows(2) {
-            assert!(store_key_iid(window[0]) <= store_key_iid(window[1]), "IID order follows key order");
+    fn a_key_index_iid_carries_no_byte_of_its_key() {
+        let iids = LineageKeys::for_tests().table(&store_keys_table());
+        let keys: [&[u8]; 3] = [b"abcdefghijklmnop", b"abcdefghijklmnopq", b"abcdefghijklmnoq"];
+        for key in keys {
+            let iid = store_key_iid(&iids, key);
+            assert_eq!(iid, iids.of(&EntityId::Binary(key.to_vec())), "a nomination is keyed like any entity");
+            assert_ne!(iid.0[..4], key[..4], "the catalog's iid prefix of a nomination is not its key's prefix");
         }
-        let (lo, hi) = (b"abcdefghijklmnop".as_slice(), b"abcdefghijklmnoq".as_slice());
-        let (lower, upper) = store_key_span(lo, hi);
-        assert!(keys.iter().filter(|key| **key >= lo && **key < hi).all(|key| (lower..=upper).contains(&store_key_iid(key))));
-        assert_eq!(store_key_iid(b"abcdefghijklmnop"), store_key_iid(b"abcdefghijklmnopq"), "a longer key shares its prefix's IID");
-        assert_eq!(store_key_span(b"a", b"").1, Iid::MAX);
+        assert_ne!(store_key_iid(&iids, keys[0]), store_key_iid(&iids, keys[1]), "a longer key has an iid of its own");
+        let other = LineageKeys::derive(&[7; 32]).unwrap().table(&store_keys_table());
+        assert_ne!(store_key_iid(&iids, keys[0]), store_key_iid(&other, keys[0]));
     }
 
     #[test]

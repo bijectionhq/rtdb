@@ -476,7 +476,8 @@ The register of formats:
 | 6 | catalog top pages stored as `catalog/<incarnation>/<seq>-<hex(ObjectNameKey::name(σ_cat))>`, the digest keyed by the lineage's object-name key rather than in plaintext; refused. |
 | 7 | erasure notices naming their tables by catalog oid and their subjects by keyed iid, and transactions carrying an erase by iid; refused. |
 | 8 | fold metadata naming a restore's kept fork by its id alone, the fork's name held in the sealed schema page with the other named state; refused. |
-| 9 | written: root objects and `Cold` root bytes in root format 3, whose empty root and `ForkRoot` carry the history window the database is born with, and every database's birth root written as its root object before its head. |
+| 9 | root objects and `Cold` root bytes in root format 3, whose empty root and `ForkRoot` carry the history window the database is born with, and every database's birth root written as its root object before its head; refused. |
+| 10 | written: `store.keys` nominations stored under their key's keyed iid rather than its first 16 bytes. |
 
 The unit envelope's own format (`rtdb_storage::sealing::unit::FORMAT`, 1) is pinned beside it by `the_unit_envelope_format_is_registered_with_the_writer_format`, so the keyring's move to unit format 2 has to raise the writer format too.
 

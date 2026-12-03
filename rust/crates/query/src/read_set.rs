@@ -4,7 +4,7 @@ use rtdb_index::{
     CatalogTrie, Snapshot, StoredEvent, StoredOperation,
     catalog::pressure::Admission,
     head::{Cut, HeadState},
-    store::{StoreReads, store_key_span, store_keys_table, store_table},
+    store::{StoreReads, store_keys_table, store_table},
 };
 use rtdb_storage::cache::BufferPool;
 use rtdb_temporal::time_map::{self, TimeLookup, batch_iid, batches_table, receipt_id, receipts_table};
@@ -322,11 +322,12 @@ impl<'a> Reader<'a> {
         Ok(entries)
     }
 
-    /// The store keys in `[lo, hi)`, in key order: the key index's nominations within the IIDs that can hold them,
-    /// filtered on the full key, then each key's events. Every event read, nominations included, is charged.
+    /// The store keys in `[lo, hi)`, in key order: every nomination of the key index, whose iids are keyed and so
+    /// bound no key range, filtered on the full key, then each key's events. Every event read, nominations included,
+    /// is charged.
     async fn store_range(&self, lo: &[u8], hi: &[u8], charge: &mut ChargeEvent<'_>) -> Result<Vec<(Vec<u8>, Vec<StoredEvent>)>> {
         let mut keys = BTreeSet::<Vec<u8>>::new();
-        self.visit(&store_keys_table(), store_key_span(lo, hi), &mut |event| {
+        self.visit(&store_keys_table(), (Iid::MIN, Iid::MAX), &mut |event| {
             charge(&event)?;
             if let StoredOperation::Put(cells) = &event.operation
                 && let Some(key) = cells.get("_id").and_then(key_bytes)

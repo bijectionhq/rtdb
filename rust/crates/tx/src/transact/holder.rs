@@ -322,8 +322,9 @@ fn stage_over(
             Effect::StoreKey(key) => {
                 let table = store_keys_table();
                 if !std::mem::replace(&mut keys_declared, true) { buffer.declare_table(table.clone(), ["_id".to_owned()])?; }
+                let iid = store_key_iid(&buffer.iids(&table), key);
                 buffer.append(table, StoredEvent {
-                    position: None, origin: None, entity_key: None, iid: store_key_iid(key), system_from: cut.system_time,
+                    position: None, origin: None, entity_key: None, iid, system_from: cut.system_time,
                     commit_position: 0, valid_time: Interval::ALL,
                     operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::Binary(key.clone()))])), recency: None,
                 })?;

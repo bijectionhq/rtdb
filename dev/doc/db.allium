@@ -728,7 +728,9 @@ variant TxMessage : SourceMessage {
     -- A reader derives a point-lookup IID through the same key, taken from the snapshot of the database it reads, so a write and a read of one entity agree.
     -- No entity IID is derived without a lineage key: a UUID ID is hashed like any other, so an entity's IID reveals neither its ID nor its table, and an `_id` range narrows no IID range.
     -- A retry receipt's row has as its `_id` a digest of its namespace and key, and its IID is derived from that `_id` under the lineage key like any entity's.
-    -- Two system tables a scan visits in IID order keep unkeyed IIDs: a `rtdb.batches` row is addressed by its log position, and a `store.keys` nomination by its store key's first 16 bytes, which its IID therefore carries in the clear.
+    -- One system table keeps unkeyed IIDs: a `rtdb.batches` row is addressed by its log position, a value a catalog may hold.
+    -- A `store.keys` nomination is stored under its store key's keyed IID, so no catalog holds a byte of a store key and key order lives only inside the index's sealed pages.
+    -- A store range read visits every nomination, keeps the keys of its range in key order and point-reads each; it prunes no page by key.
     -- Every database of a fork family has the lineage secret of its family, so a fork reads its parent's rows under the IIDs they were written with, and a restore keeps a database's IIDs.
     -- Importing or attaching rows from another lineage re-derives every IID under the destination's key.
     -- The JVM engine derives its server-side IIDs unkeyed, and no store is shared between the JVM and the native engines.

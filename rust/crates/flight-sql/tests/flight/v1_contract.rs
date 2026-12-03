@@ -1584,6 +1584,45 @@ async fn default_store_reads_every_range_at_the_selected_retained_version() {
     running.stop().await;
 }
 
+#[tokio::test]
+async fn a_store_range_read_returns_its_keys_in_key_order_whatever_their_iids() {
+    use rtdb_flight_sql::rtdb::store::v1 as store;
+    use rtdb_node::serving::NativeServingAuthority;
+
+    let incarnation = [54; 16];
+    let resources: FixtureResources = Box::new(move |clock| Arc::new(super::fixture_resources(clock)
+        .with_native_serving_authority("xtdb", NativeServingAuthority { incarnation, checkpoints: None })));
+    let config = FlightConfig { store_only: true, ..Default::default() };
+    let running = Running::start_with_clocked_resources(
+        Some("secret"), config, &[], None, Default::default(), Some(resources),
+    ).await;
+    let mut status = running.node.catalog().database("xtdb").unwrap().watch_status();
+    tokio::time::timeout(Duration::from_secs(5), status.wait_for(|status| {
+        matches!(status.role, rtdb_replication::Role::Leading(_))
+    })).await.unwrap().unwrap();
+    let mut client = connect_linked_store(&running.server).await;
+
+    let keys: [&[u8]; 6] = [b"m1", b"a9", b"zz", b"abcdefghijklmnopq", b"ab", b"abcdefghijklmnop"];
+    let writes = keys.iter().map(|key| store::Write { key: key.to_vec(), value: Some(vec![1]), ..Default::default() }).collect();
+    let append = store::AppendRequest {
+        claim_alternative: None, key: vec![9; 16], incarnation: incarnation.to_vec(), writes, ..Default::default()
+    };
+    let replies = client.action("rtdb.store.v1.Append", append.encode_to_vec().into()).await.unwrap();
+    let reply = store::AppendReply::decode(replies[0].body.clone()).unwrap();
+    assert!(matches!(reply.outcome, Some(store::append_reply::Outcome::Committed(_))));
+
+    let read = store::ReadRequest {
+        ranges: vec![store::KeyRange { start: b"a".to_vec(), end: Some(b"z".to_vec()) }],
+        incarnation: incarnation.to_vec(), limit: 16, ..Default::default()
+    };
+    let replies = client.action("rtdb.store.v1.Read", read.encode_to_vec().into()).await.unwrap();
+    let reply = store::ReadReply::decode(replies[0].body.clone()).unwrap();
+    let read: Vec<Vec<u8>> = reply.pages.into_iter().flat_map(|page| page.entries).map(|entry| entry.key).collect();
+    let expected: Vec<Vec<u8>> = [b"a9".as_slice(), b"ab", b"abcdefghijklmnop", b"abcdefghijklmnopq", b"m1"].map(<[u8]>::to_vec).into();
+    assert_eq!(read, expected);
+    running.stop().await;
+}
+
 /// A guarded read of a fact that hides one column reads every field key but
 /// that column's. The store judges it by key intersection alone: a later
 /// write to the omitted key leaves the append valid, and a later write to any
