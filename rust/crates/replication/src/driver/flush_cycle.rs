@@ -2,32 +2,35 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use futures::future::BoxFuture;
-use rtdb_format::{envelope::chained::{ChainedBody, ChainedReplicaFrame}, log::proto};
+use rtdb_format::{PublishRecord, envelope::chained::{ChainedBody, ChainedReplicaFrame}};
 use rtdb_index::{
-    PartitionState, TrieCatalog,
+    PartitionState,
     catalog::{BoundedCatalog, CatalogEvent, Decision, FoldImage},
-    fold_meta::FoldMeta,
+    head::HeadState,
 };
 use rtdb_storage::reclaim::names::legacy_incarnation;
 use rtdb_types::{
     Anomaly, ReplicaPosition, Result, TransactionKey,
-    kernel::{Announce, Digest, KeyName, Pos, Publication, Removed},
+    kernel::{Announce, Digest, KeyName, Pos, Removed},
 };
 
 use super::{LeaderState, ReplicationDriver, invalid, term_ended};
 use crate::appender::{Applied, PendingWrite, WriteBody};
-use crate::flush::{file_meta, flush_cut, write_root};
+use crate::flush::{flush_cut, write_root};
 use crate::logs::KernelRecord;
 use crate::open::{Announced, RecoveredPartition, kernel_position};
 
 /// The codec an `Announce` names for the catalog's paged image.
 const CATALOG_CODEC: u64 = 1;
 
-/// What every node folds from the kernel frames it reads back: the catalog, the newest announced root, the kernel
-/// chain, and the log positions of the live transactions a flush tail can end at.
+/// What every node folds from the kernel frames it reads back: the catalog and its file view, the newest announced
+/// root, the kernel chain, and the log positions of the live transactions a flush tail can end at.
 /// Only the writer moves `root`, the image its next delta is written against.
+///
+/// `head`'s live index is the one at open and is never read: the partition owns the live rows, and takes `head`'s
+/// catalog and file view only when an `Announce` absorbs the cut, so no row is read both from a file and the live index.
 pub(super) struct CatalogFold {
-    catalog: Arc<BoundedCatalog>,
+    head: HeadState,
     announced: Option<Announced>,
     root: Arc<BoundedCatalog>,
     /// Unknown after an open until the first kernel frame is read back, whose `prev` it adopts.
@@ -38,17 +41,17 @@ pub(super) struct CatalogFold {
 }
 
 impl CatalogFold {
-    pub(super) fn open(recovered: &RecoveredPartition) -> Self {
-        Self { catalog: Arc::clone(&recovered.catalog), announced: recovered.announced.clone(), root: Arc::clone(&recovered.catalog),
-            chain: None, live: BTreeMap::new(), cut: None }
+    pub(super) fn open(recovered: &RecoveredPartition) -> Result<Self> {
+        Ok(Self { head: recovered.partition.value().head()?, announced: recovered.announced.clone(), root: Arc::clone(&recovered.catalog),
+            chain: None, live: BTreeMap::new(), cut: None })
     }
 
-    pub(super) fn catalog(&self) -> &Arc<BoundedCatalog> { &self.catalog }
+    pub(super) fn catalog(&self) -> &Arc<BoundedCatalog> { &self.head.catalog }
     pub(super) fn announced(&self) -> Option<&Announced> { self.announced.as_ref() }
 
     /// The chain a new term's first kernel frame names as its `prev`.
     pub(super) fn chain(&self) -> Digest {
-        self.chain.unwrap_or_else(|| rtdb_fold::digest::chain_seed(self.catalog.incarnation()))
+        self.chain.unwrap_or_else(|| rtdb_fold::digest::chain_seed(self.head.catalog.incarnation()))
     }
 
     /// Records where a transaction that the live index now holds was read back.
@@ -65,17 +68,10 @@ impl CatalogFold {
         Ok(())
     }
 
-    /// Steps the catalog, loading the leaf pages it decides against first.
+    /// Steps the catalog and its file view, loading the leaf pages the event decides against first.
     async fn step(&mut self, at: Pos, event: &CatalogEvent) -> Result<()> {
-        match event {
-            CatalogEvent::Publish(publication, _) => { self.catalog.tries(&publication.table).await?; }
-            CatalogEvent::Removed(_) => {
-                for table in self.catalog.tables().cloned().collect::<Vec<_>>() { self.catalog.tries(&table).await?; }
-            }
-            _ => {}
-        }
-        self.catalog = Arc::new(self.catalog.step(at, event)
-            .map_err(|refusal| Anomaly::fault("rtdb.replication/catalog-refused", format!("A decided kernel frame was refused: {refusal:?}")))?);
+        let tables = self.head.touched_tables(event);
+        self.head = self.head.make_resident(&tables).await?.step(at, event)?;
         Ok(())
     }
 
@@ -88,12 +84,8 @@ impl CatalogFold {
     /// Absorbs the announced cut: the live rows at or below it are now read from its files.
     fn absorb(&mut self, partition: &PartitionState) -> Result<()> {
         let Some(hi) = self.cut.take() else { return Ok(()); };
-        let value = partition.value();
-        let meta = match value.head() {
-            Ok(head) => head.meta,
-            Err(_) => Arc::new(FoldMeta::new(database_incarnation(&self.catalog))),
-        };
-        partition.install_head(Arc::clone(&self.catalog), meta, Arc::new(TrieCatalog::default()));
+        partition.install_head(Arc::clone(&self.head.catalog), Arc::clone(&self.head.meta),
+            Arc::clone(self.head.snapshot.trie_catalog_ref()));
         partition.absorb(hi)?;
         self.live.retain(|_, key| key.tx_id > hi.tx_id);
         Ok(())
@@ -107,7 +99,7 @@ fn database_incarnation(catalog: &BoundedCatalog) -> [u8; 16] {
 /// A leader's flush cut, from writing its files to reading back its `Announce`.
 /// Admission keeps running throughout: rows above the cut stay in the live index.
 pub(super) enum Flushing {
-    Writing { hi: TransactionKey, files: BoxFuture<'static, Result<Vec<proto::Publication>>> },
+    Writing { hi: TransactionKey, files: BoxFuture<'static, Result<Vec<PublishRecord>>> },
     /// The cut's publications are appended; its root is written once the last of them is read back.
     Publishing { hi: TransactionKey, remaining: usize },
     Announcing(BoxFuture<'static, Result<()>>),
@@ -115,7 +107,7 @@ pub(super) enum Flushing {
 }
 
 pub(super) enum FlushEvent {
-    Written(Result<Vec<proto::Publication>>),
+    Written(Result<Vec<PublishRecord>>),
     Announced(Result<()>),
 }
 
@@ -155,7 +147,7 @@ impl ReplicationDriver {
         let Some((through, hi)) = self.fold.head() else { return Ok(()); };
         let frozen = self.partition.freeze()?;
         if frozen.hi() != hi { return Err(invalid("The frozen cut is not the newest read-back transaction")); }
-        let catalog = Arc::clone(&self.fold.catalog);
+        let catalog = Arc::clone(&self.fold.head.catalog);
         let store = Arc::clone(self.logs.store());
         let memory = Arc::clone(&self.resolve.memory);
         leader.flushing = Some(Flushing::Writing { hi, files: Box::pin(async move {
@@ -194,12 +186,12 @@ impl ReplicationDriver {
     /// since the previous root, and announces the new one.
     fn announce_cut(&mut self, hi: TransactionKey) -> Result<()> {
         let keys = self.serving.as_ref().and_then(|serving| serving.key_generation())
-            .map(|generation| KeyName { domain: legacy_incarnation(uuid::Uuid::from_bytes(database_incarnation(&self.fold.catalog))), generation })
+            .map(|generation| KeyName { domain: legacy_incarnation(uuid::Uuid::from_bytes(database_incarnation(&self.fold.head.catalog))), generation })
             .into_iter().collect::<Vec<_>>();
         let intake_hw = u64::try_from(hi.tx_id.0).map_err(|_| invalid("A flushed transaction precedes the log"))?;
-        let catalog = Arc::new(self.fold.catalog.with_fold(FoldImage { intake_hw, t_through: hi.system_time, ..self.fold.catalog.fold().clone() }));
+        let catalog = Arc::new(self.fold.head.catalog.with_fold(FoldImage { intake_hw, t_through: hi.system_time, ..self.fold.head.catalog.fold().clone() }));
         let since = std::mem::replace(&mut self.fold.root, Arc::clone(&catalog));
-        self.fold.catalog = Arc::clone(&catalog);
+        self.fold.head.catalog = Arc::clone(&catalog);
         let chain = self.fold.chain();
         let store = Arc::clone(self.logs.store());
         let memory = Arc::clone(&self.resolve.memory);
@@ -222,20 +214,18 @@ impl ReplicationDriver {
         let at = kernel_position(metadata.position, &self.logs)?;
         let ChainedReplicaFrame { term, sequence, body, .. } = frame;
         let own = self.leader.as_ref().is_some_and(|leader| leader.term == term);
-        let outcome = if at <= self.fold.catalog.at() {
+        let outcome = if at <= self.fold.head.catalog.at() {
             Ok(Applied::Control)
         } else {
             match body {
-                ChainedBody::Publication(wire) => {
-                    let files = wire.outputs.iter().map(file_meta).collect::<Result<Vec<_>>>()?;
-                    let publication = Publication::try_from(wire)?;
-                    self.fold.catalog.tries(&publication.table).await?;
-                    let decision = self.fold.catalog.decide(at, &publication);
-                    let tail = publication.tail;
+                ChainedBody::Publication(record) => {
+                    self.fold.head.catalog.tries(&record.publication().table).await?;
+                    let decision = self.fold.head.catalog.decide(at, record.publication());
+                    let tail = record.publication().tail;
                     if decision == Decision::Applied {
-                        self.fold.step(at, &CatalogEvent::Publish(publication, files)).await?;
+                        self.fold.step(at, &CatalogEvent::Publish(record)).await?;
                         if let Some(tail) = tail { self.fold.publish_cut(tail)?; }
-                        self.pressure.observe(&self.fold.catalog);
+                        self.pressure.observe(&self.fold.head.catalog);
                     }
                     if own && tail.is_some() {
                         if decision != Decision::Applied {
@@ -276,7 +266,7 @@ impl ReplicationDriver {
     }
 
     /// Compaction and the collector reach the log through the writer's term, as `Publish` and `Removed`.
-    pub(super) fn enqueue_publication(&mut self, publication: proto::Publication,
+    pub(super) fn enqueue_publication(&mut self, publication: PublishRecord,
         completion: tokio::sync::oneshot::Sender<Result<Applied>>) -> Result<()> {
         let leader = self.leader.as_mut().ok_or_else(term_ended)?;
         leader.enqueue_kernel(ChainedBody::Publication(publication), Some(completion), &self.resolve.memory)?;

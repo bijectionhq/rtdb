@@ -268,7 +268,7 @@ impl TermHandle {
 
     /// Appends a compaction's `Publish` in this term and returns the catalog's verdict on it once read back.
     /// The publication carries its outputs' full file descriptors, as the replica log records them.
-    pub async fn publish(&self, publication: proto::Publication) -> Result<rtdb_index::catalog::Decision> {
+    pub async fn publish(&self, publication: rtdb_format::PublishRecord) -> Result<rtdb_index::catalog::Decision> {
         let (sender, receiver) = oneshot::channel();
         self.handle.commands.send(Command::Publish { term: self.term, publication, completion: sender }).await.map_err(|_| term_ended())?;
         match receiver.await.map_err(|_| term_ended())?? {
@@ -318,7 +318,7 @@ impl ExternalReceipt {
 enum Command {
     ServingValidate { term: Term, request: NativeRequest, completion: serving::Completion },
     ServingStatus { key: Vec<u8>, lookup: serving::ReceiptLookup, completion: serving::Completion },
-    Publish { term: Term, publication: proto::Publication, completion: oneshot::Sender<Result<Applied>> },
+    Publish { term: Term, publication: rtdb_format::PublishRecord, completion: oneshot::Sender<Result<Applied>> },
     Remove { term: Term, removed: Removed, completion: oneshot::Sender<Result<Applied>> },
     Retire { term: Term, tables: Vec<TableRef>, as_of: Timestamp, completion: oneshot::Sender<Result<Applied>> },
     External { term: Term, writer: Box<dyn TransactionWriter>, system_time: Option<Timestamp>, token: Option<Vec<u8>>, completion: oneshot::Sender<Result<Applied>> },
@@ -538,7 +538,7 @@ impl ReplicationDriver {
             last_flush_epoch_seconds: 0, flush_cuts: 0, interactive_ready: false };
         let (status, receiver) = watch::channel(initial);
         let (sender, commands) = mpsc::channel(128);
-        let fold = CatalogFold::open(&recovered);
+        let fold = CatalogFold::open(&recovered)?;
         let pressure = Arc::new(Pressure::new(config.limits)?);
         pressure.observe(&recovered.catalog);
         pressure.set_live(recovered.partition.value().live().live_batch_bytes());

@@ -7,17 +7,18 @@ use futures::future::BoxFuture;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_format::{
     ipc::{ArrowFileWriter, PreparedArrowPage},
-    keys::{PhysicalObjectName, TrieKey},
-    log::proto::{self, publication},
+    PublishRecord,
+    keys::{PhysicalObjectName, TrieKey, published_object_key},
+    log::proto::publication,
     metadata::MetadataBuilder,
     page_directory::PageDirectory,
 };
 use rtdb_index::catalog::{BoundedCatalog, page_key};
 use rtdb_index::{BlockPages, FrozenLive, LiveTable, PreparedPages};
 use rtdb_storage::{ObjectKey, ObjectStore, reclaim::names::legacy_incarnation};
-use rtdb_trie::{TrieNode, metadata::{FileClass, FileMeta}};
+use rtdb_trie::TrieNode;
 use rtdb_types::{
-    Anomaly, BlockIndex, Result, TableRef, TransactionKey,
+    Anomaly, BlockIndex, Result, TransactionKey,
     kernel::{ObjectName, ObjectRef, Pos, Publication},
 };
 use sha2::{Digest as _, Sha256};
@@ -40,11 +41,11 @@ impl FlushPolicy {
 }
 
 /// Writes one level-0 file per frozen table, holding that table's rows of `(flushed, hi]`, and returns the `Publish`
-/// each table's file is published by, with its full file descriptor.
+/// record each table's file is published by.
 ///
 /// `through` is the log position of the record that applied `frozen.hi()`: every tail ends there.
 pub async fn flush_cut(frozen: &FrozenLive, through: Pos, catalog: &BoundedCatalog, store: &Arc<dyn ObjectStore>,
-                       memory: &Arc<MemoryBudget>) -> Result<Vec<proto::Publication>> {
+                       memory: &Arc<MemoryBudget>) -> Result<Vec<PublishRecord>> {
     let hi = frozen.hi();
     let mut names = FreshNames::new();
     let mut publications = Vec::new();
@@ -52,17 +53,16 @@ pub async fn flush_cut(frozen: &FrozenLive, through: Pos, catalog: &BoundedCatal
         let flushed = catalog.flushed(table).unwrap_or(Pos(0));
         if flushed >= through { continue; }
         let file = write_l0(live, hi, store, memory, &mut names).await?;
-        let mut wire = proto::Publication::from(Publication {
+        let publication = Publication {
             table: table.clone(),
             base: flushed,
             inputs: Vec::new(),
             tail: Some((flushed, through)),
-            outputs: Vec::new(),
+            outputs: vec![ObjectRef::try_from(file.clone())?],
             drop_markers_below: None,
             absorbs_erase: None,
-        });
-        wire.outputs = vec![file];
-        publications.push(wire);
+        };
+        publications.push(PublishRecord::new(&publication, vec![file])?);
     }
     Ok(publications)
 }
@@ -74,18 +74,6 @@ pub async fn write_root(catalog: &BoundedCatalog, since: &BoundedCatalog, store:
         store.put(&page_key(name)?, bytes.clone()).await?;
     }
     delta.root().ok_or_else(|| invalid("A catalog delta always ends with its top page"))
-}
-
-/// The catalog's view of a published file: its data object, level, partition and class.
-pub(crate) fn file_meta(file: &publication::File) -> Result<FileMeta> {
-    let object = ObjectRef::try_from(file.clone())?;
-    let key: TrieKey = file.trie_key.as_deref().ok_or_else(|| invalid("A published file has no trie key"))?.parse()?;
-    let class = match (key.level(), key.recency()) {
-        (0, _) => FileClass::L0,
-        (_, None) => FileClass::Current,
-        (_, Some(_)) => FileClass::Historical,
-    };
-    Ok(FileMeta { object, level: key.level(), part: key.part().to_vec(), class })
 }
 
 async fn write_l0(live: &LiveTable, hi: TransactionKey, store: &Arc<dyn ObjectStore>, memory: &Arc<MemoryBudget>,
@@ -148,10 +136,9 @@ fn physical(name: PhysicalObjectName, digest: [u8; 32], length: u64) -> publicat
     }
 }
 
-/// The store key of a default-producer name, as `ObjectCoordinate::Default` resolves it.
+/// The store key a published name resolves to, which is where its producer wrote it.
 pub fn object_key(name: ObjectName) -> Result<ObjectKey> {
-    let uuid: [u8; 16] = name.incarnation.0[16..].try_into().map_err(|_| invalid("Object name incarnation width"))?;
-    Ok(ObjectKey::new(PhysicalObjectName { incarnation: uuid::Uuid::from_bytes(uuid), sequence: name.seq }.to_string())?)
+    Ok(ObjectKey::new(published_object_key(name)?)?)
 }
 
 async fn digest_file(path: &std::path::Path) -> Result<([u8; 32], u64)> {
@@ -256,17 +243,4 @@ mod tests {
         assert_eq!(object_key(kernel).unwrap().as_str(), first.to_string());
     }
 
-    #[test]
-    fn a_level_zero_file_is_catalogued_as_l0_under_its_data_object() {
-        let name = ObjectName { incarnation: legacy_incarnation(uuid::Uuid::new_v4()), seq: 3 };
-        let file = publication::File {
-            data: Some(publication::PhysicalObject { name: Some(name.into()), sha256: Some(vec![9; 32]), length: Some(10), version: None }),
-            trie_key: Some(TrieKey::l0(BlockIndex(5)).unwrap().to_string()),
-            ..Default::default()
-        };
-        let meta = file_meta(&file).unwrap();
-        assert_eq!(meta.object, ObjectRef { name, digest: [9; 32] });
-        assert_eq!((meta.level, meta.class), (0, FileClass::L0));
-        assert!(meta.part.is_empty());
-    }
 }

@@ -3,7 +3,8 @@ use std::sync::Arc;
 use rtdb_columnar::MemoryBudget;
 use rtdb_format::envelope::chained::{self, ChainedBody, ChainedReplicaFrame};
 use rtdb_index::{
-    PartitionState, PartitionValue, TableCatalog, TrieCatalog,
+    LiveIndex, PartitionState, PartitionValue, TableCatalog,
+    head::HeadState,
     catalog::{BoundedCatalog, PageCache, pages::TOP_PAGE_SEQ},
     fold_meta::FoldMeta,
 };
@@ -79,9 +80,10 @@ pub async fn open_from_root(logs: &Arc<PartitionLogs>, incarnation: [u8; 16], ca
         });
         let flushed = announced.as_ref().map(|announced| root_cut(&catalog, &announced.announce)).transpose()?;
         let meta = Arc::new(catalog.fold_meta()?.unwrap_or_else(|| FoldMeta::new(incarnation)));
+        let head = HeadState::from_parts(catalog.as_ref().clone(), meta, LiveIndex::new(flushed, config))?;
         let partition = Arc::new(PartitionState::new(PartitionValue::loaded(
-            TrieCatalog::default(), catalog.table_catalog().as_ref().clone(), flushed, config)));
-        partition.install_head(Arc::clone(&catalog), meta, Arc::new(TrieCatalog::default()));
+            head.snapshot.trie_catalog().clone(), catalog.table_catalog().as_ref().clone(), flushed, config)));
+        partition.install_head(Arc::clone(&head.catalog), Arc::clone(&head.meta), Arc::clone(head.snapshot.trie_catalog_ref()));
         let progress = AppliedProgress {
             source_position: SourcePosition(i64::try_from(catalog.fold().intake_hw).map_err(|_| invalid("The intake watermark exceeds the source log"))?),
             tx_key: flushed,

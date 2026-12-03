@@ -418,23 +418,10 @@ mod tests {
 
     #[test]
     fn admission_only_projects_catalog_publications_from_publication_frames() {
-        use rtdb_format::log::proto;
+        use rtdb_format::PublishRecord;
         use rtdb_types::{TableRef, kernel::Publication};
 
         let state = Folded::start(Incarnation([1; 32]), ReplayState);
-        let frame = ChainedReplicaFrame {
-            header: header(state.cursor()),
-            term: Term(1),
-            sequence: TermSequence(1),
-            body: ChainedBody::Publication(proto::Publication {
-                table: Some(proto::publication::Table {
-                    schema: Some("public".into()),
-                    name: Some("inventory".into()),
-                }),
-                base: Some(0),
-                ..Default::default()
-            }),
-        };
         let published = Publication {
             table: TableRef::new("public", "inventory"),
             base: Pos(0),
@@ -443,6 +430,12 @@ mod tests {
             outputs: vec![],
             drop_markers_below: None,
             absorbs_erase: None,
+        };
+        let frame = ChainedReplicaFrame {
+            header: header(state.cursor()),
+            term: Term(1),
+            sequence: TermSequence(1),
+            body: ChainedBody::Publication(PublishRecord::new(&published, Vec::new()).unwrap()),
         };
         assert!(project_entry(frame.clone(), project).is_err());
         let (entry, resume) = project_entry(frame.clone(), |_| {
