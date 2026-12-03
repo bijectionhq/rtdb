@@ -1,4 +1,4 @@
-//! The log and its head register (IDEAL draft 4 §2), as Logkeeper's r4 contract names them (`next::log`, `37d6fa6c`).
+//! The log and its head register (IDEAL draft 4 §2), as Logkeeper's r4 contract names them (`next::log`, `b14c9c1d`).
 //!
 //! A database is a chain of segments; `head/<pool>/<hh>/<db>` says which segment, if any, is being written.
 //! [`Log::seal`] is the one handover act: it fences the current segment, prepares `next` and compares-and-sets the head.
@@ -15,8 +15,21 @@ use bytes::Bytes;
 pub use journal_contract::{BoxFuture, Lsn, NodeId, PoolId, Record};
 pub use journal_contract::next::log::{
     Appended, BatchSeal, CellId, DbRef, Digest32, KeeperId, LOG_FORMAT, LossEvidence, MEMBERS, Member, Predecessor, QUORUM,
-    SegmentGenesis, SegmentId, SegmentRef, TimeWitness, root_digest,
+    SegmentGenesis, SegmentId, SegmentRef, TimeWitness, chain_base, root_digest,
 };
+pub use signed_logkeeper::stream::log::keeper::seal_verifies;
+
+/// Whether `predecessor`, as a successor's genesis names it, is what `older`'s writer signed at its end: the chain
+/// digest and the seal of the batch ending there, or the empty chain at `base − 1` when it appended nothing. This is
+/// the check Logkeeper's new writer runs on its own predecessor (phase 2 step 0), for a reader walking further back.
+pub fn continues(older: &SegmentRef, predecessor: &Predecessor) -> bool {
+    let Predecessor::Segment { id, end, chain, seal, .. } = predecessor else { return false };
+    *id == older.id
+        && match seal {
+            None => *end == older.genesis.floor() && *chain == chain_base(older.id),
+            Some(seal) => seal.last == *end && seal.chain == *chain && seal_verifies(&older.genesis, older.id, seal),
+        }
+}
 
 /// A database: one history, born `Cold` and ended by `End`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -186,8 +199,16 @@ pub enum LogError {
     UnprovenLoss,
     /// Cold re-root: the new root must move past `through`.
     StaleRoot { through: Lsn },
-    /// Below the segment's trim floor.
+    /// Below the segment's trim floor: `floor` is the first position a read still returns.
     Trimmed { floor: Lsn },
+    /// `drop_segment` of a segment that is not fenced.
+    NotFenced,
+    /// `drop_segment` of a segment the database still needs: the head names it, its predecessor chain reaches it before
+    /// a root, or the newest root's `through` is below the segment's end.
+    Needed { through: Lsn },
+    /// The members dropped the segment: a keeper expired it, with nothing appended, or never held it. For its writer it
+    /// is a fence with nothing at risk (`needs_reseal` turns true): self-seal onto a fresh segment.
+    Expired,
     TooLarge { max: usize },
     /// Retryable throttling (SlowDown, 503, 429, 409): queue and retry.
     Busy,
@@ -214,7 +235,7 @@ pub trait Log: Send + Sync {
     /// The writer's self-seal: if the head names a segment of this key, seal it onto fresh members with this key as
     /// writer. `NotWriter` otherwise.
     fn reseal(&self, db: DbId) -> BoxFuture<'_, LogResult<Versioned>>;
-    /// Whether the writer must self-seal `segment`: a member fenced it or was lost.
+    /// Whether the writer must self-seal `segment`: a member fenced or expired it, or was lost.
     fn needs_reseal(&self, segment: SegmentId) -> bool;
     /// Appends a contiguous batch at `at`; the writer key alone may, and only until the segment is fenced.
     fn append<'a>(&'a self, segment: &'a SegmentRef, at: Lsn, records: Vec<Record>) -> BoxFuture<'a, LogResult<Appended>>;
@@ -233,8 +254,48 @@ pub trait Log: Send + Sync {
     fn fence<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, LogResult<Lsn>>;
     /// Writer only: keepers may forget records at or below `through`, a root's `through`. `last_masking` survives.
     fn trim<'a>(&'a self, segment: &'a SegmentRef, through: Lsn) -> BoxFuture<'a, LogResult<()>>;
-    /// Drops a fenced segment that no head names (hygiene).
+    /// Hygiene: the members drop a sealed segment to a tombstone. Refused, with nothing dropped, unless the segment is
+    /// fenced (`NotFenced`) and the database no longer needs it (`Needed`).
     fn drop_segment<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, LogResult<()>>;
+
+    /// A change feed's next step from `from` (SPEC r4 §8.1): walks the head's segment chain back to the segment that
+    /// holds `from`. A position below the chain, behind a root, or trimmed is answered [`Feed::History`].
+    fn feed(&self, db: DbId, from: Lsn, max: usize) -> BoxFuture<'_, LogResult<Feed>> {
+        Box::pin(async move {
+            let mut segment = match self.head(db).await?.head {
+                Head::Hot { genesis, .. } => SegmentRef::new(genesis),
+                Head::Cold { through, .. } | Head::End { end: through, .. } => {
+                    return Ok(if from <= through {
+                        Feed::History { floor: through }
+                    } else {
+                        Feed::Records { records: Vec::new(), committed: through }
+                    });
+                }
+            };
+            while from < segment.genesis.base {
+                match self.predecessor(&segment).await? {
+                    Some(older) => segment = older,
+                    None => return Ok(Feed::History { floor: segment.genesis.floor() }),
+                }
+            }
+            match self.read(&segment, from, max).await {
+                Ok(page) => Ok(Feed::Records { records: page.records, committed: page.committed }),
+                Err(LogError::Trimmed { floor }) => Ok(Feed::History { floor: Lsn(floor.0.saturating_sub(1)) }),
+                Err(error) => Err(error),
+            }
+        })
+    }
+}
+
+/// One step of a change feed over the write-batch history (the roots RTDB writes) and the segment chain on keepers.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Feed {
+    /// Committed records from the requested position, in order, with the highest position known committed when they
+    /// were read.
+    Records { records: Vec<(Lsn, Record)>, committed: Lsn },
+    /// No keeper holds the requested position, which is at or below `floor`: read `(from, floor]` from the write-batch
+    /// history, then resume the feed at `floor + 1`.
+    History { floor: Lsn },
 }
 
 pub mod logkeeper;

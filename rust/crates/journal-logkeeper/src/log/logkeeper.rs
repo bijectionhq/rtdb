@@ -1,4 +1,5 @@
-//! RTDB's [`Log`] over Logkeeper's r4 log (`signed_logkeeper::stream::log::Log`, the `LogApi` of `next::log`).
+//! RTDB's [`Log`] over Logkeeper's r4 log, through the `LogApi` of `next::log` that `signed_logkeeper::stream::log::Log`
+//! implements.
 //!
 //! The adapter passes every call straight through.
 //! It adds only what RTDB's addressing leaves out: the `DbRef` around a [`DbId`], from the `{cell, pool}` the handle
@@ -15,7 +16,7 @@ use std::{
 };
 
 use bytes::Bytes;
-use journal_contract::next::log as contract;
+use journal_contract::next::log::{self as contract, LogApi};
 use signed_logkeeper::stream::{log as lk, transport};
 
 pub use lk::{
@@ -124,7 +125,7 @@ impl LogTier {
         if let Some(log) = pools.get(pool) {
             return Ok(Arc::clone(log));
         }
-        let log = lk::Log::new(
+        let log: Arc<dyn LogApi> = Arc::new(lk::Log::new(
             Arc::clone(&self.port),
             Arc::clone(&self.registers),
             self.keepers.clone(),
@@ -132,7 +133,7 @@ impl LogTier {
             pool.clone(),
             self.config.clone(),
         )
-        .map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))?;
+        .map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))?);
         let log = Arc::new(LogkeeperLog { log, cell: self.cell.clone(), pool: pool.clone(), limits: self.limits });
         pools.insert(pool.clone(), Arc::clone(&log));
         Ok(log)
@@ -141,7 +142,7 @@ impl LogTier {
 
 /// RTDB's [`Log`] for one `{cell, pool}`, over Logkeeper's.
 pub struct LogkeeperLog {
-    log: lk::Log,
+    log: Arc<dyn LogApi>,
     cell: CellId,
     pool: PoolId,
     limits: LogLimits,
@@ -194,12 +195,12 @@ fn page(page: contract::Page) -> Page {
     Page { records, committed, sealed }
 }
 
-fn fresh(fresh: lk::Fresh) -> Fresh {
+fn fresh(fresh: contract::Fresh) -> Fresh {
     match fresh {
-        lk::Fresh::Hot { head, segment, query: answered } => {
+        contract::Fresh::Hot { head, segment, query: answered } => {
             Fresh::Hot { head: versioned(head), segment, query: query(answered) }
         }
-        lk::Fresh::Settled(head) => Fresh::Settled(versioned(head)),
+        contract::Fresh::Settled(head) => Fresh::Settled(versioned(head)),
     }
 }
 
@@ -221,8 +222,10 @@ fn error(error: contract::LogError) -> LogError {
         E::RootBeyondTail { end } => LogError::RootBeyondTail { end },
         E::UnprovenLoss => LogError::UnprovenLoss,
         E::StaleRoot { through } => LogError::StaleRoot { through },
-        // A keeper names the highest position it trimmed; RTDB's floor is the first position a read still returns.
         E::Trimmed { floor } => LogError::Trimmed { floor: Lsn(floor.0.saturating_add(1)) },
+        E::NotFenced => LogError::NotFenced,
+        E::Needed { through } => LogError::Needed { through },
+        E::Expired => LogError::Expired,
         E::TooLarge { max } => LogError::TooLarge { max },
         E::Busy => LogError::Busy,
         E::Unavailable => LogError::Unavailable,
@@ -273,8 +276,6 @@ impl Log for LogkeeperLog {
     }
 
     fn append<'a>(&'a self, segment: &'a SegmentRef, at: Lsn, records: Vec<Record>) -> BoxFuture<'a, LogResult<Appended>> {
-        // TODO(lk-expiry): a keeper that expired the never-appended segment answers `NotFound`, which Logkeeper's
-        // append folds into `Unavailable`; its tombstone answers `Fenced`. Both set `needs_reseal`.
         Box::pin(async move { self.log.append(segment, at, records).await.map_err(error) })
     }
 

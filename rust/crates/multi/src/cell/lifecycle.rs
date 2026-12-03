@@ -821,10 +821,13 @@ pub(crate) fn log_error(error: LogError) -> Anomaly {
         return Anomaly::new(AnomalyCategory::Busy, ROOT_UNSETTLED, format!("{error:?}; the park retries"));
     }
     let category = match &error {
-        LogError::Moved { .. } | LogError::Exists | LogError::Gap { .. } | LogError::StaleRoot { .. } => AnomalyCategory::Conflict,
+        LogError::Moved { .. } | LogError::Exists | LogError::Gap { .. } | LogError::StaleRoot { .. } | LogError::NotFenced
+        | LogError::Needed { .. } => AnomalyCategory::Conflict,
         LogError::TailBeyondRoot { .. } | LogError::RootBeyondTail { .. } | LogError::Busy | LogError::Full => AnomalyCategory::Busy,
         LogError::NotFound | LogError::Ended | LogError::Trimmed { .. } => AnomalyCategory::NotFound,
-        LogError::NotWriter | LogError::NotSilent { .. } | LogError::NotInScope | LogError::Fenced => AnomalyCategory::Forbidden,
+        LogError::NotWriter | LogError::NotSilent { .. } | LogError::NotInScope | LogError::Fenced | LogError::Expired => {
+            AnomalyCategory::Forbidden
+        }
         LogError::UnprovenLoss | LogError::TooLarge { .. } => AnomalyCategory::Incorrect,
         LogError::FormatUnsupported | LogError::Corrupted => AnomalyCategory::Fault,
         LogError::Unavailable => AnomalyCategory::Unavailable,

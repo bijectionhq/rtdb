@@ -3178,7 +3178,7 @@ dependencies = [
 [[package]]
 name = "journal-contract"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=37d6fa6c95072493faeae43c4f4368905754e05f#37d6fa6c95072493faeae43c4f4368905754e05f"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=b14c9c1dee84e31ed30d7020a350510496211a5b#b14c9c1dee84e31ed30d7020a350510496211a5b"
 dependencies = [
  "bytes",
  "serde",
@@ -3188,8 +3188,9 @@ dependencies = [
 [[package]]
 name = "journal-history"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=37d6fa6c95072493faeae43c4f4368905754e05f#37d6fa6c95072493faeae43c4f4368905754e05f"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=b14c9c1dee84e31ed30d7020a350510496211a5b#b14c9c1dee84e31ed30d7020a350510496211a5b"
 dependencies = [
+ "bytes",
  "journal-contract",
  "ring",
  "serde",
@@ -3388,7 +3389,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 [[package]]
 name = "logkeeper"
 version = "0.2.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=37d6fa6c95072493faeae43c4f4368905754e05f#37d6fa6c95072493faeae43c4f4368905754e05f"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=b14c9c1dee84e31ed30d7020a350510496211a5b#b14c9c1dee84e31ed30d7020a350510496211a5b"
 dependencies = [
  "aws-config",
  "aws-sdk-s3",
@@ -3401,12 +3402,10 @@ dependencies = [
  "libc",
  "parking_lot",
  "prost",
- "rcgen",
  "ring",
  "serde",
  "serde_json",
  "sha2 0.10.9",
- "tempfile",
  "tokio",
  "tokio-rustls 0.26.6",
  "tokio-util",
@@ -6989,7 +6988,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",

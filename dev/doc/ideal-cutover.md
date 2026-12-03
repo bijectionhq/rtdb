@@ -58,14 +58,17 @@ Not started.
 
 ## The Logkeeper log adapter
 
-`rtdb_journal_logkeeper::log::logkeeper` implements RTDB's `Log` mirror as a pass-through to Logkeeper's r4 `Log` (`next::log`, pinned at Logkeeper `37d6fa6c`).
+`rtdb_journal_logkeeper::log::logkeeper` implements RTDB's `Log` mirror as a pass-through to Logkeeper's r4 `LogApi` (`next::log`, pinned at Logkeeper `b14c9c1d`), which Logkeeper's `Log` implements.
 It adds only the `DbRef` around a `DbId`, from the `{cell, pool}` a handle is bound to.
 Segment geneses, ids, members, loss evidence and `Appended` are Logkeeper's own types, re-exported by the mirror, so a segment id is always the digest of Logkeeper's canonical genesis bytes.
 `LogTier` hands out one handle per pool for the process's life, because Logkeeper's `Log` keeps the writer state of the segments its own seal installed.
 
 Error mapping is one to one, with one exception.
 A keeper's `Trimmed { floor }` names the highest trimmed position, and RTDB's names the first position a read still returns, so the adapter adds one.
-An append to a segment the keepers expired surfaces as `Fenced` (its tombstone) or `Unavailable` (a keeper's `NotFound`, which Logkeeper's append folds), and both set `needs_reseal`.
+An append to a segment the keepers expired is refused `Expired` and sets `needs_reseal`; the writer reads it as a fence and self-seals.
+`drop_segment` refuses `NotFenced`, or `Needed { through }` while the head, its predecessor chain or the newest root's `through` still reaches the segment; the writer's epoch trim stops at the first `Needed`.
+A failover's walk checks each predecessor end against the seal its writer signed (`log::continues`), and `MemoryLog` signs the seals it records.
+`Log::feed` reads a change feed back through the segment chain and answers `Feed::History { floor }` below it.
 
 The node wires it in `cell::LogkeeperLogs`:
 - `--keepers <uuid>/<zone>@<host:port>,...` names the keepers segments go on, and the mTLS transport reaches them with the node certificate;

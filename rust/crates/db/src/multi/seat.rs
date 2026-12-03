@@ -6,7 +6,7 @@ use std::sync::Arc;
 use rtdb_store::ObjectStore;
 use rtdb_stream_journal::{
     Epoch, Lsn,
-    log::{DbId, Head, HeadVersion, Log, LogError, Predecessor, SegmentRef, Versioned, root_digest},
+    log::{DbId, Head, HeadVersion, Log, LogError, Predecessor, SegmentRef, Versioned, continues, root_digest},
 };
 use rtdb_types::{Anomaly, AnomalyCategory, Result, kernel::Pos};
 
@@ -31,7 +31,8 @@ pub struct Won {
 impl Won {
     /// The `Won` of a failover, a move or a reseal onto new members, where the CAS that returned `won` replaced a `Hot`
     /// head: walks the genesis predecessors from the genesis `won` carries down to the newest root object, and takes
-    /// every fenced segment above that root as the tail.
+    /// every fenced segment above that root as the tail. Each step checks the recorded end against the seal its
+    /// predecessor's writer signed, and refuses `rtdb/predecessor-unsigned` otherwise.
     /// A walk that reaches a parked root older than every root object, or a database with none, opens from that root,
     /// which is `Empty` or has its own object. Refuses `rtdb/root-missing` otherwise, and `rtdb/root-mismatch` when the
     /// root object at a parked root's position is not the root the genesis names.
@@ -54,6 +55,10 @@ impl Won {
                 (Predecessor::Segment { .. }, None) => {
                     let older = log.predecessor(&segment).await.map_err(log_anomaly)?
                         .ok_or_else(|| Anomaly::fault("rtdb/genesis-missing", "A segment's predecessor has no genesis"))?;
+                    if !continues(&older, &segment.genesis.predecessor) {
+                        return Err(Anomaly::fault("rtdb/predecessor-unsigned",
+                            "A segment's recorded predecessor end is not what that predecessor's writer signed"));
+                    }
                     tail.push(older.clone());
                     segment = older;
                 }
@@ -107,7 +112,7 @@ impl MultiDatabase {
         // Head versions only grow, so they order this writer's entries after every earlier writer's.
         let tenure = Tenure { epoch: Epoch(won.version.0) };
         self.stream = self.stream.seated(Seat {
-            log: Arc::clone(&won.log), segment: won.segment, tail: won.tail, epoch: tenure.epoch, expired: Arc::default(),
+            log: Arc::clone(&won.log), segment: won.segment, tail: won.tail, epoch: tenure.epoch,
             witnessed: Arc::clone(&self.witnessed),
         });
         self.seat = Some(WriterSeat { db: won.db, version: won.version, opened: cold.through() });
@@ -135,12 +140,9 @@ impl MultiDatabase {
         Ok(Pos(state.coordinates.position(state.head)?))
     }
 
-    /// A member of this writer's segment fenced it or was lost, or the keepers expired it before its first append: the
-    /// writer must self-seal ([`Won::reseal`]).
+    /// A member of this writer's segment fenced or expired it, or was lost: the writer must self-seal ([`Won::reseal`]).
     pub fn needs_reseal(&self) -> bool {
-        self.stream.seat().is_some_and(|seat| {
-            seat.expired.load(std::sync::atomic::Ordering::Acquire) || seat.log.needs_reseal(seat.segment.id)
-        })
+        self.stream.seat().is_some_and(|seat| seat.log.needs_reseal(seat.segment.id))
     }
 
     /// The head version this writer's next seal expects, once [`MultiDatabase::open_writer`] installed it.
@@ -158,7 +160,7 @@ pub(crate) fn log_anomaly(error: LogError) -> Anomaly {
             "The log recovered records past the root"),
         LogError::RootBeyondTail { .. } => Anomaly::fault("rtdb/root-beyond-tail", "A root claims positions the log does not hold"),
         LogError::StaleRoot { .. } => Anomaly::fault("rtdb/stale-root", "A re-root does not move past the parked root"),
-        LogError::Fenced | LogError::NotWriter | LogError::NotSilent { .. } => super::no_writer(),
+        LogError::Fenced | LogError::Expired | LogError::NotWriter | LogError::NotSilent { .. } => super::no_writer(),
         LogError::NotInScope => Anomaly::new(AnomalyCategory::Forbidden, "rtdb/log-scope", "The database is outside this node's scope"),
         LogError::UnprovenLoss => Anomaly::incorrect("rtdb/unproven-loss", "A declared loss needs evidence naming a lost quorum"),
         LogError::Ended => Anomaly::gone("The database has ended"),
@@ -166,6 +168,8 @@ pub(crate) fn log_anomaly(error: LogError) -> Anomaly {
         LogError::Exists => Anomaly::new(AnomalyCategory::Conflict, "rtdb/database-exists", "The database already has a head"),
         LogError::Busy => Anomaly::new(AnomalyCategory::Busy, "rtdb/log-busy", "The log is throttling"),
         LogError::FormatUnsupported | LogError::Corrupted => Anomaly::fault("rtdb/log-format", "The log served a value this build cannot read"),
+        LogError::NotFenced | LogError::Needed { .. } => Anomaly::new(AnomalyCategory::Conflict, "rtdb/segment-needed",
+            "The database still needs the segment"),
         LogError::Gap { .. } | LogError::Full | LogError::Trimmed { .. } | LogError::TooLarge { .. } | LogError::Unavailable => {
             Anomaly::new(AnomalyCategory::Unavailable, "rtdb/log-unavailable", "The log did not answer")
         }

@@ -8,11 +8,14 @@ use signed_logkeeper::stream::log::{memory::MemoryKeepers, register::MemoryRegis
 
 use super::{LogConfig, LogTier, LogkeeperLog};
 use crate::log::{
-    CellId, DbId, Fresh, Head, Log, LogError, LogLimits, LossEvidence, Lsn, Next, NodeId, PoolId, Predecessor, QUORUM, Record,
-    SegmentRef, WriterKey, memory::{MemoryLog, MemoryLogHandle}, root_digest,
+    CellId, DbId, Feed, Fresh, Head, Log, LogError, LogLimits, LossEvidence, Lsn, Next, NodeId, PoolId, Predecessor, QUORUM,
+    Record, SegmentRef, WriterKey, continues, memory::{MemoryLog, MemoryLogHandle}, root_digest,
 };
 
 const Q: Duration = Duration::from_millis(1000);
+
+/// The keepers' expiry of an empty segment: the least Logkeeper admits, 60 · `q`.
+const EXPIRY: Duration = Duration::from_secs(60);
 
 const LIMITS: LogLimits = LogLimits {
     quiet_ms: 1000, quota_bytes: 64 << 20, max_record_bytes: 1 << 20, journal: crate::JournalId(1),
@@ -47,6 +50,8 @@ trait World {
     fn lose_quorum(&self, segment: &SegmentRef);
     /// Lets background work (lanes, retries, beacons) finish.
     async fn settle(&self);
+    /// The keepers expire `segment` if nothing was appended to it.
+    async fn expire(&self, segment: &SegmentRef);
 }
 
 struct Memory {
@@ -71,6 +76,7 @@ impl World for Memory {
     fn lose_member(&self, segment: &SegmentRef) { self.log.lose_member(segment.id) }
     fn lose_quorum(&self, segment: &SegmentRef) { self.log.lose_quorum(segment.id) }
     async fn settle(&self) {}
+    async fn expire(&self, segment: &SegmentRef) { self.log.expire(segment.id) }
 }
 
 struct Keepers {
@@ -80,7 +86,9 @@ struct Keepers {
 
 impl Keepers {
     fn new() -> Self {
-        let keepers = MemoryKeepers::new(6, 3, u64::try_from(Q.as_millis()).unwrap());
+        let keepers = MemoryKeepers::new(6, 3, u64::try_from(Q.as_millis()).unwrap())
+            .with_expiry(u64::try_from(EXPIRY.as_millis()).unwrap())
+            .unwrap();
         let registers = Arc::new(MemoryRegisters::new());
         let cell = CellId::new("cell").unwrap();
         let mut config = LogConfig::new(Q);
@@ -127,6 +135,8 @@ impl World for Keepers {
     }
 
     async fn settle(&self) { tokio::time::sleep(Q * 2).await }
+
+    async fn expire(&self, _: &SegmentRef) { tokio::time::sleep(EXPIRY + Q).await }
 }
 
 async fn wake<L: Log>(log: &L, n: u8, db: DbId) -> (SegmentRef, crate::log::HeadVersion) {
@@ -188,6 +198,7 @@ async fn a_failover_waits_for_silence_and_fences_the_old_writer(world: &impl Wor
     assert!(matches!(moved.head, Head::Hot { writer, .. } if writer == key(2)));
     assert_eq!(next.genesis.base, Lsn(2));
     assert!(matches!(&next.genesis.predecessor, Predecessor::Segment { id, end: Lsn(1), .. } if *id == segment.id));
+    assert!(continues(&segment, &next.genesis.predecessor), "the old writer signed the recovered end");
     assert_eq!(new.predecessor(&next).await, Ok(Some(segment.clone())));
 
     world.heal(1);
@@ -267,7 +278,7 @@ async fn a_writer_that_lost_a_member_reseals_its_own_history(world: &impl World)
     assert_eq!(writer.append(&resealed, Lsn(3), vec![plain(b"c")]).await.map(|appended| appended.end), Ok(Lsn(3)));
 }
 
-async fn a_trim_is_the_writers_and_only_a_fenced_unnamed_segment_drops(world: &impl World) {
+async fn a_trim_is_the_writers_and_a_segment_drops_once_a_root_covers_it(world: &impl World) {
     let (writer, other) = (world.node(1), world.node(2));
     let (segment, _) = wake(writer, 1, db(8)).await;
     writer.append(&segment, Lsn(1), vec![plain(b"a")]).await.unwrap();
@@ -279,11 +290,46 @@ async fn a_trim_is_the_writers_and_only_a_fenced_unnamed_segment_drops(world: &i
     let page = writer.read(&segment, Lsn(2), 10).await.unwrap();
     assert_eq!((page.records, page.committed, page.sealed), (vec![(Lsn(2), plain(b"b"))], Lsn(2), false));
 
-    writer.drop_segment(&segment).await.unwrap();
-    assert_eq!(writer.genesis(segment.id, segment.members()).await, Ok(segment.clone()), "the head still names it");
-    writer.reseal(db(8)).await.unwrap();
+    assert_eq!(writer.drop_segment(&segment).await, Err(LogError::Needed { through: Lsn(0) }), "the head names it");
+    let resealed = writer.reseal(db(8)).await.unwrap();
+    assert_eq!(writer.drop_segment(&segment).await, Err(LogError::Needed { through: Lsn(2) }),
+        "the new segment's predecessor chain reaches it before a root");
+    assert_eq!(writer.genesis(segment.id, segment.members()).await, Ok(segment.clone()));
+    writer.seal(db(8), resealed.version, cold(b"root", 2)).await.unwrap();
     writer.drop_segment(&segment).await.unwrap();
     assert_eq!(writer.genesis(segment.id, segment.members()).await, Err(LogError::NotFound));
+}
+
+async fn an_expired_segment_refuses_its_writers_first_append_and_it_reseals(world: &impl World) {
+    let writer = world.node(1);
+    let (segment, _) = wake(writer, 1, db(9)).await;
+    world.expire(&segment).await;
+    assert_eq!(writer.append(&segment, Lsn(1), vec![plain(b"a")]).await, Err(LogError::Expired));
+    assert!(writer.needs_reseal(segment.id));
+    let fresh = writer.reseal(db(9)).await.unwrap().head.segment().unwrap();
+    assert_ne!(fresh.id, segment.id);
+    assert_eq!(fresh.genesis.base, Lsn(1), "the tombstone accepted nothing");
+    assert!(continues(&segment, &fresh.genesis.predecessor), "an empty predecessor ends at its base − 1 unsigned");
+    assert_eq!(writer.append(&fresh, Lsn(1), vec![plain(b"a")]).await.map(|appended| appended.end), Ok(Lsn(1)));
+}
+
+async fn a_feed_reads_back_through_the_segment_chain_and_hands_off_below_it_to_the_history(world: &impl World) {
+    let writer = world.node(1);
+    let (segment, _) = wake(writer, 1, db(10)).await;
+    writer.append(&segment, Lsn(1), vec![plain(b"a"), plain(b"b")]).await.unwrap();
+    writer.trim(&segment, Lsn(1)).await.unwrap();
+    assert_eq!(writer.feed(db(10), Lsn(1), 10).await, Ok(Feed::History { floor: Lsn(1) }), "trimmed");
+
+    let resealed = writer.reseal(db(10)).await.unwrap();
+    let next = resealed.head.segment().unwrap();
+    writer.append(&next, Lsn(3), vec![plain(b"c")]).await.unwrap();
+    assert_eq!(writer.feed(db(10), Lsn(2), 10).await, Ok(Feed::Records { records: vec![(Lsn(2), plain(b"b"))], committed: Lsn(2) }),
+        "the predecessor holds position 2 up to its recovered end");
+    assert_eq!(writer.feed(db(10), Lsn(3), 10).await, Ok(Feed::Records { records: vec![(Lsn(3), plain(b"c"))], committed: Lsn(3) }));
+
+    writer.seal(db(10), resealed.version, cold(b"root", 3)).await.unwrap();
+    assert_eq!(writer.feed(db(10), Lsn(3), 10).await, Ok(Feed::History { floor: Lsn(3) }), "behind the parked root");
+    assert_eq!(writer.feed(db(10), Lsn(4), 10).await, Ok(Feed::Records { records: Vec::new(), committed: Lsn(3) }));
 }
 
 macro_rules! conformance {
@@ -312,7 +358,9 @@ conformance!(
     a_fork_is_adopted_once_and_wakes_past_its_cut,
     a_declared_loss_needs_evidence_naming_a_lost_quorum,
     a_writer_that_lost_a_member_reseals_its_own_history,
-    a_trim_is_the_writers_and_only_a_fenced_unnamed_segment_drops,
+    a_trim_is_the_writers_and_a_segment_drops_once_a_root_covers_it,
+    an_expired_segment_refuses_its_writers_first_append_and_it_reseals,
+    a_feed_reads_back_through_the_segment_chain_and_hands_off_below_it_to_the_history,
 );
 
 #[test]

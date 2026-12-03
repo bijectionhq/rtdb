@@ -46,9 +46,6 @@ pub(crate) struct Seat {
     pub(crate) tail: Vec<rtdb_stream_journal::log::SegmentRef>,
     /// The writer's entries carry it; a fenced segment reads as a successor's promise above it.
     pub(crate) epoch: Epoch,
-    /// Set when the writer's first append finds its segment gone: the keepers expired it before anything was appended,
-    /// and the writer self-seals as if it were fenced.
-    pub(crate) expired: Arc<std::sync::atomic::AtomicBool>,
     /// Takes each append's witnessed interval, and gives it to the next entry this writer seals.
     pub(crate) witnessed: Arc<crate::WitnessedTime>,
 }
@@ -296,7 +293,12 @@ impl Stream {
         let bases = seat.tail.iter().skip(1).chain(std::iter::once(&seat.segment)).map(|segment| segment.genesis.base);
         for (segment, next) in seat.tail.iter().zip(bases) {
             if next.0.saturating_sub(1) <= certified.through.0 {
-                seat.log.drop_segment(segment).await.map_err(|error| log_error(error, epoch))?;
+                match seat.log.drop_segment(segment).await {
+                    // The head's predecessor chain still reaches it, and so every newer tail segment: a later seal
+                    // onto a root lets them go.
+                    Err(rtdb_stream_journal::log::LogError::Needed { .. }) => break,
+                    dropped => dropped.map_err(|error| log_error(error, epoch))?,
+                }
             }
         }
         Ok(())
@@ -361,13 +363,7 @@ impl Stream {
                 group.push(records.next().expect("peeked record").1);
             }
             let expected = Lsn(at.0 + (group.len() as u64 - 1));
-            let appended = match seat.log.append(&seat.segment, at, group).await {
-                Err(rtdb_stream_journal::log::LogError::NotFound) if at == seat.segment.genesis.base => {
-                    seat.expired.store(true, std::sync::atomic::Ordering::Release);
-                    Err(log_error(rtdb_stream_journal::log::LogError::Fenced, epoch))
-                }
-                appended => appended.map_err(|error| log_error(error, epoch)),
-            }?;
+            let appended = seat.log.append(&seat.segment, at, group).await.map_err(|error| log_error(error, epoch))?;
             seat.witnessed.committed(at, appended.end);
             seat.witnessed.witnessed(appended.end, appended.witnessed.clone());
             witnessed = Some(match witnessed.take() {
@@ -388,11 +384,12 @@ impl Stream {
     }
 }
 
-/// A seated append's refusal as the journal reports it: a fenced segment is a successor's promise above `epoch`.
+/// A seated append's refusal as the journal reports it: a fenced segment is a successor's promise above `epoch`, and an
+/// expired one, which accepted nothing, reads the same, since its writer self-seals either way.
 fn log_error(error: rtdb_stream_journal::log::LogError, epoch: Epoch) -> JournalError {
     use rtdb_stream_journal::log::LogError;
     match error {
-        LogError::Fenced => JournalError::Fenced { current: Epoch(epoch.0.saturating_add(1)), tenure: rtdb_stream_journal::Tenure::Writer },
+        LogError::Fenced | LogError::Expired => JournalError::Fenced { current: Epoch(epoch.0.saturating_add(1)), tenure: rtdb_stream_journal::Tenure::Writer },
         LogError::Gap { accepted } => JournalError::Conflict { head: accepted },
         LogError::NotWriter | LogError::NotInScope => JournalError::Unauthorized,
         LogError::Ended => JournalError::Ended { size: Lsn(0) },
@@ -409,6 +406,8 @@ fn log_error(error: rtdb_stream_journal::log::LogError, epoch: Epoch) -> Journal
         | LogError::UnprovenLoss
         | LogError::StaleRoot { .. }
         | LogError::Exists
+        | LogError::NotFenced
+        | LogError::Needed { .. }
         | LogError::Busy
         | LogError::Unavailable => JournalError::Unavailable,
     }

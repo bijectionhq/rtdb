@@ -159,7 +159,7 @@ impl LogCell {
                 let won = Won::failover(Arc::clone(&log), self.store.as_ref(), db, head).await?;
                 let seat = Seat {
                     log: Arc::clone(&log), segment: won.segment, tail: won.tail, epoch: Epoch(won.version.0),
-                    expired: Arc::default(), witnessed: Arc::clone(&database.witnessed),
+                    witnessed: Arc::clone(&database.witnessed),
                 };
                 database.stream = database.stream.seated(seat);
                 won.root
