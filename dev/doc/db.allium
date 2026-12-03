@@ -3191,6 +3191,8 @@ value TallyEffect {
     -- Steps before the transaction's system time merge into one step at the start of time, and a group's running count never falls below zero.
     -- A group's row holds at most 4,096 steps, and a transaction that would exceed it is refused as busy (`rtdb/group-count-full`).
     -- A count row is keyed by table, constraint, group and the constraint's counting epoch: the position of the oldest definition from which every later definition kept the rule unchanged, the table undropped and its generation the same.
+    -- The group is named by HMAC-SHA256, under the lineage's counted-group key (`rtdb/counted-group/v1`), of the table, constraint and group key, so neither a count row nor the effect that writes it holds or confirms a group key.
+    -- An erase leaves count rows unpunctured, since a row is shared by every subject in its group, and naming the group under the lineage secret is what keeps them from revealing an erased value.
     -- Redefining the rule, dropping the table or a new generation starts a new epoch, the defining transaction counts every row afresh into it, and the previous epoch's rows are never read again.
     -- A grouped constraint is checked against the count rows of the groups the transaction moved, each a point read.
     -- `StoreKey` nominates a store key that became live in the key index: a put into `store.keys`, addressed by the key's IID under the lineage's key, so that the IID reveals neither the key nor its place in key order.

@@ -880,11 +880,9 @@ mod reclaim_tests {
         }
         assert_eq!(encoded_len(&pipeline.meta), declared, "a thousand groups add nothing to fold metadata");
 
-        let group = rtdb_index::fold_meta::CountedGroup {
-            table: seats(), constraint: "per_room".into(), epoch: 1, group: 7u32.to_be_bytes().to_vec(),
-        };
         let table = rtdb_index::fold_meta::group_counts_table();
         let head = pipeline.read_head(&declare).unwrap();
+        let group = rtdb_index::fold_meta::CountedGroup::keyed(head.snapshot.lineage_keys(), &seats(), "per_room", 1, &7u32.to_be_bytes());
         let iid = head.snapshot.iids(&table).of(&group.id());
         let storage = Arc::new(rtdb_storage::cache::BufferPool::new(Arc::clone(&store), 1 << 20));
         let budget = MemoryBudget::new(1 << 20);

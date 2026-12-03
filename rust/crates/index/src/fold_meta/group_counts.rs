@@ -9,8 +9,12 @@
 //! A count row is keyed by its constraint's counting epoch, the position since which the fold has kept that
 //! constraint's counts. Redefining the rule, dropping the table or starting a new generation starts a new epoch,
 //! so the rows of the previous one are never read again.
+//!
+//! A count row names its group by the lineage's keyed hash of the group key, never the key itself.
+//! The row is shared by every subject in the group, so an erase cannot puncture it without corrupting the others'
+//! counts; keyed, it neither holds nor confirms the erased value, as the iids of erased rows do not.
 
-use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Result, StructFields, TableRef, Timestamp, Value};
+use rtdb_types::{Anomaly, AnomalyCategory, EntityId, LineageKeys, Result, StructFields, TableRef, Timestamp, Value};
 use serde::{Deserialize, Serialize};
 
 use super::{BranchTable, FoldMeta};
@@ -31,14 +35,19 @@ pub struct CountedGroup {
     pub table: TableRef,
     pub constraint: String,
     pub epoch: u64,
-    pub group: Vec<u8>,
+    /// [`LineageKeys::counted_group`] of the group key.
+    pub group: [u8; 32],
 }
 
 impl CountedGroup {
+    pub fn keyed(keys: &LineageKeys, table: &TableRef, constraint: &str, epoch: u64, group: &[u8]) -> Self {
+        Self { table: table.clone(), constraint: constraint.into(), epoch, group: keys.counted_group(table, constraint, group) }
+    }
+
     /// The count row's `_id`: every part length-prefixed, so distinct groups never share one.
     pub fn id(&self) -> EntityId {
         let mut id = Vec::new();
-        for part in [self.table.schema.as_bytes(), self.table.table.as_bytes(), self.constraint.as_bytes(), &self.group] {
+        for part in [self.table.schema.as_bytes(), self.table.table.as_bytes(), self.constraint.as_bytes(), &self.group[..]] {
             id.extend_from_slice(&(part.len() as u64).to_be_bytes());
             id.extend_from_slice(part);
         }
@@ -181,13 +190,22 @@ mod tests {
 
     #[test]
     fn a_count_row_reads_back_as_the_count_it_was_written_from() -> Result<()> {
-        let group = CountedGroup { table: table(), constraint: "per_room".into(), epoch: 7, group: b"r1".to_vec() };
+        let group = CountedGroup::keyed(&LineageKeys::for_tests(), &table(), "per_room", 7, b"r1");
         let count = GroupCount::default().merged(&[(Timestamp::MIN, 2), (Timestamp(50), -1)], Timestamp(10))?;
         let cells = count.cells(&group);
         assert_eq!(cells.get("_id").unwrap().owned_entity_id()?, group.id());
         assert_eq!(GroupCount::from_cells(Some(&cells))?, count);
         assert_eq!(GroupCount::from_cells(None)?, GroupCount::default());
         Ok(())
+    }
+
+    #[test]
+    fn a_count_row_holds_no_group_key() {
+        let group = CountedGroup::keyed(&LineageKeys::for_tests(), &table(), "per_room", 7, b"room-salary");
+        let encoded = bincode::serialize(&group).unwrap();
+        assert!(!encoded.windows(b"room-salary".len()).any(|window| window == b"room-salary"));
+        let EntityId::Binary(id) = group.id() else { panic!("a count row is keyed by bytes") };
+        assert!(!id.windows(b"room-salary".len()).any(|window| window == b"room-salary"));
     }
 
     #[test]

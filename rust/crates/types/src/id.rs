@@ -56,7 +56,8 @@ impl FromStr for Iid {
 }
 
 /// The keys of one lineage, derived once from the lineage secret that every database of the fork family shares: the
-/// key behind its iids, the seeds of its value statistics and the key behind its object names.
+/// key behind its iids, the seeds of its value statistics, the key behind its object names and the key behind the
+/// names of its counted groups.
 #[derive(Clone)]
 pub struct LineageKeys(std::sync::Arc<DerivedKeys>);
 
@@ -64,6 +65,7 @@ struct DerivedKeys {
     iid: LineageKeyMaterial,
     stats: StatsSeed,
     object_names: ObjectNameKey,
+    counted_groups: LineageKeyMaterial,
 }
 
 struct LineageKeyMaterial {
@@ -86,12 +88,14 @@ impl ring::hkdf::KeyType for SubkeyLength {
 
 impl LineageKeys {
     const INFO: &'static [u8] = b"rtdb/iid/v1";
+    const COUNTED_GROUP_INFO: &'static [u8] = b"rtdb/counted-group/v1";
 
     pub fn derive(lineage_secret: &[u8; 32]) -> Result<Self> {
         Ok(Self(std::sync::Arc::new(DerivedKeys {
             iid: LineageKeyMaterial::derive(lineage_secret, Self::INFO)?,
             stats: StatsSeed::derive(lineage_secret)?,
             object_names: ObjectNameKey::derive(lineage_secret)?,
+            counted_groups: LineageKeyMaterial::derive(lineage_secret, Self::COUNTED_GROUP_INFO)?,
         })))
     }
 
@@ -108,6 +112,19 @@ impl LineageKeys {
 
     /// The key this lineage's content-addressed objects are named under.
     pub fn object_names(&self) -> &ObjectNameKey { &self.0.object_names }
+
+    /// The name a grouped count constraint's group is counted under: `HMAC-SHA256` of the table, constraint and group
+    /// key, each length-prefixed, so that a count row names its group without holding or confirming the key.
+    pub fn counted_group(&self, table: &TableRef, constraint: &str, group: &[u8]) -> [u8; 32] {
+        let mut context = ring::hmac::Context::with_key(&self.0.counted_groups.hmac);
+        for part in [table.schema.as_bytes(), table.table.as_bytes(), constraint.as_bytes(), group] {
+            context.update(&(part.len() as u64).to_be_bytes());
+            context.update(part);
+        }
+        let mut name = [0; 32];
+        name.copy_from_slice(context.sign().as_ref());
+        name
+    }
 }
 
 impl PartialEq for LineageKeys {
@@ -1050,5 +1067,19 @@ mod iid_tests {
     #[test]
     fn lineage_keys_do_not_print_their_material() {
         assert_eq!(format!("{:?}", LineageKeys::for_tests()), "LineageKeys(..)");
+    }
+
+    #[test]
+    fn a_counted_group_is_named_by_the_lineage_key_alone() {
+        let table = TableRef::new("public", "seats");
+        let keys = LineageKeys::for_tests();
+        let name = keys.counted_group(&table, "per_room", b"salary");
+        assert_eq!(name, keys.counted_group(&table, "per_room", b"salary"), "a group keeps its name");
+        assert_ne!(name, keys.counted_group(&table, "per_room", b"salarz"));
+        assert_ne!(name, keys.counted_group(&table, "per_roo", b"msalary"), "the parts are length-prefixed");
+        let other = LineageKeys::derive(&[0xa5; 32]).unwrap();
+        assert_ne!(name, other.counted_group(&table, "per_room", b"salary"), "another lineage names the group apart");
+        let unkeyed = Sha256::digest([&6u64.to_be_bytes()[..], b"public", &5u64.to_be_bytes(), b"seats", &8u64.to_be_bytes(), b"per_room", &6u64.to_be_bytes(), b"salary"].concat());
+        assert_ne!(&name[..], unkeyed.as_slice(), "a guess at the group cannot be checked without the lineage secret");
     }
 }

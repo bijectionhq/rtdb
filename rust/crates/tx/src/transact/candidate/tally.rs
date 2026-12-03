@@ -48,6 +48,7 @@ impl Candidate<'_> {
         let now = self.cut.system_time;
         let mut sizes = BTreeMap::<SizeBucket, SizeDelta>::new();
         let mut groups = BTreeMap::<CountedGroup, Steps>::new();
+        let keys = self.view.head.snapshot.lineage_keys().clone();
         for ((table, id), before) in std::mem::take(&mut self.before) {
             let after = self.history(&table, &id)?;
             if table == store_table() {
@@ -65,7 +66,7 @@ impl Candidate<'_> {
                 let Some(epoch) = self.meta.group_count_epoch(&table, &constraint) else { continue; };
                 for (sign, history) in [(-1, &before), (1, &after)] {
                     for (group, steps) in contribution(&rule, history, now)? {
-                        let into = groups.entry(CountedGroup { table: table.clone(), constraint: constraint.clone(), epoch, group }).or_default();
+                        let into = groups.entry(CountedGroup::keyed(&keys, &table, &constraint, epoch, &group)).or_default();
                         for (time, step) in steps { *into.entry(time).or_default() += sign * step; }
                     }
                 }
@@ -97,10 +98,11 @@ impl Candidate<'_> {
         self.counts.retain(|counted, _| !(counted.table == *table
             && declared.iter().any(|(name, epoch, _)| counted.constraint == *name && counted.epoch == *epoch)));
         let mut groups = BTreeMap::<CountedGroup, Steps>::new();
+        let keys = self.view.head.snapshot.lineage_keys();
         for (_, history) in self.entities(table)? {
             for (constraint, epoch, rule) in &declared {
                 for (group, steps) in contribution(rule, &history, now)? {
-                    let into = groups.entry(CountedGroup { table: table.clone(), constraint: constraint.clone(), epoch: *epoch, group }).or_default();
+                    let into = groups.entry(CountedGroup::keyed(keys, table, constraint, *epoch, &group)).or_default();
                     for (time, step) in steps { *into.entry(time).or_default() += step; }
                 }
             }
