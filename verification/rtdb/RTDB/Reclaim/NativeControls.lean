@@ -250,4 +250,72 @@ private def slotAdmitted := [cas 1 0 2 0 "install", slot 2 "reclamation_local_ad
 
 #guard (checkRows [cas 1 0 2 0 "install", event 2 "publish-checkpoint" []]).isOk
 
+private def terminalFields (position : Nat) (terminalDigest : String) : List (String × Json) :=
+  [("incarnation", toJson database), ("final_position", toJson position),
+    ("last_record_digest", toJson content), ("terminal_digest", toJson terminalDigest)]
+
+private def disposalArm (sequence expected : Nat) (deadline : Int) (acknowledged : Bool)
+    (identity : String := producer) (position : Nat := 10) (attempt : Nat := 0) : String :=
+  let terminal := Json.mkObj (terminalFields position identity ++
+    [("attempt", toJson attempt), ("deadline_micros", toJson deadline), ("acknowledged", toJson acknowledged)])
+  cas sequence expected 2 10 "erasure_disposal_arm" (fields := [("terminal", terminal)])
+
+private def disposal (sequence expected epoch readback : Nat) (deadline appliedAt : Int)
+    (identity : String := producer) (position : Nat := 10) : String :=
+  let terminal := Json.mkObj (terminalFields position identity ++
+    [("acknowledged_deadline_micros", toJson deadline), ("applied_at_micros", toJson appliedAt),
+      ("arm_readback_revision", toJson readback)])
+  cas sequence expected epoch 10 "erasure_dispose" (fields := [("terminal", terminal)])
+
+private def armedTerminal := headAt10 ++ [disposalArm 3 2 20 false, disposalArm 4 3 20 true]
+
+#guard (checkRows (armedTerminal ++ [cas 5 4 3 10 "install", disposal 6 5 3 5 20 20,
+  cas 7 6 4 10 "install", cas 8 7 4 10 "release_fork", cas 9 8 4 10 "grant" [object],
+  confirm 10 object, cas 11 9 4 10 "settle" [object]])).isOk
+
+#guard rejects (headAt10 ++ [disposal 3 2 2 2 20 20]) "terminal disposal lacks a committed arm"
+
+#guard rejects (headAt10 ++ [disposalArm 3 2 20 false, disposal 4 3 2 3 20 20])
+  "terminal disposal lacks an acknowledged deadline"
+
+#guard rejects (headAt10 ++ [disposalArm 3 2 20 false (position := 9),
+  disposalArm 4 3 20 true (position := 9), disposal 5 4 2 4 20 20 (position := 9)])
+  "terminal disposal disagrees with the applied head"
+
+#guard rejects (armedTerminal ++ [cas 5 4 3 10 "install", disposal 6 5 3 4 20 20])
+  "terminal disposal uses a stale arm readback"
+
+#guard rejects (armedTerminal ++ [disposal 5 4 2 4 20 20 (repeated 'e')])
+  "terminal disposal changes the acknowledged arm"
+
+#guard rejects (headAt10 ++ [(disposalArm 3 2 20 false).replace
+  ("\"incarnation\":\"" ++ database) ("\"incarnation\":\"" ++ half 'a')]) "wrong identity width"
+
+#guard rejects (armedTerminal ++ [disposal 5 4 2 4 19 20])
+  "terminal disposal changes the acknowledged arm"
+
+#guard rejects (armedTerminal ++ [disposal 5 4 2 4 20 19])
+  "terminal disposal precedes the deadline"
+
+#guard rejects (headAt10 ++ [disposalArm 3 2 20 true])
+  "terminal acknowledgement lacks a committed proposal"
+
+#guard rejects (headAt10 ++ [disposalArm 3 2 20 false, disposalArm 4 3 21 true])
+  "terminal acknowledgement differs from the current proposal"
+
+#guard rejects (headAt10 ++ [disposalArm 3 2 20 false, disposalArm 4 3 20 false (attempt := 1),
+  disposalArm 5 4 20 true]) "terminal acknowledgement differs from the current proposal"
+
+#guard rejects (armedTerminal ++ [disposalArm 5 4 21 false])
+  "terminal arm replaces an acknowledged deadline"
+
+#guard (checkRows (headAt10 ++ [disposalArm 3 2 20 false, disposalArm 4 3 21 false (attempt := 1),
+  disposalArm 5 4 21 true (attempt := 1), disposal 6 5 2 5 21 21])).isOk
+
+#guard rejects (armedTerminal ++ [cas 5 4 2 10 "release_fork"])
+  "terminal fork release lacks a disposed ledger"
+
+#guard rejects (armedTerminal ++ [disposal 5 4 2 4 20 20, cas 6 5 2 11 "advance_head"])
+  "active mutation follows terminal disposal"
+
 end RTDB.Reclaim.Native.Controls

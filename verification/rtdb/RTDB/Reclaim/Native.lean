@@ -28,6 +28,31 @@ inductive SessionEdit where
   | expire (observed : Nat)
   deriving Repr
 
+structure TerminalIdentity where
+  incarnation : Incarnation
+  finalPosition : Position
+  lastRecordDigest : Digest
+  terminalDigest : Digest
+  deriving DecidableEq, Repr
+
+structure TerminalArm where
+  identity : TerminalIdentity
+  attempt : Nat
+  deadline : Int
+  acknowledged : Bool
+  deriving Repr
+
+structure TerminalApplication where
+  identity : TerminalIdentity
+  deadline : Int
+  appliedAt : Int
+  armReadbackRevision : Nat
+  deriving Repr
+
+inductive TerminalState where
+  | active (arm : Option TerminalArm)
+  | disposed (application : TerminalApplication)
+
 inductive Edit where
   | install
   | advanceHead
@@ -35,6 +60,9 @@ inductive Edit where
   | session (id : Incarnation) (edit : SessionEdit)
   | grant (names : List Identity)
   | settle (name : Identity)
+  | armDisposal (arm : TerminalArm)
+  | dispose (application : TerminalApplication)
+  | releaseFork
   | trimReplica (through : Position)
   | trimSource (through : RTDB.Core.Intake)
   deriving Repr
@@ -62,6 +90,7 @@ structure Ledger where
   sourceFloors : List RTDB.Core.Intake := []
   issued : List Issuance := []
   sessions : List (Incarnation × SessionState) := []
+  terminal : TerminalState := .active none
 
 structure Readback where
   sequence : Nat
@@ -160,11 +189,43 @@ def Ledger.commit (ledger : Ledger) (cas : CAS) : Except String Ledger := do
       "install regresses the epoch or changes the head"
     return { next with epoch := some epoch }
   guard (cas.epoch.isSome && cas.epoch == ledger.epoch) "mutation lacks its installed epoch"
+  if let .disposed _ := ledger.terminal then
+    match cas.edit with
+    | .grant _ | .settle _ | .releaseFork => pure ()
+    | _ => throw "active mutation follows terminal disposal"
   if let .advanceHead := cas.edit then
     guard (decide (ledger.head ≤ cas.head)) "applied head regressed"
     return { next with head := cas.head }
   guard (cas.head == ledger.head) "mutation disagrees with the applied head"
   match cas.edit with
+  | .armDisposal arm =>
+    let .active prior := ledger.terminal | throw "terminal arm follows disposal"
+    match prior with
+    | none =>
+      guard (!arm.acknowledged) "terminal acknowledgement lacks a committed proposal"
+      guard (arm.attempt == 0) "initial terminal proposal does not start at attempt zero"
+    | some previous =>
+      guard (decide (previous.identity = arm.identity)) "terminal arm changes its exact identity"
+      if arm.acknowledged then
+        guard (previous.attempt == arm.attempt && previous.deadline == arm.deadline)
+          "terminal acknowledgement differs from the current proposal"
+      else
+        guard (!previous.acknowledged) "terminal arm replaces an acknowledged deadline"
+        guard (arm.attempt == previous.attempt + 1) "terminal proposal does not advance one attempt"
+        guard (decide (previous.deadline ≤ arm.deadline)) "terminal arm regresses the deadline"
+    return { next with terminal := .active (some arm) }
+  | .dispose applied =>
+    guard (applied.identity.finalPosition == ledger.head) "terminal disposal disagrees with the applied head"
+    let .active (some arm) := ledger.terminal | throw "terminal disposal lacks a committed arm"
+    guard (applied.armReadbackRevision == cas.expected) "terminal disposal uses a stale arm readback"
+    guard (arm.acknowledged) "terminal disposal lacks an acknowledged deadline"
+    guard (decide (arm.identity = applied.identity) && arm.deadline == applied.deadline)
+      "terminal disposal changes the acknowledged arm"
+    guard (decide (applied.deadline ≤ applied.appliedAt)) "terminal disposal precedes the deadline"
+    return { next with terminal := .disposed applied, sessions := [] }
+  | .releaseFork =>
+    let .disposed _ := ledger.terminal | throw "terminal fork release lacks a disposed ledger"
+    return next
   | .session id edit =>
     let previous := (ledger.sessions.find? fun entry => entry.1 == id).map Prod.snd
     let current ← edit.commit cas previous
@@ -347,6 +408,36 @@ private def decodeSession (change : String) (row : Json) : Except String Edit :=
     | _, _, _ => throw "invalid reclamation session edit"
   return .session id edit
 
+private def decodeTime (row : Json) (field : String) : Except String Int := do
+  let value ← row.getObjValAs? Int field
+  guard (decide (RTDB.Core.tMin ≤ value ∧ value ≤ RTDB.Core.tMax)) s!"{field} is out of range"
+  return value
+
+private def decodeTerminalIdentity (database : String) (row : Json) : Except String TerminalIdentity := do
+  let text ← row.getObjValAs? String "incarnation"
+  let incarnation : Incarnation := ⟨← decodeDigest text⟩
+  guard (text == database) "terminal identity names another database"
+  let finalPosition ← decodeU64 row "final_position"
+  let lastRecordDigest ← decodeDigest (← row.getObjValAs? String "last_record_digest")
+  let terminalDigest ← decodeDigest (← row.getObjValAs? String "terminal_digest")
+  return ⟨incarnation, finalPosition, lastRecordDigest, terminalDigest⟩
+
+private def decodeTerminalArm (database : String) (row : Json) : Except String Edit := do
+  let terminal ← row.getObjVal? "terminal"
+  let identity ← decodeTerminalIdentity database terminal
+  let attempt ← decodeU64 terminal "attempt"
+  let deadline ← decodeTime terminal "deadline_micros"
+  let acknowledged ← terminal.getObjValAs? Bool "acknowledged"
+  return .armDisposal ⟨identity, attempt, deadline, acknowledged⟩
+
+private def decodeTerminalApplication (database : String) (row : Json) : Except String Edit := do
+  let terminal ← row.getObjVal? "terminal"
+  let identity ← decodeTerminalIdentity database terminal
+  let deadline ← decodeTime terminal "acknowledged_deadline_micros"
+  let appliedAt ← decodeTime terminal "applied_at_micros"
+  let armReadbackRevision ← decodeU64 terminal "arm_readback_revision"
+  return .dispose ⟨identity, deadline, appliedAt, armReadbackRevision⟩
+
 private def decodeCAS (sequence : Nat) (database : String) (row : Json) : Except String CAS := do
   let expected ← decodeU64 row "expected_revision"
   let replacement ← decodeU64 row "replacement_revision"
@@ -362,6 +453,9 @@ private def decodeCAS (sequence : Nat) (database : String) (row : Json) : Except
     | "allocate", [] | "release_allocation", [] | "retain_checkpoint", [] => pure .retain
     | "grant", batch => pure (.grant batch)
     | "settle", [name] => pure (.settle name)
+    | "erasure_disposal_arm", [] => decodeTerminalArm database row
+    | "erasure_dispose", [] => decodeTerminalApplication database row
+    | "release_fork", [] => pure .releaseFork
     | "trim_replica", [] => pure (.trimReplica (← decodeReplicaTrim row))
     | "trim_source", [] => pure (.trimSource (← decodeSourceTrim row))
     | "register_session", [] | "replace_session", [] | "renew_session", []
