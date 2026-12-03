@@ -2,7 +2,7 @@
 //! never delete (OD-SP14).
 //!
 //! Every `collection_every`, jittered, the node that `rank`s first for the domain over its own pool's node members
-//! (Serving and unexpired) runs `DomainStorage::collect`. Several pools of one domain each pick their own first node,
+//! (not draining and unexpired, in `member/<pool>/`) runs `DomainStorage::collect`. Several pools of one domain each pick their own first node,
 //! so a domain may be collected by one node per pool.
 //!
 //! A disposed incarnation has no holder, so nothing per-database collects it. Two paths do, and either may finish
@@ -17,11 +17,11 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use rtdb_directory::{Domain, Read};
+use rtdb_directory::{Domain, now_ms};
 use tokio_util::sync::CancellationToken;
 
 use super::Agent;
-use crate::candidates::{self, now_ms};
+use crate::cell::rank::{self, Candidate};
 
 impl Agent {
     pub(crate) async fn run_collect(self: Arc<Self>, cancellation: CancellationToken) {
@@ -34,8 +34,8 @@ impl Agent {
                 _ = tokio::time::sleep(jittered(self.options.collection_every)) => {}
             }
             if self.is_draining() { continue; }
-            match candidates::members(self.table.as_ref(), &self.pool, Read::Eventual).await {
-                Ok(members) if candidates::collector(&domain, &members, now_ms()).is_some_and(|first| first.node == self.member) => {}
+            match self.registers.members(&self.pool).await {
+                Ok(members) if collector(domain.as_str(), members).is_some_and(|first| first == self.member) => {}
                 Ok(_) => continue,
                 Err(error) => {
                     tracing::warn!(code = %error.code, "Could not read the pool's members to pick the domain's collector");
@@ -53,6 +53,13 @@ impl Agent {
             }
         }
     }
+}
+
+/// The node member that ranks first for the domain: every node of the pool, not only the bounded ring, since a
+/// collection pass is rare and the listing is one request.
+fn collector(domain: &str, members: Vec<(rtdb_directory::MemberKey, rtdb_directory::MemberRecord)>) -> Option<rtdb_directory::NodeId> {
+    let candidates = members.into_iter().map(|(key, record)| Candidate { key, record }).collect();
+    rank::order(domain, candidates, now_ms(), None).into_iter().next().map(|first| first.key.node)
 }
 
 /// `base` scaled by a factor drawn from [0.5, 1.5), so collectors of different pools do not walk in step.

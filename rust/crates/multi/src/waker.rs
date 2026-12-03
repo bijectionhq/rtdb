@@ -1,64 +1,48 @@
-//! The control plane's side of `rtdb_db::DescendantWaker`: a holder's reclaim pass asks it to start a parked descendant
-//! that has not applied one of the holder's erasure notices, and it does so as `Activate` in the descendant's pool,
-//! through the same walk ingress and the deadlines class use (SPEC §5.1, §5.13).
+//! The control plane's side of `rtdb_db::DescendantWaker`: a writer's reclaim pass asks it to start a parked
+//! descendant that has not applied one of the writer's erasure notices. It arms a create-only `due/` timer for the
+//! descendant (`DueKind::Erasure`, due now) in this node's pool; the pool's timer runner fires it, re-reads the head
+//! and wakes the database, whose open folds and applies what it owes (`cell::timers`). A timer never acts outside
+//! its pool: a descendant moved to another pool has a head that is `End{successor}` here, which the runner leaves,
+//! and the parent's next reclaim pass asks again.
 //!
-//! The descendant's pool is the writer scope of its log's placement, as the keepers report it (`head_lin`), which is
-//! where `activate_verdict` sends a `Gone{rescope}` too. A log this node may not read falls back to the node's own pool,
-//! where fork children start.
-//!
-//! `wake` is synchronous and called from inside the reclaim pass, so it only spawns the request. A failure is logged:
-//! the pass asks again once per collection grace, and the parent's `WakeLaggards` obligation keeps a due item armed
-//! while the descendant lags.
+//! `wake` is synchronous and called from inside the reclaim pass, so it only spawns the arm. A failed arm is logged:
+//! the pass asks again once per collection pass, and the timer is idempotent, so a repeat is one marker.
 
 use std::sync::Arc;
 
 use rtdb_db::{DescendantWaker, WakeReason};
-use rtdb_directory::{Pool, Table};
-use rtdb_identity::NodeIdentity;
-use rtdb_journal_logkeeper::Keepers;
-use rtdb_types::Result;
+use rtdb_directory::{Db, DueKind, DueMarker, Millis, Pool, Registers, now_ms};
 use uuid::Uuid;
 
-use crate::ingress::{Ingress, IngressOptions};
-use crate::peer::{Dialer, Inc, stream};
-
 pub struct PoolWaker {
-    ingress: Arc<Ingress>,
-    keepers: Keepers,
-    /// This node's pool: where a descendant whose log this node cannot read is activated.
-    own: Pool,
+    registers: Registers,
+    /// This node's pool: fork children start in their parent's pool, and only its timers are this node's to arm.
+    pool: Pool,
+    /// Who armed the timer, for audit.
+    node: String,
 }
 
 impl PoolWaker {
-    /// A waker that activates with `identity`'s node certificate (the `Node` role may send `Activate`).
-    pub fn new(identity: &NodeIdentity, table: Arc<dyn Table>, keepers: Keepers) -> Result<Arc<Self>> {
-        let options = IngressOptions::default();
-        let ingress = Ingress::new(table, Dialer::new(identity.clone(), options.peer_timeout)?, options)?;
-        let own = crate::candidates::own_pool(&identity.scope())?;
-        Ok(Arc::new(Self { ingress, keepers, own }))
+    pub fn new(registers: Registers, pool: Pool, node: String) -> Arc<Self> { Arc::new(Self { registers, pool, node }) }
+
+    /// The timer a wake of `descendant` arms, due at `now`.
+    pub fn marker(&self, descendant: Uuid, now: Millis) -> DueMarker {
+        DueMarker::of_db(self.pool.clone(), now, DueKind::Erasure, Db(descendant))
     }
 }
 
 impl DescendantWaker for PoolWaker {
     fn wake(&self, inc: Uuid, reason: WakeReason) {
         let Ok(runtime) = tokio::runtime::Handle::try_current() else {
-            tracing::warn!(%inc, ?reason, "No runtime to wake a descendant on; the next reclaim pass asks again");
+            tracing::warn!(%inc, ?reason, "No runtime to arm a descendant's timer on; the next reclaim pass asks again");
             return;
         };
-        let (ingress, keepers, own) = (Arc::clone(&self.ingress), self.keepers.clone(), self.own.clone());
+        let (registers, marker, node) = (self.registers.clone(), self.marker(inc, now_ms()), self.node.clone());
         runtime.spawn(async move {
-            let inc = Inc(inc);
-            let pool = match keepers.log(stream(inc)).head_lin().await {
-                Ok(head) => Pool::new(head.writer_scope.pool.as_str()),
-                Err(error) => {
-                    tracing::debug!(%inc, ?error, "Could not read the descendant's placement; waking it in this node's pool");
-                    own
-                }
-            };
-            match ingress.wake(&pool, inc).await {
-                Ok(epoch) => tracing::debug!(target: "rtdb_multi::waker", %inc, ?reason, epoch, "Woke a descendant"),
-                Err(error) => tracing::warn!(target: "rtdb_multi::waker", %inc, ?reason, pool = pool.as_str(), code = %error.code,
-                    "Could not wake a descendant; the parent's next reclaim pass asks again"),
+            match registers.arm(&marker, &node).await {
+                Ok(()) => tracing::debug!(target: "rtdb_multi::waker", %inc, ?reason, key = %marker.key(), "Armed a descendant's wake"),
+                Err(error) => tracing::warn!(target: "rtdb_multi::waker", %inc, ?reason, code = %error.code,
+                    "Could not arm a descendant's wake; the parent's next reclaim pass asks again"),
             }
         });
     }

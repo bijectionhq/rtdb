@@ -23,30 +23,28 @@ use std::time::{Duration, Instant};
 use bytes::Bytes;
 use parking_lot::Mutex;
 use rtdb_db::{ColdImage, ColdParked, ColdRoot, DisposalProgress, DomainStorage, ForkFrom, JobDispatcher, MultiDatabase, Won};
-use rtdb_directory::{Db, MemberRecord, Millis, NodeId as MemberNode, Pool, Registers, Table};
+use rtdb_directory::{Db, MemberRecord, Millis, NodeId as MemberNode, Pool, Registers, now_ms};
 use rtdb_identity::{NodeIdentity, Standing};
 use rtdb_journal_logkeeper::log::{DbId, Head, Log, Versioned, WriterKey};
-use rtdb_lineage::Digest;
 use rtdb_node::{ApplicationPlacement, Database, MultiServing, Node};
 use rtdb_types::{Anomaly, AnomalyCategory, OverloadCause, Result, Timestamp};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
-use crate::application::port::{Activation, Fut, Holding, Kept, ReadableFloor, RestorableRange, RestorePoints, Restored};
-use crate::application::{RosterWorkers, worker_client_tls};
-use crate::candidates::now_ms;
+use crate::residence::{MemberWorkers, worker_client_tls};
 use crate::cell::edge::writer_digest;
 use crate::cell::lifecycle::{CellLifecycle, Options as CellOptions, Outcome, Timing};
-use crate::cell::seam::{ForkPoint, Owed, Rooted, Storage, Writer};
+use crate::cell::seam::{ForkPoint, Fut, Owed, Rooted, Storage, Writer};
+use crate::cell::wire::parse_writer;
 use crate::cell::timers::{LocalRequests, Runner, TimerSink};
 use crate::cell::{Logs, rank};
-use crate::peer::{Inc, NodeRef, Verdict, catalog_name};
+use crate::peer::{Answer, Dialer, Inc, NodeRef, Request, Verdict, catalog_name};
 
 /// The install refusal for a record or page format this binary cannot read. Never a poison.
 pub const FORMAT_UNSUPPORTED: &str = "rtdb.fold/format-unsupported";
 
-/// The binary version the member item carries for information.
-pub(crate) const ENGINE_VERSION: &str = env!("CARGO_PKG_VERSION");
+/// How long a planned move waits for its target to take the database over.
+const TAKEOVER_WITHIN: Duration = Duration::from_secs(30);
 
 #[derive(Clone, Debug)]
 pub struct AgentOptions {
@@ -159,9 +157,9 @@ pub struct Agent {
     node_id: String,
     pool: Pool,
     member: MemberNode,
-    /// The P4 table: the member item only, a hint the pre-draft-4 ingress and roster still read.
-    table: Arc<dyn Table>,
     registers: Registers,
+    /// Dials the node a planned move hands a database to, so that it seals the head to itself.
+    dialer: Dialer,
     residences: Arc<dyn Residences>,
     jobs: Arc<JobDispatcher>,
     node: Node,
@@ -184,7 +182,6 @@ pub struct Agent {
 
 pub struct AgentParts {
     pub identity: NodeIdentity,
-    pub table: Arc<dyn Table>,
     pub registers: Registers,
     pub logs: Arc<dyn Logs>,
     pub residences: Arc<dyn Residences>,
@@ -196,13 +193,13 @@ pub struct AgentParts {
 
 impl Agent {
     pub fn new(parts: AgentParts) -> Result<Arc<Self>> {
-        let AgentParts { identity, table, registers, logs, residences, node, addr, standing, options } = parts;
+        let AgentParts { identity, registers, logs, residences, node, addr, standing, options } = parts;
         let node_id = identity.node().to_string();
-        let pool = crate::candidates::own_pool(&identity.scope())?;
+        let pool = crate::peer::own_pool(&identity.scope())?;
         let writer_key = WriterKey(identity.key().digest());
         let member = MemberNode::new(node_id.clone());
         let jobs = Arc::new(JobDispatcher::new(
-            residences.storage().clone(), RosterWorkers::new(Arc::clone(&table)), worker_client_tls(&identity)?,
+            residences.storage().clone(), MemberWorkers::new(registers.clone(), pool.clone()), worker_client_tls(&identity)?,
         ));
         let storage = Arc::new(NodeStorage { agent: OnceLock::new() });
         let cell = CellLifecycle::new(registers.clone(), logs, Arc::clone(&storage) as Arc<dyn Storage>, CellOptions {
@@ -213,8 +210,9 @@ impl Agent {
             timing: options.timing,
         })?;
         let log = Arc::clone(cell.log());
+        let dialer = Dialer::new(identity.clone(), TAKEOVER_WITHIN)?;
         let agent = Arc::new_cyclic(|me| Self {
-            me: me.clone(), identity, node_id, pool, member, table, registers, residences, jobs, node, log, cell,
+            me: me.clone(), identity, node_id, pool, member, registers, dialer, residences, jobs, node, log, cell,
             writer_key, addr, options, standing, holdings: Default::default(), admission: Default::default(),
             draining: AtomicBool::new(false), exit: CancellationToken::new(),
         });
@@ -266,30 +264,22 @@ impl Agent {
         Some((InUse { agent: self.me.clone(), inc, version: tenancy.version }, tenancy.version))
     }
 
-    /// Activation for the lifecycle: the database to act through, or where to send the step.
-    pub async fn activate(&self, inc: Inc) -> Result<Activation> {
-        match self.activate_verdict(inc).await? {
-            Verdict::Accept { epoch } => Ok(Activation::Held(Arc::new(Held { agent: self.me.clone(), inc, version: epoch }))),
-            Verdict::Redirect { to } => Ok(Activation::Redirect(to.map(|to| to.node))),
-            Verdict::HolderActive { holder } => Ok(Activation::Redirect(holder.map(|holder| holder.node))),
-            Verdict::Overloaded { dim } => Err(match OverloadCause::from_dimension(&dim) {
-                Some(cause) => Anomaly::overloaded_with(cause, format!("This node refused the activation: {dim}")),
-                None => Anomaly::fault("rtdb.multi/unknown-overload", format!("This node refused the activation on an unknown dimension: {dim}")),
-            }),
-            Verdict::Gone { .. } => Ok(Activation::Gone),
-        }
-    }
-
     /// Serves `inc` here if this node writes it, wakes it if it is parked, fails it over if its writer is silent, and
     /// otherwise redirects to its writer. `Accept{epoch}` carries the head version this node's CAS installed.
-    pub async fn activate_verdict(&self, inc: Inc) -> Result<Verdict> {
+    pub async fn activate_verdict(&self, inc: Inc) -> Result<Verdict> { self.activate_with(inc, false).await }
+
+    /// A planned move's second half: the old writer stopped and fenced its segment and asks this node to seal the head
+    /// to itself (`Hot{old} → Hot{me}`), since a seal installs only the sealer's own key.
+    pub async fn take_over(&self, inc: Inc) -> Result<Verdict> { self.activate_with(inc, true).await }
+
+    async fn activate_with(&self, inc: Inc, takeover: bool) -> Result<Verdict> {
         if self.is_draining() || !self.standing.borrow().may_hold() { return Ok(Verdict::Redirect { to: None }); }
         if let Some(tenancy) = self.holdings.lock().get_mut(&inc) {
             tenancy.last_used = Instant::now();
             return Ok(Verdict::Accept { epoch: tenancy.version });
         }
         let db = Db(inc.0);
-        let failover = self.writer_silent(db).await?;
+        let failover = takeover || self.writer_silent(db).await?;
         let admitted = match self.admit(if failover { Takeover::Failover } else { Takeover::Wake }) {
             Ok(admitted) => admitted,
             Err(cause) => return Ok(Verdict::Overloaded { dim: cause.dimension().into() }),
@@ -331,10 +321,10 @@ impl Agent {
             .map(|(key, record)| NodeRef { node: key.node.to_string(), addr: Some(record.addr) })
     }
 
-    /// The writer key of the member whose node id is `node`.
-    async fn key_of(&self, node: &str) -> Option<WriterKey> {
+    /// The writer key and address of the member whose node id is `node`.
+    async fn member_named(&self, node: &str) -> Option<(WriterKey, String)> {
         let (_, record) = self.registers.members(&self.pool).await.ok()?.into_iter().find(|(key, _)| key.node.as_str() == node)?;
-        parse_digest(&record.key_digest)
+        Some((parse_writer(&record.key_digest)?, record.addr))
     }
 
     /// Node admission, with a reserved failover share (SPEC §4.5, O5).
@@ -363,32 +353,28 @@ impl Agent {
         let Head::Hot { segment, .. } = won.head else {
             return Err(Anomaly::fault("rtdb.multi/open", "A writer opens only on a Hot head"));
         };
-        let (root, tail) = match previous {
-            Head::Cold { root, through } => (ColdImage { root, through }, Vec::new()),
-            Head::Hot { segment: predecessor, .. } => {
-                let root = match self.residences.newest_root(inc).await? {
-                    Some(root) => root,
-                    // TODO(r4-api): a database that never cut a root opens from its first `Cold` head; storage names
-                    // where that is kept.
-                    None => ColdImage::of(&ColdRoot::Empty)?,
-                };
-                // TODO(r4-api): walk `Log::genesis(segment).predecessor` down to `root.through` for every fenced
-                // segment above the root, oldest first. Until the mirror has it, only the sealed predecessor is named.
-                (root, vec![predecessor])
+        let won = match previous {
+            Head::Cold { root, through } => Won { log, db: DbId(db.0), version: won.version, segment, root: ColdImage { root, through }, tail: Vec::new() },
+            // A failover or planned move: storage walks the genesis predecessors down to the newest root object, and the
+            // fenced segments above it are the tail.
+            Head::Hot { .. } => {
+                let store = self.residences.storage().buffers();
+                Won::failover(log, store.object_store().as_ref(), DbId(db.0), won.version, segment).await?
             }
             Head::End { .. } => return Err(Anomaly::fault("rtdb.multi/open", "An ended head has no writer to open")),
         };
+        let version = won.version;
         let permit = self.node.try_reserve_placed_open()?.ok_or_else(|| {
             Anomaly::overloaded_with(OverloadCause::AwakeState, "The node has no free database open slot")
         })?;
         let mut database = self.residences.residence(inc).await?;
-        database.open_writer(Won { log, db: DbId(db.0), version: won.version, segment, root, tail }).await?;
+        database.open_writer(won).await?;
         let serving = Arc::new(MultiServing::new(database, Arc::clone(self.node.memory()), self.residences.storage().buffers()));
-        let placement = ApplicationPlacement { installation: inc.0, directory_epoch: won.version.0 };
+        let placement = ApplicationPlacement { installation: inc.0, directory_epoch: version.0 };
         let attached = self.node.attach_multi(catalog_name(inc), Arc::clone(&serving), placement, permit).await?;
         self.run_jobs(inc, &serving).await;
         self.holdings.lock().insert(inc, Tenancy {
-            version: won.version.0, serving: Arc::clone(&serving), database: Arc::downgrade(&attached), last_used: Instant::now(), in_use: 0,
+            version: version.0, serving: Arc::clone(&serving), database: Arc::downgrade(&attached), last_used: Instant::now(), in_use: 0,
         });
         Ok(Arc::new(NodeWriter { agent: self.me.clone(), inc, serving, parked: Mutex::new(None) }))
     }
@@ -432,10 +418,10 @@ impl Agent {
         let db = Db(inc.0);
         match to {
             Some(to) => {
-                let key = self.key_of(&to).await.ok_or_else(|| {
+                let (key, addr) = self.member_named(&to).await.ok_or_else(|| {
                     Anomaly::incorrect("rtdb.multi/release-to", format!("{to} advertises no member record"))
                 })?;
-                self.cell.move_writer(db, key).await.map(drop)
+                self.hand_over(db, key, &addr).await
             }
             None => self.cell.park(db).await.map(drop),
         }
@@ -447,10 +433,17 @@ impl Agent {
         self.cell.park(Db(inc.0)).await.map(drop)
     }
 
-    /// The database an act under this node's writer runs on.
-    fn serving(&self, inc: Inc, version: u64) -> Result<Arc<MultiServing>> {
-        self.holdings.lock().get(&inc).filter(|tenancy| tenancy.version == version)
-            .map(|tenancy| Arc::clone(&tenancy.serving)).ok_or_else(not_held)
+    /// A planned move to the member `to` at `addr`: this node stops, drains and fences its segment, then asks `to` to
+    /// seal the head to itself. If `to` does not, the database waits for the `awake` timer's failover.
+    async fn hand_over(&self, db: Db, to: WriterKey, addr: &str) -> Result<()> {
+        if self.cell.move_writer(db, to).await? != (Outcome::Redirect { writer: to }) { return Ok(()); }
+        let inc = Inc(db.0);
+        match self.dialer.request(addr, &Request::Takeover { inc }).await?.0 {
+            Answer::Verdict(Verdict::Accept { .. }) => Ok(()),
+            Answer::Refused { code, message } => Err(Anomaly::new(AnomalyCategory::Unavailable, code, message)),
+            other => Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/takeover",
+                format!("{addr} did not take {inc} over ({other:?}); it fails over after q"))),
+        }
     }
 
     /// Drain: member `draining`, then each database moves to its `rank` successor, most unflushed bytes first, at the
@@ -464,16 +457,12 @@ impl Agent {
                 None
             }
         };
-        if let Err(error) = self.table.advertise_member(&self.pool, &self.member, self.member_item()).await {
-            tracing::debug!(code = %error.code, "Could not mark the table's member item draining");
-        }
         self.move_all().await;
         if let Some(key) = key
             && let Err(error) = self.registers.withdraw_member(&self.pool, &key).await
         {
             tracing::warn!(code = %error.code, "Could not delete the member record; it expires on its own");
         }
-        let _ = self.table.withdraw_member(&self.pool, &self.member).await;
         self.exit.cancel();
         Ok(())
     }
@@ -486,10 +475,10 @@ impl Agent {
             let now = now_ms();
             let ranked = rank::rank(&self.registers, &self.pool, &db.to_string(), rank::K, now, None).await.unwrap_or_default();
             let successor = ranked.iter().filter(|candidate| candidate.key.node != self.member)
-                .find_map(|candidate| parse_digest(&candidate.record.key_digest));
+                .find_map(|candidate| Some((parse_writer(&candidate.record.key_digest)?, candidate.record.addr.clone())));
             let moved = match successor {
-                Some(to) => self.cell.move_writer(db, to).await,
-                None => self.cell.park(db).await,
+                Some((to, addr)) => self.hand_over(db, to, &addr).await,
+                None => self.cell.park(db).await.map(drop),
             };
             if let Err(error) = moved {
                 tracing::warn!(%db, code = %error.code, "A drain move failed; the database fails over after q");
@@ -510,21 +499,10 @@ impl Agent {
         }
     }
 
-    /// The pre-draft-4 `Dispose` peer request: one disposal pass.
-    pub async fn dispose(&self, inc: Inc) -> Result<()> { self.dispose_until(inc).await.map(drop) }
-
-    /// The pre-draft-4 `Destroy` peer request: key destruction goes with disposal (`collect_disposed`), so this only
-    /// reports how far it got.
-    pub async fn destroy(&self, inc: Inc) -> Result<()> {
-        match self.residences.storage().collect_disposed(inc.0).await {
-            Err(error) if error.code == "rtdb/not-disposed" => Ok(()),
-            progress => progress.map(drop),
-        }
-    }
-
     pub(crate) fn member_record(&self) -> MemberRecord {
         let held = self.holdings.lock().len();
         MemberRecord {
+            role: rtdb_directory::MemberRole::Node,
             zone: self.options.zone.clone(),
             addr: self.addr.clone(),
             key_digest: writer_digest(self.writer_key),
@@ -536,15 +514,6 @@ impl Agent {
             expires_at: now_ms() + self.options.member_ttl.as_millis() as i64,
         }
     }
-}
-
-fn parse_digest(hex: &str) -> Option<WriterKey> {
-    if hex.len() != 64 { return None; }
-    let mut key = [0u8; 32];
-    for (index, byte) in key.iter_mut().enumerate() {
-        *byte = u8::from_str_radix(hex.get(index * 2..index * 2 + 2)?, 16).ok()?;
-    }
-    Some(WriterKey(key))
 }
 
 fn micros_to_millis(at: Timestamp) -> Millis { at.0.div_euclid(1_000) }
@@ -594,6 +563,9 @@ impl Storage for NodeStorage {
             let mut database = self.agent()?.residences.scratch(Inc(parent.0)).await?;
             let image = ColdImage { root: from.root, through: from.through };
             let cold = database.fork_cold(&image, &child.to_string(), as_of_micros.map(Timestamp)).await?;
+            // Before the child's `Log::create`: its failover finds the fork root by digest.
+            let buffers = self.agent()?.residences.storage().buffers();
+            rtdb_db::put_birth_root(buffers.object_store().as_ref(), child.0, &cold).await?;
             Ok(ForkPoint { fork_root: cold.root })
         })
     }
@@ -681,7 +653,13 @@ impl Writer for NodeWriter {
             let from = match as_of_micros { Some(at) => ForkFrom::AsOf(Timestamp(at)), None => ForkFrom::Root(None) };
             let mut database = self.serving.database().lock().await;
             let point = database.fork_root(&child.to_string(), from).await?;
-            Ok(ForkPoint { fork_root: point.cold(self.inc.0)?.root })
+            drop(database);
+            let cold = point.cold(self.inc.0)?;
+            // Before the child's `Log::create`: its failover finds the fork root by digest. A restore's kept fork comes
+            // through here too.
+            let buffers = self.agent()?.residences.storage().buffers();
+            rtdb_db::put_birth_root(buffers.object_store().as_ref(), child.0, &cold).await?;
+            Ok(ForkPoint { fork_root: cold.root })
         })
     }
 
@@ -689,9 +667,9 @@ impl Writer for NodeWriter {
         Box::pin(async move { Ok(owed(self.serving.database().lock().await.due(false).await?)) })
     }
 
+    /// The drain order (§9 Q7). A database busy under its lock reads as zero rather than wait.
     fn unflushed_bytes(&self) -> u64 {
-        // TODO(r4-api): storage's measure of the bytes above the newest root; until then the drain order is arbitrary.
-        0
+        self.serving.database().try_lock().map_or(0, |database| database.unflushed_bytes())
     }
 
     fn close(&self) -> Fut<'_, ()> {
@@ -699,101 +677,6 @@ impl Writer for NodeWriter {
             self.agent()?.retire(self.inc).await;
             Ok(())
         })
-    }
-}
-
-/// A written database as the pre-draft-4 lifecycle handler acts through it. Every act checks that this node still
-/// writes `inc` at `version`.
-struct Held { agent: Weak<Agent>, inc: Inc, version: u64 }
-
-impl Held {
-    fn agent(&self) -> Result<Arc<Agent>> { self.agent.upgrade().ok_or_else(not_held) }
-    fn serving(&self) -> Result<Arc<MultiServing>> { self.agent()?.serving(self.inc, self.version) }
-}
-
-impl Holding for Held {
-    fn fork_root(&self, child: &str, from: ForkFrom) -> Fut<'_, (u64, Digest, Option<i64>)> {
-        let child = child.to_owned();
-        Box::pin(async move {
-            let serving = self.serving()?;
-            let mut database = serving.database().lock().await;
-            let point = database.fork_root(&child, from).await?;
-            Ok((point.at, point.root, point.cap.map(|cap| cap.0)))
-        })
-    }
-
-    fn close_fork_edge(&self, child: &str) -> Fut<'_, ()> {
-        let child = child.to_owned();
-        Box::pin(async move { self.serving()?.database().lock().await.close_fork_edge(&child).await })
-    }
-
-    fn fork(&self, child: Inc, at: u64) -> Fut<'_, (u64, Digest)> {
-        Box::pin(async move { self.serving()?.database().lock().await.fork(child, at).await })
-    }
-
-    /// Drop step 2: `seal(End)`, the `dispose` timer armed first.
-    fn end(&self) -> Fut<'_, ()> {
-        Box::pin(async move { self.agent()?.cell.end(Db(self.inc.0)).await.map(drop) })
-    }
-
-    /// Pool move steps 1 and 2: `End{root, successor: (pool, db)}`. The new pool adopts the head from it.
-    fn extend(&self, _cell: &str, pool: &str) -> Fut<'_, ()> {
-        let pool = Pool::new(pool);
-        Box::pin(async move { self.agent()?.cell.move_db_out(Db(self.inc.0), &pool).await.map(drop) })
-    }
-
-    fn set_history_window(&self, window: Duration) -> Fut<'_, ()> {
-        Box::pin(async move {
-            let serving = self.serving()?;
-            let mut database = serving.database().lock().await;
-            if database.history_window() == window { return Ok(()); }
-            database.set_history_window(window).await
-        })
-    }
-
-    fn restore_points(&self) -> Fut<'_, RestorePoints> {
-        Box::pin(async move {
-            let serving = self.serving()?;
-            let database = serving.database().lock().await;
-            let readable_floor = ReadableFloor {
-                system_time_micros: database.history_floor().0,
-                history_window_secs: database.history_window().as_secs(),
-            };
-            let range = database.restorable_range().await?;
-            let restorable = RestorableRange { from_micros: range.from.0, through_micros: range.through.0 };
-            Ok(RestorePoints { readable_floor, restorable })
-        })
-    }
-
-    fn cut_time(&self, cut: u64) -> Fut<'_, i64> {
-        Box::pin(async move {
-            let serving = self.serving()?;
-            let mut database = serving.database().lock().await;
-            let (at, _) = database.retained_root(Some(cut)).await?;
-            let basis = rtdb_types::rtdb_v1::Basis::new(database.incarnation(), at);
-            Ok(database.basis_time(basis).await?.0)
-        })
-    }
-
-    /// Hot restore: an append of `Restored` under this node's writer, no seal. A repeat at the same time answers the
-    /// head's last `Restored`.
-    fn restore_to(&self, as_of_micros: i64, keep_undone: Option<String>) -> Fut<'_, Restored> {
-        Box::pin(async move {
-            let serving = self.serving()?;
-            let mut database = serving.database().lock().await;
-            if let Some(done) = database.last_restored().filter(|done| done.cap.0 == as_of_micros) {
-                return Ok(restored_answer(&done));
-            }
-            let restored = database.restore_to(Timestamp(as_of_micros), keep_undone).await?;
-            Ok(restored_answer(&restored))
-        })
-    }
-}
-
-fn restored_answer(restored: &rtdb_db::Restored) -> Restored {
-    Restored {
-        cap: restored.cap.0, at: restored.at, root: restored.root,
-        kept: restored.kept.as_ref().map(|kept| Kept { inc: Inc(kept.child), name: kept.name.clone() }),
     }
 }
 

@@ -3,7 +3,7 @@
 //! own cache on.
 //!
 //! The peer cache is a pure hint. A peer answers only from its own caches and every byte it returns is checked against
-//! the object's published digests, so a stale roster, a wrong zone or a forged member item costs a slower read, never a
+//! the object's published digests, so a stale roster, a wrong zone or a forged member record costs a slower read, never a
 //! wrong one.
 
 use std::collections::BTreeMap;
@@ -14,7 +14,7 @@ use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
 use rtdb_columnar::MemoryBudget;
-use rtdb_directory::{Domain, MemberItem, MemberState, Millis, NodeId as MemberNode, Pool, Read, Table};
+use rtdb_directory::{MemberRecord, Millis, NodeId as MemberNode, Pool, Registers, now_ms};
 use rtdb_identity::{NodeIdentity, Role, admit_roles};
 use rtdb_server::config::PeerCacheSettings;
 use rtdb_storage::disk_cache::DiskCache;
@@ -25,12 +25,11 @@ use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use crate::candidates::now_ms;
 
 /// The default `--peer-cache-port` of nodes and workers: after the peer listener (3001) and the jobs listener (3002).
 pub const PEER_CACHE_PORT: u16 = 3003;
 
-/// How long the zone's peer list is reused before the roster is read again, as `RosterWorkers` does for jobs.
+/// How long the zone's peer list is reused before `member/` is listed again, as `MemberWorkers` does for jobs.
 const PEERS_FRESH: Duration = Duration::from_secs(5);
 
 /// The file, inside the disk cache's directory, that keeps the cache's lifetime across restarts. The disk cache leaves
@@ -40,7 +39,7 @@ const CACHE_LIFETIME: &str = ".rtdb-cache-id";
 /// The peer cache's identity of a member whose cache lifetime (or, failing that, node id) is `id`.
 ///
 /// `Uuid::as_u128` is big-endian, so `NodeId`'s order, its `{:032x}` form that `PeerFetch` ranks by, and the UUID's
-/// own hyphenated text that `candidates::rank` breaks ties on all sort the same way.
+/// own hyphenated text that `rank` breaks ties on all sort the same way.
 pub fn peer_node(id: Uuid) -> NodeId { NodeId(id.as_u128()) }
 
 /// The lifetime of the disk cache at `root`: the UUID kept next to its regions, or a new one kept there now.
@@ -71,15 +70,13 @@ pub fn cache_lifetime(root: &Path) -> Result<Uuid> {
     Ok(id)
 }
 
-/// The zone's peers from the P4 roster: the node and worker members of this process's pool (`member#<pool>#…`) and the
-/// workers of its storage domain (`worker#<domain>#…`) that are in its zone, `Serving`, unexpired by this process's
-/// clock and advertise a peer-cache address. Read eventually consistently and reused for `PEERS_FRESH`; a stale list is
-/// served while one refresh runs in the background, because `ZonePeers::peers` is called on the read path and never
-/// waits.
+/// The zone's peers from `member/<pool>/`: the nodes and workers of this process's pool that are in its zone, not
+/// draining, unexpired by this process's clock and advertise a peer-cache address. Reused for `PEERS_FRESH`; a stale
+/// list is served while one refresh runs in the background, because `ZonePeers::peers` is called on the read path and
+/// never waits.
 pub struct RosterPeers {
-    table: Arc<dyn Table>,
+    registers: Registers,
     pool: Pool,
-    domain: Domain,
     zone: String,
     this: Weak<Self>,
     snapshot: parking_lot::Mutex<Snapshot>,
@@ -93,9 +90,9 @@ struct Snapshot {
 }
 
 impl RosterPeers {
-    pub fn new(table: Arc<dyn Table>, pool: Pool, domain: Domain, zone: String) -> Arc<Self> {
+    pub fn new(registers: Registers, pool: Pool, zone: String) -> Arc<Self> {
         Arc::new_cyclic(|this| Self {
-            table, pool, domain, zone, this: this.clone(), snapshot: parking_lot::Mutex::default(), refreshing: AtomicBool::new(false),
+            registers, pool, zone, this: this.clone(), snapshot: parking_lot::Mutex::default(), refreshing: AtomicBool::new(false),
         })
     }
 
@@ -111,20 +108,19 @@ impl RosterPeers {
     }
 
     async fn read(&self) -> Result<Vec<(NodeId, SocketAddr, Millis)>> {
-        let members = self.table.query_members(&self.pool, Read::Eventual).await?;
-        let workers = self.table.query_workers(&self.domain, Read::Eventual).await?;
+        let members = self.registers.members(&self.pool).await?;
         let mut peers: BTreeMap<NodeId, (SocketAddr, Millis)> = BTreeMap::new();
-        for (node, versioned) in members.into_iter().chain(workers) {
-            let Some((id, addr)) = self.peer(&node, &versioned.value) else { continue };
-            let expires_at = versioned.value.expires_at;
+        for (key, record) in members {
+            let Some((id, addr)) = self.peer(&key.node, &record) else { continue };
+            let expires_at = record.expires_at;
             peers.entry(id).and_modify(|entry| if entry.1 < expires_at { *entry = (addr, expires_at) }).or_insert((addr, expires_at));
         }
         Ok(peers.into_iter().map(|(id, (addr, expires_at))| (id, addr, expires_at)).collect())
     }
 
-    /// The peer-cache identity and address of one member item, if it is a serving peer of this zone.
-    fn peer(&self, node: &MemberNode, item: &MemberItem) -> Option<(NodeId, SocketAddr)> {
-        if item.zone != self.zone || item.state != MemberState::Serving { return None; }
+    /// The peer-cache identity and address of one member record, if it is a serving peer of this zone.
+    fn peer(&self, node: &MemberNode, item: &MemberRecord) -> Option<(NodeId, SocketAddr)> {
+        if item.zone != self.zone || item.draining { return None; }
         let addr = item.peer_cache.as_deref()?.parse().ok()?;
         let id = Uuid::try_parse(item.rank_id(node)).ok()?;
         Some((peer_node(id), addr))
@@ -156,8 +152,7 @@ impl ZonePeers for RosterPeers {
 /// What one process brings to its zone's peer cache.
 pub struct PeerCache<'a> {
     pub identity: &'a NodeIdentity,
-    pub table: Arc<dyn Table>,
-    pub domain: Domain,
+    pub registers: Registers,
     pub zone: String,
     pub settings: &'a PeerCacheSettings,
     pub cache: Arc<DiskCache>,
@@ -172,12 +167,12 @@ pub struct PeerCache<'a> {
 /// Joins the zone's peer cache unless `peerCache.enabled` is false: `cache` asks the zone's peers before its provider,
 /// and serves them on `bind` until `cancellation`. Both directions use the job protocol's mTLS with this process's
 /// certificate, admitting only `node` and `worker` certificates of its own cell. Answers the address to advertise as
-/// the member item's `peer_cache`.
+/// the member record's `peer_cache`.
 pub async fn join(peer: PeerCache<'_>, cancellation: CancellationToken, tasks: &mut JoinSet<Result<()>>) -> Result<Option<String>> {
     if !peer.settings.enabled { return Ok(None); }
-    let pool = crate::candidates::own_pool(&peer.identity.scope())?;
+    let pool = crate::peer::own_pool(&peer.identity.scope())?;
     let admitted = || admit_roles(peer.identity.scope().cell, &[Role::Node, Role::Worker]);
-    let peers = RosterPeers::new(peer.table, pool, peer.domain, peer.zone);
+    let peers = RosterPeers::new(peer.registers, pool, peer.zone);
     peers.refresh().await;
     let client = peer.identity.client_config(admitted())?;
     rtdb_server::peer_cache::attach_peer_cache(peer.settings, &peer.cache, peer_node(peer.lifetime), peers, client, peer.memory)?;

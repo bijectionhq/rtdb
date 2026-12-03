@@ -1,22 +1,21 @@
-//! Ingress (OD-SP16, SPEC §5.1 A1 to A4): terminates the client's TLS, resolves the SNI name to an incarnation and a
-//! pool, walks the candidates with the preamble, and splices the client onto the node that answers `Accept`.
+//! Ingress (OD-SP16, SPEC r4 §5.2): terminates the client's TLS, resolves the SNI name through the edge (`route/` to a
+//! pool, `name/` to a database, `member/` to the bounded ring ranked for it), walks the ring with the preamble, and
+//! splices the client onto the node that answers `Accept`.
 //!
-//! Ingress never observes logs and decides nothing: names, route hints and members are cached P4 reads, and every
-//! node may refuse. One action per verdict: `Accept` splices; `Redirect` tries the named node or the next candidate;
-//! `HolderActive` backs off and retries the named holder, never the next candidate; `Overloaded` tries the next
-//! candidate; `Gone` re-resolves the name. After `k` activations the client is refused.
+//! Ingress never reads a head and decides nothing: its reads are the edge's cached registers, and every node may
+//! refuse. One action per verdict: `Accept` splices; `Redirect` tries the named node first and moves it to the front of
+//! the cached ring; `HolderActive` backs off and retries the named holder, never the next candidate; `Overloaded` tries
+//! the next candidate; `Gone` forgets the route and resolves once more. After `k` activations the client is refused.
 //!
 //! pgwire sessions keep their splice and replay across moves (`crate::session`); Flight SQL is spliced as bytes.
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
-use std::hash::Hash;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use bytes::Bytes;
 use parking_lot::Mutex;
-use rtdb_directory::names::Resolution;
-use rtdb_directory::{NameItem, Pool, Read, RouteItem, RouteState, Table};
+use rtdb_directory::{Cell, Registers};
 use rtdb_identity::Role;
 use rtdb_types::{Anomaly, AnomalyCategory, MemoryBudget, OverloadCause, Result};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
@@ -26,8 +25,8 @@ use tokio_rustls::{TlsAcceptor, rustls};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
-use crate::candidates::{self, Member, now_ms};
-use crate::peer::{Answer, Dialer, Inc, NodeRef, Protocol, Request, Splice, Transport, Verdict, VouchedWire, incarnation};
+use crate::cell::edge::Edge;
+use crate::peer::{Answer, Dialer, Inc, NodeRef, Protocol, Request, Splice, Transport, Verdict, VouchedWire};
 use crate::session::{BackendStream, Placement, Router, Session, Vouched, Vouching};
 
 const SSL_REQUEST: i32 = 80877103;
@@ -35,10 +34,8 @@ const GSSENC_REQUEST: i32 = 80877104;
 const CANCEL_REQUEST: i32 = 80877102;
 const PROTOCOL_3: i32 = 196608;
 const MAXIMUM_STARTUP_BYTES: usize = 10_000;
-const MAXIMUM_CACHE_ENTRIES: usize = 65_536;
 const MAXIMUM_REDIRECTS: usize = 3;
 
-pub const NAME_BUSY: &str = "rtdb.multi/name-busy";
 pub const UNKNOWN_DATABASE: &str = "rtdb.multi/unknown-database";
 pub const NO_NODE: &str = "rtdb.multi/no-node";
 
@@ -55,9 +52,8 @@ pub struct IngressOptions {
     pub maximum_connections: usize,
     pub maximum_connections_per_database: usize,
     pub maximum_buffered_bytes: usize,
-    pub name_ttl: Duration,
-    pub route_ttl: Duration,
-    pub members_ttl: Duration,
+    /// How long the edge reuses a route and a ranked ring: a stale one costs a redirect or a re-resolve (T9).
+    pub edge_ttl: Duration,
     /// The timeout for one peer dial and preamble.
     pub peer_timeout: Duration,
 }
@@ -69,204 +65,96 @@ impl Default for IngressOptions {
             startup_timeout: crate::session::STARTUP_WITHIN, shutdown_grace: Duration::ZERO,
             maximum_connections: 4096, maximum_connections_per_database: 256,
             maximum_buffered_bytes: crate::session::DEFAULT_GATEWAY_FRAME_BYTES,
-            name_ttl: Duration::from_secs(5), route_ttl: Duration::from_secs(2), members_ttl: Duration::from_secs(2),
+            edge_ttl: Duration::from_secs(2),
             peer_timeout: Duration::from_secs(2),
         }
     }
 }
 
-/// A bounded cache with a time to live. A stale entry costs one `Redirect` or one `Gone` (T2).
-struct Cache<K, V> { ttl: Duration, entries: Mutex<HashMap<K, (Instant, V)>> }
-
-impl<K: Eq + Hash + Clone, V: Clone> Cache<K, V> {
-    fn new(ttl: Duration) -> Self { Self { ttl, entries: Mutex::default() } }
-
-    fn get(&self, key: &K) -> Option<V> {
-        let mut entries = self.entries.lock();
-        match entries.get(key) {
-            Some((at, value)) if at.elapsed() < self.ttl => Some(value.clone()),
-            Some(_) => { entries.remove(key); None }
-            None => None,
-        }
-    }
-
-    fn put(&self, key: K, value: V) {
-        let mut entries = self.entries.lock();
-        if entries.len() >= MAXIMUM_CACHE_ENTRIES && !entries.contains_key(&key) {
-            let ttl = self.ttl;
-            entries.retain(|_, (at, _)| at.elapsed() < ttl);
-            if entries.len() >= MAXIMUM_CACHE_ENTRIES && let Some(evict) = entries.keys().next().cloned() { entries.remove(&evict); }
-        }
-        entries.insert(key, (Instant::now(), value));
-    }
-
-    fn invalidate(&self, key: &K) { self.entries.lock().remove(key); }
-}
-
-/// What a name resolves to (A1): the incarnation and the pools to try, in order.
-#[derive(Clone, Debug)]
-pub struct Resolved { pub inc: Inc, pub pools: Vec<Pool> }
-
 pub struct Ingress {
-    table: Arc<dyn Table>,
+    edge: Edge,
     dialer: Dialer,
     options: IngressOptions,
-    names: Cache<String, NameItem>,
-    routes: Cache<(Pool, Inc), Option<RouteItem>>,
-    members: Cache<Pool, Arc<Vec<Member>>>,
     connections: Arc<Semaphore>,
     per_database: Mutex<BTreeMap<String, usize>>,
 }
 
 impl Ingress {
-    pub fn new(table: Arc<dyn Table>, dialer: Dialer, options: IngressOptions) -> Result<Arc<Self>> {
+    pub fn new(registers: Registers, cell: Cell, dialer: Dialer, options: IngressOptions) -> Result<Arc<Self>> {
         if !(1..=Semaphore::MAX_PERMITS).contains(&options.maximum_connections) || options.maximum_connections_per_database == 0 || options.k == 0 {
             return Err(Anomaly::incorrect("rtdb.multi/ingress-limits", "Ingress connection limits and k must be positive"));
         }
         Ok(Arc::new(Self {
-            names: Cache::new(options.name_ttl), routes: Cache::new(options.route_ttl), members: Cache::new(options.members_ttl),
+            edge: Edge::new(registers, cell, options.edge_ttl, None),
             connections: Arc::new(Semaphore::new(options.maximum_connections)), per_database: Mutex::default(),
-            table, dialer, options,
+            dialer, options,
         }))
     }
 
-    /// A1: SNI name to incarnation and pools. `Creating`, `Dropping` and `Salvaging` are refused retryably; `Moving`
-    /// tries the target pool first. A cached name is an eventual read; a re-resolve after `Gone` is consistent.
-    pub async fn resolve(&self, name: &str, fresh: bool) -> Result<Resolved> {
-        let cached = if fresh { None } else { self.names.get(&name.to_owned()) };
-        let item = match cached {
-            Some(item) => item,
-            None => {
-                let read = if fresh { Read::Consistent } else { Read::Eventual };
-                let item = self.table.name(name, read).await?.ok_or_else(|| unknown(name))?.value;
-                self.names.put(name.to_owned(), item.clone());
-                item
-            }
-        };
-        match item.resolve() {
-            Resolution::Serve { inc, pools } => Ok(Resolved { inc: Inc(inc.0), pools }),
-            Resolution::Retry => Err(Anomaly::new(AnomalyCategory::Unavailable, NAME_BUSY, format!("{name} is changing; retry shortly"))),
-            Resolution::Gone => Err(unknown(name)),
-        }
-    }
-
-    async fn route(&self, pool: &Pool, inc: Inc) -> Option<RouteItem> {
-        let key = (pool.clone(), inc);
-        if let Some(route) = self.routes.get(&key) { return route; }
-        let route = self.table.route(pool, incarnation(inc), Read::Eventual).await.ok()?.map(|route| route.value);
-        self.routes.put(key, route.clone());
-        route
-    }
-
-    async fn members(&self, pool: &Pool) -> Result<Arc<Vec<Member>>> {
-        if let Some(members) = self.members.get(pool) { return Ok(members); }
-        let members = Arc::new(candidates::members(self.table.as_ref(), pool, Read::Eventual).await?);
-        self.members.put(pool.clone(), Arc::clone(&members));
-        Ok(members)
-    }
-
-    /// A1 to A4 for `name`: the spliced stream, its tenure epoch, and the incarnation it serves.
+    /// A1 to A4 for `name`: the spliced stream, its tenure epoch, and the database it serves.
     pub async fn connect(&self, name: &str, splice: &Splice) -> Result<(Box<dyn Transport>, u64, Inc)> {
-        self.connect_with(name, Some(splice)).await
-    }
-
-    /// `activate` without a client, for a due obligation (SPEC §5.13): the walk of one pool, answered `Accept` by the node
-    /// that holds `inc` afterwards. Duplicate-safe: a node that already holds `inc` answers `Accept` at once.
-    pub async fn wake(&self, pool: &Pool, inc: Inc) -> Result<u64> {
-        match self.walk(inc, pool, None).await? {
-            Walked::Spliced(_, epoch) => Ok(epoch),
-            Walked::Gone(_) => Err(Anomaly::new(AnomalyCategory::NotFound, UNKNOWN_DATABASE, format!("{inc} has ended"))),
-            Walked::Exhausted => Err(Anomaly::new(AnomalyCategory::Unavailable, NO_NODE, format!("No node of {} could activate {inc}", pool.as_str()))),
-        }
-    }
-
-    async fn connect_with(&self, name: &str, splice: Option<&Splice>) -> Result<(Box<dyn Transport>, u64, Inc)> {
-        let mut resolved = self.resolve(name, false).await?;
         let mut regone = false;
         loop {
-            let mut gone = None;
-            for pool in resolved.pools.clone() {
-                match self.walk(resolved.inc, &pool, splice).await? {
-                    Walked::Spliced(stream, epoch) => return Ok((stream, epoch, resolved.inc)),
-                    Walked::Gone(rescope) => { gone = Some(rescope); break; }
-                    Walked::Exhausted => {}
-                }
-            }
-            match gone {
-                None => return Err(Anomaly::new(AnomalyCategory::Unavailable, NO_NODE, format!("No node can serve {name} now"))),
-                Some(_) if regone => return Err(unknown(name)),
-                Some(rescope) => {
+            let resolved = self.edge.resolve(name).await.map_err(|error| match error.category {
+                AnomalyCategory::NotFound => unknown(name),
+                _ => error,
+            })?;
+            let inc = Inc(resolved.db.0);
+            match self.walk(inc, &resolved, splice).await? {
+                Walked::Spliced(stream, epoch) => return Ok((stream, epoch, inc)),
+                Walked::Exhausted => return Err(Anomaly::new(AnomalyCategory::Unavailable, NO_NODE, format!("No node can serve {name} now"))),
+                Walked::Gone if regone => return Err(unknown(name)),
+                // The route or the name moved under the cache: resolve once more from the registers.
+                Walked::Gone => {
                     regone = true;
-                    self.names.invalidate(&name.to_owned());
-                    resolved = self.resolve(name, true).await?;
-                    if let Some(pool) = rescope.map(Pool::new) {
-                        resolved.pools.retain(|candidate| *candidate != pool);
-                        resolved.pools.insert(0, pool);
-                    }
+                    self.edge.forget(name);
                 }
             }
         }
     }
 
-    /// A2 to A4 in one pool.
-    async fn walk(&self, inc: Inc, pool: &Pool, splice: Option<&Splice>) -> Result<Walked> {
-        let route = self.route(pool, inc).await;
-        let members = self.members(pool).await?;
-        let reference = |member: &Member| NodeRef { node: member.node.as_str().to_owned(), addr: Some(member.item.addr.clone()) };
-        let mut steps: VecDeque<Step> = VecDeque::new();
-        if splice.is_some()
-            && let Some(route) = route.as_ref().filter(|route| route.state == RouteState::Awake)
-            && let Some(hinted) = members.iter().find(|member| member.node == route.node)
-        {
-            steps.push_back(Step { node: reference(hinted), activate: false });
-        }
-        for candidate in candidates::candidates(inc, route.as_ref(), &members, now_ms()) {
-            steps.push_back(Step { node: reference(candidate), activate: true });
-        }
+    /// A2 to A4 in the database's pool: the ranked ring, `k` activations at most.
+    async fn walk(&self, inc: Inc, resolved: &crate::cell::edge::Resolved, splice: &Splice) -> Result<Walked> {
+        let pool = &resolved.pool;
+        let addr_of = |node: &str| resolved.candidates.iter().find(|candidate| candidate.key.node.as_str() == node)
+            .map(|candidate| candidate.record.addr.clone());
+        let mut steps: VecDeque<NodeRef> = resolved.candidates.iter()
+            .map(|candidate| NodeRef { node: candidate.key.node.as_str().to_owned(), addr: Some(candidate.record.addr.clone()) })
+            .collect();
         let (mut activations, mut redirects, mut holder_retries) = (0usize, 0usize, 0u32);
         while let Some(step) = steps.pop_front() {
-            if step.activate {
-                if activations >= self.options.k { break; }
-                activations += 1;
-            }
-            let addr = step.node.addr.clone()
-                .or_else(|| members.iter().find(|member| member.node.as_str() == step.node.node).map(|member| member.item.addr.clone()));
-            let Some(addr) = addr else { continue };
-            let request = match splice {
-                Some(splice) if !step.activate => Request::Connect { inc, splice: splice.clone() },
-                _ => Request::Activate { inc, splice: splice.cloned() },
-            };
+            if activations >= self.options.k { break; }
+            activations += 1;
+            let Some(addr) = step.addr.clone().or_else(|| addr_of(&step.node)) else { continue };
+            let request = Request::Activate { inc, splice: Some(splice.clone()) };
             let Ok((answer, stream, peer)) = self.dialer.request(&addr, &request).await else { continue };
             // The certificate, not the address, says who answered.
-            if peer.node.to_string() != step.node.node || peer.role != Role::Node || peer.scope.pool() != Some(pool.as_str()) { continue; }
+            if peer.node.to_string() != step.node || peer.role != Role::Node || peer.scope.pool() != Some(pool.as_str()) { continue; }
             let Answer::Verdict(verdict) = answer else { continue };
             match verdict {
-                Verdict::Accept { epoch } => return Ok(Walked::Spliced(Box::new(stream), epoch)),
+                Verdict::Accept { epoch } => {
+                    self.edge.lead(pool, resolved.db, &step.node);
+                    return Ok(Walked::Spliced(Box::new(stream), epoch));
+                }
                 Verdict::Redirect { to: Some(to) } if redirects < MAXIMUM_REDIRECTS => {
                     redirects += 1;
-                    steps.push_front(Step { node: to, activate: true });
+                    self.edge.lead(pool, resolved.db, &to.node);
+                    steps.push_front(to);
                     // A redirect is not one of the k activations.
-                    activations = activations.saturating_sub(usize::from(step.activate));
+                    activations -= 1;
                 }
                 Verdict::Redirect { .. } | Verdict::Overloaded { .. } => {}
                 Verdict::HolderActive { holder } => {
                     if holder_retries >= self.options.holder_retries { break; }
                     tokio::time::sleep(jittered(self.options.backoff, holder_retries)).await;
                     holder_retries += 1;
-                    activations = activations.saturating_sub(usize::from(step.activate));
-                    match holder {
-                        Some(holder) => steps.push_front(Step { node: holder, activate: true }),
-                        // Without a named holder, retry the same node after the backoff.
-                        None => steps.push_front(step),
-                    }
+                    activations -= 1;
+                    // Without a named holder, retry the same node after the backoff.
+                    steps.push_front(holder.unwrap_or(step));
                 }
-                Verdict::Gone { rescope } => {
-                    self.routes.invalidate(&(pool.clone(), inc));
-                    return Ok(Walked::Gone(rescope));
-                }
+                Verdict::Gone { .. } => return Ok(Walked::Gone),
             }
         }
-        self.routes.invalidate(&(pool.clone(), inc));
         Ok(Walked::Exhausted)
     }
 
@@ -279,10 +167,7 @@ impl Ingress {
     }
 }
 
-#[derive(Clone, Debug)]
-struct Step { node: NodeRef, activate: bool }
-
-enum Walked { Spliced(Box<dyn Transport>, u64), Gone(Option<String>), Exhausted }
+enum Walked { Spliced(Box<dyn Transport>, u64), Gone, Exhausted }
 
 struct DatabaseConnection { ingress: Arc<Ingress>, name: String }
 
@@ -440,7 +325,7 @@ async fn pgwire_connection(
 fn sqlstate(error: &Anomaly) -> &'static str {
     match error.code.as_str() {
         UNKNOWN_DATABASE => "3D000",
-        NAME_BUSY | NO_NODE => "57P03",
+        NO_NODE => "57P03",
         _ => "08006",
     }
 }
