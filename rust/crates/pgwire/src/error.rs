@@ -18,8 +18,7 @@ pub(crate) fn frame_state(error: &Anomaly) -> &str {
 fn classify(error: &Anomaly) -> (&str, bool) {
     if let Some(state) = error.context.get("sql-state").and_then(serde_json::Value::as_str) { return (state, false); }
     if let Some(state) = error.kind.and_then(kind_state) { return (state, state == "XX000"); }
-    // A read of units whose generation an erasure destroyed before their rewrite; it succeeds once the rewrite lands.
-    if error.code == "rtdb/unit-erased" { return ("40001", false); }
+    if error.code == "rtdb/erasure-pending" { return ("40001", false); }
     let state = match error.category {
         AnomalyCategory::Conflict => match error.code.as_str() { "xtdb/assert-failed" => "P0004", "xtdb/prepared-query-out-of-date" | "prepared-query-out-of-date" => "0A000", _ => "XX000" },
         AnomalyCategory::Incorrect => match error.code.as_str() { "xtdb/unindexed-tx" => "0B000", "xtdb.pgwire/invalid-arg-representation" => if error.context.get("arg-format").and_then(serde_json::Value::as_str) == Some("binary") { "22P03" } else { "22P02" }, "xtdb.authn/malformed-client-credentials" => "28P01", "xtdb/discard-in-tx" => "25001", _ => "08P01" },
@@ -67,8 +66,13 @@ mod tests {
     }
 
     #[test]
-    fn a_read_of_erased_units_reports_a_retryable_state() {
-        assert_eq!(classify(&Anomaly::new(AnomalyCategory::Busy, "rtdb/unit-erased", "erased")), ("40001", false));
+    fn a_pending_erasure_reports_a_retryable_state() {
+        assert_eq!(classify(&Anomaly::new(AnomalyCategory::Busy, "rtdb/erasure-pending", "pending")), ("40001", false));
+    }
+
+    #[test]
+    fn a_destroyed_unit_reports_a_permanent_refusal() {
+        assert_eq!(classify(&Anomaly::new(AnomalyCategory::Forbidden, "rtdb/unit-erased", "erased")), ("42501", false));
     }
 
     #[test]

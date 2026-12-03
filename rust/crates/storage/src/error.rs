@@ -134,9 +134,7 @@ impl From<Error> for rtdb_types::Anomaly {
             Error::Deposed { epoch, promised } => (Category::Conflict, "rtdb.storage/deposed", serde_json::json!({"epoch": epoch, "promised": promised})),
             Error::PermissionDenied { key, .. } => (Category::Forbidden, "rtdb.storage/permission-denied", serde_json::json!({"key": key})),
             Error::CorruptUnit { key, .. } => (Category::Fault, "rtdb.storage/corrupt-unit", serde_json::json!({"key": key})),
-            // Retryable: the erasure rewrite takes the reading root off the destroyed generation, and the erased rows
-            // then read as absent.
-            Error::UnitErased { key, generation } => (Category::Busy, "rtdb/unit-erased", serde_json::json!({"key": key, "generation": generation})),
+            Error::UnitErased { key, generation } => (Category::Forbidden, "rtdb/unit-erased", serde_json::json!({"key": key, "generation": generation})),
             Error::UnitKeyMissing { key } => (Category::Unavailable, "rtdb/unit-key-missing", serde_json::json!({"key": key})),
             Error::ErasedUnderView => (Category::Forbidden, "rtdb/erased-under-view", serde_json::json!({})),
             Error::ReadLeaseExpired { cutoff: LeaseCutoff::Clocked } => (Category::Unavailable, "rtdb.storage/read-lease-expired", serde_json::json!({})),

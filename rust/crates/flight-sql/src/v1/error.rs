@@ -274,7 +274,7 @@ mod tests {
     #[test]
     fn historical_read_refusals_keep_their_codes_through_native_flight() {
         for (native, code, category, grpc) in [
-            (Native::Busy, "rtdb/unit-erased", Category::Busy, Code::ResourceExhausted),
+            (Native::Forbidden, "rtdb/unit-erased", Category::Forbidden, Code::PermissionDenied),
             (Native::Incorrect, "rtdb/history-window", Category::Incorrect, Code::InvalidArgument),
             (Native::Incorrect, "rtdb/page-token-expired", Category::Incorrect, Code::InvalidArgument),
         ] {
@@ -285,6 +285,16 @@ mod tests {
             assert_eq!(detail.code, code);
             assert_eq!(detail.category, category as i32);
         }
+    }
+
+    #[test]
+    fn a_pending_erasure_carries_a_retry_delay_and_a_destroyed_unit_none() {
+        let pending = detail(Anomaly::new(Native::Busy, "rtdb/erasure-pending", "Rewrite pending"));
+        assert_eq!((pending.code.as_str(), pending.retry_after_millis), ("rtdb/erasure-pending", Some(100)));
+        let erased = detail(Anomaly::new(Native::Forbidden, "rtdb/unit-erased", "Generation destroyed"));
+        assert_eq!((erased.code.as_str(), erased.retry_after_millis), ("rtdb/unit-erased", None));
+        assert_eq!(map_status(crate::error::status(Anomaly::new(Native::Forbidden, "rtdb/unit-erased", "Generation destroyed"))).code(),
+            Code::PermissionDenied);
     }
 
     #[test]

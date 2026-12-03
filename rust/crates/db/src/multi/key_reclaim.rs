@@ -185,3 +185,18 @@ fn skip_busy<T>(result: Result<T>) -> Result<Option<T>> {
         Err(error) => Err(error),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use rtdb_types::{Anomaly, AnomalyCategory};
+
+    use super::skip_busy;
+
+    #[test]
+    fn a_pending_key_is_skipped_and_a_destroyed_unit_fails_the_pass() {
+        let pending = Anomaly::new(AnomalyCategory::Busy, "rtdb/erasure-pending", "pending");
+        assert_eq!(skip_busy::<()>(Err(pending)).unwrap(), None);
+        let erased = rtdb_types::Anomaly::from(rtdb_storage::Error::UnitErased { key: "k".into(), generation: 1 });
+        assert_eq!(skip_busy::<()>(Err(erased)).unwrap_err().code, "rtdb/unit-erased");
+    }
+}

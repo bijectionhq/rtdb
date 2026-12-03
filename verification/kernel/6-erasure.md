@@ -156,7 +156,10 @@ They are the retirement deadline and the erasure deadline of a retired generatio
 A rotation whose retirement deadline is not yet recorded owes an immediate wake, so that a writer finishes it, and owes the deadlines it would have if the writer recorded it now, the earliest the recorded deadline can be.
 The deadline cannot ride in the record that commits the rotation, because it is sampled only after that commit is read back (DEC-E3).
 Erased rows read as absent at every cut.
-A read that reaches units of a generation destroyed before their rewrite refuses with `rtdb/unit-erased`, which is retryable (`Busy`; SQLSTATE `40001` over pgwire, a retry delay over Flight SQL): it is not a different answer, and the rewrite takes the root off those units.
+An erased or revoked cell whose rewrite has not run, while its key still exists, reads as absent rather than refusing.
+`rtdb/erasure-pending` is the retryable refusal of the work that waits on an erasure, such as its receipt and its rotation (`Busy`; SQLSTATE `40001` over pgwire, a retry delay over Flight SQL).
+A read that reaches units of a destroyed generation refuses with `rtdb/unit-erased`, which is permanent (`Forbidden`; SQLSTATE `42501` over pgwire, `PermissionDenied` over Flight SQL): no retry can open a destroyed generation.
+A key reclamation pass skips a key whose erasure is pending and fails on a destroyed unit.
 A committed erase steps its tables' `last_erase` in the catalog at its position, on the leader and on every follower alike; that is what taints the files admitted before it.
 Ordinary compaction and the byte rewrite leave a tainted file alone; the erasure rewrite replaces it.
 The holder plans it, with the file's level peers in the roll-up or merge that takes it, or alone at its own level and partition under the next epoch of its trie key, at most 16 alone per table per plan, ahead of every other job of the pass.
