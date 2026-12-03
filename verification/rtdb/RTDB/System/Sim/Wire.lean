@@ -32,6 +32,8 @@ private def parsePhase (name : String) : Except String Phase :=
   | "create" => .ok .create
   | "drop" => .ok .drop
   | "restore" => .ok .restore
+  | "keeperGuard" => .ok .keeperGuard
+  | "adapterServing" => .ok .adapterServing
   | _ => .error s!"unknown workload phase {name}"
 
 private def decodeFault (row : Json) (sequence : Nat) (phase : Option Phase) :

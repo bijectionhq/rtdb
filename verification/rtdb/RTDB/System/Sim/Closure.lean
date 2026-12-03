@@ -73,6 +73,10 @@ theorem closed_iff (campaign : Campaign) (cov : Coverage) :
 
 example : (.route, .steady) ∉ gatingCells ⟨.red, []⟩ := by decide
 example : (.route, .steady) ∈ gatingCells ⟨.legacy, []⟩ := by decide
+example : (.clock, .keeperGuard) ∉ gatingCells ⟨.legacy, []⟩ := by decide
+example : (.gateway, .adapterServing) ∉ gatingCells ⟨.legacy, []⟩ := by decide
+example : (.clock, .keeperGuard) ∈ gatingCells ⟨.next, []⟩ := by decide
+example : (.gateway, .adapterServing) ∈ gatingCells ⟨.next, []⟩ := by decide
 example : (.nameRegistry, .wake) ∉ gatingCells ⟨.next, []⟩ := by decide
 example : (.nameRegistry, .create) ∈ gatingCells ⟨.next, [.elasticity]⟩ := by decide
 example : (.zonePlusOne, .steady) ∈ gatingCells ⟨.next, [.archive]⟩ := by decide

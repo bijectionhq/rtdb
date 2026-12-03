@@ -6,6 +6,7 @@ inductive Phase where
   | steady | takeover | flush | publish | fork | park | wake | eraseWindow
   | lossWindow | afterRepair | afterLoss | extend | archive | move | drain
   | scaleIn | deploy | issue | collect | create | drop | restore
+  | keeperGuard | adapterServing
   deriving DecidableEq, Repr
 
 inductive FaultClass where
@@ -121,7 +122,7 @@ private def phase2Phases : List Scope :=
    ⟨.endgame .elasticity, [.scaleIn, .create, .drop, .restore]⟩]
 
 private def allPhases : List Scope :=
-  ⟨.phase1aRed, phase1aPhases⟩ :: phase2Phases
+  ⟨.phase1aRed, phase1aPhases⟩ :: ⟨.phase1b, [.keeperGuard, .adapterServing]⟩ :: phase2Phases
 
 def registry : List ClassSpec :=
   [ ⟨.crash, "epoch fence and recovery from synced WAL", [.lkCrash, .rtNode],
@@ -138,10 +139,10 @@ def registry : List ClassSpec :=
       .inModel, false, allPhases,
       [⟨"NC-RATE", .erase, .phase1aRed⟩]⟩
   , ⟨.clockBeyond, "timed actions fail closed", [.lkClock, .rtRate, .confinedFaults],
-      .failClosed, true, [⟨.phase1aRed, [.steady, .eraseWindow, .takeover]⟩],
+      .failClosed, true, [⟨.phase1aRed, [.steady, .eraseWindow, .takeover]⟩, ⟨.phase1b, [.keeperGuard]⟩],
       [⟨"NC-CLOCKCMP", .clocks, .phase1aRed⟩, ⟨"NC-LAMBDA", .clocks, .phase1aRed⟩]⟩
   , ⟨.route, "epoch-ordered holder route hints and ranked activation", [.hint, .routeWriters, .regionalManaged],
-      .inModel, false, ⟨.takeoverSwitch, phase1aPhases⟩ :: phase2Phases,
+      .inModel, false, ⟨.takeoverSwitch, phase1aPhases⟩ :: ⟨.phase1b, [.adapterServing]⟩ :: phase2Phases,
       [⟨"NC-LEASE", .serving, .takeoverSwitch⟩, ⟨"NC-RELEASE", .serving, .takeoverSwitch⟩,
        ⟨"NC-READFENCE", .routing, .takeoverSwitch⟩, ⟨"NC-SCAN", .routing, .takeoverSwitch⟩,
        ⟨"NC-J3-FEED", .routing, .endgame .routing⟩]⟩
@@ -167,7 +168,8 @@ def registry : List ClassSpec :=
         ⟨.endgame .security, [.issue]⟩],
       [⟨"NC-PLAINTEXT", .erase, .phase1aRed⟩, ⟨"NC-EXPIRY", .serving, .endgame .security⟩]⟩
   , ⟨.gateway, "session resume and original receipt", [.rtNode, .reach],
-      .inModel, false, [⟨.phase1aRed, [.steady, .takeover]⟩, ⟨.endgame .routing, [.move]⟩],
+      .inModel, false, [⟨.phase1aRed, [.steady, .takeover]⟩, ⟨.phase1b, [.adapterServing]⟩,
+        ⟨.endgame .routing, [.move]⟩],
       [⟨"NC-KEYS", .outcomes, .phase1aRed⟩, ⟨"NC-REPEAT", .outcomes, .phase1aRed⟩,
        ⟨"NC-J4-PREAMBLE", .progress, .endgame .routing⟩]⟩
   , ⟨.keeper, "authenticated quorum, repair and segment continuity",
@@ -178,7 +180,8 @@ def registry : List ClassSpec :=
       .failClosed, true, [⟨.phase1aRed, [.afterLoss]⟩, ⟨.endgame .archive, [.archive]⟩],
       [⟨"NC-FORGET", .loss, .endgame .archive⟩]⟩
   , ⟨.custodian, "keeper guard and custody tenure", [.lkWriters, .lkMonotonic],
-      .inModel, false, [⟨.phase1aRed, [.steady, .lossWindow]⟩, ⟨.takeoverSwitch, [.takeover]⟩],
+      .inModel, false, [⟨.phase1aRed, [.steady, .lossWindow]⟩, ⟨.takeoverSwitch, [.takeover]⟩,
+        ⟨.phase1b, [.keeperGuard]⟩],
       [⟨"NC-GUARD", .failover, .phase1aRed⟩]⟩
   , ⟨.sealExtend, "witnessed successor and seal floor", [.segment, .archive],
       .inModel, false, [⟨.endgame .segments, [.extend, .flush]⟩],
