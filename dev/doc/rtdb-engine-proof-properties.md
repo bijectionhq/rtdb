@@ -172,17 +172,18 @@ Each job publishes its complete output against named live inputs.
 A competing publication with superseded inputs receives a definite refusal.
 The [kernel compaction design](../../verification/kernel/4-compaction.md) maps the previous catalogue entries to the following laws.
 
-| Previous entry | Kernel obligation |
-| --- | --- |
-| COMP01 · Job selection | Scheduling policy and CL-21 job eligibility. |
-| COMP02 · Merge equivalence and COMP03 · Identity and partitioning | CL-5, CL-6, CL-8 and CL-9 preserve logical coverage and ordering. |
-| COMP04 · Metadata fidelity | CL-8 and CL-11 check layout and conservative summaries. |
-| COMP05 · Recency agreement | CL-10 checks recency across cuts and layouts. |
-| COMP06 · Output determinism | OD-CK3 makes answer equivalence the contract. Fresh output names allow independently encoded results. |
-| COMP07 · Catalog convergence | CL-15 and CL-19 cover replay, retry and checkpoint reconstruction. |
-| COMP08 · Complete replacement, COMP09 · Safe adoption and COMP10 · Intermediate states | CL-12, CL-13 and CL-16 cover atomic replacement and answer refinement. |
-| COMP11 · Retry and scheduling | CL-15, CL-18 and CL-21 cover retries, lifetimes and fair progress. |
-| COMP12 · Recency writer bound | G20 covers the writer's documented resource allowance. |
+- **COMP01 · Job selection.** Scheduling is policy, with job eligibility under CL-21.
+- **COMP02 · Merge equivalence.** CL-5 and CL-6 preserve answers across the merge.
+- **COMP03 · Identity and partitioning.** CL-8 and CL-9 preserve logical coverage and ordering.
+- **COMP04 · Metadata fidelity.** CL-8 and CL-11 check layout and conservative summaries.
+- **COMP05 · Recency agreement.** CL-10 checks recency across cuts and layouts.
+- **COMP06 · Answer determinism.** OD-CK3 makes answer equivalence the contract. Fresh output names allow independently encoded results.
+- **COMP07 · Catalog convergence.** CL-15 and CL-19 cover replay, retry and checkpoint reconstruction.
+- **COMP08 · Complete replacement.** CL-12 applies the entire replacement atomically.
+- **COMP09 · Safe adoption.** CL-12 and CL-13 check admission and preserve the catalog invariant.
+- **COMP10 · Safe intermediate states.** CL-16 preserves answers across publication interleavings.
+- **COMP11 · Retry and scheduling.** CL-15, CL-18 and CL-21 cover retries, lifetimes and fair progress.
+- **COMP12 · Recency writer bound.** G20 covers the writer's documented resource allowance.
 
 ## 11. Garbage collection, erasure, and maintenance
 

@@ -166,7 +166,7 @@ A proof of a candidate is conditional on the explicitly stated contract and work
 | COMP03 · Identity and partitioning | Partial | [Compaction bucket and mixed-trie models](rtdb-engine-proof-evidence.md#main-evidence) |
 | COMP04 · Metadata fidelity | Open | — |
 | COMP05 · Recency agreement | Partial | [Lean recency fold and Rust three-range check](rtdb-engine-proof-evidence.md#multi-evidence) |
-| COMP06 · Output determinism | Open | — |
+| COMP06 · Answer determinism | Partial | [Kernel compaction rules](../../verification/kernel/4-compaction.md#15-traceability-old--new) |
 | COMP07 · Catalog convergence | Open | — |
 | COMP08 · Complete replacement | Partial | [Tiered and sibling publication studies](rtdb-engine-proof-evidence.md#main-evidence) |
 | COMP09 · Safe adoption | Partial | [Tiered and sibling publication studies](rtdb-engine-proof-evidence.md#main-evidence) |
