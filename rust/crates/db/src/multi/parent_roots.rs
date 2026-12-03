@@ -51,7 +51,7 @@ impl ParentRoots {
     /// Remembers `head`'s root as `parent`'s when `head` is `Cold` and its basis admits its `through` and chain.
     /// Called with the head a fork is created from and the head a database opens on.
     pub fn remember(&self, parent: DbRef, head: &Head, verifier: &dyn IdentityVerifier) {
-        let Some((digest, root)) = fetched(head, verifier) else { return };
+        let Some((digest, root)) = fetched(&parent, head, verifier) else { return };
         self.insert(parent, digest, root);
     }
 
@@ -62,7 +62,7 @@ impl ParentRoots {
         if root_digest(&bytes) != prev.root {
             return;
         }
-        let root = FetchedRoot { bytes, through: prev.through, chain: prev.chain, basis: prev.basis.clone() };
+        let root = FetchedRoot { bytes, db: parent.clone(), through: prev.through, chain: prev.chain, basis: prev.basis.clone() };
         self.insert(parent, prev.root, root);
     }
 
@@ -77,11 +77,12 @@ impl ParentRoots {
             return None;
         }
         let log = (read.logs)(parent)?;
+        let parent = parent.clone();
         let db = DbId(Uuid::from_u128(parent.db.0));
         let (sent, received) = mpsc::sync_channel(1);
         read.runtime.spawn(async move {
             let head = log.head(db).await.ok().map(|versioned| versioned.head);
-            let root = head.and_then(|head| fetched(&head, log.verifier()));
+            let root = head.and_then(|head| fetched(&parent, &head, log.verifier()));
             let _ = sent.send(root);
         });
         let (found, root) = received.recv_timeout(read.bound).ok()??;
@@ -101,10 +102,10 @@ impl RootFetch for ParentRoots {
     }
 }
 
-fn fetched(head: &Head, verifier: &dyn IdentityVerifier) -> Option<(Digest32, FetchedRoot)> {
+fn fetched(parent: &DbRef, head: &Head, verifier: &dyn IdentityVerifier) -> Option<(Digest32, FetchedRoot)> {
     let Head::Cold { root, through, chain, basis, .. } = head else { return None };
     head.check_basis(verifier).ok()?;
-    Some((root_digest(root), FetchedRoot { bytes: root.clone(), through: *through, chain: *chain, basis: basis.clone() }))
+    Some((root_digest(root), FetchedRoot { bytes: root.clone(), db: parent.clone(), through: *through, chain: *chain, basis: basis.clone() }))
 }
 
 #[cfg(test)]
@@ -127,6 +128,7 @@ mod tests {
 
         let fetched = roots.fetch_root(&parent(), &root_digest(b"root")).unwrap();
         assert_eq!(fetched.bytes, Bytes::from_static(b"root"));
+        assert_eq!(fetched.db, parent());
         assert_eq!(fetched.basis, RootBasis::Empty);
         assert!(roots.fetch_root(&parent(), &root_digest(b"other")).is_none());
     }

@@ -1,7 +1,7 @@
 //! The writer on the head register: `open_writer`, `park_cold`, the cold restore and the fork root.
 
 use rtdb_stream_journal::log::{
-    Appended, BoxFuture, CellId, DbId, DbRef, Digest32, FenceCertificate, Fresh, Head, HeadVersion, IdentityVerifier, Log, LogLimits,
+    Appended, BoxFuture, CellId, DbId, DbRef, Digest32, FenceCertificate, ForkFrom as LogForkFrom, Fresh, Head, HeadVersion, IdentityVerifier, Log, LogLimits,
     LogResult, Member, Next, Page, PoolId, Predecessor, Query, Record as JournalRecord, RootBasis, SegmentId, SegmentRef, Versioned,
     RootFetch as _, WriterKey, chain_fold_leaves, db_ref, memory::{MemoryLog, MemoryLogHandle}, root_digest,
 };
@@ -213,7 +213,7 @@ async fn fork_parked(cell: &Cell, handle: &MemoryLogHandle, parent: Uuid, sealed
 
 /// The parent root a fork child's head names, from its `RootBasis::Fork`.
 fn fork_basis(head: &Head) -> (DbRef, rtdb_stream_journal::log::RootPrev) {
-    let Head::Cold { basis: RootBasis::Fork { parent, prev }, .. } = head else { panic!("a fork child's head is on a Fork basis") };
+    let Head::Cold { basis: RootBasis::Fork { parent, from: LogForkFrom::Root(prev), .. }, .. } = head else { panic!("a fork child's head is on a Fork basis") };
     (parent.clone(), (**prev).clone())
 }
 

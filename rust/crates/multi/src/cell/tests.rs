@@ -14,7 +14,7 @@ use parking_lot::Mutex;
 use rtdb_directory::{Cell, ConditionalStore, Db, DueKind, DueMarker, Expect, FileStore, MemberRecord, Millis, NameRecord, NodeId, Pool, Registers, Tier, now_ms};
 use rtdb_journal_logkeeper::log::memory::MemoryLog;
 use rtdb_journal_logkeeper::log::{
-    Appended, BoxFuture, DbId, Digest32, EMPTY_CHAIN, FenceCertificate, Fresh, Head, HeadVersion, IdentityVerifier, Log, LogError,
+    Appended, BoxFuture, DbId, Digest32, EMPTY_CHAIN, FenceCertificate, ForkFrom as LogForkFrom, Fresh, Head, HeadVersion, IdentityVerifier, Log, LogError,
     LogLimits, LogResult, Lsn, Member, Next, Page, Predecessor, Query, Record, RootBasis, SegmentId, SegmentRef, Versioned, WriterKey,
 };
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
@@ -1081,11 +1081,12 @@ async fn a_loss_successor_serves_only_once_its_parents_lost_end_names_it() {
     let Outcome::Created { db: successor } = o.lifecycle.declare_lost("n", &evidence()).await.expect("declare") else { panic!("no successor") };
     let Head::End { successor: Some((_, named)), lost: true, .. } = head(&o.log, db).await.head else { panic!("D did not end lost") };
     assert_eq!(named, db_id(successor), "the head records the successor link");
-    let Head::Cold { basis: RootBasis::Fork { parent, prev }, through, .. } = head(&o.log, successor).await.head else {
+    let Head::Cold { basis: RootBasis::Fork { parent, from: LogForkFrom::Root(prev), cap }, through, .. } = head(&o.log, successor).await.head else {
         panic!("D′ is adopted on a Fork basis")
     };
     let Predecessor::Root { digest, through: continued, .. } = &genesis.predecessor else { panic!("D was woken from a root") };
     assert_eq!((parent.db.0, prev.root, through), (db.0.as_u128(), *digest, *continued), "D′ names the root D's awake head continues");
+    assert_eq!(cap, *continued);
     assert_eq!(registers.name(&p, "n").await.expect("name").and_then(|name| name.value.serving()), Some(successor));
     // The lost head carries the minority's certificate, which every reader accepts for a declared loss: it answers
     // Gone (the name binds the successor), not Elsewhere in its own pool.
@@ -1219,11 +1220,12 @@ async fn an_awake_parent_forks_without_parking_and_its_child_names_the_root_the_
     assert_eq!(head(&x.log, parent).await, awake, "the parent kept its segment: nothing parked it");
     assert_eq!(x.lifecycle.writing(), vec![parent]);
     let born = head(&x.log, child).await;
-    let Head::Cold { basis: RootBasis::Fork { parent: named, prev }, through: cut, .. } = &born.head else { panic!("on a Fork basis") };
+    let Head::Cold { basis: RootBasis::Fork { parent: named, from: LogForkFrom::Root(prev), cap }, through: cut, .. } = &born.head else { panic!("on a Fork basis") };
     assert_eq!(named.db.0, parent.0.as_u128());
     assert_eq!((prev.root, prev.through, prev.chain), (*digest, *through, *chain),
         "the basis names the root the parent's head continues");
     assert!(prev.leaves.is_empty());
+    assert_eq!(cap, through);
     assert_eq!(cut, through, "the child's log continues from that root");
     assert_eq!(born.version, HeadVersion(1));
 }

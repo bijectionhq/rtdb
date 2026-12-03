@@ -7,7 +7,7 @@ use rtdb_store::ObjectStore;
 use rtdb_stream_journal::{
     Epoch, Lsn,
     log::{
-        DbId, Head, HeadVersion, IdentityVerifier, Log, LogError, Predecessor, RootBasis, SegmentRef, Versioned, continues,
+        DbId, ForkFrom, Head, HeadVersion, IdentityVerifier, Log, LogError, Predecessor, RootBasis, SegmentRef, Versioned, continues,
         root_digest,
     },
 };
@@ -196,8 +196,10 @@ impl MultiDatabase {
     ///   the previous chain onto the new one, so a re-root naming leaves of records its root does not hold would pass.
     async fn check_root_basis(&self, cold: &ColdRoot, basis: &RootBasis) -> Result<()> {
         match (cold, basis) {
-            (ColdRoot::Fork(fork), RootBasis::Fork { parent, prev }) => {
-                if Uuid::from_u128(parent.db.0) != fork.parent || prev.root != fork.parent_root || prev.through != fork.log_through {
+            (ColdRoot::Fork(fork), RootBasis::Fork { parent, from: ForkFrom::Root(prev), cap }) => {
+                if Uuid::from_u128(parent.db.0) != fork.parent || prev.root != fork.parent_root
+                    || prev.through != fork.log_through || *cap != fork.log_through
+                {
                     return Err(Anomaly::fault(FORK_BASIS, "A fork child's basis names another parent root than its ForkRoot"));
                 }
                 let named = ParentRoot { parent: parent.clone(), prev: (**prev).clone(), last_masking: fork.last_masking };

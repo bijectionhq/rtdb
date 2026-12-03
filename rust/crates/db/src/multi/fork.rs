@@ -18,10 +18,10 @@ use rtdb_index::fold_meta::{FoldMetaEffect, PinnedRoot};
 use rtdb_lineage::{Digest, Inc};
 use rtdb_store::ObjectStore;
 use rtdb_stream_journal::log::{
-    DbId, DbRef, Head, HeadVersion, Log, LogResult, Predecessor, RootBasis, RootPrev, Versioned, continues,
+    DbId, DbRef, ForkFrom as LogForkFrom, Head, HeadVersion, Log, LogResult, Predecessor, RootBasis, RootPrev, Versioned, continues,
     root_digest,
 };
-use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
+use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, kernel::RootPublish};
 use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 
@@ -85,7 +85,11 @@ impl ParentRoot {
 
     /// The basis a child cut at this root is adopted on.
     pub fn basis(&self) -> RootBasis {
-        RootBasis::Fork { parent: self.parent.clone(), prev: Box::new(self.prev.clone()) }
+        RootBasis::Fork {
+            parent: self.parent.clone(),
+            from: LogForkFrom::Root(Box::new(self.prev.clone())),
+            cap: self.prev.through,
+        }
     }
 
     /// Creates `child`'s head on `root`, its `ForkRoot` over this parent root: `Cold` at `prev`'s `through` and chain,
@@ -162,7 +166,7 @@ impl MultiDatabase {
     }
 
     /// The newest retained `RootPublish` at or before `at`, and where it is in the journal.
-    fn newest_retained(&self, at: Option<u64>) -> Option<(Lsn, &rtdb_format::journal::RootPublish)> {
+    fn newest_retained(&self, at: Option<u64>) -> Option<(Lsn, &RootPublish)> {
         let state = self.state();
         let fits = |through: u64| at.is_none_or(|at| through <= at);
         let retained = state.records.iter().enumerate().filter_map(|(offset, record)| match record {
@@ -180,9 +184,9 @@ impl MultiDatabase {
     /// Registers every retained root and every root a fork child pins with the domain's collector, and `extra` with
     /// them: a cut registers its root before appending its `RootPublish`, so no collection pass sees the root's objects
     /// unregistered.
-    pub(super) async fn register_roots(&self, tenure: Tenure, extra: Option<&rtdb_format::journal::RootPublish>) -> Result<()> {
+    pub(super) async fn register_roots(&self, tenure: Tenure, extra: Option<&RootPublish>) -> Result<()> {
         let state = self.state();
-        let registered = |root_publish: &rtdb_format::journal::RootPublish| (root_publish.through.0, root_publish.root);
+        let registered = |root_publish: &RootPublish| (root_publish.through.0, root_publish.root);
         let retained = state.records.iter().filter_map(|record| match record {
             Record::RootPublish(root_publish) => Some(registered(root_publish)),
             _ => None,

@@ -3391,11 +3391,13 @@ rule ForkReincarnatesCatalog {
     -- A declared-loss successor inherits its lost parent's newest durable root whole.
     -- The parent opens the fork edge in its lineage manifest (gc.allium: ForkEdge) before it reads the root the child starts from.
     -- Pages the child has not changed keep naming the parent's stored pages; the child's first write writes only pages under its own incarnation whose sequence is at or above the image's next page, and its top page.
-    -- The child's head is adopted, at version one, on Logkeeper's `RootBasis::Fork{parent, prev}`, where `prev` names a parent root Logkeeper's basis checked by its digest, `through`, chain and basis, with no leaves: the child's `through` and chain are that root's.
+    -- The child's head is adopted at version one on Logkeeper's `RootBasis::Fork`, with `from` set to the checked parent root and `cap` set to that root's `through`.
+    -- The parent root commits to its digest, `through`, chain and basis with no leaves, and the child's log starts at that root's `through` and chain.
     -- That root is the parked root a parked parent's child inherits, or the root an awake or lost parent's head continues, at or below the flush root the child inherits.
     -- The child's log continues the parent's after that root, and reads nothing of the parent's segments.
     -- The child's own records follow the root it inherits, so its application positions run ahead of its log positions by the distance between the two roots, which its fold carries from birth.
-    -- Until Logkeeper's basis can name a flush root by the batch seal covering it, an awake parent's child and a declared-loss successor name the older root (TODO lk-fork-durable, lk-loss-basis), and until the basis carries the cap, the child reads it from its `ForkRoot` (TODO lk-fork-cap).
+    -- An awake parent's child and a declared-loss successor still name the older root in the Logkeeper basis (TODO lk-fork-durable, lk-loss-basis).
+    -- The child reads its application system-time cap from its `ForkRoot`.
     -- The child's log genesis commits to the parent root and the fork cut, and the child's first writer appends `Forked` from it.
     -- The parent's root stays registered through the child's fork pin in the parent's fold (gc.allium: ForkPin) until a `ForkReleased` drops it, once the child has a registered root of its own or has been disposed.
     -- The child's fold metadata carries what describes the rows it inherits from the parent's at the pinned root: table definitions with their times, custody groups with their placements and releases, the Store history floor and last Store reading, and the format floor.
