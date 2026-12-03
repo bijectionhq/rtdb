@@ -162,6 +162,20 @@ impl Registry {
 
 fn same(a: &RegisteredRoot, b: &RegisteredRoot) -> bool { (a.0, a.1) == (b.0, b.1) }
 
+/// The key generations every incarnation's walked roots name: registered roots and tombstones a collector reading `now`
+/// still walks. A fork child's root names the parent's generations its inherited files and pages are sealed under.
+pub(crate) async fn named_generations(store: &dyn ObjectStore, retention: Retention, now: i64) -> Result<BTreeSet<KeyName>> {
+    let mut named = BTreeSet::new();
+    for object in store.list(Some(&ObjectKey::new(ROOTS)?)).await? {
+        let mut parts = object.key.as_str().split('/');
+        let (Some(ROOTS), Some(inc)) = (parts.next(), parts.next()) else { continue };
+        let Ok(inc) = Uuid::try_parse(inc) else { continue };
+        let Some(bytes) = registry(inc).read(store).await?.bytes else { continue };
+        named.extend(decode_registry(&bytes)?.walked(retention, now).flat_map(|(_, _, keys)| keys.iter().copied()));
+    }
+    Ok(named)
+}
+
 /// The keys `inc`'s registered root through `through` with top digest `digest` names, or `None` when it is not registered.
 pub(crate) async fn registered_root(store: &dyn ObjectStore, inc: Uuid, through: u64, digest: [u8; 32]) -> Result<Option<Vec<KeyName>>> {
     let Some(bytes) = registry(inc).read(store).await?.bytes else { return Ok(None) };
@@ -335,9 +349,7 @@ impl DomainStorage {
         }
         let mut collected = walk.finish().await?;
         collected.deleted += swept;
-        collected.named_generations = self.walked_roots().await?.into_iter()
-            .flat_map(|(_, roots)| roots.into_iter().flat_map(|(_, _, keys)| keys))
-            .collect();
+        collected.named_generations = named_generations(self.store.as_ref(), self.retention(), (self.options.clock)().0).await?;
         Ok(collected)
     }
 

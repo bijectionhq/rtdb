@@ -139,7 +139,9 @@ impl MultiDatabase {
 
     async fn announce_root(&mut self, tenure: Tenure, hi: TransactionKey) -> Result<Lsn> {
         let state = self.state();
-        let catalog = state.transactions.head().image()?;
+        let head = state.transactions.head();
+        let current = KeyName { domain: crate::head::incarnation(self.options.database), generation: state.generation };
+        let catalog = head.catalog.sealed_under(current).await?.with_fold_meta(&head.meta)?;
         let since = match &state.root_catalog {
             Some(since) => Arc::clone(since),
             None => Arc::clone(&crate::head::empty(self.options.database, &self.catalogs).catalog),
@@ -199,14 +201,12 @@ impl MultiDatabase {
         Ok(Parked { through, root, announce_at: Pos(self.state().coordinates.position(at)?) })
     }
 
-    /// The generations a root of `image` announced now needs: the current one, which seals the journal after it and the
-    /// pages it writes; every one its live files are sealed under; and, since an unchanged page keeps the generation it
-    /// was written under, every one the newest root already named.
+    /// The generations a root of `image` announced now needs: the current one, which seals the journal after it; and
+    /// every one its live files and its pages are sealed under.
     pub(super) fn root_keys(&self, image: &BoundedCatalog) -> Vec<KeyName> {
-        let state = self.state();
-        let current = KeyName { domain: crate::head::incarnation(self.options.database), generation: state.generation };
-        let pages = state.announces.iter().flat_map(|(_, newest)| newest.announce.keys.iter().copied());
-        let keys: std::collections::BTreeSet<_> = std::iter::once(current).chain(image.fold().sealed_keys()).chain(pages).collect();
+        let current = KeyName { domain: crate::head::incarnation(self.options.database), generation: self.state().generation };
+        let keys: std::collections::BTreeSet<_> = std::iter::once(current)
+            .chain(image.fold().sealed_keys()).chain(image.fold().page_keys()).collect();
         keys.into_iter().collect()
     }
 

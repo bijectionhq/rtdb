@@ -569,6 +569,10 @@ async fn after_rotation_flushes_and_compactions_seal_under_the_new_generation() 
     writer.transact(&put(2, 2, "after")).await.unwrap();
     writer.flush().await.unwrap().expect("live rows are due");
     assert_eq!(sealed(&writer), [keys.name(1), keys.name(2)].into(), "the new flush is sealed under the new generation");
+    assert_eq!(writer.state().transactions.head().catalog.fold().page_keys().collect::<Vec<_>>(), [keys.name(2)],
+        "the first root after the rotation re-seals every page under the new generation");
+    let (_, newest) = writer.state().announces.clone().unwrap();
+    assert_eq!(newest.announce.keys, [keys.name(1), keys.name(2)], "the root names the old generation for its files alone");
 
     let root = writer.job_root().expect("an announced root");
     assert_eq!(root.generation, 2, "a job seals under the holder's current generation");

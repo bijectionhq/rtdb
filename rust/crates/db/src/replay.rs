@@ -295,7 +295,7 @@ impl Committed {
                     Ok(entry) => entry,
                     Err(error) => return Err(ReplayError::failed(error, Some(state))),
                 };
-                if let Err(error) = state.make_resident(&entry.record).await {
+                if let Err(error) = state.make_resident(lsn, &entry).await {
                     return Err(ReplayError::failed(error, Some(state)));
                 }
                 // A failed entry may have applied part of itself, so the state
@@ -388,7 +388,7 @@ impl Committed {
             state.root_catalog = Some(Arc::clone(&state.transactions.head().catalog));
         }
         for Decoded { at, entry, charge, digest } in decoded {
-            state.make_resident(&entry.record).await.map_err(|error| ReplayError::failed(error, None))?;
+            state.make_resident(at, &entry).await.map_err(|error| ReplayError::failed(error, None))?;
             state.apply(at, entry, charge).map_err(|error| ReplayError::failed(error, None))?;
             state.tail = Some(digest);
         }
@@ -524,12 +524,24 @@ impl Committed {
         self.root.as_ref().is_some_and(|root| lsn <= root.at)
     }
 
-    /// Loads the catalog leaves `record` folds, ahead of the synchronous `apply` that steps them.
-    pub(crate) async fn make_resident(&mut self, record: &Record) -> Result<()> {
-        if let Some(event) = crate::head::catalog_event(record) {
+    /// Loads the catalog leaves the entry at `lsn` folds, ahead of the synchronous `apply` that steps them.
+    /// An `Announce` of a new root names the catalog as `BoundedCatalog::sealed_under` its generation derives it, whose
+    /// renaming loads every table, so the head adopts that catalog here; one that re-announces the newest root, as
+    /// rotation and an idle drain do, names it unchanged.
+    pub(crate) async fn make_resident(&mut self, lsn: Lsn, entry: &Entry) -> Result<()> {
+        if let Some(event) = crate::head::catalog_event(&entry.record) {
             let head = self.transactions.head();
             let resident = head.make_resident(&head.touched_tables(&event)).await?;
             self.transactions.rebase(resident)?;
+        }
+        if let Record::Announce(announce) = &entry.record
+            && !self.rooted_catalog(lsn)
+            && self.announces.as_ref().is_none_or(|(_, newest)| newest.announce.through != announce.through)
+        {
+            let head = self.transactions.head().clone();
+            let key = rtdb_types::kernel::KeyName { domain: head.catalog.incarnation(), generation: entry.generation };
+            let catalog = head.catalog.sealed_under(key).await?;
+            self.transactions.rebase(HeadState { catalog: Arc::new(catalog), ..head })?;
         }
         Ok(())
     }

@@ -1367,7 +1367,7 @@ impl MultiDatabase {
         // Each admission drops here, once its batch is in the live index.
         for (Append { at, entry, .. }, charge) in writes.into_iter().zip(charges) {
             if at > state.head {
-                state.make_resident(&entry.record).await?;
+                state.make_resident(at, &entry).await?;
                 state.apply(at, entry, charge)?;
                 if at == through {
                     state.read_back(tail);

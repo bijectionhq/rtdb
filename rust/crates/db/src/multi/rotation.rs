@@ -194,8 +194,19 @@ impl MultiDatabase {
         if named {
             return Err(rotation_busy("A retained root still names the retired generation; flush first"));
         }
-        if self.state().transactions.head().meta.fork_pins().any(|(_, pin)| Lsn(pin.at) < armed.cut) {
-            return Err(rotation_busy("A fork child pins a root sealed under the retired generation"));
+        // A pin's root registers without keys unless it is also retained, so only a retained one says what it names.
+        let retained = self.state().announces.iter()
+            .flat_map(|(previous, newest)| previous.iter().chain([newest]))
+            .map(|announced| ((announced.announce.through.0, announced.announce.root), &announced.announce.keys))
+            .collect::<std::collections::BTreeMap<_, _>>();
+        if self.state().transactions.head().meta.fork_pins()
+            .any(|(_, pin)| retained.get(&(pin.at, pin.root)).is_none_or(|keys| keys.contains(&old)))
+        {
+            return Err(rotation_busy("A fork child pins a root that may reach files or pages sealed under the retired generation"));
+        }
+        let retention = crate::domain::Retention::new(self.options.collection_grace, self.options.drift_micros);
+        if crate::domain::named_generations(self.store.as_ref(), retention, (self.clock)().0).await?.contains(&old) {
+            return Err(rotation_busy("A registered root, or one a collector still walks, names the retired generation"));
         }
         Ok(())
     }

@@ -104,6 +104,8 @@ pub struct FoldImage {
     /// How many live objects are sealed under each incarnation key generation, by `(incarnation, generation)`: the
     /// image names a generation for its files exactly when it counts one here. One entry per generation not yet drained.
     pub sealed: BTreeMap<(Digest, u64), u64>,
+    /// The generations the image's pages may be sealed under, by `(incarnation, generation)`.
+    pub pages: std::collections::BTreeSet<(Digest, u64)>,
 }
 
 impl FoldImage {
@@ -118,6 +120,11 @@ impl FoldImage {
     /// The generations the image's live files are sealed under.
     pub fn sealed_keys(&self) -> impl Iterator<Item = KeyName> + '_ {
         self.sealed.keys().map(|(domain, generation)| KeyName { domain: Incarnation(*domain), generation: *generation })
+    }
+
+    /// The generations the image's pages may be sealed under.
+    pub fn page_keys(&self) -> impl Iterator<Item = KeyName> + '_ {
+        self.pages.iter().map(|(domain, generation)| KeyName { domain: Incarnation(*domain), generation: *generation })
     }
 
     fn count_sealed(&mut self, changes: BTreeMap<(Digest, u64), i64>) {
@@ -291,6 +298,39 @@ impl BoundedCatalog {
     /// The image must be one whose pages are all stored, as an installed one's are.
     pub fn reincarnate(&self, child: Incarnation) -> Self {
         Self { incarnation: child, next_page: 0, ..self.clone() }
+    }
+
+    /// The image an `Announce` journalled under `key` names, its pages sealed under `key` when written.
+    /// Pages are create-only, so moving them to a new generation takes new names: the first announce under a later
+    /// generation of an incarnation the image's pages are already sealed under renames every page, loading each table,
+    /// and the image then counts only `key` for its pages. Any other announce adds `key` to the generations it counts.
+    /// Holder and replay both derive the announced image through this, so it is a function of the image and `key`.
+    pub async fn sealed_under(&self, key: KeyName) -> Result<Self> {
+        let entry = (key.domain.0, key.generation);
+        let mut next = self.clone();
+        if !self.fold.pages.iter().any(|(domain, generation)| *domain == entry.0 && *generation < entry.1) {
+            next.fold.pages.insert(entry);
+            return Ok(next);
+        }
+        for table in self.tables.keys() {
+            let body = match self.resident(table) {
+                Ok(Some(body)) => body,
+                _ => self.load(table).await?,
+            };
+            let mut leaves = OrdMap::new();
+            for (prefix, leaf) in body.cat.leaves.iter() {
+                leaves.insert(prefix.clone(), next.name_page(&LeafPage::of(leaf)));
+            }
+            let page = next.name_page(&TablePage::of(&leaves));
+            let slot = next.tables.get_mut(table).expect("a table of the image");
+            slot.page = page;
+            slot.body = Some(Arc::new(TableBody { cat: body.cat.clone(), leaves }));
+        }
+        let chunks: Vec<Vec<u8>> = self.fold_meta.bytes.chunks(META_PAGE_BYTES).take(self.fold_meta.pages.len()).map(<[u8]>::to_vec).collect();
+        let pages = chunks.into_iter().map(|bytes| next.name_page(&MetaPage { bytes })).collect();
+        next.fold_meta = MetaImage { bytes: Arc::clone(&self.fold_meta.bytes), pages };
+        next.fold.pages = [entry].into();
+        Ok(next)
     }
 
     pub fn incarnation(&self) -> Incarnation { self.incarnation }
@@ -1180,6 +1220,40 @@ mod tests {
         let reached = BoundedCatalog::reachable_pages(delta.root().unwrap(), &store, PageCache::new(MemoryBudget::new(0)));
         let reached: Vec<_> = futures::TryStreamExt::try_collect::<Vec<_>>(reached).await.unwrap();
         assert!(reached.iter().any(|name| name.incarnation == incarnation()), "the child still reaches the parent's pages");
+    }
+
+    #[tokio::test]
+    async fn the_first_announce_under_a_later_generation_renames_every_page_and_counts_only_that_generation() {
+        use futures::TryStreamExt as _;
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let cache = || PageCache::new(MemoryBudget::new(1 << 20));
+        let (first, second) = (KeyName { domain: incarnation(), generation: 1 }, KeyName { domain: incarnation(), generation: 2 });
+        let empty = BoundedCatalog::empty(incarnation(), TableCatalog::default(), &store, cache());
+        let flushed = empty.step(Pos(1), &CatalogEvent::BatchTouch { tables: vec![table()], at: Pos(1) }).unwrap()
+            .step(Pos(2), &flush(0, 1, 100)).unwrap()
+            .sealed_under(first).await.unwrap();
+        assert_eq!(flushed.fold().page_keys().collect::<Vec<_>>(), [first]);
+        let root = written(&flushed, &empty, &store).await;
+        let installed = BoundedCatalog::install(root, &store, PageCache::new(MemoryBudget::new(0))).await.unwrap();
+        assert_eq!(installed.sealed_under(first).await.unwrap().top_digest(), installed.top_digest(),
+            "an announce under a generation the pages already count changes nothing");
+
+        let next = installed.step(Pos(3), &CatalogEvent::BatchTouch { tables: vec![table()], at: Pos(3) }).unwrap()
+            .step(Pos(4), &flush(1, 3, 101)).unwrap();
+        let rotated = next.sealed_under(second).await.unwrap();
+        assert_eq!(rotated.fold().page_keys().collect::<Vec<_>>(), [second]);
+        assert_eq!(rotated.top_digest(), next.sealed_under(second).await.unwrap().top_digest(), "holder and replay derive one image");
+        assert_eq!(rotated.sealed_under(second).await.unwrap().top_digest(), rotated.top_digest());
+        let reached: std::collections::BTreeSet<_> = BoundedCatalog::reachable_pages(written(&rotated, &installed, &store).await, &store, cache())
+            .try_collect().await.unwrap();
+        let before: std::collections::BTreeSet<_> = BoundedCatalog::reachable_pages(root, &store, cache()).try_collect().await.unwrap();
+        assert!(reached.is_disjoint(&before), "no page of the rotated root keeps a name written under the earlier generation");
+        assert_eq!(rotated.tries(&table()).await.unwrap().files().len(), 2);
+
+        let child = Incarnation([4; 32]);
+        let forked = rotated.reincarnate(child).sealed_under(KeyName { domain: child, generation: 1 }).await.unwrap();
+        assert_eq!(forked.fold().page_keys().collect::<Vec<_>>(), [second, KeyName { domain: child, generation: 1 }],
+            "a fork child's pages keep counting the parent's generation until the child's own rotation");
     }
 
     #[tokio::test]

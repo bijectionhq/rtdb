@@ -27,7 +27,7 @@ pub use collection::{Collected, DisposalProgress};
 pub use ledger_key::ledger_generation;
 pub use grant_signature::{check_grant, grant_anchored, grant_digest, issue as grant_issued};
 pub(crate) use grant_signature::sign as sign_grant;
-pub(crate) use collection::{RegisteredPin, RegisteredRoot, Retention, has_registered_root, register_roots, registered_root, unregister_roots};
+pub(crate) use collection::{RegisteredPin, RegisteredRoot, Retention, has_registered_root, named_generations, register_roots, registered_root, unregister_roots};
 #[cfg(test)]
 pub(crate) use collection::forget_roots;
 pub(crate) use jobs::DomainJobs;
