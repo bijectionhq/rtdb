@@ -201,6 +201,54 @@ theorem per_iid_scope_summary_keeps_unrelated_age_separate :
   · intro dirty
     exact (Nat.lt_irrefl 2) dirty.2
 
+private def validTimeGrain : Int := 35 * 86_400_000_000
+
+def catalogFloor (time : Int) : Int :=
+  if time = Span.all.lower ∨ time = Span.all.upper then time
+  else max Span.all.lower (time - time % validTimeGrain)
+
+def catalogCeil (time : Int) : Int :=
+  if time = Span.all.lower ∨ time = Span.all.upper ∨ time % validTimeGrain = 0 then time
+  else min Span.all.upper (time + (validTimeGrain - time % validTimeGrain))
+
+def Bounds.catalogValidTime (bounds : Bounds) : Bounds :=
+  ⟨catalogFloor bounds.lower, catalogCeil bounds.upper⟩
+
+theorem Bounds.catalog_valid_time_covers {bounds : Bounds} {value : Int}
+    (covered : bounds.covers value) (minimum : Span.all.lower ≤ value) (maximum : value ≤ Span.all.upper) :
+    bounds.catalogValidTime.covers value := by
+  constructor
+  · have residue := Int.emod_nonneg bounds.lower (b := validTimeGrain) (by decide)
+    change catalogFloor bounds.lower ≤ value
+    unfold catalogFloor
+    split
+    · exact covered.1
+    · exact Int.max_le.mpr ⟨minimum, Int.le_trans (by omega) covered.1⟩
+  · have residue := Int.emod_lt_of_pos bounds.upper (b := validTimeGrain) (by decide)
+    change value ≤ catalogCeil bounds.upper
+    unfold catalogCeil
+    split
+    · exact covered.2
+    · exact Int.le_min.mpr ⟨maximum, Int.le_trans covered.2 (by omega)⟩
+
+def Summary.catalogValidTimes (summary : Summary) : Summary :=
+  { summary with
+    validFrom := summary.validFrom.catalogValidTime
+    validTo := summary.validTo.catalogValidTime }
+
+theorem catalog_valid_times_preserve_summary_coverage {summary : Summary} {header : Header}
+    (covered : summary.covers header)
+    (fromRepresentable : Span.all.lower ≤ header.validFrom ∧ header.validFrom ≤ Span.all.upper)
+    (toRepresentable : Span.all.lower ≤ header.validTo ∧ header.validTo ≤ Span.all.upper) :
+    summary.catalogValidTimes.covers header := by
+  obtain ⟨iid, validFrom, validTo, systemFrom, position, recency, erase⟩ := covered
+  exact ⟨iid, Bounds.catalog_valid_time_covers validFrom fromRepresentable.1 fromRepresentable.2,
+    Bounds.catalog_valid_time_covers validTo toRepresentable.1 toRepresentable.2, systemFrom, position, recency, erase⟩
+
+theorem catalog_widening_preserves_the_ends_of_time :
+    catalogFloor Span.all.lower = Span.all.lower ∧ catalogCeil Span.all.upper = Span.all.upper := by
+  simp [catalogFloor, catalogCeil]
+
 #print axioms Bounds.covers_left
 #print axioms Bounds.covers_right
 #print axioms optional_covers_left
@@ -213,5 +261,8 @@ theorem per_iid_scope_summary_keeps_unrelated_age_separate :
 #print axioms summarized_erase_has_all_valid_time
 #print axioms summarized_erasure_scope_covers
 #print axioms per_iid_scope_summary_keeps_unrelated_age_separate
+#print axioms Bounds.catalog_valid_time_covers
+#print axioms catalog_valid_times_preserve_summary_coverage
+#print axioms catalog_widening_preserves_the_ends_of_time
 
 end RTDB.Repr.Summary
