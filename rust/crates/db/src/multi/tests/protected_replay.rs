@@ -42,7 +42,7 @@ impl Media {
         let vault_clock = time.clone();
         let keys = self.binding.vault(move || vault_clock.load(Ordering::SeqCst)).unwrap();
         MultiDatabase::new(
-            MultiOptions { database: DATABASE, stream, node: ip(node), lease_micros: LEASE, drift_micros: DRIFT },
+            options(DATABASE, stream, node, Limits { unannounced_bytes: 64 << 20, l0_files_per_table: 64 }),
             journal.clone(), store, Arc::new(keys), Arc::new(move || Timestamp(time.load(Ordering::SeqCst))),
         ).unwrap().with_history_journal(journal)
     }
@@ -62,8 +62,9 @@ async fn protected_replay_recovers_acknowledged_outcomes_cold_after_pool_loss() 
 
     let before = put(1, 1, "captured");
     let captured = writer.transact(&before).await.unwrap();
-    let dependency = writer.write_file(b"replay dependency").await.unwrap();
-    writer.checkpoint(vec![dependency]).await.unwrap();
+    writer.flush().await.unwrap().expect("the captured row is due");
+    writer.transact(&put(5, 5, "second root")).await.unwrap();
+    writer.flush().await.unwrap().expect("the second row is due");
     let floor = writer.retained_floor().unwrap();
     assert!(floor > Lsn(1));
     let mut after = put(2, 2, "journal suffix");
@@ -94,39 +95,16 @@ async fn protected_replay_recovers_acknowledged_outcomes_cold_after_pool_loss() 
     assert_eq!(successor.tx_status(&before.key).await.unwrap(), Receipt { replayed: true, ..captured });
     assert_eq!(successor.tx_status(&after.key).await.unwrap(), Receipt { replayed: true, ..retained.clone() });
     assert_eq!(successor.retained_floor(), Some(floor));
-    let replayed = read_file(successor.store.as_ref(), successor.stream.kms.as_ref(), dependency).await.unwrap();
-    assert_eq!(replayed.bytes.as_slice(), b"replay dependency");
     time.store(121, Ordering::SeqCst);
     assert!(matches!(successor.tick(&live(2)).await.unwrap(), Role::Writer(_)));
     assert_eq!(successor.transact(&after).await.unwrap(), Receipt { replayed: true, ..retained });
     let recovered = successor.tx_status(&in_flight.key).await.unwrap();
     assert_eq!(recovered.outcome, Outcome::Then);
     assert_eq!(successor.transact(&in_flight).await.unwrap(), recovered);
-    assert_eq!(successor.transact(&put(4, 4, "new writer")).await.unwrap().outcome, Outcome::Then);
-    assert_texts(&mut successor, &[(1, "captured"), (2, "journal suffix"), (3, "lost reply"), (4, "new writer")]).await;
-    io.close_and_wait().await;
-    keepers.shutdown().await.unwrap();
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn protected_replay_refuses_to_announce_a_missing_dependency() {
-    let (mut keepers, stream) = signed_keepers().await;
-    let directory = tempfile::tempdir().unwrap();
-    let media = Media::create(directory.path()).await;
-    let (store, io) = media.replay().await;
-    let journal = Arc::new(StreamJournal::for_cluster(&keepers, SIGNED_PRINCIPALS[0]).unwrap());
-    let mut writer = media.database(stream, 1, journal.clone(), store, Arc::new(AtomicI64::new(10)));
-    writer.create().await.unwrap();
-    assert_eq!(writer.tick(&live(1)).await.unwrap(), Role::Writer(Epoch(1)));
-    writer.transact(&put(1, 1, "captured")).await.unwrap();
-    let missing = writer.write_file(b"an incomplete checkpoint dependency").await.unwrap();
-    for root in &media.roots {
-        fs::remove_file(root.join("objects").join(missing.to_string())).unwrap();
-    }
-    let prior = journal.head(stream).await.unwrap();
-    assert!(writer.checkpoint(vec![missing]).await.is_err());
-    assert_eq!(journal.head(stream).await.unwrap(), prior);
-    assert_eq!(writer.retained_floor(), Some(Lsn(1)));
+    let last = successor.transact(&put(4, 4, "new writer")).await.unwrap();
+    assert_eq!(last.outcome, Outcome::Then);
+    assert_eq!(successor.head().cut().basis, last.basis);
+    assert_eq!(successor.tx_status(&[5; 16]).await.unwrap().outcome, Outcome::Then, "the row under the root keeps its receipt");
     io.close_and_wait().await;
     keepers.shutdown().await.unwrap();
 }
