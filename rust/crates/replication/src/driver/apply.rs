@@ -15,7 +15,7 @@ impl ReplicationDriver {
         self.install_classic_transaction(write, search_delta)
             .await?;
         self.rebase_serving()?;
-        self.observe_transaction(replica, write.tx_key, source)
+        self.observe_transaction(replica, write.tx_key(), source)
     }
 
     async fn install_classic_transaction(
@@ -131,6 +131,7 @@ impl ReplicationDriver {
                                 let revision = prepared.revision.lock().take().ok_or_else(|| invalid("Interactive publication lost its prepared revision"))?;
                                 self.partition.install_write(revision, None)?;
                                 self.rebase_serving()?;
+                                self.observe_transaction(record.metadata.position, head.writes().tx_key(), head.source_position())?;
                                 if let Some(rejection) = &prepared.rejected { rejection.settle_prepaid(); }
                             } else {
                                 let delta = confirmed_search_delta(pending.body.search_delta(), message.search_delta.as_ref());
