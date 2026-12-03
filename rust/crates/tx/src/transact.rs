@@ -1196,7 +1196,7 @@ impl TransactState {
             Err(error) if error.is_caller_error() => (Outcome::Refused { error }, Vec::new(), advanced),
             Err(error) => return Err(error),
         };
-        if address_close::has_owned_effects(&effects) || address_close::has_contribution_effects(&effects)
+        if address_close::has_owned_effects(&effects) || address_close::has_protected_append_effects(&effects)
             || address_close::changes_owned_store_table(view.index, &effects)
         {
             return Err(Anomaly::incorrect("rtdb.store/closure-contribution", "An ordinary transaction cannot change native closure state"));
@@ -1268,6 +1268,17 @@ impl TransactState {
                 return Err(store_append_shape());
             }
             seeds.check_append(append, read_guards)?;
+        }
+        let custody_observation = address_close::scan::has_custody_observation(append);
+        if custody_observation {
+            let [write] = append.writes.as_slice() else { return Err(store_append_shape()); };
+            let Some((original, _, generation, _)) = writer else { return Err(store_append_shape()); };
+            if generation == 0 || close_batch.is_some() || epoch_seeds.is_some() || timed_store.is_some()
+                || !append.bounds.is_empty() || !append.derives.is_empty() || append.alternative.is_some()
+            {
+                return Err(store_append_shape());
+            }
+            address_close::scan::check_custody_observation(write, original, read_guards)?;
         }
         if append.writes.iter().chain(append.alternative.iter().flat_map(|denial| &denial.writes))
             .any(|write| is_contribution_key(&write.key)) && !writer.is_some_and(|(_, _, generation, _)| generation > 0)
@@ -1551,6 +1562,12 @@ impl TransactState {
                     Some(stamped) => stamped,
                     None => stamp_writes(writes, stamp)?,
                 };
+                if custody_observation {
+                    let trusted = view.index.view(MAIN_BRANCH, At::Latest, Layer::Merged, guard_time)?;
+                    if trusted.store_value(&append.writes[0].key)?.is_some() {
+                        return Err(store_append_shape());
+                    }
+                }
                 if derived.iter().any(|(key, _)| is_contribution_key(key))
                     || bound_updates.keys().any(|key| is_contribution_key(key))
                     || writes.iter().zip(&stamped).any(|(write, (key, _))| {
@@ -1561,7 +1578,9 @@ impl TransactState {
                 }
                 let ordinary_writes = || derived.iter().chain(&stamped).map(|(key, _)| key.as_slice())
                     .chain(bound_updates.keys().map(Vec::as_slice));
-                if ordinary_writes().any(owns_address_key) {
+                if ordinary_writes().any(|key| owns_address_key(key)
+                    || (!custody_observation && address_close::scan::is_custody_observation_key(key)))
+                {
                     return Err(Anomaly::incorrect("rtdb.store/address-close-overlap", "An ordinary write overlaps receiver-owned address state"));
                 }
                 let address_writes = if store_apply::should_stage_primary_closes(&apply_decision) && let Some(closes) = close_batch {

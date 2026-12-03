@@ -2,7 +2,7 @@ use ::store::order::prefix_successor;
 use rtdb_index::branches::store::{Projection, StoreEntry, StorePage, StoreRead,
     closure_fence::{SCANNED, SCAN_NATIVE_COMPLETION, SCAN_PROGRESS, SCAN_ROUTES}};
 
-use super::{super::*, ADDRESS_CLOSE_ORDINAL_BASE, ClosureRoute, QUEUE,
+use super::{super::*, ADDRESS_CLOSE_ORDINAL_BASE, CLOSE_SOURCE_BYTES, ClosureRoute, QUEUE,
     marker::{ContributionKey, ContributionKind}};
 
 mod page;
@@ -10,6 +10,7 @@ use page::{SCAN_PAGE_ENTRIES, admits_marker_scan_page, admits_native_completion_
     publishes_native_completion};
 
 const CANONICAL: &[u8] = b"\xffrtdb.store.closure-scan.v2\0";
+const CUSTODY_OBSERVED: &[u8] = b"\x00\x04hostowned.closure-custody-observed.v1\0\x01";
 type OrderedPosition = [u8; 24];
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -145,9 +146,63 @@ fn completion_key(route: ClosureRoute, closure: OrderedPosition) -> Vec<u8> {
     key
 }
 
+pub(in crate::transact) fn custody_fence_point(
+    original: [u8; 16], closure: OrderedPosition, input: &[u8], policy: [u8; 32], roster: [u8; 32],
+) -> Result<(Vec<u8>, [u8; 32])> {
+    let subject_tag: u8 = match ContributionKind::from_input(input).ok_or_else(invalid)? {
+        ContributionKind::Epoch => 0,
+        ContributionKind::Fact => 1,
+    };
+    let key = [CUSTODY_OBSERVED, &original, &closure].concat();
+    let mut hash = Sha256::new();
+    hash.update(b"bijection.owned.observed-original-custody-fence.v1\0");
+    hash.update(original);
+    hash.update(closure);
+    hash.update(&input[..CLOSE_SOURCE_BYTES]);
+    hash.update([subject_tag]);
+    hash.update(&input[CLOSE_SOURCE_BYTES..]);
+    hash.update(policy);
+    hash.update(roster);
+    Ok((key, hash.finalize().into()))
+}
+
+pub(in crate::transact) fn is_custody_observation_key(key: &[u8]) -> bool {
+    key.starts_with(CUSTODY_OBSERVED)
+}
+
+pub(in crate::transact) fn has_custody_observation(append: &StoreAppend) -> bool {
+    append.writes.iter().chain(append.alternative.iter().flat_map(|denial| &denial.writes))
+        .any(|write| is_custody_observation_key(&write.key))
+}
+
+pub(in crate::transact) fn check_custody_observation(
+    write: &StoreWrite, original: [u8; 16], guards: &[Guard],
+) -> Result<()> {
+    let invalid_observation = || Anomaly::incorrect("rtdb.store/custody-observation",
+        "A custody observation needs its exact live Original custody point and deciding read");
+    let tail: &[u8; 40] = write.key.strip_prefix(CUSTODY_OBSERVED).and_then(|tail| tail.try_into().ok())
+        .ok_or_else(invalid_observation)?;
+    if tail[..16] != original
+        || write.key_stamp.is_some() || write.value_stamp.is_some()
+        || !write.value.as_deref().is_some_and(|value| value.len() == 32 && value != [0; 32])
+    {
+        return Err(invalid_observation());
+    }
+    let version = u64::from_be_bytes(tail[24..32].try_into().expect("close version width"));
+    let ordinal = u64::from_be_bytes(tail[32..].try_into().expect("close ordinal width"));
+    let range = point(&write.key);
+    if version == 0 || ordinal < ADDRESS_CLOSE_ORDINAL_BASE
+        || !guards.iter().any(|guard| matches!(guard, Guard::Unwritten { range: watched, since }
+            if watched == &range && since.incarnation() == original && since.position() >= version))
+    {
+        return Err(invalid_observation());
+    }
+    Ok(())
+}
+
 pub(super) fn authenticate_native_coverage(
     index: &BranchIndex, original: [u8; 16], stamp: StoreStamp, ordinal: u64,
-    input: &[u8], routes: &[ClosureRoute],
+    input: &[u8], routes: &[ClosureRoute], policy: [u8; 32], roster: [u8; 32],
 ) -> Result<Option<NativeClosureCoverage>> {
     let head = index.head();
     if original != head.basis.incarnation() || routes.is_empty() || stamp.version >= head.basis.position() {
@@ -158,12 +213,22 @@ pub(super) fn authenticate_native_coverage(
     let mut closure = [0; 24];
     closure[..16].copy_from_slice(&stamp.encode());
     closure[16..].copy_from_slice(&ordinal.to_be_bytes());
+    let (fence_key, expected_fence) = custody_fence_point(original, closure, input, policy, roster)?;
+    let Some(fence) = page(&view, point(&fence_key), None, 1)?.entries.into_iter().next() else { return Ok(None); };
+    let written = fence.written.position();
+    let writer_at_fence = index.store_writer_claim_at(written).is_some_and(|writer| writer.generation < written);
+    if !admits_native_completion_observation(
+        fence.key == fence_key, fence.written.incarnation() == original && writer_at_fence,
+        stamp.version, written, head.basis.position(), fence.value.as_deref() == Some(expected_fence.as_slice()),
+    ) { return Ok(None); }
     let input_sha256: [u8; 32] = Sha256::digest(input).into();
     let mut hash = Sha256::new();
-    hash.update(b"rtdb.store/closure-native-roster/v1\0");
+    hash.update(b"rtdb.store/closure-native-roster/v2\0");
     hash.update(original);
     hash.update(closure);
     hash.update(input_sha256);
+    hash.update(fence.written.to_bytes());
+    hash.update(expected_fence);
     for route in routes {
         let key = completion_key(*route, closure);
         let Some(entry) = page(&view, point(&key), None, 1)?.entries.into_iter().next() else { return Ok(None); };

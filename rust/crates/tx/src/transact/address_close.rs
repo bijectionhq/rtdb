@@ -457,8 +457,8 @@ pub(super) fn changes_owned_store_table(index: &super::BranchIndex, effects: &[B
     })
 }
 
-pub(super) fn has_contribution_effects(effects: &[BranchEffect]) -> bool {
-    effects.iter().filter_map(store_effect_key).any(is_contribution_key)
+pub(super) fn has_protected_append_effects(effects: &[BranchEffect]) -> bool {
+    effects.iter().filter_map(store_effect_key).any(|key| is_contribution_key(key) || scan::is_custody_observation_key(key))
 }
 
 fn store_effect_key(effect: &BranchEffect) -> Option<&[u8]> {
@@ -493,8 +493,9 @@ pub(super) fn check_contribution_record(index: &super::BranchIndex, tx: &super::
     use super::{Guard, MAIN_BRANCH, Outcome, Timestamp, VALUE_COLUMN, Value, invalid_record, stamp_writes};
 
     let actual = || tx.effects.iter().filter(|effect| store_effect_key(effect).is_some_and(is_contribution_key));
+    let custody_observation = tx.effects.iter().filter_map(store_effect_key).any(scan::is_custody_observation_key);
     let Some(reading) = tx.receipt.store_reading else {
-        return if actual().next().is_none() { Ok(None) } else { Err(invalid_record()) };
+        return if !custody_observation && actual().next().is_none() { Ok(None) } else { Err(invalid_record()) };
     };
     let canonical = tx.request.as_ref().ok_or_else(invalid_record)?;
     let request = canonical.decode().map_err(|_| invalid_record())?;
@@ -536,7 +537,7 @@ pub(super) fn check_contribution_record(index: &super::BranchIndex, tx: &super::
     // the predecessor, including the absence of an unsupported certificate.
     let may_certify = !writes.is_empty() && !append.derives.is_empty()
         && tx.receipt.outcome == Outcome::Then;
-    Ok(may_certify.then_some(request))
+    Ok((may_certify || custody_observation || scan::has_custody_observation(append)).then_some(request))
 }
 
 pub(super) struct NoStoreClaims;

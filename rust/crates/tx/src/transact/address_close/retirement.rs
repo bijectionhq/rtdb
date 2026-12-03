@@ -77,7 +77,8 @@ impl OriginalFactClose {
         let close = &self.request;
         let stamp = StoreStamp { micros: close.first_micros, version: close.first_version };
         let input = [close.source.queue_source().as_slice(), close.id.0.as_bytes()].concat();
-        scan::authenticate_native_coverage(index, close.original, stamp, close.first_ordinal, &input, &self.routes)
+        scan::authenticate_native_coverage(index, close.original, stamp, close.first_ordinal, &input, &self.routes,
+            self.policy_sha256, self.routes_sha256)
     }
 
     /// The caller validates the canonical route order before hashing it.
@@ -270,7 +271,8 @@ impl OriginalEpochClose {
         let close = &self.request;
         let stamp = StoreStamp { micros: close.close_micros, version: close.close_version };
         let input = [close.source.queue_source().as_slice(), &close.family_token, &close.epoch.to_be_bytes()].concat();
-        scan::authenticate_native_coverage(index, close.original, stamp, close.close_ordinal, &input, &self.routes)
+        scan::authenticate_native_coverage(index, close.original, stamp, close.close_ordinal, &input, &self.routes,
+            self.policy_sha256, self.routes_sha256)
     }
 
     pub fn authenticate(index: &BranchIndex, request: EpochCloseRetirementRequest) -> Result<Option<Self>> {

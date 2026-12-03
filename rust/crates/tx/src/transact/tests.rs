@@ -922,9 +922,33 @@ fn closure_scan_retires_unique_lease_edges_and_the_exact_expiry_key() {
     let Some(Decision::Append { position: 7, record }) = pipeline.decide_closure_scan(another_route, writer, Timestamp(70)).unwrap()
         else { panic!("expected completion of the second route"); };
     state.apply(7, TransactionRecord::decode(&record).unwrap()).unwrap();
+    assert!(original.native_coverage(state.index()).unwrap().is_none());
+
+    let order: [u8; 24] = [StoreStamp { micros: 50, version: 5 }.encode().as_slice(), &(1u64 << 63).to_be_bytes()]
+        .concat().try_into().unwrap();
+    let input = [route.partition.as_slice(), &route.world, &route.relation, &family_token, &0u64.to_be_bytes()].concat();
+    let (key, digest) = address_close::scan::custody_fence_point(INCARNATION, order, &input,
+        original.policy_sha256(), original.routes_sha256()).unwrap();
+    let record_custody = |command, since, value| store_append(command, since,
+        vec![KeyRange { start: key.clone(), end: Some([key.as_slice(), &[0]].concat()) }],
+        vec![StoreWrite { key: key.clone(), value: Some(value), key_stamp: None, value_stamp: None }], Window::default());
+    assert!(state.resolve(&record_custody(11, 7, digest.to_vec()), 8, Timestamp(80), DEFAULT, &claims()).is_err());
+    let mut wrong = state.clone();
+    commit(&mut wrong, 8, &admit(record_custody(12, 7, [1; 32].to_vec())));
+    assert!(original.native_coverage(wrong.index()).unwrap().is_none());
+
+    let command = admit(record_custody(13, 7, digest.to_vec()));
+    let prepared = plan(&state, &command, 8, 80, DEFAULT);
+    let TransactionRecord::Tx(tx) = prepared.record() else { panic!("expected a custody observation"); };
+    let mut missing = tx.clone();
+    missing.effects.clear();
+    assert!(state.clone().apply(8, TransactionRecord::Tx(missing)).is_err());
+    apply(&mut state, 8, prepared.record()).unwrap();
     let coverage = original.native_coverage(state.index()).unwrap().unwrap();
-    assert_eq!(coverage.observed_at, 7);
+    assert_eq!(coverage.observed_at, 8);
     assert_ne!(coverage.commitment, [0; 32]);
+    let replace = admit(record_custody(14, 8, [1; 32].to_vec()));
+    assert!(state.resolve(&replace, 9, Timestamp(90), DEFAULT, &claims()).is_err());
 }
 
 #[test]
