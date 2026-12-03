@@ -385,6 +385,8 @@ Unit opens can use a cached generation key until its 30-second lease expires. [G
 Work waiting on erasure returns `rtdb/erasure-pending` with SQLSTATE `40001` or a Flight SQL retry delay.
 A read of a destroyed unit returns `rtdb/unit-erased` with SQLSTATE `42501` or Flight SQL `PermissionDenied`. [Pgwire error mapping](../rust/crates/pgwire/src/error.rs) · [Flight SQL error mapping](../rust/crates/flight-sql/src/v1/error.rs)
 A Multi read at an older cut receives `rtdb/erasure-pending` when a scanned table has a later erase and a file that still needs its rewrite. [Read admission](../rust/crates/node/src/serving/cut.rs)
+The rewrite gathers ancestor erases through each inherited fork cut and leaves tainted files pending when the mask lacks evidence for the table's latest erase. [Ancestor notice source](../rust/crates/db/src/multi/notices.rs) · [Erase mask](../rust/crates/maintenance/src/erase_mask.rs)
+An applied descendant notice retains the original erasure deadline.
 The current notice handler submits an entity-wide ERASE in each descendant.
 DEC-E11 requires an inherited event bound to preserve the descendant's later writes to the same entity.
 An unreadable notice stops advancement of that ancestor's notice cursor.
@@ -393,6 +395,7 @@ The composed path still needs coverage for the inherited bound, deadline refusal
 The park and release paths arm durable control-plane items for unfinished rotations, lagging descendants and destruction deadlines. A due item can activate the incarnation for reclamation. [Due-item planner](../rust/crates/multi/src/agent/owed.rs) · [Due-item reconciler](../rust/crates/multi/src/reconcile.rs)
 Holder residences install the commit-time sink, which attempts to arm the full outstanding set before replying.
 Each set carries its journal position, and a stored item rejects writes and clears from an older fold.
+At the same position, the exact deadline recorded during park takes priority over a serving holder's covering wake time.
 An arming failure is logged and leaves the next reclaim pass or control-plane reconciliation to retry.
 The composed deadline gate still needs a crash test between acknowledgement and the next pass, including failure to arm. [Holder wiring](../rust/crates/multi/src/application/residence.rs) · [Commit-time sink](../rust/crates/db/src/multi/obligation_sink.rs)
 
