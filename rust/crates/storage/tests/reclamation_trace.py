@@ -42,6 +42,43 @@ def check_trace(checker, verification, path, rows, expected_rejection=None):
     print(f"Negative control: {rejected.stderr.strip()}")
 
 
+def session_expiry(rows):
+    transitions = ["register_session", "replace_session", "renew_session", "expire_session"]
+    updates = [
+        row for row in rows
+        if row["event"] == "reclamation_cas"
+        and row.get("change") in transitions
+        and row["outcome"] == "committed"
+    ]
+    if [row["change"] for row in updates] != transitions:
+        sys.exit("The storage trace differed from the fixture's committed session changes.")
+    registration, replacement, renewal, expiry = (row["session"] for row in updates)
+    if (
+        registration["cuts"] != [{"first": 2, "last": None}]
+        or replacement["cuts"] != [{"first": 2, "last": 2}, {"first": 4, "last": None}]
+        or renewal["cuts"] != replacement["cuts"]
+        or expiry["observed_renewal_revision"] != renewal["renewal_revision"]
+        or expiry["renewal_revision"] is not None
+        or expiry["cuts"]
+    ):
+        sys.exit("The storage trace differed from the fixture's durable session coverage or expiry.")
+    local = [row for row in rows if "slot_sequence" in row]
+    if [row["event"] for row in local] != [
+        "reclamation_local_admit", "reclamation_io_begin", "reclamation_local_close",
+        "reclamation_io_drain", "reclamation_local_drop",
+    ]:
+        sys.exit("The storage trace differed from the fixture's local slot drainage.")
+    if (
+        any(row["database"] != updates[0]["database"] for row in local)
+        or any(row["session"] != registration["identity"] for row in local)
+        or len({row["slot_sequence"] for row in local}) != 1
+        or local[0]["cut"] != 2
+        or not local[1]["seq"] < updates[3]["seq"] < local[2]["seq"]
+    ):
+        sys.exit("The storage trace differed from the fixture's admitted slot and cut.")
+    return expiry, replacement["renewal_revision"]
+
+
 def main():
     root = Path(__file__).resolve().parents[4]
     verification = root / "verification/rtdb"
@@ -55,6 +92,8 @@ def main():
         root, heavy, "delete_granted_retires_late_bytes_without_deleting_an_equal_allocation",
     )
     trim = capture(root, heavy, "ledger_trim_witnesses_require_a_committed_cover_and_the_exact_source")
+    sessions = capture(root, heavy, "ledger_native_trace_captures_session_coverage_expiry_and_drain")
+    expiry, old_renewal = session_expiry(sessions)
     first_delete = next(
         (row for row in deletion if row["event"] == "reclamation_delete_confirmed"), None,
     )
@@ -103,6 +142,14 @@ def main():
         check_trace(
             checker, verification, trim_path, trim,
             "replica trim regresses or exceeds the applied head",
+        )
+
+        session_path = Path(directory) / "session.jsonl"
+        check_trace(checker, verification, session_path, sessions)
+        expiry["observed_renewal_revision"] = old_renewal
+        check_trace(
+            checker, verification, session_path, sessions,
+            "session expiry compares an old renewal",
         )
 
 

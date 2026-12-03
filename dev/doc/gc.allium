@@ -693,6 +693,7 @@ contract LedgerBackedObjectCollection {
         -- A process admits provider work at cuts covered by its acknowledged session roots.
         -- A pending change requires both the acknowledged and proposed coverage for new admission.
         -- Closing a process-local view stops new admission and keeps its root until its last admitted provider operation drains.
+        -- The local transition observations identify the same slot by database, session and sequence from admission through final drop.
         -- The session records a new renewal coordinate in the ledger while a view or admitted operation holds its coverage.
         -- Each renewal identifies its complete process incarnation.
         -- The installed writer compares the exact observed renewal when ending a silent session.

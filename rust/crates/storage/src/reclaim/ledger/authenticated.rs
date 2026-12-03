@@ -16,7 +16,7 @@ use crate::{
         deletion::ConfirmedDeletion,
         image,
         names::{ObjectCoordinate, legacy_incarnation},
-        trace::{CasChange, CasObservation, observe_grant},
+        trace::{CasChange, CasObservation, SessionObservation, SessionTransition, observe_grant},
     },
     sealing::cipher::Cipher,
 };
@@ -464,7 +464,7 @@ impl ReclamationSnapshot {
         id: RootId,
         target: &Target,
     ) -> bool {
-        self.session_cut_roots(session)
+        session_cut_roots(&self.state, session)
             .any(|(own, root)| own == id && &root.target == target)
     }
 
@@ -478,7 +478,15 @@ impl ReclamationSnapshot {
         let state = rtdb_reclaim::retain_session(&self.state, edges, session, root, target)
             .map_err(refused)?;
         self.renewals.insert(session, self.storage.next_revision()?);
-        self.cas(state, "register_session", &[]).await
+        self.cas(
+            state,
+            CasChange::Session {
+                session,
+                transition: SessionTransition::Register,
+            },
+            &[],
+        )
+        .await
     }
 
     pub fn session_renewals(&self) -> impl Iterator<Item = SessionRenewal> + '_ {
@@ -495,7 +503,8 @@ impl ReclamationSnapshot {
         mut self,
         session: Incarnation,
     ) -> Result<CasOutcome> {
-        if !self.renewals.contains_key(&session) || self.session_cut_roots(session).next().is_none()
+        if !self.renewals.contains_key(&session)
+            || session_cut_roots(&self.state, session).next().is_none()
         {
             return Err(Anomaly::new(
                 AnomalyCategory::Conflict,
@@ -505,7 +514,15 @@ impl ReclamationSnapshot {
         }
         self.renewals.insert(session, self.storage.next_revision()?);
         let same = self.state.clone();
-        self.cas(same, "renew_session", &[]).await
+        self.cas(
+            same,
+            CasChange::Session {
+                session,
+                transition: SessionTransition::Renew,
+            },
+            &[],
+        )
+        .await
     }
 
     /// Ends a silent session while the observed renewal still matches this revision.
@@ -528,7 +545,17 @@ impl ReclamationSnapshot {
         )
         .map_err(refused)?;
         self.renewals.remove(&observed.session);
-        self.cas(state, "expire_session", &[]).await
+        self.cas(
+            state,
+            CasChange::Session {
+                session: observed.session,
+                transition: SessionTransition::Expire {
+                    observed_renewal_revision: observed.revision,
+                },
+            },
+            &[],
+        )
+        .await
     }
 
     pub(in crate::reclaim) fn has_session_coverage(
@@ -536,8 +563,7 @@ impl ReclamationSnapshot {
         session: Incarnation,
         targets: &[Target],
     ) -> bool {
-        let current = self
-            .session_cut_roots(session)
+        let current = session_cut_roots(&self.state, session)
             .map(|(_, entry)| &entry.target)
             .collect::<Vec<_>>();
         current.len() == targets.len() && targets.iter().all(|target| current.contains(&target))
@@ -558,7 +584,7 @@ impl ReclamationSnapshot {
                 Err(reason) => return Ok(SessionWrite::Refused(reason)),
             };
         }
-        for (root, _) in self.session_cut_roots(session) {
+        for (root, _) in session_cut_roots(&self.state, session) {
             state = match rtdb_reclaim::release(&state, root, Reason::Released) {
                 Ok(state) => state,
                 Err(reason) => return Ok(SessionWrite::Refused(reason)),
@@ -566,25 +592,32 @@ impl ReclamationSnapshot {
         }
         self.renewals.insert(session, self.storage.next_revision()?);
         Ok(SessionWrite::Written(
-            self.cas(state, "replace_session", &[]).await?,
+            self.cas(
+                state,
+                CasChange::Session {
+                    session,
+                    transition: SessionTransition::Replace,
+                },
+                &[],
+            )
+            .await?,
         ))
     }
 
-    pub(in crate::reclaim) async fn fence_session_attempt(self) -> Result<CasOutcome> {
-        let same = self.state.clone();
-        self.cas(same, "fence_session", &[]).await
-    }
-
-    fn session_cut_roots(
-        &self,
+    pub(in crate::reclaim) async fn fence_session_attempt(
+        self,
         session: Incarnation,
-    ) -> impl Iterator<Item = (RootId, &rtdb_reclaim::Root)> {
-        self.state.roots().filter(move |(_, entry)| {
-            entry.owner == Owner::Session(session)
-                && entry.target.cuts.is_some()
-                && entry.target.names.is_empty()
-                && entry.target.from.is_none()
-        })
+    ) -> Result<CasOutcome> {
+        let same = self.state.clone();
+        self.cas(
+            same,
+            CasChange::Session {
+                session,
+                transition: SessionTransition::Fence,
+            },
+            &[],
+        )
+        .await
     }
 
     /// Reopens an advanced replica trim floor after an uncertain CAS.
@@ -715,15 +748,43 @@ impl ReclamationSnapshot {
         let binding = associated(database, revision);
         let plaintext = encode(&state, &self.renewals, &self.erasure)?;
         let sealed = self.cipher.seal(&binding, &plaintext)?;
-        let observation = rtdb_types::dst_trace::enabled().then(|| CasObservation {
-            database,
-            epoch: state.epoch(),
-            head: state.head(),
-            change: change.into(),
-            grants: grants.to_vec(),
+        let observation = rtdb_types::dst_trace::enabled().then(|| {
+            let change = change.into();
+            let session = if let CasChange::Session { session, .. } = &change {
+                let mut cuts: Vec<_> = session_cut_roots(&state, *session)
+                    .filter_map(|(_, root)| root.target.cuts)
+                    .collect();
+                cuts.sort_unstable_by_key(|cuts| (cuts.first(), cuts.last()));
+                Some(SessionObservation {
+                    renewal_revision: self.renewals.get(session).copied(),
+                    cuts,
+                })
+            } else {
+                None
+            };
+            CasObservation {
+                database,
+                epoch: state.epoch(),
+                head: state.head(),
+                change,
+                session,
+                grants: grants.to_vec(),
+            }
         });
         self.storage.cas_observed(sealed, observation).await
     }
+}
+
+fn session_cut_roots(
+    state: &State,
+    session: Incarnation,
+) -> impl Iterator<Item = (RootId, &rtdb_reclaim::Root)> {
+    state.roots().filter(move |(_, entry)| {
+        entry.owner == Owner::Session(session)
+            && entry.target.cuts.is_some()
+            && entry.target.names.is_empty()
+            && entry.target.from.is_none()
+    })
 }
 
 fn associated(database: Incarnation, revision: u64) -> String {
@@ -1080,6 +1141,88 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn ledger_native_trace_captures_session_coverage_expiry_and_drain() {
+        capture_native_trace();
+        let directory = tempfile::tempdir().unwrap();
+        let local = LocalStore::open(directory.path()).unwrap();
+        let ledger = Arc::new(ReclamationLedger::new(
+            Ledger::local(&local),
+            Incarnation([11; 32]),
+            Arc::new(Cipher::new(&[1; 32]).unwrap()),
+        ));
+        ledger.initialize(1, Bytes::new()).await.unwrap();
+        assert!(matches!(
+            ledger
+                .read()
+                .await
+                .unwrap()
+                .advance_head(1, 4, &EmptyEdges)
+                .await
+                .unwrap(),
+            CasOutcome::Committed { .. }
+        ));
+        let roots = SessionRegistration::new(Arc::clone(&ledger), 2)
+            .register(4, &EmptyEdges)
+            .await
+            .unwrap();
+        let root = roots.admit(2, 0).unwrap();
+        let view = HeldView::rooted(Arc::new(()), root.clone());
+        let region = IoRegion::new();
+        let (entered, started) = tokio::sync::oneshot::channel();
+        let (finish, finished) = tokio::sync::oneshot::channel();
+        let read = tokio::spawn(IoRegion::reading(view, {
+            let region = region.clone();
+            async move {
+                region
+                    .run_async(async {
+                        entered.send(()).unwrap();
+                        finished.await.unwrap();
+                        Ok(())
+                    })
+                    .await
+            }
+        }));
+        started.await.unwrap();
+        assert_eq!(
+            roots.refresh(4, 10, 5, None, &EmptyEdges).await.unwrap(),
+            CoverageUpdate::Adopted
+        );
+        let before = ledger
+            .read()
+            .await
+            .unwrap()
+            .session_renewals()
+            .next()
+            .unwrap();
+        assert!(matches!(
+            roots.renew().await.unwrap(),
+            Some(CasOutcome::Committed { .. })
+        ));
+        let snapshot = ledger.read().await.unwrap();
+        let renewed = snapshot.session_renewals().next().unwrap();
+        assert!(renewed.revision() > before.revision());
+        assert_eq!(
+            snapshot.expire_session(1, before).await.unwrap(),
+            CasOutcome::Conflict
+        );
+        let snapshot = ledger.read().await.unwrap();
+        assert!(matches!(
+            snapshot.expire_session(1, renewed).await.unwrap(),
+            CasOutcome::Committed { .. }
+        ));
+        root.close();
+        assert!(roots.holds_local());
+        finish.send(()).unwrap();
+        read.await.unwrap().unwrap();
+        region.close_and_wait().await;
+        assert!(!roots.holds_local());
+        assert_eq!(
+            root.classify_missing().await.unwrap(),
+            rtdb_reclaim::ReadOutcome::Refusal(Reason::SessionExpired)
+        );
+    }
+
+    #[tokio::test]
     async fn io_region_session_writers_share_the_registered_producer_and_sequence() {
         let (ledger, roots) = acknowledged_session().await;
         let objects: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
@@ -1109,7 +1252,7 @@ mod tests {
         let fence = ledger.read().await.unwrap();
         assert_eq!(fence.revision(), delayed.revision());
         assert!(matches!(
-            fence.fence_session_attempt().await.unwrap(),
+            fence.fence_session_attempt(roots.session()).await.unwrap(),
             CasOutcome::Committed { .. }
         ));
         let newer = Target {

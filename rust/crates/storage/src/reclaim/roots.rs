@@ -1,9 +1,12 @@
-use std::sync::Arc;
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
 
 use parking_lot::Mutex;
 use rtdb_reclaim::{
-    Age, Cuts, Edges, Incarnation, IoPermit, LocalId, Position, Proposal, ReadOutcome, RootError,
-    RootId, RootTable, Target,
+    Age, Cuts, Dropped, Edges, Incarnation, IoPermit, LocalId, Position, Proposal, ReadOutcome,
+    RootError, RootId, RootTable, Target,
 };
 use rtdb_types::Anomaly;
 use uuid::Uuid;
@@ -14,6 +17,7 @@ use super::{
     allocate::AllocationWriter,
     ledger::{CasOutcome, ReclamationLedger, SessionWrite, refusal},
     names::legacy_incarnation,
+    trace::{LocalChange, observe_local},
 };
 
 /// The process-local slots protected by one session's committed ledger coverage.
@@ -131,11 +135,14 @@ impl SessionRoots {
         cut: Position,
         at: Age,
     ) -> std::result::Result<Arc<ReadRoot>, RootError> {
-        let local = self.table.lock().admit(cut, at)?;
+        let mut table = self.table.lock();
+        let local = table.admit(cut, at)?;
+        observe_local(self.ledger.database(), local, LocalChange::Admit { cut });
         Ok(Arc::new(ReadRoot {
             session: self.clone(),
             local,
             cut,
+            closed: AtomicBool::new(false),
         }))
     }
 
@@ -191,7 +198,9 @@ impl SessionRoots {
                     if !snapshot.has_session_coverage(self.session(), &targets) {
                         if earlier.is_some_and(|old| snapshot.revision() <= old) {
                             // Fence an earlier cancelled or ambiguous CAS before reopening old-only admissions.
-                            if snapshot.fence_session_attempt().await? == CasOutcome::Conflict {
+                            if snapshot.fence_session_attempt(self.session()).await?
+                                == CasOutcome::Conflict
+                            {
                                 return Ok(CoverageUpdate::Conflict);
                             }
                             snapshot = self.ledger.read().await?;
@@ -242,6 +251,7 @@ pub struct ReadRoot {
     session: Arc<SessionRoots>,
     local: LocalId,
     cut: Position,
+    closed: AtomicBool,
 }
 
 impl ReadRoot {
@@ -258,18 +268,28 @@ impl ReadRoot {
 
     /// Stops admitting reads and releases this slot when provider work drains.
     pub fn close(&self) {
-        self.session.table.lock().drop_local(self.local);
+        let mut table = self.session.table.lock();
+        if self.closed.swap(true, Ordering::Relaxed) {
+            return;
+        }
+        let result = table.drop_local(self.local);
+        let database = self.session.ledger.database();
+        observe_local(database, self.local, LocalChange::Close);
+        if result == Dropped::Dropped {
+            observe_local(database, self.local, LocalChange::Drop);
+        }
     }
 
     pub(crate) fn begin_io(&self) -> Result<Arc<RootIo>> {
-        let permit = self
-            .session
-            .table
-            .lock()
-            .begin_io(self.local)
-            .map_err(|error| {
-                Error::Closed(format!("The held view cannot admit more I/O: {error:?}"))
-            })?;
+        let mut table = self.session.table.lock();
+        let permit = table.begin_io(self.local).map_err(|error| {
+            Error::Closed(format!("The held view cannot admit more I/O: {error:?}"))
+        })?;
+        observe_local(
+            self.session.ledger.database(),
+            self.local,
+            LocalChange::Begin,
+        );
         Ok(Arc::new(RootIo {
             session: self.session.clone(),
             permit: Some(permit),
@@ -292,11 +312,15 @@ impl Drop for RootIo {
     fn drop(&mut self) {
         let permit = self.permit.take().expect("I/O permit is finished once");
         let mut table = self.session.table.lock();
-        if let Some(local) = table
+        let local = permit.local_id();
+        let database = self.session.ledger.database();
+        let dropped = table
             .finish_io(permit)
-            .expect("The I/O slot stays live until its permit finishes")
-        {
+            .expect("The I/O slot stays live until its permit finishes");
+        observe_local(database, local, LocalChange::Drain);
+        if let Some(local) = dropped {
             table.drop_local(local);
+            observe_local(database, local, LocalChange::Drop);
         }
     }
 }

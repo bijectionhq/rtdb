@@ -1,4 +1,6 @@
-use rtdb_reclaim::{Epoch, Grant, Incarnation, Name, Position, Settled, SourcePosition, Src};
+use rtdb_reclaim::{
+    Cuts, Epoch, Grant, Incarnation, LocalId, Name, Position, Settled, SourcePosition, Src,
+};
 use rtdb_types::{
     Result, dst_trace,
     kernel::{Cut, Intake, KeyName, ObjectName, Pos},
@@ -7,11 +9,49 @@ use serde_json::{Value, json};
 
 pub(super) enum CasChange {
     Other(&'static str),
+    Session {
+        session: Incarnation,
+        transition: SessionTransition,
+    },
     TrimReplica(Position),
     TrimSource {
         source: Src,
         through: SourcePosition,
     },
+}
+
+pub(super) enum SessionTransition {
+    Register,
+    Replace,
+    Renew,
+    Fence,
+    Expire { observed_renewal_revision: u64 },
+}
+
+impl SessionTransition {
+    fn label(&self) -> &'static str {
+        match self {
+            Self::Register => "register_session",
+            Self::Replace => "replace_session",
+            Self::Renew => "renew_session",
+            Self::Fence => "fence_session",
+            Self::Expire { .. } => "expire_session",
+        }
+    }
+
+    fn observed_renewal_revision(&self) -> Option<u64> {
+        match self {
+            Self::Expire {
+                observed_renewal_revision,
+            } => Some(*observed_renewal_revision),
+            _ => None,
+        }
+    }
+}
+
+pub(super) struct SessionObservation {
+    pub renewal_revision: Option<u64>,
+    pub cuts: Vec<Cuts>,
 }
 
 impl From<&'static str> for CasChange {
@@ -24,6 +64,7 @@ impl CasChange {
     fn label(&self) -> &'static str {
         match self {
             Self::Other(label) => label,
+            Self::Session { transition, .. } => transition.label(),
             Self::TrimReplica(_) => "trim_replica",
             Self::TrimSource { .. } => "trim_source",
         }
@@ -31,7 +72,7 @@ impl CasChange {
 
     fn trim_fields(&self) -> Option<Value> {
         match self {
-            Self::Other(_) => None,
+            Self::Other(_) | Self::Session { .. } => None,
             Self::TrimReplica(through) => Some(json!({"replica": {"through": through}})),
             Self::TrimSource { source, through } => {
                 let identity = match source {
@@ -53,6 +94,7 @@ pub(super) struct CasObservation {
     pub epoch: Option<Epoch>,
     pub head: Position,
     pub change: CasChange,
+    pub session: Option<SessionObservation>,
     pub grants: Vec<Grant>,
 }
 
@@ -90,6 +132,24 @@ fn cas_fields(
         if let Some(trim) = context.change.trim_fields() {
             event["trim"] = trim;
         }
+        if let (
+            CasChange::Session {
+                session,
+                transition,
+            },
+            Some(coverage),
+        ) = (&context.change, &context.session)
+        {
+            event["session"] = json!({
+                "identity": incarnation(*session),
+                "renewal_revision": coverage.renewal_revision,
+                "observed_renewal_revision": transition.observed_renewal_revision(),
+                "cuts": coverage.cuts.iter().map(|cuts| json!({
+                    "first": cuts.first(),
+                    "last": cuts.last(),
+                })).collect::<Vec<_>>(),
+            });
+        }
         event["grants"] = json!(
             context
                 .grants
@@ -99,6 +159,39 @@ fn cas_fields(
         );
     }
     event
+}
+
+pub(super) enum LocalChange {
+    Admit { cut: Position },
+    Begin,
+    Close,
+    Drain,
+    Drop,
+}
+
+pub(super) fn observe_local(database: Incarnation, slot: LocalId, change: LocalChange) {
+    let label = match change {
+        LocalChange::Admit { .. } => "reclamation_local_admit",
+        LocalChange::Begin => "reclamation_io_begin",
+        LocalChange::Close => "reclamation_local_close",
+        LocalChange::Drain => "reclamation_io_drain",
+        LocalChange::Drop => "reclamation_local_drop",
+    };
+    dst_trace::record(label, || {
+        let mut event = local_fields(database, slot.session(), slot.sequence());
+        if let LocalChange::Admit { cut } = change {
+            event["cut"] = json!(cut);
+        }
+        event
+    });
+}
+
+fn local_fields(database: Incarnation, session: Incarnation, sequence: u64) -> Value {
+    json!({
+        "database": incarnation(database),
+        "session": incarnation(session),
+        "slot_sequence": sequence,
+    })
 }
 
 pub(super) fn observe_grant(grant: &Grant, revision: u64) {
@@ -162,6 +255,74 @@ mod tests {
     use super::*;
 
     #[test]
+    fn ledger_trace_local_slots_bind_the_complete_database_and_session() {
+        let database = Incarnation([4; 32]);
+        let mut first = [0; 32];
+        first[31] = 3;
+        let mut second = first;
+        second[0] = 2;
+        let capture = |session| local_fields(database, Incarnation(session), u64::MAX);
+        let first = capture(first);
+        let second = capture(second);
+        let database_hex = "04".repeat(32);
+        assert_eq!(first["database"].as_str(), Some(database_hex.as_str()));
+        assert_eq!(first["slot_sequence"], u64::MAX);
+        assert_ne!(first["session"], second["session"]);
+    }
+
+    #[test]
+    fn ledger_trace_records_session_coverage_and_the_compared_expiry_renewal() {
+        let session = Incarnation([5; 32]);
+        let mut context = CasObservation {
+            database: Incarnation([4; 32]),
+            epoch: Some(1),
+            head: 13,
+            change: CasChange::Session {
+                session,
+                transition: SessionTransition::Replace,
+            },
+            session: Some(SessionObservation {
+                renewal_revision: Some(8),
+                cuts: vec![Cuts::point(2), Cuts::suffix(9)],
+            }),
+            grants: Vec::new(),
+        };
+        let changed = cas_fields(Some(&context), 7, 8, &Ok(true));
+        assert_eq!(changed["change"], "replace_session");
+        assert_eq!(
+            changed["session"],
+            json!({
+                "identity": "05".repeat(32),
+                "renewal_revision": 8,
+                "observed_renewal_revision": null,
+                "cuts": [{"first": 2, "last": 2}, {"first": 9, "last": null}],
+            })
+        );
+
+        context.change = CasChange::Session {
+            session,
+            transition: SessionTransition::Expire {
+                observed_renewal_revision: 8,
+            },
+        };
+        context.session = Some(SessionObservation {
+            renewal_revision: None,
+            cuts: Vec::new(),
+        });
+        let changed = cas_fields(Some(&context), 8, 9, &Ok(true));
+        assert_eq!(changed["change"], "expire_session");
+        assert_eq!(
+            changed["session"],
+            json!({
+                "identity": "05".repeat(32),
+                "renewal_revision": null,
+                "observed_renewal_revision": 8,
+                "cuts": [],
+            })
+        );
+    }
+
+    #[test]
     fn ledger_trace_binds_trim_to_the_inclusive_replica_or_exact_source_floor() {
         let cases = [
             (
@@ -198,6 +359,7 @@ mod tests {
                 epoch: Some(1),
                 head: 12,
                 change,
+                session: None,
                 grants: Vec::new(),
             };
             let event = cas_fields(Some(&context), 20, 21, &Ok(true));
@@ -213,6 +375,7 @@ mod tests {
             epoch: Some(u64::MAX),
             head: 12,
             change: "advance_head".into(),
+            session: None,
             grants: Vec::new(),
         };
         let unknown = Err(rtdb_types::Anomaly::fault(
