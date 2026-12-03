@@ -24,6 +24,8 @@ The holder's new Submit frame encodes the principal, retry key, fingerprint and 
 Its applied receipt pairs that decision with its original cut and the outer frame digest from authenticated read-back.
 The Flight data route binds a journal and tenure epoch, then resolves the submission as one adapter operation in the ordered transaction pipeline.
 The live route still needs to reproduce both an applied effect and a refusal after restart. [Durable Submit frame](https://github.com/bijectionhq/rtdb/commit/f6ccfc2035a409953437d10ade6465e3bb9168c5) · [Ordered resolution](https://github.com/bijectionhq/rtdb/commit/f544663ba4ff7ac109eed965a291aad549334959) · [Flight Submit](../rust/crates/flight-sql/src/adapter.rs)
+Submit receipt expiry uses the folded keeper-witnessed lower bound and a retention of one day or the current history window, whichever is shorter.
+The retry gate needs to preserve an expired verdict across a history-window widening, with both a retained receipt and a receipt already outside readable history. [Receipt expiry](https://github.com/bijectionhq/rtdb/commit/c8da9200fc)
 The current RTDB descriptor adds distinct `HoldConflict` and `NameTaken` refusals.
 Bijection's vendored descriptor at `90e606cddde` predates those fields.
 The release gate needs the corresponding client pin and agreement on the typed refusals. [RTDB descriptor](../rust/proto/rtdb.adapter.v1.proto) · [Bijection descriptor](https://github.com/bijectionhq/bijection/blob/90e606cdddee25b9e2bdf89946fe13b56595bf79/crates/rtdb/vendor/rtdb/rtdb.adapter.v1.proto)
