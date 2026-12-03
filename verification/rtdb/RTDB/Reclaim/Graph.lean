@@ -1,3 +1,4 @@
+import RTDB.Reclaim.PageReach
 import RTDB.Reclaim.Name
 
 namespace RTDB.Reclaim
@@ -94,5 +95,18 @@ theorem chain_closure {head first : Position} (valid : first ≤ head) (x : Name
       · have before : first < n + 1 := Nat.lt_of_le_of_ne lo same
         have member := ih (Nat.le_of_lt_succ before) (Nat.le_trans (Nat.le_succ n) hi)
         exact .edge member ⟨n, rfl, rfl, Nat.lt_of_succ_le hi⟩
+
+theorem stale_page_mark_preserves_reach {before after : PageReach.Layout Name}
+    {beforeEdges afterEdges : EdgeRel} {beforeRoots afterRoots : Names} (generation : Name → Nat)
+    (history : PageReach.AdvancesFrom generation before after)
+    (marked : ∀ page, before.reachable page ↔ Reach beforeEdges beforeRoots page)
+    (installed : ∀ page, after.reachable page ↔ Reach afterEdges afterRoots page)
+    {page : Name} (old : generation page ≤ before.frontier)
+    (unmarked : ¬ Reach beforeEdges beforeRoots page) : ¬ Reach afterEdges afterRoots page := by
+  have removable : PageReach.collectible generation before page :=
+    ⟨old, fun observed => unmarked ((marked page).mp observed)⟩
+  intro reachable
+  exact PageReach.stale_mark_preserves_current generation before after history page removable
+    ((installed page).mpr reachable)
 
 end RTDB.Reclaim

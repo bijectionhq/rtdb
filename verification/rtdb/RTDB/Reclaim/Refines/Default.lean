@@ -1,3 +1,4 @@
+import RTDB.Reclaim.CatalogAdmissionFloor
 import RTDB.Reclaim.GenerationRetention
 import RTDB.Reclaim.ReplicaHoldClose
 import RTDB.Reclaim.SnapshotOwnership
@@ -54,5 +55,18 @@ theorem retained_snapshot_is_reachable {initial current : SnapshotOwnership.Stat
     (readers : current.readers > 0) (object : objects name) :
     Reach edges (snapshotRoots current objects) name ∧ current.released = false :=
   ⟨.seed ⟨Or.inr readers, object⟩, SnapshotOwnership.retained_readers_prevent_final_release valid history readers⟩
+
+def catalogRoots (database : Incarnation) (inventory : CatalogAdmissionFloor.Ledger) : Names :=
+  fun name => ∃ cut, some cut ∈ inventory.readers ∧ name = .cut ⟨database, cut⟩
+
+theorem catalog_floor_keeps_admitted_dependency {database : Incarnation}
+    {initial current : CatalogAdmissionFloor.Ledger} {edges : EdgeRel} {cut : Position} {name : Name}
+    (consistent : CatalogAdmissionFloor.consistent initial)
+    (history : CatalogAdmissionFloor.Reachable initial current)
+    (reader : some cut ∈ current.readers) (dependency : edges (.cut ⟨database, cut⟩) name) :
+    CatalogAdmissionFloor.permits current.floor (some cut) ∧
+      Reach edges (catalogRoots database current) name :=
+  ⟨CatalogAdmissionFloor.any_history_preserves_held_readers consistent history (some cut) reader,
+    .edge (.seed ⟨cut, reader, rfl⟩) dependency⟩
 
 end RTDB.Reclaim.Refines.Default
