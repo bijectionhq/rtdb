@@ -396,9 +396,11 @@ impl AdapterChangesRoute for NodeChanges {
         let incomplete = || Reason::IncompleteHistory(proto::Empty {});
         let mut entries: Vec<Option<Vec<Effect<'_, FeedValue<'_>>>>> =
             (after..through).map(|_| None).collect();
-        let mut admissions: Vec<Vec<GroupAdmission>> = (after..through).map(|_| Vec::new()).collect();
+        // A touch the scope cannot see is left out of the history, as the kernel would skip it; every other admission
+        // field is the key's own, so the kernel's admission looks it up by key.
+        let mut admissions = std::collections::BTreeMap::<&[u8], GroupAdmission>::new();
         for touch in &touches {
-            let Some(offset) = touch.at.checked_sub(after + 1).filter(|_| touch.at <= through) else { continue };
+            let Some(offset) = touch.at.checked_sub(after + 1).filter(|_| touch.at <= through && touch.visible) else { continue };
             let effect = match &touch.change {
                 AdapterChange::Put(bytes) => Effect::Key { key: &touch.key, group: FeedValue::Put(bytes) },
                 AdapterChange::Counter(counter) => Effect::Key { key: &touch.key, group: FeedValue::Counter(*counter) },
@@ -408,22 +410,19 @@ impl AdapterChangesRoute for NodeChanges {
                 },
             };
             entries[offset as usize].get_or_insert_with(Vec::new).push(effect);
-            admissions[offset as usize].push(GroupAdmission {
-                visible: touch.visible, withheld: touch.withheld, latest_erasure: touch.latest_erasure,
-            });
+            admissions.insert(&touch.key, GroupAdmission { visible: true, withheld: touch.withheld, latest_erasure: touch.latest_erasure });
         }
-        // The kernel admits each group by reference into `entries`, which no longer moves: its address names its touch.
-        let admitted = entries.iter().zip(&admissions)
-            .flat_map(|(batch, admissions)| batch.iter().flatten().zip(admissions))
-            .map(|(effect, admission)| (std::ptr::from_ref(effect).addr(), *admission))
-            .collect::<std::collections::HashMap<_, _>>();
         let history = Retained { trimmed_through: after, history_floor: after, entries: &entries };
         let mut bounded = request.clone();
         bounded.through = Some(through);
         let max_groups = std::num::NonZeroUsize::new(MAX_CHANGE_GROUPS).expect("a positive group limit");
-        let admit = |_, effect: &_| admitted.get(&std::ptr::from_ref(effect).addr()).copied()
-            .unwrap_or(GroupAdmission { visible: false, withheld: false, latest_erasure: None });
-        let page = match select_changes(history, &bounded, through, wait, max_groups, admit)? {
+        let page = match select_changes(history, &bounded, through, wait, max_groups, |_, effect| {
+            let key = match effect {
+                Effect::Key { key, .. } => *key,
+                Effect::Erase { scope } => scope.bounds().0,
+            };
+            admissions.get(key).copied().unwrap_or(GroupAdmission { visible: false, withheld: false, latest_erasure: None })
+        })? {
             Poll::Ready(page) => page,
             Poll::Pending { .. } => return Ok(Poll::Pending { observed: seen }),
         };

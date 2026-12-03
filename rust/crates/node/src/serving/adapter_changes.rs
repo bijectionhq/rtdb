@@ -35,8 +35,9 @@ pub enum AdapterChange {
     Erase { end: Option<Vec<u8>> },
 }
 
-/// One key's touch at its position, with the feed kernel's admission of it: whether the reading scope may see it,
-/// whether custody withholds it from that scope, and the position of the key's latest erase within the page.
+/// One key's touch at its position, with the feed kernel's admission of it: whether the reading scope may see this
+/// touch, and two facts of the key rather than of the touch, whether custody withholds it from that scope and the
+/// position of the key's latest erase within the page.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AdapterTouch {
     pub at: u64,
