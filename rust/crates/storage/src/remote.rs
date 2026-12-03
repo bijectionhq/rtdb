@@ -22,8 +22,6 @@ pub use crate::{object_store::strong_entity_tag, valid_object_version};
 
 #[path = "remote_catalog.rs"]
 mod catalog;
-#[path = "remote_read_drain.rs"]
-mod read_drain;
 
 pub const S3_RETIREMENT_ATTRIBUTE: &str = "rtdb-retirement";
 
@@ -163,7 +161,7 @@ impl RemoteStore {
     /// Uses the owner's I/O region, which must be closed and joined after all store consumers finish.
     /// Every admitted operation remains owned through caller cancellation, including publication cleanup.
     pub fn new_in(client: Arc<dyn ProviderStore>, prefix: Option<ObjectKey>, io: Arc<IoRegion>) -> Self {
-        Self { objects: Arc::new(RemoteObjects { client, prefix, key_layout: RemoteKeyLayout::Escaped, uploads: None, hide_tombstones: false, read_drain: None }), io, cell: false, version_namespace: None, terminal_allocation: None, catalog: None, classic_versions: None, allocation_deletion: None }
+        Self { objects: Arc::new(RemoteObjects { client, prefix, key_layout: RemoteKeyLayout::Escaped, uploads: None, hide_tombstones: false }), io, cell: false, version_namespace: None, terminal_allocation: None, catalog: None, classic_versions: None, allocation_deletion: None }
     }
 
     pub fn new_classic_s3(client: Arc<dyn ProviderStore>, prefix: ObjectKey, io: Arc<IoRegion>, key_layout: RemoteKeyLayout) -> Self {
@@ -175,7 +173,7 @@ impl RemoteStore {
     /// Cell storage publishes a final object with one conditional provider
     /// write for untracked cell operations.
     pub fn new_single_put(client: Arc<dyn ProviderStore>, prefix: ObjectKey, io: Arc<IoRegion>) -> Self {
-        Self { objects: Arc::new(RemoteObjects { client, prefix: Some(prefix), key_layout: RemoteKeyLayout::Escaped, uploads: None, hide_tombstones: true, read_drain: None }), io, cell: true, version_namespace: None, terminal_allocation: None, catalog: None, classic_versions: None, allocation_deletion: None }
+        Self { objects: Arc::new(RemoteObjects { client, prefix: Some(prefix), key_layout: RemoteKeyLayout::Escaped, uploads: None, hide_tombstones: true }), io, cell: true, version_namespace: None, terminal_allocation: None, catalog: None, classic_versions: None, allocation_deletion: None }
     }
 
     /// Opens a cell store with abortable, journaled publication.
@@ -185,7 +183,7 @@ impl RemoteStore {
         io: Arc<IoRegion>,
         uploads: Arc<dyn PublicationUploads>,
     ) -> Self {
-        let objects = Arc::new(RemoteObjects { client, prefix: Some(prefix), key_layout: RemoteKeyLayout::Escaped, uploads: Some(uploads), hide_tombstones: true, read_drain: None });
+        let objects = Arc::new(RemoteObjects { client, prefix: Some(prefix), key_layout: RemoteKeyLayout::Escaped, uploads: Some(uploads), hide_tombstones: true });
         Self { objects, io, cell: true, version_namespace: None, terminal_allocation: None, catalog: None, classic_versions: None, allocation_deletion: None }
     }
 
@@ -200,28 +198,6 @@ impl RemoteStore {
         let key = crate::reclaim::ledger::LEDGER_KEY;
         let path = self.objects.path_for(&format!(".tmp/{key}"))?;
         crate::reclaim::ledger::Ledger::remote(self.objects.client.clone(), path, self.io.clone())
-    }
-
-    pub fn with_read_drain(mut self, scope: fn(&ObjectKey) -> Option<&str>) -> Self {
-        let client = self.objects.client.clone();
-        Arc::make_mut(&mut self.objects).read_drain = Some(ReadDrainOwner { client, scope });
-        self
-    }
-
-    pub fn inherit_read_drain(mut self, owner: &Self) -> Result<Self> {
-        if let Some(drain) = &owner.objects.read_drain {
-            if self.version_namespace != owner.version_namespace || self.objects.prefix != owner.objects.prefix {
-                return Err(Error::Closed("The provider read census belongs to a different storage namespace".into()));
-            }
-            Arc::make_mut(&mut self.objects).read_drain = Some(drain.clone());
-        }
-        Ok(self)
-    }
-
-    /// Close point-read admission and observe the durable census for this key.
-    pub async fn close_read_admission(&self, key: &ObjectKey) -> Result<bool> {
-        let Some(drain) = self.objects.read_drain(key) else { return Ok(false); };
-        drain.close_and_observe().await
     }
 
     /// Enables version observations for a store backed by the specified S3 namespace.
@@ -293,12 +269,10 @@ impl RemoteStore {
         }
         if range.is_empty() { return reservation.finish(Bytes::new()); }
         self.io.read_async_sized(reservation.length() as u64, self.objects.clone(), (key.clone(), range, version.map(str::to_owned)), move |objects, (key, range, version)| async move {
-            objects.with_read(&key, async {
-                let response = objects.published_scan_response(&key, version, length, range).await?;
-                let mismatch = || Error::Remote { key: key.to_string(), message: "provider returned a different published object range".into() };
-                let bytes = collect_exact_body(response, &key, reservation.length(), mismatch).await?;
-                reservation.finish(bytes)
-            }).await
+            let response = objects.published_scan_response(&key, version, length, range).await?;
+            let mismatch = || Error::Remote { key: key.to_string(), message: "provider returned a different published object range".into() };
+            let bytes = collect_exact_body(response, &key, reservation.length(), mismatch).await?;
+            reservation.finish(bytes)
         }).await
     }
 }
@@ -405,7 +379,7 @@ impl ObjectStore for RemoteStore {
             let length = usize::try_from(range.end - range.start)
                 .map_err(|_| Error::Task("The reserved provider range exceeds addressable memory".into()))?;
             let mut check_tombstone = false;
-            let response = objects.with_read(&key, async {
+            let response = async {
                 let response = objects.read(&key, GetOptions::new().with_range(Some(range.clone()))).await
                     .inspect_err(|error| check_tombstone = objects.hide_tombstones && !matches!(error, Error::MissingObject(_)))?;
                 if response.range != range || response.meta.size < range.end {
@@ -416,7 +390,7 @@ impl ObjectStore for RemoteStore {
                     key: key.to_string(), message: "provider returned a different byte range length".into(),
                 }).await?;
                 Ok(ObjectObservation { value, version })
-            }).await;
+            }.await;
             if check_tombstone && matches!(objects.metadata(&key).await, Err(Error::MissingObject(_))) {
                 return Err(Error::MissingObject(key.to_string()));
             }
@@ -456,35 +430,33 @@ impl ObjectStore for RemoteStore {
         let version = version.map(|version| version.version);
         let bytes = range.end - range.start;
         self.io.read_async_sized(bytes, self.objects.clone(), (key, range, version), move |objects, (key, range, version)| async move {
-            objects.with_read(&key, async {
-                let response = objects.published_scan_response(&key, version, length, range.clone()).await?;
-                let mut body = response.into_stream();
-                let mismatch = || Error::Remote { key: key.to_string(), message: "provider returned a different scan body length".into() };
-                let mut ends = ends.into_iter();
-                let mut start = range.start;
-                let mut end = ends.next().expect("validated nonempty inventory");
-                let mut frame = Vec::with_capacity((end - start) as usize);
-                while let Some(chunk) = body.try_next().await.map_err(|error| provider_error(&key, error))? {
-                    let mut chunk = chunk.as_ref();
-                    let received = start + frame.len() as u64;
-                    if chunk.len() as u64 > range.end - received { return Err(mismatch()); }
-                    while !chunk.is_empty() {
-                        let remaining = (end - start) as usize - frame.len();
-                        let length = remaining.min(chunk.len());
-                        frame.extend_from_slice(&chunk[..length]);
-                        chunk = &chunk[length..];
-                        if frame.len() as u64 == end - start && end < range.end {
-                            let bytes = reservation.retain_part(Bytes::from(frame))?;
-                            publish(start..end, bytes)?;
-                            start = end;
-                            end = ends.next().expect("validated scan boundaries");
-                            frame = Vec::with_capacity((end - start) as usize);
-                        }
+            let response = objects.published_scan_response(&key, version, length, range.clone()).await?;
+            let mut body = response.into_stream();
+            let mismatch = || Error::Remote { key: key.to_string(), message: "provider returned a different scan body length".into() };
+            let mut ends = ends.into_iter();
+            let mut start = range.start;
+            let mut end = ends.next().expect("validated nonempty inventory");
+            let mut frame = Vec::with_capacity((end - start) as usize);
+            while let Some(chunk) = body.try_next().await.map_err(|error| provider_error(&key, error))? {
+                let mut chunk = chunk.as_ref();
+                let received = start + frame.len() as u64;
+                if chunk.len() as u64 > range.end - received { return Err(mismatch()); }
+                while !chunk.is_empty() {
+                    let remaining = (end - start) as usize - frame.len();
+                    let length = remaining.min(chunk.len());
+                    frame.extend_from_slice(&chunk[..length]);
+                    chunk = &chunk[length..];
+                    if frame.len() as u64 == end - start && end < range.end {
+                        let bytes = reservation.retain_part(Bytes::from(frame))?;
+                        publish(start..end, bytes)?;
+                        start = end;
+                        end = ends.next().expect("validated scan boundaries");
+                        frame = Vec::with_capacity((end - start) as usize);
                     }
                 }
-                if end != range.end || frame.len() as u64 != end - start { return Err(mismatch()); }
-                publish(start..end, reservation.retain_part(Bytes::from(frame))?)
-            }).await
+            }
+            if end != range.end || frame.len() as u64 != end - start { return Err(mismatch()); }
+            publish(start..end, reservation.retain_part(Bytes::from(frame))?)
         }).await
     }
 
@@ -563,14 +535,6 @@ impl ObjectStore for RemoteStore {
     async fn list(&self, directory: Option<&ObjectKey>) -> Result<Vec<StoredObject>> {
         self.io.read_async(self.objects.clone(), directory.cloned(), |objects, directory| async move { objects.list(directory.as_ref()).await }).await
     }
-    async fn reclaim_unreachable_object(&self, key: &ObjectKey) -> Result<bool> {
-        if self.cell || !self.close_read_admission(key).await? {
-            return Ok(false);
-        }
-        self.delete(key).await?;
-        Ok(true)
-    }
-
     async fn delete(&self, key: &ObjectKey) -> Result<()> {
         if self.cell {
             return Err(Error::Remote { key: key.to_string(), message: "Cell storage requires provider retirement authority".into() });
@@ -603,13 +567,6 @@ struct RemoteObjects {
     key_layout: RemoteKeyLayout,
     uploads: Option<Arc<dyn PublicationUploads>>,
     hide_tombstones: bool,
-    read_drain: Option<ReadDrainOwner>,
-}
-
-#[derive(Clone)]
-struct ReadDrainOwner {
-    client: Arc<dyn ProviderStore>,
-    scope: fn(&ObjectKey) -> Option<&str>,
 }
 
 impl RemoteObjects {
@@ -661,46 +618,26 @@ impl RemoteObjects {
         }
     }
 
-    fn read_drain<'a>(&'a self, key: &'a ObjectKey) -> Option<read_drain::ReadDrain<'a>> {
-        let owner = self.read_drain.as_ref()?;
-        let scope = (owner.scope)(key)?;
-        let control = format!("{scope}.lifecycle/.tmp/installed-read-drain");
-        let root = Path::from(match &self.prefix {
-            Some(prefix) => format!("{prefix}/{control}"),
-            None => control,
-        });
-        Some(read_drain::ReadDrain::new(owner.client.as_ref(), root, key))
-    }
-
-    async fn with_read<T>(&self, key: &ObjectKey, work: impl Future<Output = Result<T>>) -> Result<T> {
-        match self.read_drain(key) {
-            Some(drain) => drain.read(work).await,
-            None => work.await,
-        }
-    }
-
     async fn compare_file(&self, key: &ObjectKey, file: &mut tokio::fs::File, source: &std::path::Path,
         length: u64) -> Result<ProviderPublication> {
-        self.with_read(key, async {
-            let conflict = || Error::ConflictingObject(key.to_string());
-            let object = self.read(key, GetOptions::default()).await?;
-            if object.meta.size != length || object.range != (0..length) { return Err(conflict()); }
-            let publication = ProviderPublication { version: object.meta.version.clone(), etag: object.meta.e_tag.clone() };
-            file.rewind().await.map_err(|error| Error::io(source, error))?;
-            let mut stream = object.into_stream();
-            let mut remaining = length;
-            let mut buffer = vec![0; length.clamp(1, 1024 * 1024) as usize];
-            while let Some(bytes) = stream.try_next().await.map_err(|error| provider_error(key, error))? {
-                if bytes.len() as u64 > remaining { return Err(conflict()); }
-                for chunk in bytes.chunks(buffer.len()) {
-                    file.read_exact(&mut buffer[..chunk.len()]).await.map_err(|error| Error::io(source, error))?;
-                    if chunk != &buffer[..chunk.len()] { return Err(conflict()); }
-                }
-                remaining -= bytes.len() as u64;
+        let conflict = || Error::ConflictingObject(key.to_string());
+        let object = self.read(key, GetOptions::default()).await?;
+        if object.meta.size != length || object.range != (0..length) { return Err(conflict()); }
+        let publication = ProviderPublication { version: object.meta.version.clone(), etag: object.meta.e_tag.clone() };
+        file.rewind().await.map_err(|error| Error::io(source, error))?;
+        let mut stream = object.into_stream();
+        let mut remaining = length;
+        let mut buffer = vec![0; length.clamp(1, 1024 * 1024) as usize];
+        while let Some(bytes) = stream.try_next().await.map_err(|error| provider_error(key, error))? {
+            if bytes.len() as u64 > remaining { return Err(conflict()); }
+            for chunk in bytes.chunks(buffer.len()) {
+                file.read_exact(&mut buffer[..chunk.len()]).await.map_err(|error| Error::io(source, error))?;
+                if chunk != &buffer[..chunk.len()] { return Err(conflict()); }
             }
-            if remaining != 0 { return Err(conflict()); }
-            Ok(publication)
-        }).await
+            remaining -= bytes.len() as u64;
+        }
+        if remaining != 0 { return Err(conflict()); }
+        Ok(publication)
     }
 }
 
@@ -772,10 +709,6 @@ impl RemoteObjects {
     }
 
     async fn metadata(&self, key: &ObjectKey) -> Result<ObjectMeta> {
-        self.with_read(key, self.read_metadata(key)).await
-    }
-
-    async fn read_metadata(&self, key: &ObjectKey) -> Result<ObjectMeta> {
         if self.hide_tombstones {
             return Ok(self.read(key, GetOptions { head: true, ..GetOptions::default() }).await?.meta);
         }
@@ -788,16 +721,10 @@ impl RemoteObjects {
     }
 
     async fn get(&self, key: &ObjectKey) -> Result<Bytes> {
-        self.with_read(key, async {
-            self.read(key, GetOptions::default()).await?.bytes().await.map_err(|error| provider_error(key, error))
-        }).await
+        self.read(key, GetOptions::default()).await?.bytes().await.map_err(|error| provider_error(key, error))
     }
 
     async fn observe_exact(&self, key: &ObjectKey, length: usize, namespace: Option<&S3ObjectNamespace>) -> Result<ObjectObservation<Bytes>> {
-        self.with_read(key, self.read_exact(key, length, namespace)).await
-    }
-
-    async fn read_exact(&self, key: &ObjectKey, length: usize, namespace: Option<&S3ObjectNamespace>) -> Result<ObjectObservation<Bytes>> {
         let path = self.path(key)?;
         let object = self.read(key, GetOptions::default()).await?;
         let wrong_size = || crate::object_store::wrong_size(key, length);
@@ -817,7 +744,7 @@ impl RemoteObjects {
             }
             return Ok(Bytes::new());
         }
-        match self.with_read(key, self.read_range(key, range.clone())).await {
+        match self.read_range(key, range.clone()).await {
             Err(Error::MissingObject(missing)) => Err(Error::MissingObject(missing)),
             Err(error) => match self.head(key).await {
                 Err(Error::MissingObject(missing)) => Err(Error::MissingObject(missing)),
@@ -836,7 +763,7 @@ impl RemoteObjects {
     /// One suffix request answers both the size and the tail; a provider that refuses it is asked for the size first.
     async fn get_tail(&self, key: &ObjectKey, length: u64) -> Result<(u64, Bytes)> {
         let suffix = if length == 0 { None } else {
-            Some(self.with_read(key, async {
+            Some(async {
                 let response = self.read(key, GetOptions::new().with_range(Some(object_store::GetRange::Suffix(length)))).await?;
                 let size = response.meta.size;
                 let expected = size.saturating_sub(length)..size;
@@ -847,7 +774,7 @@ impl RemoteObjects {
                     key: key.to_string(), message: "provider returned an incomplete byte range".into(),
                 }).await?;
                 Ok((size, bytes))
-            }).await)
+            }.await)
         };
         match suffix {
             Some(Ok(tail)) => Ok(tail),
@@ -954,10 +881,6 @@ impl RemoteObjects {
     }
 
     async fn compare_existing(&self, key: &ObjectKey, bytes: Bytes) -> Result<ProviderPublication> {
-        self.with_read(key, self.read_existing(key, bytes)).await
-    }
-
-    async fn read_existing(&self, key: &ObjectKey, bytes: Bytes) -> Result<ProviderPublication> {
         let object = self.client.get(&self.path(key)?).await.map_err(|error| provider_error(key, error))?;
         let version = object.meta.version.clone();
         let etag = object.meta.e_tag.clone();
@@ -968,10 +891,6 @@ impl RemoteObjects {
     }
 
     async fn publication_confirmed(&self, key: &ObjectKey, attempt: uuid::Uuid) -> Result<PublicationResult> {
-        self.with_read(key, self.read_publication(key, attempt)).await
-    }
-
-    async fn read_publication(&self, key: &ObjectKey, attempt: uuid::Uuid) -> Result<PublicationResult> {
         match self.client.get_opts(&self.path(key)?, GetOptions::new().with_head(true)).await {
             Ok(object) => {
                 let expected = attempt.to_string();

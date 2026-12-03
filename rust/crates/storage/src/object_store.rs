@@ -617,9 +617,8 @@ pub trait ObjectStore: Send + Sync {
     }
     /// Whether block collection may submit offloaded payloads for deferred reclamation.
     fn queues_offloaded_payload_reclamation(&self) -> bool { false }
-    /// Reclaim a permanently unreachable immutable Multi object. Remote providers must
-    /// close new reads on the exact immutable name and confirm older provider work
-    /// drained. A false result leaves the collector's obligation pending.
+    /// Reclaims an unreachable immutable object in a residence with local settlement.
+    /// A false result leaves the collector's obligation pending.
     async fn reclaim_unreachable_object(&self, _key: &ObjectKey) -> Result<bool> {
         Ok(false)
     }

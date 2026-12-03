@@ -5,6 +5,21 @@ use rtdb_storage::{Error, ObjectKey, ObjectStore, remote::RemoteStore};
 use std::sync::Arc;
 
 #[tokio::test]
+async fn remote_reclamation_leaves_an_ungranted_object_pending() {
+    let provider = Arc::new(object_store::memory::InMemory::new());
+    let store = RemoteStore::new(provider, None);
+    let key = ObjectKey::new("ordered-index/page").unwrap();
+    let bytes = Bytes::from_static(b"page");
+    store.put(&key, bytes.clone()).await.unwrap();
+
+    assert!(!store.reclaim_unreachable_object(&key).await.unwrap());
+    assert_eq!(
+        store.get_fresh_exact(&key, bytes.len()).await.unwrap(),
+        bytes
+    );
+}
+
+#[tokio::test]
 async fn fresh_exact_reads_accept_only_a_complete_object_of_the_published_length() {
     let provider = Arc::new(object_store::memory::InMemory::new());
     let store = RemoteStore::new(provider, None);

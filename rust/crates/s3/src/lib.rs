@@ -145,16 +145,6 @@ impl S3Config {
         Ok(self.open_classic(storage_root, remotes, io, RemoteKeyLayout::Escaped).await?)
     }
 
-    /// Opens an ordinary S3 store with a provider census shared by every
-    /// serving replica and collector using this allocation.
-    pub async fn open_with_read_drain(
-        &self, storage_root: &ObjectKey, remotes: &dyn S3CredentialResolver, io: Arc<IoRegion>,
-        scope: fn(&ObjectKey) -> Option<&str>,
-    ) -> Result<Arc<dyn ObjectStore>> {
-        let store = self.open_classic(storage_root, remotes, io, RemoteKeyLayout::Escaped).await?;
-        Ok(Arc::new(Arc::unwrap_or_clone(store).with_read_drain(scope)))
-    }
-
     pub async fn open_classic_jvm_literal(&self, storage_root: &ObjectKey, remotes: &dyn S3CredentialResolver, io: Arc<IoRegion>) -> Result<Arc<dyn ObjectStore>> {
         let (declared, _) = self.declared_classic_key_scope(storage_root)?;
         let (endpoint, _) = self.endpoint_addressing()?;
