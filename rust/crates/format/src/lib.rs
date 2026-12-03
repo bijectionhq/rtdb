@@ -34,7 +34,7 @@ pub mod generated {
 }
 
 pub use generated::xtdb::{block, cols, database, log, postgres, trie};
-pub use format_floor::{FORMAT_UNSUPPORTED, FORMAT_VERSION, raises_format_floor, require_format};
+pub use format_floor::{FORMAT_BELOW_FLOOR, FORMAT_UNSUPPORTED, FORMAT_VERSION, raises_format_floor, require_format};
 pub use publication::{Derivation, PublishRecord, Retirement, derived_publication, derived_retirement, file_meta, file_sha256, publication_files, sealed_under};
 impl From<rtdb_types::PhysicalObjectVersion> for log::proto::PublishedObjectVersion {
     fn from(object: rtdb_types::PhysicalObjectVersion) -> Self {

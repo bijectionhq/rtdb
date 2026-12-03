@@ -85,7 +85,8 @@ impl FormatFloor {
 
     pub(crate) fn admits(self, version: u64) -> bool { version <= self.v }
 
-    /// Refuses a journal or root floor above `FORMAT_VERSION`; a floor past `u32` is above every build.
+    /// Refuses a journal or root floor above `FORMAT_VERSION`, and one below the lowest format this build reads,
+    /// a root with no recorded floor included; a floor past `u32` is above every build.
     pub(crate) fn require(version: u64) -> Result<()> {
         rtdb_format::require_format(u32::try_from(version).unwrap_or(u32::MAX))
     }
@@ -257,7 +258,7 @@ mod tests {
     fn parent_meta() -> FoldMeta {
         let cut = |position, time| Cut { basis: Basis::new(*PARENT.as_bytes(), position), system_time: Timestamp(time) };
         let define = |generation| FoldMetaEffect::Define { table: table(), definition: BranchTable { generation, ..BranchTable::default() } };
-        FoldMeta::new(*PARENT.as_bytes()).advance(cut(1, 100)).unwrap()
+        FoldMeta::new(*PARENT.as_bytes()).raise_format_floor(rtdb_format::FORMAT_VERSION).advance(cut(1, 100)).unwrap()
             .apply(define(1)).unwrap()
             .apply(FoldMetaEffect::CreateCustodyGroup { group: GROUP }).unwrap()
             .apply(FoldMetaEffect::ReclaimStoreHistory { keep_from: 1 }).unwrap()
@@ -299,6 +300,15 @@ mod tests {
         let above = parent_meta().raise_format_floor(rtdb_format::FORMAT_VERSION + 1);
         let refusal = open_fork(CHILD, PARENT, pinned(&catalogs, &above).await, &catalogs).await.unwrap_err();
         assert_eq!(InstallRefusal::of(&refusal).map(InstallRefusal::code), Some(InstallRefusal::FORMAT_UNSUPPORTED));
+    }
+
+    #[test]
+    fn a_floor_one_store_and_a_store_without_a_floor_are_refused() {
+        for floor in [1, 0] {
+            let refusal = FormatFloor::require(floor).unwrap_err();
+            assert_eq!(refusal.code, rtdb_format::FORMAT_BELOW_FLOOR, "floor {floor}");
+            assert_eq!(InstallRefusal::of(&refusal), None, "no node reads it, so it redirects nowhere");
+        }
     }
 }
 

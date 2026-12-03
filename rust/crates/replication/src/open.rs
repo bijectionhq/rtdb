@@ -187,7 +187,8 @@ pub async fn open_from_root(
         } else {
             FoldMeta::new(incarnation)
         }.with_limits(limits));
-        rtdb_format::require_format(meta.format_floor())?;
+        // A database with no root has written nothing yet: its writer raises the floor before its first write.
+        if announced.is_some() { rtdb_format::require_format(meta.format_floor())?; }
         let flushed = announced
             .as_ref()
             .map(|announced| root_cut(&meta, incarnation, &announced.announce))
