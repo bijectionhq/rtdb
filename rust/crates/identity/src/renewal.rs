@@ -1,0 +1,207 @@
+//! Renewal at `T_cert/3` and the expiry watcher (SPEC P6 failure row, O1).
+//!
+//! A certificate lives `T_cert` (24 h by default). Renewal starts a third of
+//! the way in and retries until it succeeds. If it still has not succeeded a
+//! further `T_cert/3` later, the process is alarmed: the CA or the issuance
+//! function has been unreachable for longer than P6's liveness assumption.
+//! `release_lead` before expiry the watcher tells the agent to release its
+//! holdings, in order, while the certificate still admits it to keepers. A
+//! certificate error never ends a tenure; an expired certificate only stops
+//! new connections, so releasing first is what keeps failover immediate.
+
+use std::{
+    sync::Arc,
+    time::{Duration, SystemTime},
+};
+
+use tokio::{sync::watch, task::JoinHandle};
+
+use crate::{IdentityPort, NodeIdentity};
+
+/// The process clock. The simulator supplies its own.
+pub trait Clock: Send + Sync {
+    fn now(&self) -> SystemTime;
+}
+
+pub struct SystemClock;
+
+impl Clock for SystemClock {
+    fn now(&self) -> SystemTime {
+        SystemTime::now()
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Policy {
+    /// Time before expiry at which holdings are released.
+    pub release_lead: Duration,
+    /// Pause between failed renewals.
+    pub retry: Duration,
+}
+
+impl Default for Policy {
+    fn default() -> Self {
+        Self {
+            release_lead: Duration::from_secs(60 * 60),
+            retry: Duration::from_secs(30),
+        }
+    }
+}
+
+/// What the agent should do with its holdings.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Standing {
+    /// Serve. Renewal is on schedule.
+    Serving { not_after: SystemTime },
+    /// Serve, but renewal has failed for longer than `T_cert/3`. Alarmed.
+    Overdue { not_after: SystemTime },
+    /// Release every holding now (`Agent::drain`), and claim nothing new
+    /// until the standing returns to `Serving`.
+    Release { not_after: SystemTime },
+    /// The certificate has expired. Keepers refuse new connections.
+    Expired,
+}
+
+impl Standing {
+    pub fn may_hold(self) -> bool {
+        matches!(self, Standing::Serving { .. } | Standing::Overdue { .. })
+    }
+}
+
+/// The renewal task. Dropping it stops renewal.
+pub struct Renewal {
+    standing: watch::Receiver<Standing>,
+    task: JoinHandle<()>,
+}
+
+impl Drop for Renewal {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+impl Renewal {
+    pub fn spawn(
+        identity: NodeIdentity,
+        port: Arc<dyn IdentityPort>,
+        policy: Policy,
+        clock: Arc<dyn Clock>,
+    ) -> Self {
+        let initial = standing(&identity, &policy, clock.now(), false);
+        let (sender, standing) = watch::channel(initial);
+        let task = tokio::spawn(run(identity, port, policy, clock, sender));
+        Self { standing, task }
+    }
+
+    /// The agent watches this and calls `Agent::drain()` on `Release`.
+    pub fn standing(&self) -> watch::Receiver<Standing> {
+        self.standing.clone()
+    }
+}
+
+struct Schedule {
+    renew_at: SystemTime,
+    alarm_at: SystemTime,
+    release_at: SystemTime,
+    not_after: SystemTime,
+}
+
+fn schedule(identity: &NodeIdentity, policy: &Policy) -> Schedule {
+    let not_before = identity.not_before();
+    let not_after = identity.not_after();
+    let third = not_after
+        .duration_since(not_before)
+        .unwrap_or_default()
+        / 3;
+    Schedule {
+        renew_at: not_before + third,
+        alarm_at: not_before + third * 2,
+        release_at: not_after
+            .checked_sub(policy.release_lead)
+            .unwrap_or(not_before)
+            .max(not_before + third * 2),
+        not_after,
+    }
+}
+
+fn standing(identity: &NodeIdentity, policy: &Policy, now: SystemTime, failing: bool) -> Standing {
+    let schedule = schedule(identity, policy);
+    let not_after = schedule.not_after;
+    if now >= not_after {
+        Standing::Expired
+    } else if now >= schedule.release_at {
+        Standing::Release { not_after }
+    } else if failing && now >= schedule.alarm_at {
+        Standing::Overdue { not_after }
+    } else {
+        Standing::Serving { not_after }
+    }
+}
+
+fn until(now: SystemTime, at: SystemTime) -> Duration {
+    at.duration_since(now).unwrap_or_default()
+}
+
+async fn run(
+    identity: NodeIdentity,
+    port: Arc<dyn IdentityPort>,
+    policy: Policy,
+    clock: Arc<dyn Clock>,
+    sender: watch::Sender<Standing>,
+) {
+    let mut failing = false;
+    loop {
+        let now = clock.now();
+        let current = standing(&identity, &policy, now, failing);
+        sender.send_if_modified(|previous| {
+            let changed = *previous != current;
+            *previous = current;
+            changed
+        });
+        let schedule = schedule(&identity, &policy);
+        if now < schedule.renew_at {
+            let next = [schedule.renew_at, schedule.release_at, schedule.not_after]
+                .into_iter()
+                .filter(|at| *at > now)
+                .min()
+                .unwrap_or(schedule.renew_at);
+            tokio::time::sleep(until(now, next)).await;
+            continue;
+        }
+        match renew(&identity, port.as_ref(), clock.now()).await {
+            Ok(()) => {
+                failing = false;
+                tracing::info!(
+                    node = %identity.node(),
+                    not_after = crate::node::unix_seconds(identity.not_after()),
+                    "renewed the node certificate"
+                );
+            }
+            Err(error) => {
+                failing = true;
+                let now = clock.now();
+                if now >= schedule.alarm_at {
+                    tracing::error!(
+                        node = %identity.node(),
+                        not_after = crate::node::unix_seconds(schedule.not_after),
+                        code = %error.code,
+                        "node certificate renewal overdue by T_cert/3; the CA or issuance function is unreachable"
+                    );
+                } else {
+                    tracing::warn!(node = %identity.node(), code = %error.code, "node certificate renewal failed");
+                }
+                let next = [now + policy.retry, schedule.release_at, schedule.not_after]
+                    .into_iter()
+                    .filter(|at| *at > now)
+                    .min()
+                    .unwrap_or(now + policy.retry);
+                tokio::time::sleep(until(now, next)).await;
+            }
+        }
+    }
+}
+
+async fn renew(identity: &NodeIdentity, port: &dyn IdentityPort, now: SystemTime) -> rtdb_types::Result<()> {
+    let certificate = port.renew(identity.key()).await?;
+    identity.install(certificate, now)
+}

@@ -9,10 +9,25 @@ use crate::{DataKey, ServiceGeneration, aead, invalid_envelope, key_state};
 
 pub type DestructionGrant = CondemnedKey;
 
+/// What a key service guarantees (SPEC P5 `qualification()`).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Qualification {
+    /// A generation survives the loss of any one process or host.
     pub durable: bool,
+    /// After `destroy` returns, no stored copy of the generation exists.
     pub irreversible_destroy: bool,
+    /// The recovery-region replica holds every generation the primary holds,
+    /// and destroys reach it before `destroy` returns.
+    pub replica_in_step: bool,
+}
+
+impl Qualification {
+    /// Nothing is guaranteed. A service reports this once its media drift.
+    pub const DRIFTED: Self = Self {
+        durable: false,
+        irreversible_destroy: false,
+        replica_in_step: false,
+    };
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -27,7 +42,7 @@ pub fn qualify_key_service(
     requirement: ErasureRequirement,
 ) -> Result<ErasureProfile> {
     let qualification = service.qualification();
-    if !durable_database || qualification.durable {
+    if !durable_database || (qualification.durable && qualification.replica_in_step) {
         if qualification.irreversible_destroy {
             return Ok(ErasureProfile::Qualified);
         }
@@ -144,6 +159,7 @@ impl KeyService for LocalKeyService {
         Qualification {
             durable: false,
             irreversible_destroy: true,
+            replica_in_step: false,
         }
     }
 

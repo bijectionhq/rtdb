@@ -1,10 +1,10 @@
 //! Database key generations and authenticated storage and journal envelopes.
 
 mod aead;
+pub mod bucket;
 mod custody;
 pub mod custody_provider;
 mod envelope;
-mod file;
 mod framed_key;
 pub mod key_state;
 mod key_table;
@@ -27,7 +27,9 @@ pub use envelope::{
     ServicePlaintext, open_in_generation, open_with_object_key, open_with_service,
     seal_with_service, sealed_service_record_size_bound, unwrap_object_key,
 };
-pub use file::FileKms;
+pub use bucket::{
+    BucketKeyService, BucketPosture, DomainKey, KeyBucket, KeyPosture, Medium, StorageDomain,
+};
 pub use framed_key::{open_framed_key, prepare_framed_key};
 pub use key_table::{KeyTable, object_context};
 pub use local::LocalKms;
