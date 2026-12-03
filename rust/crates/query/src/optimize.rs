@@ -1094,7 +1094,7 @@ impl JoinInput {
     }
 
     /// `statistics` is present where the run is ordered by estimates, and gives the join key's distinct values.
-    fn join(self, other: Self, kind: JoinKind, condition: Option<Expr>, statistics: Option<&mut dyn TableStatistics>) -> Result<Self> {
+    fn join(self, other: Self, kind: JoinKind, condition: Option<Expr>, statistics: Option<&mut (dyn TableStatistics + '_)>) -> Result<Self> {
         let estimate = statistics.is_some();
         let direct = estimate && condition.as_ref().is_some_and(|expr| direct_equijoin(expr, self.plan.schema(), other.plan.schema()));
         let build_left = !direct || self.rank() <= other.rank();
