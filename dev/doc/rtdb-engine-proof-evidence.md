@@ -171,7 +171,7 @@ The native regressions reject reversed predecessors and a wrong block in `with_s
 They check that moving an applied head out of the queue preserves the resolver basis and that captured readers cannot see staged data.
 A separate regression reads the predecessor's staged write and then the previous argument row's write within the current transaction.
 The proof takes one table's list of logical effects as input and assumes the segment and publication layers preserve that history.
-The concrete Arrow segment representation, block turnover, and read-back fencing still need composition with those premises. [Lean model](../../verification/lean/StagedPrefix.lean) · [Native overlay tests](../../rust/crates/tx/tests/resolution.rs) · [Snapshot construction](../../rust/crates/index/src/snapshot.rs)
+The concrete Arrow segment representation, block turnover, and read-back fencing still need composition with those premises. [Lean model](../../verification/rtdb/RTDB/Core/Resolve.lean) · [Native overlay tests](../../rust/crates/tx/tests/resolution.rs) · [Snapshot construction](../../rust/crates/index/src/snapshot.rs)
 
 ### Ordered apply produces the same leader and follower prefix
 
@@ -370,7 +370,7 @@ Lean 4.35.0 audited seven theorems and rejected signed-word comparison, reversed
 The Rust and JVM regressions each insert 4,096 rows and check the leaf against an independent order reference across single-byte values at every IID position, including duplicate IIDs.
 The native run passed 504 tests with `cargo test --manifest-path rust/Cargo.toml --locked -p rtdb-trie -p rtdb-format -p rtdb-index -p rtdb-query`.
 Run the JVM case with `./gradlew :xtdb-core:test --tests 'xtdb.trie.MemoryHashTrieTest'`.
-JVM pending-run sorting and end-to-end refinement of leaf publication through the Rust and JVM entry points remain open. [Comparator study](../../verification/verus/trie_leaf_merge/area.json) · [JVM order proof](../../verification/lean/IidByteOrder.lean) · [Rust regression](../../rust/crates/trie/tests/contracts.rs) · [JVM regression](../../core/src/test/kotlin/xtdb/trie/MemoryHashTrieTest.kt)
+JVM pending-run sorting and end-to-end refinement of leaf publication through the Rust and JVM entry points remain open. [Comparator study](../../verification/verus/trie_leaf_merge/area.json) · [Lean ordering law](../../verification/rtdb/RTDB/Core/Values.lean) · [Rust regression](../../rust/crates/trie/tests/contracts.rs) · [JVM regression](../../core/src/test/kotlin/xtdb/trie/MemoryHashTrieTest.kt)
 
 ### Production JVM leaf merge
 
