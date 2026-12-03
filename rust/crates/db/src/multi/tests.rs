@@ -401,6 +401,9 @@ async fn a_worker_builds_a_compaction_at_the_holders_root_and_a_lost_build_is_co
         .expect("the flushed L0 file is offered for compaction");
     let worker = crate::domain::DomainJobs(&cell.storage);
     let cancellation = tokio_util::sync::CancellationToken::new();
+    let mut unregistered = request.clone();
+    unregistered.root.digest = [0; 32];
+    assert!(worker.build(&unregistered, &cancellation).await.unwrap().is_none(), "a root no registry names offers no job");
     let built = worker.build(&request, &cancellation).await.unwrap().expect("the root offers the job");
     let lost = worker.build(&request, &cancellation).await.unwrap().expect("a second worker builds the same job");
     let objects = |record: &rtdb_format::PublishRecord| record.publication().outputs.iter()

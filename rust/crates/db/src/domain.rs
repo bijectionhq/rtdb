@@ -21,7 +21,7 @@ mod jobs;
 mod versioned;
 
 pub use collection::Collected;
-pub(crate) use collection::{register_roots, unregister_roots};
+pub(crate) use collection::{register_roots, registered_root, unregister_roots};
 pub(crate) use jobs::DomainJobs;
 use versioned::delete_missing_ok;
 

@@ -77,6 +77,14 @@ pub(crate) async fn register_roots(
     }
 }
 
+/// The keys `inc`'s registered root through `through` with top digest `digest` names, or `None` when it is not registered.
+pub(crate) async fn registered_root(store: &dyn ObjectStore, inc: Uuid, through: u64, digest: [u8; 32]) -> Result<Option<Vec<KeyName>>> {
+    let Some(bytes) = registry(inc).read(store).await?.bytes else { return Ok(None) };
+    Ok(decode_roots(&bytes)?.1.into_iter()
+        .find(|(registered, top, _)| (*registered, *top) == (through, digest))
+        .map(|(_, _, keys)| keys))
+}
+
 pub(crate) async fn unregister_roots(store: &dyn ObjectStore, inc: Uuid) -> Result<()> {
     registry(inc).remove(store).await
 }

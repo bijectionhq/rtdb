@@ -2,6 +2,9 @@
 //!
 //! A worker installs the root a request names from the store, read-only: it needs no log, since a job reads only the
 //! files a root names. It plans the job again there and builds it with the same compactor a holder would run.
+//!
+//! For as long as it reads the root, the job holds a ledger session lease on the root and the key generations it
+//! names, renewed before it expires. A lease it cannot renew abandons the job, whose outputs no root then reaches.
 
 use std::sync::Arc;
 
@@ -21,7 +24,13 @@ use rtdb_types::{
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{DomainStorage, disposed};
+use rtdb_storage::reclaim::key_ledger::{LeasedRoot, SessionLease};
+use rtdb_types::{Timestamp, kernel::KeyName};
+
+use super::{DomainStorage, disposed, registered_root};
+
+/// How long one grant of a job's lease lasts; the job renews it every third of that.
+const LEASE_MICROS: i64 = 60_000_000;
 use crate::MultiDatabase;
 
 /// A fixed partition: the files of the root a job was planned at.
@@ -77,10 +86,45 @@ pub(crate) struct DomainJobs<'a>(pub(crate) &'a DomainStorage);
 impl JobBuilder for DomainJobs<'_> {
     async fn build(&self, request: &JobRequest, cancellation: &CancellationToken) -> Result<Option<rtdb_format::PublishRecord>> {
         let inc = Uuid::from_bytes(request.incarnation);
-        match &request.job {
-            JobKind::Compaction { table, output } => self.0.build_compaction(inc, request.root, table, output, cancellation).await,
-            JobKind::Artefact { .. } => Err(Anomaly::unsupported("rtdb.jobs/artefact-unsupported",
-                "This domain's workers have no derived-artefact builders")),
+        let JobKind::Compaction { table, output } = &request.job else {
+            return Err(Anomaly::unsupported("rtdb.jobs/artefact-unsupported", "This domain's workers have no derived-artefact builders"));
+        };
+        let storage = self.0;
+        let root = request.root;
+        let Some(keys) = registered_root(storage.store.as_ref(), inc, root.through, root.digest).await? else { return Ok(None) };
+        let session = *Uuid::new_v4().as_bytes();
+        storage.lease_session(inc, session, storage.job_lease(inc, root, &keys)).await?;
+        // A root unregistered before the lease landed may already be collected.
+        let built = if registered_root(storage.store.as_ref(), inc, root.through, root.digest).await?.is_none() {
+            Ok(None)
+        } else {
+            let renewed = async {
+                loop {
+                    tokio::time::sleep(std::time::Duration::from_micros((LEASE_MICROS / 3) as u64)).await;
+                    if let Err(error) = storage.lease_session(inc, session, storage.job_lease(inc, root, &keys)).await {
+                        return error;
+                    }
+                }
+            };
+            tokio::select! {
+                built = storage.build_compaction(inc, root, table, output, cancellation) => built,
+                error = renewed => Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.jobs/lease-lost",
+                    format!("The job's lease on its root could not be renewed: {}", error.message.as_deref().unwrap_or(&error.code)))),
+            }
+        };
+        if let Err(error) = storage.end_session(inc, session).await {
+            tracing::warn!(code = %error.code, "A job's lease could not be ended; it lapses at its expiry");
+        }
+        built
+    }
+}
+
+impl DomainStorage {
+    fn job_lease(&self, inc: Uuid, root: JobRoot, keys: &[KeyName]) -> SessionLease {
+        SessionLease {
+            expires: Timestamp((self.options.clock)().0.saturating_add(LEASE_MICROS)),
+            roots: [LeasedRoot { inc, through: root.through, digest: root.digest }].into(),
+            keys: keys.iter().copied().collect(),
         }
     }
 }
