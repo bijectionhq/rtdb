@@ -322,12 +322,9 @@ impl Snapshot {
     /// Confirms that every put in this table's captured scan inputs uses the IID derived from its document ID.
     /// A serving trie, a mismatched ID, or an unverified live segment leaves the relationship unproved.
     pub fn has_canonical_entity_iids(&self, table: &TableRef) -> bool {
-        !self.visible.trie_catalog.has_current_tries(table) && self.live_has_canonical_entity_iids(table)
-    }
-
-    pub fn live_has_canonical_entity_iids(&self, table: &TableRef) -> bool {
         let iids = self.iids(table);
-        self.iter_segments(table).all(|segment| segment.has_canonical_entity_iids(&iids))
+        !self.visible.trie_catalog.has_current_tries(table)
+            && self.iter_segments(table).all(|segment| segment.has_canonical_entity_iids(&iids))
     }
 
     pub fn declared_columns(&self, table: &TableRef) -> StructFields<LogicalType> {

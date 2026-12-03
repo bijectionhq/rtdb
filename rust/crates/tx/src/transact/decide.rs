@@ -485,12 +485,7 @@ fn claim_unchanged(rows: &dyn Rows, claim: &ClaimEvidence, now: Timestamp) -> Re
             _ => None,
         };
         if rows.reads().table_erased_after(table, cut.system_time)? { return Ok(false); }
-        for (id, history) in rows.entities(table)? {
-            if let (ClaimRegion::IidRange { lower, upper, .. }, EntityId::Uuid(bytes)) = (region, &id)
-                && (bytes < &lower.0 || bytes > &upper.0)
-            {
-                continue;
-            }
+        for (_, history) in rows.entities(table)? {
             if let Some((column, lower, upper)) = &range
                 && !history.iter().filter_map(|version| version.cells.as_ref())
                     .filter_map(|cells| cells.get(column).and_then(holder::index_key))

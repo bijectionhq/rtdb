@@ -360,14 +360,13 @@ pub struct ClaimScope {
 pub enum ClaimRegion {
     Table(TableRef),
     Row { table: TableRef, iid: Iid },
-    IidRange { table: TableRef, lower: Iid, upper: Iid },
     IndexRange { table: TableRef, index: String, lower: Option<Vec<u8>>, upper: Option<Vec<u8>> },
 }
 
 impl ClaimRegion {
     pub fn table(&self) -> &TableRef {
         match self {
-            Self::Table(table) | Self::Row { table, .. } | Self::IidRange { table, .. } | Self::IndexRange { table, .. } => table,
+            Self::Table(table) | Self::Row { table, .. } | Self::IndexRange { table, .. } => table,
         }
     }
 }
@@ -420,7 +419,6 @@ impl ClaimFootprint {
 }
 
 fn oversized_or_invalid(region: &ClaimRegion) -> bool {
-    if matches!(region, ClaimRegion::IidRange { lower, upper, .. } if lower > upper) { return true; }
     if let ClaimRegion::IndexRange { index, lower, upper, .. } = region
         && (index.len().saturating_add(lower.as_ref().map_or(0, Vec::len))
             .saturating_add(upper.as_ref().map_or(0, Vec::len)) > MAX_REGION_BYTES
