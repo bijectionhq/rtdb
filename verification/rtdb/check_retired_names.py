@@ -52,12 +52,18 @@ def retired_patterns(rows, kernel_sources=()):
     alloy_modules = {path.stem for path in retired if path.suffix == ".als" and path.name not in live_basenames}
     kernel_paths = set()
     kernel_modules = set()
+    kernel_module_shorthands = set()
     for source in kernel_sources:
         path = Path(source)
         if path.suffix == ".lean":
-            kernel_paths.update((source, path.relative_to("verification").as_posix()))
-            kernel_modules.add(".".join(path.relative_to("verification/rtdb").with_suffix("").parts))
-    return full_names, filenames, modules, alloy_modules, kernel_paths, kernel_modules
+            for qualified in (path, path.with_suffix(".olean")):
+                kernel_paths.update((qualified.as_posix(), qualified.relative_to("verification").as_posix()))
+            module = ".".join(path.relative_to("verification/rtdb").with_suffix("").parts)
+            kernel_modules.add(module)
+            shorthand = module.removeprefix("RTDB.")
+            if "." in shorthand:
+                kernel_module_shorthands.add(shorthand)
+    return full_names, filenames, modules, alloy_modules, kernel_paths, kernel_modules, kernel_module_shorthands
 
 
 def word_pattern(words):
@@ -66,7 +72,7 @@ def word_pattern(words):
 
 
 def references(path, lines, patterns):
-    exact_paths, filenames, modules, alloy_modules, kernel_paths, kernel_modules = patterns
+    exact_paths, filenames, modules, alloy_modules, kernel_paths, kernel_modules, kernel_module_shorthands = patterns
     file = Path(path)
     suffix = file.suffix
     documentation = suffix in {".adoc", ".md"}
@@ -103,6 +109,8 @@ def references(path, lines, patterns):
         for text in marked:
             if "RTDB." in text:
                 text = kernel_modules.sub(" ", text)
+            if documentation and "." in text:
+                text = kernel_module_shorthands.sub(" ", text)
             for match in module_pattern.finditer(text):
                 tail = text[match.end():]
                 if text[:match.start()].endswith("::") or tail.startswith("::"):
@@ -168,6 +176,22 @@ class RetirementTests(unittest.TestCase):
                          [(1, "Example.lean")])
         self.assertEqual(list(references("case.json", [f'{{"source": "{retired}"}}'], patterns)), [(1, retired)])
         self.assertEqual(list(references("use.lean", ["import Example"], patterns)), [(1, "Example")])
+
+    def test_registered_kernel_artifacts_and_documentation_shorthand_remain_live(self):
+        retired = "verification/lean/FixtureModel.lean"
+        active = "verification/rtdb/RTDB/Core/FixtureModel.lean"
+        rows = [dict(path=retired, area="-", state="retired")]
+        patterns = tuple(word_pattern(words) for words in retired_patterns(rows, {active}))
+        self.assertEqual(list(references("case.json", [
+            f'"{Path(active).with_suffix(".olean").as_posix()}"',
+            '"verification/rtdb/RTDB/Other/FixtureModel.olean"',
+        ], patterns)), [(2, "FixtureModel")])
+        self.assertEqual(list(references("guide.md", [
+            "`Core.FixtureModel` frame access",
+            "`Core.FixtureModel.readFrame` frame access",
+            "`FixtureModel` frame access",
+        ], patterns)), [(3, "FixtureModel")])
+        self.assertEqual(list(references("use.lean", ["import Core.FixtureModel"], patterns)), [(1, "FixtureModel")])
 
     def test_quoted_module_commands_remain_distinct_from_numeric_shell_labels(self):
         path = "verification/lean/Example.lean"

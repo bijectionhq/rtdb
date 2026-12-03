@@ -124,7 +124,7 @@ The contract is aligned with Logkeeper `writer-driven/endgame-spec`, `verificati
 | `trim_with_bookmark(stream, epoch, through, announced)` | Advances the retained floor and records the opaque announcement position in the same journal operation. |
 | `delete(stream)` | Abandoned candidates and retired incarnations. It commits a terminal `Delete` link. |
 | `Writer::append_timed_original` / `prove_timed_original -> Inclusion` | Timed Store effects. The proof is a history inclusion whose leaf carries the timing (D11, section 4.9). |
-| `History`: `cut`, `inclusion`, `consistency`, `archive`, `survivors`, `salvage_read`, `salvage_archive` | Signed history (section 4.11) and salvage (section 4.8). |
+| Signed-history operations `cut`, `inclusion`, `consistency`, `archive`, `survivors`, `salvage_read` and `salvage_archive` | Signed history (section 4.11) and salvage (section 4.8). |
 
 `Unsupported` and `Recovered` no longer exist. `Corrupted` means served data failed verification, and RTDB maps it to a fault.
 
