@@ -12,7 +12,7 @@ use fs2::FileExt;
 use parking_lot::Mutex;
 use rtdb_types::{Anomaly, Result};
 
-use crate::{AppleSync, Error, IoRegion, LocalStore, object_store::sync_publication_parents};
+use crate::{AppleSync, Error, IoRegion, LocalStore, ObjectKey, object_store::sync_publication_parents};
 
 use super::trace::{CasObservation, observe_cas};
 
@@ -54,6 +54,12 @@ pub enum CasOutcome {
 impl Ledger {
     pub fn memory() -> Self {
         Self(Arc::new(MemoryLedger::default()))
+    }
+
+    /// A register under `base` in any store whose puts are create-only: revision `n` is the object `base/<n>`, and
+    /// creating the next revision is the compare-and-swap.
+    pub fn in_store(store: Arc<dyn crate::ObjectStore>, base: ObjectKey) -> Self {
+        Self(Arc::new(StoreLedger { store, base }))
     }
 
     pub fn local(store: &LocalStore) -> Self {
@@ -327,6 +333,75 @@ impl Backend for LocalLedger {
                 Ok(result)
             })
             .await?
+    }
+}
+
+struct StoreLedger {
+    store: Arc<dyn crate::ObjectStore>,
+    base: ObjectKey,
+}
+
+impl StoreLedger {
+    fn key(&self, revision: u64) -> Result<ObjectKey> {
+        Ok(ObjectKey::new(format!("{}/{revision:016x}", self.base.as_str()))?)
+    }
+
+    async fn revisions(&self) -> Result<Vec<u64>> {
+        let mut revisions: Vec<u64> = self.store.list(Some(&self.base)).await?.iter()
+            .filter_map(|object| object.key.as_str().rsplit('/').next().and_then(|name| u64::from_str_radix(name, 16).ok()))
+            .collect();
+        revisions.sort_unstable();
+        Ok(revisions)
+    }
+}
+
+#[async_trait]
+impl Backend for StoreLedger {
+    async fn read(&self) -> Result<Option<ObservedEntry>> {
+        // A writer prunes the revisions below the one it replaced, so a listed revision can be gone by the read;
+        // the newest one still present is then current or about to be replaced, and either way its swap is checked.
+        for revision in self.revisions().await?.into_iter().rev() {
+            match self.store.get_fresh(&self.key(revision)?).await {
+                Ok(bytes) => {
+                    let entry = Entry::decode(bytes)?;
+                    if entry.revision != revision {
+                        return Err(ledger_error("A reclamation ledger revision is stored under another revision's name"));
+                    }
+                    return Ok(Some(ObservedEntry::locked(entry)));
+                }
+                Err(Error::MissingObject(_)) => continue,
+                Err(error) => return Err(error.into()),
+            }
+        }
+        Ok(None)
+    }
+
+    async fn cas(
+        &self,
+        expected: Option<ObservedEntry>,
+        replacement: Entry,
+        context: Option<CasObservation>,
+    ) -> Result<bool> {
+        let expected_revision = revision(expected.as_ref());
+        if replacement.revision != expected_revision.saturating_add(1) {
+            return Err(ledger_error("A reclamation ledger replacement skips a revision"));
+        }
+        let next = replacement.revision;
+        let result = match self.store.put(&self.key(next)?, replacement.encode()).await {
+            Ok(()) => Ok(true),
+            Err(Error::ConflictingObject(_)) => Ok(false),
+            Err(error) => Err(error.into()),
+        };
+        observe_cas(context.as_ref(), expected_revision, next, &result);
+        if result.as_ref().is_ok_and(|committed| *committed) {
+            for old in self.revisions().await?.into_iter().take_while(|old| *old < expected_revision) {
+                match self.store.delete(&self.key(old)?).await {
+                    Ok(()) | Err(Error::MissingObject(_)) => {}
+                    Err(error) => return Err(error.into()),
+                }
+            }
+        }
+        result
     }
 }
 

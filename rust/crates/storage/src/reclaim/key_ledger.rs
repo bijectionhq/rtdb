@@ -1,0 +1,374 @@
+//! The Multi reclamation register for key material: which key generations a holder may destroy, and when.
+//!
+//! One register per database incarnation (`data/<domain>/ledger/<inc>`) holds its custody groups' keys, and one per
+//! key domain (`data/<domain>/ledger/domain`) holds the domain's data generations. Each key name lives in the
+//! reclamation kernel's state for its own key domain, so a destruction grant is a kernel grant
+//! ([`CondemnedKey`]) the key service accepts. Only the holder writes grants and its foreign references; readers,
+//! workers and caches add session leases, and a live lease naming a key refuses its grant.
+//!
+//! The register is sealed under the caller's cipher, which binds every revision to the register's name.
+
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
+
+use bytes::Bytes;
+use rtdb_reclaim::{
+    EdgeSet, Edges, Epoch, Incarnation, Name, Position, Settled, SourcePosition, Src, State, erase::CondemnedKey,
+};
+use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, kernel::KeyName};
+use serde::{Deserialize, Serialize};
+
+use super::{
+    image::{self, KeySettlements},
+    ledger::{CasOutcome, Ledger, refusal},
+};
+use crate::{ObjectKey, ObjectStore, sealing::cipher::Cipher};
+
+/// A reader's, worker's or cache's claim, until `expires`, on the roots it holds and the keys it reads them with.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SessionLease {
+    pub expires: Timestamp,
+    pub roots: BTreeSet<LeasedRoot>,
+    pub keys: BTreeSet<KeyName>,
+}
+
+/// A catalog root a session holds: incarnation `inc`'s root through `through`, with its top digest.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize)]
+pub struct LeasedRoot {
+    pub inc: uuid::Uuid,
+    pub through: u64,
+    pub digest: [u8; 32],
+}
+
+/// What a grant request found.
+pub enum Condemned {
+    Grant(CondemnedKey),
+    /// A destruction under an earlier grant was already settled.
+    Settled,
+}
+
+pub struct KeyLedger {
+    storage: Ledger,
+    name: String,
+    cipher: Arc<Cipher>,
+}
+
+#[derive(Default)]
+struct Register {
+    states: BTreeMap<[u8; 32], (State, KeySettlements)>,
+    sessions: BTreeMap<[u8; 16], SessionLease>,
+    foreign_refs: BTreeSet<KeyName>,
+}
+
+enum Step<T> {
+    Keep(T),
+    Write(T),
+}
+
+impl KeyLedger {
+    /// The register of database incarnation `inc` in `domain`'s storage.
+    pub fn database(store: Arc<dyn ObjectStore>, domain: &str, inc: uuid::Uuid, cipher: Arc<Cipher>) -> Result<Self> {
+        Self::open(store, format!("data/{domain}/ledger/{}", inc.simple()), cipher)
+    }
+
+    /// The register of `domain`'s key generations.
+    pub fn domain(store: Arc<dyn ObjectStore>, domain: &str, cipher: Arc<Cipher>) -> Result<Self> {
+        Self::open(store, format!("data/{domain}/ledger/domain"), cipher)
+    }
+
+    fn open(store: Arc<dyn ObjectStore>, name: String, cipher: Arc<Cipher>) -> Result<Self> {
+        Ok(Self { storage: Ledger::in_store(store, ObjectKey::new(name.clone())?), name, cipher })
+    }
+
+    /// Records `key` as allocated by `producer`, so that only `producer` releases it; idempotent.
+    pub async fn allocate(&self, epoch: Epoch, producer: Incarnation, key: KeyName) -> Result<()> {
+        let name = Name::Key(key);
+        self.update(|register| {
+            let state = register.state(key.domain);
+            if allocated(&state, &name) {
+                return Ok(Step::Keep(()));
+            }
+            register.put_state(key.domain, allocate(&state, epoch, producer, key)?);
+            Ok(Step::Write(()))
+        }).await
+    }
+
+    /// Replaces `session`'s lease. A lease that has expired stops counting without being removed.
+    pub async fn lease(&self, session: [u8; 16], lease: SessionLease) -> Result<()> {
+        self.update(|register| {
+            if register.sessions.get(&session) == Some(&lease) { return Ok(Step::Keep(())); }
+            register.sessions.insert(session, lease.clone());
+            Ok(Step::Write(()))
+        }).await
+    }
+
+    pub async fn end_lease(&self, session: [u8; 16]) -> Result<()> {
+        self.update(|register| Ok(if register.sessions.remove(&session).is_some() { Step::Write(()) } else { Step::Keep(()) }))
+            .await
+    }
+
+    /// The holder's own references to keys another register's owner destroys.
+    pub async fn set_foreign_ref(&self, key: KeyName, held: bool) -> Result<()> {
+        self.update(|register| {
+            let changed = if held { register.foreign_refs.insert(key) } else { register.foreign_refs.remove(&key) };
+            Ok(if changed { Step::Write(()) } else { Step::Keep(()) })
+        }).await
+    }
+
+    /// The roots live leases hold at `now`.
+    pub async fn leased_roots(&self, now: Timestamp) -> Result<BTreeSet<LeasedRoot>> {
+        let (register, _) = self.read().await?;
+        Ok(register.sessions.values().filter(|lease| lease.expires > now).flat_map(|lease| lease.roots.iter().copied()).collect())
+    }
+
+    /// Whether a lease live at `now` or a foreign reference names `key`.
+    pub async fn named(&self, key: KeyName, now: Timestamp) -> Result<bool> {
+        let (register, _) = self.read().await?;
+        Ok(register.named(key, now))
+    }
+
+    /// The grant that lets the key service destroy `key`, committed once; a retry returns the same grant.
+    /// Refuses with `rtdb.storage/key-ledger-session-live` while a live lease or a foreign reference names it.
+    pub async fn condemn(&self, epoch: Epoch, producer: Incarnation, key: KeyName, now: Timestamp) -> Result<Condemned> {
+        let name = Name::Key(key);
+        self.update(|register| {
+            let state = register.state(key.domain);
+            if let Some(grant) = state.retry_grant(&name) {
+                return Ok(Step::Keep(Condemned::Grant(CondemnedKey::from_committed(&state, grant).map_err(refusal)?)));
+            }
+            if state.is_settled(&name) {
+                return Ok(Step::Keep(Condemned::Settled));
+            }
+            if register.named(key, now) {
+                return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb.storage/key-ledger-session-live",
+                    "A live session lease or foreign reference still names the key"));
+            }
+            let state = if allocated(&state, &name) { installed(&state, epoch)? } else { allocate(&state, epoch, producer, key)? };
+            let state = rtdb_reclaim::release_allocation(&state, producer, &name).map_err(refusal)?;
+            let (state, grants) = rtdb_reclaim::grant(state.require_installed(epoch).map_err(refusal)?, &NoEdges::default(),
+                std::slice::from_ref(&name));
+            let grant = grants.into_iter().next().ok_or_else(|| Anomaly::fault("rtdb.storage/key-ledger-grant",
+                "The released key was not eligible for a grant"))?;
+            let condemned = CondemnedKey::from_committed(&state, grant).map_err(refusal)?;
+            register.put_state(key.domain, state);
+            Ok(Step::Write(Condemned::Grant(condemned)))
+        }).await
+    }
+
+    /// Records that the key service destroyed the key `grant` condemned; idempotent.
+    pub async fn settle(&self, grant: &CondemnedKey) -> Result<()> {
+        self.update(|register| {
+            let state = register.state(grant.domain());
+            if state.is_settled(grant.grant().name()) { return Ok(Step::Keep(())); }
+            let next = rtdb_reclaim::settle(&state, grant.grant(), Settled::Deleted).map_err(refusal)?;
+            register.put_state(grant.domain(), next);
+            Ok(Step::Write(()))
+        }).await
+    }
+
+    async fn update<T>(&self, mut step: impl FnMut(&mut Register) -> Result<Step<T>>) -> Result<T> {
+        loop {
+            let (mut register, snapshot) = self.read().await?;
+            let revision = snapshot.revision();
+            match step(&mut register)? {
+                Step::Keep(value) => return Ok(value),
+                Step::Write(value) => {
+                    let next = revision.checked_add(1).ok_or_else(|| Anomaly::fault("rtdb.storage/key-ledger",
+                        "The key ledger exhausted its revisions"))?;
+                    let bytes = self.cipher.seal(&self.binding(next), &register.encode()?)?;
+                    match snapshot.cas(bytes).await? {
+                        CasOutcome::Committed { .. } => return Ok(value),
+                        CasOutcome::Conflict => continue,
+                    }
+                }
+            }
+        }
+    }
+
+    async fn read(&self) -> Result<(Register, super::ledger::LedgerSnapshot)> {
+        let snapshot = self.storage.read().await?;
+        let register = match snapshot.bytes() {
+            None => Register::default(),
+            Some(sealed) => {
+                let plaintext = self.cipher.open(&self.binding(snapshot.revision()), sealed)
+                    .map_err(|_| Anomaly::fault("rtdb.storage/key-ledger", "The key ledger does not open under this cipher"))?;
+                Register::decode(&plaintext, snapshot.revision())?
+            }
+        };
+        Ok((register, snapshot))
+    }
+
+    fn binding(&self, revision: u64) -> String {
+        format!("rtdb/key-ledger/v1/{}/{revision}", self.name)
+    }
+}
+
+impl Register {
+    fn state(&self, domain: Incarnation) -> State {
+        self.states.get(&domain.0).map_or_else(|| State::new(domain), |(state, _)| state.clone())
+    }
+
+    fn put_state(&mut self, domain: Incarnation, state: State) {
+        self.states.entry(domain.0).or_insert_with(|| (State::new(domain), KeySettlements::default())).0 = state;
+    }
+
+    fn named(&self, key: KeyName, now: Timestamp) -> bool {
+        self.foreign_refs.contains(&key) || self.sessions.values().any(|lease| lease.expires > now && lease.keys.contains(&key))
+    }
+
+    fn encode(&self) -> Result<Vec<u8>> {
+        let states = self.states.iter()
+            .map(|(domain, (state, settlements))| Ok(WireState {
+                domain: *domain,
+                image: serde_json::from_slice(&image::encode(state, settlements)?).map_err(invalid)?,
+            }))
+            .collect::<Result<Vec<_>>>()?;
+        serde_json::to_vec(&Wire {
+            states,
+            sessions: self.sessions.iter().map(|(session, lease)| WireLease {
+                session: *session, expires: lease.expires, roots: lease.roots.iter().copied().collect(),
+                keys: lease.keys.iter().copied().map(WireKey::from).collect(),
+            }).collect(),
+            foreign_refs: self.foreign_refs.iter().copied().map(WireKey::from).collect(),
+        }).map_err(invalid)
+    }
+
+    fn decode(bytes: &[u8], revision: u64) -> Result<Self> {
+        let wire: Wire = serde_json::from_slice(bytes).map_err(invalid)?;
+        let mut states = BTreeMap::new();
+        for WireState { domain, image } in wire.states {
+            let bytes = serde_json::to_vec(&image).map_err(invalid)?;
+            if states.insert(domain, image::decode(Incarnation(domain), revision, &bytes)?).is_some() {
+                return Err(invalid("The key ledger repeats a key domain"));
+            }
+        }
+        Ok(Self {
+            states,
+            sessions: wire.sessions.into_iter().map(|lease| (lease.session, SessionLease {
+                expires: lease.expires, roots: lease.roots.into_iter().collect(),
+                keys: lease.keys.into_iter().map(KeyName::from).collect(),
+            })).collect(),
+            foreign_refs: wire.foreign_refs.into_iter().map(KeyName::from).collect(),
+        })
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+struct Wire {
+    states: Vec<WireState>,
+    sessions: Vec<WireLease>,
+    foreign_refs: Vec<WireKey>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct WireLease {
+    session: [u8; 16],
+    expires: Timestamp,
+    roots: Vec<LeasedRoot>,
+    keys: Vec<WireKey>,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize)]
+struct WireKey {
+    domain: [u8; 32],
+    generation: u64,
+}
+
+impl From<KeyName> for WireKey {
+    fn from(key: KeyName) -> Self { Self { domain: key.domain.0, generation: key.generation } }
+}
+
+impl From<WireKey> for KeyName {
+    fn from(key: WireKey) -> Self { Self { domain: Incarnation(key.domain), generation: key.generation } }
+}
+
+#[derive(Serialize, Deserialize)]
+struct WireState {
+    domain: [u8; 32],
+    image: serde_json::Value,
+}
+
+fn allocated(state: &State, name: &Name) -> bool {
+    state.allocations().any(|(allocated, _)| allocated == name)
+}
+
+fn allocate(state: &State, epoch: Epoch, producer: Incarnation, key: KeyName) -> Result<State> {
+    let state = installed(state, epoch)?;
+    state.allocate_key(state.require_installed(epoch).map_err(refusal)?, producer, key.domain, key.generation).map_err(refusal)
+}
+
+fn installed(state: &State, epoch: Epoch) -> Result<State> {
+    if state.epoch() == Some(epoch) { return Ok(state.clone()); }
+    rtdb_reclaim::install(state, epoch).map_err(refusal)
+}
+
+fn invalid(error: impl std::fmt::Display) -> Anomaly {
+    Anomaly::fault("rtdb.storage/key-ledger", format!("Invalid key ledger: {error}"))
+}
+
+/// Key names have no reference edges: what still needs a key is the register's leases and the holder's own checks.
+#[derive(Default)]
+struct NoEdges(BTreeMap<Src, SourcePosition>);
+
+impl rtdb_reclaim::SourceWatermarks for NoEdges {
+    fn intake_at(&self, _: &Src, _: Position) -> Option<SourcePosition> { None }
+}
+
+impl Edges for NoEdges {
+    fn catalog(&self, _: std::ops::RangeInclusive<Position>) -> EdgeSet { EdgeSet::Known(Vec::new()) }
+    fn replica(&self, _: std::ops::RangeInclusive<Position>) -> EdgeSet { EdgeSet::Known(Vec::new()) }
+    fn source(&self, _: &Src, _: std::ops::RangeInclusive<SourcePosition>) -> EdgeSet { EdgeSet::Known(Vec::new()) }
+    fn source_heads(&self) -> Option<&BTreeMap<Src, SourcePosition>> { Some(&self.0) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::MemoryStore;
+
+    fn ledger(store: &Arc<MemoryStore>) -> KeyLedger {
+        let store: Arc<dyn ObjectStore> = Arc::clone(store) as Arc<dyn ObjectStore>;
+        KeyLedger::database(store, "test", uuid::Uuid::from_u128(7), Arc::new(Cipher::new(&[9; 32]).unwrap())).unwrap()
+    }
+
+    fn key(generation: u64) -> KeyName {
+        KeyName { domain: rtdb_types::kernel::Incarnation([4; 32]), generation }
+    }
+
+    const HOLDER: Incarnation = Incarnation([1; 32]);
+
+    #[tokio::test]
+    async fn concurrent_writers_retry_on_conflict_and_keep_both_changes() {
+        let store = Arc::new(MemoryStore::default());
+        let (first, second) = (ledger(&store), ledger(&store));
+        let (a, b) = tokio::join!(
+            first.lease([1; 16], SessionLease { expires: Timestamp(100), roots: BTreeSet::new(), keys: BTreeSet::from([key(1)]) }),
+            second.lease([2; 16], SessionLease { expires: Timestamp(100), roots: BTreeSet::new(), keys: BTreeSet::from([key(2)]) }),
+        );
+        a.unwrap();
+        b.unwrap();
+        assert!(first.named(key(1), Timestamp(50)).await.unwrap() && first.named(key(2), Timestamp(50)).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn a_grant_is_refused_while_a_session_lease_is_live_and_repeats_once_committed() {
+        let store = Arc::new(MemoryStore::default());
+        let ledger = ledger(&store);
+        ledger.allocate(1, HOLDER, key(1)).await.unwrap();
+        ledger.lease([1; 16], SessionLease { expires: Timestamp(100), roots: BTreeSet::new(), keys: BTreeSet::from([key(1)]) }).await.unwrap();
+        assert_eq!(ledger.condemn(1, HOLDER, key(1), Timestamp(99)).await.unwrap_err().code,
+            "rtdb.storage/key-ledger-session-live");
+
+        let Condemned::Grant(first) = ledger.condemn(1, HOLDER, key(1), Timestamp(100)).await.unwrap() else {
+            panic!("an expired lease stops counting");
+        };
+        let Condemned::Grant(again) = ledger.condemn(1, HOLDER, key(1), Timestamp(100)).await.unwrap() else {
+            panic!("an unsettled grant retries");
+        };
+        assert_eq!(again.grant(), first.grant());
+        ledger.settle(&first).await.unwrap();
+        assert!(matches!(ledger.condemn(1, HOLDER, key(1), Timestamp(100)).await.unwrap(), Condemned::Settled));
+    }
+}
