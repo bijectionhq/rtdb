@@ -644,6 +644,18 @@ impl LiveTable {
     /// same system time, rebuilt in append order; `None` when it holds none.
     /// An erase hides only versions at or below its own system time, all of which the ledger erase hides already, so
     /// the replacement changes no read; it keeps the table's rows non-empty, so its flush still covers the cut.
+    /// Each erase event this table holds, as its iid and system time.
+    pub fn erases(&self) -> Result<Vec<(Iid, Timestamp)>> {
+        let mut erases = Vec::new();
+        for (_, batch) in self.relation.iter() {
+            for row in 0..batch.len() {
+                let event = batch.view().read_event(row)?;
+                if matches!(event.operation, StoredOperation::Erase) { erases.push((event.iid, event.system_from)); }
+            }
+        }
+        Ok(erases)
+    }
+
     pub fn masking_erased(&self, erased: &crate::ErasedIids, memory: &Arc<MemoryBudget>) -> Result<Option<Self>> {
         let mut events = Vec::new();
         let mut masked = false;
@@ -1395,6 +1407,22 @@ impl FrozenLive {
             }
         }
         Ok(Self { tables, ..self.clone() })
+    }
+
+    /// These rows with every version their own erases hide masked: each erase event hides its iid's non-erase versions
+    /// at or below its system time, as a lineage erase does. A writer with no erase ledger, the classic engine's, masks
+    /// its flush with these alone.
+    pub fn masking_own_erases(&self, memory: &Arc<MemoryBudget>) -> Result<Self> {
+        let mut erased = crate::LineageErasures::default();
+        for (table, live) in &self.tables {
+            for (iid, t_e) in live.erases()? {
+                erased.add(&crate::footprint::ErasedSubjects {
+                    t_e, tables: BTreeMap::from([(table.clone(), std::collections::BTreeSet::from([iid]))]),
+                });
+            }
+        }
+        if erased.is_empty() { return Ok(self.clone()); }
+        self.masking_erased(&erased, memory)
     }
 }
 
@@ -3271,6 +3299,25 @@ mod chunk_tests {
         let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: test_iid(&TableRef::new("public", "docs"), &EntityId::Integer(id)), system_from: Timestamp(id), valid_time: Interval::ALL,
             operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(id))])), recency: None };
         TableWrite::new(StructFields::new(), Some(IndexBatch::copy_events(&[event], &StructFields::new(), memory).unwrap()))
+    }
+
+    #[test]
+    fn a_tables_own_erase_masks_its_earlier_versions_and_keeps_later_ones() {
+        let memory = MemoryBudget::new(1 << 24);
+        let docs = TableRef::new("public", "docs");
+        let iid = test_iid(&docs, &EntityId::Integer(1));
+        let event = |at: i64, operation| StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid,
+            system_from: Timestamp(at), valid_time: Interval::ALL, operation, recency: None };
+        let put = || StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(1))]));
+        let mut live = LiveTable::new(docs.clone(), TrieConfig::default());
+        for (at, written) in [(1, event(1, put())), (2, event(2, StoredOperation::Erase)), (3, event(3, put()))] {
+            live = live.append(&TableWrite::new(StructFields::new(), Some(IndexBatch::copy_events(&[written], &StructFields::new(), &memory).unwrap())), Timestamp(at)).unwrap();
+        }
+        assert_eq!(live.erases().unwrap(), vec![(iid, Timestamp(2))]);
+        let mut erased = crate::LineageErasures::default();
+        erased.add(&crate::footprint::ErasedSubjects { t_e: Timestamp(2), tables: BTreeMap::from([(docs.clone(), std::collections::BTreeSet::from([iid]))]) });
+        let masked = live.masking_erased(erased.table(&docs).unwrap(), &memory).unwrap().expect("the put before the erase is masked");
+        assert_eq!(masked.erases().unwrap(), vec![(iid, Timestamp(1)), (iid, Timestamp(2))], "the version after the erase is new data");
     }
 
     #[test]

@@ -278,6 +278,7 @@ impl ReplicationDriver {
         let cut = FrozenCut::capture(hi, through, transaction.source, transaction.chain, &self.fold.head.meta, schema)?;
         let frozen = self.partition.freeze()?;
         if frozen.hi() != hi { return Err(invalid("The frozen cut is not the newest read-back transaction")); }
+        let frozen = frozen.masking_own_erases(&self.resolve.memory)?;
         let catalog = Arc::new(self.fold.head.catalog.with_allocations_of(&cut.schema)?);
         let store = Arc::clone(self.logs.store());
         let memory = Arc::clone(&self.resolve.memory);

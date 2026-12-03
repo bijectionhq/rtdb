@@ -137,6 +137,7 @@ contract DomainCollection {
         -- A database re-reads its chain's ledgers at a fresh read and at each flush cut, each ledger cached by its newest entry.
         -- What a database, or one job, holds of its chain's ledgers is bounded by `erase_ledger_bytes` (64 MiB unless a deployment names one), at 64 bytes an erased iid; a refresh past it refuses `Overloaded{erase}` and keeps what it last held.
         -- A flush cut replaces every version its chain's ledgers hide by a payload-free erase of the same iid at the same system time, so no new object holds one.
+        -- The classic engine, which has no erase ledger, masks its flush the same way with the erase events its frozen rows hold.
         -- A compaction request records the newest entry of each ledger of the chain; the merge drops every version those entries erase, and the holder refuses the result once any ledger holds a newer entry.
         -- A root holding versions masked under an older ledger state than the chain's now, a cut's or a job's, is covered by its own writer for every newer erase once the root is announced.
         -- Every puncture lands by erase_by − L_KEY.
