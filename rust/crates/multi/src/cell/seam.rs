@@ -19,6 +19,7 @@ pub type Fut<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = rtdb_ty
 pub struct Rooted {
     pub root: Bytes,
     pub through: Lsn,
+    pub last_masking: Lsn,
 }
 
 /// Something a database owes while it may be parked: a timer of `kind` due at `at`. Folded state, so it survives

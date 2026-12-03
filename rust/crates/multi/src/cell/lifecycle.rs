@@ -157,7 +157,7 @@ impl CellLifecycle {
     async fn head(&self, db: Db) -> Result<Option<Versioned>> {
         match self.own.head(db_id(db)).await {
             Ok(head) => Ok(Some(head)),
-            Err(LogError::Unknown) => Ok(None),
+            Err(LogError::NotFound) => Ok(None),
             Err(error) => Err(log_error(error)),
         }
     }
@@ -236,7 +236,7 @@ impl CellLifecycle {
         let _turn = turn.lock().await;
         match self.head(db).await? {
             Some(Versioned { version, head: Head::Cold { root, .. } }) => {
-                match self.own.seal(db_id(db), version, Next::End { root: Some(root), successor: None, lost: false }).await {
+                match self.own.seal(db_id(db), version, Next::End { root: Some(root), successor: None, lost: false, evidence: None }).await {
                     Ok(_) | Err(LogError::Ended | LogError::Moved { .. }) => {}
                     Err(error) => return Err(log_error(error)),
                 }
@@ -289,7 +289,7 @@ impl CellLifecycle {
                 // Another waker won, or the head moved: look again.
                 Err(LogError::Moved { .. }) => continue,
                 // The writer is alive (S1): keepers refuse the fence. Send the request to it.
-                Err(LogError::Unauthorized | LogError::Fenced) => match current.head {
+                Err(LogError::NotWriter | LogError::NotSilent { .. } | LogError::Fenced) => match current.head {
                     Head::Hot { writer, .. } => return Ok(Outcome::Redirect { writer }),
                     _ => continue,
                 },
@@ -387,8 +387,9 @@ impl CellLifecycle {
         let Some(writer) = self.writer(db) else { return Ok(Outcome::Done) };
         writer.stop().await?;
         let fenced = match self.head(db).await? {
-            Some(Versioned { head: Head::Hot { segment, writer, .. }, .. }) if writer == self.options.me => {
-                self.own.fence(segment).await.map(drop).map_err(log_error)
+            Some(Versioned { head: head @ Head::Hot { .. }, .. }) if matches!(head, Head::Hot { writer, .. } if writer == self.options.me) => {
+                let segment = head.segment().expect("a Hot head names a segment");
+                self.own.fence(&segment).await.map(drop).map_err(log_error)
             }
             // The head moved away already: nothing of this node's is left to fence.
             _ => Ok(()),
@@ -428,12 +429,12 @@ impl CellLifecycle {
             Some(Versioned { version, head: Head::Hot { writer, .. } }) => {
                 if writer != self.options.me { return Ok(Outcome::Redirect { writer }); }
                 if let Some(held) = self.writer(db) { held.stop().await?; }
-                let sealed = self.own.seal(db_id(db), version, Next::End { root: None, successor: None, lost: false }).await;
+                let sealed = self.own.seal(db_id(db), version, Next::End { root: None, successor: None, lost: false, evidence: None }).await;
                 self.release(db).await;
                 ended(sealed)?;
             }
             Some(Versioned { version, head: Head::Cold { root, .. } }) => {
-                ended(self.own.seal(db_id(db), version, Next::End { root: Some(root), successor: None, lost: false }).await)?;
+                ended(self.own.seal(db_id(db), version, Next::End { root: Some(root), successor: None, lost: false, evidence: None }).await)?;
             }
         }
         Ok(Outcome::Done)
@@ -474,10 +475,10 @@ impl CellLifecycle {
                 let Head::Cold { root, .. } = parked.head else {
                     return Err(Anomaly::fault("rtdb.multi/move", "A park installed a head that is not Cold"));
                 };
-                ended(self.own.seal(db_id(db), parked.version, Next::End { root: Some(root), successor: successor.clone(), lost: false }).await)?;
+                ended(self.own.seal(db_id(db), parked.version, Next::End { root: Some(root), successor: successor.clone(), lost: false, evidence: None }).await)?;
             }
             Head::Cold { root, .. } => {
-                ended(self.own.seal(db_id(db), current.version, Next::End { root: Some(root), successor: successor.clone(), lost: false }).await)?;
+                ended(self.own.seal(db_id(db), current.version, Next::End { root: Some(root), successor: successor.clone(), lost: false, evidence: None }).await)?;
             }
         }
         Ok(Outcome::Elsewhere { pool: to.clone() })
@@ -493,7 +494,8 @@ impl CellLifecycle {
         if pool_of(&pool) != self.options.pool || successor != db_id(db) {
             return Err(Anomaly::incorrect("rtdb.multi/move", format!("{db} moved to {pool}, not to {}", self.options.pool)));
         }
-        match self.own.adopt(db_id(db), root, end).await {
+        // `End` keeps no last masking position, so the successor's is `end`: never below the history's.
+        match self.own.adopt(db_id(db), root, end, end).await {
             Ok(_) | Err(LogError::Exists) => {}
             Err(error) => return Err(log_error(error)),
         }
@@ -543,8 +545,8 @@ impl CellLifecycle {
                     let writer = self.writer(parent_db).ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/fork", "The parent's writer is not here"))?;
                     writer.fork_root(db, as_of_micros).await?
                 }
-                Head::Cold { root, through } => {
-                    self.storage.cold_fork_root(parent_db, Rooted { root, through }, db, as_of_micros).await?
+                Head::Cold { root, through, last_masking } => {
+                    self.storage.cold_fork_root(parent_db, Rooted { root, through, last_masking }, db, as_of_micros).await?
                 }
             }
         };
@@ -646,10 +648,15 @@ impl CellLifecycle {
         // Step 4: the fence timer, then the decision.
         let fence = DueMarker::of_segment(self.options.pool.clone(), now_ms(), DueKind::Fence, segment.0);
         self.arm(&fence, None).await?;
-        let lost = Next::End { root: None, successor: Some((pool_id(&self.options.pool)?, db_id(successor))), lost: true };
-        // TODO(r4-api): Logkeeper's r4 seal takes the evidence on `Next::End{lost: true, evidence:
-        // Some(LossEvidence{keepers, statement})}` and refuses `UnprovenLoss` without it; pass `evidence.keepers` and
-        // `evidence.statement` once the journal-logkeeper mirror carries the field.
+        let lost = Next::End {
+            root: None,
+            successor: Some((pool_id(&self.options.pool)?, db_id(successor))),
+            lost: true,
+            evidence: Some(rtdb_journal_logkeeper::log::LossEvidence {
+                keepers: evidence.keepers.iter().copied().map(rtdb_journal_logkeeper::log::KeeperId).collect(),
+                statement: bytes::Bytes::from(evidence.statement.clone()),
+            }),
+        };
         self.own.seal(db_id(db), current.version, lost).await.map_err(log_error)?;
         self.release(db).await;
         // Step 5.
@@ -680,10 +687,12 @@ pub(crate) fn log_error(error: LogError) -> Anomaly {
         return Anomaly::new(AnomalyCategory::Busy, ROOT_UNSETTLED, format!("{error:?}; the park retries"));
     }
     let category = match &error {
-        LogError::Moved { .. } | LogError::Exists | LogError::Conflict { .. } => AnomalyCategory::Conflict,
-        LogError::TailBeyondRoot { .. } | LogError::RootBeyondTail { .. } => AnomalyCategory::Busy,
-        LogError::Unknown | LogError::Ended => AnomalyCategory::NotFound,
-        LogError::Unauthorized | LogError::Fenced => AnomalyCategory::Forbidden,
+        LogError::Moved { .. } | LogError::Exists | LogError::Gap { .. } | LogError::StaleRoot { .. } => AnomalyCategory::Conflict,
+        LogError::TailBeyondRoot { .. } | LogError::RootBeyondTail { .. } | LogError::Busy | LogError::Full => AnomalyCategory::Busy,
+        LogError::NotFound | LogError::Ended | LogError::Trimmed { .. } => AnomalyCategory::NotFound,
+        LogError::NotWriter | LogError::NotSilent { .. } | LogError::NotInScope | LogError::Fenced => AnomalyCategory::Forbidden,
+        LogError::UnprovenLoss | LogError::TooLarge { .. } => AnomalyCategory::Incorrect,
+        LogError::FormatUnsupported | LogError::Corrupted => AnomalyCategory::Fault,
         LogError::Unavailable => AnomalyCategory::Unavailable,
     };
     Anomaly::new(category, "rtdb.multi/log", format!("{error:?}"))

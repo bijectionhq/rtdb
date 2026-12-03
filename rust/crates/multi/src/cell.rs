@@ -68,20 +68,28 @@ impl Logs for Unshipped {
 
 mod unshipped {
     use bytes::Bytes;
-    use rtdb_journal_logkeeper::log::{BoxFuture, DbId, Genesis, HeadVersion, Log, LogError, LogResult, Lsn, Next, Page, Query, Record, SegmentId, Versioned};
+    use rtdb_journal_logkeeper::log::{
+        BoxFuture, DbId, Fresh, HeadVersion, Log, LogError, LogResult, Lsn, Member, Next, Page, Query, Record, SegmentId, SegmentRef,
+        Versioned,
+    };
 
     fn unavailable<'a, T: Send + 'a>() -> BoxFuture<'a, LogResult<T>> { Box::pin(async { Err(LogError::Unavailable) }) }
 
     impl Log for super::Unshipped {
         fn head(&self, _: DbId) -> BoxFuture<'_, LogResult<Versioned>> { unavailable() }
         fn create(&self, _: DbId, _: Bytes) -> BoxFuture<'_, LogResult<Versioned>> { unavailable() }
-        fn adopt(&self, _: DbId, _: Bytes, _: Lsn) -> BoxFuture<'_, LogResult<Versioned>> { unavailable() }
+        fn adopt(&self, _: DbId, _: Bytes, _: Lsn, _: Lsn) -> BoxFuture<'_, LogResult<Versioned>> { unavailable() }
         fn seal(&self, _: DbId, _: HeadVersion, _: Next) -> BoxFuture<'_, LogResult<Versioned>> { unavailable() }
-        fn append(&self, _: SegmentId, _: Lsn, _: Vec<Record>) -> BoxFuture<'_, LogResult<Lsn>> { unavailable() }
-        fn query(&self, _: SegmentId) -> BoxFuture<'_, LogResult<Query>> { unavailable() }
-        fn genesis(&self, _: SegmentId) -> BoxFuture<'_, LogResult<Genesis>> { unavailable() }
-        fn read(&self, _: SegmentId, _: Lsn, _: usize) -> BoxFuture<'_, LogResult<Page>> { unavailable() }
-        fn trim(&self, _: SegmentId, _: Lsn) -> BoxFuture<'_, LogResult<()>> { unavailable() }
-        fn fence(&self, _: SegmentId) -> BoxFuture<'_, LogResult<Lsn>> { unavailable() }
+        fn reseal(&self, _: DbId) -> BoxFuture<'_, LogResult<Versioned>> { unavailable() }
+        fn needs_reseal(&self, _: SegmentId) -> bool { false }
+        fn append<'a>(&'a self, _: &'a SegmentRef, _: Lsn, _: Vec<Record>) -> BoxFuture<'a, LogResult<Lsn>> { unavailable() }
+        fn query<'a>(&'a self, _: &'a SegmentRef) -> BoxFuture<'a, LogResult<Query>> { unavailable() }
+        fn fresh(&self, _: DbId) -> BoxFuture<'_, LogResult<Fresh>> { unavailable() }
+        fn genesis<'a>(&'a self, _: SegmentId, _: &'a [Member]) -> BoxFuture<'a, LogResult<SegmentRef>> { unavailable() }
+        fn predecessor<'a>(&'a self, _: &'a SegmentRef) -> BoxFuture<'a, LogResult<Option<SegmentRef>>> { unavailable() }
+        fn read<'a>(&'a self, _: &'a SegmentRef, _: Lsn, _: usize) -> BoxFuture<'a, LogResult<Page>> { unavailable() }
+        fn fence<'a>(&'a self, _: &'a SegmentRef) -> BoxFuture<'a, LogResult<Lsn>> { unavailable() }
+        fn trim<'a>(&'a self, _: &'a SegmentRef, _: Lsn) -> BoxFuture<'a, LogResult<()>> { unavailable() }
+        fn drop_segment<'a>(&'a self, _: &'a SegmentRef) -> BoxFuture<'a, LogResult<()>> { unavailable() }
     }
 }

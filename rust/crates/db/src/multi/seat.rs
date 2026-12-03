@@ -6,7 +6,7 @@ use std::sync::Arc;
 use rtdb_store::ObjectStore;
 use rtdb_stream_journal::{
     Epoch, Lsn,
-    log::{DbId, Head, HeadVersion, Log, LogError, Predecessor, SegmentId, Versioned, root_digest},
+    log::{DbId, Head, HeadVersion, Log, LogError, Predecessor, SegmentRef, Versioned, root_digest},
 };
 use rtdb_types::{Anomaly, AnomalyCategory, Result, kernel::Pos};
 
@@ -20,12 +20,12 @@ pub struct Won {
     pub db: DbId,
     /// The head's version after the CAS, which the writer's next seal expects.
     pub version: HeadVersion,
-    pub segment: SegmentId,
+    pub segment: SegmentRef,
     /// The root the writer opens from: on a wake, the `Cold` head the CAS replaced; on a failover or a move, what
     /// [`Won::failover`] finds.
     pub root: ColdImage,
     /// The fenced segments that hold the records between `root` and `segment`, oldest first: empty on a wake.
-    pub tail: Vec<SegmentId>,
+    pub tail: Vec<SegmentRef>,
 }
 
 impl Won {
@@ -36,37 +36,39 @@ impl Won {
     /// which is `Empty` or has its own object. Refuses `rtdb/root-missing` otherwise, and `rtdb/root-mismatch` when the
     /// root object at a parked root's position is not the root the genesis names.
     pub async fn failover(log: Arc<dyn Log>, store: &dyn ObjectStore, db: DbId, won: Versioned) -> Result<Self> {
-        let Head::Hot { segment, genesis, .. } = won.head else { return Err(super::no_writer()) };
+        let Some(current) = won.head.segment() else { return Err(super::no_writer()) };
         let version = won.version;
         let newest = super::roots::newest_cold(store, db.0).await?;
         let mut tail = Vec::new();
-        let mut genesis = genesis;
+        let mut segment = current.clone();
         let root = loop {
-            let below = Lsn(genesis.base.0.saturating_sub(1));
-            let covering = newest.as_ref().filter(|root| root.through() >= below);
-            match (genesis.predecessor, covering) {
-                (Predecessor::Root { digest, through }, Some(root)) if root.through() == through => {
-                    if root_digest(&root.encode()?) != digest {
+            let covering = newest.as_ref().filter(|root| root.through() >= segment.genesis.floor());
+            match (&segment.genesis.predecessor, covering) {
+                (Predecessor::Root { digest, through }, Some(root)) if root.through() == *through => {
+                    if root_digest(&root.encode()?) != *digest {
                         return Err(Anomaly::fault("rtdb/root-mismatch", "The root object is not the root the genesis continues"));
                     }
                     break root.clone();
                 }
                 (_, Some(root)) => break root.clone(),
-                (Predecessor::Segment { id, .. }, None) => {
-                    tail.push(id);
-                    genesis = log.genesis(id).await.map_err(log_anomaly)?;
+                (Predecessor::Segment { .. }, None) => {
+                    let older = log.predecessor(&segment).await.map_err(log_anomaly)?
+                        .ok_or_else(|| Anomaly::fault("rtdb/genesis-missing", "A segment's predecessor has no genesis"))?;
+                    tail.push(older.clone());
+                    segment = older;
                 }
                 (Predecessor::Root { digest, through }, None) => {
                     let empty = ColdRoot::Empty;
-                    if through != Lsn(0) || root_digest(&empty.encode()?) != digest {
+                    if *through != Lsn(0) || root_digest(&empty.encode()?) != *digest {
                         return Err(Anomaly::fault("rtdb/root-missing", "The root a genesis continues has no root object"));
                     }
                     break empty;
                 }
+                (Predecessor::Empty, None) => break ColdRoot::Empty,
             }
         };
         tail.reverse();
-        Ok(Self { log, db, version, segment, root: ColdImage::of(&root)?, tail })
+        Ok(Self { log, db, version, segment: current, root: ColdImage::of(&root)?, tail })
     }
 }
 
@@ -93,7 +95,7 @@ impl MultiDatabase {
         }
         let head = won.log.head(won.db).await.map_err(log_anomaly)?;
         match head.head {
-            Head::Hot { segment, .. } if segment == won.segment && head.version == won.version => {}
+            Head::Hot { segment, .. } if segment == won.segment.id && head.version == won.version => {}
             _ => return Err(super::no_writer()),
         }
         let cold = won.root.decode()?;
@@ -138,11 +140,17 @@ pub(crate) fn log_anomaly(error: LogError) -> Anomaly {
         LogError::TailBeyondRoot { .. } => Anomaly::new(AnomalyCategory::Conflict, "rtdb/tail-beyond-root",
             "The log recovered records past the root"),
         LogError::RootBeyondTail { .. } => Anomaly::fault("rtdb/root-beyond-tail", "A root claims positions the log does not hold"),
-        LogError::Fenced | LogError::Unauthorized => super::no_writer(),
+        LogError::StaleRoot { .. } => Anomaly::fault("rtdb/stale-root", "A re-root does not move past the parked root"),
+        LogError::Fenced | LogError::NotWriter | LogError::NotSilent { .. } => super::no_writer(),
+        LogError::NotInScope => Anomaly::new(AnomalyCategory::Forbidden, "rtdb/log-scope", "The database is outside this node's scope"),
+        LogError::UnprovenLoss => Anomaly::incorrect("rtdb/unproven-loss", "A declared loss needs evidence naming a lost quorum"),
         LogError::Ended => Anomaly::gone("The database has ended"),
-        LogError::Unknown => Anomaly::new(AnomalyCategory::NotFound, "rtdb/unknown-database", "The database has no head"),
+        LogError::NotFound => Anomaly::new(AnomalyCategory::NotFound, "rtdb/unknown-database", "The database has no head"),
         LogError::Exists => Anomaly::new(AnomalyCategory::Conflict, "rtdb/database-exists", "The database already has a head"),
-        LogError::Conflict { .. } | LogError::Unavailable => Anomaly::new(AnomalyCategory::Unavailable,
-            "rtdb/log-unavailable", "The log did not answer"),
+        LogError::Busy => Anomaly::new(AnomalyCategory::Busy, "rtdb/log-busy", "The log is throttling"),
+        LogError::FormatUnsupported | LogError::Corrupted => Anomaly::fault("rtdb/log-format", "The log served a value this build cannot read"),
+        LogError::Gap { .. } | LogError::Full | LogError::Trimmed { .. } | LogError::TooLarge { .. } | LogError::Unavailable => {
+            Anomaly::new(AnomalyCategory::Unavailable, "rtdb/log-unavailable", "The log did not answer")
+        }
     }
 }

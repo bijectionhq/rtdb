@@ -44,8 +44,8 @@ pub(crate) struct Stream {
 #[derive(Clone)]
 pub(crate) struct Seat {
     pub(crate) log: Arc<dyn rtdb_stream_journal::log::Log>,
-    pub(crate) segment: rtdb_stream_journal::log::SegmentId,
-    pub(crate) tail: Vec<rtdb_stream_journal::log::SegmentId>,
+    pub(crate) segment: rtdb_stream_journal::log::SegmentRef,
+    pub(crate) tail: Vec<rtdb_stream_journal::log::SegmentRef>,
     /// The writer's entries carry it; a fenced segment reads as a successor's promise above it.
     pub(crate) epoch: Epoch,
 }
@@ -158,7 +158,7 @@ impl Stream {
     /// unfenced.
     pub(crate) async fn head_lin(&self) -> JournalResult<StreamHead> {
         let Some(seat) = &self.seat else { return self.log()?.head_lin().await.map(StreamHead::of) };
-        let query = seat.log.query(seat.segment).await.map_err(|error| log_error(error, seat.epoch))?;
+        let query = seat.log.query(&seat.segment).await.map_err(|error| log_error(error, seat.epoch))?;
         Ok(StreamHead {
             head: query.commit,
             last_masking: query.last_masking.min(query.commit),
@@ -179,15 +179,19 @@ impl Stream {
 
     async fn page(&self, from: Lsn, limit: usize, wait: Duration) -> JournalResult<Page> {
         let Some(seat) = &self.seat else { return self.log()?.read(from, limit, wait).await };
-        let mut oldest = None;
-        for segment in std::iter::once(&seat.segment).chain(seat.tail.iter().rev()) {
-            let page = seat.log.read(*segment, from, limit).await.map_err(|error| log_error(error, seat.epoch))?;
-            if page.floor <= from {
-                return Ok(Page { ended: false, ..page });
+        // The writer is the only trimmer and a trim refuses a read below it, so the oldest segment's base is the floor a
+        // page reports.
+        let floor = seat.tail.first().unwrap_or(&seat.segment).genesis.base;
+        let segments: Vec<_> = std::iter::once(&seat.segment).chain(seat.tail.iter().rev()).collect();
+        for segment in segments {
+            if from < segment.genesis.base {
+                continue;
             }
-            oldest = Some(page.floor);
+            let page = seat.log.read(segment, from, limit).await.map_err(|error| log_error(error, seat.epoch))?;
+            let records = page.records.into_iter().map(|(at, record)| (at, record.bytes)).collect();
+            return Ok(Page { floor, head: page.committed, ended: false, records });
         }
-        Err(JournalError::Trimmed { floor: oldest.unwrap_or(from) })
+        Err(JournalError::Trimmed { floor })
     }
 
     /// Waits until `until` for a committed record after `applied`, sharing one
@@ -256,7 +260,7 @@ impl Stream {
             return Err(JournalError::Corrupted);
         }
         match &self.seat {
-            Some(seat) => seat.log.trim(seat.segment, certified.through).await.map_err(|error| log_error(error, epoch)),
+            Some(seat) => seat.log.trim(&seat.segment, certified.through).await.map_err(|error| log_error(error, epoch)),
             None => self.log()?.trim(epoch, certified.through).await,
         }
     }
@@ -312,7 +316,7 @@ impl Stream {
             }
             let expected = Lsn(at.0 + (group.len() as u64 - 1));
             head = match &self.seat {
-                Some(seat) => seat.log.append(seat.segment, at, group).await.map_err(|error| log_error(error, epoch))?,
+                Some(seat) => seat.log.append(&seat.segment, at, group).await.map_err(|error| log_error(error, epoch))?,
                 None => log.ok_or(JournalError::Unavailable)?.append(epoch, at, group).await?,
             };
             if head != expected {
@@ -328,13 +332,24 @@ fn log_error(error: rtdb_stream_journal::log::LogError, epoch: Epoch) -> Journal
     use rtdb_stream_journal::log::LogError;
     match error {
         LogError::Fenced => JournalError::Fenced { current: Epoch(epoch.0.saturating_add(1)), tenure: rtdb_stream_journal::Tenure::Writer },
-        LogError::Conflict { head } => JournalError::Conflict { head },
-        LogError::Unauthorized => JournalError::Unauthorized,
+        LogError::Gap { accepted } => JournalError::Conflict { head: accepted },
+        LogError::NotWriter | LogError::NotInScope => JournalError::Unauthorized,
         LogError::Ended => JournalError::Ended { size: Lsn(0) },
-        LogError::Unknown => JournalError::NotFound,
-        LogError::Moved { .. } | LogError::TailBeyondRoot { .. } | LogError::RootBeyondTail { .. } | LogError::Exists | LogError::Unavailable => {
-            JournalError::Unavailable
-        }
+        LogError::NotFound => JournalError::NotFound,
+        LogError::Trimmed { floor } => JournalError::Trimmed { floor },
+        LogError::TooLarge { max } => JournalError::TooLarge { max },
+        LogError::Full => JournalError::Full,
+        LogError::Corrupted => JournalError::Corrupted,
+        LogError::NotSilent { .. }
+        | LogError::FormatUnsupported
+        | LogError::Moved { .. }
+        | LogError::TailBeyondRoot { .. }
+        | LogError::RootBeyondTail { .. }
+        | LogError::UnprovenLoss
+        | LogError::StaleRoot { .. }
+        | LogError::Exists
+        | LogError::Busy
+        | LogError::Unavailable => JournalError::Unavailable,
     }
 }
 

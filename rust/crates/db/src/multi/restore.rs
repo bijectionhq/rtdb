@@ -114,11 +114,11 @@ impl MultiDatabase {
                 return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/restore-awake", "A writer restores with restore_to"));
             }
             let head = log.head(db).await.map_err(log_anomaly)?;
-            let Head::Cold { root, through } = head.head.clone() else {
+            let Head::Cold { root, through, last_masking } = head.head.clone() else {
                 return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/restore-awake",
                     "The database is awake; its writer restores it"));
             };
-            let ColdRoot::Root(parked) = (ColdImage { root, through }).decode()? else {
+            let ColdRoot::Root(parked) = (ColdImage { root, through, last_masking }).decode()? else {
                 return Err(Anomaly::unsupported("rtdb/restore-unrooted", "A database restores only once it has a root of its own"));
             };
             let state = Committed::from_cold(self.options.database, &self.catalogs, &ColdRoot::Root(parked.clone())).await?;

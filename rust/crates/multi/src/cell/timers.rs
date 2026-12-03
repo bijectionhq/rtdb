@@ -195,7 +195,7 @@ impl Runner {
     async fn head(&self, db: Db) -> Result<Option<Head>> {
         match self.log.head(db_id(db)).await {
             Ok(head) => Ok(Some(head.head)),
-            Err(LogError::Unknown) => Ok(None),
+            Err(LogError::NotFound) => Ok(None),
             Err(error) => Err(log_error(error)),
         }
     }
@@ -254,13 +254,9 @@ impl Runner {
                 let segment = u128::from_str_radix(&marker.id, 16).map(SegmentId).map_err(|_| {
                     rtdb_types::Anomaly::incorrect("rtdb.multi/timer", format!("{} names no segment", marker.key()))
                 })?;
-                match self.log.fence(segment).await {
-                    Ok(_) | Err(LogError::Unknown) => {}
-                    // A fence of a declared loss's segment retries until it lands.
-                    Err(error) if marker.kind == DueKind::Fence => return Err(log_error(error)),
-                    // An orphan whose writer is alive is a segment the head names: leave it.
-                    Err(_) => {}
-                }
+                // TODO(r4-api): an r4 fence addresses a segment by its genesis (`SegmentRef`), and the marker carries
+                // only the id. Until the marker carries the genesis, the timer settles without fencing.
+                tracing::debug!(target: "rtdb_multi::timers", segment = segment.0, "A segment timer settles without its genesis");
             }
         }
         self.registers.clear(marker).await

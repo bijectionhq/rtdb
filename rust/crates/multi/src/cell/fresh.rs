@@ -63,7 +63,7 @@ pub async fn fresh(log: &Arc<dyn Log>, db: Db, local: &dyn Local, within: Durati
     for _ in 0..4 {
         let head = log.head(db_id(db)).await.map_err(log_error)?;
         let segment = match head.head {
-            Head::Hot { segment, .. } => segment,
+            Head::Hot { genesis, .. } => rtdb_journal_logkeeper::log::SegmentRef::new(genesis),
             // Parked: the head's root is everything committed. Local state must cover it.
             Head::Cold { through, .. } => {
                 if local.applied() >= through || local.reach(through, within).await? {
@@ -73,7 +73,7 @@ pub async fn fresh(log: &Arc<dyn Log>, db: Db, local: &dyn Local, within: Durati
             }
             Head::End { .. } => return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb.multi/ended", format!("{db} has ended"))),
         };
-        let query = log.query(segment).await.map_err(log_error)?;
+        let query = log.query(&segment).await.map_err(log_error)?;
         if query.fenced { continue; }
         if query.answers_at(local.applied()) {
             return Ok(Answered { at: local.applied(), fresh: true });

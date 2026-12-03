@@ -350,16 +350,18 @@ impl Agent {
     /// - A failover or planned move opens from the newest root object, with the fenced segments above it.
     async fn open(&self, db: Db, log: Arc<dyn Log>, won: Versioned, previous: Head) -> Result<Arc<dyn Writer>> {
         let inc = Inc(db.0);
-        let Head::Hot { segment, .. } = won.head else {
+        let Some(segment) = won.head.segment() else {
             return Err(Anomaly::fault("rtdb.multi/open", "A writer opens only on a Hot head"));
         };
         let won = match previous {
-            Head::Cold { root, through } => Won { log, db: DbId(db.0), version: won.version, segment, root: ColdImage { root, through }, tail: Vec::new() },
+            Head::Cold { root, through, last_masking } => Won {
+                log, db: DbId(db.0), version: won.version, segment, root: ColdImage { root, through, last_masking }, tail: Vec::new(),
+            },
             // A failover or planned move: storage walks the genesis predecessors down to the newest root object, and the
             // fenced segments above it are the tail.
             Head::Hot { .. } => {
                 let store = self.residences.storage().buffers();
-                Won::failover(log, store.object_store().as_ref(), DbId(db.0), won.version, segment).await?
+                Won::failover(log, store.object_store().as_ref(), DbId(db.0), won).await?
             }
             Head::End { .. } => return Err(Anomaly::fault("rtdb.multi/open", "An ended head has no writer to open")),
         };
@@ -561,7 +563,7 @@ impl Storage for NodeStorage {
     fn cold_fork_root(&self, parent: Db, from: Rooted, child: Db, as_of_micros: Option<i64>) -> Fut<'_, ForkPoint> {
         Box::pin(async move {
             let mut database = self.agent()?.residences.scratch(Inc(parent.0)).await?;
-            let image = ColdImage { root: from.root, through: from.through };
+            let image = ColdImage { root: from.root, through: from.through, last_masking: from.last_masking };
             let cold = database.fork_cold(&image, &child.to_string(), as_of_micros.map(Timestamp)).await?;
             // Before the child's `Log::create`: its failover finds the fork root by digest.
             let buffers = self.agent()?.residences.storage().buffers();

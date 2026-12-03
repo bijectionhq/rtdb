@@ -4,22 +4,15 @@
 //! A fenced segment sends the reader back to the head, never to a cached `Cold` one: nothing tells a reader holding a
 //! cached `Cold` head that the database woke.
 
-use std::{sync::Arc, time::Duration};
+use std::sync::Arc;
 
 use rtdb_stream_journal::{
     Lsn,
-    log::{DbId, Head, Log, SegmentId},
+    log::{DbId, Fresh, Head, Log},
 };
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
 use super::{MultiDatabase, QuorumHead, seat::log_anomaly};
-
-/// How often a reader re-reads the head after finding its segment fenced before it refuses.
-const HEAD_ATTEMPTS: usize = 4;
-/// How many times a reader re-queries a target that is accepted but not yet committed: the writer's next append or
-/// beacon commits it within about a millisecond.
-const COMMIT_ATTEMPTS: usize = 64;
-const COMMIT_WAIT: Duration = Duration::from_millis(1);
 
 /// Where a fresh read answers.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -27,80 +20,47 @@ pub enum FreshCut {
     /// The database is awake: answer at `target`, applying only records at or below it.
     Hot { target: Lsn, last_masking: Lsn },
     /// The database is parked: its root at `through` is its state.
-    Cold { through: Lsn },
+    Cold { through: Lsn, last_masking: Lsn },
 }
 
 impl FreshCut {
     pub fn position(self) -> Lsn {
         match self {
             Self::Hot { target, .. } => target,
-            Self::Cold { through } => through,
+            Self::Cold { through, .. } => through,
         }
     }
 }
 
-/// Passive: one database's head register and the segment it last named, shared by its readers.
+/// Passive: one database's head register, read through [`Log::fresh`] by its readers.
 #[derive(Clone)]
 pub struct FreshProbe {
     log: Arc<dyn Log>,
     db: DbId,
-    segment: Arc<std::sync::Mutex<Option<SegmentId>>>,
 }
 
 impl FreshProbe {
     pub fn new(log: Arc<dyn Log>, db: DbId) -> Self {
-        Self { log, db, segment: Arc::default() }
+        Self { log, db }
     }
 
-    /// The cut a fresh read answers at now. A cached `Hot` segment is queried directly; a fenced one, or none, reads
-    /// the head again.
+    /// The cut a fresh read answers at now.
     pub async fn cut(&self) -> Result<FreshCut> {
-        for _ in 0..HEAD_ATTEMPTS {
-            let cached = *self.segment.lock().unwrap_or_else(|e| e.into_inner());
-            let segment = match cached {
-                Some(segment) => segment,
-                None => match self.log.head(self.db).await.map_err(log_anomaly)?.head {
-                    Head::Hot { segment, .. } => {
-                        *self.segment.lock().unwrap_or_else(|e| e.into_inner()) = Some(segment);
-                        segment
-                    }
-                    Head::Cold { through, .. } => return Ok(FreshCut::Cold { through }),
-                    Head::End { .. } => return Err(Anomaly::gone("The database has ended")),
-                },
-            };
-            if let Some(cut) = self.committed(segment).await? {
-                return Ok(cut);
-            }
-            *self.segment.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        match self.log.fresh(self.db).await.map_err(log_anomaly)? {
+            Fresh::Hot { query, .. } => Ok(FreshCut::Hot { target: query.target, last_masking: query.last_masking }),
+            Fresh::Settled(head) => match head.head {
+                Head::Cold { through, last_masking, .. } => Ok(FreshCut::Cold { through, last_masking }),
+                Head::End { .. } => Err(Anomaly::gone("The database has ended")),
+                Head::Hot { .. } => Err(Anomaly::fault("rtdb/fresh-settled-hot", "A settled fresh read named a Hot head")),
+            },
         }
-        Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/head-moving", "The database's head kept moving"))
-    }
-
-    /// The segment's target once it is committed, or `None` once the segment is fenced.
-    async fn committed(&self, segment: SegmentId) -> Result<Option<FreshCut>> {
-        let first = self.log.query(segment).await.map_err(log_anomaly)?;
-        let mut query = first;
-        for _ in 0..COMMIT_ATTEMPTS {
-            if query.fenced {
-                return Ok(None);
-            }
-            // Answer at the first target, not a later one: the read began before any write it did not see.
-            if query.commit >= first.target {
-                return Ok(Some(FreshCut::Hot { target: first.target, last_masking: first.last_masking }));
-            }
-            tokio::time::sleep(COMMIT_WAIT).await;
-            query = self.log.query(segment).await.map_err(log_anomaly)?;
-        }
-        Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/fresh-uncommitted",
-            "The segment's accepted records did not commit; its writer may be gone"))
     }
 
     /// The head an exact-cut mirror is checked against: the cut, with the last masking position at or below it.
     pub async fn quorum_head(&self) -> Result<QuorumHead> {
         Ok(match self.cut().await? {
             FreshCut::Hot { target, last_masking } => QuorumHead { head: target.0, last_masking: last_masking.0 },
-            // A cached `Cold` image is never trusted, so a parked head agrees with nothing below it.
-            FreshCut::Cold { through } => QuorumHead { head: through.0, last_masking: through.0 },
+            FreshCut::Cold { through, last_masking } => QuorumHead { head: through.0, last_masking: last_masking.0 },
         })
     }
 }
@@ -124,7 +84,7 @@ impl MultiDatabase {
             return self.confirm_fresh(&probe).await;
         }
         if let Some(seat) = self.stream.seat().cloned() {
-            let query = seat.log.query(seat.segment).await.map_err(log_anomaly)?;
+            let query = seat.log.query(&seat.segment).await.map_err(log_anomaly)?;
             if query.fenced {
                 self.tenure = None;
                 self.withdraw_writer();
@@ -163,7 +123,7 @@ impl MultiDatabase {
         let cut = probe.cut().await?;
         match cut {
             FreshCut::Hot { target, .. } => self.catch_up(target).await?,
-            FreshCut::Cold { through } if self.committed.as_ref().is_some_and(|state| state.head == through) => {}
+            FreshCut::Cold { through, .. } if self.committed.as_ref().is_some_and(|state| state.head == through) => {}
             FreshCut::Cold { .. } => return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/parked",
                 "The database is parked at a root this residence has not opened")),
         }
@@ -174,7 +134,7 @@ impl MultiDatabase {
 #[cfg(test)]
 mod tests {
     use bytes::Bytes;
-    use rtdb_stream_journal::log::{HeadVersion, Next, Record, WriterKey, memory::MemoryLog};
+    use rtdb_stream_journal::log::{HeadVersion, Next, Record, SegmentRef, WriterKey, memory::MemoryLog};
 
     use super::*;
 
@@ -182,12 +142,11 @@ mod tests {
 
     fn db() -> DbId { DbId(uuid::Uuid::from_u128(9)) }
 
-    async fn awake(log: &MemoryLog) -> (SegmentId, HeadVersion) {
+    async fn awake(log: &MemoryLog) -> (SegmentRef, HeadVersion) {
         let handle = log.as_writer(KEY);
         let born = handle.create(db(), Bytes::from_static(b"empty")).await.unwrap();
         let won = handle.seal(db(), born.version, Next::Hot { writer: KEY }).await.unwrap();
-        let Head::Hot { segment, .. } = won.head else { panic!("a wake installs a Hot head") };
-        (segment, won.version)
+        (won.head.segment().expect("a wake installs a Hot head"), won.version)
     }
 
     #[tokio::test]
@@ -195,7 +154,7 @@ mod tests {
         let log = MemoryLog::default();
         let (segment, _) = awake(&log).await;
         let handle = log.as_writer(KEY);
-        handle.append(segment, Lsn(1), vec![Record::plain(Bytes::from_static(b"a")), Record::masking(Bytes::from_static(b"b"))])
+        handle.append(&segment, Lsn(1), vec![Record::plain(Bytes::from_static(b"a")), Record::masking(Bytes::from_static(b"b"))])
             .await.unwrap();
         let probe = FreshProbe::new(Arc::new(handle), db());
         assert_eq!(probe.cut().await.unwrap(), FreshCut::Hot { target: Lsn(2), last_masking: Lsn(2) });
@@ -205,9 +164,9 @@ mod tests {
     async fn a_target_accepted_by_one_keeper_only_is_never_answered() {
         let log = MemoryLog::default();
         let (segment, _) = awake(&log).await;
-        log.accept_on_minority(segment, Record::plain(Bytes::from_static(b"timed out")));
+        log.accept_on_minority(segment.id, Record::plain(Bytes::from_static(b"timed out")));
         let probe = FreshProbe::new(Arc::new(log.as_writer(KEY)), db());
-        assert_eq!(probe.cut().await.unwrap_err().code, "rtdb/fresh-uncommitted");
+        assert_eq!(probe.cut().await.unwrap_err().code, "rtdb/log-unavailable");
     }
 
     #[tokio::test]
@@ -216,8 +175,8 @@ mod tests {
         let (_, version) = awake(&log).await;
         let handle = log.as_writer(KEY);
         let probe = FreshProbe::new(Arc::new(handle.clone()), db());
-        assert!(matches!(probe.cut().await.unwrap(), FreshCut::Hot { .. }), "the probe caches the Hot segment");
-        handle.seal(db(), version, Next::Cold { root: Bytes::from_static(b"root"), through: Lsn(0) }).await.unwrap();
-        assert_eq!(probe.cut().await.unwrap(), FreshCut::Cold { through: Lsn(0) });
+        assert!(matches!(probe.cut().await.unwrap(), FreshCut::Hot { .. }));
+        handle.seal(db(), version, Next::Cold { root: Bytes::from_static(b"root"), through: Lsn(0), last_masking: Lsn(0) }).await.unwrap();
+        assert_eq!(probe.cut().await.unwrap(), FreshCut::Cold { through: Lsn(0), last_masking: Lsn(0) });
     }
 }

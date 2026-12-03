@@ -12,7 +12,8 @@ use parking_lot::Mutex;
 use rtdb_directory::{Cell, Db, DueKind, DueMarker, FileStore, MemberRecord, Millis, NameRecord, NodeId, Pool, Registers, now_ms};
 use rtdb_journal_logkeeper::log::memory::MemoryLog;
 use rtdb_journal_logkeeper::log::{
-    BoxFuture, DbId, Genesis, Head, HeadVersion, Log, LogError, LogResult, Lsn, Next, Page, Query, Record, SegmentId, Versioned, WriterKey,
+    BoxFuture, DbId, Fresh, Head, HeadVersion, Log, LogResult, Lsn, Member, Next, Page, Query, Record, SegmentId, SegmentRef, Versioned,
+    WriterKey,
 };
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
@@ -33,7 +34,7 @@ struct FakeWriter {
     log: Arc<dyn Log>,
     db: DbId,
     version: HeadVersion,
-    segment: SegmentId,
+    segment: SegmentRef,
     owed: Arc<Mutex<Vec<Owed>>>,
     end: Mutex<Lsn>,
 }
@@ -43,7 +44,7 @@ impl Writer for FakeWriter {
 
     fn park_cold(&self) -> Fut<'_, Vec<Owed>> {
         Box::pin(async move {
-            let end = self.log.fence(self.segment).await.map_err(super::lifecycle::log_error)?;
+            let end = self.log.fence(&self.segment).await.map_err(super::lifecycle::log_error)?;
             *self.end.lock() = end;
             Ok(self.owed.lock().clone())
         })
@@ -53,7 +54,7 @@ impl Writer for FakeWriter {
         Box::pin(async move {
             let through = *self.end.lock();
             let root = Bytes::from(format!("root@{}", through.0));
-            self.log.seal(self.db, self.version, Next::Cold { root, through }).await.map_err(super::lifecycle::log_error)
+            self.log.seal(self.db, self.version, Next::Cold { root, through, last_masking: Lsn(0) }).await.map_err(super::lifecycle::log_error)
         })
     }
 
@@ -83,7 +84,7 @@ impl Storage for FakeStorage {
     fn empty_root(&self) -> Bytes { Bytes::from_static(b"empty") }
 
     fn open_writer(&self, db: Db, log: Arc<dyn Log>, won: Versioned, _previous: Head) -> Fut<'_, Arc<dyn Writer>> {
-        let Head::Hot { segment, .. } = won.head else { panic!("opened on a head that is not Hot") };
+        let segment = won.head.segment().expect("opened on a head that is not Hot");
         let writer: Arc<dyn Writer> = Arc::new(FakeWriter {
             log, db: db_id(db), version: won.version, segment, owed: Arc::clone(&self.owed), end: Mutex::new(Lsn(0)),
         });
@@ -145,7 +146,9 @@ impl Hooked {
 impl Log for Hooked {
     fn head(&self, db: DbId) -> BoxFuture<'_, LogResult<Versioned>> { self.inner.head(db) }
     fn create(&self, db: DbId, root: Bytes) -> BoxFuture<'_, LogResult<Versioned>> { self.inner.create(db, root) }
-    fn adopt(&self, db: DbId, root: Bytes, through: Lsn) -> BoxFuture<'_, LogResult<Versioned>> { self.inner.adopt(db, root, through) }
+    fn adopt(&self, db: DbId, root: Bytes, through: Lsn, last_masking: Lsn) -> BoxFuture<'_, LogResult<Versioned>> {
+        self.inner.adopt(db, root, through, last_masking)
+    }
 
     fn seal(&self, db: DbId, expected: HeadVersion, next: Next) -> BoxFuture<'_, LogResult<Versioned>> {
         let hook = self.before_seal.lock().take();
@@ -155,12 +158,25 @@ impl Log for Hooked {
         })
     }
 
-    fn append(&self, segment: SegmentId, at: Lsn, records: Vec<Record>) -> BoxFuture<'_, LogResult<Lsn>> { self.inner.append(segment, at, records) }
-    fn query(&self, segment: SegmentId) -> BoxFuture<'_, LogResult<Query>> { self.inner.query(segment) }
-    fn genesis(&self, segment: SegmentId) -> BoxFuture<'_, LogResult<Genesis>> { self.inner.genesis(segment) }
-    fn read(&self, segment: SegmentId, from: Lsn, max: usize) -> BoxFuture<'_, LogResult<Page>> { self.inner.read(segment, from, max) }
-    fn trim(&self, segment: SegmentId, through: Lsn) -> BoxFuture<'_, LogResult<()>> { self.inner.trim(segment, through) }
-    fn fence(&self, segment: SegmentId) -> BoxFuture<'_, LogResult<Lsn>> { self.inner.fence(segment) }
+    fn reseal(&self, db: DbId) -> BoxFuture<'_, LogResult<Versioned>> { self.inner.reseal(db) }
+    fn needs_reseal(&self, segment: SegmentId) -> bool { self.inner.needs_reseal(segment) }
+    fn append<'a>(&'a self, segment: &'a SegmentRef, at: Lsn, records: Vec<Record>) -> BoxFuture<'a, LogResult<Lsn>> {
+        self.inner.append(segment, at, records)
+    }
+    fn query<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, LogResult<Query>> { self.inner.query(segment) }
+    fn fresh(&self, db: DbId) -> BoxFuture<'_, LogResult<Fresh>> { self.inner.fresh(db) }
+    fn genesis<'a>(&'a self, segment: SegmentId, members: &'a [Member]) -> BoxFuture<'a, LogResult<SegmentRef>> {
+        self.inner.genesis(segment, members)
+    }
+    fn predecessor<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, LogResult<Option<SegmentRef>>> {
+        self.inner.predecessor(segment)
+    }
+    fn read<'a>(&'a self, segment: &'a SegmentRef, from: Lsn, max: usize) -> BoxFuture<'a, LogResult<Page>> {
+        self.inner.read(segment, from, max)
+    }
+    fn fence<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, LogResult<Lsn>> { self.inner.fence(segment) }
+    fn trim<'a>(&'a self, segment: &'a SegmentRef, through: Lsn) -> BoxFuture<'a, LogResult<()>> { self.inner.trim(segment, through) }
+    fn drop_segment<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, LogResult<()>> { self.inner.drop_segment(segment) }
 }
 
 struct Pools(HashMap<Pool, Arc<dyn Log>>);
@@ -347,7 +363,7 @@ async fn a_pool_move_ends_the_old_head_with_its_successor_and_the_new_pool_adopt
         panic!("A's head is not End with a successor");
     };
     assert_eq!((to, successor), (pool_id(&b).expect("pool"), db_id(db)));
-    assert_eq!(head(&y.log, db).await.head, Head::Cold { root, through: end });
+    assert_eq!(head(&y.log, db).await.head, Head::Cold { root, through: end, last_masking: end });
     assert_eq!(registers.route(&Cell::new("c"), "n").await.expect("route").map(|route| route.value.pool), Some(b.clone()));
     assert!(matches!(registers.name(&a, "n").await.expect("name").map(|name| name.value), Some(NameRecord::Moved { pool }) if pool == b));
     assert_eq!(registers.name(&b, "n").await.expect("name").and_then(|name| name.value.serving()), Some(db));
@@ -425,8 +441,11 @@ async fn a_loss_successor_is_refused_service_while_lost_does_not_name_it() {
     let db = created(&x, "n").await;
     assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
     let before = head(&o.log, db).await;
+    let Head::Hot { genesis, .. } = &before.head else { panic!("awake") };
     // The keepers holding the segment are gone; the operator terminated them.
     shared.silence(key(1));
+    shared.lose_quorum(genesis.id());
+    let evidence = || LossEvidence { keepers: genesis.members[..2].iter().map(|member| member.keeper.0).collect(), ..evidence() };
 
     storage.refuse_lost.store(true, Ordering::SeqCst);
     assert!(o.lifecycle.declare_lost("n", &evidence()).await.is_err());

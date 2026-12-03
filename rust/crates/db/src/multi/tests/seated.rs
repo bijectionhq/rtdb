@@ -1,6 +1,6 @@
 //! The writer on the head register: `open_writer`, `park_cold`, the cold restore and the fork root.
 
-use rtdb_stream_journal::log::{DbId, Head, Log, Next, Versioned, WriterKey, memory::{MemoryLog, MemoryLogHandle}};
+use rtdb_stream_journal::log::{DbId, Head, Log, Next, SegmentRef, Versioned, WriterKey, memory::{MemoryLog, MemoryLogHandle}};
 
 use super::*;
 use crate::multi::{Won, roots::{ColdImage, ColdRoot}};
@@ -19,12 +19,13 @@ async fn born(log: &MemoryLog) -> (MemoryLogHandle, Versioned) {
 
 /// Wakes the database from `cold` and returns its seated writer.
 async fn wake(cell: &Cell, handle: &MemoryLogHandle, cold: Versioned) -> MultiDatabase {
-    let Head::Cold { root, through } = cold.head.clone() else { panic!("a wake starts from a Cold head") };
+    let Head::Cold { root, through, last_masking } = cold.head.clone() else { panic!("a wake starts from a Cold head") };
     let won = handle.seal(db(), cold.version, Next::Hot { writer: KEY }).await.unwrap();
-    let Head::Hot { segment, .. } = won.head else { panic!("the wake installs a Hot head") };
+    let segment = won.head.segment().expect("the wake installs a Hot head");
     let mut database = residence(cell).await;
     database.open_writer(Won {
-        log: Arc::new(handle.clone()), db: db(), version: won.version, segment, root: ColdImage { root, through }, tail: Vec::new(),
+        log: Arc::new(handle.clone()), db: db(), version: won.version, segment,
+        root: ColdImage { root, through, last_masking }, tail: Vec::new(),
     }).await.unwrap();
     database
 }
@@ -39,7 +40,7 @@ async fn a_writer_appends_nothing_until_the_head_names_its_segment() {
     let log = MemoryLog::default();
     let (handle, cold) = born(&log).await;
     let won = handle.seal(db(), cold.version, Next::Hot { writer: KEY }).await.unwrap();
-    let Head::Hot { segment, .. } = won.head else { panic!("the wake installs a Hot head") };
+    let segment = won.head.segment().expect("the wake installs a Hot head");
     let stale = Won {
         log: Arc::new(handle.clone()), db: db(), version: cold.version, segment,
         root: ColdImage::of(&ColdRoot::Empty).unwrap(), tail: Vec::new(),
@@ -48,26 +49,25 @@ async fn a_writer_appends_nothing_until_the_head_names_its_segment() {
     assert_eq!(database.open_writer(stale.clone()).await.unwrap_err().code, "rtdb/no-writer",
         "a version the head has moved past is not this writer's CAS");
 
-    database.open_writer(Won { version: won.version, ..stale }).await.unwrap();
+    database.open_writer(Won { version: won.version, ..stale.clone() }).await.unwrap();
     let receipt = database.transact(&put(1, 1, "awake")).await.unwrap();
-    let query = handle.query(segment).await.unwrap();
+    let query = handle.query(&stale.segment).await.unwrap();
     assert!(query.commit.0 >= receipt.basis.position(), "the write is in the writer's own segment");
 }
 
 /// The segment the database's `Hot` head names.
-async fn segment(handle: &MemoryLogHandle) -> rtdb_stream_journal::log::SegmentId {
-    let Head::Hot { segment, .. } = handle.head(db()).await.unwrap().head else { panic!("the database is awake") };
-    segment
+async fn segment(handle: &MemoryLogHandle) -> SegmentRef {
+    handle.head(db()).await.unwrap().head.segment().expect("the database is awake")
 }
 
 /// A history-window record encoded at the next position of `segment`, accepted by one keeper only.
 async fn adopt_window(log: &MemoryLog, handle: &MemoryLogHandle, writer: &MultiDatabase, micros: u64) {
     let segment = segment(handle).await;
-    let at = Lsn(handle.query(segment).await.unwrap().target.0 + 1);
+    let at = Lsn(handle.query(&segment).await.unwrap().target.0 + 1);
     let entry = crate::journal::Entry {
         epoch: Epoch(writer.head_version().unwrap().0), generation: 1, record: Record::HistoryWindow { micros },
     };
-    log.accept_on_minority(segment, writer.stream.encode(at, &entry, None).await.unwrap());
+    log.accept_on_minority(segment.id, writer.stream.encode(at, &entry, None).await.unwrap());
 }
 
 #[tokio::test]
@@ -80,7 +80,9 @@ async fn a_parked_database_wakes_from_its_root_with_every_write() {
 
     let parked = writer.park_cold().await.unwrap();
     let sealed = writer.seal_parked(parked.clone()).await.unwrap();
-    assert_eq!(sealed.head, Head::Cold { root: parked.cold.root.clone(), through: parked.cold.through });
+    assert_eq!(sealed.head, Head::Cold {
+        root: parked.cold.root.clone(), through: parked.cold.through, last_masking: parked.cold.last_masking,
+    });
     assert!(parked.due.iter().any(|due| due.kind == crate::DueKind::Collect), "the root moved past the empty one it opened from");
     assert_eq!(crate::newest_root(cell.store.as_ref(), DATABASE).await.unwrap().map(|root| root.through), Some(parked.cold.through));
 
@@ -100,7 +102,7 @@ async fn a_tail_adopted_at_recovery_ends_up_in_the_parked_root() {
     adopt_window(&log, &handle, &writer, 3_600_000_000).await;
 
     let parked = writer.park_cold().await.unwrap();
-    let end = handle.query(segment(&handle).await).await.unwrap().commit;
+    let end = handle.query(&segment(&handle).await).await.unwrap().commit;
     assert_eq!(parked.cold.through, end, "the root is exact at the end the fence recovered, past the flush");
     let sealed = writer.seal_parked(parked).await.unwrap();
 
@@ -169,7 +171,7 @@ async fn a_fork_of_a_parked_database_is_born_cold_on_its_root_and_reads_the_pare
     let child = DbId(CHILD);
     let born = handle.create(child, forked.root.clone()).await.unwrap();
     let won = handle.seal(child, born.version, Next::Hot { writer: KEY }).await.unwrap();
-    let Head::Hot { segment, .. } = won.head else { panic!("the wake installs a Hot head") };
+    let segment = won.head.segment().expect("the wake installs a Hot head");
     let mut woken = cell.storage.residence(CHILD, rtdb_identity::NodeKey::generate().unwrap().signer()).await.unwrap();
     woken.open_writer(Won { log: Arc::new(handle.clone()), db: child, version: won.version, segment, root: forked, tail: Vec::new() })
         .await.unwrap();
@@ -199,12 +201,13 @@ async fn an_idle_awake_writer_trims_its_log_once_an_epoch() {
 /// Wakes database `id` from its `Cold` head in `handle`'s log and returns its seated writer.
 async fn wake_db(cell: &Cell, handle: &MemoryLogHandle, id: Uuid) -> MultiDatabase {
     let cold = handle.head(DbId(id)).await.unwrap();
-    let Head::Cold { root, through } = cold.head.clone() else { panic!("a wake starts from a Cold head") };
+    let Head::Cold { root, through, last_masking } = cold.head.clone() else { panic!("a wake starts from a Cold head") };
     let won = handle.seal(DbId(id), cold.version, Next::Hot { writer: KEY }).await.unwrap();
-    let Head::Hot { segment, .. } = won.head else { panic!("the wake installs a Hot head") };
+    let segment = won.head.segment().expect("the wake installs a Hot head");
     let mut database = cell.storage.residence(id, rtdb_identity::NodeKey::generate().unwrap().signer()).await.unwrap();
     database.open_writer(Won {
-        log: Arc::new(handle.clone()), db: DbId(id), version: won.version, segment, root: ColdImage { root, through }, tail: Vec::new(),
+        log: Arc::new(handle.clone()), db: DbId(id), version: won.version, segment,
+        root: ColdImage { root, through, last_masking }, tail: Vec::new(),
     }).await.unwrap();
     database
 }
@@ -304,17 +307,14 @@ async fn a_failover_finds_its_tail_by_walking_genesis_predecessors_down_to_the_n
     second.transact(&put(3, 3, "above the root")).await.unwrap();
 
     let (third, won) = fail_over(&cell, &log, WriterKey([2; 32]), WriterKey([3; 32])).await;
-    assert_eq!(won.tail, vec![won_segment_before(&log, won.segment).await], "the walk stops at the segment the root object lies in");
+    assert_eq!(won.tail, vec![won_segment_before(&log, &won.segment).await], "the walk stops at the segment the root object lies in");
     assert!(matches!(won.root.decode().unwrap(), ColdRoot::Root(_)));
     assert_eq!(super::visible_docs(&third).await, 3);
 }
 
 /// The segment `segment`'s genesis continues.
-async fn won_segment_before(log: &MemoryLog, segment: rtdb_stream_journal::log::SegmentId) -> rtdb_stream_journal::log::SegmentId {
-    match log.as_writer(KEY).genesis(segment).await.unwrap().predecessor {
-        rtdb_stream_journal::log::Predecessor::Segment { id, .. } => id,
-        rtdb_stream_journal::log::Predecessor::Root { .. } => panic!("the segment continues another"),
-    }
+async fn won_segment_before(log: &MemoryLog, segment: &SegmentRef) -> SegmentRef {
+    log.as_writer(KEY).predecessor(segment).await.unwrap().expect("the segment continues another")
 }
 
 #[tokio::test]

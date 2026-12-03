@@ -44,7 +44,7 @@ impl MultiDatabase {
         self.parking = true;
         let parked = async {
             while self.flush_as(tenure, Trigger::Park).await?.is_some() {}
-            let end = seat.log.fence(seat.segment).await.map_err(log_anomaly)?;
+            let end = seat.log.fence(&seat.segment).await.map_err(log_anomaly)?;
             self.tenure = None;
             self.withdraw_writer();
             let cold = self.root_at(tenure, end).await?;

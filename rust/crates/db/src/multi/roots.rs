@@ -74,28 +74,34 @@ pub enum ColdRoot {
     Fork(ForkRoot),
 }
 
-/// The value of a `Cold` head, and what `seal(Cold { root, through })` installs.
+/// The value of a `Cold` head, and what `seal(Cold { root, through, last_masking })` installs.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ColdImage {
     pub root: Bytes,
     pub through: Lsn,
+    pub last_masking: Lsn,
 }
 
 impl ColdImage {
     pub fn of(root: &ColdRoot) -> Result<Self> {
-        Ok(Self { root: root.encode()?, through: root.through() })
+        Ok(Self { root: root.encode()?, through: root.through(), last_masking: root.last_masking() })
     }
 
+    /// The root a `Cold` head names. The register keeps the larger of a seal's `last_masking` and what recovery found,
+    /// so the head's may pass the root's but never fall below it.
     pub fn decode(&self) -> Result<ColdRoot> {
         let root = ColdRoot::decode(&self.root)?;
         if root.through() != self.through {
             return Err(malformed("the head's through is not its root's"));
         }
+        if self.last_masking < root.last_masking() {
+            return Err(malformed("the head's last masking is below its root's"));
+        }
         Ok(root)
     }
 
     pub fn next(&self) -> Next {
-        Next::Cold { root: self.root.clone(), through: self.through }
+        Next::Cold { root: self.root.clone(), through: self.through, last_masking: self.last_masking }
     }
 
     /// How many forks deep the database this root belongs to is.
@@ -110,6 +116,14 @@ impl ColdRoot {
         match self {
             Self::Empty | Self::Fork(_) => Lsn(0),
             Self::Root(root) => root.through,
+        }
+    }
+
+    /// The history's last masking position at `through`: a fork child's log starts empty.
+    pub fn last_masking(&self) -> Lsn {
+        match self {
+            Self::Empty | Self::Fork(_) => Lsn(0),
+            Self::Root(root) => root.last_masking,
         }
     }
 
@@ -285,7 +299,7 @@ impl super::MultiDatabase {
     /// The newest masking position the log holds, which bounds the last masking position at or below any root.
     pub(super) async fn last_masking(&self) -> Result<Lsn> {
         if let Some(seat) = self.stream.seat() {
-            return Ok(seat.log.query(seat.segment).await.map_err(super::seat::log_anomaly)?.last_masking);
+            return Ok(seat.log.query(&seat.segment).await.map_err(super::seat::log_anomaly)?.last_masking);
         }
         Ok(self.stream.head_lin().await.map_err(crate::journal::journal_error)?.last_masking)
     }

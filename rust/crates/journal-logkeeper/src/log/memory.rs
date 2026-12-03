@@ -1,44 +1,51 @@
-//! An in-process [`Log`] for RTDB tests: one register per database and one record list per segment, with a hook for a
-//! record accepted by one keeper only, which a fence adopts into the recovered end (SPEC r4 §2.4, §9 Q3).
+//! An in-process [`Log`] for RTDB tests: one register per database and one record list per segment, with hooks for a
+//! record accepted by one keeper only, which a fence adopts into the recovered end (SPEC r4 §2.4, §9 Q3), for a
+//! writer's silence, for a lost member, and for a segment that only a minority of its members can still reach.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     sync::{Arc, Mutex},
 };
 
 use bytes::Bytes;
 
 use super::{
-    BoxFuture, DbId, Genesis, Head, HeadVersion, KeeperId, Log, LogError, LogResult, Lsn, Next, Page, Predecessor, Query,
-    Record, SegmentId, Versioned, WriterKey, root_digest,
+    BoxFuture, DbId, Fresh, Head, HeadVersion, KeeperId, LOG_FORMAT, Log, LogError, LogResult, Lsn, Member, Next, NodeId,
+    Page, Predecessor, Query, Record, SegmentGenesis, SegmentId, SegmentRef, Versioned, WriterKey, root_digest,
 };
 
 struct Segment {
-    genesis: Genesis,
-    writer: Option<WriterKey>,
-    base: u64,
-    /// Committed records, from `base`.
+    genesis: SegmentGenesis,
+    /// Committed records, from `genesis.base`.
     records: Vec<Record>,
     /// Records above `records` accepted by one keeper only: `query` counts them in `target`, a fence adopts them.
     minority: Vec<Record>,
     fenced: bool,
-    masking_base: u64,
+    /// A member was lost: the writer must self-seal.
+    degraded: bool,
+    /// Only a minority of the members answers: a fence refuses, and only a declared loss passes it.
+    minority_only: bool,
     /// The first position a read still returns: a trim raises it.
     floor: u64,
 }
 
 impl Segment {
-    fn end(&self) -> u64 { self.base + self.records.len() as u64 - 1 }
+    fn base(&self) -> u64 { self.genesis.base.0 }
+
+    fn end(&self) -> u64 { self.base() + self.records.len() as u64 - 1 }
 
     fn last_masking(&self, records: &[Record]) -> u64 {
         records.iter().enumerate().rev().find(|(_, record)| record.masking)
-            .map_or(self.masking_base, |(offset, _)| self.base + offset as u64)
+            .map_or(self.genesis.masking_base.0, |(offset, _)| self.base() + offset as u64)
     }
 
-    fn fence(&mut self) -> u64 {
+    fn fence(&mut self) -> LogResult<u64> {
+        if self.minority_only {
+            return Err(LogError::Unavailable);
+        }
         self.fenced = true;
         self.records.append(&mut self.minority);
-        self.end()
+        Ok(self.end())
     }
 }
 
@@ -46,19 +53,45 @@ impl Segment {
 struct State {
     heads: HashMap<DbId, Versioned>,
     segments: HashMap<SegmentId, Segment>,
-    next_segment: u128,
+    nonce: u128,
     /// Writers the keepers have not heard from for `q`: any caller may fence their segments (SPEC r4 §2.6, S1).
-    silent: std::collections::HashSet<WriterKey>,
+    silent: HashSet<WriterKey>,
 }
 
 impl State {
-    /// S1: the writer may fence at any time; anyone else only after the writer's silence.
+    fn segment(&self, segment: &SegmentRef) -> LogResult<&Segment> {
+        self.segments.get(&segment.id).ok_or(LogError::NotFound)
+    }
+
+    fn segment_mut(&mut self, segment: &SegmentRef) -> LogResult<&mut Segment> {
+        self.segments.get_mut(&segment.id).ok_or(LogError::NotFound)
+    }
+
+    /// S1: the writer may fence at any time, and anyone may fence a fenced segment; anyone else only after the
+    /// writer's silence.
     fn may_fence(&self, segment: SegmentId, caller: WriterKey) -> LogResult<()> {
-        let writer = self.segments.get(&segment).ok_or(LogError::Unknown)?.writer;
-        match writer {
-            Some(writer) if writer != caller && !self.silent.contains(&writer) => Err(LogError::Unauthorized),
-            _ => Ok(()),
+        let segment = self.segments.get(&segment).ok_or(LogError::NotFound)?;
+        let writer = segment.genesis.writer;
+        if writer == caller || segment.fenced || self.silent.contains(&writer) {
+            Ok(())
+        } else {
+            Err(LogError::NotSilent { remaining_ms: 1 })
         }
+    }
+
+    fn prepare(&mut self, genesis: impl FnOnce(u128, Vec<Member>) -> SegmentGenesis) -> SegmentRef {
+        self.nonce += 1;
+        let members = (0..3).map(|member| Member {
+            keeper: KeeperId(self.nonce * 3 + member),
+            zone: format!("zone-{member}"),
+        }).collect();
+        let segment = SegmentRef::new(genesis(self.nonce, members));
+        let base = segment.genesis.base.0;
+        self.segments.insert(segment.id, Segment {
+            genesis: segment.genesis.clone(), records: Vec::new(), minority: Vec::new(), fenced: false, degraded: false,
+            minority_only: false, floor: base,
+        });
+        segment
     }
 }
 
@@ -68,7 +101,8 @@ pub struct MemoryLog {
     state: Arc<Mutex<State>>,
 }
 
-/// A caller of the log: appends are admitted only from the key a segment's genesis names.
+/// A caller of the log: appends are admitted only from the key a segment's genesis names, and a seal to `Hot` names
+/// this key.
 #[derive(Clone)]
 pub struct MemoryLogHandle {
     log: MemoryLog,
@@ -82,8 +116,7 @@ impl MemoryLog {
 
     /// A record one keeper accepted above the committed end of `segment`, as an append that timed out leaves.
     pub fn accept_on_minority(&self, segment: SegmentId, record: Record) {
-        let mut state = self.state.lock().unwrap();
-        if let Some(segment) = state.segments.get_mut(&segment) {
+        if let Some(segment) = self.state.lock().unwrap().segments.get_mut(&segment) {
             segment.minority.push(record);
         }
     }
@@ -93,6 +126,20 @@ impl MemoryLog {
         self.state.lock().unwrap().silent.insert(writer);
     }
 
+    /// One member of `segment` is lost: its writer must self-seal ([`Log::needs_reseal`]).
+    pub fn lose_member(&self, segment: SegmentId) {
+        if let Some(segment) = self.state.lock().unwrap().segments.get_mut(&segment) {
+            segment.degraded = true;
+        }
+    }
+
+    /// Two members of `segment` are destroyed: no quorum fence can reach it, so only a declared loss seals past it.
+    pub fn lose_quorum(&self, segment: SegmentId) {
+        if let Some(segment) = self.state.lock().unwrap().segments.get_mut(&segment) {
+            segment.minority_only = true;
+        }
+    }
+
     fn locked<T>(&self, f: impl FnOnce(&mut State) -> LogResult<T>) -> LogResult<T> {
         f(&mut self.state.lock().unwrap())
     }
@@ -100,248 +147,494 @@ impl MemoryLog {
 
 fn ready<'a, T: Send + 'a>(value: T) -> BoxFuture<'a, T> { Box::pin(async move { value }) }
 
-impl Log for MemoryLogHandle {
-    fn head(&self, db: DbId) -> BoxFuture<'_, LogResult<Versioned>> {
-        ready(self.log.locked(|state| state.heads.get(&db).cloned().ok_or(LogError::Unknown)))
+impl MemoryLogHandle {
+    fn node(&self) -> NodeId {
+        NodeId(u128::from_be_bytes(self.key.0[..16].try_into().expect("a writer key is 32 bytes")))
     }
 
-    fn create(&self, db: DbId, root: Bytes) -> BoxFuture<'_, LogResult<Versioned>> {
-        ready(self.log.locked(|state| {
+    fn adopted(&self, db: DbId, root: Bytes, through: Lsn, last_masking: Lsn) -> LogResult<Versioned> {
+        self.log.locked(|state| {
             if state.heads.contains_key(&db) {
                 return Err(LogError::Exists);
             }
-            let head = Versioned { version: HeadVersion(1), head: Head::Cold { root, through: Lsn(0) } };
+            let head = Versioned {
+                version: HeadVersion(1),
+                head: Head::Cold { root, through, last_masking: Lsn(last_masking.0.min(through.0)) },
+            };
             state.heads.insert(db, head.clone());
             Ok(head)
-        }))
+        })
     }
 
-    fn adopt(&self, db: DbId, root: Bytes, through: Lsn) -> BoxFuture<'_, LogResult<Versioned>> {
-        ready(self.log.locked(|state| {
-            if state.heads.contains_key(&db) {
-                return Err(LogError::Exists);
-            }
-            let head = Versioned { version: HeadVersion(1), head: Head::Cold { root, through } };
-            state.heads.insert(db, head.clone());
-            Ok(head)
-        }))
-    }
-
-    fn seal(&self, db: DbId, expected: HeadVersion, next: Next) -> BoxFuture<'_, LogResult<Versioned>> {
-        ready(self.log.locked(|state| {
-            let current = state.heads.get(&db).cloned().ok_or(LogError::Unknown)?;
+    fn sealed(&self, db: DbId, expected: HeadVersion, next: Next) -> LogResult<Versioned> {
+        self.log.locked(|state| {
+            let current = state.heads.get(&db).cloned().ok_or(LogError::NotFound)?;
             if current.version != expected {
-                return Err(LogError::Moved { current });
+                return Err(LogError::Moved { current: Box::new(current) });
             }
-            if let Head::Hot { segment, .. } = &current.head {
-                state.may_fence(*segment, self.key)?;
+            if let Next::Hot { writer } = &next
+                && *writer != self.key
+            {
+                return Err(LogError::NotWriter);
             }
-            let (end, masking, hot) = match &current.head {
-                Head::Hot { segment, .. } => {
-                    let segment = state.segments.get_mut(segment).ok_or(LogError::Unknown)?;
-                    let end = segment.fence();
-                    (end, segment.last_masking(&segment.records), true)
+            if let Next::End { lost, evidence, .. } = &next {
+                let covered = match (&current.head, evidence) {
+                    (Head::Hot { genesis, .. }, Some(evidence)) => evidence.covers(&genesis.members),
+                    (_, Some(_)) => true,
+                    (_, None) => false,
+                };
+                if *lost != evidence.is_some() || (*lost && !covered) {
+                    return Err(LogError::UnprovenLoss);
                 }
-                Head::Cold { through, .. } => (through.0, through.0, false),
+            }
+            let declared_loss = matches!(next, Next::End { lost: true, .. });
+            let (end, masking, predecessor, hot) = match &current.head {
                 Head::End { .. } => return Err(LogError::Ended),
+                Head::Cold { root, through, last_masking } => {
+                    (through.0, last_masking.0, Predecessor::Root { digest: root_digest(root), through: *through }, false)
+                }
+                Head::Hot { segment, genesis, .. } => {
+                    state.may_fence(*segment, self.key)?;
+                    let fenced = state.segments.get_mut(segment).ok_or(LogError::NotFound)?;
+                    match fenced.fence() {
+                        Ok(end) => {
+                            let predecessor = Predecessor::Segment { id: *segment, end: Lsn(end), members: genesis.members.clone() };
+                            (end, fenced.last_masking(&fenced.records), predecessor, true)
+                        }
+                        Err(LogError::Unavailable) if declared_loss => {
+                            (genesis.floor().0, genesis.masking_base.0, Predecessor::Empty, true)
+                        }
+                        Err(error) => return Err(error),
+                    }
+                }
             };
             let head = match next {
                 Next::Hot { writer } => {
-                    state.next_segment += 1;
-                    let segment = SegmentId(state.next_segment);
-                    let predecessor = match &current.head {
-                        Head::Hot { segment, .. } => Predecessor::Segment { id: *segment, end: Lsn(end) },
-                        Head::Cold { root, through } => Predecessor::Root { digest: root_digest(root), through: *through },
-                        Head::End { .. } => return Err(LogError::Ended),
-                    };
-                    let genesis = Genesis {
-                        db, writer, base: Lsn(end + 1), predecessor,
-                        members: (0..3).map(|member| KeeperId(segment.0 * 3 + member)).collect(), masking_base: Lsn(masking),
-                    };
-                    state.segments.insert(segment, Segment {
-                        genesis: genesis.clone(), writer: Some(writer), base: end + 1, records: Vec::new(), minority: Vec::new(), fenced: false,
-                        masking_base: masking, floor: end + 1,
+                    let node = self.node();
+                    let segment = state.prepare(|nonce, members| SegmentGenesis {
+                        format: LOG_FORMAT, db, writer, writer_node: node, base: Lsn(end + 1), predecessor, members,
+                        masking_base: Lsn(masking), nonce,
                     });
-                    Head::Hot { segment, writer, genesis }
+                    Head::hot(segment.genesis)
                 }
-                // From `Hot`, exactly the recovered end; from `Cold`, strictly past it, by the records a catalog-only root folds.
-                Next::Cold { root, through } => match (hot, through.0.cmp(&end)) {
-                    (true, std::cmp::Ordering::Less) => return Err(LogError::TailBeyondRoot { end: Lsn(end) }),
-                    (true, std::cmp::Ordering::Greater) | (false, std::cmp::Ordering::Less | std::cmp::Ordering::Equal) => {
+                Next::Cold { root, through, last_masking } => {
+                    if hot && through.0 < end {
+                        return Err(LogError::TailBeyondRoot { end: Lsn(end) });
+                    }
+                    if hot && through.0 > end {
                         return Err(LogError::RootBeyondTail { end: Lsn(end) });
                     }
-                    _ => Head::Cold { root, through },
+                    if !hot && through.0 <= end {
+                        return Err(LogError::StaleRoot { through: Lsn(end) });
+                    }
+                    Head::Cold { root, through, last_masking: Lsn(last_masking.0.max(masking).min(through.0)) }
+                }
+                Next::End { root, successor, lost, evidence: _ } => Head::End {
+                    end: Lsn(end),
+                    root: root.or_else(|| match &current.head {
+                        Head::Cold { root, .. } => Some(root.clone()),
+                        _ => None,
+                    }),
+                    successor,
+                    lost,
                 },
-                Next::End { root, successor, lost } => Head::End { end: Lsn(end), root, successor, lost },
             };
             let sealed = Versioned { version: HeadVersion(expected.0 + 1), head };
             state.heads.insert(db, sealed.clone());
             Ok(sealed)
+        })
+    }
+
+    fn queried(&self, segment: &SegmentRef) -> LogResult<Query> {
+        self.log.locked(|state| {
+            let segment = state.segment(segment)?;
+            let accepted: Vec<Record> = segment.records.iter().chain(&segment.minority).cloned().collect();
+            Ok(Query {
+                fenced: segment.fenced,
+                target: Lsn(segment.base() + accepted.len() as u64 - 1),
+                commit: Lsn(segment.end()),
+                last_masking: Lsn(segment.last_masking(&accepted)),
+            })
+        })
+    }
+
+    fn described(&self, segment: SegmentId, members: &[Member]) -> LogResult<SegmentRef> {
+        self.log.locked(|state| {
+            let held = state.segments.get(&segment).ok_or(LogError::NotFound)?;
+            if held.genesis.members.iter().all(|member| !members.contains(member)) {
+                return Err(LogError::NotFound);
+            }
+            Ok(SegmentRef::new(held.genesis.clone()))
+        })
+    }
+}
+
+impl Log for MemoryLogHandle {
+    fn head(&self, db: DbId) -> BoxFuture<'_, LogResult<Versioned>> {
+        ready(self.log.locked(|state| state.heads.get(&db).cloned().ok_or(LogError::NotFound)))
+    }
+
+    fn create(&self, db: DbId, root: Bytes) -> BoxFuture<'_, LogResult<Versioned>> {
+        ready(self.adopted(db, root, Lsn(0), Lsn(0)))
+    }
+
+    fn adopt(&self, db: DbId, root: Bytes, through: Lsn, last_masking: Lsn) -> BoxFuture<'_, LogResult<Versioned>> {
+        ready(self.adopted(db, root, through, last_masking))
+    }
+
+    fn seal(&self, db: DbId, expected: HeadVersion, next: Next) -> BoxFuture<'_, LogResult<Versioned>> {
+        ready(self.sealed(db, expected, next))
+    }
+
+    fn reseal(&self, db: DbId) -> BoxFuture<'_, LogResult<Versioned>> {
+        let head = self.log.locked(|state| state.heads.get(&db).cloned().ok_or(LogError::NotFound));
+        ready(head.and_then(|head| match head.head {
+            Head::Hot { writer, .. } if writer == self.key => self.sealed(db, head.version, Next::Hot { writer: self.key }),
+            _ => Err(LogError::NotWriter),
         }))
     }
 
-    fn append(&self, segment: SegmentId, at: Lsn, records: Vec<Record>) -> BoxFuture<'_, LogResult<Lsn>> {
+    fn needs_reseal(&self, segment: SegmentId) -> bool {
+        let state = self.log.state.lock().unwrap();
+        state.segments.get(&segment).is_some_and(|held| held.genesis.writer == self.key && (held.degraded || held.fenced))
+    }
+
+    fn append<'a>(&'a self, segment: &'a SegmentRef, at: Lsn, records: Vec<Record>) -> BoxFuture<'a, LogResult<Lsn>> {
         ready(self.log.locked(|state| {
-            let segment = state.segments.get_mut(&segment).ok_or(LogError::Unknown)?;
-            if segment.writer != Some(self.key) {
-                return Err(LogError::Unauthorized);
+            let segment = state.segment_mut(segment)?;
+            if segment.genesis.writer != self.key {
+                return Err(LogError::NotWriter);
             }
             if segment.fenced {
                 return Err(LogError::Fenced);
             }
             if at.0 != segment.end() + 1 {
-                return Err(LogError::Conflict { head: Lsn(segment.end()) });
+                return Err(LogError::Gap { accepted: Lsn(segment.end()) });
             }
             segment.records.extend(records);
             Ok(Lsn(segment.end()))
         }))
     }
 
-    fn query(&self, segment: SegmentId) -> BoxFuture<'_, LogResult<Query>> {
-        ready(self.log.locked(|state| {
-            let segment = state.segments.get(&segment).ok_or(LogError::Unknown)?;
-            let accepted: Vec<Record> = segment.records.iter().chain(&segment.minority).cloned().collect();
-            Ok(Query {
-                fenced: segment.fenced,
-                target: Lsn(segment.base + accepted.len() as u64 - 1),
-                commit: Lsn(segment.end()),
-                last_masking: Lsn(segment.last_masking(&accepted)),
-            })
-        }))
+    fn query<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, LogResult<Query>> {
+        ready(self.queried(segment))
     }
 
-    fn genesis(&self, segment: SegmentId) -> BoxFuture<'_, LogResult<Genesis>> {
-        ready(self.log.locked(|state| state.segments.get(&segment).map(|segment| segment.genesis.clone()).ok_or(LogError::Unknown)))
-    }
-
-    fn read(&self, segment: SegmentId, from: Lsn, max: usize) -> BoxFuture<'_, LogResult<Page>> {
-        ready(self.log.locked(|state| {
-            let segment = state.segments.get(&segment).ok_or(LogError::Unknown)?;
-            let skip = usize::try_from(from.0.max(segment.floor).saturating_sub(segment.base)).unwrap_or(usize::MAX);
-            let records = segment.records.iter().enumerate().skip(skip).take(max)
-                .map(|(offset, record)| (Lsn(segment.base + offset as u64), record.bytes.clone()))
-                .collect();
-            Ok(Page { floor: Lsn(segment.floor), head: Lsn(segment.end()), ended: segment.fenced, records })
-        }))
-    }
-
-    fn trim(&self, segment: SegmentId, through: Lsn) -> BoxFuture<'_, LogResult<()>> {
-        ready(self.log.locked(|state| {
-            let segment = state.segments.get_mut(&segment).ok_or(LogError::Unknown)?;
-            if segment.writer != Some(self.key) {
-                return Err(LogError::Unauthorized);
+    fn fresh(&self, db: DbId) -> BoxFuture<'_, LogResult<Fresh>> {
+        // A memory segment's commit moves only on an append or a fence, so a query that is not committed now never
+        // becomes so by waiting: the deadline is a few re-reads.
+        let fresh = (0..3).find_map(|_| {
+            let head = match self.log.locked(|state| state.heads.get(&db).cloned().ok_or(LogError::NotFound)) {
+                Ok(head) => head,
+                Err(error) => return Some(Err(error)),
+            };
+            let Some(segment) = head.head.segment() else { return Some(Ok(Fresh::Settled(head))) };
+            match self.queried(&segment) {
+                Ok(query) if query.committed() => Some(Ok(Fresh::Hot { head, segment, query })),
+                Ok(_) | Err(LogError::NotFound) => None,
+                Err(error) => Some(Err(error)),
             }
+        });
+        ready(fresh.unwrap_or(Err(LogError::Unavailable)))
+    }
+
+    fn genesis<'a>(&'a self, segment: SegmentId, members: &'a [Member]) -> BoxFuture<'a, LogResult<SegmentRef>> {
+        ready(self.described(segment, members))
+    }
+
+    fn predecessor<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, LogResult<Option<SegmentRef>>> {
+        ready(match &segment.genesis.predecessor {
+            Predecessor::Segment { id, members, .. } => self.described(*id, members).map(Some),
+            Predecessor::Empty | Predecessor::Root { .. } => Ok(None),
+        })
+    }
+
+    fn read<'a>(&'a self, segment: &'a SegmentRef, from: Lsn, max: usize) -> BoxFuture<'a, LogResult<Page>> {
+        ready(self.log.locked(|state| {
+            let segment = state.segment(segment)?;
+            if from.0 < segment.floor {
+                return Err(LogError::Trimmed { floor: Lsn(segment.floor) });
+            }
+            let skip = usize::try_from(from.0 - segment.base()).unwrap_or(usize::MAX);
+            let records = segment.records.iter().enumerate().skip(skip).take(max)
+                .map(|(offset, record)| (Lsn(segment.base() + offset as u64), record.clone()))
+                .collect();
+            Ok(Page { records, committed: Lsn(segment.end()), sealed: segment.fenced })
+        }))
+    }
+
+    fn fence<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, LogResult<Lsn>> {
+        ready(self.log.locked(|state| {
+            state.may_fence(segment.id, self.key)?;
+            state.segment_mut(segment)?.fence().map(Lsn)
+        }))
+    }
+
+    fn trim<'a>(&'a self, segment: &'a SegmentRef, through: Lsn) -> BoxFuture<'a, LogResult<()>> {
+        ready(self.log.locked(|state| {
+            if segment.genesis.writer != self.key {
+                return Err(LogError::NotWriter);
+            }
+            let segment = state.segment_mut(segment)?;
             segment.floor = segment.floor.max(through.0.saturating_add(1)).min(segment.end() + 1);
             Ok(())
         }))
     }
 
-    fn fence(&self, segment: SegmentId) -> BoxFuture<'_, LogResult<Lsn>> {
+    fn drop_segment<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, LogResult<()>> {
         ready(self.log.locked(|state| {
-            state.may_fence(segment, self.key)?;
-            state.segments.get_mut(&segment).map(|segment| Lsn(segment.fence())).ok_or(LogError::Unknown)
+            let named = state.heads.values().any(|head| matches!(&head.head, Head::Hot { segment: id, .. } if *id == segment.id));
+            if !named && state.segments.get(&segment.id).is_some_and(|held| held.fenced) {
+                state.segments.remove(&segment.id);
+            }
+            Ok(())
         }))
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{super::LossEvidence, *};
 
     fn db() -> DbId { DbId(uuid::Uuid::from_u128(7)) }
 
-    async fn awake(log: &MemoryLog, key: WriterKey) -> (MemoryLogHandle, SegmentId, HeadVersion) {
+    const ONE: WriterKey = WriterKey([1; 32]);
+    const TWO: WriterKey = WriterKey([2; 32]);
+
+    fn record(bytes: &'static [u8]) -> Vec<Record> { vec![Record::plain(Bytes::from_static(bytes))] }
+
+    async fn awake(log: &MemoryLog, key: WriterKey) -> (MemoryLogHandle, SegmentRef, HeadVersion) {
         let handle = log.as_writer(key);
         let born = handle.create(db(), Bytes::from_static(b"empty")).await.unwrap();
         let won = handle.seal(db(), born.version, Next::Hot { writer: key }).await.unwrap();
-        let Head::Hot { segment, .. } = won.head else { panic!("a wake installs a Hot head") };
-        (handle, segment, won.version)
+        (handle, won.head.segment().expect("a wake installs a Hot head"), won.version)
+    }
+
+    fn cold(through: u64) -> Next {
+        Next::Cold { root: Bytes::from_static(b"r"), through: Lsn(through), last_masking: Lsn(0) }
     }
 
     #[tokio::test]
     async fn a_known_stale_seal_keeps_the_current_segment_appendable() {
         let log = MemoryLog::default();
-        let writer = log.as_writer(WriterKey([1; 32]));
+        let writer = log.as_writer(ONE);
         let born = writer.create(db(), Bytes::from_static(b"empty")).await.unwrap();
-        let current = writer.seal(db(), born.version, Next::Hot { writer: WriterKey([1; 32]) }).await.unwrap();
-        let Head::Hot { segment, .. } = &current.head else { panic!("a wake installs a Hot head") };
+        let current = writer.seal(db(), born.version, Next::Hot { writer: ONE }).await.unwrap();
+        let segment = current.head.segment().unwrap();
 
-        let parked = Next::Cold { root: Bytes::from_static(b"stale"), through: Lsn(0) };
-        assert_eq!(writer.seal(db(), born.version, parked).await, Err(LogError::Moved { current: current.clone() }));
-        let record = Record::plain(Bytes::from_static(b"write"));
-        assert_eq!(writer.append(*segment, Lsn(1), vec![record]).await, Ok(Lsn(1)));
+        assert_eq!(writer.seal(db(), born.version, cold(0)).await, Err(LogError::Moved { current: Box::new(current.clone()) }));
+        assert_eq!(writer.append(&segment, Lsn(1), record(b"write")).await, Ok(Lsn(1)));
+    }
+
+    #[tokio::test]
+    async fn the_hot_head_carries_a_genesis_whose_digest_is_its_segment_and_whose_writer_is_its_writer() {
+        let log = MemoryLog::default();
+        let (_, segment, _) = awake(&log, ONE).await;
+        let head = log.as_writer(ONE).head(db()).await.unwrap().head;
+        let Head::Hot { segment: id, writer, genesis } = head else { panic!("awake") };
+        assert_eq!((id, writer), (genesis.id(), genesis.writer));
+        assert_eq!(segment.id, id);
+        assert_eq!(genesis.format, LOG_FORMAT);
+        assert_eq!(genesis.members.len(), 3);
     }
 
     #[tokio::test]
     async fn a_park_naming_less_than_the_adopted_tail_is_refused_with_the_recovered_end() {
         let log = MemoryLog::default();
-        let (writer, segment, version) = awake(&log, WriterKey([1; 32])).await;
-        writer.append(segment, Lsn(1), vec![Record::plain(Bytes::from_static(b"a"))]).await.unwrap();
-        log.accept_on_minority(segment, Record::masking(Bytes::from_static(b"b")));
-        let query = writer.query(segment).await.unwrap();
+        let (writer, segment, version) = awake(&log, ONE).await;
+        writer.append(&segment, Lsn(1), record(b"a")).await.unwrap();
+        log.accept_on_minority(segment.id, Record::masking(Bytes::from_static(b"b")));
+        let query = writer.query(&segment).await.unwrap();
         assert_eq!((query.target, query.commit, query.last_masking), (Lsn(2), Lsn(1), Lsn(2)));
         assert!(!query.answers_at(Lsn(2)), "the target is not committed");
-        let parked = writer.seal(db(), version, Next::Cold { root: Bytes::from_static(b"r"), through: Lsn(1) }).await;
-        assert_eq!(parked, Err(LogError::TailBeyondRoot { end: Lsn(2) }));
-        let parked = writer.seal(db(), version, Next::Cold { root: Bytes::from_static(b"r"), through: Lsn(2) }).await.unwrap();
-        assert_eq!(parked.head, Head::Cold { root: Bytes::from_static(b"r"), through: Lsn(2) });
+        assert_eq!(writer.seal(db(), version, cold(1)).await, Err(LogError::TailBeyondRoot { end: Lsn(2) }));
+        let parked = writer.seal(db(), version, cold(2)).await.unwrap();
+        assert_eq!(parked.head, Head::Cold { root: Bytes::from_static(b"r"), through: Lsn(2), last_masking: Lsn(2) },
+            "the register keeps the larger of the given and the recovered last masking");
     }
 
     #[tokio::test]
     async fn a_park_from_hot_names_exactly_the_recovered_end_and_a_cold_reroot_passes_it() {
         let log = MemoryLog::default();
-        let (writer, segment, version) = awake(&log, WriterKey([1; 32])).await;
-        writer.append(segment, Lsn(1), vec![Record::plain(Bytes::from_static(b"a"))]).await.unwrap();
-        let root = |through| Next::Cold { root: Bytes::from_static(b"r"), through: Lsn(through) };
-        assert_eq!(writer.seal(db(), version, root(2)).await, Err(LogError::RootBeyondTail { end: Lsn(1) }));
-        let parked = writer.seal(db(), version, root(1)).await.unwrap();
+        let (writer, segment, version) = awake(&log, ONE).await;
+        writer.append(&segment, Lsn(1), record(b"a")).await.unwrap();
+        assert_eq!(writer.seal(db(), version, cold(2)).await, Err(LogError::RootBeyondTail { end: Lsn(1) }));
+        let parked = writer.seal(db(), version, cold(1)).await.unwrap();
 
-        assert_eq!(writer.seal(db(), parked.version, root(0)).await, Err(LogError::RootBeyondTail { end: Lsn(1) }));
-        assert_eq!(writer.seal(db(), parked.version, root(1)).await, Err(LogError::RootBeyondTail { end: Lsn(1) }),
+        assert_eq!(writer.seal(db(), parked.version, cold(0)).await, Err(LogError::StaleRoot { through: Lsn(1) }));
+        assert_eq!(writer.seal(db(), parked.version, cold(1)).await, Err(LogError::StaleRoot { through: Lsn(1) }),
             "two roots never claim one position");
-        let restored = writer.seal(db(), parked.version, root(2)).await.unwrap();
-        assert_eq!(restored.head, Head::Cold { root: Bytes::from_static(b"r"), through: Lsn(2) }, "a cold restore folds one record");
+        let restored = writer.seal(db(), parked.version, cold(2)).await.unwrap();
+        assert_eq!(restored.head.recorded(), Lsn(2), "a cold restore folds one record");
     }
 
     #[tokio::test]
-    async fn a_successor_genesis_names_the_segment_it_continues_and_the_first_names_the_root() {
+    async fn adopt_is_create_only_and_keeps_the_last_masking_within_through() {
         let log = MemoryLog::default();
-        let (writer, first, version) = awake(&log, WriterKey([1; 32])).await;
-        let genesis = writer.genesis(first).await.unwrap();
-        assert_eq!((genesis.base, genesis.predecessor), (Lsn(1), Predecessor::Root { digest: root_digest(b"empty"), through: Lsn(0) }));
-        writer.append(first, Lsn(1), vec![Record::plain(Bytes::from_static(b"a"))]).await.unwrap();
+        let handle = log.as_writer(ONE);
+        let adopted = handle.adopt(db(), Bytes::from_static(b"r"), Lsn(5), Lsn(3)).await.unwrap();
+        assert_eq!(adopted.head, Head::Cold { root: Bytes::from_static(b"r"), through: Lsn(5), last_masking: Lsn(3) });
+        assert_eq!(handle.adopt(db(), Bytes::from_static(b"r"), Lsn(5), Lsn(3)).await, Err(LogError::Exists));
+        assert_eq!(handle.create(db(), Bytes::from_static(b"r")).await, Err(LogError::Exists));
+    }
 
-        let moved = writer.seal(db(), version, Next::Hot { writer: WriterKey([1; 32]) }).await.unwrap();
-        let Head::Hot { segment: second, .. } = moved.head else { panic!("a reseal installs a Hot head") };
-        let genesis = writer.genesis(second).await.unwrap();
-        assert_eq!((genesis.base, genesis.predecessor), (Lsn(2), Predecessor::Segment { id: first, end: Lsn(1) }));
-        assert!(matches!(moved.head, Head::Hot { genesis: ref carried, .. } if *carried == genesis), "the head carries its segment's genesis");
-        assert_eq!(genesis.members.len(), 3);
+    #[tokio::test]
+    async fn a_wake_from_cold_takes_the_parked_last_masking_as_its_masking_base() {
+        let log = MemoryLog::default();
+        let handle = log.as_writer(ONE);
+        let adopted = handle.adopt(db(), Bytes::from_static(b"r"), Lsn(5), Lsn(3)).await.unwrap();
+        let woken = handle.seal(db(), adopted.version, Next::Hot { writer: ONE }).await.unwrap();
+        let genesis = woken.head.segment().unwrap().genesis;
+        assert_eq!((genesis.base, genesis.masking_base), (Lsn(6), Lsn(3)));
+        assert_eq!(genesis.predecessor, Predecessor::Root { digest: root_digest(b"r"), through: Lsn(5) });
+    }
+
+    #[tokio::test]
+    async fn a_successor_genesis_names_the_segment_it_continues_with_its_members() {
+        let log = MemoryLog::default();
+        let (writer, first, version) = awake(&log, ONE).await;
+        assert_eq!(writer.predecessor(&first).await, Ok(None), "the first segment continues a root");
+        writer.append(&first, Lsn(1), record(b"a")).await.unwrap();
+
+        let resealed = writer.seal(db(), version, Next::Hot { writer: ONE }).await.unwrap();
+        let second = resealed.head.segment().unwrap();
+        assert_eq!(second.genesis.predecessor,
+            Predecessor::Segment { id: first.id, end: Lsn(1), members: first.genesis.members.clone() });
+        assert_eq!(writer.predecessor(&second).await, Ok(Some(first.clone())));
+        assert_eq!(writer.genesis(first.id, first.members()).await, Ok(first));
+    }
+
+    #[tokio::test]
+    async fn a_seal_to_hot_names_only_the_sealers_own_key() {
+        let log = MemoryLog::default();
+        let (writer, _, version) = awake(&log, ONE).await;
+        assert_eq!(writer.seal(db(), version, Next::Hot { writer: TWO }).await, Err(LogError::NotWriter));
+    }
+
+    #[tokio::test]
+    async fn a_planned_move_is_the_old_writer_fencing_then_the_new_writer_sealing_at_once() {
+        let log = MemoryLog::default();
+        let (old, segment, version) = awake(&log, ONE).await;
+        old.append(&segment, Lsn(1), record(b"a")).await.unwrap();
+        let new = log.as_writer(TWO);
+        assert_eq!(new.fence(&segment).await, Err(LogError::NotSilent { remaining_ms: 1 }));
+
+        assert_eq!(old.fence(&segment).await, Ok(Lsn(1)));
+        let moved = new.seal(db(), version, Next::Hot { writer: TWO }).await.unwrap();
+        let Head::Hot { writer, genesis, .. } = moved.head else { panic!("a move installs a Hot head") };
+        assert_eq!((writer, genesis.base), (TWO, Lsn(2)));
     }
 
     #[tokio::test]
     async fn only_the_writer_appends_and_only_until_the_segment_is_fenced() {
         let log = MemoryLog::default();
-        let (writer, segment, _) = awake(&log, WriterKey([1; 32])).await;
-        let other = log.as_writer(WriterKey([2; 32]));
-        let record = || vec![Record::plain(Bytes::from_static(b"a"))];
-        assert_eq!(other.append(segment, Lsn(1), record()).await, Err(LogError::Unauthorized));
-        assert_eq!(writer.fence(segment).await, Ok(Lsn(0)));
-        assert_eq!(writer.append(segment, Lsn(1), record()).await, Err(LogError::Fenced));
-        assert!(writer.query(segment).await.unwrap().fenced);
+        let (writer, segment, _) = awake(&log, ONE).await;
+        let other = log.as_writer(TWO);
+        assert_eq!(other.append(&segment, Lsn(1), record(b"a")).await, Err(LogError::NotWriter));
+        assert_eq!(writer.append(&segment, Lsn(2), record(b"a")).await, Err(LogError::Gap { accepted: Lsn(0) }));
+        assert_eq!(writer.fence(&segment).await, Ok(Lsn(0)));
+        assert_eq!(writer.append(&segment, Lsn(1), record(b"a")).await, Err(LogError::Fenced));
+        assert!(writer.query(&segment).await.unwrap().fenced);
     }
 
     #[tokio::test]
     async fn another_node_fences_or_seals_a_live_writer_only_after_its_silence() {
         let log = MemoryLog::default();
-        let (writer, segment, version) = awake(&log, WriterKey([1; 32])).await;
-        let other = log.as_writer(WriterKey([2; 32]));
-        assert_eq!(other.fence(segment).await, Err(LogError::Unauthorized));
-        assert_eq!(other.seal(db(), version, Next::Hot { writer: WriterKey([2; 32]) }).await.map(|_| ()), Err(LogError::Unauthorized));
-        assert!(!writer.query(segment).await.unwrap().fenced);
-        log.silence(WriterKey([1; 32]));
-        let failed_over = other.seal(db(), version, Next::Hot { writer: WriterKey([2; 32]) }).await.unwrap();
-        assert!(matches!(failed_over.head, Head::Hot { writer: WriterKey([2, ..]), .. }));
-        assert!(writer.query(segment).await.unwrap().fenced);
+        let (writer, segment, version) = awake(&log, ONE).await;
+        let other = log.as_writer(TWO);
+        assert_eq!(other.fence(&segment).await, Err(LogError::NotSilent { remaining_ms: 1 }));
+        assert!(other.seal(db(), version, Next::Hot { writer: TWO }).await.is_err());
+        assert!(!writer.query(&segment).await.unwrap().fenced);
+        log.silence(ONE);
+        let failed_over = other.seal(db(), version, Next::Hot { writer: TWO }).await.unwrap();
+        assert!(matches!(failed_over.head, Head::Hot { writer: TWO, .. }));
+        assert!(writer.query(&segment).await.unwrap().fenced);
+    }
+
+    #[tokio::test]
+    async fn a_declared_loss_needs_evidence_naming_two_members_and_seals_without_a_quorum_fence() {
+        let log = MemoryLog::default();
+        let (writer, segment, version) = awake(&log, ONE).await;
+        writer.append(&segment, Lsn(1), record(b"a")).await.unwrap();
+        log.lose_quorum(segment.id);
+        let end = |lost, evidence| Next::End { root: None, successor: None, lost, evidence };
+        let naming = |members: &[Member]| Some(LossEvidence {
+            keepers: members.iter().map(|member| member.keeper).collect(),
+            statement: Bytes::from_static(b"ticket"),
+        });
+
+        assert_eq!(writer.seal(db(), version, end(true, None)).await, Err(LogError::UnprovenLoss));
+        assert_eq!(writer.seal(db(), version, end(false, naming(segment.members()))).await, Err(LogError::UnprovenLoss));
+        assert_eq!(writer.seal(db(), version, end(true, naming(&segment.members()[..1]))).await, Err(LogError::UnprovenLoss));
+        assert_eq!(writer.seal(db(), version, end(false, None)).await, Err(LogError::Unavailable),
+            "every other seal fences a quorum or refuses");
+
+        let lost = writer.seal(db(), version, end(true, naming(&segment.members()[..2]))).await.unwrap();
+        assert_eq!(lost.head, Head::End { end: Lsn(0), root: None, successor: None, lost: true },
+            "a declared loss records the segment's base − 1");
+    }
+
+    #[tokio::test]
+    async fn an_end_from_cold_without_a_root_records_the_parked_root() {
+        let log = MemoryLog::default();
+        let handle = log.as_writer(ONE);
+        let adopted = handle.adopt(db(), Bytes::from_static(b"r"), Lsn(5), Lsn(0)).await.unwrap();
+        let ended = handle.seal(db(), adopted.version, Next::End { root: None, successor: None, lost: false, evidence: None }).await.unwrap();
+        assert_eq!(ended.head, Head::End { end: Lsn(5), root: Some(Bytes::from_static(b"r")), successor: None, lost: false });
+        assert_eq!(handle.seal(db(), ended.version, cold(6)).await, Err(LogError::Ended));
+    }
+
+    #[tokio::test]
+    async fn a_writer_reseals_its_own_degraded_segment_onto_fresh_members() {
+        let log = MemoryLog::default();
+        let (writer, segment, _) = awake(&log, ONE).await;
+        writer.append(&segment, Lsn(1), record(b"a")).await.unwrap();
+        assert!(!writer.needs_reseal(segment.id));
+        log.lose_member(segment.id);
+        assert!(writer.needs_reseal(segment.id));
+        assert_eq!(log.as_writer(TWO).reseal(db()).await, Err(LogError::NotWriter));
+
+        let resealed = writer.reseal(db()).await.unwrap().head.segment().unwrap();
+        assert_eq!((resealed.genesis.base, resealed.genesis.writer), (Lsn(2), ONE));
+        assert!(resealed.members().iter().all(|member| !segment.members().contains(member)));
+    }
+
+    #[tokio::test]
+    async fn a_fresh_read_answers_on_a_committed_unfenced_query_or_settles_on_a_parked_head() {
+        let log = MemoryLog::default();
+        let (writer, segment, version) = awake(&log, ONE).await;
+        writer.append(&segment, Lsn(1), record(b"a")).await.unwrap();
+        let Ok(Fresh::Hot { query, .. }) = writer.fresh(db()).await else { panic!("awake and committed") };
+        assert_eq!(query.target, Lsn(1));
+
+        log.accept_on_minority(segment.id, Record::plain(Bytes::from_static(b"b")));
+        assert_eq!(writer.fresh(db()).await, Err(LogError::Unavailable), "a target that is not committed is re-queried");
+
+        writer.seal(db(), version, cold(2)).await.unwrap();
+        assert!(matches!(writer.fresh(db()).await, Ok(Fresh::Settled(Versioned { head: Head::Cold { .. }, .. }))));
+    }
+
+    #[tokio::test]
+    async fn a_trim_is_the_writers_and_a_read_below_it_is_refused() {
+        let log = MemoryLog::default();
+        let (writer, segment, _) = awake(&log, ONE).await;
+        writer.append(&segment, Lsn(1), record(b"a")).await.unwrap();
+        writer.append(&segment, Lsn(2), record(b"b")).await.unwrap();
+        assert_eq!(log.as_writer(TWO).trim(&segment, Lsn(1)).await, Err(LogError::NotWriter));
+        writer.trim(&segment, Lsn(1)).await.unwrap();
+        assert_eq!(writer.read(&segment, Lsn(1), 10).await, Err(LogError::Trimmed { floor: Lsn(2) }));
+        let page = writer.read(&segment, Lsn(2), 10).await.unwrap();
+        assert_eq!((page.records.len(), page.committed, page.sealed), (1, Lsn(2), false));
+    }
+
+    #[tokio::test]
+    async fn only_a_fenced_segment_that_no_head_names_is_dropped() {
+        let log = MemoryLog::default();
+        let (writer, first, version) = awake(&log, ONE).await;
+        writer.drop_segment(&first).await.unwrap();
+        assert!(writer.query(&first).await.is_ok(), "the head still names it");
+        writer.seal(db(), version, Next::Hot { writer: ONE }).await.unwrap();
+        writer.drop_segment(&first).await.unwrap();
+        assert_eq!(writer.query(&first).await, Err(LogError::NotFound));
     }
 }
