@@ -1,112 +1,79 @@
 {
   "defaults": {
     "tool": "tlc",
-    "config": "verification/tla/OffloadedReplicaReclamation.cfg",
-    "source": "verification/tla/OffloadedReplicaReclamation.tla"
+    "source": "verification/tla/RTDBReclaim.tla"
   },
   "cases": [
     {
       "order": 896,
-      "name": "tlc-offloaded-replica-reclamation"
+      "name": "tlc-offloaded-replica-reclamation",
+      "config": "verification/tla/RTDBReclaim-offloaded-replica.cfg"
     },
     {
       "order": 897,
       "name": "tlc-offloaded-replica-pending-append",
       "violation": "BindingNamesCommittedRecord",
-      "mutation": {
-        "find": "Mutation = \"none\"\nINVARIANT Safe",
-        "replace": "Mutation = \"trust_pending_append\"\nINVARIANT BindingNamesCommittedRecord"
-      }
+      "config": "verification/tla/RTDBReclaim-offloaded-pending-append.cfg"
     },
     {
       "order": 898,
       "name": "tlc-offloaded-replica-incomplete-successor",
       "violation": "FenceHasCompleteSuccessor",
-      "mutation": {
-        "find": "Mutation = \"none\"\nINVARIANT Safe",
-        "replace": "Mutation = \"omit_successor_member\"\nINVARIANT FenceHasCompleteSuccessor"
-      }
+      "config": "verification/tla/RTDBReclaim-offloaded-incomplete-successor.cfg"
     },
     {
       "order": 899,
       "name": "tlc-offloaded-replica-live-read",
       "violation": "AdmittedReaderCanResolve",
-      "mutation": {
-        "find": "Mutation = \"none\"\nINVARIANT Safe",
-        "replace": "Mutation = \"ignore_live_read\"\nINVARIANT AdmittedReaderCanResolve"
-      }
+      "config": "verification/tla/RTDBReclaim-offloaded-live-read.cfg"
     },
     {
       "order": 900,
       "name": "tlc-offloaded-replica-reopen-fenced-route",
       "violation": "ExcludedRouteStaysClosed",
-      "mutation": {
-        "find": "Mutation = \"none\"\nINVARIANT Safe",
-        "replace": "Mutation = \"reopen_fenced_route\"\nINVARIANT ExcludedRouteStaysClosed"
-      }
+      "config": "verification/tla/RTDBReclaim-offloaded-reopen-fenced-route.cfg"
     },
     {
       "order": 901,
       "name": "tlc-offloaded-replica-delete-without-key-withdrawal",
       "violation": "DeletionHasExactGrant",
-      "mutation": {
-        "find": "Mutation = \"none\"\nINVARIANT Safe",
-        "replace": "Mutation = \"delete_without_key_withdrawal\"\nINVARIANT DeletionHasExactGrant"
-      }
+      "config": "verification/tla/RTDBReclaim-offloaded-delete-before-key.cfg"
     },
     {
       "order": 902,
       "name": "tlc-offloaded-replica-lose-grant-on-crash",
       "violation": "SettlementHasExactPlan",
-      "mutation": {
-        "find": "Mutation = \"none\"\nINVARIANT Safe",
-        "replace": "Mutation = \"lose_grant_on_crash\"\nINVARIANT SettlementHasExactPlan"
-      }
+      "config": "verification/tla/RTDBReclaim-offloaded-lose-grant-on-crash.cfg"
     },
     {
       "order": 903,
       "name": "tlc-offloaded-replica-unrelated-hold",
       "violation": "temporal:ReclaimsExcludedPublication",
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"global_floor\""
-      }
+      "config": "verification/tla/RTDBReclaim-offloaded-unrelated-hold.cfg"
     },
     {
       "order": 904,
       "name": "tlc-offloaded-replica-absent-journal",
       "violation": "temporal:ReclaimsExcludedPublication",
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"wait_for_all_journals\""
-      }
+      "config": "verification/tla/RTDBReclaim-offloaded-absent-journal.cfg"
     },
     {
       "order": 905,
       "name": "tlc-offloaded-replica-delete-key",
       "violation": "OtherVersionsSurvive",
-      "mutation": {
-        "find": "Mutation = \"none\"\nINVARIANT Safe",
-        "replace": "Mutation = \"delete_by_key\"\nINVARIANT OtherVersionsSurvive"
-      }
+      "config": "verification/tla/RTDBReclaim-offloaded-delete-by-path.cfg"
     },
     {
       "order": 906,
       "name": "tlc-offloaded-replica-lost-reply-and-crash-witness",
       "violation": "NeverSettlesLostReplyAfterCrash",
-      "mutation": {
-        "find": "INVARIANT Safe",
-        "replace": "INVARIANT NeverSettlesLostReplyAfterCrash"
-      }
+      "config": "verification/tla/RTDBReclaim-offloaded-lost-reply-witness.cfg"
     },
     {
       "order": 907,
       "name": "tlc-offloaded-replica-lost-delete-reply-witness",
       "violation": "NeverSettlesAfterDeleteCrash",
-      "mutation": {
-        "find": "INVARIANT Safe",
-        "replace": "INVARIANT NeverSettlesAfterDeleteCrash"
-      }
+      "config": "verification/tla/RTDBReclaim-offloaded-lost-delete-witness.cfg"
     }
   ]
 }

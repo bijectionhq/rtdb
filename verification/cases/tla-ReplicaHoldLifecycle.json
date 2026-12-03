@@ -1,49 +1,37 @@
 {
   "defaults": {
     "tool": "tlc",
-    "config": "verification/tla/ReplicaHoldLifecycle.cfg",
-    "source": "verification/tla/ReplicaHoldLifecycle.tla"
+    "source": "verification/tla/RTDBReclaim.tla"
   },
   "cases": [
     {
       "order": 858,
-      "name": "tlc-replica-hold-lifecycle"
+      "name": "tlc-replica-hold-lifecycle",
+      "config": "verification/tla/RTDBReclaim-replica-reader.cfg"
     },
     {
       "order": 859,
       "name": "tlc-replica-hold-release-on-cancel",
       "violation": "action:ReleaseAfterDrainOrStop",
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"close_on_cancel\""
-      }
+      "config": "verification/tla/RTDBReclaim-replica-reader-cancel.cfg"
     },
     {
       "order": 860,
       "name": "tlc-replica-hold-timeout-as-stop",
       "violation": "action:ReleaseAfterDrainOrStop",
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"use_timeout_as_stop\""
-      }
+      "config": "verification/tla/RTDBReclaim-replica-reader-timeout.cfg"
     },
     {
       "order": 861,
       "name": "tlc-replica-hold-skip-empty-close-cas",
       "violation": "ClosedNeverRegainsHold",
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"skip_empty_close_cas\""
-      }
+      "config": "verification/tla/RTDBReclaim-replica-reader-skip-empty-close.cfg"
     },
     {
       "order": 862,
       "name": "tlc-replica-hold-trim-after-stop-witness",
       "violation": "NeverTrimsAfterConfirmedDeath",
-      "mutation": {
-        "find": "INVARIANTS ActiveHoldCovered ClosedNeverRegainsHold",
-        "replace": "INVARIANT NeverTrimsAfterConfirmedDeath"
-      }
+      "config": "verification/tla/RTDBReclaim-replica-reader-trim-witness.cfg"
     }
   ]
 }

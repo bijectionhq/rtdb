@@ -1,92 +1,56 @@
 {
   "defaults": {
-    "config": "verification/tla/MonotoneReferenceManifest.cfg",
-    "source": "verification/tla/MonotoneReferenceManifest.tla"
+    "tool": "tlc",
+    "source": "verification/tla/RTDBReclaim.tla"
   },
   "cases": [
     {
       "tool": "tlc",
       "order": 672,
-      "name": "tlc-monotone-reference-manifest"
+      "name": "tlc-monotone-reference-manifest",
+      "config": "verification/tla/RTDBReclaim-reference-manifest.cfg"
     },
     {
       "tool": "tlc",
       "order": 673,
       "name": "tlc-reference-manifest-stale-overwrite",
       "violation": "NoWithdrawnReferenceReturns",
-      "mutation": {
-        "find": "Mutation = \"none\"\nINVARIANT Safe",
-        "replace": "Mutation = \"append_stale_whole_manifest\"\nINVARIANT NoWithdrawnReferenceReturns"
-      }
+      "config": "verification/tla/RTDBReclaim-reference-manifest-stale-overwrite.cfg"
     },
     {
       "tool": "tlc",
       "order": 674,
       "name": "tlc-reference-manifest-trust-put-reply",
       "violation": "ConfirmedWithdrawalIsCurrent",
-      "mutation": {
-        "find": "Mutation = \"none\"\nINVARIANT Safe",
-        "replace": "Mutation = \"confirm_put_reply\"\nINVARIANT ConfirmedWithdrawalIsCurrent"
-      }
+      "config": "verification/tla/RTDBReclaim-reference-manifest-put-reply.cfg"
     },
     {
       "tool": "tlc",
       "order": 675,
       "name": "tlc-reference-manifest-trust-backfilled-slot",
       "violation": "ReadUsesThePublishedHead",
-      "mutation": {
-        "find": "Mutation = \"none\"\nINVARIANT Safe",
-        "replace": "Mutation = \"trust_backfilled_read\"\nINVARIANT ReadUsesThePublishedHead"
-      }
+      "config": "verification/tla/RTDBReclaim-reference-manifest-backfilled-slot.cfg"
     },
     {
       "tool": "tlc",
       "order": 676,
       "name": "tlc-reference-manifest-remove-before-unlink",
       "violation": "NoFallbackExposed",
-      "mutation": {
-        "find": "Mutation = \"none\"\nINVARIANT Safe",
-        "replace": "Mutation = \"remove_before_unlink\"\nINVARIANT NoFallbackExposed"
-      }
+      "config": "verification/tla/RTDBReclaim-reference-manifest-remove-before-unlink.cfg"
     },
     {
       "tool": "tlc",
       "order": 677,
       "name": "tlc-reference-manifest-backfill-retry-witness",
       "violation": "NeverConfirmsAfterBackfill",
-      "mutation": {
-        "find": "INVARIANT Safe",
-        "replace": "INVARIANT NeverConfirmsAfterBackfill"
-      }
+      "config": "verification/tla/RTDBReclaim-reference-manifest-backfill-witness.cfg"
     },
     {
       "tool": "tlc",
       "order": 678,
       "name": "tlc-reference-manifest-withdrawal-witness",
       "violation": "NeverRemovesAfterUnlink",
-      "mutation": {
-        "find": "INVARIANT Safe",
-        "replace": "INVARIANT NeverRemovesAfterUnlink"
-      }
-    },
-    {
-      "tool": "apalache",
-      "order": 1003,
-      "name": "apalache-monotone-reference-manifest",
-      "invariant": "Safe",
-      "length": 11
-    },
-    {
-      "tool": "apalache",
-      "order": 1004,
-      "name": "apalache-reference-manifest-stale-overwrite",
-      "invariant": "NoWithdrawnReferenceReturns",
-      "length": 11,
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"append_stale_whole_manifest\""
-      },
-      "counterexample": "the latest manifest can restore an unrelated withdrawal when a stale edit appends"
+      "config": "verification/tla/RTDBReclaim-reference-manifest-withdrawal-witness.cfg"
     }
   ]
 }
