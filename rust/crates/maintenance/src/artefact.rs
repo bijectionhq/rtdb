@@ -4,7 +4,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use futures::{FutureExt, StreamExt, future::BoxFuture, stream::FuturesUnordered};
 use rtdb_format::{keys::{ArtefactOwner, ArtefactPack, TableSlug, TrieKey}, log::proto::{ArtefactEntry, ArtefactRecord, ArtefactScope, ArtefactsAdded, ArtefactsRemoved}};
-use rtdb_index::{PartitionValue, TrieCatalog, TrieState};
+use rtdb_index::{PartitionValue, TrieCatalog, TrieState, catalog::Decision};
 use rtdb_storage::{HeldView, IoRegion, ObjectKey, ObjectStore};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, SourcePosition, StorageEpoch, StorageVersion, TableRef};
 use tokio::sync::{Semaphore, mpsc, oneshot};
@@ -30,17 +30,6 @@ impl ArtefactJob {
     /// The scope the artefact's records carry.
     pub fn scope(&self) -> ArtefactScope { match self.owner { ArtefactOwner::Trie(_) => ArtefactScope::Trie, ArtefactOwner::Group(_) => ArtefactScope::PartGroup, ArtefactOwner::Pack(_) => ArtefactScope::Pack } }
     fn first_trie(&self) -> TrieKey { self.tries().swap_remove(0) }
-
-    fn entries(&self, mut record: ArtefactRecord) -> Vec<ArtefactEntry> {
-        record.scope = Some(self.scope() as i32);
-        if let ArtefactOwner::Pack(pack) = &self.owner {
-            record.pack_members = pack.members().iter().map(ToString::to_string).collect();
-        }
-        self.tries().into_iter().map(|trie| ArtefactEntry {
-            trie_key: Some(trie.to_string()),
-            record: Some(record.clone()),
-        }).collect()
-    }
 }
 
 /// Where an artefact is built from: its trie's data file already on this node's disk, as compaction has just written it, or the stored object, which the builder fetches.
@@ -79,8 +68,11 @@ pub trait ArtefactBuilder: Send + Sync {
     async fn definitions(&self, snapshot: &Arc<PartitionValue>, cancellation: &CancellationToken) -> Result<Vec<ArtefactDefinition>>;
     /// Includes compatible formats that remain readable while only the active format receives new build jobs.
     fn retained_definitions(&self, definitions: &[ArtefactDefinition]) -> Vec<ArtefactDefinition> { definitions.to_vec() }
-    /// Uploads the artefact under its key and returns its record; an existing identical object is not an error.
-    async fn build(&self, job: &ArtefactJob, source: ArtefactSource<'_>, snapshot: &Arc<PartitionValue>, cancellation: &CancellationToken) -> Result<ArtefactRecord>;
+    /// Uploads the artefact under its key and returns its record, for a file sealed with a serving index rather than derived
+    /// from a published trie; an existing identical object is not an error.
+    async fn build(&self, _job: &ArtefactJob, _source: ArtefactSource<'_>, _snapshot: &Arc<PartitionValue>, _cancellation: &CancellationToken) -> Result<ArtefactRecord> {
+        Err(Anomaly::unsupported("rtdb.maintenance/keyed-build", "This artefact kind builds only derived files over published tries"))
+    }
 
     /// Builds `job` over tries published with object names, stores the file under a fresh object, and records it on its
     /// tries through `publisher` as a derived publication planned against the catalog at `base`.
@@ -112,7 +104,7 @@ pub trait ArtefactKind: Send + Sync {
 }
 
 #[async_trait]
-pub trait ArtefactPublisher: Send + Sync {
+pub trait ArtefactPublisher: rtdb_index::DerivedPublisher {
     /// Completes after the source record is durably appended and admitted processing has applied it.
     async fn publish(&self, message: ArtefactsAdded) -> Result<SourcePosition>;
     /// Completes after the removal is durably appended and admitted processing has applied it.
@@ -219,54 +211,19 @@ pub fn stray_artefacts<'a>(catalog: &TrieCatalog, table: &TableRef, slug: &Table
     }).cloned().collect()
 }
 
-fn input_collected(error: &Anomaly, catalog: &TrieCatalog, table: &TableRef, slug: &TableSlug, key: &TrieKey) -> bool {
-    error.code == "rtdb.storage/missing-object"
-        && error.context.get("key").and_then(|key| key.as_str()).is_some_and(|missing| missing == slug.data_key(key).as_str())
-        && catalog.trie(table, key).is_none_or(|trie| matches!(trie.state, TrieState::Garbage { .. }))
-}
-
-async fn build_stored(
-    builder: &dyn ArtefactBuilder, store: &dyn ObjectStore, job: &ArtefactJob,
-    snapshot: &Arc<PartitionValue>, cancellation: &CancellationToken,
-) -> Result<ArtefactRecord> {
+/// Builds `job` over the snapshot's published tries and records it as a derived publication.
+/// A job whose input was superseded meanwhile is no longer wanted: the next look plans it on the trie that replaced it.
+async fn build_published(job: &ArtefactJob, builder: &dyn ArtefactBuilder, store: &dyn ObjectStore,
+    snapshots: &dyn SnapshotSource, publisher: &dyn rtdb_index::DerivedPublisher, cancellation: &CancellationToken,
+) -> Result<()> {
+    let snapshot = snapshots.snapshot();
+    let base = snapshot.head()?.catalog.at();
     let view = HeldView::catalog(store, snapshot.clone(), snapshot.snapshot().catalog_cut()).await?;
-    IoRegion::reading(view, builder.build(job, ArtefactSource::Stored, snapshot, cancellation)).await
-}
-
-async fn build_entries(job: &ArtefactJob, builder: &dyn ArtefactBuilder, store: &dyn ObjectStore,
-    snapshots: &dyn SnapshotSource, cancellation: &CancellationToken,
-) -> Result<Vec<ArtefactEntry>> {
-    let snapshot = snapshots.snapshot();
-    let error = match build_stored(builder, store, job, &snapshot, cancellation).await {
-        Ok(record) => return Ok(job.entries(record)),
-        Err(error) => error,
-    };
-    if matches!(job.owner, ArtefactOwner::Trie(_)) { return Err(error); }
-    let members = job.tries();
-    let table = &job.definition.table;
-    let snapshot = snapshots.snapshot();
-    let catalog = snapshot.trie_catalog();
-    let Some(table_entry) = snapshot.table_catalog().entry(table) else { return Err(error) };
-    let slug = &table_entry.slug;
-    if !members.iter().any(|key| input_collected(&error, catalog, table, slug, key)) {
-        return Err(error);
+    let decision = IoRegion::reading(view, builder.build_derived(job, ArtefactSource::Stored, &snapshot, base, publisher, cancellation)).await?;
+    match decision {
+        Decision::Applied | Decision::AlreadyApplied | Decision::InputNotLive(_) | Decision::TableRetired => Ok(()),
+        refused => Err(Anomaly::fault("rtdb.maintenance/derived-refused", format!("The catalog refused a derived publication: {refused:?}"))),
     }
-
-    let mut entries = Vec::new();
-    for trie in members.iter().filter_map(|key| catalog.trie(table, key)).filter(|trie| trie.state == TrieState::Live) {
-        if trie.artefact(&job.definition.kind, &job.definition.id, job.definition.version).is_some_and(|record| record.scope() == ArtefactScope::Trie) {
-            continue;
-        }
-        if cancellation.is_cancelled() { return Err(crate::closed()); }
-        let replacement = ArtefactJob { definition: job.definition.clone(), owner: ArtefactOwner::Trie(trie.key.clone()) };
-        match build_stored(builder, store, &replacement, &snapshot, cancellation).await {
-            Ok(record) => entries.extend(replacement.entries(record)),
-            // GC can collect another sibling while we build the replacements.
-            Err(error) if input_collected(&error, snapshots.snapshot().trie_catalog(), table, slug, &trie.key) => continue,
-            Err(error) => return Err(error),
-        }
-    }
-    Ok(entries)
 }
 
 #[derive(Clone)]
@@ -394,22 +351,14 @@ impl ArtefactDriver {
                 if running.len() == self.parallelism { break; }
                 if active.contains(&job) || failed.contains_key(&job) { continue; }
                 active.insert(job.clone());
-                let (builder, publisher, snapshots, token, storage) = (Arc::clone(&self.builder), Arc::clone(&self.publisher), Arc::clone(&self.snapshots), workers.clone(), self.storage);
+                let (builder, publisher, snapshots, token) = (Arc::clone(&self.builder), Arc::clone(&self.publisher), Arc::clone(&self.snapshots), workers.clone());
                 let store = Arc::clone(&self.retirement.store);
                 running.push(async move {
-                    let result = async {
-                        let entries = build_entries(&job, builder.as_ref(), store.as_ref(), snapshots.as_ref(), &token).await?;
-                        if entries.is_empty() { return Ok(()); }
-                        let message = ArtefactsAdded {
-                            storage_version: Some(storage.0.0), storage_epoch: Some(storage.1.0), table_name: Some(job.definition.table.schema_and_table()),
-                            entries, source_msg_id: None,
-                        };
-                        tokio::select! {
-                            biased;
-                            _ = token.cancelled() => Err(crate::closed()),
-                            result = publisher.publish(message) => result.map(|_| ()),
-                        }
-                    }.await;
+                    let result = tokio::select! {
+                        biased;
+                        _ = token.cancelled() => Err(crate::closed()),
+                        result = build_published(&job, builder.as_ref(), store.as_ref(), snapshots.as_ref(), publisher.as_ref(), &token) => result,
+                    };
                     (job, result)
                 }.boxed());
             }

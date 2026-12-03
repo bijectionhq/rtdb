@@ -2,11 +2,11 @@ use std::{fs::File, io::BufWriter, path::Path, sync::Arc};
 
 use async_trait::async_trait;
 use rtdb_columnar::MemoryBudget;
-use rtdb_format::{data::EventBatch, entity_history::{self, HistoryWriter}, keys::{ArtefactOwner, TrieKey},
+use rtdb_format::{data::EventBatch, entity_history::{self, HistoryWriter}, keys::{ArtefactOwner, TableSlug, TrieKey},
     log::proto::ArtefactRecord};
-use rtdb_index::PartitionValue;
+use rtdb_index::{DerivedPublisher, PartitionValue, StagedDerived, catalog::Decision};
 use rtdb_storage::{ObjectKey, ObjectStore};
-use rtdb_types::{Result, TableRef};
+use rtdb_types::{Result, TableRef, kernel::Pos};
 use tokio_util::sync::CancellationToken;
 
 use crate::{ArtefactBuilder, ArtefactDatabase, ArtefactDefinition, ArtefactJob, ArtefactKind, ArtefactSource,
@@ -55,6 +55,29 @@ impl ArtefactBuilder for EntityHistoryBuilder {
 
     async fn build(&self, job: &ArtefactJob, source: ArtefactSource<'_>, value: &Arc<PartitionValue>,
         cancellation: &CancellationToken) -> Result<ArtefactRecord> {
+        let (staged, trie, slug) = self.stage(job, source, value, cancellation).await?;
+        let mut record = staged.record;
+        let key = ObjectKey::new(slug.recorded_artefact_key(&trie, &record)?)?;
+        record.published_version = self.store.put_file_with_publication(&key, &staged.output).await?.map(Into::into);
+        Ok(record)
+    }
+
+    async fn build_derived(&self, job: &ArtefactJob, source: ArtefactSource<'_>, value: &Arc<PartitionValue>, base: Pos,
+        publisher: &dyn DerivedPublisher, cancellation: &CancellationToken) -> Result<Decision> {
+        let (staged, _, _) = self.stage(job, source, value, cancellation).await?;
+        let sha256 = rtdb_format::file_sha256(&staged.output)?;
+        let length = staged.record.file_size.and_then(|size| u64::try_from(size).ok()).ok_or_else(|| crate::invalid("Entity history has no size"))?;
+        rtdb_index::publish_derived_file(self.store.as_ref(), publisher, value.trie_catalog(), &job.definition.table, base, &job.tries(),
+            StagedDerived { file: &staged.output, sha256, length, record: staged.record }).await
+    }
+}
+
+/// An entity history written to local disk, before it is stored.
+struct Staged { _directory: Arc<tempfile::TempDir>, output: std::path::PathBuf, record: ArtefactRecord }
+
+impl EntityHistoryBuilder {
+    async fn stage(&self, job: &ArtefactJob, source: ArtefactSource<'_>, value: &Arc<PartitionValue>,
+        cancellation: &CancellationToken) -> Result<(Staged, TrieKey, TableSlug)> {
         let ArtefactOwner::Trie(trie) = &job.owner else { return Err(crate::invalid("Entity history covers one primary trie")); };
         let table = value.table_catalog().entry(&job.definition.table).ok_or_else(|| crate::invalid("History table has no storage slug"))?;
         let temporary = Arc::new(tempfile::tempdir().map_err(crate::invalid)?);
@@ -90,10 +113,8 @@ impl ArtefactBuilder for EntityHistoryBuilder {
             })
         }).await.map_err(crate::invalid)??;
         if cancellation.is_cancelled() { return Err(crate::closed()); }
-        let mut record = ArtefactRecord { kind: Some(entity_history::KIND.into()), definition_id: Some(entity_history::ID.into()),
+        let record = ArtefactRecord { kind: Some(entity_history::KIND.into()), definition_id: Some(entity_history::ID.into()),
             definition_version: Some(entity_history::VERSION), stats: Some(root.encode()), file_size: Some(size), ..Default::default() };
-        let key = ObjectKey::new(table.slug.recorded_artefact_key(trie, &record)?)?;
-        record.published_version = self.store.put_file_with_publication(&key, &output).await?.map(Into::into);
-        Ok(record)
+        Ok((Staged { _directory: temporary, output, record }, trie.clone(), table.slug.clone()))
     }
 }

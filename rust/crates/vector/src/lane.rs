@@ -6,7 +6,6 @@ use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_format::{data::EventBatch, keys::ArtefactOwner, log::proto::ArtefactRecord};
 use rtdb_index::{DerivedPublisher, PartitionValue, StagedDerived, catalog::Decision};
 use rtdb_maintenance::{ArtefactBuilder, ArtefactDatabase, ArtefactDefinition, ArtefactJob, ArtefactKind, ArtefactSource, input};
-use rtdb_storage::ObjectKey;
 use rtdb_types::{Anomaly, Result, TableRef, kernel::{Digest, Pos}};
 use tokio_util::sync::CancellationToken;
 
@@ -44,15 +43,6 @@ impl ArtefactBuilder for Builder {
         Ok(definitions.iter().flat_map(Definitions::rows).map(|definition| definition.artefact()).collect())
     }
 
-    async fn build(&self, job: &ArtefactJob, source: ArtefactSource<'_>, snapshot: &Arc<PartitionValue>, cancellation: &CancellationToken) -> Result<ArtefactRecord> {
-        if rtdb_index::derived::any_published(snapshot.trie_catalog(), &job.definition.table, &job.tries()) {
-            return Err(fault("A file derived from a published trie enters the catalog through build_derived"));
-        }
-        let staged = self.stage(job, source, snapshot, cancellation).await?;
-        let published_version = self.0.store.put_file_with_publication(&staged.owner_key, &staged.output).await?.map(Into::into);
-        Ok(ArtefactRecord { published_version, ..staged.record })
-    }
-
     async fn build_derived(&self, job: &ArtefactJob, source: ArtefactSource<'_>, snapshot: &Arc<PartitionValue>, base: Pos,
         publisher: &dyn DerivedPublisher, cancellation: &CancellationToken) -> Result<Decision> {
         let staged = self.stage(job, source, snapshot, cancellation).await?;
@@ -69,7 +59,6 @@ struct Staged {
     length: u64,
     record: ArtefactRecord,
     table: TableRef,
-    owner_key: ObjectKey,
 }
 
 impl Builder {
@@ -81,7 +70,6 @@ impl Builder {
         drop(definitions);
         let ArtefactOwner::Trie(trie) = &job.owner else { return Err(fault("A vector generation covers one trie")) };
         let table = snapshot.table_catalog().entry(&definition.table).ok_or_else(|| fault("Unknown vector index relation"))?;
-        let owner_key = ObjectKey::new(table.slug.owner_artefact_key(&job.owner, definition::KIND, &job.definition.id, definition.generation)?)?;
         let dir = tempfile::Builder::new().prefix("rtdb-vector-").tempdir().map_err(fault)?;
         let source = match source {
             ArtefactSource::Local { data, .. } => std::fs::File::open(data).map_err(fault)?,
@@ -117,7 +105,6 @@ impl Builder {
                 pack_members: Vec::new(),
             },
             table: table_ref,
-            owner_key,
         })
     }
 }
