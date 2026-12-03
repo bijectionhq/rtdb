@@ -297,13 +297,6 @@ impl PartitionLogs {
         Ok((ReplicaMetadata { position, timestamp: stored.metadata.timestamp }, stored.digest))
     }
 
-    /// Keeps the two newest recovery roots: records before the previous publish are no longer replayed by any open.
-    pub(crate) async fn trim_replica_through(&self, previous_publish: ReplicaPosition) -> Result<()> {
-        let offset = previous_publish.after_offset(self.replica_epoch);
-        if offset <= 0 { return Ok(()); }
-        Ok(self.replica.trim_before(LogOffset(offset)).await?)
-    }
-
     /// An empty epoch has no replica position that startup must wait to read.
     pub fn startup_replica_target(&self) -> Result<Option<ReplicaPosition>> {
         let offset = latest(self.replica.as_ref())?.0;

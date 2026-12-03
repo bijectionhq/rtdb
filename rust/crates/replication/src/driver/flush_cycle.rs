@@ -533,7 +533,7 @@ impl ReplicationDriver {
                 ChainedBody::RootPublish(root_publish) => {
                     require_catalog_codec(root_publish.codec)?;
                     self.pressure.set_live(self.partition.value().live().live_batch_bytes());
-                    let previous = self.fold.root_published.replace(RootPublished { at: metadata.position, term, root_publish });
+                    self.fold.root_published = Some(RootPublished { at: metadata.position, term, root_publish });
                     if let Some(root) = own_root {
                         self.fold.root = root;
                         let leader = self.leader.as_mut().ok_or_else(term_ended)?;
@@ -543,7 +543,6 @@ impl ReplicationDriver {
                             status.last_flush_epoch_seconds = flushed;
                             status.flush_cuts = status.flush_cuts.saturating_add(1);
                         });
-                        if let Some(previous) = previous { self.logs.trim_replica_through(previous.at).await?; }
                     }
                     Ok(Applied::Control)
                 }

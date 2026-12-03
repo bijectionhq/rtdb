@@ -81,6 +81,41 @@ async fn a_flush_cut_ending_at_an_interactive_transaction_is_published_and_reope
     assert_eq!(documents(&value.head().unwrap(), &harness.storage(), &harness.memory, &docs()).await, rows);
 }
 
+#[tokio::test]
+async fn recovery_keeps_the_replica_prefix_when_flushes_have_no_committed_trim_floor() {
+    let harness = Harness::new();
+    let floor = harness.replica.retained_floor().await.unwrap();
+    let running = harness.start().await;
+
+    let first = running
+        .write(&harness, "INSERT INTO docs (_id, text) VALUES (1, 'first')")
+        .await
+        .unwrap();
+    running.flush(&harness, first).await;
+    let older = running.handle.status().root_published.unwrap();
+
+    let second = running
+        .write(&harness, "INSERT INTO docs (_id, text) VALUES (2, 'second')")
+        .await
+        .unwrap();
+    running.flush(&harness, second).await;
+    let newer = running.handle.status().root_published.unwrap();
+    assert!(newer.at > older.at);
+    assert!(newer.root_publish.through > older.root_publish.through);
+    running.stop().await;
+
+    assert_eq!(harness.replica.retained_floor().await.unwrap(), floor);
+    let opened = harness.open().await.unwrap();
+    assert_eq!(opened.root_published, Some(newer));
+    let head = opened.partition.value().head().unwrap();
+    assert_eq!(
+        documents(&head, &harness.storage(), &harness.memory, &docs())
+            .await
+            .len(),
+        2
+    );
+}
+
 struct HeadCatalog(Arc<PartitionState>);
 impl CatalogSource for HeadCatalog {
     fn catalog(&self) -> Arc<BoundedCatalog> { self.0.value().head().unwrap().catalog }

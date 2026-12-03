@@ -75,6 +75,7 @@
 -- Until the gate admits it, the writer's tenure is refused `rtdb.fold/format-gate-closed`, so a node that reads the log's floor holds the database.
 -- A flush writes its catalog pages before appending the publication at the reserved replica position.
 -- The writer advances its catalog delta base after reading back that exact publication at its reserved position.
+-- Publishing a flush root leaves the replica log retained until a committed reclamation floor authorizes deletion.
 -- Kafka recovery can locate a checkpoint candidate through the replay pointer or an in-band publication scan.
 -- The first retained record can carry the publication for the preceding cut.
 -- Opening a trimmed replica starts with the recovery publication at the provider's retained floor and uses its term and sequence to seed admission.
