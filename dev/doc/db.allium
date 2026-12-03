@@ -3147,6 +3147,8 @@ rule HolderFlushCut {
     -- The holder then writes the pages changed since its previous root, registers the new root, appends the Announce, trims the journal through its recovery roots and registers what it retains.
     -- L0 files and pages are sealed under the holder's current generation; a job's outputs under the generation its request names, whose unit key the holder created first.
     -- A root that is not a re-announcement adds its generation to the image's page generations, or renames every page when an earlier generation of the incarnation is counted; replay derives the same image before checking the Announce.
+    -- A file admitted before its table's last erase is tainted, and its compaction plan rewrites it alone at its own level, dropping the erased rows.
+    -- At the retired generation's erasure deadline, its retirement deadline plus the ledger grace, the holder destroys it whatever still names it, and reports each incarnation whose registered or pinned root still does; readers refuse `rtdb/unit-erased` within the unit-key cache lease.
     -- While a root's files are sealed under a generation other than its own, it offers Rewrite jobs: each copies a bounded batch of one table's files, lowest generation first, under fresh names sealed under the current generation, and publishes the copies as a replacement with the same tries and lifetimes.
     -- A cut waits for in-flight writes to apply first, so the Announce names a catalog that covers the cut exactly.
     when: FlushDue(hi)

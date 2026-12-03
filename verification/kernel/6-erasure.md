@@ -135,11 +135,13 @@ DEC-E1 is implemented per generation, without manifest key tables.
 Each `(incarnation, generation)` has one random unit key, sealed through the key service and stored create-only at `unit-keys/<incarnation>/<generation>`.
 Every published object and catalog page is a framed AES-256-GCM envelope under a subkey derived from that unit key and the object key, and its header names the generation.
 Re-wrapping is not used: a unit is moved to a new generation by rewriting it under a fresh name, as a `Rewrite` job for files and by renaming every page at the first root of the new generation.
-Tainted-unit rewrite (DEC-E8) is not implemented yet; the `Rewrite` job selects by generation only.
+DEC-E8 taint is implemented with every summary opaque: a live file admitted before its table's last erase is tainted, and is rewritten through the merge, at its own level and partition under the next epoch of its trie key, so the erased rows are dropped rather than copied; the generation `Rewrite` never byte-copies a tainted file.
 DEC-E2 is implemented per reference: each file reference records the `(incarnation, generation)` that sealed it, and each root counts them in a fixed-size summary, beside the generations its pages may be sealed under.
 A root's `Announce` names those generations; collection marks a unit key reached exactly when a walked root's summary counts it.
-A destroyed generation's units refuse `rtdb/unit-erased`, after at most the 30-second unit-key cache lease (DEC-E6).
-Not implemented yet: the erasure deadline overriding reachability, the fan-out of `Rewrite` jobs to the descendants that name a condemned generation, and the forced-destruction incident.
+A destroyed generation's units refuse `rtdb/unit-erased` to every reader within `UNIT_KEY_LEASE` (30 seconds) of the destruction, the longest a node serves a cached unit key (DEC-E6).
+The erasure deadline is the rotation's recorded retirement deadline plus the ledger grace; at it the generation is destroyed whatever still names it, and each incarnation whose registered or pinned root still names it is reported with an error-level event (`rtdb_erasure_forced_unreadable`).
+Every incarnation plans `Rewrite` jobs from the moment its root counts a generation other than its own, so descendants start draining at the rotation rather than at a margin before the deadline.
+Not implemented yet: a descendant applying an ancestor's erasure set to its inherited files (DEC-E11's inherited bounded ERASE), so a descendant's rewrite re-seals inherited rows without dropping those the ancestor erased.
 
 ### 2.1 State
 

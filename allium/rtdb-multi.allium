@@ -116,6 +116,7 @@ contract DomainCollection {
         -- Disposing an incarnation rewrites its registry with every live root as a tombstone and none registered, so a read begun before the disposal keeps its files like any other; a pin a fork child still needs is the exception (ForkPinsReleased).
         -- A disposed incarnation's registry is deleted once its last tombstone has lapsed; no other registry is deleted.
         -- The pass that deletes it also deletes everything under the incarnation's own prefixes that no root reaches, its catalog pages, journal and database objects and ledgers among them, re-checking before each deletion that the incarnation is disposed.
+        -- A unit key whose generation is destroyed is a collection candidate too, as is every unit key of a disposed incarnation.
         -- A disposed incarnation's unit keys are collection candidates under the same marks, grace and catch-up re-read as published objects, and a walked root reaches every unit key whose `(incarnation, generation)` its sealed summaries count; destroying the unit keys erases what they sealed.
         -- A tombstone is not a registration: a reader that checks its root is registered finds it gone.
         -- So a read that saw its root current at s keeps its files unleased until s plus half of collectionGrace, measured on its own monotonic clock less the drift bound.
