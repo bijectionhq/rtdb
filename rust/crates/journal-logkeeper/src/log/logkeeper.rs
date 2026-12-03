@@ -27,7 +27,7 @@ pub use lk::{
 pub use signed_logkeeper::stream::kwire::Transport;
 
 use super::{
-    Appended, BoxFuture, CellId, DbId, Fresh, Head, HeadVersion, Log, LogError, LogResult, Lsn, Member, Next, Page,
+    Appended, BoxFuture, CellId, DbId, Fresh, Head, HeadVersion, Log, LogError, LogLimits, LogResult, Lsn, Member, Next, Page,
     PoolId, Query, Record, SegmentId, SegmentRef, Versioned, WriterKey,
 };
 
@@ -92,21 +92,28 @@ pub struct LogTier {
     registers: Arc<dyn RegisterStore>,
     keepers: KeeperSet,
     cell: CellId,
+    limits: LogLimits,
     config: LogConfig,
     pools: Mutex<HashMap<PoolId, Arc<LogkeeperLog>>>,
 }
 
 impl LogTier {
-    /// Segments through `port` on `keepers`, heads in `registers`. `config.quiet` must equal the keepers' `q`.
+    /// Segments through `port` on `keepers`, heads in `registers`, written under `limits`. `config.quiet` is
+    /// `limits.quiet_ms`, the keepers' own `q`.
     pub fn new(
         port: Arc<dyn KeeperPort>,
         registers: Arc<dyn RegisterStore>,
         keepers: Vec<Member>,
         cell: CellId,
+        limits: LogLimits,
         config: LogConfig,
     ) -> io::Result<Self> {
-        config.validate().map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))?;
-        Ok(Self { port, registers, keepers: KeeperSet::new(keepers), cell, config, pools: Mutex::default() })
+        let invalid = |message: String| io::Error::new(io::ErrorKind::InvalidInput, message);
+        if config.quiet.as_millis() != u128::from(limits.quiet_ms) || limits.quiet_ms == 0 {
+            return Err(invalid(format!("the writer silence {:?} is not the cell's q of {} ms", config.quiet, limits.quiet_ms)));
+        }
+        config.validate().map_err(invalid)?;
+        Ok(Self { port, registers, keepers: KeeperSet::new(keepers), cell, limits, config, pools: Mutex::default() })
     }
 
     /// This process's handle on `pool`'s heads and segments: the same handle for the process's life.
@@ -124,7 +131,7 @@ impl LogTier {
             self.config.clone(),
         )
         .map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))?;
-        let log = Arc::new(LogkeeperLog { log, cell: self.cell.clone(), pool: pool.clone() });
+        let log = Arc::new(LogkeeperLog { log, cell: self.cell.clone(), pool: pool.clone(), limits: self.limits });
         pools.insert(pool.clone(), Arc::clone(&log));
         Ok(log)
     }
@@ -135,6 +142,7 @@ pub struct LogkeeperLog {
     log: lk::Log,
     cell: CellId,
     pool: PoolId,
+    limits: LogLimits,
 }
 
 impl LogkeeperLog {
@@ -221,6 +229,10 @@ fn error(error: contract::LogError) -> LogError {
 }
 
 impl Log for LogkeeperLog {
+    fn limits(&self) -> Option<LogLimits> {
+        Some(self.limits)
+    }
+
     fn head(&self, db: DbId) -> BoxFuture<'_, LogResult<Versioned>> {
         Box::pin(async move {
             match self.log.head(&self.db(db)).await.map_err(error)? {

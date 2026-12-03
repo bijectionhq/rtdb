@@ -70,7 +70,7 @@ impl Logs for Unshipped {
 mod unshipped {
     use bytes::Bytes;
     use rtdb_journal_logkeeper::log::{
-        Appended, BoxFuture, DbId, Fresh, HeadVersion, Log, LogError, LogResult, Lsn, Member, Next, Page, Query, Record, SegmentId, SegmentRef,
+        Appended, BoxFuture, DbId, Fresh, HeadVersion, Log, LogError, LogLimits, LogResult, Lsn, Member, Next, Page, Query, Record, SegmentId, SegmentRef,
         Versioned,
     };
 
@@ -82,6 +82,7 @@ mod unshipped {
         fn adopt(&self, _: DbId, _: Bytes, _: Lsn, _: Lsn) -> BoxFuture<'_, LogResult<Versioned>> { unavailable() }
         fn seal(&self, _: DbId, _: HeadVersion, _: Next) -> BoxFuture<'_, LogResult<Versioned>> { unavailable() }
         fn reseal(&self, _: DbId) -> BoxFuture<'_, LogResult<Versioned>> { unavailable() }
+        fn limits(&self) -> Option<LogLimits> { None }
         fn needs_reseal(&self, _: SegmentId) -> bool { false }
         fn append<'a>(&'a self, _: &'a SegmentRef, _: Lsn, _: Vec<Record>) -> BoxFuture<'a, LogResult<Appended>> { unavailable() }
         fn query<'a>(&'a self, _: &'a SegmentRef) -> BoxFuture<'a, LogResult<Query>> { unavailable() }

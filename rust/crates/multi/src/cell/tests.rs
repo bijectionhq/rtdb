@@ -13,7 +13,7 @@ use parking_lot::Mutex;
 use rtdb_directory::{Cell, Db, DueKind, DueMarker, FileStore, MemberRecord, Millis, NameRecord, NodeId, Pool, Registers, now_ms};
 use rtdb_journal_logkeeper::log::memory::MemoryLog;
 use rtdb_journal_logkeeper::log::{
-    Appended, BoxFuture, DbId, Fresh, Head, HeadVersion, Log, LogError, LogResult, Lsn, Member, Next, Page, Predecessor, Query, Record,
+    Appended, BoxFuture, DbId, Fresh, Head, HeadVersion, Log, LogError, LogLimits, LogResult, Lsn, Member, Next, Page, Predecessor, Query, Record,
     SegmentId, SegmentRef, Versioned, WriterKey,
 };
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
@@ -202,6 +202,7 @@ impl Log for Hooked {
     }
 
     fn reseal(&self, db: DbId) -> BoxFuture<'_, LogResult<Versioned>> { self.inner.reseal(db) }
+    fn limits(&self) -> Option<LogLimits> { self.inner.limits() }
     fn needs_reseal(&self, segment: SegmentId) -> bool { self.inner.needs_reseal(segment) }
     fn append<'a>(&'a self, segment: &'a SegmentRef, at: Lsn, records: Vec<Record>) -> BoxFuture<'a, LogResult<Appended>> {
         self.inner.append(segment, at, records)

@@ -128,26 +128,30 @@ impl Stream {
         self.seat.as_ref().ok_or(JournalError::Unavailable)
     }
 
-    /// How long a fenced writer can go on acting before a successor's seal: none, since the seal fences its segment.
+    /// The cell's limits the seat's log names: none without a seat, or on a log given none.
+    fn log_limits(&self) -> Option<rtdb_stream_journal::log::LogLimits> {
+        self.seat.as_ref().and_then(|seat| seat.log.limits())
+    }
+
+    /// How long a silent writer may go on acting before another node's fence is admitted: the cell's `q`, or 0 when
+    /// the log names no limits.
     pub(crate) fn quiet_micros(&self) -> u64 {
-        0
+        self.log_limits().map_or(0, |limits| limits.quiet_ms.saturating_mul(1000))
     }
 
-    /// The largest record the log names for funded envelopes to fit under: the head register names none, so funded
-    /// writes are unsupported.
+    /// The largest record the log names for funded envelopes to fit under.
     pub(crate) fn max_record_bytes(&self) -> Option<usize> {
-        None
+        self.log_limits().and_then(|limits| usize::try_from(limits.max_record_bytes).ok())
     }
 
-    /// The retained bytes the log lets one database hold: the head register names no quota.
+    /// The retained bytes the log lets one database hold.
     pub(crate) fn quota_bytes(&self) -> Option<u64> {
-        None
+        self.log_limits().map(|limits| limits.quota_bytes)
     }
 
-    /// The application journal a timed Store append is checked against: the head register names none, so timed Store
-    /// appends are unsupported.
+    /// The application journal a timed Store append is checked against.
     pub(crate) fn journal(&self) -> Option<rtdb_stream_journal::JournalId> {
-        None
+        self.log_limits().map(|limits| limits.journal)
     }
 
     /// The cell's limits a funded write or a timed Store append is decided under. Each must be set: neither runs

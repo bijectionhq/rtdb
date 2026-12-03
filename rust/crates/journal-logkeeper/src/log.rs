@@ -22,6 +22,20 @@ pub use journal_contract::next::log::{
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DbId(pub uuid::Uuid);
 
+/// The cell's limits a node writes its pool's databases under, as the node is configured with them: Logkeeper's head
+/// register and segment geneses name none.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LogLimits {
+    /// `q`: how long keepers wait on a silent writer before admitting another's fence. Writers and keepers share it.
+    pub quiet_ms: u64,
+    /// The retained bytes one database may hold.
+    pub quota_bytes: u64,
+    /// The largest record a database appends; funded envelopes fit under it.
+    pub max_record_bytes: u32,
+    /// The application journal timed Store appends are checked against.
+    pub journal: journal_contract::JournalId,
+}
+
 /// The key keepers accept appends from: SHA-256 of the writer's SPKI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct WriterKey(pub [u8; 32]);
@@ -186,6 +200,8 @@ pub type LogResult<T> = std::result::Result<T, LogError>;
 
 /// The log layer RTDB codes against, mirroring Logkeeper's `Log`; the adapter implementing it passes straight through.
 pub trait Log: Send + Sync {
+    /// The cell's limits this handle writes under; `None` when the node was given none.
+    fn limits(&self) -> Option<LogLimits>;
     /// A linearizable read of the head register. `NotFound` if never created.
     fn head(&self, db: DbId) -> BoxFuture<'_, LogResult<Versioned>>;
     /// Creates the head as `Cold { root, through: 0, last_masking: 0 }`, create-only: a database is born parked.

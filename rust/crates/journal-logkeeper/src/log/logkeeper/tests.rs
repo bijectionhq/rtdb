@@ -8,11 +8,15 @@ use signed_logkeeper::stream::log::{memory::MemoryKeepers, register::MemoryRegis
 
 use super::{LogConfig, LogTier, LogkeeperLog};
 use crate::log::{
-    CellId, DbId, Fresh, Head, Log, LogError, LossEvidence, Lsn, Next, NodeId, PoolId, Predecessor, QUORUM, Record,
+    CellId, DbId, Fresh, Head, Log, LogError, LogLimits, LossEvidence, Lsn, Next, NodeId, PoolId, Predecessor, QUORUM, Record,
     SegmentRef, WriterKey, memory::{MemoryLog, MemoryLogHandle}, root_digest,
 };
 
 const Q: Duration = Duration::from_millis(1000);
+
+const LIMITS: LogLimits = LogLimits {
+    quiet_ms: 1000, quota_bytes: 64 << 20, max_record_bytes: 1 << 20, journal: crate::JournalId(1),
+};
 
 fn key(n: u8) -> WriterKey { WriterKey([n; 32]) }
 
@@ -86,7 +90,7 @@ impl Keepers {
         let nodes = (1..=3)
             .map(|n| {
                 let port = keepers.port(key(n).0, NodeId(u128::from(n)), cell.clone(), pool());
-                LogTier::new(port, registers.clone(), keepers.members(), cell.clone(), config.clone())
+                LogTier::new(port, registers.clone(), keepers.members(), cell.clone(), LIMITS, config.clone())
                     .unwrap()
                     .log(&pool())
                     .unwrap()
@@ -316,4 +320,13 @@ fn a_keepers_list_names_each_keepers_zone_and_address() {
     assert_eq!((endpoints[0].member.zone.as_str(), endpoints[0].address.as_str()), ("a", "k1:5448"));
     assert!(super::parse_keepers(&format!("{id}@k1:5448")).is_err(), "a keeper without a zone");
     assert!(super::parse_keepers(&format!("{id}/a@k1:5448,{id}/b@k2:5448")).is_err(), "a keeper listed twice");
+}
+
+#[tokio::test(start_paused = true)]
+async fn both_logs_report_the_cells_limits() {
+    let memory = Memory::new();
+    assert_eq!(memory.node(1).limits(), None, "a memory log names none until it is given them");
+    memory.log.set_limits(Some(LIMITS));
+    assert_eq!(memory.node(2).limits(), Some(LIMITS));
+    assert_eq!(Keepers::new().node(1).limits(), Some(LIMITS));
 }

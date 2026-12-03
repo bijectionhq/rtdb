@@ -3758,3 +3758,87 @@ async fn a_pin_release_retires_the_root_that_pin_protected() {
     assert!(parent.state().transactions.head().meta.fork_pin(CHILD.as_bytes()).is_none());
     assert!(cell.store.get(&pinned).await.is_err(), "the release retires the root the pin protected");
 }
+
+const LIMITS: rtdb_stream_journal::log::LogLimits = rtdb_stream_journal::log::LogLimits {
+    quiet_ms: 100, quota_bytes: 64 << 20, max_record_bytes: 1 << 20, journal: rtdb_stream_journal::JournalId(1),
+};
+
+/// A cell whose head register names the cell's limits.
+fn limited() -> Cell {
+    let cell = Cell::new();
+    cell.logs.log().set_limits(Some(LIMITS));
+    cell
+}
+
+/// The offer a booking issues runs from the signed reading 2s to its cutoff 3s.
+const OFFER_CUTOFF: i64 = 3_000_000;
+const IN_OFFER: (i64, i64) = (2_100_000, 2_100_010);
+
+/// A booking of `funded(2)` against a fresh predecessor, at signed and witnessed time 1s.
+async fn booked(cell: &Cell, writer: &mut MultiDatabase) -> rtdb_tx::transact::FundingCommand {
+    use rtdb_tx::transact::FundingCommand;
+    let predecessor = writer.transact(&put(1, 1, "predecessor")).await.unwrap().basis;
+    cell.at(1_000_000);
+    cell.stamps.sign(&[(1_000_000, 1_000_010)]);
+    cell.logs.log().set_time(1_000_010);
+    let booking = writer.transact_funded_serial(&funded(2), None, [3; 32], FundingCommand::Book { predecessor, booking: [7; 16] }, None)
+        .await.unwrap();
+    assert!(matches!(booking.outcome, rtdb_tx::transact::Outcome::Then), "{booking:?}");
+    assert!(booking.decision_clock.is_some_and(|offer| offer.before() == Timestamp(OFFER_CUTOFF)));
+    cell.at(IN_OFFER.0);
+    FundingCommand::Consume { booking: [7; 16] }
+}
+
+#[tokio::test]
+async fn a_funded_booking_settles_when_witnessed_time_places_it_within_the_cutoff() {
+    let cell = limited();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    assert!(writer.supports_funded_transact() && writer.supports_funded_appointment());
+    let consume = booked(&cell, &mut writer).await;
+
+    cell.stamps.sign(&[IN_OFFER]);
+    cell.logs.log().set_time(IN_OFFER.1);
+    let head = writer.state().head;
+    let receipt = writer.transact_funded_serial(&funded(2), None, [3; 32], consume, None).await.unwrap();
+    assert!(matches!(receipt.outcome, rtdb_tx::transact::Outcome::Then), "{receipt:?}");
+    assert_eq!(writer.state().head, Lsn(head.0 + 2), "the original and its terminal");
+    assert_eq!(writer.tx_status(&[2; 16]).await.unwrap().basis, receipt.basis, "the receipt publishes at the terminal");
+}
+
+#[tokio::test]
+async fn a_funded_original_durable_too_late_is_refused_and_not_booked() {
+    let cell = limited();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let consume = booked(&cell, &mut writer).await;
+
+    // Observed and admitted in time; the keepers witness the original's own append at the cutoff.
+    cell.stamps.sign(&[IN_OFFER]);
+    cell.logs.log().set_time(OFFER_CUTOFF);
+    let receipt = writer.transact_funded_serial(&funded(2), None, [3; 32], consume, None).await.unwrap();
+    let rtdb_tx::transact::Outcome::Refused { error } = &receipt.outcome else { panic!("{receipt:?}") };
+    assert_eq!(error.code, rtdb_tx::transact::LATE_DURABILITY);
+
+    let again = writer.transact_funded_serial(&funded(2), None, [3; 32], consume, None).await.unwrap();
+    assert_eq!(again.basis, receipt.basis, "the refused booking replays its refusal rather than booking again");
+}
+
+#[tokio::test]
+async fn a_funded_original_left_pending_by_a_crash_is_refused_by_the_next_term() {
+    let cell = limited();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let consume = booked(&cell, &mut writer).await;
+
+    cell.stamps.sign(&[IN_OFFER]);
+    cell.logs.log().set_time(IN_OFFER.1);
+    let ordered = writer.order_funded(&funded(2), None, [3; 32], consume, None).await.unwrap();
+    assert!(matches!(ordered, super::funded::Ordered::Pending(_)), "a consumption waits for its terminal");
+    drop(writer);
+
+    let mut successor = cell.writer(DATABASE, 2).await;
+    let receipt = successor.tx_status(&[2; 16]).await.unwrap();
+    let rtdb_tx::transact::Outcome::Refused { error } = &receipt.outcome else { panic!("{receipt:?}") };
+    assert_eq!(error.code, rtdb_tx::transact::LATE_DURABILITY);
+}

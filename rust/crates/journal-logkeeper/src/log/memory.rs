@@ -12,7 +12,7 @@ use bytes::Bytes;
 use journal_contract::next::log::{chain_base, chain_step};
 
 use super::{
-    Appended, BoxFuture, CellId, DbId, DbRef, Digest32, Fresh, Head, HeadVersion, KeeperId, LOG_FORMAT, Log, LogError, LogResult, Lsn, Member, Next,
+    Appended, BoxFuture, CellId, DbId, DbRef, Digest32, Fresh, Head, HeadVersion, KeeperId, LOG_FORMAT, Log, LogError, LogLimits, LogResult, Lsn, Member, Next,
     NodeId, Page, PoolId, Predecessor, Query, Record, SegmentGenesis, SegmentId, SegmentRef, TimeWitness, Versioned, WriterKey,
     root_digest,
 };
@@ -67,6 +67,7 @@ struct State {
     /// The keepers' wall clock in microseconds, and each skewed keeper's offset from it.
     now: i64,
     skew: HashMap<KeeperId, i64>,
+    limits: Option<LogLimits>,
 }
 
 impl State {
@@ -135,6 +136,11 @@ impl MemoryLog {
     /// The keepers have not heard from `writer` for `q`: from now on any caller may fence its segments.
     pub fn silence(&self, writer: WriterKey) {
         self.state.lock().unwrap().silent.insert(writer);
+    }
+
+    /// Sets the cell's limits every handle reports; a new log names none.
+    pub fn set_limits(&self, limits: Option<LogLimits>) {
+        self.state.lock().unwrap().limits = limits;
     }
 
     /// Sets the wall time every keeper's clock reads, before its own skew.
@@ -338,6 +344,10 @@ impl Log for MemoryLogHandle {
         }))
     }
 
+    fn limits(&self) -> Option<LogLimits> {
+        self.log.state.lock().unwrap().limits
+    }
+
     fn needs_reseal(&self, segment: SegmentId) -> bool {
         let state = self.log.state.lock().unwrap();
         state.segments.get(&segment).is_some_and(|held| held.genesis.writer == self.key.0 && (held.degraded || held.fenced))
@@ -507,6 +517,10 @@ impl Log for FaultLog {
 
     fn reseal(&self, db: DbId) -> BoxFuture<'_, LogResult<Versioned>> {
         match self.fault(LogCall::Reseal) { Some(error) => ready(Err(error)), None => self.inner.reseal(db) }
+    }
+
+    fn limits(&self) -> Option<LogLimits> {
+        self.inner.limits()
     }
 
     fn needs_reseal(&self, segment: SegmentId) -> bool {

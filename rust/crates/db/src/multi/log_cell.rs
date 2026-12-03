@@ -38,7 +38,8 @@ impl LogCell {
         Self { log: MemoryLog::default(), storage, store }
     }
 
-    /// The register itself, for its fault hooks: `accept_on_minority`, `silence`, `lose_member`, `lose_quorum`.
+    /// The register itself, for its fault hooks (`accept_on_minority`, `silence`, `lose_member`, `lose_quorum`), its
+    /// keepers' clock (`set_time`) and the cell's limits it names (`set_limits`).
     pub fn log(&self) -> &MemoryLog {
         &self.log
     }
