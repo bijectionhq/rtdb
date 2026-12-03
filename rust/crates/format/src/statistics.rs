@@ -71,6 +71,28 @@ struct Statistics {
     numeric: BTreeMap<&'static str, (f64, f64)>,
     bytes_seen: bool,
     bloom: Option<BloomFilter>,
+    byte_bounds: Option<ByteBounds>,
+}
+
+/// The least and greatest `BYTE_BOUND_PREFIX`-byte prefix of a byte column's values on one page.
+/// Truncation keeps byte order, so the prefixes bound every value: a range whose low key's prefix exceeds `max`, or
+/// whose high key is at most `min`, holds none of the page's values.
+#[derive(Clone, Debug, PartialEq)]
+struct ByteBounds { min: Vec<u8>, max: Vec<u8> }
+
+pub const BYTE_BOUND_PREFIX: usize = 64;
+
+/// Whether a page whose byte column has `bounds` may hold a value in `[lo, hi)`, an empty `hi` leaving it unbounded.
+pub fn byte_bounds_meet((min, max): (&[u8], &[u8]), lo: &[u8], hi: &[u8]) -> bool {
+    let lo = &lo[..lo.len().min(BYTE_BOUND_PREFIX)];
+    lo <= max && (hi.is_empty() || min < hi)
+}
+
+fn byte_cell(array: &dyn Array, row: usize) -> Option<&[u8]> {
+    if array.is_null(row) { return None; }
+    if let Some(values) = array.as_any().downcast_ref::<StringArray>() { return Some(values.value(row).as_bytes()); }
+    if let Some(values) = array.as_any().downcast_ref::<BinaryArray>() { return Some(values.value(row)); }
+    array.as_any().downcast_ref::<arrow_array::FixedSizeBinaryArray>().map(|values| values.value(row))
 }
 
 enum Flavour {
@@ -78,7 +100,7 @@ enum Flavour {
     Child(i32),
     Children(Vec<i32>),
     Bounds(Option<f64>, Option<f64>),
-    Bytes(Option<BloomFilter>),
+    Bytes(Option<BloomFilter>, Option<ByteBounds>),
 }
 
 struct ColumnSummary {
@@ -199,7 +221,7 @@ fn write_column(field: &Field, array: &dyn Array, root: bool, blooms: Blooms, ma
         ));
     }
     if statistics.bytes_seen {
-        statistics.flavours.insert("bytes".into(), Flavour::Bytes(statistics.bloom));
+        statistics.flavours.insert("bytes".into(), Flavour::Bytes(statistics.bloom, statistics.byte_bounds));
     }
     let index = i32::try_from(output.len()).map_err(invalid)?;
     let index = index.checked_add(base).ok_or_else(|| Anomaly::incorrect(
@@ -224,10 +246,13 @@ fn column_value(column: ColumnSummary) -> Result<Value> {
                 ("min".into(), min.map_or(Value::Null, Value::F64)),
                 ("max".into(), max.map_or(Value::Null, Value::F64)),
             ])),
-            Flavour::Bytes(bloom) => {
+            Flavour::Bytes(bloom, bounds) => {
                 let bloom = bloom.map(|bloom| bloom.to_bytes()).transpose()?;
+                let (min, max) = bounds.map_or((Value::Null, Value::Null), |bounds| (Value::Binary(bounds.min), Value::Binary(bounds.max)));
                 Value::Struct(StructFields::from([
                     ("bloom".into(), bloom.map_or(Value::Null, Value::Binary)),
+                    ("min".into(), min),
+                    ("max".into(), max),
                 ]))
             }
         };
@@ -281,14 +306,22 @@ fn build_statistics(columns: &[ColumnSummary]) -> Result<StructArray> {
                 }
                 (true, Arc::new(StructArray::try_new(fields.into(), children, nulls()).map_err(invalid)?))
             }
-            Flavour::Bytes(_) => {
+            Flavour::Bytes(..) => {
                 let blooms = cells().map(|cell| match cell {
-                    Some(Flavour::Bytes(bloom)) => bloom.as_ref(),
+                    Some(Flavour::Bytes(bloom, _)) => bloom.as_ref(),
                     _ => None,
                 });
-                let fields = vec![Field::new("bloom", DataType::Binary, true)].into();
-                let bloom = Arc::new(build_blooms(blooms)?);
-                let bytes = StructArray::try_new(fields, vec![bloom], nulls()).map_err(invalid)?;
+                let bound = |lower: bool| BinaryArray::from_iter(cells().map(|cell| match cell {
+                    Some(Flavour::Bytes(_, Some(bounds))) => Some(if lower { bounds.min.as_slice() } else { bounds.max.as_slice() }),
+                    _ => None,
+                }));
+                let fields = vec![
+                    Field::new("bloom", DataType::Binary, true),
+                    Field::new("min", DataType::Binary, true),
+                    Field::new("max", DataType::Binary, true),
+                ].into();
+                let children: Vec<ArrayRef> = vec![Arc::new(build_blooms(blooms)?), Arc::new(bound(true)), Arc::new(bound(false))];
+                let bytes = StructArray::try_new(fields, children, nulls()).map_err(invalid)?;
                 (true, Arc::new(bytes))
             }
         };
@@ -446,6 +479,17 @@ fn fold(field: &Field, array: &dyn Array, mask: &Mask, with_bloom: bool, blooms:
     let byte_backed = matches!(field.data_type(), DataType::Utf8 | DataType::Binary | DataType::FixedSizeBinary(_));
     if byte_backed {
         statistics.bytes_seen = true;
+        for row in mask.rows(array.len()) {
+            let Some(value) = byte_cell(array, row) else { continue };
+            let prefix = &value[..value.len().min(BYTE_BOUND_PREFIX)];
+            match &mut statistics.byte_bounds {
+                Some(bounds) => {
+                    if prefix < bounds.min.as_slice() { bounds.min = prefix.to_vec(); }
+                    if prefix > bounds.max.as_slice() { bounds.max = prefix.to_vec(); }
+                }
+                None => statistics.byte_bounds = Some(ByteBounds { min: prefix.to_vec(), max: prefix.to_vec() }),
+            }
+        }
         if with_bloom {
             let bloom = statistics.bloom.get_or_insert_with(BloomFilter::default);
             if !bloom.insert_byte_cells(array, mask.rows(array.len()), blooms.seed) {
@@ -585,6 +629,38 @@ mod tests {
     }
 
     #[test]
+    fn a_page_of_keys_carries_their_least_and_greatest_prefix() {
+        let long = vec![b'k'; BYTE_BOUND_PREFIX + 8];
+        let keys = BinaryArray::from(vec![Some(&b"m"[..]), None, Some(&b"c"[..]), Some(long.as_slice())]);
+        let field = Field::new("_id", DataType::Binary, true);
+        let mut columns = Vec::new();
+        column_metadata(&field, &keys, true, false, StatsSeed::for_tests(), &mut columns).unwrap();
+        let leaf = crate::metadata::LeafColumns::new(columns);
+        let statistics = leaf.statistics().unwrap();
+        let bounds = statistics.root_column("_id").unwrap().byte_bounds().unwrap();
+        assert_eq!(bounds, (&b"c"[..], &b"m"[..]));
+
+        let mut columns = Vec::new();
+        column_metadata(&field, &BinaryArray::from(vec![Some(long.as_slice())]), true, false, StatsSeed::for_tests(), &mut columns).unwrap();
+        let leaf = crate::metadata::LeafColumns::new(columns);
+        let statistics = leaf.statistics().unwrap();
+        let (min, max) = statistics.root_column("_id").unwrap().byte_bounds().unwrap();
+        assert_eq!((min.len(), max.len()), (BYTE_BOUND_PREFIX, BYTE_BOUND_PREFIX));
+        assert!(byte_bounds_meet((min, max), &long, &[]), "a key longer than the prefix still meets its own page");
+    }
+
+    #[test]
+    fn a_key_range_meets_only_the_pages_whose_bounds_it_overlaps() {
+        let page = (&b"c"[..], &b"m"[..]);
+        assert!(byte_bounds_meet(page, b"a", b"d"));
+        assert!(byte_bounds_meet(page, b"m", b""));
+        assert!(byte_bounds_meet(page, b"a", b"c\0"));
+        assert!(!byte_bounds_meet(page, b"a", b"c"), "the high key is exclusive");
+        assert!(!byte_bounds_meet(page, b"m\0", b"z"));
+        assert!(!byte_bounds_meet(page, b"n", b""));
+    }
+
+    #[test]
     fn nested_masks_select_run_values_and_active_union_slots() {
         let fields = UnionFields::try_new([3, 7], [
             Field::new("utf8", DataType::Utf8, false),
@@ -652,7 +728,7 @@ mod tests {
             name: index.to_string(),
             root: true,
             count: 0,
-            flavours: bloom.into_iter().map(|bloom| ("bytes".into(), Flavour::Bytes(bloom))).collect(),
+            flavours: bloom.into_iter().map(|bloom| ("bytes".into(), Flavour::Bytes(bloom, None))).collect(),
         }).collect();
         let page = build_statistics(&columns).unwrap();
         let bytes = page.column_by_name("bytes").unwrap().as_struct();

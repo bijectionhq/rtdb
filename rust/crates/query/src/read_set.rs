@@ -285,6 +285,24 @@ impl<'a> Reader<'a> {
         Ok(())
     }
 
+    /// Every event of `table` whose `_id` may lie in `[lo, hi)`: each live segment whole, and of each file only the pages
+    /// whose `_id` byte bounds meet the range.
+    async fn visit_keys(&self, table: &TableRef, lo: &[u8], hi: &[u8], visit: &mut Visit<'_>) -> Result<()> {
+        let mut admitted = |event: StoredEvent| if self.admits(&event) { visit(event) } else { Ok(()) };
+        for segment in self.snapshot.iter_segments(table) {
+            for row in segment.ordered_events()? { admitted(row.source.event()?)?; }
+        }
+        let Some(entry) = self.snapshot.table_entry(table) else { return Ok(()); };
+        let page_meets = |columns: &rtdb_format::metadata::LeafStatistics<'_>| columns.root_column("_id")
+            .and_then(|column| column.byte_bounds())
+            .is_some_and(|bounds| rtdb_format::metadata::byte_bounds_meet(bounds, lo, hi));
+        for trie in self.files(table, None) {
+            let mut uncapped = |event: StoredEvent| if trie.hides(&event.header()) { Ok(()) } else { admitted(event) };
+            crate::scan::trie_events_admitted(self.storage, &self.memory, &self.cancellation, &entry.slug, trie, page_meets, &mut uncapped).await?;
+        }
+        Ok(())
+    }
+
     /// Every version of the entities in `span` at or below the cut, newest first.
     async fn events(&self, table: &TableRef, span: (Iid, Iid), charge: &mut ChargeEvent<'_>) -> Result<Vec<StoredEvent>> {
         let mut events = Vec::new();
@@ -322,12 +340,12 @@ impl<'a> Reader<'a> {
         Ok(entries)
     }
 
-    /// The store keys in `[lo, hi)`, in key order: every nomination of the key index, whose iids are keyed and so
-    /// bound no key range, filtered on the full key, then each key's events. Every event read, nominations included,
-    /// is charged.
+    /// The store keys in `[lo, hi)`, in key order: the nominations of the key index on pages whose `_id` bounds meet the
+    /// range (the iids are keyed and so bound no key range), filtered on the full key, then each key's events. Every
+    /// event read, nominations included, is charged.
     async fn store_range(&self, lo: &[u8], hi: &[u8], charge: &mut ChargeEvent<'_>) -> Result<Vec<(Vec<u8>, Vec<StoredEvent>)>> {
         let mut keys = BTreeSet::<Vec<u8>>::new();
-        self.visit(&store_keys_table(), (Iid::MIN, Iid::MAX), &mut |event| {
+        self.visit_keys(&store_keys_table(), lo, hi, &mut |event| {
             charge(&event)?;
             if let StoredOperation::Put(cells) = &event.operation
                 && let Some(key) = cells.get("_id").and_then(key_bytes)

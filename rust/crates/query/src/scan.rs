@@ -940,6 +940,32 @@ pub(crate) async fn trie_events_in(
     Ok(())
 }
 
+/// The events of each page of one persisted trie whose leaf statistics `admits`, read from its sealed metadata: a read
+/// selecting by a column's values rather than by IID decrypts the metadata and skips every page it rules out.
+pub(crate) async fn trie_events_admitted(
+    storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
+    slug: &TableSlug, trie: &CatalogTrie, admits: impl Fn(&rtdb_format::metadata::LeafStatistics<'_>) -> bool,
+    mut visit: impl FnMut(rtdb_index::StoredEvent) -> Result<()>,
+) -> Result<()> {
+    let metadata = read_metadata(storage, trie.metadata_key(slug)?, Some(trie), ReadPriority::Interactive, memory).await?;
+    let mut pages = BTreeSet::new();
+    for node in metadata.file.nodes() {
+        if let MetadataNode::Leaf { data_page_index, columns } = node && admits(&columns.statistics()?) {
+            pages.insert(*data_page_index);
+        }
+    }
+    if pages.is_empty() { return Ok(()); }
+    let mut file = DataFileReader::for_trie(storage, slug, trie)?.with_metadata(&metadata, trie.metadata_file_size.is_some(), memory)?;
+    file.open(memory).await?;
+    for page in pages {
+        if cancellation.is_cancelled() { return Err(point_cancelled()); }
+        let (batch, _charge) = file.decode_event_page(page, memory, DataProjection::Full, true).await?;
+        let events = EventBatch::new(batch)?;
+        for row in 0..events.len() { visit(events.read_event(row)?)?; }
+    }
+    Ok(())
+}
+
 /// The event with the greatest IID at or below `target` in one persisted trie, reading pages from the highest down.
 pub(crate) async fn trie_predecessor(
     storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,

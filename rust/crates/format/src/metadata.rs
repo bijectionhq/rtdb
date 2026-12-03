@@ -23,7 +23,7 @@ use crate::{
 
 const PAGE_DIRECTORY: &str = "rtdb.page_directory";
 
-pub use crate::statistics::{column_metadata, columns_for_event_page};
+pub use crate::statistics::{BYTE_BOUND_PREFIX, byte_bounds_meet, column_metadata, columns_for_event_page};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum MetadataNode {
@@ -179,6 +179,16 @@ impl<'a> ColumnStatistics<'a> {
             StatisticCell::Value(Value::F64(value)) => Some(*value),
             cell => cell.primitive::<arrow_array::Float64Array>().map(|(values, row)| values.value(row)),
         }
+    }
+
+    /// The least and greatest prefix of the column's values on the page; see `statistics::byte_bounds_meet`.
+    pub fn byte_bounds(self) -> Option<(&'a [u8], &'a [u8])> {
+        let bytes = self.0.field("bytes")?;
+        let bound = |key: &str| match bytes.field(key)? {
+            StatisticCell::Value(Value::Binary(value)) => Some(value.as_slice()),
+            cell => cell.primitive::<arrow_array::BinaryArray>().map(|(values, row)| values.value(row)),
+        };
+        Some((bound("min")?, bound("max")?))
     }
 
     pub fn bloom(self) -> Option<&'a [u8]> {
@@ -871,7 +881,9 @@ fn column_stat_field(name: &str, ty: &LogicalType) -> Result<Field> {
             let nullable = |bound: &str| match bounds { LogicalType::Struct(children) => children.get(bound).is_none_or(|ty| *ty != LogicalType::Scalar(rtdb_types::ScalarType::F64)), _ => true };
             DataType::Struct(vec![Field::new("min", DataType::Float64, nullable("min")), Field::new("max", DataType::Float64, nullable("max"))].into())
         }
-        "bytes" => DataType::Struct(vec![Field::new("bloom", DataType::Binary, true)].into()),
+        "bytes" => DataType::Struct(vec![
+            Field::new("bloom", DataType::Binary, true), Field::new("min", DataType::Binary, true), Field::new("max", DataType::Binary, true),
+        ].into()),
         "list" | "set" => DataType::Int32,
         "struct" => DataType::List(Arc::new(Field::new("$data$", DataType::Int32, false))),
         _ => return rtdb_columnar::to_field(name, ty),
