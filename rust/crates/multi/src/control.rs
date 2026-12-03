@@ -154,7 +154,7 @@ impl ControlPlane {
                 let tier = tier.unwrap_or_default();
                 asked_window(tier, window_secs)?;
                 self.control.route_new(&name, &pool, tier).await?;
-                self.created(&name, self.act(&pool, None, &Act::Create { name: name.clone(), window_secs }).await?)
+                self.created(&name, self.act(&pool, None, &Act::Create { name: name.clone(), window_secs, db: None }).await?)
             }
             Request::Drop { name } => {
                 let pool = self.edge.route(&name).await?;
@@ -172,7 +172,7 @@ impl ControlPlane {
                 let pool = route.pool;
                 let db = self.bound(&pool, &parent).await?;
                 self.control.route_new(&child, &pool, tier).await?;
-                let act = Act::Fork { parent, child: child.clone(), as_of_micros, window_secs };
+                let act = Act::Fork { parent, child: child.clone(), as_of_micros, window_secs, db: None };
                 self.created(&child, self.act(&pool, db, &act).await?)
             }
             Request::Restore { name, as_of_micros, keep_undone } => {
@@ -183,7 +183,7 @@ impl ControlPlane {
                     let tier = self.control.route_record(&name).await?.value.tier;
                     self.control.route_new(keep, &pool, tier).await?;
                 }
-                let acted = self.act(&pool, db, &Act::Restore { name: name.clone(), as_of_micros, keep_as: keep_undone }).await?;
+                let acted = self.act(&pool, db, &Act::Restore { name: name.clone(), as_of_micros, keep_as: keep_undone, kept: None }).await?;
                 match acted.outcome.outcome()? {
                     Outcome::Done => Ok(Reply::Restored { name, kept: acted.kept }),
                     Outcome::Gone => Ok(Reply::Gone),

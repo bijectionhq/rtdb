@@ -66,6 +66,18 @@ pub struct RestorePoints {
     pub restorable: RestorableRange,
 }
 
+/// The marker a restore leaves for every change feed that crosses it (the adapter's `ChangesRestored`, from the fold's
+/// `rtdb_index::fold_meta::Restore`): `cap`, the last commit position visible after the restore; `at`, the position
+/// of the restore's own record; and the system time of the batch at `cap`, when storage reports it.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RestoreMark {
+    pub cap: u64,
+    pub at: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cap_time_micros: Option<i64>,
+}
+
 /// Storage's `history_floor()` and the history window in effect.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -102,8 +114,9 @@ pub trait Writer: Send + Sync {
     /// (`TailBeyondRoot`) and sealing again. The seal is Logkeeper's, called through the writer's `Log`.
     fn seal_parked(&self) -> Fut<'_, Versioned>;
     /// Hot restore (SPEC r4 §3.3 step 1h): under the writer's turn, stop admitting, drain, and append `Restored{cap:
-    /// as_of}` with the masking bit. No seal. Idempotent: a repeat at the same `as_of` changes nothing.
-    fn restore_to(&self, as_of_micros: i64) -> Fut<'_, ()>;
+    /// as_of}` with the masking bit. No seal. Idempotent: a repeat at the same `as_of` changes nothing. Answers the
+    /// restore's marker, from the fold's newest restore; `None` when the restore changed nothing.
+    fn restore_to(&self, as_of_micros: i64) -> Fut<'_, Option<RestoreMark>>;
     /// The fork edge to `child`, then the root it starts from, as of `as_of_micros` or at the head, flushing when the
     /// cut is above the newest root (storage's `fork_root`). Storage refuses `rtdb/fork-depth` past its limit of 8.
     /// The child is born keeping `window` resolved over the parent's.
@@ -152,7 +165,8 @@ pub trait Storage: Send + Sync {
     fn may_serve(&self, db: Db, root: &Bytes) -> Fut<'_, bool>;
     /// Cold restore (step 1c, storage's `restore_cold`): on a residence with no writer, fold `Restored{cap: as_of}`
     /// after the `Cold` head's root into a catalog-only root and seal the head to it through `log`, one CAS.
-    fn cold_restore(&self, db: Db, log: Arc<dyn Log>, as_of_micros: i64) -> Fut<'_, ()>;
+    /// Answers the restore's marker, as [`Writer::restore_to`] does.
+    fn cold_restore(&self, db: Db, log: Arc<dyn Log>, as_of_micros: i64) -> Fut<'_, Option<RestoreMark>>;
     /// A cold parent's fork: the edge, then `ForkRoot` over the parked root `from`.
     fn cold_fork_root(&self, parent: Db, from: Rooted, child: Db, as_of_micros: Option<i64>, window: ChildWindow) -> Fut<'_, ForkPoint>;
     /// A declared-loss successor's root: `ForkRoot{parent, root: newest root of the lost database, cap: none}`, marked

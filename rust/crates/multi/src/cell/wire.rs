@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use super::edge::writer_digest;
 use super::lifecycle::{CellLifecycle, LossEvidence, Outcome};
-use super::seam::RestorePoints;
+use super::seam::{RestoreMark, RestorePoints};
 
 /// One lifecycle act a node runs on its own pool's lifecycle.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -25,6 +25,9 @@ pub enum Act {
         name: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         window_secs: Option<u64>,
+        /// The new database's id, when the caller planned it ([`CellLifecycle::create_as`]).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        db: Option<Db>,
     },
     /// Drop: `dispose` timer, `seal(End)`, then the name `Dropped`.
     Drop { name: String },
@@ -37,6 +40,9 @@ pub enum Act {
         as_of_micros: Option<i64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         window_secs: Option<u64>,
+        /// The child's id, when the caller planned it ([`CellLifecycle::fork_as`]).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        db: Option<Db>,
     },
     /// Restore in place to `as_of_micros`; with `keep_as`, the undone head is first forked to a database bound to it.
     Restore {
@@ -44,6 +50,9 @@ pub enum Act {
         as_of_micros: i64,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         keep_as: Option<String>,
+        /// The kept fork's id, when the caller planned it ([`CellLifecycle::restore_as`]).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        kept: Option<Db>,
     },
     /// Pool move steps 1 and 2, in the old pool.
     MoveOut { name: String, to: Pool },
@@ -85,7 +94,7 @@ pub enum Answered {
 }
 
 /// A node's answer to an [`Act`]: the outcome; for a restore with `keep_as`, the database that keeps the undone head;
-/// for `RestorePoints`, the points.
+/// for `RestorePoints`, the points; for a restore, its marker.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Acted {
     pub outcome: Answered,
@@ -93,6 +102,9 @@ pub struct Acted {
     pub kept: Option<Db>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub points: Option<RestorePoints>,
+    /// For a restore that changed the database, its marker.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub restored: Option<RestoreMark>,
 }
 
 impl From<Outcome> for Answered {
@@ -143,16 +155,16 @@ pub fn parse_keeper(text: &str) -> Result<u128> {
 
 /// Runs one act on this node's lifecycle.
 pub async fn run(lifecycle: &CellLifecycle, act: Act) -> Result<Acted> {
-    let plain = |outcome: Outcome| Acted { outcome: outcome.into(), kept: None, points: None };
+    let plain = |outcome: Outcome| Acted { outcome: outcome.into(), kept: None, points: None, restored: None };
     Ok(match act {
-        Act::Create { name, window_secs } => plain(lifecycle.create_windowed(&name, window_secs.map(Duration::from_secs)).await?),
+        Act::Create { name, window_secs, db } => plain(lifecycle.create_windowed_as(&name, window_secs.map(Duration::from_secs), db).await?),
         Act::Drop { name } => plain(lifecycle.drop_name(&name).await?),
-        Act::Fork { parent, child, as_of_micros, window_secs } => {
-            plain(lifecycle.fork_windowed(&parent, &child, as_of_micros, window_secs.map(Duration::from_secs)).await?)
+        Act::Fork { parent, child, as_of_micros, window_secs, db } => {
+            plain(lifecycle.fork_windowed_as(&parent, &child, as_of_micros, window_secs.map(Duration::from_secs), db).await?)
         }
-        Act::Restore { name, as_of_micros, keep_as } => {
-            let (outcome, kept) = lifecycle.restore(&name, as_of_micros, keep_as.as_deref()).await?;
-            Acted { outcome: outcome.into(), kept, points: None }
+        Act::Restore { name, as_of_micros, keep_as, kept } => {
+            let (outcome, kept, restored) = lifecycle.restore_as(&name, as_of_micros, keep_as.as_deref(), kept).await?;
+            Acted { outcome: outcome.into(), kept, points: None, restored }
         }
         Act::MoveOut { name, to } => plain(lifecycle.move_out(&name, &to).await?),
         Act::AdoptMoved { name, from, db } => plain(lifecycle.adopt_moved(&name, &from, db).await?),
@@ -164,7 +176,7 @@ pub async fn run(lifecycle: &CellLifecycle, act: Act) -> Result<Acted> {
         Act::SetHistoryWindow { name, window_secs } => plain(lifecycle.set_history_window(&name, Duration::from_secs(window_secs)).await?),
         Act::RestorePoints { name } => {
             let (outcome, points) = lifecycle.restore_points(&name).await?;
-            Acted { outcome: outcome.into(), kept: None, points }
+            Acted { outcome: outcome.into(), kept: None, points, restored: None }
         }
     })
 }
@@ -189,9 +201,9 @@ mod tests {
     #[test]
     fn a_create_or_fork_without_a_window_keeps_its_old_wire_shape() {
         let act: Act = serde_json::from_str(r#"{"act":"create","name":"n"}"#).unwrap();
-        assert_eq!(act, Act::Create { name: "n".into(), window_secs: None });
+        assert_eq!(act, Act::Create { name: "n".into(), window_secs: None, db: None });
         assert_eq!(serde_json::to_string(&act).unwrap(), r#"{"act":"create","name":"n"}"#);
         let act: Act = serde_json::from_str(r#"{"act":"fork","parent":"p","child":"c","window_secs":3600}"#).unwrap();
-        assert_eq!(act, Act::Fork { parent: "p".into(), child: "c".into(), as_of_micros: None, window_secs: Some(3_600) });
+        assert_eq!(act, Act::Fork { parent: "p".into(), child: "c".into(), as_of_micros: None, window_secs: Some(3_600), db: None });
     }
 }

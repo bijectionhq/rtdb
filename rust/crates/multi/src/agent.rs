@@ -34,7 +34,7 @@ use tokio_util::sync::CancellationToken;
 use crate::residence::{MemberWorkers, worker_client_tls};
 use crate::cell::edge::writer_digest;
 use crate::cell::lifecycle::{CellLifecycle, Options as CellOptions, Outcome, Timing, loss_undeclared};
-use crate::cell::seam::{ChildWindow, ForkPoint, Fut, Owed, ReadableFloor, RestorableRange, RestorePoints, Rooted, Storage, Writer};
+use crate::cell::seam::{ChildWindow, ForkPoint, Fut, Owed, ReadableFloor, RestorableRange, RestoreMark, RestorePoints, Rooted, Storage, Writer};
 use crate::cell::wire::parse_writer;
 use crate::cell::timers::{LocalRequests, Runner, TimerSink};
 use crate::cell::{Logs, rank};
@@ -571,6 +571,16 @@ fn owed(due: Vec<rtdb_db::Due>) -> Vec<Owed> {
     due.into_iter().map(|due| Owed { kind: due.kind, at: micros_to_millis(due.at) }).collect()
 }
 
+/// The fold's newest restore as its marker, when the fold holds more restores than `before` or the newest goes back to
+/// `as_of_micros` (a retry of a restore that landed). `None` when the restore changed nothing.
+fn restore_mark(database: &MultiDatabase, before: usize, as_of_micros: i64) -> Option<RestoreMark> {
+    let head = database.head();
+    let restores = head.meta.restores();
+    let newest = restores.last()?;
+    (restores.len() > before || newest.cap.0 == as_of_micros)
+        .then(|| RestoreMark { cap: newest.position, at: newest.at, cap_time_micros: None })
+}
+
 /// The cell lifecycle's storage seam over this node: storage's domain and the serving node.
 struct NodeStorage {
     agent: OnceLock<Weak<Agent>>,
@@ -620,10 +630,14 @@ impl Storage for NodeStorage {
         })
     }
 
-    fn cold_restore(&self, db: Db, log: Arc<dyn Log>, as_of_micros: i64) -> Fut<'_, ()> {
+    fn cold_restore(&self, db: Db, log: Arc<dyn Log>, as_of_micros: i64) -> Fut<'_, Option<RestoreMark>> {
         Box::pin(async move {
             let mut database = self.agent()?.residences.scratch(Inc(db.0)).await?;
-            database.restore_cold(log.as_ref(), DbId(db.0), Timestamp(as_of_micros)).await.map(drop)
+            // The scratch residence opens with no fold to count restores in: a restore that sealed a new head is new.
+            let before = log.head(DbId(db.0)).await.ok().map(|head| head.version);
+            let (after, _) = database.restore_cold(log.as_ref(), DbId(db.0), Timestamp(as_of_micros)).await?;
+            let restored = before != Some(after.version);
+            Ok(restore_mark(&database, if restored { 0 } else { usize::MAX }, as_of_micros))
         })
     }
 
@@ -730,11 +744,14 @@ impl Writer for NodeWriter {
         })
     }
 
-    fn restore_to(&self, as_of_micros: i64) -> Fut<'_, ()> {
+    fn restore_to(&self, as_of_micros: i64) -> Fut<'_, Option<RestoreMark>> {
         Box::pin(async move {
             let mut database = self.serving.database().lock().await;
-            if database.last_restored().is_some_and(|done| done.cap.0 == as_of_micros) { return Ok(()); }
-            database.restore_to(Timestamp(as_of_micros), None).await.map(drop)
+            let before = database.head().meta.restores().len();
+            if !database.last_restored().is_some_and(|done| done.cap.0 == as_of_micros) {
+                database.restore_to(Timestamp(as_of_micros), None).await?;
+            }
+            Ok(restore_mark(&database, before, as_of_micros))
         })
     }
 

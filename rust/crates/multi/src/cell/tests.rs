@@ -20,13 +20,16 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
 use super::edge::{Control, Edge, Next as EdgeNext, writer_digest};
 use super::lifecycle::{CellLifecycle, LOSS_UNDECLARED, LossEvidence, Options, Outcome, Timing};
-use super::seam::{ChildWindow, ForkPoint, Fut, Owed, ReadableFloor, RestorableRange, RestorePoints, Rooted, Storage, Writer};
+use super::seam::{ChildWindow, ForkPoint, Fut, Owed, ReadableFloor, RestorableRange, RestoreMark, RestorePoints, Rooted, Storage, Writer};
 use super::timers::{LocalRequests, Runner};
 use super::{Logs, db_id, pool_id};
 
 fn key(n: u8) -> WriterKey { WriterKey([n; 32]) }
 
 fn ok<T: Send + 'static>(value: T) -> Fut<'static, T> { Box::pin(async move { Ok(value) }) }
+
+/// The marker every fake restore answers.
+pub(crate) const RESTORED: RestoreMark = RestoreMark { cap: 1, at: 2, cap_time_micros: None };
 
 // -------------------------------------------------------------------------------------------------
 // Storage and writer doubles
@@ -92,7 +95,7 @@ impl Writer for FakeWriter {
         })
     }
 
-    fn restore_to(&self, _as_of_micros: i64) -> Fut<'_, ()> { ok(()) }
+    fn restore_to(&self, _as_of_micros: i64) -> Fut<'_, Option<RestoreMark>> { ok(Some(RESTORED)) }
     fn fork_root(&self, child: Db, _as_of: Option<i64>, window: ChildWindow) -> Fut<'_, ForkPoint> {
         let parent = *self.window.lock();
         born_child(&self.born, child, parent, window)
@@ -179,7 +182,7 @@ impl Storage for FakeStorage {
         ok(parent.is_none_or(|parent| self.lost.lock().get(&parent) == Some(&db)))
     }
 
-    fn cold_restore(&self, _db: Db, _log: Arc<dyn Log>, _as_of: i64) -> Fut<'_, ()> { ok(()) }
+    fn cold_restore(&self, _db: Db, _log: Arc<dyn Log>, _as_of: i64) -> Fut<'_, Option<RestoreMark>> { ok(Some(RESTORED)) }
 
     fn cold_fork_root(&self, parent: Db, _from: Rooted, child: Db, _as_of: Option<i64>, window: ChildWindow) -> Fut<'_, ForkPoint> {
         let parent = self.born.lock().get(&parent).copied().unwrap_or(rtdb_db::DEFAULT_HISTORY_WINDOW);
