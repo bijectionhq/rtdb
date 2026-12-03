@@ -314,6 +314,15 @@
     {
       "name": "tlc-rtdb-reclaim-residence",
       "config": "verification/tla/RTDBReclaim-residence.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-cache",
+      "config": "verification/tla/RTDBReclaim-cache.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-cache-late-loader",
+      "config": "verification/tla/RTDBReclaim-cache-late-loader.cfg",
+      "violation": "FreshLeaseReachable"
     }
   ]
 }
