@@ -669,15 +669,6 @@ impl rtdb_replication::ServingSearchBuilder for PrepareSearch {
         let Some(search) = &self.search else { return Ok(None); };
         search.install_search_delta(snapshot, write, delta, cancellation).await
     }
-
-    async fn seal(&self, value: &Arc<rtdb_index::PartitionValue>, table: &rtdb_types::TableRef, trie: &TrieKey,
-        file: &std::path::Path, size: u64, cancellation: &CancellationToken) -> Result<Vec<rtdb_format::log::proto::ArtefactRecord>> {
-        let mut records = Vec::new();
-        for builder in [&self.history, &self.search].into_iter().flatten() {
-            records.extend(builder.seal_serving_search(value, table, trie, file, size, cancellation).await?);
-        }
-        Ok(records)
-    }
 }
 
 pub(crate) struct DatabaseDriver {

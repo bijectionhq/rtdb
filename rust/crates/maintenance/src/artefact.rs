@@ -54,9 +54,6 @@ pub trait ArtefactBuilder: Send + Sync {
         self.prepare_serving_search(snapshot, cancellation).await
     }
 
-    async fn seal_serving_search(&self, _snapshot: &Arc<PartitionValue>, _table: &TableRef, _trie: &TrieKey,
-        _file: &std::path::Path, _size: u64, _cancellation: &CancellationToken) -> Result<Vec<ArtefactRecord>> { Ok(Vec::new()) }
-
     fn retire_with_owner(&self, _record: &ArtefactRecord) -> bool { false }
 
     async fn build_live_pages(&self, _snapshot: &Arc<PartitionValue>, _cancellation: &CancellationToken) -> Result<()> { Ok(()) }
@@ -68,12 +65,6 @@ pub trait ArtefactBuilder: Send + Sync {
     async fn definitions(&self, snapshot: &Arc<PartitionValue>, cancellation: &CancellationToken) -> Result<Vec<ArtefactDefinition>>;
     /// Includes compatible formats that remain readable while only the active format receives new build jobs.
     fn retained_definitions(&self, definitions: &[ArtefactDefinition]) -> Vec<ArtefactDefinition> { definitions.to_vec() }
-    /// Uploads the artefact under its key and returns its record, for a file sealed with a serving index rather than derived
-    /// from a published trie; an existing identical object is not an error.
-    async fn build(&self, _job: &ArtefactJob, _source: ArtefactSource<'_>, _snapshot: &Arc<PartitionValue>, _cancellation: &CancellationToken) -> Result<ArtefactRecord> {
-        Err(Anomaly::unsupported("rtdb.maintenance/keyed-build", "This artefact kind builds only derived files over published tries"))
-    }
-
     /// Builds `job` over tries published with object names, stores the file under a fresh object, and records it on its
     /// tries through `publisher` as a derived publication planned against the catalog at `base`.
     async fn build_derived(&self, _job: &ArtefactJob, _source: ArtefactSource<'_>, _snapshot: &Arc<PartitionValue>, _base: rtdb_types::kernel::Pos,

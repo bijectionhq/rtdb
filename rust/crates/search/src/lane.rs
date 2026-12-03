@@ -145,37 +145,6 @@ impl ArtefactBuilder for SearchBuilder {
         }
     }
 
-    async fn seal_serving_search(&self, snapshot: &Arc<PartitionValue>, table: &rtdb_types::TableRef, trie: &rtdb_format::keys::TrieKey,
-        file: &std::path::Path, size: u64, cancellation: &CancellationToken) -> Result<Vec<ArtefactRecord>> {
-        let definitions = match self.definitions(snapshot, cancellation).await {
-            Err(error) if is_search_gap(&error, cancellation) => {
-                self.runtime.record_serving_gap();
-                return Ok(Vec::new());
-            }
-            result => result?,
-        };
-        let mut records = Vec::new();
-        for definition in definitions.into_iter().filter(|definition| &definition.table == table) {
-            let analyzer = self.columns.lock().get(&(definition.table.clone(), definition.id.clone(), definition.version)).map(|(_, analyzer)| *analyzer);
-            if definition.id.ends_with("f16w") && let Some(analyzer) = analyzer {
-                let public = logical::LogicalIndex::from_history(&definition, analyzer);
-                match self.seal_logical(&public, &definition, snapshot, trie, file, size, cancellation).await {
-                    Ok(Some((record, forward))) => {
-                        records.push(record);
-                        if let Some(forward) = forward {
-                            records.push(forward);
-                            continue;
-                        }
-                    }
-                    Ok(None) => (),
-                    Err(error) if is_search_gap(&error, cancellation) => self.runtime.record_serving_gap(),
-                    Err(error) => return Err(error),
-                }
-            }
-        }
-        Ok(records)
-    }
-
     async fn maintain_independent(&self, snapshots: &dyn rtdb_maintenance::SnapshotSource, publisher: &dyn rtdb_maintenance::ArtefactPublisher,
         storage: (rtdb_types::StorageVersion, rtdb_types::StorageEpoch), cancellation: &CancellationToken) -> Result<()> {
         if self.runtime.write_format() == crate::file::LOGICAL_FORMAT_VERSION {
@@ -261,10 +230,6 @@ impl ArtefactBuilder for SearchBuilder {
     }
 
     async fn wait_for_work(&self) { self.runtime.reported(&self.database).await }
-
-    async fn build(&self, _job: &ArtefactJob, _source: rtdb_maintenance::ArtefactSource<'_>, _snapshot: &Arc<PartitionValue>, _cancellation: &CancellationToken) -> Result<ArtefactRecord> {
-        Err(fault("A search file enters the catalog through build_derived"))
-    }
 
     async fn build_derived(&self, job: &ArtefactJob, source: rtdb_maintenance::ArtefactSource<'_>, snapshot: &Arc<PartitionValue>, base: Pos,
         publisher: &dyn DerivedPublisher, cancellation: &CancellationToken) -> Result<Decision> {

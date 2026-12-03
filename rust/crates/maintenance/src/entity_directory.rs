@@ -309,23 +309,4 @@ impl ArtefactBuilder for EntityDirectoryBuilder {
     ) -> Result<Vec<ArtefactDefinition>> {
         Ok(Vec::new())
     }
-
-    async fn seal_serving_search(
-        &self,
-        value: &Arc<PartitionValue>,
-        table: &TableRef,
-        trie: &TrieKey,
-        path: &Path,
-        _: u64,
-        cancellation: &CancellationToken,
-    ) -> Result<Vec<ArtefactRecord>> {
-        if !self.store.supports_directory_page_release() || table.is_owned_event_data() || TableRef::owned_schema(&table.schema) {
-            return Ok(Vec::new());
-        }
-        match self.advance(value, table, trie, path, cancellation).await {
-            Ok(record) => Ok(vec![record]),
-            Err(error) if cancellation.is_cancelled() => Err(error),
-            Err(_) => Ok(Vec::new()),
-        }
-    }
 }

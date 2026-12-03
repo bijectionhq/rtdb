@@ -78,9 +78,6 @@ pub trait ServingSearchBuilder: Send + Sync {
         cancellation: &CancellationToken) -> Result<Option<ServingSearch>> {
         self.prepare(snapshot, cancellation).await
     }
-
-    async fn seal(&self, value: &Arc<rtdb_index::PartitionValue>, table: &TableRef, trie: &TrieKey,
-        file: &std::path::Path, size: u64, cancellation: &CancellationToken) -> Result<Vec<proto::ArtefactRecord>>;
 }
 
 #[derive(Clone, Debug)]

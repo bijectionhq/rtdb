@@ -41,11 +41,6 @@ impl ArtefactBuilder for EntityHistoryBuilder {
         Ok(value.table_catalog().entries().map(|entry| definition(entry.table.clone())).collect())
     }
 
-    async fn seal_serving_search(&self, value: &Arc<PartitionValue>, table: &TableRef, trie: &TrieKey, path: &Path,
-        size: u64, cancellation: &CancellationToken) -> Result<Vec<ArtefactRecord>> {
-        self.directory.seal_serving_search(value, table, trie, path, size, cancellation).await
-    }
-
     async fn build_derived(&self, job: &ArtefactJob, source: ArtefactSource<'_>, value: &Arc<PartitionValue>, base: Pos,
         publisher: &dyn DerivedPublisher, cancellation: &CancellationToken) -> Result<Decision> {
         let staged = self.stage(job, source, value, cancellation).await?;
