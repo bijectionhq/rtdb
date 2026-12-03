@@ -1,15 +1,32 @@
-//! Record the journal boundary of a deterministic whole-cell simulation.
+//! Invocation and reply recording for the composed RTDB and Logkeeper replay.
 
-use std::{collections::BTreeMap, io, sync::Mutex};
+use std::{collections::BTreeMap, future::Future, io, sync::Mutex, time::Duration};
 
-use serde::Serialize;
+use bytes::Bytes;
+pub use kernel_contract::next::Limits;
+use kernel_contract::{
+    conformance::next::history::{Call, Op, export_jsonl},
+    spec::{Mut, Obs, Session, Value},
+};
+use serde::{Deserialize, Serialize};
 use serde_json::{
     Value as Json, json,
     value::{RawValue, to_raw_value},
 };
 
+use kernel_contract::next::{
+    Epoch, Genesis, Guard, Journal, Lsn, Mode, Page, Reader, Result, StreamId, Tenure, View,
+};
+
 mod legacy;
+mod whole_cell;
 pub use legacy::{LegacyInvocation, LegacyOperation, LegacyValue};
+pub use whole_cell::{DurableRecordCopies, NoReplyReason, PendingInvocation};
+
+/// The ordered observations of one version 2 whole-cell seed.
+pub struct WholeCellTrace {
+    trace: Trace,
+}
 
 /// A keeper stream's purpose in the simulated deployment.
 #[derive(Clone, Copy, Serialize)]
@@ -73,30 +90,14 @@ pub struct StreamLimits {
     pub quota_bytes: u64,
 }
 
-/// A durable media observation for one acknowledged append position.
-#[derive(Serialize)]
-pub struct DurableRecordCopies {
-    pub position: u64,
-    pub members: Vec<StreamMember>,
-}
-
-/// A scheduler observation that the caller stopped waiting.
-#[derive(Clone, Copy, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum NoReplyReason {
-    Cancelled,
-    ProcessLost,
-}
-
-/// An invocation still awaiting a reply or scheduler resolution.
-pub struct PendingInvocation {
-    pub call: RowSequence,
-    pub stream: u128,
-    pub proposal: u128,
+/// A journal result paired with the sequence number of its trace row.
+pub struct Recorded<T> {
+    pub reply: ReplyId,
+    pub result: Result<T>,
 }
 
 /// The ordered observations of one deterministic seed.
-pub struct WholeCellTrace {
+pub struct Trace {
     seed: u64,
     state: Mutex<State>,
 }
@@ -108,28 +109,40 @@ struct State {
 }
 
 struct PendingCall {
-    stream: u128,
+    stream: StreamId,
     invocation: usize,
     request: Option<RequestId>,
-    identity: String,
-    proposal: u128,
-    op: LegacyOperation,
-    outcome: Option<CallOutcome<journal_contract::Result<LegacyValue>>>,
+    identity: Option<String>,
+    body: CallBody,
+}
+
+enum CallBody {
+    Next {
+        session: Session,
+        tenure: Tenure,
+        op: Op,
+        outcome: Option<CallOutcome<Result<Value>>>,
+    },
+    Legacy {
+        proposal: u128,
+        op: LegacyOperation,
+        outcome: Option<CallOutcome<journal_contract::Result<LegacyValue>>>,
+    },
 }
 
 enum CallOutcome<T> {
     Returned { seq: usize, result: T },
-    NoReply { reason: NoReplyReason },
+    NoReply { seq: usize, reason: NoReplyReason },
 }
 
 enum Event {
     Stream {
-        stream: u128,
+        stream: StreamId,
         role: StreamRole,
         database: Option<u64>,
         limits: StreamLimits,
         members: Vec<StreamMember>,
-        whole_cell: Json,
+        whole_cell: Option<Json>,
     },
     Call(usize),
     Reply(usize),
@@ -141,14 +154,14 @@ enum Event {
         cause: Vec<ReplyId>,
     },
     Copies {
-        stream: u128,
+        stream: StreamId,
         reply: ReplyId,
         records: Vec<DurableRecordCopies>,
     },
     Observation(BTreeMap<String, Box<RawValue>>),
 }
 
-impl WholeCellTrace {
+impl Trace {
     pub fn new(seed: u64) -> Self {
         Self {
             seed,
@@ -156,72 +169,57 @@ impl WholeCellTrace {
         }
     }
 
-    /// Find outstanding calls after the scheduler has stopped a caller.
-    pub fn pending_invocations(&self, proposal: u128) -> Vec<PendingInvocation> {
-        let state = self.state.lock().unwrap();
-        state
-            .calls
-            .iter()
-            .filter_map(|call| {
-                let pending = call.proposal == proposal && call.outcome.is_none();
-                pending.then_some(PendingInvocation {
-                    call: RowSequence(call.invocation),
-                    stream: call.stream,
-                    proposal,
-                })
-            })
-            .collect()
-    }
-
-    /// Record the scheduler's resolution of a call whose caller stopped waiting.
-    pub fn no_reply(&self, call: RowSequence, reason: NoReplyReason) -> io::Result<RowSequence> {
-        let mut state = self.state.lock().unwrap();
-        let seq = state.rows.len() + 1;
-        let Some(Event::Call(index)) = state.rows.get(call.0 - 1) else {
-            return Err(invalid("no-reply resolution requires an invocation"));
-        };
-        let index = *index;
-        let outcome = &mut state.calls[index].outcome;
-        if outcome.is_some() {
-            return Err(invalid("the invocation already has an outcome"));
-        }
-        *outcome = Some(CallOutcome::NoReply { reason });
-        state.rows.push(Event::Reply(index));
-        Ok(RowSequence(seq))
-    }
-
-    fn keeper_copies(
+    /// Declare a stream's role and configured limits before its first operation.
+    pub fn declare_stream(
         &self,
-        stream: u128,
-        reply: ReplyId,
-        records: Vec<DurableRecordCopies>,
-    ) -> io::Result<RowSequence> {
-        let mut state = self.state.lock().unwrap();
-        let Some(Event::Reply(index)) = state.rows.last() else {
-            return Err(invalid("copy evidence must follow its append reply"));
-        };
-        let call = &state.calls[*index];
-        let Some((response, at, size)) = call.successful_append() else {
-            return Err(invalid("copy evidence requires a successful append reply"));
-        };
-        if response != reply.0 || call.stream != stream {
-            return Err(invalid("copy evidence identifies another append reply"));
-        }
-        let positions = records.iter().map(|record| record.position);
-        if size < at || !Iterator::eq(at..=size, positions) {
-            return Err(invalid(
-                "copy evidence does not cover the acknowledged positions",
-            ));
-        }
-        state.rows.push(Event::Copies {
+        stream: StreamId,
+        role: StreamRole,
+        database: Option<u64>,
+        limits: Limits,
+        members: Vec<StreamMember>,
+    ) {
+        self.state.lock().unwrap().rows.push(Event::Stream {
             stream,
-            reply,
-            records,
+            role,
+            database,
+            limits: StreamLimits {
+                max_record_bytes: limits.max_record_bytes,
+                max_append_bytes: limits.max_append_bytes,
+                quota_bytes: limits.quota_bytes,
+            },
+            members,
+            whole_cell: None,
         });
-        Ok(RowSequence(state.rows.len()))
     }
 
-    /// Record an RTDB transition and the ordered journal replies it consumed.
+    fn record(&self, event: Event) -> RowSequence {
+        let mut state = self.state.lock().unwrap();
+        state.rows.push(event);
+        RowSequence(state.rows.len())
+    }
+
+    /// Trace one session. A proposal label identifies this handle throughout the seed.
+    pub fn session<'a, T: ?Sized>(
+        &'a self,
+        journal: &'a T,
+        proposal: u128,
+        tenure: Tenure,
+        authorized: bool,
+    ) -> Traced<'a, T> {
+        Traced {
+            trace: self,
+            journal,
+            session: Session {
+                proposal,
+                may_write: authorized,
+            },
+            tenure,
+            identity: None,
+        }
+    }
+
+    /// Record the actual input and emitted effects of an RTDB transition.
+    /// Supply reply IDs in the order the event consumes them.
     pub fn rtdb(
         &self,
         node: u64,
@@ -244,49 +242,13 @@ impl WholeCellTrace {
         Ok(RtdbRow(seq))
     }
 
-    /// Record a cell-owned observation on the same sequence as the journal calls.
-    /// Supply the format's tagged object with its observed fields and causal row references.
-    pub fn observe(&self, row: &impl Serialize) -> io::Result<RowSequence> {
-        let encoded = to_raw_value(row)?;
-        let fields: BTreeMap<String, Box<RawValue>> = serde_json::from_str(encoded.get())?;
-        let kind: String = serde_json::from_str(
-            fields
-                .get("kind")
-                .ok_or_else(|| invalid("an observation needs a kind"))?
-                .get(),
-        )?;
-        if fields.contains_key("seq")
-            || !matches!(
-                kind.as_str(),
-                "phase"
-                    | "fault"
-                    | "object"
-                    | "route"
-                    | "key"
-                    | "clock"
-                    | "request"
-                    | "answer"
-                    | "resource"
-                    | "canary"
-                    | "preamble"
-            )
-        {
-            return Err(invalid(
-                "an observation cannot set a boundary row or sequence",
-            ));
-        }
-        Ok(self.record(Event::Observation(fields)))
+    /// Write a complete seed in the version 1 format.
+    /// A dropped journal future leaves an open call and prevents a finish row.
+    pub fn write(self, output: impl io::Write) -> io::Result<()> {
+        self.write_version(1, output)
     }
 
-    fn record(&self, event: Event) -> RowSequence {
-        let mut state = self.state.lock().unwrap();
-        state.rows.push(event);
-        RowSequence(state.rows.len())
-    }
-
-    /// Write a complete seed in the whole-cell trace format.
-    /// A pending invocation needs a native reply or a scheduler resolution before writing.
-    pub fn write(self, mut output: impl io::Write) -> io::Result<()> {
+    fn write_version(self, version: u8, mut output: impl io::Write) -> io::Result<()> {
         let State { rows, calls } = self.state.into_inner().unwrap();
         let histories = calls
             .into_iter()
@@ -294,7 +256,7 @@ impl WholeCellTrace {
             .collect::<io::Result<Vec<_>>>()?;
         writeln!(
             output,
-            "{{\"kind\":\"start\",\"version\":2,\"seed\":{}}}",
+            "{{\"kind\":\"start\",\"version\":{version},\"seed\":{}}}",
             self.seed
         )?;
         let finish = rows.len() + 1;
@@ -312,12 +274,12 @@ impl WholeCellTrace {
                     &mut output,
                     seq,
                     Row::Stream {
-                        stream,
+                        stream: stream.0,
                         role,
                         database,
                         limits,
                         members: &members,
-                        whole_cell: &whole_cell,
+                        whole_cell: whole_cell.as_ref(),
                     },
                 )?,
                 Event::Call(call) => {
@@ -332,12 +294,11 @@ impl WholeCellTrace {
                         &mut output,
                         seq,
                         Row::Call {
-                            stream: *stream,
+                            stream: stream.0,
                             session,
                             request: *request,
                             op,
-                            identity,
-                            principal: None,
+                            whole_cell: identity.as_deref().map(WireIdentity::legacy),
                         },
                     )?;
                 }
@@ -381,7 +342,7 @@ impl WholeCellTrace {
                     &mut output,
                     seq,
                     Row::Copies {
-                        stream,
+                        stream: stream.0,
                         reply,
                         records: &records,
                     },
@@ -394,6 +355,172 @@ impl WholeCellTrace {
     }
 }
 
+/// A journal handle and its trace identity for one seed.
+pub struct Traced<'a, T: ?Sized> {
+    trace: &'a Trace,
+    journal: &'a T,
+    session: Session,
+    tenure: Tenure,
+    identity: Option<&'a str>,
+}
+
+impl<T: ?Sized> Traced<'_, T> {
+    async fn track<R: Clone, F: Future<Output = Result<R>>>(
+        &self,
+        stream: StreamId,
+        op: impl Into<Op>,
+        request: Option<RequestId>,
+        operation: impl FnOnce() -> F,
+        value: impl FnOnce(R) -> Value,
+    ) -> Recorded<R> {
+        let index = {
+            let mut state = self.trace.state.lock().unwrap();
+            let invocation = state.rows.len() + 1;
+            let index = state.calls.len();
+            state.calls.push(PendingCall {
+                stream,
+                invocation,
+                request,
+                identity: self.identity.map(str::to_owned),
+                body: CallBody::Next {
+                    session: self.session,
+                    tenure: self.tenure,
+                    op: op.into(),
+                    outcome: None,
+                },
+            });
+            state.rows.push(Event::Call(index));
+            index
+        };
+        let result = operation().await;
+        let mut state = self.trace.state.lock().unwrap();
+        let response = state.rows.len() + 1;
+        let CallBody::Next { outcome, .. } = &mut state.calls[index].body else {
+            unreachable!("Next invocation has Next journal data");
+        };
+        assert!(
+            outcome.is_none(),
+            "journal returned after its caller supplied a no-reply observation"
+        );
+        *outcome = Some(CallOutcome::Returned {
+            seq: response,
+            result: result.clone().map(value),
+        });
+        state.rows.push(Event::Reply(index));
+        Recorded {
+            reply: ReplyId(response),
+            result,
+        }
+    }
+}
+
+impl<T: Reader + ?Sized> Traced<'_, T> {
+    pub async fn head(
+        &self,
+        stream: StreamId,
+        mode: Mode,
+        request: Option<RequestId>,
+    ) -> Recorded<View> {
+        self.track(
+            stream,
+            Obs::Head(mode),
+            request,
+            || self.journal.head(stream, mode),
+            Value::View,
+        )
+        .await
+    }
+
+    pub async fn read(
+        &self,
+        stream: StreamId,
+        from: Lsn,
+        max: usize,
+        wait: Duration,
+    ) -> Recorded<Page> {
+        self.track(
+            stream,
+            Obs::Read(from, max),
+            None,
+            || self.journal.read(stream, from, max, wait),
+            Value::Page,
+        )
+        .await
+    }
+}
+
+impl<T: Journal + ?Sized> Traced<'_, T> {
+    pub async fn create(&self, genesis: Genesis) -> Recorded<StreamId> {
+        let stream = genesis.stream_id();
+        self.track(
+            stream,
+            Mut::Create(stream),
+            None,
+            || self.journal.create(genesis),
+            Value::Stream,
+        )
+        .await
+    }
+
+    pub async fn seal(
+        &self,
+        stream: StreamId,
+        epoch: Epoch,
+        guard: Guard,
+        request: Option<RequestId>,
+    ) -> Recorded<Lsn> {
+        self.track(
+            stream,
+            Mut::Seal(epoch, guard),
+            request,
+            || self.journal.seal(stream, epoch, guard),
+            Value::Position,
+        )
+        .await
+    }
+
+    pub async fn append(
+        &self,
+        stream: StreamId,
+        epoch: Epoch,
+        at: Lsn,
+        records: Vec<Bytes>,
+        request: Option<RequestId>,
+    ) -> Recorded<Lsn> {
+        self.track(
+            stream,
+            Mut::Append(epoch, at, records.clone()),
+            request,
+            || self.journal.append(stream, epoch, at, records),
+            Value::Position,
+        )
+        .await
+    }
+
+    pub async fn trim(&self, stream: StreamId, epoch: Epoch, through: Lsn) -> Recorded<()> {
+        self.track(
+            stream,
+            Mut::Trim(epoch, through),
+            None,
+            || self.journal.trim(stream, epoch, through),
+            |()| Value::Unit,
+        )
+        .await
+    }
+
+    pub async fn end(&self, stream: StreamId, epoch: Epoch, size: Lsn) -> Recorded<()> {
+        self.track(
+            stream,
+            Mut::End(epoch, size),
+            None,
+            || self.journal.end(stream, epoch, size),
+            |()| Value::Unit,
+        )
+        .await
+    }
+}
+
+#[derive(Deserialize)]
 struct EncodedCall {
     session: Box<RawValue>,
     op: Box<RawValue>,
@@ -401,16 +528,28 @@ struct EncodedCall {
 }
 
 struct EncodedHistory {
-    stream: u128,
+    stream: StreamId,
     invocation: usize,
     request: Option<RequestId>,
-    identity: String,
+    identity: Option<String>,
     encoded: EncodedCall,
 }
 
 impl PendingCall {
     fn encode(self) -> io::Result<EncodedHistory> {
-        let encoded = legacy::encode_legacy(self.proposal, self.op, self.outcome)?;
+        let encoded = match self.body {
+            CallBody::Next {
+                session,
+                tenure,
+                op,
+                outcome,
+            } => encode_next(self.stream, self.invocation, session, tenure, op, outcome)?,
+            CallBody::Legacy {
+                proposal,
+                op,
+                outcome,
+            } => legacy::encode_legacy(proposal, op, outcome)?,
+        };
         Ok(EncodedHistory {
             stream: self.stream,
             invocation: self.invocation,
@@ -419,19 +558,62 @@ impl PendingCall {
             encoded,
         })
     }
+}
 
-    fn successful_append(&self) -> Option<(usize, u64, u64)> {
-        let LegacyOperation::Append { at, .. } = &self.op else {
-            return None;
-        };
-        let Some(CallOutcome::Returned {
-            seq,
-            result: Ok(LegacyValue::Position { lsn }),
-        }) = &self.outcome
-        else {
-            return None;
-        };
-        Some((*seq, at.0, lsn.0))
+fn encode_next(
+    stream: StreamId,
+    invocation: usize,
+    session: Session,
+    tenure: Tenure,
+    op: Op,
+    outcome: Option<CallOutcome<Result<Value>>>,
+) -> io::Result<EncodedCall> {
+    #[derive(Deserialize)]
+    struct History {
+        calls: [EncodedCall; 1],
+    }
+    let outcome = outcome.ok_or_else(|| io::Error::other("a journal call has no reply"))?;
+    let (response, result, resolution) = match outcome {
+        CallOutcome::Returned { seq, result } => (seq, result, None),
+        CallOutcome::NoReply { seq, reason } => {
+            // The contract exporter requires a result to encode the operation.
+            (
+                seq,
+                Err(kernel_contract::next::JournalError::Unavailable),
+                Some(reason),
+            )
+        }
+    };
+    let call = Call {
+        session,
+        tenure,
+        op,
+        invocation,
+        response,
+        result,
+    };
+    let encoded = export_jsonl(stream, &[call], Limits::default(), true);
+    let History {
+        calls: [mut encoded],
+    } = serde_json::from_str(&encoded)?;
+    if let Some(reason) = resolution {
+        encoded.result = encode_no_reply(reason)?;
+    }
+    Ok(encoded)
+}
+
+#[derive(Serialize)]
+struct WireIdentity<'a> {
+    identity: &'a str,
+    principal: Option<&'a str>,
+}
+
+impl<'a> WireIdentity<'a> {
+    fn legacy(identity: &'a str) -> Self {
+        Self {
+            identity,
+            principal: None,
+        }
     }
 }
 
@@ -444,16 +626,16 @@ enum Row<'a> {
         database: Option<u64>,
         limits: StreamLimits,
         members: &'a [StreamMember],
-        #[serde(flatten)]
-        whole_cell: &'a Json,
+        #[serde(flatten, skip_serializing_if = "Option::is_none")]
+        whole_cell: Option<&'a Json>,
     },
     Call {
         stream: u128,
         session: &'a RawValue,
         request: Option<RequestId>,
         op: &'a RawValue,
-        identity: &'a str,
-        principal: Option<&'a str>,
+        #[serde(flatten, skip_serializing_if = "Option::is_none")]
+        whole_cell: Option<WireIdentity<'a>>,
     },
     Reply {
         call: usize,

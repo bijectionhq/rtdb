@@ -6,8 +6,9 @@ use serde::Serialize;
 use serde_json::{json, value::to_raw_value};
 
 use super::{
-    CallOutcome, DurableRecordCopies, EncodedCall, Event, PendingCall, ReplyId, RequestId,
-    RowSequence, StreamLimits, StreamMember, StreamRole, WholeCellTrace, encode_no_reply, invalid,
+    CallBody, CallOutcome, DurableRecordCopies, EncodedCall, Event, PendingCall, ReplyId,
+    RequestId, RowSequence, StreamId, StreamLimits, StreamMember, StreamRole, Trace,
+    WholeCellTrace, encode_no_reply, invalid,
 };
 
 /// A v2 observation of the legacy journal interface.
@@ -67,7 +68,7 @@ impl From<legacy::Page> for LegacyValue {
 
 /// The legacy call already recorded on this seed's tape.
 pub struct LegacyInvocation<'a> {
-    trace: &'a WholeCellTrace,
+    trace: &'a Trace,
     index: usize,
     sequence: RowSequence,
 }
@@ -82,7 +83,9 @@ impl LegacyInvocation<'_> {
     pub fn returned(self, result: legacy::Result<LegacyValue>) -> io::Result<ReplyId> {
         let mut state = self.trace.state.lock().unwrap();
         let seq = state.rows.len() + 1;
-        let outcome = &mut state.calls[self.index].outcome;
+        let CallBody::Legacy { outcome, .. } = &mut state.calls[self.index].body else {
+            unreachable!("legacy invocation has legacy journal data");
+        };
         if outcome.is_some() {
             return Err(invalid("the invocation already has an outcome"));
         }
@@ -103,7 +106,7 @@ impl WholeCellTrace {
         limits: StreamLimits,
         members: Vec<(journal_history::KeeperId, StreamMember)>,
     ) -> io::Result<RowSequence> {
-        let stream = genesis.stream_id().0;
+        let stream = StreamId(genesis.stream_id().0);
         let genesis = journal_history::StreamGenesis::parse(genesis).map_err(io::Error::other)?;
         let mut labels = BTreeSet::new();
         if genesis.ensemble.len() != members.len()
@@ -124,13 +127,13 @@ impl WholeCellTrace {
             "reader": null,
             "contract": "legacy",
         });
-        Ok(self.record(Event::Stream {
+        Ok(self.trace.record(Event::Stream {
             stream,
             role,
             database,
             limits,
             members: members.into_iter().map(|(_, label)| label).collect(),
-            whole_cell,
+            whole_cell: Some(whole_cell),
         }))
     }
 
@@ -143,21 +146,23 @@ impl WholeCellTrace {
         op: LegacyOperation,
         request: Option<RequestId>,
     ) -> LegacyInvocation<'_> {
-        let mut state = self.state.lock().unwrap();
+        let mut state = self.trace.state.lock().unwrap();
         let invocation = state.rows.len() + 1;
         let index = state.calls.len();
         state.calls.push(PendingCall {
-            stream: stream.0,
+            stream: StreamId(stream.0),
             invocation,
             request,
-            identity: identity.to_owned(),
-            proposal,
-            op,
-            outcome: None,
+            identity: Some(identity.to_owned()),
+            body: CallBody::Legacy {
+                proposal,
+                op,
+                outcome: None,
+            },
         });
         state.rows.push(Event::Call(index));
         LegacyInvocation {
-            trace: self,
+            trace: &self.trace,
             index,
             sequence: RowSequence(invocation),
         }
@@ -171,7 +176,7 @@ impl WholeCellTrace {
         reply: ReplyId,
         records: Vec<DurableRecordCopies>,
     ) -> io::Result<RowSequence> {
-        self.keeper_copies(stream.0, reply, records)
+        self.keeper_copies(StreamId(stream.0), reply, records)
     }
 }
 
@@ -203,7 +208,7 @@ pub(super) fn encode_legacy(
         CallOutcome::Returned {
             result: Err(error), ..
         } => to_raw_value(&legacy_error(error))?,
-        CallOutcome::NoReply { reason } => encode_no_reply(reason)?,
+        CallOutcome::NoReply { reason, .. } => encode_no_reply(reason)?,
     };
     Ok(EncodedCall {
         session,
