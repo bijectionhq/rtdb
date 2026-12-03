@@ -7,12 +7,19 @@ import RTDB.Reclaim.Disposal
 import RTDB.Reclaim.Step
 import RTDB.Reclaim.Provider
 import RTDB.Reclaim.ReplicaHoldClose
+import RTDB.Reclaim.ReplicaTrimAdmission
+import RTDB.Reclaim.RetirementCertificate
+import RTDB.Reclaim.RetirementIdentity
 import RTDB.Reclaim.Safety
 import RTDB.Reclaim.SnapshotOwnership
 import RTDB.Reclaim.Log
+import RTDB.Reclaim.HostedTrieRelease
 import RTDB.Reclaim.Interval
 import RTDB.Reclaim.Process
 import RTDB.Reclaim.CatalogAdmissionFloor
+import RTDB.Reclaim.CheckpointMetadataRetention
+import RTDB.Reclaim.CheckpointReplayClosure
+import RTDB.Reclaim.CheckpointSourceHandoff
 import RTDB.Reclaim.Classify
 import RTDB.Reclaim.Concurrency
 import RTDB.Reclaim.Minimality
@@ -20,6 +27,7 @@ import RTDB.Reclaim.ReaderRetention
 import RTDB.Reclaim.ReferenceManifest
 import RTDB.Reclaim.ReferenceRevision
 import RTDB.Reclaim.PageReach
+import RTDB.Reclaim.PhysicalRetirement
 import RTDB.Reclaim.Policy
 import RTDB.Reclaim.Exec
 import RTDB.Reclaim.Trace

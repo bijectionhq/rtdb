@@ -1,3 +1,7 @@
+import RTDB.Reclaim.CheckpointReplayClosure
+import RTDB.Reclaim.CheckpointSourceHandoff
+import RTDB.Reclaim.CheckpointMetadataRetention
+import RTDB.Reclaim.ReplicaTrimAdmission
 import RTDB.Reclaim.Step
 
 namespace RTDB.Reclaim
@@ -147,5 +151,28 @@ theorem trim_bound_src_safe {resolved firstReached : Option Nat} {through : Nat}
 
 def resolvedSourceTrimBound (resolved : Nat) (firstRequired : Option Nat) : Option Nat :=
   trimBoundSrc (some resolved) firstRequired
+
+theorem retained_trie_payload_is_reached {s : State} {id : RootId} {root : Root}
+    {image : RTDB.Core.ObjectName} {tries : List (CheckpointReplayClosure.Trie Name)}
+    {trie : CheckpointReplayClosure.Trie Name} (live : s.live id root)
+    (imagePinned : .obj image ∈ root.target.names)
+    (complete : ∀ file ∈ CheckpointReplayClosure.closure tries, Reach s.edges (· = .obj image) file)
+    (recorded : trie ∈ tries) (required : CheckpointReplayClosure.payloadRequired trie) :
+    s.reach trie.data ∧ s.reach trie.metadata := by
+  have capturedReach : Subset (· ∈ CheckpointReplayClosure.closure tries) s.reach :=
+    authenticated_checkpoint_dependencies live imagePinned complete
+  have both := CheckpointReplayClosure.a_required_payload_keeps_both_files recorded required
+  exact ⟨capturedReach _ both.1, capturedReach _ both.2⟩
+
+theorem retained_trie_artefact_is_reached {s : State} {id : RootId} {root : Root}
+    {image : RTDB.Core.ObjectName} {tries : List (CheckpointReplayClosure.Trie Name)}
+    {trie : CheckpointReplayClosure.Trie Name} {file : Name} (live : s.live id root)
+    (imagePinned : .obj image ∈ root.target.names)
+    (complete : ∀ file ∈ CheckpointReplayClosure.closure tries, Reach s.edges (· = .obj image) file)
+    (recorded : trie ∈ tries) (usable : trie.state ≠ .garbage) (attached : file ∈ trie.artefacts) :
+    s.reach file := by
+  have capturedReach : Subset (· ∈ CheckpointReplayClosure.closure tries) s.reach :=
+    authenticated_checkpoint_dependencies live imagePinned complete
+  exact capturedReach _ (CheckpointReplayClosure.a_usable_member_keeps_its_artefact recorded usable attached)
 
 end RTDB.Reclaim
