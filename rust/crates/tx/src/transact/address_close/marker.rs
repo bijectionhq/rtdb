@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use super::{ADDRESS_CLOSE_ORDINAL_BASE, CLOSE_SOURCE_BYTES, ClosureRoute, EPOCH_INPUT_BYTES, FACT_INPUT_BYTES,
-    LogicalFactId, ROOT, STORE_FAMILY, segment};
+    LogicalFactId, ROOT, STORE_FAMILY, presence_fold::{FoldedRemoval, folded_removal}, segment};
 use crate::transact::{encoding, invalid_record};
 
 const FACT_FAMILY: u8 = 16;
@@ -52,6 +52,7 @@ pub(in crate::transact) struct ContributionKey<'a> {
 pub(in crate::transact) struct Retirements {
     pub(crate) markers: Vec<Vec<u8>>,
     pub(crate) presence_receipts: Vec<(Vec<u8>, Vec<u8>)>,
+    pub(super) folded_presence: Vec<FoldedRemoval>,
 }
 
 pub(in crate::transact) struct Carrier<'a> {
@@ -189,6 +190,13 @@ impl<'a> ContributionKey<'a> {
                         retire.presence_receipts.push((receipt_key, receipt_value));
                     },
                     PresenceDisposition::Settled => (),
+                    PresenceDisposition::Pending if current.is_none() && receipt.is_none() => {
+                        let unit = if emission == Emission::PresenceEnter { 1 } else { -1 };
+                        let Some(folded) = folded_removal(view, key, written, unit)? else { return Ok(None); };
+                        let EntityId::Binary(receipt_key) = receipt_id else { unreachable!("Binary receipt key"); };
+                        retire.folded_presence.push(folded);
+                        retire.presence_receipts.push((receipt_key, receipt_value));
+                    },
                     PresenceDisposition::Pending => return Ok(None),
                 }
                 continue;
@@ -252,7 +260,7 @@ fn epoch_owner_contains(owner: &[u8], route: ClosureRoute, input: &[u8]) -> Opti
     Some(epochs.binary_search(input.try_into().ok()?).is_ok())
 }
 
-fn original_value(event: &BranchEvent, written: Basis) -> Option<&[u8]> {
+pub(super) fn original_value(event: &BranchEvent, written: Basis) -> Option<&[u8]> {
     let image = event.image.as_ref()?;
     if event.written_basis() != Some(written) || event.valid.lower() != event.cut.system_time
         || event.valid.upper() != Timestamp::MAX || image.expires_at.is_some() || image.custody_group.is_some()

@@ -787,6 +787,17 @@ impl BranchView<'_> {
         self.store_page_unchecked(read)
     }
 
+    /// The closure scanner may inspect only the native presence base keys
+    /// for the Root path whose exact signed delta it is retiring.
+    pub fn presence_fold_bases(&self, place: ::store::layout::Place, relation: &str, path: &str) -> Result<Vec<StoreEntry>> {
+        if place.world != ::store::layout::ROOT_WORLD { return Err(invalid_store_value()); }
+        let range = ::store::keys::presence_bases(place, relation, path);
+        Ok(self.store_page_unchecked(&StoreRead {
+            range: KeyRange { start: range.start, end: range.end }, after: None, limit: 2,
+            projection: Projection::Keys, filter: None, reverse: false,
+        })?.entries)
+    }
+
     fn store_page_unchecked(&self, read: &StoreRead) -> Result<StorePage> {
         let table = store_table();
         let limit = read.limit.clamp(1, MAX_PAGE_ENTRIES);

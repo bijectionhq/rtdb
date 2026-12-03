@@ -3,7 +3,7 @@ use rtdb_index::branches::store::{Projection, StoreEntry, StorePage, StoreRead,
     closure_fence::{SCANNED, SCAN_NATIVE_COMPLETION, SCAN_PROGRESS, SCAN_ROUTES}};
 
 use super::{super::*, ADDRESS_CLOSE_ORDINAL_BASE, CLOSE_SOURCE_BYTES, ClosureRoute, QUEUE,
-    marker::{ContributionKey, ContributionKind}};
+    marker::{ContributionKey, ContributionKind}, presence_fold::Corrections};
 
 mod page;
 pub(super) use page::admits_fact_followup;
@@ -124,6 +124,7 @@ pub(in crate::transact) struct PreparedScan {
     page: ScannedPage,
     marker_retirements: Vec<Vec<u8>>,
     presence_receipts: BTreeMap<Vec<u8>, Vec<u8>>,
+    presence_updates: Vec<(Vec<u8>, Vec<u8>)>,
 }
 
 pub(in crate::transact) fn receipt_namespace() -> [u8; 32] {
@@ -425,6 +426,7 @@ impl PreparedScan {
         let mut carriers = Vec::new();
         let mut marker_retirements = BTreeSet::new();
         let mut presence_receipts = BTreeMap::new();
+        let mut corrections = Corrections::default();
         let mut observed_complete = true;
         for entry in inventory.entries {
             let position = ordered_suffix(&entry.key, &prefix)?;
@@ -442,6 +444,9 @@ impl PreparedScan {
             match effects {
                 Some(retirements) => {
                     marker_retirements.extend(retirements.markers);
+                    for removal in retirements.folded_presence {
+                        corrections.remove(removal)?;
+                    }
                     for (key, value) in retirements.presence_receipts {
                         if presence_receipts.insert(key, value).is_some() { return Err(invalid()); }
                     }
@@ -458,7 +463,10 @@ impl PreparedScan {
         }
         let frozen = encoding::encode(&(input, &carriers)).map_err(|_| invalid())?;
         let marker_retirements: Vec<_> = marker_retirements.into_iter().collect();
-        let retired = if presence_receipts.is_empty() {
+        let presence_updates = corrections.writes()?;
+        let retired = if !presence_updates.is_empty() {
+            encoding::encode(&(b"presence-fold-removals.v1", &marker_retirements, &presence_receipts, &presence_updates))
+        } else if presence_receipts.is_empty() {
             encoding::encode(&marker_retirements)
         } else {
             encoding::encode(&(b"presence-receipts.v1", &marker_retirements, &presence_receipts))
@@ -475,7 +483,7 @@ impl PreparedScan {
         };
         let through = Cursor { original, closure, after, exhausted: inventory.resume.is_none(), input_sha256, native };
         let page = ScannedPage { original: predecessor.basis, before: prior, through, count: carriers.len(), digest, retired };
-        Ok(Some(Self { route, predecessor, page, marker_retirements, presence_receipts }))
+        Ok(Some(Self { route, predecessor, page, marker_retirements, presence_receipts, presence_updates }))
     }
 
     pub(in crate::transact) fn stage(self, index: &BranchIndex, writer: StoreWriterClaim, position: u64, now: Timestamp)
@@ -514,6 +522,10 @@ impl PreparedScan {
                 ids: self.marker_retirements.into_iter().map(EntityId::Binary).collect(), valid: None });
         }
         ops.push(Op::Put { branch: MAIN_BRANCH.into(), table: store_table(), rows, if_absent: false });
+        if !self.presence_updates.is_empty() {
+            let rows = self.presence_updates.into_iter().map(|(key, value)| store_row(EntityId::Binary(key), value)).collect();
+            ops.push(Op::Put { branch: MAIN_BRANCH.into(), table: store_table(), rows, if_absent: false });
+        }
         if !self.presence_receipts.is_empty() {
             let rows = self.presence_receipts.into_iter().map(|(key, value)| store_row(EntityId::Binary(key), value)).collect();
             ops.push(Op::Put { branch: MAIN_BRANCH.into(), table: store_table(), rows, if_absent: true });

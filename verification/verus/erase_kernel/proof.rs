@@ -8,6 +8,8 @@ mod retirement_page;
 mod marker_scan_page;
 #[path = "../../../rust/crates/tx/src/transact/address_close/marker/emission.rs"]
 mod marker_emission;
+#[path = "../../../rust/crates/tx/src/transact/address_close/presence_fold/admission.rs"]
+mod presence_fold;
 #[path = "../../../rust/crates/reclaim/src/erase.rs"]
 mod production;
 #[path = "../../../rust/crates/index/src/branches/store/closure_fence/admission.rs"]
@@ -183,6 +185,29 @@ fn a_presence_delta_requires_the_original_or_a_receipt() {
     assert(settled == PresenceDisposition::Settled);
     assert(absent == PresenceDisposition::Pending && substituted == PresenceDisposition::Pending
         && contradictory == PresenceDisposition::Pending && unrelated == PresenceDisposition::Pending);
+}
+
+fn a_presence_fold_needs_exact_membership_and_exact_total() {
+    let exact = presence_fold::exact_fold(2, 3, 3, true, 8, 8);
+    let omitted = presence_fold::exact_fold(2, 2, 3, true, 8, 8);
+    let subtotal = presence_fold::exact_fold(2, 3, 3, true, 8, 9);
+    assert(exact && !omitted && !subtotal);
+}
+
+fn a_folded_delta_must_still_belong_to_the_original_base_chain() {
+    let exact = presence_fold::admits_folded_delta(true, true, true, true, 1, 2, 3, 4);
+    let after_base = presence_fold::admits_folded_delta(true, true, true, true, 1, 2, 5, 4);
+    let replaced = presence_fold::admits_folded_delta(true, true, true, false, 1, 2, 3, 4);
+    let other_original = presence_fold::admits_folded_delta(false, true, true, true, 1, 2, 3, 4);
+    assert(exact && !after_base && !replaced && !other_original);
+}
+
+fn retiring_folded_presence_removes_its_signed_sum() {
+    let entering = presence_fold::corrected_count(8, 1);
+    let leaving = presence_fold::corrected_count(8, -1);
+    let no_change = presence_fold::corrected_count(8, 0);
+    let overflow = presence_fold::corrected_count(i64::MAX, -1);
+    assert(entering == Some(7) && leaving == Some(9) && no_change == Some(8) && overflow.is_none());
 }
 
 fn an_empty_marker_scan_is_terminal_only() {

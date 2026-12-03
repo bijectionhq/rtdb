@@ -41,6 +41,12 @@
     "proof::marker_emission::admits_native_claim_delta": "rust/crates/tx/src/transact/address_close/marker/emission.rs",
     "proof::marker_emission::presence_disposition": "rust/crates/tx/src/transact/address_close/marker/emission.rs",
     "proof::a_presence_delta_requires_the_original_or_a_receipt": "verification/verus/erase_kernel/proof.rs",
+    "proof::presence_fold::exact_fold": "rust/crates/tx/src/transact/address_close/presence_fold/admission.rs",
+    "proof::presence_fold::admits_folded_delta": "rust/crates/tx/src/transact/address_close/presence_fold/admission.rs",
+    "proof::presence_fold::corrected_count": "rust/crates/tx/src/transact/address_close/presence_fold/admission.rs",
+    "proof::a_presence_fold_needs_exact_membership_and_exact_total": "verification/verus/erase_kernel/proof.rs",
+    "proof::a_folded_delta_must_still_belong_to_the_original_base_chain": "verification/verus/erase_kernel/proof.rs",
+    "proof::retiring_folded_presence_removes_its_signed_sum": "verification/verus/erase_kernel/proof.rs",
     "proof::a_claim_emission_is_one_signed_unit": "verification/verus/erase_kernel/proof.rs",
     "proof::a_marker_manifest_counts_actual_emissions": "verification/verus/erase_kernel/proof.rs",
     "proof::a_present_departure_marker_differs_from_an_absent_write": "verification/verus/erase_kernel/proof.rs",
@@ -400,6 +406,38 @@
         {
           "file": "rust/crates/tx/src/transact/address_close/scan/page.rs",
           "function": "publishes_native_completion",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "presence_fold_accepts_an_inexact_total": {
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/address_close/presence_fold/admission.rs",
+          "find": "&& all_deletes && actual == proposed as i128",
+          "replace": "&& all_deletes && actual <= proposed as i128"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/address_close/presence_fold/admission.rs",
+          "function": "exact_fold",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "presence_removal_trusts_a_replaced_fold_base": {
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/address_close/presence_fold/admission.rs",
+          "find": "original && exact_membership && folded_through && exact_base\n        && publication",
+          "replace": "original && exact_membership && folded_through\n        && publication"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/address_close/presence_fold/admission.rs",
+          "function": "admits_folded_delta",
           "category": "postcondition not satisfied"
         }
       ]

@@ -1282,6 +1282,16 @@ impl TransactState {
             }
             seeds.check_append(append, read_guards)?;
         }
+        let presence_fold = if address_close::presence_fold::requested(append) {
+            if !writer.is_some_and(|(_, _, generation, _)| generation > 0) || timed_store.is_some()
+                || close_batch.is_some() || epoch_seeds.is_some() || !append.bounds.is_empty()
+                || !append.derives.is_empty() || append.alternative.is_some()
+            {
+                return Err(store_append_shape());
+            }
+            view.index.require_local_custody()?;
+            Some(address_close::presence_fold::Fold::open(&append.writes[0])?)
+        } else { None };
         let custody_observation = address_close::scan::has_custody_observation(append);
         let settlement = if custody_observation || address_close::settlement::has_settlement(append) {
             let [write] = append.writes.as_slice() else { return Err(store_append_shape()); };
@@ -1307,7 +1317,8 @@ impl TransactState {
         if not_before.zip(before).is_some_and(|(start, end)| start >= end) {
             return Err(Anomaly::incorrect("rtdb.store/empty-window", "The store append's window is empty"));
         }
-        if append.writes.iter().chain(append.alternative.iter().flat_map(|denial| &denial.writes))
+        let first_ordinary_write = usize::from(presence_fold.is_some());
+        if append.writes[first_ordinary_write..].iter().chain(append.alternative.iter().flat_map(|denial| &denial.writes))
             .any(|write| owns_address_key(&write.key))
             || append.bounds.iter().any(|bound| owns_address_key(&bound.key) || is_contribution_key(&bound.key))
         {
@@ -1575,7 +1586,7 @@ impl TransactState {
                 let writes = if is_denial {
                     &append.alternative.as_ref().expect("A selected denial has writes").writes
                 } else {
-                    &append.writes
+                    &append.writes[first_ordinary_write..]
                 };
                 let stamped = match stamped_group {
                     Some(stamped) => stamped,
@@ -1626,9 +1637,13 @@ impl TransactState {
                     else { marker_publications.writes(&derived, &stamped, &bound_updates, stamp)? };
                 let settlement_writes = settlement.as_ref().map(|settlement| settlement.stage(view.index))
                     .transpose()?.unwrap_or_default();
+                let presence_writes = if let Some(fold) = presence_fold {
+                    let prior = view.index.view(MAIN_BRANCH, At::Latest, Layer::Merged, guard_time)?;
+                    fold.stage(&prior, stamp, &stamped)?
+                } else { Vec::new() };
                 let bound_writes = bound_updates.into_iter().map(|(key, next)| (key, Some(next.to_be_bytes().to_vec())));
                 for (key, value) in derived.into_iter().chain(stamped).chain(bound_writes).chain(address_writes)
-                    .chain(seed_writes).chain(marker_writes).chain(settlement_writes)
+                    .chain(seed_writes).chain(marker_writes).chain(settlement_writes).chain(presence_writes)
                 {
                     let id = EntityId::Binary(key);
                     // Consecutive puts and deletes keep their order, so a later write of a key wins.

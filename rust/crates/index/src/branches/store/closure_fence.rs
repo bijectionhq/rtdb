@@ -24,6 +24,9 @@ pub const SCANNED: &[u8] = b"\x00\x04hostowned.closure-scan-page.v2\x00\x01";
 pub const SCAN_NATIVE_COMPLETION: &[u8] = b"\x00\x04hostowned.closure-scan-native-completion.v1\x00\x01";
 pub const COMPACT_OWNER: &[u8] = b"\x00\x04hostowned.closure-compact-owner.v1\0\x01";
 pub const PRESENCE_RETIRED: &[u8] = b"\x00\x04hostowned.closure-presence-retired.v1\0\x01";
+pub const PRESENCE_FOLD_REQUEST: &[u8] = b"\x00\x04hostowned.presence-fold-request.v1\0\x01";
+pub const PRESENCE_FOLD_HEAD: &[u8] = b"\x00\x04hostowned.presence-fold-head.v1\0\x01";
+pub const PRESENCE_FOLD_MEMBER: &[u8] = b"\x00\x04hostowned.presence-fold-member.v1\0\x01";
 const RECEIPT: &[u8] = b"owned.receipt";
 const JOURNAL: &[u8] = b"owned.journal";
 const RELATION: &[u8] = b"owned.relation";
@@ -36,7 +39,8 @@ const PENDING: &[u8] = b"\x00\x04hostowned.closure-pending.v1\x00\x01";
 const READY_FROM: &[u8] = b"\x00\x04hostowned.closure-ready-from.v1\x00\x01";
 const SURVIVOR_SELECTION: &[u8] = b"\x00\x04hostowned.closure-selection.v1\0\x01";
 pub const SURVIVOR_REPORT: &[u8] = b"\x00\x04hostowned.closure-settlement.v2\0\x01";
-const PRIVATE_ROWS: &[&[u8]] = &[PENDING, READY_FROM, SURVIVOR_SELECTION, SCAN_ROUTES, SCAN_PROGRESS, SCANNED, SCAN_NATIVE_COMPLETION, COMPACT_OWNER, PRESENCE_RETIRED];
+const PRIVATE_ROWS: &[&[u8]] = &[PENDING, READY_FROM, SURVIVOR_SELECTION, SCAN_ROUTES, SCAN_PROGRESS, SCANNED, SCAN_NATIVE_COMPLETION, COMPACT_OWNER, PRESENCE_RETIRED,
+    PRESENCE_FOLD_REQUEST, PRESENCE_FOLD_HEAD, PRESENCE_FOLD_MEMBER];
 const ORDERS: &[&[u8]] = &[EPOCH, EPOCH_SEED, CLOSED, EPOCH_CLOSE_WINDOW, EPOCH_CLOSE_ROUTES, FACT_CLOSED, FACT_CLOSE_POLICY, FACT_CLOSE_ROUTES, QUEUE, MARKER_PUBLICATION];
 const INVENTORY: &[&[u8]] = &[CONTRIBUTION, FACT_CONTRIBUTION];
 

@@ -14,6 +14,7 @@ const EPOCH_INPUT_BYTES: usize = CLOSE_SOURCE_BYTES + 32 + 8;
 const FACT_INPUT_BYTES: usize = CLOSE_SOURCE_BYTES + LogicalFactId::WIDTH;
 const MAX_EPOCH_EXCLUSIONS: usize = 262_144;
 pub(super) mod marker;
+pub(super) mod presence_fold;
 mod retirement;
 pub(super) mod scan;
 pub(super) mod settlement;
@@ -542,7 +543,8 @@ pub(super) fn check_contribution_record(index: &super::BranchIndex, tx: &super::
     // the predecessor, including the absence of an unsupported certificate.
     let may_certify = !writes.is_empty() && !append.derives.is_empty()
         && tx.receipt.outcome == Outcome::Then;
-    Ok((may_certify || assertion || scan::has_custody_observation(append) || settlement::has_settlement(append)).then_some(request))
+    Ok((may_certify || assertion || scan::has_custody_observation(append) || settlement::has_settlement(append)
+        || presence_fold::requested(append)).then_some(request))
 }
 
 pub(super) struct NoStoreClaims;

@@ -1376,7 +1376,7 @@ fn a_reused_epoch_claim_is_counted_again_after_settlement() {
 #[test]
 fn permanent_presence_scan_replays_the_receipts_and_keeps_other_rows() {
     use ::store::{derive::{self, Derive, DeriveEntry, DeriveInterval, DeriveLevel, DeriveMode, EntryKind}, keys};
-    use rtdb_index::branches::store::closure_fence::{FACT_CONTRIBUTION, PRESENCE_RETIRED};
+    use rtdb_index::branches::store::closure_fence::{FACT_CONTRIBUTION, PRESENCE_FOLD_MEMBER, PRESENCE_FOLD_REQUEST, PRESENCE_RETIRED};
 
     let mut state = TransactState::new(INCARNATION);
     let fence = StoreWriterFence { epoch: 1, writer: Some([3; 16]) };
@@ -1446,9 +1446,35 @@ fn permanent_presence_scan_replays_the_receipts_and_keeps_other_rows() {
     let base = StoreWrite { key: keys::presence_base(place, relation, "field", ::store::Stamp {
         micros: 20, version: ::store::Version(2),
     }), value: Some(1i64.to_be_bytes().to_vec()), key_stamp: None, value_stamp: None };
-    commit(&mut compacted, 5, &admit(store_append(5, 4, vec![], vec![delete(enter.clone()), base], Window::default())));
+    commit(&mut compacted, 5, &admit(store_append(5, 4, vec![], vec![delete(enter.clone()), base.clone()], Window::default())));
     commit(&mut compacted, 6, &close(6));
     assert!(scan(&compacted, 7).is_none());
+
+    let mut certified = state.clone();
+    let (key, offset) = keys::pending_place_journal(place);
+    let journal = StoreWrite { key, value: Some(Vec::new()), key_stamp: Some(offset), value_stamp: None };
+    let marker = StoreWrite { key: PRESENCE_FOLD_REQUEST.to_vec(), value: Some(base.key.clone()), key_stamp: None, value_stamp: None };
+    let fold = |writes| admit(store_append(5, 4, vec![], writes, Window::default()));
+    assert_eq!(refused(&certified, &fold(vec![marker.clone(), base.clone(), journal.clone()]), 5, 50),
+        "rtdb.store/presence-fold");
+    let wrong = StoreWrite { value: Some(2i64.to_be_bytes().to_vec()), ..base.clone() };
+    assert_eq!(refused(&certified, &fold(vec![marker.clone(), delete(enter.clone()), wrong, journal.clone()]), 5, 50),
+        "rtdb.store/presence-fold");
+    let prepared = plan(&certified, &fold(vec![marker, delete(enter.clone()), base.clone(), journal]), 5, 50, DEFAULT);
+    let TransactionRecord::Tx(tx) = prepared.record() else { panic!("expected an ordered presence fold"); };
+    let mut missing_membership = tx.clone();
+    missing_membership.effects.retain(|effect| !matches!(effect, BranchEffect::Write { event, .. }
+        if matches!(&event.id, EntityId::Binary(key) if key.starts_with(PRESENCE_FOLD_MEMBER))));
+    assert!(certified.clone().apply(5, TransactionRecord::Tx(missing_membership)).is_err());
+    apply(&mut certified, 5, prepared.record()).unwrap();
+    commit(&mut certified, 6, &close(6));
+    let folded = scan(&certified, 7).expect("the authenticated base covers the missing delta");
+    assert_eq!(address_close::scan::native_completed_count(&folded), Some(2));
+    certified.apply(7, TransactionRecord::Tx(folded)).unwrap();
+    let view = certified.index().view(MAIN_BRANCH, At::Latest, Layer::Merged, Timestamp(70)).unwrap();
+    assert_eq!(view.store_value(&base.key).unwrap(), Some(0i64.to_be_bytes().as_slice()));
+    assert!(view.store_value(&leave).unwrap().is_none());
+    assert_eq!(view.store_value(&other_row).unwrap(), Some(1i64.to_be_bytes().as_slice()));
 
     commit(&mut state, 5, &close(5));
     let first = scan(&state, 6).expect("live presence deltas have a terminal scan");

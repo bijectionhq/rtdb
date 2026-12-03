@@ -699,6 +699,12 @@ impl StoreAppendInput {
         {
             return Err(Status::permission_denied("An address close requires the current unscoped Store writer generation"));
         }
+        use rtdb_index::branches::store::closure_fence::PRESENCE_FOLD_REQUEST;
+        if writes.iter().any(|write| write.key.starts_with(PRESENCE_FOLD_REQUEST))
+            && (!admits_native_write || request.writer_fence.as_ref().is_none_or(|fence| fence.generation == 0))
+        {
+            return Err(Status::permission_denied("A presence fold requires the current unscoped Store writer generation"));
+        }
         let validation = append_decode::is_validation_append(
             writes.is_empty() && address_closes.is_empty() && epoch_seeds.is_none(),
             bounds.is_empty(), request.derives.is_empty(),
