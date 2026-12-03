@@ -176,9 +176,6 @@ impl CollectionObserver for Registry {
         }
     }
     fn trie_deleted(&self, elapsed: Duration) { self.record_duration(ExecutionTimer::TrieDelete, elapsed); }
-    fn block_file_deleted(&self, elapsed: Duration) { self.record_duration(ExecutionTimer::BlockFileDelete, elapsed); }
-    fn table_block_file_deleted(&self, elapsed: Duration) { self.record_duration(ExecutionTimer::TableBlockFileDelete, elapsed); }
-    fn offloaded_payload_deleted(&self, elapsed: Duration) { self.record_duration(ExecutionTimer::OffloadedPayloadDelete, elapsed); }
 }
 impl Registry {
     fn provider_snapshot(&self) -> Result<(Vec<Arc<dyn CatalogMetrics>>, Arc<MemoryReservation>)> {
@@ -390,13 +387,8 @@ mod tests {
             assert!(registry.metrics().unwrap().rows().iter().any(|row| matches!(row, CatalogMetric::Timer { name, count: 0, .. } if name == expected)), "{expected}");
         }
         CollectionObserver::trie_deleted(registry.as_ref(), Duration::from_nanos(10));
-        CollectionObserver::block_file_deleted(registry.as_ref(), Duration::from_nanos(20));
-        CollectionObserver::table_block_file_deleted(registry.as_ref(), Duration::from_nanos(30));
-        CollectionObserver::offloaded_payload_deleted(registry.as_ref(), Duration::from_nanos(40));
         let rows = registry.metrics().unwrap();
-        for expected in ["xtdb.gc.tries.delete.timer", "xtdb.gc.block_files.delete.timer", "xtdb.gc.table_block_files.delete.timer", "xtdb.gc.offloaded_payloads.delete.timer"] {
-            assert!(rows.rows().iter().any(|row| matches!(row, CatalogMetric::Timer { name, count: 1, .. } if name == expected)), "{expected}");
-        }
+        assert!(rows.rows().iter().any(|row| matches!(row, CatalogMetric::Timer { name, count: 1, .. } if name == "xtdb.gc.tries.delete.timer")));
     }
     #[tokio::test]
     async fn closing_step_preserves_cumulative_catalog_totals_and_timer_percentiles() {

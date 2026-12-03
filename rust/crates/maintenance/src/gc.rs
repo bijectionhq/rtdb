@@ -9,10 +9,17 @@ use rtdb_storage::{
         names::ObjectCoordinate,
     },
 };
-use rtdb_types::{Anomaly, Result, kernel::ObjectName};
+use rtdb_types::{Anomaly, Result, TableRef, kernel::ObjectName};
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use tokio_util::sync::CancellationToken;
+
+pub trait CollectionObserver: Send + Sync {
+    fn table_failed(&self, table: Option<&TableRef>, error: &Anomaly);
+    /// The time taken to delete one collected object, as XTDB's `xtdb.gc.tries.delete.timer`.
+    fn trie_deleted(&self, _elapsed: Duration) {}
+}
 
 /// Acquires the writer's publication lock and captures the applied history.
 #[async_trait]
@@ -38,6 +45,7 @@ pub struct ReclamationCollector {
     ledger: Arc<ReclamationLedger>,
     store: Arc<dyn ObjectStore>,
     removals: Arc<dyn RemovalPublisher>,
+    observer: Arc<dyn CollectionObserver>,
     deleter: ReclamationDeleter,
 }
 
@@ -48,6 +56,7 @@ impl ReclamationCollector {
         ledger: Arc<ReclamationLedger>,
         store: Arc<dyn ObjectStore>,
         removals: Arc<dyn RemovalPublisher>,
+        observer: Arc<dyn CollectionObserver>,
     ) -> Self {
         let deleter = ReclamationDeleter::new(&ledger, Arc::clone(&store));
         Self {
@@ -55,6 +64,7 @@ impl ReclamationCollector {
             ledger,
             store,
             removals,
+            observer,
             deleter,
         }
     }
@@ -143,8 +153,10 @@ impl ReclamationCollector {
             if cancellation.is_cancelled() {
                 return Err(crate::closed());
             }
-            if let Err(error) = self.settle_grant(grant, cancellation).await {
-                failure.get_or_insert(error);
+            let started = Instant::now();
+            match self.settle_grant(grant, cancellation).await {
+                Ok(()) => self.observer.trie_deleted(started.elapsed()),
+                Err(error) => { failure.get_or_insert(error); }
             }
         }
         failure.map_or(Ok(()), Err)
@@ -173,7 +185,9 @@ impl ReclamationCollector {
 #[async_trait]
 impl CycleWorker for ReclamationCollector {
     async fn collect(&self, cancellation: &CancellationToken) -> Result<()> {
-        self.run_cycle(&[], cancellation).await
+        let outcome = self.run_cycle(&[], cancellation).await;
+        if let Err(error) = &outcome { self.observer.table_failed(None, error); }
+        outcome
     }
 }
 
@@ -196,6 +210,12 @@ mod tests {
     };
 
     use super::*;
+
+    struct IgnoredFailures;
+
+    impl CollectionObserver for IgnoredFailures {
+        fn table_failed(&self, _: Option<&TableRef>, _: &Anomaly) {}
+    }
 
     #[derive(Default)]
     struct RecordedRemovals(std::sync::Mutex<Vec<ObjectName>>);
@@ -323,7 +343,7 @@ mod tests {
         let retained_key = retained.key().unwrap();
         let removals = Arc::new(RecordedRemovals::default());
         let collector = ReclamationCollector::new(history.clone(), Arc::clone(&ledger), Arc::clone(&store),
-            Arc::clone(&removals) as Arc<dyn RemovalPublisher>);
+            Arc::clone(&removals) as Arc<dyn RemovalPublisher>, Arc::new(IgnoredFailures));
         let cancellation = CancellationToken::new();
         assert!(collector.collect(&cancellation).await.is_err());
         let pending = ledger.read().await.unwrap();
