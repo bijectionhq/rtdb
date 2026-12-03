@@ -3,7 +3,7 @@ use rtdb_tx::adapter as tx;
 use rtdb_types::{TableRef, Timestamp, kernel::Digest};
 use tonic::Status;
 
-use crate::{Outcome, Rows, SubmitResult, proto};
+use crate::{DatabaseId, Outcome, Rows, SubmitResult, WriterBinding, proto};
 
 #[derive(Debug)]
 pub enum DataSubmitError {
@@ -23,27 +23,36 @@ pub enum SubmitDecision {
 }
 
 /// Resolve a lowered request against the predecessor confirmed by the writer.
+/// A predecessor in another journal than the binding's has superseded it and refuses `Fenced`.
 pub fn resolve_submit(
+    writer: &WriterBinding,
     predecessor: &impl tx::Predecessor,
     principal: Digest,
     request: &tx::Submit,
     observed: Timestamp,
     lead_micros: u64,
 ) -> Outcome<SubmitDecision> {
-    if predecessor.head().cut.incarnation.0 != request.incarnation {
-        return Err(proto::refusal::Reason::IncarnationMismatch(proto::Empty {}));
-    }
-    match tx::resolve(predecessor, principal, request, observed, lead_micros)
-        .map_err(submit_refusal)?
+    if predecessor.head().cut.incarnation != writer.journal
+        || request.incarnation != writer.journal.0
     {
-        tx::Resolution::Replay(recorded) => Ok(SubmitDecision::Reply(complete_submit(recorded))),
+        return Err(proto::refusal::Reason::Fenced(proto::refusal::Fenced {
+            epoch: None,
+        }));
+    }
+    let database = writer.database;
+    match tx::resolve(predecessor, principal, request, observed, lead_micros)
+        .map_err(|refusal| submit_refusal(database, refusal))?
+    {
+        tx::Resolution::Replay(recorded) => {
+            Ok(SubmitDecision::Reply(complete_submit(database, recorded)))
+        }
         tx::Resolution::Validated {
             head,
             branch,
             requested,
         } => Ok(SubmitDecision::Reply(SubmitResult::Validated(
             proto::Validated {
-                cut: Some(cut(head)),
+                cut: Some(cut(database, head)),
                 took_alternative: branch == tx::Branch::Alternative,
                 requested_micros: Some(requested.0),
             },
@@ -52,34 +61,34 @@ pub fn resolve_submit(
     }
 }
 
-/// Convert the outcome of an already applied record or a retained receipt.
-pub fn complete_submit(recorded: tx::Recorded) -> SubmitResult {
+/// Convert the outcome of an already applied record or a retained receipt of `database`.
+pub fn complete_submit(database: DatabaseId, recorded: tx::Recorded) -> SubmitResult {
     match recorded {
         tx::Recorded::Applied {
             head,
             branch,
             batch_digest,
         } => SubmitResult::Applied(proto::Applied {
-            cut: Some(cut(head)),
+            cut: Some(cut(database, head)),
             took_alternative: branch == tx::Branch::Alternative,
             batch_digest: Bytes::copy_from_slice(&batch_digest),
         }),
         tx::Recorded::Refused { head, cause } => SubmitResult::RecordedRefusal {
-            cut: cut(head),
-            reason: submit_refusal(cause),
+            cut: cut(database, head),
+            reason: submit_refusal(database, cause),
         },
     }
 }
 
-fn cut(head: tx::Head) -> proto::Cut {
+fn cut(database: DatabaseId, head: tx::Head) -> proto::Cut {
     proto::Cut {
-        incarnation: Bytes::copy_from_slice(&head.cut.incarnation.0),
+        database_id: database.to_wire(),
         position: head.cut.through.0,
         time_micros: head.time.map(|time| time.0),
     }
 }
 
-fn submit_refusal(refusal: tx::Refusal) -> proto::refusal::Reason {
+fn submit_refusal(database: DatabaseId, refusal: tx::Refusal) -> proto::refusal::Reason {
     use proto::{
         Empty,
         refusal::{self, Reason},
@@ -131,21 +140,26 @@ fn submit_refusal(refusal: tx::Refusal) -> proto::refusal::Reason {
         }
         tx::Refusal::HistoryRegressed { head } => {
             Reason::JournalRegressed(refusal::JournalRegressed {
-                head: Some(cut(head)),
+                head: Some(cut(database, head)),
             })
         }
     }
 }
 
-/// Lower a data-only program while retaining its Arrow byte buffers.
+/// Lower a data-only program for the bound writer's journal while retaining its Arrow byte buffers.
 /// A permit-backed operation in either branch requires the ordered control port.
 pub fn lower_data_submit(
+    writer: &WriterBinding,
     request: &proto::SubmitRequest,
     rows: &Rows,
 ) -> Result<tx::Submit, DataSubmitError> {
     use proto::alternative::Condition;
 
     crate::validate::submit(request, rows)?;
+    writer
+        .database
+        .admit(&request.database_id)
+        .map_err(|_| Status::invalid_argument("adapter submission names another database"))?;
     let invalid = || Status::invalid_argument("invalid adapter submission");
     let alternative = request
         .alternative
@@ -178,11 +192,7 @@ pub fn lower_data_submit(
         })
         .transpose()?;
     Ok(tx::Submit {
-        incarnation: request
-            .incarnation
-            .as_ref()
-            .try_into()
-            .map_err(|_| invalid())?,
+        incarnation: writer.journal.0,
         retry_key: request.retry_key.to_vec(),
         requested: Timestamp(request.requested_micros.ok_or_else(invalid)?),
         guards: request
@@ -262,7 +272,7 @@ fn lower_mutations(
             }
             Some(Op::Delete(delete)) => Ok(tx::Op::Delete(lower_key(delete, rows)?.0)),
             Some(Op::Add(add)) => Ok(tx::Op::Add(lower_add(add, rows)?)),
-            Some(Op::Erase(_) | Op::Floor(_) | Op::DropTable(_)) => {
+            Some(Op::Floor(_) | Op::DropTable(_)) => {
                 Err(DataSubmitError::RequiresOrderedControl)
             }
             None => Err(Status::invalid_argument("missing adapter mutation").into()),

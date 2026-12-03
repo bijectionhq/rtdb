@@ -2,42 +2,54 @@
 //!
 //! A pin keeps the history floor, and with it the compaction horizon, at or below its time until it is released or
 //! expires. It holds the database's own files, so erasure reaches what it keeps as it reaches any other history.
-//! Expiry goes by the folded head's system time, never a clock, so holder, followers and roots drop a pin alike.
+//! A pin expires once the folded keeper-witnessed lower bound on now reaches its expiry: never by a node's clock, nor
+//! by a batch's system time, which a writer's clock stamps. Holder, followers and roots fold the same witnesses, so
+//! they drop a pin alike. A database holds at most its quota of pins; one more refuses `Overloaded{pins}`.
 
-use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
+use rtdb_types::{Anomaly, AnomalyCategory, OverloadCause, PIN_OUT_OF_WINDOW, Result, Timestamp};
 use serde::{Deserialize, Serialize};
 
 use super::{FoldMeta, MAX_HISTORY_WINDOW};
 
-/// A folded pin: it holds history from `time` while the head's system time is below `expires`.
+/// A folded pin: it holds history from `time` while the folded keeper-witnessed lower bound is below `expires`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HeldPin {
     pub time: Timestamp,
     pub expires: Timestamp,
 }
 
+impl HeldPin {
+    fn holds(&self, witnessed_lo: Option<Timestamp>) -> bool {
+        witnessed_lo.is_none_or(|lo| lo < self.expires)
+    }
+}
+
 impl FoldMeta {
     /// The pin `name`, while it holds.
     pub fn pin(&self, name: &str) -> Option<HeldPin> {
-        self.pins.get(name).copied().filter(|pin| self.head.system_time < pin.expires)
+        self.pins.get(name).copied().filter(|pin| pin.holds(self.witnessed_lo))
     }
 
     /// The lowest time any pin still holds, which the history floor and the compaction horizon stay at or below.
     pub fn oldest_pin(&self) -> Option<Timestamp> {
-        self.pins.values().filter(|pin| self.head.system_time < pin.expires).map(|pin| pin.time).min()
+        self.pins.values().filter(|pin| pin.holds(self.witnessed_lo)).map(|pin| pin.time).min()
     }
 
     /// The pins that still hold, by name.
     pub fn pins(&self) -> impl Iterator<Item = (&String, HeldPin)> + '_ {
-        self.pins.iter().filter(|(_, pin)| self.head.system_time < pin.expires).map(|(name, pin)| (name, *pin))
+        self.pins.iter().filter(|(_, pin)| pin.holds(self.witnessed_lo)).map(|(name, pin)| (name, *pin))
     }
 
     pub(super) fn apply_pin(&mut self, name: String, pin: HeldPin) -> Result<()> {
         let most = i64::try_from(MAX_HISTORY_WINDOW.as_micros()).unwrap_or(i64::MAX);
         if pin.expires <= pin.time || pin.expires.0.saturating_sub(pin.time.0) > most {
-            return Err(Anomaly::incorrect("rtdb/pin-expiry", "A pin expires after its time and within the maximum history window of it"));
+            return Err(Anomaly::incorrect(PIN_OUT_OF_WINDOW, "A pin expires after its time and within the maximum history window of it")
+                .with_context("latest-until", pin.time.0.saturating_add(most).into()));
         }
         self.expire_pins();
+        if !self.pins.contains_key(&name) && self.pins.len() >= self.limits.pins {
+            return Err(Anomaly::overloaded(OverloadCause::Pins));
+        }
         match self.pins.get(&name) {
             Some(held) if held.time == pin.time => {
                 self.pins.insert(name, HeldPin { expires: held.expires.max(pin.expires), ..pin });
@@ -54,9 +66,9 @@ impl FoldMeta {
         self.expire_pins();
     }
 
-    fn expire_pins(&mut self) {
-        let now = self.head.system_time;
-        let expired: Vec<_> = self.pins.iter().filter(|(_, held)| held.expires <= now)
+    pub(super) fn expire_pins(&mut self) {
+        let witnessed_lo = self.witnessed_lo;
+        let expired: Vec<_> = self.pins.iter().filter(|(_, held)| !held.holds(witnessed_lo))
             .map(|(name, _)| name.clone()).collect();
         for name in expired {
             self.pins.remove(&name);
@@ -85,25 +97,37 @@ mod tests {
         Ok(())
     }
 
+    fn witnessed(lo: i64) -> FoldMetaEffect {
+        FoldMetaEffect::Witnessed { lo: Timestamp(lo) }
+    }
+
     #[test]
-    fn a_pin_is_bounded_by_the_maximum_window_and_expires_by_folded_time() -> Result<()> {
+    fn a_pin_beyond_the_window_is_refused_out_of_window() -> Result<()> {
         let most = i64::try_from(MAX_HISTORY_WINDOW.as_micros()).unwrap();
         let meta = FoldMeta::new([1; 16]);
-        assert_eq!(meta.apply(pin("long", 0, most + 1)).unwrap_err().code, "rtdb/pin-expiry");
-        assert_eq!(meta.apply(pin("backwards", 5, 5)).unwrap_err().code, "rtdb/pin-expiry");
-        let held = meta.apply(pin("nightly", 0, 10))?;
-        let later = held.advance(crate::head::Cut { basis: rtdb_types::rtdb_v1::Basis::new([1; 16], 1), system_time: Timestamp(10) })?;
-        assert_eq!(later.oldest_pin(), None, "an expired pin stops holding once the folded head reaches its expiry");
-        assert!(later.pin("nightly").is_none());
+        let beyond = meta.apply(pin("long", 0, most + 1)).unwrap_err();
+        assert_eq!(beyond.code, PIN_OUT_OF_WINDOW);
+        assert_eq!(beyond.context.get("latest-until").and_then(|until| until.as_i64()), Some(most));
+        assert_eq!(meta.apply(pin("backwards", 5, 5)).unwrap_err().code, PIN_OUT_OF_WINDOW);
+        Ok(())
+    }
+
+    #[test]
+    fn a_pin_expires_by_the_witnessed_lower_bound_and_never_by_the_folded_batch_time() -> Result<()> {
+        let held = FoldMeta::new([1; 16]).apply(pin("nightly", 0, 10))?;
+        let stamped = held.advance(crate::head::Cut { basis: rtdb_types::rtdb_v1::Basis::new([1; 16], 1), system_time: Timestamp(50) })?;
+        assert!(stamped.pin("nightly").is_some(), "a writer's batch time past the expiry does not expire the pin");
+        assert!(stamped.apply(witnessed(9))?.pin("nightly").is_some());
+        let later = stamped.apply(witnessed(10))?;
+        assert_eq!(later.oldest_pin(), None, "the pin stops holding once the witnessed lower bound reaches its expiry");
+        assert_eq!(later.apply(witnessed(3))?.witnessed_lo(), Some(Timestamp(10)), "the witnessed bound never falls");
         Ok(())
     }
 
     #[test]
     fn a_pin_name_is_reusable_at_expiry_and_release_removes_elapsed_pins() -> Result<()> {
         let held = FoldMeta::new([1; 16]).apply(pin("snapshot", 0, 10))?;
-        let expired = held.advance(crate::head::Cut {
-            basis: rtdb_types::rtdb_v1::Basis::new([1; 16], 1), system_time: Timestamp(10),
-        })?;
+        let expired = held.apply(witnessed(10))?;
         let reused = expired.apply(pin("snapshot", 5, 15))?;
         assert_eq!(reused.pin("snapshot"), Some(HeldPin { time: Timestamp(5), expires: Timestamp(15) }));
 
@@ -113,11 +137,13 @@ mod tests {
     }
 
     #[test]
-    fn the_pin_quota_refuses_busy() -> Result<()> {
+    fn the_pin_quota_refuses_overloaded_pins() -> Result<()> {
+        assert_eq!(FoldMetaLimits::default().pins, 64);
         let limits = FoldMetaLimits { pins: 1, ..FoldMetaLimits::default() };
         let meta = FoldMeta::new([1; 16]).with_limits(limits).apply(pin("first", 1, 100))?;
         let error = meta.apply(pin("second", 2, 100)).unwrap_err();
-        assert_eq!((error.code.as_str(), error.category), ("rtdb/fold-meta-full", AnomalyCategory::Busy));
+        assert_eq!(error.code, OverloadCause::Pins.code());
+        assert!(meta.apply(pin("first", 1, 100)).is_ok(), "a repeat of a held pin is not a new one");
         Ok(())
     }
 }

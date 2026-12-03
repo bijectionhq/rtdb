@@ -824,7 +824,7 @@ async fn an_erase_taints_the_files_before_it_and_their_compaction_clears_the_tai
     let built = worker.build(&rollup, &cancellation).await.unwrap().expect("the L0 roll-up is offered");
     assert_eq!(writer.accept_job(JobReply::Built(built)).await.unwrap(), Some(rtdb_index::catalog::Decision::Applied));
 
-    let erased = writer.transact(&request(3, Op::Erase { table: table(), ids: vec![EntityId::Integer(1)] })).await.unwrap().basis.position();
+    let erased = writer.transact(&request(3, Op::Erase { table: table(), ids: vec![EntityId::Integer(1)], permit_digest: None })).await.unwrap().basis.position();
     writer.transact(&put(4, 4, "after")).await.unwrap();
     writer.flush().await.unwrap().expect("live rows are due");
     let tainted = |writer: &MultiDatabase| {
@@ -852,7 +852,7 @@ async fn an_erase_taints_the_files_before_it_and_their_compaction_clears_the_tai
 }
 
 fn erase(key: u8, id: i64) -> Transact {
-    request(key, Op::Erase { table: table(), ids: vec![EntityId::Integer(id)] })
+    request(key, Op::Erase { table: table(), ids: vec![EntityId::Integer(id)], permit_digest: None })
 }
 
 fn applied(writer: &MultiDatabase, ancestor: Uuid) -> u64 {
@@ -913,7 +913,7 @@ async fn a_notice_names_its_rows_by_oid_and_keyed_iid_and_the_child_erases_the_e
     let mut child = cell.writer(CHILD, 1).await;
     let subject = EntityId::String(SUBJECT.into());
 
-    let erased = parent.transact(&request(3, Op::Erase { table: table(), ids: vec![subject.clone()] })).await.unwrap().basis.position();
+    let erased = parent.transact(&request(3, Op::Erase { table: table(), ids: vec![subject.clone()], permit_digest: None })).await.unwrap().basis.position();
     let directory = rtdb_store::ObjectKey::new(format!("data/{}/erasures", parent.options.domain)).unwrap();
     let written = parent.store.list(Some(&directory)).await.unwrap();
     assert!(written.len() >= 2, "the erase wrote its notice and a page");
@@ -966,7 +966,7 @@ async fn an_erase_leaves_no_sketch_of_the_erased_table_holding_its_values() {
     assert!(sketches(&writer).is_some_and(|hlls| !hlls.is_empty()), "the flush sketched the subject's values");
 
     writer.transact(&put(3, 3, "before the erase")).await.unwrap();
-    writer.transact(&request(4, Op::Erase { table: table(), ids: vec![EntityId::String(SUBJECT.into())] })).await.unwrap();
+    writer.transact(&request(4, Op::Erase { table: table(), ids: vec![EntityId::String(SUBJECT.into())], permit_digest: None })).await.unwrap();
     assert_eq!(sketches(&writer).map(|hlls| hlls.len()), Some(0), "the erase dropped every sketch of its table");
     writer.flush().await.unwrap().expect("live rows are due");
     assert_eq!(sketches(&writer).map(|hlls| hlls.len()), Some(0), "a tail from before the erase adds no sketch");
@@ -1008,7 +1008,7 @@ async fn a_child_that_dropped_the_table_applies_its_parents_notice_and_skips_the
     assert!(matches!(dropped.outcome, rtdb_tx::transact::Outcome::Then), "{dropped:?}");
 
     let subject = EntityId::String(SUBJECT.into());
-    let erased = parent.transact(&request(3, Op::Erase { table: table(), ids: vec![subject] })).await.unwrap().basis.position();
+    let erased = parent.transact(&request(3, Op::Erase { table: table(), ids: vec![subject], permit_digest: None })).await.unwrap().basis.position();
     child.reclaim_keys().await.unwrap();
     assert_eq!(applied(&child, DATABASE), erased, "the notice is applied, its dropped table skipped rather than refused");
 }
@@ -1020,7 +1020,7 @@ async fn a_child_forked_between_its_parents_erase_and_rewrite_drops_the_erased_r
     cell.create(DATABASE).await;
     let mut parent = cell.writer(DATABASE, 1).await;
     write_subject(&mut parent, 1).await;
-    parent.transact(&request(4, Op::Erase { table: table(), ids: vec![EntityId::String(SUBJECT.into())] })).await.unwrap();
+    parent.transact(&request(4, Op::Erase { table: table(), ids: vec![EntityId::String(SUBJECT.into())], permit_digest: None })).await.unwrap();
     let (at, root) = parent.retained_root(None).await.unwrap();
     parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
@@ -1249,7 +1249,10 @@ async fn compact_all(cell: &Cell, inc: Uuid, writer: &mut MultiDatabase) {
     }
 }
 
-const NEVER: Timestamp = Timestamp(i64::MAX);
+/// The latest expiry a pin at `time` may take.
+fn longest(time: Timestamp) -> Timestamp {
+    Timestamp(time.0 + i64::try_from(rtdb_index::fold_meta::MAX_HISTORY_WINDOW.as_micros()).unwrap())
+}
 
 /// A database whose one-microsecond window has passed the first of three flushed writes, a second apart, with a pin
 /// at the first's time taken before the window passed it.
@@ -1260,7 +1263,7 @@ async fn pinned_past_the_window(cell: &Cell) -> (MultiDatabase, Timestamp) {
     cell.at(1_000_000);
     let first = writer.transact(&put(1, 1, "pinned")).await.unwrap();
     writer.flush().await.unwrap();
-    writer.pin_time("nightly", first.system_time, NEVER).await.unwrap();
+    writer.pin_time("nightly", first.system_time, longest(first.system_time)).await.unwrap();
     for key in 2..=3u8 {
         cell.at(i64::from(key) * 1_000_000);
         writer.transact(&put(key, i64::from(key), "after the pin")).await.unwrap();
@@ -1276,7 +1279,7 @@ async fn a_pin_holds_the_floor_and_the_horizon_and_its_release_lets_them_rise() 
     assert!(writer.history_floor() <= time, "the pin holds the floor at its time");
     assert!(writer.state().compaction_horizon() <= time, "and the horizon");
     assert_eq!(writer.head().meta.pin("nightly").map(|pin| pin.time), Some(time));
-    assert_eq!(writer.pin_time("nightly", Timestamp(time.0 + 1), NEVER).await.unwrap_err().code, "rtdb/pin-conflict");
+    assert_eq!(writer.pin_time("nightly", Timestamp(time.0 + 1), longest(Timestamp(time.0 + 1))).await.unwrap_err().code, "rtdb/pin-conflict");
 
     writer.release_pin("nightly").await.unwrap();
     writer.release_pin("nightly").await.unwrap();
@@ -1285,22 +1288,21 @@ async fn a_pin_holds_the_floor_and_the_horizon_and_its_release_lets_them_rise() 
     writer.flush().await.unwrap();
     assert!(writer.history_floor() > time, "released, the floor rises with the window");
     assert!(writer.state().compaction_horizon() > time, "and so does the horizon");
-    assert_eq!(writer.pin_time("late", time, NEVER).await.unwrap_err().code, "rtdb/basis-retired", "a pin below the floor is refused");
+    assert_eq!(writer.pin_time("late", time, longest(time)).await.unwrap_err().code, "rtdb/basis-retired", "a pin below the floor is refused");
 }
 
 #[tokio::test]
-async fn a_pin_expires_by_folded_time_within_the_maximum_window() {
+async fn a_pin_beyond_the_maximum_window_is_refused_and_one_within_it_holds() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     let first = writer.transact(&put(1, 1, "pinned")).await.unwrap();
-    let held = writer.pin_time("nightly", first.system_time, NEVER).await.unwrap();
-    let most = i64::try_from(rtdb_index::fold_meta::MAX_HISTORY_WINDOW.as_micros()).unwrap();
-    assert_eq!(held.expires, Timestamp(first.system_time.0 + most), "a pin holds at most the maximum window");
-    cell.at(first.system_time.0 + most + 1);
-    writer.transact(&put(2, 2, "past the expiry")).await.unwrap();
-    assert!(writer.head().meta.pin("nightly").is_none(), "once the folded head passes its expiry, the pin stops holding");
-    assert_eq!(cell.reader(DATABASE).await.head().meta.oldest_pin(), None, "a follower drops it alike");
+    let beyond = writer.pin_time("nightly", first.system_time, Timestamp(longest(first.system_time).0 + 1)).await.unwrap_err();
+    assert_eq!(beyond.code, rtdb_types::PIN_OUT_OF_WINDOW, "a pin is not taken past the maximum window");
+    assert!(writer.head().meta.pin("nightly").is_none());
+    let held = writer.pin_time("nightly", first.system_time, longest(first.system_time)).await.unwrap();
+    assert_eq!(held.expires, longest(first.system_time));
+    assert_eq!(cell.reader(DATABASE).await.head().meta.oldest_pin(), Some(first.system_time), "a follower folds it alike");
 }
 
 #[tokio::test]
@@ -1321,7 +1323,7 @@ async fn an_erase_after_a_pin_is_absent_at_the_pins_time_before_and_after_its_ma
     writer.transact(&put(2, 2, "kept")).await.unwrap();
     writer.flush().await.unwrap();
     let time = writer.head().cut().system_time;
-    writer.pin_time("nightly", time, NEVER).await.unwrap();
+    writer.pin_time("nightly", time, longest(time)).await.unwrap();
     writer.transact(&erase(3, 1)).await.unwrap();
     writer.flush().await.unwrap();
     let child = capped_fork(&cell, &mut writer, time).await;
@@ -1346,7 +1348,7 @@ async fn an_export_names_the_files_at_the_pin_and_refuses_as_superseded_after_a_
     writer.transact(&put(2, 2, "after the pin")).await.unwrap();
     writer.flush().await.unwrap();
     assert_eq!(writer.basis_time(first.basis).await.unwrap(), first.system_time, "an export at a basis pins its batch's time");
-    writer.pin_time("nightly", first.system_time, NEVER).await.unwrap();
+    writer.pin_time("nightly", first.system_time, longest(first.system_time)).await.unwrap();
 
     let manifest = writer.export_pin("nightly").await.unwrap();
     assert_eq!(manifest.cap, Some(first.system_time), "the export reads as of the pin's time");
@@ -1422,7 +1424,7 @@ async fn an_erase_between_the_cut_and_the_fork_moment_never_reaches_the_child_as
     let cut = parent.head().cut().system_time;
     parent.transact(&put(5, 5, "after the cut")).await.unwrap();
     parent.flush().await.unwrap();
-    let erased = parent.transact(&request(6, Op::Erase { table: table(), ids: vec![EntityId::String(SUBJECT.into())] })).await
+    let erased = parent.transact(&request(6, Op::Erase { table: table(), ids: vec![EntityId::String(SUBJECT.into())], permit_digest: None })).await
         .unwrap().basis.position();
     assert!(erased > *written.last().unwrap());
 
@@ -1457,7 +1459,7 @@ async fn an_erase_after_the_root_is_pinned_and_before_the_child_is_born_reaches_
     parent.transact(&put(5, 5, "after the cut")).await.unwrap();
     let point = parent.fork_point(cut).await.unwrap();
     parent.fork(rtdb_lineage::Inc(CHILD), point.at).await.unwrap();
-    let erased = parent.transact(&request(6, Op::Erase { table: table(), ids: vec![EntityId::String(SUBJECT.into())] })).await
+    let erased = parent.transact(&request(6, Op::Erase { table: table(), ids: vec![EntityId::String(SUBJECT.into())], permit_digest: None })).await
         .unwrap().basis.position();
     cell.capped_child(CHILD, DATABASE, point.at, point.root, cut).await;
     let mut child = cell.writer(CHILD, 1).await;
@@ -3135,7 +3137,7 @@ async fn assert_journal_erased(writer: &MultiDatabase, subject_writes: &[u64]) {
 /// Erases the subject from `writer`, finishes the rotation, rewrites every tainted file under the mask and drains the
 /// retired generation, then destroys it at its deadline. Returns the deadline.
 async fn erase_subject_and_destroy(cell: &Cell, inc: Uuid, writer: &mut MultiDatabase, key: u8) -> i64 {
-    writer.transact(&request(key, Op::Erase { table: table(), ids: vec![EntityId::String(SUBJECT.into())] })).await.unwrap();
+    writer.transact(&request(key, Op::Erase { table: table(), ids: vec![EntityId::String(SUBJECT.into())], permit_digest: None })).await.unwrap();
     let deadline = writer.finish_key_rotation().await.unwrap().expect("the erase rotated the generation").unreadable_by.0;
     for round in 0..3 {
         drain(cell, inc, writer, key + 10 + round * 3).await;
@@ -4033,4 +4035,67 @@ async fn a_funded_original_left_pending_by_a_crash_is_refused_by_the_next_term()
     let receipt = successor.tx_status(&[2; 16]).await.unwrap();
     let rtdb_tx::transact::Outcome::Refused { error } = &receipt.outcome else { panic!("{receipt:?}") };
     assert_eq!(error.code, rtdb_tx::transact::LATE_DURABILITY);
+}
+
+fn adapter_erase(key: u8, reach: crate::EraseReach) -> crate::EraseRows {
+    crate::EraseRows {
+        table: table(),
+        key: vec![key; 16],
+        permit_digest: [7; 32],
+        selector: crate::EraseSelector::Keys(vec![b"subject".to_vec()]),
+        reach,
+    }
+}
+
+fn erasable(key: u8) -> Transact {
+    request(key, Op::Declare { table: table(), change: rtdb_tx::transact::Declaration::Erasable })
+}
+
+fn put_binary_subject(key: u8) -> Transact {
+    let mut transact = put(key, 1, "kept");
+    let Op::Put { rows, .. } = &mut transact.ops[0] else { unreachable!() };
+    rows[0].id = EntityId::Binary(b"subject".to_vec());
+    transact
+}
+
+#[tokio::test]
+async fn an_adapter_erase_names_only_an_erasable_table_and_its_retry_returns_the_original_cut_and_deadline() {
+    use crate::EraseReach::IssuerAndDescendants;
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let unknown = writer.erase_rows(adapter_erase(9, IssuerAndDescendants)).await.unwrap_err();
+    assert_eq!(unknown.code, rtdb_types::UNKNOWN_TABLE);
+
+    writer.transact(&put_binary_subject(1)).await.unwrap();
+    let refused = writer.erase_rows(adapter_erase(9, IssuerAndDescendants)).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_types::NOT_ERASABLE, "a table that never declared itself erasable refuses the erase");
+
+    writer.transact(&erasable(2)).await.unwrap();
+    let first = writer.erase_rows(adapter_erase(9, IssuerAndDescendants)).await.unwrap();
+    writer.transact(&put(3, 3, "after")).await.unwrap();
+    let retried = writer.erase_rows(adapter_erase(9, IssuerAndDescendants)).await.unwrap();
+    assert_eq!(retried, first, "an identical retry returns the original cut and erase_by");
+    assert!(first.erase_by >= first.system_time);
+}
+
+#[tokio::test]
+async fn a_family_erase_is_forbidden_below_the_lineage_root_and_unsupported_at_it() {
+    use crate::EraseReach::Family;
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    parent.transact(&put_binary_subject(1)).await.unwrap();
+    parent.transact(&erasable(2)).await.unwrap();
+    parent.flush().await.unwrap().expect("live rows are due");
+    let (at, root) = parent.retained_root(None).await.unwrap();
+    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+    cell.child(DATABASE, at, root).await;
+    let mut child = cell.writer(CHILD, 1).await;
+
+    let forbidden = child.erase_rows(adapter_erase(9, Family)).await.unwrap_err();
+    assert_eq!((forbidden.category, forbidden.code.as_str()), (AnomalyCategory::Forbidden, rtdb_types::ERASE_FAMILY_FORBIDDEN));
+    let unsupported = parent.erase_rows(adapter_erase(9, Family)).await.unwrap_err();
+    assert_eq!(unsupported.category, AnomalyCategory::Unsupported);
+    assert_eq!(unsupported.context.get("feature").and_then(|feature| feature.as_str()), Some("erase.family"));
 }

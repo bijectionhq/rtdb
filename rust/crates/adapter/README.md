@@ -13,6 +13,14 @@ Counters occupy a separate signed i64 column.
 | `changes` | Watch and ChangedKeys | 1 per page, including key ranges, first-touch projection, and bounded long-poll |
 | `hold` | VersionHold and its renewal operations | 1 to create, then 0 renewals |
 | `handoff` | FenceWriter, ClaimWriter, HandoffWriter, and ReadWriterHandoff | 1 per handoff, including the adopted cut |
+| `erase` | Erase as a submit mutation | 1 per erase |
+| `create`, `drop`, `fork`, `restore` | none | 1 per lifecycle action |
+
+Every request names its database by its 16-byte database id; the server never infers it from the connection's name or SNI.
+A request built for a database that reaches a name now bound to another is refused `Gone{REBOUND}`, rescoped to the database the name now names.
+An in-place restore keeps the database id, so a client sees a restore only as the changes marker, never as `Gone`.
+`Gone` means the database was dropped, moved to another pool (rescoped to that pool), declared lost (rescoped to its successor), or rebound.
+Ancestor rows read in a fork carry the ancestor's database id from the fork edge.
 
 The client sends the command schema and request batches without waiting for a response.
 A submit exchange can pipeline independent batches.
@@ -27,8 +35,26 @@ A write-free validation carries both the requested time and the confirmed cut's 
 Read, changes, hold, and handoff each send one request and half-close their input.
 A streamed read uses one cut for all chunks, and its final successful chunk marks complete coverage.
 A changes page advances to its covered position even when selection returns no visible groups.
-A restore ends a changes exchange with the position to rebuild at and the marker to resume after.
+A restore is reported to every cursor that crosses its record, before any page past the record.
+The marker carries `cap`, the last commit position the restore kept visible, `at`, the position of the `Restored` record, and `cap_time_micros`, the cap's system time.
+A cursor at or below `cap` continues past `at` with no rebuild.
+A cursor in `(cap, at)` rebuilds from `cap`, and a resume request there gets the marker or `rtdb/feed-restored`, never a page.
 Feed holds pin the required journal suffix against trimming until history reaches their declared expiry.
+A hold names its `until`; an absent one, or one beyond the maximum history window, refuses `OutOfWindow`.
+A pin expires once the folded keeper-witnessed lower bound on now reaches its `until`, never by a node's clock.
+A database holds at most 64 pins, and one more refuses `Overloaded{pins}`.
+
+Erase is its own command and never a submit mutation.
+It names its rows by entity key or by byte ranges of key, never by iid.
+An identical retry under the same principal-scoped retry key returns the original cut and `erase_by`.
+The permit digest is stored in the erase record for audit and is not judged.
+The table must have been declared erasable; otherwise the erase refuses `NotErasable`, and an undefined table refuses `UnknownTable`.
+`ISSUER_AND_DESCENDANTS` erases in the issuing database and, through erasure notices, in every database forked from it.
+`FAMILY` from a database that is not its lineage root refuses `Forbidden`; from the root it refuses `Unsupported` until family-wide erase is served.
+A byte-range predicate refuses `Unsupported` until the engine resolves it to keys at the latest cut.
+
+The lifecycle actions `create`, `drop`, `fork` and `restore` are each idempotent under a retry key, and are served by the control plane rather than a database route.
+`create` makes a parked database with its history window, `fork` makes a child at a cut, and `restore` goes back in place, keeping the undone head as a fork when `keep_undone` names one.
 Ranked reads use a read of ranked index rows.
 Budget reads belong to RTDB's budget surface.
 
@@ -43,11 +69,13 @@ A caller can request the frame digest for that read cut and the original write p
 The reader obtains both from the same authorized held view, with a genesis anchor for the empty prefix.
 A fold-backed reader can use `held_cut_evidence` to check the retained digest at the admitted cursor.
 A retained digest mismatch requires withdrawing the held view and obtaining the authoritative surviving head.
+The router registers Erase with `erase_exchange` and an `EraseBackend` bound to the admitted database; `rtdb_flight_sql::NodeErase` serves it through the database's single erase entry point.
+The control plane registers the lifecycle verbs with `lifecycle_exchange` and a `LifecycleBackend`.
 The `Backend` performs authorization and executes the request through the ordered resolver, exact read path, authorized fold snapshot, durable retention, or fenced handoff port.
 For Submit, the transport calls `SubmitBackend::bind_writer` once at admission and passes that `WriterBinding` to every ordered submission.
-The backend must check this incarnation and epoch at ordered append and return a typed fence after a handoff supersedes the binding.
+The binding carries the database id, the journal incarnation and the writer epoch; the backend must check the journal and epoch at ordered append and return a typed fence after a handoff supersedes the binding.
 The Hold backend receives a `FeedHoldRequest` with the journal, retry ID, cursor and history-time deadline already decoded.
-It uses `FeedHoldRequest::into_hold` with the admitted incarnation, authenticated client principal and ordered hold ID to construct the journal entry.
+It uses `FeedHoldRequest::into_hold` with the admitted database id, authenticated client principal and ordered hold ID to construct the journal entry.
 The ordered backend scopes retries to the authenticated principal and journal and returns the original applied cut.
 The handoff backend orders publication of the new writer binding with its reply at the committed cut.
 An initial handoff can omit `from_epoch` so the same ordered operation resolves the authenticated current writer.
@@ -64,9 +92,8 @@ A recorded refusal returns its original cut and cause, which can carry a differe
 `select_changes` calls the fold's range-selected or first-touch primitive with the snapshot's applied head.
 It lowers the requested ranges and caps the group count at the backend's configured maximum.
 Supply `FeedValue` for selected point effects to encode a reply with `FeedPage::into_wire`.
-Use `ChangeResponse::Restored` when the captured history shows that the request cursor lies between the restored position and the marker within the requested interval.
-The cap is the batch position selected by the restore.
-Return a page through the cap for a cursor before it, so the client sees the intact prefix first.
+`FoldMeta::feed_restore` decides between `ChangeResponse::Restored` and a page from the snapshot's fold.
+A cursor in `[cap, at)` gets `ChangeResponse::Restored`, and a cursor before the cap gets a page through the cap and no further, so the client sees the intact prefix first.
 Read the history time and cut identity for `FeedPage::inspected_through` from the same authorized snapshot.
 The adapter bounds the in-exchange wait to 30 seconds and asks the backend to observe progress strictly above each pending head.
 The final attempt uses the same deadline and returns its covered page.

@@ -1557,7 +1557,11 @@ impl MultiDatabase {
             Record::StorePurgeReclaim { keep_from, .. } => Some(*keep_from),
             _ => None,
         });
-        let anchors = writes.iter().filter_map(|write| control_effect(&write.entry.record)).collect::<Vec<_>>();
+        let anchors = writes.iter().flat_map(|write| {
+            let witnessed = write.entry.witnessed.iter()
+                .map(|folded| FoldMetaEffect::Witnessed { lo: Timestamp(folded.witness.lo) });
+            witnessed.chain(control_effect(&write.entry.record))
+        }).collect::<Vec<_>>();
         if self.committed.is_none() {
             self.catch_up(through).await?;
         }
@@ -1712,6 +1716,9 @@ impl MultiDatabase {
                 recovered?;
             }
             writer.acknowledged = Lsn(position);
+        }
+        if let Some(lo) = state.transactions.head().meta.witnessed_lo() {
+            writer.pipeline.fold_control(FoldMetaEffect::Witnessed { lo })?;
         }
         writer.pipeline.resume()?;
         // A durable timed write keeps its terminal slot, which may lie past the journal's end.

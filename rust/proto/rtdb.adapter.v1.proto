@@ -3,7 +3,8 @@ syntax = "proto3";
 package rtdb.adapter.v1;
 
 // Flight DoExchange commands are the UTF-8 bytes "rtdb.adapter.v1." followed
-// by submit, read, changes, hold, or handoff. The first request FlightData is
+// by submit, read, changes, hold, handoff, erase, create, drop, fork, or
+// restore. The first request FlightData is
 // the IPC schema and carries the command descriptor. The response starts
 // with its own IPC schema. In each direction the schema is:
 //   key: Binary (non-null), value: Binary (nullable), counter: Int64 (nullable)
@@ -12,6 +13,15 @@ package rtdb.adapter.v1;
 // the command. Row indices are zero-based in the accompanying batch. Null
 // values and null counters denote missing data; empty Binary is a value.
 // The authenticated Flight route selects the database and principal.
+// Every request naming a database carries its 16-byte database id explicitly;
+// the route's name or SNI never stands in for it. A request built for one
+// database that reaches a name now bound to another is refused Gone, with the
+// rescope naming the database the name binds now.
+//
+// Gone means the database is no longer served under that name: it was
+// dropped, moved to another pool, or declared lost to a successor. An
+// in-place restore keeps the database and its id, so it is never Gone; the
+// changes feed reports it with ChangesRestored.
 //
 // A submit exchange is one session. It can pipeline batches without waiting
 // for replies. The resolver reaches an applied, validated, or definitely
@@ -43,11 +53,12 @@ message ByteRange {
 }
 
 message Cut {
-  // The 32-byte RTDB incarnation identifier.
-  bytes incarnation = 1;
+  // The 16-byte database id. An in-place restore keeps it.
+  bytes database_id = 1;
   uint64 position = 2;
   // Absent if no Batch has assigned history time at or below position.
   optional sint64 time_micros = 3;
+  reserved "incarnation";
 }
 
 message Unchanged {
@@ -83,12 +94,6 @@ message EraseScope {
   repeated ByteRange ranges = 2;
 }
 
-message Erase {
-  EraseScope scope = 1;
-  uint64 through = 2;
-  bytes permit_digest = 3;
-}
-
 message Floor {
   Table table = 1;
   uint64 through = 2;
@@ -105,10 +110,12 @@ message Mutation {
     Key put = 1;
     Key delete = 2;
     BoundedAdd add = 3;
-    Erase erase = 4;
     Floor floor = 5;
     DropTable drop_table = 6;
   }
+  // Erase is its own action, rtdb.adapter.v1.erase (EraseRequest).
+  reserved 4;
+  reserved "erase";
 }
 
 message BoundedAddGroup {
@@ -138,7 +145,7 @@ message Alternative {
 }
 
 message SubmitRequest {
-  bytes incarnation = 1;
+  bytes database_id = 1;
   // Stable across sessions. The authenticated principal scopes this key.
   bytes retry_key = 2;
   // TimeReq::Explicit. RTDB supplies the observation at resolution.
@@ -146,6 +153,7 @@ message SubmitRequest {
   repeated Guard guards = 4;
   repeated Mutation mutations = 5;
   Alternative alternative = 6;
+  reserved "incarnation";
 }
 
 message Applied {
@@ -183,8 +191,8 @@ message ReadRange {
 
 message ReadRequest {
   // Omit both fields to bootstrap at the current cut. Exact reads require
-  // an incarnation. Position zero is the empty prefix.
-  optional bytes incarnation = 1;
+  // a database id. Position zero is the empty prefix.
+  optional bytes database_id = 1;
   optional uint64 at = 2;
   repeated ReadRange ranges = 3;
   bool keys_only = 4;
@@ -194,6 +202,7 @@ message ReadRequest {
   bool require_cut_evidence = 6;
   // Require an original write position for each returned row.
   bool require_row_origins = 7;
+  reserved "incarnation";
 }
 
 message RangePage {
@@ -213,10 +222,12 @@ message ReadCutEvidence {
 }
 
 message RowOrigin {
-  // Absent for the same incarnation as the page. Ancestor writes carry
-  // the source incarnation authenticated by the admitted lineage.
-  optional bytes incarnation = 1;
+  // Absent for the page's own database. A row a fork inherited carries the
+  // ancestor's database id from the fork edge of the admitted lineage, and
+  // its position in that ancestor's log.
+  optional bytes database_id = 1;
   uint64 position = 2;
+  reserved "incarnation";
 }
 
 message ReadPage {
@@ -250,7 +261,7 @@ enum ChangeProjection {
 }
 
 message ChangesRequest {
-  bytes incarnation = 1;
+  bytes database_id = 1;
   // Exclusive starting cursor. Pages have inclusive through positions.
   uint64 after = 2;
   // Absent selects through the current head.
@@ -263,6 +274,7 @@ message ChangesRequest {
   // Maximum selected batch groups. Zero selects the server default.
   uint32 limit_groups = 7;
   Table table = 8;
+  reserved "incarnation";
 }
 
 message Touch {
@@ -299,24 +311,43 @@ message ChangesReply {
   oneof outcome {
     ChangePage page = 1;
     Refusal refusal = 2;
-    Restored restored = 3;
+    ChangesRestored restored = 3;
   }
 }
 
-// Both positions belong to the requested incarnation. Rebuild at cap, then resume after at.
-message Restored {
+// The database was restored in place: the batches in (cap, at) read as never
+// written, and the journal goes on after at. Both are commit positions in the
+// requested database, which keeps its id.
+//
+// Every cursor that crosses at receives this marker before any page past at.
+// A request whose cursor is before cap receives pages through cap first, so a
+// cursor reaches the marker from cap or from inside (cap, at).
+// A cursor at or below cap has seen nothing the restore undid: it resumes after
+// at with no rebuild. A cursor in (cap, at) has seen undone batches: it
+// rebuilds from cap, then resumes after at. A request positioned in (cap, at)
+// always receives this marker, never a page.
+message ChangesRestored {
+  // The last commit position visible after the restore.
   optional uint64 cap = 1;
+  // The commit position of the restore's own record.
   optional uint64 at = 2;
+  // The system time of the batch at cap, for display. Absent for the empty prefix.
+  optional sint64 cap_time_micros = 3;
 }
 
+// A pin: a durable hold on the journal suffix after a feed cursor.
+// The database holds at most 64; one more is refused Overloaded{pins}.
 message HoldRequest {
-  bytes incarnation = 1;
+  bytes database_id = 1;
   // Identity of this durable hold, scoped to the authenticated principal.
   // Retrying the same identity and body returns the original outcome.
   uint64 hold_id = 2;
   uint64 after = 3;
-  // The hold expires at the first history time at or above this instant.
+  // Required. The hold expires once the folded keeper-witnessed lower bound on
+  // now reaches this instant, never by a node's clock. An absent until, or one
+  // beyond the database's history window, is refused OutOfWindow.
   optional sint64 until_micros = 4;
+  reserved "incarnation";
 }
 
 message HoldReply {
@@ -327,9 +358,10 @@ message HoldReply {
 }
 
 message HandoffRequest {
-  bytes incarnation = 1;
+  bytes database_id = 1;
   // When absent, the authorized handoff resolves the current epoch in order.
   optional uint64 from_epoch = 2;
+  reserved "incarnation";
 }
 
 message Handoff {
@@ -342,6 +374,156 @@ message Handoff {
 message HandoffReply {
   oneof outcome {
     Handoff handed_off = 1;
+    Refusal refusal = 2;
+  }
+}
+
+// Which databases an erase reaches.
+enum EraseReach {
+  // The default: the issuing database and every database forked from it.
+  ERASE_REACH_ISSUER_AND_DESCENDANTS = 0;
+  // The issuer's whole lineage family. Only the lineage root may issue it;
+  // another database is refused Forbidden. The root is refused Unsupported
+  // with feature "erase.family" until family-wide erase is served.
+  ERASE_REACH_FAMILY = 1;
+}
+
+message EraseKeys {
+  // Nonempty entity keys in the request's table. RTDB derives each key's
+  // keyed iid; no iid crosses the wire.
+  repeated bytes keys = 1;
+}
+
+message ErasePredicate {
+  // Nonempty half-open ranges in the request's table. They resolve to the
+  // keys present at the latest cut when the erase is admitted. Empty or
+  // reversed ranges are refused InvalidPredicate.
+  repeated ByteRange ranges = 1;
+}
+
+// rtdb.adapter.v1.erase. Unary; the request carries no rows.
+// The erase covers every version with system time at or below its admission
+// time, in this database and, by its reach, the databases forked from it.
+// Data written after the admission time is not covered.
+message EraseRequest {
+  Table table = 1;
+  // 16 to 64 bytes, scoped to the authenticated principal. An identical retry
+  // under the same key returns the original recorded cut and erase_by.
+  bytes retry_key = 2;
+  // 32 bytes. Stored in the erase record for audit; RTDB does not judge it.
+  bytes permit_digest = 3;
+  oneof selector {
+    EraseKeys keys = 4;
+    ErasePredicate predicate = 5;
+  }
+  EraseReach scope = 6;
+  bytes database_id = 7;
+}
+
+message EraseRecorded {
+  // The erase's own commit position and its admission time.
+  Cut cut = 1;
+  // The legal deadline by which every covered version is unreadable.
+  sint64 erase_by_micros = 2;
+}
+
+message EraseReply {
+  oneof outcome {
+    EraseRecorded recorded = 1;
+    Refusal refusal = 2;
+  }
+}
+
+// The lifecycle actions rtdb.adapter.v1.create, drop, fork and restore are
+// unary, carry no rows, and are served by the control plane. Each is
+// idempotent under its retry key: 16 to 64 bytes, scoped to the authenticated
+// principal. An identical retry returns the original outcome.
+
+// rtdb.adapter.v1.create. The database is born parked under name.
+message CreateRequest {
+  string name = 1;
+  bytes retry_key = 2;
+  // The history window fixed at birth. Absent selects the default window.
+  optional uint64 window_micros = 3;
+}
+
+message Created {
+  bytes database_id = 1;
+}
+
+message CreateReply {
+  oneof outcome {
+    Created created = 1;
+    Refusal refusal = 2;
+  }
+}
+
+// rtdb.adapter.v1.drop. Afterwards the name refuses Gone{DROPPED}.
+message DropRequest {
+  bytes database_id = 1;
+  bytes retry_key = 2;
+}
+
+message Dropped {
+  bytes database_id = 1;
+}
+
+message DropReply {
+  oneof outcome {
+    Dropped dropped = 1;
+    Refusal refusal = 2;
+  }
+}
+
+// rtdb.adapter.v1.fork. The child is born under child_name, reading the
+// parent's history as of the cut at position at.
+message ForkRequest {
+  bytes database_id = 1;
+  bytes retry_key = 2;
+  string child_name = 3;
+  // A commit position of the parent within its restorable range.
+  uint64 at = 4;
+}
+
+message Forked {
+  bytes database_id = 1;
+  // The parent's cut the child forked at.
+  Cut at = 2;
+}
+
+message ForkReply {
+  oneof outcome {
+    Forked forked = 1;
+    Refusal refusal = 2;
+  }
+}
+
+message KeepUndone {
+  // The name the fork that keeps the undone head is bound to.
+  string keep_as = 1;
+}
+
+// rtdb.adapter.v1.restore. Restores the database in place to the system time
+// to_micros, which lies within its restorable range. The database keeps its
+// id; feeds report the restore with ChangesRestored.
+message RestoreRequest {
+  bytes database_id = 1;
+  bytes retry_key = 2;
+  sint64 to_micros = 3;
+  // Keeps the undone head as a fork under a name. Absent discards it.
+  KeepUndone keep_undone = 4;
+}
+
+message RestoreDone {
+  // The marker every feed crossing it receives.
+  ChangesRestored restored = 1;
+  // The fork that keeps the undone head, when keep_undone was given.
+  optional bytes kept_database_id = 2;
+}
+
+message RestoreReply {
+  oneof outcome {
+    RestoreDone restored = 1;
     Refusal refusal = 2;
   }
 }
@@ -390,10 +572,49 @@ message Refusal {
     OVERLOAD_DIMENSION_UNANNOUNCED_BYTES = 7;
     OVERLOAD_DIMENSION_COMPACTION_BACKLOG = 8;
     OVERLOAD_DIMENSION_IO_LANE = 9;
+    OVERLOAD_DIMENSION_ERASE = 10;
+    // The database's quota of 64 holds is full.
+    OVERLOAD_DIMENSION_PINS = 11;
   }
   // Refused before any effect, with no charge: the caller may retry the same
   // request. A Submit session continues after it.
   message Overloaded { OverloadDimension dimension = 1; }
+
+  // Where the name or database is served now (Gone), when RTDB knows.
+  message Rescope {
+    // The pool the database moved to: re-resolve the name there.
+    optional string pool = 1;
+    // The database the name binds now: a declared loss's successor, or another
+    // database bound to the name. State kept for the requested database does
+    // not carry over to it.
+    optional bytes database_id = 2;
+  }
+  enum GoneCause {
+    GONE_CAUSE_UNSPECIFIED = 0;
+    GONE_CAUSE_DROPPED = 1;
+    GONE_CAUSE_MOVED = 2;
+    GONE_CAUSE_LOST = 3;
+    // The name binds another database than the request's database_id.
+    GONE_CAUSE_REBOUND = 4;
+  }
+  message Gone {
+    GoneCause cause = 1;
+    Rescope rescope = 2;
+  }
+  // Another node holds the writer tenure: send the request there. Without a
+  // node, resolve the holder again. Nothing was applied.
+  message Redirect {
+    optional string node = 1;
+    optional string addr = 2;
+  }
+  // A pin's until is absent or lies beyond the database's history window.
+  message OutOfWindow {
+    // The latest until the database admits now, when known.
+    optional sint64 latest_until_micros = 1;
+  }
+  // The request names a feature RTDB does not serve yet, such as
+  // "erase.family" or "erase.predicate". Nothing was applied.
+  message Unsupported { string feature = 1; }
 
   oneof reason {
     RetryUnverifiable retry_unverifiable = 1;
@@ -414,7 +635,6 @@ message Refusal {
     Cut history_truncated = 16;
     Empty unindexed = 17;
     CounterBound counter_bound = 18;
-    Empty incarnation_mismatch = 19;
     Empty withheld = 20;
     Empty incomplete_history = 21;
     Empty clock_exhausted = 22;
@@ -422,16 +642,32 @@ message Refusal {
     CounterType counter_type = 24;
     Empty epoch_exhausted = 26;
     Overloaded overloaded = 27;
-    // The named database or incarnation no longer exists here: re-resolve the
-    // name (SPEC §9.2). Flight status detail `rtdb/gone`. Ends a Submit session.
-    Empty gone = 28;
+    // The database is no longer served under the requested name and id: it was
+    // dropped, moved pools, declared lost, or the name binds another database
+    // (SPEC §9.2). An in-place restore is never Gone. Flight status detail
+    // `rtdb/gone`. Ends a Submit session.
+    Gone gone = 28;
     // This node holds no writer tenure for the database. Nothing was applied;
     // the caller resolves the holder and retries. Ends a Submit session.
     Empty not_holder = 29;
+    Redirect redirect = 30;
+    OutOfWindow out_of_window = 31;
+    // The table is not defined in the database.
+    Empty unknown_table = 32;
+    // The table is not declared erasable.
+    Empty not_erasable = 33;
+    Empty invalid_predicate = 34;
+    // The principal or database may not make this request, such as a family
+    // erase from a database other than the lineage root.
+    Empty forbidden = 35;
+    Unsupported unsupported = 36;
   }
   // `Budget budget = 13` is retired in favour of `overloaded`.
   reserved 13;
   reserved "budget";
+  // A database id mismatch is Gone{REBOUND}.
+  reserved 19;
+  reserved "incarnation_mismatch";
   // Present for a refusal durably recorded in Submit history.
   Cut recorded_cut = 25;
 }

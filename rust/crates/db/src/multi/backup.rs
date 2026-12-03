@@ -1,7 +1,7 @@
 //! Pins, exports and backups at a time in the history window.
 //!
 //! A pin is a folded, named hold on a time in this database's own history: it keeps the history floor and the
-//! compaction horizon at or below its time until it is released or expires, at most [`MAX_HISTORY_WINDOW`] after it.
+//! compaction horizon at or below its time until it is released or expires, at most [`MAX_HISTORY_WINDOW`](rtdb_index::fold_meta::MAX_HISTORY_WINDOW) after it.
 //! What it keeps stays in the database's own files, so erasure reaches it as it reaches any other history.
 //! A fork or restore at a pin's time is restorable for as long as the pin holds.
 //!
@@ -15,7 +15,7 @@
 use std::collections::BTreeSet;
 
 use rtdb_format::journal::Record;
-use rtdb_index::fold_meta::{BranchTable, FoldMetaEffect, HeldPin, MAX_HISTORY_WINDOW};
+use rtdb_index::fold_meta::{BranchTable, FoldMetaEffect, HeldPin};
 use rtdb_types::{
     Anomaly, AnomalyCategory, Result, TableRef, Timestamp,
     kernel::{Incarnation, KeyName, ObjectName, ObjectRef},
@@ -41,10 +41,11 @@ pub struct ExportManifest {
 }
 
 impl MultiDatabase {
-    /// Pins this database's history from `time` under `name` until `expires`, which is brought within
-    /// [`MAX_HISTORY_WINDOW`] of `time`. A repeat with the same name and time keeps the later expiry.
-    /// Refuses `basis-retired` below [`MultiDatabase::restorable_range`] or past the head, `rtdb/pin-conflict` for a
-    /// name held at another time, and `rtdb/fold-meta-full` (Busy) once the database's pin quota is full.
+    /// Pins this database's history from `time` under `name` until `expires`. A repeat with the same name and time
+    /// keeps the later expiry.
+    /// Refuses `basis-retired` below [`MultiDatabase::restorable_range`] or past the head, `PIN_OUT_OF_WINDOW` for an
+    /// expiry not after `time` or beyond [`MAX_HISTORY_WINDOW`](rtdb_index::fold_meta::MAX_HISTORY_WINDOW) of it, `rtdb/pin-conflict` for a name held at another
+    /// time, and `Overloaded{pins}` once the database's pin quota is full.
     pub async fn pin_time(&mut self, name: &str, time: Timestamp, expires: Timestamp) -> Result<HeldPin> {
         Box::pin(async move {
             self.refresh().await?;
@@ -53,8 +54,6 @@ impl MultiDatabase {
             if time < range.from || time > range.through {
                 return Err(basis_retired());
             }
-            let most = i64::try_from(MAX_HISTORY_WINDOW.as_micros()).unwrap_or(i64::MAX);
-            let expires = Timestamp(expires.0.min(time.0.saturating_add(most)));
             let effect = FoldMetaEffect::Pin { name: name.to_owned(), time, expires };
             let pinned = self.state().transactions.head().meta.apply(effect)?;
             let held = pinned.pin(name).ok_or_else(|| Anomaly::incorrect("rtdb/pin-expiry", "The pin would expire before it is held"))?;

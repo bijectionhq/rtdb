@@ -8,7 +8,8 @@ The `rtdb.owned.*` and Bijection-specific `rtdb.v1.*` actions are retired onto t
 == Kernel rollout
 
 RTDB owns `rtdb.adapter.v1`, defined in `rust/proto/rtdb.adapter.v1.proto` and served by the `rtdb-adapter` crate.
-The new protocol carries opaque `BYTEA` values over Arrow Flight through `submit`, `read`, `changes`, `hold` and `handoff`.
+The new protocol carries opaque `BYTEA` values over Arrow Flight through `submit`, `read`, `changes`, `hold`, `handoff` and `erase`, with the control plane's `create`, `drop`, `fork` and `restore`.
+Every request names its database by its 16-byte database id.
 Bijection vendors the protocol and owns the meaning and lowering of those values.
 RTDB keeps the legacy Store server through the Bijection W7 S10 cutover, recorded at a pushed Bijection revision.
 The sections below record the earlier native Store implementation.
@@ -20,7 +21,7 @@ Bijection derives its indexes from committed batches and reads them at a single 
 
 The adapter feed supports key ranges, keys-only first-touch reads, long polling and erasure scopes.
 The consumer advances its watermark over whole committed batches.
-An explicit Hold retains the cut for a feed consumer beyond its session and expires in recorded history time.
+An explicit Hold retains the cut for a feed consumer beyond its session and expires once the folded keeper-witnessed lower bound on now reaches its deadline.
 The engine supplies the floor, erasure and label-scope checks described in link:rtdb-kernel-guarantees.adoc[the kernel guarantees].
 
 The engine handoff operation takes a database and its departing writer epoch and returns the verified cut and last writer.

@@ -51,6 +51,7 @@ impl FoldMeta {
             kept_names: _, // (2)
             erase_by: _, // (2): the parent's erases before the fork are absent from the copy
             erasures_closed_through: _, // (2)
+            witnessed_lo: _, // (2): the child's own log witnesses its own now
             changed_catalog: _, // (2)
             limits: _, // (2)
         } = parent;

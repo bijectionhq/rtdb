@@ -10,8 +10,23 @@ fn require(valid: bool, message: &'static str) -> Result<(), Status> {
         .ok_or_else(|| Status::invalid_argument(message))
 }
 
-fn incarnation(bytes: &[u8]) -> Result<(), Status> {
-    require(bytes.len() == 32, "adapter incarnation must be 32 bytes")
+fn database(bytes: &[u8]) -> Result<(), Status> {
+    require(bytes.len() == 16, "adapter database id must be 16 bytes")
+}
+
+/// A database id a lifecycle reply names.
+pub(super) fn database_id(bytes: &[u8], context: &'static str) -> Result<(), Status> {
+    if bytes.len() != 16 {
+        return Err(Status::internal(context));
+    }
+    Ok(())
+}
+
+fn retry_key(key: &[u8]) -> Result<(), Status> {
+    require(
+        (16..=64).contains(&key.len()),
+        "adapter retry key must be 16 to 64 bytes",
+    )
 }
 
 fn table(table: Option<&proto::Table>) -> Result<(), Status> {
@@ -106,18 +121,6 @@ fn mutations(mutations: &[proto::Mutation], rows: &Rows) -> Result<(), Status> {
             Some(Op::Put(put)) => key(Some(put), rows, true)?,
             Some(Op::Delete(delete)) => key(Some(delete), rows, false)?,
             Some(Op::Add(update)) => add(update, rows)?,
-            Some(Op::Erase(erase)) => {
-                let scope = erase
-                    .scope
-                    .as_ref()
-                    .filter(|scope| !scope.ranges.is_empty())
-                    .ok_or_else(|| Status::invalid_argument("missing adapter erase scope"))?;
-                table(scope.table.as_ref())?;
-                for selected in &scope.ranges {
-                    byte_range(&selected.start, selected.end.as_deref())?;
-                }
-                permit(&erase.permit_digest)?;
-            }
             Some(Op::Floor(floor)) => {
                 table(floor.table.as_ref())?;
                 permit(&floor.permit_digest)?;
@@ -133,11 +136,8 @@ fn mutations(mutations: &[proto::Mutation], rows: &Rows) -> Result<(), Status> {
 }
 
 pub(super) fn submit(request: &proto::SubmitRequest, rows: &Rows) -> Result<(), Status> {
-    incarnation(&request.incarnation)?;
-    require(
-        (16..=64).contains(&request.retry_key.len()),
-        "adapter retry key must be 16 to 64 bytes",
-    )?;
+    database(&request.database_id)?;
+    retry_key(&request.retry_key)?;
     require(
         request.requested_micros.is_some(),
         "missing explicit adapter system time",
@@ -164,10 +164,10 @@ pub(super) fn submit(request: &proto::SubmitRequest, rows: &Rows) -> Result<(), 
     Ok(())
 }
 
-pub(super) fn outcome_cut(cut: Option<&proto::Cut>, incarnation: &[u8]) -> Result<(), Status> {
-    if cut.is_none_or(|cut| cut.incarnation.as_ref() != incarnation) {
+pub(super) fn outcome_cut(cut: Option<&proto::Cut>, database: &[u8]) -> Result<(), Status> {
+    if cut.is_none_or(|cut| cut.database_id.as_ref() != database) {
         return Err(Status::internal(
-            "adapter outcome has the wrong incarnation",
+            "adapter outcome has the wrong database",
         ));
     }
     Ok(())
@@ -175,11 +175,11 @@ pub(super) fn outcome_cut(cut: Option<&proto::Cut>, incarnation: &[u8]) -> Resul
 
 pub(super) fn applied(
     applied: &proto::Applied,
-    incarnation: &[u8],
+    database: &[u8],
     requested: Option<i64>,
 ) -> Result<(), Status> {
     let cut = applied.cut.as_ref();
-    outcome_cut(cut, incarnation)?;
+    outcome_cut(cut, database)?;
     if applied.batch_digest.len() != 32
         || cut.is_none_or(|cut| cut.position == 0 || cut.time_micros != requested)
     {
@@ -190,8 +190,8 @@ pub(super) fn applied(
     Ok(())
 }
 
-pub(super) fn recorded_refusal(cut: &proto::Cut, incarnation: &[u8]) -> Result<(), Status> {
-    outcome_cut(Some(cut), incarnation)?;
+pub(super) fn recorded_refusal(cut: &proto::Cut, database: &[u8]) -> Result<(), Status> {
+    outcome_cut(Some(cut), database)?;
     if cut.position == 0 || cut.time_micros.is_none() {
         return Err(Status::internal(
             "adapter refusal is missing its recorded position or time",
@@ -201,11 +201,11 @@ pub(super) fn recorded_refusal(cut: &proto::Cut, incarnation: &[u8]) -> Result<(
 }
 
 pub(super) fn read(request: &proto::ReadRequest) -> Result<(), Status> {
-    match &request.incarnation {
-        Some(bytes) => incarnation(bytes)?,
+    match &request.database_id {
+        Some(bytes) => database(bytes)?,
         None => require(
             request.at.is_none(),
-            "exact adapter reads require an incarnation",
+            "exact adapter reads require a database id",
         )?,
     }
     for read in &request.ranges {
@@ -215,7 +215,7 @@ pub(super) fn read(request: &proto::ReadRequest) -> Result<(), Status> {
 }
 
 pub(super) fn changes(request: &proto::ChangesRequest) -> Result<(), Status> {
-    incarnation(&request.incarnation)?;
+    database(&request.database_id)?;
     table(request.table.as_ref())?;
     require(
         request
@@ -237,11 +237,11 @@ pub(super) fn changes(request: &proto::ChangesRequest) -> Result<(), Status> {
 }
 
 pub(super) fn handoff(request: &proto::HandoffRequest) -> Result<(), Status> {
-    incarnation(&request.incarnation)
+    database(&request.database_id)
 }
 
-pub(super) fn handoff_cut(cut: Option<&proto::Cut>, incarnation: &[u8]) -> Result<(), Status> {
-    outcome_cut(cut, incarnation)?;
+pub(super) fn handoff_cut(cut: Option<&proto::Cut>, database: &[u8]) -> Result<(), Status> {
+    outcome_cut(cut, database)?;
     if !cut.is_some_and(valid_read_cut) {
         return Err(Status::internal("invalid adapter handoff cut"));
     }
@@ -292,10 +292,10 @@ pub(super) fn read_provenance(
         return Err(invalid());
     }
     if origins.iter().any(|origin| {
-        let incarnation = origin.incarnation.as_ref().unwrap_or(&cut.incarnation);
-        incarnation.len() != 32
+        let database = origin.database_id.as_ref().unwrap_or(&cut.database_id);
+        database.len() != 16
             || origin.position == 0
-            || (incarnation == &cut.incarnation && origin.position > cut.position)
+            || (database == &cut.database_id && origin.position > cut.position)
     }) {
         return Err(invalid());
     }
@@ -303,12 +303,12 @@ pub(super) fn read_provenance(
 }
 
 fn valid_read_cut(cut: &proto::Cut) -> bool {
-    cut.incarnation.len() == 32 && (cut.position != 0 || cut.time_micros.is_none())
+    cut.database_id.len() == 16 && (cut.position != 0 || cut.time_micros.is_none())
 }
 
 pub(super) fn read_refusal(
     reason: &proto::refusal::Reason,
-    incarnation: Option<&[u8]>,
+    database: Option<&[u8]>,
 ) -> Result<(), Status> {
     use proto::refusal::Reason;
 
@@ -319,7 +319,7 @@ pub(super) fn read_refusal(
         _ => return Ok(()),
     };
     if !valid_read_cut(cut)
-        || incarnation.is_some_and(|expected| expected != cut.incarnation.as_ref())
+        || database.is_some_and(|expected| expected != cut.database_id.as_ref())
     {
         return Err(invalid());
     }
@@ -338,7 +338,7 @@ pub(super) fn change_page(
     let through = cut.position;
     let keys_only = request.projection() == proto::ChangeProjection::FirstTouch;
     if page.after != request.after
-        || cut.incarnation != request.incarnation
+        || cut.database_id != request.database_id
         || page.admitted_through > page.seen
         || request
             .through
@@ -395,4 +395,106 @@ pub(super) fn change_page(
 fn key_only(rows: &Rows, index: usize) -> bool {
     rows.get(index)
         .is_some_and(|row| row.value.is_none() && row.counter.is_none())
+}
+
+pub(super) fn erase(request: &proto::EraseRequest) -> Result<(), Status> {
+    use proto::erase_request::Selector;
+
+    database(&request.database_id)?;
+    table(request.table.as_ref())?;
+    retry_key(&request.retry_key)?;
+    permit(&request.permit_digest)?;
+    require(
+        proto::EraseReach::try_from(request.scope).is_ok(),
+        "unknown adapter erase scope",
+    )?;
+    match &request.selector {
+        Some(Selector::Keys(keys)) => require(
+            !keys.keys.is_empty(),
+            "adapter erase requires at least one key",
+        ),
+        Some(Selector::Predicate(_)) => Ok(()),
+        None => Err(Status::invalid_argument("missing adapter erase selector")),
+    }
+}
+
+/// An erase predicate's ranges are a domain refusal, not a framing error.
+pub(super) fn erase_predicate(request: &proto::EraseRequest) -> Result<(), proto::refusal::Reason> {
+    use proto::erase_request::Selector;
+
+    match &request.selector {
+        Some(Selector::Predicate(predicate))
+            if predicate.ranges.is_empty()
+                || predicate
+                    .ranges
+                    .iter()
+                    .any(|range| byte_range(&range.start, range.end.as_deref()).is_err()) =>
+        {
+            Err(proto::refusal::Reason::InvalidPredicate(proto::Empty {}))
+        }
+        _ => Ok(()),
+    }
+}
+
+pub(super) fn erase_recorded(recorded: &proto::EraseRecorded, database: &[u8]) -> Result<(), Status> {
+    outcome_cut(recorded.cut.as_ref(), database)?;
+    if recorded
+        .cut
+        .as_ref()
+        .is_none_or(|cut| cut.position == 0 || cut.time_micros.is_none_or(|admitted| recorded.erase_by_micros < admitted))
+    {
+        return Err(Status::internal("adapter erase has an invalid recorded cut or deadline"));
+    }
+    Ok(())
+}
+
+pub(super) fn create(request: &proto::CreateRequest) -> Result<(), Status> {
+    require(!request.name.is_empty(), "adapter create requires a name")?;
+    retry_key(&request.retry_key)
+}
+
+pub(super) fn drop_database(request: &proto::DropRequest) -> Result<(), Status> {
+    database(&request.database_id)?;
+    retry_key(&request.retry_key)
+}
+
+pub(super) fn fork(request: &proto::ForkRequest) -> Result<(), Status> {
+    database(&request.database_id)?;
+    retry_key(&request.retry_key)?;
+    require(!request.child_name.is_empty(), "adapter fork requires a child name")
+}
+
+pub(super) fn forked(forked: &proto::Forked, parent: &[u8], at: u64) -> Result<(), Status> {
+    database_id(&forked.database_id, "adapter fork named an invalid child")?;
+    outcome_cut(forked.at.as_ref(), parent)?;
+    if forked.database_id.as_ref() == parent || forked.at.as_ref().is_none_or(|cut| cut.position != at) {
+        return Err(Status::internal("adapter fork did not fork at the requested cut"));
+    }
+    Ok(())
+}
+
+pub(super) fn restore(request: &proto::RestoreRequest) -> Result<(), Status> {
+    database(&request.database_id)?;
+    retry_key(&request.retry_key)?;
+    require(
+        request.keep_undone.as_ref().is_none_or(|keep| !keep.keep_as.is_empty()),
+        "adapter restore keeps the undone head under a name",
+    )
+}
+
+pub(super) fn restore_done(done: &proto::RestoreDone, keeps: bool) -> Result<(), Status> {
+    let marked = done.restored.as_ref().is_some_and(|marker| match (marker.cap, marker.at) {
+        (Some(cap), Some(at)) => cap < at,
+        _ => false,
+    });
+    let kept = match (keeps, &done.kept_database_id) {
+        (true, Some(kept)) => kept.len() == 16,
+        (false, None) => true,
+        _ => false,
+    };
+    let valid = marked && kept;
+    if !valid {
+        return Err(Status::internal("adapter restore returned an invalid marker"));
+    }
+    Ok(())
 }

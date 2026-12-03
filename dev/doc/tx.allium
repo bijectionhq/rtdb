@@ -2139,8 +2139,11 @@ surface ConnectionLifecycle {
 
 ---- RTDB adapter v1 (target design)
 
+-- Every adapter request names its database by its 16-byte database id, which the server never infers from the connection.
+-- A request for a database whose name is now bound to another refuses Gone with cause REBOUND, rescoped to the database the name now names.
+-- Gone means the database was dropped, moved to another pool, declared lost or rebound; an in-place restore keeps the database id and is never Gone.
 -- One adapter submit session resolves batches in submission order.
--- An admitted submit exchange fixes its writer incarnation and epoch for its lifetime.
+-- An admitted submit exchange fixes its database, writer journal and epoch for its lifetime.
 -- A handoff reply at a cut fences every already opened submit exchange from applying a batch above that cut.
 -- Each batch carries its guards and requested history time into the same ordered resolution as its effects.
 -- A fallback can test a group of distinct bounded counters or a group of assertions at the same predecessor.
@@ -2155,28 +2158,38 @@ surface ConnectionLifecycle {
 -- A write-free validation reports its confirmed cut and the requested time.
 -- A refusal recorded in Submit history reports its original cut and typed cause on replay.
 -- A permit-backed effect requires ordered control admission for the whole submission.
--- A recorded feed hold retains the suffix following the requested cursor until the applied history time reaches its deadline.
+-- A recorded feed hold retains the suffix following the requested cursor until the folded keeper-witnessed lower bound on now reaches its deadline.
+-- A hold without a deadline, or with one beyond the maximum history window, refuses OutOfWindow.
+-- A database holds at most 64 pins; one more refuses Overloaded with dimension pins.
 -- Its retry identity includes the authenticated principal, the journal and the client's hold id.
 -- The hold record in that journal carries the cursor, deadline, authenticated principal and client hold id together under its ordered identity.
--- A successful feed hold reports its recorded position after the requested cursor in the same incarnation.
+-- A successful feed hold reports its recorded position after the requested cursor in the same database.
 -- Handoff resolves an omitted predecessor epoch from the authenticated current writer in the same ordered operation.
--- A successful handoff reports a cut in the requested incarnation and the writer epoch immediately following the effective predecessor epoch.
+-- A successful handoff reports a cut in the requested database and the writer epoch immediately following the effective predecessor epoch.
 -- An exhausted handoff epoch returns a typed terminal refusal.
 -- A streamed adapter read retains one admitted cut and reports complete coverage on its final successful chunk.
 -- An admitted read encountering declared journal regression returns its surviving head in the same exchange.
 -- Requested read evidence identifies the exact authenticated journal position and stays fixed on every chunk.
 -- A loss refusal during a streamed read reports a surviving cut in the same journal as its admitted pages.
--- Requested original write positions follow Arrow row order and retain the authenticated source incarnation for ancestor writes.
+-- Requested original write positions follow Arrow row order and carry the ancestor's database id, from the fork edge, for ancestor writes.
 -- The admitted cut meets the logical position and history time floors of every selected table.
 -- A changes exchange reports the interval it inspected and the admission basis used to select visible changes.
--- Its page belongs to the requested incarnation, table and starting cursor.
+-- Its page belongs to the requested database, table and starting cursor.
 -- The selected feed limits whole visible groups to the request limit and the serving maximum.
 -- The reply uses the history time at the inspected position and preserves the selected point effects, erase scopes and first-touch range indices.
 -- A pending changes exchange can wait for an applied position above its observed head within the request's original deadline.
 -- An empty changes page still reports the positions it covered.
--- A changes cursor before a restore's cap can read its intact prefix through the cap.
--- A cursor at or after the cap but before its restore marker receives both positions in a typed reply when the requested interval contains the marker.
--- The restore reply carries no rows and lets the client rebuild at the cap before resuming after the marker.
+-- A changes cursor before a restore's cap can read its intact prefix through the cap and no further.
+-- Every cursor that crosses a restore's record receives its marker, carrying the cap, the record's position and the cap's system time, before any page past the record.
+-- A cursor at the cap continues past the record with no rebuild.
+-- A cursor between the cap and the record rebuilds from the cap, and a resume request there receives the marker or feed-restored, never a page.
+-- The restore reply carries no rows.
+-- Erase is its own adapter command, naming rows by entity key or byte range of key and never by iid.
+-- An identical erase retry under the same principal-scoped retry key returns the original cut and erase deadline.
+-- The erase record keeps the request's permit digest for audit without judging it.
+-- An erase of a table not declared erasable refuses NotErasable.
+-- A family-wide erase from below the lineage root refuses Forbidden, and from the root refuses Unsupported until it is served.
+-- The lifecycle commands create, drop, fork and restore are each idempotent under a retry key, and the control plane serves them.
 
 ---- RTDB v1 row visibility (target design)
 

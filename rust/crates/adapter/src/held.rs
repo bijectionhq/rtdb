@@ -1,7 +1,7 @@
 use bytes::Bytes;
 use rtdb_fold::{Cursor, Decision, Delivery};
 
-use crate::proto;
+use crate::{DatabaseId, proto};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum HeldCutEvidenceError {
@@ -10,17 +10,18 @@ pub enum HeldCutEvidenceError {
     JournalRegressed,
 }
 
-/// Bind an already authenticated held fold cut to its retained frame digest.
+/// Bind an already authenticated held fold cut of `database` to its retained frame digest.
 /// A regression requires the backend to withdraw the view and obtain the surviving head before replying.
 pub fn held_cut_evidence<V>(
     cut: &proto::Cut,
+    database: DatabaseId,
     cursor: &Cursor,
     delivery: Option<&Delivery<V>>,
 ) -> Result<proto::ReadCutEvidence, HeldCutEvidenceError> {
     use HeldCutEvidenceError::{FrameUnavailable, JournalRegressed, WrongCut};
     use proto::read_cut_evidence::{Anchor, Record};
 
-    if cut.incarnation.as_ref() != cursor.incarnation().0 || cut.position != cursor.cut() {
+    if cut.database_id.as_ref() != database.0 || cut.position != cursor.cut() {
         return Err(WrongCut);
     }
 

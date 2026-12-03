@@ -3,18 +3,18 @@ use std::collections::BTreeMap;
 use rtdb_reclaim::{HistoryFloor, Refusal, check_history_floor};
 use rtdb_types::{
     TableRef, Timestamp,
-    kernel::{Digest, Hold, HoldId, HoldTarget, Incarnation, Pos, Time},
+    kernel::{Digest, Hold, HoldId, HoldTarget, Pos, Time},
 };
 use tonic::Status;
 
 use crate::{
-    Outcome,
+    DatabaseId, Outcome,
     proto::{Cut, Empty, HoldRequest, ReadRequest, refusal},
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FeedHoldRequest {
-    pub incarnation: Incarnation,
+    pub database: DatabaseId,
     pub client_id: HoldId,
     pub after: Pos,
     pub until: Time,
@@ -24,16 +24,13 @@ impl TryFrom<HoldRequest> for FeedHoldRequest {
     type Error = Status;
 
     fn try_from(request: HoldRequest) -> Result<Self, Self::Error> {
-        let incarnation = request
-            .incarnation
-            .as_ref()
-            .try_into()
-            .map_err(|_| Status::invalid_argument("adapter incarnation must be 32 bytes"))?;
+        let database = DatabaseId::from_wire(&request.database_id)
+            .ok_or_else(|| Status::invalid_argument("adapter database id must be 16 bytes"))?;
         let until = request
             .until_micros
             .ok_or_else(|| Status::invalid_argument("missing adapter hold expiry"))?;
         Ok(Self {
-            incarnation: Incarnation(incarnation),
+            database,
             client_id: request.hold_id,
             after: Pos(request.after),
             until: Timestamp(until),
@@ -42,11 +39,10 @@ impl TryFrom<HoldRequest> for FeedHoldRequest {
 }
 
 impl FeedHoldRequest {
-    /// Build the hold for the admitted journal with the authenticated client and ordered ID.
-    pub fn into_hold(self, admitted: Incarnation, principal: Digest, id: HoldId) -> Outcome<Hold> {
-        if self.incarnation != admitted {
-            return Err(refusal::Reason::IncarnationMismatch(Empty {}));
-        }
+    /// Build the hold for the admitted database with the authenticated client and ordered ID.
+    /// A request for another database refuses `Gone{REBOUND}`.
+    pub fn into_hold(self, admitted: DatabaseId, principal: Digest, id: HoldId) -> Outcome<Hold> {
+        admitted.admit(&self.database.0)?;
         Ok(Hold {
             id,
             target: HoldTarget::FeedCursor {
@@ -119,15 +115,15 @@ mod tests {
     }
 
     #[test]
-    fn adapter_feed_hold_requires_an_incarnation_and_deadline() {
+    fn adapter_feed_hold_requires_a_database_id_and_deadline() {
         let mut request = HoldRequest::default();
         assert_eq!(
             FeedHoldRequest::try_from(request.clone())
                 .unwrap_err()
                 .message(),
-            "adapter incarnation must be 32 bytes"
+            "adapter database id must be 16 bytes"
         );
-        request.incarnation = bytes::Bytes::from_static(&[5; 32]);
+        request.database_id = bytes::Bytes::from_static(&[5; 16]);
         assert_eq!(
             FeedHoldRequest::try_from(request.clone())
                 .unwrap_err()
@@ -142,16 +138,16 @@ mod tests {
     }
 
     #[test]
-    fn adapter_feed_hold_records_the_cursor_and_retry_identity_in_the_admitted_journal() {
-        let incarnation = Incarnation([5; 32]);
+    fn adapter_feed_hold_records_the_cursor_and_retry_identity_in_the_admitted_database() {
+        let database = DatabaseId([5; 16]);
         let request = FeedHoldRequest {
-            incarnation,
+            database,
             client_id: 7,
             after: Pos(41),
             until: Timestamp(-1),
         };
         assert_eq!(
-            request.into_hold(incarnation, [11; 32], 13),
+            request.into_hold(database, [11; 32], 13),
             Ok(Hold {
                 id: 13,
                 target: HoldTarget::FeedCursor {
@@ -162,10 +158,10 @@ mod tests {
                 },
             }),
         );
-        assert_eq!(
-            request.into_hold(Incarnation([6; 32]), [11; 32], 13),
-            Err(refusal::Reason::IncarnationMismatch(Empty {})),
-        );
+        assert!(matches!(
+            request.into_hold(DatabaseId([6; 16]), [11; 32], 13),
+            Err(refusal::Reason::Gone(_)),
+        ));
     }
 
     #[test]

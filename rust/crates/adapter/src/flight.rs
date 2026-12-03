@@ -20,6 +20,8 @@ use futures::{Stream, StreamExt, stream::BoxStream};
 use prost::Message;
 use rtdb_fold::changes::feed::Poll;
 use rtdb_types::kernel::{Epoch, Incarnation};
+
+use crate::DatabaseId;
 use std::time::Duration;
 use tonic::Status;
 
@@ -44,6 +46,11 @@ pub enum Verb {
     Changes,
     Hold,
     Handoff,
+    Erase,
+    Create,
+    Drop,
+    Fork,
+    Restore,
 }
 
 impl Verb {
@@ -68,8 +75,18 @@ impl Verb {
             b"rtdb.adapter.v1.changes" => Some(Self::Changes),
             b"rtdb.adapter.v1.hold" => Some(Self::Hold),
             b"rtdb.adapter.v1.handoff" => Some(Self::Handoff),
+            b"rtdb.adapter.v1.erase" => Some(Self::Erase),
+            b"rtdb.adapter.v1.create" => Some(Self::Create),
+            b"rtdb.adapter.v1.drop" => Some(Self::Drop),
+            b"rtdb.adapter.v1.fork" => Some(Self::Fork),
+            b"rtdb.adapter.v1.restore" => Some(Self::Restore),
             _ => None,
         }
+    }
+
+    /// Served by the control plane through `lifecycle_exchange`, not by a database route.
+    pub fn is_lifecycle(self) -> bool {
+        matches!(self, Self::Create | Self::Drop | Self::Fork | Self::Restore)
     }
 }
 
@@ -154,10 +171,12 @@ pub type ChangePoll = Poll<ChangeResponse>;
 
 pub enum ChangeResponse {
     Page(proto::ChangePage, Rows),
+    /// The marker of the restore whose record is at `at`, for a cursor in `[cap, at)`.
+    /// `cap_time_micros` is the system time of the batch at `cap`.
     Restored {
-        incarnation: Incarnation,
         cap: u64,
         at: u64,
+        cap_time_micros: Option<i64>,
     },
 }
 
@@ -170,9 +189,11 @@ pub enum SubmitResult {
     },
 }
 
+/// The writer an admitted submit exchange is bound to: its database, the journal it appends to, and its epoch.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct WriterBinding {
-    pub incarnation: Incarnation,
+    pub database: DatabaseId,
+    pub journal: Incarnation,
     pub epoch: Epoch,
 }
 
@@ -194,16 +215,36 @@ pub trait SubmitBackend: Send + Sync + 'static {
     ) -> Outcome<SubmitResult>;
 }
 
+/// Erase on one authenticated database route: one thin call into the database's single erase entry point.
+#[async_trait::async_trait]
+pub trait EraseBackend: Send + Sync + 'static {
+    /// Record a validated erase whose database id the transport has admitted.
+    /// An identical retry under the same retry key returns the original cut and `erase_by`.
+    async fn erase(&self, request: proto::EraseRequest) -> Outcome<proto::EraseRecorded>;
+}
+
+/// The control plane's lifecycle actions. Each is idempotent under the request's retry key.
+#[async_trait::async_trait]
+pub trait LifecycleBackend: Send + Sync + 'static {
+    /// Create a database, born parked under its name with its history window.
+    async fn create(&self, request: proto::CreateRequest) -> Outcome<proto::Created>;
+    async fn drop_database(&self, request: proto::DropRequest) -> Outcome<proto::Dropped>;
+    async fn fork(&self, request: proto::ForkRequest) -> Outcome<proto::Forked>;
+    /// Restore the database in place, keeping its id.
+    async fn restore(&self, request: proto::RestoreRequest) -> Outcome<proto::RestoreDone>;
+}
+
 /// Kernel execution on one authenticated database route.
 /// Read admits the requested ranges at one cut and carries that cut in every chunk.
 /// Read and Changes enforce serving and erasure admission through row delivery.
 /// Hold orders a durable feed root.
 /// Handoff runs through the epoch-fenced writer port.
 #[async_trait::async_trait]
-pub trait Backend: SubmitBackend {
+pub trait Backend: SubmitBackend + EraseBackend {
     async fn read(&self, request: proto::ReadRequest) -> Outcome<ReadStream>;
     /// Poll one authorized snapshot with the selected-feed kernel.
-    /// When a restore interrupts coverage, page through its cap before returning the marker.
+    /// A cursor before a restore's cap pages through the cap and no further; a cursor in `[cap, at)` returns its
+    /// marker and never a page. `rtdb_index::fold_meta::FoldMeta::feed_restore` decides which over the snapshot's fold.
     async fn changes(
         &self,
         request: &proto::ChangesRequest,
@@ -219,9 +260,10 @@ pub trait Backend: SubmitBackend {
     async fn handoff(&self, request: proto::HandoffRequest) -> Outcome<(Epoch, proto::Handoff)>;
 }
 
-/// Serve one admitted Read exchange. The reader opens the authorized snapshot
+/// Serve one admitted Read exchange on the route bound to `bound`. The reader opens the authorized snapshot
 /// and retains its delivery guard for the lifetime of the response stream.
 pub fn read_exchange<F>(
+    bound: DatabaseId,
     reader: impl FnOnce(proto::ReadRequest) -> F + Send + 'static,
     first: FlightData,
     requests: impl Stream<Item = Result<FlightData, Status>> + Send + 'static,
@@ -232,7 +274,7 @@ where
     if Verb::from_frame(&first)? != Verb::Read {
         return Err(Status::unimplemented("expected adapter Read command"));
     }
-    Ok(read_frames(reader, requests))
+    Ok(read_frames(bound, reader, requests))
 }
 
 /// Serve one admitted Submit exchange with its fixed writer binding.
@@ -247,9 +289,41 @@ pub fn submit_exchange(
     Ok(submit_frames(backend, requests))
 }
 
-/// Serve an exchange after the Flight router has authenticated the call and
-/// read its command frame. The response stream owns the backend binding.
+/// Serve one admitted Erase exchange on the route bound to `bound`.
+pub fn erase_exchange(
+    bound: DatabaseId,
+    backend: impl EraseBackend,
+    first: FlightData,
+    requests: impl Stream<Item = Result<FlightData, Status>> + Send + 'static,
+) -> Result<BoxStream<'static, Result<FlightData, Status>>, Status> {
+    if Verb::from_frame(&first)? != Verb::Erase {
+        return Err(Status::unimplemented("expected adapter Erase command"));
+    }
+    Ok(unary_frames(requests, move |frame, options| async move {
+        erase(bound, &backend, frame, &options).await
+    }))
+}
+
+/// Serve one lifecycle exchange on the control plane, which resolves the named database itself.
+pub fn lifecycle_exchange(
+    backend: impl LifecycleBackend,
+    first: FlightData,
+    requests: impl Stream<Item = Result<FlightData, Status>> + Send + 'static,
+) -> Result<BoxStream<'static, Result<FlightData, Status>>, Status> {
+    let verb = Verb::from_frame(&first)?;
+    if !verb.is_lifecycle() {
+        return Err(Status::unimplemented("expected an adapter lifecycle command"));
+    }
+    Ok(unary_frames(requests, move |frame, options| async move {
+        lifecycle(&backend, verb, frame, &options).await
+    }))
+}
+
+/// Serve an exchange after the Flight router has authenticated the call, bound it to the database `bound`, and
+/// read its command frame. The response stream owns the backend binding. Lifecycle commands belong to
+/// `lifecycle_exchange`.
 pub fn exchange(
+    bound: DatabaseId,
     backend: impl Backend,
     first: FlightData,
     requests: impl Stream<Item = Result<FlightData, Status>> + Send + 'static,
@@ -257,21 +331,37 @@ pub fn exchange(
     match Verb::from_frame(&first)? {
         Verb::Submit => Ok(submit_frames(backend, requests)),
         Verb::Read => Ok(try_stream! {
-            let mut output = read_frames(|request| backend.read(request), requests);
+            let mut output = read_frames(bound, |request| backend.read(request), requests);
             while let Some(frame) = output.next().await {
                 yield frame?;
             }
         }
         .boxed()),
-        verb => Ok(try_stream! {
-            let options = IpcWriteOptions::default();
-            let frame = one_request(Box::pin(requests)).await?;
-            let response = unary(&backend, verb, frame, &options).await?;
-            yield SchemaAsIpc::new(&SCHEMA, &options).into();
-            yield response;
-        }
-        .boxed()),
+        verb if verb.is_lifecycle() => Err(Status::unimplemented(
+            "adapter lifecycle commands are served by the control plane",
+        )),
+        verb => Ok(unary_frames(requests, move |frame, options| async move {
+            unary(bound, &backend, verb, frame, &options).await
+        })),
     }
+}
+
+/// One request in, the reply schema and one reply out.
+fn unary_frames<F>(
+    requests: impl Stream<Item = Result<FlightData, Status>> + Send + 'static,
+    reply: impl FnOnce(FlightData, IpcWriteOptions) -> F + Send + 'static,
+) -> BoxStream<'static, Result<FlightData, Status>>
+where
+    F: Future<Output = Result<FlightData, Status>> + Send + 'static,
+{
+    try_stream! {
+        let options = IpcWriteOptions::default();
+        let frame = one_request(Box::pin(requests)).await?;
+        let response = reply(frame, options.clone()).await?;
+        yield SchemaAsIpc::new(&SCHEMA, &options).into();
+        yield response;
+    }
+    .boxed()
 }
 
 fn submit_frames(
@@ -287,26 +377,27 @@ fn submit_frames(
             let (request, rows) = decode_frame::<proto::SubmitRequest>(frame?)?;
             validate::submit(&request, &rows)?;
             use proto::{refusal::Reason, submit_reply::Outcome};
-            let incarnation = request.incarnation.clone();
+            let database = request.database_id.clone();
             let requested = request.requested_micros;
             let resolved = match &writer {
-                Ok(writer) if incarnation.as_ref() == writer.incarnation.0.as_slice() =>
-                    backend.submit(*writer, request, rows).await,
-                Ok(_) => Err(Reason::IncarnationMismatch(proto::Empty {})),
+                Ok(writer) => match writer.database.admit(&database) {
+                    Ok(()) => backend.submit(*writer, request, rows).await,
+                    Err(rebound) => Err(rebound),
+                },
                 Err(reason) => Err(reason.clone()),
             };
             let outcome = match resolved {
                 Ok(SubmitResult::Applied(applied)) => {
-                    validate::applied(&applied, &incarnation, requested)?;
+                    validate::applied(&applied, &database, requested)?;
                     Outcome::Applied(applied)
                 }
                 Ok(SubmitResult::Validated(mut validated)) => {
-                    validate::outcome_cut(validated.cut.as_ref(), &incarnation)?;
+                    validate::outcome_cut(validated.cut.as_ref(), &database)?;
                     validated.requested_micros = requested;
                     Outcome::Validated(validated)
                 }
                 Ok(SubmitResult::RecordedRefusal { cut, reason }) => {
-                    validate::recorded_refusal(&cut, &incarnation)?;
+                    validate::recorded_refusal(&cut, &database)?;
                     Outcome::Refusal(proto::Refusal {
                         recorded_cut: Some(cut),
                         ..refusal(reason)
@@ -319,9 +410,9 @@ fn submit_frames(
                     | Reason::Fenced(_)
                     | Reason::JournalRegressed(_)
                     | Reason::HistoryTruncated(_)
-                    | Reason::IncarnationMismatch(_)
                     | Reason::Gone(_)
-                    | Reason::NotHolder(_)), ..
+                    | Reason::NotHolder(_)
+                    | Reason::Redirect(_)), ..
             }));
             yield encode_frame(proto::SubmitReply { outcome: Some(outcome) }, Rows::empty(), &options)?;
             if end_session {
@@ -348,6 +439,7 @@ async fn one_request(
 }
 
 fn read_frames<'a, F>(
+    bound: DatabaseId,
     reader: impl FnOnce(proto::ReadRequest) -> F + Send + 'a,
     requests: impl Stream<Item = Result<FlightData, Status>> + Send + 'a,
 ) -> BoxStream<'a, Result<FlightData, Status>>
@@ -359,7 +451,7 @@ where
         let request = decode_control(one_request(Box::pin(requests)).await?)?;
         validate::read(&request)?;
         yield SchemaAsIpc::new(&SCHEMA, &options).into();
-        let mut responses = Box::pin(read(reader, request, &options));
+        let mut responses = Box::pin(read(bound, reader, request, &options));
         while let Some(response) = responses.next().await {
             yield response?;
         }
@@ -368,6 +460,7 @@ where
 }
 
 fn read<'a, F>(
+    bound: DatabaseId,
     reader: impl FnOnce(proto::ReadRequest) -> F + Send + 'a,
     request: proto::ReadRequest,
     options: &'a IpcWriteOptions,
@@ -381,15 +474,23 @@ where
         let range_count = request.ranges.len();
         let keys_only = request.keys_only;
         let stream_all = request.stream_all;
-        let expected_incarnation = request.incarnation.clone();
+        let expected_database = request.database_id.clone();
         let expected_at = request.at;
         let require_cut_evidence = request.require_cut_evidence;
         let require_row_origins = request.require_row_origins;
         let encode = |outcome, rows| encode_frame(proto::ReadReply { outcome: Some(outcome) }, rows, options);
-        let mut responses = match reader(request).await {
+        let admitted = match expected_database.as_deref() {
+            Some(database) => bound.admit(database),
+            None => Ok(()),
+        };
+        let started = match admitted {
+            Ok(()) => reader(request).await,
+            Err(rebound) => Err(rebound),
+        };
+        let mut responses = match started {
             Ok(responses) => responses,
             Err(reason) => {
-                validate::read_refusal(&reason, expected_incarnation.as_deref())?;
+                validate::read_refusal(&reason, Some(bound.0.as_slice()))?;
                 yield encode(Outcome::Refusal(refusal(reason)), Rows::empty())?;
                 return;
             }
@@ -401,10 +502,7 @@ where
             let (page, rows) = match response {
                 Ok(chunk) => chunk,
                 Err(reason) => {
-                    let incarnation = basis.as_ref()
-                        .map(|(cut, _)| cut.incarnation.as_ref())
-                        .or(expected_incarnation.as_deref());
-                    validate::read_refusal(&reason, incarnation)?;
+                    validate::read_refusal(&reason, Some(bound.0.as_slice()))?;
                     yield encode(Outcome::Refusal(refusal(reason)), Rows::empty())?;
                     break;
                 }
@@ -415,7 +513,7 @@ where
             let evidence = page.evidence.as_ref();
             validate::read_provenance(cut, evidence, &page.origins, rows.len(), require_cut_evidence, require_row_origins)?;
             let admitted = basis.get_or_insert_with(|| (cut.clone(), evidence.cloned()));
-            if expected_incarnation.as_ref().is_some_and(|incarnation| incarnation != &cut.incarnation)
+            if cut.database_id.as_ref() != bound.0
                 || expected_at.is_some_and(|position| position != cut.position)
                 || &admitted.0 != cut
                 || admitted.1.as_ref() != evidence
@@ -435,6 +533,7 @@ where
 }
 
 async fn unary(
+    bound: DatabaseId,
     backend: &impl Backend,
     verb: Verb,
     frame: FlightData,
@@ -447,32 +546,35 @@ async fn unary(
             validate::changes(&request)?;
             let wait =
                 Duration::from_millis(u64::from(request.wait_millis)).min(Duration::from_secs(30));
-            let (outcome, rows) = match poll_changes(
-                wait,
-                |wait| backend.changes(&request, wait),
-                |observed| backend.wait_for_changes(&request, observed),
-            )
-            .await
-            {
+            let polled = match bound.admit(&request.database_id) {
+                Ok(()) => {
+                    poll_changes(
+                        wait,
+                        |wait| backend.changes(&request, wait),
+                        |observed| backend.wait_for_changes(&request, observed),
+                    )
+                    .await
+                }
+                Err(rebound) => Err(rebound),
+            };
+            let (outcome, rows) = match polled {
                 Ok(ChangeResponse::Page(page, rows)) => {
                     validate::change_page(&page, &rows, &request)?;
                     (Outcome::Page(page), rows)
                 }
                 Ok(ChangeResponse::Restored {
-                    incarnation,
                     cap,
                     at,
+                    cap_time_micros,
                 }) => {
-                    if request.incarnation.as_ref() != incarnation.0
-                        || cap > request.after
-                        || request.after >= at
-                        || request.through.is_some_and(|through| at > through)
-                    {
+                    // A cursor in [cap, at) receives the marker whatever its requested through.
+                    if cap > request.after || request.after >= at {
                         return Err(Status::internal("invalid adapter changes restore position"));
                     }
-                    let restored = proto::Restored {
+                    let restored = proto::ChangesRestored {
                         cap: Some(cap),
                         at: Some(at),
+                        cap_time_micros,
                     };
                     (Outcome::Restored(restored), Rows::empty())
                 }
@@ -488,16 +590,31 @@ async fn unary(
         }
         Verb::Hold => {
             use proto::hold_reply::Outcome;
-            let request = FeedHoldRequest::try_from(decode_control::<proto::HoldRequest>(frame)?)?;
-            let incarnation = request.incarnation;
-            let after = request.after;
-            let outcome = match backend.hold(request).await {
-                Ok(cut) => {
-                    validate::outcome_cut(Some(&cut), &incarnation.0)?;
-                    if cut.position <= after.0 {
-                        return Err(Status::internal("adapter hold did not follow its cursor"));
+            let request = decode_control::<proto::HoldRequest>(frame)?;
+            let admitted = match request.until_micros {
+                None => Err(proto::refusal::Reason::OutOfWindow(
+                    proto::refusal::OutOfWindow {
+                        latest_until_micros: None,
+                    },
+                )),
+                Some(_) => bound.admit(&request.database_id),
+            };
+            let outcome = match admitted {
+                Ok(()) => {
+                    let request = FeedHoldRequest::try_from(request)?;
+                    let after = request.after;
+                    match backend.hold(request).await {
+                        Ok(cut) => {
+                            validate::outcome_cut(Some(&cut), &bound.0)?;
+                            if cut.position <= after.0 {
+                                return Err(Status::internal(
+                                    "adapter hold did not follow its cursor",
+                                ));
+                            }
+                            Outcome::Recorded(cut)
+                        }
+                        Err(reason) => Outcome::Refusal(refusal(reason)),
                     }
-                    Outcome::Recorded(cut)
                 }
                 Err(reason) => Outcome::Refusal(refusal(reason)),
             };
@@ -511,13 +628,16 @@ async fn unary(
         }
         Verb::Handoff => {
             use proto::handoff_reply::Outcome;
-            let request = decode_control(frame)?;
+            let request: proto::HandoffRequest = decode_control(frame)?;
             validate::handoff(&request)?;
-            let incarnation = request.incarnation.clone();
             let predecessor = request.from_epoch;
-            let outcome = match backend.handoff(request).await {
+            let handed_off = match bound.admit(&request.database_id) {
+                Ok(()) => backend.handoff(request).await,
+                Err(rebound) => Err(rebound),
+            };
+            let outcome = match handed_off {
                 Ok((observed, handoff)) => {
-                    validate::handoff_cut(handoff.cut.as_ref(), &incarnation)?;
+                    validate::handoff_cut(handoff.cut.as_ref(), &bound.0)?;
                     if predecessor.is_some_and(|epoch| epoch != observed.0)
                         || observed.0.checked_add(1) != Some(handoff.epoch)
                     {
@@ -537,7 +657,132 @@ async fn unary(
                 options,
             )
         }
+        Verb::Erase => erase(bound, backend, frame, options).await,
         Verb::Read | Verb::Submit => unreachable!("read and submit have streamed replies"),
+        Verb::Create | Verb::Drop | Verb::Fork | Verb::Restore => {
+            unreachable!("lifecycle commands are served by lifecycle_exchange")
+        }
+    }
+}
+
+async fn erase(
+    bound: DatabaseId,
+    backend: &impl EraseBackend,
+    frame: FlightData,
+    options: &IpcWriteOptions,
+) -> Result<FlightData, Status> {
+    use proto::erase_reply::Outcome;
+    let request: proto::EraseRequest = decode_control(frame)?;
+    validate::erase(&request)?;
+    let admitted = validate::erase_predicate(&request).and_then(|()| bound.admit(&request.database_id));
+    let outcome = match admitted {
+        Ok(()) => match backend.erase(request).await {
+            Ok(recorded) => {
+                validate::erase_recorded(&recorded, &bound.0)?;
+                Outcome::Recorded(recorded)
+            }
+            Err(reason) => Outcome::Refusal(refusal(reason)),
+        },
+        Err(reason) => Outcome::Refusal(refusal(reason)),
+    };
+    encode_frame(
+        proto::EraseReply {
+            outcome: Some(outcome),
+        },
+        Rows::empty(),
+        options,
+    )
+}
+
+async fn lifecycle(
+    backend: &impl LifecycleBackend,
+    verb: Verb,
+    frame: FlightData,
+    options: &IpcWriteOptions,
+) -> Result<FlightData, Status> {
+    match verb {
+        Verb::Create => {
+            use proto::create_reply::Outcome;
+            let request: proto::CreateRequest = decode_control(frame)?;
+            validate::create(&request)?;
+            let outcome = match backend.create(request).await {
+                Ok(created) => {
+                    validate::database_id(&created.database_id, "adapter create")?;
+                    Outcome::Created(created)
+                }
+                Err(reason) => Outcome::Refusal(refusal(reason)),
+            };
+            encode_frame(
+                proto::CreateReply {
+                    outcome: Some(outcome),
+                },
+                Rows::empty(),
+                options,
+            )
+        }
+        Verb::Drop => {
+            use proto::drop_reply::Outcome;
+            let request: proto::DropRequest = decode_control(frame)?;
+            validate::drop_database(&request)?;
+            let database = request.database_id.clone();
+            let outcome = match backend.drop_database(request).await {
+                Ok(dropped) => {
+                    if dropped.database_id != database {
+                        return Err(Status::internal("adapter drop ended another database"));
+                    }
+                    Outcome::Dropped(dropped)
+                }
+                Err(reason) => Outcome::Refusal(refusal(reason)),
+            };
+            encode_frame(
+                proto::DropReply {
+                    outcome: Some(outcome),
+                },
+                Rows::empty(),
+                options,
+            )
+        }
+        Verb::Fork => {
+            use proto::fork_reply::Outcome;
+            let request: proto::ForkRequest = decode_control(frame)?;
+            validate::fork(&request)?;
+            let (parent, at) = (request.database_id.clone(), request.at);
+            let outcome = match backend.fork(request).await {
+                Ok(forked) => {
+                    validate::forked(&forked, &parent, at)?;
+                    Outcome::Forked(forked)
+                }
+                Err(reason) => Outcome::Refusal(refusal(reason)),
+            };
+            encode_frame(
+                proto::ForkReply {
+                    outcome: Some(outcome),
+                },
+                Rows::empty(),
+                options,
+            )
+        }
+        Verb::Restore => {
+            use proto::restore_reply::Outcome;
+            let request: proto::RestoreRequest = decode_control(frame)?;
+            validate::restore(&request)?;
+            let keeps = request.keep_undone.is_some();
+            let outcome = match backend.restore(request).await {
+                Ok(done) => {
+                    validate::restore_done(&done, keeps)?;
+                    Outcome::Restored(done)
+                }
+                Err(reason) => Outcome::Refusal(refusal(reason)),
+            };
+            encode_frame(
+                proto::RestoreReply {
+                    outcome: Some(outcome),
+                },
+                Rows::empty(),
+                options,
+            )
+        }
+        _ => unreachable!("lifecycle_exchange admits only lifecycle commands"),
     }
 }
 

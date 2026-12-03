@@ -493,6 +493,12 @@ pub trait ServingDriver: Send + Sync {
         Err(export_unsupported())
     }
 
+    /// The adapter's erase, through the database's one erase entry point.
+    #[cfg(feature = "multi")]
+    async fn erase_rows(&self, _request: rtdb_db::EraseRows, _cancellation: &CancellationToken) -> Result<rtdb_db::ErasedRows> {
+        Err(rtdb_types::Anomaly::unsupported("rtdb/erase", "This attachment has no erase entry point"))
+    }
+
     fn supports_query_tokens(&self) -> bool { true }
 
     fn supports_row_visibility(&self) -> bool { false }

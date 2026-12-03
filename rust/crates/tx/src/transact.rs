@@ -402,7 +402,13 @@ pub struct Row {
 pub enum Op {
     Put { table: TableRef, rows: Vec<Row>, if_absent: bool },
     Delete { table: TableRef, ids: Vec<EntityId>, valid: Option<ValidTime> },
-    Erase { table: TableRef, ids: Vec<EntityId> },
+    /// `permit_digest` is the adapter erase's permit, kept in the erase record for audit and never judged.
+    Erase {
+        table: TableRef,
+        ids: Vec<EntityId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        permit_digest: Option<[u8; 32]>,
+    },
     Declare { table: TableRef, change: Declaration },
     /// Retired with in-database branches (OD-ST2); each refuses [`BRANCHES_RETIRED`].
     Fork { child: String, from: (String, Basis), writable: bool, expires_at: Option<Timestamp> },
@@ -611,6 +617,8 @@ pub enum Declaration {
     Drop,
     Visibility(Visibility),
     SingleLabelPerTx,
+    /// Lets the adapter's erase action name the table.
+    Erasable,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

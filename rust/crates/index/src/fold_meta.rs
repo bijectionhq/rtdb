@@ -37,7 +37,7 @@ pub use fork_child::fork_too_deep;
 pub use fork_pins::PinnedRoot;
 pub use missing_key::{Absence, UNIT_UNREADABLE, unit_unreadable};
 pub use pins::HeldPin;
-pub use restore::{KeptFork, MAX_RESTORES, Restore, RestoreMark, RestoreRecord};
+pub use restore::{FeedRestore, KeptFork, MAX_RESTORES, Restore, RestoreMark, RestoreRecord};
 pub use grants::GrantedKey;
 pub use group_counts::{CountedGroup, GROUP_COUNT_COLUMNS, GroupCount, MAX_GROUP_COUNT_STEPS, group_counts_table, keeps_group_counts};
 pub use custody::{CustodyGroupAt, CustodyGroupId, CustodyInventory, CustodyPayload};
@@ -159,6 +159,10 @@ pub struct BranchTable {
     pub visibility: Option<Visibility>,
     #[serde(default)]
     pub single_label_per_tx: bool,
+    /// Declared erasable: the adapter's erase action may name the table. Not written while false, so a table that
+    /// never declared it keeps its encoding.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub erasable: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -374,6 +378,8 @@ pub enum FoldMetaEffect {
     Pin { name: String, time: Timestamp, expires: Timestamp },
     /// A `HistoryPinReleased` drops the pin `name`.
     ReleasePin { name: String },
+    /// An entry's header folded a keeper witness whose lower bound on now is `lo`; the pins it passes expire.
+    Witnessed { lo: Timestamp },
 }
 
 impl FoldMetaEffect {
@@ -563,6 +569,10 @@ pub struct FoldMeta {
     /// The newest erase dropped from `erase_by` once the head passed its deadline.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     erasures_closed_through: Option<u64>,
+    /// The newest keeper-witnessed lower bound on now the log has folded: what a pin's expiry is judged against,
+    /// rather than any node's clock. Absent until a witness folds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    witnessed_lo: Option<Timestamp>,
     changed_catalog: Option<Basis>,
     #[serde(skip)]
     limits: FoldMetaLimits,
@@ -575,7 +585,7 @@ impl FoldMeta {
             lineage: None, store_history_floor: None, last_store_reading: None, store_writer_fences: Map::new(),
             definitions: Map::new(), custody: Map::new(), custody_transfers: Map::new(), inherited_custody: None,
             latest_custody_revocation: None, used_custody_placements: imbl::OrdSet::new(), scoped_holds: Map::new(), store_holds: Map::new(),
-            attached: Map::new(), format_floor: 0, grants: Map::new(), history_window_micros: 0, fork_depth: 0, succeeds_loss: false, ancestors: Vec::new(), successors: Vec::new(), fork_pins: Map::new(), pins: Map::new(), fork_caps: Vec::new(), restores: Vec::new(), kept_names: Map::new(), erase_by: Map::new(), erasures_closed_through: None, changed_catalog: None,
+            attached: Map::new(), format_floor: 0, grants: Map::new(), history_window_micros: 0, fork_depth: 0, succeeds_loss: false, ancestors: Vec::new(), successors: Vec::new(), fork_pins: Map::new(), pins: Map::new(), fork_caps: Vec::new(), restores: Vec::new(), kept_names: Map::new(), erase_by: Map::new(), erasures_closed_through: None, witnessed_lo: None, changed_catalog: None,
             limits: FoldMetaLimits::default(),
         }
     }
@@ -606,6 +616,9 @@ impl FoldMeta {
         self
     }
     pub fn head(&self) -> Cut { self.head }
+
+    /// The newest keeper-witnessed lower bound on now this fold holds.
+    pub fn witnessed_lo(&self) -> Option<Timestamp> { self.witnessed_lo }
     pub fn lineage(&self) -> Option<Lineage> { self.lineage.map(Into::into) }
     pub fn changed_catalog(&self) -> Option<Basis> { self.changed_catalog }
 
@@ -798,6 +811,10 @@ impl FoldMeta {
             FoldMetaEffect::ForkMaterialized { at } => self.fork_caps.retain(|cap| cap.at > at),
             FoldMetaEffect::Pin { name, time, expires } => self.apply_pin(name, HeldPin { time, expires })?,
             FoldMetaEffect::ReleasePin { name } => self.release_pin(&name),
+            FoldMetaEffect::Witnessed { lo } => {
+                self.witnessed_lo = Some(self.witnessed_lo.map_or(lo, |folded| folded.max(lo)));
+                self.expire_pins();
+            }
         }
         Ok(())
     }

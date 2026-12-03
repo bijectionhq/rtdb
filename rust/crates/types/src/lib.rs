@@ -74,7 +74,10 @@ pub mod java_text;
 pub mod transit_value;
 mod murmur3;
 
-pub use error::{Anomaly, AnomalyCategory, AnomalyKind, GONE, OverloadCause, Result};
+pub use error::{
+    Anomaly, AnomalyCategory, AnomalyKind, ERASE_FAMILY_FORBIDDEN, GONE, INVALID_PREDICATE, NOT_ERASABLE, OverloadCause,
+    PIN_OUT_OF_WINDOW, Result, UNKNOWN_TABLE,
+};
 pub use calendar::{CalendarDate, CivilDate, CivilDateTime, DateUnit, parse_iso_local_time, MIN_CALENDAR_YEAR, MAX_CALENDAR_YEAR, MIN_EPOCH_DAY, MAX_EPOCH_DAY, NANOS_PER_DAY};
 pub use zone::{FixedOffset, ZoneId, install_tzdb_file, timezone_names, tzdb_version, TZDB_VERSION, TZDB_SHA256};
 pub use legacy_zone::LegacyTimeZone;

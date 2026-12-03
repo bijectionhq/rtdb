@@ -23,11 +23,15 @@ pub enum OverloadCause {
     /// A table's level-0 backlog is full.
     CompactionBacklog,
     IoLane,
+    /// The erase admission the database serves at once is full.
+    Erase,
+    /// The database's quota of pins is full.
+    Pins,
 }
 
 impl OverloadCause {
-    pub const ALL: [Self; 9] = [Self::AwakeState, Self::WakesInFlight, Self::Forks, Self::Connections, Self::ShareStreams,
-        Self::ShareBytes, Self::UnannouncedBytes, Self::CompactionBacklog, Self::IoLane];
+    pub const ALL: [Self; 11] = [Self::AwakeState, Self::WakesInFlight, Self::Forks, Self::Connections, Self::ShareStreams,
+        Self::ShareBytes, Self::UnannouncedBytes, Self::CompactionBacklog, Self::IoLane, Self::Erase, Self::Pins];
 
     /// The dimension's kebab-case name, as the activation verdict and the code carry it.
     pub const fn dimension(self) -> &'static str {
@@ -41,6 +45,8 @@ impl OverloadCause {
             Self::UnannouncedBytes => "unannounced-bytes",
             Self::CompactionBacklog => "compaction-backlog",
             Self::IoLane => "io-lane",
+            Self::Erase => "erase",
+            Self::Pins => "pins",
         }
     }
 
@@ -55,6 +61,8 @@ impl OverloadCause {
             Self::UnannouncedBytes => "rtdb/overloaded-unannounced-bytes",
             Self::CompactionBacklog => "rtdb/overloaded-compaction-backlog",
             Self::IoLane => "rtdb/overloaded-io-lane",
+            Self::Erase => "rtdb/overloaded-erase",
+            Self::Pins => "rtdb/overloaded-pins",
         }
     }
 
@@ -70,6 +78,21 @@ impl OverloadCause {
 /// The code of the refusal that says the named database or incarnation no longer exists here: the caller
 /// re-resolves the name (Logkeeper endgame SPEC §9.2 `Gone`).
 pub const GONE: &str = "rtdb/gone";
+
+/// The table is not defined in the database.
+pub const UNKNOWN_TABLE: &str = "rtdb/unknown-table";
+
+/// An erase names a table that is not declared erasable.
+pub const NOT_ERASABLE: &str = "rtdb/not-erasable";
+
+/// An erase predicate has no ranges, or a range whose end is not above its start.
+pub const INVALID_PREDICATE: &str = "rtdb/invalid-predicate";
+
+/// A family-wide erase from a database other than its lineage root.
+pub const ERASE_FAMILY_FORBIDDEN: &str = "rtdb/erase-family-forbidden";
+
+/// A pin's expiry is absent or beyond the history window.
+pub const PIN_OUT_OF_WINDOW: &str = "rtdb/pin-out-of-window";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -251,6 +274,8 @@ impl Anomaly {
             OverloadCause::ShareStreams => "the share's stream limit is reached; retry",
             OverloadCause::ShareBytes => "the share's byte limit is reached; retry",
             OverloadCause::IoLane => "the I/O lane is full; retry",
+            OverloadCause::Erase => "the database's erase admission is full; retry",
+            OverloadCause::Pins => "the database's pin quota is full; retry once a pin is released or expires",
         };
         Self::overloaded_with(cause, message)
     }

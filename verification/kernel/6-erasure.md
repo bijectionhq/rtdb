@@ -236,13 +236,15 @@ Each item below says whether it is implemented; nothing marked decided is implem
 *Erase scope.*
 The default erase covers the issuing database and all its descendants.
 This is implemented: the erasure notices above carry each erase to every fork descendant (`rust/crates/db/src/multi/notices.rs`), and the `DescendantWaker` wakes a parked one to apply them.
-Decided, not yet implemented, scheduled after M4: a family-wide erase, one verb that erases a subject in every database of the lineage family, its ancestors, its siblings and their descendants included.
+Decided, current work, not yet implemented: a family-wide erase, one verb that erases a subject in every database of the lineage family, its ancestors, its siblings and their descendants included.
+Until it is served, the adapter's `FAMILY` erase refuses `Forbidden` from a database below the lineage root and `Unsupported` from the root (`rust/crates/db/src/multi/adapter_erase.rs`).
 It requires the authority of the lineage root database, so a test fork can never erase production.
 It uses the same mechanism as the default erase, with the scope set to the lineage root.
 
 *Pins.*
 No history pin outlives `W_max`, the 35-day maximum history window.
-For history pins this is implemented: `pin_time` brings `expires` within `MAX_HISTORY_WINDOW` of the pin's time (`rust/crates/db/src/multi/backup.rs`), and the fold refuses a pin past it with `rtdb/pin-expiry` (`rust/crates/index/src/fold_meta/pins.rs`).
+For history pins this is implemented: the fold refuses a pin whose expiry lies past `MAX_HISTORY_WINDOW` of its time with `rtdb/pin-out-of-window` (`rust/crates/index/src/fold_meta/pins.rs`), and only the checkpoint export brings an unbounded expiry within it (`rust/crates/node/src/multi_serving.rs`).
+A pin expires once the folded keeper-witnessed lower bound on now reaches its expiry, never by a node's clock or a batch's system time.
 Long-term snapshots are parked forks: ordinary databases, billed for the bytes they keep, reached by erasure as descendants, and never holding the parent's floor.
 So there are no paid holds past `W_max`.
 A fork-basis pin is the child's own reference to the files it reads, not a history pin, so in substance it is the child's data.

@@ -5,10 +5,12 @@ use arrow_flight::FlightData;
 use futures::StreamExt;
 use prost::Message;
 use rtdb_adapter::{
-    Outcome, ReadStream, Rows, SubmitBackend, SubmitResult, Verb, WriterBinding,
-    proto::{ReadRequest, SubmitRequest},
+    DatabaseId, EraseBackend, Outcome, ReadStream, Rows, SubmitBackend, SubmitResult, Verb, WriterBinding,
+    anomaly_refusal, erase_exchange,
+    proto::{self, EraseRecorded, EraseRequest, ReadRequest, SubmitRequest, refusal::Reason},
     read_exchange, submit_exchange,
 };
+use sha2::{Digest, Sha256};
 use rtdb_auth::Principal;
 use rtdb_columnar::MemoryBudget;
 use rtdb_node::{Database, DatabaseAccess, SessionIdentity};
@@ -23,9 +25,90 @@ use crate::{
     wire,
 };
 
+/// The database a call's attachment serves: the id requests must name.
+fn attached_database(call: &AdapterCall) -> Option<DatabaseId> {
+    call.database.database_id().map(DatabaseId)
+}
+
 #[async_trait::async_trait]
 pub trait AdapterRoute: Debug + Send + Sync {
+    /// The database the route binds the call to; a request naming another is refused `Gone{REBOUND}`.
+    fn database_id(&self, call: &AdapterCall) -> Option<DatabaseId> {
+        attached_database(call)
+    }
+
     async fn read(&self, call: AdapterCall, request: ReadRequest) -> Outcome<AdapterRead>;
+}
+
+/// The adapter's erase action on an admitted database route.
+#[async_trait::async_trait]
+pub trait AdapterEraseRoute: Debug + Send + Sync {
+    /// The database the route binds the call to; a request naming another is refused `Gone{REBOUND}`.
+    fn database_id(&self, call: &AdapterCall) -> Option<DatabaseId> {
+        attached_database(call)
+    }
+
+    async fn erase(&self, call: &AdapterCall, request: EraseRequest) -> Outcome<EraseRecorded>;
+}
+
+/// The erase route over the attachment's own database: one call into `rtdb_node::Database::erase_rows`.
+/// The retry key is scoped to the authenticated principal before it becomes the erase's transaction key.
+#[derive(Debug)]
+pub struct NodeErase;
+
+#[async_trait::async_trait]
+impl AdapterEraseRoute for NodeErase {
+    async fn erase(&self, call: &AdapterCall, request: EraseRequest) -> Outcome<EraseRecorded> {
+        use proto::{EraseReach, erase_request::Selector};
+
+        let table = request.table.as_ref().ok_or(Reason::UnknownTable(proto::Empty {}))?;
+        let permit_digest = request.permit_digest.as_ref().try_into().map_err(|_| Reason::Unavailable(proto::Empty {}))?;
+        let selector = match request.selector {
+            Some(Selector::Keys(keys)) => rtdb_node::EraseSelector::Keys(keys.keys.iter().map(|key| key.to_vec()).collect()),
+            Some(Selector::Predicate(predicate)) => rtdb_node::EraseSelector::Predicate(
+                predicate.ranges.iter().map(|range| (range.start.to_vec(), range.end.as_ref().map(|end| end.to_vec()))).collect(),
+            ),
+            None => return Err(Reason::InvalidPredicate(proto::Empty {})),
+        };
+        let reach = match request.scope() {
+            EraseReach::IssuerAndDescendants => rtdb_node::EraseReach::IssuerAndDescendants,
+            EraseReach::Family => rtdb_node::EraseReach::Family,
+        };
+        let mut key = Sha256::new();
+        key.update(b"rtdb.adapter.v1.erase\0");
+        key.update(call.principal.user_id().unwrap_or_default().as_bytes());
+        key.update(b"\0");
+        key.update(&request.retry_key);
+        let erase = rtdb_node::EraseRows {
+            table: rtdb_types::TableRef::new(&table.schema, &table.name),
+            key: key.finalize().to_vec(),
+            permit_digest,
+            selector,
+            reach,
+        };
+        let erased = call.database.erase_rows(erase, &call.cancellation).await
+            .map_err(|error| anomaly_refusal(&error).unwrap_or(Reason::Unavailable(proto::Empty {})))?;
+        Ok(EraseRecorded {
+            cut: Some(proto::Cut {
+                database_id: request.database_id.clone(),
+                position: erased.basis.position(),
+                time_micros: Some(erased.system_time.0),
+            }),
+            erase_by_micros: erased.erase_by.0,
+        })
+    }
+}
+
+struct AdmittedErase {
+    call: AdapterCall,
+    route: Arc<dyn AdapterEraseRoute>,
+}
+
+#[async_trait::async_trait]
+impl EraseBackend for AdmittedErase {
+    async fn erase(&self, request: EraseRequest) -> Outcome<EraseRecorded> {
+        self.route.erase(&self.call, request).await
+    }
 }
 
 #[async_trait::async_trait]
@@ -66,13 +149,14 @@ impl SubmitBackend for AdmittedSubmit {
 enum RegisteredRoute {
     Read(Arc<dyn AdapterRoute>),
     Submit(Arc<dyn AdapterSubmitRoute>),
+    Erase(Arc<dyn AdapterEraseRoute>),
 }
 
 impl RegisteredRoute {
     fn access(&self) -> DatabaseAccess {
         match self {
             Self::Read(_) => DatabaseAccess::Read,
-            Self::Submit(_) => DatabaseAccess::Write,
+            Self::Submit(_) | Self::Erase(_) => DatabaseAccess::Write,
         }
     }
 }
@@ -160,6 +244,12 @@ impl Service {
                 .adapter_submit
                 .clone()
                 .map(RegisteredRoute::Submit),
+            Some(Verb::Erase) => self
+                .0
+                .config
+                .adapter_erase
+                .clone()
+                .map(RegisteredRoute::Erase),
             _ => None,
         }
         .ok_or_else(|| call.error(unsupported()))?;
@@ -187,6 +277,10 @@ impl Service {
                 self.adapter_submit_exchange(call, route, admitted, first, requests)
                     .await
             }
+            RegisteredRoute::Erase(route) => {
+                self.adapter_erase_exchange(call, route, admitted, first, requests)
+                    .await
+            }
         }
     }
 
@@ -199,9 +293,13 @@ impl Service {
         requests: Output<FlightData>,
     ) -> Result<Response<Output<FlightData>>, Status> {
         let database = admitted.database.clone();
+        let bound = route.database_id(&admitted).ok_or_else(|| {
+            call.error(Status::unavailable("The adapter attachment names no database"))
+        })?;
         let delivery = Arc::new(OnceLock::new());
         let published_delivery = delivery.clone();
         let mut frames = read_exchange(
+            bound,
             move |request| async move {
                 let read = route.read(admitted, request).await?;
                 let _ = published_delivery.set(read.delivery);
@@ -272,6 +370,36 @@ impl Service {
         };
         let mut frames =
             submit_exchange(backend, first, requests).map_err(|error| call.error(error))?;
+        let headers = call.response(())?.metadata().clone();
+        let service = self.clone();
+        let stream: Output<FlightData> = Box::pin(async_stream::try_stream! {
+            while let Some(frame) = next_frame(&call, &mut frames).await? {
+                service.check_attachment(&call, &database)?;
+                yield retain_frame(frame, call.memory(), 1)?;
+            }
+        });
+        let mut response = Response::new(stream);
+        *response.metadata_mut() = headers;
+        Ok(response)
+    }
+}
+
+impl Service {
+    async fn adapter_erase_exchange(
+        &self,
+        call: Call,
+        route: Arc<dyn AdapterEraseRoute>,
+        admitted: AdapterCall,
+        first: FlightData,
+        requests: Output<FlightData>,
+    ) -> Result<Response<Output<FlightData>>, Status> {
+        let database = admitted.database.clone();
+        let bound = route.database_id(&admitted).ok_or_else(|| {
+            call.error(Status::unavailable("The adapter attachment names no database"))
+        })?;
+        let backend = AdmittedErase { call: admitted, route };
+        let mut frames =
+            erase_exchange(bound, backend, first, requests).map_err(|error| call.error(error))?;
         let headers = call.response(())?.metadata().clone();
         let service = self.clone();
         let stream: Output<FlightData> = Box::pin(async_stream::try_stream! {

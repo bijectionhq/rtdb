@@ -735,6 +735,7 @@ impl Committed {
             let lo = self.witnessed.as_ref().map_or(witness.lo, |folded| folded.lo.max(witness.lo));
             self.witnessed = Some(rtdb_stream_journal::log::TimeWitness { lo, ..witness.clone() });
             self.witnesses.insert(*through, witness.clone());
+            self.transactions.fold_control(FoldMetaEffect::Witnessed { lo: Timestamp(witness.lo) })?;
         }
         if self.transactions.recover_pending().is_none() && self.witnesses.len() > 1 {
             let newest = self.witnesses.pop_last();

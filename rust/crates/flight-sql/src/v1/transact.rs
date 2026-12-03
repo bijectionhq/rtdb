@@ -140,6 +140,7 @@ fn decode_op(op: proto::Op, memory: &Arc<MemoryBudget>) -> Result<Op, Status> {
                     .into_iter()
                     .map(|id| entity(Some(id), memory))
                     .collect::<Result<_, _>>()?,
+                permit_digest: None,
             },
             WireOp::Declare(declare) => {
                 let table = table(&declare.table)?;
@@ -319,6 +320,7 @@ fn declaration(
             Change::Drop(_) => Declaration::Drop,
             Change::Visibility(value) => Declaration::Visibility(rtdb_tx::transact::Visibility { column: value.column }),
             Change::SingleLabelPerTx(_) => Declaration::SingleLabelPerTx,
+            Change::Erasable(_) => Declaration::Erasable,
         },
     )
 }

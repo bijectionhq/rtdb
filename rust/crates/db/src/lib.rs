@@ -22,6 +22,7 @@ pub use multi::roots::{ColdImage, ColdRoot, ForkCut, ForkRoot, RootRef, newest_c
 pub use multi::{ColdParked, FreshCut, FreshProbe, Won, due::{Due, DueKind}};
 #[cfg(any(test, feature = "test-util"))]
 pub use multi::LogCell;
+pub use multi::adapter_erase::{EraseReach, EraseRows, EraseSelector, ErasedRows};
 pub use multi::backup::ExportManifest;
 pub use multi::restore::Restored;
 pub use rtdb_format::journal::KeptFork;

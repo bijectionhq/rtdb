@@ -1,12 +1,21 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use arrow_array::{BinaryArray, Int64Array, RecordBatch};
-use rtdb_types::kernel::{Cut, Incarnation, Pos};
+use rtdb_types::kernel::{Cut, Epoch, Incarnation, Pos};
 
 use super::*;
 
 const INCARNATION: [u8; 32] = [3; 32];
+const DATABASE: DatabaseId = DatabaseId([4; 16]);
 const PRINCIPAL: Digest = [8; 32];
+
+fn writer() -> WriterBinding {
+    WriterBinding {
+        database: DATABASE,
+        journal: Incarnation(INCARNATION),
+        epoch: Epoch(1),
+    }
+}
 
 struct View {
     head: tx::Head,
@@ -50,7 +59,7 @@ fn head(position: u64, micros: i64) -> tx::Head {
 
 fn submit() -> proto::SubmitRequest {
     proto::SubmitRequest {
-        incarnation: Bytes::from_static(&INCARNATION),
+        database_id: DATABASE.to_wire(),
         retry_key: Bytes::from_static(&[9; 16]),
         requested_micros: Some(87),
         ..Default::default()
@@ -82,7 +91,7 @@ fn put() -> (tx::Submit, (*const u8, *const u8)) {
             row: 0,
         })),
     }];
-    (lower_data_submit(&request, &rows).unwrap(), addresses)
+    (lower_data_submit(&writer(), &request, &rows).unwrap(), addresses)
 }
 
 #[test]
@@ -106,7 +115,7 @@ fn adapter_native_submit_returns_the_original_frame_identity_on_replay() {
         values: BTreeMap::new(),
     };
     let SubmitDecision::Append(batch) =
-        resolve_submit(&view, PRINCIPAL, &request, Timestamp(87), 0).unwrap()
+        resolve_submit(&writer(), &view, PRINCIPAL, &request, Timestamp(87), 0).unwrap()
     else {
         panic!("expected a prepared append")
     };
@@ -124,27 +133,27 @@ fn adapter_native_submit_returns_the_original_frame_identity_on_replay() {
         },
     });
     let SubmitDecision::Reply(SubmitResult::Applied(applied)) =
-        resolve_submit(&view, PRINCIPAL, &request, Timestamp(1410), 0).unwrap()
+        resolve_submit(&writer(), &view, PRINCIPAL, &request, Timestamp(1410), 0).unwrap()
     else {
         panic!("expected replay of applied receipt")
     };
-    assert_eq!(applied.cut, Some(cut(head(4, 87))));
+    assert_eq!(applied.cut, Some(cut(DATABASE, head(4, 87))));
     assert_eq!(applied.batch_digest.as_ref(), &[4; 32]);
     assert!(!applied.took_alternative);
 }
 
 #[test]
-fn adapter_native_submit_binds_incarnation_before_resolution() {
-    let (mut request, _) = put();
-    request.incarnation = [12; 32];
-    let view = View {
+fn adapter_native_submit_is_fenced_when_the_predecessor_left_the_bound_journal() {
+    let (request, _) = put();
+    let mut view = View {
         head: head(4, 87),
         receipt: None,
         values: BTreeMap::new(),
     };
+    view.head.cut.incarnation = Incarnation([12; 32]);
     assert!(matches!(
-        resolve_submit(&view, PRINCIPAL, &request, Timestamp(90), 0),
-        Err(proto::refusal::Reason::IncarnationMismatch(_))
+        resolve_submit(&writer(), &view, PRINCIPAL, &request, Timestamp(90), 0),
+        Err(proto::refusal::Reason::Fenced(proto::refusal::Fenced { epoch: None }))
     ));
 }
 
@@ -221,9 +230,9 @@ fn adapter_native_submit_selects_one_fallback_for_grouped_adds_and_assertions() 
             }],
         });
 
-        let request = lower_data_submit(&request, &rows).unwrap();
+        let request = lower_data_submit(&writer(), &request, &rows).unwrap();
         let SubmitDecision::Append(batch) =
-            resolve_submit(&view, PRINCIPAL, &request, Timestamp(87), 0).unwrap()
+            resolve_submit(&writer(), &view, PRINCIPAL, &request, Timestamp(87), 0).unwrap()
         else {
             panic!("expected an ordered fallback");
         };
@@ -249,7 +258,7 @@ fn adapter_native_submit_replays_the_recorded_refusal_at_its_original_cut() {
         values: BTreeMap::new(),
     };
     let SubmitDecision::Append(batch) =
-        resolve_submit(&view, PRINCIPAL, &request, Timestamp(110), 0).unwrap()
+        resolve_submit(&writer(), &view, PRINCIPAL, &request, Timestamp(110), 0).unwrap()
     else {
         panic!("expected a prepared refusal");
     };
@@ -270,11 +279,11 @@ fn adapter_native_submit_replays_the_recorded_refusal_at_its_original_cut() {
     let SubmitDecision::Reply(SubmitResult::RecordedRefusal {
         cut: replayed,
         reason,
-    }) = resolve_submit(&view, PRINCIPAL, &request, Timestamp(122), 0).unwrap()
+    }) = resolve_submit(&writer(), &view, PRINCIPAL, &request, Timestamp(122), 0).unwrap()
     else {
         panic!("expected the original recorded refusal");
     };
-    assert_eq!(replayed, cut(refused_at));
+    assert_eq!(replayed, cut(DATABASE, refused_at));
     assert_eq!(
         reason,
         proto::refusal::Reason::NotAfterPredecessor(proto::refusal::NotAfterPredecessor {
@@ -299,7 +308,7 @@ fn adapter_native_submit_requires_control_authority_for_either_branch() {
     let mut request = submit();
     request.mutations = vec![mutation.clone()];
     assert!(matches!(
-        lower_data_submit(&request, &Rows::empty()),
+        lower_data_submit(&writer(), &request, &Rows::empty()),
         Err(DataSubmitError::RequiresOrderedControl)
     ));
 
@@ -318,7 +327,7 @@ fn adapter_native_submit_requires_control_authority_for_either_branch() {
         on_false: vec![mutation],
     });
     assert!(matches!(
-        lower_data_submit(&request, &Rows::empty()),
+        lower_data_submit(&writer(), &request, &Rows::empty()),
         Err(DataSubmitError::RequiresOrderedControl)
     ));
 }

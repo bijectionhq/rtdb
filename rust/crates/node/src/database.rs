@@ -145,6 +145,16 @@ impl Database {
             && !matches!(self.configuration.log, Some(database_config::Log::OtherLog(_))))
     }
     pub fn name(&self) -> &str { &self.name }
+
+    /// The 16-byte id of the database this attachment serves, when a serving driver owns it.
+    pub fn database_id(&self) -> Option<[u8; 16]> { self.serving_driver().map(|driver| driver.incarnation()) }
+
+    /// The adapter's erase on this attachment's database.
+    #[cfg(feature = "multi")]
+    pub async fn erase_rows(&self, request: rtdb_db::EraseRows, cancellation: &CancellationToken) -> Result<rtdb_db::ErasedRows> {
+        let driver = self.serving_driver().ok_or_else(|| Anomaly::unsupported("rtdb/erase", "This attachment has no erase entry point"))?;
+        driver.erase_rows(request, cancellation).await
+    }
     /// Distinguishes this attachment from every other attachment this process has opened, including later ones under the same name.
     pub fn attachment(&self) -> u64 { self.attachment }
     pub fn configuration(&self) -> &DatabaseConfig { &self.configuration }

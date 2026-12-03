@@ -8,7 +8,8 @@ use tokio::sync::Semaphore;
 
 use super::*;
 
-const INCARNATION: [u8; 32] = [17; 32];
+const DATABASE: [u8; 16] = [17; 16];
+const BOUND: DatabaseId = DatabaseId(DATABASE);
 
 fn schema(verb: &'static str) -> FlightData {
     let mut frame: FlightData = SchemaAsIpc::new(&SCHEMA, &IpcWriteOptions::default()).into();
@@ -75,7 +76,7 @@ fn opaque_rows() -> Rows {
 
 fn submit(time: i64) -> proto::SubmitRequest {
     proto::SubmitRequest {
-        incarnation: Bytes::from_static(&INCARNATION),
+        database_id: Bytes::from_static(&DATABASE),
         retry_key: Bytes::from_static(b"0123456789abcdef"),
         requested_micros: Some(time),
         ..Default::default()
@@ -84,7 +85,7 @@ fn submit(time: i64) -> proto::SubmitRequest {
 
 fn cut(position: u64) -> proto::Cut {
     proto::Cut {
-        incarnation: Bytes::from_static(&INCARNATION),
+        database_id: Bytes::from_static(&DATABASE),
         position,
         time_micros: Some(51),
     }
@@ -98,7 +99,8 @@ struct TestBackend {
     recorded_refusal: Option<(proto::Cut, proto::refusal::Reason)>,
     changed_read_cut: bool,
     change_ready: Option<Arc<AtomicBool>>,
-    restored: Option<(Incarnation, u64, u64)>,
+    restored: Option<(u64, u64)>,
+    erased: Arc<Mutex<Vec<proto::EraseRequest>>>,
     recorded_hold: proto::Cut,
     handed_off: proto::Handoff,
     writer_epoch: Arc<AtomicU64>,
@@ -114,6 +116,7 @@ impl TestBackend {
             changed_read_cut: false,
             change_ready: None,
             restored: None,
+            erased: Default::default(),
             recorded_hold: cut(2),
             handed_off: proto::Handoff {
                 cut: Some(cut(2)),
@@ -138,7 +141,8 @@ impl TestBackend {
 impl SubmitBackend for TestBackend {
     fn bind_writer(&self) -> Outcome<WriterBinding> {
         Ok(WriterBinding {
-            incarnation: Incarnation(INCARNATION),
+            database: BOUND,
+            journal: Incarnation([17; 32]),
             epoch: Epoch(self.writer_epoch.load(Ordering::Acquire)),
         })
     }
@@ -224,11 +228,11 @@ impl Backend for TestBackend {
         request: &proto::ChangesRequest,
         wait: ChangeWait,
     ) -> Outcome<ChangePoll> {
-        if let Some((incarnation, cap, at)) = self.restored {
+        if let Some((cap, at)) = self.restored {
             return Ok(Poll::Ready(ChangeResponse::Restored {
-                incarnation,
                 cap,
                 at,
+                cap_time_micros: Some(5),
             }));
         }
         let Some(ready) = &self.change_ready else {
@@ -267,7 +271,7 @@ impl Backend for TestBackend {
         assert_eq!(
             request,
             FeedHoldRequest {
-                incarnation: Incarnation(INCARNATION),
+                database: BOUND,
                 client_id: 3,
                 after: Pos(1),
                 until: Timestamp(99),
@@ -292,6 +296,28 @@ impl Backend for TestBackend {
     }
 }
 
+#[async_trait::async_trait]
+impl EraseBackend for TestBackend {
+    async fn erase(&self, request: proto::EraseRequest) -> Outcome<proto::EraseRecorded> {
+        let mut erased = self.erased.lock().unwrap();
+        let original = erased
+            .iter()
+            .position(|earlier| earlier.retry_key == request.retry_key)
+            .unwrap_or_else(|| {
+                erased.push(request.clone());
+                erased.len() - 1
+            });
+        if erased[original] != request {
+            return Err(proto::refusal::Reason::KeyConflict(proto::Empty {}));
+        }
+        let position = 10 + original as u64;
+        Ok(proto::EraseRecorded {
+            cut: Some(cut(position)),
+            erase_by_micros: 51 + 1_000,
+        })
+    }
+}
+
 #[test]
 fn adapter_contract_opaque_values_share_the_received_ipc_buffer() {
     let encoded = frame(submit(51), opaque_rows()).unwrap();
@@ -313,6 +339,7 @@ async fn adapter_contract_pipelined_submissions_wait_for_previous_outcome() {
 
     let backend = TestBackend::new();
     let mut output = exchange(
+        BOUND,
         backend.clone(),
         schema("rtdb.adapter.v1.submit"),
         stream::iter([
@@ -420,8 +447,12 @@ async fn adapter_session_loss_delivers_the_refusal_and_stops_pipelined_writes() 
         Reason::Fenced(proto::refusal::Fenced { epoch: Some(9) }),
         Reason::JournalRegressed(proto::refusal::JournalRegressed { head: Some(cut(7)) }),
         Reason::HistoryTruncated(cut(7)),
-        Reason::Gone(proto::Empty {}),
+        crate::gone(proto::refusal::GoneCause::Dropped),
         Reason::NotHolder(proto::Empty {}),
+        Reason::Redirect(proto::refusal::Redirect {
+            node: Some("n2".into()),
+            addr: None,
+        }),
     ];
 
     for reason in refusals {
@@ -429,6 +460,7 @@ async fn adapter_session_loss_delivers_the_refusal_and_stops_pipelined_writes() 
         backend.first_refusal = Some(reason.clone());
         backend.release_first.add_permits(1);
         let mut output = exchange(
+            BOUND,
             backend.clone(),
             schema("rtdb.adapter.v1.submit"),
             stream::iter([
@@ -455,6 +487,7 @@ async fn adapter_writer_binding_does_not_follow_a_handoff() {
     backend.handed_off.cut = Some(cut(54));
     let open = |times: [i64; 2]| {
         exchange(
+            BOUND,
             backend.clone(),
             schema("rtdb.adapter.v1.submit"),
             stream::iter(times.map(|time| frame(submit(time), Rows::empty()))),
@@ -471,10 +504,11 @@ async fn adapter_writer_binding_does_not_follow_a_handoff() {
     ));
 
     let handoff = proto::HandoffRequest {
-        incarnation: Bytes::from_static(&INCARNATION),
+        database_id: Bytes::from_static(&DATABASE),
         from_epoch: Some(7),
     };
     let mut output = exchange(
+        BOUND,
         backend.clone(),
         schema("rtdb.adapter.v1.handoff"),
         stream::iter([frame(handoff, Rows::empty())]),
@@ -514,11 +548,12 @@ async fn adapter_writer_binding_does_not_follow_a_handoff() {
 }
 
 #[tokio::test]
-async fn adapter_writer_binding_rejects_a_submit_for_another_incarnation() {
+async fn adapter_submit_for_a_database_whose_name_was_rebound_is_gone_with_a_rescope() {
     let backend = TestBackend::new();
     let mut request = submit(52);
-    request.incarnation = Bytes::from_static(&[19; 32]);
+    request.database_id = Bytes::from_static(&[19; 16]);
     let mut output = exchange(
+        BOUND,
         backend.clone(),
         schema("rtdb.adapter.v1.submit"),
         stream::iter([
@@ -532,7 +567,13 @@ async fn adapter_writer_binding_rejects_a_submit_for_another_incarnation() {
     assert_eq!(
         reply.outcome,
         Some(proto::submit_reply::Outcome::Refusal(refusal(
-            proto::refusal::Reason::IncarnationMismatch(proto::Empty {})
+            proto::refusal::Reason::Gone(proto::refusal::Gone {
+                cause: proto::refusal::GoneCause::Rebound.into(),
+                rescope: Some(proto::refusal::Rescope {
+                    pool: None,
+                    database_id: Some(Bytes::from_static(&DATABASE)),
+                }),
+            })
         )))
     );
     assert!(output.next().await.is_none());
@@ -553,6 +594,7 @@ async fn adapter_contract_invalid_operation_never_reaches_resolver() {
         })),
     });
     let mut output = exchange(
+        BOUND,
         backend.clone(),
         schema("rtdb.adapter.v1.submit"),
         stream::iter([frame(request, Rows::empty())]),
@@ -568,6 +610,7 @@ async fn adapter_contract_invalid_operation_never_reaches_resolver() {
 
 async fn one<M: Message + Default>(verb: &'static str, request: impl Message) -> M {
     let mut output = exchange(
+        BOUND,
         TestBackend::new(),
         schema(verb),
         stream::iter([frame(request, Rows::empty())]),
@@ -588,7 +631,7 @@ async fn adapter_feed_single_request_verbs_return_typed_replies() {
     let changes: proto::ChangesReply = one(
         "rtdb.adapter.v1.changes",
         proto::ChangesRequest {
-            incarnation: Bytes::from_static(&INCARNATION),
+            database_id: Bytes::from_static(&DATABASE),
             projection: proto::ChangeProjection::FirstTouch.into(),
             table: Some(proto::Table {
                 schema: "public".into(),
@@ -607,7 +650,7 @@ async fn adapter_feed_single_request_verbs_return_typed_replies() {
     let hold: proto::HoldReply = one(
         "rtdb.adapter.v1.hold",
         proto::HoldRequest {
-            incarnation: Bytes::from_static(&INCARNATION),
+            database_id: Bytes::from_static(&DATABASE),
             hold_id: 3,
             after: 1,
             until_micros: Some(99),
@@ -621,7 +664,7 @@ async fn adapter_feed_single_request_verbs_return_typed_replies() {
     let handoff: proto::HandoffReply = one(
         "rtdb.adapter.v1.handoff",
         proto::HandoffRequest {
-            incarnation: Bytes::from_static(&INCARNATION),
+            database_id: Bytes::from_static(&DATABASE),
             from_epoch: Some(7),
         },
     )
@@ -639,10 +682,11 @@ async fn adapter_handoff_initial_request_uses_the_authenticated_epoch() {
     backend.handed_off.epoch = 43;
     for (from_epoch, expected) in [(Some(7), 42), (None, 43)] {
         let request = proto::HandoffRequest {
-            incarnation: Bytes::from_static(&INCARNATION),
+            database_id: Bytes::from_static(&DATABASE),
             from_epoch,
         };
         let mut output = exchange(
+            BOUND,
             backend.clone(),
             schema("rtdb.adapter.v1.handoff"),
             stream::iter([frame(request, Rows::empty())]),
@@ -676,10 +720,11 @@ async fn adapter_handoff_initial_request_rejects_a_non_successor_epoch() {
         backend.writer_epoch.store(42, Ordering::Release);
         backend.handed_off.epoch = epoch;
         let request = proto::HandoffRequest {
-            incarnation: Bytes::from_static(&INCARNATION),
+            database_id: Bytes::from_static(&DATABASE),
             from_epoch: None,
         };
         let mut output = exchange(
+            BOUND,
             backend,
             schema("rtdb.adapter.v1.handoff"),
             stream::iter([frame(request, Rows::empty())]),
@@ -699,10 +744,11 @@ async fn adapter_handoff_rejects_a_genesis_cut_with_an_assigned_time() {
     let mut backend = TestBackend::new();
     backend.handed_off.cut = Some(cut(0));
     let request = proto::HandoffRequest {
-        incarnation: Bytes::from_static(&INCARNATION),
+        database_id: Bytes::from_static(&DATABASE),
         from_epoch: None,
     };
     let mut output = exchange(
+        BOUND,
         backend,
         schema("rtdb.adapter.v1.handoff"),
         stream::iter([frame(request, Rows::empty())]),
@@ -718,10 +764,11 @@ async fn adapter_handoff_reports_exhaustion_as_a_typed_refusal() {
     let backend = TestBackend::new();
     backend.writer_epoch.store(u64::MAX, Ordering::Release);
     let request = proto::HandoffRequest {
-        incarnation: Bytes::from_static(&INCARNATION),
+        database_id: Bytes::from_static(&DATABASE),
         from_epoch: None,
     };
     let mut output = exchange(
+        BOUND,
         backend,
         schema("rtdb.adapter.v1.handoff"),
         stream::iter([frame(request, Rows::empty())]),
@@ -744,12 +791,13 @@ async fn adapter_control_replies_reject_a_hold_at_or_before_its_cursor() {
     let mut backend = TestBackend::new();
     backend.recorded_hold = cut(1);
     let request = proto::HoldRequest {
-        incarnation: Bytes::from_static(&INCARNATION),
+        database_id: Bytes::from_static(&DATABASE),
         hold_id: 3,
         after: 1,
         until_micros: Some(99),
     };
     let mut output = exchange(
+        BOUND,
         backend,
         schema("rtdb.adapter.v1.hold"),
         stream::iter([frame(request, Rows::empty())]),
@@ -761,14 +809,15 @@ async fn adapter_control_replies_reject_a_hold_at_or_before_its_cursor() {
 }
 
 #[tokio::test]
-async fn adapter_control_replies_reject_handoffs_for_another_incarnation_or_epoch() {
+async fn adapter_control_replies_reject_handoffs_for_another_database_or_epoch() {
     let request = proto::HandoffRequest {
-        incarnation: Bytes::from_static(&INCARNATION),
+        database_id: Bytes::from_static(&DATABASE),
         from_epoch: Some(7),
     };
     let mut backend = TestBackend::new();
-    backend.handed_off.cut.as_mut().unwrap().incarnation = Bytes::from_static(&[19; 32]);
+    backend.handed_off.cut.as_mut().unwrap().database_id = Bytes::from_static(&[19; 16]);
     let mut output = exchange(
+        BOUND,
         backend,
         schema("rtdb.adapter.v1.handoff"),
         stream::iter([frame(request.clone(), Rows::empty())]),
@@ -776,11 +825,12 @@ async fn adapter_control_replies_reject_handoffs_for_another_incarnation_or_epoc
     .unwrap();
     let error = output.next().await.unwrap().unwrap_err();
     assert_eq!(error.code(), tonic::Code::Internal);
-    assert_eq!(error.message(), "adapter outcome has the wrong incarnation");
+    assert_eq!(error.message(), "adapter outcome has the wrong database");
 
     let mut backend = TestBackend::new();
     backend.handed_off.epoch = 7;
     let mut output = exchange(
+        BOUND,
         backend,
         schema("rtdb.adapter.v1.handoff"),
         stream::iter([frame(request, Rows::empty())]),
@@ -825,6 +875,7 @@ async fn adapter_contract_guards_and_fallback_stay_in_the_single_submit() {
         on_false: vec![],
     });
     let mut output = exchange(
+        BOUND,
         backend.clone(),
         schema("rtdb.adapter.v1.submit"),
         stream::iter([frame(request.clone(), opaque_rows())]),
@@ -873,6 +924,7 @@ async fn adapter_read_entry_keeps_the_general_backend_alive_until_delivery() {
     let backend = TestBackend::new();
     let binding = Arc::downgrade(&backend.writer_epoch);
     let mut output = exchange(
+        BOUND,
         backend,
         schema("rtdb.adapter.v1.read"),
         stream::iter([frame(proto::ReadRequest::default(), Rows::empty())]),
@@ -895,7 +947,7 @@ async fn adapter_read_entry_returns_the_surviving_head_on_the_same_exchange() {
         head: Some(cut(7)),
     });
     let request = proto::ReadRequest {
-        incarnation: Some(Bytes::from_static(&INCARNATION)),
+        database_id: Some(Bytes::from_static(&DATABASE)),
         at: Some(11),
         ..Default::default()
     };
@@ -908,6 +960,7 @@ async fn adapter_read_entry_returns_the_surviving_head_on_the_same_exchange() {
         }
     };
     let mut output = read_exchange(
+        BOUND,
         reader,
         schema("rtdb.adapter.v1.read"),
         stream::iter([frame(request, Rows::empty())]),
@@ -925,6 +978,7 @@ async fn adapter_read_entry_returns_the_surviving_head_on_the_same_exchange() {
 #[tokio::test]
 async fn adapter_contract_ranked_read_streams_multiple_chunks_at_one_cut() {
     let mut output = exchange(
+        BOUND,
         TestBackend::new(),
         schema("rtdb.adapter.v1.read"),
         stream::iter([frame(streamed_read(), Rows::empty())]),
@@ -951,6 +1005,7 @@ async fn adapter_contract_read_cannot_complete_at_a_different_cut() {
     let mut backend = TestBackend::new();
     backend.changed_read_cut = true;
     let mut output = exchange(
+        BOUND,
         backend,
         schema("rtdb.adapter.v1.read"),
         stream::iter([frame(streamed_read(), Rows::empty())]),
@@ -971,6 +1026,7 @@ async fn adapter_native_submit_returns_the_recorded_refusal_cut_in_flight() {
     let reason = proto::refusal::Reason::LeadsTooFar(proto::Empty {});
     backend.recorded_refusal = Some((cut(7), reason.clone()));
     let mut output = exchange(
+        BOUND,
         backend,
         schema("rtdb.adapter.v1.submit"),
         stream::iter([frame(submit(52), Rows::empty())]),
@@ -995,10 +1051,10 @@ fn adapter_contract_applied_receipt_requires_exact_time_and_frame_digest() {
         took_alternative: false,
         batch_digest: Bytes::from_static(&[9; 32]),
     };
-    assert!(validate::applied(&applied, &INCARNATION, Some(51)).is_ok());
-    assert!(validate::applied(&applied, &INCARNATION, Some(52)).is_err());
+    assert!(validate::applied(&applied, &DATABASE, Some(51)).is_ok());
+    assert!(validate::applied(&applied, &DATABASE, Some(52)).is_err());
     applied.batch_digest = Bytes::new();
-    assert!(validate::applied(&applied, &INCARNATION, Some(51)).is_err());
+    assert!(validate::applied(&applied, &DATABASE, Some(51)).is_err());
 }
 
 #[tokio::test]
@@ -1006,7 +1062,7 @@ async fn adapter_feed_reply_advances_coverage_in_one_exchange() {
     let mut backend = TestBackend::new();
     backend.change_ready = Some(Arc::new(AtomicBool::new(false)));
     let request = proto::ChangesRequest {
-        incarnation: Bytes::from_static(&INCARNATION),
+        database_id: Bytes::from_static(&DATABASE),
         after: 2,
         projection: proto::ChangeProjection::FirstTouch.into(),
         table: Some(proto::Table {
@@ -1017,6 +1073,7 @@ async fn adapter_feed_reply_advances_coverage_in_one_exchange() {
         ..Default::default()
     };
     let mut output = exchange(
+        BOUND,
         backend,
         schema("rtdb.adapter.v1.changes"),
         stream::iter([frame(request, Rows::empty())]),
@@ -1031,85 +1088,135 @@ async fn adapter_feed_reply_advances_coverage_in_one_exchange() {
     assert!(output.next().await.is_none());
 }
 
-#[tokio::test]
-async fn adapter_restore_reply_names_cap_and_marker_without_rows() {
-    use proto::changes_reply::Outcome;
-
-    for (cap, after, at) in [(0, 0, 1), (3, 5, 10)] {
-        let mut backend = TestBackend::new();
-        backend.restored = Some((Incarnation(INCARNATION), cap, at));
-        let request = proto::ChangesRequest {
-            incarnation: Bytes::from_static(&INCARNATION),
-            after,
-            through: Some(at),
-            projection: proto::ChangeProjection::Full.into(),
-            table: Some(proto::Table {
-                schema: "public".into(),
-                name: "items".into(),
-            }),
-            ..Default::default()
-        };
-        let mut output = exchange(
-            backend,
-            schema("rtdb.adapter.v1.changes"),
-            stream::iter([frame(request, Rows::empty())]),
-        )
-        .unwrap();
-        check_schema(&output.next().await.unwrap().unwrap()).unwrap();
-
-        let (reply, rows) =
-            decode_frame::<proto::ChangesReply>(output.next().await.unwrap().unwrap()).unwrap();
-        assert!(rows.is_empty());
-        assert_eq!(
-            reply.outcome,
-            Some(Outcome::Restored(proto::Restored {
-                cap: Some(cap),
-                at: Some(at),
-            }))
-        );
-        assert!(output.next().await.is_none());
-    }
-}
-
-#[tokio::test]
-async fn adapter_restore_reply_rejects_an_unrelated_incarnation_or_interval() {
-    let request = proto::ChangesRequest {
-        incarnation: Bytes::from_static(&INCARNATION),
-        after: 5,
-        through: Some(10),
+fn changes_request(after: u64, through: Option<u64>) -> proto::ChangesRequest {
+    proto::ChangesRequest {
+        database_id: Bytes::from_static(&DATABASE),
+        after,
+        through,
         projection: proto::ChangeProjection::Full.into(),
         table: Some(proto::Table {
             schema: "public".into(),
             name: "items".into(),
         }),
         ..Default::default()
-    };
-    for restored in [
-        (Incarnation([18; 32]), 3, 10),
-        (Incarnation(INCARNATION), 6, 10),
-        (Incarnation(INCARNATION), 3, 5),
-        (Incarnation(INCARNATION), 3, 11),
-    ] {
-        let mut backend = TestBackend::new();
-        backend.restored = Some(restored);
-        let mut output = exchange(
-            backend,
-            schema("rtdb.adapter.v1.changes"),
-            stream::iter([frame(request.clone(), Rows::empty())]),
-        )
-        .unwrap();
+    }
+}
 
-        let error = output.next().await.unwrap().unwrap_err();
+async fn changes_reply(
+    backend: TestBackend,
+    request: proto::ChangesRequest,
+) -> Result<(proto::ChangesReply, Rows), Status> {
+    let mut output = exchange(
+        BOUND,
+        backend,
+        schema("rtdb.adapter.v1.changes"),
+        stream::iter([frame(request, Rows::empty())]),
+    )?;
+    let first = output.next().await.unwrap()?;
+    check_schema(&first)?;
+    let reply = decode_frame::<proto::ChangesReply>(output.next().await.unwrap()?)?;
+    assert!(output.next().await.is_none());
+    Ok(reply)
+}
+
+#[tokio::test]
+async fn adapter_cursor_inside_a_restored_interval_gets_the_marker_and_never_a_page() {
+    use proto::changes_reply::Outcome;
+
+    for through in [Some(10), Some(6), None] {
+        let mut backend = TestBackend::new();
+        backend.restored = Some((3, 10));
+        let (reply, rows) = changes_reply(backend, changes_request(5, through)).await.unwrap();
+        assert!(rows.is_empty());
+        assert_eq!(
+            reply.outcome,
+            Some(Outcome::Restored(proto::ChangesRestored {
+                cap: Some(3),
+                at: Some(10),
+                cap_time_micros: Some(5),
+            })),
+            "a cursor in (cap, at) rebuilds from cap whatever through it asked for"
+        );
+    }
+}
+
+#[tokio::test]
+async fn adapter_cursor_at_the_cap_gets_the_marker_and_resumes_after_it_without_rebuilding() {
+    use proto::changes_reply::Outcome;
+
+    let mut backend = TestBackend::new();
+    backend.restored = Some((3, 6));
+    let (reply, _) = changes_reply(backend, changes_request(3, None)).await.unwrap();
+    let Some(Outcome::Restored(marker)) = reply.outcome else {
+        panic!("expected the restore marker");
+    };
+    assert!(
+        3 <= marker.cap.unwrap(),
+        "the cursor has seen nothing the restore undid, so it needs no rebuild"
+    );
+
+    let mut backend = TestBackend::new();
+    backend.change_ready = Some(Arc::new(AtomicBool::new(true)));
+    let (reply, _) = changes_reply(backend, changes_request(marker.at.unwrap(), None)).await.unwrap();
+    assert!(
+        matches!(reply.outcome, Some(Outcome::Page(page)) if page.after == 6),
+        "the cursor resumes after the marker with a page"
+    );
+}
+
+#[tokio::test]
+async fn adapter_restore_reply_rejects_a_marker_for_a_cursor_outside_its_interval() {
+    for (cap, at) in [(6, 10), (3, 5)] {
+        let mut backend = TestBackend::new();
+        backend.restored = Some((cap, at));
+        let error = changes_reply(backend, changes_request(5, Some(10)))
+            .await
+            .unwrap_err();
         assert_eq!(error.code(), tonic::Code::Internal);
         assert_eq!(error.message(), "invalid adapter changes restore position");
-        assert!(output.next().await.is_none());
     }
+}
+
+#[tokio::test]
+async fn adapter_changes_for_a_database_whose_name_was_rebound_is_gone() {
+    let mut request = changes_request(5, None);
+    request.database_id = Bytes::from_static(&[19; 16]);
+    let (reply, _) = changes_reply(TestBackend::new(), request).await.unwrap();
+    assert!(matches!(
+        reply.outcome,
+        Some(proto::changes_reply::Outcome::Refusal(proto::Refusal {
+            reason: Some(proto::refusal::Reason::Gone(proto::refusal::Gone { cause, rescope: Some(rescope) })),
+            ..
+        })) if cause == proto::refusal::GoneCause::Rebound as i32
+            && rescope.database_id.as_deref() == Some(&DATABASE[..])
+    ));
+}
+
+#[tokio::test]
+async fn adapter_hold_without_an_until_is_out_of_window() {
+    let reply: proto::HoldReply = one(
+        "rtdb.adapter.v1.hold",
+        proto::HoldRequest {
+            database_id: Bytes::from_static(&DATABASE),
+            hold_id: 3,
+            after: 1,
+            until_micros: None,
+        },
+    )
+    .await;
+    assert!(matches!(
+        reply.outcome,
+        Some(proto::hold_reply::Outcome::Refusal(proto::Refusal {
+            reason: Some(proto::refusal::Reason::OutOfWindow(_)),
+            ..
+        }))
+    ));
 }
 
 #[test]
 fn adapter_feed_reply_rejects_mismatched_change_coverage() {
     let request = proto::ChangesRequest {
-        incarnation: Bytes::from_static(&INCARNATION),
+        database_id: Bytes::from_static(&DATABASE),
         after: 4,
         through: Some(8),
         projection: proto::ChangeProjection::Full.into(),
@@ -1132,7 +1239,7 @@ fn adapter_feed_reply_rejects_mismatched_change_coverage() {
     page.after = 5;
     assert!(validate::change_page(&page, &rows, &request).is_err());
     page.after = 4;
-    page.through.as_mut().unwrap().incarnation = Bytes::from_static(&[2; 32]);
+    page.through.as_mut().unwrap().database_id = Bytes::from_static(&[2; 16]);
     assert!(validate::change_page(&page, &rows, &request).is_err());
     page.through = Some(cut(7));
     page.admitted_through = 9;
@@ -1241,6 +1348,7 @@ async fn adapter_grouped_fallback_carries_all_assertions_in_one_submit() {
         })),
     }];
     let mut output = exchange(
+        BOUND,
         backend.clone(),
         schema("rtdb.adapter.v1.submit"),
         stream::iter([frame(request.clone(), opaque_rows())]),
@@ -1281,9 +1389,9 @@ fn adapter_held_read_checks_the_surviving_journal_identity() {
 
     let reason = |head| Reason::JournalRegressed(JournalRegressed { head });
     let head = cut(4);
-    assert!(validate::read_refusal(&reason(Some(head.clone())), Some(&INCARNATION)).is_ok());
-    assert!(validate::read_refusal(&reason(Some(head)), Some(&[9; 32])).is_err());
-    assert!(validate::read_refusal(&reason(None), Some(&INCARNATION)).is_err());
+    assert!(validate::read_refusal(&reason(Some(head.clone())), Some(&DATABASE)).is_ok());
+    assert!(validate::read_refusal(&reason(Some(head)), Some(&[9; 16])).is_err());
+    assert!(validate::read_refusal(&reason(None), Some(&DATABASE)).is_err());
 }
 
 #[test]
@@ -1292,11 +1400,11 @@ fn adapter_held_read_checks_evidence_and_original_row_positions() {
     let anchor = held_evidence(7);
     let origins = [
         proto::RowOrigin {
-            incarnation: None,
+            database_id: None,
             position: 4,
         },
         proto::RowOrigin {
-            incarnation: Some(Bytes::from_static(&[9; 32])),
+            database_id: Some(Bytes::from_static(&[9; 16])),
             position: 10,
         },
     ];
@@ -1304,7 +1412,7 @@ fn adapter_held_read_checks_evidence_and_original_row_positions() {
     assert!(validate::read_provenance(&cut, None, &origins, 2, true, true).is_err());
     assert!(validate::read_provenance(&cut, Some(&anchor), &origins, 3, true, true).is_err());
     let future = [proto::RowOrigin {
-        incarnation: None,
+        database_id: None,
         position: 9,
     }];
     assert!(validate::read_provenance(&cut, Some(&anchor), &future, 1, true, true).is_err());
@@ -1313,7 +1421,7 @@ fn adapter_held_read_checks_evidence_and_original_row_positions() {
 #[tokio::test]
 async fn adapter_held_read_cannot_change_frame_identity_between_chunks() {
     let request = proto::ReadRequest {
-        incarnation: Some(Bytes::from_static(&INCARNATION)),
+        database_id: Some(Bytes::from_static(&DATABASE)),
         at: Some(8),
         stream_all: true,
         require_cut_evidence: true,
@@ -1337,6 +1445,7 @@ async fn adapter_held_read_cannot_change_frame_identity_between_chunks() {
         Ok(stream::iter(chunks).boxed() as ReadStream)
     };
     let mut output = read_exchange(
+        BOUND,
         reader,
         schema("rtdb.adapter.v1.read"),
         stream::iter([frame(request, Rows::empty())]),
@@ -1362,7 +1471,7 @@ async fn adapter_held_read_cannot_change_frame_identity_between_chunks() {
 async fn adapter_held_read_loss_after_a_page_names_that_journal() {
     use proto::refusal::{JournalRegressed, Reason};
 
-    for (incarnation, matching) in [(INCARNATION, true), ([9; 32], false)] {
+    for (database, matching) in [(DATABASE, true), ([9; 16], false)] {
         let request = proto::ReadRequest {
             stream_all: true,
             ..Default::default()
@@ -1378,7 +1487,7 @@ async fn adapter_held_read_loss_after_a_page_names_that_journal() {
                 )),
                 Err(Reason::JournalRegressed(JournalRegressed {
                     head: Some(proto::Cut {
-                        incarnation: Bytes::copy_from_slice(&incarnation),
+                        database_id: Bytes::copy_from_slice(&database),
                         ..cut(4)
                     }),
                 })),
@@ -1386,6 +1495,7 @@ async fn adapter_held_read_loss_after_a_page_names_that_journal() {
             Ok(stream::iter(chunks).boxed() as ReadStream)
         };
         let mut output = read_exchange(
+            BOUND,
             reader,
             schema("rtdb.adapter.v1.read"),
             stream::iter([frame(request, Rows::empty())]),
@@ -1414,5 +1524,115 @@ async fn adapter_held_read_loss_after_a_page_names_that_journal() {
             );
         }
         assert!(output.next().await.is_none());
+    }
+}
+
+fn erase_request(retry_key: &'static [u8]) -> proto::EraseRequest {
+    proto::EraseRequest {
+        database_id: Bytes::from_static(&DATABASE),
+        table: Some(proto::Table {
+            schema: "public".into(),
+            name: "items".into(),
+        }),
+        retry_key: Bytes::from_static(retry_key),
+        permit_digest: Bytes::from_static(&[7; 32]),
+        selector: Some(proto::erase_request::Selector::Keys(proto::EraseKeys {
+            keys: vec![Bytes::from_static(b"subject")],
+        })),
+        scope: proto::EraseReach::IssuerAndDescendants.into(),
+    }
+}
+
+async fn erase_reply(backend: TestBackend, request: proto::EraseRequest) -> proto::EraseReply {
+    let mut output = erase_exchange(
+        BOUND,
+        backend,
+        schema("rtdb.adapter.v1.erase"),
+        stream::iter([frame(request, Rows::empty())]),
+    )
+    .unwrap();
+    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
+    let reply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    assert!(output.next().await.is_none());
+    reply
+}
+
+#[tokio::test]
+async fn adapter_erase_retry_returns_the_original_cut_and_erase_by() {
+    use proto::erase_reply::Outcome;
+
+    let backend = TestBackend::new();
+    let first = erase_reply(backend.clone(), erase_request(b"erase-retry-key-1")).await;
+    let other = erase_reply(backend.clone(), erase_request(b"erase-retry-key-2")).await;
+    let retried = erase_reply(backend.clone(), erase_request(b"erase-retry-key-1")).await;
+    let Some(Outcome::Recorded(recorded)) = first.outcome else {
+        panic!("expected a recorded erase");
+    };
+    assert_eq!(retried.outcome, Some(Outcome::Recorded(recorded.clone())));
+    assert_ne!(other.outcome, Some(Outcome::Recorded(recorded)));
+    assert_eq!(backend.erased.lock().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn adapter_erase_refuses_an_invalid_predicate_before_the_backend() {
+    let backend = TestBackend::new();
+    for ranges in [
+        vec![],
+        vec![proto::ByteRange {
+            start: Bytes::from_static(b"b"),
+            end: Some(Bytes::from_static(b"a")),
+        }],
+    ] {
+        let mut request = erase_request(b"erase-predicate-1");
+        request.selector = Some(proto::erase_request::Selector::Predicate(
+            proto::ErasePredicate { ranges },
+        ));
+        let reply = erase_reply(backend.clone(), request).await;
+        assert!(matches!(
+            reply.outcome,
+            Some(proto::erase_reply::Outcome::Refusal(proto::Refusal {
+                reason: Some(proto::refusal::Reason::InvalidPredicate(_)),
+                ..
+            }))
+        ));
+    }
+    assert!(backend.erased.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn adapter_erase_for_a_database_whose_name_was_rebound_is_gone() {
+    let backend = TestBackend::new();
+    let mut request = erase_request(b"erase-rebound-key");
+    request.database_id = Bytes::from_static(&[19; 16]);
+    let reply = erase_reply(backend.clone(), request).await;
+    assert!(matches!(
+        reply.outcome,
+        Some(proto::erase_reply::Outcome::Refusal(proto::Refusal {
+            reason: Some(proto::refusal::Reason::Gone(_)),
+            ..
+        }))
+    ));
+    assert!(backend.erased.lock().unwrap().is_empty());
+}
+
+#[test]
+fn adapter_erase_is_its_own_command_and_lifecycle_belongs_to_the_control_plane() {
+    assert_eq!(
+        Verb::from_frame(&schema("rtdb.adapter.v1.erase")).unwrap(),
+        Verb::Erase
+    );
+    for verb in ["create", "drop", "fork", "restore"] {
+        let command = format!("rtdb.adapter.v1.{verb}");
+        let mut first: FlightData =
+            SchemaAsIpc::new(&SCHEMA, &IpcWriteOptions::default()).into();
+        first.flight_descriptor = Some(FlightDescriptor::new_cmd(command));
+        assert!(Verb::from_frame(&first).unwrap().is_lifecycle());
+        assert_eq!(
+            exchange(BOUND, TestBackend::new(), first, stream::empty())
+                .err()
+                .unwrap()
+                .code(),
+            tonic::Code::Unimplemented
+        );
     }
 }

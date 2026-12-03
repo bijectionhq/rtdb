@@ -1064,7 +1064,7 @@ deferred FamilyWideErase
   -- One verb erases a subject in every database of the lineage family: ancestors, siblings and their descendants.
   -- It requires the lineage root database's authority, so a test fork can never erase production.
   -- It uses the same mechanism as EraseCoversTheIssuerAndItsDescendants, with the scope set to the lineage root.
-  -- Scheduled after M4.
+  -- It is current work: until it is served, the adapter's FAMILY erase refuses Forbidden below the lineage root and Unsupported at it.
 
 deferred LongTermSnapshotsAreParkedForks
   -- A snapshot kept past the 35-day maximum window is a parked fork: an ordinary database, billed for the bytes it keeps, reached by erasure as a descendant, and never holding its parent's floor.

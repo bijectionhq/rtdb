@@ -1,10 +1,13 @@
 //! The adapter refusals a route's anomaly names (Logkeeper endgame SPEC §11.1 and §9.2).
 
-use rtdb_types::{Anomaly, AnomalyKind, OverloadCause};
+use rtdb_types::{
+    Anomaly, AnomalyCategory, AnomalyKind, ERASE_FAMILY_FORBIDDEN, INVALID_PREDICATE, NOT_ERASABLE,
+    OverloadCause, PIN_OUT_OF_WINDOW, UNKNOWN_TABLE,
+};
 
 use crate::proto::{
     Empty,
-    refusal::{OverloadDimension, Overloaded, Reason},
+    refusal::{GoneCause, OutOfWindow, OverloadDimension, Overloaded, Reason, Unsupported},
 };
 
 impl From<OverloadCause> for OverloadDimension {
@@ -19,13 +22,16 @@ impl From<OverloadCause> for OverloadDimension {
             OverloadCause::UnannouncedBytes => Self::UnannouncedBytes,
             OverloadCause::CompactionBacklog => Self::CompactionBacklog,
             OverloadCause::IoLane => Self::IoLane,
+            OverloadCause::Erase => Self::Erase,
+            OverloadCause::Pins => Self::Pins,
         }
     }
 }
 
 /// The typed refusal for an anomaly a route raised before any effect: `Overloaded{dimension}` for
-/// `rtdb/overloaded-<dimension>`, `Gone` for `rtdb/gone`, and `NotHolder` for a node without the
-/// writer tenure. Any other anomaly is not one of these refusals.
+/// `rtdb/overloaded-<dimension>`, `Gone` for `rtdb/gone`, `NotHolder` for a node without the writer
+/// tenure, `Unsupported` for any unsupported anomaly, naming its `feature` context or else its code,
+/// and the erase and pin refusals by their codes. Any other anomaly is not one of these refusals.
 pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
     if let Some(cause) = error.overload_cause() {
         return Some(Reason::Overloaded(Overloaded {
@@ -33,11 +39,32 @@ pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         }));
     }
     if error.is_gone() {
-        return Some(Reason::Gone(Empty {}));
+        return Some(crate::gone(GoneCause::Unspecified));
     }
-    error
-        .is(AnomalyKind::NoWriter)
-        .then_some(Reason::NotHolder(Empty {}))
+    if error.is(AnomalyKind::NoWriter) {
+        return Some(Reason::NotHolder(Empty {}));
+    }
+    if error.category == AnomalyCategory::Unsupported {
+        let feature = error
+            .context
+            .get("feature")
+            .and_then(|feature| feature.as_str())
+            .map_or_else(|| error.code.to_string(), str::to_owned);
+        return Some(Reason::Unsupported(Unsupported { feature }));
+    }
+    match error.code.as_str() {
+        UNKNOWN_TABLE => Some(Reason::UnknownTable(Empty {})),
+        NOT_ERASABLE => Some(Reason::NotErasable(Empty {})),
+        INVALID_PREDICATE => Some(Reason::InvalidPredicate(Empty {})),
+        ERASE_FAMILY_FORBIDDEN => Some(Reason::Forbidden(Empty {})),
+        PIN_OUT_OF_WINDOW => Some(Reason::OutOfWindow(OutOfWindow {
+            latest_until_micros: error
+                .context
+                .get("latest-until")
+                .and_then(|until| until.as_i64()),
+        })),
+        _ => None,
+    }
 }
 
 #[cfg(test)]
@@ -70,7 +97,26 @@ mod tests {
         }
         assert_eq!(
             anomaly_refusal(&Anomaly::gone("ended")),
-            Some(Reason::Gone(Empty {}))
+            Some(crate::gone(GoneCause::Unspecified))
+        );
+        assert_eq!(
+            anomaly_refusal(
+                &Anomaly::unsupported("rtdb/erase-family", "later")
+                    .with_context("feature", "erase.family".into())
+            ),
+            Some(Reason::Unsupported(Unsupported {
+                feature: "erase.family".into()
+            }))
+        );
+        assert_eq!(
+            anomaly_refusal(&Anomaly::new(AnomalyCategory::Forbidden, ERASE_FAMILY_FORBIDDEN, "")),
+            Some(Reason::Forbidden(Empty {}))
+        );
+        assert_eq!(
+            anomaly_refusal(&Anomaly::incorrect(PIN_OUT_OF_WINDOW, "")),
+            Some(Reason::OutOfWindow(OutOfWindow {
+                latest_until_micros: None
+            }))
         );
         let no_writer = Anomaly::new(AnomalyCategory::Unavailable, "rtdb/no-writer", "elsewhere")
             .with_kind(AnomalyKind::NoWriter);

@@ -480,6 +480,8 @@ message Declare {
     google.protobuf.Empty drop = 6;
     Visibility visibility = 7;
     google.protobuf.Empty single_label_per_tx = 8;
+    // Lets rtdb.adapter.v1.erase name the table. A table that does not declare it refuses that erase NotErasable.
+    google.protobuf.Empty erasable = 9;
   }
 }
 message BranchBasis { string branch = 1; Basis basis = 2; }

@@ -50,6 +50,17 @@ pub struct RestoreMark {
     pub at: u64,
 }
 
+/// What a change feed resuming after a cursor reads next: a restore's marker, or a page through a position.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FeedRestore {
+    /// The cursor sits at or inside a restore's undone interval `[position, at)`. A cursor at `position` resumes past
+    /// `at` with no rebuild; one above it rebuilds from `position`. Either way no page is read until it is reported.
+    Marker(RestoreMark),
+    /// No restore lies under the cursor: a page reads through this position, which stops at the next restore's
+    /// `position` so that its marker comes before any batch past its record.
+    Through(u64),
+}
+
 impl<K> Restore<K> {
     pub fn mark(&self) -> RestoreMark { RestoreMark { position: self.position, cap: self.cap, at: self.at } }
 }
@@ -96,6 +107,7 @@ impl FoldMeta {
             mut kept_names,
             erase_by,
             erasures_closed_through,
+            witnessed_lo,
             changed_catalog: _,
             limits,
         } = pinned;
@@ -143,6 +155,7 @@ impl FoldMeta {
             kept_names,
             erase_by,
             erasures_closed_through,
+            witnessed_lo,
             changed_catalog: Some(head.basis),
             limits,
         })
@@ -167,6 +180,19 @@ impl FoldMeta {
         }
     }
 
+    /// What a change feed resuming after `after` reads next, below `upper`: a cursor inside a restore's undone
+    /// interval gets the newest such restore's marker, which outranks a cursor sitting at an older restore's position.
+    pub fn feed_restore(&self, after: u64, upper: u64) -> FeedRestore {
+        let undone = |restore: &&Restore| restore.position < after && after < restore.at;
+        let at_cap = |restore: &&Restore| restore.position == after && after < restore.at;
+        let newest = self.restores.iter().rev().find(undone).or_else(|| self.restores.iter().rev().find(at_cap));
+        match newest {
+            Some(restore) => FeedRestore::Marker(restore.mark()),
+            None => FeedRestore::Through(self.restores.iter().map(|restore| restore.position)
+                .filter(|position| after < *position).fold(upper, u64::min)),
+        }
+    }
+
     /// The newest restore a change feed over `(after, upper]` crosses, which the first batch it reads above the
     /// restore reports as a discontinuity.
     pub fn restore_within(&self, after: u64, upper: u64) -> Option<RestoreMark> {
@@ -187,6 +213,26 @@ mod tests {
 
     fn restore<K>(cap: i64) -> Restore<K> {
         Restore { position: 3, cap: Timestamp(cap), at: 10, through: 9, root: [9; 32], kept: None }
+    }
+
+    #[test]
+    fn a_feed_cursor_inside_a_restore_gets_its_marker_and_never_a_page() -> Result<()> {
+        let restored = at(9, 900).restored(restore(300))?;
+        let mark = restored.restores()[0].mark();
+        for after in 4..10 {
+            assert_eq!(restored.feed_restore(after, 12), FeedRestore::Marker(mark), "a cursor at {after} rebuilds from the cap");
+        }
+        assert_eq!(restored.feed_restore(10, 12), FeedRestore::Through(12), "a cursor at the record has crossed it");
+        Ok(())
+    }
+
+    #[test]
+    fn a_feed_cursor_at_or_below_the_cap_reaches_the_marker_before_any_page_past_the_record() -> Result<()> {
+        let restored = at(9, 900).restored(restore(300))?;
+        assert_eq!(restored.feed_restore(1, 12), FeedRestore::Through(3), "a cursor below the cap pages through the cap");
+        assert_eq!(restored.feed_restore(3, 12), FeedRestore::Marker(restored.restores()[0].mark()),
+            "a cursor at the cap gets the marker, and resumes after the record without rebuilding");
+        Ok(())
     }
 
     #[test]

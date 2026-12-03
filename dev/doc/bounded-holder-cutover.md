@@ -397,6 +397,8 @@ Nothing in this section is implemented unless it says so; the specs are `verific
 
 ### 10.1 Family-wide erase
 
+Family-wide erase is current work rather than part of the roadmap after M4.
+Until it is served, the adapter's `FAMILY` erase refuses `Forbidden` from a database below the lineage root and `Unsupported` from the root.
 The default erase covers the issuing database and all its descendants, through the erasure notices; that is implemented today.
 A family-wide erase is one verb that erases a subject in every database of the lineage family: its ancestors, its siblings and their descendants.
 It requires the lineage root database's authority, so a test fork can never erase production.
@@ -404,7 +406,7 @@ It uses the same mechanism as the default erase, with the scope set to the linea
 
 ### 10.2 Pins
 
-No history pin outlives `W_max`, the 35-day maximum history window; §9's `pin_time` already enforces this.
+No history pin outlives `W_max`, the 35-day maximum history window; the fold refuses a longer one with `rtdb/pin-out-of-window`.
 Long-term snapshots are parked forks: ordinary databases, billed for the bytes they keep, reached by erasure as descendants, and never holding the parent's floor.
 A fork-basis pin is the child's own reference to the files it reads, not a history pin: it holds neither the parent's history floor nor its compaction horizon (`compaction_horizon`, `rust/crates/db/src/replay.rs:201`, reads history pins alone).
 In substance it is the child's data.

@@ -38,6 +38,8 @@ mod multi_serving;
 #[cfg(feature = "multi")]
 pub use rtdb_db::ReclaimedKeys;
 #[cfg(feature = "multi")]
+pub use rtdb_db::{EraseReach, EraseRows, EraseSelector, ErasedRows};
+#[cfg(feature = "multi")]
 pub use multi_serving::{FollowerStoreDelivery, ManagedCheckpointRead, MultiFollower, MultiFollowerProgress, MultiServing, MultiWriteAdmission, MultiWriteRoute, WriterWorkGate};
 #[cfg(all(feature = "multi", any(test, feature = "testing")))]
 pub use multi_serving::cell::TestCell;

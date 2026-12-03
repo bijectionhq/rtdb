@@ -838,7 +838,8 @@ impl FlightService for Service {
             return Err(unsupported());
         }
         #[cfg(feature = "multi")]
-        if (self.0.config.adapter_route.is_some() || self.0.config.adapter_submit.is_some())
+        if (self.0.config.adapter_route.is_some() || self.0.config.adapter_submit.is_some()
+            || self.0.config.adapter_erase.is_some())
             && matches!(&self.0.binding, Binding::Ordinary)
             && !self.0.config.store_only
         {

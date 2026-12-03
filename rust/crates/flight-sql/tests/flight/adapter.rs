@@ -9,7 +9,7 @@ use arrow_ipc::writer::{CompressionContext, DictionaryTracker, IpcDataGenerator,
 use bytes::Bytes;
 use futures::{StreamExt, TryStreamExt, stream};
 use prost::Message;
-use rtdb_adapter::{Outcome, Rows, SubmitResult, WriterBinding, proto};
+use rtdb_adapter::{DatabaseId, Outcome, Rows, SubmitResult, WriterBinding, proto};
 use rtdb_flight_sql::{AdapterCall, AdapterRead, AdapterRoute, AdapterSubmitRoute, FlightConfig};
 use rtdb_node::SessionIdentity;
 use rtdb_types::kernel::{Epoch, Incarnation};
@@ -17,11 +17,17 @@ use tonic::Code;
 
 use super::{Client, Running};
 
+const TENANT: DatabaseId = DatabaseId([17; 16]);
+
 #[derive(Debug)]
 struct SurvivingRead;
 
 #[async_trait::async_trait]
 impl AdapterRoute for SurvivingRead {
+    fn database_id(&self, _: &AdapterCall) -> Option<DatabaseId> {
+        Some(TENANT)
+    }
+
     async fn read(&self, call: AdapterCall, request: proto::ReadRequest) -> Outcome<AdapterRead> {
         assert_eq!(call.database.name(), "tenant");
         assert_eq!(call.principal.user(), Some("xtdb"));
@@ -29,7 +35,7 @@ impl AdapterRoute for SurvivingRead {
         Err(proto::refusal::Reason::JournalRegressed(
             proto::refusal::JournalRegressed {
                 head: Some(proto::Cut {
-                    incarnation: Bytes::from_static(&[17; 32]),
+                    database_id: TENANT.to_wire(),
                     position: 7,
                     time_micros: Some(51),
                 }),
@@ -42,7 +48,7 @@ fn read_request() -> Vec<FlightData> {
     adapter_request(
         "rtdb.adapter.v1.read",
         [proto::ReadRequest {
-            incarnation: Some(Bytes::from_static(&[17; 32])),
+            database_id: Some(TENANT.to_wire()),
             at: Some(11),
             ..Default::default()
         }],
@@ -108,7 +114,7 @@ async fn adapter_read_returns_the_surviving_cut_on_its_authenticated_placement()
         panic!("expected a surviving journal cut");
     };
     let head = regressed.head.unwrap();
-    assert_eq!(head.incarnation.as_ref(), &[17; 32]);
+    assert_eq!(head.database_id.as_ref(), &[17; 16]);
     assert_eq!(head.position, 7);
 
     let mut request = client.request(stream::iter(read_request()));
@@ -137,6 +143,10 @@ struct HeldRead(std::sync::Mutex<Option<Arc<()>>>);
 
 #[async_trait::async_trait]
 impl AdapterRoute for HeldRead {
+    fn database_id(&self, _: &AdapterCall) -> Option<DatabaseId> {
+        Some(TENANT)
+    }
+
     async fn read(&self, _: AdapterCall, request: proto::ReadRequest) -> Outcome<AdapterRead> {
         use rtdb_storage::{HeldView, ReadLease, sealing::PlaintextView};
         let owner = self.0.lock().unwrap().take().unwrap();
@@ -152,7 +162,7 @@ impl AdapterRoute for HeldRead {
             .await;
         let page = proto::ReadPage {
             cut: Some(proto::Cut {
-                incarnation: request.incarnation.unwrap(),
+                database_id: request.database_id.unwrap(),
                 position: request.at.unwrap(),
                 time_micros: Some(51),
             }),
@@ -228,7 +238,8 @@ impl AdapterSubmitRoute for OrderedSubmit {
         assert_eq!(call.principal.user(), Some("xtdb"));
         self.bindings.fetch_add(1, Ordering::Relaxed);
         Ok(WriterBinding {
-            incarnation: Incarnation([17; 32]),
+            database: TENANT,
+            journal: Incarnation([17; 32]),
             epoch: Epoch(9),
         })
     }
@@ -246,7 +257,7 @@ impl AdapterSubmitRoute for OrderedSubmit {
         self.submissions.lock().unwrap().push(time);
         Ok(SubmitResult::Validated(proto::Validated {
             cut: Some(proto::Cut {
-                incarnation: Bytes::copy_from_slice(&writer.incarnation.0),
+                database_id: writer.database.to_wire(),
                 position: time as u64,
                 time_micros: Some(time),
             }),
@@ -273,7 +284,7 @@ async fn adapter_submit_uses_one_authenticated_writer_binding() {
         adapter_request(
             "rtdb.adapter.v1.submit",
             [51, 52].map(|time| proto::SubmitRequest {
-                incarnation: Bytes::from_static(&[17; 32]),
+                database_id: TENANT.to_wire(),
                 retry_key: Bytes::from(vec![time as u8; 16]),
                 requested_micros: Some(time),
                 ..Default::default()

@@ -163,7 +163,7 @@ impl<'a> Candidate<'a> {
                         self.write(table, id.clone(), valid, None)?;
                     }
                 }
-                Op::Erase { table, ids } => {
+                Op::Erase { table, ids, .. } => {
                     let definition = self.write_definition(table)?;
                     for id in ids {
                         if let Some(visibility) = &definition.visibility {
@@ -592,6 +592,7 @@ impl<'a> Candidate<'a> {
                     definition.visibility = Some(visibility.clone());
                 }
             }
+            Declaration::Erasable => definition.erasable = true,
             Declaration::SingleLabelPerTx => {
                 if definition.visibility.is_none() {
                     return Err(Anomaly::incorrect("rtdb/visibility-declaration", "The table requires a visibility column"));

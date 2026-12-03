@@ -772,7 +772,9 @@ impl ServingDriver for MultiServing {
             let mut database = self.database.lock().await;
             let time = database.basis_time(basis).await?;
             let name = pin.to_string();
-            database.pin_time(&name, time, until.unwrap_or(Timestamp(i64::MAX))).await?;
+            let most = i64::try_from(rtdb_index::fold_meta::MAX_HISTORY_WINDOW.as_micros()).unwrap_or(i64::MAX);
+            let longest = Timestamp(time.0.saturating_add(most));
+            database.pin_time(&name, time, until.map_or(longest, |until| until.min(longest))).await?;
             database.export_pin(&name).await?.ticket()
         }).await
     }
@@ -780,6 +782,10 @@ impl ServingDriver for MultiServing {
     async fn release_checkpoint_export(&self, ticket: Vec<u8>, _cancellation: &CancellationToken) -> Result<()> {
         let manifest = rtdb_db::ExportManifest::from_ticket(&ticket)?;
         self.serve(async { self.database.lock().await.release_pin(&manifest.pin).await }).await
+    }
+
+    async fn erase_rows(&self, request: rtdb_db::EraseRows, _cancellation: &CancellationToken) -> Result<rtdb_db::ErasedRows> {
+        self.serve(async { self.database.lock().await.erase_rows(request).await }).await
     }
 
     async fn rotate_keys(&self) -> Result<u64> {
@@ -2113,7 +2119,7 @@ mod tests {
     }
 
     fn erase_note(key: u8, id: i64) -> Transact {
-        single(key, Op::Erase { table: TableRef::new("public", "notes"), ids: vec![EntityId::Integer(id)] })
+        single(key, Op::Erase { table: TableRef::new("public", "notes"), ids: vec![EntityId::Integer(id)], permit_digest: None })
     }
 
     fn no_workers(cell: &TestCell) -> JobDispatcher {
