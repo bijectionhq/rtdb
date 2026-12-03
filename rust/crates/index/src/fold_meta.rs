@@ -17,11 +17,13 @@ mod custody;
 mod custody_placement;
 mod custody_release;
 mod custody_transfer;
+mod grants;
 mod group_counts;
 mod schema;
 mod scoped_hold;
 mod store_floor;
 mod store_sizes;
+pub use grants::GrantedKey;
 pub use group_counts::{CountedGroup, keeps_group_counts};
 pub use custody::{CustodyGroupId, CustodyInventory, CustodyPayload};
 pub use custody_placement::{CustodyOccurrence, CustodyPlacementEntry, CustodyPlacementId, CustodyReservation, CustodyTarget, DerivedCustodyReservation};
@@ -207,6 +209,7 @@ pub struct FoldMetaLimits {
     pub store_size_buckets: usize,
     pub count_groups: usize,
     pub steps_per_count_group: usize,
+    pub issued_grants: usize,
 }
 
 impl Default for FoldMetaLimits {
@@ -215,7 +218,7 @@ impl Default for FoldMetaLimits {
             tables: 16_384, definitions_per_table: 256, custody_groups: 512, custody_placements: 65_536,
             custody_releases_per_group: 4096, custody_transfers: 64, scoped_holds: 256, store_writer_transitions: 1024,
             attached_databases: 1024, store_size_buckets: 65_536,
-            count_groups: 65_536, steps_per_count_group: 4096,
+            count_groups: 65_536, steps_per_count_group: 4096, issued_grants: 1024,
         }
     }
 }
@@ -247,6 +250,10 @@ pub enum FoldMetaEffect {
     StoreSize { bucket: SizeBucket, delta: SizeDelta },
     /// What one transaction's writes did to a grouped constraint's group: steps over valid time.
     CountGroup { group: CountedGroup, steps: Vec<(Timestamp, i64)> },
+    /// A holder issued the destruction grant whose digest is `digest`, for `key` in the key ledger `ledger`.
+    GrantIssued { ledger: String, key: GrantedKey, digest: [u8; 32] },
+    /// The destruction the grant `digest` allowed is confirmed, so nothing checks it any more.
+    GrantSettled { digest: [u8; 32] },
 }
 
 /// A secondary database's configuration, serialized as its protobuf encoding.
@@ -318,6 +325,8 @@ pub struct FoldMeta {
     store_sizes: Map<SizeBucket, SizeBalance>,
     #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
     group_counts: Map<CountedGroup, group_counts::GroupCount>,
+    #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
+    grants: Map<[u8; 32], grants::IssuedGrant>,
     changed_catalog: Option<Basis>,
     #[serde(skip)]
     limits: FoldMetaLimits,
@@ -330,7 +339,7 @@ impl FoldMeta {
             lineage: None, store_history_floor: None, last_store_reading: None, store_writer_fences: Map::new(),
             definitions: Map::new(), custody: Map::new(), custody_transfers: Map::new(), inherited_custody: None,
             latest_custody_revocation: None, used_custody_placements: imbl::OrdSet::new(), scoped_holds: Map::new(),
-            attached: Map::new(), format_floor: 0, store_sizes: Map::new(), group_counts: Map::new(), changed_catalog: None, limits: FoldMetaLimits::default(),
+            attached: Map::new(), format_floor: 0, store_sizes: Map::new(), group_counts: Map::new(), grants: Map::new(), changed_catalog: None, limits: FoldMetaLimits::default(),
         }
     }
 
@@ -419,6 +428,8 @@ impl FoldMeta {
             }
             FoldMetaEffect::StoreSize { bucket, delta } => self.apply_store_size(bucket, delta)?,
             FoldMetaEffect::CountGroup { group, steps } => self.apply_group_count(group, &steps)?,
+            FoldMetaEffect::GrantIssued { ledger, key, digest } => self.issue_grant(ledger, key, digest)?,
+            FoldMetaEffect::GrantSettled { digest } => self.settle_grant(&digest),
         }
         Ok(())
     }
@@ -437,6 +448,7 @@ impl FoldMeta {
             ("attached-databases", self.attached.len() > limits.attached_databases),
             ("store-size-buckets", self.store_sizes.len() > limits.store_size_buckets),
             ("count-groups", self.group_counts.len() > limits.count_groups),
+            ("issued-grants", self.grants.len() > limits.issued_grants),
         ];
         match full.into_iter().find(|(_, full)| *full) {
             Some((map, _)) => Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/fold-meta-full", format!("The database's {map} budget is full"))

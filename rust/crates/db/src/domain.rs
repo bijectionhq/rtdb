@@ -25,7 +25,7 @@ mod versioned;
 
 pub use collection::Collected;
 pub use ledger_key::ledger_generation;
-pub use grant_signature::verify_grant;
+pub use grant_signature::{check_grant, grant_anchored, grant_digest, issue as grant_issued};
 pub(crate) use grant_signature::sign as sign_grant;
 pub(crate) use collection::{register_roots, registered_root, unregister_roots};
 pub(crate) use jobs::DomainJobs;

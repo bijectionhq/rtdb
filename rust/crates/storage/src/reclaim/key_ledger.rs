@@ -67,6 +67,8 @@ pub struct GrantSignature {
     pub key_digest: [u8; 32],
     /// The signature algorithm's name, as the signer reports it.
     pub algorithm: String,
+    /// The signing key's SubjectPublicKeyInfo DER, which `key_digest` hashes.
+    pub spki: Vec<u8>,
     pub signature: Vec<u8>,
 }
 
@@ -457,7 +459,7 @@ mod tests {
         let signed = std::sync::atomic::AtomicUsize::new(0);
         let sign = |message: &[u8]| {
             signed.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            Ok(GrantSignature { key_digest: [3; 32], algorithm: "test".into(), signature: message.to_vec() })
+            Ok(GrantSignature { key_digest: [3; 32], algorithm: "test".into(), spki: Vec::new(), signature: message.to_vec() })
         };
         assert_eq!(ledger.condemn(1, HOLDER, key(1), Timestamp(99), &sign).await.unwrap_err().code,
             "rtdb.storage/key-ledger-session-live");
