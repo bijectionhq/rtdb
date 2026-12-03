@@ -2,10 +2,10 @@
   "defaults": {
     "tool": "lean",
     "args": [
-      "verification/lean/PackPublicationObservation.lean"
+      "verification/rtdb/RTDB/Repr/Catalog/PublicationObservation.lean"
     ],
     "files": [
-      "verification/lean/PackPublicationObservation.lean"
+      "verification/rtdb/RTDB/Repr/Catalog/PublicationObservation.lean"
     ]
   },
   "cases": [
@@ -26,7 +26,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/PackPublicationObservation.lean",
+          "file": "verification/rtdb/RTDB/Repr/Catalog/PublicationObservation.lean",
           "find": "trailerMatches : head = current",
           "replace": "trailerMatches : True"
         }
@@ -42,7 +42,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/PackPublicationObservation.lean",
+          "file": "verification/rtdb/RTDB/Repr/Catalog/PublicationObservation.lean",
           "find": "indexMatches : head = current",
           "replace": "indexMatches : True"
         }
@@ -58,7 +58,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/PackPublicationObservation.lean",
+          "file": "verification/rtdb/RTDB/Repr/Catalog/PublicationObservation.lean",
           "find": "memberMatches : index = current",
           "replace": "memberMatches : True"
         }
