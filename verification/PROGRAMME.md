@@ -167,6 +167,10 @@ Opening the manifest checks the source, live pin and current file identities, an
 The production read path still needs to join those checks to the current scoped erase decision and the lease through provider drainage. [Export manifest and opening](../rust/crates/db/src/multi/backup.rs)
 G8.5 still needs offline restore through the exact cap into a fresh incarnation and a typed `rtdb/backup-erased` refusal when a required sealing generation has been erased. [Recovery contract](../dev/doc/rtdb-kernel-guarantees.adoc)
 
+An in-place Multi restore appends `Restored` in the same journal, applies the cap to files admitted before that record and preserves erases.
+Native change batches carry the crossing marker, and a cursor in the interval the restore undid refuses with `rtdb/feed-restored`.
+The change-feed gate still needs the Flight projection and tests for a page with no visible groups, resume at a restore boundary, and more than one restore in a covered interval. [Restore append](../rust/crates/db/src/multi/restore.rs) · [Resume check](../rust/crates/index/src/fold_meta/restore.rs) · [Native projection](../rust/crates/node/src/serving/batches.rs)
+
 Same-lineage fork publication now advances a cell-local shared-reference revision atomically with the child and name, including forks of a fork.
 Manifest withdrawals apply to the latest confirmed manifest and preserve other committed removals. The reaper withdraws shadowed fallbacks before removing local objects or pending-release records.
 Multi serving-store fallback reads now register against the exact physical owner's residence and retain the registration through provider completion, including cancelled callers. Whole-residence disposal drains those registrations before copying the referrers and erasing the source.

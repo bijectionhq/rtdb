@@ -101,7 +101,8 @@ The interval starts at the later of the readable floor and the first batch time 
 The interval is the target for arbitrary-cut fork and restore in EG-W4.
 With the current Logkeeper pin, a fork that needs a basis cap refuses `rtdb.multi/fork-cap`.
 `Restore` resolves the time of a retained root and `RestoreAt` uses the requested system time.
-Both target an in-place restore of the live incarnation, with the storage implementation and its cutover gate pending.
+For an older cut, the holder appends `Restored` to the live incarnation's journal under its current tenure.
+The cap hides undone writes in that incarnation and preserves applied erasures.
 Declared-loss salvage owns the separate successor-incarnation path. link:control-plane-cutover.md[Restore and salvage]
 
 [[signed-time]]
