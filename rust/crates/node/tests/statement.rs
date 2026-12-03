@@ -204,7 +204,9 @@ async fn computed_parameter_projection_uses_arrow_arithmetic_and_preserves_neste
     assert_eq!(actual.batch(), expected.batch());
     assert_eq!(actual.batch().column(0).as_primitive::<Int64Type>().value(0), 42);
     assert!(actual.batch().column(1).as_list::<i32>().is_valid(0));
-    assert!(query.try_open_parameter_projection(context, &bound(i64::MAX), &types).await.unwrap().is_none());
+    let error = query.try_open_parameter_projection(context, &bound(i64::MAX), &types).await
+        .err().unwrap();
+    assert_eq!(error.code, "xtdb.expression/overflow-error");
 }
 
 #[tokio::test]
@@ -238,7 +240,9 @@ async fn prepared_vector_projection_reads_arrow_operands_for_division_comparison
     assert_eq!(output.batch().column(0).as_primitive::<Int64Type>().value(0), 42);
     assert!(output.batch().column(1).as_boolean().value(0));
     assert_eq!(output.batch().column(2).as_string::<i32>().value(0), "STRASSE");
-    assert!(query.try_open_parameter_projection(context, &bound(0), &types).await.unwrap().is_none());
+    let error = query.try_open_parameter_projection(context, &bound(0), &types).await
+        .err().unwrap();
+    assert_eq!(error.code, "xtdb.expression/division-by-zero");
 }
 
 #[tokio::test]
