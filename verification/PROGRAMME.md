@@ -320,6 +320,7 @@ The [range version audit](rtdb/evidence/W5-range-answer-time-landed.md) includes
 The catalogue's previous COMPACT-1 obligation maps to these laws and to the composed compaction fragment.
 
 Multi plans horizon compactions under the minimum of the read floor and the floors recorded with its live scoped and Store holds.
+The checkpoint carries both kinds of holds in its fold metadata so a follower reopening from that image can recover the floor of a hold admitted before the checkpoint.
 The publication records the job's horizon, and the holder and replay compare it to their folded horizon.
 Horizon pruning keeps the version in force at the horizon, along with erase markers and their corresponding occurrences. [Hold and publication rules](../dev/doc/db.allium) · [Merge rules](../dev/doc/compaction.allium)
 Verification remains open for horizon advancement after hold release, admitted historical answers after empty-output retirement, and replay checks across checkpoint installation. [Horizon fold](../rust/crates/db/src/replay.rs) · [Merge path](../rust/crates/maintenance/src/merge.rs)
@@ -385,8 +386,12 @@ The Multi agent clears the due item on `Gone`.
 The G12 completion path still needs to join the exact key inventory, surviving fork roots and confirmed key settlement before the terminal receipt can attest physical erasure. [Due item settlement](../rust/crates/multi/src/agent.rs) · [Terminal receipt law](rtdb/RTDB/System/Assumptions/ErasureSettlement.lean)
 
 For record erasure on a live Multi incarnation, the holder can destroy a drained generation after the retirement deadline once descendant cursors cover the newest notice sealed under that generation.
-At the retirement deadline plus ledger grace, the holder can force destruction and report the incarnations whose roots still name the generation or whose notices are still pending.
-Unit opens can use a cached generation key until its 30-second lease expires. [Generation retirement](../rust/crates/db/src/multi/key_reclaim.rs) · [Unit key lease](../rust/crates/storage/src/sealing/unit_keys.rs)
+The holder schedules forced destruction 40 seconds before the unreadability deadline to leave a 30-second unit-key lease and 10 seconds for the destroy pass and clock skew.
+It reports the incarnations whose roots still name the generation or whose notices are still pending.
+New session leases on a capped key expire by the recorded unreadability deadline. [Generation retirement](../rust/crates/db/src/multi/key_reclaim.rs) · [Destroy time](../rust/crates/index/src/fold_meta/erasure.rs) · [Lease cap](../rust/crates/storage/src/reclaim/key_ledger.rs)
+Unit opens can use a cached generation key until its 30-second lease expires.
+The local plaintext cache renews an expired key lease before returning a hit, and a failed renewal for a destroyed generation evicts its entries.
+The physical inventory still needs timed evidence for remote eviction of resident entries and process-key-readable spill while the node is idle. [Unit key lease](../rust/crates/storage/src/sealing/unit_keys.rs) · [Plaintext cache](../rust/crates/storage/src/sealing/plaintext_cache.rs)
 Work waiting on erasure returns `rtdb/erasure-pending` with SQLSTATE `40001` or a Flight SQL retry delay.
 A read of a destroyed unit returns `rtdb/unit-erased` with SQLSTATE `42501` or Flight SQL `PermissionDenied`. [Pgwire error mapping](../rust/crates/pgwire/src/error.rs) · [Flight SQL error mapping](../rust/crates/flight-sql/src/v1/error.rs)
 A Multi read at an older cut receives `rtdb/erasure-pending` when a scanned table has a later erase and a file that still needs its rewrite. [Read admission](../rust/crates/node/src/serving/cut.rs)
