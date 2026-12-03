@@ -719,7 +719,7 @@ A deposed holder must be unable to damage storage, and recovery must not depend 
 A zombie holder that keeps writing after deposition produces only orphans the scrubber finds; a node credential cannot delete; recovery from a manifest with object listing disabled at the store; the reaper never deletes an object a live manifest references, including across a concurrent fork.
 
 **Specs.**
-`gc.allium` and `block-gc.allium`: classic-only for deletion; multi deletion is the reaper's.
+`gc.allium` (block collection retired with `block-gc.allium`): classic-only for deletion; multi deletion is the reaper's.
 
 **Done when** the simulation's zombie and partition scenarios show no reachable object damaged.
 
@@ -1626,7 +1626,7 @@ Production p99 with the isolated recovery reply queue remains unmeasured.
 | `allium/log-processor-lifecycle.allium` | 2, 3 | Claims require placement in multi mode; then classic-only |
 | `dev/doc/db.allium` | 3, 6 | Source log and block cycle classic-only; multi log and flush are `rtdb-multi.allium`'s |
 | `dev/doc/tx.allium` | 9 | Session state lives on the gateway in multi mode |
-| `dev/doc/gc.allium`, `dev/doc/block-gc.allium` | 5 | Deletion classic-only; multi deletion by the reaper |
+| `dev/doc/gc.allium` | 5 | Deletion classic-only; multi deletion by the reaper |
 | `dev/doc/compaction.allium` | 7 | Where jobs run |
 | `allium/rtdb-multi.allium` | every stage | Corrected wherever implementation disagrees |
 

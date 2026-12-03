@@ -95,6 +95,3 @@ Same-time resolution and recency calculation reserve the current entity's tempor
 Those conservative estimates are not a proof of bounded peak allocation for every nested Arrow schema.
 Catalog enumeration, object-store listings, and protobuf decoding still need complete peak-memory accounting.
 
-`block-gc.allium` describes a zero-retention sweep followed by failure.
-The pinned collector validates positive retention during construction; this implementation follows that source behavior and rejects the configuration before deletion.
-The discrepancy is unresolved rather than an executed compatibility result.

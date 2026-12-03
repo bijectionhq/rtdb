@@ -3,7 +3,9 @@
 --
 -- The trie catalog: per-table inventory of immutable trie snapshots.
 --
--- Tries are added by block flushes (see db.allium) and compaction (see compaction.allium).
+-- Tries are added by flush cuts (see db.allium) and compaction (see compaction.allium).
+-- Every trie key names one position, `through`, in the database's single position space: the highest replica position whose rows the trie may hold.
+-- In XTDB's keys the same field carries a block index; RTDB has no blocks, and its catalog root is named by the `through` of the cut it announces.
 -- Tries are read by the scan operator for query execution.
 -- Tries are garbage-collected by gc.allium once superseded by compaction output.
 -- The native catalog retains adopted L0 identities and lengths for recovery and ordered-index replay after primary compaction supersedes them.
@@ -22,8 +24,22 @@ value TableRef {
     table_name: String
 }
 
+value Position {
+    -- One position in the database's single position space, starting at 1.
+    -- Position 0 precedes every position, so a reader asking for everything after it takes every trie.
+    -- See: types/src/kernel.rs (Pos)
+    value: Long
+}
+
+value ObjectName {
+    -- An immutable object, named by the incarnation that wrote it and a sequence within that incarnation.
+    -- See: types/src/kernel.rs (ObjectName)
+    incarnation: Bytes
+    seq: Long
+}
+
 value TrieDetails {
-    -- Per-trie metadata written to the log on block flush or compaction.
+    -- Per-trie metadata published on a flush cut or by compaction.
     -- See: log/proto/log.proto (TrieDetails)
     table: TableRef
     trie_key: TrieKey
@@ -79,14 +95,14 @@ value ArtefactPack {
 }
 
 value PartGroup {
-    -- The branch_factor sibling outputs of tiered compaction at one block (rule InsertTrie_General): the same level, recency and parent part, one per bucket.
+    -- The branch_factor sibling outputs of tiered compaction at one `through` (rule InsertTrie_General): the same level, recency and parent part, one per bucket.
     -- Only tiered tries belong to one: current tries at level 2 and up, and historical tries at level 3 and up.
     -- The members become live together and are each superseded on their own, so a group-scoped artefact serves whichever members are live.
     -- See: format/src/keys.rs (PartGroup)
     level: Long
     recency: LocalDate?
     parent_part: Bytes
-    block_index: Long
+    through: Position
 
     -- Serialised as the members' key with `g` for `l` and the members' own bucket dropped, e.g. g02-rc-b05 for l02-rc-p0-b05 to l02-rc-p3-b05.
 }
@@ -111,23 +127,23 @@ value TrieKey {
     level: Long
     recency: LocalDate?  -- null = current (∞); date = historical (week ending Monday 0000Z)
     part: Bytes?         -- present at L2+; IID prefix path segments
-    block_index: Long
+    through: Position
 
     -- Derived
     is_current: recency = null
 
-    -- Serialised as a string using lex hex encoding for levels and blocks.
+    -- Serialised as a string using lex hex encoding for levels and `through`, which keeps its `b` segment.
     -- A historical key's date uses a nonnegative ISO proleptic Gregorian year through 999999999, followed by two-digit month and day.
     -- The rendered year has at least four digits and carries no sign.
     -- Parsing accepts one through nine year digits and an optional plus sign, with exactly two month and day digits.
     -- It requires months 1 through 12 and days 1 through 31, then clamps the day to the month's last day.
     -- Partition metadata and scan ceilings convert the date to UTC midnight in signed 64-bit microseconds, rejecting overflow.
     -- Lex hex: first digit is the length of the hex string minus one; remainder is the hex string.
-    -- e.g. b134 is block 0x34 (decimal 52).
+    -- e.g. b134 is position 0x34 (decimal 52).
     -- Examples:
-    --   l00-rc-b00         level 0, current, block 0
+    --   l00-rc-b00         level 0, current, through 0
     --   l01-r20200106-b00  level 1, historical, week ending 2020-01-06
-    --   l02-rc-p0-b00      level 2, current, IID partition 0, block 0
+    --   l02-rc-p0-b00      level 2, current, IID partition 0, through 0
     --   l02-rc-p0-b00-e01  the same position planned in naming epoch 1
 -- XTDB cannot parse a key with an epoch segment, so a log record naming one is framed for an XTDB node to refuse (db.allium: XtdbRefusesRtdbExtensionRecords).
 -- Replica publications of compaction output are admitted only in the current naming epoch.
@@ -137,7 +153,8 @@ value TrieKey {
 -- Native primary metadata carries the page directory and frame digests of the same immutable data object.
 -- In an enrolled terminal allocation it records the allocation, physical key and entity tag returned by the acknowledged publication or its confirmed retry.
 -- The catalog preserves those versions after the trie becomes garbage and across checkpoint and replica serialization.
-    -- Compaction outputs carry the catalog's naming epoch, persisted in each block; a compactor reset starts a new epoch, so no name is published twice.
+    -- Compaction outputs carry the catalog's naming epoch, persisted in each catalog root; a compactor reset starts a new epoch, so no name is published twice.
+    -- A compaction output's `through` is the highest `through` among its inputs, so an output never claims a position its inputs did not cover.
 }
 
 ------------------------------------------------------------
@@ -160,8 +177,8 @@ value TrieKey {
 --   At that point, the input tries of the job transition to garbage.
 --
 -- garbage: the trie has been fully superseded by compaction output.
---   The garbage collector deletes the data and meta files from the object store,
---   then removes the trie from the catalog.
+--   Once a later catalog root no longer names the trie, and no retained root does, collection reclaims its files (gc.allium).
+--   A `Removed` record then forgets the trie's lifetime in the catalog.
 --   A table retirement (rule RetireTable) also makes every trie of the retired table garbage, with no successor.
 
 enum TrieState { nascent | live | garbage }
@@ -204,22 +221,22 @@ entity TrieCatalog {
     -- See: trie/TrieCatalog.kt, trie_catalog.clj
     --
     -- Per-table catalog, keyed by shard = (level, recency, part).
-    -- Each shard holds three ordered lists (by block_index descending): live, nascent, garbage.
-    -- Native catalog values share unmodified tables and path-copy updated block entries within each shard.
+    -- Each shard holds three ordered lists (by through descending): live, nascent, garbage.
+    -- Native catalog values share unmodified tables and path-copy updated entries within each shard.
     -- A native paged catalog authenticates every loaded table and leaf against the digest in its parent reference, including when it reads a cached page.
     -- Each paged catalog root names the exact table and fold metadata pages of its captured cut.
     -- Its leaf entries retain the data, metadata and derived object digests of the files live at that cut.
     -- A recorded history-floor advance through an applied position raises only its named table's floor and persists through catalog installation.
-    -- Also tracks max_block_index per shard for staleness detection.
+    -- Also tracks max_through per shard for staleness detection.
     -- Each table also owns an independent logical search manifest of authenticated posting receipts.
     -- Primary trie replacement and search-run replacement advance their respective inventories in the catalog cut.
     -- A checkpoint carries active run receipts and pending retirements with the primary trie inventory.
     -- The search-pending intent records the staging owner during upload.
     -- Ordered abandonment retires an unadopted allocation and its receipt survives checkpoint recovery.
     -- Each table has at most one active entity directory.
-    -- An entity-directory record is anchored to the L0 block the receipt covers.
+    -- An entity-directory record is anchored to the L0 trie the receipt covers.
     -- Installing the receipt makes it active and retains the former root with its supersession time for collection on the garbage-as-of horizon.
-    -- Retired term directories are recorded in the table block with their supersession time and released on the same horizon.
+    -- Retired term directories are recorded in the catalog with their supersession time and stay reachable until a root no longer names them.
     -- Primary relocation preserves the table's entity directory and event origins.
     --
     -- addTries(tries, as_of): register new tries, transitioning superseded inputs to garbage.
@@ -227,8 +244,7 @@ entity TrieCatalog {
     --   folded in, leaving the catalog unchanged.
     --   No tries gives the layout as it stands, and as_of dates the supersession the added tries
     --   cause exactly as it does in addTries.
-    -- refresh: rebuild the entire catalog from block metadata in the object store.
-    --   Used by read-only followers after a new block appears.
+    -- refresh: install the catalog image a newer announced root names (rule FollowerRefreshes).
     -- deleteTries(tries): remove garbage entries from the catalog after file deletion.
     -- withArtefacts(table, entries): record artefacts on their tries' entries (rule AddArtefact).
     -- withoutArtefacts(table, entries): remove artefact records from their tries' entries (rule RemoveArtefact).
@@ -255,10 +271,10 @@ value Shard {
 }
 
 value ShardState {
-    live: List<TrieDetails>       -- ordered by block_index descending
-    nascent: List<TrieDetails>    -- ordered by block_index descending
-    garbage: List<TrieDetails>    -- ordered by block_index descending
-    max_block_index: Long
+    live: List<TrieDetails>       -- ordered by through descending
+    nascent: List<TrieDetails>    -- ordered by through descending
+    garbage: List<TrieDetails>    -- ordered by through descending
+    max_through: Position
 }
 
 ------------------------------------------------------------
@@ -275,7 +291,7 @@ config {
 ------------------------------------------------------------
 
 rule TriesAdded {
-    -- Called by db.allium (block flush, ProcessTriesAddedMessage) and compaction.allium.
+    -- Called by db.allium (a flush cut's Publish records) and compaction.allium.
     when: TriesAdded(tries, as_of)
 
     ensures:
@@ -284,7 +300,7 @@ rule TriesAdded {
 }
 
 rule ApplyTrieNotification {
-    -- Idempotent: stale notifications (already-seen block indices) are skipped.
+    -- Idempotent: stale notifications (an already-seen `through`) are skipped.
     -- Messages have a total ordering within their shard, so we only ever prepend.
     -- See: trie_catalog.clj (apply-trie-notification, stale-msg?)
     when: ApplyTrieNotification(trie, as_of)
@@ -292,8 +308,8 @@ rule ApplyTrieNotification {
     let shard = (trie.level, trie.recency, trie.part)
     let shard_state = trie_catalog.tries[trie.table][shard]
 
-    requires: not stale(shard_state, trie.block_index)
-    -- stale iff shard_state.max_block_index >= trie.block_index
+    requires: not stale(shard_state, trie.through)
+    -- stale iff shard_state.max_through >= trie.through
 
     ensures: InsertTrie(trie, as_of)
 }
@@ -323,18 +339,18 @@ rule InsertTrie_L0 {
 }
 
 rule InsertTrie_L1H {
-    -- L1H waits for an L1C notice of the same block unless a serving L1C
-    -- already covers its block when L1H arrives.
+    -- L1H waits for an L1C notice of the same `through` unless a serving L1C
+    -- already covers its `through` when L1H arrives.
     -- See: trie_catalog.clj (insert-trie, level 1 with recency)
     when: InsertTrie(trie, as_of)
     requires: trie.level = 1 and trie.recency != null
 
     let l1c_shard = trie_catalog.tries[trie.table][(1, null, trie.part)]
-    let l1c_latest = l1c_shard.live.first   -- highest block_index
+    let l1c_latest = l1c_shard.live.first   -- highest through
 
     let state =
-        if l1c_latest != null and l1c_latest.block_index >= trie.block_index:
-            :live    -- L1C already exists that covers this block
+        if l1c_latest != null and l1c_latest.through >= trie.through:
+            :live    -- L1C already exists that covers this `through`
         else:
             :nascent -- wait for L1C
 
@@ -343,7 +359,7 @@ rule InsertTrie_L1H {
         -- The pending index contains the recencies of nascent L1H entries
         -- at the root part. Checkpoint recovery derives it from the loaded catalog.
         if state = :nascent and trie.part = []:
-            record l1h_recency(trie.block_index, trie.recency)
+            record l1h_recency(trie.through, trie.recency)
 }
 
 rule InsertTrie_L1C {
@@ -354,16 +370,16 @@ rule InsertTrie_L1C {
     requires: trie.level = 1 and trie.recency = null
 
     ensures:
-        -- 1. Mark any L1H files for this block_index as live.
-        for recency in l1h_recencies(trie.block_index):
-            mark_block_index_live(shard [1, recency, []], trie.block_index)
+        -- 1. Mark any L1H files for this through as live.
+        for recency in l1h_recencies(trie.through):
+            mark_through_live(shard [1, recency, []], trie.through)
 
         -- 2. Supersede partial L1C files (levelled insertion).
         supersede_partial([1, null, []], trie, as_of)
         add trie as :live to shard [1, null, []]
 
-        -- 3. Supersede L0 files up to this block_index.
-        supersede_by_block_index([0, null, []], trie.block_index, as_of)
+        -- 3. Supersede L0 files up to this through.
+        supersede_through([0, null, []], trie.through, as_of)
 }
 
 rule InsertTrie_L2H {
@@ -377,8 +393,8 @@ rule InsertTrie_L2H {
         supersede_partial([2, trie.recency, trie.part], trie, as_of)
         add trie as :live to shard [2, trie.recency, trie.part]
 
-        -- Supersede L1H inputs up to this block_index.
-        supersede_by_block_index([1, trie.recency, []], trie.block_index, as_of)
+        -- Supersede L1H inputs up to this through.
+        supersede_through([1, trie.recency, []], trie.through, as_of)
 }
 
 rule InsertTrie_General {
@@ -396,14 +412,14 @@ rule InsertTrie_General {
         add trie as :nascent to shard [trie.level, trie.recency, trie.part]
 
         if completed_part_group(trie):
-            -- All branch_factor siblings exist for this block_index.
+            -- All branch_factor siblings exist for this through.
             mark_part_group_live(trie)
 
             -- Supersede prior level: parent shard at (level - 1, recency, pop(part)).
             let parent_part = if trie.part.non_empty: trie.part.pop else: trie.part
-            supersede_by_block_index(
+            supersede_through(
                 [trie.level - 1, trie.recency, parent_part],
-                trie.block_index, as_of
+                trie.through, as_of
             )
 }
 
@@ -413,32 +429,32 @@ rule InsertTrie_General {
 
 rule supersede_partial {
     -- Levelled supersession: mark live tries as garbage if they are partial
-    -- (data_file_size < file_size_target) and have block_index <= the new trie's.
+    -- (data_file_size < file_size_target) and have through <= the new trie's.
     -- See: trie_catalog.clj (supersede-partial-tries)
     when: supersede_partial(shard, new_trie, as_of)
 
     ensures:
         for live_trie in shard.live
             where live_trie.data_file_size < config.file_size_target
-              and live_trie.block_index <= new_trie.block_index:
+              and live_trie.through <= new_trie.through:
             transition live_trie to :garbage with garbage_as_of = as_of
 }
 
-rule supersede_by_block_index {
+rule supersede_through {
     -- Unconditional supersession: mark all live tries as garbage
-    -- if their block_index <= the given block_index.
+    -- if their through <= the given through.
     -- See: trie_catalog.clj (supersede-by-block-idx)
-    when: supersede_by_block_index(shard, block_index, as_of)
+    when: supersede_through(shard, through, as_of)
 
     ensures:
         for live_trie in shard.live
-            where live_trie.block_index <= block_index:
+            where live_trie.through <= through:
             transition live_trie to :garbage with garbage_as_of = as_of
 }
 
 rule completed_part_group {
     -- True when all branch_factor siblings at (level, recency, parent_part ++ [0..3])
-    -- hold a nascent or live result of the new trie's exact block_index.
+    -- hold a nascent or live result of the new trie's exact through.
     -- High-water marks belong to stale-notice admission. A later partial group
     -- leaves the parent in service until a complete group can replace it.
     when: completed_part_group(trie) -> Boolean
@@ -448,12 +464,12 @@ rule completed_part_group {
         for p in 0..(config.branch_factor - 1):
             let sibling_shard = trie_catalog.tries[trie.table][(trie.level, trie.recency, parent_part ++ [p])]
             some sibling in sibling_shard.tries where
-                sibling.block_index = trie.block_index
+                sibling.through = trie.through
                 and (sibling.state = :nascent or sibling.state = :live)
 }
 
 rule mark_part_group_live {
-    -- Transition all nascent tries at the given block_index across the partition group to live.
+    -- Transition all nascent tries at the given through across the partition group to live.
     -- See: trie_catalog.clj (mark-part-group-live, mark-block-idx-live)
     when: mark_part_group_live(trie)
 
@@ -461,15 +477,15 @@ rule mark_part_group_live {
     ensures:
         for p in 0..(config.branch_factor - 1):
             let shard = [trie.level, trie.recency, parent_part ++ [p]]
-            mark_block_index_live(shard, trie.block_index)
+            mark_through_live(shard, trie.through)
 }
 
-rule mark_block_index_live {
-    -- Find a nascent trie at the given block_index and transition it to live.
+rule mark_through_live {
+    -- Find a nascent trie at the given through and transition it to live.
     -- See: trie_catalog.clj (mark-block-idx-live)
-    when: mark_block_index_live(shard, block_index)
+    when: mark_through_live(shard, through)
 
-    let nascent_trie = shard.nascent.find(t => t.block_index = block_index)
+    let nascent_trie = shard.nascent.find(t => t.through = through)
 
     ensures:
         if nascent_trie != null:
@@ -484,9 +500,9 @@ rule RetireTable {
     -- Applied on every node from a replicated TablesRetired record (gc.allium: RetireDueTables).
     -- A retired relation's table supersedes its tries with no successor: no compaction output replaces them and no reader selects them again.
     -- A table already retired keeps its first retirement time, so a repeated record changes nothing.
-    -- A table the catalog does not yet hold is recorded too, so the tries a later block flush gives it arrive as garbage.
+    -- A table the catalog does not yet hold is recorded too, so the tries a later flush cut gives it arrive as garbage.
     -- Its active search runs retire with it, for collection to release as it does superseded ones.
-    -- The retirement time travels in the table's block file, so a recovered catalog keeps it.
+    -- The retirement time travels in the table's catalog pages, so an installed root keeps it.
     -- See: index/src/trie_catalog.rs (with_retired_tables)
     when: RetireTable(table, as_of)
 
@@ -511,12 +527,11 @@ rule InsertTrie_Retired {
 ------------------------------------------------------------
 
 rule FollowerRefreshes {
-    -- Read-only nodes refresh the catalog from the object store
-    -- when a BlockUploadedMessage arrives (see db.allium: FollowerHandlesBlockUploaded).
-    when: FollowerRefreshRequested(block_index)
+    -- A reader that does not fold the journal installs the image a newer announced root names (see db.allium: ReaderInstallsAnnouncedRoot).
+    when: FollowerRefreshRequested(through)
 
     ensures:
-        trie_catalog.refresh(block_index)
+        trie_catalog.refresh(through)
 }
 
 ------------------------------------------------------------
@@ -542,7 +557,7 @@ rule AddArtefact {
     -- A singleton record on a live trie can be replaced by a pack record naming that trie.
     -- A live member of a pack with an obsolete member can receive a replacement singleton.
     -- pack_has_obsolete_member holds when any of the receipt's original members is absent or garbage in the table catalog.
-    -- The record is part of the trie's TrieDetails, so the table-block files a block upload writes carry it, and a recovery restores it.
+    -- The record is part of the trie's TrieDetails, so the catalog leaf page that holds the trie carries it, and installing a root restores it.
     when: AddArtefact(table, trie_key, record)
     requires: trie_catalog.holds(table, trie_key)
 
@@ -575,6 +590,78 @@ rule RemoveArtefact {
 }
 
 ------------------------------------------------------------
+-- Rules: Derived publication
+--
+-- A builder of derived files (search runs, entity histories, spatial files) does not write the catalog.
+-- It submits a derived `PublishRecord` to the database's writer, which appends it only when the catalog decides it applies, and every node folds it on replay.
+-- Publication and retirement are both derived from that one record: there is no separate artefacts-removed record in the native model.
+-- See: index/src/catalog/publish.rs (TableCat::decide_derived, TableCat::derive), format/src/publication.rs (Retirement)
+------------------------------------------------------------
+
+value Derivation {
+    -- The live trie a derived file extends, and the files added to it, each identified by its object name.
+    trie: ObjectName
+    files: List<ArtefactRecord>
+}
+
+value Retirement {
+    -- `Version` retires every derived file of one (kind, definition id, definition version), on whichever trie holds it.
+    -- `File` retires exactly the derived file published under that object name, so a rebuild can replace one run of a definition version and keep its siblings.
+    kind: Version | File
+}
+
+variant Version : Retirement {
+    kind: String
+    definition_id: String
+    definition_version: Integer
+}
+
+variant File : Retirement {
+    object: ObjectName
+}
+
+value DerivedPublication {
+    base: Position
+    derivations: List<Derivation>
+    retirements: List<Retirement>
+}
+
+rule DecideDerivedPublication {
+    -- Applied iff every trie it extends is still live and none of its new files reuses an object name the catalog knows.
+    -- Already applied once no live trie holds a file it retires and every file it adds is recorded on its trie.
+    -- Any other decision leaves the catalog unchanged, and the writer does not append the record.
+    when: DecideDerivedPublication(table, at, publication)
+
+    ensures:
+        if publication.derivations.any(d => not trie_catalog.is_live(table, d.trie)):
+            InputNotLive
+        else if no_file_added(table, publication) and no_file_retired(table, publication):
+            AlreadyApplied
+        else if at <= publication.base:
+            BaseNotBeforePublication
+        else if reuses_known_name(table, publication):
+            OutputNotFresh
+        else:
+            Applied
+}
+
+rule ApplyDerivedPublication {
+    -- Retirements apply first, then derivations: a rebuild that retires a file by name and adds its replacement in one record leaves only the replacement.
+    -- A derived file is identified by its object name, so a trie may hold several files of one definition version.
+    -- The tries' own data and metadata files, and their lifetimes, are unchanged.
+    -- A dropped file is no longer reachable from the catalog, and collection reclaims it once no retained root names it (gc.allium).
+    when: ApplyDerivedPublication(table, at, publication)
+    requires: DecideDerivedPublication(table, at, publication) = Applied
+
+    ensures:
+        for trie in trie_catalog.live_tries(table):
+            trie.artefacts = trie.artefacts.filter(f => not publication.retirements.any(r => r.matches(f)))
+        for d in publication.derivations:
+            for f in d.files where not trie_catalog.artefacts(table, d.trie).any(held => held.object = f.object):
+                trie_catalog.artefacts(table, d.trie) = trie_catalog.artefacts(table, d.trie) + [f]
+}
+
+------------------------------------------------------------
 -- Actor Declarations
 ------------------------------------------------------------
 
@@ -601,7 +688,7 @@ surface ScanOperatorAccess {
 
     @guarantee NativeRunIndexPublication
         -- A native trie records the index byte length, point prefix length, point prefix digest and complete index digest with its file publications.
-        -- Replay and block recovery preserve that evidence with the trie.
+        -- Replay and root installation preserve that evidence with the trie.
 }
 
 ------------------------------------------------------------
@@ -609,6 +696,6 @@ surface ScanOperatorAccess {
 ------------------------------------------------------------
 
 open question "What retains L0 recovery files after an L1C supersedes their serving entries?"
-    -- InsertTrie_L1C invokes the garbage transition through supersede_by_block_index.
+    -- InsertTrie_L1C invokes the garbage transition through supersede_through.
     -- At c84f9334eb060ceb92d28ecdd4a06e6b625932fd, trie_catalog.clj removes those entries through drop-superseded-l0, leaving their files outside trie GC.
 

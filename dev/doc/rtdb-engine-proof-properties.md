@@ -187,7 +187,7 @@ The [kernel compaction design](../../verification/kernel/4-compaction.md) maps t
 
 ## 11. Garbage collection, erasure, and maintenance
 
-Sources include [trie GC](gc.allium), [block GC](block-gc.allium), [offline maintenance contracts](db.allium), [multi erasure rules](../../allium/rtdb-multi.allium), and the [bounded S3 erasure study](rtdb-recovery-properties.md#s3-erasure-ordering).
+Sources include [garbage collection](gc.allium), [offline maintenance contracts](db.allium), [multi erasure rules](../../allium/rtdb-multi.allium), and the [bounded S3 erasure study](rtdb-recovery-properties.md#s3-erasure-ordering).
 
 - **GC01 · Reachability.** Collection preserves objects and payloads reachable through every catalog, snapshot, or retained history covered by its retention contract.
 - **GC02 · Maintenance authority.** Only the leader, reaper, or authorized maintenance actor for a cleanup class can perform that class of durable deletions and catalog updates.

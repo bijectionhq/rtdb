@@ -131,7 +131,7 @@ Model trie GC and block GC separately.
 Trie GC deletes superseded objects then publishes the deletion through the replica log.
 Superseded block catalogs have their own startup and catch-up retention contract.
 Fault tests must cover a crash after physical deletion and before publication, followed by an idempotent retry.
-Exercise attach/detach, concurrent readers, a role change and restart while maintenance is pending. [Compaction implementation](../../core/src/main/kotlin/xtdb/compactor/SegmentMerge.kt) · [Trie GC](gc.allium) · [Block GC](block-gc.allium) · [Database lifecycle](../../allium/database-lifecycle.allium)
+Exercise attach/detach, concurrent readers, a role change and restart while maintenance is pending. [Compaction implementation](../../core/src/main/kotlin/xtdb/compactor/SegmentMerge.kt) · [Garbage collection](gc.allium) · [Database lifecycle](../../allium/database-lifecycle.allium)
 
 ## 6. Client and operational parity
 

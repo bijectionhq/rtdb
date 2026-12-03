@@ -546,7 +546,7 @@ A reader or recovery process either discovers an eligible root under its contrac
 |The checkpoint writer orders dependencies and root publication.
 Recovery owns root selection and retry behavior.
 Maintenance owns retirement and suffix retention.
-Provider listing, direct reads, and retention settings are inputs. link:db.allium[Database processing] · link:block-gc.allium[Block collection]
+Provider listing, direct reads, and retention settings are inputs. link:db.allium[Database processing] · link:gc.allium[Collection]
 
 |E4 · Identity and fencing
 |An object identity binds to one immutable generation's bytes.

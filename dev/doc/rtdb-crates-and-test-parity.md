@@ -17,7 +17,7 @@ Release qualification additionally uses the JVM version and configuration runnin
 | Trie, catalog, metadata, storage and cache | File keys and layouts, block/table/trie catalogs, pruning statistics, object-store access and pinned cache entries | [Trie](../../core/src/main/kotlin/xtdb/trie/) · [Catalog transitions](trie-cat.allium) · [Storage](../../core/src/main/kotlin/xtdb/storage/) |
 | Live index, database and transaction resolution | Stage table mutations, read predecessors, publish durable data, freeze snapshots, attach and detach databases | [Live index](../../allium/live-index.allium) · [Partition snapshot](../../core/src/main/kotlin/xtdb/indexer/Snapshot.kt) · [Transaction resolver](../../core/src/main/kotlin/xtdb/indexer/TxResolver.kt) |
 | Logs, leader election and block cutting | Source/replica records, ordered enqueue, read-side fencing, block adoption, replay and progress waiters | [Log API](../../core/src/main/kotlin/xtdb/api/log/Log.kt) · [Processor](../../core/src/main/kotlin/xtdb/indexer/LogProcessor.kt) · [Protocol](../../allium/log-processor-lifecycle.allium) |
-| Compaction and garbage collection | Choose merge jobs, calculate recency, publish deterministic files and reclaim two families of superseded files | [Compaction](compaction.allium) · [Trie GC](gc.allium) · [Block GC](block-gc.allium) |
+| Compaction and garbage collection | Choose merge jobs, calculate recency, publish deterministic files and reclaim two families of superseded files | [Compaction](compaction.allium) · [Trie GC](gc.allium) |
 | Session, pgwire, Flight SQL and ADBC | Connection-local state, transaction access modes, basis tokens, prepared statements, typed results and errors | [Session rules](tx.allium) · [Pgwire](../../core/src/main/clojure/xtdb/pgwire.clj) · [Flight SQL](../../core/src/main/kotlin/xtdb/flight_sql/) |
 | Node, adapters and operations | Wire a node together, authenticate users, serve diagnostics, consume Kafka/Postgres and host cloud storage | [Node assembly](../../core/src/main/clojure/xtdb/node.clj) · [Adapters](../../modules/) · [CDC contract](pgsrc.allium) |
 
@@ -151,7 +151,7 @@ Route each message through its specified log and owner; only replay of the appro
 For trie GC, deletion happens before the term publishes the deletion record.
 Block GC uses its own retention rules.
 Expose a completion back to the worker where the protocol awaits read-back.
-The replicated state machine and the maintenance worker do not need to import each other's implementations. [Database and compaction message flow](db.allium) · [Trie GC](gc.allium) · [Block GC](block-gc.allium)
+The replicated state machine and the maintenance worker do not need to import each other's implementations. [Database and compaction message flow](db.allium) · [Garbage collection](gc.allium)
 
 ### Protocols, optional adapters and release artifacts
 

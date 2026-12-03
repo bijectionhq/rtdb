@@ -3,6 +3,7 @@
 -- db.allium
 --
 -- The processing model of a single database within an XTDB node: transaction submission → log processing → block flushing → query.
+-- RTDB replaces block flushing with flush cuts that announce catalog roots in one position space; see the section "RTDB: one position space, flush cuts and catalog roots".
 -- Compaction job selection and the merge algorithm are compaction.allium's; the compaction message flow is here.
 --
 -- Scope: one database (e.g. "xtdb" or a secondary).
@@ -958,7 +959,7 @@ variant OversizedMessage : ReplicaMessage {
     -- Written by the leader only, and only on a refused append — the log is asked first, and this is what happens when it says no.
     -- term_id and term_seq on the envelope are the DECLINED message's, so read-side fencing decides without fetching the payload.
     -- Readers resolve it as the record is read, ahead of both the pending-block hold and the staleness check: an offloaded upload closes a block, and one left unresolved would be held behind the block it closes.
-    -- block_index is the block the standing-in record lands in — the open one, not the last completed — because block-gc.allium collects on it.
+    -- block_index is the block the standing-in record lands in — the open one, not the last completed — because XTDB's block collector (BlockGarbageCollector.kt) collects on it.
     -- New references authenticate the exact encoded body with SHA-256; older references still verify the decoded term and sequence.
     -- Leader read-back compares the authenticated body digest to the pending append's digest.
     -- Owned offload reads retain the fetched allocation and its charge while decoded fields share its bytes.
@@ -1197,7 +1198,7 @@ config {
 --      Per-table cardinality sketches hash the captured live Arrow cells in physical field order and exclude logical nulls.
 --      Native block preparation retains one funded sketch per observed put column, including bottom columns and columns whose selected cells are all absent.
 --      Native block preparation can extend a funded sketch over the suffix of a live table whose retained prefix matches the sketch.
---      Block GC's per-table sweep depends on this — see block-gc.allium, EveryTableBlockAtCurrentIndex.
+--      XTDB's per-table block sweep depends on this (BlockGarbageCollector.kt).
 --   4. Build and persist the block file, carrying the boundary's term and its position within that term, which are what seed a restarted node's fence and term position, and stamp the database's last-upload time.
 --   5. Append the upload to the replica log and await it.
 --      This is the message the whole cluster closes the block on, this node included.
@@ -3034,6 +3035,104 @@ surface QueryAccess {
         -- Row numbers and shifts use complete partitions across Arrow batches and spill replay.
         -- A shift into one contiguous span of already evaluated values can pack that span directly into Arrow.
 }
+
+---- RTDB: one position space, flush cuts and catalog roots
+
+-- RTDB has no blocks.
+-- The block cycle above (LeaderCutsBlock through FollowerHandlesBlockUploaded, ProduceBlock and AdoptBlock) is XTDB's; an RTDB holder runs the flush cut below instead.
+-- Journal records, transaction ids and every trie key's `through` count in one position space, trie_cat/Position, starting at 1.
+-- A catalog root is named by the cut it announces, so there is no separate block index to allocate, persist or fence on.
+-- See: db/src/multi/flush.rs, replication/src/flush.rs, index/src/catalog/pages.rs, index/src/catalog/publish.rs
+
+value FoldMeta {
+    -- The frozen cut's fold metadata: the head cut, fork lineage, Store writer fences, branch table definitions, custody, scoped holds, attached databases and the format floor.
+    -- CBOR-encoded with one encoding per value: an absent or empty field, and a format floor of 0, are omitted.
+    -- Stored inline in the top page, or in meta pages the top page names when it outgrows the inline bound.
+    -- Either way the top page's digest covers it, so the Fold digest an Announce names binds it.
+    -- See: index/src/fold_meta.rs
+    encoded: Bytes
+}
+
+value CatalogRoot {
+    -- The top page of one catalog image, named `root_name(incarnation, through)`.
+    -- The top page records the format, the writing incarnation, the position it was folded at, the next page sequence, the fold image, FoldMeta, the table entries and statistics, and one reference per table page.
+    -- Each table page lists its leaf pages, and each leaf page holds the live descriptors and file lifetimes of one IID partition prefix.
+    -- Every page reference carries the referenced page's digest, so installing a root authenticates every page it loads.
+    incarnation: Bytes
+    through: trie_cat/Position
+    digest: Bytes
+    fold_meta: FoldMeta
+}
+
+value Announce {
+    -- The record that makes a root durable: appended after the root's pages are written and its registration is stored (gc.allium: HolderRegistersRoots).
+    through: trie_cat/Position
+    root: Bytes                      -- the top page's digest
+    codec: Integer
+    keys: List<Bytes>                -- the domain and generation of each key the image is sealed under
+    chain: Bytes                     -- the journal chain digest at the head the cut was taken from
+    fold: Bytes                      -- σ_cat: the top-page digest bound with the intake watermarks, the history floor and the armed keys
+    t_through: Timestamp
+}
+
+rule HolderFlushCut {
+    -- A cut freezes the live index at its head `hi`, writes one L0 file per table written since the last flush, and appends one Publish per table as one acknowledged group.
+    -- Each L0 key is `TrieKey::l0(through)`, with `through = hi.tx_id`; nothing is reachable from a root until an Announce names it.
+    -- Replay folds each Publish into the catalog (rule FoldPublish), and the live index absorbs the cut once every table has.
+    -- The holder then writes the pages changed since its previous root, registers the new root, appends the Announce, trims the journal through its recovery roots and registers what it retains.
+    -- A cut waits for in-flight writes to apply first, so the Announce names a catalog that covers the cut exactly.
+    when: FlushDue(hi)
+
+    let through = hi.tx_id
+
+    ensures:
+        for table in live_index.tables_written_since_flush:
+            PublishL0(table, trie_cat/TrieKey.l0(through))
+        Announce.created(through: through, root: write_root(through).digest)
+}
+
+rule FoldPublish {
+    -- Every node folds every Publish at its journal position, in order, so every node reaches the same catalog at the same position.
+    -- A file publication applies when its inputs are live and admitted at or below its base, its outputs are fresh, and any tail it claims starts at the table's flushed position.
+    -- A derived publication is decided by trie_cat/DecideDerivedPublication and applied by trie_cat/ApplyDerivedPublication.
+    -- A record the catalog does not decide `Applied` leaves it unchanged; the writer appends only records it decided `Applied`, so replay never meets a refusal it did not see first.
+    when: FoldPublish(at, record)
+
+    ensures:
+        table_catalog.publish(at, record)
+}
+
+rule ReaderInstallsAnnouncedRoot {
+    -- Opening, recovery and a reader that does not fold the journal all install a root an Announce names, then replay the journal after it.
+    -- Installation checks the codec, the top page's digest against `root`, and σ_cat of the installed image against `fold`, and restores FoldMeta before replay.
+    -- An image whose flush coverage falls short of `through` is refused.
+    when: ReaderInstallsAnnouncedRoot(announce)
+
+    let root = CatalogRoot{through: announce.through, digest: announce.root}
+
+    requires: root.complete_through(announce.through)
+    requires: sigma_cat(root) = announce.fold
+
+    ensures:
+        table_catalog.install(root)
+}
+
+rule ForkReincarnatesCatalog {
+    -- A fork child takes its parent's image at the fork cut under its own incarnation.
+    -- Pages the child has not changed keep naming the parent's stored pages; the child's first write writes only pages under its own incarnation whose sequence is at or above the image's next page, and its top page.
+    -- The parent's root stays retained through the child's fork pin (gc.allium: ForkPin) until the child is disposed.
+    when: ForkReincarnatesCatalog(parent_root, child)
+
+    ensures:
+        CatalogRoot.created(incarnation: child, through: parent_root.through, digest: parent_root.digest, fold_meta: parent_root.fold_meta)
+}
+
+deferred write_root
+  -- Write the pages the catalog named since the previous root, ending with its top page named for `through`, and return the root an Announce names.
+  -- See: replication/src/flush.rs (write_root), index/src/catalog/pages.rs (BoundedCatalog::write_delta)
+deferred sigma_cat
+  -- The Fold digest: the image's top-page digest bound with its intake watermarks, history floor and armed keys.
+  -- See: fold/src/digest.rs (sigma_cat), index/src/catalog/pages.rs (BoundedCatalog::fold_digest)
 
 ---- Deferred Specifications
 

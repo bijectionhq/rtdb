@@ -3,7 +3,6 @@ pattern	owner
 allium/**	eg-multi-agent
 allium/live-index.allium	r-w4-temporal
 dev/doc/**	r-w9-retire-docs
-dev/doc/block-gc.allium	r-w3-storage
 dev/doc/compaction.allium	r-w5-compaction
 dev/doc/db.allium	r-w2-replication
 dev/doc/fts.allium	r-w4-query

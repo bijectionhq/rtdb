@@ -1,100 +1,18 @@
 -- allium: 3
--- For epoch-scoped keys, the confirmed leader supplies the retained catalog, replay, pin and admitted compaction roots under its term.
--- The EpochScopedStorage contract in ../../allium/rtdb-multi.allium governs these keys in default and Multi modes.
--- A default applied-branch attachment with object custody allocates each checkpoint image in the producing replica term.
--- On coordinated local storage the confirmed leader holds exclusive recovery custody while it collects older-epoch images outside the retained block roots.
--- A recovered branch view keeps its decoded image in memory for the lifetime of the view.
 -- gc.allium
 --
--- Garbage collection of superseded tries (data + meta files) for one database.
--- LedgerBackedObjectCollection specifies rooted collection for a writer with an installed epoch and an applied-history edge supplier.
--- Each grant comparison uses one authenticated ledger revision at the writer's locked applied head.
--- A retained session suffix protects all its covered cuts, and escalation protects an individual older cut for each continuing operation that needs it.
--- The ledger grants only unreachable allocations and the writer mirrors those grants before performing provider deletion.
--- The existing collection rules cover the age-based sweep and the installed-journal release paths.
+-- Garbage collection of the objects a database writes: trie data and metadata files, derived files, and catalog pages.
 --
--- Per-database, leader-only, signal-driven.
--- The node that leads this database's replica log owns its trie GC.
--- The leader signals at block adoption and transaction processing continues without waiting for the cycle.
--- In native Rust, the term supervisor also signals on term entry. There is no timer: as in XTDB, a cycle that leaves
--- garbage behind is retried at the next block.
--- In installed-journal mode, a storage delete request queues the owned serving object for reclamation under journal custody.
+-- RTDB collects by reachability, and no collection decision depends on a trie's state or on a time horizon.
+-- An object is retained while some retained catalog root reaches it, and deleted once it has stayed unreachable for the collection grace.
+-- A catalog root is named by the incarnation that wrote it and the `through` of the cut it announces (db.allium: CatalogRoot).
+-- A root reaches its own catalog pages (top, table, leaf and fold-metadata pages) and every object a live descriptor in its leaves names: the trie's data and metadata files and each derived file recorded on it.
+-- A trie superseded by compaction, a derived file a `Retirement` dropped, and a page a later root rewrote are therefore collected by the same rule once the roots that named them are released.
+-- Several collectors may run against one storage domain at once; none of them is a leader, and no replica-log record reports a deletion.
+-- See: db/src/domain/collection.rs (DomainStorage::collect), index/src/catalog/pages.rs (BoundedCatalog::reachable_pages)
 --
--- Tries transition to `garbage` during addTries (see trie-cat.allium); this
--- spec covers physical cleanup: deleting object-store files and publishing
--- those deletions to the replica log so followers drop them from their
--- in-memory catalogs at the same logical position.
---
--- A trie is eligible for collection once its supersession time is at or before the garbage-as-of horizon.
--- The horizon is the latest completed transaction of the oldest of the newest `blocks_to_keep` checkpoints (default 10), minus `garbage_lifetime` (default 24 hours).
--- Native collection counts canonical block catalog files through the block installed in the cycle's captured catalog.
--- The classic age-based sweep selects tries without a session root for each reader.
--- A read of a classic catalog older than the collection window may find a file missing.
--- At the same cut, the native collector excludes tries recorded as live or nascent in the latest installed checkpoint.
--- Block adoption installs the replacement protection from the persisted table blocks together with the new block index.
--- Pending tries remain required because a retained replica notice can complete their compaction cohort after recovery.
--- An admitted provider operation retains its captured values through completion, including after caller cancellation.
--- Query execution checks a provider's read lease, where a hosted journal or sealed delivery grants one, before returning a memory or provider answer.
--- Compactor reset starts a new naming epoch, so a deletion authorized before it can never reach an output planned after it.
---
--- A hosted journal can protect an anchored catalog's exact checkpoint, suffix and plaintext delivery for the lifetime of the read.
--- Its erasure floor can refuse admission at a retired cut.
--- A replicated snapshot on classic uncoordinated storage uses its captured catalog and reports `rtdb.storage/missing-object` when a needed file is gone.
--- The age-based sweep computes eligibility from stored blocks, so a restart preserves its collection horizon.
--- Entity and term directory pages are RTDB-only. The table block records each retired directory root with the system
--- time of the transaction that replaced it, and the collector releases its pages on the same horizon. A retired root
--- recorded before roots carried that time counts as superseded when its catalog was loaded, and the next table block
--- records that time. Only pages a recorded root names are released: a page no root names, as from a build that never
--- published, stays, as XTDB leaves files its catalog never recorded.
--- In Multi, an installed trie release can settle as soon as its floor, recovery coverage and provider publication authorize retirement.
--- Path releases and checkpoint pack collection still use a separate grace.
--- Local Multi can also erase an original L0 pack under independent replay archive custody.
--- That erasure retains logical L0 descriptors so ordered-index replay can resolve the same inputs.
--- Native nodes with a local journal and local storage share a retirement and erasure ledger at the storage root.
--- A retirement closes the publication of each exact compacted name it releases, so a retired name is never published
--- again; it installs no reader floor. Only an erasure installs the ledger's floor, below which a captured catalog is
--- refused with `rtdb/erased-under-view`.
--- The collector submits an installed receipt to the storage owner.
--- The classic grant binds that receipt's immutable file identities to the storage owner.
--- The Classic S3 inventory resolves each grant and staging upload with the open namespace's configured key layout.
--- An exact grant is valid only when its provider namespace, stored key and immutable version match the selected publication.
--- A native local trie deletion grant holds the recovery gate exclusively through the physical deletion.
--- A startup hold shares that gate through checkpoint discovery and cursor admission.
--- A successor journal can open from the latest durable checkpoint after offline replacement.
--- A retirement from an older journal than one the ledger has recorded is refused.
--- Classic remote storage records the installed retirement floor on one conditional-write object in the storage root.
--- A ledger written by an older node may still list reader holds; they are ignored.
--- An exclusive compactor reset resumes cut publication after it adopts its new naming epoch.
--- The installed prefix covers the new catalog before the reset completes.
--- A coordinated reset stages the compacted file identities with the successor block and naming epoch before adoption.
--- Reset intents can publish retirement only after the adopted checkpoint covers those coordinates and the selected trie names have been withdrawn.
--- Collection resumes pending reset and ordinary retirements before selecting new age-eligible garbage.
--- The native leader acknowledges a trie removal after its known installed replica prefix covers the removal record.
--- The immutable partition value at acknowledgement contains neither a requested key nor a checkpoint dependency on that key.
--- A skipped replay record or an unrecognized prefix cannot supply this acknowledgement.
--- When its partition has an installed catalog cut, the native collector persists an intent for each batch before releasing files or submitting the removal.
--- It records a later receipt from that journal before releasing the intent marker.
--- In Multi the serving writer records that installed cut as the retirement floor for its storage root.
--- Reader claims an older node left in the directory record never hold the floor back; they leave with their region.
--- A hosted trie batch queues its files only after the durable receipt and floor cover the same installed cut.
--- The release operation loads the installed receipt by its exact plan digest.
--- Its release records carry the residence, object namespace and installed cut.
--- The cell reaper admits the release when its directory observation carries that residence and namespace and covers the installed cut in the same storage root and journal.
--- The published recovery inventory must cover the installed removal.
--- Recovery and metadata admissions retain the released files until their provider work drains.
--- A coordinated receipt L0 release requires a successor omitting the compacted input.
--- Directory custody authenticates the exact publication and uses the certified replay anchor to exclude the removal position.
--- On Classic local storage, the same grant owner requires the retained repair anchor and the exclusive recovery gate before deleting a receipt L0.
--- The trie plan releases files in artefact, data and metadata order.
--- An interrupted release retains the plan so a successor can retry the files before releasing the intent marker.
--- Hosted collection waits for an installed catalog cut before selecting a batch.
--- Physical erasure continues through the timed release path.
--- An observed version of a loose data or metadata file matches the publication only when it equals the version the selected catalog recorded.
--- A file without a matching publication remains eligible for collection through the existing timed path.
--- A new collector checks pending intents in the same storage root and journal.
--- Where the installed catalog and checkpoint already exclude the requested keys, it can re-confirm their removal through replication.
--- Source-residence retirement metadata stays outside fork publication and cell materialization.
--- Each cycle times the deletion of each collected trie's files under XTDB's `xtdb.gc.tries.delete.timer`.
+-- The model under "XTDB's trie collector" below is XTDB's leader-signalled, horizon-based collector.
+-- RTDB does not implement it: it has no blocks to signal on and no `garbage_as_of` horizon to collect by.
 --
 -- Each cycle first retires the tables of owned relations whose retention has passed (rule RetireDueTables).
 -- Their tries then become garbage like any superseded trie, and the deletion rules below collect them unchanged.
@@ -106,8 +24,7 @@
 -- Classic remote storage declines logical search staging until it can supply recoverable writer drain evidence.
 -- Hosted retirement of an installed search run requires its immutable provider publication and catalog grant.
 --
--- Block-file GC lives in block-gc.allium — block files are consumed only at
--- startup/catch-up, so they don't need replica-log coordination.
+-- XTDB's block-file collector is BlockGarbageCollector.kt; RTDB has no block files.
 --
 -- See:
 --   garbage_collector/TrieGarbageCollector.kt
@@ -119,6 +36,113 @@
 
 use "./trie-cat.allium" as trie_cat
 use "./db.allium" as db
+
+------------------------------------------------------------
+-- RTDB: reachability collection
+------------------------------------------------------------
+
+-- An object in the storage domain: a published file under the object prefix, or a catalog page under the catalog prefix.
+-- See: rtdb_format::keys::published_object_key, index/src/catalog/pages.rs (page_key)
+value StoredObject {
+    key: String
+}
+
+value RootRef {
+    -- A catalog root: the top page `root_name(incarnation, through)` and the digest its `Announce` names.
+    incarnation: Bytes
+    through: trie_cat/Position
+    digest: Bytes
+}
+
+entity RootRegistration {
+    -- One per holder incarnation, stored under `roots/<incarnation>`: the roots that holder retains, and the tenure epoch that wrote them.
+    -- Replaced whole by compare-and-swap, so a collector sees one holder's roots as one value.
+    incarnation: Bytes
+    epoch: Integer
+    roots: Set<RootRef>
+}
+
+entity ForkPin {
+    -- A fork child's pin on its parent's root at the fork cut.
+    -- It retains that root until the child is disposed.
+    child: Bytes
+    root: RootRef
+}
+
+entity CandidateLedger {
+    -- When each unreachable object was first seen unreachable, shared by every collector of the domain.
+    -- Merged by compare-and-swap, and a first-seen time only ever moves earlier.
+    first_seen: Map<StoredObject, Instant>
+}
+
+rule HolderRegistersRoots {
+    -- A holder registers a root before it announces it, and again after every trim, park or fork that changes what it retains.
+    -- A registration from an earlier tenure epoch than the one stored is dropped, so a superseded holder can never shrink its successor's roots.
+    -- See: db/src/domain/collection.rs (register_roots), db/src/multi/flush.rs (announce_root)
+    when: HolderRegistersRoots(incarnation, epoch, roots)
+
+    let registration = RootRegistration{incarnation}
+
+    ensures:
+        if registration = null or registration.epoch <= epoch:
+            registration.epoch = epoch
+            registration.roots = roots
+}
+
+rule CollectionPass {
+    -- One pass of `DomainStorage::collect`: walk every retained root, record what stayed unreachable, and delete what has stayed so for the grace.
+    -- A fork pin whose child has been disposed is removed rather than walked.
+    when: CollectionPass(now)
+
+    let retained = RootRegistration.all.flatMap(r => r.roots) + ForkPin.all.filter(p => not disposed(p.child)).map(p => p.root)
+    let reachable = retained.flatMap(root => reachable_pages(root) + live_descriptor_objects(root))
+    let unreachable = StoredObject.all.filter(o => not reachable.contains(o))
+
+    ensures:
+        for o in unreachable:
+            CandidateLedger.first_seen[o] = min(CandidateLedger.first_seen[o] ?? now, now)
+        for o in CandidateLedger.first_seen.keys where reachable.contains(o):
+            remove CandidateLedger.first_seen[o]
+        for o in unreachable where now - CandidateLedger.first_seen[o] >= config.collection_grace:
+            DeleteUnreachable(o)
+}
+
+rule DeleteUnreachable {
+    -- Just before each deletion the collector reads the registrations again and walks every root registered since its walk.
+    -- A root announced after the walk therefore protects what it reaches, even when its objects were candidates.
+    when: DeleteUnreachable(o)
+
+    let fresh = RootRegistration.all.flatMap(r => r.roots).filter(root => not walked(root))
+
+    requires: not fresh.flatMap(root => reachable_pages(root) + live_descriptor_objects(root)).contains(o)
+
+    ensures:
+        delete o
+        remove CandidateLedger.first_seen[o]
+}
+
+invariant RetainedRootsAreComplete {
+    -- Every object reachable from a root registered before a deletion begins survives it.
+    -- Registration precedes announcement, so a reader that installs an announced root finds every page and file it names.
+    for root in RootRegistration.all.flatMap(r => r.roots):
+        for o in reachable_pages(root) + live_descriptor_objects(root):
+            o.exists
+}
+
+deferred reachable_pages
+    -- The pages a root reaches: its top page, then every table, leaf and fold-metadata page it names, each read once and authenticated against the digest its parent recorded.
+    -- See: index/src/catalog/pages.rs (BoundedCatalog::reachable_pages)
+
+deferred live_descriptor_objects
+    -- The objects every live descriptor in the root's leaves names: data, metadata and each recorded derived file.
+    -- A derived file a `Retirement` dropped is in no descriptor and so in no root after the one that dropped it.
+    -- See: db/src/domain/collection.rs (DomainStorage::reach)
+
+------------------------------------------------------------
+-- XTDB's trie collector
+--
+-- The rest of this spec models XTDB's leader-signalled collector, which RTDB does not run.
+------------------------------------------------------------
 
 ------------------------------------------------------------
 -- Given
@@ -201,6 +225,9 @@ config {
     enabled: Boolean = true
     blocks_to_keep: Integer = 10
     garbage_lifetime: Duration = 24.hours
+
+    -- RTDB: how long an object must stay unreachable before a collection pass deletes it (rule CollectionPass).
+    collection_grace: Duration
 
     -- Caps the number of trie keys per `TriesDeleted` message so a single
     -- replica-log append stays under Kafka's `max.message.bytes` (1 MB by
@@ -669,6 +696,10 @@ surface TrieGcAdmin {
 ------------------------------------------------------------
 -- Open Questions
 ------------------------------------------------------------
+
+open question "Does anything still run the ledger-backed collector now that RTDB collects by reachability?"
+    -- `maintenance/src/gc.rs` keeps `ReclamationCollector`, which LedgerBackedObjectCollection below describes, but no database opens one.
+    -- DomainStorage::collect is the collector a holder's storage domain runs.
 
 open question "First-cycle contention for the persister: when an operator first flips `enabled = true` on a database that's been running without GC for months, the backlog can be enormous, and each chunk takes two turns on the leader's persister coroutine — one to append its `TriesDeleted`, one to apply the removal on reading it back — competing with source batches for select turns. Both turns are short: an unbounded-channel send on the first, a catalog set-removal on the second, the log append itself being asynchronous on the append pump. What is not bounded is the NUMBER of chunks, nor the burst of TriesDeleted the append pump then carries ahead of tx records; and a chunk completes only after a full replica-log round trip, so a cycle's cost tracks that latency as well as the backlog. Worth measuring, and considering an explicit bound on chunks per cycle or a yield between chunks."
 
