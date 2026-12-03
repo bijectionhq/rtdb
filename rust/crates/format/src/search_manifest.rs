@@ -18,19 +18,14 @@ impl SourceReceipt {
             && self.source_rows == run.source_rows && self.blocks == run.blocks
             && self.erase_frontier_digest().len() == 32
             && self.suffix_through.is_some_and(|end| end >= 0)
-            && match self.directory_root.as_deref() {
-                None => self.checkpoint_boundary == Some(-1) && self.checkpoint_catalog_sha256.is_none(),
-                Some(root) => !root.is_empty() && root.len() <= 1024
-                    && self.checkpoint_boundary.is_some_and(|base| base >= 0 && base <= self.suffix_through())
-                    && self.checkpoint_catalog_sha256().len() == 32,
-            }
+            && self.checkpoint_boundary == Some(-1) && self.checkpoint_catalog_sha256.is_none()
     }
 
     pub fn extends(&self, previous: &Self) -> bool {
         self.lineage == previous.lineage && self.table == previous.table && self.shard_range == previous.shard_range
             && self.suffix_through() >= previous.suffix_through()
             && (self.suffix_through() > previous.suffix_through()
-                || (self.directory_root == previous.directory_root && self.erase_frontier_digest == previous.erase_frontier_digest))
+                || self.erase_frontier_digest == previous.erase_frontier_digest)
     }
 }
 

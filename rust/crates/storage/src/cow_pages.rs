@@ -226,7 +226,7 @@ mod tests {
         let pages = ObjectPageStore {
             storage: Arc::new(BufferPool::new(Arc::clone(&store), 1 << 20)),
             store: Arc::clone(&store),
-            prefix: "tables/public$docs/entity-directory".into(),
+            prefix: "tables/public$docs/term-directory".into(),
         };
         let ledger = Arc::new(ReclamationLedger::new(
             Ledger::memory(),
@@ -284,7 +284,7 @@ mod tests {
         let pages = ObjectPageStore {
             storage: Arc::new(BufferPool::new(Arc::clone(&store), 16 << 20)),
             store: Arc::clone(&store),
-            prefix: "tables/public$docs/entity-directory".into(),
+            prefix: "tables/public$docs/term-directory".into(),
         };
         let ledger = Arc::new(ReclamationLedger::new(
             Ledger::memory(),
@@ -336,7 +336,7 @@ mod tests {
         let pooled = ObjectPageStore {
             storage: Arc::new(BufferPool::new(store.clone(), 1 << 20)),
             store,
-            prefix: "tables/public$docs/entity-directory".into(),
+            prefix: "tables/public$docs/term-directory".into(),
         };
         let memory = MemoryBudget::new(1 << 20);
         let row = Row {

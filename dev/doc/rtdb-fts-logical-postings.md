@@ -13,9 +13,9 @@ The same pinned catalog determines which version is visible and where its payloa
 | `HistoryWriter`, `HistoryRoot`, `HistoryRange`, `HistoryPage`, and `ForwardPage` and `HistoryObject` | Passive objects | A single writer's authenticated directory and immutable header or revision pages. |
 | `EntityHistoryArtefacts`, `EntityHistoryBuilder`, and `SearchBuilder` | Passive builders | The build inputs and publication ports for table history and search. |
 | `SearchRun`, `SearchManifest`, and `LogicalCoverage` | Passive values | Source extents, authenticated routing, and active and retired run receipts. |
-| `PageDigest`, `RootRef`, directory pages, and `DirectoryManifest` | Passive values | Authenticated routing data and the active and retired roots of one table's catalog. |
-| `EntityDirectoryBuilder` and the copy-on-write writer | Passive builders | One sealed source prefix and the pages changed by its edits. |
-| `ObjectPageStore`, `FreshPages`, and `DirectoryRead` | Passive adapters | Immutable page I/O and the catalog and memory scope of one read. |
+| `PageDigest`, `RootRef`, and directory pages | Passive values | Authenticated routing data. |
+| The copy-on-write writer | Passive builder | The pages changed by one build's edits. |
+| `ObjectPageStore` and `FreshPages` | Passive adapters | Immutable page I/O. |
 | `TermDirectoryRoot`, `TermStats`, and `TermRoutes` | Passive values | The pinned directory receipt, a term's statistics for one run, and the matching run bounds for one query. |
 | `TermSummaries`, `PreparedLogicalRun`, `DirectoryUpdate`, `TermEdits`, and `MaxUnitBound` | Passive objects | Writer-owned Arrow summaries and staged run receipts, a directory build request, sorted tree edits, and the bound fold for immutable pages. |
 | `ObjectPageStore` and `ArchiveTermPages` | Passive storage adapters | The term directory's table prefix and access to authenticated pages. |
@@ -57,13 +57,11 @@ Block sealing derives the posting revision and its forward witness from the same
 Equivalent analyzed text shares a posting revision for the same field and entity.
 A forward witness identifies whether a posting refers to the resolved event's text revision.
 The ranked verifier uses the primary row to determine the visible version's score.
-A point read follows the pinned table directory to the selected entity histories and adds accepted events from the suffix.
-The directory keeps headers, stable origins, and an Arrow location hint through its sealed block.
+A point read takes the selected entity histories from primary pages and adds accepted events from the suffix.
 Where events carry typed keys, the full key delimits the history behind the routing IID.
 Compaction preserves event origins, so a reader can find a relocated payload when the hint's trie has retired.
 Each erase advances the entity's frontier and removes earlier events, including for reads at older system times.
 Primary compaction preserves the erase marker's all-time bounds for scan pruning and keeps it ordered with reinsertions at the same system time.
-A directory can bootstrap from retained L0 sources with stable event origins.
 Legacy points can route through per-trie histories or the selected primary pages.
 Upgrade readers and compaction workers together with ingest writers when enabling this mode or upgrading an existing format 16 deployment.
 Older writers can discard the optional event identity and cannot reproduce the resulting compaction output at the same key.
@@ -129,15 +127,7 @@ Replay supplies the erase frontier, so recovery can discard pre-erase text and p
 Events in the same commit retain source order for erasure.
 Maintenance reconstructs older runs containing erase witnesses before adopting them into ordered replacements.
 A retry after a table checkpoint is staged reuses its receipts while publishing the root.
-The same table checkpoint records the directory receipt, the hosted writer epoch when available, and the digest of its ordered erase frontier.
-The receipt's row count includes each retained event and one frontier row per erased entity.
-Each update names the expected predecessor root in the ordered catalog.
-An immutable directory page is addressed by its content digest, and a later seal reuses the untouched subtrees.
-A seal advances the entity directory only on stores that can release retired directory pages.
-The per-trie history sidecar can still be sealed on stores without directory-page release.
-Checkpoint replay archives include every page reachable from the active root and keep the live primary payloads.
-Collection protects pages reached by installed checkpoints, captured readers, and retired roots whose reader lease is still open.
-Hosted releases also require immutable provider evidence and clearance of fork and archive holds.
+Checkpoint replay archives keep the live primary payloads.
 
 ## Query execution
 

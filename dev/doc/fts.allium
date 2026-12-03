@@ -228,13 +228,10 @@ rule SearchJobRuns {
     -- Queries account for that extent from primary history until the run is adopted.
     -- The posting revision and the forward witness at sealing derive from the same analyzer tokens.
     -- An independent forward build computes the revision as the analyzer visits each term.
-    -- The table directory covers a sealed prefix of accepted events and carries each erased entity's latest erase frontier.
     -- The table also owns event header pages for individual primary tries.
     -- A point read takes a primary trie without entity history from the data pages its metadata routes the requested keys to, so older data narrows the read rather than sending it to a scan.
-    -- Gap nomination reads each uncovered block with a live L0 trie from that trie's pages, including within the directory's sealed prefix.
-    -- Gap nomination skips the directory when every block in its sealed prefix has posting coverage or a live L0 trie.
-    -- An uncovered compacted block in the sealed prefix is nominated through the captured entity directory.
-    -- Compacted history beyond the sealed prefix is nominated from live primary tries.
+    -- Gap nomination reads each uncovered block with a live L0 trie from that trie's pages.
+    -- Compacted history is nominated from live primary tries.
     -- Primary gap reads count all rows of each candidate page against the inspection budget before decoding the page.
     -- On a cache miss with ranged storage, a primary gap read checks the page's IPC metadata before reading its body.
     -- Primary history reads project event headers and recorded keys where the page layout supports projection.
@@ -324,10 +321,6 @@ rule RepairUnreadableSearchFile {
     -- A writable logical-search open assigns a fresh replica journal a lineage and publishes it in the header before admitting records.
     -- A populated local replica journal without a lineage header cannot be opened for writable logical search.
     -- Read-only native repair requires the lineage in the journal header.
-    -- A hosted repair reads a directory root anchored in the published checkpoint and verifies the committed replica suffix through the pinned boundary.
-    -- A hosted checkpoint published with a semantic serving inventory can be opened after loss of its logical search runs and term-directory pages.
-    -- The installed table directory authenticates the surviving event headers and erase frontier at that boundary.
-    -- Repair resolves surviving put payloads from primary data by stable event origin and checks each payload against the directory event.
     -- A source receipt binds the lineage, replica interval, table, shard, block extents, row count and erase frontier used to build the replacement.
     -- Replacement compares its extents with the expected active runs and verifies compatible source receipts before adopting the new run.
     -- A rejected replacement whose input remains active leaves that run suspect and records a serving gap while the lane continues maintaining other definitions.

@@ -1061,7 +1061,6 @@ config {
 --
 -- A writable restart restores the latest persisted block and reads the replica suffix from that block's boundary.
 -- Checkpoint discovery, retained checkpoint export and serving-image collection recognize root block catalogs at the canonical `blocks/b{index}.binpb` keys.
--- A replay checkpoint names every page reachable from an active entity directory by its authenticated object address.
 -- Native search repair uses a durable replica journal identity that survives reopening or relocating the journal directory.
 -- An admitted upload after a recovered boundary in the configured replica epoch confirms its checkpoint when the block index, storage version and epoch, source watermark, and external token match its recorded identity.
 -- An omitted upload storage epoch means zero.
@@ -1087,7 +1086,6 @@ config {
 -- With provider versions, the pack metadata, trailer, index and each returned member range must name the same physical publication.
 -- Hosted publication records the digest of the adopted catalog bytes next to its checkpoint coordinate.
 -- A hosted serving receipt also commits to the exact replay inventory, including each logical length and any observed physical version.
--- Complete semantic table history lets a serving receipt omit logical search runs and term-directory pages from that inventory.
 -- Its digest covers the root, replica epoch and first required replica offset.
 -- The admitted store recomputes the inventory commitment from fresh storage observations before opening the cut.
 -- A single fresh observation can cover members that share an admitted pack.
@@ -1610,8 +1608,6 @@ rule LeaderProcessesTriesAdded {
 }
 
 rule LeaderProcessesArtefactsAdded {
-    -- An entity directory update names the exact directory it expects to replace.
-    -- Ordered application adopts it only while that expected root is current and the source extent advances.
     -- Artefacts from an artefact lane, forwarded to the replica log, where every node records them on its trie catalog, this one included.
     -- An entry is accepted when its trie is live in the leader's durable catalog and its storage version and epoch are the leader's.
     -- The leader deletes the file of an entry whose trie is not live: a reader treats a missing artefact as absent, so deleting one is never wrong, and a file nothing records would otherwise wait for its trie's collection.
@@ -1778,9 +1774,6 @@ rule LeaderAppliesInheritedTx {
 }
 
 rule LeaderUploadsBlockOnBoundary {
-    -- The seal may advance a table's entity directory after authenticating immutable pages for its accepted source prefix.
-    -- A seal advances the directory only in a store that can release retired directory pages.
-    -- The checkpoint includes the directory receipt and any directories still awaiting collection.
     -- The leader reads its OWN boundary back and PRODUCES the block (see The block cycle).
     -- A native L0 page can align operation tags by name when its selected cells already match the declared put layout.
     -- The page writes the declared tags and preserves event order and nested padding.

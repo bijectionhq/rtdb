@@ -39,10 +39,8 @@ message TableBlock {
     // When the table's relation was retired: every trie it holds or later receives is garbage.
     int64 retired_as_of_micros = 1002;
     repeated xtdb.log.proto.TermDirectoryRoot term_directories = 1003;
-    xtdb.log.proto.EntityDirectoryRoot entity_directory = 1004;
-    repeated xtdb.log.proto.EntityDirectoryRoot retired_entity_directories = 1005;
     repeated xtdb.log.proto.RetiredTermDirectory retired_term_directories = 1006;
-    reserved 7 to 9, 11 to 14;
+    reserved 7 to 9, 11 to 14, 1004, 1005;
 }
 
 message TxKey {

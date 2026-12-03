@@ -257,13 +257,12 @@ struct TableTries {
     search: std::sync::Arc<crate::search_manifest::SearchManifest>,
     /// When the table's relation was retired: every trie it holds or later receives is garbage from then on.
     retired: Option<Timestamp>,
-    directory: std::sync::Arc<crate::entity_directory::DirectoryManifest>,
     /// How many of the files [`TrieCatalog::with_live_tries`] installed are read under a fork's cap.
     capped: usize,
 }
 
 impl TableTries {
-    /// Moves `trie`'s entity-directory and search-run records into the table's manifests, keeping its other artefacts.
+    /// Moves `trie`'s search-run records into the table's manifests, keeping its other artefacts.
     /// A published trie's search runs carry the object names its descriptor holds them under, and every one is active:
     /// the bounded catalog has already retired the runs a merge replaced.
     /// Their term directories go to `directories`, for [`crate::search_manifest::SearchManifest::install_published_directories`] once every trie is in.
@@ -283,21 +282,16 @@ impl TableTries {
                 directories.extend(root);
             }
         }
-        let (mut directory, mut search) = (Vec::new(), Vec::new());
+        let mut search = Vec::new();
         let mut held = Vec::with_capacity(trie.artefacts.len());
         for record in std::mem::take(&mut trie.artefacts) {
-            if record.kind() == rtdb_format::entity_directory::RECORD_KIND {
-                directory.push(log_pb::EntityDirectoryChange::from_artefact(&record)?);
-            } else if record.kind() == rtdb_format::search_manifest::RECORD_KIND {
+            if record.kind() == rtdb_format::search_manifest::RECORD_KIND {
                 search.push(log_pb::SearchRunChange::from_artefact(&record)?);
             } else {
                 held.push(record);
             }
         }
         trie.artefacts = held;
-        for change in directory {
-            std::sync::Arc::make_mut(&mut self.directory).install(&trie.key, change, as_of);
-        }
         for change in search {
             if trie.key.level() == 0 && !change.retire_only() && change.replaces.is_empty()
                 && change.run.as_ref().is_some_and(|run| run.blocks == [trie.key.through().0 as i64]) {
@@ -559,20 +553,6 @@ impl TrieCatalog {
         self.tables.get(table)?.search.settled_at(id)
     }
 
-    pub fn entity_directory(&self, table: &TableRef) -> Option<&log_pb::EntityDirectoryRoot> {
-        self.tables.get(table)?.directory.active()
-    }
-
-    pub fn retired_entity_directories(&self, table: &TableRef) -> impl Iterator<Item = &log_pb::EntityDirectoryRoot> {
-        self.tables.get(table).into_iter().flat_map(|state| state.directory.retired())
-    }
-
-    pub fn accepts_entity_directory(&self, table: &TableRef, key: &TrieKey, record: &log_pb::ArtefactRecord) -> bool {
-        self.trie(table, key).is_some() && self.tables.get(table).is_some_and(|state| {
-            log_pb::EntityDirectoryChange::from_artefact(record).is_ok_and(|change| state.directory.accepts(key, &change))
-        })
-    }
-
     pub fn term_directory(&self, table: &TableRef, id: &str, version: i64) -> Option<&log_pb::TermDirectoryRoot> {
         self.tables.get(table)?.search.term_directory(id, version)
     }
@@ -594,18 +574,7 @@ impl TrieCatalog {
 
     pub(crate) fn accepts_search_source(&self, table: &TableRef, change: &log_pb::SearchRunChange) -> bool {
         let Some(run) = change.run.as_ref() else { return false; };
-        let Some(receipt) = &run.source_receipt else { return true; };
-        if receipt.table() != table.schema_and_table() { return false; }
-        if change.retire_only() || receipt.directory_root.is_none()
-            || (change.replaces.is_empty() && self.search_runs(table).any(|active| active == run))
-        {
-            return true;
-        }
-        self.entity_directory(table).is_some_and(|directory| directory.root == receipt.directory_root
-            && directory.erase_frontier_digest == receipt.erase_frontier_digest)
-            || (!change.replaces.is_empty() && change.replaces.iter().all(|digest| self.search_runs(table).any(|run|
-                digest.as_slice() == run.digest() && run.source_receipt.as_ref().is_some_and(|prior|
-                    receipt.suffix_through == prior.suffix_through && receipt.extends(prior)))))
+        run.source_receipt.as_ref().is_none_or(|receipt| receipt.table() == table.schema_and_table())
     }
 
     pub fn with_tries(&self, table: TableRef, tries: impl IntoIterator<Item = CatalogTrie>, as_of: Timestamp) -> Result<Self> {
@@ -644,14 +613,6 @@ impl TrieCatalog {
         let mut next = self.clone();
         if let Some(state) = next.table_mut(table) {
             for (key, record) in entries {
-                if record.kind() == rtdb_format::entity_directory::RECORD_KIND {
-                    let anchored = state.shards.get(&Shard::of(&key)).and_then(|shard| shard.tries.get(&key.through()))
-                        .is_some_and(|trie| trie.key == key);
-                    if anchored && let Ok(change) = log_pb::EntityDirectoryChange::from_artefact(&record) {
-                        std::sync::Arc::make_mut(&mut state.directory).install(&key, change, as_of);
-                    }
-                    continue;
-                }
                 if record.kind() == rtdb_format::search_manifest::RECORD_KIND {
                     if key.level() == 0 && self.accepts_search_run(table, &record)
                         && let Ok(change) = log_pb::SearchRunChange::from_artefact(&record)
@@ -695,13 +656,6 @@ impl TrieCatalog {
         let mut next = self.clone();
         if let Some(state) = next.table_mut(table) {
             for (key, record) in entries {
-                if record.kind() == rtdb_format::entity_directory::RECORD_KIND {
-                    if key.level() == 0 && let Ok(change) = log_pb::EntityDirectoryChange::from_artefact(&record)
-                        && let Some(root) = change.root.filter(|root| root.through_block() == key.through().0 as i64) {
-                        std::sync::Arc::make_mut(&mut state.directory).forget(&root);
-                    }
-                    continue;
-                }
                 if record.kind() == rtdb_format::term_directory::RELEASE_KIND {
                     if let Ok(released) = log_pb::RetiredTermDirectory::from_release(&record) {
                         std::sync::Arc::make_mut(&mut state.search).forget_term_directory(&released);

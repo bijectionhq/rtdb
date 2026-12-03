@@ -3,9 +3,8 @@ use std::{collections::BTreeMap, sync::Arc};
 use bytes::Bytes;
 use rtdb_format::{
     cow_tree::{PageAddress, RootRef, page_children},
-    entity_directory,
     keys::{PhysicalObjectName, TableSlug},
-    log::proto::{EntityDirectoryRoot, TermDirectoryRoot, publication},
+    log::proto::{TermDirectoryRoot, publication},
     term_directory,
 };
 use rtdb_index::TrieCollection;
@@ -134,27 +133,18 @@ impl DirectoryPage {
 
 fn directory_roots<'a>(
     slug: &TableSlug,
-    entity: impl IntoIterator<Item = &'a EntityDirectoryRoot>,
     term: impl IntoIterator<Item = &'a TermDirectoryRoot>,
 ) -> Result<Vec<DirectoryPage>> {
-    let entity_prefix: Arc<str> = entity_directory::prefix(slug).into();
     let term_prefix: Arc<str> = term_directory::page_prefix(slug).into();
-    entity
-        .into_iter()
-        .map(|root| {
-            root.reference().map(|reference| DirectoryPage {
-                prefix: Arc::clone(&entity_prefix),
-                reference,
-            })
-        })
-        .chain(term.into_iter().filter_map(|root| {
+    term.into_iter()
+        .filter_map(|root| {
             root.page_root().transpose().map(|reference| {
                 reference.map(|reference| DirectoryPage {
                     prefix: Arc::clone(&term_prefix),
                     reference,
                 })
             })
-        }))
+        })
         .collect()
 }
 
@@ -168,11 +158,7 @@ pub fn held_directory_edges(
         .table_catalog()
         .entry(table)
         .ok_or_else(|| unknown("The captured catalog does not record this table"))?;
-    directory_roots(
-        &entry.slug,
-        collection.held_entity_directories(table),
-        collection.held_term_directories(table),
-    )
+    directory_roots(&entry.slug, collection.held_term_directories(table))
 }
 
 fn unknown(message: &str) -> Anomaly {
@@ -234,17 +220,8 @@ mod tests {
     }
 
     #[test]
-    fn edges_decode_both_directory_types_and_allow_empty_term_roots() {
+    fn edges_decode_term_directories_and_allow_empty_term_roots() {
         let root = RootRef::legacy(PageDigest([1; 32]), 64, 0, Vec::new());
-        let entity = EntityDirectoryRoot {
-            root: Some(root.encode()),
-            through_block: Some(0),
-            source_rows: Some(1),
-            allocation: Some(vec![1; 16]),
-            writer_fence: Some(0),
-            erase_frontier_digest: Some(vec![2; 32]),
-            ..Default::default()
-        };
         let term_page = RootRef {
             digest: PageDigest([3; 32]),
             summary: 1.0f64.to_be_bytes().into(),
@@ -262,22 +239,16 @@ mod tests {
             ..term.clone()
         };
         let slug = TableSlug::recorded("public$docs").unwrap();
-        let edges = directory_roots(&slug, [&entity], [&term, &empty]).unwrap();
+        let edges = directory_roots(&slug, [&term, &empty]).unwrap();
         assert_eq!(
             edges
                 .iter()
                 .map(|page| (page.key().unwrap().to_string(), &page.reference))
                 .collect::<Vec<_>>(),
-            [
-                (
-                    page_key(&entity_directory::prefix(&slug), root.digest),
-                    &root
-                ),
-                (
-                    page_key(&term_directory::page_prefix(&slug), term_page.digest),
-                    &term_page
-                ),
-            ]
+            [(
+                page_key(&term_directory::page_prefix(&slug), term_page.digest),
+                &term_page
+            )]
         );
     }
 
@@ -288,19 +259,17 @@ mod tests {
             .unwrap();
         let reference = RootRef {
             address: PageAddress::Allocated(name),
-            ..RootRef::legacy(PageDigest([3; 32]), 64, 0, Vec::new())
+            ..RootRef::legacy(PageDigest([3; 32]), 64, 0, 1.0f64.to_be_bytes().into())
         };
-        let root = EntityDirectoryRoot {
+        let root = TermDirectoryRoot {
+            definition_id: Some("search".into()),
+            definition_version: Some(1),
             root: Some(reference.encode()),
-            through_block: Some(0),
-            source_rows: Some(1),
-            allocation: Some(vec![1; 16]),
-            writer_fence: Some(0),
-            erase_frontier_digest: Some(vec![2; 32]),
+            runs: Some(1),
             ..Default::default()
         };
         let slug = TableSlug::recorded("public$docs").unwrap();
-        let pages = directory_roots(&slug, [&root], []).unwrap();
+        let pages = directory_roots(&slug, [&root]).unwrap();
         assert_eq!(pages[0].key().unwrap().as_str(), name.to_string());
         assert_eq!(
             pages[0].reclamation_edge().unwrap(),
@@ -311,7 +280,7 @@ mod tests {
         );
         let legacy = DirectoryPage {
             prefix: pages[0].prefix.clone(),
-            reference: RootRef::legacy(reference.digest, reference.length, 0, Vec::new()),
+            reference: RootRef::legacy(reference.digest, reference.length, 0, reference.summary.clone()),
         };
         assert!(legacy.reclamation_edge().is_err());
     }
@@ -326,6 +295,6 @@ mod tests {
             ..Default::default()
         };
         let slug = TableSlug::recorded("public$docs").unwrap();
-        assert!(directory_roots(&slug, [], [&broken]).is_err());
+        assert!(directory_roots(&slug, [&broken]).is_err());
     }
 }

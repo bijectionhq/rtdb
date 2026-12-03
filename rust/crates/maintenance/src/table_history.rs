@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use rtdb_format::{data::EventBatch, log::proto::EntityDirectoryRoot};
+use rtdb_format::data::EventBatch;
 use rtdb_index::Snapshot;
 use rtdb_storage::cache::BufferPool;
 use rtdb_types::{
@@ -37,14 +37,6 @@ pub enum HistoryCoverage {
     Native {
         lineage: String,
         through: ReplicaPosition,
-    },
-    Semantic {
-        lineage: String,
-        checkpoint_boundary: ReplicaPosition,
-        checkpoint_catalog_sha256: [u8; 32],
-        through: ReplicaPosition,
-        directory: EntityDirectoryRoot,
-        suffix_rows: i64,
     },
 }
 

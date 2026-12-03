@@ -46,11 +46,9 @@ A usable checkpoint references durable, readable objects and represents the comm
 Keep the boundary record required by the current implementation to resume source numbering.
 A fork checkpoint from the parent's stream grants no permission to trim the child's stream.
 
-For a table using semantic history, the checkpoint also binds the entity directory root, its erase frontier, and every reachable directory page.
 Its recovery inventory holds current primary payload files so stable event origins still resolve after compaction removes the source tries.
-For a table whose semantic directory covers all checkpointed rows, the serving receipt allows startup and search repair after loss of its covered obsolete L0 pairs, logical postings, and term-directory pages.
 Replay archives verify the complete captured search inventory and retain the L0 pairs required by reset and relocation.
-The holder verifies this inventory and the completeness of the directory roots before authorizing trim.
+The holder verifies this inventory before authorizing trim.
 Existing reader and archive suffix holds still constrain the first retained replica position.
 
 Search repair reads the published checkpoint and authenticates the committed suffix through the pinned block boundary.

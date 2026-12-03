@@ -249,24 +249,6 @@ enum ArtefactScope {
     PACK = 2;
 }
 
-message EntityDirectoryRoot {
-    bytes root = 1;
-    int64 through_block = 2;
-    int64 source_rows = 3;
-    bool has_erases = 4;
-    bytes allocation = 5;
-    uint64 writer_fence = 6;
-    bytes erase_frontier_digest = 7;
-    // Set only on a retired root: the system time of the transaction that replaced it. The collector releases its
-    // pages once the garbage-as-of horizon reaches it, as it does superseded tries.
-    int64 superseded_at = 8;
-}
-
-message EntityDirectoryChange {
-    EntityDirectoryRoot root = 1;
-    bytes replaces_root = 2;
-}
-
 message SearchRun {
     string definition_id = 1;
     int64 definition_version = 2;
@@ -294,7 +276,7 @@ message SourceReceipt {
     bytes shard_range = 5;
     int64 source_rows = 6;
     bytes erase_frontier_digest = 7;
-    bytes directory_root = 8;
+    reserved 8;
     repeated int64 blocks = 9;
     bytes checkpoint_catalog_sha256 = 10;
 }

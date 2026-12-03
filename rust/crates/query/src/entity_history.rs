@@ -53,7 +53,6 @@ pub(crate) async fn table_point_rows_with_pages(
         || !request.bounds.system_time.is_point() || !request.bounds.valid_time.is_point() {
         return Ok(None);
     }
-    if let Some(rows) = crate::entity_directory::resolve_points(request, keys).await? { return Ok(Some(rows)); }
     let read_ahead = request.memory.snapshot_budget().is_some();
     match read_history(request, keys, read_ahead, pages).await {
         Err(error) if (read_ahead || pages.is_some()) && error.is(AnomalyKind::ResourceExhausted) => {
@@ -241,22 +240,14 @@ async fn read_uncovered(request: &ScanRequest<'_>, covered: &BTreeSet<Pos>,
         }
         Ok(true)
     };
-    use crate::entity_directory::Nomination;
-    let (through, mut inspected) = match crate::entity_directory::nominate(request, covered, scope, budget, &mut nominate).await? {
-        Nomination::Undirected => (None, 0),
-        Nomination::Nominated { through, inspected } => (Some(through), inspected),
-        Nomination::OverBudget => return Ok(None),
-    };
+    let mut inspected = 0usize;
     for trie in request.snapshot.trie_catalog().iter_tries(table).filter(|trie| trie.state == TrieState::Live) {
         let is_l0 = trie.key.level() == 0;
         let block = trie.key.through();
-        if (is_l0 && covered.contains(&block)) || (!is_l0 && through.is_some_and(|through| block <= through)) { continue; }
+        if is_l0 && covered.contains(&block) { continue; }
         if scope.is_some_and(|keys| !keys.iter().any(|key| contains(trie.key.part(), key))) { continue; }
         let Some(rows) = visit_trie_events(request, &entry.slug, trie, scope, budget.saturating_sub(inspected), |event, _| {
-            if event.origin.is_some_and(|origin| {
-                let block = origin.source();
-                covered.contains(&block) || (!is_l0 && through.is_some_and(|through| block <= through))
-            }) { return Ok(true); }
+            if event.origin.is_some_and(|origin| covered.contains(&origin.source())) { return Ok(true); }
             nominate(event.header)
         }).await? else { return Ok(None); };
         inspected = inspected.saturating_add(rows);

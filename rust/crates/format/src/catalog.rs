@@ -59,7 +59,7 @@ pub fn legacy_table_ref(name: &str) -> Result<TableRef> {
 pub fn replay_artefact_file(
     slug: &TableSlug, trie: &TrieKey, record: &crate::log::proto::ArtefactRecord,
 ) -> Result<Option<String>> {
-    if record.kind() == crate::entity_directory::RECORD_KIND || crate::term_directory::sealed_change(record).is_some() { return Ok(None); }
+    if crate::term_directory::sealed_change(record).is_some() { return Ok(None); }
     if record.kind() == crate::search_manifest::RECORD_KIND {
         let change = crate::log::proto::SearchRunChange::from_artefact(record)?;
         if change.retire_only() { return Ok(None); }

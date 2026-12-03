@@ -398,10 +398,9 @@ mod tests {
 
         let mut active = run(1, &[0]);
         active.source_receipt = Some(SourceReceipt {
-            lineage: Some("installation".into()), checkpoint_boundary: Some(1), suffix_through: Some(7),
+            lineage: Some("installation".into()), checkpoint_boundary: Some(-1), suffix_through: Some(7),
             table: Some("public/docs".into()), shard_range: Some(FULL_SHARD_RANGE.to_vec()), source_rows: Some(1),
-            erase_frontier_digest: Some(vec![4; 32]), directory_root: Some(vec![5; 32]), blocks: vec![0],
-            checkpoint_catalog_sha256: Some(vec![6; 32]),
+            erase_frontier_digest: Some(vec![4; 32]), blocks: vec![0], checkpoint_catalog_sha256: None,
         });
         let mut search = SearchManifest::default();
         assert!(search.publish(SearchRunChange { run: Some(active.clone()), ..Default::default() }, Timestamp(1)));

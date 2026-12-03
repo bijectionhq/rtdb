@@ -10,7 +10,6 @@ pub mod envelope;
 mod format_floor;
 mod stage_binding;
 pub mod search_manifest;
-pub mod entity_directory;
 pub mod entity_history;
 pub mod hll;
 pub mod ipc;

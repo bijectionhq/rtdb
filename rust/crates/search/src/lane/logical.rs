@@ -387,53 +387,28 @@ impl SearchBuilder {
         let exact = total == durable && observed.iter().copied().eq(blocks.iter().copied());
         let mut frontier = outside.erases;
         extend_erases(&mut frontier, contents.erases.clone());
-        let (lineage, checkpoint, checkpoint_catalog_sha256, directory_root, erase_frontier_digest, source_rows) = match coverage {
-            HistoryCoverage::Native { lineage, through: end } if end == through && exact
-                && expected.is_none_or(|run| run.source_rows() == selected && run.has_erases() == !contents.erases.is_empty()) =>
-            {
-                let mut digest = Sha256::new();
-                for (iid, (time, origin_position, position)) in &frontier {
-                    digest.update(iid.0);
-                    digest.update(time.0.to_be_bytes());
-                    digest.update([u8::from(origin_position.is_some())]);
-                    if let Some(origin_position) = origin_position { digest.update(origin_position.to_bytes()); }
-                    digest.update(position.to_be_bytes());
-                }
-                (lineage, -1, None, None, digest.finalize().to_vec(), selected)
-            }
-            HistoryCoverage::Semantic { lineage, checkpoint_boundary, checkpoint_catalog_sha256, through: end, directory, suffix_rows }
-                if end == through && checkpoint_boundary <= end && directory.through_block() <= newest.0 as i64
-                    && directory.source_rows() == durable && suffix_rows <= durable && total <= durable
-                    && directory.erase_frontier_digest().len() == 32 =>
-            {
-                let Some(current) = snapshot.trie_catalog().entity_directory(&index.table) else { return Ok(None); };
-                if current != &directory || directory.root().is_empty() { return Ok(None); }
-                let source_rows = match expected {
-                    Some(run) if exact && run.source_rows() == selected => selected,
-                    Some(run) if directory.has_erases() && total < durable && run.source_rows() >= selected
-                        && run.source_rows() - selected <= durable - total => run.source_rows(),
-                    None if exact => selected,
-                    _ => return Ok(None),
-                };
-                if let Some(run) = expected {
-                    if run.has_erases() && contents.erases.is_empty() {
-                        if frontier.is_empty() { return Ok(None); }
-                        contents.erases.clone_from(&frontier);
-                    }
-                    if !run.has_erases() && !contents.erases.is_empty() { return Ok(None); }
-                }
-                (lineage, checkpoint_boundary.0, Some(checkpoint_catalog_sha256.to_vec()), directory.root,
-                    directory.erase_frontier_digest.unwrap_or_default(), source_rows)
-            }
-            _ => return Ok(None),
-        };
+        let HistoryCoverage::Native { lineage, through: end } = coverage;
+        if end != through || !exact
+            || !expected.is_none_or(|run| run.source_rows() == selected && run.has_erases() == !contents.erases.is_empty()) {
+            return Ok(None);
+        }
+        let mut digest = Sha256::new();
+        for (iid, (time, origin_position, position)) in &frontier {
+            digest.update(iid.0);
+            digest.update(time.0.to_be_bytes());
+            digest.update([u8::from(origin_position.is_some())]);
+            if let Some(origin_position) = origin_position { digest.update(origin_position.to_bytes()); }
+            digest.update(position.to_be_bytes());
+        }
+        let erase_frontier_digest = digest.finalize().to_vec();
+        let source_rows = selected;
         if source_rows <= 0 { return Ok(None); }
         scrub_documents(&mut contents.documents, &frontier);
         let receipt = SourceReceipt {
-            lineage: Some(lineage), checkpoint_boundary: Some(checkpoint), suffix_through: Some(through.0),
+            lineage: Some(lineage), checkpoint_boundary: Some(-1), suffix_through: Some(through.0),
             table: Some(index.table.schema_and_table()), shard_range: Some(rtdb_format::search_manifest::FULL_SHARD_RANGE.to_vec()),
             source_rows: Some(source_rows), erase_frontier_digest: Some(erase_frontier_digest),
-            directory_root, blocks: blocks.to_vec(), checkpoint_catalog_sha256,
+            blocks: blocks.to_vec(), checkpoint_catalog_sha256: None,
         };
         Ok(Some(RecoveredRun { contents, charge, receipt }))
     }

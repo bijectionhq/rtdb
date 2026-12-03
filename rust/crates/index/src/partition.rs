@@ -97,10 +97,6 @@ impl TrieCollection {
         })
     }
 
-    pub fn held_entity_directories<'a>(&'a self, table: &'a TableRef) -> impl Iterator<Item = &'a rtdb_format::log::proto::EntityDirectoryRoot> + 'a {
-        self.current.trie_catalog().entity_directory(table).into_iter()
-    }
-
     pub fn held_term_directories<'a>(&'a self, table: &'a TableRef) -> impl Iterator<Item = &'a rtdb_format::log::proto::TermDirectoryRoot> + 'a {
         self.current.trie_catalog().term_directories(table)
     }
