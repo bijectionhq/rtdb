@@ -392,6 +392,114 @@ impl Log for MemoryLogHandle {
     }
 }
 
+/// Which [`Log`] call a [`FaultLog`] fault answers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum LogCall {
+    Head,
+    Create,
+    Adopt,
+    Seal,
+    Reseal,
+    Append,
+    Query,
+    Fresh,
+    Genesis,
+    Predecessor,
+    Read,
+    Fence,
+    Trim,
+    DropSegment,
+}
+
+/// A caller's view of a [`Log`] whose next call of an injected kind fails with the injected error, once; every other call
+/// passes through to `inner`.
+pub struct FaultLog {
+    inner: Arc<dyn Log>,
+    faults: Mutex<Vec<(LogCall, LogError)>>,
+}
+
+impl FaultLog {
+    pub fn new(inner: Arc<dyn Log>) -> Self {
+        Self { inner, faults: Mutex::new(Vec::new()) }
+    }
+
+    /// Fails the next `call` with `error`. Faults of one kind answer in the order they were injected.
+    pub fn inject(&self, call: LogCall, error: LogError) {
+        self.faults.lock().unwrap().push((call, error));
+    }
+
+    fn fault(&self, call: LogCall) -> Option<LogError> {
+        let mut faults = self.faults.lock().unwrap();
+        let at = faults.iter().position(|(armed, _)| *armed == call)?;
+        Some(faults.remove(at).1)
+    }
+}
+
+impl Log for FaultLog {
+    fn head(&self, db: DbId) -> BoxFuture<'_, LogResult<Versioned>> {
+        match self.fault(LogCall::Head) { Some(error) => ready(Err(error)), None => self.inner.head(db) }
+    }
+
+    fn create(&self, db: DbId, root: Bytes) -> BoxFuture<'_, LogResult<Versioned>> {
+        match self.fault(LogCall::Create) { Some(error) => ready(Err(error)), None => self.inner.create(db, root) }
+    }
+
+    fn adopt(&self, db: DbId, root: Bytes, through: Lsn, last_masking: Lsn) -> BoxFuture<'_, LogResult<Versioned>> {
+        match self.fault(LogCall::Adopt) {
+            Some(error) => ready(Err(error)),
+            None => self.inner.adopt(db, root, through, last_masking),
+        }
+    }
+
+    fn seal(&self, db: DbId, expected: HeadVersion, next: Next) -> BoxFuture<'_, LogResult<Versioned>> {
+        match self.fault(LogCall::Seal) { Some(error) => ready(Err(error)), None => self.inner.seal(db, expected, next) }
+    }
+
+    fn reseal(&self, db: DbId) -> BoxFuture<'_, LogResult<Versioned>> {
+        match self.fault(LogCall::Reseal) { Some(error) => ready(Err(error)), None => self.inner.reseal(db) }
+    }
+
+    fn needs_reseal(&self, segment: SegmentId) -> bool {
+        self.inner.needs_reseal(segment)
+    }
+
+    fn append<'a>(&'a self, segment: &'a SegmentRef, at: Lsn, records: Vec<Record>) -> BoxFuture<'a, LogResult<Lsn>> {
+        match self.fault(LogCall::Append) { Some(error) => ready(Err(error)), None => self.inner.append(segment, at, records) }
+    }
+
+    fn query<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, LogResult<Query>> {
+        match self.fault(LogCall::Query) { Some(error) => ready(Err(error)), None => self.inner.query(segment) }
+    }
+
+    fn fresh(&self, db: DbId) -> BoxFuture<'_, LogResult<Fresh>> {
+        match self.fault(LogCall::Fresh) { Some(error) => ready(Err(error)), None => self.inner.fresh(db) }
+    }
+
+    fn genesis<'a>(&'a self, segment: SegmentId, members: &'a [Member]) -> BoxFuture<'a, LogResult<SegmentRef>> {
+        match self.fault(LogCall::Genesis) { Some(error) => ready(Err(error)), None => self.inner.genesis(segment, members) }
+    }
+
+    fn predecessor<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, LogResult<Option<SegmentRef>>> {
+        match self.fault(LogCall::Predecessor) { Some(error) => ready(Err(error)), None => self.inner.predecessor(segment) }
+    }
+
+    fn read<'a>(&'a self, segment: &'a SegmentRef, from: Lsn, max: usize) -> BoxFuture<'a, LogResult<Page>> {
+        match self.fault(LogCall::Read) { Some(error) => ready(Err(error)), None => self.inner.read(segment, from, max) }
+    }
+
+    fn fence<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, LogResult<Lsn>> {
+        match self.fault(LogCall::Fence) { Some(error) => ready(Err(error)), None => self.inner.fence(segment) }
+    }
+
+    fn trim<'a>(&'a self, segment: &'a SegmentRef, through: Lsn) -> BoxFuture<'a, LogResult<()>> {
+        match self.fault(LogCall::Trim) { Some(error) => ready(Err(error)), None => self.inner.trim(segment, through) }
+    }
+
+    fn drop_segment<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, LogResult<()>> {
+        match self.fault(LogCall::DropSegment) { Some(error) => ready(Err(error)), None => self.inner.drop_segment(segment) }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{super::LossEvidence, *};
@@ -636,5 +744,16 @@ mod tests {
         writer.seal(db(), version, Next::Hot { writer: ONE }).await.unwrap();
         writer.drop_segment(&first).await.unwrap();
         assert_eq!(writer.query(&first).await, Err(LogError::NotFound));
+    }
+
+    #[tokio::test]
+    async fn an_injected_fault_answers_the_next_call_of_its_kind_once() {
+        let log = MemoryLog::default();
+        let (handle, segment, _) = awake(&log, ONE).await;
+        let faulted = FaultLog::new(Arc::new(handle));
+        faulted.inject(LogCall::Append, LogError::Fenced);
+        assert_eq!(faulted.query(&segment).await.map(|query| query.commit), Ok(Lsn(0)), "another kind of call passes through");
+        assert_eq!(faulted.append(&segment, Lsn(1), record(b"a")).await, Err(LogError::Fenced));
+        assert_eq!(faulted.append(&segment, Lsn(1), record(b"a")).await, Ok(Lsn(1)), "the fault answers once");
     }
 }
