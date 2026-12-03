@@ -21,25 +21,23 @@ fn normalize_edition_message(message: &mut DescriptorProto) {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR")?);
-    let log_proto = manifest.join("proto");
-    let root = manifest.join("../../..");
-    let core = root.join("core/src/main/proto");
-    let api = root.join("api/src/main/proto");
+    let proto = manifest.join("proto");
     let files = [
-        core.join("xtdb/database/proto/db.proto"),
-        log_proto.join("xtdb/log/proto/log.proto"),
-        log_proto.join("xtdb/log/proto/replica-log.proto"),
-        core.join("xtdb/meta/block/proto/block.proto"),
-        core.join("xtdb/cols/proto/cols.proto"),
-        core.join("xtdb/trie.proto"),
-        api.join("xtdb/proto/basis.proto"),
-        root.join("modules/aws/src/main/proto/s3.proto"),
-        root.join("modules/azure/src/main/proto/azure.proto"),
-        root.join("modules/google-cloud/src/main/proto/gcs.proto"),
-        root.join("modules/kafka/src/main/proto/kafka.proto"),
-        root.join("modules/kafka/src/main/proto/kafka_connect_source.proto"),
-        root.join("modules/postgres-source/src/main/proto/postgres_source.proto"),
-    ];
+        "xtdb/database/proto/db.proto",
+        "xtdb/log/proto/log.proto",
+        "xtdb/log/proto/replica-log.proto",
+        "xtdb/meta/block/proto/block.proto",
+        "xtdb/cols/proto/cols.proto",
+        "xtdb/trie.proto",
+        "xtdb/proto/basis.proto",
+        "modules/aws/src/main/proto/s3.proto",
+        "modules/azure/src/main/proto/azure.proto",
+        "modules/google-cloud/src/main/proto/gcs.proto",
+        "modules/kafka/src/main/proto/kafka.proto",
+        "modules/kafka/src/main/proto/kafka_connect_source.proto",
+        "modules/postgres-source/src/main/proto/postgres_source.proto",
+    ]
+    .map(|file| proto.join(file));
     for path in &files {
         println!("cargo:rerun-if-changed={}", path.display());
     }
@@ -82,13 +80,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ] {
         config.boxed(format!(".xtdb.cols.proto.{field}"));
     }
-    let includes = [
-        log_proto,
-        core,
-        api,
-        root,
-        protoc_bin_vendored::include_path()?,
-    ];
+    let includes = [proto, protoc_bin_vendored::include_path()?];
     let mut descriptors = config.load_fds(&files, &includes)?;
     for file in &mut descriptors.file {
         if file.syntax.as_deref() == Some("editions") {
