@@ -66,6 +66,11 @@ theorem millisecond_boundary_can_overstate_elapsed_by_999_microseconds :
     (ofMillis (floorMillis finish - floorMillis start)).microseconds =
       finish.microseconds - start.microseconds + 999 := by decide
 
+theorem floorMicros_elapsed_lower_bound {startNanos finishNanos elapsedMicros : Nat}
+    (sampled : elapsedMicros ≤ finishNanos / 1000 - startNanos / 1000) :
+    elapsedMicros * 1000 - 999 ≤ finishNanos - startNanos := by
+  omega
+
 theorem floorMillis_delay {sent received delay : Duration}
     (bounded : received.microseconds ≤ sent.microseconds + delay.microseconds) :
     floorMillis received ≤ floorMillis sent + ceilMillis delay := by
