@@ -863,28 +863,31 @@ impl PointPages {
     pub(crate) fn clear(&self) { self.pages.lock().clear(); }
 }
 
-/// The events of `keys`, or of every entity, in one primary trie, read from the data pages whose metadata path covers them.
-/// `None` once more than `max_rows` rows would be inspected.
-pub(crate) async fn primary_point_events(
-    request: &crate::ScanRequest<'_>, slug: &TableSlug, trie: &TrieKey, keys: Option<crate::IidScope<'_>>, max_rows: usize,
-    read_ahead: bool, reuse: Option<&PointPages>,
-    mut visit: impl FnMut(crate::LocatedHistoryEvent<()>, Option<&[u8]>) -> Result<bool>,
-) -> Result<Option<usize>> {
-    let memory = request.memory;
-    let record = request.snapshot.trie_catalog().trie(&request.scan.table.name.table, trie);
+struct RoutedPages {
+    file: DataFileReader,
+    /// Each data page whose metadata path an admitted IID range meets, with that path's IID bounds and its published row count.
+    pages: BTreeMap<usize, ((Iid, Iid), Option<usize>)>,
+    _compact: Option<(Arc<PointDirectory>, Arc<MemoryReservation>)>,
+    _full: Option<OpenedTrieMetadata>,
+}
+
+async fn route_pages(
+    storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
+    slug: &TableSlug, trie: &TrieKey, record: Option<&CatalogTrie>, admits: impl Fn(Iid, Iid) -> bool,
+) -> Result<RoutedPages> {
     let metadata_key = ObjectKey::new(slug.metadata_key(trie))?;
     let mut file = match record {
-        Some(record) => DataFileReader::for_trie(request.storage, slug, record)?,
-        None => DataFileReader::new(request.storage, ObjectKey::new(slug.data_key(trie))?),
+        Some(record) => DataFileReader::for_trie(storage, slug, record)?,
+        None => DataFileReader::new(storage, ObjectKey::new(slug.data_key(trie))?),
     };
-    let compact = read_point_directory(request.storage, &metadata_key, record, memory).await?;
+    let compact = read_point_directory(storage, &metadata_key, record, memory).await?;
     let full = match &compact {
         Some((point, charge)) => {
             file = file.with_point_directory(point, Arc::clone(charge))?;
             None
         }
         None => {
-            let metadata = read_metadata(request.storage, metadata_key, record, ReadPriority::Interactive, memory).await?;
+            let metadata = read_metadata(storage, metadata_key, record, ReadPriority::Interactive, memory).await?;
             file = file.with_metadata(&metadata, record.is_some_and(|trie| trie.metadata_file_size.is_some()), memory)?;
             Some(metadata)
         }
@@ -897,9 +900,9 @@ pub(crate) async fn primary_point_events(
     let mut pages = BTreeMap::new();
     let mut pending = root.map(|root| vec![(root, Vec::<u8>::new())]).unwrap_or_default();
     while let Some((node, path)) = pending.pop() {
-        if request.cancellation.is_cancelled() { return Err(point_cancelled()); }
+        if cancellation.is_cancelled() { return Err(point_cancelled()); }
         let (lower, upper) = path_range(&path)?;
-        if keys.is_some_and(|keys| !keys.intersects(lower, upper)) { continue; }
+        if !admits(lower, upper) { continue; }
         let node = match point {
             Some(point) => PointRoute::from(&point.nodes()[node]),
             None => PointRoute::from(&full.as_ref().expect("legacy metadata is open").file.nodes()[node]),
@@ -913,6 +916,21 @@ pub(crate) async fn primary_point_events(
             PointRoute::RecencyBranch(children) => for (_, child) in children { pending.push((*child, path.clone())); },
         }
     }
+    Ok(RoutedPages { file, pages, _compact: compact, _full: full })
+}
+
+/// The events of `keys`, or of every entity, in one primary trie, read from the data pages whose metadata path covers them.
+/// `None` once more than `max_rows` rows would be inspected.
+pub(crate) async fn primary_point_events(
+    request: &crate::ScanRequest<'_>, slug: &TableSlug, trie: &TrieKey, keys: Option<crate::IidScope<'_>>, max_rows: usize,
+    read_ahead: bool, reuse: Option<&PointPages>,
+    mut visit: impl FnMut(crate::LocatedHistoryEvent<()>, Option<&[u8]>) -> Result<bool>,
+) -> Result<Option<usize>> {
+    let memory = request.memory;
+    let record = request.snapshot.trie_catalog().trie(&request.scan.table.name.table, trie);
+    let routed = route_pages(request.storage, memory, request.cancellation, slug, trie, record,
+        |lower, upper| keys.is_none_or(|keys| keys.intersects(lower, upper))).await?;
+    let RoutedPages { mut file, pages, .. } = routed;
     let owned_event_data = request.scan.table.name.table.is_owned_event_data();
     let point_iid = keys.filter(|keys| keys.len() == 1).and_then(|keys| keys.iter().next());
     let priority = if point_iid.is_some() && pages.len() == 1 { ReadPriority::Interactive } else { ReadPriority::Scan };
