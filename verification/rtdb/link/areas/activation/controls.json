@@ -1,15 +1,15 @@
 [
   {
-    "name": "at_inspected_head-relax-rust",
+    "name": "can_publish-relax-rust",
     "file": "rust/crates/tenure/src/activation_rules.rs",
-    "find": "ensures out == (inspected == cover)",
-    "replace": "ensures out == (inspected <= cover)",
-    "theorem": "link_at_inspected_head"
+    "find": "ensures out == (authorized && source == base)",
+    "replace": "ensures out == (authorized && source <= base)",
+    "theorem": "link_can_publish"
   },
   {
-    "name": "at_inspected_head-alter-lean",
-    "find": "atInspectedHead inspected cover",
-    "replace": "atInspectedHead inspected (cover + 1)",
-    "theorem": "link_at_inspected_head"
+    "name": "can_publish-ignore-authority-lean",
+    "find": "canPublish authorized source base",
+    "replace": "canPublish true source base",
+    "theorem": "link_can_publish"
   }
 ]
