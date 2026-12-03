@@ -392,3 +392,15 @@ Design: Logkeeper `endgame-ideal/IDEAL.md` draft 4 §6.
    This replaces erasure notices, notice cursors, inherited deadlines and fork wake-ups.
 2. Per-erasure verification (§10.3).
 3. Page-level keys derived from a GGM seed per publication, with puncture replacing the destruction of a whole generation.
+
+## 11. IDEAL draft 4, items 5b and 8
+
+Design: `endgame-ideal/IDEAL.md` draft 4 §4, §5, §7 and the L8 format law.
+Each entry lands with the change it describes.
+
+### 11.1 Stale outputs are refused at publish (§4)
+
+The catalog refuses every publication planned before its table's latest erase, or consuming or extending a file admitted before it, unless it witnesses that erase.
+The check is shape-agnostic, so ordinary compactions, horizon rewrites, cap rewrites and re-seals all go through it; a re-seal takes only untainted files and plans at its root's `through`, so it never needs the witness.
+Derived publications now take the same check: they cannot carry a witness, so one adding files over tainted data is refused, and the artefact and search lanes treat that refusal as an outcome and plan again over the erasure rewrite's output.
+Per table is enough: an erase names entities of particular tables, and a publication only rewrites one table's files.

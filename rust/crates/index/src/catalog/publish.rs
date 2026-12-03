@@ -182,6 +182,9 @@ impl TableCat {
     /// A derived publication applies iff every trie it extends is still live and none of its new derived files reuses a
     /// name the catalog knows; it is already applied once no live trie records a file of a definition version it retires
     /// and every derived file it adds is recorded on its trie.
+    /// One that adds files is refused, as a data file would be, if it was planned before the table's latest erase or adds
+    /// to a trie admitted before it: a derived publication carries no erasure witness, so nothing says its files omit
+    /// what the erase removed.
     fn decide_derived(&self, at: Pos, record: &PublishRecord) -> Decision {
         if self.retired.is_some() { return Decision::TableRetired; }
         let mut extended = Vec::with_capacity(record.derivations().len());
@@ -199,6 +202,17 @@ impl TableCat {
             .any(|retirement| self.live_files().any(|live| live.descriptor.artefacts.iter().any(|file| retirement.matches(file))));
         if fresh.is_empty() && !retiring { return Decision::AlreadyApplied; }
         if at <= record.publication().base { return Decision::BaseNotBeforePublication; }
+        if !fresh.is_empty() && let Some(erase) = self.last_erase {
+            if at <= erase || erase_since_plan(record.publication().base.0, erase.0, at.0, None) {
+                return Decision::ErasedSincePlan(erase);
+            }
+            let adds = |derivation: &rtdb_format::Derivation, live: &LiveFile| derivation.artefacts().iter().any(|(name, _)| !recorded(live, *name));
+            if let Some(name) = extended.iter().filter(|&&(derivation, live)| adds(derivation, live)).map(|(derivation, _)| derivation.trie())
+                .find(|trie| self.life_of(trie).is_some_and(|life| !erase_witness_covers_input(life.admitted.0, erase.0, None)))
+            {
+                return Decision::TaintedInput { name, erase };
+            }
+        }
         if let Some(&name) = fresh.iter().find(|&&name| self.life_of(&name).is_some() || self.live_files().any(|live| recorded(live, name))) {
             return Decision::OutputNotFresh(name);
         }
@@ -443,6 +457,39 @@ mod tests {
         assert!(next.live_file(&name(2)).is_some());
     }
 
+    /// One input `1` replaced under each job kind's publication shape, planned at `base`.
+    fn every_kind(base: u64) -> [(&'static str, Publication); 4] {
+        let one_for_one = compact(base, &[1], 2);
+        [
+            ("ordinary", compact(base, &[1, 3], 2)),
+            ("horizon", Publication { outputs: Vec::new(), horizon: Some(Timestamp(5)), ..one_for_one.clone() }),
+            ("cap rewrite", one_for_one.clone()),
+            ("re-seal", one_for_one),
+        ]
+    }
+
+    #[test]
+    fn every_job_kind_planned_before_the_latest_erase_is_refused_at_publish() {
+        let mut catalog = TableCat::default().publish(Pos(6), &record(flush(0, 5, 1))).unwrap()
+            .publish(Pos(7), &record(flush(5, 6, 3))).unwrap();
+        catalog.last_erase = Some(Pos(8));
+        for (kind, publication) in every_kind(7) {
+            assert_eq!(catalog.decide(Pos(10), &record(publication)), Decision::ErasedSincePlan(Pos(8)), "{kind}");
+        }
+    }
+
+    #[test]
+    fn every_job_kind_planned_after_the_erase_over_a_file_admitted_before_it_is_refused_without_the_witness() {
+        let mut catalog = TableCat::default().publish(Pos(6), &record(flush(0, 5, 1))).unwrap()
+            .publish(Pos(7), &record(flush(5, 6, 3))).unwrap();
+        catalog.last_erase = Some(Pos(8));
+        for (kind, publication) in every_kind(9) {
+            assert_eq!(catalog.decide(Pos(10), &record(publication.clone())), Decision::TaintedInput { name: name(1), erase: Pos(8) }, "{kind}");
+            let witnessed = Publication { absorbs_erase: Some(Pos(8)), ..publication };
+            assert_eq!(catalog.decide(Pos(10), &record(witnessed)), Decision::Applied, "{kind} that applied the erase's mask");
+        }
+    }
+
     #[test]
     fn a_replacement_input_must_have_been_live_at_the_planning_cut() {
         let catalog = TableCat::default().publish(Pos(6), &record(flush(0, 5, 1))).unwrap();
@@ -531,6 +578,21 @@ mod tests {
         assert_eq!(catalog.decide(Pos(9), &derive(9, &[(1, derived(1, 50, 1))])), Decision::BaseNotBeforePublication);
         assert_eq!(catalog.decide(Pos(9), &derive(8, &[(1, derived(1, 50, 1)), (2, derived(2, 50, 1))])), Decision::Applied,
             "a group artefact is one object recorded on each trie it covers");
+    }
+
+    #[test]
+    fn a_derived_publication_over_data_from_before_the_latest_erase_is_refused() {
+        let mut catalog = TableCat::default().publish(Pos(6), &record(flush(0, 5, 1))).unwrap();
+        catalog.last_erase = Some(Pos(8));
+        assert_eq!(catalog.decide(Pos(10), &derive(7, &[(1, derived(1, 50, 1))])), Decision::ErasedSincePlan(Pos(8)),
+            "planned before the erase");
+        assert_eq!(catalog.decide(Pos(10), &derive(9, &[(1, derived(1, 50, 1))])), Decision::TaintedInput { name: name(1), erase: Pos(8) },
+            "planned after it, over a trie admitted before it");
+        let rewritten = catalog.publish(Pos(10), &record(Publication { absorbs_erase: Some(Pos(8)), ..compact(9, &[1], 2) })).unwrap();
+        assert_eq!(rewritten.decide(Pos(12), &derive(11, &[(2, derived(2, 50, 1))])), Decision::Applied,
+            "the erasure rewrite's output takes derived files");
+        assert_eq!(catalog.decide(Pos(10), &retire(9, 1, &[])), Decision::AlreadyApplied,
+            "a retirement adds nothing and is not refused for the erase");
     }
 
     fn shared(seq: u64, version: i64) -> publication::DerivedFile {

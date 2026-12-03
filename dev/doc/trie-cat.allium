@@ -651,6 +651,7 @@ rule DecideDerivedPublication {
     -- Applied iff every trie it extends is still live and none of its new files reuses an object name the catalog knows.
     -- Already applied once no live trie holds a file it retires and every file it adds is recorded on its trie.
     -- Any other decision leaves the catalog unchanged, and the writer does not append the record.
+    -- One that adds a file is refused when it was planned before the table's latest erase, or when a trie it adds to was admitted before that erase: it carries no erasure witness, so nothing says its files omit the erased entities.
     when: DecideDerivedPublication(table, at, publication)
 
     ensures:
@@ -660,6 +661,10 @@ rule DecideDerivedPublication {
             AlreadyApplied
         else if at <= publication.base:
             BaseNotBeforePublication
+        else if adds_file(table, publication) and planned_before_last_erase(table, publication):
+            ErasedSincePlan
+        else if adds_file(table, publication) and extends_tainted_trie(table, publication):
+            TaintedInput
         else if reuses_known_name(table, publication):
             OutputNotFresh
         else:

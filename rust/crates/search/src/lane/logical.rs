@@ -995,13 +995,15 @@ async fn retire_runs(publisher: &dyn ArtefactPublisher, planned: &PartitionValue
     settle(rtdb_index::retire_derived(publisher, table, base, runs.into_iter().map(Retirement::File).collect()).await)
 }
 
-/// The outcome of a logical publication: `InputNotLive` means a trie left the catalog after the plan, which leaves the
-/// catalog unchanged for the next refresh to plan again.
+/// The outcome of a logical publication: `InputNotLive` means a trie left the catalog after the plan, and
+/// `ErasedSincePlan` or `TaintedInput` that an erase tainted its data; each leaves the catalog unchanged for the next
+/// refresh to plan again.
 fn settle(decision: Result<Decision>) -> Result<()> {
     match decision {
         Err(error) if error.category == AnomalyCategory::Interrupted => Err(crate::accelerate::search_cancelled()),
         Err(error) => Err(error),
-        Ok(Decision::Applied | Decision::AlreadyApplied | Decision::TableRetired | Decision::InputNotLive(_)) => Ok(()),
+        Ok(Decision::Applied | Decision::AlreadyApplied | Decision::TableRetired | Decision::InputNotLive(_)
+            | Decision::ErasedSincePlan(_) | Decision::TaintedInput { .. }) => Ok(()),
         Ok(refused) => Err(fault(format!("The catalog refused a logical search publication: {refused:?}"))),
     }
 }

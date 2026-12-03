@@ -207,6 +207,7 @@ pub fn stray_artefacts<'a>(catalog: &TrieCatalog, table: &TableRef, slug: &Table
 
 /// Builds `job` over the snapshot's published tries and records it as a derived publication.
 /// A job whose input was superseded meanwhile is no longer wanted: the next look plans it on the trie that replaced it.
+/// Nor is one over data an erase has since tainted: the next look plans it on the erasure rewrite's output.
 async fn build_published(job: &ArtefactJob, builder: &dyn ArtefactBuilder, store: &dyn ObjectStore,
     snapshots: &dyn SnapshotSource, publisher: &dyn rtdb_index::DerivedPublisher, cancellation: &CancellationToken,
 ) -> Result<()> {
@@ -215,7 +216,8 @@ async fn build_published(job: &ArtefactJob, builder: &dyn ArtefactBuilder, store
     let view = HeldView::catalog(store, snapshot.clone(), snapshot.snapshot().catalog_cut()).await?;
     let decision = IoRegion::reading(view, builder.build_derived(job, ArtefactSource::Stored, &snapshot, base, publisher, cancellation)).await?;
     match decision {
-        Decision::Applied | Decision::AlreadyApplied | Decision::InputNotLive(_) | Decision::TableRetired => Ok(()),
+        Decision::Applied | Decision::AlreadyApplied | Decision::InputNotLive(_) | Decision::TableRetired
+            | Decision::ErasedSincePlan(_) | Decision::TaintedInput { .. } => Ok(()),
         refused => Err(Anomaly::fault("rtdb.maintenance/derived-refused", format!("The catalog refused a derived publication: {refused:?}"))),
     }
 }
