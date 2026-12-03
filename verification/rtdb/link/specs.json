@@ -15,10 +15,7 @@
   },
   "takeover_policy": {
     "rust/crates/tenure/src/policy_rules.rs": {
-      "member_reachable": "RTDB.Writer.Policy.memberReachable",
-      "handoff_observed": "RTDB.Writer.Policy.handoffObserved",
-      "clock_sample_accurate": "RTDB.Writer.Policy.accurateClockSample",
-      "plan_from_inputs": "RTDB.Writer.Policy.plan"
+      "classify_spec": "RTDB.Writer.Policy.classify"
     }
   },
   "activation": {

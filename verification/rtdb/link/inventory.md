@@ -37,7 +37,7 @@ Area owners can register additional links as the source definitions and projecti
 | `key_state` | `Erase.Keys` generation ownership and legal transitions | Ready with state, generation and key-reference variants. | KeyService cryptographic trust belongs to the platform. |
 | `envelope` | `Erase.Keys` and `Erase.Receipts` authenticated binding | Ready for first-order AAD field projections and version guards. | Serialization and randomized authenticated encryption by differential and native crypto contracts. |
 | `writer_session` | `Writer.Session` admission, session step and next epoch | Project the session decisions as tagged values. | Keepers decide admission after a committed release. The native withdrawal regression checks release effect order and fresh re-claim. |
-| `takeover_policy` | `Writer.Policy.plan` | Ready for an explicit policy state, reading and plan enum. | Keep monotonic clock samples and waits in the policy layer. |
+| `takeover_policy` | `Writer.Policy.classify` | Match the six activation outcomes by their production codes. | The journal adapter excludes released tenures from own serving views. |
 | `activation` | `Multi.Activation.canPublish` | Check terminal or drained predecessor authority and the exact successor base. | The name lifecycle supplies evidence of the predecessor cut. |
 
 For projected maps, prove the relevant lookup and update commutation before linking any decision that reads them.
@@ -79,7 +79,7 @@ These names come from the current area manifests and their matching equivalence 
 | `search_windows` | `link_scans_document` |
 | `sql_resolution_candidate` | `link_counter_sum_is_bounded`, `link_release_candidate` |
 | `system_time` | `link_assign` |
-| `takeover_policy` | `link_member_reachable`, `link_handoff_observed`, `link_clock_sample_accurate`, `link_plan_from_inputs` |
+| `takeover_policy` | `link_classify_spec` |
 | `temporal` | `link_admit`, `link_step`, `link_window`, `link_admission`, `link_query_clock`, `link_recency_bound_step`, `link_point_cell_clip`, `link_join_coverage`, `link_overwrite_at` |
 | `trie_leaf_load` | `link_ordered` |
 | `trie_leaf_merge` | `link_ordered` |

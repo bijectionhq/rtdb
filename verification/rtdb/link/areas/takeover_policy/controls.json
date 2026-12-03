@@ -1,15 +1,15 @@
 [
   {
-    "name": "member_reachable-relax-rust",
+    "name": "classify_spec-drop-local-wake-rust",
     "file": "rust/crates/tenure/src/policy_rules.rs",
-    "find": "ensures out == (control_reached && pgwire_reached)",
-    "replace": "ensures out == (control_reached || pgwire_reached)",
-    "theorem": "link_member_reachable"
+    "find": "else if released { if released_elsewhere { 2 } else { 4 } }",
+    "replace": "else if released { if released_elsewhere { 2 } else { 1 } }",
+    "theorem": "link_classify_spec"
   },
   {
-    "name": "member_reachable-alter-lean",
-    "find": "Policy.memberReachable control pgwire",
-    "replace": "Policy.memberReachable (!control) pgwire",
-    "theorem": "link_member_reachable"
+    "name": "classify_spec-forget-release-addressee-lean",
+    "find": "Policy.classify ended mine released releasedElsewhere writer reachable",
+    "replace": "Policy.classify ended mine released false writer reachable",
+    "theorem": "link_classify_spec"
   }
 ]
