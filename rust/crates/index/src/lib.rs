@@ -19,7 +19,7 @@ pub use live::{BlockPages, FrozenLive, IndexBatch, LiveBatch, LiveIndex, LiveRow
 pub use partition::{PartitionState, PartitionValue, PreparedWrite, TrieCollection};
 pub use rtdb_types::CatalogCut;
 pub use snapshot::{OwnedRoutingInventory, Snapshot};
-pub use trie_catalog::{CatalogTrie, Shard, TrieCatalog, TrieState};
+pub use trie_catalog::{CatalogTrie, Shard, TrieCatalog, TrieObjects, TrieState};
 pub use rtdb_format::catalog::TableEntry;
 pub use rtdb_format::data::{StoredEvent, StoredOperation};
 mod search_manifest;

@@ -1,7 +1,9 @@
 use std::{collections::{BTreeMap, BTreeSet}, ops::Bound::{Excluded, Included}, sync::Arc};
 
 use rtdb_types::CivilDate;
-use rtdb_format::{keys::{BRANCH_FACTOR, PartGroup, TrieKey}, log::proto as log_pb, run_index::RunIndexRef};
+use rtdb_format::{keys::{BRANCH_FACTOR, PartGroup, TableSlug, TrieKey, published_object_key}, log::proto as log_pb, run_index::RunIndexRef};
+use rtdb_storage::ObjectKey;
+use rtdb_types::kernel::ObjectName;
 use rtdb_types::{Anomaly, BlockIndex, Result, TableRef, Timestamp};
 
 mod edges;
@@ -24,13 +26,23 @@ pub struct CatalogTrie {
     pub published_files: Option<log_pb::TrieFileVersions>,
     pub metadata_file_size: Option<u64>,
     pub run_index: Option<RunIndexRef>,
+    pub objects: TrieObjects,
+}
+
+/// Where a trie's data, metadata and derived files are stored.
+#[derive(Clone, Debug, PartialEq)]
+pub enum TrieObjects {
+    /// Under the table's slug, named by the trie key: the tries of the block-numbered catalog.
+    Keyed,
+    /// Under the object names of the descriptor the trie was published with.
+    Published { data: ObjectName, metadata: ObjectName, derived: Vec<(log_pb::ArtefactRecord, ObjectName)> },
 }
 
 impl CatalogTrie {
     pub fn notification(key: TrieKey, data_file_size: i64, metadata: Option<log_pb::TrieMetadata>) -> Result<Self> {
         if data_file_size < 0 { return Err(invalid("Trie file size is negative")); }
         Ok(Self { key, data_file_size, metadata, state: TrieState::Nascent, artefacts: Vec::new(),
-            published_files: None, metadata_file_size: None, run_index: None })
+            published_files: None, metadata_file_size: None, run_index: None, objects: TrieObjects::Keyed })
     }
 
     pub fn from_proto(value: &log_pb::TrieDetails) -> Result<Self> {
@@ -48,11 +60,11 @@ impl CatalogTrie {
         if let Some(index) = &run_index { index.validate_length(metadata_file_size.unwrap_or_default())?; }
         Ok(Self { key, data_file_size, metadata: value.trie_metadata.clone(), state, artefacts: value.artefacts.clone(),
             published_files: value.published_files.clone(),
-            metadata_file_size, run_index })
+            metadata_file_size, run_index, objects: TrieObjects::Keyed })
     }
 
-    /// The scan view of a file the bounded catalog holds live, from the descriptor it was published with.
-    /// Derived files are not carried: the descriptor's artefacts are not folded into this view.
+    /// The scan view of a file the bounded catalog holds live, from the descriptor it was published with: its files are
+    /// read under the descriptor's object names, and its derived files are its artefacts.
     pub fn published(descriptor: &log_pb::publication::File) -> Result<Self> {
         let key: TrieKey = descriptor.trie_key.as_deref().ok_or_else(|| invalid("A published file has no trie key"))?.parse()?;
         let length = |object: &Option<log_pb::publication::PhysicalObject>| object.as_ref().and_then(|object| object.length);
@@ -61,8 +73,47 @@ impl CatalogTrie {
         let metadata_file_size = length(&descriptor.metadata).filter(|size| *size > 0);
         let run_index = descriptor.run_index.as_ref().map(RunIndexRef::try_from).transpose()?;
         if let Some(index) = &run_index { index.validate_length(metadata_file_size.unwrap_or_default())?; }
+        let name = |object: &Option<log_pb::publication::PhysicalObject>, what: &str| -> Result<ObjectName> {
+            object.as_ref().and_then(|object| object.name.clone()).ok_or_else(|| invalid(format!("A published file has no {what} object")))?
+                .try_into()
+        };
+        let derived = descriptor.artefacts.iter().map(|file| {
+            let record = file.metadata.clone().ok_or_else(|| invalid("A published derived file has no artefact record"))?;
+            Ok((record, name(&file.object, "derived")?))
+        }).collect::<Result<Vec<_>>>()?;
+        let objects = TrieObjects::Published { data: name(&descriptor.data, "data")?, metadata: name(&descriptor.metadata, "metadata")?, derived };
         Ok(Self { key, data_file_size, metadata: descriptor.summary.as_ref().and_then(|summary| summary.metadata.clone()),
-            state: TrieState::Live, artefacts: Vec::new(), published_files: None, metadata_file_size, run_index })
+            state: TrieState::Live, artefacts: descriptor.artefacts.iter().filter_map(|file| file.metadata.clone()).collect(),
+            published_files: None, metadata_file_size, run_index, objects })
+    }
+
+    /// The store key of this trie's data file.
+    pub fn data_key(&self, slug: &TableSlug) -> Result<ObjectKey> {
+        object_key(match &self.objects {
+            TrieObjects::Keyed => slug.data_key(&self.key),
+            TrieObjects::Published { data, .. } => published_object_key(*data)?,
+        })
+    }
+
+    /// The store key of this trie's metadata file.
+    pub fn metadata_key(&self, slug: &TableSlug) -> Result<ObjectKey> {
+        object_key(match &self.objects {
+            TrieObjects::Keyed => slug.metadata_key(&self.key),
+            TrieObjects::Published { metadata, .. } => published_object_key(*metadata)?,
+        })
+    }
+
+    /// The store key of the file `record` describes, derived from this trie.
+    pub fn artefact_key(&self, slug: &TableSlug, record: &log_pb::ArtefactRecord) -> Result<ObjectKey> {
+        object_key(match &self.objects {
+            TrieObjects::Keyed => slug.recorded_artefact_key(&self.key, record)?,
+            TrieObjects::Published { derived, .. } => {
+                let (_, name) = derived.iter()
+                    .find(|(held, _)| same_artefact(held, record.kind(), record.definition_id(), record.definition_version()))
+                    .ok_or_else(|| invalid("The trie was published without the derived file a record names"))?;
+                published_object_key(*name)?
+            }
+        })
     }
 
     pub fn to_proto(&self, table: &TableRef) -> log_pb::TrieDetails {
@@ -133,6 +184,32 @@ struct TableTries {
 }
 
 impl TableTries {
+    /// Moves `trie`'s entity-directory and search-run records into the table's manifests, keeping its other artefacts.
+    fn install_derived(&mut self, trie: &mut CatalogTrie, as_of: Timestamp) -> Result<()> {
+        let (mut directory, mut search) = (Vec::new(), Vec::new());
+        let mut held = Vec::with_capacity(trie.artefacts.len());
+        for record in std::mem::take(&mut trie.artefacts) {
+            if record.kind() == rtdb_format::entity_directory::RECORD_KIND {
+                directory.push(log_pb::EntityDirectoryChange::from_artefact(&record)?);
+            } else if record.kind() == rtdb_format::search_manifest::RECORD_KIND {
+                search.push(log_pb::SearchRunChange::from_artefact(&record)?);
+            } else {
+                held.push(record);
+            }
+        }
+        trie.artefacts = held;
+        for change in directory {
+            std::sync::Arc::make_mut(&mut self.directory).install(&trie.key, change, as_of);
+        }
+        for change in search {
+            if trie.key.level() == 0 && !change.retire_only() && change.replaces.is_empty()
+                && change.run.as_ref().is_some_and(|run| run.blocks == [trie.key.block_index().0]) {
+                std::sync::Arc::make_mut(&mut self.search).apply_uploaded(change, as_of);
+            }
+        }
+        Ok(())
+    }
+
     fn shard_with_floor(&mut self, shard: Shard, block: BlockIndex) -> &mut ShardValue {
         self.shards.entry(shard).or_insert_with(|| ShardValue { max_block_index: block, ..ShardValue::default() })
     }
@@ -240,12 +317,15 @@ impl TrieCatalog {
     }
     pub fn tables(&self) -> impl Iterator<Item = &TableRef> { self.tables.keys() }
 
-    /// The view with `table`'s entry replaced by exactly `tries`, each live.
+    /// The view with `table`'s entry replaced by exactly `tries`, each live, and the manifests their derived files record.
     /// No supersession runs: the bounded catalog has already decided which files are live.
     /// Refuses two files at one shard and block index, which this view cannot tell apart.
-    pub fn with_live_tries(&self, table: TableRef, tries: impl IntoIterator<Item = CatalogTrie>) -> Result<Self> {
+    pub fn with_live_tries(&self, table: TableRef, tries: impl IntoIterator<Item = CatalogTrie>, as_of: Timestamp) -> Result<Self> {
         let mut state = TableTries::default();
+        let mut tries: Vec<_> = tries.into_iter().collect();
+        tries.sort_by(|left, right| left.key.cmp(&right.key));
         for mut trie in tries {
+            state.install_derived(&mut trie, as_of)?;
             trie.state = TrieState::Live;
             let shard = state.shards.entry(Shard::of(&trie.key)).or_default();
             if shard.tries.contains_key(&trie.key.block_index()) {
@@ -390,27 +470,7 @@ impl TrieCatalog {
         let expiring_metadata = table.stores_expiring_transaction_metadata();
         let state = next.table_or_default(table);
         for mut trie in tries {
-            let (mut directory, mut search) = (Vec::new(), Vec::new());
-            let mut held = Vec::with_capacity(trie.artefacts.len());
-            for record in std::mem::take(&mut trie.artefacts) {
-                if record.kind() == rtdb_format::entity_directory::RECORD_KIND {
-                    directory.push(log_pb::EntityDirectoryChange::from_artefact(&record)?);
-                } else if record.kind() == rtdb_format::search_manifest::RECORD_KIND {
-                    search.push(log_pb::SearchRunChange::from_artefact(&record)?);
-                } else {
-                    held.push(record);
-                }
-            }
-            trie.artefacts = held;
-            for change in directory {
-                std::sync::Arc::make_mut(&mut state.directory).install(&trie.key, change, as_of);
-            }
-            for change in search {
-                if trie.key.level() == 0 && !change.retire_only() && change.replaces.is_empty()
-                    && change.run.as_ref().is_some_and(|run| run.blocks == [trie.key.block_index().0]) {
-                    std::sync::Arc::make_mut(&mut state.search).apply_uploaded(change, as_of);
-                }
-            }
+            state.install_derived(&mut trie, as_of)?;
             state.apply(trie, self.file_size_target, as_of, expiring_metadata)?;
         }
         Ok(next)
@@ -518,8 +578,52 @@ impl TrieCatalog {
     }
 }
 
+fn object_key(key: String) -> Result<ObjectKey> {
+    ObjectKey::new(key).map_err(|error| Anomaly::fault("rtdb.index/trie-object-key", error.to_string()))
+}
+
 fn same_artefact(record: &log_pb::ArtefactRecord, kind: &str, definition_id: &str, definition_version: i64) -> bool {
     record.kind() == kind && record.definition_id() == definition_id && record.definition_version() == definition_version
 }
 
 fn invalid(message: impl std::fmt::Display) -> Anomaly { Anomaly::incorrect("rtdb.index/invalid-trie-catalog", message.to_string()) }
+
+#[cfg(test)]
+mod published_tests {
+    use rtdb_format::keys::PhysicalObjectName;
+    use rtdb_types::kernel::ObjectName;
+
+    use super::*;
+
+    fn name(sequence: u64) -> ObjectName {
+        let producer: PhysicalObjectName = "~objects/00000000000040008000000000000001/00".parse().unwrap();
+        PhysicalObjectName { sequence, ..producer }.history_name()
+    }
+
+    fn object(sequence: u64) -> Option<log_pb::publication::PhysicalObject> {
+        Some(log_pb::publication::PhysicalObject { name: Some(name(sequence).into()), sha256: Some(vec![1; 32]), length: Some(8), version: None })
+    }
+
+    fn record(kind: &str) -> log_pb::ArtefactRecord {
+        log_pb::ArtefactRecord { kind: Some(kind.into()), definition_id: Some("history".into()), definition_version: Some(1), ..Default::default() }
+    }
+
+    #[test]
+    fn a_published_trie_reads_its_files_under_the_descriptor_object_names() {
+        let descriptor = log_pb::publication::File {
+            data: object(1), metadata: object(2),
+            trie_key: Some(TrieKey::l0(BlockIndex(4)).unwrap().to_string()),
+            artefacts: vec![log_pb::publication::DerivedFile { object: object(3), metadata: Some(record("entity-history")) }],
+            ..Default::default()
+        };
+        let trie = CatalogTrie::published(&descriptor).unwrap();
+        let slug = TableSlug::recorded("docs").unwrap();
+        let key = |sequence| ObjectKey::new(published_object_key(name(sequence)).unwrap()).unwrap();
+        assert_eq!(trie.data_key(&slug).unwrap(), key(1));
+        assert_eq!(trie.metadata_key(&slug).unwrap(), key(2));
+        assert_eq!(trie.artefacts, vec![record("entity-history")]);
+        assert_eq!(trie.artefact_key(&slug, &record("entity-history")).unwrap(), key(3));
+        assert!(trie.artefact_key(&slug, &record("search")).is_err(), "a record the descriptor did not publish names no file");
+        assert!(CatalogTrie::published(&log_pb::publication::File { metadata: None, ..descriptor }).is_err());
+    }
+}

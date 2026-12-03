@@ -45,7 +45,7 @@ impl HeadState {
         let mut view = TrieCatalog::default();
         for table in catalog.tables() {
             if let Some(tries) = catalog.resident_tries(table) {
-                view = view.with_live_tries(table.clone(), scan_tries(&tries)?)?;
+                view = view.with_live_tries(table.clone(), scan_tries(&tries)?, meta.head().system_time)?;
             }
         }
         let snapshot = Snapshot::new(Arc::new(view), Arc::clone(catalog.table_catalog()), Arc::new(live));
@@ -66,7 +66,7 @@ impl HeadState {
         let requested: BTreeSet<&TableRef> = tables.iter().collect();
         let mut view = self.snapshot.trie_catalog().retaining(|table| requested.contains(&table) || self.catalog.is_resident(table));
         for tries in &loaded {
-            view = view.with_live_tries(tries.table().clone(), scan_tries(tries)?)?;
+            view = view.with_live_tries(tries.table().clone(), scan_tries(tries)?, self.cut().system_time)?;
         }
         let snapshot = self.snapshot.clone().with_trie_catalog(Arc::new(view));
         Ok(Self { snapshot, catalog: Arc::clone(&self.catalog), meta: Arc::clone(&self.meta) })
@@ -100,7 +100,7 @@ impl HeadState {
         if let Some(table) = changed {
             let tries = catalog.resident_tries(table)
                 .ok_or_else(|| Anomaly::fault("rtdb.index/head-step", "A table the catalog just folded is not resident"))?;
-            view = Arc::new(view.with_live_tries(table.clone(), scan_tries(&tries)?)?);
+            view = Arc::new(view.with_live_tries(table.clone(), scan_tries(&tries)?, self.cut().system_time)?);
         }
         let absorbed = match event {
             CatalogEvent::Publish(record) => match record.publication().tail {
