@@ -669,6 +669,73 @@ async fn a_dispose_timer_reading_an_end_on_a_minority_certificate_disposes_nothi
     assert!(markers(&registers, &p, db, DueKind::Dispose).await.is_empty());
 }
 
+/// A drop sent to a node that does not write the database arms its `dispose` marker and redirects: the head stays
+/// `Hot`. The marker fires, disposes nothing, and goes. The writer's drop seals `End` and leaves one marker of its own,
+/// armed after the seal; read through a forged certificate it disposes nothing and stays, and read through the checked
+/// `End` it disposes the database.
+#[tokio::test]
+async fn a_dispose_timer_disposes_only_a_checked_end_of_a_drop() {
+    let registers = registers();
+    let storage = Arc::new(FakeStorage::default());
+    let p = pool("p");
+    let shared = MemoryLog::default();
+    let x = node(&registers, &storage, vec![(p.clone(), Arc::new(shared.as_writer(key(1))) as Arc<dyn Log>)], "x", key(1));
+    let forged = Hooked::new(Arc::new(shared.as_writer(key(2))));
+    let y = node(&registers, &storage, vec![(p.clone(), Arc::clone(&forged) as Arc<dyn Log>)], "y", key(2));
+    let runner = |node: &Node, me: &str| Runner {
+        registers: registers.clone(), pool: p.clone(), me: NodeId::new(me), log: Arc::clone(&node.log),
+        requests: Arc::new(LocalRequests { lifecycle: Arc::clone(&node.lifecycle), storage: Arc::clone(&storage) as Arc<dyn Storage> }),
+        awake: Duration::from_secs(300), batch: 100,
+    };
+    let db = created(&x, "n").await;
+    assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
+
+    // The drop reaches y, which arms the marker and redirects to x: nothing is sealed.
+    assert_eq!(y.lifecycle.drop_name("n").await.expect("drop at y"), Outcome::Redirect { writer: key(1) });
+    let early = markers(&registers, &p, db, DueKind::Dispose).await;
+    assert_eq!(early.len(), 1, "the drop armed its marker before the decision");
+    runner(&x, "x").fire(&early[0], now_ms()).await.expect("fire on Hot");
+    assert!(storage.disposed.lock().is_empty(), "a Hot database is never disposed");
+    assert!(markers(&registers, &p, db, DueKind::Dispose).await.is_empty(), "the marker of an unsealed drop goes");
+    assert!(matches!(head(&x.log, db).await.head, Head::Hot { writer, .. } if writer == key(1)));
+    assert_eq!(x.lifecycle.writing(), vec![db], "the writer still writes");
+
+    // The drop at the writer seals End and leaves one marker, armed after the seal.
+    assert_eq!(x.lifecycle.drop_name("n").await.expect("drop at x"), Outcome::Done);
+    let ended = head(&x.log, db).await;
+    assert!(matches!(ended.head, Head::End { sealed: Some(_), successor: None, lost: false, .. }));
+    let armed = markers(&registers, &p, db, DueKind::Dispose).await;
+    assert_eq!(armed.len(), 1, "the marker armed after the seal replaces the one before it");
+
+    forged.forge(forged_signature);
+    assert_eq!(runner(&y, "y").fire(&armed[0], now_ms()).await.unwrap_err().code, "rtdb/fence-certificate");
+    assert!(storage.disposed.lock().is_empty(), "a forged End disposes nothing");
+    assert_eq!(markers(&registers, &p, db, DueKind::Dispose).await.len(), 1, "the marker fires again");
+
+    runner(&x, "x").fire(&armed[0], now_ms()).await.expect("dispose");
+    assert_eq!(*storage.disposed.lock(), vec![db]);
+    assert!(markers(&registers, &p, db, DueKind::Dispose).await.is_empty());
+}
+
+/// A pool move's `End` keeps the database's id alive in the successor pool, so a `dispose` marker beside it disposes
+/// nothing and goes.
+#[tokio::test]
+async fn a_dispose_timer_beside_a_moved_end_disposes_nothing() {
+    let (registers, _, db, x, _, _, _) = moved_out_and_forged(|head| head).await;
+    let a = pool("a");
+    let marker = DueMarker::of_db(a.clone(), now_ms(), DueKind::Dispose, db);
+    registers.arm(&marker, "x").await.expect("arm");
+    let storage = Arc::new(FakeStorage::default());
+    let runner = Runner {
+        registers: registers.clone(), pool: a.clone(), me: NodeId::new("x"), log: Arc::clone(&x.log),
+        requests: Arc::new(LocalRequests { lifecycle: Arc::clone(&x.lifecycle), storage: Arc::clone(&storage) as Arc<dyn Storage> }),
+        awake: Duration::from_secs(300), batch: 100,
+    };
+    runner.fire(&marker, now_ms()).await.expect("fire");
+    assert!(storage.disposed.lock().is_empty());
+    assert!(markers(&registers, &a, db, DueKind::Dispose).await.is_empty());
+}
+
 // -------------------------------------------------------------------------------------------------
 // Gate 5: a stale ring gives a redirect
 

@@ -493,15 +493,25 @@ impl CellLifecycle {
         Ok(Outcome::Done)
     }
 
-    /// Drop steps 1 and 2 for `db`, whatever names it: the `dispose` timer, then `seal(End)`.
+    /// Drop steps 1 and 2 for `db`, whatever names it: the `dispose` timer, then `seal(End)`, then the `dispose` timer
+    /// again under a new key, and the first one goes.
+    ///
+    /// The first marker covers a crash right after the seal (timer before decision), but it can fire before the seal, or
+    /// after a drop that never seals (a redirect to the writer, a refusal, a client that gave up). A timer never seals,
+    /// so the runner clears a `dispose` marker whose head is not yet `End` without acting. The marker armed after the
+    /// seal is what drives disposal: a drop is acknowledged only after it is durable, and a drop that crashed between
+    /// its seal and that arm is not acknowledged, and its retry arms again (the name still binds the database).
     pub async fn end(&self, db: Db) -> Result<Outcome> {
         let turn = self.turn(db);
         let _turn = turn.lock().await;
-        // Step 1: before the decision; it also drives disposal.
-        self.arm(&self.timer(DueKind::Dispose, db, Duration::ZERO), None).await?;
+        // Step 1: before the decision.
+        let before = self.timer(DueKind::Dispose, db, Duration::ZERO);
+        self.arm(&before, None).await?;
         // Step 2: End first.
         match self.head(db).await? {
-            None | Some(Versioned { head: Head::End { .. }, .. }) => {}
+            // No head: nothing a checked `End` backs, so nothing to dispose. The runner clears the marker.
+            None => return Ok(Outcome::Done),
+            Some(Versioned { head: Head::End { .. }, .. }) => {}
             Some(Versioned { version, head: Head::Hot { writer, .. } }) => {
                 if writer != self.options.me { return Ok(Outcome::Redirect { writer }); }
                 if let Some(held) = self.writer(db) { held.stop().await?; }
@@ -513,6 +523,11 @@ impl CellLifecycle {
                 ended(self.own.seal(db_id(db), version, Next::End { root: Some(root), successor: None, lost: false, evidence: None }).await)?;
             }
         }
+        // After the decision: a marker of its own key, which a runner that read the head before the seal cannot clear.
+        // Then the first goes, so one marker drives disposal.
+        let after = DueMarker::of_db(self.options.pool.clone(), now_ms().max(before.at.saturating_add(1)), DueKind::Dispose, db);
+        self.arm(&after, None).await?;
+        self.clear(&before).await;
         Ok(Outcome::Done)
     }
 

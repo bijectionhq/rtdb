@@ -290,10 +290,23 @@ impl Runner {
             }
             DueKind::Dispose => {
                 let db = subject()?;
-                // Disposal cannot be undone, so an End whose certificate is forged disposes nothing.
-                self.head(db).await?;
-                if let Some(at) = self.requests.dispose(db).await? {
-                    self.registers.arm(&DueMarker::of_db(self.pool.clone(), at, DueKind::Dispose, db), self.me.as_str()).await?;
+                // Disposal cannot be undone: only a checked `End` of a drop disposes. A refused head leaves the marker.
+                match self.head(db).await? {
+                    Some(Head::End { successor: None, lost: false, .. }) => {
+                        if let Some(at) = self.requests.dispose(db).await? {
+                            self.registers.arm(&DueMarker::of_db(self.pool.clone(), at, DueKind::Dispose, db), self.me.as_str()).await?;
+                        }
+                    }
+                    // Not ended: the drop that armed this before its seal is still running or never sealed. A timer
+                    // never seals, and only the writer may end a `Hot` head; a drop that seals arms a marker of its own
+                    // after the seal (`CellLifecycle::end`). So this one goes without acting.
+                    Some(Head::Hot { .. } | Head::Cold { .. }) => {}
+                    // A pool move's `End`: the database lives on under the same id in the successor pool, and
+                    // disposal is by id in the shared domain, so nothing here is disposed. A declared loss's: its
+                    // successor forks from its roots and erasure follows the link; it is not a drop.
+                    Some(Head::End { .. }) => {}
+                    // No head: nothing a checked `End` backs.
+                    None => {}
                 }
             }
             // Its root objects are storage's alone, so an idle database is not woken to retire them.
