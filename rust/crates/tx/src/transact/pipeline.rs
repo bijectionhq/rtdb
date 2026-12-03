@@ -33,7 +33,7 @@
 //! not unknown, and the caller completes or reuses their reservations.
 use std::collections::{BTreeMap, VecDeque};
 
-use rtdb_index::live::StagedWrite;
+use rtdb_index::StagedWrite;
 
 use super::holder::{Cut, FoldMeta, FoldMetaEffect, HeadState, ReadKey, ReadSet, Staged, stage};
 use super::state::{Input, Resolved, refused_terminal};
@@ -711,11 +711,11 @@ mod reclaim_tests {
         let mut admission = rtdb_index::catalog::pressure::Admission::read(&budget).unwrap();
         let head = pipeline.read_head(request)?;
         let keys = pipeline.read_keys(request, None);
-        let mut reads = rtdb_query::read_set::prefetch(&head, &storage, &keys, head.cut(), &mut admission).await?;
+        let mut reads = rtdb_query::prefetch(&head, &storage, &keys, head.cut(), &mut admission).await?;
         loop {
             match pipeline.decide(frame, request, &reads, Timestamp(1_000), &[], &NoClaims)? {
                 Decision::NeedReads(more) =>
-                    reads.merge(rtdb_query::read_set::prefetch(&head, &storage, &more, reads.cut(), &mut admission).await?)?,
+                    reads.merge(rtdb_query::prefetch(&head, &storage, &more, reads.cut(), &mut admission).await?)?,
                 decided => return Ok(decided),
             }
         }
@@ -798,7 +798,7 @@ mod reclaim_tests {
         let budget = MemoryBudget::new(1 << 20);
         let mut admission = rtdb_index::catalog::pressure::Admission::read(&budget).unwrap();
         let keys = BTreeSet::from([ReadKey::Point { table: table.clone(), iid }]);
-        let reads = rtdb_query::read_set::prefetch(&head, &storage, &keys, head.cut(), &mut admission).await.unwrap();
+        let reads = rtdb_query::prefetch(&head, &storage, &keys, head.cut(), &mut admission).await.unwrap();
         let events = rtdb_index::store::StoreReads::point(&reads, &table, iid).unwrap();
         let rtdb_format::data::StoredOperation::Put(cells) = &events[0].operation else { panic!("a count row") };
         assert_eq!(rtdb_index::fold_meta::GroupCount::from_cells(Some(cells)).unwrap().at(Timestamp::MAX), 1,

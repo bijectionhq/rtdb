@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use rtdb_index::live::TransactionBuffer;
+use rtdb_index::TransactionBuffer;
 use rtdb_types::{
     EntityId, Interval, LogicalType, Result, ScalarType, StructFields, TableRef, Timestamp, Value, rtdb_v1::Basis,
 };

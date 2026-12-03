@@ -2,7 +2,7 @@
 //! (`dev/doc/bounded-holder-cutover.md` §2.7).
 
 use rtdb_types::MemoryBudget;
-use rtdb_index::{catalog::{CatalogEvent, OwedNotice, Taint}, live::StagedWrite, store::StoreView};
+use rtdb_index::{catalog::{CatalogEvent, OwedNotice, Taint}, store::StoreView, StagedWrite};
 
 use super::holder::{
     Cut, Effect, FoldMeta, FoldMetaEffect, HeadState, NEED_READS, ReadKey, ReadSet, ReceiptRow, Reads, Staged,

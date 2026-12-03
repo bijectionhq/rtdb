@@ -12,11 +12,11 @@ use rtdb_format::data::{StoredEvent, StoredOperation};
 pub use rtdb_index::fold_meta::{FoldMeta, FoldMetaEffect};
 use rtdb_index::fold_meta::{CountRange, CountedGroup, GROUP_COUNT_COLUMNS, GroupCount, IndexDefinition, group_counts_table};
 pub use rtdb_index::head::{Cut, HeadState};
-use rtdb_index::live::{StagedWrite, TransactionBuffer};
+use rtdb_index::{StagedWrite, TransactionBuffer};
 use rtdb_index::store::{StoreReads, StoreView, store_key_iid, store_keys_table, store_table};
 use rtdb_index::store::sizes::{SIZE_COLUMNS, SizeBalance, SizeBucket, store_sizes_table};
-pub use rtdb_query::read_set::{ReadKey, ReadSet};
-use rtdb_query::read_set::CountRange as CountKey;
+pub use rtdb_query::{ReadKey, ReadSet};
+use rtdb_query::CountRange as CountKey;
 use rtdb_temporal::time_map::{RECEIPT_BODY, RECEIPT_KEY, RECEIPT_NAMESPACE, receipt_iid, receipts_columns};
 pub use rtdb_temporal::time_map::receipts_table;
 use rtdb_types::{
