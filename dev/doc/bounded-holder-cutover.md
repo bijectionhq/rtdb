@@ -412,3 +412,9 @@ The holding port's `retained_root` and `fork_point` gave way to `fork_root` and 
 The root is cut through the parent's head, after a flush, so its system time reaches the fork's cap; `fork_point` refuses `rtdb/fork-root-behind` otherwise.
 The lifecycle closes the edge once the child binds or aborts, and on a refused root; a disposal sweeps the manifest.
 Collection still walks every database's registered roots, a superset of the walk through edges §5 describes, so T4 holds with edges listed after the deletions are computed; a collector that walks only a database's family through its edges, for L9, is a later step.
+
+### 11.3 Collection order (§5)
+
+The pass computes what it would delete, the candidate ledger's due set, before it walks the roots registered since, and every fork opens its edge before it reads its root (11.2).
+Its walk covers every database's registered roots, so every descendant, through ended databases whose pins wait for their children, is covered without following edges.
+The one deletion of something a current root names is an erase's condemned copy, from its destroy time, and only when no database outside the eraser's family reaches it: T4 holds for every other file.

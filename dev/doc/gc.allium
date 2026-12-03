@@ -106,7 +106,7 @@ rule CollectionPass {
     -- From that δ_e's destroy time, δ_e − `UNIT_KEY_LEASE` − `ERASURE_DESTROY_MARGIN`, the eraser's reclaim pass or any collection pass deletes a condemned file, tombstones and the grace notwithstanding, unless a database that is neither disposed nor the eraser or its descendant reaches it through a registered, pinned or walked tombstoned root, or a lease.
     -- Such a file is left to the grace, and the databases that reach it are reported whenever they change.
     -- Before each such deletion the pass walks every root registered or leased since its walk, and only the pass that records the deletion counts it.
-    -- Nothing reachable from a current root of a database or of any of its descendants is deleted (T4).
+    -- Nothing reachable from a current root of a database or of any of its descendants is deleted (T4), but a copy an erase condemned, which from its destroy time goes whatever the eraser and its descendants still name.
     -- A pass computes what it would delete before it walks the roots registered since, and a fork opens its edge before it reads its root, so a root a fork reads after that computation is current after it and reaches nothing the pass found unreachable.
     -- The pass walks every database's registered roots, so it covers each descendant, through ended databases too, without following edges.
     when: CollectionPass(now)
