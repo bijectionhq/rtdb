@@ -10,6 +10,8 @@ Skew == 1
 Budget == Delay - Lease - 2 * Skew
 LastSample == 7
 LastTick == LastSample + Delay + Skew
+FirstSettlement == 1
+LaterSettlement == 2
 LocalWall == state.now - Skew
 
 Init ==
@@ -19,7 +21,8 @@ Init ==
                  leaseFrom |-> -Lease, sawArm |-> FALSE, sawDeadline |-> 0,
                  applied |-> FALSE, inheritanceWriter |-> "none",
                  rotated |-> FALSE, clipped |-> FALSE,
-                 granted |-> FALSE, destroyed |-> FALSE, receipt |-> FALSE,
+                 granted |-> FALSE, destroyed |-> FALSE, settlementRevision |-> 0,
+                 receipt |-> FALSE, receiptRevision |-> 0,
                  lateDisclosure |-> FALSE, wasArmed |-> FALSE, crashAvailable |-> TRUE]
 
 Tick ==
@@ -101,19 +104,31 @@ Grant ==
     /\ ~state.granted
     /\ state' = [state EXCEPT !.granted = TRUE]
 
-Destroy ==
+ConfirmDestruction ==
     /\ state.granted
     /\ ~state.destroyed
     /\ state' = [state EXCEPT !.destroyed = TRUE]
 
-Receipt ==
+RecordSettlement ==
     /\ state.destroyed
+    /\ state.settlementRevision = 0
+    /\ state' = [state EXCEPT !.settlementRevision = FirstSettlement]
+
+Destroy == ConfirmDestruction \/ RecordSettlement
+
+ReplaySettlement ==
+    /\ state.settlementRevision = FirstSettlement
+    /\ state' = [state EXCEPT !.settlementRevision =
+                 IF Mutation = "settlement_overwritten" THEN LaterSettlement ELSE @]
+
+Receipt ==
+    /\ state.settlementRevision > 0
     /\ ~state.receipt
-    /\ state' = [state EXCEPT !.receipt = TRUE]
+    /\ state' = [state EXCEPT !.receipt = TRUE, !.receiptRevision = state.settlementRevision]
 
 NextAt(applied) ==
     Tick \/ (applied > 0 /\ Sample) \/ Publish \/ Confirm \/ Renew \/ Restart \/ Pull \/ Apply \/
-    Disclose \/ Rotate \/ Clip \/ Grant \/ Destroy \/ Receipt
+    Disclose \/ Rotate \/ Clip \/ Grant \/ Destroy \/ ReplaySettlement \/ Receipt
 
 FairAt(applied) ==
     WF_state(Tick) /\ WF_state(applied > 0 /\ Sample) /\ WF_state(Publish) /\
@@ -141,7 +156,9 @@ TypeOK ==
     /\ state.clipped \in BOOLEAN
     /\ state.granted \in BOOLEAN
     /\ state.destroyed \in BOOLEAN
+    /\ state.settlementRevision \in 0..LaterSettlement
     /\ state.receipt \in BOOLEAN
+    /\ state.receiptRevision \in 0..LaterSettlement
     /\ state.lateDisclosure \in BOOLEAN
     /\ state.wasArmed \in BOOLEAN
     /\ state.crashAvailable \in BOOLEAN
@@ -150,7 +167,11 @@ NoForeignLedgerWrites == state.inheritanceWriter /= "parent"
 CanAcknowledge == state.stage = "confirmed"
 NoLateDisclosure == ~state.lateDisclosure
 KeySafe == state.granted => state.rotated /\ state.clipped
-ReceiptSettled == state.receipt => state.granted /\ state.destroyed
+ReceiptSettled == state.receipt =>
+    /\ state.granted
+    /\ state.destroyed
+    /\ state.receiptRevision = FirstSettlement
+    /\ state.settlementRevision = state.receiptRevision
 NoLostCleanup == state.wasArmed /\ ~state.receipt => state.deadline > 0
 EventuallyComplete == (state.deadline > 0) ~> state.receipt
 

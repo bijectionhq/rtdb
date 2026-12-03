@@ -62,6 +62,16 @@
         "find": "NoUnresolvedKeyInstall HeldViewReadableUntilDeadline",
         "replace": "NoUnresolvedKeyInstall HeldViewReadableUntilDeadline NeverCompletesWithBothKindsOfFork"
       }
+    },
+    {
+      "name": "tlc-rtdb-erasure-settlement-overwrite",
+      "source": "verification/tla/RTDBErase.tla",
+      "config": "verification/tla/RTDBErase.cfg",
+      "violation": "ReceiptSettled",
+      "mutation": {
+        "find": "Mutation = \"none\"\nINVARIANTS TypeOK NoLateDisclosure KeySafe ReceiptSettled NoLostCleanup NoForeignLedgerWrites\nPROPERTY EventuallyComplete",
+        "replace": "Mutation = \"settlement_overwritten\"\nINVARIANT ReceiptSettled"
+      }
     }
   ]
 }
