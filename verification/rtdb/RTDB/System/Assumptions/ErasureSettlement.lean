@@ -1,0 +1,156 @@
+import RTDB.Erase.Receipts
+import RTDB.System.Compose.Deployment
+
+set_option autoImplicit false
+
+namespace RTDB.System.Assumptions
+
+open Compose
+
+/-- The selected ledger's committed revision, with zero before any ledger is present. -/
+def ledgerRevision {Value : Type} {backend : Backend Value} (state : State backend) (db : DatabaseId) : Nat :=
+  ((state.store.ledgers db).map Ledger.version).getD 0
+
+private theorem next_ledger_revision_mono {Value : Type} {backend : Backend Value}
+    {before after : State backend} {action : Action backend}
+    (transition : Next before action after) (db : DatabaseId) :
+    ledgerRevision before db ≤ ledgerRevision after db := by
+  cases transition with
+  | @ledger target node boot replicas updateAction ledger _ _ applied _ =>
+    by_cases same : db = target
+    · subst db
+      simpa only [ledgerRevision, Store.updateLedger, update_at] using applied.version_mono
+    · simp [ledgerRevision, Store.updateLedger, update_elsewhere _ same]
+  | object running applied =>
+    cases applied <;> exact Nat.le_refl _
+  | _ => exact Nat.le_refl _
+
+private theorem ledger_revision_mono {Value : Type} {backend : Backend Value} (run : Run (machine backend))
+    (db : DatabaseId) {first through : Nat} (ordered : first ≤ through) :
+    ledgerRevision (run.state first) db ≤ ledgerRevision (run.state through) db := by
+  induction ordered with
+  | refl => exact Nat.le_refl _
+  | @step through _ ih => exact Nat.le_trans ih (next_ledger_revision_mono (run.next through) db)
+
+private theorem advancing_cas_revision {before after : Option Ledger} {expected : Nat} {epoch : Option Nat}
+    {op : Reclaim.Op} (step : Ledger.Next before (.update expected epoch op) after)
+    (advanced : ((before.map Ledger.version).getD 0) < ((after.map Ledger.version).getD 0)) :
+    ((before.map Ledger.version).getD 0) = expected ∧ ((after.map Ledger.version).getD 0) = expected + 1 := by
+  cases step with
+  | update _ => exact ⟨rfl, rfl⟩
+  | lostCAS _ => exact (Nat.not_lt_of_ge (Nat.le_refl _) advanced).elim
+  | refused _ => exact (Nat.not_lt_of_ge (Nat.le_refl _) advanced).elim
+
+private theorem advancing_settlement_is_exact {Value : Type} {backend : Backend Value}
+    {before after : State backend} {db : DatabaseId} {node expected : Nat}
+    {epoch : Option Nat} {key : Core.KeyName}
+    (transition : Next before (.ledger db node (.update expected epoch (.settle (.key key)))) after)
+    (advanced : ledgerRevision before db < ledgerRevision after db) :
+    ledgerRevision before db = expected ∧ ledgerRevision after db = expected + 1 := by
+  cases transition with
+  | ledger _ _ applied _ =>
+    simp only [ledgerRevision, Store.updateLedger, update_at] at advanced ⊢
+    exact advancing_cas_revision applied advanced
+
+open Erase.Receipts
+
+private def settlementObservationAt {Value : Type} {backend : Backend Value} (run : Run (machine backend))
+    (db : DatabaseId) (ledgerName : String) (time : Nat) : Option Reclaim.Native.Observation :=
+  match run.action time with
+  | .ledger target _ (.update expected epoch (.settle (.key key))) =>
+    let before := run.state time
+    let after := run.state (time + 1)
+    if target = db ∧ ledgerRevision before db < ledgerRevision after db then
+      let head := ((after.store.ledgers db).map (fun ledger => ledger.image.head)).getD 0
+      some (.committed ledgerName ⟨time, expected, ledgerRevision after db, epoch, head, .settle ⟨.key key, none⟩⟩)
+    else none
+  | _ => none
+
+/-- Project only advancing key settlement CAS operations on the selected database's ledger. -/
+def settlementObservations {Value : Type} {backend : Backend Value} (run : Run (machine backend))
+    (db : DatabaseId) (ledgerName : String) (start count : Nat) : List Reclaim.Native.Observation :=
+  (List.range' start count).filterMap (settlementObservationAt run db ledgerName)
+
+theorem unchanged_revision_contributes_no_settlement {Value : Type} {backend : Backend Value}
+    (run : Run (machine backend)) (db : DatabaseId) (ledgerName : String) (time : Nat)
+    (unchanged : ledgerRevision (run.state (time + 1)) db = ledgerRevision (run.state time) db) :
+    settlementObservations run db ledgerName time 1 = [] := by
+  have ignored : settlementObservationAt run db ledgerName time = none := by
+    unfold settlementObservationAt
+    split <;> simp [unchanged]
+  simp [settlementObservations, ignored]
+
+private theorem projected_settlement_revision {Value : Type} {backend : Backend Value} (run : Run (machine backend))
+    {db : DatabaseId} {ledgerName : String} {start count : Nat} {key : Core.KeyName} {revision : Nat}
+    (recorded : revision ∈ (settlementObservations run db ledgerName start count).filterMap
+      (committedSettlement ledgerName key)) :
+    ∃ time, start ≤ time ∧ time < start + count ∧
+      ∃ node expected epoch, run.action time = .ledger db node (.update expected epoch (.settle (.key key))) ∧
+        ledgerRevision (run.state time) db = expected ∧
+        ledgerRevision (run.state (time + 1)) db = revision ∧ revision = expected + 1 := by
+  obtain ⟨observation, present, settlement⟩ := List.mem_filterMap.mp recorded
+  obtain ⟨time, within, reported⟩ := List.mem_filterMap.mp present
+  obtain ⟨offset, bound, atTime⟩ := List.mem_range'.mp within
+  simp only [Nat.one_mul] at atTime
+  refine ⟨time, by omega, by omega, ?_⟩
+  unfold settlementObservationAt at reported
+  split at reported
+  next target node expected epoch observedKey executed =>
+    dsimp only at reported
+    split at reported
+    next happened =>
+      obtain ⟨rfl, advanced⟩ := happened
+      cases reported
+      simp only [committedSettlement, true_and, Reclaim.Native.Identity.mk.injEq, Core.Name.key.injEq,
+        and_true] at settlement
+      by_cases sameKey : observedKey = key
+      · subst observedKey
+        have step := run.next time
+        rw [executed] at step
+        obtain ⟨before, after⟩ := advancing_settlement_is_exact step advanced
+        have position : ledgerRevision (run.state (time + 1)) target = revision := by simpa using settlement
+        exact ⟨node, expected, epoch, executed, before, position, position.symm.trans after⟩
+      · simp [sameKey] at settlement
+    next skipped => cases reported
+  next _ => cases reported
+
+/-- A receipt takes the actual advance of the exact key's ledger CAS, with a matching expected revision. -/
+theorem first_receipt_revision_is_a_committed_settlement {Value : Type} {backend : Backend Value}
+    (run : Run (machine backend)) (db : DatabaseId) (ledgerName : String) (through : Nat)
+    {key : Core.KeyName} {revision : Nat}
+    (recorded : firstSettlementRevision ledgerName (settlementObservations run db ledgerName 0 through) key =
+      some revision) :
+    ∃ time < through, ∃ node expected epoch,
+      run.action time = .ledger db node (.update expected epoch (.settle (.key key))) ∧
+      ledgerRevision (run.state time) db = expected ∧ ledgerRevision (run.state (time + 1)) db = revision ∧
+      revision = expected + 1 := by
+  obtain ⟨observation, present, committed⟩ := first_settlement_revision_recorded recorded
+  obtain ⟨time, _, withinBound, operation⟩ := projected_settlement_revision run (List.mem_filterMap.mpr ⟨_, present, committed⟩)
+  exact ⟨time, by simpa using withinBound, operation⟩
+
+/-- Later ledger activity leaves the receipt's first durable key settlement revisions fixed. -/
+theorem receipt_versions_remain_stable_in_run {Value : Type} {backend : Backend Value}
+    (run : Run (machine backend)) (db : DatabaseId) (ledgerName : String) (through additional : Nat)
+    (plan : ErasureReceipt Core.KeyName)
+    (recorded : ∀ key ∈ plan.destroyed, ∃ revision,
+      firstSettlementRevision ledgerName (settlementObservations run db ledgerName 0 through) key = some revision) :
+    attachSettlementVersions ledgerName (settlementObservations run db ledgerName 0 (through + additional)) plan =
+      attachSettlementVersions ledgerName (settlementObservations run db ledgerName 0 through) plan := by
+  have splitAtReceipt :
+      settlementObservations run db ledgerName 0 (through + additional) =
+        settlementObservations run db ledgerName 0 through ++ settlementObservations run db ledgerName through additional := by
+    unfold settlementObservations
+    rw [← List.filterMap_append, ← List.range'_append_1, Nat.zero_add]
+  rw [splitAtReceipt]
+  apply receipt_settlement_versions_stable
+  intro key inPlan
+  obtain ⟨revision, found⟩ := recorded key inPlan
+  refine ⟨revision, found, ?_⟩
+  intro next later
+  obtain ⟨first, beforeBoundary, _, _, _, _, _, revisionAt, _⟩ :=
+    first_receipt_revision_is_a_committed_settlement run db ledgerName through found
+  obtain ⟨last, afterBoundary, _, _, _, _, _, _, nextAt, _⟩ := projected_settlement_revision run later
+  have monotone := ledger_revision_mono run db (show first + 1 ≤ last + 1 by omega)
+  rwa [revisionAt, nextAt] at monotone
+
+end RTDB.System.Assumptions
