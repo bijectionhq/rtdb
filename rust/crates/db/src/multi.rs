@@ -29,6 +29,8 @@ mod funded;
 mod key_reclaim;
 pub(crate) mod notices;
 mod obligations;
+mod obligation_sink;
+pub use obligation_sink::ObligationSink;
 pub use obligations::{Obligation, ObligationReason};
 pub use notices::{DescendantWaker, WakeReason};
 pub(crate) mod fork;
@@ -210,6 +212,8 @@ pub struct MultiOptions {
     pub erasure_observer: Option<Arc<dyn ErasureObserver>>,
     /// The control plane's port for starting a parked descendant that owes one of this database's erasure notices.
     pub waker: Option<Arc<dyn notices::DescendantWaker>>,
+    /// The control plane's due items, armed before each commit that changes the database's obligations is acknowledged.
+    pub obligation_sink: Option<Arc<dyn ObligationSink>>,
     /// How long past its retirement deadline a retired generation may wait for what still needs it: the erasure deadline.
     pub retired_generation_grace: Duration,
 }
@@ -514,6 +518,8 @@ impl MultiDatabase {
         let result = Box::pin(self.transact_serial(request, scope)).await;
         if result.is_err() {
             Box::pin(self.recover_after_failure()).await;
+        } else if obligation_sink::revokes_custody(request) {
+            self.arm_obligations().await;
         }
         self.project_receipt(result?, scope)
     }

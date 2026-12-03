@@ -53,11 +53,19 @@ impl MultiDatabase {
     pub(super) async fn finish_pending_erasure(&mut self) -> Result<()> {
         Box::pin(async move {
         if self.state().rotation.is_none() && self.state().transactions.pending_erasure().is_some() {
-            self.check_erase_storage(self.authority()?).await?;
-            self.ensure_pending_notice().await?;
+            let checked = async {
+                self.check_erase_storage(self.authority()?).await?;
+                self.ensure_pending_notice().await
+            }.await;
+            if let Err(error) = checked {
+                self.arm_obligations().await;
+                return Err(error);
+            }
             self.rotate_keys().await?;
-        } else {
-            self.finish_key_rotation().await?;
+        } else if self.state().rotation.is_some() {
+            let finished = self.finish_key_rotation().await;
+            self.arm_obligations().await;
+            finished?;
         }
         Ok(())
         }).await
@@ -79,13 +87,17 @@ impl MultiDatabase {
     /// roots under it. The old generation stays readable until `destroy_retired_generation`.
     pub async fn rotate_keys(&mut self) -> Result<RotationReceipt> {
         Box::pin(async move {
-            self.refresh().await?;
-            let tenure = self.authority()?;
-            if self.state().rotation.is_some() {
-                return self.finish_key_rotation().await?.ok_or_else(missing_rotation);
-            }
-            self.begin_key_rotation(tenure).await?;
-            self.finish_key_rotation().await?.ok_or_else(missing_rotation)
+            let rotated = async {
+                self.refresh().await?;
+                let tenure = self.authority()?;
+                if self.state().rotation.is_some() {
+                    return self.finish_key_rotation().await?.ok_or_else(missing_rotation);
+                }
+                self.begin_key_rotation(tenure).await?;
+                self.finish_key_rotation().await?.ok_or_else(missing_rotation)
+            }.await;
+            self.arm_obligations().await;
+            rotated
         }).await
     }
 

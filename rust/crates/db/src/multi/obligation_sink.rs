@@ -1,0 +1,41 @@
+//! The control plane's port for the durable due items that activate a parked database when an obligation falls due.
+
+use futures::future::BoxFuture;
+use rtdb_types::Result;
+use uuid::Uuid;
+
+use super::{MultiDatabase, Obligation};
+
+/// Arms the control plane's due items for a database. A holder calls it after each durable commit that changes what
+/// the database owes (an erase, the start of a key rotation, a `KeyRetirement`, an applied erasure notice, a custody
+/// revocation) and before that commit is acknowledged to its caller.
+pub trait ObligationSink: Send + Sync {
+    /// `obligations` is the database's full current set from `MultiDatabase::obligations`, never a delta: the planner
+    /// sets each `(database, reason)` item to the minimum over the sets it receives, so a delta holding only a later
+    /// deadline would skip an earlier one.
+    fn arm(&self, database: Uuid, obligations: &[Obligation]) -> BoxFuture<'_, Result<()>>;
+}
+
+impl MultiDatabase {
+    /// Hands the sink what the database owes now. A failure is an incident rather than the caller's error: the commit
+    /// is durable, and the next `reclaim_keys` or the control plane's tend arms the items again.
+    pub(super) async fn arm_obligations(&self) {
+        let Some(sink) = self.options.obligation_sink.clone() else { return };
+        let armed = match self.obligations().await {
+            Ok(obligations) => sink.arm(self.options.database, &obligations).await,
+            Err(error) => Err(error),
+        };
+        if let Err(error) = armed {
+            tracing::error!(
+                metric = "rtdb_obligation_arm_failed", inc = %self.options.database, %error,
+                "The control plane did not arm this database's obligations; the next reclaim pass or tend arms them",
+            );
+        }
+    }
+}
+
+/// Whether `request` may revoke a custody group, which changes what the database owes once it commits.
+pub(super) fn revokes_custody(request: &rtdb_tx::transact::Transact) -> bool {
+    request.ops.iter().chain(&request.otherwise)
+        .any(|op| matches!(op, rtdb_tx::transact::Op::RevokeCustodyGroup { .. }))
+}

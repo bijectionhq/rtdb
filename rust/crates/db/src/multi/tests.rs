@@ -892,6 +892,94 @@ async fn park_hands_the_control_plane_the_erasure_deadline_and_the_next_wake_and
     assert!(writer.park().await.unwrap().obligations.is_empty());
 }
 
+/// A durable stub of the control plane's due items: the last set armed for each database, which outlives any holder.
+#[derive(Default)]
+struct DueItems {
+    armed: std::sync::Mutex<std::collections::BTreeMap<Uuid, Vec<crate::Obligation>>>,
+    failing: std::sync::atomic::AtomicBool,
+}
+
+impl crate::ObligationSink for DueItems {
+    fn arm(&self, database: Uuid, obligations: &[crate::Obligation]) -> futures::future::BoxFuture<'_, Result<()>> {
+        let armed = if self.failing.load(Ordering::SeqCst) {
+            Err(Anomaly::new(AnomalyCategory::Unavailable, "test/due-items", "The due items are unavailable"))
+        } else {
+            self.armed.lock().unwrap().insert(database, obligations.to_vec());
+            Ok(())
+        };
+        Box::pin(async move { armed })
+    }
+}
+
+impl DueItems {
+    fn armed(&self, database: Uuid) -> Vec<crate::Obligation> {
+        self.armed.lock().unwrap().get(&database).cloned().unwrap_or_default()
+    }
+
+    fn at(&self, database: Uuid, reason: crate::ObligationReason) -> Option<i64> {
+        self.armed(database).into_iter().find(|obligation| obligation.reason == reason).map(|obligation| obligation.at.0)
+    }
+}
+
+#[tokio::test]
+async fn an_erase_is_acknowledged_only_after_the_control_plane_holds_its_erasure_deadline() {
+    use crate::ObligationReason;
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, &log, 1).await;
+    let due = Arc::new(DueItems::default());
+    writer.options.obligation_sink = Some(due.clone());
+    writer.transact(&put(1, 1, "erased")).await.unwrap();
+    writer.transact(&erase(2, 1)).await.unwrap();
+    let armed = due.at(DATABASE, ObligationReason::ErasureDeadline).expect("the erase's reply waits for the armed deadline");
+    let deadline = writer.finish_key_rotation().await.unwrap().expect("the erase rotated the generation").unreadable_by.0;
+    assert_eq!(armed, deadline + 60_000_000);
+    assert_eq!(due.armed(DATABASE), writer.obligations().await.unwrap(), "the sink holds the full set, not a delta");
+}
+
+#[tokio::test]
+async fn an_erase_whose_obligations_fail_to_arm_is_still_acknowledged_and_the_next_reclaim_pass_arms_them() {
+    use crate::ObligationReason;
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, &log, 1).await;
+    let due = Arc::new(DueItems::default());
+    due.failing.store(true, Ordering::SeqCst);
+    writer.options.obligation_sink = Some(due.clone());
+    writer.transact(&put(1, 1, "erased")).await.unwrap();
+    let receipt = writer.transact(&erase(2, 1)).await.expect("the committed erase is acknowledged");
+    assert!(matches!(receipt.erasure, Some(Erasure::Armed { .. })), "the erase committed: {:?}", receipt.erasure);
+    assert!(due.armed(DATABASE).is_empty());
+
+    due.failing.store(false, Ordering::SeqCst);
+    writer.reclaim_keys().await.unwrap();
+    assert!(due.at(DATABASE, ObligationReason::ErasureDeadline).is_some(), "the next reclaim pass arms what the erase owes");
+    assert_eq!(due.armed(DATABASE), writer.obligations().await.unwrap());
+}
+
+#[tokio::test]
+async fn an_erasure_deadline_armed_at_commit_outlives_its_holder_and_a_holder_woken_when_it_fires_destroys_the_generation() {
+    use crate::ObligationReason;
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, &log, 1).await;
+    let keys = writer.stream.keys.clone();
+    let due = Arc::new(DueItems::default());
+    writer.options.obligation_sink = Some(due.clone());
+    writer.transact(&put(1, 1, "erased")).await.unwrap();
+    writer.transact(&erase(2, 1)).await.unwrap();
+    let retired = writer.finish_key_rotation().await.unwrap().expect("the erase rotated the generation").generation - 1;
+    drop(writer);
+    log.release(Epoch(1), None).await.unwrap();
+
+    let fires = due.at(DATABASE, ObligationReason::ErasureDeadline).expect("the stub holds the erasure deadline");
+    cell.at(fires);
+    let mut woken = cell.writer(DATABASE, &log, 2).await;
+    woken.reclaim_keys().await.unwrap();
+    assert!(keys.destroyed(retired).await.unwrap(), "the erasure deadline destroys the retired generation");
+    assert!(woken.obligations().await.unwrap().is_empty(), "the woken holder settles what the database owed");
+}
+
 #[tokio::test]
 async fn a_park_right_after_an_erase_hands_over_its_erasure_deadline() {
     use crate::{Obligation, ObligationReason};

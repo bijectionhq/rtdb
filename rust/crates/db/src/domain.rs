@@ -88,6 +88,7 @@ pub struct DomainStorage {
     units: UnitStore,
     buffers: Arc<BufferPool>,
     waker: Option<Arc<dyn crate::DescendantWaker>>,
+    obligation_sink: Option<Arc<dyn crate::ObligationSink>>,
 }
 
 impl DomainStorage {
@@ -116,12 +117,17 @@ impl DomainStorage {
         let units = UnitStore::new(store, unit_keys);
         let store: Arc<dyn ObjectStore> = Arc::new(units.clone());
         let buffers = Arc::new(BufferPool::new(Arc::clone(&store), options.buffer_bytes));
-        Ok(Self { domain, store, keys, options, ledger_key: Arc::default(), units, buffers, waker: None })
+        Ok(Self { domain, store, keys, options, ledger_key: Arc::default(), units, buffers, waker: None, obligation_sink: None })
     }
 
     /// The same domain, whose holders ask `waker` to start a parked descendant that owes one of their erasure notices.
     pub fn with_waker(self, waker: Arc<dyn crate::DescendantWaker>) -> Self {
         Self { waker: Some(waker), ..self }
+    }
+
+    /// The same domain, whose holders arm `sink` with their obligations before acknowledging a commit that changes them.
+    pub fn with_obligation_sink(self, sink: Arc<dyn crate::ObligationSink>) -> Self {
+        Self { obligation_sink: Some(sink), ..self }
     }
 
     /// Whether `inc`'s newest registered root has yet to apply an erasure notice one of its ancestors wrote; the control
@@ -179,6 +185,7 @@ impl DomainStorage {
             domain: self.domain.as_str().to_owned(),
             erasure_observer: self.options.erasure_observer.clone(),
             waker: self.waker.clone(),
+            obligation_sink: self.obligation_sink.clone(),
             retired_generation_grace: self.options.retired_generation_grace,
             ledgers: Arc::new(match holder {
                 Some((_, signer)) => Ledgers::Holder(HolderLedgers {

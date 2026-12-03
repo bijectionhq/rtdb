@@ -34,9 +34,13 @@ impl MultiDatabase {
     /// One reclaim pass: applies the erasure notices of this incarnation's ancestors, then reclaims keys.
     pub async fn reclaim_keys(&mut self) -> Result<ReclaimedKeys> {
         Box::pin(async move {
-            self.apply_erasure_notices().await?;
-            self.wake_laggards().await?;
-            self.reclaim_generations().await
+            let reclaimed = async {
+                self.apply_erasure_notices().await?;
+                self.wake_laggards().await?;
+                self.reclaim_generations().await
+            }.await;
+            self.arm_obligations().await;
+            reclaimed
         }).await
     }
 

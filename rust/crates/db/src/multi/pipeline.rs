@@ -947,6 +947,9 @@ async fn burst(
                 return;
             }
         };
+        if waiters.iter().any(|(work, original_timed)| !original_timed && super::obligation_sink::revokes_custody(&work.request)) {
+            database_guard.arm_obligations().await;
+        }
         for ((work, original_timed), position) in waiters.into_iter().zip(positions) {
             if original_timed {
                 let result = async {

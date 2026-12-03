@@ -252,6 +252,9 @@ contract HostedMulti {
         -- Every route to idle, whether an orderly park, a crash, a takeover or a drain, leaves the control plane a durable due item that activates the database for each of its timed obligations, armed before the tenure is released.
         -- The obligations are the retired generation's retirement and erasure deadlines, the next wake of a descendant that lags an erasure notice, and an immediate wake for a rotation whose deadline is not yet recorded.
         -- An orderly park returns them, and storage folds the same from the newest root and the journal tail without the ledger key or any write, so a holder that never parked leaves nothing owed unarmed.
+        -- A serving holder also arms them once each commit that changes them is durable and before that commit is acknowledged: an erase, the start of a key rotation, its recorded retirement, an applied erasure notice and a custody revocation.
+        -- Each arm carries the database's full obligation set, and the control plane keeps each item at the earliest time any arm named for it.
+        -- An arm that fails does not withhold the acknowledgement of a commit that is already durable: it raises an incident, and the next reclaim pass or the control plane's tend arms the items again.
         -- Wake verifies the cut and uses the same commissioned journal anchor, object namespace and generation vault namespace.
         -- A planned regional move reserves the destination and verifies its replay base while source grants remain open.
         -- The destination accepts the exact authorized move in its signed activation work queue.
