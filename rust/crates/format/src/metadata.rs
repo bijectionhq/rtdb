@@ -237,8 +237,15 @@ pub struct MetadataBuilder {
     iids: Option<crate::IidPrefixRange>,
     recency_branches: bool,
     blooms: Blooms,
-    /// `None` once a leaf is installed from prepared statistics, whose page the builder never saw.
-    sketches: Option<BTreeMap<String, Vec<u8>>>,
+    sketches: SketchFold,
+}
+
+/// Whether a builder folds its pages' column sketches into the file.
+enum SketchFold {
+    Off,
+    Folding(BTreeMap<String, Vec<u8>>),
+    /// A leaf was installed from prepared statistics, whose page the builder never saw, so the file carries none.
+    Incomplete,
 }
 
 struct LeafMetadata {
@@ -254,7 +261,7 @@ pub struct PreparedLeafMetadata(Arc<(LeafMetadata, StatsSeed, Arc<MemoryReservat
 
 impl PreparedLeafMetadata {
     pub fn new(batch: &RecordBatch, memory: &Arc<MemoryBudget>, seed: StatsSeed) -> Result<Self> {
-        let mut reservation = memory.reserve(page_metadata_reservation(batch)?)?;
+        let mut reservation = memory.reserve(page_metadata_reservation(batch, false)?)?;
         let page = LeafMetadata::measure(batch, false, Blooms { all: false, seed }, 0)?;
         retain_leaf_metadata(&mut reservation, &page.columns)?;
         Ok(Self(Arc::new((page, seed, reservation))))
@@ -267,8 +274,11 @@ fn retain_leaf_metadata(reservation: &mut Arc<MemoryReservation>, columns: &Leaf
     if retained > reserved.bytes() { reserved.grow_to(retained) } else { reserved.shrink_to(retained) }
 }
 
-fn page_metadata_reservation(page: &RecordBatch) -> Result<usize> {
+fn page_metadata_reservation(page: &RecordBatch, sketched: bool) -> Result<usize> {
     let mut bytes = page.get_array_memory_size().checked_mul(4).and_then(|size| size.checked_add(65_536)).ok_or_else(|| invalid("Page metadata reservation overflow"))?;
+    if sketched {
+        bytes = bytes.checked_add(sketch_scratch(page)?).ok_or_else(|| invalid("Page metadata reservation overflow"))?;
+    }
     let mut arrays: Vec<_> = page.columns().iter().map(|array| array.to_data()).collect();
     // Byte-backed arrays also use a buffer for sorting the positions that build a Bloom bitmap.
     while let Some(array) = arrays.pop() {
@@ -282,6 +292,18 @@ fn page_metadata_reservation(page: &RecordBatch) -> Result<usize> {
         arrays.extend(array.child_data().iter().cloned());
     }
     Ok(bytes)
+}
+
+/// The page's own sketch of each put column, and the copy of the file's sketches the fold builds beside it.
+fn sketch_scratch(page: &RecordBatch) -> Result<usize> {
+    let Ok(op) = page.schema().field_with_name("op").cloned() else { return Ok(0) };
+    let DataType::Union(legs, _) = op.data_type() else { return Ok(0) };
+    let Some((_, put)) = legs.iter().find(|(_, leg)| leg.name() == "put") else { return Ok(0) };
+    let DataType::Struct(columns) = put.data_type() else { return Ok(0) };
+    columns.iter().try_fold(0usize, |bytes, column| {
+        column.name().len().checked_add(crate::hll::DEFAULT_REGISTER_COUNT * 4 + 256).and_then(|size| size.checked_mul(2))
+            .and_then(|size| bytes.checked_add(size)).ok_or_else(|| invalid("Page metadata reservation overflow"))
+    })
 }
 
 fn retained_node_bytes(node: &MetadataNode) -> Result<usize> {
@@ -310,7 +332,13 @@ impl MetadataBuilder {
     pub fn new(recency_branches: bool, calculate_blooms: bool, seed: StatsSeed) -> Self {
         Self { nodes: Vec::new(), column_count: 0, page_count: 0, row_count: 0,
             temporal: crate::log::proto::TemporalMetadata::default(), iids: None, recency_branches,
-            blooms: Blooms { all: calculate_blooms, seed }, sketches: Some(BTreeMap::new()) }
+            blooms: Blooms { all: calculate_blooms, seed }, sketches: SketchFold::Off }
+    }
+
+    /// This builder folding each page's column sketches into the file, as a compaction or rewrite output carries them.
+    pub fn sketching(mut self) -> Self {
+        self.sketches = SketchFold::Folding(BTreeMap::new());
+        self
     }
 
     pub fn write_nil(&mut self) -> Result<usize> { self.push(MetadataNode::Nil) }
@@ -333,11 +361,12 @@ impl MetadataBuilder {
         let base = i32::try_from(self.column_count).map_err(invalid)?;
         let page = LeafMetadata::measure(batch, self.recency_branches, self.blooms, base)?;
         let sketched = match &self.sketches {
-            Some(sketches) => Some(fold_sketches(sketches, crate::hll::from_event_batch(batch, 0..batch.num_rows(), self.blooms.seed)?)?),
-            None => None,
+            SketchFold::Folding(sketches) =>
+                Some(fold_sketches(sketches, crate::hll::from_event_batch(batch, 0..batch.num_rows(), self.blooms.seed)?)?),
+            SketchFold::Off | SketchFold::Incomplete => None,
         };
         let index = self.append_leaf(&page, page.columns.clone())?;
-        self.sketches = sketched;
+        if let Some(sketches) = sketched { self.sketches = SketchFold::Folding(sketches); }
         Ok(index)
     }
 
@@ -346,7 +375,7 @@ impl MetadataBuilder {
         let (page, seed, retained) = prepared.0.as_ref();
         if self.recency_branches || self.blooms.all { return Err(invalid("Prepared statistics require L0 metadata")); }
         if *seed != self.blooms.seed { return Err(invalid("Prepared statistics were hashed under another lineage's seed")); }
-        self.sketches = None;
+        if matches!(self.sketches, SketchFold::Folding(_)) { self.sketches = SketchFold::Incomplete; }
         let base = i32::try_from(self.column_count).map_err(invalid)?;
         let LeafSource::Page(columns) = page.columns.0.as_ref() else { unreachable!("Prepared statistics are constructed from a page"); };
         if base == 0 || !crate::statistics::has_child_offsets(columns) {
@@ -377,7 +406,7 @@ impl MetadataBuilder {
 
     /// The returned reservation covers the retained leaf through serialization.
     pub fn write_leaf_reserved(&mut self, batch: &RecordBatch, memory: &Arc<MemoryBudget>) -> Result<(usize, Arc<MemoryReservation>)> {
-        let reservation = memory.reserve(page_metadata_reservation(batch)?)?;
+        let reservation = memory.reserve(page_metadata_reservation(batch, self.is_sketching())?)?;
         self.write_charged_leaf(batch, reservation)
     }
 
@@ -387,7 +416,7 @@ impl MetadataBuilder {
         batch: &RecordBatch,
         memory: &Arc<MemoryBudget>,
     ) -> Result<(usize, Arc<MemoryReservation>, Option<rtdb_trie::Summary>)> {
-        let reservation = memory.reserve(page_metadata_reservation(batch)?)?;
+        let reservation = memory.reserve(page_metadata_reservation(batch, self.is_sketching())?)?;
         let summary = crate::data::EventBatch::new(batch.clone())?.summary(|header| {
             u64::try_from(header.position?.transaction.0).ok().map(rtdb_types::kernel::Pos)
         })?;
@@ -409,7 +438,8 @@ impl MetadataBuilder {
 
     /// Admits schema construction and serialization for the accumulated metadata.
     pub fn serialization_bound(&self) -> Result<usize> {
-        let sketches = self.sketches.iter().flatten().try_fold(0usize, |bytes, (name, sketch)| {
+        let held = match &self.sketches { SketchFold::Folding(sketches) => Some(sketches), SketchFold::Off | SketchFold::Incomplete => None };
+        let sketches = held.into_iter().flatten().try_fold(0usize, |bytes, (name, sketch)| {
             name.len().checked_add(sketch.len()).and_then(|size| size.checked_mul(4)).and_then(|size| size.checked_add(64))
                 .and_then(|size| bytes.checked_add(size)).ok_or_else(metadata_size)
         })?;
@@ -417,6 +447,8 @@ impl MetadataBuilder {
             retained_node_bytes(node)?.checked_mul(8).and_then(|size| bytes.checked_add(size)).ok_or_else(metadata_size)
         })
     }
+
+    fn is_sketching(&self) -> bool { matches!(self.sketches, SketchFold::Folding(_)) }
 
     /// The `iid` prefixes of every leaf written so far, `None` before any row: what the file's summary records.
     pub fn iid_prefixes(&self) -> Option<crate::IidPrefixRange> { self.iids }
@@ -427,8 +459,8 @@ impl MetadataBuilder {
         };
         let file = MetadataFile::from_nodes(self.nodes, self.recency_branches)?;
         let file = match &self.sketches {
-            Some(sketches) => file.with_column_sketches(sketches)?,
-            None => file,
+            SketchFold::Folding(sketches) => file.with_column_sketches(sketches)?,
+            SketchFold::Off | SketchFold::Incomplete => file,
         };
         Ok((file, metadata))
     }

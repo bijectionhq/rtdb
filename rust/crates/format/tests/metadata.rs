@@ -285,7 +285,7 @@ fn a_sealed_meta_file_carries_the_union_of_its_pages_column_sketches() {
     let data = write_file(&first.schema(), &[first.clone(), second.clone()]).unwrap();
     let memory = MemoryBudget::new(16 << 20);
     let seed = StatsSeed::for_tests();
-    let mut metadata = MetadataBuilder::new(true, true, seed);
+    let mut metadata = MetadataBuilder::new(true, true, seed).sketching();
     let one = metadata.write_leaf(&first).unwrap();
     let two = metadata.write_leaf(&second).unwrap();
     metadata.write_recency_branch(vec![(Timestamp(100), one), (Timestamp::MAX, two)]).unwrap();
@@ -302,8 +302,12 @@ fn a_sealed_meta_file_carries_the_union_of_its_pages_column_sketches() {
     assert_eq!(hll::Hll::from_bytes(sketches["v"].clone()).unwrap().estimate().round(), 3.0);
     assert_eq!(MetadataFile::read(metadata.write().unwrap().into()).unwrap().column_sketches().unwrap(), Some(expected));
 
+    let mut flushed = MetadataBuilder::new(true, true, seed);
+    flushed.write_leaf(&first).unwrap();
+    assert_eq!(flushed.finish().unwrap().0.column_sketches().unwrap(), None, "a builder not asked to sketch, as a flush's, carries none");
+
     let prepared = PreparedLeafMetadata::new(&copy_event_batch_with_recency(&[put(1, 10)], None, None, false).unwrap(), &memory, seed).unwrap();
-    let mut unseen = MetadataBuilder::new(false, false, seed);
+    let mut unseen = MetadataBuilder::new(false, false, seed).sketching();
     unseen.write_prepared_leaf(&prepared, &memory).unwrap();
     assert_eq!(unseen.finish().unwrap().0.column_sketches().unwrap(), None, "a page the builder never saw leaves the file without sketches");
 }

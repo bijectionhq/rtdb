@@ -289,7 +289,7 @@ fn normalize_to_files(schema: &OutputSchema, config: &MergeConfig, memory: &Arc<
 ) -> Result<(u64, rtdb_format::log::proto::publication::Summary, RunIndexRef)> {
     let directory = data_path.parent().ok_or_else(|| crate::invalid("Output path has no parent"))?;
     let arrow_schema = schema.schema()?;
-    let mut output = FinalWriter { data: ArrowFileWriter::new_bounded_reserved(create_file(data_path)?, &arrow_schema, disk_remaining(directory, config.temporary_byte_limit)?, memory)?, metadata: MetadataBuilder::new(schema.recency, true, seed), schema, arrow_schema, memory, metadata_charges: Vec::new(), cancellation, directory, disk_limit: config.temporary_byte_limit };
+    let mut output = FinalWriter { data: ArrowFileWriter::new_bounded_reserved(create_file(data_path)?, &arrow_schema, disk_remaining(directory, config.temporary_byte_limit)?, memory)?, metadata: MetadataBuilder::new(schema.recency, true, seed).sketching(), schema, arrow_schema, memory, metadata_charges: Vec::new(), cancellation, directory, disk_limit: config.temporary_byte_limit };
     pages(&mut output)?;
     limit_writer(&mut output.data, directory, config.temporary_byte_limit)?;
     let mut data = output.data.finish()?;

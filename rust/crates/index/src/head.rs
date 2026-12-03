@@ -531,7 +531,7 @@ mod tests {
         let registered = empty.catalog.with_allocations_of(&registry()).unwrap();
         let head = HeadState::from_parts(registered, Arc::clone(&empty.meta), live, LineageKeys::for_tests()).unwrap();
         let flushed = head.step(Pos(4), &flush(docs(), 3, 10)).unwrap();
-        let (taints, _notice) = crate::catalog::Taint::erased(Pos(5), vec![(docs(), event(&docs(), 2).iid)]);
+        let (taints, _notice) = crate::catalog::Taint::erased(Pos(5), Timestamp(5), vec![(docs(), event(&docs(), 2).iid)]);
         let erased = flushed.step(Pos(5), &taints[0]).unwrap();
         (flushed, erased)
     }
@@ -543,7 +543,7 @@ mod tests {
 
         let events: Vec<_> = ids.iter().map(|id| event(&docs(), *id)).collect();
         let page = rtdb_format::data::copy_event_batch_with_recency(&events, None, None, false).unwrap();
-        let mut metadata = rtdb_format::metadata::MetadataBuilder::new(false, true, LineageKeys::for_tests().stats_seed());
+        let mut metadata = rtdb_format::metadata::MetadataBuilder::new(false, true, LineageKeys::for_tests().stats_seed()).sketching();
         metadata.write_leaf(&page).unwrap();
         let bytes = metadata.finish().unwrap().0.write().unwrap();
         let (data, meta) = (allocated(20), allocated(21));
