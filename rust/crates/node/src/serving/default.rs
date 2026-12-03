@@ -179,11 +179,11 @@ impl ServingDriver for DefaultServing {
     }
 
     async fn check_local_store_basis(
-        &self, _basis: Basis, ranges: &[KeyRange], cancellation: &CancellationToken,
+        &self, basis: Basis, ranges: &[KeyRange], cancellation: &CancellationToken,
         #[cfg(feature = "multi")] _turn: Option<&super::StoreReadTurn>,
     ) -> Result<()> {
         if ranges.iter().any(needs_closure_check) {
-            self.store_snapshot(At::Latest, cancellation).await?.index.require_store_closure_ready(ranges)?;
+            self.store_snapshot(At::Latest, cancellation).await?.index.require_store_closure_ready_at(ranges, basis)?;
         }
         Ok(())
     }
@@ -385,7 +385,7 @@ impl ServingDriver for DefaultServing {
                 view.floor.position(), view.index.store_history_floor(),
             ));
             view.index.view(MAIN_BRANCH, At::Latest, Layer::Merged, self.clock.now())?;
-            view.index.require_store_closure_ready(&watch.ranges)?;
+            view.index.require_store_closure_ready_at(&watch.ranges, watch.after)?;
             let result = watch.inspect(&view.store_touches, floor, head)?;
             if result.touched.is_some() || tokio::time::Instant::now() >= watch.deadline {
                 return Ok(result);
@@ -402,7 +402,7 @@ impl ServingDriver for DefaultServing {
     async fn changed_store_keys(&self, changes: &StoreChanges, cancellation: &CancellationToken) -> Result<StoreChangedKeys> {
         let view = self.store_snapshot(At::Latest, cancellation).await?;
         view.index.view(MAIN_BRANCH, At::Latest, Layer::Merged, self.clock.now())?;
-        view.index.require_store_closure_ready(changes.ranges())?;
+        view.index.require_store_closure_ready_at(changes.ranges(), changes.after)?;
         let head = view.index.head().basis;
         let floor = view.floor.max(Basis::new(head.incarnation(), view.index.store_history_floor()));
         let start = view.changes.partition_point(|(cut, _)| cut.basis <= changes.after);

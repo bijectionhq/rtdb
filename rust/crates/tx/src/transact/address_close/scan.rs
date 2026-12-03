@@ -202,14 +202,14 @@ pub(in crate::transact) fn check_custody_observation(
 
 pub(super) fn authenticate_native_coverage(
     index: &BranchIndex, original: [u8; 16], stamp: StoreStamp, ordinal: u64,
-    input: &[u8], routes: &[ClosureRoute], policy: [u8; 32], roster: [u8; 32],
+    input: &[u8], routes: &[ClosureRoute], policy: [u8; 32], roster: [u8; 32], observed_at: u64,
 ) -> Result<Option<NativeClosureCoverage>> {
     let head = index.head();
-    if original != head.basis.incarnation() || routes.is_empty() || stamp.version >= head.basis.position() {
+    if original != head.basis.incarnation() || routes.is_empty() || stamp.version >= observed_at || observed_at > head.basis.position() {
         return Ok(None);
     }
     index.require_local_custody()?;
-    let view = index.view(MAIN_BRANCH, At::Exactly(head.basis), Layer::Merged, head.system_time)?;
+    let view = index.view(MAIN_BRANCH, At::Exactly(Basis::new(original, observed_at)), Layer::Merged, head.system_time)?;
     let mut closure = [0; 24];
     closure[..16].copy_from_slice(&stamp.encode());
     closure[16..].copy_from_slice(&ordinal.to_be_bytes());
@@ -219,7 +219,7 @@ pub(super) fn authenticate_native_coverage(
     let writer_at_fence = index.store_writer_claim_at(written).is_some_and(|writer| writer.generation < written);
     if !admits_native_completion_observation(
         fence.key == fence_key, fence.written.incarnation() == original && writer_at_fence,
-        stamp.version, written, head.basis.position(), fence.value.as_deref() == Some(expected_fence.as_slice()),
+        stamp.version, written, observed_at, fence.value.as_deref() == Some(expected_fence.as_slice()),
     ) { return Ok(None); }
     let input_sha256: [u8; 32] = Sha256::digest(input).into();
     let mut hash = Sha256::new();
@@ -236,7 +236,7 @@ pub(super) fn authenticate_native_coverage(
         let receipt = encoding::decode::<NativeCompletion>(raw).map_err(|_| invalid())?;
         if !admits_native_completion_observation(
             entry.key == key, entry.written == receipt.published && receipt.published.incarnation() == original,
-            stamp.version, receipt.published.position(), head.basis.position(),
+            stamp.version, receipt.published.position(), observed_at,
             receipt.input_sha256 == input_sha256 && receipt.coverage.transcript_sha256 != [0; 32],
         ) { return Err(invalid()); }
         hash.update(route.queue_source());
@@ -244,7 +244,7 @@ pub(super) fn authenticate_native_coverage(
         hash.update(receipt.coverage.contributors.to_be_bytes());
         hash.update(receipt.coverage.transcript_sha256);
     }
-    Ok(Some(NativeClosureCoverage { observed_at: head.basis.position(), commitment: hash.finalize().into() }))
+    Ok(Some(NativeClosureCoverage { observed_at, commitment: hash.finalize().into() }))
 }
 
 fn ordered_suffix(key: &[u8], prefix: &[u8]) -> Result<OrderedPosition> {

@@ -5,6 +5,8 @@
     "--crate-type=lib"
   ],
   "required_functions": {
+    "proof::closure_floor::covers_closure_floor": "rust/crates/index/src/branches/store/closure_fence/admission.rs",
+    "proof::a_retained_raw_basis_cannot_use_a_later_settlement": "verification/verus/erase_kernel/proof.rs",
     "proof::marker_emission::marker_inventory_start": "rust/crates/tx/src/transact/address_close/marker/emission.rs",
     "proof::marker_emission::marker_key_frame": "rust/crates/tx/src/transact/address_close/marker/emission.rs",
     "proof::a_marker_inventory_accepts_long_history_and_keeps_the_exact_end": "verification/verus/erase_kernel/proof.rs",
@@ -59,6 +61,22 @@
     "proof::recovered_census_keeps_the_closing_store_cut_and_the_older_cut_distinct": "verification/verus/erase_kernel/proof.rs"
   },
   "controls": {
+    "serve_a_raw_basis_before_settlement": {
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/branches/store/closure_fence/admission.rs",
+          "find": "    same_original && 0 < settled && settled <= served\n}",
+          "replace": "    same_original && 0 < settled\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/branches/store/closure_fence/admission.rs",
+          "function": "covers_closure_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "read_native_completion_from_a_different_publication": {
       "mutate": [
         {

@@ -1116,13 +1116,13 @@ impl Committed {
     }
 
     /// Validate a materialized Store reply against the current journal, without applying its suffix.
-    pub(crate) async fn require_retained_store_delivery(&self, stream: &Stream, basis: Basis, ranges: &[KeyRange]) -> Result<()> {
+    pub(crate) async fn require_retained_store_delivery(&self, stream: &Stream, oldest: Basis, served: Basis, ranges: &[KeyRange]) -> Result<()> {
         let index = self.transactions.index();
         let floor = self.store_purge_floor.max(index.store_history_floor());
-        if basis.position() < floor {
+        if oldest.position() < floor {
             return Err(store_delivery_expired());
         }
-        index.require_store_closure_ready(ranges)?;
+        index.require_store_closure_ready_at(ranges, served)?;
         let check_closures = ranges.iter().any(needs_closure_check);
         let end = stream.head().await?;
         if end < self.head {
@@ -1153,7 +1153,7 @@ impl Committed {
                         }
                     }
                     Record::StorePurgeFloor { keep_from, .. } | Record::StorePurgeReclaim { keep_from, .. }
-                        if basis.position() < keep_from => return Err(store_delivery_expired()),
+                        if oldest.position() < keep_from => return Err(store_delivery_expired()),
                     Record::Checkpoint(cut) if cut.restore => return Err(journal_record_regressed(self.head)),
                     Record::DeploymentRetirement { .. } => return Err(Anomaly::new(
                         rtdb_types::AnomalyCategory::NotFound, "rtdb/deployment-retired",

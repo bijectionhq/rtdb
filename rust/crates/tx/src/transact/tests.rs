@@ -949,6 +949,50 @@ fn closure_scan_retires_unique_lease_edges_and_the_exact_expiry_key() {
     assert_ne!(coverage.commitment, [0; 32]);
     let replace = admit(record_custody(14, 8, [1; 32].to_vec()));
     assert!(state.resolve(&replace, 9, Timestamp(90), DEFAULT, &claims()).is_err());
+
+    let settlement_key = [b"\x00\x04hostowned.closure-settlement.v1\0\x01".as_slice(), &INCARNATION, &order].concat();
+    let inventory_commitment = [3u8; 32];
+    let disposition_commitment = [4u8; 32];
+    let mut observed_close = original.request().clone();
+    observed_close.at = coverage.observed_at;
+    let settlement = |key, since, native| admit(store_append(key, since,
+        vec![KeyRange { start: settlement_key.clone(), end: Some([settlement_key.as_slice(), &[0]].concat()) }],
+        vec![StoreWrite { key: settlement_key.clone(), key_stamp: None, value_stamp: None, value: Some(serde_json::to_vec(&serde_json::json!({
+            "close": { "epoch": &observed_close }, "native_commitment": native,
+            "inventory_commitment": inventory_commitment, "disposition_commitment": disposition_commitment,
+        })).unwrap()) }], Window::default()));
+    assert_eq!(refused(&state, &settlement(15, 8, [8; 32]), 9, 90), "rtdb.store/closure-settlement-unready");
+    let prepared = plan(&state, &settlement(16, 8, coverage.commitment), 9, 90, DEFAULT);
+    let TransactionRecord::Tx(tx) = prepared.record() else { panic!("expected a settlement"); };
+    let mut missing_floor = tx.clone();
+    use rtdb_index::branches::store::closure_fence::{PendingClosure, closure_ready_from_key};
+    let floor = closure_ready_from_key(route.partition);
+    missing_floor.effects.retain(|effect| !matches!(effect, BranchEffect::Write { event, .. } if event.id == EntityId::Binary(floor.clone())));
+    assert!(state.clone().apply(9, TransactionRecord::Tx(missing_floor)).is_err());
+    let mut missing_close = tx.clone();
+    missing_close.effects.retain(|effect| !matches!(effect, BranchEffect::Write { event, .. } if event.image.is_none()));
+    assert!(state.clone().apply(9, TransactionRecord::Tx(missing_close)).is_err());
+
+    let mut neighbor = state.clone();
+    let next_close = admit(request(17, close.ops.clone()));
+    commit(&mut neighbor, 9, &next_close);
+    commit(&mut neighbor, 10, &settlement(18, 9, coverage.commitment));
+    let neighbor_view = neighbor.index().view(MAIN_BRANCH, At::Latest, Layer::Merged, Timestamp(100)).unwrap();
+    assert_eq!(neighbor_view.require_closure_ready_for_key(&claim_group).unwrap_err().code, "rtdb.store/derivative-building");
+    let pending = PendingClosure { partition: route.partition, required: basis(5),
+        stamp: StoreStamp { micros: 50, version: 5 }, ordinal: 1 << 63 };
+    assert!(neighbor_view.store_value(&pending.bytes().0).unwrap().is_none());
+    let next = PendingClosure { required: basis(9), stamp: StoreStamp { micros: 90, version: 9 }, ..pending };
+    assert_eq!(neighbor_view.store_value(&next.bytes().0).unwrap(), Some(next.bytes().1.as_slice()));
+
+    apply(&mut state, 9, prepared.record()).unwrap();
+    let current = state.index().view(MAIN_BRANCH, At::Latest, Layer::Merged, Timestamp(90)).unwrap();
+    current.require_closure_ready_for_key(&claim_group).unwrap();
+    let retained = state.index().view(MAIN_BRANCH, At::Exactly(basis(4)), Layer::Merged, Timestamp(90)).unwrap();
+    assert_eq!(retained.require_closure_ready_for_key(&claim_group).unwrap_err().code, "rtdb.store/derivative-building");
+    let old_range = KeyRange { start: another_route.place_prefix(17), end: None };
+    assert_eq!(state.index().require_store_closure_ready_at(&[old_range], basis(8)).unwrap_err().code,
+        "rtdb.store/derivative-building");
 }
 
 #[test]

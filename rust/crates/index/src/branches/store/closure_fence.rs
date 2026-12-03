@@ -3,6 +3,8 @@ use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Result, rtdb_v1::{At, Basis
 
 use super::{BranchEffect, BranchIndex, BranchView, KeyRange, Projection, StoreRead, StoreStamp, store_table};
 
+mod admission;
+
 pub const EPOCH: &[u8] = b"owned.address-epoch.v1";
 pub const EPOCH_SEED: &[u8] = b"owned.address-epoch-seed.v1";
 pub const CLOSED: &[u8] = b"owned.address-closure.v1";
@@ -27,7 +29,8 @@ const PARTITIONS: &[u8] = &[0, 16];
 const PARTITIONS_END: &[u8] = &[0, 17];
 const STORE: u8 = 32;
 const PENDING: &[u8] = b"\x00\x04hostowned.closure-pending.v1\x00\x01";
-const PRIVATE_ROWS: &[&[u8]] = &[PENDING, SCAN_ROUTES, SCAN_PROGRESS, SCANNED, SCAN_NATIVE_COMPLETION];
+const READY_FROM: &[u8] = b"\x00\x04hostowned.closure-ready-from.v1\x00\x01";
+const PRIVATE_ROWS: &[&[u8]] = &[PENDING, READY_FROM, SCAN_ROUTES, SCAN_PROGRESS, SCANNED, SCAN_NATIVE_COMPLETION];
 const ORDERS: &[&[u8]] = &[EPOCH, EPOCH_SEED, CLOSED, EPOCH_CLOSE_WINDOW, EPOCH_CLOSE_ROUTES, FACT_CLOSED, FACT_CLOSE_POLICY, FACT_CLOSE_ROUTES, QUEUE, MARKER_PUBLICATION];
 const INVENTORY: &[&[u8]] = &[CONTRIBUTION, FACT_CONTRIBUTION];
 
@@ -48,6 +51,12 @@ impl PendingClosure {
         let value = [self.required.incarnation().as_slice(), &stamp, &ordinal].concat();
         (key, value)
     }
+}
+
+/// A settlement writes this point at its deciding version. Older raw reads
+/// cannot claim the survivor state at that partition.
+pub fn closure_ready_from_key(partition: [u8; 16]) -> Vec<u8> {
+    [READY_FROM, &partition].concat()
 }
 
 fn control_prefix<'k>(key: &'k [u8], namespaces: &[&[u8]]) -> Option<&'k [u8]> {
@@ -118,16 +127,16 @@ fn control_read(range: &KeyRange) -> bool {
     })
 }
 
-fn pending_partitions(range: &KeyRange) -> Option<KeyRange> {
+fn partition_points(range: &KeyRange, namespace: &[u8]) -> Option<KeyRange> {
     if !needs_closure_check(range) {
         return None;
     }
     let start = range.start.strip_prefix(PARTITIONS).unwrap_or_default();
-    let lower = [PENDING, &start[..start.len().min(16)]].concat();
+    let lower = [namespace, &start[..start.len().min(16)]].concat();
     let upper = match range.end.as_deref().and_then(|end| end.strip_prefix(PARTITIONS)) {
-        Some(end) if end.len() <= 16 => [PENDING, end].concat(),
-        Some(end) => prefix_successor(&[PENDING, &end[..16]].concat()).expect("The pending partition has an upper bound"),
-        None => prefix_successor(PENDING).expect("The pending namespace has an upper bound"),
+        Some(end) if end.len() <= 16 => [namespace, end].concat(),
+        Some(end) => prefix_successor(&[namespace, &end[..16]].concat()).expect("The closure partition has an upper bound"),
+        None => prefix_successor(namespace).expect("The closure namespace has an upper bound"),
     };
     Some(KeyRange { start: lower, end: Some(upper) })
 }
@@ -142,9 +151,9 @@ fn pending_ranges_cover_every_close_in_the_exact_partition() {
     let (neighbor, _) = PendingClosure { partition: [3; 16], ..pending }.bytes();
     let start = [PARTITIONS, &partition, &[17, 7]].concat();
     let end = [start.as_slice(), &[0]].concat();
-    let exact = pending_partitions(&KeyRange { start, end: Some(end) }).expect("A data range needs its closure fence");
+    let exact = partition_points(&KeyRange { start, end: Some(end) }, PENDING).expect("A data range needs its closure fence");
     assert!(exact.contains(&first) && exact.contains(&next) && !exact.contains(&neighbor));
-    let ends_before = pending_partitions(&KeyRange { start: PARTITIONS.to_vec(), end: Some([PARTITIONS, &partition].concat()) }).unwrap();
+    let ends_before = partition_points(&KeyRange { start: PARTITIONS.to_vec(), end: Some([PARTITIONS, &partition].concat()) }, PENDING).unwrap();
     assert!(!ends_before.contains(&first));
     assert_ne!(first, next);
 }
@@ -164,20 +173,26 @@ pub fn check_unapplied_closures(effects: &[BranchEffect], ranges: &[KeyRange]) -
     let mut keys = effects.iter().filter_map(|effect| match effect {
         BranchEffect::Write { branch, table: written, event } if branch == MAIN_BRANCH && *written == table => {
             let EntityId::Binary(key) = &event.id else { return None; };
-            key.starts_with(PENDING).then_some(key.as_slice())
+            (key.starts_with(PENDING) || key.starts_with(READY_FROM)).then_some(key.as_slice())
         }
         _ => None,
     }).peekable();
     if keys.peek().is_none() { return Ok(()); }
-    let pending: Vec<_> = ranges.iter().filter_map(pending_partitions).collect();
-    if keys.any(|key| pending.iter().any(|range| range.contains(key))) { return Err(building()); }
+    let protected: Vec<_> = ranges.iter().flat_map(|range| {
+        [PENDING, READY_FROM].into_iter().filter_map(|namespace| partition_points(range, namespace))
+    }).collect();
+    if keys.any(|key| protected.iter().any(|range| range.contains(key))) { return Err(building()); }
     Ok(())
 }
 
 impl BranchIndex {
     pub fn require_store_closure_ready(&self, ranges: &[KeyRange]) -> Result<()> {
+        self.require_store_closure_ready_at(ranges, self.head().basis)
+    }
+
+    pub fn require_store_closure_ready_at(&self, ranges: &[KeyRange], served: Basis) -> Result<()> {
         for range in ranges { range.check()?; }
-        let mut pending = ranges.iter().filter_map(pending_partitions).peekable();
+        let mut pending = ranges.iter().filter_map(|range| partition_points(range, PENDING)).peekable();
         if pending.peek().is_none() { return Ok(()); }
         // A retained byte cut can predate the current Original's closure.
         let head = self.head();
@@ -188,11 +203,28 @@ impl BranchIndex {
                 return Err(building());
             }
         }
+        if served.incarnation() == head.basis.incarnation() && served < head.basis {
+            for range in ranges.iter().filter_map(|range| partition_points(range, READY_FROM)) {
+                view.require_closed_store_prefix(&range, served)?;
+            }
+        }
         Ok(())
     }
 }
 
 impl BranchView<'_> {
+    fn require_closed_store_prefix(&self, range: &KeyRange, served: Basis) -> Result<()> {
+        let table = store_table();
+        let Some(rows) = self.data.tables.get(&table) else { return Ok(()); };
+        for (id, _) in rows.events.range(range.ids(None, false)) {
+            let written = self.row(&table, id, self.cut().system_time).and_then(|row| row.written_basis());
+            if !written.is_some_and(|written| admission::covers_closure_floor(
+                written.incarnation() == served.incarnation(), written.position(), served.position(),
+            )) { return Err(building()); }
+        }
+        Ok(())
+    }
+
     pub fn require_closure_ready_for_key(&self, key: &[u8]) -> Result<()> {
         self.require_closure_ready(&KeyRange { start: key.to_vec(), end: Some([key, &[0]].concat()) })
     }
@@ -211,6 +243,6 @@ impl BranchView<'_> {
     }
 
     pub fn require_closure_ready(&self, range: &KeyRange) -> Result<()> {
-        self.index.require_store_closure_ready(std::slice::from_ref(range))
+        self.index.require_store_closure_ready_at(std::slice::from_ref(range), self.cut().basis)
     }
 }

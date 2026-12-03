@@ -74,11 +74,15 @@ impl OriginalFactClose {
     }
 
     pub fn native_coverage(&self, index: &BranchIndex) -> Result<Option<NativeClosureCoverage>> {
+        self.native_coverage_at(index, index.head().basis.position())
+    }
+
+    pub(super) fn native_coverage_at(&self, index: &BranchIndex, observed_at: u64) -> Result<Option<NativeClosureCoverage>> {
         let close = &self.request;
         let stamp = StoreStamp { micros: close.first_micros, version: close.first_version };
         let input = [close.source.queue_source().as_slice(), close.id.0.as_bytes()].concat();
         scan::authenticate_native_coverage(index, close.original, stamp, close.first_ordinal, &input, &self.routes,
-            self.policy_sha256, self.routes_sha256)
+            self.policy_sha256, self.routes_sha256, observed_at)
     }
 
     /// The caller validates the canonical route order before hashing it.
@@ -268,11 +272,15 @@ impl OriginalEpochClose {
     }
 
     pub fn native_coverage(&self, index: &BranchIndex) -> Result<Option<NativeClosureCoverage>> {
+        self.native_coverage_at(index, index.head().basis.position())
+    }
+
+    pub(super) fn native_coverage_at(&self, index: &BranchIndex, observed_at: u64) -> Result<Option<NativeClosureCoverage>> {
         let close = &self.request;
         let stamp = StoreStamp { micros: close.close_micros, version: close.close_version };
         let input = [close.source.queue_source().as_slice(), &close.family_token, &close.epoch.to_be_bytes()].concat();
         scan::authenticate_native_coverage(index, close.original, stamp, close.close_ordinal, &input, &self.routes,
-            self.policy_sha256, self.routes_sha256)
+            self.policy_sha256, self.routes_sha256, observed_at)
     }
 
     pub fn authenticate(index: &BranchIndex, request: EpochCloseRetirementRequest) -> Result<Option<Self>> {

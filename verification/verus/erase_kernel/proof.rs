@@ -10,10 +10,20 @@ mod marker_scan_page;
 mod marker_emission;
 #[path = "../../../rust/crates/reclaim/src/erase.rs"]
 mod production;
+#[path = "../../../rust/crates/index/src/branches/store/closure_fence/admission.rs"]
+mod closure_floor;
 
 use vstd::prelude::*;
 
 verus! {
+
+fn a_retained_raw_basis_cannot_use_a_later_settlement() {
+    let before = closure_floor::covers_closure_floor(true, 9, 8);
+    let exact = closure_floor::covers_closure_floor(true, 9, 9);
+    let later = closure_floor::covers_closure_floor(true, 9, 10);
+    let foreign = closure_floor::covers_closure_floor(false, 9, 10);
+    assert(!before && exact && later && !foreign);
+}
 
 fn a_marker_inventory_accepts_long_history_and_keeps_the_exact_end(total: usize)
     requires total >= 18,

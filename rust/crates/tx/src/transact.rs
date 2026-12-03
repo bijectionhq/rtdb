@@ -1270,7 +1270,7 @@ impl TransactState {
             seeds.check_append(append, read_guards)?;
         }
         let custody_observation = address_close::scan::has_custody_observation(append);
-        if custody_observation {
+        let settlement = if custody_observation || address_close::settlement::has_settlement(append) {
             let [write] = append.writes.as_slice() else { return Err(store_append_shape()); };
             let Some((original, _, generation, _)) = writer else { return Err(store_append_shape()); };
             if generation == 0 || close_batch.is_some() || epoch_seeds.is_some() || timed_store.is_some()
@@ -1278,8 +1278,13 @@ impl TransactState {
             {
                 return Err(store_append_shape());
             }
-            address_close::scan::check_custody_observation(write, original, read_guards)?;
-        }
+            if custody_observation {
+                address_close::scan::check_custody_observation(write, original, read_guards)?;
+                None
+            } else {
+                Some(address_close::settlement::Settlement::admit(write, original, read_guards)?)
+            }
+        } else { None };
         if append.writes.iter().chain(append.alternative.iter().flat_map(|denial| &denial.writes))
             .any(|write| is_contribution_key(&write.key)) && !writer.is_some_and(|(_, _, generation, _)| generation > 0)
         {
@@ -1579,7 +1584,8 @@ impl TransactState {
                 let ordinary_writes = || derived.iter().chain(&stamped).map(|(key, _)| key.as_slice())
                     .chain(bound_updates.keys().map(Vec::as_slice));
                 if ordinary_writes().any(|key| owns_address_key(key)
-                    || (!custody_observation && address_close::scan::is_custody_observation_key(key)))
+                    || (!custody_observation && address_close::scan::is_custody_observation_key(key))
+                    || (settlement.is_none() && address_close::settlement::is_settlement_key(key)))
                 {
                     return Err(Anomaly::incorrect("rtdb.store/address-close-overlap", "An ordinary write overlaps receiver-owned address state"));
                 }
@@ -1604,8 +1610,12 @@ impl TransactState {
                 };
                 let marker_writes = if is_denial { Vec::new() }
                     else { marker_publications.writes(&derived, &stamped, &bound_updates, stamp)? };
+                let settlement_writes = settlement.as_ref().map(|settlement| settlement.stage(view.index))
+                    .transpose()?.unwrap_or_default();
                 let bound_writes = bound_updates.into_iter().map(|(key, next)| (key, Some(next.to_be_bytes().to_vec())));
-                for (key, value) in derived.into_iter().chain(stamped).chain(bound_writes).chain(address_writes).chain(seed_writes).chain(marker_writes) {
+                for (key, value) in derived.into_iter().chain(stamped).chain(bound_writes).chain(address_writes)
+                    .chain(seed_writes).chain(marker_writes).chain(settlement_writes)
+                {
                     let id = EntityId::Binary(key);
                     // Consecutive puts and deletes keep their order, so a later write of a key wins.
                     match (value, ops.last_mut()) {
@@ -2118,7 +2128,7 @@ impl Guard {
             Self::CountAtMost { branch, range, .. } => view(branch)?.count_at_most(range, time),
             Self::Unwritten { range, since } => {
                 let store = index.view(MAIN_BRANCH, At::Latest, Layer::Merged, time)?;
-                store.require_closure_ready(range)?;
+                index.require_store_closure_ready_at(std::slice::from_ref(range), *since)?;
                 Ok(store.store_written_since(range, *since)?.is_none())
             },
             Self::RetainedStoreBasis { .. } | Self::StoreWriter { .. } | Self::SetStoreWriter { .. } | Self::HandoffStoreWriter { .. }

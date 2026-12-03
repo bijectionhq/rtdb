@@ -390,7 +390,7 @@ impl MultiServing {
                     return Err(Anomaly::unsupported("rtdb.store/unsupported", "The ordered-bytes store serves only an unlabelled database"));
                 }
                 history.index.view(MAIN_BRANCH, At::Latest, Layer::Merged, history.now)?;
-                history.index.require_store_closure_ready(changes.ranges())?;
+                history.index.require_store_closure_ready_at(changes.ranges(), changes.after)?;
                 let floor = Basis::new(self.incarnation, history.after_floor);
                 let head = Basis::new(self.incarnation, history.through);
                 let start = history.groups.partition_point(|group| group.cut.basis <= changes.after);
@@ -416,7 +416,7 @@ impl MultiServing {
                         let floor = Basis::new(self.incarnation, history.after_floor);
                         let through = Basis::new(self.incarnation, history.through);
                         history.index.view(MAIN_BRANCH, At::Latest, Layer::Merged, history.now)?;
-                        history.index.require_store_closure_ready(&watch.ranges)?;
+                        history.index.require_store_closure_ready_at(&watch.ranges, watch.after)?;
                         let result = watch.inspect(history.store_touches, floor, through)?;
                         if result.touched.is_some() || Instant::now() >= watch.deadline {
                             return Ok((result, history.generation));
