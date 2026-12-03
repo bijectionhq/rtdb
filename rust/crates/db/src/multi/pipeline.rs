@@ -349,6 +349,17 @@ impl WritePipeline {
         Ok((database.head(), database.state().generation))
     }
 
+    /// `confirmed_head`, with the newest announced root read under the same lock, so a reader leases the root its head reads.
+    pub async fn confirmed_head_with_root(&self) -> Result<(HeadState, u64, Option<rtdb_maintenance::jobs::JobRoot>)> {
+        let _settlement = self.append_settlement.lock().await;
+        let mut database = self.database.lock().await;
+        if !matches!(database.role(), Role::Writer(_)) {
+            return Err(no_writer());
+        }
+        database.confirm_linearizable().await?;
+        Ok((database.head(), database.state().generation, database.job_root()))
+    }
+
     pub async fn check_local_store_basis(&self, basis: Basis, ranges: &[KeyRange], turn: Option<&StoreReadTurn>) -> Result<()> {
         let _settlement = self.append_settlement.lock().await;
         self.database.lock().await.check_local_store_basis(basis, ranges, turn).await

@@ -141,6 +141,12 @@ pub(crate) struct Collection<'a> {
 }
 
 impl DomainStorage {
+    /// Whether `inc`'s root through `through` with top digest `digest` is still registered, so that collection walks from it.
+    /// A reader leases a root first and checks this second: once both hold, collection can no longer take the root's files.
+    pub async fn root_registered(&self, inc: Uuid, through: u64, digest: [u8; 32]) -> Result<bool> {
+        Ok(registered_root(self.store.as_ref(), inc, through, digest).await?.is_some())
+    }
+
     /// One collection pass: an object no registered or pinned root reaches is deleted once it has stayed
     /// unreachable for `collection_grace`.
     pub async fn collect(&self) -> Result<Collected> {

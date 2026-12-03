@@ -475,6 +475,20 @@ async fn a_worker_builds_a_compaction_at_the_holders_root_and_a_lost_build_is_co
 }
 
 #[tokio::test]
+async fn a_root_reads_as_registered_until_its_registration_is_gone() {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, &log, 1).await;
+    writer.transact(&put(1, 1, "first")).await.unwrap();
+    writer.flush().await.unwrap().expect("live rows are due");
+    let root = writer.job_root().expect("a flushed holder has an announced root");
+    assert!(cell.storage.root_registered(DATABASE, root.through, root.digest).await.unwrap());
+    assert!(!cell.storage.root_registered(DATABASE, root.through + 1, root.digest).await.unwrap(), "another position is another root");
+    crate::domain::unregister_roots(cell.store.as_ref(), DATABASE).await.unwrap();
+    assert!(!cell.storage.root_registered(DATABASE, root.through, root.digest).await.unwrap());
+}
+
+#[tokio::test]
 async fn concurrent_collectors_keep_a_file_whose_root_registers_mid_walk() {
     let cell = Cell::new();
     let log = cell.log(DATABASE).await;
