@@ -1,152 +1,36 @@
-//! The log and its head register (IDEAL draft 4 §2), as Logkeeper's r4 contract names them (`next::log`, `e296a974`).
+//! The log and its head register (IDEAL draft 4 §2), as Logkeeper's r4 contract names them (`next::log`, `37d6fa6c`).
 //!
-//! A database is a chain of segments; `head/<pool>/<db>` says which segment, if any, is being written.
+//! A database is a chain of segments; `head/<pool>/<hh>/<db>` says which segment, if any, is being written.
 //! [`Log::seal`] is the one handover act: it fences the current segment, prepares `next` and compares-and-sets the head.
 //! A writer appends only to the segment of a `Hot` head it installed itself, and only after observing that CAS.
 //!
 //! RTDB's handle is bound to one cell and pool, so a database is addressed by its [`DbId`] alone; the adapter to
-//! Logkeeper's `LogApi` supplies the `DbRef` around it.
+//! Logkeeper's `LogApi` (`log::logkeeper`) supplies the `DbRef` around it.
+//!
+//! Segment geneses, their ids and the values that name segments are Logkeeper's own types, re-exported: a segment id is
+//! the digest of Logkeeper's canonical genesis bytes, so the id RTDB holds is the id keepers hold.
 
 use bytes::Bytes;
-use sha2::Digest as _;
 
 pub use journal_contract::{BoxFuture, Lsn, NodeId, PoolId, Record};
-
-/// The format of segment geneses and head values this build writes and reads (L8).
-pub const LOG_FORMAT: u16 = 1;
-
-/// A segment's member count: one keeper per zone.
-pub const MEMBERS: usize = 3;
-
-/// A quorum of a segment: any two of its three members.
-pub const QUORUM: usize = 2;
+pub use journal_contract::next::log::{
+    Appended, BatchSeal, CellId, DbRef, Digest32, KeeperId, LOG_FORMAT, LossEvidence, MEMBERS, Member, Predecessor, QUORUM,
+    SegmentGenesis, SegmentId, SegmentRef, TimeWitness, root_digest,
+};
 
 /// A database: one history, born `Cold` and ended by `End`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DbId(pub uuid::Uuid);
 
-/// One segment of a database's log: the first 16 bytes of SHA-256 over its genesis, so it commits to every field.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct SegmentId(pub u128);
-
 /// The key keepers accept appends from: SHA-256 of the writer's SPKI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct WriterKey(pub [u8; 32]);
-
-/// A keeper's id (the UUID of its certificate).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct KeeperId(pub u128);
-
-/// One member of a segment, with the zone its certificate names.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Member {
-    pub keeper: KeeperId,
-    pub zone: String,
-}
-
-/// What a segment continues (SPEC r4 §2.1).
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub enum Predecessor {
-    /// The first segment of a database woken from `Cold{empty}`.
-    Empty,
-    /// A parked root, by the SHA-256 of its bytes ([`root_digest`]): `base = through + 1`.
-    Root { digest: [u8; 32], through: Lsn },
-    /// A sealed segment and its recorded end: `base = end + 1`. Its members let a reader of the old segment find it.
-    Segment { id: SegmentId, end: Lsn, members: Vec<Member> },
-}
-
-/// A segment's genesis, created at its members before any head names it (SPEC r4 §2.1).
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct SegmentGenesis {
-    pub format: u16,
-    pub db: DbId,
-    /// The only key whose appends the members admit.
-    pub writer: WriterKey,
-    /// The writer's node, a redirect hint that decides nothing.
-    pub writer_node: NodeId,
-    /// The position of the segment's first record.
-    pub base: Lsn,
-    pub predecessor: Predecessor,
-    /// Exactly three, in three distinct zones. Fixed for the segment's life.
-    pub members: Vec<Member>,
-    /// `last_masking` of the history at `base − 1`.
-    pub masking_base: Lsn,
-    /// Makes the id unique when two sealers prepare the same continuation.
-    pub nonce: u128,
-}
-
-impl SegmentGenesis {
-    /// The segment's id: the digest of every field.
-    pub fn id(&self) -> SegmentId {
-        let mut hasher = sha2::Sha256::new();
-        let members = |hasher: &mut sha2::Sha256, members: &[Member]| {
-            hasher.update([u8::try_from(members.len()).unwrap_or(u8::MAX)]);
-            for member in members {
-                hasher.update(member.keeper.0.to_be_bytes());
-                hasher.update([u8::try_from(member.zone.len()).unwrap_or(u8::MAX)]);
-                hasher.update(member.zone.as_bytes());
-            }
-        };
-        hasher.update(b"logkeeper/segment/v5\0");
-        hasher.update(self.format.to_be_bytes());
-        hasher.update(self.db.0.as_bytes());
-        hasher.update(self.writer.0);
-        hasher.update(self.writer_node.0.to_be_bytes());
-        hasher.update(self.base.0.to_be_bytes());
-        match &self.predecessor {
-            Predecessor::Empty => hasher.update([0]),
-            Predecessor::Root { digest, through } => {
-                hasher.update([1]);
-                hasher.update(digest);
-                hasher.update(through.0.to_be_bytes());
-            }
-            Predecessor::Segment { id, end, members: before } => {
-                hasher.update([2]);
-                hasher.update(id.0.to_be_bytes());
-                hasher.update(end.0.to_be_bytes());
-                members(&mut hasher, before);
-            }
-        }
-        members(&mut hasher, &self.members);
-        hasher.update(self.masking_base.0.to_be_bytes());
-        hasher.update(self.nonce.to_be_bytes());
-        let digest = hasher.finalize();
-        SegmentId(u128::from_be_bytes(digest[..16].try_into().expect("a SHA-256 digest is longer than 16 bytes")))
-    }
-
-    /// The highest position a fence can find on an empty segment.
-    pub fn floor(&self) -> Lsn {
-        Lsn(self.base.0.saturating_sub(1))
-    }
-}
-
-/// A segment named by its genesis. The id is derived, never trusted.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct SegmentRef {
-    pub id: SegmentId,
-    pub genesis: SegmentGenesis,
-}
-
-impl SegmentRef {
-    pub fn new(genesis: SegmentGenesis) -> Self {
-        Self { id: genesis.id(), genesis }
-    }
-
-    pub fn members(&self) -> &[Member] {
-        &self.genesis.members
-    }
-}
-
-/// The digest a [`Predecessor::Root`] names a root by.
-pub fn root_digest(root: &[u8]) -> [u8; 32] {
-    sha2::Sha256::digest(root).into()
-}
 
 /// The version of a head register, the CAS's expected value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct HeadVersion(pub u64);
 
-/// The value of `head/<pool>/<db>`.
+/// The value of `head/<pool>/<hh>/<db>`.
 #[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Head {
@@ -166,7 +50,7 @@ pub enum Head {
 impl Head {
     /// The hot value for a segment.
     pub fn hot(genesis: SegmentGenesis) -> Self {
-        Head::Hot { segment: genesis.id(), writer: genesis.writer, genesis }
+        Head::Hot { segment: genesis.id(), writer: WriterKey(genesis.writer), genesis }
     }
 
     /// The hot segment, if any.
@@ -186,22 +70,6 @@ impl Head {
             Head::End { end, .. } => *end,
         }
     }
-}
-
-/// The keepers' wall clocks as they acknowledged one append: each acking keeper's local time `τ_k` in microseconds,
-/// and their minimum and maximum. Proposed shape, pending Logkeeper's SHA.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TimeWitness {
-    pub lo: i64,
-    pub hi: i64,
-    pub acks: Vec<(KeeperId, i64)>,
-}
-
-/// A committed append: its last position, and the times its acking quorum witnessed.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Appended {
-    pub end: Lsn,
-    pub witnessed: TimeWitness,
 }
 
 /// A head as read, with the version a seal over it expects.
@@ -227,23 +95,6 @@ pub enum Next {
     /// only when that reaches a minority, and the evidence names at least two distinct members of the segment, does it
     /// record `end = base − 1` and CAS without one.
     End { root: Option<Bytes>, successor: Option<(PoolId, DbId)>, lost: bool, evidence: Option<LossEvidence> },
-}
-
-/// Termination evidence for a declared loss: the keepers the operator declares destroyed, and its own record of why.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct LossEvidence {
-    pub keepers: Vec<KeeperId>,
-    pub statement: Bytes,
-}
-
-impl LossEvidence {
-    /// Whether the evidence covers enough of `members` that no quorum of them can still answer.
-    pub fn covers(&self, members: &[Member]) -> bool {
-        let named: std::collections::BTreeSet<KeeperId> = self.keepers.iter().copied()
-            .filter(|keeper| members.iter().any(|member| member.keeper == *keeper))
-            .collect();
-        named.len() > MEMBERS - QUORUM
-    }
 }
 
 /// A quorum's answer about one segment (IDEAL §2.1).

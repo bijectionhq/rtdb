@@ -308,7 +308,7 @@ impl Runner {
             Err(error) => return Err(log_error(error)),
         };
         // This node writing the segment is alive: its own key's fence would pass, so never fence it from here.
-        if marker.kind == DueKind::Orphan && self.requests.writes(subject.db, segment.genesis.writer) {
+        if marker.kind == DueKind::Orphan && self.requests.writes(subject.db, WriterKey(segment.genesis.writer)) {
             return Ok(());
         }
         match self.log.fence(&segment).await {

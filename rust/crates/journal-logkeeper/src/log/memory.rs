@@ -9,9 +9,11 @@ use std::{
 
 use bytes::Bytes;
 
+use journal_contract::next::log::{chain_base, chain_step};
+
 use super::{
-    Appended, BoxFuture, DbId, Fresh, Head, HeadVersion, KeeperId, LOG_FORMAT, Log, LogError, LogResult, Lsn, Member, Next,
-    NodeId, Page, Predecessor, Query, Record, SegmentGenesis, SegmentId, SegmentRef, TimeWitness, Versioned, WriterKey,
+    Appended, BoxFuture, CellId, DbId, DbRef, Digest32, Fresh, Head, HeadVersion, KeeperId, LOG_FORMAT, Log, LogError, LogResult, Lsn, Member, Next,
+    NodeId, Page, PoolId, Predecessor, Query, Record, SegmentGenesis, SegmentId, SegmentRef, TimeWitness, Versioned, WriterKey,
     root_digest,
 };
 
@@ -34,6 +36,11 @@ impl Segment {
     fn base(&self) -> u64 { self.genesis.base.0 }
 
     fn end(&self) -> u64 { self.base() + self.records.len() as u64 - 1 }
+
+    /// The chain digest at `end`, which a successor's genesis names.
+    fn chain(&self) -> Digest32 {
+        self.records.iter().fold(chain_base(self.genesis.id()), |chain, record| chain_step(&chain, record))
+    }
 
     fn last_masking(&self, records: &[Record]) -> u64 {
         records.iter().enumerate().rev().find(|(_, record)| record.masking)
@@ -75,7 +82,7 @@ impl State {
     /// writer's silence.
     fn may_fence(&self, segment: SegmentId, caller: WriterKey) -> LogResult<()> {
         let segment = self.segments.get(&segment).ok_or(LogError::NotFound)?;
-        let writer = segment.genesis.writer;
+        let writer = WriterKey(segment.genesis.writer);
         if writer == caller || segment.fenced || self.silent.contains(&writer) {
             Ok(())
         } else {
@@ -172,6 +179,15 @@ impl MemoryLog {
 
 fn ready<'a, T: Send + 'a>(value: T) -> BoxFuture<'a, T> { Box::pin(async move { value }) }
 
+/// The `DbRef` a memory genesis names: one fixed cell and pool, since a memory log stands for one pool's.
+fn scoped(db: DbId) -> DbRef {
+    DbRef {
+        cell: CellId::new("memory").expect("a valid cell name"),
+        pool: PoolId::new("memory").expect("a valid pool name"),
+        db: journal_contract::next::log::DbId(db.0.as_u128()),
+    }
+}
+
 impl MemoryLogHandle {
     fn node(&self) -> NodeId {
         NodeId(u128::from_be_bytes(self.key.0[..16].try_into().expect("a writer key is 32 bytes")))
@@ -223,7 +239,9 @@ impl MemoryLogHandle {
                     let fenced = state.segments.get_mut(segment).ok_or(LogError::NotFound)?;
                     match fenced.fence() {
                         Ok(end) => {
-                            let predecessor = Predecessor::Segment { id: *segment, end: Lsn(end), members: genesis.members.clone() };
+                            let predecessor = Predecessor::Segment {
+                                id: *segment, end: Lsn(end), members: genesis.members.clone(), chain: fenced.chain(), seal: None,
+                            };
                             (end, fenced.last_masking(&fenced.records), predecessor, true)
                         }
                         Err(LogError::Unavailable) if declared_loss => {
@@ -237,8 +255,8 @@ impl MemoryLogHandle {
                 Next::Hot { writer } => {
                     let node = self.node();
                     let segment = state.prepare(|nonce, members| SegmentGenesis {
-                        format: LOG_FORMAT, db, writer, writer_node: node, base: Lsn(end + 1), predecessor, members,
-                        masking_base: Lsn(masking), nonce,
+                        format: LOG_FORMAT, db: scoped(db), writer: writer.0, writer_node: node, segment_key: [0; 32],
+                        base: Lsn(end + 1), predecessor, members, masking_base: Lsn(masking), nonce,
                     });
                     Head::hot(segment.genesis)
                 }
@@ -322,7 +340,7 @@ impl Log for MemoryLogHandle {
 
     fn needs_reseal(&self, segment: SegmentId) -> bool {
         let state = self.log.state.lock().unwrap();
-        state.segments.get(&segment).is_some_and(|held| held.genesis.writer == self.key && (held.degraded || held.fenced))
+        state.segments.get(&segment).is_some_and(|held| held.genesis.writer == self.key.0 && (held.degraded || held.fenced))
     }
 
     fn append<'a>(&'a self, segment: &'a SegmentRef, at: Lsn, records: Vec<Record>) -> BoxFuture<'a, LogResult<Appended>> {
@@ -330,7 +348,7 @@ impl Log for MemoryLogHandle {
             let clock = |keeper: KeeperId| state.now.saturating_add(state.skew.get(&keeper).copied().unwrap_or(0));
             let witness: Vec<(KeeperId, i64)> = segment.members().iter().map(|member| (member.keeper, clock(member.keeper))).collect();
             let segment = state.segment_mut(segment)?;
-            if segment.genesis.writer != self.key {
+            if segment.genesis.writer != self.key.0 {
                 return Err(LogError::NotWriter);
             }
             if segment.fenced {
@@ -404,7 +422,7 @@ impl Log for MemoryLogHandle {
 
     fn trim<'a>(&'a self, segment: &'a SegmentRef, through: Lsn) -> BoxFuture<'a, LogResult<()>> {
         ready(self.log.locked(|state| {
-            if segment.genesis.writer != self.key {
+            if segment.genesis.writer != self.key.0 {
                 return Err(LogError::NotWriter);
             }
             let segment = state.segment_mut(segment)?;
@@ -572,7 +590,7 @@ mod tests {
         let (_, segment, _) = awake(&log, ONE).await;
         let head = log.as_writer(ONE).head(db()).await.unwrap().head;
         let Head::Hot { segment: id, writer, genesis } = head else { panic!("awake") };
-        assert_eq!((id, writer), (genesis.id(), genesis.writer));
+        assert_eq!((id, writer), (genesis.id(), WriterKey(genesis.writer)));
         assert_eq!(segment.id, id);
         assert_eq!(genesis.format, LOG_FORMAT);
         assert_eq!(genesis.members.len(), 3);
@@ -638,8 +656,11 @@ mod tests {
 
         let resealed = writer.seal(db(), version, Next::Hot { writer: ONE }).await.unwrap();
         let second = resealed.head.segment().unwrap();
-        assert_eq!(second.genesis.predecessor,
-            Predecessor::Segment { id: first.id, end: Lsn(1), members: first.genesis.members.clone() });
+        let Predecessor::Segment { id, end, members, chain, seal: None } = &second.genesis.predecessor else {
+            panic!("a reseal continues the fenced segment")
+        };
+        assert_eq!((*id, *end, members), (first.id, Lsn(1), &first.genesis.members));
+        assert_eq!(*chain, chain_step(&chain_base(first.id), &record(b"a")[0]), "the chain digest at the recovered end");
         assert_eq!(writer.predecessor(&second).await, Ok(Some(first.clone())));
         assert_eq!(writer.genesis(first.id, first.members()).await, Ok(first));
     }
@@ -761,7 +782,7 @@ mod tests {
         assert_eq!(log.as_writer(TWO).reseal(db()).await, Err(LogError::NotWriter));
 
         let resealed = writer.reseal(db()).await.unwrap().head.segment().unwrap();
-        assert_eq!((resealed.genesis.base, resealed.genesis.writer), (Lsn(2), ONE));
+        assert_eq!((resealed.genesis.base, resealed.genesis.writer), (Lsn(2), ONE.0));
         assert!(resealed.members().iter().all(|member| !segment.members().contains(member)));
     }
 
