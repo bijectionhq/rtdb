@@ -124,6 +124,23 @@ theorem unwitnessed_publication_cut_loses_file {root file : Name} (distinct : fi
       exact Nat.lt_irrefl 1 after
   | edge _ impossible => exact impossible
 
+theorem matching_position_does_not_authorize_retirement {planned current file : Name}
+    (differentRoot : planned ≠ current) (differentFile : file ≠ planned) :
+    let announced : Position → Name → Prop := fun position root => position = 1 ∧ root = current
+    let edges : EdgeRel := fun root child => root = current ∧ child = file
+    (∃ root, announced 1 root) ∧ ¬ announced 1 planned ∧
+      ¬ Reach edges (· = planned) file ∧ Reach edges (· = current) file := by
+  refine ⟨⟨current, rfl, rfl⟩, fun recorded => differentRoot recorded.2, ?_,
+    .edge (.seed rfl) ⟨rfl, rfl⟩⟩
+  intro reached
+  have onlyPlanned : Subset (Reach (fun root child => root = current ∧ child = file) (· = planned))
+      (· = planned) := by
+    refine closure_least (edges := fun root child => root = current ∧ child = file)
+      (seed := (· = planned)) (closed := (· = planned)) (fun _ source => source) ?_
+    intro root _ source edge
+    exact False.elim (differentRoot (source.symm.trans edge.1))
+  exact differentFile (onlyPlanned file reached)
+
 theorem unfinished_hosted_plan_blocks_grant {plan : HostedTrieRelease.State}
     {files : List Nat} {ledger : State} {file : Nat} (nameOf : Nat → Name)
     (history : HostedTrieRelease.History files plan) (remaining : file ∈ plan.remaining)
