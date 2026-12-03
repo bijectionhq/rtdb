@@ -17,7 +17,7 @@ use rtdb_format::{PublishRecord, catalog::TableEntry, keys::TableSlug, log::prot
 use rtdb_storage::{ObjectKey, ObjectStore, reclaim::kernel::{Edge, Name}};
 use rtdb_trie::metadata::{ClassMask, FileMeta, select_point};
 use rtdb_types::{
-    Anomaly, Iid, Result, TableRef, Timestamp,
+    Anomaly, Iid, MemoryBudget, MemoryReservation, Result, TableRef, Timestamp,
     kernel::{Coord, Digest, Incarnation, KeyName, ObjectName, ObjectRef, Pos, Src},
 };
 use serde::{Deserialize, Serialize};
@@ -637,9 +637,11 @@ impl ReachWalk {
 
 /// An LRU of decoded table leaves, bounded in the bytes of the pages they were decoded from. A table whose leaves a
 /// caller still holds stays reachable after eviction, so a view taken by `tries` keeps deciding against the same state.
+/// Each cached page holds a reservation on the cache's share of the holder's memory budget; when the budget has no
+/// room, the cache evicts, and a page it still cannot fit is left uncached rather than refused.
 #[derive(Debug)]
 pub struct PageCache {
-    limit: usize,
+    share: Arc<MemoryBudget>,
     inner: Mutex<CacheInner>,
 }
 
@@ -647,22 +649,34 @@ pub struct PageCache {
 struct CacheInner {
     bytes: usize,
     tick: u64,
-    entries: HashMap<PageRef, (Arc<TableBody>, usize, u64)>,
+    entries: HashMap<PageRef, CachedTable>,
     order: BTreeMap<u64, PageRef>,
     held: HashMap<PageRef, Weak<TableBody>>,
 }
 
+#[derive(Debug)]
+struct CachedTable { body: Arc<TableBody>, _charge: Arc<MemoryReservation>, bytes: usize, last: u64 }
+
+impl CacheInner {
+    fn evict_oldest(&mut self) -> bool {
+        let Some((_, oldest)) = self.order.pop_first() else { return false; };
+        if let Some(evicted) = self.entries.remove(&oldest) { self.bytes -= evicted.bytes; }
+        true
+    }
+}
+
 impl PageCache {
-    pub fn new(limit_bytes: usize) -> Arc<Self> { Arc::new(Self { limit: limit_bytes, inner: Mutex::default() }) }
+    /// `share` is the cache's scope of the holder's budget; its limit is the cache's size.
+    pub fn new(share: Arc<MemoryBudget>) -> Arc<Self> { Arc::new(Self { share, inner: Mutex::default() }) }
     pub fn retained_bytes(&self) -> usize { self.inner.lock().bytes }
 
     fn table(&self, reference: &PageRef) -> Option<Arc<TableBody>> {
         let mut inner = self.inner.lock();
         inner.tick += 1;
         let tick = inner.tick;
-        if let Some((body, _, last)) = inner.entries.get_mut(reference) {
-            let body = Arc::clone(body);
-            let previous = std::mem::replace(last, tick);
+        if let Some(entry) = inner.entries.get_mut(reference) {
+            let body = Arc::clone(&entry.body);
+            let previous = std::mem::replace(&mut entry.last, tick);
             inner.order.remove(&previous);
             inner.order.insert(tick, *reference);
             return Some(body);
@@ -674,15 +688,18 @@ impl PageCache {
         let mut inner = self.inner.lock();
         inner.held.retain(|_, weak| weak.strong_count() > 0);
         inner.held.insert(reference, Arc::downgrade(body));
-        if bytes > self.limit || inner.entries.contains_key(&reference) { return; }
-        while inner.bytes + bytes > self.limit {
-            let Some((_, oldest)) = inner.order.pop_first() else { break; };
-            if let Some((_, evicted, _)) = inner.entries.remove(&oldest) { inner.bytes -= evicted; }
+        if bytes > self.share.limit_bytes() || inner.entries.contains_key(&reference) { return; }
+        while inner.bytes + bytes > self.share.limit_bytes() {
+            if !inner.evict_oldest() { break; }
         }
+        let charge = loop {
+            if let Some(charge) = self.share.try_reserve(bytes) { break charge; }
+            if !inner.evict_oldest() { return; }
+        };
         inner.tick += 1;
         let tick = inner.tick;
         inner.order.insert(tick, reference);
-        inner.entries.insert(reference, (Arc::clone(body), bytes, tick));
+        inner.entries.insert(reference, CachedTable { body: Arc::clone(body), _charge: charge, bytes, last: tick });
         inner.bytes += bytes;
     }
 }
@@ -859,8 +876,28 @@ mod tests {
     }
 
     #[test]
+    fn cached_pages_are_charged_to_the_budget_and_a_full_budget_evicts_instead_of_refusing() {
+        let budget = MemoryBudget::new(10);
+        let cache = PageCache::new(budget.scope_with_limit(8));
+        let page = |seq| { let page = output(seq); PageRef { name: page.name, digest: page.digest } };
+        let body = || Arc::new(TableBody { cat: TableCat::default(), leaves: OrdMap::new() });
+        cache.insert_table(page(1), &body(), 4);
+        assert_eq!((cache.retained_bytes(), budget.used_bytes()), (4, 4), "the cache's bytes are the budget's");
+
+        let _other = budget.reserve(4).unwrap();
+        cache.insert_table(page(2), &body(), 4);
+        assert_eq!((cache.retained_bytes(), budget.used_bytes()), (4, 8), "the cache evicted to fit beside the other reservation");
+        assert!(cache.table(&page(1)).is_none());
+        assert!(cache.table(&page(2)).is_some());
+
+        let _rest = budget.reserve(2).unwrap();
+        cache.insert_table(page(3), &body(), 5);
+        assert_eq!((cache.retained_bytes(), budget.used_bytes()), (0, 6), "a page that cannot fit even after eviction stays uncached");
+    }
+
+    #[test]
     fn page_cache_entries_match_the_complete_page_reference() {
-        let cache = PageCache::new(1);
+        let cache = PageCache::new(MemoryBudget::new(1));
         let table_page = output(7);
         let original = PageRef {
             name: table_page.name,
@@ -899,7 +936,7 @@ mod tests {
     #[tokio::test]
     async fn catalog_delta_life_edges_follow_each_captured_roots_live_descriptors() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let empty = BoundedCatalog::empty(incarnation(), TableCatalog::default(), &store, PageCache::new(1 << 20));
+        let empty = BoundedCatalog::empty(incarnation(), TableCatalog::default(), &store, PageCache::new(MemoryBudget::new(1 << 20)));
         let publish = |sequence: u64, base: Pos, tail, inputs| {
             let mut file = l0(sequence);
             let metadata = output(sequence + 1_000);
@@ -935,7 +972,7 @@ mod tests {
     #[test]
     fn catalog_delta_life_edges_retain_fold_metadata_pages_across_deltas() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let empty = BoundedCatalog::empty(incarnation(), TableCatalog::default(), &store, PageCache::new(0));
+        let empty = BoundedCatalog::empty(incarnation(), TableCatalog::default(), &store, PageCache::new(MemoryBudget::new(0)));
         let catalog = empty.with_fold_meta(&FoldMeta::new([1; 16])).unwrap();
         let first = catalog.write_delta(&empty, Pos(1)).unwrap();
         let second = catalog.write_delta(&catalog, Pos(2)).unwrap();
@@ -955,7 +992,7 @@ mod tests {
             incarnation(),
             TableCatalog::default(),
             &store,
-            PageCache::new(1 << 20),
+            PageCache::new(MemoryBudget::new(1 << 20)),
         );
         let retained = table();
         let other = TableRef::new("public", "archive");
@@ -991,7 +1028,7 @@ mod tests {
         let catalog = catalog.step(Pos(5), &CatalogEvent::Advance).unwrap();
         assert_eq!(catalog.at(), Pos(5));
         let root = written(&catalog, &empty, &store).await;
-        let restored = BoundedCatalog::install(root, &store, PageCache::new(1 << 20))
+        let restored = BoundedCatalog::install(root, &store, PageCache::new(MemoryBudget::new(1 << 20)))
             .await
             .unwrap();
         for view in [&catalog, &restored] {
@@ -1044,13 +1081,13 @@ mod tests {
     #[tokio::test]
     async fn an_installed_root_restores_the_catalog_and_a_delta_rewrites_only_changed_pages() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let cache = PageCache::new(1 << 20);
+        let cache = PageCache::new(MemoryBudget::new(1 << 20));
         let empty = BoundedCatalog::empty(incarnation(), TableCatalog::default(), &store, Arc::clone(&cache));
         let first = empty.step(Pos(1), &CatalogEvent::BatchTouch { tables: vec![table()], at: Pos(1) }).unwrap()
             .step(Pos(2), &flush(0, 1, 100)).unwrap();
         let root = written(&first, &empty, &store).await;
 
-        let installed = BoundedCatalog::install(root, &store, PageCache::new(1 << 20)).await.unwrap();
+        let installed = BoundedCatalog::install(root, &store, PageCache::new(MemoryBudget::new(1 << 20))).await.unwrap();
         assert_eq!(installed.top_digest(), first.top_digest(), "PR-1: the image round-trips");
         assert_eq!(installed.l0_count(&table()), 1);
         let CatalogEvent::Publish(next) = flush(1, 2, 101) else { unreachable!() };
@@ -1071,14 +1108,14 @@ mod tests {
     #[tokio::test]
     async fn a_fork_child_writes_only_the_pages_changed_since_the_fork_under_its_own_incarnation() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let empty = BoundedCatalog::empty(incarnation(), TableCatalog::default(), &store, PageCache::new(1 << 20));
+        let empty = BoundedCatalog::empty(incarnation(), TableCatalog::default(), &store, PageCache::new(MemoryBudget::new(1 << 20)));
         let other = TableRef::new("public", "other");
         let parent = empty.step(Pos(1), &CatalogEvent::BatchTouch { tables: vec![table(), other.clone()], at: Pos(1) }).unwrap()
             .step(Pos(2), &flush(0, 1, 100)).unwrap();
         let root = written(&parent, &empty, &store).await;
 
         let child = Incarnation([4; 32]);
-        let installed = BoundedCatalog::install(root, &store, PageCache::new(1 << 20)).await.unwrap();
+        let installed = BoundedCatalog::install(root, &store, PageCache::new(MemoryBudget::new(1 << 20))).await.unwrap();
         let forked = installed.reincarnate(child);
         installed.tries(&table()).await.unwrap();
         let unchanged = forked.write_delta(&forked, Pos(2)).unwrap();
@@ -1093,12 +1130,12 @@ mod tests {
         assert!(delta.pages.iter().all(|(name, _)| name.incarnation == child), "the child names every page it writes");
         for (name, bytes) in &delta.pages { store.put(&page_key(name).unwrap(), bytes.clone()).await.unwrap(); }
 
-        let reopened = BoundedCatalog::install(delta.root().unwrap(), &store, PageCache::new(1 << 20)).await.unwrap();
+        let reopened = BoundedCatalog::install(delta.root().unwrap(), &store, PageCache::new(MemoryBudget::new(1 << 20))).await.unwrap();
         assert_eq!(reopened.incarnation(), child);
         assert_eq!(reopened.top_digest(), next.top_digest());
         assert_eq!(reopened.tries(&table()).await.unwrap().files().len(), 2);
         assert!(reopened.tries(&other).await.unwrap().files().is_empty(), "an untouched table reads the parent's page");
-        let reached = BoundedCatalog::reachable_pages(delta.root().unwrap(), &store, PageCache::new(0));
+        let reached = BoundedCatalog::reachable_pages(delta.root().unwrap(), &store, PageCache::new(MemoryBudget::new(0)));
         let reached: Vec<_> = futures::TryStreamExt::try_collect::<Vec<_>>(reached).await.unwrap();
         assert!(reached.iter().any(|name| name.incarnation == incarnation()), "the child still reaches the parent's pages");
     }
@@ -1107,17 +1144,17 @@ mod tests {
     async fn reachable_pages_name_every_page_of_a_root_and_none_of_a_superseded_top() {
         use futures::TryStreamExt as _;
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let empty = BoundedCatalog::empty(incarnation(), TableCatalog::default(), &store, PageCache::new(1 << 20));
+        let empty = BoundedCatalog::empty(incarnation(), TableCatalog::default(), &store, PageCache::new(MemoryBudget::new(1 << 20)));
         let first = empty.step(Pos(1), &CatalogEvent::BatchTouch { tables: vec![table()], at: Pos(1) }).unwrap()
             .step(Pos(2), &flush(0, 1, 100)).unwrap();
         let first_delta = first.write_delta(&empty, first.at()).unwrap();
         let root = written(&first, &empty, &store).await;
         let reach = |root, cache| BoundedCatalog::reachable_pages(root, &store, cache).try_collect::<std::collections::BTreeSet<_>>();
         let pages: std::collections::BTreeSet<_> = first_delta.pages.iter().map(|(name, _)| *name).collect();
-        assert_eq!(reach(root, PageCache::new(0)).await.unwrap(), pages, "a fresh walk reads table pages from the store");
+        assert_eq!(reach(root, PageCache::new(MemoryBudget::new(0))).await.unwrap(), pages, "a fresh walk reads table pages from the store");
 
-        let installed = BoundedCatalog::install(root, &store, PageCache::new(1 << 20)).await.unwrap();
-        let cache = PageCache::new(1 << 20);
+        let installed = BoundedCatalog::install(root, &store, PageCache::new(MemoryBudget::new(1 << 20))).await.unwrap();
+        let cache = PageCache::new(MemoryBudget::new(1 << 20));
         let installed = BoundedCatalog { cache: Arc::clone(&cache), ..installed };
         installed.tries(&table()).await.unwrap();
         let second = installed.step(Pos(3), &CatalogEvent::BatchTouch { tables: vec![table()], at: Pos(3) }).unwrap()
@@ -1131,7 +1168,7 @@ mod tests {
     #[test]
     fn removed_refuses_a_live_name_and_leaves_the_catalog_unchanged() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let catalog = BoundedCatalog::empty(incarnation(), TableCatalog::default(), &store, PageCache::new(1 << 20))
+        let catalog = BoundedCatalog::empty(incarnation(), TableCatalog::default(), &store, PageCache::new(MemoryBudget::new(1 << 20)))
             .step(Pos(2), &flush(0, 1, 100)).unwrap();
         let refused = catalog.step(Pos(3), &CatalogEvent::Removed(vec![output(100).name])).unwrap_err();
         assert_eq!(refused, CatalogRefusal(Decision::RemovedLive(output(100).name)));
@@ -1140,7 +1177,7 @@ mod tests {
     #[tokio::test]
     async fn fold_metadata_and_sigma_cat_are_restored_by_install() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let empty = BoundedCatalog::empty(incarnation(), TableCatalog::default(), &store, PageCache::new(1 << 20));
+        let empty = BoundedCatalog::empty(incarnation(), TableCatalog::default(), &store, PageCache::new(MemoryBudget::new(1 << 20)));
         let meta = FoldMeta::new([1; 16]);
         let fold = FoldImage { intake_hw: 2, history_floor: 0, t_through: 5, external_intake: BTreeMap::from([("pg".into(), (4, 2))]),
             armed: BTreeMap::from([(([9; 32], 1), [8; 32])]) };
@@ -1152,7 +1189,7 @@ mod tests {
             "recording the same metadata again writes only the top page");
         let root = written(&first, &empty, &store).await;
 
-        let installed = BoundedCatalog::install(root, &store, PageCache::new(1 << 20)).await.unwrap();
+        let installed = BoundedCatalog::install(root, &store, PageCache::new(MemoryBudget::new(1 << 20))).await.unwrap();
         let encode = |meta: &FoldMeta| { let mut bytes = Vec::new(); ciborium::into_writer(meta, &mut bytes).unwrap(); bytes };
         assert_eq!(encode(&installed.fold_meta().unwrap().unwrap()), encode(&meta));
         assert_eq!(installed.fold(), first.fold());
@@ -1166,7 +1203,7 @@ mod tests {
     async fn attached_databases_are_restored_by_install_and_covered_by_sigma_cat() {
         use crate::fold_meta::{AttachedConfig, FoldMetaEffect};
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let empty = BoundedCatalog::empty(incarnation(), TableCatalog::default(), &store, PageCache::new(1 << 20));
+        let empty = BoundedCatalog::empty(incarnation(), TableCatalog::default(), &store, PageCache::new(MemoryBudget::new(1 << 20)));
         let bare = FoldMeta::new([1; 16]);
         let attached = bare.apply(FoldMetaEffect::AttachDatabase {
             name: "secondary".into(), config: AttachedConfig(rtdb_format::database::proto::DatabaseConfig::default()),
@@ -1177,7 +1214,7 @@ mod tests {
         assert_ne!(with.fold_digest(), without.fold_digest());
 
         let root = written(&with, &empty, &store).await;
-        let installed = BoundedCatalog::install(root, &store, PageCache::new(1 << 20)).await.unwrap();
+        let installed = BoundedCatalog::install(root, &store, PageCache::new(MemoryBudget::new(1 << 20))).await.unwrap();
         let restored = installed.fold_meta().unwrap().unwrap();
         assert_eq!(restored.attached_databases().map(|(name, _)| name).collect::<Vec<_>>(), ["secondary"]);
         assert_eq!(installed.fold_digest(), with.fold_digest());
@@ -1186,7 +1223,7 @@ mod tests {
     #[tokio::test]
     async fn the_format_floor_is_restored_by_install_and_covered_by_sigma_cat() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let empty = BoundedCatalog::empty(incarnation(), TableCatalog::default(), &store, PageCache::new(1 << 20));
+        let empty = BoundedCatalog::empty(incarnation(), TableCatalog::default(), &store, PageCache::new(MemoryBudget::new(1 << 20)));
         let bare = FoldMeta::new([1; 16]);
         let stepped = empty.step(Pos(2), &flush(0, 1, 100)).unwrap();
         let without = stepped.with_fold_meta(&bare).unwrap();
@@ -1196,7 +1233,7 @@ mod tests {
             "the first format has one encoding");
 
         let root = written(&with, &empty, &store).await;
-        let installed = BoundedCatalog::install(root, &store, PageCache::new(1 << 20)).await.unwrap();
+        let installed = BoundedCatalog::install(root, &store, PageCache::new(MemoryBudget::new(1 << 20))).await.unwrap();
         assert_eq!(installed.fold_meta().unwrap().unwrap().format_floor(), 2);
         assert_eq!(installed.fold_digest(), with.fold_digest());
     }
@@ -1204,14 +1241,14 @@ mod tests {
     #[tokio::test]
     async fn a_root_is_named_by_the_cut_its_announce_names() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let empty = BoundedCatalog::empty(incarnation(), TableCatalog::default(), &store, PageCache::new(1 << 20));
+        let empty = BoundedCatalog::empty(incarnation(), TableCatalog::default(), &store, PageCache::new(MemoryBudget::new(1 << 20)));
         let catalog = empty.step(Pos(2), &flush(0, 1, 100)).unwrap();
         assert!(catalog.write_delta(&empty, Pos(TOP_PAGE_SEQ)).is_err());
         let delta = catalog.write_delta(&empty, Pos(1)).unwrap();
         for (name, bytes) in &delta.pages { store.put(&page_key(name).unwrap(), bytes.clone()).await.unwrap(); }
         let root = delta.root().unwrap();
         assert_eq!(root.name, root_name(incarnation(), Pos(1)), "the flush's cut names the root, below its own Publish");
-        let installed = BoundedCatalog::install(root, &store, PageCache::new(1 << 20)).await.unwrap();
+        let installed = BoundedCatalog::install(root, &store, PageCache::new(MemoryBudget::new(1 << 20))).await.unwrap();
         assert_eq!(installed.at(), Pos(2));
         assert_eq!(installed.top_digest(), catalog.top_digest(), "the cut names the page without changing its digest");
     }

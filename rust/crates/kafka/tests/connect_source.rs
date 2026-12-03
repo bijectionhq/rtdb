@@ -67,7 +67,7 @@ async fn recover(logs: &Arc<PartitionLogs>) -> rtdb_replication::RecoveredPartit
     rtdb_replication::open_from_root(
         logs,
         [7; 16],
-        PageCache::new(1 << 24),
+        PageCache::new(MemoryBudget::new(1 << 24)),
         rtdb_trie::TrieConfig::default(),
         FoldMetaLimits::default(),
         &CancellationToken::new(),

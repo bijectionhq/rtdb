@@ -257,7 +257,8 @@ impl MultiDatabase {
     }
 }
 
-/// The page cache the catalog of one database reads through, sized from its share of node `cache_bytes`.
-pub(crate) fn page_cache(bytes: u64) -> Arc<PageCache> {
-    PageCache::new(usize::try_from(bytes).unwrap_or(usize::MAX))
+/// The page cache the catalog of one database reads through, sized from its share of node `cache_bytes` and charged
+/// to the database's memory budget.
+pub(crate) fn page_cache(bytes: u64, memory: &Arc<MemoryBudget>) -> Arc<PageCache> {
+    PageCache::new(memory.scope_with_limit(usize::try_from(bytes).unwrap_or(usize::MAX)))
 }

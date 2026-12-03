@@ -657,7 +657,7 @@ mod reclaim_tests {
     #[test]
     fn reclaiming_store_history_raises_the_floor_the_next_decision_reads() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let head = HeadState::empty(Incarnation([3; 32]), FoldMeta::new([1; 16]), &store, PageCache::new(1 << 20),
+        let head = HeadState::empty(Incarnation([3; 32]), FoldMeta::new([1; 16]), &store, PageCache::new(MemoryBudget::new(1 << 20)),
             rtdb_trie::TrieConfig::default());
         let mut pipeline = TransactPipeline::new(TransactState::new(head, MemoryBudget::new(1 << 20)), 4).unwrap();
         pipeline.reclaim_store_history(5).unwrap();
@@ -667,7 +667,7 @@ mod reclaim_tests {
         assert_eq!(pipeline.cut, pipeline.durable().cut());
     }
     fn pipeline(store: &Arc<dyn ObjectStore>) -> TransactPipeline {
-        let head = HeadState::empty(Incarnation([3; 32]), FoldMeta::new([1; 16]), store, PageCache::new(1 << 20),
+        let head = HeadState::empty(Incarnation([3; 32]), FoldMeta::new([1; 16]), store, PageCache::new(MemoryBudget::new(1 << 20)),
             rtdb_trie::TrieConfig::default());
         TransactPipeline::new(TransactState::new(head, MemoryBudget::new(1 << 20)), 4).unwrap()
     }

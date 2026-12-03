@@ -438,7 +438,7 @@ mod tests {
         let error = open_from_root(
             &logs,
             [3; 16],
-            PageCache::new(1 << 20),
+            PageCache::new(MemoryBudget::new(1 << 20)),
             TrieConfig::default(),
             FoldMetaLimits::default(),
             &CancellationToken::new(),
@@ -544,7 +544,7 @@ mod tests {
             Incarnation([3; 32]),
             TableCatalog::default(),
             &store,
-            PageCache::new(1 << 20),
+            PageCache::new(MemoryBudget::new(1 << 20)),
         );
         let at = Pos(1);
         let mut announcement = Announce {
@@ -577,7 +577,7 @@ mod tests {
             .unwrap();
         announcement.root = root.digest;
         assert_eq!(root_of(empty.incarnation(), &announcement), root);
-        let installed = BoundedCatalog::install(root, &store, PageCache::new(1 << 20))
+        let installed = BoundedCatalog::install(root, &store, PageCache::new(MemoryBudget::new(1 << 20)))
             .await
             .unwrap();
         announcement.fold = installed.fold_digest();
@@ -620,7 +620,7 @@ mod tests {
         announcement.through = at;
         announcement.t_through = Timestamp(42);
         announcement.root = root.digest;
-        let installed = BoundedCatalog::install(root, &store, PageCache::new(1 << 20))
+        let installed = BoundedCatalog::install(root, &store, PageCache::new(MemoryBudget::new(1 << 20)))
             .await
             .unwrap();
         announcement.fold = installed.fold_digest();

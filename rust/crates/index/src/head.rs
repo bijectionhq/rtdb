@@ -217,7 +217,7 @@ mod tests {
     }
 
     fn empty(store: &Arc<dyn ObjectStore>) -> HeadState {
-        HeadState::empty(Incarnation([3; 32]), FoldMeta::new([1; 16]), store, PageCache::new(1 << 20), TrieConfig::default())
+        HeadState::empty(Incarnation([3; 32]), FoldMeta::new([1; 16]), store, PageCache::new(MemoryBudget::new(1 << 20)), TrieConfig::default())
     }
 
     fn flushed_head(store: &Arc<dyn ObjectStore>) -> (HeadState, HeadState) {
@@ -283,12 +283,12 @@ mod tests {
         let (_, both) = flushed_head(&store);
         let bare = both.catalog.write_delta(&empty(&store).catalog, Pos(4)).unwrap();
         for (name, bytes) in &bare.pages { store.put(&page_key(name).unwrap(), bytes.clone()).await.unwrap(); }
-        assert!(HeadState::install(bare.root().unwrap(), &store, PageCache::new(1 << 20), LiveIndex::new(None, TrieConfig::default())).await.is_err(),
+        assert!(HeadState::install(bare.root().unwrap(), &store, PageCache::new(MemoryBudget::new(1 << 20)), LiveIndex::new(None, TrieConfig::default())).await.is_err(),
             "an image without fold metadata cannot be resumed");
         let delta = both.image().unwrap().write_delta(&empty(&store).catalog, Pos(4)).unwrap();
         for (name, bytes) in &delta.pages { store.put(&page_key(name).unwrap(), bytes.clone()).await.unwrap(); }
 
-        let head = HeadState::install(delta.root().unwrap(), &store, PageCache::new(1 << 20), LiveIndex::new(None, TrieConfig::default())).await.unwrap();
+        let head = HeadState::install(delta.root().unwrap(), &store, PageCache::new(MemoryBudget::new(1 << 20)), LiveIndex::new(None, TrieConfig::default())).await.unwrap();
         assert_eq!(head.cut(), both.cut(), "the fold metadata is restored from the root");
         let limits = FoldMetaLimits { tables: 3, ..FoldMetaLimits::default() };
         assert_eq!(head.meta.limits(), FoldMetaLimits::default(), "limits are not part of the image");

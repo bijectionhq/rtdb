@@ -330,7 +330,7 @@ impl MultiDatabase {
         ));
         let tokens = TokenAuthority::new(options.database, Arc::clone(stream.keys.service()), stream.keys.domain(), token_keys.clone());
         let catalogs = Catalogs {
-            store: Arc::clone(&store), cache: flush::page_cache(options.cache_bytes), memory: Arc::clone(&options.memory),
+            store: Arc::clone(&store), cache: flush::page_cache(options.cache_bytes, &options.memory), memory: Arc::clone(&options.memory),
             fold_meta_limits: options.fold_meta_limits,
         };
         let flush_cut = FlushCut::new(&options.limits, options.flush_max_age, Arc::clone(&store), Arc::clone(&options.memory));

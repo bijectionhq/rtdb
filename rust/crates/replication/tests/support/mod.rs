@@ -20,7 +20,7 @@ use rtdb_replication::{
     DatabaseEffects, NativeServingAuthority, NativeServingHandle, PartitionLogs, ProgressMonitor, RecoveredPartition,
     ReplicationConfig, ReplicationDriver, ReplicationHandle, Role, open_from_root,
 };
-use rtdb_storage::{MemoryStore, ObjectKey, ObjectStore, cache::BufferPool, log::{IntakeLog, Log, LogOffset, MemoryLog}};
+use rtdb_storage::{MemoryStore, ObjectKey, ObjectStore, cache::BufferPool, log::{IntakeLog, Log, LogOffset, LogRecord, MemoryLog}};
 use rtdb_trie::TrieConfig;
 use rtdb_tx::{ResolveContext, SourceTransaction, SubmitOptions, TransactionAuthorization, TxOp};
 use rtdb_types::{Iid, MemoryBudget, Result, SourcePosition, StorageEpoch, StructFields, TableRef, Timestamp, TransactionKey, Value};
@@ -49,6 +49,8 @@ pub struct Harness {
     pub replica: Arc<MemoryLog>,
     pub memory: Arc<MemoryBudget>,
     pub cache_bytes: usize,
+    /// The catalog page cache, a share of `memory`, kept across opens as a node keeps it.
+    pub pages: Arc<PageCache>,
     pub config: ReplicationConfig,
     clock: std::sync::atomic::AtomicI64,
 }
@@ -63,15 +65,18 @@ pub struct Running {
 }
 
 impl Harness {
-    pub fn new() -> Self { Self::with(ReplicationConfig::default(), 1 << 30, 1 << 26) }
+    pub fn new() -> Self { Self::with(ReplicationConfig::default(), 1 << 30, 1 << 26, 1 << 24) }
 
-    /// A harness whose database draws on `memory_bytes` and caches `cache_bytes` of objects.
-    pub fn with(config: ReplicationConfig, memory_bytes: usize, cache_bytes: usize) -> Self {
+    /// A harness whose database draws on `memory_bytes`, of which `pages_bytes` are its catalog page cache, and
+    /// caches `cache_bytes` of objects.
+    pub fn with(config: ReplicationConfig, memory_bytes: usize, cache_bytes: usize, pages_bytes: usize) -> Self {
+        let memory = MemoryBudget::new(memory_bytes);
         Self {
+            pages: PageCache::new(memory.scope_with_limit(pages_bytes)),
             store: Arc::new(MemoryStore::default()),
             source: Arc::new(MemoryLog::new(1 << 26)),
             replica: Arc::new(MemoryLog::new(1 << 26)),
-            memory: MemoryBudget::new(memory_bytes),
+            memory,
             cache_bytes,
             config: ReplicationConfig {
                 may_lead: true, idle_heartbeat: false, assertion_interval: Duration::from_millis(5),
@@ -99,7 +104,7 @@ impl Harness {
 
     /// Opens the partition from its newest announced root, as a restarting node does.
     pub async fn open(&self) -> Result<RecoveredPartition> {
-        open_from_root(&self.logs(), INCARNATION, PageCache::new(1 << 24), TrieConfig::default(), FoldMetaLimits::default(),
+        open_from_root(&self.logs(), INCARNATION, Arc::clone(&self.pages), TrieConfig::default(), FoldMetaLimits::default(),
             &CancellationToken::new()).await
     }
 
@@ -108,7 +113,7 @@ impl Harness {
     /// Starts a driver, with native serving attached when `serving`, and waits until it leads.
     pub async fn start_with(&self, serving: bool) -> Running {
         let logs = self.logs();
-        let recovered = open_from_root(&logs, INCARNATION, PageCache::new(1 << 24), TrieConfig::default(),
+        let recovered = open_from_root(&logs, INCARNATION, Arc::clone(&self.pages), TrieConfig::default(),
             FoldMetaLimits::default(), &CancellationToken::new()).await.unwrap();
         let storage = self.storage();
         let partition = Arc::clone(&recovered.partition);
@@ -133,12 +138,27 @@ impl Harness {
         Running { handle, serving, partition, storage, task }
     }
 
+    /// Waits until the replica log takes no record for several assertion intervals, so that a test comparing its
+    /// head sees only what the test itself caused.
+    pub async fn quiesce(&self) {
+        let interval = self.config.assertion_interval * 5;
+        tokio::time::timeout(WAIT, async {
+            let mut last = self.replica.latest().unwrap();
+            loop {
+                tokio::time::sleep(interval).await;
+                let now = self.replica.latest().unwrap();
+                if now == last { break; }
+                last = now;
+            }
+        }).await.expect("the replica log goes quiet");
+    }
+
     pub fn tick(&self) -> Timestamp {
         Timestamp(self.clock.fetch_add(1_000, std::sync::atomic::Ordering::SeqCst))
     }
 
     /// The replica log's records, oldest first.
-    pub async fn replica_records(&self) -> Vec<rtdb_storage::log::LogRecord> {
+    pub async fn replica_records(&self) -> Vec<LogRecord> {
         let latest = self.replica.latest().unwrap().0;
         if latest < 0 { return Vec::new(); }
         self.replica.read_range(LogOffset(0), LogOffset(latest + 1)).await.unwrap()

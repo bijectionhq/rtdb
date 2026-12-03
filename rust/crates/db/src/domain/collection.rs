@@ -149,7 +149,7 @@ impl DomainStorage {
 
     /// The pages and published files each root reaches.
     async fn reach(&self, roots: &[ObjectRef], reachable: &mut BTreeSet<ObjectKey>) -> Result<()> {
-        let cache = crate::multi::page_cache(self.options.cache_bytes);
+        let cache = crate::multi::page_cache(self.options.cache_bytes, &self.options.memory);
         for root in roots {
             let pages = BoundedCatalog::reachable_pages(*root, &self.store, Arc::clone(&cache));
             futures::pin_mut!(pages);

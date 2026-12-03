@@ -100,7 +100,7 @@ mod tests {
 
     fn head(history_floor: u64) -> HeadState {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let head = HeadState::empty(Incarnation([1; 32]), FoldMeta::new([1; 16]), &store, PageCache::new(1 << 20), TrieConfig::default());
+        let head = HeadState::empty(Incarnation([1; 32]), FoldMeta::new([1; 16]), &store, PageCache::new(MemoryBudget::new(1 << 20)), TrieConfig::default());
         let catalog = head.catalog.with_fold(rtdb_index::catalog::FoldImage { history_floor, ..head.catalog.fold().clone() });
         HeadState { catalog: Arc::new(catalog), ..head }
     }

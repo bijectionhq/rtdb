@@ -509,7 +509,7 @@ mod tests {
             Incarnation([3; 32]),
             FoldMeta::new([3; 16]),
             &store,
-            PageCache::new(1 << 20),
+            PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)),
             TrieConfig::default(),
         );
         let expected = Header {
@@ -642,7 +642,7 @@ mod tests {
             Incarnation([3; 32]),
             FoldMeta::new([3; 16]),
             &store,
-            PageCache::new(1 << 20),
+            PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)),
             TrieConfig::default(),
         );
         let body = Announce {

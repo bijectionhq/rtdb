@@ -154,14 +154,26 @@ async fn a_root_whose_catalog_cannot_be_read_is_refused_at_its_announcement_on_r
 }
 
 const BOUNDED_U: u64 = 256 << 10;
+const BOUNDED_MEMORY: usize = 4 << 20;
+const BOUNDED_PAGES: usize = 256 << 10;
+const BOUNDED_CACHE: usize = 256 << 10;
+
+/// The holder's tracked bytes, the catalog page cache among them, are within its budget.
+fn within_budget(harness: &Harness) {
+    let used = harness.memory.used_bytes();
+    assert!(harness.pages.retained_bytes() <= BOUNDED_PAGES, "the page cache stays within its share");
+    assert!(harness.pages.retained_bytes() <= used, "the page cache is charged to the budget");
+    assert!(used <= harness.memory.limit_bytes() && harness.memory.peak_bytes() <= harness.memory.limit_bytes());
+}
 
 #[tokio::test]
 async fn a_database_larger_than_its_budgets_runs_within_them_and_reopens() {
     let config = ReplicationConfig { limits: Limits { unannounced_bytes: BOUNDED_U, l0_files_per_table: 4096 }, ..Default::default() };
-    let harness = Harness::with(config, 8 << 20, 256 << 10);
+    let harness = Harness::with(config, BOUNDED_MEMORY, BOUNDED_CACHE, BOUNDED_PAGES);
     let running = harness.start().await;
     let text = "x".repeat(32 << 10);
-    let rows = 320;
+    let budgets = BOUNDED_MEMORY + usize::try_from(BOUNDED_U).unwrap() + BOUNDED_CACHE;
+    let rows = budgets / text.len() + 1;
     let mut last = None;
     let mut written = 0_usize;
     for id in 0..rows {
@@ -177,26 +189,26 @@ async fn a_database_larger_than_its_budgets_runs_within_them_and_reopens() {
             }
         }
         assert!(running.partition.value().live_batch_bytes() <= BOUNDED_U, "the live index stays within U");
-        assert!(harness.memory.used_bytes() <= harness.memory.limit_bytes());
+        within_budget(&harness);
     }
     running.flush(&harness, last.unwrap()).await;
-    assert!(written > harness.memory.limit_bytes() + usize::try_from(BOUNDED_U).unwrap() + harness.cache_bytes,
-        "the database outgrows every budget together");
-    assert!(harness.memory.peak_bytes() <= harness.memory.limit_bytes());
+    assert!(written > budgets, "the database outgrows every budget together");
+    within_budget(&harness);
     running.stop().await;
 
     let reopened = harness.open().await.unwrap();
     let head = reopened.partition.value().head().unwrap();
     assert_eq!(documents(&head, &harness.storage(), &harness.memory, &docs()).await.len(), rows);
-    assert!(harness.memory.peak_bytes() <= harness.memory.limit_bytes());
+    within_budget(&harness);
 }
 
 #[tokio::test]
 async fn a_write_over_the_unannounced_budget_is_refused_overloaded_before_any_effect() {
     let config = ReplicationConfig { limits: Limits { unannounced_bytes: 64 << 10, l0_files_per_table: 4096 }, ..Default::default() };
-    let harness = Harness::with(config, 8 << 20, 256 << 10);
+    let harness = Harness::with(config, BOUNDED_MEMORY, BOUNDED_CACHE, BOUNDED_PAGES);
     let running = harness.start().await;
     running.write(&harness, "INSERT INTO docs (_id, text) VALUES (1, 'small')").await.unwrap();
+    harness.quiesce().await;
 
     let source = harness.source.latest().unwrap();
     let replica = harness.replica.latest().unwrap();
@@ -209,6 +221,7 @@ async fn a_write_over_the_unannounced_budget_is_refused_overloaded_before_any_ef
     let transaction = SourceTransaction::new(vec![TxOp::Sql { sql, args: None }], SubmitOptions::default(), &harness.memory).unwrap();
     let refused = running.handle.submit_source_encoded(transaction.encode().unwrap().into_bytes(), harness.tick()).await.unwrap_err();
     assert_eq!(refused.overload_cause(), Some(OverloadCause::UnannouncedBytes));
+    harness.quiesce().await;
 
     assert_eq!(harness.source.latest().unwrap(), source, "no source record");
     assert_eq!(harness.replica.latest().unwrap(), replica, "no replica record");

@@ -436,7 +436,7 @@ mod tests {
             Incarnation([3; 32]),
             TableCatalog::default(),
             &store,
-            PageCache::new(1 << 20),
+            PageCache::new(MemoryBudget::new(1 << 20)),
         );
         let memory = MemoryBudget::new(1 << 22);
         let first = TransactionKey {

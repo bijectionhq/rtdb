@@ -114,7 +114,7 @@ impl Trial {
             let cache = Arc::new(BufferPool::new(store.clone(), 64 * 1024 * 1024));
             let logs = PartitionLogs::new(source.clone(), transport.actor(actor), StorageEpoch(0), StorageEpoch(0),
                 CURRENT_STORAGE_VERSION, StorageEpoch(0), store.clone(), Arc::clone(&cache), memory.scope())?;
-            let recovered = rtdb_replication::open_from_root(&logs, [7; 16], PageCache::new(1 << 24),
+            let recovered = rtdb_replication::open_from_root(&logs, [7; 16], PageCache::new(memory.scope_with_limit(1 << 24)),
                 Default::default(), FoldMetaLimits::default(), &cancellation).await?;
             if let Some(partitions) = &mut partitions { partitions.push(Arc::clone(&recovered.partition)); }
             let progress = ProgressMonitor::new(recovered.progress.clone());

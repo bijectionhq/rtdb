@@ -2912,7 +2912,7 @@ impl AppliedState {
         let store: Arc<dyn rtdb_storage::ObjectStore> = Arc::new(rtdb_storage::MemoryStore::default());
         let head = rtdb_index::head::HeadState::empty(
             rtdb_storage::reclaim::names::legacy_incarnation(uuid::Uuid::from_bytes(FIXTURE_INCARNATION)),
-            rtdb_index::fold_meta::FoldMeta::new(FIXTURE_INCARNATION), &store, rtdb_index::catalog::PageCache::new(1 << 20),
+            rtdb_index::fold_meta::FoldMeta::new(FIXTURE_INCARNATION), &store, rtdb_index::catalog::PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)),
             Default::default(),
         );
         Self {

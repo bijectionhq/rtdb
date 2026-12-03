@@ -533,7 +533,7 @@ impl DatabaseFactory {
             };
             // Open reads the newest Announce at or below the replica head, installs its catalog root and
             // replays at most `U` bytes of log above it, whatever the size of the database.
-            let recovered = rtdb_replication::open_from_root(&logs, incarnation, PageCache::new(CATALOG_PAGE_BYTES), self.options.trie, FoldMetaLimits::default(), &cancellation).await?;
+            let recovered = rtdb_replication::open_from_root(&logs, incarnation, PageCache::new(memory.scope_with_limit(CATALOG_PAGE_BYTES)), self.options.trie, FoldMetaLimits::default(), &cancellation).await?;
             #[cfg(feature = "checkpoint-bench")]
             eprintln!("RTDB_CHECKPOINT_RECOVERY_MEMORY {}", serde_json::json!({
                 "database": &name,
