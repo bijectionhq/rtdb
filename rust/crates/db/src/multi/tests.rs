@@ -387,6 +387,30 @@ async fn a_fork_child_starts_from_the_parents_history_floor_at_the_pin() {
 }
 
 #[tokio::test]
+async fn a_fork_child_announces_under_its_parents_history_window() {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, &log, 1).await;
+    parent.set_history_window(crate::MAX_HISTORY_WINDOW).await.unwrap();
+    parent.transact(&put(1, 1, "shared")).await.unwrap();
+    let (at, root) = parent.retained_root(None).await.unwrap();
+    let floor = parent.history_floor();
+    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+
+    let child_log = cell.child_log(DATABASE, at, root).await;
+    let mut child = cell.writer(CHILD, &child_log, 1).await;
+    assert_eq!(child.history_window(), crate::MAX_HISTORY_WINDOW);
+    assert_eq!(child.history_floor(), floor, "the child opens at the parent's floor at the pin");
+    child.transact(&put(2, 2, "child only")).await.unwrap();
+    child.flush().await.unwrap().expect("live rows are due");
+    let through = child.state().announces.clone().unwrap().1.announce.t_through;
+    let micros = |window: Duration| i64::try_from(window.as_micros()).unwrap();
+    assert_eq!(child.history_floor(), Timestamp(through.0 - micros(crate::MAX_HISTORY_WINDOW)),
+        "with no window record of its own, the child's root trails by the parent's 35 days, not the 7-day default");
+    assert!(child.history_floor() < Timestamp(through.0 - micros(crate::DEFAULT_HISTORY_WINDOW)));
+}
+
+#[tokio::test]
 async fn a_fork_at_a_position_no_root_announces_refuses_as_basis_retired() {
     let cell = Cell::new();
     let log = cell.log(DATABASE).await;

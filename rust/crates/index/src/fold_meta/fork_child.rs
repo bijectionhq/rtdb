@@ -8,9 +8,9 @@ impl FoldMeta {
     /// A fork child's fold metadata at the pinned position `at`, from `parent`'s at the pinned root.
     ///
     /// The child carries what describes the rows it inherits: (1) table definitions, custody groups and their placements,
-    /// the store history floor and last store reading, and the format floor.
+    /// the store history floor and last store reading, the format floor and the history window.
     /// It starts fresh with what belongs to the parent's incarnation or tenure: (2) its head, lineage, store-writer
-    /// fences, custody transfers, scoped holds, attached databases, grants, fork pins and history window.
+    /// fences, custody transfers, scoped holds, attached databases, grants and fork pins.
     /// It derives (3) its ancestors from the parent's.
     pub fn fork_child(
         parent: &FoldMeta, parent_id: [u8; 16], child: [u8; 16], at: u64, lineage: Lineage, limits: FoldMetaLimits,
@@ -31,7 +31,7 @@ impl FoldMeta {
             attached: _, // (2)
             format_floor, // (1)
             grants: _, // (2)
-            history_window_micros: _, // (2)
+            history_window_micros, // (1)
             ancestors: _, // (3)
             fork_pins: _, // (2)
             changed_catalog: _, // (2)
@@ -59,6 +59,7 @@ impl FoldMeta {
             custody,
             used_custody_placements: used_custody_placements.clone(),
             format_floor: fresh.format_floor.max(*format_floor),
+            history_window_micros: *history_window_micros,
             ..fresh
         };
         meta.advance(Cut { basis: Basis::new(child, at), system_time: head.system_time })
@@ -110,7 +111,7 @@ mod tests {
     }
 
     #[test]
-    fn a_fork_child_carries_the_parents_definitions_custody_and_floors_and_starts_its_own_tenure_fresh() -> Result<()> {
+    fn a_fork_child_carries_the_parents_definitions_custody_floors_and_window_and_starts_its_own_tenure_fresh() -> Result<()> {
         let parent = parent()?;
         let child = FoldMeta::fork_child(&parent, PARENT, CHILD, 3, lineage(3), FoldMetaLimits::default())?;
         let table = TableRef::new("public", "docs");
@@ -128,6 +129,7 @@ mod tests {
         assert_eq!(child.store_history_floor(), parent.store_history_floor());
         assert_eq!(child.last_store_reading(), parent.last_store_reading());
         assert_eq!(child.format_floor(), 3);
+        assert_eq!(child.history_window(), std::time::Duration::from_micros(5));
         assert_eq!(child.lineage(), Some(lineage(3)));
         assert_eq!(child.ancestors(), [crate::fold_meta::Ancestor { incarnation: PARENT, applied: 3 }]);
 
@@ -136,8 +138,6 @@ mod tests {
             "an inherited placement keeps the basis its protected row names, and the child's cut reaches it");
         assert_eq!(child.custody_inventory([5; 16]).map(|inventory| inventory.placements), Some(1));
 
-        let genesis = FoldMeta::new(CHILD);
-        assert_eq!(child.history_window(), genesis.history_window());
         assert_eq!(child.fork_pins().count(), 0);
         assert_eq!(child.latest_custody_revocation(), None);
         assert!(!child.has_store_writer_fence());
