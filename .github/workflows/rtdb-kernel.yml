@@ -7,6 +7,7 @@ on:
       - 'verification/**'
       - 'dev/doc/**'
       - 'allium/**'
+      - 'aws/**'
       - 'dev/lint-vocabulary.sh'
       - '.github/actions/fetch-rtdb-provider/**'
       - '.github/workflows/rtdb-kernel.yml'
@@ -17,6 +18,7 @@ on:
       - 'verification/**'
       - 'dev/doc/**'
       - 'allium/**'
+      - 'aws/**'
       - 'dev/lint-vocabulary.sh'
       - '.github/actions/fetch-rtdb-provider/**'
       - '.github/workflows/rtdb-kernel.yml'
@@ -36,6 +38,8 @@ jobs:
           python3 verification/rtdb/check_inventory.py
           python3 verification/rtdb/shell_gate.py
           python3 verification/rtdb/check_retired_names.py
+      - name: Install ripgrep
+        run: sudo apt-get update && sudo apt-get install -y ripgrep
       - name: Check the IDEAL vocabulary
         run: dev/lint-vocabulary.sh
 

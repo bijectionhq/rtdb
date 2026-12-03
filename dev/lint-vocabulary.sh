@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# Fails if a word IDEAL §12 renamed appears in rust/, dev/doc/ or allium/.
+# Fails if a word IDEAL §12 renamed appears in rust/, dev/doc/, allium/ or aws/.
 # Logkeeper's and Bijection's own names (`journal_contract`, `journal_history`, Logkeeper's `JournalId`, the store's
 # `place_journal_at` and `owned.journal`, the `signed-journal-v2` capability) and third-party text are not ours to rename.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
-paths=(rust dev/doc allium)
+command -v rg >/dev/null || { echo "lint-vocabulary: ripgrep (rg) is required" >&2; exit 2; }
+
+paths=(rust dev/doc allium aws)
 excluded=(
   --glob '!rust/vendor/**'
   --glob '!**/*LICEN[CS]E*' --glob '!**/*COPYRIGHT*' --glob '!**/*NOTICE*' --glob '!**/ASSEMBLY_EXCEPTION'
@@ -14,6 +16,7 @@ excluded=(
   --glob '!rust/crates/text/src/stop_words.rs'
   --glob '!rust/crates/expr/src/string/java_unicode_data.rs'
   --glob '!*.lock'
+  --glob '!**/.terraform/**'
 )
 
 failed=0
@@ -23,8 +26,14 @@ check() {
   local name=$1 pattern=$2 allowed=$3
   shift 3
   local hits
-  hits=$(rg --no-heading --line-number --only-matching -w "${excluded[@]}" "$@" -e "$pattern" "${paths[@]}" \
-    | { if [[ -n $allowed ]]; then rg -v -e ":($allowed)\$"; else cat; fi; })
+  local raw status
+  raw=$(rg --no-heading --line-number --only-matching -w "${excluded[@]}" "$@" -e "$pattern" "${paths[@]}")
+  status=$?
+  if ((status > 1)); then
+    echo "lint-vocabulary: rg failed with status $status for '$name'" >&2
+    exit 2
+  fi
+  hits=$(printf '%s' "$raw" | { if [[ -n $allowed ]]; then rg -v -e ":($allowed)\$"; else cat; fi; })
   if [[ -n $hits ]]; then
     echo "Banned word '$name' (IDEAL §12):"
     echo "$hits"

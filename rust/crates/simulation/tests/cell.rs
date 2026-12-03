@@ -229,7 +229,7 @@ fn cell_fault_fires_only_at_the_named_effect_and_heals_in_a_later_phase() {
     };
     let bound_effect = EffectOccurrence {
         endpoint: fault.target_id.clone(),
-        operation: "journal.append.reply".into(),
+        operation: "log.append.reply".into(),
         occurrence: NonZeroU64::new(2).unwrap(),
     };
     let earlier_effect = EffectOccurrence {
