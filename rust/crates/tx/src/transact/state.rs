@@ -2,7 +2,7 @@
 //! (`dev/doc/bounded-holder-cutover.md` §2.7).
 
 use rtdb_types::MemoryBudget;
-use rtdb_index::{live::StagedWrite, store::StoreView};
+use rtdb_index::{catalog::CatalogEvent, live::StagedWrite, store::StoreView};
 
 use super::holder::{
     Cut, Effect, FoldMeta, FoldMetaEffect, HeadState, NEED_READS, ReadKey, ReadSet, ReceiptRow, Reads, Staged,
@@ -342,11 +342,13 @@ impl TransactState {
             return Err(invalid_record());
         }
         check_publication(&self.head.meta, self.cut(), &tx.receipt, tx, &tx.effects)?;
+        let taints = taints(&self.head, &tx.effects, position);
         self.head = HeadState {
             snapshot: self.head.snapshot.with_staged(std::slice::from_ref(&write))?,
             catalog: Arc::clone(&self.head.catalog),
             meta,
         };
+        self.taint(taints)?;
         if tx.receipt.erasure == Some(Erasure::Pending) {
             self.pending_erasure = Some(PendingErasure {
                 key: TxKey { namespace: tx.receipt_namespace, key: tx.receipt.key.clone() },
@@ -362,11 +364,13 @@ impl TransactState {
         let stored = StoredReceipt::of(receipt.clone(), tx);
         let row = stored.row(tx.receipt_namespace)?;
         let Staged { write, meta } = stage(&self.head, cut, &with_store_reading(&receipt, &effects), Some(row), &self.memory)?;
+        let taints = taints(&self.head, &effects, cut.basis.position());
         self.head = HeadState {
             snapshot: self.head.snapshot.with_staged(std::slice::from_ref(&write))?,
             catalog: Arc::clone(&self.head.catalog),
             meta,
         };
+        self.taint(taints)?;
         if receipt.erasure == Some(Erasure::Pending) {
             self.pending_erasure = Some(PendingErasure {
                 key: TxKey { namespace: tx.receipt_namespace, key: receipt.key.clone() }, receipt: stored,
@@ -374,6 +378,30 @@ impl TransactState {
         }
         Ok(Applied { receipt: Some(receipt), effects, staged: Some(write) })
     }
+}
+
+impl TransactState {
+    fn taint(&mut self, taints: Vec<CatalogEvent>) -> Result<()> {
+        for event in taints {
+            let CatalogEvent::Erase { at, .. } = &event else { continue };
+            self.head = self.head.step(*at, &event)?;
+        }
+        Ok(())
+    }
+}
+
+/// The catalog taints a record leaves at `position`, under which files admitted before it are rewritten through the
+/// merge (DEC-E8): every table it erases rows of.
+fn taints(_before: &HeadState, effects: &[Effect], position: u64) -> Vec<CatalogEvent> {
+    let mut tables: BTreeMap<TableRef, Vec<rtdb_types::Iid>> = BTreeMap::new();
+    for effect in effects {
+        if let Effect::Erase { table, id } = effect {
+            tables.entry(table.clone()).or_default().push(id.iid());
+        }
+    }
+    tables.into_iter().map(|(table, iids)| CatalogEvent::Erase {
+        scope: rtdb_types::kernel::EraseScope { table, iids }, at: rtdb_types::kernel::Pos(position),
+    }).collect()
 }
 
 /// A record that writes Store state is bound to the Store request it carries, and no other record writes
