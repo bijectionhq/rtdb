@@ -765,6 +765,20 @@ impl ServingDriver for MultiServing {
         self.serve(async { self.database.lock().await.erase_rows(request).await }).await
     }
 
+    async fn adapter_writer(&self, _cancellation: &CancellationToken) -> Result<rtdb_db::AdapterWriter> {
+        self.serve(async { self.database.lock().await.adapter_writer().await }).await
+    }
+
+    async fn adapter_submit(
+        &self, epoch: u64, principal: [u8; 32], submit: rtdb_tx::adapter::Submit, _cancellation: &CancellationToken,
+    ) -> Result<rtdb_tx::transact::Receipt> {
+        self.serve(async { self.database.lock().await.adapter_submit(epoch, principal, submit).await }).await
+    }
+
+    async fn adapter_handoff(&self, from_epoch: Option<u64>, _cancellation: &CancellationToken) -> Result<rtdb_db::AdapterHandoff> {
+        self.serve(async { self.database.lock().await.adapter_handoff(from_epoch).await }).await
+    }
+
     fn features(&self) -> &[&str] {
         &self.features
     }

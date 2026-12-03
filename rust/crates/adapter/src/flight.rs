@@ -231,6 +231,14 @@ pub trait HoldBackend: Send + Sync + 'static {
     async fn hold(&self, request: FeedHoldRequest) -> Outcome<proto::Cut>;
 }
 
+/// The writer handoff on one authenticated database route, through the epoch-fenced writer port.
+#[async_trait::async_trait]
+pub trait HandoffBackend: Send + Sync + 'static {
+    /// Return the ordered operation's authenticated predecessor epoch and committed handoff.
+    /// Resolve an omitted epoch against that predecessor and claim its successor.
+    async fn handoff(&self, request: proto::HandoffRequest) -> Outcome<(Epoch, proto::Handoff)>;
+}
+
 /// The control plane's lifecycle actions. Each is idempotent under the request's retry key.
 #[async_trait::async_trait]
 pub trait LifecycleBackend: Send + Sync + 'static {
@@ -256,7 +264,7 @@ impl LifecycleBackend for Box<dyn LifecycleBackend> {
 /// Hold orders a durable feed root.
 /// Handoff runs through the epoch-fenced writer port.
 #[async_trait::async_trait]
-pub trait Backend: SubmitBackend + EraseBackend + HoldBackend {
+pub trait Backend: SubmitBackend + EraseBackend + HoldBackend + HandoffBackend {
     async fn read(&self, request: proto::ReadRequest) -> Outcome<ReadStream>;
     /// Poll one authorized snapshot with the selected-feed kernel.
     /// A cursor before a restore's cap pages through the cap and no further; a cursor in `[cap, at)` returns its
@@ -269,9 +277,6 @@ pub trait Backend: SubmitBackend + EraseBackend + HoldBackend {
     /// Observe an applied position strictly above observed, including one reached before this call.
     async fn wait_for_changes(&self, request: &proto::ChangesRequest, observed: u64)
     -> Outcome<()>;
-    /// Return the ordered operation's authenticated predecessor epoch and committed handoff.
-    /// Resolve an omitted epoch against that predecessor and claim its successor.
-    async fn handoff(&self, request: proto::HandoffRequest) -> Outcome<(Epoch, proto::Handoff)>;
 }
 
 /// Serve one admitted Read exchange on the route bound to `bound`. The reader opens the authorized snapshot
@@ -330,6 +335,21 @@ pub fn hold_exchange(
     }
     Ok(unary_frames(requests, move |frame, options| async move {
         hold(bound, &backend, frame, &options).await
+    }))
+}
+
+/// Serve one admitted Handoff exchange on the route bound to `bound`.
+pub fn handoff_exchange(
+    bound: DatabaseId,
+    backend: impl HandoffBackend,
+    first: FlightData,
+    requests: impl Stream<Item = Result<FlightData, Status>> + Send + 'static,
+) -> Result<BoxStream<'static, Result<FlightData, Status>>, Status> {
+    if Verb::from_frame(&first)? != Verb::Handoff {
+        return Err(Status::unimplemented("expected adapter Handoff command"));
+    }
+    Ok(unary_frames(requests, move |frame, options| async move {
+        handoff(bound, &backend, frame, &options).await
     }))
 }
 
@@ -618,43 +638,50 @@ async fn unary(
             )
         }
         Verb::Hold => hold(bound, backend, frame, options).await,
-        Verb::Handoff => {
-            use proto::handoff_reply::Outcome;
-            let request: proto::HandoffRequest = decode_control(frame)?;
-            validate::handoff(&request)?;
-            let predecessor = request.from_epoch;
-            let handed_off = match bound.admit(&request.database_id) {
-                Ok(()) => backend.handoff(request).await,
-                Err(rebound) => Err(rebound),
-            };
-            let outcome = match handed_off {
-                Ok((observed, handoff)) => {
-                    validate::handoff_cut(handoff.cut.as_ref(), &bound.0)?;
-                    if predecessor.is_some_and(|epoch| epoch != observed.0)
-                        || observed.0.checked_add(1) != Some(handoff.epoch)
-                    {
-                        return Err(Status::internal(
-                            "adapter handoff did not claim the next epoch",
-                        ));
-                    }
-                    Outcome::HandedOff(handoff)
-                }
-                Err(reason) => Outcome::Refusal(refusal(reason)),
-            };
-            encode_frame(
-                proto::HandoffReply {
-                    outcome: Some(outcome),
-                },
-                Rows::empty(),
-                options,
-            )
-        }
+        Verb::Handoff => handoff(bound, backend, frame, options).await,
         Verb::Erase => erase(bound, backend, frame, options).await,
         Verb::Read | Verb::Submit => unreachable!("read and submit have streamed replies"),
         Verb::Create | Verb::Drop | Verb::Fork | Verb::Restore => {
             unreachable!("lifecycle commands are served by lifecycle_exchange")
         }
     }
+}
+
+async fn handoff(
+    bound: DatabaseId,
+    backend: &impl HandoffBackend,
+    frame: FlightData,
+    options: &IpcWriteOptions,
+) -> Result<FlightData, Status> {
+    use proto::handoff_reply::Outcome;
+    let request: proto::HandoffRequest = decode_control(frame)?;
+    validate::handoff(&request)?;
+    let predecessor = request.from_epoch;
+    let handed_off = match bound.admit(&request.database_id) {
+        Ok(()) => backend.handoff(request).await,
+        Err(rebound) => Err(rebound),
+    };
+    let outcome = match handed_off {
+        Ok((observed, handoff)) => {
+            validate::handoff_cut(handoff.cut.as_ref(), &bound.0)?;
+            if predecessor.is_some_and(|epoch| epoch != observed.0)
+                || observed.0.checked_add(1) != Some(handoff.epoch)
+            {
+                return Err(Status::internal(
+                    "adapter handoff did not claim the next epoch",
+                ));
+            }
+            Outcome::HandedOff(handoff)
+        }
+        Err(reason) => Outcome::Refusal(refusal(reason)),
+    };
+    encode_frame(
+        proto::HandoffReply {
+            outcome: Some(outcome),
+        },
+        Rows::empty(),
+        options,
+    )
 }
 
 async fn hold(

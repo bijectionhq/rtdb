@@ -1,0 +1,78 @@
+//! The adapter's submit and handoff: the entry points a route calls, over this database's ordered transaction pipeline.
+//!
+//! A submission is one adapter operation under its principal-scoped key, so an identical retry returns the original
+//! receipt. It applies only while the writer binding's epoch is this residence's tenure epoch at the ordered append:
+//! the check runs under the database's lock, and the append itself is fenced by the keepers under that tenure.
+
+use rtdb_index::head::Cut;
+use rtdb_tx::{adapter, transact::{Receipt, Transact}};
+use rtdb_types::{ADAPTER_FENCED, Anomaly, AnomalyCategory, Result, kernel::Incarnation};
+
+use super::{MultiDatabase, Role, no_writer};
+
+/// The writer an adapter exchange binds to at admission: the journal it appends to and its tenure epoch.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AdapterWriter {
+    pub journal: Incarnation,
+    pub epoch: u64,
+}
+
+/// A departing writer's handoff: the cut its last batch committed at, and the epoch it departs from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AdapterHandoff {
+    pub epoch: u64,
+    pub cut: Cut,
+}
+
+fn fenced(current: Option<u64>) -> Anomaly {
+    let error = Anomaly::new(AnomalyCategory::Conflict, ADAPTER_FENCED, "The adapter writer binding was superseded");
+    match current {
+        Some(epoch) => error.with_context("epoch", epoch.into()),
+        None => error,
+    }
+}
+
+impl MultiDatabase {
+    /// The writer this residence appends as, for an exchange to bind; refuses `rtdb/no-writer` on a follower.
+    pub async fn adapter_writer(&mut self) -> Result<AdapterWriter> {
+        self.refresh().await?;
+        match self.role() {
+            Role::Writer(epoch) => Ok(AdapterWriter { journal: adapter::journal_incarnation(self.incarnation()), epoch: epoch.0 }),
+            Role::Follower => Err(no_writer()),
+        }
+    }
+
+    fn require_adapter_epoch(&self, epoch: u64) -> Result<()> {
+        match self.role() {
+            Role::Writer(current) if current.0 == epoch => Ok(()),
+            Role::Writer(current) => Err(fenced(Some(current.0))),
+            Role::Follower => Err(fenced(None)),
+        }
+    }
+
+    /// Resolves one submission by `principal` under the writer epoch its exchange bound.
+    /// Refuses [`ADAPTER_FENCED`] once that epoch no longer holds this residence's tenure.
+    pub async fn adapter_submit(&mut self, epoch: u64, principal: [u8; 32], submit: adapter::Submit) -> Result<Receipt> {
+        self.refresh().await?;
+        self.require_adapter_epoch(epoch)?;
+        self.transact(&Transact::adapter(principal, submit)).await
+    }
+
+    /// Hands the writer tenure off from `from_epoch`, or the current epoch when none is named: flushes and announces
+    /// the head, then withdraws this residence's writer so no submission bound to the departing epoch applies here
+    /// again. The successor epoch is claimed by the control plane.
+    pub async fn adapter_handoff(&mut self, from_epoch: Option<u64>) -> Result<AdapterHandoff> {
+        self.refresh().await?;
+        let epoch = match self.role() {
+            Role::Writer(current) => current.0,
+            Role::Follower => return Err(no_writer()),
+        };
+        if from_epoch.is_some_and(|from| from != epoch) {
+            return Err(fenced(Some(epoch)));
+        }
+        self.park().await?;
+        let cut = self.head().cut();
+        self.withdraw_writer();
+        Ok(AdapterHandoff { epoch, cut })
+    }
+}

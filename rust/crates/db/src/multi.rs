@@ -36,6 +36,7 @@ pub use obligation_sink::ObligationSink;
 pub use obligations::{Obligation, ObligationReason, ObligationSet};
 pub(crate) mod fork;
 pub mod adapter_erase;
+pub mod adapter_submit;
 pub mod backup;
 pub mod restore;
 pub mod roots;

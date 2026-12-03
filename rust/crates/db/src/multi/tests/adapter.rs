@@ -1,0 +1,120 @@
+use bytes::Bytes;
+use rtdb_tx::adapter::{self, Branch, Evidence, Guard, Key, Refusal};
+use rtdb_tx::transact::Receipt;
+use rtdb_types::ADAPTER_FENCED;
+
+use super::*;
+
+const PRINCIPAL: [u8; 32] = [4; 32];
+
+fn bytes_table() -> TableRef {
+    TableRef::new("public", "bytes")
+}
+
+fn key(bytes: &'static [u8]) -> Key {
+    Key { table: bytes_table(), bytes: Bytes::from_static(bytes) }
+}
+
+/// A submission of `ops` under `guards`, requested just after the writer's head.
+fn submission(writer: &MultiDatabase, retry: u8, guards: Vec<Guard>, ops: Vec<adapter::Op>) -> adapter::Submit {
+    adapter::Submit {
+        incarnation: adapter::journal_incarnation(writer.incarnation()).0,
+        retry_key: vec![retry; 16],
+        requested: Timestamp(writer.head().cut().system_time.0.max(0) + 1),
+        guards,
+        ops,
+        alternative: None,
+    }
+}
+
+fn put_value(bytes: &'static [u8], value: &'static [u8]) -> adapter::Op {
+    adapter::Op::Put { key: key(bytes), value: Bytes::from_static(value) }
+}
+
+async fn writer_with_history(cell: &Cell) -> (MultiDatabase, u64) {
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.transact(&put(1, 1, "history")).await.unwrap();
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    (writer, epoch)
+}
+
+async fn submit(writer: &mut MultiDatabase, epoch: u64, submit: adapter::Submit) -> Receipt {
+    writer.adapter_submit(epoch, PRINCIPAL, submit).await.unwrap()
+}
+
+#[tokio::test]
+async fn a_submission_applies_reads_back_and_its_retry_returns_the_original_receipt() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+
+    let first = submission(&writer, 1, vec![], vec![put_value(b"k", b"one")]);
+    let applied = submit(&mut writer, epoch, first.clone()).await;
+    assert!(matches!(applied.adapter, Some(Evidence::Applied { branch: Branch::Primary, .. })), "{applied:?}");
+    assert_eq!(applied.system_time, first.requested, "the batch is stored at exactly its requested time");
+
+    let read = submission(&writer, 2, vec![Guard::Absent(key(b"k"))], vec![put_value(b"other", b"x")]);
+    let present = submit(&mut writer, epoch, read).await;
+    assert_eq!(present.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0 })), "the key reads present");
+
+    let retried = submit(&mut writer, epoch, first).await;
+    assert!(retried.replayed);
+    assert_eq!((retried.basis, retried.adapter), (applied.basis, applied.adapter), "a retry returns the original receipt");
+
+    let mut conflicting = submission(&writer, 1, vec![], vec![put_value(b"k", b"two")]);
+    conflicting.requested = applied.system_time;
+    let refused = submit(&mut writer, epoch, conflicting).await;
+    assert_eq!(refused.adapter, Some(Evidence::Unrecorded(Refusal::KeyConflict)), "another submission under the same retry key");
+}
+
+#[tokio::test]
+async fn an_unchanged_guard_reads_changes_across_a_flush() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    let written = submit(&mut writer, epoch, submission(&writer, 1, vec![], vec![put_value(b"k", b"one")])).await;
+    let since = written.basis.position();
+    writer.flush().await.unwrap().expect("live rows are due");
+
+    let unchanged = || Guard::Unchanged { table: bytes_table(), range: adapter::ByteRange::new(b"a".to_vec(), Some(b"z".to_vec())).unwrap(), since };
+    let held = submit(&mut writer, epoch, submission(&writer, 2, vec![unchanged()], vec![put_value(b"other", b"x")])).await;
+    assert!(matches!(held.adapter, Some(Evidence::Applied { .. })), "nothing in the range changed since: {held:?}");
+
+    submit(&mut writer, epoch, submission(&writer, 3, vec![], vec![put_value(b"k", b"two")])).await;
+    let moved = submit(&mut writer, epoch, submission(&writer, 4, vec![unchanged()], vec![put_value(b"other", b"y")])).await;
+    assert_eq!(moved.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0 })), "a later put of a key in range");
+}
+
+#[tokio::test]
+async fn a_submission_bound_to_a_departed_epoch_is_fenced() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+
+    let stale = writer.adapter_submit(epoch + 1, PRINCIPAL, submission(&writer, 1, vec![], vec![put_value(b"k", b"one")])).await;
+    let error = stale.unwrap_err();
+    assert_eq!(error.code, ADAPTER_FENCED, "a binding to another epoch");
+    assert_eq!(error.context.get("epoch").and_then(|epoch| epoch.as_u64()), Some(epoch));
+
+    let handed = writer.adapter_handoff(Some(epoch)).await.unwrap();
+    assert_eq!(handed.epoch, epoch);
+    let after = writer.adapter_submit(epoch, PRINCIPAL, submission(&writer, 2, vec![], vec![put_value(b"k", b"two")])).await;
+    assert_eq!(after.unwrap_err().code, ADAPTER_FENCED, "the departed writer's binding no longer applies");
+}
+
+#[tokio::test]
+async fn an_erased_byte_table_key_reads_absent() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    submit(&mut writer, epoch, submission(&writer, 1, vec![], vec![put_value(b"subject", b"personal")])).await;
+    writer.transact(&request(2, Op::Declare { table: bytes_table(), change: rtdb_tx::transact::Declaration::Erasable })).await.unwrap();
+    writer.erase_rows(crate::EraseRows {
+        table: bytes_table(), key: vec![9; 16], permit_digest: [7; 32],
+        selector: crate::EraseSelector::Keys(vec![b"subject".to_vec()]), reach: crate::EraseReach::IssuerAndDescendants,
+    }).await.unwrap();
+
+    let absent = submission(&writer, 3, vec![Guard::Absent(key(b"subject"))], vec![put_value(b"other", b"x")]);
+    let applied = submit(&mut writer, epoch, absent).await;
+    assert!(matches!(applied.adapter, Some(Evidence::Applied { .. })), "the erased key reads absent: {applied:?}");
+}

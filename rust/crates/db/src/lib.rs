@@ -23,6 +23,7 @@ pub use multi::{ColdParked, FENCE_CERTIFICATE, FreshCut, FreshProbe, Won, checke
 #[cfg(any(test, feature = "test-util"))]
 pub use multi::LogCell;
 pub use multi::adapter_erase::{EraseReach, EraseRows, EraseSelector, ErasedRows};
+pub use multi::adapter_submit::{AdapterHandoff, AdapterWriter};
 pub use multi::backup::ExportManifest;
 pub use multi::restore::Restored;
 pub use rtdb_format::journal::KeptFork;

@@ -79,6 +79,10 @@ impl OverloadCause {
 /// re-resolves the name (Logkeeper endgame SPEC §9.2 `Gone`).
 pub const GONE: &str = "rtdb/gone";
 
+/// An adapter submission's writer binding was superseded before its append; the `epoch` context names the current
+/// tenure epoch, when this residence holds one.
+pub const ADAPTER_FENCED: &str = "rtdb.adapter/fenced";
+
 /// The table is not defined in the database.
 pub const UNKNOWN_TABLE: &str = "rtdb/unknown-table";
 

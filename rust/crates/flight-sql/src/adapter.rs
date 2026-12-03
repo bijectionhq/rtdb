@@ -5,11 +5,13 @@ use arrow_flight::FlightData;
 use futures::StreamExt;
 use prost::Message;
 use rtdb_adapter::{
-    DatabaseId, EraseBackend, FeedHoldRequest, HoldBackend, LifecycleBackend, Outcome, ReadStream, Rows, SubmitBackend, SubmitResult, Verb, WriterBinding,
-    anomaly_refusal, erase_exchange, hold_exchange, lifecycle_exchange,
-    proto::{self, EraseRecorded, EraseRequest, ReadRequest, SubmitRequest, refusal::Reason},
-    read_exchange, submit_exchange,
+    DataSubmitError, DatabaseId, EraseBackend, FeedHoldRequest, HandoffBackend, HoldBackend, LifecycleBackend, Outcome, ReadStream, Rows,
+    SubmitBackend, SubmitResult, Verb, WriterBinding, anomaly_refusal, erase_exchange, handoff_exchange, hold_exchange,
+    lifecycle_exchange, lower_data_submit,
+    proto::{self, EraseRecorded, EraseRequest, HandoffRequest, ReadRequest, SubmitRequest, refusal::Reason},
+    read_exchange, receipt_submit, submit_exchange,
 };
+use rtdb_types::kernel::Epoch;
 use sha2::{Digest, Sha256};
 use rtdb_auth::Principal;
 use rtdb_columnar::MemoryBudget;
@@ -178,6 +180,83 @@ pub trait AdapterSubmitRoute: Debug + Send + Sync {
     ) -> Outcome<SubmitResult>;
 }
 
+/// The submit route over the attachment's own database: the writer binds the residence's journal and tenure epoch at
+/// admission, and each submission resolves as one adapter operation in its ordered transaction pipeline, under the
+/// authenticated principal, refusing `Fenced` once that epoch no longer holds the tenure.
+#[derive(Debug)]
+pub struct NodeSubmit;
+
+fn refusal_of(error: &Anomaly) -> Reason {
+    anomaly_refusal(error).unwrap_or(Reason::Unavailable(proto::Empty {}))
+}
+
+#[async_trait::async_trait]
+impl AdapterSubmitRoute for NodeSubmit {
+    async fn bind_writer(&self, call: &AdapterCall) -> Outcome<WriterBinding> {
+        let database = attached_database(call).ok_or(Reason::Unavailable(proto::Empty {}))?;
+        let writer = call.database.adapter_writer(&call.cancellation).await.map_err(|error| refusal_of(&error))?;
+        Ok(WriterBinding { database, journal: writer.journal, epoch: Epoch(writer.epoch) })
+    }
+
+    async fn submit(&self, call: &AdapterCall, writer: WriterBinding, request: SubmitRequest, rows: Rows) -> Outcome<SubmitResult> {
+        let submit = lower_data_submit(&writer, &request, &rows).map_err(|error| match error {
+            DataSubmitError::RequiresOrderedControl => Reason::Unsupported(proto::refusal::Unsupported { feature: "ordered-control".into() }),
+            DataSubmitError::Malformed(_) => Reason::IncompleteHistory(proto::Empty {}),
+        })?;
+        let principal = rtdb_tx::adapter::principal_digest(&call.principal.user_id().unwrap_or_default());
+        let receipt = call.database.adapter_submit(writer.epoch.0, principal, submit, &call.cancellation).await
+            .map_err(|error| refusal_of(&error))?;
+        receipt_submit(writer.database, &receipt)
+    }
+}
+
+/// The adapter's writer handoff on an admitted database route.
+#[async_trait::async_trait]
+pub trait AdapterHandoffRoute: Debug + Send + Sync {
+    /// The database the route binds the call to; a request naming another is refused `Gone{REBOUND}`.
+    fn database_id(&self, call: &AdapterCall) -> Option<DatabaseId> {
+        attached_database(call)
+    }
+
+    async fn handoff(&self, call: &AdapterCall, request: HandoffRequest) -> Outcome<(Epoch, proto::Handoff)>;
+}
+
+/// The handoff route over the attachment's own database: the departing epoch flushes and announces its head and stops
+/// appending, so a submission still bound to it refuses `Fenced`; the reply names the successor epoch for the control
+/// plane to claim.
+#[derive(Debug)]
+pub struct NodeHandoff;
+
+#[async_trait::async_trait]
+impl AdapterHandoffRoute for NodeHandoff {
+    async fn handoff(&self, call: &AdapterCall, request: HandoffRequest) -> Outcome<(Epoch, proto::Handoff)> {
+        let handed = call.database.adapter_handoff(request.from_epoch, &call.cancellation).await
+            .map_err(|error| refusal_of(&error))?;
+        let successor = handed.epoch.checked_add(1).ok_or(Reason::EpochExhausted(proto::Empty {}))?;
+        Ok((Epoch(handed.epoch), proto::Handoff {
+            cut: Some(proto::Cut {
+                database_id: request.database_id.clone(),
+                position: handed.cut.basis.position(),
+                time_micros: (handed.cut.basis.position() > 0).then_some(handed.cut.system_time.0),
+            }),
+            epoch: successor,
+            last_writer: None,
+        }))
+    }
+}
+
+struct AdmittedHandoff {
+    call: AdapterCall,
+    route: Arc<dyn AdapterHandoffRoute>,
+}
+
+#[async_trait::async_trait]
+impl HandoffBackend for AdmittedHandoff {
+    async fn handoff(&self, request: HandoffRequest) -> Outcome<(Epoch, proto::Handoff)> {
+        self.route.handoff(&self.call, request).await
+    }
+}
+
 struct AdmittedSubmit {
     call: AdapterCall,
     route: Arc<dyn AdapterSubmitRoute>,
@@ -205,13 +284,14 @@ enum RegisteredRoute {
     Submit(Arc<dyn AdapterSubmitRoute>),
     Erase(Arc<dyn AdapterEraseRoute>),
     Hold(Arc<dyn AdapterHoldRoute>),
+    Handoff(Arc<dyn AdapterHandoffRoute>),
 }
 
 impl RegisteredRoute {
     fn access(&self) -> DatabaseAccess {
         match self {
             Self::Read(_) => DatabaseAccess::Read,
-            Self::Submit(_) | Self::Erase(_) | Self::Hold(_) => DatabaseAccess::Write,
+            Self::Submit(_) | Self::Erase(_) | Self::Hold(_) | Self::Handoff(_) => DatabaseAccess::Write,
         }
     }
 }
@@ -314,6 +394,12 @@ impl Service {
                 .adapter_hold
                 .clone()
                 .map(RegisteredRoute::Hold),
+            Some(Verb::Handoff) => self
+                .0
+                .config
+                .adapter_handoff
+                .clone()
+                .map(RegisteredRoute::Handoff),
             _ => None,
         }
         .ok_or_else(|| call.error(unsupported()))?;
@@ -347,6 +433,10 @@ impl Service {
             }
             RegisteredRoute::Hold(route) => {
                 self.adapter_hold_exchange(call, route, admitted, first, requests)
+                    .await
+            }
+            RegisteredRoute::Handoff(route) => {
+                self.adapter_handoff_exchange(call, route, admitted, first, requests)
                     .await
             }
         }
@@ -525,6 +615,36 @@ impl Service {
         let backend = AdmittedHold { call: admitted, route };
         let mut frames =
             hold_exchange(bound, backend, first, requests).map_err(|error| call.error(error))?;
+        let headers = call.response(())?.metadata().clone();
+        let service = self.clone();
+        let stream: Output<FlightData> = Box::pin(async_stream::try_stream! {
+            while let Some(frame) = next_frame(&call, &mut frames).await? {
+                service.check_attachment(&call, &database)?;
+                yield retain_frame(frame, call.memory(), 1)?;
+            }
+        });
+        let mut response = Response::new(stream);
+        *response.metadata_mut() = headers;
+        Ok(response)
+    }
+}
+
+impl Service {
+    async fn adapter_handoff_exchange(
+        &self,
+        call: Call,
+        route: Arc<dyn AdapterHandoffRoute>,
+        admitted: AdapterCall,
+        first: FlightData,
+        requests: Output<FlightData>,
+    ) -> Result<Response<Output<FlightData>>, Status> {
+        let database = admitted.database.clone();
+        let bound = route.database_id(&admitted).ok_or_else(|| {
+            call.error(Status::unavailable("The adapter attachment names no database"))
+        })?;
+        let backend = AdmittedHandoff { call: admitted, route };
+        let mut frames =
+            handoff_exchange(bound, backend, first, requests).map_err(|error| call.error(error))?;
         let headers = call.response(())?.metadata().clone();
         let service = self.clone();
         let stream: Output<FlightData> = Box::pin(async_stream::try_stream! {

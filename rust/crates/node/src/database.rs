@@ -140,6 +140,29 @@ impl Database {
         let driver = self.serving_driver().ok_or_else(|| Anomaly::unsupported("rtdb/erase", "This attachment has no erase entry point"))?;
         driver.erase_rows(request, cancellation).await
     }
+    /// The writer an adapter exchange on this attachment binds.
+    #[cfg(feature = "multi")]
+    pub async fn adapter_writer(&self, cancellation: &CancellationToken) -> Result<rtdb_db::AdapterWriter> {
+        let driver = self.serving_driver().ok_or_else(|| Anomaly::unsupported("rtdb/adapter-submit", "This attachment has no adapter writer"))?;
+        driver.adapter_writer(cancellation).await
+    }
+
+    /// The adapter's submit on this attachment's database, under the writer epoch its exchange bound.
+    #[cfg(feature = "multi")]
+    pub async fn adapter_submit(
+        &self, epoch: u64, principal: [u8; 32], submit: rtdb_tx::adapter::Submit, cancellation: &CancellationToken,
+    ) -> Result<rtdb_tx::transact::Receipt> {
+        let driver = self.serving_driver().ok_or_else(|| Anomaly::unsupported("rtdb/adapter-submit", "This attachment has no adapter writer"))?;
+        driver.adapter_submit(epoch, principal, submit, cancellation).await
+    }
+
+    /// The adapter's handoff of this attachment's writer tenure.
+    #[cfg(feature = "multi")]
+    pub async fn adapter_handoff(&self, from_epoch: Option<u64>, cancellation: &CancellationToken) -> Result<rtdb_db::AdapterHandoff> {
+        let driver = self.serving_driver().ok_or_else(|| Anomaly::unsupported("rtdb/adapter-handoff", "This attachment has no adapter writer"))?;
+        driver.adapter_handoff(from_epoch, cancellation).await
+    }
+
     /// Distinguishes this attachment from every other attachment this process has opened, including later ones under the same name.
     pub fn attachment(&self) -> u64 { self.attachment }
     pub fn configuration(&self) -> &DatabaseConfig { &self.configuration }

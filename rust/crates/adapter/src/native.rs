@@ -80,6 +80,28 @@ pub fn complete_submit(database: DatabaseId, recorded: tx::Recorded) -> SubmitRe
     }
 }
 
+/// The reply to a submission the ordered transaction pipeline answered or recorded, from the receipt it returned.
+/// A receipt that carries no adapter outcome left the submission's outcome unknown.
+pub fn receipt_submit(database: DatabaseId, receipt: &rtdb_tx::transact::Receipt) -> Outcome<SubmitResult> {
+    use rtdb_types::kernel::{Cut, Pos};
+
+    let applied = tx::Head {
+        cut: Cut { incarnation: tx::journal_incarnation(receipt.basis.incarnation()), through: Pos(receipt.basis.position()) },
+        time: Some(receipt.system_time),
+    };
+    match receipt.adapter {
+        Some(tx::Evidence::Validated { head, branch, requested }) => Ok(SubmitResult::Validated(proto::Validated {
+            cut: Some(cut(database, head)),
+            took_alternative: branch == tx::Branch::Alternative,
+            requested_micros: Some(requested.0),
+        })),
+        Some(tx::Evidence::Unrecorded(refusal)) => Err(submit_refusal(database, refusal)),
+        Some(evidence) => evidence.recorded(applied).map(|recorded| complete_submit(database, recorded))
+            .ok_or(proto::refusal::Reason::Unavailable(proto::Empty {})),
+        None => Err(proto::refusal::Reason::Unavailable(proto::Empty {})),
+    }
+}
+
 fn cut(database: DatabaseId, head: tx::Head) -> proto::Cut {
     proto::Cut {
         database_id: database.to_wire(),

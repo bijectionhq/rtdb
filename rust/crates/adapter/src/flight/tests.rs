@@ -264,7 +264,10 @@ impl Backend for TestBackend {
             .store(true, Ordering::Release);
         Ok(())
     }
+}
 
+#[async_trait::async_trait]
+impl HandoffBackend for TestBackend {
     async fn handoff(&self, request: proto::HandoffRequest) -> Outcome<(Epoch, proto::Handoff)> {
         let current = self.writer_epoch.load(Ordering::Acquire);
         if request.from_epoch.is_some_and(|epoch| epoch != current) {

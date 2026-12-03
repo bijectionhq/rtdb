@@ -1,13 +1,13 @@
 //! The adapter refusals a route's anomaly names (Logkeeper endgame SPEC §11.1 and §9.2).
 
 use rtdb_types::{
-    Anomaly, AnomalyCategory, AnomalyKind, ERASE_FAMILY_FORBIDDEN, INVALID_PREDICATE, NOT_ERASABLE,
+    ADAPTER_FENCED, Anomaly, AnomalyCategory, AnomalyKind, ERASE_FAMILY_FORBIDDEN, INVALID_PREDICATE, NOT_ERASABLE,
     OverloadCause, PIN_CONFLICT, PIN_OUT_OF_WINDOW, UNKNOWN_TABLE,
 };
 
 use crate::proto::{
     Empty,
-    refusal::{GoneCause, OutOfWindow, OverloadDimension, Overloaded, Reason, Unsupported},
+    refusal::{Fenced, GoneCause, OutOfWindow, OverloadDimension, Overloaded, Reason, Unsupported},
 };
 
 impl From<OverloadCause> for OverloadDimension {
@@ -31,7 +31,7 @@ impl From<OverloadCause> for OverloadDimension {
 /// The typed refusal for an anomaly a route raised before any effect: `Overloaded{dimension}` for
 /// `rtdb/overloaded-<dimension>`, `Gone` for `rtdb/gone`, `NotHolder` for a node without the writer
 /// tenure, `Unsupported` for any unsupported anomaly, naming its `feature` context or else its code,
-/// and the erase and pin refusals by their codes, a pin conflict as `HoldConflict`. Any other anomaly is not one of these refusals.
+/// `Fenced` for a superseded writer binding, and the erase and pin refusals by their codes, a pin conflict as `HoldConflict`. Any other anomaly is not one of these refusals.
 pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
     if let Some(cause) = error.overload_cause() {
         return Some(Reason::Overloaded(Overloaded {
@@ -53,6 +53,9 @@ pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         return Some(Reason::Unsupported(Unsupported { feature }));
     }
     match error.code.as_str() {
+        ADAPTER_FENCED => Some(Reason::Fenced(Fenced {
+            epoch: error.context.get("epoch").and_then(|epoch| epoch.as_u64()),
+        })),
         UNKNOWN_TABLE => Some(Reason::UnknownTable(Empty {})),
         NOT_ERASABLE => Some(Reason::NotErasable(Empty {})),
         INVALID_PREDICATE => Some(Reason::InvalidPredicate(Empty {})),

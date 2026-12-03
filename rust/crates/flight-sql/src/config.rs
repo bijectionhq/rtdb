@@ -154,8 +154,12 @@ pub struct FlightConfig {
     pub deployment_admin: Option<Arc<dyn crate::DeploymentAdminAuthority>>,
     #[cfg(feature = "multi")]
     pub adapter_route: Option<Arc<dyn crate::AdapterRoute>>,
+    /// `rtdb.adapter.v1.submit`; `crate::NodeSubmit` serves it through the attachment's own database.
     #[cfg(feature = "multi")]
     pub adapter_submit: Option<Arc<dyn crate::AdapterSubmitRoute>>,
+    /// `rtdb.adapter.v1.handoff`; `crate::NodeHandoff` serves it through the attachment's own writer tenure.
+    #[cfg(feature = "multi")]
+    pub adapter_handoff: Option<Arc<dyn crate::AdapterHandoffRoute>>,
     /// `rtdb.adapter.v1.erase`; `crate::NodeErase` serves it through the attachment's own database.
     #[cfg(feature = "multi")]
     pub adapter_erase: Option<Arc<dyn crate::AdapterEraseRoute>>,
@@ -182,6 +186,8 @@ impl Default for FlightConfig {
             adapter_route: None,
             #[cfg(feature = "multi")]
             adapter_submit: None,
+            #[cfg(feature = "multi")]
+            adapter_handoff: None,
             #[cfg(feature = "multi")]
             adapter_erase: None,
             #[cfg(feature = "multi")]

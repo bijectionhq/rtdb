@@ -520,6 +520,26 @@ pub trait ServingDriver: Send + Sync {
         Err(rtdb_types::Anomaly::unsupported("rtdb/erase", "This attachment has no erase entry point"))
     }
 
+    /// The writer an adapter exchange binds: the journal and tenure epoch this residence appends under.
+    #[cfg(feature = "multi")]
+    async fn adapter_writer(&self, _cancellation: &CancellationToken) -> Result<rtdb_db::AdapterWriter> {
+        Err(rtdb_types::Anomaly::unsupported("rtdb/adapter-submit", "This attachment has no adapter writer"))
+    }
+
+    /// The adapter's submit, under the writer epoch its exchange bound.
+    #[cfg(feature = "multi")]
+    async fn adapter_submit(
+        &self, _epoch: u64, _principal: [u8; 32], _submit: rtdb_tx::adapter::Submit, _cancellation: &CancellationToken,
+    ) -> Result<rtdb_tx::transact::Receipt> {
+        Err(rtdb_types::Anomaly::unsupported("rtdb/adapter-submit", "This attachment has no adapter writer"))
+    }
+
+    /// The adapter's handoff of the writer tenure from `from_epoch`.
+    #[cfg(feature = "multi")]
+    async fn adapter_handoff(&self, _from_epoch: Option<u64>, _cancellation: &CancellationToken) -> Result<rtdb_db::AdapterHandoff> {
+        Err(rtdb_types::Anomaly::unsupported("rtdb/adapter-handoff", "This attachment has no adapter writer"))
+    }
+
     fn supports_query_tokens(&self) -> bool { true }
 
     fn supports_row_visibility(&self) -> bool { false }
