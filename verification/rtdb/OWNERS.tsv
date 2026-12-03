@@ -734,6 +734,7 @@ verification/rtdb/evidence/EG-W1-2b-serve-submit-runtime.md	eg-multi-serve
 verification/rtdb/evidence/EG-W1-2b-serve-submit.md	eg-multi-serve
 verification/rtdb/evidence/EG-W1-3-holder-db.md	eg-multi-holder
 verification/rtdb/evidence/EG-W1-3-holder-lineage.md	eg-multi-holder
+verification/rtdb/evidence/EG-W3-multi-replay.md	eg-multi-holder
 verification/rtdb/evidence/EG-W1-3-route.md	eg-multi-route
 verification/rtdb/evidence/EG-W1-3-serve-flight-store-purge.md	eg-multi-serve
 verification/rtdb/evidence/EG-W1-3-serve-flight.md	eg-multi-serve
