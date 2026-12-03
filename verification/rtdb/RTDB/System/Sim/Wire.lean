@@ -44,7 +44,13 @@ private def parsePhase (name : String) : Except String Phase :=
   | "adapterServing" => .ok .adapterServing
   | _ => .error s!"unknown workload phase {name}"
 
-private def decodeFault (row : Json) (sequence : Nat) (phase : Option Phase) :
+private def effectObserved (rows : Array Json) (source : Nat) : Bool :=
+  match rows[source - 1]?.bind (fun row => (row.getObjValAs? String "kind").toOption) with
+  | some kind =>
+    ["reply", "rtdb", "object", "route", "key", "clock", "answer", "resource", "canary", "preamble"].contains kind
+  | none => false
+
+private def decodeFault (rows : Array Json) (row : Json) (sequence : Nat) (phase : Option Phase) :
     Except String FaultEvent := do
   let rowPhase ← parsePhase (← row.getObjValAs? String "phase")
   unless phase == some rowPhase do
@@ -63,8 +69,8 @@ private def decodeFault (row : Json) (sequence : Nat) (phase : Option Phase) :
   match ← row.getObjValAs? String "state" with
   | "armed" => return .armed fault
   | "fired" =>
-    if cause.isEmpty then throw "fault fired without an observed cause"
-    else return .fired fault
+    unless cause.any (effectObserved rows) do throw "fault fired without an observed cause"
+    return .fired fault
   | "healed" => return .healed fault
   | state => throw s!"unknown fault state {state}"
 
@@ -104,7 +110,7 @@ def decodeFramedWholeCell (input : String) : Except String FramedWholeCell := do
 def decodeFramedBody (input : String) : Except String (List Json) := do
   return (← decodeFramedWholeCell input).body
 
-private def decodeFaultRow (scan : Option Phase × List FaultEvent) (row : Json) :
+private def decodeFaultRow (rows : Array Json) (scan : Option Phase × List FaultEvent) (row : Json) :
     Except String (Option Phase × List FaultEvent) := do
   let (phase, events) := scan
   match ← row.getObjValAs? String "kind" with
@@ -113,13 +119,13 @@ private def decodeFaultRow (scan : Option Phase × List FaultEvent) (row : Json)
     let sequence ← row.getObjValAs? Nat "seq"
     return (some next, .phase sequence next :: events)
   | "fault" =>
-    let fault ← decodeFault row (← row.getObjValAs? Nat "seq") phase
+    let fault ← decodeFault rows row (← row.getObjValAs? Nat "seq") phase
     return (phase, fault :: events)
   | _ => return scan
 
 def decodeFaultEvents (input : String) : Except String (List FaultEvent) := do
   let rows ← decodeFramedBody input
-  let (_, reversed) ← rows.foldlM decodeFaultRow (none, [])
+  let (_, reversed) ← rows.foldlM (decodeFaultRow rows.toArray) (none, [])
   return reversed.reverse
 
 def traceFaultCoverage (input : String) : Except String FaultCoverage := do
@@ -150,6 +156,14 @@ private def faultTrace : String := r#"{"kind":"start","version":2,"seed":0}
       unless facts.fired == [(.net, .takeover)] && facts.pairs.isEmpty do
         throw (IO.userError "the healed trace produced incorrect coverage")
     | .error reason => throw (IO.userError reason)
+
+#eval show IO Unit from do
+  let trace := faultTrace ++ r#"{"kind":"finish","seq":5}"#
+  for markers in ["1", "2", "1,2"] do
+    let input := trace.replace "\"cause\":[3]" s!"\"cause\":[{markers}]"
+    match decodeFaultEvents input with
+    | .error "fault fired without an observed cause" => pure ()
+    | _ => throw (IO.userError "a phase or fault plan was accepted as an observed effect")
 
 #eval show IO Unit from do
   match decodeFramedBody (faultTrace.replace "\"version\":2" "\"version\":4") with
