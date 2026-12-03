@@ -17,6 +17,7 @@ pub fn create(
     digest: Digest,
     children: &[Edge],
 ) -> Result<State, Refusal> {
+    state.require_active()?;
     if !matches!(name, Name::Obj(object) if object.incarnation == producer) {
         return Err(Refusal::WrongProducer(name.clone()));
     }
@@ -77,6 +78,7 @@ impl State {
                 current: self.epoch,
             });
         }
+        self.require_active()?;
         if self.database != domain {
             return Err(Refusal::WrongKeyDomain);
         }
@@ -148,6 +150,7 @@ pub fn retain_recovery(
     cover: &dyn crate::RecoveryEdges,
 ) -> Result<State, Refusal> {
     let state = installed.state;
+    state.require_active()?;
     let target = recovery_target(state, through, cover)?;
     retain_root(state, edges, Owner::Recovery(checkpoint), id, target)
 }
@@ -159,6 +162,7 @@ fn retain_root(
     id: RootId,
     target: Target,
 ) -> Result<State, Refusal> {
+    state.require_active()?;
     if let Some(&reason) = state.ended.get(&owner) {
         return Err(Refusal::Ended(reason));
     }
@@ -313,6 +317,7 @@ pub fn clip(
     erased: Position,
 ) -> Result<State, Refusal> {
     let state = installed.state;
+    state.require_active()?;
     if rotation < erased {
         return Err(Refusal::InvalidTarget);
     }
@@ -362,6 +367,7 @@ pub fn advance_head(
     head: Position,
 ) -> Result<State, Refusal> {
     let state = installed.state;
+    state.require_active()?;
     if head < state.head {
         return Err(Refusal::RegressedHead);
     }

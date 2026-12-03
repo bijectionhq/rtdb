@@ -3,8 +3,8 @@ use std::collections::BTreeMap;
 use rtdb_types::kernel::{Cut, Pos};
 
 use crate::{
-    Digest, EdgeSet, Epoch, Incarnation, Name, Owner, Position, Reason, Refusal, RootId,
-    SourcePosition, Src, Target,
+    Digest, DisposalImage, EdgeSet, Epoch, Incarnation, Name, Owner, Position, Reason, Refusal,
+    RootId, SourcePosition, Src, Target,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -35,6 +35,7 @@ pub struct State {
     pub(crate) database: Incarnation,
     pub(crate) epoch: Option<Epoch>,
     pub(crate) head: Position,
+    pub(crate) disposal: Option<DisposalImage>,
     pub(crate) floor: Position,
     pub(crate) source_floors: BTreeMap<Src, SourcePosition>,
     pub(crate) allocations: BTreeMap<Name, AllocationRecord>,
@@ -49,6 +50,7 @@ impl State {
             database,
             epoch: None,
             head: 0,
+            disposal: None,
             floor: 0,
             source_floors: BTreeMap::new(),
             allocations: BTreeMap::new(),
@@ -75,6 +77,17 @@ impl State {
 
     pub fn head(&self) -> Position {
         self.head
+    }
+
+    pub(crate) fn disposal(&self) -> Option<DisposalImage> {
+        self.disposal
+    }
+
+    pub(crate) fn require_active(&self) -> Result<(), Refusal> {
+        if self.disposal.is_some() {
+            return Err(Refusal::Ended(Reason::Disposed));
+        }
+        Ok(())
     }
 
     pub fn trim_floor(&self) -> Position {
@@ -128,7 +141,8 @@ impl State {
     }
 
     pub(crate) fn is_inflight(&self, allocation: &AllocationRecord) -> bool {
-        allocation.status == AllocationStatus::Allocated
+        self.disposal.is_none()
+            && allocation.status == AllocationStatus::Allocated
             && !self
                 .ended
                 .contains_key(&Owner::Session(allocation.producer))

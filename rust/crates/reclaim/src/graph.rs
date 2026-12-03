@@ -454,7 +454,9 @@ impl<'a> Closure<'a> {
 
 pub fn reach(state: &State, edges: &dyn Edges) -> Reach {
     let mut closure = Closure::new(state, edges, false);
-    closure.cut_range(Cuts::point(state.head), None);
+    if state.disposal().is_none() {
+        closure.cut_range(Cuts::point(state.head), None);
+    }
     for (_, root) in state.roots() {
         closure.target(&root.target);
     }
@@ -463,13 +465,15 @@ pub fn reach(state: &State, edges: &dyn Edges) -> Reach {
             closure.push(Work::Name(name.clone()), None);
         }
     }
-    match edges.source_heads() {
-        Some(heads) => {
-            for (source, &head) in heads {
-                closure.source_tail(source, head);
+    if state.disposal().is_none() {
+        match edges.source_heads() {
+            Some(heads) => {
+                for (source, &head) in heads {
+                    closure.source_tail(source, head);
+                }
             }
+            None => closure.unknown(Scope::Database, None),
         }
-        None => closure.unknown(Scope::Database, None),
     }
     closure.run(None);
     closure.reached
@@ -484,7 +488,10 @@ pub(crate) fn reach_target(state: &State, edges: &dyn Edges, target: &Target) ->
 
 pub fn why(state: &State, edges: &dyn Edges, name: impl Borrow<Name>) -> Option<Explanation> {
     let name = name.borrow();
-    let mut origins = vec![Origin::Head];
+    let mut origins = Vec::new();
+    if state.disposal().is_none() {
+        origins.push(Origin::Head);
+    }
     origins.extend(state.roots().map(|(id, _)| Origin::Root(id)));
     origins.extend(
         state
@@ -493,9 +500,11 @@ pub fn why(state: &State, edges: &dyn Edges, name: impl Borrow<Name>) -> Option<
             .filter(|(_, allocation)| state.is_inflight(allocation))
             .map(|(name, _)| Origin::Allocation(name.clone())),
     );
-    match edges.source_heads() {
-        Some(heads) => origins.extend(heads.keys().cloned().map(Origin::Source)),
-        None => origins.push(Origin::UnknownIntake),
+    if state.disposal().is_none() {
+        match edges.source_heads() {
+            Some(heads) => origins.extend(heads.keys().cloned().map(Origin::Source)),
+            None => origins.push(Origin::UnknownIntake),
+        }
     }
     for origin in origins {
         let mut closure = Closure::new(state, edges, true);

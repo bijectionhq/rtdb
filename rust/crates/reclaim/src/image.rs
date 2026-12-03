@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 
 use crate::{
-    AllocationRecord, Epoch, Incarnation, Name, Owner, Position, Reason, Root, RootId,
-    SourcePosition, Src, State,
+    AllocationRecord, DisposalImage, Epoch, Incarnation, Name, Owner, Position, Reason, Root,
+    RootId, SourcePosition, Src, State,
 };
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -22,6 +22,7 @@ pub struct StateImage {
 pub enum RestoreError {
     WrongDatabase,
     InvalidFloor,
+    InvalidDisposal,
     InvalidClip,
     InvalidAllocation(Name),
     InvalidRoot(RootId),
@@ -46,6 +47,14 @@ impl State {
     /// Restore the reclamation subrecord of the atomically read ledger.
     /// The caller authenticates the envelope and verifies its provider CAS revision.
     pub fn restore(database: Incarnation, image: StateImage) -> Result<Self, RestoreError> {
+        Self::restore_image(database, image, None)
+    }
+
+    pub(crate) fn restore_image(
+        database: Incarnation,
+        image: StateImage,
+        disposal: Option<DisposalImage>,
+    ) -> Result<Self, RestoreError> {
         if image.database != database {
             return Err(RestoreError::WrongDatabase);
         }
@@ -69,6 +78,7 @@ impl State {
             database,
             epoch: image.epoch,
             head: image.head,
+            disposal,
             floor: image.trim_floor,
             source_floors: image.source_floors,
             allocations: image.allocations,
@@ -89,7 +99,18 @@ impl State {
                 .roots
                 .values()
                 .any(|root| matches!(root.owner, Owner::Recovery(_)));
-        if recovery_expected && !state.has_recovery() {
+        if let Some(disposal) = state.disposal {
+            let terminal = disposal.terminal;
+            if state.epoch.is_none()
+                || terminal.incarnation != state.database
+                || terminal.final_database_position != state.head
+                || state
+                    .roots()
+                    .any(|(_, root)| !matches!(root.owner, Owner::Fork(_)))
+            {
+                return Err(RestoreError::InvalidDisposal);
+            }
+        } else if recovery_expected && !state.has_recovery() {
             return Err(RestoreError::MissingRecovery);
         }
         Ok(state)

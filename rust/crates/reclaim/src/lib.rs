@@ -4,6 +4,7 @@
 
 mod classify;
 mod decision;
+mod disposal;
 mod edges;
 pub mod erase;
 mod grant;
@@ -16,6 +17,7 @@ mod state;
 mod step;
 
 pub use classify::{ReadOutcome, classify, classify_session};
+pub use disposal::{DisposalImage, TerminalState, TerminalStateImage, dispose};
 pub use edges::{CutLife, Edge, EdgeSet, Edges, RecoveryEdges, Scope, SourceWatermarks};
 pub use grant::{
     Grant, Settled, SourceTrimGrant, TrimGrant, grant, grant_trim, grant_trim_src, plan, settle,

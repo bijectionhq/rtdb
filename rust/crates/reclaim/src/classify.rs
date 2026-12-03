@@ -9,6 +9,14 @@ pub enum ReadOutcome {
 }
 
 pub fn classify(state: &State, id: RootId, cut: Position) -> ReadOutcome {
+    if state.disposal().is_some()
+        && state
+            .roots
+            .get(&id)
+            .is_none_or(|root| !matches!(root.owner, Owner::Fork(_)))
+    {
+        return ReadOutcome::Refusal(Reason::Disposed);
+    }
     if let Some(reason) = clip_reason(state, cut) {
         return ReadOutcome::Refusal(reason);
     }
@@ -25,6 +33,9 @@ pub fn classify(state: &State, id: RootId, cut: Position) -> ReadOutcome {
 /// Pass the slot's session and cut and a fresh committed snapshot of its database.
 /// A local read can keep its cut while the session replaces the durable root that covers it.
 pub fn classify_session(state: &State, session: Incarnation, cut: Position) -> ReadOutcome {
+    if state.disposal().is_some() {
+        return ReadOutcome::Refusal(Reason::Disposed);
+    }
     if let Some(reason) = clip_reason(state, cut) {
         return ReadOutcome::Refusal(reason);
     }

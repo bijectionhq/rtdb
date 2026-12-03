@@ -1,6 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::RangeInclusive;
 
+use rtdb_reclaim::erase::{
+    Arm, ArmPolicy, ArmSample, DisposalRecord, ErasureProfile, ErasureState, TerminalReadback,
+    arm_disposal, authorize_disposal, confirm_disposal, disposal_inventory,
+};
 use rtdb_reclaim::*;
 use rtdb_types::kernel::{Cut, Intake, KeyName, ObjectName, Pos};
 
@@ -1086,5 +1090,216 @@ fn history_floor_checks_only_selected_tables_and_includes_system_time_caps() {
     assert_eq!(
         check_history_floor(Some(&floors), [&events, &jobs], 6, None),
         Err(Refusal::BelowFloor { floor: 14 })
+    );
+}
+
+const DISPOSAL_DUE_MICROS: i64 = 130_000_000;
+
+fn confirmed_disposal(terminal: TerminalReadback) -> ErasureState {
+    let through = terminal.final_database_position.checked_sub(1).unwrap();
+    let plan_input = disposal_inventory(through, [4], |_| BTreeSet::new());
+    let operation = plan_input.disposal_op::<()>(terminal.incarnation, |_| [8; 32]);
+    let receipt = DisposalRecord::from_readback(
+        plan_input,
+        terminal.final_database_position,
+        terminal.last_record_digest,
+        &operation,
+        |_| [8; 32],
+    )
+    .unwrap();
+    let active = ErasureState::new(terminal.incarnation, 4, ErasureProfile::Qualified);
+    let Arm::Propose { next, attempt, .. } = arm_disposal(
+        &active,
+        receipt,
+        terminal,
+        ArmSample {
+            wall_micros: 10_000_000,
+            monotonic_ns: 500,
+        },
+        ArmPolicy::for_lease(30_000_000, 1_000, 1_000_000).unwrap(),
+    )
+    .unwrap() else {
+        panic!()
+    };
+    confirm_disposal(&next, attempt, 501).unwrap()
+}
+
+#[test]
+fn disposed_ledger_protects_only_live_fork_closure_after_reopen() {
+    let mut history = History::default();
+    let state = boot(&history, 2);
+    let (state, fork) = allocate_object(&state, &history, 1);
+    let (state, head) = allocate_object(&state, &history, 2);
+    let (state, in_flight) = allocate_object(&state, &history, 3);
+    let key = Name::Key(KeyName {
+        domain: DATABASE,
+        generation: 4,
+    });
+    let state = state
+        .allocate_key(
+            state.require_installed(EPOCH).unwrap(),
+            PRODUCER,
+            DATABASE,
+            4,
+        )
+        .unwrap();
+    history
+        .catalog
+        .push((CutLife::new(1, None).unwrap(), edge(&head)));
+    let state = retain_recovery(
+        state.require_installed(EPOCH).unwrap(),
+        &history,
+        1,
+        RootId(1),
+        1,
+        &Cover(vec![edge(&head)]),
+    )
+    .unwrap();
+    let (state, _) = grant_trim(state.require_installed(EPOCH).unwrap(), &history, 1).unwrap();
+    let child = Incarnation([21; 32]);
+    let state = retain(
+        state.require_installed(EPOCH).unwrap(),
+        &history,
+        Owner::Fork(child),
+        RootId(2),
+        hold_object(&fork),
+    )
+    .unwrap();
+    let state = retain(
+        state.require_installed(EPOCH).unwrap(),
+        &history,
+        Owner::Hold(1),
+        RootId(3),
+        hold_object(&in_flight),
+    )
+    .unwrap();
+    let state = release_allocation(&state, PRODUCER, &fork).unwrap();
+    let state = release_allocation(&state, PRODUCER, &head).unwrap();
+    let candidates = [fork.clone(), head.clone(), in_flight.clone(), key.clone()];
+    assert!(plan(&state, &history, &candidates).is_empty());
+
+    let terminal = TerminalReadback {
+        incarnation: DATABASE,
+        final_database_position: 2,
+        last_record_digest: [5; 32],
+        terminal_digest: [6; 32],
+    };
+    let confirmed = confirmed_disposal(terminal);
+    let installed = state.require_installed(EPOCH).unwrap();
+    assert!(authorize_disposal(installed, &confirmed, DISPOSAL_DUE_MICROS - 1).is_none());
+    let authorization = || authorize_disposal(installed, &confirmed, DISPOSAL_DUE_MICROS).unwrap();
+    assert_eq!(
+        dispose(&state.clone(), authorization()),
+        Err(Refusal::InvalidDisposal)
+    );
+    let disposed = dispose(&state, authorization()).unwrap();
+    let restored = TerminalState::restore(DATABASE, disposed.to_image()).unwrap();
+    assert_eq!(restored, disposed);
+    assert_eq!(
+        restored
+            .to_image()
+            .encode_with(|ledger, _| ledger.trim_floor),
+        1
+    );
+    assert_eq!(restored.disposal().terminal, terminal);
+    assert_eq!(restored.disposal().deadline, DISPOSAL_DUE_MICROS);
+    assert_eq!(
+        restored.roots().map(|(id, _)| id).collect::<Vec<_>>(),
+        [RootId(2)]
+    );
+    assert_eq!(restored.allocations().count(), candidates.len());
+    assert_eq!(
+        restored.classify(RootId(3), 1),
+        ReadOutcome::Refusal(Reason::Disposed)
+    );
+    assert_eq!(
+        restored.classify_session(SESSION, 1),
+        ReadOutcome::Refusal(Reason::Disposed)
+    );
+
+    assert_eq!(State::restore(DATABASE, state.to_image()), Ok(state));
+
+    history.unknown_sources = true;
+    let expected = BTreeSet::from([head.clone(), in_flight, key.clone()]);
+    assert_eq!(
+        restored
+            .plan(&history, &candidates)
+            .into_iter()
+            .collect::<BTreeSet<_>>(),
+        expected
+    );
+    assert_eq!(
+        restored.why(&history, &fork).unwrap().origin,
+        Origin::Root(RootId(2))
+    );
+    assert!(restored.why(&history, &head).is_none());
+    let (granted, grants) = restored.grant(EPOCH, &history, &candidates).unwrap();
+    assert_eq!(
+        grants
+            .iter()
+            .map(|grant| grant.name().clone())
+            .collect::<BTreeSet<_>>(),
+        expected
+    );
+    let successor = TerminalState::restore(DATABASE, granted.to_image())
+        .unwrap()
+        .install(EPOCH + 1)
+        .unwrap();
+    let pending = successor.retry_grant(&key).unwrap();
+    let settled = successor.settle(&pending, Settled::Deleted).unwrap();
+    assert!(settled.is_settled(&key));
+    let no_forks = settled.end_fork(child).unwrap();
+    assert!(no_forks.plan(&history, &candidates).contains(&fork));
+
+    let image = disposed.to_image().encode_with(|ledger, mut disposal| {
+        disposal.terminal.incarnation = PRODUCER;
+        TerminalStateImage::from_authenticated_parts(ledger, disposal)
+    });
+    assert_eq!(
+        TerminalState::restore(DATABASE, image),
+        Err(RestoreError::InvalidDisposal)
+    );
+    let image = disposed.to_image().encode_with(|mut ledger, disposal| {
+        ledger.roots.get_mut(&RootId(3)).unwrap().released = None;
+        TerminalStateImage::from_authenticated_parts(ledger, disposal)
+    });
+    assert_eq!(
+        TerminalState::restore(DATABASE, image),
+        Err(RestoreError::InvalidDisposal)
+    );
+}
+
+#[test]
+fn disposed_ledger_reopens_with_no_trim_floor_or_recovery_roots() {
+    let state = boot(&History::default(), 1);
+    let state = state
+        .allocate_key(
+            state.require_installed(EPOCH).unwrap(),
+            PRODUCER,
+            DATABASE,
+            4,
+        )
+        .unwrap();
+    let readback = TerminalReadback {
+        incarnation: DATABASE,
+        final_database_position: 1,
+        last_record_digest: [4; 32],
+        terminal_digest: [5; 32],
+    };
+    let confirmed = confirmed_disposal(readback);
+    let authorization = authorize_disposal(
+        state.require_installed(EPOCH).unwrap(),
+        &confirmed,
+        DISPOSAL_DUE_MICROS,
+    )
+    .unwrap();
+    let disposed = dispose(&state, authorization).unwrap();
+    let terminal = TerminalState::restore(DATABASE, disposed.to_image()).unwrap();
+
+    assert_eq!(terminal.disposal().terminal, readback);
+    assert_eq!(terminal.disposal().deadline, DISPOSAL_DUE_MICROS);
+    assert_eq!(
+        terminal.classify_session(SESSION, 0),
+        ReadOutcome::Refusal(Reason::Disposed)
     );
 }

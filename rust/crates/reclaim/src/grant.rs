@@ -124,6 +124,7 @@ pub fn trim_bound(state: &State, edges: &dyn Edges) -> Position {
 }
 
 pub fn trim_bound_src(state: &State, edges: &dyn Edges, source: &Src) -> Option<SourcePosition> {
+    state.require_active().ok()?;
     let through = edges.intake_at(source, state.floor)?;
     let first = reach(state, edges).first_source(source).map(|pos| pos.0);
     crate::decision::source_trim_bound(through.0, first).map(SourcePosition)
@@ -195,6 +196,7 @@ pub fn grant_trim_src(
     through: SourcePosition,
 ) -> Result<(State, SourceTrimGrant), Refusal> {
     let state = installed.state;
+    state.require_active()?;
     let current = state.source_trim_floor(&source);
     if current.is_none_or(|floor| through > floor)
         && trim_bound_src(state, edges, &source).is_none_or(|bound| through > bound)
