@@ -158,6 +158,11 @@ impl NodeIdentity {
         self.inner.key.digest()
     }
 
+    /// Signs with the process key, the certificate's key, under [`Self::key_digest`].
+    pub fn signer(&self) -> Arc<dyn crate::Signer> {
+        self.inner.key.signer()
+    }
+
     pub fn certificate(&self) -> Certificate {
         self.inner.current.read().certificate.clone()
     }

@@ -2,6 +2,8 @@
 //! its digest, so a renewal that rotated it would fence every holding
 //! (C-SOUNDNESS-15). Renewal is a CSR over this same key.
 
+use std::sync::Arc;
+
 use rcgen::{CertificateParams, DistinguishedName, KeyPair, PublicKeyData};
 use rtdb_types::{Anomaly, Result};
 use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
@@ -9,9 +11,11 @@ use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
 use crate::KeyDigest;
+use crate::sign::{KeySigner, SignatureAlgorithm, Signer};
 
 pub struct NodeKey {
-    pair: KeyPair,
+    pair: Arc<KeyPair>,
+    algorithm: SignatureAlgorithm,
     pkcs8: Zeroizing<Vec<u8>>,
     spki: Vec<u8>,
 }
@@ -26,12 +30,27 @@ impl NodeKey {
         Self::from_pair(KeyPair::try_from(der).map_err(fault)?)
     }
 
+    /// Refuses a key that is not ECDSA P-256, ECDSA P-384 or Ed25519: the process key also signs grants
+    /// ([`Signer`]), and only those are checked.
     fn from_pair(pair: KeyPair) -> Result<Self> {
+        let algorithm = SignatureAlgorithm::of(&pair).ok_or_else(|| {
+            Anomaly::incorrect("rtdb.identity/key-algorithm", "The process key must be ECDSA P-256, ECDSA P-384 or Ed25519")
+        })?;
         Ok(Self {
             pkcs8: Zeroizing::new(pair.serialize_der()),
             spki: pair.subject_public_key_info(),
-            pair,
+            pair: Arc::new(pair),
+            algorithm,
         })
+    }
+
+    pub fn algorithm(&self) -> SignatureAlgorithm {
+        self.algorithm
+    }
+
+    /// Signs with this key; the signer shares it.
+    pub fn signer(&self) -> Arc<dyn Signer> {
+        Arc::new(KeySigner { pair: Arc::clone(&self.pair), digest: self.digest(), algorithm: self.algorithm })
     }
 
     /// SubjectPublicKeyInfo DER.
@@ -48,7 +67,7 @@ impl NodeKey {
     pub fn csr(&self) -> Result<Vec<u8>> {
         let mut params = CertificateParams::default();
         params.distinguished_name = DistinguishedName::new();
-        let request = params.serialize_request(&self.pair).map_err(fault)?;
+        let request = params.serialize_request(self.pair.as_ref()).map_err(fault)?;
         Ok(request.der().as_ref().to_vec())
     }
 

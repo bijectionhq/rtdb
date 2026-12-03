@@ -14,6 +14,8 @@
 //!   server configurations that follow renewals.
 //! - [`Renewal`] renews at `T_cert/3` and tells the agent to release its
 //!   holdings before expiry.
+//! - [`Signer`] signs grants with the process key; [`verify`] checks them
+//!   against the key's SPKI digest.
 
 #[cfg(feature = "aws")]
 pub mod aws;
@@ -24,6 +26,7 @@ mod key;
 mod node;
 mod port;
 mod renewal;
+mod sign;
 mod subject;
 mod trust;
 
@@ -34,5 +37,6 @@ pub use key::NodeKey;
 pub use node::{Admit, NodeIdentity, admit_any, admit_cell, admit_roles};
 pub use port::IdentityPort;
 pub use renewal::{Clock, Policy, Renewal, Standing, SystemClock};
+pub use sign::{SignatureAlgorithm, Signer, VerifyingKey, verify};
 pub use subject::{Certified, KeyDigest, NodeId, Role, Scope, Subject, valid_name};
 pub use trust::{Trust, Usage};
