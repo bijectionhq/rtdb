@@ -8,6 +8,9 @@ After a clean Default rotation and the deadline, the writer clips affected roots
 The provider's destruction receipts close the ledger-derived Default inventory, including source frames, in-domain backups and process-local roots.
 Multi records the subjects and deadline, writes replacement descriptors in sealed patches, and records scoped successors in the original keyrings.
 It punctures pages whose copies no database outside the erase scope still uses.
+The Multi catalog stores a table's sketches in a separate sealed page.
+Puncturing that page can preserve the referring root's digest while the root opens without the erased sketches.
+Fresh row-count and planning guarantees still require the retained-row rebuild or an unavailable estimate. [Sketch page layout](../../rust/crates/index/src/catalog/pages.rs) · [Fresh metadata guarantee](../../dev/doc/rtdb-kernel-guarantees.adoc)
 The Multi adapter authorizes family-wide erase at the lineage root or its declared successor.
 The composed gate still needs to enforce the inherited event bound and settle the exact puncture inputs across a failed provider effect or restart. [Erasure scope and physical retirement](../kernel/6-erasure.md) · [Multi erase job](../../rust/crates/db/src/domain/erasure.rs)
 The [Default erasure inventory](../../dev/doc/rtdb-default-erasure-inventory.md#kernel-inventory-and-settlement) states the boundary and records the existing provider routes.

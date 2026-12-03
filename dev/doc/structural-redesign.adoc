@@ -19,8 +19,11 @@ The link:rtdb-kernel-guarantees.adoc[RTDB kernel guarantees] define the target f
 * A view admitted before an erasure keeps its answers until the recorded deadline.
   At and after that deadline a touching read at an earlier cut refuses with `rtdb/erased-under-view`.
   New admissions already past the erasure in their applied history refuse touching reads at earlier cuts.
+  A descendant that has started refusing a touching read keeps refusing it when a later observation arrives.
 * An erasure reaches same-tenant forks in its sharing key domain.
-  Each child's writer applies the inherited erasure under its own epoch.
+  The inherited erase covers the matching inherited events below the smaller of the original erase bound and the position after the fork cut.
+  Later writes made by the child remain eligible in that child's history.
+  Each child's writer applies the bounded inherited erasure under its own epoch.
   An independent export or archive is re-encrypted and governed by its own custody authority.
 * Transaction user metadata is retained only for the retry-receipt window, and is erasable with its unit before then.
 * RTDB and XTDB use separate on-disk formats for stores and logs.
@@ -254,9 +257,10 @@ Full recovery closures and live provider qualification remain open.
 
 |6
 |Sealing and the key ledger for every durable unit.
-|The kernel rollout seals log frames and objects and records their generation references in the reclamation ledger.
-The inventory includes durable copies and process-local roots.
-The key provider's destruction result supplies physical-erasure completion evidence.
+|Default mode seals log frames and objects and records their generation references in the reclamation ledger.
+Multi seals objects under publication keyrings and keeper frames under segment epoch keys.
+The inventory includes durable copies, live key material and process-local plaintext.
+Key-provider settlement and drain evidence supply the respective key and process completion facts.
 
 Earlier implementation evidence:
 
