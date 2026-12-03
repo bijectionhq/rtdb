@@ -809,11 +809,13 @@ impl SegmentCompactor {
             partition_ceiling(date).ok_or_else(|| crate::invalid("Historical output partition is outside the timestamp range"))
         }).transpose()?;
         let mut outputs = vec![initial];
+        let mut mask = job.erasure.as_ref().map(|mask| (mask.witness(), mask.cursor(&self.memory)));
         for task in &plan.tasks {
             if cancellation.is_cancelled() { return Err(crate::closed()); }
             let mut rows = Vec::new();
             let mut charges = Vec::new();
             let mut erase_times = BTreeMap::new();
+            let mut pages = Vec::with_capacity(task.pages.len());
             for page in &task.pages {
                 let input = &mut inputs[page.segment];
                 let batch = read_page(&mut input.data.reader, page.page, &self.memory)?;
@@ -826,10 +828,21 @@ impl SegmentCompactor {
                 }
                 let path = if job.part.len() > task.path.len() { &job.part } else { &task.path };
                 events.retain(|event| planner::matches_path(event.iid, path));
-                if let Some(mask) = &job.erasure {
-                    let admitted = job.inputs[page.segment].admitted();
-                    events.retain(|event| !mask.masks(admitted, event.iid));
+                charges.push(event_reservation(&self.memory, &events, 2)?);
+                pages.push((page.segment, events));
+            }
+            if let Some((witness, cursor)) = &mut mask {
+                let mut iids: Vec<Iid> = pages.iter().filter(|(segment, _)| job.inputs[*segment].admitted() < *witness)
+                    .flat_map(|(_, events)| events.iter().map(|event| event.iid)).collect();
+                iids.sort_unstable();
+                iids.dedup();
+                let latest = cursor.latest(&iids).await?;
+                for (segment, events) in &mut pages {
+                    let admitted = job.inputs[*segment].admitted();
+                    events.retain(|event| latest.get(&event.iid).is_none_or(|erased| *erased <= admitted));
                 }
+            }
+            for (segment, events) in pages {
                 if job.recency_mode == RecencyMode::Partition {
                     for event in events.iter().filter(|event| event.header().op == EventOp::Erase) {
                         if let std::collections::btree_map::Entry::Vacant(entry) = erase_times.entry(same_time_key(event)) {
@@ -837,8 +850,7 @@ impl SegmentCompactor {
                         }
                     }
                 }
-                charges.push(event_reservation(&self.memory, &events, 2)?);
-                rows.push(planner::PageRows { source_precedence: plan.source_precedence[page.segment], events });
+                rows.push(planner::PageRows { source_precedence: plan.source_precedence[segment], events });
             }
             for event in rows.iter().flat_map(|page| &page.events) {
                 if let Some((_, events)) = erase_times.get_mut(&same_time_key(event)) { *events += 1; }

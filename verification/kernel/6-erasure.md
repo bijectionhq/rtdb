@@ -142,7 +142,7 @@ A destroyed generation's units refuse `rtdb/unit-erased` to every reader within 
 The erasure deadline is the rotation's recorded retirement deadline plus the ledger grace; at it the generation is destroyed whatever still names it, and each incarnation whose registered or pinned root still names it is reported with an error-level event (`rtdb_erasure_forced_unreadable`).
 Every incarnation plans `Rewrite` jobs from the moment its root counts a generation other than its own, so descendants start draining at the rotation rather than at a margin before the deadline.
 DEC-E11 is implemented through erasure notices rather than a parent-held re-targeted `Fork` root.
-An erase writes a create-only notice of the rows it erases at `data/<domain>/erasures/<incarnation>/<position>.<generation>`, sealed under the generation its rotation retires, before that rotation starts the erasure deadline; destroying the generation erases the notice too.
+An erase writes a create-only notice of the rows it erases at `data/<domain>/erasures/<incarnation>/<position>.<generation>`, its pages beside it under `data/<domain>/erasures/pages/`, all sealed under the generation its rotation retires, before that rotation starts the erasure deadline; destroying the generation erases the notice too.
 The name carries the sealing generation, so a listing tells which generation each notice needs without opening it.
 Each incarnation's fold keeps its fork ancestors, parent first, with the position of the last notice of each it has applied; a child starts its parent's cursor at the fork position and inherits its parent's cursors for older ancestors, so an erase already absent from the copy is never re-applied.
 A holder's reclaim pass applies each newer notice as its own erase, keyed by the notice, followed by a `NoticeApplied` record; that erase taints the inherited copies, and the taint merge drops the rows.
@@ -165,7 +165,8 @@ Ordinary compaction and the byte rewrite leave a tainted file alone; the erasure
 The holder plans it, with the file's level peers in the roll-up or merge that takes it, or alone at its own level and partition under the next epoch of its trie key, at most 16 alone per table per plan, ahead of every other job of the pass.
 Its mask is the ordered erase source: the incarnation's own erasure notices, one per erase it committed, a descendant's applied ancestor erases included, each giving the subjects it removed from the table.
 A file admitted at `a` loses every event of a subject that an erase after `a` removed; an erase is entity-wide and every event of such a file predates it, and a file admitted after an erase keeps the subject written again.
-A mask holds at most 65,536 subjects; past that, or once a notice's generation is destroyed, the table's tainted files wait for the erasure deadline.
+A notice holds each table's subjects in pages of 4,096 in IID order, and the merge streams each erase's pages against the IIDs it reaches, holding at most one page of each erase, charged to its memory budget.
+A mask has no subject cap; only a notice whose generation is destroyed leaves the table's tainted files to the erasure deadline.
 The rewrite's publication witnesses the table's latest erase (`absorbs_erase`), which is what lets the catalog accept it as consuming a tainted input.
 A holder that stopped between an erase's commit and its notice writes the notice from the erase's record, still in the journal tail, before it rotates; otherwise a rewrite would witness an erase it cannot mask.
 A custody group's key is named by the group's origin, the incarnation that created it, so a fork child reads the protected rows it inherits under its ancestor's key and seals the groups it creates under its own.

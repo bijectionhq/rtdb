@@ -122,7 +122,7 @@ pub trait JobBuilder: Send + Sync {
 
 /// The compaction `output` of `table` among the jobs `catalog` offers.
 pub async fn offered_compaction(
-    catalog: &rtdb_index::catalog::BoundedCatalog, erasures: &dyn crate::ErasedSource, table: &TableRef, output: &str,
+    catalog: &rtdb_index::catalog::BoundedCatalog, erasures: &std::sync::Arc<dyn crate::ErasedSource>, table: &TableRef, output: &str,
 ) -> Result<Option<CompactionJob>> {
     Ok(crate::available_jobs_erasing(catalog, erasures).await?.into_iter().find(|job| &job.table == table && job.output.to_string() == output))
 }

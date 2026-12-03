@@ -3,7 +3,9 @@ use rtdb_format::{keys::TrieKey, log::proto::publication};
 use rtdb_index::{CatalogTrie, catalog::{BoundedCatalog, TableTries}};
 use rtdb_storage::reclaim::kernel::{Edge, Name};
 use rtdb_trie::{FileClass, FileMeta};
-use rtdb_types::{Iid, Result, TableRef, kernel::{ObjectName, Pos}};
+use rtdb_types::{Result, TableRef, kernel::{ObjectName, Pos}};
+
+use crate::erase_mask::{EraseMask, ErasedSource, NoErasures};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RecencyMode { Partition, Preserve }
@@ -67,43 +69,6 @@ pub struct CompactionJob {
     pub erasure: Option<EraseMask>,
 }
 
-/// The subjects each erase of one table removed, from the first erase after the oldest tainted input through the
-/// table's latest erase, the witness.
-#[derive(Clone, Debug, PartialEq)]
-pub struct EraseMask {
-    witness: Pos,
-    erases: Arc<Vec<(Pos, BTreeSet<Iid>)>>,
-}
-
-impl EraseMask {
-    pub fn new(witness: Pos, erases: Vec<(Pos, BTreeSet<Iid>)>) -> Self {
-        Self { witness, erases: Arc::new(erases) }
-    }
-
-    pub fn witness(&self) -> Pos { self.witness }
-
-    /// Whether an erase after a file admitted at `admitted` removed `iid`, so that the file's events of it are dropped.
-    /// An erase is entity-wide, and every event of such a file predates it.
-    pub fn masks(&self, admitted: Pos, iid: Iid) -> bool {
-        self.erases.iter().any(|(at, iids)| *at > admitted && iids.contains(&iid))
-    }
-}
-
-/// The ordered erase source: the subjects of `table` each erase in `(since, through]` removed, by erase position.
-/// `None` when they cannot all be read within the bound, and the table's tainted files then wait.
-#[async_trait::async_trait]
-pub trait ErasedSource: Send + Sync {
-    async fn erased(&self, table: &TableRef, since: Pos, through: Pos) -> Result<Option<Vec<(Pos, BTreeSet<Iid>)>>>;
-}
-
-/// A source with no erases to offer: tainted files are left to a planner that has one.
-pub struct NoErasures;
-
-#[async_trait::async_trait]
-impl ErasedSource for NoErasures {
-    async fn erased(&self, _: &TableRef, _: Pos, _: Pos) -> Result<Option<Vec<(Pos, BTreeSet<Iid>)>>> { Ok(None) }
-}
-
 impl CompactionJob {
     pub fn key(&self) -> (TableRef, TrieKey) { (self.table.clone(), self.output.clone()) }
     /// The names the job's `Publish` retires.
@@ -124,18 +89,19 @@ impl CompactionJob {
 /// Plans over the bounded catalog, loading one table's leaf pages at a time; tainted files wait for a planner with an
 /// erase source.
 pub async fn available_jobs(catalog: &BoundedCatalog) -> Result<Vec<CompactionJob>> {
-    available_jobs_erasing(catalog, &NoErasures).await
+    available_jobs_erasing(catalog, &(Arc::new(NoErasures) as Arc<dyn ErasedSource>)).await
 }
 
 /// [`available_jobs`], with each table's tainted files planned under the mask `erasures` reads, erasure rewrites first.
-pub async fn available_jobs_erasing(catalog: &BoundedCatalog, erasures: &dyn ErasedSource) -> Result<Vec<CompactionJob>> {
+pub async fn available_jobs_erasing(catalog: &BoundedCatalog, erasures: &Arc<dyn ErasedSource>) -> Result<Vec<CompactionJob>> {
     let base = catalog.at();
     let revoked: BTreeSet<[u8; 16]> = catalog.fold_meta()?.map(|meta| meta.revoked_inherited_custody().collect()).unwrap_or_default();
     let mut jobs = Vec::new();
     for table in catalog.tables() {
         let tries = catalog.tries(table).await?;
         let mask = match (tries.last_erase(), oldest_tainted(&tries)) {
-            (Some(witness), Some(since)) => erasures.erased(table, since, witness).await?.map(|erases| EraseMask::new(witness, erases)),
+            (Some(witness), Some(since)) => erasures.erases(table, since, witness).await?
+                .map(|erases| EraseMask::new(witness, table.clone(), erases, Arc::clone(erasures))),
             _ => None,
         };
         jobs.extend(table_jobs(&tries, base, &revoked, mask.as_ref())?);
@@ -216,19 +182,4 @@ fn merge_jobs(tries: &TableTries, base: Pos, revoked: &BTreeSet<[u8; 16]>, maske
         });
     }
     Ok(jobs)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_mask_drops_a_subject_only_from_files_admitted_before_the_erase_that_removed_it() {
-        let mask = EraseMask::new(Pos(9), vec![(Pos(5), [Iid([1; 16])].into()), (Pos(9), [Iid([2; 16])].into())]);
-        assert!(mask.masks(Pos(4), Iid([1; 16])));
-        assert!(!mask.masks(Pos(6), Iid([1; 16])), "a file admitted after the erase may hold the subject written again");
-        assert!(mask.masks(Pos(6), Iid([2; 16])));
-        assert!(!mask.masks(Pos(4), Iid([3; 16])));
-        assert_eq!(mask.witness(), Pos(9));
-    }
 }

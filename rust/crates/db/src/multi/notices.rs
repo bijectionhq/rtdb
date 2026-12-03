@@ -19,10 +19,20 @@ use uuid::Uuid;
 
 use super::MultiDatabase;
 
+/// The tables an erase removed subjects from, each with how many pages of them the notice holds.
 #[derive(Serialize, Deserialize)]
 struct Notice {
-    erased: Vec<(TableRef, EntityId)>,
+    tables: Vec<(TableRef, u32)>,
 }
+
+/// Up to [`NOTICE_PAGE_SUBJECTS`] of one table's erased subjects, ascending by IID, every IID above the page before.
+#[derive(Serialize, Deserialize)]
+struct NoticePage {
+    ids: Vec<EntityId>,
+}
+
+/// The subjects one notice page holds, which bounds what a merge holds of each erase it masks.
+pub(crate) const NOTICE_PAGE_SUBJECTS: usize = 4096;
 
 /// The directory of `ancestor`'s erasure notices in `domain`.
 pub(crate) fn notices(domain: &str, ancestor: Uuid) -> String {
@@ -33,6 +43,29 @@ pub(crate) fn notices(domain: &str, ancestor: Uuid) -> String {
 /// needs without opening it.
 fn notice(domain: &str, ancestor: Uuid, position: u64, generation: u64) -> Result<ObjectKey> {
     Ok(ObjectKey::new(format!("{}/{position:016x}.{generation:016x}", notices(domain, ancestor)))?)
+}
+
+/// Page `page` of the subjects the notice removed from its `table`th table. Pages live outside the notice directory,
+/// so that a listing of it names only notices.
+fn notice_page(domain: &str, ancestor: Uuid, position: u64, generation: u64, table: usize, page: u32) -> Result<ObjectKey> {
+    Ok(ObjectKey::new(format!("data/{domain}/erasures/pages/{}/{position:016x}.{generation:016x}/{table:08x}.{page:08x}", ancestor.simple()))?)
+}
+
+/// The header of `ancestor`'s notice at `position`, or `None` once the generation sealing it is destroyed.
+async fn read_notice(store: &dyn ObjectStore, domain: &str, ancestor: Uuid, position: u64, generation: u64) -> Result<Option<Notice>> {
+    match store.get(&notice(domain, ancestor, position, generation)?).await {
+        Ok(bytes) => Ok(Some(ciborium::from_reader(bytes.as_ref()).map_err(corrupt)?)),
+        Err(rtdb_storage::Error::UnitErased { .. }) => Ok(None),
+        Err(error) => Err(error.into()),
+    }
+}
+
+async fn read_page(
+    store: &dyn ObjectStore, domain: &str, ancestor: Uuid, position: u64, generation: u64, table: usize, page: u32,
+) -> Result<Vec<EntityId>> {
+    let bytes = store.get(&notice_page(domain, ancestor, position, generation, table, page)?).await?;
+    let NoticePage { ids } = ciborium::from_reader(bytes.as_ref()).map_err(corrupt)?;
+    Ok(ids)
 }
 
 /// `ancestor`'s notices in `domain`, by `(position, sealing generation)`, in position order.
@@ -51,9 +84,6 @@ fn corrupt(error: impl std::fmt::Display) -> Anomaly {
     Anomaly::fault("rtdb.multi/erasure-notice", error.to_string())
 }
 
-/// The most erased subjects one erasure mask holds; past it the table's tainted files wait for the erasure deadline.
-const MAX_MASK_SUBJECTS: usize = 1 << 16;
-
 /// The ordered erase source of one incarnation: its own notices, one per erase it committed, a descendant's applied
 /// ancestor erases included.
 pub(crate) struct NoticeErasures {
@@ -62,30 +92,41 @@ pub(crate) struct NoticeErasures {
     pub(crate) inc: Uuid,
 }
 
+impl NoticeErasures {
+    /// The sealing generation of the notice at `at`, and the index of `table` in it.
+    async fn locate(&self, table: &TableRef, at: Pos) -> Result<(u64, usize)> {
+        let generation = listed(self.store.as_ref(), &self.domain, self.inc).await?.into_iter()
+            .find(|(position, _)| *position == at.0).map(|(_, generation)| generation)
+            .ok_or_else(|| corrupt(format!("No erasure notice at {}", at.0)))?;
+        let Some(Notice { tables }) = read_notice(self.store.as_ref(), &self.domain, self.inc, at.0, generation).await? else {
+            return Err(rtdb_storage::Error::UnitErased { key: notice(&self.domain, self.inc, at.0, generation)?.to_string(), generation }.into());
+        };
+        let index = tables.iter().position(|(erased, _)| erased == table)
+            .ok_or_else(|| corrupt(format!("The erasure notice at {} names no {table}", at.0)))?;
+        Ok((generation, index))
+    }
+}
+
 #[async_trait::async_trait]
 impl rtdb_maintenance::ErasedSource for NoticeErasures {
-    async fn erased(
-        &self, table: &TableRef, since: Pos, through: Pos,
-    ) -> Result<Option<Vec<(Pos, std::collections::BTreeSet<rtdb_types::Iid>)>>> {
+    async fn erases(&self, table: &TableRef, since: Pos, through: Pos) -> Result<Option<Vec<rtdb_maintenance::Erased>>> {
         let mut erases = Vec::new();
-        let mut subjects = 0usize;
         for (position, generation) in listed(self.store.as_ref(), &self.domain, self.inc).await? {
             if position <= since.0 || position > through.0 { continue; }
-            let bytes = match self.store.get(&notice(&self.domain, self.inc, position, generation)?).await {
-                Ok(bytes) => bytes,
-                Err(rtdb_storage::Error::UnitErased { .. }) => return Ok(None),
-                Err(error) => return Err(error.into()),
-            };
-            let Notice { erased } = ciborium::from_reader(bytes.as_ref()).map_err(corrupt)?;
-            let iids: std::collections::BTreeSet<_> = erased.iter().filter(|(erased, _)| erased == table).map(|(_, id)| id.iid()).collect();
-            subjects = subjects.saturating_add(iids.len());
-            if subjects > MAX_MASK_SUBJECTS {
-                tracing::warn!(inc = %self.inc, table = %table, "An erasure mask exceeds its bound; the table's tainted files wait");
+            let Some(Notice { tables }) = read_notice(self.store.as_ref(), &self.domain, self.inc, position, generation).await? else {
                 return Ok(None);
+            };
+            if let Some((_, pages)) = tables.into_iter().find(|(erased, _)| erased == table) {
+                erases.push(rtdb_maintenance::Erased { at: Pos(position), pages });
             }
-            if !iids.is_empty() { erases.push((Pos(position), iids)); }
         }
         Ok(Some(erases))
+    }
+
+    async fn subjects(&self, table: &TableRef, at: Pos, page: u32) -> Result<Vec<rtdb_types::Iid>> {
+        let (generation, index) = self.locate(table, at).await?;
+        let ids = read_page(self.store.as_ref(), &self.domain, self.inc, at.0, generation, index, page).await?;
+        Ok(ids.iter().map(EntityId::iid).collect())
     }
 }
 
@@ -157,11 +198,26 @@ impl MultiDatabase {
 
     /// Writes the notice of the erase this incarnation committed at `position`, sealed under the current generation,
     /// which the erase's rotation retires; a retry finds the same notice.
+    /// The pages go first, so that a listed notice is complete.
     pub(super) async fn write_erasure_notice(&self, position: u64, erased: Vec<(TableRef, EntityId)>) -> Result<()> {
+        let (domain, inc, generation) = (&self.options.domain, self.options.database, self.state().generation);
+        let sealing = self.sealing();
+        let mut tables = Vec::new();
+        for (index, (table, mut ids)) in by_table(erased).into_iter().enumerate() {
+            ids.sort_by_key(EntityId::iid);
+            ids.dedup_by_key(|id| id.iid());
+            let pages = ids.chunks(NOTICE_PAGE_SUBJECTS);
+            let count = u32::try_from(pages.len()).map_err(corrupt)?;
+            for (page, ids) in (0..count).zip(pages) {
+                let mut bytes = Vec::new();
+                ciborium::into_writer(&NoticePage { ids: ids.to_vec() }, &mut bytes).map_err(corrupt)?;
+                sealing.put(&notice_page(domain, inc, position, generation, index, page)?, Bytes::from(bytes)).await?;
+            }
+            tables.push((table, count));
+        }
         let mut bytes = Vec::new();
-        ciborium::into_writer(&Notice { erased }, &mut bytes).map_err(corrupt)?;
-        let key = notice(&self.options.domain, self.options.database, position, self.state().generation)?;
-        Ok(self.sealing().put(&key, Bytes::from(bytes)).await?)
+        ciborium::into_writer(&Notice { tables }, &mut bytes).map_err(corrupt)?;
+        Ok(sealing.put(&notice(domain, inc, position, generation)?, Bytes::from(bytes)).await?)
     }
 
     /// Applies, in order, every ancestor's notice after the last one this fold applied, each as an erase of this
@@ -175,18 +231,22 @@ impl MultiDatabase {
             let pending = listed(self.store.as_ref(), &self.options.domain, inc).await?.into_iter()
                 .filter(|(position, _)| *position > ancestor.applied);
             for (position, generation) in pending {
-                let bytes = match self.store.get(&notice(&self.options.domain, inc, position, generation)?).await {
-                    Ok(bytes) => bytes,
-                    Err(rtdb_storage::Error::UnitErased { .. }) => {
-                        tracing::error!(
-                            metric = "rtdb_erasure_forced_unreadable", inc = %self.options.database, ancestor = %inc, position,
-                            "An ancestor's erasure deadline destroyed a notice this incarnation had not applied; its copies of the rows remain",
-                        );
-                        break;
-                    }
-                    Err(error) => return Err(error.into()),
+                let header = read_notice(self.store.as_ref(), &self.options.domain, inc, position, generation).await?;
+                let Some(Notice { tables }) = header else {
+                    tracing::error!(
+                        metric = "rtdb_erasure_forced_unreadable", inc = %self.options.database, ancestor = %inc, position,
+                        "An ancestor's erasure deadline destroyed a notice this incarnation had not applied; its copies of the rows remain",
+                    );
+                    break;
                 };
-                let Notice { erased } = ciborium::from_reader(bytes.as_ref()).map_err(corrupt)?;
+                let mut erased = Vec::new();
+                for (index, (table, pages)) in tables.into_iter().enumerate() {
+                    let mut ids = Vec::new();
+                    for page in 0..pages {
+                        ids.extend(read_page(self.store.as_ref(), &self.options.domain, inc, position, generation, index, page).await?);
+                    }
+                    erased.push((table, ids));
+                }
                 self.transact(&erase_request(inc, position, erased)).await?;
                 self.append_control(tenure, Record::NoticeApplied { ancestor: inc, position }).await?;
                 applied += 1;
@@ -197,13 +257,9 @@ impl MultiDatabase {
 }
 
 /// The erase applying `ancestor`'s notice at `position`, keyed by the notice so that a retry finds its receipt.
-fn erase_request(ancestor: Uuid, position: u64, erased: Vec<(TableRef, EntityId)>) -> Transact {
+fn erase_request(ancestor: Uuid, position: u64, tables: Vec<(TableRef, Vec<EntityId>)>) -> Transact {
     let digest = Sha256::new().chain_update(b"rtdb/erasure-notice/v1").chain_update(ancestor.as_bytes())
         .chain_update(position.to_be_bytes()).finalize();
-    let mut tables: std::collections::BTreeMap<TableRef, Vec<EntityId>> = std::collections::BTreeMap::new();
-    for (table, id) in erased {
-        tables.entry(table).or_default().push(id);
-    }
     Transact {
         custody_request_digest: None,
         request_memory: None,
@@ -215,4 +271,12 @@ fn erase_request(ancestor: Uuid, position: u64, erased: Vec<(TableRef, EntityId)
         otherwise: vec![],
         requires: vec![],
     }
+}
+
+fn by_table(erased: Vec<(TableRef, EntityId)>) -> std::collections::BTreeMap<TableRef, Vec<EntityId>> {
+    let mut tables: std::collections::BTreeMap<TableRef, Vec<EntityId>> = std::collections::BTreeMap::new();
+    for (table, id) in erased {
+        tables.entry(table).or_default().push(id);
+    }
+    tables
 }

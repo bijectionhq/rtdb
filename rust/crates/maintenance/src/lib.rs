@@ -2,6 +2,7 @@ mod artefact;
 mod driver;
 pub mod edges;
 mod entity_history;
+mod erase_mask;
 mod failure;
 pub mod gc;
 mod job;
@@ -17,7 +18,8 @@ pub use driver::{CompactionDriver, CompactionHandle, CompactionExecutor, CycleDr
 pub use entity_history::EntityHistoryArtefacts;
 pub use failure::{CompactionFailure, CompactionObserver, LoggingCompactionObserver};
 pub use gc::CollectionObserver;
-pub use job::{CompactionInput, CompactionJob, ERASURE_REWRITES_PER_PLAN, EraseMask, ErasedSource, NoErasures, RecencyMode, available_jobs, available_jobs_erasing};
+pub use erase_mask::{EraseMask, Erased, ErasedSource, MaskCursor, NoErasures};
+pub use job::{CompactionInput, CompactionJob, ERASURE_REWRITES_PER_PLAN, RecencyMode, available_jobs, available_jobs_erasing};
 pub use merge::allocation::{AllocatedTrieFiles, TrieFileInput, allocate_trie_files};
 pub use merge::{MergeConfig, RecencyPartition, SegmentCompactor, recency_partition};
 pub use publication::{CatalogSource, CompactionPublisher, SnapshotSource, TableRetirements};

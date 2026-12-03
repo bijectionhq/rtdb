@@ -2149,3 +2149,31 @@ async fn a_worker_builds_a_derived_artefact_at_the_holders_root_and_the_holder_r
     let again = writer.accept_job(JobReply::Built(built)).await.unwrap();
     assert!(again.is_some_and(|decision| decision != rtdb_index::catalog::Decision::Applied), "{again:?}");
 }
+
+#[tokio::test]
+async fn a_notice_of_100k_subjects_streams_into_the_mask_a_page_at_a_time() {
+    use rtdb_maintenance::{EraseMask, Erased, ErasedSource};
+    use rtdb_types::{Iid, kernel::Pos};
+    const SUBJECTS: i64 = 100_000;
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let writer = cell.writer(DATABASE, &log, 1).await;
+    writer.write_erasure_notice(7, (0..SUBJECTS).map(|id| (table(), EntityId::Integer(id))).collect()).await.unwrap();
+
+    let erasures: Arc<dyn ErasedSource> = Arc::new(cell.storage.erasures(DATABASE));
+    let erases = erasures.erases(&table(), Pos(0), Pos(7)).await.unwrap().expect("the notice is readable");
+    let pages = u32::try_from(usize::try_from(SUBJECTS).unwrap().div_ceil(notices::NOTICE_PAGE_SUBJECTS)).unwrap();
+    assert_eq!(erases, [Erased { at: Pos(7), pages }]);
+    let page_bytes = notices::NOTICE_PAGE_SUBJECTS * size_of::<Iid>();
+    let memory = rtdb_types::MemoryBudget::new(page_bytes);
+    let mask = EraseMask::new(Pos(7), table(), erases, erasures);
+    let mut cursor = mask.cursor(&memory);
+    let mut iids: Vec<Iid> = (0..SUBJECTS).map(|id| EntityId::Integer(id).iid()).collect();
+    iids.sort_unstable();
+    let mut masked = 0;
+    for chunk in iids.chunks(10_000) {
+        masked += cursor.latest(chunk).await.unwrap().len();
+    }
+    assert_eq!(masked, iids.len(), "no subject cap: every erased subject is masked");
+    assert!(memory.peak_bytes() <= page_bytes, "the mask holds one notice page at a time");
+}
