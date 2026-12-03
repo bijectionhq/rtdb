@@ -31,7 +31,7 @@ pub fn draining(catalog: &BoundedCatalog, current: KeyName) -> Option<KeyName> {
 
 /// The rewrites `catalog` offers at `current`: per table, up to [`REWRITE_FILES_PER_JOB`] of its live files sealed under
 /// the generation it drains. None while its files are sealed under `current` alone.
-/// A file that may hold erased rows is left to its taint rewrite (`table_jobs`), which drops them instead of copying.
+/// Tainted files require a separate rewrite that applies the recorded erase mask.
 pub async fn available_rewrites(catalog: &BoundedCatalog, current: KeyName) -> Result<Vec<(TableRef, Vec<ObjectName>)>> {
     let Some(draining) = draining(catalog, current) else { return Ok(Vec::new()) };
     let key = (draining.domain.0, draining.generation);
@@ -51,17 +51,21 @@ pub async fn available_rewrites(catalog: &BoundedCatalog, current: KeyName) -> R
 }
 
 /// The publication that replaces each of `files`, live in `table` of `catalog`, with a copy written through `store`,
-/// which seals under the job's generation; `None` once one of them is no longer live there.
+/// which seals under the job's generation. Returns `None` if any requested file is absent or tainted.
 pub async fn rewrite(
     catalog: &BoundedCatalog, store: &Arc<dyn ObjectStore>, table: &TableRef, files: &[ObjectName], base: Pos,
     cancellation: &CancellationToken,
 ) -> Result<Option<PublishRecord>> {
     let tries = catalog.tries(table).await?;
+    let descriptors = files.iter().map(|name| {
+        let index = tries.files().iter().zip(tries.tainted()).position(|(file, tainted)| file.object.name == *name && !tainted)?;
+        tries.descriptors().get(index)
+    }).collect::<Option<Vec<_>>>();
+    let Some(descriptors) = descriptors else { return Ok(None); };
     let mut fresh = (uuid::Uuid::new_v4(), 0_u64);
-    let mut outputs = Vec::with_capacity(files.len());
-    for name in files {
-        let Some(index) = tries.files().iter().position(|file| file.object.name == *name) else { return Ok(None) };
-        let mut descriptor = tries.descriptors()[index].as_ref().clone();
+    let mut outputs = Vec::with_capacity(descriptors.len());
+    for descriptor in descriptors {
+        let mut descriptor = descriptor.as_ref().clone();
         let objects = descriptor.data.iter_mut().chain(descriptor.metadata.iter_mut())
             .chain(descriptor.artefacts.iter_mut().filter_map(|artefact| artefact.object.as_mut()));
         for object in objects {

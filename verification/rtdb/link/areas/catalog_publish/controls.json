@@ -1,5 +1,12 @@
 [
   {
+    "name": "accepts_an_earlier_erase_mask",
+    "file": "rust/crates/index/src/catalog/publish_step.rs",
+    "find": "        erase <= admitted || witness == Some(erase)",
+    "replace": "        erase <= admitted || witness != None",
+    "theorem": "link_erase_covers_input"
+  },
+  {
     "name": "admits_out_of_order_tail",
     "file": "rust/crates/index/src/catalog/publish_step.rs",
     "find": "        lower == flushed && lower < upper && upper < at",

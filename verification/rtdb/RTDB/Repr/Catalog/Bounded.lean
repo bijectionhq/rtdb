@@ -31,6 +31,11 @@ def State.firstUnavailableInput (state : State) (position : Pos) (pub : Publicat
         life.removed.all (fun endPos => pub.base < endPos && position < endPos)
     !Decidable.decide (heldInput (state.view.liveNames.contains name) covers)
 
+def State.firstTaintedInput (state : State) (erase : Pos) (pub : Publication) : Option Name :=
+  pub.inputs.find? fun name =>
+    state.life.any fun life => life.file.name == name &&
+      !Decidable.decide (eraseCoversInput life.admitted erase pub.absorbsErase)
+
 def decideB (state : State) (position : Pos) (pub : Publication) : Catalog.Outcome := Id.run do
   if state.retired.isSome then return .refused .tableRetired
   if retry state pub then return .alreadyApplied
@@ -44,7 +49,11 @@ def decideB (state : State) (position : Pos) (pub : Publication) : Catalog.Outco
   if let some witness := pub.absorbsErase then
     if position ≤ witness || state.lastErase.all (· < witness) then
       return .refused (.invalidErasureWitness witness)
-  if let some erase := staleAfter pub state.lastErase then return .refused (.erasedSincePlan erase)
+  if let some erase := state.lastErase then
+    if position ≤ erase || (staleAfter pub state.lastErase).isSome then
+      return .refused (.erasedSincePlan erase)
+    if let some name := state.firstTaintedInput erase pub then
+      return .refused (.taintedInput name erase)
   if let some prune := pub.dropMarkersBelow then
     if ¬ canCloseBelow prune state.floor state.flushed then return .refused .markerAboveFloor
   if let some name := pub.belowFloor state.view then return .refused (.incompleteBelow name)

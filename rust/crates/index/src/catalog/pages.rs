@@ -305,14 +305,14 @@ pub struct TableTries {
 }
 
 impl TableTries {
-    fn of(table: &TableRef, body: Option<&TableBody>) -> Self {
+    fn of(table: &TableRef, body: Option<&TableBody>, last_erase: Option<Pos>) -> Self {
         let live = || body.into_iter().flat_map(|body| body.cat.live_files());
         let life = |file: &LiveFile| body.and_then(|body| body.cat.life_of(&file.meta().object.name));
         Self { table: table.clone(), files: live().map(|file| file.meta().clone()).collect(),
             descriptors: live().map(|file| Arc::clone(file.descriptor())).collect(),
             firsts: live().map(|file| life(file).map_or(Pos(0), |life| life.first)).collect(),
             admitted: live().map(|file| life(file).map_or(Pos(0), |life| life.admitted)).collect(),
-            last_erase: body.and_then(|body| body.cat.last_erase) }
+            last_erase }
     }
     pub fn table(&self) -> &TableRef { &self.table }
     pub fn files(&self) -> &[FileMeta] { &self.files }
@@ -750,12 +750,12 @@ impl BoundedCatalog {
 
     /// Loads the table's leaf pages into the cache if absent; the TrieCatalog view for scans and point reads.
     pub async fn tries(&self, table: &TableRef) -> Result<Arc<TableTries>> {
-        if !self.tables.contains_key(table) { return Ok(Arc::new(TableTries::of(table, None))); }
+        let Some(slot) = self.tables.get(table) else { return Ok(Arc::new(TableTries::of(table, None, None))); };
         let body = match self.resident(table) {
             Ok(Some(body)) => body,
             _ => self.load(table).await?,
         };
-        Ok(Arc::new(TableTries::of(table, Some(body.as_ref()))))
+        Ok(Arc::new(TableTries::of(table, Some(body.as_ref()), slot.scalars.last_erase)))
     }
 
     /// Whether `decide` and `step` can fold an event of `table` without loading its leaves first.
@@ -766,9 +766,9 @@ impl BoundedCatalog {
     /// The table's file view if its leaves are resident now, without loading them; a table the catalog does not hold
     /// has no files.
     pub fn resident_tries(&self, table: &TableRef) -> Option<Arc<TableTries>> {
-        if !self.tables.contains_key(table) { return Some(Arc::new(TableTries::of(table, None))); }
+        let Some(slot) = self.tables.get(table) else { return Some(Arc::new(TableTries::of(table, None, None))); };
         let body = self.resident(table).ok().flatten()?;
-        Some(Arc::new(TableTries::of(table, Some(body.as_ref()))))
+        Some(Arc::new(TableTries::of(table, Some(body.as_ref()), slot.scalars.last_erase)))
     }
 
     /// The pages named since `since`, ending with the top page named for the transaction cut `through` an `Announce`
@@ -1192,6 +1192,26 @@ mod tests {
         assert_eq!(delta.top, catalog.top_digest());
         assert_eq!(delta.root().unwrap().name, root_name(catalog.incarnation(), catalog.at()));
         delta.root().unwrap()
+    }
+
+    #[tokio::test]
+    async fn publish_view_taints_a_resident_file_at_the_erase_cut_before_new_pages() {
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let cache = PageCache::new(MemoryBudget::new(1 << 20));
+        let empty = BoundedCatalog::empty(incarnation(), TableCatalog::default(), &store, Arc::clone(&cache));
+        let resident = empty.step(Pos(2), &flush(0, 1, 100)).unwrap();
+        let root = written(&resident, &empty, &store).await;
+        let cached = BoundedCatalog::install(root, &store, cache).await.unwrap();
+        assert_eq!(cached.tries(&table()).await.unwrap().tainted().collect::<Vec<_>>(), [false]);
+
+        let scope = rtdb_types::kernel::EraseScope { table: table(), iids: vec![Iid([0; 16])] };
+        let event = CatalogEvent::Erase { scope, at: Pos(3) };
+        for before in [resident, cached] {
+            let erased = before.step(Pos(3), &event).unwrap();
+            assert_eq!(before.tries(&table()).await.unwrap().tainted().collect::<Vec<_>>(), [false]);
+            assert_eq!(erased.resident_tries(&table()).unwrap().tainted().collect::<Vec<_>>(), [true]);
+            assert_eq!(erased.tries(&table()).await.unwrap().tainted().collect::<Vec<_>>(), [true]);
+        }
     }
 
     #[tokio::test]

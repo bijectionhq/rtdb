@@ -13,6 +13,10 @@ verus! {
         base < erase && erase < at
     }
 
+    pub open spec fn erase_covers_input(admitted: nat, erase: nat, witness: Option<nat>) -> bool {
+        erase <= admitted || witness == Some(erase)
+    }
+
     pub open spec fn lower_set_can_close(bound: nat, floor: nat, flushed: nat) -> bool {
         bound <= floor && bound <= flushed
     }
@@ -47,6 +51,16 @@ pub fn erase_since_plan(base: u64, erase: u64, at: u64, absorbed: Option<u64>) -
             Some(covered) => covered < erase,
             None => true,
         }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == erase_covers_input(admitted as nat, erase as nat, match witness {
+        Some(covered) => Some(covered as nat),
+        None => None,
+    }),
+))]
+pub fn erase_witness_covers_input(admitted: u64, erase: u64, witness: Option<u64>) -> bool {
+    erase <= admitted || witness == Some(erase)
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

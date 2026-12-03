@@ -121,6 +121,7 @@ private def outcomeText : Outcome → String
     | .baseNotBeforePublication => "baseNotBeforePublication"
     | .erasedSincePlan position => s!"erasedSincePlan={position}"
     | .invalidErasureWitness position => s!"invalidErasureWitness={position}"
+    | .taintedInput name position => s!"taintedInput={name},{position}"
     | .markerAboveFloor => "markerAboveFloor"
     | .incompleteBelow name => s!"incompleteBelow={name}"
 

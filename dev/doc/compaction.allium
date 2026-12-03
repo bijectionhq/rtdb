@@ -117,6 +117,8 @@ external entity ObjectStore {
 
 deferred available_jobs(trie_catalog: trie_cat/TrieCatalog) -> List<CompactionJob>
     -- compaction job selection algorithm
+    -- Ordinary native jobs select inputs admitted at or after the table's latest erasure, and all otherwise eligible inputs of tables without a recorded erasure.
+    -- Replacing an earlier input requires a rewrite that applies the recorded erasure mask before writing new objects.
 
 ------------------------------------------------------------
 -- Entities

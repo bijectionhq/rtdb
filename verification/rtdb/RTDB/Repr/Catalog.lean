@@ -33,6 +33,9 @@ abbrev tailAdjacent (flushed lower upper position : Pos) : Prop :=
 
 abbrev eraseBetween (base erase position : Pos) : Prop := base < erase ∧ erase < position
 
+abbrev eraseCoversInput (admitted erase : Pos) (witness : Option Pos) : Prop :=
+  erase ≤ admitted ∨ witness = some erase
+
 abbrev canCloseBelow (bound floor flushed : Pos) : Prop := bound ≤ floor ∧ bound ≤ flushed
 
 abbrev heldInput (live coversBase : Bool) : Prop := live = true ∧ coversBase = true
@@ -65,6 +68,7 @@ inductive Refusal
   | baseNotBeforePublication
   | erasedSincePlan (erase : Pos)
   | invalidErasureWitness (erase : Pos)
+  | taintedInput (name : Name) (erase : Pos)
   | markerAboveFloor
   | incompleteBelow (name : Name)
   deriving DecidableEq, Repr

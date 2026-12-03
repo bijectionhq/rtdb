@@ -8,7 +8,7 @@ use rtdb_format::{PublishRecord, envelope::chained::DropTableBatch, log::proto::
 use rtdb_trie::{FileClass, FileMeta};
 use rtdb_types::{Result, TableRef, Timestamp, kernel::{Digest, EraseScope, ObjectName, Pos, Publication}};
 
-use super::publish_step::{attaches_tail, can_close_below, covers_cut, erase_since_plan, input_available};
+use super::publish_step::{attaches_tail, can_close_below, covers_cut, erase_since_plan, erase_witness_covers_input, input_available};
 
 /// When a file was admitted, the lowest position of the rows it may hold, and, once an applied publication consumed
 /// it, when it stopped being live.
@@ -77,6 +77,7 @@ pub enum Decision {
     TailMismatch,
     InvalidErasureWitness(Pos),
     ErasedSincePlan(Pos),
+    TaintedInput { name: ObjectName, erase: Pos },
     MarkerAboveFloor,
     FloorBeyondCut { floor: Pos, at: Pos },
     IncompleteBelow(ObjectName),
@@ -232,10 +233,16 @@ impl TableCat {
         if let Some(witness) = p.absorbs_erase && (at <= witness || self.last_erase.is_none_or(|erase| witness > erase)) {
             return Decision::InvalidErasureWitness(witness);
         }
-        if let Some(erase) = self.last_erase
-            && (at <= erase || erase_since_plan(p.base.0, erase.0, at.0, p.absorbs_erase.map(|witness| witness.0)))
-        {
-            return Decision::ErasedSincePlan(erase);
+        if let Some(erase) = self.last_erase {
+            let witness = p.absorbs_erase.map(|position| position.0);
+            if at <= erase || erase_since_plan(p.base.0, erase.0, at.0, witness) {
+                return Decision::ErasedSincePlan(erase);
+            }
+            if let Some(&name) = p.inputs.iter().find(|name| {
+                self.life_of(name).is_some_and(|life| !erase_witness_covers_input(life.admitted.0, erase.0, witness))
+            }) {
+                return Decision::TaintedInput { name, erase };
+            }
         }
         if let Some(prune) = p.drop_markers_below {
             if !can_close_below(prune.0, self.floor.0, self.flushed.0) { return Decision::MarkerAboveFloor; }
@@ -415,6 +422,24 @@ mod tests {
         assert_eq!(catalog.decide(Pos(10), &record(witnessed)), Decision::Applied);
         let early = Publication { absorbs_erase: Some(Pos(9)), ..compact(7, &[1], 2) };
         assert_eq!(catalog.decide(Pos(10), &record(early)), Decision::InvalidErasureWitness(Pos(9)));
+    }
+
+    #[test]
+    fn a_publish_planned_after_erase_cannot_clear_taint_without_its_mask() {
+        let mut catalog = TableCat::default().publish(Pos(6), &record(flush(0, 5, 1))).unwrap();
+        catalog.last_erase = Some(Pos(8));
+        let ordinary = compact(9, &[1], 2);
+        let stale = Publication { absorbs_erase: Some(Pos(7)), ..ordinary.clone() };
+        let witnessed = Publication { absorbs_erase: Some(Pos(8)), ..ordinary.clone() };
+        let refusal = CatalogRefusal(Decision::TaintedInput { name: name(1), erase: Pos(8) });
+        assert_eq!(catalog.publish(Pos(10), &record(ordinary)), Err(refusal.clone()));
+        assert_eq!(catalog.publish(Pos(10), &record(stale)), Err(refusal));
+        assert!(catalog.live_file(&name(1)).is_some());
+        assert!(catalog.live_file(&name(2)).is_none());
+
+        let next = catalog.publish(Pos(10), &record(witnessed)).unwrap();
+        assert_eq!(next.life_of(&name(1)).unwrap().removed, Some(Pos(10)));
+        assert!(next.live_file(&name(2)).is_some());
     }
 
     #[test]

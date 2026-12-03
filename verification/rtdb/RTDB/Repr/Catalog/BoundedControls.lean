@@ -77,6 +77,14 @@ theorem a_floor_record_cannot_retire_a_future_cut :
     step state 5 (.noteFloor 6) = (state, .floorBeyondCut 6 5) ∧
       (step (step state 5 (.noteFloor 5)).1 6 (.noteFloor 4)).1.floor = 5 := by decide
 
+theorem a_late_plan_still_needs_the_current_erase_mask :
+    let file : File := ⟨1, 10, 20, 1, 2, true⟩
+    let state : State := { live := [file], life := [⟨file, 3, none⟩], lastErase := some 5 }
+    let planned := { flush with base := 6, inputs := [1], tail := none }
+    step state 7 (.publication planned) = (state, .refused (.taintedInput 1 5)) ∧
+      decideB state 7 { planned with absorbsErase := some 4 } = .refused (.taintedInput 1 5) ∧
+      decideB state 7 { planned with absorbsErase := some 5 } = .applied := by decide
+
 #print axioms applied_views_agree
 #print axioms empty_output_retry_refuses_without_change
 #print axioms retry_names_do_not_bind_a_distinct_descriptor
@@ -84,5 +92,6 @@ theorem a_floor_record_cannot_retire_a_future_cut :
 #print axioms invalid_witness_payloads_can_differ
 #print axioms a_stale_live_entry_does_not_override_its_closed_life
 #print axioms a_floor_record_cannot_retire_a_future_cut
+#print axioms a_late_plan_still_needs_the_current_erase_mask
 
 end RTDB.Repr.Catalog.Bounded

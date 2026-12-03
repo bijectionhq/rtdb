@@ -4,6 +4,7 @@
   "required_functions": {
     "proof::publish_step::attaches_tail": "rust/crates/index/src/catalog/publish_step.rs",
     "proof::publish_step::erase_since_plan": "rust/crates/index/src/catalog/publish_step.rs",
+    "proof::publish_step::erase_witness_covers_input": "rust/crates/index/src/catalog/publish_step.rs",
     "proof::publish_step::can_close_below": "rust/crates/index/src/catalog/publish_step.rs",
     "proof::publish_step::covers_cut": "rust/crates/index/src/catalog/publish_step.rs",
     "proof::publish_step::input_available": "rust/crates/index/src/catalog/publish_step.rs",
@@ -13,6 +14,19 @@
     "proof::laws::the_removal_cut_does_not_retain_the_input": "verification/verus/catalog_publish/laws.rs"
   },
   "controls": {
+    "copies_tainted_input_without_mask": {
+      "defect": "A replacement of a file admitted before erasure needs no rewrite witness.",
+      "mutate": [{
+        "file": "rust/crates/index/src/catalog/publish_step.rs",
+        "find": "pub fn erase_witness_covers_input(admitted: u64, erase: u64, witness: Option<u64>) -> bool {\n    erase <= admitted || witness == Some(erase)",
+        "replace": "pub fn erase_witness_covers_input(admitted: u64, erase: u64, witness: Option<u64>) -> bool {\n    true"
+      }],
+      "expect": [{
+        "file": "rust/crates/index/src/catalog/publish_step.rs",
+        "function": "erase_witness_covers_input",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "accept_input_at_one_cut": {
       "defect": "An input live at either cut suffices for publication.",
       "mutate": [{

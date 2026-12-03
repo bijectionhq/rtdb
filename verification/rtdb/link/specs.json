@@ -203,6 +203,7 @@
   },
   "catalog_publish": {
     "rust/crates/index/src/catalog/publish_step.rs": {
+      "erase_covers_input": "RTDB.Repr.Catalog.eraseCoversInput",
       "erase_is_between": "RTDB.Repr.Catalog.eraseBetween",
       "held_input": "RTDB.Repr.Catalog.heldInput",
       "life_contains": "RTDB.Reclaim.Life.contains",
