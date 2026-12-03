@@ -106,6 +106,7 @@ The kernel's precedence coordinate is the pair of the recorded batch system time
 Batch system time strictly increases in journal order, and the ordinal orders operations within a batch.
 The selected prefix is bounded by the last batch time at or below its cut.
 The system-time cap bounds the ordinary events in the prefix, and erasures in the prefix apply at every cap.
+For a new admission, a query that touches an erasure between its selected cut and observed head receives the specified refusal (TD1–TD5).
 
 For a range, the returned fragments represent exactly the same answers at every included point.
 They carry the identity and system origin needed by exposed projections and later visibility operations.

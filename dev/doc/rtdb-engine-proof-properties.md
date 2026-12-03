@@ -16,20 +16,22 @@ Use the applicable language, format, frontend, and provider conformance inventor
 
 ## 1. Bitemporal history
 
+The [temporal laws](../../verification/kernel/3-temporal.md#35-traceability-old--new) define the kernel obligations below.
+
 Sources include the [time semantics](../../docs/src/content/docs/about/time-in-xtdb.md), [temporal operator reference](../../docs/src/content/docs/reference/main/stdlib/temporal.mdx), [engine history fixture](xtdb-rust-rewrite.md#10-read-only-follower-acceptance-fixture), and [Rust temporal resolver](../../rust/crates/temporal/src/lib.rs).
 
-- **TIME01 · Two independent axes.** A query selects from a captured transaction prefix by system time and independently selects effective intervals by valid time.
-- **TIME02 · Interval endpoints.** Point and range predicates respect the documented endpoint conventions, including coincident endpoints, empty intervals, and adjacent half-open ranges.
-- **TIME03 · Open bounds.** Open ends and representable minimum and maximum timestamps retain their meaning through normalization, comparison, metadata, and projection.
-- **TIME04 · Reference history.** For one entity, the resolver produces exactly the visible history defined by the ordered puts, deletes, and erases through the query's basis.
-- **TIME05 · Correction scope.** A later correction changes visibility only over its effective valid-time overlap and retains earlier system-time versions where the history permits them.
-- **TIME06 · Delete semantics.** A delete suppresses rows for the applicable valid-time range and system-time basis while preserving the supported historical record.
-- **TIME07 · Erase semantics.** Once an erase is visible to a newly resolved snapshot, queries at earlier system times within that snapshot do not recover erased history.
-- **TIME08 · Erase and new writes.** Same-ID events after an erase follow the specified ordering and do not reintroduce pre-erase versions.
-- **TIME09 · Per-entity isolation.** The visibility state or interval ceiling for one IID has no influence on any other IID.
-- **TIME10 · Rectangle projection.** The four projected time bounds describe exactly the visible history fragments returned by the interval resolver.
-- **TIME11 · Specialized equivalence.** A point lookup, interval query, or specialized temporal path agrees with the general resolver wherever they describe the same requested slice.
-- **TIME12 · Temporal context.** At a fixed basis and statement context, time-zone conversion, precision changes, and temporal defaults give the declared logical times across supported frontends.
+- **TIME01 · Two independent axes.** A query selects from a captured transaction prefix by system time and independently selects effective intervals by valid time (TR4 and TB7).
+- **TIME02 · Interval endpoints.** Point and range predicates respect the documented endpoint conventions, including coincident endpoints, empty intervals, and adjacent half-open ranges (TR1 and TB4).
+- **TIME03 · Open bounds.** Open ends and representable minimum and maximum timestamps retain their meaning through normalization, comparison, metadata, and projection (TR2 and TS5).
+- **TIME04 · Reference history.** For one entity, the resolver produces exactly the visible history defined by the ordered puts, deletes, and erases through the query's basis (TR3 and TF3).
+- **TIME05 · Correction scope.** A later correction changes visibility only over its effective valid-time overlap and retains earlier system-time versions where the history permits them (TR7).
+- **TIME06 · Delete semantics.** A delete suppresses rows for the applicable valid-time range and system-time basis while preserving the supported historical record (TR8).
+- **TIME07 · Erase semantics.** Once an erase is visible to a newly resolved snapshot, queries at earlier system times within that snapshot do not recover erased history (TR9 and TD1–TD5).
+- **TIME08 · Erase and new writes.** Same-ID events after an erase follow the specified ordering and do not reintroduce pre-erase versions (TR10).
+- **TIME09 · Per-entity isolation.** The visibility state or interval ceiling for one IID has no influence on any other IID (TR11).
+- **TIME10 · Rectangle projection.** The four projected time bounds describe exactly the visible history fragments returned by the interval resolver (TR18 and TF3).
+- **TIME11 · Specialized equivalence.** A point lookup, interval query, or specialized temporal path agrees with the general resolver wherever they describe the same requested slice (TF5a–TF5c).
+- **TIME12 · Temporal context.** The statement clock and window arithmetic use the admitted basis (TB1–TB6). Time-zone conversion and precision changes follow the frontend contract.
 
 ## 2. Values, types, and columnar representation
 

@@ -30,6 +30,7 @@ The link:rtdb-kernel-guarantees.adoc[RTDB kernel guarantees] define the target f
 A batch's identity and serialization order use its database incarnation and journal position.
 Its recorded system time strictly increases in batch order (TS1, TS6).
 Automatic assignment uses the observed time at genesis and the maximum of the observation and the preceding system time plus one microsecond thereafter (TS2).
+An explicit request preserves the requested time if it follows its predecessor, fits the configured lead bound and is addressable (TS3).
 An external hint is bounded by the observation and configured lead, then stepped past the preceding system time (TS4, TS7).
 Assignment returns an addressable time and replay uses the recorded batch time unchanged (TS5, TS9).
 If default assignment itself exhausts the addressable range, intake refuses (TS5).
