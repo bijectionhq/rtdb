@@ -26,6 +26,22 @@ pub const COUNTER_CELL: &str = "n";
 pub(super) const ADAPTER_SHAPE: &str = "rtdb.adapter/submit-shape";
 pub const ADAPTER_CLOCK_REFUSED: &str = "rtdb.adapter/clock-refused";
 
+/// How long an adapter receipt answers a retry, as the lifecycle's retry keys do, unless the history window is shorter.
+pub const ADAPTER_RECEIPT_RETENTION: std::time::Duration = std::time::Duration::from_secs(24 * 3600);
+
+/// The retention of an adapter receipt in a database keeping `history_window`: [`ADAPTER_RECEIPT_RETENTION`], bounded
+/// by the window, past which the guards a retry was judged under are no longer readable.
+pub fn adapter_receipt_retention(history_window: std::time::Duration) -> std::time::Duration {
+    ADAPTER_RECEIPT_RETENTION.min(history_window)
+}
+
+/// Whether a receipt, or a retry, stamped `time` has expired once the folded keeper-witnessed lower bound on now
+/// passes it by `retention`. The node's clock never decides it, so every replica of the journal agrees.
+fn receipt_expired(time: Timestamp, retention: std::time::Duration, witnessed_lo: Option<Timestamp>) -> bool {
+    let retention = i64::try_from(retention.as_micros()).unwrap_or(i64::MAX);
+    witnessed_lo.is_some_and(|lo| lo.0 >= time.0.saturating_add(retention))
+}
+
 pub(super) fn adapter_shape() -> Anomaly {
     Anomaly::incorrect(ADAPTER_SHAPE, "An adapter submission is its transaction's only operation, under its principal-scoped key")
 }
@@ -81,7 +97,14 @@ struct ViewPredecessor {
 impl ViewPredecessor {
     fn read(view: &View<'_>, key: Vec<u8>, submit: &adapter::Submit, stored: Option<&StoredReceipt>) -> Result<Self> {
         let head = head(view);
-        let receipt = stored.map(|stored| retained(stored, head.cut.incarnation)).transpose()?;
+        let retention = adapter_receipt_retention(view.meta().readable_window());
+        let expired = |time: Timestamp| receipt_expired(time, retention, view.meta().witnessed_lo());
+        let receipt = match stored {
+            Some(stored) if expired(stored.receipt.system_time) => Some(RetainedReceipt::Expired),
+            Some(stored) => Some(retained(stored, head.cut.incarnation)?),
+            None if expired(submit.requested) => Some(RetainedReceipt::Expired),
+            None => None,
+        };
         let mut values = BTreeMap::new();
         for key in submit.keys() {
             if !values.contains_key(key) {
@@ -474,4 +497,18 @@ mod tests {
         let other_journal = check_record(&record(), Cut { basis: Basis::new([8; 16], 0), system_time: Timestamp::MIN });
         assert_eq!(other_journal.unwrap_err().code, invalid, "a frame bound to another database's journal");
     }
+
+    #[test]
+    fn a_receipt_expires_once_the_witnessed_lower_bound_passes_its_retention() {
+        let day = std::time::Duration::from_secs(24 * 3600);
+        assert_eq!(adapter_receipt_retention(day * 7), day);
+        assert_eq!(adapter_receipt_retention(day / 2), day / 2, "bounded by the history window");
+        let stamped = Timestamp(1_000);
+        let micros = 3_600_000_000;
+        let hour = std::time::Duration::from_secs(3600);
+        assert!(!receipt_expired(stamped, hour, None), "with no witnessed bound nothing expires");
+        assert!(!receipt_expired(stamped, hour, Some(Timestamp(1_000 + micros - 1))));
+        assert!(receipt_expired(stamped, hour, Some(Timestamp(1_000 + micros))));
+    }
+
 }

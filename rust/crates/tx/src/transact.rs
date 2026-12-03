@@ -26,7 +26,7 @@ use serde::{Deserialize, Serialize, Serializer};
 use sha2::{Digest, Sha256};
 
 mod adapter_resolve;
-pub use adapter_resolve::{ADAPTER_CLOCK_REFUSED, COUNTER_CELL as ADAPTER_COUNTER_CELL, VALUE_CELL as ADAPTER_VALUE_CELL};
+pub use adapter_resolve::{ADAPTER_CLOCK_REFUSED, ADAPTER_RECEIPT_RETENTION, adapter_receipt_retention, COUNTER_CELL as ADAPTER_COUNTER_CELL, VALUE_CELL as ADAPTER_VALUE_CELL};
 mod address_close;
 mod candidate;
 pub use candidate::{BRANCHES_RETIRED, branches_retired};

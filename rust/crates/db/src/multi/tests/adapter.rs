@@ -118,3 +118,21 @@ async fn an_erased_byte_table_key_reads_absent() {
     let applied = submit(&mut writer, epoch, absent).await;
     assert!(matches!(applied.adapter, Some(Evidence::Applied { .. })), "the erased key reads absent: {applied:?}");
 }
+
+#[tokio::test]
+async fn a_retry_after_its_receipt_expired_is_refused_rather_than_applied_again() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    let first = submission(&writer, 1, vec![], vec![put_value(b"k", b"one")]);
+    let applied = submit(&mut writer, epoch, first.clone()).await;
+    assert!(matches!(applied.adapter, Some(Evidence::Applied { .. })), "{applied:?}");
+
+    let retention = rtdb_tx::transact::adapter_receipt_retention(writer.head().meta.readable_window());
+    cell.at(applied.system_time.0 + i64::try_from(retention.as_micros()).unwrap() + 1);
+    writer.transact(&put(2, 2, "witnessed")).await.unwrap();
+    assert!(writer.head().meta.witnessed_lo().is_some_and(|lo| lo.0 > applied.system_time.0), "the keepers' witness folded");
+
+    let retried = submit(&mut writer, epoch, first).await;
+    assert_eq!(retried.adapter, Some(Evidence::Unrecorded(Refusal::KeyExpired)), "{retried:?}");
+}
