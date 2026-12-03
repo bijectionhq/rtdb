@@ -171,11 +171,15 @@ Every Bijection writer for a database authenticates to RTDB as that database's o
 === Adapter handoff and key ranges
 
 After a handoff replies with epoch `e` and cut `c`, no batch from a submit session opened before the handoff can apply above `c`.
-The tenure and agreement proofs carry that guarantee into Bijection's handoff law.
+The tenure and agreement proofs carry that guarantee into the original Bijection handoff law.
+Bijection's current storage port uses `submit`, `read`, `changes` and `hold`.
+It opens an author with a head read, and the store owns writer authority. link:https://github.com/bijectionhq/bijection/blob/e82244fb748effaf887bd79b82b2814e393c114b/verification/kernel/DECISIONS.md[Bijection C-cutover D1]
 The adapter contract adds half-open byte-key ranges with an optional upper bound.
 The earlier numeric range stays available until Bijection's resolver migrates to the byte-key range.
 
 The joint decisions name link:../../rust/proto/rtdb.adapter.v1.proto[`rtdb.adapter.v1`] as the persistence boundary and Bijection W7 S10 as the cutoff for the legacy Store server.
+Bijection's public source has removed its legacy client.
+The live adapter and S10 release evidence still govern the RTDB server retirement.
 See link:../../rust/crates/adapter/README.md[the Flight adapter contract].
 See link:../../verification/kernel/DECISIONS.md[the joint decisions].
 

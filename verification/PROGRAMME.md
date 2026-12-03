@@ -445,7 +445,8 @@ For `Exactly` and `AtLeast`, the mirror checks the last masking position in the 
 The pinned Logkeeper adapter reports the journal head as that position, so the reader uses the confirmed path whenever the journal is ahead of the mirror.
 The prospective fast path checks the captured root's own history floor and classifies later window changes and announcements as nonmasking.
 It classifies a timed settlement using the effects it settles, and a missing effect classification faults the append.
-Serving from the mirror past writes and flushes awaits the Logkeeper §5a masking watermark and its successor-writer test.
+Logkeeper main implements the §5a masking watermark and authenticated fork caps.
+RTDB still needs the coordinated pin and the successor-writer and capped-fork tests. [Masking implementation](https://github.com/bijectionhq/logkeeper/commit/beebf19acba363c6c9552100e1754897796a0b6d) · [Fork cap implementation](https://github.com/bijectionhq/logkeeper/commit/e685143afad3b9a589731ca1e8f5a3e15a67f618)
 The G5 gate still needs to check a new admission below a floor advanced in the journal and the separate case of an already admitted continuation. [Mirror selection](../rust/crates/node/src/multi_serving.rs) · [Mask classification](../rust/crates/db/src/journal.rs) · [Logkeeper adapter](../rust/crates/journal-logkeeper/src/lib.rs)
 
 **Done when:** every in-scope entry point either establishes the decision's premises or carries a recorded proof obligation. A bypass with unknown behaviour keeps its system claim open.
