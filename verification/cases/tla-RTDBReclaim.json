@@ -1351,6 +1351,45 @@
       "name": "tlc-rtdb-reclaim-hosted-pack-reopen-witness",
       "config": "verification/tla/RTDBReclaim-hosted-pack-reopen-witness.cfg",
       "violation": "NeverReopens"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-local-pack",
+      "config": "verification/tla/RTDBReclaim-local-pack.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-local-pack-primary-restore",
+      "config": "verification/tla/RTDBReclaim-local-pack-primary-restore.cfg",
+      "violation": "ServingCovered"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-local-pack-reader",
+      "config": "verification/tla/RTDBReclaim-local-pack-reader.cfg",
+      "violation": "ServingCovered"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-local-pack-copy",
+      "config": "verification/tla/RTDBReclaim-local-pack-copy.cfg",
+      "violation": "ReferencesCovered"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-local-pack-descendant",
+      "config": "verification/tla/RTDBReclaim-local-pack-descendant.cfg",
+      "violation": "ReferencesCovered"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-local-pack-journal",
+      "config": "verification/tla/RTDBReclaim-local-pack-journal.cfg",
+      "violation": "BoundaryCovered"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-local-pack-reopens-witness",
+      "config": "verification/tla/RTDBReclaim-local-pack-reopens-witness.cfg",
+      "violation": "NeverOpensAfterErasure"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-local-pack-drain-reopen-witness",
+      "config": "verification/tla/RTDBReclaim-local-pack-drain-reopen-witness.cfg",
+      "violation": "action:NeverReopensAfterDrainedLocalReader"
     }
   ]
 }

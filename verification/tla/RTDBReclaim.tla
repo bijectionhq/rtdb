@@ -204,6 +204,16 @@ CapturedReaderSweepRoots == IF ExactReaderSweep THEN readerSweep.plan.protected 
 exactRetry == state.exactRetry
 ExactRetryProfile == Profile = "exact-retirement-retry"
 
+localPack == state.localPack
+LocalPackProfile == Profile = "local-replay-pack"
+
+LocalPackNeedsSource ==
+    \/ localPack.source # "exact-replay"
+    \/ localPack.reader = "original" /\ Mutation # "local-pack-ignores-reader"
+    \/ localPack.copy = "active" /\ Mutation # "local-pack-ignores-copy"
+    \/ localPack.descendant = "live" /\ Mutation # "local-pack-ignores-descendant"
+    \/ ~localPack.covered /\ Mutation # "local-pack-ignores-journal"
+
 hostedPack == state.hostedPack
 HostedPackProfile == Profile = "hosted-replay-pack"
 
@@ -236,6 +246,7 @@ MetadataReaders == 1..2
 MetadataIdle == 0
 Names == IF PublicationRetirementProfile THEN PublicationNames
     ELSE IF RepairAnchorProfile THEN RepairFiles
+    ELSE IF LocalPackProfile THEN {"replay-pack"}
     ELSE IF HostedPackProfile THEN HostedArchives \cup {HostedSource, HostedSuccessor, HostedReplacement}
     ELSE IF ReaderSweepProfile THEN ReaderSweepNames
     ELSE IF PhysicalOwnersProfile THEN PhysicalOwners
@@ -284,6 +295,7 @@ OldCutHeld == OldReaderNeeds # {} \/ OldPrefixHold \/ TransportActive
 ReachWithoutFork == CASE PublicationRetirementProfile -> (PublicationHeadNames \cup PublicationReaderNames)
     [] RepairAnchorProfile -> RepairAnchorFiles[repairAnchor.head] \cup
         (IF Mutation = "repair-grant-ignores-anchor" THEN {} ELSE RepairRequired(repairAnchor.visible))
+    [] LocalPackProfile -> (IF LocalPackNeedsSource THEN {"replay-pack"} ELSE {})
     [] HostedPackProfile -> HostedPhysicalReach
     [] ReaderSweepProfile -> CapturedReaderSweepRoots
     [] PhysicalOwnersProfile -> owners.held
@@ -386,6 +398,8 @@ Init ==
              exactRetry |-> [versions |-> initialVersions, published |-> {}, issued |-> {}, pending |-> {},
                              acknowledged |-> FALSE, observedAbsent |-> FALSE,
                              settled |-> FALSE, completedAfterSettlement |-> FALSE],
+             localPack |-> [source |-> "original", reader |-> "idle", copy |-> "idle",
+                            descendant |-> "idle", covered |-> FALSE, openedAfterErasure |-> FALSE],
              terminalPack |-> [
                  object |-> "original", proof |-> "none", phase |-> "open",
                  capture |-> "first", firstRetained |-> TRUE, pin |-> FALSE,
@@ -620,6 +634,7 @@ EndSession ==
 
 Collect(x) ==
     /\ x \notin ledger.granted
+    /\ (~LocalPackProfile \/ localPack.reader \in {"idle", "drained"} \/ Mutation = "local-pack-ignores-reader")
     /\ (~ResetProfile \/ ResetCanAuthorize(x))
     /\ (~ReleaseReceiptProfile \/ ReleaseAuthorized(x))
     /\ (~PublicationRetirementProfile \/ (x = OriginalPublication /\ publicationRetirement.certified))
@@ -2138,6 +2153,52 @@ ExactRetryNext ==
     \/ \E version \in {2, 3} : PublishExactVersionReplacement(version)
     \/ AcknowledgeExactVersionRemoval \/ ObserveExactVersionAbsence \/ SettleExactVersionRemoval
 
+InstallLocalPackReplacement ==
+    /\ localPack.source = "original"
+    /\ state' = [state EXCEPT !.localPack.source = "exact-replay"]
+
+RestorePrimaryOnly ==
+    /\ Mutation = "local-pack-restores-primary-only"
+    /\ localPack.source = "exact-replay"
+    /\ state' = [state EXCEPT !.localPack.source = "primary-only"]
+
+AdmitLocalPackReader ==
+    /\ localPack.reader \in {"idle", "drained"}
+    /\ state' = [state EXCEPT !.localPack = [localPack EXCEPT !.reader = localPack.source,
+        !.openedAfterErasure = (@ \/ "replay-pack" \notin present)]]
+
+DrainLocalPackReader ==
+    /\ localPack.reader \in {"original", "exact-replay", "primary-only"}
+    /\ state' = [state EXCEPT !.localPack.reader = "drained"]
+
+PublishLocalPackDescendant ==
+    /\ localPack.source = "original"
+    /\ localPack.descendant \in {"idle", "ended"} /\ localPack.copy # "active"
+    /\ "replay-pack" \in present \ ledger.granted
+    /\ state' = [state EXCEPT !.localPack.descendant = "live"]
+
+DrainLocalPackDescendant ==
+    /\ localPack.descendant = "live" /\ localPack.copy # "active"
+    /\ state' = [state EXCEPT !.localPack.descendant = "ended"]
+
+BeginLocalPackCopy ==
+    /\ localPack.copy \in {"idle", "drained"}
+    /\ "replay-pack" \in present \ ledger.granted
+    /\ state' = [state EXCEPT !.localPack.copy = "active"]
+
+DrainLocalPackCopy ==
+    /\ localPack.copy = "active"
+    /\ state' = [state EXCEPT !.localPack.copy = "drained"]
+
+CertifyLocalPackPrefix ==
+    /\ ~localPack.covered
+    /\ state' = [state EXCEPT !.localPack.covered = TRUE]
+
+LocalPackNext ==
+    \/ InstallLocalPackReplacement \/ RestorePrimaryOnly \/ AdmitLocalPackReader \/ DrainLocalPackReader
+    \/ PublishLocalPackDescendant \/ DrainLocalPackDescendant \/ BeginLocalPackCopy \/ DrainLocalPackCopy
+    \/ CertifyLocalPackPrefix \/ Collect("replay-pack") \/ Delete("replay-pack") \/ Settle("replay-pack")
+
 TerminalPackAdmitReader ==
     /\ ~terminalPack.reader /\ terminalPack.object \in {"original", "replacement"}
     /\ terminalPack.phase = "open" \/ Mutation = "ignore_read_fence"
@@ -2357,12 +2418,13 @@ Next == CASE Profile = "cache" -> CacheNext
           [] PublicationRetirementProfile -> PublicationRetirementNext
           [] RepairAnchorProfile -> RepairAnchorNext
           [] ExactRetryProfile -> ExactRetryNext
+          [] LocalPackProfile -> LocalPackNext
           [] TerminalPackProfile -> TerminalPackNext
           [] HostedPackProfile -> HostedPackNext
           [] OTHER -> NextAt(1)
 
 Fair ==
-    /\ (~MetadataProfile /\ ~PhysicalOwnersProfile => WF_Vars(EndSession))
+    /\ (~MetadataProfile /\ ~PhysicalOwnersProfile /\ ~LocalPackProfile => WF_Vars(EndSession))
     /\ \A x \in Names : WF_Vars(Collect(x)) /\ WF_Vars(Delete(x)) /\ WF_Vars(Settle(x))
 
 Spec ==
@@ -2433,6 +2495,12 @@ TypeOK ==
     /\ (ReaderSweepProfile => ledger.granted \cap present \subseteq readerSweep.released)
     /\ readerSweep.plan \in [head : ReaderSweepCuts \cup {ReaderSweepIdle}, floor : ReaderSweepCuts \cup {ReaderSweepIdle},
                              protected : SUBSET ReaderSweepNames]
+    /\ localPack.source \in {"original", "exact-replay", "primary-only"}
+    /\ localPack.reader \in {"idle", "original", "exact-replay", "primary-only", "drained"}
+    /\ localPack.copy \in {"idle", "active", "drained"}
+    /\ localPack.descendant \in {"idle", "live", "ended"}
+    /\ localPack.covered \in BOOLEAN
+    /\ localPack.openedAfterErasure \in BOOLEAN
     /\ terminalPack.object \in {"original", "replacement", "tombstone", "gone"}
     /\ terminalPack.proof \in {"none", "exact", "mismatched-member", "missing-member"}
     /\ terminalPack.phase \in {"open", "authorized", "settled"}
@@ -2708,6 +2776,14 @@ ReplacementSurvivesRemoval == exactRetry.published \subseteq exactRetry.versions
 OlderDataStaysHidden == exactRetry.versions # {0}
 NeverCompletesAfterSettlement == ~exactRetry.completedAfterSettlement
 
+ServingCovered == "replay-pack" \notin present => localPack.source = "exact-replay" /\
+    localPack.reader \in {"idle", "drained", "exact-replay"}
+ReferencesCovered == "replay-pack" \notin present => localPack.descendant # "live" /\ localPack.copy # "active"
+BoundaryCovered == "replay-pack" \notin present => localPack.covered
+NeverOpensAfterErasure == ~localPack.openedAfterErasure
+NeverReopensAfterDrainedLocalReader ==
+    [][~(localPack.reader = "drained" /\ "replay-pack" \notin present
+        /\ state'.localPack.reader = "exact-replay")]_Vars
 CoveredBeforeEffect == terminalPack.object = "tombstone" =>
     terminalPack.proof = "exact" /\ terminalPack.journal = "covered" /\ ~terminalPack.reader /\ ~terminalPack.copying
 ArchivePinned == terminalPack.pin => terminalPack.firstRetained
