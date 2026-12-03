@@ -133,6 +133,8 @@ pub(crate) struct ReplicaAppender {
     logs: Arc<PartitionLogs>, memory: Arc<MemoryBudget>, term: Term, sequence: TermSequence,
     queue: mpsc::UnboundedReceiver<AppendRequest>, assertion_interval: Duration, cancellation: CancellationToken, clock: ReplicationClock,
     heartbeat: bool,
+    /// The chain after the newest kernel frame of the log, which the next kernel frame names as its `prev`.
+    chain: rtdb_types::kernel::Digest,
     durable_commit_observer: Option<DurableCommitObserver>,
     execution_observer: Option<Arc<dyn rtdb_plan::ExecutionObserver>>,
 }
@@ -171,9 +173,11 @@ impl DurableCommitObservation {
 impl ReplicaAppender {
     pub fn new(logs: Arc<PartitionLogs>, memory: Arc<MemoryBudget>, term: Term, assertion_interval: Duration, cancellation: CancellationToken, clock: ReplicationClock) -> (AppenderHandle, Self) {
         let (sender, queue) = mpsc::unbounded_channel();
-        (AppenderHandle { sender }, Self { logs, memory, term, sequence: TermSequence(1), queue, assertion_interval, cancellation, clock, heartbeat: true, durable_commit_observer: None, execution_observer: None })
+        (AppenderHandle { sender }, Self { logs, memory, term, sequence: TermSequence(1), queue, assertion_interval, cancellation, clock, heartbeat: true, chain: [0; 32], durable_commit_observer: None, execution_observer: None })
     }
     pub fn with_heartbeat(mut self, heartbeat: bool) -> Self { self.heartbeat = heartbeat; self }
+    /// Starts the term's kernel chain from the chain the driver read back through its claim.
+    pub fn chained_from(mut self, chain: rtdb_types::kernel::Digest) -> Self { self.chain = chain; self }
     pub fn starting_at(mut self, sequence: TermSequence) -> Self { self.sequence = sequence; self }
     pub fn with_execution_observer(mut self, observer: Option<Arc<dyn rtdb_plan::ExecutionObserver>>) -> Self {
         self.execution_observer = observer;
@@ -220,15 +224,22 @@ impl ReplicaAppender {
                         Err(error) => { request.fail(error.clone()); break Err(error); }
                     };
                     if let WriteBody::Kernel(body) = &request.write.body {
-                        // Default mode folds kernel frames itself rather than through a chain cursor, so the header carries no chain.
-                        let frame = ChainedReplicaFrame { header: rtdb_types::kernel::Header { prev: [0; 32], replay_from: None },
+                        // Appended durably and in turn: the next kernel frame's `prev` is this one's stored chain.
+                        let prev = self.chain;
+                        let frame = ChainedReplicaFrame { header: rtdb_types::kernel::Header { prev, replay_from: None },
                             term: self.term, sequence, body: body.clone() };
                         let _ = request.write.append.set(AppendStamp { sequence, fingerprint: None });
-                        match observe_enqueue(self.logs.enqueue_kernel_in(frame, (self.clock)(), &self.memory), &self.cancellation, &mut receipts).await {
-                            EnqueueOutcome::Current(Ok(receipt)) => receipts.push(track_receipt(receipt, Some(Arc::clone(&request.write)), request.durable, None, None)),
-                            EnqueueOutcome::Current(Err(error)) => { request.fail(error.clone()); break Err(error); }
-                            EnqueueOutcome::EarlierFailed(error) => { request.fail(term_ended()); break Err(error); }
-                            EnqueueOutcome::Cancelled => { request.fail(term_ended()); break Ok(()); }
+                        let appended = tokio::select! {
+                            biased;
+                            _ = self.cancellation.cancelled() => { request.fail(term_ended()); break Ok(()); }
+                            appended = self.logs.append_kernel(frame, (self.clock)(), &self.memory) => appended,
+                        };
+                        match appended {
+                            Ok((metadata, stored)) => {
+                                self.chain = rtdb_fold::digest::chain_link(prev, stored);
+                                if let Some(durable) = request.durable { let _ = durable.send(Ok(metadata)); }
+                            }
+                            Err(error) => { request.fail(error.clone()); break Err(error); }
                         }
                         timer.reset();
                         continue;

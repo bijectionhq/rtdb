@@ -19,7 +19,7 @@ impl ReplicationDriver {
         if let Some(serving) = &mut self.serving {
             serving.observe_classic(write, replica, &self.resolve.memory)?;
         }
-        Ok(())
+        self.observe_transaction(replica, write.tx_key)
     }
 
     async fn install_classic_transaction(

@@ -7,7 +7,7 @@ use bytes::Bytes;
 use futures::future::BoxFuture;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_format::{catalog::legacy_table_ref, database::proto::DatabaseConfig, envelope::{ReplicaBody, ReplicaEnvelope, SourceBody, SourceMessage}, keys::TrieKey, log::proto::{self, resolved_tx::DbOp}};
-use rtdb_index::catalog::{BoundedCatalog, pressure::{Admission, Limits}};
+use rtdb_index::catalog::{Admission, Limits};
 use rtdb_types::kernel::Removed;
 use rtdb_index::{CatalogCut, CatalogTrie, PartitionState, PreparedSearchDelta, SearchDelta, ServingSearch, Snapshot, StagedWrite};
 use rtdb_storage::{Error as StorageError, IoRegion, ObjectKey, ObjectStore, log::{AppendCapacity, LogOffset, LogRecord, ReplayHead}, object_store::ReadReservation};
@@ -56,7 +56,7 @@ use ack::readback_mismatch;
 pub(crate) use apply::stale_replica_body;
 use catalog_apply::{accept_artefacts, admit_search_intents};
 pub(crate) use catalog_apply::artefact_entries;
-use flush_cycle::{FlushEvent, Flushing, pending_flush};
+use flush_cycle::{CatalogFold, FlushEvent, Flushing, pending_flush};
 use pressure::Pressure;
 use db_op::check_db_op;
 pub use db_op::DatabaseEffects;
@@ -513,7 +513,7 @@ impl LeaderState {
 
 pub struct ReplicationDriver {
     config: ReplicationConfig, logs: Arc<PartitionLogs>, partition: Arc<PartitionState>, progress: Arc<ProgressMonitor>,
-    catalog: Arc<BoundedCatalog>, announced: Option<Announced>, flush_policy: FlushPolicy, pressure: Arc<Pressure>,
+    fold: CatalogFold, flush_policy: FlushPolicy, pressure: Arc<Pressure>,
     restart: Option<Arc<DriverRestart>>,
     resolve: Arc<ResolveContext>, effects: Arc<dyn DatabaseEffects>, cancellation: CancellationToken, clock: ReplicationClock,
     serving_search: Option<Arc<dyn ServingSearchBuilder>>,
@@ -567,7 +567,8 @@ impl ReplicationDriver {
             last_flush_epoch_seconds: 0, flush_cuts: 0, interactive_ready: false };
         let (status, receiver) = watch::channel(initial);
         let (sender, commands) = mpsc::channel(128);
-        let pressure = Arc::new(Pressure::new(config.limits));
+        let fold = CatalogFold::open(&recovered);
+        let pressure = Arc::new(Pressure::new(config.limits)?);
         pressure.observe(&recovered.catalog);
         pressure.set_live(recovered.partition.value().live().live_batch_bytes());
         let handle = ReplicationHandle { logs: Arc::clone(&logs), progress: Arc::clone(&progress), status: receiver, commands: sender, cancellation: cancellation.clone(), clock: Arc::clone(&clock), partition: Arc::clone(&recovered.partition), pressure: Arc::clone(&pressure) };
@@ -575,7 +576,7 @@ impl ReplicationDriver {
         let applied_prefix = AppliedPrefix::at(read_position.0);
         let replica_tail = recovered.take_replay_tail(&logs, read_position)?;
         let restart = if config.enabled { progress.prepare_driver_restart() } else { None };
-        Ok((handle, Self { config, logs, partition: recovered.partition, progress, catalog: recovered.catalog, announced: recovered.announced, flush_policy, pressure,
+        Ok((handle, Self { config, logs, partition: recovered.partition, progress, fold, flush_policy, pressure,
             restart, resolve, effects, cancellation, clock, track_catalog_cut, recognized_prefix: true, applied_prefix, installed: None, first_erasure: None, fence: recovered.fence,
             read_position, claim: None, claiming: None, replica_tail, replica_poll: None, replica_head: None, leader: None, commands, status, serving_search: None, serving: None, collect_serving_checkpoints: false, default_erasure: None, default_erasure_read_fence: None, local_erasure_read_fence: None, default_erasure_grant_micros: None, required_append_bytes: None, placed_slot: None }))
     }
@@ -875,7 +876,7 @@ impl ReplicationDriver {
                 .map_or(previous_interactive_ready, TxResolver::receipt_clock_ready);
         self.status.send_replace(DriverStatus { role, highest_term: self.fence.highest_term(), replica_position: self.read_position,
             interactive_ready, installed: self.installed, first_erasure: self.first_erasure,
-            announced: self.announced.clone(), promotion_failure, last_flush_epoch_seconds, flush_cuts });
+            announced: self.fold.announced().cloned(), promotion_failure, last_flush_epoch_seconds, flush_cuts });
     }
     #[cfg(test)]
     async fn consume(&mut self, raw: LogRecord) -> Result<()> {

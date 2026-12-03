@@ -38,6 +38,8 @@ pub(crate) enum DecodedReplica {
 pub(crate) struct KernelRecord {
     pub metadata: ReplicaMetadata,
     pub frame: ChainedReplicaFrame,
+    /// The digest of the frame's stored bytes, which the next kernel frame chains from.
+    pub stored: rtdb_types::kernel::Digest,
     _reservation: Arc<MemoryReservation>,
 }
 
@@ -276,10 +278,16 @@ impl PartitionLogs {
     }
 
     /// A `Publish`, `Announce` or `Removed` frame, sequenced in the writer's term like any replica record.
-    pub(crate) async fn enqueue_kernel_in(&self, frame: ChainedReplicaFrame, now: Timestamp, memory: &Arc<MemoryBudget>) -> Result<ReplicaReceipt> {
+    /// Durable on return, with the digest of the stored bytes the next kernel frame chains from.
+    pub(crate) async fn append_kernel(&self, frame: ChainedReplicaFrame, now: Timestamp, memory: &Arc<MemoryBudget>) -> Result<(ReplicaMetadata, rtdb_types::kernel::Digest)> {
+        let shared = self.replica.shared().ok_or_else(|| Anomaly::unsupported(
+            "rtdb.storage/stored-append-unsupported",
+            "The replica log provider does not attest appended frame bytes",
+        ))?;
         let payload = EncodedPayload::encode(4096, memory, || frame.encode())?;
-        let receipt = self.replica.enqueue_maintenance(payload, now).await?;
-        Ok(ReplicaReceipt { receipt, epoch: self.replica_epoch })
+        let stored = shared.append_stored(payload, now).await?;
+        let position = ReplicaPosition::from_epoch_offset(self.replica_epoch, stored.metadata.offset.0)?;
+        Ok((ReplicaMetadata { position, timestamp: stored.metadata.timestamp }, stored.digest))
     }
 
     /// Keeps the two newest recovery roots: records before the previous announce are no longer replayed by any open.
@@ -552,8 +560,9 @@ impl PartitionLogs {
             observed = Some(digest);
         }
         if chained::decode_header(&record.payload).is_ok() {
+            let stored = rtdb_fold::digest::stored_frame_digest(&record.payload);
             let frame = ChainedReplicaFrame::decode(record.payload.clone())?;
-            return Ok(DecodedReplica::Kernel(KernelRecord { metadata, frame, _reservation: reservation }));
+            return Ok(DecodedReplica::Kernel(KernelRecord { metadata, frame, stored, _reservation: reservation }));
         }
         // A prepared replay delivery releases its separate read charge after decoding.
         let frame = if separately_charged_delivery { ReplicaFrame::decode(&record.payload)? }

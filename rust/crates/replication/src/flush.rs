@@ -1,4 +1,3 @@
-use std::collections::BTreeMap;
 use std::io::Read;
 use std::sync::Arc;
 use std::time::Duration;
@@ -13,18 +12,16 @@ use rtdb_format::{
     metadata::MetadataBuilder,
     page_directory::PageDirectory,
 };
-use rtdb_index::catalog::{BoundedCatalog, CatalogDelta, CatalogEvent};
+use rtdb_index::catalog::{BoundedCatalog, page_key};
 use rtdb_index::{BlockPages, FrozenLive, LiveTable, PreparedPages};
 use rtdb_storage::{ObjectKey, ObjectStore, reclaim::names::legacy_incarnation};
-use rtdb_trie::TrieNode;
+use rtdb_trie::{TrieNode, metadata::{FileClass, FileMeta}};
 use rtdb_types::{
     Anomaly, BlockIndex, Result, TableRef, TransactionKey,
-    kernel::{Announce, ObjectName, ObjectRef, Pos, Publication},
+    kernel::{ObjectName, ObjectRef, Pos, Publication},
 };
 use sha2::{Digest as _, Sha256};
 use tokio_util::sync::CancellationToken;
-
-use crate::checkpoint_bench::PrimaryProbe;
 
 /// When the live index is cut: at `bytes` of live rows, or once its oldest batch is `max_age` old.
 /// Park and fork cut regardless of either.
@@ -42,70 +39,53 @@ impl FlushPolicy {
     }
 }
 
-/// What one flush cut appends, in order: each publication, then the announce, whose root is `pages.top`.
-pub struct FlushOutputs {
-    pub publications: Vec<Publication>,
-    /// The same publications with their full file descriptors, as they are framed on the log.
-    pub framed: Vec<proto::Publication>,
-    pub announce: Announce,
-    pub pages: CatalogDelta,
-}
-
-/// Writes L0 files for each table with lastWrite > flushed, equal to the rows of (flushed, hi].
+/// Writes one level-0 file per frozen table, holding that table's rows of `(flushed, hi]`, and returns the `Publish`
+/// each table's file is published by, with its full file descriptor.
 ///
-/// The catalog pages that the announce names are written before this returns; the log entries are the caller's to append.
-pub async fn flush_cut(frozen: &FrozenLive, catalog: &BoundedCatalog, store: &Arc<dyn ObjectStore>,
-                       memory: &Arc<MemoryBudget>) -> Result<FlushOutputs> {
+/// `through` is the log position of the record that applied `frozen.hi()`: every tail ends there.
+pub async fn flush_cut(frozen: &FrozenLive, through: Pos, catalog: &BoundedCatalog, store: &Arc<dyn ObjectStore>,
+                       memory: &Arc<MemoryBudget>) -> Result<Vec<proto::Publication>> {
     let hi = frozen.hi();
-    let through = frozen.hi_position();
     let mut names = FreshNames::new();
-    let mut tables: BTreeMap<TableRef, Arc<LiveTable>> = frozen.tables()
-        .filter(|(_, live)| live.row_count() > 0)
-        .map(|(table, live)| (table.clone(), Arc::clone(live)))
-        .collect();
-    if let Some((table, batches)) = frozen.batches_table(memory)? {
-        tables.insert(table, batches);
-    }
     let mut publications = Vec::new();
-    let mut framed = Vec::new();
-    let mut next = catalog.clone();
-    for (table, live) in &tables {
-        let flushed = catalog.table(table).map_or(Pos(0), |cat| cat.flushed);
-        if catalog.table(table).is_some_and(|cat| cat.last_write <= flushed) && flushed >= through { continue; }
+    for (table, live) in frozen.tables().filter(|(_, live)| live.row_count() > 0) {
+        let flushed = catalog.flushed(table).unwrap_or(Pos(0));
+        if flushed >= through { continue; }
         let file = write_l0(live, hi, store, memory, &mut names).await?;
-        let output = ObjectRef::try_from(file.clone())?;
-        let publication = Publication {
+        let mut wire = proto::Publication::from(Publication {
             table: table.clone(),
             base: flushed,
             inputs: Vec::new(),
             tail: Some((flushed, through)),
-            outputs: vec![output],
+            outputs: Vec::new(),
             drop_markers_below: None,
             absorbs_erase: None,
-        };
-        let mut wire = proto::Publication::from(publication.clone());
+        });
         wire.outputs = vec![file];
-        // A flush publication's effect is fixed by its tail, not by where it lands in the log, so the pages can be written before the append.
-        next = next.step(through, &CatalogEvent::Publish(publication.clone()))
-            .map_err(|refusal| invalid(format!("The flush cut's own publication was refused: {refusal:?}")))?;
-        publications.push(publication);
-        framed.push(wire);
+        publications.push(wire);
     }
-    let pages = next.write_delta(catalog)?;
-    for (name, bytes) in &pages.pages {
-        store.put(&object_key(*name)?, bytes.clone()).await?;
+    Ok(publications)
+}
+
+/// Writes the catalog pages named since `since`, ending with the top page, and returns the root an `Announce` names.
+pub async fn write_root(catalog: &BoundedCatalog, since: &BoundedCatalog, store: &Arc<dyn ObjectStore>) -> Result<ObjectRef> {
+    let delta = catalog.write_delta(since)?;
+    for (name, bytes) in &delta.pages {
+        store.put(&page_key(name)?, bytes.clone()).await?;
     }
-    let root = next.top_digest();
-    let announce = Announce {
-        through,
-        root,
-        codec: BoundedCatalog::CODEC,
-        keys: Vec::new(),
-        chain: [0; 32],
-        fold: root,
-        t_through: hi.system_time,
+    delta.root().ok_or_else(|| invalid("A catalog delta always ends with its top page"))
+}
+
+/// The catalog's view of a published file: its data object, level, partition and class.
+pub(crate) fn file_meta(file: &publication::File) -> Result<FileMeta> {
+    let object = ObjectRef::try_from(file.clone())?;
+    let key: TrieKey = file.trie_key.as_deref().ok_or_else(|| invalid("A published file has no trie key"))?.parse()?;
+    let class = match (key.level(), key.recency()) {
+        (0, _) => FileClass::L0,
+        (_, None) => FileClass::Current,
+        (_, Some(_)) => FileClass::Historical,
     };
-    Ok(FlushOutputs { publications, framed, announce, pages })
+    Ok(FileMeta { object, level: key.level(), part: key.part().to_vec(), class })
 }
 
 async fn write_l0(live: &LiveTable, hi: TransactionKey, store: &Arc<dyn ObjectStore>, memory: &Arc<MemoryBudget>,
@@ -119,8 +99,7 @@ async fn write_l0(live: &LiveTable, hi: TransactionKey, store: &Arc<dyn ObjectSt
     let mut retained = Vec::new();
     let pages = live.block_pages(memory)?;
     let mut write = |page: CheckpointPage<'_>| write_file_page(&mut writer, &handle, memory, page, false);
-    write_node(live.trie().root(), &pages, None, memory, &mut write, &mut metadata, &mut retained, &cancellation,
-        &mut PrimaryProbe::default()).await?;
+    write_node(live.trie().root(), &pages, None, memory, &mut write, &mut metadata, &mut retained, &cancellation).await?;
     let mut file = writer.ok_or_else(|| invalid("A nonempty live table produced no pages"))?.finish()?;
     let directory = PageDirectory::capture(&mut file, memory)?;
     rtdb_storage::sync_file(&file, store.apple_sync()).map_err(io_error)?;
@@ -170,7 +149,7 @@ fn physical(name: PhysicalObjectName, digest: [u8; 32], length: u64) -> publicat
 }
 
 /// The store key of a default-producer name, as `ObjectCoordinate::Default` resolves it.
-pub(crate) fn object_key(name: ObjectName) -> Result<ObjectKey> {
+pub fn object_key(name: ObjectName) -> Result<ObjectKey> {
     let uuid: [u8; 16] = name.incarnation.0[16..].try_into().map_err(|_| invalid("Object name incarnation width"))?;
     Ok(ObjectKey::new(PhysicalObjectName { incarnation: uuid::Uuid::from_bytes(uuid), sequence: name.seq }.to_string())?)
 }
@@ -197,42 +176,29 @@ pub(crate) enum CheckpointPage<'a> {
     Encoded(&'a PreparedArrowPage),
 }
 
-pub(crate) fn write_node<'a>(node: &'a Arc<TrieNode>, pages: &'a BlockPages<'a>, prepared: Option<&'a PreparedPages<'a>>, memory: &'a Arc<MemoryBudget>, write: &'a mut (impl FnMut(CheckpointPage<'_>) -> Result<u64> + Send), metadata: &'a mut MetadataBuilder, retained: &'a mut Vec<Arc<MemoryReservation>>, cancellation: &'a CancellationToken, probe: &'a mut PrimaryProbe) -> BoxFuture<'a, Result<usize>> {
+pub(crate) fn write_node<'a>(node: &'a Arc<TrieNode>, pages: &'a BlockPages<'a>, prepared: Option<&'a PreparedPages<'a>>, memory: &'a Arc<MemoryBudget>, write: &'a mut (impl FnMut(CheckpointPage<'_>) -> Result<u64> + Send), metadata: &'a mut MetadataBuilder, retained: &'a mut Vec<Arc<MemoryReservation>>, cancellation: &'a CancellationToken) -> BoxFuture<'a, Result<usize>> {
     Box::pin(async move {
     check_cancelled(cancellation)?;
     match node.as_ref() {
         TrieNode::Branch { children, .. } => {
             let mut offsets = [None; 4];
             for (slot, child) in offsets.iter_mut().zip(children) {
-                if let Some(child) = child { *slot = Some(write_node(child, pages, prepared, memory, write, metadata, retained, cancellation, probe).await?); }
+                if let Some(child) = child { *slot = Some(write_node(child, pages, prepared, memory, write, metadata, retained, cancellation).await?); }
             }
             metadata.write_iid_branch(offsets)
         }
         TrieNode::Leaf(leaf) => {
             let (node, metadata_charge) = if let Some((encoded, statistics)) = prepared.and_then(|prepared| prepared.encoded(node)) {
-                let mark = probe.mark();
-                let bytes = write(CheckpointPage::Encoded(encoded))?;
-                probe.wrote_page(mark, bytes, true);
-                let mark = probe.mark();
-                let result = metadata.write_prepared_leaf(statistics, memory)?;
-                probe.wrote_statistics(mark, true);
-                result
+                write(CheckpointPage::Encoded(encoded))?;
+                metadata.write_prepared_leaf(statistics, memory)?
             } else {
-                let mark = probe.mark();
                 let rows = leaf.sorted_rows(pages.live_table())?;
                 let batch = pages.copy(&rows)?;
-                probe.gathered(mark);
-                let mark = probe.mark();
-                let bytes = write(CheckpointPage::Batch(batch.batch()))?;
-                probe.wrote_page(mark, bytes, false);
-                let mark = probe.mark();
-                let earlier = prepared.and_then(|prepared| prepared.metadata(node));
-                let result = match earlier {
+                write(CheckpointPage::Batch(batch.batch()))?;
+                match prepared.and_then(|prepared| prepared.metadata(node)) {
                     Some(earlier) => metadata.write_prepared_leaf(earlier, memory)?,
                     None => metadata.write_leaf_reserved(batch.batch(), memory)?,
-                };
-                probe.wrote_statistics(mark, earlier.is_some());
-                result
+                }
             };
             retained.push(metadata_charge);
             tokio::task::yield_now().await;
@@ -288,5 +254,19 @@ mod tests {
         assert_ne!(first, second);
         let kernel = ObjectName { incarnation: legacy_incarnation(first.incarnation), seq: first.sequence };
         assert_eq!(object_key(kernel).unwrap().as_str(), first.to_string());
+    }
+
+    #[test]
+    fn a_level_zero_file_is_catalogued_as_l0_under_its_data_object() {
+        let name = ObjectName { incarnation: legacy_incarnation(uuid::Uuid::new_v4()), seq: 3 };
+        let file = publication::File {
+            data: Some(publication::PhysicalObject { name: Some(name.into()), sha256: Some(vec![9; 32]), length: Some(10), version: None }),
+            trie_key: Some(TrieKey::l0(BlockIndex(5)).unwrap().to_string()),
+            ..Default::default()
+        };
+        let meta = file_meta(&file).unwrap();
+        assert_eq!(meta.object, ObjectRef { name, digest: [9; 32] });
+        assert_eq!((meta.level, meta.class), (0, FileClass::L0));
+        assert!(meta.part.is_empty());
     }
 }

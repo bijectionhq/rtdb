@@ -2,10 +2,17 @@ use std::sync::Arc;
 
 use rtdb_columnar::MemoryBudget;
 use rtdb_format::envelope::chained::{self, ChainedBody, ChainedReplicaFrame};
-use rtdb_index::{PartitionState, catalog::{BoundedCatalog, PageCache}};
-use rtdb_storage::object_store::ReadReservation;
+use rtdb_index::{
+    PartitionState, PartitionValue, TableCatalog, TrieCatalog,
+    catalog::{BoundedCatalog, PageCache, pages::TOP_PAGE_SEQ},
+    fold_meta::FoldMeta,
+};
+use rtdb_storage::{object_store::ReadReservation, reclaim::names::legacy_incarnation};
 use rtdb_trie::TrieConfig;
-use rtdb_types::{Anomaly, ReplicaPosition, Result, SourcePosition, Term, kernel::{Announce, Pos}};
+use rtdb_types::{
+    Anomaly, ReplicaPosition, Result, SourcePosition, Term, TransactionKey, TxId,
+    kernel::{Announce, Incarnation, ObjectName, ObjectRef, Pos},
+};
 use tokio_util::sync::CancellationToken;
 
 use crate::logs::PartitionReplay;
@@ -19,7 +26,7 @@ pub struct Announced {
     pub announce: Announce,
 }
 
-/// A database opened from its catalog root, ready to replay the log from `through + 1`.
+/// A database opened from its catalog root, ready to replay the retained log.
 pub struct RecoveredPartition {
     pub partition: Arc<PartitionState>,
     pub catalog: Arc<BoundedCatalog>,
@@ -44,12 +51,10 @@ impl RecoveredPartition {
         Ok(Some(prepared.tail))
     }
 
-    /// Replay starts after the announced position, or at the floor of an unannounced log.
+    /// Replay starts at the retained floor, which the leader trims through the previous announce.
+    /// Transactions at or below the root's cut and kernel frames at or below its position are already in the root.
     pub(crate) fn replica_start(&self, logs: &PartitionLogs) -> Result<ReplicaPosition> {
-        match &self.announced {
-            Some(announced) => announced_through(logs, &announced.announce),
-            None => logs.replica_floor(),
-        }
+        logs.replica_floor()
     }
 
     /// Selects initial source progress for the configured log epoch while retaining persisted identities.
@@ -60,21 +65,26 @@ impl RecoveredPartition {
 }
 
 /// Every open, follower catch-up and promotion: the newest `Announce` at or below the head,
-/// `BoundedCatalog::install` of its root, then a replay cursor from `through + 1`.
+/// `BoundedCatalog::install` of its root, then a replay cursor over the retained log.
 ///
 /// The log is trimmed through the previous announce, so the scan for the newest one reads at most two flush intervals.
-pub async fn open_from_root(logs: &Arc<PartitionLogs>, cache: Arc<PageCache>, config: TrieConfig,
+pub async fn open_from_root(logs: &Arc<PartitionLogs>, incarnation: [u8; 16], cache: Arc<PageCache>, config: TrieConfig,
                             cancellation: &CancellationToken) -> Result<RecoveredPartition> {
     let work = async {
+        let kernel = legacy_incarnation(uuid::Uuid::from_bytes(incarnation));
         let announced = newest_announce(logs, logs.memory()).await?;
         let catalog = Arc::new(match &announced {
-            Some(announced) => BoundedCatalog::install(BoundedCatalog::top_ref(announced.announce.root), logs.store(), cache).await?,
-            None => BoundedCatalog::empty(cache),
+            Some(announced) => BoundedCatalog::install(root_of(kernel, &announced.announce), logs.store(), cache).await?,
+            None => BoundedCatalog::empty(kernel, TableCatalog::default().with_system_tables()?, logs.store(), cache),
         });
-        let partition = Arc::new(PartitionState::open(Arc::clone(&catalog), config)?);
+        let flushed = announced.as_ref().map(|announced| root_cut(&catalog, &announced.announce)).transpose()?;
+        let meta = Arc::new(catalog.fold_meta()?.unwrap_or_else(|| FoldMeta::new(incarnation)));
+        let partition = Arc::new(PartitionState::new(PartitionValue::loaded(
+            TrieCatalog::default(), catalog.table_catalog().as_ref().clone(), flushed, config)));
+        partition.install_head(Arc::clone(&catalog), meta, Arc::new(TrieCatalog::default()));
         let progress = AppliedProgress {
-            source_position: catalog.intake_hw(),
-            tx_key: catalog.latest_completed_tx(),
+            source_position: SourcePosition(i64::try_from(catalog.fold().intake_hw).map_err(|_| invalid("The intake watermark exceeds the source log"))?),
+            tx_key: flushed,
             latest_result: None,
             external_token: None,
         };
@@ -89,6 +99,17 @@ pub async fn open_from_root(logs: &Arc<PartitionLogs>, cache: Arc<PageCache>, co
         Ok(recovered.with_source_floor(logs.source_floor()?))
     };
     cancellation.run_until_cancelled(work).await.ok_or_else(crate::progress::cancelled)?
+}
+
+/// The top page an announce names: the catalog incarnation's page for the announced position.
+pub(crate) fn root_of(incarnation: Incarnation, announce: &Announce) -> ObjectRef {
+    ObjectRef { name: ObjectName { incarnation, seq: TOP_PAGE_SEQ | announce.through.0 }, digest: announce.root }
+}
+
+/// The transaction the root's rows run through: default mode orders a transaction at its source position.
+fn root_cut(catalog: &BoundedCatalog, announce: &Announce) -> Result<TransactionKey> {
+    let tx_id = i64::try_from(catalog.fold().intake_hw).map_err(|_| invalid("The intake watermark exceeds the source log"))?;
+    Ok(TransactionKey { tx_id: TxId(tx_id), system_time: announce.t_through })
 }
 
 async fn newest_announce(logs: &PartitionLogs, memory: &Arc<MemoryBudget>) -> Result<Option<Announced>> {
@@ -108,13 +129,6 @@ async fn newest_announce(logs: &PartitionLogs, memory: &Arc<MemoryBudget>) -> Re
         }
     }
     Ok(newest)
-}
-
-/// Kernel positions count from 1 at replica offset 0, so replay resumes after offset `through - 1`.
-fn announced_through(logs: &PartitionLogs, announce: &Announce) -> Result<ReplicaPosition> {
-    let Pos(through) = announce.through;
-    let offset = i64::try_from(through).map_err(|_| invalid("The announced position exceeds the replica log"))? - 1;
-    ReplicaPosition::from_epoch_offset(logs.replica_epoch, offset)
 }
 
 /// The kernel position of a replica record.
