@@ -82,7 +82,6 @@ impl LocalLog {
                     path,
                     maximum,
                     LogOffset(retirement.through),
-                    true,
                 )?;
                 work(path, keys.as_ref(), (file, before))
             })

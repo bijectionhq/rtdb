@@ -17,7 +17,9 @@ use rtdb_types::Timestamp;
 use rtdb_types::{point_trace::now_ns, write_path_trace};
 use std::collections::VecDeque;
 use std::fs;
-use std::io::{self, ErrorKind, IoSlice, Read, Seek, SeekFrom, Write};
+use std::io::{ErrorKind, IoSlice, Read, Seek, SeekFrom};
+#[cfg(test)]
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread;
@@ -380,7 +382,7 @@ pub(super) fn inspect_record_body(file: &mut JournalFile, path: &Path, header: R
     Ok(header.metadata)
 }
 
-pub(crate) fn prefix_end(file: &mut JournalFile, path: &Path, maximum: usize, boundary: LogOffset, inclusive: bool) -> Result<u64> {
+pub(crate) fn prefix_end(file: &mut JournalFile, path: &Path, maximum: usize, boundary: LogOffset) -> Result<u64> {
     let mut next = 0;
     let length = file.records_len().map_err(|error| Error::io(path, error))?;
     let boundary = u64::try_from(boundary.0).map_err(|_| corrupt(path, 0, "negative checkpoint log boundary"))?;
@@ -389,45 +391,10 @@ pub(crate) fn prefix_end(file: &mut JournalFile, path: &Path, maximum: usize, bo
         let end = next + HEADER_BYTES + header.payload_size as u64 + TRAILER_BYTES;
         file.seek(SeekFrom::Start(end - TRAILER_BYTES)).map_err(|error| Error::io(path, error))?;
         read_record_trailer(file, path, header.metadata.offset)?;
-        if next == boundary { return Ok(if inclusive { end } else { next }); }
+        if next == boundary { return Ok(end); }
         next = end;
     }
     Err(corrupt(path, boundary, "the checkpoint boundary does not name a complete record"))
-}
-
-pub(crate) fn settle_prefix(file: &mut JournalFile, path: &Path, maximum: usize, end: u64, keys: Option<&ClassicObjectKeys>) -> Result<()> {
-    let zeros = [0; 8192];
-    let mut next = 0;
-    while next < end {
-        let header = read_record_header_at(file, path, maximum, next, end)?;
-        if header.sealed != keys.is_some() {
-            return Err(corrupt(path, next, "the log frame uses a different custody profile"));
-        }
-        if !header.retired {
-            if let Some(keys) = keys {
-                let mut sealed = vec![0; header.payload_size];
-                file.read_exact(&mut sealed).map_err(|error| Error::io(path, error))?;
-                read_record_trailer(file, path, header.metadata.offset)?;
-                keys.retire_record(header.metadata.offset.0, header.metadata.timestamp.0, &sealed)?;
-            }
-            file.seek(SeekFrom::Start(next)).map_err(|error| Error::io(path, error))?;
-            file.write_all(&[if header.sealed { RETIRED_SEALED_SEPARATOR } else { RETIRED_SEPARATOR }])
-                .map_err(|error| Error::io(path, error))?;
-            if header.sealed {
-                // The frame identity survives until its retirement marker is durable.
-                file.sync().map_err(|error| Error::io(path, error))?;
-            }
-        }
-        file.seek(SeekFrom::Start(next + HEADER_BYTES)).map_err(|error| Error::io(path, error))?;
-        let mut remaining = header.payload_size;
-        while remaining > 0 {
-            let count = remaining.min(zeros.len());
-            file.write_all(&zeros[..count]).map_err(|error| Error::io(path, error))?;
-            remaining -= count;
-        }
-        next += HEADER_BYTES + header.payload_size as u64 + TRAILER_BYTES;
-    }
-    file.sync().map_err(|error| Error::io(path, error))
 }
 
 fn inspect(file: &mut JournalFile, path: &Path, maximum: usize, sealed: bool) -> Result<LogOffset> {
@@ -1914,10 +1881,16 @@ mod tests {
         let replay = tail.as_mut();
         let head = replay.poll_head(Duration::ZERO).await?.unwrap();
         assert_eq!(head.metadata, frames[0].header.metadata);
-        let end = prefix_end(&mut writer.file, &path, 1024, frames[1].header.metadata.offset, false)?;
-        settle_prefix(&mut writer.file, &path, 1024, end, None)?;
+        writer.file.seek(SeekFrom::Start(0)).map_err(|error| Error::io(&path, error))?;
+        writer.file.write_all(&[RETIRED_SEPARATOR]).map_err(|error| Error::io(&path, error))?;
+        writer.file.sync().map_err(|error| Error::io(&path, error))?;
         assert!(matches!(replay.read_head(head, ReadReservation::new(head.allocation_bound, ())).await,
             Err(Error::UnavailableLogRange { requested: 0, .. })));
+        let mut suffix = log.tail(frames[0].header.metadata.offset).await?;
+        let head = suffix.poll_head(Duration::ZERO).await?.unwrap();
+        let record = suffix.read_head(head, ReadReservation::new(head.allocation_bound, ())).await?;
+        assert_eq!(record.metadata, frames[1].header.metadata);
+        assert_eq!(record.payload.as_ref(), b"surviving suffix");
         Ok(())
     }
 
@@ -2010,9 +1983,6 @@ mod tests {
         assert_ne!(RETIRED_SEPARATOR, RECORD_SEPARATOR);
         assert_ne!(SEALED_SEPARATOR, RECORD_SEPARATOR);
         assert_ne!(RETIRED_SEALED_SEPARATOR, RECORD_SEPARATOR);
-        let end = prefix_end(&mut writer.file, &plain_path, 1024, LogOffset(0), true)?;
-        settle_prefix(&mut writer.file, &plain_path, 1024, end, None)?;
-        assert_eq!(fs::read(plain_path.as_ref()).map_err(|error| Error::io(plain_path.as_ref(), error))?[0], RETIRED_SEPARATOR);
 
         // Lineage-bound journals start with 0x1A (`\x1aRTDBJ01`), which XTDB's 0x1E check also rejects.
         let lineage_path = scratch.path().join("REPLICA_LOG");
@@ -2032,64 +2002,6 @@ mod tests {
         assert!(LocalLog::open(&log_dir, replica_options()).is_err());
         assert!(crate::log::ReadOnlyLocalLog::open(&log_dir, crate::log::ReadOnlyLocalLogOptions::default()).is_err());
     }
-}
-
-#[cfg(test)]
-mod retention_tests {
-    use super::*;
-
-    #[test]
-    fn sealed_prefix_resumes_after_key_withdrawal_before_frame_settlement() -> Result<()> {
-        let payloads = tempfile::tempdir().map_err(|error| Error::Task(error.to_string()))?;
-        use std::os::unix::fs::PermissionsExt;
-        let vault = tempfile::Builder::new().permissions(fs::Permissions::from_mode(0o700))
-            .tempdir().map_err(|error| Error::Task(error.to_string()))?;
-        let key_vault = ClassicKeyVault::open(vault.path()).map_err(|error| Error::Task(error.to_string()))?;
-        let path = Arc::new(payloads.path().join("REPLICA_LOG"));
-        let keys = key_vault.log_keys(&path, true, IoRegion::new()).map_err(|error| Error::Task(error.to_string()))?;
-        let mut writer = Writer::new(JournalFile::lock(&path, true, AppleSync::Full)?,
-            Arc::clone(&path), Arc::new(SuppliedTimestamp), Some(Arc::clone(&keys)))?;
-        let record = |payload: &'static [u8]| Queued::new(Bytes::from_static(payload), Timestamp(5), AppendCompletion::Metadata(oneshot::channel().0));
-        let records: Vec<_> = writer.append(&[record(b"old payload"), record(b"retained boundary")])?
-            .into_iter().map(|frame| frame.header.metadata).collect();
-        let maximum = physical_maximum(1024, true)?;
-        let end = prefix_end(&mut writer.file, &path, maximum, records[1].offset, false)?;
-        let header = read_record_header_at(&mut writer.file, &path, maximum, 0, end)?;
-        let mut sealed = vec![0; header.payload_size];
-        writer.file.read_exact(&mut sealed).map_err(|error| Error::io(path.as_ref(), error))?;
-        keys.retire_record(0, records[0].timestamp.0, &sealed)?;
-        assert!(matches!(keys.open_record(0, records[0].timestamp.0, &sealed), Err(Error::ErasedUnderView)));
-        for _ in 0..2 {
-            settle_prefix(&mut writer.file, &path, maximum, end, Some(&keys))?;
-        }
-        writer.file.seek(SeekFrom::Start(end)).map_err(|error| Error::io(path.as_ref(), error))?;
-        assert_eq!(read_record(&mut writer.file, &path, maximum, Some(&keys))?.payload, Bytes::from_static(b"retained boundary"));
-        Ok(())
-    }
-
-    #[test]
-    fn settling_a_prefix_keeps_frame_offsets_and_excludes_its_payloads() -> Result<()> {
-        let scratch = tempfile::NamedTempFile::new().map_err(|error| Error::Task(error.to_string()))?;
-        let path = Arc::new(scratch.path().to_path_buf());
-        let mut writer = Writer::new(JournalFile::lock(&path, false, AppleSync::Full)?,
-            Arc::clone(&path), Arc::new(SuppliedTimestamp), None)?;
-        let record = |payload: &'static [u8]| Queued::new(Bytes::from_static(payload), Timestamp(5), AppendCompletion::Metadata(oneshot::channel().0));
-        let records: Vec<_> = writer.append(&[record(b"old receipt"), record(b"surviving suffix")])?
-            .into_iter().map(|frame| frame.header.metadata).collect();
-        let before = records[1].offset;
-        let end = prefix_end(&mut writer.file, &path, 1024, before, false)?;
-        for _ in 0..2 { settle_prefix(&mut writer.file, &path, 1024, end, None)?; }
-
-        let bytes = fs::read(path.as_ref()).map_err(|error| Error::io(path.as_ref(), error))?;
-        assert!(bytes[HEADER_BYTES as usize..HEADER_BYTES as usize + b"old receipt".len()].iter().all(|byte| *byte == 0));
-        assert_eq!(inspect(&mut writer.file, &path, 1024, false)?, before);
-        writer.file.seek(SeekFrom::Start(0)).map_err(|error| Error::io(path.as_ref(), error))?;
-        assert!(matches!(read_record(&mut writer.file, &path, 1024, None), Err(Error::UnavailableLogRange { requested: 0, .. })));
-        writer.file.seek(SeekFrom::Start(before.0 as u64)).map_err(|error| Error::io(path.as_ref(), error))?;
-        assert_eq!(read_record(&mut writer.file, &path, 1024, None)?.payload.as_ref(), b"surviving suffix");
-        Ok(())
-    }
-
 }
 
 #[cfg(test)]
