@@ -56,9 +56,21 @@ impl ManagedAppointment {
         self.scope.read_authority().assignment_binding()?.ok_or_else(denied)
     }
 
-    pub fn check_current(&self, state: &TransactState, now: Timestamp) -> Result<()> {
-        if now >= self.expires_at || state.index().has_visibility_history() { return Err(denied()); }
-        self.point.check_current(state, now, &self.scope.read_authority())
+    /// The keys [`Self::check_current`] reads: the point row and the fence and writer receipts.
+    pub fn read_keys(&self) -> BTreeSet<ReadKey> {
+        let mut keys = BTreeSet::from([holder::point(&self.point.table, &self.point.id)]);
+        for applied in [&self.scope.fence.applied, &self.scope.writer] {
+            keys.insert(holder::ReceiptRow::read_key(Some(applied.namespace), &applied.key));
+            if let Ok(basis) = Basis::from_bytes(&applied.basis) {
+                keys.insert(ReadKey::BatchTime { pos: basis.position() });
+            }
+        }
+        keys
+    }
+
+    pub fn check_current(&self, state: &TransactState, set: &ReadSet, now: Timestamp) -> Result<Lookup<()>> {
+        if now >= self.expires_at || state.head().meta.has_visibility_history() { return Err(denied()); }
+        at_head(state, set, |view| self.point.check_current(view, now, &self.scope.read_authority()))
     }
 
     pub fn check_key(&self, key: &[u8]) -> Result<()> {
@@ -77,7 +89,7 @@ impl ManagedAppointment {
             _ => {}
         }
         if !matches!(command, AppointmentCommand::Prepare { .. }) {
-            self.point.check_write(state.index(), tx, false)?;
+            self.point.check_write(&state.head().meta, tx, false)?;
         }
         for op in tx.ops.iter().chain(&tx.otherwise) {
             let within_receipt_scope = match op {
@@ -90,12 +102,14 @@ impl ManagedAppointment {
         Ok(())
     }
 
-    pub fn status(&self, state: &TransactState, key: &[u8]) -> Result<Receipt> {
+    pub fn status(&self, state: &TransactState, set: &ReadSet, key: &[u8]) -> Result<Lookup<Receipt>> {
         self.check_key(key)?;
-        let receipt = state.tx_status_with_namespace(key, Some(self.namespace))?;
+        let Lookup::Found(receipt) = state.tx_status(set, key, Some(self.namespace))? else {
+            return Ok(Lookup::NeedReads(BTreeSet::from([TransactState::receipt_read_key(key, Some(self.namespace))])));
+        };
         let offer = receipt.decision_clock.filter(|offer| offer.is_appointment() && offer.belongs_to(self.namespace))
             .ok_or_else(unknown_receipt)?;
         offer.check_managed_appointment(&self.scope)?;
-        Ok(receipt)
+        Ok(Lookup::Found(receipt))
     }
 }

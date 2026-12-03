@@ -1,4 +1,5 @@
 use super::*;
+use super::state::View;
 
 mod appointment;
 mod provision;
@@ -29,17 +30,6 @@ impl Point {
             id: EntityId::String(row_id),
             valid_at,
         })
-    }
-}
-
-pub fn require_family_branch(index: &BranchIndex, branch: &str, created: Basis, now: Timestamp) -> Result<()> {
-    let view = index.view(branch, At::Latest, Layer::Merged, now)?;
-    if view.lineage().iter().any(|line| line.branch == branch && line.created == created
-        && line.writable && line.dropped.is_none() && line.expires_at.is_none_or(|until| now < until))
-    {
-        Ok(())
-    } else {
-        Err(stale())
     }
 }
 
@@ -235,14 +225,7 @@ impl Authority {
                 writer,
                 request_digest,
             } => held(fence) && applied(writer) && *request_digest != [0; 32],
-            Self::ProvisionBranch { fence, writer, line, request_digest } =>
-                held(fence) && applied(writer) && line.valid() && *request_digest != [0; 32],
-            Self::OriginalFamilyWrite { fence, writer, branch, created, group, session, request_digest, authoring_controls } =>
-                held(fence) && applied(writer) && branch != MAIN_BRANCH
-                    && rtdb_types::rtdb_v1::valid_branch_name(branch)
-                    && created.incarnation() == incarnation && created.position() > 0
-                    && *group != [0; 16] && *session != [0; 32] && *request_digest != [0; 32]
-                    && valid_family_authoring_controls(authoring_controls),
+            Self::ProvisionBranch { .. } | Self::OriginalFamilyWrite { .. } => false,
             Self::FundedAppointment(scope) => scope.valid(incarnation),
             Self::CloseWriter {
                 fence,
@@ -411,7 +394,7 @@ pub enum Reply {
     Receipt(Receipt),
     Placement(Evidence),
     Predecessor(Box<PredecessorEvidence>),
-    ReadCut(BranchCut),
+    ReadCut(Cut),
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -448,12 +431,51 @@ pub enum Prepared {
     },
 }
 
+/// Runs `check` at the durable head through `set`, or names what `set` lacks.
+fn at_head<T>(state: &TransactState, set: &ReadSet, check: impl FnOnce(&View<'_>) -> Result<T>) -> Result<Lookup<T>> {
+    let reads = holder::Reads::new(set);
+    let view = View { head: state.head(), cut: state.cut(), reads: &reads, pending: state.pending.is_some() };
+    let result = check(&view);
+    let misses = reads.misses();
+    if !misses.is_empty() { return Ok(Lookup::NeedReads(misses)); }
+    result.map(Lookup::Found)
+}
+
 impl Request {
-    pub fn prepare(&self, state: &TransactState, now: Timestamp) -> Result<Prepared> {
+    /// The first-round reads of [`Self::prepare`]: the point's row and the receipts its evidence names.
+    pub fn read_keys(&self) -> BTreeSet<ReadKey> {
+        let mut keys = BTreeSet::from([holder::point(&self.point.table, &self.point.id), placement_marker_key()]);
+        let mut evidence = Vec::new();
+        match &self.operation {
+            Operation::Status { key, .. } | Operation::Settle { key, .. } | Operation::Submit { key, .. } => {
+                keys.insert(holder::ReceiptRow::read_key(Some(self.namespace), key));
+            }
+            Operation::Observe(fence) => evidence.push(&fence.applied),
+            Operation::ReadRoot { fence, writer } | Operation::ReadCustody { fence, writer, .. } => {
+                evidence.extend([&fence.applied, writer]);
+            }
+            Operation::Predecessor(predecessor) => {
+                evidence.extend([&predecessor.fence.applied, &predecessor.writer, &predecessor.close]);
+            }
+        }
+        for applied in evidence {
+            keys.insert(holder::ReceiptRow::read_key(Some(applied.namespace), &applied.key));
+            if let Ok(basis) = Basis::from_bytes(&applied.basis) {
+                keys.insert(ReadKey::BatchTime { pos: basis.position() });
+            }
+        }
+        keys
+    }
+
+    pub fn prepare(&self, state: &TransactState, set: &ReadSet, now: Timestamp) -> Result<Lookup<Prepared>> {
+        at_head(state, set, |view| self.prepare_at(view, now))
+    }
+
+    fn prepare_at(&self, state: &View<'_>, now: Timestamp) -> Result<Prepared> {
         self.check_expiry(now)?;
         match &self.operation {
             Operation::Status { key, family } => {
-                let stored = state.workload_receipt(self.namespace, key)?;
+                let stored = workload_receipt(state, self.namespace, key)?;
                 if stored.workload != Some(*family) {
                     return Err(super::unknown_receipt());
                 }
@@ -464,11 +486,11 @@ impl Request {
                     fence: fence.clone(),
                     writer: writer.clone(),
                 };
-                if !authority.valid(state.index.head().basis.incarnation()) {
+                if !authority.valid(state.cut.basis.incarnation()) {
                     return Err(denied());
                 }
                 self.point.check_current(state, now, &authority)?;
-                Ok(Prepared::Answer(Reply::ReadCut(state.index.head())))
+                Ok(Prepared::Answer(Reply::ReadCut(state.cut)))
             }
             Operation::ReadCustody {
                 fence,
@@ -480,16 +502,16 @@ impl Request {
                     writer: writer.clone(),
                     groups: groups.clone(),
                 };
-                if !authority.valid(state.index.head().basis.incarnation()) {
+                if !authority.valid(state.cut.basis.incarnation()) {
                     return Err(denied());
                 }
                 self.point.check_current(state, now, &authority)?;
                 for group in groups {
-                    if !state.index.custody_group_live(*group)? {
+                    if !state.meta().custody_group_live(*group)? {
                         return Err(stale());
                     }
                 }
-                Ok(Prepared::Answer(Reply::ReadCut(state.index.head())))
+                Ok(Prepared::Answer(Reply::ReadCut(state.cut)))
             }
             Operation::Observe(fence) => {
                 let evidence = self.point.fence(state, fence, now)?;
@@ -510,7 +532,10 @@ impl Request {
                 transaction,
                 digest,
             } => {
-                if !authority.valid(state.index.head().basis.incarnation())
+                if matches!(authority, Authority::ProvisionBranch { .. } | Authority::OriginalFamilyWrite { .. }) {
+                    return Err(branches_retired());
+                }
+                if !authority.valid(state.cut.basis.incarnation())
                     || matches!(authority, Authority::CloseWriter { closure, .. } | Authority::CloseWriterGuarded { closure, .. }
                         | Authority::CloseEmptyAssignment { closure, .. }
                         if key.as_slice() != closure.as_slice())
@@ -528,21 +553,8 @@ impl Request {
                     family: authority.family().ok_or_else(denied)?,
                     digest: *digest,
                 };
-                if let Some(receipt) = state.recover_workload(self.namespace, key, commitment)? {
+                if let Some(receipt) = recover_workload(state, self.namespace, key, commitment)? {
                     return Ok(Prepared::Answer(Reply::Receipt(receipt)));
-                }
-                if let Authority::OriginalFamilyWrite { .. } = authority {
-                    for place in transaction.iter().flat_map(|tx| &tx.ops).filter_map(|op| match op {
-                        Op::LandCustodyBranch { placements, .. } => Some(placements),
-                        _ => None,
-                    }).flatten() {
-                        let stored = state.workload_receipt(self.namespace, &place.reserve_key)?;
-                        if stored.workload != Some(Family::OriginalFamilyWrite)
-                            || stored.receipt.basis != place.reserved_at || stored.receipt.outcome != Outcome::Then
-                        {
-                            return Err(denied());
-                        }
-                    }
                 }
                 let transaction =
                     self.point
@@ -565,7 +577,7 @@ impl Request {
 
     fn prepare_settlement(
         &self,
-        state: &TransactState,
+        state: &View<'_>,
         key: &[u8],
         family: Family,
         digest: [u8; 32],
@@ -574,7 +586,7 @@ impl Request {
             return Err(denied());
         }
         let commitment = Commitment { family, digest };
-        if let Some(receipt) = state.recover_workload(self.namespace, key, commitment)? {
+        if let Some(receipt) = recover_workload(state, self.namespace, key, commitment)? {
             return Ok(Prepared::Answer(Reply::Receipt(receipt)));
         }
         Ok(Prepared::Append {
@@ -594,50 +606,48 @@ impl Request {
         Ok(())
     }
 
+    /// Before the terminal record: the effect is still current, and a guarded close's guards hold.
     pub fn check_terminal(
-        &self,
-        state: &TransactState,
-        now: Timestamp,
-        claims: &dyn ClaimVerifier,
-    ) -> Result<()> {
-        self.check_effect(state, now)?;
-        if let Operation::Submit {
-            authority: Authority::CloseWriterGuarded { .. },
-            transaction: Some(transaction),
-            ..
-        } = &self.operation
-        {
-            for guard in &transaction.requires {
-                if !guard.evaluate(
-                    &state.index,
-                    now.max(state.index.head().system_time),
-                    claims,
-                    None,
-                )? {
-                    return Err(stale());
+        &self, state: &TransactState, set: &ReadSet, now: Timestamp, claims: &dyn ClaimVerifier,
+    ) -> Result<Lookup<()>> {
+        at_head(state, set, |view| {
+            self.check_effect_at(view, now)?;
+            if let Operation::Submit {
+                authority: Authority::CloseWriterGuarded { .. },
+                transaction: Some(transaction),
+                ..
+            } = &self.operation
+            {
+                for guard in &transaction.requires {
+                    if !guard.evaluate(view, now.max(view.cut.system_time), claims)? {
+                        return Err(stale());
+                    }
                 }
             }
-        }
-        Ok(())
+            Ok(())
+        })
     }
 
-    pub fn check_effect(&self, state: &TransactState, now: Timestamp) -> Result<()> {
+    pub fn check_effect(&self, state: &TransactState, set: &ReadSet, now: Timestamp) -> Result<Lookup<()>> {
+        at_head(state, set, |view| self.check_effect_at(view, now))
+    }
+
+    fn check_effect_at(&self, view: &View<'_>, now: Timestamp) -> Result<()> {
         self.check_expiry(now)?;
         let Operation::Submit { authority, .. } = &self.operation else {
             return Err(denied());
         };
-        self.point.check_current(state, now, authority)?;
-        if let Authority::OriginalFamilyWrite { branch, created, .. } = authority {
-            require_family_branch(state.index(), branch, *created, now)?;
+        if matches!(authority, Authority::ProvisionBranch { .. } | Authority::OriginalFamilyWrite { .. }) {
+            return Err(branches_retired());
         }
-        Ok(())
+        self.point.check_current(view, now, authority)
     }
 }
 
 impl Point {
     fn transaction(
         &self,
-        state: &TransactState,
+        state: &View<'_>,
         now: Timestamp,
         key: &[u8],
         authority: &Authority,
@@ -655,8 +665,7 @@ impl Point {
                     || guarded.requires.iter().any(|guard| {
                         guard.after()
                             || match guard {
-                                Guard::Version { branch, .. }
-                                | Guard::CountAtMost { branch, .. } => branch != MAIN_BRANCH,
+                                Guard::Version { .. } | Guard::CountAtMost { .. } => false,
                                 Guard::Unwritten { .. } | Guard::RetainedStoreBasis { .. }
                                 | Guard::StoreWriter { .. } | Guard::SetStoreWriter { .. } | Guard::HandoffStoreWriter { .. } | Guard::ClaimStoreWriter { .. }
                                 | Guard::StoreWriterGeneration { .. } => true,
@@ -722,76 +731,19 @@ impl Point {
             Authority::Write { .. } | Authority::CustodyWrite { .. } => {
                 let transaction = transaction.filter(|tx| tx.key == key).ok_or_else(denied)?;
                 self.check_write(
-                    state.index(),
+                    state.meta(),
                     transaction,
                     matches!(authority, Authority::CustodyWrite { .. }),
                 )?;
                 return Ok(transaction.clone());
             }
-            Authority::ProvisionBranch { line, writer, .. } => {
-                let transaction = transaction.filter(|tx| tx.key == key).ok_or_else(denied)?;
-                line.check(self, writer, state.index(), transaction, now)?;
-                return Ok(transaction.clone());
-            }
-            Authority::OriginalFamilyWrite { branch, created, group, authoring_controls, .. } => {
-                let transaction = transaction.filter(|tx| tx.key == key).ok_or_else(denied)?;
-                require_family_branch(state.index(), branch, *created, now)?;
-                let reviewed_reserve = transaction.ops.iter().any(|op| matches!(op, Op::ReserveReviewedCustodyPlacement { .. }));
-                if transaction.claims().count() != usize::from(reviewed_reserve)
-                    || reviewed_reserve && !transaction.requires.iter().any(|guard| matches!(guard, Guard::Unchanged(_)))
-                {
-                    return Err(denied());
-                }
-                let reviewed = transaction.uses_reviewed_custody();
-                let data_branch = if reviewed { MAIN_BRANCH } else { branch };
-                let named_placement = !reviewed && transaction.ops.iter()
-                    .filter(|op| matches!(op, Op::PlaceCustodyRow { .. })).count() == 1
-                    && transaction.ops.iter().all(|op| matches!(op,
-                        Op::Put { .. } | Op::Delete { .. } | Op::PlaceCustodyRow { .. } | Op::CreateCustodyGroup { .. }
-                    ));
-                let mut main_points = BTreeSet::new();
-                if !transaction.uses_custody() || !transaction.otherwise.is_empty()
-                    || transaction.custody_request_digest.is_some() || state.index.has_visibility_history()
-                    || transaction.ops.iter().any(|op| match op {
-                        Op::Put { branch: target, table, rows, .. } =>
-                            *table == self.table || (target != data_branch
-                                && !(named_placement && target == MAIN_BRANCH
-                                    && authoring_controls.contains(table)
-                                    && rows.iter().all(|row| {
-                                        main_points.insert((table, &row.id))
-                                            && ordered_authoring_control(transaction, table, row)
-                                    })))
-                                || rows.iter().any(|row| row.custody_group.is_some()
-                                    || row.custody_payload.is_some() || !row.protected_columns.is_empty()
-                                    || state.index.has_custody_address(table, &row.id)),
-                        Op::Delete { branch: target, table, ids, .. } =>
-                            target != data_branch || *table == self.table
-                                || ids.iter().any(|id| state.index.has_custody_address(table, id)),
-                        Op::PlaceCustodyRow { branch: target, table, row, .. } =>
-                            target != branch || *table == self.table || row.custody_group != Some(*group),
-                        Op::ReserveCustodyPlacement { group: target, reservation } =>
-                            target != group || reservation.target.branch != *branch || reservation.target.table == self.table,
-                        Op::ReserveReviewedCustodyPlacement { group: target, source, reservation, .. } =>
-                            target != group || source.branch != *branch || reservation.target.branch != MAIN_BRANCH
-                                || reservation.target.table == self.table,
-                        Op::LandCustodyBranch { branch: source, placements } =>
-                            source != branch || placements.len() != 1 || placements[0].table == self.table
-                                || placements[0].row.custody_group != Some(*group),
-                        Op::CreateCustodyGroup { group: target } => target != group,
-                        _ => true,
-                    })
-                    || main_points.len() > 64
-                {
-                    return Err(denied());
-                }
-                return Ok(transaction.clone());
-            }
+            Authority::ProvisionBranch { .. } | Authority::OriginalFamilyWrite { .. } => return Err(branches_retired()),
             _ => return Err(denied()),
         };
         if transaction.is_some() && !matches!(authority, Authority::CloseWriterGuarded { .. }) {
             return Err(denied());
         }
-        self.write_placement(&mut control, state.index.head().basis.incarnation(), &placement, fence_basis, writer, retirement)?;
+        self.write_placement(&mut control, state.cut.basis.incarnation(), &placement, fence_basis, writer, retirement)?;
         Ok(control)
     }
 
@@ -845,7 +797,6 @@ impl Point {
             custody_payload: None,
         };
         control.ops.push(Op::Put {
-            branch: MAIN_BRANCH.into(),
             table: self.table.clone(),
             rows: vec![row],
             if_absent: false,
@@ -853,7 +804,7 @@ impl Point {
         Ok(())
     }
 
-    fn check_write(&self, index: &BranchIndex, request: &Transact, custody: bool) -> Result<()> {
+    fn check_write(&self, index: &FoldMeta, request: &Transact, custody: bool) -> Result<()> {
         if request.ops.is_empty() && request.otherwise.is_empty()
             || request.uses_custody() != custody
             || request.custody_request_digest.is_some()
@@ -866,12 +817,8 @@ impl Point {
             .iter()
             .chain(&request.requires)
             .any(|guard| match guard {
-                Guard::Version {
-                    branch, table, id, ..
-                } => branch != MAIN_BRANCH || !custody && index.has_custody_address(table, id),
-                Guard::CountAtMost { branch, range, .. } => {
-                    branch != MAIN_BRANCH || !custody && index.has_custody_relation(&range.table)
-                }
+                Guard::Version { table, id, .. } => !custody && index.has_custody_address(table, id),
+                Guard::CountAtMost { range, .. } => !custody && index.has_custody_relation(&range.table),
                 Guard::Unwritten { .. } | Guard::RetainedStoreBasis { .. }
                 | Guard::StoreWriter { .. } | Guard::SetStoreWriter { .. } | Guard::HandoffStoreWriter { .. } | Guard::ClaimStoreWriter { .. }
                 | Guard::StoreWriterGeneration { .. } => true,
@@ -892,37 +839,24 @@ impl Point {
         };
         for op in request.ops.iter().chain(&request.otherwise) {
             match op {
-                Op::Put {
-                    branch,
-                    table,
-                    rows,
-                    ..
-                } if branch == MAIN_BRANCH
-                    && *table != self.table
+                Op::Put { table, rows, .. }
+                    if *table != self.table
                     && rows.iter().all(|row| {
                         row.custody_group.is_none()
                             && row.custody_payload.is_none()
                             && row.protected_columns.is_empty()
                             && !protected(table, &row.id)
                     }) => {}
-                Op::Delete {
-                    branch, table, ids, ..
-                } if branch == MAIN_BRANCH
-                    && *table != self.table
+                Op::Delete { table, ids, .. }
+                    if *table != self.table
                     && ids.iter().all(|id| !protected(table, id)) => {}
                 Op::CreateCustodyGroup { group } if custody && *group != [0; 16] => {}
                 Op::ReserveCustodyPlacement { group, reservation }
                     if custody
                         && *group != [0; 16]
-                        && reservation.target.branch == MAIN_BRANCH
                         && reservation.target.table != self.table => {}
-                Op::PlaceCustodyRow {
-                    branch,
-                    table,
-                    row,
-                    placement,
-                } if custody
-                    && branch == MAIN_BRANCH
+                Op::PlaceCustodyRow { table, row, placement }
+                    if custody
                     && *table != self.table
                     && row.custody_group.is_some_and(|group| group != [0; 16])
                     && !row.protected_columns.is_empty()
@@ -946,27 +880,24 @@ impl Point {
 
     fn check_current(
         &self,
-        state: &TransactState,
+        state: &View<'_>,
         now: Timestamp,
         authority: &Authority,
     ) -> Result<()> {
-        let now = now.max(state.index.head().system_time);
+        let now = now.max(state.cut.system_time);
         if now < self.valid_at {
             return Err(stale());
         }
         let expected = match authority {
             Authority::AdvancePlacement { previous, .. } => match previous {
                 Previous::Empty => {
-                    let view = state
-                        .index
-                        .view(MAIN_BRANCH, At::Latest, Layer::Local, now)?;
-                    if view.history(&self.table, &self.id).is_empty()
-                        && view.table(&self.table).is_none_or(|table| {
+                    if state.reads.history(&self.table, &self.id)?.is_empty()
+                        && state.meta().definition(&self.table, state.cut.basis).is_none_or(|table| {
                             table.ttl_micros.is_none()
                                 && table.visibility.is_none()
                                 && !table.dropped
                         })
-                        && !state.has_applied_workload_placement()
+                        && !has_applied_workload_placement(state)?
                     {
                         return Ok(());
                     }
@@ -984,8 +915,6 @@ impl Point {
             | Authority::ReadCustody { fence, writer, .. }
             | Authority::Write { fence, writer }
             | Authority::CustodyWrite { fence, writer, .. }
-            | Authority::ProvisionBranch { fence, writer, .. }
-            | Authority::OriginalFamilyWrite { fence, writer, .. }
             | Authority::CloseWriter { fence, writer, .. }
             | Authority::CloseWriterGuarded { fence, writer, .. } => {
                 self.fence(state, fence, now)?;
@@ -999,14 +928,14 @@ impl Point {
             valid_at: self.valid_at,
             written: Basis::from_bytes(&expected.basis)?,
         };
-        if fence.matches(&state.index, now)? {
+        if fence.check(state, now)? {
             Ok(())
         } else {
             Err(stale())
         }
     }
 
-    fn fence(&self, state: &TransactState, fence: &Fence, now: Timestamp) -> Result<Evidence> {
+    fn fence(&self, state: &View<'_>, fence: &Fence, now: Timestamp) -> Result<Evidence> {
         self.evidence(
             state,
             &fence.applied,
@@ -1019,7 +948,7 @@ impl Point {
 
     fn writer(
         &self,
-        state: &TransactState,
+        state: &View<'_>,
         fence: &Fence,
         writer: &Applied,
         now: Timestamp,
@@ -1039,7 +968,7 @@ impl Point {
 
     fn predecessor(
         &self,
-        state: &TransactState,
+        state: &View<'_>,
         predecessor: &Predecessor,
         now: Timestamp,
     ) -> Result<PredecessorEvidence> {
@@ -1073,14 +1002,14 @@ impl Point {
 
     fn evidence(
         &self,
-        state: &TransactState,
+        state: &View<'_>,
         applied: &Applied,
         fence: &Fence,
         family: Family,
         writer: String,
         now: Timestamp,
     ) -> Result<Evidence> {
-        let stored = state.workload_receipt(applied.namespace, &applied.key)?;
+        let stored = workload_receipt(state, applied.namespace, &applied.key)?;
         let receipt = &stored.receipt;
         let basis = Basis::from_bytes(&applied.basis)?;
         let expected_family = stored.workload == Some(family)
@@ -1094,31 +1023,27 @@ impl Point {
         {
             return Err(stale());
         }
-        let view = state
-            .index
-            .view(MAIN_BRANCH, At::Exactly(basis), Layer::Local, now)?;
-        if view.cut().system_time != receipt.system_time {
+        let cut = state.exact(basis)?;
+        if cut.system_time != receipt.system_time {
             return Err(stale());
         }
+        let history = state.reads.history(&self.table, &self.id)?.into_iter()
+            .filter(|version| version.system_from <= cut.system_time).collect::<Vec<_>>();
         let row_at = |valid_at| {
-            view.row(&self.table, &self.id, valid_at)
-                .filter(|row| {
-                    row.written == rtdb_index::branches::WrittenVersion::Branch
-                        && row.cut.basis == basis
-                        && row.cut.system_time == receipt.system_time
-                })
-                .and_then(|row| row.image_at(valid_at))
+            holder::visible(&history, valid_at)
+                .filter(|version| version.written() == Some(basis) && version.system_from == receipt.system_time)
+                .and_then(|version| version.cells.clone())
                 .ok_or_else(stale)
         };
         let row = row_at(self.valid_at)?;
         if row_at(receipt.system_time)? != row {
             return Err(stale());
         }
-        let text = |column| match row.cells.get(column) {
+        let text = |column| match row.get(column) {
             Some(Value::Utf8(value)) => Some(value.as_str()),
             _ => None,
         };
-        let binary = |column| match row.cells.get(column) {
+        let binary = |column| match row.get(column) {
             Some(Value::Binary(value)) => Some(value.as_slice()),
             _ => None,
         };
@@ -1146,53 +1071,41 @@ impl Point {
     }
 }
 
-fn ordered_authoring_control(transaction: &Transact, table: &TableRef, row: &Row) -> bool {
-    let Some(ValidTime::Literal(valid)) = row.valid else { return false; };
-    if valid.lower() != Timestamp(0) || valid.upper() != Timestamp::MAX
-        || !matches!(&row.id, EntityId::String(id) if bounded(id))
-    {
-        return false;
-    }
-    transaction.requires.iter().any(|guard| matches!(guard, Guard::Version {
-        branch, table: guarded_table, id, valid_at: Some(Timestamp(0)),
-        expect: Version::Absent | Version::Written(_),
-    } if branch == MAIN_BRANCH && guarded_table == table && id == &row.id))
-}
-
 pub fn valid_family_authoring_controls(tables: &BTreeSet<TableRef>) -> bool {
     tables.len() <= 16 && tables.iter().all(provision::application_table)
 }
 
-impl TransactState {
-    fn workload_receipt(&self, namespace: [u8; 32], key: &[u8]) -> Result<&StoredReceipt> {
-        self.lookup_receipt(key, Some(namespace))
-    }
+fn workload_receipt(view: &View<'_>, namespace: [u8; 32], key: &[u8]) -> Result<StoredReceipt> {
+    receipts::find_receipt(view.reads, key, Some(namespace))?.ok_or_else(unknown_receipt)
+}
 
-    fn recover_workload(
-        &self,
-        namespace: [u8; 32],
-        key: &[u8],
-        commitment: Commitment,
-    ) -> Result<Option<Receipt>> {
-        let Some(stored) = self.find_receipt(key, Some(namespace))? else {
-            return Ok(None);
-        };
-        stored.require_comparable_body()?;
-        if stored.workload != Some(commitment.family) || !stored.matches_workload_digest(commitment.digest) {
-            return Err(conflicting_key());
-        }
-        Ok(Some(replay(&stored.receipt)))
+fn recover_workload(view: &View<'_>, namespace: [u8; 32], key: &[u8], commitment: Commitment) -> Result<Option<Receipt>> {
+    let Some(stored) = receipts::find_receipt(view.reads, key, Some(namespace))? else {
+        return Ok(None);
+    };
+    stored.require_comparable_body()?;
+    if stored.workload != Some(commitment.family) || !stored.matches_workload_digest(commitment.digest) {
+        return Err(conflicting_key());
     }
+    Ok(Some(replay(&stored.receipt)))
+}
 
-    fn has_applied_workload_placement(&self) -> bool {
-        self.receipts
-            .values()
-            .flat_map(|receipts| receipts.values())
-            .any(|stored| {
-                stored.workload == Some(Family::AdvancePlacement)
-                    && matches!(stored.receipt.outcome, Outcome::Then)
-            })
-    }
+/// The `rtdb$receipts` marker an applied placement advance writes: the database has had a
+/// managed placement, so an `Empty` predecessor no longer describes it.
+const PLACEMENT_MARKER_NAMESPACE: [u8; 32] = *b"rtdb/v1/workload-placement\0\0\0\0\0\0";
+const PLACEMENT_MARKER_KEY: &[u8] = b"applied-placement";
+
+fn placement_marker_key() -> ReadKey {
+    holder::ReceiptRow::read_key(Some(PLACEMENT_MARKER_NAMESPACE), PLACEMENT_MARKER_KEY)
+}
+
+pub(super) fn placement_marker() -> Effect {
+    let row = holder::ReceiptRow { namespace: Some(PLACEMENT_MARKER_NAMESPACE), key: PLACEMENT_MARKER_KEY.to_vec(), encoded: Vec::new() };
+    Effect::Put { table: receipts_table(), valid: Interval::ALL, cells: row.cells() }
+}
+
+fn has_applied_workload_placement(view: &View<'_>) -> Result<bool> {
+    Ok(view.reads.receipt(Some(PLACEMENT_MARKER_NAMESPACE), PLACEMENT_MARKER_KEY)?.is_some())
 }
 
 impl Admission {
