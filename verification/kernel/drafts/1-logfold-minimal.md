@@ -1,5 +1,9 @@
 # Boundary 1: the log-fold kernel (deterministic indexing, checkpoints, recovery), minimalist draft
 
+> **Historical names.** This document predates the EG-W3 cutover.
+> `format/src/certified_checkpoint.rs`, `replay_order::admits_checkpoint` and `collect_recovery_file` no longer exist: the block catalog and its checkpoints went in d90bf7cfbc and 8075cc1083, and storage collection is now reachability through `DomainStorage::collect`.
+> Passages that name them describe the design as it was planned, not current code; the Verus area `certified_checkpoint` survives over `replication/src/catalog_cut.rs`.
+
 2026-12-02. Lens: **minimalist**: the fewest primitives and laws, with every mechanism challenged.
 RTDB snapshot: `79843c049f`, the commit the task names, read only through `git show`, `git ls-tree` and `git grep`.
 `origin/main` has since moved one commit, to `4a06298adb` ("feat(store): drive closure scans from the Multi writer (unverified)").

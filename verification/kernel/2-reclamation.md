@@ -1,5 +1,9 @@
 # Boundary 2: the reclamation kernel (reachability-based GC), converged
 
+> **Historical names.** This document predates the EG-W3 cutover.
+> `format/src/certified_checkpoint.rs`, `replay_order::admits_checkpoint` and `collect_recovery_file` no longer exist: the block catalog and its checkpoints went in d90bf7cfbc and 8075cc1083, and storage collection is now reachability through `DomainStorage::collect`.
+> Passages that name them describe the design as it was planned, not current code; the Verus area `certified_checkpoint` survives over `replication/src/catalog_cut.rs`.
+
 2026-12-02. RTDB snapshot `79843c049f`, read only through `git show`, `git ls-tree`, `git grep` and `git log`.
 Nothing was built or run.
 `origin/main` is now `4c85434948`, seven commits ahead. Among the files cited here, only `storage/src/object_store.rs` (+4 lines, `ObjectVersionHold`), `dev/doc/ordered-bytes-store.adoc` and `dev/doc/rtdb-multi-writer-driven.md` changed. No conclusion below depends on those changes.

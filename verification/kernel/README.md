@@ -1,5 +1,9 @@
 # RTDB kernel: the unified design
 
+> **Historical names.** This document predates the EG-W3 cutover.
+> `format/src/certified_checkpoint.rs`, `replay_order::admits_checkpoint` and `collect_recovery_file` no longer exist: the block catalog and its checkpoints went in d90bf7cfbc and 8075cc1083, and storage collection is now reachability through `DomainStorage::collect`.
+> Passages that name them describe the design as it was planned, not current code; the Verus area `certified_checkpoint` survives over `replication/src/catalog_cut.rs`.
+
 2026-12-02, **revision 2**. This file merges the guarantee list and the six converged boundary designs into one design. Where they disagree, it decides, and section 0 records each decision. Revision 2 answers the three critiques in `drafts/critique-{soundness,minimality,executability}.md` (cited **CS**, **CM**, **CE**). Section H lists every finding and what was done. Rows X25–X44 in section 0, owner decisions U15–U23 in section F, workstream W0 and sections G.0, G.2b, G.2c are new in this revision. Where a revision-1 text was wrong, it was corrected in place, and H names the place.
 
 | Short | File | Boundary |

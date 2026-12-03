@@ -1,5 +1,9 @@
 # Boundary 1: the log-fold kernel (deterministic indexing, checkpoints, recovery), proof-first draft
 
+> **Historical names.** This document predates the EG-W3 cutover.
+> `format/src/certified_checkpoint.rs`, `replay_order::admits_checkpoint` and `collect_recovery_file` no longer exist: the block catalog and its checkpoints went in d90bf7cfbc and 8075cc1083, and storage collection is now reachability through `DomainStorage::collect`.
+> Passages that name them describe the design as it was planned, not current code; the Verus area `certified_checkpoint` survives over `replication/src/catalog_cut.rs`.
+
 2026-12-02. Lens: **proof-first** (draft **P** for boundary 1).
 RTDB snapshot: `79843c049f`, read only through `git show`, `git ls-tree` and `git grep`.
 `origin/main` has since moved one commit, to `4a06298adb` ("drive closure scans from the Multi writer", `tx/src/transact/address_close*`). That commit is outside this boundary, and nothing below depends on it.

@@ -1,5 +1,9 @@
 # Critique: executability of the RTDB kernel design (README section G and the boundary section 6 tables)
 
+> **Historical names.** This document predates the EG-W3 cutover.
+> `format/src/certified_checkpoint.rs`, `replay_order::admits_checkpoint` and `collect_recovery_file` no longer exist: the block catalog and its checkpoints went in d90bf7cfbc and 8075cc1083, and storage collection is now reachability through `DomainStorage::collect`.
+> Passages that name them describe the design as it was planned, not current code; the Verus area `certified_checkpoint` survives over `replication/src/catalog_cut.rs`.
+
 2026-12-02. Lens: can the wave in `README.md` section G be launched as written, and can every gate be run and decided without Gradle or workspace builds?
 
 **What was read.**

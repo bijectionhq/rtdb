@@ -1,5 +1,9 @@
 # Critique of the unified RTDB kernel design: minimality and fit
 
+> **Historical names.** This document predates the EG-W3 cutover.
+> `format/src/certified_checkpoint.rs`, `replay_order::admits_checkpoint` and `collect_recovery_file` no longer exist: the block catalog and its checkpoints went in d90bf7cfbc and 8075cc1083, and storage collection is now reachability through `DomainStorage::collect`.
+> Passages that name them describe the design as it was planned, not current code; the Verus area `certified_checkpoint` survives over `replication/src/catalog_cut.rs`.
+
 2026-12-02. Reviews `/Users/sachaichbiah/code/rtdb-kernel-design/README.md` (cited **RM**) and its boundary files `00-guarantees.md` (**CG**), `1-logfold.md` (**LF**), `2-reclamation.md` (**RK**), `5-fencing.md` (**B5**) and `6-erasure.md` (**ER**). `3-temporal.md` and `4-compaction.md` were read only where RM depends on them.
 
 **Lens.** Minimality and fit. I looked for four things:
