@@ -908,6 +908,8 @@ verification/tla/RTDBReclaim-residence-grant-held-body.cfg	-	tla	keep	r-w3-recla
 verification/tla/RTDBReclaim-residence-ignore-admitted-recovery.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
 verification/tla/RTDBReclaim-residence-ignore-held-cut.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
 verification/tla/RTDBReclaim-residence-ignore-recovery.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
+verification/tla/RTDBReclaim-residence-logical-floor-held-witness.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
+verification/tla/RTDBReclaim-residence-logical-floor.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
 verification/tla/RTDBReclaim-residence-publish-after-close.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
 verification/tla/RTDBReclaim-residence-publish-unverified-fork.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
 verification/tla/RTDBReclaim-residence-remove-by-path.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active

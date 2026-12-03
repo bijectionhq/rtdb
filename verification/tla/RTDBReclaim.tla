@@ -10,7 +10,8 @@ BaseResidenceReplay == Profile = "residence-replay"
 ExtendedResidenceReplay == Profile = "residence-authority-replay"
 ResidenceReplay == BaseResidenceReplay \/ ExtendedResidenceReplay
 AuthorityComposition == Profile = "authority-composition"
-ResidenceProfile == Profile = "residence" \/ AuthorityComposition
+LogicalFloorProfile == Profile = "residence-logical-floor"
+ResidenceProfile == Profile = "residence" \/ LogicalFloorProfile \/ AuthorityComposition
 
 ledger == state.ledger
 term == state.term
@@ -390,7 +391,7 @@ ReleaseHold ==
     /\ state' = [state EXCEPT !.hold = "ended"]
 
 PrepareGrant(e) ==
-    /\ Profile # "residence"
+    /\ ~ResidenceProfile
     /\ attempt = NoAttempt
     /\ Candidates # {}
     /\ state' = [state EXCEPT !.attempt = [epoch |-> e, version |-> ledger.version, candidates |-> Candidates]]
@@ -442,7 +443,8 @@ Trim ==
 
 OpenReader ==
     /\ Serving
-    /\ (Profile \in {"turnover", "reader", "composition", "authority", "residence", "erasure-transport"} \/ ResidenceReplay)
+    /\ (Profile \in {"turnover", "reader", "composition", "authority", "residence", "erasure-transport"}
+        \/ ResidenceReplay \/ LogicalFloorProfile)
     /\ reader = "none"
     /\ \/ /\ (Profile # "authority" \/ head = 0)
           /\ state.cutFloor = 0
@@ -583,7 +585,7 @@ LatePut ==
     /\ state' = [state EXCEPT !.latePut = TRUE,
                          !.present = present \cup {"orphan"}]
 PrepareFork ==
-    /\ (Profile \in {"residence", "dependencies"} \/ ResidenceReplay)
+    /\ (Profile \in {"residence", "dependencies"} \/ ResidenceReplay \/ LogicalFloorProfile)
     /\ Serving
     /\ state.forkPreparation = "none"
     /\ Needs(head) \cap ledger.granted = {}
@@ -675,6 +677,7 @@ AdvanceCutFloor ==
     /\ state.cutFloor = 0
     /\ \/ (OldReaderNeeds = {} /\ ~OldPrefixHold
           /\ (~TransportActive \/ Mutation = "floor-ignores-transport"))
+       \/ LogicalFloorProfile
        \/ Mutation = "ignore-live-cuts"
     /\ state' = [state EXCEPT !.cutFloor = 1,
                          !.ledger = [ledger EXCEPT !.version = @ + 1]]
@@ -2093,12 +2096,15 @@ NeverReclaimsWhileHeld == ~handoff.orphanRemovedDuringRead
 NeverDrainsCancelledRead == ~(handoff.phase = "cancelled" /\ handoff.cancelledWithRead)
 ForkReadable == fork # "live" \/ Needs(ForkCut) \subseteq (present \cup state.forkCopy)
 ForkCopyMatches == state.forkCopy \subseteq Needs(ForkCut)
-PublishedForkHasInventory == Profile \in {"residence", "dependencies"} /\ fork = "live" =>
+PublishedForkHasInventory == (Profile \in {"residence", "dependencies"} \/ LogicalFloorProfile) /\ fork = "live" =>
     state.forkInventoryComplete
 ClosedAfterDrain == ~Serving =>
     /\ reader # "open" /\ state.currentQuery # "open" /\ io # "active" /\ state.bodyIO # "active"
     /\ ~TransportActive /\ ~prefix.readHeld /\ state.activeRecovery = 2 /\ state.currentIO # "active"
-FloorKeepsHeldCatalogs == state.cutFloor = 1 => ~OldCutHeld
+FloorKeepsHeldCatalogs == ~LogicalFloorProfile /\ state.cutFloor = 1 => ~OldCutHeld
+NeverAdvancesFloorWithHeldReader ==
+    [][~(LogicalFloorProfile /\ state.cutFloor = 0 /\ state'.cutFloor = 1 /\ OldReaderNeeds # {}
+        /\ Needs(0) \subseteq state'.present)]_Vars
 CertifiedIoRetained == AuthorityComposition /\ io = "active" => Needs(0) \subseteq Reach
 RetainedCutsReadable == (ReaderNeeds \cup RecoveryNeeds) \subseteq present /\
     (Serving => Needs(head) \subseteq present)

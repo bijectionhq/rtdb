@@ -1088,6 +1088,15 @@
       "name": "tlc-rtdb-reclaim-reader-sweep-exact-selective-progress",
       "config": "verification/tla/RTDBReclaim-reader-sweep-exact-selective-progress.cfg",
       "violation": "LaterObjectRetainedWithEarlierReader"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-residence-logical-floor",
+      "config": "verification/tla/RTDBReclaim-residence-logical-floor.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-residence-logical-floor-held-witness",
+      "config": "verification/tla/RTDBReclaim-residence-logical-floor-held-witness.cfg",
+      "violation": "action:NeverAdvancesFloorWithHeldReader"
     }
   ]
 }
