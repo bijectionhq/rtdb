@@ -6,7 +6,7 @@
 //! ([`Holders`]) and the holding it returns ([`Holding`]), which the agent
 //! implements.
 
-use std::{future::Future, pin::Pin, sync::Arc};
+use std::{future::Future, pin::Pin, sync::Arc, time::Duration};
 
 use rtdb_lineage::{Digest, Inc};
 use rtdb_types::Result;
@@ -45,6 +45,9 @@ pub trait Holding: Send + Sync {
     /// {cell, pool}}` under this tenure, then `release(None)` (SPEC §5.12
     /// step 2).
     fn extend(&self, cell: &str, pool: &str) -> Fut<'_, ()>;
+    /// O7: appends `HistoryWindow` under this tenure unless the log's window
+    /// already is `window`; refuses `rtdb.multi/history-window` past 35 days.
+    fn set_history_window(&self, window: Duration) -> Fut<'_, ()>;
 }
 
 /// This node's agent: the one `activate` path.

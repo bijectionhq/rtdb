@@ -116,6 +116,23 @@ This pass adopts the storage names rtdb-3c landed on `main` (holder lane `8c45bf
   `D_fork` is `application::LifecycleOptions.fork_depth` (default `FORK_DEPTH = 8`), carried by `NodeSettings.lifecycle` and set by `rtdb-multi node --fork-depth N`.
   The lifecycle timings (`Timing`) now travel in the same options but keep their defaults; no flag sets them yet.
   A name item written before this field reads as depth 0, so a fork child that existed before the cutover counts as a root.
+- **History window (O7).** A point-in-time restore or an as-of read may reach any committed position within the database's history window: 7 days by default, 1 day on a free tier, at most 35 days (`W_max`).
+  - **A control-plane fact.** `NameItem.history_window_secs: Option<u64>` (serde default, omitted when `None`) holds it. `None` takes the node's default, `rtdb-multi node --history-window SECONDS` (default `HISTORY_WINDOW` = 7 days). The flag sets both `LifecycleOptions.history_window` and `AgentOptions.history_window`, and the node refuses a default over 35 days at startup.
+  - **Set at create, inherited by a fork.** `Request::Create` and `Request::Fork` take an optional `history_window_secs`. A fork child inherits its parent's window (`None` stays `None`) unless the request sets one. A restore or salvage keeps the item's window, because every transition but `Creating` keeps it (`names::admits`).
+  - **Validated before any intent.** A window over `rtdb_db::MAX_HISTORY_WINDOW` (35 days) is refused with `rtdb.multi/history-window`, the code `MultiDatabase::set_history_window` uses.
+  - **Applied by the holder.** The log is where the window takes effect: `Record::HistoryWindow` folds into the head and survives failover (`c86d75fd21`). In `Agent::install`, after `open_from_root`, the holder computes the effective window (the item's `history_window_secs`, else its default). It calls `set_history_window` only if `history_window()` differs, so it does this on every install and wake at no cost. A failure is logged and does not fail the install.
+  - **The holder finds the item through ingress.** The table has no reverse index from incarnation to name, so `peer::Request::Activate` gains an optional `name` (the name ingress resolved `inc` from). `Agent::activate_named` reads that item consistently and applies its window only while the item still serves `inc`. An activation without a name keeps the window the log already folds; due-obligation wakes and the lifecycle's own activations are like this.
+  - **Changing it.** `Request::SetHistoryWindow{name, history_window_secs}` (role `Reconcile`; `None` returns to the default) applies only to a `Live` name. It CASes `Live(inc) → Live(inc)` with the new window, the one transition that may change the window. It then nudges the holder through `activate`, and `Holding::set_history_window` applies the window idempotently. A `Redirect` answer sends the same request to the holder, where the CAS is a no-op and the nudge runs. A nudge that is lost is finished by the holder's next named install.
+  - **Gap.** A new database's first install comes from ingress, so it applies the window at once. A fork child woken first by its `detach` item runs with the log's window, which is zero, until a client connects.
+  - **Reads.** `MultiDatabase::history_floor() -> Timestamp` (`9af7022bcc`) is the earliest system time an old-cut read can reach. The control plane does not use it yet.
+- **Disposal completes through collection (SPEC §5.8 steps 4–7).** Storage no longer deletes a disposed incarnation's root registry: `DomainStorage::dispose` tombstones its roots, and its files go only once the tombstones have lapsed (`c86d75fd21`, `9af7022bcc`).
+  - **The `dispose` item drives it.** When the item fires, the deadlines class sends `Dispose{inc}` to a node of the pool, and `Agent::dispose` runs there. No node needs to hold `inc`. The agent first reads the item's version, then runs `DomainStorage::dispose` (step 5, idempotent) and `DomainStorage::collect_disposed(inc)`, and acts on the answer:
+    - `Remaining{until}`: it re-arms the item at `until`, which is about one collection grace ahead. `until` is a `rtdb_types::Timestamp` in microseconds, and the item's `due_at` is `Millis`, so the agent divides by 1000 and fires no sooner than one second from now.
+    - `Gone`: step 7. Storage has already deleted `inc`'s registry, prefixes, ledgers and unit keys, so the agent only deletes the `dispose` item. The name went `Dropped`, or `Live(successor)`, when the item was armed (`names::finish`).
+    - `rtdb/not-disposed`, or any other failure: it re-arms the item 30 seconds ahead (`DISPOSE_RETRY`), so the item is not fired on every pass. Only the other failures are returned.
+  - **Safe to repeat.** Every re-arm and delete is conditioned on the version read first, so a `dispose` item that a child's detach armed again (step 6) is never moved or cleared by a stale pass.
+  - **Collection of incarnations no node holds.** The domain-wide `collect` in `agent/collect.rs` now also sweeps every disposed incarnation whose tombstones have lapsed, so either path may finish first. A later `collect_disposed` then finds nothing left and answers `Gone`.
+  - **`Destroy` items.** These also reach the node as `Dispose{inc}`. They run the same storage calls but re-arm or clear only the `dispose` item; their own item still has no completion.
 
 ### The Logkeeper fork-basis and renewal pass
 
@@ -207,13 +224,16 @@ pub async fn park(&mut self) -> Result<Parked>;                       // dev/doc
 pub async fn open_from_root(&mut self) -> Result<Pos>;                // §6
 pub async fn retained_root(&mut self, at: Option<u64>) -> Result<(u64, rtdb_lineage::Digest)>;   // landed: held 15 min, else rtdb/basis-retired
 pub async fn fork(&mut self, child: rtdb_lineage::Inc, at: u64) -> Result<(u64, rtdb_lineage::Digest)>;   // landed: marker + Fork{child, at, root}; rtdb/fork-conflict
+pub async fn set_history_window(&mut self, window: Duration) -> Result<()>;   // landed: holder only; rtdb.multi/history-window past 35 d
+pub fn history_window(&self) -> Duration;                                     // landed: the head's fold
 
 // rtdb_db::DomainStorage (landed): one storage domain's objects and keys, rooted at data/<domain>/
 pub fn new(domain: DomainId, store: Arc<dyn ObjectStore>, keys: Arc<dyn KeyService>, options: DomainOptions) -> Self;
 pub fn domain(&self) -> DomainId;                                                                 // = rtdb_crypt::StorageDomain
 pub async fn residence(&self, inc: Uuid, log: LogHandle, epoch: Epoch) -> Result<MultiDatabase>;  // appends a fork child's Forked
 pub async fn scratch(&self, inc: Uuid, log: Option<LogHandle>) -> Result<MultiDatabase>;          // never claims or appends
-pub async fn dispose(&self, inc: Uuid, log: Option<LogHandle>) -> Result<()>;                     // reachability, idempotent
+pub async fn dispose(&self, inc: Uuid, log: Option<LogHandle>) -> Result<()>;                     // tombstones the roots, idempotent
+pub async fn collect_disposed(&self, inc: Uuid) -> Result<DisposalProgress>;                       // Remaining{until: Timestamp} | Gone; rtdb/not-disposed
 pub async fn collect(&self) -> Result<Collected>;                                                 // run on nodes; duplicate-safe
 pub async fn serve_jobs(&self, listener: TcpListener, tls: Arc<rustls::ServerConfig>, cancel: CancellationToken) -> Result<()>;   // workers
 

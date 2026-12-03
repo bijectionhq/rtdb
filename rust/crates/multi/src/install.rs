@@ -28,7 +28,8 @@ pub fn admits(peer: &Certified, cell: &str, request: &Request) -> bool {
         | Request::Restore { .. }
         | Request::Salvage { .. }
         | Request::Move { .. }
-        | Request::Fire { .. } => matches!(peer.role, Role::Reconcile),
+        | Request::Fire { .. }
+        | Request::SetHistoryWindow { .. } => matches!(peer.role, Role::Reconcile),
     }
 }
 

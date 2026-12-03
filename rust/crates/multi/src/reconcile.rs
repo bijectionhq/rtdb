@@ -8,7 +8,7 @@
 //! | --- | --- |
 //! | `Activate` | A node that holds `inc` answers `Accept`; otherwise the keepers admit one claim |
 //! | `Lifecycle` | The handler re-runs from the name item's recorded state; every step is idempotent (R7) |
-//! | `Dispose` | Disposal recomputes reachability from the ledgers and removes only what is unreachable |
+//! | `Dispose` | Disposal recomputes reachability and removes only what is unreachable; the node re-arms or clears the item conditionally on the version it read |
 //! | `Drill` | Read-only |
 
 use std::sync::Arc;

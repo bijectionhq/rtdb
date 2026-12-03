@@ -108,6 +108,12 @@ pub struct NameItem {
     /// reads as depth 0.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub depth: u32,
+    /// The database's history window in seconds (O7): how far back a point-in-time restore or an as-of read may reach.
+    /// `None` takes the node's default (`rtdb-multi node --history-window`, 7 days). Set when `Creating` is written (a
+    /// fork child inherits its parent's unless the request overrides it), kept by every transition, and changed only by
+    /// `Live(inc) → Live(inc)` ([`NameItem::with_history_window`]). The holder applies it to the log on every install.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub history_window_secs: Option<u64>,
 }
 
 fn is_zero(depth: &u32) -> bool {
@@ -147,10 +153,19 @@ impl NameItem {
     /// absent | Dropped → Creating(inc), with the parent root of a fork child. `depth` is 0 without a basis and the
     /// parent's depth plus one with one.
     pub fn creating(
-        previous: Option<&NameItem>, inc: Incarnation, basis: Option<Basis>, depth: u32, pool: Pool, cell: Cell,
+        previous: Option<&NameItem>, inc: Incarnation, basis: Option<Basis>, depth: u32, history_window_secs: Option<u64>,
+        pool: Pool, cell: Cell,
     ) -> Result<Self> {
         let lineage = previous.map(|previous| previous.lineage.clone()).unwrap_or_default();
-        checked(previous, Self { state: NameState::Creating { inc, basis }, pool, cell, lineage, depth })
+        checked(previous, Self { state: NameState::Creating { inc, basis }, pool, cell, lineage, depth, history_window_secs })
+    }
+
+    /// Live(inc) → Live(inc) with the history window `history_window_secs` (`None`: the node's default).
+    pub fn with_history_window(&self, history_window_secs: Option<u64>) -> Result<Self> {
+        if !matches!(self.state, NameState::Live { .. }) {
+            return Err(illegal(self, "change the history window of"));
+        }
+        checked(Some(self), Self { history_window_secs, ..self.clone() })
     }
 
     /// Creating(inc) → Live(inc): the genesis exists.
@@ -211,6 +226,7 @@ impl NameItem {
             cell: self.cell.clone(),
             lineage: self.lineage.clone(),
             depth: self.depth,
+            history_window_secs: self.history_window_secs,
         };
         checked(Some(self), next)
     }
@@ -218,7 +234,7 @@ impl NameItem {
     fn next(&self, state: NameState, retire: Option<Incarnation>) -> Result<Self> {
         let mut lineage = self.lineage.clone();
         lineage.extend(retire);
-        checked(Some(self), Self { state, pool: self.pool.clone(), cell: self.cell.clone(), lineage, depth: self.depth })
+        checked(Some(self), Self { state, pool: self.pool.clone(), cell: self.cell.clone(), lineage, depth: self.depth, history_window_secs: self.history_window_secs })
     }
 }
 
@@ -246,6 +262,11 @@ pub fn admits(previous: Option<&NameItem>, next: &NameItem) -> bool {
     if !matches!(next.state, Creating { .. }) && previous.depth != next.depth {
         return false;
     }
+    // Only a new `Creating` sets the history window, and only `Live(inc) → Live(inc)` changes it.
+    let rewindows = matches!((&previous.state, &next.state), (Live { inc: was }, Live { inc }) if was == inc);
+    if !matches!(next.state, Creating { .. }) && !rewindows && previous.history_window_secs != next.history_window_secs {
+        return false;
+    }
     let same_place = previous.pool == next.pool && previous.cell == next.cell;
     let same_lineage = previous.lineage == next.lineage;
     let retires = |inc: Incarnation| {
@@ -256,6 +277,7 @@ pub fn admits(previous: Option<&NameItem>, next: &NameItem) -> bool {
     match (&previous.state, &next.state) {
         (Dropped, Creating { inc, .. }) => same_lineage && !previous.mentions(*inc) && depth_fits(next),
         (Creating { inc: was, .. }, Live { inc }) => was == inc && same_place && same_lineage,
+        (Live { inc: was }, Live { inc }) => was == inc && same_place && same_lineage,
         (Creating { inc, .. }, Dropped) => same_place && retires(*inc),
         (Live { inc: was }, Dropping { inc }) => was == inc && same_place && same_lineage,
         (Dropping { inc }, Dropped) => same_place && retires(*inc),

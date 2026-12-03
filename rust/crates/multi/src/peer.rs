@@ -72,7 +72,13 @@ pub enum Request {
     /// A3: serve `inc` if this node holds it. Never activates.
     Connect { inc: Inc, splice: Splice },
     /// A4 to A9: activate `inc` here, then serve it. Without a splice (a due obligation), the answer ends the connection.
-    Activate { inc: Inc, splice: Option<Splice> },
+    /// `name` is the name ingress resolved `inc` from, if any: an install reads its item for the history window (O7).
+    Activate {
+        inc: Inc,
+        splice: Option<Splice>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+    },
     /// Admin: release this node's holding of `inc`, addressed to `to` if given (SPEC §5.5).
     Release { inc: Inc, to: Option<String> },
     /// Admin: drain this node (SPEC §5.5), as `SIGTERM` does.

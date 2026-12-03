@@ -173,7 +173,7 @@ impl Ingress {
     /// `activate` without a client, for a due obligation (SPEC §5.13): the walk of one pool, answered `Accept` by the node
     /// that holds `inc` afterwards. Duplicate-safe: a node that already holds `inc` answers `Accept` at once.
     pub async fn wake(&self, pool: &Pool, inc: Inc) -> Result<u64> {
-        match self.walk(inc, pool, None).await? {
+        match self.walk(inc, pool, None, None).await? {
             Walked::Spliced(_, epoch) => Ok(epoch),
             Walked::Gone(_) => Err(Anomaly::new(AnomalyCategory::NotFound, UNKNOWN_DATABASE, format!("{inc} has ended"))),
             Walked::Exhausted => Err(Anomaly::new(AnomalyCategory::Unavailable, NO_NODE, format!("No node of {} could activate {inc}", pool.as_str()))),
@@ -186,7 +186,7 @@ impl Ingress {
         loop {
             let mut gone = None;
             for pool in resolved.pools.clone() {
-                match self.walk(resolved.inc, &pool, splice).await? {
+                match self.walk(resolved.inc, &pool, splice, Some(name)).await? {
                     Walked::Spliced(stream, epoch) => return Ok((stream, epoch, resolved.inc)),
                     Walked::Gone(rescope) => { gone = Some(rescope); break; }
                     Walked::Exhausted => {}
@@ -209,7 +209,8 @@ impl Ingress {
     }
 
     /// A2 to A4 in one pool.
-    async fn walk(&self, inc: Inc, pool: &Pool, splice: Option<&Splice>) -> Result<Walked> {
+    /// `name` is the name `inc` was resolved from, passed on in `Activate` for the install's history window (O7).
+    async fn walk(&self, inc: Inc, pool: &Pool, splice: Option<&Splice>, name: Option<&str>) -> Result<Walked> {
         let route = self.route(pool, inc).await;
         let members = self.members(pool).await?;
         let reference = |member: &Member| NodeRef { node: member.node.as_str().to_owned(), addr: Some(member.item.addr.clone()) };
@@ -234,7 +235,7 @@ impl Ingress {
             let Some(addr) = addr else { continue };
             let request = match splice {
                 Some(splice) if !step.activate => Request::Connect { inc, splice: splice.clone() },
-                _ => Request::Activate { inc, splice: splice.cloned() },
+                _ => Request::Activate { inc, splice: splice.cloned(), name: name.map(str::to_owned) },
             };
             let Ok((answer, stream, peer)) = self.dialer.request(&addr, &request).await else { continue };
             // The certificate, not the address, says who answered.

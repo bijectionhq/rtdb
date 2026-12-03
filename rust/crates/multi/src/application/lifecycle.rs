@@ -83,11 +83,25 @@ const BASIS_HOLD: Duration = Duration::from_secs(12 * 60);
 #[serde(tag = "operation", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
     /// SPEC §5.7: a new name with an empty genesis in `pool`, or in the
-    /// receiving node's pool.
-    Create { name: String, pool: Option<String> },
+    /// receiving node's pool. `history_window_secs` is the database's history
+    /// window (O7, at most 35 days); without it the node's default applies.
+    Create {
+        name: String,
+        pool: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        history_window_secs: Option<u64>,
+    },
     /// SPEC §5.7: a new name `child`, forked from `parent` at the `Announce` at
-    /// `at`, or at the head. The child is placed in the parent's pool.
-    Fork { parent: String, child: String, at: Option<u64> },
+    /// `at`, or at the head. The child is placed in the parent's pool, and
+    /// inherits the parent's history window unless `history_window_secs` is
+    /// given.
+    Fork {
+        parent: String,
+        child: String,
+        at: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        history_window_secs: Option<u64>,
+    },
     /// SPEC §5.8.
     Drop { name: String },
     /// SPEC §5.9: replace the incarnation by a fork of itself at the retained
@@ -102,6 +116,15 @@ pub enum Request {
     /// SPEC §5.13: the deadlines class fires `due#…#<inc>#lifecycle` for
     /// `name`. Without `inc`, the subject of the name's intent.
     Fire { name: String, inc: Option<Inc> },
+    /// O7: set the history window of the `Live` name `name` to
+    /// `history_window_secs` (at most 35 days), or back to the node's default
+    /// when `None`. A CAS on the name item, then the holder applies it; a
+    /// holder that misses the nudge applies it at its next install.
+    SetHistoryWindow {
+        name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        history_window_secs: Option<u64>,
+    },
 }
 
 /// The answer to a lifecycle request.
@@ -140,6 +163,10 @@ impl Default for Timing {
 /// `D_fork` by default (SPEC §8 limit 18).
 pub const FORK_DEPTH: u32 = 8;
 
+/// The history window of a database whose name item sets none (O7: 7 days by
+/// default, 1 day on a free tier, at most [`rtdb_db::MAX_HISTORY_WINDOW`]).
+pub const HISTORY_WINDOW: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+
 /// The options of a node's lifecycle handler.
 #[derive(Clone, Copy, Debug)]
 pub struct Options {
@@ -148,11 +175,14 @@ pub struct Options {
     /// parent's fork depth ([`NameItem::depth`]) reaches it. This bounds the
     /// collection walks and the disposal delay across fork edges.
     pub fork_depth: u32,
+    /// The history window of a name whose item sets none (O7):
+    /// `rtdb-multi node --history-window`, 7 days by default.
+    pub history_window: Duration,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Self { timing: Timing::default(), fork_depth: FORK_DEPTH }
+        Self { timing: Timing::default(), fork_depth: FORK_DEPTH, history_window: HISTORY_WINDOW }
     }
 }
 
@@ -166,13 +196,17 @@ pub struct Lifecycle {
     pool: Pool,
     timing: Timing,
     fork_depth: u32,
+    history_window: Duration,
 }
 
 impl Lifecycle {
     pub fn new(table: Arc<dyn Table>, keepers: Keepers, holders: Arc<dyn Holders>, domain: Domain, options: Options) -> Self {
         let cell = Cell::new(keepers.scope().cell.as_str());
         let pool = Pool::new(keepers.scope().pool.as_str());
-        Self { table, keepers, holders, domain, cell, pool, timing: options.timing, fork_depth: options.fork_depth }
+        Self {
+            table, keepers, holders, domain, cell, pool, timing: options.timing, fork_depth: options.fork_depth,
+            history_window: options.history_window,
+        }
     }
 
     pub fn cell(&self) -> &Cell {
@@ -181,19 +215,23 @@ impl Lifecycle {
 
     pub async fn handle(&self, request: Request) -> Result<Outcome> {
         match request {
-            Request::Create { name, pool } => self.create(&name, pool.map_or_else(|| self.pool.clone(), Pool::new)).await,
-            Request::Fork { parent, child, at } => self.fork(&parent, &child, at).await,
+            Request::Create { name, pool, history_window_secs } => {
+                self.create(&name, pool.map_or_else(|| self.pool.clone(), Pool::new), history_window_secs).await
+            }
+            Request::Fork { parent, child, at, history_window_secs } => self.fork(&parent, &child, at, history_window_secs).await,
             Request::Drop { name } => self.drop_name(&name).await,
             Request::Restore { name, cut } => self.restore(&name, cut).await,
             Request::Salvage { name, to, cut, lineage } => self.salvage(&name, to.into(), cut, LossEvidence { lineage }).await,
             Request::Move { name, to_pool } => self.move_pool(&name, Pool::new(to_pool)).await,
             Request::Fire { name, inc } => self.fire(&name, inc.map(Incarnation::from)).await,
+            Request::SetHistoryWindow { name, history_window_secs } => self.set_history_window(&name, history_window_secs).await,
         }
     }
 
     /// SPEC §5.7 create: `Creating(inc)` and its item, then genesis, then `Live`.
-    async fn create(&self, name: &str, pool: Pool) -> Result<Outcome> {
+    async fn create(&self, name: &str, pool: Pool, history_window_secs: Option<u64>) -> Result<Outcome> {
         validate_deployment_name(name)?;
+        within_history_limit(history_window_secs)?;
         if pool != self.pool {
             return Ok(Outcome::Elsewhere { pool: pool.to_string() });
         }
@@ -206,7 +244,9 @@ impl Lifecycle {
         }
         let genesis = self.genesis(fresh_nonce(), &pool, None)?;
         let inc = incarnation(&genesis);
-        let next = NameItem::creating(observed.as_ref().map(|observed| &observed.value), inc, None, 0, pool, self.cell.clone())?;
+        let next = NameItem::creating(
+            observed.as_ref().map(|observed| &observed.value), inc, None, 0, history_window_secs, pool, self.cell.clone(),
+        )?;
         self.begin(name, observed.as_ref(), next, self.timing.lifecycle).await?;
         self.drive(name, inc, Driver::Request, Some(genesis)).await
     }
@@ -214,8 +254,9 @@ impl Lifecycle {
     /// SPEC §5.7 fork: the parent's holder finds the root, the intent records
     /// it, then the drive pins it with `fork` and creates the child as a name in
     /// the parent's pool.
-    async fn fork(&self, parent: &str, child: &str, at: Option<u64>) -> Result<Outcome> {
+    async fn fork(&self, parent: &str, child: &str, at: Option<u64>, history_window_secs: Option<u64>) -> Result<Outcome> {
         validate_deployment_name(child)?;
+        within_history_limit(history_window_secs)?;
         let parent_item = self.read(parent).await?.ok_or_else(|| unknown(parent))?;
         let NameState::Live { inc: parent_inc } = parent_item.value.state else { return Err(busy(parent)) };
         if parent_item.value.pool != self.pool {
@@ -250,8 +291,11 @@ impl Lifecycle {
         let genesis = self.genesis(fresh_nonce(), &self.pool, Some(&basis))?;
         let inc = incarnation(&genesis);
         let depth = parent_item.value.depth.saturating_add(1);
+        // O7: the child inherits the parent's window unless the request sets one.
+        let window = history_window_secs.or(parent_item.value.history_window_secs);
         let next = NameItem::creating(
-            observed.as_ref().map(|observed| &observed.value), inc, Some(basis), depth, self.pool.clone(), self.cell.clone(),
+            observed.as_ref().map(|observed| &observed.value), inc, Some(basis), depth, window, self.pool.clone(),
+            self.cell.clone(),
         )?;
         self.begin(child, observed.as_ref(), next, self.timing.lifecycle.min(BASIS_HOLD)).await?;
         // Step 3, `fork` on the parent and the child's detach, is the drive's:
@@ -374,6 +418,46 @@ impl Lifecycle {
             _ => return Err(busy(name)),
         };
         self.drive(name, inc, Driver::Request, None).await
+    }
+
+    /// O7: `Live(inc) → Live(inc)` with the new window, by CAS on the name
+    /// item, then a nudge: the holder applies the effective window to the log.
+    /// The window is a fact of the name item, so a nudge that fails or never
+    /// reaches the holder is finished by the holder's next install, which
+    /// applies the effective window whenever the log's differs. A resent
+    /// request writes the same item again and nudges again.
+    async fn set_history_window(&self, name: &str, history_window_secs: Option<u64>) -> Result<Outcome> {
+        within_history_limit(history_window_secs)?;
+        let mut attempts = 0;
+        let inc = loop {
+            attempts += 1;
+            if attempts > STEPS {
+                return Err(busy(name));
+            }
+            let observed = self.read(name).await?.ok_or_else(|| unknown(name))?;
+            if observed.value.pool != self.pool {
+                return Ok(Outcome::Elsewhere { pool: observed.value.pool.to_string() });
+            }
+            let NameState::Live { inc } = observed.value.state else { return Err(busy(name)) };
+            if observed.value.history_window_secs == history_window_secs {
+                break inc;
+            }
+            let next = observed.value.with_history_window(history_window_secs)?;
+            match names::transition(self.table.as_ref(), name, Some(&observed), next).await? {
+                rtdb_directory::Written::Applied(_) => break inc,
+                // Another writer moved the name: re-read, and refuse unless it is still `Live`.
+                rtdb_directory::Written::Conflict(_) => continue,
+            }
+        };
+        let window = history_window_secs.map_or(self.history_window, Duration::from_secs);
+        match self.holders.activate(inc.into()).await? {
+            Activation::Held(holding) => holding.set_history_window(window).await?,
+            Activation::Redirect(node) => return Ok(Outcome::Redirect { node }),
+            // Nothing serves `inc` any more; nothing is left to apply.
+            Activation::Gone => {}
+        }
+        let state = self.read(name).await?.map(|observed| observed.value.state);
+        Ok(Outcome::Done { name: name.to_owned(), state })
     }
 
     /// SPEC §5.13: a fired lifecycle item resumes from the recorded state.
@@ -701,6 +785,19 @@ impl Lifecycle {
                 item.depth, self.fork_depth,
             ),
         ))
+    }
+}
+
+/// O7: refuses `rtdb.multi/history-window` (category incorrect) for a window
+/// over 35 days, before any intent is written. The holder's
+/// `set_history_window` refuses the same window with the same code.
+fn within_history_limit(history_window_secs: Option<u64>) -> Result<()> {
+    match history_window_secs {
+        Some(secs) if Duration::from_secs(secs) > rtdb_db::MAX_HISTORY_WINDOW => Err(Anomaly::incorrect(
+            "rtdb.multi/history-window",
+            format!("A database's history window is at most 35 days ({} s); {secs} s was asked", rtdb_db::MAX_HISTORY_WINDOW.as_secs()),
+        )),
+        _ => Ok(()),
     }
 }
 
