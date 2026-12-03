@@ -24,6 +24,8 @@ impl MultiDatabase {
             let tenure = self.authority()?;
             let ledgers = Arc::clone(&self.options.ledgers);
             let Ledgers::Holder(ledgers) = ledgers.as_ref() else { return Err(no_writer()); };
+            let signer = Arc::clone(&ledgers.signer);
+            let sign = move |message: &[u8]| crate::domain::sign_grant(signer.as_ref(), message);
             let epoch = tenure.epoch.0;
             let producer = crate::head::incarnation(self.options.database);
             let now = (self.clock)();
@@ -38,8 +40,8 @@ impl MultiDatabase {
                     continue;
                 }
                 let key = vault.generation(group);
-                let grant = match skip_busy(ledgers.database.condemn(epoch, producer, key, now).await)? {
-                    Some(Condemned::Grant(grant)) => grant,
+                let grant = match skip_busy(ledgers.database.condemn(epoch, producer, key, now, &sign).await)? {
+                    Some(Condemned::Grant(signed)) => signed.grant,
                     Some(Condemned::Settled) | None => continue,
                 };
                 vault.destroy(group, &grant).await?;
@@ -54,7 +56,8 @@ impl MultiDatabase {
                 && skip_busy(self.require_retired_unnamed(armed).await)?.is_some()
             {
                 let old = armed.retired_generation();
-                if let Some(Condemned::Grant(grant)) = skip_busy(ledgers.domain.condemn(epoch, producer, old, now).await)? {
+                if let Some(Condemned::Grant(signed)) = skip_busy(ledgers.domain.condemn(epoch, producer, old, now, &sign).await)? {
+                    let grant = signed.grant;
                     self.destroy_retired_generation(&grant).await?;
                     ledgers.domain.settle(&grant).await?;
                     reclaimed.retired_generation = Some(old.generation);

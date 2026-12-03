@@ -126,7 +126,7 @@ retired_generation_grace: Duration::from_secs(1),
     }).unwrap();
     let log: LogHandle = keepers.create(genesis).await.unwrap();
     log.claim(Epoch(1), ClaimKind::Writer).await.unwrap();
-    let mut writer: MultiDatabase = storage.residence(DATABASE, log.clone(), Epoch(1)).await.unwrap();
+    let mut writer: MultiDatabase = storage.residence(DATABASE, log.clone(), Epoch(1), rtdb_identity::NodeKey::generate().unwrap().signer()).await.unwrap();
     writer.open_from_root().await.unwrap();
 
     let mut cuts = Vec::new();

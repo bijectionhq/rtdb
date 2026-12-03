@@ -108,7 +108,7 @@ impl TestCell {
         log.claim(epoch, ClaimKind::Writer).await.map_err(|error| {
             Anomaly::new(AnomalyCategory::Unavailable, "rtdb.test-cell/claim", format!("The Writer claim failed: {error:?}"))
         })?;
-        let mut database = self.storage.residence(inc, log.clone(), epoch).await?;
+        let mut database = self.storage.residence(inc, log.clone(), epoch, rtdb_identity::NodeKey::generate()?.signer()).await?;
         database.open_from_root().await?;
         Ok(database)
     }

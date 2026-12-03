@@ -60,9 +60,27 @@ impl LeaseLedger {
     pub async fn end_lease(&self, session: [u8; 16]) -> Result<()> { self.0.end_lease(session).await }
 }
 
+/// The holder's signature over a grant: by the key whose digest is the holder's ballot identity on the log.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct GrantSignature {
+    /// SHA-256 of the signing key's SubjectPublicKeyInfo DER.
+    pub key_digest: [u8; 32],
+    /// The signature algorithm's name, as the signer reports it.
+    pub algorithm: String,
+    pub signature: Vec<u8>,
+}
+
+/// A grant as the ledger committed it, with the signature of the holder that committed it.
+pub struct SignedGrant {
+    pub grant: CondemnedKey,
+    pub signature: GrantSignature,
+    /// The bytes `signature` covers: the register's name and the key the grant condemns.
+    pub message: Vec<u8>,
+}
+
 /// What a grant request found.
 pub enum Condemned {
-    Grant(CondemnedKey),
+    Grant(SignedGrant),
     /// A destruction under an earlier grant was already settled.
     Settled,
 }
@@ -78,6 +96,7 @@ struct Register {
     states: BTreeMap<[u8; 32], (State, KeySettlements)>,
     sessions: BTreeMap<[u8; 16], SessionLease>,
     foreign_refs: BTreeSet<KeyName>,
+    signatures: BTreeMap<KeyName, GrantSignature>,
 }
 
 enum Step<T> {
@@ -147,14 +166,27 @@ impl KeyLedger {
         Ok(register.named(key, now))
     }
 
-    /// The grant that lets the key service destroy `key`, committed once; a retry returns the same grant.
+    /// The bytes a grant's signature covers in this register.
+    pub fn grant_message(&self, key: KeyName) -> Vec<u8> {
+        [format!("rtdb/key-grant/v1/{}\0", self.name).as_bytes(), &key.domain.0, &key.generation.to_be_bytes()].concat()
+    }
+
+    /// The grant that lets the key service destroy `key`, committed once with the signature `sign` makes over
+    /// [`Self::grant_message`]; a retry returns the same grant and signature.
     /// Refuses with `rtdb.storage/key-ledger-session-live` while a live lease or a foreign reference names it.
-    pub async fn condemn(&self, epoch: Epoch, producer: Incarnation, key: KeyName, now: Timestamp) -> Result<Condemned> {
+    pub async fn condemn(
+        &self, epoch: Epoch, producer: Incarnation, key: KeyName, now: Timestamp,
+        sign: &(dyn Fn(&[u8]) -> Result<GrantSignature> + Send + Sync),
+    ) -> Result<Condemned> {
         let name = Name::Key(key);
+        let message = self.grant_message(key);
         self.update(|register| {
             let state = register.state(key.domain);
             if let Some(grant) = state.retry_grant(&name) {
-                return Ok(Step::Keep(Condemned::Grant(CondemnedKey::from_committed(&state, grant).map_err(refusal)?)));
+                let grant = CondemnedKey::from_committed(&state, grant).map_err(refusal)?;
+                let signature = register.signatures.get(&key).cloned()
+                    .ok_or_else(|| Anomaly::fault("rtdb.storage/key-ledger-grant", "A committed grant carries no signature"))?;
+                return Ok(Step::Keep(Condemned::Grant(SignedGrant { grant, signature, message: message.clone() })));
             }
             if state.is_settled(&name) {
                 return Ok(Step::Keep(Condemned::Settled));
@@ -170,8 +202,10 @@ impl KeyLedger {
             let grant = grants.into_iter().next().ok_or_else(|| Anomaly::fault("rtdb.storage/key-ledger-grant",
                 "The released key was not eligible for a grant"))?;
             let condemned = CondemnedKey::from_committed(&state, grant).map_err(refusal)?;
+            let signature = sign(&message)?;
             register.put_state(key.domain, state);
-            Ok(Step::Write(Condemned::Grant(condemned)))
+            register.signatures.insert(key, signature.clone());
+            Ok(Step::Write(Condemned::Grant(SignedGrant { grant: condemned, signature, message: message.clone() })))
         }).await
     }
 
@@ -250,6 +284,7 @@ impl Register {
                 keys: lease.keys.iter().copied().map(WireKey::from).collect(),
             }).collect(),
             foreign_refs: self.foreign_refs.iter().copied().map(WireKey::from).collect(),
+            signatures: self.signatures.iter().map(|(key, signature)| (WireKey::from(*key), signature.clone())).collect(),
         }).map_err(invalid)
     }
 
@@ -269,6 +304,7 @@ impl Register {
                 keys: lease.keys.into_iter().map(KeyName::from).collect(),
             })).collect(),
             foreign_refs: wire.foreign_refs.into_iter().map(KeyName::from).collect(),
+            signatures: wire.signatures.into_iter().map(|(key, signature)| (KeyName::from(key), signature)).collect(),
         })
     }
 }
@@ -278,6 +314,7 @@ struct Wire {
     states: Vec<WireState>,
     sessions: Vec<WireLease>,
     foreign_refs: Vec<WireKey>,
+    signatures: Vec<(WireKey, GrantSignature)>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -392,17 +429,25 @@ mod tests {
         let ledger = ledger(&store);
         ledger.allocate(1, HOLDER, key(1)).await.unwrap();
         ledger.lease([1; 16], SessionLease { expires: Timestamp(100), roots: BTreeSet::new(), keys: BTreeSet::from([key(1)]) }).await.unwrap();
-        assert_eq!(ledger.condemn(1, HOLDER, key(1), Timestamp(99)).await.unwrap_err().code,
+        let signed = std::sync::atomic::AtomicUsize::new(0);
+        let sign = |message: &[u8]| {
+            signed.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(GrantSignature { key_digest: [3; 32], algorithm: "test".into(), signature: message.to_vec() })
+        };
+        assert_eq!(ledger.condemn(1, HOLDER, key(1), Timestamp(99), &sign).await.unwrap_err().code,
             "rtdb.storage/key-ledger-session-live");
 
-        let Condemned::Grant(first) = ledger.condemn(1, HOLDER, key(1), Timestamp(100)).await.unwrap() else {
+        let Condemned::Grant(first) = ledger.condemn(1, HOLDER, key(1), Timestamp(100), &sign).await.unwrap() else {
             panic!("an expired lease stops counting");
         };
-        let Condemned::Grant(again) = ledger.condemn(1, HOLDER, key(1), Timestamp(100)).await.unwrap() else {
+        assert_eq!(first.signature.signature, ledger.grant_message(key(1)), "the signature covers the register and the key");
+        let Condemned::Grant(again) = ledger.condemn(1, HOLDER, key(1), Timestamp(100), &sign).await.unwrap() else {
             panic!("an unsettled grant retries");
         };
-        assert_eq!(again.grant(), first.grant());
-        ledger.settle(&first).await.unwrap();
-        assert!(matches!(ledger.condemn(1, HOLDER, key(1), Timestamp(100)).await.unwrap(), Condemned::Settled));
+        assert_eq!(again.grant.grant(), first.grant.grant());
+        assert_eq!(again.signature, first.signature, "a retry returns the committed signature");
+        assert_eq!(signed.load(std::sync::atomic::Ordering::SeqCst), 1);
+        ledger.settle(&first.grant).await.unwrap();
+        assert!(matches!(ledger.condemn(1, HOLDER, key(1), Timestamp(100), &sign).await.unwrap(), Condemned::Settled));
     }
 }

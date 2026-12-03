@@ -18,12 +18,15 @@ use crate::{MultiDatabase, MultiOptions, journal::Stream, multi::fork::ForkMarke
 
 mod collection;
 mod dispatch;
+mod grant_signature;
 mod jobs;
 mod ledger_key;
 mod versioned;
 
 pub use collection::Collected;
 pub use ledger_key::ledger_generation;
+pub use grant_signature::verify_grant;
+pub(crate) use grant_signature::sign as sign_grant;
 pub(crate) use collection::{register_roots, registered_root, unregister_roots};
 pub(crate) use jobs::DomainJobs;
 pub use dispatch::{JobDispatcher, WorkerDirectory};
@@ -64,6 +67,8 @@ pub struct HolderLedgers {
     pub(crate) database: KeyLedger,
     pub(crate) domain: KeyLedger,
     pub(crate) grace: Duration,
+    /// The node identity's key: it signs every grant the holder commits.
+    pub(crate) signer: Arc<dyn rtdb_identity::Signer>,
 }
 
 /// Passive: the domain's collaborators, shared by every residence it opens.
@@ -103,14 +108,17 @@ impl DomainStorage {
         self.domain.clone()
     }
 
-    /// The cipher the domain's key ledgers are sealed under, opened once per `DomainStorage`.
-    async fn ledger_key(&self) -> Result<Arc<Cipher>> {
-        self.ledger_key.get_or_try_init(|| ledger_key::ledger_cipher(self.store.as_ref(), self.keys.as_ref(), &self.domain))
+    /// The cipher the domain's key ledgers are sealed under, opened once per `DomainStorage`; only a writer
+    /// residence's open creates it.
+    async fn ledger_key(&self, opener: ledger_key::Opener) -> Result<Arc<Cipher>> {
+        self.ledger_key.get_or_try_init(|| ledger_key::ledger_cipher(self.store.as_ref(), self.keys.as_ref(), &self.domain, opener))
             .await.cloned()
     }
 
-    async fn open(&self, inc: Uuid, log: Option<LogHandle>, tenure: Option<Epoch>) -> Result<MultiDatabase> {
-        let cipher = self.ledger_key().await?;
+    async fn open(&self, inc: Uuid, log: Option<LogHandle>, holder: Option<(Epoch, Arc<dyn rtdb_identity::Signer>)>) -> Result<MultiDatabase> {
+        let tenure = holder.as_ref().map(|(epoch, _)| *epoch);
+        let opener = if tenure.is_some() { ledger_key::Opener::Writer } else { ledger_key::Opener::Reader };
+        let cipher = self.ledger_key(opener).await?;
         let options = MultiOptions {
             database: inc,
             stream: log.as_ref().map_or(rtdb_stream_journal::StreamId(rtdb_lineage::Inc(inc).stream()), LogHandle::stream),
@@ -122,11 +130,12 @@ impl DomainStorage {
             memory: Arc::clone(&self.options.memory),
             buffers: Arc::clone(&self.options.buffers),
             stamps: Arc::clone(&self.options.stamps),
-            ledgers: Arc::new(match tenure {
-                Some(_) => Ledgers::Holder(HolderLedgers {
+            ledgers: Arc::new(match holder {
+                Some((_, signer)) => Ledgers::Holder(HolderLedgers {
                     database: KeyLedger::database(Arc::clone(&self.store), self.domain.as_str(), inc, Arc::clone(&cipher))?,
                     domain: KeyLedger::domain(Arc::clone(&self.store), self.domain.as_str(), cipher)?,
                     grace: self.options.retired_generation_grace,
+                    signer,
                 }),
                 None => Ledgers::Scratch(Arc::new(LeaseLedger::database(Arc::clone(&self.store), self.domain.as_str(), inc, cipher)?)),
             }),
@@ -138,11 +147,11 @@ impl DomainStorage {
 
     /// The register of `inc`, written as its holder or the collector: its writes prune what they supersede.
     pub(crate) async fn ledger(&self, inc: Uuid) -> Result<KeyLedger> {
-        KeyLedger::database(Arc::clone(&self.store), self.domain.as_str(), inc, self.ledger_key().await?)
+        KeyLedger::database(Arc::clone(&self.store), self.domain.as_str(), inc, self.ledger_key(ledger_key::Opener::Reader).await?)
     }
 
     async fn lease_ledger(&self, inc: Uuid) -> Result<LeaseLedger> {
-        LeaseLedger::database(Arc::clone(&self.store), self.domain.as_str(), inc, self.ledger_key().await?)
+        LeaseLedger::database(Arc::clone(&self.store), self.domain.as_str(), inc, self.ledger_key(ledger_key::Opener::Reader).await?)
     }
 
     /// Registers or renews `session`'s lease on the roots and keys of `inc` it holds; collection and key destruction
@@ -157,8 +166,10 @@ impl DomainStorage {
 
     /// The residence of `inc` under the Writer tenure the caller claimed at `epoch`. A fork child's first holder
     /// appends its `Forked` basis before the first `open_from_root`.
-    pub async fn residence(&self, inc: Uuid, log: LogHandle, epoch: Epoch) -> Result<MultiDatabase> {
-        let database = self.open(inc, Some(log), Some(epoch)).await?;
+    /// `signer` is the node identity's key, whose digest the log records as this holder's ballot identity; it signs the
+    /// grants the residence commits to its key ledgers.
+    pub async fn residence(&self, inc: Uuid, log: LogHandle, epoch: Epoch, signer: Arc<dyn rtdb_identity::Signer>) -> Result<MultiDatabase> {
+        let database = self.open(inc, Some(log), Some((epoch, signer))).await?;
         database.create_keys().await?;
         if let Some(marker) = ForkMarker::read(self.store.as_ref(), inc).await? {
             database.begin_fork(marker, epoch).await?;

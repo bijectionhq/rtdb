@@ -101,7 +101,7 @@ impl Cell {
     async fn writer(&self, inc: Uuid, log: &LogHandle, epoch: u64) -> MultiDatabase {
         let epoch = Epoch(epoch);
         log.claim(epoch, ClaimKind::Writer).await.unwrap();
-        let mut database = self.storage.residence(inc, log.clone(), epoch).await.unwrap();
+        let mut database = self.storage.residence(inc, log.clone(), epoch, rtdb_identity::NodeKey::generate().unwrap().signer()).await.unwrap();
         database.open_from_root().await.unwrap();
         database
     }
