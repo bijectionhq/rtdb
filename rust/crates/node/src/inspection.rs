@@ -254,8 +254,6 @@ fn source_message(message: Option<&SourceMessage>, render: bool) -> (&'static st
             ("type", ":attach-database".into()), ("db-name", edn::quoted(attach.db_name.as_deref().unwrap_or_default())),
             ("config", edn::quoted(&format!("{:?}", attach.config))),
         ]))),
-        Some(SourceMessage::Protobuf(SourceBody::ArtefactsAdded(artefacts))) => ("artefacts-added", render.then(|| artefacts_message(&ArtefactsMessage::Added(artefacts), false))),
-        Some(SourceMessage::Protobuf(SourceBody::ArtefactsRemoved(artefacts))) => ("artefacts-removed", render.then(|| artefacts_message(&ArtefactsMessage::Removed(artefacts), false))),
         Some(SourceMessage::Protobuf(SourceBody::DetachDatabase(detach))) => ("detach-database", render.then(|| edn::map([
             ("type", ":detach-database".into()), ("db-name", edn::quoted(detach.db_name.as_deref().unwrap_or_default())),
         ]))),
@@ -298,8 +296,6 @@ fn replica_message(message: &ReplicaBody, render: bool) -> Result<(&'static str,
             ("storage-epoch", block.storage_epoch.unwrap_or_default().to_string()), ("tries", tries(&block.tries)),
         ]))),
         ReplicaBody::NoOp(_) => ("no-op", render.then(|| "{:type :no-op}".into())),
-        ReplicaBody::ArtefactsAdded(artefacts) => ("artefacts-added", render.then(|| artefacts_message(&ArtefactsMessage::Added(artefacts), true))),
-        ReplicaBody::ArtefactsRemoved(artefacts) => ("artefacts-removed", render.then(|| artefacts_message(&ArtefactsMessage::Removed(artefacts), true))),
         ReplicaBody::TablesRetired(retired) => ("tables-retired", render.then(|| edn::map([
             ("type", ":tables-retired".into()),
             ("table-names", edn::vector(retired.table_names.iter().map(|name| edn::quoted(name)))),
@@ -311,23 +307,6 @@ fn replica_message(message: &ReplicaBody, render: bool) -> Result<(&'static str,
 fn tries_message(message: &proto::TriesAdded, replica: bool) -> String {
     let mut fields = vec![("type", ":tries-added".into()), ("storage-version", message.storage_version.unwrap_or_default().to_string()), ("storage-epoch", message.storage_epoch.unwrap_or_default().to_string()), ("tries", tries(&message.tries))];
     if replica { fields.push(("source-msg-id", message.source_msg_id.unwrap_or_default().to_string())); }
-    edn::map(fields)
-}
-enum ArtefactsMessage<'a> { Added(&'a proto::ArtefactsAdded), Removed(&'a proto::ArtefactsRemoved) }
-
-fn artefacts_message(message: &ArtefactsMessage<'_>, replica: bool) -> String {
-    let (kind, table_name, storage_version, storage_epoch, entries, source_msg_id) = match message {
-        ArtefactsMessage::Added(message) => (":artefacts-added", &message.table_name, message.storage_version, message.storage_epoch, &message.entries, message.source_msg_id),
-        ArtefactsMessage::Removed(message) => (":artefacts-removed", &message.table_name, message.storage_version, message.storage_epoch, &message.entries, message.source_msg_id),
-    };
-    let entries = edn::vector(entries.iter().map(|entry| {
-        let record = entry.record.clone().unwrap_or_default();
-        edn::map([("trie-key", edn::quoted(entry.trie_key.as_deref().unwrap_or_default())), ("kind", edn::quoted(record.kind())),
-            ("definition-id", edn::quoted(record.definition_id())), ("definition-version", record.definition_version().to_string())])
-    }));
-    let mut fields = vec![("type", kind.into()), ("table-name", edn::quoted(table_name.as_deref().unwrap_or_default())),
-        ("storage-version", storage_version.unwrap_or_default().to_string()), ("storage-epoch", storage_epoch.unwrap_or_default().to_string()), ("entries", entries)];
-    if replica { fields.push(("source-msg-id", source_msg_id.unwrap_or_default().to_string())); }
     edn::map(fields)
 }
 fn tries(tries: &[proto::TrieDetails]) -> String { edn::vector(tries.iter().map(|trie| edn::map([("table-name", edn::quoted(trie.table_name.as_deref().unwrap_or_default())), ("trie-key", edn::quoted(trie.trie_key.as_deref().unwrap_or_default())), ("data-file-size", trie.data_file_size.unwrap_or_default().to_string())]))) }

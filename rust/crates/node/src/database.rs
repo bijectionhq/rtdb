@@ -5,7 +5,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use rtdb_columnar::MemoryBudget;
 use rtdb_format::{PublishRecord, database::proto::{DatabaseConfig, database_config}, keys::TrieKey, log::proto::{ArtefactsAdded, ArtefactsRemoved}};
-use rtdb_index::{DerivedPublisher, PartitionState, catalog::{BoundedCatalog, Decision, PageCache}};
+use rtdb_index::{DerivedPublisher, PartitionState, catalog::{BoundedCatalog, Decision, PageCache}, fold_meta::FoldMetaLimits};
 use rtdb_maintenance::{ArtefactBuilder, ArtefactDatabase, ArtefactDriver, ArtefactHandle, ArtefactKind, ArtefactPublisher, CatalogSource, CollectionObserver, CompactionDriver, CompactionExecutor, CompactionHandle, CompactionJob, CompactionPublisher, CycleDriver, CycleHandle, CycleWorker, SegmentCompactor, SnapshotSource};
 use rtdb_replication::{PartitionLogs, ProgressMonitor, ReplicationDriver, ReplicationHandle, Role, TermHandle};
 use rtdb_storage::{IoRegion, ObjectStore, cache::{BufferPool, CacheBudget}};
@@ -506,7 +506,7 @@ impl DatabaseFactory {
             };
             // Open reads the newest Announce at or below the replica head, installs its catalog root and
             // replays at most `U` bytes of log above it, whatever the size of the database.
-            let recovered = rtdb_replication::open_from_root(&logs, incarnation, PageCache::new(CATALOG_PAGE_BYTES), self.options.trie, &cancellation).await?;
+            let recovered = rtdb_replication::open_from_root(&logs, incarnation, PageCache::new(CATALOG_PAGE_BYTES), self.options.trie, FoldMetaLimits::default(), &cancellation).await?;
             #[cfg(feature = "checkpoint-bench")]
             eprintln!("RTDB_CHECKPOINT_RECOVERY_MEMORY {}", serde_json::json!({
                 "database": &name,
@@ -798,7 +798,7 @@ impl ArtefactPublisher for PublishArtefacts {
 #[async_trait]
 impl DerivedPublisher for PublishArtefacts {
     async fn publish_derived(&self, record: PublishRecord) -> Result<Decision> {
-        self.replication.term().ok_or_else(not_leading)?.publish(record).await
+        self.replication.term().ok_or_else(not_leading)?.publish_derived(record).await
     }
 }
 struct TermRegion { term: Term, cancellation: CancellationToken, ordered: Option<CycleHandle>, tasks: JoinSet<Result<()>> }
