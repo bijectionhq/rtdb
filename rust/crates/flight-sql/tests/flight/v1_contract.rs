@@ -1351,7 +1351,9 @@ fn an_administrator_runs_a_key_reclamation_pass_on_the_multi_holder() {
         let body = ReclaimKeysRequest { deployment: "xtdb".into() }.encode_to_vec().into();
         let reply = client.action("rtdb.admin.v1.ReclaimKeys", body).await.unwrap();
         let reclaimed = ReclaimedKeys::decode(reply[0].body.clone()).unwrap();
-        assert_eq!(reclaimed, ReclaimedKeys { deployment: "xtdb".into(), custody_groups: Vec::new(), retired_generation: None });
+        assert_eq!(reclaimed, ReclaimedKeys {
+            deployment: "xtdb".into(), custody_groups: Vec::new(), retired_generation: None, forced_unreadable: Vec::new(),
+        });
         drop(client);
         fixture.shutdown().await.unwrap();
     });

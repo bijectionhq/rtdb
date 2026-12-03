@@ -13,6 +13,7 @@ mod node;
 mod backends;
 mod runtime;
 mod metrics;
+mod erasure;
 mod health;
 pub use health::{HealthChecks, HealthResponse};
 #[cfg(feature = "pg-source")]
@@ -34,6 +35,8 @@ pub use database::{ApplicationPlacement, CompactionRelay, Database};
 pub mod serving;
 #[cfg(feature = "multi")]
 mod multi_serving;
+#[cfg(feature = "multi")]
+pub use rtdb_db::ReclaimedKeys;
 #[cfg(feature = "multi")]
 pub use multi_serving::{DomainRootLeases, FollowerStoreDelivery, ManagedCheckpointRead, MultiFollower, MultiFollowerProgress, MultiServing, MultiWriteAdmission, MultiWriteRoute, WriterWorkGate};
 #[cfg(all(feature = "multi", any(test, feature = "testing")))]

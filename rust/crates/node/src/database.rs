@@ -73,6 +73,7 @@ pub struct Database {
     ordered_cycle: Option<OrderedIndexCycle>,
     cancellation: CancellationToken,
     io: Arc<IoRegion>,
+    forced_unreadable: Arc<crate::erasure::ForcedUnreadable>,
 }
 
 impl Database {
@@ -124,6 +125,18 @@ impl Database {
     pub async fn destroy_retired_token_key(&self, _generation: u64) -> Result<()> {
         Err(Anomaly::unsupported("rtdb/token-key-destruction",
             "A token key is destroyed with its data generation, under a reclamation grant (destroy_retired_generation)"))
+    }
+
+    /// Runs one key reclamation pass on the serving driver, counting and logging every incarnation its erasure deadline
+    /// left unreadable.
+    #[cfg(feature = "multi")]
+    pub async fn reclaim_keys(&self, cancellation: &CancellationToken) -> Result<rtdb_db::ReclaimedKeys> {
+        let driver = self.serving_driver().ok_or_else(|| Anomaly::unsupported(
+            "rtdb/key-reclamation", "The attachment holds no key ledgers",
+        ))?;
+        let reclaimed = driver.reclaim_keys(cancellation).await?;
+        self.forced_unreadable.record(&self.name, reclaimed.retired_generation, &reclaimed.forced_unreadable);
+        Ok(reclaimed)
     }
 
     fn key_rotation_driver(&self) -> Result<&dyn crate::serving::ServingDriver> {
@@ -406,6 +419,7 @@ pub(crate) struct DatabaseFactory {
     pub artefact_kinds: Vec<Arc<dyn ArtefactKind>>,
     pub accelerators: Arc<[Arc<dyn rtdb_query::ScanAccelerator>]>,
     pub compaction_slots: Option<Arc<Semaphore>>,
+    pub forced_unreadable: Arc<crate::erasure::ForcedUnreadable>,
 }
 
 /// Publishes a compaction a read-only database produced through the database's writer, which alone may append it.
@@ -663,7 +677,8 @@ impl DatabaseFactory {
                 custody_provider: Default::default(), replica_read_index: opened_logs.replica_read_index,
                 await_authority: opened_logs.await_authority,
                 transaction_admission: RwLock::default(), submitted_bytes: AtomicU64::new(0),
-                query_cpu, fragment_residence, compaction, artefacts, ordered_cycle, cancellation: cancellation.clone(), io: Arc::clone(&io) });
+                query_cpu, fragment_residence, compaction, artefacts, ordered_cycle, cancellation: cancellation.clone(), io: Arc::clone(&io),
+                forced_unreadable: Arc::clone(&self.forced_unreadable) });
             let driver = DatabaseDriver { database: Arc::clone(&database), replication: replica_driver, compactor,
                 artefacts: artefact_drivers, live_artefacts, supervisor, logs: opened_logs.drivers, log_cancellation };
             Ok(OpenedDatabase { database, driver, secondaries })

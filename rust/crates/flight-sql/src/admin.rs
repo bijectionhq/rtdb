@@ -314,20 +314,8 @@ impl Service {
                     )
                     .map_err(error::anomaly)?;
                 let database = catalog.database(&request.deployment).map_err(error::anomaly)?;
-                let reclaimed = match database.serving_driver() {
-                    Some(driver) => driver.reclaim_keys(&call.cancellation).await,
-                    None => Err(rtdb_types::Anomaly::unsupported(
-                        "rtdb/key-reclamation",
-                        "The attachment holds no key ledgers",
-                    )),
-                }
-                .map_err(error::anomaly)?;
-                Ok(proto::ReclaimedKeys {
-                    deployment: request.deployment,
-                    custody_groups: reclaimed.custody_groups.into_iter().map(Vec::from).collect(),
-                    retired_generation: reclaimed.retired_generation,
-                }
-                .encode_to_vec())
+                let reclaimed = database.reclaim_keys(&call.cancellation).await.map_err(error::anomaly)?;
+                Ok(reclaimed_keys(request.deployment, reclaimed).encode_to_vec())
             }
             _ => Err(error::unsupported("admin")),
         }
@@ -349,6 +337,15 @@ impl Service {
             .default_checkpoint_restore_directory
             .as_deref()
             .ok_or_else(|| error::unsupported("default-checkpoint-restore"))
+    }
+}
+
+fn reclaimed_keys(deployment: String, reclaimed: rtdb_node::ReclaimedKeys) -> proto::ReclaimedKeys {
+    proto::ReclaimedKeys {
+        deployment,
+        custody_groups: reclaimed.custody_groups.into_iter().map(Vec::from).collect(),
+        retired_generation: reclaimed.retired_generation,
+        forced_unreadable: reclaimed.forced_unreadable.into_iter().map(|inc| inc.as_bytes().to_vec()).collect(),
     }
 }
 
@@ -379,4 +376,26 @@ fn deployment_incarnation(bytes: &[u8]) -> Result<Uuid, Status> {
         .ok()
         .filter(|incarnation| !incarnation.is_nil())
         .ok_or_else(|| error::incorrect("A nonzero deployment incarnation UUID is required"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_reclaim_keys_reply_lists_each_forced_unreadable_incarnation_as_16_bytes() {
+        let (child, parent) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let reclaimed = rtdb_node::ReclaimedKeys {
+            custody_groups: vec![[7; 16]],
+            retired_generation: Some(3),
+            forced_unreadable: vec![child, parent],
+        };
+        let reply = proto::ReclaimedKeys::decode(reclaimed_keys("xtdb".into(), reclaimed).encode_to_vec().as_slice()).unwrap();
+        assert_eq!(reply, proto::ReclaimedKeys {
+            deployment: "xtdb".into(),
+            custody_groups: vec![vec![7; 16]],
+            retired_generation: Some(3),
+            forced_unreadable: vec![child.as_bytes().to_vec(), parent.as_bytes().to_vec()],
+        });
+    }
 }
