@@ -748,6 +748,7 @@ contract LedgerBackedObjectCollection {
         -- Settlement records provider deletion or conclusive absence in a later ledger revision.
         -- The comparison that first settles a key records its exact revision with the settled allocation.
         -- A retry or successor read preserves that first revision.
+        -- A key effect reads back the committed grant and confirms destruction for its exact domain and generation.
 
     @invariant RecoverableRemoval
         -- A successor retries committed grants whose settlement has yet to reach the ledger.

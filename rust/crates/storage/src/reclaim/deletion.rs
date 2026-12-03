@@ -1,12 +1,14 @@
 use std::sync::Arc;
 
-use rtdb_reclaim::{Grant, Incarnation};
+use rtdb_crypt::{KeyService, condemned_generation};
+use rtdb_reclaim::{Grant, Incarnation, erase::CondemnedKey};
+use rtdb_types::Anomaly;
 
 use crate::{Error, ObjectKey, ObjectStore, Result};
 
 use super::{
     Settled,
-    ledger::{CommittedGrant, ReclamationLedger},
+    ledger::{CommittedGrant, ReclamationLedger, refusal},
     trace::observe_delete,
 };
 
@@ -52,6 +54,31 @@ impl GrantedDeletion {
             outcome,
         }
     }
+}
+
+/// Destroys a committed key grant using the configured service for this ledger's residence.
+/// The writer supplies this grant after applying its history mirror.
+pub async fn destroy_key_grant(
+    ledger: &ReclamationLedger,
+    service: &dyn KeyService,
+    grant: &CommittedGrant,
+) -> rtdb_types::Result<ConfirmedDeletion> {
+    let snapshot = ledger.read().await?;
+    let authority =
+        CondemnedKey::from_committed(snapshot.state(), grant.grant().clone()).map_err(refusal)?;
+    let expected = condemned_generation(&authority);
+    if service.destroy(&authority).await?.generation != expected {
+        return Err(Anomaly::fault(
+            "rtdb.storage/key-destruction-generation",
+            "The key provider confirmed a different generation",
+        ));
+    }
+    let outcome = Settled::Deleted;
+    observe_delete(grant.grant(), outcome);
+    Ok(ConfirmedDeletion {
+        grant: grant.grant().clone(),
+        outcome,
+    })
 }
 
 impl ReclamationDeleter {

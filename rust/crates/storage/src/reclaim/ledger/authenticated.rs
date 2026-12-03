@@ -1877,6 +1877,83 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn ledger_key_destructor_requires_a_committed_grant_and_exact_provider_confirmation() {
+        use rtdb_crypt::{KeyService, LocalKeyService};
+
+        use crate::reclaim::deletion::destroy_key_grant;
+
+        let database = Incarnation([14; 32]);
+        let producer = Incarnation([15; 32]);
+        let cipher = Arc::new(Cipher::new(&[8; 32]).unwrap());
+        let ledger = ReclamationLedger::new(Ledger::memory(), database, Arc::clone(&cipher));
+        let foreign = ReclamationLedger::new(Ledger::memory(), Incarnation([16; 32]), cipher);
+        let key = KeyName {
+            domain: database,
+            generation: 1,
+        };
+        let name = Name::Key(key);
+        ledger
+            .initialize_with_erasure(
+                1,
+                Some(ErasureKeyBirth {
+                    producer,
+                    generation: 1,
+                }),
+                Bytes::new(),
+            )
+            .await
+            .unwrap();
+        foreign.initialize(1, Bytes::new()).await.unwrap();
+        let snapshot = ledger.read().await.unwrap();
+        let released = release_allocation(snapshot.state(), producer, &name).unwrap();
+        snapshot
+            .cas(released, "release_allocation", &[])
+            .await
+            .unwrap();
+        let GrantOutcome::Committed { grants, .. } = ledger
+            .read()
+            .await
+            .unwrap()
+            .grant(1, &EmptyEdges, std::slice::from_ref(&name))
+            .await
+            .unwrap()
+        else {
+            panic!("the released key needs a committed grant");
+        };
+        let [grant] = grants.as_slice() else {
+            panic!("expected the exact key grant");
+        };
+
+        let service = LocalKeyService::default();
+        let other = KeyName {
+            generation: 2,
+            ..key
+        };
+        service.create(key).await.unwrap();
+        service.create(other).await.unwrap();
+        assert!(destroy_key_grant(&foreign, &service, grant).await.is_err());
+        assert!(!service.destroyed(key).await.unwrap());
+        assert_eq!(
+            ledger.read().await.unwrap().key_settlement_revision(&key),
+            None,
+        );
+
+        let confirmed = destroy_key_grant(&ledger, &service, grant).await.unwrap();
+        assert!(service.destroyed(key).await.unwrap());
+        assert!(!service.destroyed(other).await.unwrap());
+        let before = ledger.read().await.unwrap();
+        let first = before.revision() + 1;
+        assert_eq!(
+            before.settle(&confirmed).await.unwrap(),
+            CasOutcome::Committed { revision: first }
+        );
+        assert_eq!(
+            ledger.read().await.unwrap().key_settlement_revision(&key),
+            Some(first)
+        );
+    }
+
+    #[tokio::test]
     async fn ledger_epoch_install_preserves_the_erasure_subrecord() {
         let ledger = ReclamationLedger::new(
             Ledger::memory(),

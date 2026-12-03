@@ -5798,6 +5798,7 @@ dependencies = [
  "percent-encoding",
  "ring",
  "rtdb-columnar",
+ "rtdb-crypt",
  "rtdb-format",
  "rtdb-reclaim",
  "rtdb-types",
