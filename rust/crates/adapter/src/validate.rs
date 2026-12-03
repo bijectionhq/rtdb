@@ -245,11 +245,15 @@ pub(super) fn hold(request: &proto::HoldRequest) -> Result<(), Status> {
 }
 
 pub(super) fn handoff(request: &proto::HandoffRequest) -> Result<(), Status> {
-    incarnation(&request.incarnation)?;
-    require(
-        request.from_epoch.is_some(),
-        "missing adapter predecessor epoch",
-    )
+    incarnation(&request.incarnation)
+}
+
+pub(super) fn handoff_cut(cut: Option<&proto::Cut>, incarnation: &[u8]) -> Result<(), Status> {
+    outcome_cut(cut, incarnation)?;
+    if !cut.is_some_and(valid_read_cut) {
+        return Err(Status::internal("invalid adapter handoff cut"));
+    }
+    Ok(())
 }
 
 pub(super) fn read_page(

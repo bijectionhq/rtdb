@@ -321,6 +321,7 @@ message HoldReply {
 
 message HandoffRequest {
   bytes incarnation = 1;
+  // When absent, the authorized handoff resolves the current epoch in order.
   optional uint64 from_epoch = 2;
 }
 
@@ -404,6 +405,7 @@ message Refusal {
     Empty clock_exhausted = 22;
     BasisAfterPredecessor basis_after_predecessor = 23;
     CounterType counter_type = 24;
+    Empty epoch_exhausted = 26;
   }
   // Present for a refusal durably recorded in Submit history.
   Cut recorded_cut = 25;

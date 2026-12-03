@@ -46,6 +46,8 @@ The `Backend` performs authorization and executes the request through the ordere
 For Submit, the transport calls `SubmitBackend::bind_writer` once at admission and passes that `WriterBinding` to every ordered submission.
 The backend must check this incarnation and epoch at ordered append and return a typed fence after a handoff supersedes the binding.
 The handoff backend orders publication of the new writer binding with its reply at the committed cut.
+An initial handoff can omit `from_epoch` so the same ordered operation resolves the authenticated current writer.
+A supplied epoch is the caller's predecessor fence.
 It returns domain refusals as `proto::refusal::Reason`.
 Submit supplies the complete batch, including conditions and fallbacks, to the resolver in a single call.
 A grouped condition checks every bounded add or every assertion at the same predecessor.

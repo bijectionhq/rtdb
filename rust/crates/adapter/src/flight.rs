@@ -203,7 +203,9 @@ pub trait Backend: SubmitBackend {
     async fn wait_for_changes(&self, request: &proto::ChangesRequest, observed: u64)
     -> Outcome<()>;
     async fn hold(&self, request: proto::HoldRequest) -> Outcome<proto::Cut>;
-    async fn handoff(&self, request: proto::HandoffRequest) -> Outcome<proto::Handoff>;
+    /// Return the ordered operation's authenticated predecessor epoch and committed handoff.
+    /// Resolve an omitted epoch against that predecessor and claim its successor.
+    async fn handoff(&self, request: proto::HandoffRequest) -> Outcome<(Epoch, proto::Handoff)>;
 }
 
 /// Serve one admitted Read exchange. The reader opens the authorized snapshot
@@ -484,11 +486,13 @@ async fn unary(
             let incarnation = request.incarnation.clone();
             let predecessor = request.from_epoch;
             let outcome = match backend.handoff(request).await {
-                Ok(handoff) => {
-                    validate::outcome_cut(handoff.cut.as_ref(), &incarnation)?;
-                    if predecessor.is_none_or(|epoch| handoff.epoch <= epoch) {
+                Ok((observed, handoff)) => {
+                    validate::handoff_cut(handoff.cut.as_ref(), &incarnation)?;
+                    if predecessor.is_some_and(|epoch| epoch != observed.0)
+                        || observed.0.checked_add(1) != Some(handoff.epoch)
+                    {
                         return Err(Status::internal(
-                            "adapter handoff did not advance its epoch",
+                            "adapter handoff did not claim the next epoch",
                         ));
                     }
                     Outcome::HandedOff(handoff)

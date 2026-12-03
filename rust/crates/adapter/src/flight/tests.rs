@@ -257,11 +257,19 @@ impl Backend for TestBackend {
         Ok(self.recorded_hold.clone())
     }
 
-    async fn handoff(&self, request: proto::HandoffRequest) -> Outcome<proto::Handoff> {
-        assert_eq!(request.from_epoch, Some(7));
+    async fn handoff(&self, request: proto::HandoffRequest) -> Outcome<(Epoch, proto::Handoff)> {
+        let current = self.writer_epoch.load(Ordering::Acquire);
+        if request.from_epoch.is_some_and(|epoch| epoch != current) {
+            return Err(proto::refusal::Reason::Fenced(proto::refusal::Fenced {
+                epoch: Some(current),
+            }));
+        }
+        if current == u64::MAX {
+            return Err(proto::refusal::Reason::EpochExhausted(proto::Empty {}));
+        }
         self.writer_epoch
             .store(self.handed_off.epoch, Ordering::Release);
-        Ok(self.handed_off.clone())
+        Ok((Epoch(current), self.handed_off.clone()))
     }
 }
 
@@ -604,6 +612,113 @@ async fn adapter_feed_single_request_verbs_return_typed_replies() {
 }
 
 #[tokio::test]
+async fn adapter_handoff_initial_request_uses_the_authenticated_epoch() {
+    let mut backend = TestBackend::new();
+    backend.writer_epoch.store(42, Ordering::Release);
+    backend.handed_off.epoch = 43;
+    for (from_epoch, expected) in [(Some(7), 42), (None, 43)] {
+        let request = proto::HandoffRequest {
+            incarnation: Bytes::from_static(&INCARNATION),
+            from_epoch,
+        };
+        let mut output = exchange(
+            backend.clone(),
+            schema("rtdb.adapter.v1.handoff"),
+            stream::iter([frame(request, Rows::empty())]),
+        )
+        .unwrap();
+        check_schema(&output.next().await.unwrap().unwrap()).unwrap();
+        let reply: proto::HandoffReply =
+            decode_control(output.next().await.unwrap().unwrap()).unwrap();
+        match (from_epoch, reply.outcome) {
+            (None, Some(proto::handoff_reply::Outcome::HandedOff(handoff))) => {
+                assert_eq!(handoff.epoch, expected);
+                assert_eq!(handoff.cut, Some(cut(2)));
+            }
+            (
+                Some(_),
+                Some(proto::handoff_reply::Outcome::Refusal(proto::Refusal {
+                    reason: Some(proto::refusal::Reason::Fenced(fenced)),
+                    ..
+                })),
+            ) => assert_eq!(fenced.epoch, Some(expected)),
+            (_, outcome) => panic!("unexpected handoff outcome {outcome:?}"),
+        }
+        assert!(output.next().await.is_none());
+    }
+}
+
+#[tokio::test]
+async fn adapter_handoff_initial_request_rejects_a_non_successor_epoch() {
+    for epoch in [42, 44] {
+        let mut backend = TestBackend::new();
+        backend.writer_epoch.store(42, Ordering::Release);
+        backend.handed_off.epoch = epoch;
+        let request = proto::HandoffRequest {
+            incarnation: Bytes::from_static(&INCARNATION),
+            from_epoch: None,
+        };
+        let mut output = exchange(
+            backend,
+            schema("rtdb.adapter.v1.handoff"),
+            stream::iter([frame(request, Rows::empty())]),
+        )
+        .unwrap();
+        let error = output.next().await.unwrap().unwrap_err();
+        assert_eq!(error.code(), tonic::Code::Internal);
+        assert_eq!(
+            error.message(),
+            "adapter handoff did not claim the next epoch"
+        );
+    }
+}
+
+#[tokio::test]
+async fn adapter_handoff_rejects_a_genesis_cut_with_an_assigned_time() {
+    let mut backend = TestBackend::new();
+    backend.handed_off.cut = Some(cut(0));
+    let request = proto::HandoffRequest {
+        incarnation: Bytes::from_static(&INCARNATION),
+        from_epoch: None,
+    };
+    let mut output = exchange(
+        backend,
+        schema("rtdb.adapter.v1.handoff"),
+        stream::iter([frame(request, Rows::empty())]),
+    )
+    .unwrap();
+    let error = output.next().await.unwrap().unwrap_err();
+    assert_eq!(error.code(), tonic::Code::Internal);
+    assert_eq!(error.message(), "invalid adapter handoff cut");
+}
+
+#[tokio::test]
+async fn adapter_handoff_reports_exhaustion_as_a_typed_refusal() {
+    let backend = TestBackend::new();
+    backend.writer_epoch.store(u64::MAX, Ordering::Release);
+    let request = proto::HandoffRequest {
+        incarnation: Bytes::from_static(&INCARNATION),
+        from_epoch: None,
+    };
+    let mut output = exchange(
+        backend,
+        schema("rtdb.adapter.v1.handoff"),
+        stream::iter([frame(request, Rows::empty())]),
+    )
+    .unwrap();
+    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
+    let reply: proto::HandoffReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    assert!(matches!(
+        reply.outcome,
+        Some(proto::handoff_reply::Outcome::Refusal(proto::Refusal {
+            reason: Some(proto::refusal::Reason::EpochExhausted(_)),
+            ..
+        }))
+    ));
+    assert!(output.next().await.is_none());
+}
+
+#[tokio::test]
 async fn adapter_control_replies_reject_a_hold_at_or_before_its_cursor() {
     let mut backend = TestBackend::new();
     backend.recorded_hold = cut(1);
@@ -652,7 +767,10 @@ async fn adapter_control_replies_reject_handoffs_for_another_incarnation_or_epoc
     .unwrap();
     let error = output.next().await.unwrap().unwrap_err();
     assert_eq!(error.code(), tonic::Code::Internal);
-    assert_eq!(error.message(), "adapter handoff did not advance its epoch");
+    assert_eq!(
+        error.message(),
+        "adapter handoff did not claim the next epoch"
+    );
 }
 
 #[tokio::test]
