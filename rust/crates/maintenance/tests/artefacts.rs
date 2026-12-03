@@ -1,15 +1,15 @@
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
-use rtdb_format::log::proto::{ArtefactRecord, ArtefactScope, ArtefactsAdded, ArtefactsRemoved};
+use rtdb_format::log::proto::{ArtefactRecord, ArtefactScope};
 use rtdb_index::{CatalogTrie, DerivedPublisher, PartitionState, PartitionValue, TableCatalog, TrieCatalog, TrieState,
     catalog::{BoundedCatalog, Decision, PageCache}, fold_meta::FoldMeta};
 use rtdb_format::PublishRecord;
 use rtdb_format::keys::{ArtefactOwner, TableSlug, TrieKey};
-use rtdb_maintenance::{ArtefactBuilder, ArtefactDefinition, ArtefactDriver, ArtefactJob, ArtefactPublisher, SnapshotSource, available_artefact_jobs, retired_artefacts, stray_artefacts};
+use rtdb_maintenance::{ArtefactBuilder, ArtefactDefinition, ArtefactDriver, ArtefactJob, SnapshotSource, available_artefact_jobs, retired_artefacts, stray_artefacts};
 use rtdb_storage::{ObjectKey, ObjectStore};
 use rtdb_trie::TrieConfig;
-use rtdb_types::{Result, SourcePosition, StorageEpoch, StorageVersion, TableRef, Timestamp, kernel::{Incarnation, Pos}};
+use rtdb_types::{Result, StorageEpoch, StorageVersion, TableRef, Timestamp, kernel::{Incarnation, Pos}};
 use tokio_util::sync::CancellationToken;
 
 fn table() -> TableRef { TableRef::new("public", "docs") }
@@ -65,20 +65,6 @@ struct Applying(Arc<PartitionState>);
 #[async_trait]
 impl DerivedPublisher for Applying {
     async fn publish_derived(&self, _: PublishRecord) -> Result<Decision> { panic!("the test builders record their own artefacts") }
-}
-#[async_trait]
-impl ArtefactPublisher for Applying {
-    async fn publish(&self, message: ArtefactsAdded) -> Result<SourcePosition> {
-        assert_eq!(message.storage_version, Some(7));
-        let table = rtdb_format::catalog::legacy_table_ref(message.table_name.as_deref().unwrap()).unwrap();
-        self.0.add_artefacts(&table, message.entries.into_iter().map(|entry| (entry.trie_key.unwrap().parse().unwrap(), entry.record.unwrap())).collect());
-        Ok(SourcePosition(1))
-    }
-    async fn remove(&self, message: ArtefactsRemoved) -> Result<SourcePosition> {
-        let table = rtdb_format::catalog::legacy_table_ref(message.table_name.as_deref().unwrap()).unwrap();
-        self.0.remove_artefacts(&table, message.entries.into_iter().map(|entry| (entry.trie_key.unwrap().parse().unwrap(), entry.record.unwrap())).collect());
-        Ok(SourcePosition(2))
-    }
 }
 
 #[tokio::test]

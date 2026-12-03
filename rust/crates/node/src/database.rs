@@ -4,9 +4,9 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use rtdb_columnar::MemoryBudget;
-use rtdb_format::{PublishRecord, database::proto::{DatabaseConfig, database_config}, keys::TrieKey, log::proto::{ArtefactsAdded, ArtefactsRemoved}};
+use rtdb_format::{PublishRecord, database::proto::{DatabaseConfig, database_config}, keys::TrieKey};
 use rtdb_index::{DerivedPublisher, PartitionState, catalog::{BoundedCatalog, Decision, PageCache}, fold_meta::FoldMetaLimits};
-use rtdb_maintenance::{ArtefactBuilder, ArtefactDatabase, ArtefactDriver, ArtefactHandle, ArtefactKind, ArtefactPublisher, CatalogSource, CollectionObserver, CompactionDriver, CompactionExecutor, CompactionHandle, CompactionJob, CompactionPublisher, CycleDriver, CycleHandle, CycleWorker, SegmentCompactor, SnapshotSource};
+use rtdb_maintenance::{ArtefactBuilder, ArtefactDatabase, ArtefactDriver, ArtefactHandle, ArtefactKind, CatalogSource, CollectionObserver, CompactionDriver, CompactionExecutor, CompactionHandle, CompactionJob, CompactionPublisher, CycleDriver, CycleHandle, CycleWorker, SegmentCompactor, SnapshotSource};
 use rtdb_replication::{PartitionLogs, ProgressMonitor, ReplicationDriver, ReplicationHandle, Role, TermHandle};
 use rtdb_storage::{IoRegion, ObjectStore, cache::{BufferPool, CacheBudget}};
 use rtdb_tx::{ResolveContext, TransactionAuthorization};
@@ -584,7 +584,7 @@ impl DatabaseFactory {
             let mut live_artefacts = Vec::new();
             for (kind, builder) in builders {
                 if builder.builds_live_pages() && !builder.prepares_serving_search() { live_artefacts.push(Arc::clone(&builder)); }
-                let publisher = Arc::new(PublishArtefacts { replication: replication.clone(), cancellation: cancellation.clone() });
+                let publisher = Arc::new(PublishArtefacts { replication: replication.clone() });
                 let (driver, handle) = ArtefactDriver::new(Arc::clone(&snapshots), builder, publisher, (resources.storage_version, resources.storage_epoch), kind.name(), Arc::clone(&resources.store),
                     self.options.artefact_threads.max(1), self.options.command_capacity, self.options.automatic_artefacts)?;
                 artefact_drivers.push(driver);
@@ -786,15 +786,7 @@ impl CatalogSource for PartitionCatalog {
         self.partition.value().head().map_or_else(|_| Arc::clone(&self.opened), |head| head.catalog)
     }
 }
-struct PublishArtefacts { replication: ReplicationHandle, cancellation: CancellationToken }
-#[async_trait]
-impl ArtefactPublisher for PublishArtefacts {
-    async fn publish(&self, message: ArtefactsAdded) -> Result<SourcePosition> { self.replication.publish_artefacts(message, &self.cancellation).await }
-    /// A derived file leaves the catalog with the trie it extends, so there is no removal record to append.
-    async fn remove(&self, _message: ArtefactsRemoved) -> Result<SourcePosition> {
-        Err(Anomaly::unsupported("rtdb.node/artefact-removal", "Derived files leave the catalog with the trie they extend"))
-    }
-}
+struct PublishArtefacts { replication: ReplicationHandle }
 #[async_trait]
 impl DerivedPublisher for PublishArtefacts {
     async fn publish_derived(&self, record: PublishRecord) -> Result<Decision> {

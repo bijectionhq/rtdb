@@ -3,10 +3,10 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use futures::{FutureExt, StreamExt, future::BoxFuture, stream::FuturesUnordered};
-use rtdb_format::{keys::{ArtefactOwner, ArtefactPack, TableSlug, TrieKey}, log::proto::{ArtefactEntry, ArtefactRecord, ArtefactScope, ArtefactsAdded, ArtefactsRemoved}};
+use rtdb_format::{keys::{ArtefactOwner, ArtefactPack, TableSlug, TrieKey}, log::proto::{ArtefactRecord, ArtefactScope}};
 use rtdb_index::{PartitionValue, TrieCatalog, TrieState, catalog::Decision};
 use rtdb_storage::{HeldView, IoRegion, ObjectKey, ObjectStore};
-use rtdb_types::{Anomaly, AnomalyCategory, Result, SourcePosition, StorageEpoch, StorageVersion, TableRef};
+use rtdb_types::{Anomaly, AnomalyCategory, Result, StorageEpoch, StorageVersion, TableRef};
 use tokio::sync::{Semaphore, mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
@@ -103,16 +103,13 @@ pub trait ArtefactKind: Send + Sync {
     fn builder(&self, database: ArtefactDatabase) -> Result<Arc<dyn ArtefactBuilder>>;
 }
 
-#[async_trait]
-pub trait ArtefactPublisher: rtdb_index::DerivedPublisher {
-    /// Completes after the source record is durably appended and admitted processing has applied it.
-    async fn publish(&self, message: ArtefactsAdded) -> Result<SourcePosition>;
-    /// Completes after the removal is durably appended and admitted processing has applied it.
-    async fn remove(&self, message: ArtefactsRemoved) -> Result<SourcePosition>;
-    /// Holds the recovery gate through durable source append and releases it before waiting for application.
-    async fn remove_with_recovery_gate(&self, _message: ArtefactsRemoved, _gate: Arc<dyn Send + Sync>) -> Result<SourcePosition> {
-        Err(Anomaly::unsupported("rtdb.maintenance/search-prune", "The artefact publisher cannot submit a prune under the recovery gate"))
-    }
+/// Where the lane records the files it builds: every derived publication goes through the writer's catalog.
+pub trait ArtefactPublisher: rtdb_index::DerivedPublisher {}
+impl<T: rtdb_index::DerivedPublisher + ?Sized> ArtefactPublisher for T {}
+
+/// Unrecords `records`, whose definitions have left force, from their tries.
+async fn retire_derived(_publisher: &dyn ArtefactPublisher, _table: &TableRef, _records: Vec<(TrieKey, ArtefactRecord)>) -> Result<()> {
+    Err(Anomaly::unsupported("rtdb/derived-retirement-pending", "The catalog cannot yet retire a derived file whose definition left force"))
 }
 
 /// Whether a definition wants an artefact on a trie: above level 0, other than a level-1 current trie below the file size target, which is rewritten within a block or two, and historical only for a historical definition.
@@ -254,7 +251,7 @@ pub struct ArtefactDriver {
 }
 
 /// How the lane retires its kind's artefacts; `looked` is `None` until its first look, which covers every table.
-struct Retirement { kind: String, store: Arc<dyn ObjectStore>, publisher: Arc<dyn ArtefactPublisher>, storage: (StorageVersion, StorageEpoch), looked: Option<BTreeMap<TableRef, BTreeSet<(String, i64)>>>, again: BTreeSet<TableRef> }
+struct Retirement { kind: String, store: Arc<dyn ObjectStore>, publisher: Arc<dyn ArtefactPublisher>, looked: Option<BTreeMap<TableRef, BTreeSet<(String, i64)>>>, again: BTreeSet<TableRef> }
 
 impl Retirement {
     /// Retires the artefacts of every table whose definitions changed since the last look or that is to be looked at again, or of every table on the first look.
@@ -277,10 +274,7 @@ impl Retirement {
                 if !records.is_empty() {
                     // A group's members each record its one object.
                     let keys = records.iter().map(|(trie, record)| entry.slug.recorded_artefact_key(trie, record).map_err(crate::invalid).and_then(|key| ObjectKey::new(key).map_err(crate::invalid))).collect::<Result<BTreeSet<_>>>()?;
-                    self.publisher.remove(ArtefactsRemoved {
-                        storage_version: Some(self.storage.0.0), storage_epoch: Some(self.storage.1.0), table_name: Some(table.schema_and_table()),
-                        entries: records.into_iter().map(|(trie, record)| ArtefactEntry { trie_key: Some(trie.to_string()), record: Some(record) }).collect(), source_msg_id: None,
-                    }).await?;
+                    retire_derived(self.publisher.as_ref(), &table, records).await?;
                     // A reader still holding a snapshot that records one treats its missing object as absent.
                     for key in keys { self.store.delete(&key).await.map_err(crate::invalid)?; }
                 }
@@ -305,7 +299,7 @@ impl ArtefactDriver {
         if parallelism == 0 || request_capacity == 0 { return Err(crate::invalid("Artefact lane concurrency and request capacity must be positive")); }
         let (signals, signal_receiver) = mpsc::channel(1);
         let (requests, request_receiver) = mpsc::channel(request_capacity);
-        let retirement = Retirement { kind: kind.to_string(), store, publisher: Arc::clone(&publisher), storage, looked: None, again: BTreeSet::new() };
+        let retirement = Retirement { kind: kind.to_string(), store, publisher: Arc::clone(&publisher), looked: None, again: BTreeSet::new() };
         Ok((Self { snapshots, builder, publisher, observer: Arc::new(LoggingCompactionObserver), storage, parallelism, automatic, signals: signal_receiver, requests: request_receiver, retirement },
             ArtefactHandle { signals, requests, capacity: Arc::new(Semaphore::new(request_capacity)) }))
     }

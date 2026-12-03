@@ -16,7 +16,7 @@ use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
-    ArtefactBuilder, ArtefactDatabase, ArtefactDefinition, ArtefactJob, ArtefactSource,
+    ArtefactBuilder, ArtefactDatabase, ArtefactDefinition,
     input::read_page,
     merge::{PrimaryData, primary_data_budget},
 };
@@ -308,19 +308,6 @@ impl ArtefactBuilder for EntityDirectoryBuilder {
         _: &CancellationToken,
     ) -> Result<Vec<ArtefactDefinition>> {
         Ok(Vec::new())
-    }
-
-    async fn build(
-        &self,
-        _: &ArtefactJob,
-        _: ArtefactSource<'_>,
-        _: &Arc<PartitionValue>,
-        _: &CancellationToken,
-    ) -> Result<ArtefactRecord> {
-        Err(rtdb_types::Anomaly::unsupported(
-            "rtdb.maintenance/entity-directory",
-            "An entity directory advances with a sealed table",
-        ))
     }
 
     async fn seal_serving_search(
