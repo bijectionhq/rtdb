@@ -11,7 +11,8 @@ pub enum Reads {
     Tables(Vec<TableRef>),
     /// SQL against `database`: the tables binding it looks up.
     Sql { database: String, sql: String },
-    /// The statements are not known when the snapshot is cut, as for a session capture: every table.
+    /// The statements are not known when the snapshot is cut: every table, refused as overloaded once more than
+    /// [`UNKNOWN_RESIDENCY_TABLES`] of them would have to be loaded.
     Unknown,
 }
 
@@ -20,9 +21,22 @@ impl Reads {
         match self {
             Self::Tables(tables) => Ok(tables.clone()),
             Self::Sql { database, sql } => named_tables(&head.snapshot, database, sql),
-            Self::Unknown => Ok(head.catalog.tables().cloned().collect()),
+            Self::Unknown => {
+                let tables: Vec<TableRef> = head.catalog.tables().cloned().collect();
+                within_residency(tables.iter().filter(|table| !head.catalog.is_resident(table)).count(), UNKNOWN_RESIDENCY_TABLES)?;
+                Ok(tables)
+            }
         }
     }
+}
+
+/// The most tables a read that cannot name its tables loads beyond those already resident.
+pub const UNKNOWN_RESIDENCY_TABLES: usize = 64;
+
+fn within_residency(loading: usize, budget: usize) -> Result<()> {
+    if loading <= budget { return Ok(()); }
+    Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/overloaded-residency",
+        format!("A read that names no tables would load {loading} tables, over its residency budget of {budget}")))
 }
 
 /// The cut `at` selects against `head`. `Linearizable` is the head: the caller has already confirmed it.
@@ -116,7 +130,15 @@ mod tests {
     use rtdb_index::{catalog::PageCache, fold_meta::FoldMeta, head::HeadState};
     use rtdb_storage::{MemoryStore, ObjectStore, reclaim::names::legacy_incarnation};
 
-    use super::{Reads, snapshot};
+    use super::{Reads, snapshot, within_residency};
+
+    #[test]
+    fn a_read_that_names_no_tables_is_refused_past_its_residency_budget() {
+        within_residency(2, 2).unwrap();
+        let refused = within_residency(3, 2).unwrap_err();
+        assert_eq!(refused.code, "rtdb/overloaded-residency");
+        assert_eq!(refused.category, rtdb_types::AnomalyCategory::Busy);
+    }
 
     #[tokio::test]
     async fn a_statement_that_does_not_bind_returns_its_bind_error() {
