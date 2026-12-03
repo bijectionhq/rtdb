@@ -227,6 +227,19 @@ pub enum Record {
     Unhold {
         id: [u8; 16],
     },
+    /// A sharing fork: the incarnation `child` starts from this incarnation's catalog root announced at `at`, whose top
+    /// page digest is `root`.
+    Fork {
+        child: Uuid,
+        at: u64,
+        root: [u8; 32],
+    },
+    /// A fork child's first record: its basis is `parent`'s catalog root announced at `at`, pinned by its digest `root`.
+    Forked {
+        parent: Uuid,
+        at: u64,
+        root: [u8; 32],
+    },
 }
 
 /// A promise to keep journal positions from `from` on.

@@ -8,7 +8,7 @@ use crate::log::proto;
 #[derive(Message)]
 pub(super) struct Record {
     // 2 was Checkpoint, 12 RankedCatalog and 13 Recovered: their tags stay unused.
-    #[prost(oneof = "Kind", tags = "1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23")]
+    #[prost(oneof = "Kind", tags = "1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25")]
     kind: Option<Kind>,
 }
 
@@ -54,6 +54,21 @@ enum Kind {
     Announce(proto::CheckpointAnnounce),
     #[prost(message, tag = "23")]
     Removed(proto::Removed),
+    #[prost(message, tag = "24")]
+    Fork(Fork),
+    #[prost(message, tag = "25")]
+    Forked(Fork),
+}
+
+/// `Fork` names the child in `incarnation`, `Forked` the parent.
+#[derive(Message)]
+struct Fork {
+    #[prost(bytes, tag = "1")]
+    incarnation: Vec<u8>,
+    #[prost(uint64, tag = "2")]
+    at: u64,
+    #[prost(bytes, tag = "3")]
+    root: Vec<u8>,
 }
 
 #[derive(Message)]
@@ -269,6 +284,8 @@ impl TryFrom<&super::Record> for Record {
             },
             Hold(hold) => Kind::Hold(hold.into()),
             Unhold { id } => Kind::Unhold(self::Unhold { id: id.to_vec() }),
+            Fork { child, at, root } => Kind::Fork(self::Fork { incarnation: child.as_bytes().to_vec(), at: *at, root: root.to_vec() }),
+            Forked { parent, at, root } => Kind::Forked(self::Fork { incarnation: parent.as_bytes().to_vec(), at: *at, root: root.to_vec() }),
             StoreHold { change, lower_bound_micros } => Kind::StoreHold(self::StoreHold {
                 lower_bound_micros: Some(*lower_bound_micros),
                 change: Some(match change {
@@ -357,6 +374,14 @@ impl TryFrom<Record> for super::Record {
                 Kind::Hold(hold) => Self::Hold(hold.try_into()?),
                 Kind::Unhold(unhold) => Self::Unhold {
                     id: unhold.id.try_into().map_err(|_| invalid("A journal hold ID has 16 bytes"))?,
+                },
+                Kind::Fork(fork) => Self::Fork {
+                    child: uuid(&fork.incarnation)?, at: fork.at,
+                    root: fork.root.try_into().map_err(|_| invalid("A fork root digest has 32 bytes"))?,
+                },
+                Kind::Forked(fork) => Self::Forked {
+                    parent: uuid(&fork.incarnation)?, at: fork.at,
+                    root: fork.root.try_into().map_err(|_| invalid("A fork root digest has 32 bytes"))?,
                 },
                 Kind::StoreHold(hold) => Self::StoreHold {
                     lower_bound_micros: hold.lower_bound_micros.ok_or_else(|| invalid("A Store hold records its lower clock bound"))?,
