@@ -10,6 +10,8 @@
 //!
 //! The crate depends on no RTDB crate: RTDB and Logkeeper reach it through their own adapters.
 
+#[cfg(feature = "aws")]
+mod aws_kms;
 mod bucket;
 mod clock;
 mod epoch;
@@ -23,6 +25,8 @@ mod page;
 #[cfg(feature = "object-store")]
 mod object_store_bucket;
 
+#[cfg(feature = "aws")]
+pub use aws_kms::AwsKms;
 pub use bucket::{KeyBucket, MemoryKeyBucket, Precondition, Tag, Versioning};
 pub use clock::{BootClock, LeaseClock};
 pub use epoch::KeyHomeEpochKeys;
@@ -31,7 +35,7 @@ pub use ggm::{Leaf, OBJECT_BITS, PAGE_BITS};
 pub use home::KeyHome;
 pub use key::Key32;
 pub use keyring::{KEYRING_FORMAT, Keyring, KeyringName, Keyrings, Successor};
-pub use lineage::{Kms, LineageId, LineageKeys};
+pub use lineage::{Kms, LineageId, LineageKeys, MemoryKms};
 pub use page::{PageKey, open, seal};
 #[cfg(feature = "object-store")]
 pub use object_store_bucket::ObjectStoreBucket;

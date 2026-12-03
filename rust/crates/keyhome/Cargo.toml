@@ -11,8 +11,10 @@ publish.workspace = true
 
 [features]
 object-store = ["dep:object_store"]
+aws = ["dep:aws-sdk-kms"]
 
 [dependencies]
+aws-sdk-kms = { version = "1", default-features = false, features = ["default-https-client", "rt-tokio", "rustls"], optional = true }
 bytes.workspace = true
 futures.workspace = true
 object_store = { workspace = true, optional = true }

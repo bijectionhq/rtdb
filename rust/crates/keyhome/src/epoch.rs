@@ -91,9 +91,9 @@ mod tests {
     use futures::future::BoxFuture;
 
     use super::*;
-    use crate::{MemoryKeyBucket, lineage::TestKms};
+    use crate::{MemoryKeyBucket, MemoryKms};
 
-    struct Counting(TestKms, AtomicUsize);
+    struct Counting(MemoryKms, AtomicUsize);
 
     impl Kms for Counting {
         fn wrap<'a>(&'a self, context: &'a [u8], key: &'a Key32) -> BoxFuture<'a, Result<Vec<u8>>> { self.0.wrap(context, key) }
@@ -113,7 +113,7 @@ mod tests {
     async fn an_epoch_key_is_created_once_shared_within_its_lease_and_forgotten_idempotently() {
         let (a, b) = (Arc::new(MemoryKeyBucket::new("a")), Arc::new(MemoryKeyBucket::new("b")));
         let home = Arc::new(KeyHome::open("cell-1", a.clone(), b.clone()).await.unwrap());
-        let kms = Arc::new(Counting(TestKms(Key32::new([3; 32])), AtomicUsize::new(0)));
+        let kms = Arc::new(Counting(MemoryKms::new(Key32::new([3; 32])), AtomicUsize::new(0)));
         let clock = Arc::new(Manual(parking_lot::Mutex::new(Duration::ZERO)));
         let keys = Arc::new(KeyHomeEpochKeys::with_clock(Arc::clone(&home), kms.clone(), clock.clone()));
         let other = KeyHomeEpochKeys::new(Arc::clone(&home), kms.clone());

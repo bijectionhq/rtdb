@@ -32,14 +32,16 @@ pub struct LineageKeys {
     home: Arc<KeyHome>,
     kms: Arc<dyn Kms>,
     clock: Arc<dyn LeaseClock>,
-    cache: parking_lot::Mutex<HashMap<LineageId, Leased<Key32>>>,
+    slots: parking_lot::Mutex<HashMap<LineageId, Slot>>,
 }
+
+type Slot = Arc<tokio::sync::Mutex<Option<Leased<Key32>>>>;
 
 impl LineageKeys {
     pub fn new(home: Arc<KeyHome>, kms: Arc<dyn Kms>) -> Self { Self::with_clock(home, kms, Arc::new(BootClock)) }
 
     pub fn with_clock(home: Arc<KeyHome>, kms: Arc<dyn Kms>, clock: Arc<dyn LeaseClock>) -> Self {
-        Self { home, kms, clock, cache: parking_lot::Mutex::default() }
+        Self { home, kms, clock, slots: parking_lot::Mutex::default() }
     }
 
     pub(crate) fn home(&self) -> &Arc<KeyHome> { &self.home }
@@ -56,16 +58,21 @@ impl LineageKeys {
         }
     }
 
-    /// `lineage`'s key, unwrapped at most [`L_KEY`] ago on the lease clock. It never leaves the crate.
+    fn slot(&self, lineage: LineageId) -> Slot { Arc::clone(self.slots.lock().entry(lineage).or_default()) }
+
+    /// `lineage`'s key, unwrapped at most [`L_KEY`] ago on the lease clock; concurrent callers share one unwrap. It
+    /// never leaves the crate.
     pub(crate) async fn key(&self, lineage: LineageId) -> Result<Key32> {
-        if let Some(key) = self.cache.lock().get(&lineage).and_then(|leased| leased.live(self.clock.as_ref())) {
+        let slot = self.slot(lineage);
+        let mut held = slot.lock().await;
+        if let Some(key) = held.as_ref().and_then(|leased| leased.live(self.clock.as_ref())) {
             return Ok(key);
         }
         let started = self.clock.now();
         let stored = self.home.read(&lineage.path()).await?
             .ok_or_else(|| Error::Invalid(format!("lineage {} has no key", lineage.hex())))?;
         let key = self.kms.unwrap(&lineage.context(), &stored.payload).await?;
-        self.cache.lock().insert(lineage, Leased { value: key.clone(), until: started + L_KEY });
+        *held = Some(Leased { value: key.clone(), until: started + L_KEY });
         Ok(key)
     }
 
@@ -78,17 +85,21 @@ impl LineageKeys {
     /// Deletes `lineage`'s key from the key home, once nothing of the family remains, leaving a tombstone: the lineage
     /// is never created again.
     pub async fn delete(&self, lineage: LineageId) -> Result<()> {
-        self.cache.lock().remove(&lineage);
+        let slot = self.slot(lineage);
+        let mut held = slot.lock().await;
+        *held = None;
         self.home.tombstone(&lineage.path()).await
     }
 }
 
-/// A KMS stand-in that wraps under a key held in memory, for tests and single-process tools.
-#[cfg(test)]
-pub(crate) struct TestKms(pub(crate) Key32);
+/// A KMS that wraps under a key held in memory, for tests and single-process tools.
+pub struct MemoryKms(Key32);
 
-#[cfg(test)]
-impl Kms for TestKms {
+impl MemoryKms {
+    pub fn new(key: Key32) -> Self { Self(key) }
+}
+
+impl Kms for MemoryKms {
     fn wrap<'a>(&'a self, context: &'a [u8], key: &'a Key32) -> BoxFuture<'a, Result<Vec<u8>>> {
         Box::pin(async move { crate::seal(&self.0, context, key.as_bytes()) })
     }
@@ -110,7 +121,7 @@ mod tests {
     async fn the_lineage_secret_is_stable_per_lineage_and_is_not_the_lineage_key() {
         let (a, b): (Arc<dyn KeyBucket>, Arc<dyn KeyBucket>) = (Arc::new(MemoryKeyBucket::new("a")), Arc::new(MemoryKeyBucket::new("b")));
         let home = Arc::new(KeyHome::open("d", a, b).await.unwrap());
-        let keys = LineageKeys::new(home, Arc::new(TestKms(Key32::new([5; 32]))));
+        let keys = LineageKeys::new(home, Arc::new(MemoryKms::new(Key32::new([5; 32]))));
         let (one, two) = (LineageId([1; 16]), LineageId([2; 16]));
         keys.create(one).await.unwrap();
         keys.create(two).await.unwrap();
@@ -124,7 +135,7 @@ mod tests {
     async fn a_deleted_lineage_refuses_create_and_its_key() {
         let (a, b): (Arc<dyn KeyBucket>, Arc<dyn KeyBucket>) = (Arc::new(MemoryKeyBucket::new("a")), Arc::new(MemoryKeyBucket::new("b")));
         let home = Arc::new(KeyHome::open("d", a, b).await.unwrap());
-        let keys = LineageKeys::new(home, Arc::new(TestKms(Key32::new([5; 32]))));
+        let keys = LineageKeys::new(home, Arc::new(MemoryKms::new(Key32::new([5; 32]))));
         let lineage = LineageId([3; 16]);
         keys.create(lineage).await.unwrap();
         keys.delete(lineage).await.unwrap();

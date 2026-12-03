@@ -254,13 +254,13 @@ mod tests {
     use futures::future::BoxFuture;
 
     use super::*;
-    use crate::{KeyBucket, KeyHome, MemoryKeyBucket, Precondition, Tag, Versioning, lineage::TestKms};
+    use crate::{KeyBucket, KeyHome, MemoryKeyBucket, Precondition, Tag, Versioning, MemoryKms};
 
     const LINEAGE: LineageId = LineageId([4; 16]);
 
     async fn keyrings(primary: Arc<dyn KeyBucket>, secondary: Arc<dyn KeyBucket>) -> Keyrings {
         let home = Arc::new(KeyHome::open("d", primary, secondary).await.unwrap());
-        let lineages = Arc::new(LineageKeys::new(home, Arc::new(TestKms(Key32::new([9; 32])))));
+        let lineages = Arc::new(LineageKeys::new(home, Arc::new(MemoryKms::new(Key32::new([9; 32])))));
         lineages.create(LINEAGE).await.unwrap();
         Keyrings::new(lineages)
     }
