@@ -456,7 +456,7 @@ fn grouped_budget_and_close_share_one_ordered_primary() {
 #[test]
 fn logical_fact_close_keeps_its_first_position_and_cannot_be_substituted() {
     use ::store::derive::{Derive, DeriveMode};
-    use rtdb_index::branches::store::{Projection, StoreRead, closure_fence::{EPOCH_SEED, FACT_CLOSED, FACT_CLOSE_POLICY, FACT_CLOSE_ROUTES, QUEUE}};
+    use rtdb_index::branches::store::{Projection, StoreRead, closure_fence::{EPOCH_SEED, FACT_CLOSED, FACT_CLOSE_JOURNAL, FACT_CLOSE_POLICY, FACT_CLOSE_ROUTES, QUEUE}};
 
     let mut state = TransactState::new(INCARNATION);
     let fence = StoreWriterFence { epoch: 1, writer: Some([3; 16]) };
@@ -468,7 +468,7 @@ fn logical_fact_close_keeps_its_first_position_and_cannot_be_substituted() {
     };
     let route = ClosureRoute { partition: *b"bijection.public", world: [0; 16], relation: [7; 16] };
     let text = format!("a1_{}", "A".repeat(64));
-    let first_policy = br#"{"hold_window_micros":100,"canonical_label":"private","covering_member_tags":["a","b"],"audit":{"id":"first","destruction_label":"private"}}"#;
+    let first_policy = br#"{"hold_window_micros":100,"canonical_label":"private","covering_member_tags":["a","b"],"audit":{"id":"first","destruction_label":"private"},"journal_erasure":true}"#;
     let second_policy = br#"{"hold_window_micros":200,"canonical_label":"private","covering_member_tags":["a","b"],"audit":{"id":"repeat","destruction_label":null}}"#;
     let derivative = ClosureRoute { relation: [8; 16], ..route };
     let row = StoreFactClose { logical_fact_id: LogicalFactId::try_from(text.clone()).unwrap(), source: route,
@@ -497,12 +497,16 @@ fn logical_fact_close_keeps_its_first_position_and_cannot_be_substituted() {
         after: None, limit: 3, projection: Projection::Values, filter: None, reverse: false };
     let policy_prefix = [route.namespace_at_relation(FACT_CLOSE_POLICY).as_slice(), text.as_bytes(), &[0, 1]].concat();
     let roster_prefix = [route.namespace_at_relation(FACT_CLOSE_ROUTES).as_slice(), text.as_bytes(), &[0, 1]].concat();
+    let journal_prefix = route.namespace_at_relation(FACT_CLOSE_JOURNAL);
     let policy_read = StoreRead { range: KeyRange { start: policy_prefix.clone(), end: ::store::order::prefix_successor(&policy_prefix) },
         ..marker_read.clone() };
     let head = |state: &TransactState| state.index().head().system_time;
     let prior = state.index().view(MAIN_BRANCH, At::Latest, Layer::Merged, head(&state)).unwrap();
     assert!(prior.store_page(&marker_read).unwrap().entries.is_empty());
     assert!(prior.store_page(&policy_read).unwrap().entries.is_empty());
+    let journal_read = StoreRead { range: KeyRange { start: journal_prefix.clone(), end: ::store::order::prefix_successor(&journal_prefix) },
+        ..marker_read.clone() };
+    assert!(prior.store_page(&journal_read).unwrap().entries.is_empty());
 
     let first = close(6, empty.clone(), vec![StoreClose::Address(epoch), StoreClose::Fact(row.clone())]);
     let canonical = first.canonical_request().unwrap();
@@ -518,7 +522,7 @@ fn logical_fact_close_keeps_its_first_position_and_cannot_be_substituted() {
     missing_policy.effects.retain(|effect| !matches!(effect, BranchEffect::Write { event, .. }
         if matches!(&event.id, EntityId::Binary(key) if key.starts_with(&policy_prefix))));
     assert!(state.apply(3, TransactionRecord::Tx(missing_policy)).is_err());
-    for missing_prefix in [roster_prefix.clone(), derivative.namespace_at_relation(QUEUE)] {
+    for missing_prefix in [roster_prefix.clone(), journal_prefix.clone(), derivative.namespace_at_relation(QUEUE)] {
         let mut incomplete = original.clone();
         let count = incomplete.effects.len();
         incomplete.effects.retain(|effect| !matches!(effect, BranchEffect::Write { event, .. }
@@ -546,6 +550,10 @@ fn logical_fact_close_keeps_its_first_position_and_cannot_be_substituted() {
     assert_eq!(policies.iter().map(|entry| (entry.key.clone(), entry.written, entry.value.as_deref())).collect::<Vec<_>>(), vec![
         ([policy_prefix.as_slice(), &first_stamp, &(base + 1).to_be_bytes()].concat(), basis(3), Some(first_policy.as_slice())),
         ([policy_prefix.as_slice(), &second_stamp, &base.to_be_bytes()].concat(), basis(4), Some(second_policy.as_slice())),
+    ]);
+    let journal = view.store_page(&journal_read).unwrap().entries;
+    assert_eq!(journal.iter().map(|entry| (entry.key.clone(), entry.written, entry.value.as_deref())).collect::<Vec<_>>(), vec![
+        ([journal_prefix.as_slice(), &first_stamp, &(base + 1).to_be_bytes()].concat(), basis(3), Some(text.as_bytes())),
     ]);
     let queue = route.namespace_at_relation(QUEUE);
     let input = |stamp: [u8; 16], ordinal: u64| view.store_value(&[queue.as_slice(), &stamp, &ordinal.to_be_bytes()].concat()).unwrap().unwrap().to_vec();
