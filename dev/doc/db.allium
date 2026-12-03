@@ -54,6 +54,8 @@
 -- A default writer term opens through an admitted claim at sequence zero.
 -- A higher term that begins without a sequenced claim is void from its first record.
 -- Before promotion, the driver reads back the claim at its durable receipt's position with the same term and recorded time.
+-- A resolved transaction's identifier is its replica log position.
+-- A committed database operation updates the folded attachment set before it reaches the node's attachment effect.
 -- When the provider observes a retained position before fetching its frame, the recovery scan waits for that frame or cancellation.
 -- Replay of the retained suffix certifies the candidate before installation.
 -- Opening a catalog image requires its authenticated time and complete flush coverage at the announced cut.

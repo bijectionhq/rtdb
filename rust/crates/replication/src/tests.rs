@@ -578,6 +578,21 @@ async fn admission_refuses_a_substituted_claim_after_its_durable_receipt() {
 }
 
 #[tokio::test]
+async fn admission_refuses_a_transaction_id_from_another_replica_slot() {
+    let mut fixture = fixture(ReplicationConfig { may_lead: false, ..Default::default() }, 1 << 27).await;
+    fixture.driver.fence.admit(Term(1), Some(TermSequence(0))).unwrap();
+    let record = raw(0, 1, 1, ReplicaBody::ResolvedTx(proto::ResolvedTx {
+        tx_id: Some(2),
+        src_msg_id: Some(0),
+        committed: Some(false),
+        ..Default::default()
+    }));
+    let error = fixture.driver.consume(record).await.unwrap_err();
+    assert_eq!(error.code, "xtdb.indexer/leader-read-back-mismatch");
+    assert!(fixture.driver.partition.value().live().latest_completed_tx().is_none());
+}
+
+#[tokio::test]
 async fn losing_same_term_claim_never_promotes_after_durability() {
     let mut fixture = fixture(ReplicationConfig::default(), 1 << 27).await;
     fixture.driver.claiming = Some(super::Claim { term: Term(1), observed: None, future: Box::pin(futures::future::pending()) });

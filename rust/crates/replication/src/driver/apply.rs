@@ -100,6 +100,12 @@ impl ReplicationDriver {
         }
         let mut work = VecDeque::from([record]);
         while let Some(record) = work.pop_front() {
+            if let ReplicaBody::ResolvedTx(message) = &record.envelope.message {
+                let at = crate::open::kernel_position(record.metadata.position, &self.logs)?;
+                if message.tx_id.and_then(|id| u64::try_from(id).ok()) != Some(at.0) {
+                    return Err(readback_mismatch(message.tx_id));
+                }
+            }
             if self.stale(&record) {
                 self.record_applied(record.metadata.position)?;
                 self.complete_control(&record);
@@ -179,11 +185,6 @@ impl ReplicationDriver {
                             value.live().latest_completed_tx(),
                             &self.resolve.memory,
                         )?;
-                        if leading {
-                            if let Some(operation) = &message.db_op {
-                                self.effects.apply_db_op(operation).await?;
-                            }
-                        }
                         self.apply_transaction(
                             &writes,
                             message.search_delta.clone().map(SearchDelta::Replayed),
@@ -193,14 +194,12 @@ impl ReplicationDriver {
                         .await?;
                         if result.committed() {
                             self.observe_erasure(record.metadata.position, &writes)?;
-                            if let Some(operation) = &message.db_op { self.fold.apply_db_op(operation)?; }
-                        }
-                        if !leading && message.committed.unwrap_or(false) {
                             if let Some(operation) = &message.db_op {
-                                if let Err(error) = self.effects.apply_db_op(operation).await {
-                                    if !error.is_caller_error() {
-                                        return Err(error);
-                                    }
+                                self.fold.apply_db_op(operation)?;
+                                if let Err(error) = self.effects.apply_db_op(operation).await
+                                    && (leading || !error.is_caller_error())
+                                {
+                                    return Err(error);
                                 }
                             }
                         }

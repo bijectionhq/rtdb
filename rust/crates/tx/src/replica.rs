@@ -64,6 +64,9 @@ fn receipt_table(name: &str) -> bool {
 fn decode(message: &ResolvedTx, predecessor: Option<TransactionKey>, memory: &Arc<MemoryBudget>, held: bool) -> Result<ReplayedTransaction> {
     let source_position = message.src_msg_id.map(SourcePosition)
         .ok_or_else(|| invalid("Resolved transaction does not record its source position"))?;
+    if message.db_op.is_some() && message.committed != Some(true) {
+        return Err(invalid("An uncommitted transaction cannot carry a database operation"));
+    }
     let direct = message.checked_direct_placed_admission()?;
     if let Some(wire) = message.placed_slot_terminal.as_deref() {
         let terminal = rtdb_types::PlacedTerminal::decode(wire)?;
@@ -78,7 +81,7 @@ fn decode(message: &ResolvedTx, predecessor: Option<TransactionKey>, memory: &Ar
     let placed = if let Some(placed) = message.placed_attempt.as_deref() {
         let attempt = decode_replica_outcome_attempt(placed).map_err(|_| invalid("Invalid placed attempt identity"))?;
         let position = Some(attempt.position().0);
-        if message.src_msg_id != position || message.tx_id != position || message.committed.is_none()
+        if message.src_msg_id != position || message.tx_id.is_none() || message.committed.is_none()
             || !message.table_data.contains_key(&format!("xt/{PLACED_ATTEMPT_OUTCOME_TABLE}"))
         {
             return Err(invalid("Placed attempt and transaction outcome disagree"));
@@ -612,6 +615,27 @@ mod tests {
     use rtdb_format::data::{StoredEvent, owned_event_batch};
     use rtdb_index::{PartitionState, TransactionBuffer};
     use rtdb_types::{EntityId, Iid, OwnedRelation};
+
+    #[test]
+    fn replay_refuses_database_operations_without_a_commit() {
+        use rtdb_format::log::proto::{DetachDatabase, resolved_tx::DbOp};
+
+        let memory = MemoryBudget::new(1 << 20);
+        for committed in [None, Some(false)] {
+            let frame = ResolvedTx {
+                tx_id: Some(3),
+                src_msg_id: Some(0),
+                system_time_micros: Some(10),
+                committed,
+                db_op: Some(DbOp::DetachDatabase(DetachDatabase {
+                    db_name: Some("secondary".into()),
+                })),
+                ..Default::default()
+            };
+            let refusal = decode_replica(&frame, None, &memory).err().unwrap();
+            assert_eq!(refusal.message.as_deref(), Some("An uncommitted transaction cannot carry a database operation"));
+        }
+    }
 
     #[test]
     fn a_replica_preserves_only_explicit_declarations_as_provenance() -> Result<()> {
