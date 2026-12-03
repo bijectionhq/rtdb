@@ -5,7 +5,10 @@ use std::{
 
 use crate::{Error, LeaseCutoff, Result};
 
-pub use crate::lease_decision::lease_admits;
+/// A request may begin only strictly before the deadline.
+pub fn lease_admits(now: i64, deadline: i64) -> bool {
+    now < deadline
+}
 
 /// A reader's entitlement to begin provider requests for files its catalog references, until a cutoff.
 /// Checked when each request is admitted; a request already admitted runs to completion.

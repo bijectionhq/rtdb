@@ -14,7 +14,6 @@ pub mod read_lease;
 pub mod reclaim;
 pub mod release;
 pub mod sealing;
-mod lease_decision;
 mod local_catalog;
 mod local_erasure;
 mod classic_retirement;
