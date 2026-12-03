@@ -600,32 +600,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "aws-sdk-dynamodb"
-version = "1.132.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fd04596ed70b0454577eb26c1218b3cfa1b4a20c640dd764faf58d1003086d6e"
-dependencies = [
- "arc-swap",
- "aws-credential-types",
- "aws-runtime",
- "aws-smithy-async",
- "aws-smithy-http",
- "aws-smithy-json",
- "aws-smithy-observability",
- "aws-smithy-runtime",
- "aws-smithy-runtime-api",
- "aws-smithy-schema",
- "aws-smithy-types",
- "aws-types",
- "bytes",
- "fastrand",
- "http 1.5.0",
- "regex-lite",
- "tracing",
- "url",
-]
-
-[[package]]
 name = "aws-sdk-kms"
 version = "1.133.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5117,7 +5091,6 @@ name = "rtdb-directory"
 version = "0.1.0"
 dependencies = [
  "async-trait",
- "aws-sdk-dynamodb",
  "aws-sdk-s3",
  "aws-types",
  "parking_lot",
@@ -5497,10 +5470,8 @@ dependencies = [
 name = "rtdb-lineage"
 version = "0.1.0"
 dependencies = [
- "rtdb-directory",
  "rtdb-types",
  "serde",
- "sha2 0.10.9",
  "uuid",
 ]
 
