@@ -18,7 +18,7 @@ use arrow_schema::{DataType, Field, Schema};
 use prost::Message;
 use rtdb_columnar::{ArrowCell, MemoryBudget, MemoryReservation, OwnedBatch};
 use rtdb_crypt::tokens::{PageToken, TokenIssuer};
-use rtdb_node::{Database, PreparedSql, ResultSignaturePolicy, SessionIdentity, serving::{QuerySource, QueryView, RootLease, cut::Reads, ServingDriver, ServingScope, ranked_ivf}};
+use rtdb_node::{Database, PreparedSql, ResultSignaturePolicy, SessionIdentity, serving::{CustodyScan, QuerySource, QueryView, RootLease, ScopedLabels, cut::Reads, ServingDriver, ServingScope, ranked_ivf}};
 use rtdb_query::{QueryContext, QueryCursor};
 use rtdb_storage::cache::BufferPool;
 use rtdb_tx::transact::CustodyGroupId;
@@ -461,10 +461,7 @@ impl Service {
         ).map_err(error::anomaly)?
             .with_wire_cut(cut, clock.into()).map_err(error::anomaly)?
             .with_query_cpu(replica.cpu.clone());
-        let context = match &view.custody_scan {
-            Some(scan) => scan.install(call.database.clone(), context).map_err(error::anomaly)?,
-            None => context,
-        };
+        let context = install_view_scans(context, &call.database, view.label_filter.as_ref(), view.custody_scan.as_ref())?;
         let parameters = request.params_ipc.map(|bytes| {
             Parameters::read(Buffer::from(call.retain_request_bytes(bytes)), &context.memory)
         }).transpose()?;
@@ -726,10 +723,7 @@ impl Service {
                 }.map_err(error::anomaly)?;
                 (context, clock)
             };
-            let context = match &view.custody_scan {
-                Some(scan) => scan.install(call.database.clone(), context).map_err(error::anomaly)?,
-                None => context,
-            };
+            let context = install_view_scans(context, &call.database, view.label_filter.as_ref(), view.custody_scan.as_ref())?;
             let page = PageToken { basis: view.cut.basis, clock, offset, request: request_hash };
             (context, page, cut, view.claim, view.custody_groups, view.key_generation, view.custody_contributors, view.scoped_source_basis, follower, view.root_lease)
         } else {
@@ -1253,6 +1247,19 @@ fn tracked_scalar(field: &Field) -> bool {
     }
 }
 
+fn install_view_scans(
+    context: Arc<QueryContext>, database: &str, labels: Option<&ScopedLabels>, custody: Option<&CustodyScan>,
+) -> Result<Arc<QueryContext>, Status> {
+    let context = match labels {
+        Some(labels) => context.with_label_filter(labels.filter(database)),
+        None => context,
+    };
+    match custody {
+        Some(scan) => scan.install(database, context).map_err(error::anomaly),
+        None => Ok(context),
+    }
+}
+
 async fn open_query(
     prepared: PreparedSql,
     context: Arc<QueryContext>,
@@ -1552,5 +1559,57 @@ mod tests {
         drop(array);
         assert_eq!(input_memory.used_bytes(), 0);
         assert_eq!(decode_memory.used_bytes(), 0);
+    }
+
+    #[tokio::test]
+    async fn a_label_scoped_view_reads_only_the_rows_its_scope_reads() {
+        use std::collections::BTreeMap;
+
+        use rtdb_index::{PartitionState, TransactionBuffer, fold_meta::Visibility};
+        use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryOptions};
+        use rtdb_storage::object_store::MemoryStore;
+        use rtdb_types::{Interval, StructFields, TransactionKey, TxId};
+        use tokio_util::sync::CancellationToken;
+
+        let docs = TableRef::new("public", "docs");
+        let state = PartitionState::empty(Default::default()).unwrap();
+        for (id, label) in [(1, 1u8), (2, 2)] {
+            let key = TransactionKey { tx_id: TxId(id), system_time: Timestamp(id + 1) };
+            let mut transaction = TransactionBuffer::new(state.value().snapshot(), key, MemoryBudget::new(1 << 24)).unwrap();
+            transaction.put(docs.clone(), StructFields::from([
+                ("_id".into(), Value::I64(id)),
+                ("label".into(), Value::Binary(vec![label])),
+            ]), Interval::ALL).unwrap();
+            state.apply(&transaction.stage().unwrap()).unwrap();
+        }
+        let labels = ScopedLabels {
+            scope: LabelScope { read: BTreeSet::from([vec![1]]), write: BTreeSet::new() },
+            governed: vec![(docs, Visibility { column: "label".into() })],
+        };
+
+        let ids = async |labels: Option<&ScopedLabels>| {
+            let memory = MemoryBudget::new(1 << 24);
+            let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
+            let catalog = CatalogSnapshot::new(
+                "xtdb",
+                BTreeMap::from([("xtdb".into(), DatabaseSnapshot { partitions: vec![state.value().snapshot()], storage })]),
+                false,
+            ).unwrap();
+            let prepared = rtdb_sql::prepare_in("SELECT _id FROM docs ORDER BY _id", &catalog, &rtdb_sql::PrepareOptions::default(), &memory).unwrap();
+            let context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(3), "UTC", QueryOptions::default(), &CancellationToken::new()).unwrap();
+            let context = install_view_scans(context, "xtdb", labels, None).unwrap();
+            let mut cursor = PreparedQuery::from_prepared(prepared, &memory).unwrap().execute(context, Vec::new()).await.unwrap();
+            let mut ids = Vec::new();
+            while let Some(page) = cursor.next_batch().await.unwrap() {
+                let batch = page.batch();
+                for row in 0..batch.num_rows() {
+                    ids.push(rtdb_columnar::read_value(batch.schema_ref().field(0), batch.column(0).as_ref(), row).unwrap());
+                }
+            }
+            ids
+        };
+
+        assert_eq!(ids(None).await, vec![Value::I64(1), Value::I64(2)]);
+        assert_eq!(ids(Some(&labels)).await, vec![Value::I64(1)]);
     }
 }
