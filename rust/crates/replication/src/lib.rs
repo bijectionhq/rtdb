@@ -14,7 +14,6 @@ mod progress;
 mod quarantine;
 mod readback_identity;
 mod replay_progress;
-mod retirement_receipt;
 mod state;
 mod sequencer;
 mod serving;
