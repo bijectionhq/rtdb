@@ -616,6 +616,59 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn format_gate_includes_draining_workers_until_their_record_expires() {
+        let registers = registers();
+        let pool = Pool::new("p");
+        let writer = MemberRecord {
+            role: MemberRole::Node,
+            zone: "a".into(),
+            addr: "x:1".into(),
+            key_digest: "00".into(),
+            peer_cache: None,
+            cache: None,
+            reads_up_to: 3,
+            draining: false,
+            utilization: 0.0,
+            expires_at: 20,
+        };
+        let draining_worker = MemberRecord {
+            role: MemberRole::Worker,
+            reads_up_to: 2,
+            draining: true,
+            expires_at: 10,
+            ..writer.clone()
+        };
+        let expiring_writer = MemberRecord {
+            reads_up_to: 1,
+            expires_at: 5,
+            ..writer.clone()
+        };
+        for (node, record) in [
+            ("writer", &writer),
+            ("worker", &draining_worker),
+            ("expiring", &expiring_writer),
+        ] {
+            registers
+                .advertise_member(&pool, &NodeId::new(node), record)
+                .await
+                .unwrap();
+        }
+
+        let members = registers.members(&pool).await.unwrap();
+        let gate = |now| records_format_gate(members.iter().map(|(_, record)| record), now);
+        assert_eq!(gate(4), Some(1));
+        assert_eq!(gate(5), Some(2));
+        assert_eq!(gate(10), Some(3));
+        assert_eq!(gate(20), None);
+
+        assert!(writer.is_candidate(5, Some(2)));
+        assert!(writer.is_candidate(5, Some(3)));
+        assert!(!writer.is_candidate(5, Some(4)));
+        assert!(!draining_worker.is_candidate(5, Some(2)));
+        assert!(!expiring_writer.is_candidate(5, Some(1)));
+    }
+
+    #[tokio::test]
     async fn the_ring_lists_k_members_clockwise_and_wraps() {
         let registers = registers();
         let pool = Pool::new("p");
