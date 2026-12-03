@@ -508,8 +508,10 @@ The joint gate needs one scope ruling and a child-only write between its fork an
 The composed path still needs coverage for the inherited bound, deadline refusal and preservation of unaffected answers after rewrite. [Erasure boundary and DEC-E11](kernel/6-erasure.md)
 
 A retirement record now persists the unit seals before any object deletion and keeps them through puncture.
+Orphan and disposal-prefix sweeps also write their seals before deletion so a later pass can finish an interrupted puncture.
 The collector also reads keyring successors fresh when it walks reachability.
-The release gate needs the retirement retry with another object keeping the same keyring live, and recoverable puncture inputs for the orphan and disposal-prefix sweeps.
+The release gate needs the retirement retry with another object keeping the same keyring live.
+The orphan and disposal-prefix cases must preserve each seal when a slow deleting pass is still active after another pass becomes eligible to resume its intent. [Sweep intents](https://github.com/bijectionhq/rtdb/commit/74b8163a8d70f81cd183cfa2c2aba84490b66112)
 It also needs a fresh outside-scope reference between the reachability scan and deletion, and a crash between removing the last child's manifest and unlinking it from its parent. [Retirement records](../rust/crates/db/src/domain/collection/retirements.rs) · [Collection implementation](../rust/crates/db/src/domain/collection.rs) · [Fresh successor walk](https://github.com/bijectionhq/rtdb/commit/7fd0c27590)
 Post-M4 erasure completion adds the owner-decided targeted IID absence check before old-key destruction and completion reporting. [Erasure verification decision](kernel/6-erasure.md)
 
