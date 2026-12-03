@@ -35,6 +35,9 @@ pub struct Basis {
     pub at: Position,
     /// That root's top-page digest.
     pub root: [u8; 32],
+    /// The parent system time, in microseconds, the child reads that root as of, when it is below the root's head.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cap: Option<i64>,
 }
 
 /// The owner's declaration of a loss, carried by a declared-loss salvage (SPEC 5.9).
@@ -352,4 +355,20 @@ pub async fn finish(
         writes.push(Write::Put { key: Key::Due(key), condition: Condition::Always, value: Value::Due(item) });
     }
     table.transact(writes).await
+}
+
+#[cfg(test)]
+mod basis_tests {
+    use super::Basis;
+    use crate::Incarnation;
+
+    #[test]
+    fn an_uncapped_basis_encodes_as_it_did_before_a_cap_existed_and_a_capped_one_round_trips() {
+        let uncapped = Basis { parent: Incarnation(uuid::Uuid::from_u128(1)), at: 7, root: [2; 32], cap: None };
+        let json = serde_json::to_value(uncapped).unwrap();
+        assert!(json.get("cap").is_none());
+        assert_eq!(serde_json::from_value::<Basis>(json).unwrap(), uncapped);
+        let capped = Basis { cap: Some(150), ..uncapped };
+        assert_eq!(serde_json::from_value::<Basis>(serde_json::to_value(capped).unwrap()).unwrap(), capped);
+    }
 }

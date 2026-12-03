@@ -34,6 +34,10 @@ pub trait Holding: Send + Sync {
     /// step 2). The root is held for 15 minutes; with none retained the call
     /// refuses `rtdb/basis-retired` before any effect (SPEC §5.9 step 0).
     fn retained_root(&self, at: Option<u64>) -> Fut<'_, (u64, Digest)>;
+    /// The root a fork at the parent system time `as_of`, in microseconds, starts from: the head's after a flush,
+    /// held as `retained_root(None)` holds it, with the cap the child reads it as of when `as_of` is below its head.
+    /// Refuses `rtdb/basis-retired` below the database's history floor.
+    fn fork_point(&self, as_of: i64) -> Fut<'_, (u64, Digest, Option<i64>)>;
     /// Pins the root announced at exactly `at` for `child`: registers the
     /// pin in the parent's root registry and appends `Fork{child, at, root}`
     /// (SPEC §5.7 step 3). Returns the pin; a repeat for the child returns its

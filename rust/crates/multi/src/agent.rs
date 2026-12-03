@@ -768,6 +768,16 @@ impl Holding for Held {
         })
     }
 
+    fn fork_point(&self, as_of: i64) -> Fut<'_, (u64, Digest, Option<i64>)> {
+        Box::pin(async move {
+            let serving = self.agent()?.serving(self.inc, self.epoch)?;
+            let database = serving.database();
+            let mut database = database.lock().await;
+            let point = database.fork_point(rtdb_types::Timestamp(as_of)).await?;
+            Ok((point.at, point.root, point.cap.map(|cap| cap.0)))
+        })
+    }
+
     fn fork(&self, child: Inc, at: u64) -> Fut<'_, (u64, Digest)> {
         Box::pin(async move {
             let serving = self.agent()?.serving(self.inc, self.epoch)?;

@@ -92,13 +92,16 @@ pub enum Request {
         history_window_secs: Option<u64>,
     },
     /// SPEC §5.7: a new name `child`, forked from `parent` at the `Announce` at
-    /// `at`, or at the head. The child is placed in the parent's pool, and
-    /// inherits the parent's history window unless `history_window_secs` is
-    /// given.
+    /// `at`, or as of the parent system time `as_of` in microseconds anywhere in
+    /// its history window, or at the head. The child is placed in the parent's
+    /// pool, and inherits the parent's history window unless
+    /// `history_window_secs` is given.
     Fork {
         parent: String,
         child: String,
         at: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        as_of: Option<i64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         history_window_secs: Option<u64>,
     },
@@ -228,7 +231,16 @@ impl Lifecycle {
             Request::Create { name, pool, history_window_secs } => {
                 self.create(&name, pool.map_or_else(|| self.pool.clone(), Pool::new), history_window_secs).await
             }
-            Request::Fork { parent, child, at, history_window_secs } => self.fork(&parent, &child, at, history_window_secs).await,
+            Request::Fork { parent, child, at, as_of, history_window_secs } => {
+                let point = match (at, as_of) {
+                    (at, None) => ForkAt::Root(at),
+                    (None, Some(as_of)) => ForkAt::AsOf(as_of),
+                    (Some(_), Some(_)) => return Err(Anomaly::incorrect(
+                        "rtdb.multi/fork-point", "A fork names a root position or a system time, not both",
+                    )),
+                };
+                self.fork(&parent, &child, point, history_window_secs).await
+            }
             Request::Drop { name } => self.drop_name(&name).await,
             Request::Restore { name, cut } => self.restore(&name, cut).await,
             Request::Salvage { name, to, cut, lineage } => self.salvage(&name, to.into(), cut, LossEvidence { lineage }).await,
@@ -266,7 +278,7 @@ impl Lifecycle {
     /// SPEC §5.7 fork: the parent's holder finds the root, the intent records
     /// it, then the drive pins it with `fork` and creates the child as a name in
     /// the parent's pool.
-    async fn fork(&self, parent: &str, child: &str, at: Option<u64>, history_window_secs: Option<u64>) -> Result<Outcome> {
+    async fn fork(&self, parent: &str, child: &str, point: ForkAt, history_window_secs: Option<u64>) -> Result<Outcome> {
         validate_deployment_name(child)?;
         within_history_limit(history_window_secs)?;
         let parent_item = self.read(parent).await?.ok_or_else(|| unknown(parent))?;
@@ -293,13 +305,21 @@ impl Lifecycle {
             Activation::Redirect(node) => return Ok(Outcome::Redirect { node }),
             Activation::Gone => return Err(unknown(parent)),
         };
-        let (at, root) = holding.retained_root(at).await?;
+        let (at, root, cap) = match point {
+            ForkAt::Root(at) => holding.retained_root(at).await.map(|(at, root)| (at, root, None))?,
+            ForkAt::AsOf(as_of) => holding.fork_point(as_of).await?,
+        };
         drop(holding);
+        if cap.is_some() && !GENESIS_CARRIES_CAP {
+            return Err(Anomaly::unsupported(
+                "rtdb.multi/fork-cap", "A fork below the parent's newest root waits for the journal's fork basis to carry a cap",
+            ));
+        }
         // The basis is in the child's genesis and so in its id: the intent
         // records the same basis the genesis carries. Only this request knows
         // the nonce, so only it creates the log; a deadline driver that finds
         // the intent without it takes the orphan abort.
-        let basis = Basis { parent: parent_inc, at, root };
+        let basis = Basis { parent: parent_inc, at, root, cap };
         let genesis = self.genesis(fresh_nonce(), &self.pool, Some(&basis))?;
         let inc = incarnation(&genesis);
         let depth = parent_item.value.depth.saturating_add(1);
@@ -375,7 +395,7 @@ impl Lifecycle {
                 // `to` commits to the basis (its genesis carries it): the
                 // `Successor` step rebuilds this genesis from the recorded
                 // basis and the same nonce, and checks it is `to`.
-                let basis = Basis { parent: from, at, root };
+                let basis = Basis { parent: from, at, root, cap: None };
                 let to = incarnation(&self.genesis(
                     restore_nonce(from, cut, observed.value.lineage.len()), &observed.value.pool, Some(&basis),
                 )?);
@@ -826,6 +846,20 @@ fn creating_basis(observed: Option<&Versioned<NameItem>>) -> Option<Basis> {
 /// A recorded basis as the child genesis's `ForkBasis` (SPEC §5.7): the
 /// parent incarnation's log, the announced position and the root's top-page
 /// digest.
+/// Whether the pinned journal's `ForkBasis` carries the cap of a fork below
+/// the parent's newest root. Until it does, `fork_basis` drops a cap and the
+/// child would open uncapped, so a capped fork is refused before any intent.
+const GENESIS_CARRIES_CAP: bool = false;
+
+/// Where a fork request starts the child.
+#[derive(Clone, Copy, Debug)]
+enum ForkAt {
+    /// The newest retained root at or below a position, or the head's.
+    Root(Option<u64>),
+    /// The head's root, read as of a parent system time in microseconds.
+    AsOf(i64),
+}
+
 fn fork_basis(basis: &Basis) -> ForkBasis {
     ForkBasis { parent: StreamId(basis.parent.0.as_u128()), at: Lsn(basis.at), image: basis.root }
 }
