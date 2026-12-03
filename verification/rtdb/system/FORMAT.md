@@ -2,7 +2,8 @@
 
 The UL10 differential uses UTF-8 JSON Lines, one file per simulation seed, named `<seed>.jsonl` with the seed in decimal.
 The recording contract connects the `rtdb-journal-logkeeper` seeded in-process test under `system-trace` to the Lean replay in `RTDB.System.Trace`.
-Version 1 uses the operation and result encodings of Logkeeper's `contract/src/conformance/next/wire.rs`, with the additions below.
+Version 1 uses the pre-cutover Logkeeper operation and result encodings published at `4b689e21`.
+Version 3 uses the scoped contract after the cutover.
 
 ## Framing
 
@@ -271,3 +272,55 @@ The version 2 whole-cell driver belongs to `rtdb-simulation` under OD-RS1 and us
 The driver accepts an existing empty output directory, `--first-seed` (default 0), and `--seeds COUNT`.
 It writes one completed `<seed>.jsonl` per seed in the requested interval.
 The replay runner can check completed files with a prebuilt checker while the calling gate holds the build slot.
+
+## Version 3 scoped journal traces
+
+Version 3 uses `{"kind":"start","version":3,"seed":0}` and the same sequence and finish framing.
+It uses Logkeeper's revision 3 operation and result encodings from `contract/src/conformance/next/wire.rs` at `24f5d32d`.
+The seeded form uses the stream declaration fields from version 1 and records the keeper membership observed for each stream.
+The whole-cell form keeps the version 2 observation rows and adds the genesis fields to each scoped stream declaration.
+The whole-cell declaration uses `contract:"next"`, `authorization:"scope"`, and `writer` and `reader` scope objects with string `cell` and `pool` fields.
+The recorder emits version 2 for a legacy-only whole-cell seed.
+In a mixed whole-cell seed, legacy streams retain the version 2 legacy projection for declarations, calls, replies, and RTDB events attributed to those streams.
+
+### Scoped calls and views
+
+A scoped call session carries `proposal`, `tenure`, `key`, `node`, `scope`, and `steward`.
+Its `scope.cell` and `scope.pool` are UTF-8 byte arrays, `key` is the 32-byte key digest, and `node` is the node ID from the caller certificate.
+The proposal still identifies the handle within the seed.
+Replay derives authority from the canonical `create.genesis` bytes, authenticated caller fields, and the journal's tenure history.
+The declared byte limits and any initial scopes must agree with the canonical genesis.
+A checked `extend` supplies the writer and reader scopes of its successor segment.
+For whole-cell observations, `identity` remains the process label and `principal` is `null` on a scoped call.
+
+| Operation | Scoped contract fields and successful result |
+| --- | --- |
+| `create` | `stream` and canonical `genesis` bytes, returning `stream`. |
+| `claim` | `epoch` and `tenure`, returning the adopted head as `position`. |
+| `release` | `epoch` and nullable node ID `to`, returning `unit`. |
+| `extend` | `epoch`, destination `journal`, `writer_scope`, and `reader_scope`, returning `position`. |
+| `end` | `epoch`, exact terminal `size`, and `dispose`, returning `unit`. |
+
+A `view` adds `archived`, `holder_node`, `released`, `released_to`, `writer_scope`, and `writer` to the version 1 fields.
+The `writer` carries a nullable key digest and `writer_scope` uses the scoped call encoding.
+The keeper derives the quiet interval from genesis and returns a definite `active` result with `quiet_ms` when replacement is still blocked by activity.
+A whole-cell `no_reply` row retains the version 2 scheduler meaning.
+
+### Scoped RTDB claim and release
+
+The scoped RTDB `claim` event is `{"kind":"claim"}`.
+Its `claim` effect carries the allocated `epoch` and the resulting keeper call names the requested tenure.
+The `claimed` event cites the successful `claim` reply followed by the same handle's linearizable `head` reply.
+The view must identify the caller as the current Writer at that epoch and report a live, unreleased tenure with a head at or above the adopted cover.
+A scoped RTDB `release` plan carries nullable `to` and boolean `retire`.
+Once the session can release, it emits `demote` before the initiating `release` effect.
+That effect carries `epoch` and `to`.
+The keeper call references the initiating effect, and its reply follows the call.
+A stop triggered by a later observation carries the preceding cause as in version 2.
+The application remains withdrawn when Release returns an ambiguous result.
+
+```jsonl
+{"kind":"rtdb","seq":6,"node":0,"database":7,"event":{"kind":"claim"},"effects":[{"kind":"claim","epoch":1}],"cause":[]}
+{"kind":"call","seq":7,"stream":10,"session":{"proposal":102,"tenure":"writer","key":[1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],"node":102,"scope":{"cell":[99,101,108,108],"pool":[119,114,105,116,101,114,115]},"steward":false},"request":[6,0],"op":{"kind":"claim","epoch":1,"tenure":"writer"}}
+{"kind":"reply","seq":8,"call":7,"result":{"kind":"position","lsn":0}}
+```
