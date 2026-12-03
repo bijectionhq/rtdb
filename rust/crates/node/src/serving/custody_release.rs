@@ -401,26 +401,25 @@ mod tests {
         },
     };
 
+    use rtdb_storage::cache::BufferPool;
     use rtdb_tx::transact::{
-        Cell, CustodyPayload, CustodyPlacement, CustodyPlacementCommitments, Op, ROW_CUSTODY,
-        Resolution, Row, TRANSACT_REQUIRES, Transact, TransactState, TransactionRecord, ValidTime,
-        Window,
+        Cell, CustodyPayload, CustodyPlacement, CustodyPlacementCommitments, Op, Row, Transact,
+        TransactState, ValidTime, Window,
     };
     use rtdb_types::{
-        EntityId, Interval, StructFields, TableRef, Timestamp, Value,
+        EntityId, Interval, MemoryBudget, StructFields, TableRef, Timestamp, Value,
         rtdb_v1::ClaimSealer,
     };
     use tokio::sync::Mutex;
 
     use super::*;
-    use crate::serving::{ChangePage, Changes, QuerySource, QueryView};
+    use crate::serving::{ChangePage, Changes, QuerySource, QueryView, reads::apply_test_transaction};
 
     const DATABASE_ID: [u8; 16] = [1; 16];
     const GROUP: CustodyGroupId = [2; 16];
 
-    fn head() -> HeadState {
-        let store: Arc<dyn rtdb_storage::ObjectStore> = Arc::new(rtdb_storage::MemoryStore::default());
-        HeadState::empty(rtdb_storage::reclaim::names::legacy_database_id(uuid::Uuid::from_bytes(DATABASE_ID)), FoldMeta::new(DATABASE_ID), &store,
+    fn head(store: &Arc<dyn rtdb_storage::ObjectStore>) -> HeadState {
+        HeadState::empty(rtdb_storage::reclaim::names::legacy_database_id(uuid::Uuid::from_bytes(DATABASE_ID)), FoldMeta::new(DATABASE_ID), store,
             rtdb_index::catalog::PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)), Default::default(), rtdb_types::LineageKeys::for_tests())
     }
 
@@ -433,6 +432,8 @@ mod tests {
 
     struct Driver {
         state: Mutex<TransactState>,
+        storage: Arc<BufferPool>,
+        memory: Arc<MemoryBudget>,
         lose_reply: AtomicBool,
     }
 
@@ -443,6 +444,9 @@ mod tests {
         }
         fn features(&self) -> &[&str] {
             &[]
+        }
+        fn custody_read_resources(&self) -> Option<(&Arc<BufferPool>, &Arc<MemoryBudget>)> {
+            Some((&self.storage, &self.memory))
         }
 
         async fn current_custody(&self, _: &CancellationToken) -> Result<HeadState> {
@@ -468,36 +472,13 @@ mod tests {
                 return Err(rtdb_crypt::erased_under_view());
             }
             let head = self.current_custody(cancellation).await?;
-            if !writer.matches(&head.meta, head.cut().system_time)? {
-                return Err(release_unavailable());
-            }
-            for &group in groups {
-                if !head.meta.custody_group_live(group)? {
-                    return Err(rtdb_crypt::erased_under_view());
-                }
-            }
-            Ok(())
+            check_release_cut(self, &head, writer, groups, head.cut().system_time, cancellation).await
         }
 
         async fn transact(&self, request: Transact, _: &CancellationToken) -> Result<Receipt> {
             let mut state = self.state.lock().await;
-            let position = state.head().cut().basis.position() + 1;
             let claims = ClaimSealer::new(DATABASE_ID, [3; 32]);
-            let receipt = match state.resolve(
-                &request,
-                position,
-                TestClock.now(),
-                &[ROW_CUSTODY, TRANSACT_REQUIRES],
-                &claims,
-            )? {
-                Resolution::Answer(receipt) => receipt,
-                Resolution::Append(append) => {
-                    let bytes = append.record().encode()?;
-                    state
-                        .apply(position, TransactionRecord::decode(&bytes)?)?
-                        .unwrap()
-                }
-            };
+            let (receipt, _) = apply_test_transaction(&mut state, &self.storage, &request, TestClock.now(), &claims).await?;
             if self.lose_reply.swap(false, Ordering::SeqCst) {
                 return Err(Anomaly::new(
                     AnomalyCategory::Interrupted,
@@ -520,8 +501,10 @@ mod tests {
         async fn changes(&self, _: Changes, _: &CancellationToken) -> Result<ChangePage> {
             unreachable!()
         }
-        async fn tx_status(&self, key: &[u8], _: &CancellationToken) -> Result<Receipt> {
-            self.state.lock().await.tx_status(key)
+        async fn tx_status(&self, key: &[u8], cancellation: &CancellationToken) -> Result<Receipt> {
+            let state = self.state.lock().await;
+            let keys = BTreeSet::from([ReadKey::Receipt { key: key.to_vec(), namespace: None }]);
+            custody_lookup(self, state.head(), keys, cancellation, |reads| state.tx_status(reads, key, None)).await
         }
 
         async fn original_custody_receipt(&self, key: &[u8], _: Basis, cancellation: &CancellationToken) -> Result<Receipt> {
@@ -592,8 +575,12 @@ mod tests {
 
     #[tokio::test]
     async fn response_terminal_recovers_after_fence_lost_reply_and_registry_removal() {
+        let store: Arc<dyn rtdb_storage::ObjectStore> = Arc::new(rtdb_storage::MemoryStore::default());
+        let memory = MemoryBudget::new(1 << 27);
         let driver = Driver {
-            state: Mutex::new(TransactState::new(head(), rtdb_types::MemoryBudget::new(1 << 27))),
+            state: Mutex::new(TransactState::new(head(&store), Arc::clone(&memory))),
+            storage: Arc::new(BufferPool::new(store, 1 << 20)),
+            memory,
             lose_reply: AtomicBool::new(false),
         };
         let cancellation = CancellationToken::new();

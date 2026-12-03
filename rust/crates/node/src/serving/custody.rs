@@ -309,12 +309,12 @@ mod tests {
         use rtdb_index::head::HeadState;
         use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryOptions};
         use rtdb_storage::cache::BufferPool;
-        use rtdb_tx::transact::{ROW_CUSTODY, Resolution, TRANSACT_REQUIRES, TransactState, TransactionRecord};
+        use rtdb_tx::transact::TransactState;
         use rtdb_types::{MemoryBudget, Timestamp, rtdb_v1::ClaimSealer};
         use tokio_util::sync::CancellationToken;
 
         use super::*;
-        use crate::serving::cut::{self, Reads};
+        use crate::serving::{cut::{self, Reads}, reads::apply_test_transaction};
 
         const DATABASE_ID: [u8; 16] = [21; 16];
         const GROUP: [u8; 16] = [22; 16];
@@ -328,20 +328,14 @@ mod tests {
             }
         }
 
-        fn commit(state: &mut TransactState, request: Transact) {
-            let position = state.head().cut().basis.position() + 1;
+        async fn commit(state: &mut TransactState, storage: &Arc<BufferPool>, request: Transact) {
             let claims = ClaimSealer::new(DATABASE_ID, [3; 32]);
-            match state.resolve(&request, position, Timestamp(10), &[ROW_CUSTODY, TRANSACT_REQUIRES], &claims).unwrap() {
-                Resolution::Answer(_) => panic!("the request was answered without appending"),
-                Resolution::Append(append) => {
-                    let bytes = append.record().encode().unwrap();
-                    state.apply(position, TransactionRecord::decode(&bytes).unwrap()).unwrap();
-                }
-            }
+            let (_, appended) = apply_test_transaction(state, storage, &request, Timestamp(10), &claims).await.unwrap();
+            assert!(appended, "the request was answered without appending");
         }
 
         /// A head holding one public row and one row sealed under `GROUP`, and the vault that sealed it.
-        async fn sealed() -> (HeadState, CustodyVault) {
+        async fn sealed() -> (HeadState, CustodyVault, Arc<BufferPool>) {
             let vault = CustodyVault::new(Uuid::from_bytes(DATABASE_ID), Arc::new(LocalKeyService::default()));
             vault.create(GROUP).await.unwrap();
             let store: Arc<dyn rtdb_storage::ObjectStore> = Arc::new(rtdb_storage::MemoryStore::default());
@@ -349,8 +343,9 @@ mod tests {
                 rtdb_storage::reclaim::names::legacy_database_id(Uuid::from_bytes(DATABASE_ID)), FoldMeta::new(DATABASE_ID), &store,
                 rtdb_index::catalog::PageCache::new(MemoryBudget::new(1 << 20)), Default::default(), rtdb_types::LineageKeys::for_tests(),
             );
+            let storage = Arc::new(BufferPool::new(store, 1 << 20));
             let mut state = TransactState::new(head, MemoryBudget::new(1 << 27));
-            commit(&mut state, request(1, vec![Op::CreateCustodyGroup { group: GROUP }]));
+            commit(&mut state, &storage, request(1, vec![Op::CreateCustodyGroup { group: GROUP }])).await;
             let row = |id: i64, group: Option<[u8; 16]>, text: &str| Row {
                 id: EntityId::Integer(id), valid: None,
                 cells: StructFields::from([("private".into(), Cell::Value(Value::Utf8(text.into())))]),
@@ -361,8 +356,8 @@ mod tests {
                 table: documents(), if_absent: false, rows: vec![row(1, None, "public"), row(2, Some(GROUP), "secret")],
             }]);
             prepare(&mut put, &vault).await.unwrap();
-            commit(&mut state, put);
-            (state.head().clone(), vault)
+            commit(&mut state, &storage, put).await;
+            (state.head().clone(), vault, storage)
         }
 
         async fn rows(head: &HeadState, scan: Option<&CustodyScan>) -> Result<Vec<Vec<Value>>> {
@@ -395,7 +390,7 @@ mod tests {
 
         #[tokio::test]
         async fn a_custody_group_scan_reads_the_sealed_cells_as_plaintext() {
-            let (head, vault) = sealed().await;
+            let (head, vault, _) = sealed().await;
             let scan = CustodyScan::at(&head.meta, vault).unwrap();
             assert_eq!(rows(&head, Some(&scan)).await.unwrap(), [
                 vec![Value::I64(1), Value::Utf8("public".into())],
@@ -405,10 +400,10 @@ mod tests {
 
         #[tokio::test]
         async fn once_its_group_is_revoked_and_destroyed_a_sealed_row_reads_as_absent() {
-            let (head, vault) = sealed().await;
+            let (head, vault, storage) = sealed().await;
             let mut state = TransactState::new(head, MemoryBudget::new(1 << 27));
             let inventory_sha256 = state.head().meta.custody_inventory(GROUP).unwrap().sha256;
-            commit(&mut state, request(3, vec![Op::RevokeCustodyGroup { group: GROUP, inventory_sha256 }]));
+            commit(&mut state, &storage, request(3, vec![Op::RevokeCustodyGroup { group: GROUP, inventory_sha256 }])).await;
             let head = state.head().clone();
             vault.destroy(GROUP, &condemn(vault.generation(GROUP))).await.unwrap();
             let scan = CustodyScan::at(&head.meta, vault).unwrap();
@@ -417,16 +412,16 @@ mod tests {
 
         #[tokio::test]
         async fn a_revoked_group_reads_absent_via_sql_without_opening_its_envelope() {
-            let (head, _vault) = sealed().await;
+            let (head, _vault, storage) = sealed().await;
             let mut state = TransactState::new(head, MemoryBudget::new(1 << 27));
             let inventory_sha256 = state.head().meta.custody_inventory(GROUP).unwrap().sha256;
-            commit(&mut state, request(3, vec![Op::RevokeCustodyGroup { group: GROUP, inventory_sha256 }]));
+            commit(&mut state, &storage, request(3, vec![Op::RevokeCustodyGroup { group: GROUP, inventory_sha256 }])).await;
             assert_eq!(rows(state.head(), None).await.unwrap(), [vec![Value::I64(1), Value::Utf8("public".into())]]);
         }
 
         #[tokio::test]
         async fn a_sealed_row_whose_key_is_destroyed_with_its_group_live_refuses_unit_unreadable() {
-            let (head, vault) = sealed().await;
+            let (head, vault, _) = sealed().await;
             vault.destroy(GROUP, &condemn(vault.generation(GROUP))).await.unwrap();
             let scan = CustodyScan::at(&head.meta, vault).unwrap();
             assert_eq!(rows(&head, Some(&scan)).await.unwrap_err().code, rtdb_index::fold_meta::UNIT_UNREADABLE);
@@ -434,7 +429,7 @@ mod tests {
 
         #[tokio::test]
         async fn a_scan_opening_more_than_its_admission_refuses_overloaded() {
-            let (head, vault) = sealed().await;
+            let (head, vault, _) = sealed().await;
             let scan = CustodyScan::at(&head.meta, vault).unwrap().with_bytes(1);
             let refusal = rows(&head, Some(&scan)).await.unwrap_err();
             assert!(refusal.overload_cause().is_some(), "{refusal:?}");
