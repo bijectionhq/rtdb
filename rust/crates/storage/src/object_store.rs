@@ -44,6 +44,37 @@ impl std::fmt::Display for ObjectKey {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { self.0.fmt(f) }
 }
 
+/// What a unit write stored: the SHA-256 digest of the bytes stored, the plaintext length readers address, and the key
+/// generation those bytes are sealed under, which is `None` for a store that does not seal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StoredUnit {
+    pub sha256: [u8; 32],
+    pub length: u64,
+    pub sealed: Option<rtdb_types::kernel::KeyName>,
+}
+
+pub(crate) fn sha256(bytes: &[u8]) -> [u8; 32] {
+    let mut digest = [0; 32];
+    digest.copy_from_slice(ring::digest::digest(&ring::digest::SHA256, bytes).as_ref());
+    digest
+}
+
+pub(crate) fn file_sha256(path: &Path) -> Result<([u8; 32], u64)> {
+    let mut file = File::open(path).map_err(|error| Error::io(path, error))?;
+    let mut context = ring::digest::Context::new(&ring::digest::SHA256);
+    let mut buffer = vec![0; 1 << 20];
+    let mut length = 0;
+    loop {
+        let read = file.read(&mut buffer).map_err(|error| Error::io(path, error))?;
+        if read == 0 { break; }
+        context.update(&buffer[..read]);
+        length += read as u64;
+    }
+    let mut digest = [0; 32];
+    digest.copy_from_slice(context.finish().as_ref());
+    Ok((digest, length))
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StoredObject {
     pub key: ObjectKey,
@@ -604,6 +635,19 @@ pub trait ObjectStore: Send + Sync {
     async fn put_file_with_publication(&self, key: &ObjectKey, source: &Path) -> Result<Option<rtdb_types::PhysicalObjectPublication>> {
         self.put_file(key, source).await?;
         Ok(None)
+    }
+    /// Publishes a unit: a data file, catalog page or derived artefact, which a sealing store seals first.
+    async fn put_unit(&self, key: &ObjectKey, bytes: Bytes) -> Result<StoredUnit> {
+        let stored = StoredUnit { sha256: sha256(&bytes), length: bytes.len() as u64, sealed: None };
+        self.put(key, bytes).await?;
+        Ok(stored)
+    }
+    async fn put_unit_file(&self, key: &ObjectKey, source: &Path) -> Result<StoredUnit> {
+        let path = source.to_path_buf();
+        let (sha256, length) = tokio::task::spawn_blocking(move || file_sha256(&path)).await
+            .map_err(|error| Error::Task(error.to_string()))??;
+        self.put_file(key, source).await?;
+        Ok(StoredUnit { sha256, length, sealed: None })
     }
     /// Returns the object names reported under a directory, ordered lexicographically.
     /// A listing may observe concurrent writes or deletions while enumerating the names.

@@ -1,0 +1,207 @@
+//! A store whose units, the objects under `~objects/` and `catalog/`, are sealed under an incarnation's key generation.
+//! Reads open them by their header's generation; writes seal them under the generation the writer's handle names.
+//! Every other object passes through unchanged.
+//!
+//! A unit is never offered as a local file (see `local_file`), so a scan reads its ranges through the store and opens
+//! only the frames it covers. A plaintext local copy held only while a root lease reaches it is a later step (DEC-E6).
+
+use std::{ops::Range, path::Path, sync::Arc};
+
+use async_trait::async_trait;
+use bytes::Bytes;
+use rtdb_crypt::DataKey;
+use rtdb_types::kernel::KeyName;
+
+use super::{
+    unit::{self, HEADER_BYTES, UnitHeader},
+    unit_keys::UnitKeys,
+};
+use crate::{Error, ObjectKey, ObjectStore, Result, StoredObject, StoredUnit, object_store::sha256};
+
+/// Whether `key` names a unit rather than a control object (registry, ledgers, markers, unit keys).
+pub fn is_unit(key: &ObjectKey) -> bool {
+    key.as_str().starts_with("~objects/") || key.as_str().starts_with("catalog/")
+}
+
+#[derive(Clone)]
+pub struct UnitStore {
+    inner: Arc<dyn ObjectStore>,
+    keys: Arc<UnitKeys>,
+    sealing: Option<KeyName>,
+}
+
+impl UnitStore {
+    /// A store that opens units and refuses to write one.
+    pub fn new(inner: Arc<dyn ObjectStore>, keys: Arc<UnitKeys>) -> Self {
+        Self { inner, keys, sealing: None }
+    }
+
+    /// The same store, sealing the units it writes under `generation`.
+    pub fn sealing(&self, generation: KeyName) -> Arc<dyn ObjectStore> {
+        Arc::new(Self { sealing: Some(generation), ..self.clone() })
+    }
+
+    fn generation(&self, key: &ObjectKey) -> Result<KeyName> {
+        self.sealing.ok_or_else(|| Error::Task(format!("Unit {key} is written only under a sealing generation")))
+    }
+
+    async fn unit_key(&self, key: &ObjectKey, generation: KeyName) -> Result<Arc<DataKey>> {
+        self.keys.key(generation).await.map_err(|error| match error {
+            Error::UnitErased { generation, .. } => Error::UnitErased { key: key.to_string(), generation },
+            error => error,
+        })
+    }
+
+    async fn open(&self, key: &ObjectKey, sealed: &[u8]) -> Result<Bytes> {
+        let header = UnitHeader::parse(key, sealed)?;
+        let unit_key = self.unit_key(key, header.key).await?;
+        unit::open(&unit_key, key, sealed)
+    }
+
+    async fn header(&self, key: &ObjectKey) -> Result<UnitHeader> {
+        UnitHeader::parse(key, &self.inner.get_range(key, 0..HEADER_BYTES as u64).await?)
+    }
+
+    /// Accepts an existing unit as a completed retry when it opens to the same plaintext, whatever its salt or generation.
+    async fn existing(&self, key: &ObjectKey, plaintext: &[u8]) -> Result<StoredUnit> {
+        let sealed = self.inner.get_fresh(key).await?;
+        let header = UnitHeader::parse(key, &sealed)?;
+        if &self.open(key, &sealed).await?[..] != plaintext {
+            return Err(Error::ConflictingObject(key.to_string()));
+        }
+        Ok(StoredUnit { sha256: sha256(&sealed), length: header.length, sealed: Some(header.key) })
+    }
+}
+
+#[async_trait]
+impl ObjectStore for UnitStore {
+    async fn head(&self, key: &ObjectKey) -> Result<StoredObject> {
+        if !is_unit(key) { return self.inner.head(key).await; }
+        Ok(StoredObject { key: key.clone(), size: self.header(key).await?.length })
+    }
+
+    async fn head_fresh(&self, key: &ObjectKey) -> Result<StoredObject> {
+        if !is_unit(key) { return self.inner.head_fresh(key).await; }
+        self.head(key).await
+    }
+
+    async fn get(&self, key: &ObjectKey) -> Result<Bytes> {
+        let bytes = self.inner.get(key).await?;
+        if !is_unit(key) { return Ok(bytes); }
+        self.open(key, &bytes).await
+    }
+
+    async fn get_fresh(&self, key: &ObjectKey) -> Result<Bytes> {
+        let bytes = self.inner.get_fresh(key).await?;
+        if !is_unit(key) { return Ok(bytes); }
+        self.open(key, &bytes).await
+    }
+
+    async fn get_range(&self, key: &ObjectKey, range: Range<u64>) -> Result<Bytes> {
+        if !is_unit(key) { return self.inner.get_range(key, range).await; }
+        let header = self.header(key).await?;
+        let frames = header.covering(key, &range)?;
+        if frames.is_empty() { return Ok(Bytes::new()); }
+        let unit_key = self.unit_key(key, header.key).await?;
+        let sealed = self.inner.get_range(key, header.physical(&frames)).await?;
+        unit::open_range(&unit_key, key, &header, range, &sealed)
+    }
+
+    async fn put(&self, key: &ObjectKey, bytes: Bytes) -> Result<()> {
+        if !is_unit(key) { return self.inner.put(key, bytes).await; }
+        self.put_unit(key, bytes).await.map(drop)
+    }
+
+    async fn put_file(&self, key: &ObjectKey, source: &Path) -> Result<()> {
+        if !is_unit(key) { return self.inner.put_file(key, source).await; }
+        self.put_unit_file(key, source).await.map(drop)
+    }
+
+    async fn put_unit(&self, key: &ObjectKey, bytes: Bytes) -> Result<StoredUnit> {
+        if !is_unit(key) { return self.inner.put_unit(key, bytes).await; }
+        let generation = self.generation(key)?;
+        let unit_key = self.unit_key(key, generation).await?;
+        let sealed = unit::seal(&unit_key, generation, key, &bytes)?;
+        let stored = StoredUnit { sha256: sha256(&sealed), length: bytes.len() as u64, sealed: Some(generation) };
+        match self.inner.put(key, sealed).await {
+            Ok(()) => Ok(stored),
+            Err(Error::ConflictingObject(_)) => self.existing(key, &bytes).await,
+            Err(error) => Err(error),
+        }
+    }
+
+    async fn put_unit_file(&self, key: &ObjectKey, source: &Path) -> Result<StoredUnit> {
+        if !is_unit(key) { return self.inner.put_unit_file(key, source).await; }
+        let generation = self.generation(key)?;
+        let unit_key = self.unit_key(key, generation).await?;
+        let (object, path) = (key.clone(), source.to_path_buf());
+        let (sealed, sha256, length) = tokio::task::spawn_blocking(move || -> Result<_> {
+            let mut plaintext = std::fs::File::open(&path).map_err(|error| Error::io(&path, error))?;
+            let length = plaintext.metadata().map_err(|error| Error::io(&path, error))?.len();
+            let mut sealed = tempfile::NamedTempFile::new().map_err(|error| Error::io(&path, error))?;
+            let (sha256, _) = unit::seal_stream(&unit_key, generation, &object, length, &mut plaintext, sealed.as_file_mut())?;
+            sealed.as_file().sync_all().map_err(|error| Error::io(&path, error))?;
+            Ok((sealed, sha256, length))
+        }).await.map_err(|error| Error::Task(error.to_string()))??;
+        match self.inner.put_file(key, sealed.path()).await {
+            Ok(()) => Ok(StoredUnit { sha256, length, sealed: Some(generation) }),
+            Err(Error::ConflictingObject(_)) => {
+                let plaintext = tokio::fs::read(source).await.map_err(|error| Error::io(source, error))?;
+                self.existing(key, &plaintext).await
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    async fn list(&self, directory: Option<&ObjectKey>) -> Result<Vec<StoredObject>> {
+        self.inner.list(directory).await
+    }
+
+    async fn delete(&self, key: &ObjectKey) -> Result<()> {
+        self.inner.delete(key).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rtdb_crypt::{KeyService as _, LocalKeyService};
+    use rtdb_types::{MemoryBudget, kernel::Incarnation};
+
+    use super::*;
+    use crate::MemoryStore;
+
+    async fn store(generation: KeyName) -> (Arc<MemoryStore>, UnitStore) {
+        let raw = Arc::new(MemoryStore::default());
+        let service = Arc::new(LocalKeyService::default());
+        service.create(generation).await.unwrap();
+        let keys = Arc::new(UnitKeys::new(raw.clone(), service, MemoryBudget::new(usize::MAX)));
+        keys.create(generation).await.unwrap();
+        (raw, UnitStore::new(raw.clone(), keys))
+    }
+
+    #[tokio::test]
+    async fn units_are_sealed_at_rest_and_open_by_range_while_control_objects_pass_through() {
+        let generation = KeyName { domain: Incarnation([6; 32]), generation: 1 };
+        let (raw, store) = store(generation).await;
+        let writer = store.sealing(generation);
+        let unit = ObjectKey::new("~objects/a/0").unwrap();
+        let body: Vec<u8> = (0..100_000u32).map(|byte| byte as u8).collect();
+        let stored = writer.put_unit(&unit, Bytes::from(body.clone())).await.unwrap();
+
+        let at_rest = raw.get(&unit).await.unwrap();
+        assert_eq!((stored.sha256, stored.length, stored.sealed), (sha256(&at_rest), body.len() as u64, Some(generation)),
+            "the digest covers the sealed bytes, the length the plaintext");
+        assert!(at_rest.windows(16).all(|window| window != &body[..16]), "no plaintext is at rest");
+        assert_eq!(&store.get(&unit).await.unwrap()[..], &body[..]);
+        assert_eq!(&store.get_range(&unit, 70_000..70_100).await.unwrap()[..], &body[70_000..70_100]);
+        assert_eq!(store.head(&unit).await.unwrap().size, body.len() as u64);
+
+        assert!(store.put_unit(&unit, Bytes::from_static(b"x")).await.is_err(), "a store without a sealing generation writes no unit");
+        writer.put_unit(&unit, Bytes::from(body)).await.expect("a retry of the same plaintext is a completed write");
+        assert!(matches!(writer.put_unit(&unit, Bytes::from_static(b"other")).await, Err(Error::ConflictingObject(_))));
+
+        let control = ObjectKey::new("roots/x").unwrap();
+        store.put(&control, Bytes::from_static(b"plain")).await.unwrap();
+        assert_eq!(&raw.get(&control).await.unwrap()[..], b"plain");
+    }
+}

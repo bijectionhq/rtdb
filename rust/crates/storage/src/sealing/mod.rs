@@ -3,6 +3,7 @@
 pub mod cipher;
 pub mod unit;
 pub mod unit_keys;
+pub mod unit_store;
 mod classic;
 mod delivery;
 mod publication;
