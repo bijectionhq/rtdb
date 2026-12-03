@@ -85,6 +85,15 @@ pub struct SignedGrant {
     pub message: Vec<u8>,
 }
 
+/// Whether a condemnation waits for the key to go unnamed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Condemnation {
+    /// Refuses while a live session lease or a foreign reference names the key.
+    Clean,
+    /// The erasure deadline has passed: whatever still names the key reads its units as erased instead.
+    AtDeadline,
+}
+
 /// What a grant request found.
 #[derive(Debug)]
 pub enum Condemned {
@@ -214,6 +223,19 @@ impl KeyLedger {
         now: Timestamp,
         sign: &(dyn Fn(&[u8]) -> Result<GrantSignature> + Send + Sync),
     ) -> Result<Condemned> {
+        self.condemn_as(Condemnation::Clean, epoch, producer, key, now, sign).await
+    }
+
+    /// [`Self::condemn`], which under [`Condemnation::AtDeadline`] grants whatever still names the key.
+    pub async fn condemn_as(
+        &self,
+        condemnation: Condemnation,
+        epoch: Epoch,
+        producer: Incarnation,
+        key: KeyName,
+        now: Timestamp,
+        sign: &(dyn Fn(&[u8]) -> Result<GrantSignature> + Send + Sync),
+    ) -> Result<Condemned> {
         let name = Name::Key(key);
         let message = self.grant_message(key);
         self.update(|register| {
@@ -221,7 +243,7 @@ impl KeyLedger {
             if state.is_settled(&name) {
                 return Ok(Step::Keep(Condemned::Settled));
             }
-            if register.named(key, now) {
+            if condemnation == Condemnation::Clean && register.named(key, now) {
                 return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb.storage/key-ledger-session-live",
                     "A live session lease or foreign reference still names the key"));
             }
@@ -470,6 +492,18 @@ mod tests {
     fn key_ledger_reopens_a_register_written_before_signatures() {
         let legacy = br#"{"states":[],"sessions":[],"foreign_refs":[]}"#;
         assert!(Register::decode(legacy, 1).unwrap().signatures.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_condemnation_at_the_erasure_deadline_grants_a_key_a_live_session_names() {
+        let store = Arc::new(MemoryStore::default());
+        let ledger = ledger(&store);
+        let key = key(1);
+        ledger.set_foreign_ref(key, true).await.unwrap();
+        assert_eq!(ledger.condemn(2, HOLDER, key, Timestamp(10), &sign_test_grant).await.unwrap_err().code,
+            "rtdb.storage/key-ledger-session-live");
+        let granted = ledger.condemn_as(Condemnation::AtDeadline, 2, HOLDER, key, Timestamp(10), &sign_test_grant).await.unwrap();
+        assert!(matches!(granted, Condemned::Grant(_)));
     }
 
     #[tokio::test]

@@ -1962,6 +1962,33 @@ async fn a_revoked_custody_group_is_destroyed_once_no_root_or_live_session_needs
     assert_eq!(writer.reclaim_keys().await.unwrap(), crate::ReclaimedKeys::default(), "a repeat finds it settled");
 }
 
+#[tokio::test]
+async fn a_revoked_custody_groups_key_is_destroyed_at_its_legal_deadline_despite_a_live_session() {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, &log, 1).await.with_row_custody().unwrap();
+    let group = [5; 16];
+    let vault = writer.token_authority().custody_vault();
+    vault.create(group).await.unwrap();
+    writer.transact(&request(5, Op::CreateCustodyGroup { group })).await.unwrap();
+    let inventory_sha256 = writer.head().meta.custody_inventory(group).unwrap().sha256;
+    writer.transact(&request(6, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.unwrap();
+    let key = vault.generation(group);
+    let lease = crate::SessionLease { expires: Timestamp(i64::MAX), roots: Default::default(), keys: [key].into() };
+    cell.storage.lease_session(DATABASE, [9; 16], lease).await.unwrap();
+    writer.retained_root(None).await.unwrap();
+    let (_, destroy_by) = writer.head().meta.custody_destroy_by().find(|(id, _)| *id == group).expect("the revocation's deadline");
+
+    cell.at(destroy_by.0 - 1);
+    assert_eq!(writer.reclaim_keys().await.unwrap(), crate::ReclaimedKeys::default(), "before its deadline the session keeps the key");
+    cell.at(destroy_by.0);
+    let reclaimed = writer.reclaim_keys().await.unwrap();
+    assert_eq!(reclaimed.custody_groups, vec![group]);
+    assert_eq!(reclaimed.forced_unreadable, vec![DATABASE]);
+    assert_eq!(vault.check_readable(group).await.unwrap_err().code, "rtdb/erased-under-view");
+    assert_eq!(cell.forced.calls(), [(DATABASE, key.generation, vec![DATABASE])]);
+}
+
 /// A parent with custody group `[5; 16]` and rows, and the fork child of its retained root.
 async fn custody_after_a_fork() -> (Cell, MultiDatabase, MultiDatabase, Vec<u8>) {
     let group = [5; 16];
@@ -2576,6 +2603,25 @@ async fn an_erasers_generation_is_destroyed_at_the_legal_deadline_when_its_rotat
     assert!(!keys.destroyed(1).await.unwrap(), "the legal deadline has not passed, and a retained root still names the generation");
     cell.at(erase_by.0);
     assert_eq!(writer.reclaim_keys().await.unwrap().retired_generation, Some(1), "destroyed at the legal deadline");
+    assert!(keys.destroyed(1).await.unwrap());
+}
+
+#[tokio::test]
+async fn a_live_session_delays_a_clean_generation_destroy_but_not_the_one_at_its_erasure_deadline() {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, &log, 1).await;
+    let keys = writer.stream.keys.clone();
+    write_subject(&mut writer, 1).await;
+    let lease = crate::SessionLease { expires: Timestamp(i64::MAX), roots: Default::default(), keys: [keys.name(1)].into() };
+    cell.storage.lease_session(DATABASE, [9; 16], lease).await.unwrap();
+    let deadline = erase_subject_and_destroy(&cell, DATABASE, &mut writer, 4).await;
+
+    cell.at(deadline);
+    writer.reclaim_keys().await.unwrap();
+    assert!(!keys.destroyed(1).await.unwrap(), "before the erasure deadline the live session delays the destroy");
+    cell.at(deadline + 60_000_000);
+    assert_eq!(writer.reclaim_keys().await.unwrap().retired_generation, Some(1), "the erasure deadline destroys it regardless");
     assert!(keys.destroyed(1).await.unwrap());
 }
 

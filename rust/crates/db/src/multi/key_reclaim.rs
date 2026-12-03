@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use rtdb_format::journal::{GrantAnchor, GrantKey, Record};
 use rtdb_index::fold_meta::FoldMetaEffect;
-use rtdb_storage::reclaim::key_ledger::{Condemned, GrantSignature, KeyLedger, SignedGrant};
+use rtdb_storage::reclaim::key_ledger::{Condemnation, Condemned, GrantSignature, KeyLedger, SignedGrant};
 use rtdb_types::{AnomalyCategory, Result, Timestamp, kernel::{Incarnation, KeyName}};
 
 use super::{MultiDatabase, Tenure, no_writer};
@@ -20,7 +20,7 @@ type Sign<'a> = &'a (dyn Fn(&[u8]) -> Result<GrantSignature> + Send + Sync);
 pub struct ReclaimedKeys {
     pub custody_groups: Vec<[u8; 16]>,
     pub retired_generation: Option<u64>,
-    /// The incarnations whose roots still named the generation its erasure deadline destroyed.
+    /// The incarnations whose roots still named a key its erasure deadline destroyed.
     pub forced_unreadable: Vec<uuid::Uuid>,
 }
 
@@ -62,22 +62,34 @@ impl MultiDatabase {
             let head = self.state().transactions.head().clone();
             let floor = self.oldest_needed_root(now).await?;
             let vault = self.tokens.custody_vault().with_origins(head.meta.custody_origins());
+            let destroy_by: std::collections::BTreeMap<_, _> = head.meta.custody_destroy_by().collect();
             for (group, revoked) in head.meta.custody_revocations() {
                 // An inherited group's key is its ancestor's: this revocation drops only this incarnation's copies.
                 if !vault.owns(group) {
                     continue;
                 }
                 // A root from before the revocation still reads the group's rows with its key.
-                if !head.meta.custody_releases_drained(group) || floor.is_some_and(|floor| floor < revoked.position()) {
+                let clean = head.meta.custody_releases_drained(group) && floor.is_none_or(|floor| floor >= revoked.position());
+                let forced = destroy_by.get(&group).is_some_and(|by| now >= *by);
+                if !clean && !forced {
                     continue;
                 }
                 let key = vault.generation(group);
-                let Some(signed) = skip_busy(self.condemn_anchored(tenure, &ledgers.database, key, producer, now, &sign).await)?
+                let condemnation = if forced { Condemnation::AtDeadline } else { Condemnation::Clean };
+                let named = forced && (!clean || ledgers.database.named(key, now).await?);
+                let Some(signed) = skip_busy(self.condemn_anchored(tenure, &ledgers.database, key, producer, now, &sign, condemnation).await)?
                     .flatten() else { continue };
                 vault.destroy(group, &signed.grant).await?;
                 ledgers.database.settle(&signed.grant).await?;
                 self.settle_anchor(tenure, grant_digest(&signed.message)).await?;
                 reclaimed.custody_groups.push(group);
+                if named {
+                    let mut namers = std::collections::BTreeSet::from([self.options.database]);
+                    namers.extend(self.state().transactions.head().meta.fork_pins().map(|(child, _)| uuid::Uuid::from_bytes(child)));
+                    let namers: Vec<uuid::Uuid> = namers.into_iter().collect();
+                    self.report_forced_unreadable(key.generation, &namers);
+                    reclaimed.forced_unreadable.extend(namers);
+                }
             }
 
             // A notice applied after its erase's rotation recorded its deadline lowers that deadline here.
@@ -98,10 +110,11 @@ impl MultiDatabase {
             if let Some(armed) = reached {
                 self.reannounce_past(tenure, armed.retired_generation()).await?;
             }
-            // Between the retirement deadline and the erasure deadline the generation goes only cleanly: unnamed, and
-            // with every descendant's notices applied.
+            // Between the retirement deadline and the erasure deadline the generation goes only cleanly: unnamed by any
+            // root or live session, and with every descendant's notices applied.
             let clean = match reached {
-                Some(armed) => skip_busy(self.require_retired_unnamed(armed).await)?.is_some(),
+                Some(armed) => skip_busy(self.require_retired_unnamed(armed).await)?.is_some()
+                    && !ledgers.database.named(armed.retired_generation(), now).await?,
                 None => false,
             };
             if let Some(armed) = reached.filter(|_| clean || forced) {
@@ -114,25 +127,30 @@ impl MultiDatabase {
                     namers.extend(self.notice_laggards(Some(old.generation)).await?);
                 }
                 let namers: Vec<uuid::Uuid> = namers.into_iter().collect();
-                if let Some(signed) = skip_busy(self.condemn_anchored(tenure, &ledgers.domain, old, producer, now, &sign).await)?.flatten() {
+                let condemnation = if forced { Condemnation::AtDeadline } else { Condemnation::Clean };
+                if let Some(signed) = skip_busy(self.condemn_anchored(tenure, &ledgers.domain, old, producer, now, &sign, condemnation).await)?.flatten() {
                     self.force_destroy_retired_generation(&signed.grant).await?;
                     ledgers.domain.settle(&signed.grant).await?;
                     self.settle_anchor(tenure, grant_digest(&signed.message)).await?;
-                    for inc in &namers {
-                        tracing::error!(
-                            metric = "rtdb_erasure_forced_unreadable", inc = %inc, generation = old.generation,
-                            "The erasure deadline destroyed a key generation this incarnation's roots still name; its reads of those units refuse rtdb/unit-erased",
-                        );
-                    }
-                    if !namers.is_empty() && let Some(observer) = &self.options.erasure_observer {
-                        observer.forced_unreadable(self.options.database, old.generation, &namers);
-                    }
+                    self.report_forced_unreadable(old.generation, &namers);
                     reclaimed.retired_generation = Some(old.generation);
-                    reclaimed.forced_unreadable = namers;
+                    reclaimed.forced_unreadable.extend(namers);
                 }
             }
             Ok(reclaimed)
         }).await
+    }
+
+    fn report_forced_unreadable(&self, generation: u64, namers: &[uuid::Uuid]) {
+        for inc in namers {
+            tracing::error!(
+                metric = "rtdb_erasure_forced_unreadable", inc = %inc, generation,
+                "The erasure deadline destroyed a key generation this incarnation's roots still name; its reads of those units refuse rtdb/unit-erased",
+            );
+        }
+        if !namers.is_empty() && let Some(observer) = &self.options.erasure_observer {
+            observer.forced_unreadable(self.options.database, generation, namers);
+        }
     }
 
     /// Condemns `key` in `ledger` once the fold anchors its grant, appending the anchor first unless a pass a crash cut
@@ -140,6 +158,7 @@ impl MultiDatabase {
     /// earlier, whose anchor is then settled too.
     async fn condemn_anchored(
         &mut self, tenure: Tenure, ledger: &KeyLedger, key: KeyName, producer: Incarnation, now: Timestamp, sign: Sign<'_>,
+        condemnation: Condemnation,
     ) -> Result<Option<SignedGrant>> {
         let digest = grant_digest(&ledger.grant_message(key));
         if !self.state().transactions.head().meta.grant_anchored(&digest) {
@@ -148,7 +167,7 @@ impl MultiDatabase {
             };
             self.append_anchor(tenure, anchor).await?;
         }
-        match ledger.condemn(tenure.epoch.0, producer, key, now, sign).await? {
+        match ledger.condemn_as(condemnation, tenure.epoch.0, producer, key, now, sign).await? {
             Condemned::Grant(signed) => {
                 check_grant(&self.state().transactions.head().meta, &signed)?;
                 Ok(Some(signed))
