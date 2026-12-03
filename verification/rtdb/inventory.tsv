@@ -98,7 +98,7 @@ rust/crates/format/src/publication_identity.rs	local_repair	verus	retire	r-w9-re
 rust/crates/format/src/reset_retirement_step.rs	reclaim_kernel	verus	keep	r-w2-replication	RTDB.Reclaim	design	active
 rust/crates/format/src/reset_retirement_step.rs	reset_retirement	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
 rust/crates/format/src/stage_binding.rs	acceptance_stage	verus	keep	r-w2-replication	acceptance stage field preservation	design	active
-rust/crates/format/src/stage_journal.rs	sealed_stage_audit	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
+rust/crates/format/src/stage_journal.rs	sealed_stage_audit	verus	retire	r-w9-retire-docs	Format acceptance_stage decoder and named controls (72e2d93bd1)	design	retired
 rust/crates/format/src/trie_retirement_step.rs	reclaim_kernel	verus	keep	r-w2-replication	RTDB.Reclaim	design	active
 rust/crates/format/src/trie_retirement_step.rs	trie_retirement_intent	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
 rust/crates/index/src/branches/store/closure_fence/admission.rs	erase_kernel	verus	keep	r-w9-retire-docs	RTDB.Erase exact closure floor coverage (b173a4a68c)	design	active
@@ -1328,12 +1328,12 @@ verification/verus/s3_object_version/laws.rs	-	verus	merge	r-w3-reclaim	reclaim_
 verification/verus/s3_object_version/laws.rs	s3_object_version	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
 verification/verus/s3_object_version/proof.rs	-	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
 verification/verus/s3_object_version/proof.rs	s3_object_version	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
-verification/verus/sealed_stage_audit/area.json	-	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
-verification/verus/sealed_stage_audit/area.json	sealed_stage_audit	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
-verification/verus/sealed_stage_audit/laws.rs	-	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
-verification/verus/sealed_stage_audit/laws.rs	sealed_stage_audit	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
-verification/verus/sealed_stage_audit/proof.rs	-	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
-verification/verus/sealed_stage_audit/proof.rs	sealed_stage_audit	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
+verification/verus/sealed_stage_audit/area.json	-	verus	retire	r-w9-retire-docs	Format acceptance_stage decoder and named controls (72e2d93bd1)	design	retired
+verification/verus/sealed_stage_audit/area.json	sealed_stage_audit	verus	retire	r-w9-retire-docs	Format acceptance_stage decoder and named controls (72e2d93bd1)	design	retired
+verification/verus/sealed_stage_audit/laws.rs	-	verus	retire	r-w9-retire-docs	Format acceptance_stage decoder and named controls (72e2d93bd1)	design	retired
+verification/verus/sealed_stage_audit/laws.rs	sealed_stage_audit	verus	retire	r-w9-retire-docs	Format acceptance_stage decoder and named controls (72e2d93bd1)	design	retired
+verification/verus/sealed_stage_audit/proof.rs	-	verus	retire	r-w9-retire-docs	Format acceptance_stage decoder and named controls (72e2d93bd1)	design	retired
+verification/verus/sealed_stage_audit/proof.rs	sealed_stage_audit	verus	retire	r-w9-retire-docs	Format acceptance_stage decoder and named controls (72e2d93bd1)	design	retired
 verification/verus/search_member/area.json	-	verus	keep	r-w4-query	RTDB.Query	design	active
 verification/verus/search_member/area.json	search_member	verus	keep	r-w4-query	RTDB.Query	design	active
 verification/verus/search_member/laws.rs	-	verus	keep	r-w4-query	RTDB.Query	design	active
