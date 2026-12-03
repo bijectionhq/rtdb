@@ -1300,7 +1300,8 @@ impl<'a> OpenTransaction<'a> {
                     Some(query) => execute_prepared(&input, query, context, arguments, syntax).await?,
                     None => execute(input, context, arguments, syntax).await?,
                 };
-                return self.patch_sql_documents(&table.table, cursor).await;
+                // The document patch prepares a put through this dispatcher.
+                return Box::pin(self.patch_sql_documents(&table.table, cursor)).await;
             }
             Mutation::Delete { table, input } => (Some(table), input, MutationKind::Delete),
             Mutation::Erase { table, input } => (Some(table), input, MutationKind::Erase),
