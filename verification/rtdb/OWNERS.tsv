@@ -129,6 +129,7 @@ rust/crates/server/src/config/**	r-w5-compaction
 rust/crates/server/tests/config.rs	r-w5-compaction
 rust/crates/server/tests/edn.rs	r-w5-compaction
 rust/crates/simulation/**	r-w2-replication
+rust/crates/simulation/Cargo.toml	eg-w2-sim
 rust/crates/simulation/src/cell.rs	eg-w2-sim
 rust/crates/simulation/src/cell/**	eg-w2-sim
 rust/crates/simulation/src/sessions.rs	eg-w2-sim
