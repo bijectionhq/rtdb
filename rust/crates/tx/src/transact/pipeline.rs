@@ -910,7 +910,9 @@ mod reclaim_tests {
         let put = |key: &[u8]| transact(key, vec![Op::Put { table: seats(), rows: vec![seat(1, 7)], if_absent: true }]);
         assert!(matches!(decide_at(&mut pipeline, &store, Frame::at(1), &put(b"first")).await.unwrap(), Decision::Append { position: 1, .. }));
         pipeline.acknowledge(1).unwrap();
-        assert_eq!(decide_at(&mut pipeline, &store, Frame::at(2), &put(b"again")).await.unwrap_err().code, "rtdb/already-present");
+        let refused = decide_at(&mut pipeline, &store, Frame::at(2), &put(b"again")).await.err()
+            .expect("an existing row refuses put-if-absent");
+        assert_eq!(refused.code, "rtdb/already-present");
         let iid = pipeline.durable().head().snapshot.iids(&seats()).of(&EntityId::Integer(1));
         let mut erased = rtdb_index::LineageErasures::default();
         erased.add(&rtdb_index::footprint::ErasedSubjects {
