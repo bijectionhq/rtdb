@@ -2,8 +2,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ops::RangeInclusive;
 
 use rtdb_reclaim::erase::{
-    Arm, ArmPolicy, ArmSample, DisposalRecord, ErasureProfile, ErasureState, TerminalReadback,
-    arm_disposal, authorize_disposal, confirm_disposal, disposal_inventory,
+    Arm, ArmPolicy, ArmSample, DisposalRecord, EraseRestoreError, ErasureProfile, ErasureState,
+    TerminalReadback, arm_disposal, authorize_disposal, confirm_disposal, disposal_inventory,
 };
 use rtdb_reclaim::*;
 use rtdb_types::kernel::{Cut, Intake, KeyName, ObjectName, Pos};
@@ -1195,6 +1195,7 @@ fn disposed_ledger_protects_only_live_fork_closure_after_reopen() {
     let disposed = dispose(&state, authorization()).unwrap();
     let restored = TerminalState::restore(DATABASE, disposed.to_image()).unwrap();
     assert_eq!(restored, disposed);
+    assert_eq!(restored.epoch(), EPOCH);
     assert_eq!(
         restored
             .to_image()
@@ -1245,6 +1246,7 @@ fn disposed_ledger_protects_only_live_fork_closure_after_reopen() {
         .unwrap()
         .install(EPOCH + 1)
         .unwrap();
+    assert_eq!(successor.epoch(), EPOCH + 1);
     let pending = successor.retry_grant(&key).unwrap();
     let settled = successor.settle(&pending, Settled::Deleted).unwrap();
     assert!(settled.is_settled(&key));
@@ -1298,6 +1300,43 @@ fn disposed_ledger_reopens_with_no_trim_floor_or_recovery_roots() {
 
     assert_eq!(terminal.disposal().terminal, readback);
     assert_eq!(terminal.disposal().deadline, DISPOSAL_DUE_MICROS);
+    let image = confirmed.erasure_image();
+    assert_eq!(terminal.restore_erasure(image.clone()), Ok(confirmed));
+
+    let mut missing = image.clone();
+    missing.disposal = None;
+    assert_eq!(
+        terminal.restore_erasure(missing),
+        Err(EraseRestoreError::InvalidDisposal)
+    );
+
+    let mut unacknowledged = image.clone();
+    unacknowledged
+        .disposal
+        .as_mut()
+        .unwrap()
+        .deadline
+        .acknowledged = false;
+    assert_eq!(
+        terminal.restore_erasure(unacknowledged),
+        Err(EraseRestoreError::InvalidDisposal)
+    );
+
+    let mut another_readback = image.clone();
+    let arm = another_readback.disposal.as_mut().unwrap();
+    arm.terminal.last_record_digest = [6; 32];
+    arm.plan_record_digest = [6; 32];
+    assert_eq!(
+        terminal.restore_erasure(another_readback),
+        Err(EraseRestoreError::InvalidDisposal)
+    );
+
+    let mut later = image;
+    later.disposal.as_mut().unwrap().deadline.due_micros += 1;
+    assert_eq!(
+        terminal.restore_erasure(later),
+        Err(EraseRestoreError::InvalidDisposal)
+    );
     assert_eq!(
         terminal.classify_session(SESSION, 0),
         ReadOutcome::Refusal(Reason::Disposed)

@@ -1,7 +1,9 @@
 use crate::{
     AllocationRecord, Edges, Epoch, Explanation, Grant, Incarnation, Name, Owner, Position,
     ReadOutcome, Reason, Refusal, RestoreError, Root, RootId, Settled, State, StateImage,
-    erase::{DisposalAuthorization, TerminalReadback},
+    erase::{
+        DisposalAuthorization, EraseRestoreError, ErasureState, ErasureStateImage, TerminalReadback,
+    },
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -33,9 +35,25 @@ pub struct TerminalState(State);
 
 impl TerminalState {
     /// Restore the authenticated terminal ledger image.
-    /// The caller verifies the matching erasure arm in the same envelope revision.
+    /// Validate the erasure subrecord from the same revision with [`Self::restore_erasure`].
     pub fn restore(database: Incarnation, image: TerminalStateImage) -> Result<Self, RestoreError> {
         State::restore_image(database, image.ledger, Some(image.disposal)).map(Self)
+    }
+
+    /// Restore the erasure subrecord paired with this authenticated terminal snapshot.
+    pub fn restore_erasure(
+        &self,
+        image: ErasureStateImage,
+    ) -> Result<ErasureState, EraseRestoreError> {
+        let marker = self.disposal();
+        if image.disposal.as_ref().is_none_or(|arm| {
+            arm.terminal != marker.terminal
+                || !arm.deadline.acknowledged
+                || arm.deadline.due_micros != marker.deadline
+        }) {
+            return Err(EraseRestoreError::InvalidDisposal);
+        }
+        ErasureState::restore_erasure(&self.0, marker.terminal.incarnation, image)
     }
 
     pub fn to_image(&self) -> TerminalStateImage {
@@ -46,6 +64,13 @@ impl TerminalState {
         self.0
             .disposal()
             .expect("terminal ledger has a disposal marker")
+    }
+
+    /// The installed writer epoch of this terminal snapshot.
+    pub fn epoch(&self) -> Epoch {
+        self.0
+            .epoch()
+            .expect("terminal ledger has an installed epoch")
     }
 
     pub fn allocations(&self) -> impl Iterator<Item = (&Name, &AllocationRecord)> {
