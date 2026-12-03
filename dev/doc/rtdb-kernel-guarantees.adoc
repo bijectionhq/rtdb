@@ -93,6 +93,8 @@ The link:../../verification/rtdb/RTDB/Erase/Receipts.lean[receipt revision law] 
 Appending observations at the recorded revision or later preserves each receipt entry.
 The link:../../verification/rtdb/RTDB/System/Assumptions/ErasureSettlement.lean[system settlement law] obtains those observations from committed compare-and-swap updates on the selected database’s ledger and uses its monotone revision order.
 For disposal it records a plan receipt before the terminal `End` in Multi or `Detach` in default mode, derives the receipt from that plan and terminal evidence, and obtains completion status from `KeyService`.
+The terminal completion law requires the committed marker to match its confirmation and its deadline to have been reached.
+It identifies the exact committed successor revision on the marker's ledger for each destroyed key and refuses completion without a committed key settlement. link:../../verification/rtdb/RTDB/System/Assumptions/ErasureSettlement.lean[Terminal disposal proof]
 
 === Default-mode erasure inventory
 
