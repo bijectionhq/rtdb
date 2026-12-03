@@ -80,7 +80,9 @@ impl MultiDatabase {
     /// A fork child's first holder writes its basis as the log's first record; a log that already has records
     /// keeps them, and replay checks the basis it finds.
     pub(crate) async fn begin_fork(&self, marker: ForkMarker, epoch: Epoch) -> Result<()> {
-        if self.stream.head().await.map_err(journal_error)? != Lsn(0) {
+        let head = self.stream.head_lin().await.map_err(journal_error)?;
+        marker.require_genesis(head.fork.as_ref())?;
+        if head.head != Lsn(0) {
             return Ok(());
         }
         let ForkMarker { parent, pin } = marker;
@@ -134,6 +136,17 @@ fn fork_conflict() -> Anomaly {
 pub(crate) struct ForkMarker {
     pub(crate) parent: Uuid,
     pub(crate) pin: ForkPin,
+}
+
+impl ForkMarker {
+    /// The log's genesis commits to the fork basis; the marker only caches it, so the basis appended as `Forked` must
+    /// be the one the genesis names.
+    fn require_genesis(&self, genesis: Option<&rtdb_stream_journal::ForkBasis>) -> Result<()> {
+        match genesis {
+            Some(basis) if basis.at.0 == self.pin.at && basis.image == self.pin.root => Ok(()),
+            _ => Err(Anomaly::fault("rtdb/fork-basis-mismatch", "The fork marker disagrees with the basis the child log's genesis commits to")),
+        }
+    }
 }
 
 const MARKER_PREFIX: &str = "forks";
@@ -195,6 +208,31 @@ impl ForkMarker {
         match store.delete(&Self::key(child)?).await {
             Ok(()) | Err(StorageError::MissingObject(_)) => Ok(()),
             Err(error) => Err(error.into()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod genesis_tests {
+    use rtdb_stream_journal::{ForkBasis, Lsn, StreamId};
+
+    use super::*;
+
+    fn marker() -> ForkMarker {
+        ForkMarker { parent: Uuid::from_u128(7), pin: ForkPin { at: 5, root: [3; 32] } }
+    }
+
+    #[test]
+    fn a_fork_marker_must_name_the_basis_its_child_logs_genesis_commits_to() {
+        let basis = |at, image| ForkBasis { parent: StreamId(1), at: Lsn(at), image };
+        assert!(marker().require_genesis(Some(&basis(5, [3; 32]))).is_ok());
+        for (genesis, why) in [
+            (Some(basis(6, [3; 32])), "another position"),
+            (Some(basis(5, [4; 32])), "another image"),
+            (None, "a log created without a fork basis"),
+        ] {
+            let error = marker().require_genesis(genesis.as_ref()).err().unwrap_or_else(|| panic!("{why} is refused"));
+            assert_eq!(error.code, "rtdb/fork-basis-mismatch", "{why}");
         }
     }
 }
