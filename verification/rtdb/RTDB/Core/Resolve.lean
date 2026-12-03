@@ -166,7 +166,7 @@ def admit (key : KeyOf) (h : List (Option (Entry V))) (floor : Pos) (guards : Li
 
 end Guard
 
-theorem guard_exact_with_erase_ranges (projection : Guard.TouchProjection) (h : List (Option (Entry V))) (floor : Pos) (guards : List Guard) :
+theorem guard_exact (projection : Guard.TouchProjection) (h : List (Option (Entry V))) (floor : Pos) (guards : List Guard) :
     Guard.admitWithEraseRanges projection h floor guards = .ok () ↔
       (∀ guard ∈ guards, floor ≤ guard.since ∧ guard.since ≤ h.length) ∧
       ∀ guard ∈ guards, ∀ entry pos, h[pos - 1]? = some entry →
@@ -185,12 +185,14 @@ theorem guard_exact_with_erase_ranges (projection : Guard.TouchProjection) (h : 
       (List.snd_lt_of_mem_zipIdx located)
 
 
-theorem guard_exact (key : Guard.KeyOf) (h : List (Option (Entry V))) (floor : Pos) (guards : List Guard) :
-    Guard.admit key h floor guards = .ok () ↔
+/-- Compatibility name for the System proof of physical guard positions. -/
+theorem guard_exact_with_erase_ranges (projection : Guard.TouchProjection) (h : List (Option (Entry V)))
+    (floor : Pos) (guards : List Guard) :
+    Guard.admitWithEraseRanges projection h floor guards = .ok () ↔
       (∀ guard ∈ guards, floor ≤ guard.since ∧ guard.since ≤ h.length) ∧
       ∀ guard ∈ guards, ∀ entry pos, h[pos - 1]? = some entry →
-        guard.since < pos → pos < h.length + 1 → Guard.entryTouches key guard entry = false :=
-  guard_exact_with_erase_ranges (.iidsOnly key) h floor guards
+        guard.since < pos → pos < h.length + 1 → Guard.entryTouchesWithEraseRanges projection guard entry = false :=
+  guard_exact projection h floor guards
 
 structure BoundedAdd where
   delta : Int64
