@@ -3207,6 +3207,9 @@ value CatalogRoot {
     -- An erase another database of the lineage issued folds no `Erase` into this database's log, so planning reads no sketch of a table such an erase names.
     -- The issuer's erase job gives each stats page a root of the issuer or a descendant names, holding a sketch of an erased table, a successor naming a patch of the page without those sketches, and punctures the page where no root outside the issuer's subtree names it.
     -- A reader rebuilds its tables' counts and sketches from the patch its successors lead to, and a punctured stats page that no successor replaces for it refuses the install.
+    -- Open: the rebuilt counts and sketches enter the image every later flush folds, and a writer and a follower rebuild them only where each sees the successor, which a leased keyring copy misses for up to L_KEY and a head installed before the job never looks for.
+    -- The next stats page each names then differs, and the follower refuses the writer's announced root, so `top_digest` diverges.
+    -- Converging from the log needs the writer to fold a record that drops the erased tables' sketches, which a follower folds at the same position, and the job to puncture a stats page only once no retained root of the database that names it precedes that record.
     -- A table's row count and column types derive from no value and stay.
     -- Sketches and value blooms hash under the lineage's stats seed, so a register is not a function of a value alone.
     -- Each is a catalog page, stored and sealed like any other; a root without tables or names has no schema page, and one whose tables have counted nothing has no stats page.
