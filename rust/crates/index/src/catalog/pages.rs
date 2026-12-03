@@ -265,6 +265,14 @@ impl BoundedCatalog {
         })
     }
 
+    /// The image a fork child writes under `child`: pages it names from here on are `child`'s, and every page it leaves
+    /// untouched keeps naming the stored page of the image it was forked from.
+    /// So the child's first `write_delta`, from this image, writes only the pages changed since the fork and its top page.
+    /// The image must be one whose pages are all stored, as an installed one's are.
+    pub fn reincarnate(&self, child: Incarnation) -> Self {
+        Self { incarnation: child, next_page: 0, ..self.clone() }
+    }
+
     pub fn incarnation(&self) -> Incarnation { self.incarnation }
     /// The position of the last event folded.
     pub fn at(&self) -> Pos { self.at }
@@ -397,7 +405,7 @@ impl BoundedCatalog {
         if through.0 & TOP_PAGE_SEQ != 0 {
             return Err(Anomaly::incorrect("rtdb.catalog/root-cut", "A catalog root's cut exceeds the top-page name space"));
         }
-        let fresh = |page: &PageRef| page.name.seq & !LEAF_PAGE_SEQ >= since.next_page;
+        let fresh = |page: &PageRef| page.name.incarnation == self.incarnation && page.name.seq & !LEAF_PAGE_SEQ >= since.next_page;
         let mut pages = Vec::new();
         for slot in self.tables.values() {
             if !fresh(&slot.page) { continue; }
@@ -896,6 +904,41 @@ mod tests {
         assert_eq!(delta.pages.len(), 3, "one changed leaf, its table page and the top page");
         assert!(second.image_complete(Pos(4)));
         assert!(!second.step(Pos(5), &CatalogEvent::BatchTouch { tables: vec![table()], at: Pos(5) }).unwrap().image_complete(Pos(5)));
+    }
+
+    #[tokio::test]
+    async fn a_fork_child_writes_only_the_pages_changed_since_the_fork_under_its_own_incarnation() {
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let empty = BoundedCatalog::empty(incarnation(), TableCatalog::default(), &store, PageCache::new(1 << 20));
+        let other = TableRef::new("public", "other");
+        let parent = empty.step(Pos(1), &CatalogEvent::BatchTouch { tables: vec![table(), other.clone()], at: Pos(1) }).unwrap()
+            .step(Pos(2), &flush(0, 1, 100)).unwrap();
+        let root = written(&parent, &empty, &store).await;
+
+        let child = Incarnation([4; 32]);
+        let installed = BoundedCatalog::install(root, &store, PageCache::new(1 << 20)).await.unwrap();
+        let forked = installed.reincarnate(child);
+        installed.tries(&table()).await.unwrap();
+        let unchanged = forked.write_delta(&forked, Pos(2)).unwrap();
+        assert_eq!(unchanged.pages.iter().map(|(name, _)| *name).collect::<Vec<_>>(), [root_name(child, Pos(2))],
+            "an untouched fork writes only its top page");
+
+        let loaded = BoundedCatalog { cache: Arc::clone(&installed.cache), ..forked.clone() };
+        let next = loaded.step(Pos(3), &CatalogEvent::BatchTouch { tables: vec![table()], at: Pos(3) }).unwrap()
+            .step(Pos(4), &flush(1, 3, 101)).unwrap();
+        let delta = next.write_delta(&forked, Pos(4)).unwrap();
+        assert_eq!(delta.pages.len(), 3, "the changed leaf, its table page and the top page");
+        assert!(delta.pages.iter().all(|(name, _)| name.incarnation == child), "the child names every page it writes");
+        for (name, bytes) in &delta.pages { store.put(&page_key(name).unwrap(), bytes.clone()).await.unwrap(); }
+
+        let reopened = BoundedCatalog::install(delta.root().unwrap(), &store, PageCache::new(1 << 20)).await.unwrap();
+        assert_eq!(reopened.incarnation(), child);
+        assert_eq!(reopened.top_digest(), next.top_digest());
+        assert_eq!(reopened.tries(&table()).await.unwrap().files().len(), 2);
+        assert!(reopened.tries(&other).await.unwrap().files().is_empty(), "an untouched table reads the parent's page");
+        let reached = BoundedCatalog::reachable_pages(delta.root().unwrap(), &store, PageCache::new(0));
+        let reached: Vec<_> = futures::TryStreamExt::try_collect::<Vec<_>>(reached).await.unwrap();
+        assert!(reached.iter().any(|name| name.incarnation == incarnation()), "the child still reaches the parent's pages");
     }
 
     #[tokio::test]
