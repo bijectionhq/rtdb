@@ -143,6 +143,13 @@ impl Snapshot {
         self
     }
 
+    /// `table`'s column sketches as planning reads them: none where an erase another database of the lineage issued
+    /// names the table, since only this database's own erases drop them from its stats page.
+    pub fn column_sketches(&self, table: &TableRef) -> Option<&BTreeMap<String, Vec<u8>>> {
+        if self.visible.erased.inherits_erase_of(table) { return None; }
+        self.visible.table_catalog.metadata(table).map(|meta| &meta.hlls)
+    }
+
     /// The seeds this database's meta-file blooms and column sketches are hashed under.
     pub fn stats_seed(&self) -> StatsSeed { self.visible.lineage_keys.stats_seed() }
 

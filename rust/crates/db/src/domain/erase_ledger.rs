@@ -185,7 +185,8 @@ impl LedgerReads {
     /// whether it was issued before or after the fork.
     /// Refuses `Overloaded{erase}`, keeping the erasures it last held, once the chain's erased iids cost more than
     /// `limit` bytes.
-    pub(crate) async fn refresh(&mut self, store: &dyn ObjectStore, domain: &str, chain: &[Uuid], limit: u64) -> Result<Arc<LineageErasures>> {
+    /// `own` is the reading database, whose erases its own log folds; every other ledger's are inherited.
+    pub(crate) async fn refresh(&mut self, store: &dyn ObjectStore, domain: &str, own: Uuid, chain: &[Uuid], limit: u64) -> Result<Arc<LineageErasures>> {
         // Nothing changes until every ledger is read and the whole fits, so that `mark` never names an entry whose
         // erases `current` does not hold.
         let mut read = BTreeMap::new();
@@ -209,7 +210,9 @@ impl LedgerReads {
         self.ledgers.retain(|db, _| chain.contains(db));
         self.ledgers.extend(read);
         let mut merged = LineageErasures::default();
-        for (_, erased) in self.ledgers.values() { merged.extend(erased); }
+        for (db, (_, erased)) in &self.ledgers {
+            if *db == own { merged.extend(erased) } else { merged.extend_inherited(erased) }
+        }
         self.current = Some(Arc::new(merged));
         Ok(self.current())
     }

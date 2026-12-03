@@ -625,4 +625,24 @@ mod tests {
         let refused = unfunded.apply_catalog_event(Pos(6), &rewrite).await.unwrap_err();
         assert!(refused.is(rtdb_types::AnomalyKind::ResourceExhausted));
     }
+
+    #[test]
+    fn planning_reads_no_sketch_of_a_table_another_lineage_database_erased_from() {
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let (flushed, _) = erased_head(&store);
+        let subjects = crate::footprint::ErasedSubjects {
+            t_e: Timestamp(5), tables: BTreeMap::from([(docs(), std::collections::BTreeSet::from([event(&docs(), 2).iid]))]),
+        };
+        let mut ledger = crate::LineageErasures::default();
+        ledger.add(&subjects);
+
+        let mut own = crate::LineageErasures::default();
+        own.extend(&ledger);
+        assert!(flushed.with_lineage_erasures(Arc::new(own)).snapshot.column_sketches(&docs()).is_some(),
+            "the database's own erase drops its sketches through its log");
+        let mut inherited = crate::LineageErasures::default();
+        inherited.extend_inherited(&ledger);
+        let descendant = flushed.with_lineage_erasures(Arc::new(inherited));
+        assert_eq!(descendant.snapshot.column_sketches(&docs()), None);
+    }
 }

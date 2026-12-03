@@ -4,7 +4,7 @@
 //! An entity erased at `t_e` reads as absent at every cut for every version with system time at or below `t_e`,
 //! including a descendant's own later versions up to `t_e`; a version written after `t_e` is new data.
 
-use std::{collections::BTreeMap, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_types::{Iid, TableRef, Timestamp};
 
@@ -14,6 +14,9 @@ use crate::footprint::ErasedSubjects;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LineageErasures {
     tables: BTreeMap<TableRef, ErasedIids>,
+    /// The tables an erase issued by another database of the chain names: no `Erase` of this database's own log drops
+    /// their column sketches, which may hold its subjects' values.
+    inherited: BTreeSet<TableRef>,
 }
 
 /// One table's erased iids, each with the latest `t_e` at or below which its versions read as absent.
@@ -62,6 +65,15 @@ impl LineageErasures {
         }
     }
 
+    /// Adds every erase `other`, another database's ledger, holds, as erases this database's own log never folds.
+    pub fn extend_inherited(&mut self, other: &Self) {
+        self.extend(other);
+        self.inherited.extend(other.tables.iter().filter(|(_, iids)| !iids.is_empty()).map(|(table, _)| table.clone()));
+    }
+
+    /// Whether an erase another database issued names `table`, so that its column sketches may hold an erased value.
+    pub fn inherits_erase_of(&self, table: &TableRef) -> bool { self.inherited.contains(table) }
+
     /// `table`'s erased iids; `None` while no erase of the chain named the table.
     pub fn table(&self, table: &TableRef) -> Option<&ErasedIids> {
         self.tables.get(table).filter(|iids| !iids.is_empty())
@@ -106,6 +118,11 @@ mod tests {
         let mut ancestor = LineageErasures::default();
         ancestor.add(&erase(20, &docs, &[1]));
         erased.extend(&ancestor);
+        assert!(!erased.inherits_erase_of(&docs), "a ledger merged as the database's own is not inherited");
+        let mut descendant = LineageErasures::default();
+        descendant.extend_inherited(&ancestor);
+        assert!(descendant.inherits_erase_of(&docs));
+        assert!(!descendant.inherits_erase_of(&notes));
 
         assert!(erased.hides(&docs, Iid([1; 16]), Timestamp(20)));
         assert!(!erased.hides(&docs, Iid([1; 16]), Timestamp(21)), "a version after the latest erase is new data");

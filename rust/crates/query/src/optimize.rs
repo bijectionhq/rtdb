@@ -100,14 +100,15 @@ impl RecordStatistics<'_> {
 }
 
 /// The distinct values of `column` across the partitions' column sketches, at most the table's rows. `None` where a
-/// partition holding flushed rows of the table has no sketch of the column, as after an erase, which drops them.
+/// partition holding flushed rows of the table has no sketch of the column, as after an erase, which drops them, or
+/// reads none, as under an erase another database of its lineage issued.
 /// Live rows are not sketched, so this counts the flushed rows' values.
 pub(crate) fn table_distinct(catalog: &CatalogSnapshot, table: &QualifiedTable, column: &str) -> Option<u64> {
     let mut combined: Option<Vec<u8>> = None;
     for partition in &catalog.database(&table.database).ok()?.partitions {
         let Some(meta) = partition.table_catalog().metadata(&table.table) else { continue };
         if meta.row_count == 0 { continue; }
-        let sketch = meta.hlls.get(column)?;
+        let sketch = partition.column_sketches(&table.table)?.get(column)?;
         combined = Some(match combined {
             Some(held) => rtdb_format::hll::combine(&held, sketch).ok()?,
             None => sketch.clone(),
