@@ -1,13 +1,30 @@
 //! The read fence (F8): what a linearizable read needs from the journal.
 
-use rtdb_stream_journal::{Genesis, JournalError, Lsn};
+use rtdb_index::head::HeadState;
+use rtdb_maintenance::jobs::JobRoot;
+use rtdb_stream_journal::{Genesis, JournalError, Lsn, StreamId};
 use rtdb_types::{
-    Result,
+    Anomaly, AnomalyCategory, AnomalyKind, Result,
     kernel::{Epoch as AdapterEpoch, Incarnation},
+    rtdb_v1::Basis,
 };
 use sha2::{Digest, Sha256};
 
 use super::{MultiDatabase, Role, journal_error, no_writer};
+
+/// A keeper-confirmed holder head and the virtual position selected from it.
+/// The caller leases `root` before projection and checks inclusion at `at` on `stream`.
+pub struct AdapterReadView {
+    pub head: HeadState,
+    pub generation: u64,
+    pub root: Option<JobRoot>,
+    pub stream: StreamId,
+    pub incarnation: Incarnation,
+    pub confirmed: Lsn,
+    pub at: Lsn,
+    /// `None` is the empty virtual prefix. A fork's inherited rows start at its first record.
+    pub basis: Option<Basis>,
+}
 
 impl MultiDatabase {
     pub(super) async fn capture_adapter_writer(
@@ -17,14 +34,57 @@ impl MultiDatabase {
         let Role::Writer(epoch) = self.role() else {
             return Err(no_writer());
         };
+        let incarnation = self.adapter_incarnation(root_genesis)?;
+        self.confirm_linearizable().await?;
+        Ok((incarnation, AdapterEpoch(epoch.0)))
+    }
+
+    pub(super) async fn capture_adapter_read(
+        &mut self,
+        root_genesis: &Genesis,
+        at: Option<Lsn>,
+    ) -> Result<AdapterReadView> {
+        let Role::Writer(_) = self.role() else {
+            return Err(no_writer());
+        };
+        let incarnation = self.adapter_incarnation(root_genesis)?;
+        let confirmed = self.confirm_linearizable().await?;
+        let at = at.unwrap_or(confirmed);
+        if at > confirmed {
+            return Err(Anomaly::new(
+                AnomalyCategory::Busy,
+                "rtdb/basis-ahead",
+                "The read position exceeds the confirmed journal head",
+            )
+            .with_kind(AnomalyKind::BasisAhead));
+        }
+        let state = self.state();
+        let head = self.head();
+        let basis = if at == Lsn(0) {
+            None
+        } else {
+            Some(Basis::new(
+                head.cut().basis.incarnation(),
+                state.coordinates.position(at)?,
+            ))
+        };
+        Ok(AdapterReadView {
+            head,
+            generation: state.generation,
+            root: self.job_root(),
+            stream: self.stream.id,
+            incarnation,
+            confirmed,
+            at,
+            basis,
+        })
+    }
+
+    fn adapter_incarnation(&self, root_genesis: &Genesis) -> Result<Incarnation> {
         if root_genesis.stream_id() != self.stream.id {
             return Err(journal_error(JournalError::Corrupted));
         }
-        self.confirm_linearizable().await?;
-        Ok((
-            Incarnation(Sha256::digest(root_genesis.bytes()).into()),
-            AdapterEpoch(epoch.0),
-        ))
+        Ok(Incarnation(Sha256::digest(root_genesis.bytes()).into()))
     }
 
     /// Makes this residence's state cover every commit up to now, or refuses.

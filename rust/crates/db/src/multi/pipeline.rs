@@ -353,6 +353,20 @@ impl WritePipeline {
             .await
     }
 
+    /// Captures the selected journal position, bounded head and root under append settlement.
+    pub async fn capture_adapter_read(
+        &self,
+        root_genesis: &rtdb_stream_journal::Genesis,
+        at: Option<Lsn>,
+    ) -> Result<super::AdapterReadView> {
+        let _settlement = self.append_settlement.lock().await;
+        self.database
+            .lock()
+            .await
+            .capture_adapter_read(root_genesis, at)
+            .await
+    }
+
     /// The applied head and key generation, under the same settled append boundary that the journal confirms.
     pub async fn confirmed_head(&self) -> Result<(HeadState, u64)> {
         let _settlement = self.append_settlement.lock().await;

@@ -37,6 +37,7 @@ pub(crate) mod fork;
 pub(crate) mod hold;
 mod pipeline;
 mod read_fence;
+pub use read_fence::AdapterReadView;
 mod rotation;
 mod scratch_lease;
 mod replay_protection;

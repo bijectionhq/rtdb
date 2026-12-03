@@ -371,6 +371,29 @@ async fn adapter_writer_binding_names_the_virtual_log_and_refuses_a_released_ten
 }
 
 #[tokio::test]
+async fn adapter_read_captures_the_selected_position_against_one_bounded_head() {
+    let cell = Cell::new();
+    let genesis = cell.genesis(DATABASE, None);
+    let log = cell.log(DATABASE).await;
+    let writer = cell.writer(DATABASE, &log, 1).await;
+    let pipeline = WritePipeline::start(Arc::new(tokio::sync::Mutex::new(writer)));
+    let first = pipeline.transact(put(1, 1, "first")).await.unwrap();
+    let second = pipeline.transact(put(2, 2, "second")).await.unwrap();
+
+    let at = Lsn(first.basis.position());
+    let held = pipeline.capture_adapter_read(&genesis, Some(at)).await.unwrap();
+    assert_eq!(held.at, at);
+    assert!(held.confirmed > held.at);
+    assert_eq!(held.stream, log.stream());
+    assert_eq!(held.basis, Some(first.basis));
+    assert_eq!(held.head.cut().basis, second.basis);
+
+    let empty = pipeline.capture_adapter_read(&genesis, Some(Lsn(0))).await.unwrap();
+    assert_eq!(empty.basis, None);
+    assert!(pipeline.capture_adapter_read(&genesis, Some(Lsn(u64::MAX))).await.is_err());
+}
+
+#[tokio::test]
 async fn a_fork_child_writes_from_the_pinned_parent_root_and_the_parent_is_unaffected() {
     let cell = Cell::new();
     let log = cell.log(DATABASE).await;
