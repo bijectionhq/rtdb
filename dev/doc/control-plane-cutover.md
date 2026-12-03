@@ -343,6 +343,77 @@ A parked database runs nothing, so the control plane wakes it. This pass wires t
   `NodeSettings.residences` is gone. `start_node` opens the domain from the configuration as given, cloned before the node's own adjustments, and shuts the server down if that fails.
   Scratch residences (the drill) and worker jobs keep `domain_storage`, with no observer and no waker.
 
+### Draft 4, phase 3: the control plane on the head register
+
+Authority is the head register's alone (IDEAL draft 4, SPEC r4 §3). Every lifecycle event is one seal through
+`rtdb_journal_logkeeper::log::Log`, plus create-only and CAS writes on the registers around it. The control plane
+writes no seal of its own.
+
+**Registers** (`directory/src/registers.rs`, `store.rs`, `s3.rs`). `route/<cell>/<name>`, `name/<pool>/<name>`
+(`Bound{db} | Dropped{db} | Moved{pool}`, no intent states, no fork depth), `member/<pool>/<ring>/<node>` and
+`due/<pool>/<hh>/<at>/<kind>/<id>`, on a `ConditionalStore`: `FileStore` for development, `S3Store` (feature `s3`)
+in production. Every put sends `If-None-Match: *` or `If-Match`. `SlowDown`/503 answers `Overloaded`, so callers
+queue rather than fail. `rtdb-multi node --registers file:PATH | s3://BUCKET/PREFIX`.
+
+**The cell module** (`multi/src/cell/`).
+- `lifecycle.rs`: create, wake and failover, park, planned move, drop, pool move, fork, restore and declared loss,
+  each as its SPEC r4 §3.3 table, with the timer that covers a decision created before the decision's CAS. The
+  `awake` timer is created before every wake's CAS.
+- `timers.rs`: create-only `due/` markers. They never seal; a fired marker sends its act into the pool.
+- `edge.rs`: the edge caches route and ranked ring, and a stale ring costs a redirect. `Control` is the only writer
+  of `route/`.
+- `rank.rs`: bounded `rank` over `k = 8` ring members.
+- `fresh.rs`: fresh reads at any node through `Log::query`, and a read-your-writes token.
+- `seam.rs`: the storage seam.
+
+**The deadline property.** An obligation reaches a `due/` marker by three routes:
+1. at commit, before the acknowledgement (`TimerSink`, storage's `ObligationSink`);
+2. on every open and before every park (`arm_owed` over storage's `due()`/`park_cold().due`): this is the crash cover;
+3. by the `awake` timer, which fails a dead writer over, so that route 2 runs.
+
+Markers are create-only, so no arm displaces another. This is why the fold-position rank of P4 owed items is gone.
+
+**The agent** (`multi/src/agent.rs`).
+- Wake, failover and redirect go through `CellLifecycle`.
+- A writer opens with storage's `open_writer(Won)`.
+- Park is `park_cold`, then the due timers it returns, then `seal_parked`. `rtdb/park-unsettled` fails over to a new
+  segment of the same node.
+- A drain moves databases to their `rank` successors, most unflushed bytes first (§9 Q7).
+- The member record goes to `member/` with the node's writer key digest, which maps a `Hot` head's writer to an
+  address.
+
+**Deleted in this phase.**
+- The agent's claim and release, its tenancy epochs, the serving watchdog (`w_serve`, `--w-serve`), tenure
+  confirmation and the agent's `ReadFence`. The node now runs with `read_fence: None`.
+- Route hints, forged-route repair and route quarantine.
+- The old obligation machinery: `agent/owed.rs` (`OwedSink`, owed items, `owed_rank`, `tend`).
+- `--fork-depth` and every control-plane copy of the fork depth. Storage's root encoding and `fork_cold`
+  (`rtdb/fork-depth`) own it.
+- `Role::Reconcile`, replaced by `Role::Control`.
+
+**Still to delete, in order.** Each needs the step before it.
+1. The intent-state lifecycle (`application/lifecycle.rs`, `directory/src/names.rs`, `rtdb_lineage`'s name states),
+   the reconciler (`reconcile.rs`, `rtdb-multi reconcile`, `Forward`) and the `Lifecycle` peer request: replace them
+   with `CellLifecycle` behind a `control` process.
+2. The old ingress walk (`ingress.rs`, `candidates.rs`): replace it with `cell::edge::Edge`.
+3. The worker roster over `worker#` (`RosterWorkers`), `PoolFormatGate` over `table.query_members`, the waker
+   (`waker.rs`) and the zone peers' table reads: move them to `member/` and `records_format_gate`.
+4. Then the P4 `Table` (`directory/src/lib.rs`, `file.rs`), the DynamoDB backend (`dynamo.rs`, feature `dynamodb`)
+   and `--table`.
+5. `KeeperStamps`/`NoStamps`, once storage drops `StampSource` from `domain_storage`. Then the keepers' claim, release
+   and stamp calls in `journal-logkeeper/src/lib.rs`, once no storage residence opens over a `LogHandle`.
+6. `Role::Steward`, still used by `journal-logkeeper`'s system-trace fixture.
+
+**Open: TODO(r4-api).**
+- Logkeeper's head register: `cell::logkeeper_logs` answers `Unavailable`, so the node serves nothing yet.
+- `Log::genesis(segment).predecessor`, for a failover's tail.
+- `DomainStorage::newest_root`.
+- A `lost/` reader for `may_serve`.
+- `DomainStorage::residence` without a `LogHandle`.
+- A seal that admits the cold restore's `through + 1`.
+- `End{lost}` without a quorum fence.
+- A measure of unflushed bytes.
+
 ## Crate map
 
 | Crate | Role | Depends on (control plane) |
