@@ -25,7 +25,6 @@ struct NoEffects;
 impl DatabaseEffects for NoEffects {
     fn check_db_op(&self, _: &DbOp) -> Result<()> { Ok(()) }
     async fn apply_db_op(&self, _: &DbOp) -> Result<()> { Ok(()) }
-    fn secondary_databases(&self) -> Result<BTreeMap<String, DatabaseConfig>> { Ok(BTreeMap::new()) }
 }
 struct AllowRoles;
 impl TransactionAuthorization for AllowRoles { fn check_role_membership(&self, _: &str, _: Option<&str>) -> Result<()> { Ok(()) } }
@@ -490,45 +489,6 @@ async fn fold_legacy_redelivery_refuses_without_applying_an_effect_twice() {
     assert!(Arc::ptr_eq(&fixture.driver.partition.value(), &value));
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-struct FailFirstInheritedProduction(std::sync::atomic::AtomicBool);
-
-fn failed_inherited_production() -> Anomaly {
-    Anomaly::fault("test/inherited-block", "Could not read secondary database configurations")
-}
-
-#[async_trait]
-impl DatabaseEffects for FailFirstInheritedProduction {
-    fn check_db_op(&self, _: &DbOp) -> Result<()> { Ok(()) }
-    async fn apply_db_op(&self, _: &DbOp) -> Result<()> { Ok(()) }
-    fn secondary_databases(&self) -> Result<BTreeMap<String, DatabaseConfig>> {
-        if self.0.swap(false, std::sync::atomic::Ordering::Relaxed) {
-            return Err(failed_inherited_production());
-        }
-        Ok(BTreeMap::new())
-    }
-}
-
-
 struct WaitingWriter {
     started: Option<tokio::sync::oneshot::Sender<()>>,
     dropped: Arc<std::sync::atomic::AtomicBool>,
@@ -616,7 +576,6 @@ impl DatabaseEffects for HeldDatabaseEffect {
         release.await.unwrap()
     }
 
-    fn secondary_databases(&self) -> Result<BTreeMap<String, DatabaseConfig>> { Ok(BTreeMap::new()) }
 }
 
 async fn queued_attach_readback(fixture: &mut Fixture, operation: &DbOp, position: SourcePosition) -> (TransactionKey, oneshot::Receiver<Result<Applied>>, LogRecord) {

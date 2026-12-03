@@ -131,7 +131,7 @@ mod tests {
             (keys[3].clone(), record(&[], &locator, 127)),
         ]);
         let tables = TableCatalog::default().with_entries_for([table]).unwrap();
-        let snapshot = PartitionValue::loaded(catalog, tables, Default::default()).unwrap().snapshot();
+        let snapshot = PartitionValue::loaded(catalog, tables, None, Default::default()).snapshot();
         let routing = TableRouting::open(&snapshot, &definition, true, None).unwrap();
         let [pack] = routing.packs.as_slice() else { panic!("expected one pack"); };
 

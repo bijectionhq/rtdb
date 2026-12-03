@@ -6,7 +6,6 @@ use super::*;
 pub trait DatabaseEffects: Send + Sync {
     fn check_db_op(&self, operation: &DbOp) -> Result<()>;
     async fn apply_db_op(&self, operation: &DbOp) -> Result<()>;
-    fn secondary_databases(&self) -> Result<BTreeMap<String, DatabaseConfig>>;
 }
 
 /// The fold effect a committed database operation applies to the default database's metadata.

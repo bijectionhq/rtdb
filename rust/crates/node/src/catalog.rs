@@ -295,9 +295,6 @@ impl DatabaseEffects for CatalogEffects {
         self.commands.send(CatalogCommand::Apply { operation: operation.clone(), completion }).await.map_err(|_| closed())?;
         result.await.map_err(|_| closed())?
     }
-    fn secondary_databases(&self) -> Result<BTreeMap<String, DatabaseConfig>> {
-        Ok(if self.primary { self.catalog.secondary_databases() } else { BTreeMap::new() })
-    }
 }
 
 fn no_database(name: &str) -> Anomaly { Anomaly::new(AnomalyCategory::NotFound, "xtdb/no-such-db", "Database does not exist").with_context("db-name", name.into()) }
