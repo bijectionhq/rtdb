@@ -94,6 +94,47 @@ async fn fixture_observed_over(config: ReplicationConfig, replica_message_limit:
     }.unwrap();
     Fixture { driver, handle, logs, store, memory, source, replica }
 }
+#[tokio::test]
+async fn recovery_refuses_a_source_behind_the_restored_watermark_before_starting() {
+    let fixture = fixture(ReplicationConfig::default(), 1 << 20).await;
+    for (enabled, external_source, restored_epoch) in [(true, false, 0), (false, true, 1)] {
+        let cancellation = CancellationToken::new();
+        let watermark = SourcePosition::from_epoch_offset(StorageEpoch(restored_epoch), 0).unwrap();
+        let recovered = crate::open_from_root(
+            &fixture.logs,
+            [7; 16],
+            rtdb_index::catalog::PageCache::new(MemoryBudget::new(1 << 24)),
+            TrieConfig::default(),
+            rtdb_index::fold_meta::FoldMetaLimits::default(),
+            rtdb_types::LineageKeys::for_tests(),
+            crate::Replay::All,
+            &cancellation,
+        )
+        .await
+        .unwrap()
+        .with_source_floor(watermark);
+        let progress = ProgressMonitor::new(recovered.progress.clone());
+        let error = ReplicationDriver::new(
+            ReplicationConfig {
+                enabled,
+                may_lead: false,
+                external_source,
+                ..Default::default()
+            },
+            Arc::clone(&fixture.logs),
+            recovered,
+            progress,
+            Arc::clone(&fixture.driver.resolve),
+            Arc::clone(&fixture.driver.effects),
+            cancellation,
+        )
+        .err()
+        .expect("a source behind the restored watermark must fail open");
+        assert_eq!(error.code, "xtdb/out-of-sync-log");
+        assert_eq!(fixture.source.latest().unwrap(), LogOffset(-1));
+    }
+}
+
 fn raw(position: i64, term: i64, sequence: i64, body: ReplicaBody) -> LogRecord {
     LogRecord::new(LogMetadata { offset: LogOffset(position), timestamp: Timestamp(position * 100 + 1) },
         ReplicaEnvelope { term: Term(term), term_sequence: Some(TermSequence(sequence)), message: body }.encode().into())

@@ -601,6 +601,7 @@ impl ReplicationDriver {
         if replay_through.is_some() && config.may_lead {
             return Err(invalid("A partition replayed through a fixed position cannot lead"));
         }
+        logs.validate_source_boundary(&resolve.database, recovered.progress.source_position)?;
         let track_catalog_cut = config.enabled;
         let initial = DriverStatus { role: Role::Following, highest_term: recovered.fence.highest_term(), replica_position: read_position,
             installed: None, first_erasure: None, announced: recovered.announced.clone(), promotion_failure: None,

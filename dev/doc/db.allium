@@ -20,6 +20,7 @@
 -- On reopen, the standalone source allocates new positions above the replica's durable frame byte offset.
 -- Every advance of a durable source position has a replica frame, so no reopened source position can reuse a committed coordinate.
 -- The source reports the actual position restored from a checkpoint, advanced by replay or application admission.
+-- Opening a partition refuses a configured source epoch older than the restored intake or a same-epoch journal ending before that intake, including followers and partitions with indexing disabled.
 -- The default source and replica logs share the `SharedLog` port for ordered append, latest position, and replay from a prior position.
 -- Kafka prefix deletion requires the current writer epoch and an exact floor read back from the database reclamation ledger.
 -- The source floor names the native source and its journal epoch.
