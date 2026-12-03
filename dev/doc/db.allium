@@ -29,6 +29,7 @@
 -- Replay at the same position recomputes that digest before opening a sealed payload.
 -- A chained external transaction binds the source identity and ordered intake coordinate to its original resume token.
 -- Replaying an external coordinate already covered by the installed watermark skips that batch.
+-- A skipped intake records no new acknowledgement at its replica position.
 -- A certified Kafka checkpoint binds the original resume token for every installed external intake watermark in its image root.
 -- Recovery through the retained suffix preserves the token of the first batch applied at each external coordinate.
 -- A catalog publication frame projects a catalog publication at its admitted position.

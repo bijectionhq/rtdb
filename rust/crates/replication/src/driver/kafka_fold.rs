@@ -288,7 +288,9 @@ impl<M: Machine> KafkaFold<M> {
                     at: folded.anchor(),
                     metadata,
                     stamp: stamp.filter(|_| stepped == Stepped::AppliedBatch),
-                    identity,
+                    identity: identity.filter(|_| {
+                        matches!(stepped, Stepped::AppliedBatch | Stepped::AppliedControl)
+                    }),
                 };
                 Ok((folded, Some(applied)))
             }
@@ -681,8 +683,19 @@ mod tests {
         assert_eq!(fold.history().intake().hw(&source), Some(&coordinate));
 
         let retry = record(&fold, 2, 2, external(coordinate, vec![4]));
+        let retry_write = DurableWrite {
+            raw: Pos(3),
+            stamp: WriteStamp::Sequenced {
+                term: Term(1),
+                sequence: TermSequence(2),
+            },
+            stored: retry.digest,
+        };
         let (fold, retried) = fold.apply(&retry, project).ok().unwrap();
-        assert_eq!(retried.unwrap().stamp, None);
+        let retried = retried.unwrap();
+        assert_eq!(retried.stamp, None);
+        assert_eq!(retried.confirm(retry_write), None);
+        assert_eq!(retried.at.effective, Pos(3));
         assert_eq!(fold.history().machine().count, 1);
         assert_eq!(fold.history().intake().hw(&source), Some(&coordinate));
         assert_eq!(fold.external_resume("pg-slot").unwrap().token(), &[1, 2, 3]);
