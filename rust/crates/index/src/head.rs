@@ -251,7 +251,10 @@ mod tests {
         assert_eq!(trie.first, Some(Pos(1)), "the file holds the rows of its tail, (0, 2]");
         assert_eq!(first.snapshot.trie_entries_covering(&docs(), Pos(0), Pos(2)).len(), 1);
         assert!(first.snapshot.trie_entries_covering(&docs(), Pos(2), Pos(9)).is_empty(), "the file ends at the feed's start");
-        assert!(!trie.covers(Pos(0), Pos(0)), "nor does it start at or below an upper bound under its first position");
+        assert!(first.snapshot.trie_entries_covering(&docs(), Pos(1), Pos(1)).is_empty());
+        let later = (*trie).clone().with_first(Pos(2));
+        assert!(!later.covers(Pos(0), Pos(1)));
+        assert!(later.covers(Pos(0), Pos(2)));
     }
 
     #[tokio::test]

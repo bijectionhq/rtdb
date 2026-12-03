@@ -235,6 +235,7 @@ entity TrieCatalog {
     -- The top page counts the live objects under each `(incarnation, generation)`, from the file references themselves, so a fork child counts its inherited files under the parent's generation; the count has one entry per generation, however many files.
     -- The top page also records the generations its pages may be sealed under.
     -- The first root of an incarnation's later generation renames every page, so its pages then count that generation alone; a fork child's pages keep the parent's generation until its own first rotation.
+    -- For a position range with an exclusive start below its inclusive end, the feed selects files ending above the start and starting at or below the end.
     -- A recorded history-floor advance through an applied position raises only its named table's floor and persists through catalog installation.
     -- Also tracks max_through per shard for staleness detection.
     -- Each table also owns an independent logical search manifest of authenticated posting receipts.

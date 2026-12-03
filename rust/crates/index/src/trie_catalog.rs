@@ -98,10 +98,9 @@ impl CatalogTrie {
         self
     }
 
-    /// Whether the file may hold rows of a position in `(after, upper]`: it ends after `after` and starts at or below
-    /// `upper`.
+    /// Whether the file may hold rows of a position in the nonempty interval `(after, upper]`.
     pub fn covers(&self, after: Pos, upper: Pos) -> bool {
-        self.key.through() > after && self.first.is_none_or(|first| first <= upper)
+        after < upper && self.key.through() > after && self.first.is_none_or(|first| first <= upper)
     }
 
     /// The store key of this trie's data file.
