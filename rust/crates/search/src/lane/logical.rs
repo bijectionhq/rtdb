@@ -966,9 +966,7 @@ impl SearchBuilder {
             let digest: [u8; 32] = digest.as_slice().try_into().map_err(|_| fault("A replaced search run has no SHA-256 identity"))?;
             run_object(catalog.active_search_run(&index.table, &digest).ok_or_else(|| fault("A replaced search run is no longer active"))?)
         }).collect::<Result<Vec<_>>>()?;
-        // The catalog view keeps the term directory of the last run it installs, and installs a later trie's derived files
-        // after an earlier one's, so a run goes on the newest source trie rather than its own for its directory to win.
-        let anchor = catalog.l0_max_through(&index.table).ok_or_else(|| fault("A logical search table has no source trie"))?;
+        let anchor = change.run.as_ref().and_then(|run| run.sources().max()).ok_or_else(|| fault("A logical search run has no source trie"))?;
         let base = planned.head()?.catalog.at();
         let staged = super::Staged::new(file._dir, file.path, change.to_artefact()?)?;
         settle(rtdb_index::publish_derived_run(self.store.as_ref(), publisher, catalog, &index.table, base, &[TrieKey::l0(anchor)?],
@@ -1497,7 +1495,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_new_run_publishes_on_the_newest_source_trie_under_a_fresh_object() {
+    async fn a_new_run_publishes_on_its_own_source_trie_under_a_fresh_object() {
         let index = LogicalIndex { table: TableRef::new("public", "docs"), id: "bodyf16".into(), version: 1, analyzer: rtdb_text::Analyzer::Simple };
         let published = published_partition(&BTreeSet::from([index.table.clone()]), &mut [], 1);
         let builder = builder(Arc::new(MemoryStore::default()));
@@ -1511,8 +1509,8 @@ mod tests {
 
         let record = published.records.lock().pop().unwrap();
         assert!(record.retirements().is_empty());
-        let newest = published.files.lock()[&index.table][1].data.as_ref().and_then(|data| data.name.clone());
-        assert_eq!(record.derivations().iter().map(|derivation| Some(publication::ObjectName::from(derivation.trie()))).collect::<Vec<_>>(), [newest]);
+        let source = published.files.lock()[&index.table][0].data.as_ref().and_then(|data| data.name.clone());
+        assert_eq!(record.derivations().iter().map(|derivation| Some(publication::ObjectName::from(derivation.trie()))).collect::<Vec<_>>(), [source]);
         let snapshot = published.partition.value().snapshot();
         let runs = index.records(&snapshot);
         assert_eq!(runs.iter().map(|run| run.blocks.clone()).collect::<Vec<_>>(), [vec![0]]);
