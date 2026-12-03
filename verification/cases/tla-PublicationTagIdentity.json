@@ -1,8 +1,8 @@
 {
   "defaults": {
     "tool": "tlc",
-    "config": "verification/tla/PublicationTagIdentity.cfg",
-    "source": "verification/tla/PublicationTagIdentity.tla"
+    "config": "verification/tla/RTDBCompactionTagIdentity.cfg",
+    "source": "verification/tla/RTDBCompaction.tla"
   },
   "cases": [
     {
@@ -12,37 +12,25 @@
     {
       "order": 604,
       "name": "tlc-publication-tag-atomic-identity",
-      "mutation": {
-        "find": "Policy = \"terminal_key\"",
-        "replace": "Policy = \"atomic_identity\""
-      }
+      "config": "verification/tla/RTDBCompactionTagIdentityAtomic.cfg"
     },
     {
       "order": 605,
       "name": "tlc-publication-tag-reused-tag",
-      "violation": "action:Safe",
-      "mutation": {
-        "find": "Policy = \"terminal_key\"",
-        "replace": "Policy = \"tag_only\""
-      }
+      "violation": "action:TagReplacementSafe",
+      "config": "verification/tla/RTDBCompactionTagIdentity_control_tag_only.cfg"
     },
     {
       "order": 606,
       "name": "tlc-publication-tag-new-key-witness",
       "violation": "NeverRetiresAndPublishes",
-      "mutation": {
-        "find": "PROPERTY Safe",
-        "replace": "INVARIANT NeverRetiresAndPublishes"
-      }
+      "config": "verification/tla/RTDBCompactionTagIdentity_control_fresh_name.cfg"
     },
     {
       "order": 607,
       "name": "tlc-publication-tag-exact-replacement-witness",
       "violation": "NeverFinishesAfterSameTagReplacement",
-      "mutation": {
-        "find": "Policy = \"terminal_key\"\nPROPERTY Safe",
-        "replace": "Policy = \"atomic_identity\"\nINVARIANT NeverFinishesAfterSameTagReplacement"
-      }
+      "config": "verification/tla/RTDBCompactionTagIdentity_control_exact_replacement.cfg"
     }
   ]
 }

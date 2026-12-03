@@ -723,6 +723,11 @@ verification/tla/RTDBCompactionRetirement_control_fence.cfg	-	tla	keep	r-w5-comp
 verification/tla/RTDBCompactionRetirement_control_readers.cfg	-	tla	keep	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr.Catalog	design	active
 verification/tla/RTDBCompactionRetirement_control_scrub.cfg	-	tla	keep	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr.Catalog	design	active
 verification/tla/RTDBCompactionRetirement_control_uploads.cfg	-	tla	keep	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr.Catalog	design	active
+verification/tla/RTDBCompactionTagIdentity.cfg	-	tla	keep	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr.Catalog	design	active
+verification/tla/RTDBCompactionTagIdentityAtomic.cfg	-	tla	keep	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr.Catalog	design	active
+verification/tla/RTDBCompactionTagIdentity_control_exact_replacement.cfg	-	tla	keep	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr.Catalog	design	active
+verification/tla/RTDBCompactionTagIdentity_control_fresh_name.cfg	-	tla	keep	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr.Catalog	design	active
+verification/tla/RTDBCompactionTagIdentity_control_tag_only.cfg	-	tla	keep	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr.Catalog	design	active
 verification/tla/RTDBCompaction_control_admission.cfg	-	tla	keep	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr	design	active
 verification/tla/RTDBCompaction_control_early_child.cfg	-	tla	keep	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr	design	active
 verification/tla/RTDBCompaction_control_early_parent.cfg	-	tla	keep	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr	design	active

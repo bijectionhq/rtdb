@@ -397,4 +397,41 @@ SubmitRequiresStoredPack == compaction.submitted => compaction.presentAtSubmit
 PackHeldObjectReadable == compaction.checked /\ ~compaction.submitted => compaction.present
 NeverSubmitsStoredPack == ~(compaction.submitted /\ compaction.presentAtSubmit)
 PackObservationCompletes == compaction.checked ~> compaction.submitted
+
+PublicationTagInit ==
+    compaction = [oldKey |-> "original", freshKey |-> FALSE, request |-> "open"]
+
+PublicationTagSubmit ==
+    /\ compaction.request = "open" /\ compaction.oldKey = "original"
+    /\ compaction' = [compaction EXCEPT !.request = "pending"]
+
+PublicationTagReplace ==
+    /\ Mutation \in {"reusable_name_exact_identity", "retire_by_tag"}
+    /\ compaction.oldKey = "original"
+    /\ \E replacement \in {"equal_tag_replacement", "distinct_tag_replacement"}:
+        compaction' = [compaction EXCEPT !.oldKey = replacement]
+
+PublicationTagPublishFresh ==
+    /\ ~compaction.freshKey
+    /\ compaction' = [compaction EXCEPT !.freshKey = TRUE]
+
+PublicationTagApply ==
+    LET matches == compaction.oldKey = "original"
+                \/ (Mutation = "retire_by_tag" /\ compaction.oldKey = "equal_tag_replacement")
+    IN /\ compaction.request = "pending"
+       /\ compaction' = [compaction EXCEPT
+              !.request = "applied",
+              !.oldKey = IF matches THEN "retired" ELSE @]
+
+PublicationTagNext ==
+    PublicationTagSubmit \/ PublicationTagReplace \/ PublicationTagPublishFresh \/ PublicationTagApply
+PublicationTagSpec == PublicationTagInit /\ [][PublicationTagNext]_compaction
+
+SameKeyReplacementSurvives ==
+    compaction.oldKey \in {"equal_tag_replacement", "distinct_tag_replacement"} =>
+        compaction'.oldKey = compaction.oldKey
+TagReplacementSafe == [][SameKeyReplacementSurvives]_compaction
+NeverRetiresAndPublishes == ~(compaction.oldKey = "retired" /\ compaction.freshKey)
+NeverFinishesAfterSameTagReplacement ==
+    ~(compaction.oldKey = "equal_tag_replacement" /\ compaction.request = "applied")
 =============================================================================
