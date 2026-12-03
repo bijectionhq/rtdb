@@ -300,6 +300,7 @@ surface StatelessDatabase {
         -- The receiver authenticates the immutable epoch mask, the exact source queue entry and the co-written hold window at the same Original position.
         -- The mounted authority supplies the complete authenticated residence set and matching key terminals for that exact close and fixed deadline.
         -- The receiver compares the inventory and dispositions under the live Original writer and rechecks the ordered controls before delivery.
+        -- Each yielded epoch retirement page retains its resident bytes against the request memory allowance until the frame is released.
         -- Missing or mismatched evidence yields no retirement disposition.
 
     @guarantee StoreOrderedDerivationWork

@@ -264,6 +264,7 @@ impl MountedFactRetirement<'_, '_> {
 
 pub struct MountedEpochRetirement<'read, 'mount> {
     reader: &'read MountedResponseRelease<'mount>,
+    memory: &'read Arc<MemoryBudget>,
     original: Option<OriginalEpochClose>,
     writer: CustodyWriterFence,
     source: EpochEvidenceSource,
@@ -294,7 +295,7 @@ impl MountedEpochRetirement<'_, '_> {
             return Ok(Some(frame));
         }
         let page = reader.while_mounted(async {
-            let page = scan.next_page(authority, self.writer.written, installed.observations.as_ref(), &self.source, reader.cancellation).await?;
+            let page = scan.next_page(authority, self.writer.written, installed.observations.as_ref(), &self.source, self.memory, reader.cancellation).await?;
             let index = release.driver.current_custody(reader.cancellation).await?;
             Ok(if self.writer.matches(&index, reader.clock.now())? { page } else { None })
         }).await?;
@@ -414,10 +415,10 @@ impl<'mount> MountedResponseRelease<'mount> {
         Ok(Some(MountedFactRetirement { reader: self, memory, original: None, writer, scan: Some(scan), page_backing: None }))
     }
 
-    pub async fn open_epoch_retirement(
-        &self, close: EpochCloseRetirementRequest, retired: Option<(RetiredEpochSource, Vec<ClosureRoute>)>,
-        predecessor: Option<RetiredEpochSource>,
-    ) -> Result<Option<MountedEpochRetirement<'_, 'mount>>> {
+    pub async fn open_epoch_retirement<'read>(
+        &'read self, close: EpochCloseRetirementRequest, retired: Option<(RetiredEpochSource, Vec<ClosureRoute>)>,
+        predecessor: Option<RetiredEpochSource>, memory: &'read Arc<MemoryBudget>,
+    ) -> Result<Option<MountedEpochRetirement<'read, 'mount>>> {
         let installed = &self.owner.provider.installation;
         let authority = installed.authority;
         let closing = retired.as_ref().map(|(source, _)| *source);
@@ -454,7 +455,7 @@ impl<'mount> MountedResponseRelease<'mount> {
             } else {
                 (scan, source)
             };
-            Ok(Some(MountedEpochRetirement { reader: self, original, writer, source, scan: Some(scan) }))
+            Ok(Some(MountedEpochRetirement { reader: self, memory, original, writer, source, scan: Some(scan) }))
         }).await?;
         self.owner.with_live_mount(|| release.require_authority(authority))?;
         Ok(opened)

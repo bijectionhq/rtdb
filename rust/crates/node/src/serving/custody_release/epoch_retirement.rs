@@ -1,3 +1,6 @@
+use std::{mem::size_of, sync::Arc};
+
+use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_tx::transact::{ClosureRoute, EpochCloseRetirementRequest, EpochRetirementProfile, FactCloseRetirementRequest, OriginalEpochClose};
 use rtdb_types::{Result, rtdb_v1::Basis};
 use serde::{Deserialize, Serialize};
@@ -50,6 +53,12 @@ pub struct EpochDerivativePage {
     pub inventory_sha256: [u8; 32],
     pub keys: Vec<DerivativeKeyDisposition>,
     pub exhausted: bool,
+}
+
+impl EpochDerivativePage {
+    fn reserve_retention(&self, memory: &Arc<MemoryBudget>) -> Result<Arc<MemoryReservation>> {
+        memory.reserve(self.keys.capacity().saturating_mul(size_of::<DerivativeKeyDisposition>()))
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -238,7 +247,13 @@ pub enum EpochRetirementReceipt {
 #[derive(Serialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum EpochRetirementFrame {
-    Page { route: ClosureRoute, keys: Vec<DerivativeKeyDisposition>, exhausted: bool },
+    Page {
+        route: ClosureRoute,
+        keys: Vec<DerivativeKeyDisposition>,
+        exhausted: bool,
+        #[serde(skip)]
+        _backing: Arc<MemoryReservation>,
+    },
     Retired { receipt: EpochRetirementReceipt },
     Pending,
 }
@@ -363,7 +378,7 @@ impl EpochRetirement {
 
     pub(super) async fn next_page(
         &mut self, authority: CustodyCarrierAuthority, writer: Basis, observations: &dyn OriginalCarrierObservations,
-        source: &EpochEvidenceSource, cancellation: &CancellationToken,
+        source: &EpochEvidenceSource, memory: &Arc<MemoryBudget>, cancellation: &CancellationToken,
     ) -> Result<Option<EpochRetirementFrame>> {
         let written = writer.to_bytes();
         let Some(&route) = self.roster.get(self.next_route).filter(|_| has_retirement_presenter(authority, &written)) else {
@@ -386,6 +401,7 @@ impl EpochRetirement {
             ).await?,
         };
         let Some(page) = page else { return Ok(None) };
+        let backing = page.reserve_retention(memory)?;
         match scan.advance(&page) {
             Some(RouteAdvance::More) => {},
             Some(RouteAdvance::Completed(completed)) => {
@@ -396,7 +412,9 @@ impl EpochRetirement {
             },
             None => return Ok(None),
         }
-        Ok(Some(EpochRetirementFrame::Page { route, keys: page.keys, exhausted: page.exhausted }))
+        Ok(Some(EpochRetirementFrame::Page {
+            route, keys: page.keys, exhausted: page.exhausted, _backing: backing,
+        }))
     }
 }
 
@@ -606,11 +624,39 @@ mod tests {
         assert!(census.record(receipt).is_some());
         let receipt = census.finish().unwrap();
         assert_ne!(receipt.inventory_sha256, [0; 32]);
-        let frame = EpochRetirementFrame::Page { route: next, keys: Vec::new(), exhausted: true };
+        let frame = EpochRetirementFrame::Page {
+            route: next, keys: Vec::new(), exhausted: true,
+            _backing: MemoryBudget::new(1).reserve(0).unwrap(),
+        };
         let frame = serde_json::to_value(frame).unwrap();
         assert_eq!(frame["state"], "page");
         assert_eq!(frame["exhausted"], true);
         assert_eq!(frame["route"], serde_json::to_value(next).unwrap());
+    }
+
+    #[test]
+    fn epoch_page_retains_its_request_memory_until_the_frame_drops() {
+        let scan = scan();
+        let route = scan.request.route;
+        let mut keys = Vec::with_capacity(2);
+        keys.push(key(1));
+        let page = page(&scan, &[1], keys, true);
+        let bytes = page.keys.capacity() * size_of::<DerivativeKeyDisposition>();
+        let tight = MemoryBudget::new(bytes - 1);
+        assert!(page.reserve_retention(&tight).is_err());
+        assert_eq!(tight.used_bytes(), 0);
+
+        let memory = MemoryBudget::new(bytes);
+        let backing = page.reserve_retention(&memory).unwrap();
+        let frame = EpochRetirementFrame::Page {
+            route, keys: page.keys, exhausted: page.exhausted, _backing: backing,
+        };
+        let wire = serde_json::to_value(&frame).unwrap();
+        assert_eq!(wire.as_object().unwrap().len(), 4);
+        assert_eq!(memory.used_bytes(), bytes);
+        assert!(memory.reserve(1).is_err());
+        drop(frame);
+        assert_eq!(memory.used_bytes(), 0);
     }
 
     #[test]

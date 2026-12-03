@@ -846,13 +846,13 @@ impl Service {
                     match request {
                         Request::FactCloseDerivativesRetired { close } => mounted.open_fact_retirement(close, call.memory()).await.map(RetirementStream::Fact),
                         Request::RetiredFactCloseDerivativesRetired(retired) => mounted.open_retired_fact_retirement(retired, call.memory()).await.map(RetirementStream::Fact),
-                        Request::EpochCloseDerivativesRetired { close } => mounted.open_epoch_retirement(close, None, None).await.map(RetirementStream::Epoch),
+                        Request::EpochCloseDerivativesRetired { close } => mounted.open_epoch_retirement(close, None, None, call.memory()).await.map(RetirementStream::Epoch),
                         Request::RetiredEpochCloseDerivativesRetired { retired, close, routes } =>
-                            mounted.open_epoch_retirement(close, Some((retired, routes)), None).await.map(RetirementStream::Epoch),
+                            mounted.open_epoch_retirement(close, Some((retired, routes)), None, call.memory()).await.map(RetirementStream::Epoch),
                         Request::PredecessorEpochDerivativesRetired { predecessor, close } =>
-                            mounted.open_epoch_retirement(close, None, Some(predecessor)).await.map(RetirementStream::Epoch),
+                            mounted.open_epoch_retirement(close, None, Some(predecessor), call.memory()).await.map(RetirementStream::Epoch),
                         Request::RetiredPredecessorEpochDerivativesRetired { closing, predecessor, close, routes } =>
-                            mounted.open_epoch_retirement(close, Some((closing, routes)), Some(predecessor)).await.map(RetirementStream::Epoch),
+                            mounted.open_epoch_retirement(close, Some((closing, routes)), Some(predecessor), call.memory()).await.map(RetirementStream::Epoch),
                         _ => unreachable!("Selected a custody retirement action"),
                     }.map_err(error::anomaly)
                 }).await.map_err(|status| call.error(status))?;
