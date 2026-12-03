@@ -4,14 +4,15 @@
 use std::{io::Write, path::PathBuf, sync::Arc, time::Duration};
 
 use bytes::Bytes;
-use journal_contract::conformance::log_history::VERSION;
+use journal_contract::{conformance::log_history::VERSION, next::log::NoRoots};
 use signed_logkeeper::stream::log::{memory::MemoryKeepers, register::MemoryRegisters};
 
 use super::{LogConfig, LogTier, LogkeeperLog};
 use crate::log::{
-    CellId, DbId, Digest32, EMPTY_CHAIN, Feed, Fresh, Head, HeadVersion, Log, LogError, LogLimits, LossEvidence, Lsn, Next, NodeId, PoolId,
-    Predecessor, QUORUM, Record, RootBasis, SegmentRef, WriterKey, chain_base, chain_fold, chain_step, continues, leaf_digest,
-    memory::MemoryLog, recording::{History, RecordingLog}, root_digest,
+    CellId, DbId, DbRef, Digest32, EMPTY_CHAIN, Feed, FetchedRoot, ForkFrom, Fresh, Head, HeadVersion, Log, LogError,
+    LogLimits, LossEvidence, Lsn, Next, NodeId, PoolId, Predecessor, QUORUM, Record, RootBasis, RootFetch, RootPrev,
+    SegmentRef, WriterKey, chain_base, chain_fold, chain_step, continues, leaf_digest, memory::MemoryLog,
+    recording::{History, RecordingLog}, root_digest,
 };
 
 const Q: Duration = Duration::from_millis(1000);
@@ -462,6 +463,131 @@ conformance!(
     an_expired_segment_refuses_its_writers_first_append_and_it_reseals,
     a_feed_reads_back_through_the_segment_chain_and_hands_off_below_it_to_the_history,
 );
+
+struct ParentRoot {
+    digest: Digest32,
+    reply: FetchedRoot,
+}
+
+impl RootFetch for ParentRoot {
+    fn fetch_root(&self, parent: &DbRef, digest: &Digest32) -> Option<FetchedRoot> {
+        (self.reply.db == *parent && self.digest == *digest).then(|| self.reply.clone())
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_fork_requires_its_exact_parent_root_on_adopt_and_first_wake() {
+    let keepers = MemoryKeepers::new(6, 3, LIMITS.quiet_ms);
+    let port = keepers.port(key(1).0, NodeId(1), cell(), pool());
+    let tier = LogTier::new(
+        port,
+        Arc::new(MemoryRegisters::new()),
+        keepers.members(),
+        cell(),
+        LIMITS,
+        LogConfig::new(Q),
+        keepers.identities(),
+    )
+    .unwrap();
+    let log = tier.log(&pool()).unwrap();
+    let (parent, child) = (db(31), db(32));
+    let (segment, version) = wake(log.as_ref(), 1, parent).await;
+    let records = [plain(b"inherited"), plain(b"past the cap")];
+    log.append(&segment, Lsn(1), records.to_vec())
+        .await
+        .unwrap();
+    let parked = log
+        .seal(
+            parent,
+            version,
+            cold(b"parent root", 2, chain_of(&segment, &records)),
+        )
+        .await
+        .unwrap();
+    let Head::Cold {
+        root,
+        through,
+        chain,
+        basis: parent_basis,
+        ..
+    } = parked.head
+    else {
+        panic!("a park installs a cold head");
+    };
+    let digest = root_digest(&root);
+    let parent = log.db(parent);
+    let basis = RootBasis::Fork {
+        parent: parent.clone(),
+        from: ForkFrom::Root(Box::new(RootPrev {
+            root: digest,
+            through,
+            chain,
+            basis: parent_basis.clone(),
+            leaves: Vec::new(),
+        })),
+        cap: Lsn(1),
+    };
+    let fetch = FetchedRoot {
+        bytes: root,
+        db: parent,
+        through,
+        chain,
+        basis: parent_basis,
+    };
+    let adopt = || {
+        log.adopt(
+            child,
+            Bytes::from_static(b"child root"),
+            Lsn(1),
+            chain_of(&segment, &records[..1]),
+            basis.clone(),
+            Lsn(0),
+            HeadVersion(0),
+        )
+    };
+
+    assert_eq!(adopt().await, Err(LogError::RootUnavailable));
+    assert_eq!(log.head(child).await, Err(LogError::NotFound));
+    log.set_root_fetch(Arc::new(ParentRoot {
+        digest,
+        reply: FetchedRoot {
+            bytes: Bytes::from_static(b"substituted root"),
+            ..fetch.clone()
+        },
+    }));
+    assert_eq!(adopt().await, Err(LogError::ForkParent));
+    assert_eq!(log.head(child).await, Err(LogError::NotFound));
+
+    let exact = Arc::new(ParentRoot {
+        digest,
+        reply: fetch,
+    });
+    log.set_root_fetch(exact.clone());
+    let adopted = adopt().await.unwrap();
+    assert!(matches!(
+        &adopted.head,
+        Head::Cold {
+            through: Lsn(1),
+            ..
+        }
+    ));
+    log.set_root_fetch(Arc::new(NoRoots));
+    let wake_child = || log.seal(child, adopted.version, Next::Hot { writer: key(1) });
+    assert_eq!(wake_child().await, Err(LogError::RootUnavailable));
+    assert_eq!(log.head(child).await, Ok(adopted.clone()));
+    log.set_root_fetch(exact);
+    assert_eq!(
+        wake_child()
+            .await
+            .unwrap()
+            .head
+            .segment()
+            .unwrap()
+            .genesis
+            .base,
+        Lsn(2)
+    );
+}
 
 #[test]
 fn a_keepers_list_names_each_keepers_zone_and_address_without_a_key() {

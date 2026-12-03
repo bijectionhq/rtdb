@@ -31,7 +31,7 @@ pub use lk::memory::MemoryKeepers;
 
 use super::{
     Appended, BoxFuture, CellId, DbId, Digest32, FenceCertificate, Fresh, Head, HeadVersion, IdentitySigner, IdentityVerifier, Log,
-    LogError, LogLimits, LogResult, Lsn, Member, Next, Page, PoolId, Query, Record, RootBasis, SegmentId, SegmentRef,
+    LogError, LogLimits, LogResult, Lsn, Member, Next, Page, PoolId, Query, Record, RootBasis, RootFetch, SegmentId, SegmentRef,
     Versioned, WriterKey,
 };
 
@@ -186,6 +186,12 @@ pub struct LogkeeperLog {
 }
 
 impl LogkeeperLog {
+    /// Installs the synchronous fetcher this pool's handle uses to resolve an immutable parent root when adopting
+    /// a fork or sealing a cold fork head. A missing fetcher or root returns [`LogError::RootUnavailable`].
+    pub fn set_root_fetch(&self, roots: Arc<dyn RootFetch>) {
+        self.log.set_root_fetch(roots);
+    }
+
     fn db(&self, db: DbId) -> contract::DbRef {
         contract::DbRef { cell: self.cell.clone(), pool: self.pool.clone(), db: contract::DbId(db.0.as_u128()) }
     }

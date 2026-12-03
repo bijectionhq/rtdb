@@ -14,7 +14,7 @@ use bytes::Bytes;
 
 pub use journal_contract::{BoxFuture, Lsn, NodeId, PoolId, Record};
 pub use journal_contract::next::log::{
-    Appended, BatchSeal, CellId, DbRef, Digest32, EMPTY_CHAIN, FenceCertificate, IdentitySignature, IdentitySigner,
+    Appended, BatchSeal, CellId, DbRef, Digest32, EMPTY_CHAIN, FenceCertificate, ForkFrom, IdentitySignature, IdentitySigner,
     IdentityVerifier, KeeperId, LOG_FORMAT, LossEvidence, MEMBERS, Member, Predecessor, QUORUM, RootBasis, RootPrev,
     SegmentGenesis, SegmentId, SegmentRef, SignedFenced, Signer, TimeWitness, chain_base, chain_fold, chain_fold_leaves,
     chain_link, chain_step, identity, leaf_digest, root_digest, verify_signature,
