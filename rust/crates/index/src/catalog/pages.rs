@@ -91,7 +91,7 @@ struct MetaImage {
 const INLINE_META_BYTES: usize = if cfg!(test) { 16 } else { 64 << 10 };
 const META_PAGE_BYTES: usize = if cfg!(test) { 32 } else { 256 << 10 };
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 struct PageRef { name: ObjectName, digest: Digest }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -382,7 +382,7 @@ impl BoundedCatalog {
     fn resident(&self, table: &TableRef) -> std::result::Result<Option<Arc<TableBody>>, CatalogRefusal> {
         let Some(slot) = self.tables.get(table) else { return Ok(None); };
         if let Some(body) = &slot.body { return Ok(Some(Arc::clone(body))); }
-        self.cache.table(&slot.page.name).map(Some).ok_or_else(|| CatalogRefusal(Decision::NotResident(table.clone())))
+        self.cache.table(&slot.page).map(Some).ok_or_else(|| CatalogRefusal(Decision::NotResident(table.clone())))
     }
 
     /// The table's fold state: its resident leaves under its current scalars.
@@ -412,7 +412,7 @@ impl BoundedCatalog {
             leaves.insert(prefix, reference);
         }
         let body = Arc::new(TableBody { cat, leaves });
-        self.cache.insert_table(slot.page.name, &body, bytes);
+        self.cache.insert_table(slot.page, &body, bytes);
         Ok(body)
     }
 
@@ -473,42 +473,42 @@ pub struct PageCache {
 struct CacheInner {
     bytes: usize,
     tick: u64,
-    entries: HashMap<ObjectName, (Arc<TableBody>, usize, u64)>,
-    order: BTreeMap<u64, ObjectName>,
-    held: HashMap<ObjectName, Weak<TableBody>>,
+    entries: HashMap<PageRef, (Arc<TableBody>, usize, u64)>,
+    order: BTreeMap<u64, PageRef>,
+    held: HashMap<PageRef, Weak<TableBody>>,
 }
 
 impl PageCache {
     pub fn new(limit_bytes: usize) -> Arc<Self> { Arc::new(Self { limit: limit_bytes, inner: Mutex::default() }) }
     pub fn retained_bytes(&self) -> usize { self.inner.lock().bytes }
 
-    fn table(&self, name: &ObjectName) -> Option<Arc<TableBody>> {
+    fn table(&self, reference: &PageRef) -> Option<Arc<TableBody>> {
         let mut inner = self.inner.lock();
         inner.tick += 1;
         let tick = inner.tick;
-        if let Some((body, _, last)) = inner.entries.get_mut(name) {
+        if let Some((body, _, last)) = inner.entries.get_mut(reference) {
             let body = Arc::clone(body);
             let previous = std::mem::replace(last, tick);
             inner.order.remove(&previous);
-            inner.order.insert(tick, *name);
+            inner.order.insert(tick, *reference);
             return Some(body);
         }
-        inner.held.get(name).and_then(Weak::upgrade)
+        inner.held.get(reference).and_then(Weak::upgrade)
     }
 
-    fn insert_table(&self, name: ObjectName, body: &Arc<TableBody>, bytes: usize) {
+    fn insert_table(&self, reference: PageRef, body: &Arc<TableBody>, bytes: usize) {
         let mut inner = self.inner.lock();
         inner.held.retain(|_, weak| weak.strong_count() > 0);
-        inner.held.insert(name, Arc::downgrade(body));
-        if bytes > self.limit || inner.entries.contains_key(&name) { return; }
+        inner.held.insert(reference, Arc::downgrade(body));
+        if bytes > self.limit || inner.entries.contains_key(&reference) { return; }
         while inner.bytes + bytes > self.limit {
             let Some((_, oldest)) = inner.order.pop_first() else { break; };
             if let Some((_, evicted, _)) = inner.entries.remove(&oldest) { inner.bytes -= evicted; }
         }
         inner.tick += 1;
         let tick = inner.tick;
-        inner.order.insert(tick, name);
-        inner.entries.insert(name, (Arc::clone(body), bytes, tick));
+        inner.order.insert(tick, reference);
+        inner.entries.insert(reference, (Arc::clone(body), bytes, tick));
         inner.bytes += bytes;
     }
 }
@@ -651,6 +651,44 @@ mod tests {
         assert_eq!(delta.top, catalog.top_digest());
         assert_eq!(delta.root().unwrap().name, root_name(catalog.incarnation(), catalog.at()));
         delta.root().unwrap()
+    }
+
+    #[test]
+    fn page_cache_entries_match_the_complete_page_reference() {
+        let cache = PageCache::new(1);
+        let table_page = output(7);
+        let original = PageRef {
+            name: table_page.name,
+            digest: table_page.digest,
+        };
+        let other = PageRef {
+            digest: [9; 32],
+            ..original
+        };
+        let body = Arc::new(TableBody {
+            cat: TableCat::default(),
+            leaves: OrdMap::new(),
+        });
+        cache.insert_table(original, &body, 1);
+
+        assert!(Arc::ptr_eq(&cache.table(&original).unwrap(), &body));
+        assert!(cache.table(&other).is_none());
+
+        let replacement = output(8);
+        let replacement_body = Arc::new(TableBody {
+            cat: TableCat::default(),
+            leaves: OrdMap::new(),
+        });
+        cache.insert_table(
+            PageRef {
+                name: replacement.name,
+                digest: replacement.digest,
+            },
+            &replacement_body,
+            1,
+        );
+        assert!(Arc::ptr_eq(&cache.table(&original).unwrap(), &body));
+        assert!(cache.table(&other).is_none());
     }
 
     #[tokio::test]
