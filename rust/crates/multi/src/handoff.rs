@@ -93,7 +93,6 @@ mod tests {
         let subject = rtdb_identity::Subject {
             node: rtdb_identity::NodeId(uuid::Uuid::new_v4()),
             scope: rtdb_identity::Scope::new("cell", "pool").unwrap(),
-            role: rtdb_identity::Role::Node,
         };
         NodeIdentity::obtain(&authority.caller(subject), authority.trust(), std::time::SystemTime::now()).await.unwrap()
     }

@@ -17,7 +17,7 @@ pub trait IdentityPort: Send + Sync {
     async fn obtain(&self, key: &NodeKey) -> Result<Certificate>;
     /// A fresh certificate over the same key, so the tenure key never changes.
     async fn renew(&self, key: &NodeKey) -> Result<Certificate>;
-    /// `{node, cell, pool, role, not_after}` of an unexpired chain under the
+    /// `{node, cell, pool, not_after}` of an unexpired chain under the
     /// regional root.
     fn verify(&self, chain: &[CertificateDer<'_>], now: SystemTime) -> Result<Certified>;
 }

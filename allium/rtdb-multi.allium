@@ -459,6 +459,12 @@ contract HostedMulti {
         -- Once a node has answered, the edge only copies bytes: a database that moves ends its clients' connections, and they reconnect through the edge.
         -- A client that opens with pgwire's `SSLRequest` is closed: pgwire clients connect with direct TLS.
 
+    @invariant CertificatesNameWhoNotWhat
+        -- A process certificate names exactly `{node, cell, pool}` and never a role or a database; the issuer takes the cell and pool from the caller's task role and the node from its task id.
+        -- A pool's nodes and workers hold certificates of that pool, and the cell's control process and operator tooling hold certificates of the reserved pool `control`, in which no database lives.
+        -- A process acts only for the pool its certificate names: a peer of another pool is refused a takeover, a handoff claim or a lifecycle request on that pool's databases, and only the `control` pool sends lifecycle acts and operator requests.
+        -- Authorization comes from the keepers' check of a segment's `{cell, pool}` scope and writer key, from IAM over storage and the registers, and from the pool's member registers, which say which peers are its nodes.
+
     @invariant PrivateControlMessages
         -- The node control and directory protocols admit only the declared fields of their envelopes and operations.
         -- Node control requests and replies carry the exact current control protocol.

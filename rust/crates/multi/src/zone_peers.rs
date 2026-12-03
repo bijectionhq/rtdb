@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 
 use rtdb_columnar::MemoryBudget;
 use rtdb_directory::{MemberRecord, Millis, NodeId as MemberNode, Pool, Registers, now_ms};
-use rtdb_identity::{NodeIdentity, Role, admit_roles};
+use rtdb_identity::{NodeIdentity, admit_pool};
 use rtdb_server::config::PeerCacheSettings;
 use rtdb_storage::disk_cache::DiskCache;
 use rtdb_storage::peer_cache::{NodeId, ZonePeers};
@@ -166,12 +166,12 @@ pub struct PeerCache<'a> {
 
 /// Joins the zone's peer cache unless `peerCache.enabled` is false: `cache` asks the zone's peers before its provider,
 /// and serves them on `bind` until `cancellation`. Both directions use the job protocol's mTLS with this process's
-/// certificate, admitting only `node` and `worker` certificates of its own cell. Answers the address to advertise as
+/// certificate, admitting only certificates of its own pool, whose zone's members are its roster. Answers the address to advertise as
 /// the member record's `peer_cache`.
 pub async fn join(peer: PeerCache<'_>, cancellation: CancellationToken, tasks: &mut JoinSet<Result<()>>) -> Result<Option<String>> {
     if !peer.settings.enabled { return Ok(None); }
     let pool = crate::peer::own_pool(&peer.identity.scope())?;
-    let admitted = || admit_roles(peer.identity.scope().cell, &[Role::Node, Role::Worker]);
+    let admitted = || admit_pool(peer.identity.scope());
     let peers = RosterPeers::new(peer.registers, pool, peer.zone);
     peers.refresh().await;
     let client = peer.identity.client_config(admitted())?;

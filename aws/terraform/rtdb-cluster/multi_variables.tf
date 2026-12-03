@@ -7,8 +7,9 @@ variable "multi" {
     - `cell`: the cell's name. Ingress serves the whole cell; its task role is `rtdb.<cell>.ingress`. The cell's
       `control` and `keeper` roles are `rtdb.<cell>.control` and `rtdb.<cell>.keeper`.
     - `pools`: the cell's pools, keyed by pool name, with the node and worker sizing of each. A pool's task roles are
-      `rtdb.<cell>.<pool>.node` and `rtdb.<cell>.<pool>.worker`. The issuance function maps a role name to the
-      certificate's `{cell, pool, role}`, with the reserved pool `*` for a cell-wide role (P6, OD-SP13).
+      `rtdb.<cell>.<pool>.node` and `rtdb.<cell>.<pool>.worker`. The issuance function maps either to the
+      certificate's `{cell, pool}`, and `rtdb.<cell>.control` to the reserved pool `control`, which no pool may be
+      named; a certificate names no role (P6, OD-SP13).
     - `journal_id`, `limits`: the application journal (hex), a node's `--journal`, and the cell limits, a node's
       `--quota-bytes` and `--max-record-bytes`, which bound funded and timed Store writes.
     - `identity`: optional. An existing issuance function's URL and ARN and the cell's AWS Private CA, whose
@@ -126,11 +127,11 @@ variable "multi" {
       can(regex("^[a-z0-9-]{1,63}$", var.multi.cell)) &&
       length(var.multi.pools) > 0 &&
       alltrue([for pool in keys(var.multi.pools) :
-        can(regex("^[a-z0-9-]{1,63}$", pool)) && length("rtdb.${var.multi.cell}.${pool}.worker") <= 64
+        can(regex("^[a-z0-9-]{1,63}$", pool)) && pool != "control" && length("rtdb.${var.multi.cell}.${pool}.worker") <= 64
       ]),
       false
     )
-    error_message = "Name the cell and at least one pool with lowercase letters, digits or hyphens, short enough that rtdb.<cell>.<pool>.worker fits an IAM role name (64 characters)."
+    error_message = "Name the cell and at least one pool with lowercase letters, digits or hyphens, short enough that rtdb.<cell>.<pool>.worker fits an IAM role name (64 characters). No pool may be named control, the control plane's reserved pool."
   }
 
   validation {

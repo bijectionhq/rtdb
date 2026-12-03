@@ -5,9 +5,9 @@
 #   task role ─SigV4─► function URL (AWS_IAM) ─► Lambda `bootstrap` (rust/crates/identity-issuer)
 #                                                   └─► acm-pca:IssueCertificate, GetCertificate on this CA only
 #
-# The function maps the caller's assumed-role ARN to `{cell, pool, role}` (`rtdb.<cell>.<pool>.<role>` for node and
-# worker, `rtdb.<cell>.<role>` for the cell-wide ingress, certificate pool `*`), takes the node id from
-# the ECS task id, and issues for T_cert = 24 h with the BlankEndEntityCertificate_APIPassthrough template. Processes
+# The function maps the caller's assumed-role ARN to `{cell, pool}` (`rtdb.<cell>.<pool>.node` and `.worker` name
+# `<pool>`, `rtdb.<cell>.control` names the reserved pool `control`); a certificate names no role. It takes the node
+# id from the ECS task id, and issues for T_cert = 24 h with the BlankEndEntityCertificate_APIPassthrough template. Processes
 # renew every T_cert/3 = 8 h over the same key.
 #
 # `var.multi.ca.type` selects the CA: ROOT (the default, for preview cells) is self-signed; SUBORDINATE is signed by
@@ -151,7 +151,8 @@ resource "aws_lambda_function_url" "multi_issuer" {
   authorization_type = "AWS_IAM"
 }
 
-# Only the module's certified task roles (every pool's node and worker; ingress holds no certificate) may call the URL. A function URL call needs both actions in the resource policy.
+# Only the module's certified task roles (every pool's node and worker, and the control role; ingress holds no
+# certificate) may call the URL. A function URL call needs both actions in the resource policy.
 resource "aws_lambda_permission" "multi_issuer_url" {
   for_each               = local.multi_own_identity ? local.multi_certified_units : {}
   statement_id           = "url-${each.key}"
@@ -167,6 +168,25 @@ resource "aws_lambda_permission" "multi_issuer_invoke" {
   function_name            = aws_lambda_function.multi_issuer[0].function_name
   action                   = "lambda:InvokeFunction"
   principal                = aws_iam_role.multi[each.key].arn
+  invoked_via_function_url = true
+}
+
+# The control role's certificate names the cell's `control` pool.
+resource "aws_lambda_permission" "multi_issuer_url_control" {
+  count                  = local.multi_own_identity ? 1 : 0
+  statement_id           = "url-control"
+  function_name          = aws_lambda_function.multi_issuer[0].function_name
+  action                 = "lambda:InvokeFunctionUrl"
+  principal              = aws_iam_role.multi_control[0].arn
+  function_url_auth_type = "AWS_IAM"
+}
+
+resource "aws_lambda_permission" "multi_issuer_invoke_control" {
+  count                    = local.multi_own_identity ? 1 : 0
+  statement_id             = "invoke-control"
+  function_name            = aws_lambda_function.multi_issuer[0].function_name
+  action                   = "lambda:InvokeFunction"
+  principal                = aws_iam_role.multi_control[0].arn
   invoked_via_function_url = true
 }
 

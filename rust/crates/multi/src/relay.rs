@@ -4,14 +4,32 @@
 
 use std::sync::Arc;
 
+use rtdb_directory::{MemberRole, Registers, now_ms};
 use rtdb_identity::Certified;
+use rtdb_journal_logkeeper::log::WriterKey;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
 use crate::agent::Agent;
+use crate::cell::edge::writer_digest;
 use crate::peer::{self, Answer, Handler, Request, Transport};
 
 pub struct NodeHandler {
     pub agent: Arc<Agent>,
+    /// The pool's member registers, where a peer handing a database over must be an unexpired node member.
+    pub registers: Registers,
+}
+
+impl NodeHandler {
+    /// Whether `peer` is a node of this pool: its certificate names the pool (`peer::admits`), and an unexpired node
+    /// member record of the pool advertises its key.
+    async fn pool_node(&self, peer: &Certified) -> bool {
+        if peer.scope.pool() != self.agent.pool().as_str() { return false; }
+        let digest = writer_digest(WriterKey(peer.key));
+        let now = now_ms();
+        self.registers.members(self.agent.pool()).await.is_ok_and(|members| members.iter().any(|(_, record)| {
+            record.role == MemberRole::Node && record.key_digest == digest && record.expires_at > now
+        }))
+    }
 }
 
 #[async_trait::async_trait]
@@ -20,7 +38,7 @@ impl Handler for NodeHandler {
         let answer = match request {
             Request::Release { inc, to } => done(self.agent.release(inc, to).await),
             // Only a node of this pool hands a database over; the activation itself re-reads the head.
-            Request::Takeover { inc } if peer.scope.pool() == Some(self.agent.pool().as_str()) => {
+            Request::Takeover { inc } if self.pool_node(&peer).await => {
                 match self.agent.take_over(inc).await {
                     Ok(verdict) => Answer::Verdict(verdict),
                     Err(error) => Answer::refused(&error),
@@ -30,7 +48,7 @@ impl Handler for NodeHandler {
                 AnomalyCategory::Forbidden, "rtdb.multi/takeover-pool", "Only a node of this pool hands a database over",
             )),
             // As a takeover: only a node of this pool claims a handoff here; the claim itself re-reads the head.
-            Request::ClaimHandoff { inc, handed, last_writer } if peer.scope.pool() == Some(self.agent.pool().as_str()) => {
+            Request::ClaimHandoff { inc, handed, last_writer } if self.pool_node(&peer).await => {
                 let (handed, last_writer) = (rtdb_journal_logkeeper::log::HeadVersion(handed), rtdb_journal_logkeeper::log::WriterKey(last_writer));
                 match self.agent.claim_handoff(inc, handed, last_writer).await {
                     Ok(verdict) => Answer::Verdict(verdict),

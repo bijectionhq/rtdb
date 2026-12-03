@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use rtdb_db::{DomainStorage, MultiDatabase};
 use rtdb_directory::{Domain, Pool, Registers, now_ms};
-use rtdb_identity::{NodeIdentity, Role, admit_roles};
+use rtdb_identity::{NodeIdentity, admit_pool};
 use rtdb_server::config::NodeConfiguration;
 use rtdb_storage::disk_cache::DiskCache;
 use rtdb_types::{MemoryBudget, Result};
@@ -90,7 +90,7 @@ impl JobService for Jobs {
 
     /// Serves jobs until `cancellation`.
     async fn serve(&self, listener: TcpListener, identity: NodeIdentity, cancellation: CancellationToken) -> Result<()> {
-        let tls = identity.server_config(admit_roles(identity.scope().cell, &[Role::Node]))?;
+        let tls = identity.server_config(admit_pool(identity.scope()))?;
         self.storage.serve_jobs(listener, tls, cancellation).await
     }
 }
@@ -138,8 +138,8 @@ impl rtdb_db::WorkerDirectory for MemberWorkers {
 }
 
 /// The writer's TLS client for job dispatch: presents the node certificate and
-/// admits only `worker` certificates of the node's own cell, the mirror of the
-/// worker's `admit_roles(cell, [Node])`.
+/// admits only certificates of the node's own pool, as the worker admits the writer.
+/// Which members of the pool are workers is the registers' to say (`MemberWorkers`).
 pub fn worker_client_tls(identity: &NodeIdentity) -> Result<Arc<tokio_rustls::rustls::ClientConfig>> {
-    identity.client_config(admit_roles(identity.scope().cell, &[Role::Worker]))
+    identity.client_config(admit_pool(identity.scope()))
 }

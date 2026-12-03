@@ -1,14 +1,11 @@
-//! What a node certificate names: `{node, cell, pool, role}`, never a database.
+//! What a node certificate names: `{node, cell, pool}`, who is speaking, never what they may do (IDEAL L7).
 //!
-//! The names travel as four URI SANs, exactly one of each, which keepers read
-//! too (Logkeeper `docs/endgame/IMPLEMENTATION.md` §2.5):
-//! `urn:logkeeper:node:<uuid>`, `urn:logkeeper:cell:<cell>`,
-//! `urn:logkeeper:pool:<pool>`, `urn:logkeeper:role:<role>`.
+//! The names travel as URI SANs, exactly one of each: `urn:logkeeper:node:<uuid>`, `urn:logkeeper:cell:<cell>` and
+//! `urn:logkeeper:pool:<pool>`. Authorization is the receiver's: keepers check the writer key and the segment's
+//! `{cell, pool}` scope, IAM confines storage and the registers, and a node acts only for its own pool.
 //!
-//! `node` and `worker` belong to one pool. `ingress` and `control` serve the
-//! whole cell, so their certificates name the reserved
-//! pool [`CELL_WIDE`] (`*`), a name no real pool can have, since pool names
-//! are `[a-z0-9-]`. The pool URI stays present because keepers require one.
+//! Every certificate also carries `urn:logkeeper:role:node`, the same on every certificate, because Logkeeper's keepers
+//! refuse a certificate without a role URI. It distinguishes nothing, and [`Subject::from_uris`] refuses any other role.
 
 use std::{fmt, time::SystemTime};
 
@@ -21,9 +18,12 @@ const CELL: &str = "urn:logkeeper:cell:";
 const POOL: &str = "urn:logkeeper:pool:";
 const ROLE: &str = "urn:logkeeper:role:";
 
-/// The pool a cell-wide certificate names. It is not a valid pool name, so a
-/// cell-wide certificate never matches a pool.
-pub const CELL_WIDE: &str = "*";
+/// The one role URI every certificate carries, for Logkeeper's keepers only.
+pub const KEEPER_ROLE_URI: &str = "urn:logkeeper:role:node";
+
+/// The pool of a cell's control plane: the only writer of `route/<cell>/`, and the only sender of lifecycle acts and
+/// operator requests to a pool's nodes. No database lives in it.
+pub const CONTROL_POOL: &str = "control";
 
 /// SHA-256 of a certificate's SubjectPublicKeyInfo DER. Keepers record it as
 /// the tenure key (OD-SP1).
@@ -40,49 +40,7 @@ impl fmt::Display for NodeId {
     }
 }
 
-/// The certificate roles of RTDB processes.
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum Role {
-    Node,
-    Worker,
-    Ingress,
-    /// The control plane: the only writer of `route/` (SPEC r4 §5.1), and the operator's lifecycle requests.
-    Control,
-}
-
-impl Role {
-    pub const ALL: [Role; 4] = [Role::Node, Role::Worker, Role::Ingress, Role::Control];
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Role::Node => "node",
-            Role::Worker => "worker",
-            Role::Ingress => "ingress",
-            Role::Control => "control",
-        }
-    }
-
-    pub fn parse(name: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|role| role.as_str() == name)
-    }
-
-    /// Whether the role serves the whole cell rather than one pool. Its task
-    /// role is `rtdb.<cell>.<role>`; a pool role's is `rtdb.<cell>.<pool>.<role>`.
-    pub fn is_cell_wide(self) -> bool {
-        matches!(self, Role::Ingress | Role::Control)
-    }
-}
-
-impl fmt::Display for Role {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(self.as_str())
-    }
-}
-
-/// An isolation scope: a cell and a pool within it, or the whole cell when
-/// `pool` is [`CELL_WIDE`]. A certificate is inside a pool scope when it
-/// names the same cell and pool; a cell-wide certificate is inside no pool.
+/// An isolation scope: one pool of one cell. A certificate is inside a scope when it names the same cell and pool.
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, serde::Serialize, serde::Deserialize)]
 pub struct Scope {
     pub cell: String,
@@ -90,7 +48,6 @@ pub struct Scope {
 }
 
 impl Scope {
-    /// One pool of a cell. `pool` must be a real pool name, never [`CELL_WIDE`].
     pub fn new(cell: impl Into<String>, pool: impl Into<String>) -> Result<Self> {
         let scope = Self {
             cell: cell.into(),
@@ -103,39 +60,22 @@ impl Scope {
         }
     }
 
-    /// The whole cell, for the cell-wide roles.
-    pub fn cell_wide(cell: impl Into<String>) -> Result<Self> {
-        let cell = cell.into();
-        if valid_name(&cell) {
-            Ok(Self {
-                cell,
-                pool: CELL_WIDE.to_owned(),
-            })
-        } else {
-            Err(invalid("A cell name is 1 to 63 bytes of [a-z0-9-]"))
-        }
+    /// The cell's control plane.
+    pub fn control(cell: impl Into<String>) -> Result<Self> {
+        Self::new(cell, CONTROL_POOL)
     }
 
-    /// The scope `role` holds: a pool for `node` and `worker`, the whole cell
-    /// for the cell-wide roles. Refuses a pool for a cell-wide role and a
-    /// missing pool for a pool role.
-    pub fn for_role(cell: impl Into<String>, pool: Option<&str>, role: Role) -> Result<Self> {
-        match (role.is_cell_wide(), pool) {
-            (true, None) => Self::cell_wide(cell),
-            (false, Some(pool)) => Self::new(cell, pool),
-            (true, Some(_)) => Err(invalid("A cell-wide role names no pool")),
-            (false, None) => Err(invalid("A pool role names its pool")),
-        }
+    pub fn pool(&self) -> &str {
+        &self.pool
     }
 
-    pub fn is_cell_wide(&self) -> bool {
-        self.pool == CELL_WIDE
+    pub fn is_control(&self) -> bool {
+        self.pool == CONTROL_POOL
     }
 
-    /// The pool, or `None` for a cell-wide scope. Compare pools through this,
-    /// never through the raw field, so a cell-wide scope never matches one.
-    pub fn pool(&self) -> Option<&str> {
-        (!self.is_cell_wide()).then_some(self.pool.as_str())
+    /// Whether `other` is a process of this same pool.
+    pub fn same_pool(&self, other: &Scope) -> bool {
+        self == other
     }
 }
 
@@ -159,7 +99,6 @@ pub fn valid_name(name: &str) -> bool {
 pub struct Subject {
     pub node: NodeId,
     pub scope: Scope,
-    pub role: Role,
 }
 
 impl Subject {
@@ -168,18 +107,18 @@ impl Subject {
             format!("{NODE}{}", self.node.0.hyphenated()),
             format!("{CELL}{}", self.scope.cell),
             format!("{POOL}{}", self.scope.pool),
-            format!("{ROLE}{}", self.role),
+            KEEPER_ROLE_URI.to_owned(),
         ]
     }
 
-    /// Exactly one URI of each kind and no other `urn:logkeeper:` URI.
+    /// Exactly one node, cell and pool URI, at most the one keeper role URI, and no other `urn:logkeeper:` URI.
     pub fn from_uris<'a>(uris: impl IntoIterator<Item = &'a str>) -> Result<Self> {
         let (mut node, mut cell, mut pool, mut role) = (None, None, None, None);
         for uri in uris {
             let Some(_) = uri.strip_prefix(PREFIX) else {
                 continue;
             };
-            let slot = if let Some(value) = uri.strip_prefix(NODE) {
+            let repeated = if let Some(value) = uri.strip_prefix(NODE) {
                 let id = Uuid::parse_str(value)
                     .ok()
                     .filter(|id| !id.is_nil() && id.hyphenated().to_string() == value)
@@ -189,24 +128,21 @@ impl Subject {
                 cell.replace(value.to_owned()).is_some()
             } else if let Some(value) = uri.strip_prefix(POOL) {
                 pool.replace(value.to_owned()).is_some()
-            } else if let Some(value) = uri.strip_prefix(ROLE) {
-                let parsed = Role::parse(value)
-                    .ok_or_else(|| invalid("The certificate names an unknown role"))?;
-                role.replace(parsed).is_some()
+            } else if uri.starts_with(ROLE) {
+                if uri != KEEPER_ROLE_URI {
+                    return Err(invalid("A certificate names who is speaking, never a role"));
+                }
+                role.replace(()).is_some()
             } else {
                 return Err(invalid("The certificate carries an unknown Logkeeper URI"));
             };
-            if slot {
+            if repeated {
                 return Err(invalid("The certificate repeats a URI kind"));
             }
         }
-        match (node, cell, pool, role) {
-            (Some(node), Some(cell), Some(pool), Some(role)) => Ok(Self {
-                node,
-                scope: Scope::for_role(cell, Some(pool.as_str()).filter(|pool| *pool != CELL_WIDE), role)?,
-                role,
-            }),
-            _ => Err(invalid("The certificate lacks a node, cell, pool or role URI")),
+        match (node, cell, pool) {
+            (Some(node), Some(cell), Some(pool)) => Ok(Self { node, scope: Scope::new(cell, pool)? }),
+            _ => Err(invalid("The certificate lacks a node, cell or pool URI")),
         }
     }
 }
@@ -216,7 +152,6 @@ impl Subject {
 pub struct Certified {
     pub node: NodeId,
     pub scope: Scope,
-    pub role: Role,
     pub not_after: SystemTime,
     /// The peer's key digest: the tenure key keepers record.
     pub key: KeyDigest,
@@ -227,7 +162,6 @@ impl Certified {
         Subject {
             node: self.node,
             scope: self.scope.clone(),
-            role: self.role,
         }
     }
 }
@@ -238,4 +172,53 @@ pub(crate) fn invalid(message: &str) -> Anomaly {
         "rtdb.identity/invalid-certificate",
         message.to_owned(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn subject(pool: &str) -> Subject {
+        Subject { node: NodeId(Uuid::from_u128(1)), scope: Scope::new("cell-a", pool).unwrap() }
+    }
+
+    #[test]
+    fn a_certificate_names_node_cell_and_pool_only() {
+        let subject = subject("pool-a");
+        let uris = subject.uris();
+        assert_eq!(uris.iter().filter(|uri| uri.starts_with(ROLE)).collect::<Vec<_>>(), vec![KEEPER_ROLE_URI]);
+        assert_eq!(Subject::from_uris(uris.iter().map(String::as_str)).unwrap(), subject);
+        // The keeper role URI is optional: without it the same subject parses.
+        assert_eq!(Subject::from_uris(uris[..3].iter().map(String::as_str)).unwrap(), subject);
+    }
+
+    #[test]
+    fn no_certificate_has_a_role() {
+        for role in ["worker", "ingress", "control", "steward", "keeper"] {
+            let mut uris = subject("pool-a").uris().to_vec();
+            uris[3] = format!("{ROLE}{role}");
+            assert!(Subject::from_uris(uris.iter().map(String::as_str)).is_err(), "{role}");
+        }
+        let mut uris = subject("pool-a").uris().to_vec();
+        uris.push(KEEPER_ROLE_URI.to_owned());
+        assert!(Subject::from_uris(uris.iter().map(String::as_str)).is_err(), "a repeated role URI");
+    }
+
+    #[test]
+    fn there_is_no_cell_wide_pool() {
+        assert!(Scope::new("cell-a", "*").is_err());
+        let mut uris = subject("pool-a").uris().to_vec();
+        uris[2] = format!("{POOL}*");
+        assert!(Subject::from_uris(uris.iter().map(String::as_str)).is_err());
+    }
+
+    #[test]
+    fn a_scope_is_one_pool() {
+        let a = Scope::new("cell-a", "pool-a").unwrap();
+        assert!(a.same_pool(&Scope::new("cell-a", "pool-a").unwrap()));
+        assert!(!a.same_pool(&Scope::new("cell-a", "pool-b").unwrap()));
+        assert!(!a.same_pool(&Scope::new("cell-b", "pool-a").unwrap()));
+        assert!(Scope::control("cell-a").unwrap().is_control());
+        assert!(!a.is_control());
+    }
 }

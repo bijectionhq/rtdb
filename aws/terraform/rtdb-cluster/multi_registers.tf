@@ -40,7 +40,8 @@
 # Writer of `route/<cell>/`: a dedicated `control` role (`rtdb.<cell>.control`), not ingress. Ingress is the stateless
 # edge and only reads routes (§9 Routing); giving it route writes would let the internet-facing process re-point
 # names across pools. Create and pool move (§7 Lifecycle) update the route from the control plane, which assumes this
-# role: ECS tasks, and the principals in `multi.control_principals`. It has no node certificate, no data and no keys.
+# role: ECS tasks, and the principals in `multi.control_principals`. Its certificate names the reserved pool `control`,
+# which holds no database; it has no data and no keys.
 
 locals {
   multi_pools          = local.multi_services ? keys(local.multi_config.pools) : []

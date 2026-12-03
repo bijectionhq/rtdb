@@ -143,9 +143,9 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
     })?;
     tasks.spawn(driver.run());
     { let agent = Arc::clone(&agent); let cancellation = cancellation.clone(); tasks.spawn(async move { agent.run(cancellation).await; Ok(()) }); }
-    let front = Arc::new(Front { agent: Arc::clone(&agent), registers: settings.registers, tls: settings.client_tls, listeners });
+    let front = Arc::new(Front { agent: Arc::clone(&agent), registers: settings.registers.clone(), tls: settings.client_tls, listeners });
     tasks.spawn(crate::front::serve(client, front, cancellation.clone()));
-    let handler = Arc::new(NodeHandler { agent: Arc::clone(&agent) });
+    let handler = Arc::new(NodeHandler { agent: Arc::clone(&agent), registers: settings.registers });
     tasks.spawn(crate::peer::serve(peer, settings.identity, handler, cancellation.clone()));
     Ok(RunningNode { server, agent, peer_address, cancellation, tasks, _metrics: metrics })
 }

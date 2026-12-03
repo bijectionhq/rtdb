@@ -2,7 +2,7 @@
 
 //! The RTDB cell processes (SPEC §6.1, SPEC r4 §3.3): `node`, `worker`, `ingress` (the edge) and `control`, plus the operator's
 //! requests: `admin` to the control process, and `release` and `drain` to one node, each sent over the peer protocol
-//! under a `control` certificate.
+//! under a certificate of the cell's control pool (task role `rtdb.<cell>.control`).
 //!
 //! Every process but the edge holds one key for its life and presents its node certificate on every channel (P6); the
 //! edge splices bytes and holds no key. No process keeps durable state (R2).
@@ -57,8 +57,9 @@ An admin JSON request is one of {\"operation\":\"create\",\"name\":N,\"pool\":P}
 (tier, window_secs), restore (keep_undone), move (to_pool), declare_loss (keepers, terminated, statement, confirmed),\n\
 route, set_history_window (window_secs, at most 1 day free or 35 days standard), set_tier (tier: free or standard)\n\
 or restore_points; see `control::Request`.\n\
-The control process also serves the adapter's lifecycle actions for nodes: a create places its database in\n\
---lifecycle-pool (without one, creates are refused) at --lifecycle-tier (free or standard, default standard).\n\
+The control process also serves the adapter's lifecycle actions for nodes, each only for its own pool: a node's\n\
+create places its database in that pool, and an operator's in --lifecycle-pool (without one, refused), at\n\
+--lifecycle-tier (free or standard, default standard).\n\
 A node terminates client TLS on --client-port (default 6432, on the IP of --peer) with the cell's client certificate\n\
 (--tls-certificate, --tls-private-key: a SAN per database name or a wildcard for the cell). The edge (`ingress`) holds\n\
 no certificate: it reads the SNI of each client's ClientHello and splices the TCP stream to a node's --client-port\n\

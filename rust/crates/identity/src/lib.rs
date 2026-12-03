@@ -1,10 +1,10 @@
 //! P6 Identity: node certificates (SPEC §2 P6, OD-SP13).
 //!
 //! A channel's peer key belongs to the subject of an unexpired certificate
-//! under the regional root. The certificate names `{node, cell, pool, role}`
-//! and never a database. `ingress` and `control` certificates
-//! are cell-wide and name the reserved pool [`CELL_WIDE`]. The subject's
-//! `{cell, pool, role}` comes from the caller's ECS task role, never from a
+//! under the regional root. The certificate names `{node, cell, pool}`: never
+//! a role and never a database. The control plane's certificates name the
+//! cell's [`CONTROL_POOL`]. The subject's `{cell, pool}` comes from the
+//! caller's ECS task role, never from a
 //! field the caller chose. A process keeps one key for its life; renewal is
 //! a CSR over that same key.
 //!
@@ -36,9 +36,9 @@ pub use certificate::{Certificate, Leaf};
 pub use fake::{FakeAuthority, FakePort};
 pub use issuance::T_CERT;
 pub use key::NodeKey;
-pub use node::{Admit, NodeIdentity, admit_any, admit_cell, admit_roles};
+pub use node::{Admit, NodeIdentity, admit_any, admit_cell, admit_pool};
 pub use port::IdentityPort;
 pub use renewal::{Clock, InstallHook, Policy, Renewal, Standing, SystemClock};
 pub use sign::{SignatureAlgorithm, Signer, VerifyingKey, verify};
-pub use subject::{CELL_WIDE, Certified, KeyDigest, NodeId, Role, Scope, Subject, valid_name};
+pub use subject::{CONTROL_POOL, Certified, KEEPER_ROLE_URI, KeyDigest, NodeId, Scope, Subject, valid_name};
 pub use trust::{Trust, Usage};

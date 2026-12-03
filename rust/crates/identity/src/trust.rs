@@ -67,7 +67,7 @@ impl Trust {
 
     /// The chain is the leaf followed by intermediates. The certificate must
     /// be unexpired at `now`, chain to an anchor, permit `usage`, and name
-    /// exactly one `{node, cell, pool, role}`.
+    /// exactly one `{node, cell, pool}`.
     pub fn verify(
         &self,
         chain: &[CertificateDer<'_>],
@@ -110,7 +110,6 @@ impl Trust {
         Ok(Certified {
             node: leaf.subject.node,
             scope: leaf.subject.scope,
-            role: leaf.subject.role,
             not_after: leaf.not_after,
             key: leaf.key,
         })

@@ -17,7 +17,7 @@ use super::{FakeStorage, Node, RESTORED, key, node, pool, registers};
 use crate::cell::edge::Control;
 use crate::cell::seam::Fut;
 use crate::cell::wire::{self, Act, Acted, Answered};
-use crate::lifecycle_api::{Acts, LifecycleApi, LifecycleOptions, RETRY_FOR};
+use crate::lifecycle_api::{Acts, Caller, LifecycleApi, LifecycleOptions, RETRY_FOR};
 use crate::peer::NodeRef;
 
 /// The control process's acts, run on one node of the pool. `fail_after_acting` answers `Unavailable` after that many
@@ -123,6 +123,26 @@ async fn a_retried_key_answers_the_same_outcome_and_makes_nothing_more() {
     // Another principal's equal key is its own record: a second create of the name, refused as taken.
     assert_eq!(api.bind("bob").create(create("orders", 1)).await, Err(Reason::Forbidden(Empty {})));
     assert_eq!(api.bind("alice").create(create("orders", 1)).await, Ok(first), "bob's refusal did not touch alice's record");
+}
+
+#[tokio::test]
+async fn a_node_of_pool_q_is_refused_an_operation_on_a_pool_p_database() {
+    let registers = registers();
+    let (api, _) = local(&registers);
+    let created = api.bind("alice").create(create("orders", 1)).await.expect("create");
+    let orders = db_of(&created.database_id);
+    let other = api.bind_for(Caller::Pool(pool("q")), "alice");
+    let drop = proto::DropRequest { database_id: created.database_id.clone(), retry_key: retry_key(2) };
+    assert_eq!(other.drop_database(drop.clone()).await, Err(Reason::Forbidden(Empty {})));
+    let fork = proto::ForkRequest { database_id: created.database_id.clone(), retry_key: retry_key(3), child_name: "copy".into(), at: 5 };
+    assert_eq!(other.fork(fork).await, Err(Reason::Forbidden(Empty {})));
+    let restore = proto::RestoreRequest { database_id: created.database_id.clone(), retry_key: retry_key(4), to_micros: 10, keep_undone: None };
+    assert_eq!(other.restore(restore).await, Err(Reason::Forbidden(Empty {})));
+    assert_eq!(registers.name(&pool("p"), "orders").await.unwrap().unwrap().value.serving(), Some(orders), "nothing acted");
+    assert!(registers.route(&Cell::new("c"), "copy").await.unwrap().is_none(), "nothing routed");
+
+    let own = api.bind_for(Caller::Pool(pool("p")), "alice");
+    own.drop_database(drop).await.expect("a node of the database's own pool drops it");
 }
 
 #[tokio::test]

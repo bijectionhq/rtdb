@@ -5,17 +5,17 @@
 //! supplies the caller's identity: the assumed-role ARN of an ECS task role,
 //! `arn:aws:sts::<account>:assumed-role/<role>/<task id>`.
 //!
-//! - The role name gives `{cell, pool, role}`: `rtdb.<cell>.<pool>.<role>`
-//!   for the pool roles `node` and `worker`, and `rtdb.<cell>.<role>` for the
-//!   cell-wide roles `ingress` and `control`, whose certificates
-//!   name the reserved pool `*` (`subject.rs`). A name of the wrong shape for
-//!   its role is refused. Task roles are created with the cell and its pools,
-//!   by infrastructure as code.
+//! - The task role's name gives `{cell, pool}`: `rtdb.<cell>.<pool>.node` and
+//!   `rtdb.<cell>.<pool>.worker` name pool `<pool>`, and `rtdb.<cell>.control`
+//!   names the cell's control pool ([`crate::CONTROL_POOL`]). The certificate
+//!   carries the pool, never which kind of task asked for it. Any other name is
+//!   refused. Task roles are created with the cell and its pools, by
+//!   infrastructure as code.
 //! - The session name ECS sets is the task id, which gives the node id.
 //! - The request carries only a CSR, which proves possession of the key.
 //!
 //! The function then has its CA sign a certificate over the CSR's key whose
-//! only names are the four URI SANs (`subject.rs`). It reads no database fact
+//! only names are its URI SANs (`subject.rs`). It reads no database fact
 //! and keeps no state.
 
 use std::time::{Duration, SystemTime};
@@ -26,7 +26,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use rustls::pki_types::CertificateSigningRequestDer;
 use uuid::Uuid;
 
-use crate::{Certificate, NodeId, Role, Scope, Subject, subject::valid_name};
+use crate::{CONTROL_POOL, Certificate, NodeId, Scope, Subject, subject::valid_name};
 
 /// `T_cert` (O1).
 pub const T_CERT: Duration = Duration::from_secs(24 * 60 * 60);
@@ -74,24 +74,21 @@ impl Issuance {
             .split_once('/')
             .ok_or_else(|| forbidden("Malformed caller ARN"))?;
         let parts: Vec<&str> = role_name.split('.').collect();
-        let (cell, pool, role) = match parts.as_slice() {
-            ["rtdb", cell, role] => (*cell, None, *role),
-            ["rtdb", cell, pool, role] => (*cell, Some(*pool), *role),
+        let (cell, pool) = match parts.as_slice() {
+            ["rtdb", cell, "control"] => (*cell, CONTROL_POOL),
+            ["rtdb", cell, pool, "node" | "worker"] if *pool != CONTROL_POOL => (*cell, *pool),
             _ => return Err(forbidden("The caller's role is not an RTDB task role")),
         };
         if cell != self.cell {
             return Err(forbidden("The caller's role belongs to another cell"));
         }
-        if pool.is_some_and(|pool| !valid_name(pool)) {
+        if !valid_name(pool) {
             return Err(forbidden("The caller's role names an invalid pool"));
         }
-        let role = Role::parse(role).ok_or_else(|| forbidden("The caller's role names no RTDB role"))?;
-        let scope = Scope::for_role(cell, pool, role)
-            .map_err(|_| forbidden("The caller's role name does not fit its role's scope"))?;
+        let scope = Scope::new(cell, pool).map_err(|_| forbidden("The caller's role names an invalid cell"))?;
         Ok(Subject {
             node: NodeId(task_node(session)?),
             scope,
-            role,
         })
     }
 
@@ -222,7 +219,6 @@ fn forbidden(message: &str) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::CELL_WIDE;
 
     const TASK: &str = "0123456789abcdef0123456789abcdef";
 
@@ -231,50 +227,51 @@ mod tests {
     }
 
     #[test]
-    fn pool_roles_name_their_pool() {
+    fn pool_tasks_name_their_pool_and_nothing_else() {
         let issuance = Issuance::new("111122223333", "cell-a");
-        for role in [Role::Node, Role::Worker] {
-            let subject = issuance.subject(&caller(&format!("rtdb.cell-a.pool-1.{role}"))).unwrap();
-            assert_eq!((subject.scope.pool(), subject.role), (Some("pool-1"), role));
+        let node = issuance.subject(&caller("rtdb.cell-a.pool-1.node")).unwrap();
+        let worker = issuance.subject(&caller("rtdb.cell-a.pool-1.worker")).unwrap();
+        assert_eq!(node, worker, "a certificate does not say which kind of task asked for it");
+        assert_eq!(node.scope, Scope::new("cell-a", "pool-1").unwrap());
+    }
+
+    #[test]
+    fn the_control_plane_is_the_control_pool() {
+        let issuance = Issuance::new("111122223333", "cell-a");
+        let subject = issuance.subject(&caller("rtdb.cell-a.control")).unwrap();
+        assert_eq!(subject.scope, Scope::control("cell-a").unwrap());
+        assert_eq!(Subject::from_uris(subject.uris().iter().map(String::as_str)).unwrap(), subject);
+    }
+
+    #[test]
+    fn no_issued_certificate_has_a_role() {
+        let issuance = Issuance::new("111122223333", "cell-a");
+        for role in ["rtdb.cell-a.pool-1.node", "rtdb.cell-a.pool-2.worker", "rtdb.cell-a.control"] {
+            let uris = issuance.subject(&caller(role)).unwrap().uris();
+            let roles: Vec<&String> = uris.iter().filter(|uri| uri.starts_with("urn:logkeeper:role:")).collect();
+            assert_eq!(roles, vec![crate::KEEPER_ROLE_URI], "{role}");
         }
     }
 
     #[test]
-    fn cell_wide_roles_name_no_pool() {
-        let issuance = Issuance::new("111122223333", "cell-a");
-        for role in [Role::Ingress, Role::Control] {
-            let subject = issuance.subject(&caller(&format!("rtdb.cell-a.{role}"))).unwrap();
-            assert_eq!((subject.scope.pool(), subject.scope.pool.as_str(), subject.role), (None, CELL_WIDE, role));
-            assert_eq!(Subject::from_uris(subject.uris().iter().map(String::as_str)).unwrap(), subject);
-        }
-    }
-
-    #[test]
-    fn a_name_of_the_wrong_shape_for_its_role_is_refused() {
+    fn any_other_task_role_is_refused() {
         let issuance = Issuance::new("111122223333", "cell-a");
         for role in [
             "rtdb.cell-a.node",
             "rtdb.cell-a.worker",
+            "rtdb.cell-a.ingress",
             "rtdb.cell-a.pool-1.ingress",
             "rtdb.cell-a.pool-1.control",
+            "rtdb.cell-a.control.node",
             "rtdb.cell-a.steward",
-            "rtdb.cell-b.ingress",
+            "rtdb.cell-b.control",
+            "rtdb.cell-b.pool-1.node",
             "rtdb.cell-a.Pool.node",
+            "rtdb.cell-a.*.node",
             "rtdb.cell-a",
             "rtdb.cell-a.pool-1.node.extra",
         ] {
             assert!(issuance.subject(&caller(role)).is_err(), "{role}");
         }
-    }
-
-    #[test]
-    fn a_pool_certificate_cannot_claim_the_cell_wide_marker() {
-        let node = Subject {
-            node: NodeId(Uuid::from_u128(1)),
-            scope: Scope { cell: "cell-a".into(), pool: CELL_WIDE.into() },
-            role: Role::Node,
-        };
-        assert!(Subject::from_uris(node.uris().iter().map(String::as_str)).is_err());
-        assert!(Scope::new("cell-a", CELL_WIDE).is_err());
     }
 }

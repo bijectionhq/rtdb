@@ -2600,7 +2600,6 @@ fn put(key: u8, id: i64, text: &str) -> Transact {
 async fn tls_identity(authority: &Arc<rtdb_identity::FakeAuthority>, cell: &str) -> rtdb_identity::NodeIdentity {
     let subject = rtdb_identity::Subject {
         node: rtdb_identity::NodeId(Uuid::new_v4()), scope: rtdb_identity::Scope::new(cell, "pool").unwrap(),
-        role: rtdb_identity::Role::Node,
     };
     rtdb_identity::NodeIdentity::obtain(&authority.caller(subject), authority.trust(), std::time::SystemTime::now()).await.unwrap()
 }
@@ -2613,7 +2612,7 @@ impl crate::WorkerDirectory for Workers {
 
 #[tokio::test]
 async fn a_writer_reaches_a_worker_over_mutual_tls_and_a_peer_of_another_cell_is_refused() {
-    use rtdb_identity::{Role, admit_any, admit_roles};
+    use rtdb_identity::{Scope, admit_any, admit_pool};
     use rtdb_maintenance::jobs::{JobKind, JobReply, JobRequest, JobRoot};
     let cell = Cell::new();
     let authority = rtdb_identity::FakeAuthority::new(Arc::new(rtdb_identity::SystemClock), Duration::from_secs(3600)).unwrap();
@@ -2622,13 +2621,13 @@ async fn a_writer_reaches_a_worker_over_mutual_tls_and_a_peer_of_another_cell_is
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let workers = || Arc::new(Workers(vec![(worker.node(), listener.local_addr().unwrap())]));
     let (writer_jobs, stranger_jobs) = (
-        crate::JobDispatcher::new(cell.storage.clone(), workers(), db_writer.client_config(admit_roles("cell", &[Role::Node])).unwrap()),
+        crate::JobDispatcher::new(cell.storage.clone(), workers(), db_writer.client_config(admit_pool(Scope::new("cell", "pool").unwrap())).unwrap()),
         crate::JobDispatcher::new(cell.storage.clone(), workers(), stranger.client_config(admit_any()).unwrap()),
     );
     let cancellation = tokio_util::sync::CancellationToken::new();
     let served = tokio::spawn({
         let (storage, cancellation) = (cell.storage.clone(), cancellation.clone());
-        let tls = worker.server_config(admit_roles("cell", &[Role::Node])).unwrap();
+        let tls = worker.server_config(admit_pool(Scope::new("cell", "pool").unwrap())).unwrap();
         async move { storage.serve_jobs(listener, tls, cancellation).await }
     });
     let request = JobRequest {

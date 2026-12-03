@@ -71,9 +71,12 @@ When `multi.identity` is null (the default), the module creates the cell's ident
 * an AWS Private CA in short-lived mode with an EC P-256 key: `ca.type = "ROOT"` (the default, self-signed, for preview cells) or `"SUBORDINATE"`, signed by `ca.parent_arn`, the regional root;
 * the issuance function, an AWS Lambda (`provided.al2023`, arm64) from `multi.issuer.filename`, a zip with the `rtdb-identity-issuer` `bootstrap` at its root, behind a function URL with `AWS_IAM` auth that only this module's task roles may invoke. Its own role may only issue and read certificates on that CA. Its logs are kept `issuer_log_retention_days`.
 
-The function maps the caller's task role to the certificate's `{cell, pool, role}` and the ECS task id to its node id, and issues for 24 hours; processes renew every 8 hours over the same key.
-A pool role names its pool; the cell-wide `ingress` role carries the reserved pool `*`.
-Certificates never name a database, and there are no per-database credentials.
+The function maps the caller's task role to the certificate's `{cell, pool}` and the ECS task id to its node id, and issues for 24 hours; processes renew every 8 hours over the same key.
+A pool's node and worker roles both name that pool; the `control` role names the reserved pool `control`, which no pool may be named.
+Ingress obtains no certificate.
+Certificates never name a role or a database, and there are no per-database credentials.
+Authorization is the receiver's: keepers check a segment's `{cell, pool}` scope and the writer key, IAM confines storage and the registers, the registers' member records say which peers are nodes, and a process acts only for its own pool.
+Every certificate also carries the URI `urn:logkeeper:role:node`, the same on all of them, only because Logkeeper's keepers refuse a certificate without a role URI.
 Every process's `--identity-url` and `--trust` default to the function URL and the CA's certificate chain.
 A supplied `multi.identity` (function URL and ARN, CA ARN, optional trust PEM) replaces both; its resource policy must then admit the `multi_task_roles` output.
 
@@ -101,7 +104,7 @@ No role may delete a `head/` or `name/` register.
 IAM cannot tell one node of a pool from another, so any node or worker of a pool may write any member hint of that pool; hints are inert.
 
 The `control` role, `rtdb.<cell>.control`, is the only writer of routes; ingress only reads them.
-ECS tasks and the principals in `multi.control_principals` may assume it.
+ECS tasks and the principals in `multi.control_principals` may assume it, and it may obtain a certificate of the `control` pool, under which the control process and operator tooling send lifecycle acts and operator requests.
 
 === Storage
 

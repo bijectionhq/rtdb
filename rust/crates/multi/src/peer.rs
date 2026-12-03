@@ -1,7 +1,9 @@
 //! Requests between the cell's processes, over mutually authenticated TLS carrying each process's node certificate (P6).
 //!
 //! Every message is a request the receiver may refuse (R3). There is no shared secret and no token: a receiver
-//! authorizes by the `{node, cell, pool, role}` its peer's certificate names, never by a field the peer chose.
+//! authorizes by the `{node, cell, pool}` its peer's certificate names and by the registers, never by a field the peer
+//! chose. A certificate names no role: a node acts only for its own pool, and only the cell's control pool
+//! ([`CONTROL_POOL`]) sends operator requests and lifecycle acts.
 //!
 //! One connection carries one request, answered once. `Release` and `Drain` are operator requests to a node, `Act` the
 //! control process's lifecycle act on a node of a pool, and `Admin` an operator's request to the control process.
@@ -12,7 +14,7 @@ use std::time::Duration;
 
 use std::time::SystemTime;
 
-use rtdb_identity::{Certified, NodeIdentity, Role, Scope, Usage, admit_cell};
+use rtdb_identity::{CONTROL_POOL, Certified, NodeIdentity, Scope, Usage, admit_cell};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
@@ -48,12 +50,13 @@ pub fn parse_inc(text: &str) -> Result<Inc> {
 /// The database's journal stream id, as storage's scratch residences and disposal name it.
 pub fn stream(inc: Inc) -> rtdb_journal_logkeeper::StreamId { rtdb_journal_logkeeper::StreamId(inc.stream()) }
 
-/// The pool a pool role's certificate names. A cell-wide certificate (`ingress`, `control`) names no pool, so a
-/// process that advertises a member record refuses to run under one.
+/// The pool this process's certificate names, which is the only pool it acts for. No database lives in the control
+/// pool, so a process that advertises a member record refuses to run under a control certificate.
 pub fn own_pool(scope: &Scope) -> Result<rtdb_directory::Pool> {
-    scope.pool().map(rtdb_directory::Pool::new).ok_or_else(|| {
-        Anomaly::new(AnomalyCategory::Forbidden, "rtdb.multi/cell-wide-certificate", "This process needs a pool certificate, not a cell-wide one")
-    })
+    if scope.is_control() {
+        return Err(Anomaly::new(AnomalyCategory::Forbidden, "rtdb.multi/control-certificate", "This process needs a data pool certificate, not the control pool's"));
+    }
+    Ok(rtdb_directory::Pool::new(scope.pool()))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -74,7 +77,8 @@ pub enum Request {
     /// An operator: one admin request to the control process (`control`).
     Admin(crate::control::Request),
     /// A node (vouching for the principal its Flight server authenticated) or an operator: one adapter lifecycle
-    /// request to the control process (`lifecycle_api`).
+    /// request to the control process (`lifecycle_api`), confined to the sender's own pool unless it is the control
+    /// pool's.
     Lifecycle(crate::lifecycle_api::LifecycleCall),
 }
 
@@ -112,13 +116,14 @@ impl Answer {
     }
 }
 
-/// Which roles may send which requests. Operator tooling runs under a `Control` certificate of the cell, as the
-/// control process does.
-pub fn admits(peer: &Certified, request: &Request) -> bool {
+/// Which pools may send which requests to a process of scope `own`, both of one cell. Operator tooling runs under a
+/// certificate of the cell's control pool, as the control process does. A takeover or handoff claim needs a peer of
+/// the receiver's own pool, which the receiver also finds in its pool's member registers (`relay`).
+pub fn admits(own: &Scope, peer: &Certified, request: &Request) -> bool {
     match request {
-        Request::Takeover { .. } | Request::ClaimHandoff { .. } => matches!(peer.role, Role::Node),
-        Request::Release { .. } | Request::Drain | Request::Act(_) | Request::Admin(_) => matches!(peer.role, Role::Control),
-        Request::Lifecycle(_) => matches!(peer.role, Role::Node | Role::Control),
+        Request::Takeover { .. } | Request::ClaimHandoff { .. } => !own.is_control() && peer.scope.same_pool(own),
+        Request::Release { .. } | Request::Drain | Request::Act(_) | Request::Admin(_) => peer.scope.is_control(),
+        Request::Lifecycle(_) => own.is_control(),
     }
 }
 
@@ -209,8 +214,8 @@ pub async fn serve(listener: TcpListener, identity: NodeIdentity, handler: Arc<d
                 let peer = identity.peer(&chain, SystemTime::now(), Usage::Client)?;
                 if peer.scope.cell != identity.scope().cell { return Err(unauthenticated()); }
                 let request: Request = tokio::time::timeout(REQUEST_WITHIN, read_frame(&mut stream)).await.map_err(|_| unauthenticated())??;
-                if !admits(&peer, &request) {
-                    let refusal = Anomaly::new(AnomalyCategory::Forbidden, "rtdb.multi/peer-role", "This peer's role may not send this request");
+                if !admits(&identity.scope(), &peer, &request) {
+                    let refusal = Anomaly::new(AnomalyCategory::Forbidden, "rtdb.multi/peer-scope", "This peer's pool may not send this request");
                     write_frame(&mut stream, &Answer::refused(&refusal)).await?;
                     return Ok(None);
                 }
@@ -236,3 +241,45 @@ pub fn unreachable(addr: &str) -> Anomaly {
 }
 
 pub(crate) fn io(error: std::io::Error) -> Anomaly { Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/peer-io", error.to_string()) }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_identity::NodeId;
+
+    fn certified(pool: &str) -> Certified {
+        Certified {
+            node: NodeId(uuid::Uuid::from_u128(1)),
+            scope: Scope::new("cell-a", pool).unwrap(),
+            not_after: SystemTime::UNIX_EPOCH,
+            key: [0; 32],
+        }
+    }
+
+    #[test]
+    fn a_node_of_pool_a_is_refused_a_pool_b_takeover() {
+        let pool_b = Scope::new("cell-a", "pool-b").unwrap();
+        let takeover = Request::Takeover { inc: Inc(uuid::Uuid::from_u128(7)) };
+        assert!(!admits(&pool_b, &certified("pool-a"), &takeover));
+        assert!(admits(&pool_b, &certified("pool-b"), &takeover));
+        let claim = Request::ClaimHandoff { inc: Inc(uuid::Uuid::from_u128(7)), handed: 3, last_writer: [0; 32] };
+        assert!(!admits(&pool_b, &certified("pool-a"), &claim));
+        assert!(!admits(&pool_b, &certified(CONTROL_POOL), &claim), "the control plane writes no database");
+    }
+
+    #[test]
+    fn only_the_control_pool_sends_operator_requests() {
+        let pool_b = Scope::new("cell-a", "pool-b").unwrap();
+        for request in [Request::Drain, Request::Release { inc: Inc(uuid::Uuid::from_u128(7)), to: None }] {
+            assert!(!admits(&pool_b, &certified("pool-b"), &request), "{request:?}");
+            assert!(!admits(&pool_b, &certified("pool-a"), &request), "{request:?}");
+            assert!(admits(&pool_b, &certified(CONTROL_POOL), &request), "{request:?}");
+        }
+    }
+
+    #[test]
+    fn a_control_certificate_advertises_no_member() {
+        assert!(own_pool(&Scope::control("cell-a").unwrap()).is_err());
+        assert_eq!(own_pool(&Scope::new("cell-a", "pool-a").unwrap()).unwrap(), rtdb_directory::Pool::new("pool-a"));
+    }
+}

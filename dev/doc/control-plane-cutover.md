@@ -187,19 +187,17 @@ A restore now happens in place, on the same incarnation, journal, keys and name 
 - **Deleted.** `NameState::Restoring` and its `admits` rules, `NameItem::{restoring, restored, reverted}`, `rtdb_lineage::{restore_nonce, Step::Successor, Finish::{Restored, Reverted}}`, the `Successor` step, the revert path and the rule that a restore keeps the fork depth.
 - **Name states** (`rtdb_directory::names`): `Creating{inc, basis?}`, `Live{inc}`, `Dropping{inc}`, `Salvaging{from, to, cut, lost}`, `Moving{inc, from_pool, to_pool}` and `Dropped`. A restore is not among them.
 
-### Cell-scoped roles
+### Certificates name no role
 
-`ingress`, `reconcile` and `steward` serve the whole cell, so their task roles and certificates name no pool:
+A certificate names `{node, cell, pool}` and never a role; there is no cell-wide pool.
 
-- **Task role names.** A pool role (`node`, `worker`) is `rtdb.<cell>.<pool>.<role>`; a cell-wide role (`ingress`, `reconcile`, `steward`) is `rtdb.<cell>.<role>`.
-  `Issuance::subject` takes both shapes and refuses a name of the wrong shape for its role (a three-part `node`, a four-part `ingress`).
-- **Certificates.** A cell-wide certificate still carries all four URI SANs, with the reserved pool `urn:logkeeper:pool:*` (`rtdb_identity::CELL_WIDE`).
-  The pool URI stays because Logkeeper's keepers require one (`src/stream/transport.rs`); they accept `*` as a pool name and check only the cell for a steward.
-  `*` is not a valid RTDB pool name (`[a-z0-9-]`), so `Scope::new` refuses it and a cell-wide certificate can never equal a real pool.
-- **`Scope`.** The struct is unchanged. `Scope::cell_wide(cell)` and `Scope::for_role(cell, pool?, role)` build scopes; `Subject::from_uris` goes through `for_role`, so a `node` or `worker` certificate naming `*`, or a cell-wide certificate naming a real pool, does not verify.
-  `Scope::pool()` returns `None` for a cell-wide scope. Code that needs a pool compares through it: ingress's answering-node check, and `candidates::own_pool`, which the agent and the worker use and which refuses a cell-wide certificate.
-- **Admit functions.** `admit_any`, `admit_cell` and `admit_roles` check only the cell and the role. None grants by pool.
-- **Keepers handles.** `rtdb_journal_logkeeper::scope` refuses a cell-wide scope with `PermissionDenied`: only node and worker identities open keepers handles, and a cell-wide scope is never mapped to a pool. RTDB runs no steward process; Logkeeper's own reconciler holds that role.
+- **Task role names.** `rtdb.<cell>.<pool>.node` and `rtdb.<cell>.<pool>.worker` both map to `{cell, pool}`, and `rtdb.<cell>.control` maps to the reserved pool `control` (`rtdb_identity::CONTROL_POOL`), which Terraform refuses as a pool name.
+  `Issuance::subject` refuses every other name, `rtdb.<cell>.ingress` included: the edge holds no certificate.
+- **Certificates.** Every certificate carries the node, cell and pool URIs, and the constant `urn:logkeeper:role:node` only because Logkeeper's keepers refuse a certificate without a role URI (`src/stream/transport.rs`).
+  `Subject::from_uris` refuses any other role URI.
+- **Authorization.** `peer::admits` decides by pool: a takeover or handoff claim needs a peer of the receiver's own pool that the pool's member registers list as an unexpired node (`relay::NodeHandler`); operator requests and lifecycle acts need the `control` pool.
+  The control process confines a lifecycle request from a node to that node's pool (`lifecycle_api::Caller`).
+  Jobs and the zone peer cache admit only certificates of the process's own pool (`admit_pool`).
 
 ### The issuance function and the cell CA
 
@@ -247,7 +245,7 @@ Storage's zone peer cache (`5adf445528`) asks a same-zone peer for a disk-cache 
 - **`NodeId`.** The peer cache's `NodeId(u128)` is `Uuid::as_u128` of the member's `cache` (falling back to its node id), via `zone_peers::peer_node`.
   `as_u128` is big-endian. So `NodeId`'s order, its `{:032x}` form that `PeerFetch` ranks by, and the hyphenated UUID text that `rtdb_affinity::rank` breaks ties on all sort the same way.
 - **Wiring.** Nodes and workers with a disk cache call `attach_peer_cache` and spawn `serve_peer_cache` on `--peer-cache-port`. The port defaults to `zone_peers::PEER_CACHE_PORT = 3003`, after peer 3001 and jobs 3002. It binds on the IP of `--peer` (node) or `--listen` (worker), and `0` picks a free port.
-  Both directions use the job protocol's mTLS: `identity.client_config` and `server_config`, each with `admit_roles(cell, [Node, Worker])`.
+  Both directions use the job protocol's mTLS: `identity.client_config` and `server_config`, each with `admit_pool(scope)`.
   `peerCache.enabled: false` leaves a process out entirely: it neither asks peers nor serves them, and it advertises no `peer_cache`.
   The worker now takes `--cache PATH` (1 GiB when the configuration names no `diskCache`). It opens the cache itself and closes it after its listeners stop.
 - **Terraform.** `multi_network.tf` adds `aws_vpc_security_group_ingress_rule.multi_peer_cache` on port 3003, one rule for each (listener, source) pair of `node` and `worker`, so traffic is allowed in both directions and from no other group. `multi.tf` maps the port on both task definitions, passes `--peer-cache-port`, and gives workers `--cache`. `terraform fmt` and `validate` pass on a scratch copy (validated through a wrapper root module, because the module declares `aws.replica`).

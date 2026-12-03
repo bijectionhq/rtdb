@@ -5,8 +5,8 @@
 //! The function sits behind a function URL with `AWS_IAM` auth, so Lambda
 //! authenticates the SigV4 request and puts the caller's assumed-role ARN in
 //! `requestContext.authorizer.iam.userArn`. `Issuance::handle` maps that ARN
-//! to `{cell, pool?, role}` (`rtdb.<cell>.<pool>.<role>` or
-//! `rtdb.<cell>.<role>`), takes the node id from the ECS task id, checks the
+//! to `{cell, pool}` (`rtdb.<cell>.<pool>.node` or `.worker` names `<pool>`,
+//! `rtdb.<cell>.control` names the control pool), takes the node id from the ECS task id, checks the
 //! CSR, and has the cell's AWS Private CA sign it for `T_cert` (24 h). The
 //! request and response bodies are `issuance::{Request, Response}`, which
 //! `aws::FunctionUrlPort` (`--identity-url`) speaks.

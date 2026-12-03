@@ -1,7 +1,6 @@
 # One task role per Multi service (OD-SP14, OD-SP10's split by privilege): per pool for node and worker, once per
-# cell for ingress. The role name is the identity input: the issuance function maps `rtdb.<cell>.<pool>.<role>`
-# (node, worker) and `rtdb.<cell>.ingress` (cell-wide, certificate pool `*`) to the certificate's
-# `{cell, pool, role}` (P6).
+# cell for ingress. The role name is the identity input: the issuance function maps `rtdb.<cell>.<pool>.node` and
+# `.worker` to the certificate's `{cell, pool}` (P6). A certificate names no role; ingress obtains none.
 #
 # Storage (data bucket, key buckets, domain KMS key and replica) is storage.tf's: one domain per cell, shared by
 # every pool. The registers (`head/`, `name/`, `member/`, `due/`, `route/`) and their per-role grants are

@@ -1,4 +1,4 @@
-//! `rtdb-multi control`: the cell's control process (role `control`, IDEAL draft 4 §7, SPEC r4 §3.3 and §5).
+//! `rtdb-multi control`: the cell's control process (the cell's control pool, IDEAL draft 4 §7, SPEC r4 §3.3 and §5).
 //!
 //! It serves the operator's admin API and is the only writer of `route/<cell>/` ([`Control`]). It writes no head and
 //! no name: IAM lets only a pool's nodes do that, so every lifecycle event runs on a node of the database's pool as a
@@ -36,7 +36,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rtdb_directory::{Cell, Db, NameRecord, Pool, Registers, Tier, now_ms};
-use rtdb_identity::{Certified, NodeIdentity, Role};
+use rtdb_identity::{Certified, NodeIdentity};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize};
 use tokio::net::TcpListener;
@@ -142,7 +142,7 @@ pub struct ControlPlane {
 }
 
 impl ControlPlane {
-    /// `dialer` presents the process's `control` certificate; nodes refuse an act from any other role.
+    /// `dialer` presents the process's control pool certificate; nodes refuse an act from any other pool.
     pub fn new(registers: Registers, cell: Cell, dialer: Dialer) -> Arc<Self> {
         Arc::new(Self {
             control: Control { registers: registers.clone(), cell: cell.clone() },
@@ -301,7 +301,7 @@ impl ControlPlane {
         let mut hops = 0;
         while let Some(target) = targets.pop() {
             let answer = match self.dialer.request(&target.record.addr, &request).await {
-                Ok((answer, _, answered)) if answered.role == Role::Node && answered.scope.pool() == Some(pool.as_str()) => answer,
+                Ok((answer, _, answered)) if answered.scope.pool() == pool.as_str() => answer,
                 Ok(_) => {
                     failure = Some(Anomaly::new(AnomalyCategory::Forbidden, "rtdb.multi/peer-identity",
                         format!("{} is not a node of {pool}", target.record.addr)));
@@ -426,8 +426,8 @@ impl PoolSide for Remote<'_> {
     }
 }
 
-/// The control process's end of the peer protocol: `Admin` requests from operators' `control` certificates, and
-/// `Lifecycle` requests from nodes and operators.
+/// The control process's end of the peer protocol: `Admin` requests from operators' control pool certificates, and
+/// `Lifecycle` requests from nodes, each for its own pool, and operators.
 pub struct ControlHandler {
     pub plane: Arc<ControlPlane>,
     pub lifecycle: Arc<LifecycleApi>,
@@ -446,7 +446,7 @@ impl Handler for ControlHandler {
             }
             peer::Request::Lifecycle(call) => {
                 tracing::info!(target: "rtdb_multi::control", from = %peer.node, verb = ?call.verb, "Lifecycle request");
-                match self.lifecycle.call(call).await {
+                match self.lifecycle.call(&lifecycle_api::Caller::of(&peer.scope), call).await {
                     Ok(reply) => Answer::Lifecycle(lifecycle_hex(&reply)),
                     Err(error) => Answer::refused(&error),
                 }
@@ -460,13 +460,13 @@ impl Handler for ControlHandler {
 
 fn lifecycle_hex(bytes: &[u8]) -> String { bytes.iter().map(|byte| format!("{byte:02x}")).collect() }
 
-/// Runs the control process until cancelled: admin and lifecycle requests on `listener`, under `identity`'s `control`
-/// certificate, and the retry records' expiry.
+/// Runs the control process until cancelled: admin and lifecycle requests on `listener`, under `identity`'s control
+/// pool certificate, and the retry records' expiry.
 pub async fn run_control(
     identity: NodeIdentity, registers: Registers, listener: TcpListener, mut lifecycle: LifecycleOptions, cancellation: CancellationToken,
 ) -> Result<()> {
-    if identity.role() != Role::Control {
-        return Err(Anomaly::new(AnomalyCategory::Forbidden, "rtdb.multi/control-role", "The control process needs a control certificate"));
+    if !identity.scope().is_control() {
+        return Err(Anomaly::new(AnomalyCategory::Forbidden, "rtdb.multi/control-pool", "The control process needs a certificate of the cell's control pool"));
     }
     let cell = Cell::new(identity.scope().cell.to_string());
     let plane = ControlPlane::new(registers.clone(), cell.clone(), Dialer::new(identity.clone(), ACT_TIMEOUT)?);

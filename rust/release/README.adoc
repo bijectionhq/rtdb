@@ -94,7 +94,7 @@ Run `/usr/local/bin/rtdb-multi node` or `rtdb-multi worker` with the node config
 A node holds a database only while the keepers admit its `Writer` claim on the database's log; there is no lease, directory record or activation authority (link:../../dev/doc/control-plane-cutover.md[control-plane cutover]).
 The configuration's `domainStorage` section names the object bucket and prefix, the storage domain and its key service; see link:../../dev/doc/rtdb-native-runtime.adoc[the native runtime reference].
 Each process presents a node identity: `--trust FILE` with either `--certificate FILE --private-key FILE` (a PKCS#8 DER key) or `--identity-url URL`, the cell's issuance function; the image builds the `aws` feature that it needs.
-The certificate names `{node, cell, pool, role}` and never a database; `ingress` and `reconcile` certificates are cell-wide and carry the reserved pool `*`.
+The certificate names `{node, cell, pool}`, never a role or a database; the control process's certificate names the cell's reserved pool `control`, and ingress holds none.
 Renewal installs a new chain over the same key, so writers never release because of it.
 `--table` selects the cell's table (names, route hints, members, workers and due items), `dynamodb:NAME` in the image.
 A node also takes its journal ID (`--journal HEX`), its storage domain (`--domain`), its cell limits, its zone (`--zone`), a cache directory, the peer address (`--peer ADDR`) on which it accepts peer requests from its pool's nodes and the control process over mutual TLS, its client certificate and key (`--tls-certificate`, `--tls-private-key`) and client port (`--client-port`, 6432 by default), and the zone peer cache port (`--peer-cache-port`, 3003 by default).

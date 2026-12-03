@@ -6,7 +6,9 @@
 //! pool and follows `Redirect` to the writer. Clients never dial it: the node whose Flight server authenticated the
 //! client serves the exchange with `rtdb_adapter::lifecycle_exchange` over a [`LifecycleRelay`] bound to that
 //! principal, which forwards each decoded request here under the node's certificate. The node vouches for the
-//! principal, as ingress does for a pgwire session.
+//! principal, and acts only for its own pool ([`Caller`]): a create from it places the database in that pool, and a
+//! drop, fork or restore of another pool's database is refused `Forbidden`. The cell's control pool acts for every
+//! pool.
 //!
 //! | Action | Before the act | Act | Answer |
 //! | --- | --- | --- | --- |
@@ -23,7 +25,8 @@
 //! Tier and window are fixed at birth, as the admin API fixes them: a create takes [`LifecycleOptions::tier`] and the
 //! request's window (else the tier's default); a fork and a kept fork take the parent's tier and window.
 //!
-//! **Retry keys, per principal.** Before it acts, a request stores the create-only register
+//! **Retry keys, per principal.** A node's principal is its pool's: the same principal sent from two pools keeps two
+//! records. Before it acts, a request stores the create-only register
 //! `retry/<cell>/<hh>/<principal digest>/<key>`, after its expiry timer `due/<cell>/retry/...` (timer before decision).
 //! Its value is the request's digest, the database the request planned (a create's, a fork's, a restore's kept fork),
 //! and, once known, the outcome. The same key and request answers the recorded outcome, or re-drives an unfinished
@@ -92,6 +95,43 @@ impl Default for LifecycleOptions {
     fn default() -> Self { Self { pool: None, tier: Tier::default(), retry_for: RETRY_FOR, armed_by: "control".into() } }
 }
 
+/// Whom a lifecycle request acts for, from its sender's certificate: the cell's control pool acts for every pool, a
+/// node only for its own.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Caller {
+    Control,
+    Pool(Pool),
+}
+
+impl Caller {
+    pub fn of(scope: &rtdb_identity::Scope) -> Self {
+        if scope.is_control() { Caller::Control } else { Caller::Pool(Pool::new(scope.pool())) }
+    }
+
+    fn admits(&self, pool: &Pool) -> bool {
+        match self {
+            Caller::Control => true,
+            Caller::Pool(own) => own == pool,
+        }
+    }
+
+    /// The pool a create places its database in.
+    fn create_pool(&self, options: &LifecycleOptions) -> Option<Pool> {
+        match self {
+            Caller::Control => options.pool.clone(),
+            Caller::Pool(own) => Some(own.clone()),
+        }
+    }
+
+    /// The principal a retry record is kept under.
+    fn principal(&self, principal: &str) -> String {
+        match self {
+            Caller::Control => principal.to_owned(),
+            Caller::Pool(pool) => format!("{pool}/{principal}"),
+        }
+    }
+}
+
 /// The control process's lifecycle API.
 pub struct LifecycleApi {
     control: Control,
@@ -102,6 +142,7 @@ pub struct LifecycleApi {
 /// The lifecycle API bound to one authenticated principal: the `LifecycleBackend` an exchange is served with.
 pub struct ControlLifecycle {
     api: Arc<LifecycleApi>,
+    caller: Caller,
     principal: String,
 }
 
@@ -282,24 +323,29 @@ impl LifecycleApi {
         Arc::new(Self { control: Control { registers, cell }, acts, options })
     }
 
-    /// The backend one exchange is served with, for the principal its router authenticated.
+    /// The backend one exchange is served with, for the principal its router authenticated, acting for every pool.
     pub fn bind(self: &Arc<Self>, principal: impl Into<String>) -> ControlLifecycle {
-        ControlLifecycle { api: Arc::clone(self), principal: principal.into() }
+        self.bind_for(Caller::Control, principal)
+    }
+
+    /// As [`LifecycleApi::bind`], acting only for what `caller` may.
+    pub fn bind_for(self: &Arc<Self>, caller: Caller, principal: impl Into<String>) -> ControlLifecycle {
+        ControlLifecycle { api: Arc::clone(self), caller, principal: principal.into() }
     }
 
     fn registers(&self) -> &Registers { &self.control.registers }
     fn cell(&self) -> &Cell { &self.control.cell }
 
-    /// Answers one `peer::Request::Lifecycle`: the verb's reply, encoded.
-    pub async fn call(&self, call: LifecycleCall) -> Result<Vec<u8>> {
+    /// Answers one `peer::Request::Lifecycle` from `caller`: the verb's reply, encoded.
+    pub async fn call(&self, caller: &Caller, call: LifecycleCall) -> Result<Vec<u8>> {
         let request = Request::decode(call.verb, &unhex(&call.request).ok_or_else(not_hex)?)?;
-        Ok(encode_reply(call.verb, &self.serve(&call.principal, request).await))
+        Ok(encode_reply(call.verb, &self.serve(caller, &call.principal, request).await))
     }
 
-    /// One lifecycle request under its retry key, for `principal`.
-    pub async fn serve(&self, principal: &str, request: Request) -> Reply<Done> {
+    /// One lifecycle request under its retry key, for `principal` as `caller` sent it.
+    pub async fn serve(&self, caller: &Caller, principal: &str, request: Request) -> Reply<Done> {
         let verb = request.verb();
-        let id = RetryId::new(principal, request.retry_key());
+        let id = RetryId::new(&caller.principal(principal), request.retry_key());
         let planned = request.plans().then(fresh);
         let (mut record, again) = match self.begin(&id, &request.digest(), planned).await {
             Ok(Begun::Recorded(outcome)) => {
@@ -308,14 +354,14 @@ impl LifecycleApi {
             Ok(Begun::Drive { record, again }) => (record, again),
             Err(error) => return Err(refusal(&error)),
         };
-        let mut driven = self.drive(&request, record.value.planned, again).await;
+        let mut driven = self.drive(caller, &request, record.value.planned, again).await;
         // The earlier attempt's planned head was ended by its timer before its name bound: it made nothing, so plan
         // another database and drive once more.
         if matches!(&driven, Err(error) if error.code == PLANNED_ENDED) {
             driven = match self.replan(&id, &record).await {
                 Ok(replanned) => {
                     record = replanned;
-                    self.drive(&request, record.value.planned, false).await
+                    self.drive(caller, &request, record.value.planned, false).await
                 }
                 Err(error) => Err(error),
             };
@@ -370,17 +416,17 @@ impl LifecycleApi {
     }
 
     /// Drives one request with its planned database. `again` when an earlier attempt may have acted.
-    async fn drive(&self, request: &Request, planned: Option<Db>, again: bool) -> Result<Reply<Done>> {
+    async fn drive(&self, caller: &Caller, request: &Request, planned: Option<Db>, again: bool) -> Result<Reply<Done>> {
         match request {
-            Request::Create(request) => self.create(request, planned).await,
-            Request::Drop(request) => self.drop_database(request, again).await,
-            Request::Fork(request) => self.fork(request, planned).await,
-            Request::Restore(request) => self.restore(request, planned).await,
+            Request::Create(request) => self.create(caller, request, planned).await,
+            Request::Drop(request) => self.drop_database(caller, request, again).await,
+            Request::Fork(request) => self.fork(caller, request, planned).await,
+            Request::Restore(request) => self.restore(caller, request, planned).await,
         }
     }
 
-    async fn create(&self, request: &proto::CreateRequest, planned: Option<Db>) -> Result<Reply<Done>> {
-        let Some(pool) = self.options.pool.clone() else {
+    async fn create(&self, caller: &Caller, request: &proto::CreateRequest, planned: Option<Db>) -> Result<Reply<Done>> {
+        let Some(pool) = caller.create_pool(&self.options) else {
             return Ok(Err(Reason::Unsupported(Unsupported { feature: "create.pool".into() })));
         };
         rtdb_lineage::validate_deployment_name(&request.name)?;
@@ -401,9 +447,9 @@ impl LifecycleApi {
         })
     }
 
-    async fn drop_database(&self, request: &proto::DropRequest, again: bool) -> Result<Reply<Done>> {
+    async fn drop_database(&self, caller: &Caller, request: &proto::DropRequest, again: bool) -> Result<Reply<Done>> {
         let dropped = || Done::Dropped(proto::Dropped { database_id: request.database_id.clone() });
-        let resolved = match self.resolve(&request.database_id).await? {
+        let resolved = match self.resolve(caller, &request.database_id).await? {
             Ok(resolved) => resolved,
             // An earlier attempt may have dropped it before its outcome was recorded.
             Err(Reason::Gone(Gone { cause, .. })) if again && cause == GoneCause::Dropped as i32 => return Ok(Ok(dropped())),
@@ -416,8 +462,8 @@ impl LifecycleApi {
         })
     }
 
-    async fn fork(&self, request: &proto::ForkRequest, planned: Option<Db>) -> Result<Reply<Done>> {
-        let parent = match self.resolve(&request.database_id).await? {
+    async fn fork(&self, caller: &Caller, request: &proto::ForkRequest, planned: Option<Db>) -> Result<Reply<Done>> {
+        let parent = match self.resolve(caller, &request.database_id).await? {
             Ok(parent) => parent,
             Err(reason) => return Ok(Err(reason)),
         };
@@ -444,8 +490,8 @@ impl LifecycleApi {
         })
     }
 
-    async fn restore(&self, request: &proto::RestoreRequest, planned: Option<Db>) -> Result<Reply<Done>> {
-        let resolved = match self.resolve(&request.database_id).await? {
+    async fn restore(&self, caller: &Caller, request: &proto::RestoreRequest, planned: Option<Db>) -> Result<Reply<Done>> {
+        let resolved = match self.resolve(caller, &request.database_id).await? {
             Ok(resolved) => resolved,
             Err(reason) => return Ok(Err(reason)),
         };
@@ -479,12 +525,14 @@ impl LifecycleApi {
     }
 
     /// The name, pool and tier an adapter database id names, if the name still binds it; else the `Gone` to answer.
-    async fn resolve(&self, database_id: &[u8]) -> Result<std::result::Result<Resolved, Reason>> {
+    /// A database of a pool `caller` may not act for is `Forbidden`, whether or not the name still binds it.
+    async fn resolve(&self, caller: &Caller, database_id: &[u8]) -> Result<std::result::Result<Resolved, Reason>> {
         let db = Db(uuid::Uuid::from_slice(database_id)
             .map_err(|_| Anomaly::incorrect("rtdb.multi/database-id", "A database id is 16 bytes"))?);
         let Some(named) = self.registers().named(self.cell(), db).await? else { return Ok(Err(gone(GoneCause::Unspecified))) };
         let name = named.value.name.clone();
         let Some(route) = self.registers().route(self.cell(), &name).await? else { return Ok(Err(gone(GoneCause::Dropped))) };
+        if !caller.admits(&route.value.pool) { return Ok(Err(Reason::Forbidden(Empty {}))) }
         let state = self.registers().name(&route.value.pool, &name).await?.map(|observed| observed.value);
         if state.as_ref().and_then(NameRecord::serving) != Some(db) {
             return Ok(Err(gone_for(Some((db, &named.value)), state)));
@@ -546,28 +594,28 @@ impl LifecycleApi {
 #[async_trait::async_trait]
 impl LifecycleBackend for ControlLifecycle {
     async fn create(&self, request: proto::CreateRequest) -> Reply<proto::Created> {
-        match self.api.serve(&self.principal, Request::Create(request)).await? {
+        match self.api.serve(&self.caller, &self.principal, Request::Create(request)).await? {
             Done::Created(created) => Ok(created),
             _ => Err(unavailable()),
         }
     }
 
     async fn drop_database(&self, request: proto::DropRequest) -> Reply<proto::Dropped> {
-        match self.api.serve(&self.principal, Request::Drop(request)).await? {
+        match self.api.serve(&self.caller, &self.principal, Request::Drop(request)).await? {
             Done::Dropped(dropped) => Ok(dropped),
             _ => Err(unavailable()),
         }
     }
 
     async fn fork(&self, request: proto::ForkRequest) -> Reply<proto::Forked> {
-        match self.api.serve(&self.principal, Request::Fork(request)).await? {
+        match self.api.serve(&self.caller, &self.principal, Request::Fork(request)).await? {
             Done::Forked(forked) => Ok(forked),
             _ => Err(unavailable()),
         }
     }
 
     async fn restore(&self, request: proto::RestoreRequest) -> Reply<proto::RestoreDone> {
-        match self.api.serve(&self.principal, Request::Restore(request)).await? {
+        match self.api.serve(&self.caller, &self.principal, Request::Restore(request)).await? {
             Done::Restored(done) => Ok(done),
             _ => Err(unavailable()),
         }
@@ -614,7 +662,7 @@ impl BoundRelay {
         let verb = request.verb();
         let call = LifecycleCall { principal: self.principal.clone(), verb, request: hex(&request.encode()) };
         match self.relay.dialer.request(&self.relay.control, &peer::Request::Lifecycle(call)).await {
-            Ok((Answer::Lifecycle(reply), _, answered)) if answered.role == rtdb_identity::Role::Control => {
+            Ok((Answer::Lifecycle(reply), _, answered)) if answered.scope.is_control() => {
                 unhex(&reply).and_then(|bytes| decode_reply(verb, &bytes)).unwrap_or_else(|| Err(unavailable()))
             }
             Ok((Answer::Refused { code, .. }, _, _)) => {

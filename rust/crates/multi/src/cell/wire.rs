@@ -2,7 +2,7 @@
 //! the answer. Every act is idempotent (SPEC r4 §3.3 "Safe by"), so the control process resends one after any
 //! unknown outcome, and follows `Redirect` to the writer and `Elsewhere` to another pool.
 //!
-//! Only `control` certificates of the cell may send an act (`peer::admits`); a node runs it in its own pool, under its
+//! Only certificates of the cell's control pool may send an act (`peer::admits`); a node runs it in its own pool, under its
 //! own IAM grants, so the control process never writes `head/` or `name/` itself.
 
 use std::time::Duration;
