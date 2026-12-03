@@ -4,6 +4,8 @@ use crate::{
 };
 use vstd::prelude::*;
 
+pub(super) use crate::framing_bytes::{join_bytes, split_header, strip_prefix};
+
 verus! {
 
 pub type Result<T> = core::result::Result<T, &'static str>;
@@ -54,14 +56,9 @@ pub proof fn framed_replica_body(term: i64, sequence: Option<i64>, body: Replica
     }
 }
 
-#[verifier::external_body]
-pub fn split_header(bytes: &[u8]) -> (out: Option<(u8, &[u8])>)
-    ensures (out is Some) == (bytes@.len() > 0),
-        out matches Some((header, body)) ==> header == bytes@[0] && body@ == bytes@.skip(1),
-{ unimplemented!() }
-
-#[verifier::external_body]
-pub fn unknown_header(header: u8, kind: &str) -> &'static str { unimplemented!() }
+pub fn unknown_header(_header: u8, _kind: &str) -> &'static str {
+    "Unknown log message header"
+}
 
 #[verifier::external_body]
 pub fn decode_source(bytes: &[u8]) -> (out: Result<Option<SourceBody>>)
@@ -76,10 +73,9 @@ pub fn encode_source(body: &SourceBody) -> (out: Vec<u8>)
     ensures out@ == seq![PROTOBUF_LOG_HEADER] + source_bytes(*body),
 { unimplemented!() }
 
-#[verifier::external_body]
-pub proof fn prost_source_round_trips(body: SourceBody)
-    ensures source_from_bytes(source_bytes(body)) == Some(Some(body)),
-{ unimplemented!() }
+pub open spec fn prost_source_round_trips(body: SourceBody) -> bool {
+    source_from_bytes(source_bytes(body)) == Some(Some(body))
+}
 
 #[verifier::external_body]
 pub fn decode_replica(bytes: &[u8]) -> (out: Result<(Option<i64>, Option<i64>, Option<ReplicaBody>)>)
@@ -112,20 +108,8 @@ pub fn encode_attempt(attempt: PlacedAttempt) -> (out: [u8; 96])
     ensures out@ == attempt_bytes(attempt), attempt_from_bytes(out@) == Some(attempt), out@.len() == 96,
 { unimplemented!() }
 
-#[verifier::external_body]
-pub fn strip_prefix<'a>(bytes: &'a [u8], prefix: &[u8]) -> (out: Option<&'a [u8]>)
-    ensures (out is Some) == (prefix@.len() <= bytes@.len() && bytes@.take(prefix@.len() as int) == prefix@),
-        out matches Some(body) ==> bytes@ == prefix@ + body@ && body@ == bytes@.skip(prefix@.len() as int),
-{ unimplemented!() }
-
-#[verifier::external_body]
-pub fn join_bytes(prefix: &[u8], body: &[u8]) -> (out: Vec<u8>)
-    ensures out@ == prefix@ + body@,
-{ unimplemented!() }
-
-#[verifier::external_body]
-pub proof fn prost_replica_round_trips(term: i64, sequence: Option<i64>, body: ReplicaBody)
-    ensures replica_from_bytes(replica_bytes(term, sequence, body)) == Some((Some(term), sequence, Some(body))),
-{ unimplemented!() }
+pub open spec fn prost_replica_round_trips(term: i64, sequence: Option<i64>, body: ReplicaBody) -> bool {
+    replica_from_bytes(replica_bytes(term, sequence, body)) == Some((Some(term), sequence, Some(body)))
+}
 
 }

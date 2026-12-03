@@ -85,6 +85,7 @@ rust/crates/format/src/catalog/checkpoint_files.rs	replay_closure	verus	merge	r-
 rust/crates/format/src/certified_checkpoint.rs	certified_checkpoint	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
 rust/crates/format/src/envelope/decoder.rs	framing_decoders	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
 rust/crates/format/src/envelope/decoder.rs	native_append_projection	verus	merge	r-w2-fold	framing_decoders	design	retired
+rust/crates/format/src/envelope/framing_bytes.rs	framing_decoders	verus	keep	r-w2-fold	RTDB.Recovery.Framing	design	active
 rust/crates/format/src/envelope/log_headers.rs	framing_decoders	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
 rust/crates/format/src/envelope/log_headers.rs	native_append_projection	verus	merge	r-w2-fold	framing_decoders	design	retired
 rust/crates/format/src/envelope/log_headers.rs	reclaim_kernel	verus	keep	r-w2-replication	RTDB.Reclaim	design	active

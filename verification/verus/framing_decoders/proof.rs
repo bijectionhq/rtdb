@@ -13,6 +13,9 @@ fn main() {}
 mod decoder;
 mod decoder_leaves;
 
+#[path = "../../../rust/crates/format/src/envelope/framing_bytes.rs"]
+mod framing_bytes;
+
 #[path = "../../../rust/crates/format/src/envelope/log_headers.rs"]
 mod log_headers;
 use log_headers::{PROTOBUF_LOG_HEADER, RTDB_EXTENSION_LOG_HEADER, XTDB_REFUSAL_PREFIX};

@@ -29,6 +29,9 @@ fn a_marked_attempt_round_trips(
 #[verus_spec(out =>
     requires valid_stage(Some(original.message)), original.term.0 >= 0,
         original.term_sequence matches Some(value) ==> value.0 >= 0,
+        prost_replica_round_trips(original.term.0,
+            Some(match original.term_sequence { Some(sequence) => sequence.0, None => -1i64 }),
+            original.message),
     ensures out matches Ok(Some(decoded)) && decoded == *original,
 )]
 fn a_valid_encoded_replica_envelope_round_trips(
@@ -37,7 +40,6 @@ fn a_valid_encoded_replica_envelope_round_trips(
     let bytes = encode_replica_envelope(original);
     proof! {
         let sequence = match original.term_sequence { Some(sequence) => Some(sequence.0), None => Some((-1) as i64) };
-        prost_replica_round_trips(original.term.0, sequence, original.message);
         framed_replica_body(original.term.0, sequence, original.message);
         assert(original.term_sequence == (match sequence { Some(value) if value >= 0 => Some(TermSequence(value)), _ => None }));
     }
@@ -45,6 +47,7 @@ fn a_valid_encoded_replica_envelope_round_trips(
 }
 
 #[verus_spec(out =>
+    requires match original { SourceMessage::Protobuf(body) => prost_source_round_trips(*body) },
     ensures out matches Ok(Some(decoded)) && match (original, decoded) {
         (SourceMessage::Protobuf(original), SourceMessage::Protobuf(decoded)) => *original == decoded,
     },
@@ -56,7 +59,6 @@ fn a_valid_encoded_source_envelope_round_trips(
     proof! {
         crate::log_headers::log_headers_keep_their_protocol_values();
         let SourceMessage::Protobuf(body) = original;
-        prost_source_round_trips(*body);
         assert(bytes@.skip(1) =~= source_bytes(*body));
     }
     decode_source_wire(&bytes)
