@@ -1,6 +1,6 @@
 use bytes::Bytes;
 use rtdb_crypt::{Context, Generation, Kms, Plaintext};
-use rtdb_format::journal::{Manifest, ObjectId, ObjectKind};
+use rtdb_format::journal::{ObjectId, ObjectKind};
 use rtdb_storage::{ObjectObservation, ObjectVersionHold};
 use rtdb_types::{Anomaly, PhysicalObjectPublication, PhysicalObjectVersion, Result};
 use sha2::{Digest, Sha256};
@@ -34,27 +34,8 @@ impl WriterObjects {
         self.prepare(kms, generation, ObjectKind::File, data).await
     }
 
-    pub async fn manifest(
-        &mut self,
-        kms: &dyn Kms,
-        generation: u64,
-        manifest: &Manifest,
-    ) -> Result<PreparedObject> {
-        self.reserve_manifest()?.seal(kms, generation, manifest).await
-    }
-
-    /// Allocates the next manifest slot now and seals it later, so a writer
-    /// can build a checkpoint without holding its allocator.
-    pub fn reserve_manifest(&mut self) -> Result<ReservedManifest> {
-        Ok(ReservedManifest(self.allocate(ObjectKind::Manifest)?))
-    }
-
     pub fn reserve_file(&mut self) -> Result<ReservedFile> {
         Ok(ReservedFile(self.allocate(ObjectKind::File)?))
-    }
-
-    pub(super) fn database(&self) -> Uuid {
-        self.database
     }
 
     async fn prepare(
@@ -85,9 +66,6 @@ impl WriterObjects {
     }
 }
 
-/// A manifest slot allocated by one writer epoch and not yet sealed.
-pub struct ReservedManifest(ObjectId);
-
 pub struct ReservedFile(ObjectId);
 
 impl ReservedFile {
@@ -97,26 +75,6 @@ impl ReservedFile {
 
     pub fn seal_run_pack(self, ciphertext: Bytes) -> PreparedObject {
         prepared(self.0, ciphertext)
-    }
-}
-
-impl ReservedManifest {
-    pub async fn seal(self, kms: &dyn Kms, generation: u64, manifest: &Manifest) -> Result<PreparedObject> {
-        let ObjectId { database, epoch, .. } = self.0;
-        if manifest
-            .files
-            .iter()
-            .chain(manifest.sql.iter().flat_map(|files| [&files.state, &files.runs]))
-            .chain(manifest.recovery_base.iter().map(|base| &base.object))
-            .chain(manifest.pins.iter().map(|pin| &pin.manifest))
-            .any(|id| id.database != database || id.epoch > epoch)
-        {
-            return Err(Anomaly::incorrect(
-                "rtdb.store/manifest-scope",
-                "Manifest references an object outside the writer scope",
-            ));
-        }
-        seal(kms, generation, self.0, &manifest.encode()?).await
     }
 }
 
@@ -170,47 +128,6 @@ impl PreparedObject {
     }
 }
 
-/// A manifest whose ciphertext digest and context were verified on read.
-pub struct VerifiedManifest {
-    pub(super) id: ObjectId,
-    pub(super) manifest: Manifest,
-    pub generation: Generation,
-}
-
-impl VerifiedManifest {
-    pub fn id(&self) -> ObjectId {
-        self.id
-    }
-
-    pub fn contents(&self) -> &Manifest {
-        &self.manifest
-    }
-
-    /// The same verified manifest without its checkpoint payload. Reachability
-    /// reads only the files, pins and generation, so a writer can keep this
-    /// summary instead of reading the manifest again.
-    pub fn summary(&self) -> Self {
-        Self {
-            id: self.id,
-            manifest: Manifest { files: self.manifest.files.clone(), sql: self.manifest.sql, recovery_base: self.manifest.recovery_base.as_ref().map(|base| rtdb_format::journal::RecoveryBase { object: base.object, replay: Vec::new() }), pins: self.manifest.pins.clone(), store_holds: self.manifest.store_holds.clone(), journal_holds: Vec::new(), payload: Vec::new() },
-            generation: self.generation,
-        }
-    }
-}
-
-impl PreparedObject {
-    /// The summary of a manifest this writer sealed as `self`, for the same
-    /// reachability cache that [`VerifiedManifest::summary`] fills on read.
-    pub fn manifest_summary(&self, manifest: &Manifest, generation: Generation) -> Result<VerifiedManifest> {
-        require_kind(self.id, ObjectKind::Manifest)?;
-        Ok(VerifiedManifest {
-            id: self.id,
-            manifest: Manifest { files: manifest.files.clone(), sql: manifest.sql, recovery_base: manifest.recovery_base.as_ref().map(|base| rtdb_format::journal::RecoveryBase { object: base.object, replay: Vec::new() }), pins: manifest.pins.clone(), store_holds: manifest.store_holds.clone(), journal_holds: Vec::new(), payload: Vec::new() },
-            generation,
-        })
-    }
-}
-
 pub async fn read_file(store: &dyn ObjectStore, kms: &dyn Kms, id: ObjectId) -> Result<Plaintext> {
     require_kind(id, ObjectKind::File)?;
     read(store, kms, id).await
@@ -239,36 +156,6 @@ pub async fn read_observed_file(store: &dyn ObjectStore, kms: &dyn Kms, id: Obje
             "The selected file has a different provider version"));
     }
     open(kms, id, &observed.value).await
-}
-
-pub async fn read_manifest(
-    store: &dyn ObjectStore,
-    kms: &dyn Kms,
-    id: ObjectId,
-) -> Result<VerifiedManifest> {
-    require_kind(id, ObjectKind::Manifest)?;
-    decode_manifest(id, read(store, kms, id).await?)
-}
-
-/// Reopens the immutable manifest directly from its backing store.
-pub async fn read_fresh_manifest(
-    store: &dyn ObjectStore,
-    kms: &dyn Kms,
-    id: ObjectId,
-) -> Result<VerifiedManifest> {
-    require_kind(id, ObjectKind::Manifest)?;
-    let bytes = store.get_fresh(&key(id)?).await?;
-    decode_manifest(id, open(kms, id, &bytes).await?)
-}
-
-/// Authenticates the manifest version returned by the supplied store.
-/// When `hold` is supplied, verifies the hold on that version.
-pub async fn read_versioned_manifest(
-    store: &dyn ObjectStore, kms: &dyn Kms, id: ObjectId, hold: Option<&dyn ObjectVersionHold>,
-) -> Result<(VerifiedManifest, PhysicalObjectVersion)> {
-    require_kind(id, ObjectKind::Manifest)?;
-    let (plaintext, version) = read_versioned(store, kms, id, usize::MAX, hold).await?;
-    Ok((decode_manifest(id, plaintext)?, version))
 }
 
 /// Authenticates the bounded file version returned by the supplied store.
@@ -301,14 +188,6 @@ pub(crate) async fn read_versioned_bytes(
         hold.require_held(key, &version).await?;
     }
     Ok((value, version))
-}
-
-fn decode_manifest(id: ObjectId, plaintext: Plaintext) -> Result<VerifiedManifest> {
-    Ok(VerifiedManifest {
-        id,
-        generation: plaintext.generation,
-        manifest: Manifest::decode(&plaintext.bytes)?,
-    })
 }
 
 async fn read(store: &dyn ObjectStore, kms: &dyn Kms, id: ObjectId) -> Result<Plaintext> {

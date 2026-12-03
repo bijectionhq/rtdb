@@ -6,9 +6,9 @@ mod objects;
 mod replica_binding;
 mod token_keys;
 
-pub use erasure::{ErasurePlan, KeyTableReference, PreparedErasure, Retirement, VerifiedKeyTableBytes};
+pub use erasure::{ErasurePlan, KeyTableReference, Retirement, VerifiedKeyTableBytes};
 pub use gc::{GcPlan, Reachability};
-pub use objects::{PreparedObject, ReservedFile, ReservedManifest, VerifiedManifest, WriterObjects, read_file, read_file_bounded, read_fresh_manifest, read_manifest, read_observed_file, read_versioned_file, read_versioned_manifest};
+pub use objects::{PreparedObject, ReservedFile, WriterObjects, read_file, read_file_bounded, read_observed_file, read_versioned_file};
 pub use token_keys::StoredTokenKeys;
 pub use replica_binding::ProtectedStorage;
 pub use rtdb_storage::{LocalStore, MemoryStore, ObjectKey, ObjectStore, ObjectVersionHold, StoredObject};

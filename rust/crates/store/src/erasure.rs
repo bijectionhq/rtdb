@@ -1,17 +1,13 @@
 use std::future::Future;
 
-use bytes::Bytes;
-use rtdb_crypt::{Context, Generation, Kms, stored_frame_digest};
-use rtdb_format::journal::{Checkpoint, Manifest, OrderedStoreHold, Pin, Record};
+use rtdb_crypt::{Generation, Kms, stored_frame_digest};
 use rtdb_types::{
     Anomaly, Result,
     kernel::{Digest, KeyName, ObjectName},
 };
 
-use crate::{ObjectStore, PreparedObject, WriterObjects};
-
-/// A generation change at a checkpoint record's LSN.
-/// The clean checkpoint image covers the preceding LSN.
+/// A generation change at the LSN of the `Announce` re-appended under the next generation.
+/// That root covers the preceding LSN, so the journal trims through it once the rotation commits.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ErasurePlan {
     old: Generation,
@@ -44,7 +40,7 @@ impl ErasurePlan {
         self.next
     }
 
-    pub fn checkpoint_lsn(self) -> u64 {
+    pub fn announce_lsn(self) -> u64 {
         self.cut
     }
 
@@ -70,78 +66,6 @@ impl ErasurePlan {
         }
     }
 
-    /// Stage a complete clean image from the database fold.
-    /// File order is preserved for checkpoint metadata that indexes into the manifest.
-    /// The caller holds publication at the cut until the staged rotation commits.
-    pub async fn prepare(
-        self,
-        writer: &mut WriterObjects,
-        kms: &dyn Kms,
-        clean_files: &[Bytes],
-        pins: Vec<Pin>,
-        store_holds: Vec<OrderedStoreHold>,
-        checkpoint_payload: Vec<u8>,
-    ) -> Result<PreparedErasure> {
-        if writer.database() != self.old.database {
-            return Err(invalid_plan());
-        }
-        kms.create(self.next).await?;
-        let mut files = Vec::with_capacity(clean_files.len());
-        for file in clean_files {
-            files.push(writer.file(kms, self.next.number, file).await?);
-        }
-        let manifest = writer
-            .manifest(
-                kms,
-                self.next.number,
-                &Manifest {
-                    sql: None,
-                    recovery_base: None,
-                    files: files.iter().map(PreparedObject::id).collect(),
-                    pins,
-                    store_holds,
-                    journal_holds: Vec::new(),
-                    payload: checkpoint_payload,
-                },
-            )
-            .await?;
-
-        let checkpoint = Checkpoint {
-            manifest: manifest.id(),
-            through: self.trim_through,
-            key_generation: self.next.number,
-            restore: false,
-            recovery_operation: None,
-        };
-        let checkpoint_record = self
-            .seal_record(kms, self.cut, Record::Checkpoint(checkpoint.clone()))
-            .await?;
-        let rotation_record = self
-            .seal_record(
-                kms,
-                self.rotate_at,
-                Record::KeyRotate {
-                    generation: self.next.number,
-                    at: self.cut,
-                },
-            )
-            .await?;
-        Ok(PreparedErasure {
-            plan: self,
-            files,
-            manifest,
-            checkpoint,
-            checkpoint_record,
-            rotation_record,
-        })
-    }
-
-    async fn seal_record(self, kms: &dyn Kms, lsn: u64, record: Record) -> Result<Bytes> {
-        Ok(Bytes::from(
-            rtdb_crypt::seal(kms, self.next, Context::Journal { lsn }, &record.encode()?).await?,
-        ))
-    }
-
     /// Complete the journal and KMS work after observing an already committed rotation.
     /// A successor resumes this before admitting old-generation delivery.
     pub async fn finish_rotation<T>(
@@ -157,45 +81,6 @@ impl ErasurePlan {
         retirement.arm(kms).await?;
         trim(self.trim_through).await?;
         Ok(retirement)
-    }
-}
-
-/// Clean objects and exact journal bytes for a single erasure attempt.
-pub struct PreparedErasure {
-    plan: ErasurePlan,
-    files: Vec<PreparedObject>,
-    manifest: PreparedObject,
-    checkpoint: Checkpoint,
-    checkpoint_record: Bytes,
-    rotation_record: Bytes,
-}
-
-impl PreparedErasure {
-    pub fn checkpoint(&self) -> &Checkpoint {
-        &self.checkpoint
-    }
-
-    /// Retry the same attempt while its writer still owns the cut.
-    /// A replacement writer recovers the committed prefix before resuming publication.
-    /// Append returns the original durable commit time in UTC microseconds on an identical retry.
-    pub async fn execute<A, T>(
-        &self,
-        store: &dyn ObjectStore,
-        kms: &dyn Kms,
-        mut append: impl FnMut(u64, Bytes) -> A,
-        trim: impl FnOnce(u64) -> T,
-    ) -> Result<Retirement>
-    where
-        A: Future<Output = Result<i64>> + Send,
-        T: Future<Output = Result<()>> + Send,
-    {
-        for file in &self.files {
-            file.put(store).await?;
-        }
-        self.manifest.put(store).await?;
-        append(self.plan.cut, self.checkpoint_record.clone()).await?;
-        let committed_at = append(self.plan.rotate_at, self.rotation_record.clone()).await?;
-        self.plan.finish_rotation(kms, committed_at, trim).await
     }
 }
 
