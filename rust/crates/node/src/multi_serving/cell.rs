@@ -6,13 +6,16 @@ use journal_contract::{MemoryJournal, Principal};
 use rtdb_crypt::{LocalKeyService, StorageDomain};
 use rtdb_db::{DomainOptions, DomainStorage, MultiDatabase};
 use rtdb_index::catalog::Limits;
-use rtdb_storage::cache::BufferPool;
+use rtdb_storage::{cache::BufferPool, sealing::cipher::Cipher};
 use rtdb_store::{MemoryStore, ObjectStore};
 use rtdb_stream_journal::{
-    CellId, CellLimits, ClaimKind, Durability, Epoch, Keepers, LogHandle, LogSpec, NodeId, PoolId, Scope, StreamConfig,
+    CellId, CellLimits, ClaimKind, Durability, Epoch, Journal, Keepers, LogHandle, LogSpec, NodeId, PoolId, Scope,
+    StreamConfig, testing::FaultJournal,
 };
-use rtdb_types::{MemoryBudget, Timestamp};
+use rtdb_types::{Anomaly, AnomalyCategory, MemoryBudget, Result, Timestamp};
 use uuid::Uuid;
+
+use crate::{FixedStamps, StampSource};
 
 const LIMITS: CellLimits = CellLimits { q_cell_ms: 100, quota_bytes: 64 << 20, max_record_bytes: 1 << 20, max_batch_bytes: 4 << 20 };
 
@@ -28,12 +31,16 @@ fn scope() -> Scope {
 }
 
 impl TestCell {
+    /// A cell whose keepers sign the interval `[0, 1]` over every challenge.
     pub fn new(clock: Arc<dyn Fn() -> Timestamp + Send + Sync>) -> Self {
-        Self::over(Arc::new(MemoryStore::default()), clock)
+        let stamps = Arc::new(FixedStamps { lower: Timestamp(0), upper: Timestamp(1) });
+        Self::over(Arc::new(MemoryStore::default()), clock, stamps)
     }
 
-    /// A cell whose domain objects live in `store`.
-    pub fn over(store: Arc<dyn ObjectStore>, clock: Arc<dyn Fn() -> Timestamp + Send + Sync>) -> Self {
+    /// A cell whose domain objects live in `store` and whose signed time comes from `stamps`.
+    pub fn over(
+        store: Arc<dyn ObjectStore>, clock: Arc<dyn Fn() -> Timestamp + Send + Sync>, stamps: Arc<dyn StampSource>,
+    ) -> Self {
         let memory = MemoryBudget::new(64 << 20);
         let buffers = Arc::new(BufferPool::new(store.clone(), 1 << 20));
         let options = DomainOptions {
@@ -44,9 +51,11 @@ impl TestCell {
             cache_bytes: 1 << 20,
             memory: Arc::clone(&memory),
             buffers: Arc::clone(&buffers),
-            stamps: Arc::new(crate::FixedStamps { lower: Timestamp(0), upper: Timestamp(1) }),
+            stamps,
             clock,
             collection_grace: Duration::from_secs(60),
+            ledger_cipher: Arc::new(Cipher::new(&[7; 32]).unwrap()),
+            retired_generation_grace: Duration::from_secs(7 * 24 * 60 * 60),
         };
         let storage = DomainStorage::new(StorageDomain::new("test").unwrap(), store, Arc::new(LocalKeyService::default()), options);
         Self { journal: MemoryJournal::new(), memory, buffers, storage }
@@ -57,9 +66,22 @@ impl TestCell {
         self.keepers(node).log(log.stream())
     }
 
+    /// `log` as node `node` opens it through a journal whose calls fault as the returned script says.
+    pub fn faulted_log_on(&self, node: u8, log: &LogHandle) -> (LogHandle, Arc<FaultJournal<dyn Journal>>) {
+        let journal = Arc::new(FaultJournal::new(self.handle(node)));
+        (Self::keepers_over(journal.clone(), node).log(log.stream()), journal)
+    }
+
+    fn handle(&self, node: u8) -> Arc<dyn Journal> {
+        Arc::new(self.journal.handle(Principal::node([node; 32], NodeId(u128::from(node)), scope())))
+    }
+
     fn keepers(&self, node: u8) -> Keepers {
-        let principal = Principal::node([node; 32], NodeId(u128::from(node)), scope());
-        Keepers::over(Arc::new(self.journal.handle(principal)), rtdb_stream_journal::JournalId(1), NodeId(u128::from(node)), scope(), LIMITS)
+        Self::keepers_over(self.handle(node), node)
+    }
+
+    fn keepers_over(journal: Arc<dyn Journal>, node: u8) -> Keepers {
+        Keepers::over(journal, rtdb_stream_journal::JournalId(1), NodeId(u128::from(node)), scope(), LIMITS)
     }
 
     pub async fn log(&self, inc: Uuid) -> LogHandle {
@@ -73,11 +95,18 @@ impl TestCell {
 
     /// The writer residence of `inc`, opened from its root under a fresh claim at `epoch`.
     pub async fn writer(&self, inc: Uuid, log: &LogHandle, epoch: u64) -> MultiDatabase {
+        self.try_writer(inc, log, epoch).await.unwrap()
+    }
+
+    /// [`Self::writer`], refusing when the claim or the open does.
+    pub async fn try_writer(&self, inc: Uuid, log: &LogHandle, epoch: u64) -> Result<MultiDatabase> {
         let epoch = Epoch(epoch);
-        log.claim(epoch, ClaimKind::Writer).await.unwrap();
-        let mut database = self.storage.residence(inc, log.clone(), epoch).await.unwrap();
-        database.open_from_root().await.unwrap();
-        database
+        log.claim(epoch, ClaimKind::Writer).await.map_err(|error| {
+            Anomaly::new(AnomalyCategory::Unavailable, "rtdb.test-cell/claim", format!("The Writer claim failed: {error:?}"))
+        })?;
+        let mut database = self.storage.residence(inc, log.clone(), epoch).await?;
+        database.open_from_root().await?;
+        Ok(database)
     }
 
     /// A reader of `inc` that never claims.

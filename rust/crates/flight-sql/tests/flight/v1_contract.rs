@@ -1210,6 +1210,122 @@ fn shared_scheduler_successor_at_a_later_epoch_replays_the_original_append_throu
         }).unwrap().join().unwrap();
 }
 
+/// Runs `scenario` under the shared scheduler, then replays its recorded schedule and expects the same trace.
+#[cfg(feature = "dst")]
+fn replays_identically<F, Fut>(seed: u64, scenario: F)
+where
+    F: Fn(rtdb_journal_logkeeper::testing::dst::Io) -> Fut + Send + Sync + 'static,
+    Fut: std::future::Future<Output = ()>,
+{
+    use rtdb_journal_logkeeper::testing::dst::{Decision, Outcome, Quiescence, Scheduler};
+
+    let run = move |replay: Option<&[Decision]>| -> Vec<Decision> {
+        let quiescence = Quiescence::default();
+        let mut builder = tokio::runtime::Builder::new_current_thread();
+        builder.enable_all().start_paused(true);
+        quiescence.install(&mut builder);
+        builder.build().unwrap().block_on(async {
+            let (mut scheduler, io) = Scheduler::new(seed, quiescence);
+            scheduler.drive(scenario(io), replay, |_| Outcome::Complete).await.unwrap();
+            scheduler.trace().to_vec()
+        })
+    };
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(move || {
+            let recorded = run(None);
+            assert!(!recorded.is_empty());
+            assert_eq!(run(Some(&recorded)), recorded);
+        }).unwrap().join().unwrap();
+}
+
+#[cfg(feature = "dst")]
+fn dst_write(fixture: &rtdb_flight_sql::dst::Fixture, id: u8) -> rtdb_flight_sql::rtdb::store::v1::AppendRequest {
+    use rtdb_flight_sql::rtdb::store::v1 as store;
+    store::AppendRequest {
+        key: vec![id; 16],
+        incarnation: fixture.incarnation().to_vec(),
+        writes: vec![store::Write { key: vec![id], value: Some(vec![id]), ..Default::default() }],
+        ..Default::default()
+    }
+}
+
+/// The append's stamp if it committed; `None` if the holder refused it, by status or by outcome.
+#[cfg(feature = "dst")]
+async fn dst_append(client: &mut Client, request: &rtdb_flight_sql::rtdb::store::v1::AppendRequest) -> Option<(u64, i64)> {
+    use rtdb_flight_sql::rtdb::store::v1 as store;
+    let reply = client.action("rtdb.store.v1.Append", request.encode_to_vec().into()).await.ok()?;
+    match store::AppendReply::decode(reply[0].body.clone()).unwrap().outcome {
+        Some(store::append_reply::Outcome::Committed(stamp)) => Some((stamp.version, stamp.micros)),
+        _ => None,
+    }
+}
+
+#[cfg(feature = "dst")]
+#[test]
+fn shared_scheduler_successor_whose_claim_faults_does_not_serve_and_a_retry_replays_the_original() {
+    use rtdb_flight_sql::dst::Fixture;
+    use rtdb_journal_logkeeper::testing::{Call, Fault};
+
+    replays_identically(41, |io| async move {
+        let mut fixture = Fixture::start(41, io).await.unwrap();
+        let epoch = fixture.writer_epoch();
+        let mut client = connect_linked_store_channel(fixture.channel().await.unwrap(), Some("xtdb")).await;
+        let original = dst_write(&fixture, 1);
+        let stamp = dst_append(&mut client, &original).await.expect("the holder commits the original");
+        let head = fixture.journal_head().await.unwrap();
+        let witness = fixture.witness(head).await.unwrap();
+        drop(client);
+
+        fixture.crash().await.unwrap();
+        fixture.mount_successor(&[(Call::Claim, Fault::Unavailable)]).await.unwrap_err();
+        assert_eq!(fixture.writer_epoch(), epoch);
+        fixture.channel().await.unwrap_err();
+        assert_eq!(fixture.journal_head().await.unwrap(), head);
+
+        fixture.mount_successor(&[]).await.unwrap();
+        assert_eq!(fixture.writer_epoch(), epoch + 1);
+        let mut successor = connect_linked_store_channel(fixture.channel().await.unwrap(), Some("xtdb")).await;
+        assert_eq!(fixture.witness(head).await.unwrap(), witness);
+        assert_eq!(dst_append(&mut successor, &original).await, Some(stamp));
+        drop(successor);
+        fixture.shutdown().await.unwrap();
+    });
+}
+
+#[cfg(feature = "dst")]
+#[test]
+fn shared_scheduler_holder_fenced_at_append_refuses_and_the_successor_commits_above_its_head() {
+    use rtdb_flight_sql::dst::Fixture;
+    use rtdb_journal_logkeeper::{Epoch, Tenure, testing::{Call, Fault}};
+
+    replays_identically(43, |io| async move {
+        let mut fixture = Fixture::start(43, io).await.unwrap();
+        let epoch = fixture.writer_epoch();
+        let mut client = connect_linked_store_channel(fixture.channel().await.unwrap(), Some("xtdb")).await;
+        let write = dst_write(&fixture, 1);
+        let committed = dst_append(&mut client, &write).await.expect("the holder commits before the fault");
+        let head = fixture.journal_head().await.unwrap();
+        let witness = fixture.witness(head).await.unwrap();
+
+        let fenced = Fault::Fenced { current: Epoch(epoch + 1), tenure: Tenure::Writer };
+        fixture.inject(Call::Append, fenced).unwrap();
+        let mut refused = dst_write(&fixture, 2);
+        refused.since = committed.0;
+        assert_eq!(dst_append(&mut client, &refused).await, None);
+        assert_eq!(fixture.journal_head().await.unwrap(), head);
+        drop(client);
+
+        fixture.takeover().await.unwrap();
+        let mut successor = connect_linked_store_channel(fixture.channel().await.unwrap(), Some("xtdb")).await;
+        assert_eq!(fixture.witness(head).await.unwrap(), witness);
+        let stamp = dst_append(&mut successor, &refused).await.expect("the successor commits the refused append");
+        assert!(stamp.0 > head);
+        drop(successor);
+        fixture.shutdown().await.unwrap();
+    });
+}
+
 async fn linked_store() -> (Running, Client, [u8; 16]) {
     use rtdb_node::serving::NativeServingAuthority;
 

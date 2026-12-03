@@ -22,13 +22,16 @@ use hyper_util::rt::TokioIo;
 use rtdb_auth::{AuthConfig, Authenticator, HttpRequest, HttpResponse, HttpTransport, Secret};
 use rtdb_format::journal::ObjectId;
 use rtdb_journal_logkeeper::{
-    JournalError, LogHandle, Lsn,
-    testing::dst::{Effect, Io, Owner},
+    Journal, JournalError, LogHandle, Lsn,
+    testing::{
+        Call, Fault, FaultJournal,
+        dst::{Effect, Io, Owner},
+    },
 };
 use rtdb_maintenance::CollectionObserver;
 use rtdb_node::{
     ApplicationPlacement, Clock, Membership, MultiServing, NativeResources, Node, NodeOptions,
-    NodeServices, TestCell,
+    NodeServices, SignedTime, StampSource, TestCell,
 };
 use rtdb_plan::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_storage::{Error as StorageError, MemoryStore, ObjectKey, ObjectStore, StoredObject};
@@ -56,6 +59,7 @@ const DATABASE: &str = "xtdb";
 /// The holder alternates between the cell's nodes 1 and 2; node 3 only observes the log.
 const OBSERVER: u8 = 3;
 const UTC_ORIGIN_MICROS: i64 = 1_620_198_000_000_000;
+const STAMP_DRIFT_MICROS: i64 = 1;
 const MEMORY: usize = 64 << 20;
 
 /// The bytes chosen at one journal position.
@@ -74,8 +78,16 @@ pub struct Fixture {
     cell: TestCell,
     log: LogHandle,
     observer: LogHandle,
+    /// The last node to mount, which stays the holder while a successor fails to mount.
+    holder: Holder,
     residence: Option<Residence>,
     connections: Arc<AtomicU64>,
+}
+
+#[derive(Clone, Copy)]
+struct Holder {
+    placement: u64,
+    epoch: u64,
 }
 
 impl Fixture {
@@ -85,10 +97,18 @@ impl Fixture {
             io: io.clone(),
             store: MemoryStore::default(),
         });
-        let cell = TestCell::over(objects, Arc::new({
-            let clock = clock.clone();
-            move || clock.now()
-        }));
+        let stamps = Arc::new(VirtualStamps {
+            clock: clock.clone(),
+            drift_micros: STAMP_DRIFT_MICROS,
+        });
+        let cell = TestCell::over(
+            objects,
+            Arc::new({
+                let clock = clock.clone();
+                move || clock.now()
+            }),
+            stamps,
+        );
         let database = Uuid::from_u128((0x5254_4442_4453_5401 << 64) | u128::from(seed));
         let log = cell.log(database).await;
         let observer = cell.log_on(OBSERVER, &log);
@@ -99,22 +119,26 @@ impl Fixture {
             cell,
             log,
             observer,
+            holder: Holder { placement: 1, epoch: 1 },
             residence: None,
             connections: Arc::new(AtomicU64::new(0)),
         };
-        fixture.residence = Some(fixture.open(1, 1).await?);
+        fixture.residence = Some(fixture.open(fixture.holder, &[]).await?);
         Ok(fixture)
     }
 
-    /// The residence of node `placement`, under its Writer claim at `epoch`.
-    async fn open(&self, placement: u64, epoch: u64) -> Result<Residence> {
-        let log = self.cell.log_on(u8::try_from(placement)?, &self.log);
-        let multi = self.cell.writer(self.database, &log, epoch).await;
+    /// The residence of `holder`'s node under its Writer claim, over a journal that first faults `faults`.
+    async fn open(&self, holder: Holder, faults: &[(Call, Fault)]) -> Result<Residence> {
+        let (log, journal) = self.cell.faulted_log_on(u8::try_from(holder.placement)?, &self.log);
+        for (call, fault) in faults {
+            journal.inject(*call, fault.clone());
+        }
+        let multi = self.cell.try_writer(self.database, &log, holder.epoch).await?;
         let multi = Arc::new(
             MultiServing::new(multi, Arc::clone(&self.cell.memory), Arc::clone(&self.cell.buffers))
                 .with_residence_gate(),
         );
-        Residence::start(self.database, placement, epoch, multi, self.clock.clone(), self.io.clone()).await
+        Residence::start(self.database, holder, journal, multi, self.clock.clone(), self.io.clone()).await
     }
 
     /// Opens an independent HTTP/2 connection over an in-memory byte stream.
@@ -126,7 +150,7 @@ impl Fixture {
         let incoming = residence.incoming.clone();
         let io = self.io.clone();
         let connections = self.connections.clone();
-        let placement = residence.placement;
+        let placement = self.holder.placement;
         let connector = tower::service_fn(move |_| {
             let incoming = incoming.clone();
             let io = io.clone();
@@ -152,10 +176,17 @@ impl Fixture {
     }
 
     pub fn writer_epoch(&self) -> u64 {
+        self.holder.epoch
+    }
+
+    /// Faults the holder's next `call` to its journal.
+    pub fn inject(&self, call: Call, fault: Fault) -> Result<()> {
         self.residence
             .as_ref()
-            .expect("RTDB residence is open")
-            .epoch
+            .context("RTDB residence is closed")?
+            .journal
+            .inject(call, fault);
+        Ok(())
     }
 
     /// The position of the log's last record.
@@ -166,14 +197,32 @@ impl Fixture {
     /// Crashes the holder and mounts a successor on the other node under a claim at the next epoch, which deposes
     /// the holder.
     pub async fn takeover(&mut self) -> Result<()> {
+        self.crash().await?;
+        self.mount_successor(&[]).await
+    }
+
+    /// Crashes the holder, leaving the database without a residence until a successor mounts.
+    pub async fn crash(&mut self) -> Result<()> {
         self.io
             .complete(Effect::new(Owner::Rtdb, "multi", "residence.crash"))
             .await?;
-        let old = self.residence.take().context("RTDB residence is closed")?;
-        let (placement, epoch) = (old.placement, old.epoch);
-        old.crash().await?;
-        let epoch = epoch.checked_add(1).context("The writer epoch overflowed")?;
-        self.residence = Some(self.open(3 - placement, epoch).await?);
+        self.residence
+            .take()
+            .context("RTDB residence is closed")?
+            .crash()
+            .await
+    }
+
+    /// Mounts a successor on the other node under a claim at the next epoch, over a journal that first faults
+    /// `faults`. A successor that fails to mount leaves the holder as it was, so a retry claims the same epoch.
+    pub async fn mount_successor(&mut self, faults: &[(Call, Fault)]) -> Result<()> {
+        ensure!(self.residence.is_none(), "the holder is still mounted");
+        let successor = Holder {
+            placement: 3 - self.holder.placement,
+            epoch: self.holder.epoch.checked_add(1).context("The writer epoch overflowed")?,
+        };
+        self.residence = Some(self.open(successor, faults).await?);
+        self.holder = successor;
         Ok(())
     }
 
@@ -206,8 +255,7 @@ impl Fixture {
 }
 
 struct Residence {
-    placement: u64,
-    epoch: u64,
+    journal: Arc<FaultJournal<dyn Journal>>,
     multi: Arc<MultiServing>,
     node: Node,
     node_task: JoinHandle<rtdb_types::Result<()>>,
@@ -219,8 +267,8 @@ struct Residence {
 impl Residence {
     async fn start(
         database: Uuid,
-        placement: u64,
-        epoch: u64,
+        holder: Holder,
+        journal: Arc<FaultJournal<dyn Journal>>,
         multi: Arc<MultiServing>,
         clock: Arc<VirtualClock>,
         io: Io,
@@ -271,14 +319,13 @@ impl Residence {
         let (flight, server) = ServerDriver::for_dst(config, node.clone(), authenticator, clock)?;
         let (incoming, connections) = mpsc::channel(16);
         let residence = Self {
-            placement,
-            epoch,
+            journal,
             multi,
             node,
             flight,
             incoming,
             node_task: tokio::spawn(driver.run()),
-            flight_task: tokio::spawn(server.run_dst(connections, io, placement)),
+            flight_task: tokio::spawn(server.run_dst(connections, io, holder.placement)),
         };
         residence
             .node
@@ -287,7 +334,7 @@ impl Residence {
                 residence.multi.clone(),
                 ApplicationPlacement {
                     installation: database,
-                    directory_epoch: placement,
+                    directory_epoch: holder.placement,
                 },
                 permit,
             )
@@ -336,6 +383,24 @@ impl Clock for VirtualClock {
 
     fn monotonic_micros(&self) -> i64 {
         i64::try_from(self.0.elapsed().as_micros()).unwrap_or(i64::MAX)
+    }
+}
+
+/// Signed time that follows the virtual clock: every challenge is answered with `[now - drift, now + drift]`.
+struct VirtualStamps {
+    clock: Arc<VirtualClock>,
+    drift_micros: i64,
+}
+
+#[async_trait]
+impl StampSource for VirtualStamps {
+    async fn stamp(&self, challenge: [u8; 32]) -> rtdb_types::Result<SignedTime> {
+        let now = self.clock.now().0;
+        Ok(SignedTime {
+            challenge,
+            lower: Timestamp(now.saturating_sub(self.drift_micros)),
+            upper: Timestamp(now.saturating_add(self.drift_micros)),
+        })
     }
 }
 
