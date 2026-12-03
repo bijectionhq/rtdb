@@ -54,11 +54,6 @@ gradle.projectsEvaluated {
         configureMixedIidRuntime(task)
         argumentProviders.add({ ["-m", "rtdb.conformance.mixed-iid-reference", output.get()] } as CommandLineArgumentProvider)
     }
-    root.tasks.register("rtdbConformanceMixedIidReplay", JavaExec) { task ->
-        configureMixedIidRuntime(task)
-        def request = root.providers.gradleProperty("rtdb.mixedIidRequest")
-        argumentProviders.add({ ["-m", "rtdb.conformance.mixed-iid-replay", request.get(), output.get()] } as CommandLineArgumentProvider)
-    }
     root.tasks.register("rtdbConformanceParserWire", JavaExec) { task ->
         configureRuntime(task)
         def test = referenceTest.get()
