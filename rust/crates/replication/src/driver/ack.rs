@@ -1,5 +1,6 @@
 use super::*;
 use rtdb_fold::{Readiness, readiness};
+use rtdb_types::CatalogCheckpoint;
 
 impl ReplicationDriver {
     pub(super) fn update_installed_prefix(&mut self) -> Result<()> {
@@ -25,7 +26,14 @@ impl ReplicationDriver {
                 replica_epoch: self.logs.replica_epoch,
                 through,
             };
-            self.partition.publish_catalog_cut(catalog)?;
+            let checkpoint = match self.fold.announced() {
+                Some(announced) => CatalogCheckpoint {
+                    boundary: self.logs.replica_position(announced.announce.through)?,
+                    root: announced.announce.root,
+                },
+                None => CatalogCheckpoint { boundary: self.logs.replica_floor()?, root: [0; 32] },
+            };
+            self.partition.publish_catalog_cut(catalog, checkpoint)?;
         }
         let source = progress.source_position;
         self.logs.record_source_applied(source);

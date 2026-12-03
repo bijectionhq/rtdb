@@ -31,7 +31,7 @@ async fn admit_snapshot(snapshot: &Snapshot, storage: &BufferPool, transaction_s
     {
         return Ok(Some(admission as Arc<dyn Send + Sync>));
     }
-    let checkpoint = match cut { Some(_) => snapshot.catalog_checkpoint()?, None => None };
+    let checkpoint = snapshot.catalog_checkpoint();
     let admission = if transaction_scoped { storage.admit_writer_catalog(cut, checkpoint).await? }
         else { storage.admit_catalog(cut, checkpoint).await? };
     Ok(admission.map(|admission| admission as Arc<dyn Send + Sync>))

@@ -1231,7 +1231,8 @@ mod tests {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let catalog = Arc::new(BoundedCatalog::empty(Incarnation([0; 32]), schema.clone(), &store, PageCache::new(1 << 20)));
         let partition = PartitionState::new(PartitionValue::loaded(TrieCatalog::default(), schema, None, Default::default()));
-        partition.publish_catalog_cut(replay_cut()).unwrap();
+        let cut = replay_cut();
+        partition.publish_catalog_cut(cut, rtdb_types::CatalogCheckpoint { boundary: cut.through, root: [1; 32] }).unwrap();
         let publisher = CatalogPublisher { partition, head: (catalog, Arc::new(FoldMeta::new([0; 16]))),
             files: parking_lot::Mutex::default(), reject_once: parking_lot::Mutex::default(), records: parking_lot::Mutex::default() };
         publisher.install(&files);

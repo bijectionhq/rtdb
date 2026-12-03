@@ -5754,7 +5754,8 @@ mod tests {
             cursor: None,
         };
         let state = rtdb_index::PartitionState::empty(Default::default()).unwrap();
-        state.publish_catalog_cut(CatalogCut { through: ReplicaPosition(0), ..writer.proposed_floor }).unwrap();
+        let cut = CatalogCut { through: ReplicaPosition(0), ..writer.proposed_floor };
+        state.publish_catalog_cut(cut, rtdb_types::CatalogCheckpoint { boundary: cut.through, root: [1; 32] }).unwrap();
         let memory = MemoryBudget::new(1 << 24);
         let context = ResolveContext { footprint_grants: Default::default(), decision_clock: None,
             write_event_origins: false,

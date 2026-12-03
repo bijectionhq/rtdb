@@ -4,20 +4,14 @@ use std::sync::Arc;
 use parking_lot::{Mutex, RwLock};
 use rtdb_format::keys::TrieKey;
 use rtdb_trie::TrieConfig;
-use rtdb_types::{Anomaly, ReplicaPosition, Result, TableRef, Timestamp, TransactionKey, TxId};
+use rtdb_types::{Anomaly, CatalogCheckpoint, ReplicaPosition, Result, TableRef, Timestamp, TransactionKey, TxId};
 
 use crate::{
     CatalogCut, CatalogTrie, FrozenLive, LiveIndex, ServingSearch, Snapshot, StagedWrite, TableCatalog, TrieCatalog, TrieState,
-    catalog::BoundedCatalog, fold_meta::FoldMeta, head::HeadState,
+    catalog::BoundedCatalog, fold_meta::FoldMeta, head::HeadState, snapshot::CatalogPublication,
 };
 
 mod read_selection;
-
-#[derive(Clone, Copy, Debug)]
-enum CatalogPublication {
-    Untracked,
-    Installed(CatalogCut),
-}
 
 /// One generation of a partition's head: the live index above the catalog's flushed cut, the scan views derived from the
 /// catalog, and, once installed, the catalog root and fold metadata a `HeadState` decides against.
@@ -27,7 +21,7 @@ pub struct PartitionValue {
     table_catalog: Arc<TableCatalog>,
     live: Arc<LiveIndex>,
     live_snapshot: Option<Arc<LiveIndex>>,
-    catalog_publication: CatalogPublication,
+    catalog_publication: Option<CatalogPublication>,
     head: Option<(Arc<BoundedCatalog>, Arc<FoldMeta>)>,
 }
 
@@ -35,7 +29,7 @@ impl PartitionValue {
     /// A partition over a catalog whose rows run through `flushed`.
     pub fn loaded(trie_catalog: TrieCatalog, table_catalog: TableCatalog, flushed: Option<TransactionKey>, config: TrieConfig) -> Self {
         Self { trie_catalog: Arc::new(trie_catalog), table_catalog: Arc::new(table_catalog),
-            live: Arc::new(LiveIndex::new(flushed, config)), live_snapshot: None, catalog_publication: CatalogPublication::Untracked,
+            live: Arc::new(LiveIndex::new(flushed, config)), live_snapshot: None, catalog_publication: None,
             head: None }
     }
     pub fn trie_catalog(&self) -> &Arc<TrieCatalog> { &self.trie_catalog }
@@ -53,11 +47,8 @@ impl PartitionValue {
     }
 
     fn snapshot_with_live(&self, live: &Arc<LiveIndex>) -> Snapshot {
-        let cut = match self.catalog_publication {
-            CatalogPublication::Installed(cut) => Some(cut),
-            CatalogPublication::Untracked => None,
-        };
-        Snapshot::new(Arc::clone(&self.trie_catalog), Arc::clone(&self.table_catalog), Arc::clone(live)).with_catalog_cut(cut)
+        Snapshot::new(Arc::clone(&self.trie_catalog), Arc::clone(&self.table_catalog), Arc::clone(live))
+            .with_catalog_publication(self.catalog_publication)
     }
 }
 
@@ -158,7 +149,7 @@ impl PartitionState {
     /// Mutable state between replica application and publication carries no capture authority.
     pub fn published_snapshot(&self, cut: CatalogCut) -> Option<Snapshot> {
         let value = self.value.read();
-        if !matches!(value.catalog_publication, CatalogPublication::Installed(current) if read_selection::catalog_matches_cut(current, cut)) {
+        if !matches!(value.catalog_publication, Some(current) if read_selection::catalog_matches_cut(current.cut, cut)) {
             return None;
         }
         let published = self.published.lock();
@@ -168,28 +159,33 @@ impl PartitionState {
     /// Captures the physical catalog and its replica coordinate from one installation.
     pub fn current_published_snapshot(&self) -> Option<Snapshot> {
         let value = self.value.read();
-        let CatalogPublication::Installed(_) = value.catalog_publication else { return None; };
+        value.catalog_publication?;
         let published = self.published.lock();
         Some(published.as_ref()?.snapshot())
     }
 
     /// Publishes a prefix after the replica driver has finished installing it.
     /// A reset suspends publication until adoption of its new naming epoch.
-    pub fn publish_catalog_cut(&self, cut: CatalogCut) -> Result<()> {
+    pub fn publish_catalog_cut(&self, cut: CatalogCut, checkpoint: CatalogCheckpoint) -> Result<()> {
+        if checkpoint.boundary > cut.through {
+            return Err(invalid("The catalog checkpoint is beyond its installed prefix"));
+        }
         let mut value = self.value.write();
-        match value.catalog_publication {
-            CatalogPublication::Installed(previous) => {
-                if cut.storage_version != previous.storage_version || cut.storage_epoch != previous.storage_epoch
-                    || cut.replica_epoch != previous.replica_epoch || cut.through < previous.through
-                {
-                    return Err(invalid("Installed catalog prefix changed history or moved backwards"));
-                }
-                if cut == previous { return Ok(()); }
+        if let Some(previous) = value.catalog_publication {
+            if cut.storage_version != previous.cut.storage_version || cut.storage_epoch != previous.cut.storage_epoch
+                || cut.replica_epoch != previous.cut.replica_epoch || cut.through < previous.cut.through
+            {
+                return Err(invalid("Installed catalog prefix changed history or moved backwards"));
             }
-            CatalogPublication::Untracked => {}
+            if cut == previous.cut {
+                if checkpoint.boundary != previous.checkpoint.boundary || checkpoint.root != previous.checkpoint.root {
+                    return Err(invalid("The installed catalog prefix already names another checkpoint"));
+                }
+                return Ok(());
+            }
         }
         let mut next = value.as_ref().clone();
-        next.catalog_publication = CatalogPublication::Installed(cut);
+        next.catalog_publication = Some(CatalogPublication { cut, checkpoint });
         let next = Arc::new(next);
         *self.published.lock() = Some(Arc::clone(&next));
         *value = next;
@@ -391,6 +387,34 @@ fn invalid(message: impl std::fmt::Display) -> Anomaly { Anomaly::incorrect("rtd
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_published_snapshot_keeps_its_announced_checkpoint() {
+        use rtdb_types::{StorageEpoch, StorageVersion};
+
+        let state = PartitionState::empty(TrieConfig::default()).unwrap();
+        let cut = CatalogCut {
+            storage_version: StorageVersion(1), storage_epoch: StorageEpoch(0),
+            replica_epoch: StorageEpoch(0), through: ReplicaPosition(5),
+        };
+        let root = CatalogCheckpoint { boundary: ReplicaPosition(3), root: [1; 32] };
+        let next = CatalogCheckpoint { boundary: ReplicaPosition(7), root: [2; 32] };
+        assert!(state.publish_catalog_cut(cut, next).is_err());
+        assert!(state.current_published_snapshot().is_none());
+
+        state.publish_catalog_cut(cut, root).unwrap();
+        let held = state.published_snapshot(cut).unwrap();
+        let later = CatalogCut { through: ReplicaPosition(8), ..cut };
+        state.publish_catalog_cut(later, next).unwrap();
+
+        let held_checkpoint = held.catalog_checkpoint().unwrap();
+        assert_eq!(held_checkpoint.boundary, root.boundary);
+        assert_eq!(held_checkpoint.root, root.root);
+        assert_eq!(held.catalog_cut(), Some(cut));
+        let current = state.current_published_snapshot().unwrap();
+        assert_eq!(current.catalog_checkpoint().unwrap().root, next.root);
+        assert_eq!(current.catalog_cut(), Some(later));
+    }
 
     #[test]
     fn a_frozen_cut_is_absorbed_while_later_writes_stay_live() {

@@ -3192,7 +3192,7 @@ impl PartitionScan {
             // without a recency, the selection prunes nothing by time.
             let trie_recency = if trie.fork_cap.is_some() { None } else { Some(recency(trie.key.recency())?) };
             combined.push(PageSummary { page_index: u32::try_from(index).map_err(|error| invalid("file-count", error))?, temporal,
-                recency: trie_recency, iid_range: Some(path_range(trie.key.part())?) });
+                recency: trie_recency, iid_range: Some(path_range(trie.key.part())?), iid_filter: None });
         }
         let slug = self.snapshot.table_entry(table).map(|entry| entry.slug.clone());
         let mut pages = PageDescriptors::default();
@@ -3217,7 +3217,7 @@ impl PartitionScan {
                 };
                 let temporal = summarize_headers(rows.headers.iter().copied());
                 pages.push(Page { lower, upper, priority, source: PageSource::Live { table: Arc::clone(segment), rows }, content_matches: true, unread: None,
-                    summary: PageSummary { page_index: 0, temporal, recency: Some(Timestamp::MAX), iid_range: Some((lower, upper)) } }, &self.execution.context.memory)
+                    summary: PageSummary { page_index: 0, temporal, recency: Some(Timestamp::MAX), iid_range: Some((lower, upper)), iid_filter: None } }, &self.execution.context.memory)
             })?;
         }
         let live_count = pages.entries.len();
@@ -3338,7 +3338,7 @@ impl PartitionScan {
                         pages.push(Page { lower, upper, priority: live_segment_count + index, content_matches, unread,
                             source: PageSource::File { file, page: *data_page_index, trie: Arc::clone(&trie_key), cap: trie.fork_cap },
                             summary: PageSummary { page_index: 0, temporal,
-                                recency: trie.fork_cap.is_none().then_some(visit.recency), iid_range: Some((lower, upper)) } }, &self.execution.context.memory)?
+                                recency: trie.fork_cap.is_none().then_some(visit.recency), iid_range: Some((lower, upper)), iid_filter: None } }, &self.execution.context.memory)?
                     }
                 }
             }

@@ -7,7 +7,7 @@ use rtdb_index::{
     store::{StoreReads, store_key_span, store_keys_table, store_table},
 };
 use rtdb_storage::cache::BufferPool;
-use rtdb_temporal::time_map::{self, BATCHES, RECEIPTS, TimeLookup, batch_iid, receipt_iid};
+use rtdb_temporal::time_map::{self, TimeLookup, batch_iid, batches_table, receipt_iid, receipts_table};
 use rtdb_types::{
     Anomaly, AnomalyKind, Iid, MemoryBudget, MemoryReservation, OverloadCause, Result, StructFields, TableRef, Timestamp, Value,
     rtdb_v1::LabelScope,
@@ -168,7 +168,7 @@ pub async fn prefetch(
                 set.counts.insert((table.clone(), range.clone()), reader.count(table, range).await?);
             }
             ReadKey::Receipt { namespace, key } => {
-                let table = table_of(RECEIPTS);
+                let table = receipts_table();
                 let iid = receipt_iid(*namespace, key);
                 let events = reader.events(&table, (iid, iid), &mut |event| charge.event(event)).await?;
                 set.receipts.insert((*namespace, key.clone()), visible_at(&events, at.system_time).cloned());
@@ -189,7 +189,7 @@ pub async fn projected_basis(
 ) -> Result<u64> {
     let reader = Reader::new(head, storage, cut, Arc::clone(memory))?;
     let mut visible = 0u64;
-    reader.visit(&table_of(BATCHES), (Iid::MIN, batch_iid(cut.basis.position())), &mut |event| {
+    reader.visit(&batches_table(), (Iid::MIN, batch_iid(cut.basis.position())), &mut |event| {
         if let StoredOperation::Put(cells) = &event.operation
             && labels_meet(cells.get("labels"), &scope.read)
         {
@@ -382,12 +382,18 @@ impl<'a> Reader<'a> {
     }
 
     async fn batch_time(&self, head: &HeadState, pos: u64, charge: &mut ChargeEvent<'_>) -> Result<Option<Timestamp>> {
-        match time_map::lookup(head.snapshot.live().batch_times(), pos) {
+        let live = head.snapshot.live();
+        let flushed = match live.flushed() {
+            Some(key) => u64::try_from(key.tx_id.0).map_err(|error| {
+                Anomaly::fault("rtdb/query-flushed-position", error.to_string())
+            })?,
+            None => 0,
+        };
+        let target = match time_map::lookup(live.batch_times(), flushed, pos) {
             TimeLookup::Live(time) => return Ok(Some(time)),
-            TimeLookup::Flushed => {}
-        }
-        let table = table_of(BATCHES);
-        let target = batch_iid(pos);
+            TimeLookup::Predecessor { iid_hi } => iid_hi,
+        };
+        let table = batches_table();
         let mut found: Option<StoredEvent> = None;
         let mut offer = |event: StoredEvent| {
             if event.iid <= target && found.as_ref().is_none_or(|found| event.iid > found.iid) { found = Some(event); }
@@ -430,8 +436,6 @@ fn visible_at(events: &[StoredEvent], valid_at: Timestamp) -> Option<&StructFiel
         StoredOperation::Delete | StoredOperation::Erase | StoredOperation::Redacted => None,
     }
 }
-
-fn table_of((schema, table): (&str, &str)) -> TableRef { TableRef::new(schema, table) }
 
 fn key_bytes(value: &Value) -> Option<&[u8]> {
     match value {
