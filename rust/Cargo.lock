@@ -5062,6 +5062,7 @@ dependencies = [
  "rtdb-directory",
  "rtdb-fold",
  "rtdb-format",
+ "rtdb-identity",
  "rtdb-index",
  "rtdb-journal-logkeeper",
  "rtdb-lineage",

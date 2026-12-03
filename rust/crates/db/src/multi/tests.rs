@@ -664,6 +664,51 @@ fn put(key: u8, id: i64, text: &str) -> Transact {
 }
 
 
+async fn tls_identity(authority: &Arc<rtdb_identity::FakeAuthority>, cell: &str) -> rtdb_identity::NodeIdentity {
+    let subject = rtdb_identity::Subject {
+        node: rtdb_identity::NodeId(Uuid::new_v4()), scope: rtdb_identity::Scope::new(cell, "pool").unwrap(),
+        role: rtdb_identity::Role::Node,
+    };
+    rtdb_identity::NodeIdentity::obtain(&authority.caller(subject), authority.trust(), std::time::SystemTime::now()).await.unwrap()
+}
+
+struct Workers(Vec<(rtdb_identity::NodeId, std::net::SocketAddr)>);
+#[async_trait::async_trait]
+impl crate::WorkerDirectory for Workers {
+    async fn workers(&self, _: &crate::DomainId) -> Result<Vec<(rtdb_identity::NodeId, std::net::SocketAddr)>> { Ok(self.0.clone()) }
+}
+
+#[tokio::test]
+async fn a_holder_reaches_a_worker_over_mutual_tls_and_a_peer_of_another_cell_is_refused() {
+    use rtdb_identity::{Role, admit_any, admit_roles};
+    use rtdb_maintenance::jobs::{JobKind, JobReply, JobRequest, JobRoot};
+    let cell = Cell::new();
+    let authority = rtdb_identity::FakeAuthority::new(Arc::new(rtdb_identity::SystemClock), Duration::from_secs(3600)).unwrap();
+    let (worker, holder, stranger) = (tls_identity(&authority, "cell").await, tls_identity(&authority, "cell").await,
+        tls_identity(&authority, "other").await);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let workers = || Arc::new(Workers(vec![(worker.node(), listener.local_addr().unwrap())]));
+    let (holder_jobs, stranger_jobs) = (
+        crate::JobDispatcher::new(cell.storage.clone(), workers(), holder.client_config(admit_roles("cell", &[Role::Node])).unwrap()),
+        crate::JobDispatcher::new(cell.storage.clone(), workers(), stranger.client_config(admit_any()).unwrap()),
+    );
+    let cancellation = tokio_util::sync::CancellationToken::new();
+    let served = tokio::spawn({
+        let (storage, cancellation) = (cell.storage.clone(), cancellation.clone());
+        let tls = worker.server_config(admit_roles("cell", &[Role::Node])).unwrap();
+        async move { storage.serve_jobs(listener, tls, cancellation).await }
+    });
+    let request = JobRequest {
+        incarnation: *DATABASE.as_bytes(), root: JobRoot { through: 1, digest: [0; 32] },
+        job: JobKind::Compaction { table: table(), output: "unplanned".into() },
+    };
+    assert!(matches!(holder_jobs.dispatch(request.clone()).await.unwrap(), Some(JobReply::NotOffered)),
+        "the worker answers a holder of its cell");
+    assert!(stranger_jobs.dispatch(request).await.unwrap().is_none(), "the worker refuses a peer of another cell");
+    cancellation.cancel();
+    served.await.unwrap().unwrap();
+}
+
 #[tokio::test]
 async fn a_worker_builds_a_derived_artefact_at_the_holders_root_and_the_holder_records_it_once() {
     use rtdb_maintenance::jobs::{JobBuilder, JobKind, JobReply};

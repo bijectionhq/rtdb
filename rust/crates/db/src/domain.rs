@@ -17,12 +17,14 @@ use uuid::Uuid;
 use crate::{MultiDatabase, MultiOptions, journal::Stream, multi::fork::ForkMarker};
 
 mod collection;
+mod dispatch;
 mod jobs;
 mod versioned;
 
 pub use collection::Collected;
 pub(crate) use collection::{register_roots, registered_root, unregister_roots};
 pub(crate) use jobs::DomainJobs;
+pub use dispatch::{JobDispatcher, WorkerDirectory};
 use versioned::delete_missing_ok;
 
 pub use rtdb_crypt::StorageDomain as DomainId;

@@ -180,6 +180,11 @@ pub struct WritePipeline {
 }
 
 impl WritePipeline {
+    /// The root this holder's jobs are planned at (`MultiDatabase::job_root`).
+    pub async fn job_root(&self) -> Option<rtdb_maintenance::jobs::JobRoot> {
+        self.database.lock().await.job_root()
+    }
+
     pub async fn store_version_hold(
         &self, reader: [u8; 32], request: StoreVersionHoldRequest,
     ) -> Result<StoreVersionHoldReply> {
