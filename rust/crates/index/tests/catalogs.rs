@@ -231,3 +231,11 @@ fn a_frozen_registry_takes_the_statistics_folded_since_and_no_later_table() {
     assert_eq!(announced.metadata(&docs), Some(&stats));
     assert!(announced.entry(&later).is_none() && announced.metadata(&later).is_none());
 }
+
+#[test]
+fn a_catalog_refuses_to_adopt_an_oid_another_table_holds() {
+    let (batches, docs) = (TableRef::new("rtdb", "batches"), TableRef::new("public", "docs"));
+    let held = TableCatalog::default().with_entries_for([batches]).unwrap();
+    let elsewhere = TableCatalog::default().with_entries_for([docs]).unwrap();
+    assert!(held.with_allocations_of(&elsewhere).is_err(), "two tables never share an oid");
+}

@@ -37,12 +37,14 @@ pub enum CatalogApplyOutcome {
 }
 
 impl HeadState {
-    /// The head of a database no flush has announced yet: an empty catalog named under `incarnation` and an empty live
-    /// index.
+    /// The head of a database no flush has announced yet: a catalog named under `incarnation` and an empty live index.
+    /// Its registry holds the batch-time table alone, which a flush publishes though no transaction writes it.
     pub fn empty(
         incarnation: Incarnation, meta: FoldMeta, store: &Arc<dyn ObjectStore>, cache: Arc<PageCache>, config: TrieConfig, lineage_keys: LineageKeys,
     ) -> Self {
-        let catalog = BoundedCatalog::empty(incarnation, TableCatalog::default(), store, lineage_keys.object_names().clone(), cache);
+        let registry = TableCatalog::default().with_entries_for([rtdb_temporal::time_map::batches_table()])
+            .expect("the batch-time table is a supported name");
+        let catalog = BoundedCatalog::empty(incarnation, registry, store, lineage_keys.object_names().clone(), cache);
         let snapshot = Snapshot::new(Arc::default(), Arc::clone(catalog.table_catalog()), Arc::new(LiveIndex::new(None, config)), lineage_keys);
         Self { snapshot, catalog: Arc::new(catalog), meta: Arc::new(meta) }
     }
@@ -313,7 +315,7 @@ mod tests {
         let memory = MemoryBudget::new(1 << 24);
         let live = put(&put(&LiveIndex::new(None, TrieConfig::default()), &docs(), 1, &memory), &other(), 2, &memory).seal();
         let empty = empty(store);
-        let registered = empty.catalog.with_allocations_of(&TableCatalog::default().with_entries_for([docs(), other()]).unwrap()).unwrap();
+        let registered = empty.catalog.with_allocations_of(&empty.catalog.table_catalog().with_entries_for([docs(), other()]).unwrap()).unwrap();
         let head = HeadState::from_parts(registered, Arc::clone(&empty.meta), live, LineageKeys::for_tests()).unwrap();
         let first = head.step(Pos(3), &flush(docs(), 2, 10)).unwrap();
         (first.clone(), first.step(Pos(4), &flush(other(), 2, 11)).unwrap())

@@ -139,6 +139,8 @@ impl TableCatalog {
                 Some(held) if held.oid == entry.oid => {}
                 Some(held) if held.oid > entry.oid =>
                     return Err(invalid(format!("Table {} would move back to an older oid", entry.table))),
+                _ if next.table_of(entry.oid).is_some_and(|held| *held != entry.table) =>
+                    return Err(invalid(format!("Table {} would take an oid another table holds", entry.table))),
                 _ => { next.entries.insert(entry.table.clone(), entry.clone()); }
             }
         }
