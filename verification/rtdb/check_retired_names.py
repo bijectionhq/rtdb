@@ -16,8 +16,11 @@ MANIFESTS = {"verification/rtdb/OWNERS.tsv", "verification/rtdb/inventory.tsv", 
 
 
 def model_name(path):
-    if path.name == "area.json" and "verification/verus/" in str(path):
-        return path.parent.name
+    if path.is_relative_to("verification/verus"):
+        if path.name == "area.json":
+            return path.parent.name
+        if path.suffix == ".rs":
+            return None
     if path.name.endswith(".lean.in"):
         return path.name.removesuffix(".lean.in")
     if path.suffix in MODEL_SUFFIXES:
@@ -134,6 +137,16 @@ class RetirementTests(unittest.TestCase):
         self.assertEqual(list(references("area.json", ['{"summary": "LegacyGraph admission."}'], patterns)), [])
         self.assertEqual(list(references("guide.md", ["[Old model](verification/alloy/LegacyGraph.als)"], patterns)),
                          [(1, "verification/alloy/LegacyGraph.als")])
+
+    def test_retired_verus_sources_require_a_file_reference(self):
+        area = "verification/verus/obsolete"
+        rows = [dict(path=f"{area}/{name}", area="-", state="retired")
+                for name in ("area.json", "fixture_contract.rs", "fixture_step.rs")]
+        patterns = tuple(word_pattern(words) for words in retired_patterns(rows))
+        self.assertEqual(list(references("area.json", ['{"fixture_contract": ["proof::fixture_step::check"]}'], patterns)), [])
+        self.assertEqual(list(references("guide.md", [f"[Old source]({area}/fixture_contract.rs)"], patterns)),
+                         [(1, f"{area}/fixture_contract.rs")])
+        self.assertEqual(list(references("guide.md", ["The `obsolete` area"], patterns)), [(1, "obsolete")])
 
 
 def main():
