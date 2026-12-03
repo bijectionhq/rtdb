@@ -48,8 +48,7 @@ fn options() -> NodeOptions {
     let mut options = NodeOptions::default();
     options.replication.assertion_interval = Duration::from_millis(1);
     options.replication.election_seed = 1;
-    options.replication.flush_timeout = Duration::from_secs(3600);
-    options.replication.rows_per_block = 10_000;
+    options.replication.flush_max_age = Duration::from_secs(3600);
     options.automatic_compaction = false;
     options.automatic_gc = false;
     options

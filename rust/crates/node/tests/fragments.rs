@@ -89,8 +89,7 @@ async fn start() -> (Node, tokio::task::JoinHandle<Result<()>>, Arc<Loopback>) {
     options.membership = Membership::Placed;
     options.replication.assertion_interval = Duration::from_millis(1);
     options.replication.election_seed = 1;
-    options.replication.flush_timeout = Duration::from_secs(3600);
-    options.replication.rows_per_block = 100_000;
+    options.replication.flush_max_age = Duration::from_secs(3600);
     options.automatic_compaction = false;
     options.automatic_gc = false;
     options.trie = rtdb_trie::TrieConfig::new(16, 32).unwrap();

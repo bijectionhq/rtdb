@@ -24,7 +24,7 @@ from source_gate import require_phase_two
 OBSERVATIONS = ("sorted-iids", "history", "iid-join", "iid-intersect", "patch")
 REFERENCE_FILES = ("execution.json", "runtime-artifacts.json", "inputs.json", "process.json", "stdout.log", "stderr.log")
 MAX_RECEIPT_BYTES = 64 * 1024 * 1024
-SETTINGS = {"timezone": "Europe/London", "rows_per_block": 200, "file_size_target": 16 * 1024,
+SETTINGS = {"timezone": "Europe/London", "file_size_target": 16 * 1024,
             "automatic_compaction": False, "automatic_gc": False, "plain_compaction": True}
 COMPACTED_ROOT = PurePosixPath("storage/v06/tables")
 PATCH_SQL = "PATCH INTO readings FOR VALID_TIME FROM TIMESTAMP '2020-01-03T00:00:00Z' RECORDS {_id: 7, extra: 1}"

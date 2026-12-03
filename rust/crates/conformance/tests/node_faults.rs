@@ -50,7 +50,7 @@ fn options(directory: &std::path::Path) -> NodeOptions {
     options.automatic_gc = false;
     options.compaction_threads = 0;
     options.replication.assertion_interval = Duration::from_millis(10);
-    options.replication.flush_timeout = Duration::from_secs(3600);
+    options.replication.flush_max_age = Duration::from_secs(3600);
     options.replication.election_seed = 42;
     options
 }
@@ -148,10 +148,6 @@ async fn follower_cursor_during_collection(expire: bool) {
     let mut writer_options = options(directory.path());
     writer_options.compaction_threads = 1;
     writer_options.automatic_gc = true;
-    if expire {
-        writer_options.garbage.blocks_to_keep = 1;
-        writer_options.garbage.garbage_lifetime = chrono::TimeDelta::zero();
-    }
     let writer_resources = Arc::new(NativeResources::default().with_local_log_clock(clock.clone(), true));
     let writer_services = NodeServices {
         resources: FaultResources::new(writer_resources, schedule.clone()),

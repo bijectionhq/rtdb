@@ -371,7 +371,10 @@ pub(crate) fn release_unavailable() -> Anomaly {
 mod tests {
     use std::{
         num::NonZeroU64,
-        sync::atomic::{AtomicBool, Ordering},
+        sync::{
+            Arc,
+            atomic::{AtomicBool, Ordering},
+        },
     };
 
     use rtdb_tx::transact::{
@@ -767,8 +770,7 @@ mod tests {
         *carrier.observation.lock().await = None;
         {
             let mut state = driver.state.lock().await;
-            let checkpoint = state.encode_checkpoint().unwrap();
-            *state = TransactState::decode_checkpoint(&checkpoint, state.head().cut()).unwrap();
+            *state = TransactState::new(state.head().clone(), Arc::clone(state.memory()));
         }
         assert_eq!(
             release.dispose(registration).await.unwrap(),

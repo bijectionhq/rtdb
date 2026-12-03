@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use prost_types::Any;
-use rtdb_maintenance::{GarbageConfig, MergeConfig};
+use rtdb_maintenance::MergeConfig;
 use rtdb_query::QueryOptions;
 use rtdb_replication::{DriverStatus, ReplicationConfig, TermHandle};
 use rtdb_trie::TrieConfig;
@@ -32,7 +32,6 @@ pub struct NodeOptions {
     pub footprint_grants: rtdb_tx::FootprintGrantOptions,
     pub compaction: MergeConfig,
     pub compaction_threads: usize,
-    pub garbage: GarbageConfig,
     pub automatic_compaction: bool,
     pub automatic_gc: bool,
     /// Concurrent artefact builds per database; 0 turns the artefact lane off.
@@ -62,7 +61,7 @@ impl Default for NodeOptions {
             command_capacity: 64, file_size_target: 100 * 1024 * 1024, trie: TrieConfig::default(), query: QueryOptions::default(),
             replication: ReplicationConfig::default(), footprint_grants: rtdb_tx::FootprintGrantOptions::default(), compaction: MergeConfig::default(),
             compaction_threads: Self::default_compaction_threads(|_| None),
-            garbage: GarbageConfig::default(), automatic_compaction: true, automatic_gc: true,
+            automatic_compaction: true, automatic_gc: true,
             artefact_threads: 1, automatic_artefacts: true, scan_acceleration: true }
     }
 }
@@ -133,8 +132,7 @@ mod tests {
     #[test]
     fn embedded_defaults_are_the_reference_library_defaults() {
         let options = NodeOptions::default();
-        assert_eq!(options.replication.rows_per_block, 102_400);
-        assert_eq!(options.replication.flush_timeout, Duration::from_secs(15 * 60));
+        assert_eq!(options.replication.flush_max_age, Duration::from_secs(15 * 60));
         assert_eq!(options.compaction_threads, NodeOptions::default_compaction_threads(|_| None));
     }
 

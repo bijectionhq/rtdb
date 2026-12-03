@@ -123,7 +123,7 @@ async fn sealed_directory_points_survive_missing_history_relocation_and_erase() 
     let mut options = NodeOptions::default();
     options.replication.election_seed = 1;
     options.replication.assertion_interval = Duration::from_millis(1);
-    options.replication.flush_timeout = Duration::from_secs(3600);
+    options.replication.flush_max_age = Duration::from_secs(3600);
     options.automatic_gc = false;
     options.automatic_compaction = false;
     options.automatic_artefacts = false;

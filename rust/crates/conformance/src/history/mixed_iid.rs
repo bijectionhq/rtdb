@@ -30,9 +30,8 @@ async fn open(directory: &Path, clock: Arc<FixtureClock>) -> Result<RunningNode,
     let resources = Arc::new(NativeResources::default().with_local_log_clock(clock.clone(), false));
     RunningNode::open_configured(directory, clock, Arc::new(Reads::default()), resources, false, |options| {
         options.default_timezone = "Europe/London".into();
-        options.replication.rows_per_block = 200;
         options.file_size_target = 16 * 1024;
-        options.replication.flush_timeout = Duration::from_secs(2 * 366 * 24 * 60 * 60);
+        options.replication.flush_max_age = Duration::from_secs(2 * 366 * 24 * 60 * 60);
     }).await
 }
 
@@ -511,7 +510,7 @@ async fn observe_reopened(
         "binary_sha256":crate::controls::digest_file(&std::env::current_exe()?)?,
         "artifact_revision":env!("RTDB_CONFORMANCE_REVISION"),"source_dirty":env!("RTDB_CONFORMANCE_DIRTY")!="false",
         "execution_complete":true,"complete_parity":false,
-        "settings":{"timezone":"Europe/London","rows_per_block":200,"file_size_target":16384,
+        "settings":{"timezone":"Europe/London","file_size_target":16384,
             "automatic_compaction":false,"automatic_gc":false,"plain_compaction":true},
         "rewritten_files":rewritten,"live_layout":layout,"control":control,"mixed":mixed});
     if let FirstIngest::Recovered(replay) = first {

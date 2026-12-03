@@ -4348,14 +4348,9 @@ impl NativeSession {
             floor.require_transactions(&context, present, None).await?;
         }
         let lease = context.catalog.read_lease();
-        // Superseded files are retained for the garbage window alone, as in XTDB, so a witness is bounded by this read's
-        // own lifetime, never past the window, and by a provider's lease where the store has one; an expired provider
-        // lease issues no witness.
         let clock = Arc::clone(&node.factory.clock);
         let now = clock.monotonic_micros();
-        // A negative garbage lifetime, which XTDB accepts, retains superseded files for no time at all.
-        let lifetime = OWNED_READ_LIFETIME.min(node.factory.options.garbage.garbage_lifetime.to_std().unwrap_or(Duration::ZERO));
-        let deadline = now.saturating_add(i64::try_from(lifetime.as_micros()).unwrap_or(i64::MAX));
+        let deadline = now.saturating_add(i64::try_from(OWNED_READ_LIFETIME.as_micros()).unwrap_or(i64::MAX));
         let lease_remaining = lease.as_ref().map(|lease| lease.local_cutoff().map_or(0, |cutoff| {
             i64::try_from(cutoff.saturating_duration_since(std::time::Instant::now()).as_micros()).unwrap_or(i64::MAX)
         }));

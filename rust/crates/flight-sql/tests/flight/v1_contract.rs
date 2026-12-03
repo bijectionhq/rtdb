@@ -3903,7 +3903,7 @@ async fn rtdb_v1_default_startup_fences_both_arms_and_recovers_receipts() {
             default_v1_serving: true,
             ..Default::default()
         };
-        options.replication.rows_per_block = 4;
+        options.replication.flush_max_age = Duration::from_millis(100);
         options
     };
     let start = || {

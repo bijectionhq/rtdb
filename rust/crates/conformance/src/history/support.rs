@@ -50,7 +50,7 @@ impl RunningNode {
         options.automatic_compaction = false; options.automatic_gc = false;
         options.compaction_threads = 1;
         options.replication.assertion_interval = Duration::from_millis(10);
-        options.replication.flush_timeout = Duration::from_secs(24 * 60 * 60);
+        options.replication.flush_max_age = Duration::from_secs(24 * 60 * 60);
         options.replication.election_seed = 42;
         configure(&mut options);
         let resources = Arc::new(CountingResources { inner: resources, reads });
