@@ -74,6 +74,31 @@ theorem fresh_stats_agree_on_equal_retained_rows {Row : Type}
   · simp [freshPlanningStats, erased, retained table erased]
   · simp [freshPlanningStats, erased, otherTables table erased]
 
+structure IssuedErase where
+  issuer : Nat
+  position : Nat
+  systemTime : Int
+
+def ledgerCovers (through : Nat → Nat) (erase : IssuedErase) : Prop :=
+  erase.position ≤ through erase.issuer
+
+theorem ledger_coverage_survives_prefix_extension (before after : Nat → Nat) (erase : IssuedErase)
+    (extended : ∀ issuer, before issuer ≤ after issuer) (covered : ledgerCovers before erase) :
+    ledgerCovers after erase :=
+  Nat.le_trans covered (extended erase.issuer)
+
+theorem equal_or_earlier_erase_time_does_not_certify_ledger_coverage :
+    ¬ ∀ (through : Nat → Nat) (observed pending : IssuedErase),
+      ledgerCovers through observed → pending.systemTime ≤ observed.systemTime → ledgerCovers through pending := by
+  intro timestampsSuffice
+  let through (issuer : Nat) : Nat := if issuer = 1 then 4 else 0
+  let observed : IssuedErase := ⟨1, 4, 10⟩
+  let pending : IssuedErase := ⟨2, 1, 10⟩
+  have seen : ledgerCovers through observed := by simp [ledgerCovers, through, observed]
+  have sameTime : pending.systemTime ≤ observed.systemTime := by decide
+  have covered := timestampsSuffice through observed pending seen sameTime
+  simp [ledgerCovers, through, pending] at covered
+
 #print axioms invalidate_idempotent
 #print axioms invalidate_preserves_row_count
 #print axioms invalidate_after_projection
@@ -81,5 +106,7 @@ theorem fresh_stats_agree_on_equal_retained_rows {Row : Type}
 #print axioms local_invalidation_can_change_unrelated_flush
 #print axioms fresh_stats_without_retained_rows_are_unavailable
 #print axioms fresh_stats_agree_on_equal_retained_rows
+#print axioms ledger_coverage_survives_prefix_extension
+#print axioms equal_or_earlier_erase_time_does_not_certify_ledger_coverage
 
 end RTDB.Repr.Catalog.Statistics
