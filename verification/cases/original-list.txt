@@ -147,7 +147,6 @@ lean-gateway-replay-baseline
 lean-gateway-replay-malformed-skips-key
 lean-gateway-replay-renew-deadline
 lean-gateway-replay-reset-ordinal
-lean-generated-trace
 lean-generation-retention-authorize-current-generation-only
 lean-generation-retention-baseline
 lean-generation-retention-close-drops-inflight
@@ -345,7 +344,6 @@ lean-shared-plans-baseline
 lean-shared-plans-evict-without-release
 lean-shared-plans-explain-enters-cache
 lean-shared-plans-serve-without-replay
-lean-shared-trace
 lean-snapshot-ownership-acquire-after-retirement
 lean-snapshot-ownership-baseline
 lean-snapshot-ownership-release-with-another-reader

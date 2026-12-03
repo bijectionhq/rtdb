@@ -23,6 +23,19 @@ theorem timestamp_only_cannot_order_a_batch :
     first.time = next.time ∧ orderedAfter first next = true ∧ orderedAfter next first = false := by
   decide
 
+theorem a_later_put_overrides_only_its_span_after_a_same_batch_delete :
+    let history : List (Event Nat Nat) := [
+      ⟨0, ⟨1, 0⟩, .put 20 ⟨0, 10⟩⟩,
+      ⟨0, ⟨2, 0⟩, .delete ⟨3, 7⟩⟩,
+      ⟨0, ⟨2, 1⟩, .put 35 ⟨5, 8⟩⟩]
+    let basis : Basis := ⟨2, 2, 3⟩
+    [(1, 6), (2, 2), (2, 3), (2, 5), (2, 7), (2, 8), (2, 10)].map
+        (fun (system, valid) => visibleValue history basis 0 system valid) =
+      [some 20, some 20, none, some 35, some 35, some 20, none] := by
+  simp [visibleValue, winner, liveEvents, inCut, liveIn, gated, erases, Event.earlier,
+    Event.covers, Event.time, Event.ordinal, newestFirst, Operation.valid, Operation.isErase,
+    Operation.erasesAt, RTDB.Core.Span.mem, List.mergeSort]
+
 theorem adjacent_spans_at_one_system_end_form_one_row :
     Segments.coalesce [(⟨0, 5⟩, 2), (⟨5, 10⟩, 2)] = [(⟨0, 10⟩, 2)] := by
   rfl

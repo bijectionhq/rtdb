@@ -111,9 +111,6 @@
             "stdout_contains": {
               "type": "string"
             },
-            "generated_temporal_trace": {
-              "type": "boolean"
-            },
             "failed_theorems": {
               "$ref": "#/$defs/strings"
             }

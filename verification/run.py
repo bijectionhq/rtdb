@@ -5,7 +5,6 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import random
 import re
 import shutil
 import signal
@@ -501,11 +500,6 @@ def verify_lean_case(args, scratch, case):
     command = [args.lean, *case["args"]]
     expect = case["expect"]
     stdout_contains = expect.get("stdout_contains")
-    if expect.get("generated_temporal_trace"):
-        generated = args.evidence / "temporal-seed-52544442.tsv"
-        count = write_generated_temporal_trace(generated)
-        command.append(str(generated))
-        stdout_contains = f"{count} trace observations match"
     result = run_case(command, directory, args.evidence, name, env)
     if "failed_theorems" in expect:
         path = Path(case["files"][0])
@@ -574,50 +568,6 @@ def verify_registered(args, scratch, cases, *tools):
     for case in cases:
         if case["tool"] in tools:
             runners[case["tool"]](args, scratch, case)
-
-
-def write_generated_temporal_trace(path):
-    rng = random.Random(0x52544442)
-    lines = []
-    observations = 0
-    for case in range(128):
-        lines.append(("case", f"generated_{case}"))
-        facts = []
-        for commit in range(1, 6):
-            for _ in range(rng.randrange(1, 6)):
-                key = rng.randrange(4)
-                lower = rng.randrange(-10, 31)
-                upper = lower + rng.randrange(0, 12)
-                operation = rng.choice(("put", "put", "put", "delete", "erase"))
-                value = rng.randrange(1_000)
-                line = (operation, commit, key)
-                if operation != "erase":
-                    line += (lower, upper)
-                if operation == "put":
-                    line += (value,)
-                lines.append(line)
-                facts.append((commit, key, operation, lower, upper, value))
-        for _ in range(32):
-            horizon = rng.randrange(1, 6)
-            system = rng.randrange(1, horizon + 1)
-            key = rng.randrange(4)
-            candidates = [bound for _, _, op, lower, upper, _ in facts
-                          if op != "erase" for bound in (lower, upper)]
-            valid = rng.choice(candidates) if candidates else 0
-            expected = "none"
-            for commit, subject, operation, lower, upper, value in reversed(facts):
-                if commit > horizon or subject != key:
-                    continue
-                if operation == "erase":
-                    break
-                if commit <= system and lower <= valid < upper:
-                    if operation == "put":
-                        expected = value
-                    break
-            lines.append(("expect", horizon, system, key, valid, expected))
-            observations += 1
-    path.write_text("".join("\t".join(map(str, line)) + "\n" for line in lines))
-    return observations
 
 
 def replay_bounded_worker_stack(args, source):

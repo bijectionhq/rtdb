@@ -397,7 +397,7 @@ verification/lean/SnapshotOwnership.lean	-	lean	port	r-w3-reclaim	RTDB.Reclaim.G
 verification/lean/StagedPrefix.lean	-	lean	port	r-w1-core	RTDB.Core.Resolve	design	retired
 verification/lean/SystemTime.lean	-	lean	port	r-w4-temporal	RTDB.Core.History.Time (f31c593176)	design	retired
 verification/lean/TableSlugs.lean	-	lean	keep	r-w4-query	RTDB.Query	inferred	active
-verification/lean/Trace.lean	-	lean	port	r-w4-temporal	RTDB.Trace.Temporal	design	active
+verification/lean/Trace.lean	-	lean	port	r-w4-temporal	RTDB.Trace.Temporal (3b4884688c, f31c593176)	design	retired
 verification/lean/TrieSiblingOrder.lean	-	lean	port	r-w5-compaction	RTDB.Repr.Heap / Den / Layout	design	active
 verification/lean/TrieWirePaths.lean	-	lean	port	r-w5-compaction	RTDB.Repr.Heap / Den / Layout	design	active
 verification/lean/TypeJoin.lean	-	lean	keep	r-w4-query	RTDB.Query	inferred	active
