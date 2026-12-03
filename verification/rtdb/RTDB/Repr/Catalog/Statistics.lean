@@ -50,10 +50,36 @@ theorem local_invalidation_can_change_unrelated_flush
   apply present
   simpa [writeStats, invalidate, different] using (congrArg TableStats.sketches same).symm
 
+def freshPlanningStats {Row : Type} (affected : List Nat) (image : Image)
+    (retainedRows : Nat → Option (List Row)) (sketch : List Row → List Nat) : Nat → Option TableStats :=
+  fun table =>
+    if table ∈ affected then (retainedRows table).map fun rows => ⟨rows.length, sketch rows⟩
+    else some (image table)
+
+theorem fresh_stats_without_retained_rows_are_unavailable {Row : Type}
+    (affected : List Nat) (image : Image) (retainedRows : Nat → Option (List Row))
+    (sketch : List Row → List Nat) (table : Nat) (erased : table ∈ affected)
+    (unavailable : retainedRows table = none) :
+    freshPlanningStats affected image retainedRows sketch table = none := by
+  simp [freshPlanningStats, erased, unavailable]
+
+theorem fresh_stats_agree_on_equal_retained_rows {Row : Type}
+    (affected : List Nat) (left right : Image) (leftRows rightRows : Nat → Option (List Row))
+    (sketch : List Row → List Nat)
+    (otherTables : ∀ table ∉ affected, left table = right table)
+    (retained : ∀ table ∈ affected, leftRows table = rightRows table) :
+    freshPlanningStats affected left leftRows sketch = freshPlanningStats affected right rightRows sketch := by
+  funext table
+  by_cases erased : table ∈ affected
+  · simp [freshPlanningStats, erased, retained table erased]
+  · simp [freshPlanningStats, erased, otherTables table erased]
+
 #print axioms invalidate_idempotent
 #print axioms invalidate_preserves_row_count
 #print axioms invalidate_after_projection
 #print axioms replay_after_invalidation_agrees
 #print axioms local_invalidation_can_change_unrelated_flush
+#print axioms fresh_stats_without_retained_rows_are_unavailable
+#print axioms fresh_stats_agree_on_equal_retained_rows
 
 end RTDB.Repr.Catalog.Statistics
