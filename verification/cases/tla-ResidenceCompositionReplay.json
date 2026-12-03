@@ -2,10 +2,10 @@
   "defaults": {
     "tool": "residence",
     "files": [
-      "verification/tla/ResidenceComposition.tla",
-      "verification/tla/ResidenceCompositionReplay.tla"
+      "verification/tla/RTDBReclaim.tla",
+      "verification/tla/RTDBReclaimReplay.tla"
     ],
-    "source": "verification/tla/ResidenceCompositionReplay.tla"
+    "source": "verification/tla/RTDBReclaimReplay.tla"
   },
   "cases": [
     {
@@ -556,11 +556,6 @@
     },
     {
       "name": "tlc-rtdb-reclaim-replay-retirement-before-floor",
-      "source": "verification/tla/RTDBReclaimReplay.tla",
-      "files": [
-        "verification/tla/RTDBReclaim.tla",
-        "verification/tla/RTDBReclaimReplay.tla"
-      ],
       "trace_file": "verification/traces/residence-composition.json",
       "operations": [
         {
@@ -582,11 +577,6 @@
     },
     {
       "name": "tlc-rtdb-reclaim-replay-retirement-during-fork-prepare",
-      "source": "verification/tla/RTDBReclaimReplay.tla",
-      "files": [
-        "verification/tla/RTDBReclaim.tla",
-        "verification/tla/RTDBReclaimReplay.tla"
-      ],
       "trace_file": "verification/traces/residence-composition.json",
       "operations": [
         {
@@ -609,11 +599,6 @@
     },
     {
       "name": "tlc-rtdb-reclaim-replay-disposal-before-retirement-settlement",
-      "source": "verification/tla/RTDBReclaimReplay.tla",
-      "files": [
-        "verification/tla/RTDBReclaim.tla",
-        "verification/tla/RTDBReclaimReplay.tla"
-      ],
       "trace_file": "verification/traces/residence-composition.json",
       "operations": [
         {
@@ -638,11 +623,6 @@
     },
     {
       "name": "tlc-rtdb-reclaim-replay-receipt-attempt-after-install",
-      "source": "verification/tla/RTDBReclaimReplay.tla",
-      "files": [
-        "verification/tla/RTDBReclaim.tla",
-        "verification/tla/RTDBReclaimReplay.tla"
-      ],
       "trace_file": "verification/traces/residence-authorities.json",
       "operations": [
         {
@@ -667,11 +647,6 @@
     },
     {
       "name": "tlc-rtdb-reclaim-replay-floor-crosses-live-transport",
-      "source": "verification/tla/RTDBReclaimReplay.tla",
-      "files": [
-        "verification/tla/RTDBReclaim.tla",
-        "verification/tla/RTDBReclaimReplay.tla"
-      ],
       "trace_file": "verification/traces/residence-authorities.json",
       "operations": [
         {
@@ -701,30 +676,15 @@
     },
     {
       "name": "tlc-rtdb-reclaim-replay-base",
-      "source": "verification/tla/RTDBReclaimReplay.tla",
-      "files": [
-        "verification/tla/RTDBReclaim.tla",
-        "verification/tla/RTDBReclaimReplay.tla"
-      ],
       "trace_file": "verification/traces/residence-composition.json"
     },
     {
       "name": "tlc-rtdb-reclaim-replay-authority",
-      "source": "verification/tla/RTDBReclaimReplay.tla",
-      "files": [
-        "verification/tla/RTDBReclaim.tla",
-        "verification/tla/RTDBReclaimReplay.tla"
-      ],
       "trace_file": "verification/traces/residence-authorities.json",
       "project_trace": true
     },
     {
       "name": "tlc-rtdb-reclaim-replay-retirement-after-disposal",
-      "source": "verification/tla/RTDBReclaimReplay.tla",
-      "files": [
-        "verification/tla/RTDBReclaim.tla",
-        "verification/tla/RTDBReclaimReplay.tla"
-      ],
       "trace_file": "verification/traces/residence-composition.json",
       "operations": [
         {
@@ -749,11 +709,6 @@
     },
     {
       "name": "tlc-rtdb-reclaim-replay-fork-during-retirement",
-      "source": "verification/tla/RTDBReclaimReplay.tla",
-      "files": [
-        "verification/tla/RTDBReclaim.tla",
-        "verification/tla/RTDBReclaimReplay.tla"
-      ],
       "trace_file": "verification/traces/residence-composition.json",
       "operations": [
         {
