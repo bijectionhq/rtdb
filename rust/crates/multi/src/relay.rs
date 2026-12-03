@@ -19,6 +19,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
 use crate::agent::Agent;
+use crate::application::Lifecycle;
 use crate::peer::{self, Answer, Handler, Inc, Protocol, Request, Splice, Transport, Verdict, catalog_name};
 
 const VOUCH_WITHIN: Duration = Duration::from_secs(30);
@@ -54,6 +55,8 @@ pub struct Listeners { pub pgwire: SocketAddr, pub flight_sql: Option<SocketAddr
 
 pub struct NodeHandler {
     pub agent: Arc<Agent>,
+    /// The name lifecycle steps this node runs for the reconciler and operator tooling.
+    pub lifecycle: Arc<Lifecycle>,
     pub listeners: Listeners,
     pub vouches: Arc<Vouches>,
 }
@@ -89,6 +92,10 @@ impl Handler for NodeHandler {
                 Answer::Done
             }
             Request::Dispose { inc } => done(self.agent.dispose(inc).await),
+            Request::Lifecycle(request) => match crate::install::answer(&self.lifecycle, &peer, request).await {
+                Ok(outcome) => Answer::Lifecycle(outcome),
+                Err(error) => Answer::refused(&error),
+            },
         };
         let _ = peer::write_frame(&mut stream, &answer).await;
     }

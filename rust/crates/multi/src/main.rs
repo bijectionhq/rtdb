@@ -29,7 +29,7 @@ use tokio_util::sync::CancellationToken;
 
 const HELP: &str = "RTDB cell processes\n\n\
 Usage: rtdb-multi --build-info\n\
-       rtdb-multi node IDENTITY --table TABLE --journal HEX --config FILE --cache PATH --peer ADDR [--advertise-host HOST]\n\
+       rtdb-multi node IDENTITY --table TABLE --domain DOMAIN --journal HEX --config FILE --cache PATH --peer ADDR [--advertise-host HOST]\n\
                   --q-cell-ms MS --quota-bytes N --max-record-bytes N --max-batch-bytes N\n\
                   [--zone ZONE] [--formats N,N] [--park-after SECONDS] [--w-serve SECONDS] [--member-ttl SECONDS]\n\
                   [--max-holdings N] [--activations N] [--drain-per-second N] [--no-local-compaction] [--memory-limit BYTES]\n\
@@ -38,7 +38,8 @@ Usage: rtdb-multi --build-info\n\
                   [--k N] [--max-connections N] [--max-connections-per-database N] [--shutdown-grace SECONDS]\n\
        rtdb-multi reconcile IDENTITY --table TABLE --domains D,D [--drill-names NAME,NAME --config FILE]\n\
        rtdb-multi release IDENTITY --node ADDR --inc UUID [--to NODE-ID]\n\
-       rtdb-multi drain IDENTITY --node ADDR\n\n\
+       rtdb-multi drain IDENTITY --node ADDR\n\
+       rtdb-multi lifecycle IDENTITY --node ADDR --request JSON\n\n\
 IDENTITY is --trust FILE and either --identity-url URL (the issuance function; needs the `aws` feature) or\n\
 --certificate FILE --private-key FILE (a PKCS#8 DER key; the certificate is not renewed).\n\
 TABLE is file:PATH, or dynamodb:NAME (needs the `dynamodb` feature; RTDB_DYNAMODB_ENDPOINT points at DynamoDB Local).\n";
@@ -82,6 +83,11 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             operator(&arguments, Request::Release { inc, to }).await
         }
         "drain" => operator(&arguments, Request::Drain).await,
+        "lifecycle" => {
+            let request = serde_json::from_str(arguments.required("request")?)
+                .map_err(|error| usage(format!("--request is not a lifecycle request: {error}")))?;
+            operator(&arguments, Request::Lifecycle(request)).await
+        }
         _ => Err(usage(format!("Unknown command {command}"))),
     }
 }
@@ -118,6 +124,7 @@ async fn node(arguments: &Arguments) -> Result<()> {
     let allocation_limit_bytes = arguments.number("memory-limit", usize::MAX)?;
     let running = process::start_node(NodeSettings {
         identity, table, keepers, standing, residences, configuration, allocation_limit_bytes,
+        domain: Domain::new(arguments.required("domain")?),
         peer: arguments.address("peer")?,
         advertise_host: arguments.optional("advertise-host").map(str::to_owned),
         cache_dir: arguments.required("cache")?.into(),
@@ -192,6 +199,10 @@ async fn operator(arguments: &Arguments, request: Request) -> Result<()> {
     let dialer = Dialer::new(identity, Duration::from_secs(10))?;
     match dialer.request(arguments.required("node")?, &request).await?.0 {
         Answer::Done => Ok(()),
+        Answer::Lifecycle(outcome) => {
+            println!("{}", serde_json::to_string(&outcome).map_err(|error| Anomaly::fault("rtdb.multi/operator", error.to_string()))?);
+            Ok(())
+        }
         Answer::Refused { code, message } => Err(Anomaly::new(AnomalyCategory::Unavailable, code, message)),
         Answer::Verdict(verdict) => Err(Anomaly::fault("rtdb.multi/operator", format!("Unexpected answer {verdict:?}"))),
     }
@@ -340,7 +351,7 @@ impl Arguments {
         let own: &[&str] = match command {
             "help" | "--help" | "-h" => &[],
             "node" => &[
-                "table", "journal", "config", "cache", "peer", "advertise-host", "q-cell-ms", "quota-bytes", "max-record-bytes",
+                "table", "domain", "journal", "config", "cache", "peer", "advertise-host", "q-cell-ms", "quota-bytes", "max-record-bytes",
                 "max-batch-bytes", "zone", "formats", "park-after", "w-serve", "member-ttl", "max-holdings", "activations",
                 "drain-per-second", "no-local-compaction", "memory-limit",
             ],
@@ -352,6 +363,7 @@ impl Arguments {
             "reconcile" => &["table", "domains", "drill-names", "config"],
             "release" => &["node", "inc", "to"],
             "drain" => &["node"],
+            "lifecycle" => &["node", "request"],
             _ => return Err(usage(format!("Unknown command {command}"))),
         };
         let mut flags = BTreeMap::new();

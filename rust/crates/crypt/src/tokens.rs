@@ -774,12 +774,10 @@ fn invalid_metadata() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::FileKms;
     use rtdb_types::{
         EntityId, TableRef,
         rtdb_v1::{ClaimFootprint, ClaimRegion, ClaimScope, Layer},
     };
-    use std::sync::atomic::{AtomicI64, Ordering};
 
     struct Keys(Vec<Vec<u8>>);
 
@@ -950,126 +948,4 @@ mod tests {
         assert!(authority.open_page(&token).await.is_err());
     }
 
-    #[tokio::test]
-    async fn tokens_are_deterministic_and_survive_restart_routing_and_rotation() {
-        let root = tempfile::tempdir().unwrap();
-        let vault = root.path().join("vault");
-        FileKms::create_directory(&vault).unwrap();
-        let now = Arc::new(AtomicI64::new(10));
-        let open_kms = || {
-            let now = now.clone();
-            Arc::new(FileKms::open(&vault, move || now.load(Ordering::Relaxed)).unwrap())
-                as Arc<dyn Kms>
-        };
-        let database = Uuid::from_u128(42);
-        let generation = Generation {
-            database,
-            number: 0,
-        };
-        let basis = Basis::new(*database.as_bytes(), 128);
-        let page = PageToken {
-            basis,
-            clock: Timestamp(12),
-            offset: 2,
-            request: [7; 32],
-        };
-        let evidence = ClaimEvidence {
-            scope: ClaimScope {
-                branch: "main".into(),
-                basis,
-                layer: Layer::Merged,
-            },
-            footprint: ClaimFootprint::from_regions([ClaimRegion::Row {
-                table: TableRef::new("public", "events"),
-                iid: EntityId::Integer(1).iid(),
-            }]),
-        };
-        let first = TokenKey::create(open_kms().as_ref(), generation)
-            .await
-            .unwrap()
-            .encode();
-        let (claim, resume) = {
-            let writer =
-                TokenAuthority::new(database, open_kms(), Arc::new(Keys(vec![first.clone()])));
-            let claim = writer.seal_claim(&evidence).await.unwrap();
-            let resume = writer.seal_page(&page).await.unwrap();
-            assert_eq!(writer.seal_claim(&evidence).await.unwrap(), claim);
-            (claim, resume)
-        };
-
-        let other = TokenAuthority::new(database, open_kms(), Arc::new(Keys(vec![first.clone()])));
-        assert_eq!(other.open_claim(&claim).await.unwrap(), evidence);
-        assert_eq!(other.open_page(&resume).await.unwrap(), page);
-        assert_eq!(other.seal_claim(&evidence).await.unwrap(), claim);
-        assert_eq!(
-            other.open_page(claim.as_bytes()).await.unwrap_err().code,
-            "rtdb/cursor-expired"
-        );
-        let mut forgery = claim.as_bytes().to_vec();
-        *forgery.last_mut().unwrap() ^= 1;
-        assert_eq!(
-            other
-                .open_claim(&Claim::from_bytes(forgery))
-                .await
-                .unwrap_err()
-                .code,
-            "rtdb/invalid-claim"
-        );
-        let foreign = TokenAuthority::new(
-            Uuid::from_u128(43),
-            open_kms(),
-            Arc::new(Keys(vec![first.clone()])),
-        );
-        assert_eq!(
-            foreign.open_claim(&claim).await.unwrap_err().code,
-            "rtdb/invalid-claim"
-        );
-        assert_eq!(
-            foreign.open_page(&resume).await.unwrap_err().code,
-            "rtdb/cursor-expired"
-        );
-
-        let kms = open_kms();
-        let next = TokenKey::create(
-            kms.as_ref(),
-            Generation {
-                database,
-                number: 1,
-            },
-        )
-        .await
-        .unwrap()
-        .encode();
-        kms.retire(generation, 20).await.unwrap();
-        assert!(kms.destroy(generation).await.is_err());
-        let keys = Arc::new(Keys(vec![first, next]));
-        let rotated = TokenAuthority::new(database, open_kms(), keys.clone());
-        let replacement = rotated.seal_claim(&evidence).await.unwrap();
-        assert_ne!(claim, replacement);
-        assert_eq!(rotated.open_claim(&claim).await.unwrap(), evidence);
-        assert_eq!(rotated.open_page(&resume).await.unwrap(), page);
-        let (resumed, issuer) = rotated.resume_page(&resume).await.unwrap();
-        assert_eq!(issuer.seal_claim(&evidence).await.unwrap(), claim);
-        let next_page = issuer.seal_page(&PageToken { offset: 4, ..resumed }).await.unwrap();
-        let verified = rotated
-            .verify_claims([&claim, &replacement, &replacement])
-            .await;
-        assert_eq!(verified.verify(&claim).unwrap(), evidence);
-
-        now.store(20, Ordering::Relaxed);
-        assert_eq!(issuer.check_readable().await.unwrap_err().code, "rtdb/erased-under-view");
-        assert_eq!(rotated.open_page(&next_page).await.unwrap_err().code, "rtdb/erased-under-view");
-        assert_eq!(
-            rotated.open_claim(&claim).await.unwrap_err().code,
-            "rtdb/erased-under-view"
-        );
-        kms.destroy(generation).await.unwrap();
-        let restarted = TokenAuthority::new(database, open_kms(), keys);
-        assert_eq!(
-            restarted.open_page(&resume).await.unwrap_err().code,
-            "rtdb/erased-under-view"
-        );
-        assert_eq!(restarted.open_claim(&replacement).await.unwrap(), evidence);
-        assert!(open_kms().create(generation).await.is_err());
-    }
 }

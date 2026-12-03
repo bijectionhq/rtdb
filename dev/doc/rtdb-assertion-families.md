@@ -302,7 +302,6 @@ An approval worker authenticates the assigned target replay receipt and uses the
 The `protected_root_custody_identity` recovery action returns the Original placed history and logical family custody for the selected capture and manifest.
 The `endorse_protected_root_custody` recovery action takes the exact lowercase-hex `RFC1` body and the same manifest, then returns its SHA-256 and the endorsement.
 The reaper checks the recovery credential, organization, Original installation, accepted capture, incarnation, capture time and key namespace.
-The installed CellSecret stays in RTDB's reaper and node.
 Original custody orders the grant and its replay authorization together under `fenced-family-custody/<grant SHA-256>` and `fenced-family-replay/<replay binding SHA-256>` in the Original restore control table.
 The grant binds the deployment incarnation, placed history, family vault, Original and target installations, archive fence and frontier, exact target replay receipt and Root activation.
 The holder checks both exact signed rows at a fresh Original barrier after the retired frontier.

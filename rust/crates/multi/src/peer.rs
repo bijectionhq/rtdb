@@ -79,6 +79,8 @@ pub enum Request {
     Drain,
     /// The deadlines class: dispose of the ended `inc` (SPEC §5.8, step 5).
     Dispose { inc: Inc },
+    /// A name lifecycle step (SPEC §5.7 to §5.13), answered by the node's lifecycle handler (`install.rs`).
+    Lifecycle(crate::application::Request),
 }
 
 /// A node another process can dial: its id and, when known, its peer address.
@@ -104,6 +106,7 @@ pub enum Verdict {
 pub enum Answer {
     Verdict(Verdict),
     Done,
+    Lifecycle(crate::application::Outcome),
     Refused { code: String, message: String },
 }
 
@@ -119,7 +122,9 @@ pub fn admits(peer: &Certified, request: &Request) -> bool {
     match request {
         Request::Connect { .. } => matches!(peer.role, Role::Ingress | Role::Node),
         Request::Activate { .. } => matches!(peer.role, Role::Ingress | Role::Node | Role::Reconcile),
-        Request::Release { .. } | Request::Drain | Request::Dispose { .. } => matches!(peer.role, Role::Reconcile),
+        Request::Release { .. } | Request::Drain | Request::Dispose { .. } | Request::Lifecycle(_) => {
+            matches!(peer.role, Role::Reconcile)
+        }
     }
 }
 

@@ -22,6 +22,7 @@ use rtdb_directory::{NodeId as MemberNode, Pool, Quarantine, Read, RouteItem, Ro
 use rtdb_identity::{NodeIdentity, Standing};
 use rtdb_journal_logkeeper::{
     CellId, Classification, Epoch, HeadLin, JournalError, Keepers, LogHandle, NodeId, Placement, PoolId, Scope as LogScope,
+    node_name, parse_node,
 };
 use rtdb_lineage::Digest;
 use rtdb_node::{ApplicationPlacement, Database, MultiServing, Node};
@@ -265,13 +266,13 @@ impl Agent {
         let members = candidates::members(self.table.as_ref(), &self.pool, Read::Eventual).await.unwrap_or_default();
         let me = self.keepers.node().clone();
         let reachable = match &head.holder_node {
-            Some(holder) if !head.released && *holder != me => self.reachable(holder.as_str(), &members).await,
+            Some(holder) if !head.released && *holder != me => self.reachable(&node_name(holder), &members).await,
             _ => false,
         };
         let observed = head.epoch.unwrap_or(Epoch(0));
         let takeover = match head.classify(observed, &me, |_| reachable) {
             Classification::Gone => return Ok(Verdict::Gone { rescope: None }),
-            Classification::Redirect { to } => return Ok(Verdict::Redirect { to: Some(node_ref(to.as_str(), &members)) }),
+            Classification::Redirect { to } => return Ok(Verdict::Redirect { to: Some(node_ref(&node_name(&to), &members)) }),
             Classification::Wake => Takeover::Wake,
             Classification::Failover => Takeover::Failover,
             // This session holds a tenure it does not serve (an install that failed to release, or a holding the
@@ -290,7 +291,7 @@ impl Agent {
         match log.claim_serving(epoch).await {
             Ok(_) => {}
             Err(JournalError::Active { .. }) => {
-                let holder = head.holder_node.as_ref().map(|holder| node_ref(holder.as_str(), &members));
+                let holder = head.holder_node.as_ref().map(|holder| node_ref(&node_name(holder), &members));
                 return Ok(Verdict::HolderActive { holder });
             }
             // A competing claim sealed first: the next candidate finds its holder.
@@ -374,7 +375,7 @@ impl Agent {
     async fn replace_forged(&self, inc: Inc, observed: &Versioned<RouteItem>, head: &HeadLin) {
         let corrected = RouteItem {
             epoch: head.epoch.map_or(0, |epoch| epoch.0),
-            node: head.holder_node.as_ref().map_or_else(|| observed.value.node.clone(), |holder| MemberNode::new(holder.as_str())),
+            node: head.holder_node.as_ref().map_or_else(|| observed.value.node.clone(), |holder| MemberNode::new(node_name(holder))),
             zone: String::new(),
             state: if head.released { RouteState::Parked } else { RouteState::Awake },
             quarantine: None,
@@ -408,7 +409,7 @@ impl Agent {
     /// If this node does not hold `inc`, nothing happens: a move never turns into a takeover.
     pub async fn release(&self, inc: Inc, to: Option<String>) -> Result<()> {
         let to = match to {
-            Some(to) => Some(NodeId::new(to.clone()).ok_or_else(|| {
+            Some(to) => Some(parse_node(&to).ok_or_else(|| {
                 Anomaly::incorrect("rtdb.multi/release-to", format!("{to} is not a node id"))
             })?),
             None => None,
@@ -417,7 +418,7 @@ impl Agent {
         let _turn = turn.lock().await;
         let Some(tenancy) = self.holdings.lock().remove(&inc) else { return Ok(()) };
         if let Some(to) = &to {
-            self.advertise(inc, tenancy.epoch, RouteState::Awake, MemberNode::new(to.as_str()), String::new());
+            self.advertise(inc, tenancy.epoch, RouteState::Awake, MemberNode::new(node_name(to)), String::new());
         }
         self.end_tenancy(inc, tenancy, to).await
     }

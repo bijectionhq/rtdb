@@ -81,6 +81,23 @@ pub fn scope(scope: &rtdb_identity::Scope) -> io::Result<Scope> {
     })
 }
 
+/// The contract's id for an identity-lane node: the UUID its certificate
+/// names in the `urn:logkeeper:node:<uuid>` SAN.
+pub fn node_id(node: rtdb_identity::NodeId) -> NodeId {
+    NodeId(node.0.as_u128())
+}
+
+/// Parses a node id as member and route items write it (the hyphenated UUID).
+pub fn parse_node(text: &str) -> Option<NodeId> {
+    uuid::Uuid::try_parse(text).ok().map(|uuid| NodeId(uuid.as_u128()))
+}
+
+/// The text form member and route items use for a node id, the same as
+/// `rtdb_identity::NodeId`'s `Display`.
+pub fn node_name(node: &NodeId) -> String {
+    uuid::Uuid::from_u128(node.0).to_string()
+}
+
 /// One node's handle on the keepers of one journal. Clones share the
 /// connections and the per-log sessions.
 #[derive(Clone)]
@@ -101,12 +118,14 @@ impl Keepers {
         identity: &rtdb_identity::NodeIdentity,
         limits: CellLimits,
     ) -> io::Result<Self> {
-        let node = NodeId::new(identity.node().to_string())
-            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "invalid node id"))?;
-        let scope = scope(identity.scope())?;
-        let tls = transport::NodeIdentity::load(
-            identity.certificate_path(),
-            identity.private_key_path(),
+        let node = node_id(identity.node());
+        let scope = scope(&identity.scope())?;
+        // The keepers' transport takes the chain and key as they stand now; a
+        // renewed certificate reaches it when the handle is reconnected.
+        let tls = transport::NodeIdentity::new(
+            identity.chain(),
+            identity.private_key(),
+            identity.trust().root_store(),
         )?;
         let keepers = Arc::new(writer::Keepers::connect(journal, tls).await?);
         Ok(Self {

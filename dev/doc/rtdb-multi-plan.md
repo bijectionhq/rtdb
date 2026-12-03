@@ -1,5 +1,7 @@
 # RTDB multi: implementation plan
 
+> Superseded by the control-plane cutover (`dev/doc/control-plane-cutover.md`): the lease, directory record, activation authority and root-stream mechanisms described here are deleted.
+
 Historical design and qualification record.
 The current deployment contract is [RTDB Multi on the writer-driven journal](rtdb-multi-writer-driven.md).
 

@@ -1,5 +1,6 @@
 -- allium: 3
 -- Hosted RTDB Multi
+-- Superseded by the control-plane cutover (dev/doc/control-plane-cutover.md): directory placement, activation and handoff pins are deleted.
 -- The directory owns compute placement and residency.
 -- Independent activation selects an installation's application stream and grants serving.
 -- The application stream is the authority for writer epochs, committed order and checkpoint replay.

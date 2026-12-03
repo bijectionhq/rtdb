@@ -78,15 +78,6 @@ async fn run() -> Result<()> {
                 writeln!(output)
             })
         }
-        #[cfg(feature = "multi")]
-        Command::MultiJournalInit { file, namespace } => {
-            let root = if namespace {
-                rtdb_server::multi::root_stream::initialize_namespace(&file).await?
-            } else {
-                rtdb_server::multi::root_stream::initialize(&file).await?
-            };
-            write_report(std::io::stdout().lock(), |output| writeln!(output, "{}", rtdb_stream_journal::text::stream_to_text(root)))
-        }
         Command::Version => { println!("rtdb {}", rtdb_types::runtime_version()); Ok(()) }
         Command::BuildInfo => write_report(std::io::stdout().lock(), |output| {
             #[derive(serde::Serialize)]
@@ -110,17 +101,6 @@ async fn run() -> Result<()> {
             serde_json::to_writer(&mut *output, &report).map_err(std::io::Error::other)?;
             writeln!(output)
         }),
-        #[cfg(feature = "multi")]
-        Command::ActivationHelp => {
-            print!("{}", rtdb_server::multi::activation::ACTIVATION_HELP);
-            Ok(())
-        }
-        #[cfg(feature = "multi")]
-        Command::Activation(options) => {
-            let result = options.run(apple_sync).await?;
-            println!("{result}");
-            Ok(())
-        }
         Command::InitializeStandalone { target, allocation_limit_bytes } => {
             rtdb_server::standalone::initialize_with_sync(target, allocation_limit_bytes, apple_sync).await
         },

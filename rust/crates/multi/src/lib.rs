@@ -12,7 +12,6 @@ pub mod agent;
 pub mod application;
 pub mod candidates;
 pub use rtdb_storage::sealing::cipher;
-pub mod deployment;
 pub mod ingress;
 pub mod install;
 pub mod peer;

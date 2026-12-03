@@ -55,6 +55,12 @@ impl Trust {
         Self::new(&roots)
     }
 
+    /// The anchors as a rustls root store, for TLS stacks that verify chains
+    /// themselves (the keepers' transport).
+    pub fn root_store(&self) -> rustls::RootCertStore {
+        rustls::RootCertStore { roots: self.anchors.to_vec() }
+    }
+
     pub fn provider(&self) -> &Arc<CryptoProvider> {
         &self.provider
     }

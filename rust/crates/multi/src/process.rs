@@ -33,6 +33,8 @@ pub struct NodeSettings {
     pub identity: NodeIdentity,
     pub table: Arc<dyn Table>,
     pub keepers: Keepers,
+    /// The storage domain this node's pool belongs to: the lifecycle arms its due items there.
+    pub domain: rtdb_directory::Domain,
     /// The certificate's renewal standing, from `rtdb_identity::Renewal::standing`.
     pub standing: watch::Receiver<Standing>,
     /// How this node builds, scratch-installs and disposes of databases (storage domain objects and keys).
@@ -86,15 +88,16 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
     let peer_address = peer.local_addr().map_err(io)?;
     let addr = advertised(peer_address, settings.advertise_host.as_deref())?;
     let agent = Agent::new(
-        settings.identity.clone(), settings.table, settings.keepers, settings.residences, server.node().clone(), addr,
-        settings.standing, settings.agent,
+        settings.identity.clone(), Arc::clone(&settings.table), settings.keepers.clone(), settings.residences,
+        server.node().clone(), addr, settings.standing, settings.agent,
     )?;
+    let lifecycle = crate::application::lifecycle(settings.table, settings.keepers, Arc::clone(&agent), settings.domain);
     let _ = fence.agent.set(Arc::downgrade(&agent));
     let cancellation = CancellationToken::new();
     let mut tasks = JoinSet::new();
     tasks.spawn(driver.run());
     { let agent = Arc::clone(&agent); let cancellation = cancellation.clone(); tasks.spawn(async move { agent.run(cancellation).await; Ok(()) }); }
-    let handler = Arc::new(NodeHandler { agent: Arc::clone(&agent), listeners, vouches });
+    let handler = Arc::new(NodeHandler { agent: Arc::clone(&agent), lifecycle, listeners, vouches });
     tasks.spawn(crate::peer::serve(peer, settings.identity, handler, cancellation.clone()));
     Ok(RunningNode { server, agent, peer_address, cancellation, tasks })
 }

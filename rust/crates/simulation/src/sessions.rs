@@ -12,8 +12,7 @@ use std::time::Duration;
 
 use bytes::{BufMut, Bytes, BytesMut};
 use rtdb_pgwire::{GATEWAY_KEY_CONFIRM_KIND, GATEWAY_REPLAY_PERMIT_KIND, GATEWAY_SESSION_STATE_TAG, GatewayReplayMode, GatewayReplayPermit};
-use rtdb_directory::{DeploymentRecord, Directory, MemoryDirectory};
-use rtdb_multi::session::{Frame, Router, Session};
+use rtdb_multi::session::{BackendStream, Frame, Router, Session, Vouched};
 use rtdb_node::NOT_HELD;
 use rtdb_types::{Anomaly, AnomalyCategory};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -367,11 +366,11 @@ struct Backends { listener: TcpListener, world: World, reconnected: Arc<Notify>,
 
 #[async_trait::async_trait]
 impl Router for Backends {
-    async fn route(&self) -> rtdb_types::Result<(TcpStream, Option<String>, u64)> {
+    async fn route(&self, _: Option<&Vouched>) -> rtdb_types::Result<(BackendStream, u64)> {
         let (near, far) = pair(&self.listener, true).await.map_err(|error| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.simulation/connect", error.to_string()))?;
         let task = spawn_backend(&self.world, far, &self.reconnected, false);
         self.tasks.lock().expect("unpoisoned").push(task);
-        Ok((near, None, 0))
+        Ok((Box::new(near), 0))
     }
 
 }
@@ -385,8 +384,6 @@ struct Client {
     world: World,
     backends: Arc<Backends>,
     clients: TcpListener,
-    directory: Arc<MemoryDirectory>,
-    deployment: String,
     session: Option<(TcpStream, JoinHandle<rtdb_types::Result<()>>)>,
     outcomes: BTreeMap<u64, Outcome>,
     /// Whether any reply to the current command has reached the client.
@@ -416,10 +413,9 @@ impl Client {
             self.note(format!("opens a session, {}", if keyed { "keyed" } else { "unkeyed" }));
             let task = spawn_backend(&self.world, far, &self.backends.reconnected, true);
             self.backends.tasks.lock().expect("unpoisoned").push(task);
-            let directory: Arc<dyn Directory> = self.directory.clone();
             let router: Arc<dyn Router> = self.backends.clone();
-            let session = Session::new(Self::startup(), router, directory, self.deployment.clone(), None, keyed);
-            let running = tokio::spawn(session.run(gateway, first, None, 0));
+            let session = Session::new(Self::startup(), router, None, keyed);
+            let running = tokio::spawn(session.run(gateway, Box::new(first), 0));
             let greeting = read_frame(&mut client).await;
             if !greeting.as_ref().is_some_and(|greeting| same(greeting, &frame(b'R', &[0, 0, 0, 0]))) {
                 return Err(format!("unexpected authentication reply {:?}", greeting.as_ref().map(show)));
@@ -603,13 +599,9 @@ async fn simulate(config: Config) -> Result<Summary, Violation> {
     let violation = |step: usize, message: String| Violation { seed, step, message, trace: world.lock().expect("unpoisoned").trace.iter().cloned().collect() };
     let listen = || async { TcpListener::bind("127.0.0.1:0").await.map_err(|error| violation(0, format!("cannot listen on loopback: {error}"))) };
     let (backends, clients) = (listen().await?, listen().await?);
-    let directory = MemoryDirectory::new();
-    let mut record = DeploymentRecord::new("shop", "acme", 0);
-    record.id = "shop".to_owned();
-    let record = directory.create_deployment(record).await.map_err(|error| violation(0, error.to_string()))?;
     let client = Client {
         rng: Rng::new(config.seed), world: Arc::clone(&world), backends: Arc::new(Backends { listener: backends, world: Arc::clone(&world), reconnected: Arc::new(Notify::new()), tasks: Mutex::new(Vec::new()) }),
-        clients, directory, deployment: record.id, session: None, outcomes: BTreeMap::new(), answered: false, prepared: false, summary: Summary { seed: config.seed, ..Summary::default() }, config,
+        clients, session: None, outcomes: BTreeMap::new(), answered: false, prepared: false, summary: Summary { seed: config.seed, ..Summary::default() }, config,
     };
     match tokio::time::timeout(STALL, client.run()).await {
         Ok(Ok(summary)) => Ok(summary),

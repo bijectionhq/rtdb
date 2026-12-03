@@ -17,16 +17,18 @@
 
 pub mod lifecycle;
 pub mod port;
+mod residence;
 
 use std::{sync::Arc, time::Duration};
 
-use rtdb_directory::{DueItem, Obligation, Pool, Read, Table};
+use rtdb_directory::{DueItem, DueKey, Obligation, Pool, Read, Table};
 use rtdb_identity::NodeIdentity;
 use rtdb_journal_logkeeper::Keepers;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
 pub use lifecycle::{Lifecycle, Outcome, Request, Timing};
 pub use port::{Activation, Holders, Holding};
+pub use residence::{jobs, residences, scratch_residences};
 
 use crate::agent::Agent;
 use crate::candidates::{self, now_ms};
@@ -67,7 +69,7 @@ struct Forward {
 
 #[async_trait::async_trait]
 impl LifecycleHandler for Forward {
-    async fn resume(&self, item: &DueItem, _acts: &dyn Acts) -> Result<()> {
+    async fn resume(&self, _key: &DueKey, item: &DueItem, _acts: &dyn Acts) -> Result<()> {
         let Obligation::Lifecycle { name } = &item.obligation else {
             return Err(Anomaly::incorrect("rtdb.multi/lifecycle-item", "Not a lifecycle item"));
         };

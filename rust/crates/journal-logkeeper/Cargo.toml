@@ -13,6 +13,7 @@ journal-history.workspace = true
 rtdb-identity = { path = "../identity" }
 rtdb-tenure = { path = "../tenure" }
 sha2.workspace = true
+uuid.workspace = true
 signed-logkeeper = { package = "logkeeper", git = "https://github.com/bijectionhq/logkeeper.git", branch = "main", features = ["stream"] }
 
 [features]

@@ -1,5 +1,7 @@
 # RTDB Multi on the writer-driven journal
 
+> Superseded by the control-plane cutover (`dev/doc/control-plane-cutover.md`): the lease, directory record, activation authority and root-stream mechanisms described here are deleted.
+
 Hosted and server Multi share the `MultiDatabase` and `MultiServing` engine.
 They use the signed writer-driven Logkeeper for application history.
 This document records the writer-driven journal adoption and hosted configuration.

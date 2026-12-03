@@ -11,7 +11,6 @@ description = "Deterministic simulations of RTDB Multi gateway sessions over fai
 dst = ["dep:rtdb-journal-logkeeper", "tokio/test-util"]
 
 [dependencies]
-rtdb-directory.workspace = true
 rtdb-journal-logkeeper = { path = "../journal-logkeeper", features = ["dst"], optional = true }
 rtdb-multi.workspace = true
 rtdb-node.workspace = true
