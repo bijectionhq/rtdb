@@ -83,8 +83,9 @@ Names == {"old", "new", "shared"} \cup (IF BaseResidenceReplay THEN {} ELSE {"or
     \cup (IF ReplicaProfile THEN ReplicaNames ELSE {})
     \cup (IF ReferenceProfile THEN ReferenceNames ELSE {})
 Needs(c) == IF c = 0 THEN {"old", "shared"} ELSE {"new", "shared"}
-RecoveryNeeds == (IF Serving THEN UNION {Needs(c) : c \in ledger.recovery} ELSE {})
-                 \cup (IF state.activeRecovery \in 0..1 THEN Needs(state.activeRecovery) ELSE {})
+DurableRecoveryNeeds == IF Serving THEN UNION {Needs(c) : c \in ledger.recovery} ELSE {}
+AdmittedRecoveryNeeds == IF state.activeRecovery \in 0..1 THEN Needs(state.activeRecovery) ELSE {}
+RecoveryNeeds == DurableRecoveryNeeds \cup AdmittedRecoveryNeeds
 RecoveryNeedsBody == 0 \in ledger.recovery \/ state.activeRecovery = 0
 NoAttempt == [epoch |-> 0, version |-> 0, candidates |-> {}]
 SecondReaderNeedsOld == secondReader = "open" \/ secondIO = "active"
@@ -92,7 +93,9 @@ SecondReaderNeedsOld == secondReader = "open" \/ secondIO = "active"
 ReachWithoutFork ==
     (IF Serving THEN Needs(head)
         \cup (IF head = 0 THEN {"new"} ELSE {}) ELSE {})
-    \cup (IF Mutation = "ignore-recovery-on-grant" THEN {} ELSE RecoveryNeeds)
+    \cup (CASE Mutation = "ignore-recovery-on-grant" -> {}
+          [] Mutation = "ignore-admitted-recovery-on-grant" -> DurableRecoveryNeeds
+          [] OTHER -> RecoveryNeeds)
     \cup (IF Profile = "residence" /\ (RecoveryNeedsBody \/ state.bodyIO = "active")
         THEN {"orphan"} ELSE {})
     \cup (IF ledger.reader THEN Needs(0) ELSE {})

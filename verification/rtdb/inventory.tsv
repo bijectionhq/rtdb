@@ -810,6 +810,7 @@ verification/tla/RTDBReclaim-residence-dispose-while-recovering.cfg	-	tla	keep	r
 verification/tla/RTDBReclaim-residence-erase-before-copy.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
 verification/tla/RTDBReclaim-residence-grant-active-recovery-body.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
 verification/tla/RTDBReclaim-residence-grant-held-body.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
+verification/tla/RTDBReclaim-residence-ignore-admitted-recovery.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
 verification/tla/RTDBReclaim-residence-ignore-held-cut.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
 verification/tla/RTDBReclaim-residence-ignore-recovery.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
 verification/tla/RTDBReclaim-residence-publish-after-close.cfg	-	tla	keep	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active

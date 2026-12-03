@@ -566,6 +566,11 @@
       "name": "tlc-rtdb-reclaim-offloaded-unrelated-hold",
       "config": "verification/tla/RTDBReclaim-offloaded-unrelated-hold.cfg",
       "violation": "temporal:ReclaimsExcludedPublication"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-residence-ignore-admitted-recovery",
+      "config": "verification/tla/RTDBReclaim-residence-ignore-admitted-recovery.cfg",
+      "violation": "RetainedCutsReadable"
     }
   ]
 }
