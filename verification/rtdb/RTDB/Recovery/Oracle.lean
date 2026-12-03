@@ -42,7 +42,6 @@ def sigmaBytes (through variation : Nat) : List UInt8 :=
   Image.catalogBytes {
     catalog := Vector.replicate 32 (UInt8.ofNat variation)
     historyFloor := through
-    receipts := if internal then [(⟨"tenant", "request"⟩, Vector.replicate 32 19)] else []
     intake := [(src, ⟨time, variation⟩)]
     armed := if 5 ≤ variation then [(⟨⟨Vector.replicate 32 27⟩, through⟩, Vector.replicate 32 29)] else []
   }
