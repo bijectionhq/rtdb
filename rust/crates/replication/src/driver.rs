@@ -24,7 +24,7 @@ use crate::{FlushPolicy, PartitionLogs, ProgressMonitor, RecoveredPartition, Rep
 use crate::open::Announced;
 use crate::admission::AdmittedReplica;
 use crate::appender::{Applied, AppenderHandle, CommitLagBasis, PendingWrite, PreparedInteractivePublication, ReplicaAppender, WriteBody, complete_record, join_error, now};
-use crate::logs::{APPEND_CAPACITY, DecodedReplica, PartitionReplay, STRICT_DISPATCH_CUTOFF, STRICT_DISPATCH_UNAVAILABLE, replica_decode_bound};
+use crate::logs::{APPEND_CAPACITY, DecodedReplica, PartitionReplay, ReplicaFrameAttestation, STRICT_DISPATCH_CUTOFF, STRICT_DISPATCH_UNAVAILABLE, replica_decode_bound};
 use crate::progress::{AppliedTransaction, DriverRestart, stopped, term_ended};
 use crate::readback_identity::{TransactionEvent, matching_present_integer, own_readback_term, readback_matches_transaction, transaction_completion};
 use crate::applied_prefix::AppliedPrefix;
@@ -335,7 +335,17 @@ impl Command {
 }
 
 type Poll = BoxFuture<'static, (PartitionReplay, Result<Option<ReplayHead>>)>;
-struct SelectedRecord { raw: LogRecord, decode_reservation: Arc<MemoryReservation> }
+#[derive(Clone, Copy)]
+enum ReplayRead {
+    Source,
+    Replica,
+}
+
+struct SelectedRecord {
+    raw: LogRecord,
+    stored: Option<ReplicaFrameAttestation>,
+    decode_reservation: Arc<MemoryReservation>,
+}
 fn start_poll(mut tail: PartitionReplay, timeout: Duration) -> Poll {
     Box::pin(async move {
         loop {
@@ -352,18 +362,38 @@ fn start_poll(mut tail: PartitionReplay, timeout: Duration) -> Poll {
 async fn pending_poll(poll: &mut Option<Poll>) -> (PartitionReplay, Result<Option<ReplayHead>>) {
     match poll { Some(poll) => poll.await, None => futures::future::pending().await }
 }
-async fn read_replay_head(tail: &mut PartitionReplay, head: ReplayHead, memory: &Arc<MemoryBudget>, decode_bound: fn(usize) -> Result<usize>, cancellation: &CancellationToken) -> Result<Option<SelectedRecord>> {
+async fn read_replay_head(
+    tail: &mut PartitionReplay,
+    head: ReplayHead,
+    memory: &Arc<MemoryBudget>,
+    kind: ReplayRead,
+    cancellation: &CancellationToken,
+) -> Result<Option<SelectedRecord>> {
     tokio::select! {
         biased;
         _ = cancellation.cancelled() => Ok(None),
         result = async {
             let raw_reservation = memory.reserve(head.allocation_bound)?;
-            let decode_reservation = memory.reserve(decode_bound(head.payload_len)?)?;
-            let raw = tail.read_head(head, ReadReservation::new(head.allocation_bound, raw_reservation)).await?;
+            let decode_bound = match kind {
+                ReplayRead::Source => intake::source_decode_bound(head.payload_len),
+                ReplayRead::Replica => replica_decode_bound(head.payload_len),
+            }?;
+            let decode_reservation = memory.reserve(decode_bound)?;
+            let reservation = ReadReservation::new(head.allocation_bound, raw_reservation);
+            let (raw, stored) = match kind {
+                ReplayRead::Source => (tail.read_head(head, reservation).await?, None),
+                ReplayRead::Replica => {
+                    let stored = tail.read_stored_head(head, reservation).await?;
+                    (stored.record, Some(ReplicaFrameAttestation {
+                        digest: stored.digest,
+                        authenticated: stored.authenticated,
+                    }))
+                }
+            };
             if raw.metadata != head.metadata || raw.payload.len() != head.payload_len {
                 return Err(invalid("Log tail changed its prepared replay record"));
             }
-            Ok(SelectedRecord { raw, decode_reservation })
+            Ok(SelectedRecord { raw, stored, decode_reservation })
         } => result.map(Some),
     }
 }
@@ -743,9 +773,9 @@ impl ReplicationDriver {
             let tail = self.replica_tail.as_mut().ok_or_else(|| invalid("Prepared replica head has no tail"))?;
             let memory = self.leader.as_ref().and_then(|leader| leader.pending.front())
                 .and_then(|write| write.interactive.as_ref()).map_or(self.logs.memory(), |prepared| &prepared.io);
-            let Some(record) = read_replay_head(tail, head, memory, replica_decode_bound, &self.cancellation).await? else { return Ok(false); };
+            let Some(record) = read_replay_head(tail, head, memory, ReplayRead::Replica, &self.cancellation).await? else { return Ok(false); };
             self.replica_head = None;
-            self.consume_record(record.raw, Some(record.decode_reservation)).await?;
+            self.consume_record(record.raw, record.stored, Some(record.decode_reservation)).await?;
             if self.cancellation.is_cancelled() { return Ok(false); }
             if self.read_position >= end { break; }
             self.prepare_turn().await?;
@@ -838,9 +868,9 @@ impl ReplicationDriver {
     }
     #[cfg(test)]
     async fn consume(&mut self, raw: LogRecord) -> Result<()> {
-        self.consume_record(raw, None).await
+        self.consume_record(raw, None, None).await
     }
-    async fn consume_record(&mut self, raw: LogRecord, decode_reservation: Option<Arc<MemoryReservation>>) -> Result<()> {
+    async fn consume_record(&mut self, raw: LogRecord, stored: Option<ReplicaFrameAttestation>, decode_reservation: Option<Arc<MemoryReservation>>) -> Result<()> {
         #[cfg(feature = "checkpoint-bench")]
         let started = write_path_trace::start(&self.resolve.database);
         let position = ReplicaPosition::from_epoch_offset(self.logs.replica_epoch, raw.metadata.offset.0)?;
@@ -853,7 +883,7 @@ impl ReplicationDriver {
         let decoded = {
             let expected = |sequence| own_term.and_then(|term| self.own_pending_tx_at(term, sequence))
                 .and_then(|pending| pending.append_stamp()?.fingerprint);
-            self.logs.decode_readback(raw, decode_reservation, own_term, immediate.then_some(&expected as &dyn Fn(_) -> _))?
+            self.logs.decode_readback(raw, stored, decode_reservation, own_term, immediate.then_some(&expected as &dyn Fn(_) -> _))?
         };
         let decoded = match decoded {
             DecodedReplica::Kernel(record) => {

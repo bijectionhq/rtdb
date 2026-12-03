@@ -16,7 +16,7 @@ use tokio::sync::oneshot::error::TryRecvError::Empty;
 use tokio_util::sync::CancellationToken;
 
 use super::intake::source_decode_bound;
-use super::{Applied, read_replay_head, start_poll};
+use super::{Applied, ReplayRead, read_replay_head, start_poll};
 use crate::*;
 use crate::logs::replica_decode_bound;
 
@@ -91,6 +91,87 @@ fn resolved(id: i64, source: i64) -> ReplicaBody { ReplicaBody::ResolvedTx(proto
 
 
 
+#[test]
+fn admission_kernel_readback_uses_the_providers_stored_digest() {
+    use crate::logs::{DecodedReplica, ReplicaFrameAttestation};
+    use rtdb_format::envelope::{
+        chained::{ChainedBody, ChainedReplicaFrame},
+        seal_header::{SealCoordinate, SealHeader},
+    };
+    use rtdb_storage::log::AuthenticatedFrame;
+    use rtdb_types::kernel::{Header, Removed};
+
+    let store = Arc::new(MemoryStore::default());
+    let cache = Arc::new(BufferPool::new(store.clone(), 1 << 20));
+    let logs = PartitionLogs::new(
+        Arc::new(MemoryLog::new(1 << 20)),
+        Arc::new(MemoryLog::new(1 << 20)),
+        StorageEpoch(0),
+        StorageEpoch(0),
+        CURRENT_STORAGE_VERSION,
+        StorageEpoch(0),
+        store,
+        cache,
+        MemoryBudget::new(1 << 20),
+    )
+    .unwrap();
+
+    let frame = ChainedReplicaFrame {
+        header: Header {
+            prev: [0x52; 32],
+            replay_from: None,
+        },
+        term: Term(2),
+        sequence: TermSequence(1),
+        body: ChainedBody::Removed(Removed { names: vec![] }),
+    };
+    let record = LogRecord::new(
+        LogMetadata {
+            offset: LogOffset(0),
+            timestamp: Timestamp(11),
+        },
+        frame.encode().unwrap().into(),
+    );
+    let digest = [0x7d; 32];
+    assert_ne!(
+        digest,
+        rtdb_fold::digest::stored_frame_digest(&record.payload)
+    );
+    let attest = |term| {
+        Some(ReplicaFrameAttestation {
+            digest,
+            authenticated: Some(AuthenticatedFrame {
+                header: SealHeader {
+                    stream: [0x33; 32],
+                    coordinate: SealCoordinate::Replica { term, sequence: 1 },
+                },
+                generation: 1,
+            }),
+        })
+    };
+
+    let decoded = logs
+        .decode_readback(record.clone(), attest(2), None, None, None)
+        .unwrap();
+    let DecodedReplica::Kernel(delivery) = decoded else {
+        panic!("expected a kernel frame");
+    };
+    assert_eq!(delivery.stored, digest);
+    assert_eq!(delivery.metadata.position, ReplicaPosition(0));
+
+    let error = logs
+        .decode_readback(record.clone(), attest(3), None, None, None)
+        .err()
+        .unwrap();
+    assert_eq!(error.code, "rtdb/journal-regressed");
+    assert!(logs.decode_replica(record.clone()).unwrap().is_none());
+    let error = logs
+        .decode_readback(record, None, None, None, None)
+        .err()
+        .unwrap();
+    assert_eq!(error.code, "rtdb.storage/stored-replay-unsupported");
+}
+
 #[tokio::test]
 async fn two_ready_local_tails_leave_room_to_read_and_decode_the_selected_head() {
     let directory = tempfile::tempdir().unwrap();
@@ -136,7 +217,7 @@ async fn two_ready_local_tails_leave_room_to_read_and_decode_the_selected_head()
     let running = CancellationToken::new();
     let blocker_bytes = memory.limit_bytes() - replica_needed;
     let one_byte_short = memory.reserve(blocker_bytes + 1).unwrap();
-    let refusal = read_replay_head(&mut replica_tail, replica_head, logs.memory(), replica_decode_bound, &running).await
+    let refusal = read_replay_head(&mut replica_tail, replica_head, logs.memory(), ReplayRead::Replica, &running).await
         .err().expect("expected a replay admission failure");
     assert_eq!(refusal.code, "rtdb/memory-budget-exceeded");
     assert_eq!(memory.used_bytes(), blocker_bytes + 1);
@@ -144,7 +225,7 @@ async fn two_ready_local_tails_leave_room_to_read_and_decode_the_selected_head()
     drop(one_byte_short);
 
     let blocker = memory.reserve(blocker_bytes).unwrap();
-    let record = read_replay_head(&mut replica_tail, replica_head, logs.memory(), replica_decode_bound, &running).await.unwrap().unwrap();
+    let record = read_replay_head(&mut replica_tail, replica_head, logs.memory(), ReplayRead::Replica, &running).await.unwrap().unwrap();
     assert_eq!(memory.used_bytes(), memory.limit_bytes());
     let decoded = logs.decode_reserved_replica(record.raw, record.decode_reservation).unwrap().unwrap();
     assert_eq!(decoded.envelope.term, Term(1));
@@ -159,10 +240,10 @@ async fn two_ready_local_tails_leave_room_to_read_and_decode_the_selected_head()
 
     let cancelled = CancellationToken::new();
     cancelled.cancel();
-    assert!(read_replay_head(&mut source_tail, source_head, &memory, source_decode_bound, &cancelled).await.unwrap().is_none());
+    assert!(read_replay_head(&mut source_tail, source_head, &memory, ReplayRead::Source, &cancelled).await.unwrap().is_none());
     assert_eq!(memory.used_bytes(), 0);
     assert_eq!(source_tail.poll_head(Duration::ZERO).await.unwrap(), Some(source_head));
-    let record = read_replay_head(&mut source_tail, source_head, &memory, source_decode_bound, &running).await.unwrap().unwrap();
+    let record = read_replay_head(&mut source_tail, source_head, &memory, ReplayRead::Source, &running).await.unwrap().unwrap();
     assert_eq!(record.raw.metadata, source_metadata);
     assert_eq!(memory.used_bytes(), memory.limit_bytes());
     let message = SourceMessage::decode(&record.raw.payload).unwrap().unwrap();
@@ -179,7 +260,7 @@ async fn two_ready_local_tails_leave_room_to_read_and_decode_the_selected_head()
     let read_only_head = ready.unwrap().unwrap();
     assert_eq!(read_only_head, replica_head);
     assert_eq!(memory.used_bytes(), 0);
-    let record = read_replay_head(&mut tail, read_only_head, &memory, replica_decode_bound, &running).await.unwrap().unwrap();
+    let record = read_replay_head(&mut tail, read_only_head, &memory, ReplayRead::Replica, &running).await.unwrap().unwrap();
     assert_eq!(record.raw.metadata, replica_metadata);
     let message = ReplicaEnvelope::decode(&record.raw.payload).unwrap().unwrap();
     assert_eq!(message.term_sequence, Some(TermSequence(0)));

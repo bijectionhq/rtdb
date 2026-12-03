@@ -34,6 +34,12 @@ pub(crate) enum DecodedReplica {
     Unrecognized { term: Term, sequence: Option<TermSequence> },
 }
 
+/// What the replica provider attests about the stored frame behind a replay delivery.
+pub(crate) struct ReplicaFrameAttestation {
+    pub digest: rtdb_types::kernel::Digest,
+    pub authenticated: Option<rtdb_storage::log::AuthenticatedFrame>,
+}
+
 /// A chained kernel frame read back from the replica log: a `Publish`, `Announce` or `Removed`.
 pub(crate) struct KernelRecord {
     pub metadata: ReplicaMetadata,
@@ -434,7 +440,13 @@ impl PartitionLogs {
         self.replica.enqueue_buffer(payload, mode).await
     }
     pub fn decode_replica(&self, record: LogRecord) -> Result<Option<ReplicaRecord>> {
-        Ok(self.decode_readback(record, None, None, None)?.known())
+        if chained::decode_header(&record.payload).is_ok() {
+            ReplicaPosition::from_epoch_offset(self.replica_epoch, record.metadata.offset.0)?;
+            let _reservation = self.memory.reserve(replica_decode_bound(record.payload.len())?)?;
+            ChainedReplicaFrame::decode(record.payload)?;
+            return Ok(None);
+        }
+        Ok(self.decode_readback(record, None, None, None, None)?.known())
     }
     pub(crate) fn decode_detached_replica(&self, record: LogRecord) -> Result<Option<ReplicaRecord>> {
         let reservation = self.memory.reserve(replica_decode_bound(record.payload.len())?)?;
@@ -444,9 +456,9 @@ impl PartitionLogs {
         }))
     }
     pub(crate) fn decode_reserved_replica(&self, record: LogRecord, reservation: Arc<MemoryReservation>) -> Result<Option<ReplicaRecord>> {
-        Ok(self.decode_readback(record, Some(reservation), None, None)?.known())
+        Ok(self.decode_readback(record, None, Some(reservation), None, None)?.known())
     }
-    pub(crate) fn decode_readback(&self, record: LogRecord, reservation: Option<Arc<MemoryReservation>>, own_term: Option<Term>,
+    pub(crate) fn decode_readback(&self, record: LogRecord, attestation: Option<ReplicaFrameAttestation>, reservation: Option<Arc<MemoryReservation>>, own_term: Option<Term>,
         pending_fingerprint: Option<&dyn Fn(Option<TermSequence>) -> Option<ReplicaFingerprint>>) -> Result<DecodedReplica> {
         let separately_charged_delivery = reservation.is_some();
         let reservation = match reservation {
@@ -474,9 +486,22 @@ impl PartitionLogs {
             observed = Some(digest);
         }
         if chained::decode_header(&record.payload).is_ok() {
-            let stored = rtdb_fold::digest::stored_frame_digest(&record.payload);
+            let attestation = attestation.ok_or_else(|| Anomaly::unsupported(
+                "rtdb.storage/stored-replay-unsupported",
+                "The replica delivery has no stored-frame attestation",
+            ))?;
             let frame = ChainedReplicaFrame::decode(record.payload.clone())?;
-            return Ok(DecodedReplica::Kernel(KernelRecord { metadata, frame, stored, _reservation: reservation }));
+            if let Some(authenticated) = attestation.authenticated
+                && !frame.matches_replica_selector(authenticated.header.coordinate)
+            {
+                return Err(Anomaly::fault(
+                    "rtdb/journal-regressed",
+                    "Replica record disagrees with its authenticated selector",
+                ));
+            }
+            return Ok(DecodedReplica::Kernel(KernelRecord {
+                metadata, frame, stored: attestation.digest, _reservation: reservation,
+            }));
         }
         // A prepared replay delivery releases its separate read charge after decoding.
         let frame = if separately_charged_delivery { ReplicaFrame::decode(&record.payload)? }

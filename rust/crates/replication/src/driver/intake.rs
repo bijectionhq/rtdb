@@ -193,7 +193,7 @@ impl ReplicationDriver {
                     tail,
                     head,
                     &self.resolve.memory,
-                    source_decode_bound,
+                    ReplayRead::Source,
                     &self.cancellation,
                 )
                 .await?

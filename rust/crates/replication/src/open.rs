@@ -245,17 +245,30 @@ async fn newest_announce(
             break;
         };
         let reservation = memory.reserve(next.allocation_bound)?;
-        let record = replay
-            .read_head(
+        let stored = replay
+            .read_stored_head(
                 next,
                 ReadReservation::new(next.allocation_bound, reservation),
             )
             .await?;
+        let record = stored.record;
+        if record.metadata != next.metadata || record.payload.len() != next.payload_len {
+            return Err(invalid(
+                "The replay provider replaced the prepared replica frame",
+            ));
+        }
         read = ReplicaPosition::from_epoch_offset(logs.replica_epoch, record.metadata.offset.0)?;
         if chained::decode_header(&record.payload).is_err() {
             continue;
         }
         let frame = ChainedReplicaFrame::decode(record.payload.clone())?;
+        if let Some(authenticated) = stored.authenticated
+            && !frame.matches_replica_selector(authenticated.header.coordinate)
+        {
+            return Err(invalid(
+                "The announcement disagrees with the authenticated selector",
+            ));
+        }
         if let ChainedBody::Announce(announce) = frame.body {
             newest = Some(Announced {
                 at: read,
