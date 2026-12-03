@@ -18,7 +18,7 @@ from residence_trace import REPAIR_INVENTORY, project, verify_joined
 ROOT = Path(__file__).resolve().parents[1]
 PARITY_TOOLS = {"lean", "tlc", "residence"}
 PERIPHERAL_TOOLS = {"smt"}
-RETIRED_TOOLS = {"alloy", "apalache", "maude", "mcrl2", "autohyper"}
+RETIRED_TOOLS = {"apalache", "mcrl2", "autohyper"}
 
 
 def replace_once(path, find, replacement):
@@ -1750,7 +1750,7 @@ def main():
     }, indent=2) + "\n")
     source_paths = [
         path for path in (ROOT / "verification").rglob("*")
-        if path.is_file() and path.suffix in {".lean", ".tla", ".cfg", ".maude", ".mcrl2", ".hltl", ".smv", ".py", ".rs", ".json", ".tsv", ".smt2"}
+        if path.is_file() and path.suffix in {".lean", ".tla", ".cfg", ".mcrl2", ".hltl", ".smv", ".py", ".rs", ".json", ".tsv", ".smt2"}
     ]
     source_paths.extend(ROOT / path for path in (
         "rust/crates/text/src/lib.rs",
