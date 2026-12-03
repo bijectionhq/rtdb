@@ -1,0 +1,590 @@
+//! The paged Merkle catalog (3-storage-engine §2.7). A top page holds the fold image, the schema and, per table, the
+//! `TableCat` scalars and the reference of its table page; a table page lists its leaf pages by IID partition prefix; a
+//! leaf page holds that prefix's `live` and `life` entries. Every reference carries its page's digest, so `σ_cat` is the
+//! top page's digest.
+//!
+//! Page names come from a counter in the top page, so a delta is exactly the pages named since the previous image.
+//! Leaf and table pages use `LEAF_PAGE_SEQ`'s subspace of the incarnation's names and top pages `TOP_PAGE_SEQ`'s, keyed
+//! by the position they describe; data files must not be named in either.
+
+use std::{collections::{BTreeMap, HashMap}, sync::{Arc, Weak}};
+
+use bytes::Bytes;
+use imbl::OrdMap;
+use parking_lot::Mutex;
+use rtdb_format::{catalog::TableEntry, keys::TableSlug};
+use rtdb_storage::{ObjectKey, ObjectStore};
+use rtdb_trie::metadata::{ClassMask, FileClass, FileMeta, select_point};
+use rtdb_types::{
+    Anomaly, Iid, Result, TableRef,
+    kernel::{Digest, Incarnation, ObjectName, ObjectRef, Pos, Publication},
+};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest as _, Sha256};
+
+use super::publish::{CatalogEvent, CatalogRefusal, Decision, Leaf, Life, TableCat};
+use crate::{TableCatalog, TableMeta, fold_meta::FoldMeta};
+
+pub const LEAF_PAGE_SEQ: u64 = 1 << 63;
+pub const TOP_PAGE_SEQ: u64 = 3 << 62;
+const PAGE_FORMAT: u32 = 1;
+
+/// The object key a catalog page is stored under.
+pub fn page_key(name: &ObjectName) -> Result<ObjectKey> {
+    let incarnation: String = name.incarnation.0.iter().map(|byte| format!("{byte:02x}")).collect();
+    ObjectKey::new(format!("catalog/{incarnation}/{:016x}", name.seq))
+        .map_err(|error| Anomaly::fault("rtdb.catalog/page-key", error.to_string()))
+}
+
+/// The pages written since an earlier catalog image, ending with the new top page, and `σ_cat`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CatalogDelta {
+    pub pages: Vec<(ObjectName, Bytes)>,
+    pub top: Digest,
+}
+
+impl CatalogDelta {
+    /// The reference an `Announce` names as its root.
+    pub fn root(&self) -> Option<ObjectRef> { self.pages.last().map(|(name, _)| ObjectRef { name: *name, digest: self.top }) }
+}
+
+/// Fold metadata the top page carries beside the per-table catalog.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FoldImage {
+    pub intake_hw: u64,
+    pub history_floor: u64,
+    pub t_through: i64,
+    pub armed: Vec<Vec<u8>>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct PageRef { name: ObjectName, digest: Digest }
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Scalars {
+    flushed: Pos,
+    last_write: Pos,
+    last_erase: Option<Pos>,
+    floor: Pos,
+    retired: Option<Pos>,
+    l0: u32,
+    retiring: u64,
+}
+
+/// A table's resident leaves: the fold state and the page each leaf is stored as.
+#[derive(Debug)]
+struct TableBody {
+    cat: TableCat,
+    leaves: OrdMap<Vec<u8>, PageRef>,
+}
+
+#[derive(Clone, Debug)]
+struct TableSlot {
+    scalars: Scalars,
+    page: PageRef,
+    body: Option<Arc<TableBody>>,
+}
+
+#[derive(Clone)]
+struct PageStore(Arc<dyn ObjectStore>);
+
+impl std::fmt::Debug for PageStore {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { formatter.write_str("PageStore") }
+}
+
+/// The catalog root a holder installs, folds and announces. Scalars stay in memory for every table; leaves are resident
+/// only for tables changed since install or loaded through [`BoundedCatalog::tries`], and are otherwise read through the
+/// [`PageCache`].
+#[derive(Clone, Debug)]
+pub struct BoundedCatalog {
+    store: PageStore,
+    incarnation: Incarnation,
+    at: Pos,
+    next_page: u64,
+    fold: FoldImage,
+    fold_meta: Arc<Vec<u8>>,
+    schema: Arc<TableCatalog>,
+    tables: OrdMap<TableRef, TableSlot>,
+    cache: Arc<PageCache>,
+}
+
+/// The per-table file view handed to scans and point reads: the table's live files.
+#[derive(Debug)]
+pub struct TableTries {
+    table: TableRef,
+    files: Vec<FileMeta>,
+}
+
+impl TableTries {
+    pub fn table(&self) -> &TableRef { &self.table }
+    pub fn files(&self) -> &[FileMeta] { &self.files }
+    /// The files a point read of `iid` probes under `class`.
+    pub fn select_point(&self, iid: Iid, class: ClassMask) -> Vec<&FileMeta> { select_point(&self.files, iid, class) }
+}
+
+impl BoundedCatalog {
+    pub fn empty(incarnation: Incarnation, schema: TableCatalog, store: &Arc<dyn ObjectStore>, cache: Arc<PageCache>) -> Self {
+        Self { store: PageStore(Arc::clone(store)), incarnation, at: Pos(0), next_page: 0, fold: FoldImage::default(), fold_meta: Arc::default(),
+            schema: Arc::new(schema), tables: OrdMap::new(), cache }
+    }
+
+    pub async fn install(root: ObjectRef, store: &Arc<dyn ObjectStore>, cache: Arc<PageCache>) -> Result<Self> {
+        let bytes = fetch(store, PageRef { name: root.name, digest: root.digest }).await?;
+        let top: TopPage = decode(&bytes)?;
+        if top.format != PAGE_FORMAT || top.incarnation != root.name.incarnation.0 {
+            return Err(corrupt("The catalog root belongs to another incarnation or page format"));
+        }
+        let entries = top.entries.into_iter()
+            .map(|(oid, table, slug)| Ok(TableEntry { oid, table, slug: TableSlug::recorded(slug)? }))
+            .collect::<Result<Vec<_>>>()?;
+        let schema = TableCatalog::from_schema(entries, top.stats.into_iter().collect())?;
+        let tables = top.tables.into_iter().map(|wire| {
+            let scalars = Scalars {
+                flushed: Pos(wire.flushed), last_write: Pos(wire.last_write), last_erase: wire.last_erase.map(Pos),
+                floor: Pos(wire.floor), retired: wire.retired.map(Pos), l0: wire.l0, retiring: wire.retiring,
+            };
+            (wire.table, TableSlot { scalars, page: wire.page.into_ref(), body: None })
+        }).collect();
+        Ok(Self { store: PageStore(Arc::clone(store)), incarnation: root.name.incarnation, at: Pos(top.at), next_page: top.next_page, fold: top.fold,
+            fold_meta: Arc::new(top.fold_meta), schema: Arc::new(schema), tables, cache })
+    }
+
+    pub fn incarnation(&self) -> Incarnation { self.incarnation }
+    /// The position of the last event folded.
+    pub fn at(&self) -> Pos { self.at }
+    pub fn fold(&self) -> &FoldImage { &self.fold }
+    pub fn table_catalog(&self) -> &Arc<TableCatalog> { &self.schema }
+    pub fn tables(&self) -> impl Iterator<Item = &TableRef> { self.tables.keys() }
+    pub fn flushed(&self, table: &TableRef) -> Option<Pos> { self.tables.get(table).map(|slot| slot.scalars.flushed) }
+    pub fn last_write(&self, table: &TableRef) -> Option<Pos> { self.tables.get(table).map(|slot| slot.scalars.last_write) }
+    pub fn last_erase(&self, table: &TableRef) -> Option<Pos> { self.tables.get(table)?.scalars.last_erase }
+
+    /// `image_complete` (FL-3(a)): every table's last write is flushed, and nothing is flushed past `through`.
+    pub fn image_complete(&self, through: Pos) -> bool {
+        self.tables.values().all(|slot| slot.scalars.last_write <= slot.scalars.flushed && slot.scalars.flushed <= through)
+    }
+
+    pub fn with_fold(&self, fold: FoldImage) -> Self { Self { fold, ..self.clone() } }
+    pub fn with_table_catalog(&self, schema: Arc<TableCatalog>) -> Self { Self { schema, ..self.clone() } }
+    pub fn with_fold_meta(&self, meta: &FoldMeta) -> Result<Self> {
+        let bytes = bincode::serialize(meta).map_err(|error| Anomaly::fault("rtdb.catalog/fold-meta", error.to_string()))?;
+        Ok(Self { fold_meta: Arc::new(bytes), ..self.clone() })
+    }
+    /// The fold metadata of the installed image, if one was recorded.
+    pub fn fold_meta(&self) -> Result<Option<FoldMeta>> {
+        if self.fold_meta.is_empty() { return Ok(None); }
+        bincode::deserialize(&self.fold_meta).map(Some).map_err(|error| corrupt(error.to_string()))
+    }
+
+    pub fn l0_count(&self, table: &TableRef) -> u32 { self.tables.get(table).map_or(0, |slot| slot.scalars.l0) }
+
+    pub fn decide(&self, at: Pos, p: &Publication) -> Decision {
+        match self.table_cat(&p.table) {
+            Ok(cat) => cat.decide(at, p),
+            Err(refusal) => refusal.0,
+        }
+    }
+
+    pub fn step(&self, at: Pos, e: &CatalogEvent) -> std::result::Result<Self, CatalogRefusal> {
+        let mut next = self.clone();
+        next.at = at;
+        match e {
+            CatalogEvent::Publish(publication, files) => {
+                let cat = self.table_cat(&publication.table)?;
+                let cat = cat.publish(at, publication, files)?;
+                next.put_table(&publication.table, cat);
+            }
+            CatalogEvent::Removed(names) => {
+                let mut changed = Vec::new();
+                for (table, _) in self.tables.iter() {
+                    let cat = self.table_cat(table)?;
+                    if let Some(name) = names.iter().find(|name| cat.live_file(name).is_some()) {
+                        return Err(CatalogRefusal(Decision::RemovedLive(*name)));
+                    }
+                    if names.iter().any(|name| cat.life_of(name).is_some()) { changed.push((table.clone(), cat)); }
+                }
+                for (table, cat) in changed {
+                    let cat = cat.remove(names)?;
+                    next.put_table(&table, cat);
+                }
+            }
+            CatalogEvent::BatchTouch { tables, at } => {
+                for table in tables {
+                    next.ensure_table(table);
+                    next.edit_scalars(table, |scalars| Scalars { last_write: (*at).max(scalars.last_write), ..scalars });
+                }
+            }
+            CatalogEvent::Erase { scope, at } => {
+                next.ensure_table(&scope.table);
+                next.edit_scalars(&scope.table, |scalars| Scalars { last_erase: Some(*at), ..scalars });
+            }
+            CatalogEvent::Floor(floor) => {
+                for table in self.tables.keys() {
+                    next.edit_scalars(table, |scalars| Scalars { floor: scalars.floor.max(*floor), ..scalars });
+                }
+            }
+            CatalogEvent::Retire { table } => {
+                let cat = self.table_cat(table)?.retire(at);
+                next.put_table(table, cat);
+            }
+        }
+        Ok(next)
+    }
+
+    /// Loads the table's leaf pages into the cache if absent; the TrieCatalog view for scans and point reads.
+    pub async fn tries(&self, table: &TableRef) -> Result<Arc<TableTries>> {
+        let body = match self.resident(table).map_err(|refusal| corrupt(format!("{refusal:?}")))? {
+            Some(body) => body,
+            None if !self.tables.contains_key(table) => {
+                return Ok(Arc::new(TableTries { table: table.clone(), files: Vec::new() }));
+            }
+            None => self.load(table).await?,
+        };
+        Ok(Arc::new(TableTries { table: table.clone(), files: body.cat.live().cloned().collect() }))
+    }
+
+    pub fn write_delta(&self, since: &BoundedCatalog) -> Result<CatalogDelta> {
+        if since.incarnation != self.incarnation || since.next_page > self.next_page {
+            return Err(Anomaly::incorrect("rtdb.catalog/delta-base", "A catalog delta must start from an earlier image of the same catalog"));
+        }
+        let fresh = |page: &PageRef| page.name.seq & !LEAF_PAGE_SEQ >= since.next_page;
+        let mut pages = Vec::new();
+        for slot in self.tables.values() {
+            if !fresh(&slot.page) { continue; }
+            let body = slot.body.as_ref().ok_or_else(|| Anomaly::fault("rtdb.catalog/delta", "A changed table's leaves are not resident"))?;
+            for (prefix, page) in body.leaves.iter().filter(|(_, page)| fresh(page)) {
+                let leaf = body.cat.leaves.get(prefix).ok_or_else(|| Anomaly::fault("rtdb.catalog/delta", "A leaf page has no leaf"))?;
+                pages.push((page.name, encode(&LeafPage::of(leaf))?));
+            }
+            pages.push((slot.page.name, encode(&TablePage::of(&body.leaves))?));
+        }
+        let (top, digest) = self.top_page()?;
+        pages.push((self.top_name(), top));
+        Ok(CatalogDelta { pages, top: digest })
+    }
+
+    pub fn top_digest(&self) -> Digest { self.top_page().map_or([0; 32], |(_, digest)| digest) }
+
+    /// The name of the top page describing this catalog at `at()`.
+    pub fn top_name(&self) -> ObjectName { ObjectName { incarnation: self.incarnation, seq: TOP_PAGE_SEQ | self.at.0 } }
+
+    fn top_page(&self) -> Result<(Bytes, Digest)> {
+        let top = TopPage {
+            format: PAGE_FORMAT, incarnation: self.incarnation.0, at: self.at.0, next_page: self.next_page,
+            fold: self.fold.clone(), fold_meta: self.fold_meta.as_ref().clone(),
+            entries: self.schema.entries().map(|entry| (entry.oid, entry.table.clone(), entry.slug.as_str().to_owned())).collect(),
+            stats: self.schema.tables().iter().map(|(table, meta)| (table.clone(), meta.clone())).collect(),
+            tables: self.tables.iter().map(|(table, slot)| TopTable {
+                table: table.clone(), flushed: slot.scalars.flushed.0, last_write: slot.scalars.last_write.0,
+                last_erase: slot.scalars.last_erase.map(|pos| pos.0), floor: slot.scalars.floor.0,
+                retired: slot.scalars.retired.map(|pos| pos.0), l0: slot.scalars.l0, retiring: slot.scalars.retiring,
+                page: WireRef::of(slot.page),
+            }).collect(),
+        };
+        let bytes = encode(&top)?;
+        let digest = sha256(&bytes);
+        Ok((bytes, digest))
+    }
+
+    fn resident(&self, table: &TableRef) -> std::result::Result<Option<Arc<TableBody>>, CatalogRefusal> {
+        let Some(slot) = self.tables.get(table) else { return Ok(None); };
+        if let Some(body) = &slot.body { return Ok(Some(Arc::clone(body))); }
+        self.cache.table(&slot.page.name).map(Some).ok_or_else(|| CatalogRefusal(Decision::NotResident(table.clone())))
+    }
+
+    /// The table's fold state: its resident leaves under its current scalars.
+    fn table_cat(&self, table: &TableRef) -> std::result::Result<TableCat, CatalogRefusal> {
+        let Some(slot) = self.tables.get(table) else { return Ok(TableCat::default()); };
+        let leaves = self.resident(table)?.map(|body| body.cat.leaves.clone()).unwrap_or_default();
+        let Scalars { flushed, last_write, last_erase, floor, retired, .. } = slot.scalars;
+        Ok(TableCat { leaves, flushed, last_write, last_erase, floor, retired })
+    }
+
+    async fn load(&self, table: &TableRef) -> Result<Arc<TableBody>> {
+        let store = &self.store.0;
+        let slot = &self.tables[table];
+        let page: TablePage = decode(&fetch(store, slot.page).await?)?;
+        let mut cat = TableCat {
+            leaves: OrdMap::new(), flushed: slot.scalars.flushed, last_write: slot.scalars.last_write,
+            last_erase: slot.scalars.last_erase, floor: slot.scalars.floor, retired: slot.scalars.retired,
+        };
+        let mut leaves = OrdMap::new();
+        let mut bytes = 0usize;
+        for (prefix, wire) in page.leaves {
+            let reference = wire.into_ref();
+            let raw = fetch(store, reference).await?;
+            bytes = bytes.saturating_add(raw.len());
+            let leaf: LeafPage = decode(&raw)?;
+            cat.leaves.insert(prefix.clone(), Arc::new(leaf.into_leaf()?));
+            leaves.insert(prefix, reference);
+        }
+        let body = Arc::new(TableBody { cat, leaves });
+        self.cache.insert_table(slot.page.name, &body, bytes);
+        Ok(body)
+    }
+
+    fn ensure_table(&mut self, table: &TableRef) {
+        if self.tables.contains_key(table) { return; }
+        let body = TableBody { cat: TableCat::default(), leaves: OrdMap::new() };
+        let page = self.name_page(&TablePage::of(&body.leaves));
+        self.tables.insert(table.clone(), TableSlot { scalars: Scalars::default(), page, body: Some(Arc::new(body)) });
+    }
+
+    fn edit_scalars(&mut self, table: &TableRef, edit: impl FnOnce(Scalars) -> Scalars) {
+        if let Some(slot) = self.tables.get_mut(table) { slot.scalars = edit(slot.scalars); }
+    }
+
+    /// Installs a table's new fold state, naming a fresh page for every leaf that changed and for the table page.
+    fn put_table(&mut self, table: &TableRef, cat: TableCat) {
+        self.ensure_table(table);
+        let previous = self.resident(table).ok().flatten();
+        let mut leaves = OrdMap::new();
+        for (prefix, leaf) in cat.leaves.iter() {
+            let unchanged = previous.as_ref().and_then(|body| {
+                let old = body.cat.leaves.get(prefix)?;
+                Arc::ptr_eq(old, leaf).then(|| body.leaves.get(prefix).copied()).flatten()
+            });
+            let page = match unchanged {
+                Some(page) => page,
+                None => self.name_page(&LeafPage::of(leaf)),
+            };
+            leaves.insert(prefix.clone(), page);
+        }
+        let page = self.name_page(&TablePage::of(&leaves));
+        let slot = self.tables.get_mut(table).expect("ensured table");
+        slot.scalars = Scalars {
+            flushed: cat.flushed, last_write: cat.last_write, last_erase: cat.last_erase, floor: cat.floor, retired: cat.retired,
+            l0: cat.l0_count(), retiring: cat.retiring() as u64,
+        };
+        slot.page = page;
+        slot.body = Some(Arc::new(TableBody { cat, leaves }));
+    }
+
+    fn name_page<T: Serialize>(&mut self, page: &T) -> PageRef {
+        let name = ObjectName { incarnation: self.incarnation, seq: LEAF_PAGE_SEQ | self.next_page };
+        self.next_page += 1;
+        let digest = sha256(&encode(page).expect("catalog pages are plain data and always encode"));
+        PageRef { name, digest }
+    }
+}
+
+/// An LRU of decoded table leaves, bounded in the bytes of the pages they were decoded from. A table whose leaves a
+/// caller still holds stays reachable after eviction, so a view taken by `tries` keeps deciding against the same state.
+#[derive(Debug)]
+pub struct PageCache {
+    limit: usize,
+    inner: Mutex<CacheInner>,
+}
+
+#[derive(Debug, Default)]
+struct CacheInner {
+    bytes: usize,
+    tick: u64,
+    entries: HashMap<ObjectName, (Arc<TableBody>, usize, u64)>,
+    order: BTreeMap<u64, ObjectName>,
+    held: HashMap<ObjectName, Weak<TableBody>>,
+}
+
+impl PageCache {
+    pub fn new(limit_bytes: usize) -> Arc<Self> { Arc::new(Self { limit: limit_bytes, inner: Mutex::default() }) }
+    pub fn retained_bytes(&self) -> usize { self.inner.lock().bytes }
+
+    fn table(&self, name: &ObjectName) -> Option<Arc<TableBody>> {
+        let mut inner = self.inner.lock();
+        inner.tick += 1;
+        let tick = inner.tick;
+        if let Some((body, _, last)) = inner.entries.get_mut(name) {
+            let body = Arc::clone(body);
+            let previous = std::mem::replace(last, tick);
+            inner.order.remove(&previous);
+            inner.order.insert(tick, *name);
+            return Some(body);
+        }
+        inner.held.get(name).and_then(Weak::upgrade)
+    }
+
+    fn insert_table(&self, name: ObjectName, body: &Arc<TableBody>, bytes: usize) {
+        let mut inner = self.inner.lock();
+        inner.held.retain(|_, weak| weak.strong_count() > 0);
+        inner.held.insert(name, Arc::downgrade(body));
+        if bytes > self.limit || inner.entries.contains_key(&name) { return; }
+        while inner.bytes + bytes > self.limit {
+            let Some((_, oldest)) = inner.order.pop_first() else { break; };
+            if let Some((_, evicted, _)) = inner.entries.remove(&oldest) { inner.bytes -= evicted; }
+        }
+        inner.tick += 1;
+        let tick = inner.tick;
+        inner.order.insert(tick, name);
+        inner.entries.insert(name, (Arc::clone(body), bytes, tick));
+        inner.bytes += bytes;
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+struct WireRef { incarnation: Digest, seq: u64, digest: Digest }
+
+impl WireRef {
+    fn of(page: PageRef) -> Self { Self { incarnation: page.name.incarnation.0, seq: page.name.seq, digest: page.digest } }
+    fn into_ref(self) -> PageRef {
+        PageRef { name: ObjectName { incarnation: Incarnation(self.incarnation), seq: self.seq }, digest: self.digest }
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+struct TopTable {
+    table: TableRef,
+    flushed: u64,
+    last_write: u64,
+    last_erase: Option<u64>,
+    floor: u64,
+    retired: Option<u64>,
+    l0: u32,
+    retiring: u64,
+    page: WireRef,
+}
+
+#[derive(Serialize, Deserialize)]
+struct TopPage {
+    format: u32,
+    incarnation: Digest,
+    at: u64,
+    next_page: u64,
+    fold: FoldImage,
+    fold_meta: Vec<u8>,
+    entries: Vec<(u32, TableRef, String)>,
+    stats: Vec<(TableRef, TableMeta)>,
+    tables: Vec<TopTable>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct TablePage { leaves: Vec<(Vec<u8>, WireRef)> }
+
+impl TablePage {
+    fn of(leaves: &OrdMap<Vec<u8>, PageRef>) -> Self {
+        Self { leaves: leaves.iter().map(|(prefix, page)| (prefix.clone(), WireRef::of(*page))).collect() }
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+struct WireFile { incarnation: Digest, seq: u64, digest: Digest, level: u32, part: Vec<u8>, class: u8 }
+
+#[derive(Serialize, Deserialize)]
+struct WireLife { incarnation: Digest, seq: u64, admitted: u64, removed: Option<u64>, first: u64 }
+
+#[derive(Serialize, Deserialize)]
+struct LeafPage {
+    live: Vec<WireFile>,
+    life: Vec<WireLife>,
+}
+
+impl LeafPage {
+    fn of(leaf: &Leaf) -> Self {
+        Self {
+            live: leaf.live.values().map(|file| WireFile {
+                incarnation: file.object.name.incarnation.0, seq: file.object.name.seq, digest: file.object.digest,
+                level: file.level, part: file.part.clone(),
+                class: match file.class { FileClass::L0 => 0, FileClass::Current => 1, FileClass::Historical => 2 },
+            }).collect(),
+            life: leaf.life.iter().map(|(name, life)| WireLife {
+                incarnation: name.incarnation.0, seq: name.seq, admitted: life.admitted.0, removed: life.removed.map(|pos| pos.0),
+                first: life.first.0,
+            }).collect(),
+        }
+    }
+
+    fn into_leaf(self) -> Result<Leaf> {
+        let mut leaf = Leaf::default();
+        for file in self.live {
+            let name = ObjectName { incarnation: Incarnation(file.incarnation), seq: file.seq };
+            let class = match file.class {
+                0 => FileClass::L0,
+                1 => FileClass::Current,
+                2 => FileClass::Historical,
+                class => return Err(corrupt(format!("Unknown file class {class}"))),
+            };
+            leaf.live.insert(name, FileMeta { object: ObjectRef { name, digest: file.digest }, level: file.level, part: file.part, class });
+        }
+        for life in self.life {
+            leaf.life.insert(ObjectName { incarnation: Incarnation(life.incarnation), seq: life.seq },
+                Life { admitted: Pos(life.admitted), removed: life.removed.map(Pos), first: Pos(life.first) });
+        }
+        Ok(leaf)
+    }
+}
+
+async fn fetch(store: &Arc<dyn ObjectStore>, page: PageRef) -> Result<Bytes> {
+    let bytes = store.get(&page_key(&page.name)?).await?;
+    if sha256(&bytes) != page.digest { return Err(corrupt("A catalog page does not match the digest its parent records")); }
+    Ok(bytes)
+}
+
+fn encode<T: Serialize>(value: &T) -> Result<Bytes> {
+    bincode::serialize(value).map(Bytes::from).map_err(|error| Anomaly::fault("rtdb.catalog/page-encode", error.to_string()))
+}
+
+fn decode<T: for<'de> Deserialize<'de>>(bytes: &[u8]) -> Result<T> {
+    bincode::deserialize(bytes).map_err(|error| corrupt(error.to_string()))
+}
+
+fn sha256(bytes: &[u8]) -> Digest { Sha256::digest(bytes).into() }
+
+fn corrupt(message: impl std::fmt::Display) -> Anomaly {
+    Anomaly::fault("rtdb.catalog/corrupt-page", message.to_string()).with_kind(rtdb_types::AnomalyKind::CorruptObject)
+}
+
+#[cfg(test)]
+mod tests {
+    use rtdb_storage::MemoryStore;
+
+    use super::*;
+
+    fn incarnation() -> Incarnation { Incarnation([3; 32]) }
+    fn table() -> TableRef { TableRef::new("public", "docs") }
+    fn output(seq: u64) -> ObjectRef { ObjectRef { name: ObjectName { incarnation: incarnation(), seq }, digest: [seq as u8; 32] } }
+    fn l0(seq: u64) -> FileMeta { FileMeta { object: output(seq), level: 0, part: Vec::new(), class: FileClass::L0 } }
+    fn flush(lo: u64, hi: u64, out: u64) -> CatalogEvent {
+        CatalogEvent::Publish(Publication { table: table(), base: Pos(hi), inputs: vec![], tail: Some((Pos(lo), Pos(hi))),
+            outputs: vec![output(out)], drop_markers_below: None, absorbs_erase: None }, vec![l0(out)])
+    }
+
+    async fn written(catalog: &BoundedCatalog, since: &BoundedCatalog, store: &Arc<dyn ObjectStore>) -> ObjectRef {
+        let delta = catalog.write_delta(since).unwrap();
+        for (name, bytes) in &delta.pages { store.put(&page_key(name).unwrap(), bytes.clone()).await.unwrap(); }
+        assert_eq!(delta.top, catalog.top_digest());
+        delta.root().unwrap()
+    }
+
+    #[tokio::test]
+    async fn an_installed_root_restores_the_catalog_and_a_delta_rewrites_only_changed_pages() {
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let cache = PageCache::new(1 << 20);
+        let empty = BoundedCatalog::empty(incarnation(), TableCatalog::default(), &store, Arc::clone(&cache));
+        let first = empty.step(Pos(1), &CatalogEvent::BatchTouch { tables: vec![table()], at: Pos(1) }).unwrap()
+            .step(Pos(2), &flush(0, 1, 100)).unwrap();
+        let root = written(&first, &empty, &store).await;
+
+        let installed = BoundedCatalog::install(root, &store, PageCache::new(1 << 20)).await.unwrap();
+        assert_eq!(installed.top_digest(), first.top_digest(), "PR-1: the image round-trips");
+        assert_eq!(installed.l0_count(&table()), 1);
+        assert_eq!(installed.decide(Pos(3), &Publication { table: table(), base: Pos(1), inputs: vec![], tail: Some((Pos(1), Pos(2))),
+            outputs: vec![output(101)], drop_markers_below: None, absorbs_erase: None }), Decision::NotResident(table()));
+        let tries = installed.tries(&table()).await.unwrap();
+        assert_eq!(tries.files().len(), 1);
+
+        let second = installed.step(Pos(3), &CatalogEvent::BatchTouch { tables: vec![table()], at: Pos(3) }).unwrap()
+            .step(Pos(4), &flush(1, 3, 101)).unwrap();
+        let delta = second.write_delta(&installed).unwrap();
+        assert_eq!(delta.pages.len(), 3, "one changed leaf, its table page and the top page");
+        assert!(second.image_complete(Pos(4)));
+        assert!(!second.step(Pos(5), &CatalogEvent::BatchTouch { tables: vec![table()], at: Pos(5) }).unwrap().image_complete(Pos(5)));
+    }
+
+    #[test]
+    fn removed_refuses_a_live_name_and_leaves_the_catalog_unchanged() {
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let catalog = BoundedCatalog::empty(incarnation(), TableCatalog::default(), &store, PageCache::new(1 << 20))
+            .step(Pos(2), &flush(0, 1, 100)).unwrap();
+        let refused = catalog.step(Pos(3), &CatalogEvent::Removed(vec![output(100).name])).unwrap_err();
+        assert_eq!(refused, CatalogRefusal(Decision::RemovedLive(output(100).name)));
+    }
+}

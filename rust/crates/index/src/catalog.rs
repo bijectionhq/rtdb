@@ -1,9 +1,17 @@
 use rtdb_types::StructFields;
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
 
-use rtdb_format::{block::proto as block_pb, catalog::{BlockCatalog, TableBlock, TableEntry, FIRST_TABLE_OID, sort_relation_names}, columns::column_from_type, keys::TableSlug};
-use rtdb_types::{Anomaly, BlockIndex, LogicalType, Result, TableRef};
+use rtdb_format::{catalog::{TableEntry, FIRST_TABLE_OID, sort_relation_names}, keys::TableSlug};
+use rtdb_types::{Anomaly, LogicalType, Result, TableRef};
+use serde::{Deserialize, Serialize};
+
+pub mod pages;
+pub mod pressure;
+pub mod publish;
+
+pub use pages::{BoundedCatalog, CatalogDelta, FoldImage, PageCache, TableTries, page_key};
+pub use pressure::{Admission, Limits, OverloadCause, UnannouncedBudget, admit_bytes};
+pub use publish::{CatalogEvent, CatalogRefusal, Decision, Leaf, Life, TableCat};
 
 pub fn absent_type(types: &StructFields<LogicalType>) -> LogicalType {
     LogicalType::absent_contribution(types.values().any(|ty| *ty != LogicalType::Nothing))
@@ -37,7 +45,7 @@ pub(crate) fn add_declarations(
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TableMeta {
     pub column_types: StructFields<LogicalType>,
     pub declared_columns: StructFields<LogicalType>,
@@ -46,10 +54,6 @@ pub struct TableMeta {
 }
 
 impl TableMeta {
-    pub fn from_block(block: &TableBlock) -> Result<Self> {
-        Ok(Self { column_types: block.column_types()?, declared_columns: block.declared_columns()?, row_count: block.row_count(),
-            hlls: block.column_hlls().into_iter().map(|(name, bytes)| (name, bytes.to_vec())).collect() })
-    }
     pub fn fold(&self, delta: &Self) -> Result<Self> {
         if delta.row_count < 0 { return Err(invalid("Negative block row delta")); }
         let mut hlls = self.hlls.clone();
@@ -63,48 +67,29 @@ impl TableMeta {
         Ok(Self { column_types: merge_column_types(&self.column_types, &delta.column_types), declared_columns,
             row_count: self.row_count.checked_add(delta.row_count).ok_or_else(|| invalid("Table row count overflow"))?, hlls })
     }
-    pub fn to_block(&self, partitions: Vec<block_pb::Partition>) -> Result<TableBlock> {
-        let columns = self.column_types.iter().map(|(name, ty)| Ok((name.clone(), column_from_type(ty, self.hlls.get(name).cloned())?))).collect::<Result<_>>()?;
-        TableBlock::with_declarations(columns, &self.column_types, &self.declared_columns, self.row_count, partitions)
-    }
     pub fn contributed_type(&self, name: &str) -> LogicalType {
         self.column_types.get(name).cloned().unwrap_or_else(|| absent_type(&self.column_types))
     }
 }
 
-#[derive(Clone, Debug, Default)]
+/// The table registry and per-table statistics, derived from the catalog top page's schema.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct TableCatalog {
-    block: Option<Arc<BlockCatalog>>,
-    _retained_catalogs: Vec<Arc<rtdb_columnar::MemoryReservation>>,
     tables: BTreeMap<TableRef, TableMeta>,
     entries: BTreeMap<TableRef, TableEntry>,
 }
 
 impl TableCatalog {
-    pub fn load(block: Option<BlockCatalog>, table_blocks: &BTreeMap<TableRef, TableBlock>) -> Result<Self> {
-        Self::load_at_view(block, table_blocks, false)
-    }
-
-    /// Load the business subset of the authenticated checkpoint registry.
-    pub fn load_held(block: BlockCatalog, table_blocks: &BTreeMap<TableRef, TableBlock>) -> Result<Self> {
-        Self::load_at_view(Some(block), table_blocks, true)
-    }
-
-    fn load_at_view(block: Option<BlockCatalog>, table_blocks: &BTreeMap<TableRef, TableBlock>, held: bool) -> Result<Self> {
-        let entries: BTreeMap<_, _> = block.as_ref().map(BlockCatalog::table_entries).transpose()?.unwrap_or_default()
-            .into_iter().filter(|entry| !held || !entry.table.stores_expiring_transaction_metadata())
-            .map(|entry| (entry.table.clone(), entry)).collect();
+    pub fn from_schema(entries: impl IntoIterator<Item = TableEntry>, tables: BTreeMap<TableRef, TableMeta>) -> Result<Self> {
+        let entries: BTreeMap<_, _> = entries.into_iter().map(|entry| (entry.table.clone(), entry)).collect();
         if entries.keys().any(|table| TableRef::owned_schema(&table.schema) && !table.supported_owned_name()) {
-            return Err(invalid("Unknown owned relation policy or invalid owned relation name in checkpoint"));
+            return Err(invalid("Unknown owned relation policy or invalid owned relation name in the catalog schema"));
         }
-        let expected: BTreeSet<_> = entries.keys().collect();
-        let actual: BTreeSet<_> = table_blocks.keys().collect();
-        if expected != actual { return Err(invalid("Table blocks do not match the block's recorded registry")); }
-        let tables = table_blocks.iter().map(|(table, block)| Ok((table.clone(), TableMeta::from_block(block)?))).collect::<Result<_>>()?;
-        Ok(Self { block: block.map(Arc::new), _retained_catalogs: table_blocks.values().filter_map(TableBlock::retain_charge).collect(), tables, entries })
+        if tables.keys().any(|table| !entries.contains_key(table)) {
+            return Err(invalid("Table statistics name a table the registry does not hold"));
+        }
+        Ok(Self { tables, entries })
     }
-    pub fn block(&self) -> Option<&BlockCatalog> { self.block.as_deref() }
-    pub fn block_index(&self) -> Option<BlockIndex> { self.block().map(BlockCatalog::block_index) }
     pub fn tables(&self) -> &BTreeMap<TableRef, TableMeta> { &self.tables }
     pub fn entries(&self) -> impl Iterator<Item = &TableEntry> { self.entries.values() }
     pub fn entry(&self, table: &TableRef) -> Option<&TableEntry> { self.entries.get(table) }
@@ -147,7 +132,9 @@ impl TableCatalog {
     }
     pub fn with_system_tables(&self) -> Result<Self> {
         self.with_seeded_table(TableRef::new("xt", "txs"), ["_id", "system_time", "committed", "user_metadata", "error"].map(str::to_owned))?
-            .with_seeded_table(TableRef::new("xt", "role_membership"), ["user", "role"].map(str::to_owned))
+            .with_seeded_table(TableRef::new("xt", "role_membership"), ["user", "role"].map(str::to_owned))?
+            .with_seeded_table(TableRef::new("rtdb", "batches"), ["_id", "pos", "t", "labels"].map(str::to_owned))?
+            .with_seeded_table(TableRef::new("rtdb", "receipts"), ["_id"].map(str::to_owned))
     }
     pub fn fold(&self, delta: &BTreeMap<TableRef, TableMeta>) -> Result<Self> {
         let mut next = self.with_entries_for(delta.keys().cloned())?;
@@ -155,20 +142,6 @@ impl TableCatalog {
             let merged = match next.tables.get(table) { Some(previous) => previous.fold(metadata)?, None => metadata.clone() };
             next.tables.insert(table.clone(), merged);
         }
-        Ok(next)
-    }
-    pub fn adopt(&self, block: BlockCatalog, delta: &BTreeMap<TableRef, TableMeta>) -> Result<Self> {
-        if self.block_index().is_some_and(|previous| previous >= block.block_index()) { return Err(invalid("Block has already been adopted or is stale")); }
-        let mut next = self.fold(delta)?;
-        let entries = block.table_entries()?;
-        let recorded: BTreeSet<_> = entries.iter().map(|entry| &entry.table).collect();
-        let expected: BTreeSet<_> = next.tables.keys().collect();
-        if recorded != expected { return Err(invalid("Block's recorded tables do not match accumulated table metadata")); }
-        for entry in entries {
-            if next.entries.get(&entry.table).is_some_and(|known| known != &entry) { return Err(invalid("Block changes a previously allocated table OID or slug")); }
-            next.entries.insert(entry.table.clone(), entry);
-        }
-        next.block = Some(Arc::new(block));
         Ok(next)
     }
 }
