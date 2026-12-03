@@ -359,7 +359,10 @@ queue rather than fail. `rtdb-multi node --registers file:PATH | s3://BUCKET/PRE
 - `lifecycle.rs`: create, wake and failover, park, planned move, drop, pool move, fork, restore and declared loss,
   each as its SPEC r4 §3.3 table, with the timer that covers a decision created before the decision's CAS. The
   `awake` timer is created before every wake's CAS.
-- `timers.rs`: create-only `due/` markers. They never seal; a fired marker sends its act into the pool.
+- `timers.rs`: create-only `due/` markers. They never seal; a fired marker sends its act into the pool. A segment
+  timer (`orphan`, `fence`) carries its subject in the marker's body from its create-only put
+  (`Registers::arm_segment`, `SegmentSubject{db, members}`): an r4 fence addresses a segment by its genesis, which the
+  runner asks the members for (`Log::genesis(id, members)`, checked against the id).
 - `edge.rs`: the edge caches route and ranked ring, and a stale ring costs a redirect. `Control` is the only writer
   of `route/`.
 - `rank.rs`: bounded `rank` over the first `k = 8` nodes clockwise. The ring holds nodes only: workers share
@@ -374,17 +377,39 @@ queue rather than fail. `rtdb-multi node --registers file:PATH | s3://BUCKET/PRE
 
 Markers are create-only, so no arm displaces another. This is why the fold-position rank of P4 owed items is gone.
 
+**Segment timers.**
+- `orphan/<S>` is armed before every seal over a `Hot` head (failover, takeover, a self-seal through a wake), for the
+  segment `S` that seal fences, with `S`'s members. Logkeeper's seal prepares the new segment inside the call, so the
+  control plane cannot name `S′` before its CAS (SPEC r4 §3.3 names `orphan/<S′>`); the timer covers the segment the
+  CAS fences instead.
+- On fire it fences `S` through the log, then re-reads the head. If the head still names `S`, the keepers found its
+  writer silent (the fence passed) and it can append nothing more: the runner asks a pool node to fail the database
+  over (`wake(db, failover)`), which opens through `Won::failover`. A fence refused `NotSilent` means the writer is
+  alive, so the timer settles. A runner never fences a segment it writes itself. It does not `drop(S)`: a sealed `S`
+  is the tail of the failover above it, and storage's epoch trim drops tail segments it passes.
+- `fence/<S>` (declared loss) carries the same subject and retries until the fence lands.
+
 **The agent** (`multi/src/agent.rs`).
 - Wake, failover and redirect go through `CellLifecycle`.
 - A writer opens with storage's `open_writer(Won)`.
 - Park is `park_cold`, then the due timers it returns, then `seal_parked`. `rtdb/park-unsettled` fails over to a new
   segment of the same node.
 - A planned move (`release --to`, a drain) is two halves, because a seal installs only the sealer's own key: the old
-  writer stops, drains and fences its own segment (`CellLifecycle::move_writer`), then asks the target with the
-  `Takeover` peer request, and the target seals `Hot{old} → Hot{itself}`. Keepers let anyone fence a segment its
-  writer already fenced, so the target need not wait out `q`. If the target never takes over, the `awake` timer fails
-  the database over to a ranked node.
+  writer calls `MultiDatabase::fence_for_move()` (stop, drain, fence its own segment, withdraw) through
+  `CellLifecycle::move_writer` and `Writer::fence_for_move`, then sends the target the `Takeover` peer request, and
+  the target seals `Hot{old} → Hot{itself}` (`wake` with `failover`). Keepers let anyone fence a segment its writer
+  already fenced, so the target need not wait out `q`. If the target never takes over, the `awake` timer fails the
+  database over to a ranked node.
 - A failover opens through `Won::failover`, which walks the genesis predecessors to the newest root object.
+- Self-seal (SPEC r4 §3.3, keeper loss): when `MultiDatabase::needs_reseal()` is true (a member fenced the writer's
+  segment, so an append saw `Fenced`, or a member was lost), `CellLifecycle::reseal` arms the `awake` timer, withdraws
+  the residence, calls `Won::reseal(log, store, db)` (`Storage::reseal_writer`) and opens a fresh residence with
+  `open_writer`; the node keeps serving at the new head version. It is checked on every writer tick
+  (`AgentOptions::reseal_every`, 1 s, most unflushed bytes first) and when a splice or call on the database ends with
+  the writer needing it (an append error).
+- A declared-loss successor serves only once `lost/<parent>` names it: `may_serve` reads the parent from the `Cold`
+  head's `ForkRoot` before the wake's CAS, and the opened fold's `MultiDatabase::lost_parent()` again after
+  `open_writer`; both refuse `rtdb.multi/loss-undeclared` unless `DomainStorage::lost_successor(parent) == Some(db)`.
 - A fork child's birth root is put (`rtdb_db::put_birth_root`) before its `Log::create`, on the hot path, the cold
   path and a restore's kept fork; `loss_successor_root` gets it from `fork_lost`.
 - A drain moves databases to their `rank` successors, most unflushed bytes first (§9 Q7,
@@ -444,24 +469,30 @@ are back as acts.
 - In `journal-logkeeper`: the `FencedLog`/`TerminalLog` port (`port.rs`), `LogHandle::claim_serving`,
   `HeadLin::{view, classify}` and the `Classification`/`HeadView` re-exports; the system trace's steward client and
   its custody scenario.
+- In this phase's writer-seam pass: `NodeSettings.keepers` and the node's keepers journal connection and renewal hook
+  (`Keepers::connect` in `rtdb-multi node`). A writer appends through the head register's `Log`; `--journal` and the
+  cell limit flags are still accepted, unread, until the r4 `Log` adapter takes them. `KeeperStamps`/`NoStamps` left
+  `multi` with storage's `d290ce43b8` (a storage domain decides timed writes on its own clock); the `StampSource`
+  trait stays for flight-sql.
 
 **What remains, and why.**
-- `LogHandle::{claim, release}` and `Keepers::stamp`: storage still opens scratch databases over a `LogHandle`, and
-  `db` tests and `node/src/multi_serving/cell.rs` call claim and release.
-- `KeeperStamps`/`NoStamps` (`multi/src/residence.rs`): `rtdb_server::multi::domain_storage` still takes a
-  `StampSource`.
+- `LogHandle::{claim, release}` and `Keepers::stamp`: storage still opens scratch databases over a `LogHandle`
+  (`scratch_on`), and `db` tests and `node/src/multi_serving/cell.rs` call claim and release.
 - Logkeeper's own kernel `Role::Steward` in the system-trace fixture: it is Logkeeper's administrator, which
   `init_keeper_journal` needs, not an RTDB role. The fixture's `rtdb-tenure` use (the trace's tenure session) stays
   with it.
 
+**Closed by storage's writer-seam rounds 3 and 4** (`f4e7999506`, `edc5bb4db9`, `b74e972cc4`, `d154db8655`,
+`d290ce43b8`, `c7bf0db7d6`): the mirror carries `Next::End{lost, evidence}` and the control plane passes the
+operator's `LossEvidence`; the memory mirror lets anyone fence a fenced segment, so a takeover passes; segment timers
+fence again (their markers carry the members); `DomainStorage::{residence(inc, signer), newest_root, lost_successor}`,
+`MultiDatabase::{lost_parent, unflushed_bytes, needs_reseal, fence_for_move}` and `Won::{reseal, failover}` are
+wired; `domain_storage` takes no `StampSource`.
+
 **Open: TODO(r4-api).**
-- Logkeeper's head register: `cell::logkeeper_logs` answers `Unavailable` until the r4 `Log` (Logkeeper `e296a974`)
-  is wired through the journal-logkeeper mirror, which storage owns.
-- `Next::End{lost: true, evidence}`: pass the operator's `LossEvidence{keepers, statement}` once the mirror carries
-  the field (Logkeeper refuses `UnprovenLoss` without it).
-- The memory mirror's fence rule: Logkeeper lets anyone in scope fence a segment its writer already fenced; the
-  mirror's `may_fence` refuses until the writer is silent, so a planned move's takeover is refused there.
-- `StampSource` in `domain_storage`.
+- Logkeeper's head register in production: `cell::logkeeper_logs` answers `Unavailable` until an adapter passes the
+  journal-logkeeper `log::Log` mirror through to Logkeeper's r4 `LogApi` (`e296a974`). That adapter also takes the
+  node's `--journal` and cell limit flags and the certificate renewal hook. Storage owns it.
 - The free tier's 1-day history window cap: the control plane has no tier flag (not in the name record, the
   certificate or the request), so only the 35-day cap is enforced. Add the check to `check_history_window` once a
   tier is recorded.
@@ -507,9 +538,11 @@ pub enum RetainedKind { Head, Recovery, Held }                                //
 // rtdb_db::DomainStorage (landed): one storage domain's objects and keys, rooted at data/<domain>/
 pub fn new(domain: DomainId, store: Arc<dyn ObjectStore>, keys: Arc<dyn KeyService>, options: DomainOptions) -> Self;
 pub fn domain(&self) -> DomainId;                                                                 // = rtdb_crypt::StorageDomain
-pub async fn residence(&self, inc: Uuid, log: LogHandle, epoch: Epoch) -> Result<MultiDatabase>;  // appends a fork child's Forked
-pub async fn scratch(&self, inc: Uuid, log: Option<LogHandle>) -> Result<MultiDatabase>;          // never claims or appends
-pub async fn dispose(&self, inc: Uuid, log: Option<LogHandle>) -> Result<()>;                     // tombstones the roots, idempotent
+pub async fn residence(&self, inc: Uuid, signer: Arc<dyn rtdb_identity::Signer>) -> Result<MultiDatabase>;   // seated by open_writer(Won)
+pub async fn scratch(&self, inc: Uuid) -> Result<MultiDatabase>;                                   // never claims or appends
+pub async fn dispose(&self, inc: Uuid) -> Result<()>;                                              // tombstones the roots, idempotent
+pub async fn newest_root(&self, db: Uuid) -> Result<Option<ColdImage>>;                            // a cut root or the birth ForkRoot
+pub async fn lost_successor(&self, from: Uuid) -> Result<Option<Uuid>>;                            // lost/<from>
 pub async fn collect_disposed(&self, inc: Uuid) -> Result<DisposalProgress>;                       // Remaining{until: Timestamp} | Gone; rtdb/not-disposed
 pub async fn collect(&self) -> Result<Collected>;                                                 // run on nodes; duplicate-safe
 pub async fn serve_jobs(&self, listener: TcpListener, tls: Arc<rustls::ServerConfig>, cancel: CancellationToken) -> Result<()>;   // workers
@@ -518,7 +551,7 @@ pub async fn serve_jobs(&self, listener: TcpListener, tls: Arc<rustls::ServerCon
 pub fn new(storage: DomainStorage, directory: Arc<dyn WorkerDirectory>, tls: Arc<rustls::ClientConfig>) -> Self;
 
 // rtdb_server::multi (landed): the ledger cipher is derived inside storage, from the domain KeyService
-pub async fn domain_storage(configuration: &NodeConfiguration, scope: &rtdb_identity::Scope, stamps: Arc<dyn StampSource>, memory: &Arc<MemoryBudget>) -> Result<rtdb_db::DomainStorage>;
+pub async fn domain_storage(configuration: &NodeConfiguration, scope: &rtdb_identity::Scope, memory: &Arc<MemoryBudget>, cache: Option<&Arc<DiskCache>>) -> Result<rtdb_db::DomainStorage>;
 
 // rtdb_node::MultiServing (landed)
 pub fn database(&self) -> &Arc<tokio::sync::Mutex<MultiDatabase>>;
