@@ -222,12 +222,28 @@ fn project_entry<V>(
             projected.intake = Some(intake);
             Ok((Entry::Batch(projected), Some(resume)))
         }
-        ChainedBody::Publication(_) => match project(frame)? {
-            entry @ Entry::Publish(_) => Ok((entry, None)),
-            _ => Err(regressed()),
-        },
+        ChainedBody::Publication(ref record) => {
+            let expected = record.publication().clone();
+            match project(frame)? {
+                Entry::Publish(publication) if publication == expected => {
+                    Ok((Entry::Publish(publication), None))
+                }
+                _ => Err(regressed()),
+            }
+        }
+        ChainedBody::Removed(ref removed) => {
+            let expected = removed.clone();
+            match project(frame)? {
+                Entry::Removed(removed) if removed == expected => {
+                    Ok((Entry::Removed(removed), None))
+                }
+                _ => Err(regressed()),
+            }
+        }
         _ => match project(frame)? {
-            Entry::Claim(_) | Entry::Announce(_) | Entry::Publish(_) => Err(regressed()),
+            Entry::Claim(_) | Entry::Announce(_) | Entry::Publish(_) | Entry::Removed(_) => {
+                Err(regressed())
+            }
             Entry::Batch(batch)
                 if batch
                     .intake
@@ -438,12 +454,53 @@ mod tests {
         .unwrap();
         assert_eq!(entry, Entry::Publish(published.clone()));
         assert!(resume.is_none());
+        assert!(
+            project_entry(frame.clone(), |_| Ok(Entry::<()>::Publish(Publication {
+                base: Pos(1),
+                ..published.clone()
+            })))
+            .is_err()
+        );
 
         let ordinary = ChainedReplicaFrame {
             body: ChainedBody::Replica(ReplicaBody::NoOp(Default::default())),
             ..frame
         };
         assert!(project_entry(ordinary, |_| Ok(Entry::<()>::Publish(published))).is_err());
+    }
+
+    #[test]
+    fn admission_requires_the_removal_names_from_the_stored_frame() {
+        use rtdb_types::kernel::{ObjectName, Removed};
+
+        let state = Folded::start(Incarnation([1; 32]), ReplayState);
+        let removed = Removed {
+            names: vec![ObjectName {
+                incarnation: Incarnation([1; 32]),
+                seq: 4,
+            }],
+        };
+        let frame = ChainedReplicaFrame {
+            header: header(state.cursor()),
+            term: Term(1),
+            sequence: TermSequence(1),
+            body: ChainedBody::Removed(removed.clone()),
+        };
+        let (entry, _) =
+            project_entry(frame.clone(), |_| Ok(Entry::<()>::Removed(removed.clone()))).unwrap();
+        assert_eq!(entry, Entry::Removed(removed.clone()));
+        assert!(
+            project_entry(frame.clone(), |_| Ok(Entry::<()>::Removed(Removed {
+                names: vec![]
+            })))
+            .is_err()
+        );
+        assert!(project_entry(frame.clone(), project).is_err());
+        let ordinary = ChainedReplicaFrame {
+            body: ChainedBody::Replica(ReplicaBody::NoOp(Default::default())),
+            ..frame
+        };
+        assert!(project_entry(ordinary, |_| Ok(Entry::<()>::Removed(removed))).is_err());
     }
 
     #[test]
