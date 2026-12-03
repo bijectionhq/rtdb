@@ -11,6 +11,7 @@ import RTDB.System.Controls
 import RTDB.System.Compose
 import RTDB.System.Compose.Controls
 import RTDB.System.Discharge.Trace
+import RTDB.System.Sim
 import RTDB.Writer.Safety
 import RTDB.Writer.Policy
 import RTDB.Writer.Controls
