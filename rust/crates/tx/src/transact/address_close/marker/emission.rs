@@ -51,3 +51,10 @@ pub(super) fn native_marker_value(value: Option<&[u8]>) -> bool {
     let Some(bytes) = value else { return false };
     bytes.is_empty() || (bytes.len() == 1 && bytes[0] == 1)
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (delta == -1 || delta == 1),
+))]
+pub(super) fn admits_native_claim_delta(delta: i64) -> bool {
+    delta == -1 || delta == 1
+}

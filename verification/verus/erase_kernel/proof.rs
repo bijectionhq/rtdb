@@ -44,6 +44,14 @@ fn a_present_departure_marker_differs_from_an_absent_write() {
     assert(departure && !absent);
 }
 
+fn a_claim_emission_is_one_signed_unit() {
+    let enter = marker_emission::admits_native_claim_delta(1);
+    let leave = marker_emission::admits_native_claim_delta(-1);
+    let zero = marker_emission::admits_native_claim_delta(0);
+    let multiple = marker_emission::admits_native_claim_delta(2);
+    assert(enter && leave && !zero && !multiple);
+}
+
 fn an_empty_marker_scan_is_terminal_only() {
     let exhausted = marker_scan_page::admits_marker_scan_page(0, false, false);
     let nonterminal = marker_scan_page::admits_marker_scan_page(0, true, true);

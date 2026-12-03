@@ -776,6 +776,111 @@ fn closure_scan_retires_only_certified_original_markers_at_the_current_cut() {
 }
 
 #[test]
+fn closure_scan_retires_unique_lease_edges_and_the_exact_expiry_key() {
+    use ::store::{derive::{Derive, DeriveEntry, DeriveInterval, DeriveLevel, DeriveMode, EntryKind, KeyStamp}, keys};
+    use rtdb_index::branches::store::closure_fence::{CONTRIBUTION, MARKER_PUBLICATION};
+
+    let mut state = TransactState::new(INCARNATION);
+    let fence = StoreWriterFence { epoch: 1, writer: Some([3; 16]) };
+    let claim = [4; 16];
+    let generation = commit(&mut state, 1, &Transact::claim_store_writer(INCARNATION, fence, claim)).basis.position();
+    let writer = StoreWriterClaim { fence, generation, claim };
+    let admit = |mut command: Transact| {
+        command.guards.push(Guard::StoreWriterGeneration { incarnation: INCARNATION, fence, generation, claim });
+        command
+    };
+    let relation = "lease";
+    let route = ClosureRoute { partition: *b"bijection.public", world: [0; 16], relation: keys::relation_id(relation) };
+    let place = ::store::layout::Place { partition: route.partition, world: route.world };
+    let family_token = [8; 32];
+    let claim_group = keys::claim_group(place, relation, "by_slot", b"lease-token");
+    let certificate_prefix = route.namespace_at_relation(MARKER_PUBLICATION);
+    let first = keys::FactId::Binary(vec![1]);
+    let next = keys::FactId::Binary(vec![2]);
+    let event_write = |mut prefix: Vec<u8>, value: Vec<u8>| {
+        let key_stamp = Some(u32::try_from(prefix.len()).unwrap());
+        prefix.extend_from_slice(&[0; 16]);
+        prefix.extend_from_slice(&0u64.to_be_bytes());
+        StoreWrite { key: prefix, key_stamp, value_stamp: None, value: Some(value) }
+    };
+    let change = |key, id: &keys::FactId, from, to, put: bool| {
+        let carrier = id.encode();
+        let row = keys::fact(place, relation, id);
+        let manifest = [row.as_slice(), &[4]].concat();
+        let source = [route.partition.as_slice(), &route.world, &route.relation, &family_token, &0u64.to_be_bytes()].concat();
+        let pointer = [route.namespace_at_relation(CONTRIBUTION).as_slice(), &source].concat();
+        let entries = if put {
+            let (expiry, stamp) = keys::pending_expiry_entry(place, relation, id);
+            vec![
+                DeriveEntry { kind: EntryKind::Claim, identity: claim_group.clone(), key_stamp: None,
+                    key_instants: vec![], value_instants: vec![], enter_value: 1i64.to_be_bytes().to_vec(),
+                    leave_value: (-1i64).to_be_bytes().to_vec() },
+                DeriveEntry { kind: EntryKind::Single { stamped: false }, identity: expiry, key_stamp: Some(KeyStamp::Micros(stamp)),
+                    key_instants: vec![], value_instants: vec![], enter_value: carrier.clone(), leave_value: vec![] },
+            ]
+        } else { Vec::new() };
+        admit(request(key, vec![Op::Store(StoreAppend {
+            writes: vec![event_write([row.as_slice(), &[2]].concat(), vec![91]), event_write(pointer, carrier)],
+            derives: vec![Derive { manifest_prefix: manifest.clone(), levels: vec![DeriveLevel { prefix: manifest, through: None }],
+                mode: DeriveMode::Replace { interval: DeriveInterval::fixed(from, to), entries } }.encode()],
+            bounds: vec![], window: Window::default(), alternative: None,
+        })]))
+    };
+
+    let mut edges = BTreeSet::new();
+    for (position, command) in [change(7, &first, 20, 50, true), change(8, &first, 30, i64::MAX, false),
+        change(9, &next, 40, 70, true)].into_iter().enumerate()
+    {
+        let position = position as u64 + 2;
+        let prepared = plan(&state, &command, position, position as i64 * 10, DEFAULT);
+        let TransactionRecord::Tx(tx) = prepared.record() else { panic!("expected publication"); };
+        assert_eq!(tx.receipt.outcome, Outcome::Then);
+        let stored_keys = tx.effects.iter().filter_map(|effect| match effect {
+            BranchEffect::Write { event, .. } if event.image.is_some() => match &event.id {
+                EntityId::Binary(key) => Some(key), _ => None,
+            },
+            _ => None,
+        }).collect::<Vec<_>>();
+        assert_eq!(stored_keys.iter().filter(|key| key.starts_with(&certificate_prefix)).count(), 1);
+        edges.extend(stored_keys.into_iter().filter(|key| key.starts_with(&claim_group)).cloned());
+        apply(&mut state, position, prepared.record()).unwrap();
+    }
+    assert_eq!(edges.len(), 6);
+    let old_expiry = keys::expiry_entry(place, relation, 20, &first);
+    let fresh_expiry = keys::expiry_entry(place, relation, 40, &next);
+    let view = state.index().view(MAIN_BRANCH, At::Latest, Layer::Merged, Timestamp(40)).unwrap();
+    assert!(view.store_value(&old_expiry).unwrap().is_none());
+    assert!(view.store_value(&fresh_expiry).unwrap().is_some());
+
+    let close = admit(request(10, vec![Op::StoreAddressCloses {
+        append: StoreAppend { writes: vec![], bounds: vec![], derives: vec![], window: Window::default(), alternative: None },
+        closes: vec![StoreAddressClose { family_token, source: route, routes: vec![route], excluded_epochs: vec![], hold_window_micros: 120_000_000 }],
+    }]));
+    commit(&mut state, 5, &close);
+    let mut pipeline = TransactPipeline::new(state.clone(), 6, 1).unwrap();
+    let Some(Decision::Append { position: 6, record }) = pipeline.decide_closure_scan(route, writer, Timestamp(60)).unwrap()
+        else { panic!("expected a closure scan"); };
+    let TransactionRecord::Tx(scanned) = TransactionRecord::decode(&record).unwrap() else { panic!("expected scan transaction"); };
+    let deleted = scanned.effects.iter().filter_map(|effect| match effect {
+        BranchEffect::Write { event, .. } if event.image.is_none() => match &event.id {
+            EntityId::Binary(key) => Some(key.clone()), _ => None,
+        },
+        _ => None,
+    }).collect::<BTreeSet<_>>();
+    edges.insert(fresh_expiry.clone());
+    assert_eq!(deleted, edges);
+    let mut omitted_expiry = scanned.clone();
+    omitted_expiry.effects.retain(|effect| !matches!(effect, BranchEffect::Write { event, .. }
+        if event.image.is_none() && event.id == EntityId::Binary(fresh_expiry.clone())));
+    assert!(state.clone().apply(6, TransactionRecord::Tx(omitted_expiry)).is_err());
+    state.apply(6, TransactionRecord::Tx(scanned)).unwrap();
+    let at = state.index().head().system_time;
+    let view = state.index().view(MAIN_BRANCH, At::Latest, Layer::Merged, at).unwrap();
+    assert!(edges.iter().all(|key| view.store_value(key).unwrap().is_none()));
+    assert_eq!(view.require_closure_ready_for_key(&claim_group).unwrap_err().code, "rtdb.store/derivative-building");
+}
+
+#[test]
 fn empty_fact_marker_pages_advance_each_queued_route_and_replay() {
     let mut state = TransactState::new(INCARNATION);
     let fence = StoreWriterFence { epoch: 1, writer: Some([3; 16]) };

@@ -11,6 +11,8 @@
     "proof::a_marker_key_cannot_extend_past_the_certified_suffix": "verification/verus/erase_kernel/proof.rs",
     "proof::marker_emission::admits_marker_emission": "rust/crates/tx/src/transact/address_close/marker/emission.rs",
     "proof::marker_emission::native_marker_value": "rust/crates/tx/src/transact/address_close/marker/emission.rs",
+    "proof::marker_emission::admits_native_claim_delta": "rust/crates/tx/src/transact/address_close/marker/emission.rs",
+    "proof::a_claim_emission_is_one_signed_unit": "verification/verus/erase_kernel/proof.rs",
     "proof::a_marker_manifest_counts_actual_emissions": "verification/verus/erase_kernel/proof.rs",
     "proof::a_present_departure_marker_differs_from_an_absent_write": "verification/verus/erase_kernel/proof.rs",
     "proof::marker_scan_page::admits_marker_scan_page": "rust/crates/tx/src/transact/address_close/scan/page.rs",
@@ -51,6 +53,22 @@
     "proof::recovered_census_keeps_the_closing_store_cut_and_the_older_cut_distinct": "verification/verus/erase_kernel/proof.rs"
   },
   "controls": {
+    "accept_a_non_unit_claim_emission": {
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/address_close/marker/emission.rs",
+          "find": "    delta == -1 || delta == 1\n}",
+          "replace": "    delta >= -1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/address_close/marker/emission.rs",
+          "function": "admits_native_claim_delta",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "deliver_the_last_retirement_page_before_authenticating_the_inventory": {
       "mutate": [
         {
