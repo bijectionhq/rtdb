@@ -10,7 +10,7 @@ publish.workspace = true
 default = ["search"]
 checkpoint-bench = ["rtdb-replication/checkpoint-bench"]
 multi = ["dep:rtdb-db"]
-testing = ["multi", "dep:journal-contract", "rtdb-stream-journal/testing", "rtdb-types/test-key"]
+testing = ["multi", "rtdb-db/test-util", "rtdb-types/test-key"]
 search = ["dep:rtdb-search", "dep:rtdb-text"]
 fts-experiments = ["search", "rtdb-search/experiments"]
 kafka = ["dep:rtdb-kafka"]
@@ -74,12 +74,11 @@ tokio.workspace = true
 tokio-util.workspace = true
 uuid.workspace = true
 tracing.workspace = true
-journal-contract = { workspace = true, optional = true }
 rtdb-stream-journal = { package = "rtdb-journal-logkeeper", path = "../journal-logkeeper" }
 
 [dev-dependencies]
 rtdb-types = { workspace = true, features = ["test-key"] }
-journal-contract.workspace = true
+rtdb-db = { workspace = true, features = ["test-util"] }
 rtdb-identity.workspace = true
 rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 rtdb-stream-journal = { package = "rtdb-journal-logkeeper", path = "../journal-logkeeper", features = ["testing"] }

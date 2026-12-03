@@ -1,33 +1,21 @@
-//! One test cell for Multi serving: a reference journal, a domain store and key service, and residences over them.
+//! One test cell for Multi serving: a memory head register, a domain store and key service, and residences over them.
 
 use std::{sync::Arc, time::Duration};
 
-use journal_contract::{MemoryJournal, Principal};
 use rtdb_crypt::{LocalKeyService, StorageDomain};
-use rtdb_db::{DomainOptions, DomainStorage, MultiDatabase};
+use rtdb_db::{DomainOptions, DomainStorage, LogCell, MultiDatabase};
 use rtdb_index::catalog::Limits;
 use rtdb_storage::cache::BufferPool;
 use rtdb_store::{MemoryStore, ObjectStore};
-use rtdb_stream_journal::{
-    CellId, CellLimits, ClaimKind, Durability, Epoch, Journal, Keepers, LogHandle, LogSpec, NodeId, PoolId, Scope,
-    StreamConfig, testing::FaultJournal,
-};
-use rtdb_types::{Anomaly, AnomalyCategory, MemoryBudget, Result, Timestamp};
+use rtdb_types::{MemoryBudget, Result, Timestamp};
 use uuid::Uuid;
 
 use crate::{FixedStamps, StampSource};
 
-const LIMITS: CellLimits = CellLimits { q_cell_ms: 100, quota_bytes: 64 << 20, max_record_bytes: 1 << 20, max_batch_bytes: 4 << 20 };
-
 pub struct TestCell {
-    journal: MemoryJournal,
     pub memory: Arc<MemoryBudget>,
     pub buffers: Arc<BufferPool>,
-    storage: DomainStorage,
-}
-
-fn scope() -> Scope {
-    Scope { cell: CellId::new("cell").unwrap(), pool: PoolId::new("pool").unwrap() }
+    logs: LogCell,
 }
 
 impl TestCell {
@@ -58,69 +46,39 @@ impl TestCell {
             erasure_observer: None,
             read_cache: None,
             plaintext_cache: None,
-            lineage_secrets: Arc::new(rtdb_types::TestLineageSecret),
         };
-        let storage = DomainStorage::new(StorageDomain::new("test").unwrap(), store, Arc::new(LocalKeyService::default()), options)
-            .unwrap().with_stamps(stamps);
-        Self { journal: MemoryJournal::new(), memory, buffers: storage.buffers(), storage }
+        let storage = DomainStorage::new(
+            StorageDomain::new("test").unwrap(), Arc::clone(&store), Arc::new(LocalKeyService::default()), options,
+        ).unwrap().with_stamps(stamps);
+        Self { memory, buffers: storage.buffers(), logs: LogCell::new(storage, store) }
     }
 
-    /// `log` as node `node` of the cell opens it.
     pub fn storage(&self) -> &DomainStorage {
-        &self.storage
+        self.logs.storage()
     }
 
-    pub fn log_on(&self, node: u8, log: &LogHandle) -> LogHandle {
-        self.keepers(node).log(log.stream())
+    /// The cell's head register, for its fault hooks and for a node that calls it through a wrapper.
+    pub fn logs(&self) -> &LogCell {
+        &self.logs
     }
 
-    /// `log` as node `node` opens it through a journal whose calls fault as the returned script says.
-    pub fn faulted_log_on(&self, node: u8, log: &LogHandle) -> (LogHandle, Arc<FaultJournal<dyn Journal>>) {
-        let journal = Arc::new(FaultJournal::new(self.handle(node)));
-        (Self::keepers_over(journal.clone(), node).log(log.stream()), journal)
+    /// Creates `inc` born `Cold` on the empty root.
+    pub async fn create(&self, inc: Uuid) {
+        self.logs.create(inc).await.unwrap();
     }
 
-    fn handle(&self, node: u8) -> Arc<dyn Journal> {
-        Arc::new(self.journal.handle(Principal::node([node; 32], NodeId(u128::from(node)), scope())))
+    /// Node `node`'s writer of `inc`: it wakes `inc`, or fails it over from the writer that holds it.
+    pub async fn writer(&self, inc: Uuid, node: u8) -> MultiDatabase {
+        self.try_writer(inc, node).await.unwrap()
     }
 
-    fn keepers(&self, node: u8) -> Keepers {
-        Self::keepers_over(self.handle(node), node)
+    /// [`Self::writer`], refusing when the seal or the open does.
+    pub async fn try_writer(&self, inc: Uuid, node: u8) -> Result<MultiDatabase> {
+        self.logs.writer(inc, node).await
     }
 
-    fn keepers_over(journal: Arc<dyn Journal>, node: u8) -> Keepers {
-        Keepers::over(journal, rtdb_stream_journal::JournalId(1), NodeId(u128::from(node)), scope(), LIMITS)
-    }
-
-    pub async fn log(&self, inc: Uuid) -> LogHandle {
-        let keepers = self.keepers(1);
-        let genesis = keepers.genesis(LogSpec {
-            nonce: inc.as_u128(), writer_scope: scope(), reader_scope: scope(), quiet_ms: None,
-            config: StreamConfig::default(), durability: Durability::default(), fork: None,
-        }).unwrap();
-        keepers.create(genesis).await.unwrap()
-    }
-
-    /// The writer residence of `inc`, opened from its root under a fresh claim at `epoch`.
-    pub async fn writer(&self, inc: Uuid, log: &LogHandle, epoch: u64) -> MultiDatabase {
-        self.try_writer(inc, log, epoch).await.unwrap()
-    }
-
-    /// [`Self::writer`], refusing when the claim or the open does.
-    pub async fn try_writer(&self, inc: Uuid, log: &LogHandle, epoch: u64) -> Result<MultiDatabase> {
-        let epoch = Epoch(epoch);
-        log.claim(epoch, ClaimKind::Writer).await.map_err(|error| {
-            Anomaly::new(AnomalyCategory::Unavailable, "rtdb.test-cell/claim", format!("The Writer claim failed: {error:?}"))
-        })?;
-        let mut database = self.storage.claimed_residence(inc, log.clone(), epoch, rtdb_identity::NodeKey::generate()?.signer()).await?;
-        database.open_from_root().await?;
-        Ok(database)
-    }
-
-    /// A reader of `inc` that never claims.
-    pub async fn reader(&self, inc: Uuid, log: &LogHandle) -> MultiDatabase {
-        let mut database = self.storage.scratch_on(inc, log.clone()).await.unwrap();
-        database.open_from_root().await.unwrap();
-        database
+    /// A reader of `inc` that never seals.
+    pub async fn reader(&self, inc: Uuid) -> MultiDatabase {
+        self.logs.reader(inc).await.unwrap()
     }
 }

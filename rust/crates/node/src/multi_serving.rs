@@ -29,7 +29,6 @@ use crate::{Database, DatabaseCatalog};
 mod derived;
 #[cfg(any(test, feature = "testing"))]
 pub(crate) mod cell;
-mod read_fence;
 mod view_cache;
 mod work_gate;
 pub use work_gate::WriterWorkGate;
@@ -1269,6 +1268,39 @@ fn interrupted() -> Anomaly {
     )
 }
 
+impl MultiServing {
+    /// Refuses unless this node's state covers every commit now: a writer whose segment a successor fenced, or a
+    /// reader that cannot reach the register's committed target, answers `NOT_HELD` rather than serve a stale state.
+    pub async fn confirm_linearizable(&self) -> Result<()> {
+        self.writes.confirm_read().await.map_err(not_held)
+    }
+
+    /// The head covering every commit now, and its key generation.
+    async fn linearizable_head(&self) -> Result<HeadReply> {
+        self.confirmed_head().await.map_err(not_held)
+    }
+}
+
+fn not_held(error: Anomaly) -> Anomaly {
+    if error.is(AnomalyKind::NoWriter) {
+        Anomaly::new(AnomalyCategory::Unavailable, crate::NOT_HELD, "This node no longer holds the database")
+    } else {
+        error
+    }
+}
+
+impl MultiFollower {
+    /// The selector a follower reads at: `Linearizable` waits for the follower to apply the committed head and then
+    /// reads the latest cut.
+    async fn confirmed(&self, at: At) -> Result<At> {
+        if at != At::Linearizable {
+            return Ok(at);
+        }
+        self.serving.confirm_linearizable().await?;
+        Ok(At::Latest)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::{AtomicI64, Ordering};
@@ -1342,11 +1374,11 @@ mod tests {
     async fn a_scratch_residence_stays_idle_through_its_derived_pass_and_refuses_writes() {
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let id = Uuid::from_u128(1);
-        let log = cell.log(id).await;
+        cell.create(id).await;
         let cancellation = CancellationToken::new();
-        let writer = MultiServing::new(cell.writer(id, &log, 1).await, Arc::clone(&cell.memory), Arc::clone(&cell.buffers));
+        let writer = MultiServing::new(cell.writer(id, 1).await, Arc::clone(&cell.memory), Arc::clone(&cell.buffers));
         writer.transact(write(1, "one", None), &cancellation).await.unwrap();
-        let scratch = MultiServing::new(cell.reader(id, &log).await, Arc::clone(&cell.memory), Arc::clone(&cell.buffers));
+        let scratch = MultiServing::new(cell.reader(id).await, Arc::clone(&cell.memory), Arc::clone(&cell.buffers));
 
         scratch.build_derived(&[], &cancellation).await.unwrap();
         assert_eq!(scratch.transact(write(2, "two", None), &cancellation).await.unwrap_err().code, "rtdb/no-writer");
@@ -1366,8 +1398,8 @@ mod tests {
     async fn a_scratch_residence_refuses_to_run_jobs() {
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let id = Uuid::from_u128(1);
-        let log = cell.log(id).await;
-        let scratch = MultiServing::new(cell.reader(id, &log).await, Arc::clone(&cell.memory), Arc::clone(&cell.buffers));
+        cell.create(id).await;
+        let scratch = MultiServing::new(cell.reader(id).await, Arc::clone(&cell.memory), Arc::clone(&cell.buffers));
         let tls = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
             .with_safe_default_protocol_versions().unwrap().with_root_certificates(rustls::RootCertStore::empty()).with_no_client_auth();
         let dispatcher = Arc::new(JobDispatcher::new(cell.storage().clone(), Arc::new(NoWorkers), Arc::new(tls)));
@@ -1382,10 +1414,10 @@ mod tests {
 
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let id = Uuid::from_u128(1);
-        let log = cell.log(id).await;
+        cell.create(id).await;
         let memory = Arc::clone(&cell.memory);
-        let writer = MultiServing::new(cell.writer(id, &log, 1).await, Arc::clone(&memory), Arc::clone(&cell.buffers));
-        let follower = Arc::new(MultiServing::new(cell.reader(id, &log).await, Arc::clone(&memory), Arc::clone(&cell.buffers)));
+        let writer = MultiServing::new(cell.writer(id, 1).await, Arc::clone(&memory), Arc::clone(&cell.buffers));
+        let follower = Arc::new(MultiServing::new(cell.reader(id).await, Arc::clone(&memory), Arc::clone(&cell.buffers)));
         let cancellation = CancellationToken::new();
         let incarnation = writer.incarnation();
         let fence = StoreWriterFence { epoch: 1, writer: Some([2; 16]) };
@@ -1465,10 +1497,10 @@ mod tests {
 
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let id = Uuid::from_u128(1);
-        let log = cell.log(id).await;
+        cell.create(id).await;
         let memory = Arc::clone(&cell.memory);
-        let writer = MultiServing::new(cell.writer(id, &log, 1).await, Arc::clone(&memory), Arc::clone(&cell.buffers));
-        let follower = Arc::new(MultiServing::new(cell.reader(id, &log).await, Arc::clone(&memory), Arc::clone(&cell.buffers)));
+        let writer = MultiServing::new(cell.writer(id, 1).await, Arc::clone(&memory), Arc::clone(&cell.buffers));
+        let follower = Arc::new(MultiServing::new(cell.reader(id).await, Arc::clone(&memory), Arc::clone(&cell.buffers)));
         let cancellation = CancellationToken::new();
         let store_write = |request_key, key: &[u8], value: &[u8]| Transact {
             custody_request_digest: None,
@@ -1608,8 +1640,8 @@ mod tests {
         };
         let cell = TestCell::new(node_clock);
         let (memory, buffers) = (Arc::clone(&cell.memory), Arc::clone(&cell.buffers));
-        let log = cell.log(id).await;
-        let mut writer = cell.writer(id, &log, 1).await;
+        cell.create(id).await;
+        let mut writer = cell.writer(id, 1).await;
         let mut initial = write(1, "one", None);
         let Op::Put { rows, .. } = &mut initial.ops[0] else { panic!() };
         rows.push(Row {
@@ -1620,7 +1652,7 @@ mod tests {
         let first = writer.transact(&initial).await.unwrap();
         let notes = || Reads::Tables(vec![TableRef::new("public", "notes")]);
         let original = cut::snapshot(&writer.head(), writer.head().cut(), &notes()).await.unwrap();
-        let follower = Arc::new(MultiServing::new(cell.reader(id, &log).await, Arc::clone(&memory), Arc::clone(&buffers)));
+        let follower = Arc::new(MultiServing::new(cell.reader(id).await, Arc::clone(&memory), Arc::clone(&buffers)));
         let reader = follower.assign_follower().await.unwrap();
         let second = writer.transact(&write(2, "two", Some(Timestamp(20)))).await.unwrap();
         let cancellation = CancellationToken::new();
@@ -1690,8 +1722,8 @@ mod tests {
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let id = Uuid::from_u128(1);
         let buffers = Arc::clone(&cell.buffers);
-        let log = cell.log(id).await;
-        let driver = MultiServing::new(cell.writer(id, &log, 1).await, Arc::clone(&cell.memory), Arc::clone(&buffers));
+        cell.create(id).await;
+        let driver = MultiServing::new(cell.writer(id, 1).await, Arc::clone(&cell.memory), Arc::clone(&buffers));
         let cancel = CancellationToken::new();
         let first = driver
             .transact(write(1, "one", None), &cancel)
@@ -1790,8 +1822,8 @@ mod tests {
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let id = Uuid::from_u128(1);
         let buffers = Arc::clone(&cell.buffers);
-        let log = cell.log(id).await;
-        let driver = Arc::new(MultiServing::new(cell.writer(id, &log, 1).await, Arc::clone(&cell.memory), Arc::clone(&buffers)));
+        cell.create(id).await;
+        let driver = Arc::new(MultiServing::new(cell.writer(id, 1).await, Arc::clone(&cell.memory), Arc::clone(&buffers)));
         let cancel = CancellationToken::new();
         let first = driver.transact(write(1, "one", None), &cancel).await.unwrap();
         let wait = Duration::from_secs(30);
@@ -1819,8 +1851,8 @@ mod tests {
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let id = Uuid::from_u128(1);
         let buffers = Arc::clone(&cell.buffers);
-        let log = cell.log(id).await;
-        let driver = MultiServing::new(cell.writer(id, &log, 1).await, Arc::clone(&cell.memory), Arc::clone(&buffers));
+        cell.create(id).await;
+        let driver = MultiServing::new(cell.writer(id, 1).await, Arc::clone(&cell.memory), Arc::clone(&buffers));
         assert!(driver.features().contains(&TRANSACT_REQUIRES));
         let cancel = CancellationToken::new();
         let mut declared = write(1, "declaration", None);
@@ -1909,8 +1941,8 @@ mod tests {
             Arc::new(move || Timestamp(clock.load(Ordering::Relaxed)))
         });
         let id = Uuid::from_u128(1);
-        let log = cell.log(id).await;
-        let writer = MultiServing::new(cell.writer(id, &log, 1).await, Arc::clone(&cell.memory), Arc::clone(&cell.buffers));
+        cell.create(id).await;
+        let writer = MultiServing::new(cell.writer(id, 1).await, Arc::clone(&cell.memory), Arc::clone(&cell.buffers));
         (cell, clock, writer)
     }
 
@@ -2182,9 +2214,9 @@ mod tests {
         let cell = TestCell::over(Arc::clone(&raw), Arc::new(|| Timestamp(10)),
             Arc::new(crate::FixedStamps { lower: Timestamp(0), upper: Timestamp(1) }));
         let id = Uuid::from_u128(1);
-        let log = cell.log(id).await;
+        cell.create(id).await;
         let cancellation = CancellationToken::new();
-        let writer = MultiServing::new(cell.writer(id, &log, 1).await, Arc::clone(&cell.memory), Arc::clone(&cell.buffers));
+        let writer = MultiServing::new(cell.writer(id, 1).await, Arc::clone(&cell.memory), Arc::clone(&cell.buffers));
         writer.transact(note(1, 1, "erased"), &cancellation).await.unwrap();
         writer.transact(note(2, 2, "kept"), &cancellation).await.unwrap();
         writer.database().lock().await.flush().await.unwrap();
@@ -2222,8 +2254,8 @@ mod tests {
     async fn both_heads_read_a_revoked_custody_group_as_revoked_through_a_custody_scan() {
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let id = Uuid::from_u128(1);
-        let log = cell.log(id).await;
-        let mut database = cell.writer(id, &log, 1).await.with_row_custody().unwrap();
+        cell.create(id).await;
+        let mut database = cell.writer(id, 1).await.with_row_custody().unwrap();
         let group = [5; 16];
         database.token_authority().custody_vault().create(group).await.unwrap();
         database.transact(&single(1, Op::CreateCustodyGroup { group })).await.unwrap();
@@ -2247,8 +2279,8 @@ mod tests {
 
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let id = Uuid::from_u128(1);
-        let log = cell.log(id).await;
-        let writer = MultiServing::new(cell.writer(id, &log, 1).await, Arc::clone(&cell.memory), Arc::clone(&cell.buffers));
+        cell.create(id).await;
+        let writer = MultiServing::new(cell.writer(id, 1).await, Arc::clone(&cell.memory), Arc::clone(&cell.buffers));
         let cancel = CancellationToken::new();
         let declared = single(1, Op::Declare {
             table: TableRef::new("public", "notes"), change: Declaration::Visibility(Visibility { column: "label".into() }),
@@ -2273,16 +2305,15 @@ mod tests {
         assert_eq!(filters[0], filters[1]);
     }
 
-    /// A writer that committed row 1 ("one") and was then superseded by a successor at epoch 2, which writes on while
+    /// A writer that committed row 1 ("one") and was then superseded by a successor on another node, which writes on while
     /// the first writer's mirror stays where it was: the first writer, the successor and the basis of row 1.
     async fn superseded_writer() -> (TestCell, MultiServing, MultiDatabase, Basis) {
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let id = Uuid::from_u128(1);
-        let log = cell.log(id).await;
-        let writer = MultiServing::new(cell.writer(id, &log, 1).await, Arc::clone(&cell.memory), Arc::clone(&cell.buffers));
+        cell.create(id).await;
+        let writer = MultiServing::new(cell.writer(id, 1).await, Arc::clone(&cell.memory), Arc::clone(&cell.buffers));
         let written = writer.transact(note(1, 1, "one"), &CancellationToken::new()).await.unwrap().basis;
-        log.release(rtdb_stream_journal::Epoch(1), None).await.unwrap();
-        let successor = cell.writer(id, &log, 2).await;
+        let successor = cell.writer(id, 2).await;
         (cell, writer, successor, written)
     }
 
@@ -2344,5 +2375,51 @@ mod tests {
         let view = writer.query(notes_at(At::Exactly(written)), false, Timestamp(10), &CancellationToken::new()).await.unwrap();
         assert_eq!(view.cut.basis, written);
         assert_eq!(titles(view, &cell).await, Vec::<Value>::new());
+    }
+
+    fn linearizable() -> QuerySource {
+        QuerySource::new(At::Linearizable, Reads::Unknown)
+    }
+
+    /// Node 1 writes `id`, then node 2 takes it over and writes too: the deposed holder and its successor.
+    async fn deposed_holder(cell: &TestCell, id: Uuid) -> (MultiServing, MultiServing, Basis) {
+        let serving = |database| MultiServing::new(database, Arc::clone(&cell.memory), Arc::clone(&cell.buffers));
+        cell.create(id).await;
+        let cancellation = CancellationToken::new();
+        let holder = serving(cell.writer(id, 1).await);
+        let first = holder.transact(note(1, 1, "one"), &cancellation).await.unwrap().basis;
+        let view = holder.query(linearizable(), false, Timestamp(1000), &cancellation).await.unwrap();
+        assert_eq!(view.cut.basis, first, "a linearizable read is served while the holder holds");
+        let successor = serving(cell.writer(id, 2).await);
+        let second = successor.transact(note(2, 2, "two"), &cancellation).await.unwrap().basis;
+        (holder, successor, second)
+    }
+
+    #[tokio::test]
+    async fn a_deposed_holder_refuses_a_linearizable_read_instead_of_serving_it_stale() {
+        let cell = TestCell::new(Arc::new(|| Timestamp(10)));
+        let cancellation = CancellationToken::new();
+        let (holder, successor, second) = deposed_holder(&cell, Uuid::from_u128(7)).await;
+        let refusal = holder.query(linearizable(), false, Timestamp(1000), &cancellation).await.err().unwrap();
+        assert_eq!(refusal.code, crate::NOT_HELD, "the deposed holder does not answer from its stale state");
+        let store = StoreRead {
+            range: KeyRange { start: Vec::new(), end: None },
+            after: None, limit: 1, projection: rtdb_index::store::Projection::Keys, filter: None, reverse: false,
+        };
+        assert_eq!(holder.read_store(store, At::Linearizable, Timestamp(1000), &cancellation).await.err().unwrap().code,
+            crate::NOT_HELD, "the byte store is fenced the same way");
+        let view = successor.query(linearizable(), false, Timestamp(1000), &cancellation).await.unwrap();
+        assert_eq!(view.cut.basis, second, "the new holder serves its own commit");
+    }
+
+    #[tokio::test]
+    async fn a_deposed_holder_cannot_commit_once_another_member_takes_over() {
+        let cell = TestCell::new(Arc::new(|| Timestamp(10)));
+        let cancellation = CancellationToken::new();
+        let (holder, successor, second) = deposed_holder(&cell, Uuid::from_u128(7)).await;
+        let refused = holder.transact(note(99, 99, "deposed"), &cancellation).await;
+        assert!(refused.is_err(), "a deposed holder's write does not commit: {refused:?}");
+        let view = successor.query(linearizable(), false, Timestamp(1000), &cancellation).await.unwrap();
+        assert_eq!(view.cut.basis, second, "the deposed holder's writes are visible nowhere");
     }
 }
