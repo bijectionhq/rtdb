@@ -16,6 +16,7 @@ impl Agent {
         let held = self.holdings.lock().len();
         let utilization = self.options.max_holdings.map_or(0.0, |max| (held as f64 / max.max(1) as f64).min(1.0));
         MemberItem {
+            role: crate::candidates::member_role(self.identity.role()),
             zone: self.options.zone.clone(),
             addr: self.addr.clone(),
             revision: ENGINE_VERSION.into(),

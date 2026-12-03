@@ -2,13 +2,14 @@
 //! members)`; a worker reads P2, runs `merge_step`, creates P2 outputs and hands the result back for the holder to
 //! accept by appending. Its task role may create and read, never delete (OD-SP14).
 //!
-//! This module owns the worker's place in the control plane: its member item, refreshed with `expires_at`, and its
-//! verified peer listener. The job protocol itself belongs to storage, behind `JobService`.
+//! This module owns the worker's place in the control plane: its member item and its entry in the storage domain's
+//! worker roster (`worker#<domain>#<node>`, which elects the domain's collector), both refreshed with `expires_at`, and
+//! its verified peer listener. The job protocol itself belongs to storage, behind `JobService`.
 
 use std::sync::Arc;
 use std::time::Duration;
 
-use rtdb_directory::{MemberItem, MemberState, NodeId, Pool, Table};
+use rtdb_directory::{Domain, MemberItem, MemberState, NodeId, Pool, Table};
 use rtdb_identity::NodeIdentity;
 use rtdb_types::Result;
 use tokio::net::TcpListener;
@@ -19,6 +20,8 @@ use crate::candidates::now_ms;
 /// Storage's job service, served on the worker's verified listener.
 #[async_trait::async_trait]
 pub trait JobService: Send + Sync {
+    /// The storage domain the jobs and collection are for.
+    fn domain(&self) -> Domain;
     async fn serve(&self, listener: TcpListener, identity: NodeIdentity, cancellation: CancellationToken) -> Result<()>;
 }
 
@@ -38,18 +41,24 @@ pub async fn run_worker(settings: WorkerSettings, cancellation: CancellationToke
     let WorkerSettings { identity, table, jobs, listener, addr, zone, formats, member_ttl } = settings;
     let pool = Pool::new(identity.scope().pool);
     let node = NodeId::new(identity.node().to_string());
-    let member = |state| MemberItem {
+    let domain = jobs.domain();
+    let role = crate::candidates::member_role(identity.role());
+    let member = move |state| MemberItem {
+        role,
         zone: zone.clone(), addr: addr.clone(), revision: crate::agent::ENGINE_VERSION.into(), formats: formats.clone(),
         state, utilization: 0.0, expires_at: now_ms() + member_ttl.as_millis() as i64,
     };
     let refresh = {
-        let (table, pool, node, cancellation) = (Arc::clone(&table), pool.clone(), node.clone(), cancellation.clone());
+        let (table, pool, domain, node, cancellation) = (Arc::clone(&table), pool.clone(), domain.clone(), node.clone(), cancellation.clone());
         let member = member.clone();
         async move {
             let every = (member_ttl / 3).max(Duration::from_millis(100));
             loop {
                 if let Err(error) = table.advertise_member(&pool, &node, member(MemberState::Serving)).await {
                     tracing::warn!(code = %error.code, "Could not refresh the worker member item");
+                }
+                if let Err(error) = table.advertise_worker(&domain, &node, member(MemberState::Serving)).await {
+                    tracing::warn!(code = %error.code, "Could not refresh the worker's domain roster entry");
                 }
                 tokio::select! {
                     _ = cancellation.cancelled() => return,
@@ -61,5 +70,6 @@ pub async fn run_worker(settings: WorkerSettings, cancellation: CancellationToke
     let (_, served) = tokio::join!(refresh, jobs.serve(listener, identity.clone(), cancellation.clone()));
     let _ = table.advertise_member(&pool, &node, member(MemberState::Draining)).await;
     let _ = table.withdraw_member(&pool, &node).await;
+    let _ = table.withdraw_worker(&domain, &node).await;
     served
 }

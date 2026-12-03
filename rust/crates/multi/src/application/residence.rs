@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rtdb_db::{DomainStorage, MultiDatabase};
-use rtdb_directory::{NodeId, Pool, Read, Table};
+use rtdb_directory::{Domain, NodeId, Read, Table};
 use rtdb_identity::{NodeIdentity, Role, admit_roles};
 use rtdb_journal_logkeeper::{Epoch, Keepers, LogHandle};
 use rtdb_server::config::NodeConfiguration;
@@ -81,6 +81,10 @@ struct Jobs {
 
 #[async_trait::async_trait]
 impl JobService for Jobs {
+    fn domain(&self) -> Domain {
+        Domain::new(self.storage.domain().as_str())
+    }
+
     /// Serves jobs and drives the domain's collection until `cancellation`.
     async fn serve(&self, listener: TcpListener, identity: NodeIdentity, cancellation: CancellationToken) -> Result<()> {
         let tls = identity.server_config(admit_roles(identity.scope().cell, &[Role::Node]))?;
@@ -95,26 +99,26 @@ impl Jobs {
     /// The node serving a domain's jobs drives its `collect`, every
     /// `COLLECT_EVERY` with jitter, until `cancellation`.
     ///
-    /// Only the worker that `rank`s first for the domain over the pool's
-    /// `member#` items collects. The gate is a load hint, not a safety gate:
+    /// Only the worker that `rank`s first for the domain over the domain's
+    /// worker roster (`worker#<domain>#…`, every worker pool of the domain)
+    /// collects. The gate is a load hint, not a safety gate:
     /// `DomainStorage::collect` is duplicate-safe, because db merges the
     /// candidate ledger and the root registries conditionally and re-checks
     /// the registered roots before each delete. Two workers with different
     /// views of the members may both collect, at the cost of a second walk.
     async fn collect(&self, identity: &NodeIdentity, cancellation: CancellationToken) {
-        let pool = Pool::new(identity.scope().pool);
         let me = NodeId::new(identity.node().to_string());
-        let domain = self.storage.domain();
+        let domain = JobService::domain(self);
         loop {
             tokio::select! {
                 () = cancellation.cancelled() => return,
                 () = tokio::time::sleep(jittered(COLLECT_EVERY)) => {}
             }
-            match self.collector(&pool, &me, domain.as_str()).await {
+            match self.collector(&me, &domain).await {
                 Ok(true) => {}
                 Ok(false) => continue,
                 Err(error) => {
-                    tracing::warn!(code = %error.code, "Could not read the worker members to pick the domain's collector");
+                    tracing::warn!(code = %error.code, "Could not read the domain's worker roster to pick its collector");
                     continue;
                 }
             }
@@ -129,10 +133,10 @@ impl Jobs {
         }
     }
 
-    /// Whether this worker ranks first for `domain` among the pool's members.
-    async fn collector(&self, pool: &Pool, me: &NodeId, domain: &str) -> Result<bool> {
-        let members = candidates::members(self.table.as_ref(), pool, Read::Eventual).await?;
-        Ok(candidates::rank_key(domain, &members, now_ms(), None).first().is_some_and(|first| first.node == *me))
+    /// Whether this worker ranks first for `domain` in the domain's roster.
+    async fn collector(&self, me: &NodeId, domain: &Domain) -> Result<bool> {
+        let workers = candidates::workers(self.table.as_ref(), domain, Read::Eventual).await?;
+        Ok(candidates::collector(domain, &workers, now_ms()).is_some_and(|first| first.node == *me))
     }
 }
 

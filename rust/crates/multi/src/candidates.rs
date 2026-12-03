@@ -1,7 +1,8 @@
 //! Location as a pure function (SPEC §2 P3, §5.1 A2): `rank(inc, members)` after the hard filters, the computed
 //! standby, and the drain successor. Nothing here decides authority; every output is a hint the keepers check.
 
-use rtdb_directory::{FormatVersion, MemberItem, Millis, NodeId, Pool, Read, RouteItem, Table};
+use rtdb_directory::{Domain, FormatVersion, MemberItem, MemberRole, Millis, NodeId, Pool, Read, RouteItem, Table};
+use rtdb_identity::Role;
 use rtdb_types::Result;
 
 use crate::peer::{Inc, NodeRef};
@@ -15,9 +16,32 @@ pub struct Member {
     pub item: MemberItem,
 }
 
-/// Every member item of `pool`, expired or not.
+/// The member role a certificate role advertises: workers are workers, every other process a node.
+pub fn member_role(role: Role) -> MemberRole {
+    match role {
+        Role::Worker => MemberRole::Worker,
+        _ => MemberRole::Node,
+    }
+}
+
+/// Every node member item of `pool`, expired or not. Worker members are never activation, ingress, disposal or
+/// lifecycle candidates, so they are left out here.
 pub async fn members(table: &dyn Table, pool: &Pool, read: Read) -> Result<Vec<Member>> {
-    Ok(table.query_members(pool, read).await?.into_iter().map(|(node, versioned)| Member { node, item: versioned.value }).collect())
+    Ok(table.query_members(pool, read).await?.into_iter()
+        .filter(|(_, versioned)| versioned.value.role == MemberRole::Node)
+        .map(|(node, versioned)| Member { node, item: versioned.value }).collect())
+}
+
+/// Every worker in `domain`'s roster, across all its worker pools, expired or not.
+pub async fn workers(table: &dyn Table, domain: &Domain, read: Read) -> Result<Vec<Member>> {
+    Ok(table.query_workers(domain, read).await?.into_iter()
+        .filter(|(_, versioned)| versioned.value.role == MemberRole::Worker)
+        .map(|(node, versioned)| Member { node, item: versioned.value }).collect())
+}
+
+/// The domain's collector: the first worker of its roster by `rank` for the domain, after the hard filters.
+pub fn collector<'a>(domain: &Domain, workers: &'a [Member], now: Millis) -> Option<&'a Member> {
+    rank_key(domain.as_str(), workers, now, None).into_iter().next()
 }
 
 /// Every member of the pool that passes the hard filters (serving, unexpired by the reader's clock, able to read the
@@ -26,7 +50,7 @@ pub fn rank(inc: Inc, members: &[Member], now: Millis, floor: Option<FormatVersi
     rank_key(&crate::peer::catalog_name(inc), members, now, floor)
 }
 
-/// `rank` for any key, such as a storage domain whose one collector the worker pool picks.
+/// `rank` for any key, such as a storage domain whose collector the domain's workers pick.
 pub fn rank_key<'a>(key: &str, members: &'a [Member], now: Millis, floor: Option<FormatVersion>) -> Vec<&'a Member> {
     let eligible: Vec<&Member> = members.iter().filter(|member| member.item.is_candidate(now, floor)).collect();
     rtdb_affinity::rank(key, &eligible, |member| member.node.as_str()).into_iter().copied().collect()

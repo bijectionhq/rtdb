@@ -1,4 +1,4 @@
-//! The P4 table of the endgame SPEC (§2 P4): one table, four key classes, each key a linearizable
+//! The P4 table of the endgame SPEC (§2 P4): one table, five key classes, each key a linearizable
 //! compare-and-set register and nothing more.
 //!
 //! | Key | Value | Only writer | Condition |
@@ -6,7 +6,11 @@
 //! | `name#<name>` | [`NameItem`] | lifecycle operations | version, plus the transitions of T7 and T13 ([`names`]) |
 //! | `route#<pool>#<inc>` | [`RouteItem`] | the node holding the newest epoch of `inc` | `epoch ≥ stored.epoch` ([`Condition::Epoch`]) |
 //! | `member#<pool>#<node>` | [`MemberItem`], with a TTL | that node | its own key |
+//! | `worker#<domain>#<node>` | [`MemberItem`] of a worker, with a TTL | that worker | its own key |
 //! | `due#<domain>#<bucket>#<inc>#<kind>` | [`DueItem`], in the due index | its armer | create; delete on clear |
+//!
+//! `worker#` is the storage domain's worker roster, across every worker pool of the domain: the domain's
+//! collector is ranked over it. It is a `member#` item in another partition, and the same kind of hint.
 //!
 //! Only the name item carries authority (T7). Routes, members and deadlines are hints: every theorem
 //! except T4 and T7 holds with their values replaced arbitrarily (T2). Nothing in this crate decides who
@@ -182,6 +186,8 @@ pub enum Key {
     Name(String),
     Route { pool: Pool, inc: Incarnation },
     Member { pool: Pool, node: NodeId },
+    /// A worker's entry in its storage domain's roster.
+    Worker { domain: Domain, node: NodeId },
     Due(DueKey),
 }
 
@@ -198,24 +204,27 @@ impl Key {
     pub fn name(name: impl Into<String>) -> Self { Self::Name(name.into()) }
     pub fn route(pool: Pool, inc: Incarnation) -> Self { Self::Route { pool, inc } }
     pub fn member(pool: Pool, node: NodeId) -> Self { Self::Member { pool, node } }
+    pub fn worker(domain: Domain, node: NodeId) -> Self { Self::Worker { domain, node } }
     pub fn due(key: DueKey) -> Self { Self::Due(key) }
 
     pub fn class(&self) -> Class {
         match self {
             Self::Name(_) => Class::Name,
             Self::Route { .. } => Class::Route,
-            Self::Member { .. } => Class::Member,
+            // A roster entry is a member item in its domain's partition.
+            Self::Member { .. } | Self::Worker { .. } => Class::Member,
             Self::Due(_) => Class::Due,
         }
     }
 
     /// The key as stored: `name#<name>`, `route#<pool>#<inc>`, `member#<pool>#<node>`,
-    /// `due#<domain>#<bucket>#<inc>#<kind>`. Refuses components that are empty or contain `#`.
+    /// `worker#<domain>#<node>`, `due#<domain>#<bucket>#<inc>#<kind>`. Refuses components that are empty or contain `#`.
     pub fn encode(&self) -> Result<String> {
         Ok(match self {
             Self::Name(name) => format!("name#{}", component("name", name)?),
             Self::Route { pool, inc } => format!("route#{}#{inc}", component("pool", pool.as_str())?),
             Self::Member { pool, node } => format!("member#{}#{}", component("pool", pool.as_str())?, component("node", node.as_str())?),
+            Self::Worker { domain, node } => format!("worker#{}#{}", component("domain", domain.as_str())?, component("node", node.as_str())?),
             Self::Due(due) => {
                 if due.bucket >= DUE_BUCKETS || due.bucket != due_bucket(due.inc) {
                     return Err(Anomaly::incorrect("rtdb.directory/key", "A due key's bucket is not its incarnation's"));
@@ -233,6 +242,7 @@ impl Key {
             ["name", name] => Self::Name((*name).to_owned()),
             ["route", pool, id] => Self::Route { pool: Pool::new(*pool), inc: inc(id)? },
             ["member", pool, node] => Self::Member { pool: Pool::new(*pool), node: NodeId::new(*node) },
+            ["worker", domain, node] => Self::Worker { domain: Domain::new(*domain), node: NodeId::new(*node) },
             ["due", domain, bucket, id, kind] => Self::Due(DueKey {
                 domain: Domain::new(*domain),
                 bucket: bucket.parse().map_err(|_| invalid())?,
@@ -310,10 +320,22 @@ pub enum MemberState {
     Draining,
 }
 
+/// What a member is, from its certificate's role.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MemberRole {
+    /// Holds databases: an activation and ingress candidate.
+    Node,
+    /// Runs compaction jobs and the domain's collection; never a holder.
+    Worker,
+}
+
 /// `member#<pool>#<node>`: one node's advertisement, written only by that node. A hint with a TTL.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MemberItem {
+    /// The role the member's certificate names, written by the member itself.
+    pub role: MemberRole,
     pub zone: String,
     pub addr: String,
     /// The binary revision. Informational: never a placement filter.
@@ -503,6 +525,9 @@ pub trait Table: Send + Sync {
     /// Every member item of `pool`, expired or not; callers filter with [`MemberItem::is_candidate`].
     async fn query_members(&self, pool: &Pool, read: Read) -> Result<Vec<(NodeId, Versioned<MemberItem>)>>;
 
+    /// Every entry of `domain`'s worker roster, expired or not, across all its worker pools.
+    async fn query_workers(&self, domain: &Domain, read: Read) -> Result<Vec<(NodeId, Versioned<MemberItem>)>>;
+
     // Typed reads.
 
     async fn name(&self, name: &str, read: Read) -> Result<Option<Versioned<NameItem>>> {
@@ -557,6 +582,16 @@ pub trait Table: Send + Sync {
     /// A node removes its own member item as the last step of a drain.
     async fn withdraw_member(&self, pool: &Pool, node: &NodeId) -> Result<Written> {
         self.delete_if(&Key::member(pool.clone(), node.clone()), Condition::Always).await
+    }
+
+    /// A worker writes its own entry in its storage domain's roster.
+    async fn advertise_worker(&self, domain: &Domain, node: &NodeId, member: MemberItem) -> Result<Written> {
+        self.put_if(&Key::worker(domain.clone(), node.clone()), Condition::Always, Value::Member(member)).await
+    }
+
+    /// A worker removes its own roster entry when it stops.
+    async fn withdraw_worker(&self, domain: &Domain, node: &NodeId) -> Result<Written> {
+        self.delete_if(&Key::worker(domain.clone(), node.clone()), Condition::Always).await
     }
 
     /// Arms a deadline. Re-arming the same obligation moves its due time.

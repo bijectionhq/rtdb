@@ -20,7 +20,20 @@
 //! as a [`Basis`] `{parent, at, root}`, and only then does a driver call the
 //! parent's `fork(child, at)`. `fork` is idempotent per child and returns its
 //! pin, so any driver redoes it and checks the pin against the record before
-//! the child's genesis or binding. `fork` also writes the domain's
+//! the child's genesis or binding.
+//!
+//! A fork or restore aborts while it has had no effect that commits it. A
+//! create (and so a fork) aborts through the orphan abort, `Creating(inc) →
+//! Dropped`, whenever its genesis is absent under a deadline driver or its
+//! basis cannot be pinned: a `basis-retired` or `fork-conflict` refusal, or a
+//! pin other than the recorded one. A restore aborts the same way, by the
+//! conditional transition `Restoring{from, to} → Live(from)`
+//! (`Finish::Reverted`), which clears its lifecycle item and retires `to`.
+//! It may do so only while `from` has not been ended: the `Successor` step,
+//! the only one that pins, runs before `End{from}`, and once `end(from)` is
+//! granted the restore is committed and only finishes. Either abort arms the
+//! retired child's `dispose` item, whose disposal removes any `forks/<child>`
+//! marker the parent's `fork` wrote. `fork` also writes the domain's
 //! `forks/<child>` marker; the child's first residence
 //! (`DomainStorage::residence`) appends `Forked{parent, at, root}` from it,
 //! so the child's genesis carries nothing of the parent.
@@ -237,8 +250,8 @@ impl Lifecycle {
             NameState::Restoring { from, cut: recorded, lost: None, .. } if recorded == cut => from,
             NameState::Live { inc: from } => {
                 // Step 0 keeps `retained_root`, although `fork` pins: it
-                // refuses `basis-retired` before any write (a restore has no
-                // abort once its intent is written), it finds the newest
+                // refuses `basis-retired` before any write, so a retired cut
+                // costs no intent and no revert, it finds the newest
                 // retained root at or below `cut`, the only `at` `fork`
                 // accepts, and it holds that root until the intent's `fork`
                 // runs (`BASIS_HOLD`).
@@ -247,7 +260,7 @@ impl Lifecycle {
                     Activation::Redirect(node) => return Ok(Outcome::Redirect { node }),
                     Activation::Gone => return Err(unknown(name)),
                 };
-                let to = incarnation(&self.genesis(restore_nonce(from, cut), &observed.value.pool)?);
+                let to = incarnation(&self.genesis(restore_nonce(from, cut, observed.value.lineage.len()), &observed.value.pool)?);
                 let basis = Basis { parent: from, at, root };
                 let next = observed.value.restoring(to, cut, Some(basis), None)?;
                 self.begin(name, Some(&observed), next, self.timing.lifecycle.min(BASIS_HOLD)).await?;
@@ -367,7 +380,7 @@ impl Lifecycle {
                         Activation::Gone => return self.wait(name, &key, driver, observed.as_ref()).await,
                     };
                     let item = &observed.as_ref().ok_or_else(|| unknown(name))?.value;
-                    let genesis = self.genesis(restore_nonce(from, cut), &item.pool)?;
+                    let genesis = self.genesis(restore_nonce(from, cut, item.lineage.len()), &item.pool)?;
                     if incarnation(&genesis) != to {
                         return Err(Anomaly::fault(
                             "rtdb.multi/restore-successor",
@@ -378,11 +391,18 @@ impl Lifecycle {
                     let Some(NameState::Restoring { basis: Some(basis), .. }) = observed.as_ref().map(|observed| &observed.value.state) else {
                         return Err(Anomaly::fault("rtdb.multi/restore-basis", "The restore's intent records no basis"));
                     };
-                    if basis.parent != from || !self.fork_child(holding.as_ref(), to, basis).await? {
-                        // A restore has no abort: the item stays armed.
-                        return Err(Anomaly::fault(
-                            "rtdb.multi/restore-basis",
-                            format!("The parent pinned another root than the restore of {cut} recorded"),
+                    let basis = *basis;
+                    if basis.parent != from || !self.pinned(holding.as_ref(), to, &basis).await? {
+                        // Before `end(from)`, so the restore may still abort:
+                        // `from` serves again and `to` is retired.
+                        let observed = observed.ok_or_else(|| unknown(name))?;
+                        if !self.finish(name, &observed, Finish::Reverted).await? {
+                            continue;
+                        }
+                        return Err(Anomaly::new(
+                            AnomalyCategory::NotFound,
+                            "rtdb.multi/restore-reverted",
+                            format!("The root the restore of {name} to {cut} recorded can no longer be pinned; {name} serves its previous database"),
                         ));
                     }
                     match self.keepers.create(genesis).await {
@@ -392,19 +412,8 @@ impl Lifecycle {
                 }
                 Step::Finish(finish) => {
                     let observed = observed.ok_or_else(|| unknown(name))?;
-                    let next = finish.apply(&observed.value)?;
-                    let then = finish.retires().then(|| next.lineage.last().copied()).flatten().map(|retired| {
-                        let pool = observed.value.pool.clone();
-                        (DueKey::new(self.domain.clone(), retired, DueKind::Dispose), DueItem {
-                            obligation: Obligation::Dispose { pool },
-                            due_at: now_ms(),
-                        })
-                    });
-                    match names::finish(self.table.as_ref(), name, &self.domain, &observed, next, then).await? {
-                        Transacted::Applied => {}
-                        // Another driver moved the name: re-read and re-plan.
-                        Transacted::Conflict { .. } => continue,
-                    }
+                    // On a conflict another driver moved the name: re-read and re-plan.
+                    self.finish(name, &observed, finish).await?;
                 }
                 Step::End { inc } => {
                     // R5: the precondition is the consistent read just made.
@@ -438,6 +447,24 @@ impl Lifecycle {
             }
         }
         self.wait(name, &key, driver, self.read(name).await?.as_ref()).await
+    }
+
+    /// Applies `finish` to the observed name, clears its lifecycle item and arms
+    /// the retired incarnation's `dispose` item, in one conditional batch.
+    /// False when another driver moved the name first.
+    async fn finish(&self, name: &str, observed: &Versioned<NameItem>, finish: Finish) -> Result<bool> {
+        let next = finish.apply(&observed.value)?;
+        let then = finish.retires().then(|| next.lineage.last().copied()).flatten().map(|retired| {
+            let pool = observed.value.pool.clone();
+            (DueKey::new(self.domain.clone(), retired, DueKind::Dispose), DueItem {
+                obligation: Obligation::Dispose { pool },
+                due_at: now_ms(),
+            })
+        });
+        Ok(match names::finish(self.table.as_ref(), name, &self.domain, observed, next, then).await? {
+            Transacted::Applied => true,
+            Transacted::Conflict { .. } => false,
+        })
     }
 
     /// Leaves the rest to the lifecycle item. A fired item is moved `retry`
@@ -477,14 +504,19 @@ impl Lifecycle {
             Activation::Redirect(node) => return Ok(Pinned::Redirect(node)),
             Activation::Gone => return Ok(Pinned::ParentGone),
         };
-        match self.fork_child(holding.as_ref(), child, basis).await {
-            Ok(true) => Ok(Pinned::Pinned),
-            Ok(false) => Ok(Pinned::Refused),
-            // The root left retention before the pin, or the child was pinned
-            // elsewhere: either way not the recorded basis.
+        Ok(if self.pinned(holding.as_ref(), child, basis).await? { Pinned::Pinned } else { Pinned::Refused })
+    }
+
+    /// `fork_child`, with the refusals that mean the recorded basis can never
+    /// be pinned answered as false: the root left retention before the pin
+    /// (`basis-retired`), or the child was pinned at another position
+    /// (`fork-conflict`).
+    async fn pinned(&self, holding: &dyn Holding, child: Incarnation, basis: &Basis) -> Result<bool> {
+        match self.fork_child(holding, child, basis).await {
+            Ok(pinned) => Ok(pinned),
             Err(error) if error.code == "rtdb/basis-retired" || error.code == "rtdb/fork-conflict" => {
                 tracing::warn!(target: "rtdb_multi::lifecycle", child = %child, code = %error.code, "The recorded basis cannot be pinned");
-                Ok(Pinned::Refused)
+                Ok(false)
             }
             Err(error) => Err(error),
         }

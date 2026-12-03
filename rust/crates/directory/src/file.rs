@@ -201,6 +201,20 @@ impl Table for FileTable {
         }
         Ok(members)
     }
+
+    async fn query_workers(&self, domain: &Domain, _read: Read) -> Result<Vec<(NodeId, Versioned<MemberItem>)>> {
+        let prefix = format!("worker#{domain}#");
+        let mut inner = self.inner.lock();
+        let mut workers = Vec::new();
+        for (encoded, stored) in inner.items()?.range(prefix.clone()..) {
+            if !encoded.starts_with(&prefix) { break; }
+            let (Key::Worker { domain: found, node }, Value::Member(item)) = (Key::parse(encoded)?, &stored.value) else { continue };
+            if found == *domain {
+                workers.push((node, Versioned { value: item.clone(), version: stored.version }));
+            }
+        }
+        Ok(workers)
+    }
 }
 
 struct StateFile {

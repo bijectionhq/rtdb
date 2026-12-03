@@ -80,13 +80,16 @@ pub fn validate_deployment_name(name: &str) -> Result<()> {
 
 /// The genesis nonce of a restore's successor: a function of the restore's
 /// intent alone, so any driver of `Restoring{from, to, cut}` rebuilds the same
-/// genesis, and so the same `to`. Unique, because `from` is retired by the
-/// restore and can never be restored again.
-pub fn restore_nonce(from: Incarnation, cut: Position) -> u128 {
+/// genesis, and so the same `to`. `attempt` is the length of the name's
+/// lineage when the intent was written. A finished restore retires `from`, so
+/// `from` is never restored again; a reverted restore retires `to` into the
+/// lineage, so the next attempt from `from` derives another successor.
+pub fn restore_nonce(from: Incarnation, cut: Position, attempt: usize) -> u128 {
     let mut digest = Sha256::new();
     digest.update(b"rtdb.lineage/restore\0");
     digest.update(from.0.as_bytes());
     digest.update(cut.to_be_bytes());
+    digest.update((attempt as u64).to_be_bytes());
     let digest = digest.finalize();
     let mut nonce = [0; 16];
     nonce.copy_from_slice(&digest[..16]);
@@ -161,6 +164,10 @@ pub enum Finish {
     Dropped,
     /// `Restoring{from, to} → Live(to)`.
     Restored,
+    /// `Restoring{from, to} → Live(from)`: the restore's abort, taken only
+    /// before `end(from)` and only when `to`'s basis cannot be pinned. It
+    /// retires `to`, which never got a genesis.
+    Reverted,
     /// `Moving{inc, A, B} → Live(inc)` in `B`.
     Moved,
 }
@@ -173,6 +180,7 @@ impl Finish {
             Self::Abort => item.abort(),
             Self::Dropped => item.dropped(),
             Self::Restored => item.restored(),
+            Self::Reverted => item.reverted(),
             Self::Moved => item.moved(),
         }
     }
@@ -180,7 +188,7 @@ impl Finish {
     /// Whether the transition retires an incarnation, whose disposal is then
     /// armed in the same batch (SPEC §5.8 step 3).
     pub fn retires(self) -> bool {
-        matches!(self, Self::Abort | Self::Dropped | Self::Restored)
+        matches!(self, Self::Abort | Self::Dropped | Self::Restored | Self::Reverted)
     }
 }
 
@@ -227,8 +235,10 @@ pub fn plan(item: Option<&NameItem>, subject: Incarnation, driver: Driver, seen:
             Log::Ended | Log::Absent => Step::Finish(Finish::Dropped),
             Log::Open { .. } | Log::Elsewhere | Log::Unknown => Step::End { inc: *inc },
         },
-        // A restore has no abort: the intent determines its successor's
-        // genesis, so any driver may finish it.
+        // The intent determines the successor's genesis, so any driver may
+        // finish a restore. Its only abort is `Finish::Reverted`, which the
+        // driver takes when the `Successor` step's pin is refused: before
+        // `end(from)`, the one step that commits the restore.
         NameState::Restoring { from, to, cut, lost, .. } if *from == subject => match (&seen.successor, lost) {
             (Log::Absent, None) => Step::Successor { from: *from, to: *to, cut: *cut },
             // A salvage's successor is built by the owner's salvage, before the intent.

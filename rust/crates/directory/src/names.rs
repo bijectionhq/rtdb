@@ -8,6 +8,7 @@
 //!                         ▼            │ │  └── Moving{i, A, B} ◄─ Live(i) in A; ends Live(i) in B
 //!                      Dropped         ▼ │
 //!                              Restoring{from: i, to: j, cut, lost?} ─► Live(j)
+//!                                        └─► Live(i), retiring j: the abort, before i is ended
 //! ```
 //!
 //! Intent first (R7): every multi-step operation writes its intent state and arms
@@ -174,6 +175,13 @@ impl NameItem {
         self.next(NameState::Live { inc: to }, Some(from))
     }
 
+    /// Restoring{from, to} → Live(from): the restore aborted before `from` was ended, and `to` is retired. Only a
+    /// restore with a basis aborts; a declared-loss salvage's successor already exists.
+    pub fn reverted(&self) -> Result<Self> {
+        let NameState::Restoring { from, to, lost: None, .. } = self.state else { return Err(illegal(self, "revert restoring")) };
+        self.next(NameState::Live { inc: from }, Some(to))
+    }
+
     /// Live(inc) in pool A → Moving{inc, A, to_pool}.
     pub fn moving(&self, to_pool: Pool) -> Result<Self> {
         let NameState::Live { inc } = self.state else { return Err(illegal(self, "move")) };
@@ -226,7 +234,7 @@ pub fn admits(previous: Option<&NameItem>, next: &NameItem) -> bool {
         (Live { inc: was }, Dropping { inc }) => was == inc && same_place && same_lineage,
         (Dropping { inc }, Dropped) => same_place && retires(*inc),
         (Live { inc }, Restoring { from, to, .. }) => from == inc && !previous.mentions(*to) && same_place && same_lineage,
-        (Restoring { from, to, .. }, Live { inc }) => to == inc && same_place && retires(*from),
+        (Restoring { from, to, .. }, Live { inc }) => same_place && ((to == inc && retires(*from)) || (from == inc && retires(*to))),
         (Live { inc: was }, Moving { inc, from_pool, to_pool }) => {
             was == inc && *from_pool == previous.pool && to_pool != from_pool && same_place && same_lineage
         }

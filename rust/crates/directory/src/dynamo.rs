@@ -129,7 +129,7 @@ impl DynamoTable {
 fn primary_key(key: &Key) -> Result<Item> {
     let encoded = key.encode()?;
     let (pk, sk) = match key {
-        Key::Member { node, .. } => {
+        Key::Member { node, .. } | Key::Worker { node, .. } => {
             let pk = encoded.strip_suffix(&format!("#{node}")).expect("a member key ends with its node").to_owned();
             (pk, node.as_str().to_owned())
         }
@@ -141,7 +141,7 @@ fn primary_key(key: &Key) -> Result<Item> {
 fn decode_key(item: &Item) -> Result<Key> {
     let pk = string_attribute(item, PK)?;
     match string_attribute(item, SK)? {
-        sk if pk.starts_with("member#") => Key::parse(&format!("{pk}#{sk}")),
+        sk if pk.starts_with("member#") || pk.starts_with("worker#") => Key::parse(&format!("{pk}#{sk}")),
         WHOLE => Key::parse(pk),
         sk => Key::parse(&format!("{pk}#{sk}")),
     }
@@ -452,5 +452,27 @@ impl Table for DynamoTable {
             }
         }
         Ok(members)
+    }
+
+    async fn query_workers(&self, domain: &Domain, read: Read) -> Result<Vec<(NodeId, Versioned<MemberItem>)>> {
+        // Validates the domain as a key component.
+        Key::worker(domain.clone(), NodeId::new("-")).encode()?;
+        let partition = format!("worker#{domain}");
+        let mut pages = self.client.query().table_name(&self.table)
+            .key_condition_expression("#pk = :pk")
+            .expression_attribute_names("#pk", PK)
+            .expression_attribute_values(":pk", AttributeValue::S(partition))
+            .consistent_read(read == Read::Consistent)
+            .into_paginator().send();
+        let mut workers = Vec::new();
+        while let Some(page) = pages.next().await {
+            for item in page.map_err(|error| sdk_anomaly("Query", error))?.items.unwrap_or_default() {
+                let (Key::Worker { node, .. }, Stored { value: Value::Member(value), version }) = (decode_key(&item)?, decode_stored(&item)?) else {
+                    return Err(Anomaly::fault("rtdb.directory/item", "A domain's worker partition holds an item that is not a worker"));
+                };
+                workers.push((node, Versioned { value, version }));
+            }
+        }
+        Ok(workers)
     }
 }

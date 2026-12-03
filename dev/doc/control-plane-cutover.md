@@ -22,7 +22,7 @@ The following mechanisms are deleted outright, and nothing keeps them alive for 
 | --- | --- |
 | P1 logs (claim, `release(to)`, `end(dispose)`, `extend`, `head_lin`, `stamp`) | `rtdb-journal-logkeeper` (`Keepers`, `LogHandle`, `HeadLin`) and `rtdb-tenure` (session, `plan` classification) |
 | P3 location as a function | `multi/src/candidates.rs` (`rank`, standby, drain successor) |
-| P4 table (`name#`, `route#`, `member#`, `due#`) | `rtdb-directory` (`Table`, `FileTable`, `DynamoTable`, `names`) |
+| P4 table (`name#`, `route#`, `member#`, `worker#`, `due#`) | `rtdb-directory` (`Table`, `FileTable`, `DynamoTable`, `names`) |
 | P5 key media | `rtdb-crypt::BucketKeyService` (versionless buckets, multi-Region KMS) |
 | P6 identity | `rtdb-identity` (`NodeIdentity`, `Trust`, `Renewal`, issuance function, fake authority) |
 | §5.1 activate | `multi/src/agent.rs` (`activate_verdict`, A5 to A9), `relay.rs`, `ingress.rs` |
@@ -59,7 +59,15 @@ This pass adopts the storage names rtdb-3c landed on `main` (holder lane `8c45bf
   The drive pins the basis before the child's genesis and again before binding, so a deadline driver that finds the intent after a crash redoes `fork` with the same `at`.
   When the returned pin differs from the recorded basis, or the parent refuses `rtdb/basis-retired` or `rtdb/fork-conflict`, the create aborts, as an orphan create does.
   Restore records the same basis in `Restoring`, and `Step::Successor` forks at `basis.at`, not at `cut`.
-  A restore has no abort, so a mismatch there is a fault and the lifecycle item stays armed.
+- **Abort before effect.** A restore aborts like a create, as long as `end(from)` has not been granted.
+  If the `Successor` step's pin is refused (`basis-retired`, `fork-conflict` or a different pin), the driver applies `Restoring{from, to} → Live(from)` (`Finish::Reverted`) as a conditional transition.
+  That transition clears the lifecycle item, retires `to` into the lineage and arms `to`'s `dispose`.
+  Once `end(from)` is granted the restore is committed and only finishes.
+  `restore_nonce` takes the lineage length as its attempt, so a restore retried after a revert derives a new successor.
+  Every aborted child gets a `dispose`, which removes the `forks/<child>` marker that the parent's `fork` wrote.
+  One race is left for storage: a driver that read the intent before the abort can run `fork` after the child's disposal and write the marker again.
+  That marker keeps the parent's root from collection for good. It is a leak, not a safety problem.
+  Storage should refuse `fork` for a child that has a `disposed/<child>` tombstone, or `collect` should ignore such markers.
 - **`retained_root` stays.** `fork` pins only a root announced exactly at its `at`.
   Only `retained_root` makes that root at the head (it flushes) or finds the newest retained one at or below `cut`.
   It also refuses `rtdb/basis-retired` before any write, which restore step 0 needs because a restore cannot abort once its intent is written.
@@ -74,7 +82,12 @@ This pass adopts the storage names rtdb-3c landed on `main` (holder lane `8c45bf
   Every write there refuses with the db's `rtdb/no-writer`.
   The node keeps the `Writer` claim, so the child still has one holder.
 - **Collection.** The worker's job service drives `DomainStorage::collect()` every 5 minutes, jittered between 0.5 and 1.5 times, cancelled with the job service's token.
-  Only the worker that `rank`s first for the domain over its pool's `member#` items collects (`candidates::rank_key`).
+  `MemberItem` carries a `role` (`node` or `worker`) that the member writes from its certificate.
+  Each worker also writes its entry in its storage domain's roster, `worker#<domain>#<node>`.
+  This is a new P4 key class: a member item in the domain's partition (`Table::{query_workers, advertise_worker, withdraw_worker}`).
+  The collector is the first worker of the domain's roster by `rank` for the domain (`candidates::collector`), across every worker pool in the domain.
+  If the roster has no live worker, nobody collects, and the reconciler's `deadlines` class raises the alarm `rtdb.multi/no-collector` and sets `Alarms::collectorless_domains`. It checks once a minute.
+  `candidates::members` returns node members only, so worker members are never activation, ingress, disposal or lifecycle candidates.
   That gate is a load hint only.
   Safety comes from db: since `9eb3faca13`, `collect` merges its candidate ledger and root registries conditionally and re-checks the registered roots before each delete, so concurrent collectors are safe.
 - **Configuration.** `node`, `worker` and the reconciler's drill build storage only through `rtdb_server::multi::domain_storage(&NodeConfiguration, &Scope)`.
@@ -186,9 +199,6 @@ These were not edited. Each listed file still uses the named mechanism, and rtdb
   The basis travels in the domain's `forks/<child>` marker and the child's `Forked` record instead, and the name intent records it.
 - **Fork children are read-only.** A fork or restore child serves reads only until storage names its pages under its own incarnation.
   A restored name therefore refuses writes after the restore.
-- **A restore past the root's hold.** A restore cannot abort, but its basis is held for 15 minutes only.
-  If no driver reaches `fork` within that time and the parent trims the root, `fork` refuses `rtdb/basis-retired` on every retry, and the name stays `Restoring`.
-- **Collector election.** Member items carry no role. If nodes and workers share a pool, a node can rank first for the domain, and then no worker collects. Because `collect` is duplicate-safe, the gate could be dropped if that happens.
-  Several worker pools in one domain each elect a collector.
+- **A restore past the root's hold.** A restore's basis is held for 15 minutes only. If no driver reaches `fork` within that time, the restore reverts to `Live(from)`, and the owner must ask again at a cut that is still retained.
 - **Pool moves.** A move does not check that both pools share a storage domain. The lifecycle cannot map a pool to its domain.
 - **Scripts and docs.** `rust/bench/*recovery*.py`, `rust/bench/local_planned_moves.py`, `rust/README.adoc` and `aws/terraform/rtdb-cluster/README.adoc` still name removed CLI commands. The superseded design docs are marked as such.
