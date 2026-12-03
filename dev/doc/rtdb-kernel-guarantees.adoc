@@ -213,7 +213,9 @@ The live proof must bind both roots, the selected cap, and the mapping from the 
 The newer Logkeeper contract can name a parent's fresh flush root and its cap.
 It checks the named parent root at adoption and first wake, and rejects inherited proof positions above the cap.
 RTDB first pinned that contract at `dda679a9` and moved to `5645e66c` for the additive segment-key interface.
-The fork callers still need the new cap and root-basis fields, and the verifier needs an exact root fetch after restart. link:https://github.com/bijectionhq/logkeeper/commit/e78fef07c3f6cb9c83cfec194ce00d218b0528b4[Checked fork cap] · link:https://github.com/bijectionhq/logkeeper/commit/a3792c17e31e0d7cc783024a1a41ebc80e06e6dd[Adoption and wake checks] · link:https://github.com/bijectionhq/rtdb/commit/b93217c16a8198d8709720b5d15a823bd5255271[Current RTDB pin]
+The adapter passes a checked named root through position two and adopts the child at cap one in its focused gate.
+The native fork path constructs the named-root basis with the keeper root's `through` as its cap.
+It still needs to bind the actual selected cut and a newer inherited flush basis, and the verifier needs an exact root fetch after restart. link:../../rust/crates/journal-logkeeper/evidence/parent-root-fetch.md[Adapter adoption and wake checks] · link:https://github.com/bijectionhq/rtdb/commit/42ffeeb4a30d8a9724c5c99098bb680ad51e06cc[Native fork basis]
 Under that contract, a durable root has its own signature context.
 Proof version 11 extends the record's chain to one verified anchor, using the newest verified root for a database's own records or the parent root named by the first covering fork for inherited records.
 The verifier checks an immutable parent root by fetch and can establish a parent's flush root from its durable seal.

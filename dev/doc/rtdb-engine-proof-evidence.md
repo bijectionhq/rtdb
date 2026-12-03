@@ -564,6 +564,7 @@ Their legacy resolver cases model a previous source format. [Lean proof](../../v
 
 ### Multi serving endpoint failure
 
+This evidence describes the earlier separate control and Pgwire probes.
 Lean proves that repeated pgwire failures reach any finite threshold when the address pair stays fixed, even while control answers.
 Verus checks the production failure count, including reset after success or address replacement and saturation at the machine bound.
 TLC checks that failed observations can confirm only the corresponding address pair and that a waiting startup eventually connects under fair probe, placement, and retry steps.
@@ -580,7 +581,7 @@ The relay is available when the writer's authentication rules are independent of
 TLC checks a writer-wide serving stall, a gateway-only isolation, and missed probes during inspection overflow.
 The gateway-only case includes simultaneous overflow and requires attempting the verified relay before accepting the direct fallback.
 Removing the wire reply, fallback, authorization constraint, or overflow check produces a counterexample.
-These results cover the serving handshake under a reachable successor or an authorized relay path. [Lean proof](../../verification/multi/lean/ServingFailure.lean) · [TLA+ serving paths](../../verification/multi/tla/RTDBGatewayPaths.tla) · [Verus checks](../../verification/verus/member_probe/area.json) · [Cell tests](../../rust/crates/multi/tests/cell.rs)
+These results cover the earlier serving handshake under a reachable successor or an authorized relay path. [Lean proof](../../verification/multi/lean/ServingFailure.lean) · [TLA+ serving paths](../../verification/multi/tla/RTDBGatewayPaths.tla) · [Archived Verus checks](https://github.com/bijectionhq/rtdb/blob/57fd618d5fd5eda05fe37364dcf54883e28348e3/verification/verus/member_probe/area.json) · [Archived cell tests](https://github.com/bijectionhq/rtdb/blob/57fd618d5fd5eda05fe37364dcf54883e28348e3/rust/crates/multi/tests/cell.rs)
 
 ### Interrupted log replacement and trim
 
