@@ -23,7 +23,7 @@ mod jobs;
 mod ledger_key;
 mod versioned;
 
-pub use collection::Collected;
+pub use collection::{Collected, DisposalProgress};
 pub use ledger_key::ledger_generation;
 pub use grant_signature::{check_grant, grant_anchored, grant_digest, issue as grant_issued};
 pub(crate) use grant_signature::sign as sign_grant;

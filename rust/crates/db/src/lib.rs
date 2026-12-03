@@ -10,7 +10,7 @@ mod signed_time;
 pub use signed_time::{SignedTime, StampSource};
 
 pub use domain::{
-    Collected, DomainId, DomainOptions, DomainStorage, HolderLedgers, JobDispatcher, Ledgers, WorkerDirectory, check_grant, grant_anchored,
+    Collected, DisposalProgress, DomainId, DomainOptions, DomainStorage, HolderLedgers, JobDispatcher, Ledgers, WorkerDirectory, check_grant, grant_anchored,
     grant_digest, grant_issued,
 };
 pub use rtdb_storage::reclaim::key_ledger::{LeasedRoot, SessionLease};

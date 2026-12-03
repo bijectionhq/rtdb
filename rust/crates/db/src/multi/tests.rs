@@ -628,6 +628,23 @@ async fn a_file_marked_unreachable_before_its_root_registered_survives_a_read_th
 }
 
 #[tokio::test]
+async fn the_history_floor_is_the_older_retained_roots_system_time_on_holder_and_follower() {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, &log, 1).await;
+    assert_eq!(writer.history_floor(), Timestamp::MIN, "with no root, every version is live");
+    let mut flushed_through = Vec::new();
+    for key in [1, 2] {
+        writer.transact(&put(key, i64::from(key), "flushed")).await.unwrap();
+        writer.flush().await.unwrap().expect("live rows are due");
+        flushed_through.push(writer.state().announces.clone().unwrap().1.announce.t_through);
+    }
+    assert!(flushed_through[0] < flushed_through[1]);
+    assert_eq!(writer.history_floor(), flushed_through[0]);
+    assert_eq!(cell.reader(DATABASE, &log).await.history_floor(), flushed_through[0], "a follower reads the same floor");
+}
+
+#[tokio::test]
 async fn a_history_window_survives_failover_and_trim_and_a_follower_reads_it() {
     let cell = Cell::new();
     let log = cell.log(DATABASE).await;
@@ -692,8 +709,42 @@ async fn a_read_begun_before_disposal_keeps_its_files_for_half_the_grace() {
     cell.at(s0 + 120_000_010);
     cell.storage.collect().await.unwrap();
     assert!(!present(&cell, &files).await, "once the tombstones lapse and the grace passes, the files go");
-    let registries = cell.store.list(Some(&rtdb_store::ObjectKey::new("roots").unwrap())).await.unwrap();
-    assert!(registries.is_empty(), "a disposed incarnation's registry goes with its last tombstone");
+    assert!(incarnation_objects(&cell, DATABASE).await.is_empty(), "the same pass sweeps the incarnation's prefixes");
+}
+
+/// What is left under `inc`'s own prefixes: its registry, catalog pages, journal and database objects, ledgers and unit
+/// keys.
+async fn incarnation_objects(cell: &Cell, inc: Uuid) -> Vec<rtdb_store::ObjectKey> {
+    let incarnation: String = crate::head::incarnation(inc).0.iter().map(|byte| format!("{byte:02x}")).collect();
+    let mut left = Vec::new();
+    for prefix in [format!("roots/{}", inc.simple()), format!("catalog/{incarnation}"), format!("~rtdb-v1/{}", inc.simple()),
+        format!("db/{inc}"), format!("data/test/ledger/{}", inc.simple()), format!("unit-keys/{incarnation}")]
+    {
+        left.extend(cell.store.list(Some(&rtdb_store::ObjectKey::new(prefix).unwrap())).await.unwrap().into_iter().map(|object| object.key));
+    }
+    left
+}
+
+#[tokio::test]
+async fn collecting_a_disposed_incarnation_remains_until_its_tombstones_lapse_then_is_gone() {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let (_writer, _root, _files) = flushed(&cell, &log).await;
+    assert_eq!(cell.storage.collect_disposed(DATABASE).await.unwrap_err().code, "rtdb/not-disposed");
+    assert!(!incarnation_objects(&cell, DATABASE).await.is_empty());
+
+    let disposed = 1_000_000;
+    cell.at(disposed);
+    cell.storage.dispose(DATABASE, None).await.unwrap();
+    let lapse = Timestamp(disposed + 60_000_000 + 10);
+    assert_eq!(cell.storage.collect_disposed(DATABASE).await.unwrap(), crate::DisposalProgress::Remaining { until: lapse });
+    cell.at(lapse.0 - 1);
+    assert_eq!(cell.storage.collect_disposed(DATABASE).await.unwrap(), crate::DisposalProgress::Remaining { until: lapse });
+
+    cell.at(lapse.0);
+    assert_eq!(cell.storage.collect_disposed(DATABASE).await.unwrap(), crate::DisposalProgress::Gone);
+    assert!(incarnation_objects(&cell, DATABASE).await.is_empty());
+    assert_eq!(cell.storage.collect_disposed(DATABASE).await.unwrap(), crate::DisposalProgress::Gone, "a repeat finds it gone");
 }
 
 #[tokio::test]

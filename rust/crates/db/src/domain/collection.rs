@@ -21,7 +21,7 @@ use futures::StreamExt;
 use rtdb_index::catalog::{BoundedCatalog, pages::page_key, root_name};
 use rtdb_store::{ObjectKey, ObjectStore};
 use rtdb_stream_journal::Epoch;
-use rtdb_types::{Anomaly, Result, kernel::{Incarnation, KeyName, ObjectRef, Pos}};
+use rtdb_types::{Anomaly, Result, Timestamp, kernel::{Incarnation, KeyName, ObjectRef, Pos}};
 use uuid::Uuid;
 
 use super::{
@@ -34,6 +34,7 @@ const ROOTS: &str = "roots";
 const OBJECTS: &str = "~objects";
 const PAGES: &str = "catalog";
 const CANDIDATES: &str = "collection/candidates";
+const DISPOSED: &str = "disposed";
 
 /// What one collection pass did.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -43,6 +44,15 @@ pub struct Collected {
     pub pending: usize,
     /// The key generations some registered root names; a generation absent here is needed by no registered root.
     pub named_generations: BTreeSet<KeyName>,
+}
+
+/// How far collecting a disposed incarnation has got.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DisposalProgress {
+    /// Something is left; `until` is the earliest instant more of it can go.
+    Remaining { until: Timestamp },
+    /// Its registry, its prefixes, its ledgers and its unit keys are all gone.
+    Gone,
 }
 
 /// A registered root: the position it covers, its top digest and the key generations its announcement names.
@@ -69,7 +79,11 @@ impl Retention {
     /// Whether a holder reading `now` may drop `tombstone`: only once every collector, whatever its clock, has stopped
     /// walking it.
     fn lapsed(&self, tombstone: &Tombstone, now: i64) -> bool {
-        now >= tombstone.deregistered.saturating_add(self.grace_micros).saturating_add(self.drift_micros.saturating_mul(2))
+        now >= self.lapse(tombstone)
+    }
+
+    fn lapse(&self, tombstone: &Tombstone) -> i64 {
+        tombstone.deregistered.saturating_add(self.grace_micros).saturating_add(self.drift_micros.saturating_mul(2))
     }
 }
 
@@ -274,13 +288,87 @@ impl DomainStorage {
     /// A file is deleted only after it has been continuously unreachable for `grace`.
     /// Unreachable means from every registered root and from every root tombstoned within the last `grace`.
     /// Reader leases and fork pins count as roots too, and any pass that sees a file reachable clears its mark.
+    /// A disposed incarnation's prefixes go in the pass that finds its last tombstone lapsed.
     pub async fn collect(&self) -> Result<Collected> {
         self.prune_sessions().await?;
-        let mut collected = self.walk().await?.finish().await?;
+        let walk = self.walk().await?;
+        let mut swept = 0;
+        for inc in self.disposed_incarnations().await? {
+            if self.disposal_pending(inc).await?.is_none() {
+                swept += self.sweep_disposed(inc, &walk).await?.0;
+            }
+        }
+        let mut collected = walk.finish().await?;
+        collected.deleted += swept;
         collected.named_generations = self.walked_roots().await?.into_iter()
             .flat_map(|(_, roots)| roots.into_iter().flat_map(|(_, _, keys)| keys))
             .collect();
         Ok(collected)
+    }
+
+    /// Collects the disposed `inc` alone, for a control plane that finds no node holding it: once its tombstones have
+    /// lapsed, deletes its registry, its catalog pages, its journal and database objects, its ledgers and its unit
+    /// keys, keeping only what a live fork child still reaches. Its unreachable published files leave through `collect`.
+    pub async fn collect_disposed(&self, inc: Uuid) -> Result<DisposalProgress> {
+        if !super::disposed(self.store.as_ref(), inc).await? {
+            return Err(Anomaly::incorrect("rtdb/not-disposed", "The incarnation is not disposed"));
+        }
+        let walk = self.walk().await?;
+        if let Some(until) = self.disposal_pending(inc).await? {
+            return Ok(DisposalProgress::Remaining { until });
+        }
+        let (_, gone) = self.sweep_disposed(inc, &walk).await?;
+        let now = (self.options.clock)().0;
+        Ok(if gone { DisposalProgress::Gone } else {
+            DisposalProgress::Remaining { until: Timestamp(now.saturating_add(micros(self.options.collection_grace))) }
+        })
+    }
+
+    /// When the disposed `inc`'s registry can go, or `None` once it has: its last tombstone's lapse, or a grace from
+    /// now while a disposal is still tombstoning its live roots.
+    async fn disposal_pending(&self, inc: Uuid) -> Result<Option<Timestamp>> {
+        let Some(bytes) = registry(inc).read(self.store.as_ref()).await?.bytes else { return Ok(None) };
+        let current = decode_registry(&bytes)?;
+        let retention = self.retention();
+        let now = (self.options.clock)().0;
+        let until = if current.live.is_empty() {
+            current.tombstones.iter().map(|tombstone| retention.lapse(tombstone)).max().unwrap_or(now)
+        } else {
+            now.saturating_add(retention.grace_micros)
+        };
+        Ok(Some(Timestamp(until.max(now))))
+    }
+
+    async fn disposed_incarnations(&self) -> Result<Vec<Uuid>> {
+        Ok(self.store.list(Some(&ObjectKey::new(DISPOSED)?)).await?.into_iter()
+            .filter_map(|object| object.key.as_str().rsplit('/').next().and_then(|inc| Uuid::try_parse(inc).ok()))
+            .collect())
+    }
+
+    /// Deletes what lies under the disposed `inc`'s own prefixes and no root of `walk` reaches, re-checking before each
+    /// deletion that `inc` is still disposed. Returns how many it deleted and whether nothing is left.
+    async fn sweep_disposed(&self, inc: Uuid, walk: &Collection<'_>) -> Result<(usize, bool)> {
+        let store = self.store.as_ref();
+        let incarnation: String = crate::head::incarnation(inc).0.iter().map(|byte| format!("{byte:02x}")).collect();
+        let prefixes = [
+            format!("{PAGES}/{incarnation}"), format!("~rtdb-v1/{}", inc.simple()), format!("db/{inc}"),
+            format!("data/{}/ledger/{}", self.domain.as_str(), inc.simple()), format!("unit-keys/{incarnation}"),
+        ];
+        let (mut deleted, mut kept) = (0, false);
+        for prefix in prefixes {
+            for object in store.list(Some(&ObjectKey::new(prefix)?)).await? {
+                if walk.reaches(&object.key) {
+                    kept = true;
+                    continue;
+                }
+                if !super::disposed(store, inc).await? {
+                    return Err(Anomaly::fault("rtdb/not-disposed", "A disposed incarnation is no longer marked disposed"));
+                }
+                delete_missing_ok(store, &object.key).await?;
+                deleted += 1;
+            }
+        }
+        Ok((deleted, !kept && registry(inc).read(store).await?.bytes.is_none()))
     }
 
     /// The drift bound collection widens every time bound by once, since another node's clock wrote it.
@@ -359,8 +447,8 @@ impl DomainStorage {
     }
 
     /// Leases that expired at or before this time have lapsed on every node, whatever its clock.
-    fn lease_expiry(&self) -> rtdb_types::Timestamp {
-        rtdb_types::Timestamp((self.options.clock)().0.saturating_sub(self.options.drift_micros))
+    fn lease_expiry(&self) -> Timestamp {
+        Timestamp((self.options.clock)().0.saturating_sub(self.options.drift_micros))
     }
 
     /// Removes the sessions whose leases have lapsed from every lease register.
