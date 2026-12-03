@@ -4,6 +4,9 @@ The [unified design](../kernel/README.md) and [applied decisions](../kernel/DECI
 A recorded history floor retires logical history, while an ERASE removes targeted versions from the fold.
 A timed refusal gate withholds affected bytes from earlier or lagging readers at the erasure deadline.
 After a clean rotation and the deadline, the writer clips affected roots, retargets sharing-fork roots, and obtains key destruction for unreachable generations.
+The [erasure replay fixture](../rtdb/RTDB/Erase/Exec.lean) generates cases for deadline rearming, view refusal, inherited fork bounds, root clipping, disposal receipts and in-domain backup refusal.
+Its output law proves that the generated fixture contains 4,096 tab-separated lines of 19 numeric fields each.
+The [executable audit](../rtdb/evidence/W7-erase-executable-audit.md) checks that each of the five executable definitions has a theorem about it.
 The design below records the earlier custody protocol.
 
 ## Two operations
