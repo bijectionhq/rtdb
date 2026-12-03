@@ -35,7 +35,7 @@ The store contracts supply the exact payload for its key and the catalog and tab
 The proof checks dependency membership on successful enumeration.
 Digest validation, term admission, I/O progress, and error completeness remain runtime responsibilities.
 
-The existing trusted inputs in [`replay_closure/inputs.rs`](../replay_closure/inputs.rs) state the standard collection operations and the existing Rust input projections for parsed names, table registries, the trie-details iterator, and canonical key constructors.
+The existing trusted inputs in [`foreign_contracts/replay_inputs.rs`](../foreign_contracts/replay_inputs.rs) state the standard collection operations and the existing Rust input projections for parsed names, table registries, the trie-details iterator, and canonical key constructors.
 The artefact projection uses the current catalog resolver.
 It resolves logical search publications to their run file and contributes no file for a retire-only record.
 Malformed records can reject enumeration before a set is returned.

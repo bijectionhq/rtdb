@@ -37,7 +37,7 @@ mod checkpoint_files;
 mod replay_closure_algorithm;
 #[path = "../../../rust/crates/format/src/envelope/log_headers.rs"]
 mod log_headers;
-#[path = "../replay_closure/inputs.rs"]
+#[path = "../foreign_contracts/replay_inputs.rs"]
 mod inputs;
 #[path = "../foreign_contracts/prost_replay.rs"]
 mod prost_replay;

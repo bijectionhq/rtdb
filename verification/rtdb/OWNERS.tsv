@@ -1156,6 +1156,7 @@ verification/verus/envelope/**	r-w7-erase
 verification/verus/erase_kernel/**	r-w7-erase
 verification/verus/fold/**	r-w2-fold
 verification/verus/foreign_contracts/**	r-w0-infra
+verification/verus/foreign_contracts/replay_inputs.rs	r-w3-reclaim
 verification/verus/framing_decoders/**	r-w2-fold
 verification/verus/guarded_append_sample/**	r-w6-tenure
 verification/verus/holder_handoff/**	eg-multi-route
@@ -1188,7 +1189,6 @@ verification/verus/receiver_clock/**	r-w6-tenure
 verification/verus/reclaim_kernel/**	r-w3-reclaim
 verification/verus/recovered_writer_activation/**	r-w2-fold
 verification/verus/replay_admission/**	eg-multi-agent
-verification/verus/replay_closure/**	r-w3-reclaim
 verification/verus/replay_deadline/**	eg-multi-agent
 verification/verus/replay_floor/**	r-w2-fold
 verification/verus/replay_progress/**	r-w2-fold
