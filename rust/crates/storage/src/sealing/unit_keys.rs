@@ -40,6 +40,20 @@ pub fn unit_key_object(generation: KeyName) -> crate::Result<ObjectKey> {
     ObjectKey::new(format!("unit-keys/{}/{:016x}", hex(&generation.domain.0), generation.generation))
 }
 
+/// The generation whose unit key `key` names, if it names one.
+pub fn unit_key_generation(key: &ObjectKey) -> Option<KeyName> {
+    let mut parts = key.as_str().strip_prefix("unit-keys/")?.split('/');
+    let (incarnation, generation) = (parts.next()?, parts.next()?);
+    if parts.next().is_some() || incarnation.len() != 64 || generation.len() != 16 {
+        return None;
+    }
+    let mut domain = [0; 32];
+    for (byte, pair) in domain.iter_mut().zip(incarnation.as_bytes().chunks(2)) {
+        *byte = u8::from_str_radix(std::str::from_utf8(pair).ok()?, 16).ok()?;
+    }
+    Some(KeyName { domain: rtdb_types::kernel::Incarnation(domain), generation: u64::from_str_radix(generation, 16).ok()? })
+}
+
 /// Binds the sealed key to its incarnation and generation; the producer is domain-separated from every real one.
 fn context(generation: KeyName) -> Context {
     let mut producer = ring::digest::Context::new(&ring::digest::SHA256);
@@ -141,5 +155,6 @@ mod tests {
         created.unwrap();
         raced.unwrap();
         assert_eq!(**first.key(generation).await.unwrap(), **second.key(generation).await.unwrap());
+        assert_eq!(unit_key_generation(&unit_key_object(generation).unwrap()), Some(generation));
     }
 }

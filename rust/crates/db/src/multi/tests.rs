@@ -679,6 +679,17 @@ async fn a_rewrite_drains_the_retired_generation_and_key_reclamation_then_destro
     assert!(reclaimed.forced_unreadable.is_empty(), "no registered root named the drained generation at its deadline");
     assert!(keys.destroyed(1).await.unwrap());
     assert!(writer.tx_status(&[1; 16]).await.is_ok(), "the rewritten rows still read");
+
+    let unit_key = |generation| {
+        let (store, key) = (cell.store.clone(), rtdb_storage::sealing::unit_keys::unit_key_object(keys.name(generation)).unwrap());
+        async move { store.head(&key).await.is_ok() }
+    };
+    for step in 1..=3 {
+        cell.at(receipt.unreadable_by.0 + 61_000_000 + step * 61_000_000);
+        cell.storage.collect().await.unwrap();
+    }
+    assert!(!unit_key(1).await, "collection removes the destroyed generation's unit key once no walked root names it");
+    assert!(unit_key(2).await);
 }
 
 #[tokio::test]

@@ -19,7 +19,7 @@ use std::{
 use bytes::Bytes;
 use futures::StreamExt;
 use rtdb_index::catalog::{BoundedCatalog, pages::page_key, root_name};
-use rtdb_storage::sealing::unit_keys::unit_key_object;
+use rtdb_storage::sealing::unit_keys::{unit_key_generation, unit_key_object};
 use rtdb_store::{ObjectKey, ObjectStore};
 use rtdb_stream_journal::Epoch;
 use rtdb_types::{Anomaly, Result, Timestamp, kernel::{Incarnation, KeyName, ObjectRef, Pos}};
@@ -579,12 +579,14 @@ impl DomainStorage {
         for prefix in [OBJECTS, PAGES] {
             listed.extend(self.store.list(Some(&ObjectKey::new(prefix)?)).await?.into_iter().map(|object| object.key));
         }
-        // Only a disposed incarnation's unit keys are candidates: a live holder creates a generation's key before any
-        // root names it.
-        for inc in self.disposed_incarnations().await? {
-            let incarnation: String = crate::head::incarnation(inc).0.iter().map(|byte| format!("{byte:02x}")).collect();
-            let keys = ObjectKey::new(format!("unit-keys/{incarnation}"))?;
-            listed.extend(self.store.list(Some(&keys)).await?.into_iter().map(|object| object.key));
+        // A unit key is a candidate once its incarnation is disposed or its generation destroyed, when it wraps nothing
+        // readable; a live holder creates a generation's key before any root names it.
+        let disposed: BTreeSet<Incarnation> = self.disposed_incarnations().await?.into_iter().map(crate::head::incarnation).collect();
+        for object in self.store.list(Some(&ObjectKey::new("unit-keys")?)).await? {
+            let Some(generation) = unit_key_generation(&object.key) else { continue };
+            if disposed.contains(&generation.domain) || self.keys.destroyed(generation).await? {
+                listed.insert(object.key);
+            }
         }
         let roots = self.roots().await?;
         let mut reachable = BTreeSet::new();
