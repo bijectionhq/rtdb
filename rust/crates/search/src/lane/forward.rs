@@ -47,11 +47,21 @@ impl ForwardFile {
     #[cfg(test)]
     pub(super) fn root_bytes(&self) -> Vec<u8> { self.root.encode() }
 
+    pub(super) fn staged(self, definition: &ArtefactDefinition) -> Result<super::Staged> {
+        let record = self.record(definition);
+        let file = self.path();
+        super::Staged::new(self.directory, file, record)
+    }
+
+    fn record(&self, definition: &ArtefactDefinition) -> ArtefactRecord {
+        ArtefactRecord { kind: Some(KIND.into()), definition_id: Some(definition.id.clone()),
+            definition_version: Some(definition.version), stats: Some(self.root.encode()), file_size: Some(self.size), ..Default::default() }
+    }
+
     pub(super) async fn publish(self, store: &dyn ObjectStore, slug: &TableSlug, trie: &TrieKey,
         definition: &ArtefactDefinition, cancellation: &CancellationToken) -> Result<ArtefactRecord> {
         if cancellation.is_cancelled() { return Err(crate::accelerate::search_cancelled()); }
-        let mut record = ArtefactRecord { kind: Some(KIND.into()), definition_id: Some(definition.id.clone()),
-            definition_version: Some(definition.version), stats: Some(self.root.encode()), file_size: Some(self.size), ..Default::default() };
+        let mut record = self.record(definition);
         let key = ObjectKey::new(slug.recorded_artefact_key(trie, &record)?)?;
         record.published_version = store.put_file_with_publication(&key, &self.path()).await?.map(Into::into);
         Ok(record)
@@ -59,8 +69,8 @@ impl ForwardFile {
 }
 
 impl super::SearchBuilder {
-    pub(super) async fn build_forward(&self, job: &ArtefactJob, source: ArtefactSource<'_>,
-        snapshot: &Arc<PartitionValue>, cancellation: &CancellationToken) -> Result<ArtefactRecord> {
+    pub(super) async fn stage_forward(&self, job: &ArtefactJob, source: ArtefactSource<'_>,
+        snapshot: &Arc<PartitionValue>, cancellation: &CancellationToken) -> Result<super::Staged> {
         let definition = &job.definition;
         let ArtefactOwner::Trie(trie) = &job.owner else { return Err(fault("Forward witnesses cover one primary trie")); };
         let entry = snapshot.table_catalog().entry(&definition.table).ok_or_else(|| fault("Forward witness table has no slug"))?;
@@ -95,6 +105,7 @@ impl super::SearchBuilder {
             }
             output.finish()
         }).await.map_err(fault)??;
-        forward.publish(self.store.as_ref(), &entry.slug, trie, definition, cancellation).await
+        if cancellation.is_cancelled() { return Err(crate::accelerate::search_cancelled()); }
+        forward.staged(definition)
     }
 }

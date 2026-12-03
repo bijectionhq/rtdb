@@ -6,10 +6,10 @@ use async_trait::async_trait;
 use parking_lot::Mutex;
 use rtdb_columnar::{EntityIdRef, MemoryBudget, MemoryReservation, OwnedBatch};
 use rtdb_format::{data::{EncodedEvent, EventBatch, EventRef, PutText}, ipc::ArrowFile, keys::ArtefactOwner, log::proto::ArtefactRecord};
-use rtdb_index::PartitionValue;
+use rtdb_index::{DerivedPublisher, PartitionValue, StagedDerived, catalog::Decision};
 use rtdb_maintenance::{ArtefactBuilder, ArtefactDefinition, ArtefactJob};
 use rtdb_storage::{ObjectKey, ObjectStore, cache::BufferPool};
-use rtdb_types::{Anomaly, EventOp, Result};
+use rtdb_types::{Anomaly, EventOp, Result, kernel::{Digest, Pos}};
 use tokio_util::sync::CancellationToken;
 
 use crate::{SearchRow, file::{BuildMode, IndexedRow, SearchPage, artefact_identity, write_group_as}, definitions::SearchDefinition};
@@ -265,11 +265,46 @@ impl ArtefactBuilder for SearchBuilder {
 
     async fn wait_for_work(&self) { self.runtime.reported(&self.database).await }
 
-    async fn build(&self, job: &ArtefactJob, source: rtdb_maintenance::ArtefactSource<'_>, snapshot: &Arc<PartitionValue>, cancellation: &CancellationToken) -> Result<ArtefactRecord> {
+    async fn build(&self, _job: &ArtefactJob, _source: rtdb_maintenance::ArtefactSource<'_>, _snapshot: &Arc<PartitionValue>, _cancellation: &CancellationToken) -> Result<ArtefactRecord> {
+        Err(fault("A search file enters the catalog through build_derived"))
+    }
+
+    async fn build_derived(&self, job: &ArtefactJob, source: rtdb_maintenance::ArtefactSource<'_>, snapshot: &Arc<PartitionValue>, base: Pos,
+        publisher: &dyn DerivedPublisher, cancellation: &CancellationToken) -> Result<Decision> {
         let definition = &job.definition;
-        if definition.id.ends_with("f16w") { return self.build_forward(job, source, snapshot, cancellation).await; }
-        let suspect = crate::runtime::Suspect { database: self.database.clone(), table: definition.table.clone(), owner: job.owner.clone(), artefact_id: definition.id.clone(), version: definition.version };
-        let repairing = matches!(source, rtdb_maintenance::ArtefactSource::Stored) && self.runtime.is_suspect(&suspect);
+        let staged = if definition.id.ends_with("f16w") {
+            self.stage_forward(job, source, snapshot, cancellation).await?
+        } else {
+            self.stage(job, source, snapshot, cancellation).await?
+        };
+        let decision = rtdb_index::publish_derived_file(self.store.as_ref(), publisher, snapshot.trie_catalog(), &definition.table, base, &job.tries(),
+            StagedDerived { file: &staged.file, sha256: staged.sha256, length: staged.length, record: staged.record }).await?;
+        self.runtime.clear(&crate::runtime::Suspect { database: self.database.clone(), table: definition.table.clone(), owner: job.owner.clone(),
+            artefact_id: definition.id.clone(), version: definition.version });
+        Ok(decision)
+    }
+}
+
+/// A search file written to local disk, before it is stored.
+pub(super) struct Staged {
+    _dir: tempfile::TempDir,
+    file: std::path::PathBuf,
+    sha256: Digest,
+    length: u64,
+    record: ArtefactRecord,
+}
+
+impl Staged {
+    pub(super) fn new(dir: tempfile::TempDir, file: std::path::PathBuf, record: ArtefactRecord) -> Result<Self> {
+        let sha256 = rtdb_format::file_sha256(&file)?;
+        let length = std::fs::metadata(&file).map_err(fault)?.len();
+        Ok(Self { _dir: dir, file, sha256, length, record })
+    }
+}
+
+impl SearchBuilder {
+    async fn stage(&self, job: &ArtefactJob, source: rtdb_maintenance::ArtefactSource<'_>, snapshot: &Arc<PartitionValue>, cancellation: &CancellationToken) -> Result<Staged> {
+        let definition = &job.definition;
         let history = definition.id.ends_with("f16h");
         let format = definition.id.rsplit_once('f').and_then(|(_, format)| {
             if history { Some(crate::file::LOGICAL_FORMAT_VERSION) } else { format.parse::<i32>().ok() }
@@ -294,51 +329,6 @@ impl ArtefactBuilder for SearchBuilder {
         } };
         let entry = snapshot.table_catalog().entry(&definition.table).ok_or_else(|| Anomaly::fault("rtdb.search/unknown-table", "Search job targets a table the catalog does not hold"))?;
         let identity = artefact_identity(entry.slug.as_str(), &job.owner, &definition.id, definition.version);
-        let key = ObjectKey::new(entry.slug.owner_artefact_key(&job.owner, KIND, &definition.id, definition.version)?)?;
-        if repairing {
-            // Often only this node's cached copy was bad, so the object is read afresh before anything is rebuilt.
-            self.runtime.forget_file(&self.database, &key);
-            self.storage.invalidate(&key).await?;
-            let stats = job.tries().iter().filter_map(|trie| snapshot.trie_catalog().trie(&definition.table, trie))
-                .filter_map(|trie| trie.artefact(KIND, &definition.id, definition.version)
-                    .filter(|record| ArtefactOwner::of(&trie.key, record).is_ok_and(|owner| owner == job.owner)))
-                .find_map(|record| record.stats.as_deref());
-            if format >= crate::file::TREE_FORMAT_VERSION {
-                let locator = stats.and_then(|stats| crate::file::CatalogStatsReader::open(stats)?.tree_locator())
-                    .ok_or_else(|| fault("Recorded search tree has no root locator"))?;
-                match self.runtime.tree_file(&self.storage, &key, &locator, &columns, &identity, definition.version, true).await {
-                    Ok(file) if file.verify().await.is_ok() => {
-                        self.runtime.clear(&suspect);
-                        return record(crate::file::encode_tree_stats(&file.sections()?, locator.encode())?, locator.length);
-                    }
-                    Err(crate::runtime::FileError::Unavailable(error)) => return Err(error),
-                    Err(crate::runtime::FileError::Missing) => {}
-                    Ok(_) | Err(crate::runtime::FileError::Corrupt(_)) => {
-                        self.storage.invalidate(&key).await?;
-                        self.store.delete(&key).await?;
-                    }
-                }
-            } else {
-            let locator = stats.and_then(crate::file::decode_footer_locator);
-            match self.runtime.file_for_repair(&self.database, &self.storage, &key, &columns, locator.as_ref()).await {
-                Ok(file) if file.matches_artefact(&identity, definition.version) && file.verify().is_ok() => {
-                    let size = self.store.head_fresh(&key).await?.size;
-                    let stats = crate::file::encode_catalog_stats(file.sections(), locator.as_ref())?;
-                    let record = record(stats, size)?;
-                    self.runtime.clear(&suspect);
-                    return Ok(record);
-                }
-                Err(crate::runtime::FileError::Unavailable(error)) => return Err(error),
-                Err(crate::runtime::FileError::Missing) => {}
-                Ok(_) | Err(crate::runtime::FileError::Corrupt(_)) => {
-                    self.runtime.forget_file(&self.database, &key);
-                    self.storage.invalidate(&key).await?;
-                    // The store refuses different bytes under an existing key; a reader treats the missing file as absent meanwhile.
-                    self.store.delete(&key).await?;
-                }
-            }
-            }
-        }
         let workdir = tempfile::Builder::new().prefix("rtdb-search-").tempdir().map_err(fault)?;
         let seal = match (&job.owner, source) {
             (ArtefactOwner::Trie(trie), rtdb_maintenance::ArtefactSource::Local { .. })
@@ -408,10 +398,7 @@ impl ArtefactBuilder for SearchBuilder {
         }).await.map_err(|error| Anomaly::fault("rtdb.search/build", error.to_string()))??;
         if cancellation.is_cancelled() { return Err(Anomaly::new(rtdb_types::AnomalyCategory::Interrupted, "rtdb.search/cancelled", "Search build cancelled")); }
         let size = tokio::fs::metadata(&bundle).await.map_err(fault)?.len();
-        let mut record = record(recorded_stats, size)?;
-        record.published_version = self.store.put_file_with_publication(&key, &bundle).await?.map(Into::into);
-        if repairing { self.runtime.clear(&suspect); }
-        Ok(record)
+        Staged::new(workdir, bundle, record(recorded_stats, size)?)
     }
 }
 
