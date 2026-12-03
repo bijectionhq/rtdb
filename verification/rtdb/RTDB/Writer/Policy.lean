@@ -2,6 +2,38 @@ import RTDB.Writer.Port
 
 namespace RTDB.Writer.Policy
 
+inductive Classification where
+  | gone
+  | serving
+  | redirectReleased
+  | redirectHolder
+  | wake
+  | failover
+  deriving DecidableEq
+
+def classify (ended mine released releasedElsewhere writer holderElsewhereReachable : Bool) :
+    Classification :=
+  if ended then .gone
+  else if released then if releasedElsewhere then .redirectReleased else .wake
+  else if mine then .serving
+  else if writer && holderElsewhereReachable then .redirectHolder
+  else .failover
+
+theorem ended_classifies_as_gone (mine released releasedElsewhere writer reachable : Bool) :
+    classify true mine released releasedElsewhere writer reachable = .gone := rfl
+
+theorem addressed_release_redirects (mine writer reachable : Bool) :
+    classify false mine true true writer reachable = .redirectReleased := rfl
+
+theorem eligible_release_allows_wake (mine writer reachable : Bool) :
+    classify false mine true false writer reachable = .wake := rfl
+
+theorem serving_requires_open_own_tenure {ended mine released releasedElsewhere writer reachable : Bool}
+    (serving : classify ended mine released releasedElsewhere writer reachable = .serving) :
+    ended = false ∧ released = false ∧ mine = true := by
+  cases ended <;> cases released <;> cases mine <;> cases releasedElsewhere <;>
+    cases writer <;> cases reachable <;> simp_all [classify]
+
 structure Release where
   pos : Nat
   recipient : Option Nat
