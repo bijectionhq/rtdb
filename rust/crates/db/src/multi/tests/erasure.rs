@@ -312,3 +312,31 @@ async fn a_chain_whose_ledgers_hold_more_than_the_erase_ledger_bytes_is_overload
     writer.options.erase_ledger_bytes = 2 * crate::domain::erase_ledger::SUBJECT_BYTES;
     writer.refresh_ledgers().await.expect("two erased iids fit the bytes of two");
 }
+
+#[tokio::test]
+async fn an_erase_covers_a_descendants_dropped_table_file_that_only_an_older_retained_root_reaches() {
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    parent.transact(&put(1, 2, "kept")).await.unwrap();
+    let (at, root) = parent.retained_root(None).await.unwrap();
+    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+    cell.child(DATABASE, at, root).await;
+    let mut child = cell.writer(CHILD, 1).await;
+    cell.at(2_000);
+    child.transact(&put_subject(2, 0)).await.unwrap();
+    child.retained_root(None).await.unwrap();
+    child.transact(&request(3, Op::Declare { table: table(), change: rtdb_tx::transact::Declaration::Drop })).await.unwrap();
+    child.retained_root(None).await.unwrap();
+    assert!(child.state().transactions.head().catalog.tries(&table()).await.unwrap().descriptors().is_empty(),
+        "the child's newest root holds no live file of the dropped table");
+
+    cell.at(3_000);
+    parent.transact(&request(4, Op::Erase { table: table(), ids: vec![EntityId::String(SUBJECT.into())] })).await.unwrap();
+    parent.retained_root(None).await.unwrap();
+    let outcome = cell.storage.run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    assert!(outcome.reached.contains(&CHILD), "{outcome:?}");
+    assert!(outcome.replaced > 0 && outcome.punctured > 0,
+        "the child's file of the dropped table, which its older retained root still reaches, is replaced and punctured: {outcome:?}");
+}

@@ -151,6 +151,8 @@ pub(crate) async fn successor_objects(store: &dyn ObjectStore, keyrings: &UnitKe
 /// One database of the domain the erase job may reach: its newest root, and its lineage chain nearest first.
 struct Member {
     database: Uuid,
+    /// The newest root, which `catalog` installs.
+    root: rtdb_types::kernel::ObjectRef,
     catalog: Arc<BoundedCatalog>,
     /// The through of the root `catalog` installs, which coverage is recorded against.
     through: u64,
@@ -248,7 +250,7 @@ impl DomainStorage {
             let lost = super::lost_links(self.store.as_ref(), std::iter::once(database).chain(ancestors.iter().copied())).await?;
             let chain = through_losses(database, ancestors, &lost);
             let successors = LineageSuccessors::resolved(Arc::clone(&self.store), Arc::clone(self.units.keys()), database, &chain);
-            members.push(Member { database, catalog: Arc::new(catalog.with_successors(Arc::new(successors))), through, chain });
+            members.push(Member { database, root, catalog: Arc::new(catalog.with_successors(Arc::new(successors))), through, chain });
         }
         Ok(members)
     }
@@ -291,20 +293,28 @@ impl DomainStorage {
         Ok(outcomes)
     }
 
+    /// `member`'s newest root and every root its registry names, each read through its own successors: what still
+    /// reaches a file of the database, a dropped table's generation or a compaction's input that an older retained
+    /// root holds live included.
+    async fn retained_catalogs(&self, member: &Member) -> Result<Vec<Arc<BoundedCatalog>>> {
+        let cache = crate::multi::page_cache(self.options.cache_bytes, &self.options.memory);
+        let mut catalogs = vec![Arc::clone(&member.catalog)];
+        for root in super::named_roots(self.store.as_ref(), member.database).await? {
+            if root == member.root { continue; }
+            let installed = BoundedCatalog::install(root, &self.store, self.object_names(member.database).await?, Arc::clone(&cache)).await?;
+            catalogs.push(Arc::new(installed.with_successors(Arc::new(LineageSuccessors::resolved(
+                Arc::clone(&self.store), Arc::clone(self.units.keys()), member.database, &member.chain,
+            )))));
+        }
+        Ok(catalogs)
+    }
+
     /// Every object a root outside `subtree` reaches among the files of `tables`: the newest root of each database
     /// outside it, and every root its registry names, each read through its own successors.
     async fn outside_reach(&self, members: &[Member], subtree: &BTreeSet<Uuid>, tables: &[rtdb_types::TableRef]) -> Result<BTreeSet<ObjectKey>> {
-        let cache = crate::multi::page_cache(self.options.cache_bytes, &self.options.memory);
         let mut reached = BTreeSet::new();
         for member in members.iter().filter(|member| !subtree.contains(&member.database)) {
-            let mut catalogs = vec![Arc::clone(&member.catalog)];
-            for root in super::named_roots(self.store.as_ref(), member.database).await? {
-                let installed = BoundedCatalog::install(root, &self.store, self.object_names(member.database).await?, Arc::clone(&cache)).await?;
-                catalogs.push(Arc::new(installed.with_successors(Arc::new(LineageSuccessors::resolved(
-                    Arc::clone(&self.store), Arc::clone(self.units.keys()), member.database, &member.chain,
-                )))));
-            }
-            for catalog in catalogs {
+            for catalog in self.retained_catalogs(member).await? {
                 for table in tables {
                     for descriptor in catalog.tries(table).await?.descriptors() {
                         for name in descriptor.object_names() {
@@ -349,32 +359,34 @@ impl DomainStorage {
             let sealing = self.units.sealing(Arc::clone(&keys), Arc::clone(&tag));
             let mut files: Vec<Option<Vec<u8>>> = Vec::new();
             let mut replaced: Vec<(publication::File, u32)> = Vec::new();
-            for table in &tables {
-                let tries = member.catalog.tries(table).await?;
-                for (index, descriptor) in tries.descriptors().iter().enumerate() {
-                    let reached = locators().iter().map(|locator| locator.reach(table, descriptor, subjects))
-                        .collect::<Result<Vec<_>>>()?.iter().any(Reach::touched);
-                    let Some((key, _)) = data_object(descriptor)? else { continue };
-                    if !reached || !seen.insert(key) { continue; }
-                    let fold = member.catalog.fold_meta()?;
-                    let job = successor_job(&tries, index, member.catalog.at(), fold.as_ref(), scoped.clone())?;
-                    let value = super::jobs::partition_of(
-                        &member.catalog, member.catalog.at().0, Some(std::slice::from_ref(table)), self.lineage_keys(member.database).await?,
-                    ).await?;
-                    let compactor = SegmentCompactor::new(Arc::clone(&sealing), Arc::new(super::jobs::AtRoot(value)),
-                        Arc::clone(&self.options.memory), rtdb_format::keys::CURRENT_STORAGE_VERSION,
-                        rtdb_types::StorageEpoch(0), MergeConfig::default())?;
-                    let record = compactor.execute(job.job(), &CancellationToken::new()).await?;
-                    files.push(match Replacement::of(&record)? {
-                        Replacement::Emptied => None,
-                        // A replacement names no derived files: a query reads it by exact scan until an artefact job
-                        // builds its own, so no artefact built over the erased rows is ever served for it.
-                        Replacement::File(mut file) => {
-                            file.artefacts.clear();
-                            Some(file.descriptor_body())
-                        }
-                    });
-                    replaced.push((descriptor.as_ref().clone(), u32::try_from(files.len() - 1).map_err(corrupt)?));
+            for catalog in self.retained_catalogs(member).await? {
+                for table in &tables {
+                    let tries = catalog.tries(table).await?;
+                    for (index, descriptor) in tries.descriptors().iter().enumerate() {
+                        let reached = locators().iter().map(|locator| locator.reach(table, descriptor, subjects))
+                            .collect::<Result<Vec<_>>>()?.iter().any(Reach::touched);
+                        let Some((key, _)) = data_object(descriptor)? else { continue };
+                        if !reached || !seen.insert(key) { continue; }
+                        let fold = catalog.fold_meta()?;
+                        let job = successor_job(&tries, index, catalog.at(), fold.as_ref(), scoped.clone())?;
+                        let value = super::jobs::partition_of(
+                            &catalog, catalog.at().0, Some(std::slice::from_ref(table)), self.lineage_keys(member.database).await?,
+                        ).await?;
+                        let compactor = SegmentCompactor::new(Arc::clone(&sealing), Arc::new(super::jobs::AtRoot(value)),
+                            Arc::clone(&self.options.memory), rtdb_format::keys::CURRENT_STORAGE_VERSION,
+                            rtdb_types::StorageEpoch(0), MergeConfig::default())?;
+                        let record = compactor.execute(job.job(), &CancellationToken::new()).await?;
+                        files.push(match Replacement::of(&record)? {
+                            Replacement::Emptied => None,
+                            // A replacement names no derived files: a query reads it by exact scan until an artefact job
+                            // builds its own, so no artefact built over the erased rows is ever served for it.
+                            Replacement::File(mut file) => {
+                                file.artefacts.clear();
+                                Some(file.descriptor_body())
+                            }
+                        });
+                        replaced.push((descriptor.as_ref().clone(), u32::try_from(files.len() - 1).map_err(corrupt)?));
+                    }
                 }
             }
             if files.is_empty() { continue; }

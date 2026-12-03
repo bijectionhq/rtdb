@@ -126,7 +126,8 @@ contract DomainCollection {
         -- A version written after t_e, in any of them, is new data.
         -- The issuer's erase job does all the work, on the issuer's pool nodes from its Erasure timer, and touches only the domain's objects and keyrings: never a head, a name, a seal or a wake, and no database wakes.
         -- A declared loss's successor counts as a descendant of the lost database, and the forks the lost database took before its loss count as the successor's.
-        -- For the issuer and each descendant with a root, in any pool, it reads the newest root, finds the files each page kind's locator says a version reached, and writes a patch object holding each file's replacement without those versions.
+        -- For the issuer and each descendant with a root, in any pool, it reads the newest root and every root the database's registry names, finds the files each page kind's locator says a version reached, and writes a patch object holding each file's replacement without those versions.
+        -- An older retained root counts because it still holds live what the newest no longer does: a dropped table's generation, whose files a drop retires from the newest root's slot, or a compaction's inputs.
         -- A file without a summary is treated as reached, since nothing says which iids it holds.
         -- A replacement is exactly one file or none, and names no derived file: a query reads it by exact scan until an artefact job builds its own.
         -- It records successor[page 0 of the file's data object] = (patch, entry, issuer) in the file's keyring by compare-and-swap, and in the same swap punctures every object of the file that no root outside the issuer's subtree reaches, whoever wrote it.

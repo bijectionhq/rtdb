@@ -62,6 +62,7 @@ Part 4a2, unverified:
 - The job's uploads are tagged under the issuer's registered tenure; a pass fenced by a later tenure records nothing.
 - Puncture is by reachability: an object no root outside the issuer's subtree reaches, registered and pinned roots included.
 - A declared loss joins its successor's family, both in the subtree and in each database's lineage chain.
+- The erase job walks every root a member's registry names beside its newest, since a drop retires the table's files from the newest root's slot (`TableCat::retire` clears its live files and keeps only their lifetimes) while an older retained root still reads them.
 - A lineage's losses are read one `lost/<inc>` key at a time, from the database and its ancestors and each successor found, never by listing the domain's losses: a successor is a fork of what it succeeds, so its predecessor is already an ancestor.
 - A successor rewrite is a `SuccessorJob`; `Replacement::of` refuses a split, and a replacement names no derived files.
 - `BoundedCatalog::resident_tries` answers nothing for a catalog whose reader follows successors, so no sync path shows a replaced file.
