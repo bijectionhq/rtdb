@@ -151,6 +151,7 @@ config {
 --
 -- Each compaction job yields one or more output segments.
 -- Each output segment consists of a data file and a meta file.
+-- A job records each selected input's data and metadata references with their content digests at its planning cut.
 -- The meta file aligns page statistics to the trie's joined Arrow schema and retains their persisted branch order and Bloom bytes.
 -- Optional statistics fields and union legs follow their first appearance across leaves.
 -- An absent statistic occupies a null slot in the corresponding leaf's row range.

@@ -3,7 +3,7 @@ use std::sync::Arc;
 use rtdb_format::{PublishRecord, keys::TrieKey, log::proto::publication};
 use rtdb_index::{TableCatalog, catalog::{BoundedCatalog, CatalogEvent, PageCache}};
 use rtdb_maintenance::{RecencyMode, available_jobs};
-use rtdb_storage::{MemoryStore, ObjectStore, reclaim::names::legacy_incarnation};
+use rtdb_storage::{MemoryStore, ObjectStore, reclaim::{kernel::{Edge, Name}, names::legacy_incarnation}};
 use rtdb_types::{TableRef, kernel::{Incarnation, ObjectName, ObjectRef, Pos, Publication}};
 
 fn name(seq: u64) -> ObjectName {
@@ -59,7 +59,7 @@ async fn four_current_files_of_one_partition_split_into_the_next_level() {
 async fn a_job_reads_its_inputs_through_the_names_they_were_published_under() {
     let jobs = available_jobs(&catalog(vec![file(1, 0, &[])])).await.unwrap();
     let slug = rtdb_format::keys::TableSlug::recorded("public$foo").unwrap();
-    let input = &jobs[0].inputs[0].trie;
+    let input = jobs[0].inputs[0].trie();
     assert_eq!(input.data_key(&slug).unwrap().as_str(), rtdb_format::keys::published_object_key(name(1)).unwrap());
 }
 
@@ -69,4 +69,31 @@ async fn a_job_is_planned_at_the_catalog_position_it_read() {
     let jobs = available_jobs(&catalog).await.unwrap();
     assert_eq!(jobs[0].base, catalog.at());
     assert_eq!(jobs[0].output.through(), catalog.at());
+}
+
+#[tokio::test]
+async fn job_edges_preserve_both_authenticated_objects_and_full_incarnations() {
+    let mut descriptor = file(1, 0, &[]);
+    let data = ObjectName { incarnation: Incarnation([0x12; 32]), seq: 1 };
+    let metadata = ObjectName { incarnation: Incarnation([0x71; 32]), seq: 1 };
+    descriptor.data.as_mut().unwrap().name = Some(data.into());
+    let metadata_object = descriptor.metadata.as_mut().unwrap();
+    metadata_object.name = Some(metadata.into());
+    metadata_object.sha256 = Some(vec![2; 32]);
+
+    let jobs = available_jobs(&catalog(vec![descriptor])).await.unwrap();
+    assert_eq!(jobs[0].job_edges().unwrap(), [
+        Edge { name: Name::Obj(data), digest: [1; 32] },
+        Edge { name: Name::Obj(metadata), digest: [2; 32] },
+    ]);
+}
+
+#[tokio::test]
+async fn job_edges_refuse_conflicting_digests_for_one_object() {
+    let mut first = file(1, 0, &[]);
+    let mut second = file(2, 0, &[]);
+    first.metadata.as_mut().unwrap().name = Some(name(9).into());
+    second.metadata.as_mut().unwrap().name = Some(name(9).into());
+    let jobs = available_jobs(&catalog(vec![first, second])).await.unwrap();
+    assert!(jobs[0].job_edges().is_err());
 }

@@ -777,9 +777,9 @@ impl SegmentCompactor {
         let _ = snapshot;
         for (index, input) in job.inputs.iter().enumerate() {
             if cancellation.is_cancelled() { return Err(crate::closed()); }
-            let key = input.trie.key.clone();
-            let data_key = input.trie.data_key(slug)?;
-            let meta_key = input.trie.metadata_key(slug)?;
+            let key = input.trie().key.clone();
+            let data_key = input.trie().data_key(slug)?;
+            let meta_key = input.trie().metadata_key(slug)?;
             let data_local = self.store.cached_local_file(&data_key).await.map_err(crate::invalid)?;
             let metadata_local = self.store.cached_local_file(&meta_key).await.map_err(crate::invalid)?;
             let publication = None;

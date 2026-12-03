@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
-use rtdb_format::keys::TrieKey;
+use rtdb_format::{keys::TrieKey, log::proto::publication};
 use rtdb_index::{CatalogTrie, catalog::{BoundedCatalog, TableTries}};
+use rtdb_storage::reclaim::kernel::{Edge, Name};
 use rtdb_trie::metadata::{FileClass, FileMeta};
 use rtdb_types::{Result, TableRef, kernel::{ObjectName, Pos}};
 
@@ -10,8 +11,36 @@ pub enum RecencyMode { Partition, Preserve }
 /// One live file a job merges: the catalog's view of it, and the entry its objects are read through.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CompactionInput {
-    pub meta: FileMeta,
-    pub trie: CatalogTrie,
+    meta: FileMeta,
+    trie: CatalogTrie,
+    edges: [Edge; 2],
+}
+
+impl CompactionInput {
+    fn from_descriptor(meta: &FileMeta, descriptor: &publication::File) -> Result<Self> {
+        let metadata = descriptor.metadata.as_ref()
+            .ok_or_else(|| crate::invalid("A compaction input must name its metadata object"))?;
+        let metadata_name: ObjectName = metadata.name.clone()
+            .ok_or_else(|| crate::invalid("A compaction input's metadata has no object name"))?
+            .try_into()?;
+        let digest = metadata.sha256.as_deref().and_then(|bytes| bytes.try_into().ok())
+            .ok_or_else(|| crate::invalid("A compaction input's metadata has no complete digest"))?;
+        if meta.object.name == metadata_name {
+            return Err(crate::invalid("A compaction input shares its data and metadata object"));
+        }
+        Ok(Self {
+            meta: meta.clone(),
+            trie: CatalogTrie::published(descriptor)?,
+            edges: [
+                Edge { name: Name::Obj(meta.object.name), digest: meta.object.digest },
+                Edge { name: Name::Obj(metadata_name), digest },
+            ],
+        })
+    }
+
+    pub fn trie(&self) -> &CatalogTrie {
+        &self.trie
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -29,6 +58,17 @@ impl CompactionJob {
     pub fn key(&self) -> (TableRef, TrieKey) { (self.table.clone(), self.output.clone()) }
     /// The names the job's `Publish` retires.
     pub fn names(&self) -> impl Iterator<Item = ObjectName> + '_ { self.inputs.iter().map(|input| input.meta.object.name) }
+
+    /// The authenticated data and metadata objects the job reads at its planning cut.
+    pub fn job_edges(&self) -> Result<Vec<Edge>> {
+        let mut edges = BTreeMap::new();
+        for edge in self.inputs.iter().flat_map(|input| &input.edges) {
+            if edges.insert(edge.name.clone(), edge.digest).is_some_and(|digest| digest != edge.digest) {
+                return Err(crate::invalid("A compaction job names one object with different digests"));
+            }
+        }
+        Ok(edges.into_iter().map(|(name, digest)| Edge { name, digest }).collect())
+    }
 }
 
 /// Plans over the bounded catalog, loading one table's leaf pages at a time.
@@ -48,7 +88,7 @@ pub async fn available_jobs(catalog: &BoundedCatalog) -> Result<Vec<CompactionJo
 pub fn table_jobs(tries: &TableTries, base: Pos) -> Result<Vec<CompactionJob>> {
     let table = tries.table();
     let mut files = tries.files().iter().zip(tries.descriptors())
-        .map(|(meta, descriptor)| Ok(CompactionInput { meta: meta.clone(), trie: CatalogTrie::published(descriptor)? }))
+        .map(|(meta, descriptor)| CompactionInput::from_descriptor(meta, descriptor))
         .collect::<Result<Vec<_>>>()?;
     files.sort_by_key(|file| file.meta.object.name);
     let mut jobs = Vec::new();
