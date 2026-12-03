@@ -74,24 +74,6 @@ impl DatabaseCatalog {
         self.with_current_attachment(&attachment, || Ok(()))
     }
 
-    /// Restore into another deployment is retired with backup until EG-W4.
-    #[cfg(feature = "multi")]
-    pub async fn restore_deployment_checkpoint(
-        &self, _source: &str, _destination: &str, _ticket: Vec<u8>,
-        _cancellation: &tokio_util::sync::CancellationToken,
-    ) -> Result<rtdb_types::rtdb_v1::Basis> {
-        Err(crate::serving::backup_retired())
-    }
-
-    /// Forking a deployment from a pinned cut is retired with backup until EG-W4.
-    #[cfg(feature = "multi")]
-    pub async fn fork_deployment_checkpoint(
-        &self, _source: &str, _destination: &str, _pin: uuid::Uuid, _basis: rtdb_types::rtdb_v1::Basis,
-        _until: Option<rtdb_types::Timestamp>, _cancellation: &tokio_util::sync::CancellationToken,
-    ) -> Result<rtdb_types::rtdb_v1::Basis> {
-        Err(crate::serving::backup_retired())
-    }
-
     pub(crate) fn new(membership: Membership) -> Arc<Self> {
         Arc::new(Self { value: RwLock::new(Arc::new(DatabaseSet::default())), membership, detached: Notify::new() })
     }

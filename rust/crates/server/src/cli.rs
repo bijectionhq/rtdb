@@ -57,9 +57,6 @@ pub fn parse(arguments: impl IntoIterator<Item = String>, environment: &impl Fn(
         #[cfg(not(feature = "multi"))]
         return Err(Anomaly::unsupported("rtdb.admin/cli", "This binary was built without Multi administration"));
     }
-    if arguments.peek().is_some_and(|argument| argument == "native-dependent-custody" || argument == "multi-backup") {
-        return Err(rtdb_node::serving::backup_retired());
-    }
     if arguments.peek().is_some_and(|argument| argument == "--build-info") {
         arguments.next();
         if arguments.next().is_some() { return Err(invalid("--build-info accepts no arguments")); }

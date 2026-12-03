@@ -157,7 +157,7 @@ contract DomainCollection {
         -- A root holding versions masked under an older ledger state than the chain's now, a cut's or a job's, is covered by its own writer for every newer erase once the root is announced.
         -- Where that run fails, the writer arms the issuer an Erasure due item, due at once, and keeps its mark for its next root only if the item cannot be armed.
         -- Every puncture lands by erase_by − L_KEY.
-        -- A database follows the successors scoped to it or to any of its ancestors, nearest first, and reads every other file itself; a copy of a punctured object, a backup or a replica included, no longer opens.
+        -- A database follows the successors scoped to it or to any of its ancestors, nearest first, and reads every other file itself; a copy of a punctured object, a replica included, no longer opens.
         -- A family-wide erase is an erase by the lineage root, whose descendants are the whole family; only the root, or the declared successor of a lost root, issues one.
 
     @invariant PinsHoldTheirTime
@@ -166,7 +166,7 @@ contract DomainCollection {
         -- What a pin keeps stays in the database's own files, so masked rewrites, successors and punctures reach it as any other history.
         -- An export is a read lease, never a copy: it names the files current at export, the pin's time as their cap, the definitions then, the keyrings its files are sealed under and the erase position at export, from which its reader applies the database's erase mask.
         -- A file that compaction or an erasure rewrite supersedes is not kept for an export, whose reads then refuse `rtdb/export-superseded` until it is exported again; an export is never a durable copy outside the domain, which would escape erasure.
-        -- A backup is a pin and its export, taken on whatever cadence the control plane schedules.
+        -- There is no backup or archive: a restore moves a database back within its own history, and a copy kept longer is a fork.
         -- No history pin outlives the 35-day maximum window: an expiry past it is brought within it, and the fold refuses one that is not.
         -- A snapshot kept longer is a parked fork, an ordinary database (LongTermSnapshotsAreParkedForks).
 

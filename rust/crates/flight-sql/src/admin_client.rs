@@ -72,25 +72,11 @@ impl DeploymentAdminClient {
         self.invoke(crate::admin::DELETE, request).await
     }
 
-    pub async fn fork(
-        &mut self,
-        request: proto::ForkDeploymentRequest,
-    ) -> Result<proto::Deployment> {
-        self.invoke(crate::admin::FORK, request).await
-    }
-
     pub async fn export(
         &mut self,
         request: proto::ExportCheckpointRequest,
     ) -> Result<proto::CheckpointExport> {
         self.invoke(crate::admin::EXPORT, request).await
-    }
-
-    pub async fn restore(
-        &mut self,
-        request: proto::RestoreDeploymentRequest,
-    ) -> Result<proto::Deployment> {
-        self.invoke(crate::admin::RESTORE, request).await
     }
 
     async fn invoke<M: Message, R: Message + Default>(

@@ -2714,28 +2714,6 @@ fn local_database(directory: &std::path::Path) -> DatabaseConfig {
 }
 
 #[tokio::test]
-async fn default_checkpoint_export_and_restore_refuse_as_backup_retired() {
-    use rtdb_types::rtdb_v1::Basis;
-
-    tokio::time::timeout(Duration::from_secs(30), async {
-        let original = tempfile::tempdir().unwrap();
-        let provisioned = tempfile::tempdir().unwrap();
-        let mut settings = options();
-        settings.membership = Membership::Durable { primary: local_database(original.path()), skipped: BTreeSet::new() };
-        let runtime = services();
-        let (node, driver) = running(settings, fresh_local_services(&runtime)).await;
-        let cancellation = CancellationToken::new();
-        let basis = Basis::new([1; 16], 1);
-        assert_eq!(node.export_default_checkpoint("xtdb", uuid::Uuid::new_v4(), basis, None, &cancellation).await.unwrap_err().code,
-            "rtdb/backup-retired");
-        assert_eq!(node.release_default_checkpoint("xtdb", b"ticket", &cancellation).await.unwrap_err().code, "rtdb/backup-retired");
-        assert_eq!(node.restore_default_checkpoint("xtdb", "restored", b"ticket", provisioned.path(), &cancellation).await.unwrap_err().code,
-            "rtdb/backup-retired");
-        stop(&node, driver).await;
-    }).await.unwrap();
-}
-
-#[tokio::test]
 async fn detach_holds_the_name_until_cancelled_io_drains_for_running_and_failed_workers() {
     tokio::time::timeout(Duration::from_secs(30), async {
         for fail_worker in [false, true] {

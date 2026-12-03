@@ -347,14 +347,9 @@ pub fn branches_retired() -> Anomaly {
     Anomaly::unsupported("rtdb/branches-retired", "In-database branches are retired")
 }
 
-/// The refusal of backup, export, pinned and managed checkpoints and restore, deleted from the holder until EG-W4.
 /// A driver that keeps no history window to pin exports nothing; a Multi database exports through its pins.
 pub fn export_unsupported() -> Anomaly {
     Anomaly::unsupported("rtdb/export-unsupported", "This database's driver does not export checkpoints")
-}
-
-pub fn backup_retired() -> Anomaly {
-    Anomaly::unsupported("rtdb/backup-retired", "Backup, export and restore are retired until EG-W4")
 }
 
 /// A scope that names the whole database, the only read scope since in-database branches retired.

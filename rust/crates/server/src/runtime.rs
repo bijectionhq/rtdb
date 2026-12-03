@@ -266,8 +266,6 @@ impl ServerDriver {
                 #[cfg(feature = "multi")]
                 deployment_admin: config.deployment_admin.clone(),
                 #[cfg(feature = "multi")]
-                default_checkpoint_restore_directory: config.default_checkpoint_restore_directory.clone(),
-                #[cfg(feature = "multi")]
                 adapter_route: Some(Arc::new(rtdb_flight_sql::NodeRead)),
                 #[cfg(feature = "multi")]
                 adapter_submit: Some(Arc::new(rtdb_flight_sql::NodeSubmit)),

@@ -12,12 +12,10 @@ use crate::{
 };
 
 pub(crate) const EXPORT: &str = "rtdb.admin.v1.ExportCheckpoint";
-pub(crate) const RESTORE: &str = "rtdb.admin.v1.RestoreDeployment";
-pub(crate) const FORK: &str = "rtdb.admin.v1.ForkDeployment";
 pub(crate) use crate::v1::MANAGED_CREATE as CREATE;
 pub(crate) const DELETE: &str = "rtdb.admin.v1.DeleteDeployment";
 pub(crate) const RECLAIM_KEYS: &str = "rtdb.admin.v1.ReclaimKeys";
-pub(crate) const ACTIONS: [&str; 6] = [CREATE, DELETE, FORK, EXPORT, RESTORE, RECLAIM_KEYS];
+pub(crate) const ACTIONS: [&str; 4] = [CREATE, DELETE, EXPORT, RECLAIM_KEYS];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DeploymentAdminAction<'a> {
@@ -29,14 +27,6 @@ pub enum DeploymentAdminAction<'a> {
     },
     Export {
         deployment: &'a str,
-    },
-    Restore {
-        source: &'a str,
-        destination: &'a str,
-    },
-    Fork {
-        source: &'a str,
-        destination: &'a str,
     },
     ReclaimKeys {
         deployment: &'a str,
@@ -60,10 +50,7 @@ impl Service {
         let catalog = self.0.node.catalog();
         match name {
             CREATE | DELETE => catalog.is_managed(),
-            EXPORT | RESTORE | FORK if catalog.is_managed() => false,
-            RESTORE | FORK if catalog.is_durable_default() => {
-                self.0.config.default_checkpoint_restore_directory.is_some()
-            }
+            EXPORT if catalog.is_managed() => false,
             _ => true,
         }
     }
@@ -117,11 +104,6 @@ impl Service {
                 "The session cannot administer deployments",
             ));
         }
-        if matches!(name, RESTORE | FORK) && catalog.is_managed() {
-            return Err(error::anomaly(Anomaly::unsupported(
-                "rtdb.admin/managed-restore", "A managed deployment is restored or forked through its lifecycle's RestoreAt and Fork requests",
-            )));
-        }
         match name {
             CREATE => {
                 let request: proto::CreateDeploymentRequest = decode(body)?;
@@ -172,136 +154,19 @@ impl Service {
                 let basis = basis(request.basis)?;
                 let pin = pin(&request.pin)?;
                 let retain_until = request.retain_until_micros.map(Timestamp);
-                let checkpoint = if catalog.is_durable_default() {
-                    self.0
-                        .node
-                        .export_default_checkpoint(
-                            &request.deployment,
-                            pin,
-                            basis,
-                            retain_until,
-                            &call.cancellation,
-                        )
-                        .await
-                } else {
-                    catalog
-                        .export_deployment_checkpoint(
-                            &request.deployment,
-                            pin,
-                            basis,
-                            retain_until,
-                            &call.cancellation,
-                        )
-                        .await
-                }
-                .map_err(error::anomaly)?;
+                let checkpoint = catalog
+                    .export_deployment_checkpoint(
+                        &request.deployment,
+                        pin,
+                        basis,
+                        retain_until,
+                        &call.cancellation,
+                    )
+                    .await
+                    .map_err(error::anomaly)?;
                 Ok(proto::CheckpointExport {
                     checkpoint,
                     basis: Some(basis_wire(basis)),
-                }
-                .encode_to_vec())
-            }
-            RESTORE => {
-                let request: proto::RestoreDeploymentRequest = decode(body)?;
-                authority
-                    .authorize(
-                        principal,
-                        DeploymentAdminAction::Restore {
-                            source: &request.from,
-                            destination: &request.deployment,
-                        },
-                    )
-                    .map_err(error::anomaly)?;
-                let basis = if catalog.is_durable_default() {
-                    let parent = self.default_restore_directory()?;
-                    self.0
-                        .node
-                        .restore_default_checkpoint(
-                            &request.from,
-                            &request.deployment,
-                            &request.checkpoint,
-                            parent,
-                            &call.cancellation,
-                        )
-                        .await
-                } else {
-                    catalog
-                        .restore_deployment_checkpoint(
-                            &request.from,
-                            &request.deployment,
-                            request.checkpoint,
-                            &call.cancellation,
-                        )
-                        .await
-                }
-                .map_err(error::anomaly)?;
-                Ok(proto::Deployment {
-                    deployment: request.deployment,
-                    basis: Some(basis_wire(basis)),
-                    incarnation: basis.incarnation().to_vec(),
-                }
-                .encode_to_vec())
-            }
-            FORK => {
-                let request: proto::ForkDeploymentRequest = decode(body)?;
-                authority
-                    .authorize(
-                        principal,
-                        DeploymentAdminAction::Fork {
-                            source: &request.from,
-                            destination: &request.deployment,
-                        },
-                    )
-                    .map_err(error::anomaly)?;
-                let pin = pin(&request.pin)?;
-                let basis = basis(request.basis)?;
-                let retain_until = request.retain_until_micros.map(Timestamp);
-                let basis = if catalog.is_durable_default() {
-                    let parent = self.default_restore_directory()?;
-                    if request.from == request.deployment || request.deployment == "xtdb" {
-                        return Err(error::incorrect(
-                            "Fork needs a distinct Default destination",
-                        ));
-                    }
-                    let checkpoint = self
-                        .0
-                        .node
-                        .export_default_checkpoint(
-                            &request.from,
-                            pin,
-                            basis,
-                            retain_until,
-                            &call.cancellation,
-                        )
-                        .await
-                        .map_err(error::anomaly)?;
-                    self.0
-                        .node
-                        .restore_default_checkpoint(
-                            &request.from,
-                            &request.deployment,
-                            &checkpoint,
-                            parent,
-                            &call.cancellation,
-                        )
-                        .await
-                } else {
-                    catalog
-                        .fork_deployment_checkpoint(
-                            &request.from,
-                            &request.deployment,
-                            pin,
-                            basis,
-                            retain_until,
-                            &call.cancellation,
-                        )
-                        .await
-                }
-                .map_err(error::anomaly)?;
-                Ok(proto::Deployment {
-                    deployment: request.deployment,
-                    basis: Some(basis_wire(basis)),
-                    incarnation: basis.incarnation().to_vec(),
                 }
                 .encode_to_vec())
             }
@@ -331,14 +196,6 @@ impl Service {
             basis: None,
             incarnation: incarnation.as_bytes().to_vec(),
         }.encode_to_vec())
-    }
-
-    fn default_restore_directory(&self) -> Result<&std::path::Path, Status> {
-        self.0
-            .config
-            .default_checkpoint_restore_directory
-            .as_deref()
-            .ok_or_else(|| error::unsupported("default-checkpoint-restore"))
     }
 }
 

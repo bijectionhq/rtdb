@@ -253,7 +253,7 @@ fn inspection_commands_require_a_path_and_accept_memory_limits() {
 }
 
 #[test]
-fn retired_backup_commands_refuse_as_backup_retired() {
+fn backup_and_archive_commands_do_not_exist() {
     let mut commands = vec![
         vec!["multi-backup", "export", "--data", "data"],
         vec!["native-dependent-custody", "settle"],
@@ -267,7 +267,7 @@ fn retired_backup_commands_refuse_as_backup_retired() {
     }
     for arguments in commands {
         let error = cli::parse(arguments.iter().map(|value| (*value).to_owned()), &|_| None).err().unwrap();
-        assert_eq!(error.code, "rtdb/backup-retired", "{arguments:?}");
+        assert_ne!(error.code, "rtdb/backup-retired", "{arguments:?}");
     }
     assert!(!cli::HELP.contains("multi-backup"));
     assert!(!cli::ADMIN_HELP.contains("restore"));

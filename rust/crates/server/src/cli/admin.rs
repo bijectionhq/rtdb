@@ -29,9 +29,6 @@ impl AdminOptions {
         let verb = args
             .next()
             .ok_or_else(|| invalid("admin requires create or delete"))?;
-        if matches!(verb.as_str(), "export" | "fork" | "restore") {
-            return Err(rtdb_node::serving::backup_retired());
-        }
         let mut endpoint = None;
         let mut authorization_file = None;
         let mut incarnation = None;

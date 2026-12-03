@@ -8,7 +8,6 @@ mod transaction_evidence;
 mod funded_mutation_clock;
 pub use funded_mutation_clock::{FundedMutationClock, MAX_FUNDED_MUTATION_CLOCK_TOKEN_BYTES};
 mod durable_range;
-pub(crate) mod default_restore;
 pub use durable_range::{DurableRange, MAX_DURABLE_RANGE_BYTES};
 pub use hosted_observation::{AppliedOwnedPoint, AppliedReadConfirmation, AppliedReadFloor};
 mod owned_changes;

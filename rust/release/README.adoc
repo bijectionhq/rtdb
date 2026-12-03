@@ -84,13 +84,10 @@ The process receives SIGTERM directly and drains its database and listener owner
 An image built with Multi supports `deploymentAdminPrincipals` in the node's YAML.
 The `rtdb` binary has no Multi mode: Multi nodes and workers run from the separate `rtdb-multi` image described below.
 The native image attests the configuration contract compiled into the executable.
-List the exact authenticated principal names that may create, delete, export, restore or fork deployments.
+List the exact authenticated principal names that may create, delete or export deployments.
 The default configuration grants no deployment administration access.
 Use the ordinary Flight listener with a verified password or client credential.
 The `rtdb admin` client reads its authorization value from the file supplied through `--authorization-file`.
-On a durable Default Local installation, export selects a retained plain checkpoint whose published Basis matches the request.
-Set `defaultCheckpointRestoreDirectory` to an absolute, provisioned Local directory to enable RestoreDeployment and ForkDeployment on that installation.
-The selected destination first installs independent storage and its fresh incarnation. The Default catalog then orders its attachment.
 
 The separate `rtdb-multi` image runs the Multi cell processes: `node` and `worker` per pool and `ingress` per cell (Logkeeper `docs/endgame/SPEC-r4-authority.md`, SPEC revision 4, §8.1, which deletes the reconciler).
 Run `/usr/local/bin/rtdb-multi node` or `rtdb-multi worker` with the node configuration in `--config FILE`; `rtdb-multi --help` lists every command and flag.
