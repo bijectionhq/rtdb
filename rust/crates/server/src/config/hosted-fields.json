@@ -21,9 +21,7 @@
         "authorityPoint": {"relation": true, "rowId": true, "validAtMicros": true},
         "fundedAppointmentClientIdPrefix": true
       },
-      "scopedAudience": {"issuerUrl": true, "issuerCaCertificate": true, "clientIdPrefix": true},
-      "originalFamily": {"issuerUrl": true, "issuerCaCertificate": true, "audience": true, "clientIdPrefix": true},
-      "originalFamilyReadback": {"issuerUrl": true, "issuerCaCertificate": true, "audience": true, "clientIdPrefix": true}
+      "scopedAudience": {"issuerUrl": true, "issuerCaCertificate": true, "clientIdPrefix": true}
     }
   }},
   "compactor": {"threads": true, "automatic": true, "optIn221": true},
