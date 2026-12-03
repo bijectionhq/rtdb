@@ -649,6 +649,70 @@ async fn an_erase_taints_the_files_before_it_and_their_compaction_clears_the_tai
 }
 
 #[tokio::test]
+async fn a_fork_childs_rewrite_moves_its_inherited_files_to_its_own_generation_so_the_parent_destroys_its_own_cleanly() {
+    use rtdb_maintenance::jobs::{JobBuilder, JobReply};
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, &log, 1).await;
+    let parent_keys = parent.stream.keys.clone();
+    parent.transact(&put(1, 1, "inherited")).await.unwrap();
+    let (at, root) = parent.retained_root(None).await.unwrap();
+    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+    let child_log = cell.child_log(DATABASE, at, root).await;
+    let mut child = cell.writer(CHILD, &child_log, 1).await;
+    let child_keys = child.stream.keys.clone();
+    child.transact(&put(2, 2, "child")).await.unwrap();
+    child.flush().await.unwrap().expect("live rows are due");
+    let sealed = |writer: &MultiDatabase| writer.state().transactions.head().catalog.fold().sealed_keys().collect::<Vec<_>>();
+    assert_eq!(sealed(&child), [parent_keys.name(1), child_keys.name(1)], "the inherited file counts under the parent's generation");
+
+    let request = cell.storage.rewrite_requests(CHILD, child.job_root().unwrap()).await.unwrap().remove(0);
+    let built = crate::domain::DomainJobs(&cell.storage).build(&request, &tokio_util::sync::CancellationToken::new())
+        .await.unwrap().expect("the child's root offers the inherited file");
+    assert_eq!(child.accept_job(JobReply::Built(built)).await.unwrap(), Some(rtdb_index::catalog::Decision::Applied));
+    child.rotate_keys().await.unwrap();
+    for key in [3, 6] {
+        child.transact(&put(key, key, "after")).await.unwrap();
+        child.flush().await.unwrap().expect("live rows are due");
+    }
+    let (_, newest) = child.state().announces.clone().unwrap();
+    assert!(newest.announce.keys.iter().all(|key| key.domain == crate::head::incarnation(CHILD)),
+        "the child's files and, after its own rotation, its pages name only its own generations");
+    assert!(child.tx_status(&[1; 16]).await.is_ok(), "the inherited row reads from the child's copy");
+
+    let receipt = parent.rotate_keys().await.unwrap();
+    for key in [4, 5] {
+        parent.transact(&put(key, key, "parent")).await.unwrap();
+        parent.retained_root(None).await.unwrap();
+    }
+    cell.at(receipt.unreadable_by.0 + 61_000_000);
+    let reclaimed = parent.reclaim_keys().await.unwrap();
+    assert!(!reclaimed.forced_unreadable.contains(&CHILD), "the child no longer names the parent's generation");
+}
+
+#[tokio::test]
+async fn a_fork_child_that_did_not_rewrite_by_the_erasure_deadline_is_reported_and_its_inherited_files_are_erased() {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, &log, 1).await;
+    let keys = parent.stream.keys.clone();
+    parent.transact(&put(1, 1, "inherited")).await.unwrap();
+    let (at, root) = parent.retained_root(None).await.unwrap();
+    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+    let child_log = cell.child_log(DATABASE, at, root).await;
+    let mut child = cell.writer(CHILD, &child_log, 1).await;
+    child.transact(&put(2, 2, "child")).await.unwrap();
+    child.retained_root(None).await.unwrap();
+
+    let receipt = parent.rotate_keys().await.unwrap();
+    cell.at(receipt.unreadable_by.0 + 61_000_000);
+    let reclaimed = parent.reclaim_keys().await.unwrap();
+    assert_eq!(reclaimed.retired_generation, Some(1), "the deadline destroys the generation the child still names");
+    assert!(reclaimed.forced_unreadable.contains(&CHILD), "the child is reported as made unreadable");
+    assert!(keys.destroyed(1).await.unwrap());
+}
+
+#[tokio::test]
 async fn a_rewrite_drains_the_retired_generation_and_key_reclamation_then_destroys_it() {
     use rtdb_maintenance::jobs::{JobBuilder, JobKind, JobReply};
     let cell = Cell::new();
