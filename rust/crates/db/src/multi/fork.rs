@@ -15,6 +15,7 @@ use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 
 use super::{Entry, Epoch, JournalError, Lsn, MultiDatabase, Tenure, flush::Trigger, journal_error};
+use super::roots::{ColdImage, ColdRoot, ForkRoot};
 use crate::domain::RegisteredPin;
 
 /// Where a fork starts its child.
@@ -232,6 +233,40 @@ impl MultiDatabase {
             self.register_roots(tenure, None).await?;
         }
         Ok(())
+    }
+}
+
+impl ForkPoint {
+    /// The `Cold` head a fork child of `parent` is born with: `Cold { ForkRoot(root, cap) }`, through zero, since the
+    /// child's own log starts empty (IDEAL §7 step 3).
+    pub fn cold(&self, parent: Uuid) -> Result<ColdImage> {
+        ColdImage::of(&ColdRoot::Fork(ForkRoot { parent, at: self.at, root: self.root, cap: self.cap }))
+    }
+}
+
+impl MultiDatabase {
+    /// The `Cold` head a fork child `child` of this parked database is born with, read as of `cap`, on a residence with
+    /// no writer. The edge goes into this database's lineage manifest first, naming the root, and only then is the root
+    /// read (IDEAL §7): a parked database's root always covers a cut at or below its head, so nothing is flushed.
+    /// Refuses `rtdb/fork-unrooted` for a database with no root of its own, and `rtdb/basis-retired` for a `cap` below
+    /// its restorable range.
+    pub async fn fork_cold(&mut self, parent: &ColdImage, child: &str, cap: Option<Timestamp>) -> Result<ColdImage> {
+        Box::pin(async move {
+            let ColdRoot::Root(root) = parent.decode()? else {
+                return Err(Anomaly::unsupported("rtdb/fork-unrooted", "A database forks once it has a root of its own"));
+            };
+            let point = (root.announce.through.0, root.announce.root);
+            crate::domain::open_edge(self.store.as_ref(), self.options.database, child, (self.clock)().0, Some(point)).await?;
+            crate::domain::root_edge(self.store.as_ref(), self.options.database, child, point.0, point.1).await?;
+            let state = crate::replay::Committed::from_cold(self.options.database, &self.catalogs, &ColdRoot::Root(root.clone())).await?;
+            self.install_committed(state);
+            let range = self.restorable_range().await?;
+            if cap.is_some_and(|cap| cap < range.from) {
+                return Err(basis_retired());
+            }
+            let point = ForkPoint { at: point.0, root: point.1, cap: cap.filter(|cap| *cap < range.through) };
+            point.cold(self.options.database)
+        }).await
     }
 }
 

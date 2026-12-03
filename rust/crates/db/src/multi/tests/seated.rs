@@ -150,3 +150,30 @@ async fn a_parked_database_restores_with_one_seal_and_wakes_at_the_restored_stat
     assert_eq!(woken.last_restored().map(|restored| restored.cap), Some(c));
     assert_eq!(super::visible_docs(&woken).await, 1, "the write after the restore's time reads as never written");
 }
+
+#[tokio::test]
+async fn a_fork_of_a_parked_database_is_born_cold_on_its_root_and_reads_the_parent() {
+    let cell = Cell::new();
+    let log = MemoryLog::default();
+    let (handle, cold) = born(&log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.transact(&put(1, 1, "inherited")).await.unwrap();
+    let parked = writer.park_cold().await.unwrap();
+    writer.seal_parked(parked.clone()).await.unwrap();
+
+    let mut parent = cell.storage.scratch(DATABASE, None).await.unwrap();
+    let forked = parent.fork_cold(&parked.cold, "child", None).await.unwrap();
+    assert_eq!(forked.through, Lsn(0), "the child's own log starts empty");
+    assert!(crate::domain::fork_edges(cell.store.as_ref(), DATABASE).await.unwrap().contains_key("child"),
+        "the edge is in the parent's manifest");
+
+    let child = DbId(CHILD);
+    let born = handle.create(child, forked.root.clone()).await.unwrap();
+    let won = handle.seal(child, born.version, Next::Hot { writer: KEY }).await.unwrap();
+    let Head::Hot { segment, .. } = won.head else { panic!("the wake installs a Hot head") };
+    let child_log = cell.log(CHILD).await;
+    let mut woken = cell.storage.residence(CHILD, child_log, Epoch(0), rtdb_identity::NodeKey::generate().unwrap().signer()).await.unwrap();
+    woken.open_writer(Won { log: Arc::new(handle.clone()), db: child, version: won.version, segment, root: forked, tail: Vec::new() })
+        .await.unwrap();
+    assert_eq!(super::visible_docs(&woken).await, 1);
+}
