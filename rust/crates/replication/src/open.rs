@@ -455,6 +455,13 @@ pub(crate) fn kernel_position(position: ReplicaPosition, logs: &PartitionLogs) -
         .ok_or_else(|| invalid("The replica position precedes the log"))
 }
 
+pub(crate) fn kernel_prefix(position: ReplicaPosition, logs: &PartitionLogs) -> Result<Pos> {
+    if position == logs.replica_floor()? {
+        return Ok(Pos(0));
+    }
+    kernel_position(position, logs)
+}
+
 fn invalid(message: impl Into<String>) -> Anomaly {
     Anomaly::fault("rtdb.replication/invalid-root", message.to_string())
 }

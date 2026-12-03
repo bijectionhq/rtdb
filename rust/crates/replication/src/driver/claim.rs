@@ -117,11 +117,7 @@ impl ReplicationDriver {
         if tip < self.read_position {
             return Err(invalid("The observed replica head precedes the admitted claim"));
         }
-        let tip = if tip == self.logs.replica_floor()? {
-            rtdb_types::kernel::Pos(0)
-        } else {
-            crate::open::kernel_position(tip, &self.logs)?
-        };
+        let tip = crate::open::kernel_prefix(tip, &self.logs)?;
         let next = tip.0.checked_add(1).map(rtdb_types::kernel::Pos)
             .ok_or_else(|| invalid("The replica log has no position left"))?;
         let (appender, pump) = ReplicaAppender::new(

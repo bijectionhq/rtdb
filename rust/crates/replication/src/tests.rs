@@ -547,6 +547,25 @@ async fn fold_barrier_requires_a_readback_capability() {
 }
 
 #[tokio::test]
+async fn recovery_readiness_waits_for_the_applied_prefix_to_reach_the_reader() {
+    let mut fixture = fixture(ReplicationConfig { may_lead: false, ..Default::default() }, 1 << 20).await;
+    fixture.driver.update_installed_prefix().unwrap();
+    let start = fixture.driver.installed.unwrap();
+    assert_eq!(start.replica, ReplicaPosition(-1));
+
+    assert!(fixture.driver.applied_prefix.admit(0));
+    assert!(fixture.driver.applied_prefix.admit(1));
+    fixture.driver.read_position = ReplicaPosition(1);
+    fixture.driver.record_applied(ReplicaPosition(1)).unwrap();
+    fixture.driver.update_installed_prefix().unwrap();
+    assert_eq!(fixture.driver.installed, Some(start));
+
+    fixture.driver.record_applied(ReplicaPosition(0)).unwrap();
+    fixture.driver.update_installed_prefix().unwrap();
+    assert_eq!(fixture.driver.installed.unwrap().replica, ReplicaPosition(1));
+}
+
+#[tokio::test]
 async fn fold_legacy_redelivery_refuses_without_applying_an_effect_twice() {
     let mut fixture = fixture(
         ReplicationConfig {

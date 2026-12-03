@@ -46,9 +46,12 @@ impl AppliedPrefix {
     }
 
     /// True once every admitted position has been applied and the last of them is `through`.
+    #[cfg(test)]
     pub(crate) fn is_complete_at(&self, through: i64) -> bool {
         self.pending.is_empty() && self.applied_through == through
     }
+
+    pub(crate) fn through(&self) -> i64 { self.applied_through }
 }
 
 #[cfg(test)]

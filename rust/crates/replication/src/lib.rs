@@ -1,7 +1,6 @@
 mod admission;
 mod admission_step;
 mod appender;
-mod catalog_cut;
 mod crash_log;
 mod replay_floor;
 mod driver;
@@ -15,7 +14,6 @@ mod promotion;
 mod progress;
 mod quarantine;
 mod readback_identity;
-mod recovery_promotion;
 mod replay_progress;
 mod retirement_receipt;
 mod state;

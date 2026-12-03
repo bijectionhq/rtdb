@@ -1,4 +1,5 @@
 use super::*;
+use rtdb_fold::{Readiness, readiness};
 
 impl ReplicationDriver {
     pub(super) fn update_installed_prefix(&mut self) -> Result<()> {
@@ -6,34 +7,32 @@ impl ReplicationDriver {
             .leader
             .as_ref()
             .is_some_and(|leader| !leader.held.is_empty());
-        let completed = crate::catalog_cut::completed_prefix(
-            self.read_position.0,
-            self.recognized_prefix,
-            false,
-            apply_deferred,
-        );
-        let prefix_applied = self.applied_prefix.is_complete_at(self.read_position.0);
-        if let Some(through) =
-            publish_installed_prefix(self.recognized_prefix, completed, prefix_applied)
-        {
-            let through = ReplicaPosition(through);
-            let progress = self.progress.current();
-            if self.track_catalog_cut {
-                let catalog = CatalogCut {
-                    storage_version: self.logs.storage_version,
-                    storage_epoch: self.logs.storage_epoch,
-                    replica_epoch: self.logs.replica_epoch,
-                    through,
-                };
-                self.partition.publish_catalog_cut(catalog)?;
-            }
-            let source = progress.source_position;
-            self.logs.record_source_applied(source);
-            self.installed = Some(InstalledPrefix {
-                replica: through,
-                source,
-            });
+        if !self.recognized_prefix || apply_deferred {
+            return Ok(());
         }
+        let through = ReplicaPosition(self.applied_prefix.through());
+        let cut = crate::open::kernel_prefix(through, &self.logs)?.0;
+        let target = crate::open::kernel_prefix(self.read_position, &self.logs)?.0;
+        if !matches!(readiness(cut, target, false, None, target, false), Readiness::AtCut(at) if at == target)
+        {
+            return Ok(());
+        }
+        let progress = self.progress.current();
+        if self.track_catalog_cut {
+            let catalog = CatalogCut {
+                storage_version: self.logs.storage_version,
+                storage_epoch: self.logs.storage_epoch,
+                replica_epoch: self.logs.replica_epoch,
+                through,
+            };
+            self.partition.publish_catalog_cut(catalog)?;
+        }
+        let source = progress.source_position;
+        self.logs.record_source_applied(source);
+        self.installed = Some(InstalledPrefix {
+            replica: through,
+            source,
+        });
         Ok(())
     }
 

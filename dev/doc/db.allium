@@ -61,6 +61,7 @@
 -- Replica replay consumes an authenticated Kafka barrier as an ordered slot without changing the writer term or transaction state.
 -- A higher term that begins without a sequenced claim is void from its first record.
 -- Before promotion, the driver reads back the claim at its durable receipt's position with the same term and recorded time.
+-- The driver publishes an installed prefix when Fold readiness places the applied cut at the replica reader's position.
 -- A resolved transaction's identifier is its replica log position.
 -- A placed transaction's source position identifies its original admission even when the replica position differs.
 -- A chained database control outcome carries its replica transaction position and its independent source admission position.

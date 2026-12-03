@@ -29,7 +29,6 @@ use crate::logs::{APPEND_CAPACITY, DecodedReplica, PartitionReplay, ReplicaFrame
 use crate::progress::{AppliedTransaction, DriverRestart, stopped, term_ended};
 use crate::readback_identity::{TransactionEvent, matching_present_integer, own_readback_term, readback_matches_transaction, transaction_completion};
 use crate::applied_prefix::AppliedPrefix;
-use crate::recovery_promotion::publish_installed_prefix;
 use crate::state::fail_pending;
 use crate::serving::{self, NativeRequest, NativeServing, NativeServingAuthority, NativeServingHandle, SourceRequest};
 use rtdb_tx::transact::{Erasure, Outcome as ServingOutcome, Receipt as ServingReceipt};
