@@ -159,15 +159,15 @@ impl Log for MemoryLogHandle {
                         members: (0..3).map(|member| KeeperId(segment.0 * 3 + member)).collect(), masking_base: Lsn(masking),
                     };
                     state.segments.insert(segment, Segment {
-                        genesis, writer: Some(writer), base: end + 1, records: Vec::new(), minority: Vec::new(), fenced: false,
+                        genesis: genesis.clone(), writer: Some(writer), base: end + 1, records: Vec::new(), minority: Vec::new(), fenced: false,
                         masking_base: masking, floor: end + 1,
                     });
-                    Head::Hot { segment, writer }
+                    Head::Hot { segment, writer, genesis }
                 }
-                // From `Hot`, exactly the recovered end; from `Cold`, a catalog-only root may fold records past it.
+                // From `Hot`, exactly the recovered end; from `Cold`, strictly past it, by the records a catalog-only root folds.
                 Next::Cold { root, through } => match (hot, through.0.cmp(&end)) {
                     (true, std::cmp::Ordering::Less) => return Err(LogError::TailBeyondRoot { end: Lsn(end) }),
-                    (true, std::cmp::Ordering::Greater) | (false, std::cmp::Ordering::Less) => {
+                    (true, std::cmp::Ordering::Greater) | (false, std::cmp::Ordering::Less | std::cmp::Ordering::Equal) => {
                         return Err(LogError::RootBeyondTail { end: Lsn(end) });
                     }
                     _ => Head::Cold { root, through },
@@ -288,7 +288,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_park_from_hot_names_exactly_the_recovered_end_and_a_cold_reroot_never_goes_below_it() {
+    async fn a_park_from_hot_names_exactly_the_recovered_end_and_a_cold_reroot_passes_it() {
         let log = MemoryLog::default();
         let (writer, segment, version) = awake(&log, WriterKey([1; 32])).await;
         writer.append(segment, Lsn(1), vec![Record::plain(Bytes::from_static(b"a"))]).await.unwrap();
@@ -297,6 +297,8 @@ mod tests {
         let parked = writer.seal(db(), version, root(1)).await.unwrap();
 
         assert_eq!(writer.seal(db(), parked.version, root(0)).await, Err(LogError::RootBeyondTail { end: Lsn(1) }));
+        assert_eq!(writer.seal(db(), parked.version, root(1)).await, Err(LogError::RootBeyondTail { end: Lsn(1) }),
+            "two roots never claim one position");
         let restored = writer.seal(db(), parked.version, root(2)).await.unwrap();
         assert_eq!(restored.head, Head::Cold { root: Bytes::from_static(b"r"), through: Lsn(2) }, "a cold restore folds one record");
     }
@@ -313,6 +315,7 @@ mod tests {
         let Head::Hot { segment: second, .. } = moved.head else { panic!("a reseal installs a Hot head") };
         let genesis = writer.genesis(second).await.unwrap();
         assert_eq!((genesis.base, genesis.predecessor), (Lsn(2), Predecessor::Segment { id: first, end: Lsn(1) }));
+        assert!(matches!(moved.head, Head::Hot { genesis: ref carried, .. } if *carried == genesis), "the head carries its segment's genesis");
         assert_eq!(genesis.members.len(), 3);
     }
 

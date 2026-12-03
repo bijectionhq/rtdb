@@ -283,8 +283,7 @@ async fn fail_over(cell: &Cell, log: &MemoryLog, failed: WriterKey, next: Writer
     let handle = log.as_writer(next);
     let current = handle.head(db()).await.unwrap();
     let won = handle.seal(db(), current.version, Next::Hot { writer: next }).await.unwrap();
-    let Head::Hot { segment, .. } = won.head else { panic!("a failover installs a Hot head") };
-    let won = Won::failover(Arc::new(handle), cell.store.as_ref(), db(), won.version, segment).await.unwrap();
+    let won = Won::failover(Arc::new(handle), cell.store.as_ref(), db(), won).await.unwrap();
     let mut database = residence(cell).await;
     database.open_writer(won.clone()).await.unwrap();
     (database, won)
@@ -335,8 +334,7 @@ async fn a_write_acknowledged_after_the_last_flush_survives_a_planned_move() {
     let next = WriterKey([2; 32]);
     let version = first.head_version().unwrap();
     let moved = handle.seal(db(), version, Next::Hot { writer: next }).await.unwrap();
-    let Head::Hot { segment, .. } = moved.head else { panic!("a move installs a Hot head") };
-    let won = Won::failover(Arc::new(log.as_writer(next)), cell.store.as_ref(), db(), moved.version, segment).await.unwrap();
+    let won = Won::failover(Arc::new(log.as_writer(next)), cell.store.as_ref(), db(), moved).await.unwrap();
     assert_eq!(won.tail.len(), 1, "the old writer's last segment is the tail above its root");
     let mut second = residence(&cell).await;
     second.open_writer(won).await.unwrap();

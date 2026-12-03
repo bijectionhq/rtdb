@@ -6,7 +6,7 @@ use std::sync::Arc;
 use rtdb_store::ObjectStore;
 use rtdb_stream_journal::{
     Epoch, Lsn,
-    log::{DbId, Head, HeadVersion, Log, LogError, Predecessor, SegmentId, root_digest},
+    log::{DbId, Head, HeadVersion, Log, LogError, Predecessor, SegmentId, Versioned, root_digest},
 };
 use rtdb_types::{Anomaly, AnomalyCategory, Result, kernel::Pos};
 
@@ -29,16 +29,18 @@ pub struct Won {
 }
 
 impl Won {
-    /// The `Won` of a failover or a reseal onto new members, where the CAS replaced a `Hot` head: walks the genesis
-    /// predecessors from `segment` down to the newest root object, and takes every fenced segment above that root as
-    /// the tail.
+    /// The `Won` of a failover, a move or a reseal onto new members, where the CAS that returned `won` replaced a `Hot`
+    /// head: walks the genesis predecessors from the genesis `won` carries down to the newest root object, and takes
+    /// every fenced segment above that root as the tail.
     /// A walk that reaches a parked root older than every root object, or a database with none, opens from that root,
     /// which is `Empty` or has its own object. Refuses `rtdb/root-missing` otherwise, and `rtdb/root-mismatch` when the
     /// root object at a parked root's position is not the root the genesis names.
-    pub async fn failover(log: Arc<dyn Log>, store: &dyn ObjectStore, db: DbId, version: HeadVersion, segment: SegmentId) -> Result<Self> {
+    pub async fn failover(log: Arc<dyn Log>, store: &dyn ObjectStore, db: DbId, won: Versioned) -> Result<Self> {
+        let Head::Hot { segment, genesis, .. } = won.head else { return Err(super::no_writer()) };
+        let version = won.version;
         let newest = super::roots::newest_cold(store, db.0).await?;
         let mut tail = Vec::new();
-        let mut genesis = log.genesis(segment).await.map_err(log_anomaly)?;
+        let mut genesis = genesis;
         let root = loop {
             let below = Lsn(genesis.base.0.saturating_sub(1));
             let covering = newest.as_ref().filter(|root| root.through() >= below);

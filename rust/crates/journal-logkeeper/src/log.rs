@@ -62,8 +62,9 @@ pub struct HeadVersion(pub u64);
 /// The value of `head/<pool>/<db>`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Head {
-    /// Awake: `writer` alone appends to `segment`.
-    Hot { segment: SegmentId, writer: WriterKey },
+    /// Awake: `writer` alone appends to `segment`, whose genesis the head carries so that a failover reads it with the
+    /// head; [`Log::genesis`] reads older segments' while it walks their predecessors.
+    Hot { segment: SegmentId, writer: WriterKey, genesis: Genesis },
     /// Parked: no keeper holds anything for the database; its image is `root`, exact at `through`.
     Cold { root: Bytes, through: Lsn },
     /// Dropped (`successor: None`), moved to another pool, or declared lost.
@@ -88,8 +89,8 @@ pub enum Next {
     /// Wake or move: a new segment, created before the CAS, appended to by `writer`.
     Hot { writer: WriterKey },
     /// Park, or re-root a parked database. From `Hot`, `through` must equal the recovered end of the segment being
-    /// fenced. From `Cold`, it may not go below the current `through`: a catalog-only root may fold records, as a cold
-    /// restore folds its one `Restored`.
+    /// fenced. From `Cold`, it must pass the current `through`: a catalog-only root folds records, as a cold restore
+    /// folds its one `Restored`, and two roots never claim one position.
     Cold { root: Bytes, through: Lsn },
     /// `root`, when given, must be exact at the recovered end (a pool move flushes first, as a park does).
     End { root: Option<Bytes>, successor: Option<(PoolId, DbId)>, lost: bool },
@@ -123,7 +124,7 @@ pub enum LogError {
     /// The sealer folds the records up to `end` into its root and seals again.
     TailBeyondRoot { end: Lsn },
     /// A `Cold` seal from `Hot` named a `through` past the recovered end `end`, or one from `Cold` named a `through`
-    /// below the current one, `end`.
+    /// at or below the current one, `end`.
     RootBeyondTail { end: Lsn },
     /// The segment is fenced, or the caller is not its writer.
     Fenced,

@@ -282,9 +282,9 @@ pub async fn open_from_root(&mut self) -> Result<Pos>;
 /// finds; `tail` the fenced segments holding the records between `root` and `segment`, oldest first.
 pub struct Won { pub log: Arc<dyn Log>, pub db: DbId, pub version: HeadVersion, pub segment: SegmentId,
                  pub root: ColdImage, pub tail: Vec<SegmentId> }
-/// Walks `Log::genesis` predecessors from `segment` down to the newest root object (`newest_cold`).
-impl Won { pub async fn failover(log: Arc<dyn Log>, store: &dyn ObjectStore, db: DbId, version: HeadVersion,
-                                 segment: SegmentId) -> Result<Won>; }
+/// From the `Hot{segment, writer, genesis}` head the CAS returned, walks `Log::genesis` predecessors down to the newest
+/// root object (`newest_cold`).
+impl Won { pub async fn failover(log: Arc<dyn Log>, store: &dyn ObjectStore, db: DbId, won: Versioned) -> Result<Won>; }
 pub async fn open_writer(&mut self, won: Won) -> Result<Pos>;
 /// Stops, flushes, fences its own segment and cuts a root exact at the recovered end.
 pub async fn park_cold(&mut self) -> Result<ColdParked>;
