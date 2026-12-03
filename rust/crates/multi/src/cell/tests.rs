@@ -1521,7 +1521,7 @@ async fn a_planned_moves_takeover_succeeds_without_waiting_out_q() {
 
     assert_eq!(y.lifecycle.wake(db, true).await.expect("takeover"), Outcome::Writing { db });
     let Head::Hot { writer, genesis, .. } = head(&y.log, db).await.head else { panic!("not awake") };
-    assert_eq!(writer, key(2), "the target sealed Hot{itself}");
+    assert_eq!(writer, key(2), "the target sealed Hot{{itself}}");
     assert!(matches!(genesis.predecessor, Predecessor::Segment { id, .. } if id == old.id));
     assert_eq!(y.lifecycle.writing(), vec![db]);
 }
@@ -1564,7 +1564,7 @@ async fn a_handoffs_successor_claims_the_next_version() {
     let won = head(&y.log, db).await;
     assert_eq!(won.version, HeadVersion(handed.0 + 1), "the claim installed the epoch the handoff replied");
     let Head::Hot { writer, genesis, .. } = &won.head else { panic!("not awake") };
-    assert_eq!(*writer, key(2), "the successor sealed Hot{itself}");
+    assert_eq!(*writer, key(2), "the successor sealed Hot{{itself}}");
     assert!(matches!(&genesis.predecessor, Predecessor::Segment { id, .. } if *id == old.id), "and continues x's segment");
     assert_eq!(y.lifecycle.version(db), Some(won.version), "its writer opened on the head its own CAS installed");
     assert_eq!(y.lifecycle.writing(), vec![db]);
@@ -1693,7 +1693,7 @@ fn hint(keeper: u128, zone: &str, expires_at_ms: u64) -> rtdb_logkeeper::log::lo
     rtdb_logkeeper::log::logkeeper::KeeperHint {
         keeper: rtdb_logkeeper::log::KeeperId(keeper), zone: zone.to_owned(), address: format!("10.0.0.{keeper}:5448"),
         formats: vec![rtdb_logkeeper::log::LOG_FORMAT], state: rtdb_logkeeper::log::logkeeper::HintState::Serving,
-        expires_at_ms, free: 10, day: 0, epochs: Default::default(), born: 0, since: 0, database_id: 1, forgotten: 0,
+        expires_at_ms, free: 10, day: 0, epochs: Default::default(), born: 0, since: 0, incarnation: 1, forgotten: 0,
     }
 }
 
