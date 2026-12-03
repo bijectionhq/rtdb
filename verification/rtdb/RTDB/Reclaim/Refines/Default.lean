@@ -1,3 +1,6 @@
+import RTDB.Reclaim.GenerationRetention
+import RTDB.Reclaim.ReplicaHoldClose
+import RTDB.Reclaim.SnapshotOwnership
 import RTDB.Reclaim.Interval
 import RTDB.Reclaim.Log
 
@@ -17,5 +20,39 @@ theorem protected_suffix_survives_trim {s : State} {id : RootId} {checkpoint : P
     (closure : ClosureComplete s id checkpoint) {p : Position} (later : checkpoint < p)
     (applied : p ≤ s.head) : trimBound s < p :=
   Nat.lt_of_not_ge (recovery_not_trimmed closure later applied)
+
+def generationRoots (database : Incarnation) (inventory : GenerationRetention.State) : Names :=
+  fun name => ∃ cut, GenerationRetention.entitled inventory cut ∧ name = .cut ⟨database, cut⟩
+
+theorem held_generation_dependency {database : Incarnation} {inventory : GenerationRetention.State}
+    {dependencies : GenerationRetention.Dependencies} {edges : EdgeRel} {cut : Position}
+    {object : GenerationRetention.Object} {publication : Name}
+    (safe : GenerationRetention.safe dependencies inventory)
+    (held : GenerationRetention.entitled inventory cut) (needs : dependencies cut object)
+    (edge : edges (.cut ⟨database, cut⟩) publication) :
+    Reach edges (generationRoots database inventory) publication ∧
+      inventory.present object ∧ ¬ inventory.pendingDeletion object :=
+  ⟨.edge (.seed ⟨cut, held, rfl⟩) edge, safe cut object held needs⟩
+
+def replicaRoots {Reader : Type} (registry : ReplicaHoldClose.Registry Reader) : Names :=
+  fun name => ∃ reader position, registry.holds reader = some position ∧ name = .pos position
+
+theorem close_replica_preserves_other_roots {Reader : Type} [DecidableEq Reader]
+    (registry : ReplicaHoldClose.Registry Reader) {closing other : Reader} {position : Position}
+    (retained : registry.holds other = some position) (distinct : other ≠ closing) :
+    replicaRoots (ReplicaHoldClose.close registry closing) (.pos position) := by
+  refine ⟨other, position, ?_, rfl⟩
+  rw [(ReplicaHoldClose.close_consumes_only_its_hold registry closing).2 other distinct]
+  exact retained
+
+def snapshotRoots (snapshot : SnapshotOwnership.State) (objects : Names) : Names :=
+  fun name => (snapshot.published = true ∨ snapshot.readers > 0) ∧ objects name
+
+theorem retained_snapshot_is_reachable {initial current : SnapshotOwnership.State}
+    {edges : EdgeRel} {objects : Names} {name : Name}
+    (valid : SnapshotOwnership.Valid initial) (history : SnapshotOwnership.History initial current)
+    (readers : current.readers > 0) (object : objects name) :
+    Reach edges (snapshotRoots current objects) name ∧ current.released = false :=
+  ⟨.seed ⟨Or.inr readers, object⟩, SnapshotOwnership.retained_readers_prevent_final_release valid history readers⟩
 
 end RTDB.Reclaim.Refines.Default
