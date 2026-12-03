@@ -469,7 +469,7 @@ mod successor_tests {
     #[test]
     fn a_successor_record_with_two_outputs_is_refused() {
         let publication = rtdb_types::kernel::Publication {
-            table: TableRef::new("public", "docs"), base: Pos(1), inputs: Vec::new(), tail: None, outputs: Vec::new(),
+            table_oid: 1, base: Pos(1), inputs: Vec::new(), tail: None, outputs: Vec::new(),
             drop_markers_below: None, absorbs_erase: None, horizon: None,
         };
         let file = publication::File::default();
