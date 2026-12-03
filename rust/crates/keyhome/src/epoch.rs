@@ -105,6 +105,7 @@ mod logkeeper_keys {
     fn epoch_error(error: Error) -> EpochKeyError {
         match error {
             Error::Punctured => EpochKeyError::Punctured,
+            Error::Destroyed => EpochKeyError::Invalid(error.to_string()),
             Error::Unavailable(message) => EpochKeyError::Unavailable(message),
             Error::Versioned(bucket) => EpochKeyError::Unavailable(format!("the key-home bucket {bucket} keeps object versions")),
             Error::Busy(message) => EpochKeyError::Busy(message),
