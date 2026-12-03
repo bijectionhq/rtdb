@@ -235,10 +235,6 @@ fn open_checkpoint_log(root: &Path, name: &str) -> Result<Arc<ReadOnlyLocalLog>,
     Ok(ReadOnlyLocalLog::open(root.join("log").join(name), ReadOnlyLocalLogOptions::default())?)
 }
 
-pub(super) fn read_log_tip(root: &Path, name: &str) -> Result<i64, Error> {
-    Ok(open_checkpoint_log(root, name)?.latest()?.0)
-}
-
 fn verify_log_heads(root: &Path, heads: &Heads) -> Result<(), Error> {
     for (name, expected) in [("LOG", heads.source), ("REPLICA_LOG", heads.replica)] {
         let log = open_checkpoint_log(root, name)?;

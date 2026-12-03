@@ -1,5 +1,4 @@
 mod checkpoint;
-mod export;
 pub(super) mod wire;
 
 use super::{Error, artifacts, combine, flush, instant, store::Reads, support::{FixtureClock, Identity, RunningNode}, write_new};
@@ -442,23 +441,6 @@ pub async fn execute(output: &Path) -> Result<Json, Error> {
 
     observe_reopened(output, control_clock, mixed_clock,
                      FirstIngest::Authored { prefixes: &prefix.ticks, rewritten: &prefix.rewritten }).await
-}
-
-/// Captures both closed native stores at the mixed IID rewrite boundary before tick 40.
-/// The output must be a new absolute directory beneath a canonical existing parent.
-/// Writes `output/closed-rewrite.json` and returns the manifest written to `output/execution.json`.
-/// A failure can leave partial output, so retries use a fresh directory.
-pub async fn capture_checkpoint(output: &Path) -> Result<Json, Error> {
-    let parent = output.parent().ok_or("Native checkpoint output has no parent")?;
-    let name = output.file_name().ok_or("Native checkpoint output must name a fresh directory")?;
-    if !parent.is_absolute() || parent.canonicalize()?.join(name) != output {
-        return Err("Native checkpoint output must be canonical and absolute".into());
-    }
-    let [control_clock, mixed_clock] = prefix_clocks()?;
-    let prefix = authored_prefix(output, [&control_clock, &mixed_clock], export::bounded_artifacts).await?;
-    let execution = export::manifest(output, &prefix)?;
-    write_new(&output.join("execution.json"), &execution)?;
-    Ok(execution)
 }
 
 /// Runs the second native ingest and records observations on copies of the closed JVM checkpoint.
