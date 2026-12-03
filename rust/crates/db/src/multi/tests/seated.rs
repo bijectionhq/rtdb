@@ -320,3 +320,27 @@ async fn won_segment_before(log: &MemoryLog, segment: rtdb_stream_journal::log::
         rtdb_stream_journal::log::Predecessor::Root { .. } => panic!("the segment continues another"),
     }
 }
+
+#[tokio::test]
+async fn a_write_acknowledged_after_the_last_flush_survives_a_planned_move() {
+    let cell = Cell::new();
+    let log = MemoryLog::default();
+    let (handle, cold) = born(&log).await;
+    let mut first = wake(&cell, &handle, cold).await;
+    first.transact(&put(1, 1, "flushed")).await.unwrap();
+    first.flush().await.unwrap();
+    let acknowledged = first.transact(&put(2, 2, "after the flush")).await.unwrap();
+
+    // The writer hands its database to another node: it seals the head onto a segment the next writer appends to.
+    let next = WriterKey([2; 32]);
+    let version = first.head_version().unwrap();
+    let moved = handle.seal(db(), version, Next::Hot { writer: next }).await.unwrap();
+    let Head::Hot { segment, .. } = moved.head else { panic!("a move installs a Hot head") };
+    let won = Won::failover(Arc::new(log.as_writer(next)), cell.store.as_ref(), db(), moved.version, segment).await.unwrap();
+    assert_eq!(won.tail.len(), 1, "the old writer's last segment is the tail above its root");
+    let mut second = residence(&cell).await;
+    second.open_writer(won).await.unwrap();
+
+    assert_eq!(second.head().cut().basis, acknowledged.basis);
+    assert_eq!(super::visible_docs(&second).await, 2);
+}
