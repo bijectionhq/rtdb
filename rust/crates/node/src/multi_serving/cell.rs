@@ -50,7 +50,6 @@ impl TestCell {
             cache_bytes: 1 << 20,
             memory: Arc::clone(&memory),
             buffer_bytes: 1 << 20,
-            stamps,
             clock,
             disposal_pace: Duration::from_secs(5 * 60),
             notice_cadence: Duration::from_secs(5 * 60),
@@ -60,7 +59,8 @@ impl TestCell {
             read_cache: None,
             plaintext_cache: None,
         };
-        let storage = DomainStorage::new(StorageDomain::new("test").unwrap(), store, Arc::new(LocalKeyService::default()), options).unwrap();
+        let storage = DomainStorage::new(StorageDomain::new("test").unwrap(), store, Arc::new(LocalKeyService::default()), options)
+            .unwrap().with_stamps(stamps);
         Self { journal: MemoryJournal::new(), memory, buffers: storage.buffers(), storage }
     }
 

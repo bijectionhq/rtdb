@@ -7,7 +7,7 @@ pub use storage::{domain_storage, observed_domain_storage};
 mod storage {
     use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
-    use rtdb_db::{DomainOptions, DomainStorage, ErasureObserver, StampSource};
+    use rtdb_db::{DomainOptions, DomainStorage, ErasureObserver};
     use rtdb_index::{catalog::Limits, fold_meta::FoldMetaLimits};
     use rtdb_storage::{
         IoRegion, ObjectKey, disk_cache::DiskCache,
@@ -28,23 +28,23 @@ mod storage {
     /// Its databases charge their memory to a scope of the node's `memory`. With `cache`, the node's or worker's disk
     /// cache, its immutable objects are read from that cache, then from the zone peer the cache consults, then from S3.
     pub async fn domain_storage(
-        configuration: &NodeConfiguration, scope: &rtdb_identity::Scope, stamps: Arc<dyn StampSource>, memory: &Arc<MemoryBudget>,
+        configuration: &NodeConfiguration, scope: &rtdb_identity::Scope, memory: &Arc<MemoryBudget>,
         cache: Option<&Arc<DiskCache>>,
     ) -> Result<DomainStorage> {
-        open(configuration, scope, stamps, memory, None, cache).await
+        open(configuration, scope, memory, None, cache).await
     }
 
     /// [`domain_storage`] for a node whose holders destroy key generations, telling `erasure_observer` (the serving
     /// node's `Node::erasure_observer`) of each incarnation an erasure deadline leaves unreadable.
     pub async fn observed_domain_storage(
-        configuration: &NodeConfiguration, scope: &rtdb_identity::Scope, stamps: Arc<dyn StampSource>, memory: &Arc<MemoryBudget>,
+        configuration: &NodeConfiguration, scope: &rtdb_identity::Scope, memory: &Arc<MemoryBudget>,
         erasure_observer: Arc<dyn ErasureObserver>, cache: Option<&Arc<DiskCache>>,
     ) -> Result<DomainStorage> {
-        open(configuration, scope, stamps, memory, Some(erasure_observer), cache).await
+        open(configuration, scope, memory, Some(erasure_observer), cache).await
     }
 
     async fn open(
-        configuration: &NodeConfiguration, scope: &rtdb_identity::Scope, stamps: Arc<dyn StampSource>, memory: &Arc<MemoryBudget>,
+        configuration: &NodeConfiguration, scope: &rtdb_identity::Scope, memory: &Arc<MemoryBudget>,
         erasure_observer: Option<Arc<dyn ErasureObserver>>, cache: Option<&Arc<DiskCache>>,
     ) -> Result<DomainStorage> {
         let settings = configuration.domain_storage.as_ref().ok_or_else(|| {
@@ -67,7 +67,6 @@ mod storage {
             memory: memory.scope(),
             buffer_bytes: BUFFER_BYTES,
             clock: Arc::new(|| Timestamp(chrono::Utc::now().timestamp_micros())),
-            stamps,
             disposal_pace: settings.collection_interval,
             notice_cadence: NOTICE_CADENCE,
             retired_generation_grace: settings.retired_generation_grace,

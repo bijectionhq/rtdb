@@ -60,8 +60,6 @@ pub struct DomainOptions {
     /// The bytes of the buffer pool every residence of the domain reads its units through.
     pub buffer_bytes: usize,
     pub clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
-    /// Signed time from the cell's keepers (`Keepers::stamp`).
-    pub stamps: Arc<dyn crate::StampSource>,
     /// How long a control plane waits before another pass over a disposal still in progress.
     pub disposal_pace: Duration,
     /// How long a holder waits before waking the same lagging fork descendant again.
@@ -108,6 +106,8 @@ pub struct DomainStorage {
     waker: Option<Arc<dyn crate::DescendantWaker>>,
     obligation_sink: Option<Arc<dyn crate::ObligationSink>>,
     format_gate: Option<Arc<dyn crate::FormatGate>>,
+    /// The time timed and funded writes are decided on: `clock` widened by `drift_micros` unless replaced.
+    stamps: Arc<dyn crate::StampSource>,
 }
 
 impl DomainStorage {
@@ -139,7 +139,16 @@ impl DomainStorage {
         };
         let store: Arc<dyn ObjectStore> = Arc::new(units.clone());
         let buffers = Arc::new(BufferPool::new(Arc::clone(&store), options.buffer_bytes));
-        Ok(Self { domain, store, keys, options, ledger_key: Arc::default(), units, buffers, waker: None, obligation_sink: None, format_gate: None })
+        let stamps = Arc::new(crate::signed_time::ClockStamps { clock: Arc::clone(&options.clock), drift_micros: options.drift_micros });
+        Ok(Self {
+            domain, store, keys, options, ledger_key: Arc::default(), units, buffers, waker: None, obligation_sink: None, format_gate: None,
+            stamps,
+        })
+    }
+
+    /// Decides timed and funded writes on `stamps` in place of this node's clock widened by its drift bound.
+    pub fn with_stamps(self, stamps: Arc<dyn crate::StampSource>) -> Self {
+        Self { stamps, ..self }
     }
 
     /// The same domain, whose holders ask `waker` to start a parked descendant that owes one of their erasure notices.
@@ -211,7 +220,7 @@ impl DomainStorage {
             cache_bytes: self.options.cache_bytes,
             memory: Arc::clone(&self.options.memory),
             buffers: Arc::clone(&self.buffers),
-            stamps: Arc::clone(&self.options.stamps),
+            stamps: Arc::clone(&self.stamps),
             units: self.units.clone(),
             domain: self.domain.as_str().to_owned(),
             erasure_observer: self.options.erasure_observer.clone(),

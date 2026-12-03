@@ -8,7 +8,6 @@
 use std::sync::Arc;
 
 use rtdb_db::{DomainStorage, MultiDatabase};
-use rtdb_node::StampSource;
 use rtdb_directory::{Domain, Pool, Registers, now_ms};
 use rtdb_identity::{NodeIdentity, Role, admit_roles};
 use rtdb_journal_logkeeper::{Keepers, LogHandle};
@@ -38,13 +37,10 @@ pub async fn residences(
     registers: &Registers, pool: &Pool, erasure_observer: Arc<dyn rtdb_db::ErasureObserver>, cache: Option<&Arc<DiskCache>>,
     obligation_sink: Arc<dyn rtdb_db::ObligationSink>,
 ) -> Result<Arc<dyn Residences>> {
-    // TODO(r4-api): `rtdb_server::multi::domain_storage` still takes a `StampSource`; once storage drops it, so do
-    // `rtdb_node::KeeperStamps`, `NoStamps` and the keepers' `stamp`.
-    let stamps: Arc<dyn StampSource> = Arc::new(rtdb_node::KeeperStamps(keepers.clone()));
     let node = identity.node().to_string();
     let gate = crate::format_gate::PoolFormatGate::new(registers.clone(), pool.clone());
     let waker = crate::waker::PoolWaker::new(registers.clone(), pool.clone(), node);
-    let storage = rtdb_server::multi::observed_domain_storage(configuration, &identity.scope(), stamps, memory, erasure_observer, cache)
+    let storage = rtdb_server::multi::observed_domain_storage(configuration, &identity.scope(), memory, erasure_observer, cache)
         .await?
         .with_waker(waker)
         .with_obligation_sink(obligation_sink)
@@ -60,24 +56,8 @@ pub async fn residences(
 pub async fn jobs(
     configuration: &NodeConfiguration, identity: &NodeIdentity, memory: &Arc<MemoryBudget>, cache: Option<&Arc<DiskCache>>,
 ) -> Result<Arc<dyn JobService>> {
-    let storage = rtdb_server::multi::domain_storage(configuration, &identity.scope(), Arc::new(NoStamps), memory, cache).await?;
+    let storage = rtdb_server::multi::domain_storage(configuration, &identity.scope(), memory, cache).await?;
     Ok(Arc::new(Jobs { storage }))
-}
-
-/// The stamp source of a process with no keepers handle: workers never decide
-/// timed or funded writes, so a stamp is never owed and any request for one
-/// refuses. TODO(r4-api): goes when `domain_storage` drops its `StampSource`.
-struct NoStamps;
-
-#[async_trait::async_trait]
-impl StampSource for NoStamps {
-    async fn stamp(&self, _challenge: [u8; 32]) -> Result<rtdb_node::SignedTime> {
-        Err(rtdb_types::Anomaly::new(
-            rtdb_types::AnomalyCategory::Unavailable,
-            "rtdb.clock/unavailable",
-            "This process holds no keepers handle and signs no time",
-        ))
-    }
 }
 
 struct DomainResidences {

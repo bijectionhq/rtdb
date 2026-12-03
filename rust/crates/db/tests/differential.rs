@@ -8,13 +8,13 @@ use std::time::Duration;
 
 use journal_contract::{MemoryJournal, Principal};
 use rtdb_crypt::{LocalKeyService, StorageDomain};
-use rtdb_db::{DomainOptions, DomainStorage, MultiDatabase, SignedTime, StampSource};
+use rtdb_db::{DomainOptions, DomainStorage, MultiDatabase};
 use rtdb_storage::MemoryStore;
 use rtdb_stream_journal::{
     CellId, CellLimits, ClaimKind, Durability, Epoch, Keepers, LogHandle, LogSpec, NodeId, PoolId, Scope, StreamConfig,
 };
 use rtdb_tx::transact::{Cell, Op, Row, Transact, Window};
-use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Iid, MemoryBudget, Result, StructFields, Timestamp, Value};
+use rtdb_types::{EntityId, Iid, MemoryBudget, StructFields, Timestamp, Value};
 use support::{Harness, docs, documents};
 use uuid::Uuid;
 
@@ -80,14 +80,6 @@ async fn default_route() -> [(Documents, Documents); 2] {
     cuts.try_into().unwrap_or_else(|_| unreachable!())
 }
 
-#[derive(Default)]
-struct NoStamps;
-#[async_trait::async_trait]
-impl StampSource for NoStamps {
-    async fn stamp(&self, _challenge: [u8; 32]) -> Result<SignedTime> {
-        Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.clock/unavailable", "No signed time"))
-    }
-}
 
 fn scope() -> Scope { Scope { cell: CellId::new("cell").unwrap(), pool: PoolId::new("pool").unwrap() } }
 
@@ -114,7 +106,6 @@ async fn multi_route() -> [(Documents, Documents); 2] {
         notice_cadence: Duration::from_secs(60),
         retired_generation_grace: Duration::from_secs(60),
         artefact_kinds: Vec::new(),
-        stamps: Arc::new(NoStamps),
         erasure_observer: None,
         read_cache: None,
         plaintext_cache: None,

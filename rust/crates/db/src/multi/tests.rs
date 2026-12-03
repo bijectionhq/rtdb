@@ -108,7 +108,6 @@ impl Cell {
             notice_cadence: Duration::from_secs(60),
             retired_generation_grace: grace,
             artefact_kinds: vec![Arc::new(rtdb_maintenance::EntityHistoryArtefacts)],
-            stamps: stamps.clone(),
             erasure_observer: Some(forced.clone()),
             read_cache: None,
             plaintext_cache: None,
@@ -118,7 +117,7 @@ impl Cell {
             .err().map(|error| error.code), Some("rtdb.multi/retired-generation-grace".into()),
             "a retired generation must outlast the unleased read window");
         let storage = DomainStorage::new(StorageDomain::new("test").unwrap(), store.clone(),
-            Arc::new(LocalKeyService::default()), options).unwrap();
+            Arc::new(LocalKeyService::default()), options).unwrap().with_stamps(stamps.clone());
         Self { forced, stamps, journal: MemoryJournal::new(), store, time, storage }
     }
 
