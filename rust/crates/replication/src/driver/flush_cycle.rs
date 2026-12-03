@@ -328,7 +328,7 @@ impl ReplicationDriver {
             self.fold
                 .head
                 .catalog
-                .with_table_catalog(Arc::clone(&cut.schema))
+                .with_table_catalog(Arc::new(cut.schema.with_statistics_of(self.fold.head.catalog.table_catalog())))
                 .with_fold(FoldImage {
                     intake_hw,
                     t_through: hi.system_time.0,

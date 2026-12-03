@@ -220,3 +220,14 @@ fn a_catalog_adopts_the_oids_its_transactions_allocated_and_refuses_to_move_one_
     assert_eq!(adopted.entry(&other), staged.entry(&other));
     assert!(staged.with_allocations_of(&folded).is_err(), "an oid never moves back to an older one");
 }
+
+#[test]
+fn a_frozen_registry_takes_the_statistics_folded_since_and_no_later_table() {
+    let (docs, later) = (TableRef::new("public", "docs"), TableRef::new("public", "later"));
+    let frozen = TableCatalog::default().with_entries_for([docs.clone()]).unwrap();
+    let stats = TableMeta { row_count: 3, ..TableMeta::default() };
+    let folded = frozen.fold(&BTreeMap::from([(docs.clone(), stats.clone()), (later.clone(), stats.clone())])).unwrap();
+    let announced = frozen.with_statistics_of(&folded);
+    assert_eq!(announced.metadata(&docs), Some(&stats));
+    assert!(announced.entry(&later).is_none() && announced.metadata(&later).is_none());
+}

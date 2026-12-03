@@ -145,6 +145,14 @@ impl TableCatalog {
         next.next_oid = next.next_oid.max(allocated.next_oid);
         Ok(next)
     }
+    /// This registry with the statistics `folded` holds for its tables: the registry a cut froze, carrying what the
+    /// cut's own publications folded since, and no table registered after the cut.
+    pub fn with_statistics_of(&self, folded: &TableCatalog) -> Self {
+        let mut next = self.clone();
+        next.tables = folded.tables.iter().filter(|(table, _)| self.entries.contains_key(*table))
+            .map(|(table, meta)| (table.clone(), meta.clone())).collect();
+        next
+    }
     pub fn tables(&self) -> &BTreeMap<TableRef, TableMeta> { &self.tables }
     pub fn entries(&self) -> impl Iterator<Item = &TableEntry> { self.entries.values() }
     pub fn entry(&self, table: &TableRef) -> Option<&TableEntry> { self.entries.get(table) }
