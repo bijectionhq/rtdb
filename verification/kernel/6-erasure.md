@@ -146,8 +146,18 @@ The cache keeps bytes, not answers, so the read-time erase mask still applies ab
 Plaintext in RAM is a copy, so enabling the cache turns off core dumps (`RLIMIT_CORE` 0, and `PR_SET_DUMPABLE` 0 on Linux) and locks each entry's pages with `mlock`; where the budget cannot be locked, the cache stays off with a warning unless the configuration declares the swap encrypted.
 A spill to disk is sealed under a key held only in the process's memory, so a restart leaves it unreadable, and nothing in the cache is offered to zone peers.
 A journal record or store object sealed under a destroyed generation refuses `rtdb/unit-erased` too, not a key-service fault.
-The erasure deadline is the rotation's recorded retirement deadline plus the ledger grace; at it the generation is destroyed whatever still names it, and each incarnation whose registered or pinned root still names it is reported with an error-level event (`rtdb_erasure_forced_unreadable`).
-Before the erasure deadline a live session lease on the generation delays its destruction; at the deadline it does not, and the session's reads refuse `rtdb/unit-erased` within `UNIT_KEY_LEASE`.
+The erasure deadline is the rotation's recorded retirement deadline plus the ledger grace.
+δ_e is when the erased data must be unreadable on every node, not when its key is destroyed: another node that unwrapped the key, or cached plaintext under it, serves on until its lease ends.
+So every key an erasure deadline covers, a retired generation's and a revoked custody group's, is destroyed by its destroy time, and the destroy time satisfies
+
+    destroy time + UNIT_KEY_LEASE ≤ δ_e
+
+with the destroy time δ_e − `UNIT_KEY_LEASE` − `ERASURE_DESTROY_MARGIN` (`fold_meta::destroy_by`), where the margin, 10 seconds, covers the destroy pass's own duration and the clock skew between nodes.
+At the destroy time the generation is destroyed whatever still names it, and each incarnation whose registered or pinned root still names it is reported with an error-level event (`rtdb_erasure_forced_unreadable`); the clean destroy, between the retirement deadline and the destroy time, has the destroy time as its latest.
+A domain refuses a ledger grace shorter than `UNIT_KEY_LEASE` plus the margin, so the destroy time never precedes the retirement deadline.
+`ErasureDeadline` and `CustodyDestroy` are owed at the destroy time, not at δ_e.
+Before the destroy time a live session lease on the generation delays its destruction; at it a lease does not, and the session's reads refuse `rtdb/unit-erased` by δ_e.
+Once a key's δ_e is known, the reclaim pass records it in the key's ledger, and every session lease taken on the key afterwards expires no later than δ_e.
 Every incarnation plans `Rewrite` jobs from the moment its root counts a generation other than its own, so descendants start draining at the rotation rather than at a margin before the deadline.
 DEC-E11 is implemented through erasure notices rather than a parent-held re-targeted `Fork` root.
 An erase writes a create-only notice of the rows it erases at `data/<domain>/erasures/<incarnation>/<position>.<generation>`, its pages beside it under `data/<domain>/erasures/pages/`, all sealed under the generation its rotation retires, before that rotation starts the erasure deadline; destroying the generation erases the notice too.
@@ -174,14 +184,14 @@ Every erase has a legal deadline, `erase_by`: the erase's recorded system time p
 The invariant is that `erase_by` is never later than the legal deadline; earlier is safe.
 It is computed from the recorded system time alone, so every node folds the same value, and the fold keeps it per erase until the head passes it, at most 1,024 apart, past which a new erase lowers the newest one's deadline instead.
 The erasure deadline δ_e of a rotation is the earlier of its retirement deadline plus the ledger grace and the earliest `erase_by` of the erases before its cut.
-Its retirement deadline is capped at the same `erase_by`, but never set before the rotation's own observation, so that the forced destroy can happen at `erase_by`.
+Its retirement deadline is capped at the destroy time of the same `erase_by`, but never set before the rotation's own observation, so that the forced destroy can happen at that destroy time.
 This holds for the eraser as for a descendant: a grace longer than L is cut to it.
 A notice carries its erase's `erase_by`, and a descendant applying it lowers its own erase's deadline to it through the `NoticeApplied` record, so a descendant that wakes late, and its own descendants after it, keep the ancestor's deadline rather than extending it.
 The descendant's own notice for that erase carries the lower of the two.
 An erase that finds the previous erase's generation not yet destroyed waits, and its notice is applied by a later reclaim pass.
 `erasure_deadline` reads δ_e from the fold, so it survives a trim; an erase whose deadline is unknown, such as one inherited through a fork, is admitted to the erasure slot as due now and raises `rtdb_erasure_deadline_unknown`.
-Revoking a custody group a database created owes the destruction of its key by the revocation's recorded system time plus L, which the database's obligations report as `CustodyDestroy` while the key exists.
-At that deadline reclaim destroys the key whatever still needs it, a root from before the revocation, an undrained release or a live session, and reports the incarnations that still read it as the erasure deadline does.
+Revoking a custody group a database created makes its rows unreadable everywhere by the revocation's recorded system time plus L, its δ_e, and so owes the destruction of its key by the destroy time of that δ_e, which the database's obligations report as `CustodyDestroy` while the key exists.
+At the destroy time reclaim destroys the key whatever still needs it, a root from before the revocation, an undrained release or a live session, and reports the incarnations that still read it as the erasure deadline does.
 Those are the database itself, its pinned children, and every incarnation whose newest registered root lists it among its ancestors and carries the group unrevoked, which finds a descendant whatever became of the incarnations between them.
 A committed erase steps its tables' `last_erase` in the catalog at its position, on the leader and on every follower alike; that is what taints the files admitted before it.
 Only `Taint::erased` steps it for an erase, and it returns the notice the erase owes; the fold keeps that notice, and the holder writes it from there after the erase's own commit, an applied ancestor notice's included, and again before a rotation if a holder stopped before writing it.

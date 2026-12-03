@@ -118,6 +118,12 @@ impl DomainStorage {
             return Err(rtdb_types::Anomaly::incorrect("rtdb.multi/retired-generation-grace",
                 "retired_generation_grace must be at least collection_grace"));
         }
+        // The forced destroy comes that lead before the erasure deadline, and never before the retirement deadline.
+        if options.retired_generation_grace < rtdb_index::fold_meta::ERASURE_DESTROY_LEAD {
+            return Err(rtdb_types::Anomaly::incorrect("rtdb.multi/retired-generation-grace", format!(
+                "retired_generation_grace must be at least {:?}: a unit-key lease and the destroy margin",
+                rtdb_index::fold_meta::ERASURE_DESTROY_LEAD)));
+        }
         let unit_keys = Arc::new(UnitKeys::new(Arc::clone(&store), Arc::clone(&keys), Arc::clone(&options.memory)));
         let units = UnitStore::new(Arc::clone(&store), unit_keys);
         let units = match &options.read_cache {

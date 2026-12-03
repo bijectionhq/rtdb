@@ -230,13 +230,18 @@ impl FoldMeta {
         self.custody.get(&group)?.revoked
     }
 
-    /// Each group this incarnation created and has revoked, with the legal deadline for destroying its key: the
-    /// revocation's system time plus [`super::LEGAL_ERASURE_BOUND`].
-    pub fn custody_destroy_by(&self) -> impl Iterator<Item = (CustodyGroupId, Timestamp)> + '_ {
+    /// Each group this incarnation created and has revoked, with the legal deadline by which its rows are unreadable
+    /// everywhere: the revocation's system time plus [`super::LEGAL_ERASURE_BOUND`].
+    pub fn custody_erase_by(&self) -> impl Iterator<Item = (CustodyGroupId, Timestamp)> + '_ {
         let own = self.head.basis.incarnation();
         let bound = i64::try_from(super::LEGAL_ERASURE_BOUND.as_micros()).unwrap_or(i64::MAX);
         self.custody.iter().filter(move |(_, group)| group.origin == own)
             .filter_map(move |(id, group)| Some((*id, Timestamp(group.revoked_at?.0.saturating_add(bound)))))
+    }
+
+    /// [`Self::custody_erase_by`], at the latest time each group's key may be destroyed: [`super::destroy_by`] of it.
+    pub fn custody_destroy_by(&self) -> impl Iterator<Item = (CustodyGroupId, Timestamp)> + '_ {
+        self.custody_erase_by().map(|(group, unreadable_by)| (group, super::destroy_by(unreadable_by)))
     }
 
     pub fn custody_revocations(&self) -> impl Iterator<Item = (CustodyGroupId, Basis)> + '_ {

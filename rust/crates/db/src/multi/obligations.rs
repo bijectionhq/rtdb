@@ -4,6 +4,7 @@
 
 use std::sync::Arc;
 
+use rtdb_index::fold_meta::destroy_by;
 use rtdb_types::{Result, Timestamp};
 
 use super::MultiDatabase;
@@ -33,11 +34,12 @@ pub enum ObligationReason {
     FinishRotation,
     /// A descendant has not applied one of this database's erasure notices; the reclaim pass wakes it again.
     WakeLaggards,
-    /// The retired generation's erasure deadline, at which it is destroyed whatever still needs it.
+    /// The retired generation's destroy time, [`rtdb_index::fold_meta::destroy_by`] of its erasure deadline, at which it
+    /// is destroyed whatever still needs it.
     ErasureDeadline,
     /// The retired generation's retirement deadline, from which it is destroyed as soon as nothing needs it.
     RetirementDeadline,
-    /// The legal deadline for destroying the key of a custody group this database created and revoked.
+    /// The destroy time of the key of a custody group this database created and revoked, ahead of its legal deadline.
     CustodyDestroy,
 }
 
@@ -53,7 +55,7 @@ impl MultiDatabase {
         Ok(ObligationSet { through, obligations })
     }
 
-    /// The legal destroy deadline of each revoked custody group's key this database created and has not destroyed.
+    /// The destroy time of each revoked custody group's key this database created and has not destroyed.
     async fn custody_obligations(&self) -> Result<Vec<Obligation>> {
         let meta = Arc::clone(&self.state().transactions.head().meta);
         let vault = self.tokens.custody_vault().with_origins(meta.custody_origins());
@@ -101,9 +103,11 @@ impl MultiDatabase {
         };
         // The legal deadline of the erases the rotation retires caps both.
         let legal = self.legal_cap(cut)?;
-        let deadline = legal.map_or(deadline, |legal| deadline.min(legal));
+        let deadline = legal.map_or(deadline, |legal| deadline.min(destroy_by(Timestamp(legal)).0));
         let erasure = deadline.saturating_add(micros(self.options.retired_generation_grace));
-        let erasure = legal.map_or(erasure, |legal| erasure.min(legal));
+        // Only a rotation observed past its legal deadline's destroy time has a retirement deadline after it, and the
+        // destroy waits for that deadline.
+        let erasure = destroy_by(Timestamp(legal.map_or(erasure, |legal| erasure.min(legal)))).0.max(deadline);
         let mut obligations = vec![
             Obligation { at: Timestamp(deadline), reason: ObligationReason::RetirementDeadline },
             Obligation { at: Timestamp(erasure), reason: ObligationReason::ErasureDeadline },

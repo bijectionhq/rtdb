@@ -114,6 +114,8 @@ struct Register {
     sessions: BTreeMap<[u8; 16], SessionLease>,
     foreign_refs: BTreeSet<KeyName>,
     signatures: BTreeMap<KeyName, GrantSignature>,
+    /// The erasure deadline of each key due for destruction, which no lease taken on it afterwards outlives.
+    unreadable_by: BTreeMap<KeyName, Timestamp>,
 }
 
 enum Step<T> {
@@ -154,14 +156,33 @@ impl KeyLedger {
         }).await
     }
 
-    /// Replaces `session`'s lease. A lease that has expired stops counting without being removed.
+    /// Replaces `session`'s lease, expiring no later than the erasure deadline of any key it names. A lease that has
+    /// expired stops counting without being removed.
     pub async fn lease(&self, session: [u8; 16], lease: SessionLease) -> Result<()> {
         self.update(|register| {
+            let mut lease = lease.clone();
             for key in &lease.keys {
                 register.require_available_key(*key)?;
+                if let Some(unreadable_by) = register.unreadable_by.get(key) {
+                    lease.expires = lease.expires.min(*unreadable_by);
+                }
             }
             if register.sessions.get(&session) == Some(&lease) { return Ok(Step::Keep(())); }
             register.sessions.insert(session, lease.clone());
+            Ok(Step::Write(()))
+        }).await
+    }
+
+    /// Records that `key` must be unreadable everywhere by `unreadable_by`, so that no lease taken on it afterwards
+    /// expires later; an earlier deadline already recorded stands.
+    pub async fn cap_leases(&self, key: KeyName, unreadable_by: Timestamp) -> Result<()> {
+        self.update(|register| {
+            if register.require_available_key(key).is_err()
+                || register.unreadable_by.get(&key).is_some_and(|recorded| *recorded <= unreadable_by)
+            {
+                return Ok(Step::Keep(()));
+            }
+            register.unreadable_by.insert(key, unreadable_by);
             Ok(Step::Write(()))
         }).await
     }
@@ -285,6 +306,9 @@ impl KeyLedger {
             if state.is_settled(grant.grant().name()) { return Ok(Step::Keep(())); }
             let next = rtdb_reclaim::settle(&state, grant.grant(), Settled::Deleted).map_err(refusal)?;
             register.put_state(grant.domain(), next);
+            if let Name::Key(key) = grant.grant().name() {
+                register.unreadable_by.remove(key);
+            }
             Ok(Step::Write(()))
         }).await
     }
@@ -369,6 +393,7 @@ impl Register {
             }).collect(),
             foreign_refs: self.foreign_refs.iter().copied().map(WireKey::from).collect(),
             signatures: self.signatures.iter().map(|(key, signature)| (WireKey::from(*key), signature.clone())).collect(),
+            unreadable_by: self.unreadable_by.iter().map(|(key, at)| (WireKey::from(*key), *at)).collect(),
         }).map_err(invalid)
     }
 
@@ -389,6 +414,7 @@ impl Register {
             })).collect(),
             foreign_refs: wire.foreign_refs.into_iter().map(KeyName::from).collect(),
             signatures: wire.signatures.into_iter().map(|(key, signature)| (KeyName::from(key), signature)).collect(),
+            unreadable_by: wire.unreadable_by.into_iter().map(|(key, at)| (KeyName::from(key), at)).collect(),
         })
     }
 }
@@ -400,6 +426,8 @@ struct Wire {
     foreign_refs: Vec<WireKey>,
     #[serde(default)]
     signatures: Vec<(WireKey, GrantSignature)>,
+    #[serde(default)]
+    unreadable_by: Vec<(WireKey, Timestamp)>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -723,6 +751,21 @@ mod tests {
         };
         assert_eq!(retry.grant, first.grant);
         assert_eq!(retry.signature, first.signature);
+    }
+
+    #[tokio::test]
+    async fn a_lease_on_a_key_due_for_destruction_ends_by_its_erasure_deadline() {
+        let store = Arc::new(MemoryStore::default());
+        let ledger = ledger(&store);
+        ledger.cap_leases(key(1), Timestamp(50)).await.unwrap();
+        ledger.cap_leases(key(1), Timestamp(80)).await.unwrap();
+        ledger.lease([1; 16], SessionLease { expires: Timestamp(100), roots: BTreeSet::new(), keys: BTreeSet::from([key(1), key(2)]) })
+            .await.unwrap();
+        ledger.lease([2; 16], SessionLease { expires: Timestamp(100), roots: BTreeSet::new(), keys: BTreeSet::from([key(2)]) })
+            .await.unwrap();
+        assert!(ledger.named(key(1), Timestamp(49)).await.unwrap());
+        assert!(!ledger.named(key(1), Timestamp(50)).await.unwrap(), "the later deadline does not extend the recorded one");
+        assert!(ledger.named(key(2), Timestamp(99)).await.unwrap(), "a lease on keys not due runs its full length");
     }
 
     #[tokio::test]

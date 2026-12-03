@@ -62,15 +62,18 @@ impl MultiDatabase {
             let head = self.state().transactions.head().clone();
             let floor = self.oldest_needed_root(now).await?;
             let vault = self.tokens.custody_vault().with_origins(head.meta.custody_origins());
-            let destroy_by: std::collections::BTreeMap<_, _> = head.meta.custody_destroy_by().collect();
+            let erase_by: std::collections::BTreeMap<_, _> = head.meta.custody_erase_by().collect();
             for (group, revoked) in head.meta.custody_revocations() {
                 // An inherited group's key is its ancestor's: this revocation drops only this incarnation's copies.
                 if !vault.owns(group) {
                     continue;
                 }
+                if let Some(unreadable_by) = erase_by.get(&group) {
+                    ledgers.database.cap_leases(vault.generation(group), *unreadable_by).await?;
+                }
                 // A root from before the revocation still reads the group's rows with its key.
                 let clean = head.meta.custody_releases_drained(group) && floor.is_none_or(|floor| floor >= revoked.position());
-                let forced = destroy_by.get(&group).is_some_and(|by| now >= *by);
+                let forced = erase_by.get(&group).is_some_and(|by| now >= rtdb_index::fold_meta::destroy_by(*by));
                 if !clean && !forced {
                     continue;
                 }
@@ -104,13 +107,18 @@ impl MultiDatabase {
             if let (Some(armed), Some(writer)) = (armed, self.writer.as_mut()) { writer.rotation = Some(armed); }
             let grace = i64::try_from(ledgers.grace.as_micros()).unwrap_or(i64::MAX);
             let legal = match armed { Some(armed) => self.legal_cap(armed.cut())?, None => None };
+            // The erasure deadline, the earlier of the retirement deadline plus the grace and the legal deadline.
+            let unreadable_by = armed.and_then(|armed| armed.pending_destruction_at()).map(|deadline| {
+                let erasure = deadline.saturating_add(grace);
+                Timestamp(legal.map_or(erasure, |legal| legal.min(erasure)))
+            });
+            if let (Some(armed), Some(unreadable_by)) = (armed, unreadable_by) {
+                ledgers.domain.cap_leases(armed.retired_generation(), unreadable_by).await?;
+            }
             let reached = armed.filter(|armed| armed.pending_destruction_at().is_some_and(|deadline| now.0 >= deadline));
-            // The erasure deadline, the earlier of the retirement deadline plus the grace and the legal deadline:
-            // rewrites and notices had from the rotation until now, and whatever still names the generation, or has not
-            // applied a notice it seals, is made unreadable rather than postponing destruction.
-            let forced = armed.is_some_and(|armed| armed.pending_destruction_at().is_some_and(|deadline| {
-                now.0 >= legal.map_or(deadline.saturating_add(grace), |legal| legal.min(deadline.saturating_add(grace)))
-            }));
+            // At the destroy time rewrites and notices had from the rotation until now, and whatever still names the
+            // generation, or has not applied a notice it seals, is made unreadable rather than postponing destruction.
+            let forced = unreadable_by.is_some_and(|unreadable_by| now >= rtdb_index::fold_meta::destroy_by(unreadable_by));
             if let Some(armed) = reached {
                 self.reannounce_past(tenure, armed.retired_generation()).await?;
             }

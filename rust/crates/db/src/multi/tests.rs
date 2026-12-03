@@ -1085,7 +1085,7 @@ async fn park_hands_the_control_plane_the_erasure_deadline_and_the_next_wake_and
     let parked = parent.park().await.unwrap();
     assert_eq!(folded.obligations, parked.obligations.obligations, "a crash leaves the control plane what an orderly park would have");
     assert!(folded.through <= parked.obligations.through, "the park folds at a later head than the storage fold before it");
-    let erasure = deadline + 60_000_000;
+    let erasure = rtdb_index::fold_meta::destroy_by(Timestamp(deadline + 60_000_000)).0;
     assert!(parked.obligations.obligations.contains(&Obligation { at: Timestamp(erasure), reason: ObligationReason::ErasureDeadline }));
     assert!(parked.obligations.obligations.contains(&Obligation { at: Timestamp(deadline), reason: ObligationReason::RetirementDeadline }));
     assert!(parked.obligations.obligations.iter().any(|obligation| obligation.reason == ObligationReason::WakeLaggards && obligation.at.0 <= erasure),
@@ -1143,7 +1143,7 @@ async fn an_erase_is_acknowledged_only_after_the_control_plane_holds_its_erasure
     writer.transact(&erase(2, 1)).await.unwrap();
     let armed = due.at(DATABASE, ObligationReason::ErasureDeadline).expect("the erase's reply waits for the armed deadline");
     let deadline = writer.finish_key_rotation().await.unwrap().expect("the erase rotated the generation").unreadable_by.0;
-    assert_eq!(armed, deadline + 60_000_000);
+    assert_eq!(armed, rtdb_index::fold_meta::destroy_by(Timestamp(deadline + 60_000_000)).0);
     assert_eq!(due.set(DATABASE), Some(writer.obligations().await.unwrap()), "the sink holds the full set, not a delta");
 }
 
@@ -1227,7 +1227,7 @@ async fn a_park_right_after_an_erase_hands_over_its_erasure_deadline() {
     writer.transact(&erase(2, 1)).await.unwrap();
     let deadline = writer.finish_key_rotation().await.unwrap().expect("the erase rotated the generation").unreadable_by.0;
     let parked = writer.park().await.unwrap();
-    assert!(parked.obligations.obligations.contains(&Obligation { at: Timestamp(deadline + 60_000_000), reason: ObligationReason::ErasureDeadline }));
+    assert!(parked.obligations.obligations.contains(&Obligation { at: rtdb_index::fold_meta::destroy_by(Timestamp(deadline + 60_000_000)), reason: ObligationReason::ErasureDeadline }));
 }
 
 #[tokio::test]
@@ -1251,7 +1251,7 @@ async fn a_rotation_that_crashed_before_recording_its_deadline_is_owed_from_stor
     let deadline = successor.finish_key_rotation().await.unwrap().expect("the successor finished the rotation").unreadable_by.0;
     let erasure = successor.park().await.unwrap().obligations.obligations.into_iter()
         .find(|obligation| obligation.reason == ObligationReason::ErasureDeadline).expect("the recorded deadline").at.0;
-    assert_eq!(erasure, deadline + 60_000_000);
+    assert_eq!(erasure, rtdb_index::fold_meta::destroy_by(Timestamp(deadline + 60_000_000)).0);
     assert!(floor <= erasure, "the deadline owed before it was recorded is never later than the recorded one");
 }
 
@@ -2892,13 +2892,14 @@ async fn an_erasers_generation_is_destroyed_at_the_legal_deadline_when_its_rotat
     let unreadable_by = writer.finish_key_rotation().await.unwrap().expect("the erase rotated the generation").unreadable_by.0;
     assert!(unreadable_by + bound * 2 > erase_by.0, "the rotation's own erasure deadline would land after the legal one");
     assert_eq!(writer.erasure_deadline(rtdb_types::kernel::Pos(receipt.basis.position())).unwrap(), erase_by);
-    assert_eq!(owed(&writer.obligations().await.unwrap().obligations, ObligationReason::ErasureDeadline), Some(erase_by.0));
+    let destroy_at = rtdb_index::fold_meta::destroy_by(erase_by);
+    assert_eq!(owed(&writer.obligations().await.unwrap().obligations, ObligationReason::ErasureDeadline), Some(destroy_at.0));
 
-    cell.at(erase_by.0 - 1);
+    cell.at(destroy_at.0 - 1);
     writer.reclaim_keys().await.unwrap();
-    assert!(!keys.destroyed(1).await.unwrap(), "the legal deadline has not passed, and a retained root still names the generation");
-    cell.at(erase_by.0);
-    assert_eq!(writer.reclaim_keys().await.unwrap().retired_generation, Some(1), "destroyed at the legal deadline");
+    assert!(!keys.destroyed(1).await.unwrap(), "the destroy time has not come, and a retained root still names the generation");
+    cell.at(destroy_at.0);
+    assert_eq!(writer.reclaim_keys().await.unwrap().retired_generation, Some(1), "destroyed a unit-key lease and the margin ahead of the legal deadline");
     assert!(keys.destroyed(1).await.unwrap());
 }
 
@@ -2919,6 +2920,59 @@ async fn a_live_session_delays_a_clean_generation_destroy_but_not_the_one_at_its
     cell.at(deadline + 60_000_000);
     assert_eq!(writer.reclaim_keys().await.unwrap().retired_generation, Some(1), "the erasure deadline destroys it regardless");
     assert!(keys.destroyed(1).await.unwrap());
+}
+
+#[tokio::test]
+async fn a_node_that_cached_a_generation_reads_it_as_erased_by_the_erasure_deadline_of_a_forced_destroy_on_another() {
+    use rtdb_storage::sealing::{
+        plaintext_cache::{PageLock, PlaintextCache, PlaintextCacheConfig}, unit::UnitHeader, unit_keys::UnitKeys,
+        unit_store::{UnitStore, is_unit},
+    };
+    struct Granted;
+    impl PageLock for Granted {
+        fn lock(&self, _: &[u8]) -> std::io::Result<()> { Ok(()) }
+        fn unlock(&self, _: &[u8]) {}
+    }
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut node_a = cell.writer(DATABASE, &log, 1).await;
+    let keys = node_a.stream.keys.clone();
+    node_a.transact(&put(1, 1, "erased")).await.unwrap();
+    node_a.retained_root(None).await.unwrap();
+    let receipt = node_a.rotate_keys().await.unwrap();
+
+    let raw: Arc<dyn rtdb_store::ObjectStore> = cell.store.clone();
+    let start = std::time::Instant::now();
+    let time = Arc::clone(&cell.time);
+    let unit_keys = UnitKeys::new(Arc::clone(&raw), Arc::clone(keys.service()), rtdb_types::MemoryBudget::new(1 << 20))
+        .with_clock(Arc::new(move || start + Duration::from_micros(time.load(Ordering::SeqCst).unsigned_abs())));
+    let config = PlaintextCacheConfig { memory_bytes: 1 << 20, spill: None, swap_encrypted: false };
+    let cache = PlaintextCache::enable(&config, rtdb_types::MemoryBudget::new(1 << 20), Arc::new(Granted)).unwrap()
+        .expect("the lock is granted");
+    let node_b = UnitStore::new(Arc::clone(&raw), Arc::new(unit_keys)).with_plaintext_cache(Arc::clone(&cache));
+    let mut units = Vec::new();
+    for object in raw.list(None).await.unwrap() {
+        if !is_unit(&object.key) { continue; }
+        let sealed = raw.get(&object.key).await.unwrap();
+        if UnitHeader::parse(&object.key, &sealed).unwrap().key == keys.name(1) { units.push(object.key); }
+    }
+    assert!(!units.is_empty(), "the flush sealed units under the generation the rotation retires");
+
+    let erasure_deadline = receipt.unreadable_by.0 + 60_000_000;
+    let destroy_at = rtdb_index::fold_meta::destroy_by(Timestamp(erasure_deadline)).0;
+    cell.at(destroy_at - 1);
+    for unit in &units { node_b.get(unit).await.unwrap(); }
+    assert!(cache.resident_bytes() > 0, "node B caches the plaintext and the unit key that opened it");
+
+    cell.at(destroy_at);
+    assert_eq!(node_a.reclaim_keys().await.unwrap().retired_generation, Some(1), "node A's forced destroy");
+    assert!(keys.destroyed(1).await.unwrap());
+
+    cell.at(erasure_deadline);
+    for unit in &units {
+        assert_eq!(Anomaly::from(node_b.get(unit).await.unwrap_err()).code, "rtdb/unit-erased", "{unit} by the erasure deadline");
+    }
+    assert_eq!(cache.resident_bytes(), 0, "node B keeps no plaintext of the destroyed generation");
 }
 
 /// A parent that erased a row its fork child inherited, the child, and the legal deadline of the parent's erase.
@@ -2942,12 +2996,13 @@ async fn erased_with_a_legal_deadline() -> (Cell, MultiDatabase, MultiDatabase, 
 async fn a_child_that_applies_a_notice_late_keeps_its_ancestors_legal_deadline() {
     use crate::ObligationReason;
     let (cell, _parent, mut child, erase_by, _) = erased_with_a_legal_deadline().await;
-    cell.at(erase_by.0 - 1_000_000);
+    let destroy_at = rtdb_index::fold_meta::destroy_by(erase_by).0;
+    cell.at(destroy_at - 1_000_000);
     child.reclaim_keys().await.unwrap();
     let erasure = owed(&child.obligations().await.unwrap().obligations, ObligationReason::ErasureDeadline).expect("the applied erase is owed");
-    assert_eq!(erasure, erase_by.0, "δ_e is the ancestor's legal deadline, not the apply time plus the child's own δ_e");
+    assert_eq!(erasure, destroy_at, "δ_e is the ancestor's legal deadline, not the apply time plus the child's own δ_e");
     let parked = child.park().await.unwrap();
-    assert_eq!(owed(&parked.obligations.obligations, ObligationReason::ErasureDeadline), Some(erase_by.0));
+    assert_eq!(owed(&parked.obligations.obligations, ObligationReason::ErasureDeadline), Some(destroy_at));
 }
 
 #[tokio::test]
@@ -2960,12 +3015,13 @@ async fn a_grandchild_inherits_the_ancestors_legal_deadline_through_its_parents_
     let grandchild_log = cell.child_log(CHILD, child_at, child_root).await;
     let mut grandchild = cell.writer(GRANDCHILD, &grandchild_log, 1).await;
 
-    cell.at(erase_by.0 - 2_000_000);
+    let destroy_at = rtdb_index::fold_meta::destroy_by(erase_by).0;
+    cell.at(destroy_at - 2_000_000);
     child.reclaim_keys().await.unwrap();
-    cell.at(erase_by.0 - 1_000_000);
+    cell.at(destroy_at - 1_000_000);
     grandchild.reclaim_keys().await.unwrap();
     assert!(applied(&grandchild, CHILD) > child_at, "the grandchild applied its parent's notice");
-    assert_eq!(owed(&grandchild.obligations().await.unwrap().obligations, ObligationReason::ErasureDeadline), Some(erase_by.0),
+    assert_eq!(owed(&grandchild.obligations().await.unwrap().obligations, ObligationReason::ErasureDeadline), Some(destroy_at),
         "the child's notice carries the original deadline on");
 }
 
@@ -2982,7 +3038,8 @@ async fn a_revoked_custody_groups_key_is_owed_at_its_legal_deadline_when_the_dat
     let revoked = writer.transact(&request(6, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.unwrap();
     let bound = i64::try_from(rtdb_index::fold_meta::LEGAL_ERASURE_BOUND.as_micros()).unwrap();
     let parked = writer.park().await.unwrap();
-    assert_eq!(owed(&parked.obligations.obligations, ObligationReason::CustodyDestroy), Some(revoked.system_time.0 + bound));
+    let destroy_at = rtdb_index::fold_meta::destroy_by(Timestamp(revoked.system_time.0 + bound));
+    assert_eq!(owed(&parked.obligations.obligations, ObligationReason::CustodyDestroy), Some(destroy_at.0));
 }
 
 #[test]

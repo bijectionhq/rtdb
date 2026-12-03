@@ -1,5 +1,5 @@
 use rtdb_crypt::DestructionGrant;
-use rtdb_index::fold_meta::EraseBy;
+use rtdb_index::fold_meta::{EraseBy, destroy_by};
 use rtdb_store::{ErasurePlan, Retirement};
 use rtdb_tx::transact::{Erasure, Receipt, ScopedTransact};
 
@@ -34,10 +34,10 @@ impl ArmedRotation {
 
     pub(super) fn cut(&self) -> Lsn { self.cut }
 
-    /// The same rotation, due no later than the legal deadline `cap`.
+    /// The same rotation, due no later than the destroy time of the legal deadline `cap`.
     pub(super) fn capped(self, cap: Option<i64>) -> Self {
         match cap {
-            Some(cap) => Self { retirement: self.retirement.capped(cap), ..self },
+            Some(cap) => Self { retirement: self.retirement.capped(destroy_by(Timestamp(cap)).0), ..self },
             None => self,
         }
     }
@@ -220,10 +220,10 @@ impl MultiDatabase {
                         // Sample only after seeing KeyRotate commit, and persist the observation so successors keep
                         // the original deadline.
                         let observed_at = self.upper();
-                        // A rotation that commits after the legal deadline is due at once: its deadline cannot precede
-                        // its own observation.
+                        // A rotation that commits after the legal deadline's destroy time is due at once: its deadline
+                        // cannot precede its own observation.
                         let retirement = match self.legal_cap(rotation.cut)? {
-                            Some(cap) => plan.retirement(observed_at)?.capped(cap.max(observed_at)),
+                            Some(cap) => plan.retirement(observed_at)?.capped(destroy_by(Timestamp(cap)).0.max(observed_at)),
                             None => plan.retirement(observed_at)?,
                         };
                         self.append_control(tenure, Record::KeyRetirement {
