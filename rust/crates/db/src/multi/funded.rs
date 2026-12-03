@@ -1,8 +1,9 @@
 //! Funded and managed-appointment dispatch, decided against the incarnation's stamp-backed decision clock.
 //!
-//! The funded original publishes at its own position. Signed time admits its append while the keepers' upper bound
-//! precedes the decision's close, and a fresh stamp after the acknowledgement proves it durable within the journal
-//! cutoff.
+//! A booking publishes at its own position. An original that spends an offer reserves the adjacent terminal and stays
+//! pending until it: signed time admits its append while the keepers' upper bound precedes the decision's close, and
+//! the terminal settles it only if a fresh stamp after the acknowledgement places it within the journal cutoff.
+//! Otherwise it refuses with `LATE_DURABILITY`, and a term that finds it still pending refuses it the same way.
 
 use std::sync::Arc;
 
@@ -15,12 +16,27 @@ use rtdb_tx::{
         TransactState, TransactionRecord, workload, Frame,
     },
 };
-use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
+use rtdb_types::{Result, Timestamp};
 
 use super::pipeline::{
-    MANAGED_APPOINTMENT_FEATURES, Planned, SCOPED_FEATURES, order_error, plan, receipt_for, resolve_at_next,
+    AttemptError, MANAGED_APPOINTMENT_FEATURES, Planned, SCOPED_FEATURES, order_error, plan, receipt_for, resolve_at_next,
 };
-use super::{MultiDatabase, no_writer};
+use super::{Lsn, MultiDatabase, Tenure, no_writer};
+use crate::replay::JournalCoordinates;
+
+pub(super) enum Ordered {
+    Published(Receipt),
+    Pending(PendingOriginal),
+}
+
+/// A durable funded original whose terminal is still to append; `guarded` when it spends an offer the decision
+/// accepted, rather than one it refused.
+pub(super) struct PendingOriginal {
+    at: Lsn,
+    tenure: Tenure,
+    coordinates: JournalCoordinates,
+    guarded: bool,
+}
 
 /// Funded records leave this much of the journal's record limit for the envelope around the transaction.
 const ENVELOPE_BYTES: usize = 1024;
@@ -49,6 +65,17 @@ impl MultiDatabase {
         &mut self, request: &Transact, scope: Option<ScopedTransact<'_>>, owner: [u8; 32], command: FundingCommand,
         managed: Option<&workload::ManagedAppointment>,
     ) -> Result<Receipt> {
+        match self.order_funded(request, scope, owner, command, managed).await? {
+            Ordered::Published(receipt) => Ok(receipt),
+            Ordered::Pending(original) => self.settle_funded(original, request, scope).await,
+        }
+    }
+
+    /// Appends the funded original; one that spends an offer is left pending at its reserved terminal.
+    pub(super) async fn order_funded(
+        &mut self, request: &Transact, scope: Option<ScopedTransact<'_>>, owner: [u8; 32], command: FundingCommand,
+        managed: Option<&workload::ManagedAppointment>,
+    ) -> Result<Ordered> {
         self.refresh().await?;
         let clock = Arc::clone(&self.decision_clock);
         if command.is_appointment() && !self.supports_funded_appointment() {
@@ -91,35 +118,52 @@ impl MultiDatabase {
             else { self.write_features() };
         let writer = self.writer.as_mut().ok_or_else(no_writer)?;
         let decide = |pipeline: &mut TransactPipeline, frame: Frame, reads: &ReadSet|
-            pipeline.decide_funded(frame.position, request, reads, now, features, &claims, scope, funding, record_limit);
-        let decision = resolve_at_next(writer, coordinates, false, &buffers, request, scope, &mut held, decide).await?;
+            pipeline.decide_funded(frame, request, reads, now, features, &claims, scope, funding, record_limit);
+        let decision = resolve_at_next(writer, coordinates, command.takes_terminal(), &buffers, request, scope, &mut held, decide)
+            .await?;
         let mut write = match plan(decision, tenure, generation, coordinates)?.holding(held) {
-            Planned::Answer(receipt) => return self.project_receipt(receipt, scope),
+            Planned::Answer(receipt) => return self.project_receipt(receipt, scope).map(Ordered::Published),
             Planned::Append(write) => write,
         };
-        let funded = match &write.entry.record {
+        let original = match &write.entry.record {
             Record::Tx { payload, .. } => match TransactionRecord::decode(payload)? {
-                TransactionRecord::Tx(tx) => tx.funded_guard()?,
+                TransactionRecord::Tx(tx) => tx,
                 _ => return Err(order_error("The funded command must append one resolved transaction")),
             },
             _ => return Err(order_error("The funded command must append one transaction envelope")),
         };
+        let guard = original.funded_guard()?;
         let at = write.at;
-        let Some((_, decision_before, cutoff)) = funded else {
-            return self.project_receipt(receipt_for(self.commit_one(tenure, write).await?.1, coordinates.position(at)?, &request.key)?, scope);
-        };
-        let admit_before = managed.map_or(decision_before, |appointment| decision_before.min(appointment.expires_at()));
-        if let Some(appointment) = managed {
-            self.check_managed_appointment(tenure.epoch, appointment, observed).await?;
+        if let Some((_, decision_before, cutoff)) = guard {
+            let admit_before = managed.map_or(decision_before, |appointment| decision_before.min(appointment.expires_at()));
+            if let Some(appointment) = managed {
+                self.check_managed_appointment(tenure.epoch, appointment, observed).await?;
+            }
+            self.admit_timed(admit_before, cutoff).await?;
+            write.admit_before = Some(admit_before);
         }
-        self.admit_timed(admit_before, cutoff).await?;
-        write.admit_before = Some(admit_before);
         let (_, receipts) = self.commit_one(tenure, write).await?;
-        let durable_by = crate::signed_time::fresh(self.options.stamps.as_ref()).await?;
-        if durable_by.upper >= cutoff.before() {
-            return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.clock/durability-unproven",
-                "The funded record is durable, but signed time cannot place it within the journal cutoff"));
+        if original.before.is_none() {
+            return self.project_receipt(receipt_for(receipts, coordinates.position(at)?, &request.key)?, scope)
+                .map(Ordered::Published);
         }
-        self.project_receipt(receipt_for(receipts, coordinates.position(at)?, &request.key)?, scope)
+        Ok(Ordered::Pending(PendingOriginal { at, tenure, coordinates, guarded: guard.is_some() }))
+    }
+
+    /// Appends the pending original's terminal at its reserved slot.
+    async fn settle_funded(
+        &mut self, original: PendingOriginal, request: &Transact, scope: Option<ScopedTransact<'_>>,
+    ) -> Result<Receipt> {
+        let PendingOriginal { at, tenure, coordinates, guarded } = original;
+        // Settles only on a stamp drawn after the acknowledgement; without one the original's durability is unproven.
+        let upper = match guarded {
+            true => crate::signed_time::fresh(self.options.stamps.as_ref()).await.map_or(Timestamp::MAX, |stamp| stamp.upper),
+            false => Timestamp::MAX,
+        };
+        let (terminal, _) = self.decide_terminal(tenure, at, upper)
+            .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))?;
+        let terminal_at = terminal.at;
+        let (_, receipts) = self.commit_one(tenure, terminal).await?;
+        self.project_receipt(receipt_for(receipts, coordinates.position(terminal_at)?, &request.key)?, scope)
     }
 }

@@ -12,14 +12,21 @@ use rtdb_types::{EntityId, StructFields, TableRef, Value};
 use super::*;
 use crate::{DomainOptions, DomainStorage};
 
-/// Signs whatever interval `(lower, upper)` the test last set, over the challenge it is asked.
+/// Signs the intervals `(lower, upper)` the test queued, in order, repeating the last, over the challenge it is asked.
 #[derive(Default)]
-struct Stamps(std::sync::Mutex<Option<(Timestamp, Timestamp)>>);
+struct Stamps(std::sync::Mutex<std::collections::VecDeque<(Timestamp, Timestamp)>>);
+
+impl Stamps {
+    fn sign(&self, intervals: &[(i64, i64)]) {
+        *self.0.lock().unwrap() = intervals.iter().map(|&(lower, upper)| (Timestamp(lower), Timestamp(upper))).collect();
+    }
+}
 
 #[async_trait::async_trait]
 impl crate::StampSource for Stamps {
     async fn stamp(&self, challenge: [u8; 32]) -> Result<crate::SignedTime> {
-        let (lower, upper) = self.0.lock().unwrap()
+        let mut queued = self.0.lock().unwrap();
+        let (lower, upper) = if queued.len() > 1 { queued.pop_front() } else { queued.front().copied() }
             .ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.clock/unavailable", "No signed time"))?;
         Ok(crate::SignedTime { challenge, lower, upper })
     }
@@ -416,7 +423,7 @@ async fn a_timed_store_decision_is_admitted_only_while_signed_time_precedes_it()
     let log = cell.log(DATABASE).await;
     let writer = cell.writer(DATABASE, &log, 1).await;
     let cutoff = rtdb_types::TimedJournalCutoff::new(Timestamp(120), [9; 32]).unwrap();
-    let signed = |lower, upper| *cell.stamps.0.lock().unwrap() = Some((Timestamp(lower), Timestamp(upper)));
+    let signed = |lower, upper| cell.stamps.sign(&[(lower, upper)]);
 
     signed(90, 99);
     assert!(writer.admit_timed(Timestamp(100), cutoff).await.is_ok());
@@ -426,25 +433,81 @@ async fn a_timed_store_decision_is_admitted_only_while_signed_time_precedes_it()
     assert_eq!(writer.admit_timed(Timestamp(130), cutoff).await.unwrap_err().code, "rtdb.clock/decision-late");
 }
 
+/// The offer a booking issues runs from the signed reading 2s to its cutoff 3s.
+const OFFER_CUTOFF: i64 = 3_000_000;
+const IN_OFFER: (i64, i64) = (2_100_000, 2_100_010);
+
+fn funded(key: u8) -> Transact {
+    let mut request = put(key, i64::from(key), "funded");
+    request.require.push(rtdb_tx::transact::DECISION_CLOCK_OFFER.into());
+    request
+}
+
+/// A booking of `funded(2)` against a fresh predecessor, at signed time 1s.
+async fn booked(cell: &Cell, writer: &mut MultiDatabase) -> rtdb_tx::transact::FundingCommand {
+    use rtdb_tx::transact::FundingCommand;
+    let predecessor = writer.transact(&put(1, 1, "predecessor")).await.unwrap().basis;
+    cell.at(1_000_000);
+    cell.stamps.sign(&[(1_000_000, 1_000_010)]);
+    let booking = writer.transact_funded_serial(&funded(2), None, [3; 32], FundingCommand::Book { predecessor, booking: [7; 16] }, None)
+        .await.unwrap();
+    assert!(matches!(booking.outcome, rtdb_tx::transact::Outcome::Then), "{booking:?}");
+    assert!(booking.decision_clock.is_some_and(|offer| offer.before() == Timestamp(OFFER_CUTOFF)));
+    cell.at(IN_OFFER.0);
+    FundingCommand::Consume { booking: [7; 16] }
+}
+
 #[tokio::test]
-async fn funded_dispatch_decides_against_the_residence_stamp_clock() {
+async fn a_funded_booking_settles_when_signed_time_places_it_within_the_cutoff() {
     let cell = Cell::new();
     let log = cell.log(DATABASE).await;
     let mut writer = cell.writer(DATABASE, &log, 1).await;
     assert!(writer.supports_funded_transact() && writer.supports_funded_appointment());
-    let original = writer.transact(&put(1, 1, "original")).await.unwrap();
-    *cell.stamps.0.lock().unwrap() = Some((Timestamp(90), Timestamp(99)));
+    let consume = booked(&cell, &mut writer).await;
 
-    let clock = writer.decision_clock();
-    assert!(clock.funded_offers_for(*DATABASE.as_bytes()).await);
-    let first = clock.observe().await.unwrap();
-    assert_eq!(first.instant, Timestamp(90), "an observation is the signed lower bound");
-    assert!(clock.observe().await.unwrap().sequence > first.sequence, "the residence's clock keeps its sequence");
+    cell.stamps.sign(&[IN_OFFER]);
+    let head = writer.state().head;
+    let receipt = writer.transact_funded_serial(&funded(2), None, [3; 32], consume, None).await.unwrap();
+    assert!(matches!(receipt.outcome, rtdb_tx::transact::Outcome::Then), "{receipt:?}");
+    assert_eq!(writer.state().head, Lsn(head.0 + 2), "the original and its terminal");
+    assert_eq!(writer.tx_status(&[2; 16]).await.unwrap().basis, receipt.basis, "the receipt publishes at the terminal");
+}
 
-    let command = rtdb_tx::transact::FundingCommand::Book { predecessor: original.basis, booking: [7; 16] };
-    let booked = writer.transact_funded_serial(&put(2, 2, "booking"), None, [3; 32], command, None).await;
-    assert!(booked.as_ref().err().is_none_or(|error| error.category != AnomalyCategory::Unsupported),
-        "funded dispatch no longer refuses as unsupported: {booked:?}");
+#[tokio::test]
+async fn a_funded_original_durable_too_late_is_refused_and_not_booked() {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, &log, 1).await;
+    let consume = booked(&cell, &mut writer).await;
+
+    // Observe and admit in time; the stamp after the acknowledgement reaches the cutoff.
+    cell.stamps.sign(&[IN_OFFER, IN_OFFER, (IN_OFFER.0, OFFER_CUTOFF)]);
+    let receipt = writer.transact_funded_serial(&funded(2), None, [3; 32], consume, None).await.unwrap();
+    let rtdb_tx::transact::Outcome::Refused { error } = &receipt.outcome else { panic!("{receipt:?}") };
+    assert_eq!(error.code, rtdb_tx::transact::LATE_DURABILITY);
+
+    cell.stamps.sign(&[IN_OFFER]);
+    let again = writer.transact_funded_serial(&funded(2), None, [3; 32], consume, None).await.unwrap();
+    assert_eq!(again.basis, receipt.basis, "the refused booking replays its refusal rather than booking again");
+}
+
+#[tokio::test]
+async fn a_funded_original_left_pending_by_a_crash_is_refused_by_the_next_term() {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, &log, 1).await;
+    let consume = booked(&cell, &mut writer).await;
+
+    cell.stamps.sign(&[IN_OFFER]);
+    let ordered = writer.order_funded(&funded(2), None, [3; 32], consume, None).await.unwrap();
+    assert!(matches!(ordered, super::funded::Ordered::Pending(_)), "a consumption waits for its terminal");
+    drop(writer);
+    log.release(Epoch(1), None).await.unwrap();
+
+    let mut successor = cell.writer(DATABASE, &log, 2).await;
+    let receipt = successor.tx_status(&[2; 16]).await.unwrap();
+    let rtdb_tx::transact::Outcome::Refused { error } = &receipt.outcome else { panic!("{receipt:?}") };
+    assert_eq!(error.code, rtdb_tx::transact::LATE_DURABILITY);
 }
 
 #[test]

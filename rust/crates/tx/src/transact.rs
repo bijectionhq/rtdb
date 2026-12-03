@@ -50,7 +50,7 @@ use receipts::{StoredReceipt, conflicting_key, replay, unknown_receipt, validate
 pub use receipts::{InstalledReceipt, Lookup};
 pub use erase_apply::ReceiptUpdate;
 mod state;
-pub use state::{Applied, PreparedAppend, Resolved, TransactState};
+pub use state::{Applied, LATE_DURABILITY, PreparedAppend, Resolved, TransactState};
 mod store_apply;
 mod store_bound_group;
 mod store_clock;
@@ -774,6 +774,13 @@ impl ResolvedTransact {
     }
 
     pub fn receipt_namespace(&self) -> Option<[u8; 32]> { self.receipt_namespace }
+
+    /// The deadline a funded original's terminal settles against: the journal cutoff, or for a decision already
+    /// refused, its own system time, so that its terminal refuses.
+    pub(crate) fn funded_before(&self) -> Result<Option<Timestamp>> {
+        if !self.receipt.decision_clock.is_some_and(|funding| funding.takes_terminal()) { return Ok(None); }
+        Ok(Some(self.funded_guard()?.map_or(self.receipt.system_time, |(_, _, cutoff)| cutoff.before())))
+    }
 
     pub fn funded_guard(&self) -> Result<Option<(Timestamp, Timestamp, rtdb_types::TimedJournalCutoff)>> {
         if let Some(funding) = self.receipt.decision_clock

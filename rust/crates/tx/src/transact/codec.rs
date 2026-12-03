@@ -241,7 +241,7 @@ impl ResolvedTransact {
             )?;
             if request.key != self.receipt.key
                 || request.logical_sha256()? != self.fingerprint
-                || self.before.is_some()
+                || self.before != self.funded_before()?
                 || self.workload.is_some()
                 || self.receipt.erasure.is_some()
                 || (funding.booked()

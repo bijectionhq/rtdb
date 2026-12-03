@@ -393,14 +393,22 @@ pub(super) fn with_store_reading(receipt: &Receipt, effects: &[Effect]) -> Vec<E
         .into_iter().chain(effects.iter().cloned()).collect()
 }
 
+/// The refusal of a funded original whose terminal found it durable too late to spend its offer.
+pub const LATE_DURABILITY: &str = "rtdb.clock/late-durability";
+
 pub(super) fn refused_terminal(original: &Receipt, position: u64) -> Receipt {
     let mut receipt = original.clone();
     receipt.basis = Basis::new(receipt.basis.incarnation(), position);
     receipt.erasure = None;
     if !matches!(receipt.outcome, Outcome::Refused { .. }) {
         receipt.outcome = Outcome::Refused {
-            error: Anomaly::new(AnomalyCategory::Conflict, "rtdb/timed-transaction-refused",
-                "The original transaction lacks timely durable acknowledgement"),
+            error: if receipt.decision_clock.is_some() {
+                Anomaly::new(AnomalyCategory::Conflict, LATE_DURABILITY,
+                    "Signed time cannot place the funded original's durability within its journal cutoff")
+            } else {
+                Anomaly::new(AnomalyCategory::Conflict, "rtdb/timed-transaction-refused",
+                    "The original transaction lacks timely durable acknowledgement")
+            },
         };
     }
     receipt

@@ -41,6 +41,10 @@ pub(super) struct Appointment {
     stage: AppointmentStage,
 }
 
+impl Appointment {
+    pub(super) fn spends(&self) -> bool { !matches!(self.stage, AppointmentStage::Prepared) }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 enum AppointmentStage {
     Prepared,
@@ -368,7 +372,7 @@ impl FundedReceipt {
             AppointmentStage::Consumed { .. } => (AppointmentCommand::Consume { booking: self.booking, intent: state.intent }, current),
         };
         if tx.receipt_namespace.is_some_and(|namespace| namespace != self.owner)
-            || tx.before.is_some() || tx.workload.is_some() || receipt.erasure.is_some()
+            || tx.before != tx.funded_before()? || tx.workload.is_some() || receipt.erasure.is_some()
             || receipt.key != request.key || request.logical_sha256()? != tx.fingerprint || order != current
             || !self.appointment_valid(cut) || matches!(receipt.outcome, Outcome::Refused { .. })
             || tx.receipt_namespace.is_some() && !self.managed_appointment_time_valid(cut)

@@ -304,13 +304,15 @@ impl TransactPipeline {
         }, reads, None)
     }
 
-    /// A funded decision publishes at its own position.
+    /// A funded decision that spends an offer ([`crate::transact::FundingCommand::takes_terminal`]) takes a [`Frame::timed`]: its
+    /// original is pending until the terminal settles it. A booking or a prepared appointment publishes at its own
+    /// position.
     #[allow(clippy::too_many_arguments)]
     pub fn decide_funded(
-        &mut self, position: u64, request: &Transact, reads: &ReadSet, now: Timestamp, features: &[&str], claims: &dyn ClaimVerifier,
+        &mut self, frame: Frame, request: &Transact, reads: &ReadSet, now: Timestamp, features: &[&str], claims: &dyn ClaimVerifier,
         authority: Option<ScopedTransact<'_>>, funding: FundingInput, record_limit: usize,
     ) -> Result<Decision> {
-        self.decide_with(Frame::at(position), Input {
+        self.decide_with(frame, Input {
             request, position: 0, now, features, claims, authority, workload: None, funding: Some(funding),
             timed_store: None, derive_work_capacity: MAX_ORDERED_DERIVE_WORK,
         }, reads, Some(record_limit))
@@ -468,7 +470,7 @@ impl TransactPipeline {
             return Err(order_error("A timed write reserves its terminal position directly after its own, and no other decision does"));
         }
         let (cut, meta) = (prepared.cut, Arc::clone(&prepared.meta));
-        let entry = if funding.is_some() {
+        let entry = if funding.is_some() && !timed {
             Entry::Funded { record: prepared.record }
         } else if timed {
             // Kept to derive the terminal record; the in-flight copy is folded on acknowledgement.

@@ -26,6 +26,7 @@ pub(super) fn decide_request(view: &View<'_>, input: Input<'_>) -> Result<Decisi
     let appointment = funding.filter(|input| input.is_appointment());
     let funding = funding.filter(|input| !input.is_appointment());
     let funded_request = funding.is_some() || appointment.is_some();
+    let funded_terminal = funding.or(appointment).is_some_and(FundingInput::takes_terminal);
     if appointment.is_some() && (authority.is_some() || workload.is_some()) {
         return Err(appointment_invalid());
     }
@@ -137,7 +138,7 @@ pub(super) fn decide_request(view: &View<'_>, input: Input<'_>) -> Result<Decisi
         if position <= head.basis.position() {
             return Err(Anomaly::fault("rtdb/transaction-order", "The append must follow the applied prefix"));
         }
-        let receipt_position = if before.is_some() {
+        let receipt_position = if before.is_some() || funded_terminal {
             position.checked_add(1).ok_or_else(|| {
                 Anomaly::fault("rtdb/transaction-order", "The proposed transaction has no terminal position")
             })?
@@ -239,10 +240,14 @@ pub(super) fn decide_request(view: &View<'_>, input: Input<'_>) -> Result<Decisi
     if validation {
         return Ok(Decision::Answer(receipt));
     }
-    let tx = ResolvedTransact {
+    let mut tx = ResolvedTransact {
         fingerprint, receipt, effects, before, receipt_namespace, admitted_at: now, workload: family,
         workload_digest, request: Some(canonical_request), timed_store: None,
     };
+    if funded_terminal {
+        // The original stays pending until its terminal settles its durability against the journal cutoff.
+        tx.before = Some(tx.funded_before()?.unwrap_or(cut.system_time));
+    }
     Ok(Decision::Append { position, tx, cut })
 }
 

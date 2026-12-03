@@ -17,6 +17,12 @@ pub enum FundingCommand {
 
 impl FundingCommand {
     pub fn is_appointment(self) -> bool { matches!(self, Self::Appointment(_)) }
+
+    /// Whether the decision's original reserves the adjacent terminal ([`Frame::timed`]): every funded decision
+    /// that spends an offer, whose durability within the journal cutoff its terminal settles.
+    pub fn takes_terminal(self) -> bool {
+        !matches!(self, Self::Book { .. } | Self::Appointment(AppointmentCommand::Prepare { .. }))
+    }
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -91,6 +97,10 @@ impl FundingInput {
 
     pub fn is_appointment(self) -> bool { matches!(self, Self::Appointment { .. }) }
 
+    pub fn takes_terminal(self) -> bool {
+        !matches!(self, Self::Book { .. } | Self::Appointment { command: AppointmentCommand::Prepare { .. }, .. })
+    }
+
     /// Samples the clock evidence a funded decision needs. `set` is prefetched at the durable
     /// head with the request's receipt and the predecessor's batch time
     /// ([`TransactState::funding_read_keys`]); evidence it cannot read is left unset.
@@ -123,7 +133,8 @@ impl FundingInput {
                 *certificate = None;
                 if let Some(offer) = original && let Ok(sample) = clock.observe().await {
                     *observed = Some(sample);
-                    *certificate = clock.funded_certificate(offer.original, sample);
+                    // The certificate names the offer as it was issued; the sample only places the consumption in time.
+                    *certificate = clock.funded_certificate(offer.original, offer.clock.issued);
                 }
             }
             Self::Appointment { owner, command, sample, managed_until } => {
@@ -174,6 +185,15 @@ impl FundedReceipt {
     pub fn reading(&self) -> Timestamp { self.clock.reading }
     pub fn before(&self) -> Timestamp { self.clock.before }
     pub fn belongs_to(&self, owner: [u8; 32]) -> bool { self.owner == owner }
+
+    /// Whether the record spends the offer, and so stays pending until its terminal.
+    pub(in crate::transact) fn takes_terminal(&self) -> bool {
+        match self.phase {
+            Phase::Booked => false,
+            Phase::Terminal { .. } => true,
+            Phase::Appointment(state) => state.spends(),
+        }
+    }
 
     pub(super) fn booked(&self) -> bool {
         matches!(self.phase, Phase::Booked) || self.is_pending_appointment()
