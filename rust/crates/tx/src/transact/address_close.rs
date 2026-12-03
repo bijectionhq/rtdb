@@ -17,8 +17,10 @@ pub(super) mod marker;
 mod retirement;
 pub(super) mod scan;
 pub(super) mod settlement;
+mod survivor;
 pub use retirement::{EpochCloseRetirementRequest, EpochRetirementProfile, FactCloseRetirementRequest, OriginalEpochClose, OriginalFactClose};
 pub use scan::NativeClosureCoverage;
+pub use survivor::{OriginalClosureRequest, OriginalNativeReadiness};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct ClosureRoute {

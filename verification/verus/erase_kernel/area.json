@@ -5,6 +5,8 @@
     "--crate-type=lib"
   ],
   "required_functions": {
+    "proof::survivor_readiness::confirms_survivor_readiness": "rust/crates/node/src/serving/custody_release/survivor_readiness/admission.rs",
+    "proof::early_survivors_require_the_mounted_writer_and_the_exact_cut": "verification/verus/erase_kernel/proof.rs",
     "proof::closure_floor::covers_closure_floor": "rust/crates/index/src/branches/store/closure_fence/admission.rs",
     "proof::a_retained_raw_basis_cannot_use_a_later_settlement": "verification/verus/erase_kernel/proof.rs",
     "proof::marker_emission::marker_inventory_start": "rust/crates/tx/src/transact/address_close/marker/emission.rs",
@@ -61,6 +63,22 @@
     "proof::recovered_census_keeps_the_closing_store_cut_and_the_older_cut_distinct": "verification/verus/erase_kernel/proof.rs"
   },
   "controls": {
+    "serve_survivors_from_another_native_cut": {
+      "mutate": [
+        {
+          "file": "rust/crates/node/src/serving/custody_release/survivor_readiness/admission.rs",
+          "find": "    same_writer && same_native_cut && exact_signed_attestation\n}",
+          "replace": "    same_writer && exact_signed_attestation\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/node/src/serving/custody_release/survivor_readiness/admission.rs",
+          "function": "confirms_survivor_readiness",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "serve_a_raw_basis_before_settlement": {
       "mutate": [
         {

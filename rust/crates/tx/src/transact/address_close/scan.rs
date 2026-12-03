@@ -61,9 +61,10 @@ struct NativeCompletion {
     coverage: NativeCoverage,
 }
 
-/// A checked live Original's complete native route roster for one close.
-/// It binds the effects at that close, independently of custody readiness.
-#[derive(Clone, Copy, PartialEq, Eq, Serialize)]
+/// A checked live Original's complete native route roster and installed
+/// custody fence for one close. External survivors have separate evidence.
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct NativeClosureCoverage {
     pub observed_at: u64,
     pub commitment: [u8; 32],

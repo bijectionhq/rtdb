@@ -12,6 +12,7 @@ mod derivative_retirement;
 mod epoch_retirement;
 mod mounted;
 mod original;
+mod survivor_readiness;
 pub use derivative_retirement::{
     DerivativeGeneration, DerivativeKeyDisposition, DerivativeRetirementMode, FactDerivativeRetirement,
     FactDerivativePage, FactDerivativePageRequest, FactRetirementFrame, RetiredFactCloseRequest,
@@ -35,6 +36,7 @@ pub use original::{
     InheritedContributor, InheritedFamily, InheritedFamilyPoint, OriginalReceipt, OriginalWriterPoint,
     original_writer_commitment, same_original_installation,
 };
+pub use survivor_readiness::{ClosureSurvivorAttestation, ClosureSurvivorRequest, DerivativeEnrollmentSeal};
 
 pub use rtdb_index::branches::{
     CustodyCarrierAuthority, CustodyReleasePhase, CustodyReleaseRegistration, CustodyResponseAdmission, CustodyResponsePart,

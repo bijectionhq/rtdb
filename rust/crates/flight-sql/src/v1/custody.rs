@@ -10,13 +10,13 @@ use rtdb_node::{
     Database, DatabaseAccess, SessionIdentity, SystemClock,
     serving::ServingDriver,
     serving::custody_release::{
-        CustodyCarrierAuthority, CustodyContributors, CustodyProviderInstallation,
+        ClosureSurvivorAttestation, CustodyCarrierAuthority, CustodyContributors, CustodyProviderInstallation,
         CustodyProviderMount, CustodyReleasePhase, CustodyReleaseRegistration,
-        CustodyResponseAdmission, CustodyResponseOwner, CustodyResponsePart, EpochRetirementFrame, FactRetirementFrame,
+        CustodyResponseAdmission, CustodyResponseOwner, CustodyResponsePart, DerivativeEnrollmentSeal, EpochRetirementFrame, FactRetirementFrame,
         MountedEpochRetirement, MountedFactRetirement, OriginalReceipt, RetiredEpochSource, RetiredFactCloseRequest,
     },
 };
-use rtdb_tx::transact::{ClosureRoute, CustodyGroupId, CustodyOccurrence, EpochCloseRetirementRequest, FactCloseRetirementRequest, Op, Outcome, Transact};
+use rtdb_tx::transact::{ClosureRoute, CustodyGroupId, CustodyOccurrence, EpochCloseRetirementRequest, FactCloseRetirementRequest, Op, OriginalClosureRequest, Outcome, Transact};
 use rtdb_types::{TableRef, Timestamp, rtdb_v1::Basis};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -335,6 +335,10 @@ enum Request {
         revoked_at: Vec<u8>,
         inventory_sha256: [u8; 32],
     },
+    ClosureSurvivorsReady {
+        close: OriginalClosureRequest,
+        local_enrollment: DerivativeEnrollmentSeal,
+    },
     FactCloseDerivativesRetired {
         close: FactCloseRetirementRequest,
     },
@@ -364,7 +368,7 @@ impl Request {
         match self {
             Self::ResolveScoped { .. } | Self::ResolveScopedOccurrences { .. }
             | Self::CheckScoped(_) | Self::AdmitScoped(_) => Some(OriginalCustodyOperation::Release),
-            Self::Dispose { .. } | Self::Drained { .. } | Self::FactCloseDerivativesRetired { .. }
+            Self::Dispose { .. } | Self::Drained { .. } | Self::ClosureSurvivorsReady { .. } | Self::FactCloseDerivativesRetired { .. }
             | Self::RetiredFactCloseDerivativesRetired(_)
             | Self::EpochCloseDerivativesRetired { .. } | Self::RetiredEpochCloseDerivativesRetired { .. }
             | Self::PredecessorEpochDerivativesRetired { .. } | Self::RetiredPredecessorEpochDerivativesRetired { .. } =>
@@ -475,6 +479,7 @@ enum Reply {
     Drain {
         drained: bool,
     },
+    ClosureSurvivors { readiness: Option<ClosureSurvivorAttestation> },
 
 }
 
@@ -1085,6 +1090,9 @@ impl Service {
                     )
                     .await
                     .map_err(error::anomaly)?,
+            },
+            Request::ClosureSurvivorsReady { close, local_enrollment } => Reply::ClosureSurvivors {
+                readiness: mounted.closure_survivors_ready(close, local_enrollment).await.map_err(error::anomaly)?,
             },
             Request::FactCloseDerivativesRetired { .. } | Request::RetiredFactCloseDerivativesRetired(_)
                 | Request::EpochCloseDerivativesRetired { .. } | Request::RetiredEpochCloseDerivativesRetired { .. }

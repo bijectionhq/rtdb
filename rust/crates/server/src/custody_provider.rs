@@ -5,7 +5,7 @@ use rtdb_columnar::MemoryBudget;
 use rtdb_flight_sql::OriginalFamilyReadbackLayout;
 use rtdb_format::config::{Yaml, YamlFields};
 use rtdb_node::serving::custody_release::{
-    CarrierObservation, CustodyCarrierAuthority, CustodyProviderInstallation,
+    CarrierObservation, ClosureSurvivorAttestation, ClosureSurvivorRequest, CustodyCarrierAuthority, CustodyProviderInstallation,
     CustodyReleaseRegistration, CustodyResponsePart, EpochDerivativePage, EpochDerivativePageRequest,
     FactDerivativePage, FactDerivativePageRequest,
     InheritedFamily, InheritedFamilyPoint,
@@ -248,6 +248,7 @@ enum Observation {
         authority: CustodyCarrierAuthority,
         registration: CustodyReleaseRegistration,
     },
+    ClosureSurvivors { request: ClosureSurvivorRequest },
     FactCloseDerivativeRetirementPage {
         request: FactDerivativePageRequest,
     },
@@ -451,6 +452,15 @@ fn open_response<T: DeserializeOwned>(key: &[u8; 32], request: &[u8], body: &[u8
 
 #[async_trait::async_trait]
 impl OriginalCarrierObservations for Provider {
+    async fn closure_survivors(
+        &self,
+        request: &ClosureSurvivorRequest,
+        cancellation: &CancellationToken,
+    ) -> Result<Option<ClosureSurvivorAttestation>> {
+        if !request.matches_presenter(self.authority) { return Err(unavailable()); }
+        self.observe(Observation::ClosureSurvivors { request: request.clone() }, cancellation).await
+    }
+
     async fn fact_close_derivative_retirement_page(
         &self,
         request: &FactDerivativePageRequest,

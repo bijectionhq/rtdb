@@ -529,6 +529,27 @@ Each live, retired or predecessor epoch derivative page also carries `presenter_
 A predecessor page uses the same written Basis as the predecessor inventory request, whose retired cuts and physical route roster are joined separately.
 RTDB rechecks the full mounted writer fence and the ordered close after live retirement observations and checks the full presenter fence around retired scans.
 
+#### Live survivor readiness
+
+The managed `Dispose` grant or the authenticated Original owner can request `closure_survivors_ready` on `rtdb.custody.v1.Release`.
+The action takes `close: {"epoch": {...}}` or `close: {"fact": {...}}` with the same live Original close fields, and `local_enrollment: {"count": n, "sha256": [...]}`.
+Compute the local seal over `bijection.owned.closure-local-enrollment.v1` followed by a zero byte and the distinct, locally authenticated Bijection publication fingerprints, in ascending byte order.
+The empty enrollment uses the hash of the domain alone.
+
+RTDB first checks the Original close, its custody settlement and every native route receipt at one captured basis.
+It contacts the commissioned provider only for a complete native roster in one written partition.
+The signed HTTPS `closure_survivors` request contains the mounted `authority`, `presenter_written`, `close`, `native` and `local_enrollment` in `request`.
+`native` carries the frozen `routes`, `policy_sha256`, `routes_sha256` and `coverage`, which contains `observed_at` and `commitment`.
+Open the independently frozen physical inventory for that exact close. Match the seal against the local Bijection publication population within that inventory.
+Authenticate each old generation's exclusion from new serving and the exact selected survivor generation covering its accepted occurrences at `native.coverage.observed_at`.
+Sign `null` while any inventory, exclusion or survivor evidence is missing. Otherwise sign the echoed `request`, `generation_count`, `inventory_sha256` and `disposition_sha256`.
+The inventory commitment binds every generation in the frozen roster. The disposition commitment binds each old generation, its ordered serving exclusion and the selected survivor publication and covered close at the requested basis.
+An empty physical inventory needs its independently authenticated empty seal. Evidence of an absent or destroyed key alone cannot attest a survivor.
+
+RTDB rechecks the mounted writer and the same native cut after the signed response. Flight returns one result with `readiness`, which is either the bound attestation or `null`.
+The fenced Kernel writes its exact guarded `owned.closure-settlement.v1` point using that evidence. RTDB verifies the receipt at ordering, clears the exact pending point and advances the partition's raw-read floor in that append.
+Retirement still uses the separate deadline protocol and its quorum destruction terminal. The serving attestation can be issued before the hold window drains and before physical destruction.
+
 All four epoch retirement actions stream `{"state":"page","route":{...},"keys":[...],"exhausted":false}` followed by `{"state":"retired","receipt":{...}}` or `{"state":"pending"}`.
 A page has at most 64 terminals in increasing reader-key fingerprint order within its route. Routes are visited in their canonical order and each ends with `exhausted: true`, including an authenticated empty route. The predecessor receipt carries `predecessor_source` so the streamed roster can be checked against the exact predecessor commitment.
 The terminal retains the existing closing and physical source bindings. RTDB erases no key through the scan. It rechecks the mounted writer before emitting any terminal, and the client verifies both routed census commitments and the timed Original key observations before accepting clean end of stream.

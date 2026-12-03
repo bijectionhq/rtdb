@@ -8,7 +8,7 @@ use rtdb_columnar::MemoryBudget;
 use rtdb_storage::sealing::DeliveryDeadline;
 use rtdb_tx::transact::{
     ClosureRoute, EpochCloseRetirementRequest, FactCloseRetirementRequest, OriginalEpochClose, OriginalFactClose,
-    NativeClosureCoverage, TrustedCustodyAdmission,
+    NativeClosureCoverage, OriginalClosureRequest, TrustedCustodyAdmission,
 };
 use rtdb_types::Timestamp;
 use sha2::{Digest, Sha256};
@@ -17,6 +17,7 @@ use uuid::Uuid;
 use super::*;
 use super::derivative_retirement::FactRetirementScan;
 use super::epoch_retirement::{EpochEvidenceSource, EpochRetirement, page::confirms_mounted_epoch_terminal};
+use super::survivor_readiness::confirms_survivor_readiness;
 use crate::{
     Database, DatabaseCatalog,
     serving::{QuerySource, QueryView},
@@ -398,6 +399,28 @@ impl<'mount> MountedResponseRelease<'mount> {
             .await?;
         self.owner.with_live_mount(|| release.require_authority(authority))?;
         Ok(writer)
+    }
+
+    pub async fn closure_survivors_ready(
+        &self, close: OriginalClosureRequest, local_enrollment: DerivativeEnrollmentSeal,
+    ) -> Result<Option<ClosureSurvivorAttestation>> {
+        let installed = &self.owner.provider.installation;
+        let authority = installed.authority;
+        if close.original() != authority.incarnation || !local_enrollment.is_canonical() { return Ok(None); }
+        let release = self.release();
+        let attestation = self.while_mounted(async {
+            let (index, writer) = release.current_with_writer(authority).await?;
+            let observed_at = index.head().basis.position();
+            let Some(native) = close.native_readiness(&index, observed_at)? else { return Ok(None); };
+            drop(index);
+            let request = ClosureSurvivorRequest { authority, presenter_written: writer.written.to_bytes(), close, native, local_enrollment };
+            let Some(attestation) = installed.observations.closure_survivors(&request, self.cancellation).await? else { return Ok(None); };
+            let (index, after) = release.current_with_writer(authority).await?;
+            let exact = request.close.native_readiness(&index, observed_at)?.as_ref() == Some(&request.native);
+            Ok(confirms_survivor_readiness(writer == after, exact, attestation.matches(&request)).then_some(attestation))
+        }).await?;
+        self.owner.with_live_mount(|| release.require_authority(authority))?;
+        Ok(attestation)
     }
 
     pub async fn open_fact_retirement<'read>(

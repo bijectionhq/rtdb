@@ -126,6 +126,16 @@ pub trait OriginalCarrierObservations: Send + Sync {
         cancellation: &CancellationToken,
     ) -> Result<OriginalCarrierReceipt>;
 
+    /// Certify the complete frozen enrollment and its admitted survivors at
+    /// the specified Original cut, independently of physical key destruction.
+    async fn closure_survivors(
+        &self,
+        _request: &ClosureSurvivorRequest,
+        _cancellation: &CancellationToken,
+    ) -> Result<Option<ClosureSurvivorAttestation>> {
+        Ok(None)
+    }
+
     /// Reads the complete sealed residence record and the separately ordered key terminals.
     /// The Original adapter authenticates the fixed roster and its calculated R, every
     /// publication's wrapping key, the serving exclusion, survivor coverage for

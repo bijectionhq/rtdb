@@ -12,10 +12,20 @@ mod marker_emission;
 mod production;
 #[path = "../../../rust/crates/index/src/branches/store/closure_fence/admission.rs"]
 mod closure_floor;
+#[path = "../../../rust/crates/node/src/serving/custody_release/survivor_readiness/admission.rs"]
+mod survivor_readiness;
 
 use vstd::prelude::*;
 
 verus! {
+
+fn early_survivors_require_the_mounted_writer_and_the_exact_cut() {
+    let unchanged = survivor_readiness::confirms_survivor_readiness(true, true, true);
+    let successor = survivor_readiness::confirms_survivor_readiness(false, true, true);
+    let foreign_cut = survivor_readiness::confirms_survivor_readiness(true, false, true);
+    let unsigned = survivor_readiness::confirms_survivor_readiness(true, true, false);
+    assert(unchanged && !successor && !foreign_cut && !unsigned);
+}
 
 fn a_retained_raw_basis_cannot_use_a_later_settlement() {
     let before = closure_floor::covers_closure_floor(true, 9, 8);
