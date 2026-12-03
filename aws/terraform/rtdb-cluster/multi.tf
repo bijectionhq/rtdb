@@ -115,7 +115,12 @@ locals {
     exec /usr/local/bin/rtdb-multi "$@"
   SH
 
+  # No node id is passed: a node's `me` is its transport's SPKI digest, taken from the certificate the issuance
+  # function returns, so a separate id could only disagree with it.
   multi_identity_arguments = local.multi_services ? ["--trust", "trust.pem", "--identity-url", local.multi_identity_url] : []
+
+  # A node's `--keepers`, `<uuid>/<zone>@<host:port>,...`, from the Logkeeper module's keeper list.
+  multi_keepers = try(join(",", [for keeper in local.multi_config.logkeeper.keepers : "${keeper.id}/${keeper.zone}@${keeper.address}"]), null)
 
   multi_role_command = try({
     node = concat(["node"], local.multi_identity_arguments, [
@@ -125,10 +130,11 @@ locals {
       "--cache", local.multi_cache,
       "--peer", "0.0.0.0:${local.multi_peer_port}",
       "--peer-cache-port", tostring(local.multi_cache_port),
-      "--q-cell-ms", tostring(local.multi_config.limits.q_cell_ms),
+      "--keepers", local.multi_keepers,
+      # q: must equal every keeper's `[segments].quiet_ms` (output `multi_logkeeper.q_ms`).
+      "--q-cell-ms", tostring(local.multi_config.logkeeper.q_ms),
       "--quota-bytes", tostring(local.multi_config.limits.quota_bytes),
       "--max-record-bytes", tostring(local.multi_config.limits.max_record_bytes),
-      "--keepers", local.multi_config.logkeeper.keepers,
     ])
     worker = concat(["worker"], local.multi_identity_arguments, [
       "--registers", local.multi_registers,
@@ -155,9 +161,8 @@ locals {
 
   multi_environment = try({
     node = {
-      RTDB_ADVERTISE      = "1"
-      RTDB_CONFIGURATION  = local.multi_config.node_configuration_secret == null ? local.multi_node_configuration : null
-      LOGKEEPER_DISCOVERY = local.multi_config.logkeeper.discovery_domain
+      RTDB_ADVERTISE     = "1"
+      RTDB_CONFIGURATION = local.multi_config.node_configuration_secret == null ? local.multi_node_configuration : null
     }
     worker = {
       RTDB_ADVERTISE     = "1"

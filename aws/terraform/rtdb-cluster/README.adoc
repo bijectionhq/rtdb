@@ -38,7 +38,7 @@ Set `mode = "multi"` and `multi` to deploy one RTDB Multi cell (IDEAL draft 4, t
 One module instance is one cell.
 
 WARNING: Applying this version over a revision 3 cell is destructive: it removes the cell's DynamoDB P4 table and the reconcile service, and it needs operator sign-off before `apply`.
-The cell's Logkeeper journal is a separate Logkeeper `logkeeper-cluster` instance; pass its journal ID, its keepers' discovery domain and the anchor parameters in `multi.logkeeper`, and admit the `node` security group (output `multi_security_groups`) as a Logkeeper client there.
+The cell's Logkeeper journal is a separate Logkeeper `logkeeper-cluster` instance; pass its keeper list (each keeper's `id`, `zone` and `address`, in at least three zones) and the anchor parameters in `multi.logkeeper`, and admit the `node` security group (output `multi_security_groups`) as a Logkeeper client there.
 
 Pass a second AWS provider as `aws.replica`, configured for the recovery region; it must name a region other than the primary's.
 Every caller passes it, in either mode, because the module declares it as a configuration alias.
@@ -125,6 +125,7 @@ Keepers seal records at rest under daily epoch keys, which have their own key ho
 Only the keeper role may read, write, delete or list `keys/<cell>/logkeeper/` in that pair, and only it may encrypt and decrypt with the epoch key; the key policy denies every cryptographic operation to every other principal.
 The keeper role has nothing on the domain's buckets or key, and no RTDB role has anything on the pair or the epoch key.
 Pass the `multi_logkeeper` output (role, both bucket names, the prefix and both key ARNs) to the Logkeeper module.
+Its `q_ms` is the nodes' `--q-cell-ms` (`multi.logkeeper.q_ms`, default 10000): set every keeper's `[segments].quiet_ms` to the same value, since the two must match.
 
 === Network
 
@@ -138,6 +139,7 @@ This version destroys the cell's DynamoDB P4 table (`aws_dynamodb_table.multi`, 
 Get operator sign-off before applying it, and take any copy of the table you need first.
 Deletion protection on the table makes the apply fail until it is turned off outside Terraform.
 The inputs `multi.table`, `table_deletion_protection`, `reconcile`, `reconcile_domains`, `drill_names` and `logkeeper.archive_bucket` no longer exist.
+Nodes now serve through the Logkeeper adapter: `multi.logkeeper.keepers` is a list of `{id, zone, address}`, `multi.limits.q_cell_ms` moved to `multi.logkeeper.q_ms`, and `multi.limits.max_batch_bytes` and `multi.logkeeper.discovery_domain` no longer exist.
 
 === Applying over a pre-cutover Multi cluster
 

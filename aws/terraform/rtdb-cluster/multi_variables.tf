@@ -9,8 +9,8 @@ variable "multi" {
     - `pools`: the cell's pools, keyed by pool name, with the node and worker sizing of each. A pool's task roles are
       `rtdb.<cell>.<pool>.node` and `rtdb.<cell>.<pool>.worker`. The issuance function maps a role name to the
       certificate's `{cell, pool, role}`, with the reserved pool `*` for a cell-wide role (P6, OD-SP13).
-    - `journal_id`, `limits`: the application journal (hex) and the cell limits: `q_cell_ms` is the keepers' writer
-      silence `q`; the quota and record cap bound funded and timed Store writes.
+    - `journal_id`, `limits`: the application journal (hex), a node's `--journal`, and the cell limits, a node's
+      `--quota-bytes` and `--max-record-bytes`, which bound funded and timed Store writes.
     - `identity`: optional. An existing issuance function's URL and ARN and the cell's AWS Private CA, whose
       certificate and chain become every process's `--trust`. When null (the default), multi_identity.tf creates the
       cell's CA (`ca`) and issuance function (`issuer`), and every process defaults to them.
@@ -18,9 +18,11 @@ variable "multi" {
       SUBORDINATE is signed by `parent_arn`, the regional root, with `parent_signing_algorithm`.
     - `issuer`: the issuance function's package when `identity` is null: a zip whose root holds `bootstrap`, the
       `rtdb-identity-issuer` binary built for Linux arm64.
-    - `logkeeper`: the keepers nodes place segments on, `keepers` as `<uuid>/<zone>@<host:port>,...` with one or more
-      keepers in each of at least three zones (a node's `--keepers`), an optional `discovery_domain`, and the SSM
-      parameter ARNs of the journal anchors keyed by journal ID in hex (the cell journal and the region anchor
+    - `logkeeper`: the keepers nodes place segments on, from the Logkeeper module's keeper list: each keeper's `id`
+      (UUID), `zone` and `address` (`host:port`), in at least three distinct zones; the module renders them as a
+      node's `--keepers <uuid>/<zone>@<host:port>,...`. `q_ms` is the writer silence `q`, a node's `--q-cell-ms`; it
+      must equal every keeper's `[segments].quiet_ms` (output `multi_logkeeper.q_ms`). `anchor_parameter_arns` holds
+      the SSM parameter ARNs of the journal anchors keyed by journal ID in hex (the cell journal and the region anchor
       journal). Nodes also join `journal_client_security_group_id`.
     - `control_principals`: optional IAM principal ARNs, besides ECS tasks, that may assume the cell's `control`
       role, the only writer of `route/<cell>/` (multi_registers.tf).
@@ -49,7 +51,6 @@ variable "multi" {
     }))
     journal_id = string
     limits = object({
-      q_cell_ms        = number
       quota_bytes      = number
       max_record_bytes = number
     })
@@ -69,8 +70,13 @@ variable "multi" {
       filename = string
     }))
     logkeeper = object({
-      discovery_domain      = optional(string)
-      keepers               = string
+      keepers = list(object({
+        id      = string
+        zone    = string
+        address = string
+      }))
+      # Logkeeper's `Q_CELL_MS`, the keepers' default.
+      q_ms                  = optional(number, 10000)
       anchor_parameter_arns = map(string)
     })
     control_principals = optional(list(string), [])
@@ -153,7 +159,6 @@ variable "multi" {
 
   validation {
     condition = var.multi == null || try(
-      can(regex("^([0-9a-f-]{36}/[^/@,]+@[^,@]+)(,[0-9a-f-]{36}/[^/@,]+@[^,@]+)*$", var.multi.logkeeper.keepers)) &&
       length(var.multi.logkeeper.anchor_parameter_arns) > 0 &&
       alltrue([for principal in var.multi.control_principals : can(regex("^arn:[a-z0-9-]+:(iam|sts)::[0-9]{12}:.+$", principal))]) &&
       alltrue([for journal, arn in var.multi.logkeeper.anchor_parameter_arns :
@@ -161,7 +166,26 @@ variable "multi" {
       ]),
       false
     )
-    error_message = "Supply logkeeper.keepers as <uuid>/<zone>@<host:port>,..., the anchor parameter ARNs keyed by journal ID in hex, and IAM ARNs in control_principals."
+    error_message = "Supply the anchor parameter ARNs keyed by journal ID in hex, and IAM ARNs in control_principals."
+  }
+
+  validation {
+    condition = var.multi == null || try(
+      length(distinct([for keeper in var.multi.logkeeper.keepers : keeper.id])) == length(var.multi.logkeeper.keepers) &&
+      alltrue([for keeper in var.multi.logkeeper.keepers :
+        can(regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", keeper.id)) &&
+        can(regex("^[^/@,\\s]+$", keeper.zone)) &&
+        can(regex("^[^/@,\\s]+:[0-9]{1,5}$", keeper.address))
+      ]) &&
+      length(distinct([for keeper in var.multi.logkeeper.keepers : keeper.zone])) >= 3,
+      false
+    )
+    error_message = "Give logkeeper.keepers distinct lowercase UUIDs, each with a zone and a host:port address, in at least three distinct zones."
+  }
+
+  validation {
+    condition     = var.multi == null || try(var.multi.logkeeper.q_ms >= 1 && floor(var.multi.logkeeper.q_ms) == var.multi.logkeeper.q_ms, false)
+    error_message = "Give logkeeper.q_ms as whole positive milliseconds, equal to the keepers' [segments].quiet_ms."
   }
 
   validation {
