@@ -189,9 +189,10 @@ impl DomainStorage {
             .await.cloned()
     }
 
-    async fn open(&self, inc: Uuid, log: Option<LogHandle>, holder: Option<(Epoch, Arc<dyn rtdb_identity::Signer>)>) -> Result<MultiDatabase> {
-        let tenure = holder.as_ref().map(|(epoch, _)| *epoch);
-        let opener = if tenure.is_some() { ledger_key::Opener::Writer } else { ledger_key::Opener::Reader };
+    async fn open(
+        &self, inc: Uuid, log: Option<LogHandle>, holder: Option<Arc<dyn rtdb_identity::Signer>>, tenure: Option<Epoch>,
+    ) -> Result<MultiDatabase> {
+        let opener = if holder.is_some() { ledger_key::Opener::Writer } else { ledger_key::Opener::Reader };
         let cipher = self.ledger_key(opener).await?;
         let options = MultiOptions {
             database: inc,
@@ -214,7 +215,7 @@ impl DomainStorage {
             retired_generation_grace: self.options.retired_generation_grace,
             domain_storage: self.clone(),
             ledgers: Arc::new(match holder {
-                Some((_, signer)) => Ledgers::Holder(HolderLedgers {
+                Some(signer) => Ledgers::Holder(HolderLedgers {
                     database: KeyLedger::database(Arc::clone(&self.store), self.domain.as_str(), inc, Arc::clone(&cipher))?,
                     domain: KeyLedger::domain(Arc::clone(&self.store), self.domain.as_str(), cipher)?,
                     grace: self.options.retired_generation_grace,
@@ -247,12 +248,20 @@ impl DomainStorage {
         self.lease_ledger(inc).await?.end_lease(session).await
     }
 
-    /// The residence of `inc` under the Writer tenure the caller claimed at `epoch`. A fork child's first holder
-    /// appends the `Forked` basis its log's genesis commits to before the first `open_from_root`.
-    /// `signer` is the node identity's key, whose digest the log records as this holder's ballot identity; it signs the
-    /// grants the residence commits to its key ledgers.
-    pub async fn residence(&self, inc: Uuid, log: LogHandle, epoch: Epoch, signer: Arc<dyn rtdb_identity::Signer>) -> Result<MultiDatabase> {
-        let database = self.open(inc, Some(log), Some((epoch, signer))).await?;
+    /// A residence of `inc` that writes once [`MultiDatabase::open_writer`] installs it on a `Hot` head this node's CAS
+    /// won: the head's version is its fencing token, and the `Log` in `Won` is the only log it appends to.
+    /// `signer` is the node identity's key; it signs the grants the residence commits to its key ledgers.
+    pub async fn residence(&self, inc: Uuid, signer: Arc<dyn rtdb_identity::Signer>) -> Result<MultiDatabase> {
+        let database = self.open(inc, None, Some(signer), None).await?;
+        database.create_keys().await?;
+        Ok(database)
+    }
+
+    /// The residence of `inc` under the keepers Writer tenure the caller claimed at `epoch`, opened with
+    /// `open_from_root`: the claim-based path the test cells still drive, until they move onto `open_writer`.
+    #[doc(hidden)]
+    pub async fn claimed_residence(&self, inc: Uuid, log: LogHandle, epoch: Epoch, signer: Arc<dyn rtdb_identity::Signer>) -> Result<MultiDatabase> {
+        let database = self.open(inc, Some(log), Some(signer), Some(epoch)).await?;
         database.create_keys().await?;
         database.begin_fork(epoch).await?;
         Ok(database)
@@ -261,7 +270,7 @@ impl DomainStorage {
     /// A reader of `inc` that never claims, appends or creates keys. Without a log it has no root to open from:
     /// `open_from_root` refuses as unavailable.
     pub async fn scratch(&self, inc: Uuid, log: Option<LogHandle>) -> Result<MultiDatabase> {
-        self.open(inc, log, None).await
+        self.open(inc, log, None, None).await
     }
 
     /// Removes `inc`'s objects that no remaining root reaches; repeatable. The caller ends the log.

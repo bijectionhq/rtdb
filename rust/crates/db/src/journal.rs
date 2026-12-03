@@ -50,6 +50,30 @@ pub(crate) struct Seat {
     pub(crate) epoch: Epoch,
 }
 
+/// The log's linearizable head as a residence reads it: a seated writer's segment's `query`, or a keepers log's head.
+#[derive(Clone, Debug)]
+pub(crate) struct StreamHead {
+    pub(crate) head: Lsn,
+    pub(crate) last_masking: Lsn,
+    pub(crate) ended: bool,
+    pub(crate) released: bool,
+    /// The writer epoch this residence holds the log under, if it holds it.
+    holder: Option<Epoch>,
+    pub(crate) fork: Option<rtdb_stream_journal::ForkBasis>,
+}
+
+impl StreamHead {
+    fn of(head: HeadLin) -> Self {
+        let holder = (head.mine && head.kind == Some(rtdb_stream_journal::Tenure::Writer)).then_some(head.epoch).flatten();
+        Self { head: head.head, last_masking: head.last_masking, ended: head.ended, released: head.released, holder, fork: head.fork }
+    }
+
+    /// This residence holds the Writer tenure at `epoch` of a live log.
+    pub(crate) fn holds(&self, epoch: Epoch) -> bool {
+        !self.ended && !self.released && self.holder == Some(epoch)
+    }
+}
+
 /// A trim through one committed `Announce` that keeps a newer committed `Announce` as the replay root.
 pub(crate) struct CertifiedAnnounce {
     stream_id: StreamId,
@@ -132,25 +156,15 @@ impl Stream {
 
     /// Seated, the head is the writer's segment's `query`: its committed end, and the writer's own while it is
     /// unfenced.
-    pub(crate) async fn head_lin(&self) -> JournalResult<HeadLin> {
-        let Some(seat) = &self.seat else { return self.log()?.head_lin().await };
+    pub(crate) async fn head_lin(&self) -> JournalResult<StreamHead> {
+        let Some(seat) = &self.seat else { return self.log()?.head_lin().await.map(StreamHead::of) };
         let query = seat.log.query(seat.segment).await.map_err(|error| log_error(error, seat.epoch))?;
-        let writer_scope = self.log()?.keepers().scope().clone();
-        Ok(HeadLin {
+        Ok(StreamHead {
             head: query.commit,
             last_masking: query.last_masking.min(query.commit),
-            floor: Lsn(1),
-            epoch: Some(seat.epoch),
-            kind: Some(rtdb_stream_journal::Tenure::Writer),
-            mine: !query.fenced,
             ended: false,
-            holder_node: None,
-            writer: None,
             released: query.fenced,
-            released_to: None,
-            writer_scope,
-            archived: Lsn(0),
-            retained_bytes: None,
+            holder: (!query.fenced).then_some(seat.epoch),
             fork: None,
         })
     }

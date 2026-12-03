@@ -10,7 +10,7 @@ use rtdb_db::{DomainStorage, MultiDatabase};
 use rtdb_node::StampSource;
 use rtdb_directory::{Domain, Read, Table};
 use rtdb_identity::{NodeIdentity, Role, admit_roles};
-use rtdb_journal_logkeeper::{Epoch, Keepers, LogHandle};
+use rtdb_journal_logkeeper::{Keepers, LogHandle};
 use rtdb_server::config::NodeConfiguration;
 use rtdb_storage::disk_cache::DiskCache;
 use rtdb_types::{MemoryBudget, Result};
@@ -107,18 +107,11 @@ impl Residences for DomainResidences {
         let signer = self.signer.clone().ok_or_else(|| {
             rtdb_types::Anomaly::incorrect("rtdb.multi/no-signer", "A scratch residence cannot open a writer")
         })?;
-        let log = self.log(inc).ok_or_else(|| {
-            rtdb_types::Anomaly::incorrect("rtdb.multi/no-keepers", "A scratch residence cannot open a writer")
-        })?;
-        // TODO(r4-api): `DomainStorage::residence` still takes a keepers `LogHandle` and an epoch; the writer's seat
-        // comes from `MultiDatabase::open_writer(Won)`, so epoch 0, as storage's seated tests do.
-        self.storage.residence(inc.0, log, Epoch(0), signer).await
+        self.storage.residence(inc.0, signer).await
     }
 
     async fn newest_root(&self, inc: Inc) -> Result<Option<rtdb_db::ColdImage>> {
-        // TODO(r4-api): `rtdb_db::newest_root(store, db)` needs the domain's object store, which `DomainStorage` does
-        // not expose; storage to add `DomainStorage::newest_root(db) -> Option<ColdImage>`.
-        Err(rtdb_types::Anomaly::unsupported("rtdb.multi/r4-api", format!("{inc}: the newest root is not readable through DomainStorage yet")))
+        self.storage.newest_root(inc.0).await
     }
 
     async fn scratch(&self, inc: Inc) -> Result<MultiDatabase> {

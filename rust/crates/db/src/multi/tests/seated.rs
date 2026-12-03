@@ -30,8 +30,7 @@ async fn wake(cell: &Cell, handle: &MemoryLogHandle, cold: Versioned) -> MultiDa
 }
 
 async fn residence(cell: &Cell) -> MultiDatabase {
-    let log = cell.log(DATABASE).await;
-    cell.storage.residence(DATABASE, log, Epoch(0), rtdb_identity::NodeKey::generate().unwrap().signer()).await.unwrap()
+    cell.storage.residence(DATABASE, rtdb_identity::NodeKey::generate().unwrap().signer()).await.unwrap()
 }
 
 #[tokio::test]
@@ -171,8 +170,7 @@ async fn a_fork_of_a_parked_database_is_born_cold_on_its_root_and_reads_the_pare
     let born = handle.create(child, forked.root.clone()).await.unwrap();
     let won = handle.seal(child, born.version, Next::Hot { writer: KEY }).await.unwrap();
     let Head::Hot { segment, .. } = won.head else { panic!("the wake installs a Hot head") };
-    let child_log = cell.log(CHILD).await;
-    let mut woken = cell.storage.residence(CHILD, child_log, Epoch(0), rtdb_identity::NodeKey::generate().unwrap().signer()).await.unwrap();
+    let mut woken = cell.storage.residence(CHILD, rtdb_identity::NodeKey::generate().unwrap().signer()).await.unwrap();
     woken.open_writer(Won { log: Arc::new(handle.clone()), db: child, version: won.version, segment, root: forked, tail: Vec::new() })
         .await.unwrap();
     assert_eq!(super::visible_docs(&woken).await, 1);
@@ -204,8 +202,7 @@ async fn wake_db(cell: &Cell, handle: &MemoryLogHandle, id: Uuid) -> MultiDataba
     let Head::Cold { root, through } = cold.head.clone() else { panic!("a wake starts from a Cold head") };
     let won = handle.seal(DbId(id), cold.version, Next::Hot { writer: KEY }).await.unwrap();
     let Head::Hot { segment, .. } = won.head else { panic!("the wake installs a Hot head") };
-    let log = cell.log(id).await;
-    let mut database = cell.storage.residence(id, log, Epoch(0), rtdb_identity::NodeKey::generate().unwrap().signer()).await.unwrap();
+    let mut database = cell.storage.residence(id, rtdb_identity::NodeKey::generate().unwrap().signer()).await.unwrap();
     database.open_writer(Won {
         log: Arc::new(handle.clone()), db: DbId(id), version: won.version, segment, root: ColdImage { root, through }, tail: Vec::new(),
     }).await.unwrap();

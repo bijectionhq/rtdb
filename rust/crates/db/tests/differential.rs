@@ -130,7 +130,7 @@ async fn multi_route() -> [(Documents, Documents); 2] {
     }).unwrap();
     let log: LogHandle = keepers.create(genesis).await.unwrap();
     log.claim(Epoch(1), ClaimKind::Writer).await.unwrap();
-    let mut writer: MultiDatabase = storage.residence(DATABASE, log.clone(), Epoch(1), rtdb_identity::NodeKey::generate().unwrap().signer()).await.unwrap();
+    let mut writer: MultiDatabase = storage.claimed_residence(DATABASE, log.clone(), Epoch(1), rtdb_identity::NodeKey::generate().unwrap().signer()).await.unwrap();
     writer.open_from_root().await.unwrap();
 
     let mut cuts = Vec::new();
