@@ -183,6 +183,16 @@ impl DropTableBatch {
         self.as_of
     }
 
+    pub fn encoded_len_bound(&self) -> Option<usize> {
+        const FIELD_OVERHEAD: usize = 1 + 10;
+
+        self.tables.iter().try_fold(FIELD_OVERHEAD, |len, table| {
+            len.checked_add(3 * FIELD_OVERHEAD)?
+                .checked_add(table.schema.len())?
+                .checked_add(table.table.len())
+        })
+    }
+
     pub fn history_ops<V>(&self) -> Vec<Op<V>> {
         self.tables
             .iter()
@@ -242,6 +252,8 @@ mod tests {
 
     #[test]
     fn envelope_chained_drop_tables_binds_the_table_identities_and_effective_time() {
+        use prost::Message;
+
         let tables = vec![TableRef::new("public", "x"), TableRef::new("sales", "x")];
         let drop = DropTableBatch::new(tables.clone(), Timestamp(0)).unwrap();
         let frame = ChainedReplicaFrame {
@@ -263,7 +275,9 @@ mod tests {
                 .map(|table| Op::DropTable { table })
                 .collect::<Vec<_>>()
         );
+        let bound = drop.encoded_len_bound().unwrap();
         let mut wire = proto::DropTableBatch::from(drop);
+        assert!(wire.encoded_len() <= bound);
         assert_eq!(wire.as_of_micros, Some(0));
         wire.as_of_micros = None;
         assert!(DropTableBatch::try_from(wire).is_err());
