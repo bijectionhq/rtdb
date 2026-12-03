@@ -10,7 +10,7 @@ use rtdb_stream_journal::{Epoch, JournalError, Lsn};
 use rtdb_crypt::tokens::{TokenAuthority, VerifiedClaims};
 use rtdb_format::{PublishRecord, journal::{Record, StoreWatchReceiver}};
 use rtdb_tx::transact::{
-    COUNT_RANGE_CONSTRAINT, ClosureRoute, Decision, Frame, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, PHYSICAL_ERASURE, RELATIVE_VALID_TIME, Receipt, ScopedTransact, TIMED_TRANSACT, TRANSACT_REQUIRES, Terminal, Transact,
+    COUNT_RANGE_CONSTRAINT, ClosureRoute, Decision, Effect, Frame, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, PHYSICAL_ERASURE, RELATIVE_VALID_TIME, Receipt, ScopedTransact, TIMED_TRANSACT, TRANSACT_REQUIRES, Terminal, Transact,
     Lookup, ReadKey, TransactPipeline, TransactState, TransactionRecord, TxKey, ROW_CUSTODY, prepare_custody, workload,
 };
 use rtdb_index::{
@@ -434,6 +434,8 @@ pub(super) struct Append {
     pub(super) admit_before: Option<Timestamp>,
     /// The unannounced bytes this batch reserved at admission, released once it applies.
     pub(super) admission: Option<Admission>,
+    /// What a `Settle` takes hold of, which its record doesn't name; `None` for every other record.
+    pub(super) settled: Option<Vec<Effect>>,
 }
 
 pub(super) struct Authority {
@@ -475,7 +477,7 @@ impl Authority {
                 .await.map_err(AttemptError::Local)?;
             let record = self
                 .stream
-                .encode(write.at, &write.entry)
+                .encode(write.at, &write.entry, write.settled.as_deref())
                 .await
                 .map_err(AttemptError::Local)?;
             records.push((write.at, record));
@@ -1509,6 +1511,7 @@ impl MultiDatabase {
             position,
             record,
             redecide,
+            settled,
         } = writer.pipeline.terminal(coordinates.position(at)?, upper)?;
         let at = coordinates.lsn(position)?;
         let record = journal_record(record, coordinates)?;
@@ -1521,6 +1524,7 @@ impl MultiDatabase {
                 at,
                 admit_before: None,
                 admission: None,
+                settled: Some(settled),
                 entry: Entry {
                     epoch: tenure.epoch,
                     generation,
@@ -1802,6 +1806,7 @@ pub(super) fn plan(decision: Decision, tenure: Tenure, generation: u64, coordina
             at: coordinates.lsn(position)?,
             admit_before: None,
             admission: None,
+            settled: None,
             entry: Entry {
                 epoch: tenure.epoch,
                 generation,

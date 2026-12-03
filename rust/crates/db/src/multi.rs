@@ -864,7 +864,7 @@ impl MultiDatabase {
             generation: self.state().generation,
             record,
         };
-        let encoded = self.stream.encode(at, &entry).await?;
+        let encoded = self.stream.encode(at, &entry, None).await?;
         let tail: [u8; 32] = Sha256::digest(&encoded.bytes).into();
         let charge = retained_charge(encoded.bytes.len());
         self.require_authority(tenure)?;
@@ -946,6 +946,7 @@ impl MultiDatabase {
             at,
             admit_before: None,
             admission: None,
+            settled: None,
             entry: Entry {
                 epoch: tenure.epoch,
                 generation,

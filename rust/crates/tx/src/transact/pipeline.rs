@@ -84,6 +84,8 @@ pub struct Terminal {
     /// On `Refuse`: later decisions that assumed the write would settle. They were never
     /// appended; decide their requests again. Empty on `Settle`.
     pub redecide: Vec<TxKey>,
+    /// The timed write's effects, which publish on `Settle` though its record doesn't name them. Empty on `Refuse`.
+    pub settled: Vec<Effect>,
 }
 
 enum Entry {
@@ -514,7 +516,7 @@ impl TransactPipeline {
         };
         let refused = matches!(record, TransactionRecord::Refuse { .. });
         let mut redecide = Vec::new();
-        if refused {
+        let settled = if refused {
             // Later decisions assumed the effects; none passed the reserved slot.
             let kept = self.in_flight.iter().take_while(|entry| entry.position < position).count();
             for dropped in self.in_flight.drain(kept..) {
@@ -529,13 +531,16 @@ impl TransactPipeline {
             let Staged { write, meta } = stage(self.durable.head(), cut, &[], Some(row), self.durable.memory())?;
             self.staged.clear();
             self.push_staged(position, write, meta, cut);
-        }
+            Vec::new()
+        } else {
+            original.effects
+        };
         let bytes = record.encode()?;
         self.in_flight.insert(
             self.in_flight.iter().take_while(|entry| entry.position < position).count(),
             InFlight { position, key, entry: Entry::Terminal { record } },
         );
-        Ok(Terminal { position, record: bytes, redecide })
+        Ok(Terminal { position, record: bytes, redecide, settled })
     }
 
     /// The journal has made every position through `through` durable under this writer. Folds

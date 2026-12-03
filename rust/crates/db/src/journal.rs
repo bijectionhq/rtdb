@@ -194,12 +194,13 @@ impl Stream {
         self.log()?.trim(epoch, certified.through).await
     }
 
-    pub(crate) async fn encode(&self, lsn: Lsn, entry: &Entry) -> Result<JournalRecord> {
+    /// `settled` is what a `Settle` takes hold of: the timed transaction's effects, which the record doesn't name.
+    pub(crate) async fn encode(&self, lsn: Lsn, entry: &Entry, settled: Option<&[Effect]>) -> Result<JournalRecord> {
         let record = pack_record(&entry.record)?;
         let plaintext = encode_entry(entry.epoch.0, &record);
         let context = Context::Journal { lsn: lsn.0 };
         let bytes = self.keys.seal(entry.generation, context, &plaintext).await?.into();
-        Ok(JournalRecord { bytes, masking: masking(&entry.record)? })
+        Ok(JournalRecord { bytes, masking: masking(&entry.record, settled)? })
     }
 
     pub(crate) async fn decode(&self, lsn: Lsn, bytes: &[u8]) -> Result<Entry> {
@@ -303,19 +304,22 @@ fn unpack_record(bytes: &[u8]) -> Result<Record> {
 /// transfers, a key it destroys (CONTRACT §5a). A reader may serve such a cut from a head behind the journal only
 /// while no masking record lies between that head and the journal's.
 /// A floor raise is not masking: it leaves the versions at a cut as they were, and only makes the cut refusable.
-pub(crate) fn masking(record: &Record) -> Result<bool> {
+/// A `Settle` is classified by `settled`, the effects it takes hold of, which only its writer knows.
+pub(crate) fn masking(record: &Record, settled: Option<&[Effect]>) -> Result<bool> {
+    let settles = || settled.map(|effects| effects.iter().any(effect_masks)).ok_or_else(unclassified_settle);
     Ok(match record {
         Record::Tx { payload, .. } => match TransactionRecord::decode(payload)? {
             TransactionRecord::Tx(tx) => tx.effects().iter().any(effect_masks),
-            TransactionRecord::Settle { .. } => true,
+            TransactionRecord::Settle { .. } => settles()?,
             TransactionRecord::Refuse { .. } => false,
         },
-        // A timed transaction's effects, an erase among them, take effect at its `Settle`, which doesn't name them.
-        Record::Settle { .. } => true,
+        Record::Settle { .. } => settles()?,
         Record::Refuse { .. } => false,
         Record::NoticeApplied { .. } => true,
         // The unarmed record only persists the observed deadline; arming it schedules the generation's destruction.
         Record::KeyRetirement { armed, .. } => *armed,
+        // The anchor doesn't fix the condemnation: one appended for a clean pass that a live name refused is reused,
+        // without a new record, by a later pass that destroys at the erasure deadline whatever still names the key.
         Record::GrantAnchor(GrantAnchor::Issued { .. }) => true,
         Record::GrantAnchor(GrantAnchor::Settled { .. }) => false,
         Record::HistoryWindow { .. } | Record::StorePurgeFloor { .. } | Record::StorePurgeReclaim { .. } => false,
@@ -327,6 +331,10 @@ pub(crate) fn masking(record: &Record) -> Result<bool> {
         Record::Lease { .. } | Record::WriterRelease { .. } | Record::HoldingRelease { .. }
         | Record::DeploymentRetirement { .. } | Record::Commissioned => false,
     })
+}
+
+fn unclassified_settle() -> Anomaly {
+    Anomaly::fault("rtdb/journal-settle-unclassified", "A Settle is appended without the effects it settles")
 }
 
 fn effect_masks(effect: &Effect) -> bool {
@@ -431,7 +439,7 @@ mod tests {
     }
 
     #[test]
-    fn erases_custody_revocations_settlements_and_key_destructions_mask_older_cuts_and_row_writes_and_floor_raises_do_not() {
+    fn erases_custody_revocations_and_key_destructions_mask_older_cuts_and_row_writes_and_floor_raises_do_not() {
         use rtdb_types::{EntityId, Interval, TableRef};
         let table = TableRef::new("public", "notes");
         let id = EntityId::Integer(1);
@@ -450,25 +458,50 @@ mod tests {
         }
 
         let retirement = |armed| Record::KeyRetirement { generation: 2, rotation_lsn: 3, observed_at: 4, unreadable_by: Some(5), armed };
-        for record in [Record::Settle { tx_lsn: 1 }, retirement(true),
+        for record in [retirement(true),
             Record::NoticeApplied { ancestor: Uuid::from_u128(6), position: 7, erase_by: 8 },
             Record::GrantAnchor(GrantAnchor::Issued { ledger: "keys".into(), key: rtdb_format::journal::GrantKey { domain: [9; 32], generation: 2 }, digest: [1; 32] })]
         {
-            assert!(masking(&record).unwrap(), "{record:?}");
+            assert!(masking(&record, None).unwrap(), "{record:?}");
         }
         for record in [Record::FlushCut { tx_lsn: 1 }, Record::Refuse { tx_lsn: 1 }, Record::KeyRotate { generation: 2, at: 3 },
             Record::Removed { names: Vec::new() }, announce(), retirement(false), Record::HistoryWindow { micros: 5 },
             Record::FormatFloor { version: 2 }, Record::GrantAnchor(GrantAnchor::Settled { digest: [1; 32] })]
         {
-            assert!(!masking(&record).unwrap(), "{record:?}");
+            assert!(!masking(&record, None).unwrap(), "{record:?}");
         }
+    }
+
+    #[test]
+    fn a_settle_masks_iff_the_effects_it_settles_erase() {
+        use rtdb_types::{EntityId, Interval, StructFields, TableRef, Value};
+        let table = TableRef::new("public", "notes");
+        let put = Effect::Put { table: table.clone(), valid: Interval::ALL, cells: StructFields::from([("_id".into(), Value::I64(1))]) };
+        let erase = Effect::Erase { table, id: EntityId::Integer(1) };
+        let settle = Record::Settle { tx_lsn: 1 };
+
+        assert!(!masking(&settle, Some(&[put.clone(), put.clone()][..])).unwrap());
+        assert!(masking(&settle, Some(&[put, erase][..])).unwrap());
+        assert!(masking(&settle, Some(&[Effect::Meta(FoldMetaEffect::RevokeCustodyGroup { group: [5; 16] })][..])).unwrap());
+        assert_eq!(masking(&settle, None).unwrap_err().code, "rtdb/journal-settle-unclassified");
+        assert!(!masking(&Record::Refuse { tx_lsn: 1 }, None).unwrap());
+    }
+
+    #[test]
+    fn a_grant_anchor_masks_whichever_condemnation_destroys_under_it() {
+        let key = rtdb_format::journal::GrantKey { domain: [9; 32], generation: 2 };
+        for ledger in ["domain", "database"] {
+            let issued = Record::GrantAnchor(GrantAnchor::Issued { ledger: ledger.into(), key, digest: [1; 32] });
+            assert!(masking(&issued, None).unwrap(), "{issued:?}");
+        }
+        assert!(effect_masks(&Effect::Meta(FoldMetaEffect::from(&GrantAnchor::Issued { ledger: "domain".into(), key, digest: [1; 32] }))));
     }
 
     #[test]
     fn a_tail_of_flushes_and_a_history_window_narrowing_leaves_an_older_committed_head_serving_and_an_applied_notice_does_not() {
         let committed = 10;
         let last_masking = |tail: &[Record]| (committed + 1..).zip(tail)
-            .filter(|(_, record)| masking(record).unwrap())
+            .filter(|(_, record)| masking(record, None).unwrap())
             .map(|(at, _)| at)
             .last()
             .unwrap_or(committed - 1);
