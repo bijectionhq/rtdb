@@ -72,15 +72,21 @@ pub fn nonce(incarnation: &[u8; 32]) -> u128 {
     u128::from_be_bytes(bytes)
 }
 
-/// Converts an identity-lane scope into the contract's scope. A cell-wide
-/// certificate's scope keeps the reserved pool `*` (`rtdb_identity::CELL_WIDE`),
-/// which keepers accept as a pool name and which no writer scope ever names:
-/// only pool nodes create logs.
+/// Converts a pool identity's scope into the contract's scope. Only node and
+/// worker identities open keepers handles: a cell-wide scope (`ingress`,
+/// `reconcile`, `steward`; `rtdb_identity::CELL_WIDE`) names no pool, so it is
+/// refused with `PermissionDenied` rather than mapped to one.
 pub fn scope(scope: &rtdb_identity::Scope) -> io::Result<Scope> {
     let invalid = || io::Error::new(io::ErrorKind::InvalidInput, "invalid cell or pool name");
+    let pool = scope.pool().ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "a cell-wide identity names no pool and cannot open a keepers handle",
+        )
+    })?;
     Ok(Scope {
         cell: CellId::new(scope.cell.to_string()).ok_or_else(invalid)?,
-        pool: PoolId::new(scope.pool.to_string()).ok_or_else(invalid)?,
+        pool: PoolId::new(pool.to_owned()).ok_or_else(invalid)?,
     })
 }
 

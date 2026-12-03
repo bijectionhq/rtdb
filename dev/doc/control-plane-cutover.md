@@ -116,6 +116,7 @@ This pass adopts the storage names rtdb-3c landed on `main` (holder lane `8c45bf
 - **`Scope`.** The struct is unchanged. `Scope::cell_wide(cell)` and `Scope::for_role(cell, pool?, role)` build scopes; `Subject::from_uris` goes through `for_role`, so a `node` or `worker` certificate naming `*`, or a cell-wide certificate naming a real pool, does not verify.
   `Scope::pool()` returns `None` for a cell-wide scope. Code that needs a pool compares through it: ingress's answering-node check, and `candidates::own_pool`, which the agent and the worker use and which refuses a cell-wide certificate.
 - **Admit functions.** `admit_any`, `admit_cell` and `admit_roles` check only the cell and the role. None grants by pool.
+- **Keepers handles.** `rtdb_journal_logkeeper::scope` refuses a cell-wide scope with `PermissionDenied`: only node and worker identities open keepers handles, and a cell-wide scope is never mapped to a pool. RTDB runs no steward process; Logkeeper's own reconciler holds that role.
 
 ## Crate map
 
