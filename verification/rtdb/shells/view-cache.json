@@ -12,6 +12,7 @@
     {
       "paths": ["rust/crates/node/src/multi_serving.rs"],
       "require": {
+        "the serving buffer pool comes from the same resident database": "(?s)pub fn new\\(database: MultiDatabase, memory: Arc<MemoryBudget>\\) -> Self \\{\\s*let buffers = database\\.buffers\\(\\);(?:(?!\\n    \\}).)*?let database = Arc::new\\(Mutex::new\\(database\\)\\);(?:(?!\\n    \\}).)*?Self \\{\\s*incarnation,\\s*tokens,\\s*features,\\s*database,\\s*storage: buffers,",
         "the serving shell uses the holder-confirmed head": "(?s)async fn confirmed_head\\(&self\\) -> Result<HeadState> \\{\\s*self\\.writes\\.confirmed_head\\(\\)\\.await\\s*\\}",
         "a mirrored head takes the confirmed path if the journal cannot agree through it": "(?s)async fn mirrored_head\\b(?:(?!\\n    \\}).)*?let live = self\\.quorum_head\\.run\\(.*?\\}\\)\\.await\\?;\\s*if !live\\.agrees_through\\(mirrored\\.committed_head\\)\\? \\{\\s*return Ok\\(None\\);\\s*\\}\\s*Ok\\(Some\\(mirrored\\.head\\)\\)",
         "the mirror applies read admission to the same head that it returns": "(?s)async fn mirror_admits\\b(?:(?!\\n    \\}).)*?let Some\\(reply\\) = self\\.mirrored_head\\(source\\.at\\)\\.await\\? else \\{ return Ok\\(None\\) \\};\\s*let admitted = self\\.admit_read\\(&reply, source\\)\\.await\\?;\\s*Ok\\(Some\\(\\(Arc::new\\(reply\\), admitted\\)\\)\\)",
@@ -23,6 +24,18 @@
       },
       "forbid": {
         "a retained plaintext snapshot cache": "\\bSnapshotCache\\b"
+      }
+    },
+    {
+      "paths": ["rust/crates/db/src/domain.rs"],
+      "require": {
+        "the domain opens a residence under its discovered fork family": "(?s)async fn open\\(&self, inc: Uuid\\) -> Result<MultiDatabase> \\{\\s*let founder = lineage_secrets::lineage_of\\(self\\.store\\.as_ref\\(\\), inc\\)\\.await\\?;(?:(?!\\n    \\}).)*?units: self\\.units\\.clone\\(\\)\\.confined_to\\(rtdb_types::kernel::LineageId\\(founder\\.into_bytes\\(\\)\\)\\),(?:(?!\\n    \\}).)*?MultiDatabase::open\\(options, stream,"
+      }
+    },
+    {
+      "paths": ["rust/crates/db/src/multi.rs"],
+      "require": {
+        "the residence makes its buffer pool from its confined unit store": "(?s)pub\\(crate\\) fn open\\(\\s*options: MultiOptions,(?:(?!\\n    \\}).)*?let store = options\\.units\\.store\\(\\);\\s*let buffers = Arc::new\\(rtdb_storage::cache::BufferPool::with_budget\\(Arc::clone\\(&store\\), Arc::clone\\(&options\\.buffer_budget\\)\\)\\);(?:(?!\\n    \\}).)*?Ok\\(Self \\{\\s*stream,\\s*options,\\s*store,\\s*buffers,"
       }
     },
     {
