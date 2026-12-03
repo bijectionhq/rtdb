@@ -127,7 +127,7 @@ The node role:
 * encrypts and decrypts with the domain key and its replica under the encryption context `domain = <domain>`.
 
 A KEK is never deleted.
-Workers read no Logkeeper log and use no segment key.
+Workers read no Logkeeper log and open no custody group: they read only lineage keys, keyrings and token keys, and are denied `seg/*`, `kek/*` and `lineage/*/custody/*`.
 
 Keepers hold no keys: they store ciphertext only.
 The keeper role, `rtdb.<cell>.keeper`, for the Logkeeper module's keeper tasks, has no key-home or KMS access; it may only list, read and write its hints under `keeper/<cell>/` in the registers bucket (`multi_keeper.tf`).

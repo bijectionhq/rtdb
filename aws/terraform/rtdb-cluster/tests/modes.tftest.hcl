@@ -5,6 +5,20 @@ mock_provider "aws" {
   mock_data "aws_partition" {
     defaults = { partition = "aws" }
   }
+  # Mock ARNs are random strings; resources that validate an ARN argument need well-formed ones.
+  mock_resource "aws_lb" {
+    defaults = { arn = "arn:aws:elasticloadbalancing:eu-north-1:123456789012:loadbalancer/net/rtdb-test/1111111111111111" }
+  }
+  mock_resource "aws_lb_target_group" {
+    defaults = { arn = "arn:aws:elasticloadbalancing:eu-north-1:123456789012:targetgroup/rtdb-test/1111111111111111" }
+  }
+  mock_resource "aws_kms_key" {
+    defaults = { arn = "arn:aws:kms:eu-north-1:123456789012:key/mrk-11111111111111111111111111111111" }
+  }
+  # A mock policy document's `json` is a random string, which a bucket policy refuses.
+  mock_data "aws_iam_policy_document" {
+    defaults = { json = "{}" }
+  }
   mock_data "aws_caller_identity" {
     defaults = { account_id = "123456789012" }
   }
@@ -12,6 +26,10 @@ mock_provider "aws" {
 
 mock_provider "aws" {
   alias = "replica"
+  # A mock policy document's `json` is a random string, which a bucket policy refuses.
+  mock_data "aws_iam_policy_document" {
+    defaults = { json = "{}" }
+  }
   mock_data "aws_region" {
     defaults = { region = "eu-west-1" }
   }
@@ -111,16 +129,16 @@ run "multi_provisions_domain_storage_and_no_node_task" {
   }
   assert {
     condition = (
-      aws_s3_bucket_server_side_encryption_configuration.primary["data"].rule[0].apply_server_side_encryption_by_default[0].kms_master_key_id == aws_kms_key.domain[0].arn &&
-      aws_s3_bucket_server_side_encryption_configuration.primary["keys"].rule[0].apply_server_side_encryption_by_default[0].kms_master_key_id == aws_kms_key.domain[0].arn &&
-      aws_s3_bucket_server_side_encryption_configuration.replica["keys"].rule[0].apply_server_side_encryption_by_default[0].kms_master_key_id == aws_kms_replica_key.domain[0].arn &&
+      one(one(aws_s3_bucket_server_side_encryption_configuration.primary["data"].rule).apply_server_side_encryption_by_default).kms_master_key_id == aws_kms_key.domain[0].arn &&
+      one(one(aws_s3_bucket_server_side_encryption_configuration.primary["keys"].rule).apply_server_side_encryption_by_default).kms_master_key_id == aws_kms_key.domain[0].arn &&
+      one(one(aws_s3_bucket_server_side_encryption_configuration.replica["keys"].rule).apply_server_side_encryption_by_default).kms_master_key_id == aws_kms_replica_key.domain[0].arn &&
       alltrue([for block in values(merge(aws_s3_bucket_public_access_block.primary, aws_s3_bucket_public_access_block.replica)) :
         block.block_public_acls && block.block_public_policy && block.ignore_public_acls && block.restrict_public_buckets
       ]) &&
       keys(aws_s3_bucket_policy.primary) == ["data", "keys"] && keys(aws_s3_bucket_policy.replica) == ["keys"] &&
       length(data.aws_iam_policy_document.bucket["primary_data"].statement) == 4 &&
-      data.aws_iam_policy_document.bucket["primary_keys"].statement[4].sid == "DenyRetainedCopies" &&
-      data.aws_iam_policy_document.bucket["replica_keys"].statement[4].sid == "DenyRetainedCopies"
+      contains([for statement in data.aws_iam_policy_document.bucket["primary_keys"].statement : statement.sid], "DenyRetainedCopies") &&
+      contains([for statement in data.aws_iam_policy_document.bucket["replica_keys"].statement : statement.sid], "DenyRetainedCopies")
     )
     error_message = "Each bucket must be KMS-encrypted under its region's domain key, closed to the public and policed, and the key buckets must forbid retained copies."
   }

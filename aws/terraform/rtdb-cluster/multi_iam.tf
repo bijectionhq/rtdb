@@ -55,7 +55,9 @@
 #             erase job records successors and punctures by If-Match. Opening or sealing a keyring unwraps its lineage
 #             key, so kms:Decrypt. A job's lineage key already exists (its database's writer created it before
 #             publishing anything), so `ensure_lineage` only reads it: no kms:Encrypt and no lineage write.
-#             Workers read no Logkeeper log (no `--keepers` or `--journal`), so they need no segment key or KEK.
+#             Workers read no Logkeeper log (no `--keepers` or `--journal`) and open no custody group: they read only
+#             lineage keys (and each lineage's `destroyed` marker), keyrings and token keys, and are denied
+#             `seg/*`, `kek/*` and `lineage/*/custody/*`.
 #   ingress   no domain storage and no keys.
 #   keeper    no keys and no key-home access (multi_keeper.tf): keepers store ciphertext only.
 # Every process opens both buckets and may unwrap in either region, so every grant names both regions' buckets and
@@ -65,7 +67,11 @@ locals {
   multi_partition   = data.aws_partition.current.partition
   multi_data        = one(aws_s3_bucket.data[*].arn)
   multi_key_buckets = concat(aws_s3_bucket.primary_keys[*].arn, aws_s3_bucket.replica_keys[*].arn)
-  multi_key_objects = [for bucket in local.multi_key_buckets : "${bucket}/keys/${local.multi_domain}/*"]
+  # Mode "multi" creates the storage without the Multi services (`multi = null`); these are empty or null there.
+  multi_data_objects  = local.multi_services ? "${local.multi_data}/${local.multi_data_root}/*" : null
+  multi_data_prefixes = local.multi_services ? [local.multi_data_root, "${local.multi_data_root}/*"] : []
+  multi_key_homes     = local.multi_services ? [for bucket in local.multi_key_buckets : "${bucket}/keys/${local.multi_domain}"] : []
+  multi_key_objects   = [for home in local.multi_key_homes : "${home}/*"]
   # `keys/<domain>/<path>` in both key buckets, for each key-home path pattern.
   multi_key_paths = { for name, path in {
     keyrings = "keyrings/*"
@@ -76,7 +82,7 @@ locals {
     # A token-key generation, `<incarnation>/<generation>`: the incarnation is 64 hex digits, which no key-home
     # directory name matches.
     tokens = "${join("", [for _ in range(64) : "?"])}/*"
-  } : name => [for bucket in local.multi_key_buckets : "${bucket}/keys/${local.multi_domain}/${path}"] }
+  } : name => [for home in local.multi_key_homes : "${home}/${path}"] }
   multi_domain_keys = concat(aws_kms_key.domain[*].arn, aws_kms_replica_key.domain[*].arn)
 
   # A function URL call needs `InvokeFunctionUrl` and `InvokeFunction`. A direct invoke carries no IAM authorizer
@@ -93,7 +99,7 @@ locals {
     Effect    = "Allow"
     Action    = ["s3:ListBucket", "s3:ListBucketVersions"]
     Resource  = local.multi_data
-    Condition = { StringLike = { "s3:prefix" = [local.multi_data_root, "${local.multi_data_root}/*"] } }
+    Condition = { StringLike = { "s3:prefix" = local.multi_data_prefixes } }
   }
   multi_data_bucket = {
     Sid      = "DataBucketPosture"
@@ -105,13 +111,13 @@ locals {
     Sid      = "DataRead"
     Effect   = "Allow"
     Action   = ["s3:GetObject", "s3:GetObjectVersion"]
-    Resource = "${local.multi_data}/${local.multi_data_root}/*"
+    Resource = local.multi_data_objects
   }
   multi_data_write = {
     Sid      = "DataWrite"
     Effect   = "Allow"
     Action   = ["s3:PutObject", "s3:AbortMultipartUpload", "s3:ListMultipartUploadParts"]
-    Resource = "${local.multi_data}/${local.multi_data_root}/*"
+    Resource = local.multi_data_objects
   }
   # keyhome's two conditional writes: create a name (`If-None-Match: *`), and replace the object read
   # (`If-Match: <etag>`), which is also how a tombstone retires a name.
@@ -212,8 +218,22 @@ locals {
       },
       local.multi_key_posture,
       local.multi_key_list,
-      # GetObject: the lineage keys and keyrings of its jobs' inputs and outputs.
-      { Sid = "KeyObjectsRead", Effect = "Allow", Action = "s3:GetObject", Resource = local.multi_key_objects },
+      # GetObject: what its jobs read (rtdb db domain/jobs.rs): the lineage keys of its jobs' inputs and outputs, with
+      # each lineage's `destroyed` marker, which keyhome reads beside every lineage key; their keyrings; token keys.
+      {
+        Sid      = "KeyObjectsRead"
+        Effect   = "Allow"
+        Action   = "s3:GetObject"
+        Resource = concat(local.multi_key_paths.lineage, local.multi_key_paths.keyrings, local.multi_key_paths.tokens)
+      },
+      # Workers read no Logkeeper log and open no custody group: no segment key, KEK or custody key, whatever else
+      # grants it (`lineage/*` above spans the custody keys below a lineage).
+      {
+        Sid      = "WorkersReadNoLogOrCustodyKeys"
+        Effect   = "Deny"
+        Action   = ["s3:GetObject", "s3:GetObjectVersion"]
+        Resource = concat(local.multi_key_paths.segments, local.multi_key_paths.kek, local.multi_key_paths.custody)
+      },
       # Create a compaction output's keyring; then name its objects, or record an erase's successors and punctures,
       # If-Match over the keyring read.
       { Sid = "KeyringCreateOnly", Effect = "Allow", Action = "s3:PutObject", Resource = local.multi_key_paths.keyrings, Condition = local.multi_key_create_only },
@@ -271,7 +291,7 @@ resource "aws_iam_role_policy" "multi_node_disposal" {
         Sid      = "DisposalAndDestroy"
         Effect   = "Allow"
         Action   = ["s3:DeleteObject", "s3:DeleteObjectVersion"]
-        Resource = "${local.multi_data}/${local.multi_data_root}/*"
+        Resource = local.multi_data_objects
       },
       {
         Sid      = "LineageKeyDestroy"
@@ -289,7 +309,7 @@ resource "aws_iam_role_policy" "multi_node_disposal" {
         Sid      = "LineageChildrenNeverDeleted"
         Effect   = "Deny"
         Action   = ["s3:DeleteObject", "s3:DeleteObjectVersion"]
-        Resource = [for bucket in local.multi_key_buckets : "${bucket}/keys/${local.multi_domain}/lineage/*/*"]
+        Resource = [for home in local.multi_key_homes : "${home}/lineage/*/*"]
       },
     ]
   })
