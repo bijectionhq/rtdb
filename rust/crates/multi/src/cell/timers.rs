@@ -21,11 +21,12 @@
 //! ([`Requests`]). A marker is deleted only after its act ran, or its subject showed nothing is owed.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use rtdb_directory::registers::DUE_PREFIXES;
 use rtdb_directory::{Db, DueKind, DueMarker, Millis, NodeId, Pool, Registers, SegmentSubject, SubjectMember};
-use rtdb_journal_logkeeper::log::{Head, KeeperId, Log, LogError, Member, SegmentGenesis, SegmentId, WriterKey};
+use rtdb_journal_logkeeper::log::{Head, KeeperId, Log, LogError, Member, RootBasis, SegmentGenesis, SegmentId, WriterKey};
 use rtdb_types::Result;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -187,6 +188,17 @@ impl Requests for LocalRequests {
     }
 }
 
+/// How many times an `awake` timer re-arms itself for a floor signature the keepers answered `Unavailable`.
+pub const SEAL_FLOOR_RETRIES: u32 = 3;
+
+/// The name prefix a floor signature's retry marker carries its count under.
+const SEAL_FLOOR_TRY: &str = "seal-floor:";
+
+static SEAL_FLOOR_FAILURES: AtomicU64 = AtomicU64::new(0);
+
+/// How many floor signatures an `awake` timer attempted and the log refused, since the process started.
+pub fn seal_floor_failures() -> u64 { SEAL_FLOOR_FAILURES.load(Ordering::Relaxed) }
+
 /// One pool node's timer runner.
 pub struct Runner {
     pub registers: Registers,
@@ -278,8 +290,11 @@ impl Runner {
                         _ => {}
                     },
                     // Ended: nothing is awake to cover; a drop's `End` gets its disposal backstop. Parked or never
-                    // created: nothing to do.
-                    head => self.backstop_disposal(db, head.as_ref()).await?,
+                    // created: nothing to do. A parked or ended head's sealed floor is signed first, best effort.
+                    head => {
+                        self.sign_floor(marker, db, head.as_ref(), now).await;
+                        self.backstop_disposal(db, head.as_ref()).await?;
+                    }
                 }
             }
             DueKind::Unbound | DueKind::Fork => {
@@ -335,6 +350,38 @@ impl Runner {
             DueKind::Orphan | DueKind::Fence => self.fire_segment(marker).await?,
         }
         self.registers.clear(marker).await
+    }
+
+    /// Signs the floor of the segment a parked or ended head's basis sealed (`Log::seal_floor`), so keepers may forget
+    /// the days a writer held there if it died between its parking CAS and signing its own floor. Best effort: it never
+    /// fails or blocks the timer. An error is logged and counted ([`seal_floor_failures`]); `Unavailable` re-arms this
+    /// `awake` timer for its next window (create-only, so once per window), at most [`SEAL_FLOOR_RETRIES`] times, the
+    /// count carried in the marker's name. Production handles sign with the node's identity (`set_identity` at connect).
+    async fn sign_floor(&self, marker: &DueMarker, db: Db, head: Option<&Head>, now: Millis) {
+        let sealed = match head {
+            Some(Head::Cold { .. }) => true,
+            Some(Head::End { root: Some(_), basis, .. }) => matches!(basis, RootBasis::Segment { .. } | RootBasis::Lost { .. }),
+            _ => false,
+        };
+        if !sealed { return; }
+        let error = match self.log.seal_floor(db_id(db)).await {
+            Ok(()) => return,
+            Err(error) => error,
+        };
+        SEAL_FLOOR_FAILURES.fetch_add(1, Ordering::Relaxed);
+        let tries = match self.registers.marker_name(marker).await {
+            Ok(name) => name.as_deref().and_then(|name| name.strip_prefix(SEAL_FLOOR_TRY)).and_then(|tries| tries.parse::<u32>().ok()).unwrap_or(0),
+            Err(_) => SEAL_FLOOR_RETRIES,
+        };
+        let retry = error == LogError::Unavailable && tries < SEAL_FLOOR_RETRIES;
+        tracing::warn!(target: "rtdb_multi::timers", %db, error = ?error, tries, retry, metric = "seal_floor_failures",
+            "A parked or ended head's floor was not signed; the keepers keep its days a while longer");
+        if !retry { return; }
+        let later = awake_marker(&self.pool, db, now, self.awake);
+        let name = format!("{SEAL_FLOOR_TRY}{}", tries + 1);
+        if let Err(error) = self.registers.arm_named(&later, self.me.as_str(), Some(&name)).await {
+            tracing::warn!(target: "rtdb_multi::timers", %db, code = %error.code, "A floor signature's retry was not armed");
+        }
     }
 
     /// The disposal backstop: a checked drop `End` (no successor, no loss) of a database storage has not tombstoned gets

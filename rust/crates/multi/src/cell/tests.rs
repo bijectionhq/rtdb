@@ -270,10 +270,16 @@ struct Hooked {
     inner: Arc<dyn Log>,
     before_seal: Mutex<Option<Box<dyn FnOnce() -> BoxFuture<'static, ()> + Send>>>,
     forge: Mutex<Option<Forge>>,
+    /// How many `seal_floor` calls reached this log.
+    floors: std::sync::atomic::AtomicUsize,
+    /// What every `seal_floor` answers instead of the inner log's.
+    floor_error: Mutex<Option<LogError>>,
 }
 
 impl Hooked {
-    fn new(inner: Arc<dyn Log>) -> Arc<Self> { Arc::new(Self { inner, before_seal: Mutex::new(None), forge: Mutex::new(None) }) }
+    fn new(inner: Arc<dyn Log>) -> Arc<Self> { Arc::new(Self {
+            inner, before_seal: Mutex::new(None), forge: Mutex::new(None), floors: Default::default(), floor_error: Mutex::new(None),
+        }) }
 
     fn before_seal(&self, hook: impl FnOnce() -> BoxFuture<'static, ()> + Send + 'static) { *self.before_seal.lock() = Some(Box::new(hook)); }
 
@@ -316,7 +322,13 @@ impl Log for Hooked {
         self.inner.adopt(db, root, through, chain, basis, last_masking, after)
     }
     fn verifier(&self) -> &dyn IdentityVerifier { self.inner.verifier() }
-    fn seal_floor(&self, db: DbId) -> BoxFuture<'_, LogResult<()>> { self.inner.seal_floor(db) }
+    fn seal_floor(&self, db: DbId) -> BoxFuture<'_, LogResult<()>> {
+        self.floors.fetch_add(1, Ordering::SeqCst);
+        match self.floor_error.lock().clone() {
+            Some(error) => Box::pin(async move { Err(error) }),
+            None => self.inner.seal_floor(db),
+        }
+    }
 
     fn seal(&self, db: DbId, expected: HeadVersion, next: Next) -> BoxFuture<'_, LogResult<Versioned>> {
         let hook = self.before_seal.lock().take();
@@ -893,6 +905,48 @@ async fn an_awake_marker_on_a_cold_head_settles_without_waking_it() {
     assert!(x.lifecycle.writing().is_empty());
     assert!(markers(&registers, &p, db, DueKind::Awake).await.is_empty(), "the marker settled");
     assert!(markers(&registers, &p, db, DueKind::Dispose).await.is_empty());
+}
+
+/// An `awake` marker that finds the head parked signs its sealed floor once (`seal_floor`), for a writer that died
+/// between its park CAS and signing its own floor. A refusal never fails the timer: it settles, and only `Unavailable`
+/// re-arms it for the next window, a bounded number of times.
+#[tokio::test]
+async fn an_awake_marker_on_a_cold_head_signs_its_floor_once_and_survives_a_refusal() {
+    let registers = registers();
+    let storage = Arc::new(FakeStorage::default());
+    let p = pool("p");
+    let hooked = Hooked::new(Arc::new(MemoryLog::default().as_writer(key(1))));
+    let x = node(&registers, &storage, vec![(p.clone(), Arc::clone(&hooked) as Arc<dyn Log>)], "x", key(1));
+    let runner = runner_of(&registers, &storage, &p, &x, "x");
+    let db = created(&x, "n").await;
+    let fire = |at: Millis| {
+        let marker = super::timers::awake_marker(&p, db, at, Duration::from_secs(300));
+        let (registers, runner) = (registers.clone(), &runner);
+        async move {
+            registers.arm(&marker, "x").await.expect("arm");
+            runner.fire(&marker, marker.at).await
+        }
+    };
+
+    fire(now_ms()).await.expect("fire");
+    assert_eq!(hooked.floors.load(Ordering::SeqCst), 1, "the floor was signed exactly once");
+    assert!(markers(&registers, &p, db, DueKind::Awake).await.is_empty(), "the marker settled");
+
+    // A refusal other than Unavailable: logged and counted, and the marker settles all the same.
+    *hooked.floor_error.lock() = Some(LogError::Corrupted);
+    let failures = super::timers::seal_floor_failures();
+    fire(now_ms() + 3_600_000).await.expect("a refused floor does not fail the timer");
+    assert_eq!(hooked.floors.load(Ordering::SeqCst), 2);
+    assert!(super::timers::seal_floor_failures() > failures, "the failure is counted");
+    assert!(markers(&registers, &p, db, DueKind::Awake).await.is_empty(), "nothing re-armed");
+
+    // Unavailable: the timer still succeeds, and one marker covers the next window.
+    *hooked.floor_error.lock() = Some(LogError::Unavailable);
+    fire(now_ms() + 7_200_000).await.expect("an unavailable log does not fail the timer");
+    let later = markers(&registers, &p, db, DueKind::Awake).await;
+    assert_eq!(later.len(), 1, "re-armed once for the next window");
+    assert_eq!(registers.marker_name(&later[0]).await.expect("name").as_deref(), Some("seal-floor:1"));
+    assert!(x.lifecycle.writing().is_empty(), "nothing woke it");
 }
 
 /// A dropped database storage already tombstoned: a sweep reading its `End` arms nothing.
