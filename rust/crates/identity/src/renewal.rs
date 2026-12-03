@@ -8,12 +8,21 @@
 //! holdings, in order, while the certificate still admits it to keepers. A
 //! certificate error never ends a tenure; an expired certificate only stops
 //! new connections, so releasing first is what keeps failover immediate.
+//!
+//! A renewal is in place, over the same key. Every consumer that copied the
+//! chain (the keepers' transport, `Keepers::renew`) registers an install
+//! hook with [`Renewal::on_renew`]; a renewal counts only once every hook has
+//! installed the new chain, so no holder releases because of a renewal. The
+//! standing follows the validity every consumer presents: while a hook keeps
+//! failing, it is the old chain's, and the release before its expiry is the
+//! fallback.
 
 use std::{
     sync::Arc,
     time::{Duration, SystemTime},
 };
 
+use parking_lot::Mutex;
 use tokio::{sync::watch, task::JoinHandle};
 
 use crate::{IdentityPort, NodeIdentity};
@@ -68,9 +77,17 @@ impl Standing {
     }
 }
 
+/// Installs a renewed identity into one consumer that copied the chain, such
+/// as the keepers' transport. It must keep the key and the names, and be
+/// idempotent: a failed renewal repeats every hook.
+pub type InstallHook = Arc<dyn Fn(&NodeIdentity) -> rtdb_types::Result<()> + Send + Sync>;
+
+type Hooks = Arc<Mutex<Vec<InstallHook>>>;
+
 /// The renewal task. Dropping it stops renewal.
 pub struct Renewal {
     standing: watch::Receiver<Standing>,
+    hooks: Hooks,
     task: JoinHandle<()>,
 }
 
@@ -87,15 +104,37 @@ impl Renewal {
         policy: Policy,
         clock: Arc<dyn Clock>,
     ) -> Self {
-        let initial = standing(&identity, &policy, clock.now(), false);
+        let initial = standing(Validity::of(&identity), &policy, clock.now(), false);
         let (sender, standing) = watch::channel(initial);
-        let task = tokio::spawn(run(identity, port, policy, clock, sender));
-        Self { standing, task }
+        let hooks = Hooks::default();
+        let task = tokio::spawn(run(identity, port, policy, clock, sender, hooks.clone()));
+        Self { standing, hooks, task }
+    }
+
+    /// Registers a consumer built from the identity as it stands now. Every
+    /// later renewal installs the renewed identity through `hook` before it
+    /// counts; while `hook` fails the renewal is retried and the standing
+    /// stays on the chain the consumer still presents.
+    pub fn on_renew(&self, hook: InstallHook) {
+        self.hooks.lock().push(hook);
     }
 
     /// The agent watches this and calls `Agent::drain()` on `Release`.
     pub fn standing(&self) -> watch::Receiver<Standing> {
         self.standing.clone()
+    }
+}
+
+/// A chain's validity window.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct Validity {
+    not_before: SystemTime,
+    not_after: SystemTime,
+}
+
+impl Validity {
+    fn of(identity: &NodeIdentity) -> Self {
+        Self { not_before: identity.not_before(), not_after: identity.not_after() }
     }
 }
 
@@ -106,9 +145,8 @@ struct Schedule {
     not_after: SystemTime,
 }
 
-fn schedule(identity: &NodeIdentity, policy: &Policy) -> Schedule {
-    let not_before = identity.not_before();
-    let not_after = identity.not_after();
+fn schedule(validity: Validity, policy: &Policy) -> Schedule {
+    let Validity { not_before, not_after } = validity;
     let third = not_after
         .duration_since(not_before)
         .unwrap_or_default()
@@ -124,8 +162,8 @@ fn schedule(identity: &NodeIdentity, policy: &Policy) -> Schedule {
     }
 }
 
-fn standing(identity: &NodeIdentity, policy: &Policy, now: SystemTime, failing: bool) -> Standing {
-    let schedule = schedule(identity, policy);
+fn standing(validity: Validity, policy: &Policy, now: SystemTime, failing: bool) -> Standing {
+    let schedule = schedule(validity, policy);
     let not_after = schedule.not_after;
     if now >= not_after {
         Standing::Expired
@@ -148,17 +186,21 @@ async fn run(
     policy: Policy,
     clock: Arc<dyn Clock>,
     sender: watch::Sender<Standing>,
+    hooks: Hooks,
 ) {
     let mut failing = false;
+    // The validity every consumer presents: the identity's once every hook
+    // has installed it.
+    let mut presented = Validity::of(&identity);
     loop {
         let now = clock.now();
-        let current = standing(&identity, &policy, now, failing);
+        let current = standing(presented, &policy, now, failing);
         sender.send_if_modified(|previous| {
             let changed = *previous != current;
             *previous = current;
             changed
         });
-        let schedule = schedule(&identity, &policy);
+        let schedule = schedule(presented, &policy);
         if now < schedule.renew_at {
             let next = [schedule.renew_at, schedule.release_at, schedule.not_after]
                 .into_iter()
@@ -168,9 +210,17 @@ async fn run(
             tokio::time::sleep(until(now, next)).await;
             continue;
         }
-        match renew(&identity, port.as_ref(), clock.now()).await {
+        // The identity may already hold a renewed chain that a hook failed to
+        // install: then only the hooks are repeated.
+        let renewed = if Validity::of(&identity) == presented {
+            renew(&identity, port.as_ref(), clock.now()).await
+        } else {
+            Ok(())
+        };
+        match renewed.and_then(|()| install(&identity, &hooks)) {
             Ok(()) => {
                 failing = false;
+                presented = Validity::of(&identity);
                 tracing::info!(
                     node = %identity.node(),
                     not_after = crate::node::unix_seconds(identity.not_after()),
@@ -199,6 +249,12 @@ async fn run(
             }
         }
     }
+}
+
+/// Installs the renewed identity through every hook, each once.
+fn install(identity: &NodeIdentity, hooks: &Hooks) -> rtdb_types::Result<()> {
+    let hooks: Vec<InstallHook> = hooks.lock().clone();
+    hooks.iter().try_for_each(|hook| hook(identity))
 }
 
 async fn renew(identity: &NodeIdentity, port: &dyn IdentityPort, now: SystemTime) -> rtdb_types::Result<()> {

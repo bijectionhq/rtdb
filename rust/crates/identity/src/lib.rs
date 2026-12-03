@@ -38,7 +38,7 @@ pub use issuance::T_CERT;
 pub use key::NodeKey;
 pub use node::{Admit, NodeIdentity, admit_any, admit_cell, admit_roles};
 pub use port::IdentityPort;
-pub use renewal::{Clock, Policy, Renewal, Standing, SystemClock};
+pub use renewal::{Clock, InstallHook, Policy, Renewal, Standing, SystemClock};
 pub use sign::{SignatureAlgorithm, Signer, VerifyingKey, verify};
 pub use subject::{CELL_WIDE, Certified, KeyDigest, NodeId, Role, Scope, Subject, valid_name};
 pub use trust::{Trust, Usage};

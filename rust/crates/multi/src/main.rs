@@ -96,7 +96,7 @@ async fn run(arguments: Vec<String>) -> Result<()> {
 
 /// `node`: the agent, the relay and the serving engine. `SIGTERM` drains (OD-SP12); the agent's exit stops the process.
 async fn node(arguments: &Arguments) -> Result<()> {
-    let (identity, standing, _renewal) = identity(arguments).await?;
+    let (identity, standing, renewal) = identity(arguments).await?;
     let table = table(arguments.required("table")?).await?;
     let configuration = configuration(arguments)?;
     let limits = CellLimits {
@@ -107,6 +107,13 @@ async fn node(arguments: &Arguments) -> Result<()> {
     };
     let journal = journal(arguments.required("journal")?)?;
     let keepers = Keepers::connect(journal, &identity, limits).await.map_err(io)?;
+    // SPEC P6: a renewal installs the new chain into the keepers' transport in
+    // place, so holders keep their tenures across it. The standing's release
+    // before expiry remains only for a renewal that keeps failing.
+    if let Some(renewal) = &renewal {
+        let keepers = keepers.clone();
+        renewal.on_renew(Arc::new(move |renewed: &NodeIdentity| keepers.renew(renewed).map_err(io)));
+    }
     let allocation_limit_bytes = arguments.number("memory-limit", usize::MAX)?;
     let memory = execution_memory(&configuration, allocation_limit_bytes)?;
     let residences = rtdb_multi::application::residences(&configuration, &identity, &keepers, &memory).await?;

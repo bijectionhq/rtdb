@@ -112,6 +112,16 @@ pub fn node_name(node: &NodeId) -> String {
     uuid::Uuid::from_u128(node.0).to_string()
 }
 
+/// The keepers' transport identity for an identity-lane node identity: its
+/// chain and key as they stand now, and the cell's trust anchors.
+fn transport_identity(identity: &rtdb_identity::NodeIdentity) -> io::Result<transport::NodeIdentity> {
+    transport::NodeIdentity::new(
+        identity.chain(),
+        identity.private_key(),
+        identity.trust().root_store(),
+    )
+}
+
 /// One node's handle on the keepers of one journal. Clones share the
 /// connections and the per-log sessions.
 #[derive(Clone)]
@@ -134,14 +144,9 @@ impl Keepers {
     ) -> io::Result<Self> {
         let node = node_id(identity.node());
         let scope = scope(&identity.scope())?;
-        // The keepers' transport takes the chain and key as they stand now; a
-        // renewed certificate reaches it when the handle is reconnected.
-        let tls = transport::NodeIdentity::new(
-            identity.chain(),
-            identity.private_key(),
-            identity.trust().root_store(),
-        )?;
-        let keepers = Arc::new(writer::Keepers::connect(journal, tls).await?);
+        // The keepers' transport copies the chain and key as they stand now; a
+        // renewed certificate reaches it through [`Keepers::renew`].
+        let keepers = Arc::new(writer::Keepers::connect(journal, transport_identity(identity)?).await?);
         Ok(Self {
             journal: keepers.clone(),
             keepers: Some(keepers),
@@ -150,6 +155,20 @@ impl Keepers {
             scope,
             limits,
         })
+    }
+
+    /// SPEC P6: installs a renewed certificate in place, over the same key and
+    /// the same names (Logkeeper's `Keepers::renew`). Calls in flight finish
+    /// on their connections; new connections present the renewed chain.
+    /// Ballot identities, tenures and sessions are untouched, so a holder never
+    /// releases because of a renewal. A different key or different names are
+    /// refused with `InvalidInput`, and the current chain stays in use. A
+    /// handle without a transport (`over`) has no certificate to renew.
+    pub fn renew(&self, identity: &rtdb_identity::NodeIdentity) -> io::Result<()> {
+        match &self.keepers {
+            Some(keepers) => keepers.renew(transport_identity(identity)?),
+            None => Ok(()),
+        }
     }
 
     /// A handle over any contract implementation, acting as `node` in `scope`:
