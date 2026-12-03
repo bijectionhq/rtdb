@@ -1,5 +1,6 @@
 use rtdb_types::{Result, Term};
 
+use super::seal_header::SealCoordinate;
 use crate::RTDB_EXTENSION_LOG_HEADER;
 
 const PREFIX: [u8; 3] = [RTDB_EXTENSION_LOG_HEADER, 0, 2];
@@ -23,6 +24,11 @@ impl Barrier {
 
     pub fn term(self) -> Term {
         self.term
+    }
+
+    pub fn matches_selector(self, selector: SealCoordinate) -> bool {
+        matches!(selector, SealCoordinate::Barrier { term, nonce }
+            if u64::try_from(self.term.0) == Ok(term) && self.nonce == nonce)
     }
 
     pub fn encode(self) -> [u8; ENCODED_LEN] {

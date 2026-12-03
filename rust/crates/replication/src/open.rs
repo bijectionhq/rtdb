@@ -353,11 +353,7 @@ async fn newest_announce(
             }
             let selector = stored.authenticated.map(|frame| frame.header.coordinate);
             if let Some(barrier) = Barrier::decode(&record.payload)? {
-                if selector.is_some_and(|selector| !matches!(selector,
-                    SealCoordinate::Barrier { term, nonce }
-                        if u64::try_from(barrier.term().0) == Ok(term)
-                            && Barrier::new(barrier.term(), nonce) == Ok(barrier)))
-                {
+                if selector.is_some_and(|selector| !barrier.matches_selector(selector)) {
                     return Err(invalid("The barrier disagrees with the authenticated selector"));
                 }
                 continue;

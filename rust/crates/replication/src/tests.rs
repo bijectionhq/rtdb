@@ -172,6 +172,41 @@ fn admission_kernel_readback_uses_the_providers_stored_digest() {
 }
 
 #[tokio::test]
+async fn admission_consumes_a_barrier_without_changing_the_writer_fence() {
+    use crate::logs::ReplicaFrameAttestation;
+    use rtdb_format::envelope::{
+        barrier::Barrier,
+        seal_header::{SealCoordinate, SealHeader},
+    };
+    use rtdb_storage::log::AuthenticatedFrame;
+
+    let mut fixture = fixture(ReplicationConfig { may_lead: false, ..Default::default() }, 1 << 20).await;
+    fixture.driver.fence.admit(Term(2), Some(TermSequence(0))).unwrap();
+    let nonce = [0x73; 16];
+    let barrier = Barrier::new(Term(8), nonce).unwrap().encode();
+    let record = |offset| LogRecord::new(
+        LogMetadata { offset: LogOffset(offset), timestamp: Timestamp(10) },
+        Bytes::copy_from_slice(&barrier),
+    );
+    let attest = |nonce| Some(ReplicaFrameAttestation {
+        digest: [0x92; 32],
+        authenticated: Some(AuthenticatedFrame {
+            header: SealHeader { stream: [0x33; 32], coordinate: SealCoordinate::Barrier { term: 8, nonce } },
+            generation: 1,
+        }),
+    });
+    fixture.driver.consume_record(record(0), attest(nonce), None).await.unwrap();
+    assert_eq!(fixture.handle.status().replica_position, ReplicaPosition(0));
+    assert_eq!(fixture.driver.fence.highest_term(), Term(2));
+    assert_eq!(fixture.driver.fence.position(), crate::TermPosition::Expecting(TermSequence(1)));
+    assert!(fixture.driver.partition.value().live().latest_completed_tx().is_none());
+
+    let refused = fixture.driver.consume_record(record(1), attest([0x74; 16]), None).await.unwrap_err();
+    assert_eq!(refused.code, "rtdb/journal-regressed");
+    assert_eq!(fixture.handle.status().replica_position, ReplicaPosition(0));
+}
+
+#[tokio::test]
 async fn two_ready_local_tails_leave_room_to_read_and_decode_the_selected_head() {
     let directory = tempfile::tempdir().unwrap();
     let options = || LocalLogOptions { maximum_message_bytes: 1 << 20, queue_capacity: 2 };

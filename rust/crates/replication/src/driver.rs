@@ -927,6 +927,25 @@ impl ReplicationDriver {
         let own_term = self.leader.as_ref().map(|leader| leader.term);
         // Buffered read-back may outlive this leader and be applied as follower replay.
         let at_claim = self.claim.as_ref().is_some_and(|claim| claim.committed.position == position);
+        if let Some(barrier) = rtdb_format::envelope::barrier::Barrier::decode(&raw.payload)? {
+            if at_claim {
+                return Err(invalid("The committed claim has a different replica body"));
+            }
+            if let Some(authenticated) = stored.and_then(|frame| frame.authenticated)
+                && !barrier.matches_selector(authenticated.header.coordinate)
+            {
+                return Err(Anomaly::fault(
+                    "rtdb/journal-regressed",
+                    "The barrier disagrees with the authenticated selector",
+                ));
+            }
+            self.record_applied(position)?;
+            self.require_transferred_debt(position)?;
+            self.read_position = position;
+            self.update_installed_prefix()?;
+            self.publish_status(self.role());
+            return Ok(());
+        }
         let immediate = !at_claim
             && self.leader.as_ref().is_some_and(|leader| leader.resolution.is_none());
         let decoded = {
