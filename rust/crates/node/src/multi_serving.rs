@@ -20,7 +20,7 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::serving::{
-    ChangeGroup, ChangeOrder, ChangePage, Changes, DEFAULT_ROOT_LEASE, QuerySource, QueryView, ROW_VISIBILITY, RootLease, RootLeases,
+    ChangeGroup, ChangeOrder, ChangePage, Changes, DEFAULT_ROOT_LEASE, QueryHead, QuerySource, QueryView, ROW_VISIBILITY, RootLease, RootLeases,
     ServingDriver, ServingScope, StoreReadTurn, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest,
     StoreChangedKeys, StoreChanges, StoreWatch, StoreWatchResult, TimedStoreAppend, TimedStoreReceipt,
     WorkloadReadCut, change_page, claim_scope, cut::{self, Reads}, require_unlabelled_store,
@@ -541,24 +541,45 @@ impl MultiServing {
         })).await
     }
 
+    async fn query_reply(&self, at: At) -> Result<Arc<HeadReply>> {
+        let reply = if at == At::Linearizable {
+            let (head, generation) = self.linearizable_head().await?;
+            Arc::new(HeadReply { head, generation })
+        } else {
+            self.coalesced_head().await?
+        };
+        reply.head.meta.require_local_custody()?;
+        if reply.head.meta.has_custody_groups() {
+            return Err(crate::serving::custody::protected_scan_pending());
+        }
+        Ok(reply)
+    }
+
+    async fn open_query_head(&self, at: At, cancellation: &CancellationToken) -> Result<QueryHead> {
+        self.serve(async {
+            cancellation.run_until_cancelled(async {
+                let root = self.newest_root().await;
+                let reply = self.query_reply(at).await?;
+                let selected = cut::resolve(&reply.head, &self.storage, at).await?;
+                let root_lease = self.lease_view(root, &reply.head, reply.generation).await?;
+                self.generations.check(reply.generation).await?;
+                Ok(QueryHead {
+                    head: reply.head.clone(), cut: selected, custody_groups: BTreeSet::new(), key_generation: Some(reply.generation),
+                    root_lease,
+                })
+            }).await.ok_or_else(interrupted)?
+        }).await
+    }
+
     async fn open_query_view(
         &self, source: QuerySource, track: bool, cancellation: &CancellationToken,
     ) -> Result<QueryView> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
                 let root = self.newest_root().await;
-                let reply = if source.at == At::Linearizable {
-                    let (head, generation) = self.linearizable_head().await?;
-                    Arc::new(HeadReply { head, generation })
-                } else {
-                    self.coalesced_head().await?
-                };
+                let reply = self.query_reply(source.at).await?;
                 let head = &reply.head;
                 let generation = reply.generation;
-                head.meta.require_local_custody()?;
-                if head.meta.has_custody_groups() {
-                    return Err(crate::serving::custody::protected_scan_pending());
-                }
                 let selected = cut::resolve(head, &self.storage, source.at).await?;
                 let snapshot = cut::snapshot(head, selected, &source.reads).await?;
                 let root_lease = self.lease_view(root, head, generation).await?;
@@ -806,6 +827,10 @@ impl ServingDriver for MultiServing {
         &self, source: QuerySource, track: bool, _now: Timestamp, cancellation: &CancellationToken,
     ) -> Result<QueryView> {
         self.open_query_view(source, track, cancellation).await
+    }
+
+    async fn query_head(&self, at: At, _now: Timestamp, cancellation: &CancellationToken) -> Result<QueryHead> {
+        self.open_query_head(at, cancellation).await
     }
 
     async fn read_store(

@@ -77,14 +77,54 @@ impl Eq for ReplicaQueryCapture {}
 #[cfg(feature = "multi")]
 pub struct JournalQueryCapture {
     pub(crate) attachment: std::sync::Weak<crate::Database>,
-    pub(crate) view: crate::serving::QueryView,
-    pub(crate) storage: Option<Arc<rtdb_storage::cache::BufferPool>>,
+    pub(crate) read: crate::serving::QueryHead,
 }
 
 #[cfg(feature = "multi")]
 impl std::fmt::Debug for JournalQueryCapture {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("JournalQueryCapture").field("cut", &self.view.cut).finish_non_exhaustive()
+        f.debug_struct("JournalQueryCapture").field("cut", &self.read.cut).finish_non_exhaustive()
+    }
+}
+
+#[cfg(feature = "multi")]
+impl JournalQueryCapture {
+    /// The capture's partition with `tables` resident.
+    pub(crate) async fn resident(&self, tables: &[rtdb_types::TableRef]) -> Result<rtdb_index::Snapshot> {
+        let crate::serving::QueryHead { head, cut, .. } = &self.read;
+        let snapshot = crate::serving::cut::snapshot(head, *cut, &crate::serving::cut::Reads::Tables(tables.to_vec())).await?;
+        // `cut::snapshot` leaves a head read uncapped, and this replaces a partition `with_wire_cut` capped even there.
+        let cap = snapshot.tx_basis().map(|_| cut.system_time);
+        snapshot.with_system_time_cap(cap)
+    }
+}
+
+/// A journal capture's residency for the statements of one query context: the capture's own database from its head, and
+/// any other database the context holds as the context captured it.
+#[cfg(feature = "multi")]
+pub(crate) struct CaptureResidency {
+    pub(crate) capture: Arc<JournalQueryCapture>,
+    pub(crate) database: String,
+    pub(crate) others: BTreeMap<String, Vec<rtdb_index::Snapshot>>,
+}
+
+#[cfg(feature = "multi")]
+impl CaptureResidency {
+    pub(crate) fn new(capture: Arc<JournalQueryCapture>, database: &str, catalog: &rtdb_query::CatalogSnapshot) -> Result<Self> {
+        let others = catalog.database_names().filter(|name| *name != database)
+            .map(|name| Ok((name.to_owned(), catalog.database(name)?.partitions.clone())))
+            .collect::<Result<_>>()?;
+        Ok(Self { capture, database: database.to_owned(), others })
+    }
+}
+
+#[cfg(feature = "multi")]
+#[async_trait]
+impl rtdb_query::StatementResidency for CaptureResidency {
+    async fn resident(&self, database: &str, tables: &[rtdb_types::TableRef]) -> Result<Vec<rtdb_index::Snapshot>> {
+        if database == self.database { return Ok(vec![self.capture.resident(tables).await?]); }
+        self.others.get(database).cloned()
+            .ok_or_else(|| Anomaly::fault("rtdb/capture-residency", "The statement scans a database its context did not capture"))
     }
 }
 
@@ -692,7 +732,7 @@ impl Session {
         };
         #[cfg(feature = "multi")]
         let current_time = match &capture {
-            Some(QueryCapture::Journal(journal)) => current_time.max(journal.view.cut.system_time.into()),
+            Some(QueryCapture::Journal(journal)) => current_time.max(journal.read.cut.system_time.into()),
             _ => current_time,
         };
         Ok((QueryBasis { snapshot, capture, resume_token, has_await_floor, snapshot_time: options.snapshot_time, current_time, timezone: self.effective_timezone().to_owned() }, applied))
@@ -975,4 +1015,92 @@ pub(crate) fn interactive_unavailable() -> Anomaly {
 
 fn replay_operation_count() -> Anomaly {
     Anomaly::incorrect("rtdb.node/private-replay-operation-count", "Private replay requires exactly one buffered write operation")
+}
+
+#[cfg(all(test, feature = "multi"))]
+mod capture_tests {
+    use std::{collections::BTreeMap, sync::Arc};
+
+    use rtdb_columnar::MemoryBudget;
+    use rtdb_format::{PublishRecord, data::{StoredEvent, StoredOperation}, keys::TrieKey, log::proto::publication};
+    use rtdb_index::{
+        IndexBatch, LiveIndex, StagedWrite, TableWrite,
+        catalog::{CatalogEvent, PageCache, page_key},
+        fold_meta::FoldMeta,
+        head::HeadState,
+    };
+    use rtdb_query::StatementResidency;
+    use rtdb_storage::{MemoryStore, ObjectStore};
+    use rtdb_trie::TrieConfig;
+    use rtdb_types::{
+        EntityId, Interval, StructFields, TableRef, Timestamp, TransactionKey, TxId, Value,
+        kernel::{Incarnation, ObjectName, ObjectRef, Pos, Publication},
+    };
+
+    use super::{CaptureResidency, JournalQueryCapture};
+    use crate::serving::QueryHead;
+
+    fn docs() -> TableRef { TableRef::new("public", "docs") }
+    fn other() -> TableRef { TableRef::new("public", "other") }
+
+    fn put(live: &LiveIndex, table: &TableRef, id: i64, memory: &Arc<MemoryBudget>) -> LiveIndex {
+        let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: EntityId::Integer(id).iid(),
+            system_from: Timestamp(id), valid_time: Interval::ALL,
+            operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(id))])), recency: None };
+        let batch = IndexBatch::copy_events(&[event], &StructFields::new(), memory).unwrap();
+        let key = TransactionKey { tx_id: TxId(id), system_time: Timestamp(id) };
+        let staged = StagedWrite::new(key, live.latest_completed_tx(), BTreeMap::from([(table.clone(), TableWrite::new(StructFields::new(), Some(batch)))])).unwrap();
+        live.apply(&staged).unwrap()
+    }
+
+    fn flush(table: TableRef, hi: u64, seq: u64) -> CatalogEvent {
+        let output = ObjectRef { name: ObjectName { incarnation: Incarnation([9; 32]), seq }, digest: [seq as u8; 32] };
+        let descriptor = publication::File {
+            data: Some(publication::PhysicalObject { name: Some(output.name.into()), sha256: Some(output.digest.to_vec()), length: Some(64), version: None }),
+            metadata: Some(publication::PhysicalObject {
+                name: Some(ObjectName { seq: seq + 100, ..output.name }.into()),
+                sha256: Some(vec![1; 32]),
+                length: Some(32),
+                version: None,
+            }),
+            trie_key: Some(TrieKey::l0(Pos(hi)).unwrap().to_string()),
+            ..Default::default()
+        };
+        let publication = Publication { table, base: Pos(0), inputs: vec![], tail: Some((Pos(0), Pos(hi))), outputs: vec![output],
+            drop_markers_below: None, absorbs_erase: None };
+        CatalogEvent::Publish(PublishRecord::new(&publication, vec![descriptor]).unwrap())
+    }
+
+    /// A head whose catalog holds a file for each of two tables, installed from its image so that neither is resident.
+    async fn installed_head() -> HeadState {
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let memory = MemoryBudget::new(1 << 24);
+        let empty = HeadState::empty(Incarnation([3; 32]), FoldMeta::new([1; 16]), &store,
+            PageCache::new(MemoryBudget::new(1 << 20)), TrieConfig::default());
+        let live = put(&put(&LiveIndex::new(None, TrieConfig::default()), &docs(), 1, &memory), &other(), 2, &memory).seal();
+        let flushed = HeadState::from_parts((*empty.catalog).clone(), Arc::clone(&empty.meta), live).unwrap()
+            .step(Pos(3), &flush(docs(), 2, 10)).unwrap()
+            .step(Pos(4), &flush(other(), 2, 11)).unwrap();
+        let delta = flushed.image().unwrap().write_delta(&empty.catalog, Pos(4)).unwrap();
+        for (name, bytes) in &delta.pages { store.put(&page_key(name).unwrap(), bytes.clone()).await.unwrap(); }
+        HeadState::install(delta.root().unwrap(), &store, PageCache::new(MemoryBudget::new(1 << 20)),
+            LiveIndex::new(None, TrieConfig::default())).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_statement_makes_only_the_tables_it_scans_resident_in_a_capture() {
+        let head = installed_head().await;
+        assert!(head.snapshot.trie_entries(&docs()).is_empty() && head.snapshot.trie_entries(&other()).is_empty());
+        let cut = head.cut();
+        let capture = Arc::new(JournalQueryCapture {
+            attachment: std::sync::Weak::new(),
+            read: QueryHead { head, cut, custody_groups: Default::default(), key_generation: None, root_lease: None },
+        });
+        let residency = CaptureResidency { capture, database: "xtdb".into(), others: BTreeMap::new() };
+
+        let partitions = residency.resident("xtdb", &[docs()]).await.unwrap();
+        assert_eq!(partitions.len(), 1);
+        assert_eq!(partitions[0].trie_entries(&docs()).len(), 1);
+        assert!(partitions[0].trie_entries(&other()).is_empty());
+    }
 }

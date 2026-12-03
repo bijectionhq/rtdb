@@ -10,7 +10,7 @@ use rtdb_tx::transact::{CustodyGroupId, CustodyWriterFence, ROW_CUSTODY, Receipt
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, rtdb_v1::{At, Basis, ClaimEvidence}};
 use tokio_util::sync::CancellationToken;
 
-use super::{ChangePage, ChangeSource, Changes, QuerySource, QueryView, ServingDriver, ServingScope, StoreChangedKeys,
+use super::{ChangePage, ChangeSource, Changes, QueryHead, QuerySource, QueryView, ServingDriver, ServingScope, StoreChangedKeys,
     StoreChanges, StoreWatch, StoreWatchResult, change_page, claim_scope, cut::{self, Reads}, ranked_ivf, require_unlabelled_store};
 use crate::Clock;
 
@@ -136,6 +136,15 @@ impl ServingDriver for DefaultServing {
         &self, source: QuerySource, track: bool, _now: Timestamp, cancellation: &CancellationToken,
     ) -> Result<QueryView> {
         self.capture_query(source, track, cancellation, None).await
+    }
+
+    async fn query_head(&self, at: At, _now: Timestamp, cancellation: &CancellationToken) -> Result<QueryHead> {
+        let selected = self.handle.view(at, cancellation).await?;
+        if selected.head.meta.has_custody_groups() {
+            return Err(super::custody::protected_scan_pending());
+        }
+        let cut = cut::resolve(&selected.head, &self.storage, at).await?;
+        Ok(QueryHead { head: selected.head, cut, custody_groups: BTreeSet::new(), key_generation: selected.key_generation, root_lease: None })
     }
 
     async fn read_store(

@@ -51,6 +51,16 @@ pub struct WorkloadReadCut {
     pub custody_groups: Option<BTreeSet<CustodyGroupId>>,
 }
 
+/// The head a session capture reads against and the cut it selected there: each of its statements makes its own tables
+/// resident against the head.
+pub struct QueryHead {
+    pub head: HeadState,
+    pub cut: Cut,
+    pub custody_groups: BTreeSet<CustodyGroupId>,
+    pub key_generation: Option<u64>,
+    pub root_lease: Option<RootLease>,
+}
+
 pub struct QueryView {
     pub snapshot: Snapshot,
     pub cut: Cut,
@@ -510,6 +520,10 @@ pub trait ServingDriver: Send + Sync {
     async fn query_sql(&self, source: QuerySource, now: Timestamp, cancellation: &CancellationToken)
         -> Result<(QueryView, Option<Arc<rtdb_storage::cache::BufferPool>>)> {
         Ok((self.query(source, false, now, cancellation).await?, None))
+    }
+
+    async fn query_head(&self, _at: At, _now: Timestamp, _cancellation: &CancellationToken) -> Result<QueryHead> {
+        Err(Anomaly::unsupported("rtdb/query-head", "The attachment cannot capture a query head"))
     }
 
     async fn managed_workload(&self, _request: workload::Request,

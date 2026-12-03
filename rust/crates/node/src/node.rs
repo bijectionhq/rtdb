@@ -4593,30 +4593,32 @@ impl NativeSessionService {
         #[cfg(feature = "multi")]
         {
             use rtdb_types::rtdb_v1::At;
-            let opened;
             let capture = match &basis.capture {
                 Some(crate::QueryCapture::Journal(capture)) => {
                     self.node.attached_database(database, Some(&capture.attachment))?;
-                    Some(capture.as_ref())
+                    Some(Arc::clone(capture))
                 }
                 _ => match self.node.catalog().database(database) {
                     Ok(attachment) if attachment.journal_native_sql => {
                         let time = basis.snapshot_time.unwrap_or(basis.current_time.as_micros()?);
-                        opened = open_journal_sql(&attachment, At::AsOf(time), time, cancellation).await?;
-                        Some(&opened)
+                        Some(Arc::new(open_journal_sql(&attachment, At::AsOf(time), time, cancellation).await?))
                     }
                     _ => None,
                 },
             };
             if let Some(capture) = capture {
-                let view = &capture.view;
+                let read = &capture.read;
                 let guard = Arc::new(crate::multi_serving::MultiSqlDelivery {
                     catalog: Arc::clone(self.node.catalog()), attachment: capture.attachment.clone(),
-                    generation: view.key_generation, groups: view.custody_groups.clone(),
+                    generation: read.key_generation, groups: read.custody_groups.clone(),
                 });
-                return Ok(context.with_wire_snapshot_store(
-                    view.snapshot.clone(), capture.storage.clone(), view.cut.system_time, basis.current_time,
-                )?.with_delivery_guard(guard));
+                let unloaded = crate::serving::cut::snapshot(&read.head, read.cut, &crate::serving::cut::Reads::Tables(Vec::new())).await?;
+                let mut context = context.with_wire_snapshot_store(unloaded, None, read.cut.system_time, basis.current_time)?
+                    .with_delivery_guard(guard);
+                let residency = crate::session::CaptureResidency::new(Arc::clone(&capture), database, &context.catalog)?;
+                let catalog = &mut Arc::make_mut(&mut context).catalog;
+                *catalog = catalog.clone().with_statement_residency(Arc::new(residency));
+                return Ok(context);
             }
         }
         let context = if let Some(token) = &basis.resume_token {
@@ -4653,14 +4655,14 @@ async fn open_journal_sql(
     attachment: &Arc<Database>, at: rtdb_types::rtdb_v1::At, now: Timestamp, cancellation: &CancellationToken,
 ) -> Result<crate::JournalQueryCapture> {
     let driver = attachment.serving_driver().ok_or_else(|| Anomaly::fault("rtdb/multi-attachment", "Multi SQL requires a journal attachment"))?;
-    let (view, storage) = driver.query_sql(crate::serving::QuerySource { at, reads: crate::serving::cut::Reads::Unknown }, now, cancellation).await.map_err(|error| {
+    let read = driver.query_head(at, now, cancellation).await.map_err(|error| {
         if at == rtdb_types::rtdb_v1::At::Linearizable && error.is(rtdb_types::AnomalyKind::NoWriter) {
             lost_placement(attachment.name())
         } else {
             error
         }
     })?;
-    Ok(crate::JournalQueryCapture { attachment: Arc::downgrade(attachment), view, storage })
+    Ok(crate::JournalQueryCapture { attachment: Arc::downgrade(attachment), read })
 }
 
 #[async_trait]
