@@ -2125,7 +2125,7 @@ mod tests {
         metadata.write_leaf(&expected).unwrap();
         let (metadata, _) = metadata.finish().unwrap();
 
-        layout::normalize(&spill, &config, &memory, &data, &meta, &CancellationToken::new()).unwrap();
+        layout::normalize(&spill, &config, &memory, StatsSeed::for_tests(), &data, &meta, &cancellation).unwrap();
         assert_eq!(decoded_compaction_pages(std::fs::read(data).unwrap().into()),
             decoded_compaction_pages(std::fs::read(&reference).unwrap().into()));
         let reference_pages = rtdb_format::page_directory::PageDirectory::capture(&mut File::open(reference).unwrap(), &memory).unwrap();
@@ -2198,7 +2198,7 @@ mod tests {
             let (metadata, _) = metadata.finish().unwrap();
             writer.finish().unwrap();
 
-            layout::normalize(&spill, &config, &memory, &data, &meta, &CancellationToken::new()).unwrap();
+            layout::normalize(&spill, &config, &memory, StatsSeed::for_tests(), &data, &meta, &cancellation).unwrap();
             assert_eq!(decoded_compaction_pages(std::fs::read(data).unwrap().into()),
                 decoded_compaction_pages(std::fs::read(&reference).unwrap().into()));
             let reference_pages = rtdb_format::page_directory::PageDirectory::capture(&mut File::open(reference).unwrap(), &memory).unwrap();
@@ -2229,7 +2229,7 @@ mod tests {
         let mut spill = spill(spill_path, schema, &config, &memory);
         spill.write(&page(&events), vec![], &config, &memory, &cancellation).unwrap();
         spill.finish(&config, &memory, &cancellation).unwrap();
-        layout::normalize(&spill, &config, &memory, &data, &metadata, &CancellationToken::new()).unwrap();
+        layout::normalize(&spill, &config, &memory, StatsSeed::for_tests(), &data, &metadata, &cancellation).unwrap();
         let (mut reader, _reservation) = open_input(File::open(data).unwrap(), &memory).unwrap();
         let batch = EventBatch::new(read_page(&mut reader, 0, &memory).unwrap().batch().clone()).unwrap();
         assert_eq!(batch.entity_key(0).unwrap(), Some(b"world-a".as_slice()));
