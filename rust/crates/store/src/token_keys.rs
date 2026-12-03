@@ -2,6 +2,8 @@ use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
 
 use async_trait::async_trait;
 use rtdb_crypt::{Generation, Kms, tokens::{TokenKey, TokenKeys}};
+
+use crate::DatabaseKeys;
 use rtdb_storage::{Error, ObjectKey, ObjectStore, ObjectVersionHold};
 use rtdb_types::{Anomaly, AnomalyCategory, PhysicalObjectVersion, Result};
 use uuid::Uuid;
@@ -20,17 +22,17 @@ impl StoredTokenKeys {
         Self { store, prefix, incarnation, hint: AtomicU64::new(initial_generation) }
     }
 
-    pub async fn rotate(&self, kms: &dyn Kms, next: u64, unreadable_by: i64) -> Result<()> {
+    pub async fn rotate(&self, keys: &DatabaseKeys, next: u64, unreadable_by: i64) -> Result<()> {
         let previous = next.checked_sub(1).ok_or_else(invalid_metadata)?;
         let previous = self.get(previous).await?.ok_or_else(invalid_metadata)?;
-        kms.retire(previous.generation(), unreadable_by).await?;
-        self.install(kms, next).await?;
+        keys.retire(previous.generation(), unreadable_by).await?;
+        self.install(keys, next).await?;
         Ok(())
     }
 
-    pub async fn destroy_retired(&self, kms: &dyn Kms, number: u64) -> Result<()> {
+    pub async fn destroy_retired(&self, keys: &DatabaseKeys, number: u64) -> Result<()> {
         let key = self.get(number).await?.ok_or_else(invalid_metadata)?;
-        kms.destroy(key.generation()).await
+        keys.destroy(key.generation()).await
     }
 
     fn path(&self, number: u64) -> Result<ObjectKey> {
@@ -40,10 +42,10 @@ impl StoredTokenKeys {
     /// Authenticates the token key envelope version returned by the key store.
     /// When `hold` is supplied, verifies the hold on that version.
     pub async fn read_object_version(
-        &self, number: u64, kms: &dyn Kms, hold: Option<&dyn ObjectVersionHold>,
+        &self, number: u64, keys: &DatabaseKeys, hold: Option<&dyn ObjectVersionHold>,
     ) -> Result<PhysicalObjectVersion> {
         let (bytes, version) = read_versioned_bytes(self.store.as_ref(), &self.path(number)?, TokenKey::MAX_ENCODED_BYTES, hold).await?;
-        self.decode(number, &bytes)?.verify_wrapping(kms).await?;
+        self.decode(number, &bytes)?.verify_wrapping(keys).await?;
         Ok(version)
     }
 
@@ -55,7 +57,7 @@ impl StoredTokenKeys {
         Ok(key)
     }
 
-    pub async fn install(&self, kms: &dyn Kms, number: u64) -> Result<TokenKey> {
+    pub async fn install(&self, keys: &DatabaseKeys, number: u64) -> Result<TokenKey> {
         if let Some(key) = self.get(number).await? {
             self.store.protect_replay_object(&self.path(number)?).await?;
             return Ok(key);
@@ -64,7 +66,7 @@ impl StoredTokenKeys {
             database: self.incarnation,
             number,
         };
-        let proposed = TokenKey::create(kms, generation).await?;
+        let proposed = TokenKey::create(keys, generation).await?;
         let written = self
             .store
             .put(&self.path(number)?, proposed.encode().into())

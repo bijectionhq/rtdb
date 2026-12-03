@@ -1,17 +1,16 @@
 use std::{fs, io::{self, Read}, path::{Path, PathBuf}, sync::Arc};
 
 use bytes::Bytes;
-use rtdb_crypt::FileKms;
 use rtdb_storage::{AppleSync, CELL_STORAGE_NAMESPACE_MARKER, IoRegion, LocalStore, ObjectKey, ObjectStore, ReplayReplicas};
 use rtdb_types::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+/// Three replay replicas, one per failure domain. Keys are not bound here: the storage domain's key service holds them.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProtectedStorage {
     replay_namespace: Uuid,
-    vault_namespace: Uuid,
     domains: [Domain; 3],
 }
 
@@ -20,7 +19,6 @@ pub struct ProtectedStorage {
 struct Domain {
     id: Uuid,
     replay: PathBuf,
-    vault: PathBuf,
 }
 
 impl ProtectedStorage {
@@ -38,35 +36,28 @@ impl ProtectedStorage {
 
     fn validate(&self) -> Result<()> {
         let [a, b, c] = self.domains.each_ref();
-        if self.replay_namespace.is_nil() || self.vault_namespace.is_nil() || a.id.is_nil() || b.id.is_nil() || c.id.is_nil()
+        if self.replay_namespace.is_nil() || a.id.is_nil() || b.id.is_nil() || c.id.is_nil()
             || a.id == b.id || a.id == c.id || b.id == c.id
         {
             return Err(invalid("Protected storage requires three distinct domain identities"));
         }
-        let roots = [&a.replay, &a.vault, &b.replay, &b.vault, &c.replay, &c.vault];
+        let roots = [&a.replay, &b.replay, &c.replay];
         if roots.iter().any(|root| !root.is_absolute() || root.components().any(|part| matches!(part, std::path::Component::ParentDir))) {
             return Err(invalid("Replica mounts must be absolute normalized paths"));
         }
         for (index, root) in roots.iter().enumerate() {
             if roots[..index].iter().any(|other| overlaps(root, other)) {
-                return Err(invalid("Replay and vault mounts must own separate directories"));
+                return Err(invalid("Replay mounts must own separate directories"));
             }
         }
         Ok(())
     }
 
-    pub fn vault(&self, now: impl Fn() -> i64 + Send + Sync + 'static) -> Result<FileKms> {
-        self.validate()?;
-        FileKms::open_replicated(self.vault_namespace,
-            self.domains.each_ref().map(|domain| (domain.id, domain.vault.clone())), now)
-    }
-
-    pub async fn inspect(&self) -> Result<(Uuid, Uuid)> {
+    pub async fn inspect(&self) -> Result<Uuid> {
         let io = IoRegion::new();
         let result = async {
             self.open_replay(io.clone(), AppleSync::Full).await?;
-            let vault = self.vault(|| 0)?.recovery_vault_identity().await?;
-            Ok((self.replay_namespace, vault))
+            Ok(self.replay_namespace)
         }.await;
         io.close_and_wait().await;
         result
@@ -81,10 +72,8 @@ impl ProtectedStorage {
         let result = async {
             let marker = ObjectKey::new(CELL_STORAGE_NAMESPACE_MARKER)?;
             for domain in &self.domains {
-                let vault = FileKms::open(&domain.vault, || 0)?;
                 let store = LocalStore::open_in(&domain.replay, io.clone())?;
                 store.put(&marker, Bytes::copy_from_slice(self.replay_namespace.as_bytes())).await?;
-                vault.enroll_vault_replica(self.vault_namespace).await?;
             }
             Ok(())
         }.await;
@@ -97,7 +86,7 @@ impl ProtectedStorage {
         let mounts = self.mounts()?;
         let mut stores = Vec::with_capacity(3);
         for (domain, mounted) in self.domains.iter().zip(mounts) {
-            let store = mounted.map(|(replay, _)| {
+            let store = mounted.map(|replay| {
                 LocalStore::open_in(replay, io.clone()).map(|store| Arc::new(store.with_apple_sync(apple_sync)) as Arc<dyn ObjectStore>)
             }).transpose()?;
             stores.push((domain.id, store));
@@ -106,16 +95,16 @@ impl ProtectedStorage {
         Ok(Arc::new(ReplayReplicas::open_bound(self.replay_namespace, stores).await?))
     }
 
-    fn mounts(&self) -> Result<[Option<(PathBuf, PathBuf)>; 3]> {
+    fn mounts(&self) -> Result<[Option<PathBuf>; 3]> {
         let mut seen: Vec<PathBuf> = Vec::new();
         let mut mounts = [None, None, None];
         for (domain, slot) in self.domains.iter().zip(&mut mounts) {
-            let (replay, vault) = (mounted(&domain.replay)?, mounted(&domain.vault)?);
-            for root in [&replay, &vault].into_iter().flatten() {
+            let replay = mounted(&domain.replay)?;
+            if let Some(root) = &replay {
                 if seen.iter().any(|prior| overlaps(root, prior)) { return Err(invalid("Replica mounts overlap")); }
                 seen.push(root.clone());
             }
-            *slot = replay.zip(vault);
+            *slot = replay;
         }
         Ok(mounts)
     }
@@ -138,7 +127,8 @@ fn binding_error(error: impl std::fmt::Display) -> Anomaly { invalid(error.to_st
 
 #[cfg(test)]
 mod tests {
-    use rtdb_crypt::{Generation, Kms};
+    use rtdb_crypt::LocalKeyService;
+    use rtdb_types::kernel::Incarnation;
 
     use super::*;
 
@@ -147,16 +137,14 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let config = ProtectedStorage {
             replay_namespace: Uuid::new_v4(),
-            vault_namespace: Uuid::new_v4(),
             domains: std::array::from_fn(|index| {
                 let root = directory.path().join(format!("pool-{index}"));
-                Domain { id: Uuid::from_u128(index as u128 + 1), replay: root.join("replay"), vault: root.join("vault") }
+                Domain { id: Uuid::from_u128(index as u128 + 1), replay: root.join("replay") }
             }),
         };
         for domain in &config.domains {
             fs::create_dir(domain.replay.parent().unwrap()).unwrap();
             fs::create_dir(&domain.replay).unwrap();
-            FileKms::create_directory(&domain.vault).unwrap();
         }
         let binding = directory.path().join("binding.json");
         fs::write(&binding, serde_json::to_vec(&config).unwrap()).unwrap();
@@ -168,25 +156,22 @@ mod tests {
         let unrelated = ProtectedStorage { replay_namespace: Uuid::new_v4(), ..config.clone() };
         assert!(unrelated.open_replay(io.clone(), AppleSync::Full).await.is_err());
 
-        let vault = config.vault(|| 0).unwrap();
-        let generation = Generation { database: Uuid::new_v4(), number: 1 };
-        vault.create(generation).await.unwrap();
-        let file = crate::WriterObjects::new(generation.database, 1).file(&vault, generation.number, b"replay").await.unwrap();
+        let database = Uuid::new_v4();
+        let keys = crate::DatabaseKeys::new(Arc::new(LocalKeyService::default()), database, Incarnation([1; 32]));
+        keys.create(1).await.unwrap();
+        let file = crate::WriterObjects::new(database, 1).file(&keys, 1, b"replay").await.unwrap();
         let store = config.open_replay(io.clone(), AppleSync::Full).await.unwrap();
         file.put(store.as_ref()).await.unwrap();
         io.close_and_wait().await;
         drop(store);
-        drop(vault);
 
         let missing = config.domains[0].replay.parent().unwrap();
         fs::rename(missing, directory.path().join("isolated")).unwrap();
         let io = IoRegion::new();
         let cold = config.open_replay(io.clone(), AppleSync::Full).await.unwrap();
-        let vault = config.vault(|| 0).unwrap();
-        assert_eq!(vault.recovery_vault_identity().await.unwrap(), config.vault_namespace);
         let marker = ObjectKey::new(CELL_STORAGE_NAMESPACE_MARKER).unwrap();
         assert_eq!(cold.get(&marker).await.unwrap().as_ref(), config.replay_namespace.as_bytes());
-        let data = crate::read_file(cold.as_ref(), &vault, file.id()).await.unwrap();
+        let data = crate::read_file(cold.as_ref(), &keys, file.id()).await.unwrap();
         assert_eq!(data.bytes.as_slice(), b"replay");
         assert!(!missing.exists());
         io.close_and_wait().await;

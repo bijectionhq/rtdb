@@ -1,12 +1,12 @@
 use bytes::Bytes;
-use rtdb_crypt::{Context, Generation, Kms, Plaintext};
+use rtdb_crypt::{Context, ServicePlaintext};
 use rtdb_format::journal::{ObjectId, ObjectKind};
 use rtdb_storage::{ObjectObservation, ObjectVersionHold};
 use rtdb_types::{Anomaly, PhysicalObjectPublication, PhysicalObjectVersion, Result};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use crate::{ObjectKey, ObjectStore};
+use crate::{DatabaseKeys, ObjectKey, ObjectStore};
 
 /// Owns allocation for one newly acquired database writer epoch.
 /// The writer creates this once after acquiring the epoch and acquires a higher epoch on restart.
@@ -27,11 +27,11 @@ impl WriterObjects {
 
     pub async fn file(
         &mut self,
-        kms: &dyn Kms,
+        keys: &DatabaseKeys,
         generation: u64,
         data: &[u8],
     ) -> Result<PreparedObject> {
-        self.prepare(kms, generation, ObjectKind::File, data).await
+        self.prepare(keys, generation, ObjectKind::File, data).await
     }
 
     pub fn reserve_file(&mut self) -> Result<ReservedFile> {
@@ -40,12 +40,12 @@ impl WriterObjects {
 
     async fn prepare(
         &mut self,
-        kms: &dyn Kms,
+        keys: &DatabaseKeys,
         generation: u64,
         kind: ObjectKind,
         data: &[u8],
     ) -> Result<PreparedObject> {
-        seal(kms, generation, self.allocate(kind)?, data).await
+        seal(keys, generation, self.allocate(kind)?, data).await
     }
 
     fn allocate(&mut self, kind: ObjectKind) -> Result<ObjectId> {
@@ -69,8 +69,8 @@ impl WriterObjects {
 pub struct ReservedFile(ObjectId);
 
 impl ReservedFile {
-    pub async fn seal(self, kms: &dyn Kms, generation: u64, contents: &[u8]) -> Result<PreparedObject> {
-        seal(kms, generation, self.0, contents).await
+    pub async fn seal(self, keys: &DatabaseKeys, generation: u64, contents: &[u8]) -> Result<PreparedObject> {
+        seal(keys, generation, self.0, contents).await
     }
 
     pub fn seal_run_pack(self, ciphertext: Bytes) -> PreparedObject {
@@ -78,12 +78,9 @@ impl ReservedFile {
     }
 }
 
-async fn seal(kms: &dyn Kms, generation: u64, id: ObjectId, data: &[u8]) -> Result<PreparedObject> {
-    let generation = Generation {
-        database: id.database,
-        number: generation,
-    };
-    let bytes = rtdb_crypt::seal(kms, generation, context(id), data).await?;
+async fn seal(keys: &DatabaseKeys, generation: u64, id: ObjectId, data: &[u8]) -> Result<PreparedObject> {
+    require_database(keys, id)?;
+    let bytes = keys.seal(generation, context(id), data).await?;
     Ok(prepared(id, bytes.into()))
 }
 
@@ -128,15 +125,15 @@ impl PreparedObject {
     }
 }
 
-pub async fn read_file(store: &dyn ObjectStore, kms: &dyn Kms, id: ObjectId) -> Result<Plaintext> {
+pub async fn read_file(store: &dyn ObjectStore, keys: &DatabaseKeys, id: ObjectId) -> Result<ServicePlaintext> {
     require_kind(id, ObjectKind::File)?;
-    read(store, kms, id).await
+    read(store, keys, id).await
 }
 
 /// Verify a fresh immutable file read within a ciphertext size budget.
 pub async fn read_file_bounded(
-    store: &dyn ObjectStore, kms: &dyn Kms, id: ObjectId, max_bytes: usize,
-) -> Result<Plaintext> {
+    store: &dyn ObjectStore, keys: &DatabaseKeys, id: ObjectId, max_bytes: usize,
+) -> Result<ServicePlaintext> {
     require_kind(id, ObjectKind::File)?;
     let key = key(id)?;
     let size = usize::try_from(store.head_fresh(&key).await?.size).ok();
@@ -144,35 +141,35 @@ pub async fn read_file_bounded(
         Anomaly::unsupported("rtdb.store/file-size", "The encrypted file exceeds the read budget")
     })?;
     let bytes = store.get_fresh_exact(&key, size).await?;
-    open(kms, id, &bytes).await
+    open(keys, id, &bytes).await
 }
 
-pub async fn read_observed_file(store: &dyn ObjectStore, kms: &dyn Kms, id: ObjectId,
-    length: usize, expected_version: Option<&PhysicalObjectVersion>) -> Result<Plaintext> {
+pub async fn read_observed_file(store: &dyn ObjectStore, keys: &DatabaseKeys, id: ObjectId,
+    length: usize, expected_version: Option<&PhysicalObjectVersion>) -> Result<ServicePlaintext> {
     require_kind(id, ObjectKind::File)?;
     let observed = store.observe_fresh_exact(&key(id)?, length).await?;
     if observed.version.as_ref() != expected_version {
         return Err(Anomaly::new(rtdb_types::AnomalyCategory::Unavailable, "rtdb.store/ranked-publication",
             "The selected file has a different provider version"));
     }
-    open(kms, id, &observed.value).await
+    open(keys, id, &observed.value).await
 }
 
 /// Authenticates the bounded file version returned by the supplied store.
 /// When `hold` is supplied, verifies the hold on that version.
 pub async fn read_versioned_file(
-    store: &dyn ObjectStore, kms: &dyn Kms, id: ObjectId, limit: usize, hold: Option<&dyn ObjectVersionHold>,
-) -> Result<(Plaintext, PhysicalObjectVersion)> {
+    store: &dyn ObjectStore, keys: &DatabaseKeys, id: ObjectId, limit: usize, hold: Option<&dyn ObjectVersionHold>,
+) -> Result<(ServicePlaintext, PhysicalObjectVersion)> {
     require_kind(id, ObjectKind::File)?;
-    read_versioned(store, kms, id, limit, hold).await
+    read_versioned(store, keys, id, limit, hold).await
 }
 
 async fn read_versioned(
-    store: &dyn ObjectStore, kms: &dyn Kms, id: ObjectId, limit: usize, hold: Option<&dyn ObjectVersionHold>,
-) -> Result<(Plaintext, PhysicalObjectVersion)> {
+    store: &dyn ObjectStore, keys: &DatabaseKeys, id: ObjectId, limit: usize, hold: Option<&dyn ObjectVersionHold>,
+) -> Result<(ServicePlaintext, PhysicalObjectVersion)> {
     let key = key(id)?;
     let (bytes, version) = read_versioned_bytes(store, &key, limit, hold).await?;
-    Ok((open(kms, id, &bytes).await?, version))
+    Ok((open(keys, id, &bytes).await?, version))
 }
 
 pub(crate) async fn read_versioned_bytes(
@@ -190,12 +187,12 @@ pub(crate) async fn read_versioned_bytes(
     Ok((value, version))
 }
 
-async fn read(store: &dyn ObjectStore, kms: &dyn Kms, id: ObjectId) -> Result<Plaintext> {
+async fn read(store: &dyn ObjectStore, keys: &DatabaseKeys, id: ObjectId) -> Result<ServicePlaintext> {
     let bytes = store.get(&key(id)?).await.map_err(Anomaly::from)?;
-    open(kms, id, &bytes).await
+    open(keys, id, &bytes).await
 }
 
-async fn open(kms: &dyn Kms, id: ObjectId, bytes: &[u8]) -> Result<Plaintext> {
+async fn open(keys: &DatabaseKeys, id: ObjectId, bytes: &[u8]) -> Result<ServicePlaintext> {
     let digest: [u8; 32] = Sha256::digest(bytes).into();
     if id.digest != digest {
         return Err(Anomaly::fault(
@@ -203,7 +200,15 @@ async fn open(kms: &dyn Kms, id: ObjectId, bytes: &[u8]) -> Result<Plaintext> {
             format!("Digest mismatch for object {id}"),
         ));
     }
-    rtdb_crypt::open(kms, id.database, context(id), bytes).await
+    require_database(keys, id)?;
+    keys.open(context(id), bytes).await
+}
+
+fn require_database(keys: &DatabaseKeys, id: ObjectId) -> Result<()> {
+    if keys.database() != id.database {
+        return Err(Anomaly::fault("rtdb.store/object-database", format!("Object {id} belongs to another database")));
+    }
+    Ok(())
 }
 
 pub(super) fn key(id: ObjectId) -> Result<ObjectKey> {
@@ -232,23 +237,26 @@ fn context(id: ObjectId) -> Context {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_crypt::LocalKms;
+    use std::sync::Arc;
+
+    use rtdb_crypt::LocalKeyService;
+    use rtdb_types::kernel::Incarnation;
 
     use super::*;
+
+    async fn keys(database: Uuid) -> DatabaseKeys {
+        let keys = DatabaseKeys::new(Arc::new(LocalKeyService::default()), database, Incarnation([5; 32]));
+        keys.create(0).await.unwrap();
+        keys
+    }
     use crate::MemoryStore;
 
     #[tokio::test]
     async fn objects_allocate_fresh_slots_and_verify_ciphertext_before_opening() {
         let store = MemoryStore::default();
-        let kms = LocalKms::new(|| 0);
         let database = Uuid::from_u128(5);
+        let kms = keys(database).await;
         let mut writer = WriterObjects::new(database, 1);
-        kms.create(Generation {
-            database,
-            number: 0,
-        })
-        .await
-        .unwrap();
 
         let first = writer.file(&kms, 0, b"data").await.unwrap();
         let second = writer.file(&kms, 0, b"data").await.unwrap();
@@ -284,13 +292,7 @@ mod tests {
             epoch: 1,
             next: Some(u64::MAX),
         };
-        let kms = LocalKms::new(|| 0);
-        kms.create(Generation {
-            database,
-            number: 0,
-        })
-        .await
-        .unwrap();
+        let kms = keys(database).await;
 
         assert_eq!(writer.file(&kms, 0, b"a").await.unwrap().id().seq, u64::MAX);
         assert!(matches!(

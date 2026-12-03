@@ -1,6 +1,8 @@
 use std::future::Future;
 
 use rtdb_crypt::{Generation, Kms, stored_frame_digest};
+
+use crate::DatabaseKeys;
 use rtdb_types::{
     Anomaly, Result,
     kernel::{Digest, KeyName, ObjectName},
@@ -70,7 +72,7 @@ impl ErasurePlan {
     /// A successor resumes this before admitting old-generation delivery.
     pub async fn finish_rotation<T>(
         self,
-        kms: &dyn Kms,
+        keys: &DatabaseKeys,
         rotation_committed_at: i64,
         trim: impl FnOnce(u64) -> T,
     ) -> Result<Retirement>
@@ -78,7 +80,7 @@ impl ErasurePlan {
         T: Future<Output = Result<()>> + Send,
     {
         let retirement = self.retirement(rotation_committed_at)?;
-        retirement.arm(kms).await?;
+        retirement.arm(keys).await?;
         trim(self.trim_through).await?;
         Ok(retirement)
     }
@@ -96,12 +98,12 @@ impl Retirement {
         self.unreadable_by
     }
 
-    pub async fn arm(self, kms: &dyn Kms) -> Result<()> {
-        kms.retire(self.generation, self.unreadable_by).await
+    pub async fn arm(self, keys: &DatabaseKeys) -> Result<()> {
+        keys.retire(self.generation, self.unreadable_by).await
     }
 
-    pub async fn destroy(self, kms: &dyn Kms) -> Result<()> {
-        kms.destroy(self.generation).await
+    pub async fn destroy(self, keys: &DatabaseKeys) -> Result<()> {
+        keys.destroy(self.generation).await
     }
 }
 
