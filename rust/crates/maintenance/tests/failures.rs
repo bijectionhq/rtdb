@@ -3,12 +3,15 @@ use std::{ops::Range, path::Path, sync::{Arc, Mutex, atomic::{AtomicUsize, Order
 use async_trait::async_trait;
 use bytes::Bytes;
 use rtdb_columnar::MemoryBudget;
-use rtdb_format::{data::{StoredEvent, StoredOperation, build_event_batch}, ipc::write_file, keys::{TableSlug, TrieKey}, log::proto::TriesAdded, metadata::MetadataBuilder};
-use rtdb_index::{CatalogTrie, PartitionState, PartitionValue, TableCatalog, TrieCatalog, TrieState};
-use rtdb_maintenance::{CompactionDriver, CompactionExecutor, CompactionFailure, CompactionJob, CompactionObserver, CompactionPublisher, MergeConfig, SegmentCompactor};
+use rtdb_format::{PublishRecord, data::{StoredEvent, StoredOperation, build_event_batch}, ipc::write_file,
+    keys::{PhysicalObjectName, TrieKey, published_object_key}, log::proto::publication, metadata::MetadataBuilder};
+use rtdb_index::{PartitionState, PartitionValue, TableCatalog, TrieCatalog, catalog::{BoundedCatalog, CatalogEvent, Decision, PageCache}};
+use rtdb_maintenance::{CatalogSource, CompactionDriver, CompactionExecutor, CompactionFailure, CompactionJob, CompactionObserver, CompactionPublisher, MergeConfig, SegmentCompactor};
 use rtdb_storage::{Error as StorageError, MemoryStore, ObjectKey, ObjectStore, StoredObject};
 use rtdb_trie::TrieConfig;
-use rtdb_types::{Anomaly, AnomalyCategory, Iid, Interval, LogicalType, Result, ScalarType, SourcePosition, StorageEpoch, StorageVersion, TableRef, Timestamp, Value};
+use rtdb_types::{Anomaly, AnomalyCategory, Iid, Interval, LogicalType, Result, ScalarType, StorageEpoch, StorageVersion, TableRef, Timestamp, Value,
+    kernel::{Incarnation, ObjectName, ObjectRef, Pos, Publication}};
+use sha2::{Digest, Sha256};
 use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
 
@@ -24,16 +27,43 @@ fn denied() -> Anomaly {
         .with_context("key", "tables/foo/meta/l01-rc-b00.arrow".into()).with_context("operation", "put_file".into())
 }
 
-fn state() -> Arc<PartitionState> {
-    let table = TableRef::new("public", "foo");
-    let catalog = TrieCatalog::default().with_tries(table, [CatalogTrie { key: "l00-rc-b00".parse().unwrap(), data_file_size: 1, metadata: None, state: TrieState::Live, artefacts: Vec::new(), published_files: None, metadata_file_size: None, run_index: None }], Timestamp(0)).unwrap();
-    Arc::new(PartitionState::new(PartitionValue::loaded(catalog, TableCatalog::default(), None, TrieConfig::default())))
+struct FixedCatalog(Arc<BoundedCatalog>);
+
+impl CatalogSource for FixedCatalog {
+    fn catalog(&self) -> Arc<BoundedCatalog> { Arc::clone(&self.0) }
+}
+
+fn input_name(sequence: u64) -> ObjectName {
+    let incarnation = uuid::Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0001);
+    PhysicalObjectName { incarnation, sequence }.history_name()
+}
+
+fn stored_object(name: ObjectName, bytes: &[u8]) -> publication::PhysicalObject {
+    publication::PhysicalObject { name: Some(name.into()), sha256: Some(Sha256::digest(bytes).to_vec()),
+        length: Some(bytes.len() as u64), version: None }
+}
+
+fn flushed_catalog(store: &Arc<dyn ObjectStore>, tables: TableCatalog, file: publication::File) -> Arc<FixedCatalog> {
+    let catalog = BoundedCatalog::empty(Incarnation([1; 32]), tables, store, PageCache::new(MemoryBudget::new(1 << 20)));
+    let flush = Publication { table: TableRef::new("public", "foo"), base: Pos(1), inputs: Vec::new(),
+        tail: Some((Pos(0), Pos(1))), outputs: vec![ObjectRef::try_from(&file).unwrap()],
+        drop_markers_below: None, absorbs_erase: None };
+    let record = PublishRecord::new(&flush, vec![file]).unwrap();
+    Arc::new(FixedCatalog(Arc::new(catalog.step(Pos(2), &CatalogEvent::Publish(record)).unwrap())))
+}
+
+fn one_flushed_job() -> Arc<FixedCatalog> {
+    let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+    let file = publication::File { data: Some(stored_object(input_name(1), &[1])),
+        metadata: Some(stored_object(input_name(2), &[2])),
+        trie_key: Some(TrieKey::l0(Pos(1)).unwrap().to_string()), ..Default::default() };
+    flushed_catalog(&store, TableCatalog::default(), file)
 }
 
 struct FailedJob { error: Anomaly, calls: AtomicUsize }
 #[async_trait]
 impl CompactionExecutor for FailedJob {
-    async fn execute(&self, _: &CompactionJob, _: &CancellationToken) -> Result<TriesAdded> {
+    async fn execute(&self, _: &CompactionJob, _: &CancellationToken) -> Result<PublishRecord> {
         self.calls.fetch_add(1, Ordering::SeqCst); Err(self.error.clone())
     }
 }
@@ -41,7 +71,7 @@ impl CompactionExecutor for FailedJob {
 struct RejectPublication;
 #[async_trait]
 impl CompactionPublisher for RejectPublication {
-    async fn publish(&self, _: TriesAdded) -> Result<SourcePosition> { panic!("A failed executor cannot publish") }
+    async fn publish(&self, _: PublishRecord) -> Result<Decision> { panic!("A failed executor cannot publish") }
 }
 
 #[test]
@@ -97,7 +127,7 @@ fn json_sink_reports_write_errors_to_its_caller() {
 async fn suppressed_job_failure_emits_once_across_later_signals_and_compact_all_requests() {
     let executor = Arc::new(FailedJob { error: denied(), calls: AtomicUsize::new(0) });
     let observer = Arc::new(Recorder::default());
-    let (driver, handle) = CompactionDriver::new(state(), executor.clone(), Arc::new(RejectPublication), 1, 2, false).unwrap();
+    let (driver, handle) = CompactionDriver::new(one_flushed_job(), executor.clone(), Arc::new(RejectPublication), 1, 2, false).unwrap();
     let cancel = CancellationToken::new();
     let task = tokio::spawn(driver.with_observer(observer.clone()).run(cancel.clone()));
     for _ in 0..2 {
@@ -113,7 +143,7 @@ async fn suppressed_job_failure_emits_once_across_later_signals_and_compact_all_
 struct CancelThenFail { started: Semaphore, cancelling: Semaphore, release: Semaphore, error: Anomaly }
 #[async_trait]
 impl CompactionExecutor for CancelThenFail {
-    async fn execute(&self, _: &CompactionJob, cancellation: &CancellationToken) -> Result<TriesAdded> {
+    async fn execute(&self, _: &CompactionJob, cancellation: &CancellationToken) -> Result<PublishRecord> {
         self.started.add_permits(1);
         cancellation.cancelled().await;
         self.cancelling.add_permits(1);
@@ -130,8 +160,8 @@ async fn two_databases_share_a_slot_until_cancelled_uploads_finish() {
         error: Anomaly::new(AnomalyCategory::Interrupted, "test/cancelled", "The job was cancelled"),
     });
     let second = Arc::new(FailedJob { error: denied(), calls: AtomicUsize::new(0) });
-    let (first_driver, _first_handle) = CompactionDriver::new(state(), first.clone(), Arc::new(RejectPublication), 2, 1, false).unwrap();
-    let (second_driver, second_handle) = CompactionDriver::new(state(), second.clone(), Arc::new(RejectPublication), 2, 1, false).unwrap();
+    let (first_driver, _first_handle) = CompactionDriver::new(one_flushed_job(), first.clone(), Arc::new(RejectPublication), 2, 1, false).unwrap();
+    let (second_driver, second_handle) = CompactionDriver::new(one_flushed_job(), second.clone(), Arc::new(RejectPublication), 2, 1, false).unwrap();
     let first_cancel = CancellationToken::new();
     let second_cancel = CancellationToken::new();
     let first_run = tokio::spawn(first_driver.with_job_slots(slots.clone()).run(first_cancel.clone()));
@@ -171,7 +201,7 @@ async fn two_databases_share_a_slot_until_cancelled_uploads_finish() {
 async fn shutdown_reports_actual_worker_failure_after_joining_and_does_not_report_it_twice() {
     let executor = Arc::new(CancelThenFail { started: Semaphore::new(0), cancelling: Semaphore::new(0), release: Semaphore::new(0), error: denied() });
     let observer = Arc::new(Recorder::default());
-    let (driver, handle) = CompactionDriver::new(state(), executor.clone(), Arc::new(RejectPublication), 1, 1, false).unwrap();
+    let (driver, handle) = CompactionDriver::new(one_flushed_job(), executor.clone(), Arc::new(RejectPublication), 1, 1, false).unwrap();
     let cancel = CancellationToken::new();
     let mut task = tokio::spawn(driver.with_observer(observer.clone()).run(cancel.clone()));
     let mut request = Box::pin(handle.compact_all()); assert!(futures::poll!(request.as_mut()).is_pending());
@@ -190,7 +220,7 @@ async fn cooperative_executor_cancellation_is_joined_without_a_failure_event() {
         Anomaly::new(AnomalyCategory::Interrupted, "test/interrupted", "Interrupted compaction")] {
         let executor = Arc::new(CancelThenFail { started: Semaphore::new(0), cancelling: Semaphore::new(0), release: Semaphore::new(0), error });
         let observer = Arc::new(Recorder::default());
-        let (driver, handle) = CompactionDriver::new(state(), executor.clone(), Arc::new(RejectPublication), 1, 1, false).unwrap();
+        let (driver, handle) = CompactionDriver::new(one_flushed_job(), executor.clone(), Arc::new(RejectPublication), 1, 1, false).unwrap();
         let cancel = CancellationToken::new();
         let mut task = tokio::spawn(driver.with_observer(observer.clone()).run(cancel.clone()));
         let mut request = Box::pin(handle.compact_all()); assert!(futures::poll!(request.as_mut()).is_pending());
@@ -207,7 +237,10 @@ async fn cooperative_executor_cancellation_is_joined_without_a_failure_event() {
 struct SuccessfulJob;
 #[async_trait]
 impl CompactionExecutor for SuccessfulJob {
-    async fn execute(&self, _: &CompactionJob, _: &CancellationToken) -> Result<TriesAdded> { Ok(TriesAdded::default()) }
+    async fn execute(&self, job: &CompactionJob, _: &CancellationToken) -> Result<PublishRecord> {
+        PublishRecord::new(&Publication { table: job.table.clone(), base: job.base, inputs: job.names().collect(),
+            tail: None, outputs: Vec::new(), drop_markers_below: None, absorbs_erase: None }, Vec::new())
+    }
 }
 
 struct PublicationScope(Arc<AtomicUsize>);
@@ -215,7 +248,7 @@ impl Drop for PublicationScope { fn drop(&mut self) { self.0.fetch_add(1, Orderi
 struct PendingPublisher { started: Semaphore, dropped: Arc<AtomicUsize> }
 #[async_trait]
 impl CompactionPublisher for PendingPublisher {
-    async fn publish(&self, _: TriesAdded) -> Result<SourcePosition> {
+    async fn publish(&self, _: PublishRecord) -> Result<Decision> {
         let _scope = PublicationScope(Arc::clone(&self.dropped));
         self.started.add_permits(1);
         futures::future::pending().await
@@ -226,7 +259,7 @@ impl CompactionPublisher for PendingPublisher {
 async fn cancelling_pending_publication_releases_its_future_without_a_failure_event() {
     let publisher = Arc::new(PendingPublisher { started: Semaphore::new(0), dropped: Arc::new(AtomicUsize::new(0)) });
     let observer = Arc::new(Recorder::default());
-    let (driver, handle) = CompactionDriver::new(state(), Arc::new(SuccessfulJob), publisher.clone(), 1, 1, false).unwrap();
+    let (driver, handle) = CompactionDriver::new(one_flushed_job(), Arc::new(SuccessfulJob), publisher.clone(), 1, 1, false).unwrap();
     let cancel = CancellationToken::new();
     let task = tokio::spawn(driver.with_observer(observer.clone()).run(cancel.clone()));
     let mut request = Box::pin(handle.compact_all()); assert!(futures::poll!(request.as_mut()).is_pending());
@@ -240,7 +273,7 @@ async fn cancelling_pending_publication_releases_its_future_without_a_failure_ev
 struct FailedPublisher(AtomicUsize);
 #[async_trait]
 impl CompactionPublisher for FailedPublisher {
-    async fn publish(&self, _: TriesAdded) -> Result<SourcePosition> {
+    async fn publish(&self, _: PublishRecord) -> Result<Decision> {
         self.0.fetch_add(1, Ordering::SeqCst); Err(Anomaly::fault("test/publication-failed", "append failed"))
     }
 }
@@ -248,7 +281,7 @@ impl CompactionPublisher for FailedPublisher {
 #[tokio::test]
 async fn publication_failure_is_observed_as_its_own_actual_anomaly() {
     let observer = Arc::new(Recorder::default()); let publisher = Arc::new(FailedPublisher(AtomicUsize::new(0)));
-    let (driver, handle) = CompactionDriver::new(state(), Arc::new(SuccessfulJob), publisher.clone(), 1, 1, false).unwrap();
+    let (driver, handle) = CompactionDriver::new(one_flushed_job(), Arc::new(SuccessfulJob), publisher.clone(), 1, 1, false).unwrap();
     let cancel = CancellationToken::new(); let task = tokio::spawn(driver.with_observer(observer.clone()).run(cancel.clone()));
     assert_eq!(handle.compact_all().await.unwrap_err().code, "test/publication-failed");
     cancel.cancel(); task.await.unwrap().unwrap();
@@ -258,7 +291,7 @@ async fn publication_failure_is_observed_as_its_own_actual_anomaly() {
     assert!(events[0].operation.is_none()); assert!(events[0].object_key.is_none());
 }
 
-struct DenyUpload { inner: MemoryStore, denied: ObjectKey, local: bool, uploads: Mutex<Vec<ObjectKey>> }
+struct DenyUpload { inner: MemoryStore, local: bool, uploads: Mutex<Vec<ObjectKey>> }
 #[async_trait]
 impl ObjectStore for DenyUpload {
     async fn head(&self, key: &ObjectKey) -> rtdb_storage::Result<StoredObject> { self.inner.head(key).await }
@@ -267,7 +300,7 @@ impl ObjectStore for DenyUpload {
     async fn put(&self, key: &ObjectKey, value: Bytes) -> rtdb_storage::Result<()> { self.inner.put(key, value).await }
     async fn put_file(&self, key: &ObjectKey, source: &Path) -> rtdb_storage::Result<()> {
         self.uploads.lock().unwrap().push(key.clone());
-        if *key == self.denied {
+        if source.file_name().and_then(|name| name.to_str()).is_some_and(|name| name.ends_with(".meta.arrow")) {
             return Err(if self.local { StorageError::Io { path: source.into(), source: std::io::Error::new(std::io::ErrorKind::PermissionDenied, "secret endpoint token").into() } }
                 else { StorageError::PermissionDenied { key: key.to_string(), message: "secret endpoint token".into() } });
         }
@@ -281,33 +314,40 @@ impl ObjectStore for DenyUpload {
 async fn actual_metadata_upload_failure_preserves_storage_anomaly_and_emits_the_requested_relative_key() {
     for local in [false, true] {
         let temporary = tempfile::tempdir().unwrap();
-        let table = TableRef::new("public", "foo"); let slug = TableSlug::for_unrecorded_table(&table).unwrap();
-        let input = TrieKey::l0(rtdb_types::kernel::Pos(0)).unwrap(); let output: TrieKey = "l01-rc-b00".parse().unwrap();
-        let data_key = ObjectKey::new(slug.data_key(&output)).unwrap(); let metadata_key = ObjectKey::new(slug.metadata_key(&output)).unwrap();
-        let store = Arc::new(DenyUpload { inner: MemoryStore::default(), denied: metadata_key.clone(), local, uploads: Mutex::new(Vec::new()) });
+        let table = TableRef::new("public", "foo");
+        let input = TrieKey::l0(Pos(1)).unwrap();
+        let output = TrieKey::compacted(1, None, Vec::new(), [&input]).unwrap();
+        let store = Arc::new(DenyUpload { inner: MemoryStore::default(), local, uploads: Mutex::new(Vec::new()) });
         let rows = [StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([0; 16]), system_from: Timestamp(1), valid_time: Interval::ALL,
             operation: StoredOperation::Put(StructFields::from([("value".into(), Value::I64(1))])), recency: None }];
         let data = build_event_batch(&rows, Some(StructFields::from([("value".into(), LogicalType::Scalar(ScalarType::I64))])), None).unwrap();
         let mut metadata = MetadataBuilder::new(false, true); metadata.write_leaf(&data).unwrap();
         let (metadata, _) = metadata.finish().unwrap();
-        store.put(&ObjectKey::new(slug.data_key(&input)).unwrap(), Bytes::from(write_file(&data.schema(), &[data]).unwrap())).await.unwrap();
-        store.put(&ObjectKey::new(slug.metadata_key(&input)).unwrap(), Bytes::from(metadata.write().unwrap())).await.unwrap();
+        let data = Bytes::from(write_file(&data.schema(), &[data]).unwrap());
+        let metadata = Bytes::from(metadata.write().unwrap());
+        let file = publication::File { data: Some(stored_object(input_name(1), &data)),
+            metadata: Some(stored_object(input_name(2), &metadata)),
+            trie_key: Some(input.to_string()), ..Default::default() };
+        store.put(&ObjectKey::new(published_object_key(input_name(1)).unwrap()).unwrap(), data).await.unwrap();
+        store.put(&ObjectKey::new(published_object_key(input_name(2)).unwrap()).unwrap(), metadata).await.unwrap();
         let tables = TableCatalog::default().with_seeded_table(table.clone(), ["value".into()]).unwrap();
-        let tries = TrieCatalog::default().with_tries(table, [CatalogTrie { key: input, data_file_size: 1, metadata: None, state: TrieState::Live, artefacts: Vec::new(), published_files: None, metadata_file_size: None, run_index: None }], Timestamp(0)).unwrap();
-        let state = Arc::new(PartitionState::new(PartitionValue::loaded(tries, tables, None, TrieConfig::default())));
+        let objects: Arc<dyn ObjectStore> = store.clone();
+        let catalog = flushed_catalog(&objects, tables.clone(), file);
+        let state = Arc::new(PartitionState::new(PartitionValue::loaded(TrieCatalog::default(), tables, None, TrieConfig::default())));
         let memory = MemoryBudget::new(64 << 20);
-        let executor = Arc::new(SegmentCompactor::new(store.clone(), state.clone(), memory.clone(), StorageVersion(6), StorageEpoch(0),
+        let executor = Arc::new(SegmentCompactor::new(objects, state, memory.clone(), StorageVersion(6), StorageEpoch(0),
             MergeConfig { temporary_directory: temporary.path().into(), ..Default::default() }).unwrap());
         let observer = Arc::new(Recorder::default());
-        let (driver, handle) = CompactionDriver::new(state, executor, Arc::new(RejectPublication), 1, 1, false).unwrap();
+        let (driver, handle) = CompactionDriver::new(catalog, executor, Arc::new(RejectPublication), 1, 1, false).unwrap();
         let cancel = CancellationToken::new(); let task = tokio::spawn(driver.with_observer(observer.clone()).run(cancel.clone()));
         let error = handle.compact_all().await.unwrap_err(); cancel.cancel(); task.await.unwrap().unwrap();
         assert_eq!(error.category, AnomalyCategory::Forbidden); assert_eq!(error.code, "rtdb.storage/permission-denied");
+        let uploads = store.uploads.lock().unwrap().clone();
+        let [data_key, metadata_key] = uploads.as_slice() else { panic!("expected one data and one metadata upload") };
         assert_eq!(error.context["key"], metadata_key.to_string()); assert_eq!(error.context["operation"], "put_file");
         assert_eq!(error.context.contains_key("path"), local);
         assert!(error.message.as_deref().is_some_and(|message| message.contains("secret endpoint token")));
-        assert_eq!(*store.uploads.lock().unwrap(), [data_key.clone(), metadata_key.clone()]);
-        assert!(store.head(&data_key).await.is_ok()); assert!(matches!(store.head(&metadata_key).await, Err(StorageError::MissingObject(_))));
+        assert!(store.head(data_key).await.is_ok()); assert!(matches!(store.head(metadata_key).await, Err(StorageError::MissingObject(_))));
         let events = observer.events(); assert_eq!(events.len(), 1);
         assert_eq!(events[0].table, "public/foo"); assert_eq!(events[0].output_trie_key, output.to_string());
         assert_eq!(events[0].object_key.as_deref(), Some(metadata_key.as_str())); assert_eq!(events[0].operation.as_deref(), Some("put_file"));
