@@ -34,7 +34,7 @@ Tracked queries, page continuations and claim guards require a shared token-key 
 
 == Multi mode
 
-Set `mode = "multi"` and `multi` to deploy one RTDB Multi cell (IDEAL draft 4, the candidate for Logkeeper `docs/endgame/SPEC.md` revision 4; `docs/endgame/SPEC-r4-authority.md` §5).
+Set `mode = "multi"` and `multi` to deploy one RTDB Multi cell (Logkeeper `docs/endgame/SPEC-r4-authority.md`, SPEC revision 4, §5, and `endgame-ideal/IDEAL.md` draft 4).
 One module instance is one cell.
 
 WARNING: Applying this version over a revision 3 cell is destructive: it removes the cell's DynamoDB P4 table and the reconcile service, and it needs operator sign-off before `apply`.

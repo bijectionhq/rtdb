@@ -1,6 +1,6 @@
 # RTDB multi in Bijection
 
-> Superseded by the control-plane cutover (`dev/doc/control-plane-cutover.md`) and Logkeeper `docs/endgame/SPEC.md` revision 3: the directory records, directory CAS claims, leases and per-deployment activation described here are deleted. A holder is the node whose `Writer` claim the keepers admitted, location is a route hint plus `rank`, and names live in the cell's P4 table. Kept as the record of the Bijection mapping.
+> Superseded by the control-plane cutover (`dev/doc/control-plane-cutover.md`) and Logkeeper `docs/endgame/SPEC-r4-authority.md` (SPEC revision 4): the directory records, directory CAS claims, leases and per-deployment activation described here are deleted. The head register `head/<pool>/<db>` names the writer, location is `route/<cell>/<name>` plus `rank`, and names live in the pool's `name/<pool>/<name>` registers (SPEC r4 §3 and §5.1). Kept as the record of the Bijection mapping.
 
 How the endgame in [`allium/rtdb-multi.allium`](../../allium/rtdb-multi.allium) fits Bijection's hosting infrastructure, and what it lets Bijection retire.
 The staging of RTDB itself is [`rtdb-multi-plan.md`](rtdb-multi-plan.md); this page is the Bijection side of the same route.

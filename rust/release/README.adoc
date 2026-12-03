@@ -92,7 +92,7 @@ On a durable Default Local installation, export selects a retained plain checkpo
 Set `defaultCheckpointRestoreDirectory` to an absolute, provisioned Local directory to enable RestoreDeployment and ForkDeployment on that installation.
 The selected destination first installs independent storage and its fresh incarnation. The Default catalog then orders its attachment.
 
-The separate `rtdb-multi` image runs the Multi cell processes: `node` and `worker` per pool, `ingress` and `reconcile` per cell (Logkeeper `docs/endgame/SPEC.md` revision 3, §6.1).
+The separate `rtdb-multi` image runs the Multi cell processes: `node` and `worker` per pool and `ingress` per cell (Logkeeper `docs/endgame/SPEC-r4-authority.md`, SPEC revision 4, §8.1, which deletes the reconciler).
 Run `/usr/local/bin/rtdb-multi node` or `rtdb-multi worker` with the node configuration in `--config FILE`; `rtdb-multi --help` lists every command and flag.
 A node holds a database only while the keepers admit its `Writer` claim on the database's log; there is no lease, directory record or activation authority (link:../../dev/doc/control-plane-cutover.md[control-plane cutover]).
 The configuration's `domainStorage` section names the object bucket and prefix, the storage domain and its key service; see link:../../dev/doc/rtdb-native-runtime.adoc[the native runtime reference].
