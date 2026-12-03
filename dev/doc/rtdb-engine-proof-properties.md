@@ -165,18 +165,22 @@ Sources include the [format crate reference](../../rust/crates/format/README.ado
 
 Sources include the [compaction specification](compaction.allium), [trie catalog specification](trie-cat.allium), [recency cell design](recency-cells.md), and [maintenance crate reference](../../rust/crates/maintenance/README.adoc).
 
-- **COMP01 · Job selection.** Equivalent eligible trie catalogs produce the same job definitions and input order.
-- **COMP02 · Merge equivalence.** Querying the compacted output gives the same logical result and projected temporal bounds as querying its inputs at every supported basis.
-- **COMP03 · Identity and partitioning.** Output partitioning and event ordering cover the input history according to its IID, recency, and historical range rules.
-- **COMP04 · Metadata fidelity.** Compaction preserves type parameters and emits conservative page statistics over the actual output representation.
-- **COMP05 · Recency agreement.** Computed recency and historical cell boundaries preserve scan correctness and obey the layout rules for mixed inputs, disabled settings, and independent readers.
-- **COMP06 · Output determinism.** A logical job produces the same immutable output keys and bytes across retries and equivalent workers where the storage format requires them.
-- **COMP07 · Catalog convergence.** Nodes processing the same admitted trie notifications converge on equivalent catalog states, including duplicate or out-of-date notifications under their documented rules.
-- **COMP08 · Complete replacement.** An incomplete partition group does not supersede live input coverage ahead of the catalog's completion rule.
-- **COMP09 · Safe adoption.** A result becomes visible only for the eligible catalog, generation, and input coverage it was built against.
-- **COMP10 · Safe intermediate states.** Query results remain equivalent during allowed interleavings of independent compaction jobs, partial groups, publication, and follower adoption.
-- **COMP11 · Retry and scheduling.** Stale, cancelled, or interrupted compaction work leaves inputs available until a valid alternate output is adopted, and eligible work can resume under the scheduler's availability assumptions.
-- **COMP12 · Recency writer bound.** A writer of recency cells buffers at most the documented page allowance per cell plus the shared spare page.
+The native kernel contract preserves answers at every admissible cut, including the winning value, temporal bounds and specified refusals.
+Each job publishes its complete output against named live inputs.
+A competing publication with superseded inputs receives a definite refusal.
+The [kernel compaction design](../../verification/kernel/4-compaction.md) maps the previous catalogue entries to the following laws.
+
+| Previous entry | Kernel obligation |
+| --- | --- |
+| COMP01 · Job selection | Scheduling policy and CL-21 job eligibility. |
+| COMP02 · Merge equivalence and COMP03 · Identity and partitioning | CL-5, CL-6, CL-8 and CL-9 preserve logical coverage and ordering. |
+| COMP04 · Metadata fidelity | CL-8 and CL-11 check layout and conservative summaries. |
+| COMP05 · Recency agreement | CL-10 checks recency across cuts and layouts. |
+| COMP06 · Output determinism | OD-CK3 makes answer equivalence the contract. Fresh output names allow independently encoded results. |
+| COMP07 · Catalog convergence | CL-15 and CL-19 cover replay, retry and checkpoint reconstruction. |
+| COMP08 · Complete replacement, COMP09 · Safe adoption and COMP10 · Intermediate states | CL-12, CL-13 and CL-16 cover atomic replacement and answer refinement. |
+| COMP11 · Retry and scheduling | CL-15, CL-18 and CL-21 cover retries, lifetimes and fair progress. |
+| COMP12 · Recency writer bound | G20 covers the writer's documented resource allowance. |
 
 ## 11. Garbage collection, erasure, and maintenance
 

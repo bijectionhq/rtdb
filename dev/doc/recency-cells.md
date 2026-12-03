@@ -20,10 +20,9 @@ Cells give the aggregate what it wants; the width of a cell is how much of that 
 
 - **Historical files stay weekly.**
   Cells live inside a file; the trie key, the trie catalog's shards and every other recency at file level keep their day-resolution date, and the number of files doesn't change.
-- **Every node compacting a job writes byte-identical output.**
-  Compaction is coordination-free, so nodes run the same job at once, and a job's data and meta files are separate objects that different nodes can win.
-  Two layouts of the same job would leave one node's meta file indexing another's data file.
-  So the cells come from the job's own inputs alone, and every compacting node must agree whether to write them at all — which is what the flag's two-roll rollout arranges (`docs/src/content/docs/ops/config.md`).
+- **A publication binds its data and metadata.**
+  In the native RTDB kernel target, an attempt writes fresh immutable output names and the writer publishes the complete output together.
+  A worker can choose a different cell layout when it preserves the read answer at every admissible cut.
 - **A row's recency is fixed when it reaches L1H, and carried rather than recomputed.**
   An L1H → L2H job doesn't hold the events that superseded a row, so it couldn't recompute it; a row therefore never changes cell as it compacts up, and cells of one width nest inside any wider one across files and rounds.
 - **The compactor streams.**

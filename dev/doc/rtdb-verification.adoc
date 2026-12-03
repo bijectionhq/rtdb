@@ -50,10 +50,10 @@ ERASE follows its history-wide semantics with respect to the events in the captu
 |Verus on the ceiling and rectangle decisions used by the scan and compactor, including their admission of ordered input.
 
 |COMPACT-1
-|Changing a pinned basis's physical representation preserves every supported read.
-A partially published replacement cannot hide rows or expose duplicate coverage.
-|Verus on IID path and recency pruning.
-Model-check catalog transitions for incomplete and reordered publication.
+|At every admissible basis, compaction preserves read answers, including their temporal bounds and specified refusals.
+Publication replaces exactly the named live inputs with the complete output of one job in a single committed record.
+|CL-16 establishes answer refinement and CL-12 specifies atomic replacement.
+The link:../../verification/tla/RTDBCompaction.cfg[compaction model] checks publication interleavings and refusal.
 
 |GC-1
 |A reachable reader can open each data object its basis is entitled to use.
