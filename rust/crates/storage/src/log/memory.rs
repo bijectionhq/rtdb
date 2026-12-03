@@ -465,6 +465,52 @@ mod retained_capacity_tests {
     use super::*;
 
     #[tokio::test]
+    async fn unsupported_committed_trim_preserves_the_provider_prefix() {
+        use crate::{
+            log::CommittedLogTrim,
+            reclaim::{
+                kernel::{EdgeSet, Edges, Position, SourcePosition, SourceWatermarks, Src},
+                ledger::{Ledger, ReclamationLedger},
+            },
+            sealing::cipher::Cipher,
+        };
+        use rtdb_types::{StorageEpoch, kernel::Incarnation};
+        use std::{collections::BTreeMap, ops::RangeInclusive};
+
+        struct ResolvedSource(BTreeMap<Src, SourcePosition>);
+
+        impl SourceWatermarks for ResolvedSource {
+            fn intake_at(&self, source: &Src, _: Position) -> Option<SourcePosition> {
+                self.0.get(source).copied()
+            }
+        }
+
+        impl Edges for ResolvedSource {
+            fn catalog(&self, _: RangeInclusive<Position>) -> EdgeSet { EdgeSet::Known(vec![]) }
+            fn replica(&self, _: RangeInclusive<Position>) -> EdgeSet { EdgeSet::Known(vec![]) }
+            fn source(&self, _: &Src, _: RangeInclusive<SourcePosition>) -> EdgeSet { EdgeSet::Known(vec![]) }
+            fn source_heads(&self) -> Option<&BTreeMap<Src, SourcePosition>> { Some(&self.0) }
+        }
+
+        let ledger = ReclamationLedger::new(Ledger::memory(), Incarnation([4; 32]), Arc::new(Cipher::new(&[2; 32]).unwrap()));
+        let writer = ledger.initialize(1, Bytes::new()).await.unwrap();
+        let coordinate = SourcePosition::from_parts(0, 0);
+        let edges = ResolvedSource(BTreeMap::from([(Src::Source, coordinate)]));
+        let floor = ledger.read().await.unwrap()
+            .grant_source_trim(1, &edges, Src::Source, coordinate).await.unwrap().unwrap();
+        let log = MemoryLog::new(1024);
+        let payload = Bytes::from_static(b"source");
+        log.enqueue(payload.clone(), Timestamp(1)).await.unwrap().durable().await.unwrap();
+
+        let error = log.shared().unwrap().trim(&ledger, &writer, CommittedLogTrim::Source {
+            original_journal: [7; 16], source_epoch: StorageEpoch(0), floor: &floor,
+        }).await.unwrap_err();
+        assert_eq!(error.code, "rtdb.storage/committed-trim-unsupported");
+        assert_eq!(log.first_retained(), LogOffset(0));
+        assert_eq!(log.read_range(LogOffset(0), LogOffset(1)).await.unwrap()[0].payload, payload);
+    }
+
+    #[tokio::test]
     async fn trimming_releases_the_prefix_and_repeats_as_a_no_op() {
         let log = MemoryLog::new(1024);
         for _ in 0..3 { log.enqueue(Bytes::from_static(b"r"), Timestamp(0)).await.unwrap().durable().await.unwrap(); }

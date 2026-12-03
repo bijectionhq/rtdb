@@ -10,11 +10,15 @@ pub use local::{LocalLog, LocalLogDriver, LocalLogOptions};
 pub use memory::MemoryLog;
 pub use read_only::{ReadOnlyLocalLog, ReadOnlyLocalLogOptions};
 
-use crate::{Error, Result, object_store::ReadReservation};
+use crate::{
+    Error, Result,
+    object_store::ReadReservation,
+    reclaim::ledger::{CommittedReplicaTrim, CommittedSourceTrim, InstalledEpoch, ReclamationLedger},
+};
 use async_trait::async_trait;
 use bytes::{Bytes, BytesMut};
 use rtdb_columnar::MemoryReservation;
-use rtdb_types::{Timestamp, kernel::Pos};
+use rtdb_types::{StorageEpoch, Timestamp, kernel::Pos};
 use std::{sync::Arc, time::Duration};
 use std::{future::Future, pin::Pin};
 use tokio::sync::{oneshot, watch};
@@ -65,6 +69,26 @@ pub struct LogOffset(pub i64);
 pub struct LogMetadata {
     pub offset: LogOffset,
     pub timestamp: Timestamp,
+}
+
+/// A durable floor for one attached journal, in the coordinates of its original provider.
+pub enum CommittedLogTrim<'a> {
+    Replica {
+        original_journal: [u8; 16],
+        floor: CommittedReplicaTrim,
+    },
+    Source {
+        original_journal: [u8; 16],
+        source_epoch: StorageEpoch,
+        floor: &'a CommittedSourceTrim,
+    },
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PrefixTrimResult {
+    Settled,
+    RefreshLedger { broker_floor: i64 },
+    ConfirmHead { observed_end: i64 },
 }
 
 mod replica_objects;
@@ -304,6 +328,19 @@ pub trait SharedLog: Send + Sync {
     /// Opens ordered replay strictly after a record position or the start sentinel.
     /// Replay reports a missing retained prefix as an error.
     async fn read_after(&self, after: LogOffset) -> Result<Box<dyn LogReplayTail>>;
+
+    /// Releases the inclusive committed prefix under the current writer and original journal identity.
+    async fn trim(
+        &self,
+        _ledger: &ReclamationLedger,
+        _writer: &InstalledEpoch,
+        _through: CommittedLogTrim<'_>,
+    ) -> rtdb_types::Result<PrefixTrimResult> {
+        Err(rtdb_types::Anomaly::unsupported(
+            "rtdb.storage/committed-trim-unsupported",
+            "The log provider cannot settle a committed trim floor",
+        ))
+    }
 
     /// Appends a barrier and reads its exact frame at the provider-assigned position.
     async fn read_back_barrier(
