@@ -19,7 +19,7 @@ use rtdb_maintenance::{
     available_artefact_jobs, available_jobs_erasing, retired_artefacts, rewrite,
     jobs::{JobBuilder, JobKind, JobReply, JobRequest, JobRoot, offered_compaction},
 };
-use rtdb_storage::{HeldView, IoRegion, reclaim::key_ledger::{LeasedRoot, SessionLease}};
+use rtdb_storage::{HeldView, IoRegion};
 use rtdb_trie::TrieConfig;
 use rtdb_types::{
     Anomaly, AnomalyCategory, Result, StorageEpoch, Timestamp, TransactionKey, TxId, kernel::{Incarnation, KeyName, ObjectName, ObjectRef, Pos},
@@ -29,9 +29,6 @@ use uuid::Uuid;
 
 use super::{DomainStorage, disposed, registered_root};
 use crate::MultiDatabase;
-
-/// How long one grant of a job's lease lasts; the job renews it every third of that.
-pub(super) const LEASE_MICROS: i64 = 60_000_000;
 
 /// A fixed partition: the files of the root a job was planned at.
 struct AtRoot(Arc<PartitionValue>);
@@ -239,31 +236,11 @@ impl JobBuilder for DomainJobs<'_> {
         let inc = Uuid::from_bytes(request.incarnation);
         let storage = self.0;
         let root = request.root;
-        let Some(keys) = registered_root(storage.store.as_ref(), inc, root.through, root.digest).await? else { return Ok(None) };
-        let session = *Uuid::new_v4().as_bytes();
-        storage.lease_session(inc, session, storage.job_lease(inc, root, &keys)).await?;
-        // A root unregistered before the lease landed may already be collected.
-        let built = if registered_root(storage.store.as_ref(), inc, root.through, root.digest).await?.is_none() {
-            Ok(None)
-        } else {
-            let renewed = async {
-                loop {
-                    tokio::time::sleep(std::time::Duration::from_micros((LEASE_MICROS / 3) as u64)).await;
-                    if let Err(error) = storage.lease_session(inc, session, storage.job_lease(inc, root, &keys)).await {
-                        return error;
-                    }
-                }
-            };
-            tokio::select! {
-                built = storage.build_job(inc, root, &request.job, cancellation) => built,
-                error = renewed => Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.jobs/lease-lost",
-                    format!("The job's lease on its root could not be renewed: {}", error.message.as_deref().unwrap_or(&error.code)))),
-            }
-        };
-        if let Err(error) = storage.end_session(inc, session).await {
-            tracing::warn!(code = %error.code, "A job's lease could not be ended; it lapses at its expiry");
+        if registered_root(storage.store.as_ref(), inc, root.through, root.digest).await?.is_none() {
+            return Ok(None);
         }
-        built
+        // A job whose root is collected under it fails on the missing file, and the planner offers it again at a newer root.
+        storage.build_job(inc, root, &request.job, cancellation).await
     }
 }
 
@@ -277,14 +254,6 @@ impl DomainStorage {
         }
     }
 
-    fn job_lease(&self, inc: Uuid, root: JobRoot, keys: &[KeyName]) -> SessionLease {
-        SessionLease {
-            expires: Timestamp((self.options.clock)().0.saturating_add(LEASE_MICROS)),
-            roots: [LeasedRoot { inc, through: root.through, digest: root.digest }].into(),
-            keys: keys.iter().copied().collect(),
-        }
-    }
-}
 
 impl MultiDatabase {
     /// The root a holder plans jobs at: its newest announced one.

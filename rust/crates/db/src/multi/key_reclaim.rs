@@ -265,6 +265,7 @@ impl MultiDatabase {
             .map(|announced| announced.announce.through.0);
         let pinned = self.state().transactions.head().meta.fork_pins().map(|(_, pin)| pin.at).collect::<Vec<_>>();
         let Ledgers::Holder(ledgers) = self.options.ledgers.as_ref() else { return Err(no_writer()); };
+        // part 4: keyring puncture replaces the key ledger's sessions; nothing writes a leased root any more.
         let leased = ledgers.database.leased_roots(now).await?.into_iter()
             .filter(|root| root.inc == database)
             .map(|root| root.through);

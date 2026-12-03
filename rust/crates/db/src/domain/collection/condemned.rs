@@ -195,6 +195,7 @@ impl DomainStorage {
                 inherited.extend(successors);
             }
         }
+        // part 4: keyring puncture replaces the key ledger's sessions; nothing writes a leased root any more.
         let expired = self.lease_expiry();
         for inc in self.leased().await? {
             for root in self.ledger(inc).await?.leased_roots(expired).await? {

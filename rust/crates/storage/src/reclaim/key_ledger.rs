@@ -8,8 +8,7 @@
 //!
 //! The register is sealed under the caller's cipher, which binds every revision to the register's name.
 //!
-//! Only a [`KeyLedger`], the holder's or the collector's, prunes the revisions it supersedes; a [`LeaseLedger`] writes
-//! leases with create-only puts, so a worker or a drill whose store refuses deletes can hold one.
+//! Only a [`KeyLedger`], the holder's or the collector's, prunes the revisions it supersedes.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -28,6 +27,8 @@ use super::{
 };
 use crate::{ObjectKey, ObjectStore, sealing::cipher::Cipher};
 
+// part 4: keyring puncture replaces sessions, and with them the last check that keeps a key from destruction while a
+// session names it. Root leases are gone: nothing outside this register's own tests writes a session any more.
 /// A reader's, worker's or cache's claim, until `expires`, on the roots it holds and the keys it reads them with.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SessionLease {
@@ -42,25 +43,6 @@ pub struct LeasedRoot {
     pub inc: uuid::Uuid,
     pub through: u64,
     pub digest: [u8; 32],
-}
-
-/// A session's writer of one database's register: it adds, renews and ends leases, and nothing else, and never
-/// deletes a revision.
-pub struct LeaseLedger(KeyLedger);
-
-impl LeaseLedger {
-    pub fn database(
-        store: Arc<dyn ObjectStore>,
-        domain: &str,
-        inc: uuid::Uuid,
-        cipher: Arc<Cipher>,
-    ) -> Result<Self> {
-        Ok(Self(KeyLedger::database(store, domain, inc, cipher)?))
-    }
-
-    pub async fn lease(&self, session: [u8; 16], lease: SessionLease) -> Result<()> { self.0.lease(session, lease).await }
-
-    pub async fn end_lease(&self, session: [u8; 16]) -> Result<()> { self.0.end_lease(session).await }
 }
 
 /// The holder's signature over a grant: by the key whose digest is the holder's ballot identity on the log.
@@ -694,22 +676,6 @@ mod tests {
                 .unwrap(),
             Condemned::Grant(_)
         ));
-    }
-
-    #[tokio::test]
-    async fn lease_writers_and_holders_keep_committed_revision_slots() {
-        let store = Arc::new(MemoryStore::default());
-        let shared: Arc<dyn ObjectStore> = Arc::clone(&store) as Arc<dyn ObjectStore>;
-        let worker = LeaseLedger::database(Arc::clone(&shared), "test", uuid::Uuid::from_u128(7), Arc::new(Cipher::new(&[9; 32]).unwrap())).unwrap();
-        let revisions = || async {
-            store.list(Some(&ObjectKey::new(format!("data/test/ledger/{}", uuid::Uuid::from_u128(7).simple())).unwrap())).await.unwrap().len()
-        };
-        for expires in 1..=3 {
-            worker.lease([1; 16], SessionLease { expires: Timestamp(expires), roots: BTreeSet::new(), keys: BTreeSet::new() }).await.unwrap();
-        }
-        assert_eq!(revisions().await, 3);
-        ledger(&store).end_lease([1; 16]).await.unwrap();
-        assert_eq!(revisions().await, 4);
     }
 
     #[tokio::test]

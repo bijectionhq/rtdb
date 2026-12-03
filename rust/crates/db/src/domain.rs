@@ -6,7 +6,7 @@
 use std::{sync::Arc, time::Duration};
 
 use rtdb_crypt::KeyService;
-use rtdb_storage::{read_tiers::ReadTiers, reclaim::key_ledger::{KeyLedger, LeaseLedger, SessionLease}, cache::BufferPool, sealing::{cipher::Cipher, unit_keys::UnitKeys, unit_store::UnitStore}};
+use rtdb_storage::{read_tiers::ReadTiers, reclaim::key_ledger::KeyLedger, cache::BufferPool, sealing::{cipher::Cipher, unit_keys::UnitKeys, unit_store::UnitStore}};
 use rtdb_store::{DatabaseKeys, ObjectKey, ObjectStore};
 use rtdb_stream_journal::{Epoch, LogHandle};
 use rtdb_types::{Result, Timestamp};
@@ -84,7 +84,7 @@ pub struct DomainOptions {
 /// a scratch reader only leases in its database's.
 pub enum Ledgers {
     Holder(HolderLedgers),
-    Scratch(Arc<LeaseLedger>),
+    Scratch,
 }
 
 pub struct HolderLedgers {
@@ -221,7 +221,7 @@ impl DomainStorage {
                     grace: self.options.retired_generation_grace,
                     signer,
                 }),
-                None => Ledgers::Scratch(Arc::new(LeaseLedger::database(Arc::clone(&self.store), self.domain.as_str(), inc, cipher)?)),
+                None => Ledgers::Scratch,
             }),
         };
         let keys = DatabaseKeys::new(Arc::clone(&self.keys), inc, crate::head::incarnation(inc));
@@ -232,20 +232,6 @@ impl DomainStorage {
     /// The register of `inc`, written as its holder or the collector: its writes prune what they supersede.
     pub(crate) async fn ledger(&self, inc: Uuid) -> Result<KeyLedger> {
         KeyLedger::database(Arc::clone(&self.store), self.domain.as_str(), inc, self.ledger_key(ledger_key::Opener::Reader).await?)
-    }
-
-    async fn lease_ledger(&self, inc: Uuid) -> Result<LeaseLedger> {
-        LeaseLedger::database(Arc::clone(&self.store), self.domain.as_str(), inc, self.ledger_key(ledger_key::Opener::Reader).await?)
-    }
-
-    /// Registers or renews `session`'s lease on the roots and keys of `inc` it holds; collection and key destruction
-    /// respect it until it expires.
-    pub async fn lease_session(&self, inc: Uuid, session: [u8; 16], lease: SessionLease) -> Result<()> {
-        self.lease_ledger(inc).await?.lease(session, lease).await
-    }
-
-    pub async fn end_session(&self, inc: Uuid, session: [u8; 16]) -> Result<()> {
-        self.lease_ledger(inc).await?.end_lease(session).await
     }
 
     /// A residence of `inc` that writes once [`MultiDatabase::open_writer`] installs it on a `Hot` head this node's CAS

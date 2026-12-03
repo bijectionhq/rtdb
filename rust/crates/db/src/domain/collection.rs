@@ -502,12 +502,6 @@ impl DomainStorage {
         for (inc, registered) in self.walked_roots().await? {
             roots.extend(registered.into_iter().map(|(through, digest, _)| root_ref(inc, through, digest)));
         }
-        let expired = self.lease_expiry();
-        for inc in self.leased().await? {
-            for root in self.ledger(inc).await?.leased_roots(expired).await? {
-                roots.push(root_ref(root.inc, root.through, root.digest));
-            }
-        }
         for (parent, edges) in super::lineage::all_edges(self.store.as_ref()).await? {
             for edge in edges.values() {
                 roots.extend(edge.pinned().map(|(at, digest)| root_ref(parent, *at, *digest)));
@@ -587,6 +581,7 @@ impl DomainStorage {
         Timestamp((self.options.clock)().0.saturating_sub(self.options.drift_micros))
     }
 
+    // part 4: key-ledger sessions go with keyring puncture; until then lapsed ones are pruned.
     /// Removes the sessions whose leases have lapsed from every lease register.
     async fn prune_sessions(&self) -> Result<()> {
         let expired = self.lease_expiry();

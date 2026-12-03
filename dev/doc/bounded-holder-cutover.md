@@ -508,7 +508,8 @@ So an untagged object under `~objects/` or `catalog/` comes from outside the dom
 A Flight v1 query opens and pulls its first batch in a loop that starts again on the database's newest root when a file it reads has gone, up to `READ_RESTARTS` (3) times, then refuses `rtdb/read-restarts-exhausted`.
 A read that has delivered part of its answer fails on a lost file rather than finishing from another root.
 With that in place, `collection_grace` and registry tombstones are gone: a deregistered root is walked no longer, and a disposed incarnation's registry goes once no fork child needs a pin.
-A read leases its root after `UNLEASED_READ` (60 seconds) instead of after half the grace, and `retired_generation_grace` has to cover that window, since a lost key does not restart a read.
+Root leases are gone: no read, job or scratch residence leases its root, and a job whose root is collected under it fails on the missing file and is offered again.
+`retired_generation_grace` has to cover a read's lifetime, since a lost key does not restart a read; keyring puncture (part 4) replaces the key ledger's sessions.
 Disposal pacing is `DomainOptions::disposal_pace`, which the server sets to `collectionInterval`, and the laggard wake cadence is `notice_cadence`.
 The `collectionGrace` configuration key is refused.
 Node-session (pgwire) reads of a multi capture do not restart yet; they fail on a lost file.

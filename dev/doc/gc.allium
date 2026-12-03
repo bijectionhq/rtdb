@@ -124,9 +124,10 @@ rule CollectionPass {
     -- The pass reads that fence before it reads `UnrootedPublication`, so a `Publish` the fenced tenure appended is seen and keeps its objects until a root reaches it.
     -- A registration records each fork pin with the child it serves, beside the registered roots.
     -- Disposing an incarnation deregisters its registered roots and keeps each pin whose child is neither disposed nor registered; the pass deregisters a kept pin once its child is either.
-    -- A deregistered root is walked no longer: a read still on it restarts on its database's newest root when a file it needs has gone, and a read that has delivered part of an answer leases its root first or fails.
+    -- A deregistered root is walked no longer: a read still on it restarts on its database's newest root when a file it needs has gone, and a read that has delivered part of an answer fails.
+    -- No read, job or scratch residence leases a root: a job whose root is collected under it fails on the missing file and is offered again at a newer root.
     -- Tags do not bound an erase: an erasure rewrite condemns each file of a fork ancestor it supersedes, under the erase's δ_e.
-    -- From that δ_e's destroy time, δ_e − `UNIT_KEY_LEASE` − `ERASURE_DESTROY_MARGIN`, the eraser's reclaim pass or any collection pass deletes a condemned file, tags notwithstanding, unless a database that is neither disposed nor the eraser or its descendant reaches it through a registered or pinned root, or a lease.
+    -- From that δ_e's destroy time, δ_e − `UNIT_KEY_LEASE` − `ERASURE_DESTROY_MARGIN`, the eraser's reclaim pass or any collection pass deletes a condemned file, tags notwithstanding, unless a database that is neither disposed nor the eraser or its descendant reaches it through a registered or pinned root, or a key-ledger session until keyring puncture replaces them.
     -- Such a file stays while they reach it, and the databases that reach it are reported whenever they change.
     -- Before each such deletion the pass walks every root registered or leased since its walk, and only the pass that records the deletion counts it.
     -- Nothing reachable from a current root of a database or of any of its descendants is deleted (T4), but a copy an erase condemned, which from its destroy time goes whatever the eraser and its descendants still name.

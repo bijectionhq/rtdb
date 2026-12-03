@@ -49,7 +49,6 @@ pub mod due;
 pub(crate) mod hold;
 mod pipeline;
 mod rotation;
-mod scratch_lease;
 mod replay_protection;
 mod store_floor;
 pub(crate) mod store_hold;
@@ -380,7 +379,6 @@ pub struct MultiDatabase {
     /// later catch-up refuses with it: nothing rebuilds a rewound journal.
     regressed: Option<Anomaly>,
     /// A scratch residence's lease on the root it installed last.
-    scratch_lease: Option<scratch_lease::ScratchLease>,
     /// When each laggard descendant was last woken, so it is woken at most once per collection grace.
     woken: std::collections::BTreeMap<Uuid, i64>,
     /// While an ancestor's notice is applied, its `erase_by`: the erase applying it writes its own notice before the
@@ -441,7 +439,6 @@ impl MultiDatabase {
             assigned_follower: Weak::new(),
             store_reads: store_hold::StoreReads::default(),
             regressed: None,
-            scratch_lease: None,
             woken: std::collections::BTreeMap::new(),
             applying_erase_by: None,
             #[cfg(test)]
@@ -721,9 +718,6 @@ impl MultiDatabase {
             }
             self.start_writer(tenure, None).await?;
         }
-        if let crate::domain::Ledgers::Scratch(ledger) = self.options.ledgers.as_ref() {
-            self.lease_scratch_root(Arc::clone(ledger)).await?;
-        }
         let state = self.state();
         Ok(state.root.as_ref().map(|root| root.announce.through)
             .or(state.forked.map(|(_, pin)| Pos(pin.at)))
@@ -747,19 +741,6 @@ impl MultiDatabase {
             self.withdraw_writer();
         }
         started
-    }
-
-    /// Leases the root a scratch residence installed, replacing its lease on the one before.
-    async fn lease_scratch_root(&mut self, ledger: Arc<rtdb_storage::reclaim::key_ledger::LeaseLedger>) -> Result<()> {
-        let inc = self.options.database;
-        let Some((through, digest)) = self.state().newest_root().map(|root| (root.announce.through.0, root.announce.root)) else {
-            self.scratch_lease = None;
-            return Ok(());
-        };
-        let keys = crate::domain::registered_root(self.store.as_ref(), inc, through, digest).await?.unwrap_or_default();
-        let root = rtdb_storage::reclaim::key_ledger::LeasedRoot { inc, through, digest };
-        self.scratch_lease = Some(scratch_lease::ScratchLease::take(ledger, Arc::clone(&self.clock), root, keys).await?);
-        Ok(())
     }
 
     /// A lock-free mirror of the committed head, for reads that need not confirm the writer's tenure.

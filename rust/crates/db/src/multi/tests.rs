@@ -301,27 +301,6 @@ async fn jobs_and_leases_name_the_newest_announced_root_not_the_one_the_residenc
 }
 
 #[tokio::test]
-async fn a_scratch_residence_leases_the_root_it_installed_until_it_is_dropped() {
-    let cell = Cell::new();
-    let log = cell.log(DATABASE).await;
-    let mut writer = cell.writer(DATABASE, &log, 1).await;
-    writer.transact(&put(1, 1, "first")).await.unwrap();
-    writer.flush().await.unwrap().expect("live rows are due");
-    let leased = || async { cell.storage.ledger(DATABASE).await.unwrap().leased_roots(Timestamp(0)).await.unwrap() };
-
-    let reader = cell.reader(DATABASE, &log).await;
-    let root = reader.state().root.as_ref().map(|root| (root.announce.through.0, root.announce.root)).unwrap();
-    assert!(leased().await.iter().any(|leased| (leased.inc, leased.through, leased.digest) == (DATABASE, root.0, root.1)),
-        "the drill's root is leased");
-    drop(reader);
-    for _ in 0..100 {
-        if leased().await.is_empty() { return; }
-        tokio::task::yield_now().await;
-    }
-    panic!("dropping the scratch residence ends its lease");
-}
-
-#[tokio::test]
 async fn rows_after_the_root_replay_from_the_log_into_the_live_index() {
     let cell = Cell::new();
     let log = cell.log(DATABASE).await;
@@ -2482,39 +2461,13 @@ async fn collecting_a_disposed_incarnation_is_gone_once_no_child_needs_its_pins(
 }
 
 #[tokio::test]
-async fn a_lease_taken_between_the_walk_and_the_deletions_keeps_its_roots_files() {
-    let cell = Cell::new();
-    let log = cell.log(DATABASE).await;
-    let mut writer = cell.writer(DATABASE, &log, 1).await;
-    writer.transact(&put(1, 1, "leased")).await.unwrap();
-    writer.flush().await.unwrap().expect("live rows are due");
-    let files = cell.store.list(Some(&rtdb_store::ObjectKey::new("~objects").unwrap())).await.unwrap()
-        .into_iter().map(|object| object.key).collect::<Vec<_>>();
-    assert!(!files.is_empty(), "the cut wrote its files");
-
-    let root = writer.state().announces.clone().unwrap().1.announce;
-    crate::domain::forget_roots(cell.store.as_ref(), DATABASE).await.unwrap();
-    cell.storage.collect().await.unwrap();
-    cell.at(10 + 60_000_005);
-    let walked = cell.storage.walk().await.unwrap();
-    let leased = rtdb_storage::reclaim::key_ledger::LeasedRoot { inc: DATABASE, through: root.through.0, digest: root.root };
-    cell.storage.lease_session(DATABASE, [3; 16], crate::SessionLease {
-        expires: Timestamp(10 + 120_000_000), roots: [leased].into(), keys: Default::default(),
-    }).await.unwrap();
-    walked.finish().await.unwrap();
-    for file in files {
-        assert!(cell.store.get(&file).await.is_ok(), "{file} is reachable from the root leased after the walk");
-    }
-}
-
-#[tokio::test]
 async fn collection_prunes_the_sessions_whose_leases_lapsed() {
     let cell = Cell::new();
     let log = cell.log(DATABASE).await;
     let _writer = cell.writer(DATABASE, &log, 1).await;
     let root = |through| rtdb_storage::reclaim::key_ledger::LeasedRoot { inc: DATABASE, through, digest: [0; 32] };
     for (session, expires) in [([1; 16], 100), ([2; 16], 10_000)] {
-        cell.storage.lease_session(DATABASE, session, crate::SessionLease {
+        cell.storage.ledger(DATABASE).await.unwrap().lease(session, rtdb_storage::reclaim::key_ledger::SessionLease {
             expires: Timestamp(expires), roots: [root(expires as u64)].into(), keys: Default::default(),
         }).await.unwrap();
     }
@@ -2553,8 +2506,8 @@ async fn a_revoked_custody_group_is_destroyed_once_no_root_or_live_session_needs
     let inventory_sha256 = writer.head().meta.custody_inventory(group).unwrap().sha256;
     writer.transact(&request(6, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.unwrap();
     let key = vault.generation(group);
-    let lease = crate::SessionLease { expires: Timestamp(1_000), roots: Default::default(), keys: [key].into() };
-    cell.storage.lease_session(DATABASE, [9; 16], lease).await.unwrap();
+    let lease = rtdb_storage::reclaim::key_ledger::SessionLease { expires: Timestamp(1_000), roots: Default::default(), keys: [key].into() };
+    cell.storage.ledger(DATABASE).await.unwrap().lease([9; 16], lease).await.unwrap();
 
     writer.retained_root(None).await.unwrap();
     assert!(vault.check_readable(group).await.is_ok(), "a live session lease keeps the key");
@@ -2578,8 +2531,8 @@ async fn a_revoked_custody_groups_key_is_destroyed_at_its_legal_deadline_despite
     let inventory_sha256 = writer.head().meta.custody_inventory(group).unwrap().sha256;
     writer.transact(&request(6, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.unwrap();
     let key = vault.generation(group);
-    let lease = crate::SessionLease { expires: Timestamp(i64::MAX), roots: Default::default(), keys: [key].into() };
-    cell.storage.lease_session(DATABASE, [9; 16], lease).await.unwrap();
+    let lease = rtdb_storage::reclaim::key_ledger::SessionLease { expires: Timestamp(i64::MAX), roots: Default::default(), keys: [key].into() };
+    cell.storage.ledger(DATABASE).await.unwrap().lease([9; 16], lease).await.unwrap();
     writer.retained_root(None).await.unwrap();
     let (_, destroy_by) = writer.head().meta.custody_destroy_by().find(|(id, _)| *id == group).expect("the revocation's deadline");
 
@@ -2701,8 +2654,8 @@ async fn a_grant_anchored_by_an_earlier_tenure_survives_failover_and_trim_and_se
     first.transact(&request(5, Op::CreateCustodyGroup { group })).await.unwrap();
     let inventory_sha256 = first.head().meta.custody_inventory(group).unwrap().sha256;
     first.transact(&request(6, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.unwrap();
-    let lease = crate::SessionLease { expires: Timestamp(1_000), roots: Default::default(), keys: [vault.generation(group)].into() };
-    cell.storage.lease_session(DATABASE, [9; 16], lease).await.unwrap();
+    let lease = rtdb_storage::reclaim::key_ledger::SessionLease { expires: Timestamp(1_000), roots: Default::default(), keys: [vault.generation(group)].into() };
+    cell.storage.ledger(DATABASE).await.unwrap().lease([9; 16], lease).await.unwrap();
 
     first.retained_root(None).await.unwrap();
     assert_eq!(first.reclaim_keys().await.unwrap(), crate::ReclaimedKeys::default(), "a live session lease keeps the key");
@@ -3241,8 +3194,8 @@ async fn a_live_session_delays_a_clean_generation_destroy_but_not_the_one_at_its
     let mut writer = cell.writer(DATABASE, &log, 1).await;
     let keys = writer.stream.keys.clone();
     write_subject(&mut writer, 1).await;
-    let lease = crate::SessionLease { expires: Timestamp(i64::MAX), roots: Default::default(), keys: [keys.name(1)].into() };
-    cell.storage.lease_session(DATABASE, [9; 16], lease).await.unwrap();
+    let lease = rtdb_storage::reclaim::key_ledger::SessionLease { expires: Timestamp(i64::MAX), roots: Default::default(), keys: [keys.name(1)].into() };
+    cell.storage.ledger(DATABASE).await.unwrap().lease([9; 16], lease).await.unwrap();
     let deadline = erase_subject_and_destroy(&cell, DATABASE, &mut writer, 4).await;
 
     cell.at(deadline);
@@ -3430,25 +3383,6 @@ async fn an_erase_in_a_lost_databases_successor_reaches_the_forks_taken_before_t
     child.reclaim_keys().await.unwrap();
     for key in &copies { assert!(cell.store.head(key).await.is_err(), "{key} goes by the successor's erasure deadline"); }
     assert!(cell.forced.retained().is_empty(), "the sibling is in the successor's family, so no copy is held outside it");
-}
-
-#[tokio::test]
-async fn a_copy_held_only_through_a_lease_the_registry_does_not_back_is_reported_as_a_miss() {
-    let (cell, mut child, sibling, copies, destroy_at) = erased_after_the_parent_ended(true, 1).await;
-    let mut sibling = sibling.expect("the sibling");
-    let (through, digest) = sibling.retained_root(None).await.unwrap();
-    crate::domain::forget_roots(cell.store.as_ref(), SIBLING).await.unwrap();
-    let lease = crate::SessionLease {
-        expires: Timestamp(i64::MAX), roots: [crate::LeasedRoot { inc: SIBLING, through, digest }].into(), keys: Default::default(),
-    };
-    cell.storage.lease_session(SIBLING, [9; 16], lease).await.unwrap();
-    cell.at(destroy_at);
-    child.reclaim_keys().await.unwrap();
-    for key in &copies { assert!(cell.store.head(key).await.is_ok(), "{key} is reachable through the lease, so it stays"); }
-    let retained = cell.forced.retained();
-    assert!(!retained.is_empty() && retained.iter()
-        .all(|(eraser, _, holder, retention)| (*eraser, *holder, *retention) == (CHILD, SIBLING, crate::CopyRetention::Miss)),
-        "no registered root of the sibling explains the hold: {retained:?}");
 }
 
 #[tokio::test]
