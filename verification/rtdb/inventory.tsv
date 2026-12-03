@@ -110,6 +110,7 @@ rust/crates/index/src/branches/store/effect_key.rs	hosted_ordinary_replay_prefix
 rust/crates/index/src/branches/store/effect_key.rs	retained_watch_effects	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
 rust/crates/index/src/branches/store/effect_key.rs	root_store_tombstone	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
 rust/crates/index/src/branches/store/epoch_claim/decision.rs	erase_kernel	verus	keep	r-w9-retire-docs	RTDB.Erase epoch-local prior claim selection (e5ba05a03c)	design	active
+rust/crates/index/src/branches/store/epoch_index_backfill/admission.rs	erase_kernel	verus	keep	r-w9-retire-docs	RTDB.Erase historical epoch marker admission (cb4caffb04)	design	active
 rust/crates/index/src/branches/store/epoch_presence/admission.rs	erase_kernel	verus	keep	r-w9-retire-docs	RTDB.Erase prior epoch presence admission (40805b834f)	design	active
 rust/crates/index/src/branches/store/page.rs	hosted_held_event_page	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_event_page	inferred	active
 rust/crates/index/src/branches/store/page.rs	hosted_held_index_apply	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_index_apply	inferred	active
