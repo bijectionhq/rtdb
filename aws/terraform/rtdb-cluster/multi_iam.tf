@@ -243,21 +243,38 @@ resource "aws_iam_role_policy" "multi" {
 }
 
 # The node's removals: disposal of ended incarnations and the domain's collection, scoped to the domain's data
-# objects. Workers and ingress have no data-bucket delete (R5, OD-SP14). No process deletes a key object: keyhome
-# retires a key by overwriting it with a tombstone, which must stay so that the name is never created again
-# (`KeyBucket` has no delete), and no role is granted a delete in the key buckets.
+# objects. Workers and ingress have no data-bucket delete (R5, OD-SP14). keyhome retires keyrings, custody keys and
+# epoch keys by an If-Match tombstone, never a delete. The one key-bucket delete: disposing the last member of a fork
+# family destroys its lineage key `lineage/<lineage>` (plain DeleteObject in both buckets, so the grant cannot replace
+# a live family's key). The key buckets are never versioned, replicated or locked (storage.tf), so the delete leaves
+# no readable copy. Everything below a lineage (`lineage/<lineage>/…`: custody keys and the create-only marker that
+# forbids re-creating a destroyed lineage) stays undeletable by an explicit deny.
 resource "aws_iam_role_policy" "multi_node_disposal" {
   for_each = local.multi_node_units
   name     = "rtdb-node-disposal"
   role     = aws_iam_role.multi[each.key].id
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [{
-      Sid      = "DisposalAndDestroy"
-      Effect   = "Allow"
-      Action   = ["s3:DeleteObject", "s3:DeleteObjectVersion"]
-      Resource = "${local.multi_data}/${local.multi_data_root}/*"
-    }]
+    Statement = [
+      {
+        Sid      = "DisposalAndDestroy"
+        Effect   = "Allow"
+        Action   = ["s3:DeleteObject", "s3:DeleteObjectVersion"]
+        Resource = "${local.multi_data}/${local.multi_data_root}/*"
+      },
+      {
+        Sid      = "LineageKeyDestroy"
+        Effect   = "Allow"
+        Action   = "s3:DeleteObject"
+        Resource = local.multi_key_paths.lineage
+      },
+      {
+        Sid      = "LineageChildrenNeverDeleted"
+        Effect   = "Deny"
+        Action   = ["s3:DeleteObject", "s3:DeleteObjectVersion"]
+        Resource = [for bucket in local.multi_key_buckets : "${bucket}/keys/${local.multi_domain}/lineage/*/*"]
+      },
+    ]
   })
 }
 
