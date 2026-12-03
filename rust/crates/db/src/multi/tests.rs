@@ -381,6 +381,49 @@ async fn a_fork_at_a_position_no_root_announces_refuses_as_basis_retired() {
 }
 
 #[tokio::test]
+async fn a_grandchild_keeps_its_disposed_ancestors_unit_keys_while_its_root_reaches_their_files() {
+    const GRANDCHILD: Uuid = Uuid::from_u128(0x323456789abcdef0123456789abcdef0);
+    let cell = Cell::new();
+    let unit_keys = |cell: &Cell, inc: Uuid| {
+        let (store, hex) = (cell.store.clone(), crate::head::incarnation(inc).0.iter().map(|byte| format!("{byte:02x}")).collect::<String>());
+        async move { store.list(Some(&rtdb_store::ObjectKey::new(format!("unit-keys/{hex}")).unwrap())).await.unwrap().len() }
+    };
+    let log = cell.log(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, &log, 1).await;
+    parent.transact(&put(1, 1, "inherited twice")).await.unwrap();
+    let (at, root) = parent.retained_root(None).await.unwrap();
+    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+    let child_log = cell.child_log(DATABASE, at, root).await;
+    let mut child = cell.writer(CHILD, &child_log, 1).await;
+    child.transact(&put(2, 2, "child")).await.unwrap();
+    let (child_at, child_root) = child.retained_root(None).await.unwrap();
+    child.fork(rtdb_lineage::Inc(GRANDCHILD), child_at).await.unwrap();
+    let grandchild_log = cell.child_log(CHILD, child_at, child_root).await;
+    let mut grandchild = cell.writer(GRANDCHILD, &grandchild_log, 1).await;
+    grandchild.transact(&put(3, 3, "grandchild")).await.unwrap();
+    grandchild.retained_root(None).await.unwrap();
+    assert!(grandchild.state().transactions.head().catalog.fold().sealed_keys()
+        .any(|key| key.domain == crate::head::incarnation(DATABASE)), "the grandchild's summary names the parent's generation");
+
+    cell.storage.dispose(DATABASE, None).await.unwrap();
+    cell.storage.dispose(CHILD, None).await.unwrap();
+    for step in 0..3 {
+        cell.at(10 + step * 60_000_005);
+        cell.storage.collect().await.unwrap();
+    }
+    assert!(unit_keys(&cell, DATABASE).await > 0, "the grandchild's root keeps the parent's unit key");
+    let mut reader = cell.reader(GRANDCHILD, &grandchild_log).await;
+    assert!(reader.tx_status(&[1; 16]).await.is_ok(), "the grandchild still reads the files sealed under its ancestor");
+
+    cell.storage.dispose(GRANDCHILD, None).await.unwrap();
+    for step in 3..6 {
+        cell.at(10 + step * 60_000_005);
+        cell.storage.collect().await.unwrap();
+    }
+    assert_eq!(unit_keys(&cell, DATABASE).await, 0, "once no walked root names them, the ancestor's unit keys are collected");
+}
+
+#[tokio::test]
 async fn a_disposed_parent_keeps_what_a_live_child_pins_until_the_child_goes_and_collection_runs() {
     let cell = Cell::new();
     let log = cell.log(DATABASE).await;

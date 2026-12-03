@@ -19,6 +19,7 @@ use std::{
 use bytes::Bytes;
 use futures::StreamExt;
 use rtdb_index::catalog::{BoundedCatalog, pages::page_key, root_name};
+use rtdb_storage::sealing::unit_keys::unit_key_object;
 use rtdb_store::{ObjectKey, ObjectStore};
 use rtdb_stream_journal::Epoch;
 use rtdb_types::{Anomaly, Result, Timestamp, kernel::{Incarnation, KeyName, ObjectRef, Pos}};
@@ -402,9 +403,7 @@ impl DomainStorage {
             format!("{PAGES}/{incarnation}"), format!("~rtdb-v1/{}", inc.simple()), format!("db/{inc}"),
             format!("data/{}/ledger/{}", self.domain.as_str(), inc.simple()),
         ];
-        // Unit keys are kept: a fork descendant's root may still read files sealed under this incarnation's
-        // generations, and no walk yet names the generations a root reaches. A kept key costs bytes; a destroyed one
-        // still needed loses data. Key deletion returns with the generation-summary walk.
+        // Unit keys leave through `collect`'s marks, as unreachable published files do.
         let (mut deleted, mut kept) = (0, false);
         for prefix in prefixes {
             for object in store.list(Some(&ObjectKey::new(prefix)?)).await? {
@@ -538,6 +537,10 @@ impl DomainStorage {
                 reachable.insert(page_key(&name?)?);
             }
             let catalog = BoundedCatalog::install(*root, &self.store, Arc::clone(&cache)).await?;
+            // The summary counts each file and page by the incarnation that sealed it, inherited ones included.
+            for key in catalog.fold().sealed_keys().chain(catalog.fold().page_keys()) {
+                reachable.insert(unit_key_object(key)?);
+            }
             let tables: Vec<_> = catalog.tables().cloned().collect();
             for table in tables {
                 for descriptor in catalog.tries(&table).await?.descriptors() {
@@ -554,6 +557,13 @@ impl DomainStorage {
         let mut listed = BTreeSet::new();
         for prefix in [OBJECTS, PAGES] {
             listed.extend(self.store.list(Some(&ObjectKey::new(prefix)?)).await?.into_iter().map(|object| object.key));
+        }
+        // Only a disposed incarnation's unit keys are candidates: a live holder creates a generation's key before any
+        // root names it.
+        for inc in self.disposed_incarnations().await? {
+            let incarnation: String = crate::head::incarnation(inc).0.iter().map(|byte| format!("{byte:02x}")).collect();
+            let keys = ObjectKey::new(format!("unit-keys/{incarnation}"))?;
+            listed.extend(self.store.list(Some(&keys)).await?.into_iter().map(|object| object.key));
         }
         let roots = self.roots().await?;
         let mut reachable = BTreeSet::new();

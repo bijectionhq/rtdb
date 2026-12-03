@@ -34,7 +34,8 @@ pub struct UnitKeys {
     cache: parking_lot::Mutex<BTreeMap<KeyName, Cached>>,
 }
 
-fn path(generation: KeyName) -> crate::Result<ObjectKey> {
+/// The object `generation`'s unit key is stored as.
+pub fn unit_key_object(generation: KeyName) -> crate::Result<ObjectKey> {
     ObjectKey::new(format!("unit-keys/{}/{:016x}", hex(&generation.domain.0), generation.generation))
 }
 
@@ -60,7 +61,7 @@ impl UnitKeys {
     /// Stores `generation`'s unit key, which the key service must already hold; concurrent creators agree on the one
     /// stored first. Only the holder calls this, when it creates the generation.
     pub async fn create(&self, generation: KeyName) -> crate::Result<()> {
-        let path = path(generation)?;
+        let path = unit_key_object(generation)?;
         if self.store.head_fresh(&path).await.is_ok() {
             return Ok(());
         }
@@ -80,7 +81,7 @@ impl UnitKeys {
         if let Some(cached) = self.cache.lock().get(&generation).filter(|cached| cached.until > now) {
             return Ok(Arc::clone(&cached.key));
         }
-        let path = path(generation)?;
+        let path = unit_key_object(generation)?;
         let sealed = match self.store.get_fresh(&path).await {
             Ok(sealed) => sealed,
             Err(Error::MissingObject(_)) => return Err(Error::UnitKeyMissing { key: path.to_string() }),
