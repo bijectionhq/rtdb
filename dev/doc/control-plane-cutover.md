@@ -78,20 +78,31 @@ This pass adopts the storage names rtdb-3c landed on `main` (holder lane `8c45bf
   The control plane feeds nothing into the child's genesis.
   It only orders the steps: intent, then `fork`, then genesis, then the first residence after `Live`.
 - **Fork children are writable.** They open through `residence` and `open_from_root` like any database; the catalog re-incarnates the parent's pages under the child (`BoundedCatalog::reincarnate`, RTDB b9c4a5ed2f).
-- **Collection.** The worker's job service drives `DomainStorage::collect()` every 5 minutes, jittered between 0.5 and 1.5 times, cancelled with the job service's token.
-  `MemberItem` carries a `role` (`node` or `worker`) that the member writes from its certificate.
-  Each worker also writes its entry in its storage domain's roster, `worker#<domain>#<node>`.
-  This is a new P4 key class: a member item in the domain's partition (`Table::{query_workers, advertise_worker, withdraw_worker}`).
-  The collector is the first worker of the domain's roster by `rank` for the domain (`candidates::collector`), across every worker pool in the domain.
-  If the roster has no live worker, nobody collects, and the reconciler's `deadlines` class raises the alarm `rtdb.multi/no-collector` and sets `Alarms::collectorless_domains`. It checks once a minute.
-  `candidates::members` returns node members only, so worker members are never activation, ingress, disposal or lifecycle candidates.
+- **Collection.** Nodes collect, never workers: a worker's task role may create and read, never delete (SPEC R5, OD-SP14).
+  `Agent::run` drives `DomainStorage::collect()` every `domainStorage.collectionInterval` (`AgentOptions::collection_every`, 10 minutes by default), jittered between 0.5 and 1.5 times, and stops when the node's token is cancelled or the agent exits (`multi/src/agent/collect.rs`).
+  Only the first node of the node's own pool by `rank` for the domain (`candidates::collector` over `member#<pool>`, role `node`, `Serving`, unexpired) collects.
+  Several pools of one domain each pick their own collector, so a domain may be collected by one node per pool.
   That gate is a load hint only.
   Safety comes from db: since `9eb3faca13`, `collect` merges its candidate ledger and root registries conditionally and re-checks the registered roots before each delete, so concurrent collectors are safe.
-- **Configuration.** `node`, `worker` and the reconciler's drill build storage only through `rtdb_server::multi::domain_storage(&NodeConfiguration, &Scope)`.
-  That function reads the `storage:` section (`{bucket, prefix, domain, key_service: {primary_bucket, replica_bucket, kms_key_arn}}`).
-  Neither has landed on `main` yet.
-  The `--domain` and `--domains` flags stay until the configuration carries the domain.
-  `reconcile --domains` may stay after that, because one reconciler serves several domains.
+  The node reaches its domain through `Residences::storage()`, which returns the `DomainStorage` that `domain_storage` built (`DomainStorage` is `Clone`).
+  `MemberItem` carries a `role` (`node` or `worker`) that the member writes from its certificate.
+  Each worker also writes its entry in its storage domain's roster, `worker#<domain>#<node>`.
+  This is a P4 key class: a member item in the domain's partition (`Table::{query_workers, advertise_worker, withdraw_worker}`).
+  Holders dispatch jobs over it (`RosterWorkers`); nothing collects from it.
+  `candidates::members` returns node members only, so worker members are never activation, ingress, disposal or lifecycle candidates.
+  The reconciler's former `rtdb.multi/no-collector` alarm is gone: the reconciler cannot map a domain to its pools, so it cannot tell that a domain has no node.
+- **Park and jobs.** `Agent::park` calls `MultiServing::park() -> Result<Parked>`, which stops the holding's job loop and then parks between ordered writes.
+  A failed park restarts the job loop, and the holding keeps serving.
+  Every other end of a tenancy (planned release, drain, watchdog, certificate standing, `end`, `extend`, and a fenced holding) closes the view and then calls `MultiServing::shutdown_writer()` before the release, end or extend.
+  A failed shutdown is logged; the release is still sent.
+  After `open_from_root` and `attach_multi` succeed in `Agent::install`, the agent calls `serving.run_jobs(dispatcher, job_every)`, with `job_every` from `domainStorage.jobInterval` (`AgentOptions::job_every`, 30 seconds by default).
+  A `run_jobs` error is logged and does not fail the install.
+  The node builds one `rtdb_db::JobDispatcher::new(storage.clone(), RosterWorkers::new(table), worker_client_tls(&identity)?)` in `Agent::new` and shares it (`Arc`) across all holdings.
+  The worker's job service only serves jobs (`DomainStorage::serve_jobs`).
+- **Configuration.** `node`, `worker` and the reconciler's drill build storage only through `rtdb_server::multi::domain_storage(configuration, scope, stamps, memory)`.
+  That function reads the `domainStorage:` section (`{bucket, prefix, domain, collectionInterval, collectionGrace, retiredGenerationGrace, jobInterval, keyService}`).
+  The ledger-cipher parameter it briefly took is gone: storage seals the key ledgers under a domain data key it derives from the domain's `KeyService` (`3b8e647e12`), so the control plane passes no cipher.
+  The `--domain` flag stays until the configuration carries the domain everywhere; `reconcile --domains` stays, because one reconciler serves several domains.
 
 ## Crate map
 
@@ -124,14 +135,20 @@ pub fn domain(&self) -> DomainId;                                               
 pub async fn residence(&self, inc: Uuid, log: LogHandle, epoch: Epoch) -> Result<MultiDatabase>;  // appends a fork child's Forked
 pub async fn scratch(&self, inc: Uuid, log: Option<LogHandle>) -> Result<MultiDatabase>;          // never claims or appends
 pub async fn dispose(&self, inc: Uuid, log: Option<LogHandle>) -> Result<()>;                     // reachability, idempotent
-pub async fn collect(&self) -> Result<Collected>;                                                 // one collector per domain
-pub async fn serve_jobs(&self, listener: TcpListener, tls: Arc<rustls::ServerConfig>, cancel: CancellationToken) -> Result<()>;
+pub async fn collect(&self) -> Result<Collected>;                                                 // run on nodes; duplicate-safe
+pub async fn serve_jobs(&self, listener: TcpListener, tls: Arc<rustls::ServerConfig>, cancel: CancellationToken) -> Result<()>;   // workers
 
-// rtdb_server::multi (new, not yet landed): reads NodeConfiguration's storage: section
-pub async fn domain_storage(configuration: &NodeConfiguration, scope: &rtdb_identity::Scope) -> Result<rtdb_db::DomainStorage>;
+// rtdb_db::JobDispatcher (landed): one per node
+pub fn new(storage: DomainStorage, directory: Arc<dyn WorkerDirectory>, tls: Arc<rustls::ClientConfig>) -> Self;
 
-// rtdb_node::MultiServing (new accessor)
+// rtdb_server::multi (landed): the ledger cipher is derived inside storage, from the domain KeyService
+pub async fn domain_storage(configuration: &NodeConfiguration, scope: &rtdb_identity::Scope, stamps: Arc<dyn StampSource>, memory: &Arc<MemoryBudget>) -> Result<rtdb_db::DomainStorage>;
+
+// rtdb_node::MultiServing (landed)
 pub fn database(&self) -> &Arc<tokio::sync::Mutex<MultiDatabase>>;
+pub async fn park(&self) -> Result<Parked>;                                            // stops the job loop, then parks
+pub async fn shutdown_writer(&self) -> Result<()>;                                     // stops the job loop and the writer
+pub async fn run_jobs(&self, dispatcher: Arc<JobDispatcher>, every: Duration) -> Result<()>;   // refuses unless writer
 ```
 
 These types are `rtdb_journal_logkeeper::{LogHandle, Epoch}`.
@@ -183,7 +200,8 @@ These were not edited. Each listed file still uses the named mechanism, and rtdb
    - `journal_history::stamp::*`.
 
    `RootCertStore` must be the same `rustls` 0.23 that RTDB patches in from `vendor/rustls`.
-3. **Storage names.** The storage names above have not landed. `multi/src/{agent.rs, reconcile.rs, application/residence.rs}` do not compile until they do.
+3. **Storage names.** `Agent::install` calls `MultiServing::new(database, memory)`; `main` takes a third `buffers: Arc<BufferPool>`, and neither `DomainStorage` nor `Node` exposes the pool.
+   Storage is also expected to change `DomainStorage::residence(inc, log, epoch, signer)`; the node will pass `identity.signer()` (`rtdb_identity::Signer`) once it lands.
 4. **Storage crates.** The storage crates listed above do not compile until rtdb-3c finishes. This includes `server/src/multi.rs`, which `rtdb-multi` links through `rtdb-server`.
 5. **Cargo.lock.** It must be regenerated: it lacks `rtdb-identity`, `aws-sdk-kms` and `aws-sdk-acmpca`, and still lists `rtdb-keystore-file` and the removed dependencies. `aws-sdk-acmpca` is not in the local cache, so the `aws` feature needs network access on its first build.
 6. **Verus.** Areas in `verification/verus` name deleted tenure functions: `takeover_policy` (`choose`), `activation` (`fresh`, `drained`, `at_inspected_head`) and `writer_session` (`accepts_committed`). This change does not touch `verification/`.
