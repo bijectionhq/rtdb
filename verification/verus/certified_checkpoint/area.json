@@ -20,8 +20,8 @@
       "mutate": [
         {
           "file": "rust/crates/replication/src/catalog_cut.rs",
-          "find": "        (None, None) => true,\n        _ => false,",
-          "replace": "        (None, None) => true,\n        _ => true,"
+          "find": "        (Some(left), Some(right)) => same_publication_digest(left, right),\n        (None, None) => true,\n        _ => false,",
+          "replace": "        (Some(left), Some(right)) => same_publication_digest(left, right),\n        (None, None) => true,\n        _ => true,"
         }
       ],
       "expect": [
