@@ -213,7 +213,7 @@ A parked restore candidate folds `Restored` into a replacement root at the next 
 It hashes the folded restore locally and has no keeper record at that position.
 Logkeeper's S6 revision specifies one positional advance for one folded restore and starts the next segment at the following position. [Cold seal rule](https://github.com/bijectionhq/logkeeper/commit/8c311e5b)
 Logkeeper's later `RootBasis::Reroot` checks the prior root basis and the count and chained digests of the folded leaves.
-The tested RTDB transport predates that interface.
+RTDB's root-basis rollout pins that interface for checked heads, writer seats and Cold transitions.
 Before exposing that cut, J35 and the held-read gate need a verified binding for the Cold-head transition, including a definite refusal when the caller requests an original keeper frame the transition cannot supply. [Parked restore](https://github.com/bijectionhq/rtdb/commit/bae5a911c35ae0d451e563324df36c337bdedb94) · [Logkeeper root bases](https://github.com/bijectionhq/logkeeper/commit/a8d54b0587afaf578fd33f26b66a8ccf0fb085da) · [Position agreement](kernel/DECISIONS.md)
 The same candidate becomes visible in the root listing before the Cold head compare-and-swap decides.
 A Hot failover currently selects the highest listed root that covers the segment base.
@@ -554,13 +554,16 @@ The G5 gate also needs to check a new admission below a floor advanced in the jo
 The revision-4 inclusion proof starts with a strongly consistent head-register observation and verifies the segment seal and chain to that head.
 The chain may end at a Cold, End or predecessor root recorded by the history.
 Logkeeper's v2 inclusion proof also checks the position against the signed commit index, an authenticated end or a quorum fence certificate.
-RTDB's tested transport pin is `fd416799`.
-The composed held-read gate needs the admitted cut and original frame verified against the same r4 head through the committed-position proof. [RTDB transport](../rust/Cargo.toml) · [Tested pin](../rust/crates/journal-logkeeper/evidence/passive-r4-recorder.md) · [Committed inclusion proof](https://github.com/bijectionhq/logkeeper/commit/acd92f6de641165d464288c404e9a9fee0dd3b21)
+RTDB pin `82749f98` supplies the checked root and keeper identity interfaces. [Root-basis rollout](https://github.com/bijectionhq/rtdb/commit/66a5e8af4a2b56e38bd07a405e96222a841ab569)
+The existing recorder gate checked the earlier `fd416799` pin.
+The composed held-read gate needs the admitted cut and original frame verified against the same r4 head through the committed-position proof. [RTDB transport](../rust/Cargo.toml) · [Recorder evidence](../rust/crates/journal-logkeeper/evidence/passive-r4-recorder.md) · [Committed inclusion proof](https://github.com/bijectionhq/logkeeper/commit/acd92f6de641165d464288c404e9a9fee0dd3b21)
 The fresh-read cutover removed the previous holder-side adapter cut helper.
 The Flight Read route serves attached byte-table ranges from one admitted cut and uses the resulting plaintext view to fence delivery.
 When requested, it sends the digest of the stored frame at the selected position, or a genesis anchor at zero.
 The backend refuses a requested frame below the journal floor.
 It sends row origins in Arrow order and includes the ancestor's database ID for a retained ancestor write stamp. [Read evidence and origins](https://github.com/bijectionhq/rtdb/commit/4592ba014764fac4e1c1bab8c35f7047b8f05f9d)
+The parent-root fetch helper caches a checked root by database and digest and reads the parent's current Cold head on a miss.
+A release test needs to fetch an inherited frame after a parent advance with an empty verification cache. [Parent-root fetch](../rust/crates/db/src/multi/parent_roots.rs)
 The live authenticated path must bind that same cut through the segment or Cold-head observation, check a fork's exact inherited origins, and exercise the grouped fallback in the Bijection release gate. [Read route](https://github.com/bijectionhq/rtdb/commit/5d547a86730f3ecd2aa47af2ab3c3a01fc82932e) · [Held-cut binding](../rust/crates/adapter/src/held.rs)
 
 **Done when:** every in-scope entry point either establishes the decision's premises or carries a recorded proof obligation. A bypass with unknown behaviour keeps its system claim open.

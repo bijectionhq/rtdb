@@ -55,6 +55,8 @@ An overlapping frame that disagrees with a retained chain digest also reveals re
 Detection depends on surviving evidence outside the supported fault model.
 After detected loss, writes stop until an authorized, client-visible declaration creates a fresh successor at a cut `s` verified against the predecessor.
 In Multi the evidence is a survivor certificate or verified backup checked against the journal anchor.
+If the loss declaration reaches a keeper quorum, Multi replies with `rtdb.multi/not-lost`, preserves the database binding and uses ordinary failover.
+The release gate includes a genuinely lost current segment whose keeper roster overlaps a sealed predecessor. link:https://github.com/bijectionhq/rtdb/commit/dc43d0ba5516fe44550ac546f7a99424ae59895a[Reachable-quorum loss refusal]
 The loss successor stays parked until its predecessor's checked `End` names it.
 Its retained birth root and the lineage edge record which database it succeeds. link:https://github.com/bijectionhq/rtdb/commit/6c34225bd0[Loss successor identity]
 In default mode the evidence is a verified checkpoint or backup.
