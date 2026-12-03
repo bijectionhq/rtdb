@@ -22,10 +22,22 @@ use crate::peer::{Inc, stream};
 use crate::worker::JobService;
 
 /// A node's residences: databases over its own keepers handle, so every claim
-/// and append carries the node's certificate.
-pub async fn residences(configuration: &NodeConfiguration, identity: &NodeIdentity, keepers: &Keepers, memory: &Arc<MemoryBudget>) -> Result<Arc<dyn Residences>> {
+/// and append carries the node's certificate. Built once the serving node is
+/// open: its holders tell `erasure_observer` (`Node::erasure_observer`) of
+/// each incarnation an erasure deadline leaves unreadable, and wake a parked
+/// descendant that owes one of their erasure notices with `Activate` in its
+/// pool (`waker::PoolWaker`, as `DomainStorage::with_waker`, which every
+/// residence's `MultiOptions.waker` copies). Scratch residences and worker jobs
+/// keep `domain_storage`, with neither.
+pub async fn residences(
+    configuration: &NodeConfiguration, identity: &NodeIdentity, keepers: &Keepers, memory: &Arc<MemoryBudget>,
+    table: Arc<dyn Table>, erasure_observer: Arc<dyn rtdb_db::ErasureObserver>,
+) -> Result<Arc<dyn Residences>> {
     let stamps: Arc<dyn StampSource> = Arc::new(rtdb_node::KeeperStamps(keepers.clone()));
-    let storage = rtdb_server::multi::domain_storage(configuration, &identity.scope(), stamps, memory).await?;
+    let waker = crate::waker::PoolWaker::new(identity, table, keepers.clone())?;
+    let storage = rtdb_server::multi::observed_domain_storage(configuration, &identity.scope(), stamps, memory, erasure_observer)
+        .await?
+        .with_waker(waker);
     Ok(Arc::new(DomainResidences { storage, keepers: Some(keepers.clone()), signer: Some(identity.signer()) }))
 }
 

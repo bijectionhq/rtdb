@@ -21,5 +21,6 @@ pub mod relay;
 mod replay_admission;
 mod replay_deadline;
 pub mod session;
+pub mod waker;
 pub mod worker;
 pub mod zone_peers;

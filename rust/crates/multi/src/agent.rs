@@ -10,6 +10,7 @@
 
 mod collect;
 mod member;
+mod owed;
 mod watch;
 
 use std::collections::{BTreeMap, HashMap};
@@ -149,6 +150,8 @@ struct Tenancy {
     in_use: usize,
     /// When the watchdog last confirmed the tenure at the keepers.
     confirmed: Instant,
+    /// The owed items this tenancy last armed (`owed`); `None` until it first arms them.
+    armed: Option<owed::Armed>,
 }
 
 /// Keeps a holding in use while a splice or call runs on it.
@@ -223,9 +226,10 @@ impl Agent {
     pub fn held(&self) -> BTreeMap<Inc, u64> { self.holdings.lock().iter().map(|(inc, tenancy)| (*inc, tenancy.epoch.0)).collect() }
 
     /// Runs the node's background duties until cancelled: the member item, the watchdog, idle parking, the
-    /// certificate standing and the storage domain's collection.
+    /// certificate standing, the storage domain's collection and the holdings' owed items.
     pub async fn run(self: Arc<Self>, cancellation: CancellationToken) {
         tokio::join!(
+            Arc::clone(&self).run_owed(cancellation.clone()),
             Arc::clone(&self).run_member(cancellation.clone()),
             Arc::clone(&self).run_watchdog(cancellation.clone()),
             Arc::clone(&self).run_idle(cancellation.clone()),
@@ -388,8 +392,17 @@ impl Agent {
         self.run_jobs(inc, &serving).await;
         let now = Instant::now();
         self.holdings.lock().insert(inc, Tenancy {
-            epoch, log, serving, database: Arc::downgrade(&attached), last_used: now, in_use: 0, confirmed: now,
+            epoch, log, serving, database: Arc::downgrade(&attached), last_used: now, in_use: 0, confirmed: now, armed: None,
         });
+        // A wake may be for what the database owes (`owed`): `open_from_root` finishes a pending erasure but runs no
+        // reclaim pass, so one runs now, off the activation's path, and the owed items are settled after it.
+        if let Some(agent) = self.me.upgrade() {
+            tokio::spawn(async move {
+                if let Err(error) = agent.tend(inc, true).await {
+                    tracing::warn!(%inc, code = %error.code, "Could not settle what the woken holding owes; the next pass retries");
+                }
+            });
+        }
         Ok(())
     }
 
@@ -475,16 +488,35 @@ impl Agent {
         self.end_tenancy(inc, tenancy, to, false).await
     }
 
-    /// Park (SPEC §5.6): flush to an image-complete root, route `Parked`, close the view, `release(None)`, drop caches.
-    /// A failed flush keeps the holding serving.
+    /// Park (SPEC §5.6): flush to an image-complete root, arm what the parked database owes, route `Parked`, close the
+    /// view, `release(None)`, drop caches. A failed flush or arm keeps the holding serving, and so does an ancestor's
+    /// erasure notice its newest registered root has not applied.
     pub async fn park(&self, inc: Inc) -> Result<()> {
         let turn = self.turn(inc);
         let _turn = turn.lock().await;
-        let Some((serving, epoch)) = self.holdings.lock().get(&inc).filter(|tenancy| tenancy.in_use == 0)
-            .map(|tenancy| (Arc::clone(&tenancy.serving), tenancy.epoch)) else { return Ok(()) };
+        let Some((serving, epoch, armed)) = self.holdings.lock().get(&inc).filter(|tenancy| tenancy.in_use == 0)
+            .map(|tenancy| (Arc::clone(&tenancy.serving), tenancy.epoch, tenancy.armed.clone())) else { return Ok(()) };
         // `MultiServing::park` stops the holding's job loop first, then parks between ordered writes.
-        if let Err(error) = serving.park().await {
-            // The holding keeps serving, so its compaction resumes.
+        let parked = match serving.park().await {
+            Ok(parked) => parked,
+            Err(error) => {
+                // The holding keeps serving, so its compaction resumes.
+                self.run_jobs(inc, &serving).await;
+                return Err(error);
+            }
+        };
+        // A holding woken for an ancestor's notice parks only once a registered root shows it applied: the park's flush
+        // registers the root after the reclaim pass that applied it, so the next idle pass parks.
+        if self.owes_notices(inc, &serving).await {
+            self.run_jobs(inc, &serving).await;
+            return Ok(());
+        }
+        // Each obligation becomes a due item before the tenure goes; without them the parked database would miss its
+        // erasure deadline. An arm that fails keeps the holding serving.
+        if let Err(error) = self.arm_owed(inc, &self.pool, &parked.obligations, armed, false).await {
+            if let Some(tenancy) = self.holdings.lock().get_mut(&inc).filter(|tenancy| tenancy.epoch == epoch) {
+                tenancy.armed = None;
+            }
             self.run_jobs(inc, &serving).await;
             return Err(error);
         }
@@ -496,11 +528,24 @@ impl Agent {
     }
 
     /// Ends a holding already removed from the map: close the view and stop appends, then send the irrevocable release.
-    /// A holding that did not park shuts its writer down (job loop and write pipeline) before the release.
+    /// A holding that did not park shuts its writer down (job loop and write pipeline), then arms what it owes (`owed`;
+    /// a park armed them already), before the release. When an arm fails nothing is released: the tenure fails over
+    /// after `q_W`, and the items this holder armed while serving stand.
     async fn end_tenancy(&self, inc: Inc, tenancy: Tenancy, to: Option<NodeId>, parked: bool) -> Result<()> {
-        let Tenancy { epoch, log, serving, .. } = tenancy;
+        let Tenancy { epoch, log, serving, armed, .. } = tenancy;
         self.close_view(inc).await;
-        if !parked { self.shutdown_writer(inc, &serving).await; }
+        if !parked {
+            self.shutdown_writer(inc, &serving).await;
+            let owed = self.owed_at_end(inc, &serving, &log).await;
+            let arm = match owed {
+                Ok(owed) => self.arm_owed(inc, &self.pool, &owed, armed, false).await.map(|_| ()),
+                Err(error) => Err(error),
+            };
+            if let Err(error) = arm {
+                tracing::error!(%inc, code = %error.code, "Could not arm what the database owes; not releasing, so its tenure fails over after q_W");
+                return Err(error);
+            }
+        }
         drop(serving);
         log.release(epoch, to).await.map_err(log_error)
     }
@@ -519,8 +564,8 @@ impl Agent {
         }
     }
 
-    /// Removes the holding of `inc` at `epoch` from the map and closes its view.
-    async fn take(&self, inc: Inc, epoch: Epoch) -> Result<LogHandle> {
+    /// Removes the holding of `inc` at `epoch` from the map, closes its view and stops its writer.
+    async fn take(&self, inc: Inc, epoch: Epoch) -> Result<(LogHandle, Arc<MultiServing>, Option<owed::Armed>)> {
         let tenancy = {
             let mut holdings = self.holdings.lock();
             match holdings.get(&inc) {
@@ -528,18 +573,18 @@ impl Agent {
                 _ => None,
             }
         }.ok_or_else(not_held)?;
-        let Tenancy { log, serving, .. } = tenancy;
+        let Tenancy { log, serving, armed, .. } = tenancy;
         self.close_view(inc).await;
         self.shutdown_writer(inc, &serving).await;
-        drop(serving);
-        Ok(log)
+        Ok((log, serving, armed))
     }
 
     /// SPEC §5.8 step 2: close the view, stop appends, then `end(dispose = true)` at the head.
     async fn end_log(&self, inc: Inc, epoch: Epoch) -> Result<()> {
         let turn = self.turn(inc);
         let _turn = turn.lock().await;
-        let log = self.take(inc, epoch).await?;
+        // An ended log is disposed of: its keys go with its files (`dispose`), so nothing owed is armed.
+        let (log, ..) = self.take(inc, epoch).await?;
         let mut size = log.head_lin().await.map_err(log_error)?.head;
         for _ in 0..3 {
             match log.end(epoch, size, true).await {
@@ -561,9 +606,21 @@ impl Agent {
         };
         let turn = self.turn(inc);
         let _turn = turn.lock().await;
-        let log = self.take(inc, epoch).await?;
+        let (log, serving, armed) = self.take(inc, epoch).await?;
+        let owed = self.owed_at_end(inc, &serving, &log).await;
+        drop(serving);
         let placement = Placement { journal: self.keepers.journal(), writer_scope: scope.clone(), reader_scope: scope };
         let extended = log.extend(epoch, placement).await.map_err(log_error);
+        // What the database owes wakes it where its log now admits a writer: the new pool once extended, else this one.
+        let woken = if extended.is_ok() { Pool::new(pool) } else { self.pool.clone() };
+        let arm = match owed {
+            Ok(owed) => self.arm_owed(inc, &woken, &owed, armed, false).await.map(|_| ()),
+            Err(error) => Err(error),
+        };
+        if let Err(error) = arm {
+            tracing::error!(%inc, code = %error.code, "Could not arm what the moved database owes; not releasing, so its tenure fails over after q_W");
+            return extended.and(Err(error));
+        }
         // Released either way: nothing serves under this tenure again, and a retry claims without waiting `q_W`.
         let released = log.release(epoch, None).await.map_err(log_error);
         extended.and(released)

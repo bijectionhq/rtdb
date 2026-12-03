@@ -37,8 +37,8 @@ pub struct NodeSettings {
     pub domain: rtdb_directory::Domain,
     /// The certificate's renewal standing, from `rtdb_identity::Renewal::standing`.
     pub standing: watch::Receiver<Standing>,
-    /// How this node builds, scratch-installs and disposes of databases (storage domain objects and keys).
-    pub residences: Arc<dyn Residences>,
+    /// Also opens the pool's storage domain (`application::residences`), once the serving node exists: its holders
+    /// tell the node's erasure observer, and wake parked descendants through the cell.
     pub configuration: NodeConfiguration,
     pub allocation_limit_bytes: usize,
     /// The node's execution memory, shared by the serving engine and the storage domain's databases.
@@ -69,6 +69,8 @@ pub struct RunningNode {
 }
 
 pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
+    // The storage domain is opened from the configuration as given, before the node's own adjustments below.
+    let storage_configuration = settings.configuration.clone();
     // The node's own listeners are reached only through the verified relay.
     if let Some(server) = settings.configuration.server.as_mut() { server.host = "127.0.0.1".into(); server.ssl = None; }
     if let Some(flight) = settings.configuration.flight_sql.as_mut() { flight.host = "127.0.0.1".into(); }
@@ -93,6 +95,18 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
     let (server, driver) = Box::pin(ServerDriver::open_placed_application(
         settings.configuration, settings.allocation_limit_bytes, memory, placed,
     )).await?;
+    // The holders' residences are built once the node is open, so that a forced erasure reaches the node's
+    // `ErasureObserver` (the metric `Node::metrics_provider` publishes).
+    let residences = match crate::application::residences(
+        &storage_configuration, &settings.identity, &settings.keepers, &settings.memory, Arc::clone(&settings.table),
+        server.node().erasure_observer(),
+    ).await {
+        Ok(residences) => residences,
+        Err(error) => {
+            server.shutdown();
+            return Err(error);
+        }
+    };
     let pgwire = server.primary_pgwire().ok_or_else(|| Anomaly::incorrect("rtdb.multi/no-pgwire", "A node needs a pgwire listener"))?.address();
     let listeners = Listeners { pgwire, flight_sql: server.addresses().flight_sql };
     let peer = TcpListener::bind(settings.peer).await.map_err(io)?;
@@ -115,7 +129,7 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
         }
     }
     let agent = Agent::new(
-        settings.identity.clone(), Arc::clone(&settings.table), settings.keepers.clone(), settings.residences,
+        settings.identity.clone(), Arc::clone(&settings.table), settings.keepers.clone(), residences,
         server.node().clone(), addr, settings.standing, agent_options,
     )?;
     let lifecycle = crate::application::lifecycle(settings.table, settings.keepers, Arc::clone(&agent), settings.domain, settings.lifecycle);

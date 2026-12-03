@@ -6,7 +6,7 @@
 //!
 //! | Act | Why a duplicate is harmless |
 //! | --- | --- |
-//! | `Activate` | A node that holds `inc` answers `Accept`; otherwise the keepers admit one claim |
+//! | `Activate` | A node that holds `inc` answers `Accept`; otherwise the keepers admit one claim. An `Owed` item stays armed until the woken holder re-arms or clears it, so a wake that fails is fired again |
 //! | `Lifecycle` | The handler re-runs from the name item's recorded state; every step is idempotent (R7) |
 //! | `Dispose` | Disposal recomputes reachability and removes only what is unreachable; the node re-arms or clears the item conditionally on the version it read |
 //! | `Destroy` | Read-only in storage (`collect_disposed`); the node re-arms or clears the item conditionally on the version it read |
@@ -71,10 +71,11 @@ pub fn plan(class: Class, observed: &Observed, now: Millis, drill_sample: usize)
                 Obligation::Dispose { pool } => Act::Dispose { pool: pool.clone(), inc },
                 // Never `Dispose`: a destroy item does not say its incarnation has ended.
                 Obligation::Destroy { pool, .. } => Act::Destroy { pool: pool.clone(), inc },
-                // Every other obligation (detach, erase pull, flush and erase) wakes the database; its holder runs the
-                // obligation and clears the item.
+                // Every other obligation (detach, erase pull, flush, erase, and the four `Owed` reasons a parked
+                // database's storage hands back) wakes the database; its holder runs the obligation and re-arms or
+                // clears the item.
                 Obligation::Detach { pool } | Obligation::ErasePull { pool, .. } | Obligation::Flush { pool }
-                | Obligation::Erase { pool } => Act::Activate { pool: pool.clone(), inc },
+                | Obligation::Erase { pool } | Obligation::Owed { pool, .. } => Act::Activate { pool: pool.clone(), inc },
             }
         }).collect(),
         Class::Drill => {

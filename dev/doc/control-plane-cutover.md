@@ -264,6 +264,53 @@ Storage's zone peer cache (`5adf445528`) asks a same-zone peer for a disk-cache 
    - Genesis writes `StreamConfig::default()` (`application/lifecycle.rs`).
    - Nothing reads `read_fanout` yet: ingress learns no config from the preamble, and reads are not routed to readers.
 
+### Erasure deadlines of parked databases
+
+A database that commits an `Erase` and then scales to zero must still meet its legal erasure deadline δ_e.
+A parked database runs nothing, so the control plane wakes it. This pass wires the storage ports landed in `54acf2aa68`, `30d026b686`, `500fa4c301` and `ca461f956e`.
+
+- **Owed items.** `rtdb_directory::Obligation::Owed{pool, reason}` is a P4 due item, `due#<domain>#<bucket>#<inc>#<reason>`.
+  - `OwedReason` mirrors `rtdb_db::ObligationReason`: `FinishRotation`, `WakeLaggards`, `RetirementDeadline` and `ErasureDeadline`.
+  - Each reason has its own `DueKind` (`finish_rotation`, `wake_laggards`, `retirement_deadline`, `erasure_deadline`), so an incarnation holds at most one item per reason. Storage reports at most one obligation per reason.
+  - The deadlines class maps all four to `Act::Activate` in `pool`, as it does detach, erase pull, flush and erase.
+  - The holder owns the items, and the reconciler only fires them. A wake that fails leaves the item due, so it fires again.
+  - The items are timeliness only (EA15). An item that fires early or twice wakes a database that owes nothing, and that holder clears it.
+  - The code is in `multi/src/agent/owed.rs`.
+- **Every route to idle arms them first.**
+  - *Orderly park* (`Agent::park`): after `MultiServing::park()` returns `Parked`, the agent arms one item per `Parked.obligations` at its exact time, then routes `Parked` and releases.
+    If an arm fails, the park is refused: the job loop restarts, nothing is released, and the holding keeps serving.
+  - *Planned release, drain, serving watchdog and certificate standing* (`Agent::end_tenancy`):
+    1. The view closes and `shutdown_writer` stops appends.
+    2. The agent folds the obligations from the closed database (`MultiDatabase::obligations`). If that fails, it uses `DomainStorage::obligations(inc, log)`.
+    3. It arms them at their exact times, then releases.
+
+    If an arm fails, no release is sent. The tenure then fails over after `q_W`, and the items the holder armed while it served stand.
+  - *Pool move* (`Agent::extend_log`): the same, with `Activate` aimed at the new pool once `extend` succeeds, and at this pool otherwise.
+  - *End* (`Agent::end_log`): arms nothing. An ended log is disposed of, and its keys go with its files.
+  - *Fenced holding*: arms nothing. The new tenure's holder owns the items.
+  - *Crash*: there is no RTDB route. The holder's process is gone, and Logkeeper's steward takes custody without telling RTDB. The RT reconciler observes only due items and drill names, never an idle incarnation, so it never sees one to arm for.
+    So a holder keeps its items armed while it serves:
+    - `Agent::run_owed` runs every `TEND_EVERY` (60 seconds) and calls `Agent::tend` for each holding.
+    - An obligation due within `COVER` (5 minutes) is armed `COVER` ahead. The serving holder does that work itself, so the item only covers its crash.
+    - A crash leaves the items armed. They fire `Activate`, the activation fails the tenure over, and the new holder settles them.
+    - A crash delays an obligation by at most `COVER` plus `q_W`, and by up to `TEND_EVERY` when the obligation arose after the last tend. δ_e is measured in days.
+  - *Install failure after a claim* (`activate_verdict`): the release is immediate, and nothing new is armed, because nothing was served. The item that fired the wake is still due, so it fires again.
+- **On wake.** `open_from_root` finishes a pending erasure (`finish_pending_erasure`) but runs no reclaim pass. `park` doesn't run one either, and a flush runs only `reclaim_generations`, and only after a cut.
+  So applying ancestors' notices, waking laggards, and destroying a generation at its deadline need `reclaim_keys`.
+  After each install, `Agent::install` spawns `tend(inc, reclaim = true)`. It runs `reclaim_keys` off the activation's path, then re-arms the items as a serving holder does.
+  The periodic tend runs `reclaim_keys` again whenever an obligation is due.
+- **No park while notices are owed.** After `serving.park()`, and before arming or releasing, `Agent::park` checks `DomainStorage::owes_notices(inc)`.
+  While it is true, or when the check fails, the agent runs `reclaim_keys` to apply the notices, restarts the job loop, and keeps serving.
+  The check reads the newest *registered* root, so it runs after the park's flush has registered the root that applies the notices. Checking before the flush would never let a freshly woken descendant park.
+- **Waker** (`multi/src/waker.rs`). `PoolWaker` implements `rtdb_db::DescendantWaker` as `Activate` without a splice: `Ingress::wake` over the node's own `Dialer`, since the `Node` role may send `Activate`.
+  It resolves the descendant's pool from its log's placement, `head_lin().writer_scope.pool`, the same source `activate_verdict` uses for `Gone{rescope}`. If the node may not read that log, it falls back to its own pool.
+  `wake` is synchronous, so it spawns the request and logs a failure. The parent's reclaim pass asks again once per collection grace, and the parent's `WakeLaggards` item keeps it waking.
+  `application::residences` passes the waker through `DomainStorage::with_waker`, which copies it into every residence's `MultiOptions.waker`. No `MultiOptions` literal lives in `multi/`.
+- **Erasure observer.** `process::start_node` now builds the holders' residences after `ServerDriver::open_placed_application`, with `rtdb_server::multi::observed_domain_storage(..., server.node().erasure_observer())`.
+  So forced erasures reach the counter that `Node::metrics_provider` publishes.
+  `NodeSettings.residences` is gone. `start_node` opens the domain from the configuration as given, cloned before the node's own adjustments, and shuts the server down if that fails.
+  Scratch residences (the drill) and worker jobs keep `domain_storage`, with no observer and no waker.
+
 ## Crate map
 
 | Crate | Role | Depends on (control plane) |
@@ -376,5 +423,6 @@ These were not edited. Each listed file still uses the named mechanism, and rtdb
 - **Renewal of other chain copies.** Only the keepers' transport registers an install hook. Any other consumer that copies the chain at startup, rather than reading `NodeIdentity` at each handshake, keeps the old chain until it reconnects.
 - **A restore past the root's hold.** A restore's basis is held for 15 minutes only. If no driver reaches `fork` within that time, the restore reverts to `Live(from)`, and the owner must ask again at a cut that is still retained.
 - **History windows of names bound before O7.** The window is written to the log only before a name goes `Live` and by `SetHistoryWindow`. A name that was already `Live` before this change has `history_window_secs = None` and a log window of zero, which keeps no history, until someone sends it `SetHistoryWindow`. A one-off sweep over the existing names would close this gap. Fork children that were woken first by their `detach` item are no longer a gap: they are bound only after their window is applied.
+- **Erasure deadlines after a crash.** An obligation that arises less than `TEND_EVERY` before the holder crashes has no item yet. It is armed only when something next activates the database. A storage hook that reports a new obligation when the erase commits would close this gap.
 - **Pool moves.** A move does not check that both pools share a storage domain. The lifecycle cannot map a pool to its domain.
 - **Scripts and docs.** `rust/bench/*recovery*.py`, `rust/bench/local_planned_moves.py`, `rust/README.adoc` and `aws/terraform/rtdb-cluster/README.adoc` still name removed CLI commands. The superseded design docs are marked as such.

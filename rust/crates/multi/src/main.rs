@@ -121,7 +121,6 @@ async fn node(arguments: &Arguments) -> Result<()> {
     }
     let allocation_limit_bytes = arguments.number("memory-limit", usize::MAX)?;
     let memory = execution_memory(&configuration, allocation_limit_bytes)?;
-    let residences = rtdb_multi::application::residences(&configuration, &identity, &keepers, &memory).await?;
     // O7: the history window a create, fork or window change applies when its request gives none, `--history-window`
     // seconds, else 7 days; at most 35 days.
     let history_window = seconds(arguments, "history-window", rtdb_multi::application::HISTORY_WINDOW)?;
@@ -163,7 +162,7 @@ async fn node(arguments: &Arguments) -> Result<()> {
     };
     let peer = arguments.address("peer")?;
     let running = process::start_node(NodeSettings {
-        identity, table, keepers, standing, residences, configuration, allocation_limit_bytes, memory,
+        identity, table, keepers, standing, configuration, allocation_limit_bytes, memory,
         domain,
         peer,
         advertise_host: arguments.optional("advertise-host").map(str::to_owned),

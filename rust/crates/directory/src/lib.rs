@@ -127,6 +127,14 @@ pub enum DueKind {
     Flush,
     /// An erasure deadline.
     Erase,
+    /// A parked database's erase awaits its key rotation's retirement deadline record (`Owed`).
+    FinishRotation,
+    /// A parked database's descendant has not applied one of its erasure notices (`Owed`).
+    WakeLaggards,
+    /// A parked database's retired key generation reaches its retirement deadline (`Owed`).
+    RetirementDeadline,
+    /// A parked database's retired key generation reaches its legal erasure deadline δ_e (`Owed`).
+    ErasureDeadline,
 }
 
 impl DueKind {
@@ -139,6 +147,10 @@ impl DueKind {
             Self::Destroy => "destroy",
             Self::Flush => "flush",
             Self::Erase => "erase",
+            Self::FinishRotation => "finish_rotation",
+            Self::WakeLaggards => "wake_laggards",
+            Self::RetirementDeadline => "retirement_deadline",
+            Self::ErasureDeadline => "erasure_deadline",
         }
     }
 
@@ -151,6 +163,10 @@ impl DueKind {
             "destroy" => Self::Destroy,
             "flush" => Self::Flush,
             "erase" => Self::Erase,
+            "finish_rotation" => Self::FinishRotation,
+            "wake_laggards" => Self::WakeLaggards,
+            "retirement_deadline" => Self::RetirementDeadline,
+            "erasure_deadline" => Self::ErasureDeadline,
             _ => return None,
         })
     }
@@ -389,6 +405,34 @@ pub enum Obligation {
     Flush { pool: Pool },
     /// Wake the incarnation to finish an erasure.
     Erase { pool: Pool },
+    /// Wake the incarnation by the time a storage obligation (`rtdb_db::Obligation`) falls due while it may be parked.
+    /// Each reason has its own key, so one incarnation holds at most one item per reason; every reason wakes the same
+    /// way. Its holder re-arms or clears the item; the reconciler only fires it.
+    Owed { pool: Pool, reason: OwedReason },
+}
+
+/// Why an `Owed` item wakes its incarnation: the reasons of `rtdb_db::ObligationReason`, one due kind each.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OwedReason {
+    FinishRotation,
+    WakeLaggards,
+    RetirementDeadline,
+    ErasureDeadline,
+}
+
+impl OwedReason {
+    pub const ALL: [Self; 4] = [Self::FinishRotation, Self::WakeLaggards, Self::RetirementDeadline, Self::ErasureDeadline];
+
+    /// The due kind, and so the key, of this reason's item.
+    pub fn kind(self) -> DueKind {
+        match self {
+            Self::FinishRotation => DueKind::FinishRotation,
+            Self::WakeLaggards => DueKind::WakeLaggards,
+            Self::RetirementDeadline => DueKind::RetirementDeadline,
+            Self::ErasureDeadline => DueKind::ErasureDeadline,
+        }
+    }
 }
 
 impl Obligation {
@@ -401,6 +445,7 @@ impl Obligation {
             Self::Destroy { .. } => DueKind::Destroy,
             Self::Flush { .. } => DueKind::Flush,
             Self::Erase { .. } => DueKind::Erase,
+            Self::Owed { reason, .. } => reason.kind(),
         }
     }
 }
