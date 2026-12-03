@@ -64,6 +64,7 @@ def references(path, lines, patterns):
     suffix = file.suffix
     documentation = suffix in {".adoc", ".md"}
     verus_manifest = file.is_relative_to("verification/verus") and file.name == "area.json"
+    shell_manifest = file.is_relative_to("verification/rtdb/shells") and suffix == ".json"
     module_pattern = alloy_modules if suffix == ".als" else modules
     for number, line in enumerate(lines, 1):
         if documentation:
@@ -84,13 +85,15 @@ def references(path, lines, patterns):
             marked = [line]
         elif suffix == ".als" and re.match(r"^\s*(?:private\s+)?open\b", line):
             marked = [line]
-        elif suffix in {".json", ".py", ".sh", ".yml", ".yaml"} and not verus_manifest:
+        elif suffix in {".json", ".py", ".sh", ".yml", ".yaml"} and not (verus_manifest or shell_manifest):
             marked = re.findall(r"""["']([^"']+)["']""", line)
         else:
             marked = []
         for text in marked:
             for match in module_pattern.finditer(text):
                 tail = text[match.end():]
+                if text[:match.start()].endswith("::") or tail.startswith("::"):
+                    continue
                 if not any(tail.startswith(suffix) for suffix in MODEL_SUFFIXES):
                     yield number, match[0]
 
@@ -189,6 +192,19 @@ class RetirementTests(unittest.TestCase):
         patterns = tuple(word_pattern(words) for words in retired_patterns(rows))
         lines = ['lakefile = root / "lakefile.lean"', f'old = root / "{path}"']
         self.assertEqual(list(references("runner.py", lines, patterns)), [(2, path)])
+
+    def test_rust_paths_in_guards_are_independent_of_lean_module_names(self):
+        path = "verification/lean/SystemTime.lean"
+        rows = [dict(path=path, area="-", state="retired")]
+        patterns = tuple(word_pattern(words) for words in retired_patterns(rows))
+        self.assertEqual(list(references("gate.py", ['"std::time::SystemTime::now"'], patterns)), [])
+        self.assertEqual(list(references("gate.py", ['"std::time::SystemTime"'], patterns)), [])
+        shell = "verification/rtdb/shells/scan.json"
+        self.assertEqual(list(references(shell, [r'"\\b(?:SystemTime|Instant)::now"'], patterns)), [])
+        self.assertEqual(list(references(shell, [f'{{"path": "{path}"}}'], patterns)), [(1, path)])
+        self.assertEqual(list(references("use.lean", ["import SystemTime"], patterns)), [(1, "SystemTime")])
+        self.assertEqual(list(references("case.json", ['{"module": "SystemTime"}'], patterns)), [(1, "SystemTime")])
+        self.assertEqual(list(references("case.json", [f'{{"source": "{path}"}}'], patterns)), [(1, path)])
 
 
 def main():
