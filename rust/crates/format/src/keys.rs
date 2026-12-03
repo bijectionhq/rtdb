@@ -2,7 +2,7 @@ use std::fmt;
 use std::str::FromStr;
 
 use rtdb_types::kernel::{Incarnation, ObjectName};
-use rtdb_types::{Anomaly, CivilDate, Result, StorageEpoch, StorageVersion, TableRef, kernel::Pos};
+use rtdb_types::{Anomaly, CivilDate, Result, StorageEpoch, StorageVersion, kernel::Pos};
 use serde::Serialize;
 use uuid::{Uuid, Variant};
 
@@ -231,22 +231,6 @@ pub fn is_catalog_retirement_file(key: &str) -> bool {
     is_compacted_catalog_file(key)
 }
 
-/// The data and metadata objects of an engine receipt table.
-pub fn is_receipt_trie_file(key: &str) -> bool { receipt_trie_key(key).is_some() }
-
-/// The dedicated L0 data and metadata objects of an engine receipt table.
-pub fn is_receipt_l0_file(key: &str) -> bool {
-    receipt_trie_key(key).is_some_and(|trie| trie.level() == 0)
-}
-
-fn receipt_trie_key(key: &str) -> Option<TrieKey> {
-    let (slug, file) = key.strip_prefix("tables/")?.split_once('/')?;
-    let table = slug.strip_prefix("xt$")?;
-    if !TableRef::new("xt", table).stores_expiring_transaction_metadata() { return None; }
-    file.strip_prefix("data/").or_else(|| file.strip_prefix("meta/"))?
-        .strip_suffix(".arrow")?.parse().ok()
-}
-
 impl TableSlug {
     pub fn recorded(slug: impl Into<String>) -> Result<Self> {
         let slug = slug.into();
@@ -256,9 +240,7 @@ impl TableSlug {
         Ok(Self(slug))
     }
 
-    pub fn for_unrecorded_table(table: &TableRef) -> Result<Self> {
-        Self::recorded(format!("{}${}", table.schema, table.table).replace(['.', '/'], "$"))
-    }
+    pub fn for_oid(oid: u32) -> Self { Self(oid.to_string()) }
 
     pub fn as_str(&self) -> &str { &self.0 }
 

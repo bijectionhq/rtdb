@@ -486,7 +486,8 @@ The register of formats:
 | 14 | retirement records under `collection/retired/<db>/<at:020>-<root digest prefix>` (JSON, record format 1: `at`, `root`, `retired`, `added`), lineage manifests carrying `parent` and `children` beside the fork edges, root registries recording which registered root is not yet announced, and tenure-tagged root objects (§11.13); refused. |
 | 15 | `Publish` records whose publication names its table by the oid the table registry gave it (`table_oid`, field 11), never by name; refused. |
 | 16 | sealed meta files whose byte-column statistics carry, beside the bloom, the least and greatest 64-byte prefix of the column's values on each page (`bytes.min`, `bytes.max`); refused. |
-| 17 | written: `HistoryPin` records carrying the feed cursor a feed hold was taken from (`after`, field 4), and fold metadata whose pins carry it and the position of the record that set them. |
+| 17 | `HistoryPin` records carrying the feed cursor a feed hold was taken from (`after`, field 4), and fold metadata whose pins carry it and the position of the record that set them; refused. |
+| 18 | written: table slugs, and so every keyed object path under `tables/<slug>/`, that are the decimal oid the table was first registered under, never its name. |
 
 The unit envelope's own format (`rtdb_storage::sealing::unit::FORMAT`, 1) is pinned beside it by `the_unit_envelope_format_is_registered_with_the_writer_format`, so the keyring's move to unit format 2 has to raise the writer format too.
 

@@ -18,9 +18,10 @@ pub struct TableEntry {
 }
 
 impl TableEntry {
+    /// A table registered under `oid`, whose objects live under that oid for good: a renewed oid keeps the slug, so no
+    /// later oid, nor any name, reaches an object key.
     pub fn new(oid: u32, table: TableRef) -> Result<Self> {
-        let slug = TableSlug::for_unrecorded_table(&table)?;
-        Ok(Self { oid, table, slug })
+        Ok(Self { oid, slug: TableSlug::for_oid(oid), table })
     }
 
     pub fn from_proto(entry: &pb::TableEntry) -> Result<Self> {

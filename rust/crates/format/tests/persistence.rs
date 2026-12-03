@@ -6,7 +6,7 @@ use arrow_array::Array;
 use prost::Message;
 use rtdb_format::{basis, columns, data::{EventBatch, StoredEvent, StoredOperation, build_event_batch}, envelope::SourceMessage, ipc, keys::*};
 use rtdb_format::generated::xtdb::log::proto as pb;
-use rtdb_types::{kernel::Pos, EventOp, Iid, Interval, ListKind, LogicalType, RunEndWidth, ScalarType, StorageEpoch, StorageVersion, TableRef, Timestamp, TxBasis, TxId, Value};
+use rtdb_types::{kernel::Pos, EventOp, Iid, Interval, ListKind, LogicalType, RunEndWidth, ScalarType, StorageEpoch, StorageVersion, Timestamp, TxBasis, TxId, Value};
 
 #[test]
 fn partition_roots_preserve_the_single_partition_namespace() {
@@ -40,16 +40,15 @@ fn lexicographic_hex_preserves_numeric_order_and_width_boundaries() {
 }
 
 #[test]
-fn trie_keys_and_recorded_slugs_retain_existing_object_paths() {
-    let table = TableRef::new("public", "a.b/c");
-    let slug = TableSlug::for_unrecorded_table(&table).unwrap();
-    assert_eq!(slug.as_str(), "public$a$b$c");
+fn a_tables_objects_live_under_its_oid() {
+    let slug = TableSlug::for_oid(16_384);
+    assert_eq!(slug.as_str(), "16384");
     let key: TrieKey = "l02-r20260501-p03-b110".parse().unwrap();
     assert_eq!(key.level(), 2);
     assert_eq!(key.part(), [0, 3]);
     assert_eq!(key.through(), Pos(16));
     assert_eq!(key.to_string(), "l02-r20260501-p03-b110");
-    assert_eq!(slug.data_key(&key), "tables/public$a$b$c/data/l02-r20260501-p03-b110.arrow");
+    assert_eq!(slug.data_key(&key), "tables/16384/data/l02-r20260501-p03-b110.arrow");
     assert_eq!(oversized_key("a-b").unwrap(), "oversized/a-b.binpb");
     assert!(TableSlug::recorded("../other").is_err());
 }

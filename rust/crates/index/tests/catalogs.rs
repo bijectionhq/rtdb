@@ -97,16 +97,17 @@ fn absent_columns_widen_only_when_the_other_side_has_put_data_5911() {
 
 
 #[test]
-fn catalog_allocates_the_first_free_suffix_for_colliding_table_slugs() {
-    let original = TableRef::new("public", "a$b");
-    let suffix_owner = TableRef::new("public", "a$b~1");
+fn a_tables_objects_are_keyed_by_its_first_oid_and_never_by_its_name() {
+    let dollar = TableRef::new("public", "a$b");
     let dotted = TableRef::new("public", "a.b");
-    let catalog = TableCatalog::default().with_entries_for([suffix_owner.clone(), original.clone()]).unwrap();
-    let next = catalog.with_entries_for([dotted.clone(), dotted.clone()]).unwrap();
-    assert_eq!(next.entry(&original), catalog.entry(&original));
-    assert_eq!(next.entry(&suffix_owner), catalog.entry(&suffix_owner));
-    assert_eq!(next.entry(&dotted).unwrap().slug.as_str(), "public$a$b~2");
-    assert_eq!(next.entries().count(), 3);
+    let catalog = TableCatalog::default().with_entries_for([dollar.clone(), dotted.clone()]).unwrap();
+    for table in [&dollar, &dotted] {
+        let entry = catalog.entry(table).unwrap();
+        assert_eq!(entry.slug.as_str(), entry.oid.to_string());
+    }
+    let renewed = catalog.with_renewed_oids([&dotted]).unwrap();
+    assert_ne!(renewed.entry(&dotted).unwrap().oid, catalog.entry(&dotted).unwrap().oid);
+    assert_eq!(renewed.entry(&dotted).unwrap().slug, catalog.entry(&dotted).unwrap().slug, "a renewed oid keeps the table's objects where they are");
 }
 
 fn artefact(definition_id: &str, version: i64, stats: u8) -> rtdb_format::log::proto::ArtefactRecord {

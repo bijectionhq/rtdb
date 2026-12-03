@@ -1,7 +1,7 @@
 use rtdb_types::StructFields;
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_format::{catalog::{TableEntry, FIRST_TABLE_OID, sort_relation_names}, keys::TableSlug};
+use rtdb_format::catalog::{TableEntry, FIRST_TABLE_OID, sort_relation_names};
 use rtdb_types::{Anomaly, LogicalType, Result, TableRef};
 use serde::{Deserialize, Serialize};
 
@@ -180,20 +180,8 @@ impl TableCatalog {
         sort_relation_names(&mut fresh);
         let mut next = self.clone();
         let mut oid = self.next_oid()?;
-        let mut used_slugs: BTreeSet<_> = self.entries.values().map(|entry| entry.slug.clone()).collect();
         for (_, table) in &fresh {
-            let mut entry = TableEntry::new(oid, table.clone())?;
-            if !used_slugs.insert(entry.slug.clone()) {
-                let base = entry.slug.as_str();
-                for suffix in 1_u64.. {
-                    let candidate = TableSlug::recorded(format!("{base}~{suffix}"))?;
-                    if used_slugs.insert(candidate.clone()) {
-                        entry.slug = candidate;
-                        break;
-                    }
-                }
-            }
-            next.entries.insert(table.clone(), entry);
+            next.entries.insert(table.clone(), TableEntry::new(oid, table.clone())?);
             oid = oid.checked_add(1).ok_or_else(|| invalid("Table OID space exhausted"))?;
         }
         next.next_oid = oid;

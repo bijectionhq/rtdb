@@ -369,8 +369,7 @@ fn rebuild_bytes(directory: &Path, generation: &Generation, overlay: &Overlay) -
     }).sum()
 }
 
-async fn listing(store: &dyn ObjectStore, table: &TableRef) -> Vec<StoredObject> {
-    let slug = TableSlug::for_unrecorded_table(table).unwrap();
+async fn listing(store: &dyn ObjectStore, slug: &TableSlug) -> Vec<StoredObject> {
     store.list(Some(&ObjectKey::new(slug.table_prefix()).unwrap())).await.unwrap()
 }
 
@@ -418,7 +417,8 @@ pub(super) async fn run(documents: i64, iterations: usize) {
     node.sync_all(Duration::from_secs(30), &CancellationToken::new()).await.unwrap();
     database.build_artefacts().await.unwrap();
     let primary_tries = database.trie_catalog().current_tries(&table).len();
-    let old_objects = listing(database.object_store().as_ref(), &table).await;
+    let slug = database.snapshot().table_catalog().entry(&table).unwrap().slug.clone();
+    let old_objects = listing(database.object_store().as_ref(), &slug).await;
     let prefix_storage = write_sizes(old_objects.clone(), &BTreeSet::new());
     let old_keys = old_objects.into_iter().map(|object| object.key).collect();
     let valid = basis;
@@ -467,7 +467,7 @@ pub(super) async fn run(documents: i64, iterations: usize) {
     database.compaction().unwrap().compact_all().await.unwrap();
     node.sync_all(Duration::from_secs(30), &CancellationToken::new()).await.unwrap();
     database.build_artefacts().await.unwrap();
-    let churn_storage = write_sizes(listing(database.object_store().as_ref(), &table).await, &old_keys);
+    let churn_storage = write_sizes(listing(database.object_store().as_ref(), &slug).await, &old_keys);
     let (after_compaction, _) = baseline(&mut session, valid, after, &after_corpus, 1).await;
     assert_eq!(after_compaction, after_expected);
     let mut layouts = Vec::new();

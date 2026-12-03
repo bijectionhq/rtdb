@@ -2328,14 +2328,12 @@ contract TableEntries {
     @invariant EveryTableTheBlockNamesHasAnEntry
         -- A block records an entry for each table it names, taking the entry from the preceding block wherever that block held one.
 
-    @invariant NamesOnlyBlockUsesLegacySlugs
-        -- A block carrying names alone resolves its tables through the escaped form of their names.
-        -- Oids for those tables are derived in name order, so every node resolving the same block resolves the same entries.
+    @invariant NamesOnlyBlockDerivesEntries
+        -- A block carrying names alone resolves its tables to entries whose oids are derived in name order, each with the slug of its oid, so every node resolving the same block resolves the same entries.
 
-    @invariant NewlyAllocatedSlugsAreUnique
-        -- A new table takes its escaped name when the slug is free.
-        -- If that slug already belongs to a table, the new table takes the first unused slug formed by appending a tilde and a positive integer in increasing order.
-        -- The catalog allocates slugs in table name order within each transaction.
+    @invariant SlugIsTheFirstOid
+        -- A new table's slug is the decimal form of the oid it is first registered under, so no table name reaches an object key.
+        -- A renewed oid keeps the slug, and no oid is reused, so no two tables share a slug.
 
     @invariant SlugPrecedesTheFirstWrite
         -- A table's slug is fixed before anything is written under its path.
