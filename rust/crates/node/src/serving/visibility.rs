@@ -44,8 +44,8 @@ impl ServingScope {
     pub async fn query(
         &self, head: &HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, source: QuerySource, now: Timestamp,
     ) -> Result<(QueryView, Basis)> {
-        if head.meta.has_custody_groups() {
-            return Err(if self.custody_evidence { super::custody::protected_scan_pending() } else { protected_read_required() });
+        if head.meta.has_custody_groups() && !self.custody_evidence {
+            return Err(protected_read_required());
         }
         let raw = match source.at {
             At::Latest | At::Linearizable => head.cut(),
@@ -67,7 +67,8 @@ impl ServingScope {
             snapshot: super::cut::snapshot(head, raw, &source.reads).await?, cut: Cut { basis, system_time: raw.system_time }, claim: None,
             custody_groups: BTreeSet::new(), custody_contributors: Some(BTreeSet::new()),
             scoped_source_basis: Some(raw.basis),
-            label_filter: Some(ScopedLabels { scope: self.labels.clone(), governed }), key_generation: None, root_lease: None,
+            label_filter: Some(ScopedLabels { scope: self.labels.clone(), governed }), custody_scan: None, key_generation: None,
+            root_lease: None,
         };
         Ok((view, raw.basis))
     }

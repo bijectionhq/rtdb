@@ -35,6 +35,7 @@ mod root_lease;
 mod store_changes;
 mod store_watch_window;
 mod visibility;
+pub use custody::CustodyScan;
 pub use visibility::{ServingScope, ROW_VISIBILITY};
 pub use root_lease::{DEFAULT_ROOT_LEASE, RootLease, RootLeases};
 pub use store_changes::{StoreChangedKeys, StoreChanges};
@@ -57,6 +58,8 @@ pub struct QueryHead {
     pub head: HeadState,
     pub cut: Cut,
     pub custody_groups: BTreeSet<CustodyGroupId>,
+    /// Set where the head holds custody groups: a context reading `head` installs it to open the sealed rows.
+    pub custody_scan: Option<CustodyScan>,
     pub key_generation: Option<u64>,
     pub root_lease: Option<RootLease>,
 }
@@ -76,6 +79,8 @@ pub struct QueryView {
     pub scoped_source_basis: Option<Basis>,
     /// Set on a label-scoped read: the query context drops what the scope cannot read as it scans.
     pub label_filter: Option<visibility::ScopedLabels>,
+    /// Set where the cut may hold custody-sealed rows: the query context opens them as it scans.
+    pub custody_scan: Option<CustodyScan>,
     pub key_generation: Option<u64>,
     /// A consumer that moves `snapshot` out of the view takes this with it: the lease ends when its last clone drops.
     pub root_lease: Option<RootLease>,

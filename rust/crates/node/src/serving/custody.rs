@@ -1,9 +1,19 @@
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, sync::Arc};
 
+use async_trait::async_trait;
+use parking_lot::Mutex;
 use rtdb_crypt::CustodyVault;
-use rtdb_index::fold_meta::FoldMeta;
+use rtdb_index::{
+    catalog::Admission,
+    fold_meta::FoldMeta,
+    visibility::{CUSTODY_BINDING_COLUMN, CUSTODY_GROUP_COLUMN, CUSTODY_PAYLOAD_COLUMN},
+};
+use rtdb_plan::QualifiedTable;
+use rtdb_query::{CellOpener, OpenRow, Opened, QueryContext};
 use rtdb_tx::transact::{CustodyGroupId, CustodyPayload};
 use rtdb_types::{Anomaly, Result, StructFields, Value};
+
+use super::ChangePage;
 
 pub(crate) use rtdb_tx::transact::prepare_custody as prepare;
 
@@ -12,10 +22,124 @@ pub(crate) async fn open(vault: &CustodyVault, group: [u8; 16], stored: &Custody
     serde_json::from_slice(&clear.bytes).map_err(payload_error)
 }
 
-/// Protected cells are ciphertext in the files; until the scan opens them, a read over a database
-/// with custody groups refuses rather than build a decrypted copy per cut.
-pub(crate) fn protected_scan_pending() -> Anomaly {
-    Anomaly::unsupported("rtdb/row-custody-scan", "Protected rows are not yet opened by the scan")
+/// The plaintext one query, or one change page, may open from custody-sealed rows before it refuses `Overloaded`.
+pub(crate) const CUSTODY_OPEN_BYTES: u64 = 64 << 20;
+
+/// What a read needs to open the custody-sealed rows of its cut: the fold state that says which groups are revoked,
+/// and the vault holding their keys.
+#[derive(Clone)]
+pub struct CustodyScan {
+    meta: Arc<FoldMeta>,
+    vault: CustodyVault,
+    bytes: u64,
+}
+
+impl CustodyScan {
+    /// `None` where `meta` has never held a custody group, so that no row of the read can be sealed.
+    pub(crate) fn at(meta: &Arc<FoldMeta>, vault: CustodyVault) -> Option<Self> {
+        meta.has_custody_groups().then(|| Self { meta: Arc::clone(meta), vault, bytes: CUSTODY_OPEN_BYTES })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_bytes(self, bytes: u64) -> Self { Self { bytes, ..self } }
+
+    /// `context` with every scan of `database` opening its sealed rows, charged to one admission per call.
+    pub fn install(&self, database: impl Into<String>, context: Arc<QueryContext>) -> Result<Arc<QueryContext>> {
+        let opener = VaultOpener { database: database.into(), scan: self.clone(), admission: Mutex::new(self.admission()?) };
+        Ok(context.with_cell_opener(Arc::new(opener)))
+    }
+
+    /// Opens each change image of `page` that is sealed; an image whose group is erased is withheld.
+    pub(crate) async fn open_changes(&self, page: &mut ChangePage) -> Result<()> {
+        let admission = Mutex::new(self.admission()?);
+        for row in page.groups.iter_mut().flat_map(|group| group.rows.iter_mut()) {
+            for image in [&mut row.before, &mut row.after] {
+                let Some(fields) = image.as_deref() else { continue };
+                let Some(sealed) = Sealed::of(|column: &str| fields.get(column))? else { continue };
+                *image = match self.open(sealed, &admission).await? {
+                    None => None,
+                    Some(opened) => {
+                        let mut fields = fields.clone();
+                        for column in [CUSTODY_GROUP_COLUMN, CUSTODY_BINDING_COLUMN, CUSTODY_PAYLOAD_COLUMN] {
+                            fields.remove(column);
+                        }
+                        for (column, value) in opened.iter() { fields.insert(column.clone(), value.clone()); }
+                        Some(Arc::new(fields))
+                    }
+                };
+            }
+        }
+        Ok(())
+    }
+
+    fn admission(&self) -> Result<Admission> { super::reads::admission(self.bytes) }
+
+    /// The sealed cells, or `None` where the group is revoked in the read's fold state or its key is destroyed.
+    async fn open(&self, sealed: Sealed, admission: &Mutex<Admission>) -> Result<Option<StructFields<Value>>> {
+        if !self.meta.custody_group_live(sealed.group)? { return Ok(None); }
+        let clear = match self.vault.open(sealed.group, sealed.binding, &sealed.envelope).await {
+            Ok(clear) => clear,
+            Err(error) if error.code == rtdb_crypt::erased_under_view().code => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        admission.lock().charge(u64::try_from(clear.bytes.len()).unwrap_or(u64::MAX))?;
+        serde_json::from_slice(&clear.bytes).map(Some).map_err(payload_error)
+    }
+}
+
+struct Sealed {
+    group: CustodyGroupId,
+    binding: [u8; 32],
+    envelope: Vec<u8>,
+}
+
+impl Sealed {
+    /// `None` for an unprotected row, whose group cell is absent or null.
+    fn of<'a>(cell: impl Fn(&str) -> Option<&'a Value>) -> Result<Option<Self>> {
+        let binary = |column: &str| match cell(column) {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::Binary(bytes) | Value::FixedSizeBinary(bytes)) => Ok(Some(bytes.as_slice())),
+            Some(_) => Err(malformed()),
+        };
+        let Some(group) = binary(CUSTODY_GROUP_COLUMN)? else { return Ok(None) };
+        let (Some(binding), Some(envelope)) = (binary(CUSTODY_BINDING_COLUMN)?, binary(CUSTODY_PAYLOAD_COLUMN)?) else {
+            return Err(malformed());
+        };
+        Ok(Some(Self {
+            group: group.try_into().map_err(|_| malformed())?,
+            binding: binding.try_into().map_err(|_| malformed())?,
+            envelope: envelope.to_vec(),
+        }))
+    }
+}
+
+/// Opens the rows of one database's scans for one query, charging what it decrypts to that query's admission.
+struct VaultOpener {
+    database: String,
+    scan: CustodyScan,
+    admission: Mutex<Admission>,
+}
+
+#[async_trait]
+impl CellOpener for VaultOpener {
+    fn governs(&self, table: &QualifiedTable) -> Option<Vec<String>> {
+        (table.database == self.database)
+            .then(|| [CUSTODY_GROUP_COLUMN, CUSTODY_BINDING_COLUMN, CUSTODY_PAYLOAD_COLUMN].map(String::from).to_vec())
+    }
+
+    async fn open(&self, row: OpenRow<'_>, mut cells: Vec<Value>) -> Result<Opened> {
+        let cell = |column: &str| row.columns.iter().position(|name| name == column).and_then(|index| cells.get(index));
+        let Some(sealed) = Sealed::of(cell)? else { return Ok(Opened::Cells(cells)) };
+        let Some(opened) = self.scan.open(sealed, &self.admission).await? else { return Ok(Opened::Erased) };
+        for (name, value) in row.columns.iter().zip(cells.iter_mut()) {
+            if let Some(clear) = opened.get(name) { *value = clear.clone(); }
+        }
+        Ok(Opened::Cells(cells))
+    }
+}
+
+fn malformed() -> Anomaly {
+    Anomaly::fault("rtdb/custody-cells", "A protected row's custody cells are malformed")
 }
 
 pub(crate) async fn check_delivery(meta: &FoldMeta, vault: &CustodyVault, groups: &BTreeSet<CustodyGroupId>) -> Result<()> {
@@ -142,6 +266,120 @@ mod tests {
         for (row, expected) in rows.iter().zip(["first", "second"]) {
             assert!(row.custody_payload.is_none());
             assert!(matches!(row.cells.get("private"), Some(Cell::Value(Value::Utf8(text))) if text == expected));
+        }
+    }
+
+    mod scan {
+        use std::collections::BTreeMap;
+
+        use rtdb_index::head::HeadState;
+        use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryOptions};
+        use rtdb_storage::cache::BufferPool;
+        use rtdb_tx::transact::{ROW_CUSTODY, Resolution, TRANSACT_REQUIRES, TransactState, TransactionRecord};
+        use rtdb_types::{MemoryBudget, Timestamp, rtdb_v1::ClaimSealer};
+        use tokio_util::sync::CancellationToken;
+
+        use super::*;
+        use crate::serving::cut::{self, Reads};
+
+        const INCARNATION: [u8; 16] = [21; 16];
+        const GROUP: [u8; 16] = [22; 16];
+
+        fn documents() -> TableRef { TableRef::new("public", "documents") }
+
+        fn request(key: u8, ops: Vec<Op>) -> Transact {
+            Transact {
+                key: vec![key; 16], require: Vec::new(), window: Window::default(), guards: Vec::new(), ops,
+                otherwise: Vec::new(), requires: Vec::new(), custody_request_digest: None, request_memory: None,
+            }
+        }
+
+        fn commit(state: &mut TransactState, request: Transact) {
+            let position = state.head().cut().basis.position() + 1;
+            let claims = ClaimSealer::new(INCARNATION, [3; 32]);
+            match state.resolve(&request, position, Timestamp(10), &[ROW_CUSTODY, TRANSACT_REQUIRES], &claims).unwrap() {
+                Resolution::Answer(_) => panic!("the request was answered without appending"),
+                Resolution::Append(append) => {
+                    let bytes = append.record().encode().unwrap();
+                    state.apply(position, TransactionRecord::decode(&bytes).unwrap()).unwrap();
+                }
+            }
+        }
+
+        /// A head holding one public row and one row sealed under `GROUP`, and the vault that sealed it.
+        async fn sealed() -> (HeadState, CustodyVault) {
+            let vault = CustodyVault::new(Uuid::from_bytes(INCARNATION), Arc::new(LocalKeyService::default()), Incarnation([21; 32]));
+            vault.create(GROUP).await.unwrap();
+            let store: Arc<dyn rtdb_storage::ObjectStore> = Arc::new(rtdb_storage::MemoryStore::default());
+            let head = HeadState::empty(
+                rtdb_storage::reclaim::names::legacy_incarnation(Uuid::from_bytes(INCARNATION)), FoldMeta::new(INCARNATION), &store,
+                rtdb_index::catalog::PageCache::new(MemoryBudget::new(1 << 20)), Default::default(),
+            );
+            let mut state = TransactState::new(head, MemoryBudget::new(1 << 27));
+            commit(&mut state, request(1, vec![Op::CreateCustodyGroup { group: GROUP }]));
+            let row = |id: i64, group: Option<[u8; 16]>, text: &str| Row {
+                id: EntityId::Integer(id), valid: None,
+                cells: StructFields::from([("private".into(), Cell::Value(Value::Utf8(text.into())))]),
+                custody_group: group, protected_columns: group.map(|_| vec!["private".into()]).unwrap_or_default(),
+                custody_payload: None,
+            };
+            let mut put = request(2, vec![Op::Put {
+                table: documents(), if_absent: false, rows: vec![row(1, None, "public"), row(2, Some(GROUP), "secret")],
+            }]);
+            prepare(&mut put, &vault).await.unwrap();
+            commit(&mut state, put);
+            (state.head().clone(), vault)
+        }
+
+        async fn rows(head: &HeadState, scan: &CustodyScan) -> Result<Vec<Vec<Value>>> {
+            let memory = MemoryBudget::new(1 << 24);
+            let snapshot = cut::snapshot(head, head.cut(), &Reads::Tables(vec![documents()])).await?;
+            let storage = Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20));
+            let catalog = CatalogSnapshot::new(
+                "xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot { partitions: vec![snapshot], storage })]), false,
+            )?;
+            let prepared = rtdb_sql::prepare_in("SELECT _id, private FROM documents ORDER BY _id", &catalog, &Default::default(), &memory)?;
+            let context = QueryContext::new(
+                catalog, Arc::clone(&memory), head.cut().system_time, "UTC", QueryOptions::default(), &CancellationToken::new(),
+            )?;
+            let context = scan.install("xtdb", context)?;
+            let mut cursor = PreparedQuery::from_prepared(prepared, &memory)?.execute(context, Vec::new()).await?;
+            let mut rows = Vec::new();
+            while let Some(page) = cursor.next_batch().await? {
+                let batch = page.batch();
+                for row in 0..batch.num_rows() {
+                    rows.push(batch.schema_ref().fields().iter().zip(batch.columns())
+                        .map(|(field, array)| rtdb_columnar::read_value(field, array.as_ref(), row))
+                        .collect::<Result<Vec<_>>>()?);
+                }
+            }
+            Ok(rows)
+        }
+
+        #[tokio::test]
+        async fn a_custody_group_scan_reads_the_sealed_cells_as_plaintext() {
+            let (head, vault) = sealed().await;
+            let scan = CustodyScan::at(&head.meta, vault).unwrap();
+            assert_eq!(rows(&head, &scan).await.unwrap(), [
+                vec![Value::I64(1), Value::Utf8("public".into())],
+                vec![Value::I64(2), Value::Utf8("secret".into())],
+            ]);
+        }
+
+        #[tokio::test]
+        async fn once_its_group_is_destroyed_a_sealed_row_reads_as_erased() {
+            let (head, vault) = sealed().await;
+            vault.destroy(GROUP, &condemn(vault.generation(GROUP))).await.unwrap();
+            let scan = CustodyScan::at(&head.meta, vault).unwrap();
+            assert_eq!(rows(&head, &scan).await.unwrap(), [vec![Value::I64(1), Value::Utf8("public".into())]]);
+        }
+
+        #[tokio::test]
+        async fn a_scan_opening_more_than_its_admission_refuses_overloaded() {
+            let (head, vault) = sealed().await;
+            let scan = CustodyScan::at(&head.meta, vault).unwrap().with_bytes(1);
+            let refusal = rows(&head, &scan).await.unwrap_err();
+            assert!(refusal.overload_cause().is_some(), "{refusal:?}");
         }
     }
 }

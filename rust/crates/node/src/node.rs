@@ -4615,6 +4615,9 @@ impl NativeSessionService {
                 let unloaded = crate::serving::cut::snapshot(&read.head, read.cut, &crate::serving::cut::Reads::Tables(Vec::new())).await?;
                 let mut context = context.with_wire_snapshot_store(unloaded, None, read.cut.system_time, basis.current_time)?
                     .with_delivery_guard(guard);
+                if let Some(scan) = &read.custody_scan {
+                    context = scan.install(database, context)?;
+                }
                 let residency = crate::session::CaptureResidency::new(Arc::clone(&capture), database, &context.catalog)?;
                 let catalog = &mut Arc::make_mut(&mut context).catalog;
                 *catalog = catalog.clone().with_statement_residency(Arc::new(residency));

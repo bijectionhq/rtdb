@@ -461,6 +461,10 @@ impl Service {
         ).map_err(error::anomaly)?
             .with_wire_cut(cut, clock.into()).map_err(error::anomaly)?
             .with_query_cpu(replica.cpu.clone());
+        let context = match &view.custody_scan {
+            Some(scan) => scan.install(call.database.clone(), context).map_err(error::anomaly)?,
+            None => context,
+        };
         let parameters = request.params_ipc.map(|bytes| {
             Parameters::read(Buffer::from(call.retain_request_bytes(bytes)), &context.memory)
         }).transpose()?;
@@ -721,6 +725,10 @@ impl Service {
                     self.wire_context(call, &database, false).await?.with_wire_snapshot_store(view.snapshot, storage, cut, clock.into())
                 }.map_err(error::anomaly)?;
                 (context, clock)
+            };
+            let context = match &view.custody_scan {
+                Some(scan) => scan.install(call.database.clone(), context).map_err(error::anomaly)?,
+                None => context,
             };
             let page = PageToken { basis: view.cut.basis, clock, offset, request: request_hash };
             (context, page, cut, view.claim, view.custody_groups, view.key_generation, view.custody_contributors, view.scoped_source_basis, follower, view.root_lease)

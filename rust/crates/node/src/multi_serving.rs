@@ -20,7 +20,7 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::serving::{
-    ChangeGroup, ChangeOrder, ChangePage, Changes, DEFAULT_ROOT_LEASE, LeasedHead, QueryHead, QuerySource, QueryView, ROW_VISIBILITY, RootLease, RootLeases,
+    ChangeGroup, ChangeOrder, ChangePage, Changes, CustodyScan, DEFAULT_ROOT_LEASE, LeasedHead, QueryHead, QuerySource, QueryView, ROW_VISIBILITY, RootLease, RootLeases,
     ServingDriver, ServingScope, StoreReadTurn, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest,
     StoreChangedKeys, StoreChanges, StoreWatch, StoreWatchResult, TimedStoreAppend, TimedStoreReceipt,
     WorkloadReadCut, change_page, claim_scope, cut, require_unlabelled_store,
@@ -284,7 +284,8 @@ impl MultiFollower {
         self.serving.serve(async {
             cancellation.run_until_cancelled(async {
                 let (head, cut, generation, root_lease) = self.select(At::Exactly(basis)).await?;
-                Ok(QueryHead { head, cut, custody_groups: BTreeSet::new(), key_generation: Some(generation), root_lease })
+                let custody_scan = CustodyScan::at(&head.meta, self.serving.tokens.custody_vault());
+                Ok(QueryHead { head, cut, custody_groups: BTreeSet::new(), custody_scan, key_generation: Some(generation), root_lease })
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -297,7 +298,8 @@ impl MultiFollower {
                 let (head, selected, generation, root_lease) = self.select(source.at).await?;
                 Ok(QueryView {
                     snapshot: cut::snapshot(&head, selected, &source.reads).await?, cut: selected, claim: None, custody_groups: BTreeSet::new(),
-                    custody_contributors: Some(BTreeSet::new()), scoped_source_basis: None, label_filter: None, key_generation: Some(generation),
+                    custody_contributors: Some(BTreeSet::new()), scoped_source_basis: None, label_filter: None,
+                    custody_scan: CustodyScan::at(&head.meta, self.serving.tokens.custody_vault()), key_generation: Some(generation),
                     root_lease,
                 })
             }).await.ok_or_else(interrupted)?
@@ -600,9 +602,6 @@ impl MultiServing {
             self.coalesced_head().await?
         };
         reply.head.meta.require_local_custody()?;
-        if reply.head.meta.has_custody_groups() {
-            return Err(crate::serving::custody::protected_scan_pending());
-        }
         Ok(reply)
     }
 
@@ -614,7 +613,8 @@ impl MultiServing {
                 let selected = cut::resolve(&reply.head, &self.storage, at).await?;
                 self.generations.check(reply.generation).await?;
                 Ok(QueryHead {
-                    head: reply.head.clone(), cut: selected, custody_groups: BTreeSet::new(), key_generation: Some(reply.generation),
+                    head: reply.head.clone(), cut: selected, custody_groups: BTreeSet::new(),
+                    custody_scan: CustodyScan::at(&reply.head.meta, self.tokens.custody_vault()), key_generation: Some(reply.generation),
                     root_lease,
                 })
             }).await.ok_or_else(interrupted)?
@@ -632,6 +632,7 @@ impl MultiServing {
                 let generation = reply.generation;
                 let selected = cut::resolve(head, &self.storage, source.at).await?;
                 let snapshot = cut::snapshot(head, selected, &source.reads).await?;
+                let custody_scan = CustodyScan::at(&head.meta, self.tokens.custody_vault());
                 drop(reply);
                 let claim = if track {
                     Some(self.tokens.seal_claim(&ClaimEvidence {
@@ -644,7 +645,8 @@ impl MultiServing {
                 self.generations.check(generation).await?;
                 Ok(QueryView {
                     snapshot, cut: selected, claim, custody_groups: BTreeSet::new(),
-                    custody_contributors: Some(BTreeSet::new()), scoped_source_basis: None, label_filter: None, key_generation: Some(generation),
+                    custody_contributors: Some(BTreeSet::new()), scoped_source_basis: None, label_filter: None, custody_scan,
+                    key_generation: Some(generation),
                     root_lease,
                 })
             }).await.ok_or_else(interrupted)?
@@ -894,10 +896,10 @@ impl ServingDriver for MultiServing {
                     applied.mark_seen();
                     let (head, generation, lease) = self.leased(self.current_head()).await?;
                     head.meta.require_local_custody()?;
-                    if head.meta.has_custody_groups() {
-                        return Err(crate::serving::custody::protected_scan_pending());
-                    }
                     let mut page = scope.changes(self.change_source(&head, generation), &request).await?;
+                    if let Some(scan) = CustodyScan::at(&head.meta, self.tokens.custody_vault()) {
+                        scan.open_changes(&mut page).await?;
+                    }
                     drop((head, lease));
                     let remaining = request.wait.saturating_sub(start.elapsed());
                     if !page.groups.is_empty() || request.until.is_some() && page.complete || remaining.is_zero() {
@@ -1019,9 +1021,6 @@ impl ServingDriver for MultiServing {
                 if head.meta.has_visibility_history() || cut.basis.incarnation() != self.incarnation {
                     return Err(workload::denied());
                 }
-                if cut.custody_groups.is_some() || head.meta.has_custody_groups() {
-                    return Err(crate::serving::custody::protected_scan_pending());
-                }
                 let basis = match source.at {
                     At::Exactly(basis) if basis.incarnation() == self.incarnation && basis <= cut.basis => basis,
                     At::AtLeast(basis) if basis.incarnation() == self.incarnation && basis <= cut.basis => cut.basis,
@@ -1036,9 +1035,10 @@ impl ServingDriver for MultiServing {
                     snapshot,
                     cut: selected,
                     claim: None,
-                    custody_groups: BTreeSet::new(),
+                    custody_groups: cut.custody_groups.clone().unwrap_or_default(),
                     custody_contributors: Some(BTreeSet::new()),
                     scoped_source_basis: None, label_filter: None,
+                    custody_scan: CustodyScan::at(&head.meta, self.tokens.custody_vault()),
                     key_generation: Some(generation),
                     root_lease,
                 })
@@ -1243,10 +1243,10 @@ impl ServingDriver for MultiServing {
                         applied.mark_seen();
                         let (head, generation, lease) = self.leased(self.current_head()).await?;
                         head.meta.require_local_custody()?;
-                        if head.meta.has_custody_groups() {
-                            return Err(crate::serving::custody::protected_scan_pending());
+                        let mut page = change_page(self.change_source(&head, generation), &request).await?;
+                        if let Some(scan) = CustodyScan::at(&head.meta, self.tokens.custody_vault()) {
+                            scan.open_changes(&mut page).await?;
                         }
-                        let page = change_page(self.change_source(&head, generation), &request).await?;
                         drop((head, lease));
                         let remaining = request.wait.saturating_sub(start.elapsed());
                         if !page.groups.is_empty() || request.until.is_some() && page.complete || remaining.is_zero() {

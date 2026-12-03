@@ -11,7 +11,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, rtdb_v1::{At, Basi
 use tokio_util::sync::CancellationToken;
 
 use super::{ChangePage, ChangeSource, Changes, QueryHead, QuerySource, QueryView, ServingDriver, ServingScope, StoreChangedKeys,
-    StoreChanges, StoreWatch, StoreWatchResult, change_page, claim_scope, cut::{self, Reads}, ranked_ivf, require_unlabelled_store};
+    StoreChanges, StoreWatch, StoreWatchResult, change_page, claim_scope, CustodyScan, cut::{self, Reads}, ranked_ivf, require_unlabelled_store};
 use crate::Clock;
 
 pub(crate) struct DefaultServing {
@@ -38,9 +38,14 @@ impl DefaultServing {
         }
     }
 
-    fn open_change_page(&self, view: &NativeServingView, mut page: ChangePage) -> Result<ChangePage> {
-        if view.head.meta.has_custody_groups() {
-            return Err(super::custody::protected_scan_pending());
+    async fn custody_scan(&self, meta: &Arc<FoldMeta>) -> Result<Option<CustodyScan>> {
+        if !meta.has_custody_groups() { return Ok(None); }
+        Ok(CustodyScan::at(meta, self.tokens.authority().await?.custody_vault()))
+    }
+
+    async fn open_change_page(&self, view: &NativeServingView, mut page: ChangePage) -> Result<ChangePage> {
+        if let Some(scan) = self.custody_scan(&view.head.meta).await? {
+            scan.open_changes(&mut page).await?;
         }
         page.key_generation = view.key_generation;
         Ok(page)
@@ -91,9 +96,7 @@ impl DefaultServing {
         &self, source: QuerySource, track: bool, cancellation: &CancellationToken, ranked_database: Option<&str>,
     ) -> Result<QueryView> {
         let selected = self.handle.view(source.at, cancellation).await?;
-        if selected.head.meta.has_custody_groups() {
-            return Err(super::custody::protected_scan_pending());
-        }
+        let custody_scan = self.custody_scan(&selected.head.meta).await?;
         let cut = cut::resolve(&selected.head, &self.storage, source.at).await?;
         let claim = if track {
             Some(self.tokens.authority().await?.seal_claim(&ClaimEvidence {
@@ -116,7 +119,7 @@ impl DefaultServing {
         };
         Ok(QueryView {
             snapshot, cut, claim, custody_groups: BTreeSet::new(), custody_contributors: Some(BTreeSet::new()),
-            scoped_source_basis: None, label_filter: None, key_generation: selected.key_generation, root_lease: None,
+            scoped_source_basis: None, label_filter: None, custody_scan, key_generation: selected.key_generation, root_lease: None,
         })
     }
 }
@@ -140,11 +143,11 @@ impl ServingDriver for DefaultServing {
 
     async fn query_head(&self, at: At, _now: Timestamp, cancellation: &CancellationToken) -> Result<QueryHead> {
         let selected = self.handle.view(at, cancellation).await?;
-        if selected.head.meta.has_custody_groups() {
-            return Err(super::custody::protected_scan_pending());
-        }
+        let custody_scan = self.custody_scan(&selected.head.meta).await?;
         let cut = cut::resolve(&selected.head, &self.storage, at).await?;
-        Ok(QueryHead { head: selected.head, cut, custody_groups: BTreeSet::new(), key_generation: selected.key_generation, root_lease: None })
+        Ok(QueryHead {
+            head: selected.head, cut, custody_groups: BTreeSet::new(), custody_scan, key_generation: selected.key_generation, root_lease: None,
+        })
     }
 
     async fn read_store(
@@ -214,7 +217,8 @@ impl ServingDriver for DefaultServing {
         let physical = cut::snapshot(&selected.head, cut, &Reads::Tables(vec![target.table.clone()])).await?;
         let catalog_cut = physical.catalog_cut().ok_or_else(ranked_ivf::uncovered)?;
         let view = QueryView { snapshot: physical, cut, claim: None, custody_groups: BTreeSet::new(),
-            custody_contributors: Some(BTreeSet::new()), scoped_source_basis: None, label_filter: None, key_generation: selected.key_generation, root_lease: None };
+            custody_contributors: Some(BTreeSet::new()), scoped_source_basis: None, label_filter: None, custody_scan: None,
+            key_generation: selected.key_generation, root_lease: None };
         let catalog = ranked_ivf::Catalog { target: target.clone(), declaration: declaration.clone(),
             physical: catalog_cut, storage: Arc::clone(&self.storage), mounted: false };
         Ok((view, catalog))
@@ -290,6 +294,7 @@ impl ServingDriver for DefaultServing {
             match scope.query(&snapshot.head, &self.storage, &self.memory, source.clone(), now).await {
                 Ok((mut view, raw)) => {
                     view.key_generation = snapshot.key_generation;
+                    view.custody_scan = self.custody_scan(&snapshot.head.meta).await?;
                     if track {
                         view.claim = Some(self.tokens.authority().await?.issuer().await?
                             .seal_scoped_claim(raw, &scope.labels).await?);
@@ -335,16 +340,13 @@ impl ServingDriver for DefaultServing {
         let deadline = tokio::time::Instant::now() + request.wait;
         loop {
             let view = self.handle.view(At::Latest, cancellation).await?;
-            if view.head.meta.has_custody_groups() {
-                return Err(super::custody::protected_scan_pending());
-            }
             let page = scope.changes(self.change_source(&view), &request).await?;
             if !page.groups.is_empty() || request.until.is_some() && page.complete || tokio::time::Instant::now() >= deadline {
-                return self.open_change_page(&view, page);
+                return self.open_change_page(&view, page).await;
             }
             match tokio::time::timeout_at(deadline, self.handle.after(view.head.cut().basis, cancellation)).await {
                 Ok(result) => result?,
-                Err(_) => return self.open_change_page(&view, page),
+                Err(_) => return self.open_change_page(&view, page).await,
             }
         }
     }
@@ -387,11 +389,11 @@ impl ServingDriver for DefaultServing {
                 || request.until.is_some_and(|until| until <= head)
                 || tokio::time::Instant::now() >= deadline
             {
-                return self.open_change_page(&view, page);
+                return self.open_change_page(&view, page).await;
             }
             match tokio::time::timeout_at(deadline, self.handle.after(head, cancellation)).await {
                 Ok(result) => result?,
-                Err(_) => return self.open_change_page(&view, page),
+                Err(_) => return self.open_change_page(&view, page).await,
             }
         }
     }
