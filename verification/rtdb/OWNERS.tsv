@@ -771,6 +771,7 @@ verification/rtdb/evidence/W2-positional-allium.md	r-w2-replication
 verification/rtdb/evidence/W2-position-offset.md	r-w2-replication
 verification/rtdb/evidence/W2-position-offset-allium.md	r-w2-replication
 verification/rtdb/evidence/W2-positional-db-control.md	r-w2-replication
+verification/rtdb/evidence/W2-postgres-resume-transport.md	r-w2-replication
 verification/rtdb/evidence/W2-positional-table-drop.md	r-w2-replication
 verification/rtdb/evidence/W2-simulation-dst-graph.md	r-w2-replication
 verification/rtdb/evidence/EG-W3-7.md	r-w10-system
