@@ -8,8 +8,6 @@ publish.workspace = true
 description = "RTDB registers on the object store: routes, names, members and timers, each a conditional-put register"
 
 [features]
-# The production backend.
-dynamodb = ["dep:aws-sdk-dynamodb", "dep:aws-types"]
 # The production register backend, on S3 conditional writes.
 s3 = ["dep:aws-sdk-s3", "dep:aws-types"]
 
@@ -21,7 +19,6 @@ serde.workspace = true
 serde_json.workspace = true
 uuid.workspace = true
 tokio.workspace = true
-aws-sdk-dynamodb = { workspace = true, optional = true }
 aws-types = { workspace = true, optional = true }
 aws-sdk-s3 = { workspace = true, optional = true }
 sha2.workspace = true

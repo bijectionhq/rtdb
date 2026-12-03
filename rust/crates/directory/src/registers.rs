@@ -5,7 +5,7 @@
 //! | --- | --- | --- | --- |
 //! | `route/<cell>/<name>` | [`RouteRecord`]: the name's pool | the control plane | CAS (`If-None-Match` / `If-Match`) |
 //! | `name/<pool>/<name>` | [`NameRecord`]: `Bound{db}`, `Dropped{db}` or `Moved{pool}` | a node of that pool | create-only to bind, CAS to change |
-//! | `member/<pool>/<ring>/<node>` | [`MemberRecord`]: a hint | that node | its own key; delete on drain |
+//! | `member/<pool>/<ring>/<node>` | [`MemberRecord`]: a hint, of a node or a worker | that node or worker | its own key; delete on drain |
 //! | `due/<pool>/<hh>/<at>/<kind>/<id>` | [`DueMarker`]: a timer | a node of that pool | create only; delete once done |
 //!
 //! Layout as SPEC revision 4 (`docs/endgame/SPEC-r4-authority.md` in Logkeeper) §5.1. The pool leads every pool-written
@@ -112,10 +112,28 @@ impl NameRecord {
     }
 }
 
-/// `member/<pool>/<ring>/<node>`: one node's self-written hint.
+/// What a member of a pool is. Both write `member/<pool>/`; only nodes are routing, waking and timer candidates.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MemberRole {
+    /// A writer of the pool's databases.
+    #[default]
+    Node,
+    /// A compaction worker of the pool: the nodes' job dispatch targets, and a zone peer cache. Never a candidate.
+    Worker,
+}
+
+impl MemberRole {
+    pub fn is_node(&self) -> bool { *self == Self::Node }
+}
+
+/// `member/<pool>/<ring>/<node>`: one node's or worker's self-written hint.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MemberRecord {
+    /// A node or a worker. Absent: a node.
+    #[serde(default, skip_serializing_if = "MemberRole::is_node")]
+    pub role: MemberRole,
     pub zone: String,
     /// The peer address the edge and other nodes dial.
     pub addr: String,
@@ -141,9 +159,15 @@ pub struct MemberRecord {
 }
 
 impl MemberRecord {
-    /// Serving, unexpired by the reader's clock, and able to read `format` when one is required.
+    /// A node, serving, unexpired by the reader's clock, and able to read `format` when one is required.
     pub fn is_candidate(&self, now: Millis, format: Option<FormatVersion>) -> bool {
-        !self.draining && self.expires_at > now && format.is_none_or(|format| format <= self.reads_up_to)
+        self.role == MemberRole::Node && !self.draining && self.expires_at > now
+            && format.is_none_or(|format| format <= self.reads_up_to)
+    }
+
+    /// A worker, serving and unexpired by the reader's clock: a job dispatch target.
+    pub fn is_worker(&self, now: Millis) -> bool {
+        self.role == MemberRole::Worker && !self.draining && self.expires_at > now
     }
 
     /// What the ring places this member by: its cache lifetime, else its node id.
@@ -152,8 +176,8 @@ impl MemberRecord {
     }
 }
 
-/// The pool's format gate over member records, as [`crate::format_gate`] over member items: the highest format every
-/// unexpired member reads, draining or not. `None` when none is unexpired.
+/// The pool's format gate (IDEAL L8): the highest format every unexpired member reads, node or worker, draining or
+/// not. `None` when none is unexpired.
 pub fn records_format_gate<'a>(members: impl IntoIterator<Item = &'a MemberRecord>, now: Millis) -> Option<FormatVersion> {
     members.into_iter().filter(|member| member.expires_at > now).map(|member| member.reads_up_to).min()
 }
@@ -596,7 +620,7 @@ mod tests {
         let registers = registers();
         let pool = Pool::new("p");
         let record = |cache: &str| MemberRecord {
-            zone: "a".into(), addr: "x:1".into(), key_digest: "00".into(), peer_cache: None, cache: Some(cache.into()),
+            role: MemberRole::Node, zone: "a".into(), addr: "x:1".into(), key_digest: "00".into(), peer_cache: None, cache: Some(cache.into()),
             reads_up_to: 1, draining: false, utilization: 0.0, expires_at: i64::MAX,
         };
         let mut placed = Vec::new();
