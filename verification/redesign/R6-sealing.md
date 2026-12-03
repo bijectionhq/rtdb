@@ -3,6 +3,8 @@
 The [erasure boundary](../kernel/6-erasure.md) and the [unified design](../kernel/README.md) replace this increment for the kernel rollout.
 Sealed frames and objects carry generation references, and manifest edges make those keys reachable from admitted roots.
 The engine obtains key destruction from `KeyService` for a ledger-granted generation.
+The key-home crate adds dual unversioned stores, generation tombstones and lineage-scoped keyrings as a standalone implementation.
+Wiring those keyrings into the engine and verifying end-to-end puncture and restore remain part of the rollout. [Key-home decision](../kernel/6-erasure.md) · [Standalone implementation](../../rust/crates/keyhome/src/lib.rs)
 The design below records the earlier per-unit custody approach.
 
 ## Contract
