@@ -1709,7 +1709,7 @@ The earliest reply control fails on the third trace state, and loss of an instal
 Ignoring the installed checkpoint fails on the seventh state. Omitting the fork hold and omitting admitted provider work each fail on the eleventh.
 The reachability check reaches successful collection with the replacement intact on the fourteenth state.
 Apalache 0.63.0 checks the composed safety predicates through ten transitions and independently rejects removal of the checkpoint hold in that bound.
-These are bounded design results. They assume that crash releases local holds only after their operations have stopped. link:../tla/ResidenceRetirement.tla[Composed residence model]
+These are bounded design results. They assume that crash releases local holds only after their operations have stopped. link:https://github.com/bijectionhq/rtdb/blob/aa52621d3dd39d8ddcd349dae262d31c9170071c/verification/tla/ResidenceRetirement.tla[Composed residence model]
 
 The runner in link:../README.adoc#run-the-studies[the verification instructions] repeats the baseline and controls with the pinned tools.
 Use `--native-replay` to include the early-reply control.

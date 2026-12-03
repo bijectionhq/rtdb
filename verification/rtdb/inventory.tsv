@@ -570,8 +570,8 @@ verification/tla/ArchiveEnvelopeReads.cfg	-	tla	retire	r-w9-retire-docs	RTDB ker
 verification/tla/ArchiveEnvelopeReads.tla	-	tla	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
 verification/tla/AudienceWriterHandoff.cfg	-	tla	move	r-w9-retire-docs	Bijection funded settlement	design	active
 verification/tla/AudienceWriterHandoff.tla	-	tla	move	r-w9-retire-docs	Bijection funded settlement	design	active
-verification/tla/CacheGeneration.cfg	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	active
-verification/tla/CacheGeneration.tla	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	active
+verification/tla/CacheGeneration.cfg	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	retired
+verification/tla/CacheGeneration.tla	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	retired
 verification/tla/CaptureKeyRevocation.cfg	-	tla	port	r-w7-erase	RTDBErase.tla / RTDB.Erase (lineage with W8)	design	active
 verification/tla/CaptureKeyRevocation.tla	-	tla	port	r-w7-erase	RTDBErase.tla / RTDB.Erase (lineage with W8)	design	active
 verification/tla/CaptureScheduledExpiry.cfg	-	tla	port	r-w7-erase	RTDBErase.tla / RTDB.Erase (lineage with W8)	design	active
@@ -642,8 +642,8 @@ verification/tla/HostedPackRetirement.cfg	-	tla	retire	r-w9-retire-docs	RTDB ker
 verification/tla/HostedPackRetirement.tla	-	tla	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
 verification/tla/HostedPathRelease.cfg	-	tla	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
 verification/tla/HostedPathRelease.tla	-	tla	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
-verification/tla/HostedReplayPackRetirement.cfg	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
-verification/tla/HostedReplayPackRetirement.tla	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
+verification/tla/HostedReplayPackRetirement.cfg	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	retired
+verification/tla/HostedReplayPackRetirement.tla	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	retired
 verification/tla/HostedTrieReclamation.cfg	-	tla	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
 verification/tla/HostedTrieReclamation.tla	-	tla	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
 verification/tla/HostedTrieRelease.cfg	-	tla	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
@@ -661,8 +661,8 @@ verification/tla/LeaseAdmission.cfg	-	tla	retire	r-w6-tenure	RTDBTakeover.tla / 
 verification/tla/LeaseAdmission.tla	-	tla	retire	r-w6-tenure	RTDBTakeover.tla / RTDB.Serve.Lease	design	retired
 verification/tla/LineageRetirementAdmission.cfg	-	tla	port	r-w7-erase	RTDBErase.tla / RTDB.Erase (lineage with W8)	inferred	active
 verification/tla/LineageRetirementAdmission.tla	-	tla	port	r-w7-erase	RTDBErase.tla / RTDB.Erase (lineage with W8)	inferred	active
-verification/tla/LocalReplayPackRetirement.cfg	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
-verification/tla/LocalReplayPackRetirement.tla	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
+verification/tla/LocalReplayPackRetirement.cfg	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	retired
+verification/tla/LocalReplayPackRetirement.tla	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	retired
 verification/tla/MonotoneReferenceManifest.cfg	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	active
 verification/tla/MonotoneReferenceManifest.tla	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	active
 verification/tla/OffloadedReplicaReclamation.cfg	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	active
@@ -1090,8 +1090,8 @@ verification/tla/ResidenceComposition.tla	-	tla	retire	r-w3-reclaim	RTDBReclaim.
 verification/tla/ResidenceCompositionReplay.tla	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	retired
 verification/tla/ResidenceReaderRetention.cfg	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	retired
 verification/tla/ResidenceReaderRetention.tla	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	retired
-verification/tla/ResidenceRetirement.cfg	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	active
-verification/tla/ResidenceRetirement.tla	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	active
+verification/tla/ResidenceRetirement.cfg	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	retired
+verification/tla/ResidenceRetirement.tla	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	retired
 verification/tla/Resolution.cfg	-	tla	port	r-w1-log-link	RTDB.Core.Resolve	design	active
 verification/tla/Resolution.tla	-	tla	port	r-w1-log-link	RTDB.Core.Resolve	design	active
 verification/tla/RetainedReleaseReceipt.cfg	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	active
@@ -1108,8 +1108,8 @@ verification/tla/SystemClock.cfg	-	tla	port	r-w4-temporal	RTDB.Core.History.Time
 verification/tla/SystemClock.tla	-	tla	port	r-w4-temporal	RTDB.Core.History.Time / RTDB.Trace.Temporal	design	active
 verification/tla/TerminalNamespaceEnrollment.cfg	-	tla	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
 verification/tla/TerminalNamespaceEnrollment.tla	-	tla	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
-verification/tla/TerminalReplayPackRetirement.cfg	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
-verification/tla/TerminalReplayPackRetirement.tla	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
+verification/tla/TerminalReplayPackRetirement.cfg	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	retired
+verification/tla/TerminalReplayPackRetirement.tla	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	retired
 verification/tla/TerminalRetirementAdmission.cfg	-	tla	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
 verification/tla/TerminalRetirementAdmission.tla	-	tla	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
 verification/tla/TombstoneDisposal.cfg	-	tla	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active

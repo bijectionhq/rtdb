@@ -938,8 +938,6 @@ verification/tla/ArchiveEnvelopeReads.cfg	r-w9-retire-docs
 verification/tla/ArchiveEnvelopeReads.tla	r-w9-retire-docs
 verification/tla/AudienceWriterHandoff.cfg	r-w9-retire-docs
 verification/tla/AudienceWriterHandoff.tla	r-w9-retire-docs
-verification/tla/CacheGeneration.cfg	r-w3-reclaim
-verification/tla/CacheGeneration.tla	r-w3-reclaim
 verification/tla/CaptureKeyRevocation.cfg	r-w7-erase
 verification/tla/CaptureKeyRevocation.tla	r-w7-erase
 verification/tla/CaptureScheduledExpiry.cfg	r-w7-erase
@@ -990,8 +988,6 @@ verification/tla/HostedPackRetirement.cfg	r-w9-retire-docs
 verification/tla/HostedPackRetirement.tla	r-w9-retire-docs
 verification/tla/HostedPathRelease.cfg	r-w9-retire-docs
 verification/tla/HostedPathRelease.tla	r-w9-retire-docs
-verification/tla/HostedReplayPackRetirement.cfg	r-w3-reclaim
-verification/tla/HostedReplayPackRetirement.tla	r-w3-reclaim
 verification/tla/HostedTrieReclamation.cfg	r-w9-retire-docs
 verification/tla/HostedTrieReclamation.tla	r-w9-retire-docs
 verification/tla/HostedTrieRelease.cfg	r-w9-retire-docs
@@ -1009,8 +1005,6 @@ verification/tla/LeaseAdmission.cfg	r-w6-tenure
 verification/tla/LeaseAdmission.tla	r-w6-tenure
 verification/tla/LineageRetirementAdmission.cfg	r-w7-erase
 verification/tla/LineageRetirementAdmission.tla	r-w7-erase
-verification/tla/LocalReplayPackRetirement.cfg	r-w3-reclaim
-verification/tla/LocalReplayPackRetirement.tla	r-w3-reclaim
 verification/tla/MonotoneReferenceManifest.cfg	r-w3-reclaim
 verification/tla/MonotoneReferenceManifest.tla	r-w3-reclaim
 verification/tla/OffloadedReplicaReclamation.cfg	r-w3-reclaim
@@ -1092,8 +1086,6 @@ verification/tla/ResetRetirement.cfg	r-w3-reclaim
 verification/tla/ResetRetirement.tla	r-w3-reclaim
 verification/tla/ResidenceComposition.cfg	r-w3-reclaim
 verification/tla/ResidenceComposition.tla	r-w3-reclaim
-verification/tla/ResidenceRetirement.cfg	r-w3-reclaim
-verification/tla/ResidenceRetirement.tla	r-w3-reclaim
 verification/tla/Resolution.cfg	r-w1-log-link
 verification/tla/Resolution.tla	r-w1-log-link
 verification/tla/RetainedReleaseReceipt.cfg	r-w3-reclaim
@@ -1108,8 +1100,6 @@ verification/tla/SystemClock.cfg	r-w4-temporal
 verification/tla/SystemClock.tla	r-w4-temporal
 verification/tla/TerminalNamespaceEnrollment.cfg	r-w9-retire-docs
 verification/tla/TerminalNamespaceEnrollment.tla	r-w9-retire-docs
-verification/tla/TerminalReplayPackRetirement.cfg	r-w3-reclaim
-verification/tla/TerminalReplayPackRetirement.tla	r-w3-reclaim
 verification/tla/TerminalRetirementAdmission.cfg	r-w9-retire-docs
 verification/tla/TerminalRetirementAdmission.tla	r-w9-retire-docs
 verification/tla/TombstoneDisposal.cfg	r-w9-retire-docs
