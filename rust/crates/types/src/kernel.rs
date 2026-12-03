@@ -235,6 +235,7 @@ pub struct Announce {
     pub keys: Vec<KeyName>,
     pub chain: Digest,
     pub fold: Digest,
+    pub t_through: Time,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -252,6 +253,12 @@ pub struct Publication {
     pub outputs: Vec<ObjectRef>,
     pub drop_markers_below: Option<Pos>,
     pub absorbs_erase: Option<Pos>,
+}
+
+/// Files garbage collection deleted; folded only by the catalog.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Removed {
+    pub names: Vec<ObjectName>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -304,6 +311,7 @@ pub enum Entry<V> {
     Batch(Batch<V>),
     Announce(Announce),
     Publish(Publication),
+    Removed(Removed),
     Claim(Claim),
     Release(Release),
     Hold(Hold),
