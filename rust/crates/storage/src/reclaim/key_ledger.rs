@@ -16,7 +16,6 @@ use std::{
     sync::Arc,
 };
 
-use bytes::Bytes;
 use rtdb_reclaim::{
     EdgeSet, Edges, Epoch, Incarnation, Name, Position, Settled, SourcePosition, Src, State, erase::CondemnedKey,
 };
@@ -50,9 +49,13 @@ pub struct LeasedRoot {
 pub struct LeaseLedger(KeyLedger);
 
 impl LeaseLedger {
-    pub fn database(store: Arc<dyn ObjectStore>, domain: &str, inc: uuid::Uuid, cipher: Arc<Cipher>) -> Result<Self> {
-        let name = format!("data/{domain}/ledger/{}", inc.simple());
-        Ok(Self(KeyLedger { storage: Ledger::in_store(store, ObjectKey::new(name.clone())?), name, cipher }))
+    pub fn database(
+        store: Arc<dyn ObjectStore>,
+        domain: &str,
+        inc: uuid::Uuid,
+        cipher: Arc<Cipher>,
+    ) -> Result<Self> {
+        Ok(Self(KeyLedger::database(store, domain, inc, cipher)?))
     }
 
     pub async fn lease(&self, session: [u8; 16], lease: SessionLease) -> Result<()> { self.0.lease(session, lease).await }
@@ -68,11 +71,13 @@ pub struct GrantSignature {
     /// The signature algorithm's name, as the signer reports it.
     pub algorithm: String,
     /// The signing key's SubjectPublicKeyInfo DER, which `key_digest` hashes.
+    #[serde(default)]
     pub spki: Vec<u8>,
     pub signature: Vec<u8>,
 }
 
 /// A grant as the ledger committed it, with the signature of the holder that committed it.
+#[derive(Debug)]
 pub struct SignedGrant {
     pub grant: CondemnedKey,
     pub signature: GrantSignature,
@@ -81,6 +86,7 @@ pub struct SignedGrant {
 }
 
 /// What a grant request found.
+#[derive(Debug)]
 pub enum Condemned {
     Grant(SignedGrant),
     /// A destruction under an earlier grant was already settled.
@@ -118,13 +124,18 @@ impl KeyLedger {
     }
 
     fn open(store: Arc<dyn ObjectStore>, name: String, cipher: Arc<Cipher>) -> Result<Self> {
-        Ok(Self { storage: Ledger::pruning_in_store(store, ObjectKey::new(name.clone())?), name, cipher })
+        Ok(Self {
+            storage: Ledger::in_store(store, ObjectKey::new(name.clone())?),
+            name,
+            cipher,
+        })
     }
 
     /// Records `key` as allocated by `producer`, so that only `producer` releases it; idempotent.
     pub async fn allocate(&self, epoch: Epoch, producer: Incarnation, key: KeyName) -> Result<()> {
         let name = Name::Key(key);
         self.update(|register| {
+            register.require_available_key(key)?;
             let state = register.state(key.domain);
             if allocated(&state, &name) {
                 return Ok(Step::Keep(()));
@@ -137,6 +148,9 @@ impl KeyLedger {
     /// Replaces `session`'s lease. A lease that has expired stops counting without being removed.
     pub async fn lease(&self, session: [u8; 16], lease: SessionLease) -> Result<()> {
         self.update(|register| {
+            for key in &lease.keys {
+                register.require_available_key(*key)?;
+            }
             if register.sessions.get(&session) == Some(&lease) { return Ok(Step::Keep(())); }
             register.sessions.insert(session, lease.clone());
             Ok(Step::Write(()))
@@ -161,6 +175,9 @@ impl KeyLedger {
     /// The holder's own references to keys another register's owner destroys.
     pub async fn set_foreign_ref(&self, key: KeyName, held: bool) -> Result<()> {
         self.update(|register| {
+            if held {
+                register.require_available_key(key)?;
+            }
             let changed = if held { register.foreign_refs.insert(key) } else { register.foreign_refs.remove(&key) };
             Ok(if changed { Step::Write(()) } else { Step::Keep(()) })
         }).await
@@ -190,19 +207,17 @@ impl KeyLedger {
     /// [`Self::grant_message`]; a retry returns the same grant and signature.
     /// Refuses with `rtdb.storage/key-ledger-session-live` while a live lease or a foreign reference names it.
     pub async fn condemn(
-        &self, epoch: Epoch, producer: Incarnation, key: KeyName, now: Timestamp,
+        &self,
+        epoch: Epoch,
+        producer: Incarnation,
+        key: KeyName,
+        now: Timestamp,
         sign: &(dyn Fn(&[u8]) -> Result<GrantSignature> + Send + Sync),
     ) -> Result<Condemned> {
         let name = Name::Key(key);
         let message = self.grant_message(key);
         self.update(|register| {
             let state = register.state(key.domain);
-            if let Some(grant) = state.retry_grant(&name) {
-                let grant = CondemnedKey::from_committed(&state, grant).map_err(refusal)?;
-                let signature = register.signatures.get(&key).cloned()
-                    .ok_or_else(|| Anomaly::fault("rtdb.storage/key-ledger-grant", "A committed grant carries no signature"))?;
-                return Ok(Step::Keep(Condemned::Grant(SignedGrant { grant, signature, message: message.clone() })));
-            }
             if state.is_settled(&name) {
                 return Ok(Step::Keep(Condemned::Settled));
             }
@@ -210,14 +225,31 @@ impl KeyLedger {
                 return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb.storage/key-ledger-session-live",
                     "A live session lease or foreign reference still names the key"));
             }
-            let state = if allocated(&state, &name) { installed(&state, epoch)? } else { allocate(&state, epoch, producer, key)? };
-            let state = rtdb_reclaim::release_allocation(&state, producer, &name).map_err(refusal)?;
-            let (state, grants) = rtdb_reclaim::grant(state.require_installed(epoch).map_err(refusal)?, &NoEdges::default(),
-                std::slice::from_ref(&name));
-            let grant = grants.into_iter().next().ok_or_else(|| Anomaly::fault("rtdb.storage/key-ledger-grant",
-                "The released key was not eligible for a grant"))?;
+            let (state, grant) = if let Some(grant) = state.retry_grant(&name) {
+                if let Some(signature) = register.signatures.get(&key).filter(|signature| !signature.spki.is_empty()) {
+                    let grant = CondemnedKey::from_committed(&state, grant).map_err(refusal)?;
+                    return Ok(Step::Keep(Condemned::Grant(SignedGrant {
+                        grant, signature: signature.clone(), message: message.clone(),
+                    })));
+                }
+                (installed(&state, epoch)?, grant)
+            } else {
+                let state = if allocated(&state, &name) { installed(&state, epoch)? } else { allocate(&state, epoch, producer, key)? };
+                let state = rtdb_reclaim::release_allocation(&state, producer, &name).map_err(refusal)?;
+                let (state, grants) = rtdb_reclaim::grant(state.require_installed(epoch).map_err(refusal)?, &NoEdges::default(),
+                    std::slice::from_ref(&name));
+                let grant = grants.into_iter().next().ok_or_else(|| Anomaly::fault("rtdb.storage/key-ledger-grant",
+                    "The released key was not eligible for a grant"))?;
+                (state, grant)
+            };
             let condemned = CondemnedKey::from_committed(&state, grant).map_err(refusal)?;
             let signature = sign(&message)?;
+            if signature.spki.is_empty() {
+                return Err(Anomaly::fault(
+                    "rtdb.storage/key-ledger-grant",
+                    "A grant signature must carry the signing key",
+                ));
+            }
             register.put_state(key.domain, state);
             register.signatures.insert(key, signature.clone());
             Ok(Step::Write(Condemned::Grant(SignedGrant { grant: condemned, signature, message: message.clone() })))
@@ -273,6 +305,21 @@ impl KeyLedger {
 }
 
 impl Register {
+    fn require_available_key(&self, key: KeyName) -> Result<()> {
+        if self
+            .states
+            .get(&key.domain.0)
+            .is_some_and(|(state, _)| state.retry_grant(Name::Key(key)).is_some())
+        {
+            return Err(Anomaly::new(
+                AnomalyCategory::NotFound,
+                "rtdb.storage/key-ledger-key-retired",
+                "The key has a committed destruction grant",
+            ));
+        }
+        Ok(())
+    }
+
     fn state(&self, domain: Incarnation) -> State {
         self.states.get(&domain.0).map_or_else(|| State::new(domain), |(state, _)| state.clone())
     }
@@ -329,6 +376,7 @@ struct Wire {
     states: Vec<WireState>,
     sessions: Vec<WireLease>,
     foreign_refs: Vec<WireKey>,
+    #[serde(default)]
     signatures: Vec<(WireKey, GrantSignature)>,
 }
 
@@ -409,8 +457,151 @@ mod tests {
 
     const HOLDER: Incarnation = Incarnation([1; 32]);
 
+    fn sign_test_grant(message: &[u8]) -> Result<GrantSignature> {
+        Ok(GrantSignature {
+            key_digest: [3; 32],
+            algorithm: "test".into(),
+            spki: vec![3],
+            signature: message.to_vec(),
+        })
+    }
+
+    #[test]
+    fn key_ledger_reopens_a_register_written_before_signatures() {
+        let legacy = br#"{"states":[],"sessions":[],"foreign_refs":[]}"#;
+        assert!(Register::decode(legacy, 1).unwrap().signatures.is_empty());
+    }
+
     #[tokio::test]
-    async fn a_lease_writer_leaves_superseded_revisions_for_the_holder_to_prune() {
+    async fn a_current_holder_attests_a_legacy_grant_after_its_references_end() {
+        let store = Arc::new(MemoryStore::default());
+        let ledger = ledger(&store);
+        let key = key(1);
+        let Condemned::Grant(original) = ledger
+            .condemn(2, HOLDER, key, Timestamp(10), &sign_test_grant)
+            .await
+            .unwrap()
+        else {
+            panic!("a new condemnation must grant");
+        };
+        ledger
+            .update(|register| {
+                register.signatures.remove(&key);
+                register.foreign_refs.insert(key);
+                Ok(Step::Write(()))
+            })
+            .await
+            .unwrap();
+        let no_sign = |_: &[u8]| panic!("the caller must not sign here");
+        let error = ledger
+            .condemn(3, HOLDER, key, Timestamp(10), &no_sign)
+            .await
+            .unwrap_err();
+        assert_eq!(error.code, "rtdb.storage/key-ledger-session-live");
+
+        ledger.set_foreign_ref(key, false).await.unwrap();
+        assert!(
+            ledger
+                .condemn(1, HOLDER, key, Timestamp(10), &no_sign)
+                .await
+                .is_err()
+        );
+        let sign = |message: &[u8]| {
+            Ok(GrantSignature {
+                key_digest: [8; 32],
+                algorithm: "test".into(),
+                spki: vec![8],
+                signature: message.to_vec(),
+            })
+        };
+        let Condemned::Grant(attested) = ledger
+            .condemn(3, HOLDER, key, Timestamp(10), &sign)
+            .await
+            .unwrap()
+        else {
+            panic!("the holder must attest the legacy grant");
+        };
+        assert_eq!(attested.grant, original.grant);
+        assert_eq!(attested.signature.key_digest, [8; 32]);
+        assert_eq!(
+            ledger.read().await.unwrap().0.state(key.domain).epoch(),
+            Some(3)
+        );
+        let Condemned::Grant(retry) = ledger
+            .condemn(3, HOLDER, key, Timestamp(10), &no_sign)
+            .await
+            .unwrap()
+        else {
+            panic!("the persisted attestation must be reusable");
+        };
+        assert_eq!(retry.signature, attested.signature);
+    }
+
+    #[tokio::test]
+    async fn a_signature_written_before_spki_is_reattested() {
+        let store = Arc::new(MemoryStore::default());
+        let ledger = ledger(&store);
+        let key = key(1);
+        let Condemned::Grant(original) = ledger
+            .condemn(2, HOLDER, key, Timestamp(10), &sign_test_grant)
+            .await
+            .unwrap()
+        else {
+            panic!("a new condemnation must grant");
+        };
+        let mut wire = serde_json::to_value(&original.signature).unwrap();
+        wire.as_object_mut().unwrap().remove("spki");
+        let legacy: GrantSignature = serde_json::from_value(wire).unwrap();
+        assert!(legacy.spki.is_empty());
+        ledger
+            .update(|register| {
+                register.signatures.insert(key, legacy.clone());
+                Ok(Step::Write(()))
+            })
+            .await
+            .unwrap();
+        let Condemned::Grant(attested) = ledger
+            .condemn(3, HOLDER, key, Timestamp(10), &sign_test_grant)
+            .await
+            .unwrap()
+        else {
+            panic!("the holder must attest the legacy grant with its signing key");
+        };
+        assert_eq!(attested.grant, original.grant);
+        assert_eq!(attested.signature, original.signature);
+        let (register, _) = ledger.read().await.unwrap();
+        assert_eq!(register.signatures.get(&key), Some(&attested.signature));
+        assert_eq!(register.state(key.domain).epoch(), Some(3));
+    }
+
+    #[tokio::test]
+    async fn a_signature_without_the_signing_key_does_not_commit_a_grant() {
+        let store = Arc::new(MemoryStore::default());
+        let ledger = ledger(&store);
+        let key = key(1);
+        let revision = ledger.read().await.unwrap().1.revision();
+        let sign = |message: &[u8]| {
+            let mut signature = sign_test_grant(message)?;
+            signature.spki.clear();
+            Ok(signature)
+        };
+        let error = ledger
+            .condemn(1, HOLDER, key, Timestamp(10), &sign)
+            .await
+            .unwrap_err();
+        assert_eq!(error.code, "rtdb.storage/key-ledger-grant");
+        assert_eq!(ledger.read().await.unwrap().1.revision(), revision);
+        assert!(matches!(
+            ledger
+                .condemn(1, HOLDER, key, Timestamp(10), &sign_test_grant)
+                .await
+                .unwrap(),
+            Condemned::Grant(_)
+        ));
+    }
+
+    #[tokio::test]
+    async fn lease_writers_and_holders_keep_committed_revision_slots() {
         let store = Arc::new(MemoryStore::default());
         let shared: Arc<dyn ObjectStore> = Arc::clone(&store) as Arc<dyn ObjectStore>;
         let worker = LeaseLedger::database(Arc::clone(&shared), "test", uuid::Uuid::from_u128(7), Arc::new(Cipher::new(&[9; 32]).unwrap())).unwrap();
@@ -420,9 +611,84 @@ mod tests {
         for expires in 1..=3 {
             worker.lease([1; 16], SessionLease { expires: Timestamp(expires), roots: BTreeSet::new(), keys: BTreeSet::new() }).await.unwrap();
         }
-        assert_eq!(revisions().await, 3, "a lease writer never deletes");
+        assert_eq!(revisions().await, 3);
         ledger(&store).end_lease([1; 16]).await.unwrap();
-        assert!(revisions().await < 4, "the holder's write prunes what it superseded");
+        assert_eq!(revisions().await, 4);
+    }
+
+    #[tokio::test]
+    async fn a_committed_key_grant_refuses_new_retention() {
+        let store = Arc::new(MemoryStore::default());
+        let (writer, reader) = (ledger(&store), ledger(&store));
+        let retired = key(1);
+        let available = key(2);
+        let Condemned::Grant(grant) = writer
+            .condemn(1, HOLDER, retired, Timestamp(10), &sign_test_grant)
+            .await
+            .unwrap()
+        else {
+            panic!("a new condemnation must grant");
+        };
+        let lease = SessionLease {
+            expires: Timestamp(100),
+            roots: BTreeSet::new(),
+            keys: BTreeSet::from([retired, available]),
+        };
+        let error = reader.lease([7; 16], lease.clone()).await.unwrap_err();
+        assert_eq!(error.code, "rtdb.storage/key-ledger-key-retired");
+        assert!(!writer.named(available, Timestamp(10)).await.unwrap());
+        let error = reader.set_foreign_ref(retired, true).await.unwrap_err();
+        assert_eq!(error.code, "rtdb.storage/key-ledger-key-retired");
+
+        writer.settle(&grant.grant).await.unwrap();
+        let error = reader.lease([7; 16], lease).await.unwrap_err();
+        assert_eq!(error.code, "rtdb.storage/key-ledger-key-retired");
+        let error = reader.allocate(2, HOLDER, retired).await.unwrap_err();
+        assert_eq!(error.code, "rtdb.storage/key-ledger-key-retired");
+        assert!(!writer.named(retired, Timestamp(10)).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn a_live_legacy_lease_defers_an_unsettled_grant_retry() {
+        let store = Arc::new(MemoryStore::default());
+        let ledger = ledger(&store);
+        let key = key(1);
+        let Condemned::Grant(first) = ledger
+            .condemn(1, HOLDER, key, Timestamp(10), &sign_test_grant)
+            .await
+            .unwrap()
+        else {
+            panic!("a new condemnation must grant");
+        };
+        ledger
+            .update(|register| {
+                register.sessions.insert(
+                    [1; 16],
+                    SessionLease {
+                        expires: Timestamp(100),
+                        roots: BTreeSet::new(),
+                        keys: BTreeSet::from([key]),
+                    },
+                );
+                Ok(Step::Write(()))
+            })
+            .await
+            .unwrap();
+
+        let error = ledger
+            .condemn(2, HOLDER, key, Timestamp(99), &sign_test_grant)
+            .await
+            .unwrap_err();
+        assert_eq!(error.code, "rtdb.storage/key-ledger-session-live");
+        let Condemned::Grant(retry) = ledger
+            .condemn(2, HOLDER, key, Timestamp(100), &sign_test_grant)
+            .await
+            .unwrap()
+        else {
+            panic!("the grant retries after the legacy lease expires");
+        };
+        assert_eq!(retry.grant, first.grant);
+        assert_eq!(retry.signature, first.signature);
     }
 
     #[tokio::test]
@@ -462,7 +728,7 @@ mod tests {
         let signed = std::sync::atomic::AtomicUsize::new(0);
         let sign = |message: &[u8]| {
             signed.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            Ok(GrantSignature { key_digest: [3; 32], algorithm: "test".into(), spki: Vec::new(), signature: message.to_vec() })
+            sign_test_grant(message)
         };
         assert_eq!(ledger.condemn(1, HOLDER, key(1), Timestamp(99), &sign).await.unwrap_err().code,
             "rtdb.storage/key-ledger-session-live");

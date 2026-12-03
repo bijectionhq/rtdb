@@ -140,6 +140,21 @@ deferred live_descriptor_objects
     -- A derived file a `Retirement` dropped is in no descriptor and so in no root after the one that dropped it.
     -- See: db/src/domain/collection.rs (DomainStorage::reach)
 
+contract KeyLedgerGrant {
+    @invariant ExclusiveRevision
+        -- A writer updates a key register by claiming the next revision exclusively.
+        -- Every committed revision occupies its slot for the lifetime of the register.
+        -- With server-side offsets, remote head lookup requests one key per revision probe.
+        -- Other remote backends walk the revision prefix once per head lookup.
+
+    @invariant KeyRetention
+        -- A live lease or a foreign reference in the key register retains the named key.
+        -- A committed grant closes the key to allocation, leases and new references in that register.
+        -- The register commits the holder's signature with the grant.
+        -- A retry observes the durable settlement, or reissues an unsettled grant after checking live retention.
+        -- A holder attests a legacy grant missing a signature or signing key at its installed epoch after the same retention check.
+}
+
 ------------------------------------------------------------
 -- XTDB's trie collector
 --

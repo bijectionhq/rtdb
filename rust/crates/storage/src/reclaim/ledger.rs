@@ -45,6 +45,23 @@ pub struct LedgerSnapshot {
     observed: Option<ObservedEntry>,
 }
 
+/// A revision slot addressed by the append-only ledger backend.
+pub struct StoreLedgerRevision(ObjectKey);
+
+impl StoreLedgerRevision {
+    pub fn key(&self) -> &ObjectKey {
+        &self.0
+    }
+
+    pub(crate) fn parse(base: &str, path: &str) -> Option<u64> {
+        let name = path.strip_prefix(base)?.strip_prefix('/')?;
+        if name.len() != 16 {
+            return None;
+        }
+        u64::from_str_radix(name, 16).ok()
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CasOutcome {
     Committed { revision: u64 },
@@ -56,16 +73,9 @@ impl Ledger {
         Self(Arc::new(MemoryLedger::default()))
     }
 
-    /// A register under `base` in any store whose puts are create-only: revision `n` is the object `base/<n>`, and
-    /// creating the next revision is the compare-and-swap. Its writes never delete, so a writer whose store refuses
-    /// deletes can use it; the revisions it supersedes stay until a [`Self::pruning_in_store`] writer removes them.
+    /// An append-only register under `base` that uses the store's exclusive revision create.
     pub fn in_store(store: Arc<dyn crate::ObjectStore>, base: ObjectKey) -> Self {
-        Self(Arc::new(StoreLedger { store, base, prune: false }))
-    }
-
-    /// As [`Self::in_store`], and each write also deletes the revisions below the one it replaced.
-    pub fn pruning_in_store(store: Arc<dyn crate::ObjectStore>, base: ObjectKey) -> Self {
-        Self(Arc::new(StoreLedger { store, base, prune: true }))
+        Self(Arc::new(StoreLedger { store, base }))
     }
 
     pub fn local(store: &LocalStore) -> Self {
@@ -345,42 +355,27 @@ impl Backend for LocalLedger {
 struct StoreLedger {
     store: Arc<dyn crate::ObjectStore>,
     base: ObjectKey,
-    prune: bool,
 }
 
 impl StoreLedger {
     fn key(&self, revision: u64) -> Result<ObjectKey> {
         Ok(ObjectKey::new(format!("{}/{revision:016x}", self.base.as_str()))?)
     }
-
-    async fn revisions(&self) -> Result<Vec<u64>> {
-        let mut revisions: Vec<u64> = self.store.list(Some(&self.base)).await?.iter()
-            .filter_map(|object| object.key.as_str().rsplit('/').next().and_then(|name| u64::from_str_radix(name, 16).ok()))
-            .collect();
-        revisions.sort_unstable();
-        Ok(revisions)
-    }
 }
 
 #[async_trait]
 impl Backend for StoreLedger {
     async fn read(&self) -> Result<Option<ObservedEntry>> {
-        // A writer prunes the revisions below the one it replaced, so a listed revision can be gone by the read;
-        // the newest one still present is then current or about to be replaced, and either way its swap is checked.
-        for revision in self.revisions().await?.into_iter().rev() {
-            match self.store.get_fresh(&self.key(revision)?).await {
-                Ok(bytes) => {
-                    let entry = Entry::decode(bytes)?;
-                    if entry.revision != revision {
-                        return Err(ledger_error("A reclamation ledger revision is stored under another revision's name"));
-                    }
-                    return Ok(Some(ObservedEntry::locked(entry)));
-                }
-                Err(Error::MissingObject(_)) => continue,
-                Err(error) => return Err(error.into()),
-            }
+        let Some(revision) = self.store.latest_ledger_revision(&self.base).await? else {
+            return Ok(None);
+        };
+        let entry = Entry::decode(self.store.get_fresh(&self.key(revision)?).await?)?;
+        if entry.revision != revision {
+            return Err(ledger_error(
+                "A reclamation ledger revision is stored under another revision's name",
+            ));
         }
-        Ok(None)
+        Ok(Some(ObservedEntry::locked(entry)))
     }
 
     async fn cas(
@@ -394,20 +389,13 @@ impl Backend for StoreLedger {
             return Err(ledger_error("A reclamation ledger replacement skips a revision"));
         }
         let next = replacement.revision;
-        let result = match self.store.put(&self.key(next)?, replacement.encode()).await {
+        let slot = StoreLedgerRevision(self.key(next)?);
+        let result = match self.store.create_ledger_revision(&slot, replacement.encode()).await {
             Ok(()) => Ok(true),
             Err(Error::ConflictingObject(_)) => Ok(false),
             Err(error) => Err(error.into()),
         };
         observe_cas(context.as_ref(), expected_revision, next, &result);
-        if self.prune && result.as_ref().is_ok_and(|committed| *committed) {
-            for old in self.revisions().await?.into_iter().take_while(|old| *old < expected_revision) {
-                match self.store.delete(&self.key(old)?).await {
-                    Ok(()) | Err(Error::MissingObject(_)) => {}
-                    Err(error) => return Err(error.into()),
-                }
-            }
-        }
         result
     }
 }
@@ -449,6 +437,110 @@ mod tests {
     async fn memory_ledger_rejects_stale_snapshots() {
         let ledger = Ledger::memory();
         competing_ledger_snapshots(&ledger, &ledger.clone()).await;
+    }
+
+    #[cfg(feature = "remote")]
+    #[tokio::test]
+    async fn store_ledger_conflicts_on_identical_competing_revisions() {
+        let provider = Arc::new(object_store::memory::InMemory::new());
+        let store = Arc::new(crate::remote::RemoteStore::new(provider, None));
+        let ledger = Ledger::in_store(store, ObjectKey::new("ledger").unwrap());
+        let first = ledger.read().await.unwrap();
+        let competing = ledger.read().await.unwrap();
+        let payload = Bytes::from_static(b"revision one");
+        assert_eq!(
+            first.cas(payload.clone()).await.unwrap(),
+            CasOutcome::Committed { revision: 1 }
+        );
+        assert_eq!(competing.cas(payload).await.unwrap(), CasOutcome::Conflict);
+    }
+
+    #[cfg(feature = "remote")]
+    #[tokio::test]
+    async fn store_ledger_finds_the_current_revision_after_legacy_pruning() {
+        use crate::ObjectStore;
+        use futures::TryStreamExt;
+        use object_store::{
+            ListResult, ObjectStore as _,
+            list::{PaginatedListOptions, PaginatedListResult, PaginatedListStore},
+            memory::InMemory,
+            path::Path,
+        };
+
+        struct RevisionPages(Arc<InMemory>);
+
+        #[async_trait::async_trait]
+        impl PaginatedListStore for RevisionPages {
+            async fn list_paginated(
+                &self,
+                prefix: Option<&str>,
+                options: PaginatedListOptions,
+            ) -> object_store::Result<PaginatedListResult> {
+                assert_eq!(options.max_keys, Some(1));
+                let directory = Path::from(prefix.unwrap().trim_end_matches('/'));
+                let after = Path::from(options.offset.unwrap());
+                let object = self
+                    .0
+                    .list_with_offset(Some(&directory), &after)
+                    .try_next()
+                    .await?;
+                Ok(PaginatedListResult {
+                    result: ListResult {
+                        objects: object.into_iter().collect(),
+                        common_prefixes: Vec::new(),
+                    },
+                    page_token: None,
+                })
+            }
+        }
+
+        let provider = Arc::new(InMemory::new());
+        let listing = Arc::new(RevisionPages(provider.clone()));
+        let store =
+            Arc::new(crate::remote::RemoteStore::new(provider, None).with_ledger_listing(listing));
+        let ledger = Ledger::in_store(store.clone(), ObjectKey::new("ledger").unwrap());
+        for revision in 1..=12_u64 {
+            let snapshot = ledger.read().await.unwrap();
+            assert_eq!(
+                snapshot
+                    .cas(Bytes::from(revision.to_string()))
+                    .await
+                    .unwrap(),
+                CasOutcome::Committed { revision },
+            );
+        }
+        for revision in 1..11_u64 {
+            let key = ObjectKey::new(format!("ledger/{revision:016x}")).unwrap();
+            store.delete(&key).await.unwrap();
+        }
+        let snapshot = ledger.read().await.unwrap();
+        assert_eq!(snapshot.revision(), 12);
+        assert_eq!(snapshot.bytes(), Some(&Bytes::from_static(b"12")));
+    }
+
+    #[tokio::test]
+    async fn store_ledger_never_reopens_a_revision_slot() {
+        let store = Arc::new(crate::MemoryStore::default());
+        let ledger = Ledger::in_store(store, ObjectKey::new("ledger").unwrap());
+        let stale = ledger.read().await.unwrap();
+        for revision in 1..=3 {
+            let snapshot = ledger.read().await.unwrap();
+            assert_eq!(
+                snapshot
+                    .cas(Bytes::from(revision.to_string()))
+                    .await
+                    .unwrap(),
+                CasOutcome::Committed { revision }
+            );
+        }
+        assert_eq!(
+            stale
+                .cas(Bytes::from_static(b"stale revision"))
+                .await
+                .unwrap(),
+            CasOutcome::Conflict
+        );
+        assert_eq!(ledger.read().await.unwrap().revision(), 3);
     }
 
     #[tokio::test]

@@ -1,6 +1,10 @@
 use crate::object_store::{ScanFetch, ScanSink};
-use crate::reclaim::allocate::ReservedAllocation;
-use crate::reclaim::{Settled, deletion::{ConfirmedDeletion, GrantedDeletion}};
+use crate::reclaim::{
+    Settled,
+    allocate::ReservedAllocation,
+    deletion::{ConfirmedDeletion, GrantedDeletion},
+    ledger::StoreLedgerRevision,
+};
 use crate::{
     Error, IoRegion, ObjectKey, ObjectObservation, ObjectStore, ReadReservation, Result,
     RetainedBytes, StoredObject,
@@ -10,7 +14,9 @@ use bytes::Bytes;
 use futures::TryStreamExt;
 use object_store::{
     Attribute, GetOptions, GetResult, ObjectMeta, ObjectStore as ProviderStore, ObjectStoreExt,
-    PutMode, PutOptions, path::Path,
+    PutMode, PutOptions,
+    list::{PaginatedListOptions, PaginatedListStore},
+    path::Path,
 };
 use rtdb_types::{
     PhysicalObjectPublication, PhysicalObjectVersion, S3ObjectNamespace, TerminalObjectPublication,
@@ -160,8 +166,28 @@ impl RemoteStore {
 
     /// Uses the owner's I/O region, which must be closed and joined after all store consumers finish.
     /// Every admitted operation remains owned through caller cancellation, including publication cleanup.
-    pub fn new_in(client: Arc<dyn ProviderStore>, prefix: Option<ObjectKey>, io: Arc<IoRegion>) -> Self {
-        Self { objects: Arc::new(RemoteObjects { client, prefix, key_layout: RemoteKeyLayout::Escaped, uploads: None, hide_tombstones: false }), io, cell: false, version_namespace: None, terminal_allocation: None, catalog: None, classic_versions: None, allocation_deletion: None }
+    pub fn new_in(
+        client: Arc<dyn ProviderStore>,
+        prefix: Option<ObjectKey>,
+        io: Arc<IoRegion>,
+    ) -> Self {
+        Self {
+            objects: Arc::new(RemoteObjects {
+                client,
+                prefix,
+                key_layout: RemoteKeyLayout::Escaped,
+                uploads: None,
+                hide_tombstones: false,
+                ledger_listing: None,
+            }),
+            io,
+            cell: false,
+            version_namespace: None,
+            terminal_allocation: None,
+            catalog: None,
+            classic_versions: None,
+            allocation_deletion: None,
+        }
     }
 
     pub fn new_classic_s3(client: Arc<dyn ProviderStore>, prefix: ObjectKey, io: Arc<IoRegion>, key_layout: RemoteKeyLayout) -> Self {
@@ -172,8 +198,28 @@ impl RemoteStore {
 
     /// Cell storage publishes a final object with one conditional provider
     /// write for untracked cell operations.
-    pub fn new_single_put(client: Arc<dyn ProviderStore>, prefix: ObjectKey, io: Arc<IoRegion>) -> Self {
-        Self { objects: Arc::new(RemoteObjects { client, prefix: Some(prefix), key_layout: RemoteKeyLayout::Escaped, uploads: None, hide_tombstones: true }), io, cell: true, version_namespace: None, terminal_allocation: None, catalog: None, classic_versions: None, allocation_deletion: None }
+    pub fn new_single_put(
+        client: Arc<dyn ProviderStore>,
+        prefix: ObjectKey,
+        io: Arc<IoRegion>,
+    ) -> Self {
+        Self {
+            objects: Arc::new(RemoteObjects {
+                client,
+                prefix: Some(prefix),
+                key_layout: RemoteKeyLayout::Escaped,
+                uploads: None,
+                hide_tombstones: true,
+                ledger_listing: None,
+            }),
+            io,
+            cell: true,
+            version_namespace: None,
+            terminal_allocation: None,
+            catalog: None,
+            classic_versions: None,
+            allocation_deletion: None,
+        }
     }
 
     /// Opens a cell store with abortable, journaled publication.
@@ -183,7 +229,14 @@ impl RemoteStore {
         io: Arc<IoRegion>,
         uploads: Arc<dyn PublicationUploads>,
     ) -> Self {
-        let objects = Arc::new(RemoteObjects { client, prefix: Some(prefix), key_layout: RemoteKeyLayout::Escaped, uploads: Some(uploads), hide_tombstones: true });
+        let objects = Arc::new(RemoteObjects {
+            client,
+            prefix: Some(prefix),
+            key_layout: RemoteKeyLayout::Escaped,
+            uploads: Some(uploads),
+            hide_tombstones: true,
+            ledger_listing: None,
+        });
         Self { objects, io, cell: true, version_namespace: None, terminal_allocation: None, catalog: None, classic_versions: None, allocation_deletion: None }
     }
 
@@ -198,6 +251,12 @@ impl RemoteStore {
         let key = crate::reclaim::ledger::LEDGER_KEY;
         let path = self.objects.path_for(&format!(".tmp/{key}"))?;
         crate::reclaim::ledger::Ledger::remote(self.objects.client.clone(), path, self.io.clone())
+    }
+
+    /// Supplies server-side offset pagination for the same provider allocation.
+    pub fn with_ledger_listing(mut self, listing: Arc<dyn PaginatedListStore>) -> Self {
+        Arc::make_mut(&mut self.objects).ledger_listing = Some(listing);
+        self
     }
 
     /// Enables version observations for a store backed by the specified S3 namespace.
@@ -463,6 +522,33 @@ impl ObjectStore for RemoteStore {
     async fn put(&self, key: &ObjectKey, bytes: Bytes) -> Result<()> {
         self.put_with_publication(key, bytes).await.map(drop)
     }
+    async fn create_ledger_revision(
+        &self,
+        revision: &StoreLedgerRevision,
+        bytes: Bytes,
+    ) -> Result<()> {
+        if self.cell {
+            return Err(Error::Closed(
+                "Cell storage requires its publication journal".into(),
+            ));
+        }
+        let key = revision.key().clone();
+        let objects = self.objects.clone();
+        self.io
+            .run_async_sized(bytes.len() as u64, async move {
+                objects.create(&key, bytes).await.map(drop)
+            })
+            .await
+    }
+    async fn latest_ledger_revision(&self, base: &ObjectKey) -> Result<Option<u64>> {
+        self.io
+            .read_async(
+                self.objects.clone(),
+                base.clone(),
+                |objects, base| async move { objects.latest_ledger_revision(&base).await },
+            )
+            .await
+    }
     async fn create_allocated(
         &self,
         allocation: ReservedAllocation,
@@ -567,9 +653,94 @@ struct RemoteObjects {
     key_layout: RemoteKeyLayout,
     uploads: Option<Arc<dyn PublicationUploads>>,
     hide_tombstones: bool,
+    ledger_listing: Option<Arc<dyn PaginatedListStore>>,
 }
 
 impl RemoteObjects {
+    async fn latest_ledger_revision(&self, base: &ObjectKey) -> Result<Option<u64>> {
+        let directory = self.path(base)?;
+        let Some(listing) = &self.ledger_listing else {
+            let mut revisions = self.client.list(Some(&directory));
+            let mut latest = None;
+            while let Some(object) = revisions
+                .try_next()
+                .await
+                .map_err(|error| provider_error(base, error))?
+            {
+                latest = latest.max(StoreLedgerRevision::parse(
+                    directory.as_ref(),
+                    object.location.as_ref(),
+                ));
+            }
+            return Ok(latest);
+        };
+        let Some(mut latest) =
+            Self::ledger_revision_after(listing.as_ref(), base, &directory, 0).await?
+        else {
+            return Ok(None);
+        };
+
+        // Seek ahead by increasing distances, then narrow the first empty range.
+        let mut step = 1u64;
+        let mut bound = loop {
+            if latest == u64::MAX {
+                return Ok(Some(latest));
+            }
+            let candidate = latest.saturating_add(step);
+            let Some(revision) =
+                Self::ledger_revision_after(listing.as_ref(), base, &directory, candidate - 1)
+                    .await?
+            else {
+                break candidate;
+            };
+            latest = revision;
+            step = step.saturating_mul(2);
+        };
+        while bound - latest > 1 {
+            let candidate = latest + (bound - latest) / 2;
+            match Self::ledger_revision_after(listing.as_ref(), base, &directory, candidate - 1)
+                .await?
+            {
+                Some(revision) if revision >= bound => return Ok(Some(revision)),
+                Some(revision) => latest = revision,
+                None => bound = candidate,
+            }
+        }
+        Ok(Some(latest))
+    }
+
+    async fn ledger_revision_after(
+        listing: &dyn PaginatedListStore,
+        base: &ObjectKey,
+        directory: &Path,
+        after: u64,
+    ) -> Result<Option<u64>> {
+        let prefix = format!("{directory}/");
+        let invalid = || Error::Remote {
+            key: base.to_string(),
+            message: "The provider returned an invalid ledger revision".into(),
+        };
+        let page = listing
+            .list_paginated(
+                Some(&prefix),
+                PaginatedListOptions {
+                    offset: Some(format!("{prefix}{after:016x}")),
+                    max_keys: Some(1),
+                    ..Default::default()
+                },
+            )
+            .await
+            .map_err(|error| provider_error(base, error))?;
+        match page.result.objects.as_slice() {
+            [object] => StoreLedgerRevision::parse(directory.as_ref(), object.location.as_ref())
+                .filter(|&revision| revision > after)
+                .map(Some)
+                .ok_or_else(invalid),
+            [] if page.page_token.is_none() => Ok(None),
+            _ => Err(invalid()),
+        }
+    }
+
     async fn published_scan_response(&self, key: &ObjectKey, version: Option<String>, length: u64, range: Range<u64>) -> Result<GetResult> {
         let options = GetOptions::new().with_range(Some(range.clone())).with_version(version.clone());
         let response = match self.read(key, options).await {

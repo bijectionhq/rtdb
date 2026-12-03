@@ -3,7 +3,7 @@ use crate::reclaim::{
     Settled,
     deletion::{ConfirmedDeletion, GrantedDeletion},
     kernel::Incarnation,
-    ledger::{Ledger, ReclamationLedger},
+    ledger::{Ledger, ReclamationLedger, StoreLedgerRevision},
 };
 use crate::sealing::cipher::Cipher;
 use crate::{AppleSync, Error, IoRegion, Result};
@@ -611,6 +611,24 @@ pub trait ObjectStore: Send + Sync {
     }
     /// Publishes an immutable object, accepting an identical existing object as a completed retry.
     async fn put(&self, key: &ObjectKey, bytes: Bytes) -> Result<()>;
+    /// Claims a ledger revision slot exclusively.
+    async fn create_ledger_revision(
+        &self,
+        _revision: &StoreLedgerRevision,
+        _bytes: Bytes,
+    ) -> Result<()> {
+        Err(Error::Closed(
+            "The store has no create-only ledger revision path".into(),
+        ))
+    }
+    async fn latest_ledger_revision(&self, base: &ObjectKey) -> Result<Option<u64>> {
+        Ok(self
+            .list(Some(base))
+            .await?
+            .iter()
+            .filter_map(|object| StoreLedgerRevision::parse(base.as_str(), object.key.as_str()))
+            .max())
+    }
     /// Publishes a fresh allocation, returning a conflict if the name exists.
     async fn create_allocated(
         &self,
@@ -702,6 +720,21 @@ fn checked_range(key: &ObjectKey, range: Range<u64>, length: u64) -> Result<Rang
     Ok(range.start as usize..range.end as usize)
 }
 
+impl MemoryStore {
+    fn create_object(&self, key: ObjectKey, bytes: Bytes) -> Result<()> {
+        let mut objects = self.objects.write();
+        match objects.entry(key) {
+            std::collections::btree_map::Entry::Vacant(slot) => {
+                slot.insert(bytes);
+                Ok(())
+            }
+            std::collections::btree_map::Entry::Occupied(slot) => {
+                Err(Error::ConflictingObject(slot.key().to_string()))
+            }
+        }
+    }
+}
+
 #[async_trait]
 impl ObjectStore for MemoryStore {
     fn open_reclamation_ledger(
@@ -750,22 +783,32 @@ impl ObjectStore for MemoryStore {
         }
     }
 
+    async fn create_ledger_revision(
+        &self,
+        revision: &StoreLedgerRevision,
+        bytes: Bytes,
+    ) -> Result<()> {
+        self.create_object(revision.key().clone(), bytes)
+    }
+
+    async fn latest_ledger_revision(&self, base: &ObjectKey) -> Result<Option<u64>> {
+        let first = ObjectKey::new(format!("{base}/0000000000000000"))?;
+        let last = ObjectKey::new(format!("{base}/ffffffffffffffff"))?;
+        Ok(self
+            .objects
+            .read()
+            .range(first..=last)
+            .rev()
+            .find_map(|(key, _)| StoreLedgerRevision::parse(base.as_str(), key.as_str())))
+    }
+
     async fn create_allocated(
         &self,
         allocation: ReservedAllocation,
         bytes: Bytes,
     ) -> Result<Option<rtdb_types::PhysicalObjectPublication>> {
-        let key = ObjectKey::new(allocation.name().to_string())?;
-        let mut objects = self.objects.write();
-        match objects.entry(key) {
-            std::collections::btree_map::Entry::Vacant(slot) => {
-                slot.insert(bytes);
-                Ok(None)
-            }
-            std::collections::btree_map::Entry::Occupied(slot) => {
-                Err(Error::ConflictingObject(slot.key().to_string()))
-            }
-        }
+        self.create_object(ObjectKey::new(allocation.name().to_string())?, bytes)?;
+        Ok(None)
     }
 
     async fn put_file(&self, key: &ObjectKey, source: &Path) -> Result<()> {
@@ -1568,6 +1611,15 @@ impl ObjectStore for LocalStore {
 
     async fn put(&self, key: &ObjectKey, bytes: Bytes) -> Result<()> {
         self.publish_bytes(key, bytes, WriteMode::ImmutableRetry)
+            .await
+    }
+
+    async fn create_ledger_revision(
+        &self,
+        revision: &StoreLedgerRevision,
+        bytes: Bytes,
+    ) -> Result<()> {
+        self.publish_bytes(revision.key(), bytes, WriteMode::Create)
             .await
     }
 

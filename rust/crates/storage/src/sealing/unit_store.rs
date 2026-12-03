@@ -16,7 +16,10 @@ use super::{
     unit::{self, HEADER_BYTES, UnitHeader},
     unit_keys::UnitKeys,
 };
-use crate::{Error, ObjectKey, ObjectStore, Result, StoredObject, StoredUnit, object_store::sha256};
+use crate::{
+    Error, ObjectKey, ObjectStore, Result, StoredObject, StoredUnit, object_store::sha256,
+    reclaim::ledger::StoreLedgerRevision,
+};
 
 /// Whether `key` names a unit rather than a control object (registry, ledgers, markers, unit keys).
 pub fn is_unit(key: &ObjectKey) -> bool {
@@ -116,6 +119,21 @@ impl ObjectStore for UnitStore {
         self.put_unit(key, bytes).await.map(drop)
     }
 
+    async fn create_ledger_revision(
+        &self,
+        revision: &StoreLedgerRevision,
+        bytes: Bytes,
+    ) -> Result<()> {
+        if is_unit(revision.key()) {
+            return Err(Error::InvalidKey(revision.key().to_string()));
+        }
+        self.inner.create_ledger_revision(revision, bytes).await
+    }
+
+    async fn latest_ledger_revision(&self, base: &ObjectKey) -> Result<Option<u64>> {
+        self.inner.latest_ledger_revision(base).await
+    }
+
     async fn put_file(&self, key: &ObjectKey, source: &Path) -> Result<()> {
         if !is_unit(key) { return self.inner.put_file(key, source).await; }
         self.put_unit_file(key, source).await.map(drop)
@@ -172,7 +190,10 @@ mod tests {
     use rtdb_types::{MemoryBudget, kernel::Incarnation};
 
     use super::*;
-    use crate::MemoryStore;
+    use crate::{
+        MemoryStore,
+        reclaim::ledger::{CasOutcome, Ledger},
+    };
 
     async fn store(generation: KeyName) -> (Arc<MemoryStore>, UnitStore) {
         let raw = Arc::new(MemoryStore::default());
@@ -180,7 +201,40 @@ mod tests {
         service.create(generation).await.unwrap();
         let keys = Arc::new(UnitKeys::new(raw.clone(), service, MemoryBudget::new(usize::MAX)));
         keys.create(generation).await.unwrap();
-        (raw, UnitStore::new(raw.clone(), keys))
+        let units = UnitStore::new(raw.clone(), keys);
+        (raw, units)
+    }
+
+    #[tokio::test]
+    async fn ledger_registers_keep_create_only_control_objects_through_unit_storage() {
+        let generation = KeyName {
+            domain: Incarnation([6; 32]),
+            generation: 1,
+        };
+        let (raw, store) = store(generation).await;
+        let base = ObjectKey::new("data/test/ledger/domain").unwrap();
+        let ledger = Ledger::in_store(Arc::new(store.clone()), base.clone());
+        let writer = ledger.read().await.unwrap();
+        let stale = ledger.read().await.unwrap();
+        let bytes = Bytes::from_static(b"ledger revision");
+        assert_eq!(
+            writer.cas(bytes.clone()).await.unwrap(),
+            CasOutcome::Committed { revision: 1 }
+        );
+        assert_eq!(
+            stale.cas(bytes.clone()).await.unwrap(),
+            CasOutcome::Conflict
+        );
+        assert_eq!(store.latest_ledger_revision(&base).await.unwrap(), Some(1));
+        let snapshot = Ledger::in_store(raw.clone(), base).read().await.unwrap();
+        assert_eq!(snapshot.revision(), 1);
+        assert_eq!(snapshot.bytes(), Some(&bytes));
+
+        let unit_base = ObjectKey::new("~objects/ledger").unwrap();
+        let invalid = Ledger::in_store(Arc::new(store), unit_base.clone());
+        let error = invalid.read().await.unwrap().cas(bytes).await.unwrap_err();
+        assert_eq!(error.code, "rtdb.storage/invalid-key");
+        assert!(raw.list(Some(&unit_base)).await.unwrap().is_empty());
     }
 
     #[tokio::test]

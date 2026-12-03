@@ -199,7 +199,13 @@ impl S3Config {
         Ok(S3Authorization::Rotating { provider, region: configuration.region().map(|region| region.as_ref().to_owned()) })
     }
 
-    fn open_authorized(&self, prefix: ObjectKey, authorization: S3Authorization, io: Arc<IoRegion>, kind: StoreKind) -> Result<Arc<RemoteStore>> {
+    fn open_authorized(
+        &self,
+        prefix: ObjectKey,
+        authorization: S3Authorization,
+        io: Arc<IoRegion>,
+        kind: StoreKind,
+    ) -> Result<Arc<RemoteStore>> {
         let cell = kind == StoreKind::Cell;
         #[cfg(feature = "versioning")]
         let uploads = (cell && io.publication_journal().is_some())
@@ -226,6 +232,12 @@ impl S3Config {
         };
         let ordinary = configure_authorization(builder, authorization)?;
         let region = ordinary.get_config_value(&AmazonS3ConfigKey::Region);
+        let has_ledger_offsets = endpoint.is_none()
+            && ordinary
+                .get_config_value(&AmazonS3ConfigKey::S3Express)
+                .as_deref()
+                != Some("true")
+            && !self.bucket.ends_with("--x-s3");
         let namespace = S3ObjectNamespace {
             bucket: self.bucket.clone(),
             endpoint: endpoint.map(|endpoint| endpoint.to_string()),
@@ -239,7 +251,8 @@ impl S3Config {
                 return Err(Anomaly::incorrect("rtdb.s3/classic-key-scope", "The store and inventory resolve to different S3 namespaces"));
             }
             let client = build_client(ordinary.clone())?;
-            let store = RemoteStore::new_classic_s3(client, prefix, io, layout).with_catalog_ledger()?;
+            let store = RemoteStore::new_classic_s3(client.clone(), prefix, io, layout).with_catalog_ledger()?;
+            let store = if has_ledger_offsets { store.with_ledger_listing(client) } else { store };
             #[cfg(feature = "versioning")]
             let store = {
                 let inventory = Arc::new(classic_inventory.expect("Classic inventory"));
