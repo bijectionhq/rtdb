@@ -36,7 +36,7 @@ The following mechanisms are deleted outright, and nothing keeps them alive for 
 The integration pass made these changes:
 
 - **Node ids.** The contract's `NodeId` is the certificate UUID as a `u128`, not a string. The adapter adds `node_id(rtdb_identity::NodeId)`, `parse_node(&str)` and `node_name(&NodeId)`. Member and route items write the hyphenated UUID, and the agent converts at every boundary.
-- **Keepers TLS.** `Keepers::connect` builds Logkeeper's `transport::NodeIdentity` from the node's in-memory chain, key and trust anchors. The new `Trust::root_store()` supplies the anchors. Nothing reads certificate or key paths.
+- **Keepers TLS.** `Keepers::connect` builds Logkeeper's `transport::NodeIdentity` from the node's in-memory chain, key and trust anchors. The new `Trust::root_store()` supplies the anchors. Nothing reads certificate or key paths. A renewal reaches the keepers in place through `Keepers::renew` (see the Logkeeper adoption pass below).
 - **Lifecycle over the peer channel.** `peer::Request::Lifecycle(application::Request)` and `peer::Answer::Lifecycle(application::Outcome)` were added. Only the `Reconcile` role may send them. The node's `NodeHandler` answers them through `install::answer`.
 - **Node wiring.** `NodeSettings.domain` is the storage domain of the node's pool. `start_node` builds the `Lifecycle` over the agent, the table and the keepers. `rtdb-multi node` takes a new `--domain` flag, and the new `rtdb-multi lifecycle IDENTITY --node ADDR --request JSON` sends one lifecycle request.
 - **Reconciler handler.** `LifecycleHandler::resume(&DueKey, &DueItem, &dyn Acts)` now has one signature for both the reconciler and the forwarder.
@@ -75,8 +75,8 @@ This pass adopts the storage names rtdb-3c landed on `main` (holder lane `8c45bf
 - **Who writes `Forked`.** Storage does.
   The parent's `fork(child, at)` writes the domain's `forks/<child>` marker.
   The child's first `DomainStorage::residence` appends `Forked{parent, at, root}` from that marker as the child log's first record, when the log is empty.
-  The control plane feeds nothing into the child's genesis.
-  It only orders the steps: intent, then `fork`, then genesis, then the first residence after `Live`.
+  The control plane orders the steps: intent, then `fork`, then genesis, then the first residence after `Live`.
+  Since the Logkeeper adoption pass below, it also puts the recorded basis in the child's genesis as its `ForkBasis`.
 - **Fork children are writable.** They open through `residence` and `open_from_root` like any database; the catalog re-incarnates the parent's pages under the child (`BoundedCatalog::reincarnate`, RTDB b9c4a5ed2f).
 - **Collection.** Nodes collect, never workers: a worker's task role may create and read, never delete (SPEC R5, OD-SP14).
   `Agent::run` drives `DomainStorage::collect()` every `domainStorage.collectionInterval` (`AgentOptions::collection_every`, 10 minutes by default), jittered between 0.5 and 1.5 times, and stops when the node's token is cancelled or the agent exits (`multi/src/agent/collect.rs`).
@@ -116,6 +116,24 @@ This pass adopts the storage names rtdb-3c landed on `main` (holder lane `8c45bf
   `D_fork` is `application::LifecycleOptions.fork_depth` (default `FORK_DEPTH = 8`), carried by `NodeSettings.lifecycle` and set by `rtdb-multi node --fork-depth N`.
   The lifecycle timings (`Timing`) now travel in the same options but keep their defaults; no flag sets them yet.
   A name item written before this field reads as depth 0, so a fork child that existed before the cutover counts as a root.
+
+### The Logkeeper fork-basis and renewal pass
+
+This pass adopts Logkeeper main `7d93a78` (fork basis in the root genesis), `bb60e97` (in-place certificate renewal) and `7d907fd` (keepers write the archive root on `Create`). The lockfile pins Logkeeper `9875c7d`.
+
+- **Fork basis in the child's genesis (SPEC §5.7).** `GenesisSpec.fork: Option<ForkBasis{parent, at, image}>` is part of the root bytes, so of the log id.
+  The adapter's `LogSpec` gains `fork: Option<ForkBasis>`; `Keepers::genesis` passes it through and refuses a malformed basis (`parent == 0` or `at == 0`) with `InvalidInput` before any I/O.
+  `HeadLin.fork` exposes `View.fork`: a reader of a child learns its basis from the log.
+  A fork or restore child's genesis carries `ForkBasis{parent: StreamId(parent inc), at: basis.at, image: basis.root}`, built from the recorded `Basis` (`lifecycle::fork_basis`). A create carries `None`.
+- **The incarnation id covers the basis.** `incarnation(&genesis)` is the stream id, so two children with the same nonce and different bases are different logs. Every genesis of a child is built from the basis its intent records:
+  - A fork's request builds the basis first, then the genesis from a fresh nonce and that basis, and records both in `Creating`. Only that request holds the nonce, so only it creates the log; a deadline driver that finds the intent without it takes the orphan abort, as before.
+  - A restore's step 0 builds the basis first, then `to = incarnation(genesis(restore_nonce(from, cut, lineage), basis))`. The `Successor` step reads the recorded basis from `Restoring`, rebuilds the genesis from the same nonce and that basis, and refuses `rtdb.multi/restore-successor` unless it is `to`. A redo after a crash therefore lands on the same log.
+- **The `forks/<child>` marker is a cache.** The child genesis's `ForkBasis` is the authority for its basis. The domain's `forks/<child>` marker, and the `Forked` record the first residence appends from it, must agree with it: a consumer that reads the marker must verify it against `HeadLin.fork` of the child's log (parent incarnation, `at`, root digest) and refuse a mismatch. `DomainStorage::residence` does not check this yet (see Known functional gaps).
+- **Renewal in place (SPEC P6).** `rtdb_journal_logkeeper::Keepers::renew(&rtdb_identity::NodeIdentity) -> io::Result<()>` converts to Logkeeper's `transport::NodeIdentity` and calls Logkeeper's `Keepers::renew`. It refuses another key or other names, and keeps the current chain on any refusal. A handle built with `Keepers::over` has no certificate and returns `Ok`.
+  `rtdb_identity::Renewal::on_renew(InstallHook)` registers a consumer of the chain; `InstallHook = Arc<dyn Fn(&NodeIdentity) -> Result<()> + Send + Sync>`.
+  A renewal counts only once every hook has installed it, and the standing follows the validity the consumers present. If a hook fails, the renewal loop retries the hooks (not the CA) every `Policy.retry`, and the standing stays on the old chain.
+  `rtdb-multi node` registers the keepers' hook right after `Keepers::connect`. Holders therefore never release because of a renewal. `Standing::Release` before expiry stays only as the fallback when renewal, or its install, has failed until `release_lead` before the presented chain expires.
+- **Archive roots.** Since `7d907fd`, keepers write a log's archive root on `Create`. RTDB's create path calls `Keepers::create` and needs no archive bucket access for it.
 
 ### Cell-scoped roles
 
@@ -270,9 +288,8 @@ These were not edited. Each listed file still uses the named mechanism, and rtdb
 
 ## Known functional gaps
 
-- **Certificate renewal and the keepers.** `Keepers` keeps the TLS identity it was connected with. A renewed certificate reaches the keepers only when the node reconnects its handle.
-- **Fork and restore basis.** `GenesisSpec` has no genesis image, so a child's genesis does not carry its parent's top-page digest (SPEC §5.7 step 4).
-  The basis travels in the domain's `forks/<child>` marker and the child's `Forked` record instead, and the name intent records it.
+- **Fork marker verification.** A child's genesis carries its `ForkBasis`, but `DomainStorage::residence` still appends `Forked` from the `forks/<child>` marker without comparing it with `HeadLin.fork`. Storage should verify the marker against the child genesis's basis and refuse a mismatch.
+- **Renewal of other chain copies.** Only the keepers' transport registers an install hook. Any other consumer that copies the chain at startup, rather than reading `NodeIdentity` at each handshake, keeps the old chain until it reconnects.
 - **A restore past the root's hold.** A restore's basis is held for 15 minutes only. If no driver reaches `fork` within that time, the restore reverts to `Live(from)`, and the owner must ask again at a cut that is still retained.
 - **Pool moves.** A move does not check that both pools share a storage domain. The lifecycle cannot map a pool to its domain.
 - **Scripts and docs.** `rust/bench/*recovery*.py`, `rust/bench/local_planned_moves.py`, `rust/README.adoc` and `aws/terraform/rtdb-cluster/README.adoc` still name removed CLI commands. The superseded design docs are marked as such.
