@@ -37,7 +37,7 @@ pub async fn residences(
     let node = identity.node().to_string();
     let gate = crate::format_gate::PoolFormatGate::new(registers.clone(), pool.clone());
     let waker = crate::waker::PoolWaker::new(registers.clone(), pool.clone(), node);
-    let storage = rtdb_server::multi::observed_domain_storage(configuration, &identity.scope(), memory, erasure_observer, cache)
+    let storage = rtdb_server::multi::observed_domain_storage(configuration, &identity.scope(), memory, erasure_observer, cache, lineage_secrets())
         .await?
         .with_waker(waker)
         .with_obligation_sink(obligation_sink)
@@ -53,8 +53,30 @@ pub async fn residences(
 pub async fn jobs(
     configuration: &NodeConfiguration, identity: &NodeIdentity, memory: &Arc<MemoryBudget>, cache: Option<&Arc<DiskCache>>,
 ) -> Result<Arc<dyn JobService>> {
-    let storage = rtdb_server::multi::domain_storage(configuration, &identity.scope(), memory, cache).await?;
+    let storage = rtdb_server::multi::domain_storage(configuration, &identity.scope(), memory, cache, lineage_secrets()).await?;
     Ok(Arc::new(Jobs { storage }))
+}
+
+/// The lineage secrets a node's databases derive their iids from.
+/// TODO(keyring): the provider over keyhome, keyed by lineage, comes with storage's keyring branch. Until then
+/// every open refuses `rtdb/lineage-secrets-unconfigured`, so no database derives iids from a missing secret.
+fn lineage_secrets() -> Arc<dyn rtdb_types::LineageSecrets> { Arc::new(Unconfigured) }
+
+struct Unconfigured;
+
+impl rtdb_types::LineageSecrets for Unconfigured {
+    fn of(&self, _database: [u8; 16]) -> Arc<dyn rtdb_types::LineageSecret> { Arc::new(Unconfigured) }
+}
+
+impl rtdb_types::LineageSecret for Unconfigured {
+    fn lineage_secret(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<[u8; 32]>> + Send + '_>> {
+        Box::pin(async {
+            Err(rtdb_types::Anomaly::unsupported(
+                "rtdb/lineage-secrets-unconfigured",
+                "The node has no key home for its databases' lineage secrets",
+            ))
+        })
+    }
 }
 
 struct DomainResidences {
