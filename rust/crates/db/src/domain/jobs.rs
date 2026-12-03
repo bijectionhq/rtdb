@@ -110,16 +110,22 @@ impl DomainStorage {
         let Some(catalog) = self.root_catalog(inc, root).await? else { return Ok(None); };
         let Some(job) = offered_compaction(&catalog, table, output).await? else { return Ok(None); };
         let Some(value) = self.root_partition(inc, root, Some(std::slice::from_ref(table))).await? else { return Ok(None); };
-        let compactor = SegmentCompactor::new(Arc::clone(&self.store), Arc::new(AtRoot(value)),
+        let compactor = SegmentCompactor::new(self.sealing(inc, root), Arc::new(AtRoot(value)),
             Arc::clone(&self.options.memory), CURRENT_STORAGE_VERSION, StorageEpoch(0), MergeConfig::default())?;
         compactor.execute(&job, cancellation).await.map(Some)
     }
 
-    /// One builder of each artefact kind the domain registers, for database `inc`.
-    fn artefact_builders(&self, inc: Uuid) -> Result<Vec<(String, Arc<dyn ArtefactBuilder>)>> {
+    /// The store a job of `inc` planned at `root` seals its outputs through.
+    fn sealing(&self, inc: Uuid, root: JobRoot) -> Arc<dyn rtdb_storage::ObjectStore> {
+        self.units.sealing(KeyName { domain: crate::head::incarnation(inc), generation: root.generation })
+    }
+
+    /// One builder of each artefact kind the domain registers, for database `inc`, sealing what it builds as a job
+    /// planned at `root` does.
+    fn artefact_builders(&self, inc: Uuid, root: JobRoot) -> Result<Vec<(String, Arc<dyn ArtefactBuilder>)>> {
         self.options.artefact_kinds.iter().map(|kind| {
             let builder = kind.builder(ArtefactDatabase {
-                name: inc.to_string(), store: Arc::clone(&self.store), storage: Arc::clone(&self.options.buffers),
+                name: inc.to_string(), store: self.sealing(inc, root), storage: Arc::clone(&self.buffers),
                 memory: Arc::clone(&self.options.memory), history: None, clock: Arc::clone(&self.options.clock),
             })?;
             Ok((kind.name().to_owned(), builder))
@@ -130,7 +136,7 @@ impl DomainStorage {
     pub async fn artefact_requests(&self, inc: Uuid, root: JobRoot, cancellation: &CancellationToken) -> Result<Vec<JobRequest>> {
         let Some(value) = self.root_partition(inc, root, None).await? else { return Ok(Vec::new()); };
         let mut requests = Vec::new();
-        for (kind, builder) in self.artefact_builders(inc)? {
+        for (kind, builder) in self.artefact_builders(inc, root)? {
             let mut jobs = builder.repairs(&value, cancellation).await?;
             jobs.extend(available_artefact_jobs(value.trie_catalog(), &builder.definitions(&value, cancellation).await?));
             requests.extend(jobs.iter().map(|job| JobRequest::artefact(*inc.as_bytes(), root, job)));
@@ -147,7 +153,7 @@ impl DomainStorage {
         let Some(value) = self.root_partition(inc, root, None).await? else { return Ok(()); };
         let base = value.head()?.catalog.at();
         let basis = value.snapshot().tx_basis().map_or(i64::MIN, |basis| basis.tx_id.0);
-        for (kind, builder) in self.artefact_builders(inc)? {
+        for (kind, builder) in self.artefact_builders(inc, root)? {
             let definitions = builder.retained_definitions(&builder.definitions(&value, cancellation).await?);
             for table in value.snapshot().tables() {
                 let mut records = retired_artefacts(value.trie_catalog(), &table, &kind, &definitions, basis);
@@ -165,7 +171,7 @@ impl DomainStorage {
     async fn build_artefact(&self, inc: Uuid, root: JobRoot, job: &JobKind, cancellation: &CancellationToken) -> Result<Option<PublishRecord>> {
         let JobKind::Artefact { table, kind, .. } = job else { return Ok(None); };
         let Some(value) = self.root_partition(inc, root, None).await? else { return Ok(None); };
-        let Some((_, builder)) = self.artefact_builders(inc)?.into_iter().find(|(name, _)| name == kind) else {
+        let Some((_, builder)) = self.artefact_builders(inc, root)?.into_iter().find(|(name, _)| name == kind) else {
             return Err(unregistered(kind));
         };
         let mut jobs = builder.repairs(&value, cancellation).await?;
@@ -182,7 +188,7 @@ impl DomainStorage {
 
     async fn build_pass(&self, inc: Uuid, root: JobRoot, kind: &str, cancellation: &CancellationToken) -> Result<Option<PublishRecord>> {
         let Some(value) = self.root_partition(inc, root, None).await? else { return Ok(None); };
-        let Some((_, builder)) = self.artefact_builders(inc)?.into_iter().find(|(name, _)| name == kind) else {
+        let Some((_, builder)) = self.artefact_builders(inc, root)?.into_iter().find(|(name, _)| name == kind) else {
             return Err(unregistered(kind));
         };
         let captured = Captured::new(cancellation);
@@ -253,7 +259,8 @@ impl DomainStorage {
 impl MultiDatabase {
     /// The root a holder plans jobs at: its newest announced one.
     pub fn job_root(&self) -> Option<JobRoot> {
-        self.state().newest_root().map(|root| JobRoot { through: root.announce.through.0, digest: root.announce.root })
+        self.state().newest_root()
+            .map(|root| JobRoot { through: root.announce.through.0, digest: root.announce.root, generation: self.state().generation })
     }
 
     /// Decides a worker's reply and appends it through the write pipeline when the catalog applies it.

@@ -25,11 +25,13 @@ use crate::{ArtefactDefinition, ArtefactJob, CompactionJob, job::available_jobs}
 /// The longest frame either side reads. A `Publish` names a few output descriptors.
 pub const MAX_FRAME_BYTES: u32 = 16 << 20;
 
-/// The announced root a job was planned at.
+/// The announced root a job was planned at, and the holder's current key generation, which the job seals its outputs
+/// under. The holder created that generation's unit key before planning, so a worker never needs to create one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct JobRoot {
     pub through: u64,
     pub digest: [u8; 32],
+    pub generation: u64,
 }
 
 /// A job, by its identity at its root.
@@ -203,7 +205,7 @@ mod tests {
 
     fn request(output: &str) -> JobRequest {
         JobRequest {
-            incarnation: [1; 16], root: JobRoot { through: 9, digest: [2; 32] },
+            incarnation: [1; 16], root: JobRoot { through: 9, digest: [2; 32], generation: 1 },
             job: JobKind::Compaction { table: TableRef::new("public", "docs"), output: output.into() },
         }
     }

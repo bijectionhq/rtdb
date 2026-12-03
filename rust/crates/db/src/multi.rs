@@ -193,7 +193,8 @@ pub struct MultiOptions {
     /// Signed time, which admits timed Store writes.
     pub stamps: Arc<dyn crate::StampSource>,
     pub ledgers: Arc<crate::domain::Ledgers>,
-    pub unit_keys: Arc<rtdb_storage::sealing::unit_keys::UnitKeys>,
+    /// The domain's units, which a writer seals through `sealing`.
+    pub units: rtdb_storage::sealing::unit_store::UnitStore,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -345,7 +346,7 @@ impl MultiDatabase {
             store: Arc::clone(&store), cache: flush::page_cache(options.cache_bytes, &options.memory), memory: Arc::clone(&options.memory),
             fold_meta_limits: options.fold_meta_limits,
         };
-        let flush_cut = FlushCut::new(&options.limits, options.flush_max_age, Arc::clone(&store), Arc::clone(&options.memory));
+        let flush_cut = FlushCut::new(&options.limits, options.flush_max_age, Arc::clone(&options.memory));
         let unannounced = UnannouncedBudget::new(options.limits)?;
         let decision_clock = Arc::new(rtdb_tx::StampDecisionClock::new(Arc::clone(&options.stamps), *options.database.as_bytes()));
         Ok(Self {
@@ -376,7 +377,7 @@ impl MultiDatabase {
     /// Creates the incarnation's first key generation and token keys; both are idempotent.
     pub(crate) async fn create_keys(&self) -> Result<()> {
         self.stream.create_keys().await?;
-        self.options.unit_keys.create(self.stream.keys.name(1)).await?;
+        self.options.units.keys().create(self.stream.keys.name(1)).await?;
         self.token_keys.install(&self.stream.keys, 1).await
     }
 

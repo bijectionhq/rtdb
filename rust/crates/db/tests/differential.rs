@@ -9,7 +9,7 @@ use std::time::Duration;
 use journal_contract::{MemoryJournal, Principal};
 use rtdb_crypt::{LocalKeyService, StorageDomain};
 use rtdb_db::{DomainOptions, DomainStorage, MultiDatabase, SignedTime, StampSource};
-use rtdb_storage::{MemoryStore, cache::BufferPool};
+use rtdb_storage::MemoryStore;
 use rtdb_stream_journal::{
     CellId, CellLimits, ClaimKind, Durability, Epoch, Keepers, LogHandle, LogSpec, NodeId, PoolId, Scope, StreamConfig,
 };
@@ -101,7 +101,6 @@ async fn multi_route() -> [(Documents, Documents); 2] {
     let time = Arc::new(AtomicI64::new(10));
     let clock = Arc::clone(&time);
     let memory = MemoryBudget::new(64 << 20);
-    let buffers = Arc::new(BufferPool::new(store.clone(), 1 << 20));
     let options = DomainOptions {
         drift_micros: 5,
         limits: rtdb_index::catalog::Limits { unannounced_bytes: 64 << 20, l0_files_per_table: 64 },
@@ -109,7 +108,7 @@ async fn multi_route() -> [(Documents, Documents); 2] {
         flush_max_age: Duration::ZERO,
         cache_bytes: 1 << 20,
         memory: Arc::clone(&memory),
-        buffers: Arc::clone(&buffers),
+        buffer_bytes: 1 << 20,
         clock: Arc::new(move || Timestamp(clock.load(Ordering::SeqCst))),
 collection_grace: Duration::from_secs(60),
 retired_generation_grace: Duration::from_secs(60),
@@ -117,6 +116,7 @@ retired_generation_grace: Duration::from_secs(60),
         stamps: Arc::new(NoStamps),
     };
     let storage = DomainStorage::new(StorageDomain::new("test").unwrap(), store.clone(), Arc::new(LocalKeyService::default()), options).unwrap();
+    let buffers = storage.buffers();
     let journal = MemoryJournal::new();
     let keepers = Keepers::over(Arc::new(journal.handle(Principal::node([1; 32], NodeId(1), scope()))),
         rtdb_stream_journal::JournalId(1), NodeId(1), scope(), LIMITS);

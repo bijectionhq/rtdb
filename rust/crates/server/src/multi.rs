@@ -9,7 +9,7 @@ mod storage {
 
     use rtdb_db::{DomainOptions, DomainStorage, StampSource};
     use rtdb_index::{catalog::Limits, fold_meta::FoldMetaLimits};
-    use rtdb_storage::{IoRegion, ObjectKey, cache::BufferPool};
+    use rtdb_storage::{IoRegion, ObjectKey};
     use rtdb_types::{Anomaly, MemoryBudget, Result, Timestamp};
 
     use crate::config::NodeConfiguration;
@@ -43,7 +43,7 @@ mod storage {
             flush_max_age: FLUSH_MAX_AGE,
             cache_bytes: DATABASE_CACHE_BYTES,
             memory: memory.scope(),
-            buffers: Arc::new(BufferPool::new(Arc::clone(&store), BUFFER_BYTES)),
+            buffer_bytes: BUFFER_BYTES,
             clock: Arc::new(|| Timestamp(chrono::Utc::now().timestamp_micros())),
             stamps,
             collection_grace: settings.collection_grace,

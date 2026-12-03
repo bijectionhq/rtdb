@@ -36,6 +36,10 @@ impl UnitStore {
         Self { inner, keys, sealing: None }
     }
 
+    pub fn keys(&self) -> &Arc<UnitKeys> {
+        &self.keys
+    }
+
     /// The same store, sealing the units it writes under `generation`.
     pub fn sealing(&self, generation: KeyName) -> Arc<dyn ObjectStore> {
         Arc::new(Self { sealing: Some(generation), ..self.clone() })

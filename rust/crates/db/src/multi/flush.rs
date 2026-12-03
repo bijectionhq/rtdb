@@ -29,7 +29,6 @@ const CATALOG_CODEC: u64 = 1;
 /// It holds no journal state; the applied `Announce` positions live on `Committed`, where followers fold them too.
 pub(crate) struct FlushCut {
     policy: FlushPolicy,
-    store: Arc<dyn ObjectStore>,
     memory: Arc<MemoryBudget>,
 }
 
@@ -49,8 +48,8 @@ pub struct Parked {
 }
 
 impl FlushCut {
-    pub(crate) fn new(limits: &Limits, max_age: Duration, store: Arc<dyn ObjectStore>, memory: Arc<MemoryBudget>) -> Self {
-        Self { policy: FlushPolicy::for_budget(limits.unannounced_bytes, max_age), store, memory }
+    pub(crate) fn new(limits: &Limits, max_age: Duration, memory: Arc<MemoryBudget>) -> Self {
+        Self { policy: FlushPolicy::for_budget(limits.unannounced_bytes, max_age), memory }
     }
 
     pub(crate) fn due(&self, head: &HeadState, now: Timestamp, trigger: Trigger) -> bool {
@@ -65,7 +64,8 @@ impl FlushCut {
 
     /// Writes the L0 files of every live row, and returns the cut's `hi` and one `Publish` per table.
     /// Nothing is appended here: the files are durable objects that only an applied `Announce` makes reachable.
-    pub(crate) async fn write(&self, head: &HeadState) -> Result<Option<(TransactionKey, Vec<Record>)>> {
+    /// `store` seals the files under the writer's current generation.
+    pub(crate) async fn write(&self, head: &HeadState, store: &Arc<dyn ObjectStore>) -> Result<Option<(TransactionKey, Vec<Record>)>> {
         let live = head.live();
         let Some(hi) = live.latest_completed_tx() else { return Ok(None) };
         let frozen = live.freeze(hi)?;
@@ -74,7 +74,7 @@ impl FlushCut {
         }
         let through = Pos(u64::try_from(hi.tx_id.0).map_err(|_| Anomaly::fault("rtdb/flush", "A live batch precedes the journal"))?);
         let mut records = Vec::new();
-        for mut wire in flush_cut(&frozen, through, &head.catalog, &self.store, &self.memory).await? {
+        for mut wire in flush_cut(&frozen, through, &head.catalog, store, &self.memory).await? {
             let outputs = std::mem::take(&mut wire.outputs);
             let mut publication = Publication::try_from(wire)?;
             publication.outputs = outputs.iter().cloned().map(ObjectRef::try_from).collect::<Result<_>>()?;
@@ -87,9 +87,10 @@ impl FlushCut {
     /// one by the cut `hi` it flushed.
     pub(crate) async fn announce(
         &self, catalog: &BoundedCatalog, since: &BoundedCatalog, hi: TransactionKey, keys: Vec<KeyName>, chain: Digest,
+        store: &Arc<dyn ObjectStore>,
     ) -> Result<Announce> {
         let through = Pos(u64::try_from(hi.tx_id.0).map_err(|_| Anomaly::fault("rtdb/flush", "A live batch precedes the journal"))?);
-        let root = write_root(catalog, since, through, &self.store).await?;
+        let root = write_root(catalog, since, through, store).await?;
         Ok(Announce { through, root: root.digest, codec: CATALOG_CODEC, keys, chain, fold: catalog.fold_digest(), t_through: hi.system_time })
     }
 }
@@ -121,7 +122,7 @@ impl MultiDatabase {
             if !self.flush_cut.due(&head, (self.clock)(), trigger) {
                 return Ok(None);
             }
-            let Some((hi, publications)) = self.flush_cut.write(&head).await? else {
+            let Some((hi, publications)) = self.flush_cut.write(&head, &self.sealing()).await? else {
                 return Ok(None);
             };
             // Read-back folds each `Publish`; the catalog then sits at the last of them, which is what the `Announce` names.
@@ -143,9 +144,9 @@ impl MultiDatabase {
             Some(since) => Arc::clone(since),
             None => Arc::clone(&crate::head::empty(self.options.database, &self.catalogs).catalog),
         };
-        let keys = vec![KeyName { domain: crate::head::incarnation(self.options.database), generation: state.generation }];
+        let keys = self.root_keys(&catalog);
         let chain = self.chain_at_head().await?;
-        let announce = self.flush_cut.announce(&catalog, &since, hi, keys, chain).await?;
+        let announce = self.flush_cut.announce(&catalog, &since, hi, keys, chain, &self.sealing()).await?;
         self.register_roots(tenure, Some(&announce)).await?;
         self.append_group(tenure, vec![Record::Announce(announce)]).await
     }
@@ -198,6 +199,22 @@ impl MultiDatabase {
         Ok(Parked { through, root, announce_at: Pos(self.state().coordinates.position(at)?) })
     }
 
+    /// The generations a root of `image` announced now needs: the current one, which seals the journal after it and the
+    /// pages it writes; every one its live files are sealed under; and, since an unchanged page keeps the generation it
+    /// was written under, every one the newest root already named.
+    pub(super) fn root_keys(&self, image: &BoundedCatalog) -> Vec<KeyName> {
+        let state = self.state();
+        let current = KeyName { domain: crate::head::incarnation(self.options.database), generation: state.generation };
+        let pages = state.announces.iter().flat_map(|(_, newest)| newest.announce.keys.iter().copied());
+        let keys: std::collections::BTreeSet<_> = std::iter::once(current).chain(image.fold().sealed_keys()).chain(pages).collect();
+        keys.into_iter().collect()
+    }
+
+    /// The store this writer's units are sealed through: under its current generation.
+    pub(super) fn sealing(&self) -> Arc<dyn ObjectStore> {
+        self.options.units.sealing(KeyName { domain: crate::head::incarnation(self.options.database), generation: self.state().generation })
+    }
+
     /// Re-announces the newest root under the current generation until no retained root names `retired`.
     /// Only a parked head is re-announced: with rows live, the next two flushes drain it instead.
     pub(super) async fn reannounce_past(&mut self, tenure: Tenure, retired: KeyName) -> Result<()> {
@@ -215,9 +232,11 @@ impl MultiDatabase {
             {
                 return Ok(());
             }
-            let current = KeyName { domain: crate::head::incarnation(self.options.database), generation: state.generation };
             let mut announce = newest.announce;
-            announce.keys = vec![current];
+            announce.keys = self.root_keys(head.catalog.as_ref());
+            if announce.keys.contains(&retired) {
+                return Ok(());
+            }
             self.append_group(tenure, vec![Record::Announce(announce)]).await?;
             self.trim_to_recovery_roots(tenure).await?;
             self.register_roots(tenure, None).await?;

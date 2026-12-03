@@ -65,14 +65,13 @@ impl Cell {
             flush_max_age: Duration::ZERO,
             cache_bytes: 1 << 20,
             memory,
-            buffers: Arc::new(rtdb_storage::cache::BufferPool::new(store.clone(), 1 << 20)),
+            buffer_bytes: 1 << 20,
             clock: Arc::new(move || Timestamp(clock.load(Ordering::SeqCst))),
     collection_grace: Duration::from_secs(60),
     retired_generation_grace: Duration::from_secs(60),
             artefact_kinds: vec![Arc::new(rtdb_maintenance::EntityHistoryArtefacts)],
             stamps: stamps.clone(),
         };
-        let buffers = Arc::clone(&options.buffers);
         let short = DomainOptions { flush_max_age: Duration::from_secs(1), ..options.clone() };
         assert_eq!(DomainStorage::new(StorageDomain::new("test").unwrap(), store.clone(), Arc::new(LocalKeyService::default()), short)
             .err().map(|error| error.code), Some("rtdb.multi/collection-grace".into()),
@@ -83,7 +82,6 @@ impl Cell {
             "a retired generation must outlast collection's grace");
         let storage = DomainStorage::new(StorageDomain::new("test").unwrap(), store.clone(),
             Arc::new(LocalKeyService::default()), options).unwrap();
-        assert!(Arc::ptr_eq(&storage.buffers(), &buffers));
         Self { stamps, journal: MemoryJournal::new(), store, time, storage }
     }
 
@@ -168,11 +166,10 @@ async fn rotation_moves_writes_to_the_next_generation_and_a_grant_destroys_the_o
     assert_eq!(writer.destroy_retired_generation(&condemn(old)).await.unwrap_err().code, "rtdb.store/key-retirement-early");
     cell.at(receipt.unreadable_by.0);
     assert_eq!(writer.destroy_retired_generation(&condemn(keys.name(2))).await.unwrap_err().code, "rtdb.store/key-grant");
-    writer.destroy_retired_generation(&condemn(old)).await.unwrap();
-    writer.destroy_retired_generation(&condemn(old)).await.unwrap();
-    assert!(keys.destroyed(1).await.unwrap());
-    assert!(!keys.destroyed(2).await.unwrap());
-    assert!(writer.tx_status(&[1; 16]).await.is_ok(), "rows written before the rotation read from roots under the new generation");
+    assert_eq!(writer.destroy_retired_generation(&condemn(old)).await.unwrap_err().code, "rtdb/key-rotation-pending",
+        "the files and pages written before the rotation are still sealed under the old generation");
+    assert!(!keys.destroyed(1).await.unwrap());
+    assert!(writer.tx_status(&[1; 16]).await.is_ok());
 
     let writer = writer.with_row_custody().unwrap();
     assert!(writer.write_features().contains(&rtdb_tx::transact::ROW_CUSTODY));
@@ -439,6 +436,36 @@ async fn collection_deletes_an_unreachable_file_only_after_the_grace_period() {
     cell.at(10 + 60_000_005);
     assert_eq!(cell.storage.collect().await.unwrap().deleted, 1);
     assert!(cell.store.get(&stray).await.is_err());
+}
+
+#[tokio::test]
+async fn after_rotation_flushes_and_compactions_seal_under_the_new_generation() {
+    use rtdb_maintenance::jobs::{JobBuilder, JobKind};
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, &log, 1).await;
+    let keys = writer.stream.keys.clone();
+    let sealed = |writer: &MultiDatabase| writer.state().transactions.head().catalog.fold().sealed_keys()
+        .collect::<std::collections::BTreeSet<_>>();
+    writer.transact(&put(1, 1, "before")).await.unwrap();
+    writer.flush().await.unwrap().expect("live rows are due");
+    assert_eq!(sealed(&writer), [keys.name(1)].into());
+
+    writer.rotate_keys().await.unwrap();
+    writer.transact(&put(2, 2, "after")).await.unwrap();
+    writer.flush().await.unwrap().expect("live rows are due");
+    assert_eq!(sealed(&writer), [keys.name(1), keys.name(2)].into(), "the new flush is sealed under the new generation");
+
+    let root = writer.job_root().expect("an announced root");
+    assert_eq!(root.generation, 2, "a job seals under the holder's current generation");
+    let request = cell.storage.compaction_requests(DATABASE, root).await.unwrap().into_iter()
+        .find(|request| matches!(&request.job, JobKind::Compaction { table: offered, .. } if *offered == table()))
+        .expect("the flushed L0 files are offered for compaction");
+    let built = crate::domain::DomainJobs(&cell.storage).build(&request, &tokio_util::sync::CancellationToken::new())
+        .await.unwrap().expect("the root offers the job");
+    let generations = built.wire().outputs.iter().flat_map(rtdb_index::catalog::publish::sealed_under)
+        .collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(generations, [(keys.name(2).domain.0, 2)].into(), "the compaction output is sealed under the new generation");
 }
 
 #[tokio::test]
@@ -804,9 +831,8 @@ async fn a_retired_generation_is_destroyed_after_its_grace_once_the_last_root_na
         writer.transact(&put(key, key, "after")).await.unwrap();
         writer.retained_root(None).await.unwrap();
     }
-    assert!(keys.destroyed(1).await.unwrap(), "the flush that dropped the last root naming it destroyed it");
-    assert!(!keys.destroyed(2).await.unwrap());
-    assert_eq!(writer.reclaim_keys().await.unwrap(), crate::ReclaimedKeys::default());
+    assert!(!keys.destroyed(1).await.unwrap(), "the files flushed before the rotation are still sealed under it");
+    assert!(cell.storage.collect().await.unwrap().named_generations.contains(&keys.name(1)));
     assert!(writer.tx_status(&[1; 16]).await.is_ok());
 }
 
@@ -822,12 +848,9 @@ async fn an_idle_database_drains_its_retired_generation_once_the_grace_has_passe
     assert_eq!(writer.reclaim_keys().await.unwrap().retired_generation, None, "the deadline has not passed");
 
     cell.at(receipt.unreadable_by.0 + 61_000_000);
-    assert_eq!(writer.reclaim_keys().await.unwrap().retired_generation, Some(1), "no write arrives, yet the generation drains");
-    assert!(keys.destroyed(1).await.unwrap());
-    let current = keys.name(2);
-    let (previous, newest) = writer.state().announces.clone().unwrap();
-    assert!(previous.iter().chain([&newest]).all(|announced| announced.announce.keys == [current]),
-        "every retained root names only the current generation");
+    assert_eq!(writer.reclaim_keys().await.unwrap().retired_generation, None,
+        "the root's files and pages are still sealed under the retired generation, so re-announcing cannot drain it");
+    assert!(!keys.destroyed(1).await.unwrap());
     assert!(writer.tx_status(&[1; 16]).await.is_ok());
 }
 
@@ -1002,7 +1025,7 @@ async fn a_holder_reaches_a_worker_over_mutual_tls_and_a_peer_of_another_cell_is
         async move { storage.serve_jobs(listener, tls, cancellation).await }
     });
     let request = JobRequest {
-        incarnation: *DATABASE.as_bytes(), root: JobRoot { through: 1, digest: [0; 32] },
+        incarnation: *DATABASE.as_bytes(), root: JobRoot { through: 1, digest: [0; 32], generation: 1 },
         job: JobKind::Compaction { table: table(), output: "unplanned".into() },
     };
     assert!(matches!(holder_jobs.dispatch(request.clone()).await.unwrap(), Some(JobReply::NotOffered)),

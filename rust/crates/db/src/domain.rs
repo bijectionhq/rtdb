@@ -6,7 +6,7 @@
 use std::{sync::Arc, time::Duration};
 
 use rtdb_crypt::KeyService;
-use rtdb_storage::{reclaim::key_ledger::{KeyLedger, LeaseLedger, SessionLease}, sealing::{cipher::Cipher, unit_keys::UnitKeys}};
+use rtdb_storage::{reclaim::key_ledger::{KeyLedger, LeaseLedger, SessionLease}, cache::BufferPool, sealing::{cipher::Cipher, unit_keys::UnitKeys, unit_store::UnitStore}};
 use rtdb_store::{DatabaseKeys, ObjectKey, ObjectStore};
 use rtdb_stream_journal::{Epoch, LogHandle};
 use rtdb_types::{Result, Timestamp};
@@ -45,7 +45,8 @@ pub struct DomainOptions {
     pub flush_max_age: Duration,
     pub cache_bytes: u64,
     pub memory: Arc<rtdb_types::MemoryBudget>,
-    pub buffers: Arc<rtdb_storage::cache::BufferPool>,
+    /// The bytes of the buffer pool every residence of the domain reads its units through.
+    pub buffer_bytes: usize,
     pub clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
     /// Signed time from the cell's keepers (`Keepers::stamp`).
     pub stamps: Arc<dyn crate::StampSource>,
@@ -81,7 +82,8 @@ pub struct DomainStorage {
     keys: Arc<dyn KeyService>,
     options: DomainOptions,
     ledger_key: Arc<tokio::sync::OnceCell<Arc<Cipher>>>,
-    unit_keys: Arc<UnitKeys>,
+    units: UnitStore,
+    buffers: Arc<BufferPool>,
 }
 
 impl DomainStorage {
@@ -107,12 +109,15 @@ impl DomainStorage {
                 "retired_generation_grace must be at least collection_grace"));
         }
         let unit_keys = Arc::new(UnitKeys::new(Arc::clone(&store), Arc::clone(&keys), Arc::clone(&options.memory)));
-        Ok(Self { domain, store, keys, options, ledger_key: Arc::default(), unit_keys })
+        let units = UnitStore::new(store, unit_keys);
+        let store: Arc<dyn ObjectStore> = Arc::new(units.clone());
+        let buffers = Arc::new(BufferPool::new(Arc::clone(&store), options.buffer_bytes));
+        Ok(Self { domain, store, keys, options, ledger_key: Arc::default(), units, buffers })
     }
 
     /// The buffer pool every residence of the domain reads its objects through.
     pub fn buffers(&self) -> Arc<rtdb_storage::cache::BufferPool> {
-        Arc::clone(&self.options.buffers)
+        Arc::clone(&self.buffers)
     }
 
     pub fn domain(&self) -> DomainId {
@@ -144,9 +149,9 @@ impl DomainStorage {
             collection_grace: self.options.collection_grace,
             cache_bytes: self.options.cache_bytes,
             memory: Arc::clone(&self.options.memory),
-            buffers: Arc::clone(&self.options.buffers),
+            buffers: Arc::clone(&self.buffers),
             stamps: Arc::clone(&self.options.stamps),
-            unit_keys: Arc::clone(&self.unit_keys),
+            units: self.units.clone(),
             ledgers: Arc::new(match holder {
                 Some((_, signer)) => Ledgers::Holder(HolderLedgers {
                     database: KeyLedger::database(Arc::clone(&self.store), self.domain.as_str(), inc, Arc::clone(&cipher))?,

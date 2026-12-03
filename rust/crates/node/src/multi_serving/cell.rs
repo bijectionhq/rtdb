@@ -42,7 +42,6 @@ impl TestCell {
         store: Arc<dyn ObjectStore>, clock: Arc<dyn Fn() -> Timestamp + Send + Sync>, stamps: Arc<dyn StampSource>,
     ) -> Self {
         let memory = MemoryBudget::new(64 << 20);
-        let buffers = Arc::new(BufferPool::new(store.clone(), 1 << 20));
         let options = DomainOptions {
             drift_micros: 1,
             limits: Limits { unannounced_bytes: 16 << 20, l0_files_per_table: 64 },
@@ -50,7 +49,7 @@ impl TestCell {
             flush_max_age: Duration::from_secs(60),
             cache_bytes: 1 << 20,
             memory: Arc::clone(&memory),
-            buffers: Arc::clone(&buffers),
+            buffer_bytes: 1 << 20,
             stamps,
             clock,
             collection_grace: Duration::from_secs(5 * 60),
@@ -58,7 +57,7 @@ impl TestCell {
             artefact_kinds: Vec::new(),
         };
         let storage = DomainStorage::new(StorageDomain::new("test").unwrap(), store, Arc::new(LocalKeyService::default()), options).unwrap();
-        Self { journal: MemoryJournal::new(), memory, buffers, storage }
+        Self { journal: MemoryJournal::new(), memory, buffers: storage.buffers(), storage }
     }
 
     /// `log` as node `node` of the cell opens it.

@@ -72,18 +72,19 @@ impl FreshNames {
 }
 
 impl SegmentCompactor {
-    /// Writes a finished output file under a fresh name and describes it by that name and its content digest.
+    /// Writes a finished output file under a fresh name, sealed if the store seals, and describes it by that name, the
+    /// digest of the bytes stored and its plaintext length.
     pub(super) async fn put_fresh(&self, names: &mut FreshNames, path: &Path) -> Result<publication::PhysicalObject> {
         let name = names.next();
-        let (digest, length) = file_digest(path).await?;
         let key = ObjectKey::new(name.to_string()).map_err(crate::invalid)?;
-        self.store.put_file(&key, path).await.map_err(|error| {
+        let stored = self.store.put_unit_file(&key, path).await.map_err(|error| {
             rtdb_types::Anomaly::from(error).with_context("key", key.to_string().into()).with_context("operation", "put_file".into())
         })?;
-        Ok(publication::PhysicalObject { sealed: None,
+        Ok(publication::PhysicalObject {
+            sealed: rtdb_format::sealed_under(stored.sealed),
             name: Some(ObjectName { incarnation: legacy_incarnation(name.incarnation), seq: name.sequence }.into()),
-            sha256: Some(digest.to_vec()),
-            length: Some(length),
+            sha256: Some(stored.sha256.to_vec()),
+            length: Some(stored.length),
             version: None,
         })
     }
@@ -218,22 +219,4 @@ mod tests {
     }
 }
 
-async fn file_digest(path: &Path) -> Result<([u8; 32], u64)> {
-    use sha2::Digest as _;
-    use std::io::Read as _;
-    let path = path.to_path_buf();
-    tokio::task::spawn_blocking(move || {
-        let mut file = std::fs::File::open(&path).map_err(crate::invalid)?;
-        let mut hash = sha2::Sha256::new();
-        let mut buffer = vec![0; 1 << 16];
-        let mut length = 0u64;
-        loop {
-            let read = file.read(&mut buffer).map_err(crate::invalid)?;
-            if read == 0 { break; }
-            hash.update(&buffer[..read]);
-            length += read as u64;
-        }
-        Ok((hash.finalize().into(), length))
-    }).await.map_err(crate::invalid)?
-}
 

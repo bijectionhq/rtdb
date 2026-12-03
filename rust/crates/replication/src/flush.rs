@@ -1,5 +1,4 @@
 use std::collections::BTreeMap;
-use std::io::Read;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -18,7 +17,7 @@ use rtdb_index::catalog::{BoundedCatalog, page_key};
 use rtdb_index::{
     BlockPages, FrozenLive, IndexBatch, LiveTable, StoredEvent, StoredOperation, TableWrite,
 };
-use rtdb_storage::{ObjectKey, ObjectStore, reclaim::names::legacy_incarnation};
+use rtdb_storage::{ObjectKey, ObjectStore, StoredUnit, reclaim::names::legacy_incarnation};
 use rtdb_temporal::time_map::{
     BATCH_LABELS, BATCH_POS, BATCH_T, batch_iid, batches_columns, batches_table,
 };
@@ -27,7 +26,6 @@ use rtdb_types::{
     Anomaly, EventPosition, Interval, Result, StructFields, TimeUnit, TxId, Value,
     kernel::{ObjectName, ObjectRef, Pos, Publication},
 };
-use sha2::{Digest as _, Sha256};
 use tokio_util::sync::CancellationToken;
 
 /// When the live index is cut: at `bytes` of live rows, or once its oldest batch is `max_age` old.
@@ -221,28 +219,25 @@ async fn write_l0(
     let directory = PageDirectory::capture(&mut file, memory)?;
     rtdb_storage::sync_file(&file, store.apple_sync()).map_err(io_error)?;
     drop(file);
-    let (data_digest, data_length) = digest_file(temporary.path()).await?;
     let data_name = names.next();
-    store
-        .put_file(&ObjectKey::new(data_name.to_string())?, temporary.path())
+    let data = store
+        .put_unit_file(&ObjectKey::new(data_name.to_string())?, temporary.path())
         .await?;
 
     let _serialization = memory.reserve(metadata_serialization_bound(&metadata, &directory)?)?;
     let (metadata_file, summary) = metadata.finish()?;
     let (bytes, run_index) = metadata_file.write_run_index(&directory, Vec::new())?;
-    let metadata_digest: [u8; 32] = Sha256::digest(&bytes).into();
-    let metadata_length = bytes.len() as u64;
     let metadata_name = names.next();
-    store
-        .put(
+    let metadata = store
+        .put_unit(
             &ObjectKey::new(metadata_name.to_string())?,
             Bytes::from(bytes),
         )
         .await?;
 
     Ok(publication::File {
-        data: Some(physical(data_name, data_digest, data_length)),
-        metadata: Some(physical(metadata_name, metadata_digest, metadata_length)),
+        data: Some(physical(data_name, data)),
+        metadata: Some(physical(metadata_name, metadata)),
         trie_key: Some(trie.to_string()),
         summary: Some(publication::Summary {
             metadata: Some(summary),
@@ -277,12 +272,9 @@ impl FreshNames {
     }
 }
 
-fn physical(
-    name: PhysicalObjectName,
-    digest: [u8; 32],
-    length: u64,
-) -> publication::PhysicalObject {
-    publication::PhysicalObject { sealed: None,
+fn physical(name: PhysicalObjectName, stored: StoredUnit) -> publication::PhysicalObject {
+    publication::PhysicalObject {
+        sealed: rtdb_format::sealed_under(stored.sealed),
         name: Some(
             ObjectName {
                 incarnation: legacy_incarnation(name.incarnation),
@@ -290,8 +282,8 @@ fn physical(
             }
             .into(),
         ),
-        sha256: Some(digest.to_vec()),
-        length: Some(length),
+        sha256: Some(stored.sha256.to_vec()),
+        length: Some(stored.length),
         version: None,
     }
 }
@@ -299,27 +291,6 @@ fn physical(
 /// The store key a published name resolves to, which is where its producer wrote it.
 pub fn object_key(name: ObjectName) -> Result<ObjectKey> {
     Ok(ObjectKey::new(published_object_key(name)?)?)
-}
-
-async fn digest_file(path: &std::path::Path) -> Result<([u8; 32], u64)> {
-    let path = path.to_path_buf();
-    tokio::task::spawn_blocking(move || {
-        let mut file = std::fs::File::open(&path).map_err(io_error)?;
-        let mut hash = Sha256::new();
-        let mut buffer = vec![0; 1 << 16];
-        let mut length = 0u64;
-        loop {
-            let read = file.read(&mut buffer).map_err(io_error)?;
-            if read == 0 {
-                break;
-            }
-            hash.update(&buffer[..read]);
-            length += read as u64;
-        }
-        Ok((hash.finalize().into(), length))
-    })
-    .await
-    .map_err(|error| Anomaly::fault("rtdb.replication/flush-io", error.to_string()))?
 }
 
 fn write_node<'a>(

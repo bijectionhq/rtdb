@@ -5,6 +5,11 @@ use sha2::{Digest as _, Sha256};
 
 use crate::{keys::TrieKey, log::proto::{self, publication}};
 
+/// The record of the generation a unit's stored bytes are sealed under, if they are sealed.
+pub fn sealed_under(key: Option<kernel::KeyName>) -> Option<publication::SealedUnder> {
+    key.map(|key| publication::SealedUnder { incarnation: Some(key.domain.0.to_vec()), generation: Some(key.generation) })
+}
+
 impl publication::File {
     /// The exact descriptor bytes retained by a catalog image.
     pub fn descriptor_body(&self) -> Vec<u8> {

@@ -46,13 +46,20 @@ pub async fn publish_derived_run(store: &dyn ObjectStore, publisher: &dyn Derive
         None => Err(Anomaly::incorrect("rtdb.index/derived-over-unknown-trie", format!("Trie {key} is not in {table}'s catalog"))),
     }).collect::<Result<Vec<_>>>()?;
     let name = ObjectAllocator::fresh().allocate()?.history_name();
-    let version = store.put_file_with_publication(&ObjectKey::new(published_object_key(name)?)?, staged.file).await?.map(Into::into);
-    if version.is_none() && store.requires_search_publication() && staged.record.kind() == rtdb_format::search_manifest::RECORD_KIND {
-        return Err(Anomaly::fault("rtdb.index/search-publication", "Search upload returned no immutable provider publication"));
-    }
+    let key = ObjectKey::new(published_object_key(name)?)?;
+    let (version, stored) = if store.requires_search_publication() {
+        let version: Option<rtdb_format::log::proto::PublishedObjectVersion> = store.put_file_with_publication(&key, staged.file).await?.map(Into::into);
+        if version.is_none() && staged.record.kind() == rtdb_format::search_manifest::RECORD_KIND {
+            return Err(Anomaly::fault("rtdb.index/search-publication", "Search upload returned no immutable provider publication"));
+        }
+        (version, rtdb_storage::StoredUnit { sha256: staged.sha256, length: staged.length, sealed: None })
+    } else {
+        (None, store.put_unit_file(&key, staged.file).await?)
+    };
     let file = publication::DerivedFile {
-        object: Some(publication::PhysicalObject { sealed: None,
-            name: Some(name.into()), sha256: Some(staged.sha256.to_vec()), length: Some(staged.length), version: version.clone(),
+        object: Some(publication::PhysicalObject {
+            sealed: rtdb_format::sealed_under(stored.sealed),
+            name: Some(name.into()), sha256: Some(stored.sha256.to_vec()), length: Some(stored.length), version: version.clone(),
         }),
         metadata: Some(ArtefactRecord { published_version: version, ..staged.record }),
     };
