@@ -262,8 +262,11 @@ resource "aws_iam_role" "multi" {
   tags               = var.tags
 }
 
+# Keyed statically by role: `multi_role_policy` holds ARNs unknown until apply (and sits in `try`, which turns any
+# unknown into a wholly unknown value), so a filter on its length fails a new cell's first plan. Ingress is the one
+# role with no policy.
 resource "aws_iam_role_policy" "multi" {
-  for_each = { for key, unit in local.multi_units : key => unit if length(local.multi_role_policy[unit.role]) > 0 }
+  for_each = { for key, unit in local.multi_units : key => unit if unit.role != "ingress" }
   name     = "rtdb-${each.value.role}"
   role     = aws_iam_role.multi[each.key].id
   policy   = jsonencode({ Version = "2012-10-17", Statement = local.multi_role_policy[each.value.role] })
