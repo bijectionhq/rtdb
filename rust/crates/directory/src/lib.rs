@@ -37,7 +37,7 @@ pub mod s3;
 pub mod dynamo;
 
 pub use file::FileTable;
-pub use registers::{Db, DueKind, DueMarker, MemberKey, MemberRecord, NameRecord, Registers, RouteRecord, Tagged};
+pub use registers::{Db, DueKind, DueMarker, MemberKey, MemberRecord, NameRecord, Registers, RouteRecord, Tagged, records_format_gate};
 pub use store::{ConditionalStore, Expect, FileStore, Put, Tag};
 #[cfg(feature = "s3")]
 pub use s3::S3Store;

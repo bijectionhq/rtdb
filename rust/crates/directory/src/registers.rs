@@ -131,9 +131,8 @@ pub struct MemberRecord {
     /// The lifetime of the node's disk cache: its rank id. Absent: the node id.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cache: Option<String>,
-    /// The record and page formats the node reads (L8).
-    #[serde(default)]
-    pub formats: Vec<FormatVersion>,
+    /// The highest record and page format the node reads; it reads every format from the first up to it (L8).
+    pub reads_up_to: FormatVersion,
     /// Draining: new wakes skip it, redirects still land.
     #[serde(default)]
     pub draining: bool,
@@ -147,13 +146,19 @@ pub struct MemberRecord {
 impl MemberRecord {
     /// Serving, unexpired by the reader's clock, and able to read `format` when one is required.
     pub fn is_candidate(&self, now: Millis, format: Option<FormatVersion>) -> bool {
-        !self.draining && self.expires_at > now && format.is_none_or(|format| self.formats.contains(&format))
+        !self.draining && self.expires_at > now && format.is_none_or(|format| format <= self.reads_up_to)
     }
 
     /// What the ring places this member by: its cache lifetime, else its node id.
     pub fn rank_id<'a>(&'a self, node: &'a NodeId) -> &'a str {
         self.cache.as_deref().unwrap_or(node.as_str())
     }
+}
+
+/// The pool's format gate over member records, as [`crate::format_gate`] over member items: the highest format every
+/// unexpired member reads, draining or not. `None` when none is unexpired.
+pub fn records_format_gate<'a>(members: impl IntoIterator<Item = &'a MemberRecord>, now: Millis) -> Option<FormatVersion> {
+    members.into_iter().filter(|member| member.expires_at > now).map(|member| member.reads_up_to).min()
 }
 
 /// One member's place on its pool's ring, from a listing alone.
@@ -563,7 +568,7 @@ mod tests {
         let pool = Pool::new("p");
         let record = |cache: &str| MemberRecord {
             zone: "a".into(), addr: "x:1".into(), key_digest: "00".into(), peer_cache: None, cache: Some(cache.into()),
-            formats: vec![], draining: false, utilization: 0.0, expires_at: i64::MAX,
+            reads_up_to: 1, draining: false, utilization: 0.0, expires_at: i64::MAX,
         };
         let mut placed = Vec::new();
         for n in 0..5 {
