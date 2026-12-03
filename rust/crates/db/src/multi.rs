@@ -1123,12 +1123,13 @@ fn follower_unavailable() -> Anomaly {
 
 /// The rows `write`'s transaction erases.
 fn erased_rows(write: &Append) -> Result<Vec<(rtdb_types::TableRef, rtdb_types::EntityId)>> {
-    let Record::Tx { payload, .. } = &write.entry.record else {
-        return Err(missing_receipt());
-    };
-    let TransactionRecord::Tx(tx) = TransactionRecord::decode(payload)? else {
-        return Err(missing_receipt());
-    };
+    erased_in(&write.entry.record)
+}
+
+/// The rows the transaction `record` erases; none for any other record.
+fn erased_in(record: &Record) -> Result<Vec<(rtdb_types::TableRef, rtdb_types::EntityId)>> {
+    let Record::Tx { payload, .. } = record else { return Ok(Vec::new()) };
+    let TransactionRecord::Tx(tx) = TransactionRecord::decode(payload)? else { return Ok(Vec::new()) };
     Ok(tx.effects().iter().filter_map(|effect| match effect {
         rtdb_tx::transact::Effect::Erase { table, id } => Some((table.clone(), id.clone())),
         _ => None,

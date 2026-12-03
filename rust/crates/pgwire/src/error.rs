@@ -18,6 +18,8 @@ pub(crate) fn frame_state(error: &Anomaly) -> &str {
 fn classify(error: &Anomaly) -> (&str, bool) {
     if let Some(state) = error.context.get("sql-state").and_then(serde_json::Value::as_str) { return (state, false); }
     if let Some(state) = error.kind.and_then(kind_state) { return (state, state == "XX000"); }
+    // A read of units whose generation an erasure destroyed before their rewrite; it succeeds once the rewrite lands.
+    if error.code == "rtdb/unit-erased" { return ("40001", false); }
     let state = match error.category {
         AnomalyCategory::Conflict => match error.code.as_str() { "xtdb/assert-failed" => "P0004", "xtdb/prepared-query-out-of-date" | "prepared-query-out-of-date" => "0A000", _ => "XX000" },
         AnomalyCategory::Incorrect => match error.code.as_str() { "xtdb/unindexed-tx" => "0B000", "xtdb.pgwire/invalid-arg-representation" => if error.context.get("arg-format").and_then(serde_json::Value::as_str) == Some("binary") { "22P03" } else { "22P02" }, "xtdb.authn/malformed-client-credentials" => "28P01", "xtdb/discard-in-tx" => "25001", _ => "08P01" },
@@ -62,6 +64,11 @@ mod tests {
             (AnomalyKind::ProgramLimitExceeded, "54000"), (AnomalyKind::NumericValueOutOfRange, "22003")] {
             assert_eq!(state(&Anomaly::incorrect("test/limit", "detail").with_kind(kind)), expected, "{kind:?}");
         }
+    }
+
+    #[test]
+    fn a_read_of_erased_units_reports_a_retryable_state() {
+        assert_eq!(classify(&Anomaly::new(AnomalyCategory::Busy, "rtdb/unit-erased", "erased")), ("40001", false));
     }
 
     #[test]

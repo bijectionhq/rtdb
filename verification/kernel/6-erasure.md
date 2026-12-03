@@ -155,11 +155,23 @@ An orderly park returns them in `Parked`; after a crash, a takeover or a drain, 
 They are the retirement deadline and the erasure deadline of a retired generation not yet destroyed, and the next wake while a descendant lags its notice, capped at the erasure deadline.
 A rotation whose retirement deadline is not yet recorded owes an immediate wake, so that a writer finishes it, and owes the deadlines it would have if the writer recorded it now, the earliest the recorded deadline can be.
 The deadline cannot ride in the record that commits the rotation, because it is sampled only after that commit is read back (DEC-E3).
+Erased rows read as absent at every cut.
+A read that reaches units of a generation destroyed before their rewrite refuses with `rtdb/unit-erased`, which is retryable (`Busy`; SQLSTATE `40001` over pgwire, a retry delay over Flight SQL): it is not a different answer, and the rewrite takes the root off those units.
 A committed erase steps its tables' `last_erase` in the catalog at its position, on the leader and on every follower alike; that is what taints the files admitted before it.
+Ordinary compaction and the byte rewrite leave a tainted file alone; the erasure rewrite replaces it.
+The holder plans it, with the file's level peers in the roll-up or merge that takes it, or alone at its own level and partition under the next epoch of its trie key, at most 16 alone per table per plan, ahead of every other job of the pass.
+Its mask is the ordered erase source: the incarnation's own erasure notices, one per erase it committed, a descendant's applied ancestor erases included, each giving the subjects it removed from the table.
+A file admitted at `a` loses every event of a subject that an erase after `a` removed; an erase is entity-wide and every event of such a file predates it, and a file admitted after an erase keeps the subject written again.
+A mask holds at most 65,536 subjects; past that, or once a notice's generation is destroyed, the table's tainted files wait for the erasure deadline.
+The rewrite's publication witnesses the table's latest erase (`absorbs_erase`), which is what lets the catalog accept it as consuming a tainted input.
+A holder that stopped between an erase's commit and its notice writes the notice from the erase's record, still in the journal tail, before it rotates; otherwise a rewrite would witness an erase it cannot mask.
 A custody group's key is named by the group's origin, the incarnation that created it, so a fork child reads the protected rows it inherits under its ancestor's key and seals the groups it creates under its own.
 Revocation follows ownership: a holder destroys the key of a group whose origin is its own incarnation, once its releases drain and nothing reads before the revocation.
 A fork child that revokes an inherited group destroys nothing; its fold marks the group revoked, so its reads refuse the group's rows at once, and every one of its tables is tainted at the revocation, since the fold does not record which tables hold a group's rows.
-The child's merge writes each version of an inherited group it has revoked as a delete over the same valid time, so its rewritten files no longer hold the sealed cells and the versions beneath stay masked.
+The child's merge writes each version of an inherited group it has revoked as a delete over the same valid time and system time, so its rewritten files no longer hold the sealed cells and the versions beneath stay masked.
+The delete masks only that version: another group's version of the same key, at its own system time, survives and reads at its cuts.
+A cut after the revoked version and before a later one of another group reads the key as absent, as it did before the rewrite, since the revoked version superseded the earlier one and reads as erased.
+An inherited revocation taints every one of the child's tables, because the fold does not record which tables hold a group's rows; the cost is a rewrite of the child's whole dataset, accepted while such revocations are rare.
 An ancestor's revocation destroys the shared key, and the child's inherited rows of that group then refuse with `rtdb/erased-under-view`.
 A fork child holds the releases still live at its fork as drained: they are the ancestor's deliveries, which the ancestor's carriers settle and its own revocation waits on, and re-issuing them under the child would deliver twice.
 Not implemented yet: the erase is entity-wide (no valid-time bound), and notices are never deleted, only erased with their generation.

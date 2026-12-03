@@ -826,6 +826,10 @@ impl SegmentCompactor {
                 }
                 let path = if job.part.len() > task.path.len() { &job.part } else { &task.path };
                 events.retain(|event| planner::matches_path(event.iid, path));
+                if let Some(mask) = &job.erasure {
+                    let admitted = job.inputs[page.segment].admitted();
+                    events.retain(|event| !mask.masks(admitted, event.iid));
+                }
                 if job.recency_mode == RecencyMode::Partition {
                     for event in events.iter().filter(|event| event.header().op == EventOp::Erase) {
                         if let std::collections::btree_map::Entry::Vacant(entry) = erase_times.entry(same_time_key(event)) {
@@ -1110,7 +1114,7 @@ mod tests {
             let job = CompactionJob {
                 table, base: Pos(4), inputs: Vec::new(), part: Vec::new(),
                 output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode,
-                revoked_custody: Default::default(),
+                revoked_custody: Default::default(), erasure: None,
             };
             let path = directory.path().join(format!("{}.arrow", job.table.table));
             let initial = MergeOutput::pending(path, None, &[], schema.clone());
@@ -1513,21 +1517,21 @@ mod tests {
     fn page(events: &[StoredEvent]) -> Vec<PageEvent> { EventBatch::new(build_event_batch(events, None, None).unwrap()).unwrap().page_events().unwrap() }
 
     #[test]
-    fn a_version_of_a_revoked_inherited_custody_group_is_written_as_a_delete() {
+    fn only_the_revoked_groups_version_of_a_key_is_written_as_a_delete() {
         let fields = StructFields::from([(rtdb_index::visibility::CUSTODY_GROUP_COLUMN.into(), LogicalType::Scalar(rtdb_types::ScalarType::Binary))]);
-        let event = |iid, group: [u8; 16]| StoredEvent {
-            position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([iid; 16]),
-            system_from: Timestamp(100), valid_time: Interval::from_micros(10, 20).unwrap(),
+        let event = |system_from, group: [u8; 16]| StoredEvent {
+            position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([1; 16]),
+            system_from: Timestamp(system_from), valid_time: Interval::from_micros(10, 20).unwrap(),
             operation: StoredOperation::Put(StructFields::from([
                 (rtdb_index::visibility::CUSTODY_GROUP_COLUMN.into(), rtdb_types::Value::Binary(group.to_vec())),
             ])),
             recency: None,
         };
-        let events = EventBatch::new(build_event_batch(&[event(1, [5; 16]), event(2, [6; 16])], Some(fields), None).unwrap())
+        let events = EventBatch::new(build_event_batch(&[event(100, [5; 16]), event(200, [6; 16])], Some(fields), None).unwrap())
             .unwrap().page_events().unwrap();
         let revoked = [[5; 16]].into();
         assert!(revoked_custody(&events[0], &revoked).unwrap());
-        assert!(!revoked_custody(&events[1], &revoked).unwrap(), "a live group's versions are kept");
+        assert!(!revoked_custody(&events[1], &revoked).unwrap(), "another group's version of the same key is kept");
         assert!(!revoked_custody(&events[0], &Default::default()).unwrap());
     }
 

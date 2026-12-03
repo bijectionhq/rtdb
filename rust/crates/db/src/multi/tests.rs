@@ -685,7 +685,7 @@ async fn an_erase_taints_the_files_before_it_and_their_compaction_clears_the_tai
     let built = worker.build(&rollup, &cancellation).await.unwrap().expect("the L0 roll-up is offered");
     assert_eq!(writer.accept_job(JobReply::Built(built)).await.unwrap(), Some(rtdb_index::catalog::Decision::Applied));
 
-    writer.transact(&request(3, Op::Erase { table: table(), ids: vec![EntityId::Integer(1)] })).await.unwrap();
+    let erased = writer.transact(&request(3, Op::Erase { table: table(), ids: vec![EntityId::Integer(1)] })).await.unwrap().basis.position();
     writer.transact(&put(4, 4, "after")).await.unwrap();
     writer.flush().await.unwrap().expect("live rows are due");
     let tainted = |writer: &MultiDatabase| {
@@ -702,6 +702,8 @@ async fn an_erase_taints_the_files_before_it_and_their_compaction_clears_the_tai
     assert!(cell.storage.rewrite_requests(DATABASE, root).await.unwrap().is_empty(),
         "a tainted file is never byte-copied under the new generation");
     let built = worker.build(&rewrite, &cancellation).await.unwrap().expect("offered");
+    assert_eq!(built.publication().absorbs_erase, Some(rtdb_types::kernel::Pos(erased)),
+        "the rewrite applies the erase's mask and witnesses it");
     let generations = built.wire().outputs.iter().flat_map(rtdb_index::catalog::publish::sealed_under)
         .collect::<std::collections::BTreeSet<_>>();
     assert_eq!(generations, [(keys.name(2).domain.0, 2)].into(), "the erase rotated the generation the rewrite seals under");
@@ -1652,8 +1654,15 @@ async fn a_childs_revocation_of_an_inherited_group_drops_its_own_copies_and_leav
         async move { catalog.tries(&table()).await.unwrap().tainted().filter(|tainted| *tainted).count() }
     };
     assert!(tainted(&child).await > 0, "the revocation taints the child's files that may hold the group's rows");
-    assert_eq!(child.head().meta.revoked_inherited_custody().collect::<Vec<_>>(), [group],
-        "the child's merges write the group's versions as deletes");
+    assert_eq!(child.head().meta.revoked_inherited_custody().collect::<Vec<_>>(), [group]);
+    let worker = crate::domain::DomainJobs(&cell.storage);
+    let cancellation = tokio_util::sync::CancellationToken::new();
+    for request in cell.storage.compaction_requests(CHILD, child.job_root().unwrap()).await.unwrap() {
+        if let Some(built) = worker.build(&request, &cancellation).await.unwrap() {
+            child.accept_job(rtdb_maintenance::jobs::JobReply::Built(built)).await.unwrap();
+        }
+    }
+    assert_eq!(tainted(&child).await, 0, "the erasure rewrite wrote the group's versions in the child's files as deletes");
 }
 
 #[tokio::test]

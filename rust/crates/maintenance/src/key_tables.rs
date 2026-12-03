@@ -75,7 +75,7 @@ impl SegmentCompactor {
             tail: None,
             outputs: files.iter().cloned().map(ObjectRef::try_from).collect::<Result<_>>()?,
             drop_markers_below: None,
-            absorbs_erase: None,
+            absorbs_erase: job.erasure.as_ref().map(|mask| mask.witness()),
         };
         PublishRecord::new(&publication, files)
     }

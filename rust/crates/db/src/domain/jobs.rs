@@ -16,7 +16,7 @@ use rtdb_index::{
 };
 use rtdb_maintenance::{
     ArtefactBuilder, ArtefactDatabase, ArtefactSource, CompactionExecutor, MergeConfig, SegmentCompactor, SnapshotSource,
-    available_artefact_jobs, available_jobs, retired_artefacts, rewrite,
+    available_artefact_jobs, available_jobs_erasing, retired_artefacts, rewrite,
     jobs::{JobBuilder, JobKind, JobReply, JobRequest, JobRoot, offered_compaction},
 };
 use rtdb_storage::{HeldView, IoRegion, reclaim::key_ledger::{LeasedRoot, SessionLease}};
@@ -85,7 +85,8 @@ impl DomainStorage {
     /// The compactions `root` of `inc` offers, as requests a worker can build.
     pub async fn compaction_requests(&self, inc: Uuid, root: JobRoot) -> Result<Vec<JobRequest>> {
         let Some(catalog) = self.root_catalog(inc, root).await? else { return Ok(Vec::new()); };
-        Ok(available_jobs(&catalog).await?.iter().map(|job| JobRequest::compaction(*inc.as_bytes(), root, job)).collect())
+        Ok(available_jobs_erasing(&catalog, &self.erasures(inc)).await?.iter()
+            .map(|job| JobRequest::compaction(*inc.as_bytes(), root, job)).collect())
     }
 
     /// The rewrites `root` of `inc` offers while its files are sealed under a generation other than the root's, the
@@ -127,11 +128,16 @@ impl DomainStorage {
         &self, inc: Uuid, root: JobRoot, table: &rtdb_types::TableRef, output: &str, cancellation: &CancellationToken,
     ) -> Result<Option<PublishRecord>> {
         let Some(catalog) = self.root_catalog(inc, root).await? else { return Ok(None); };
-        let Some(job) = offered_compaction(&catalog, table, output).await? else { return Ok(None); };
+        let Some(job) = offered_compaction(&catalog, &self.erasures(inc), table, output).await? else { return Ok(None); };
         let Some(value) = self.root_partition(inc, root, Some(std::slice::from_ref(table))).await? else { return Ok(None); };
         let compactor = SegmentCompactor::new(self.sealing(inc, root), Arc::new(AtRoot(value)),
             Arc::clone(&self.options.memory), CURRENT_STORAGE_VERSION, StorageEpoch(0), MergeConfig::default())?;
         compactor.execute(&job, cancellation).await.map(Some)
+    }
+
+    /// The erases `inc`'s erasure rewrites mask, from its notices.
+    fn erasures(&self, inc: Uuid) -> crate::multi::notices::NoticeErasures {
+        crate::multi::notices::NoticeErasures { store: Arc::clone(&self.store), domain: self.domain.as_str().to_owned(), inc }
     }
 
     /// The store a job of `inc` planned at `root` seals its outputs through.

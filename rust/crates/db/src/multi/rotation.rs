@@ -41,6 +41,7 @@ impl MultiDatabase {
         Box::pin(async move {
         if self.state().rotation.is_none() && self.state().transactions.pending_erasure().is_some() {
             self.check_erase_storage(self.authority()?).await?;
+            self.ensure_pending_notice().await?;
             self.rotate_keys().await?;
         } else {
             self.finish_key_rotation().await?;

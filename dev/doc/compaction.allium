@@ -119,6 +119,7 @@ deferred available_jobs(trie_catalog: trie_cat/TrieCatalog) -> List<CompactionJo
     -- compaction job selection algorithm
     -- Ordinary native jobs select inputs admitted at or after the table's latest erasure, and all otherwise eligible inputs of tables without a recorded erasure.
     -- Replacing an earlier input requires a rewrite that applies the recorded erasure mask before writing new objects.
+    -- A planner with an ordered erase source plans that rewrite: each job taking an input admitted before the latest erasure drops, from each such input, the subjects every later erase removed, and its publication witnesses the latest erasure.
 
 ------------------------------------------------------------
 -- Entities

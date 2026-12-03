@@ -325,6 +325,10 @@ impl TableTries {
     pub fn tainted(&self) -> impl Iterator<Item = bool> + '_ {
         self.admitted.iter().map(|admitted| self.last_erase.is_some_and(|erase| *admitted < erase))
     }
+    /// The position each of [`TableTries::files`] was admitted at, in the same order.
+    pub fn admitted(&self) -> &[Pos] { &self.admitted }
+    /// The table's latest erase, the witness a publication consuming a tainted file names.
+    pub fn last_erase(&self) -> Option<Pos> { self.last_erase }
     /// The files a point read of `iid` probes under `class`.
     pub fn select_point(&self, iid: Iid, class: ClassMask) -> Vec<&FileMeta> { select_point(&self.files, iid, class) }
 }

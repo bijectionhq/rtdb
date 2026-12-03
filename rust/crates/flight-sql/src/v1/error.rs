@@ -274,7 +274,7 @@ mod tests {
     #[test]
     fn historical_read_refusals_keep_their_codes_through_native_flight() {
         for (native, code, category, grpc) in [
-            (Native::Forbidden, "rtdb/unit-erased", Category::Forbidden, Code::PermissionDenied),
+            (Native::Busy, "rtdb/unit-erased", Category::Busy, Code::ResourceExhausted),
             (Native::Incorrect, "rtdb/history-window", Category::Incorrect, Code::InvalidArgument),
             (Native::Incorrect, "rtdb/page-token-expired", Category::Incorrect, Code::InvalidArgument),
         ] {

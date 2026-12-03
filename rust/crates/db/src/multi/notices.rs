@@ -12,7 +12,7 @@ use bytes::Bytes;
 use rtdb_format::journal::Record;
 use rtdb_store::{ObjectKey, ObjectStore};
 use rtdb_tx::transact::{Op, Transact, Window};
-use rtdb_types::{Anomaly, EntityId, Result, TableRef};
+use rtdb_types::{Anomaly, EntityId, Result, TableRef, kernel::Pos};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
@@ -49,6 +49,44 @@ pub(crate) async fn listed(store: &dyn ObjectStore, domain: &str, ancestor: Uuid
 
 fn corrupt(error: impl std::fmt::Display) -> Anomaly {
     Anomaly::fault("rtdb.multi/erasure-notice", error.to_string())
+}
+
+/// The most erased subjects one erasure mask holds; past it the table's tainted files wait for the erasure deadline.
+const MAX_MASK_SUBJECTS: usize = 1 << 16;
+
+/// The ordered erase source of one incarnation: its own notices, one per erase it committed, a descendant's applied
+/// ancestor erases included.
+pub(crate) struct NoticeErasures {
+    pub(crate) store: std::sync::Arc<dyn ObjectStore>,
+    pub(crate) domain: String,
+    pub(crate) inc: Uuid,
+}
+
+#[async_trait::async_trait]
+impl rtdb_maintenance::ErasedSource for NoticeErasures {
+    async fn erased(
+        &self, table: &TableRef, since: Pos, through: Pos,
+    ) -> Result<Option<Vec<(Pos, std::collections::BTreeSet<rtdb_types::Iid>)>>> {
+        let mut erases = Vec::new();
+        let mut subjects = 0usize;
+        for (position, generation) in listed(self.store.as_ref(), &self.domain, self.inc).await? {
+            if position <= since.0 || position > through.0 { continue; }
+            let bytes = match self.store.get(&notice(&self.domain, self.inc, position, generation)?).await {
+                Ok(bytes) => bytes,
+                Err(rtdb_storage::Error::UnitErased { .. }) => return Ok(None),
+                Err(error) => return Err(error.into()),
+            };
+            let Notice { erased } = ciborium::from_reader(bytes.as_ref()).map_err(corrupt)?;
+            let iids: std::collections::BTreeSet<_> = erased.iter().filter(|(erased, _)| erased == table).map(|(_, id)| id.iid()).collect();
+            subjects = subjects.saturating_add(iids.len());
+            if subjects > MAX_MASK_SUBJECTS {
+                tracing::warn!(inc = %self.inc, table = %table, "An erasure mask exceeds its bound; the table's tainted files wait");
+                return Ok(None);
+            }
+            if !iids.is_empty() { erases.push((Pos(position), iids)); }
+        }
+        Ok(Some(erases))
+    }
 }
 
 /// Why a [`DescendantWaker`] is asked to start a database.
@@ -95,6 +133,26 @@ impl MultiDatabase {
             }
         }
         Ok(())
+    }
+
+    /// Writes the notice of the pending erase when the holder that committed it stopped before writing it. Nothing is
+    /// announced between an erase's commit and its notice, so its record is still in the journal tail; without the
+    /// notice the erasure rewrite would witness an erase it cannot mask.
+    pub(super) async fn ensure_pending_notice(&self) -> Result<()> {
+        let Some(basis) = self.state().transactions.pending_erasure() else { return Ok(()) };
+        let written = listed(self.store.as_ref(), &self.options.domain, self.options.database).await?;
+        // A timed erase's receipt follows its record by one position.
+        for position in [basis.position(), basis.position().saturating_sub(1)] {
+            if written.iter().any(|(at, _)| *at == position) { return Ok(()); }
+            let lsn = self.state().coordinates.lsn(position)?;
+            let page = self.stream.read_record(lsn).await.map_err(crate::journal::journal_error)?;
+            let Some((_, bytes)) = page.records.into_iter().find(|(at, _)| *at == lsn) else { continue };
+            let erased = super::erased_in(&self.stream.decode(lsn, &bytes).await?.record)?;
+            if !erased.is_empty() {
+                return self.write_erasure_notice(position, erased).await;
+            }
+        }
+        Err(Anomaly::fault("rtdb.multi/erasure-notice", "The pending erase's record is not in the journal tail"))
     }
 
     /// Writes the notice of the erase this incarnation committed at `position`, sealed under the current generation,

@@ -17,7 +17,7 @@ pub use driver::{CompactionDriver, CompactionHandle, CompactionExecutor, CycleDr
 pub use entity_history::EntityHistoryArtefacts;
 pub use failure::{CompactionFailure, CompactionObserver, LoggingCompactionObserver};
 pub use gc::CollectionObserver;
-pub use job::{CompactionInput, CompactionJob, RecencyMode, available_jobs};
+pub use job::{CompactionInput, CompactionJob, ERASURE_REWRITES_PER_PLAN, EraseMask, ErasedSource, NoErasures, RecencyMode, available_jobs, available_jobs_erasing};
 pub use merge::allocation::{AllocatedTrieFiles, TrieFileInput, allocate_trie_files};
 pub use merge::{MergeConfig, RecencyPartition, SegmentCompactor, recency_partition};
 pub use publication::{CatalogSource, CompactionPublisher, SnapshotSource, TableRetirements};

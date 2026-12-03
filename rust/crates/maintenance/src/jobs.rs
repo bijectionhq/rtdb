@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio_util::sync::CancellationToken;
 
-use crate::{ArtefactDefinition, ArtefactJob, CompactionJob, job::available_jobs};
+use crate::{ArtefactDefinition, ArtefactJob, CompactionJob};
 
 /// The longest frame either side reads. A `Publish` names a few output descriptors.
 pub const MAX_FRAME_BYTES: u32 = 16 << 20;
@@ -121,8 +121,10 @@ pub trait JobBuilder: Send + Sync {
 }
 
 /// The compaction `output` of `table` among the jobs `catalog` offers.
-pub async fn offered_compaction(catalog: &rtdb_index::catalog::BoundedCatalog, table: &TableRef, output: &str) -> Result<Option<CompactionJob>> {
-    Ok(available_jobs(catalog).await?.into_iter().find(|job| &job.table == table && job.output.to_string() == output))
+pub async fn offered_compaction(
+    catalog: &rtdb_index::catalog::BoundedCatalog, erasures: &dyn crate::ErasedSource, table: &TableRef, output: &str,
+) -> Result<Option<CompactionJob>> {
+    Ok(crate::available_jobs_erasing(catalog, erasures).await?.into_iter().find(|job| &job.table == table && job.output.to_string() == output))
 }
 
 /// Serves one worker connection until its peer closes it or `cancellation`.
