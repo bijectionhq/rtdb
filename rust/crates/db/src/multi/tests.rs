@@ -162,6 +162,33 @@ async fn a_read_answers_while_the_unannounced_budget_is_full() {
 }
 
 #[tokio::test]
+async fn a_derived_publication_over_a_trie_not_live_is_refused_with_no_journal_record() {
+    use rtdb_format::{derived_publication, log::proto::{ArtefactRecord, publication}};
+    use rtdb_index::catalog::Decision;
+    use rtdb_types::kernel::{Incarnation, ObjectName, Pos};
+
+    let journal = MemoryJournal::default();
+    let cluster = Cluster::new();
+    let mut writer = writer_on(&cluster, &journal).await;
+    writer.transact(&put(1, 1, "flushed")).await.unwrap();
+    writer.flush().await.unwrap().expect("live rows are due");
+    let before = writer.stream.head().await.unwrap();
+
+    let gone = ObjectName { incarnation: Incarnation([3; 32]), seq: 7 };
+    let file = publication::DerivedFile {
+        object: Some(publication::PhysicalObject {
+            name: Some(ObjectName { incarnation: Incarnation([3; 32]), seq: 40 }.into()), sha256: Some(vec![9; 32]), length: Some(16), version: None,
+        }),
+        metadata: Some(ArtefactRecord { kind: Some("spatial".into()), definition_id: Some("geo".into()), definition_version: Some(1), ..Default::default() }),
+    };
+    let base = Pos(writer.head().cut().basis.position());
+    let record = derived_publication(&table(), base, vec![(gone, vec![file])]).unwrap();
+
+    assert_eq!(writer.publish_derived(record).await.unwrap(), Decision::InputNotLive(gone));
+    assert_eq!(writer.stream.head().await.unwrap(), before);
+}
+
+#[tokio::test]
 async fn a_parking_database_refuses_new_batches_with_no_journal_record() {
     let journal = MemoryJournal::default();
     let cluster = Cluster::new();

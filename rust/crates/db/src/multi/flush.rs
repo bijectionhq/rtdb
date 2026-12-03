@@ -5,10 +5,10 @@
 
 use std::{sync::Arc, time::Duration};
 
-use rtdb_format::journal::Record;
+use rtdb_format::{PublishRecord, journal::Record};
 use rtdb_fold::digest::{Digest, chain_link, chain_seed, stored_frame_digest};
 use rtdb_index::{
-    catalog::{BoundedCatalog, PageCache, pressure::Limits},
+    catalog::{BoundedCatalog, Decision, PageCache, pressure::Limits},
     head::HeadState,
 };
 use rtdb_replication::flush::{FlushPolicy, flush_cut, write_root};
@@ -20,6 +20,7 @@ use rtdb_types::{
 };
 
 use super::{Lease, MultiDatabase, no_writer};
+use crate::journal::next;
 
 /// The catalog page codec an `Announce` names.
 const CATALOG_CODEC: u64 = 1;
@@ -140,6 +141,24 @@ impl MultiDatabase {
         let chain = self.chain_at_head().await?;
         let announce = self.flush_cut.announce(&catalog, &since, keys, chain, t_through).await?;
         self.append_group(lease, vec![Record::Announce(announce)]).await
+    }
+
+    /// Appends a builder's derived publication as the next record and reports the catalog's decision on it.
+    /// Only an `Applied` decision is appended: replay folds every `Publish` it reads, so a refused one would stop it.
+    pub async fn publish_derived(&mut self, record: PublishRecord) -> Result<Decision> {
+        self.refresh().await?;
+        let lease = self.authority()?;
+        if !self.settled_for_flush(lease)? {
+            return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/publish-unsettled",
+                "A derived publication waits for the in-flight writes to apply"));
+        }
+        let state = self.state();
+        let at = Pos(state.coordinates.position(next(state.head)?)?);
+        let decision = state.transactions.head().catalog.decide(at, &record);
+        if decision == Decision::Applied {
+            self.append_group(lease, vec![Record::Publish(record)]).await?;
+        }
+        Ok(decision)
     }
 
     /// Flushes until `image_complete` holds at the head, then appends a second `Announce` at the same `through`.

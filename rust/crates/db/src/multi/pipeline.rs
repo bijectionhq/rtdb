@@ -8,13 +8,14 @@ use bytes::Bytes;
 use sha2::{Digest, Sha256};
 use rtdb_stream_journal::{Epoch, JournalError, Lsn};
 use rtdb_crypt::tokens::{TokenAuthority, VerifiedClaims};
-use rtdb_format::journal::{Record, StoreWatchReceiver};
+use rtdb_format::{PublishRecord, journal::{Record, StoreWatchReceiver}};
 use rtdb_tx::transact::{
     COUNT_RANGE_CONSTRAINT, ClosureRoute, Decision, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, PHYSICAL_ERASURE, RELATIVE_VALID_TIME, Receipt, ScopedTransact, TIMED_TRANSACT, TRANSACT_REQUIRES, Terminal, Transact,
     Lookup, Op, ReadKey, TransactPipeline, TransactState, TransactionRecord, TxKey, ROW_CUSTODY, prepare_custody, workload,
 };
 use rtdb_index::{
-    catalog::pressure::Admission,
+    DerivedPublisher,
+    catalog::{Decision as CatalogDecision, pressure::Admission},
     head::HeadState,
     store::{KeyRange, StoreWriterClaim},
 };
@@ -99,6 +100,7 @@ enum Command {
     },
     Flush(Reply<Option<JournalPosition>>),
     Park(Reply<Parked>),
+    PublishDerived(Box<PublishRecord>, Reply<CatalogDecision>),
     ReleaseHold { id: [u8; 16], reply: Reply<bool> },
     Retire(Reply<super::DeploymentRetirement>),
 }
@@ -129,6 +131,7 @@ impl Command {
             }
             Self::Flush(reply) => { reject!(reply); }
             Self::Park(reply) => { reject!(reply); }
+            Self::PublishDerived(_, reply) => { reject!(reply); }
             Self::ReleaseHold { reply, .. } => { reject!(reply); }
             Self::Retire(reply) => { reject!(reply); }
         }
@@ -384,6 +387,14 @@ impl WritePipeline {
         let (reply, result) = oneshot::channel();
         self.input.send(command(reply)).await.map_err(|_| pipeline_closed())?;
         result.await.map_err(|_| pipeline_closed())?
+    }
+}
+
+/// Multi's derived publisher: a builder's publication is ordered between writes like a flush cut.
+#[async_trait::async_trait]
+impl DerivedPublisher for WritePipeline {
+    async fn publish_derived(&self, record: PublishRecord) -> Result<CatalogDecision> {
+        self.request(|reply| Command::PublishDerived(Box::new(record), reply)).await
     }
 }
 
@@ -782,6 +793,10 @@ async fn run(
             }
             Command::Park(reply) => {
                 let result = Box::pin(async { database.lock().await.park().await }).await;
+                let _ = reply.send(result);
+            }
+            Command::PublishDerived(record, reply) => {
+                let result = Box::pin(async { database.lock().await.publish_derived(*record).await }).await;
                 let _ = reply.send(result);
             }
             Command::Retire(reply) => {
