@@ -42,8 +42,10 @@ pub struct PendingClosure {
 
 impl PendingClosure {
     pub fn bytes(self) -> (Vec<u8>, Vec<u8>) {
-        let key = [PENDING, &self.partition].concat();
-        let value = [self.required.incarnation().as_slice(), &self.stamp.encode(), &self.ordinal.to_be_bytes()].concat();
+        let stamp = self.stamp.encode();
+        let ordinal = self.ordinal.to_be_bytes();
+        let key = [PENDING, &self.partition, &stamp, &ordinal].concat();
+        let value = [self.required.incarnation().as_slice(), &stamp, &ordinal].concat();
         (key, value)
     }
 }
@@ -124,10 +126,27 @@ fn pending_partitions(range: &KeyRange) -> Option<KeyRange> {
     let lower = [PENDING, &start[..start.len().min(16)]].concat();
     let upper = match range.end.as_deref().and_then(|end| end.strip_prefix(PARTITIONS)) {
         Some(end) if end.len() <= 16 => [PENDING, end].concat(),
-        Some(end) => [PENDING, &end[..16], &[0]].concat(),
+        Some(end) => prefix_successor(&[PENDING, &end[..16]].concat()).expect("The pending partition has an upper bound"),
         None => prefix_successor(PENDING).expect("The pending namespace has an upper bound"),
     };
     Some(KeyRange { start: lower, end: Some(upper) })
+}
+
+#[test]
+fn pending_ranges_cover_every_close_in_the_exact_partition() {
+    let partition = [2; 16];
+    let stamp = StoreStamp { micros: 20, version: 5 };
+    let pending = PendingClosure { partition, required: Basis::new([1; 16], stamp.version), stamp, ordinal: 1 << 63 };
+    let (first, _) = pending.bytes();
+    let (next, _) = PendingClosure { ordinal: pending.ordinal + 1, ..pending }.bytes();
+    let (neighbor, _) = PendingClosure { partition: [3; 16], ..pending }.bytes();
+    let start = [PARTITIONS, &partition, &[17, 7]].concat();
+    let end = [start.as_slice(), &[0]].concat();
+    let exact = pending_partitions(&KeyRange { start, end: Some(end) }).expect("A data range needs its closure fence");
+    assert!(exact.contains(&first) && exact.contains(&next) && !exact.contains(&neighbor));
+    let ends_before = pending_partitions(&KeyRange { start: PARTITIONS.to_vec(), end: Some([PARTITIONS, &partition].concat()) }).unwrap();
+    assert!(!ends_before.contains(&first));
+    assert_ne!(first, next);
 }
 
 fn building() -> Anomaly {

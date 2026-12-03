@@ -194,8 +194,9 @@ fn address_close_is_an_exact_replayable_primary_effect() {
     append.writes.extend([receipt_key.clone(), journal_key].into_iter().map(|key| StoreWrite {
         key, value: Some(vec![1]), key_stamp: None, value_stamp: None,
     }));
+    let another = StoreAddressClose { family_token: [11; 32], excluded_epochs: vec![], ..close.clone() };
     let mut accepted = request(10, vec![Op::StoreAddressCloses {
-        append, closes: vec![StoreAddressClose { excluded_epochs: vec![1], ..close }],
+        append, closes: vec![StoreAddressClose { excluded_epochs: vec![1], ..close }, another],
     }]);
     accepted.guards = denied.guards;
     let bytes = accepted.canonical_request().unwrap();
@@ -221,6 +222,12 @@ fn address_close_is_an_exact_replayable_primary_effect() {
     }
     let committed = apply(&mut state, 3, prepared.record()).unwrap();
     let after = state.index().view(MAIN_BRANCH, At::Latest, Layer::Merged, Timestamp(30)).unwrap();
+    for ordinal in [(1u64 << 63), (1u64 << 63) + 1] {
+        let (key, value) = rtdb_index::branches::store::closure_fence::PendingClosure {
+            partition: source.partition, required: committed.basis, stamp: StoreStamp { micros: 30, version: 3 }, ordinal,
+        }.bytes();
+        assert_eq!(after.store_value(&key).unwrap(), Some(value.as_slice()));
+    }
     assert_eq!(after.store_value(&epoch_key).unwrap(), Some(1u64.to_be_bytes().as_slice()));
     assert_eq!(after.store_value(b"forward").unwrap(), Some(&[1][..]));
     let window = [&StoreStamp { micros: 30, version: 3 }.encode()[..], &(1u64 << 63).to_be_bytes(),
@@ -686,6 +693,12 @@ fn closure_scan_recovers_the_first_exact_page_and_keeps_serving_fenced() {
     }
     assert!(pipeline.decide_closure_scan(route, writer, Timestamp(60)).unwrap().is_none());
     let view = state.index().view(MAIN_BRANCH, At::Latest, Layer::Merged, state.index().head().system_time).unwrap();
+    for (micros, version) in [(30, 3), (50, 5)] {
+        let (key, value) = rtdb_index::branches::store::closure_fence::PendingClosure {
+            partition: route.partition, required: basis(version), stamp: StoreStamp { micros, version }, ordinal: 1 << 63,
+        }.bytes();
+        assert_eq!(view.store_value(&key).unwrap(), Some(value.as_slice()));
+    }
     let start = [&[0, 16][..], &route.partition, &[17]].concat();
     let end = Some([start.as_slice(), &[0]].concat());
     let read = StoreRead { range: KeyRange { start, end }, after: None, reverse: false, limit: 1,

@@ -1,4 +1,4 @@
-use std::{collections::{BTreeMap, BTreeSet}, fmt};
+use std::{collections::BTreeSet, fmt};
 
 use rtdb_index::branches::{BranchEffect, BranchView, store::{StoreStamp, StoreWrite, closure_fence::{CLOSED, EPOCH, EPOCH_CLOSE_ROUTES, EPOCH_CLOSE_WINDOW, FACT_CLOSED, FACT_CLOSE_POLICY, FACT_CLOSE_ROUTES, PendingClosure, QUEUE, SCAN_ROUTES, is_contribution_key, owns_address_key}, store_table}};
 use rtdb_types::{Anomaly, EntityId, Result, rtdb_v1::{Basis, Claim, ClaimEvidence, ClaimVerifier}};
@@ -409,7 +409,7 @@ pub(super) fn stage<'w>(
     prior: &BranchView<'_>, closes: CloseBatch<'_>, stamp: StoreStamp, written: impl Iterator<Item = &'w [u8]>,
 ) -> Result<ClosePlan> {
     let mut expanded = Vec::new();
-    let mut pending = BTreeMap::new();
+    let mut pending = BTreeSet::new();
     let mut scan_routes = BTreeSet::new();
     for (index, close) in closes.entries().enumerate() {
         let ordinal = u64::try_from(index).ok().and_then(|index| ADDRESS_CLOSE_ORDINAL_BASE.checked_add(index))
@@ -429,7 +429,7 @@ pub(super) fn stage<'w>(
             }
         };
         for route in routes {
-            pending.insert(route.partition, ordinal);
+            pending.insert((route.partition, ordinal));
             scan_routes.insert(*route);
         }
     }
