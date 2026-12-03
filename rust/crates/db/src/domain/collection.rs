@@ -557,6 +557,7 @@ impl DomainStorage {
             return Ok(0);
         }
         let kept = self.unrooted(db).await?;
+        let patches = super::erasure::patch_prefix(self.domain.as_str(), db);
         let (mut deleted, mut rings) = (Vec::new(), BTreeSet::new());
         for (key, tags) in ended {
             if kept.contains(key) { continue; }
@@ -565,6 +566,10 @@ impl DomainStorage {
                 super::tags::untag(store, tags).await?;
                 continue;
             }
+            // An erase job's keyring compare-and-swap may name a patch after its tenure has ended, and nothing fences
+            // the swap against this pass: a patch goes only once a successor has named it and no root reaches that
+            // successor, or with the issuer's disposal.
+            if key.as_str().starts_with(&patches) { continue; }
             let seal = self.seal_of(key).await?;
             delete_missing_ok(store, key).await?;
             super::tags::untag(store, tags).await?;

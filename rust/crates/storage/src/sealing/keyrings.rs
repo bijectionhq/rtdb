@@ -345,7 +345,7 @@ mod tests {
         let (seal, _) = publication.assign(&object).await.unwrap();
         publication.publish().await.unwrap();
         let (issuer, child, stranger) = ([1; 16], [2; 16], [3; 16]);
-        let successor = Successor { patch: "data/test/patches/p".into(), page: 0, scope: issuer };
+        let successor = Successor { patch: "data/test/patches/p".into(), page: 0, scope: issuer, tenure: 1 };
         let edit = ObjectErasure { object: object.clone(), seal, successors: vec![(0, successor.clone())], puncture: true };
         keyrings.erase(publication.ring(), std::slice::from_ref(&edit)).await.unwrap();
         keyrings.erase(publication.ring(), &[edit]).await.unwrap();

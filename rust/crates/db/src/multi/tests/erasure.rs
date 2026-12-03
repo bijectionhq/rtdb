@@ -340,3 +340,20 @@ async fn an_erase_covers_a_descendants_dropped_table_file_that_only_an_older_ret
     assert!(outcome.replaced > 0 && outcome.punctured > 0,
         "the child's file of the dropped table, which its older retained root still reaches, is replaced and punctured: {outcome:?}");
 }
+
+#[tokio::test]
+async fn collection_keeps_a_patch_whose_tenure_ended_before_a_successor_named_it() {
+    let (cell, _parent, _child) = erased_in_a_family().await;
+    let _later = cell.writer(DATABASE, 2).await;
+    let raw: Arc<dyn rtdb_store::ObjectStore> = cell.store.clone();
+    let key = rtdb_store::ObjectKey::new(format!("data/test/patches/{}/raced", DATABASE.simple())).unwrap();
+    raw.put(&key, bytes::Bytes::from_static(b"patch")).await.unwrap();
+    let ring = rtdb_types::kernel::KeyringId { lineage: rtdb_types::kernel::LineageId([1; 16]), keyring: [2; 16] };
+    let tag = crate::domain::TenureTag::new(Arc::clone(&raw), DATABASE, Some(1));
+    rtdb_storage::sealing::unit_store::UploadTag::tag(tag.as_ref(), &key, ring).await.unwrap();
+    for step in 1..4 {
+        cell.at(10_000 + step * 60_000_005);
+        cell.storage.collect().await.unwrap();
+    }
+    assert!(raw.get(&key).await.is_ok(), "a swap still in flight under the ended tenure may yet name the patch");
+}

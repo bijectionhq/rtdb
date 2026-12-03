@@ -130,7 +130,7 @@ contract DomainCollection {
         -- An older retained root counts because it still holds live what the newest no longer does: a dropped table's generation, whose files a drop retires from the newest root's slot, or a compaction's inputs.
         -- A file without a summary is treated as reached, since nothing says which iids it holds.
         -- A replacement is exactly one file or none, and names no derived file: a query reads it by exact scan until an artefact job builds its own.
-        -- It records successor[page 0 of the file's data object] = (patch, entry, issuer) in the file's keyring by compare-and-swap, and in the same swap punctures every object of the file that no root outside the issuer's subtree reaches, whoever wrote it.
+        -- It records successor[page 0 of the file's data object] = (patch, entry, issuer, tenure) in the file's keyring by compare-and-swap, the tenure being the issuer's that the pass ran under, and in the same swap punctures every object of the file that no root outside the issuer's subtree reaches, whoever wrote it.
         -- Coverage is recorded per database and per root, so a root a descendant cuts after a pass, holding a flush of versions at or below t_e, is walked by a later pass.
         -- Every read of a database applies the erases of its lineage chain at once, before any job runs: its own erase ledger, every ancestor's and every lost incarnation's it succeeds, each read whole, entries issued after the fork included.
         -- A read skips every non-erase version of an erased iid at or below its latest t_e, unflushed versions included, and the scan, point reads, ranked search verification and a transaction's read set apply the same rule.

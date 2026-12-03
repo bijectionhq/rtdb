@@ -20,7 +20,7 @@ use crate::{
 };
 
 /// The keyring format this build writes and the highest it reads.
-pub const KEYRING_FORMAT: u32 = 1;
+pub const KEYRING_FORMAT: u32 = 2;
 
 /// How many times a keyring write re-reads and retries before refusing [`Error::Busy`].
 pub(crate) const RETRIES: u32 = 8;
@@ -32,6 +32,9 @@ pub struct Successor {
     pub page: u32,
     /// The database whose lineage subtree the successor applies to: that database and every descendant of it.
     pub scope: [u8; 16],
+    /// The tenure of `scope` the erase job recorded it under, so that which tenure named a patch is read from the
+    /// compare-and-swap that named it, not from the patch's tag.
+    pub tenure: u64,
 }
 
 /// A keyring's name within its lineage: one path segment.
@@ -149,6 +152,7 @@ impl Keyring {
             out.put_slice(successor.patch.as_bytes());
             out.put_u32(successor.page);
             out.put_slice(&successor.scope);
+            out.put_u64(successor.tenure);
         }
         out.put_u32(u32::try_from(self.names.len()).expect("names fit"));
         for (object, name) in &self.names {
@@ -190,14 +194,15 @@ impl Keyring {
             need(bytes, 10)?;
             let leaf = Leaf { object: bytes.get_u32(), page: bytes.get_u32() };
             let length = usize::from(bytes.get_u16());
-            need(bytes, length + 20)?;
+            need(bytes, length + 28)?;
             let patch = String::from_utf8(bytes[..length].to_vec()).map_err(|_| Error::Corrupt("a patch name".into()))?;
             bytes.advance(length);
             let page = bytes.get_u32();
             let mut scope = [0; 16];
             bytes.copy_to_slice(&mut scope);
+            let tenure = bytes.get_u64();
             leaf.index()?;
-            successors.entry(leaf).or_default().insert(Successor { patch, page, scope });
+            successors.entry(leaf).or_default().insert(Successor { patch, page, scope, tenure });
         }
         need(bytes, 4)?;
         let mut names = BTreeMap::new();
@@ -317,7 +322,7 @@ mod tests {
         let rings = keyrings(Arc::new(MemoryKeyBucket::new("a")), Arc::new(MemoryKeyBucket::new("b"))).await;
         let name = KeyringName::new("pub-1").unwrap();
         let mut keyring = Keyring::new().unwrap();
-        keyring.add_successor(Leaf { object: 0, page: 2 }, Successor { patch: "p".into(), page: 0, scope: [1; 16] }).unwrap();
+        keyring.add_successor(Leaf { object: 0, page: 2 }, Successor { patch: "p".into(), page: 0, scope: [1; 16], tenure: 3 }).unwrap();
         keyring.puncture_page(Leaf { object: 0, page: 2 }).unwrap();
         keyring.name_object(0, "~objects/a/0").unwrap();
         assert!(matches!(keyring.name_object(0, "~objects/a/1"), Err(Error::Invalid(_))), "an ordinal names one object");
@@ -359,7 +364,7 @@ mod tests {
         let name = KeyringName::new("pub-2").unwrap();
         other.create(LINEAGE, &name, &Keyring::new().unwrap()).await.unwrap();
         let (gone, kept) = (Leaf { object: 1, page: 1 }, Leaf { object: 1, page: 2 });
-        let successor = Successor { patch: "patch".into(), page: 0, scope: [2; 16] };
+        let successor = Successor { patch: "patch".into(), page: 0, scope: [2; 16], tenure: 1 };
         let concurrent = {
             let (other, name, successor) = (Arc::clone(&other), name.clone(), successor.clone());
             Box::pin(async move {
@@ -373,7 +378,7 @@ mod tests {
         let stored = other.read(LINEAGE, &name).await.unwrap().unwrap();
         assert!(stored.is_punctured(gone), "the puncture survived the conflict");
         assert_eq!(stored.successors(kept).cloned().collect::<Vec<_>>(), [successor], "the concurrent successor survived");
-        other.update(LINEAGE, &name, |keyring| keyring.add_successor(kept, Successor { patch: "later".into(), page: 1, scope: [2; 16] }))
+        other.update(LINEAGE, &name, |keyring| keyring.add_successor(kept, Successor { patch: "later".into(), page: 1, scope: [2; 16], tenure: 2 }))
             .await.unwrap();
         assert!(other.read(LINEAGE, &name).await.unwrap().unwrap().is_punctured(gone), "a later writer cannot restore the seed");
     }

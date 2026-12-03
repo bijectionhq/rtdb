@@ -396,7 +396,7 @@ impl DomainStorage {
             sealing.put(&patch, Bytes::from(bytes)).await?;
             keys.publish().await?;
             for (old, page) in replaced {
-                let successor = Successor { patch: patch.as_str().to_owned(), page, scope: *issuer.as_bytes() };
+                let successor = Successor { patch: patch.as_str().to_owned(), page, scope: *issuer.as_bytes(), tenure };
                 let (data, _) = data_object(&old)?.ok_or_else(|| corrupt("a replaced file without a sealed data object"))?;
                 for (object, _, seal) in sealed_objects(&old)? {
                     // Reachability decides, not who wrote the object: no root outside the subtree reaches it.

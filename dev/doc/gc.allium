@@ -205,6 +205,7 @@ rule CollectionPass {
     -- A root of the database at or past a record's position reaches nothing the record retires, since a retired object never reappears, so a record waits only while the database has a current root before its position.
     -- A record goes once nothing it retires is left.
     -- An object the database uploaded under a tenure that has ended goes once no current root of the lineage reaches it and no `Publish` beyond the database's newest root names it; one a root reaches loses its tag instead.
+    -- An erasure patch is the exception: an erase job's keyring compare-and-swap can name it after its tenure has ended, unfenced against the pass, so a pass never deletes a patch by its tag; it goes once a successor names it and no current root reaches that successor, or with its issuer's disposal.
     -- A tenure has ended once its database is disposed or a later tenure has registered roots, which it does only after fencing the earlier one.
     -- A deregistered root is current no longer: a read still on it restarts on its database's newest root when a file it needs has gone, and a read that has delivered part of an answer fails.
     -- Tags do not bound an erase: the issuer's erase job punctures what only its subtree reads, and collection deletes nothing a current root reaches.
