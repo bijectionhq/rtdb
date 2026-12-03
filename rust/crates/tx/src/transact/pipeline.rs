@@ -733,6 +733,60 @@ mod reclaim_tests {
     }
 
     #[tokio::test]
+    async fn exact_basis_uses_a_retained_predecessor_and_refuses_a_missing_positive_cut()
+    -> Result<()> {
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let mut head = pipeline(&store).durable().head().clone();
+        let incarnation = head.cut().basis.incarnation();
+        let basis = |position| Basis::new(incarnation, position);
+        let budget = MemoryBudget::new(1 << 20);
+        for (position, time) in [(5, 10), (9, 20)] {
+            let cut = Cut {
+                basis: basis(position),
+                system_time: Timestamp(time),
+            };
+            let write = rtdb_index::TransactionBuffer::new(
+                head.snapshot.clone(),
+                holder::tx_key(cut)?,
+                Arc::clone(&budget),
+            )?
+            .stage()?;
+            let live = head.live().apply(&write)?;
+            let meta = Arc::new(head.meta.advance(cut)?);
+            head = HeadState::from_parts(
+                (*head.catalog).clone(),
+                meta,
+                live,
+                head.snapshot.iid_key().clone(),
+            )?;
+        }
+        let cut = head.cut();
+        let keys = BTreeSet::from([
+            ReadKey::BatchTime { pos: 0 },
+            ReadKey::BatchTime { pos: 2 },
+            ReadKey::BatchTime { pos: 7 },
+        ]);
+        let storage = Arc::new(rtdb_storage::cache::BufferPool::new(store, 1 << 20));
+        let mut admission = rtdb_index::catalog::pressure::Admission::read(&budget).unwrap();
+        let prefetched = rtdb_query::prefetch(&head, &storage, &keys, cut, &mut admission).await?;
+        let reads = holder::Reads::new(&prefetched, &head);
+
+        assert_eq!(
+            state::exact(&reads, cut, basis(0))?.system_time,
+            Timestamp::MIN
+        );
+        assert_eq!(
+            state::exact(&reads, cut, basis(7))?.system_time,
+            Timestamp(10)
+        );
+        assert_eq!(
+            state::exact(&reads, cut, basis(2)).unwrap_err().code,
+            "rtdb/unknown-basis"
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn a_reserved_position_at_or_below_a_decided_one_is_refused() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let mut pipeline = pipeline(&store);

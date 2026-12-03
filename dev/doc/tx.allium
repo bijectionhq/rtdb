@@ -2110,6 +2110,9 @@ surface ConnectionLifecycle {
 -- A transaction key identifies one request digest within the admitted database incarnation.
 -- The resolver returns a stored receipt for an identical request and conflicts on a different request using that key.
 -- Transaction status reports rtdb/unknown-transaction when the selected history has no recorded outcome for the key.
+-- A historical resolver cut uses the last recorded batch time at or before its requested position.
+-- An older positive position without a retained batch time refuses the exact-cut request.
+-- The initial cut uses the initial system time when its history has no batch.
 -- The writer samples the transaction time at resolution and keeps it strictly increasing with the preceding settled transaction.
 -- The window includes not_before and excludes before.
 -- A request before not_before can retry with the same key.

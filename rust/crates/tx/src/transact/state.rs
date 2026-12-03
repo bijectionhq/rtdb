@@ -116,7 +116,19 @@ pub(crate) fn exact(reads: &Reads<'_>, head: Cut, basis: Basis) -> Result<Cut> {
         return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb/unknown-basis", "The basis is not an applied cut of this history"));
     }
     if basis == head.basis { return Ok(head); }
-    Ok(Cut { basis, system_time: reads.batch_time(basis.position())? })
+    let position = basis.position();
+    let system_time = match reads.batch_time(position)? {
+        Some(recorded) => recorded,
+        None if position == 0 => Timestamp::MIN,
+        None => {
+            return Err(Anomaly::new(
+                AnomalyCategory::NotFound,
+                "rtdb/unknown-basis",
+                "No retained batch time establishes the requested cut",
+            ));
+        }
+    };
+    Ok(Cut { basis, system_time })
 }
 
 /// Reads of rows by the rules every guard and constraint uses: before a decision, at [`View`];
