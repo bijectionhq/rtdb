@@ -4,9 +4,9 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use imbl::OrdMap;
-use rtdb_format::{PublishRecord, log::proto::publication};
+use rtdb_format::{PublishRecord, envelope::chained::DropTableBatch, log::proto::publication};
 use rtdb_trie::{FileClass, FileMeta};
-use rtdb_types::{Result, TableRef, kernel::{Digest, EraseScope, ObjectName, Pos, Publication}};
+use rtdb_types::{Result, TableRef, Timestamp, kernel::{Digest, EraseScope, ObjectName, Pos, Publication}};
 
 use super::publish_step::{attaches_tail, can_close_below, covers_cut, erase_since_plan, input_available};
 
@@ -41,6 +41,12 @@ pub struct Leaf {
     pub life: OrdMap<ObjectName, Life>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TableRetirement {
+    pub at: Pos,
+    pub as_of: Timestamp,
+}
+
 impl Leaf {
     pub fn is_empty(&self) -> bool { self.live.is_empty() && self.life.is_empty() }
 }
@@ -54,7 +60,7 @@ pub struct TableCat {
     pub last_write: Pos,
     pub last_erase: Option<Pos>,
     pub floor: Pos,
-    pub retired: Option<Pos>,
+    pub retired: Option<TableRetirement>,
 }
 
 /// The outcome of deciding a publication against a table's catalog.
@@ -96,7 +102,7 @@ pub enum CatalogEvent {
     Advance,
     Floor(Pos),
     TableFloor { table: TableRef, through: Pos },
-    RetireTable { table: TableRef },
+    RetireTables(DropTableBatch),
 }
 
 /// Where a builder of derived files submits the publication recording them: the leader's writer in replication's default
@@ -310,7 +316,7 @@ impl TableCat {
         Ok(next)
     }
 
-    pub fn retire(&self, at: Pos) -> Self {
+    pub fn retire(&self, retirement: TableRetirement) -> Self {
         if self.retired.is_some() { return self.clone(); }
         let mut next = self.clone();
         for (prefix, leaf) in &self.leaves {
@@ -318,11 +324,11 @@ impl TableCat {
             updated.live.clear();
             for (name, life) in &leaf.life {
                 if life.removed.is_none() {
-                    updated.life.get_mut(name).expect("source file lifetime").removed = Some(at);
+                    updated.life.get_mut(name).expect("source file lifetime").removed = Some(retirement.at);
                 }
             }
         }
-        next.retired = Some(at);
+        next.retired = Some(retirement);
         next
     }
 
@@ -393,7 +399,7 @@ mod tests {
     fn retiring_a_table_closes_only_its_open_file_lifetimes() {
         let catalog = TableCat::default().publish(Pos(6), &record(flush(0, 5, 1))).unwrap()
             .publish(Pos(8), &record(compact(6, &[1], 2))).unwrap();
-        let retired = catalog.retire(Pos(9));
+        let retired = catalog.retire(TableRetirement { at: Pos(9), as_of: Timestamp(0) });
         assert_eq!(retired.live_files().count(), 0);
         assert_eq!(retired.life_of(&name(1)).unwrap().removed, Some(Pos(8)));
         assert_eq!(retired.life_of(&name(2)).unwrap().removed, Some(Pos(9)));
@@ -529,7 +535,8 @@ mod tests {
         assert_eq!(retired.decide(Pos(12), &retirement), Decision::AlreadyApplied);
         assert_eq!(TableCat::default().publish(Pos(6), &record(flush(0, 5, 1))).unwrap().decide(Pos(7), &retire(6, 1, &[])),
             Decision::AlreadyApplied, "a version no trie records is already retired");
-        assert_eq!(catalog.retire(Pos(11)).decide(Pos(12), &retirement), Decision::TableRetired);
+        let retired = catalog.retire(TableRetirement { at: Pos(11), as_of: Timestamp(0) });
+        assert_eq!(retired.decide(Pos(12), &retirement), Decision::TableRetired);
     }
 
     #[test]

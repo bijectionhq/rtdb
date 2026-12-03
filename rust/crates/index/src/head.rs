@@ -48,8 +48,9 @@ impl HeadState {
     /// The head over `catalog` and `live`, whose file view holds every table whose leaves are resident now: those
     /// changed since install and those in the page cache.
     pub fn from_parts(catalog: BoundedCatalog, meta: Arc<FoldMeta>, live: LiveIndex) -> Result<Self> {
-        let mut view = TrieCatalog::default();
+        let mut view = TrieCatalog::default().with_cataloged_retirements(catalog.retired_tables());
         for table in catalog.tables() {
+            if catalog.retirement(table).is_some() { continue; }
             if let Some(tries) = catalog.resident_tries(table) {
                 view = view.with_live_tries(table.clone(), scan_tries(&tries)?, meta.head().system_time)?;
             }
@@ -84,10 +85,14 @@ impl HeadState {
     pub async fn make_resident(&self, tables: &[TableRef]) -> Result<HeadState> {
         let mut loaded = Vec::with_capacity(tables.len());
         for table in tables {
-            loaded.push(self.catalog.tries(table).await?);
+            if self.catalog.retirement(table).is_none() {
+                loaded.push(self.catalog.tries(table).await?);
+            }
         }
         let requested: BTreeSet<&TableRef> = tables.iter().collect();
-        let mut view = self.snapshot.trie_catalog().retaining(|table| requested.contains(&table) || self.catalog.is_resident(table));
+        let mut view = self.snapshot.trie_catalog().retaining(|table| {
+            requested.contains(&table) || self.catalog.is_resident(table) || self.catalog.retirement(table).is_some()
+        });
         for tries in &loaded {
             view = view.with_live_tries(tries.table().clone(), scan_tries(tries)?, self.cut().system_time)?;
         }
@@ -99,7 +104,7 @@ impl HeadState {
     pub fn touched_tables(&self, event: &CatalogEvent) -> Vec<TableRef> {
         match event {
             CatalogEvent::Publish(record) => vec![record.publication().table.clone()],
-            CatalogEvent::RetireTable { table } => vec![table.clone()],
+            CatalogEvent::RetireTables(batch) => batch.tables().iter().filter(|table| self.catalog.retirement(table).is_none()).cloned().collect(),
             CatalogEvent::Removed(_) => self.catalog.tables().cloned().collect(),
             CatalogEvent::BatchTouch { .. } | CatalogEvent::Erase { .. } | CatalogEvent::Floor(_) | CatalogEvent::TableFloor { .. } | CatalogEvent::Advance => Vec::new(),
         }
@@ -126,17 +131,20 @@ impl HeadState {
     }
 
     fn with_catalog_event(&self, catalog: BoundedCatalog, event: &CatalogEvent) -> Result<Self> {
-        let changed = match event {
-            CatalogEvent::Publish(record) => Some(&record.publication().table),
-            CatalogEvent::RetireTable { table } => Some(table),
-            CatalogEvent::Removed(_) | CatalogEvent::BatchTouch { .. } | CatalogEvent::Erase { .. } | CatalogEvent::Floor(_) | CatalogEvent::TableFloor { .. } | CatalogEvent::Advance => None,
+        let before = self.snapshot.trie_catalog_ref();
+        let view = match event {
+            CatalogEvent::Publish(record) => {
+                let table = &record.publication().table;
+                let tries = catalog.resident_tries(table)
+                    .ok_or_else(|| Anomaly::fault("rtdb.index/head-step", "A table the catalog just folded is not resident"))?;
+                Arc::new(before.with_live_tries(table.clone(), scan_tries(&tries)?, self.cut().system_time)?)
+            }
+            CatalogEvent::RetireTables(batch) => {
+                let retirements = batch.tables().iter().filter_map(|table| Some((table, catalog.retirement(table)?.as_of)));
+                Arc::new(before.with_cataloged_retirements(retirements))
+            }
+            _ => Arc::clone(before),
         };
-        let mut view = Arc::clone(self.snapshot.trie_catalog_ref());
-        if let Some(table) = changed {
-            let tries = catalog.resident_tries(table)
-                .ok_or_else(|| Anomaly::fault("rtdb.index/head-step", "A table the catalog just folded is not resident"))?;
-            view = Arc::new(view.with_live_tries(table.clone(), scan_tries(&tries)?, self.cut().system_time)?);
-        }
         let absorbed = match event {
             CatalogEvent::Publish(record) => match record.publication().tail {
                 Some((_, hi)) => absorbed(self.live(), &catalog, hi)?,
@@ -176,7 +184,7 @@ mod tests {
     use std::collections::BTreeMap;
 
     use rtdb_columnar::MemoryBudget;
-    use rtdb_format::{PublishRecord, data::{StoredEvent, StoredOperation}, keys::TrieKey, log::proto::publication};
+    use rtdb_format::{PublishRecord, data::{StoredEvent, StoredOperation}, envelope::chained::DropTableBatch, keys::TrieKey, log::proto::publication};
     use rtdb_storage::MemoryStore;
     use rtdb_types::{
         EntityId, Interval, StructFields, Value,
@@ -273,24 +281,47 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn ordered_catalog_apply_retires_an_installed_table_with_no_shared_cache() {
+    async fn ordered_catalog_retires_cold_tables_together_and_reopens_their_first_retirement() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let (_, both) = flushed_head(&store);
-        let delta = both.image().unwrap().write_delta(&empty(&store).catalog, Pos(4)).unwrap();
+        let prior = both.image().unwrap();
+        let delta = prior.write_delta(&empty(&store).catalog, Pos(4)).unwrap();
         for (name, bytes) in &delta.pages {
             store.put(&page_key(name).unwrap(), bytes.clone()).await.unwrap();
         }
         let head = HeadState::install(delta.root().unwrap(), &store, PageCache::new(MemoryBudget::new(0)),
             LiveIndex::new(None, TrieConfig::default())).await.unwrap();
-        let table = docs();
-        assert!(!head.catalog.is_resident(&table));
-        let event = CatalogEvent::RetireTable { table: table.clone() };
+        let tables = [docs(), other()];
+        let as_of = Timestamp(18);
+        assert!(tables.iter().all(|table| !head.catalog.is_resident(table)));
+        let event = CatalogEvent::RetireTables(DropTableBatch::new(tables.to_vec(), as_of).unwrap());
         let CatalogApplyOutcome::Applied(next) = head.apply_catalog_event(Pos(5), &event).await.unwrap() else {
-            panic!("the installed table must retire");
+            panic!("the batch must retire both tables");
         };
         assert_eq!(next.catalog.at(), Pos(5));
-        assert!(next.catalog.resident_tries(&table).unwrap().files().is_empty());
-        assert_eq!(head.catalog.tries(&table).await.unwrap().files().len(), 1);
+        for table in &tables {
+            assert!(next.catalog.resident_tries(table).unwrap().files().is_empty());
+            assert_eq!(head.catalog.tries(table).await.unwrap().files().len(), 1);
+            assert_eq!(next.snapshot.trie_catalog().retired_as_of(table), Some(as_of));
+        }
+
+        let repeat = CatalogEvent::RetireTables(DropTableBatch::new(tables.to_vec(), Timestamp(19)).unwrap());
+        let CatalogApplyOutcome::Applied(next) = next.apply_catalog_event(Pos(6), &repeat).await.unwrap() else {
+            panic!("the repeated retirement must advance the cursor");
+        };
+        let delta = next.image().unwrap().write_delta(&prior, Pos(6)).unwrap();
+        for (name, bytes) in &delta.pages {
+            store.put(&page_key(name).unwrap(), bytes.clone()).await.unwrap();
+        }
+        let reopened = HeadState::install(delta.root().unwrap(), &store, PageCache::new(MemoryBudget::new(0)),
+            LiveIndex::new(None, TrieConfig::default())).await.unwrap();
+        let reopened = reopened.make_resident(&[TableRef::new("public", "unrelated")]).await.unwrap();
+        for table in &tables {
+            assert!(!reopened.catalog.is_resident(table));
+            let retirement = reopened.catalog.retirement(table).unwrap();
+            assert_eq!((retirement.at, retirement.as_of), (Pos(5), as_of));
+            assert_eq!(reopened.snapshot.trie_catalog().retired_as_of(table), Some(as_of));
+        }
     }
 
     #[tokio::test]

@@ -517,7 +517,8 @@ rule RetireTable {
     -- A table already retired keeps its first retirement time, so a repeated record changes nothing.
     -- A table the catalog does not yet hold is recorded too, so the tries a later flush cut gives it arrive as garbage.
     -- Its active search runs retire with it, for collection to release as it does superseded ones.
-    -- The retirement time travels in the table's catalog pages, so an installed root keeps it.
+    -- In the ordered fold, a table-drop batch retires all its tables at the position of the admitted frame.
+    -- The top page carries the first retirement position and recorded time of each retired table, so reopening a root preserves both with cold leaves.
     -- See: index/src/trie_catalog.rs (with_retired_tables)
     when: RetireTable(table, as_of)
 

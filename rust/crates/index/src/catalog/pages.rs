@@ -23,12 +23,12 @@ use rtdb_types::{
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
-use super::publish::{CatalogEvent, CatalogRefusal, Decision, Leaf, Life, LiveFile, TableCat};
+use super::publish::{CatalogEvent, CatalogRefusal, Decision, Leaf, Life, LiveFile, TableCat, TableRetirement};
 use crate::{TableCatalog, TableMeta, fold_meta::FoldMeta};
 
 pub const LEAF_PAGE_SEQ: u64 = 1 << 63;
 pub const TOP_PAGE_SEQ: u64 = 3 << 62;
-const PAGE_FORMAT: u32 = 1;
+const PAGE_FORMAT: u32 = 2;
 
 /// The object key a catalog page is stored under.
 pub fn page_key(name: &ObjectName) -> Result<ObjectKey> {
@@ -165,7 +165,7 @@ struct Scalars {
     last_write: Pos,
     last_erase: Option<Pos>,
     floor: Pos,
-    retired: Option<Pos>,
+    retired: Option<TableRetirement>,
     l0: u32,
     retiring: u64,
 }
@@ -258,7 +258,8 @@ impl BoundedCatalog {
         let tables = top.tables.into_iter().map(|wire| {
             let scalars = Scalars {
                 flushed: Pos(wire.flushed), last_write: Pos(wire.last_write), last_erase: wire.last_erase.map(Pos),
-                floor: Pos(wire.floor), retired: wire.retired.map(Pos), l0: wire.l0, retiring: wire.retiring,
+                floor: Pos(wire.floor), retired: wire.retired.map(|(at, as_of)| TableRetirement { at: Pos(at), as_of }),
+                l0: wire.l0, retiring: wire.retiring,
             };
             (wire.table, TableSlot { scalars, page: wire.page.into_ref(), body: None })
         }).collect();
@@ -443,9 +444,9 @@ impl BoundedCatalog {
                     ..scalars
                 });
             }
-            CatalogEvent::RetireTable { table } => {
-                let cat = self.table_cat(table)?.retire(at);
-                next.put_table(table, cat);
+            CatalogEvent::RetireTables(batch) => {
+                let retirement = TableRetirement { at, as_of: batch.as_of() };
+                for table in batch.tables() { next.retire_table(table, retirement)?; }
             }
         }
         Ok(next)
@@ -458,7 +459,21 @@ impl BoundedCatalog {
     ) -> Result<std::result::Result<Self, CatalogRefusal>> {
         let table = match event {
             CatalogEvent::Publish(record) => &record.publication().table,
-            CatalogEvent::RetireTable { table } => table,
+            CatalogEvent::RetireTables(batch) => {
+                let retirement = TableRetirement { at, as_of: batch.as_of() };
+                let mut next = self.clone();
+                for table in batch.tables() {
+                    if next.retirement(table).is_some() { continue; }
+                    if let Some(body) = self.load_resident(table).await? {
+                        next.tables.get_mut(table).expect("loaded table").body = Some(body);
+                    }
+                    if let Err(refusal) = next.retire_table(table, retirement) {
+                        return Ok(Err(refusal));
+                    }
+                }
+                next.at = at;
+                return Ok(Ok(next));
+            }
             CatalogEvent::Removed(names) => return self.remove_loaded(at, names).await,
             _ => return Ok(self.step(at, event)),
         };
@@ -467,6 +482,23 @@ impl BoundedCatalog {
             candidate.tables.get_mut(table).expect("loaded table").body = Some(body);
         }
         Ok(candidate.step(at, event))
+    }
+
+    /// The table's first ordered retirement, available without reading its file pages.
+    pub fn retirement(&self, table: &TableRef) -> Option<TableRetirement> {
+        self.tables.get(table)?.scalars.retired
+    }
+
+    pub(crate) fn retired_tables(&self) -> impl Iterator<Item = (&TableRef, Timestamp)> {
+        self.tables.iter().filter_map(|(table, slot)| Some((table, slot.scalars.retired?.as_of)))
+    }
+
+    fn retire_table(&mut self, table: &TableRef, retirement: TableRetirement) -> std::result::Result<(), CatalogRefusal> {
+        if self.retirement(table).is_none() {
+            let cat = self.table_cat(table)?.retire(retirement);
+            self.put_table(table, cat);
+        }
+        Ok(())
     }
 
     async fn remove_loaded(
@@ -566,7 +598,8 @@ impl BoundedCatalog {
             tables: self.tables.iter().map(|(table, slot)| TopTable {
                 table: table.clone(), flushed: slot.scalars.flushed.0, last_write: slot.scalars.last_write.0,
                 last_erase: slot.scalars.last_erase.map(|pos| pos.0), floor: slot.scalars.floor.0,
-                retired: slot.scalars.retired.map(|pos| pos.0), l0: slot.scalars.l0, retiring: slot.scalars.retiring,
+                retired: slot.scalars.retired.map(|retirement| (retirement.at.0, retirement.as_of)),
+                l0: slot.scalars.l0, retiring: slot.scalars.retiring,
                 page: WireRef::of(slot.page),
             }).collect(),
         };
@@ -782,7 +815,7 @@ struct TopTable {
     last_write: u64,
     last_erase: Option<u64>,
     floor: u64,
-    retired: Option<u64>,
+    retired: Option<(u64, Timestamp)>,
     l0: u32,
     retiring: u64,
     page: WireRef,
@@ -905,6 +938,7 @@ fn corrupt(message: impl std::fmt::Display) -> Anomaly {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_format::envelope::chained::DropTableBatch;
     use rtdb_storage::MemoryStore;
     use rtdb_types::kernel::Publication;
 
@@ -934,6 +968,32 @@ mod tests {
         assert_eq!(delta.top, catalog.top_digest());
         assert_eq!(delta.root().unwrap().name, root_name(catalog.incarnation(), catalog.at()));
         delta.root().unwrap()
+    }
+
+    #[tokio::test]
+    async fn retire_batch_with_a_missing_later_table_page_leaves_the_first_table_live() {
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let empty = BoundedCatalog::empty(incarnation(), TableCatalog::default(), &store, PageCache::new(MemoryBudget::new(0)));
+        let later = TableRef::new("public", "later");
+        let publication = Publication {
+            table: later.clone(), base: Pos(1), inputs: vec![], tail: Some((Pos(0), Pos(1))),
+            outputs: vec![output(200)], drop_markers_below: None, absorbs_erase: None,
+        };
+        let record = rtdb_format::PublishRecord::new(&publication, vec![l0(200)]).unwrap();
+        let catalog = empty.step(Pos(2), &flush(0, 1, 100)).unwrap()
+            .step(Pos(3), &CatalogEvent::Publish(record)).unwrap();
+        let root = written(&catalog, &empty, &store).await;
+        let cold = BoundedCatalog::install(root, &store, PageCache::new(MemoryBudget::new(0))).await.unwrap();
+        let missing_page = cold.tables[&later].page;
+        store.delete(&page_key(&missing_page.name).unwrap()).await.unwrap();
+
+        let event = CatalogEvent::RetireTables(DropTableBatch::new(vec![table(), later.clone()], Timestamp(0)).unwrap());
+        let error = cold.step_loaded(Pos(4), &event).await.unwrap_err();
+        assert!(error.is(rtdb_types::AnomalyKind::MissingObject));
+        assert_eq!(cold.top_digest(), root.digest);
+        assert!(cold.retirement(&table()).is_none());
+        assert!(cold.retirement(&later).is_none());
+        assert_eq!(cold.tries(&table()).await.unwrap().files(), &[rtdb_format::file_meta(&l0(100)).unwrap()]);
     }
 
     #[test]
@@ -1072,7 +1132,8 @@ mod tests {
         let reopened = BoundedCatalog::install(root, &store, PageCache::new(MemoryBudget::new(0))).await.unwrap();
         assert_eq!(reopened.fold().sealed, expected);
         assert!(!reopened.is_resident(&table()));
-        let retired = reopened.step_loaded(Pos(202), &CatalogEvent::RetireTable { table: table() }).await.unwrap().unwrap();
+        let retire = CatalogEvent::RetireTables(DropTableBatch::new(vec![table()], Timestamp(0)).unwrap());
+        let retired = reopened.step_loaded(Pos(202), &retire).await.unwrap().unwrap();
         assert!(retired.fold().sealed.is_empty());
     }
 
@@ -1146,7 +1207,7 @@ mod tests {
         let catalog = empty
             .step(Pos(2), &flush(0, 1, 100)).unwrap()
             .step(Pos(3), &live).unwrap()
-            .step(Pos(4), &CatalogEvent::RetireTable { table: table() }).unwrap();
+            .step(Pos(4), &CatalogEvent::RetireTables(DropTableBatch::new(vec![table()], Timestamp(0)).unwrap())).unwrap();
         let root = written(&catalog, &empty, &store).await;
         let installed = BoundedCatalog::install(root, &store, PageCache::new(MemoryBudget::new(0))).await.unwrap();
         assert!(!installed.is_resident(&table()));

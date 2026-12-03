@@ -440,6 +440,17 @@ impl TrieCatalog {
         self.tables.get(table).and_then(|state| state.retired)
     }
 
+    pub(crate) fn with_cataloged_retirements<'a>(
+        &self,
+        retirements: impl IntoIterator<Item = (&'a TableRef, Timestamp)>,
+    ) -> Self {
+        let mut next = self.clone();
+        for (table, as_of) in retirements {
+            next.tables.insert(table.clone(), Arc::new(TableTries { retired: Some(as_of), ..TableTries::default() }));
+        }
+        next
+    }
+
     /// Supersedes every trie of each retired table with no successor, and makes each trie the table later receives garbage on arrival (trie-cat.allium: RetireTable).
     /// A table the catalog does not hold yet is recorded too, so its first flushed tries arrive as garbage.
     /// A table already retired keeps its first retirement time.
