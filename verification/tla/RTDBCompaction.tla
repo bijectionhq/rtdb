@@ -347,4 +347,54 @@ NoReopenedDefinition == compaction.acknowledged => compaction.readers = {}
 NoRestoredErasedPayload == compaction.replacement # "tainted"
 PreservesScrubbedReplacement == compaction.closed => compaction.replacement = "clean"
 CompletesRetirement == <>compaction.acknowledged
+
+PackEvidenceInit ==
+    compaction = [
+        staged |-> FALSE,
+        published |-> FALSE,
+        present |-> FALSE,
+        cached |-> FALSE,
+        checked |-> FALSE,
+        presentAtCheck |-> FALSE,
+        submitted |-> FALSE,
+        presentAtSubmit |-> FALSE
+    ]
+
+PackStage ==
+    /\ ~compaction.staged /\ ~compaction.published
+    /\ compaction' = [compaction EXCEPT !.staged = TRUE]
+
+PackPublish ==
+    /\ compaction.staged
+    /\ compaction' = [compaction EXCEPT !.staged = FALSE, !.published = TRUE, !.present = TRUE]
+
+PackCache ==
+    /\ compaction.present /\ ~compaction.cached
+    /\ compaction' = [compaction EXCEPT !.cached = TRUE]
+
+PackCollect ==
+    /\ compaction.present
+    /\ ~compaction.checked \/ compaction.submitted \/ Mutation = "release_pack_before_submit"
+    /\ compaction' = [compaction EXCEPT !.present = FALSE]
+
+PackObserve ==
+    /\ ~compaction.checked
+    /\ compaction.present
+       \/ (Mutation = "trust_staged_pack" /\ compaction.staged)
+       \/ (Mutation = "trust_cached_pack" /\ compaction.cached)
+    /\ compaction' = [compaction EXCEPT !.checked = TRUE, !.presentAtCheck = compaction.present]
+
+PackSubmit ==
+    /\ compaction.checked /\ ~compaction.submitted
+    /\ compaction' = [compaction EXCEPT !.submitted = TRUE, !.presentAtSubmit = compaction.present]
+
+PackEvidenceNext == PackStage \/ PackPublish \/ PackCache \/ PackCollect \/ PackObserve \/ PackSubmit
+PackEvidenceSpec == PackEvidenceInit /\ [][PackEvidenceNext]_compaction
+PackEvidenceFairSpec == PackEvidenceSpec /\ WF_compaction(PackSubmit)
+
+CheckRequiresStoredPack == compaction.checked => compaction.presentAtCheck
+SubmitRequiresStoredPack == compaction.submitted => compaction.presentAtSubmit
+PackHeldObjectReadable == compaction.checked /\ ~compaction.submitted => compaction.present
+NeverSubmitsStoredPack == ~(compaction.submitted /\ compaction.presentAtSubmit)
+PackObservationCompletes == compaction.checked ~> compaction.submitted
 =============================================================================
