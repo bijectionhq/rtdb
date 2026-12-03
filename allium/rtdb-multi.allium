@@ -605,7 +605,9 @@ contract HostedMulti {
         -- A storage domain's nodes and worker jobs read its immutable objects through three tiers: the node's or worker's own disk cache, then the zone peer the object's rank prefers, then the provider.
         -- The immutable objects are data files and derived artefacts, catalog pages and roots, and erasure notices.
         -- The registry, key ledgers with their sessions and leases, unit keys, markers and every object read by compare-and-swap or conditional read are read from the provider alone and never kept.
-        -- Every key family is classified as one or the other, and a family no classification names is read from the provider alone.
+        -- Every key family is classified as one or the other.
+        -- A domain store seals every immutable family and stores a family as plaintext only when what it holds is a wrapped key, a self-sealed ledger, or names, ids and positions: the registry, root objects, fork and unrooted manifests, successor ids, tombstones and the collection's lists.
+        -- A key in no family is refused with `rtdb/unsealed-key-family`, read or written, so a new kind of object cannot reach the provider unsealed.
         -- A whole-object read names the digest its reader expects, and a copy is used only if it matches; a local copy that does not is dropped, and a peer's copy that does not is never kept.
         -- A data file's or metadata file's catalog digest covers its stored, sealed bytes, which are checked before they are opened; a catalog page's digest, recorded by its parent or root name, covers its plaintext, which is checked once opened.
         -- A whole-object peer request names no range and no size, so a peer hit makes no provider request at all.
