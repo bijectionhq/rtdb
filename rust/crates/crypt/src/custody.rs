@@ -232,7 +232,8 @@ mod tests {
         assert!(child.revoke([5; 16]).await.is_err(), "only the group's creator destroys its key");
 
         parent.revoke([5; 16]).await.unwrap();
-        assert_eq!(child.open([5; 16], [9; 32], &sealed).await.unwrap_err().code, "rtdb/erased-under-view");
+        let refused = child.open([5; 16], [9; 32], &sealed).await.err().expect("the child refuses the revoked key");
+        assert_eq!(refused.code, "rtdb/erased-under-view");
         assert_eq!(child.check_readable([5; 16]).await.unwrap_err().code, "rtdb/erased-under-view");
     }
 }
