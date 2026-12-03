@@ -24,8 +24,7 @@ use rtdb_temporal::time_map::{
 };
 use rtdb_trie::{TrieConfig, TrieNode};
 use rtdb_types::{
-    Anomaly, BlockIndex, EventPosition, Interval, Result, StructFields, TimeUnit, TransactionKey,
-    TxId, Value,
+    Anomaly, EventPosition, Interval, Result, StructFields, TimeUnit, TxId, Value,
     kernel::{ObjectName, ObjectRef, Pos, Publication},
 };
 use sha2::{Digest as _, Sha256};
@@ -107,7 +106,7 @@ pub async fn flush_cut(
         if flushed == through {
             continue;
         }
-        let file = write_l0(live, hi, store, memory, &mut names).await?;
+        let file = write_l0(live, through, store, memory, &mut names).await?;
         let publication = Publication {
             table: table.clone(),
             base: through,
@@ -191,13 +190,13 @@ pub async fn write_root(
 
 async fn write_l0(
     live: &LiveTable,
-    hi: TransactionKey,
+    through: Pos,
     store: &Arc<dyn ObjectStore>,
     memory: &Arc<MemoryBudget>,
     names: &mut FreshNames,
 ) -> Result<publication::File> {
     let cancellation = CancellationToken::new();
-    let trie = TrieKey::l0(BlockIndex(hi.tx_id.0))?;
+    let trie = TrieKey::l0(through)?;
     let temporary = tempfile::NamedTempFile::new().map_err(io_error)?;
     let handle = temporary.reopen().map_err(io_error)?;
     let mut writer = None;
@@ -430,7 +429,7 @@ mod tests {
             catalog::{CatalogEvent, PageCache},
         };
         use rtdb_storage::MemoryStore;
-        use rtdb_types::{Timestamp, kernel::Incarnation};
+        use rtdb_types::{Timestamp, TransactionKey, kernel::Incarnation};
 
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let catalog = BoundedCatalog::empty(
@@ -488,6 +487,10 @@ mod tests {
         let record = records.into_iter().next().unwrap();
         assert_eq!(record.publication().table, batches_table());
         assert_eq!(record.publication().tail, Some((Pos(0), Pos(3))));
+        assert_eq!(
+            record.wire().outputs[0].trie_key.as_deref(),
+            Some(TrieKey::l0(Pos(3)).unwrap().to_string().as_str()),
+        );
         assert_eq!(
             record.wire().outputs[0]
                 .summary

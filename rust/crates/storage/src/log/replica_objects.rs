@@ -185,7 +185,7 @@ impl AsRef<[u8]> for ReplicaPayload {
 mod tests {
     use super::*;
     use rtdb_format::{keys::CURRENT_STORAGE_VERSION, log::proto::NoOp};
-    use rtdb_types::{BlockIndex, Term, TermSequence};
+    use rtdb_types::{Term, TermSequence};
 
     #[tokio::test]
     async fn a_replica_permit_binds_the_position_and_the_payload() {
@@ -196,7 +196,7 @@ mod tests {
         };
         let bytes = Bytes::from(body.encode());
         let epoch = StorageEpoch(0);
-        let frame = body.offloaded(CURRENT_STORAGE_VERSION, epoch, BlockIndex(2), "payload".into(), &bytes);
+        let frame = body.offloaded(CURRENT_STORAGE_VERSION, epoch, "payload".into(), &bytes);
         let key = ObjectKey::new(frame.oversized_payload(CURRENT_STORAGE_VERSION, epoch).unwrap().unwrap()).unwrap();
         let scope = ReplicaObjectScope {
             deployment: uuid::Uuid::new_v4(),

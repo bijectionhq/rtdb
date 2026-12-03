@@ -438,7 +438,7 @@ impl PartitionLogs {
             Ok(receipt) => receipt,
             Err(StorageError::MessageTooLarge { .. }) if allow_offload => {
                 let payload_id = uuid::Uuid::new_v4().to_string();
-                let mut proxy = ReplicaEnvelope::offloaded_body(term, sequence, self.storage_version, self.storage_epoch, Default::default(), payload_id, payload.payload());
+                let mut proxy = ReplicaEnvelope::offloaded_body(term, sequence, self.storage_version, self.storage_epoch, payload_id, payload.payload());
                 let key = proxy.oversized_payload(self.storage_version, self.storage_epoch)?
                     .ok_or_else(|| Anomaly::fault("rtdb.replication/offload", "An offloaded body names no payload"))?;
                 let key = ObjectKey::new(key)?;
