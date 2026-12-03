@@ -1243,6 +1243,114 @@
       "name": "tlc-rtdb-reclaim-exact-retirement-retry-late-retry-witness",
       "config": "verification/tla/RTDBReclaim-exact-retirement-retry-late-retry-witness.cfg",
       "violation": "NeverCompletesAfterSettlement"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-terminal-pack",
+      "config": "verification/tla/RTDBReclaim-terminal-pack.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-terminal-pack-ignore-read-fence",
+      "config": "verification/tla/RTDBReclaim-terminal-pack-ignore-read-fence.cfg",
+      "violation": "CoveredBeforeEffect"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-terminal-pack-ignore-prefix",
+      "config": "verification/tla/RTDBReclaim-terminal-pack-ignore-prefix.cfg",
+      "violation": "CoveredBeforeEffect"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-terminal-pack-unconditioned-member",
+      "config": "verification/tla/RTDBReclaim-terminal-pack-unconditioned-member.cfg",
+      "violation": "CoveredBeforeEffect"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-terminal-pack-ignore-member",
+      "config": "verification/tla/RTDBReclaim-terminal-pack-ignore-member.cfg",
+      "violation": "CoveredBeforeEffect"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-terminal-pack-release-archive",
+      "config": "verification/tla/RTDBReclaim-terminal-pack-release-archive.cfg",
+      "violation": "ArchivePinned"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-terminal-pack-overwrite-tombstone",
+      "config": "verification/tla/RTDBReclaim-terminal-pack-overwrite-tombstone.cfg",
+      "violation": "SettlementKeepsTombstone"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-terminal-pack-unconditional-tombstone",
+      "config": "verification/tla/RTDBReclaim-terminal-pack-unconditional-tombstone.cfg",
+      "violation": "action:ReplacementPreserved"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-terminal-pack-absence-is-receipt",
+      "config": "verification/tla/RTDBReclaim-terminal-pack-absence-is-receipt.cfg",
+      "violation": "SettlementKeepsTombstone"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-terminal-pack-forget-upload",
+      "config": "verification/tla/RTDBReclaim-terminal-pack-forget-upload.cfg",
+      "violation": "SettlementKeepsTombstone"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-terminal-pack-settlement-witness",
+      "config": "verification/tla/RTDBReclaim-terminal-pack-settlement-witness.cfg",
+      "violation": "NeverSettles"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-hosted-pack",
+      "config": "verification/tla/RTDBReclaim-hosted-pack.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-hosted-pack-skip-version-match",
+      "config": "verification/tla/RTDBReclaim-hosted-pack-skip-version-match.cfg",
+      "violation": "CoveredPack"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-hosted-pack-skip-member",
+      "config": "verification/tla/RTDBReclaim-hosted-pack-skip-member.cfg",
+      "violation": "CoveredPack"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-hosted-pack-skip-prefix",
+      "config": "verification/tla/RTDBReclaim-hosted-pack-skip-prefix.cfg",
+      "violation": "CoveredPack"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-hosted-pack-ignore-read-fence",
+      "config": "verification/tla/RTDBReclaim-hosted-pack-ignore-read-fence.cfg",
+      "violation": "DependenciesIntact"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-hosted-pack-release-pinned-archive",
+      "config": "verification/tla/RTDBReclaim-hosted-pack-release-pinned-archive.cfg",
+      "violation": "CustodyRetained"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-hosted-pack-abandon-authorized",
+      "config": "verification/tla/RTDBReclaim-hosted-pack-abandon-authorized.cfg",
+      "violation": "AuthorizedUntilAbsent"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-hosted-pack-settle-before-absence",
+      "config": "verification/tla/RTDBReclaim-hosted-pack-settle-before-absence.cfg",
+      "violation": "AuthorizedUntilAbsent"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-hosted-pack-erase-current",
+      "config": "verification/tla/RTDBReclaim-hosted-pack-erase-current.cfg",
+      "violation": "action:ReplacementSurvives"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-hosted-pack-erase-successor",
+      "config": "verification/tla/RTDBReclaim-hosted-pack-erase-successor.cfg",
+      "violation": "SuccessorSurvives"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-hosted-pack-reopen-witness",
+      "config": "verification/tla/RTDBReclaim-hosted-pack-reopen-witness.cfg",
+      "violation": "NeverReopens"
     }
   ]
 }

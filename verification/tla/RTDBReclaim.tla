@@ -204,6 +204,20 @@ CapturedReaderSweepRoots == IF ExactReaderSweep THEN readerSweep.plan.protected 
 exactRetry == state.exactRetry
 ExactRetryProfile == Profile = "exact-retirement-retry"
 
+hostedPack == state.hostedPack
+HostedPackProfile == Profile = "hosted-replay-pack"
+
+HostedArchives == {"a", "b"}
+HostedSource == "host-original"
+HostedSuccessor == "host-successor"
+HostedReplacement == "host-replacement"
+HostedSourcePresent == HostedSource \in present
+HostedPhysicalReach == {HostedSuccessor, HostedReplacement} \cup hostedPack.retained
+    \cup (IF hostedPack.phase \in {"open", "reserved"} THEN {HostedSource} ELSE {})
+
+terminalPack == state.terminalPack
+TerminalPackProfile == Profile = "terminal-replay-pack"
+
 catalog == state.catalog
 CatalogCutProfile == Profile = "catalog-cut"
 CatalogAdmitted == catalog.readState = "admitted"
@@ -222,6 +236,7 @@ MetadataReaders == 1..2
 MetadataIdle == 0
 Names == IF PublicationRetirementProfile THEN PublicationNames
     ELSE IF RepairAnchorProfile THEN RepairFiles
+    ELSE IF HostedPackProfile THEN HostedArchives \cup {HostedSource, HostedSuccessor, HostedReplacement}
     ELSE IF ReaderSweepProfile THEN ReaderSweepNames
     ELSE IF PhysicalOwnersProfile THEN PhysicalOwners
     ELSE IF MetadataProfile THEN {MetadataNames[g] : g \in 1..3}
@@ -269,6 +284,7 @@ OldCutHeld == OldReaderNeeds # {} \/ OldPrefixHold \/ TransportActive
 ReachWithoutFork == CASE PublicationRetirementProfile -> (PublicationHeadNames \cup PublicationReaderNames)
     [] RepairAnchorProfile -> RepairAnchorFiles[repairAnchor.head] \cup
         (IF Mutation = "repair-grant-ignores-anchor" THEN {} ELSE RepairRequired(repairAnchor.visible))
+    [] HostedPackProfile -> HostedPhysicalReach
     [] ReaderSweepProfile -> CapturedReaderSweepRoots
     [] PhysicalOwnersProfile -> owners.held
     [] MetadataProfile -> MetadataReach
@@ -339,6 +355,7 @@ Init ==
              attempt |-> NoAttempt,
              present |-> (IF PublicationRetirementProfile THEN {OriginalPublication}
                           ELSE IF RepairAnchorProfile THEN RepairAnchorFiles[0]
+                          ELSE IF HostedPackProfile THEN {HostedSource, HostedSuccessor}
                           ELSE IF ReaderSweepProfile THEN ReaderSweepNeeds(0)
                           ELSE IF RecoveryProfile THEN Names \ ReplacementObjects ELSE Names),
              latePut |-> FALSE,
@@ -369,6 +386,15 @@ Init ==
              exactRetry |-> [versions |-> initialVersions, published |-> {}, issued |-> {}, pending |-> {},
                              acknowledged |-> FALSE, observedAbsent |-> FALSE,
                              settled |-> FALSE, completedAfterSettlement |-> FALSE],
+             terminalPack |-> [
+                 object |-> "original", proof |-> "none", phase |-> "open",
+                 capture |-> "first", firstRetained |-> TRUE, pin |-> FALSE,
+                 journal |-> "required", reader |-> FALSE, copying |-> FALSE,
+                 upload |-> 0, writer |-> FALSE, witnessed |-> FALSE
+             ],
+             hostedPack |-> [proof |-> "none", archive |-> "none", retained |-> {}, journal |-> "required",
+                             reader |-> "closed", preparation |-> FALSE, descendant |-> FALSE,
+                             phase |-> "open", pinned |-> "none", pending |-> 0, reopened |-> FALSE],
              catalog |-> [received |-> 0, transactionHead |-> 0, floor |-> 0,
                           capture |-> 0, stamp |-> 0, readState |-> "idle"],
              catalogFloor |-> [head |-> 0, receipt |-> 0, floor |-> 0, readPhase |-> "idle", cut |-> OpaqueView,
@@ -2112,6 +2138,196 @@ ExactRetryNext ==
     \/ \E version \in {2, 3} : PublishExactVersionReplacement(version)
     \/ AcknowledgeExactVersionRemoval \/ ObserveExactVersionAbsence \/ SettleExactVersionRemoval
 
+TerminalPackAdmitReader ==
+    /\ ~terminalPack.reader /\ terminalPack.object \in {"original", "replacement"}
+    /\ terminalPack.phase = "open" \/ Mutation = "ignore_read_fence"
+    /\ state' = [state EXCEPT !.terminalPack = [terminalPack EXCEPT !.reader = TRUE]]
+
+TerminalPackDrainReader == terminalPack.reader /\ state' = [state EXCEPT !.terminalPack = [terminalPack EXCEPT !.reader = FALSE]]
+
+TerminalPackPrepareCopy ==
+    /\ terminalPack.phase = "open" /\ ~terminalPack.copying /\ terminalPack.object = "original"
+    /\ state' = [state EXCEPT !.terminalPack = [terminalPack EXCEPT !.copying = TRUE]]
+
+TerminalPackFinishCopy == terminalPack.copying /\ state' = [state EXCEPT !.terminalPack = [terminalPack EXCEPT !.copying = FALSE]]
+
+TerminalPackCertifyPrefix ==
+    /\ terminalPack.journal = "required" /\ state' = [state EXCEPT !.terminalPack = [terminalPack EXCEPT !.journal = "covered"]]
+
+TerminalPackVerify ==
+    /\ terminalPack.phase = "open" /\ terminalPack.proof = "none"
+    /\ terminalPack.capture = "first" /\ terminalPack.firstRetained /\ terminalPack.object = "original"
+    /\ \E proof \in {"exact", "mismatched-member", "missing-member"}:
+        state' = [state EXCEPT !.terminalPack = [terminalPack EXCEPT !.proof = proof]]
+
+TerminalPackAuthorize ==
+    /\ terminalPack.phase = "open" /\ terminalPack.capture = "first" /\ terminalPack.firstRetained
+    /\ ~terminalPack.reader /\ ~terminalPack.copying
+    /\ terminalPack.journal = "covered" \/ Mutation = "ignore_prefix"
+    /\ terminalPack.proof = "exact"
+        \/ (Mutation = "unconditioned_member" /\ terminalPack.proof = "mismatched-member")
+        \/ (Mutation = "ignore_member" /\ terminalPack.proof = "missing-member")
+    /\ state' = [state EXCEPT !.terminalPack = [terminalPack EXCEPT !.phase = "authorized", !.pin = TRUE]]
+
+TerminalPackSelectNewCapture ==
+    /\ terminalPack.capture = "first"
+    /\ state' = [state EXCEPT !.terminalPack = [terminalPack EXCEPT !.capture = "second"]]
+
+TerminalPackDisposeFirst ==
+    /\ terminalPack.capture = "second" /\ terminalPack.firstRetained
+    /\ ~terminalPack.pin \/ Mutation = "release_archive"
+    /\ state' = [state EXCEPT !.terminalPack = [terminalPack EXCEPT !.firstRetained = FALSE]]
+
+TerminalPackPublishReplacement ==
+    /\ terminalPack.object = "original"
+    /\ state' = [state EXCEPT !.terminalPack = [terminalPack EXCEPT !.object = "replacement"]]
+
+TerminalPackAdmitWriter ==
+    /\ terminalPack.phase = "open" /\ ~terminalPack.writer
+    /\ state' = [state EXCEPT !.terminalPack = [terminalPack EXCEPT !.writer = TRUE]]
+
+TerminalPackApplyWriter ==
+    /\ terminalPack.writer
+    /\ state' = [state EXCEPT !.terminalPack = [terminalPack EXCEPT !.writer = FALSE,
+              !.object = IF terminalPack.object = "gone" \/ (terminalPack.object = "tombstone" /\ Mutation = "overwrite_tombstone")
+                            THEN "original" ELSE terminalPack.object]]
+
+TerminalPackSubmit ==
+    /\ terminalPack.phase = "authorized" /\ terminalPack.upload < 2
+    /\ state' = [state EXCEPT !.terminalPack = [terminalPack EXCEPT !.upload = @ + 1]]
+
+TerminalPackApplyTombstone ==
+    /\ terminalPack.upload > 0
+    /\ state' = [state EXCEPT !.terminalPack = [terminalPack EXCEPT !.upload = @ - 1,
+              !.object = IF terminalPack.object = "original" \/ Mutation = "unconditional_tombstone"
+                            THEN "tombstone" ELSE terminalPack.object]]
+
+TerminalPackLosePublication ==
+    /\ terminalPack.object = "original"
+    /\ state' = [state EXCEPT !.terminalPack = [terminalPack EXCEPT !.object = "gone"]]
+
+TerminalPackObserveSettlement ==
+    /\ terminalPack.phase = "authorized" /\ ~terminalPack.witnessed
+    /\ terminalPack.object = "tombstone" \/ (Mutation = "absence_is_receipt" /\ terminalPack.object = "gone")
+    /\ state' = [state EXCEPT !.terminalPack = [terminalPack EXCEPT !.witnessed = TRUE]]
+
+TerminalPackSettle ==
+    /\ terminalPack.phase = "authorized" /\ terminalPack.witnessed
+    /\ terminalPack.upload = 0 \/ Mutation = "forget_upload"
+    /\ state' = [state EXCEPT !.terminalPack = [terminalPack EXCEPT !.phase = "settled", !.pin = FALSE]]
+
+TerminalPackNext == TerminalPackAdmitReader \/ TerminalPackDrainReader \/ TerminalPackPrepareCopy \/ TerminalPackFinishCopy \/ TerminalPackCertifyPrefix
+    \/ TerminalPackVerify \/ TerminalPackAuthorize \/ TerminalPackSelectNewCapture \/ TerminalPackDisposeFirst \/ TerminalPackPublishReplacement
+    \/ TerminalPackAdmitWriter \/ TerminalPackApplyWriter \/ TerminalPackSubmit \/ TerminalPackApplyTombstone \/ TerminalPackLosePublication
+    \/ TerminalPackObserveSettlement \/ TerminalPackSettle
+
+InstallHostedArchive ==
+    /\ hostedPack.archive = "none"
+    /\ state' = [state EXCEPT !.hostedPack = [hostedPack EXCEPT !.archive = "a", !.retained = {"a"}],
+                         !.present = @ \cup {"a"}]
+
+AdvanceHostedArchive ==
+    /\ hostedPack.archive = "a"
+    /\ state' = [state EXCEPT !.hostedPack = [hostedPack EXCEPT !.archive = "b", !.retained = @ \cup {"b"}],
+                         !.present = @ \cup {"b"}]
+
+ReleaseHostedArchive(a) ==
+    /\ a \in hostedPack.retained
+    /\ a # hostedPack.archive /\ a # hostedPack.reader
+    /\ (a # hostedPack.pinned \/ Mutation = "release_pinned_archive")
+    /\ state' = [state EXCEPT !.hostedPack.retained = @ \ {a}]
+
+AdmitHostedReader ==
+    /\ hostedPack.reader = "closed"
+    /\ state' = [state EXCEPT !.hostedPack = [hostedPack EXCEPT
+        !.reader = IF hostedPack.archive = "none" THEN "original" ELSE hostedPack.archive,
+        !.reopened = (@ \/ ~HostedSourcePresent)]]
+
+AdmitHostedRawRead ==
+    /\ hostedPack.reader = "closed" /\ HostedSourcePresent
+    /\ (hostedPack.phase \in {"open", "reserved"} \/ Mutation = "ignore_read_fence")
+    /\ state' = [state EXCEPT !.hostedPack.reader = "original"]
+
+DrainHostedReader ==
+    /\ hostedPack.reader # "closed"
+    /\ state' = [state EXCEPT !.hostedPack.reader = "closed"]
+
+PrepareHostedFork ==
+    /\ hostedPack.phase = "open" /\ HostedSourcePresent /\ ~hostedPack.preparation
+    /\ state' = [state EXCEPT !.hostedPack.preparation = TRUE]
+
+PublishHostedFork ==
+    /\ hostedPack.phase = "open" /\ hostedPack.preparation
+    /\ state' = [state EXCEPT !.hostedPack = [hostedPack EXCEPT !.preparation = FALSE, !.descendant = TRUE]]
+
+WithdrawHostedFork ==
+    /\ hostedPack.phase = "open" /\ hostedPack.descendant
+    /\ state' = [state EXCEPT !.hostedPack.descendant = FALSE]
+
+CertifyHostedPrefix ==
+    /\ hostedPack.journal = "required"
+    /\ state' = [state EXCEPT !.hostedPack.journal = "covered"]
+
+ReserveHostedPack ==
+    /\ hostedPack.phase = "open" /\ HostedSourcePresent /\ ~hostedPack.preparation
+    /\ state' = [state EXCEPT !.hostedPack.phase = "reserved"]
+
+ObserveHostedPack(proof) ==
+    /\ hostedPack.phase = "reserved"
+    /\ hostedPack.archive \in hostedPack.retained /\ hostedPack.proof = "none"
+    /\ state' = [state EXCEPT !.hostedPack = [hostedPack EXCEPT !.proof = proof, !.pinned = hostedPack.archive]]
+
+FenceHostedOwner ==
+    /\ hostedPack.phase = "reserved" /\ hostedPack.archive = hostedPack.pinned
+    /\ hostedPack.reader = "closed" /\ ~hostedPack.descendant
+    /\ \/ hostedPack.proof = "exact"
+       \/ hostedPack.proof = "foreign-version" /\ Mutation = "skip_version_match"
+       \/ hostedPack.proof = "missing-member" /\ Mutation = "skip_member"
+    /\ (hostedPack.journal = "covered" \/ Mutation = "skip_prefix")
+    /\ state' = [state EXCEPT !.hostedPack.phase = "fenced"]
+
+GrantHostedRemoval ==
+    /\ hostedPack.phase = "fenced"
+    /\ HostedSource \in Candidates
+    /\ state' = [state EXCEPT !.hostedPack.phase = "authorized",
+                         !.ledger = [ledger EXCEPT !.granted = @ \cup {HostedSource}, !.version = @ + 1],
+                         !.grantEpoch = ledger.epoch, !.grantUnder = ledger.epoch]
+
+AbandonHostedPlan ==
+    /\ \/ hostedPack.phase \in {"reserved", "fenced"}
+       \/ hostedPack.phase = "authorized" /\ Mutation = "abandon_authorized"
+    /\ state' = [state EXCEPT !.hostedPack = [hostedPack EXCEPT !.phase = "open", !.proof = "none", !.pinned = "none"]]
+
+SubmitHostedRemoval ==
+    /\ hostedPack.phase = "authorized"
+    /\ hostedPack.pending < 2
+    /\ state' = [state EXCEPT !.hostedPack.pending = @ + 1]
+
+PublishHostedReplacement ==
+    /\ HostedReplacement \notin present
+    /\ state' = [state EXCEPT !.present = @ \cup {HostedReplacement}]
+
+ApplyHostedRemoval ==
+    /\ hostedPack.pending > 0
+    /\ state' = [state EXCEPT !.hostedPack.pending = @ - 1,
+        !.present = @ \ ({HostedSource} \cup
+            (IF Mutation = "erase_successor" THEN {HostedSuccessor} ELSE {}) \cup
+            (IF Mutation = "erase_current" THEN {HostedReplacement} ELSE {}))]
+
+SettleHostedRemoval ==
+    /\ hostedPack.phase = "authorized"
+    /\ (~HostedSourcePresent \/ Mutation = "settle_before_absence")
+    /\ state' = [state EXCEPT !.hostedPack = [hostedPack EXCEPT !.phase = "settled", !.pinned = "none"],
+                         !.ledger = [ledger EXCEPT !.dead = @ \cup {HostedSource}, !.version = @ + 1]]
+
+HostedPackNext ==
+    \/ InstallHostedArchive \/ AdvanceHostedArchive \/ AdmitHostedReader \/ AdmitHostedRawRead \/ DrainHostedReader
+    \/ PrepareHostedFork \/ PublishHostedFork \/ WithdrawHostedFork \/ CertifyHostedPrefix \/ ReserveHostedPack
+    \/ FenceHostedOwner \/ GrantHostedRemoval \/ AbandonHostedPlan \/ SubmitHostedRemoval \/ PublishHostedReplacement
+    \/ ApplyHostedRemoval \/ SettleHostedRemoval
+    \/ \E a \in HostedArchives : ReleaseHostedArchive(a)
+    \/ \E proof \in {"exact", "foreign-version", "missing-member"} : ObserveHostedPack(proof)
+
 Next == CASE Profile = "cache" -> CacheNext
           [] AuthorityComposition -> AuthorityCompositionNext
           [] RetryProfile -> RetryNext
@@ -2141,6 +2357,8 @@ Next == CASE Profile = "cache" -> CacheNext
           [] PublicationRetirementProfile -> PublicationRetirementNext
           [] RepairAnchorProfile -> RepairAnchorNext
           [] ExactRetryProfile -> ExactRetryNext
+          [] TerminalPackProfile -> TerminalPackNext
+          [] HostedPackProfile -> HostedPackNext
           [] OTHER -> NextAt(1)
 
 Fair ==
@@ -2156,7 +2374,7 @@ Spec ==
                             "ordered-reader", "retry", "catalog-floor", "authority-composition", "replica-reader", "replica-archive", "reference-manifest",
                             "shared-reference-revision", "offloaded-replica", "checkpoint-replay-copy", "reset-retirement", "retained-release-receipt",
                             "fragment-residence", "unversioned-retirement", "checkpoint-copy-evidence", "reader-sweep-floor", "reader-sweep-exact",
-                            "residence-retirement", "retirement-publication", "repair-anchor-retention", "exact-retirement-retry"} => Fair)
+                            "residence-retirement", "retirement-publication", "repair-anchor-retention", "exact-retirement-retry", "terminal-replay-pack", "hosted-replay-pack"} => Fair)
 
 PublicationCertificateFollowsInstall == publicationRetirement.certified => publicationRetirement.installed >= 1
 PublicationCurrentCatalogReadable == PublicationHeadNames \subseteq present
@@ -2215,6 +2433,29 @@ TypeOK ==
     /\ (ReaderSweepProfile => ledger.granted \cap present \subseteq readerSweep.released)
     /\ readerSweep.plan \in [head : ReaderSweepCuts \cup {ReaderSweepIdle}, floor : ReaderSweepCuts \cup {ReaderSweepIdle},
                              protected : SUBSET ReaderSweepNames]
+    /\ terminalPack.object \in {"original", "replacement", "tombstone", "gone"}
+    /\ terminalPack.proof \in {"none", "exact", "mismatched-member", "missing-member"}
+    /\ terminalPack.phase \in {"open", "authorized", "settled"}
+    /\ terminalPack.capture \in {"first", "second"}
+    /\ terminalPack.journal \in {"required", "covered"}
+    /\ terminalPack.firstRetained \in BOOLEAN
+    /\ terminalPack.pin \in BOOLEAN
+    /\ terminalPack.reader \in BOOLEAN
+    /\ terminalPack.copying \in BOOLEAN
+    /\ terminalPack.upload \in 0..2
+    /\ terminalPack.writer \in BOOLEAN
+    /\ terminalPack.witnessed \in BOOLEAN
+    /\ hostedPack.proof \in {"none", "exact", "foreign-version", "missing-member"}
+    /\ hostedPack.archive \in HostedArchives \cup {"none"}
+    /\ hostedPack.retained \subseteq HostedArchives
+    /\ hostedPack.journal \in {"required", "covered"}
+    /\ hostedPack.reader \in HostedArchives \cup {"closed", "original"}
+    /\ hostedPack.preparation \in BOOLEAN
+    /\ hostedPack.descendant \in BOOLEAN
+    /\ hostedPack.phase \in {"open", "reserved", "fenced", "authorized", "settled"}
+    /\ hostedPack.pinned \in HostedArchives \cup {"none"}
+    /\ hostedPack.pending \in 0..2
+    /\ hostedPack.reopened \in BOOLEAN
     /\ catalogFloor.head \in CatalogCuts
     /\ catalogFloor.receipt \in 0..catalogFloor.head
     /\ catalogFloor.floor \in 0..catalogFloor.head
@@ -2467,6 +2708,22 @@ ReplacementSurvivesRemoval == exactRetry.published \subseteq exactRetry.versions
 OlderDataStaysHidden == exactRetry.versions # {0}
 NeverCompletesAfterSettlement == ~exactRetry.completedAfterSettlement
 
+CoveredBeforeEffect == terminalPack.object = "tombstone" =>
+    terminalPack.proof = "exact" /\ terminalPack.journal = "covered" /\ ~terminalPack.reader /\ ~terminalPack.copying
+ArchivePinned == terminalPack.pin => terminalPack.firstRetained
+SettlementKeepsTombstone == terminalPack.phase = "settled" => terminalPack.object = "tombstone" /\ terminalPack.upload = 0
+ReplacementPreserved == [][terminalPack.object = "replacement" => state'.terminalPack.object = "replacement"]_Vars
+NeverSettles == terminalPack.phase # "settled"
+CoveredPack == ~HostedSourcePresent => hostedPack.proof = "exact" /\
+    hostedPack.archive \in hostedPack.retained /\ hostedPack.journal = "covered"
+DependenciesIntact == ~HostedSourcePresent => ~hostedPack.descendant /\
+    ~hostedPack.preparation /\ hostedPack.reader # "original"
+CustodyRetained == hostedPack.pinned # "none" => hostedPack.pinned \in hostedPack.retained
+AuthorizedUntilAbsent == hostedPack.pending > 0 /\ HostedSourcePresent => hostedPack.phase = "authorized"
+SuccessorSurvives == HostedSuccessor \in present
+PreserveHostedReplacement == HostedReplacement \in present => HostedReplacement \in present'
+ReplacementSurvives == [][PreserveHostedReplacement]_Vars
+NeverReopens == ~hostedPack.reopened
 
 CatalogReadable == CatalogAdmitted => Needs(catalog.capture) \subseteq present
 NoRefusedStale == catalog.readState # "refused"
