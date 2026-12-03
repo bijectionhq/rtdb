@@ -12,8 +12,8 @@ pub struct Erased {
 /// The ordered erase source: each erase of a table, and the subjects it removed, page by page in IID order.
 #[async_trait::async_trait]
 pub trait ErasedSource: Send + Sync {
-    /// The erases of `table` in `(since, through]`, by position; `None` once one of them can no longer be read, and
-    /// the table's tainted files then wait.
+    /// The erases of `table` in `(since, through]` in strictly increasing position order.
+    /// Returns `None` if an erase becomes unreadable, so the table's tainted files wait.
     async fn erases(&self, table: &TableRef, since: Pos, through: Pos) -> Result<Option<Vec<Erased>>>;
 
     /// Page `page` of the subjects the erase at `at` removed from `table`, ascending, every IID of it above every IID
@@ -59,7 +59,10 @@ impl EraseMask {
         if erases.iter().any(|erase| erase.pages == 0) {
             return Err(crate::invalid("An erasure notice must name at least one subject page"));
         }
-        if erases.iter().map(|erase| erase.at).max() != Some(witness) && !revocations.contains(&witness) {
+        if erases.windows(2).any(|pair| pair[0].at >= pair[1].at) {
+            return Err(crate::invalid("Erasure notice positions must increase strictly"));
+        }
+        if erases.last().map(|erase| erase.at) != Some(witness) && !revocations.contains(&witness) {
             return Ok(None);
         }
         Ok(Some(Self::new(witness, table, erases, source)))
@@ -228,6 +231,15 @@ pub(crate) mod tests {
         let table = TableRef::new("public", "docs");
         let erase = Erased { at: Pos(5), pages: 0 };
         assert!(EraseMask::from_window(Pos(3), Pos(9), table, vec![erase], Arc::new(NoErasures), &BTreeSet::new()).is_err());
+    }
+
+    #[test]
+    fn erase_mask_requires_unique_ascending_notice_positions() {
+        for positions in [[6, 5, 9], [5, 5, 9]] {
+            let table = TableRef::new("public", "docs");
+            let erases = positions.into_iter().map(|at| Erased { at: Pos(at), pages: 1 }).collect();
+            assert!(EraseMask::from_window(Pos(3), Pos(9), table, erases, Arc::new(NoErasures), &BTreeSet::new()).is_err());
+        }
     }
 
     #[test]
