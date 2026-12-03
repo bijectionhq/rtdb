@@ -44,10 +44,11 @@ pub(crate) use condemned::{condemn_copies, copies_owed};
 
 const ROOTS: &str = "roots";
 const PAGES: &str = "catalog";
+const OBJECTS: &str = "~objects";
 const DISPOSED: &str = "disposed";
 
-/// The most fork children one database may have for a pass over its lineage to run: past it the pass refuses, and
-/// deletes nothing, rather than read an unbounded family.
+/// The most fork children one database may have: a fork past it is refused, so with [`MAX_FORK_DEPTH`] it bounds the
+/// lineage a collection pass reads. A pass that finds more refuses, and deletes nothing.
 pub const MAX_FORK_FANOUT: usize = 256;
 
 /// What one collection pass of a database did.
@@ -67,6 +68,13 @@ pub struct Audit {
     pub tagged: BTreeMap<Uuid, usize>,
     /// Disposed databases whose tombstone remains.
     pub disposed: usize,
+    /// Stored pages and published objects that nothing accounts for: no tenure tag, no retirement record and no
+    /// `unrooted` entry names them, and no current root reaches them. Every upload is tagged before it is written, so
+    /// each one is an incident to investigate; the audit deletes none.
+    pub strays: Vec<ObjectKey>,
+    /// Databases whose records, tags, manifests or roots the audit could not read. While any is listed the audit names
+    /// no stray, since what it could not read may account for one.
+    pub unreadable: BTreeSet<Uuid>,
 }
 
 /// How far collecting a disposed incarnation has got.
@@ -455,25 +463,9 @@ impl<'a> Family<'a> {
                 return Err(Anomaly::fault("rtdb/lineage-too-wide", "A database's lineage is wider or deeper than collection reads"));
             }
             next.extend(lineage.children.iter().map(|child| (*child, depth + 1)));
-            for edge in lineage.edges.values() {
-                roots.extend(edge.pinned().map(|(at, digest)| (member, *at, *digest)));
-            }
-            if let Some(registry) = read_registry(store, member).await? {
-                roots.extend(registry.walked().map(|(through, digest, _)| (member, *through, *digest)));
-            }
-            if super::disposed(store, member).await? {
+            if current_roots(store, member, &lineage, &mut self.births, &mut roots).await? {
                 disposed.insert(member);
-                continue;
             }
-            if !self.births.contains_key(&member) {
-                let birth = match crate::multi::roots::newest_cold(store, member).await? {
-                    Some(crate::ColdRoot::Fork(fork)) => Some((fork.parent, fork.at, fork.root)),
-                    Some(crate::ColdRoot::Root(root)) => Some((member, root.announce.through.0, root.announce.root)),
-                    Some(crate::ColdRoot::Empty { .. }) | None => None,
-                };
-                self.births.insert(member, birth);
-            }
-            roots.extend(self.births[&member]);
         }
         (self.roots, self.disposed) = (roots, disposed);
         Ok(())
@@ -486,15 +478,46 @@ impl<'a> Family<'a> {
 
     /// Whether a current root reaches `key`, walking only roots of other databases than `except` and any root not yet
     /// walked. A record's own database is excepted: its roots at or past the record reach nothing it retires.
+    /// Walks one root at a time, so a key an early root reaches stops the walk there.
     async fn reaches(&mut self, key: &ObjectKey, except: Option<Uuid>) -> Result<bool> {
         let fresh: Vec<Root> = self.roots.iter()
             .filter(|root| Some(root.0) != except && !self.walked.contains(*root)).copied().collect();
-        let refs: Vec<DbRoot> = fresh.iter().map(|(db, through, digest)| db_root(*db, *through, *digest)).collect();
-        self.storage.reach(&refs, &mut self.reach).await?;
-        self.walked.extend(fresh);
+        for root @ (db, through, digest) in fresh {
+            if self.reach.contains(key) { break; }
+            self.storage.reach(&[db_root(db, through, digest)], &mut self.reach).await?;
+            self.walked.insert(root);
+        }
         Ok(self.reach.contains(key))
     }
 
+}
+
+/// Adds `member`'s current roots to `roots`: its registered and pinned roots, the roots its fork edges pin, and unless
+/// it is disposed the root its newest root object names, read once per member into `births`. Returns whether `member`
+/// is disposed.
+async fn current_roots(
+    store: &dyn ObjectStore, member: Uuid, lineage: &super::lineage::Lineage, births: &mut BTreeMap<Uuid, Option<Root>>,
+    roots: &mut BTreeSet<Root>,
+) -> Result<bool> {
+    for edge in lineage.edges.values() {
+        roots.extend(edge.pinned().map(|(at, digest)| (member, *at, *digest)));
+    }
+    if let Some(registry) = read_registry(store, member).await? {
+        roots.extend(registry.walked().map(|(through, digest, _)| (member, *through, *digest)));
+    }
+    if super::disposed(store, member).await? {
+        return Ok(true);
+    }
+    if !births.contains_key(&member) {
+        let birth = match crate::multi::roots::newest_cold(store, member).await? {
+            Some(crate::ColdRoot::Fork(fork)) => Some((fork.parent, fork.at, fork.root)),
+            Some(crate::ColdRoot::Root(root)) => Some((member, root.announce.through.0, root.announce.root)),
+            Some(crate::ColdRoot::Empty { .. }) | None => None,
+        };
+        births.insert(member, birth);
+    }
+    roots.extend(births[&member]);
+    Ok(false)
 }
 
 impl DomainStorage {
@@ -866,8 +889,8 @@ impl DomainStorage {
         Ok(())
     }
 
-    /// The domain-wide audit: counts each database's pending retirement records and tenure tags, and the disposed
-    /// databases, from three listings. It deletes nothing and starts no pass; a count that keeps growing names a
+    /// The domain-wide audit: counts each database's pending retirement records and tenure tags and the disposed
+    /// databases, and names the strays. It deletes nothing and starts no pass; a count that keeps growing names a
     /// database whose collection events are not firing.
     pub async fn audit(&self) -> Result<Audit> {
         let store = self.store.as_ref();
@@ -877,10 +900,77 @@ impl DomainStorage {
                 *tagged.entry(db).or_insert(0) += 1;
             }
         }
+        let (strays, unreadable) = self.strays().await?;
         Ok(Audit {
             retirements: retirements::databases(store).await?,
             tagged,
             disposed: self.disposed_incarnations().await?.len(),
+            strays,
+            unreadable,
         })
+    }
+
+    /// The stored pages and published objects nothing accounts for. The objects are listed first and each candidate is
+    /// read again last, so an upload that lands, or a deletion that settles, while the audit reads is never named.
+    /// This is the one walk of every database's current roots that remains, and it runs only in the audit.
+    async fn strays(&self) -> Result<(Vec<ObjectKey>, BTreeSet<Uuid>)> {
+        let store = self.store.as_ref();
+        let mut candidates = BTreeSet::new();
+        for prefix in [OBJECTS, PAGES] {
+            candidates.extend(store.list(Some(&ObjectKey::new(prefix)?)).await?.into_iter().map(|object| object.key));
+        }
+        if candidates.is_empty() {
+            return Ok((Vec::new(), BTreeSet::new()));
+        }
+        let mut databases = BTreeSet::new();
+        for prefix in [ROOTS, super::tags::TAGS, "lineage", "unrooted"] {
+            for object in store.list(Some(&ObjectKey::new(prefix)?)).await? {
+                databases.extend(object.key.as_str().split('/').nth(1).and_then(|db| Uuid::try_parse(db).ok()));
+            }
+        }
+        databases.extend(retirements::databases(store).await?.into_keys());
+        let (mut roots, mut births, mut unreadable) = (BTreeSet::new(), BTreeMap::new(), BTreeSet::new());
+        for db in databases {
+            let accounted: Result<BTreeSet<ObjectKey>> = async {
+                let mut accounted: BTreeSet<ObjectKey> = super::tags::of(store, db).await?.into_keys().collect();
+                for (_, record) in retirements::pending(store, db).await? {
+                    accounted.extend(record.retired()?.into_iter().chain(record.added()?));
+                }
+                for entry in super::unrooted::entries(store, db).await? {
+                    for object in entry.objects { accounted.insert(ObjectKey::new(object)?); }
+                }
+                let lineage = super::lineage::lineage(store, db).await?;
+                current_roots(store, db, &lineage, &mut births, &mut roots).await?;
+                Ok::<_, Anomaly>(accounted)
+            }.await;
+            match accounted {
+                Ok(accounted) => candidates.retain(|key| !accounted.contains(key)),
+                Err(_) => { unreadable.insert(db); }
+            }
+        }
+        if !unreadable.is_empty() {
+            return Ok((Vec::new(), unreadable));
+        }
+        let mut reach = BTreeSet::new();
+        for (db, through, digest) in roots {
+            if candidates.is_empty() { break; }
+            if self.reach(&[db_root(db, through, digest)], &mut reach).await.is_err() {
+                unreadable.insert(db);
+                continue;
+            }
+            candidates.retain(|key| !reach.contains(key));
+        }
+        if !unreadable.is_empty() {
+            return Ok((Vec::new(), unreadable));
+        }
+        let mut strays = Vec::new();
+        for key in candidates {
+            match store.head_fresh(&key).await {
+                Ok(_) => strays.push(key),
+                Err(rtdb_storage::Error::MissingObject(_)) => {}
+                Err(error) => return Err(error.into()),
+            }
+        }
+        Ok((strays, unreadable))
     }
 }

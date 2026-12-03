@@ -597,11 +597,13 @@ Each live ancestor is then collected, since what the ended database reached may 
 | a disposal and each `dispose` timer (`collect_disposed`) | the disposed database, then each live ancestor |
 
 An idle database with no event costs nothing.
+A pass's lineage is bounded by `MAX_FORK_DEPTH` (8) and `MAX_FORK_FANOUT` (256), the latter refused when a fork would exceed it, and it walks each member's current roots one at a time, stopping once one reaches the object in question.
 A pass over a database with no relatives reads its records, its tags, its registry and lineage manifest, its unrooted manifest and its root objects; it walks another member's roots only when a record or orphan of its own needs the check.
 
 What remains domain-wide:
 
 * `DomainStorage::audit`, run every `collectionInterval` by one node per pool: it lists `collection/retired/`, `tags/` and `disposed/` and logs per-database counts. It deletes nothing and starts no pass; a count that keeps growing names a database whose events are not firing.
+  It also names the strays: every object under `~objects/` and `catalog/` that no tenure tag, no retirement record and no `unrooted` entry names and no current root of any database reaches, read again before it is named. Every upload is tagged before it is written, so each stray is logged as an incident. This is the one walk of every database's current roots left, and while it cannot read some database's collection state it names none and logs that database instead.
 * `named_generations` and `generation_namers`, which rotation and key reclamation read over every registry.
 * `notice_laggards`, `custody_readers`, `lost_successors` and the condemned-copy ledger's holders, which erasure reads over every registry; the keyring lane replaces them.
 

@@ -101,6 +101,7 @@ entity RootObject {
 entity LineageManifest {
     -- One per database, `lineage/<database>`: the parent it was forked from, every fork child born of it, and its open fork edges.
     -- A child is recorded on both sides, its own first, before its birth `ForkRoot` is written, and stays a child after its edge closes, until its disposal has finished.
+    -- A database holds at most `MAX_FORK_FANOUT` (256) children: recording one more is refused by the compare-and-swap that would add it, and the child's side is withdrawn.
     -- A disposed database's manifest stays while it has a child; the last child's disposal removes it.
     -- See: db/src/domain/lineage.rs, db/src/multi/roots.rs (put_birth_root)
     database: Bytes
@@ -172,6 +173,8 @@ rule CollectionPass {
     -- One pass of `DomainStorage::collect_db` over one database, run by an event that may let one of its objects go: a root cut's `collect` timer, an epoch trim, a fork edge closing or a pin released (for the parent), a new tenure registering while an earlier tenure's tag remains, and a disposal (for the disposed database, then each live ancestor).
     -- No pass reads the domain: an idle database with no event costs nothing.
     -- The pass reads the lineage from the database to its top ancestor and down through every descendant, ended ones included, and refuses, deleting nothing, past the fork depth bound or the fan-out bound.
+    -- So one pass reads at most `MAX_FORK_DEPTH` (8) manifests climbing, and at most the members of a tree `MAX_FORK_DEPTH` deep with `MAX_FORK_FANOUT` (256) children a node, each member's manifest, registry, tombstone and newest root object once per re-read.
+    -- It walks only the current roots of those members, each at most once a pass, one at a time, and stops as soon as a walked root reaches the object it is deciding.
     -- A member's current roots are its registered and pinned roots, the roots its open fork edges record, and its newest root object, or for a child not yet rooted the parent's root its birth `ForkRoot` names; a disposed member keeps only its pins and edges.
     -- First it removes the tags of what a record's root adds, once the registry records that root as announced.
     -- A root of the database at or past a record's position reaches nothing the record retires, since a retired object never reappears, so a record waits only while the database has a current root before its position.
@@ -265,6 +268,16 @@ rule DisposalPass {
             CollectionPass(ancestor)
 }
 
+rule CollectionAudit {
+    -- `DomainStorage::audit`, run every collection interval by one node per pool, and the one walk of every database's current roots left.
+    -- It counts each database's records and tags and the disposed databases, and names as strays the stored pages and published objects that no tag, record or `UnrootedPublication` names and no current root reaches.
+    -- Every upload is tagged before it is written, so a stray is an incident; the audit deletes nothing, starts no pass, and names no stray while some database's state cannot be read.
+    when: AuditDue()
+
+    ensures:
+        AuditReported(strays: stored_objects().filter(o => not tagged(o) and not recorded(o) and not reached_by_any_current_root(o)))
+}
+
 deferred kept_root_object
     -- Whether one of the rules above keeps the root object: the newest announced or the one before it, above the newest announced, named by `named_root`, announced after `restore_floor`, or the newest announced at or below it.
     -- See: db/src/multi/roots.rs (retired)
@@ -294,6 +307,19 @@ deferred unrooted_beyond_newest_root
 
 deferred current_root_object
     -- Whether the object is the root object of a current root of the database.
+
+deferred stored_objects
+    -- The stored catalog pages and published objects, listed before anything else the audit reads, each read again before it is named.
+    -- See: db/src/domain/collection.rs (strays)
+
+deferred tagged
+    -- Whether a tenure tag of any database names the object.
+
+deferred recorded
+    -- Whether a pending `RetirementRecord` retires or adds the object, or an `UnrootedPublication` names it.
+
+deferred reached_by_any_current_root
+    -- Whether a current root of any database reaches the object.
 
 invariant RetainedRootsAreComplete {
     -- Every object reachable from a root registered before a deletion begins survives it.

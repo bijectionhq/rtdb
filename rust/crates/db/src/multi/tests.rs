@@ -4036,7 +4036,42 @@ async fn a_pass_over_one_database_reads_none_of_the_idle_ones() {
     cell.storage.collect_db(DATABASE).await.expect("the pass reads only its own database's lineage");
     let audit = cell.storage.audit().await.unwrap();
     assert!(audit.retirements.len() >= 32, "the audit only counts, and so reads none of them either");
+    assert!(audit.strays.is_empty() && audit.unreadable.len() >= 32, "an audit that cannot read a database names no stray");
     assert!(cell.storage.collect_db(Uuid::from_u128(0x9000)).await.is_err(), "while a pass over an idle database reads its own");
+}
+
+#[tokio::test]
+async fn the_audit_names_an_object_nothing_accounts_for_as_a_stray_and_deletes_nothing() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    for key in 1..=2 {
+        announce_root(&mut writer, key).await;
+    }
+    let stray = rtdb_store::ObjectKey::new(format!("~objects/{}/stray", Uuid::from_u128(0xdead).simple())).unwrap();
+    cell.store.put(&stray, bytes::Bytes::from_static(b"untagged")).await.unwrap();
+    let tagged = rtdb_store::ObjectKey::new(format!("~objects/{}/tagged", Uuid::from_u128(0xdead).simple())).unwrap();
+    crate::domain::tags::tag(cell.store.as_ref(), DATABASE, 1, &tagged).await.unwrap();
+    cell.store.put(&tagged, bytes::Bytes::from_static(b"tagged")).await.unwrap();
+
+    let audit = cell.storage.audit().await.unwrap();
+    assert!(audit.unreadable.is_empty());
+    assert_eq!(audit.strays, vec![stray.clone()], "only the untagged object no root reaches is a stray");
+    assert!(cell.store.get(&stray).await.is_ok(), "the audit deletes nothing");
+}
+
+#[tokio::test]
+async fn a_fork_past_the_fanout_is_refused_and_leaves_the_child_unrecorded() {
+    let cell = Cell::new();
+    let store = cell.store.as_ref();
+    for n in 0..crate::domain::MAX_FORK_FANOUT as u128 {
+        crate::domain::record_child(store, DATABASE, Uuid::from_u128(0x1_0000 + n)).await.unwrap();
+    }
+    let extra = Uuid::from_u128(0x2_0000);
+    assert!(crate::domain::record_child(store, DATABASE, extra).await.is_err());
+    crate::domain::record_child(store, SIBLING, extra).await.expect("the refused child was left with no parent");
+    crate::domain::record_child(store, DATABASE, Uuid::from_u128(0x1_0000)).await
+        .expect("a recorded child's retry is not a new child");
 }
 
 #[tokio::test]

@@ -15,7 +15,7 @@ use rtdb_types::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::versioned::Versioned;
+use super::{MAX_FORK_FANOUT, versioned::Versioned};
 
 const LINEAGE: &str = "lineage";
 
@@ -100,7 +100,8 @@ pub(crate) async fn close_edge(store: &dyn ObjectStore, parent: Uuid, child: &st
 
 /// Records `child` as `parent`'s fork child, the child's side first, before the child's birth root is written: from
 /// then on a pass over `parent`'s lineage finds the child whether or not an edge or a pin still names it.
-/// Refuses a child already recorded under another parent.
+/// Refuses a child already recorded under another parent, and a child past [`MAX_FORK_FANOUT`], which bounds what a
+/// collection pass over the lineage reads.
 pub(crate) async fn record_child(store: &dyn ObjectStore, parent: Uuid, child: Uuid) -> Result<()> {
     let mut other = false;
     edit(store, child, |lineage| match lineage.parent {
@@ -111,7 +112,17 @@ pub(crate) async fn record_child(store: &dyn ObjectStore, parent: Uuid, child: U
     if other {
         return Err(Anomaly::fault("rtdb/fork-parent-conflict", "A fork child is already recorded under another parent"));
     }
-    edit(store, parent, |lineage| lineage.children.insert(child)).await
+    let mut full = false;
+    edit(store, parent, |lineage| {
+        full = !lineage.children.contains(&child) && lineage.children.len() >= MAX_FORK_FANOUT;
+        !full && lineage.children.insert(child)
+    }).await?;
+    if full {
+        edit(store, child, |lineage| lineage.parent.take_if(|recorded| *recorded == parent).is_some()).await?;
+        return Err(Anomaly::incorrect("rtdb/fork-fanout",
+            format!("A database may have at most {MAX_FORK_FANOUT} fork children")));
+    }
+    Ok(())
 }
 
 /// Forgets `child` as `parent`'s fork child, once the child's disposal has left nothing a descendant could reach.
