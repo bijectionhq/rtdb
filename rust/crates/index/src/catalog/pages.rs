@@ -2225,13 +2225,13 @@ mod tests {
         use futures::TryStreamExt as _;
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let cache = PageCache::new(MemoryBudget::new(1 << 20));
-        let empty = BoundedCatalog::empty(incarnation(), TableCatalog::default(), &store, ObjectNameKey::for_tests(), Arc::clone(&cache));
+        let empty = BoundedCatalog::empty(incarnation(), registry(), &store, ObjectNameKey::for_tests(), Arc::clone(&cache));
         let first = empty.step(Pos(1), &CatalogEvent::BatchTouch { tables: vec![table()], at: Pos(1) }).unwrap()
             .step(Pos(2), &flush(0, 1, 100)).unwrap()
             .step(Pos(3), &CatalogEvent::BatchTouch { tables: vec![table()], at: Pos(3) }).unwrap()
             .step(Pos(4), &flush(1, 3, 101)).unwrap();
         let first_root = written(&first, &empty, &store).await;
-        let compaction = Publication { table: table(), base: Pos(4), inputs: vec![output(100).name, output(101).name], tail: None,
+        let compaction = Publication { table_oid: oid(&table()), base: Pos(4), inputs: vec![output(100).name, output(101).name], tail: None,
             outputs: vec![output(102)], drop_markers_below: None, absorbs_erase: None, horizon: None };
         let second = first.step(Pos(5), &CatalogEvent::Publish(rtdb_format::PublishRecord::new(&compaction, vec![l0(102)]).unwrap())).unwrap();
         let second_root = written(&second, &first, &store).await;
