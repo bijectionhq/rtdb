@@ -1083,7 +1083,7 @@ mod capture_tests {
         let flushed = HeadState::from_parts(registered, Arc::clone(&empty.meta), live, rtdb_types::LineageKeys::for_tests()).unwrap()
             .step(Pos(3), &flush(docs(), 2, 10)).unwrap()
             .step(Pos(4), &flush(other(), 2, 11)).unwrap();
-        let delta = flushed.image().unwrap().write_delta(&empty.catalog, Pos(4)).unwrap();
+        let delta = flushed.image().unwrap().with_sealed_sketches(&store).await.unwrap().write_delta(&empty.catalog, Pos(4)).unwrap();
         for (key, bytes) in delta.objects().unwrap() { store.put(&key, bytes).await.unwrap(); }
         HeadState::install(delta.root().unwrap(), &store, PageCache::new(MemoryBudget::new(1 << 20)),
             LiveIndex::new(None, TrieConfig::default()), rtdb_types::LineageKeys::for_tests()).await.unwrap()

@@ -90,10 +90,10 @@ impl HeadState {
         Self { catalog: Arc::new(self.catalog.with_successors(successors)), ..self.clone() }
     }
 
-    /// This head taking from `root`, which the `Announce` it is about to fold names, the sketch page of each table whose
-    /// page it cannot read: see [`BoundedCatalog::with_adopted_sketches`].
+    /// This head taking from `root`, which the `Announce` it is about to fold names, each sketch page it does not hold
+    /// as stored: see [`BoundedCatalog::with_adopted_sketches`].
     pub async fn with_adopted_sketches(&self, root: rtdb_types::kernel::ObjectRef) -> Result<Self> {
-        if !self.catalog.sketches_unavailable() { return Ok(self.clone()); }
+        if !self.catalog.adopts_sketches() { return Ok(self.clone()); }
         Ok(self.with_statistics_of(self.catalog.with_adopted_sketches(root).await?))
     }
 
@@ -485,11 +485,11 @@ mod tests {
 
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let (_, both) = flushed_head(&store);
-        let before = both.catalog.top_digest();
+        let before = both.catalog.top_digest().unwrap();
         let event = flush(docs(), 2, 10);
         let verdict = both.apply_catalog_event(Pos(5), &event).await.unwrap();
         assert!(matches!(verdict, CatalogApplyOutcome::Unchanged(CatalogRefusal(Decision::AlreadyApplied))));
-        assert_eq!(both.catalog.top_digest(), before);
+        assert_eq!(both.catalog.top_digest().unwrap(), before);
         assert_eq!(both.catalog.at(), Pos(4));
         assert_eq!(both.snapshot.trie_entries(&docs()).len(), 1);
     }
@@ -499,6 +499,7 @@ mod tests {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let (_, both) = flushed_head(&store);
         let prior = both.image().unwrap();
+        let prior = prior.with_sealed_sketches(&store).await.unwrap();
         let delta = prior.write_delta(&empty(&store).catalog, Pos(4)).unwrap();
         for (key, bytes) in delta.objects().unwrap() { store.put(&key, bytes).await.unwrap(); }
         let head = HeadState::install(delta.root().unwrap(), &store, PageCache::new(MemoryBudget::new(0)),
@@ -521,7 +522,7 @@ mod tests {
         let CatalogApplyOutcome::Applied(next) = next.apply_catalog_event(Pos(6), &repeat).await.unwrap() else {
             panic!("the repeated retirement must advance the cursor");
         };
-        let delta = next.image().unwrap().write_delta(&prior, Pos(6)).unwrap();
+        let delta = next.image().unwrap().with_sealed_sketches(&store).await.unwrap().write_delta(&prior, Pos(6)).unwrap();
         for (key, bytes) in delta.objects().unwrap() { store.put(&key, bytes).await.unwrap(); }
         let reopened = HeadState::install(delta.root().unwrap(), &store, PageCache::new(MemoryBudget::new(0)),
             LiveIndex::new(None, TrieConfig::default()), LineageKeys::for_tests()).await.unwrap();
@@ -538,11 +539,11 @@ mod tests {
     async fn an_installed_table_enters_the_scan_view_once_made_resident() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let (_, both) = flushed_head(&store);
-        let bare = both.catalog.write_delta(&empty(&store).catalog, Pos(4)).unwrap();
+        let bare = both.catalog.with_sealed_sketches(&store).await.unwrap().write_delta(&empty(&store).catalog, Pos(4)).unwrap();
         for (key, bytes) in bare.objects().unwrap() { store.put(&key, bytes).await.unwrap(); }
         assert!(HeadState::install(bare.root().unwrap(), &store, PageCache::new(MemoryBudget::new(1 << 20)), LiveIndex::new(None, TrieConfig::default()), LineageKeys::for_tests()).await.is_err(),
             "an image without fold metadata cannot be resumed");
-        let delta = both.image().unwrap().write_delta(&empty(&store).catalog, Pos(4)).unwrap();
+        let delta = both.image().unwrap().with_sealed_sketches(&store).await.unwrap().write_delta(&empty(&store).catalog, Pos(4)).unwrap();
         for (key, bytes) in delta.objects().unwrap() { store.put(&key, bytes).await.unwrap(); }
 
         let head = HeadState::install(delta.root().unwrap(), &store, PageCache::new(MemoryBudget::new(1 << 20)), LiveIndex::new(None, TrieConfig::default()), LineageKeys::for_tests()).await.unwrap();
@@ -647,7 +648,8 @@ mod tests {
         };
         assert!(!sketches(&applied).is_empty());
         assert_eq!(sketches(&replayed), sketches(&applied));
-        assert_eq!(replayed.catalog.top_digest(), applied.catalog.top_digest());
+        assert_eq!(replayed.catalog.with_sealed_sketches(&store).await.unwrap().top_digest().unwrap(),
+            applied.catalog.with_sealed_sketches(&store).await.unwrap().top_digest().unwrap());
 
         store.delete(&key).await.unwrap();
         replayed.make_event_resident(&rewrite).await

@@ -215,7 +215,7 @@ impl Committed {
     /// Whether the head's catalog is still the newest root's, with that root's own announcement folded.
     pub(crate) fn names_newest_root(&self) -> Result<bool> {
         let (Some((_, newest)), Some(root)) = (&self.announces, &self.root_catalog) else { return Ok(false) };
-        Ok(root.top_digest() == newest.announce.root && self.transactions.head().image()?.is_unchanged_since(root))
+        Ok(root.top_digest()? == newest.announce.root && self.transactions.head().image()?.is_unchanged_since(root))
     }
 
     /// Certify an unchanged complete prefix without moving it into replay.
@@ -701,14 +701,15 @@ impl Committed {
     }
 
     /// Loads the catalog leaves the entry at `lsn` folds, ahead of the synchronous `apply` that steps them.
-    /// Ahead of an `Announce`, a head holding a sketch page it cannot read takes the page the announced root names.
+    /// Ahead of an `Announce`, a head naming a sketch page it does not hold as stored takes the page the announced root
+    /// names, since only the writer that stored it knows its digest.
     pub(crate) async fn make_resident(&mut self, _lsn: Lsn, entry: &Entry) -> Result<()> {
         if let Some(event) = crate::head::catalog_event(&entry.record) {
             let head = self.transactions.head();
             let resident = head.make_event_resident(&event).await?;
             self.transactions.rebase(resident)?;
         }
-        if let Record::Announce(announce) = &entry.record && self.transactions.head().catalog.sketches_unavailable() {
+        if let Record::Announce(announce) = &entry.record && self.transactions.head().catalog.adopts_sketches() {
             let head = self.transactions.head();
             let root = ObjectRef { name: rtdb_index::catalog::root_name(head.catalog.incarnation(), announce.through), digest: announce.root };
             let adopted = head.with_adopted_sketches(root).await?;
@@ -899,7 +900,8 @@ impl Committed {
                         (None, Some(cut)) => (self.transactions.head().catalog.with_fold_meta(&cut.meta)?, cut.meta.readable_window()),
                         (None, None) => (self.transactions.head().image()?, self.transactions.head().meta.readable_window()),
                     };
-                    if image.top_digest() != announce.root || image.fold_digest() != announce.fold {
+                    // An image naming a sketch page the root does not name as it does has no digest, and differs.
+                    if image.top_digest().ok() != Some(announce.root) || image.fold_digest().ok() != Some(announce.fold) {
                         return Err(invalid("The announcement names a catalog root other than the applied one"));
                     }
                     if let Some((_, newest)) = self.announces.as_ref().filter(|_| reannounced)

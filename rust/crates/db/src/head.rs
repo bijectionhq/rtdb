@@ -112,7 +112,9 @@ pub(crate) async fn open(root: ObjectRef, announce: &Announce, catalogs: &Catalo
         })?
         .with_limits(catalogs.fold_meta_limits);
     FormatFloor::require(head.meta.format_floor().into())?;
-    if head.catalog.top_digest() != announce.root || head.catalog.fold_digest() != announce.fold {
+    if head.catalog.top_digest().map_err(|error| refused(&error))? != announce.root
+        || head.catalog.fold_digest().map_err(|error| refused(&error))? != announce.fold
+    {
         return Err(refused(&"the installed catalog does not match its announcement"));
     }
     if head.meta.head().basis.position() > announce.through.0 {
@@ -135,7 +137,7 @@ pub(crate) async fn open_fork(database: Uuid, parent: Uuid, pin: ForkPin, catalo
             AnomalyCategory::Unavailable | AnomalyCategory::Busy => error,
             _ => refused(&error),
         })?;
-    if catalog.top_digest() != pin.root {
+    if catalog.top_digest().map_err(|error| refused(&error))? != pin.root {
         return Err(refused(&"the parent's root does not match the digest the fork pinned"));
     }
     let parent_meta = catalog.fold_meta()?.ok_or_else(|| refused(&"the parent's root records no fold metadata"))?;
@@ -282,7 +284,7 @@ mod tests {
     async fn pinned(catalogs: &Catalogs, meta: &FoldMeta) -> ForkPin {
         let at = meta.head().basis.position();
         let empty = BoundedCatalog::empty(incarnation(PARENT), Default::default(), &catalogs.store, catalogs.lineage_keys.object_names().clone(), Arc::clone(&catalogs.cache));
-        let root = write_root(&empty.with_fold_meta(meta).unwrap(), &empty, Pos(at), &catalogs.store).await.unwrap();
+        let (root, _) = write_root(&empty.with_fold_meta(meta).unwrap(), &empty, Pos(at), &catalogs.store).await.unwrap();
         ForkPin { at, root: root.digest, cap: None }
     }
 

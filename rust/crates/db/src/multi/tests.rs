@@ -984,7 +984,7 @@ async fn a_flush_writes_its_rows_statistics_to_the_stats_and_sketch_pages_and_a_
     assert!(!stats.hlls.is_empty(), "the flush sketched the table's columns");
     let follower = cell.reader(DATABASE).await;
     assert_eq!(follower.head().catalog.table_catalog().metadata(&table()), Some(&stats));
-    assert_eq!(follower.head().image().unwrap().top_digest(), head.image().unwrap().top_digest());
+    assert_eq!(follower.head().image().unwrap().top_digest().unwrap(), head.image().unwrap().top_digest().unwrap());
 }
 
 #[tokio::test]
@@ -1512,7 +1512,7 @@ async fn a_follower_opened_from_a_catalog_only_root_after_a_definition_folds_it_
 
     let follower = cell.reader(DATABASE).await;
     assert_eq!(follower.head().cut(), writer.head().cut());
-    assert_eq!(follower.head().image().unwrap().fold_digest(), writer.head().image().unwrap().fold_digest(),
+    assert_eq!(follower.head().image().unwrap().fold_digest().unwrap(), writer.head().image().unwrap().fold_digest().unwrap(),
         "the follower folds the definition once, from the root alone");
     let ttl_at = |database: &MultiDatabase| database.head().meta
         .definition_at(&table(), database.head().cut().system_time).and_then(|definition| definition.ttl_micros);
@@ -1521,7 +1521,7 @@ async fn a_follower_opened_from_a_catalog_only_root_after_a_definition_folds_it_
     writer.transact(&put(3, 3, "after")).await.unwrap();
     let mut follower = cell.reader(DATABASE).await;
     assert!(follower.tx_status(&[3; 16]).await.is_ok(), "the journal after the root replays onto it");
-    assert_eq!(follower.head().image().unwrap().fold_digest(), writer.head().image().unwrap().fold_digest());
+    assert_eq!(follower.head().image().unwrap().fold_digest().unwrap(), writer.head().image().unwrap().fold_digest().unwrap());
 }
 
 #[tokio::test]
@@ -1543,7 +1543,7 @@ async fn a_catalog_only_root_is_not_cut_over_unflushed_rows_and_the_flush_root_c
     let mut follower = cell.reader(DATABASE).await;
     assert!(follower.head().live().last_writes().is_empty(), "the follower opens from the parked root alone");
     assert!(follower.tx_status(&[3; 16]).await.is_ok(), "the write is in the root's files");
-    assert_eq!(follower.head().image().unwrap().fold_digest(), writer.head().image().unwrap().fold_digest());
+    assert_eq!(follower.head().image().unwrap().fold_digest().unwrap(), writer.head().image().unwrap().fold_digest().unwrap());
 }
 
 #[tokio::test]
@@ -1567,7 +1567,7 @@ async fn roots_with_equal_images_at_different_positions_both_replay() {
     follower.refresh().await.unwrap();
     let newest = follower.state().announces.clone().unwrap().1.announce;
     assert_eq!((newest.through, newest.root), (roots[1].through, roots[1].root), "the follower folds both as new roots");
-    assert_eq!(follower.head().image().unwrap().fold_digest(), writer.head().image().unwrap().fold_digest());
+    assert_eq!(follower.head().image().unwrap().fold_digest().unwrap(), writer.head().image().unwrap().fold_digest().unwrap());
     let mut reopened = cell.reader(DATABASE).await;
     assert!(reopened.tx_status(&[1; 16]).await.is_ok(), "a residence opens from the later root");
 }
@@ -1628,7 +1628,7 @@ async fn writes_commit_while_a_cut_uploads_and_a_follower_from_its_root_has_ever
     let head = follower.head();
     assert_eq!(head.meta.definition_at(&table(), head.cut().system_time).and_then(|definition| definition.ttl_micros),
         Some(1_000_000), "the definition after the cut folds once, from the journal");
-    assert_eq!(head.image().unwrap().fold_digest(), writer.head().image().unwrap().fold_digest());
+    assert_eq!(head.image().unwrap().fold_digest().unwrap(), writer.head().image().unwrap().fold_digest().unwrap());
 }
 
 #[tokio::test]
@@ -1675,7 +1675,7 @@ async fn a_derived_publication_waits_for_the_cut_in_progress_and_lands_after_its
     assert_eq!(writer.publish_derived(record).await.unwrap(), rtdb_index::catalog::Decision::Applied);
 
     let follower = cell.reader(DATABASE).await;
-    assert_eq!(follower.head().image().unwrap().fold_digest(), writer.head().image().unwrap().fold_digest());
+    assert_eq!(follower.head().image().unwrap().fold_digest().unwrap(), writer.head().image().unwrap().fold_digest().unwrap());
 }
 
 #[tokio::test]
@@ -2096,7 +2096,7 @@ async fn narrowing_the_window_raises_the_floor_and_evicts_and_widening_never_low
 
     let follower = cell.reader(DATABASE).await;
     assert_eq!(follower.history_floor(), narrow);
-    assert_eq!(follower.head().image().unwrap().fold_digest(), writer.head().image().unwrap().fold_digest(),
+    assert_eq!(follower.head().image().unwrap().fold_digest().unwrap(), writer.head().image().unwrap().fold_digest().unwrap(),
         "a follower folds the same floor and the same definitions");
 }
 
@@ -2528,7 +2528,7 @@ async fn holder_and_follower_evict_the_same_definitions_from_the_folded_floor_wh
 
     let follower = cell.reader(DATABASE).await;
     assert_eq!(follower.history_floor(), floor);
-    assert_eq!(follower.head().image().unwrap().fold_digest(), writer.head().image().unwrap().fold_digest(),
+    assert_eq!(follower.head().image().unwrap().fold_digest().unwrap(), writer.head().image().unwrap().fold_digest().unwrap(),
         "a follower opened from the newest root folds the same image and the same definitions");
 
     let evicting = writer.transact(&ttl(key + 1, 6_000_000)).await.unwrap();

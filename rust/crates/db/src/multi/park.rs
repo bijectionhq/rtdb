@@ -127,7 +127,7 @@ impl MultiDatabase {
         &mut self, tenure: Tenure, end: Lsn, chain: rtdb_fold::digest::Digest, last_masking: Lsn,
     ) -> Result<ColdImage> {
         // No `SketchesDropped` can precede a root cut with nothing appended, so the root clears the sketches the head
-        // cannot encode itself.
+        // cannot encode itself. Nothing replays to this root and compares: a reader opens from it.
         let cleared = self.state().transactions.head().without_pending_sketches();
         self.committed.as_mut().ok_or_else(no_writer)?.transactions.rebase(cleared)?;
         let state = self.state();
@@ -144,7 +144,7 @@ impl MultiDatabase {
         };
         let previous = state.announces.as_ref().map(|(_, newest)| newest.root);
         let publication = self.publications().publication();
-        let announce = self.flush_cut.announce(&catalog, &since, through, meta.head().system_time, chain, &publication).await?;
+        let (announce, catalog) = self.flush_cut.announce(&catalog, &since, through, meta.head().system_time, chain, &publication).await?;
         self.record_retirement(&since, &catalog, previous, &announce).await?;
         self.register_roots(tenure, Some(&announce)).await?;
         let root = RootRef { announce, through: end, last_masking, depth: meta.fork_depth() };

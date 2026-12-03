@@ -314,10 +314,10 @@ fn validate_open_image(
     {
         return Err(invalid("The catalog top page has a different position"));
     }
-    if catalog.top_digest() != announcement.root {
+    if catalog.top_digest()? != announcement.root {
         return Err(invalid("The decoded catalog top page differs from the announced root"));
     }
-    if catalog.fold_digest() != announcement.fold {
+    if catalog.fold_digest()? != announcement.fold {
         return Err(invalid(
             "The catalog differs from the announced Fold digest",
         ));
@@ -768,7 +768,7 @@ mod tests {
         let empty = BoundedCatalog::empty(kernel, TableCatalog::default(), &store, rtdb_types::ObjectNameKey::for_tests(), Arc::clone(&pages));
         let candidate = empty.with_fold(FoldImage { t_through: recorded_time.0, ..Default::default() })
             .with_fold_meta(&meta).unwrap();
-        let root = crate::flush::write_root(&candidate, &empty, through, &store).await.unwrap();
+        let (root, _) = crate::flush::write_root(&candidate, &empty, through, &store).await.unwrap();
         let claim = ReplicaEnvelope { term: Term(1), term_sequence: Some(TermSequence(0)), message: ReplicaBody::NoOp(Default::default()) };
         replica.enqueue(claim.encode().into(), Timestamp(7)).await.unwrap().durable().await.unwrap();
         let seed = rtdb_fold::digest::chain_seed(kernel);
@@ -798,7 +798,7 @@ mod tests {
             term: Term(1), sequence: TermSequence(3),
             body: ChainedBody::Announce(Announce {
                 through, root: root.digest, codec: 1, chain,
-                fold: candidate.fold_digest(), t_through: recorded_time,
+                fold: candidate.fold_digest().unwrap(), t_through: recorded_time,
             }),
         };
         let frame = frame.encode().unwrap();
@@ -811,7 +811,7 @@ mod tests {
         assert_eq!(first.progress.tx_key, Some(key));
         assert_eq!(second.progress.tx_key, Some(key));
         assert_eq!(first.announced, second.announced);
-        assert_eq!(first.catalog.top_digest(), root.digest);
+        assert_eq!(first.catalog.top_digest().unwrap(), root.digest);
 
         let announced = second.announced.unwrap();
         let unsupported = ChainedReplicaFrame {
@@ -900,7 +900,7 @@ mod tests {
             })
             .with_fold_meta(&meta)
             .unwrap();
-        let root = crate::flush::write_root(&complete, &empty, Pos(1), &store)
+        let (root, _) = crate::flush::write_root(&complete, &empty, Pos(1), &store)
             .await
             .unwrap();
         announcement.root = root.digest;
@@ -908,7 +908,7 @@ mod tests {
         let installed = BoundedCatalog::install(root, &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)))
             .await
             .unwrap();
-        announcement.fold = installed.fold_digest();
+        announcement.fold = installed.fold_digest().unwrap();
         let error = validate_open_image(&installed, root, Pos(2), &announcement).unwrap_err();
         assert_eq!(error.message.as_deref(), Some("The announcement omits a generation the catalog still reaches"));
         announcement.keys.push(inherited_key);
@@ -955,7 +955,7 @@ mod tests {
                 },
             )
             .unwrap();
-        let root = crate::flush::write_root(&incomplete, &empty, at, &store)
+        let (root, _) = crate::flush::write_root(&incomplete, &empty, at, &store)
             .await
             .unwrap();
         announcement.through = at;
@@ -964,7 +964,7 @@ mod tests {
         let installed = BoundedCatalog::install(root, &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)))
             .await
             .unwrap();
-        announcement.fold = installed.fold_digest();
+        announcement.fold = installed.fold_digest().unwrap();
         let error = validate_open_image(&installed, root, Pos(3), &announcement).unwrap_err();
         assert_eq!(
             error.message.as_deref(),

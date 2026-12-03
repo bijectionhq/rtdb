@@ -217,6 +217,7 @@ rule CollectionPass {
     -- A deregistered root is current no longer: a read still on it restarts on its database's newest root when a file it needs has gone, and a read that has delivered part of an answer fails.
     -- Tags do not bound an erase: the issuer's erase job punctures what only its subtree reads, and collection deletes nothing a current root reaches.
     -- The job punctures a sketch page that a retained root names as soon as it reaches that root, without waiting for the root to retire, since the root commits to the page by its digest alone and a replica opening from it reads no sketch there.
+    -- That digest is of the page's sealed bytes as stored, so the retained root confirms no guess at the punctured page's registers.
     -- So the history window, which can exceed the legal erasure bound, never keeps an erased-derived register readable, and collection deletes the punctured page once its roots retire.
     -- Nothing reachable from a current root of a database or of any of its descendants is deleted (T4); a file a reachable file's successors name, and the patch that names it, are reachable.
     -- A pass reads those successors from the key home itself, never through a keyring lease, since a leased copy up to L_KEY old can miss a successor named since.

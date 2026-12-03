@@ -473,7 +473,7 @@ fn sketched(db: &MultiDatabase) -> bool {
 }
 
 fn image_digest(db: &MultiDatabase) -> [u8; 32] {
-    db.head().image().unwrap().top_digest()
+    db.head().image().unwrap().top_digest().unwrap()
 }
 
 #[tokio::test]

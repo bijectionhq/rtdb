@@ -105,7 +105,7 @@ TableCat := { live: Name ⇀ LiveFile,   -- LiveFile = the published proto File 
 * `pages.rs`: the paged Merkle catalog.
   The top page holds fold metadata (`intake_hw`, `history_floor`, `armed`, `t_through`), the references of the schema and stats pages, the roots of `rtdb$batches` and `rtdb$receipts`, and per table oid the `TableCat` scalars plus the digest of its leaf subtree.
   The schema page holds each table's oid, name, slug and column types, and the name-bearing part of `FoldMeta`.
-  The stats page holds each table's row count and the marks of its sketch drops and changes; each table's per-column HLL sketches live in a sketch page of its own, which the top page names by digest, and no other catalog page holds a sketch.
+  The stats page holds each table's row count and the marks of its sketch drops and changes; each table's per-column HLL sketches live in a sketch page of its own, which the top page names by the digest of its sealed bytes as stored, and no other catalog page holds a sketch.
   Leaf pages hold `live`/`life` entries paged by `(table, IID partition prefix)`.
   Every page has a fresh name; edges carry digests; `σ_cat` is the top page's digest.
   A flush or `Publish` rewrites only pages on the paths of changed keys.
@@ -499,7 +499,8 @@ The register of formats:
 | 28 | root objects and `Cold` root bytes in root format 6, whose `ForkRoot` names the parent root object's digest and the parent's last masking position at the cut; fork children adopted on Logkeeper's `RootBasis::Fork` at the parent root's `through`, whose own log continues the parent's positions from there rather than from one; refused. |
 | 29 | the `SketchesDropped` journal record (field 38), naming each table whose column sketches it drops by oid with the latest inherited erase time it covers; catalog page format 7, whose stats page records on each table the position and erase time of its last drop; stats pages a reader reads through their successor only once punctured; refused. |
 | 30 | root objects and `Cold` root bytes in root format 7, whose `ForkRoot` names the `through` of the parent root its head's `RootBasis::Fork` names, which may be below the root the child inherits; fold metadata carrying the offset from a fork child's log positions to its application positions; refused. |
-| 31 | written: catalog page format 8, whose top page names each table's sketch page by oid and digest, a sealed unit of its own the erase job punctures without a successor, and whose stats page records on each table its sketch generation and holds no sketch; no stats page successor. |
+| 31 | catalog page format 8, whose top page names each table's sketch page by oid and digest, a sealed unit of its own the erase job punctures without a successor, and whose stats page records on each table its sketch generation and holds no sketch; no stats page successor; refused. |
+| 32 | written: catalog page format 9, whose top page names each sketch page by the digest of its bytes as stored, sealed, rather than of its plaintext, so a punctured page's digest confirms no guessed register; the writer stores sketch pages before it encodes the root, and every replica takes their digests from the root that names them. |
 
 The unit envelope's own format (`rtdb_storage::sealing::unit::FORMAT`, 2) is pinned beside it by `the_unit_envelope_format_is_registered_with_the_writer_format`, so a change to the envelope raises the writer format too.
 

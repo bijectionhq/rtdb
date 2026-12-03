@@ -3210,8 +3210,10 @@ value CatalogRoot {
     -- The stats page holds, per table oid, its row count, its last sketch drop and its sketch generation, none of which a value derives.
     -- A table's per-column HLL sketches, keyed by column name, live only in that table's sketch page, a sealed unit of its own; no other catalog page holds a sketch.
     -- The top page commits to a sketch page by its digest alone, so puncturing a sketch page changes no digest any root announced.
+    -- That digest is of the page's bytes as stored, sealed under the key the puncture destroys, so once the page is punctured nothing a retained root holds confirms a guessed register state.
+    -- Only the writer that stores a sketch page learns its digest: it stores the root's sketch pages before it encodes the top page, and a root with a sketch page not yet stored has no digest, never a substitute.
     -- Folding a flush's `Publish` folds the statistics of the rows its tail moves out of the live index: their count, column types and sketches, under the lineage's stats seed.
-    -- Writer and follower fold the same frozen rows, so their stats pages, and the roots that name them, agree.
+    -- Writer and follower fold the same frozen rows, so their stats pages and sketch page plaintexts, and the roots that name them, agree.
     -- The sketch generation counts every event that may change a table's sketches, whether or not it changes a register, and the count at their latest clear.
     -- A root names a new sketch page for a table exactly where its generation moved, in oid order ahead of the stats page, so the pages a replica names do not depend on which sketch pages it could read.
     -- A sketch cannot take a value out, so folding an erase drops every sketch of its table, and a flush whose tail began before the table's last erase adds none; rows written after it are sketched again.
@@ -3222,15 +3224,17 @@ value CatalogRoot {
     -- An erase another database of the lineage issued folds no `Erase` into this database's log; its writer drops the sketches instead, by a `SketchesDropped` record naming each table by oid with the latest such erase's time.
     -- Before it announces any root, the writer re-reads its lineage chain's erase ledgers and appends one for every table holding statistics that an inherited erase names past the table's last drop, whether or not its own image still holds a sketch of it.
     -- Folding a `SketchesDropped` drops every sketch of each table it names and records the drop, its position and the erase time it covers, on the table's entry in the stats page; a flush whose tail began before the drop adds none.
-    -- Writer and follower fold it at the same position, so the image, and `top_digest`, stay a function of the log.
+    -- Writer and follower fold it at the same position, so the image stays a function of the log, and `top_digest` of the log and the sketch pages' stored digests.
     -- The writer reads the ledgers again after it writes the root object and before it appends the `Announce`, and cuts the root again, after another drop, where an entry has landed since.
     -- Planning reads no sketch of a table an inherited erase names past the table's last drop.
     -- The issuer's erase job punctures every sketch page of an erased table that a retained root of the issuer or a descendant names, from before that database dropped the table's sketches, where no root outside the issuer's subtree names it.
     -- It punctures an older retained root's page as it does the newest's, whether its database is live, idle or parked, so no erased-derived register outlives `erase_by` while the roots that name it wait out the history window.
     -- A replica that installs a root whose sketch page is punctured still reaches the root's digest, and holds no sketch of the table.
-    -- Such a replica folds a later change of the table's sketches by naming the page its writer named, without its digest, and takes the digest from the root that names the page when it folds that root's `Announce`, reading the page where it still opens.
-    -- It takes the page only where the root names it by the name the replica gave it, and folds and compares the rest of the image itself, so a root it disagrees with is still refused.
+    -- Every replica, the writer included, folds a change of a table's sketches by naming the page its writer names, without its digest, and takes the digest from the root that names the page when it folds that root's `Announce`, reading the page where it still opens.
+    -- It takes the page only where the root names it by the name the replica gave it and, where the replica reads the table's sketches, the page opens to the plaintext it folded; it folds and compares the rest of the image itself, so a root it disagrees with is still refused.
+    -- A replica that cannot read the table's sketches takes them from the page.
     -- A writer holding a sketch page it cannot read drops that table's sketches by a `SketchesDropped` before it announces any root, and a root cut with no record appended clears itself the sketches of each table whose page it cannot encode.
+    -- Nothing replays a log to such a root and compares: a reader opens from it.
     -- A clear of a table's sketches, by an erase, a drop or a Classic erase's tail, leaves every replica holding the same sketches again.
     -- A table's row count and column types derive from no value and stay.
     -- Sketches and value blooms hash under the lineage's stats seed, so a register is not a function of a value alone.

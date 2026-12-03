@@ -188,21 +188,24 @@ fn batch_time_rows(frozen: &FrozenLive, memory: &Arc<MemoryBudget>) -> Result<Li
     Ok(live)
 }
 
-/// Writes the catalog pages named since `since`, ending with the top page named for the cut `through`, and returns the
-/// root an `Announce` with that `through` names.
+/// Writes the catalog pages named since `since`, its sketch pages first, ending with the top page named for the cut
+/// `through`, and returns the root an `Announce` with that `through` names with the image it is the root of: `catalog`
+/// holding each sketch page by the digest storing it gave, which is what the root commits to.
 pub async fn write_root(
     catalog: &BoundedCatalog,
     since: &BoundedCatalog,
     through: Pos,
     store: &Arc<dyn ObjectStore>,
-) -> Result<ObjectRef> {
-    let delta = catalog.write_delta(since, through)?;
+) -> Result<(ObjectRef, BoundedCatalog)> {
+    let sealed = catalog.with_sealed_sketches(store).await?;
+    let delta = sealed.write_delta(since, through)?;
     for (key, bytes) in delta.objects()? {
         store.put(&key, bytes).await?;
     }
-    delta
+    let root = delta
         .root()
-        .ok_or_else(|| invalid("A catalog delta always ends with its top page"))
+        .ok_or_else(|| invalid("A catalog delta always ends with its top page"))?;
+    Ok((root, sealed))
 }
 
 async fn write_l0(

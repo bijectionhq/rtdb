@@ -11,6 +11,10 @@
 //! the table's own sketch page, a unit of its own that an erase punctures without touching anything else the root
 //! names. The top page commits to a sketch page by its digest alone, so a root whose sketch page is punctured still
 //! installs to its announced digest, reading no sketch for the table.
+//! That digest is of the page's bytes as stored, sealed under a key the puncture destroys, as a catalog records a
+//! data file's: a digest of the plaintext would let anyone holding a guessed register state confirm it once the page
+//! is punctured. Only the writer that stores a page learns its digest, so every replica takes it from the root that
+//! names the page ([`BoundedCatalog::with_adopted_sketches`]).
 //! The stats page changes with every flush and the schema page seldom does, so each is renamed alone.
 //!
 //! Page names come from a counter in the top page, so a delta is exactly the pages named since the previous image.
@@ -43,7 +47,7 @@ use crate::{SketchDrop, SketchGeneration, TableCatalog, TableMeta, fold_meta::Fo
 
 pub const LEAF_PAGE_SEQ: u64 = 1 << 63;
 pub const TOP_PAGE_SEQ: u64 = 3 << 62;
-const PAGE_FORMAT: u32 = 8;
+const PAGE_FORMAT: u32 = 9;
 
 fn hex(bytes: &[u8]) -> String { bytes.iter().map(|byte| format!("{byte:02x}")).collect() }
 
@@ -226,27 +230,30 @@ struct StatsImage {
 }
 
 /// One table's sketch page as this replica holds it.
+/// A root names a sketch page by the digest of its bytes as stored, sealed, which only the writer that stores it
+/// learns, so that the digest confirms no guess at the registers once an erase punctures the page.
 /// A replica that installed a root after an erase punctured the page cannot read the table's sketches, and holds none
 /// for it, until a clear of the sketches it folds or a root it adopts the page from gives it one it reads.
 #[derive(Clone, Debug)]
 enum SketchImage {
-    /// The page and its encoded bytes, which the registry's sketches of the table encode to.
+    /// The page as stored, and the plaintext the registry's sketches of the table encode to.
     Held { page: PageRef, bytes: Bytes },
     /// The page, punctured before this replica read it.
     Punctured(PageRef),
-    /// The name of the page a change since the puncture gave the table: its writer encoded a page this replica
-    /// cannot, so it takes the digest from the root that names the page, when it folds that root's `Announce`.
-    Pending(ObjectName),
+    /// A page named since the root this replica last folded, not yet stored, so no replica knows its digest: the
+    /// writer learns it as it stores the page, and every replica takes it from the root that names the page when it
+    /// folds that root's `Announce`. `bytes` is the plaintext, or `None` where this replica cannot read the sketches.
+    Unsealed { name: ObjectName, bytes: Option<Bytes> },
 }
 
 impl SketchImage {
     fn page(&self) -> Option<PageRef> {
         match self {
             Self::Held { page, .. } | Self::Punctured(page) => Some(*page),
-            Self::Pending(_) => None,
+            Self::Unsealed { .. } => None,
         }
     }
-    fn readable(&self) -> bool { matches!(self, Self::Held { .. }) }
+    fn readable(&self) -> bool { matches!(self, Self::Held { .. } | Self::Unsealed { bytes: Some(_), .. }) }
 }
 
 /// The encoded schema page and the page it is stored as, `None` while there is no table and no name to record.
@@ -573,10 +580,13 @@ impl BoundedCatalog {
     }
 
     /// A new name for a page whose bytes are unchanged.
-    fn rename(&mut self, digest: Digest) -> PageRef {
+    fn rename(&mut self, digest: Digest) -> PageRef { PageRef { name: self.next_name(), digest } }
+
+    /// The next page name of this incarnation.
+    fn next_name(&mut self) -> ObjectName {
         let name = ObjectName { incarnation: self.incarnation, seq: LEAF_PAGE_SEQ | self.next_page };
         self.next_page += 1;
-        PageRef { name, digest }
+        name
     }
 
     pub fn incarnation(&self) -> Incarnation { self.incarnation }
@@ -611,6 +621,11 @@ impl BoundedCatalog {
     /// Whether this replica holds a table's sketch page it cannot read: one an erase punctured, or one changed since.
     pub fn sketches_unavailable(&self) -> bool { self.sketches.values().any(|image| !image.readable()) }
 
+    /// Whether this image names a sketch page it does not hold as stored: one named since its last root, whose digest
+    /// its writer learns as it stores it, or one an erase punctured. Such an image takes those pages from the root that
+    /// names them before it is compared with that root ([`BoundedCatalog::with_adopted_sketches`]).
+    pub fn adopts_sketches(&self) -> bool { self.sketches.values().any(|image| !matches!(image, SketchImage::Held { .. })) }
+
     /// The tables whose sketches a writer drops before it announces a root: those `erased` names past their last drop,
     /// and those whose sketch page this replica cannot read, which it could not encode the next change of.
     pub fn sketch_drops(&self, erased: &crate::LineageErasures) -> Vec<rtdb_format::journal::DroppedSketches> {
@@ -623,27 +638,46 @@ impl BoundedCatalog {
         drops
     }
 
-    /// This catalog taking, for each table whose sketch page it cannot read, the sketch page `root` names for it, and
-    /// reading that page where it still opens: what a replica does before it compares its image with `root`'s.
+    /// This image with each sketch page named since its last root stored through `store`, and named by the digest of
+    /// its bytes as stored: what a writer does before it writes the root that names them.
+    /// A page that already holds the same plaintext, stored by an earlier attempt at the same root, keeps its digest.
+    /// A table whose sketches this replica cannot read refuses `rtdb.catalog/sketch-unreadable`: a writer drops those
+    /// sketches before it cuts a root.
+    pub async fn with_sealed_sketches(&self, store: &Arc<dyn ObjectStore>) -> Result<Self> {
+        let mut next = self.clone();
+        for (oid, image) in self.sketches.iter() {
+            let SketchImage::Unsealed { name, bytes } = image else { continue };
+            let bytes = bytes.clone().ok_or_else(|| Anomaly::fault("rtdb.catalog/sketch-unreadable",
+                format!("Table oid {oid}'s sketch page changed since it was punctured, and this replica cannot encode it")))?;
+            let stored = store.put_unit(&page_key(name)?, bytes.clone()).await?;
+            next.sketches.insert(*oid, SketchImage::Held { page: PageRef { name: *name, digest: stored.sha256 }, bytes });
+        }
+        Ok(next)
+    }
+
+    /// This catalog taking, for each sketch page it does not hold as stored, the page `root` names for the table, and
+    /// reading it where it still opens: what every replica, the writer included, does before it compares its image with
+    /// `root`'s, since only the writer that stored a page learns its digest.
+    /// A page this replica named takes the root's only where the root names it by the same name and, where this replica
+    /// reads the table's sketches, the root's page opens to the same plaintext, so a root it disagrees with is refused.
     /// A replica that installed a root whose sketch page an erase punctured folds the table's later changes without the
-    /// registers its writer merged them into, so it cannot encode the pages its writer named for them.
-    /// Every other part of the image it still folds and compares itself, and a pending page takes the root's page only
-    /// where the root names it by the name this replica gave it, so a root it disagrees with is still refused.
+    /// registers its writer merged them into, so it takes those from the root's page.
     pub async fn with_adopted_sketches(&self, root: ObjectRef) -> Result<Self> {
-        if !self.sketches_unavailable() { return Ok(self.clone()); }
+        if !self.adopts_sketches() { return Ok(self.clone()); }
         let top: TopPage = decode(&self.store.fetch(PageRef { name: root.name, digest: root.digest }).await?)?;
         let named: BTreeMap<u32, PageRef> = top.sketches.into_iter().map(|sketch| (sketch.oid, sketch.page.into_ref())).collect();
         let mut next = self.clone();
         let mut schema = (*self.schema).clone();
-        for (oid, image) in self.sketches.iter().filter(|(_, image)| !image.readable()) {
+        for (oid, image) in self.sketches.iter() {
             let Some(page) = named.get(oid).copied() else { continue };
-            let agrees = match image {
-                SketchImage::Punctured(held) => *held == page,
-                SketchImage::Pending(name) => *name == page.name,
+            let held = match image {
                 SketchImage::Held { .. } => continue,
+                SketchImage::Punctured(held) if *held == page => None,
+                SketchImage::Unsealed { name, bytes } if *name == page.name => bytes.as_ref(),
+                SketchImage::Punctured(_) | SketchImage::Unsealed { .. } => continue,
             };
-            if !agrees { continue; }
             let (adopted, hlls) = read_sketch_page(&self.store, page).await?;
+            if let (Some(held), SketchImage::Held { bytes, .. }) = (held, &adopted) && held != bytes { continue; }
             if let Some(table) = schema.table_of(*oid).cloned() {
                 schema.set_hlls(&table, hlls);
             }
@@ -653,14 +687,31 @@ impl BoundedCatalog {
         Ok(next)
     }
 
-    /// Whether this replica folded a change of a table's sketches since their page was punctured, whose page it
-    /// cannot encode until it takes the digest from a root.
-    pub fn sketches_pending(&self) -> bool { self.sketches.values().any(|image| image.page().is_none()) }
+    /// This image holding each sketch page `sealed`, an image of the same catalog, stores where this one names the same
+    /// page unstored: a writer's head once the root it cut from that page is written.
+    pub fn with_sealed_sketches_of(&self, sealed: &BoundedCatalog) -> Self {
+        let mut next = self.clone();
+        for (oid, image) in self.sketches.iter() {
+            let SketchImage::Unsealed { name, bytes: Some(bytes) } = image else { continue };
+            if let Some(SketchImage::Held { page, bytes: stored }) = sealed.sketches.get(oid)
+                && page.name == *name && stored == bytes
+            {
+                next.sketches.insert(*oid, SketchImage::Held { page: *page, bytes: stored.clone() });
+            }
+        }
+        next
+    }
+
+    /// Whether this replica folded a change of a table's sketches since their page was punctured, whose page it cannot
+    /// encode, so cannot store, until it takes the page from a root.
+    pub fn sketches_pending(&self) -> bool {
+        self.sketches.values().any(|image| matches!(image, SketchImage::Unsealed { bytes: None, .. }))
+    }
 
     /// This catalog with the sketches of each table whose sketch page it cannot encode cleared, as an erase clears them.
     pub fn without_pending_sketches(&self) -> Self {
         let mut registry = (*self.schema).clone();
-        for (oid, _) in self.sketches.iter().filter(|(_, image)| image.page().is_none()) {
+        for (oid, _) in self.sketches.iter().filter(|(_, image)| matches!(image, SketchImage::Unsealed { bytes: None, .. })) {
             if let Some(table) = self.schema.table_of(*oid) { registry = registry.without_sketches(table); }
         }
         self.with_table_catalog(Arc::new(registry))
@@ -685,9 +736,11 @@ impl BoundedCatalog {
         self.with_fold(fold)
     }
 
-    /// Whether this catalog is `root`'s but for the history floor folded since.
+    /// Whether this catalog is `root`'s but for the history floor folded since. One naming a sketch page it has not
+    /// stored has changed since any root.
     pub fn is_unchanged_since(&self, root: &Self) -> bool {
-        root.with_fold(FoldImage { readable_from: self.fold.readable_from, ..root.fold.clone() }).top_digest() == self.top_digest()
+        let floored = root.with_fold(FoldImage { readable_from: self.fold.readable_from, ..root.fold.clone() });
+        matches!((floored.top_digest(), self.top_digest()), (Ok(root), Ok(this)) if root == this)
     }
     /// This catalog with the oids `allocated` gave since it was folded, by the transactions its head has staged, so a
     /// table's oid is the one its first transaction took rather than one a `Publish` would allocate.
@@ -739,10 +792,11 @@ impl BoundedCatalog {
 
     /// `σ_cat`: what an `Announce` names as `fold`, binding the top page with the intake high-water marks and the history
     /// floor, so replay to the same position reproduces it.
-    pub fn fold_digest(&self) -> Digest {
-        sigma_cat(&CatalogMetadata {
-            catalog: self.top_digest(), intake: &self.fold.intake(), history_floor: Pos(self.fold.history_floor),
-        })
+    /// Refuses as [`BoundedCatalog::top_digest`] does.
+    pub fn fold_digest(&self) -> Result<Digest> {
+        Ok(sigma_cat(&CatalogMetadata {
+            catalog: self.top_digest()?, intake: &self.fold.intake(), history_floor: Pos(self.fold.history_floor),
+        }))
     }
 
     pub fn l0_count(&self, table: &TableRef) -> u32 { self.tables.get(table).map_or(0, |slot| slot.scalars.l0) }
@@ -1026,6 +1080,8 @@ impl BoundedCatalog {
 
     /// The pages named since `since`, ending with the top page named for the transaction cut `through` an `Announce`
     /// will name. A flush's own `Publish` records lie above its cut, so `at()` may exceed `through`.
+    /// Sketch pages are not among them: [`BoundedCatalog::with_sealed_sketches`] stores them first, since the top page
+    /// names each by the digest storing it gives.
     pub fn write_delta(&self, since: &BoundedCatalog, through: Pos) -> Result<CatalogDelta> {
         if since.incarnation != self.incarnation || since.next_page > self.next_page {
             return Err(Anomaly::incorrect("rtdb.catalog/delta-base", "A catalog delta must start from an earlier image of the same catalog"));
@@ -1050,11 +1106,6 @@ impl BoundedCatalog {
         if let Some(page) = self.schema_page.page.filter(|page| fresh(page)) {
             pages.push((page.name, self.schema_page.bytes.clone()));
         }
-        for image in self.sketches.values() {
-            if let SketchImage::Held { page, bytes } = image && fresh(page) {
-                pages.push((page.name, bytes.clone()));
-            }
-        }
         if let Some(page) = self.stats_page.page.filter(|page| fresh(page)) {
             pages.push((page.name, self.stats_page.bytes.clone()));
         }
@@ -1063,7 +1114,10 @@ impl BoundedCatalog {
         Ok(CatalogDelta { pages, top: digest, names: self.store.names.clone() })
     }
 
-    pub fn top_digest(&self) -> Digest { self.top_page().map_or([0; 32], |(_, digest)| digest) }
+    /// The digest of the top page: refuses `rtdb.catalog/sketch-unsealed` for an image naming a sketch page whose
+    /// digest it does not hold yet, which [`BoundedCatalog::with_sealed_sketches`] or
+    /// [`BoundedCatalog::with_adopted_sketches`] gives it.
+    pub fn top_digest(&self) -> Result<Digest> { self.top_page().map(|(_, digest)| digest) }
 
     fn top_page(&self) -> Result<(Bytes, Digest)> {
         let top = TopPage {
@@ -1074,8 +1128,8 @@ impl BoundedCatalog {
             schema: self.schema_page.page.map(WireRef::of),
             stats: self.stats_page.page.map(WireRef::of),
             sketches: self.sketches.iter().map(|(oid, image)| {
-                let page = image.page().ok_or_else(|| Anomaly::fault("rtdb.catalog/sketch-pending",
-                    format!("Table oid {oid}'s sketch page changed since it was punctured, and this replica cannot encode it")))?;
+                let page = image.page().ok_or_else(|| Anomaly::fault("rtdb.catalog/sketch-unsealed",
+                    format!("Table oid {oid}'s sketch page is not stored yet, so its root has no digest for it")))?;
                 Ok(TopSketch { oid: *oid, page: WireRef::of(page) })
             }).collect::<Result<_>>()?,
             tables: self.tables.iter().map(|(table, slot)| Ok(TopTable {
@@ -1171,6 +1225,7 @@ impl BoundedCatalog {
     /// in registry order and ahead of the stats page, so that a replica that cannot read the table's sketches names exactly
     /// the pages its writer names. A table whose sketches were cleared since holds only what it took after the clear,
     /// which every replica reads alike; one whose sketches went or that holds none names no page.
+    /// A named page is unsealed until its writer stores it or a root that names it gives its digest.
     /// The registry holds no sketch of a table whose page this replica cannot read.
     fn rename_sketches(&mut self, previous: &TableCatalog) {
         let mut schema: Option<TableCatalog> = None;
@@ -1191,8 +1246,8 @@ impl BoundedCatalog {
                 continue;
             }
             if unreadable && !meta.sketched.cleared_since(before) {
-                let name = self.rename([0; 32]).name;
-                self.sketches.insert(oid, SketchImage::Pending(name));
+                let name = self.next_name();
+                self.sketches.insert(oid, SketchImage::Unsealed { name, bytes: None });
                 if !meta.hlls.is_empty() {
                     schema.get_or_insert_with(|| (*registry).clone()).set_hlls(table, BTreeMap::new());
                 }
@@ -1200,8 +1255,8 @@ impl BoundedCatalog {
                 self.sketches.remove(&oid);
             } else {
                 let bytes = encode(&SketchPage { hlls: meta.hlls.clone() }).expect("catalog pages are plain data and always encode");
-                let page = self.rename(sha256(&bytes));
-                self.sketches.insert(oid, SketchImage::Held { page, bytes });
+                let name = self.next_name();
+                self.sketches.insert(oid, SketchImage::Unsealed { name, bytes: Some(bytes) });
             }
         }
         if let Some(schema) = schema { self.schema = Arc::new(schema); }
@@ -1488,8 +1543,10 @@ struct SketchPage {
 }
 
 /// The sketch page `page`, as this replica holds it, with the sketches it reads there: none where an erase punctured it.
+/// The page is checked against the digest of its bytes as stored, which is what its root commits to.
 async fn read_sketch_page(store: &PageStore, page: PageRef) -> Result<(SketchImage, BTreeMap<String, Vec<u8>>)> {
-    match store.objects.get_expecting(&store.key(page)?, &page.digest).await {
+    let expected = rtdb_storage::ExpectedObject { sha256: page.digest, length: None };
+    match store.objects.get_expecting_sealed(&store.key(page)?, &expected).await {
         Ok(bytes) => {
             let SketchPage { hlls } = decode(&bytes)?;
             if hlls.is_empty() { return Err(corrupt("A sketch page holds no sketch")); }
@@ -1726,10 +1783,12 @@ mod tests {
         }
     }
 
+    /// Writes `catalog`'s root as a writer does: its sketch pages first, then the delta since `since`.
     async fn written(catalog: &BoundedCatalog, since: &BoundedCatalog, store: &Arc<dyn ObjectStore>) -> ObjectRef {
+        let catalog = &catalog.with_sealed_sketches(store).await.unwrap();
         let delta = catalog.write_delta(since, catalog.at()).unwrap();
         for (key, bytes) in delta.objects().unwrap() { store.put(&key, bytes).await.unwrap(); }
-        assert_eq!(delta.top, catalog.top_digest());
+        assert_eq!(delta.top, catalog.top_digest().unwrap());
         assert_eq!(delta.root().unwrap().name, root_name(catalog.incarnation(), catalog.at()));
         delta.root().unwrap()
     }
@@ -1743,15 +1802,15 @@ mod tests {
             crate::catalog::Taint::erased(at, rtdb_types::Timestamp(0), vec![(table(), rtdb_types::Iid([0; 16]))]).0.remove(0)
         };
         let erased = catalog.step(Pos(5), &erase(Pos(5))).unwrap();
-        let digest = erased.top_digest();
+        let digest = erased.top_digest().unwrap();
         for (admitted, claimed) in [(Pos(4), Pos(4)), (Pos(6), Pos(4)), (Pos(6), Pos(7))] {
             assert_eq!(erased.step(admitted, &erase(claimed)).unwrap_err().0,
                 Decision::InvalidErasurePosition { erase: claimed, applying: admitted, catalog: Pos(5) });
         }
-        assert_eq!(erased.top_digest(), digest);
+        assert_eq!(erased.top_digest().unwrap(), digest);
         assert_eq!(erased.last_erase(&table()), Some(Pos(5)));
         let replayed = erased.step(Pos(5), &erase(Pos(5))).unwrap();
-        assert_eq!(replayed.top_digest(), digest);
+        assert_eq!(replayed.top_digest().unwrap(), digest);
     }
 
     #[tokio::test]
@@ -1793,7 +1852,7 @@ mod tests {
         let event = CatalogEvent::RetireTables(DropTableBatch::new(vec![table(), later.clone()], Timestamp(0)).unwrap());
         let error = cold.step_loaded(Pos(4), &event).await.unwrap_err();
         assert!(error.is(rtdb_types::AnomalyKind::MissingObject));
-        assert_eq!(cold.top_digest(), root.digest);
+        assert_eq!(cold.top_digest().unwrap(), root.digest);
         assert!(cold.retirement(&table()).is_none());
         assert!(cold.retirement(&later).is_none());
         assert_eq!(cold.tries(&table()).await.unwrap().files(), &[rtdb_format::file_meta(&l0(100)).unwrap()]);
@@ -1991,7 +2050,7 @@ mod tests {
         let names = CatalogEvent::Removed(vec![retired, visible]);
         let refused = installed.step_loaded(Pos(5), &names).await.unwrap().unwrap_err();
         assert_eq!(refused, CatalogRefusal(Decision::RemovedLive(visible)));
-        assert_eq!(installed.top_digest(), root.digest);
+        assert_eq!(installed.top_digest().unwrap(), root.digest);
         let prior = installed.load_resident(&table()).await.unwrap().unwrap();
         assert!(prior.cat.life_of(&retired).is_some());
 
@@ -2014,7 +2073,7 @@ mod tests {
         let root = written(&first, &empty, &store).await;
 
         let installed = BoundedCatalog::install(root, &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20))).await.unwrap();
-        assert_eq!(installed.top_digest(), first.top_digest(), "PR-1: the image round-trips");
+        assert_eq!(installed.top_digest().unwrap(), first.top_digest().unwrap(), "PR-1: the image round-trips");
         assert_eq!(installed.l0_count(&table()), 1);
         let CatalogEvent::Publish(next) = flush(1, 2, 101) else { unreachable!() };
         assert_eq!(installed.decide(Pos(3), &next), Decision::NotResident(table()));
@@ -2058,7 +2117,7 @@ mod tests {
 
         let reopened = BoundedCatalog::install(delta.root().unwrap(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20))).await.unwrap();
         assert_eq!(reopened.incarnation(), child);
-        assert_eq!(reopened.top_digest(), next.top_digest());
+        assert_eq!(reopened.top_digest().unwrap(), next.top_digest().unwrap());
         assert_eq!(reopened.tries(&table()).await.unwrap().files().len(), 2);
         assert!(reopened.tries(&other).await.unwrap().files().is_empty(), "an untouched table reads the parent's page");
         let reached = BoundedCatalog::reachable_pages(delta.root().unwrap(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(0)));
@@ -2172,7 +2231,7 @@ mod tests {
 
         assert_eq!(reopened.fold().readable_from, None);
         assert_eq!(reopened.fold().read_floor(), Timestamp::MIN);
-        assert_eq!(reopened.top_digest(), root.digest);
+        assert_eq!(reopened.top_digest().unwrap(), root.digest);
         assert_eq!(reopened.tries(&table()).await.unwrap().files(), &[rtdb_format::file_meta(&l0(100)).unwrap()]);
     }
 
@@ -2195,10 +2254,10 @@ mod tests {
         let encode = |meta: &FoldMeta| { let mut bytes = Vec::new(); ciborium::into_writer(meta, &mut bytes).unwrap(); bytes };
         assert_eq!(encode(&installed.fold_meta().unwrap().unwrap()), encode(&meta));
         assert_eq!(installed.fold(), first.fold());
-        assert_eq!(installed.fold_digest(), first.fold_digest(), "replay to the same image reproduces sigma_cat");
-        assert_ne!(first.fold_digest(), first.top_digest());
+        assert_eq!(installed.fold_digest().unwrap(), first.fold_digest().unwrap(), "replay to the same image reproduces sigma_cat");
+        assert_ne!(first.fold_digest().unwrap(), first.top_digest().unwrap());
         let raised = first.with_fold(FoldImage { history_floor: 1, ..first.fold().clone() });
-        assert_ne!(raised.fold_digest(), first.fold_digest());
+        assert_ne!(raised.fold_digest().unwrap(), first.fold_digest().unwrap());
     }
 
     #[tokio::test]
@@ -2213,13 +2272,13 @@ mod tests {
         let stepped = empty.step(Pos(2), &flush(0, 1, 100)).unwrap();
         let without = stepped.with_fold_meta(&bare).unwrap();
         let with = stepped.with_fold_meta(&attached).unwrap();
-        assert_ne!(with.fold_digest(), without.fold_digest());
+        assert_ne!(with.fold_digest().unwrap(), without.fold_digest().unwrap());
 
         let root = written(&with, &empty, &store).await;
         let installed = BoundedCatalog::install(root, &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20))).await.unwrap();
         let restored = installed.fold_meta().unwrap().unwrap();
         assert_eq!(restored.attached_databases().map(|(name, _)| name).collect::<Vec<_>>(), ["secondary"]);
-        assert_eq!(installed.fold_digest(), with.fold_digest());
+        assert_eq!(installed.fold_digest().unwrap(), with.fold_digest().unwrap());
     }
 
     #[tokio::test]
@@ -2230,14 +2289,14 @@ mod tests {
         let stepped = empty.step(Pos(2), &flush(0, 1, 100)).unwrap();
         let without = stepped.with_fold_meta(&bare).unwrap();
         let with = stepped.with_fold_meta(&bare.raise_format_floor(2)).unwrap();
-        assert_ne!(with.fold_digest(), without.fold_digest());
-        assert_eq!(stepped.with_fold_meta(&bare.raise_format_floor(0)).unwrap().fold_digest(), without.fold_digest(),
+        assert_ne!(with.fold_digest().unwrap(), without.fold_digest().unwrap());
+        assert_eq!(stepped.with_fold_meta(&bare.raise_format_floor(0)).unwrap().fold_digest().unwrap(), without.fold_digest().unwrap(),
             "the first format has one encoding");
 
         let root = written(&with, &empty, &store).await;
         let installed = BoundedCatalog::install(root, &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20))).await.unwrap();
         assert_eq!(installed.fold_meta().unwrap().unwrap().format_floor(), 2);
-        assert_eq!(installed.fold_digest(), with.fold_digest());
+        assert_eq!(installed.fold_digest().unwrap(), with.fold_digest().unwrap());
     }
 
     #[tokio::test]
@@ -2252,7 +2311,7 @@ mod tests {
         assert_eq!(root.name, root_name(incarnation(), Pos(1)), "the flush's cut names the root, below its own Publish");
         let installed = BoundedCatalog::install(root, &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20))).await.unwrap();
         assert_eq!(installed.at(), Pos(2));
-        assert_eq!(installed.top_digest(), catalog.top_digest(), "the cut names the page without changing its digest");
+        assert_eq!(installed.top_digest().unwrap(), catalog.top_digest().unwrap(), "the cut names the page without changing its digest");
     }
 
     #[test]
@@ -2323,7 +2382,7 @@ mod tests {
         assert_eq!(restored.definition(&secret, restored.head().basis), Some(&definition));
         assert_eq!(restored.attached_databases().map(|(name, _)| name).collect::<Vec<_>>(), ["secret_database"]);
         assert_eq!(restored.pins().map(|(name, _)| name.as_str()).collect::<Vec<_>>(), ["secret_pin"]);
-        assert_eq!(installed.top_digest(), catalog.top_digest());
+        assert_eq!(installed.top_digest().unwrap(), catalog.top_digest().unwrap());
     }
 
     fn sketched(row_count: i64, hashes: &[i32]) -> TableMeta {
@@ -2357,24 +2416,26 @@ mod tests {
         let utf8 = rtdb_types::LogicalType::Scalar(rtdb_types::ScalarType::Utf8);
         assert_eq!(installed.table_catalog().contributed_type(&table(), "name"), utf8, "the planner's column type survives install");
         assert_eq!(installed.tries(&table()).await.unwrap().files().len(), 1);
-        assert_eq!(installed.top_digest(), catalog.top_digest());
+        assert_eq!(installed.top_digest().unwrap(), root.digest);
     }
 
-    #[test]
-    fn no_catalog_page_but_the_tables_sketch_page_holds_a_sketch() {
+    #[tokio::test]
+    async fn no_catalog_page_but_the_tables_sketch_page_holds_a_sketch() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let empty = BoundedCatalog::empty(incarnation(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)));
         let stats = sketched(3, &[0x7eed_5eed, -0x1234_5678]);
         let sketch = stats.hlls["name"].clone();
         let schema = sketched_into(&TableCatalog::default(), stats);
-        let catalog = empty.with_table_catalog(Arc::new(schema)).step(Pos(2), &flush(0, 1, 100)).unwrap();
+        let catalog = empty.with_table_catalog(Arc::new(schema)).step(Pos(2), &flush(0, 1, 100)).unwrap()
+            .with_sealed_sketches(&store).await.unwrap();
         let delta = catalog.write_delta(&empty, Pos(2)).unwrap();
         let oid = catalog.table_catalog().entry(&table()).unwrap().oid;
-        let sketch_page = catalog.sketches.get(&oid).and_then(SketchImage::page).expect("a sketched table names its sketch page");
         let holds_sketch = |bytes: &[u8]| bytes.windows(sketch.len()).any(|window| window == sketch.as_slice());
         for (name, bytes) in &delta.pages {
-            assert_eq!(holds_sketch(bytes.as_ref()), *name == sketch_page.name, "only the sketch page holds the sketch, page {name:?}");
+            assert!(!holds_sketch(bytes.as_ref()), "no page the root writes holds the sketch, page {name:?}");
         }
+        let key = catalog.sketch_page_key(oid).unwrap().expect("a sketched table names its sketch page");
+        assert!(holds_sketch(&store.get(&key).await.unwrap()), "the sketch page holds it");
     }
 
     #[test]
@@ -2386,11 +2447,11 @@ mod tests {
         let next = catalog.with_table_catalog(Arc::new(sketched_into(&first, sketched(2, &[2]))));
         assert_eq!(next.schema_page.page, catalog.schema_page.page, "the column types are unchanged");
         assert_ne!(next.stats_page.page, catalog.stats_page.page);
-        let delta = next.write_delta(&catalog, Pos(0)).unwrap();
-        let written: Vec<_> = delta.pages.iter().map(|(name, _)| *name).collect();
         let oid = next.table_catalog().entry(&table()).unwrap().oid;
-        let sketch_page = next.sketches.get(&oid).and_then(SketchImage::page).unwrap();
-        assert_eq!(written, [sketch_page.name, next.stats_page.page.unwrap().name, root_name(incarnation(), Pos(0))]);
+        let Some(SketchImage::Unsealed { name, bytes: Some(_) }) = next.sketches.get(&oid) else { panic!("the change names a sketch page to store") };
+        assert!(name.seq < next.stats_page.page.unwrap().name.seq, "the sketch page is named ahead of the stats page");
+        assert_eq!(next.write_delta(&catalog, Pos(0)).unwrap_err().code, "rtdb.catalog/sketch-unsealed",
+            "a root has no digest for a sketch page until it is stored");
     }
 
     /// `catalog` as a replica holds it that installed its root after an erase punctured the table's sketch page.
@@ -2405,45 +2466,139 @@ mod tests {
         replica
     }
 
+    async fn installed(root: ObjectRef, store: &Arc<dyn ObjectStore>) -> BoundedCatalog {
+        BoundedCatalog::install(root, store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20))).await.unwrap()
+    }
+
     #[tokio::test]
-    async fn a_replica_that_cannot_read_a_sketch_page_names_the_writers_pages_and_takes_their_digests_from_its_root() {
+    async fn every_replica_takes_a_sketch_pages_digest_from_the_root_its_writer_stored_it_for() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let empty = BoundedCatalog::empty(incarnation(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)));
-        let installed = empty.with_table_catalog(Arc::new(sketched_into(&TableCatalog::default(), sketched(3, &[1]))))
-            .step(Pos(2), &flush(0, 1, 100)).unwrap();
-        written(&installed, &empty, &store).await;
-        let replica = punctured(&installed);
-        assert_eq!(replica.top_digest(), installed.top_digest(), "the root commits to the punctured page by its digest alone");
+        let base = installed(written(&empty.with_table_catalog(Arc::new(sketched_into(&TableCatalog::default(), sketched(3, &[1]))))
+            .step(Pos(2), &flush(0, 1, 100)).unwrap(), &empty, &store).await, &store).await;
+        let replica = punctured(&base);
+        assert_eq!(replica.top_digest().unwrap(), base.top_digest().unwrap(), "the root commits to the punctured page by its digest alone");
         assert!(replica.sketches_unavailable());
 
         let change = |catalog: &BoundedCatalog| {
             let registry = sketched_into(catalog.table_catalog(), sketched(2, &[2]));
             catalog.with_table_catalog(Arc::new(registry)).step(Pos(4), &flush(1, 3, 101)).unwrap()
         };
-        let (writer, follower) = (change(&installed), change(&replica));
+        let (writer, reader, follower) = (change(&base), change(&base), change(&replica));
         assert_eq!(follower.next_page, writer.next_page, "both name the table's next sketch page, whatever they read");
         assert_eq!(follower.table_catalog().metadata(&table()).unwrap().hlls, BTreeMap::new(),
             "the replica folds no register it could not read");
-        assert_ne!(follower.top_digest(), writer.top_digest(), "the replica cannot encode the page its writer named");
-        let root = written(&writer, &installed, &store).await;
-        let adopted = follower.with_adopted_sketches(root).await.unwrap();
-        assert_eq!(adopted.top_digest(), writer.top_digest());
-        assert_eq!(adopted.table_catalog().metadata(&table()), writer.table_catalog().metadata(&table()),
-            "the replica reads the writer's page where it still opens");
-        assert!(!adopted.sketches_unavailable());
+        assert!(writer.top_digest().is_err() && follower.top_digest().is_err(), "no replica knows an unstored page's digest");
+        let root = written(&writer, &base, &store).await;
+        for (replica, what) in [(&writer, "the writer"), (&reader, "a replica that reads the sketches"), (&follower, "one that cannot")] {
+            let adopted = replica.with_adopted_sketches(root).await.unwrap();
+            assert_eq!(adopted.top_digest().unwrap(), root.digest, "{what} reaches the root's digest");
+            assert_eq!(adopted.table_catalog().metadata(&table()), reader.table_catalog().metadata(&table()),
+                "{what} holds the writer's sketches");
+        }
 
-        let mut elsewhere = punctured(&writer);
-        elsewhere.sketches.insert(oid(&table()), SketchImage::Pending(ObjectName { incarnation: incarnation(), seq: LEAF_PAGE_SEQ | 9_999 }));
-        assert_ne!(elsewhere.with_adopted_sketches(root).await.unwrap().top_digest(), writer.top_digest(),
+        let mut elsewhere = punctured(&base);
+        elsewhere.sketches.insert(oid(&table()), SketchImage::Unsealed { name: ObjectName { incarnation: incarnation(), seq: LEAF_PAGE_SEQ | 9_999 }, bytes: None });
+        assert!(elsewhere.with_adopted_sketches(root).await.unwrap().top_digest().is_err(),
             "a page named other than the replica named it is not taken, so the root is still refused");
+        let mut disagreeing = reader.clone();
+        let Some(SketchImage::Unsealed { name, .. }) = reader.sketches.get(&oid(&table())) else { panic!("the reader names an unstored page") };
+        let other = encode(&SketchPage { hlls: sketched(1, &[9]).hlls }).unwrap();
+        disagreeing.sketches.insert(oid(&table()), SketchImage::Unsealed { name: *name, bytes: Some(other) });
+        assert!(disagreeing.with_adopted_sketches(root).await.unwrap().top_digest().is_err(),
+            "a page opening to other registers than the replica folded is not taken");
+    }
+
+    #[tokio::test]
+    async fn a_writer_cannot_store_a_sketch_page_it_cannot_encode() {
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let empty = BoundedCatalog::empty(incarnation(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)));
+        let base = installed(written(&empty.with_table_catalog(Arc::new(sketched_into(&TableCatalog::default(), sketched(3, &[1]))))
+            .step(Pos(2), &flush(0, 1, 100)).unwrap(), &empty, &store).await, &store).await;
+        let replica = punctured(&base);
+        let pending = replica.with_table_catalog(Arc::new(sketched_into(replica.table_catalog(), sketched(1, &[2]))));
+        assert!(pending.sketches_pending());
+        assert_eq!(pending.with_sealed_sketches(&store).await.unwrap_err().code, "rtdb.catalog/sketch-unreadable");
+        assert!(pending.top_digest().is_err(), "the root's digest is refused, never a digest of nothing");
+        let cleared = pending.without_pending_sketches();
+        assert_eq!(cleared.with_sealed_sketches(&store).await.unwrap().top_digest().unwrap(), cleared.top_digest().unwrap());
+    }
+
+    /// A store that seals a unit as `put_unit` stores it: its stored bytes are the plaintext under a secret prefix that
+    /// a puncture destroys, as a sealed unit's are under the key a puncture destroys.
+    #[derive(Default)]
+    struct Sealing { inner: MemoryStore, sealed: Mutex<HashMap<ObjectKey, [u8; 32]>>, punctured: Mutex<HashSet<ObjectKey>> }
+
+    impl Sealing {
+        fn puncture(&self, key: &ObjectKey) { self.punctured.lock().insert(key.clone()); }
+    }
+
+    #[async_trait::async_trait]
+    impl ObjectStore for Sealing {
+        async fn head(&self, key: &ObjectKey) -> rtdb_storage::Result<rtdb_storage::StoredObject> { self.inner.head(key).await }
+        async fn get(&self, key: &ObjectKey) -> rtdb_storage::Result<Bytes> {
+            if self.punctured.lock().contains(key) { return Err(rtdb_storage::Error::UnitErased { key: key.to_string() }); }
+            let stored = self.inner.get(key).await?;
+            Ok(if self.sealed.lock().contains_key(key) { stored.slice(32..) } else { stored })
+        }
+        async fn get_expecting_sealed(&self, key: &ObjectKey, expected: &rtdb_storage::ExpectedObject) -> rtdb_storage::Result<Bytes> {
+            if self.punctured.lock().contains(key) { return Err(rtdb_storage::Error::UnitErased { key: key.to_string() }); }
+            let stored = self.inner.get(key).await?;
+            if sha256(&stored) != expected.sha256 { return Err(rtdb_storage::Error::CorruptUnit { key: key.to_string(), reason: "digest".into() }); }
+            Ok(stored.slice(32..))
+        }
+        async fn get_range(&self, key: &ObjectKey, range: std::ops::Range<u64>) -> rtdb_storage::Result<Bytes> { self.inner.get_range(key, range).await }
+        async fn put(&self, key: &ObjectKey, bytes: Bytes) -> rtdb_storage::Result<()> { self.inner.put(key, bytes).await }
+        async fn put_unit(&self, key: &ObjectKey, bytes: Bytes) -> rtdb_storage::Result<rtdb_storage::StoredUnit> {
+            let secret = sha256(&[key.to_string().as_bytes(), b"secret"].concat());
+            self.sealed.lock().insert(key.clone(), secret);
+            let stored = Bytes::from([secret.as_slice(), &bytes].concat());
+            let sha256 = sha256(&stored);
+            self.inner.put(key, stored).await?;
+            Ok(rtdb_storage::StoredUnit { sha256, length: bytes.len() as u64, sealed: None })
+        }
+        async fn put_file(&self, key: &ObjectKey, file: &std::path::Path) -> rtdb_storage::Result<()> { self.inner.put_file(key, file).await }
+        async fn list(&self, prefix: Option<&ObjectKey>) -> rtdb_storage::Result<Vec<rtdb_storage::StoredObject>> { self.inner.list(prefix).await }
+        async fn delete(&self, key: &ObjectKey) -> rtdb_storage::Result<()> { self.inner.delete(key).await }
+    }
+
+    #[tokio::test]
+    async fn once_a_sketch_page_is_punctured_nothing_a_retained_root_holds_confirms_a_guessed_register() {
+        let sealing = Arc::new(Sealing::default());
+        let store: Arc<dyn ObjectStore> = Arc::clone(&sealing) as Arc<dyn ObjectStore>;
+        let empty = BoundedCatalog::empty(incarnation(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)));
+        let erased = sketched(3, &[0x7eed_5eed]);
+        let guess = encode(&SketchPage { hlls: erased.hlls.clone() }).unwrap();
+        let catalog = empty.with_table_catalog(Arc::new(sketched_into(&TableCatalog::default(), erased))).step(Pos(2), &flush(0, 1, 100)).unwrap();
+        let root = written(&catalog, &empty, &store).await;
+        let base = installed(root, &store).await;
+        assert_eq!(base.table_catalog().metadata(&table()).unwrap().hlls, catalog.table_catalog().metadata(&table()).unwrap().hlls,
+            "install reads the sealed page by the digest the root commits to");
+
+        let key = base.sketch_page_key(oid(&table())).unwrap().unwrap();
+        sealing.puncture(&key);
+        let confirms = |bytes: &[u8]| {
+            let digest = sha256(&guess);
+            bytes.windows(digest.len()).any(|window| window == digest) || bytes.windows(guess.len()).any(|window| window == guess.as_slice())
+        };
+        for object in sealing.inner.list(None).await.unwrap() {
+            if object.key == key { continue; }
+            assert!(!confirms(&store.get(&object.key).await.unwrap()), "{} confirms the guessed registers", object.key);
+        }
+        let reinstalled = installed(root, &store).await;
+        assert_eq!(reinstalled.top_digest().unwrap(), root.digest, "the root still installs to its digest");
+        assert_eq!(reinstalled.table_catalog().metadata(&table()).unwrap().hlls, BTreeMap::new());
     }
 
     #[test]
     fn a_clear_of_the_sketches_brings_a_replica_that_cannot_read_them_back_to_its_writers_image() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let empty = BoundedCatalog::empty(incarnation(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)));
-        let writer = empty.with_table_catalog(Arc::new(sketched_into(&TableCatalog::default(), sketched(3, &[1]))))
+        let mut writer = empty.with_table_catalog(Arc::new(sketched_into(&TableCatalog::default(), sketched(3, &[1]))))
             .step(Pos(2), &flush(0, 1, 100)).unwrap();
+        let name = match writer.sketches.get(&oid(&table())) { Some(SketchImage::Unsealed { name, .. }) => *name, other => panic!("{other:?}") };
+        let bytes = encode(&SketchPage { hlls: writer.table_catalog().metadata(&table()).unwrap().hlls.clone() }).unwrap();
+        writer.sketches.insert(oid(&table()), SketchImage::Held { page: PageRef { name, digest: [7; 32] }, bytes });
         let replica = punctured(&writer);
         let pending = replica.with_table_catalog(Arc::new(sketched_into(replica.table_catalog(), sketched(1, &[2]))));
         let ahead = writer.with_table_catalog(Arc::new(sketched_into(writer.table_catalog(), sketched(1, &[2]))));
@@ -2452,7 +2607,7 @@ mod tests {
         };
         let (writer, replica) = (clear(&ahead), clear(&pending));
         assert!(!replica.sketches_unavailable());
-        assert_eq!(replica.top_digest(), writer.top_digest());
+        assert_eq!(replica.top_digest().unwrap(), writer.top_digest().unwrap());
         assert_eq!(replica.sketch_page_key(oid(&table())).unwrap(), None, "a cleared table names no sketch page");
     }
 

@@ -10,8 +10,8 @@ use rtdb_index::{
     head::{CatalogApplyOutcome, HeadState},
 };
 use rtdb_types::{
-    ReplicaPosition, Result, SourcePosition, TableRef, TermSequence, TransactionKey,
-    kernel::{Announce, Digest, Header, Pos, Removed},
+    ReplicaPosition, Result, SourcePosition, TableRef, TermSequence, Timestamp, TransactionKey,
+    kernel::{Announce, Digest, Header, ObjectRef, Pos, Removed},
     rtdb_v1::Basis,
 };
 
@@ -176,11 +176,25 @@ pub(super) enum Flushing {
     Writing { cut: FrozenCut, files: BoxFuture<'static, Result<Vec<PublishRecord>>> },
     /// The cut's publications are appended; its root is written once the last of them is read back.
     Publishing { cut: FrozenCut, pending: Vec<Arc<PendingWrite>> },
+    /// The root's pages are being written, its sketch pages first: the root's digest commits to each sketch page by the
+    /// digest storing it gives, so the `Announce` is built only once they are stored.
+    Rooting {
+        announce: UnrootedAnnounce,
+        written: BoxFuture<'static, Result<(ObjectRef, BoundedCatalog)>>,
+    },
     Announcing {
         expected: PendingAnnouncement,
         durable: BoxFuture<'static, Result<()>>,
     },
     AwaitingReadback(PendingAnnouncement),
+}
+
+/// What a cut's `Announce` names besides its root, and the log position held for it while the root is written.
+pub(super) struct UnrootedAnnounce {
+    through: Pos,
+    chain: Digest,
+    t_through: Timestamp,
+    reservation: crate::sequencer::Reservation,
 }
 
 pub(super) struct PendingAnnouncement {
@@ -206,7 +220,7 @@ impl Flushing {
     fn announcement(&self) -> Option<&PendingAnnouncement> {
         match self {
             Self::Announcing { expected, .. } | Self::AwaitingReadback(expected) => Some(expected),
-            Self::Writing { .. } | Self::Publishing { .. } => None,
+            Self::Writing { .. } | Self::Publishing { .. } | Self::Rooting { .. } => None,
         }
     }
 
@@ -238,12 +252,14 @@ impl Flushing {
 
 pub(super) enum FlushEvent {
     Written(Result<Vec<PublishRecord>>),
+    Rooted(Result<(ObjectRef, BoundedCatalog)>),
     Announced(Result<()>),
 }
 
 pub(super) async fn pending_flush(flushing: &mut Option<Flushing>) -> FlushEvent {
     match flushing {
         Some(Flushing::Writing { files, .. }) => FlushEvent::Written(files.as_mut().await),
+        Some(Flushing::Rooting { written, .. }) => FlushEvent::Rooted(written.as_mut().await),
         Some(Flushing::Announcing { durable, .. }) => FlushEvent::Announced(durable.as_mut().await),
         Some(Flushing::Publishing { .. } | Flushing::AwaitingReadback(_)) | None => futures::future::pending().await,
     }
@@ -306,6 +322,13 @@ impl ReplicationDriver {
                 }
                 leader.flushing = Some(Flushing::Publishing { cut, pending });
             }
+            FlushEvent::Rooted(result) => {
+                let Some(Flushing::Rooting { announce, .. }) = leader.flushing.take() else {
+                    return Err(invalid("A flush wrote a root it did not start"));
+                };
+                let (root, image) = result?;
+                self.announce_root(announce, root, image)?;
+            }
             FlushEvent::Announced(result) => {
                 result?;
                 let Some(Flushing::Announcing { expected, .. }) = leader.flushing.take()
@@ -318,8 +341,8 @@ impl ReplicationDriver {
         Ok(())
     }
 
-    /// The cut's last publication is read back: the writer records the cut in the fold image, writes the pages named
-    /// since the previous root, and announces the new one.
+    /// The cut's last publication is read back: the writer records the cut in the fold image, holds the log position
+    /// its `Announce` goes at, and starts writing the pages named since the previous root.
     fn announce_cut(&mut self, cut: FrozenCut) -> Result<()> {
         let hi = cut.hi;
         let through = u64::try_from(hi.tx_id.0).map(Pos).map_err(|_| invalid("A flushed transaction precedes the log"))?;
@@ -343,29 +366,29 @@ impl ReplicationDriver {
         let live_schema = Arc::clone(self.partition.value().table_catalog());
         self.fold.head.catalog = Arc::new(catalog.with_table_catalog(live_schema));
         let store = Arc::clone(self.logs.store());
+        let leader = self.leader.as_mut().ok_or_else(term_ended)?;
+        let reservation = leader.appender.reserve()?;
+        let announce = UnrootedAnnounce { through, chain: cut.chain, t_through: hi.system_time, reservation };
+        let written = Box::pin(async move { write_root(&catalog, &since, through, &store).await });
+        leader.flushing = Some(Flushing::Rooting { announce, written });
+        Ok(())
+    }
+
+    /// The cut's root is written: the head takes the sketch pages it stored, and the writer appends the `Announce` that
+    /// names the root at the position it held for it.
+    fn announce_root(&mut self, announce: UnrootedAnnounce, root: ObjectRef, image: BoundedCatalog) -> Result<()> {
+        let UnrootedAnnounce { through, chain, t_through, reservation } = announce;
+        let body = Announce { through, root: image.top_digest()?, codec: CATALOG_CODEC, chain, fold: image.fold_digest()?, t_through };
+        if root.digest != body.root {
+            return Err(invalid("The written catalog root differs from its announcement"));
+        }
+        self.fold.head.catalog = Arc::new(self.fold.head.catalog.with_sealed_sketches_of(&image));
         let memory = Arc::clone(&self.resolve.memory);
         let leader = self.leader.as_mut().ok_or_else(term_ended)?;
         let appender = leader.appender.clone();
-        let reservation = appender.reserve()?;
-        let announce = Announce {
-            through,
-            root: catalog.top_digest(),
-            codec: CATALOG_CODEC,
-            chain: cut.chain,
-            fold: catalog.fold_digest(),
-            t_through: hi.system_time,
-        };
-        let expected = PendingAnnouncement {
-            at: reservation.pos(),
-            body: announce.clone(),
-            image: Arc::clone(&catalog),
-        };
+        let expected = PendingAnnouncement { at: reservation.pos(), body: body.clone(), image: Arc::new(image) };
         let durable = Box::pin(async move {
-            let root = write_root(&catalog, &since, through, &store).await?;
-            if root.digest != announce.root {
-                return Err(invalid("The written catalog root differs from its announcement"));
-            }
-            let write = PendingWrite::new(WriteBody::Kernel(ChainedBody::Announce(announce)), None, &memory)?;
+            let write = PendingWrite::new(WriteBody::Kernel(ChainedBody::Announce(body)), None, &memory)?;
             appender.append_durable(reservation, write).await.map(|_| ())
         });
         leader.flushing = Some(Flushing::Announcing { expected, durable });
@@ -537,7 +560,7 @@ mod tests {
     use rtdb_index::catalog::PageCache;
     use rtdb_storage::{MemoryStore, ObjectStore};
     use rtdb_trie::TrieConfig;
-    use rtdb_types::{Term, Timestamp, TxId, kernel::Incarnation};
+    use rtdb_types::{Term, TxId, kernel::Incarnation};
 
     #[tokio::test]
     async fn recovery_catalog_step_installs_a_head_without_absorbing_rows() {
@@ -717,10 +740,10 @@ mod tests {
         );
         let body = Announce {
             through: Pos(5),
-            root: head.catalog.top_digest(),
+            root: head.catalog.top_digest().unwrap(),
             codec: CATALOG_CODEC,
             chain: [0x12; 32],
-            fold: head.catalog.fold_digest(),
+            fold: head.catalog.fold_digest().unwrap(),
             t_through: Timestamp(42),
         };
         let expected = || PendingAnnouncement {

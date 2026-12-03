@@ -86,15 +86,17 @@ impl FlushCut {
 
     /// Writes the pages of `catalog`, the head's image, named since the previous root, sealed as the root's own
     /// publication, and returns the `Announce` that names the new one by the position `through` it covers and the system
-    /// time of the newest transaction folded into it. The pages' names are recorded in the root's keyring before it
-    /// returns, so the caller may append the `Announce` at once.
+    /// time of the newest transaction folded into it, with the image the root is of: `catalog` holding its sketch pages
+    /// as stored. The pages' names are recorded in the root's keyring before it returns, so the caller may append the
+    /// `Announce` at once.
     pub(crate) async fn announce(
         &self, catalog: &BoundedCatalog, since: &BoundedCatalog, through: Pos, t_through: Timestamp, chain: Digest,
         publication: &Publication,
-    ) -> Result<Announce> {
-        let root = write_root(catalog, since, through, &publication.store).await?;
+    ) -> Result<(Announce, BoundedCatalog)> {
+        let (root, image) = write_root(catalog, since, through, &publication.store).await?;
         publication.keys.publish().await?;
-        Ok(Announce { through, root: root.digest, codec: CATALOG_CODEC, chain, fold: catalog.fold_digest(), t_through })
+        let announce = Announce { through, root: root.digest, codec: CATALOG_CODEC, chain, fold: image.fold_digest()?, t_through };
+        Ok((announce, image))
     }
 }
 
@@ -369,7 +371,7 @@ impl MultiDatabase {
         let previous = state.announces.as_ref().map(|(_, newest)| newest.root);
         let chain = self.chain_at(through).await?;
         let publication = self.publications().publication();
-        let announce = self.flush_cut.announce(&catalog, &since, through, t_through, chain, &publication).await?;
+        let (announce, catalog) = self.flush_cut.announce(&catalog, &since, through, t_through, chain, &publication).await?;
         let retires = self.record_retirement(&since, &catalog, previous, &announce).await?;
         self.register_roots(tenure, Some(&announce)).await?;
         self.put_root_object(tenure, announce.clone(), meta.fork_depth()).await?;
