@@ -1422,7 +1422,7 @@ async fn source_transaction_reads_back_applies_flushes_and_recovers() {
     point.pages.verify(0, &data[frame.start as usize..frame.end as usize]).unwrap();
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn native_deferred_checkpoint_upload_preserves_live_commits_and_recovery() {
     use rtdb_crypt::tokens::VerifiedClaims;
 
