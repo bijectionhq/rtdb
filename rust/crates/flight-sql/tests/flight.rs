@@ -16,6 +16,10 @@ use rtdb_plan::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_types::{Anomaly, Result, TableRef, Timestamp};
 use tonic::{Request, Status, metadata::MetadataMap, transport::Channel};
 
+#[cfg(feature = "multi")]
+#[path = "flight/adapter.rs"]
+mod adapter;
+
 struct NoHttp;
 #[async_trait]
 impl HttpTransport for NoHttp { async fn request(&self, _: HttpRequest) -> Result<HttpResponse> { Err(Anomaly::fault("test/http", "Unexpected HTTP request")) } }

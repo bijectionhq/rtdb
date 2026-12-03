@@ -587,7 +587,7 @@ impl Service {
         Ok(context)
     }
 
-    fn check_attachment(&self, call: &Call, database: &Arc<Database>) -> Result<(), Status> {
+    pub(crate) fn check_attachment(&self, call: &Call, database: &Arc<Database>) -> Result<(), Status> {
         if let Some(scope) = call.session.caller.principal.label_scope() {
             scope.revalidate(self.0.node.now()).map_err(error::anomaly)?;
         }

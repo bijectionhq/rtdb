@@ -138,6 +138,8 @@ pub struct FlightConfig {
     /// Installed by the trusted deployment host for checkpoint administration.
     #[cfg(feature = "multi")]
     pub deployment_admin: Option<Arc<dyn crate::DeploymentAdminAuthority>>,
+    #[cfg(feature = "multi")]
+    pub adapter_route: Option<Arc<dyn crate::AdapterRoute>>,
     /// Trusted process directory for independent Default Local deployments.
     #[cfg(feature = "multi")]
     pub default_checkpoint_restore_directory: Option<std::path::PathBuf>,
@@ -151,6 +153,8 @@ impl Default for FlightConfig {
             timed_store_writer: None,
             #[cfg(feature = "multi")]
             deployment_admin: None,
+            #[cfg(feature = "multi")]
+            adapter_route: None,
             #[cfg(feature = "multi")]
             default_checkpoint_restore_directory: None,
             #[cfg(all(feature = "multi", any(test, feature = "testing")))]

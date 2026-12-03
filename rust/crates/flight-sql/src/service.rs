@@ -48,6 +48,8 @@ pub(crate) struct Inner {
 #[derive(Clone, Copy)]
 enum CallKind { Ordinary, Handshake, Action, SessionClose, V1Query, V1Changes, V1Capabilities, V1ExactRead, V1Action, V1CustodyRelease, V1OriginalFamily, V1OriginalFamilyReadback, V1OriginalPrivateReplay, V1Appointment, ManagedCreate, ManagedWorkload, TxStatus, Store, StoreRead, StoreWriter,
     #[cfg(feature = "multi")]
+    Adapter,
+    #[cfg(feature = "multi")]
     StoreTimedAppend,
 }
 
@@ -123,6 +125,8 @@ pub(crate) struct Call {
     admission: Arc<Admission>,
     _lease: Option<AcquiredSession>,
     _active_call: Option<Arc<dyn Send + Sync>>,
+    #[cfg(feature = "multi")]
+    pub(crate) adapter_attachment: Option<Arc<rtdb_node::Database>>,
     store_read: Option<Arc<StoreReadLease>>,
     _reservation: Arc<MemoryReservation>,
     #[cfg(feature = "multi")]
@@ -152,6 +156,13 @@ impl Drop for Call {
     fn drop(&mut self) { self.cancellation.cancel(); self._lease.take(); }
 }
 impl Call {
+    #[cfg(feature = "multi")]
+    pub(crate) fn hold_adapter_attachment(&mut self, database: &rtdb_node::Database) {
+        if self._active_call.is_none() {
+            self._active_call = self.service.0.node.hold_active_call(database).map(Arc::from);
+        }
+    }
+
     #[cfg(feature = "multi")]
     pub(crate) fn retain_store_reply(&self, guard: crate::v1::store::StoreReplyGuard) -> Result<(), Status> {
         let mut slot = self.store_reply.lock().map_err(|_| Status::internal("Store reply ownership is unavailable"))?;
@@ -651,6 +662,8 @@ impl Service {
         let call = Call { service: self.clone(), session, minted, database, cancellation: self.0.cancellation.child_token(),
             admission, _lease: Some(lease), _active_call: active_call, store_read, _reservation: reservation,
             #[cfg(feature = "multi")]
+            adapter_attachment: if matches!(kind, CallKind::Adapter) { attachment } else { None },
+            #[cfg(feature = "multi")]
             store_reply: std::sync::Mutex::new(None),
             egress: transport.map(|transport| transport.egress.clone()),
             routed_delivery: isolated_watch || delivery_route.is_some_and(|header| header == "forward"),
@@ -840,6 +853,16 @@ impl FlightService for Service {
             }
             #[cfg(not(feature = "multi"))]
             return Err(unsupported());
+        }
+        #[cfg(feature = "multi")]
+        if let Some(route) = &self.0.config.adapter_route
+            && matches!(&self.0.binding, Binding::Ordinary)
+            && !self.0.config.store_only
+        {
+            let call = rtdb_types::boxed(|| self.call_with_kind(&request, 0, CallKind::Adapter)).await?;
+            return rtdb_types::boxed(|| {
+                self.adapter_read_exchange(call, route.clone(), request.into_inner())
+            }).await;
         }
         let call = self.call(&request, 0).await?;
         Err(call.error(unsupported()))

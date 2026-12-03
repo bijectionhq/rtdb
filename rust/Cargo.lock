@@ -5001,6 +5001,7 @@ dependencies = [
  "prost",
  "prost-build",
  "protoc-bin-vendored",
+ "rtdb-adapter",
  "rtdb-auth",
  "rtdb-columnar",
  "rtdb-crypt",
