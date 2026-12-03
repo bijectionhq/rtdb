@@ -224,7 +224,7 @@ async fn a_claim_fences_the_previous_writer_out_of_the_log() {
 }
 
 #[tokio::test]
-async fn a_fork_child_opens_from_the_pinned_parent_root_without_the_parent_journal() {
+async fn a_fork_child_writes_from_the_pinned_parent_root_and_the_parent_is_unaffected() {
     let cell = Cell::new();
     let log = cell.log(DATABASE).await;
     let mut parent = cell.writer(DATABASE, &log, 1).await;
@@ -236,13 +236,28 @@ async fn a_fork_child_opens_from_the_pinned_parent_root_without_the_parent_journ
     parent.transact(&put(2, 2, "parent only")).await.unwrap();
 
     let child_log = cell.log(CHILD).await;
-    child_log.claim(Epoch(1), ClaimKind::Writer).await.unwrap();
-    let mut child = cell.storage.residence(CHILD, child_log.clone(), Epoch(1)).await.unwrap();
-    assert_eq!(child.open_from_root().await.unwrap_err().code, "rtdb/fork-writer-unsupported");
-
-    let child = cell.reader(CHILD, &child_log).await;
+    let mut child = cell.writer(CHILD, &child_log, 1).await;
     assert_eq!(child.state().forked.map(|(parent, pin)| (parent, pin.at, pin.root)), Some((DATABASE, at, root)));
     assert_eq!(child.head().cut().basis.position(), at);
+    child.transact(&put(3, 3, "child only")).await.unwrap();
+    child.park().await.unwrap();
+    child_log.release(Epoch(1), None).await.unwrap();
+
+    let mut reopened = cell.writer(CHILD, &child_log, 2).await;
+    assert!(reopened.tx_status(&[1; 16]).await.is_ok(), "the inherited row survives the child's own cut");
+    assert!(reopened.tx_status(&[3; 16]).await.is_ok(), "the child's row is in its own root");
+    assert!(reopened.tx_status(&[2; 16]).await.is_err(), "the parent's later row is not the child's");
+    assert!(parent.tx_status(&[3; 16]).await.is_err(), "the child's row is not the parent's");
+    assert!(parent.tx_status(&[2; 16]).await.is_ok());
+
+    // The parent goes, and without the fork marker only the child's registered roots name the inherited pages.
+    cell.storage.dispose(DATABASE, None).await.unwrap();
+    super::fork::ForkMarker::remove(cell.store.as_ref(), CHILD).await.unwrap();
+    cell.storage.collect().await.unwrap();
+    cell.at(10 + 60_000_000);
+    cell.storage.collect().await.unwrap();
+    let mut reader = cell.reader(CHILD, &child_log).await;
+    assert!(reader.tx_status(&[1; 16]).await.is_ok(), "collection kept the parent pages the child names");
 }
 
 #[tokio::test]
@@ -256,7 +271,7 @@ async fn a_fork_at_a_position_no_root_announces_refuses_as_basis_retired() {
 }
 
 #[tokio::test]
-async fn a_disposed_parent_keeps_what_a_live_child_pins_until_the_child_goes() {
+async fn a_disposed_parent_keeps_what_a_live_child_pins_until_the_child_goes_and_collection_runs() {
     let cell = Cell::new();
     let log = cell.log(DATABASE).await;
     let mut parent = cell.writer(DATABASE, &log, 1).await;
@@ -275,7 +290,10 @@ async fn a_disposed_parent_keeps_what_a_live_child_pins_until_the_child_goes() {
     assert_eq!(pages(&cell).await, before, "the child's pinned root keeps the parent's pages");
 
     cell.storage.dispose(CHILD, None).await.unwrap();
-    assert_eq!(pages(&cell).await, 0, "the last child's disposal finishes the parent's");
+    cell.storage.collect().await.unwrap();
+    cell.at(10 + 60_000_000);
+    cell.storage.collect().await.unwrap();
+    assert_eq!(pages(&cell).await, 0, "once the child goes, collection reclaims the parent's pages");
 }
 
 #[tokio::test]

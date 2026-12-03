@@ -386,6 +386,8 @@ impl Committed {
         let mut state = Self::over(head, catalogs, floor, root);
         if let Some(coordinates) = coordinates {
             state.coordinates = coordinates;
+            // The child's first cut writes its pages as a delta over the inherited catalog.
+            state.root_catalog = Some(Arc::clone(&state.transactions.head().catalog));
         }
         for Decoded { at, entry, charge, digest } in decoded {
             state.make_resident(&entry.record).await.map_err(|error| ReplayError::failed(error, None))?;

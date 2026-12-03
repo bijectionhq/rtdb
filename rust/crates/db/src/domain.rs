@@ -5,9 +5,7 @@
 
 use std::{sync::Arc, time::Duration};
 
-use bytes::Bytes;
 use rtdb_crypt::KeyService;
-use rtdb_storage::Error as StorageError;
 use rtdb_store::{DatabaseKeys, ObjectKey, ObjectStore};
 use rtdb_stream_journal::{Epoch, LogHandle};
 use rtdb_types::{Result, Timestamp};
@@ -96,31 +94,23 @@ impl DomainStorage {
         self.open(inc, log, None)
     }
 
-    /// Removes `inc`'s objects, keeping those a live fork child still reaches; repeatable. The caller ends the log.
-    /// Published files leave through `collect`, which no longer finds `inc`'s roots.
+    /// Removes `inc`'s objects that no remaining root reaches; repeatable. The caller ends the log.
+    /// A live fork child's pin keeps every page of `inc` the child can name. Pages of `inc`'s own parent that only
+    /// `inc` reached, and published files, leave through `collect` once unreachable for the grace period.
     pub async fn dispose(&self, inc: Uuid, _log: Option<LogHandle>) -> Result<()> {
-        Box::pin(async move {
-            let store = self.store.as_ref();
-            store.put(&tombstone(inc)?, Bytes::new()).await?;
-            unregister_roots(store, inc).await?;
-            let pinned = ForkMarker::all(&self.store).await?.iter().any(|(_, marker)| marker.parent == inc);
-            if !pinned {
-                let incarnation: String = crate::head::incarnation(inc).0.iter().map(|byte| format!("{byte:02x}")).collect();
-                for prefix in [format!("catalog/{incarnation}"), format!("~rtdb-v1/{}", inc.simple()), format!("db/{inc}")] {
-                    for object in store.list(Some(&ObjectKey::new(prefix)?)).await? {
-                        delete_missing_ok(store, &object.key).await?;
-                    }
+        let store = self.store.as_ref();
+        unregister_roots(store, inc).await?;
+        ForkMarker::remove(store, inc).await?;
+        let remaining = self.walk().await?;
+        let incarnation: String = crate::head::incarnation(inc).0.iter().map(|byte| format!("{byte:02x}")).collect();
+        for prefix in [format!("catalog/{incarnation}"), format!("~rtdb-v1/{}", inc.simple()), format!("db/{inc}")] {
+            for object in store.list(Some(&ObjectKey::new(prefix)?)).await? {
+                if !remaining.reaches(&object.key) {
+                    delete_missing_ok(store, &object.key).await?;
                 }
             }
-            let forked_from = ForkMarker::read(store, inc).await?;
-            ForkMarker::remove(store, inc).await?;
-            if let Some(marker) = forked_from
-                && exists(store, &tombstone(marker.parent)?).await?
-            {
-                self.dispose(marker.parent, None).await?;
-            }
-            Ok(())
-        }).await
+        }
+        Ok(())
     }
 
     /// Compaction and artefact builds for the domain's holders, over the derived-publication path.
@@ -138,17 +128,5 @@ impl DomainStorage {
                 }
             }
         }
-    }
-}
-
-fn tombstone(inc: Uuid) -> Result<ObjectKey> {
-    Ok(ObjectKey::new(format!("disposed/{}", inc.simple()))?)
-}
-
-async fn exists(store: &dyn ObjectStore, key: &ObjectKey) -> Result<bool> {
-    match store.get_fresh(key).await {
-        Ok(_) => Ok(true),
-        Err(StorageError::MissingObject(_)) => Ok(false),
-        Err(error) => Err(error.into()),
     }
 }

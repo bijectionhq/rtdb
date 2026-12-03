@@ -102,9 +102,9 @@ pub(crate) async fn open(root: ObjectRef, announce: &Announce, catalogs: &Catalo
     Ok(head)
 }
 
-/// A fork child's head: `parent`'s root at `pin.at`, read in place, checked against the pinned digest.
-/// The child's fold metadata starts fresh at the pinned position under its own incarnation, with the parent cut as its
-/// lineage; the parent's fold metadata stays the parent's.
+/// A fork child's head: `parent`'s root at `pin.at`, read in place, checked against the pinned digest, and
+/// re-incarnated so the child's cuts name new pages under its own incarnation while unchanged pages keep the parent's.
+/// The child's fold metadata starts fresh at the pinned position, with the parent cut as its lineage.
 pub(crate) async fn open_fork(database: Uuid, parent: Uuid, pin: ForkPin, catalogs: &Catalogs) -> Result<HeadState> {
     let refused = |detail: &dyn std::fmt::Display| InstallRefusal::Refused.anomaly(detail);
     let name = root_name(incarnation(parent), Pos(pin.at));
@@ -117,6 +117,7 @@ pub(crate) async fn open_fork(database: Uuid, parent: Uuid, pin: ForkPin, catalo
         return Err(refused(&"the parent's root does not match the digest the fork pinned"));
     }
     let parent_meta = catalog.fold_meta()?.ok_or_else(|| refused(&"the parent's root records no fold metadata"))?;
+    let catalog = catalog.reincarnate(incarnation(database));
     let tx_id = i64::try_from(pin.at).map(TxId).map_err(|_| refused(&"the fork position exceeds the transaction id range"))?;
     let system_time = parent_meta.head().system_time;
     let lineage = Lineage { predecessor: KernelCut { incarnation: incarnation(parent), through: Pos(pin.at) }, evidence: pin.root };

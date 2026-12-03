@@ -590,12 +590,6 @@ impl MultiDatabase {
             if self.state().epoch > tenure.epoch {
                 return Err(journal_error(JournalError::Fenced { current: self.state().epoch, tenure: rtdb_stream_journal::Tenure::Writer }));
             }
-            // A fork child's catalog still names its pages under the parent's incarnation, so its writes would land
-            // among the parent's pages.
-            if self.state().forked.is_some() {
-                return Err(Anomaly::unsupported("rtdb/fork-writer-unsupported",
-                    "A forked incarnation serves reads until its catalog can name pages under its own incarnation"));
-            }
             self.refuse_pending(tenure).await?;
             self.open_writer(tenure)?;
             if let Err(error) = self.register_roots(tenure, None).await {

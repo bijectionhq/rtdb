@@ -177,6 +177,10 @@ impl DomainStorage {
 }
 
 impl Collection<'_> {
+    pub(crate) fn reaches(&self, key: &ObjectKey) -> bool {
+        self.reachable.contains(key)
+    }
+
     pub(crate) async fn finish(mut self) -> Result<Collected> {
         let store = self.storage.store.as_ref();
         let now = (self.storage.options.clock)().0;
