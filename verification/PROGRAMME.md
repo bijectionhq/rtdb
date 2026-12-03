@@ -207,7 +207,9 @@ The joint gate still needs the production Flight exchange and the client rebuild
 A parked restore candidate folds `Restored` into a replacement root at the next position and installs it by a Cold-head compare-and-swap.
 It hashes the folded restore locally and has no keeper record at that position.
 Logkeeper's S6 revision specifies one positional advance for one folded restore and starts the next segment at the following position. [Cold seal rule](https://github.com/bijectionhq/logkeeper/commit/8c311e5b)
-Before exposing that cut, J35 and the held-read gate need a verified binding for the Cold-head transition and a definite refusal when that binding is absent. [Parked restore](https://github.com/bijectionhq/rtdb/commit/bae5a911c35ae0d451e563324df36c337bdedb94) · [Position agreement](kernel/DECISIONS.md)
+Logkeeper's later `RootBasis::Reroot` checks the prior root basis and the count and chained digests of the folded leaves.
+The tested RTDB transport predates that interface.
+Before exposing that cut, J35 and the held-read gate need a verified binding for the Cold-head transition, including a definite refusal when the caller requests an original keeper frame the transition cannot supply. [Parked restore](https://github.com/bijectionhq/rtdb/commit/bae5a911c35ae0d451e563324df36c337bdedb94) · [Logkeeper root bases](https://github.com/bijectionhq/logkeeper/commit/a8d54b0587afaf578fd33f26b66a8ccf0fb085da) · [Position agreement](kernel/DECISIONS.md)
 The same candidate becomes visible in the root listing before the Cold head compare-and-swap decides.
 A Hot failover currently selects the highest listed root that covers the segment base.
 The G9 and G13 recovery gate needs a restore that loses its head update to a wake, then a committed write at the contested position followed by failover.
@@ -505,9 +507,10 @@ The Multi rewrite uses the issuer's admission time, and Bijection's LH-12 also s
 The joint gate needs one scope ruling and a child-only write between its fork and the ancestor erasure to distinguish the two boundaries. [Scoped rewrite](../rust/crates/db/src/domain/erasure.rs) · [Bijection LH-12](https://github.com/bijectionhq/bijection/blob/34ea6847202/verification/kernel/DECISIONS.md) · [Erasure boundary and DEC-E11](kernel/6-erasure.md)
 The composed path still needs coverage for the inherited bound, deadline refusal and preservation of unaffected answers after rewrite. [Erasure boundary and DEC-E11](kernel/6-erasure.md)
 
-Collection currently reads an object's unit seal from the provider, deletes the object and later punctures using that in-memory seal.
-A crash or key-home refusal after the delete can leave a retry with only the deleted object's name.
-The collection proof needs to keep the exact puncture input recoverable until settlement and to fence fresh outside-scope references from the reachability scan through the effect. [Retirement records](../rust/crates/db/src/domain/collection/retirements.rs) · [Collection implementation](../rust/crates/db/src/domain/collection.rs)
+A retirement record now persists the unit seals before any object deletion and keeps them through puncture.
+The collector also reads keyring successors fresh when it walks reachability.
+The release gate needs the retirement retry with another object keeping the same keyring live, and recoverable puncture inputs for the orphan and disposal-prefix sweeps.
+It also needs a fresh outside-scope reference between the reachability scan and deletion, and a crash between removing the last child's manifest and unlinking it from its parent. [Retirement records](../rust/crates/db/src/domain/collection/retirements.rs) · [Collection implementation](../rust/crates/db/src/domain/collection.rs) · [Fresh successor walk](https://github.com/bijectionhq/rtdb/commit/7fd0c27590)
 Post-M4 erasure completion adds the owner-decided targeted IID absence check before old-key destruction and completion reporting. [Erasure verification decision](kernel/6-erasure.md)
 
 The holder arms durable control-plane work for a pending erase and hands over its obligations on park.
