@@ -882,11 +882,6 @@ impl MultiDatabase {
         Ok(self.durable_lookup(BTreeSet::new(), |state, set| state.original_writer_receipt(set, key, None, basis)).await?.0)
     }
 
-    /// The transaction state no longer answers this query; see the holder lane's report.
-    pub async fn original_line_creation_receipt(&mut self, _: &[u8], _: Basis) -> Result<Receipt> {
-        Err(Anomaly::unsupported("rtdb/line-creation-receipt", "Line-creation receipts are not served by this holder"))
-    }
-
     pub async fn tx_status(&mut self, key: &[u8]) -> Result<Receipt> {
         self.tx_status_in(key, None).await
     }
@@ -1579,7 +1574,7 @@ fn write_erases(write: &Append) -> Result<bool> {
     let TransactionRecord::Tx(tx) = TransactionRecord::decode(payload)? else {
         return Err(missing_receipt());
     };
-    Ok(tx.effects().iter().any(|effect| matches!(effect, rtdb_tx::transact::Effect::Erase { .. })))
+    Ok(tx.erases())
 }
 
 fn erasure_pending() -> Anomaly {

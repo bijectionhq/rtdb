@@ -172,6 +172,20 @@ impl Transact {
         self.ops.iter().chain(&self.otherwise).any(Op::is_reviewed_custody)
     }
 
+    /// The bytes the batch is admitted against `U` with: the length of its canonical encoding.
+    pub fn admission_bytes(&self) -> Result<u64> {
+        Ok(u64::try_from(self.canonical_request()?.as_bytes().len()).unwrap_or(u64::MAX))
+    }
+
+    /// The tables the request's ops write rows into: those whose level-0 backlog weighs on its admission.
+    pub fn tables(&self) -> BTreeSet<TableRef> {
+        self.ops.iter().filter_map(|op| match op {
+            Op::Put { table, .. } | Op::Delete { table, .. } | Op::Erase { table, .. } | Op::Declare { table, .. }
+            | Op::PlaceCustodyRow { table, .. } => Some(table.clone()),
+            _ => None,
+        }).collect()
+    }
+
     pub fn uses_erasure(&self) -> bool {
         self.ops.iter().chain(&self.otherwise).any(|op| matches!(op, Op::Erase { .. }))
     }
@@ -720,6 +734,25 @@ impl ResolvedTransact {
     pub fn canonical_request(&self) -> Option<&CanonicalRequest> { self.request.as_ref() }
 
     pub fn effects(&self) -> &[Effect] { &self.effects }
+
+    /// The rows its puts and deletes write; a put without an `_id` is refused.
+    pub fn written_rows(&self) -> Result<BTreeSet<(TableRef, EntityId)>> {
+        self.effects.iter().filter_map(|effect| match effect {
+            Effect::Put { table, cells, .. } => Some(cells.get("_id")
+                .ok_or_else(|| Anomaly::incorrect("rtdb/transaction-row", "A put has no _id"))
+                .and_then(|id| id.entity_id())
+                .map(|id| (table.clone(), id))),
+            Effect::Delete { table, id, .. } => Some(Ok((table.clone(), id.clone()))),
+            Effect::Erase { .. } | Effect::Meta(_) | Effect::StoreReading(_) => None,
+        }).collect()
+    }
+
+    /// Whether it changes anything other than individual rows: an erase or a fold metadata effect.
+    pub fn has_non_row_writes(&self) -> bool {
+        self.effects.iter().any(|effect| matches!(effect, Effect::Erase { .. } | Effect::Meta(_)))
+    }
+
+    pub fn erases(&self) -> bool { self.effects.iter().any(Effect::is_erase) }
 
     pub fn receipt(&self) -> &Receipt { &self.receipt }
 

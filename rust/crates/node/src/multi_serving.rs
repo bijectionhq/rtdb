@@ -1189,14 +1189,6 @@ impl ServingDriver for MultiServing {
         }).await
     }
 
-    async fn original_line_creation_receipt(&self, key: &[u8], basis: Basis, cancellation: &CancellationToken) -> Result<Receipt> {
-        self.serve(async {
-            cancellation.run_until_cancelled(async {
-                self.database.lock().await.original_line_creation_receipt(key, basis).await
-            }).await.ok_or_else(interrupted)?
-        }).await
-    }
-
     async fn watch_store(&self, watch: &StoreWatch, cancellation: &CancellationToken) -> Result<StoreWatchResult> {
         self.watch_store_with_generation(watch, cancellation).await.map(|(result, _)| result)
     }

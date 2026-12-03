@@ -11,7 +11,7 @@ use rtdb_crypt::tokens::{TokenAuthority, VerifiedClaims};
 use rtdb_format::{PublishRecord, journal::{Record, StoreWatchReceiver}};
 use rtdb_tx::transact::{
     COUNT_RANGE_CONSTRAINT, ClosureRoute, Decision, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, PHYSICAL_ERASURE, RELATIVE_VALID_TIME, Receipt, ScopedTransact, TIMED_TRANSACT, TRANSACT_REQUIRES, Terminal, Transact,
-    Lookup, Op, ReadKey, TransactPipeline, TransactState, TransactionRecord, TxKey, ROW_CUSTODY, prepare_custody, workload,
+    Lookup, ReadKey, TransactPipeline, TransactState, TransactionRecord, TxKey, ROW_CUSTODY, prepare_custody, workload,
 };
 use rtdb_index::{
     DerivedPublisher,
@@ -22,7 +22,7 @@ use rtdb_index::{
 use rtdb_query::read_set::{ReadSet, prefetch};
 use rtdb_storage::cache::BufferPool;
 use rtdb_stream_journal::Lsn as JournalPosition;
-use rtdb_types::{Anomaly, AnomalyCategory, MemoryReservation, TableRef, Result, Timestamp, dst_trace, rtdb_v1::{At, Basis, ClaimVerifier, LabelScope}};
+use rtdb_types::{Anomaly, AnomalyCategory, MemoryReservation, Result, Timestamp, dst_trace, rtdb_v1::{At, Basis, ClaimVerifier, LabelScope}};
 use tokio::{
     sync::{Mutex, OnceCell, mpsc, oneshot},
     task::JoinHandle,
@@ -1361,9 +1361,8 @@ impl MultiDatabase {
                 "The database is parking and admits no new batch"));
         }
         let head = self.durable_transactions().head();
-        let max_l0 = written_tables(request).iter().map(|table| head.catalog.l0_count(table)).max().unwrap_or(0);
-        let batch = u64::try_from(request.canonical_request()?.as_bytes().len()).unwrap_or(u64::MAX);
-        self.unannounced.admit(batch, max_l0)
+        let max_l0 = request.tables().iter().map(|table| head.catalog.l0_count(table)).max().unwrap_or(0);
+        self.unannounced.admit(request.admission_bytes()?, max_l0)
     }
 
     async fn decide_group(
@@ -1809,15 +1808,6 @@ pub(super) fn plan(decision: Decision, lease: Lease, generation: u64, coordinate
             },
         }),
     })
-}
-
-/// The tables a request writes rows into: the ones whose level-0 backlog admission weighs.
-fn written_tables(request: &Transact) -> BTreeSet<TableRef> {
-    request.ops.iter().filter_map(|op| match op {
-        Op::Put { table, .. } | Op::Delete { table, .. } | Op::Erase { table, .. } | Op::Declare { table, .. }
-        | Op::PlaceCustodyRow { table, .. } => Some(table.clone()),
-        _ => None,
-    }).collect()
 }
 
 fn reload_writer_fold(record: &Record) -> bool {
