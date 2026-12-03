@@ -130,6 +130,8 @@ entity BirthRecord {
     -- There is no backfill: a database born before birth records existed has none, and refuses an operation that needs its family's keys.
     -- The founder's record goes last; with it the family is over, and its lineage key is destroyed: a create-only `lineage/<l>/destroyed` marker is written, never deleted, then `lineage/<l>` is deleted from both key-home buckets by a plain delete, never overwritten, so every keyring and keyed iid of the family is underivable.
     -- A destroyed lineage refuses `rtdb/lineage-destroyed` and is never created again.
+    -- A create checks the marker before and after its write, a key already stored included, and on finding it refuses and deletes the key it may have written.
+    -- The destruction reads the key again after its delete and deletes it again, so a create that read no marker and wrote after the delete leaves no key either way.
     -- See: db/src/domain/lineage_secrets.rs (record_birth, forget_birth), db/src/domain/collection.rs (forget_ended)
     database: Bytes
     parent: Bytes
