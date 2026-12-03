@@ -24,6 +24,10 @@ The consumer advances its watermark over whole committed batches.
 An explicit Hold retains the cut for a feed consumer beyond its session and expires once the folded keeper-witnessed lower bound on now reaches its deadline.
 The engine supplies the floor, erasure and label-scope checks described in link:rtdb-kernel-guarantees.adoc[the kernel guarantees].
 
+The adapter's tables are ordinary tables, not prefixes of the Store relation.
+Each row's entity id is its key bytes, held under the keyed iid like any other entity, so catalogs stay value-free and key order lives only inside sealed pages.
+A row's value is a Binary cell `v`, or for a counter an I64 cell `n`.
+A submission resolves in the ordered transaction pipeline as one adapter operation, its receipt keyed by the principal and the retry key, and its record carries the submit frame that replay folds.
 The engine handoff operation takes a database and its departing writer epoch and returns the verified cut and last writer.
 Placement policy uses that result outside the engine.
 Bijection owns funded timing, original evidence and settlement, and represents their effects as ordinary RTDB batches.
