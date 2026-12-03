@@ -78,4 +78,13 @@ theorem pending_create_cannot_reopen_destroyed_slot :
     create (applyDestroy .absent) = .refuseDestroyed := by
   exact ⟨rfl, rfl⟩
 
+theorem destroyed_mirrors_reject_delayed_creation
+    (primary secondary : KeyState) (primaryWrites secondaryWrites : List Op) :
+    primaryWrites.foldl (fun state op => step op state) (applyDestroy primary) = .destroyed ∧
+    secondaryWrites.foldl (fun state op => step op state) (applyDestroy secondary) = .destroyed := by
+  have destroyed (state : KeyState) : applyDestroy state = .destroyed := by
+    cases state <;> rfl
+  simpa only [destroyed] using
+    And.intro (key_never_recreated primaryWrites) (key_never_recreated secondaryWrites)
+
 end RTDB.Erase.Keys

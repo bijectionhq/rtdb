@@ -1,4 +1,5 @@
 import RTDB.Erase.Forks
+import RTDB.Erase.Keys
 import RTDB.Erase.Ledger
 import RTDB.Erase.Physical
 import RTDB.Erase.Receipts
@@ -61,6 +62,16 @@ theorem retaining_plaintext_replica_survives_key_destruction :
     Receipts.issue_receipt plan (· == 5) = some plan ∧
       replicas.recoverable (fun _ => False) (1, 2) :=
   ⟨rfl, Or.inl rfl⟩
+
+theorem separate_destroy_marker_leaves_an_admitted_create_able_to_publish :
+    let checkMarker := fun (marked : Bool) =>
+      if marked then Keys.CreateKey.refuseDestroyed else .provision
+    let deletedSlot := Keys.KeyState.absent
+    let publish := Keys.step .create
+    checkMarker false = .provision ∧
+      (publish deletedSlot, publish deletedSlot) = (.live, .live) ∧
+      checkMarker true = .refuseDestroyed := by
+  decide
 
 open RTDB.Core.Temporal in
 theorem drop_marker_substitutes_absence :
