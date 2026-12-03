@@ -215,7 +215,8 @@ Once the pending edge closes, a child that has yet to flush keeps the exact pare
 The collector walks that parent root until the child cuts its own root. [Fork birth-root retention](https://github.com/bijectionhq/rtdb/commit/71cca2fd436ce4312d2cef91044c489779df6353)
 Superseded root objects become candidates for retirement below the restore window when no register, pin, fork edge or child uses them.
 The policy retains the newest two objects and the newest one at or below the floor, along with roots above the floor.
-Native qualification still needs to check that collection preserves the dependencies used by a fork or restore at the floor. [Root-object retirement](https://github.com/bijectionhq/rtdb/commit/b7c95b2edb57d2ce871e4f7cd973e1cb6ab46b9d)
+Root-object retirement runs per database after a park timer, epoch trim or qualifying fork release.
+Native qualification still needs to check that collection preserves the dependencies used by a fork or restore at the floor. [Root-object policy](https://github.com/bijectionhq/rtdb/commit/b7c95b2edb57d2ce871e4f7cd973e1cb6ab46b9d) · [Per-database retirement](https://github.com/bijectionhq/rtdb/commit/bfe8ab1ff681c44ca415478ad888f0a7e41a7a1f)
 Uploads carry tenure tags, and the collector checks that the tagged tenures have ended before it rechecks the unrooted publications.
 The ordinary object candidate ledger and its grace have been removed. [Tenure-tag cutover](https://github.com/bijectionhq/rtdb/commit/0ed9cba9c8fdb092baef3ece56d3ab1bbe978c9b)
 The collection gate needs the race where a new root lands after the final reachability walk and settles the unrooted entry during the subsequent registry read.
@@ -258,11 +259,15 @@ The [proof audit](rtdb/evidence/W0-W10-kafka-ack-publication-fences.md) records 
 Enrolled Classic journals sign the exact candidate digest with retained Ed25519 keys. The writer acknowledges after quorum installation, and authenticated fresh probes can stabilize a decision on journals that lack its bytes. Replay checks the actual digest or a local original vote. The directory records portable coverage with a checkpoint and checks that coverage on startup and trim. Sealed recovery checks retained decisions before copying the selected history. The ordered provider binds its protected barrier to the reader's enrollment and invocation. The Classic successor verifies the predecessor quorum's exact cut, checkpoint and destination roster before activation. A cold ordered reader proves its enrollment and its retained replay hold before storage and Flight service. Ordinary Flight release verifies authenticated range evidence at a protected applied cut. The correspondence between those implementation paths and the full applied answer remains open.
 
 The revision 4 Logkeeper append reply includes its acknowledging keepers and the minimum and maximum of their recorded times.
-RTDB's new writer stores the latest interval for timed checks and writes it into a later journal entry for recovery. [Keeper append witness](https://github.com/bijectionhq/logkeeper/commit/3453d034ae6314f868079b75888193bd1d965ce4) · [RTDB journal fold](https://github.com/bijectionhq/rtdb/commit/9305ffff7d7f54c4a74e4a3fb5949da2230a174e)
-The head-register path still needs an application-journal identity to serve timed Store and funded requests. [Seated journal contract](https://github.com/bijectionhq/rtdb/commit/f11cac153a6c26be84f25160d1a0270cf25f9955)
+RTDB's writer carries each raw interval in a subsequent journal entry, together with the last position of the append that produced it.
+Replay uses the first folded witness covering a pending original's position to check its terminal record. [Keeper append witness](https://github.com/bijectionhq/logkeeper/commit/3453d034ae6314f868079b75888193bd1d965ce4) · [Positioned witness fold](https://github.com/bijectionhq/rtdb/commit/e44b997155a52601141214e82c2272027a8cafbd)
+The Multi node builds the native Logkeeper transport from its keeper list and passes the configured application-journal identity, writer quiet bound and size limits to each pool's log.
+Timed Store and funded admission refuse when those limits are absent.
+The configured transport and keeper head-register compare-and-swap still need native release evidence. [Node log wiring](https://github.com/bijectionhq/rtdb/commit/7b79fe018654ebec6efbe98bb76fce287d0303ed)
 An exclusive before-cutoff decision needs evidence bound to its own append or original committed authorization.
 An earlier append's upper endpoint bounds that earlier append.
-The recovery gate needs to preserve the raw ack bounds separately from the accumulated lower bound across a replacement quorum, check the exact timed decision on replay, and keep the prior witness when a carrying append is refused. [Decision and replay obligation](../rust/crates/db/src/signed_time.rs)
+The recovery gate needs a replacement quorum with an upper endpoint below the previous lower endpoint, a refused carrying append and a crash between the original and its terminal.
+It also needs a format fence or compatible decoding for an existing journal entry with the previous witness layout. [Decision and replay obligation](../rust/crates/db/src/signed_time.rs) · [Journal envelope](../rust/crates/db/src/journal.rs)
 
 **Start from:** `replication/src/{admission,admission_step,driver,appender}.rs`, `tx/src/{resolver,system_time}.rs`; Verus areas `replica_admission`, `system_time`.
 

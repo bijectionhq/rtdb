@@ -63,7 +63,8 @@ In Multi, the continuously preferred and active candidate takes over after the k
 The link:../../verification/rtdb/RTDB/System/Params.lean[quiet bound] includes the rounded delivery delay and clock-rate error.
 An activity gap plus rounded delivery strictly below twice the Writer quiet window stays within the Custody quiet bound.
 The link:../../verification/rtdb/RTDB/System/Multi/Ready.lean[serving transition] preserves the installed epoch and boot and requires the applied cursor to reach the advertised cover.
-The Logkeeper adapter confirms serving ownership only for a live, unreleased Writer view attributed to the requested epoch and session. link:../../verification/rtdb/evidence/W6-WF3-released-adapter.md[Native release check]
+The head-register path seals a segment for the selected writer and confirms that its applied state covers the segment's committed target.
+The earlier claim-and-release adapter check confirms only a live, unreleased Writer view attributed to the requested epoch and session. link:../../verification/rtdb/evidence/W6-WF3-released-adapter.md[Native release check]
 Under the same progress assumptions, default mode eventually replaces a lost writer using sequenced replica terms.
 Its replacement time is measured in deployment qualification.
 
