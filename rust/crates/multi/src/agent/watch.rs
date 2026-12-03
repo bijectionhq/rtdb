@@ -71,6 +71,7 @@ impl Agent {
         if let Some(tenancy) = removed {
             tracing::info!(%inc, "The keepers fenced this holding; closing its view");
             self.close_view(inc).await;
+            self.shutdown_writer(inc, &tenancy.serving).await;
             drop(tenancy);
         }
     }

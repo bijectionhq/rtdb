@@ -18,7 +18,7 @@ use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
-use rtdb_db::{DomainStorage, MultiDatabase};
+use rtdb_db::{DomainStorage, JobDispatcher, MultiDatabase};
 use rtdb_directory::{NodeId as MemberNode, Pool, Quarantine, Read, RouteItem, RouteState, Table, Versioned};
 use rtdb_identity::{NodeIdentity, Standing};
 use rtdb_journal_logkeeper::{
@@ -32,6 +32,7 @@ use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
 use crate::application::port::{Activation, Fut, Holding};
+use crate::application::{RosterWorkers, worker_client_tls};
 use crate::candidates::{self, Member, node_ref, now_ms};
 use crate::peer::{Dialer, Inc, Verdict, catalog_name, incarnation, parse_inc, stream};
 
@@ -70,6 +71,8 @@ pub struct AgentOptions {
     /// How often, before jitter, the node considers a collection pass over its storage domain
     /// (`domainStorage.collectionInterval`).
     pub collection_every: Duration,
+    /// How often each holding plans and dispatches its compaction jobs (`domainStorage.jobInterval`).
+    pub job_every: Duration,
 }
 
 impl Default for AgentOptions {
@@ -87,6 +90,7 @@ impl Default for AgentOptions {
             quarantine_ttl_max: Duration::from_secs(600),
             reach_timeout: Duration::from_millis(500),
             collection_every: Duration::from_secs(600),
+            job_every: Duration::from_secs(30),
         }
     }
 }
@@ -158,6 +162,9 @@ pub struct Agent {
     table: Arc<dyn Table>,
     keepers: Keepers,
     residences: Arc<dyn Residences>,
+    /// The node's one job dispatcher, shared by every holding's job loop: the domain's worker roster, reached with the
+    /// node certificate.
+    jobs: Arc<JobDispatcher>,
     node: Node,
     reach: Dialer,
     /// The peer address this node advertises on its member item.
@@ -184,8 +191,11 @@ impl Agent {
         let node_id = identity.node().to_string();
         let pool = Pool::new(identity.scope().pool);
         let member = MemberNode::new(node_id.clone());
+        let jobs = Arc::new(JobDispatcher::new(
+            residences.storage().clone(), RosterWorkers::new(Arc::clone(&table)), worker_client_tls(&identity)?,
+        ));
         Ok(Arc::new_cyclic(|me| Self {
-            me: me.clone(), identity, node_id, pool, member, table, keepers, residences, node, reach, addr, options,
+            me: me.clone(), identity, node_id, pool, member, table, keepers, residences, jobs, node, reach, addr, options,
             standing, holdings: Default::default(), turns: Default::default(), admission: Default::default(),
             draining: AtomicBool::new(false), exit: CancellationToken::new(),
         }))
@@ -360,11 +370,28 @@ impl Agent {
         let serving = Arc::new(MultiServing::new(database, Arc::clone(self.node.memory())));
         let placement = ApplicationPlacement { installation: inc.0, directory_epoch: epoch.0 };
         let attached = self.node.attach_multi(catalog_name(inc), Arc::clone(&serving), placement, permit).await?;
+        self.run_jobs(inc, &serving).await;
         let now = Instant::now();
         self.holdings.lock().insert(inc, Tenancy {
             epoch, log, serving, database: Arc::downgrade(&attached), last_used: now, in_use: 0, confirmed: now,
         });
         Ok(())
+    }
+
+    /// Starts the holding's job loop on the node's dispatcher, every `job_every`. Compaction is not on the install's
+    /// path: a loop that does not start is logged and the holding serves without it.
+    async fn run_jobs(&self, inc: Inc, serving: &MultiServing) {
+        if let Err(error) = serving.run_jobs(Arc::clone(&self.jobs), self.options.job_every).await {
+            tracing::warn!(%inc, code = %error.code, "The holding's job loop did not start; it serves without compaction");
+        }
+    }
+
+    /// Stops the holding's job loop and its write pipeline before its tenure ends without a park. A failure is logged:
+    /// the view is already closed, and the release must still be sent.
+    async fn shutdown_writer(&self, inc: Inc, serving: &MultiServing) {
+        if let Err(error) = serving.shutdown_writer().await {
+            tracing::warn!(%inc, code = %error.code, "The writer did not shut down cleanly; releasing anyway");
+        }
     }
 
     /// A9 and park step 3: `put_if(route#, epoch ≥ stored)`, retried in the background and otherwise ignored.
@@ -430,7 +457,7 @@ impl Agent {
         if let Some(to) = &to {
             self.advertise(inc, tenancy.epoch, RouteState::Awake, MemberNode::new(node_name(to)), String::new());
         }
-        self.end_tenancy(inc, tenancy, to).await
+        self.end_tenancy(inc, tenancy, to, false).await
     }
 
     /// Park (SPEC §5.6): flush to an image-complete root, route `Parked`, close the view, `release(None)`, drop caches.
@@ -440,22 +467,25 @@ impl Agent {
         let _turn = turn.lock().await;
         let Some((serving, epoch)) = self.holdings.lock().get(&inc).filter(|tenancy| tenancy.in_use == 0)
             .map(|tenancy| (Arc::clone(&tenancy.serving), tenancy.epoch)) else { return Ok(()) };
-        {
-            let database = serving.database();
-            let mut database = database.lock().await;
-            database.park().await?;
+        // `MultiServing::park` stops the holding's job loop first, then parks between ordered writes.
+        if let Err(error) = serving.park().await {
+            // The holding keeps serving, so its compaction resumes.
+            self.run_jobs(inc, &serving).await;
+            return Err(error);
         }
         drop(serving);
         tracing::debug!(target: "rtdb_multi::park", %inc, epoch = epoch.0, "Parked");
         let Some(tenancy) = self.holdings.lock().remove(&inc) else { return Ok(()) };
         self.advertise(inc, epoch, RouteState::Parked, self.member.clone(), self.options.zone.clone());
-        self.end_tenancy(inc, tenancy, None).await
+        self.end_tenancy(inc, tenancy, None, true).await
     }
 
     /// Ends a holding already removed from the map: close the view and stop appends, then send the irrevocable release.
-    async fn end_tenancy(&self, inc: Inc, tenancy: Tenancy, to: Option<NodeId>) -> Result<()> {
+    /// A holding that did not park shuts its writer down (job loop and write pipeline) before the release.
+    async fn end_tenancy(&self, inc: Inc, tenancy: Tenancy, to: Option<NodeId>, parked: bool) -> Result<()> {
         let Tenancy { epoch, log, serving, .. } = tenancy;
         self.close_view(inc).await;
+        if !parked { self.shutdown_writer(inc, &serving).await; }
         drop(serving);
         log.release(epoch, to).await.map_err(log_error)
     }
@@ -485,6 +515,7 @@ impl Agent {
         }.ok_or_else(not_held)?;
         let Tenancy { log, serving, .. } = tenancy;
         self.close_view(inc).await;
+        self.shutdown_writer(inc, &serving).await;
         drop(serving);
         Ok(log)
     }

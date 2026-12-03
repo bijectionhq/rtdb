@@ -122,6 +122,7 @@ async fn node(arguments: &Arguments) -> Result<()> {
         member_ttl: seconds(arguments, "member-ttl", defaults.member_ttl)?,
         drain_per_second: arguments.number("drain-per-second", defaults.drain_per_second)?,
         collection_every: configuration.domain_storage.as_ref().map_or(defaults.collection_every, |settings| settings.collection_interval),
+        job_every: configuration.domain_storage.as_ref().map_or(defaults.job_every, |settings| settings.job_interval),
         ..defaults
     };
     // The pool's storage domain: `--domain`, else `domainStorage.domain`.
