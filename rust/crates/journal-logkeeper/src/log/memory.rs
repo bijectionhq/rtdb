@@ -130,6 +130,9 @@ impl Log for MemoryLogHandle {
     fn seal(&self, db: DbId, expected: HeadVersion, next: Next) -> BoxFuture<'_, LogResult<Versioned>> {
         ready(self.log.locked(|state| {
             let current = state.heads.get(&db).cloned().ok_or(LogError::Unknown)?;
+            if current.version != expected {
+                return Err(LogError::Moved { current });
+            }
             if let Head::Hot { segment, .. } = &current.head {
                 state.may_fence(*segment, self.key)?;
             }
@@ -142,9 +145,6 @@ impl Log for MemoryLogHandle {
                 Head::Cold { through, .. } => (through.0, through.0, false),
                 Head::End { .. } => return Err(LogError::Ended),
             };
-            if current.version != expected {
-                return Err(LogError::Moved { current });
-            }
             let head = match next {
                 Next::Hot { writer } => {
                     state.next_segment += 1;
@@ -241,6 +241,20 @@ mod tests {
         let won = handle.seal(db(), born.version, Next::Hot { writer: key }).await.unwrap();
         let Head::Hot { segment, .. } = won.head else { panic!("a wake installs a Hot head") };
         (handle, segment, won.version)
+    }
+
+    #[tokio::test]
+    async fn a_known_stale_seal_keeps_the_current_segment_appendable() {
+        let log = MemoryLog::default();
+        let writer = log.as_writer(WriterKey([1; 32]));
+        let born = writer.create(db(), Bytes::from_static(b"empty")).await.unwrap();
+        let current = writer.seal(db(), born.version, Next::Hot { writer: WriterKey([1; 32]) }).await.unwrap();
+        let Head::Hot { segment, .. } = &current.head else { panic!("a wake installs a Hot head") };
+
+        let parked = Next::Cold { root: Bytes::from_static(b"stale"), through: Lsn(0) };
+        assert_eq!(writer.seal(db(), born.version, parked).await, Err(LogError::Moved { current: current.clone() }));
+        let record = Record::plain(Bytes::from_static(b"write"));
+        assert_eq!(writer.append(*segment, Lsn(1), vec![record]).await, Ok(Lsn(1)));
     }
 
     #[tokio::test]
