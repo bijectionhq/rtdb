@@ -709,6 +709,8 @@ contract LedgerBackedObjectCollection {
         -- The erasure update and any key birth commit at the same authenticated ledger revision.
         -- The erasure update records the generation named by its key birth.
         -- The erasure update retains the existing allocation and grant records.
+        -- An erasure clip submits the cut floor, fork retargets and erasure state from the same authenticated snapshot as one conditional replacement.
+        -- The installed writer supplies its clock sample, its applied history edges and authenticated replacements for the forks' original prefixes under its publication lock.
 
     @invariant ConfirmedTrieEdges
         -- A confirmed trie descriptor binds the addresses and digests of the metadata, data and artefact allocations.
