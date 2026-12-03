@@ -271,8 +271,7 @@ Other lanes call storage only through these names on `MultiDatabase` (`rust/crat
 /// Admission refuses new batches with `Busy rtdb/parking` while it runs.
 pub async fn park(&mut self) -> Result<Parked>;
 pub struct Parked { pub through: Pos, pub root: ObjectRef, pub announce_at: Pos }
-/// Wake and every open: newest Announce at or below the head, `BoundedCatalog::install(root)`, then replay from `through + 1`.
-pub async fn open_from_root(&mut self) -> Result<Pos>;
+/// Wake and failover go through `open_writer` (§6.1): install the root the seal won, then replay the segments above it.
 ```
 
 ### 6.1 The writer on the head register (IDEAL draft 4 §2, SPEC r4 §3)
@@ -347,7 +346,7 @@ The control plane writes the point into the child's genesis and then pins it wit
 
 The genesis `ForkBasis` gains `cap: Option<i64>`, in microseconds, which is `Timestamp`'s encoding; `None` is an uncapped fork at the root.
 `Forked { parent, at, root, cap }` repeats it, on wire `Fork.cap` (optional int64, tag 4).
-`begin_fork` records the genesis cap in `Forked`.
+A fork child's first writer records the birth root's cap in `Forked` (`open_writer`).
 
 The child resolves the cap to the parent's last batch at or before it by bisecting the root's `rtdb$batches` times, and builds its fold metadata with `FoldMeta::fork_child` at that cut.
 Its definitions and custody groups are those set by the cut.

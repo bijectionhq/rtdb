@@ -20,7 +20,7 @@ The following mechanisms are deleted outright, and nothing keeps them alive for 
 
 | Spec part | Where it landed |
 | --- | --- |
-| P1 logs (claim, `release(to)`, `end(dispose)`, `extend`, `head_lin`, `stamp`) | `rtdb-journal-logkeeper` (`Keepers`, `LogHandle`, `HeadLin`) and `rtdb-tenure` (session, `plan` classification) |
+| P1 logs (claim, `release(to)`, `end(dispose)`, `extend`, `head_lin`, `stamp`) | `rtdb-journal-logkeeper` (`Keepers`, `HeadLin`, the `log::Log` head register) and `rtdb-tenure` (session, `plan` classification) |
 | P3 location as a function | `multi/src/candidates.rs` (`rank`, standby, drain successor) |
 | P4 table (`name#`, `route#`, `member#`, `worker#`, `due#`) | `rtdb-directory` (`Table`, `FileTable`, `DynamoTable`, `names`) |
 | P5 key media | `rtdb-crypt::BucketKeyService` (versionless buckets, multi-Region KMS) |
@@ -73,7 +73,7 @@ This pass adopts the storage names rtdb-3c landed on `main` (holder lane `8c45bf
   The child's first `DomainStorage::residence` appends `Forked{parent, at, root}` from that marker as the child log's first record, when the log is empty.
   The control plane orders the steps: intent, then `fork`, then genesis, then the first residence after `Live`.
   Since the Logkeeper adoption pass below, it also puts the recorded basis in the child's genesis as its `ForkBasis`.
-- **Fork children are writable.** They open through `residence` and `open_from_root` like any database; the catalog re-incarnates the parent's pages under the child (`BoundedCatalog::reincarnate`, RTDB b9c4a5ed2f).
+- **Fork children are writable.** They open through `residence` and `open_writer` like any database; the catalog re-incarnates the parent's pages under the child (`BoundedCatalog::reincarnate`, RTDB b9c4a5ed2f).
 - **Collection.** Nodes collect, never workers: a worker's task role may create and read, never delete (SPEC R5, OD-SP14).
   `Agent::run` drives `DomainStorage::collect()` every `domainStorage.collectionInterval` (`AgentOptions::collection_every`, 10 minutes by default), jittered between 0.5 and 1.5 times, and stops when the node's token is cancelled or the agent exits (`multi/src/agent/collect.rs`).
   Only the first node of the node's own pool by `rank` for the domain (`candidates::collector` over `member#<pool>`, role `node`, `Serving`, unexpired) collects.
@@ -91,7 +91,7 @@ This pass adopts the storage names rtdb-3c landed on `main` (holder lane `8c45bf
   A failed park restarts the job loop, and the holding keeps serving.
   Every other end of a tenancy (planned release, drain, watchdog, certificate standing, `end`, `extend`, and a fenced holding) closes the view and then calls `MultiServing::shutdown_writer()` before the release, end or extend.
   A failed shutdown is logged; the release is still sent.
-  After `open_from_root` and `attach_multi` succeed in `Agent::install`, the agent calls `serving.run_jobs(dispatcher, job_every)`, with `job_every` from `domainStorage.jobInterval` (`AgentOptions::job_every`, 30 seconds by default).
+  After `open_writer` and `attach_multi` succeed in `Agent::install`, the agent calls `serving.run_jobs(dispatcher, job_every)`, with `job_every` from `domainStorage.jobInterval` (`AgentOptions::job_every`, 30 seconds by default).
   A `run_jobs` error is logged and does not fail the install.
   The node builds one `rtdb_db::JobDispatcher::new(storage.clone(), RosterWorkers::new(table), worker_client_tls(&identity)?)` in `Agent::new` and shares it (`Arc`) across all holdings.
   The worker's job service only serves jobs (`DomainStorage::serve_jobs`).
@@ -327,7 +327,7 @@ A parked database runs nothing, so the control plane wakes it. This pass wires t
     - A clear deletes the item, so a stale arm landing after a newer clear can re-create it. That item is only spurious: it wakes a database that owes nothing for it, and the holder clears it (EA15). A stale write never moves or removes a newer fold's item, so no obligation is lost.
     - If the arm fails, the reply still goes out, storage logs `rtdb_obligation_arm_failed`, and the next `tend` (or `reclaim_keys`) arms the items.
   - *Install failure after a claim* (`activate_verdict`): the release is immediate, and nothing new is armed, because nothing was served. The item that fired the wake is still due, so it fires again.
-- **On wake.** `open_from_root` finishes a pending erasure (`finish_pending_erasure`) but runs no reclaim pass. `park` doesn't run one either, and a flush runs only `reclaim_generations`, and only after a cut.
+- **On wake.** `open_writer` finishes a pending erasure (`finish_pending_erasure`) but runs no reclaim pass. `park` doesn't run one either, and a flush runs only `reclaim_generations`, and only after a cut.
   So applying ancestors' notices, waking laggards, and destroying a generation at its deadline need `reclaim_keys`.
   After each install, `Agent::install` spawns `tend(inc, reclaim = true)`. It runs `reclaim_keys` off the activation's path, then re-arms the items as a serving holder does.
   The periodic tend runs `reclaim_keys` again whenever an obligation is due.
@@ -469,6 +469,10 @@ are back as acts.
 - In `journal-logkeeper`: the `FencedLog`/`TerminalLog` port (`port.rs`), `LogHandle::claim_serving`,
   `HeadLin::{view, classify}` and the `Classification`/`HeadView` re-exports; the system trace's steward client and
   its custody scenario.
+- In the test-cell pass: `LogHandle` with its claim and release, `Keepers::{create, log}`, and storage's claim-based
+  hooks (`DomainStorage::{claimed_residence, scratch_on, obligations}`, `MultiDatabase::open_from_root`,
+  `begin_fork`, `Stream`'s keepers log). Every test cell runs on `MemoryLog` through `rtdb_db::LogCell` (feature
+  `test-util`), and the node's `multi_serving/read_fence.rs` moved into `multi_serving.rs`.
 - In this phase's writer-seam pass: `NodeSettings.keepers` and the node's keepers journal connection and renewal hook
   (`Keepers::connect` in `rtdb-multi node`). A writer appends through the head register's `Log`; `--journal` and the
   cell limit flags are still accepted, unread, until the r4 `Log` adapter takes them. `KeeperStamps`/`NoStamps` left
@@ -476,8 +480,7 @@ are back as acts.
   trait stays for flight-sql.
 
 **What remains, and why.**
-- `LogHandle::{claim, release}` and `Keepers::stamp`: storage still opens scratch databases over a `LogHandle`
-  (`scratch_on`), and `db` tests and `node/src/multi_serving/cell.rs` call claim and release.
+- `Keepers::stamp`, `HeadLin` and `confirm_serving`: the system trace drives them.
 - Logkeeper's own kernel `Role::Steward` in the system-trace fixture: it is Logkeeper's administrator, which
   `init_keeper_journal` needs, not an RTDB role. The fixture's `rtdb-tenure` use (the trace's tenure session) stays
   with it.
@@ -507,7 +510,7 @@ wired; `domain_storage` takes no `StampSource`.
 | `rtdb-identity-issuer` | P6: the issuance function's Lambda runtime (`bootstrap`) | `rtdb-identity` (`aws`) |
 | `rtdb-directory` | The registers (`route/`, `name/`, `member/`, `due/`) on a `ConditionalStore` | none |
 | `rtdb-tenure` | The writer session the system trace models | none |
-| `rtdb-journal-logkeeper` | P1 adapter: `Keepers`, `LogHandle`, `HeadLin`, the `log::Log` mirror, proofs | `rtdb-identity`, Logkeeper `main` |
+| `rtdb-journal-logkeeper` | P1 adapter: `Keepers`, `HeadLin`, the `log::Log` mirror, proofs | `rtdb-identity`, Logkeeper `main` |
 | `rtdb-lineage` | `Inc`, `Digest`, `validate_deployment_name` | none |
 | `rtdb-crypt` | P5 `BucketKeyService` (plus the old `Kms`/`LocalKms` storage still uses) | none |
 | `rtdb-multi` | Processes `node`, `worker`, `ingress`, `control`: agent, relay, ingress, the cell lifecycle, the admin API | all of the above, plus `rtdb-db`, `rtdb-node`, `rtdb-server` |
@@ -521,7 +524,7 @@ Those marked *new* do not exist yet.
 ```rust
 // rtdb_db::MultiDatabase
 pub async fn park(&mut self) -> Result<Parked>;                       // dev/doc/bounded-holder-cutover.md §6
-pub async fn open_from_root(&mut self) -> Result<Pos>;                // §6
+pub async fn open_writer(&mut self, won: Won) -> Result<Pos>;         // §6.1
 pub async fn retained_root(&mut self, at: Option<u64>) -> Result<(u64, rtdb_lineage::Digest)>;   // landed: held 15 min, else rtdb/basis-retired
 pub async fn fork(&mut self, child: rtdb_lineage::Inc, at: u64) -> Result<(u64, rtdb_lineage::Digest)>;   // landed: marker + Fork{child, at, root}; rtdb/fork-conflict
 pub async fn set_history_window(&mut self, window: Duration) -> Result<()>;   // landed: holder only; rtdb.multi/history-window past 35 d
@@ -560,12 +563,12 @@ pub async fn shutdown_writer(&self) -> Result<()>;                              
 pub async fn run_jobs(&self, dispatcher: Arc<JobDispatcher>, every: Duration) -> Result<()>;   // refuses unless writer
 ```
 
-These types are `rtdb_journal_logkeeper::{LogHandle, Epoch}`.
+`Won` carries the head register `rtdb_journal_logkeeper::log::Log` the writer won its seal on.
 Install refusals must carry `rtdb.fold/install-refused` (deterministic, quarantines) or `rtdb.fold/format-unsupported` (redirects).
 The agent also relies on these existing `rtdb_node` and `rtdb_server` items:
 
 - `rtdb_node::Node::{try_reserve_placed_open, attach_multi, detach_local, catalog().detached, memory, cancellation}`;
-- `MultiServing::new`, `ReadFence`, `NOT_HELD` and `WORKER_STACK_BYTES`;
+- `MultiServing::new`, `MultiServing::confirm_linearizable`, `NOT_HELD` and `WORKER_STACK_BYTES`;
 - `rtdb_server::{PlacedOptions, ServerDriver::open_placed_application, NodeConfiguration::from_hosted_yaml}`.
 
 `ApplicationPlacement.directory_epoch` now carries the tenure epoch, so storage may rename it.
