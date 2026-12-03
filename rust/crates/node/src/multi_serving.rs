@@ -2158,9 +2158,10 @@ mod tests {
         }
     }
 
+    /// Scans through a buffer pool of its own, so that no page an earlier read cached hides a deleted file.
     async fn scanned_titles(view: QueryView, cell: &TestCell) -> Result<Vec<Value>> {
         let catalog = CatalogSnapshot::new("xtdb", std::collections::BTreeMap::from([("xtdb".into(), DatabaseSnapshot {
-            partitions: vec![view.snapshot], storage: Arc::clone(&cell.buffers),
+            partitions: vec![view.snapshot], storage: cell.storage().unshared_buffers(1 << 20),
         })]), false)?;
         let prepared = rtdb_sql::prepare_in("SELECT title FROM notes", &catalog, &Default::default(), &cell.memory)?;
         let context = QueryContext::new(catalog, Arc::clone(&cell.memory), view.cut.system_time, "UTC", QueryOptions::default(), &CancellationToken::new())?;

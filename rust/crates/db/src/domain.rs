@@ -177,6 +177,12 @@ impl DomainStorage {
         Arc::clone(&self.buffers)
     }
 
+    /// A buffer pool of `bytes` over the domain's units that shares no cached page with [`Self::buffers`], for a
+    /// reader that has to see each object as it is stored now.
+    pub fn unshared_buffers(&self, bytes: usize) -> Arc<rtdb_storage::cache::BufferPool> {
+        Arc::new(BufferPool::new(Arc::clone(&self.store), bytes))
+    }
+
     pub fn domain(&self) -> DomainId {
         self.domain.clone()
     }
