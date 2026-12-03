@@ -2,7 +2,7 @@
 //!
 //! A channel's peer key belongs to the subject of an unexpired certificate
 //! under the regional root. The certificate names `{node, cell, pool, role}`
-//! and never a database. `ingress`, `reconcile` and `steward` certificates
+//! and never a database. `ingress` and `control` certificates
 //! are cell-wide and name the reserved pool [`CELL_WIDE`]. The subject's
 //! `{cell, pool, role}` comes from the caller's ECS task role, never from a
 //! field the caller chose. A process keeps one key for its life; renewal is

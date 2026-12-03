@@ -5,8 +5,8 @@
 //! `urn:logkeeper:node:<uuid>`, `urn:logkeeper:cell:<cell>`,
 //! `urn:logkeeper:pool:<pool>`, `urn:logkeeper:role:<role>`.
 //!
-//! `node` and `worker` belong to one pool. `ingress`, `reconcile` and
-//! `steward` serve the whole cell, so their certificates name the reserved
+//! `node` and `worker` belong to one pool. `ingress` and `control` serve the
+//! whole cell, so their certificates name the reserved
 //! pool [`CELL_WIDE`] (`*`), a name no real pool can have, since pool names
 //! are `[a-z0-9-]`. The pool URI stays present because keepers require one.
 
@@ -40,8 +40,7 @@ impl fmt::Display for NodeId {
     }
 }
 
-/// The certificate roles of RTDB processes. `Steward` admits `Custody`
-/// claims only (OD-SP11).
+/// The certificate roles of RTDB processes.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Role {
@@ -50,17 +49,10 @@ pub enum Role {
     Ingress,
     /// The control plane: the only writer of `route/` (SPEC r4 §5.1), and the operator's lifecycle requests.
     Control,
-    Steward,
 }
 
 impl Role {
-    pub const ALL: [Role; 5] = [
-        Role::Node,
-        Role::Worker,
-        Role::Ingress,
-        Role::Control,
-        Role::Steward,
-    ];
+    pub const ALL: [Role; 4] = [Role::Node, Role::Worker, Role::Ingress, Role::Control];
 
     pub fn as_str(self) -> &'static str {
         match self {
@@ -68,7 +60,6 @@ impl Role {
             Role::Worker => "worker",
             Role::Ingress => "ingress",
             Role::Control => "control",
-            Role::Steward => "steward",
         }
     }
 
@@ -79,7 +70,7 @@ impl Role {
     /// Whether the role serves the whole cell rather than one pool. Its task
     /// role is `rtdb.<cell>.<role>`; a pool role's is `rtdb.<cell>.<pool>.<role>`.
     pub fn is_cell_wide(self) -> bool {
-        matches!(self, Role::Ingress | Role::Control | Role::Steward)
+        matches!(self, Role::Ingress | Role::Control)
     }
 }
 

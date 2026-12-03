@@ -7,7 +7,7 @@
 //!
 //! - The role name gives `{cell, pool, role}`: `rtdb.<cell>.<pool>.<role>`
 //!   for the pool roles `node` and `worker`, and `rtdb.<cell>.<role>` for the
-//!   cell-wide roles `ingress`, `reconcile` and `steward`, whose certificates
+//!   cell-wide roles `ingress` and `control`, whose certificates
 //!   name the reserved pool `*` (`subject.rs`). A name of the wrong shape for
 //!   its role is refused. Task roles are created with the cell and its pools,
 //!   by infrastructure as code.
@@ -242,7 +242,7 @@ mod tests {
     #[test]
     fn cell_wide_roles_name_no_pool() {
         let issuance = Issuance::new("111122223333", "cell-a");
-        for role in [Role::Ingress, Role::Control, Role::Steward] {
+        for role in [Role::Ingress, Role::Control] {
             let subject = issuance.subject(&caller(&format!("rtdb.cell-a.{role}"))).unwrap();
             assert_eq!((subject.scope.pool(), subject.scope.pool.as_str(), subject.role), (None, CELL_WIDE, role));
             assert_eq!(Subject::from_uris(subject.uris().iter().map(String::as_str)).unwrap(), subject);
@@ -257,7 +257,7 @@ mod tests {
             "rtdb.cell-a.worker",
             "rtdb.cell-a.pool-1.ingress",
             "rtdb.cell-a.pool-1.control",
-            "rtdb.cell-a.pool-1.steward",
+            "rtdb.cell-a.steward",
             "rtdb.cell-b.ingress",
             "rtdb.cell-a.Pool.node",
             "rtdb.cell-a",
