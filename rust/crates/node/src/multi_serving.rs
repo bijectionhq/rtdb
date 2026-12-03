@@ -4,7 +4,7 @@ use std::{collections::BTreeSet, net::IpAddr, sync::{Arc, Weak}, time::Duration}
 use async_trait::async_trait;
 use rtdb_crypt::tokens::TokenAuthority;
 use rtdb_storage::cache::BufferPool;
-use rtdb_db::{MultiDatabase, ReclaimedKeys, Role, WritePipeline};
+use rtdb_db::{DomainStorage, LeasedRoot, MultiDatabase, ReclaimedKeys, Role, SessionLease, WritePipeline};
 use rtdb_index::{fold_meta::FoldMeta, head::{Cut, HeadState}};
 use rtdb_index::store::{KeyRange, StorePage, StoreRead, StoreWriterClaim, StoreWriterHandoff, sizes::StorageSizes};
 use rtdb_tx::transact::{
@@ -12,13 +12,15 @@ use rtdb_tx::transact::{
 };
 use rtdb_types::{
     Anomaly, AnomalyCategory, AnomalyKind, EntityId, MemoryBudget, MemoryReservation, Result, TableRef, Timestamp,
+    kernel::KeyName,
     rtdb_v1::{At, Basis, ClaimEvidence},
 };
 use tokio::{sync::Mutex, time::Instant};
 use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
 
 use crate::serving::{
-    ChangeGroup, ChangeOrder, ChangePage, Changes, QuerySource, QueryView, ROW_VISIBILITY,
+    ChangeGroup, ChangeOrder, ChangePage, Changes, DEFAULT_ROOT_LEASE, QuerySource, QueryView, ROW_VISIBILITY, RootLease, RootLeases,
     ServingDriver, ServingScope, StoreReadTurn, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest,
     StoreChangedKeys, StoreChanges, StoreWatch, StoreWatchResult, TimedStoreAppend, TimedStoreReceipt,
     WorkloadReadCut, change_page, claim_scope, cut::{self, Reads}, require_unlabelled_store,
@@ -85,6 +87,31 @@ pub struct MultiServing {
     work_gate: Option<Arc<WriterWorkGate>>,
     residence_gate: Option<WriterWorkGate>,
     heads: view_cache::FreshViewCoalescer<Arc<HeadReply>>,
+    root_leases: Option<Arc<dyn RootLeases>>,
+    root_lease_length: Duration,
+}
+
+/// Passive: the `RootLeases` of one database incarnation, over its storage domain's ledger.
+pub struct DomainRootLeases {
+    storage: Arc<DomainStorage>,
+    inc: Uuid,
+}
+
+impl DomainRootLeases {
+    pub fn new(storage: Arc<DomainStorage>, inc: Uuid) -> Self {
+        Self { storage, inc }
+    }
+}
+
+#[async_trait]
+impl RootLeases for DomainRootLeases {
+    async fn lease(&self, session: [u8; 16], lease: SessionLease) -> Result<()> {
+        self.storage.lease_session(self.inc, session, lease).await
+    }
+
+    async fn end(&self, session: [u8; 16]) -> Result<()> {
+        self.storage.end_session(self.inc, session).await
+    }
 }
 
 pub struct MultiFollower {
@@ -247,6 +274,7 @@ impl MultiFollower {
                 Ok(QueryView {
                     snapshot: cut::snapshot(&head, selected, &source.reads).await?, cut: selected, claim: None, custody_groups: BTreeSet::new(),
                     custody_contributors: Some(BTreeSet::new()), scoped_source_basis: None, label_filter: None, key_generation: Some(generation),
+                    root_lease: None,
                 })
             }).await.ok_or_else(interrupted)?
         }).await
@@ -419,7 +447,21 @@ impl MultiServing {
             work_gate: None,
             residence_gate: None,
             heads: view_cache::FreshViewCoalescer::default(),
+            root_leases: None,
+            root_lease_length: DEFAULT_ROOT_LEASE,
         }
+    }
+
+    /// Leases the root and key generation each query view reads at, for as long as the view lives.
+    pub fn with_root_leases(mut self, leases: Arc<dyn RootLeases>) -> Self {
+        self.root_leases = Some(leases);
+        self
+    }
+
+    /// Renewed at half this length.
+    pub fn with_root_lease_length(mut self, length: Duration) -> Self {
+        self.root_lease_length = length;
+        self
     }
 
     pub fn with_writer_work_gate(mut self, gate: Option<Arc<WriterWorkGate>>) -> Self {
@@ -476,6 +518,20 @@ impl MultiServing {
         crate::serving::ChangeSource { head, storage: &self.storage, memory: &self.memory, floor: 0, generation: Some(generation), recent: crate::serving::batches::Recent::none() }
     }
 
+    /// Read before the head it guards, so that it is never newer than the root that head was built on.
+    async fn newest_root(&self) -> Option<LeasedRoot> {
+        self.root_leases.as_ref()?;
+        let database = self.database.lock().await;
+        database.generation()?;
+        database.job_root().map(|root| LeasedRoot { inc: Uuid::from_bytes(self.incarnation), through: root.through, digest: root.digest })
+    }
+
+    async fn lease_view(&self, root: Option<LeasedRoot>, head: &HeadState, generation: u64) -> Result<Option<RootLease>> {
+        let Some(leases) = &self.root_leases else { return Ok(None) };
+        let keys = BTreeSet::from([KeyName { domain: head.catalog.incarnation(), generation }]);
+        RootLease::acquire(Arc::clone(leases), self.root_lease_length, root.into_iter().collect(), keys).await.map(Some)
+    }
+
     async fn coalesced_head(&self) -> Result<Arc<HeadReply>> {
         Box::pin(self.heads.run(false, |_| {
             Box::pin(async move {
@@ -490,6 +546,7 @@ impl MultiServing {
     ) -> Result<QueryView> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
+                let root = self.newest_root().await;
                 let reply = if source.at == At::Linearizable {
                     let (head, generation) = self.linearizable_head().await?;
                     Arc::new(HeadReply { head, generation })
@@ -504,6 +561,7 @@ impl MultiServing {
                 }
                 let selected = cut::resolve(head, &self.storage, source.at).await?;
                 let snapshot = cut::snapshot(head, selected, &source.reads).await?;
+                let root_lease = self.lease_view(root, head, generation).await?;
                 drop(reply);
                 let claim = if track {
                     Some(self.tokens.seal_claim(&ClaimEvidence {
@@ -517,6 +575,7 @@ impl MultiServing {
                 Ok(QueryView {
                     snapshot, cut: selected, claim, custody_groups: BTreeSet::new(),
                     custody_contributors: Some(BTreeSet::new()), scoped_source_basis: None, label_filter: None, key_generation: Some(generation),
+                    root_lease,
                 })
             }).await.ok_or_else(interrupted)?
         }).await
@@ -650,6 +709,7 @@ impl ServingDriver for MultiServing {
                 let mut applied = self.database.lock().await.watch_applied();
                 loop {
                     applied.mark_seen();
+                    let root = self.newest_root().await;
                     let (head, generation) = self.current_head().await?;
                     head.meta.require_local_custody()?;
                     match scope.query(&head, &self.storage, &self.memory, source, now).await {
@@ -659,6 +719,7 @@ impl ServingDriver for MultiServing {
                             }
                             self.database.lock().await.check_generation(generation).await?;
                             view.key_generation = Some(generation);
+                            view.root_lease = self.lease_view(root, &head, generation).await?;
                             return Ok(view);
                         }
                         Err(error) if error.is(AnomalyKind::BasisAhead) && Instant::now() < deadline => {
@@ -840,6 +901,7 @@ impl ServingDriver for MultiServing {
     ) -> Result<QueryView> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
+                let root = self.newest_root().await;
                 let (head, generation) = self.current_head().await?;
                 head.meta.require_local_custody()?;
                 if head.meta.has_visibility_history() || cut.basis.incarnation() != self.incarnation {
@@ -858,6 +920,7 @@ impl ServingDriver for MultiServing {
                 let selected = crate::serving::cut::exact(&head, &self.storage, basis).await?;
                 let snapshot = cut::snapshot(&head, selected, &source.reads).await?;
                 self.database.lock().await.check_generation(generation).await?;
+                let root_lease = self.lease_view(root, &head, generation).await?;
                 Ok(QueryView {
                     snapshot,
                     cut: selected,
@@ -866,6 +929,7 @@ impl ServingDriver for MultiServing {
                     custody_contributors: Some(BTreeSet::new()),
                     scoped_source_basis: None, label_filter: None,
                     key_generation: Some(generation),
+                    root_lease,
                 })
             }).await.ok_or_else(interrupted)?
         }).await
@@ -1153,6 +1217,62 @@ mod tests {
             }],
             otherwise: vec![],
         }
+    }
+
+    #[tokio::test]
+    async fn a_query_view_leases_its_root_renews_it_and_ends_it_when_dropped() {
+        #[derive(Clone, Debug, PartialEq)]
+        enum Recorded { Lease([u8; 16], SessionLease), End([u8; 16]) }
+        #[derive(Default)]
+        struct Recording(std::sync::Mutex<Vec<Recorded>>);
+        #[async_trait]
+        impl RootLeases for Recording {
+            async fn lease(&self, session: [u8; 16], lease: SessionLease) -> Result<()> {
+                self.0.lock().unwrap().push(Recorded::Lease(session, lease));
+                Ok(())
+            }
+            async fn end(&self, session: [u8; 16]) -> Result<()> {
+                self.0.lock().unwrap().push(Recorded::End(session));
+                Ok(())
+            }
+        }
+
+        let cell = TestCell::new(Arc::new(|| Timestamp(10)));
+        let id = Uuid::from_u128(1);
+        let log = cell.log(id).await;
+        let cancellation = CancellationToken::new();
+        let recording = Arc::new(Recording::default());
+        let writer = MultiServing::new(cell.writer(id, &log, 1).await, Arc::clone(&cell.memory), Arc::clone(&cell.buffers))
+            .with_root_leases(Arc::clone(&recording) as Arc<dyn RootLeases>)
+            .with_root_lease_length(Duration::from_millis(200));
+        writer.transact(write(1, "one", None), &cancellation).await.unwrap();
+        let (through, digest) = writer.database().lock().await.retained_root(None).await.unwrap();
+        let domain = writer.database().lock().await.head().catalog.incarnation();
+        let recorded = || recording.0.lock().unwrap().clone();
+
+        let view = writer.query(QuerySource { at: At::Latest, reads: Reads::Unknown }, false, Timestamp(10), &cancellation)
+            .await.unwrap();
+        let session = view.root_lease.as_ref().unwrap().session();
+        let initial = recorded();
+        let [Recorded::Lease(leased, first)] = initial.as_slice() else { panic!("expected one lease: {initial:?}") };
+        assert_eq!(*leased, session);
+        assert_eq!(first.roots, BTreeSet::from([LeasedRoot { inc: id, through, digest }]));
+        assert_eq!(first.keys, BTreeSet::from([KeyName { domain, generation: view.key_generation.unwrap() }]));
+
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        let renewed = recorded();
+        assert!(renewed.len() >= 2, "the lease renews at half its length: {renewed:?}");
+        for entry in &renewed {
+            assert!(matches!(entry, Recorded::Lease(renewal, lease) if *renewal == session && lease.roots == first.roots));
+        }
+        assert!(matches!(&renewed[1], Recorded::Lease(_, lease) if lease.expires > first.expires));
+
+        drop(view);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let ended = recorded();
+        assert_eq!(ended.last(), Some(&Recorded::End(session)));
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        assert_eq!(recorded().len(), ended.len(), "nothing renews a lease once its view drops");
     }
 
     #[tokio::test]

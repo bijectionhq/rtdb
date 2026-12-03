@@ -35,7 +35,7 @@ pub mod serving;
 #[cfg(feature = "multi")]
 mod multi_serving;
 #[cfg(feature = "multi")]
-pub use multi_serving::{FollowerStoreDelivery, ManagedCheckpointRead, MultiFollower, MultiFollowerProgress, MultiServing, MultiWriteAdmission, MultiWriteRoute, WriterWorkGate};
+pub use multi_serving::{DomainRootLeases, FollowerStoreDelivery, ManagedCheckpointRead, MultiFollower, MultiFollowerProgress, MultiServing, MultiWriteAdmission, MultiWriteRoute, WriterWorkGate};
 #[cfg(all(feature = "multi", any(test, feature = "testing")))]
 pub use multi_serving::cell::TestCell;
 pub use rtdb_tx::{ArchivedWorldConstraints, AssertionFenceClaim, AssertionFenceWorldWinner, HostedControlWrite, WorldConstraintArchive};

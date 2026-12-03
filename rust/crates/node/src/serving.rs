@@ -31,10 +31,12 @@ pub mod cut;
 mod reads;
 pub(crate) mod default;
 pub mod ranked_ivf;
+mod root_lease;
 mod store_changes;
 mod store_watch_window;
 mod visibility;
 pub use visibility::{ServingScope, ROW_VISIBILITY};
+pub use root_lease::{DEFAULT_ROOT_LEASE, RootLease, RootLeases};
 pub use store_changes::{StoreChangedKeys, StoreChanges};
 pub use rtdb_index::fold_meta::ScopedHold;
 
@@ -59,6 +61,8 @@ pub struct QueryView {
     /// Set on a label-scoped read: the query context drops what the scope cannot read as it scans.
     pub label_filter: Option<visibility::ScopedLabels>,
     pub key_generation: Option<u64>,
+    /// Held for as long as the view reads: a consumer that moves `snapshot` out ends the lease when the view drops.
+    pub root_lease: Option<RootLease>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

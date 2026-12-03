@@ -67,7 +67,7 @@ impl ServingScope {
             snapshot: super::cut::snapshot(head, raw, &source.reads).await?, cut: Cut { basis, system_time: raw.system_time }, claim: None,
             custody_groups: BTreeSet::new(), custody_contributors: Some(BTreeSet::new()),
             scoped_source_basis: Some(raw.basis),
-            label_filter: Some(ScopedLabels { scope: self.labels.clone(), governed }), key_generation: None,
+            label_filter: Some(ScopedLabels { scope: self.labels.clone(), governed }), key_generation: None, root_lease: None,
         };
         Ok((view, raw.basis))
     }
