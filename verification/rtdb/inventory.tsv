@@ -82,7 +82,7 @@ rust/crates/fold/src/ready.rs	fold	verus	keep	r-w2-fold	fold	design	active
 rust/crates/fold/src/select.rs	fold	verus	keep	r-w2-fold	fold	design	active
 rust/crates/format/src/catalog/checkpoint_files.rs	reclaim_kernel	verus	keep	r-w2-replication	RTDB.Reclaim	design	retired
 rust/crates/format/src/catalog/checkpoint_files.rs	replay_closure	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
-rust/crates/format/src/certified_checkpoint.rs	certified_checkpoint	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
+rust/crates/format/src/certified_checkpoint.rs	certified_checkpoint	verus	retire	r-w2-fold	block catalog retired at d90bf7cfbc	design	retired
 rust/crates/format/src/envelope/decoder.rs	framing_decoders	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
 rust/crates/format/src/envelope/decoder.rs	native_append_projection	verus	merge	r-w2-fold	framing_decoders	design	retired
 rust/crates/format/src/envelope/framing_bytes.rs	framing_decoders	verus	keep	r-w2-fold	RTDB.Recovery.Framing	design	active
@@ -214,6 +214,7 @@ rust/crates/reclaim/src/decision.rs	reclaim_kernel	verus	keep	r-w3-reclaim	RTDB.
 rust/crates/reclaim/src/erase.rs	erase_kernel	verus	keep	r-w7-erase	RTDB.Erase	design	active
 rust/crates/replication/src/admission_step.rs	replica_admission	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
 rust/crates/replication/src/catalog_cut.rs	catalog_cut	verus	merge	r-w2-fold	fold	design	retired
+rust/crates/replication/src/catalog_cut.rs	certified_checkpoint	verus	keep	r-w2-fold	RTDB.Recovery.Image	design	active
 rust/crates/replication/src/catalog_cut.rs	fold	verus	keep	r-w2-replication	fold	design	active
 rust/crates/replication/src/checkpoint_discovery.rs	checkpoint_discovery	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
 rust/crates/replication/src/maintenance_class.rs	maintenance_class	verus	rewrite	r-w2-fold	checkpoint bound	design	active
