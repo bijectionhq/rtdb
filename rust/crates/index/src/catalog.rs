@@ -9,7 +9,7 @@ pub mod pages;
 pub mod pressure;
 pub mod publish;
 
-pub use pages::{BoundedCatalog, CatalogDelta, FoldImage, PageCache, TableTries, page_key};
+pub use pages::{BoundedCatalog, CatalogDelta, FoldImage, PageCache, TableTries, page_key, root_name};
 pub use pressure::{Admission, Limits, OverloadCause, UnannouncedBudget, admit_bytes};
 pub use publish::{CatalogEvent, CatalogRefusal, Decision, DerivedPublisher, Leaf, Life, LiveFile, TableCat};
 

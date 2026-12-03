@@ -221,11 +221,11 @@ mod tests {
     async fn an_installed_table_enters_the_scan_view_once_made_resident() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let (_, both) = flushed_head(&store);
-        let bare = both.catalog.write_delta(&empty(&store).catalog).unwrap();
+        let bare = both.catalog.write_delta(&empty(&store).catalog, Pos(4)).unwrap();
         for (name, bytes) in &bare.pages { store.put(&page_key(name).unwrap(), bytes.clone()).await.unwrap(); }
         assert!(HeadState::install(bare.root().unwrap(), &store, PageCache::new(1 << 20), LiveIndex::new(None, TrieConfig::default())).await.is_err(),
             "an image without fold metadata cannot be resumed");
-        let delta = both.image().unwrap().write_delta(&empty(&store).catalog).unwrap();
+        let delta = both.image().unwrap().write_delta(&empty(&store).catalog, Pos(4)).unwrap();
         for (name, bytes) in &delta.pages { store.put(&page_key(name).unwrap(), bytes.clone()).await.unwrap(); }
 
         let head = HeadState::install(delta.root().unwrap(), &store, PageCache::new(1 << 20), LiveIndex::new(None, TrieConfig::default())).await.unwrap();

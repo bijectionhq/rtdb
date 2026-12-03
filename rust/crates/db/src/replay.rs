@@ -786,7 +786,7 @@ impl Committed {
                     let newest = Announced {
                         at: lsn,
                         announce: announce.clone(),
-                        root: ObjectRef { name: image.top_name(), digest: announce.root },
+                        root: ObjectRef { name: rtdb_index::catalog::root_name(image.incarnation(), announce.through), digest: announce.root },
                     };
                     self.root_catalog = Some(Arc::new(image));
                     self.announces = Some(match self.announces.take() {

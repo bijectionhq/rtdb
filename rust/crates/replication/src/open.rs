@@ -4,7 +4,7 @@ use rtdb_columnar::MemoryBudget;
 use rtdb_format::envelope::chained::{self, ChainedBody, ChainedReplicaFrame};
 use rtdb_index::{
     LiveIndex, PartitionState, PartitionValue, TableCatalog,
-    catalog::{BoundedCatalog, PageCache, pages::TOP_PAGE_SEQ},
+    catalog::{BoundedCatalog, PageCache, root_name},
     fold_meta::FoldMeta,
     head::HeadState,
 };
@@ -12,7 +12,7 @@ use rtdb_storage::{object_store::ReadReservation, reclaim::names::legacy_incarna
 use rtdb_trie::TrieConfig;
 use rtdb_types::{
     Anomaly, ReplicaPosition, Result, SourcePosition, Term, TransactionKey, TxId,
-    kernel::{Announce, Incarnation, ObjectName, ObjectRef, Pos},
+    kernel::{Announce, Incarnation, ObjectRef, Pos},
 };
 use tokio_util::sync::CancellationToken;
 
@@ -194,7 +194,7 @@ fn validate_open_image(
     announced_at: Pos,
     announcement: &Announce,
 ) -> Result<()> {
-    if catalog.top_name() != root.name || catalog.at() >= announced_at {
+    if root.name != root_name(catalog.incarnation(), announcement.through) || catalog.at() >= announced_at {
         return Err(invalid("The catalog top page has a different position"));
     }
     if catalog.fold_digest() != announcement.fold {
@@ -213,16 +213,10 @@ fn validate_open_image(
 
 /// The top page an announce names: the catalog incarnation's page for the announced position.
 pub(crate) fn root_of(incarnation: Incarnation, announce: &Announce) -> ObjectRef {
-    ObjectRef {
-        name: ObjectName {
-            incarnation,
-            seq: TOP_PAGE_SEQ | announce.through.0,
-        },
-        digest: announce.root,
-    }
+    ObjectRef { name: root_name(incarnation, announce.through), digest: announce.root }
 }
 
-/// The last transaction whose rows and metadata were frozen for this image.
+/// The image's transaction cut: the announced `through`, at or above the last transaction its metadata folded.
 fn root_cut(meta: &FoldMeta, incarnation: [u8; 16], announce: &Announce) -> Result<TransactionKey> {
     let cut = meta.head();
     if cut.basis.incarnation() != incarnation
@@ -231,8 +225,8 @@ fn root_cut(meta: &FoldMeta, incarnation: [u8; 16], announce: &Announce) -> Resu
     {
         return Err(invalid("The Fold metadata has a different cut"));
     }
-    let tx_id = i64::try_from(cut.basis.position())
-        .map_err(|_| invalid("The frozen transaction exceeds the replica log"))?;
+    let tx_id = i64::try_from(announce.through.0)
+        .map_err(|_| invalid("The announced cut exceeds the replica log"))?;
     Ok(TransactionKey {
         tx_id: TxId(tx_id),
         system_time: cut.system_time,
@@ -420,7 +414,7 @@ mod tests {
             })
             .with_fold_meta(&meta)
             .unwrap();
-        let root = crate::flush::write_root(&complete, &empty, &store)
+        let root = crate::flush::write_root(&complete, &empty, Pos(1), &store)
             .await
             .unwrap();
         announcement.root = root.digest;
@@ -462,7 +456,7 @@ mod tests {
                 },
             )
             .unwrap();
-        let root = crate::flush::write_root(&incomplete, &empty, &store)
+        let root = crate::flush::write_root(&incomplete, &empty, at, &store)
             .await
             .unwrap();
         announcement.through = at;

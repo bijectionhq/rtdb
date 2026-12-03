@@ -3,11 +3,11 @@
 use std::sync::Arc;
 
 use rtdb_format::journal::Record;
-use rtdb_index::{LiveIndex, catalog::{CatalogEvent, pages::TOP_PAGE_SEQ}, fold_meta::FoldMeta, head::HeadState};
+use rtdb_index::{LiveIndex, catalog::{CatalogEvent, root_name}, fold_meta::FoldMeta, head::HeadState};
 use rtdb_trie::TrieConfig;
 use rtdb_types::{
     Anomaly, AnomalyCategory, Result, TransactionKey, TxId,
-    kernel::{Announce, Incarnation, ObjectName, ObjectRef},
+    kernel::{Announce, Incarnation, ObjectRef},
 };
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -101,10 +101,9 @@ pub(crate) async fn open(root: ObjectRef, announce: &Announce, catalogs: &Catalo
     Ok(head)
 }
 
-/// The root an `Announce` names.
-/// A cut announces the catalog it folded through its last `Publish`, and that position is the `through` the top page is named at.
+/// The root an `Announce` names: the top page named for its cut `through`.
 pub(crate) fn root(database: Uuid, announce: &Announce) -> ObjectRef {
-    ObjectRef { name: ObjectName { incarnation: incarnation(database), seq: TOP_PAGE_SEQ | announce.through.0 }, digest: announce.root }
+    ObjectRef { name: root_name(incarnation(database), announce.through), digest: announce.root }
 }
 
 /// The catalog event a journal record folds, if any.

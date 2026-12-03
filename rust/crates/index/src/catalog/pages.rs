@@ -5,7 +5,7 @@
 //!
 //! Page names come from a counter in the top page, so a delta is exactly the pages named since the previous image.
 //! Leaf and table pages use `LEAF_PAGE_SEQ`'s subspace of the incarnation's names and top pages `TOP_PAGE_SEQ`'s, keyed
-//! by the position they describe; data files must not be named in either.
+//! by the `through` of the `Announce` that names them ([`root_name`]); data files must not be named in either.
 
 use std::{collections::{BTreeMap, HashMap}, sync::{Arc, Weak}};
 
@@ -36,6 +36,9 @@ pub fn page_key(name: &ObjectName) -> Result<ObjectKey> {
     ObjectKey::new(format!("catalog/{incarnation}/{:016x}", name.seq))
         .map_err(|error| Anomaly::fault("rtdb.catalog/page-key", error.to_string()))
 }
+
+/// The name of the top page an `Announce` with `through` names: the root's transaction id is its cut.
+pub fn root_name(incarnation: Incarnation, through: Pos) -> ObjectName { ObjectName { incarnation, seq: TOP_PAGE_SEQ | through.0 } }
 
 /// The pages written since an earlier catalog image, ending with the new top page, and `σ_cat`.
 #[derive(Clone, Debug, PartialEq)]
@@ -168,7 +171,11 @@ impl BoundedCatalog {
             schema: Arc::new(schema), tables: OrdMap::new(), cache }
     }
 
+    /// Installs the image an `Announce` names: `root` is `root_name(incarnation, announce.through)` and the announced digest.
     pub async fn install(root: ObjectRef, store: &Arc<dyn ObjectStore>, cache: Arc<PageCache>) -> Result<Self> {
+        if root.name.seq & TOP_PAGE_SEQ != TOP_PAGE_SEQ {
+            return Err(Anomaly::incorrect("rtdb.catalog/root-name", "A catalog root is named in the top-page subspace"));
+        }
         let bytes = fetch(store, PageRef { name: root.name, digest: root.digest }).await?;
         let top: TopPage = decode(&bytes)?;
         if top.format != PAGE_FORMAT || top.incarnation != root.name.incarnation.0 {
@@ -322,9 +329,14 @@ impl BoundedCatalog {
         Some(Arc::new(TableTries::of(table, Some(body.as_ref()))))
     }
 
-    pub fn write_delta(&self, since: &BoundedCatalog) -> Result<CatalogDelta> {
+    /// The pages named since `since`, ending with the top page named for the transaction cut `through` an `Announce`
+    /// will name. A flush's own `Publish` records lie above its cut, so `at()` may exceed `through`.
+    pub fn write_delta(&self, since: &BoundedCatalog, through: Pos) -> Result<CatalogDelta> {
         if since.incarnation != self.incarnation || since.next_page > self.next_page {
             return Err(Anomaly::incorrect("rtdb.catalog/delta-base", "A catalog delta must start from an earlier image of the same catalog"));
+        }
+        if through.0 & TOP_PAGE_SEQ != 0 {
+            return Err(Anomaly::incorrect("rtdb.catalog/root-cut", "A catalog root's cut exceeds the top-page name space"));
         }
         let fresh = |page: &PageRef| page.name.seq & !LEAF_PAGE_SEQ >= since.next_page;
         let mut pages = Vec::new();
@@ -341,14 +353,11 @@ impl BoundedCatalog {
             pages.push((page.name, encode(&MetaPage { bytes: chunk.to_vec() })?));
         }
         let (top, digest) = self.top_page()?;
-        pages.push((self.top_name(), top));
+        pages.push((root_name(self.incarnation, through), top));
         Ok(CatalogDelta { pages, top: digest })
     }
 
     pub fn top_digest(&self) -> Digest { self.top_page().map_or([0; 32], |(_, digest)| digest) }
-
-    /// The name of the top page describing this catalog at `at()`.
-    pub fn top_name(&self) -> ObjectName { ObjectName { incarnation: self.incarnation, seq: TOP_PAGE_SEQ | self.at.0 } }
 
     fn top_page(&self) -> Result<(Bytes, Digest)> {
         let top = TopPage {
@@ -637,9 +646,10 @@ mod tests {
     }
 
     async fn written(catalog: &BoundedCatalog, since: &BoundedCatalog, store: &Arc<dyn ObjectStore>) -> ObjectRef {
-        let delta = catalog.write_delta(since).unwrap();
+        let delta = catalog.write_delta(since, catalog.at()).unwrap();
         for (name, bytes) in &delta.pages { store.put(&page_key(name).unwrap(), bytes.clone()).await.unwrap(); }
         assert_eq!(delta.top, catalog.top_digest());
+        assert_eq!(delta.root().unwrap().name, root_name(catalog.incarnation(), catalog.at()));
         delta.root().unwrap()
     }
 
@@ -664,7 +674,7 @@ mod tests {
 
         let second = installed.step(Pos(3), &CatalogEvent::BatchTouch { tables: vec![table()], at: Pos(3) }).unwrap()
             .step(Pos(4), &flush(1, 3, 101)).unwrap();
-        let delta = second.write_delta(&installed).unwrap();
+        let delta = second.write_delta(&installed, Pos(4)).unwrap();
         assert_eq!(delta.pages.len(), 3, "one changed leaf, its table page and the top page");
         assert!(second.image_complete(Pos(4)));
         assert!(!second.step(Pos(5), &CatalogEvent::BatchTouch { tables: vec![table()], at: Pos(5) }).unwrap().image_complete(Pos(5)));
@@ -690,7 +700,7 @@ mod tests {
             .step(Pos(2), &flush(0, 1, 100)).unwrap()
             .with_fold(fold).with_fold_meta(&meta).unwrap();
         assert!(first.fold_meta.pages.len() > 1, "metadata past the inline bound is a subtree of pages");
-        assert_eq!(first.with_fold_meta(&meta).unwrap().write_delta(&first).unwrap().pages.len(), 1,
+        assert_eq!(first.with_fold_meta(&meta).unwrap().write_delta(&first, first.at()).unwrap().pages.len(), 1,
             "recording the same metadata again writes only the top page");
         let root = written(&first, &empty, &store).await;
 
@@ -701,5 +711,20 @@ mod tests {
         assert_ne!(first.fold_digest(), first.top_digest());
         let raised = first.with_fold(FoldImage { history_floor: 1, ..first.fold().clone() });
         assert_ne!(raised.fold_digest(), first.fold_digest());
+    }
+
+    #[tokio::test]
+    async fn a_root_is_named_by_the_cut_its_announce_names() {
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let empty = BoundedCatalog::empty(incarnation(), TableCatalog::default(), &store, PageCache::new(1 << 20));
+        let catalog = empty.step(Pos(2), &flush(0, 1, 100)).unwrap();
+        assert!(catalog.write_delta(&empty, Pos(TOP_PAGE_SEQ)).is_err());
+        let delta = catalog.write_delta(&empty, Pos(1)).unwrap();
+        for (name, bytes) in &delta.pages { store.put(&page_key(name).unwrap(), bytes.clone()).await.unwrap(); }
+        let root = delta.root().unwrap();
+        assert_eq!(root.name, root_name(incarnation(), Pos(1)), "the flush's cut names the root, below its own Publish");
+        let installed = BoundedCatalog::install(root, &store, PageCache::new(1 << 20)).await.unwrap();
+        assert_eq!(installed.at(), Pos(2));
+        assert_eq!(installed.top_digest(), catalog.top_digest(), "the cut names the page without changing its digest");
     }
 }

@@ -245,6 +245,7 @@ impl ReplicationDriver {
             .map(|generation| KeyName { domain: legacy_incarnation(uuid::Uuid::from_bytes(database_incarnation(&self.fold.head.catalog))), generation })
             .into_iter().collect::<Vec<_>>();
         let intake_hw = u64::try_from(hi.tx_id.0).map_err(|_| invalid("A flushed transaction precedes the log"))?;
+        let through = Pos(intake_hw);
         let catalog = Arc::new(
             self.fold
                 .head
@@ -264,9 +265,9 @@ impl ReplicationDriver {
         let leader = self.leader.as_mut().ok_or_else(term_ended)?;
         let appender = leader.appender.clone();
         leader.flushing = Some(Flushing::Announcing(Box::pin(async move {
-            let root = write_root(&catalog, &since, &store).await?;
+            let root = write_root(&catalog, &since, through, &store).await?;
             let announce = Announce {
-                through: catalog.at(),
+                through,
                 root: root.digest,
                 codec: CATALOG_CODEC,
                 keys,

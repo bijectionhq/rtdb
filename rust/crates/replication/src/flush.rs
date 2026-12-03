@@ -172,13 +172,15 @@ fn batch_time_rows(frozen: &FrozenLive, memory: &Arc<MemoryBudget>) -> Result<Li
     Ok(live)
 }
 
-/// Writes the catalog pages named since `since`, ending with the top page, and returns the root an `Announce` names.
+/// Writes the catalog pages named since `since`, ending with the top page named for the cut `through`, and returns the
+/// root an `Announce` with that `through` names.
 pub async fn write_root(
     catalog: &BoundedCatalog,
     since: &BoundedCatalog,
+    through: Pos,
     store: &Arc<dyn ObjectStore>,
 ) -> Result<ObjectRef> {
-    let delta = catalog.write_delta(since)?;
+    let delta = catalog.write_delta(since, through)?;
     for (name, bytes) in &delta.pages {
         store.put(&page_key(name)?, bytes.clone()).await?;
     }

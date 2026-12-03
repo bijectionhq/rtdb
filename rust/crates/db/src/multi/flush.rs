@@ -83,12 +83,14 @@ impl FlushCut {
         Ok((!records.is_empty()).then_some((hi, records)))
     }
 
-    /// Writes the pages of `catalog`, the head's image, named since the previous root, and returns the `Announce` that names the new one.
+    /// Writes the pages of `catalog`, the head's image, named since the previous root, and returns the `Announce` that names the new
+    /// one by the cut `hi` it flushed.
     pub(crate) async fn announce(
-        &self, catalog: &BoundedCatalog, since: &BoundedCatalog, keys: Vec<KeyName>, chain: Digest, t_through: Timestamp,
+        &self, catalog: &BoundedCatalog, since: &BoundedCatalog, hi: TransactionKey, keys: Vec<KeyName>, chain: Digest,
     ) -> Result<Announce> {
-        let root = write_root(catalog, since, &self.store).await?;
-        Ok(Announce { through: catalog.at(), root: root.digest, codec: CATALOG_CODEC, keys, chain, fold: catalog.fold_digest(), t_through })
+        let through = Pos(u64::try_from(hi.tx_id.0).map_err(|_| Anomaly::fault("rtdb/flush", "A live batch precedes the journal"))?);
+        let root = write_root(catalog, since, through, &self.store).await?;
+        Ok(Announce { through, root: root.digest, codec: CATALOG_CODEC, keys, chain, fold: catalog.fold_digest(), t_through: hi.system_time })
     }
 }
 
@@ -124,13 +126,13 @@ impl MultiDatabase {
             };
             // Read-back folds each `Publish`; the catalog then sits at the last of them, which is what the `Announce` names.
             self.append_group(lease, publications).await?;
-            let announced = self.announce_root(lease, hi.system_time).await?;
+            let announced = self.announce_root(lease, hi).await?;
             self.trim_to_recovery_roots(lease).await?;
             Ok(Some(announced))
         }).await
     }
 
-    async fn announce_root(&mut self, lease: Lease, t_through: Timestamp) -> Result<Lsn> {
+    async fn announce_root(&mut self, lease: Lease, hi: TransactionKey) -> Result<Lsn> {
         let state = self.state();
         let catalog = state.transactions.head().image()?;
         let since = match &state.root_catalog {
@@ -139,7 +141,7 @@ impl MultiDatabase {
         };
         let keys = vec![KeyName { domain: crate::head::incarnation(self.options.database), generation: state.generation }];
         let chain = self.chain_at_head().await?;
-        let announce = self.flush_cut.announce(&catalog, &since, keys, chain, t_through).await?;
+        let announce = self.flush_cut.announce(&catalog, &since, hi, keys, chain).await?;
         self.append_group(lease, vec![Record::Announce(announce)]).await
     }
 
