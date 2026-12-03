@@ -77,7 +77,7 @@ impl CustodyScan {
         Ok(context.with_cell_opener(Arc::new(opener)))
     }
 
-    /// Opens each change image of `page` that is sealed; an image whose group is erased is withheld.
+    /// Opens each change image of `page` that is sealed; an image whose group is revoked is withheld.
     pub(crate) async fn open_changes(&self, page: &mut ChangePage) -> Result<()> {
         let admission = Mutex::new(self.admission()?);
         for row in page.groups.iter_mut().flat_map(|group| group.rows.iter_mut()) {
@@ -102,12 +102,17 @@ impl CustodyScan {
 
     fn admission(&self) -> Result<Admission> { super::reads::admission(self.bytes) }
 
-    /// The sealed cells, or `None` where the group is revoked in the read's fold state or its key is destroyed.
+    /// The sealed cells, or `None` where the group is revoked in the read's fold state, or its key is missing and
+    /// [`FoldMeta::explain_missing_key`] explains why.
     async fn open(&self, sealed: Sealed, admission: &Mutex<Admission>) -> Result<Option<StructFields<Value>>> {
         if !self.meta.custody_group_live(sealed.group)? { return Ok(None); }
         let clear = match self.vault.open(sealed.group, sealed.binding, &sealed.envelope).await {
             Ok(clear) => clear,
-            Err(error) if error.code == rtdb_crypt::erased_under_view().code => return Ok(None),
+            // The scan has already dropped every version an erase at its cut covers, so the version here is not erased.
+            Err(error) if error.code == rtdb_crypt::erased_under_view().code => {
+                self.meta.explain_missing_key(false, Some(sealed.group))?;
+                return Ok(None);
+            }
             Err(error) => return Err(error),
         };
         admission.lock().charge(u64::try_from(clear.bytes.len()).unwrap_or(u64::MAX))?;
@@ -396,11 +401,23 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn once_its_group_is_destroyed_a_sealed_row_reads_as_erased() {
+        async fn once_its_group_is_revoked_and_destroyed_a_sealed_row_reads_as_absent() {
             let (head, vault) = sealed().await;
+            let mut state = TransactState::new(head, MemoryBudget::new(1 << 27));
+            let inventory_sha256 = state.head().meta.custody_inventory(GROUP).unwrap().sha256;
+            commit(&mut state, request(3, vec![Op::RevokeCustodyGroup { group: GROUP, inventory_sha256 }]));
+            let head = state.head().clone();
             vault.destroy(GROUP, &condemn(vault.generation(GROUP))).await.unwrap();
             let scan = CustodyScan::at(&head.meta, vault).unwrap();
             assert_eq!(rows(&head, &scan).await.unwrap(), [vec![Value::I64(1), Value::Utf8("public".into())]]);
+        }
+
+        #[tokio::test]
+        async fn a_sealed_row_whose_key_is_destroyed_with_its_group_live_refuses_unit_unreadable() {
+            let (head, vault) = sealed().await;
+            vault.destroy(GROUP, &condemn(vault.generation(GROUP))).await.unwrap();
+            let scan = CustodyScan::at(&head.meta, vault).unwrap();
+            assert_eq!(rows(&head, &scan).await.unwrap_err().code, rtdb_index::fold_meta::UNIT_UNREADABLE);
         }
 
         #[tokio::test]

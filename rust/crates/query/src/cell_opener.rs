@@ -23,7 +23,7 @@ pub struct OpenRow<'a> {
 pub enum Opened {
     /// The row's cells in the order they were given, each protected cell decrypted.
     Cells(Vec<Value>),
-    /// The row's custody group was destroyed, so the version reads as erased and the scan drops it.
+    /// The row's custody group is revoked, so the version reads as absent and the scan drops it.
     Erased,
 }
 
