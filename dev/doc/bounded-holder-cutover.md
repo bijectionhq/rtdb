@@ -286,3 +286,14 @@ No second counter (serving position, source position, block index) orders writes
 `Announce.fold` is `σ_cat` over the top page digest and the fold metadata (intake high-water mark, history floor, armed keys), never the bare root digest.
 The flush writes the `rtdb$batches` rows `{pos, t, labels}` of its tail from `FrozenLive::batches()`.
 Reads never take an admission from `U`: a serving read reserves from its own read budget.
+
+### 7.1 Reserving the position
+
+The leader is the only sequencer of its database's log.
+Every record it appends (a resolved batch, a NoOp, a `Publish`, a `Removed`, an `Announce`, a control record) takes its position from one `Sequencer::reserve() -> Reservation { pos }` before the work that depends on that position starts.
+A batch reserves when its resolution starts, so its staged rows carry `tx_id = pos` from the beginning.
+The appender writes reservations strictly in `pos` order through a reorder buffer: a completed reservation waits until every lower position is completed or abandoned.
+An abandoned reservation (a refused, failed or cancelled resolution) is completed as a NoOp at its position, so the log never has a gap and never reorders.
+Admission (`admit_bytes`) runs before `reserve`, so a refusal consumes no position.
+In the Multi holder the journal `Lsn` is already reserved this way (`Append { at: Lsn }`); default mode adopts the same sequencer.
+`FoldImage.intake_hw` is the external-source cursor only; the root's transaction id is `through`.
