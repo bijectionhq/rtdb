@@ -1810,7 +1810,7 @@ The new native controls remain registered with the pinned runner. link:../run.py
 
 Verus checked four functions in the exact production classifier and its laws.
 Dropping the empty or null check failed the production postcondition.
-Dropping either check and weakening its contract together failed the matching independent law. link:../verus/s3_object_version/area.json[Verus area and control declarations]
+Dropping either check and weakening its contract together failed the matching independent law. link:https://github.com/bijectionhq/rtdb/blob/966570ab5aa8b5b30909917cab9460bff10d41d8/verification/verus/s3_object_version/area.json[Verus area and control declarations]
 
 Lean revision `29a5e51da` checked seven theorems with the standard axiom audit.
 Exact selection matching fixes the authorized publication, and exact provider deletion preserves every other identity.

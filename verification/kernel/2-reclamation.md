@@ -290,7 +290,8 @@ A process publishes one `Session` root with target `cuts (lo, none)` plus its es
 2. **Read.** The collector reads the ledger at version `v` (sessions, epoch) and folds `H` at its own head `h` (durable roots). It holds the writer's publication lock, so no durable root can be appended between the read and the CAS (writer = collector).
 3. **Decide.** `plan` → `grant`. The collector commits `cas(v → v+1)` with the new grants and `epoch = own`. A concurrent session CAS (a raised `lo` or an escalation) makes the CAS conflict, and the cycle restarts.
 4. **Mirror.** The grant is appended to `H` as a removal record (idempotent; the intent is the retry cursor).
-5. **Delete.** The shell calls `ObjectStore::delete(&Grant)` (exact name, and exact version where the provider has versions: Verus `s3_object_version`).
+5. **Delete.** The shell calls `ObjectStore::delete(&Grant)` with the exact name and the exact provider version when available.
+   The version-ID precondition is checked in `reclaim_kernel`.
 6. **Settle.** `cas(settle)`. A crash anywhere repeats from the persisted grant, and a successor re-settles the same grant. These are SR GC-2's "remains valid through retry and owner replacement".
 
 ### 2.6 Interfaces to neighbouring boundaries
@@ -395,7 +396,7 @@ Each theorem is stated over the relation and, through `step_fn_sound`, over the 
 | Verus `catalog_reclamation` | **Keep and re-link.** `block_is_eligible` and controls `collect_latest*` express the recovery-root policy (`K ≥ 1`, the latest stays). `ignore_last_bucket` is the member-edge instance of RL-1. | — |
 | Verus `read_lease` | **Retire** | DEC-R16 |
 | Verus `replay_closure` | **Keep and re-link** to RL-9: it is the recovery root's edge decoder (`baseKeys`, `tailKeys`) | — |
-| Verus `s3_object_version` | **Keep** as the `delete(&Grant)` exact-version precondition | — |
+| Verus `s3_object_version` | **Merged** into `reclaim_kernel` with the exact-version precondition and all four controls | `provider_version`, `provider_laws` |
 | Verus `trie_removal_receipt`, `trie_retirement_intent`, `reset_retirement`, `replay_floor` | **Re-link** to RL-5/RL-9 while their code survives as the shell retry cursor; **merge** into `reclaim_kernel` when it is deleted | — |
 | Verus `footprint_grant_order`, `holder_handoff`, `hosted_replay_custody`, `replicated_terminal_disposal`, `root_store_tombstone`, `retired_store_range`, `retained_*` | **Retire or move** with their mechanisms (CG §7) | **[Codex]** for hosted, replay, Store |
 

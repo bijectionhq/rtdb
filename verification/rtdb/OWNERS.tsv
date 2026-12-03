@@ -686,7 +686,6 @@ verification/rtdb/RTDB/Link/retained_watch_positions.lean	r-w9-retire-docs
 verification/rtdb/RTDB/Link/retained_watch_publication.lean	r-w4-temporal
 verification/rtdb/RTDB/Link/retired_store_range.lean	r-w9-retire-docs
 verification/rtdb/RTDB/Link/root_store_tombstone.lean	r-w9-retire-docs
-verification/rtdb/RTDB/Link/s3_object_version.lean	r-w3-reclaim
 verification/rtdb/RTDB/Link/sealed_stage_audit.lean	r-w9-retire-docs
 verification/rtdb/RTDB/Link/search_member.lean	r-w4-query
 verification/rtdb/RTDB/Link/search_visibility.lean	r-w4-query
@@ -866,7 +865,6 @@ verification/rtdb/link/areas/retained_watch_positions/**	r-w9-retire-docs
 verification/rtdb/link/areas/retained_watch_publication/**	r-w4-temporal
 verification/rtdb/link/areas/retired_store_range/**	r-w9-retire-docs
 verification/rtdb/link/areas/root_store_tombstone/**	r-w9-retire-docs
-verification/rtdb/link/areas/s3_object_version/**	r-w3-reclaim
 verification/rtdb/link/areas/sealed_stage_audit/**	r-w9-retire-docs
 verification/rtdb/link/areas/search_member/**	r-w4-query
 verification/rtdb/link/areas/search_visibility/**	r-w4-query
@@ -1214,7 +1212,6 @@ verification/verus/retained_watch_positions/**	r-w9-retire-docs
 verification/verus/retained_watch_publication/**	r-w4-temporal
 verification/verus/retired_store_range/**	r-w9-retire-docs
 verification/verus/root_store_tombstone/**	r-w9-retire-docs
-verification/verus/s3_object_version/**	r-w3-reclaim
 verification/verus/sealed_stage_audit/**	r-w9-retire-docs
 verification/verus/search_member/**	r-w4-query
 verification/verus/search_visibility/**	r-w4-query
