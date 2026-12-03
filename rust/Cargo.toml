@@ -58,8 +58,8 @@ rtdb-tls = { path = "crates/tls" }
 rtdb-affinity = { path = "crates/affinity" }
 rtdb-directory = { path = "crates/directory" }
 rtdb-lineage = { path = "crates/lineage" }
-journal-contract = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "eb4f9aa211eb263546fcef9a8c6325ffdefb903d" }
-journal-history = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "eb4f9aa211eb263546fcef9a8c6325ffdefb903d" }
+journal-contract = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "37d6fa6c95072493faeae43c4f4368905754e05f" }
+journal-history = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "37d6fa6c95072493faeae43c4f4368905754e05f" }
 rtdb-multi = { path = "crates/multi" }
 rtdb-simulation = { path = "crates/simulation" }
 rtdb-text = { path = "crates/text" }
