@@ -27,7 +27,7 @@ fn effects() -> Vec<Effect<'static, FeedValue<'static>>> {
 
 fn request(projection: proto::ChangeProjection) -> proto::ChangesRequest {
     proto::ChangesRequest {
-        incarnation: Bytes::from_static(&[21; 32]),
+        database_id: Bytes::from_static(&[21; 16]),
         projection: projection.into(),
         table: Some(proto::Table {
             schema: "public".into(),
@@ -66,7 +66,7 @@ fn selected<'a>(
 
 fn cut(request: &proto::ChangesRequest, position: u64) -> proto::Cut {
     proto::Cut {
-        incarnation: request.incarnation.clone(),
+        database_id: request.database_id.clone(),
         position,
         time_micros: Some(87),
     }

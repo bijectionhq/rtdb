@@ -1178,9 +1178,9 @@ async fn adapter_restore_reply_rejects_a_marker_for_a_cursor_outside_its_interva
     for (cap, at) in [(6, 10), (3, 5)] {
         let mut backend = TestBackend::new();
         backend.restored = Some((cap, at));
-        let error = changes_reply(backend, changes_request(5, Some(10)))
-            .await
-            .unwrap_err();
+        let Err(error) = changes_reply(backend, changes_request(5, Some(10))).await else {
+            panic!("expected the invalid restore marker to be rejected");
+        };
         assert_eq!(error.code(), tonic::Code::Internal);
         assert_eq!(error.message(), "invalid adapter changes restore position");
     }
