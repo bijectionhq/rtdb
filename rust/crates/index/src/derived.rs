@@ -47,6 +47,9 @@ pub async fn publish_derived_run(store: &dyn ObjectStore, publisher: &dyn Derive
     }).collect::<Result<Vec<_>>>()?;
     let name = ObjectAllocator::fresh().allocate()?.history_name();
     let version = store.put_file_with_publication(&ObjectKey::new(published_object_key(name)?)?, staged.file).await?.map(Into::into);
+    if version.is_none() && store.requires_search_publication() && staged.record.kind() == rtdb_format::search_manifest::RECORD_KIND {
+        return Err(Anomaly::fault("rtdb.index/search-publication", "Search upload returned no immutable provider publication"));
+    }
     let file = publication::DerivedFile {
         object: Some(publication::PhysicalObject {
             name: Some(name.into()), sha256: Some(staged.sha256.to_vec()), length: Some(staged.length), version: version.clone(),
@@ -148,6 +151,44 @@ mod tests {
         let keyed = TrieCatalog::default();
         assert!(!any_published(&keyed, &table, &[key.clone()]));
         assert!(any_published(&catalog, &table, &[key]));
+        std::fs::remove_file(&file).unwrap();
+    }
+
+    #[derive(Default)]
+    struct PublicationRequired(MemoryStore);
+
+    #[async_trait::async_trait]
+    impl ObjectStore for PublicationRequired {
+        fn requires_search_publication(&self) -> bool { true }
+        async fn head(&self, key: &ObjectKey) -> rtdb_storage::Result<rtdb_storage::StoredObject> { self.0.head(key).await }
+        async fn get(&self, key: &ObjectKey) -> rtdb_storage::Result<bytes::Bytes> { self.0.get(key).await }
+        async fn get_range(&self, key: &ObjectKey, range: std::ops::Range<u64>) -> rtdb_storage::Result<bytes::Bytes> { self.0.get_range(key, range).await }
+        async fn put(&self, key: &ObjectKey, bytes: bytes::Bytes) -> rtdb_storage::Result<()> { self.0.put(key, bytes).await }
+        async fn put_file(&self, key: &ObjectKey, file: &Path) -> rtdb_storage::Result<()> { self.0.put_file(key, file).await }
+        async fn list(&self, prefix: Option<&ObjectKey>) -> rtdb_storage::Result<Vec<rtdb_storage::StoredObject>> { self.0.list(prefix).await }
+        async fn delete(&self, key: &ObjectKey) -> rtdb_storage::Result<()> { self.0.delete(key).await }
+    }
+
+    #[tokio::test]
+    async fn a_search_run_without_a_required_provider_publication_is_not_published() {
+        let table = TableRef::new("public", "docs");
+        let key = TrieKey::l0(Pos(4)).unwrap();
+        let descriptor = publication::File { data: object(1), metadata: object(2), trie_key: Some(key.to_string()), ..Default::default() };
+        let catalog = TrieCatalog::default()
+            .with_live_tries(table.clone(), [CatalogTrie::published(&descriptor).unwrap()], Timestamp(0)).unwrap();
+        let file = std::env::temp_dir().join(format!("rtdb-index-derived-unpublished-{}", std::process::id()));
+        std::fs::write(&file, b"postings").unwrap();
+        let store = PublicationRequired::default();
+        let publisher = Recording::default();
+        let staged = |kind: &str| StagedDerived { file: &file, sha256: rtdb_format::file_sha256(&file).unwrap(), length: 8,
+            record: ArtefactRecord { kind: Some(kind.into()), definition_id: Some("body".into()), definition_version: Some(1), ..Default::default() } };
+
+        let refused = publish_derived_run(&store, &publisher, &catalog, &table, Pos(3), &[key.clone()],
+            staged(rtdb_format::search_manifest::RECORD_KIND), Vec::new()).await.unwrap_err();
+        assert_eq!(refused.code, "rtdb.index/search-publication");
+        assert!(publisher.0.lock().is_empty());
+        assert_eq!(publish_derived_run(&store, &publisher, &catalog, &table, Pos(3), &[key], staged("spatial"), Vec::new()).await.unwrap(),
+            Decision::Applied, "only search runs need a provider publication");
         std::fs::remove_file(&file).unwrap();
     }
 
