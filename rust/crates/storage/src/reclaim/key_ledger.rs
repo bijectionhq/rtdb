@@ -94,6 +94,17 @@ pub enum Condemnation {
     AtDeadline,
 }
 
+/// Who may condemn a key, and so which epoch its key domain's state is installed at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ErasureAuthority {
+    /// The holder's tenure, fenced against any later tenure that installed the key domain.
+    Tenure(Epoch),
+    /// A descendant whose erase needs an ended ancestor's key gone: no tenure governs that key domain any more, so the
+    /// condemn takes the epoch the domain's state last installed rather than comparing its own. The caller has
+    /// established that the key's incarnation ended and that nothing live outside the eraser's family names the key.
+    Descendant,
+}
+
 /// What a grant request found.
 #[derive(Debug)]
 pub enum Condemned {
@@ -257,10 +268,27 @@ impl KeyLedger {
         now: Timestamp,
         sign: &(dyn Fn(&[u8]) -> Result<GrantSignature> + Send + Sync),
     ) -> Result<Condemned> {
+        self.condemn_under(condemnation, ErasureAuthority::Tenure(epoch), producer, key, now, sign).await
+    }
+
+    /// [`Self::condemn_as`] under `authority`.
+    pub async fn condemn_under(
+        &self,
+        condemnation: Condemnation,
+        authority: ErasureAuthority,
+        producer: Incarnation,
+        key: KeyName,
+        now: Timestamp,
+        sign: &(dyn Fn(&[u8]) -> Result<GrantSignature> + Send + Sync),
+    ) -> Result<Condemned> {
         let name = Name::Key(key);
         let message = self.grant_message(key);
         self.update(|register| {
             let state = register.state(key.domain);
+            let epoch = match authority {
+                ErasureAuthority::Tenure(epoch) => epoch,
+                ErasureAuthority::Descendant => state.epoch().unwrap_or_default(),
+            };
             if state.is_settled(&name) {
                 return Ok(Step::Keep(Condemned::Settled));
             }
@@ -277,8 +305,14 @@ impl KeyLedger {
                 }
                 (installed(&state, epoch)?, grant)
             } else {
+                // An ended ancestor's own allocation is released in its name: nothing else will release it.
+                let releaser = match authority {
+                    ErasureAuthority::Tenure(_) => producer,
+                    ErasureAuthority::Descendant => state.allocations().find(|(allocated, _)| **allocated == name)
+                        .map_or(producer, |(_, record)| record.producer),
+                };
                 let state = if allocated(&state, &name) { installed(&state, epoch)? } else { allocate(&state, epoch, producer, key)? };
-                let state = rtdb_reclaim::release_allocation(&state, producer, &name).map_err(refusal)?;
+                let state = rtdb_reclaim::release_allocation(&state, releaser, &name).map_err(refusal)?;
                 let (state, grants) = rtdb_reclaim::grant(state.require_installed(epoch).map_err(refusal)?, &NoEdges::default(),
                     std::slice::from_ref(&name));
                 let grant = grants.into_iter().next().ok_or_else(|| Anomaly::fault("rtdb.storage/key-ledger-grant",
@@ -751,6 +785,23 @@ mod tests {
         };
         assert_eq!(retry.grant, first.grant);
         assert_eq!(retry.signature, first.signature);
+    }
+
+    #[tokio::test]
+    async fn a_descendant_condemns_an_ended_ancestors_key_whatever_epoch_the_ancestor_last_ran_at() {
+        const ERASER: Incarnation = Incarnation([2; 32]);
+        let store = Arc::new(MemoryStore::default());
+        let ledger = ledger(&store);
+        assert!(matches!(ledger.condemn(5, HOLDER, key(1), Timestamp(10), &sign_test_grant).await.unwrap(), Condemned::Grant(_)),
+            "the ancestor ran at epoch 5");
+        ledger.allocate(5, HOLDER, key(3)).await.unwrap();
+        assert!(ledger.condemn_as(Condemnation::AtDeadline, 1, ERASER, key(2), Timestamp(10), &sign_test_grant).await.is_err(),
+            "a tenure below the installed epoch is still fenced");
+        for generation in [2, 3] {
+            let condemned = ledger.condemn_under(Condemnation::AtDeadline, ErasureAuthority::Descendant, ERASER, key(generation),
+                Timestamp(10), &sign_test_grant).await.unwrap();
+            assert!(matches!(condemned, Condemned::Grant(_)), "generation {generation}, allocated by the ancestor or not");
+        }
     }
 
     #[tokio::test]

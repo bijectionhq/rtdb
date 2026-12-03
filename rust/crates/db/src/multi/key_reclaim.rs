@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use rtdb_format::journal::{GrantAnchor, GrantKey, Record};
 use rtdb_index::fold_meta::FoldMetaEffect;
-use rtdb_storage::reclaim::key_ledger::{Condemnation, Condemned, GrantSignature, KeyLedger, SignedGrant};
+use rtdb_storage::reclaim::key_ledger::{Condemnation, Condemned, ErasureAuthority, GrantSignature, KeyLedger, SignedGrant};
 use rtdb_types::{AnomalyCategory, Result, Timestamp, kernel::{Incarnation, KeyName}};
 
 use super::{MultiDatabase, Tenure, no_writer};
@@ -29,9 +29,20 @@ pub struct ReclaimedKeys {
 pub trait ErasureObserver: Send + Sync {
     fn forced_unreadable(&self, database: uuid::Uuid, generation: u64, incarnations: &[uuid::Uuid]);
 
-    /// Told when the live databases `holders`, outside `eraser`'s family, still reach `object`, an ancestor's copy
-    /// `eraser`'s erase superseded, at or after its destroy time.
-    fn copy_retained(&self, _eraser: uuid::Uuid, _object: &str, _holders: &[uuid::Uuid]) {}
+    /// Told when `holder`, a database outside `eraser`'s family, still reaches `object`, an ancestor's copy `eraser`'s
+    /// erase superseded, at or after its destroy time.
+    fn copy_retained(&self, _eraser: uuid::Uuid, _object: &str, _holder: uuid::Uuid, _retention: CopyRetention) {}
+}
+
+/// Why a database outside an eraser's family still holds a copy the erase superseded.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CopyRetention {
+    /// A live database holds it through its own registered, pinned or tombstoned roots: the copy is that database's,
+    /// and only a family-wide erase would reach it.
+    Expected,
+    /// Nothing the erase scope admits explains it: the holder has been disposed, or no root its registry records for it
+    /// names the copy's generation, as when only a lease the registry no longer backs reaches it.
+    Miss,
 }
 
 impl MultiDatabase {
@@ -92,7 +103,7 @@ impl MultiDatabase {
                     let cache = super::page_cache(self.options.cache_bytes, &self.options.memory);
                     namers.extend(crate::domain::custody_readers(&self.store, cache, self.options.database, group).await?);
                 }
-                let Some(signed) = skip_busy(self.condemn_anchored(tenure, &ledgers.database, key, producer, now, &sign, condemnation).await)?
+                let Some(signed) = skip_busy(self.condemn_anchored(tenure, &ledgers.database, key, producer, now, &sign, condemnation, ErasureAuthority::Tenure(tenure.epoch.0)).await)?
                     .flatten() else { continue };
                 vault.destroy(group, &signed.grant).await?;
                 self.options.units.forget_custody(*self.options.database.as_bytes(), group);
@@ -145,7 +156,7 @@ impl MultiDatabase {
                 }
                 let namers: Vec<uuid::Uuid> = namers.into_iter().collect();
                 let condemnation = if forced { Condemnation::AtDeadline } else { Condemnation::Clean };
-                if let Some(signed) = skip_busy(self.condemn_anchored(tenure, &ledgers.domain, old, producer, now, &sign, condemnation).await)?.flatten() {
+                if let Some(signed) = skip_busy(self.condemn_anchored(tenure, &ledgers.domain, old, producer, now, &sign, condemnation, ErasureAuthority::Tenure(tenure.epoch.0)).await)?.flatten() {
                     self.force_destroy_retired_generation(&signed.grant).await?;
                     ledgers.domain.settle(&signed.grant).await?;
                     self.settle_anchor(tenure, grant_digest(&signed.message)).await?;
@@ -167,16 +178,29 @@ impl MultiDatabase {
         let storage = self.options.domain_storage.clone();
         storage.erase_condemned(Some(self.options.database)).await?;
         for (generation, _) in storage.ancestor_generations_due(self.options.database, producer).await? {
-            let Some(signed) = skip_busy(self.condemn_anchored(tenure, ledger, generation, producer, now, sign, Condemnation::AtDeadline).await)?
-                .flatten() else { continue };
-            self.stream.keys.service().destroy(&signed.grant).await?;
-            self.options.units.forget_generation(generation);
-            ledger.settle(&signed.grant).await?;
-            self.settle_anchor(tenure, grant_digest(&signed.message)).await?;
-            tracing::info!(database = %self.options.database, ancestor = ?generation.domain, generation = generation.generation,
-                "Destroyed an ancestor generation that only this database's erased copies needed");
+            let destroyed: Result<()> = async {
+                let condemned = self.condemn_anchored(tenure, ledger, generation, producer, now, sign, Condemnation::AtDeadline,
+                    ErasureAuthority::Descendant).await?;
+                let Some(signed) = condemned else { return Ok(()) };
+                self.stream.keys.service().destroy(&signed.grant).await?;
+                self.options.units.forget_generation(generation);
+                ledger.settle(&signed.grant).await?;
+                self.settle_anchor(tenure, grant_digest(&signed.message)).await
+            }.await;
+            match destroyed {
+                Ok(()) => tracing::info!(database = %self.options.database, ancestor = ?generation.domain, generation = generation.generation,
+                    "Destroyed an ancestor generation that only this database's erased copies needed"),
+                Err(error) => {
+                    tracing::error!(
+                        metric = "rtdb_erasure_ancestor_generation_refused", database = %self.options.database,
+                        ancestor = ?generation.domain, generation = generation.generation, code = %error.code, %error,
+                        "An ended ancestor's generation could not be destroyed by its erase's destroy time; it stays owed",
+                    );
+                    storage.mark_destroy_refused(self.options.database, generation).await?;
+                }
+            }
         }
-        Ok(())
+        storage.forget_settled_copies().await
     }
 
     fn report_forced_unreadable(&self, generation: u64, namers: &[uuid::Uuid]) {
@@ -194,9 +218,10 @@ impl MultiDatabase {
     /// Condemns `key` in `ledger` once the fold anchors its grant, appending the anchor first unless a pass a crash cut
     /// short already did. The grant is returned only once it passes `check_grant`; `None` where the key was settled
     /// earlier, whose anchor is then settled too.
+    #[allow(clippy::too_many_arguments)]
     async fn condemn_anchored(
         &mut self, tenure: Tenure, ledger: &KeyLedger, key: KeyName, producer: Incarnation, now: Timestamp, sign: Sign<'_>,
-        condemnation: Condemnation,
+        condemnation: Condemnation, authority: ErasureAuthority,
     ) -> Result<Option<SignedGrant>> {
         let digest = grant_digest(&ledger.grant_message(key));
         if !self.state().transactions.head().meta.grant_anchored(&digest) {
@@ -205,7 +230,7 @@ impl MultiDatabase {
             };
             self.append_anchor(tenure, anchor).await?;
         }
-        match ledger.condemn_as(condemnation, tenure.epoch.0, producer, key, now, sign).await? {
+        match ledger.condemn_under(condemnation, authority, producer, key, now, sign).await? {
             Condemned::Grant(signed) => {
                 check_grant(&self.state().transactions.head().meta, &signed)?;
                 Ok(Some(signed))

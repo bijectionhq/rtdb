@@ -28,6 +28,9 @@ struct Condemned {
     deleted: bool,
     /// The databases outside the erasers' families that still reached it at or after its destroy time.
     held_by: BTreeSet<Uuid>,
+    /// Its generation's destroy was refused after the copy was deleted, so the generation is still owed.
+    #[serde(default)]
+    destroy_refused: bool,
 }
 
 impl Condemned {
@@ -83,7 +86,7 @@ pub(crate) async fn condemn_copies(
         for (key, sealed) in files {
             let entry = copies.entry(key.as_str().to_owned()).or_insert_with(|| Condemned {
                 erase_by: erase_by.0, erasers: BTreeSet::new(), sealed: sealed.map(|key| (key.domain.0, key.generation)),
-                deleted: false, held_by: BTreeSet::new(),
+                deleted: false, held_by: BTreeSet::new(), destroy_refused: false,
             });
             entry.erase_by = entry.erase_by.min(erase_by.0);
             entry.erasers.insert(eraser);
@@ -91,11 +94,12 @@ pub(crate) async fn condemn_copies(
     }).await
 }
 
-/// The earliest destroy time of a copy `eraser` condemned that is neither deleted nor already left to collection.
+/// The earliest destroy time of a copy `eraser` condemned that is neither deleted nor already left to collection, or
+/// whose generation's destroy was refused.
 pub(crate) async fn copies_owed(store: &dyn ObjectStore, eraser: Uuid) -> Result<Option<Timestamp>> {
     let copies = decode(ledger().read(store).await?.bytes.as_ref())?;
     Ok(copies.values()
-        .filter(|copy| copy.erasers.contains(&eraser) && !copy.deleted && copy.held_by.is_empty())
+        .filter(|copy| copy.erasers.contains(&eraser) && (!copy.deleted && copy.held_by.is_empty() || copy.destroy_refused))
         .map(|copy| destroy_by(Timestamp(copy.erase_by)))
         .min())
 }
@@ -211,7 +215,10 @@ impl DomainStorage {
         let due: Vec<(String, Condemned)> = copies.into_iter()
             .filter(|(_, copy)| copy.due(now) && eraser.is_none_or(|eraser| copy.erasers.contains(&eraser)))
             .collect();
-        if due.is_empty() { return Ok(0); }
+        if due.is_empty() {
+            self.forget_settled_copies().await?;
+            return Ok(0);
+        }
         let mut holders = self.holders().await?;
         let mut deleted = 0;
         for (name, copy) in due {
@@ -233,7 +240,10 @@ impl DomainStorage {
                 continue;
             }
             if holding != copy.held_by {
-                self.report_copy_retained(&copy, &name, &holding);
+                for holder in holding.difference(&copy.held_by) {
+                    let retention = self.retention_of(*holder, copy.generation()).await?;
+                    self.report_copy_retained(&copy, &name, *holder, retention);
+                }
             }
             update(store, |copies| if let Some(entry) = copies.get_mut(&name).filter(|entry| !entry.deleted) {
                 entry.held_by = holding.clone();
@@ -243,21 +253,53 @@ impl DomainStorage {
         Ok(deleted)
     }
 
-    fn report_copy_retained(&self, copy: &Condemned, object: &str, holding: &BTreeSet<Uuid>) {
-        let holders: Vec<Uuid> = holding.iter().copied().collect();
+    /// Whether `holder` keeps a copy sealed under `generation` as the erase scope expects: live, and with a registered,
+    /// pinned or walked tombstoned root that names the generation.
+    async fn retention_of(&self, holder: Uuid, generation: Option<KeyName>) -> Result<crate::CopyRetention> {
+        let store = self.store.as_ref();
+        if crate::domain::disposed(store, holder).await? { return Ok(crate::CopyRetention::Miss); }
+        let (retention, now) = (self.retention(), (self.options.clock)().0);
+        let names = |(_, _, keys): &RegisteredRoot| generation.is_none_or(|generation| keys.contains(&generation));
+        let mut named = false;
+        for (inc, registry) in registries(store).await? {
+            named |= if inc == holder {
+                registry.walked(retention, now).any(names)
+            } else {
+                registry.pins.iter().filter(|pin| pin.child == holder).any(|pin| names(&pin.root))
+            };
+        }
+        Ok(if named { crate::CopyRetention::Expected } else { crate::CopyRetention::Miss })
+    }
+
+    fn report_copy_retained(&self, copy: &Condemned, object: &str, holder: Uuid, retention: crate::CopyRetention) {
         for eraser in &copy.erasers {
-            tracing::error!(
-                metric = "rtdb_erasure_copy_retained", eraser = %eraser, object, holders = ?holders,
-                "A live database outside the eraser's family still reaches an ancestor's copy the erase superseded; it keeps the copy until it erases it itself",
-            );
+            match retention {
+                crate::CopyRetention::Expected => tracing::info!(
+                    eraser = %eraser, object, holder = %holder,
+                    "A live database outside the eraser's family keeps its own copy of erased rows; a family-wide erase would reach it",
+                ),
+                crate::CopyRetention::Miss => tracing::error!(
+                    metric = "rtdb_erasure_copy_retained", eraser = %eraser, object, holder = %holder,
+                    "A copy the erase superseded is held by a database the erase scope does not explain: disposed, or reaching it through no root its registry records",
+                ),
+            }
             if let Some(observer) = &self.options.erasure_observer {
-                observer.copy_retained(*eraser, object, &holders);
+                observer.copy_retained(*eraser, object, holder, retention);
             }
         }
     }
 
+    /// Records that destroying `generation` for `eraser` was refused, so that the eraser still owes it.
+    pub(crate) async fn mark_destroy_refused(&self, eraser: Uuid, generation: KeyName) -> Result<()> {
+        update(self.store.as_ref(), |copies| {
+            for copy in copies.values_mut() {
+                if copy.erasers.contains(&eraser) && copy.generation() == Some(generation) { copy.destroy_refused = true; }
+            }
+        }).await
+    }
+
     /// Drops the deleted copies whose generation is gone or never sealed them.
-    async fn forget_settled_copies(&self) -> Result<()> {
+    pub(crate) async fn forget_settled_copies(&self) -> Result<()> {
         let copies = decode(ledger().read(self.store.as_ref()).await?.bytes.as_ref())?;
         let mut settled = BTreeSet::new();
         for (name, copy) in &copies {
@@ -286,6 +328,9 @@ impl DomainStorage {
             *by = (*by).min(copy.erase_by);
         }
         candidates.retain(|_, erase_by| now >= destroy_by(Timestamp(*erase_by)).0);
+        // Only an ended ancestor's generation is ungoverned: a live one's rotations destroy its own.
+        let ended_domains: BTreeSet<Incarnation> = self.disposed_incarnations().await?.into_iter().map(crate::head::incarnation).collect();
+        candidates.retain(|generation, _| ended_domains.contains(&generation.domain));
         // A copy not yet deleted under the same generation still needs it.
         candidates.retain(|generation, _| !copies.values().any(|copy| !copy.deleted && copy.generation() == Some(*generation)));
         if candidates.is_empty() { return Ok(Vec::new()); }

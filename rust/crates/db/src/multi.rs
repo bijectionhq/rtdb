@@ -52,7 +52,7 @@ pub use pipeline::WritePipeline;
 use pipeline::{Append, AttemptError, Planned, receipt_for};
 use rotation::ArmedRotation;
 pub use rotation::RotationReceipt;
-pub use key_reclaim::{ErasureObserver, ReclaimedKeys};
+pub use key_reclaim::{CopyRetention, ErasureObserver, ReclaimedKeys};
 pub use timed_store::{TimedStoreAppend, TimedStoreAuthorizer, TimedStoreCommitment, TimedStoreReceipt};
 pub use store_hold::{StoreReadTurn, StoreVersionHold, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest};
 
