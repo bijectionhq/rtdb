@@ -30,7 +30,9 @@ pub fn cell_boundary(recency: Timestamp, width: i64) -> Result<Timestamp> {
 
 pub fn cell_width(rows: usize, minimum: Timestamp, maximum: Timestamp, page_size: usize) -> Result<Option<i64>> {
     for width in [6 * 3_600_000_000, 24 * 3_600_000_000] {
-        let count = i128::from(cell_boundary(maximum, width)?.0 / width) - i128::from(cell_boundary(minimum, width)?.0 / width) + 1;
+        let Ok(last) = cell_boundary(maximum, width) else { continue; };
+        let first = cell_boundary(minimum, width)?;
+        let count = i128::from(last.0 / width) - i128::from(first.0 / width) + 1;
         if rows as i128 >= 4 * page_size as i128 * count { return Ok(Some(width)); }
     }
     Ok(None)
@@ -369,4 +371,17 @@ fn normalize_pages(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod recency_cell_tests {
+    use super::*;
+
+    #[test]
+    fn layout_keeps_the_legacy_upper_bound_without_a_representable_next_cell() {
+        let near_max = Timestamp(Timestamp::MAX.0 - 1);
+        assert_eq!(cell_width(32, near_max, near_max, 1).unwrap(), None);
+        let exact_six_hour_boundary = Timestamp(6 * 3_600_000_000);
+        assert_eq!(cell_width(32, exact_six_hour_boundary, exact_six_hour_boundary, 1).unwrap(), Some(6 * 3_600_000_000));
+    }
 }

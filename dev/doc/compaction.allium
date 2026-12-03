@@ -132,18 +132,6 @@ entity CompactionJob {
 }
 
 ------------------------------------------------------------
--- Config
-------------------------------------------------------------
-
-config {
-    -- See: api/CompactorConfig.kt
-    -- `compactor.optIn221`, or env `XTDB_COMPACTOR_221_OPT_IN`.
-    -- Whether this node's compactor writes v2.2.1's historical-file format: `_recency` in its historical outputs, and `_iid` run-end encoded.
-    -- TODO(#6263): recency branching won't need the opt-in.
-    opt_in_221: Boolean = false
-}
-
-------------------------------------------------------------
 -- Compaction Algorithm
 ------------------------------------------------------------
 
@@ -194,13 +182,15 @@ config {
 -- The behaviour differs depending on the compaction type:
 --   L0 → L1C/L1H: recency is calculated for each event through bitemporal resolution.
 --     Events with recency = ∞ go to the current output file.
---     Events with finite recency are routed to historical output files, partitioned into weekly buckets.
+--     Finite recency with a representable partition ceiling routes to its historical partition.
+--     A finite bound with an unrepresentable historical partition ceiling routes to the current file.
 --     Native compaction assigns infinite recency to an erase marker and surviving events that share its exact entity key and system time, preserving their merge order in the current output.
---     With `opt_in_221` on, every row of a historical output file carries the recency computed for it in a `_recency` column; current output files carry none.
+--     Every historical output row carries its computed bound in `_recency`.
+--     Current output rows omit the recency column.
 --   All other compactions: recency from the input file's trie key is preserved into a single output file.
 --     Recency is never recomputed above L1H.
---     With `opt_in_221` on, a historical output carries `_recency` through only when every input file carries it; otherwise it carries none.
---   With `opt_in_221` off, no output file carries `_recency`.
+--     A historical output preserves each stored recency bound.
+--     A historical input without a stored row bound supplies its inclusive partition ceiling.
 --
 -- At the end of each merge task (i.e. for each IID path prefix), accumulated rows for a spilled output are flushed to a temporary file on disk.
 -- A retention candidate that exceeds the row or byte ceiling spills after writing the retained prefix in merge-task order.
@@ -232,7 +222,7 @@ config {
 --
 -- == IID layout ==
 --
--- With `opt_in_221` on, `_iid` in every historical output data file is run-end encoded.
+-- The `_iid` column in every historical output is run-end encoded.
 -- A historical output file is one with a recency: a weekly `r<date>` file, including a Preserve-recency merge whose recency is non-null.
 -- A current output file (recency null, `rc`) always stores `_iid` as a plain 16-byte fixed-size binary column.
 -- The encoding is int32 run-ends over 16-byte fixed-size binary values, with one run per consecutive equal IID within a page.
@@ -246,7 +236,6 @@ config {
 -- An ERASE contributes all valid time to the header summary.
 -- A position range covers every row's assigned history position and is unknown if any row lacks an authenticated position.
 -- When a page summary is complete, it is retained for the metadata file and temporary allocations for scanning the page are released.
--- With the setting off, `_iid` is a plain 16-byte fixed-size binary column.
 --
 -- == Upload ==
 --
@@ -301,23 +290,15 @@ contract OutputSegmentLayout {
         -- The numeric statistic is that epoch day multiplied by seconds per day.
 
     @invariant HistoricalRowsCarryComputedRecency
-        -- With `opt_in_221` on, a job that partitions by recency (L0 → L1C + L1H) writes, for every row of each historical (L1H) output, the recency the merge computes for that row into a `_recency` column.
-        -- Its current (L1C) output carries no `_recency` column.
+        -- A job that partitions by recency records the computed bound for every historical row in `_recency`.
+        -- The current output uses plain IIDs and omits the recency column.
 
-    @invariant RecencyCarriedOnlyWhenEveryInputCarriesIt
-        -- With `opt_in_221` on, a job over historical inputs that preserves recency (L1H → L2H and up) copies `_recency` through only when every input file carries it.
-        -- Otherwise its output carries none.
-        -- Recency is never recomputed above L1H.
-
-    @invariant NoRecencyWrittenWhenBranchingOff
-        -- With `opt_in_221` off, no output file carries `_recency`: an L0 → L1C + L1H job writes none, and a historical merge drops it even when every input carries it.
-        -- The output uses plain IIDs and omits the recency column.
-
-    @invariant FilesReadableWhateverTheSetting
-        -- Every node reads files with and without `_recency`, whatever its `opt_in_221` setting.
+    @invariant HistoricalRowsKeepRecencyUpperBounds
+        -- A merge of historical inputs preserves each stored row bound.
+        -- A historical file with no stored row bound supplies its inclusive partition ceiling.
 
     @invariant RecencyCellLayout
-        -- A file whose data carries `_recency` branches on recency once, at the IID path its part fixes, into time cells of one width.
+        -- A historical file with a representable width chosen by CellWidth branches on recency once at its fixed IID path.
         -- A cell of width w holds the rows whose recency r has ceil(r / w) * w as its boundary, and is keyed by that boundary, an inclusive upper bound.
         -- Its buckets ascend by key, and only cells holding rows appear.
         -- Above the branch, the trie has one IID branch per level of the part, each with the part's child alone.

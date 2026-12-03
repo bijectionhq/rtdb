@@ -125,6 +125,12 @@ const RETAINED_MERGE_TASKS: usize = 16;
 struct OutputSchema { put: Option<Arc<StructFields<LogicalType>>>, iid_encoding: Option<RunEndWidth>, recency: bool, keyed: bool, topology: bool, include_origins: bool, include_positions: bool, redacted_leg: bool }
 
 impl OutputSchema {
+    fn with_recency_layout(mut self, partition: Option<CivilDate>) -> Self {
+        self.recency = partition.is_some();
+        self.iid_encoding = self.recency.then_some(RunEndWidth::I32);
+        self
+    }
+
     fn supports_retention(&self) -> bool {
         // The spill codec can rewrite nested union slots before the final writer reads them.
         self.put.as_ref().is_none_or(|fields| {
@@ -762,7 +768,6 @@ impl SegmentCompactor {
             matches!(op.data_type(), DataType::Union(fields, _) if fields.iter().any(|(_, field)| field.name() == "redacted"))
         }));
         let put = merged_put_schema(&inputs)?.map(Arc::new);
-        let carry = self.config.within_file_recency_branching && job.output.recency().is_some() && inputs.iter().all(|input| input.data.reader.schema().index_of("_recency").is_ok());
         let tasks = planner::plan(&metadata, &job.part)?;
         drop(metadata);
         let mut sources: Vec<_> = (0..inputs.len()).collect();
@@ -773,9 +778,8 @@ impl SegmentCompactor {
         }
         let initial_recency = if job.recency_mode == RecencyMode::Partition { None } else { job.output.recency() };
         let initial_schema = OutputSchema {
-            put, iid_encoding: (self.config.run_end_encoded_iids && initial_recency.is_some()).then_some(RunEndWidth::I32),
-            recency: job.recency_mode == RecencyMode::Preserve && carry, keyed, topology, include_origins, include_positions, redacted_leg,
-        };
+            put, iid_encoding: None, recency: false, keyed, topology, include_origins, include_positions, redacted_leg,
+        }.with_recency_layout(initial_recency);
         let retain_multiple = job.recency_mode == RecencyMode::Preserve
             && (2..=RETAINED_MERGE_TASKS).contains(&tasks.len());
         let mut retain = initial_schema.supports_retention() && (tasks.len() == 1 || retain_multiple);
@@ -801,6 +805,9 @@ impl SegmentCompactor {
     async fn merge_tasks(&self, job: &CompactionJob, inputs: &mut [InputSegment], plan: &MergePlan, initial: MergeOutput,
         cancellation: &CancellationToken) -> Result<Vec<MergeOutput>> {
         let positioned_history = TableRef::owned_schema(&job.table.schema);
+        let historical_ceiling = initial.recency.map(|date| {
+            partition_ceiling(date).ok_or_else(|| crate::invalid("Historical output partition is outside the timestamp range"))
+        }).transpose()?;
         let mut outputs = vec![initial];
         for task in &plan.tasks {
             if cancellation.is_cancelled() { return Err(crate::closed()); }
@@ -865,19 +872,19 @@ impl SegmentCompactor {
                 } else if event.position.is_some() || event.commit_position != 0 || event.op == EventOp::Redacted {
                     recency = recency.max(event.system_from);
                 }
-                let target = if job.recency_mode == RecencyMode::Partition && recency != Timestamp::MAX {
-                    let date = recency_partition(recency, self.config.recency_partition)?;
+                let date = if job.recency_mode == RecencyMode::Partition {
+                    historical_partition(recency, self.config.recency_partition)?
+                } else {
+                    None
+                };
+                let target = if let Some(date) = date {
                     if let Some(index) = outputs.iter().position(|output| output.recency == Some(date)) { index }
                     else {
                         if matches!(outputs[0].pages, MergePages::Retained(_)) {
                             outputs[0].start_spill(&self.config, &self.memory, cancellation)?;
                         }
                         let index = outputs.len();
-                        let schema = OutputSchema {
-                            iid_encoding: self.config.run_end_encoded_iids.then_some(RunEndWidth::I32),
-                            recency: self.config.within_file_recency_branching,
-                            ..outputs[0].schema.clone()
-                        };
+                        let schema = outputs[0].schema.clone().with_recency_layout(Some(date));
                         let directory = outputs[0].path.parent().ok_or_else(|| crate::invalid("Merge path has no parent"))?;
                         let mut output = MergeOutput::pending(directory.join(format!("merged-{index}.arrow")), Some(date), &job.part, schema);
                         output.start_spill(&self.config, &self.memory, cancellation)?;
@@ -887,7 +894,15 @@ impl SegmentCompactor {
                 } else { 0 };
                 bucket_charges.push(self.memory.reserve(row_bytes(event)?.checked_mul(2).ok_or_else(|| crate::invalid("Output row allocation overflow"))?)?);
                 let mut event = event.clone();
-                event.recency = if outputs[target].schema.recency { Some(if job.recency_mode == RecencyMode::Partition { recency } else { event.recency.ok_or_else(|| crate::invalid("Historical input lost recency"))? }) } else { None };
+                event.recency = match (outputs[target].schema.recency, job.recency_mode) {
+                    (false, _) => None,
+                    (true, RecencyMode::Partition) => Some(recency),
+                    (true, RecencyMode::Preserve) => {
+                        let ceiling = historical_ceiling.ok_or_else(|| crate::invalid("Historical output has no recency ceiling"))?;
+                        let source = &inputs[task.pages[stream].segment];
+                        Some(preserved_recency(event.recency, source.key.recency(), ceiling)?)
+                    }
+                };
                 buckets.entry(target).or_default().push(event);
             }
             drop(states);
@@ -898,6 +913,30 @@ impl SegmentCompactor {
         }
         Ok(outputs)
     }
+}
+
+fn partition_ceiling(date: CivilDate) -> Option<Timestamp> {
+    if date.year() < 0 {
+        return None;
+    }
+    date.epoch_day().checked_mul(86_400_000_000).map(Timestamp)
+}
+
+fn historical_partition(recency: Timestamp, partition: RecencyPartition) -> Result<Option<CivilDate>> {
+    if recency == Timestamp::MAX {
+        return Ok(None);
+    }
+    let date = recency_partition(recency, partition)?;
+    Ok(partition_ceiling(date).map(|_| date))
+}
+
+fn preserved_recency(stored: Option<Timestamp>, source: Option<CivilDate>, ceiling: Timestamp) -> Result<Timestamp> {
+    let bound = stored.or_else(|| source.and_then(partition_ceiling))
+        .ok_or_else(|| crate::invalid("Historical input has no representable recency bound"))?;
+    if bound > ceiling {
+        return Err(crate::invalid("Historical recency exceeds the output partition"));
+    }
+    Ok(bound)
 }
 
 impl MergeOutput {
@@ -993,6 +1032,35 @@ mod tests {
     use rtdb_format::data::StoredOperation;
     use rtdb_format::data::{StoredEvent, build_event_batch};
     use rtdb_types::{Iid, Value};
+
+    #[test]
+    fn layout_uses_recency_and_iid_runs_for_every_historical_partition() {
+        let plain = OutputSchema { put: None, iid_encoding: None, recency: false, keyed: false,
+            topology: false, include_origins: false, include_positions: false, redacted_leg: false };
+        let partition = CivilDate::from_ymd(1970, 1, 5).unwrap();
+        let historical = plain.clone().with_recency_layout(Some(partition)).schema().unwrap();
+        let current = plain.with_recency_layout(None).schema().unwrap();
+        assert!(historical.field_with_name("_recency").is_ok());
+        assert!(matches!(historical.field_with_name("_iid").unwrap().data_type(), DataType::RunEndEncoded(_, _)));
+        assert!(current.field_with_name("_recency").is_err());
+        assert_eq!(current.field_with_name("_iid").unwrap().data_type(), &DataType::FixedSizeBinary(16));
+    }
+
+    #[test]
+    fn layout_preserves_stored_recency_and_fills_an_unknown_bound_from_the_source() {
+        let source = CivilDate::from_ymd(1970, 1, 5).unwrap();
+        let ceiling = Timestamp(4 * 86_400_000_000);
+        assert_eq!(preserved_recency(Some(Timestamp(17)), Some(source), ceiling).unwrap(), Timestamp(17));
+        assert_eq!(preserved_recency(None, Some(source), ceiling).unwrap(), ceiling);
+        assert!(preserved_recency(Some(Timestamp(ceiling.0 + 1)), Some(source), ceiling).is_err());
+    }
+
+    #[test]
+    fn layout_keeps_an_unrepresentable_historical_partition_current() {
+        assert_eq!(historical_partition(Timestamp(Timestamp::MAX.0 - 1), RecencyPartition::Week).unwrap(), None);
+        assert_eq!(historical_partition(Timestamp(1), RecencyPartition::Week).unwrap(),
+            Some(CivilDate::from_ymd(1970, 1, 5).unwrap()));
+    }
 
     #[test]
     fn default_compaction_spill_has_no_fixed_disk_quota() {
