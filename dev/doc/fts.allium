@@ -259,6 +259,9 @@ rule SearchJobRuns {
     -- Each row binds a field, analyzed term and run digest to its document frequency, maximum term frequency, minimum stored length, maximum unit term score and window range.
     -- Its immutable pages authenticate rows and carry the maximum unit term score of each subtree.
     -- Each term-directory build gives newly written pages identities unique to the attempt.
+    -- Every page, leaf or branch, holds its rows and fences only inside its sealed body, and the root reference reaches the leaves only through branch pages.
+    -- A page is named under its table's term-directory prefix by the digest of its plaintext, which embeds a random salt chosen once per build.
+    -- So no page name holds a term, a statistic or a digest that a guess at the page's rows could reproduce.
     -- A run addition or replacement can publish updated rows in the same ordered change as its run receipt, under a compare-and-set on the expected directory root and active run identities.
     -- The accepted term directory and its active run set are checkpointed together.
     -- The lane can rebuild a directory from the authenticated term summaries of the active runs.

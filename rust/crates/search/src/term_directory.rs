@@ -2,7 +2,7 @@ use std::{collections::{BTreeMap, btree_map::Entry}, ops::Range, sync::Arc};
 
 use arrow_array::{Array, StructArray, cast::AsArray, types::UInt32Type};
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
-use rtdb_format::cow_tree::{self, Edit, PageGeneration, PageStore, RootRef, Row, Summary};
+use rtdb_format::cow_tree::{self, Edit, PageStore, RootRef, Row, Summary};
 use rtdb_text::{Query, RankScorer};
 use rtdb_types::{Anomaly, Result};
 
@@ -157,8 +157,7 @@ impl TermEdits {
             });
         }
         lease.shrink_to(retained)?;
-        let generation = PageGeneration::Attempt(uuid::Uuid::new_v4());
-        let (root, _) = cow_tree::apply_admitted_with_generation(store, base, sorted, charge, &MaxUnitBound, generation).await?;
+        let (root, _) = cow_tree::apply_admitted(store, base, sorted, charge, &MaxUnitBound).await?;
         Ok(root)
     }
 }
@@ -339,6 +338,32 @@ mod tests {
 
         pages.0.lock().unwrap().insert(after.digest, Bytes::from_static(b"corrupt"));
         assert!(read_term(&pages, &after, 0, "report", &active, &memory).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn no_page_key_names_a_term_or_a_digest_a_guess_at_its_rows_reproduces() {
+        use rtdb_storage::{MemoryStore, ObjectStore, cache::BufferPool};
+
+        let memory = MemoryBudget::new(8 << 20);
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let slug = rtdb_format::keys::TableSlug::recorded("public$docs").unwrap();
+        let pages = rtdb_query::ObjectPageStore { store: Arc::clone(&store), storage: Arc::new(BufferPool::new(Arc::clone(&store), 1 << 20)),
+            prefix: rtdb_format::term_directory::page_prefix(&slug) };
+        let build = async || {
+            let before: std::collections::BTreeSet<_> = store.list(None).await.unwrap().into_iter().map(|object| object.key).collect();
+            let mut edits = TermEdits::new(&memory).unwrap();
+            edits.record(0, "zanzibarconfidential", [1; 32], Some(stats(1, 1, 1))).unwrap();
+            edits.apply(&pages, None).await.unwrap().unwrap();
+            store.list(None).await.unwrap().into_iter().map(|object| object.key).filter(|key| !before.contains(key))
+                .collect::<std::collections::BTreeSet<_>>()
+        };
+        let first = build().await;
+        let second = build().await;
+        assert!(!first.is_empty());
+        for key in first.iter().chain(&second) {
+            assert!(!key.as_str().contains("zanzibar"), "{key} names a term");
+        }
+        assert!(first.is_disjoint(&second), "the same rows written twice take unrelated names");
     }
 
     #[tokio::test]

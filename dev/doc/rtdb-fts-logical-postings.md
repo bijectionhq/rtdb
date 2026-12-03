@@ -97,6 +97,8 @@ Each directory branch carries the largest unit score bound of its descendants.
 
 An update writes immutable pages for the affected paths and publishes the root together with the run addition or replacement.
 Each write attempt gives its new pages distinct digests, including when a rebuild produces the same rows, so a concurrent sweep of older pages cannot remove the rebuilt directory.
+The distinction is a random salt in every page the attempt writes, so a page's name, `tables/<slug>/term-directory/pages/<sha256 of the salted page>.arrow`, holds no term and cannot be reproduced from a guess at the page's rows.
+Terms, statistics and branch fences live only in the page bodies, which the deployment's store seals.
 Adoption compares the expected root and active run identities.
 A change from an older writer invalidates routing for its generation until the lane rebuilds it from the active runs.
 The checkpoint stores the active roots.

@@ -19,7 +19,7 @@ use arrow_ipc::{
 use arrow_schema::{DataType, Field, Schema, SchemaRef};
 use bytes::Bytes;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
-use rtdb_types::{kernel::Pos, Anomaly, AnomalyCategory, Result};
+use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use sha2::{Digest, Sha256};
 use uuid::{Uuid, Variant};
 
@@ -29,16 +29,10 @@ pub const MAX_LEAF_ROWS: usize = 2048;
 pub const MAX_FANOUT: usize = 64;
 const MAX_HEIGHT: u8 = 64;
 const MAX_PAGE_BYTES: u64 = 128 << 20;
-const PAGE_GENERATION: &str = "rtdb.cow-tree.generation";
+const PAGE_SALT: &str = "rtdb.cow-tree.salt";
 const ROOT_MAGIC: &[u8; 8] = b"RTDBCOW1";
 const ALLOCATED_ROOT_MAGIC: &[u8; 8] = b"RTDBCOW2";
 const ALLOCATION_BYTES: usize = 24;
-
-#[derive(Clone, Copy, Debug)]
-pub enum PageGeneration {
-    Position(Pos),
-    Attempt(Uuid),
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PageDigest(pub [u8; 32]);
@@ -275,7 +269,7 @@ fn binary<'a>(values: impl Iterator<Item = &'a [u8]>) -> BinaryArray {
     builder.finish()
 }
 
-fn encode(page: &Page, height: u8, generation: Option<PageGeneration>) -> Result<Bytes> {
+fn encode(page: &Page, height: u8, salt: Option<Uuid>) -> Result<Bytes> {
     let mut allocated = false;
     let columns: Vec<Arc<dyn Array>> = match page {
         Page::Leaf(rows) => vec![
@@ -316,15 +310,9 @@ fn encode(page: &Page, height: u8, generation: Option<PageGeneration>) -> Result
             columns
         }
     };
-    let schema = match generation {
-        Some(generation) => Arc::new(schema(height, allocated).as_ref().clone().with_metadata(
-            std::collections::HashMap::from([(
-                PAGE_GENERATION.to_owned(),
-                match generation {
-                    PageGeneration::Position(at) => at.0.to_string(),
-                    PageGeneration::Attempt(attempt) => attempt.to_string(),
-                },
-            )]),
+    let schema = match salt {
+        Some(salt) => Arc::new(schema(height, allocated).as_ref().clone().with_metadata(
+            std::collections::HashMap::from([(PAGE_SALT.to_owned(), salt.to_string())]),
         )),
         None => Arc::clone(schema(height, allocated)),
     };
@@ -469,10 +457,8 @@ fn decode_batch(bytes: Buffer, height: u8) -> Result<RecordBatch> {
             && (actual.metadata().len() != 1
                 || !actual
                     .metadata()
-                    .get(PAGE_GENERATION)
-                    .is_some_and(|generation| {
-                        generation.parse::<i64>().is_ok() || Uuid::parse_str(generation).is_ok()
-                    })))
+                    .get(PAGE_SALT)
+                    .is_some_and(|salt| Uuid::parse_str(salt).is_ok())))
     {
         return Err(invalid("Unexpected Arrow page layout"));
     }
@@ -712,9 +698,12 @@ struct Writer<'a> {
     admit_leaf_edits: bool,
 }
 
+/// How a build names the pages it writes.
 #[derive(Clone, Copy)]
 enum PageWrites {
-    Digest(Option<PageGeneration>),
+    /// By the digest of the page's plaintext, which embeds one random salt per build, so the name of a page cannot be
+    /// confirmed from a guess at its rows.
+    SaltedDigest(Uuid),
     Allocated,
 }
 
@@ -746,15 +735,15 @@ impl Writer<'_> {
         let _charge = self
             .memory
             .reserve(estimated.saturating_mul(3).saturating_add(4096))?;
-        let generation = match self.writes {
-            PageWrites::Digest(generation) => generation,
+        let salt = match self.writes {
+            PageWrites::SaltedDigest(salt) => Some(salt),
             PageWrites::Allocated => None,
         };
-        let bytes = encode(&page, height, generation)?;
+        let bytes = encode(&page, height, salt)?;
         let mut root = RootRef::legacy(digest(&bytes), bytes.len() as u64, height, summary);
         root.validate()?;
         match self.writes {
-            PageWrites::Digest(_) => {
+            PageWrites::SaltedDigest(_) => {
                 if old.is_none_or(|old| {
                     old.address != PageAddress::Digest || old.digest != root.digest
                 }) && !self.written.contains(&root.digest)
@@ -933,24 +922,14 @@ fn merge(rows: Vec<Row>, edits: &[Edit]) -> Vec<Row> {
     merged
 }
 
+/// Every page the build writes carries a fresh salt, so it never shares a digest with a page of another build, even
+/// one with the same rows.
 pub async fn apply(
     store: &dyn PageStore,
     base: Option<&RootRef>,
     edits: Vec<Edit>,
     summary: &dyn Summary,
     memory: &Arc<MemoryBudget>,
-) -> Result<(Option<RootRef>, Vec<PageDigest>)> {
-    apply_with_generation(store, base, edits, summary, memory, None).await
-}
-
-/// The generation distinguishes rewritten pages from pages with identical rows in earlier generations.
-pub async fn apply_with_generation(
-    store: &dyn PageStore,
-    base: Option<&RootRef>,
-    edits: Vec<Edit>,
-    summary: &dyn Summary,
-    memory: &Arc<MemoryBudget>,
-    generation: Option<PageGeneration>,
 ) -> Result<(Option<RootRef>, Vec<PageDigest>)> {
     apply_edits(
         store,
@@ -959,19 +938,18 @@ pub async fn apply_with_generation(
         None,
         summary,
         memory,
-        PageWrites::Digest(generation),
+        PageWrites::SaltedDigest(Uuid::new_v4()),
     )
     .await
 }
 
-/// Applies sorted edits whose key, value and vector allocations are already admitted.
-pub async fn apply_admitted_with_generation(
+/// Applies sorted edits whose key, value and vector allocations are already admitted, salted as [`apply`] is.
+pub async fn apply_admitted(
     store: &dyn PageStore,
     base: Option<&RootRef>,
     edits: Vec<Edit>,
     input: Arc<MemoryReservation>,
     summary: &dyn Summary,
-    generation: PageGeneration,
 ) -> Result<(Option<RootRef>, Vec<PageDigest>)> {
     let memory = Arc::clone(input.budget());
     apply_edits(
@@ -981,7 +959,7 @@ pub async fn apply_admitted_with_generation(
         Some(input),
         summary,
         &memory,
-        PageWrites::Digest(Some(generation)),
+        PageWrites::SaltedDigest(Uuid::new_v4()),
     )
     .await
 }
@@ -1052,7 +1030,7 @@ async fn apply_edits(
     if edits.is_empty() {
         return Ok((base.cloned(), Vec::new()));
     }
-    if matches!(writes, PageWrites::Digest(_))
+    if matches!(writes, PageWrites::SaltedDigest(_))
         && base.is_some_and(|root| root.address != PageAddress::Digest)
     {
         return Err(invalid(
@@ -1766,18 +1744,17 @@ mod tests {
     async fn retirement_skips_shared_pages_and_can_resume_after_a_leaf_is_released() {
         let store = Pages::default();
         let memory = MemoryBudget::new(16 << 20);
-        let (root, _) = apply_with_generation(
+        let (root, _) = apply(
             &store,
             None,
             (0..MAX_LEAF_ROWS + 1).map(put).collect(),
             &NoSummary,
             &memory,
-            Some(PageGeneration::Position(Pos(1))),
         )
         .await
         .unwrap();
         let root = root.unwrap();
-        let (next, _) = apply_with_generation(
+        let (next, _) = apply(
             &store,
             Some(&root),
             vec![Edit::Put(Row {
@@ -1786,7 +1763,6 @@ mod tests {
             })],
             &NoSummary,
             &memory,
-            Some(PageGeneration::Position(Pos(2))),
         )
         .await
         .unwrap();
