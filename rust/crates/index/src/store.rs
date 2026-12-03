@@ -44,6 +44,25 @@ pub const MAX_PAGE_ENTRIES: usize = 4096;
 
 pub fn store_table() -> TableRef { TableRef::new(STORE_SCHEMA, STORE_RELATION) }
 
+/// The store's order-preserving key index: one `_id`-keyed nomination each time a key becomes live. A range read
+/// visits it in IID order and point-reads each nominated key from [`store_table`].
+pub fn store_keys_table() -> TableRef { TableRef::new(STORE_SCHEMA, "keys") }
+
+/// A key's IID in [`store_keys_table`]: its first 16 bytes, zero-padded. Keys sharing those bytes share the IID and
+/// are told apart by the full key each nomination carries, so the index is read only as nominations, never as one
+/// entity's history.
+pub fn store_key_iid(key: &[u8]) -> Iid {
+    let mut iid = [0; 16];
+    let len = key.len().min(16);
+    iid[..len].copy_from_slice(&key[..len]);
+    Iid(iid)
+}
+
+/// The inclusive IID span of [`store_keys_table`] that holds every key of `[lo, hi)`; an empty `hi` is unbounded.
+pub fn store_key_span(lo: &[u8], hi: &[u8]) -> (Iid, Iid) {
+    (store_key_iid(lo), if hi.is_empty() { Iid::MAX } else { store_key_iid(hi) })
+}
+
 /// A half-open key range `[start, end)`. `None` leaves the end unbounded.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct KeyRange {
@@ -58,6 +77,16 @@ impl KeyRange {
             return Err(Anomaly::incorrect("rtdb.store/empty-range", "A key range must be nonempty"));
         }
         Ok(())
+    }
+
+    /// The part of this range a page resuming past `after` in the read's direction still reads, so that a page's
+    /// prefetch starts at its cursor rather than at the range's start.
+    pub fn page_range(&self, after: Option<&[u8]>, reverse: bool) -> KeyRange {
+        match after.filter(|after| self.contains(after)) {
+            Some(after) if reverse => KeyRange { start: self.start.clone(), end: Some(after.to_vec()) },
+            Some(after) => KeyRange { start: [after, &[0]].concat(), end: self.end.clone() },
+            None => self.clone(),
+        }
     }
 
     pub fn contains(&self, key: &[u8]) -> bool {
@@ -879,7 +908,8 @@ impl<'a> StoreView<'a> {
     pub(crate) fn entries(
         &self, range: &KeyRange, after: Option<&[u8]>, reverse: bool,
     ) -> Result<Box<dyn Iterator<Item = (&'a [u8], &'a [StoredEvent])> + 'a>> {
-        let all = self.reads.range(&store_table(), &range.start, range.end.as_deref().unwrap_or_default())?;
+        let read = range.page_range(after, reverse);
+        let all = self.reads.range(&store_table(), &read.start, read.end.as_deref().unwrap_or_default())?;
         let bounds = range.bounds(after, reverse);
         let entries = all.iter().filter(move |(key, _)| bounds.contains(key))
             .map(|(key, events)| (key.as_slice(), events.as_slice()));
@@ -1049,6 +1079,28 @@ mod tests {
             let end = if hi.is_empty() { self.0.len() } else { self.0.partition_point(|(key, _)| key.as_slice() < hi) };
             Ok(&self.0[start..end.max(start)])
         }
+    }
+
+    #[test]
+    fn the_key_index_span_of_a_range_holds_every_key_of_it_whatever_its_length() {
+        let keys: [&[u8]; 6] = [b"", b"a", b"a\0", b"abcdefghijklmnop", b"abcdefghijklmnopq", b"abcdefghijklmnoq"];
+        for window in keys.windows(2) {
+            assert!(store_key_iid(window[0]) <= store_key_iid(window[1]), "IID order follows key order");
+        }
+        let (lo, hi) = (b"abcdefghijklmnop".as_slice(), b"abcdefghijklmnoq".as_slice());
+        let (lower, upper) = store_key_span(lo, hi);
+        assert!(keys.iter().filter(|key| **key >= lo && **key < hi).all(|key| (lower..=upper).contains(&store_key_iid(key))));
+        assert_eq!(store_key_iid(b"abcdefghijklmnop"), store_key_iid(b"abcdefghijklmnopq"), "a longer key shares its prefix's IID");
+        assert_eq!(store_key_span(b"a", b"").1, Iid::MAX);
+    }
+
+    #[test]
+    fn a_page_reads_its_range_from_its_cursor() {
+        let range = KeyRange { start: b"a".to_vec(), end: Some(b"m".to_vec()) };
+        assert_eq!(range.page_range(None, false), range);
+        assert_eq!(range.page_range(Some(b"c"), false), KeyRange { start: b"c\0".to_vec(), end: Some(b"m".to_vec()) });
+        assert_eq!(range.page_range(Some(b"c"), true), KeyRange { start: b"a".to_vec(), end: Some(b"c".to_vec()) });
+        assert_eq!(range.page_range(Some(b"z"), false), range, "a cursor outside the range reads all of it");
     }
 
     #[test]

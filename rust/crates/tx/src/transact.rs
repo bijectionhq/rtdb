@@ -752,7 +752,7 @@ impl ResolvedTransact {
                 .and_then(|id| id.entity_id())
                 .map(|id| (table.clone(), id))),
             Effect::Delete { table, id, .. } => Some(Ok((table.clone(), id.clone()))),
-            Effect::Erase { .. } | Effect::Meta(_) | Effect::StoreReading(_) => None,
+            Effect::Erase { .. } | Effect::Meta(_) | Effect::StoreReading(_) | Effect::StoreKey(_) => None,
         }).collect()
     }
 

@@ -697,10 +697,8 @@ const STORE_PAGE_READ_BYTES: u64 = 8 << 20;
 
 /// One Store page at `cut`, read as a prefetched range of the store relation.
 pub async fn store_page(head: &HeadState, storage: &Arc<BufferPool>, at: Cut, read: &StoreRead) -> Result<StorePage> {
-    let range = &read.range;
-    let key = ReadKey::Range {
-        table: rtdb_index::store::store_table(), lo: range.start.clone(), hi: range.end.clone().unwrap_or_default(),
-    };
+    let range = read.range.page_range(read.after.as_deref(), read.reverse);
+    let key = ReadKey::Range { table: rtdb_index::store::store_table(), lo: range.start, hi: range.end.unwrap_or_default() };
     let reads = reads::read(head, storage, &BTreeSet::from([key]), at, STORE_PAGE_READ_BYTES).await?;
     StoreView::new(&reads, &head.meta, at).store_page(read)
 }

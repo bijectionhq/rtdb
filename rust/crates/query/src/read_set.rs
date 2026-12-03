@@ -4,7 +4,7 @@ use rtdb_index::{
     CatalogTrie, Snapshot, StoredEvent, StoredOperation,
     catalog::pressure::Admission,
     head::{Cut, HeadState},
-    store::StoreReads,
+    store::{StoreReads, store_key_span, store_keys_table, store_table},
 };
 use rtdb_storage::cache::BufferPool;
 use rtdb_temporal::time_map::{self, BATCHES, RECEIPTS, TimeLookup, batch_iid, receipt_iid};
@@ -296,6 +296,7 @@ impl<'a> Reader<'a> {
     }
 
     async fn range(&self, table: &TableRef, lo: &[u8], hi: &[u8], charge: &mut ChargeEvent<'_>) -> Result<Vec<(Vec<u8>, Vec<StoredEvent>)>> {
+        if *table == store_table() { return self.store_range(lo, hi, charge).await; }
         let mut scratch = self.memory.reserve(4096)?;
         let mut keys = BTreeMap::<Iid, Vec<u8>>::new();
         let mut held = 4096usize;
@@ -316,6 +317,30 @@ impl<'a> Reader<'a> {
             entries.push((key, self.events(table, (iid, iid), charge).await?));
         }
         entries.sort_by(|left, right| left.0.cmp(&right.0));
+        Ok(entries)
+    }
+
+    /// The store keys in `[lo, hi)`, in key order: the key index's nominations within the IIDs that can hold them,
+    /// filtered on the full key, then each key's events. Every event read, nominations included, is charged.
+    async fn store_range(&self, lo: &[u8], hi: &[u8], charge: &mut ChargeEvent<'_>) -> Result<Vec<(Vec<u8>, Vec<StoredEvent>)>> {
+        let mut keys = BTreeSet::<Vec<u8>>::new();
+        self.visit(&store_keys_table(), store_key_span(lo, hi), &mut |event| {
+            charge(&event)?;
+            if let StoredOperation::Put(cells) = &event.operation
+                && let Some(key) = cells.get("_id").and_then(key_bytes)
+                && key >= lo && (hi.is_empty() || key < hi)
+            {
+                keys.insert(key.to_vec());
+            }
+            Ok(())
+        }).await?;
+        let table = store_table();
+        let mut entries = Vec::with_capacity(keys.len());
+        for key in keys {
+            let iid = rtdb_types::EntityId::Binary(key.clone()).iid();
+            let events = self.events(&table, (iid, iid), charge).await?;
+            entries.push((key, events));
+        }
         Ok(entries)
     }
 

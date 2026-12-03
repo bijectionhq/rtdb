@@ -35,7 +35,9 @@ impl Candidate<'_> {
             let after = self.history(&table, &id)?;
             if table == store_table() {
                 let EntityId::Binary(key) = &id else { continue; };
-                if let Some((bucket, delta)) = size_change(key, value_len(&before, now), value_len(&after, now))? {
+                let (was, is) = (value_len(&before, now), value_len(&after, now));
+                if was.is_none() && is.is_some() { self.effects.push(Effect::StoreKey(key.clone())); }
+                if let Some((bucket, delta)) = size_change(key, was, is)? {
                     let sum = sizes.entry(bucket).or_default();
                     *sum = sum.plus(delta)?;
                 }

@@ -13,7 +13,7 @@ pub use rtdb_index::fold_meta::{FoldMeta, FoldMetaEffect};
 use rtdb_index::fold_meta::{CountRange, IndexDefinition};
 pub use rtdb_index::head::{Cut, HeadState};
 use rtdb_index::live::{StagedWrite, TransactionBuffer};
-use rtdb_index::store::{StoreReads, StoreView, store_table};
+use rtdb_index::store::{StoreReads, StoreView, store_key_iid, store_keys_table, store_table};
 pub use rtdb_query::read_set::{ReadKey, ReadSet};
 use rtdb_query::read_set::CountRange as CountKey;
 use rtdb_temporal::time_map::{RECEIPT_BODY, RECEIPT_KEY, RECEIPT_NAMESPACE, receipt_iid, receipts_columns};
@@ -211,6 +211,8 @@ pub enum Effect {
     Meta(FoldMetaEffect),
     /// A store append's raw clock sample, folded ahead of its rows.
     StoreReading(Timestamp),
+    /// A store key that became live, nominated in the order-preserving key index.
+    StoreKey(Vec<u8>),
 }
 
 impl Effect {
@@ -218,7 +220,7 @@ impl Effect {
         match self {
             Self::Put { table, cells, .. } => Some((table, cells.get("_id")?.entity_id().ok()?)),
             Self::Delete { table, id, .. } | Self::Erase { table, id } => Some((table, id.clone())),
-            Self::Meta(_) | Self::StoreReading(_) => None,
+            Self::Meta(_) | Self::StoreReading(_) | Self::StoreKey(_) => None,
         }
     }
 
@@ -226,7 +228,7 @@ impl Effect {
 
     /// Whether it is fold state its record's row writes moved, rather than a change of its own.
     pub(crate) fn is_tally(&self) -> bool {
-        matches!(self, Self::Meta(FoldMetaEffect::StoreSize { .. } | FoldMetaEffect::CountGroup { .. }))
+        matches!(self, Self::Meta(FoldMetaEffect::StoreSize { .. } | FoldMetaEffect::CountGroup { .. }) | Self::StoreKey(_))
     }
 }
 
@@ -246,6 +248,7 @@ pub(crate) fn stage(
     let mut meta = before.advance(cut)?;
     let mut system = super::system_tables::Changes::default();
     let mut labels = Vec::new();
+    let mut keys_declared = false;
     for effect in effects {
         match effect {
             // A marker row is addressed by its receipt IID, which `_id` alone would not derive.
@@ -259,6 +262,15 @@ pub(crate) fn stage(
             Effect::Delete { table, id, valid } => buffer.delete(table.clone(), id, *valid)?,
             Effect::Erase { table, id } => buffer.erase(table.clone(), id)?,
             Effect::StoreReading(reading) => meta = meta.record_store_reading(*reading)?,
+            Effect::StoreKey(key) => {
+                let table = store_keys_table();
+                if !std::mem::replace(&mut keys_declared, true) { buffer.declare_table(table.clone(), ["_id".to_owned()])?; }
+                buffer.append(table, StoredEvent {
+                    position: None, origin: None, entity_key: None, iid: store_key_iid(key), system_from: cut.system_time,
+                    commit_position: 0, valid_time: Interval::ALL,
+                    operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::Binary(key.clone()))])), recency: None,
+                })?;
+            }
             Effect::Meta(change) => {
                 if let FoldMetaEffect::Define { table, definition } = change {
                     buffer.declare_table(table.clone(), definition.schema.columns().into_keys())?;
