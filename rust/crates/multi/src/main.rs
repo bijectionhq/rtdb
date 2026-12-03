@@ -47,7 +47,8 @@ IDENTITY is --trust FILE and either --identity-url URL (the issuance function; n
 --certificate FILE --private-key FILE (a PKCS#8 DER key; the certificate is not renewed).\n\
 REGISTERS is file:PATH (a directory, for development) or s3://BUCKET/PREFIX (needs the `s3` feature).\n\
 An admin JSON request is one of {\"operation\":\"create\",\"name\":N,\"pool\":P}, drop, fork, restore (keep_undone),\n\
-move (to_pool), declare_loss (keepers, terminated, statement, confirmed) or route; see `control::Request`.\n\
+move (to_pool), declare_loss (keepers, terminated, statement, confirmed), route, set_history_window (window_secs,\n\
+at most 35 days) or restore_points; see `control::Request`.\n\
 A node or worker with a disk cache serves it to its zone's nodes and workers on --peer-cache-port (default 3003, on\n\
 the IP of --peer or --listen; 0 picks a free port) unless the configuration sets peerCache.enabled: false.\n";
 

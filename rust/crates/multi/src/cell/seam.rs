@@ -7,9 +7,12 @@
 
 use std::sync::Arc;
 
+use std::time::Duration;
+
 use bytes::Bytes;
 use rtdb_directory::{Db, DueKind, Millis};
 use rtdb_journal_logkeeper::log::{Head, Log, Lsn, Versioned};
+use serde::{Deserialize, Serialize};
 
 /// A boxed future of a port's answer.
 pub type Fut<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = rtdb_types::Result<T>> + Send + 'a>>;
@@ -39,6 +42,34 @@ pub struct ForkPoint {
     pub fork_root: Bytes,
 }
 
+/// The answer to a restore-points request (O7, SPEC §5.9): how far back an as-of read reaches, and the system times
+/// a fork or restore can land on now, reported apart.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RestorePoints {
+    pub readable_floor: ReadableFloor,
+    pub restorable: RestorableRange,
+}
+
+/// Storage's `history_floor()` and the history window in effect.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReadableFloor {
+    /// The earliest system time an as-of read reaches, UTC microseconds.
+    pub system_time_micros: i64,
+    /// The history window the database keeps, in seconds.
+    pub history_window_secs: u64,
+}
+
+/// Storage's `restorable_range()`: every system time from `from_micros` through `through_micros` (UTC microseconds,
+/// inclusive) is restorable.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RestorableRange {
+    pub from_micros: i64,
+    pub through_micros: i64,
+}
+
 /// One database this node writes: installed on a `Hot` head it won (storage's `MultiDatabase::open_writer(Won)`).
 pub trait Writer: Send + Sync {
     /// Stops admitting writes and waits until every append in flight is acknowledged or refused (move and drop step 1).
@@ -55,6 +86,13 @@ pub trait Writer: Send + Sync {
     /// The fork edge to `child`, then the root it starts from, as of `as_of_micros` or at the head, flushing when the
     /// cut is above the newest root (storage's `fork_root`). Storage refuses `rtdb/fork-depth` past its limit of 8.
     fn fork_root(&self, child: Db, as_of_micros: Option<i64>) -> Fut<'_, ForkPoint>;
+    /// O7: keep superseded versions for `window` of system time (storage's `set_history_window`, a journalled record).
+    /// Idempotent: the window already in effect appends nothing. Widening applies only going forward: history the old
+    /// window already let go stays gone. Storage refuses `rtdb.multi/history-window` past 35 days.
+    fn set_history_window(&self, window: Duration) -> Fut<'_, ()>;
+    /// The readable floor and the restorable range (storage's `history_floor`, `history_window` and
+    /// `restorable_range`). Reads the folded head; no flush and no hold.
+    fn restore_points(&self) -> Fut<'_, RestorePoints>;
     /// Every timer the database's fold owes now (storage's `MultiDatabase::due`).
     fn owed(&self) -> Fut<'_, Vec<Owed>>;
     /// Bytes above the newest root: the order of a reseal storm (§9 Q7), largest first.

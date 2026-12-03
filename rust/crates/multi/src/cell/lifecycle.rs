@@ -20,7 +20,7 @@ use rtdb_directory::{Cell, Db, DueKind, DueMarker, Millis, NodeId, Pool, Put, Re
 use rtdb_journal_logkeeper::log::{Head, HeadVersion, Log, LogError, Next, Versioned, WriterKey};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
-use super::seam::{Rooted, Storage, Writer};
+use super::seam::{RestorePoints, Rooted, Storage, Writer};
 use super::timers::{arm_owed, awake_marker};
 use super::{Logs, db_id, pool_id, pool_of};
 use rtdb_directory::now_ms;
@@ -609,6 +609,49 @@ impl CellLifecycle {
     }
 
     // ---------------------------------------------------------------------------------------------
+    // History window (O7)
+
+    /// O7: set `name`'s history window, on its writer. A parked database wakes for it: the window is a journalled
+    /// record, so a writer appends it. Bounds: `(0, 35 d]` ([`check_history_window`]). Widening applies only going
+    /// forward; history the old window already let go stays gone.
+    pub async fn set_history_window(&self, name: &str, window: Duration) -> Result<Outcome> {
+        check_history_window(window)?;
+        let writer = match self.on_writer(name).await? {
+            Ok(writer) => writer,
+            Err(outcome) => return Ok(outcome),
+        };
+        writer.set_history_window(window).await?;
+        Ok(Outcome::Done)
+    }
+
+    /// `name`'s readable floor and restorable range, read on its writer. A parked database wakes to answer: the range
+    /// needs the folded head and its batch times, which only an open database reads.
+    pub async fn restore_points(&self, name: &str) -> Result<(Outcome, Option<RestorePoints>)> {
+        let writer = match self.on_writer(name).await? {
+            Ok(writer) => writer,
+            Err(outcome) => return Ok((outcome, None)),
+        };
+        Ok((Outcome::Done, Some(writer.restore_points().await?)))
+    }
+
+    /// The writer of the database `name` binds, waking it here when it is parked or its `Hot` head names this node;
+    /// otherwise the outcome to answer (`Redirect` to the writer, `Gone`, `Elsewhere`).
+    async fn on_writer(&self, name: &str) -> Result<std::result::Result<Arc<dyn Writer>, Outcome>> {
+        let (db, _) = match self.bound(name).await? {
+            Ok(bound) => bound,
+            Err(outcome) => return Ok(Err(outcome)),
+        };
+        let turn = self.turn(db);
+        let _turn = turn.lock().await;
+        if let Some(writer) = self.writer(db) { return Ok(Ok(writer)); }
+        match self.wake_locked(db, false).await? {
+            Outcome::Writing { .. } => {}
+            other => return Ok(Err(other)),
+        }
+        Ok(Ok(self.writer(db).ok_or_else(not_writing)?))
+    }
+
+    // ---------------------------------------------------------------------------------------------
     // Declared loss
 
     /// Declared loss of `name`'s database `D`, an operator step (SPEC r4 §3.3, §9 Q11), never automatic:
@@ -696,6 +739,23 @@ pub(crate) fn log_error(error: LogError) -> Anomaly {
         LogError::Unavailable => AnomalyCategory::Unavailable,
     };
     Anomaly::new(category, "rtdb.multi/log", format!("{error:?}"))
+}
+
+/// The bounds of a history window (O7): more than zero (storage reads zero as "the default"), at most
+/// [`rtdb_db::MAX_HISTORY_WINDOW`] (35 days). The free tier's 1-day cap needs a tier flag, which the control plane does
+/// not have yet.
+pub fn check_history_window(window: Duration) -> Result<()> {
+    if window.is_zero() || window > rtdb_db::MAX_HISTORY_WINDOW {
+        return Err(Anomaly::incorrect("rtdb.multi/history-window", format!(
+            "A database's history window is more than 0 and at most 35 days ({} s); {} s was asked",
+            rtdb_db::MAX_HISTORY_WINDOW.as_secs(), window.as_secs(),
+        )));
+    }
+    Ok(())
+}
+
+fn not_writing() -> Anomaly {
+    Anomaly::new(AnomalyCategory::Unavailable, rtdb_node::NOT_HELD, "The database woke but its writer is not here; retry")
 }
 
 fn unknown(name: &str) -> Anomaly {

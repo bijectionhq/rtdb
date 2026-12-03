@@ -16,6 +16,8 @@
 //! | `move` | `route A → B` after `B` binds | `MoveOut` in A, `AdoptMoved` in B, then `MarkMoved` in A |
 //! | `declare_loss` | unchanged | `DeclareLost`, with the operator's termination evidence |
 //! | `route` | `route → pool`, once `pool` binds the name | none |
+//! | `set_history_window` | unchanged | `SetHistoryWindow` on the writer (O7) |
+//! | `restore_points` | unchanged | `RestorePoints` on the writer (O7) |
 //!
 //! It replaces the RT reconciler and the intent-state lifecycle: there are no intents to resume, because each act's
 //! timers (`cell::timers`) finish or undo what a crashed act left, in the pool, without this process.
@@ -31,9 +33,9 @@ use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
 
 use crate::cell::edge::{Control, Edge, PoolSide};
-use crate::cell::lifecycle::Outcome;
+use crate::cell::lifecycle::{Outcome, check_history_window};
 use crate::cell::rank::{self, Candidate, K};
-use crate::cell::seam::Fut;
+use crate::cell::seam::{Fut, RestorePoints};
 use crate::cell::wire::{Act, Acted};
 use crate::peer::{self, Answer, Dialer, Handler, Transport};
 
@@ -77,6 +79,11 @@ pub enum Request {
     DeclareLoss { name: String, keepers: Vec<String>, terminated: Vec<String>, statement: String, confirmed: bool },
     /// Point `name`'s route at `pool`, which must bind it: repairs a route a crashed create or move left.
     Route { name: String, pool: Pool },
+    /// O7: keep `name`'s superseded versions for `window_secs` of system time: 7 days unless set, more than 0 and at
+    /// most 35 days. Widening applies only going forward: history the old window already let go stays gone.
+    SetHistoryWindow { name: String, window_secs: u64 },
+    /// O7: `name`'s readable floor and restorable range. A parked database wakes to answer.
+    RestorePoints { name: String },
 }
 
 /// The answer to an admin request.
@@ -92,6 +99,8 @@ pub enum Reply {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         kept: Option<Db>,
     },
+    /// The readable floor and restorable range of `name`.
+    RestorePoints { name: String, points: RestorePoints },
     /// The name no longer binds a database.
     Gone,
 }
@@ -170,6 +179,26 @@ impl ControlPlane {
                 self.control.route_to(&name, &pool).await?;
                 self.edge.forget(&name);
                 Ok(Reply::Done)
+            }
+            Request::SetHistoryWindow { name, window_secs } => {
+                check_history_window(Duration::from_secs(window_secs))?;
+                let pool = self.edge.route(&name).await?;
+                let db = self.bound(&pool, &name).await?;
+                match self.act(&pool, db, &Act::SetHistoryWindow { name, window_secs }).await?.outcome.outcome()? {
+                    Outcome::Done => Ok(Reply::Done),
+                    Outcome::Gone => Ok(Reply::Gone),
+                    other => Err(unexpected(&other)),
+                }
+            }
+            Request::RestorePoints { name } => {
+                let pool = self.edge.route(&name).await?;
+                let db = self.bound(&pool, &name).await?;
+                let acted = self.act(&pool, db, &Act::RestorePoints { name: name.clone() }).await?;
+                match (acted.outcome.outcome()?, acted.points) {
+                    (Outcome::Done, Some(points)) => Ok(Reply::RestorePoints { name, points }),
+                    (Outcome::Gone, _) => Ok(Reply::Gone),
+                    (other, _) => Err(unexpected(&other)),
+                }
             }
         }
     }
@@ -330,5 +359,32 @@ mod tests {
         let request: Request = serde_json::from_str(r#"{"operation":"declare_loss","name":"orders","keepers":["1","2"],"terminated":["i-1"],"statement":"console","confirmed":true}"#).unwrap();
         assert!(matches!(request, Request::DeclareLoss { confirmed: true, .. }));
         assert!(serde_json::from_str::<Request>(r#"{"operation":"create","name":"x"}"#).is_err(), "a create names its pool");
+        let request: Request = serde_json::from_str(r#"{"operation":"set_history_window","name":"orders","window_secs":86400}"#).unwrap();
+        assert_eq!(request, Request::SetHistoryWindow { name: "orders".into(), window_secs: 86_400 });
+        let request: Request = serde_json::from_str(r#"{"operation":"restore_points","name":"orders"}"#).unwrap();
+        assert_eq!(request, Request::RestorePoints { name: "orders".into() });
+    }
+
+    #[test]
+    fn restore_points_answer_the_floor_and_range_apart() {
+        use crate::cell::seam::{ReadableFloor, RestorableRange};
+        let points = RestorePoints {
+            readable_floor: ReadableFloor { system_time_micros: 1, history_window_secs: 604_800 },
+            restorable: RestorableRange { from_micros: 2, through_micros: 3 },
+        };
+        let wire = serde_json::to_value(Reply::RestorePoints { name: "orders".into(), points }).unwrap();
+        assert_eq!(wire, serde_json::json!({
+            "outcome": "restore_points", "name": "orders",
+            "points": {"readable_floor": {"system_time_micros": 1, "history_window_secs": 604_800},
+                       "restorable": {"from_micros": 2, "through_micros": 3}},
+        }));
+    }
+
+    #[test]
+    fn a_history_window_is_bounded() {
+        assert!(check_history_window(Duration::from_secs(1)).is_ok());
+        assert!(check_history_window(rtdb_db::MAX_HISTORY_WINDOW).is_ok());
+        assert_eq!(check_history_window(Duration::ZERO).unwrap_err().code, "rtdb.multi/history-window");
+        assert_eq!(check_history_window(rtdb_db::MAX_HISTORY_WINDOW + Duration::from_secs(1)).unwrap_err().code, "rtdb.multi/history-window");
     }
 }

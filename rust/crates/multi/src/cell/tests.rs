@@ -19,7 +19,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
 use super::edge::{Control, Edge, Next as EdgeNext, writer_digest};
 use super::lifecycle::{CellLifecycle, LossEvidence, Options, Outcome, Timing};
-use super::seam::{ForkPoint, Fut, Owed, Rooted, Storage, Writer};
+use super::seam::{ForkPoint, Fut, Owed, ReadableFloor, RestorableRange, RestorePoints, Rooted, Storage, Writer};
 use super::timers::{LocalRequests, Runner};
 use super::{Logs, db_id, pool_id};
 
@@ -37,6 +37,8 @@ struct FakeWriter {
     segment: SegmentRef,
     owed: Arc<Mutex<Vec<Owed>>>,
     end: Mutex<Lsn>,
+    /// The history window, shared with the storage double (storage keeps it in the database's fold).
+    window: Arc<Mutex<Duration>>,
 }
 
 impl Writer for FakeWriter {
@@ -60,6 +62,17 @@ impl Writer for FakeWriter {
 
     fn restore_to(&self, _as_of_micros: i64) -> Fut<'_, ()> { ok(()) }
     fn fork_root(&self, _child: Db, _as_of: Option<i64>) -> Fut<'_, ForkPoint> { ok(ForkPoint { fork_root: Bytes::from_static(b"fork") }) }
+    fn set_history_window(&self, window: Duration) -> Fut<'_, ()> {
+        *self.window.lock() = window;
+        ok(())
+    }
+    fn restore_points(&self) -> Fut<'_, RestorePoints> {
+        let history_window_secs = self.window.lock().as_secs();
+        ok(RestorePoints {
+            readable_floor: ReadableFloor { system_time_micros: 1, history_window_secs },
+            restorable: RestorableRange { from_micros: 2, through_micros: 3 },
+        })
+    }
     fn owed(&self) -> Fut<'_, Vec<Owed>> { let owed = self.owed.lock().clone(); ok(owed) }
     fn unflushed_bytes(&self) -> u64 { 0 }
     fn close(&self) -> Fut<'_, ()> { ok(()) }
@@ -69,6 +82,8 @@ impl Writer for FakeWriter {
 struct FakeStorage {
     /// What every database's fold owes: shared with its writers, as storage's `due()` reads the folded head.
     owed: Arc<Mutex<Vec<Owed>>>,
+    /// The history window every database's fold holds.
+    window: Arc<Mutex<Duration>>,
     /// `lost/<from> = successor`.
     lost: Mutex<HashMap<Db, Db>>,
     refuse_lost: AtomicBool,
@@ -87,6 +102,7 @@ impl Storage for FakeStorage {
         let segment = won.head.segment().expect("opened on a head that is not Hot");
         let writer: Arc<dyn Writer> = Arc::new(FakeWriter {
             log, db: db_id(db), version: won.version, segment, owed: Arc::clone(&self.owed), end: Mutex::new(Lsn(0)),
+            window: Arc::clone(&self.window),
         });
         ok(writer)
     }
@@ -508,4 +524,32 @@ async fn a_fork_that_closes_its_own_edge_clears_its_fork_edge_timer() {
     let Outcome::Created { db: child } = x.lifecycle.fork("n", "c", None).await.expect("fork") else { panic!("no child") };
     assert_eq!(*storage.closed_edges.lock(), vec![(parent, child)]);
     assert!(markers(&registers, &p, child, DueKind::ForkEdge).await.is_empty());
+}
+
+// -------------------------------------------------------------------------------------------------
+// History window (O7)
+
+/// Setting the window and reading restore points run on the writer: a parked database wakes on the node asked, a
+/// second node redirects to it, and a window past 35 days refuses before anything is touched.
+#[tokio::test]
+async fn history_window_and_restore_points_run_on_the_writer() {
+    let registers = registers();
+    let storage = Arc::new(FakeStorage::default());
+    let p = pool("p");
+    let shared = MemoryLog::default();
+    let x = node(&registers, &storage, vec![(p.clone(), Arc::new(shared.as_writer(key(1))) as Arc<dyn Log>)], "x", key(1));
+    let y = node(&registers, &storage, vec![(p.clone(), Arc::new(shared.as_writer(key(2))) as Arc<dyn Log>)], "y", key(2));
+    let db = created(&x, "n").await;
+    let day = Duration::from_secs(86_400);
+    assert_eq!(x.lifecycle.set_history_window("n", day).await.expect("set"), Outcome::Done);
+    assert_eq!(x.lifecycle.writing(), vec![db], "the parked database woke on x");
+    assert_eq!(y.lifecycle.set_history_window("n", day).await.expect("set on y"), Outcome::Redirect { writer: key(1) });
+    let (outcome, points) = x.lifecycle.restore_points("n").await.expect("restore points");
+    assert_eq!(outcome, Outcome::Done);
+    assert_eq!(points.expect("points").readable_floor.history_window_secs, 86_400);
+    let (outcome, points) = y.lifecycle.restore_points("n").await.expect("restore points on y");
+    assert_eq!((outcome, points), (Outcome::Redirect { writer: key(1) }, None));
+    let refused = x.lifecycle.set_history_window("n", rtdb_db::MAX_HISTORY_WINDOW + Duration::from_secs(1)).await.unwrap_err();
+    assert_eq!(refused.code, "rtdb.multi/history-window");
+    assert_eq!(*storage.window.lock(), day);
 }

@@ -5,6 +5,8 @@
 //! Only `control` certificates of the cell may send an act (`peer::admits`); a node runs it in its own pool, under its
 //! own IAM grants, so the control process never writes `head/` or `name/` itself.
 
+use std::time::Duration;
+
 use rtdb_directory::{Db, Pool};
 use rtdb_journal_logkeeper::log::WriterKey;
 use rtdb_types::{Anomaly, Result};
@@ -12,6 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use super::edge::writer_digest;
 use super::lifecycle::{CellLifecycle, LossEvidence, Outcome};
+use super::seam::RestorePoints;
 
 /// One lifecycle act a node runs on its own pool's lifecycle.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -44,6 +47,10 @@ pub enum Act {
     /// Declared loss, on the operator's evidence that the lost keepers' instances are terminated. `keepers` are the
     /// lost members' keeper ids in hex, as the segment's genesis names them.
     DeclareLost { name: String, keepers: Vec<String>, terminated: Vec<String>, statement: String, confirmed: bool },
+    /// O7: set the history window to `window_secs`, on the writer (waking a parked database).
+    SetHistoryWindow { name: String, window_secs: u64 },
+    /// O7: the readable floor and restorable range, read on the writer (waking a parked database).
+    RestorePoints { name: String },
 }
 
 impl Act {
@@ -51,7 +58,8 @@ impl Act {
     pub fn name(&self) -> &str {
         match self {
             Self::Create { name } | Self::Drop { name } | Self::Restore { name, .. } | Self::MoveOut { name, .. }
-            | Self::AdoptMoved { name, .. } | Self::MarkMoved { name, .. } | Self::DeclareLost { name, .. } => name,
+            | Self::AdoptMoved { name, .. } | Self::MarkMoved { name, .. } | Self::DeclareLost { name, .. }
+            | Self::SetHistoryWindow { name, .. } | Self::RestorePoints { name } => name,
             Self::Fork { parent, .. } => parent,
         }
     }
@@ -69,13 +77,15 @@ pub enum Answered {
     Gone,
 }
 
-/// A node's answer to an [`Act`]: the outcome, and for a restore with `keep_as`, the database that keeps the undone
-/// head.
+/// A node's answer to an [`Act`]: the outcome; for a restore with `keep_as`, the database that keeps the undone head;
+/// for `RestorePoints`, the points.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Acted {
     pub outcome: Answered,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kept: Option<Db>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub points: Option<RestorePoints>,
 }
 
 impl From<Outcome> for Answered {
@@ -126,14 +136,14 @@ pub fn parse_keeper(text: &str) -> Result<u128> {
 
 /// Runs one act on this node's lifecycle.
 pub async fn run(lifecycle: &CellLifecycle, act: Act) -> Result<Acted> {
-    let plain = |outcome: Outcome| Acted { outcome: outcome.into(), kept: None };
+    let plain = |outcome: Outcome| Acted { outcome: outcome.into(), kept: None, points: None };
     Ok(match act {
         Act::Create { name } => plain(lifecycle.create(&name).await?),
         Act::Drop { name } => plain(lifecycle.drop_name(&name).await?),
         Act::Fork { parent, child, as_of_micros } => plain(lifecycle.fork(&parent, &child, as_of_micros).await?),
         Act::Restore { name, as_of_micros, keep_as } => {
             let (outcome, kept) = lifecycle.restore(&name, as_of_micros, keep_as.as_deref()).await?;
-            Acted { outcome: outcome.into(), kept }
+            Acted { outcome: outcome.into(), kept, points: None }
         }
         Act::MoveOut { name, to } => plain(lifecycle.move_out(&name, &to).await?),
         Act::AdoptMoved { name, from, db } => plain(lifecycle.adopt_moved(&name, &from, db).await?),
@@ -141,6 +151,11 @@ pub async fn run(lifecycle: &CellLifecycle, act: Act) -> Result<Acted> {
         Act::DeclareLost { name, keepers, terminated, statement, confirmed } => {
             let keepers = keepers.iter().map(|keeper| parse_keeper(keeper)).collect::<Result<Vec<_>>>()?;
             plain(lifecycle.declare_lost(&name, &LossEvidence { keepers, terminated, statement, confirmed }).await?)
+        }
+        Act::SetHistoryWindow { name, window_secs } => plain(lifecycle.set_history_window(&name, Duration::from_secs(window_secs)).await?),
+        Act::RestorePoints { name } => {
+            let (outcome, points) = lifecycle.restore_points(&name).await?;
+            Acted { outcome: outcome.into(), kept: None, points }
         }
     })
 }

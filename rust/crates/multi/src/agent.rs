@@ -34,7 +34,7 @@ use tokio_util::sync::CancellationToken;
 use crate::residence::{MemberWorkers, worker_client_tls};
 use crate::cell::edge::writer_digest;
 use crate::cell::lifecycle::{CellLifecycle, Options as CellOptions, Outcome, Timing};
-use crate::cell::seam::{ForkPoint, Fut, Owed, Rooted, Storage, Writer};
+use crate::cell::seam::{ForkPoint, Fut, Owed, ReadableFloor, RestorableRange, RestorePoints, Rooted, Storage, Writer};
 use crate::cell::wire::parse_writer;
 use crate::cell::timers::{LocalRequests, Runner, TimerSink};
 use crate::cell::{Logs, rank};
@@ -662,6 +662,25 @@ impl Writer for NodeWriter {
             let buffers = self.agent()?.residences.storage().buffers();
             rtdb_db::put_birth_root(buffers.object_store().as_ref(), child.0, &cold).await?;
             Ok(ForkPoint { fork_root: cold.root })
+        })
+    }
+
+    fn set_history_window(&self, window: Duration) -> Fut<'_, ()> {
+        Box::pin(async move {
+            let mut database = self.serving.database().lock().await;
+            if database.history_window() == window { return Ok(()); }
+            database.set_history_window(window).await
+        })
+    }
+
+    fn restore_points(&self) -> Fut<'_, RestorePoints> {
+        Box::pin(async move {
+            let database = self.serving.database().lock().await;
+            let range = database.restorable_range().await?;
+            Ok(RestorePoints {
+                readable_floor: ReadableFloor { system_time_micros: database.history_floor().0, history_window_secs: database.history_window().as_secs() },
+                restorable: RestorableRange { from_micros: range.from.0, through_micros: range.through.0 },
+            })
         })
     }
 
