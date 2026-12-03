@@ -48,6 +48,7 @@ impl FoldMeta {
             pins: _, // (2)
             fork_caps, // (3)
             restores: _, // (2): the parent's restores are positions of the parent's feed
+            kept_names: _, // (2)
             erase_by: _, // (2): the parent's erases before the fork are absent from the copy
             erasures_closed_through: _, // (2)
             changed_catalog: _, // (2)

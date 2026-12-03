@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     CatalogTrie, LiveIndex, Snapshot, TableCatalog, TrieCatalog,
     catalog::{BoundedCatalog, CatalogEvent, CatalogRefusal, PageCache, TableTries},
-    fold_meta::{FoldMeta, FoldMetaLimits, Restore},
+    fold_meta::{FoldMeta, FoldMetaLimits, RestoreRecord},
 };
 
 /// An applied transaction cut: the position a request reads or writes at, and its system time.
@@ -113,7 +113,7 @@ impl HeadState {
     /// This head restored in place by `restore`: the fold rolled back, every file admitted before its record read
     /// under its cap, and the catalog advanced to the record, so a job planned on the next root is not taken for one
     /// planned before the restore. The head's live index must be empty, every row flushed into the files the cap reaches.
-    pub fn restored(&self, restore: Restore) -> Result<Self> {
+    pub fn restored(&self, restore: RestoreRecord) -> Result<Self> {
         if self.live().row_count() != 0 {
             return Err(Anomaly::incorrect("rtdb/restore-unflushed", "A restore folds only over a head with every row flushed"));
         }
@@ -294,7 +294,7 @@ mod tests {
         let meta = Arc::new(both.meta.advance(head).unwrap());
         first.meta = Arc::clone(&meta);
         both.meta = meta;
-        let restore = Restore { position: 1, cap: Timestamp(1), at: 5, through: 4, root: [9; 32], kept: None };
+        let restore = RestoreRecord { position: 1, cap: Timestamp(1), at: 5, through: 4, root: [9; 32], kept: None };
 
         assert_eq!(first.restored(restore.clone()).unwrap_err().code, "rtdb/restore-unflushed");
 

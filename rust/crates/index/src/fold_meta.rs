@@ -37,7 +37,7 @@ pub use fork_child::fork_too_deep;
 pub use fork_pins::PinnedRoot;
 pub use missing_key::{Absence, UNIT_UNREADABLE, unit_unreadable};
 pub use pins::HeldPin;
-pub use restore::{KeptFork, MAX_RESTORES, Restore, RestoreMark};
+pub use restore::{KeptFork, MAX_RESTORES, Restore, RestoreMark, RestoreRecord};
 pub use grants::GrantedKey;
 pub use group_counts::{CountedGroup, GROUP_COUNT_COLUMNS, GroupCount, MAX_GROUP_COUNT_STEPS, group_counts_table, keeps_group_counts};
 pub use custody::{CustodyGroupAt, CustodyGroupId, CustodyInventory, CustodyPayload};
@@ -476,10 +476,14 @@ pub struct NamedMeta {
     attached: Map<String, AttachedConfig>,
     #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
     pins: Map<String, HeldPin>,
+    #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
+    kept_names: Map<[u8; 16], String>,
 }
 
 impl NamedMeta {
-    pub fn is_empty(&self) -> bool { self.definitions.is_empty() && self.attached.is_empty() && self.pins.is_empty() }
+    pub fn is_empty(&self) -> bool {
+        self.definitions.is_empty() && self.attached.is_empty() && self.pins.is_empty() && self.kept_names.is_empty()
+    }
 }
 
 /// The bounded non-row state a holder folds alongside its rows: table definitions, custody, store-writer tenure,
@@ -550,6 +554,9 @@ pub struct FoldMeta {
     /// The newest in-place restores of this incarnation, oldest first, at most [`MAX_RESTORES`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     restores: Vec<Restore>,
+    /// The name each kept restore's fork is bound to, by the fork.
+    #[serde(skip)]
+    kept_names: Map<[u8; 16], String>,
     /// The legal deadline of each erase whose deadline the head has not passed, by position.
     #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
     erase_by: Map<u64, Timestamp>,
@@ -568,7 +575,7 @@ impl FoldMeta {
             lineage: None, store_history_floor: None, last_store_reading: None, store_writer_fences: Map::new(),
             definitions: Map::new(), custody: Map::new(), custody_transfers: Map::new(), inherited_custody: None,
             latest_custody_revocation: None, used_custody_placements: imbl::OrdSet::new(), scoped_holds: Map::new(), store_holds: Map::new(),
-            attached: Map::new(), format_floor: 0, grants: Map::new(), history_window_micros: 0, fork_depth: 0, succeeds_loss: false, ancestors: Vec::new(), successors: Vec::new(), fork_pins: Map::new(), pins: Map::new(), fork_caps: Vec::new(), restores: Vec::new(), erase_by: Map::new(), erasures_closed_through: None, changed_catalog: None,
+            attached: Map::new(), format_floor: 0, grants: Map::new(), history_window_micros: 0, fork_depth: 0, succeeds_loss: false, ancestors: Vec::new(), successors: Vec::new(), fork_pins: Map::new(), pins: Map::new(), fork_caps: Vec::new(), restores: Vec::new(), kept_names: Map::new(), erase_by: Map::new(), erasures_closed_through: None, changed_catalog: None,
             limits: FoldMetaLimits::default(),
         }
     }
@@ -585,13 +592,17 @@ impl FoldMeta {
 
     pub fn limits(&self) -> FoldMetaLimits { self.limits }
     pub fn named(&self) -> NamedMeta {
-        NamedMeta { definitions: self.definitions.clone(), attached: self.attached.clone(), pins: self.pins.clone() }
+        NamedMeta {
+            definitions: self.definitions.clone(), attached: self.attached.clone(), pins: self.pins.clone(),
+            kept_names: self.kept_names.clone(),
+        }
     }
     pub fn with_named(mut self, named: NamedMeta) -> Self {
-        let NamedMeta { definitions, attached, pins } = named;
+        let NamedMeta { definitions, attached, pins, kept_names } = named;
         self.definitions = definitions;
         self.attached = attached;
         self.pins = pins;
+        self.kept_names = kept_names;
         self
     }
     pub fn head(&self) -> Cut { self.head }

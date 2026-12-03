@@ -20,16 +20,19 @@ pub const MAX_RESTORES: usize = 64;
 /// A restore folded at `at`, the position of its `Restored` record, back to the batch at `position` at system time
 /// `cap`: every batch in `(position, at)` reads as never written, and every file the catalog admitted before `at`
 /// is read under the cap. It restored the root announced through `through`, whose top-page digest is `root`, and
-/// folding it pins that root for `kept`, the fork that keeps the undone head under its name.
+/// folding it pins that root for `kept`, the fork that keeps the undone head. Fold metadata holds the fork by its id and
+/// its name among the named state; its record names it as a [`KeptFork`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Restore {
+pub struct Restore<K = [u8; 16]> {
     pub position: u64,
     pub cap: Timestamp,
     pub at: u64,
     pub through: u64,
     pub root: [u8; 32],
-    pub kept: Option<KeptFork>,
+    pub kept: Option<K>,
 }
+
+pub type RestoreRecord = Restore<KeptFork>;
 
 /// The fork a restore keeps its undone head in, and the name the control plane binds it to.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -47,7 +50,7 @@ pub struct RestoreMark {
     pub at: u64,
 }
 
-impl Restore {
+impl<K> Restore<K> {
     pub fn mark(&self) -> RestoreMark { RestoreMark { position: self.position, cap: self.cap, at: self.at } }
 }
 
@@ -55,14 +58,14 @@ impl FoldMeta {
     /// This fold restored by `restore`, whose record lies above its head.
     /// Only the definitions and the custody groups' creations take their value at the restore's time, so a revocation,
     /// a transfer or a condemned key after it stays in force.
-    pub fn restored(&self, restore: Restore) -> Result<Self> {
-        let (position, cap, at) = (restore.position, restore.cap, restore.at);
+    pub fn restored(&self, restore: RestoreRecord) -> Result<Self> {
+        let Restore { position, cap, at, through, root, kept } = restore;
         if at <= self.head.basis.position() || position > self.head.basis.position() || cap >= self.head.system_time {
             return Err(Anomaly::incorrect("rtdb/restore-past-head", "A restore goes back to a batch below the head it restores"));
         }
         let mut pinned = self.clone();
-        if let Some(kept) = &restore.kept {
-            pinned.pin_fork(kept.child, super::PinnedRoot { at: restore.through, root: restore.root })?;
+        if let Some(kept) = &kept {
+            pinned.pin_fork(kept.child, super::PinnedRoot { at: through, root })?;
         }
         let FoldMeta {
             head,
@@ -90,6 +93,7 @@ impl FoldMeta {
             pins,
             mut fork_caps,
             mut restores,
+            mut kept_names,
             erase_by,
             erasures_closed_through,
             changed_catalog: _,
@@ -102,8 +106,13 @@ impl FoldMeta {
         let custody = custody.iter()
             .filter_map(|(group, record)| Some((*group, Arc::new(record.restored_at(position, cap)?))))
             .collect::<Map<_, _>>();
-        restores.push(restore);
-        if restores.len() > MAX_RESTORES { restores.remove(0); }
+        restores.push(Restore { position, cap, at, through, root, kept: kept.as_ref().map(|kept| kept.child) });
+        if restores.len() > MAX_RESTORES && let Some(evicted) = restores.remove(0).kept {
+            kept_names.remove(&evicted);
+        }
+        if let Some(KeptFork { child, name }) = kept {
+            kept_names.insert(child, name);
+        }
         fork_caps.push(ForkCap { at, position, system_time: cap });
         Ok(Self {
             head,
@@ -131,6 +140,7 @@ impl FoldMeta {
             pins,
             fork_caps,
             restores,
+            kept_names,
             erase_by,
             erasures_closed_through,
             changed_catalog: Some(head.basis),
@@ -140,6 +150,9 @@ impl FoldMeta {
 
     /// The restores this fold keeps, oldest first.
     pub fn restores(&self) -> &[Restore] { &self.restores }
+
+    /// The name the fork that keeps a kept restore's undone head is bound to.
+    pub fn kept_name(&self, child: &[u8; 16]) -> Option<&str> { self.kept_names.get(child).map(String::as_str) }
 
     /// Refuses `rtdb/feed-restored` for a change feed resuming after `after` when a restore undid that batch: the
     /// consumer rebuilds from the restore's time, which the refusal carries.
@@ -172,7 +185,7 @@ mod tests {
         FoldMeta::new([1; 16]).advance(Cut { basis: Basis::new([1; 16], position), system_time: Timestamp(time) }).unwrap()
     }
 
-    fn restore(cap: i64) -> Restore {
+    fn restore<K>(cap: i64) -> Restore<K> {
         Restore { position: 3, cap: Timestamp(cap), at: 10, through: 9, root: [9; 32], kept: None }
     }
 
@@ -181,10 +194,16 @@ mod tests {
         let restored = at(9, 900).restored(restore(300))?;
         assert_eq!(restored.inherited_cap(rtdb_types::kernel::Pos(10)), Some(Timestamp(300)));
         let kept = Restore { kept: Some(KeptFork { child: [7; 16], name: "orders-before".into() }), ..restore(300) };
-        assert_eq!(at(9, 900).restored(kept)?.fork_pin(&[7; 16]).map(|pin| (pin.at, pin.root)), Some((9, [9; 32])),
+        let kept = at(9, 900).restored(kept)?;
+        assert_eq!(kept.fork_pin(&[7; 16]).map(|pin| (pin.at, pin.root)), Some((9, [9; 32])),
             "folding the restore pins the undone head for the kept fork in the same record");
+        assert_eq!((kept.restores()[0].kept, kept.kept_name(&[7; 16])), (Some([7; 16]), Some("orders-before")));
+        assert!(kept.named().kept_names.contains_key(&[7; 16]), "the kept fork's name is named state");
+        let mut encoded = Vec::new();
+        ciborium::into_writer(&kept, &mut encoded).unwrap();
+        assert!(!encoded.windows(13).any(|window| window == b"orders-before"), "the fold metadata holds no kept fork's name");
         assert_eq!(restored.inherited_cap(rtdb_types::kernel::Pos(11)), None, "a file admitted after the restore is its own");
-        assert_eq!(restored.restores(), &[restore(300)]);
+        assert_eq!(restored.restores(), &[restore::<[u8; 16]>(300)]);
         assert_eq!(at(9, 900).restored(restore(900)).unwrap_err().code, "rtdb/restore-past-head");
         Ok(())
     }
@@ -192,7 +211,7 @@ mod tests {
     #[test]
     fn a_feed_past_a_restore_sees_it_and_one_resuming_inside_what_it_undid_is_refused() -> Result<()> {
         let restored = at(9, 900).restored(restore(300))?;
-        assert_eq!(restored.restore_within(2, 12), Some(restore(300).mark()),
+        assert_eq!(restored.restore_within(2, 12), Some(restore::<[u8; 16]>(300).mark()),
             "a consumer from before the restore's time reads across it as a discontinuity");
         assert_eq!(restored.restore_within(10, 12), None, "one already past it reads on");
         assert!(restored.check_feed_resume(3).is_ok());

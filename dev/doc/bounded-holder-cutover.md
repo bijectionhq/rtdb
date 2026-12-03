@@ -475,7 +475,8 @@ The register of formats:
 | 4 | meta-file value blooms and stats-page column sketches hashed under the lineage's stats seed (`StatsSeed`, HKDF label `rtdb/stats/v1`) rather than the unkeyed JVM seed; refused. |
 | 5 | fold metadata naming custody placements, custody reservations and scoped holds by table oid and keyed iid, and their commitments binding the row by its iid; journal entries whose signed header folds every not yet folded append's keeper-witnessed interval and acks, each named by the last position its append committed; the `Beacon` journal record (wire tag 36); and timed Store effects that are pending until their terminal; refused. |
 | 6 | catalog top pages stored as `catalog/<incarnation>/<seq>-<hex(ObjectNameKey::name(σ_cat))>`, the digest keyed by the lineage's object-name key rather than in plaintext; refused. |
-| 7 | written: erasure notices naming their tables by catalog oid and their subjects by keyed iid, and transactions carrying an erase by iid. |
+| 7 | erasure notices naming their tables by catalog oid and their subjects by keyed iid, and transactions carrying an erase by iid; refused. |
+| 8 | written: fold metadata naming a restore's kept fork by its id alone, the fork's name held in the sealed schema page with the other named state. |
 
 The unit envelope's own format (`rtdb_storage::sealing::unit::FORMAT`, 1) is pinned beside it by `the_unit_envelope_format_is_registered_with_the_writer_format`, so the keyring's move to unit format 2 has to raise the writer format too.
 

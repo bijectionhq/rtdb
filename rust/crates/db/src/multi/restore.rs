@@ -90,8 +90,8 @@ impl MultiDatabase {
     /// and it checks that when it binds the name.
     fn kept_fork(&self, name: String, at: u64) -> Result<KeptFork> {
         let meta = &self.state().transactions.head().meta;
-        let taken = meta.restores().iter().filter_map(|restore| restore.kept.as_ref())
-            .any(|kept| kept.name == name && meta.fork_pin(&kept.child).is_some());
+        let taken = meta.restores().iter().filter_map(|restore| restore.kept)
+            .any(|child| meta.kept_name(&child) == Some(name.as_str()) && meta.fork_pin(&child).is_some());
         if taken {
             return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/name-taken",
                 "An earlier restore's kept fork still holds this name"));
@@ -159,9 +159,10 @@ impl MultiDatabase {
 
     /// The head's last restore, from its fold.
     pub fn last_restored(&self) -> Option<Restored> {
-        self.state().transactions.head().meta.restores().last().map(|restore| Restored {
+        let meta = &self.state().transactions.head().meta;
+        meta.restores().last().map(|restore| Restored {
             cap: restore.cap, at: restore.through, root: restore.root,
-            kept: restore.kept.as_ref().map(|kept| KeptFork { child: Uuid::from_bytes(kept.child), name: kept.name.clone() }),
+            kept: restore.kept.and_then(|child| Some(KeptFork { child: Uuid::from_bytes(child), name: meta.kept_name(&child)?.to_owned() })),
         })
     }
 }
