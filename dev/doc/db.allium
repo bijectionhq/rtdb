@@ -3136,6 +3136,7 @@ value Announce {
     -- The floor is a function of `Announce` and `HistoryWindow` records alone, never of a clock or a replica's retained journal, so the holder, every follower and every root agree on it.
     -- It is held in one place, the image, and an old-cut read's gate and definition eviction both read it; compaction's drop test is to read it too.
     -- A new root's `through` is the position of the record before its Announce, and a re-announcement keeps the original's; replay refuses any other.
+    -- A re-announcement names the newest root's `through` and digest together, and its `t_through` too; an equal image announced at a later `through` is a new root.
     through: trie_cat/Position
     root: Bytes                      -- the top page's digest
     codec: Integer

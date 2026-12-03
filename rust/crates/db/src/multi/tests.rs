@@ -1161,6 +1161,32 @@ async fn a_catalog_only_root_is_not_cut_over_unflushed_rows_and_the_flush_root_c
 }
 
 #[tokio::test]
+async fn roots_with_equal_images_at_different_positions_both_replay() {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, &log, 1).await;
+    writer.transact(&put(1, 1, "flushed")).await.unwrap();
+    writer.flush().await.unwrap().expect("live rows are due");
+    let mut follower = cell.reader(DATABASE, &log).await;
+    let tenure = writer.authority().unwrap();
+    let mut roots = Vec::new();
+    for id in [7u8, 8] {
+        writer.hold_journal([id; 16], Lsn(1), None).await.unwrap();
+        writer.announce_root(tenure).await.unwrap();
+        roots.push(writer.state().announces.clone().unwrap().1.announce);
+    }
+    assert_eq!(roots[0].root, roots[1].root, "a hold leaves the image unchanged");
+    assert!(roots[0].through < roots[1].through);
+
+    follower.refresh().await.unwrap();
+    let newest = follower.state().announces.clone().unwrap().1.announce;
+    assert_eq!((newest.through, newest.root), (roots[1].through, roots[1].root), "the follower folds both as new roots");
+    assert_eq!(follower.head().image().unwrap().fold_digest(), writer.head().image().unwrap().fold_digest());
+    let mut reopened = cell.reader(DATABASE, &log).await;
+    assert!(reopened.tx_status(&[1; 16]).await.is_ok(), "a residence opens from the later root");
+}
+
+#[tokio::test]
 async fn a_fork_from_a_catalog_only_root_inherits_the_definition_since_the_last_flush() {
     let cell = Cell::new();
     let log = cell.log(DATABASE).await;

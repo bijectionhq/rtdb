@@ -140,7 +140,7 @@ impl MultiDatabase {
 
     /// Announces the head as a root through the head's position. Its image is the state after every record so far, so it
     /// may be cut only at a settled head, once every row at or below it is in a file it names.
-    async fn announce_root(&mut self, tenure: Tenure) -> Result<Lsn> {
+    pub(super) async fn announce_root(&mut self, tenure: Tenure) -> Result<Lsn> {
         if !self.settled_for_flush(tenure)? {
             return Err(Anomaly::fault("rtdb/root-unsettled", "A root would be cut below an appended record"));
         }
