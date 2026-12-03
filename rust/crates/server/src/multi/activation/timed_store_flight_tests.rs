@@ -122,20 +122,18 @@ async fn tls_round_trip(placed: bool) {
         });
         let limit = 256 << 20;
         let memory = MemoryBudget::new(config.node_options(limit).unwrap().execution_memory_bytes);
+        let store: Arc<dyn rtdb_storage::ObjectStore> = Arc::new(rtdb_storage::MemoryStore::default());
+        let buffers = crate::multi::test_buffers(Arc::clone(&store));
         let database = MultiDatabase::new(
-            MultiOptions {
-                database: incarnation, stream: journal_stream,
-                node: Ipv4Addr::LOCALHOST.into(), lease_micros: WRITER_LEASE_MICROS,
-                drift_micros: CLOCK_DRIFT_MICROS,
-            },
+            crate::multi::multi_options(incarnation, journal_stream, Ipv4Addr::LOCALHOST.into(), &memory, &buffers),
             application.clone(),
-            Arc::new(rtdb_storage::MemoryStore::default()), Arc::new(rtdb_crypt::LocalKms::new(|| SystemClock.now().0)),
+            store, Arc::new(rtdb_crypt::LocalKms::new(|| SystemClock.now().0)),
             Arc::new(|| SystemClock.now()),
         ).unwrap().with_activation_scope(authority.scope(DEVELOPMENT_DATABASE).unwrap()).unwrap()
             .with_serving_authority(authority.serving_authority(DEVELOPMENT_DATABASE, binding).unwrap())
             .with_history_journal(application.clone());
         database.create().await.unwrap();
-        let driver = Arc::new(MultiServing::new(database, memory.clone()));
+        let driver = Arc::new(MultiServing::new(database, memory.clone(), buffers));
         let options = crate::PlacedOptions::default();
         let (handle, server) = crate::ServerDriver::open_placed_application_with_clock(
             config, limit, memory, options, Some(Arc::new(tls)), Some(clock),
@@ -399,18 +397,17 @@ async fn shared_listener_round_trip() {
         let stream = RootStream::connect(journal.clone(), root_id, genesis).await.unwrap()
             .bind(BindingKey::Incarnation { incarnation }).await.unwrap();
         let binding = authority.bootstrap(name, incarnation).await.unwrap();
+        let store: Arc<dyn rtdb_storage::ObjectStore> = Arc::new(rtdb_storage::MemoryStore::default());
+        let buffers = crate::multi::test_buffers(Arc::clone(&store));
         let database = MultiDatabase::new(
-            MultiOptions {
-                database: incarnation, stream, node: Ipv4Addr::LOCALHOST.into(), lease_micros: WRITER_LEASE_MICROS,
-                drift_micros: CLOCK_DRIFT_MICROS,
-            },
-            journal.clone(), Arc::new(rtdb_storage::MemoryStore::default()),
+            crate::multi::multi_options(incarnation, stream, Ipv4Addr::LOCALHOST.into(), &memory, &buffers),
+            journal.clone(), store,
             Arc::new(rtdb_crypt::LocalKms::new(|| SystemClock.now().0)), Arc::new(|| SystemClock.now()),
         ).unwrap().with_activation_scope(authority.scope(name).unwrap()).unwrap()
             .with_serving_authority(authority.serving_authority(name, binding).unwrap())
             .with_history_journal(journal.clone());
         database.create().await.unwrap();
-        let driver = Arc::new(MultiServing::new(database, memory.clone()));
+        let driver = Arc::new(MultiServing::new(database, memory.clone(), buffers));
         installations.push((deployment, Installation { name, incarnation, digest, driver, keepers, journal, stream }));
     }
 

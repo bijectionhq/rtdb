@@ -20,7 +20,7 @@ use tokio::{
 };
 use uuid::Uuid;
 
-use super::{Access, ActivationAuthority, Attestors, Destination, JournalReaders, Request, Source};
+use super::{Access, ActivationAuthority, Attestors, JournalReaders, Request, Source};
 #[cfg(feature = "backup-object-holds")]
 use super::{Attestation, Intent, RemoteInstallation, recovery, verify_recovery_installation};
 
@@ -287,11 +287,6 @@ async fn handle_peer(
         ))
     };
     let _ = timeout(IO_TIMEOUT, write_frame(&mut stream, &result)).await;
-}
-
-pub(super) fn validate_destination(destination: &Destination) -> Result<crate::config::JournalFile> {
-    require_directory(&destination.data, 0o022)?;
-    validated_journal_binding(&destination.journal)
 }
 
 pub(super) fn validated_journal_binding(path: &Path) -> Result<crate::config::JournalFile> {

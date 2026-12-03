@@ -8,7 +8,7 @@ use super::{
 };
 
 use rtdb_stream_journal::{Epoch, JournalError, JournalTrustAnchor, Lsn, StreamId, StreamJournal};
-use rtdb_db::HoldRef;
+use crate::multi::activation::HoldRef;
 use rtdb_lineage::{SignedApplicationCut, SignedInstallationAnchor, SignedLineageSegment};
 use rtdb_node::{Clock, MultiServing, SystemClock, serving::ServingDriver};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
@@ -48,7 +48,7 @@ pub struct Operation {
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PlannedRecovery {
-    pub budget: rtdb_db::PreparedDelta,
+    pub budget: crate::multi::activation::PreparedDelta,
     pub expires_at_micros: i64,
 }
 
@@ -1840,7 +1840,7 @@ mod tests {
         });
         installation.hold = Some(HoldRef {
             id: operation.operation_id,
-            checkpoint: rtdb_db::CheckpointRef { at: Lsn(1), through: Lsn(0), record_sha256: [4; 32] },
+            checkpoint: crate::multi::activation::CheckpointRef { at: Lsn(1), through: Lsn(0), record_sha256: [4; 32] },
         });
         installation.objects_sha256 = Some([6; 32]);
         installation.durability = Some(destination_media);
@@ -1998,7 +1998,7 @@ mod tests {
         let successor_stream = journal.create(genesis(&application, 22)).await.unwrap();
         let hold = HoldRef {
             id: operation.operation_id,
-            checkpoint: rtdb_db::CheckpointRef { at: Lsn(1), through: Lsn(0), record_sha256: [4; 32] },
+            checkpoint: crate::multi::activation::CheckpointRef { at: Lsn(1), through: Lsn(0), record_sha256: [4; 32] },
         };
         let key_hold = rtdb_crypt::RecoveryKeyHold {
             authority: identity, authority_sha256: fingerprint, operation: operation.operation_id,
@@ -2051,7 +2051,7 @@ mod tests {
     async fn lineage_floor_settles_a_serving_incarnation_and_binds_later_cuts() {
         use std::{collections::BTreeSet, net::Ipv4Addr};
         use rtdb_crypt::FileKms;
-        use rtdb_db::{ActivationScope, MultiDatabase, MultiOptions, Role};
+        use rtdb_db::{ActivationScope, MultiDatabase, Role};
         use rtdb_node::{Clock, SystemClock};
         use rtdb_storage::MemoryStore;
         use rtdb_tx::transact::Transact;
@@ -2077,10 +2077,12 @@ mod tests {
         let binding = authority.bootstrap(NAME, Uuid::new_v4()).await.unwrap();
         let control_stream = authority.control_stream(NAME).unwrap();
         let control_at = ControlStream { stream: control_stream, anchor: &anchor };
+        let store: Arc<dyn rtdb_storage::ObjectStore> = Arc::new(MemoryStore::default());
+        let buffers = crate::multi::test_buffers(Arc::clone(&store));
         let mut database = MultiDatabase::new(
-            MultiOptions { database: binding.incarnation, stream, node, lease_micros: 60_000_000, drift_micros: 0 },
+            crate::multi::test_options(binding.incarnation, stream, node, 60_000_000, 0, &buffers),
             source_journal.clone(),
-            Arc::new(MemoryStore::default()), keys, Arc::new(|| SystemClock.now()),
+            store, keys, Arc::new(|| SystemClock.now()),
         ).unwrap().with_history_journal(source_journal.clone())
             .with_activation_scope(ActivationScope::new(identity, NAME).unwrap()).unwrap();
         database.create().await.unwrap();

@@ -78,17 +78,6 @@ async fn run() -> Result<()> {
                 writeln!(output)
             })
         }
-        Command::NativeDependentCustodyHelp => { print!("{}", cli::NATIVE_DEPENDENT_CUSTODY_HELP); Ok(()) }
-        #[cfg(feature = "multi")]
-        Command::NativeDependentCustody(options) => {
-            let terminal = options.run().await?;
-            write_report(std::io::stdout().lock(), |output| {
-                serde_json::to_writer(&mut *output, &terminal).map_err(std::io::Error::other)?;
-                writeln!(output)
-            })
-        }
-        #[cfg(feature = "multi")]
-        Command::MultiBackupHelp => { print!("{}", rtdb_server::multi::MULTI_BACKUP_HELP); Ok(()) }
         #[cfg(feature = "multi")]
         Command::MultiJournalInit { file, namespace } => {
             let root = if namespace {
@@ -97,14 +86,6 @@ async fn run() -> Result<()> {
                 rtdb_server::multi::root_stream::initialize(&file).await?
             };
             write_report(std::io::stdout().lock(), |output| writeln!(output, "{}", rtdb_stream_journal::text::stream_to_text(root)))
-        }
-        #[cfg(feature = "multi")]
-        Command::MultiBackup(options) => {
-            let report = options.run(apple_sync).await?;
-            write_report(std::io::stdout().lock(), |output| {
-                serde_json::to_writer(&mut *output, &report).map_err(std::io::Error::other)?;
-                writeln!(output)
-            })
         }
         Command::Version => { println!("rtdb {}", rtdb_types::runtime_version()); Ok(()) }
         Command::BuildInfo => write_report(std::io::stdout().lock(), |output| {

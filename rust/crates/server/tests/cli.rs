@@ -589,3 +589,24 @@ fn inspection_commands_require_a_path_and_accept_memory_limits() {
         assert!(cli::parse([command.to_owned()], &|_| None).is_err());
     }
 }
+
+#[test]
+fn retired_backup_commands_refuse_as_backup_retired() {
+    let mut commands = vec![
+        vec!["multi-backup", "export", "--data", "data"],
+        vec!["native-dependent-custody", "settle"],
+    ];
+    if cfg!(feature = "multi") {
+        commands.extend([
+            vec!["admin", "export", "xtdb", "00", "01234567-89ab-4def-8000-000000000001"],
+            vec!["admin", "fork", "copy", "xtdb", "00", "01234567-89ab-4def-8000-000000000001"],
+            vec!["admin", "restore", "copy", "xtdb", "00"],
+        ]);
+    }
+    for arguments in commands {
+        let error = cli::parse(arguments.iter().map(|value| (*value).to_owned()), &|_| None).err().unwrap();
+        assert_eq!(error.code, "rtdb/backup-retired", "{arguments:?}");
+    }
+    assert!(!cli::HELP.contains("multi-backup"));
+    assert!(!cli::ADMIN_HELP.contains("restore"));
+}

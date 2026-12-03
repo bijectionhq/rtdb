@@ -21,6 +21,8 @@ use crate::config::JournalFile;
 mod clock;
 mod control;
 mod durability;
+mod held;
+pub use held::{CheckpointRef, HoldRef, PreparedDelta};
 pub use durability::{HostedDurability, commission_storage_namespace, read_storage_namespace};
 mod history;
 mod index;
@@ -153,7 +155,7 @@ pub struct VerifiedSuccessor {
     activation_scope: Option<rtdb_db::ActivationScope>,
     destination_cell: Option<Uuid>,
     key_hold: Option<rtdb_crypt::RecoveryKeyHold>,
-    hold: Option<rtdb_db::HoldRef>,
+    hold: Option<HoldRef>,
     objects_sha256: Option<[u8; 32]>,
     durability: Option<HostedDurability>,
     signed_authentication: recovery::SignedAuthentication,

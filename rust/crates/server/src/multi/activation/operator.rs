@@ -45,10 +45,6 @@ pub const HELP: &str = "Usage: rtdb multi-activation status DATABASE AUTHORITY
                  --expected-incarnation UUID --expected-revision N --operation-id UUID
        rtdb multi-activation record-install DATABASE --authority-socket PATH --expected-incarnation UUID --expected-revision N --operation-id UUID
                  --cell-id UUID --installation-proof FILE --manifest-sha256 HEX
-       rtdb multi-activation attest xtdb --authority-id UUID --expected-incarnation UUID --expected-revision N --operation-id UUID
-                 --data DIR --journal FILE
-                 --cell-id UUID --attestation-signing-key PKCS8 --manifest-sha256 HEX
-                 --authority-journal FILE
        rtdb multi-activation release-recovery-key DATABASE --authority-id UUID --authority-journal FILE
                  --installation-proof FILE --key-vault DIR [--journal FILE]
        rtdb multi-activation serve --authority-socket PATH --broker-config PATH
@@ -58,13 +54,7 @@ AUTHORITY is --authority-socket PATH for a local operator broker, or
 FILE contains the commissioned activation shard profile for that UUID.
 The broker verifies a signed installation from a registered destination.
 
-Run attest on the stopped destination with its own protected signing key.
-Attest retains the destination generation for a pending durable recovery. It reads
-the custody hold the installer wrote beside
-the restored checkpoint, proves it included in the destination's history, and writes
-nothing to the journal; it refuses a destination without that hold. The serving writer
-releases the hold once the authority publishes the successor. Release the key from the
-original vault after settlement. Supply the destination's --journal binding to release
+Release the key from the original vault after settlement. Supply the destination's --journal binding to release
 a published recovery's key after its replacement checkpoint.
 ";
 
@@ -163,14 +153,6 @@ struct Request {
     action: Action,
 }
 
-#[derive(Clone, Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-#[cfg(unix)]
-struct Destination {
-    data: PathBuf,
-    journal: PathBuf,
-}
-
 type JournalReaders = BTreeMap<Uuid, JournalReader>;
 
 #[derive(Clone, Debug, serde::Deserialize)]
@@ -255,14 +237,6 @@ enum Command {
         proof: Option<ProofFile>,
     },
     #[cfg(unix)]
-    Attest {
-        intent: Intent,
-        manifest_sha256: [u8; 32],
-        signing_key: PathBuf,
-        destination: Destination,
-        hold_authority: PathBuf,
-    },
-    #[cfg(unix)]
     ReleaseRecoveryKey {
         database: String,
         identity: Uuid,
@@ -281,6 +255,9 @@ pub struct Options(Command);
 impl Options {
     pub(crate) fn parse(mut arguments: impl Iterator<Item = String>) -> Result<Self> {
         let operation = arguments.next().ok_or_else(arguments_error)?;
+        if operation == "attest" {
+            return Err(rtdb_node::serving::backup_retired());
+        }
         if operation == "profile-id" {
             let mut fields = fields(arguments)?;
             let profile = take(&mut fields, "--authority-journal")?.into();
@@ -301,32 +278,6 @@ impl Options {
         let mut fields = fields(arguments)?;
         if operation == "verify-settlement" {
             return Ok(Self(Command::VerifySettlement(settlement::Verification::parse(database, fields)?)));
-        }
-        #[cfg(unix)]
-        if operation == "attest" {
-            if database != DEVELOPMENT_DATABASE {
-                return Err(arguments_error());
-            }
-            let authority_id = id(take(&mut fields, "--authority-id")?)?;
-            let expected = binding(&mut fields)?;
-            let operation_id = id(take(&mut fields, "--operation-id")?)?;
-            let cell = Some(id(take(&mut fields, "--cell-id")?)?);
-            let incarnation = super::successor_incarnation(authority_id, &database, expected, operation_id, cell)?;
-            let intent = Intent { authority_id, database, expected, operation_id, cell, incarnation };
-            let manifest_sha256 = hex_digest(take(&mut fields, "--manifest-sha256")?)?;
-            let signing_key = take(&mut fields, "--attestation-signing-key")?.into();
-            let destination = destination(&mut fields)?;
-            let hold_authority = take(&mut fields, "--authority-journal")?.into();
-            if !fields.is_empty() {
-                return Err(arguments_error());
-            }
-            return Ok(Self(Command::Attest {
-                intent,
-                manifest_sha256,
-                signing_key,
-                destination,
-                hold_authority,
-            }));
         }
         #[cfg(unix)]
         if operation == "release-recovery-key" {
@@ -424,7 +375,7 @@ impl Options {
                     "plan-recovery" => {
                         let cell = id(take(&mut fields, "--cell-id")?)?;
                         let millis: i64 = take(&mut fields, "--expires-at-unix-ms")?.parse().map_err(|_| arguments_error())?;
-                        let budget = rtdb_db::PreparedDelta {
+                        let budget = crate::multi::activation::PreparedDelta {
                             records: take(&mut fields, "--delta-records")?.parse().map_err(|_| arguments_error())?,
                             bytes: take(&mut fields, "--delta-bytes")?.parse().map_err(|_| arguments_error())?,
                             objects: 0,
@@ -546,24 +497,6 @@ impl Options {
                     });
                 }
                 broker::call(&socket, request).await
-            }
-            #[cfg(unix)]
-            Command::Attest {
-                intent,
-                manifest_sha256,
-                signing_key,
-                destination,
-                hold_authority,
-            } => {
-                let binding = broker::validate_destination(&destination)?;
-                let key = attestation::signing_key(&signing_key)?;
-                let control = super::ActivationProfile::read(&hold_authority)?;
-                if !control.independent_of(&binding.anchor) {
-                    return Err(super::configuration());
-                }
-                let authority = ActivationAuthority::from_profile(control, intent.authority_id, Access::Reader)?;
-                let proof = attest_installation(&destination, &binding, intent, manifest_sha256, &key, &authority, apple_sync).await?;
-                Ok(json!(proof))
             }
             #[cfg(unix)]
             Command::ReleaseRecoveryKey { database, identity, journal, proof, vault, journal_reader } => {
@@ -946,14 +879,6 @@ fn arguments_error() -> Anomaly {
     )
 }
 
-#[cfg(unix)]
-fn destination(fields: &mut BTreeMap<String, String>) -> Result<Destination> {
-    Ok(Destination {
-        data: take(fields, "--data")?.into(),
-        journal: take(fields, "--journal")?.into(),
-    })
-}
-
 pub(in crate::multi) fn hex_digest(input: String) -> Result<[u8; 32]> {
     let bytes = input.as_bytes();
     if bytes.len() != 64 || !bytes.iter().all(u8::is_ascii_hexdigit) {
@@ -965,68 +890,6 @@ pub(in crate::multi) fn hex_digest(input: String) -> Result<[u8; 32]> {
         *byte = u8::from_str_radix(digits, 16).map_err(|_| arguments_error())?;
     }
     Ok(digest)
-}
-
-/// Signs the stopped destination's installation and retains its key.
-#[cfg(unix)]
-async fn attest_installation(
-    destination: &Destination,
-    binding: &JournalFile,
-    intent: Intent,
-    manifest_sha256: [u8; 32],
-    key: &ring::signature::Ed25519KeyPair,
-    authority: &ActivationAuthority,
-    apple_sync: rtdb_storage::AppleSync,
-) -> Result<Attestation> {
-    use rtdb_crypt::Kms;
-
-    let mut stopped = StoppedDatabase::open(destination, binding, intent.candidate()?, intent.scope()?, apple_sync).await?;
-    let result = async {
-        let proof = attest_database(&mut stopped.database, intent, manifest_sha256, key, authority).await?;
-        let (_, key_hold) = proof.held_key()?;
-        stopped.keys.retain_recovery_key(key_hold).await?;
-        Ok(proof)
-    }.await;
-    stopped.io.close_and_wait().await;
-    result
-}
-
-/// Signs the installation and the installer’s journal hold for this operation.
-#[cfg(unix)]
-async fn attest_database(
-    database: &mut rtdb_db::MultiDatabase,
-    intent: Intent,
-    manifest_sha256: [u8; 32],
-    key: &ring::signature::Ed25519KeyPair,
-    authority: &ActivationAuthority,
-) -> Result<Attestation> {
-    let candidate = intent.candidate()?;
-    let installed = database.installed_backup().await?.ok_or_else(missing_installation)?;
-    let hold = database.installed_hold().await?
-        .filter(|hold| hold.id == intent.operation_id)
-        .ok_or_else(missing_hold)?;
-    let operation = recovery::Operation {
-        predecessor: intent.expected, operation_id: intent.operation_id,
-    };
-    if !matches!(authority.recovery_status(&intent.database, operation).await?,
-        recovery::Status::Pending { intent: pending, candidate: selected, .. }
-            if Some(candidate) == selected && intent.cell == pending.destination_cell)
-    {
-        return Err(super::conflict());
-    }
-    let evidence = attestation::KeyEvidence {
-        generation: database.generation().ok_or_else(missing_installation)?,
-        authority_sha256: authority.connection_sha256.ok_or_else(super::configuration)?,
-    };
-    Attestation::sign_installation(intent, manifest_sha256, &installed, evidence, hold, key)
-}
-
-#[cfg(unix)]
-pub(in crate::multi) fn missing_hold() -> Anomaly {
-    Anomaly::incorrect(
-        "rtdb/activation-journal-hold",
-        "The destination journal holds no custody hold for this recovery beside its restored checkpoint",
-    )
 }
 
 /// The published successor has not replaced the restored checkpoint, so its custody is not over.
@@ -1087,113 +950,6 @@ async fn require_hold_release(
         predecessor: intent.expected, operation_id: intent.operation_id,
     };
     authority.require_custody_release(database, operation, intent.cell, hold.generation.database).await
-}
-
-#[cfg(unix)]
-struct StoppedDatabase {
-    _lock: std::fs::File,
-    keys: std::sync::Arc<rtdb_crypt::FileKms>,
-    database: rtdb_db::MultiDatabase,
-    io: std::sync::Arc<rtdb_storage::IoRegion>,
-}
-
-#[cfg(unix)]
-impl StoppedDatabase {
-    async fn open(
-        destination: &Destination,
-        binding: &JournalFile,
-        incarnation: Uuid,
-        scope: rtdb_db::ActivationScope,
-        apple_sync: rtdb_storage::AppleSync,
-    ) -> Result<Self> {
-        use std::{net::Ipv4Addr, sync::Arc};
-
-        use rtdb_crypt::FileKms;
-        use rtdb_db::{MultiDatabase, MultiOptions};
-        use rtdb_node::{Clock, SystemClock};
-        use rtdb_storage::{IoRegion, LocalStore};
-
-        use crate::multi::{CLOCK_DRIFT_MICROS, WRITER_LEASE_MICROS, io_error};
-
-        let data = &destination.data;
-        // Serialize with local restore and serving without opening a development runtime.
-        let lock = existing_marker(&data.join("journal"))?;
-        match fs2::FileExt::try_lock_exclusive(&lock) {
-            Ok(()) => (),
-            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                return Err(Anomaly::new(
-                    rtdb_types::AnomalyCategory::Busy,
-                    "rtdb.multi/development-journal",
-                    "Multi development data already has a local writer",
-                ));
-            }
-            Err(error) => return Err(io_error(error)),
-        }
-        let journal_marker = crate::multi::development_journal_marker(binding);
-        check_marker(&lock, &journal_marker)?;
-        check_marker(
-            &existing_marker(&data.join("database-id"))?,
-            incarnation.as_bytes(),
-        )?;
-
-        let (history, root) = root_stream::connect_reader_binding(binding).await?;
-        let key = root_stream::BindingKey::Incarnation { incarnation };
-        let stream = root.lookup(&key).await?.ok_or_else(missing_installation)?;
-        let journal = history.clone();
-        let keys = Arc::new(FileKms::open(&data.join("keys"), || SystemClock.now().0)?);
-        let objects = data.join("objects");
-        if !objects.is_dir() {
-            return Err(missing_installation());
-        }
-
-        let io = IoRegion::new();
-        let store = Arc::new(LocalStore::open_in(objects, io.clone())?.with_apple_sync(apple_sync));
-        let database = MultiDatabase::new(
-            MultiOptions {
-                database: incarnation,
-                stream,
-                node: Ipv4Addr::LOCALHOST.into(),
-                lease_micros: WRITER_LEASE_MICROS,
-                drift_micros: CLOCK_DRIFT_MICROS,
-            },
-            journal,
-            store,
-            keys.clone(),
-            Arc::new(|| SystemClock.now()),
-        )?
-        .with_history_journal(history)
-        .with_activation_scope(scope)?;
-        Ok(Self { _lock: lock, keys, database, io })
-    }
-}
-
-#[cfg(unix)]
-fn existing_marker(path: &std::path::Path) -> Result<std::fs::File> {
-    use std::os::unix::fs::OpenOptionsExt;
-
-    let file = std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(path)
-        .map_err(crate::multi::io_error)?;
-    if !file.metadata().map_err(crate::multi::io_error)?.is_file() {
-        return Err(missing_installation());
-    }
-    Ok(file)
-}
-
-#[cfg(unix)]
-fn check_marker<const LENGTH: usize>(file: &std::fs::File, expected: &[u8; LENGTH]) -> Result<()> {
-    use std::io::Read;
-
-    let mut bytes = Vec::new();
-    file.take((LENGTH + 1) as u64)
-        .read_to_end(&mut bytes)
-        .map_err(crate::multi::io_error)?;
-    if bytes != expected {
-        return Err(missing_installation());
-    }
-    Ok(())
 }
 
 fn missing_installation() -> Anomaly {

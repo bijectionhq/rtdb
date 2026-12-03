@@ -1590,7 +1590,7 @@ async fn guarded_client() {
             .await
             .unwrap_err()
             .code,
-        "rtdb/activation-effects",
+        "rtdb/backup-retired",
     );
     assert_eq!(
         retained.reconcile_custody(&stop).await.unwrap_err().code,

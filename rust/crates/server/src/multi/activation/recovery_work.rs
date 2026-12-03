@@ -717,7 +717,7 @@ impl RecoveryWork {
 mod tests {
     use std::{num::NonZeroU64, sync::Arc};
 
-    use rtdb_db::PreparedDelta;
+    use crate::multi::activation::PreparedDelta;
     use rtdb_stream_journal::{Epoch, Journal, StreamJournal, testing::{Cluster, Options}};
 
     use super::*;

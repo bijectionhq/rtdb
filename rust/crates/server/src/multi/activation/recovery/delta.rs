@@ -1,6 +1,6 @@
 use std::time::Instant;
 
-use rtdb_db::PreparedDelta;
+use crate::multi::activation::PreparedDelta;
 use rtdb_lineage::SignedApplicationCut;
 use rtdb_stream_journal::{Lsn, StreamJournal};
 use rtdb_types::{Anomaly, AnomalyCategory, PhysicalObjectVersion, Result};

@@ -1,7 +1,7 @@
 use std::{collections::BTreeSet, net::Ipv4Addr, num::NonZeroU64, sync::Arc, time::Duration};
 
 use rtdb_crypt::FileKms;
-use rtdb_db::{ActivationScope, MultiDatabase, MultiOptions, Role};
+use rtdb_db::{ActivationScope, MultiDatabase, Role};
 use rtdb_lineage::{ApplicationStream, SignedApplicationCut};
 use rtdb_node::{Clock, MultiServing, SystemClock};
 use rtdb_storage::MemoryStore;
@@ -43,16 +43,19 @@ async fn prepared_source_drain_waits_for_an_admitted_append_and_refuses_a_stale_
     let vault = temp.path().join("vault");
     FileKms::create_directory(&vault).unwrap();
     let keys = Arc::new(FileKms::open(&vault, || SystemClock.now().0).unwrap());
-    let database = MultiDatabase::new(MultiOptions {
-        database: binding.incarnation, stream, node, lease_micros: 10_000_000, drift_micros: 100_000,
-    }, fault.clone(), Arc::new(MemoryStore::default()), keys, Arc::new(|| SystemClock.now())).unwrap()
+    let store: Arc<dyn rtdb_storage::ObjectStore> = Arc::new(MemoryStore::default());
+    let buffers = crate::multi::test_buffers(Arc::clone(&store));
+    let database = MultiDatabase::new(
+        crate::multi::test_options(binding.incarnation, stream, node, 10_000_000, 100_000, &buffers),
+        fault.clone(), store, keys, Arc::new(|| SystemClock.now()),
+    ).unwrap()
         .with_keeper_clock(journal.clone())
         .with_activation_scope(ActivationScope::for_cell(identity, NAME, Some(source_cell)).unwrap()).unwrap()
         .with_stream_genesis(genesis).unwrap();
     database.create().await.unwrap();
     source.commission_bound_application(NAME, binding, &journal).await.unwrap();
     let database = database.with_serving_authority(source.serving_authority_for_cell(NAME, binding, Some(source_cell)).unwrap());
-    let driver = Arc::new(MultiServing::new(database, MemoryBudget::new(32 << 20)).with_residence_gate());
+    let driver = Arc::new(MultiServing::new(database, MemoryBudget::new(32 << 20), buffers).with_residence_gate());
     let Role::Writer(epoch) = driver.tick(&BTreeSet::from([node])).await.unwrap() else { panic!("expected a source writer"); };
 
     let operation = Operation { predecessor: binding, operation_id: Uuid::new_v4() };

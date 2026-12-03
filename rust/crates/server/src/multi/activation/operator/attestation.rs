@@ -13,7 +13,8 @@ use std::{
 use ring::signature::Ed25519KeyPair;
 use ring::signature::{ED25519, UnparsedPublicKey};
 use rtdb_crypt::{Generation, RecoveryKeyHold};
-use rtdb_db::{ActivationScope, HoldRef};
+use rtdb_db::ActivationScope;
+use crate::multi::activation::HoldRef;
 use rtdb_types::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -44,71 +45,6 @@ impl Intent {
     pub(in crate::multi) fn candidate(&self) -> Result<Uuid> {
         if self.incarnation.is_nil() { return Err(invalid()); }
         Ok(self.incarnation)
-    }
-
-    fn evidence(
-        &self, cut: SourceCut, manifest_sha256: [u8; 32], key: KeyEvidence, hold: Option<HoldRef>,
-        signed_source: SignedApplicationCut, signed_installation_anchor: Option<SignedInstallationAnchor>,
-    ) -> Result<Evidence> {
-        Ok(Evidence {
-            version: HELD_KEY_VERSION,
-            intent: self.clone(),
-            candidate: self.candidate()?,
-            source_position: cut.position,
-            source_system_time: cut.system_time,
-            source_lsn: cut.lsn,
-            manifest_sha256,
-            key,
-            hold,
-            objects_sha256: None,
-            durability: None,
-            signed_source,
-            signed_installation_anchor,
-            source: InstallationSource::Backup,
-        })
-    }
-
-    #[cfg(feature = "backup-object-holds")]
-    pub(in crate::multi) fn archive_key_hold(&self, archive: &rtdb_db::VerifiedBackup, key: KeyEvidence) -> Result<RecoveryKeyHold> {
-        if archive.source_basis().incarnation() != *self.expected.incarnation.as_bytes() {
-            return Err(invalid());
-        }
-        let cut = SourceCut {
-            lsn: archive.source_lsn().0,
-            position: archive.source_basis().position(),
-            system_time: archive.source_system_time().0,
-        };
-        let source = archive.signed_source_cut();
-        self.evidence(cut, archive.manifest_sha256(), key, None, source, None)?.key_hold()
-    }
-
-    #[cfg(feature = "backup-object-holds")]
-    pub(in crate::multi) fn installed_key_hold(&self, installed: &rtdb_db::InstalledBackup, key: KeyEvidence) -> Result<RecoveryKeyHold> {
-        self.installed_evidence(installed.manifest_sha256(), installed, key, None)?.key_hold()
-    }
-
-    fn installed_evidence(
-        &self, manifest_sha256: [u8; 32], installed: &rtdb_db::InstalledBackup, key: KeyEvidence,
-        hold: Option<HoldRef>,
-    ) -> Result<Evidence> {
-        let candidate = self.candidate()?;
-        if self.cell.is_none()
-            || installed.activation_scope() != Some(self.scope()?)
-            || installed.source_incarnation() != self.expected.incarnation
-            || installed.destination_basis().incarnation() != *candidate.as_bytes()
-            || installed.destination_basis().position() != installed.source_basis().position()
-            || installed.manifest_sha256() != manifest_sha256
-        {
-            return Err(invalid());
-        }
-        let cut = SourceCut {
-            lsn: installed.source_lsn().0,
-            position: installed.source_basis().position(),
-            system_time: installed.source_system_time().0,
-        };
-        let source = installed.signed_source_cut();
-        let anchor = installed.signed_installation_anchor().ok_or_else(invalid)?;
-        self.evidence(cut, manifest_sha256, key, hold, source, Some(anchor))
     }
 }
 
@@ -261,69 +197,6 @@ impl Attestation {
     #[cfg(all(unix, feature = "backup-object-holds"))]
     pub(in crate::multi) fn manifest_sha256(&self) -> [u8; 32] {
         self.evidence.manifest_sha256
-    }
-
-    #[cfg(unix)]
-    pub(in crate::multi) fn sign_installation(
-        intent: Intent,
-        manifest_sha256: [u8; 32],
-        installed: &rtdb_db::InstalledBackup,
-        key_custody: KeyEvidence,
-        hold: HoldRef,
-        signing_key: &Ed25519KeyPair,
-    ) -> Result<Self> {
-        Self::signed(intent.installed_evidence(manifest_sha256, installed, key_custody, Some(hold))?, signing_key)
-    }
-
-    #[cfg(all(unix, feature = "backup-object-holds"))]
-    pub(in crate::multi) async fn sign_hosted_installation(
-        authority: &super::super::ActivationAuthority,
-        intent: Intent,
-        installed: &rtdb_db::InstalledBackup,
-        hold: RecoveryKeyHold,
-        journal_hold: HoldRef,
-        objects_sha256: [u8; 32],
-        durability: HostedDurability,
-        source: InstallationSource,
-        signing_key: &Ed25519KeyPair,
-    ) -> Result<Self> {
-        use rtdb_stream_journal::Lsn;
-        use super::super::recovery::{LossPolicy, Operation, Status};
-
-        let key = KeyEvidence {
-            generation: hold.generation.number,
-            authority_sha256: authority.connection_digest()?,
-        };
-        let mut evidence = intent.installed_evidence(installed.manifest_sha256(), installed, key, Some(journal_hold))?;
-        if evidence.key_hold()? != hold || intent.authority_id != authority.identity() {
-            return Err(invalid());
-        }
-        let operation = Operation { predecessor: intent.expected, operation_id: intent.operation_id };
-        match authority.recovery_status(&intent.database, operation).await? {
-            Status::Pending { intent: selected, candidate, installation, sealed_segment_end, sealed_source, .. }
-                if selected.destination_cell == intent.cell && candidate == Some(evidence.candidate)
-                    && (selected.loss_policy != LossPolicy::Lossless
-                        || source.is_backup() && sealed_segment_end == Some(Lsn(evidence.source_lsn))
-                            && sealed_source == Some(evidence.signed_source))
-                    && installation.is_none_or(|prior| {
-                        prior.manifest_digest == evidence.manifest_sha256 && prior.key_hold == Some(hold)
-                            && prior.durability == Some(durability)
-                            && prior.hold == Some(journal_hold) && prior.source == source
-                            && prior.signed_source() == evidence.signed_source
-                            && Some(prior.signed_authentication.anchor) == evidence.signed_installation_anchor
-                            && prior.source_cut == SourceCut {
-                                lsn: evidence.source_lsn,
-                                position: evidence.source_position,
-                                system_time: evidence.source_system_time,
-                            }
-                    }) => (),
-            _ => return Err(invalid()),
-        }
-        evidence.version = HOSTED_CUSTODY_VERSION;
-        evidence.objects_sha256 = Some(objects_sha256);
-        evidence.durability = Some(durability);
-        evidence.source = source;
-        Self::signed(evidence, signing_key)
     }
 
     #[cfg(unix)]
@@ -480,7 +353,7 @@ mod tests {
     fn held(operation_id: Uuid, checkpoint_at: rtdb_stream_journal::Lsn) -> HoldRef {
         HoldRef {
             id: operation_id,
-            checkpoint: rtdb_db::CheckpointRef {
+            checkpoint: crate::multi::activation::CheckpointRef {
                 at: checkpoint_at,
                 through: rtdb_stream_journal::Lsn(0),
                 record_sha256: [6; 32],

@@ -2,7 +2,7 @@
 
 use std::{sync::Arc, time::Duration};
 
-use rtdb_db::HoldRef;
+use crate::multi::activation::HoldRef;
 use rtdb_stream_journal::{Journal as _, JournalError, StreamJournal};
 use rtdb_types::Result;
 use sha2::{Digest, Sha256};
@@ -126,7 +126,7 @@ mod tests {
     #[tokio::test]
     async fn verifies_the_checkpoint_that_committed_recovery_custody() {
         use bytes::Bytes;
-        use rtdb_db::CheckpointRef;
+        use crate::multi::activation::CheckpointRef;
         use rtdb_lineage::SignedInstallationAnchor;
         use rtdb_stream_journal::{Epoch, Lsn, testing::{Cluster, Options, genesis}};
         use uuid::Uuid;

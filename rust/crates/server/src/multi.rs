@@ -11,7 +11,7 @@ use std::{
 use futures::StreamExt;
 use rtdb_stream_journal::{Journal, JournalError, StreamId};
 #[cfg(test)]
-use rtdb_stream_journal::{Identity, reference::{FileJournal, Limits}};
+use rtdb_stream_journal::{Identity, reference::{self, FileJournal}};
 use rtdb_auth::{AuthConfig, Authenticator};
 use rtdb_columnar::MemoryBudget;
 use rtdb_crypt::{FileKms, Generation, Kms};
@@ -20,21 +20,19 @@ use rtdb_db::{
     ActivationScope, DeploymentRetirement, MultiDatabase, MultiOptions, Role,
     discover_nodes,
 };
+use rtdb_index::catalog::Limits;
 use rtdb_format::database::proto::{DatabaseConfig, LocalStorage, database_config::Storage};
 use rtdb_node::{
-    Clock, DatabaseStorage, DeploymentTransfer, LogAccess, ManagedCheckpointRead,
-    ManagedCheckpointSource, MultiServing, NativeResources, Node, OpenedLogs, ResourceFactory,
+    Clock, DatabaseStorage, LogAccess, MultiServing, NativeResources, Node, OpenedLogs, ResourceFactory,
     SystemClock, serving::ServingDriver,
 };
-use rtdb_storage::{IoRegion, LocalStore, ObjectStore};
+use rtdb_storage::{IoRegion, LocalStore, ObjectStore, cache::BufferPool};
 use crate::config::JournalFile;
 #[cfg(feature = "s3")]
 use crate::config::InstalledJournal;
-use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, Result, Timestamp,
-    rtdb_v1::{Basis, ManagedCheckpointReservation, ManagedCheckpointTarget, PinnedCheckpointIdentity},
-};
+use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, Result, Timestamp};
 use sha2::{Digest, Sha256};
-use tokio_util::{sync::CancellationToken, task::TaskTracker};
+use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::config::NodeConfiguration;
@@ -43,22 +41,14 @@ pub use rtdb_flight_sql::NativeFollowerAssignment;
 
 pub mod activation;
 mod catalog;
-pub(crate) mod dependent_custody;
 #[cfg(all(test, unix))]
 mod journal_binding_tests;
-mod managed_transfer;
-mod native_checkpoint;
-pub use native_checkpoint::NativeDependentCustodyAuthority;
-pub use dependent_custody::{InheritedAdmission, InheritedAdmissionRegistration, InheritedCarrierBinding, InheritedDisposition, InheritedReadProof, InheritedRegistration, InheritedRelease};
 mod peer;
-mod portable_backup;
-mod provider_http;
 pub mod root_stream;
-pub use portable_backup::{MULTI_BACKUP_HELP, MultiBackupOptions};
 #[cfg(all(unix, feature = "backup-object-holds"))]
-pub use {activation::recovery_work::{HostedMoveWork, HostedRecoveryCursor, HostedSourceDrainWork}, portable_backup::{HostedRecovery, HostedRecoveryPass, PlannedStandby}};
+pub use activation::recovery_work::{HostedMoveWork, HostedRecoveryCursor, HostedSourceDrainWork};
 use activation::ActivationAuthority;
-use catalog::{Status, TransferExport};
+use catalog::Status;
 use root_stream::{BindingKey, RootStream};
 
 const WRITER_LEASE_MICROS: i64 = 5_000_000;
@@ -66,6 +56,11 @@ const CLOCK_DRIFT_MICROS: i64 = 250_000;
 const RETRY_DELAY: Duration = Duration::from_millis(250);
 const IDLE_WATCH_TIMEOUT: Duration = Duration::from_secs(30);
 const PEER_DISCOVERY_INTERVAL: Duration = Duration::from_secs(1);
+const UNANNOUNCED_BYTES: u64 = 256 << 20;
+const L0_FILES_PER_TABLE: u32 = 16;
+const FLUSH_MAX_AGE: Duration = Duration::from_secs(60);
+const DATABASE_CACHE_BYTES: u64 = 64 << 20;
+const NODE_BUFFER_BYTES: usize = 256 << 20;
 pub const DEVELOPMENT_DATABASE: &str = "xtdb";
 
 type ServingDatabases = Arc<RwLock<BTreeMap<String, Arc<MultiServing>>>>;
@@ -120,11 +115,6 @@ pub struct MultiRuntime {
     kms: Arc<dyn Kms>,
     backends: Backends,
     peer: Option<Arc<peer::Peer>>,
-    managed_sources: Arc<BTreeMap<Uuid, Arc<dyn ManagedCheckpointSource>>>,
-    native_checkpoint_source: Option<native_checkpoint::NativeCheckpointSource>,
-    native_dependent_custody: Option<Arc<dyn NativeDependentCustodyAuthority>>,
-    native_dependent_ingress: Option<Arc<dependent_custody::Ingress>>,
-    managed_operations: TaskTracker,
     follower: Option<NativeFollowerAssignment>,
 }
 
@@ -244,7 +234,7 @@ impl MultiRuntime {
                 }
                 #[cfg(test)]
                 None => {
-                    let journal = FileJournal::open(journal_path, Limits::default()).map_err(io_error)?;
+                    let journal = FileJournal::open(journal_path, reference::Limits::default()).map_err(io_error)?;
                     let identity = Identity::from(format!("urn:rtdb:dev:{}", Uuid::new_v4()));
                     (Arc::new(journal.handle(identity)), None, Streams::Named)
                 }
@@ -252,7 +242,9 @@ impl MultiRuntime {
                 None => return Err(invalid("Multi development requires a rooted journal binding")),
             };
         let io = IoRegion::new();
-        let store = Arc::new(LocalStore::open_in(path.join("objects"), Arc::clone(&io))?.with_apple_sync(config.apple_sync));
+        let store: Arc<dyn ObjectStore> =
+            Arc::new(LocalStore::open_in(path.join("objects"), Arc::clone(&io))?.with_apple_sync(config.apple_sync));
+        let buffers = node_buffers(&store);
         let path = path
             .join("catalog")
             .into_os_string()
@@ -267,14 +259,13 @@ impl MultiRuntime {
             journal,
             streams,
             store,
+            buffers,
             io,
             vault,
             node: Ipv4Addr::LOCALHOST.into(),
             peers: None,
             activation,
             development_clock,
-            #[cfg(all(feature = "s3", feature = "backup-object-holds"))]
-            ranked_provider: None,
             offline_scope,
             _journal_lock: writer_lock,
         };
@@ -378,27 +369,22 @@ impl MultiRuntime {
                 owned_object_read_census_scope,
             )
             .await?;
+        let buffers = node_buffers(&store);
         let backends = Backends {
             streams,
             journal,
             store,
+            buffers,
             io,
             vault,
             node,
             peers,
             activation,
             development_clock: None,
-            #[cfg(feature = "backup-object-holds")]
-            ranked_provider: Some(s3),
             offline_scope: None,
             _journal_lock: Some(Arc::new(residence)),
         };
-        let mut runtime = Self::open(config, memory, databases, backends, follower).await?;
-        if runtime.follower.is_none() && runtime.backends.activation.is_none() {
-            runtime.native_checkpoint_source = Some(native_checkpoint::NativeCheckpointSource);
-            dependent_custody::install(&mut runtime)?;
-        }
-        Ok(runtime)
+        Self::open(config, memory, databases, backends, follower).await
     }
 
     async fn open(
@@ -428,7 +414,7 @@ impl MultiRuntime {
             ));
         }
         let control_open = if follower.is_some() { DatabaseOpen::Prepared } else { DatabaseOpen::Required };
-        let control = open_database(&backends, &kms, control, control_open).await?;
+        let control = open_database(&backends, &memory, &kms, control, control_open).await?;
         let workload_profile = assignment_peer_profile(&config.auth);
         let peer = backends.peers.as_ref().map(|_| {
             peer::Peer::new(
@@ -438,7 +424,7 @@ impl MultiRuntime {
                 workload_profile,
             )
         });
-        let catalog = catalog::Catalog::new(control, peer.clone());
+        let catalog = catalog::Catalog::new(control, Arc::clone(&backends.buffers), peer.clone());
         let observed = catalog.read().await?;
         let mut serving = BTreeMap::new();
         for (name, id) in &databases {
@@ -476,10 +462,10 @@ impl MultiRuntime {
         };
         let database_open = if follower.is_some() { DatabaseOpen::Prepared } else { DatabaseOpen::Startup };
         for (name, id) in initial {
-            let database = open_database_for_name(&backends, &kms, id, database_open, Some(&name)).await?;
+            let database = open_database_for_name(&backends, &memory, &kms, id, database_open, Some(&name)).await?;
             serving.insert(
                 name.clone(),
-                serving_driver(database, &name, &memory, peer.as_ref()),
+                serving_driver(database, &name, &memory, &backends.buffers, peer.as_ref()),
             );
         }
         config.fixed_databases = Some(
@@ -502,11 +488,6 @@ impl MultiRuntime {
             kms,
             backends,
             peer,
-            managed_sources: Arc::default(),
-            native_checkpoint_source: None,
-            native_dependent_custody: None,
-            native_dependent_ingress: None,
-            managed_operations: TaskTracker::new(),
             follower,
         })
     }
@@ -570,49 +551,6 @@ impl MultiRuntime {
         Ok((self.configuration.clone(), id))
     }
 
-    async fn export(
-        &self,
-        name: &str,
-        pin: Uuid,
-        basis: Basis,
-        until: Option<Timestamp>,
-        cancellation: &CancellationToken,
-    ) -> Result<Vec<u8>> {
-        self.require_local_lifecycle()?;
-        let entry = self
-            .catalog
-            .read()
-            .await?
-            .remove(name)
-            .filter(|entry| entry.status.ready())
-            .ok_or_else(unknown_deployment)?;
-        self.publish_export(name, entry.database, pin, basis, until, cancellation)
-            .await
-    }
-
-    async fn publish_export(
-        &self,
-        name: &str,
-        database: Uuid,
-        pin: Uuid,
-        basis: Basis,
-        until: Option<Timestamp>,
-        cancellation: &CancellationToken,
-    ) -> Result<Vec<u8>> {
-        if let Some(peer) = &self.peer
-            && let Some(ticket) = cancellation
-                .run_until_cancelled(peer.forward_export(name, database, pin, basis, until))
-                .await
-                .ok_or_else(transfer_interrupted)??
-        {
-            return Ok(ticket);
-        }
-        self.ready_driver(name, database)
-            .await?
-            .export_checkpoint(pin, basis, until, cancellation)
-            .await
-    }
-
     async fn ready_driver(&self, name: &str, database: Uuid) -> Result<Arc<MultiServing>> {
         let entry = self
             .catalog
@@ -624,258 +562,6 @@ impl MultiRuntime {
         self.ensure_driver(name, entry.database).await
     }
 
-    async fn transfer(
-        &self,
-        source: &str,
-        destination: &str,
-        transfer: DeploymentTransfer,
-        cancellation: &CancellationToken,
-    ) -> Result<(DatabaseConfig, Basis)> {
-        self.require_local_lifecycle()?;
-        validate_deployment_name(source)?;
-        validate_deployment_name(destination)?;
-        if source == destination {
-            return Err(invalid(
-                "A checkpoint transfer requires separate source and destination deployments",
-            ));
-        }
-        let request = transfer_request_digest(source, &transfer);
-        let mut rows = self.catalog.read().await?;
-        let selected = match rows.remove(destination) {
-            Some(entry) => entry,
-            None => {
-                let original = rows
-                    .remove(source)
-                    .filter(|entry| entry.status.ready())
-                    .ok_or_else(unknown_deployment)?;
-                let export = match transfer {
-                    DeploymentTransfer::Restore { ticket } => {
-                        let driver = self.ensure_driver(source, original.database).await?;
-                        let export = driver
-                            .open_checkpoint_export(ticket.clone(), cancellation)
-                            .await?;
-                        TransferExport::Ticket {
-                            manifest: export.manifest_digest(),
-                            ticket,
-                        }
-                    }
-                    DeploymentTransfer::Fork {
-                        pin,
-                        basis,
-                        retain_until,
-                    } => {
-                        if basis.incarnation() != *original.database.as_bytes() {
-                            return Err(invalid(
-                                "The fork basis belongs to a different source incarnation",
-                            ));
-                        }
-                        let native = self.native_checkpoint_source.is_some()
-                            && !self.managed_sources.contains_key(&original.database)
-                            && self.ready_driver(source, original.database).await?.has_native_checkpoint_custody().await?;
-                        if native {
-                            if retain_until.is_some() || pin.is_nil() {
-                                return Err(Anomaly::incorrect("rtdb/native-checkpoint-pin", "A native custody fork requires a nonzero pin without a deadline"));
-                            }
-                            TransferExport::Managed { pin, basis, manifest: None }
-                        } else {
-                            TransferExport::Fork { pin, basis, retain_until }
-                        }
-                    }
-                    DeploymentTransfer::ManagedFork { pin, basis } => {
-                        if pin.is_nil() || basis.incarnation() != *original.database.as_bytes() {
-                            return Err(managed_transfer::reservation_conflict());
-                        }
-                        self.require_managed_source(original.database)?;
-                        if !self.managed_sources.contains_key(&original.database)
-                            && !self.ready_driver(source, original.database).await?.has_native_checkpoint_custody().await?
-                        {
-                            return Err(native_checkpoint::inventory_required());
-                        }
-                        TransferExport::Managed { pin, basis, manifest: None }
-                    }
-                };
-                self.catalog
-                    .reserve_transfer(
-                        destination,
-                        self.catalog.deployment_id(destination),
-                        catalog::Transfer {
-                            request,
-                            source: source.into(),
-                            incarnation: original.database,
-                            export,
-                        },
-                    )
-                    .await?
-            }
-        };
-        let basis = match selected.status {
-            Status::TransferReady {
-                request: prior,
-                basis,
-            } if prior == request => basis,
-            Status::ManagedTransferReady { transfer, basis }
-                if transfer.reservation.target.request == request => basis,
-            Status::TransferPending(pending) if pending.request == request
-                && matches!(pending.export, TransferExport::Managed { .. }) =>
-                self.finish_managed_transfer(destination, selected.database, request, cancellation).await?,
-            Status::TransferPending(pending) if pending.request == request => {
-                self.finish_transfer(destination, selected.database, &pending, cancellation)
-                    .await?
-            }
-            _ => {
-                return Err(Anomaly::new(
-                    AnomalyCategory::Conflict,
-                    "rtdb/deployment-transfer-conflict",
-                    "The destination is already assigned to a different operation",
-                ));
-            }
-        };
-        Ok((self.configuration.clone(), basis))
-    }
-
-    async fn finish_transfer(
-        &self,
-        name: &str,
-        database: Uuid,
-        pending: &catalog::Transfer,
-        cancellation: &CancellationToken,
-    ) -> Result<Basis> {
-        let bound;
-        let pending = match &pending.export {
-            TransferExport::Fork {
-                pin,
-                basis,
-                retain_until,
-            } => {
-                let source = self.transfer_source(pending).await?;
-                let ticket = self
-                    .publish_export(
-                        &pending.source,
-                        pending.incarnation,
-                        *pin,
-                        *basis,
-                        *retain_until,
-                        cancellation,
-                    )
-                    .await?;
-                let export = source
-                    .open_checkpoint_export(ticket.clone(), cancellation)
-                    .await?;
-                bound = self
-                    .catalog
-                    .bind_transfer(
-                        name,
-                        database,
-                        pending.request,
-                        export.manifest_digest(),
-                        ticket,
-                    )
-                    .await?;
-                match &bound {
-                    Status::TransferReady { basis, .. } => return Ok(*basis),
-                    Status::TransferPending(bound) => bound,
-                    _ => return Err(invalid("The ordered transfer lost its bound reservation")),
-                }
-            }
-            TransferExport::Ticket { .. } => pending,
-            TransferExport::Managed { .. } => return Err(managed_transfer::reservation_conflict()),
-        };
-        let remote = if let Some(peer) = &self.peer {
-            cancellation
-                .run_until_cancelled(peer.forward_restore(name, database, pending.request))
-                .await
-                .ok_or_else(transfer_interrupted)??
-        } else {
-            None
-        };
-        let basis = match remote {
-            Some(basis) => basis,
-            None => {
-                self.install_transfer(name, database, pending, cancellation)
-                    .await?
-            }
-        };
-        self.catalog
-            .mark_transfer_ready(name, database, pending.request, basis)
-            .await?;
-        Ok(basis)
-    }
-
-    async fn install_peer_transfer(
-        &self,
-        name: &str,
-        database: Uuid,
-        request: [u8; 32],
-    ) -> Result<Basis> {
-        let entry = self
-            .catalog
-            .read()
-            .await?
-            .remove(name)
-            .filter(|entry| entry.database == database)
-            .ok_or_else(unknown_deployment)?;
-        match &entry.status {
-            Status::TransferReady {
-                request: prior,
-                basis,
-            } if *prior == request => Ok(*basis),
-            Status::TransferPending(pending) if pending.request == request => {
-                self.install_transfer(name, database, pending, &CancellationToken::new())
-                    .await
-            }
-            _ => Err(Anomaly::new(
-                AnomalyCategory::Conflict,
-                "rtdb/deployment-transfer-conflict",
-                "The destination has no matching ordered checkpoint reservation",
-            )),
-        }
-    }
-
-    async fn install_transfer(
-        &self,
-        name: &str,
-        database: Uuid,
-        pending: &catalog::Transfer,
-        cancellation: &CancellationToken,
-    ) -> Result<Basis> {
-        let TransferExport::Ticket { manifest, ticket } = &pending.export else {
-            return Err(invalid(
-                "The ordered transfer is missing its bound checkpoint",
-            ));
-        };
-        let destination = self.ensure_driver(name, database).await?;
-        let basis = match destination.restored_checkpoint_basis(*manifest).await? {
-            Some(basis) => basis,
-            None => {
-                let source = self.transfer_source(pending).await?;
-                let export = source
-                    .open_checkpoint_export(ticket.clone(), cancellation)
-                    .await?;
-                if export.manifest_digest() != *manifest {
-                    return Err(invalid(
-                        "The source pin no longer names the reserved transfer",
-                    ));
-                }
-                destination
-                    .restore_checkpoint(export, cancellation)
-                    .await?
-                    .basis
-            }
-        };
-        Ok(basis)
-    }
-
-    async fn transfer_source(&self, pending: &catalog::Transfer) -> Result<Arc<MultiServing>> {
-        let original = self
-            .catalog
-            .read()
-            .await?
-            .remove(&pending.source)
-            .filter(|entry| entry.status.ready() && entry.database == pending.incarnation)
-            .ok_or_else(unknown_deployment)?;
-        self.ensure_driver(&pending.source, original.database).await
-    }
-
     async fn erase(&self, name: &str) -> Result<(Vec<u8>, Timestamp)> {
         self.require_local_lifecycle()?;
         let selected = self
@@ -885,14 +571,14 @@ impl MultiRuntime {
             .remove(name)
             .ok_or_else(unknown_deployment)?;
         let selected = match &selected.status {
-            Status::Reserved | Status::TransferPending(_) => {
+            Status::Reserved => {
                 return Err(Anomaly::new(
                     AnomalyCategory::Busy,
                     "rtdb/deployment-provisioning",
                     "The deployment is waiting for provisioning",
                 ));
             }
-            Status::Ready | Status::TransferReady { .. } | Status::ManagedTransferReady { .. } => {
+            Status::Ready => {
                 let remote = if let Some(peer) = &self.peer {
                     peer.forward_retirement(name, selected.database).await?
                 } else {
@@ -1003,10 +689,6 @@ impl MultiRuntime {
         }
         tokio::select! {
             result = self.drive_databases(node, stop) => result,
-            result = async { self.native_dependent_ingress.as_ref().expect("Native dependent custody ingress enabled").serve(self, node, stop).await },
-                if self.native_dependent_ingress.is_some() => result,
-            result = self.drive_managed_transfers(stop),
-                if self.backends.activation.is_none() && (self.native_checkpoint_source.is_some() || !self.managed_sources.is_empty()) => result,
             result = async { self.peer.as_ref().expect("peer enabled").serve(self, node, stop).await },
                 if self.peer.is_some() => result,
         }
@@ -1107,9 +789,8 @@ impl MultiRuntime {
                     .iter()
                     .map(|(name, driver)| (name.clone(), Arc::clone(driver)))
                     .collect::<Vec<_>>();
-                let databases = named.iter().map(|(_, driver)| Arc::clone(driver)).collect::<Vec<_>>();
                 let mut present = BTreeSet::new();
-                for driver in &databases {
+                for (_, driver) in &named {
                     let id = Uuid::from_bytes(driver.incarnation());
                     present.insert(id);
                     if !watches.contains_key(&id) {
@@ -1121,23 +802,8 @@ impl MultiRuntime {
                     watch.mark_seen();
                 }
 
-                let mut schedules = BTreeMap::new();
-                let mut next_deadline: Option<tokio::time::Instant> = None;
                 for (name, driver) in &named {
                     self.release_recovery_hold(name, driver).await;
-                }
-                for driver in &databases {
-                    match driver.maintain_ranked_catalog(stop).await {
-                        Err(error) if !error.is(AnomalyKind::NoWriter) && error.category != AnomalyCategory::Interrupted => {
-                            ::tracing::warn!("Multi ranked catalogue publication deferred: {error}");
-                        }
-                        _ => (),
-                    }
-                    let schedule = driver.maintenance_schedule().await;
-                    if let Some(due) = schedule.ranked_due {
-                        next_deadline = Some(next_deadline.map_or(due, |previous| previous.min(due)));
-                    }
-                    schedules.insert(Uuid::from_bytes(driver.incarnation()), schedule);
                 }
 
                 tokio::select! {
@@ -1146,9 +812,7 @@ impl MultiRuntime {
                             return Ok(());
                         }
                     }
-                    () = wait_maintenance_watches(&mut watches, &schedules) => (),
-                    _ = async { tokio::time::sleep_until(next_deadline.expect("deadline")).await },
-                        if next_deadline.is_some() => (),
+                    () = wait_maintenance_watches(&mut watches) => (),
                 }
             }
         })
@@ -1255,33 +919,6 @@ impl MultiRuntime {
         let local_lifecycle = self.backends.activation.is_none();
         match &entry.status {
             Status::Reserved if !writer => return Ok(()),
-            Status::TransferPending(_) if !local_lifecycle => return Ok(()),
-            Status::TransferPending(pending) if matches!(pending.export, TransferExport::Managed { .. }) => return Ok(()),
-            Status::TransferPending(pending) => {
-                if writer {
-                    let cancellation = CancellationToken::new();
-                    match self
-                        .finish_transfer(name, entry.database, pending, &cancellation)
-                        .await
-                    {
-                        Ok(_) => self.attach(node, name).await?,
-                        Err(error) if retryable(&error) => schedule.retry = true,
-                        Err(error)
-                            if matches!(
-                                error.category,
-                                AnomalyCategory::Incorrect
-                                    | AnomalyCategory::NotFound
-                                    | AnomalyCategory::Forbidden
-                                    | AnomalyCategory::Unsupported
-                            ) =>
-                        {
-                            ()
-                        }
-                        Err(error) => return Err(error),
-                    }
-                }
-                return Ok(());
-            }
             Status::Retiring(_) | Status::Erased { .. } => {
                 let removed = self
                     .databases
@@ -1347,7 +984,7 @@ impl MultiRuntime {
             check_incarnation(driver, id)?;
             return Ok(Arc::clone(driver));
         }
-        let mut database = open_database_for_name(&self.backends, &self.kms, id, DatabaseOpen::Required, Some(name)).await?;
+        let mut database = open_database_for_name(&self.backends, &self.memory, &self.kms, id, DatabaseOpen::Required, Some(name)).await?;
         if database.deployment_retirement().await?.is_none() {
             database.token_authority().issuer().await?;
         }
@@ -1357,7 +994,7 @@ impl MultiRuntime {
             .entry(name.to_owned())
             .or_insert_with(|| {
                 inserted = true;
-                serving_driver(database, name, &self.memory, self.peer.as_ref())
+                serving_driver(database, name, &self.memory, &self.backends.buffers, self.peer.as_ref())
             });
         check_incarnation(driver, id)?;
         let driver = Arc::clone(driver);
@@ -1378,8 +1015,6 @@ impl MultiRuntime {
     }
 
     pub async fn close(self) {
-        self.managed_operations.close();
-        self.managed_operations.wait().await;
         let drivers: Vec<_> = self
             .databases
             .read()
@@ -1404,14 +1039,13 @@ struct Backends {
     journal: Arc<dyn Journal>,
     streams: Streams,
     store: Arc<dyn ObjectStore>,
+    buffers: Arc<BufferPool>,
     io: Arc<IoRegion>,
     vault: PathBuf,
     node: IpAddr,
     peers: Option<String>,
     activation: Option<Arc<ActivationAuthority>>,
     development_clock: Option<Arc<dyn Clock>>,
-    #[cfg(all(feature = "s3", feature = "backup-object-holds"))]
-    ranked_provider: Option<rtdb_s3::S3Config>,
     offline_scope: Option<ActivationScope>,
     _journal_lock: Option<Arc<JournalResidence>>,
 }
@@ -1438,17 +1072,8 @@ impl Backends {
                 if binding.incarnation != id {
                     return Err(follower_unavailable());
                 }
-                let database = database.with_activation_scope(activation.scope(name)?)?
-                    .with_serving_authority(activation.unplaced_serving_authority(name, binding)?);
-                #[cfg(all(feature = "s3", feature = "backup-object-holds"))]
-                if let Some(config) = &self.ranked_provider {
-                    match activation.open_ranked_writer(name, id, config, Arc::clone(&self.io)).await {
-                        Ok(Some(admission)) => return database.with_ranked_admission(admission),
-                        Ok(None) => (),
-                        Err(error) => ::tracing::warn!(database = name, "Ranked admission unavailable: {error}"),
-                    }
-                }
-                Ok(database)
+                Ok(database.with_activation_scope(activation.scope(name)?)?
+                    .with_serving_authority(activation.unplaced_serving_authority(name, binding)?))
             }
             None => match self.offline_scope {
                 Some(scope) => database.with_activation_scope(scope),
@@ -1488,13 +1113,60 @@ fn serving_driver(
     database: MultiDatabase,
     name: &str,
     memory: &Arc<MemoryBudget>,
+    buffers: &Arc<BufferPool>,
     peer: Option<&Arc<peer::Peer>>,
 ) -> Arc<MultiServing> {
-    let driver = MultiServing::new(database, Arc::clone(memory));
+    let driver = MultiServing::new(database, Arc::clone(memory), Arc::clone(buffers));
     Arc::new(match peer {
         Some(peer) => driver.with_write_route(peer.database(name)),
         None => driver,
     })
+}
+
+/// The one pool every Multi database on this node reads its files through.
+fn node_buffers(store: &Arc<dyn ObjectStore>) -> Arc<BufferPool> {
+    Arc::new(BufferPool::new(Arc::clone(store), NODE_BUFFER_BYTES))
+}
+
+/// The bounds every Multi database a node opens is held to.
+pub(crate) fn multi_options(
+    database: Uuid, stream: StreamId, node: IpAddr, memory: &Arc<MemoryBudget>, buffers: &Arc<BufferPool>,
+) -> MultiOptions {
+    MultiOptions {
+        database,
+        stream,
+        node,
+        lease_micros: WRITER_LEASE_MICROS,
+        drift_micros: CLOCK_DRIFT_MICROS,
+        limits: Limits { unannounced_bytes: UNANNOUNCED_BYTES, l0_files_per_table: L0_FILES_PER_TABLE },
+        flush_max_age: FLUSH_MAX_AGE,
+        cache_bytes: DATABASE_CACHE_BYTES,
+        memory: Arc::clone(memory),
+        buffers: Arc::clone(buffers),
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn test_buffers(store: Arc<dyn ObjectStore>) -> Arc<BufferPool> {
+    Arc::new(BufferPool::new(store, 1 << 20))
+}
+
+#[cfg(test)]
+pub(crate) fn test_options(
+    database: Uuid, stream: StreamId, node: IpAddr, lease_micros: i64, drift_micros: i64, buffers: &Arc<BufferPool>,
+) -> MultiOptions {
+    MultiOptions {
+        database,
+        stream,
+        node,
+        lease_micros,
+        drift_micros,
+        limits: Limits { unannounced_bytes: 16 << 20, l0_files_per_table: 64 },
+        flush_max_age: Duration::from_secs(60),
+        cache_bytes: 1 << 20,
+        memory: MemoryBudget::new(64 << 20),
+        buffers: Arc::clone(buffers),
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -1506,15 +1178,17 @@ enum DatabaseOpen {
 
 async fn open_database(
     backends: &Backends,
+    memory: &Arc<MemoryBudget>,
     kms: &Arc<dyn Kms>,
     id: Uuid,
     mode: DatabaseOpen,
 ) -> Result<MultiDatabase> {
-    open_database_for_name(backends, kms, id, mode, None).await
+    open_database_for_name(backends, memory, kms, id, mode, None).await
 }
 
 async fn open_database_for_name(
     backends: &Backends,
+    memory: &Arc<MemoryBudget>,
     kms: &Arc<dyn Kms>,
     id: Uuid,
     mode: DatabaseOpen,
@@ -1530,13 +1204,7 @@ async fn open_database_for_name(
         None => Arc::new(|| SystemClock.now()),
     };
     let mut database = MultiDatabase::new(
-        MultiOptions {
-            database: id,
-            stream,
-            node: backends.node,
-            lease_micros: WRITER_LEASE_MICROS,
-            drift_micros: CLOCK_DRIFT_MICROS,
-        },
+        multi_options(id, stream, backends.node, memory, &backends.buffers),
         Arc::clone(&backends.journal),
         Arc::clone(&backends.store),
         Arc::clone(kms),
@@ -1648,22 +1316,10 @@ async fn wait_applied_watches(
     result
 }
 
-async fn wait_maintenance_watches(
-    watches: &mut BTreeMap<Uuid, rtdb_db::AppliedWatch>,
-    schedules: &BTreeMap<Uuid, rtdb_node::MaintenanceSchedule>,
-) {
+async fn wait_maintenance_watches(watches: &mut BTreeMap<Uuid, rtdb_db::AppliedWatch>) {
     let waiters: Vec<_> = watches
-        .iter_mut()
-        .map(|(id, watch)| {
-            let schedule = schedules.get(id).copied().unwrap_or_default();
-            Box::pin(async move {
-                if watch.local_changed().await.is_ok()
-                    && let Some(cooldown) = schedule.ranked_cooldown
-                {
-                    tokio::time::sleep_until(cooldown).await;
-                }
-            })
-        })
+        .values_mut()
+        .map(|watch| Box::pin(async move { let _ = watch.local_changed().await; }))
         .collect();
     if waiters.is_empty() {
         futures::future::pending::<()>().await;
@@ -1703,45 +1359,6 @@ fn unknown_deployment() -> Anomaly {
         "rtdb/unknown-deployment",
         "The deployment is absent from the ordered catalog",
     )
-}
-
-fn transfer_interrupted() -> Anomaly {
-    Anomaly::new(
-        AnomalyCategory::Interrupted,
-        "rtdb/deployment-transfer",
-        "The deployment transfer was interrupted",
-    )
-}
-
-fn transfer_request_digest(source: &str, transfer: &DeploymentTransfer) -> [u8; 32] {
-    let mut hash = Sha256::new();
-    hash.update(b"rtdb/multi/deployment-transfer/v1\0");
-    hash.update((source.len() as u64).to_be_bytes());
-    hash.update(source);
-    match transfer {
-        DeploymentTransfer::Restore { ticket } => {
-            hash.update([0]);
-            hash.update(ticket);
-        }
-        DeploymentTransfer::Fork {
-            pin,
-            basis,
-            retain_until,
-        } => {
-            hash.update([1]);
-            hash.update(pin.as_bytes());
-            hash.update(basis.to_bytes());
-            if let Some(deadline) = retain_until {
-                hash.update(deadline.0.to_be_bytes());
-            }
-        }
-        DeploymentTransfer::ManagedFork { pin, basis } => {
-            hash.update([2]);
-            hash.update(pin.as_bytes());
-            hash.update(basis.to_bytes());
-        }
-    }
-    hash.finalize().into()
 }
 
 fn retryable(error: &Anomaly) -> bool {
@@ -1827,38 +1444,6 @@ impl ResourceFactory for ServingResources {
 
     async fn provision_managed_database(&self, name: &str, expected: Option<Uuid>) -> Result<(DatabaseConfig, Uuid)> {
         self.runtime.provision(name, expected).await
-    }
-
-    async fn export_managed_database(
-        &self,
-        name: &str,
-        pin: Uuid,
-        basis: Basis,
-        until: Option<Timestamp>,
-        cancellation: &CancellationToken,
-    ) -> Result<Vec<u8>> {
-        self.runtime
-            .export(name, pin, basis, until, cancellation)
-            .await
-    }
-
-    async fn transfer_managed_database(
-        &self,
-        source: &str,
-        destination: &str,
-        transfer: DeploymentTransfer,
-        cancellation: &CancellationToken,
-    ) -> Result<(DatabaseConfig, Basis)> {
-        self.runtime
-            .transfer(source, destination, transfer, cancellation)
-            .await
-    }
-
-    async fn check_managed_checkpoint_read(
-        &self, name: &str, incarnation: [u8; 16], read: ManagedCheckpointRead<'_>,
-        cancellation: &CancellationToken,
-    ) -> Result<()> {
-        self.runtime.check_managed_read(name, incarnation, read, cancellation).await
     }
 
     async fn erase_managed_database(&self, name: &str) -> Result<(Vec<u8>, Timestamp)> {
@@ -2104,12 +1689,7 @@ mod tests {
     use rtdb_flight_sql::{
         DeploymentAdminAction, DeploymentAdminAuthority,
         admin_client::DeploymentAdminClient,
-        rtdb::{
-            admin::v1::{
-                CreateDeploymentRequest, ExportCheckpointRequest, RestoreDeploymentRequest,
-            },
-            v1::Basis as WireBasis,
-        },
+        rtdb::admin::v1::CreateDeploymentRequest,
     };
     use rtdb_tx::transact::{Cell, Op, Outcome, Row, Transact};
     use rtdb_types::{EntityId, TableRef, Value};
@@ -2135,20 +1715,20 @@ mod tests {
         let vault = data.path().join("keys");
         FileKms::create_directory(&vault).unwrap();
         let kms: Arc<dyn Kms> = Arc::new(FileKms::open(&vault, || 0).unwrap());
-        let journal = FileJournal::open(data.path().join("journal"), Limits::default()).unwrap();
+        let journal = FileJournal::open(data.path().join("journal"), reference::Limits::default()).unwrap();
         let io = IoRegion::new();
+        let store: Arc<dyn ObjectStore> = Arc::new(LocalStore::open_in(data.path().join("objects"), io.clone()).unwrap());
         let backends = Backends {
             journal: Arc::new(journal.handle(Identity::from_static("urn:rtdb:test:follower"))),
             streams: Streams::Named,
-            store: Arc::new(LocalStore::open_in(data.path().join("objects"), io.clone()).unwrap()),
+            buffers: test_buffers(Arc::clone(&store)),
+            store,
             io,
             vault,
             node: Ipv4Addr::LOCALHOST.into(),
             peers: None,
             activation: None,
             development_clock: None,
-            #[cfg(all(feature = "s3", feature = "backup-object-holds"))]
-            ranked_provider: None,
             offline_scope: None,
             _journal_lock: None,
         };
@@ -2156,7 +1736,8 @@ mod tests {
         let stream = reference_genesis(incarnation).stream_id();
         let missing = backends.journal.head(stream).await;
         assert!(matches!(&missing, Err(JournalError::NotFound)));
-        let result = open_database_for_name(&backends, &kms, incarnation, DatabaseOpen::Prepared, Some("xtdb")).await;
+        let memory = MemoryBudget::new(64 << 20);
+        let result = open_database_for_name(&backends, &memory, &kms, incarnation, DatabaseOpen::Prepared, Some("xtdb")).await;
         assert_eq!(result.err().unwrap().code, "rtdb/follower-unavailable");
         assert!(matches!(backends.journal.head(stream).await, Err(JournalError::NotFound)));
         assert!(!backends.vault.join(format!("bootstrap-{incarnation}.lock")).exists());
@@ -2214,10 +1795,11 @@ mod tests {
         let binding = activation.bootstrap("xtdb", incarnation).await.unwrap();
         let node = Ipv4Addr::LOCALHOST.into();
         let stream = journal.create(genesis(&keepers, 2)).await.unwrap();
+        let store: Arc<dyn ObjectStore> = Arc::new(rtdb_storage::MemoryStore::default());
         let mut database = MultiDatabase::new(
-            MultiOptions { database: incarnation, stream, node, lease_micros: 60_000_000, drift_micros: 0 },
+            test_options(incarnation, stream, node, 60_000_000, 0, &test_buffers(Arc::clone(&store))),
             journal.clone(),
-            Arc::new(rtdb_storage::MemoryStore::default()),
+            store,
             Arc::new(rtdb_crypt::LocalKms::new(|| SystemClock.now().0)),
             Arc::new(|| SystemClock.now()),
         ).unwrap().with_history_journal(journal.clone());
@@ -2283,10 +1865,11 @@ mod tests {
         let incarnation = Uuid::new_v4();
         let binding = authority.bootstrap("xtdb", incarnation).await.unwrap();
         let node = Ipv4Addr::LOCALHOST.into();
-        let store = Arc::new(rtdb_storage::MemoryStore::default());
+        let store: Arc<dyn ObjectStore> = Arc::new(rtdb_storage::MemoryStore::default());
+        let buffers = test_buffers(Arc::clone(&store));
         let keys = Arc::new(rtdb_crypt::LocalKms::new(|| SystemClock.now().0));
         let residence = || MultiDatabase::new(
-            MultiOptions { database: incarnation, stream, node, lease_micros: 60_000_000, drift_micros: 0 },
+            test_options(incarnation, stream, node, 60_000_000, 0, &buffers),
             application.clone(),
             store.clone(), keys.clone(), Arc::new(|| SystemClock.now()),
         ).unwrap().with_history_journal(application.clone())
@@ -2330,12 +1913,14 @@ mod tests {
             let authorization = database.tx_status(&preview.key).await.unwrap();
             assert_eq!(authorization.basis.position() + 1, result.receipt.basis.position());
             assert_eq!(database.tx_status(&effect.key).await.unwrap().basis, result.receipt.basis);
-            let (head, _) = database.fresh_view().await.unwrap();
+            let applied = database.head().cut();
+            database.head_at(applied).await.unwrap();
+            let head = database.head();
             let read = rtdb_index::store::StoreRead {
                 range: rtdb_index::store::KeyRange { start: b"authorization".to_vec(), end: Some(b"authorizatioo".to_vec()) },
                 after: None, limit: 1, projection: rtdb_index::store::Projection::Values, filter: None, reverse: false,
             };
-            let page = rtdb_node::serving::store_page(&head, &database.storage(), head.cut(), &read).await.unwrap();
+            let page = rtdb_node::serving::store_page(&head, &buffers, head.cut(), &read).await.unwrap();
             assert_eq!(page.entries[0].value.as_deref(), Some(result.evidence.original.payload_sha256.as_slice()));
         }
         assert_eq!(residence().tx_status(&effect.key).await.unwrap().basis, result.receipt.basis);
@@ -2458,11 +2043,7 @@ mod tests {
                         action,
                         DeploymentAdminAction::Create {
                             deployment: "reports" | "duplicate"
-                        } | DeploymentAdminAction::Export { deployment: "xtdb" }
-                            | DeploymentAdminAction::Restore {
-                                source: "xtdb",
-                                destination: "copy"
-                            }
+                        }
                     )
                 {
                     return Ok(());
@@ -2477,7 +2058,6 @@ mod tests {
 
         let data = tempfile::tempdir().unwrap();
         let mut expected = None;
-        let mut interrupted_restore: Option<(_, rtdb_types::rtdb_v1::Basis)> = None;
         let key = vec![37; 16];
         for reopen in [false, true] {
             let limit = 256 << 20;
@@ -2523,41 +2103,6 @@ mod tests {
                         batch.batch().schema().field(0),
                         batch.batch().column(0).as_ref(),
                         0
-                    )
-                    .unwrap(),
-                    Value::I64(42)
-                );
-                assert!(handle.node().catalog().database("copy").is_err());
-                let (request, applied) = interrupted_restore.take().unwrap();
-                tokio::time::timeout(Duration::from_secs(15), async {
-                    loop {
-                        runtime.tick(handle.node()).await.unwrap();
-                        if handle.node().catalog().database("copy").is_ok() {
-                            break;
-                        }
-                        tokio::time::sleep(Duration::from_millis(50)).await;
-                    }
-                })
-                .await
-                .unwrap();
-                let recovered = admin.restore(request).await.unwrap();
-                assert_eq!(recovered.incarnation.as_slice(), applied.incarnation().as_slice());
-                assert_eq!(
-                    recovered.basis.unwrap().value.as_slice(),
-                    &applied.to_bytes()
-                );
-                let user = handle.authenticator().authenticate_trusted("xtdb").unwrap();
-                let mut session = handle.node().session("copy", user).unwrap();
-                let mut query = session
-                    .query_sql("SELECT value FROM docs", vec![])
-                    .await
-                    .unwrap();
-                let batch = query.next_batch().await.unwrap().unwrap();
-                assert_eq!(
-                    rtdb_columnar::read_value(
-                        batch.batch().schema().field(0),
-                        batch.batch().column(0).as_ref(),
-                        0,
                     )
                     .unwrap(),
                     Value::I64(42)
@@ -2634,51 +2179,6 @@ mod tests {
                     .unwrap();
                 assert_eq!(receipt.outcome, Outcome::Then);
                 expected = Some(receipt.basis);
-                let checkpoint = admin
-                    .export(ExportCheckpointRequest {
-                        deployment: "xtdb".into(),
-                        basis: Some(WireBasis {
-                            value: receipt.basis.to_bytes().to_vec(),
-                        }),
-                        pin: Uuid::new_v4().as_bytes().to_vec(),
-                        retain_until_micros: None,
-                    })
-                    .await
-                    .unwrap()
-                    .checkpoint;
-                let request = RestoreDeploymentRequest {
-                    from: "xtdb".into(),
-                    deployment: "copy".into(),
-                    checkpoint: checkpoint.clone(),
-                };
-                let pending = admin.restore(request.clone()).await.unwrap_err();
-                assert_eq!(pending.category, AnomalyCategory::Unavailable);
-                assert!(handle.node().catalog().database("copy").is_err());
-                let target = runtime
-                    .ensure_driver("copy", runtime.catalog.deployment_id("copy"))
-                    .await
-                    .unwrap();
-                target
-                    .tick(&BTreeSet::from([runtime.backends.node]))
-                    .await
-                    .unwrap();
-                let export = driver
-                    .open_checkpoint_export(checkpoint.clone(), &stop)
-                    .await
-                    .unwrap();
-                let applied = target
-                    .restore_checkpoint(export, &stop)
-                    .await
-                    .unwrap()
-                    .basis;
-                assert!(handle.node().catalog().database("copy").is_err());
-                handle
-                    .node()
-                    .catalog()
-                    .release_deployment_checkpoint("xtdb", checkpoint, &stop)
-                    .await
-                    .unwrap();
-                interrupted_restore = Some((request, applied));
             }
             drop(database);
             handle.shutdown();
@@ -2787,20 +2287,18 @@ mod tests {
         let vault = data.path().join("keys");
         FileKms::create_directory(&vault).unwrap();
         let kms: Arc<dyn Kms> = Arc::new(FileKms::open(&vault, || SystemClock.now().0).unwrap());
-        let journal = FileJournal::open(data.path().join("journal"), Limits::default()).unwrap();
+        let journal = FileJournal::open(data.path().join("journal"), reference::Limits::default()).unwrap();
         let io = IoRegion::new();
         let store: Arc<dyn ObjectStore> =
             Arc::new(LocalStore::open_in(data.path().join("objects"), Arc::clone(&io)).unwrap());
+        let buffers = test_buffers(Arc::clone(&store));
         let id = Uuid::from_u128(0x42);
         let open = |ip: [u8; 4], identity: &'static str| {
             MultiDatabase::new(
-                MultiOptions {
-                    database: id,
-                    stream: reference_genesis(id).stream_id(),
-                    node: IpAddr::from(ip),
-                    lease_micros: WRITER_LEASE_MICROS,
-                    drift_micros: CLOCK_DRIFT_MICROS,
-                },
+                test_options(
+                    id, reference_genesis(id).stream_id(), IpAddr::from(ip), WRITER_LEASE_MICROS, CLOCK_DRIFT_MICROS,
+                    &buffers,
+                ),
                 Arc::new(journal.handle(Identity::from_static(identity))),
                 Arc::clone(&store),
                 Arc::clone(&kms),
@@ -2849,6 +2347,7 @@ mod tests {
         let follower = Arc::new(MultiServing::new(
             open([127, 0, 0, 2], "urn:rtdb:test:follower"),
             MemoryBudget::new(64 << 20),
+            Arc::clone(&buffers),
         ));
         let _reader = follower.assign_follower().await.unwrap();
         let mut applied = follower.watch_applied().await;
