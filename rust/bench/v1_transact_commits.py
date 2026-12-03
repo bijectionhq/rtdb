@@ -5,9 +5,9 @@ The rtdb.v1 port of placed_commits.py. Each client commits distinct-key single-r
 `Put`s through the `rtdb.v1.Transact` DoAction and waits for its receipt. The
 benchmark reports commits per second and latency percentiles per client count, then
 checks every acknowledged key with `rtdb.v1.TxStatus` and verifies distinct
-opaque bases. It starts the official `rtdb dev` binary in the selected mode.
-For Multi mode, pass a dedicated commissioned binding with `--multi-journal`.
-Use `--endpoint` for a separately prepared local topology.
+opaque bases. Given the official `rtdb` binary it starts `rtdb dev` (Default mode).
+Use `--endpoint` for a separately prepared local topology, such as a Multi cell's
+ingress, and label it with `--mode`.
 
 Requires PyArrow. Request bodies are hand-encoded protobuf for rust/proto/rtdb.v1.proto,
 so no generated stubs are needed.
@@ -251,9 +251,8 @@ def verify(connect, acknowledged):
 
 
 @contextlib.contextmanager
-def native_deployment(binary, journal, data, logs):
-    command = [str(binary), "dev", "--data", str(data), "--flight-sql-port", "0"]
-    command += ["--multi", "--multi-journal", str(journal)] if journal else ["--port", "0"]
+def native_deployment(binary, data, logs):
+    command = [str(binary), "dev", "--data", str(data), "--flight-sql-port", "0", "--port", "0"]
     logs.mkdir(parents=True, exist_ok=True)
     logfile = logs / "node.log"
     with logfile.open("w") as log, subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT) as process:
@@ -314,8 +313,8 @@ def main():
     parser.add_argument("--user", help="Basic principal on --endpoint")
     parser.add_argument("--password-file", type=pathlib.Path)
     parser.add_argument("--ca-file", type=pathlib.Path)
-    parser.add_argument("--mode", choices=["multi", "default"], default="multi")
-    parser.add_argument("--multi-journal", type=pathlib.Path, help="dedicated commissioned journal binding for native Multi dev")
+    parser.add_argument("--mode", choices=["multi", "default"], default="default",
+                        help="the mode of the --endpoint topology; rtdb dev runs Default")
     parser.add_argument("--clients", type=int, nargs="+", default=[1, 4, 16, 32, 64])
     parser.add_argument("--seconds", type=float, default=10)
     parser.add_argument("--warmup", type=float, default=2)
@@ -328,10 +327,7 @@ def main():
     if args.endpoint is None and any((args.database, args.user, args.password_file, args.ca_file)):
         parser.error("database, credentials and CA options require --endpoint")
     if args.endpoint is None and args.mode == "multi":
-        if args.multi_journal is None or not args.multi_journal.is_file():
-            parser.error("native Multi dev requires --multi-journal FILE")
-    elif args.multi_journal is not None:
-        parser.error("--multi-journal is available for native Multi dev")
+        parser.error("rtdb dev has no Multi mode: run a Multi cell and pass its ingress as --endpoint")
     if (args.user is None) != (args.password_file is None):
         parser.error("provide --user and --password-file together")
     password = args.password_file.read_bytes().rstrip(b"\r\n") if args.password_file else None
@@ -339,7 +335,7 @@ def main():
     args.output.mkdir(parents=True, exist_ok=True)
     with (args.output / "results.jsonl").open("a") as results, tempfile.TemporaryDirectory(dir=args.output) as scratch:
         deployment = (contextlib.nullcontext(args.endpoint) if args.endpoint else native_deployment(
-            args.binary.resolve(), args.multi_journal, pathlib.Path(scratch) / "data", args.output / "logs"))
+            args.binary.resolve(), pathlib.Path(scratch) / "data", args.output / "logs"))
         with deployment as endpoint:
             connect = connector(endpoint, args.database, args.user, password, ca)
             for count in args.clients:
