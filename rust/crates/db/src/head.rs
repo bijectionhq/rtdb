@@ -83,7 +83,8 @@ impl FormatFloor {
     }
 }
 
-/// The head opened from an announced root: the catalog and fold metadata `HeadState::install` restores, with an empty live index above `through`.
+/// The head opened from an announced root: the catalog and fold metadata `HeadState::install` restores, the state after the
+/// record at `through`, with an empty live index above it.
 /// Every failure but unavailable storage is an `InstallRefusal`.
 pub(crate) async fn open(root: ObjectRef, announce: &Announce, catalogs: &Catalogs) -> Result<HeadState> {
     if !FormatFloor::READ.admits(announce.codec) {
@@ -104,6 +105,9 @@ pub(crate) async fn open(root: ObjectRef, announce: &Announce, catalogs: &Catalo
     FormatFloor::require(head.meta.format_floor().into())?;
     if head.catalog.top_digest() != announce.root || head.catalog.fold_digest() != announce.fold {
         return Err(refused(&"the installed catalog does not match its announcement"));
+    }
+    if head.meta.head().basis.position() > announce.through.0 {
+        return Err(refused(&"the installed fold metadata runs past the position its root covers"));
     }
     Ok(head)
 }

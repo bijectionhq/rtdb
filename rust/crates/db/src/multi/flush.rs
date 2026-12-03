@@ -15,7 +15,7 @@ use rtdb_replication::flush::{FlushPolicy, flush_cut, write_root};
 use rtdb_storage::ObjectStore;
 use rtdb_stream_journal::Lsn;
 use rtdb_types::{
-    Anomaly, AnomalyCategory, MemoryBudget, Result, Timestamp, TransactionKey, TxId,
+    Anomaly, AnomalyCategory, MemoryBudget, Result, Timestamp, TransactionKey,
     kernel::{Announce, KeyName, ObjectRef, Pos, Publication},
 };
 
@@ -86,14 +86,13 @@ impl FlushCut {
     }
 
     /// Writes the pages of `catalog`, the head's image, named since the previous root, and returns the `Announce` that names the new
-    /// one by the cut `hi` it flushed.
+    /// one by the position `through` it covers and the system time of the newest transaction folded into it.
     pub(crate) async fn announce(
-        &self, catalog: &BoundedCatalog, since: &BoundedCatalog, hi: TransactionKey, keys: Vec<KeyName>, chain: Digest,
-        store: &Arc<dyn ObjectStore>,
+        &self, catalog: &BoundedCatalog, since: &BoundedCatalog, through: Pos, t_through: Timestamp, keys: Vec<KeyName>,
+        chain: Digest, store: &Arc<dyn ObjectStore>,
     ) -> Result<Announce> {
-        let through = Pos(u64::try_from(hi.tx_id.0).map_err(|_| Anomaly::fault("rtdb/flush", "A live batch precedes the journal"))?);
         let root = write_root(catalog, since, through, store).await?;
-        Ok(Announce { through, root: root.digest, codec: CATALOG_CODEC, keys, chain, fold: catalog.fold_digest(), t_through: hi.system_time })
+        Ok(Announce { through, root: root.digest, codec: CATALOG_CODEC, keys, chain, fold: catalog.fold_digest(), t_through })
     }
 }
 
@@ -124,12 +123,12 @@ impl MultiDatabase {
             if !self.flush_cut.due(&head, (self.clock)(), trigger) {
                 return Ok(None);
             }
-            let Some((hi, publications)) = self.flush_cut.write(&head, &self.sealing()).await? else {
+            let Some((_, publications)) = self.flush_cut.write(&head, &self.sealing()).await? else {
                 return Ok(None);
             };
-            // Read-back folds each `Publish`; the catalog then sits at the last of them, which is what the `Announce` names.
+            // Read-back folds each `Publish`, and the live index absorbs the cut at the last of them.
             self.append_group(tenure, publications).await?;
-            let announced = self.announce_root(tenure, hi).await?;
+            let announced = self.announce_root(tenure).await?;
             self.trim_to_recovery_roots(tenure).await?;
             self.register_roots(tenure, None).await?;
             if let Err(error) = self.reclaim_generations().await {
@@ -139,9 +138,19 @@ impl MultiDatabase {
         }).await
     }
 
-    async fn announce_root(&mut self, tenure: Tenure, hi: TransactionKey) -> Result<Lsn> {
+    /// Announces the head as a root through the head's position. Its image is the state after every record so far, so it
+    /// may be cut only at a settled head, once every row at or below it is in a file it names.
+    async fn announce_root(&mut self, tenure: Tenure) -> Result<Lsn> {
+        if !self.settled_for_flush(tenure)? {
+            return Err(Anomaly::fault("rtdb/root-unsettled", "A root would be cut below an appended record"));
+        }
         let state = self.state();
         let head = state.transactions.head();
+        if !head.live().last_writes().is_empty() {
+            return Err(Anomaly::fault("rtdb/root-covers-unflushed", "A root would cover rows that no file it names holds"));
+        }
+        let through = Pos(state.coordinates.position(state.head)?);
+        let t_through = head.meta.head().system_time;
         let current = KeyName { domain: crate::head::incarnation(self.options.database), generation: state.generation };
         let catalog = head.catalog.sealed_under(current).await?.with_fold_meta(&head.meta)?;
         let since = match &state.root_catalog {
@@ -150,7 +159,7 @@ impl MultiDatabase {
         };
         let keys = self.root_keys(&catalog);
         let chain = self.chain_at_head().await?;
-        let announce = self.flush_cut.announce(&catalog, &since, hi, keys, chain, &self.sealing()).await?;
+        let announce = self.flush_cut.announce(&catalog, &since, through, t_through, keys, chain, &self.sealing()).await?;
         self.register_roots(tenure, Some(&announce)).await?;
         self.append_group(tenure, vec![Record::Announce(announce)]).await
     }
@@ -191,6 +200,7 @@ impl MultiDatabase {
 
     async fn park_as(&mut self, tenure: Tenure) -> Result<Parked> {
         while self.flush_as(tenure, Trigger::Park).await?.is_some() {}
+        self.announce_catalog(tenure).await?;
         let state = self.state();
         let head = state.transactions.head();
         if !head.live().last_writes().is_empty() {
@@ -209,9 +219,9 @@ impl MultiDatabase {
         Ok(Parked { through, root, announce_at, obligations: self.obligations().await? })
     }
 
-    /// Announces the head's catalog as a new root at the newest root's `through`, when no rows wait to flush and the
-    /// catalog has moved past that root or still has pages to re-seal under the current generation. With no write to
-    /// flush, an idle database names a published rewrite, and drains a retired generation from its pages, only so.
+    /// Announces the head's catalog as a new root through the head, when no rows wait to flush and the catalog has moved
+    /// past the newest root or still has pages to re-seal under the current generation. With no write to flush, an idle
+    /// database names a published rewrite, and drains a retired generation from its pages, only so.
     pub(super) async fn announce_catalog(&mut self, tenure: Tenure) -> Result<Option<Lsn>> {
         let state = self.state();
         let Some((_, newest)) = state.announces.clone() else { return Ok(None) };
@@ -226,9 +236,7 @@ impl MultiDatabase {
         if state.names_newest_root()? && !head.catalog.reseal_pending(current) {
             return Ok(None);
         }
-        let tx_id = i64::try_from(newest.announce.through.0).map(TxId)
-            .map_err(|_| Anomaly::fault("rtdb/flush", "An announced position exceeds the transaction id range"))?;
-        let at = self.announce_root(tenure, TransactionKey { tx_id, system_time: newest.announce.t_through }).await?;
+        let at = self.announce_root(tenure).await?;
         self.trim_to_recovery_roots(tenure).await?;
         self.register_roots(tenure, None).await?;
         Ok(Some(at))

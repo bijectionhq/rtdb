@@ -116,7 +116,7 @@ pub(crate) struct Committed {
     pub(crate) store_holds: StoreHolds,
     /// The journal holds with no `Unhold` yet, which bound every trim (P7).
     pub(crate) holds: Holds,
-    /// The `Announce` this state was opened from, whose `through` bounds the batches replay skipped.
+    /// The `Announce` this state was opened from, whose `through` bounds the records replay skipped.
     pub(crate) root: Option<Announced>,
     /// The previous and the newest applied `Announce`: the two recovery roots (K = 2).
     pub(crate) announces: Option<(Option<Announced>, Announced)>,
@@ -434,7 +434,7 @@ impl Committed {
         self.announces.as_ref().map(|(_, newest)| newest).or(self.root.as_ref())
     }
 
-    /// The batch position through which the opened root already holds every batch.
+    /// The position through which the opened root already holds every record's effect.
     fn rooted_through(&self) -> Option<u64> {
         self.root.as_ref().map(|root| root.announce.through.0)
     }
@@ -525,7 +525,7 @@ impl Committed {
             && self.records.last() == Some(&entry.record))
     }
 
-    /// Whether a batch record at `lsn` is already in the opened root's catalog.
+    /// Whether a transaction or control record at `lsn` is already folded into the opened root.
     fn rooted(&self, lsn: Lsn) -> Result<bool> {
         let position = self.coordinates.position(lsn)?;
         Ok(self.rooted_through().is_some_and(|through| position <= through))
@@ -678,6 +678,15 @@ impl Committed {
                     };
                     if image.top_digest() != announce.root || image.fold_digest() != announce.fold {
                         return Err(invalid("The announcement names a catalog root other than the applied one"));
+                    }
+                    // A root is the state after the record at its `through`: a new one is cut at the record before
+                    // its announcement, and a re-announcement keeps the original's.
+                    let through = match self.announces.as_ref().filter(|_| reannounced) {
+                        Some((_, newest)) => newest.announce.through.0,
+                        None => self.coordinates.position(lsn)? - 1,
+                    };
+                    if announce.through.0 != through {
+                        return Err(invalid("The announcement names a position other than the one its root covers"));
                     }
                     if entry.generation != self.generation {
                         if self.generation.checked_add(1) != Some(entry.generation) {

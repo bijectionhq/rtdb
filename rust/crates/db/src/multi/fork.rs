@@ -33,6 +33,8 @@ impl MultiDatabase {
                 if !self.state().transactions.head().live().last_writes().is_empty() {
                     return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/retained-root", "Rows remain unflushed at the head"));
                 }
+                // A definition or control record since the newest root is in no root until one is cut through it.
+                self.announce_catalog(tenure).await?;
             }
             let (lsn, through, root) = self.newest_retained_announce(at).ok_or_else(basis_retired)?;
             let id = retention_id(through);

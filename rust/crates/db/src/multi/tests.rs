@@ -310,7 +310,7 @@ async fn park_leaves_no_live_rows_and_a_successor_opens_from_the_parked_root() {
     let last = writer.transact(&put(1, 1, "parked")).await.unwrap();
 
     let parked = writer.park().await.unwrap();
-    assert_eq!(parked.through.0, last.basis.position());
+    assert!(parked.through.0 > last.basis.position(), "the parked root covers the write and the publications after it");
     assert!(writer.head().live().last_writes().is_empty());
     assert!(!writer.parking, "admission reopens once parking returns");
     log.release(Epoch(1), None).await.unwrap();
@@ -340,7 +340,7 @@ async fn a_fork_child_writes_from_the_pinned_parent_root_and_the_parent_is_unaff
     let mut parent = cell.writer(DATABASE, &log, 1).await;
     let forked = parent.transact(&put(1, 1, "shared")).await.unwrap();
     let (at, root) = parent.retained_root(None).await.unwrap();
-    assert_eq!(at, forked.basis.position());
+    assert!(at > forked.basis.position(), "the pinned root covers the write and the publications after it");
     assert_eq!(parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap(), (at, root));
     assert_eq!(parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap(), (at, root), "a repeat returns the first pin");
     parent.transact(&put(2, 2, "parent only")).await.unwrap();
@@ -1088,6 +1088,7 @@ async fn an_idle_database_drains_a_retired_generation_with_no_user_write() {
     writer.transact(&put(1, 1, "before")).await.unwrap();
     writer.flush().await.unwrap().expect("live rows are due");
     let through = writer.state().announces.clone().unwrap().1.announce.through;
+    let cut = writer.head().cut();
     let receipt = writer.rotate_keys().await.unwrap();
 
     let requests = cell.storage.rewrite_requests(DATABASE, writer.job_root().unwrap()).await.unwrap();
@@ -1095,17 +1096,88 @@ async fn an_idle_database_drains_a_retired_generation_with_no_user_write() {
         .await.unwrap().expect("the root offers the rewrite");
     assert_eq!(writer.accept_job(JobReply::Built(built)).await.unwrap(), Some(rtdb_index::catalog::Decision::Applied));
     let (_, newest) = writer.state().announces.clone().unwrap();
-    assert_eq!(newest.announce.through, through, "the job pass announces the catalog alone, at the newest root's cut");
+    assert!(newest.announce.through > through, "the job pass announces the catalog alone, through the head");
+    assert_eq!(writer.head().cut(), cut, "no user write was flushed");
     assert_eq!(newest.announce.keys, [keys.name(2)], "it names the rewrite and the re-sealed pages, and nothing under the retired generation");
     assert!(cell.storage.root_registered(DATABASE, newest.announce.through.0, newest.announce.root).await.unwrap());
 
     cell.at(receipt.unreadable_by.0 + 61_000_000);
     assert_eq!(writer.reclaim_keys().await.unwrap().retired_generation, Some(1));
     assert!(keys.destroyed(1).await.unwrap());
-    assert_eq!(writer.state().announces.clone().unwrap().1.announce.through, through, "no user write was flushed");
+    assert_eq!(writer.head().cut(), cut, "no user write was flushed");
     assert!(writer.tx_status(&[1; 16]).await.is_ok(), "the rows read through files and pages drained to the new generation");
     let mut reader = cell.reader(DATABASE, &log).await;
     assert!(reader.tx_status(&[1; 16]).await.is_ok(), "a follower opens the catalog-only root");
+}
+
+#[tokio::test]
+async fn a_follower_opened_from_a_catalog_only_root_after_a_definition_folds_it_once() {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, &log, 1).await;
+    writer.transact(&put(1, 1, "flushed")).await.unwrap();
+    writer.flush().await.unwrap().expect("live rows are due");
+    let declared = writer.transact(&ttl(2, 1_000_000)).await.unwrap();
+    assert!(matches!(declared.outcome, rtdb_tx::transact::Outcome::Then), "{declared:?}");
+    let tenure = writer.authority().unwrap();
+    writer.announce_catalog(tenure).await.unwrap().expect("the definition moved the image past the newest root");
+    let (_, newest) = writer.state().announces.clone().unwrap();
+    assert!(newest.announce.through.0 >= declared.basis.position(), "the catalog-only root covers the definition");
+
+    let follower = cell.reader(DATABASE, &log).await;
+    assert_eq!(follower.head().cut(), writer.head().cut());
+    assert_eq!(follower.head().image().unwrap().fold_digest(), writer.head().image().unwrap().fold_digest(),
+        "the follower folds the definition once, from the root alone");
+    let ttl_at = |database: &MultiDatabase| database.head().meta
+        .definition_at(&table(), database.head().cut().system_time).and_then(|definition| definition.ttl_micros);
+    assert_eq!(ttl_at(&follower), Some(1_000_000));
+
+    writer.transact(&put(3, 3, "after")).await.unwrap();
+    let mut follower = cell.reader(DATABASE, &log).await;
+    assert!(follower.tx_status(&[3; 16]).await.is_ok(), "the journal after the root replays onto it");
+    assert_eq!(follower.head().image().unwrap().fold_digest(), writer.head().image().unwrap().fold_digest());
+}
+
+#[tokio::test]
+async fn a_catalog_only_root_is_not_cut_over_unflushed_rows_and_the_flush_root_covers_them() {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, &log, 1).await;
+    writer.transact(&put(1, 1, "flushed")).await.unwrap();
+    writer.flush().await.unwrap().expect("live rows are due");
+    writer.transact(&ttl(2, 1_000_000)).await.unwrap();
+    writer.transact(&put(3, 3, "live")).await.unwrap();
+    writer.transact(&ttl(4, 2_000_000)).await.unwrap();
+    let tenure = writer.authority().unwrap();
+    let newest = writer.state().announces.clone().unwrap().1.announce;
+    assert_eq!(writer.announce_catalog(tenure).await.unwrap(), None, "a live row keeps the catalog-only root uncut");
+    assert_eq!(writer.state().announces.clone().unwrap().1.announce, newest);
+
+    writer.park().await.unwrap();
+    let mut follower = cell.reader(DATABASE, &log).await;
+    assert!(follower.head().live().last_writes().is_empty(), "the follower opens from the parked root alone");
+    assert!(follower.tx_status(&[3; 16]).await.is_ok(), "the write is in the root's files");
+    assert_eq!(follower.head().image().unwrap().fold_digest(), writer.head().image().unwrap().fold_digest());
+}
+
+#[tokio::test]
+async fn a_fork_from_a_catalog_only_root_inherits_the_definition_since_the_last_flush() {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, &log, 1).await;
+    parent.transact(&put(1, 1, "shared")).await.unwrap();
+    parent.flush().await.unwrap().expect("live rows are due");
+    let declared = parent.transact(&ttl(2, 1_000_000)).await.unwrap();
+    let (at, root) = parent.retained_root(None).await.unwrap();
+    assert!(at >= declared.basis.position(), "the retained root covers the definition");
+    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
+
+    let child_log = cell.child_log(DATABASE, at, root).await;
+    let mut child = cell.writer(CHILD, &child_log, 1).await;
+    let head = child.head();
+    assert_eq!(head.meta.definition_at(&table(), head.cut().system_time).and_then(|definition| definition.ttl_micros),
+        Some(1_000_000));
+    assert!(child.tx_status(&[1; 16]).await.is_ok());
 }
 
 #[tokio::test]
