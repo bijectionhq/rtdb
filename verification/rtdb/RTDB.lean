@@ -48,6 +48,7 @@ import RTDB.Writer.Tenure
 import RTDB.Erase
 import RTDB.Log.Port
 import RTDB.Log.Kafka
+import RTDB.Log.Logkeeper
 import RTDB.Log.RecordedPrefix
 import RTDB.Log.Controls
 import RTDB.Reclaim

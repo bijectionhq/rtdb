@@ -4,6 +4,9 @@ open Lake DSL
 package rtdb where
   leanOptions := #[⟨`warningAsError, true⟩]
 
+require logkeeper from git "https://github.com/bijectionhq/logkeeper" @
+  "12891da799adef388b303367947dca23f4a0bdf6" / "verification/lean"
+
 @[default_target]
 lean_lib RTDB
 

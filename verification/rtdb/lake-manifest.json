@@ -1,0 +1,16 @@
+{"version": "1.3.0",
+ "packagesDir": ".lake/packages",
+ "packages":
+ [{"url": "https://github.com/bijectionhq/logkeeper",
+   "type": "git",
+   "subDir": "verification/lean",
+   "scope": "",
+   "rev": "12891da799adef388b303367947dca23f4a0bdf6",
+   "name": "logkeeper",
+   "manifestFile": "lake-manifest.json",
+   "inputRev": "12891da799adef388b303367947dca23f4a0bdf6",
+   "inherited": false,
+   "configFile": "lakefile.toml"}],
+ "name": "rtdb",
+ "lakeDir": ".lake",
+ "fixedToolchain": false}
