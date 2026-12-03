@@ -1,6 +1,7 @@
-//! A store whose units, the objects under `~objects/` and `catalog/`, are sealed under an incarnation's key generation.
+//! A store whose units, the objects under `~objects/`, `catalog/` and `data/<domain>/erasures/`, are sealed under an
+//! incarnation's key generation.
 //! Reads open them by their header's generation; writes seal them under the generation the writer's handle names.
-//! Every other object passes through unchanged.
+//! An object of a plaintext [`KeyFamily`] passes through unchanged, and a key in no family is refused.
 //! With [`ReadTiers`], units are read through the node's disk cache and its zone's peers as stored, sealed; every other
 //! object is read from the provider alone.
 //!
@@ -27,66 +28,84 @@ use crate::{
     reclaim::ledger::StoreLedgerRevision,
 };
 
-/// The families of key a storage domain holds, by whether an object of one is sealed and whether a copy of it may
-/// be kept.
+/// The families of key a storage domain holds.
+/// Each family is either sealed, or plaintext with the reason it holds no data in its variant's name.
+/// A key in no family is refused rather than passed through, so a new kind of object cannot reach the provider unsealed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KeyFamily {
-    /// `~objects/`: data files and derived artefacts, create-only.
+    /// `~objects/`: data files, derived artefacts and directory pages, create-only.
     Object,
     /// `catalog/`: catalog pages and roots, create-only.
     CatalogPage,
     /// `data/<domain>/erasures/`: erasure notices, create-only.
     ErasureNotice,
-    /// `unit-keys/`: the wrapped unit keys, which erasure destroys.
-    UnitKey,
-    /// `roots/`: the root registry.
-    Registry,
-    /// `data/<domain>/ledger`: the key ledgers, their sessions and leases, and the ledger key.
-    Ledger,
-    /// Every other key: markers, collection candidates and the other control objects, which are rewritten or written
-    /// by compare-and-swap.
-    Control,
+    /// `unit-keys/`: unit keys wrapped by the key service.
+    WrappedUnitKey,
+    /// `~rtdb-v1/<db>/`: token keys wrapped by the key service.
+    WrappedTokenKey,
+    /// `data/<domain>/ledger`: key ledgers, whose revisions are sealed under the ledger key, and that key, wrapped.
+    SelfSealedLedger,
+    /// `roots/`: the root registry, object names and positions.
+    RegistryOfNames,
+    /// `db/<db>/roots/`: root objects, positions and the reference of a catalog top page.
+    RootOfPositions,
+    /// `lineage/` and `unrooted/`: manifests of database ids and positions.
+    ManifestOfIds,
+    /// `lost/`: a lost database's successor id.
+    SuccessorId,
+    /// `disposed/`: empty tombstones.
+    EmptyTombstone,
+    /// `collection/`: collection candidates and condemned object names.
+    CollectionOfNames,
 }
 
 impl KeyFamily {
-    pub fn of(key: &ObjectKey) -> Self {
-        let key = key.as_str();
-        let (head, rest) = key.split_once('/').unwrap_or((key, ""));
-        match head {
-            "~objects" if !rest.is_empty() => Self::Object,
-            "catalog" if !rest.is_empty() => Self::CatalogPage,
-            "unit-keys" => Self::UnitKey,
-            "roots" => Self::Registry,
-            "data" => match rest.split_once('/') {
-                Some((_, path)) if path.starts_with("erasures/") => Self::ErasureNotice,
-                Some((_, path)) if path == "ledger" || path.starts_with("ledger/") => Self::Ledger,
-                _ => Self::Control,
+    pub fn of(key: &ObjectKey) -> Result<Self> {
+        let path = key.as_str();
+        let (head, rest) = path.split_once('/').unwrap_or((path, ""));
+        let family = match (head, rest) {
+            (_, "") => None,
+            ("~objects", _) => Some(Self::Object),
+            ("catalog", _) => Some(Self::CatalogPage),
+            ("unit-keys", _) => Some(Self::WrappedUnitKey),
+            ("~rtdb-v1", _) => Some(Self::WrappedTokenKey),
+            ("roots", _) => Some(Self::RegistryOfNames),
+            ("db", rest) => rest.split_once('/').filter(|(_, path)| path.starts_with("roots/")).map(|_| Self::RootOfPositions),
+            ("lineage" | "unrooted", _) => Some(Self::ManifestOfIds),
+            ("lost", _) => Some(Self::SuccessorId),
+            ("disposed", _) => Some(Self::EmptyTombstone),
+            ("collection", _) => Some(Self::CollectionOfNames),
+            ("data", rest) => match rest.split_once('/') {
+                Some((_, path)) if path.starts_with("erasures/") => Some(Self::ErasureNotice),
+                Some((_, path)) if path == "ledger" || path.starts_with("ledger/") => Some(Self::SelfSealedLedger),
+                _ => None,
             },
-            _ => Self::Control,
-        }
+            _ => None,
+        };
+        family.ok_or_else(|| Error::UnsealedKeyFamily { key: key.to_string() })
     }
 
     /// Whether the family's objects are units, sealed under a key generation.
     pub fn sealed(self) -> bool {
         match self {
             Self::Object | Self::CatalogPage | Self::ErasureNotice => true,
-            Self::UnitKey | Self::Registry | Self::Ledger | Self::Control => false,
+            Self::WrappedUnitKey | Self::WrappedTokenKey | Self::SelfSealedLedger | Self::RegistryOfNames
+            | Self::RootOfPositions | Self::ManifestOfIds | Self::SuccessorId | Self::EmptyTombstone
+            | Self::CollectionOfNames => false,
         }
     }
 
     /// Whether a copy of one of the family's objects may be read from a disk cache or a zone peer: only an object
-    /// that never changes once written may.
-    pub fn cacheable(self) -> bool {
-        match self {
-            Self::Object | Self::CatalogPage | Self::ErasureNotice => true,
-            Self::UnitKey | Self::Registry | Self::Ledger | Self::Control => false,
-        }
-    }
+    /// that never changes once written may, and every such family is sealed.
+    pub fn cacheable(self) -> bool { self.sealed() }
 }
 
-/// Whether `key` names a unit rather than a control object (registry, ledgers, markers, unit keys): a published
-/// object, a catalog page or an erasure notice.
-pub fn is_unit(key: &ObjectKey) -> bool { KeyFamily::of(key).sealed() }
+/// Whether `key` names a unit: a published object, a catalog page or an erasure notice.
+/// A key in no family is not one.
+pub fn is_unit(key: &ObjectKey) -> bool { KeyFamily::of(key).is_ok_and(KeyFamily::sealed) }
+
+/// Whether `key` names a unit, refusing a key in no family.
+fn sealed_family(key: &ObjectKey) -> Result<bool> { Ok(KeyFamily::of(key)?.sealed()) }
 
 /// A unit opened under a key lease, with an insertion for the cache that admitted it.
 struct Leased {
@@ -138,7 +157,7 @@ impl UnitStore {
         key: &ObjectKey,
         expected: Option<ExpectedDigest<'_>>,
     ) -> Result<Option<Bytes>> {
-        let Some(cache) = self.plaintext.as_ref().filter(|_| KeyFamily::of(key).cacheable()) else { return Ok(None) };
+        let Some(cache) = self.plaintext.as_ref().filter(|_| KeyFamily::of(key).is_ok_and(KeyFamily::cacheable)) else { return Ok(None) };
         cache.get(key, &self.keys, expected).await.map_err(|error| match error {
             Error::UnitErased { generation, .. } => Error::UnitErased { key: key.to_string(), generation },
             error => error,
@@ -172,7 +191,7 @@ impl UnitStore {
 
     /// The tiers `key` is read through, when it may be read from a copy.
     fn tiers(&self, key: &ObjectKey) -> Option<&Arc<ReadTiers>> {
-        self.tiers.as_ref().filter(|_| KeyFamily::of(key).cacheable())
+        self.tiers.as_ref().filter(|_| KeyFamily::of(key).is_ok_and(KeyFamily::cacheable))
     }
 
     /// `read` of a unit through its tiers, then from the provider alone, with the copy forgotten, when what the tiers
@@ -226,7 +245,7 @@ impl UnitStore {
         let insertion = self
             .plaintext
             .as_ref()
-            .filter(|_| KeyFamily::of(key).cacheable())
+            .filter(|_| KeyFamily::of(key).is_ok_and(KeyFamily::cacheable))
             .map(|cache| cache.insertion());
         let (unit_key, until) = self.keys.lease(header.key).await.map_err(|error| match error {
             Error::UnitErased { generation, .. } => Error::UnitErased { key: key.to_string(), generation },
@@ -314,18 +333,18 @@ impl UnitStore {
 #[async_trait]
 impl ObjectStore for UnitStore {
     async fn head(&self, key: &ObjectKey) -> Result<StoredObject> {
-        if !is_unit(key) { return self.inner.head(key).await; }
+        if !sealed_family(key)? { return self.inner.head(key).await; }
         let length = self.tiered(key, move |store| async move { Ok(Self::header(store, key).await?.length) }).await?;
         Ok(StoredObject { key: key.clone(), size: length })
     }
 
     async fn head_fresh(&self, key: &ObjectKey) -> Result<StoredObject> {
-        if !is_unit(key) { return self.inner.head_fresh(key).await; }
+        if !sealed_family(key)? { return self.inner.head_fresh(key).await; }
         self.head(key).await
     }
 
     async fn get(&self, key: &ObjectKey) -> Result<Bytes> {
-        if !is_unit(key) { return self.inner.get(key).await; }
+        if !sealed_family(key)? { return self.inner.get(key).await; }
         if let Some(plaintext) = self.cached(key, None).await? {
             return Ok(plaintext);
         }
@@ -336,7 +355,7 @@ impl ObjectStore for UnitStore {
     /// Reads a unit from this node's cache, then the zone peer its rank prefers, then the provider, keeping a peer's
     /// copy only once it opens to `expected`; a copy that does not is forgotten and the next tier read.
     async fn get_expecting(&self, key: &ObjectKey, expected: &[u8; 32]) -> Result<Bytes> {
-        if !is_unit(key) { return self.inner.get_expecting(key, expected).await; }
+        if !sealed_family(key)? { return self.inner.get_expecting(key, expected).await; }
         if let Some(plaintext) = self
             .cached(key, Some(ExpectedDigest::Plaintext(expected)))
             .await?
@@ -356,7 +375,7 @@ impl ObjectStore for UnitStore {
         key: &ObjectKey,
         expected: &ExpectedObject,
     ) -> Result<Bytes> {
-        if !is_unit(key) { return self.inner.get_expecting_sealed(key, expected).await; }
+        if !sealed_family(key)? { return self.inner.get_expecting_sealed(key, expected).await; }
         if let Some(plaintext) = self
             .cached(key, Some(ExpectedDigest::Sealed(&expected.sha256)))
             .await?
@@ -376,13 +395,14 @@ impl ObjectStore for UnitStore {
     }
 
     async fn get_fresh(&self, key: &ObjectKey) -> Result<Bytes> {
+        let sealed = sealed_family(key)?;
         let bytes = self.inner.get_fresh(key).await?;
-        if !is_unit(key) { return Ok(bytes); }
+        if !sealed { return Ok(bytes); }
         self.open(key, &bytes).await
     }
 
     async fn get_range(&self, key: &ObjectKey, range: Range<u64>) -> Result<Bytes> {
-        if !is_unit(key) { return self.inner.get_range(key, range).await; }
+        if !sealed_family(key)? { return self.inner.get_range(key, range).await; }
         let range = &range;
         self.tiered(key, move |store| async move {
             let header = Self::header(store, key).await?;
@@ -395,7 +415,7 @@ impl ObjectStore for UnitStore {
     }
 
     async fn put(&self, key: &ObjectKey, bytes: Bytes) -> Result<()> {
-        if !is_unit(key) { return self.inner.put(key, bytes).await; }
+        if !sealed_family(key)? { return self.inner.put(key, bytes).await; }
         self.put_unit(key, bytes).await.map(drop)
     }
 
@@ -404,7 +424,7 @@ impl ObjectStore for UnitStore {
         revision: &StoreLedgerRevision,
         bytes: Bytes,
     ) -> Result<()> {
-        if is_unit(revision.key()) {
+        if sealed_family(revision.key())? {
             return Err(Error::InvalidKey(revision.key().to_string()));
         }
         self.inner.create_ledger_revision(revision, bytes).await
@@ -415,12 +435,12 @@ impl ObjectStore for UnitStore {
     }
 
     async fn put_file(&self, key: &ObjectKey, source: &Path) -> Result<()> {
-        if !is_unit(key) { return self.inner.put_file(key, source).await; }
+        if !sealed_family(key)? { return self.inner.put_file(key, source).await; }
         self.put_unit_file(key, source).await.map(drop)
     }
 
     async fn put_unit(&self, key: &ObjectKey, bytes: Bytes) -> Result<StoredUnit> {
-        if !is_unit(key) { return self.inner.put_unit(key, bytes).await; }
+        if !sealed_family(key)? { return self.inner.put_unit(key, bytes).await; }
         let generation = self.generation(key)?;
         let unit_key = self.unit_key(key, generation).await?;
         let sealed = unit::seal(&unit_key, generation, key, &bytes)?;
@@ -433,7 +453,7 @@ impl ObjectStore for UnitStore {
     }
 
     async fn put_unit_file(&self, key: &ObjectKey, source: &Path) -> Result<StoredUnit> {
-        if !is_unit(key) { return self.inner.put_unit_file(key, source).await; }
+        if !sealed_family(key)? { return self.inner.put_unit_file(key, source).await; }
         let generation = self.generation(key)?;
         let unit_key = self.unit_key(key, generation).await?;
         let (object, path) = (key.clone(), source.to_path_buf());
@@ -460,6 +480,7 @@ impl ObjectStore for UnitStore {
     }
 
     async fn delete(&self, key: &ObjectKey) -> Result<()> {
+        KeyFamily::of(key)?;
         let tiers = self.tiers(key);
         if let Some(tiers) = tiers { tiers.forget(key); }
         self.inner.delete(key).await?;
@@ -568,6 +589,49 @@ mod tests {
         let control = ObjectKey::new("roots/x").unwrap();
         store.put(&control, Bytes::from_static(b"plain")).await.unwrap();
         assert_eq!(&raw.get(&control).await.unwrap()[..], b"plain");
+    }
+
+    #[tokio::test]
+    async fn a_key_in_no_family_is_refused_and_never_reaches_the_provider() {
+        let generation = KeyName { domain: Incarnation([6; 32]), generation: 1 };
+        let (raw, store) = store(generation).await;
+        let writer = store.sealing(generation);
+        for key in ["tables/public$docs/term-directory/pages/00.arrow", "ordered-index/v2/x", "data/d/other", "~objects", "catalog"] {
+            let key = ObjectKey::new(key).unwrap();
+            let refused = writer.put(&key, Bytes::from_static(b"plaintext")).await.unwrap_err();
+            assert!(matches!(&refused, Error::UnsealedKeyFamily { .. }), "{key} is refused");
+            let anomaly = rtdb_types::Anomaly::from(refused);
+            assert_eq!((anomaly.code.as_str(), anomaly.category), ("rtdb/unsealed-key-family", rtdb_types::AnomalyCategory::Fault));
+            assert!(matches!(store.get(&key).await, Err(Error::UnsealedKeyFamily { .. })));
+            assert!(matches!(store.delete(&key).await, Err(Error::UnsealedKeyFamily { .. })));
+        }
+        assert!(raw.list(None).await.unwrap().iter().all(|object| KeyFamily::of(&object.key).is_ok()));
+    }
+
+    #[test]
+    fn every_key_the_domain_writes_has_a_family() {
+        let families = [
+            ("~objects/0123/0", KeyFamily::Object),
+            ("catalog/ab/0000000000000001", KeyFamily::CatalogPage),
+            ("data/d/erasures/ab/0000000000000001.0000000000000001", KeyFamily::ErasureNotice),
+            ("data/d/erasures/pages/ab/1.1/00000001.00000001", KeyFamily::ErasureNotice),
+            ("unit-keys/ab/0000000000000001", KeyFamily::WrappedUnitKey),
+            ("~rtdb-v1/ab/keys/0000000000000001", KeyFamily::WrappedTokenKey),
+            ("data/d/ledger/key", KeyFamily::SelfSealedLedger),
+            ("data/d/ledger/domain/0000000000000001", KeyFamily::SelfSealedLedger),
+            ("roots/ab/0000000000000001", KeyFamily::RegistryOfNames),
+            ("db/ab/roots/00000000000000000001", KeyFamily::RootOfPositions),
+            ("lineage/ab/0000000000000001", KeyFamily::ManifestOfIds),
+            ("unrooted/ab/0000000000000001", KeyFamily::ManifestOfIds),
+            ("lost/ab", KeyFamily::SuccessorId),
+            ("disposed/ab", KeyFamily::EmptyTombstone),
+            ("collection/candidates/0000000000000001", KeyFamily::CollectionOfNames),
+            ("collection/condemned/0000000000000001", KeyFamily::CollectionOfNames),
+        ];
+        for (key, family) in families {
+            assert_eq!(KeyFamily::of(&ObjectKey::new(key).unwrap()).unwrap(), family, "{key}");
+        }
+        assert!(KeyFamily::of(&ObjectKey::new("db/ab/other").unwrap()).is_err());
     }
 
     #[tokio::test]
