@@ -778,13 +778,12 @@ impl ServingDriver for MultiServing {
     }
 
     async fn adapter_changes(
-        &self, table: TableRef, ranges: Vec<(Vec<u8>, Option<Vec<u8>>)>, after: u64, through: Option<u64>,
-        _cancellation: &CancellationToken,
+        &self, request: crate::serving::AdapterChangesRequest, _cancellation: &CancellationToken,
     ) -> Result<crate::serving::AdapterChanges> {
         self.serve(async {
             let head = self.current_head().await?;
             head.meta.require_local_custody()?;
-            crate::serving::adapter_changes::changes(&head, &self.storage, &table, &ranges, after, through).await
+            crate::serving::adapter_changes::changes(&head, &self.storage, &request).await
         }).await
     }
 
@@ -2423,7 +2422,7 @@ mod tests {
     async fn adapter_changes_page_across_a_flush_and_mark_a_cursor_inside_a_restore() {
         use bytes::Bytes;
         use rtdb_tx::adapter;
-        use crate::serving::{AdapterChange, AdapterChanges};
+        use crate::serving::{AdapterChange, AdapterChanges, AdapterChangesRequest};
 
         let clock = Arc::new(AtomicI64::new(100));
         let cell = TestCell::new({
@@ -2458,7 +2457,8 @@ mod tests {
         let buffers = Arc::clone(&cell.buffers);
         let driver = MultiServing::new(writer, Arc::clone(&cell.memory), Arc::clone(&buffers));
         let cancel = CancellationToken::new();
-        let AdapterChanges::Touches { touches, through, .. } = driver.adapter_changes(table.clone(), vec![], 0, None, &cancel).await.unwrap() else {
+        let request = |after, scope| AdapterChangesRequest { table: table.clone(), ranges: vec![], after, through: None, scope };
+        let AdapterChanges::Touches { touches, through, .. } = driver.adapter_changes(request(0, None), &cancel).await.unwrap() else {
             panic!("no restore lies under the cursor")
         };
         assert_eq!(through, second.basis.position());
@@ -2467,9 +2467,17 @@ mod tests {
             (first.basis.position(), AdapterChange::Put(b"one".to_vec())),
             (second.basis.position(), AdapterChange::Put(b"two".to_vec())),
         ], "the flushed write and the live one, each at its position");
+        assert!(touches.iter().all(|touch| touch.visible && !touch.withheld && touch.latest_erasure.is_none()));
+
+        let outside = rtdb_types::rtdb_v1::LabelScope { read: BTreeSet::from([vec![1]]), ..Default::default() };
+        let AdapterChanges::Touches { touches: scoped, .. } = driver.adapter_changes(request(0, Some(outside)), &cancel).await.unwrap() else {
+            panic!("no restore lies under the cursor")
+        };
+        assert_eq!(scoped.len(), touches.len());
+        assert!(scoped.iter().all(|touch| !touch.visible), "a scope that cannot read the unlabelled byte table sees none of its touches");
 
         driver.database.lock().await.restore_to(first.system_time, None).await.unwrap();
-        let restored = driver.adapter_changes(table, vec![], second.basis.position(), None, &cancel).await.unwrap();
+        let restored = driver.adapter_changes(request(second.basis.position(), None), &cancel).await.unwrap();
         let AdapterChanges::Restored { cap, at, .. } = restored else { panic!("a cursor in the undone interval reads its marker: {restored:?}") };
         assert!(cap <= second.basis.position() && second.basis.position() < at, "{cap} {at}");
     }

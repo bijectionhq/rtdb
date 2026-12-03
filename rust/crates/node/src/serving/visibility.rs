@@ -202,7 +202,7 @@ pub async fn scoped_hold_publication(
 }
 
 /// A version is visible iff its table declares a label column and the label is in the read scope.
-fn visible(visibility: Option<&Visibility>, event: &StoredEvent, labels: &LabelScope) -> bool {
+pub(super) fn visible(visibility: Option<&Visibility>, event: &StoredEvent, labels: &LabelScope) -> bool {
     let StoredOperation::Put(cells) = &event.operation else { return false };
     visibility.and_then(|visibility| visibility.label(cells)).is_some_and(|label| labels.read.contains(label))
 }

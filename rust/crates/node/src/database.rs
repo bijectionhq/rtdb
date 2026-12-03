@@ -153,11 +153,10 @@ impl Database {
     /// restore the cursor sits in.
     #[cfg(feature = "multi")]
     pub async fn adapter_changes(
-        &self, table: rtdb_types::TableRef, ranges: Vec<(Vec<u8>, Option<Vec<u8>>)>, after: u64, through: Option<u64>,
-        cancellation: &CancellationToken,
+        &self, request: crate::serving::AdapterChangesRequest, cancellation: &CancellationToken,
     ) -> Result<crate::serving::AdapterChanges> {
         let driver = self.serving_driver().ok_or_else(|| Anomaly::unsupported("rtdb/adapter-changes", "This attachment has no adapter feed"))?;
-        driver.adapter_changes(table, ranges, after, through, cancellation).await
+        driver.adapter_changes(request, cancellation).await
     }
 
     /// Waits until this attachment's database applies a position above `observed`.

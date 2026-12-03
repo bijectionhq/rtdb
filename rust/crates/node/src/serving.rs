@@ -31,7 +31,7 @@ pub use adapter_read::{AdapterRange, AdapterRows};
 #[cfg(feature = "multi")]
 pub(crate) mod adapter_changes;
 #[cfg(feature = "multi")]
-pub use adapter_changes::{ADAPTER_CURSOR_EXPIRED, AdapterChange, AdapterChanges, AdapterTouch};
+pub use adapter_changes::{ADAPTER_CURSOR_EXPIRED, AdapterChange, AdapterChanges, AdapterChangesRequest, AdapterTouch};
 pub(crate) mod batches;
 pub(crate) mod custody;
 pub mod custody_release;
@@ -539,10 +539,7 @@ pub trait ServingDriver: Send + Sync {
 
     /// The touches of a byte table's ranges after a feed cursor, or the marker of the restore the cursor sits in.
     #[cfg(feature = "multi")]
-    async fn adapter_changes(
-        &self, _table: TableRef, _ranges: Vec<(Vec<u8>, Option<Vec<u8>>)>, _after: u64, _through: Option<u64>,
-        _cancellation: &CancellationToken,
-    ) -> Result<AdapterChanges> {
+    async fn adapter_changes(&self, _request: AdapterChangesRequest, _cancellation: &CancellationToken) -> Result<AdapterChanges> {
         Err(rtdb_types::Anomaly::unsupported("rtdb/adapter-changes", "This attachment has no adapter feed"))
     }
 

@@ -2,19 +2,20 @@
 //! ranges, by position (`dev/doc/ordered-bytes-store.adoc`).
 //!
 //! A put names its position by its written basis; a delete or an erase by the batch its system time belongs to. An
-//! erase in the lineage's erase ledgers names its subjects by iid alone, so it touches the whole table, and the puts it
-//! hides are not delivered. A cursor at or
+//! erase in the lineage's erase ledgers touches each key whose iid it names at the batch its admission time belongs to,
+//! and the puts any erase hides are never delivered. A label-scoped reader admits only the touches the rtdb.v1 feed
+//! would show it, and custody withholds every touch from it while the database holds custody groups. A cursor at or
 //! inside a restore's undone interval reads the restore's marker, and a page stops at the next restore's position, as
 //! `FoldMeta::feed_bound` decides.
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
-use rtdb_format::data::StoredOperation;
+use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_index::{fold_meta::FeedRestore, head::HeadState, store::StoreReads};
 use rtdb_query::ReadKey;
 use rtdb_storage::cache::BufferPool;
 use rtdb_tx::transact::{ADAPTER_COUNTER_CELL, ADAPTER_VALUE_CELL};
-use rtdb_types::{Anomaly, AnomalyCategory, Result, TableRef, Timestamp, Value, rtdb_v1::Basis};
+use rtdb_types::{Anomaly, AnomalyCategory, Result, TableRef, Timestamp, Value, rtdb_v1::{Basis, LabelScope}};
 
 use super::adapter_read::ADAPTER_READ_BYTES;
 
@@ -34,11 +35,27 @@ pub enum AdapterChange {
     Erase { end: Option<Vec<u8>> },
 }
 
+/// One key's touch at its position, with the feed kernel's admission of it: whether the reading scope may see it,
+/// whether custody withholds it from that scope, and the position of the key's latest erase within the page.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AdapterTouch {
     pub at: u64,
     pub key: Vec<u8>,
     pub change: AdapterChange,
+    pub visible: bool,
+    pub withheld: bool,
+    pub latest_erasure: Option<u64>,
+}
+
+/// One change-feed read: the touches of `ranges` of `table` after `after`, through `through` or the head, as `scope`
+/// reads them, or as an unscoped principal does with none.
+#[derive(Clone, Debug)]
+pub struct AdapterChangesRequest {
+    pub table: TableRef,
+    pub ranges: Vec<(Vec<u8>, Option<Vec<u8>>)>,
+    pub after: u64,
+    pub through: Option<u64>,
+    pub scope: Option<LabelScope>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -50,11 +67,10 @@ pub enum AdapterChanges {
     Touches { seen: u64, through: u64, touches: Vec<AdapterTouch>, times: BTreeMap<u64, Timestamp> },
 }
 
-/// The touches of `ranges` of `table` after `after`, through `through` or the head, at the head.
-pub(crate) async fn changes(
-    head: &HeadState, storage: &Arc<BufferPool>, table: &TableRef, ranges: &[(Vec<u8>, Option<Vec<u8>>)],
-    after: u64, through: Option<u64>,
-) -> Result<AdapterChanges> {
+/// The touches the request selects, read at the head.
+pub(crate) async fn changes(head: &HeadState, storage: &Arc<BufferPool>, request: &AdapterChangesRequest) -> Result<AdapterChanges> {
+    let AdapterChangesRequest { table, ranges, after, through, scope } = request;
+    let (after, through, scope) = (*after, *through, scope.as_ref());
     let current = head.cut();
     let seen = current.basis.position();
     let upper = through.unwrap_or(seen).min(seen).min(after.saturating_add(ADAPTER_CHANGE_WINDOW));
@@ -92,32 +108,66 @@ pub(crate) async fn changes(
     let mut touches = Vec::new();
     let mut seen_keys = BTreeSet::new();
     let erasures = head.snapshot.lineage_erasures();
+    let withheld = scope.is_some() && head.meta.has_custody_groups();
     for (lo, hi) in ranges {
         for (key, events) in set.range(table, lo, hi.as_deref().unwrap_or_default())? {
             if !seen_keys.insert(key.clone()) { continue; }
-            for event in events.iter().filter(|event| event.system_from > after_time && event.system_from <= through_time) {
+            let Some(newest) = events.first() else { continue };
+            let erase_end = || Some([key.as_slice(), &[0u8][..]].concat());
+            // The latest erase of the key at or below the head: its own erase events and the lineage's erase ledgers.
+            let ledger = erasures.table(table).and_then(|erased| erased.t_e(newest.iid));
+            let own = events.iter().filter(|event| matches!(event.operation, StoredOperation::Erase)).map(|event| event.system_from).max();
+            let latest = match ledger.max(own) {
+                Some(time) => Some(position_at(head, storage, &mut positions, time).await?),
+                None => None,
+            };
+            let latest_erasure = latest.filter(|position| *position <= through);
+            // Newest first: an erase hides every put at or below it, and a scoped delete is delivered only after a put
+            // the scope could read.
+            let mut erased_from = None::<Timestamp>;
+            let mut changes = Vec::new();
+            for event in events {
+                if let StoredOperation::Erase = event.operation { erased_from = erased_from.max(Some(event.system_from)); }
+                if event.system_from <= after_time || event.system_from > through_time { continue; }
+                let hidden = |event: &StoredEvent| {
+                    erasures.hides(table, event.iid, event.system_from) || erased_from.is_some_and(|t_e| event.system_from <= t_e)
+                };
                 let (stamped, change) = match &event.operation {
-                    StoredOperation::Put(_) if erasures.hides(table, event.iid, event.system_from) => continue,
+                    StoredOperation::Put(_) if hidden(event) => continue,
                     StoredOperation::Put(cells) => (written(cells), match (cells.get(ADAPTER_VALUE_CELL), cells.get(ADAPTER_COUNTER_CELL)) {
                         (_, Some(Value::I64(counter))) => AdapterChange::Counter(*counter),
                         (Some(Value::Binary(bytes)), _) => AdapterChange::Put(bytes.clone()),
                         _ => continue,
                     }),
                     StoredOperation::Delete | StoredOperation::Redacted => (None, AdapterChange::Delete),
-                    StoredOperation::Erase => (None, AdapterChange::Erase { end: Some([key.as_slice(), &[0u8][..]].concat()) }),
+                    StoredOperation::Erase => (None, AdapterChange::Erase { end: erase_end() }),
+                };
+                changes.push((event, stamped, change));
+            }
+            if let Some(t_e) = ledger.filter(|t_e| *t_e > after_time && *t_e <= through_time) {
+                if !events.iter().any(|event| matches!(event.operation, StoredOperation::Erase) && event.system_from == t_e) {
+                    let at = position_at(head, storage, &mut positions, t_e).await?.max(after + 1);
+                    touches.push(AdapterTouch {
+                        at, key: key.clone(), change: AdapterChange::Erase { end: erase_end() },
+                        visible: scope.is_none_or(|labels| readable_before(head, table, events, t_e, labels)),
+                        withheld, latest_erasure,
+                    });
+                }
+            }
+            for (event, stamped, change) in changes {
+                let visible = match scope {
+                    None => true,
+                    Some(labels) => match &change {
+                        AdapterChange::Put(_) | AdapterChange::Counter(_) => readable(head, table, event, labels),
+                        AdapterChange::Delete | AdapterChange::Erase { .. } => readable_before(head, table, events, event.system_from, labels),
+                    },
                 };
                 let at = match stamped {
                     Some(at) => at,
                     None => position_at(head, storage, &mut positions, event.system_from).await?,
                 };
-                touches.push(AdapterTouch { at, key: key.clone(), change });
+                touches.push(AdapterTouch { at, key: key.clone(), change, visible, withheld, latest_erasure });
             }
-        }
-    }
-    if let Some(erased) = erasures.table(table) {
-        for (_, t_e) in erased.iter().filter(|(_, t_e)| *t_e > after_time && *t_e <= through_time) {
-            let at = position_at(head, storage, &mut positions, t_e).await?.max(after + 1);
-            touches.push(AdapterTouch { at, key: Vec::new(), change: AdapterChange::Erase { end: None } });
         }
     }
     touches.sort_by_key(|touch| touch.at);
@@ -128,6 +178,18 @@ pub(crate) async fn changes(
         }
     }
     Ok(AdapterChanges::Touches { seen, through, touches, times })
+}
+
+/// Whether `labels` reads the version: the table declares a label column at its time and the label is in scope.
+fn readable(head: &HeadState, table: &TableRef, event: &StoredEvent, labels: &LabelScope) -> bool {
+    let visibility = head.meta.definition_at(table, event.system_from)
+        .filter(|definition| !definition.dropped).and_then(|definition| definition.visibility.as_ref());
+    super::visibility::visible(visibility, event, labels)
+}
+
+/// Whether `labels` read any put of the newest-first history before `time`, so that its end is theirs to see.
+fn readable_before(head: &HeadState, table: &TableRef, events: &[StoredEvent], time: Timestamp, labels: &LabelScope) -> bool {
+    events.iter().filter(|event| event.system_from < time).any(|event| readable(head, table, event, labels))
 }
 
 fn written(cells: &rtdb_types::StructFields<Value>) -> Option<u64> {

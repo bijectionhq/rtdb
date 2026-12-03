@@ -355,13 +355,18 @@ pub struct NodeChanges;
 #[async_trait::async_trait]
 impl AdapterChangesRoute for NodeChanges {
     async fn changes(&self, call: &AdapterCall, request: &ChangesRequest, wait: ChangeWait) -> Outcome<ChangePoll> {
-        use rtdb_node::serving::{AdapterChange, AdapterChanges};
+        use rtdb_node::serving::{AdapterChange, AdapterChanges, AdapterChangesRequest};
 
         let database = attached_database(call).ok_or(Reason::Unavailable(proto::Empty {}))?;
         let table = request.table.as_ref().ok_or(Reason::UnknownTable(proto::Empty {}))?;
         let ranges = request.ranges.iter().map(|range| (range.start.to_vec(), range.end.as_ref().map(|end| end.to_vec()))).collect();
+        // The service admits no label-scoped principal to the adapter today; its scope filters the feed should it be.
+        let scope = call.principal.label_scope().map(|scope| scope.labels().clone());
+        let read = AdapterChangesRequest {
+            table: rtdb_types::TableRef::new(&table.schema, &table.name), ranges, after: request.after, through: request.through, scope,
+        };
         let changes = call.database
-            .adapter_changes(rtdb_types::TableRef::new(&table.schema, &table.name), ranges, request.after, request.through, &call.cancellation)
+            .adapter_changes(read, &call.cancellation)
             .await
             .map_err(|error| changes_refusal(&error))?;
         let (seen, through, touches, times) = match changes {
@@ -380,6 +385,7 @@ impl AdapterChangesRoute for NodeChanges {
         let incomplete = || Reason::IncompleteHistory(proto::Empty {});
         let mut entries: Vec<Option<Vec<Effect<'_, FeedValue<'_>>>>> =
             (after..through).map(|_| None).collect();
+        let mut admissions: Vec<Vec<GroupAdmission>> = (after..through).map(|_| Vec::new()).collect();
         for touch in &touches {
             let Some(offset) = touch.at.checked_sub(after + 1).filter(|_| touch.at <= through) else { continue };
             let effect = match &touch.change {
@@ -391,12 +397,21 @@ impl AdapterChangesRoute for NodeChanges {
                 },
             };
             entries[offset as usize].get_or_insert_with(Vec::new).push(effect);
+            admissions[offset as usize].push(GroupAdmission {
+                visible: touch.visible, withheld: touch.withheld, latest_erasure: touch.latest_erasure,
+            });
         }
+        // The kernel admits each group by reference into `entries`, which no longer moves: its address names its touch.
+        let admitted = entries.iter().zip(&admissions)
+            .flat_map(|(batch, admissions)| batch.iter().flatten().zip(admissions))
+            .map(|(effect, admission)| (std::ptr::from_ref(effect).addr(), *admission))
+            .collect::<std::collections::HashMap<_, _>>();
         let history = Retained { trimmed_through: after, history_floor: after, entries: &entries };
         let mut bounded = request.clone();
         bounded.through = Some(through);
         let max_groups = std::num::NonZeroUsize::new(MAX_CHANGE_GROUPS).expect("a positive group limit");
-        let admit = |_, _: &_| GroupAdmission { visible: true, withheld: false, latest_erasure: None };
+        let admit = |_, effect: &_| admitted.get(&std::ptr::from_ref(effect).addr()).copied()
+            .unwrap_or(GroupAdmission { visible: false, withheld: false, latest_erasure: None });
         let page = match select_changes(history, &bounded, through, wait, max_groups, admit)? {
             Poll::Ready(page) => page,
             Poll::Pending { .. } => return Ok(Poll::Pending { observed: seen }),
