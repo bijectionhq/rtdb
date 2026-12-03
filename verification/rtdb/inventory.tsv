@@ -56,7 +56,7 @@ rust/crates/db/src/multi/replay_protection/decision.rs	hosted_replay_custody	ver
 rust/crates/db/src/multi/retirement/decision.rs	replicated_terminal_disposal	verus	merge	eg-multi-holder	erase_kernel (lane files by W8)	design	active
 rust/crates/db/src/multi/store_hold/admission.rs	retained_store_delivery	verus	move	eg-multi-holder	Bijection Store adapter	design	active
 rust/crates/db/src/replay/change_history.rs	retained_change_history	verus	rewrite	eg-multi-holder	fold/src/changes.rs	design	active
-rust/crates/db/src/replay/effect_prefix.rs	retained_watch_effects	verus	move	eg-multi-holder	Bijection Store adapter	design	active
+rust/crates/db/src/replay/effect_prefix.rs	retained_watch_effects	verus	move	eg-multi-holder	old replay effect prefix removed at 5b64e62db1, retained interval in RTDB.Read.Changes	design	retired
 rust/crates/directory/src/receiver_clock_step.rs	receiver_clock	verus	merge	r-w6-tenure	writer_session / takeover_policy	design	active
 rust/crates/flight-sql/src/server/egress_gate.rs	retained_store_delivery	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
 rust/crates/flight-sql/src/v1/store/append_decode.rs	store_append_application	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
@@ -108,7 +108,7 @@ rust/crates/index/src/branches/store/effect_key.rs	hosted_ordinary_checkpoint_pr
 rust/crates/index/src/branches/store/effect_key.rs	hosted_ordinary_multikey_replay	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_multikey_replay	inferred	active
 rust/crates/index/src/branches/store/effect_key.rs	hosted_ordinary_replay_pages	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_replay_pages	inferred	active
 rust/crates/index/src/branches/store/effect_key.rs	hosted_ordinary_replay_prefix	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_ordinary_replay_prefix	inferred	active
-rust/crates/index/src/branches/store/effect_key.rs	retained_watch_effects	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
+rust/crates/index/src/branches/store/effect_key.rs	retained_watch_effects	verus	move	r-w9-retire-docs	branch scope removed in the bounded Store at bba3c7baf5, original controls at c381d827c3	design	retired
 rust/crates/index/src/branches/store/effect_key.rs	root_store_tombstone	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
 rust/crates/index/src/branches/store/epoch_claim/decision.rs	erase_kernel	verus	keep	r-w9-retire-docs	RTDB.Erase epoch-local prior claim selection (e5ba05a03c)	design	active
 rust/crates/index/src/branches/store/epoch_index_backfill/admission.rs	erase_kernel	verus	keep	r-w9-retire-docs	RTDB.Erase historical epoch marker admission (cb4caffb04)	design	active
@@ -165,6 +165,7 @@ rust/crates/index/src/prepared_order.rs	prepared_landing_basis	verus	retire	r-w9
 rust/crates/index/src/replayed_reset_epochs.rs	replayed_reset	verus	retire	r-w5-compaction	RTDB.Repr.Catalog	design	active
 rust/crates/index/src/row_address.rs	live_iid_contents	verus	keep	r-w5-compaction	RTDB.Repr	design	active
 rust/crates/index/src/row_address.rs	live_row_address	verus	keep	r-w5-compaction	RTDB.Repr	design	active
+rust/crates/index/src/store/effect_key.rs	retained_watch_effects	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
 rust/crates/index/src/store/page.rs	hosted_held_event_page	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_event_page	inferred	active
 rust/crates/index/src/store/page.rs	hosted_held_visible_rows	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_visible_rows	inferred	active
 rust/crates/index/src/store/page.rs	hosted_same_incarnation_writer_replacement	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_same_incarnation_writer_replacement	inferred	active
