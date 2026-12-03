@@ -320,10 +320,9 @@ impl Keepers {
     }
 }
 
-/// A linearizable head (`head_lin`, SPEC §6.6). It reflects `End`, so a
-/// reader never serves an ended incarnation as current. `holder_node`,
-/// `released`, `released_to` and `writer_scope` are hints for redirects and
-/// decide nothing.
+/// A linearizable head (`head_lin`, SPEC §6.6). `End` and `Release` both
+/// withdraw serving authority. `holder_node`, `released_to` and
+/// `writer_scope` inform redirects.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HeadLin {
     pub head: Lsn,
@@ -333,7 +332,8 @@ pub struct HeadLin {
     pub floor: Lsn,
     pub epoch: Option<Epoch>,
     pub kind: Option<ClaimKind>,
-    /// This handle's own session holds the current Writer tenure.
+    /// The keeper view attributes the tenure to this session.
+    /// Check [`HeadLin::holds`] before serving.
     pub mine: bool,
     pub ended: bool,
     pub holder_node: Option<NodeId>,
@@ -395,6 +395,7 @@ impl HeadLin {
     /// This session holds the Writer tenure at `epoch` of a live log.
     pub fn holds(&self, epoch: Epoch) -> bool {
         !self.ended
+            && !self.released
             && self.mine
             && self.epoch == Some(epoch)
             && self.kind == Some(ClaimKind::Writer)
@@ -450,8 +451,8 @@ impl LogHandle {
 
     /// The one claim. Keepers grant it at once after a release (to this node
     /// or to nobody), after `q_W` of quiet otherwise, and refuse `Active`.
-    /// Returns the head, including adopted records. A claim may succeed on
-    /// an ended log; use [`LogHandle::claim_serving`] to serve.
+    /// Returns the head, including adopted records, or `Ended{size}` for a
+    /// terminal log. Use [`LogHandle::claim_serving`] to confirm a serving claim.
     pub async fn claim(&self, epoch: Epoch, kind: ClaimKind) -> Result<Lsn> {
         self.journal().claim(self.stream, epoch, kind).await
     }
@@ -518,8 +519,9 @@ impl LogHandle {
         self.head_acknowledged().await.map(|head| head.archived)
     }
 
-    /// Reads a committed slice. Positions below the keeper floor return
-    /// `Trimmed`; the archive is not a read path.
+    /// Reads a committed slice from keepers or the verified archive.
+    /// A position below available coverage returns `Trimmed`.
+    /// A serving caller checks [`HeadLin::holds`] on its [`LogHandle::head_lin`] result.
     pub async fn read(&self, from: Lsn, max: usize, wait: Duration) -> Result<Page> {
         self.journal().read(self.stream, from, max, wait).await
     }
@@ -536,9 +538,134 @@ fn confirm_serving(epoch: Epoch, adopted: Lsn, head: HeadLin) -> Result<HeadLin>
         return Ok(head);
     }
     match (head.epoch, head.kind) {
-        (Some(current), Some(tenure)) if current >= epoch => {
+        (Some(current), Some(tenure)) if current > epoch => {
             Err(JournalError::Fenced { current, tenure })
         }
         _ => Err(JournalError::Unavailable),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use journal_contract::next::{MemoryJournal, Principal};
+    use rtdb_tenure::port::{ClaimRefusal, Epoch as TenureEpoch, FencedLog, Pos};
+
+    use super::*;
+
+    #[test]
+    fn only_a_live_attributed_writer_view_can_confirm_serving() {
+        let epoch = Epoch(5);
+        let head = HeadLin {
+            head: Lsn(13),
+            floor: Lsn(2),
+            epoch: Some(epoch),
+            kind: Some(ClaimKind::Writer),
+            mine: true,
+            ended: false,
+            holder_node: None,
+            writer: Some([1; 32]),
+            released: false,
+            released_to: None,
+            writer_scope: test_scope("writers"),
+            archived: Lsn(12),
+            retained_bytes: None,
+            fork: None,
+        };
+        assert_eq!(
+            confirm_serving(epoch, Lsn(12), head.clone()),
+            Ok(head.clone())
+        );
+        let released = HeadLin {
+            released: true,
+            ..head.clone()
+        };
+        assert!(!released.view(epoch).head.mine);
+        assert_eq!(
+            confirm_serving(epoch, Lsn(12), released),
+            Err(JournalError::Unavailable)
+        );
+        let unattributed = HeadLin {
+            mine: false,
+            ..head
+        };
+        assert_eq!(
+            confirm_serving(epoch, Lsn(12), unattributed.clone()),
+            Err(JournalError::Unavailable)
+        );
+        let successor = HeadLin {
+            epoch: Some(Epoch(6)),
+            ..unattributed
+        };
+        assert_eq!(
+            confirm_serving(epoch, Lsn(12), successor),
+            Err(JournalError::Fenced {
+                current: Epoch(6),
+                tenure: Tenure::Writer,
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn active_and_unauthorized_claims_leave_the_writer_serving() {
+        let journal = MemoryJournal::default();
+        let keepers = |id, pool| {
+            let node = NodeId(u128::from(id));
+            let scope = test_scope(pool);
+            let principal = Principal::node([id; 32], node, scope.clone());
+            Keepers::over(
+                Arc::new(journal.handle(principal)),
+                JournalId(1),
+                node,
+                scope,
+                CellLimits {
+                    q_cell_ms: 60_000,
+                    quota_bytes: 1_048_576,
+                    max_record_bytes: 4096,
+                    max_batch_bytes: 65_536,
+                },
+            )
+        };
+        let owner = keepers(1, "writers");
+        let contender = keepers(2, "writers");
+        let reader = keepers(3, "readers");
+        let genesis = owner
+            .genesis(LogSpec {
+                nonce: 31,
+                writer_scope: owner.scope().clone(),
+                reader_scope: reader.scope().clone(),
+                quiet_ms: None,
+                config: StreamConfig::default(),
+                durability: Durability::Quorum,
+                fork: None,
+            })
+            .unwrap();
+        let log = owner.create(genesis).await.unwrap();
+        assert_eq!(FencedLog::claim(&log, TenureEpoch(1)).await, Ok(Pos(0)));
+        let contender = contender.log(log.stream());
+        assert_eq!(
+            contender.claim(Epoch(2), Tenure::Writer).await,
+            Err(JournalError::Active { quiet_ms: 60_000 })
+        );
+        assert_eq!(
+            FencedLog::claim(&contender, TenureEpoch(2)).await,
+            Err(ClaimRefusal::Active)
+        );
+        let reader = reader.log(log.stream());
+        assert_eq!(
+            FencedLog::claim(&reader, TenureEpoch(2)).await,
+            Err(ClaimRefusal::Unauthorized)
+        );
+        assert_eq!(
+            log.append(Epoch(1), Lsn(1), vec![Bytes::from_static(b"record")])
+                .await,
+            Ok(Lsn(1))
+        );
+    }
+
+    fn test_scope(pool: &str) -> Scope {
+        Scope {
+            cell: CellId::new("cell").unwrap(),
+            pool: PoolId::new(pool).unwrap(),
+        }
     }
 }
