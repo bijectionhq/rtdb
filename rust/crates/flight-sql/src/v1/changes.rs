@@ -1055,9 +1055,7 @@ impl Service {
                     }
                 };
                 let now = self.0.node.now();
-                let source = rtdb_node::serving::QuerySource {
-                    at: rtdb_types::rtdb_v1::At::Exactly(cut.basis), reads: change.reads(),
-                };
+                let source = rtdb_node::serving::QuerySource::new(rtdb_types::rtdb_v1::At::Exactly(cut.basis), change.reads());
                 let view = driver.query_workload_root(source, cut, now, &call.cancellation)
                     .await.map_err(error::anomaly)?;
                 let snapshot = rtdb_query::DatabaseSnapshot { partitions: vec![view.snapshot], storage: Arc::clone(database.storage()) };

@@ -307,7 +307,8 @@ impl MultiFollower {
     ) -> Result<QueryHead> {
         self.serving.serve(async {
             cancellation.run_until_cancelled(async {
-                let (head, cut, generation, root_lease) = self.select(At::Exactly(basis), now).await?;
+                let source = QuerySource::new(At::Exactly(basis), cut::Reads::Unknown);
+                let (head, cut, generation, root_lease) = self.select(&source, now).await?;
                 let custody_scan = CustodyScan::at(&head.meta, self.serving.tokens.custody_vault());
                 Ok(QueryHead { head, cut, custody_groups: BTreeSet::new(), custody_scan, key_generation: Some(generation), root_lease })
             }).await.ok_or_else(interrupted)?
@@ -319,7 +320,7 @@ impl MultiFollower {
     ) -> Result<QueryView> {
         self.serving.serve(async {
             cancellation.run_until_cancelled(async {
-                let (head, selected, generation, root_lease) = self.select(source.at, now).await?;
+                let (head, selected, generation, root_lease) = self.select(&source, now).await?;
                 Ok(QueryView {
                     snapshot: cut::snapshot(&head, selected, &source.reads).await?, cut: selected, claim: None, custody_groups: BTreeSet::new(),
                     custody_contributors: Some(BTreeSet::new()), scoped_source_basis: None, label_filter: None,
@@ -330,14 +331,14 @@ impl MultiFollower {
         }).await
     }
 
-    async fn select(&self, at: At, now: Timestamp) -> Result<(HeadState, Cut, u64, Option<RootLease>)> {
-        let at = self.confirmed(at).await?;
+    async fn select(&self, source: &QuerySource, now: Timestamp) -> Result<(HeadState, Cut, u64, Option<RootLease>)> {
+        let at = self.confirmed(source.at).await?;
         if !matches!(at, At::Latest | At::AtLeast(_) | At::Exactly(_)) {
             return Err(Anomaly::unsupported("rtdb/follower-source", "The follower selects Latest, AtLeast or Exactly"));
         }
         let (head, generation, root_lease) = self.leased_follower_head().await?;
         let selected = cut::resolve(&head, &self.serving.storage, at).await?;
-        self.serving.require_history(&head, selected, now).await?;
+        self.serving.require_history(&head, selected, source, now).await?;
         Ok((head, selected, generation, root_lease))
     }
 
@@ -600,8 +601,8 @@ impl MultiServing {
 
     /// Refuses a cut below `head` that the history window no longer covers. The floor is the newest announced root
     /// rather than the oldest retained one, which this residence does not learn.
-    async fn require_history(&self, head: &HeadState, selected: Cut, now: Timestamp) -> Result<()> {
-        if selected == head.cut() { return Ok(()); }
+    async fn require_history(&self, head: &HeadState, selected: Cut, source: &QuerySource, now: Timestamp) -> Result<()> {
+        if selected == head.cut() || source.continues() { return Ok(()); }
         let (window, root) = {
             let database = self.database.lock().await;
             (database.history_window(), database.job_root())
@@ -646,7 +647,7 @@ impl MultiServing {
                 let reply = self.query_reply(at).await?;
                 let root_lease = self.lease(&reply);
                 let selected = cut::resolve(&reply.head, &self.storage, at).await?;
-                self.require_history(&reply.head, selected, now).await?;
+                self.require_history(&reply.head, selected, &QuerySource::new(at, cut::Reads::Unknown), now).await?;
                 self.generations.check(reply.generation).await?;
                 Ok(QueryHead {
                     head: reply.head.clone(), cut: selected, custody_groups: BTreeSet::new(),
@@ -667,7 +668,7 @@ impl MultiServing {
                 let head = &reply.head;
                 let generation = reply.generation;
                 let selected = cut::resolve(head, &self.storage, source.at).await?;
-                self.require_history(head, selected, now).await?;
+                self.require_history(head, selected, &source, now).await?;
                 let snapshot = cut::snapshot(head, selected, &source.reads).await?;
                 let custody_scan = CustodyScan::at(&head.meta, self.tokens.custody_vault());
                 drop(reply);
@@ -859,9 +860,9 @@ impl ServingDriver for MultiServing {
                     applied.mark_seen();
                     let (head, generation, root_lease) = self.leased(self.current_head()).await?;
                     head.meta.require_local_custody()?;
-                    match scope.query(&head, &self.storage, &self.memory, source, now).await {
+                    match scope.query(&head, &self.storage, &self.memory, source.clone(), now).await {
                         Ok((mut view, raw)) => {
-                            self.require_history(&head, Cut { basis: raw, system_time: view.cut.system_time }, now).await?;
+                            self.require_history(&head, Cut { basis: raw, system_time: view.cut.system_time }, &source, now).await?;
                             if track {
                                 view.claim = Some(self.tokens.issuer().await?.seal_scoped_claim(raw, &scope.labels).await?);
                             }
@@ -1067,7 +1068,7 @@ impl ServingDriver for MultiServing {
                         "The requested basis is outside the admitted writer cut").with_kind(AnomalyKind::BasisAhead)),
                 };
                 let selected = crate::serving::cut::exact(&head, &self.storage, basis).await?;
-                self.require_history(&head, selected, now).await?;
+                self.require_history(&head, selected, &source, now).await?;
                 let snapshot = cut::snapshot(&head, selected, &source.reads).await?;
                 self.database.lock().await.check_generation(generation).await?;
                 Ok(QueryView {
@@ -1430,7 +1431,7 @@ mod tests {
     }
 
     fn latest() -> QuerySource {
-        QuerySource { at: At::Latest, reads: Reads::Tables(vec![TableRef::new("public", "notes")]) }
+        QuerySource::new(At::Latest, Reads::Tables(vec![TableRef::new("public", "notes")]))
     }
 
     async fn titles(view: QueryView, cell: &TestCell) -> Vec<Value> {
@@ -1921,7 +1922,7 @@ mod tests {
         let reader = follower.assign_follower().await.unwrap();
         let second = writer.transact(&write(2, "two", Some(Timestamp(20)))).await.unwrap();
         let cancellation = CancellationToken::new();
-        let select = |at, progress| reader.query(QuerySource { at, reads: notes() }, Timestamp(10), progress, &cancellation);
+        let select = |at, progress| reader.query(QuerySource::new(at, notes()), Timestamp(10), progress, &cancellation);
         let read = || StoreRead {
             range: rtdb_index::store::KeyRange { start: Vec::new(), end: None },
             after: None, limit: 1, projection: rtdb_index::store::Projection::Keys,
@@ -2004,7 +2005,7 @@ mod tests {
 
         let view = driver
             .query(
-                QuerySource { at: At::Linearizable, reads: Reads::Unknown },
+                QuerySource::new(At::Linearizable, Reads::Unknown),
                 true,
                 Timestamp(11),
                 &cancel,
@@ -2140,7 +2141,7 @@ mod tests {
         let receipt = driver.transact_scoped(labelled(2, 1, 1), scope.clone(), &cancel).await.unwrap();
         assert_eq!(receipt.outcome, Outcome::Then);
         let raw = driver.transact(labelled(3, 2, 2), &cancel).await.unwrap();
-        let source = QuerySource { at: At::Linearizable, reads: Reads::Unknown };
+        let source = QuerySource::new(At::Linearizable, Reads::Unknown);
         let view = driver.query_scoped(source, true, Timestamp(11), &scope, &cancel).await.unwrap();
         assert_eq!(view.cut.basis, receipt.basis);
         assert_ne!(view.cut.basis.incarnation(), raw.basis.incarnation());
@@ -2196,7 +2197,7 @@ mod tests {
     }
 
     fn notes_at(at: At) -> QuerySource {
-        QuerySource { at, reads: Reads::Tables(vec![TableRef::new("public", "notes")]) }
+        QuerySource::new(at, Reads::Tables(vec![TableRef::new("public", "notes")]))
     }
 
     async fn windowed_writer(window: Duration) -> (TestCell, Arc<AtomicI64>, MultiServing) {
@@ -2257,5 +2258,30 @@ mod tests {
         assert_eq!(titles(view, &cell).await, vec![Value::Utf8("two".into())]);
         let refused = writer.query(notes_at(At::Exactly(first.basis)), false, now(), &cancellation).await.err().unwrap();
         assert_eq!(refused.code, "rtdb/history-window");
+    }
+
+    #[tokio::test]
+    async fn a_paged_read_admitted_inside_the_history_window_finishes_its_pages_after_the_window_passes() {
+        let window = Duration::from_micros(100);
+        let (cell, clock, writer) = windowed_writer(window).await;
+        let now = || Timestamp(clock.load(Ordering::Relaxed));
+        let cancellation = CancellationToken::new();
+        let first = writer.transact(write(1, "one", None), &cancellation).await.unwrap();
+        clock.store(20, Ordering::Relaxed);
+        writer.transact(write(2, "two", None), &cancellation).await.unwrap();
+        writer.database().lock().await.retained_root(None).await.unwrap();
+
+        let opened = writer.query(notes_at(At::AsOf(first.system_time)), false, now(), &cancellation).await.unwrap();
+        let page = rtdb_crypt::tokens::PageToken { basis: opened.cut.basis, clock: first.system_time, offset: 1, request: [7; 32] };
+        clock.store(first.system_time.0 + i64::try_from(window.as_micros()).unwrap() + 1, Ordering::Relaxed);
+        writer.transact(write(3, "three", None), &cancellation).await.unwrap();
+        writer.database().lock().await.retained_root(None).await.unwrap();
+
+        let reads = || Reads::Tables(vec![TableRef::new("public", "notes")]);
+        let next = writer.query(QuerySource::continuing(&page, reads()), false, now(), &cancellation).await.unwrap();
+        assert_eq!(next.cut, opened.cut);
+        assert_eq!(titles(next, &cell).await, vec![Value::Utf8("one".into())]);
+        let fresh = writer.query(QuerySource::new(At::Exactly(page.basis), reads()), false, now(), &cancellation).await.err().unwrap();
+        assert_eq!(fresh.code, "rtdb/history-window");
     }
 }

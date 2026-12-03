@@ -4170,9 +4170,9 @@ async fn native_original_custody_mount_rechecks_the_writer_and_withdraws_old_own
     driver.check_custody_release_delivery(&Default::default(), &writer, Some(successor.generation), &cancellation).await.unwrap();
     let owner = catalog.original_custody_response_owner("xtdb").unwrap();
     let release = owner.response_release(&rtdb_node::SystemClock, &cancellation).unwrap();
-    let source = || QuerySource {
-        at: At::Linearizable, reads: rtdb_node::serving::cut::Reads::Tables(vec![TableRef::new("public", "installation")]),
-    };
+    let source = || QuerySource::new(
+        At::Linearizable, rtdb_node::serving::cut::Reads::Tables(vec![TableRef::new("public", "installation")]),
+    );
     let captured = release.capture_ranked(source()).await.unwrap();
     assert!(captured.view().custody_contributors.as_ref().unwrap().is_empty());
     drop(mount);

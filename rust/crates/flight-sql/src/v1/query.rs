@@ -883,8 +883,13 @@ fn applied_source(
     now: Timestamp,
     reads: Reads,
 ) -> Result<(QuerySource, Timestamp, u64), Status> {
-    let (at, clock, offset) = applied_at(selection, continuation, now)?;
-    Ok((QuerySource { at, reads }, clock, offset))
+    Ok(match continuation {
+        Some(page) => (QuerySource::continuing(&page, reads), page.clock, page.offset),
+        None => {
+            let (at, clock, offset) = applied_at(selection, None, now)?;
+            (QuerySource::new(at, reads), clock, offset)
+        }
+    })
 }
 
 fn applied_at(

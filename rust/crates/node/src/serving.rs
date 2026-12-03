@@ -1,7 +1,7 @@
 use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
-use rtdb_crypt::tokens::TokenAuthority;
+use rtdb_crypt::tokens::{PageToken, TokenAuthority};
 use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_index::{
     Snapshot,
@@ -49,6 +49,25 @@ pub use rtdb_index::fold_meta::ScopedHold;
 pub struct QuerySource {
     pub at: At,
     pub reads: cut::Reads,
+    continued: Option<Basis>,
+}
+
+impl QuerySource {
+    /// A read whose cut the history window has yet to admit.
+    pub fn new(at: At, reads: cut::Reads) -> Self {
+        Self { at, reads, continued: None }
+    }
+
+    /// A later page at the cut of `page`, which its first page admitted against the history window.
+    /// `page` must be one this server sealed and has just opened: the exemption is only as good as that seal.
+    pub fn continuing(page: &PageToken, reads: cut::Reads) -> Self {
+        Self { at: At::Exactly(page.basis), reads, continued: Some(page.basis) }
+    }
+
+    /// Whether this read continues at a cut already admitted against the history window.
+    pub fn continues(&self) -> bool {
+        self.continued.is_some_and(|basis| self.at == At::Exactly(basis))
+    }
 }
 
 pub struct WorkloadReadCut {

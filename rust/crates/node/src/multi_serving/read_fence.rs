@@ -91,7 +91,7 @@ mod tests {
     }
 
     fn linearizable() -> QuerySource {
-        QuerySource { at: At::Linearizable, reads: crate::serving::cut::Reads::Unknown }
+        QuerySource::new(At::Linearizable, crate::serving::cut::Reads::Unknown)
     }
 
     /// One database whose holder at epoch 1 is deposed by a successor claiming epoch 2.
