@@ -70,6 +70,14 @@ impl Won {
         tail.reverse();
         Ok(Self { log, db, version, segment: current, root: ColdImage::of(&root)?, tail })
     }
+
+    /// The writer's self-seal (SPEC r4 Q1(a)): seals the head, which names this key's segment, onto fresh members with
+    /// this key as writer, and returns the `Won` a fresh residence opens with. The residence writing the old segment
+    /// withdraws first ([`MultiDatabase::needs_reseal`] says when).
+    pub async fn reseal(log: Arc<dyn Log>, store: &dyn ObjectStore, db: DbId) -> Result<Self> {
+        let won = log.reseal(db).await.map_err(log_anomaly)?;
+        Self::failover(log, store, db, won).await
+    }
 }
 
 /// The head this residence writes under: its database and the version its next seal expects.
@@ -124,6 +132,11 @@ impl MultiDatabase {
         self.start_writer(tenure, first).await?;
         let state = self.state();
         Ok(Pos(state.coordinates.position(state.head)?))
+    }
+
+    /// A member of this writer's segment fenced it or was lost: the writer must self-seal ([`Won::reseal`]).
+    pub fn needs_reseal(&self) -> bool {
+        self.stream.seat().is_some_and(|seat| seat.log.needs_reseal(seat.segment.id))
     }
 
     /// The head version this writer's next seal expects, once [`MultiDatabase::open_writer`] installed it.

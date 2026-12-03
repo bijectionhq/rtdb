@@ -183,11 +183,18 @@ impl Stream {
         // page reports.
         let floor = seat.tail.first().unwrap_or(&seat.segment).genesis.base;
         let segments: Vec<_> = std::iter::once(&seat.segment).chain(seat.tail.iter().rev()).collect();
-        for segment in segments {
+        for (newer, segment) in segments.iter().enumerate() {
             if from < segment.genesis.base {
                 continue;
             }
-            let page = seat.log.read(segment, from, limit).await.map_err(|error| log_error(error, seat.epoch))?;
+            let page = match seat.log.read(segment, from, limit).await {
+                Ok(page) => page,
+                // A trim drops a tail segment it passes whole.
+                Err(rtdb_stream_journal::log::LogError::NotFound) if newer > 0 => {
+                    return Err(JournalError::Trimmed { floor: segments[newer - 1].genesis.base });
+                }
+                Err(error) => return Err(log_error(error, seat.epoch)),
+            };
             let records = page.records.into_iter().map(|(at, record)| (at, record.bytes)).collect();
             return Ok(Page { floor, head: page.committed, ended: false, records });
         }
@@ -260,7 +267,16 @@ impl Stream {
             return Err(JournalError::Corrupted);
         }
         match &self.seat {
-            Some(seat) => seat.log.trim(&seat.segment, certified.through).await.map_err(|error| log_error(error, epoch)),
+            Some(seat) => {
+                seat.log.trim(&seat.segment, certified.through).await.map_err(|error| log_error(error, epoch))?;
+                let bases = seat.tail.iter().skip(1).chain(std::iter::once(&seat.segment)).map(|segment| segment.genesis.base);
+                for (segment, next) in seat.tail.iter().zip(bases) {
+                    if next.0.saturating_sub(1) <= certified.through.0 {
+                        seat.log.drop_segment(segment).await.map_err(|error| log_error(error, epoch))?;
+                    }
+                }
+                Ok(())
+            }
             None => self.log()?.trim(epoch, certified.through).await,
         }
     }

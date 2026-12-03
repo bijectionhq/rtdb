@@ -327,11 +327,14 @@ async fn a_write_acknowledged_after_the_last_flush_survives_a_planned_move() {
     first.flush().await.unwrap();
     let acknowledged = first.transact(&put(2, 2, "after the flush")).await.unwrap();
 
-    // The writer hands its database to another node: it seals the head onto a segment the next writer appends to.
-    let next = WriterKey([2; 32]);
+    // The writer hands its database to another node: it fences its segment, and the next writer seals at once.
+    let next = log.as_writer(WriterKey([2; 32]));
     let version = first.head_version().unwrap();
-    let moved = handle.seal(db(), version, Next::Hot { writer: next }).await.unwrap();
-    let won = Won::failover(Arc::new(log.as_writer(next)), cell.store.as_ref(), db(), moved).await.unwrap();
+    let committed = handle.query(&segment(&handle).await).await.unwrap().commit;
+    assert_eq!(first.fence_for_move().await.unwrap(), committed);
+    assert!(first.transact(&put(3, 3, "after the move")).await.is_err(), "the old writer has withdrawn");
+    let moved = next.seal(db(), version, Next::Hot { writer: WriterKey([2; 32]) }).await.unwrap();
+    let won = Won::failover(Arc::new(next), cell.store.as_ref(), db(), moved).await.unwrap();
     assert_eq!(won.tail.len(), 1, "the old writer's last segment is the tail above its root");
     let mut second = residence(&cell).await;
     second.open_writer(won).await.unwrap();
@@ -375,4 +378,24 @@ async fn unflushed_bytes_count_what_no_flushed_root_holds() {
     assert!(written > 0);
     writer.flush().await.unwrap();
     assert!(writer.unflushed_bytes() < written, "a flush absorbs what it wrote");
+}
+
+#[tokio::test]
+async fn a_writer_whose_member_is_lost_reseals_onto_fresh_members_with_every_write() {
+    let cell = Cell::new();
+    let log = MemoryLog::default();
+    let (handle, cold) = born(&log).await;
+    let mut first = wake(&cell, &handle, cold).await;
+    let acknowledged = first.transact(&put(1, 1, "before the reseal")).await.unwrap();
+    assert!(!first.needs_reseal());
+    log.lose_member(segment(&handle).await.id);
+    assert!(first.needs_reseal());
+
+    first.fence_for_move().await.unwrap();
+    let won = Won::reseal(Arc::new(handle.clone()), cell.store.as_ref(), db()).await.unwrap();
+    assert_eq!(won.tail.len(), 1, "the degraded segment is the tail above the empty root");
+    let mut second = residence(&cell).await;
+    second.open_writer(won).await.unwrap();
+    assert_eq!(second.head().cut().basis, acknowledged.basis);
+    second.transact(&put(2, 2, "after the reseal")).await.unwrap();
 }

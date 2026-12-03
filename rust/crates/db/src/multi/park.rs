@@ -54,6 +54,20 @@ impl MultiDatabase {
         parked
     }
 
+    /// The old writer's half of a planned move: fences this writer's own segment and withdraws, returning the end the
+    /// fence recovered. The head still names the segment; the new writer seals it with its own key at once (a fence of
+    /// a fenced segment is admitted for anyone) and takes the segment as the tail above its root ([`super::Won::failover`]).
+    pub async fn fence_for_move(&mut self) -> Result<Lsn> {
+        self.refresh().await?;
+        self.authority()?;
+        let seat = self.stream.seat().cloned().ok_or_else(no_writer)?;
+        let end = seat.log.fence(&seat.segment).await.map_err(log_anomaly)?;
+        self.tenure = None;
+        self.withdraw_writer();
+        self.seat = None;
+        Ok(end)
+    }
+
     /// Seals the head to `parked`. When the seal's own fence recovers an end past the root, which a keeper that accepted
     /// a record after this writer's fence can cause, it folds up to that end, cuts the root again and seals again.
     pub async fn seal_parked(&mut self, parked: ColdParked) -> Result<Versioned> {
