@@ -512,7 +512,8 @@ Root leases are gone: no read, job or scratch residence leases its root, and a j
 `retired_generation_grace` has to cover a read's lifetime, since a lost key does not restart a read; keyring puncture (part 4) replaces the key ledger's sessions.
 Disposal pacing is `DomainOptions::disposal_pace`, which the server sets to `collectionInterval`, and the laggard wake cadence is `notice_cadence`.
 The `collectionGrace` configuration key is refused.
-Node-session (pgwire) reads of a multi capture do not restart yet; they fail on a lost file.
+pgwire reads restart the same way: a portal, whether opened by the simple or the extended protocol, by `EXECUTE`, or for `COPY TO`, opens and pulls its first batch in that loop, and Parse, and a simple query's preparation, prepare again on a lost catalog page.
+A file lost after delivery has begun fails the read as `rtdb/root-collected`, which pgwire, like `rtdb/read-restarts-exhausted`, reports as SQLSTATE `40001`.
 
 ### 11.11 Abandoned fork edges close by timer (SPEC r4 §5.5, Q13)
 

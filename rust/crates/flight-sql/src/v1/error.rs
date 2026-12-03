@@ -168,7 +168,7 @@ pub(super) fn detail(native: Anomaly) -> Error {
         | "rtdb/window-expired" | "rtdb/timed-transaction-refused"
         | "rtdb/funded-appointment" | "rtdb/funding-kernel-unavailable"
         | "rtdb/already-present" | "rtdb/count-constraint" | "rtdb/grouped-count-constraint"
-        | "rtdb.storage/missing-object" | "rtdb/read-restarts-exhausted"
+        | "rtdb.storage/missing-object" | "rtdb/read-restarts-exhausted" | "rtdb/root-collected"
         | REQUIREMENT_FAILED | LATE_DURABILITY => {
             native.code.as_str()
         }

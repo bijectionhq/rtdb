@@ -3,6 +3,7 @@ use std::sync::{Arc, Weak};
 use arrow_schema::SchemaRef;
 use rtdb_columnar::{MemoryBudget, MemoryReservation, OwnedBatch};
 use rtdb_node::{CommitResult, ControlExecutionOptions, ControlFrontend, ControlResult, NativeSession, Node, PreparedSql, ReplaySubmissionPermit, TransactionStatus, control_schema};
+use rtdb_node::serving::restart::{Restarts, after_delivery, restarts};
 use rtdb_pg_codec::{ArrowWrite, Format, SessionEnvironment};
 use rtdb_plan::{ControlStatement, DiscardTarget};
 use rtdb_query::{BoundParameters, QueryContext, QueryCursor};
@@ -27,6 +28,10 @@ fn replay_requires_autocommit() -> Anomaly {
 }
 
 enum PreparedKind { Empty, Query(PreparedSql), CopyOut(PreparedSql, rtdb_plan::CopyOutFormat), Dml(PreparedSql), Control(PreparedControl), Keywords }
+
+/// How a portal's query cursor is opened: rows for the extended and simple protocols, Arrow columns for COPY TO.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Opened { Rows, CopyOut }
 enum PreparedControl { Batch(ControlStatement), Extended(AdmittedControl) }
 impl PreparedControl {
     fn statement(&self) -> &ControlStatement {
@@ -80,10 +85,21 @@ struct QueryPortal {
     layout: Option<ResultLayout>,
     row: usize,
     sent: u64,
+    /// The cursor has answered its last batch, which may have been the first, pulled before the portal ran.
+    exhausted: bool,
 }
 
 impl QueryPortal {
+    fn new(cursor: QueryCursor) -> Self {
+        Self { cursor, batch: None, layout: None, row: 0, sent: 0, exhausted: false }
+    }
+
     async fn advance(&mut self, memory: &Arc<MemoryBudget>) -> Result<()> {
+        if self.exhausted {
+            self.batch = None;
+            self.layout = None;
+            return Ok(());
+        }
         loop {
             self.batch = self.cursor.next_batch().await?;
             self.row = 0;
@@ -96,6 +112,7 @@ impl QueryPortal {
             self.batch = Some(batch);
         } else {
             self.layout = None;
+            self.exhausted = true;
         }
         Ok(())
     }
@@ -559,7 +576,18 @@ impl ProtocolSession {
         Ok(())
     }
 
+    /// Prepares `original`, again on the newest root while a catalog page its planning reads has gone.
     async fn prepare_client(&mut self, original: &str, oids: Vec<i32>, settings: Option<PreparationSettings<'_>>) -> Result<Arc<Prepared>> {
+        let mut restarts = Restarts::default();
+        loop {
+            match Box::pin(self.prepare_client_once(original, oids.clone(), settings)).await {
+                Err(error) => restarts.retry(error)?,
+                prepared => return prepared,
+            }
+        }
+    }
+
+    async fn prepare_client_once(&mut self, original: &str, oids: Vec<i32>, settings: Option<PreparationSettings<'_>>) -> Result<Arc<Prepared>> {
         Box::pin(async move {
         let input = rtdb_sql::parse_extended_statement(original, self.node.memory())?;
         let source = match input.statement {
@@ -731,27 +759,16 @@ impl ProtocolSession {
         let cursor = match (prepared.ordinary_kind(), prepared.control()) {
             (Some(PreparedKind::CopyOut(query, _)), _) => {
                 if self.session.state().is_read_write() { return Err(protocol("COPY TO requires a read transaction")); }
-                let _active = self.cancellations.enter(&token);
-                let context = match read {
-                    Some(context) => context,
-                    None => self.session.query_context_with(&token, true).await?,
-                };
-                let arguments = portal.arguments.take();
-                Some(token.run_until_cancelled(Box::pin(async {
-                    if let Some(args) = arguments {
-                        let page = args.single_arrow_page().expect("portal owns one Arrow argument page");
-                        query.try_open_query_arrow(context, page, args.types()).await?.ok_or_else(|| protocol("Portal arguments have no rows"))
-                    } else {
-                        query.open_query_columns_typed(context, Vec::new(), &[]).await
-                    }
-                })).await.ok_or_else(cancelled)??)
+                portal.state = PortalState::Query(self.open_primed(&portal, query, Opened::CopyOut, read).await?);
+                None
             },
             (Some(PreparedKind::Query(_)), _) if self.session.is_interactive_write() => {
                 portal.state = PortalState::DeferredQuery;
                 None
             }
             (Some(PreparedKind::Query(query)), _) => {
-                Some(self.open_query_cursor(&mut portal, query, read).await?)
+                portal.state = PortalState::Query(self.open_primed(&portal, query, Opened::Rows, read).await?);
+                None
             },
             (_, Some(statement)) if statement.is_show() => {
                 let args = bind_control_arguments(portal.arguments.as_ref(), self.node.memory())?;
@@ -782,31 +799,49 @@ impl ProtocolSession {
                 let actual = cursor.runtime_schema();
                 if columns.len() != actual.len() || columns.iter().zip(actual.fields()).any(|(column, field)| !column.ty.accepts_result(&field.data_type).unwrap_or(false)) { return Err(Anomaly::new(rtdb_types::AnomalyCategory::Conflict, "xtdb/prepared-query-out-of-date", "cached plan must not change result type")); }
             }
-            portal.state = PortalState::Query(QueryPortal { cursor, batch: None, layout: None, row: 0, sent: 0 });
+            portal.state = PortalState::Query(QueryPortal::new(cursor));
         }
         Ok(portal)
         }).await
     }
-    async fn open_query_cursor(&mut self, portal: &mut Portal, query: &PreparedSql, read: Option<Arc<QueryContext>>) -> Result<QueryCursor> {
+    /// Opens the portal's query and pulls its first batch, opening it again on the newest root while a file it reads
+    /// has gone. Nothing reaches the client before the first batch, so a restart never shows part of an answer.
+    /// `read` is the context the statement was prepared on, if it is to run there; a restart takes a fresh one.
+    async fn open_primed(&mut self, portal: &Portal, query: &PreparedSql, opened: Opened, mut read: Option<Arc<QueryContext>>) -> Result<QueryPortal> {
         let token = portal.cancellation.clone();
-        let _active = self.cancellations.enter(&token);
-        let context = match read {
-            Some(context) => context,
-            None => {
-                let checked = !self.session.state().is_read_write();
-                self.session.query_context_with(&token, checked).await?
+        let memory = Arc::clone(self.node.memory());
+        let mut restarts = Restarts::default();
+        loop {
+            let attempt = async {
+                let _active = self.cancellations.enter(&token);
+                let context = match read.take() {
+                    Some(context) => context,
+                    None => {
+                        let checked = opened == Opened::CopyOut || !self.session.state().is_read_write();
+                        self.session.query_context_with(&token, checked).await?
+                    }
+                };
+                let arguments = portal.arguments.as_ref();
+                token.run_until_cancelled(Box::pin(async {
+                    let page = arguments.map(|args| args.single_arrow_page().expect("portal owns one Arrow argument page"));
+                    let cursor = match (opened, page, arguments) {
+                        (Opened::CopyOut, Some(page), Some(args)) => query.try_open_query_arrow(context, page, args.types()).await?
+                            .ok_or_else(|| protocol("Portal arguments have no rows"))?,
+                        (Opened::CopyOut, _, _) => query.open_query_columns_typed(context, Vec::new(), &[]).await?,
+                        (Opened::Rows, Some(page), Some(args)) => query.open_query_arrow_rows(context, page, args.types()).await?,
+                        (Opened::Rows, _, _) => query.open_query(context, Vec::new()).await?,
+                    };
+                    let mut primed = QueryPortal::new(cursor);
+                    primed.advance(&memory).await?;
+                    Ok(primed)
+                })).await.ok_or_else(cancelled)?
+            }.await;
+            match attempt {
+                Err(_) if token.is_cancelled() => return Err(cancelled()),
+                Err(error) => restarts.retry(error)?,
+                primed => return primed,
             }
-        };
-        let arguments = portal.arguments.take();
-        token.run_until_cancelled(Box::pin(async {
-            if let Some(args) = arguments {
-                let page = args.single_arrow_page().expect("portal owns one Arrow argument page");
-                query.open_query_arrow_rows(context, page, args.types()).await
-            } else {
-                query.open_query(context, Vec::new()).await
-            }
-        })).await.ok_or_else(cancelled)?
-            .map_err(|error| if token.is_cancelled() { cancelled() } else { error })
+        }
     }
 
     fn control_options(&self) -> ControlExecutionOptions { ControlExecutionOptions { frontend: ControlFrontend::PostgreSql, implicit_transaction: self.implicit } }
@@ -834,8 +869,7 @@ impl ProtocolSession {
                     }
                     self.begin_implicit(Some(true))?;
                     if matches!(portal.state, PortalState::DeferredQuery) {
-                        let cursor = self.open_query_cursor(portal, query, None).await?;
-                        portal.state = PortalState::Query(QueryPortal { cursor, batch: None, layout: None, row: 0, sent: 0 });
+                        portal.state = PortalState::Query(self.open_primed(portal, query, Opened::Rows, None).await?);
                     }
                 } else if control.is_some_and(ControlStatement::requires_read_transaction) {
                     self.begin_implicit(Some(true))?;
@@ -853,7 +887,7 @@ impl ProtocolSession {
                 let memory = self.node.query_memory();
                 let token = portal.cancellation.clone();
                 let _active = self.cancellations.enter(&token);
-                Box::pin(crate::copy::write_arrow(query.cursor, *format, &memory, &token, writer)).await
+                Box::pin(crate::copy::write_arrow(query.cursor, query.batch, *format, &memory, &token, writer)).await
                     .map_err(|error| if token.is_cancelled() && error.code != "xtdb.pgwire/connection-error" { cancelled() } else { error })
             }
             (PreparedKind::Dml(statement), _) => {
@@ -931,7 +965,7 @@ impl ProtocolSession {
         let memory = self.node.query_memory();
         while limit == 0 || emitted < limit {
             if query.batch.as_ref().is_none_or(|batch| query.row == batch.batch().num_rows()) {
-                query.advance(self.node.memory()).await?;
+                query.advance(self.node.memory()).await.map_err(after_delivery)?;
             }
             let Some(batch) = &query.batch else { break; };
             let layout = query.layout.as_ref().expect("A result batch has an admitted layout");
@@ -1080,7 +1114,13 @@ impl ProtocolSession {
                 return self.install_sql_prepare(name.into(), source, prepared, writer).await;
             }
         };
-        let (prepared, read) = Box::pin(self.prepare_batch_command(syntax, allocation, None, true)).await?;
+        let source = syntax.source();
+        let query = matches!(&syntax, ExecutableSyntax::Sql(sql) if sql.kind() == StatementKind::Query);
+        let (prepared, read) = match Box::pin(self.prepare_batch_command(syntax, allocation, None, true)).await {
+            // The batch's syntax is spent, so the query is prepared again from its text, on the newest root.
+            Err(error) if query && restarts(&error) => (Box::pin(self.prepare_client(source, Vec::new(), None)).await?, None),
+            prepared => prepared?,
+        };
         let permit = match prepared.ordinary_kind() {
             Some(PreparedKind::Dml(_)) => permit.map(|permit| ReplaySubmissionPermit {
                 key: format!("{}/0", permit.nonce.simple()), not_after: permit.not_after,

@@ -23,6 +23,36 @@ pub fn restarts_exhausted() -> Anomaly {
         "The read's files went missing on every root it restarted on; retry")
 }
 
+/// A lost file once part of an answer has been delivered: the read fails retryably rather than finishing from
+/// another root.
+pub fn after_delivery(error: Anomaly) -> Anomaly {
+    if !restarts(&error) {
+        return error;
+    }
+    Anomaly::new(AnomalyCategory::Unavailable, "rtdb/root-collected",
+        "The root this read was built on was collected after part of its answer was delivered; retry")
+}
+
+/// Passive: one read's restarts so far, for a caller that cannot hand its attempts to [`on_newest_root`].
+#[derive(Debug, Default)]
+pub struct Restarts(u32);
+
+impl Restarts {
+    /// `Ok` when the read that failed with `error` restarts; otherwise the error it fails with.
+    pub fn retry(&mut self, error: Anomaly) -> Result<()> {
+        if !restarts(&error) {
+            return Err(error);
+        }
+        if self.0 == READ_RESTARTS {
+            tracing::warn!(code = %error.code, "A read lost a file on every root it restarted on");
+            return Err(restarts_exhausted());
+        }
+        tracing::debug!(code = %error.code, "A read lost a file; restarting on the newest root");
+        self.0 += 1;
+        Ok(())
+    }
+}
+
 /// Runs `read` until it answers, fails for another reason, or has restarted [`READ_RESTARTS`] times.
 /// Each attempt selects its own root, so every restart reads the newest; an attempt answers whole or not at all.
 pub async fn on_newest_root<T, F, Fut>(mut read: F) -> Result<T>
@@ -30,17 +60,10 @@ where
     F: FnMut() -> Fut,
     Fut: Future<Output = Result<T>>,
 {
-    let mut restarted = 0;
+    let mut restarts = Restarts::default();
     loop {
         match read().await {
-            Err(error) if restarts(&error) && restarted == READ_RESTARTS => {
-                tracing::warn!(code = %error.code, "A read lost a file on every root it restarted on");
-                return Err(restarts_exhausted());
-            }
-            Err(error) if restarts(&error) => {
-                tracing::debug!(code = %error.code, "A read lost a file; restarting on the newest root");
-                restarted += 1;
-            }
+            Err(error) => restarts.retry(error)?,
             answered => return answered,
         }
     }

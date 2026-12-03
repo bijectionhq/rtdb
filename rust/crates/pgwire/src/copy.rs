@@ -142,9 +142,10 @@ impl CopyArrowEncoder {
 }
 
 /// Encodes each batch while its source buffers are in scope and releases
-/// them before waiting on the connection.
+/// them before waiting on the connection. `first` is the batch the portal pulled before it ran; `None` once the cursor
+/// had nothing to answer.
 pub(crate) async fn write_arrow<W: tokio::io::AsyncWrite + Unpin>(
-    mut cursor: rtdb_query::QueryCursor, format: CopyOutFormat, memory: &Arc<MemoryBudget>,
+    mut cursor: rtdb_query::QueryCursor, first: Option<OwnedBatch>, format: CopyOutFormat, memory: &Arc<MemoryBudget>,
     token: &tokio_util::sync::CancellationToken, wire: &mut Writer<W>,
 ) -> Result<()> {
     let schema = cursor.runtime_schema();
@@ -172,8 +173,9 @@ pub(crate) async fn write_arrow<W: tokio::io::AsyncWrite + Unpin>(
     })).await.map_err(crate::wire::delivery_error)?;
     drop(grant);
     let mut count = 0u64;
+    let mut first = Some(first);
     loop {
-        let encoded = cursor.encode_next_batch(|batch| -> Result<_> {
+        let encode = |batch: &OwnedBatch| -> Result<_> {
             let batch = schema.conform(batch.clone(), memory)?;
             let (dictionary, _dictionary_charge);
             let batch = if let Some(labels) = &labels {
@@ -187,7 +189,15 @@ pub(crate) async fn write_arrow<W: tokio::io::AsyncWrite + Unpin>(
             let reservation = memory.reserve(bytes)?;
             let page = encoder.write(batch, labels.is_some(), reservation)?;
             Ok((batch.num_rows() as u64, page))
-        }).await?;
+        };
+        let encoded = match first.take() {
+            Some(batch) => {
+                let encoded = batch.as_ref().map(encode);
+                cursor.delivery_grant().await?;
+                encoded
+            }
+            None => cursor.encode_next_batch(encode).await.map_err(rtdb_node::serving::restart::after_delivery)?,
+        };
         let Some(encoded) = encoded else { break };
         let (rows, page) = encoded.inspect_err(|_| cursor.record_consumer_error())?;
         count = count.checked_add(rows).ok_or_else(|| protocol("COPY TO row count overflow"))?;

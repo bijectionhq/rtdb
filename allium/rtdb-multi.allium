@@ -109,7 +109,8 @@ contract DomainCollection {
 
     @invariant ReadsRestartRatherThanWait
         -- A read that finds a file missing before it has delivered anything restarts on its database's newest root, at most `READ_RESTARTS` times, and then refuses as unavailable.
-        -- A read that has delivered part of an answer and then loses a file fails rather than finishing from another root.
+        -- A read that has delivered part of an answer and then loses a file fails retryably (`rtdb/root-collected`) rather than finishing from another root.
+        -- This holds for every entry point that opens a root: Flight queries, and pgwire portals of the simple and extended protocols, `EXECUTE` and `COPY TO`.
         -- A process that pauses past its unleased window may so lose the root it reads; its read is refused, never served from a missing object.
 
     @invariant DeregisteredRootsAreGone

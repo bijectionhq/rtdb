@@ -2591,3 +2591,52 @@ async fn closing_a_statement_closes_only_portals_bound_from_that_registration() 
     drop(client);
     running.stop().await;
 }
+
+/// A scan accelerator that, once armed, fails the next scan it narrows as though a file it reads had been collected.
+#[derive(Default)]
+struct LosesAFile { armed: std::sync::atomic::AtomicBool, lost: std::sync::atomic::AtomicUsize }
+impl LosesAFile {
+    fn arm(&self) { self.armed.store(true, Ordering::SeqCst); }
+}
+#[async_trait]
+impl rtdb_query::ScanAccelerator for LosesAFile {
+    async fn candidate_iids(&self, _request: &rtdb_query::ScanRequest<'_>) -> Result<Option<std::collections::BTreeSet<rtdb_types::Iid>>> {
+        if self.armed.swap(false, Ordering::SeqCst) {
+            self.lost.fetch_add(1, Ordering::SeqCst);
+            return Err(Anomaly::new(rtdb_types::AnomalyCategory::NotFound, "rtdb.storage/missing-object", "collected")
+                .with_kind(rtdb_types::AnomalyKind::MissingObject));
+        }
+        Ok(None)
+    }
+}
+
+#[tokio::test]
+async fn a_query_whose_file_is_collected_mid_read_restarts_and_returns_the_exact_answer() {
+    let files = Arc::new(LosesAFile::default());
+    let running = Running::start_with_services(ServerConfig::default(), AuthConfig::SingleRootUser { password: None }, {
+        let files = Arc::clone(&files);
+        move |services: &mut NodeServices| services.scan_accelerators.push(files as Arc<dyn rtdb_query::ScanAccelerator>)
+    }).await;
+    let mut client = Client::connect(&running.server, None).await;
+    assert_eq!(tags(&client.query("INSERT INTO notes (_id, title) VALUES (1, 'one'), (2, 'two')").await), b"CZ");
+    let expected = [vec![Some(b"one".to_vec())], vec![Some(b"two".to_vec())]];
+
+    files.arm();
+    assert_eq!(rows(&client.query("SELECT title FROM notes ORDER BY _id").await), expected, "simple query");
+    assert_eq!(files.lost.load(Ordering::SeqCst), 1);
+
+    client.parse("notes", "SELECT title FROM notes ORDER BY _id", &[]).await;
+    client.send(b'H', &[]).await;
+    client.through(b'1').await;
+    files.arm();
+    client.bind("notes", "notes").await;
+    client.execute("notes", 0).await;
+    client.send(b'S', &[]).await;
+    let frames = client.through(b'Z').await;
+    assert!(!tags(&frames).contains(&b'E'), "the portal restarted rather than failing");
+    assert_eq!(rows(&frames), expected, "extended query, the file lost as the portal opened");
+    assert_eq!(files.lost.load(Ordering::SeqCst), 2);
+
+    drop(client);
+    running.stop().await;
+}

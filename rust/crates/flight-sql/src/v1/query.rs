@@ -18,7 +18,7 @@ use arrow_schema::{DataType, Field, Schema};
 use prost::Message;
 use rtdb_columnar::{ArrowCell, MemoryBudget, MemoryReservation, OwnedBatch};
 use rtdb_crypt::tokens::{PageToken, TokenIssuer};
-use rtdb_node::{Database, PreparedSql, ResultSignaturePolicy, SessionIdentity, serving::{CustodyScan, QuerySource, QueryView, ScopedLabels, cut::Reads, ServingDriver, ServingScope, ranked_ivf, restart::{READ_RESTARTS, restarts_exhausted}}};
+use rtdb_node::{Database, PreparedSql, ResultSignaturePolicy, SessionIdentity, serving::{CustodyScan, QuerySource, QueryView, ScopedLabels, cut::Reads, ServingDriver, ServingScope, ranked_ivf, restart::{READ_RESTARTS, after_delivery, restarts_exhausted}}};
 use rtdb_query::{QueryContext, QueryCursor};
 use rtdb_storage::cache::BufferPool;
 use rtdb_tx::transact::CustodyGroupId;
@@ -273,7 +273,7 @@ impl Service {
                         cursor.delivery_grant().await.map_err(error::anomaly)?;
                         encoded
                     }
-                    None => cursor.encode_next_batch(encode).await.map_err(error::anomaly)?.transpose()?,
+                    None => cursor.encode_next_batch(encode).await.map_err(|lost| error::anomaly(after_delivery(lost)))?.transpose()?,
                 };
                 let Some((data, more)) = encoded else { break; };
                 for item in data {
