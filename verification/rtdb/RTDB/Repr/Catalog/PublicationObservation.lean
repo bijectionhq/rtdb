@@ -3,7 +3,7 @@ import Std
 /-!
 | Port source | Theorem mapping |
 | --- | --- |
-| `verification/lean/PackPublicationObservation.lean` | `RTDB.PackPublicationObservation.<name>` → `RTDB.Repr.Catalog.PublicationObservation.<name>` for each theorem below. |
+| Legacy pack observation study | `RTDB.PackPublicationObservation.<name>` → `RTDB.Repr.Catalog.PublicationObservation.<name>` for each theorem below. |
 -/
 
 namespace RTDB.Repr.Catalog.PublicationObservation

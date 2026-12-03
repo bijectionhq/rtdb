@@ -322,7 +322,7 @@ verification/lean/BranchIndexStorePut.lean.in	-	lean	move	r-w9-retire-docs	Bijec
 verification/lean/BranchIndexStorePutDelete.lean.in	-	lean	move	r-w9-retire-docs	Bijection Store adapter / RTDB.Core.Resolve	design	active
 verification/lean/BranchIndexTableGeneration.lean.in	-	lean	move	r-w9-retire-docs	Bijection Store adapter / RTDB.Core.Resolve	design	active
 verification/lean/CatalogAdmissionFloor.lean	-	lean	port	r-w3-reclaim	RTDB.Reclaim.Safety	inferred	retired
-verification/lean/CatalogRecovery.lean	-	lean	port	r-w5-compaction	RTDB.Repr.Catalog	design	active
+verification/lean/CatalogRecovery.lean	-	lean	port	r-w5-compaction	RTDB.Repr.Catalog	design	retired
 verification/lean/Ceiling.lean	-	lean	port	r-w4-temporal	RTDB.Core.Temporal.Ceiling / PointAnswers / Controls (f31c593176)	design	retired
 verification/lean/CheckpointCopyEvidence.lean	-	lean	move	r-w9-retire-docs	Bijection funding / hosted staging	design	active
 verification/lean/CheckpointDiscovery.lean	-	lean	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
@@ -365,7 +365,7 @@ verification/lean/OrdinaryStoreBoundSupply.lean.in	-	lean	move	r-w9-retire-docs	
 verification/lean/OrdinaryStoreSelection.lean.in	-	lean	move	r-w9-retire-docs	Bijection Store adapter / RTDB.Core.Resolve	design	active
 verification/lean/OrdinaryStoreStamp.lean.in	-	lean	move	r-w9-retire-docs	Bijection Store adapter / RTDB.Core.Resolve	design	active
 verification/lean/OuterJoin.lean	-	lean	keep	r-w4-query	RTDB.Query	inferred	active
-verification/lean/PackPublicationObservation.lean	-	lean	port	r-w5-compaction	RTDB.Repr.Catalog	inferred	active
+verification/lean/PackPublicationObservation.lean	-	lean	port	r-w5-compaction	RTDB.Repr.Catalog	inferred	retired
 verification/lean/PartitionedTopK.lean	-	lean	keep	r-w4-query	RTDB.Query	inferred	active
 verification/lean/PrivateReplay.lean	-	lean	move	r-w9-retire-docs	Bijection funding / hosted staging	design	active
 verification/lean/ProgressWait.lean	-	lean	keep	r-w4-query	RTDB.Query	inferred	active
