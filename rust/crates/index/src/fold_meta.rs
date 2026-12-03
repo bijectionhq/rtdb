@@ -407,14 +407,14 @@ impl FoldMeta {
             FoldMetaEffect::AttachDatabase { name, config } => {
                 if self.attached.contains_key(&name) {
                     return Err(Anomaly::new(AnomalyCategory::Conflict, "xtdb/db-exists", "Database already exists")
-                        .with_context("db-name", Value::Utf8(name)));
+                        .with_context("db-name", name.into()));
                 }
                 self.attached.insert(name, config);
             }
             FoldMetaEffect::DetachDatabase { name } => {
                 if self.attached.remove(&name).is_none() {
                     return Err(Anomaly::new(AnomalyCategory::NotFound, "xtdb/no-such-db", "Database does not exist")
-                        .with_context("db-name", Value::Utf8(name)));
+                        .with_context("db-name", name.into()));
                 }
             }
             FoldMetaEffect::StoreSize { bucket, delta } => self.apply_store_size(bucket, delta)?,
@@ -440,7 +440,7 @@ impl FoldMeta {
         ];
         match full.into_iter().find(|(_, full)| *full) {
             Some((map, _)) => Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/fold-meta-full", format!("The database's {map} budget is full"))
-                .with_context("map", Value::Utf8(map.into()))),
+                .with_context("map", map.into())),
             None => Ok(()),
         }
     }
@@ -592,10 +592,14 @@ mod tests {
         let detach = |name: &str| FoldMetaEffect::DetachDatabase { name: name.into() };
         let meta = FoldMeta::new([1; 16]).advance(cut(1))?.apply(attach("secondary"))?;
         assert_eq!(meta.attached_databases().map(|(name, _)| name).collect::<Vec<_>>(), ["secondary"]);
-        assert_eq!(meta.apply(attach("secondary")).unwrap_err().code, "xtdb/db-exists");
+        let duplicate = meta.apply(attach("secondary")).unwrap_err();
+        assert_eq!(duplicate.code, "xtdb/db-exists");
+        assert_eq!(duplicate.context["db-name"], "secondary");
         let detached = meta.apply(detach("secondary"))?;
         assert_eq!(detached.attached_databases().count(), 0);
-        assert_eq!(detached.apply(detach("secondary")).unwrap_err().code, "xtdb/no-such-db");
+        let missing = detached.apply(detach("secondary")).unwrap_err();
+        assert_eq!(missing.code, "xtdb/no-such-db");
+        assert_eq!(missing.context["db-name"], "secondary");
         assert!(detached.apply(attach("secondary")).is_ok(), "a detached name can be attached again");
         Ok(())
     }

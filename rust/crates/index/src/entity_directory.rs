@@ -51,7 +51,7 @@ impl DirectoryManifest {
             return false;
         };
         key.level() == 0
-            && root.through_block() == key.through().0
+            && u64::try_from(root.through_block()).ok() == Some(key.through().0)
             && change.replaces_root()
                 == self
                     .active

@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use imbl::OrdMap;
 use rtdb_format::{PublishRecord, log::proto::publication};
-use rtdb_trie::metadata::{FileClass, FileMeta};
+use rtdb_trie::{FileClass, FileMeta};
 use rtdb_types::{Result, TableRef, kernel::{EraseScope, ObjectName, Pos, Publication}};
 
 use super::publish_step::{attaches_tail, can_close_below, covers_cut, erase_since_plan, input_available};
@@ -235,10 +235,12 @@ impl TableCat {
         let mut next = self.clone();
         let retired = |file: &publication::DerivedFile| record.retirements().iter().any(|retirement| retirement.matches(file));
         if !record.retirements().is_empty() {
-            for leaf in next.leaves.values_mut() {
+            for (prefix, leaf) in &self.leaves {
                 if !leaf.live.values().any(|live| live.descriptor.artefacts.iter().any(retired)) { continue; }
-                for live in Arc::make_mut(leaf).live.values_mut() {
-                    if live.descriptor.artefacts.iter().any(retired) {
+                let updated = Arc::make_mut(next.leaves.get_mut(prefix).expect("source leaf"));
+                for (name, entry) in &leaf.live {
+                    if entry.descriptor.artefacts.iter().any(retired) {
+                        let live = updated.live.get_mut(name).expect("source live file");
                         Arc::make_mut(&mut live.descriptor).artefacts.retain(|file| !retired(file));
                     }
                 }
@@ -270,10 +272,14 @@ impl TableCat {
     pub fn retire(&self, at: Pos) -> Self {
         if self.retired.is_some() { return self.clone(); }
         let mut next = self.clone();
-        for leaf in next.leaves.values_mut() {
-            let leaf = Arc::make_mut(leaf);
-            leaf.live.clear();
-            for life in leaf.life.values_mut() { if life.removed.is_none() { life.removed = Some(at); } }
+        for (prefix, leaf) in &self.leaves {
+            let updated = Arc::make_mut(next.leaves.get_mut(prefix).expect("source leaf"));
+            updated.live.clear();
+            for (name, life) in &leaf.life {
+                if life.removed.is_none() {
+                    updated.life.get_mut(name).expect("source file lifetime").removed = Some(at);
+                }
+            }
         }
         next.retired = Some(at);
         next
@@ -340,6 +346,17 @@ mod tests {
             "a re-applied publication whose receipt names are removed refuses without change (CB-2)");
         assert_eq!(removed.decide(Pos(11), &record(compact(10, &[3], 1))), Decision::Applied,
             "a removed name is forgotten: its freshness rests on the writer's create-only naming (FreshOutputs)");
+    }
+
+    #[test]
+    fn retiring_a_table_closes_only_its_open_file_lifetimes() {
+        let catalog = TableCat::default().publish(Pos(6), &record(flush(0, 5, 1))).unwrap()
+            .publish(Pos(8), &record(compact(6, &[1], 2))).unwrap();
+        let retired = catalog.retire(Pos(9));
+        assert_eq!(retired.live_files().count(), 0);
+        assert_eq!(retired.life_of(&name(1)).unwrap().removed, Some(Pos(8)));
+        assert_eq!(retired.life_of(&name(2)).unwrap().removed, Some(Pos(9)));
+        assert_eq!(catalog.life_of(&name(2)).unwrap().removed, None);
     }
 
     #[test]

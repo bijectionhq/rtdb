@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use rtdb_format::{keys::TrieKey, log::proto::publication};
 use rtdb_index::{CatalogTrie, catalog::{BoundedCatalog, TableTries}};
 use rtdb_storage::reclaim::kernel::{Edge, Name};
-use rtdb_trie::metadata::{FileClass, FileMeta};
+use rtdb_trie::{FileClass, FileMeta};
 use rtdb_types::{Result, TableRef, kernel::{ObjectName, Pos}};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

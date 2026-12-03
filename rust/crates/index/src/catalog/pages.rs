@@ -15,7 +15,7 @@ use parking_lot::Mutex;
 use rtdb_fold::{digest::{CatalogMetadata, sigma_cat}, intake::Watermarks};
 use rtdb_format::{PublishRecord, catalog::TableEntry, keys::TableSlug, log::proto::publication};
 use rtdb_storage::{ObjectKey, ObjectStore, reclaim::kernel::{Edge, Name}};
-use rtdb_trie::metadata::{ClassMask, FileMeta, select_point};
+use rtdb_trie::{ClassMask, FileMeta, select_point};
 use rtdb_types::{
     Anomaly, Iid, MemoryBudget, MemoryReservation, Result, TableRef, Timestamp,
     kernel::{Coord, Digest, Incarnation, KeyName, ObjectName, ObjectRef, Pos, Src},

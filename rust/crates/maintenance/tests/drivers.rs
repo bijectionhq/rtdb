@@ -18,7 +18,7 @@ fn descriptor(seq: u64, key: &TrieKey) -> publication::File {
 
 /// The `Publish` record of `publication`, whose outputs are `files`.
 fn record(mut publication: Publication, files: Vec<publication::File>) -> PublishRecord {
-    publication.outputs = files.iter().map(|file| ObjectRef::try_from(file.clone()).unwrap()).collect();
+    publication.outputs = files.iter().map(|file| ObjectRef::try_from(file).unwrap()).collect();
     PublishRecord::new(&publication, files).unwrap()
 }
 
@@ -37,7 +37,7 @@ impl Catalogs {
     fn step(&self, record: PublishRecord) -> Decision {
         let mut catalog = self.catalog.lock().unwrap();
         let at = Pos(catalog.at().0 + 2);
-        let decision = catalog.decide(at, record.publication());
+        let decision = catalog.decide(at, &record);
         if decision == Decision::Applied {
             *catalog = Arc::new(catalog.step(at, &CatalogEvent::Publish(record)).unwrap());
         }
