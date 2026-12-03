@@ -114,7 +114,7 @@ impl ReplicationDriver {
             cancellation.clone(),
             Arc::clone(&self.clock),
         );
-        let pump = pump.with_execution_observer(self.resolve.execution_observer.clone()).chained_from(self.fold.chain());
+        let pump = pump.with_execution_observer(self.resolve.execution_observer.clone()).chained_from(self.fold.header());
         let pump = match self.resolve.execution_observer.clone() {
             Some(observer) => pump.with_durable_commit_observer(move |basis, lag| match basis {
                 CommitLagBasis::Ordered => observer.record_durable_commit_lag(lag),

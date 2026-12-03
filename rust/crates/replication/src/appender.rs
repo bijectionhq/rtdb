@@ -7,7 +7,7 @@ use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_format::{envelope::{ReplicaBody, ReplicaEnvelope, chained::{ChainedBody, ChainedReplicaFrame}}, log::proto};
 use rtdb_index::{PreparedSearchDelta, PreparedWrite};
 use rtdb_tx::{OwnedReplicaBody, ResolvedTx, TransactionResult};
-use rtdb_types::{Anomaly, PlacedReservation, PlacedTerminal, ReplicaPosition, Result, Term, TermSequence, Timestamp};
+use rtdb_types::{Anomaly, PlacedReservation, PlacedTerminal, ReplicaPosition, Result, Term, TermSequence, Timestamp, kernel::Header};
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
@@ -131,8 +131,8 @@ pub(crate) struct ReplicaAppender {
     logs: Arc<PartitionLogs>, memory: Arc<MemoryBudget>, term: Term, sequence: TermSequence,
     queue: mpsc::UnboundedReceiver<AppendRequest>, assertion_interval: Duration, cancellation: CancellationToken, clock: ReplicationClock,
     heartbeat: bool,
-    /// The chain after the newest kernel frame of the log, which the next kernel frame names as its `prev`.
-    chain: rtdb_types::kernel::Digest,
+    /// Predecessor chain and latest durable announcement for the next kernel frame.
+    header: Header,
     durable_commit_observer: Option<DurableCommitObserver>,
     execution_observer: Option<Arc<dyn rtdb_plan::ExecutionObserver>>,
 }
@@ -171,11 +171,14 @@ impl DurableCommitObservation {
 impl ReplicaAppender {
     pub fn new(logs: Arc<PartitionLogs>, memory: Arc<MemoryBudget>, term: Term, assertion_interval: Duration, cancellation: CancellationToken, clock: ReplicationClock) -> (AppenderHandle, Self) {
         let (sender, queue) = mpsc::unbounded_channel();
-        (AppenderHandle { sender }, Self { logs, memory, term, sequence: TermSequence(1), queue, assertion_interval, cancellation, clock, heartbeat: true, chain: [0; 32], durable_commit_observer: None, execution_observer: None })
+        (AppenderHandle { sender }, Self { logs, memory, term, sequence: TermSequence(1), queue, assertion_interval, cancellation, clock, heartbeat: true, header: Header { prev: [0; 32], replay_from: None }, durable_commit_observer: None, execution_observer: None })
     }
     pub fn with_heartbeat(mut self, heartbeat: bool) -> Self { self.heartbeat = heartbeat; self }
-    /// Starts the term's kernel chain from the chain the driver read back through its claim.
-    pub fn chained_from(mut self, chain: rtdb_types::kernel::Digest) -> Self { self.chain = chain; self }
+    /// Starts the term with the predecessor and replay pointer observed by its reader.
+    pub fn chained_from(mut self, header: Header) -> Self {
+        self.header = header;
+        self
+    }
     pub fn starting_at(mut self, sequence: TermSequence) -> Self { self.sequence = sequence; self }
     pub fn with_execution_observer(mut self, observer: Option<Arc<dyn rtdb_plan::ExecutionObserver>>) -> Self {
         self.execution_observer = observer;
@@ -223,9 +226,12 @@ impl ReplicaAppender {
                     };
                     if let WriteBody::Kernel(body) = &request.write.body {
                         // Appended durably and in turn: the next kernel frame's `prev` is this one's stored chain.
-                        let prev = self.chain;
-                        let frame = ChainedReplicaFrame { header: rtdb_types::kernel::Header { prev, replay_from: None },
-                            term: self.term, sequence, body: body.clone() };
+                        let frame = ChainedReplicaFrame {
+                            header: self.header,
+                            term: self.term,
+                            sequence,
+                            body: body.clone(),
+                        };
                         let _ = request.write.append.set(AppendStamp { sequence, fingerprint: None });
                         let appended = tokio::select! {
                             biased;
@@ -234,7 +240,21 @@ impl ReplicaAppender {
                         };
                         match appended {
                             Ok((metadata, stored)) => {
-                                self.chain = rtdb_fold::digest::chain_link(prev, stored);
+                                let replay_from = if matches!(body, ChainedBody::Announce(_)) {
+                                    match crate::open::kernel_position(metadata.position, &self.logs) {
+                                        Ok(at) => Some(at),
+                                        Err(error) => {
+                                            request.fail(error.clone());
+                                            break Err(error);
+                                        }
+                                    }
+                                } else {
+                                    self.header.replay_from
+                                };
+                                self.header = Header {
+                                    prev: rtdb_fold::digest::chain_link(self.header.prev, stored),
+                                    replay_from,
+                                };
                                 if let Some(durable) = request.durable { let _ = durable.send(Ok(metadata)); }
                             }
                             Err(error) => { request.fail(error.clone()); break Err(error); }
@@ -440,6 +460,81 @@ mod tests {
         let logs = PartitionLogs::new(source, replica, StorageEpoch(0), StorageEpoch(0), rtdb_format::keys::CURRENT_STORAGE_VERSION, StorageEpoch(0), store, cache, Arc::clone(&memory)).unwrap();
         let (handle, appender) = ReplicaAppender::new(logs, Arc::clone(&memory), Term(1), interval, CancellationToken::new(), Arc::new(now));
         (handle, appender, memory)
+    }
+
+    #[tokio::test]
+    async fn recovery_appender_carries_the_latest_durable_announcement_in_the_next_header() {
+        use rtdb_types::kernel::{Announce, Pos, Removed};
+
+        let memory = MemoryBudget::new(1 << 20);
+        let store = Arc::new(MemoryStore::default());
+        let cache = Arc::new(BufferPool::new(store.clone(), 1 << 20));
+        let logs = PartitionLogs::new(
+            Arc::new(MemoryLog::new(1 << 20)),
+            Arc::new(MemoryLog::new(1 << 20)),
+            StorageEpoch(0),
+            StorageEpoch(0),
+            rtdb_format::keys::CURRENT_STORAGE_VERSION,
+            StorageEpoch(0),
+            store,
+            cache,
+            Arc::clone(&memory),
+        )
+        .unwrap();
+        let cancellation = CancellationToken::new();
+        let (handle, appender) = ReplicaAppender::new(
+            Arc::clone(&logs),
+            Arc::clone(&memory),
+            Term(1),
+            Duration::from_secs(60),
+            cancellation.clone(),
+            Arc::new(|| Timestamp(42)),
+        );
+        let initial = Header {
+            prev: [0x53; 32],
+            replay_from: None,
+        };
+        let job = tokio::spawn(
+            appender
+                .chained_from(initial)
+                .with_heartbeat(false)
+                .run(None),
+        );
+        let announcement = ChainedBody::Announce(Announce {
+            through: Pos(0),
+            root: [0x63; 32],
+            codec: 1,
+            keys: vec![],
+            chain: initial.prev,
+            fold: [0x23; 32],
+            t_through: Timestamp(42),
+        });
+        let removal = ChainedBody::Removed(Removed { names: vec![] });
+        for body in [announcement, removal] {
+            let pending = PendingWrite::new(WriteBody::Kernel(body), None, &memory).unwrap();
+            handle.append_durable(pending).await.unwrap();
+        }
+
+        let first = logs
+            .read_kafka_replica_at(Pos(1), Duration::ZERO)
+            .await
+            .unwrap();
+        let second = logs
+            .read_kafka_replica_at(Pos(2), Duration::ZERO)
+            .await
+            .unwrap();
+        let announced = ChainedReplicaFrame::decode(first.record.payload).unwrap();
+        let removed = ChainedReplicaFrame::decode(second.record.payload).unwrap();
+        assert_eq!(announced.header, initial);
+        assert_eq!(
+            removed.header,
+            Header {
+                prev: rtdb_fold::digest::chain_link(initial.prev, first.digest),
+                replay_from: Some(Pos(1)),
+            }
+        );
+        cancellation.cancel();
+        job.await.unwrap().unwrap();
     }
 
     #[tokio::test]

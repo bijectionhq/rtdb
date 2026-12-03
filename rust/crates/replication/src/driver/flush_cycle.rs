@@ -12,7 +12,7 @@ use rtdb_index::{
 use rtdb_storage::reclaim::names::legacy_incarnation;
 use rtdb_types::{
     Anomaly, ReplicaPosition, Result, TransactionKey,
-    kernel::{Announce, Digest, KeyName, Pos, Removed},
+    kernel::{Announce, Digest, Header, KeyName, Pos, Removed},
     rtdb_v1::Basis,
 };
 
@@ -35,8 +35,8 @@ pub(super) struct CatalogFold {
     head: HeadState,
     announced: Option<Announced>,
     root: Arc<BoundedCatalog>,
-    /// Unknown after an open until the first kernel frame is read back, whose `prev` it adopts.
-    chain: Option<Digest>,
+    /// The next kernel header, seeded from read-back when reopening a retained prefix.
+    header: Option<Header>,
     live: BTreeMap<Pos, TransactionKey>,
     /// The cut of flush publications applied but not yet announced, absorbed when their `Announce` is read back.
     cut: Option<TransactionKey>,
@@ -44,16 +44,28 @@ pub(super) struct CatalogFold {
 
 impl CatalogFold {
     pub(super) fn open(recovered: &RecoveredPartition) -> Result<Self> {
-        Ok(Self { head: recovered.partition.value().head()?, announced: recovered.announced.clone(), root: Arc::clone(&recovered.catalog),
-            chain: None, live: BTreeMap::new(), cut: None })
+        let header = recovered.announced.is_none().then(|| Header {
+            prev: rtdb_fold::digest::chain_seed(recovered.catalog.incarnation()),
+            replay_from: None,
+        });
+        Ok(Self {
+            head: recovered.partition.value().head()?,
+            announced: recovered.announced.clone(),
+            root: Arc::clone(&recovered.catalog),
+            header,
+            live: BTreeMap::new(),
+            cut: None,
+        })
     }
 
     pub(super) fn catalog(&self) -> &Arc<BoundedCatalog> { &self.head.catalog }
     pub(super) fn announced(&self) -> Option<&Announced> { self.announced.as_ref() }
 
-    /// The chain a new term's first kernel frame names as its `prev`.
-    pub(super) fn chain(&self) -> Digest {
-        self.chain.unwrap_or_else(|| rtdb_fold::digest::chain_seed(self.head.catalog.incarnation()))
+    pub(super) fn header(&self) -> Header {
+        self.header.unwrap_or_else(|| Header {
+            prev: rtdb_fold::digest::chain_seed(self.head.catalog.incarnation()),
+            replay_from: None,
+        })
     }
 
     /// Records where a transaction that the live index now holds was read back.
@@ -62,11 +74,19 @@ impl CatalogFold {
     /// The newest live transaction and its log position: the cut a flush freezes at.
     fn head(&self) -> Option<(Pos, TransactionKey)> { self.live.last_key_value().map(|(at, key)| (*at, *key)) }
 
-    fn link(&mut self, frame: &ChainedReplicaFrame, stored: Digest) -> Result<()> {
-        if self.chain.is_some_and(|chain| chain != frame.header.prev) {
-            return Err(invalid("A kernel frame does not chain from the previous one"));
+    fn link(&mut self, frame: &ChainedReplicaFrame, at: Pos, stored: Digest) -> Result<()> {
+        if self.header.is_some_and(|header| header != frame.header) {
+            return Err(invalid("The kernel frame disagrees with the stored predecessor or replay pointer"));
         }
-        self.chain = Some(rtdb_fold::digest::chain_link(frame.header.prev, stored));
+        let replay_from = if matches!(&frame.body, ChainedBody::Announce(_)) {
+            Some(at)
+        } else {
+            frame.header.replay_from
+        };
+        self.header = Some(Header {
+            prev: rtdb_fold::digest::chain_link(frame.header.prev, stored),
+            replay_from,
+        });
         Ok(())
     }
 
@@ -238,7 +258,7 @@ impl ReplicationDriver {
         );
         let since = std::mem::replace(&mut self.fold.root, Arc::clone(&catalog));
         self.fold.head.catalog = Arc::clone(&catalog);
-        let chain = self.fold.chain();
+        let chain = self.fold.header().prev;
         let store = Arc::clone(self.logs.store());
         let memory = Arc::clone(&self.resolve.memory);
         let leader = self.leader.as_mut().ok_or_else(term_ended)?;
@@ -263,8 +283,8 @@ impl ReplicationDriver {
     /// Every node folds a read-back kernel frame into its catalog; only the writer announces and trims.
     pub(super) async fn apply_kernel(&mut self, record: KernelRecord) -> Result<()> {
         let KernelRecord { metadata, frame, stored, .. } = record;
-        self.fold.link(&frame, stored)?;
         let at = kernel_position(metadata.position, &self.logs)?;
+        self.fold.link(&frame, at, stored)?;
         let ChainedReplicaFrame { term, sequence, body, .. } = frame;
         let own = self.leader.as_ref().is_some_and(|leader| leader.term == term);
         let outcome = if at <= self.fold.head.catalog.at() {
@@ -348,7 +368,56 @@ impl ReplicationDriver {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_types::{Timestamp, TxId};
+    use rtdb_index::catalog::PageCache;
+    use rtdb_storage::{MemoryStore, ObjectStore};
+    use rtdb_trie::TrieConfig;
+    use rtdb_types::{Term, TermSequence, Timestamp, TxId, kernel::Incarnation};
+
+    #[test]
+    fn recovery_readback_rejects_a_substituted_replay_pointer() {
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let head = HeadState::empty(
+            Incarnation([3; 32]),
+            FoldMeta::new([3; 16]),
+            &store,
+            PageCache::new(1 << 20),
+            TrieConfig::default(),
+        );
+        let expected = Header {
+            prev: [0x22; 32],
+            replay_from: Some(Pos(3)),
+        };
+        let mut fold = CatalogFold {
+            root: Arc::clone(&head.catalog),
+            head,
+            announced: None,
+            header: Some(expected),
+            live: BTreeMap::new(),
+            cut: None,
+        };
+        let mut frame = ChainedReplicaFrame {
+            header: Header {
+                replay_from: Some(Pos(4)),
+                ..expected
+            },
+            term: Term(2),
+            sequence: TermSequence(5),
+            body: ChainedBody::Removed(Removed { names: vec![] }),
+        };
+        let stored = [0x17; 32];
+        assert!(fold.link(&frame, Pos(5), stored).is_err());
+        assert_eq!(fold.header(), expected);
+
+        frame.header = expected;
+        fold.link(&frame, Pos(5), stored).unwrap();
+        assert_eq!(
+            fold.header(),
+            Header {
+                prev: rtdb_fold::digest::chain_link(expected.prev, stored),
+                replay_from: expected.replay_from,
+            },
+        );
+    }
 
     #[test]
     fn recovery_flush_keeps_the_fold_metadata_of_the_frozen_cut() {
