@@ -137,6 +137,10 @@ impl RootLeases for DomainRootLeases {
     fn collection_grace(&self) -> Duration {
         self.storage.collection_grace()
     }
+
+    fn drift(&self) -> Duration {
+        self.storage.drift()
+    }
 }
 
 pub struct MultiFollower {

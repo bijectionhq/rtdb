@@ -29,6 +29,8 @@ pub trait RootLeases: Send + Sync {
     /// How long collection leaves an unreachable object in place; a read uses a root current at `s` unleased until
     /// `s` plus half of this.
     fn collection_grace(&self) -> Duration;
+    /// The clock drift bound collection widens its wall-clock bounds by; a read's monotonic deadline gives it up.
+    fn drift(&self) -> Duration { Duration::ZERO }
 }
 
 pub(crate) fn root_collected() -> Anomaly {
@@ -62,7 +64,7 @@ impl NodeRootLeases {
 
     /// A guard over `claim` for a read whose root was known current at `current`.
     pub(crate) fn guard(self: &Arc<Self>, claim: Claim, current: Instant) -> RootLease {
-        let deadline = current.checked_add(self.port.collection_grace() / 2).unwrap_or(current);
+        let deadline = current.checked_add((self.port.collection_grace() / 2).saturating_sub(self.port.drift())).unwrap_or(current);
         RootLease(Arc::new(Guard { leases: Arc::clone(self), claim, deadline, session: OnceCell::new() }))
     }
 

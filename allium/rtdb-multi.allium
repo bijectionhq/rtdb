@@ -79,7 +79,12 @@ config {
     collectionGrace: Duration
 
     -- How long past its retirement deadline a retired key generation stays before the holder condemns it.
+    -- At least collectionGrace: a domain configured otherwise is refused.
     retiredGenerationGrace: Duration
+
+    -- Per database: how far back in system time compaction keeps versions in the database's current files, from zero to 35 days.
+    -- A larger window is refused.
+    historyWindow: Duration
 }
 
 contract DomainCollection {
@@ -100,15 +105,30 @@ contract DomainCollection {
         -- It holds when every flush names its files in an announced root, and every read either finishes or leases its root, within the grace less the clock drift bound.
         -- A process that pauses longer than that may find its unannounced objects, or the root it reads, deleted, and its read or publication is refused rather than served from a missing object.
 
+    @invariant ContinuouslyUnreachableForTheGrace
+        -- A file is deleted only after it has been continuously unreachable for `grace`.
+        -- Unreachable means from every registered root and from every root tombstoned within the last `grace`.
+
+    @invariant DeregisteredRootsAreTombstoned
+        -- A root that leaves the registry becomes a tombstone stamped with its deregistration time, in the same registry write that deregisters it.
+        -- Collection walks a tombstone until collectionGrace plus the clock drift bound past that time, and a holder drops it from the registry once twice the drift bound has passed too.
+        -- Tombstones are written only by registry writes the holder already makes, so they cost no extra write and number at most what the holder deregisters in a grace.
+        -- A tombstone is not a registration: a reader that checks its root is registered finds it gone.
+        -- So a read that saw its root current at s keeps its files unleased until s plus half of collectionGrace, measured on its own monotonic clock less the drift bound.
+
+    @invariant HistoryWindowIsNotCollection
+        -- historyWindow is a compaction rule about which versions the current files keep.
+        -- A read at an earlier system time uses the current catalog with a system-time cap, so collection walks no root for the window and tombstones live for collectionGrace alone.
+
     @invariant ReachabilityRoots
-        -- Collection walks from every registered root, every unexpired reader lease's roots, and every fork child's pinned parent root.
+        -- Collection walks from every registered root, every unlapsed tombstone, every unexpired reader lease's roots, and every fork child's pinned parent root.
         -- A fork marker whose child is already disposed is removed rather than walked.
         -- A root reaches its catalog pages and every published object its table descriptors name.
 
     @invariant UnreachableForTheGrace
         -- A shared candidate ledger records when each unreachable object was first seen, and a first-seen time only ever moves earlier.
         -- An object becomes due once it has stayed unreachable for collectionGrace plus the clock drift bound.
-        -- A reachable object leaves the ledger, and an entry for an object no longer listed is forgotten after twice collectionGrace.
+        -- An object that any pass sees reachable, from a tombstone included, leaves the ledger, so a stale first-seen time never shortens a later wait; an entry for an object no longer listed is forgotten after twice collectionGrace.
         -- A reader lease counts until the clock drift bound past its expiry, and each pass removes the sessions whose leases have lapsed by then.
 
     @invariant WalkBeforeEachDeletion
@@ -120,6 +140,7 @@ contract DomainCollection {
         -- A key generation that an unexpired reader lease names, or that another database refers to, is not condemned.
         -- A custody group's key is destroyed only after its releases have drained and no retained root, fork pin or reader lease reads at a position before its revocation.
         -- A retired key generation is condemned only after its retirement deadline plus retiredGenerationGrace, and only once no registered root names it.
+        -- Since retiredGenerationGrace covers collectionGrace, an unleased read never loses the key of the root it saw current.
         -- Once that grace has passed, a holder whose head is parked re-announces its newest root under the current generation until no retained root names the retired one.
 
     @invariant GrantsAnchoredInTheLog
@@ -164,7 +185,7 @@ rule CollectUnreachableObjects {
     when: CollectionPassRuns(domain)
 
     ensures:
-        WalkFromRegisteredLeasedAndPinnedRoots(domain)
+        WalkFromRegisteredTombstonedLeasedAndPinnedRoots(domain)
         MergeFirstSeenTimesIntoCandidateLedger(domain)
         DeleteObjectsUnreachableForCollectionGrace(domain)
         ReportGenerationsNamedByRegisteredRoots(domain)

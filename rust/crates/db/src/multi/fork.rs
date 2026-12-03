@@ -74,7 +74,8 @@ impl MultiDatabase {
             .map(|announced| registered(&announced.announce));
         let extra = extra.map(registered);
         let roots: std::collections::BTreeSet<_> = retained.chain(recovery).chain(extra).collect();
-        crate::domain::register_roots(self.store.as_ref(), self.options.database, tenure.epoch, roots).await
+        let retention = crate::domain::Retention::new(self.options.collection_grace, self.options.drift_micros);
+        crate::domain::register_roots(self.store.as_ref(), self.options.database, tenure.epoch, retention, (self.clock)().0, roots).await
     }
 
     /// A fork child's first holder writes its basis as the log's first record; a log that already has records

@@ -68,7 +68,7 @@ impl Cell {
             buffers: Arc::new(rtdb_storage::cache::BufferPool::new(store.clone(), 1 << 20)),
             clock: Arc::new(move || Timestamp(clock.load(Ordering::SeqCst))),
     collection_grace: Duration::from_secs(60),
-    retired_generation_grace: Duration::from_secs(1),
+    retired_generation_grace: Duration::from_secs(60),
             artefact_kinds: vec![Arc::new(rtdb_maintenance::EntityHistoryArtefacts)],
             stamps: stamps.clone(),
         };
@@ -77,6 +77,10 @@ impl Cell {
         assert_eq!(DomainStorage::new(StorageDomain::new("test").unwrap(), store.clone(), Arc::new(LocalKeyService::default()), short)
             .err().map(|error| error.code), Some("rtdb.multi/collection-grace".into()),
             "a grace that cannot cover four flush ages and a job lease is refused");
+        let early = DomainOptions { retired_generation_grace: Duration::from_secs(59), ..options.clone() };
+        assert_eq!(DomainStorage::new(StorageDomain::new("test").unwrap(), store.clone(), Arc::new(LocalKeyService::default()), early)
+            .err().map(|error| error.code), Some("rtdb.multi/retired-generation-grace".into()),
+            "a retired generation must outlast collection's grace");
         let storage = DomainStorage::new(StorageDomain::new("test").unwrap(), store.clone(),
             Arc::new(LocalKeyService::default()), options).unwrap();
         assert!(Arc::ptr_eq(&storage.buffers(), &buffers));
@@ -513,7 +517,8 @@ async fn concurrent_collectors_keep_a_file_whose_root_registers_mid_walk() {
     cell.at(10 + 60_000_005);
     let first = cell.storage.walk().await.unwrap();
 
-    crate::domain::register_roots(cell.store.as_ref(), DATABASE, Epoch(1), [(registered.through.0, registered.root, registered.keys.clone())]).await.unwrap();
+    crate::domain::register_roots(cell.store.as_ref(), DATABASE, Epoch(1), retention(), 10 + 60_000_005,
+        [(registered.through.0, registered.root, registered.keys.clone())]).await.unwrap();
     cell.storage.collect().await.unwrap();
     first.finish().await.unwrap();
 
@@ -521,6 +526,99 @@ async fn concurrent_collectors_keep_a_file_whose_root_registers_mid_walk() {
     for file in files {
         assert!(cell.store.get(&file).await.is_ok(), "{file} is reachable from the root registered mid-walk");
     }
+}
+
+fn retention() -> crate::domain::Retention { crate::domain::Retention::new(Duration::from_secs(60), 5) }
+
+/// A writer whose one flushed root is registered, with the files that root reaches.
+async fn flushed(cell: &Cell, log: &LogHandle) -> (MultiDatabase, crate::domain::RegisteredRoot, Vec<rtdb_store::ObjectKey>) {
+    let mut writer = cell.writer(DATABASE, log, 1).await;
+    writer.transact(&put(1, 1, "rooted")).await.unwrap();
+    writer.flush().await.unwrap().expect("live rows are due");
+    let files = cell.store.list(Some(&rtdb_store::ObjectKey::new("~objects").unwrap())).await.unwrap()
+        .into_iter().map(|object| object.key).collect::<Vec<_>>();
+    assert!(!files.is_empty(), "the cut wrote its files");
+    let announce = writer.state().announces.clone().unwrap().1.announce;
+    (writer, (announce.through.0, announce.root, announce.keys), files)
+}
+
+async fn present(cell: &Cell, files: &[rtdb_store::ObjectKey]) -> bool {
+    for file in files {
+        if cell.store.get(file).await.is_err() { return false; }
+    }
+    true
+}
+
+async fn register(cell: &Cell, now: i64, roots: Vec<crate::domain::RegisteredRoot>) {
+    crate::domain::register_roots(cell.store.as_ref(), DATABASE, Epoch(1), retention(), now, roots).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_deregistered_root_keeps_its_files_for_the_grace_and_no_longer() {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let (_writer, root, files) = flushed(&cell, &log).await;
+    let deregistered = 1_000_000;
+    cell.at(deregistered);
+    register(&cell, deregistered, Vec::new()).await;
+    assert!(!cell.storage.root_registered(DATABASE, root.0, root.1).await.unwrap(), "the tombstone is not a registration");
+
+    cell.storage.collect().await.unwrap();
+    cell.at(deregistered + 60_000_004);
+    cell.storage.collect().await.unwrap();
+    assert!(present(&cell, &files).await, "collection walks the tombstone until grace and drift have passed");
+
+    cell.at(deregistered + 60_000_005);
+    cell.storage.collect().await.unwrap();
+    assert!(present(&cell, &files).await, "the files are first seen unreachable only once the tombstone lapses");
+    cell.at(deregistered + 120_000_010);
+    cell.storage.collect().await.unwrap();
+    assert!(!present(&cell, &files).await, "then they wait the grace and go");
+}
+
+#[tokio::test]
+async fn a_file_marked_unreachable_before_its_root_registered_survives_a_read_that_saw_the_root_current() {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let (_writer, root, files) = flushed(&cell, &log).await;
+    crate::domain::unregister_roots(cell.store.as_ref(), DATABASE).await.unwrap();
+    cell.storage.collect().await.unwrap();
+
+    let s0 = 10 + 59_000_000;
+    cell.at(s0);
+    register(&cell, s0, vec![root.clone()]).await;
+    register(&cell, s0 + 1, Vec::new()).await;
+    cell.at(s0 + 30_000_000 - 5 - 1);
+    cell.storage.collect().await.unwrap();
+    assert!(present(&cell, &files).await, "the tombstone reaches the files, and the stale mark is cleared");
+    cell.at(s0 + 60_000_006);
+    cell.storage.collect().await.unwrap();
+    assert!(present(&cell, &files).await, "the tombstone has lapsed, and the wait restarts from this pass");
+}
+
+#[tokio::test]
+async fn a_history_window_past_35_days_is_refused() {
+    let cell = Cell::new();
+    let scratch = || cell.storage.scratch(DATABASE, None);
+    assert_eq!(scratch().await.unwrap().history_window(), Duration::ZERO);
+    let kept = scratch().await.unwrap().with_history_window(crate::MAX_HISTORY_WINDOW).unwrap();
+    assert_eq!(kept.history_window(), crate::MAX_HISTORY_WINDOW);
+    let refused = scratch().await.unwrap().with_history_window(crate::MAX_HISTORY_WINDOW + Duration::from_micros(1));
+    assert_eq!(refused.err().map(|error| error.code), Some("rtdb.multi/history-window".into()));
+}
+
+#[tokio::test]
+async fn a_read_that_saw_its_root_current_keeps_its_files_through_half_the_grace_after_deregistration() {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let (_writer, _root, files) = flushed(&cell, &log).await;
+    let s0 = 1_000_000;
+    cell.at(s0);
+    cell.storage.collect().await.unwrap();
+    register(&cell, s0 + 1, Vec::new()).await;
+    cell.at(s0 + 30_000_000 - 5 - 1);
+    cell.storage.collect().await.unwrap();
+    assert!(present(&cell, &files).await);
 }
 
 #[tokio::test]
@@ -652,7 +750,7 @@ async fn a_retired_generation_is_destroyed_after_its_grace_once_the_last_root_na
     assert!(cell.storage.collect().await.unwrap().named_generations.contains(&keys.name(1)),
         "collection reports the generation a registered root names");
     let receipt = writer.rotate_keys().await.unwrap();
-    cell.at(receipt.unreadable_by.0 + 2_000_000);
+    cell.at(receipt.unreadable_by.0 + 61_000_000);
 
     for key in [2, 3] {
         writer.transact(&put(key, key, "after")).await.unwrap();
@@ -675,7 +773,7 @@ async fn an_idle_database_drains_its_retired_generation_once_the_grace_has_passe
     let receipt = writer.rotate_keys().await.unwrap();
     assert_eq!(writer.reclaim_keys().await.unwrap().retired_generation, None, "the deadline has not passed");
 
-    cell.at(receipt.unreadable_by.0 + 2_000_000);
+    cell.at(receipt.unreadable_by.0 + 61_000_000);
     assert_eq!(writer.reclaim_keys().await.unwrap().retired_generation, Some(1), "no write arrives, yet the generation drains");
     assert!(keys.destroyed(1).await.unwrap());
     let current = keys.name(2);

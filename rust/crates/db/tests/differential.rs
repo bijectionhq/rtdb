@@ -112,7 +112,7 @@ async fn multi_route() -> [(Documents, Documents); 2] {
         buffers: Arc::clone(&buffers),
         clock: Arc::new(move || Timestamp(clock.load(Ordering::SeqCst))),
 collection_grace: Duration::from_secs(60),
-retired_generation_grace: Duration::from_secs(1),
+retired_generation_grace: Duration::from_secs(60),
         artefact_kinds: Vec::new(),
         stamps: Arc::new(NoStamps),
     };

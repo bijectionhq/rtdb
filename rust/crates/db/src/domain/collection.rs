@@ -2,6 +2,7 @@
 //! unreachable for the grace period. Several collectors may run at once.
 //!
 //! - Each holder registers its retained roots under `roots/<inc>`, before it announces a new one.
+//! - A root that leaves the registry stays in it as a tombstone, which collection walks for the grace.
 //! - The candidate ledger records when each unreachable object was first seen. Collectors merge into it by
 //!   compare-and-swap, and a first-seen time only ever moves earlier.
 //! - Just before each deletion the collector re-reads the registry and the session leases, and walks any root
@@ -12,6 +13,7 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
+    time::Duration,
 };
 
 use bytes::Bytes;
@@ -46,44 +48,102 @@ pub struct Collected {
 /// A registered root: the position it covers, its top digest and the key generations its announcement names.
 pub(crate) type RegisteredRoot = (u64, [u8; 32], Vec<KeyName>);
 
+/// How long the registry keeps a root collection walks from once its holder deregisters it.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Retention {
+    pub(crate) grace_micros: i64,
+    pub(crate) drift_micros: i64,
+}
+
+impl Retention {
+    pub(crate) fn new(grace: Duration, drift_micros: i64) -> Self {
+        Self { grace_micros: micros(grace), drift_micros }
+    }
+
+    /// Whether a collector reading `now` still walks `tombstone`: `grace` past its deregistration, widened by the drift
+    /// bound once, since another node's clock wrote it.
+    fn walks(&self, tombstone: &Tombstone, now: i64) -> bool {
+        now < tombstone.deregistered.saturating_add(self.grace_micros).saturating_add(self.drift_micros)
+    }
+
+    /// Whether a holder reading `now` may drop `tombstone`: only once every collector, whatever its clock, has stopped
+    /// walking it.
+    fn lapsed(&self, tombstone: &Tombstone, now: i64) -> bool {
+        now >= tombstone.deregistered.saturating_add(self.grace_micros).saturating_add(self.drift_micros.saturating_mul(2))
+    }
+}
+
+pub(crate) fn micros(duration: Duration) -> i64 { i64::try_from(duration.as_micros()).unwrap_or(i64::MAX) }
+
+/// A root its holder deregistered at `deregistered`, which collection still walks from for the grace.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Tombstone {
+    root: RegisteredRoot,
+    deregistered: i64,
+}
+
+/// One incarnation's registry: the tenure that wrote it, its registered roots and the tombstones of those it
+/// deregistered.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Registry {
+    epoch: u64,
+    live: Vec<RegisteredRoot>,
+    tombstones: Vec<Tombstone>,
+}
+
 fn registry(inc: Uuid) -> Versioned {
     Versioned::new(format!("{ROOTS}/{}", inc.simple()))
 }
 
 /// Replaces `inc`'s registered roots, unless a holder under a later tenure registered first.
+/// A root that leaves the registry becomes a tombstone in the same write, so no reader of the registry ever sees it
+/// neither registered nor tombstoned while it still protects its files.
 pub(crate) async fn register_roots(
-    store: &dyn ObjectStore, inc: Uuid, epoch: Epoch, roots: impl IntoIterator<Item = RegisteredRoot>,
+    store: &dyn ObjectStore, inc: Uuid, epoch: Epoch, retention: Retention, now: i64,
+    roots: impl IntoIterator<Item = RegisteredRoot>,
 ) -> Result<()> {
-    let mut bytes = epoch.0.to_be_bytes().to_vec();
-    for (through, digest, keys) in roots {
-        bytes.extend_from_slice(&through.to_be_bytes());
-        bytes.extend_from_slice(&digest);
-        let count = u16::try_from(keys.len()).map_err(|_| Anomaly::fault("rtdb/root-registry", "A root names too many keys"))?;
-        bytes.extend_from_slice(&count.to_be_bytes());
-        for key in keys {
-            bytes.extend_from_slice(&key.domain.0);
-            bytes.extend_from_slice(&key.generation.to_be_bytes());
-        }
-    }
-    let bytes = Bytes::from(bytes);
+    let roots: Vec<RegisteredRoot> = roots.into_iter().collect();
     let registry = registry(inc);
     loop {
         let observed = registry.read(store).await?;
-        if let Some(current) = &observed.bytes
-            && decode_roots(current)?.0 > epoch.0
-        {
+        let current = observed.bytes.as_ref().map(|bytes| decode_registry(bytes)).transpose()?.unwrap_or_default();
+        if observed.bytes.is_some() && current.epoch > epoch.0 {
             return Ok(());
         }
-        if registry.swap(store, &observed, bytes.clone()).await? {
+        let next = current.replaced(epoch.0, &roots, retention, now);
+        if registry.swap(store, &observed, encode_registry(&next)?).await? {
             return Ok(());
         }
     }
 }
 
+impl Registry {
+    fn replaced(&self, epoch: u64, roots: &[RegisteredRoot], retention: Retention, now: i64) -> Self {
+        let kept = |root: &RegisteredRoot| roots.iter().any(|kept| same(kept, root));
+        let deregistered = self.live.iter().filter(|root| !kept(root))
+            .map(|root| Tombstone { root: root.clone(), deregistered: now });
+        let tombstones = self.tombstones.iter().cloned()
+            .filter(|tombstone| !kept(&tombstone.root))
+            .chain(deregistered)
+            .filter(|tombstone| !retention.lapsed(tombstone, now))
+            .collect();
+        Self { epoch, live: roots.to_vec(), tombstones }
+    }
+
+    /// The roots a collector reading `now` walks: every registered one and every tombstone not yet lapsed.
+    fn walked(&self, retention: Retention, now: i64) -> impl Iterator<Item = &RegisteredRoot> {
+        self.live.iter().chain(self.tombstones.iter()
+            .filter(move |tombstone| retention.walks(tombstone, now))
+            .map(|tombstone| &tombstone.root))
+    }
+}
+
+fn same(a: &RegisteredRoot, b: &RegisteredRoot) -> bool { (a.0, a.1) == (b.0, b.1) }
+
 /// The keys `inc`'s registered root through `through` with top digest `digest` names, or `None` when it is not registered.
 pub(crate) async fn registered_root(store: &dyn ObjectStore, inc: Uuid, through: u64, digest: [u8; 32]) -> Result<Option<Vec<KeyName>>> {
     let Some(bytes) = registry(inc).read(store).await?.bytes else { return Ok(None) };
-    Ok(decode_roots(&bytes)?.1.into_iter()
+    Ok(decode_registry(&bytes)?.live.into_iter()
         .find(|(registered, top, _)| (*registered, *top) == (through, digest))
         .map(|(_, _, keys)| keys))
 }
@@ -92,25 +152,64 @@ pub(crate) async fn unregister_roots(store: &dyn ObjectStore, inc: Uuid) -> Resu
     registry(inc).remove(store).await
 }
 
-fn decode_roots(bytes: &[u8]) -> Result<(u64, Vec<RegisteredRoot>)> {
-    let malformed = || Anomaly::fault("rtdb/root-registry", "A root registry is malformed");
-    let (epoch, mut rest) = bytes.split_first_chunk::<8>().ok_or_else(malformed)?;
-    let mut roots = Vec::new();
-    while !rest.is_empty() {
-        let (through, tail) = rest.split_first_chunk::<8>().ok_or_else(malformed)?;
-        let (digest, tail) = tail.split_first_chunk::<32>().ok_or_else(malformed)?;
-        let (count, mut tail) = tail.split_first_chunk::<2>().ok_or_else(malformed)?;
-        let mut keys = Vec::new();
-        for _ in 0..u16::from_be_bytes(*count) {
-            let (domain, after) = tail.split_first_chunk::<32>().ok_or_else(malformed)?;
-            let (generation, after) = after.split_first_chunk::<8>().ok_or_else(malformed)?;
-            keys.push(KeyName { domain: Incarnation(*domain), generation: u64::from_be_bytes(*generation) });
-            tail = after;
-        }
-        roots.push((u64::from_be_bytes(*through), *digest, keys));
+fn malformed() -> Anomaly { Anomaly::fault("rtdb/root-registry", "A root registry is malformed") }
+
+fn encode_registry(registry: &Registry) -> Result<Bytes> {
+    let mut bytes = registry.epoch.to_be_bytes().to_vec();
+    let live = u32::try_from(registry.live.len()).map_err(|_| Anomaly::fault("rtdb/root-registry", "Too many registered roots"))?;
+    bytes.extend_from_slice(&live.to_be_bytes());
+    for root in &registry.live {
+        encode_root(&mut bytes, root)?;
+    }
+    for tombstone in &registry.tombstones {
+        bytes.extend_from_slice(&tombstone.deregistered.to_be_bytes());
+        encode_root(&mut bytes, &tombstone.root)?;
+    }
+    Ok(Bytes::from(bytes))
+}
+
+fn encode_root(bytes: &mut Vec<u8>, (through, digest, keys): &RegisteredRoot) -> Result<()> {
+    bytes.extend_from_slice(&through.to_be_bytes());
+    bytes.extend_from_slice(digest);
+    let count = u16::try_from(keys.len()).map_err(|_| Anomaly::fault("rtdb/root-registry", "A root names too many keys"))?;
+    bytes.extend_from_slice(&count.to_be_bytes());
+    for key in keys {
+        bytes.extend_from_slice(&key.domain.0);
+        bytes.extend_from_slice(&key.generation.to_be_bytes());
+    }
+    Ok(())
+}
+
+fn decode_registry(bytes: &[u8]) -> Result<Registry> {
+    let (epoch, rest) = bytes.split_first_chunk::<8>().ok_or_else(malformed)?;
+    let (live, mut rest) = rest.split_first_chunk::<4>().ok_or_else(malformed)?;
+    let mut registry = Registry { epoch: u64::from_be_bytes(*epoch), ..Registry::default() };
+    for _ in 0..u32::from_be_bytes(*live) {
+        let (root, tail) = decode_root(rest)?;
+        registry.live.push(root);
         rest = tail;
     }
-    Ok((u64::from_be_bytes(*epoch), roots))
+    while !rest.is_empty() {
+        let (deregistered, tail) = rest.split_first_chunk::<8>().ok_or_else(malformed)?;
+        let (root, tail) = decode_root(tail)?;
+        registry.tombstones.push(Tombstone { root, deregistered: i64::from_be_bytes(*deregistered) });
+        rest = tail;
+    }
+    Ok(registry)
+}
+
+fn decode_root(bytes: &[u8]) -> Result<(RegisteredRoot, &[u8])> {
+    let (through, tail) = bytes.split_first_chunk::<8>().ok_or_else(malformed)?;
+    let (digest, tail) = tail.split_first_chunk::<32>().ok_or_else(malformed)?;
+    let (count, mut tail) = tail.split_first_chunk::<2>().ok_or_else(malformed)?;
+    let mut keys = Vec::new();
+    for _ in 0..u16::from_be_bytes(*count) {
+        let (domain, after) = tail.split_first_chunk::<32>().ok_or_else(malformed)?;
+        let (generation, after) = after.split_first_chunk::<8>().ok_or_else(malformed)?;
+        keys.push(KeyName { domain: Incarnation(*domain), generation: u64::from_be_bytes(*generation) });
+        tail = after;
+    }
+    Ok(((u64::from_be_bytes(*through), *digest, keys), tail))
 }
 
 fn root_ref(inc: Uuid, through: u64, digest: [u8; 32]) -> ObjectRef {
@@ -150,19 +249,32 @@ impl DomainStorage {
         Ok(registered_root(self.store.as_ref(), inc, through, digest).await?.is_some())
     }
 
-    /// One collection pass: an object no registered or pinned root reaches is deleted once it has stayed
-    /// unreachable for `collection_grace`.
+    /// One collection pass.
+    ///
+    /// A file is deleted only after it has been continuously unreachable for `grace`.
+    /// Unreachable means from every registered root and from every root tombstoned within the last `grace`.
+    /// Reader leases and fork pins count as roots too, and any pass that sees a file reachable clears its mark.
     pub async fn collect(&self) -> Result<Collected> {
         self.prune_sessions().await?;
         let mut collected = self.walk().await?.finish().await?;
-        collected.named_generations = self.registered().await?.into_iter()
+        collected.named_generations = self.walked_roots().await?.into_iter()
             .flat_map(|(_, roots)| roots.into_iter().flat_map(|(_, _, keys)| keys))
             .collect();
         Ok(collected)
     }
 
-    /// Every incarnation's registered roots.
-    async fn registered(&self) -> Result<Vec<(Uuid, Vec<RegisteredRoot>)>> {
+    /// The drift bound collection widens every time bound by once, since another node's clock wrote it.
+    /// A reader's monotonic deadline subtracts it from half the grace, so that the margin is not counted twice.
+    pub fn drift(&self) -> Duration {
+        Duration::from_micros(self.options.drift_micros.unsigned_abs())
+    }
+
+    pub(crate) fn retention(&self) -> Retention {
+        Retention::new(self.options.collection_grace, self.options.drift_micros)
+    }
+
+    /// Every incarnation's roots this pass walks: its registered roots and its tombstones not yet lapsed.
+    async fn walked_roots(&self) -> Result<Vec<(Uuid, Vec<RegisteredRoot>)>> {
         let store = self.store.as_ref();
         let mut incs = BTreeSet::new();
         for object in store.list(Some(&ObjectKey::new(ROOTS)?)).await? {
@@ -173,19 +285,20 @@ impl DomainStorage {
                 incs.insert(inc);
             }
         }
-        let mut registered = Vec::new();
+        let (retention, now) = (self.retention(), (self.options.clock)().0);
+        let mut walked = Vec::new();
         for inc in incs {
             if let Some(bytes) = registry(inc).read(store).await?.bytes {
-                registered.push((inc, decode_roots(&bytes)?.1));
+                walked.push((inc, decode_registry(&bytes)?.walked(retention, now).cloned().collect()));
             }
         }
-        Ok(registered)
+        Ok(walked)
     }
 
     async fn roots(&self) -> Result<Vec<ObjectRef>> {
         let store = self.store.as_ref();
         let mut roots = Vec::new();
-        for (inc, registered) in self.registered().await? {
+        for (inc, registered) in self.walked_roots().await? {
             roots.extend(registered.into_iter().map(|(through, digest, _)| root_ref(inc, through, digest)));
         }
         let expired = self.lease_expiry();
@@ -274,8 +387,7 @@ impl Collection<'_> {
     pub(crate) async fn finish(mut self) -> Result<Collected> {
         let store = self.storage.store.as_ref();
         let now = (self.storage.options.clock)().0;
-        let grace = i64::try_from(self.storage.options.collection_grace.as_micros()).unwrap_or(i64::MAX)
-            .saturating_add(self.storage.options.drift_micros);
+        let grace = micros(self.storage.options.collection_grace).saturating_add(self.storage.options.drift_micros);
         let ledger = Versioned::new(CANDIDATES);
         let unreachable: Vec<ObjectKey> = self.listed.difference(&self.reachable).cloned().collect();
         let due = loop {

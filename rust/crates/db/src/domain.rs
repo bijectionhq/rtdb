@@ -27,7 +27,7 @@ pub use collection::Collected;
 pub use ledger_key::ledger_generation;
 pub use grant_signature::{check_grant, grant_anchored, grant_digest, issue as grant_issued};
 pub(crate) use grant_signature::sign as sign_grant;
-pub(crate) use collection::{register_roots, registered_root, unregister_roots};
+pub(crate) use collection::{RegisteredRoot, Retention, register_roots, registered_root, unregister_roots};
 pub(crate) use jobs::DomainJobs;
 pub use dispatch::{JobDispatcher, WorkerDirectory};
 use versioned::delete_missing_ok;
@@ -97,6 +97,13 @@ impl DomainStorage {
             return Err(rtdb_types::Anomaly::incorrect("rtdb.multi/collection-grace", format!(
                 "collection_grace must be at least {needed:?}: four flush ages and a job lease")));
         }
+        // An unleased read keeps using a root it saw current for up to half the grace, and nothing records that it
+        // needs the root's key generation. Retirement's grace has to cover collection's, so that a retired generation
+        // outlives the roots that name it for at least as long as collection keeps those roots' files.
+        if options.retired_generation_grace < options.collection_grace {
+            return Err(rtdb_types::Anomaly::incorrect("rtdb.multi/retired-generation-grace",
+                "retired_generation_grace must be at least collection_grace"));
+        }
         let unit_keys = Arc::new(UnitKeys::new(Arc::clone(&store), Arc::clone(&keys), Arc::clone(&options.memory)));
         Ok(Self { domain, store, keys, options, ledger_key: Arc::default(), unit_keys })
     }
@@ -132,6 +139,8 @@ impl DomainStorage {
             limits: self.options.limits,
             fold_meta_limits: self.options.fold_meta_limits,
             flush_max_age: self.options.flush_max_age,
+            collection_grace: self.options.collection_grace,
+            history_window: Duration::ZERO,
             cache_bytes: self.options.cache_bytes,
             memory: Arc::clone(&self.options.memory),
             buffers: Arc::clone(&self.options.buffers),
