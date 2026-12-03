@@ -116,6 +116,12 @@ theorem newest_cut_changes_a_held_erasure_answer :
       (answer history newest meets window).toOption.map (List.map Row.value) = some [99] := by
   constructor <;> cbv
 
+theorem one_erased_row_does_not_make_a_lost_page_absent :
+    let rows : List (Nat × Nat) := [(5, 10), (6, 12), (5, 21)]
+    let masked := fun row : Nat × Nat => row.1 == 5 && decide (row.2 ≤ 20)
+    rows.any masked = true ∧ rows.filter (fun row => !masked row) = [(6, 12), (5, 21)] := by
+  decide
+
 theorem minimum_rewrite_bound_keeps_erased_material :
     Scope.retainRow false (min 7 9) (some 8) = some true ∧
       Scope.retainRow false (Scope.greatestBound [7, 9]) (some 8) = some false := by

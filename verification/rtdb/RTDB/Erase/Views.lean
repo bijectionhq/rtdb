@@ -28,6 +28,10 @@ theorem admitted_view_gate_before_deadline (cut seen applied eraseAt : Nat) (tou
     (needsHistoryRefusal cut seen eraseAt touches || withheld cut applied eraseAt touches false false) = false := by
   simp [needsHistoryRefusal, withheld, Nat.not_le.mpr admittedBefore]
 
+theorem empty_page_preserves_rows_iff {Row : Type} (rows : List Row) (masked : Row → Bool) :
+    rows.filter (fun row => !masked row) = [] ↔ ∀ row ∈ rows, masked row = true := by
+  simp
+
 open RTDB.Reclaim in
 inductive KeyReadFailure where
   | wrongCut
