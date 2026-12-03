@@ -315,6 +315,7 @@ verification/cases/tla-PreparedReplay.json	r-w9-retire-docs
 verification/cases/tla-PublicationTagIdentity.json	r-w5-compaction
 verification/cases/tla-PublicationVersion.json	r-w5-compaction
 verification/cases/tla-PublishedCheckpoint.json	r-w9-retire-docs
+verification/cases/tla-RTDBReclaim.json	r-w3-reclaim
 verification/cases/tla-ReadBack.json	r-w2-fold
 verification/cases/tla-ReadCurrencyAnchor.json	r-w9-retire-docs
 verification/cases/tla-ReaderIO.json	r-w3-reclaim

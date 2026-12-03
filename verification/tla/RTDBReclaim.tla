@@ -23,25 +23,50 @@ latePut == state.latePut
 grantEpoch == state.grantEpoch
 grantUnder == state.grantUnder
 orphanGrantEpoch == state.orphanGrantEpoch
+Serving == state.residence = "live"
+ForkNeedsSource == fork = "live" /\ ~state.forkRetargeted
+ForkCut == state.forkCut
+cache == state.cache
+body == state.bodyDependency
+repair == state.repairInventory
+prefix == state.prefix
+clock == state.receiptClock
+transport == state.transport
+TransportProfile == Profile = "erasure-transport"
+TransportActive == transport.phase \in {"admitted", "writing"}
+PrefixProfile == Profile = "certified-prefix"
+DecisionVisible == Cardinality(prefix.publications) >= 2
+
+ReplicaPositions == {1, 2}
+BodyPosition == 2
+DetachedRoot == Profile = "dependencies" /\
+    (body.coverage = {} \/ BodyPosition \in body.holds \/ body.read \/ body.upload)
 
 Names == {"old", "new", "shared", "orphan"}
 Needs(c) == IF c = 0 THEN {"old", "shared"} ELSE {"new", "shared"}
+RecoveryNeeds == IF Serving THEN UNION {Needs(c) : c \in ledger.recovery} ELSE {}
 NoAttempt == [epoch |-> 0, version |-> 0, candidates |-> {}]
 SecondReaderNeedsOld == secondReader = "open" \/ secondIO = "active"
 
 ReachWithoutFork ==
-    Needs(head)
-    \cup (IF head = 0 THEN {"new"} ELSE {})
-    \cup UNION {Needs(c) : c \in ledger.recovery}
+    (IF Serving THEN Needs(head)
+        \cup (IF head = 0 THEN {"new"} ELSE {}) ELSE {})
+    \cup (IF Mutation = "ignore-recovery-on-grant" THEN {} ELSE RecoveryNeeds)
+    \cup (IF Profile = "residence" /\ (0 \in ledger.recovery \/ state.bodyIO = "active")
+        THEN {"orphan"} ELSE {})
     \cup (IF ledger.reader THEN Needs(0) ELSE {})
+    \cup (IF prefix.readHeld THEN Needs(prefix.captureCut) ELSE {})
+    \cup (IF TransportActive THEN Needs(0) ELSE {})
     \cup (IF SecondReaderNeedsOld /\ Mutation # "ignore-second-reader" THEN Needs(0) ELSE {})
     \cup (IF hold = "live" THEN {"old"} ELSE {})
-    \cup (IF ledger.producer THEN {"orphan"} ELSE {})
+    \cup (IF ledger.producer \/ DetachedRoot THEN {"orphan"} ELSE {})
 
-Reach == ReachWithoutFork \cup (IF fork = "live" THEN Needs(0) ELSE {})
+Reach == ReachWithoutFork \cup
+    (IF ForkNeedsSource \/ state.forkPreparation \in {"selected", "verified"}
+        THEN Needs(ForkCut) ELSE {})
 
 ReaderNeeds == IF reader = "open" \/ io = "active" \/ SecondReaderNeedsOld THEN Needs(0) ELSE {}
-ActualReach == Reach \cup ReaderNeeds
+ActualReach == Reach \cup ReaderNeeds \cup RecoveryNeeds
 Candidates == Names \ (ledger.granted \cup
     (IF Mutation = "ignore-fork" THEN ReachWithoutFork ELSE Reach))
 
@@ -63,10 +88,37 @@ Init ==
              latePut |-> FALSE,
              grantEpoch |-> 0,
              grantUnder |-> 0,
-             orphanGrantEpoch |-> 0]
+             orphanGrantEpoch |-> 0,
+             residence |-> "live",
+             forkPreparation |-> "none",
+             forkCut |-> 0,
+             forkInventoryComplete |-> FALSE,
+             forkRetargeted |-> FALSE,
+             forkCopy |-> {},
+             stalePublication |-> FALSE,
+             bodyIO |-> "idle",
+             cutFloor |-> 0,
+             currentQuery |-> "none",
+             bodyDependency |-> [holds |-> {}, coverage |-> {}, inherited |-> {}, released |-> {},
+                 read |-> FALSE, upload |-> FALSE, historicalJournal |-> TRUE,
+                 certified |-> FALSE, publications |-> {}, phase |-> "unseen"],
+             repairInventory |-> "empty",
+             prefix |-> [certified |-> FALSE, publications |-> {}, acknowledged |-> FALSE,
+                 activationFloor |-> 0, indexEpoch |-> 0, indexThrough |-> 0,
+                 captureEpoch |-> 0, captureIndex |-> 0, captureCut |-> 0, readHeld |-> FALSE,
+                 closureAcknowledged |-> FALSE, fence |-> FALSE],
+             namingEpoch |-> 0,
+             erasure |-> "open",
+             cacheOutcome |-> "unset",
+             transport |-> [phase |-> "unset", now |-> 0, deadline |-> 0, writes |-> {}],
+             receiptClock |-> [chosen |-> 0, observed |-> 0, high |-> 0, regressed |-> FALSE,
+                 mode |-> "unset", requested |-> 0, decision |-> "unset", retained |-> FALSE,
+                 redemption |-> "unset", body |-> "unset", expired |-> FALSE],
+             cache |-> [generation |-> 0, canonical |-> "none", oldEntry |-> "none",
+                        loading |-> FALSE, freshLease |-> FALSE]]
 
 Seal ==
-    /\ Profile \in {"turnover", "composition", "reader"}
+    /\ Profile \in {"turnover", "composition", "reader", "certified-prefix"}
     /\ term = 1
     /\ state' = [state EXCEPT !.term = 2]
 
@@ -75,7 +127,9 @@ Install ==
     /\ state' = [state EXCEPT !.ledger = [ledger EXCEPT
         !.epoch = term,
         !.version = @ + 1,
-        !.reader = (ledger.reader /\ Mutation # "lose-reader-on-install")]]
+        !.reader = (ledger.reader /\ Mutation # "lose-reader-on-install")],
+        !.prefix.activationFloor = IF PrefixProfile /\ DecisionVisible /\ Mutation # "lose-decision-on-activation"
+                                  THEN 1 ELSE @]
 
 AppendHold ==
     /\ Profile \in {"turnover", "composition"}
@@ -92,6 +146,8 @@ ReleaseHold ==
     /\ state' = [state EXCEPT !.hold = "ended"]
 
 PrepareGrant(e) ==
+    /\ Profile # "residence"
+    /\ Mutation # "only-block-signals"
     /\ attempt = NoAttempt
     /\ Candidates # {}
     /\ state' = [state EXCEPT !.attempt = [epoch |-> e, version |-> ledger.version, candidates |-> Candidates]]
@@ -112,11 +168,14 @@ DiscardGrant ==
     /\ state' = [state EXCEPT !.attempt = NoAttempt]
 
 Publish ==
+    /\ Serving
     /\ ledger.epoch = term
     /\ head = 0
     /\ Needs(1) \cap ledger.granted = {}
     /\ state' = [state EXCEPT !.head = 1,
-                         !.ledger = [ledger EXCEPT !.recovery = @ \cup {1}, !.version = @ + 1]]
+                         !.namingEpoch = IF Mutation = "reuse-naming-epoch" THEN @ ELSE 1,
+                         !.ledger = [ledger EXCEPT !.recovery = IF PrefixProfile \/ TransportProfile THEN @ ELSE @ \cup {1},
+                                                   !.version = @ + 1]]
 
 ReleaseRecovery ==
     /\ 0 \in ledger.recovery
@@ -124,18 +183,23 @@ ReleaseRecovery ==
     /\ state' = [state EXCEPT !.ledger = [ledger EXCEPT !.recovery = @ \ {0}, !.version = @ + 1]]
 
 Trim ==
+    /\ Serving
     /\ ledger.floor = 0
+    /\ (~PrefixProfile \/ prefix.fence \/ Mutation = "trim-without-fence")
     /\ (0 \notin ledger.recovery \/ Mutation = "trim-past-recovery")
     /\ state' = [state EXCEPT !.ledger = [ledger EXCEPT !.floor = 1, !.version = @ + 1]]
 
 OpenReader ==
-    /\ Profile \in {"turnover", "reader", "composition", "authority"}
+    /\ Serving
+    /\ Profile \in {"turnover", "reader", "composition", "authority", "residence", "erasure-transport"}
     /\ reader = "none"
     /\ \/ /\ (Profile # "authority" \/ head = 0)
+          /\ state.cutFloor = 0
           /\ Needs(0) \cap ledger.granted = {}
        \/ /\ Mutation = "admit-stale-after-grant"
           /\ head = 1
           /\ Needs(0) \subseteq present
+       \/ Mutation = "admit-below-cut-floor" /\ state.cutFloor = 1
     /\ state' = [state EXCEPT !.reader = "open",
                          !.ledger = [ledger EXCEPT !.reader = TRUE, !.version = @ + 1]]
 
@@ -199,23 +263,36 @@ EndSession ==
     /\ state' = [state EXCEPT !.ledger = [ledger EXCEPT !.producer = FALSE, !.version = @ + 1]]
 
 Collect(x) ==
-    /\ (x \in Candidates \/ (Mutation = "grant-reachable" /\ x \notin ledger.granted))
+    /\ Mutation # "only-block-signals"
+    /\ x \notin ledger.granted
+    /\ (Profile # "dependencies" \/ (x = "orphan" /\ body.phase = "candidate"))
+    /\ (~PrefixProfile \/ (x = "old" /\ (prefix.fence \/ Mutation = "grant-without-fence")))
+    /\ \/ x \in Candidates
+       \/ Mutation = "grant-reachable"
+       \/ Mutation = "grant-held-body" /\ x = "orphan" /\ 0 \in ledger.recovery
+       \/ Mutation = "grant-held-detached-body" /\ Profile = "dependencies"
+          /\ x = "orphan" /\ BodyPosition \in body.holds
     /\ state' = [state EXCEPT !.ledger = [ledger EXCEPT !.granted = @ \cup {x}, !.version = @ + 1],
                          !.grantEpoch = ledger.epoch,
                          !.grantUnder = ledger.epoch,
-                         !.orphanGrantEpoch = IF x = "orphan" THEN ledger.epoch ELSE @]
+                         !.orphanGrantEpoch = IF x = "orphan" THEN ledger.epoch ELSE @,
+                         !.bodyDependency.phase = IF Profile = "dependencies" THEN "granted" ELSE @]
 
 Delete(x) ==
     /\ x \in ledger.granted \cap present
+    /\ (Profile # "dependencies" \/ body.phase = "key-withdrawn")
     /\ state' = [state EXCEPT !.present = present \ ({x} \cup
-        (IF Mutation = "reuse-generation-path" /\ x = "old" THEN {"new"} ELSE {}))]
+        (IF Mutation = "reuse-generation-path" /\ x = "old" THEN {"new"} ELSE {})),
+        !.bodyDependency.phase = IF Profile = "dependencies" THEN "removed" ELSE @]
 
 SettlementDue(x) == x \in ledger.granted \ (ledger.dead \cup present)
 
 Settle(x) ==
     /\ Mutation # "withhold-settlement"
     /\ SettlementDue(x)
-    /\ state' = [state EXCEPT !.ledger = [ledger EXCEPT !.dead = @ \cup {x}, !.version = @ + 1]]
+    /\ (Profile # "dependencies" \/ body.phase = "removed")
+    /\ state' = [state EXCEPT !.ledger = [ledger EXCEPT !.dead = @ \cup {x}, !.version = @ + 1],
+                             !.bodyDependency.phase = IF Profile = "dependencies" THEN "settled" ELSE @]
 
 LatePut ==
     /\ Profile = "composition"
@@ -223,21 +300,365 @@ LatePut ==
     /\ "orphan" \in ledger.dead \ present
     /\ state' = [state EXCEPT !.latePut = TRUE,
                          !.present = present \cup {"orphan"}]
+PrepareFork ==
+    /\ Profile \in {"residence", "dependencies"}
+    /\ Serving
+    /\ state.forkPreparation = "none"
+    /\ Needs(head) \cap ledger.granted = {}
+    /\ state' = [state EXCEPT !.forkPreparation = "selected", !.forkCut = head,
+                         !.ledger = [ledger EXCEPT !.version = @ + 1]]
+
+VerifyForkInventory ==
+    /\ state.forkPreparation = "selected"
+    /\ Needs(ForkCut) \subseteq present
+    /\ state' = [state EXCEPT !.forkPreparation = "verified"]
+
+PublishFork ==
+    /\ \/ state.forkPreparation = "verified"
+       \/ state.forkPreparation = "selected" /\ Mutation = "publish-unverified-fork"
+    /\ (Serving \/ Mutation = "publish-fork-after-close")
+    /\ state' = [state EXCEPT !.fork = "live", !.forkPreparation = "used",
+                         !.forkInventoryComplete = (state.forkPreparation = "verified"),
+                         !.stalePublication = ~Serving]
+
+CancelForkPreparation ==
+    /\ state.forkPreparation \in {"selected", "verified"}
+    /\ state' = [state EXCEPT !.forkPreparation = "cancelled",
+                         !.ledger = [ledger EXCEPT !.version = @ + 1]]
+
+BeginBodyIO ==
+    /\ Profile = "residence"
+    /\ Serving
+    /\ state.bodyIO = "idle"
+    /\ \/ 0 \in ledger.recovery /\ "orphan" \notin ledger.granted
+       \/ Mutation = "reopen-body-dependency" /\ "orphan" \in ledger.granted
+    /\ state' = [state EXCEPT !.bodyIO = "active",
+                         !.ledger = [ledger EXCEPT !.version = @ + 1]]
+
+DrainBodyIO ==
+    /\ state.bodyIO = "active"
+    /\ state' = [state EXCEPT !.bodyIO = "drained",
+                         !.ledger = [ledger EXCEPT !.version = @ + 1]]
+
+OpenCurrentQuery ==
+    /\ Profile = "residence"
+    /\ Serving
+    /\ head = 1
+    /\ state.currentQuery = "none"
+    /\ state' = [state EXCEPT !.currentQuery = "open"]
+
+CloseCurrentQuery ==
+    /\ state.currentQuery = "open"
+    /\ state' = [state EXCEPT !.currentQuery = "closed"]
+
+AdvanceCutFloor ==
+    /\ Profile = "residence"
+    /\ Serving
+    /\ head = 1
+    /\ state.cutFloor = 0
+    /\ (ReaderNeeds = {} \/ Mutation = "ignore-live-cuts")
+    /\ state' = [state EXCEPT !.cutFloor = 1,
+                         !.ledger = [ledger EXCEPT !.version = @ + 1]]
+
+DisposeResidence ==
+    /\ (Profile = "residence" \/ TransportProfile)
+    /\ Serving
+    /\ ledger.epoch = term
+    /\ reader # "open"
+    /\ state.currentQuery # "open"
+    /\ ((io # "active" /\ state.bodyIO # "active") \/ Mutation = "dispose-before-drain")
+    /\ (~TransportActive \/ Mutation = "dispose-ignores-answer")
+    /\ (state.forkPreparation \notin {"selected", "verified"} \/ Mutation = "publish-fork-after-close")
+    /\ state' = [state EXCEPT !.residence = "disposing",
+                         !.ledger = [ledger EXCEPT !.reader = FALSE, !.recovery = {},
+                                                   !.producer = FALSE, !.version = @ + 1]]
+
+CopyForkName(x) ==
+    /\ (state.residence = "disposing" \/ Profile = "dependencies")
+    /\ ForkNeedsSource
+    /\ x \in (Needs(ForkCut) \cap present) \ state.forkCopy
+    /\ state' = [state EXCEPT !.forkCopy = @ \cup
+        {IF Mutation = "copy-wrong-identity" THEN (IF ForkCut = 0 THEN "new" ELSE "old") ELSE x}]
+
+RetargetFork ==
+    /\ (state.residence = "disposing" \/ Profile = "dependencies")
+    /\ ForkNeedsSource
+    /\ (Needs(ForkCut) \subseteq state.forkCopy \/ Mutation = "erase-before-fork-copy")
+    /\ state' = [state EXCEPT !.forkRetargeted = TRUE,
+                         !.ledger = [ledger EXCEPT !.version = @ + 1]]
+
+SettleResidence ==
+    /\ state.residence = "disposing"
+    /\ ((present = {} /\ ledger.dead = Names) \/ Mutation = "settle-residence-before-absence")
+    /\ state' = [state EXCEPT !.residence = "settled"]
+
 NextAt(applied) ==
     \/ Seal \/ Install \/ AppendHold \/ ReleaseHold \/ CommitGrant \/ DiscardGrant
     \/ (head < applied /\ Publish) \/ ReleaseRecovery \/ Trim \/ OpenReader \/ BeginIO \/ CloseReader \/ DrainIO
     \/ OpenSecondReader \/ BeginSecondIO \/ CloseSecondReader \/ DrainSecondIO
     \/ RetainFork \/ EndFork \/ EndSession \/ LatePut
+    \/ PrepareFork \/ VerifyForkInventory \/ PublishFork \/ CancelForkPreparation
+    \/ BeginBodyIO \/ DrainBodyIO \/ DisposeResidence \/ RetargetFork \/ SettleResidence
+    \/ OpenCurrentQuery \/ CloseCurrentQuery \/ AdvanceCutFloor
+    \/ \E x \in Names : CopyForkName(x)
     \/ \E e \in 1..term : PrepareGrant(e)
     \/ \E x \in Names : Collect(x) \/ Delete(x) \/ Settle(x)
 
-Next == NextAt(1)
+StartCacheLoad ==
+    /\ cache.generation = 0
+    /\ cache.oldEntry = "none"
+    /\ ~cache.loading
+    /\ state' = [state EXCEPT !.cache.loading = TRUE]
+
+InvalidateCache ==
+    /\ cache.generation = 0
+    /\ state' = [state EXCEPT !.cache = [cache EXCEPT !.generation = 1,
+        !.canonical = "none", !.oldEntry = IF @ = "canonical" THEN "private" ELSE @]]
+
+FinishOldCacheLoad ==
+    /\ cache.loading
+    /\ LET mayPublish == cache.generation = 0 \/ Mutation = "late-cache-publication"
+       IN state' = [state EXCEPT !.cache = [cache EXCEPT !.loading = FALSE,
+            !.oldEntry = IF mayPublish THEN "canonical" ELSE "private",
+            !.canonical = IF mayPublish THEN "old" ELSE @]]
+
+PublishFreshCache ==
+    /\ cache.generation = 1
+    /\ ~cache.freshLease
+    /\ state' = [state EXCEPT !.cache = [cache EXCEPT !.freshLease = TRUE, !.canonical = "fresh"]]
+
+ReleaseOldCache ==
+    /\ cache.generation = 1
+    /\ cache.oldEntry # "none"
+    /\ state' = [state EXCEPT !.cache = [cache EXCEPT !.oldEntry = "none",
+        !.canonical = IF cache.oldEntry = "canonical" THEN "none" ELSE @]]
+
+CacheNext == StartCacheLoad \/ InvalidateCache \/ FinishOldCacheLoad \/ PublishFreshCache \/ ReleaseOldCache
+
+HoldReplica(position) ==
+    /\ position \in ReplicaPositions \ body.holds
+    /\ (position \notin body.coverage \/ Mutation = "reopen-detached-dependency")
+    /\ state' = [state EXCEPT !.bodyDependency.holds = @ \cup {position}]
+
+ReleaseReplica(position) ==
+    /\ position \in body.holds
+    /\ state' = [state EXCEPT !.bodyDependency.holds = @ \ {position},
+                         !.bodyDependency.released = @ \cup ({position} \cap body.coverage)]
+
+LoseHistoricalJournal ==
+    /\ body.historicalJournal /\ body.coverage = {}
+    /\ state' = [state EXCEPT !.bodyDependency.historicalJournal = FALSE]
+
+CertifyCheckpoint ==
+    /\ head = 1 /\ ~body.certified
+    /\ state' = [state EXCEPT !.bodyDependency.certified = TRUE]
+
+PublishCheckpointDecision(peer) ==
+    /\ body.certified /\ peer \in {1, 2} \ body.publications
+    /\ state' = [state EXCEPT !.bodyDependency.publications = @ \cup {peer}]
+
+InstallBodyCensus ==
+    /\ body.publications = {1, 2} /\ body.coverage = {}
+    /\ state' = [state EXCEPT !.bodyDependency.coverage = ReplicaPositions,
+                 !.bodyDependency.inherited = body.holds, !.bodyDependency.phase = "candidate"]
+
+RedeemBodyHold ==
+    /\ body.phase = "candidate" /\ ~body.read
+    /\ BodyPosition \in body.holds \cap body.inherited
+    /\ state' = [state EXCEPT !.bodyDependency.read = TRUE]
+
+DrainDetachedRead ==
+    /\ body.read
+    /\ state' = [state EXCEPT !.bodyDependency.read = FALSE]
+
+BeginBodyUpload ==
+    /\ body.coverage = {} /\ ~body.upload
+    /\ state' = [state EXCEPT !.bodyDependency.upload = TRUE]
+
+FinishBodyUpload ==
+    /\ body.upload
+    /\ state' = [state EXCEPT !.bodyDependency.upload = FALSE]
+
+WithdrawBodyKey ==
+    /\ body.phase = "granted" /\ "orphan" \in ledger.granted
+    /\ state' = [state EXCEPT !.bodyDependency.phase = "key-withdrawn"]
+
+EnrollRepairInventory ==
+    /\ repair = "empty"
+    /\ state' = [state EXCEPT !.repairInventory = "enrolled"]
+
+VerifyRepairInventory ==
+    /\ head = 1 /\ repair = "enrolled"
+    /\ state' = [state EXCEPT !.repairInventory = "verified"]
+
+ReplayRepairInventory ==
+    /\ (repair = "verified" \/ (repair = "enrolled" /\ Mutation = "replay-unverified-primary"))
+    /\ state' = [state EXCEPT !.repairInventory = IF repair = "verified" THEN "replayed" ELSE "unverified"]
+
+DependencyNext ==
+    \/ \E position \in ReplicaPositions : HoldReplica(position) \/ ReleaseReplica(position)
+    \/ Publish \/ CertifyCheckpoint
+    \/ \E peer \in {1, 2} : PublishCheckpointDecision(peer)
+    \/ LoseHistoricalJournal \/ InstallBodyCensus \/ RedeemBodyHold \/ DrainDetachedRead
+    \/ BeginBodyUpload \/ FinishBodyUpload \/ WithdrawBodyKey \/ EndSession
+    \/ Collect("orphan") \/ Delete("orphan") \/ Settle("orphan")
+    \/ PrepareFork \/ VerifyForkInventory \/ PublishFork \/ RetargetFork
+    \/ \E member \in Names : CopyForkName(member)
+    \/ EnrollRepairInventory \/ VerifyRepairInventory \/ ReplayRepairInventory
+
+PublishRecoveryClosure ==
+    /\ head = 1 /\ 1 \notin ledger.recovery /\ Needs(1) \subseteq present
+    /\ state' = [state EXCEPT !.ledger = [ledger EXCEPT !.recovery = @ \cup {1}, !.version = @ + 1]]
+
+CertifyDecision ==
+    /\ head = 1 /\ ~prefix.certified /\ ledger.epoch = term
+    /\ state' = [state EXCEPT !.prefix.certified = TRUE]
+
+PublishDecision(peer) ==
+    /\ prefix.certified /\ peer \in {1, 2, 3} \ prefix.publications
+    /\ state' = [state EXCEPT !.prefix.publications = @ \cup {peer},
+        !.prefix.activationFloor = IF ledger.epoch = 2 /\ prefix.publications # {} THEN 1 ELSE @]
+
+AcknowledgeDecision ==
+    /\ prefix.certified /\ ~prefix.acknowledged /\ ledger.epoch = term
+    /\ (DecisionVisible \/ Mutation = "ack-payload-quorum")
+    /\ state' = [state EXCEPT !.prefix.acknowledged = TRUE]
+
+ConfirmReadIndex ==
+    /\ prefix.indexEpoch # term /\ ledger.epoch = term
+    /\ \/ head = 0
+       \/ DecisionVisible /\ (term = 1 \/ prefix.activationFloor >= head)
+       \/ Mutation = "read-unpublished-decision"
+    /\ state' = [state EXCEPT !.prefix.indexEpoch = term, !.prefix.indexThrough = head]
+
+CaptureFresh ==
+    /\ prefix.captureEpoch = 0 /\ prefix.indexEpoch # 0 /\ ledger.epoch = term
+    /\ (prefix.indexEpoch = term \/ Mutation = "use-stale-index")
+    /\ head >= ledger.floor /\ head >= prefix.indexThrough
+    /\ Needs(head) \cap ledger.granted = {}
+    /\ state' = [state EXCEPT !.prefix.captureEpoch = term, !.prefix.captureIndex = prefix.indexEpoch,
+                          !.prefix.captureCut = head, !.prefix.readHeld = TRUE]
+
+ReleaseFresh ==
+    /\ prefix.readHeld
+    /\ state' = [state EXCEPT !.prefix.readHeld = FALSE]
+
+AcknowledgeClosure ==
+    /\ head = 1 /\ ~prefix.closureAcknowledged /\ ledger.epoch = term
+    /\ ((1 \in ledger.recovery /\ Needs(1) \subseteq present) \/ Mutation = "ack-before-closure")
+    /\ state' = [state EXCEPT !.prefix.closureAcknowledged = TRUE]
+
+InstallRecoveryFence ==
+    /\ ~prefix.fence /\ ledger.epoch = term /\ DecisionVisible
+    /\ ledger.recovery = {1} /\ Needs(1) \subseteq present
+    /\ state' = [state EXCEPT !.prefix.fence = TRUE, !.ledger.version = @ + 1]
+
+PrefixNext ==
+    \/ Seal \/ Install \/ Publish \/ PublishRecoveryClosure \/ ReleaseRecovery
+    \/ CertifyDecision \/ (\E peer \in {1, 2, 3} : PublishDecision(peer))
+    \/ AcknowledgeDecision \/ ConfirmReadIndex \/ CaptureFresh \/ ReleaseFresh
+    \/ AcknowledgeClosure \/ InstallRecoveryFence \/ Trim
+    \/ Collect("old") \/ Delete("old") \/ Settle("old")
+
+AppendAttempt(mode, requested, decision) ==
+    /\ clock.decision = "unset"
+    /\ (mode = "external" \/ requested <= 2 \/ Mutation = "accept-future-time")
+    /\ state' = [state EXCEPT !.receiptClock = [clock EXCEPT
+        !.chosen = IF mode = "external" /\ requested > 2 /\ Mutation # "unclamped-external" THEN 2 ELSE requested,
+        !.observed = 2, !.high = 2, !.mode = mode, !.requested = requested,
+        !.decision = decision, !.retained = TRUE]]
+
+ObserveReceiptClock(sample) ==
+    /\ clock.decision # "unset"
+    /\ ((sample = 3 /\ clock.high < 3) \/ (sample = 0 /\ clock.high = 3 /\ ~clock.regressed))
+    /\ state' = [state EXCEPT !.receiptClock.high = IF sample > @ \/ Mutation = "rewind-receipt-clock" THEN sample ELSE @,
+                          !.receiptClock.regressed = (sample = 0)]
+
+CollectReceipt ==
+    /\ clock.retained /\ (clock.high >= 3 \/ Mutation = "collect-live-receipt")
+    /\ state' = [state EXCEPT !.receiptClock.retained = FALSE]
+
+ReceiptAnswer(bodyTag, expired, decision) ==
+    IF expired THEN "expired" ELSE IF bodyTag = "original" THEN decision ELSE "conflict"
+
+RedeemReceipt(bodyTag, answer) ==
+    /\ clock.decision # "unset" /\ clock.redemption = "unset"
+    /\ LET expired == clock.high >= 3 IN
+        /\ (answer = ReceiptAnswer(bodyTag, expired, clock.decision)
+            \/ (Mutation = "replace-receipt-outcome" /\ answer = "accepted"))
+        /\ state' = [state EXCEPT !.receiptClock.redemption = answer, !.receiptClock.body = bodyTag,
+                              !.receiptClock.expired = expired]
+
+ClockNext ==
+    \/ \E mode \in {"ordinary", "external"}, requested \in {1, 3}, decision \in {"accepted", "refused"} :
+          AppendAttempt(mode, requested, decision)
+    \/ \E sample \in {0, 3} : ObserveReceiptClock(sample)
+    \/ CollectReceipt
+    \/ \E bodyTag \in {"original", "other"}, answer \in {"accepted", "refused", "expired", "conflict"} :
+          RedeemReceipt(bodyTag, answer)
+
+PrepareErasure ==
+    /\ Serving /\ head = 1 /\ state.erasure = "open"
+    /\ state' = [state EXCEPT !.erasure = "prepared"]
+
+ArmErasure ==
+    /\ Serving /\ state.erasure = "prepared"
+    /\ ((1 \in ledger.recovery /\ Needs(1) \subseteq present) \/ Mutation = "arm-before-successor")
+    /\ state' = [state EXCEPT !.erasure = "armed"]
+
+AdmitTransport ==
+    /\ Serving /\ reader = "open" /\ transport.phase = "unset"
+    /\ state.erasure \in {"open", "prepared"}
+    /\ state' = [state EXCEPT !.transport.phase = "admitted", !.transport.deadline = 1]
+
+AdvanceTransportTime ==
+    /\ TransportActive /\ transport.now = 0
+    /\ state' = [state EXCEPT !.transport.now = 1]
+
+WriteTransport(complete) ==
+    /\ TransportActive
+    /\ (transport.now < transport.deadline \/ Mutation = "skip-transport-deadline")
+    /\ state' = [state EXCEPT !.transport.phase = IF complete THEN "delivered" ELSE "writing",
+                          !.transport.writes = @ \cup {transport.now}]
+
+RefuseTransport ==
+    /\ TransportActive /\ transport.now >= transport.deadline
+    /\ state' = [state EXCEPT !.transport.phase = "refused"]
+
+RevokeOldKey ==
+    /\ Serving /\ state.erasure = "armed"
+    /\ (~TransportActive \/ transport.now >= transport.deadline)
+    /\ state' = [state EXCEPT !.erasure = "revoked"]
+
+ReadOldCache(outcome) ==
+    /\ Serving /\ reader = "open" /\ state.erasure = "revoked"
+    /\ state.cacheOutcome = "unset"
+    /\ (outcome = "erased-under-view" \/ (Mutation = "use-revoked-cache" /\ outcome = "page"))
+    /\ state' = [state EXCEPT !.cacheOutcome = outcome]
+
+TransportNext ==
+    \/ OpenReader \/ CloseReader \/ BeginIO \/ DrainIO
+    \/ Publish \/ PublishRecoveryClosure \/ ReleaseRecovery
+    \/ PrepareErasure \/ ArmErasure \/ RevokeOldKey
+    \/ AdmitTransport \/ AdvanceTransportTime \/ RefuseTransport
+    \/ \E complete \in BOOLEAN : WriteTransport(complete)
+    \/ \E outcome \in {"erased-under-view", "page"} : ReadOldCache(outcome)
+    \/ DisposeResidence \/ EndSession
+    \/ \E name \in Names : Collect(name) \/ Delete(name) \/ Settle(name)
+
+Next == CASE Profile = "cache" -> CacheNext
+          [] Profile = "dependencies" -> DependencyNext
+          [] PrefixProfile -> PrefixNext
+          [] Profile = "receipt-clock" -> ClockNext
+          [] TransportProfile -> TransportNext
+          [] OTHER -> NextAt(1)
 
 Fair ==
     /\ WF_Vars(EndSession)
     /\ \A x \in Names : WF_Vars(Collect(x)) /\ WF_Vars(Delete(x)) /\ WF_Vars(Settle(x))
 
-Spec == Init /\ [][Next]_Vars /\ Fair
+Spec == Init /\ [][Next]_Vars /\
+    (Profile \notin {"cache", "dependencies", "certified-prefix", "receipt-clock", "erasure-transport"} => Fair)
 
 TypeOK ==
     /\ term \in 1..2
@@ -265,18 +686,131 @@ TypeOK ==
     /\ grantEpoch \in 0..term
     /\ grantUnder \in 0..term
     /\ orphanGrantEpoch \in 0..term
+    /\ state.residence \in {"live", "disposing", "settled"}
+    /\ state.forkPreparation \in {"none", "selected", "verified", "used", "cancelled"}
+    /\ ForkCut \in 0..head
+    /\ state.forkInventoryComplete \in BOOLEAN
+    /\ state.forkRetargeted \in BOOLEAN
+    /\ state.forkCopy \subseteq Names
+    /\ state.stalePublication \in BOOLEAN
+    /\ state.bodyIO \in {"idle", "active", "drained"}
+    /\ state.cutFloor \in 0..head
+    /\ state.currentQuery \in {"none", "open", "closed"}
+    /\ cache.generation \in 0..1
+    /\ cache.canonical \in {"none", "old", "fresh"}
+    /\ cache.oldEntry \in {"none", "canonical", "private"}
+    /\ cache.loading \in BOOLEAN
+    /\ cache.freshLease \in BOOLEAN
+    /\ body.holds \subseteq ReplicaPositions
+    /\ body.coverage \in {{}, ReplicaPositions}
+    /\ body.inherited \subseteq body.coverage
+    /\ body.released \subseteq body.coverage
+    /\ body.read \in BOOLEAN
+    /\ body.upload \in BOOLEAN
+    /\ body.historicalJournal \in BOOLEAN
+    /\ body.certified \in BOOLEAN
+    /\ body.publications \subseteq {1, 2}
+    /\ body.phase \in {"unseen", "candidate", "granted", "key-withdrawn", "removed", "settled"}
+    /\ repair \in {"empty", "enrolled", "verified", "replayed", "unverified"}
+    /\ state.namingEpoch \in 0..head
+    /\ prefix.certified \in BOOLEAN
+    /\ prefix.publications \subseteq {1, 2, 3}
+    /\ prefix.acknowledged \in BOOLEAN
+    /\ prefix.activationFloor \in 0..head
+    /\ prefix.indexEpoch \in 0..term
+    /\ prefix.indexThrough \in 0..head
+    /\ prefix.captureEpoch \in 0..term
+    /\ prefix.captureIndex \in 0..term
+    /\ prefix.captureCut \in 0..head
+    /\ prefix.readHeld \in BOOLEAN
+    /\ prefix.closureAcknowledged \in BOOLEAN
+    /\ prefix.fence \in BOOLEAN
+    /\ clock.chosen \in 0..3
+    /\ clock.observed \in {0, 2}
+    /\ clock.high \in 0..3
+    /\ clock.regressed \in BOOLEAN
+    /\ clock.mode \in {"unset", "ordinary", "external"}
+    /\ clock.requested \in {0, 1, 3}
+    /\ clock.decision \in {"unset", "accepted", "refused"}
+    /\ clock.retained \in BOOLEAN
+    /\ clock.redemption \in {"unset", "accepted", "refused", "expired", "conflict"}
+    /\ clock.body \in {"unset", "original", "other"}
+    /\ clock.expired \in BOOLEAN
+    /\ state.erasure \in {"open", "prepared", "armed", "revoked"}
+    /\ state.cacheOutcome \in {"unset", "erased-under-view", "page"}
+    /\ transport.phase \in {"unset", "admitted", "writing", "delivered", "refused"}
+    /\ transport.now \in 0..1
+    /\ transport.deadline \in 0..1
+    /\ transport.writes \subseteq 0..transport.now
 
 NoGrantInReach == ledger.granted \cap ActualReach = {}
 LiveObjectsPresent == ActualReach \subseteq present
 RetainsAdmittedIO == io = "active" => Needs(0) \subseteq present
+FreshLeaseReachable == cache.freshLease => cache.canonical = "fresh"
+RetainsWhileHeld == IF hold = "live" THEN "old" \in (present \ ledger.granted) ELSE TRUE
+CollectionEnabled == \A x \in Candidates : ENABLED Collect(x)
 ReaderDependenciesAvailable == ReaderNeeds \subseteq present
 CurrentGenerationAvailable == Needs(head) \subseteq present
 OldGenerationRetainedAfterDrain ==
     (reader = "closed" /\ io = "drained" /\ secondReader = "closed" /\ secondIO = "drained") =>
     "old" \in present
-RecoveryKept == ledger.recovery # {} /\ \A c \in ledger.recovery : ledger.floor <= c
+RecoveryKept ==
+    IF Serving THEN ledger.recovery # {} /\ (\A c \in ledger.recovery : ledger.floor <= c)
+    ELSE ledger.recovery = {}
+ForkReadable == fork # "live" \/ Needs(ForkCut) \subseteq (present \cup state.forkCopy)
+ForkCopyMatches == state.forkCopy \subseteq Needs(ForkCut)
+PublishedForkHasInventory == Profile \in {"residence", "dependencies"} /\ fork = "live" =>
+    state.forkInventoryComplete
+ClosedAfterDrain == ~Serving =>
+    /\ reader # "open" /\ state.currentQuery # "open" /\ io # "active" /\ state.bodyIO # "active"
+    /\ ~TransportActive
+FloorKeepsHeldCatalogs == state.cutFloor = 1 => ReaderNeeds = {}
+RetainedCutsReadable == (ReaderNeeds \cup RecoveryNeeds) \subseteq present /\
+    (Serving => Needs(head) \subseteq present)
+ReplaySurvivesTrim == \A c \in ledger.recovery : ledger.floor <= c
+ReceiptConfirmsAbsence == state.residence = "settled" => present = {} /\ ledger.dead = Names
+PublicationRespectsClose == ~state.stalePublication
+ClosedBodyDependencies ==
+    IF Profile = "dependencies"
+    THEN /\ (body.holds \cap body.coverage) \subseteq body.inherited
+         /\ body.holds \cap body.released = {}
+    ELSE state.bodyIO = "active" => "orphan" \notin ledger.granted
+BodyGrantExcludesRecovery ==
+    IF Profile = "dependencies"
+    THEN "orphan" \in ledger.granted =>
+        BodyPosition \in body.coverage /\ BodyPosition \notin body.holds /\ ~body.read /\ ~body.upload
+    ELSE 0 \in ledger.recovery => "orphan" \notin ledger.granted
+RepairUsedVerifiedInventory == repair # "unverified"
+WithdrawnForkHasCopies == state.forkRetargeted => Needs(ForkCut) \subseteq state.forkCopy
+NeverSettlesBodyAcrossHoldAndMissingJournal ==
+    ~(body.phase = "settled" /\ 1 \in body.holds /\ ~body.historicalJournal /\ ledger.floor = 0)
+NeverDisposesAfterTrimAndForkCopy ==
+    ~(state.residence = "settled" /\ head = 1 /\ ledger.floor = 1
+      /\ fork = "live" /\ ForkCut = 1 /\ state.forkCopy = Needs(ForkCut))
+NeverReclaimsWhileCurrentQueryOpen == ~(Serving /\ state.currentQuery = "open" /\ "old" \notin present)
 EpochFencesGrants == grantEpoch = grantUnder
 AppendAfterInstall == installedAtAppend
+
+ErasureHasSuccessor == Serving /\ state.erasure \in {"armed", "revoked"} =>
+    1 \in ledger.recovery /\ Needs(1) \subseteq present
+RevokedCacheClosed == state.cacheOutcome # "page"
+OnlyLiveTransportWrites == \A time \in transport.writes : time < transport.deadline
+TransportCutRetained == TransportActive => Needs(0) \subseteq present
+
+DistinctNamingEpoch == state.namingEpoch = head
+AcknowledgedDecision == prefix.acknowledged => DecisionVisible
+FreshIndexHasPublication == prefix.indexThrough = 1 => DecisionVisible
+DecisionSurvivesActivation == ledger.epoch = 2 /\ prefix.acknowledged => prefix.activationFloor = 1
+FreshCapture == prefix.captureEpoch = prefix.captureIndex
+AcknowledgedClosure == prefix.closureAcknowledged =>
+    1 \in ledger.recovery /\ Needs(1) \subseteq present /\ ledger.floor <= 1
+RecoveryFenceProtectsDeletion == ("old" \in ledger.granted \/ ledger.floor = 1) => prefix.fence
+BoundedAppend == clock.decision # "unset" => clock.chosen > 0 /\ clock.chosen <= clock.observed
+ExternalClamp == clock.mode = "external" =>
+    clock.chosen = (IF clock.requested > clock.observed THEN clock.observed ELSE clock.requested)
+ReceiptExpiry == (clock.regressed \/ (clock.decision # "unset" /\ ~clock.retained)) => clock.high >= 3
+ReceiptReplay == clock.redemption # "unset" =>
+    clock.redemption = ReceiptAnswer(clock.body, clock.expired, clock.decision)
 
 EventuallySettled ==
     \A x \in Names : (<>[](x \notin ActualReach)) => (<>[](x \in ledger.dead \ present))
