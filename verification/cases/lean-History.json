@@ -64,7 +64,10 @@
       "order": 316,
       "name": "lean-allow-tied-cutoff",
       "args": [
-        "verification/lean/History.lean"
+        "verification/rtdb/RTDB/Query/RankCutoff.lean"
+      ],
+      "files": [
+        "verification/rtdb/RTDB/Query/RankCutoff.lean"
       ],
       "expect": {
         "failed_theorems": [
@@ -74,7 +77,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/History.lean",
+          "file": "verification/rtdb/RTDB/Query/RankCutoff.lean",
           "find": "    ¬ frontier < kth := by omega",
           "replace": "    ¬ frontier ≤ kth := by omega"
         }
@@ -84,7 +87,10 @@
       "order": 317,
       "name": "lean-ignore-unexpanded-windows",
       "args": [
-        "verification/lean/History.lean"
+        "verification/rtdb/RTDB/Query/RankCutoff.lean"
+      ],
+      "files": [
+        "verification/rtdb/RTDB/Query/RankCutoff.lean"
       ],
       "expect": {
         "failed_theorems": [
@@ -93,7 +99,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/History.lean",
+          "file": "verification/rtdb/RTDB/Query/RankCutoff.lean",
           "find": "  (pending ++ windows).max?\n",
           "replace": "  pending.max?\n"
         }
