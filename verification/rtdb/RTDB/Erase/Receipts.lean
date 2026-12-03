@@ -100,6 +100,64 @@ theorem settlement_revision_ignores_reply_order_and_other_ledgers (key : RTDB.Co
       .committed "ledger" ⟨4, 11, 12, none, 0, .settle ⟨.key key, none⟩⟩] key = some 12 := by
   simp [firstSettlementRevision, committedSettlement]
 
+structure TerminalMarker where
+  incarnation : RTDB.Core.Incarnation
+  through : RTDB.Core.Pos
+  lastRecordDigest : RTDB.Core.Digest
+  terminalDigest : RTDB.Core.Digest
+  deadline : Int
+  deriving DecidableEq
+
+def disposalCompletion (database : String) (observations : List RTDB.Reclaim.Native.Observation)
+    (committed confirmed : Option TerminalMarker) (now : Int)
+    (destroyed : List RTDB.Core.KeyName) (settled : RTDB.Core.KeyName → Bool) : Option (List Nat) :=
+  match confirmed with
+  | none => none
+  | some arm =>
+      if committed = some arm ∧ arm.deadline ≤ now ∧ destroyed.all settled = true then
+        let versions := destroyed.map (firstSettlementRevision database observations)
+        if versions.all Option.isSome then some (versions.filterMap id) else none
+      else none
+
+theorem disposal_completion_reopens_same_terminal {database observations committed confirmed now destroyed settled result}
+    (completed : disposalCompletion database observations committed confirmed now destroyed settled = some result) :
+    ∃ arm, confirmed = some arm ∧ committed = some arm ∧ arm.deadline ≤ now ∧
+      (∀ key ∈ destroyed, settled key = true ∧
+        ∃ rev, firstSettlementRevision database observations key = some rev) ∧
+      result = destroyed.filterMap (firstSettlementRevision database observations) := by
+  cases confirmed with
+  | none => simp [disposalCompletion] at completed
+  | some arm =>
+      simp only [disposalCompletion] at completed
+      split at completed
+      · rename_i eligible
+        obtain ⟨paired, due, allSettled⟩ := eligible
+        split at completed
+        · rename_i allRecorded
+          refine ⟨arm, rfl, paired, due, ?_, ?_⟩
+          · intro key member
+            refine ⟨List.all_eq_true.mp allSettled key member, ?_⟩
+            have recorded := List.all_eq_true.mp allRecorded _ (List.mem_map_of_mem member)
+            cases version : firstSettlementRevision database observations key with
+            | none => simp [version] at recorded
+            | some rev => exact ⟨rev, rfl⟩
+          · simpa [List.filterMap_map, Function.id_comp] using (Option.some.inj completed).symm
+        · contradiction
+      · contradiction
+
+theorem disposal_completion_requires_committed_marker {database observations committed arm now destroyed settled}
+    (wrongMarker : committed ≠ some arm) :
+    disposalCompletion database observations committed (some arm) now destroyed settled = none := by
+  simp [disposalCompletion, wrongMarker]
+
+theorem disposal_completion_rejects_replaced_predecessor_digest {database observations arm now destroyed settled}
+    {replacement : RTDB.Core.Digest} (changed : replacement ≠ arm.lastRecordDigest) :
+    disposalCompletion database observations (some { arm with lastRecordDigest := replacement })
+      (some arm) now destroyed settled = none := by
+  apply disposal_completion_requires_committed_marker
+  intro same
+  exact changed (congrArg TerminalMarker.lastRecordDigest (Option.some.inj same))
+
 def receipt_order (eraseAt rotationCut receiptAt : Nat) : Prop :=
   eraseAt ≤ rotationCut ∧ rotationCut < receiptAt
 
