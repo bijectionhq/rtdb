@@ -78,7 +78,8 @@ def references(path, lines, patterns):
             line = PINNED_SOURCE_LINK.sub("]()", line)
         for match in exact_paths.finditer(line):
             yield number, match[0]
-        line = kernel_paths.sub(" ", line)
+        if "rtdb/RTDB/" in line:
+            line = kernel_paths.sub(" ", line)
         for match in filenames.finditer(line):
             if line[:match.start()].endswith("/") and any(
                 other.end() == match.end() for other in exact_paths.finditer(line)
@@ -98,7 +99,8 @@ def references(path, lines, patterns):
         else:
             marked = []
         for text in marked:
-            text = kernel_modules.sub(" ", text)
+            if "RTDB." in text:
+                text = kernel_modules.sub(" ", text)
             for match in module_pattern.finditer(text):
                 tail = text[match.end():]
                 if text[:match.start()].endswith("::") or tail.startswith("::"):
