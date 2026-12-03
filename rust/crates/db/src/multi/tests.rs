@@ -2286,10 +2286,10 @@ async fn a_pass_that_failed_before_its_punctures_punctures_the_deleted_objects_o
     assert!(cell.store.list(Some(&records)).await.unwrap().is_empty());
 }
 
-/// An orphan pass that deletes an object and fails before puncturing it leaves its intent, and a later pass punctures
-/// the object from it: a copy taken before either pass no longer opens.
+/// An orphan pass punctures an object before it deletes it, so one that fails at the puncture deletes nothing, and a
+/// later pass punctures and deletes it: a copy taken before either pass no longer opens.
 #[tokio::test]
-async fn an_orphan_pass_that_failed_before_its_punctures_has_the_next_pass_puncture_from_its_intent() {
+async fn an_orphan_pass_that_cannot_puncture_deletes_nothing_and_the_next_pass_punctures_then_deletes() {
     use rtdb_storage::sealing::{keyrings::PublicationKeys, unit::UnitHeader, unit_store::{UnitStore, is_unit}};
     let (keyrings, failing) = failing_keyrings().await;
     let cell = Cell::with_keyrings(Arc::clone(&keyrings));
@@ -2309,25 +2309,18 @@ async fn an_orphan_pass_that_failed_before_its_punctures_has_the_next_pass_punct
     let opened = || UnitStore::new(Arc::clone(&copy) as Arc<dyn rtdb_store::ObjectStore>,
         Arc::new(UnitKeyrings::new(Arc::clone(keyrings.lineages()))));
     assert!(opened().get(&orphan).await.is_ok());
-    let intents = || {
-        let store = cell.store.clone();
-        async move {
-            let prefix = rtdb_store::ObjectKey::new(format!("collection/punctures/{}/orphan-", DATABASE.simple())).unwrap();
-            store.list(Some(&prefix)).await.unwrap().len()
-        }
-    };
-
     failing.store(true, Ordering::SeqCst);
     assert!(cell.storage.collect_db(DATABASE).await.is_err(), "the pass fails once the key home refuses its punctures");
-    assert!(cell.store.get(&orphan).await.is_err(), "the failed pass deleted the orphan");
-    assert_eq!(intents().await, 1, "its intent stays");
+    assert!(cell.store.get(&orphan).await.is_ok(), "the failed pass deleted nothing it had not punctured");
     assert!(opened().get(&orphan).await.is_ok(), "nothing was punctured");
 
     failing.store(false, Ordering::SeqCst);
     cell.at(10 + 60_000_005);
     cell.storage.collect_db(DATABASE).await.unwrap();
-    assert!(opened().get(&orphan).await.is_err(), "the next pass punctured the deleted orphan's entry");
-    assert_eq!(intents().await, 0);
+    assert!(opened().get(&orphan).await.is_err(), "the next pass punctured the orphan's entry");
+    assert!(cell.store.get(&orphan).await.is_err(), "and deleted it");
+    let leftovers = rtdb_store::ObjectKey::new(format!("collection/punctures/{}/orphan-", DATABASE.simple())).unwrap();
+    assert!(cell.store.list(Some(&leftovers)).await.unwrap().is_empty(), "no pass writes an intent");
 }
 
 /// An orphan that is a byte copy of a live unit shares that unit's keyring entry, which the keyring records under the

@@ -390,10 +390,14 @@ async fn an_erase_covers_a_descendants_dropped_table_file_that_only_an_older_ret
     cell.at(3_000);
     parent.transact(&request(4, Op::Erase { table: table(), ids: vec![EntityId::String(SUBJECT.into())] })).await.unwrap();
     parent.retained_root(None).await.unwrap();
+    for step in 1..4 {
+        cell.at(3_000 + step * 60_000_005);
+        cell.storage.collect().await.unwrap();
+    }
     let outcome = cell.storage.run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert!(outcome.reached.contains(&CHILD), "{outcome:?}");
-    assert!(outcome.replaced > 0 && outcome.punctured > 0,
-        "the child's file of the dropped table, which its older retained root still reaches, is replaced and punctured: {outcome:?}");
+    assert_eq!(outcome.audit, Some(crate::domain::EraseAudit::default()),
+        "only the newest root is current, so the dropped table's file, which only an older root reached, is collected and punctured rather than replaced: {outcome:?}");
 }
 
 #[tokio::test]
@@ -640,89 +644,6 @@ async fn an_original_the_locators_reach_is_left_unrewritten_only_once_read_whole
         holding += usize::from(holds);
     }
     assert!(holding > 0, "before the job runs, the child reads files holding the erased row");
-}
-
-/// `inc`'s root objects that name a root of its own, oldest first.
-async fn own_roots(cell: &Cell, inc: Uuid) -> Vec<crate::multi::roots::RootRef> {
-    crate::multi::roots::root_objects(cell.store.as_ref(), inc).await.unwrap().into_iter()
-        .filter_map(|(_, root)| match root {
-            crate::multi::roots::ColdRoot::Root(root) => Some(root),
-            _ => None,
-        })
-        .collect()
-}
-
-#[tokio::test]
-async fn a_parked_descendants_older_retained_roots_lose_their_erased_sketch_bytes_by_erase_by_and_each_still_opens_to_its_digest() {
-    let cell = Cell::new();
-    cell.at(1_000);
-    cell.create(DATABASE).await;
-    let mut parent = cell.writer(DATABASE, 1).await;
-    parent.transact(&put(1, 1, "inherited")).await.unwrap();
-    let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
-    cell.child(DATABASE, at, root).await;
-    let mut child = cell.writer(CHILD, 1).await;
-    cell.at(2_000);
-    child.transact(&put(3, 1, "the child's own, before the erase")).await.unwrap();
-    child.retained_root(None).await.unwrap();
-    child.transact(&put(5, 6, "a later row, sketched into the same registers")).await.unwrap();
-    child.retained_root(None).await.unwrap();
-    child.park().await.unwrap();
-    drop(child);
-    cell.at(3_000);
-    parent.transact(&erase(4, 1)).await.unwrap();
-    parent.retained_root(None).await.unwrap();
-    let roots = own_roots(&cell, CHILD).await;
-    assert!(roots.len() >= 2, "the parked child retains an older root beside its newest");
-
-    let outcome = cell.storage.run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
-    assert!(outcome.sketch_pages >= 2, "the older retained root's sketch page is punctured with the newest's: {outcome:?}");
-    assert!(outcome.late.is_none(), "the punctures land before erase_by - L_KEY, with no root retired and no database woken");
-    assert_eq!(outcome.audit, Some(crate::domain::EraseAudit::default()),
-        "no sketch page any retained root of the subtree names still opens: {outcome:?}");
-
-    for root in roots {
-        let opened = cell.logs.reader_from(CHILD, crate::multi::roots::ColdRoot::Root(root.clone())).await
-            .unwrap_or_else(|error| panic!("the root through {:?} no longer opens to its published digest: {error:?}", root.root_publish.through));
-        assert!(!sketched(&opened), "a root whose sketch page is punctured opens with no sketch of the erased table");
-    }
-}
-
-#[tokio::test]
-async fn a_replica_replaying_from_an_older_retained_root_through_an_publish_before_the_drop_reaches_the_writers_image() {
-    let cell = Cell::new();
-    cell.at(1_000);
-    cell.create(DATABASE).await;
-    let mut parent = cell.writer(DATABASE, 1).await;
-    parent.transact(&put(1, 1, "inherited")).await.unwrap();
-    let (at, root) = parent.retained_root(None).await.unwrap();
-    parent.fork(rtdb_lineage::Inc(CHILD), at).await.unwrap();
-    cell.child(DATABASE, at, root).await;
-    let mut child = cell.writer(CHILD, 1).await;
-    cell.at(2_000);
-    child.transact(&put(3, 1, "the child's own, before the erase")).await.unwrap();
-    let (_, older) = child.retained_root(None).await.unwrap();
-    child.transact(&put(5, 6, "merged into the older root's sketches")).await.unwrap();
-    child.retained_root(None).await.unwrap();
-    cell.at(3_000);
-    parent.transact(&erase(4, 1)).await.unwrap();
-    parent.retained_root(None).await.unwrap();
-    let outcome = cell.storage.run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
-    assert!(outcome.sketch_pages >= 2, "both of the child's pre-drop sketch pages are punctured: {outcome:?}");
-
-    let older = own_roots(&cell, CHILD).await.into_iter().find(|root| root.root_publish.root == older)
-        .expect("the older root is retained");
-    let mut replayed = cell.logs.reader_from(CHILD, crate::multi::roots::ColdRoot::Root(older)).await.unwrap();
-    assert_eq!(image_digest(&replayed), image_digest(&child),
-        "the replica takes the newer root's punctured sketch page from that root, and folds the writer's image");
-    assert!(sketched(&child) && !sketched(&replayed), "only the writer, which read its pages before the job, holds sketches");
-
-    cell.at(4_000);
-    child.transact(&put(6, 7, "after the job")).await.unwrap();
-    child.flush().await.unwrap().expect("live rows are due");
-    replayed.refresh().await.unwrap();
-    assert_eq!(image_digest(&replayed), image_digest(&child), "after the drop, writer and replica fold the same sketches");
 }
 
 #[tokio::test]

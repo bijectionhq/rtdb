@@ -678,9 +678,8 @@ impl DomainStorage {
         Ok(audit)
     }
 
-    /// `member`'s newest root and every root its registry names, each read through its own successors: what still
-    /// reaches a file of the database, a dropped table's generation or a compaction's input that an older retained
-    /// root holds live included.
+    /// `member`'s newest root and every root its registry names, the roots its fork children pin included, each read
+    /// through its own successors.
     async fn retained_catalogs(&self, member: &Member) -> Result<Vec<Arc<BoundedCatalog>>> {
         let cache = crate::multi::page_cache(self.options.cache_bytes, &self.options.memory);
         let mut catalogs = vec![Arc::clone(&member.catalog)];
@@ -858,8 +857,8 @@ impl DomainStorage {
         Ok(outcome)
     }
 
-    /// Punctures each sketch page a retained root of the subtree names that may hold an erased value, the older
-    /// retained roots of an idle or parked database included, where no root outside the subtree names it.
+    /// Punctures each sketch page a current root of the subtree names that may hold an erased value, where no root
+    /// outside the subtree names it.
     /// Nothing else a root names changes: the root commits to the page by its digest alone, so a replica installing the
     /// root still reaches its published digest, holding no sketch for the table, and one replaying from it takes each
     /// later page its writer named from the root that names it.

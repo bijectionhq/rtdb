@@ -181,20 +181,14 @@ impl MultiDatabase {
             .max_by_key(|(lsn, root_publish)| (root_publish.through.0, *lsn))
     }
 
-    /// Registers every retained root and every root a fork child pins with the domain's collector, and `extra` with
-    /// them: a cut registers its root before appending its `RootPublish`, so no collection pass sees the root's objects
-    /// unregistered.
+    /// Registers the newest published root and every root a fork child pins with the domain's collector, and `extra`
+    /// with them: a cut registers its root before appending its `RootPublish`, so no collection pass sees the root's
+    /// objects unregistered. No older root is current (IDEAL §1): a read on one restarts on the newest once a file it
+    /// needs has gone, and a fork holds the root it reads through its edge.
     pub(super) async fn register_roots(&self, tenure: Tenure, extra: Option<&RootPublish>) -> Result<()> {
         let state = self.state();
         let registered = |root_publish: &RootPublish| (root_publish.through.0, root_publish.root);
-        let retained = state.records.iter().filter_map(|record| match record {
-            Record::RootPublish(root_publish) => Some(registered(root_publish)),
-            _ => None,
-        });
-        let recovery = state.root_publishes.iter()
-            .flat_map(|(previous, newest)| previous.iter().chain(std::iter::once(newest)))
-            .map(|root_published| registered(&root_published.root_publish));
-        let roots: BTreeSet<_> = retained.chain(recovery).collect();
+        let roots: BTreeSet<_> = state.root_publishes.iter().map(|(_, newest)| registered(&newest.root_publish)).collect();
         let pending = extra.map(registered);
         let pins = state.transactions.head().meta.fork_pins()
             .map(|(child, pin)| RegisteredPin { child: Uuid::from_bytes(child), root: (pin.at, pin.root) })

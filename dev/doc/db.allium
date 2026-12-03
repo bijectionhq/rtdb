@@ -3248,8 +3248,8 @@ value CatalogRoot {
     -- Writer and follower fold it at the same position, so the image stays a function of the log, and `top_digest` of the log and the sketch pages' stored digests.
     -- The writer reads the ledgers again after it writes the root object and before it appends the `RootPublish`, and cuts the root again, after another drop, where an entry has landed since.
     -- Planning reads no sketch of a table an inherited erase names past the table's last drop.
-    -- The issuer's erase job punctures every sketch page of an erased table that a retained root of the issuer or a descendant names, from before that database dropped the table's sketches, where no root outside the issuer's subtree names it.
-    -- It punctures an older retained root's page as it does the newest's, whether its database is live, idle or parked, so no erased-derived register outlives `erase_by` while the roots that name it wait out the history window.
+    -- The issuer's erase job punctures every sketch page of an erased table that a current root of the issuer or a descendant names, from before that database dropped the table's sketches, where no root outside the issuer's subtree names it.
+    -- It punctures the page of every current root, whether its database is live, idle or parked; an older root is not current, so collection deletes and punctures what only it named once its newest root retires it.
     -- A replica that installs a root whose sketch page is punctured still reaches the root's digest, and holds no sketch of the table.
     -- Every replica, the writer included, folds a change of a table's sketches by naming the page its writer names, without its digest, and takes the digest from the root that names the page when it folds that root's `RootPublish`, reading the page where it still opens.
     -- It takes the page only where the root names it by the name the replica gave it and, where the replica reads the table's sketches, the page opens to the plaintext it folded; it folds and compares the rest of the image itself, so a root it disagrees with is still refused.
@@ -3324,7 +3324,7 @@ rule WriterFlushCut {
     -- The writer uploads one L0 file per table with frozen rows off the writer, without holding the database, while later groups go on committing.
     -- Each L0 key is `TrieKey::l0(hi)`; nothing is reachable from a root until an RootPublish names it.
     -- Once the upload completes, the writer appends one Publish per table as one acknowledged group between later groups; replay folds each (rule FoldPublish), and the live index absorbs only the frozen segment once every table has.
-    -- The writer then writes the pages changed since its previous root, registers the new root, appends the RootPublish through the `FlushCut`, trims the journal through its recovery roots and registers what it retains.
+    -- The writer then writes the pages changed since its previous root, registers the new root, appends the RootPublish through the `FlushCut`, trims the journal through its previous root and registers its newest root.
     -- A trim reaches at most the `through` of a root whose object it read back from the store and whose RootPublish it read back committed, so every trimmed position is in a durable, published root, as a keeper's `Feed::History { floor }` assumes; a root written whose RootPublish never committed holds nothing back and lets nothing go.
     -- Every trim, the epoch trim's included, goes through that certificate; it is the only way to name a trim's position.
     -- From `FlushCut` to its RootPublish the only catalog records are the cut's own Publishes: a derived publication waits in a bounded slot on the writer, refused `rtdb/cut-in-progress` when offered directly, and catalog-only roots wait too; fold metadata records interleave freely, and replay from the root applies them once.

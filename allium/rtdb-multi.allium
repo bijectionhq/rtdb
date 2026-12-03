@@ -72,7 +72,7 @@ contract DomainCollection {
     -- See: db/src/domain/collection.rs, db/src/multi/reclaim.rs
 
     @invariant RootsRegisteredBeforePublished
-        -- Each writer registers its retained roots under its incarnation before it publishes a new one.
+        -- Each writer registers its newest root, and the roots its fork children pin, under its incarnation before it publishes a new one; no older root is current, so a read on one restarts on the newest once a file it needs has gone.
 
     @invariant ProtectionSet
         -- Collection deletes no object that any of these protects:
@@ -130,18 +130,17 @@ contract DomainCollection {
         -- Both manifests stay while the successor exists, so the successor's birth `ForkRoot` retires like any other birth root.
         -- A declaration Logkeeper refuses leaves such a successor with no lost `End` naming it: it never wakes, so it writes nothing and issues no erase, and reading or erasing through it is harmless until the control plane disposes it.
         -- For the issuer and each descendant with a root, in any pool, it reads the newest root and every root the database's registry names, finds the files each page kind's locator says a version reached, and writes a patch object holding each file's replacement without those versions.
-        -- An older retained root counts because it still holds live what the newest no longer does: a dropped table's generation, whose files a drop retires from the newest root's slot, or a compaction's inputs.
         -- A file without a summary is treated as reached, since nothing says which iids it holds.
         -- A file that holds a search run built over blocks beyond its own is reached whole, since its summary bounds none of those blocks' rows: its replacement drops the run and the job punctures the run's object as any other of the file's, so no reachable run holds an erased token.
         -- The job reads such a file's runs first and rewrites it only where one holds a version of an erased iid at or below t_e; a run is one object, so it cannot be narrowed to the blocks that hold one.
         -- A replacement is exactly one file or none, and names no derived file: a query reads it by exact scan until an artefact job builds its own.
-        -- A sketch page such a root names for an erased table, from before its database dropped that table's sketches, is punctured where no root outside the subtree names it, older retained roots' pages included.
+        -- A sketch page such a root names for an erased table, from before its database dropped that table's sketches, is punctured where no root outside the subtree names it.
         -- The root commits to the page by its digest alone, so a reader installing it reaches its digest and reads no sketch there, and no patch replaces the page.
         -- That digest is of the page's sealed bytes as stored, so once the page is punctured the root confirms no guess at its registers.
         -- It records successor[page 0 of the file's data object] = (patch, entry, issuer, tenure) in the file's keyring by compare-and-swap, the tenure recording which of the issuer's tenures the pass read when it began and fencing nothing, and in the same swap punctures every object of the file that no root outside the issuer's subtree reaches, whoever wrote it.
         -- An ended ancestor of the issuer counts as inside the subtree, so an object of its that only the subtree reads, through a root a child pins, is punctured; a live database that reads one is outside in its own right.
         -- Collection deletes none of the job's uploads until that swap has named them, whatever the issuer's tenure, so the swap never names a replacement collection has taken and then punctures its original.
-        -- After each pass that reached a database, an audit walks every retained root of the issuer and its descendants as that database reads it, through its successors, and reads every file of an erased table it reaches, trusting no summary and no locator.
+        -- After each pass that reached a database, an audit walks every current root of the issuer and its descendants as that database reads it, through its successors, and reads every file of an erased table it reaches, trusting no summary and no locator.
         -- It reads the data pages each file's page index routes an erased iid to, through the scan path's page reader, and every document of each search run the file carries, and finds no version of an erased iid at or below t_e; and no sketch page of an erased table from before its database's drop still opens, but one a root outside the subtree names.
         -- It also fails while the catalog record of such a file, which no puncture reaches, carries bytes a value derives outside the file's sealed units: valid-time bounds finer than the catalog's 35-day grain, or a search record naming more than its root's byte range or finer lifespan sections.
         -- The audit reads at most `erase_audit_pages` pages a pass; each object it reads clean is recorded under the erase, and an object is immutable, so a later pass resumes past it.

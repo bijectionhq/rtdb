@@ -250,7 +250,7 @@ impl MultiDatabase {
         while self.flush_as(tenure, Trigger::Park).await?.is_some() {}
         for _ in 0..2 {
             self.publish_current_root(tenure).await?;
-            self.trim_to_recovery_roots(tenure).await?;
+            self.trim_to_previous_root(tenure).await?;
         }
         self.register_roots(tenure, None).await?;
         if let Some(writer) = self.writer.as_mut() {
@@ -325,7 +325,7 @@ impl MultiDatabase {
             self.append_group(tenure, uploaded.publications).await?;
         }
         let root_published = self.publish_root(tenure, RootCut::Flush { through: Pos(cut.at), meta: Arc::clone(&cut.meta) }).await?;
-        self.trim_to_recovery_roots(tenure).await?;
+        self.trim_to_previous_root(tenure).await?;
         self.register_roots(tenure, None).await?;
         Ok(Some(root_published))
     }
@@ -591,7 +591,7 @@ impl MultiDatabase {
         let (_, newest) = self.state().root_publishes.as_ref().filter(|(_, newest)| newest.at == at)
             .ok_or_else(|| Anomaly::fault("rtdb/parking", "The parked root did not apply"))?;
         let (through, root) = (newest.root_publish.through, newest.root);
-        self.trim_to_recovery_roots(tenure).await?;
+        self.trim_to_previous_root(tenure).await?;
         self.register_roots(tenure, None).await?;
         let publish_at = Pos(self.state().coordinates.position(at)?);
         Ok(Parked { through, root, publish_at, obligations: self.obligations().await? })
@@ -615,7 +615,7 @@ impl MultiDatabase {
             return Ok(None);
         }
         let at = self.publish_current_root(tenure).await?;
-        self.trim_to_recovery_roots(tenure).await?;
+        self.trim_to_previous_root(tenure).await?;
         self.register_roots(tenure, None).await?;
         Ok(Some(at))
     }
@@ -645,8 +645,10 @@ impl MultiDatabase {
             && state.transactions.recover_pending().is_none())
     }
 
-    /// Trims through the previous `RootPublish`, keeping two recovery roots, unless a hold or a Store watch retains it.
-    pub(super) async fn trim_to_recovery_roots(&mut self, tenure: Tenure) -> Result<()> {
+    /// Trims the log through the previous `RootPublish`, unless a hold or a Store watch retains it, keeping the newest's
+    /// record so that a replica opens from it. Log retention alone: collection protects only the newest root's files
+    /// (IDEAL §1).
+    pub(super) async fn trim_to_previous_root(&mut self, tenure: Tenure) -> Result<()> {
         let Some((Some(previous), newest)) = self.state().root_publishes.clone() else { return Ok(()) };
         let covered = self.state().coordinates.lsn(newest.root_publish.through.0)?;
         if previous.at > covered || previous.at < self.state().journal_floor || self.trim_refusal(previous.at)?.is_some() {
