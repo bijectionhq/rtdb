@@ -299,6 +299,20 @@ impl DomainStorage {
         }
     }
 
+    /// A declared-loss successor can wake only once the domain's loss record names it.
+    pub async fn admits_cold_root(&self, database: Uuid, root: &crate::ColdRoot) -> Result<bool> {
+        let crate::ColdRoot::Fork(fork) = root else { return Ok(true); };
+        if fork.cut != crate::ForkCut::DeclaredLoss {
+            return Ok(true);
+        }
+        let key = lost(fork.parent)?;
+        match self.store.get_fresh_exact(&key, 16).await {
+            Ok(bytes) => Ok(bytes.as_ref() == database.as_bytes()),
+            Err(rtdb_storage::Error::MissingObject(_)) => Ok(false),
+            Err(error) => Err(error.into()),
+        }
+    }
+
     /// Serves the domain's workers' side of the job protocol (`rtdb_maintenance::jobs`) on `listener` until `cancel`.
     /// `tls` requires and verifies each peer's certificate; every connection is a holder of this domain's databases.
     pub async fn serve_jobs(

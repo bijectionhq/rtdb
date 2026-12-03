@@ -36,15 +36,33 @@ pub struct RootRef {
     pub depth: u32,
 }
 
-/// A fork child's root: `parent`'s root announced at `at` with top-page digest `root`, read as of `cap`. `depth` is the
-/// child's, its parent's plus one.
+/// The parent's held cut a fork child opens.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ForkCut {
+    Head,
+    AsOf(Timestamp),
+    /// A loss successor stays parked until `lost/<parent>` names this child.
+    DeclaredLoss,
+}
+
+/// A fork child's root: `parent`'s announcement at `at` with top-page digest `root`.
+/// `depth` is the child's, its parent's plus one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ForkRoot {
     pub parent: Uuid,
     pub at: u64,
     pub root: Digest,
-    pub cap: Option<Timestamp>,
+    pub cut: ForkCut,
     pub depth: u32,
+}
+
+impl ForkRoot {
+    pub fn cap(&self) -> Option<Timestamp> {
+        match self.cut {
+            ForkCut::AsOf(cap) => Some(cap),
+            ForkCut::Head | ForkCut::DeclaredLoss => None,
+        }
+    }
 }
 
 /// What a `Cold` head's root bytes decode to.
@@ -118,12 +136,13 @@ impl ColdRoot {
                 bytes.put_u64(fork.at);
                 bytes.put_slice(&fork.root);
                 bytes.put_u32(fork.depth);
-                match fork.cap {
-                    Some(cap) => {
+                match fork.cut {
+                    ForkCut::Head => bytes.put_u8(0),
+                    ForkCut::AsOf(cap) => {
                         bytes.put_u8(1);
                         bytes.put_i64(cap.0);
                     }
-                    None => bytes.put_u8(0),
+                    ForkCut::DeclaredLoss => bytes.put_u8(2),
                 }
             }
         }
@@ -147,12 +166,13 @@ impl ColdRoot {
                 let mut root = [0; 32];
                 bytes.copy_to_slice(&mut root);
                 let depth = bytes.get_u32();
-                let cap = match (take_u8(&mut bytes)?, bytes.remaining()) {
-                    (0, 0) => None,
-                    (1, 8) => Some(Timestamp(bytes.get_i64())),
-                    _ => return Err(malformed("a fork root's cap is malformed")),
+                let cut = match (take_u8(&mut bytes)?, bytes.remaining()) {
+                    (0, 0) => ForkCut::Head,
+                    (1, 8) => ForkCut::AsOf(Timestamp(bytes.get_i64())),
+                    (2, 0) => ForkCut::DeclaredLoss,
+                    _ => return Err(malformed("a fork root's cut is malformed")),
                 };
-                Ok(Self::Fork(ForkRoot { parent: Uuid::from_bytes(parent), at, root, cap, depth }))
+                Ok(Self::Fork(ForkRoot { parent: Uuid::from_bytes(parent), at, root, cut, depth }))
             }
             _ => Err(malformed("unknown root kind")),
         }
@@ -305,8 +325,10 @@ mod tests {
     #[test]
     fn cold_roots_round_trip_through_their_head_bytes() {
         let root = ColdRoot::Root(RootRef { announce: announce(9), through: Lsn(10), last_masking: Lsn(8), depth: 3 });
-        let fork = ColdRoot::Fork(ForkRoot { parent: Uuid::from_u128(2), at: 7, root: [1; 32], cap: Some(Timestamp(5)), depth: 4 });
-        for cold in [ColdRoot::Empty, root, fork] {
+        let fork = ForkRoot { parent: Uuid::from_u128(2), at: 7, root: [1; 32], cut: ForkCut::Head, depth: 4 };
+        let as_of = ColdRoot::Fork(ForkRoot { cut: ForkCut::AsOf(Timestamp(5)), ..fork });
+        let loss = ColdRoot::Fork(ForkRoot { cut: ForkCut::DeclaredLoss, ..fork });
+        for cold in [ColdRoot::Empty, root, ColdRoot::Fork(fork), as_of, loss] {
             let image = ColdImage::of(&cold).unwrap();
             assert_eq!(image.decode().unwrap(), cold);
             assert_eq!(image.depth().unwrap(), cold.depth());

@@ -297,7 +297,7 @@ impl Committed {
                 Ok(state)
             }
             ColdRoot::Fork(fork) => {
-                let pin = ForkPin { at: fork.at, root: fork.root, cap: fork.cap };
+                let pin = ForkPin { at: fork.at, root: fork.root, cap: fork.cap() };
                 let head = crate::head::open_fork(database, fork.parent, pin, catalogs).await?;
                 let mut state = Self::over(head, catalogs, Lsn(1), None);
                 state.root_catalog = Some(Arc::clone(&state.transactions.head().catalog));

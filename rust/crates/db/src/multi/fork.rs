@@ -15,7 +15,7 @@ use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 
 use super::{Entry, Epoch, JournalError, Lsn, MultiDatabase, Tenure, flush::Trigger, journal_error};
-use super::roots::{ColdImage, ColdRoot, ForkRoot};
+use super::roots::{ColdImage, ColdRoot, ForkCut, ForkRoot};
 use crate::domain::RegisteredPin;
 
 /// Where a fork starts its child.
@@ -252,7 +252,8 @@ impl ForkPoint {
     /// the child's own log starts empty (IDEAL §7 step 3).
     /// Its creator writes it as the child's root object with [`super::roots::put_birth_root`] before creating the head.
     pub fn cold(&self, parent: Uuid) -> Result<ColdImage> {
-        ColdImage::of(&ColdRoot::Fork(ForkRoot { parent, at: self.at, root: self.root, cap: self.cap, depth: self.depth }))
+        let cut = self.cap.map_or(ForkCut::Head, ForkCut::AsOf);
+        ColdImage::of(&ColdRoot::Fork(ForkRoot { parent, at: self.at, root: self.root, cut, depth: self.depth }))
     }
 }
 
@@ -265,6 +266,20 @@ impl MultiDatabase {
     /// Its creator writes the result as the child's root object with [`super::roots::put_birth_root`] before creating
     /// the child's head.
     pub async fn fork_cold(&mut self, parent: &ColdImage, child: &str, cap: Option<Timestamp>) -> Result<ColdImage> {
+        self.cold_fork_point(parent, child, cap).await?.cold(self.options.database)
+    }
+
+    /// Writes the declared-loss successor's fork root before the cell publishes its head.
+    pub async fn fork_lost(&mut self, parent: &ColdImage, child: Uuid) -> Result<ColdImage> {
+        let point = self.cold_fork_point(parent, &child.to_string(), None).await?;
+        let cold = ColdImage::of(&ColdRoot::Fork(ForkRoot {
+            parent: self.options.database, at: point.at, root: point.root, cut: ForkCut::DeclaredLoss, depth: point.depth,
+        }))?;
+        super::roots::put_birth_root(self.store.as_ref(), child, &cold).await?;
+        Ok(cold)
+    }
+
+    async fn cold_fork_point(&mut self, parent: &ColdImage, child: &str, cap: Option<Timestamp>) -> Result<ForkPoint> {
         Box::pin(async move {
             let ColdRoot::Root(root) = parent.decode()? else {
                 return Err(Anomaly::unsupported("rtdb/fork-unrooted", "A database forks once it has a root of its own"));
@@ -280,8 +295,7 @@ impl MultiDatabase {
             if cap.is_some_and(|cap| cap < range.from) {
                 return Err(basis_retired());
             }
-            let point = ForkPoint { at: point.0, root: point.1, cap: cap.filter(|cap| *cap < range.through), depth };
-            point.cold(self.options.database)
+            Ok(ForkPoint { at: point.0, root: point.1, cap: cap.filter(|cap| *cap < range.through), depth })
         }).await
     }
 }

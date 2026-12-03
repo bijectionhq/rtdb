@@ -3468,6 +3468,22 @@ async fn a_live_sibling_that_still_reaches_an_ended_parents_copy_keeps_it_and_is
 }
 
 #[tokio::test]
+async fn a_declared_loss_root_requires_its_exact_successor_record() {
+    use crate::{ColdRoot, ForkCut, ForkRoot};
+
+    let cell = Cell::new();
+    let fork = ForkRoot { parent: DATABASE, at: 7, root: [1; 32], cut: ForkCut::Head, depth: 1 };
+    let ordinary = ColdRoot::Fork(fork);
+    let loss = ColdRoot::Fork(ForkRoot { cut: ForkCut::DeclaredLoss, ..fork });
+    assert!(cell.storage.admits_cold_root(CHILD, &ordinary).await.unwrap());
+    assert!(!cell.storage.admits_cold_root(CHILD, &loss).await.unwrap());
+
+    cell.storage.declare_lost(DATABASE, CHILD).await.unwrap();
+    assert!(cell.storage.admits_cold_root(CHILD, &loss).await.unwrap());
+    assert!(!cell.storage.admits_cold_root(SIBLING, &loss).await.unwrap());
+}
+
+#[tokio::test]
 async fn an_erase_in_a_lost_databases_successor_reaches_the_forks_taken_before_the_loss() {
     let (cell, mut child, sibling, copies, destroy_at) = erased_after_the_parent_ended(true, 1).await;
     let mut sibling = sibling.expect("the sibling");

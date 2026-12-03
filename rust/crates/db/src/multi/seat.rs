@@ -115,7 +115,7 @@ impl MultiDatabase {
         }
         let first = match cold {
             ColdRoot::Fork(fork) if self.state().head == Lsn(0) => Some(rtdb_format::journal::Record::Forked {
-                parent: fork.parent, at: fork.at, root: fork.root, cap: fork.cap.map(|cap| cap.0),
+                parent: fork.parent, at: fork.at, root: fork.root, cap: fork.cap().map(|cap| cap.0),
             }),
             _ => None,
         };
