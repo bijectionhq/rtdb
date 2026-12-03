@@ -200,10 +200,9 @@ Its frame agreement theorem assumes the compared frames do not collide under the
 The four controls remove the sequence, record kind, fingerprint, or queue-head requirement.
 Verus checks the exact production pending-sequence predicate and rejects defaulting an absent sequence to zero or treating a later sequence as equal. [Lean model](../../verification/lean/ReadBackIdentity.lean) · [Verus study](../../verification/verus/readback_identity/area.json)
 
-A second Lean model proves that, under FIFO durability and delivery within one term, the transaction queue is the concatenation of the held read-backs, unread durable transactions and transactions awaiting durability.
-The oldest held transaction is then the pending head.
-Publishing consumes that head, and ending the term preserves the published prefix and the durable replay candidates while dropping the local pending queue.
-The model projects out control frames and leaves admission of replay candidates to the term fence. [Lean queue model](../../verification/lean/QueuedReadBack.lean)
+The legacy queue model derived the pending head from FIFO durability and delivery within one term.
+The resolver laws prove that publishing consumes the confirmed staged head and that discarding staging preserves the applied prefix.
+Admission of durable replay candidates remains a term-fence obligation. [Lean resolver laws](../../verification/rtdb/RTDB/Core/Resolve.lean)
 
 The native regressions exercise the appender and driver with an absent transaction ID at transaction zero, changed transaction metadata and error bytes, a control or unrecognized body at a pending transaction's sequence, a missing append or staged head, and a changed table payload or sequence fetched behind an oversized envelope.
 They check that a rejected record leaves the transaction's partition state, catalog effects and applied progress untouched.
@@ -211,10 +210,10 @@ The positive oversized case reaches the original caller with the corresponding t
 
 The native interleaving regressions confirm a transaction while the provider's enqueue call still holds back its receipt, and reject a changed frame while an in-flight resolution owns the resolver queue.
 The second regression checks that demotion has no mismatched held transaction to replay.
-Lean checks a single pending write across all schedules of stamping, provider visibility, receipt, delivery and term end.
-The model admits a valid frame before the receipt arrives, prevents a changed frame from becoming held or imported, and prevents a frame made visible after term end from applying in the ended term. [Lean interleaving model](../../verification/lean/ReadBackInterleaving.lean) · [Native interleaving regressions](../../rust/crates/replication/src/tests.rs)
+The resolver laws allow matching read-back to publish before the append reply and prove that discarded staging refuses further read-back.
+The acknowledgment law requires a positive position at or below both the durable and applied watermarks, with read-back confirmed. [Lean resolver laws](../../verification/rtdb/RTDB/Core/Resolve.lean) · [Lean acknowledgment law](../../verification/rtdb/RTDB/Read/Ack.lean) · [Native interleaving regressions](../../rust/crates/replication/src/tests.rs)
 
-End-to-end refinement still needs the concurrent appender and driver to refine the queue model, including a provider append that becomes durable after cancellation and replay through a later term.
+End-to-end refinement still needs to connect the concurrent appender and driver to these laws, including a provider append that becomes durable after cancellation and replay through a later term.
 The frame check applies to the native driver when it admits read-back at the current leader's term.
 The Kotlin path checks the transaction ID against the staged head before applying that head's catalog operation.
 A JVM regression supplies an attach in a read-back with no matching staged transaction and checks that the catalog and applied progress stay unchanged.
