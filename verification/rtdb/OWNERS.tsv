@@ -795,6 +795,8 @@ verification/rtdb/evidence/W2-postgres-resume-transport.md	r-w2-replication
 verification/rtdb/evidence/W2-positional-table-drop.md	r-w2-replication
 verification/rtdb/evidence/W2-table-drop-encoding-bound.md	r-w2-replication
 verification/rtdb/evidence/W2-simulation-dst-graph.md	r-w2-replication
+verification/rtdb/evidence/W2-catalog-checkpoint-debug.md	r-w2-replication
+verification/rtdb/evidence/W2-catalog-checkpoint-debug-reverse.md	r-w2-replication
 verification/rtdb/evidence/EG-W3-7.md	r-w10-system
 verification/rtdb/evidence/EG-W3-9.md	r-w9-retire-docs
 verification/rtdb/evidence/EG-W4-*	r-w3-reclaim
