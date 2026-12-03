@@ -57,9 +57,15 @@ impl Ledger {
     }
 
     /// A register under `base` in any store whose puts are create-only: revision `n` is the object `base/<n>`, and
-    /// creating the next revision is the compare-and-swap.
+    /// creating the next revision is the compare-and-swap. Its writes never delete, so a writer whose store refuses
+    /// deletes can use it; the revisions it supersedes stay until a [`Self::pruning_in_store`] writer removes them.
     pub fn in_store(store: Arc<dyn crate::ObjectStore>, base: ObjectKey) -> Self {
-        Self(Arc::new(StoreLedger { store, base }))
+        Self(Arc::new(StoreLedger { store, base, prune: false }))
+    }
+
+    /// As [`Self::in_store`], and each write also deletes the revisions below the one it replaced.
+    pub fn pruning_in_store(store: Arc<dyn crate::ObjectStore>, base: ObjectKey) -> Self {
+        Self(Arc::new(StoreLedger { store, base, prune: true }))
     }
 
     pub fn local(store: &LocalStore) -> Self {
@@ -339,6 +345,7 @@ impl Backend for LocalLedger {
 struct StoreLedger {
     store: Arc<dyn crate::ObjectStore>,
     base: ObjectKey,
+    prune: bool,
 }
 
 impl StoreLedger {
@@ -393,7 +400,7 @@ impl Backend for StoreLedger {
             Err(error) => Err(error.into()),
         };
         observe_cas(context.as_ref(), expected_revision, next, &result);
-        if result.as_ref().is_ok_and(|committed| *committed) {
+        if self.prune && result.as_ref().is_ok_and(|committed| *committed) {
             for old in self.revisions().await?.into_iter().take_while(|old| *old < expected_revision) {
                 match self.store.delete(&self.key(old)?).await {
                     Ok(()) | Err(Error::MissingObject(_)) => {}

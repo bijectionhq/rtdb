@@ -7,6 +7,9 @@
 //! workers and caches add session leases, and a live lease naming a key refuses its grant.
 //!
 //! The register is sealed under the caller's cipher, which binds every revision to the register's name.
+//!
+//! Only a [`KeyLedger`], the holder's or the collector's, prunes the revisions it supersedes; a [`LeaseLedger`] writes
+//! leases with create-only puts, so a worker or a drill whose store refuses deletes can hold one.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -40,6 +43,21 @@ pub struct LeasedRoot {
     pub inc: uuid::Uuid,
     pub through: u64,
     pub digest: [u8; 32],
+}
+
+/// A session's writer of one database's register: it adds, renews and ends leases, and nothing else, and never
+/// deletes a revision.
+pub struct LeaseLedger(KeyLedger);
+
+impl LeaseLedger {
+    pub fn database(store: Arc<dyn ObjectStore>, domain: &str, inc: uuid::Uuid, cipher: Arc<Cipher>) -> Result<Self> {
+        let name = format!("data/{domain}/ledger/{}", inc.simple());
+        Ok(Self(KeyLedger { storage: Ledger::in_store(store, ObjectKey::new(name.clone())?), name, cipher }))
+    }
+
+    pub async fn lease(&self, session: [u8; 16], lease: SessionLease) -> Result<()> { self.0.lease(session, lease).await }
+
+    pub async fn end_lease(&self, session: [u8; 16]) -> Result<()> { self.0.end_lease(session).await }
 }
 
 /// What a grant request found.
@@ -79,7 +97,7 @@ impl KeyLedger {
     }
 
     fn open(store: Arc<dyn ObjectStore>, name: String, cipher: Arc<Cipher>) -> Result<Self> {
-        Ok(Self { storage: Ledger::in_store(store, ObjectKey::new(name.clone())?), name, cipher })
+        Ok(Self { storage: Ledger::pruning_in_store(store, ObjectKey::new(name.clone())?), name, cipher })
     }
 
     /// Records `key` as allocated by `producer`, so that only `producer` releases it; idempotent.
@@ -338,6 +356,22 @@ mod tests {
     }
 
     const HOLDER: Incarnation = Incarnation([1; 32]);
+
+    #[tokio::test]
+    async fn a_lease_writer_leaves_superseded_revisions_for_the_holder_to_prune() {
+        let store = Arc::new(MemoryStore::default());
+        let shared: Arc<dyn ObjectStore> = Arc::clone(&store) as Arc<dyn ObjectStore>;
+        let worker = LeaseLedger::database(Arc::clone(&shared), "test", uuid::Uuid::from_u128(7), Arc::new(Cipher::new(&[9; 32]).unwrap())).unwrap();
+        let revisions = || async {
+            store.list(Some(&ObjectKey::new(format!("data/test/ledger/{}", uuid::Uuid::from_u128(7).simple())).unwrap())).await.unwrap().len()
+        };
+        for expires in 1..=3 {
+            worker.lease([1; 16], SessionLease { expires: Timestamp(expires), roots: BTreeSet::new(), keys: BTreeSet::new() }).await.unwrap();
+        }
+        assert_eq!(revisions().await, 3, "a lease writer never deletes");
+        ledger(&store).end_lease([1; 16]).await.unwrap();
+        assert!(revisions().await < 4, "the holder's write prunes what it superseded");
+    }
 
     #[tokio::test]
     async fn concurrent_writers_retry_on_conflict_and_keep_both_changes() {
