@@ -3,6 +3,7 @@ import RTDB.Repr.Catalog.Bounded
 import RTDB.Repr.Catalog.BoundedControls
 import RTDB.Repr.Catalog.CheckpointManifest
 import RTDB.Repr.Catalog.LiveContents
+import RTDB.Repr.Catalog.Pages
 import RTDB.Repr.Catalog.PublicationObservation
 import RTDB.Repr.Catalog.RangeRefinement
 import RTDB.Repr.Catalog.Representation
