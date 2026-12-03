@@ -41,6 +41,10 @@ impl Holders for Agent {
     fn activate(&self, inc: Inc) -> port::Fut<'_, Activation> {
         Box::pin(Agent::activate(self, inc))
     }
+
+    fn declare_lost(&self, from: Inc, successor: Inc) -> port::Fut<'_, ()> {
+        Box::pin(async move { self.residences().storage().declare_lost(from.0, successor.0).await })
+    }
 }
 
 /// The lifecycle handler of a node of `domain`, acting through `agent`.

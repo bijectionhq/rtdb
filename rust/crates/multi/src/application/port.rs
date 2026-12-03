@@ -130,4 +130,8 @@ pub struct RestorableRange {
 /// This node's agent: the one `activate` path.
 pub trait Holders: Send + Sync {
     fn activate(&self, inc: Inc) -> Fut<'_, Activation>;
+    /// Records in the storage domain that `from` was declared lost and is succeeded by `successor`
+    /// (`DomainStorage::declare_lost`, `lost/<from>`): erasure scope then follows the loss. Idempotent for the same
+    /// successor; refuses `rtdb.multi/lost-successor` for another. A declared loss writes it before its decision.
+    fn declare_lost(&self, from: Inc, successor: Inc) -> Fut<'_, ()>;
 }

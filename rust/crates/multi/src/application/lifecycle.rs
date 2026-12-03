@@ -471,6 +471,8 @@ impl Lifecycle {
                         "The salvaged incarnation's log does not exist in this pool",
                     ));
                 }
+                // The erasure-scope record comes before the decision: if it cannot be written, nothing is salvaged.
+                self.holders.declare_lost(from.into(), to.into()).await?;
                 self.begin(name, Some(&observed), observed.value.salvaging(to, cut, lost)?, self.timing.lifecycle).await?;
                 from
             }
