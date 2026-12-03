@@ -1,66 +1,30 @@
 {
   "defaults": {
     "tool": "tlc",
-    "config": "verification/tla/ReaderIO.cfg",
-    "source": "verification/tla/ReaderIO.tla"
+    "source": "verification/tla/RTDBReclaim.tla"
   },
   "cases": [
     {
-      "order": 462,
-      "name": "tlc-bounded-reader-io"
+      "name": "tlc-bounded-reader-io",
+      "config": "verification/tla/RTDBReclaim-reader.cfg",
+      "order": 462
     },
     {
-      "order": 463,
       "name": "tlc-pinned-reader-io",
-      "mutation": {
-        "find": "Mode = \"lease\"",
-        "replace": "Mode = \"pin\""
-      }
+      "config": "verification/tla/RTDBReclaim-authority.cfg",
+      "order": 463
     },
     {
-      "order": 464,
-      "name": "tlc-reader-io-raw-clock",
-      "violation": "InflightHasObject",
-      "mutation": {
-        "find": "Mode = \"lease\"",
-        "replace": "Mode = \"raw_clock\""
-      }
-    },
-    {
-      "order": 465,
-      "name": "tlc-reader-io-inclusive-deadline",
-      "violation": "InflightHasObject",
-      "mutation": {
-        "find": "Mode = \"lease\"",
-        "replace": "Mode = \"inclusive_deadline\""
-      }
-    },
-    {
-      "order": 466,
-      "name": "tlc-reader-io-overruns",
-      "violation": "InflightHasObject",
-      "mutation": {
-        "find": "Mode = \"lease\"",
-        "replace": "Mode = \"unbounded_io\""
-      }
-    },
-    {
-      "order": 467,
       "name": "tlc-reader-io-release-on-close",
-      "violation": "InflightHasObject",
-      "mutation": {
-        "find": "Mode = \"lease\"",
-        "replace": "Mode = \"release_during_io\""
-      }
+      "config": "verification/tla/RTDBReclaim-reader-close-loses-hold.cfg",
+      "violation": "RetainsAdmittedIO",
+      "order": 467
     },
     {
-      "order": 468,
       "name": "tlc-reader-io-failover-loses-pin",
-      "violation": "InflightHasObject",
-      "mutation": {
-        "find": "Mode = \"lease\"",
-        "replace": "Mode = \"forget_pin_on_failover\""
-      }
+      "config": "verification/tla/RTDBReclaim-reader-install-loses-hold.cfg",
+      "violation": "RetainsAdmittedIO",
+      "order": 468
     }
   ]
 }

@@ -1,49 +1,37 @@
 {
   "defaults": {
     "tool": "tlc",
-    "config": "verification/tla/ReclamationAuthority.cfg",
-    "source": "verification/tla/ReclamationAuthority.tla"
+    "source": "verification/tla/RTDBReclaim.tla"
   },
   "cases": [
     {
-      "order": 477,
-      "name": "tlc-reclamation-authority"
+      "name": "tlc-reclamation-authority",
+      "config": "verification/tla/RTDBReclaim-authority.cfg",
+      "order": 477
     },
     {
-      "order": 478,
       "name": "tlc-reclamation-one-reader",
+      "config": "verification/tla/RTDBReclaim-authority-ignores-second-reader.cfg",
       "violation": "ReaderDependenciesAvailable",
-      "mutation": {
-        "find": "Mode = \"normal\"",
-        "replace": "Mode = \"one_reader\""
-      }
+      "order": 478
     },
     {
-      "order": 479,
       "name": "tlc-reclamation-stale-after-authorization",
+      "config": "verification/tla/RTDBReclaim-authority-admits-stale.cfg",
       "violation": "ReaderDependenciesAvailable",
-      "mutation": {
-        "find": "Mode = \"normal\"",
-        "replace": "Mode = \"allow_stale\""
-      }
+      "order": 479
     },
     {
-      "order": 480,
       "name": "tlc-reclamation-reuse-path",
+      "config": "verification/tla/RTDBReclaim-authority-reuses-generation-path.cfg",
       "violation": "CurrentGenerationAvailable",
-      "mutation": {
-        "find": "Mode = \"normal\"",
-        "replace": "Mode = \"reuse_path\""
-      }
+      "order": 480
     },
     {
-      "order": 481,
       "name": "tlc-reclamation-reachable",
-      "violation": "OldGenerationNeverDeleted",
-      "mutation": {
-        "find": "INVARIANTS TypeOK ReaderDependenciesAvailable CurrentGenerationAvailable",
-        "replace": "INVARIANT OldGenerationNeverDeleted"
-      }
+      "config": "verification/tla/RTDBReclaim-authority-old-deletion-witness.cfg",
+      "violation": "OldGenerationRetainedAfterDrain",
+      "order": 481
     }
   ]
 }

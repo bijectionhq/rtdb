@@ -1,49 +1,37 @@
 {
   "defaults": {
     "tool": "tlc",
-    "config": "verification/tla/CollectorTurnover.cfg",
-    "source": "verification/tla/CollectorTurnover.tla"
+    "source": "verification/tla/RTDBReclaim.tla"
   },
   "cases": [
     {
-      "order": 824,
       "name": "tlc-collector-turnover-reuse-observation",
-      "violation": "WaitsForOwnObservation",
-      "mutation": {
-        "find": "Mutation = \"none\"\nINVARIANTS WaitsForOwnObservation RetainsAdmittedIO",
-        "replace": "Mutation = \"reuse_observation\"\nINVARIANT WaitsForOwnObservation"
-      }
+      "config": "verification/tla/RTDBReclaim-no-epoch-fence.cfg",
+      "violation": "EpochFencesGrants",
+      "order": 824
     },
     {
-      "order": 825,
       "name": "tlc-collector-turnover-reader-retention",
+      "config": "verification/tla/RTDBReclaim-reader-install-loses-hold.cfg",
       "violation": "RetainsAdmittedIO",
-      "mutation": {
-        "find": "Mutation = \"none\"\nINVARIANTS WaitsForOwnObservation RetainsAdmittedIO",
-        "replace": "Mutation = \"reuse_observation\"\nINVARIANT RetainsAdmittedIO"
-      }
+      "order": 825
     },
     {
-      "order": 826,
       "name": "tlc-collector-turnover-restart-window",
-      "violation": "temporal:ExpiryProgress",
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"restart_window\""
-      }
+      "config": "verification/tla/RTDBReclaim-withhold-settlement.cfg",
+      "violation": "SettlementEnabled",
+      "order": 826
     },
     {
-      "order": 827,
-      "name": "tlc-collector-turnover"
+      "name": "tlc-collector-turnover",
+      "config": "verification/tla/RTDBReclaim-turnover.cfg",
+      "order": 827
     },
     {
-      "order": 828,
       "name": "tlc-collector-turnover-reclaim-witness",
-      "violation": "NeverReclaimsWithChangedClockOrigin",
-      "mutation": {
-        "find": "INVARIANTS WaitsForOwnObservation RetainsAdmittedIO",
-        "replace": "INVARIANT NeverReclaimsWithChangedClockOrigin"
-      }
+      "config": "verification/tla/RTDBReclaim-successor-settlement-witness.cfg",
+      "violation": "action:SuccessorCannotFinish",
+      "order": 828
     }
   ]
 }

@@ -769,9 +769,9 @@ tlc-read-index-trim-loses-witness
 tlc-read-index-unbound-digest
 tlc-readback
 tlc-reader-io-failover-loses-pin
-tlc-reader-io-inclusive-deadline
-tlc-reader-io-overruns
-tlc-reader-io-raw-clock
+# Retired clock-only reader control under reclamation section 3.2 and RL-15: tlc-reader-io-inclusive-deadline
+# Retired clock-only reader control under reclamation section 3.2 and RL-15: tlc-reader-io-overruns
+# Retired clock-only reader control under reclamation section 3.2 and RL-15: tlc-reader-io-raw-clock
 tlc-reader-io-release-on-close
 tlc-receipted-checkpoint-handoff-gap
 tlc-receipted-checkpoint-no-startup-suffix
