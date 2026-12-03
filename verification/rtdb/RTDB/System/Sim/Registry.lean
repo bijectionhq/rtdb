@@ -1,4 +1,4 @@
-import RTDB.System.Sim.Faults
+import RTDB.System.Sim.Closure
 
 set_option autoImplicit false
 
@@ -52,6 +52,26 @@ def Stage.name : Stage → String
 
 private def constructorName {α : Type} [Repr α] (value : α) : String :=
   ((reprStr value).splitOn ".").getLast!
+
+def Phase.name (phase : Phase) : String :=
+  constructorName phase
+
+def redTargets : List Cell :=
+  (gatingCells ⟨.legacy, []⟩).filter fun (cls, _) =>
+    cls == .route || cls == .reconciler || cls == .slowNode
+
+def planningTargets (campaign : Campaign) : String :=
+  let singles := (gatingCells campaign).map fun (cls, phase) =>
+    s!"cell\t{phase.name}\t{cls.name}"
+  let pairs := (gatingPairs campaign).map fun pair =>
+    s!"pair\t{pair.phase.name}\t{pair.first.name}\t{pair.second.name}"
+  let red := if campaign.readiness == .red then
+      redTargets.map (fun (cls, phase) => s!"red\t{phase.name}\t{cls.name}")
+    else []
+  String.intercalate "\n" (["rtdb-cell-targets-v1"] ++ singles ++ pairs ++ red) ++ "\n"
+
+example : (.route, .takeover) ∈ redTargets := by decide
+example : (.custodian, .takeover) ∉ redTargets := by decide
 
 private def markdownRow (spec : ClassSpec) : String :=
   let scopes := spec.scopes.map fun scope =>

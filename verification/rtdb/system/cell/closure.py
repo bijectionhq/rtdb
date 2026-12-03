@@ -17,11 +17,15 @@ def main() -> int:
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--emit-registry", action="store_true")
     mode.add_argument("--check-registry", action="store_true")
+    mode.add_argument("--emit-targets", choices=("phase1a-red", "phase1a", "phase1b"))
     args = parser.parse_args()
     lake = os.environ.get("RTDB_LAKE", str(Path.home() / ".elan/bin/lake"))
-    rendered = subprocess.check_output(
-        [lake, "env", "lean", "--run", "RTDB/System/Sim/RegistryMain.lean"], cwd=PACKAGE
-    )
+    command = [lake, "env", "lean", "--run", "RTDB/System/Sim/RegistryMain.lean"]
+    if args.emit_targets:
+        rendered = subprocess.check_output([*command, "targets", args.emit_targets], cwd=PACKAGE)
+        sys.stdout.buffer.write(rendered)
+        return 0
+    rendered = subprocess.check_output(command, cwd=PACKAGE)
     if args.emit_registry:
         REGISTRY.write_bytes(rendered)
         return 0
