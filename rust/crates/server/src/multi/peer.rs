@@ -809,7 +809,9 @@ mod tests {
     fn a_forwarded_frame_carries_the_exact_canonical_request() {
         let transaction = Transact {
             key: vec![3; 16], require: Vec::new(), window: Default::default(), guards: Vec::new(),
-            ops: vec![rtdb_tx::transact::Op::DropBranch { branch: "child".into() }], otherwise: Vec::new(),
+            ops: vec![rtdb_tx::transact::Op::Erase {
+                table: rtdb_types::TableRef::new("public", "docs"), ids: vec![rtdb_types::EntityId::Integer(1)],
+            }], otherwise: Vec::new(),
             requires: Vec::new(), custody_request_digest: None, request_memory: None,
         };
         let canonical = transaction.canonical_request().unwrap();
