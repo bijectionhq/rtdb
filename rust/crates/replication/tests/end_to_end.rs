@@ -14,7 +14,7 @@ use rtdb_format::{
 };
 use rtdb_index::{PartitionState, catalog::{BoundedCatalog, Decision, Limits}};
 use rtdb_maintenance::{CatalogSource, CompactionDriver, CompactionPublisher, MergeConfig, SegmentCompactor};
-use rtdb_replication::{ChangedBatch, INSTALL_REFUSED, NativeServingHandle, ReplicationConfig, ReplicationHandle};
+use rtdb_replication::{ChangedBatch, INSTALL_REFUSED, NativeServingHandle, REPLAY_BOUNDED, ReplicationConfig, ReplicationHandle};
 use rtdb_storage::log::Log;
 use rtdb_temporal::time_map::batches_table;
 use rtdb_tx::{SourceTransaction, SubmitOptions, TxOp};
@@ -134,6 +134,30 @@ async fn the_change_feed_from_files_reads_the_same_batches_across_a_compaction()
     assert_eq!(after_first.iter().map(|batch| Pos(batch.cut.basis.position())).collect::<Vec<_>>(), written[1..]);
     assert_eq!(after_first[0].previous, all[0].cut, "the cut before the range is the first batch's, read from the compacted file");
     running.stop().await;
+}
+
+#[tokio::test]
+async fn a_quarantined_open_serves_the_state_before_its_poisoned_record_and_refuses_writes() {
+    let harness = Harness::new();
+    let running = harness.start().await;
+    let rooted = running.write(&harness, "INSERT INTO docs (_id, text) VALUES (1, 'in the root')").await.unwrap();
+    running.flush(&harness, rooted).await;
+    running.write(&harness, "INSERT INTO docs (_id, text) VALUES (2, 'after the root')").await.unwrap();
+    let good = documents(&running.head(), &running.storage, &harness.memory, &docs()).await;
+    assert_eq!(good.len(), 2);
+    running.stop().await;
+
+    let poison = harness.replica.enqueue(bytes::Bytes::from_static(b"not a replica record"), harness.tick()).await.unwrap()
+        .durable().await.unwrap();
+    let poison = Pos::from_zero_based_offset(poison.offset.0).unwrap();
+    assert!(harness.open().await.is_err(), "replaying everything reads the poisoned record");
+
+    let quarantined = harness.follow_through(Pos(poison.0 - 1)).await;
+    assert_eq!(documents(&quarantined.head(), &quarantined.storage, &harness.memory, &docs()).await, good,
+        "the last good state is the root and the records above it, short of the poison");
+    let refused = quarantined.write(&harness, "INSERT INTO docs (_id, text) VALUES (3, 'refused')").await.unwrap_err();
+    assert_eq!(refused.code, REPLAY_BOUNDED);
+    quarantined.stop().await;
 }
 
 #[tokio::test]

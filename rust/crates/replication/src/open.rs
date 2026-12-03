@@ -41,6 +41,16 @@ pub struct Announced {
     pub announce: Announce,
 }
 
+/// How far an open replays the retained log above its root.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Replay {
+    /// Every retained record, and then whatever is appended: a database that may write or follow its writer.
+    All,
+    /// The records at or below this position and no later one, so a quarantined database serves the state just before
+    /// the record it could not fold. The open installs the newest root announced at or below it.
+    Through(Pos),
+}
+
 /// A database opened from its catalog root, ready to replay the retained log.
 pub struct RecoveredPartition {
     pub partition: Arc<PartitionState>,
@@ -50,6 +60,7 @@ pub struct RecoveredPartition {
     pub fence: TermFence,
     replay_after: ReplicaPosition,
     replay_tail: Option<PreparedReplay>,
+    replay_through: Option<ReplicaPosition>,
 }
 
 struct PreparedReplay {
@@ -88,6 +99,11 @@ impl RecoveredPartition {
         self.replay_after
     }
 
+    /// The last replica position a `Replay::Through` open folds; `None` when it replays everything.
+    pub(crate) fn replay_through(&self) -> Option<ReplicaPosition> {
+        self.replay_through
+    }
+
     /// Selects initial source progress for the configured log epoch while retaining persisted identities.
     pub fn with_source_floor(mut self, source_floor: SourcePosition) -> Self {
         self.progress.source_position = self.progress.source_position.max(source_floor);
@@ -105,12 +121,21 @@ pub async fn open_from_root(
     cache: Arc<PageCache>,
     config: TrieConfig,
     limits: FoldMetaLimits,
+    replay: Replay,
     cancellation: &CancellationToken,
 ) -> Result<RecoveredPartition> {
     let work = async {
         let kernel = legacy_incarnation(uuid::Uuid::from_bytes(incarnation));
         let after = logs.retained_replica_start().await?;
+        let replay_through = match replay {
+            Replay::All => None,
+            Replay::Through(through) => Some(replica_position(through, logs)?),
+        };
         let observed = logs.latest_replica_position()?;
+        if replay_through.is_some_and(|through| through < after) {
+            return Err(invalid("The replay bound precedes the retained log"));
+        }
+        let observed = replay_through.map_or(observed, |through| observed.min(through));
         if observed < after {
             return Err(invalid("The observed replica head precedes the retained prefix"));
         }
@@ -191,6 +216,7 @@ pub async fn open_from_root(
             fence,
             replay_after: after,
             replay_tail: None,
+            replay_through,
         };
         if after < observed {
             recovered.replay_tail = logs.recovery_tail(after).await?.map(|tail| PreparedReplay {
@@ -387,6 +413,12 @@ async fn recovery_head(replay: &mut dyn LogReplayTail) -> Result<ReplayHead> {
     }
 }
 
+/// The replica position of the record at kernel position `at`: the inverse of `kernel_position`.
+fn replica_position(at: Pos, logs: &PartitionLogs) -> Result<ReplicaPosition> {
+    let offset = i64::try_from(at.0).map_err(|_| invalid("The replay bound exceeds the log"))? - 1;
+    Ok(ReplicaPosition::from_epoch_offset(logs.replica_epoch, offset)?)
+}
+
 /// The kernel position of a replica record.
 pub(crate) fn kernel_position(position: ReplicaPosition, logs: &PartitionLogs) -> Result<Pos> {
     Pos::from_zero_based_offset(position.after_offset(logs.replica_epoch))
@@ -486,6 +518,7 @@ mod tests {
             PageCache::new(MemoryBudget::new(1 << 20)),
             TrieConfig::default(),
             FoldMetaLimits::default(),
+            Replay::All,
             &CancellationToken::new(),
         )
         .await

@@ -90,6 +90,7 @@ async fn recover(logs: &Arc<rtdb_replication::PartitionLogs>) -> rtdb_replicatio
         PageCache::new(MemoryBudget::new(1 << 24)),
         rtdb_trie::TrieConfig::default(),
         FoldMetaLimits::default(),
+        rtdb_replication::Replay::All,
         &tokio_util::sync::CancellationToken::new(),
     )
     .await

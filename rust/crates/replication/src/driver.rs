@@ -65,6 +65,8 @@ pub type ReplicationClock = Arc<dyn Fn() -> Timestamp + Send + Sync>;
 
 // The deployed clocks use the same UTC uncertainty budget as Multi.
 const SERVING_CLOCK_UNCERTAINTY_MICROS: i64 = 250_000;
+/// A write refused by a partition opened with `Replay::Through`.
+pub const REPLAY_BOUNDED: &str = "rtdb.replication/replay-bounded";
 
 #[async_trait]
 pub trait ServingSearchBuilder: Send + Sync {
@@ -154,6 +156,7 @@ pub struct ReplicationHandle {
     commands: mpsc::Sender<Command>, cancellation: CancellationToken, clock: ReplicationClock,
     partition: Arc<PartitionState>,
     pressure: Arc<Pressure>,
+    replay_through: Option<ReplicaPosition>,
 }
 impl ReplicationHandle {
     pub(crate) fn partition_logs(&self) -> &PartitionLogs { &self.logs }
@@ -167,6 +170,10 @@ impl ReplicationHandle {
     /// The admission point: a request the unannounced budget or the compaction backlog cannot take is refused here,
     /// before it reaches the source log, so it leaves no record, receipt or charge.
     fn admit(&self, batch: usize) -> Result<Admission> {
+        if self.replay_through.is_some() {
+            return Err(Anomaly::new(AnomalyCategory::Unavailable, REPLAY_BOUNDED,
+                "A partition replayed through a fixed position takes no writes"));
+        }
         self.pressure.admit(u64::try_from(batch).unwrap_or(u64::MAX))
     }
     pub async fn submit_source(&self, message: &SourceMessage, timestamp: Timestamp) -> Result<SourcePosition> {
@@ -197,7 +204,8 @@ impl ReplicationHandle {
         self.partition.current_published_snapshot()
     }
     pub(crate) async fn serving_barrier(&self, cancellation: &CancellationToken) -> Result<()> {
-        let required = self.logs.latest_replica_position()?;
+        let latest = self.logs.latest_replica_position()?;
+        let required = self.replay_through.map_or(latest, |through| latest.min(through));
         let mut status = self.watch_status();
         let reached = cancellation.run_until_cancelled(status.wait_for(|status| {
             status.role == Role::Stopped || status.installed.is_some_and(|prefix| prefix.replica >= required)
@@ -536,7 +544,10 @@ pub struct ReplicationDriver {
     applied_prefix: AppliedPrefix,
     installed: Option<InstalledPrefix>,
     first_erasure: Option<CommittedErasure>,
-    fence: TermFence, read_position: ReplicaPosition, claim: Option<AwaitedClaim>, claiming: Option<Claim>,
+    fence: TermFence, read_position: ReplicaPosition,
+    /// Set by a `Replay::Through` open: the last replica position this driver folds.
+    replay_through: Option<ReplicaPosition>,
+    claim: Option<AwaitedClaim>, claiming: Option<Claim>,
     replica_tail: Option<PartitionReplay>, replica_poll: Option<Poll>, replica_head: Option<ReplayHead>,
     leader: Option<LeaderState>, commands: mpsc::Receiver<Command>, status: watch::Sender<DriverStatus>,
     required_append_bytes: Option<u64>,
@@ -569,6 +580,10 @@ impl ReplicationDriver {
             return Err(invalid("Progress monitor does not describe the recovered partition"));
         }
         let read_position = recovered.replica_start();
+        let replay_through = recovered.replay_through();
+        if replay_through.is_some() && config.may_lead {
+            return Err(invalid("A partition replayed through a fixed position cannot lead"));
+        }
         let track_catalog_cut = config.enabled;
         let initial = DriverStatus { role: Role::Following, highest_term: recovered.fence.highest_term(), replica_position: read_position,
             installed: None, first_erasure: None, announced: recovered.announced.clone(), promotion_failure: None,
@@ -579,14 +594,14 @@ impl ReplicationDriver {
         let pressure = Arc::new(Pressure::new(config.limits)?);
         pressure.observe(&recovered.catalog);
         pressure.set_live(recovered.partition.value().live().live_batch_bytes());
-        let handle = ReplicationHandle { logs: Arc::clone(&logs), progress: Arc::clone(&progress), status: receiver, commands: sender, cancellation: cancellation.clone(), clock: Arc::clone(&clock), partition: Arc::clone(&recovered.partition), pressure: Arc::clone(&pressure) };
+        let handle = ReplicationHandle { logs: Arc::clone(&logs), progress: Arc::clone(&progress), status: receiver, commands: sender, cancellation: cancellation.clone(), clock: Arc::clone(&clock), partition: Arc::clone(&recovered.partition), pressure: Arc::clone(&pressure), replay_through };
         let flush_policy = FlushPolicy::for_budget(config.limits.unannounced_bytes, config.flush_max_age);
         let applied_prefix = AppliedPrefix::at(read_position.0);
         let replica_tail = recovered.take_replay_tail(&logs, read_position)?;
         let restart = if config.enabled { progress.prepare_driver_restart() } else { None };
         Ok((handle, Self { config, logs, partition: recovered.partition, progress, fold, flush_policy, pressure,
             restart, resolve, effects, cancellation, clock, track_catalog_cut, recognized_prefix: true, applied_prefix, installed: None, first_erasure: None, fence: recovered.fence,
-            read_position, claim: None, claiming: None, replica_tail, replica_poll: None, replica_head: None, leader: None, commands, status, serving_search: None, serving: None, required_append_bytes: None, placed_slot: None }))
+            read_position, replay_through, claim: None, claiming: None, replica_tail, replica_poll: None, replica_head: None, leader: None, commands, status, serving_search: None, serving: None, required_append_bytes: None, placed_slot: None }))
     }
 
     pub fn with_serving_search(mut self, builder: Arc<dyn ServingSearchBuilder>) -> Self {
@@ -774,6 +789,14 @@ impl ReplicationDriver {
         if self.replica_head.is_none() { return Ok(true); }
         let end = self.logs.latest_replica_position()?;
         while let Some(head) = self.replica_head {
+            if let Some(through) = self.replay_through
+                && ReplicaPosition::from_epoch_offset(self.logs.replica_epoch, head.metadata.offset.0)? > through
+            {
+                // Dropping the tail stops every later poll: nothing past the bound is read, so nothing is folded.
+                self.replica_head = None;
+                self.replica_tail = None;
+                return Ok(true);
+            }
             let tail = self.replica_tail.as_mut().ok_or_else(|| invalid("Prepared replica head has no tail"))?;
             let memory = self.leader.as_ref().and_then(|leader| leader.pending.front())
                 .and_then(|write| write.interactive.as_ref()).map_or(self.logs.memory(), |prepared| &prepared.io);

@@ -19,7 +19,7 @@ use rtdb_format::{
 use rtdb_index::{head::HeadState, catalog::PageCache, fold_meta::FoldMetaLimits};
 use rtdb_replication::{
     DatabaseEffects, NativeServingAuthority, NativeServingHandle, PartitionLogs, ProgressMonitor, RecoveredPartition,
-    ReplicationConfig, ReplicationDriver, ReplicationHandle, Role, open_from_root,
+    Replay, ReplicationConfig, ReplicationDriver, ReplicationHandle, Role, open_from_root,
 };
 use rtdb_storage::{
     MemoryStore, ObjectKey, ObjectStore, cache::BufferPool,
@@ -27,7 +27,7 @@ use rtdb_storage::{
 };
 use rtdb_trie::TrieConfig;
 use rtdb_tx::{ChallengeStamps, DecisionClock, ResolveContext, SourceTransaction, StampDecisionClock, SubmitOptions, TransactionAuthorization, TxOp};
-use rtdb_types::{Iid, MemoryBudget, Result, SourcePosition, StorageEpoch, StructFields, TableRef, Timestamp, TransactionKey, Value};
+use rtdb_types::{Iid, MemoryBudget, ReplicaPosition, Result, SourcePosition, StorageEpoch, StructFields, TableRef, Timestamp, TransactionKey, Value, kernel::Pos};
 use tokio_util::sync::CancellationToken;
 
 pub const INCARNATION: [u8; 16] = [7; 16];
@@ -123,16 +123,39 @@ impl Harness {
     /// Opens the partition from its newest announced root, as a restarting node does.
     pub async fn open(&self) -> Result<RecoveredPartition> {
         open_from_root(&self.logs(), INCARNATION, Arc::clone(&self.pages), TrieConfig::default(), FoldMetaLimits::default(),
-            &CancellationToken::new()).await
+            Replay::All, &CancellationToken::new()).await
     }
 
     pub async fn start(&self) -> Running { self.start_with(false).await }
 
     /// Starts a driver, with native serving attached when `serving`, and waits until it leads.
     pub async fn start_with(&self, serving: bool) -> Running {
+        let running = self.run(Replay::All, self.config.clone(), serving).await;
+        let mut status = running.handle.watch_status();
+        tokio::time::timeout(WAIT, async {
+            while !matches!(status.borrow_and_update().role, Role::Leading(_)) { status.changed().await.unwrap(); }
+        }).await.expect("the driver leads");
+        running
+    }
+
+    /// Starts a driver that never leads and folds no record past `through`, as a node opens a quarantined database,
+    /// and waits until it has folded everything up to there.
+    pub async fn follow_through(&self, through: Pos) -> Running {
+        let running = self.run(Replay::Through(through), ReplicationConfig { may_lead: false, ..self.config.clone() }, false).await;
+        let mut status = running.handle.watch_status();
+        let replica = ReplicaPosition::from_epoch_offset(StorageEpoch(0), i64::try_from(through.0).unwrap() - 1).unwrap();
+        tokio::time::timeout(WAIT, async {
+            while !status.borrow_and_update().installed.is_some_and(|installed| installed.replica >= replica) {
+                status.changed().await.unwrap();
+            }
+        }).await.expect("the driver folds through its bound");
+        running
+    }
+
+    async fn run(&self, replay: Replay, config: ReplicationConfig, serving: bool) -> Running {
         let logs = self.logs();
         let recovered = open_from_root(&logs, INCARNATION, Arc::clone(&self.pages), TrieConfig::default(),
-            FoldMetaLimits::default(), &CancellationToken::new()).await.unwrap();
+            FoldMetaLimits::default(), replay, &CancellationToken::new()).await.unwrap();
         let storage = self.storage();
         let partition = Arc::clone(&recovered.partition);
         let progress = ProgressMonitor::new(recovered.progress.clone());
@@ -143,17 +166,13 @@ impl Harness {
             default_tz: "UTC".into(), authorization: Arc::new(AllowRoles), execution_observer: None, tracer: None,
         });
         let clock = Arc::clone(&self.clock);
-        let (handle, mut driver) = ReplicationDriver::new_with_clock(self.config.clone(), logs, recovered, progress, resolve,
+        let (handle, mut driver) = ReplicationDriver::new_with_clock(config, logs, recovered, progress, resolve,
             Arc::new(NoEffects), CancellationToken::new(), Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))).unwrap();
         let serving = if serving {
             let authority = NativeServingAuthority { incarnation: INCARNATION, checkpoints: None };
             Some(driver.attach_native_serving(handle.clone(), authority).await.unwrap())
         } else { None };
         let task = tokio::spawn(driver.run());
-        let mut status = handle.watch_status();
-        tokio::time::timeout(WAIT, async {
-            while !matches!(status.borrow_and_update().role, Role::Leading(_)) { status.changed().await.unwrap(); }
-        }).await.expect("the driver leads");
         Running { handle, serving, partition, storage, task }
     }
 
