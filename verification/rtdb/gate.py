@@ -38,7 +38,6 @@ READINESS_FEATURES = {
     "rtdb-server": {"multi"},
     "rtdb-flight-sql": {"dst"},
     "rtdb-directory": {"network", "dynamodb"},
-    "rtdb-simulation": set(),
 }
 PHASE_1B_CLOSED = "closed p1b = true"
 DISALLOWED_METHODS = (

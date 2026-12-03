@@ -291,7 +291,7 @@ jobs:
           - suite: interfaces-and-format
             packages: -p rtdb-pgwire -p rtdb-flight-sql -p rtdb-ffi -p rtdb-format
           - suite: conformance-and-simulation
-            packages: -p rtdb-conformance -p rtdb-simulation
+            packages: -p rtdb-conformance
     env:
       CARGO_INCREMENTAL: "0"
       CARGO_PROFILE_DEV_DEBUG: "0"

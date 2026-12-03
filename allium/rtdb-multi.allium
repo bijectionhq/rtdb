@@ -315,7 +315,7 @@ contract HostedMulti {
         -- Route readback verifies inclusion of the open activation head and associates its current incarnation and destination with the retained original installation.
         -- The regional serving resolver uses the canonical name to read the activation head and compares the recorded deployment identity.
         -- Its mutually authenticated endpoint returns the cell for an open binding. A regional wake must also retain its verified first writer epoch.
-        -- Regional Flight ingress forwards to this cell. A cached route never grants serving authority.
+        -- A cached route never grants serving authority.
 
     @invariant DynamoAdmissionSlotsAreConserved
         -- The installed cell limit equals the sum of occupied legacy slots and the capacity assigned to all admission shards.
@@ -340,7 +340,7 @@ contract HostedMulti {
 
     @invariant DirectoryOnlyAssigns
         -- The directory gives preference to one compute member.
-        -- The hosted gateway routes reads and writes to the current writer.
+        -- The edge splices a client to a node it ranks for the database; only the node that writes it, or wakes it, serves it.
         -- Only a writer with the current sealed epoch and RTDB lease can commit to the stream.
         -- The controller checks member liveness independently of planned placement moves.
         -- A confirmed member loss wakes the placement pass, which also refreshes on its own cadence.
@@ -446,11 +446,13 @@ contract HostedMulti {
         -- Certified replay on a repaired successor can advance the pin to its exact, later placement while preserving the original custody.
         -- Signed terminal evidence authorizes the caller to clear only the matching pin.
 
-    @invariant GatewayReplayHandshake
-        -- The Pgwire gateway requires the bounded replay permit protocol on its first and replacement backend connections.
-        -- Recovery decisions from backend errors use the private structured anomaly code.
-        -- After an ambiguous writer failure, only a single unanswered simple query with an unexpired permit or non-executing setup frames can be replayed.
-        -- The replacement acknowledges the original key before the gateway forwards a keyed pending command.
+    @invariant EdgeIsALayer4Splice
+        -- The edge reads a client's TLS ClientHello without terminating it and resolves the database its SNI's first label names through the cached `route/<cell>/<name>`, `name/<pool>/<name>` and `rank` over `member/<pool>/`, each cache reused for a bounded time.
+        -- It opens TCP to a ranked node's client port, sends the ClientHello bytes it buffered, and splices both directions; it holds no certificate and parses no pgwire or Flight SQL.
+        -- The node terminates the client's TLS with a certificate for the database's name, and serves only a database its own pool binds and it writes or wakes; otherwise it closes before it answers.
+        -- A node that closes before answering has seen only the ClientHello, so the edge offers the same bytes to the next ranked node; after `k` refusals it forgets the route and closes the client, which reconnects.
+        -- Once a node has answered, the edge only copies bytes: a database that moves ends its clients' connections, and they reconnect through the edge.
+        -- A client that opens with pgwire's `SSLRequest` is closed: pgwire clients connect with direct TLS.
 
     @invariant PrivateControlMessages
         -- The node control and directory protocols admit only the declared fields of their envelopes and operations.

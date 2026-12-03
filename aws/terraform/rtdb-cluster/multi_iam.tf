@@ -244,11 +244,9 @@ locals {
       { Sid = "LineageKeyUnwrap", Effect = "Allow", Action = "kms:Decrypt", Resource = local.multi_domain_keys, Condition = local.multi_key_context },
     ], local.multi_data_sse)
 
-    # Ingress: no domain storage and no keys. It reads routes, names and members (multi_registers.tf) and nothing
-    # else (A1, A2).
-    ingress = [
-      local.multi_issuance,
-    ]
+    # Ingress: no domain storage, no keys and no certificate. It reads routes, names and members
+    # (multi_registers.tf) and nothing else.
+    ingress = []
 
   }, {})
 
@@ -266,7 +264,7 @@ resource "aws_iam_role" "multi" {
 }
 
 resource "aws_iam_role_policy" "multi" {
-  for_each = local.multi_units
+  for_each = { for key, unit in local.multi_units : key => unit if length(local.multi_role_policy[unit.role]) > 0 }
   name     = "rtdb-${each.value.role}"
   role     = aws_iam_role.multi[each.key].id
   policy   = jsonencode({ Version = "2012-10-17", Statement = local.multi_role_policy[each.value.role] })
@@ -328,8 +326,8 @@ resource "aws_iam_role_policy_attachment" "multi_execution" {
   policy_arn = "arn:${local.multi_partition}:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
 }
 
-# Each service's execution role reads only that service's own secrets: the ingress TLS key is never readable by a
-# node, and the root password never by ingress.
+# Each service's execution role reads only that service's own secrets: ingress reads none, and the client TLS key and
+# root password are the nodes'.
 resource "aws_iam_role_policy" "multi_execution" {
   for_each = { for role, secrets in local.multi_secrets : role => secrets if length(secrets) > 0 }
   name     = "rtdb-${each.key}-secrets"

@@ -3,10 +3,9 @@
 //! Every message is a request the receiver may refuse (R3). There is no shared secret and no token: a receiver
 //! authorizes by the `{node, cell, pool, role}` its peer's certificate names, never by a field the peer chose.
 //!
-//! One connection carries one request. `Connect` and `Activate` are the ingress preamble (SPEC §5.1, A3 and A4): after
-//! an `Accept` the same connection carries the spliced client bytes. `Release` and `Drain` are operator requests to a
-//! node, `Act` the control process's lifecycle act on a node of a pool, and `Admin` an operator's request to the
-//! control process; each is answered once.
+//! One connection carries one request, answered once. `Release` and `Drain` are operator requests to a node, `Act` the
+//! control process's lifecycle act on a node of a pool, and `Admin` an operator's request to the control process.
+//! Client traffic never comes this way: the edge splices it to the node's client front (`front`).
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -23,7 +22,6 @@ use tokio_rustls::{TlsAcceptor, TlsConnector};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
-use crate::session::Vouched;
 
 /// Any byte stream a splice can run over.
 pub trait Transport: AsyncRead + AsyncWrite + Unpin + Send {}
@@ -58,27 +56,8 @@ pub fn own_pool(scope: &Scope) -> Result<rtdb_directory::Pool> {
     })
 }
 
-/// The protocol a splice carries after `Accept`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Protocol { Pgwire, FlightSql }
-
-/// What a spliced connection carries, and whom ingress vouches for on it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Splice { pub protocol: Protocol, pub vouched: Option<VouchedWire> }
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct VouchedWire { pub principal: String, pub read_only: bool }
-
-impl From<&Vouched> for VouchedWire {
-    fn from(vouched: &Vouched) -> Self { Self { principal: vouched.principal.clone(), read_only: vouched.read_only } }
-}
-
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Request {
-    /// A3: serve `inc` if this node holds it. Never activates.
-    Connect { inc: Inc, splice: Splice },
-    /// A4 to A9: activate `inc` here, then serve it. Without a splice (a due obligation), the answer ends the connection.
-    Activate { inc: Inc, splice: Option<Splice> },
     /// Operator: a planned move of `inc` to the node `to` (`Hot{me} → Hot{to}`), or without one a park.
     Release { inc: Inc, to: Option<String> },
     /// A planned move's second half, from the old writer of the same pool once it stopped and fenced its segment:
@@ -103,10 +82,10 @@ pub enum Request {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NodeRef { pub node: String, pub addr: Option<String> }
 
-/// The preamble verdicts: one per ingress action (SPEC §4.3, OD-SP16).
+/// What an activation here answered (SPEC §4.3): a takeover's and a handoff claim's answer too.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Verdict {
-    /// Splice. The bytes that follow on this connection are the client's.
+    /// This node writes the database at head version `epoch`.
     Accept { epoch: u64 },
     /// Try `to`, or, without one, the next candidate.
     Redirect { to: Option<NodeRef> },
@@ -137,8 +116,6 @@ impl Answer {
 /// control process does.
 pub fn admits(peer: &Certified, request: &Request) -> bool {
     match request {
-        Request::Connect { .. } => matches!(peer.role, Role::Ingress | Role::Node),
-        Request::Activate { .. } => matches!(peer.role, Role::Ingress | Role::Node | Role::Control),
         Request::Takeover { .. } | Request::ClaimHandoff { .. } => matches!(peer.role, Role::Node),
         Request::Release { .. } | Request::Drain | Request::Act(_) | Request::Admin(_) => matches!(peer.role, Role::Control),
         Request::Lifecycle(_) => matches!(peer.role, Role::Node | Role::Control),
@@ -194,7 +171,7 @@ impl Dialer {
         }).await.map_err(|_| unreachable(addr))?
     }
 
-    /// Sends one request and reads its answer, leaving the connection open for a splice.
+    /// Sends one request and reads its answer.
     pub async fn request(&self, addr: &str, request: &Request) -> Result<(Answer, PeerStream, Certified)> {
         let (mut stream, peer) = self.dial(addr).await?;
         write_frame(&mut stream, request).await?;
@@ -204,7 +181,7 @@ impl Dialer {
     }
 }
 
-/// What a process does with one verified request. A handler that answers `Accept` owns the stream afterwards.
+/// What a process does with one verified request.
 #[async_trait::async_trait]
 pub trait Handler: Send + Sync + 'static {
     async fn handle(&self, peer: Certified, request: Request, stream: Box<dyn Transport>);

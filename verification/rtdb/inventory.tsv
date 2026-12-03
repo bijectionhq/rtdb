@@ -199,8 +199,8 @@ rust/crates/maintenance/src/retention.rs	reclaim_kernel	verus	retire	r-w3-storag
 rust/crates/multi/src/admin/holder_handoff.rs	holder_handoff	verus	merge	eg-multi-route	writer_session / takeover_policy	design	active
 rust/crates/multi/src/application/disposal/decision.rs	replicated_terminal_disposal	verus	merge	eg-multi-agent	erase_kernel (lane files by W8)	design	active
 rust/crates/multi/src/member_probe.rs	member_probe	verus	merge	eg-multi-route	writer_session / takeover_policy	design	active
-rust/crates/multi/src/replay_admission.rs	replay_admission	verus	retire	eg-multi-agent	tenure session and policy	design	active
-rust/crates/multi/src/replay_deadline.rs	replay_deadline	verus	merge	eg-multi-agent	erase_kernel (lane files by W8)	design	active
+rust/crates/multi/src/replay_admission.rs	replay_admission	verus	retire	eg-multi-agent	tenure session and policy	design	retired
+rust/crates/multi/src/replay_deadline.rs	replay_deadline	verus	merge	eg-multi-agent	erase_kernel (lane files by W8)	design	retired
 rust/crates/node/src/node/owned_changes/group.rs	owned_change_group	verus	retire	eg-multi-serve	retire with the C.4 / D.3 mechanism	design	active
 rust/crates/node/src/node/transaction_evidence.rs	hosted_transaction_evidence	verus	retire	eg-multi-serve	retire with the C.4 / D.3 mechanism	design	active
 rust/crates/node/src/ordered_index/replay_coverage.rs	ordered_replay	verus	keep	eg-multi-serve	RTDB.Recovery / RTDB.Multi	design	active
@@ -1540,12 +1540,12 @@ verification/verus/recovered_writer_activation/laws.rs	-	verus	merge	r-w2-fold	f
 verification/verus/recovered_writer_activation/laws.rs	recovered_writer_activation	verus	merge	r-w2-fold	fold	design	retired
 verification/verus/recovered_writer_activation/proof.rs	-	verus	merge	r-w2-fold	fold	design	retired
 verification/verus/recovered_writer_activation/proof.rs	recovered_writer_activation	verus	merge	r-w2-fold	fold	design	retired
-verification/verus/replay_admission/area.json	-	verus	retire	eg-multi-agent	tenure session and policy	design	active
-verification/verus/replay_admission/area.json	replay_admission	verus	retire	eg-multi-agent	tenure session and policy	design	active
-verification/verus/replay_admission/laws.rs	-	verus	retire	eg-multi-agent	tenure session and policy	design	active
-verification/verus/replay_admission/laws.rs	replay_admission	verus	retire	eg-multi-agent	tenure session and policy	design	active
-verification/verus/replay_admission/proof.rs	-	verus	retire	eg-multi-agent	tenure session and policy	design	active
-verification/verus/replay_admission/proof.rs	replay_admission	verus	retire	eg-multi-agent	tenure session and policy	design	active
+verification/verus/replay_admission/area.json	-	verus	retire	eg-multi-agent	tenure session and policy	design	retired
+verification/verus/replay_admission/area.json	replay_admission	verus	retire	eg-multi-agent	tenure session and policy	design	retired
+verification/verus/replay_admission/laws.rs	-	verus	retire	eg-multi-agent	tenure session and policy	design	retired
+verification/verus/replay_admission/laws.rs	replay_admission	verus	retire	eg-multi-agent	tenure session and policy	design	retired
+verification/verus/replay_admission/proof.rs	-	verus	retire	eg-multi-agent	tenure session and policy	design	retired
+verification/verus/replay_admission/proof.rs	replay_admission	verus	retire	eg-multi-agent	tenure session and policy	design	retired
 verification/verus/replay_closure/README.md	-	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
 verification/verus/replay_closure/area.json	-	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
 verification/verus/replay_closure/area.json	replay_closure	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
@@ -1558,12 +1558,12 @@ verification/verus/replay_closure/production.rs	-	verus	merge	r-w3-reclaim	recla
 verification/verus/replay_closure/production.rs	replay_closure	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
 verification/verus/replay_closure/proof.rs	-	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
 verification/verus/replay_closure/proof.rs	replay_closure	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
-verification/verus/replay_deadline/area.json	-	verus	merge	eg-multi-agent	erase_kernel (lane files by W8)	design	active
-verification/verus/replay_deadline/area.json	replay_deadline	verus	merge	eg-multi-agent	erase_kernel (lane files by W8)	design	active
-verification/verus/replay_deadline/laws.rs	-	verus	merge	eg-multi-agent	erase_kernel (lane files by W8)	design	active
-verification/verus/replay_deadline/laws.rs	replay_deadline	verus	merge	eg-multi-agent	erase_kernel (lane files by W8)	design	active
-verification/verus/replay_deadline/proof.rs	-	verus	merge	eg-multi-agent	erase_kernel (lane files by W8)	design	active
-verification/verus/replay_deadline/proof.rs	replay_deadline	verus	merge	eg-multi-agent	erase_kernel (lane files by W8)	design	active
+verification/verus/replay_deadline/area.json	-	verus	merge	eg-multi-agent	erase_kernel (lane files by W8)	design	retired
+verification/verus/replay_deadline/area.json	replay_deadline	verus	merge	eg-multi-agent	erase_kernel (lane files by W8)	design	retired
+verification/verus/replay_deadline/laws.rs	-	verus	merge	eg-multi-agent	erase_kernel (lane files by W8)	design	retired
+verification/verus/replay_deadline/laws.rs	replay_deadline	verus	merge	eg-multi-agent	erase_kernel (lane files by W8)	design	retired
+verification/verus/replay_deadline/proof.rs	-	verus	merge	eg-multi-agent	erase_kernel (lane files by W8)	design	retired
+verification/verus/replay_deadline/proof.rs	replay_deadline	verus	merge	eg-multi-agent	erase_kernel (lane files by W8)	design	retired
 verification/verus/replay_floor/area.json	-	verus	merge	r-w2-fold	fold	design	retired
 verification/verus/replay_floor/area.json	replay_floor	verus	merge	r-w2-fold	fold	design	retired
 verification/verus/replay_floor/laws.rs	-	verus	merge	r-w2-fold	fold	design	retired

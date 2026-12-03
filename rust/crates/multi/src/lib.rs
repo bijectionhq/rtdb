@@ -6,13 +6,14 @@
 //! authenticates by its node certificate (P6).
 //!
 //! Processes (SPEC §6.1, r4 §3.3): `node` (the agent, the relay and the serving engine), `worker` (compaction jobs),
-//! `ingress` (SNI routing and the session splice) and `control` (the admin API and `route/`).
+//! `ingress` (the edge: a stateless layer-4 SNI splice) and `control` (the admin API and `route/`).
 #![recursion_limit = "256"]
 
 pub mod agent;
 pub mod cell;
 pub mod control;
 pub mod format_gate;
+pub mod front;
 pub mod handoff;
 pub use rtdb_storage::sealing::cipher;
 pub mod ingress;
@@ -21,9 +22,6 @@ pub mod metrics;
 pub mod peer;
 pub mod process;
 pub mod relay;
-mod replay_admission;
-mod replay_deadline;
 pub mod residence;
-pub mod session;
 pub mod worker;
 pub mod zone_peers;

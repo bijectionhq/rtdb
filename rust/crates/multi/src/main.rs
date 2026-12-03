@@ -1,11 +1,11 @@
 #![recursion_limit = "256"]
 
-//! The RTDB cell processes (SPEC §6.1, SPEC r4 §3.3): `node`, `worker`, `ingress` and `control`, plus the operator's
+//! The RTDB cell processes (SPEC §6.1, SPEC r4 §3.3): `node`, `worker`, `ingress` (the edge) and `control`, plus the operator's
 //! requests: `admin` to the control process, and `release` and `drain` to one node, each sent over the peer protocol
 //! under a `control` certificate.
 //!
-//! Every process holds one key for its life and presents its node certificate on every channel (P6). No process keeps
-//! durable state (R2).
+//! Every process but the edge holds one key for its life and presents its node certificate on every channel (P6); the
+//! edge splices bytes and holds no key. No process keeps durable state (R2).
 
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
@@ -33,13 +33,14 @@ use tokio_util::sync::CancellationToken;
 const HELP: &str = "RTDB cell processes\n\n\
 Usage: rtdb-multi --build-info\n\
        rtdb-multi node IDENTITY --registers REGISTERS --config FILE --cache PATH --peer ADDR [--advertise-host HOST]\n\
+                  --tls-certificate FILE --tls-private-key FILE [--client-port PORT]\n\
                   --q-cell-ms MS --quota-bytes N --max-record-bytes N --journal HEX\n\
                   [--zone ZONE] [--park-after SECONDS] [--member-ttl SECONDS] [--witness-beacon-ms MS]\n\
                   [--max-holdings N] [--activations N] [--drain-per-second N] [--no-local-compaction] [--memory-limit BYTES]\n\
                   [--peer-cache-port PORT] [--control ADDR]\n\
        rtdb-multi worker IDENTITY --registers REGISTERS --config FILE --listen ADDR [--advertise-host HOST] [--zone ZONE]\n\
                   [--cache PATH] [--peer-cache-port PORT]\n\
-       rtdb-multi ingress IDENTITY --registers REGISTERS --listen ADDR [--flight-listen ADDR] --tls-certificate FILE --tls-private-key FILE\n\
+       rtdb-multi ingress --cell CELL --registers REGISTERS --listen ADDR [--flight-listen ADDR] [--node-client-port PORT]\n\
                   [--k N] [--max-connections N] [--max-connections-per-database N] [--shutdown-grace SECONDS]\n\
        rtdb-multi control IDENTITY --registers REGISTERS --listen ADDR [--lifecycle-pool POOL] [--lifecycle-tier TIER]\n\
        rtdb-multi admin IDENTITY --control ADDR --request JSON\n\
@@ -58,6 +59,10 @@ route, set_history_window (window_secs, at most 1 day free or 35 days standard),
 or restore_points; see `control::Request`.\n\
 The control process also serves the adapter's lifecycle actions for nodes: a create places its database in\n\
 --lifecycle-pool (without one, creates are refused) at --lifecycle-tier (free or standard, default standard).\n\
+A node terminates client TLS on --client-port (default 6432, on the IP of --peer) with the cell's client certificate\n\
+(--tls-certificate, --tls-private-key: a SAN per database name or a wildcard for the cell). The edge (`ingress`) holds\n\
+no certificate: it reads the SNI of each client's ClientHello and splices the TCP stream to a node's --client-port\n\
+(--node-client-port). pgwire clients use direct TLS (sslnegotiation=direct); Flight SQL clients use ALPN h2.\n\
 A node or worker with a disk cache serves it to its zone's nodes and workers on --peer-cache-port (default 3003, on\n\
 the IP of --peer or --listen; 0 picks a free port) unless the configuration sets peerCache.enabled: false.\n";
 
@@ -177,10 +182,12 @@ async fn node(arguments: &Arguments) -> Result<()> {
         ..defaults
     };
     let peer = arguments.address("peer")?;
+    let client_tls = client_tls(&identity, arguments.required("tls-certificate")?, arguments.required("tls-private-key")?)?;
+    let client = SocketAddr::new(peer.ip(), arguments.number("client-port", rtdb_multi::ingress::NODE_CLIENT_PORT)?);
     let running = process::start_node(NodeSettings {
         identity, registers, logs, standing, configuration,
         allocation_limit_bytes, memory,
-        peer,
+        peer, client, client_tls,
         advertise_host: arguments.optional("advertise-host").map(str::to_owned),
         peer_cache: Some(SocketAddr::new(peer.ip(), peer_cache_port(arguments)?)),
         cache_dir: arguments.required("cache")?.into(),
@@ -250,23 +257,22 @@ fn peer_cache_port(arguments: &Arguments) -> Result<u16> {
 }
 
 async fn ingress(arguments: &Arguments) -> Result<()> {
-    let (identity, _standing, _renewal) = identity(arguments).await?;
+    let cell = rtdb_directory::Cell::new(arguments.required("cell")?);
     let registers = registers(arguments.required("registers")?).await?;
-    let tls = client_tls(&identity, arguments.required("tls-certificate")?, arguments.required("tls-private-key")?)?;
-    let pgwire = tokio::net::TcpListener::bind(arguments.address("listen")?).await.map_err(io)?;
-    let flight = match arguments.optional("flight-listen") {
-        Some(_) => Some(tokio::net::TcpListener::bind(arguments.address("flight-listen")?).await.map_err(io)?),
-        None => None,
-    };
+    let mut listeners = vec![tokio::net::TcpListener::bind(arguments.address("listen")?).await.map_err(io)?];
+    if arguments.optional("flight-listen").is_some() {
+        listeners.push(tokio::net::TcpListener::bind(arguments.address("flight-listen")?).await.map_err(io)?);
+    }
     let defaults = IngressOptions::default();
     let options = IngressOptions {
         k: arguments.number("k", defaults.k)?,
         maximum_connections: arguments.number("max-connections", defaults.maximum_connections)?,
         maximum_connections_per_database: arguments.number("max-connections-per-database", defaults.maximum_connections_per_database)?,
         shutdown_grace: seconds(arguments, "shutdown-grace", defaults.shutdown_grace)?,
+        node_client_port: arguments.number("node-client-port", defaults.node_client_port)?,
         ..defaults
     };
-    process::run_ingress(IngressSettings { identity, registers, tls, pgwire, flight, options }, cancel_on_signal()).await
+    process::run_ingress(IngressSettings { cell, registers, listeners, options }, cancel_on_signal()).await
 }
 
 /// `admin`, `release` and `drain`: one request to the process at `--<to>`, answered once.
@@ -429,10 +435,11 @@ impl Arguments {
                 "journal", "config", "cache", "peer", "advertise-host", "q-cell-ms", "quota-bytes",
                 "max-record-bytes", "zone", "park-after", "member-ttl", "max-holdings", "activations",
                 "drain-per-second", "no-local-compaction", "memory-limit", "peer-cache-port", "registers", "witness-beacon-ms",
+                "tls-certificate", "tls-private-key", "client-port",
             ],
             "worker" => &["registers", "config", "listen", "advertise-host", "zone", "memory-limit", "cache", "peer-cache-port"],
             "ingress" => &[
-                "registers", "listen", "flight-listen", "tls-certificate", "tls-private-key", "k", "max-connections",
+                "cell", "registers", "listen", "flight-listen", "node-client-port", "k", "max-connections",
                 "max-connections-per-database", "shutdown-grace",
             ],
             "control" => &["registers", "listen", "lifecycle-pool", "lifecycle-tier"],

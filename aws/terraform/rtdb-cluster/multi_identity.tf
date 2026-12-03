@@ -14,10 +14,11 @@
 # `ca.parent_arn`, the regional root, so that every cell's certificates verify under one root (P6).
 
 locals {
-  multi_own_identity = local.multi_services && try(local.multi_config.identity == null, false)
-  multi_ca           = try(local.multi_config.ca, null)
-  multi_ca_root      = try(local.multi_ca.type == "ROOT", true)
-  multi_pca_template = "arn:${data.aws_partition.current.partition}:acm-pca:::template"
+  multi_certified_units = { for key, unit in local.multi_units : key => unit if unit.role != "ingress" }
+  multi_own_identity    = local.multi_services && try(local.multi_config.identity == null, false)
+  multi_ca              = try(local.multi_config.ca, null)
+  multi_ca_root         = try(local.multi_ca.type == "ROOT", true)
+  multi_pca_template    = "arn:${data.aws_partition.current.partition}:acm-pca:::template"
 }
 
 # SHORT_LIVED_CERTIFICATE caps what this CA issues at seven days (T_cert = 24 h fits) and makes it the last CA of its
@@ -150,9 +151,9 @@ resource "aws_lambda_function_url" "multi_issuer" {
   authorization_type = "AWS_IAM"
 }
 
-# Only the module's task roles (every pool's node and worker, and the cell's ingress) may call the URL. A function URL call needs both actions in the resource policy.
+# Only the module's certified task roles (every pool's node and worker; ingress holds no certificate) may call the URL. A function URL call needs both actions in the resource policy.
 resource "aws_lambda_permission" "multi_issuer_url" {
-  for_each               = local.multi_own_identity ? local.multi_units : {}
+  for_each               = local.multi_own_identity ? local.multi_certified_units : {}
   statement_id           = "url-${each.key}"
   function_name          = aws_lambda_function.multi_issuer[0].function_name
   action                 = "lambda:InvokeFunctionUrl"
@@ -161,7 +162,7 @@ resource "aws_lambda_permission" "multi_issuer_url" {
 }
 
 resource "aws_lambda_permission" "multi_issuer_invoke" {
-  for_each                 = local.multi_own_identity ? local.multi_units : {}
+  for_each                 = local.multi_own_identity ? local.multi_certified_units : {}
   statement_id             = "invoke-${each.key}"
   function_name            = aws_lambda_function.multi_issuer[0].function_name
   action                   = "lambda:InvokeFunction"

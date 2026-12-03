@@ -1,6 +1,8 @@
 # Multi-mode reachability (SPEC §1, §5.1, OD-SP16):
-#   clients ─► public NLB (TCP pass-through: ingress reads the SNI name and terminates TLS itself) ─► ingress
-#   ingress, node ─► node peer listener (3001)                   the node's pgwire and Flight listen on loopback only
+#   clients ─► public NLB (TCP pass-through, no TLS termination) ─► ingress (reads the ClientHello's SNI, splices TCP)
+#   ingress ─► node client listener (6432)                       the node terminates client TLS; its pgwire and
+#                                                                 Flight listen on loopback only
+#   node ─► node peer listener (3001)                            mTLS between the cell's processes
 #   node ─► worker jobs listener (3002)                          the worker admits `node` certificates only
 #   node, worker ◄─► node, worker peer-cache listener (3003)      disk-cache reads within the zone; mTLS admits the
 #                                                                 cell's `node` and `worker` certificates only
@@ -12,7 +14,7 @@ locals {
     pgwire = { port = local.multi_pgwire_port, container_port = local.multi_pgwire_port, enabled = true }
     flight = { port = 443, container_port = local.multi_flight_port, enabled = local.multi_flight }
   } : name => { port = listener.port, container_port = listener.container_port } if local.multi_services && listener.enabled }
-  multi_peer_sources = local.multi_services ? toset(["ingress", "node"]) : toset([])
+  multi_peer_sources = local.multi_services ? toset(["node"]) : toset([])
   # Peer-cache listeners: every (listening role, source role) pair of nodes and workers, both directions.
   multi_peer_cache_pairs = local.multi_services ? { for pair in setproduct(["node", "worker"], ["node", "worker"]) : "${pair[0]}-from-${pair[1]}" => {
     listener = pair[0]
@@ -37,8 +39,8 @@ resource "aws_vpc_security_group_egress_rule" "multi" {
   cidr_ipv4         = "0.0.0.0/0"
 }
 
-# The node's peer listener: ingress and other nodes, and nothing else. The reconciler is gone (IDEAL draft 4 §1
-# "What the laws remove"): timers under `due/<pool>/` are run by the pool's own nodes, by rank.
+# The node's peer listener: other nodes, and nothing else. The reconciler is gone (IDEAL draft 4 §1 "What the laws
+# remove"): timers under `due/<pool>/` are run by the pool's own nodes, by rank.
 resource "aws_vpc_security_group_ingress_rule" "multi_peer" {
   for_each                     = local.multi_peer_sources
   security_group_id            = aws_security_group.multi["node"].id
@@ -46,6 +48,16 @@ resource "aws_vpc_security_group_ingress_rule" "multi_peer" {
   ip_protocol                  = "tcp"
   from_port                    = local.multi_peer_port
   to_port                      = local.multi_peer_port
+}
+
+# The node's client listener: the edge's spliced client connections, and nothing else.
+resource "aws_vpc_security_group_ingress_rule" "multi_client" {
+  count                        = local.multi_services ? 1 : 0
+  security_group_id            = aws_security_group.multi["node"].id
+  referenced_security_group_id = aws_security_group.multi["ingress"].id
+  ip_protocol                  = "tcp"
+  from_port                    = local.multi_client_port
+  to_port                      = local.multi_client_port
 }
 
 # The worker's jobs listener: nodes only (OD-SP14).
@@ -135,8 +147,8 @@ resource "aws_lb_target_group" "multi_ingress" {
   tags = var.tags
 }
 
-# TCP pass-through: ingress resolves the database from the TLS SNI name (§5.1 A1), so it terminates TLS itself
-# with the cell's public certificate.
+# TCP pass-through: the NLB terminates no TLS, and neither does ingress; the node that serves the database the SNI
+# names terminates it with the cell's client certificate.
 resource "aws_lb_listener" "multi_ingress" {
   for_each          = local.multi_ingress_listeners
   load_balancer_arn = aws_lb.multi_ingress[0].arn

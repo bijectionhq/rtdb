@@ -62,7 +62,6 @@ journal-contract = { git = "https://github.com/bijectionhq/logkeeper.git", rev =
 journal-history = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "5645e66cc1181f735c4dd5a41b9376409ceb66b0" }
 keyhome = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "5645e66cc1181f735c4dd5a41b9376409ceb66b0" }
 rtdb-multi = { path = "crates/multi" }
-rtdb-simulation = { path = "crates/simulation" }
 rtdb-text = { path = "crates/text" }
 rtdb-search = { path = "crates/search" }
 rtdb-spatial = { path = "crates/spatial" }

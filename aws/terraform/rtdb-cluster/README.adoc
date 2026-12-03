@@ -48,7 +48,15 @@ Every caller passes it, in either mode, because the module declares it as a conf
 The services run the `rtdb-multi` image, built with the `aws` feature (link:../../../rust/release/README.adoc[release packaging]); every process takes `--registers s3://<registers bucket>` in place of the old `--table`.
 
 * Per pool in `multi.pools`: a node service (`<pool>-node`) and a worker service (`<pool>-worker`), each with its own task role, `rtdb.<cell>.<pool>.node` and `rtdb.<cell>.<pool>.worker`, and CPU target tracking within the pool's `min` and `max`.
-* Per cell: an ingress service behind a public Network Load Balancer (pgwire on 5432, and Flight on 443 unless `ingress.flight` is false), scaled by CPU.
+* Per cell: an ingress service, the edge, behind a public Network Load Balancer with TCP passthrough (pgwire on 5432, and Flight on 443 unless `ingress.flight` is false), scaled by CPU.
+
+The edge is a stateless layer-4 splice (IDEAL §9).
+It reads the SNI of each client's TLS ClientHello without terminating it, and splices the TCP stream to port 6432 of a node that serves the database the SNI's first label names.
+It holds no certificate and no TLS key, and never parses pgwire or Flight SQL.
+Each node terminates client TLS itself, with the certificate and key in `multi.client_tls`: a SAN per database name, or a wildcard for the cell's hostname.
+A node that does not serve the database closes the connection before it answers, and the edge tries the next ranked node or closes the client, which reconnects.
+When a database moves, its node ends the client's connection, and the client reconnects.
+pgwire clients connect with direct TLS (`sslnegotiation=direct`, libpq 17 or later); a client that opens with an `SSLRequest` is refused.
 
 There is no reconcile service: draft 4 deletes the reconciler.
 A pool's nodes run its timers (`due/<pool>/`) themselves, by rank.
@@ -136,7 +144,8 @@ Its `q_ms` is the nodes' `--q-cell-ms` (`multi.logkeeper.q_ms`, default 10000): 
 
 === Network
 
-Nodes accept peer requests on port 3001 from ingress and other nodes, over mutual TLS with role checks per request.
+Nodes accept the edge's spliced client connections on port 6432, from the ingress security group only.
+Nodes accept peer requests on port 3001 from other nodes, over mutual TLS.
 Workers accept jobs from nodes on port 3002.
 Nodes and workers serve their disk caches to each other on port 3003 (`--peer-cache-port`), open only between the node and worker security groups; the listener admits the cell's `node` and `worker` certificates only.
 

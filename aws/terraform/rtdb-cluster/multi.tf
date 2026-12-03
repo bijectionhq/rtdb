@@ -1,17 +1,19 @@
 # Multi mode (IDEAL draft 4, the candidate for SPEC revision 4): one module instance is one cell. ECS services from
 # the one `rtdb-multi` image, each with its own task role (OD-SP14, OD-SP16, R8):
-#   <pool>-node   per pool, `rtdb-multi node`: writers; pgwire and Flight on loopback only; peer listener for
-#                 ingress and nodes; runs its pool's timers by rank; drains on SIGTERM (OD-SP12).
+#   <pool>-node   per pool, `rtdb-multi node`: writers; terminates client TLS on its client port (6432) with the
+#                 cell's client certificate, then serves pgwire and Flight from loopback; peer listener for its pool's
+#                 nodes and the control role; runs its pool's timers by rank; drains on SIGTERM (OD-SP12).
 #   <pool>-worker per pool, `rtdb-multi worker`: compaction jobs from nodes. Nodes, not workers, collect the domain
 #                 (R5, OD-SP14).
-#   ingress       once per cell, `rtdb-multi ingress`: the only service behind the public NLB; terminates the cell's
-#                 public TLS.
+#   ingress       once per cell, `rtdb-multi ingress`: the edge (IDEAL §9), the only service behind the public NLB; a
+#                 stateless layer-4 splice that reads each ClientHello's SNI, never terminates TLS and holds no
+#                 certificate.
 # There is no reconciler (IDEAL §1 "What the laws remove"). The control-plane state is object-store registers in the
 # cell's registers bucket (multi_registers.tf), not a DynamoDB table: `head/`, `name/`, `member/` and `due/` per pool,
 # and `route/<cell>/`, written by the `control` role.
 # Every pool shares the cell's one storage domain (storage.tf; O3's default, one domain per cell).
-# Every task obtains its node certificate from the cell's issuance function (P6) and trusts the cell CA, by default
-# the ones multi_identity.tf creates.
+# Every node and worker obtains its node certificate from the cell's issuance function (P6) and trusts the cell CA, by
+# default the ones multi_identity.tf creates. Ingress obtains none.
 
 # A supplied identity's CA, read for `--trust` when no `ca_trust_pem` is given. Without `var.multi.identity`, the
 # module's own CA (multi_identity.tf) is the trust anchor.
@@ -27,8 +29,9 @@ locals {
   multi_roles = local.multi_services ? toset(["node", "worker", "ingress"]) : toset([])
 
   # Services, keyed `<pool>-node`, `<pool>-worker` and `ingress`. Pool keys end in `-node` or `-worker`,
-  # so no two collide. Each service has its own task role, named for the issuance function: pool roles
-  # `rtdb.<cell>.<pool>.<role>`, the cell-wide roles `rtdb.<cell>.<role>` (identity issuance.rs).
+  # so no two collide. Each service has its own task role: `rtdb.<cell>.<pool>.<process>` for a pool's node and
+  # worker, which the issuance function maps to a certificate naming `{node, cell, pool}` (identity issuance.rs), and
+  # `rtdb.<cell>.ingress` for the edge, which the issuance function refuses.
   multi_units = !local.multi_services ? {} : merge(
     { for pair in setproduct(keys(local.multi_config.pools), ["node", "worker"]) : "${pair[0]}-${pair[1]}" => {
       role      = pair[1]
@@ -43,6 +46,7 @@ locals {
   multi_node_units = { for key, unit in local.multi_units : key => unit if unit.role == "node" }
 
   multi_peer_port   = 3001
+  multi_client_port = 6432
   multi_jobs_port   = 3002
   multi_cache_port  = 3003
   multi_pgwire_port = 5432
@@ -88,7 +92,7 @@ locals {
   YAML
 
   # Run as `sh -ec SCRIPT rtdb-multi ARGUMENTS...`, so `"$@"` is ARGUMENTS. It writes the trust anchor, the
-  # configuration, the ingress TLS files and the journal anchors to a private directory, then appends the task's
+  # configuration, the node's client TLS files and the journal anchors to a private directory, then appends the task's
   # address and zone for the processes that advertise a member item (RTDB_ADVERTISE=1).
   multi_launcher = <<-SH
     umask 077
@@ -125,6 +129,9 @@ locals {
       "--config", "config.yaml",
       "--cache", local.multi_cache,
       "--peer", "0.0.0.0:${local.multi_peer_port}",
+      "--client-port", tostring(local.multi_client_port),
+      "--tls-certificate", "tls-certificate.pem",
+      "--tls-private-key", "tls-private-key.pem",
       "--peer-cache-port", tostring(local.multi_cache_port),
       # Keepers: chosen from the hints they publish under `keeper/<cell>/` in the registers bucket.
       # q: must equal every keeper's `[segments].quiet_ms` (output `multi_logkeeper.q_ms`).
@@ -139,11 +146,11 @@ locals {
       "--cache", local.multi_cache,
       "--peer-cache-port", tostring(local.multi_cache_port),
     ])
-    ingress = concat(["ingress"], local.multi_identity_arguments, [
+    ingress = concat(["ingress"], [
+      "--cell", local.multi_config.cell,
       "--registers", local.multi_registers,
       "--listen", "0.0.0.0:${local.multi_pgwire_port}",
-      "--tls-certificate", "tls-certificate.pem",
-      "--tls-private-key", "tls-private-key.pem",
+      "--node-client-port", tostring(local.multi_client_port),
       "--shutdown-grace", "20",
       ], local.multi_flight ? ["--flight-listen", "0.0.0.0:${local.multi_flight_port}"] : []
     )
@@ -173,16 +180,17 @@ locals {
       { RTDB_ROOT_PASSWORD = var.root_password_secret },
       local.multi_config.node_configuration_secret == null ? {} : { RTDB_CONFIGURATION = local.multi_config.node_configuration_secret },
       { for journal, arn in local.multi_config.logkeeper.anchor_parameter_arns : "RTDB_ANCHOR_${journal}" => arn },
+      {
+        RTDB_TLS_CERTIFICATE = local.multi_config.client_tls.certificate_secret
+        RTDB_TLS_PRIVATE_KEY = local.multi_config.client_tls.private_key_secret
+      },
     )
-    worker = {}
-    ingress = {
-      RTDB_TLS_CERTIFICATE = local.multi_config.ingress.tls_certificate_secret
-      RTDB_TLS_PRIVATE_KEY = local.multi_config.ingress.tls_private_key_secret
-    }
+    worker  = {}
+    ingress = {}
   }, {})
 
   multi_ports = {
-    node    = [local.multi_peer_port, local.multi_cache_port]
+    node    = [local.multi_peer_port, local.multi_client_port, local.multi_cache_port]
     worker  = [local.multi_jobs_port, local.multi_cache_port]
     ingress = concat([local.multi_pgwire_port], local.multi_flight ? [local.multi_flight_port] : [])
   }
@@ -278,6 +286,7 @@ resource "aws_ecs_service" "multi" {
     aws_iam_role_policy_attachment.multi_execution,
     aws_lb_listener.multi_ingress,
     aws_vpc_security_group_ingress_rule.multi_peer,
+    aws_vpc_security_group_ingress_rule.multi_client,
     aws_vpc_security_group_ingress_rule.multi_jobs,
     aws_vpc_security_group_ingress_rule.multi_peer_cache,
     aws_vpc_security_group_ingress_rule.multi_ingress,

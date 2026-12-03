@@ -32,8 +32,9 @@ variable "multi" {
       timings. The data bucket, key buckets and domain KMS keys are this module's storage.tf resources.
     - `node_configuration_secret`: optional complete node YAML; keep its `domainStorage` section equal to the one
       this module renders.
-    - `ingress`: the public NLB's subnets and client CIDRs, and the cell's public TLS certificate and key as
-      Secrets Manager selectors holding PEM (store ACM-exported files there).
+    - `ingress`: the public NLB's subnets and client CIDRs. Ingress is a layer-4 splice and holds no TLS key.
+    - `client_tls`: the certificate and key every node presents to clients, as Secrets Manager selectors holding
+      PEM: a SAN per database name, or a wildcard `*.<cell hostname>` for the cell.
   EOT
   type = object({
     cell = string
@@ -91,16 +92,18 @@ variable "multi" {
       job_interval        = optional(string, "PT30S")
     })
     ingress = object({
-      subnet_ids             = list(string)
-      internal               = optional(bool, false)
-      client_cidrs           = list(string)
-      tls_certificate_secret = string
-      tls_private_key_secret = string
-      flight                 = optional(bool, true)
+      subnet_ids   = list(string)
+      internal     = optional(bool, false)
+      client_cidrs = list(string)
+      flight       = optional(bool, true)
       dns = optional(object({
         zone_id  = string
         hostname = string
       }))
+    })
+    client_tls = object({
+      certificate_secret = string
+      private_key_secret = string
     })
     node_configuration_secret = optional(string)
     secrets_kms_key_arns      = optional(list(string), [])

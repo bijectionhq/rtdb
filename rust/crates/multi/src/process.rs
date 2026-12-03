@@ -1,6 +1,7 @@
-//! Starts the `rtdb-multi` service modes: node, worker, ingress and control (SPEC §6.1, SPEC r4 §3.3).
+//! Starts the `rtdb-multi` service modes: node, worker, ingress (the edge) and control (SPEC §6.1, SPEC r4 §3.3).
 //!
-//! Each process holds one key for its life and presents its node certificate on every channel (P6). No mode keeps
+//! Each process but the edge holds one key for its life and presents its node certificate on every channel (P6); the
+//! edge only splices bytes and holds none. No mode keeps
 //! durable state (R2); no mode needs a control service to serve (R4).
 
 use std::net::SocketAddr;
@@ -18,9 +19,9 @@ use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
 use crate::agent::{Agent, AgentOptions, AgentParts, Residences};
+use crate::front::{Front, Listeners};
 use crate::ingress::{Ingress, IngressOptions};
-use crate::peer::Dialer;
-use crate::relay::{Listeners, NodeHandler, Vouches};
+use crate::relay::NodeHandler;
 
 /// How long a node's drain may take: inside ECS's `stopTimeout = 90` (SPEC §5.5).
 pub const DRAIN_WITHIN: Duration = Duration::from_secs(80);
@@ -39,8 +40,12 @@ pub struct NodeSettings {
     pub allocation_limit_bytes: usize,
     /// The node's execution memory, shared by the serving engine and the storage domain's databases.
     pub memory: Arc<MemoryBudget>,
-    /// Where the node accepts verified peers: ingress preambles, operator requests and the control process's acts.
+    /// Where the node accepts verified peers: operator requests, the control process's acts and its pool's nodes.
     pub peer: SocketAddr,
+    /// Where the node accepts client TLS from the edge (`front`): the peer listener's host at the cell's client port.
+    pub client: SocketAddr,
+    /// The certificate the node presents to clients for its cell's database names.
+    pub client_tls: Arc<tokio_rustls::rustls::ServerConfig>,
     /// The address peers use when the listener binds on all interfaces.
     pub advertise_host: Option<String>,
     /// Where the node serves its disk cache to its zone's nodes and workers (`--peer-cache-port`, default
@@ -67,7 +72,7 @@ pub struct RunningNode {
 pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
     // The storage domain is opened from the configuration as given, before the node's own adjustments below.
     let storage_configuration = settings.configuration.clone();
-    // The node's own listeners are reached only through the verified relay.
+    // The node's own listeners are reached only through its client front, which terminates client TLS.
     if let Some(server) = settings.configuration.server.as_mut() { server.host = "127.0.0.1".into(); server.ssl = None; }
     if let Some(flight) = settings.configuration.flight_sql.as_mut() { flight.host = "127.0.0.1".into(); }
     if settings.configuration.disk_cache.is_none() {
@@ -79,10 +84,9 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
     let cache_root = settings.configuration.disk_cache.as_ref().map(|cache| cache.path.clone());
     let peer_cache_settings = settings.configuration.peer_cache.clone();
     let memory = Arc::clone(&settings.memory);
-    let vouches = Arc::new(Vouches::default());
     let placed = PlacedOptions {
         decision_clock: None,
-        capabilities: Some(vouches.clone() as Arc<dyn rtdb_pgwire::CapabilityVerifier>),
+        capabilities: None,
         flight_peer: None,
         exact_replicas: None,
     };
@@ -114,6 +118,7 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
     let pgwire = server.primary_pgwire().ok_or_else(|| Anomaly::incorrect("rtdb.multi/no-pgwire", "A node needs a pgwire listener"))?.address();
     let listeners = Listeners { pgwire, flight_sql: server.addresses().flight_sql };
     let peer = TcpListener::bind(settings.peer).await.map_err(io)?;
+    let client = TcpListener::bind(settings.client).await.map_err(io)?;
     let peer_address = peer.local_addr().map_err(io)?;
     let addr = advertised(peer_address, settings.advertise_host.as_deref())?;
     let cancellation = CancellationToken::new();
@@ -133,12 +138,14 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
         }
     }
     let agent = Agent::new(AgentParts {
-        identity: settings.identity.clone(), registers: settings.registers,
+        identity: settings.identity.clone(), registers: settings.registers.clone(),
         logs: settings.logs, residences, node: server.node().clone(), addr, standing: settings.standing, options: agent_options,
     })?;
     tasks.spawn(driver.run());
     { let agent = Arc::clone(&agent); let cancellation = cancellation.clone(); tasks.spawn(async move { agent.run(cancellation).await; Ok(()) }); }
-    let handler = Arc::new(NodeHandler { agent: Arc::clone(&agent), listeners, vouches });
+    let front = Arc::new(Front { agent: Arc::clone(&agent), registers: settings.registers, tls: settings.client_tls, listeners });
+    tasks.spawn(crate::front::serve(client, front, cancellation.clone()));
+    let handler = Arc::new(NodeHandler { agent: Arc::clone(&agent) });
     tasks.spawn(crate::peer::serve(peer, settings.identity, handler, cancellation.clone()));
     Ok(RunningNode { server, agent, peer_address, cancellation, tasks, _metrics: metrics })
 }
@@ -170,28 +177,26 @@ impl RunningNode {
 }
 
 pub struct IngressSettings {
-    pub identity: NodeIdentity,
-    /// The registers ingress resolves names over: `route/`, `name/`, `member/`.
+    pub cell: rtdb_directory::Cell,
+    /// The registers the edge resolves names over: `route/`, `name/`, `member/`, by IAM read grants.
     pub registers: rtdb_directory::Registers,
-    /// The client-facing TLS configuration.
-    pub tls: Arc<tokio_rustls::rustls::ServerConfig>,
-    pub pgwire: TcpListener,
-    pub flight: Option<TcpListener>,
+    /// The client listeners: pgwire, and Flight SQL when the cell serves it. The edge treats them alike.
+    pub listeners: Vec<TcpListener>,
     pub options: IngressOptions,
 }
 
-/// Runs ingress until cancelled.
+/// Runs the edge until cancelled. It holds no certificate: it never terminates TLS or dials a peer.
 pub async fn run_ingress(settings: IngressSettings, cancellation: CancellationToken) -> Result<()> {
-    let cell = rtdb_directory::Cell::new(settings.identity.scope().cell.clone());
-    let ingress = Ingress::new(settings.registers, cell, Dialer::new(settings.identity, settings.options.peer_timeout)?, settings.options)?;
-    let pgwire = crate::ingress::serve_pgwire(settings.pgwire, Arc::clone(&ingress), Arc::clone(&settings.tls), cancellation.clone());
-    match settings.flight {
-        Some(flight) => {
-            let (pgwire, flight) = tokio::join!(pgwire, crate::ingress::serve_flight(flight, ingress, settings.tls, cancellation));
-            pgwire.and(flight)
-        }
-        None => pgwire.await,
+    let ingress = Ingress::new(settings.registers, settings.cell, settings.options)?;
+    let mut served = JoinSet::new();
+    for listener in settings.listeners {
+        served.spawn(crate::ingress::serve(listener, Arc::clone(&ingress), cancellation.clone()));
     }
+    let mut failure = None;
+    while let Some(result) = served.join_next().await {
+        if let Ok(Err(error)) = result { failure.get_or_insert(error); }
+    }
+    failure.map_or(Ok(()), Err)
 }
 
 /// Runs the control process until cancelled (`control::run_control`).
