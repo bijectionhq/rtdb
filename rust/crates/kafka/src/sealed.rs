@@ -3,7 +3,8 @@ use std::sync::Arc;
 use bytes::Bytes;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_crypt::{
-    Context, Generation, Kms, open, seal_record, sealed_record_size_bound, stored_frame_digest,
+    Context, Generation, Kms, SealedRecord, open, seal_record, sealed_record_size_bound,
+    stored_frame_digest,
 };
 use rtdb_format::envelope::seal_header::{SealCoordinate, SealHeader};
 use rtdb_storage::log::{AuthenticatedFrame, LogMetadata, LogRecord, StoredLogRecord};
@@ -33,45 +34,76 @@ pub(crate) async fn seal_kafka_frame(
     payload: &[u8],
     memory: &Arc<MemoryBudget>,
 ) -> Result<SealedKafkaFrame> {
-    if payload.is_empty() {
-        return Err(Anomaly::incorrect(
-            "rtdb.kafka/empty-sealed-frame",
-            "A sealed journal frame needs a payload",
-        ));
+    let prepared = PreparedSeal::new(header, payload, memory, |length| {
+        sealed_record_size_bound(kms, length)
+    })?;
+    let sealed = seal_record(kms, generation, context(header.coordinate), &prepared.input).await?;
+    prepared.finish(sealed)
+}
+
+struct PreparedSeal {
+    input: Zeroizing<Vec<u8>>,
+    header_len: usize,
+    allocation: Arc<MemoryReservation>,
+    _scratch: Arc<MemoryReservation>,
+}
+
+impl PreparedSeal {
+    fn new(
+        header: SealHeader,
+        payload: &[u8],
+        memory: &Arc<MemoryBudget>,
+        size_bound: impl FnOnce(usize) -> Option<usize>,
+    ) -> Result<Self> {
+        if payload.is_empty() {
+            return Err(Anomaly::incorrect(
+                "rtdb.kafka/empty-sealed-frame",
+                "A sealed journal frame needs a payload",
+            ));
+        }
+        let input_len = SealHeader::MAX_ENCODED_LEN
+            .checked_add(payload.len())
+            .ok_or_else(too_large)?;
+        let sealed_bound = size_bound(input_len).ok_or_else(too_large)?;
+        let scratch = sealed_bound
+            .checked_mul(2)
+            .and_then(|ciphertext_and_envelope| ciphertext_and_envelope.checked_add(input_len))
+            .ok_or_else(too_large)?;
+        let scratch = memory.reserve(scratch)?;
+        let allocation = memory.reserve(
+            SealHeader::MAX_ENCODED_LEN
+                .checked_add(sealed_bound)
+                .ok_or_else(too_large)?,
+        )?;
+        let mut input = Zeroizing::new(Vec::with_capacity(input_len));
+        header.encode(&mut *input);
+        let header_len = input.len();
+        input.extend_from_slice(payload);
+        Ok(Self {
+            input,
+            header_len,
+            allocation,
+            _scratch: scratch,
+        })
     }
-    let input_len = SealHeader::MAX_ENCODED_LEN
-        .checked_add(payload.len())
-        .ok_or_else(too_large)?;
-    let sealed_bound = sealed_record_size_bound(kms, input_len).ok_or_else(too_large)?;
-    let scratch = sealed_bound
-        .checked_mul(2)
-        .and_then(|ciphertext_and_envelope| ciphertext_and_envelope.checked_add(input_len))
-        .ok_or_else(too_large)?;
-    let _scratch = memory.reserve(scratch)?;
-    let allocation = memory.reserve(
-        SealHeader::MAX_ENCODED_LEN
-            .checked_add(sealed_bound)
-            .ok_or_else(too_large)?,
-    )?;
-    let mut input = Zeroizing::new(Vec::with_capacity(input_len));
-    header.encode(&mut *input);
-    let header_len = input.len();
-    input.extend_from_slice(payload);
-    let sealed = seal_record(kms, generation, context(header.coordinate), &input).await?;
-    let stored_len = header_len
-        .checked_add(sealed.as_bytes().len())
-        .ok_or_else(too_large)?;
-    let mut bytes = Vec::with_capacity(stored_len);
-    bytes.extend_from_slice(&input[..header_len]);
-    bytes.extend_from_slice(sealed.as_bytes());
-    let digest = stored_frame_digest(&bytes);
-    Ok(SealedKafkaFrame {
-        bytes: Bytes::from_owner(StoredBytes {
-            bytes,
-            _allocation: allocation,
-        }),
-        digest,
-    })
+
+    fn finish(self, sealed: SealedRecord) -> Result<SealedKafkaFrame> {
+        let stored_len = self
+            .header_len
+            .checked_add(sealed.as_bytes().len())
+            .ok_or_else(too_large)?;
+        let mut bytes = Vec::with_capacity(stored_len);
+        bytes.extend_from_slice(&self.input[..self.header_len]);
+        bytes.extend_from_slice(sealed.as_bytes());
+        let digest = stored_frame_digest(&bytes);
+        Ok(SealedKafkaFrame {
+            bytes: Bytes::from_owner(StoredBytes {
+                bytes,
+                _allocation: self.allocation,
+            }),
+            digest,
+        })
+    }
 }
 
 struct StoredBytes {
