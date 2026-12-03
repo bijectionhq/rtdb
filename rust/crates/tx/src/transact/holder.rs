@@ -17,7 +17,7 @@ use rtdb_index::store::{StoreReads, StoreView, store_key_iid, store_keys_table, 
 use rtdb_index::store::sizes::{SIZE_COLUMNS, SizeBalance, SizeBucket, store_sizes_table};
 pub use rtdb_query::{ReadKey, ReadSet};
 use rtdb_query::CountRange as CountKey;
-use rtdb_temporal::time_map::{RECEIPT_BODY, RECEIPT_KEY, RECEIPT_NAMESPACE, receipt_iid, receipts_columns};
+use rtdb_temporal::time_map::{RECEIPT_BODY, RECEIPT_KEY, RECEIPT_NAMESPACE, receipt_id, receipts_columns};
 pub use rtdb_temporal::time_map::receipts_table;
 use rtdb_types::{
     Anomaly, AnomalyCategory, EntityId, Iid, IidKey, Interval, MemoryBudget, Result, StructFields, TableRef, Timestamp,
@@ -309,7 +309,7 @@ pub(crate) fn stage(
     Ok(Staged { write: Arc::new(buffer.stage()?.with_labels(labels)), meta: Arc::new(meta) })
 }
 
-/// One `rtdb$receipts` row: its IID is `hash(namespace ‖ key)`, so a lookup is a point read.
+/// One `rtdb$receipts` row: its `_id` is `hash(namespace ‖ key)`, so a lookup is a point read.
 pub(crate) struct ReceiptRow {
     pub(crate) namespace: Option<[u8; 32]>,
     pub(crate) key: Vec<u8>,
@@ -321,7 +321,7 @@ impl ReceiptRow {
         ReadKey::Receipt { namespace, key: key.to_vec() }
     }
 
-    pub(crate) fn iid(&self) -> Iid { receipt_iid(self.namespace, &self.key) }
+    pub(crate) fn id(&self) -> EntityId { receipt_id(self.namespace, &self.key) }
 
     fn from_cells(cells: &StructFields<Value>) -> Result<Self> {
         let invalid = || Anomaly::fault("rtdb.tx/receipt-row", "A receipt-row effect lacks its namespace, key or body");
@@ -338,9 +338,8 @@ impl ReceiptRow {
     }
 
     pub(crate) fn cells(self) -> StructFields<Value> {
-        let iid = self.iid();
         StructFields::from([
-            ("_id".into(), Value::Binary(iid.0.to_vec())),
+            ("_id".into(), self.id().as_value()),
             (RECEIPT_NAMESPACE.into(), self.namespace.map_or(Value::Null, |namespace| Value::FixedSizeBinary(namespace.to_vec()))),
             (RECEIPT_KEY.into(), Value::Binary(self.key)),
             (RECEIPT_BODY.into(), Value::Binary(self.encoded)),
@@ -350,7 +349,7 @@ impl ReceiptRow {
     /// `rtdb$receipts` was seeded with only `_id`, so every receipt write declares its columns.
     fn append(self, cut: Cut, buffer: &mut TransactionBuffer) -> Result<()> {
         let table = receipts_table();
-        let iid = self.iid();
+        let iid = buffer.iids(&table).of(&self.id());
         buffer.append(
             table.clone(),
             StoredEvent {

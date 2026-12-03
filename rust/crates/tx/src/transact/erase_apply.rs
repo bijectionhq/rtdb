@@ -4,7 +4,6 @@ use super::*;
 /// writes it as an ordinary update in its next batch; nothing else reads the pending row.
 pub struct ReceiptUpdate {
     pub table: TableRef,
-    pub iid: rtdb_types::Iid,
     pub cells: StructFields<Value>,
 }
 
@@ -26,13 +25,12 @@ impl TransactState {
         let mut armed = pending.receipt.clone();
         armed.receipt.erasure = Some(Erasure::Armed { unreadable_by });
         let namespace = pending.key.namespace;
-        let iid = rtdb_temporal::time_map::receipt_iid(namespace, &armed.receipt.key);
         let cells = StructFields::from([
-            ("_id".into(), Value::Binary(iid.0.to_vec())),
+            ("_id".into(), rtdb_temporal::time_map::receipt_id(namespace, &armed.receipt.key).as_value()),
             (holder::RECEIPT_COLUMN.into(), Value::Binary(armed.encode()?)),
         ]);
         self.pending_erasure = None;
-        Ok(ReceiptUpdate { table: receipts_table(), iid, cells })
+        Ok(ReceiptUpdate { table: receipts_table(), cells })
     }
 }
 

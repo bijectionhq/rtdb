@@ -7,7 +7,7 @@ use rtdb_index::{
     store::{StoreReads, store_key_span, store_keys_table, store_table},
 };
 use rtdb_storage::cache::BufferPool;
-use rtdb_temporal::time_map::{self, TimeLookup, batch_iid, batches_table, receipt_iid, receipts_table};
+use rtdb_temporal::time_map::{self, TimeLookup, batch_iid, batches_table, receipt_id, receipts_table};
 use rtdb_types::{
     Anomaly, AnomalyKind, Iid, MemoryBudget, MemoryReservation, OverloadCause, Result, StructFields, TableRef, Timestamp, Value,
     rtdb_v1::LabelScope,
@@ -169,7 +169,7 @@ pub async fn prefetch(
             }
             ReadKey::Receipt { namespace, key } => {
                 let table = receipts_table();
-                let iid = receipt_iid(*namespace, key);
+                let iid = reader.snapshot.iids(&table).of(&receipt_id(*namespace, key));
                 let events = reader.events(&table, (iid, iid), &mut |event| charge.event(event)).await?;
                 set.receipts.insert((*namespace, key.clone()), visible_at(&events, at.system_time).cloned());
             }

@@ -1,4 +1,4 @@
-use rtdb_temporal::time_map::{RECEIPT_BODY, RECEIPT_KEY, RECEIPT_NAMESPACE, receipt_iid, receipts_columns};
+use rtdb_temporal::time_map::{RECEIPT_BODY, RECEIPT_KEY, RECEIPT_NAMESPACE, receipt_id, receipts_columns};
 
 use super::holder::{ReceiptRow, Version, visible};
 use super::*;
@@ -27,12 +27,12 @@ fn a_stored_receipt_survives_its_row_encoding() {
 }
 
 #[test]
-fn a_receipt_row_fills_every_declared_receipts_column_under_its_lookup_iid() {
+fn a_receipt_row_fills_every_declared_receipts_column_under_its_lookup_id() {
     let row = stored(&[4; 16]).row(Some([1; 32])).unwrap();
-    let iid = row.iid();
-    assert_eq!(iid, receipt_iid(Some([1; 32]), &[4; 16]));
+    let id = row.id();
+    assert_eq!(id, receipt_id(Some([1; 32]), &[4; 16]));
     let cells = row.cells();
-    assert_eq!(cells.get("_id"), Some(&Value::Binary(iid.0.to_vec())));
+    assert_eq!(cells.get("_id"), Some(&id.as_value()));
     for column in receipts_columns().keys() {
         assert!(cells.contains_key(column), "missing {column}");
     }

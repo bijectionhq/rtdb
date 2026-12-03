@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use rtdb_types::{Iid, ListKind, LogicalType, ScalarType, StructFields, TableRef, TimeUnit, Timestamp};
+use rtdb_types::{EntityId, Iid, ListKind, LogicalType, ScalarType, StructFields, TableRef, TimeUnit, Timestamp};
 use sha2::{Digest, Sha256};
 
 pub const SCHEMA: &str = "rtdb";
@@ -56,8 +56,8 @@ pub fn batch_pos(iid: Iid) -> Option<u64> {
     rest.iter().all(|&byte| byte == 0).then(|| u64::from_be_bytes(*pos))
 }
 
-/// The IID of a receipt's row in `rtdb$receipts`.
-pub fn receipt_iid(namespace: Option<[u8; 32]>, key: &[u8]) -> Iid {
+/// The `_id` of a receipt's row in `rtdb$receipts`, whose IID is derived from it like any entity's.
+pub fn receipt_id(namespace: Option<[u8; 32]>, key: &[u8]) -> EntityId {
     let mut hash = Sha256::new();
     hash.update(b"rtdb.receipts.iid.v1");
     match namespace {
@@ -69,8 +69,7 @@ pub fn receipt_iid(namespace: Option<[u8; 32]>, key: &[u8]) -> Iid {
     }
     hash.update((key.len() as u64).to_be_bytes());
     hash.update(key);
-    let digest = hash.finalize();
-    Iid(std::array::from_fn(|i| digest[i]))
+    EntityId::Binary(hash.finalize()[..16].to_vec())
 }
 
 /// Where the system time of a cut comes from.
@@ -106,11 +105,11 @@ mod tests {
     }
 
     #[test]
-    fn receipt_iids_separate_namespaces_and_keys() {
+    fn receipt_ids_separate_namespaces_and_keys() {
         let key = b"attempt";
-        let iids = [receipt_iid(None, key), receipt_iid(Some([0; 32]), key), receipt_iid(Some([1; 32]), key), receipt_iid(None, b"attempt2")];
-        assert!(iids.iter().enumerate().all(|(i, a)| iids[i + 1..].iter().all(|b| a != b)));
-        assert_eq!(receipt_iid(None, key), iids[0]);
+        let ids = [receipt_id(None, key), receipt_id(Some([0; 32]), key), receipt_id(Some([1; 32]), key), receipt_id(None, b"attempt2")];
+        assert!(ids.iter().enumerate().all(|(i, a)| ids[i + 1..].iter().all(|b| a != b)));
+        assert_eq!(receipt_id(None, key), ids[0]);
     }
 
     #[test]
