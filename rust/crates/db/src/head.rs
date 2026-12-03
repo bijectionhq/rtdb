@@ -39,7 +39,7 @@ pub enum InstallRefusal {
 
 impl InstallRefusal {
     pub const REFUSED: &'static str = "rtdb.fold/install-refused";
-    pub const FORMAT_UNSUPPORTED: &'static str = "rtdb.fold/format-unsupported";
+    pub const FORMAT_UNSUPPORTED: &'static str = rtdb_format::FORMAT_UNSUPPORTED;
 
     pub fn code(self) -> &'static str {
         match self {
@@ -61,21 +61,27 @@ impl InstallRefusal {
         match self {
             Self::Refused => Anomaly::fault(Self::REFUSED, format!("The announced root cannot be installed: {detail}")),
             Self::FormatUnsupported { floor } => Anomaly::unsupported(Self::FORMAT_UNSUPPORTED,
-                format!("The journal needs format {detail}, above this node's {}", floor.v)),
+                format!("The root needs page codec {detail}, above this node's {}", floor.v)),
         }
     }
 }
 
-/// The highest format this node reads, of catalog pages (`Announce.codec`) and of the journal (`FormatFloor`).
+/// The highest format this node reads: the writer format a journal's `FormatFloor` names, and the page codec an
+/// `Announce` names.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub struct FormatFloor {
     pub v: u64,
 }
 
 impl FormatFloor {
-    pub const READ: Self = Self { v: 1 };
+    pub const READ: Self = Self { v: rtdb_format::FORMAT_VERSION as u64 };
 
     pub(crate) fn admits(self, version: u64) -> bool { version <= self.v }
+
+    /// Refuses a journal or root floor above `FORMAT_VERSION`; a floor past `u32` is above every build.
+    pub(crate) fn require(version: u64) -> Result<()> {
+        rtdb_format::require_format(u32::try_from(version).unwrap_or(u32::MAX))
+    }
 }
 
 /// The head opened from an announced root: the catalog and fold metadata `HeadState::install` restores, with an empty live index above `through`.
@@ -96,6 +102,7 @@ pub(crate) async fn open(root: ObjectRef, announce: &Announce, catalogs: &Catalo
             _ => refused(&error),
         })?
         .with_limits(catalogs.fold_meta_limits);
+    FormatFloor::require(head.meta.format_floor().into())?;
     if head.catalog.top_digest() != announce.root || head.catalog.fold_digest() != announce.fold {
         return Err(refused(&"the installed catalog does not match its announcement"));
     }

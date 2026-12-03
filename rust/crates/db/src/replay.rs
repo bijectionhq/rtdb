@@ -567,9 +567,10 @@ impl Committed {
             }
             // Never skipped: a node below the floor stops here and redirects to a newer one.
             Record::FormatFloor { version } => {
-                if !crate::FormatFloor::READ.admits(*version) {
-                    return Err(crate::InstallRefusal::FormatUnsupported { floor: crate::FormatFloor::READ }.anomaly(version));
-                }
+                crate::FormatFloor::require(*version)?;
+                let mut head = self.transactions.head().clone();
+                head.meta = Arc::new(head.meta.raise_format_floor(*version as u32));
+                self.transactions.rebase(head)?;
                 self.generation
             }
             Record::Commissioned | Record::Lease { .. } | Record::WriterRelease { .. } | Record::HoldingRelease { .. }

@@ -359,8 +359,24 @@ async fn a_timed_store_decision_is_admitted_only_while_signed_time_precedes_it()
 
 #[test]
 fn a_journal_format_floor_above_this_node_redirects() {
-    let refusal = crate::InstallRefusal::FormatUnsupported { floor: crate::FormatFloor::READ }.anomaly(2);
+    let above = u64::from(rtdb_format::FORMAT_VERSION) + 1;
+    let refusal = crate::FormatFloor::require(above).unwrap_err();
     assert_eq!(crate::InstallRefusal::of(&refusal).map(crate::InstallRefusal::code), Some("rtdb.fold/format-unsupported"));
+    assert_eq!(refusal.context.get("format-floor"), Some(&above.into()));
+    assert!(crate::FormatFloor::require(u64::MAX).is_err(), "a floor past u32 is above every build");
+    assert!(crate::FormatFloor::require(rtdb_format::FORMAT_VERSION.into()).is_ok());
+}
+
+#[tokio::test]
+async fn an_accepted_format_floor_reaches_the_root() {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, &log, 1).await;
+    let version = u64::from(rtdb_format::FORMAT_VERSION);
+    writer.append_control(writer.authority().unwrap(), Record::FormatFloor { version }).await.unwrap();
+    writer.retained_root(None).await.unwrap();
+    let reader = cell.reader(DATABASE, &log).await;
+    assert_eq!(u64::from(reader.head().meta.format_floor()), version);
 }
 
 fn table() -> TableRef {

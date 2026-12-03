@@ -596,6 +596,10 @@ impl MultiDatabase {
                 self.withdraw_writer();
                 return Err(error);
             }
+            if let Err(error) = self.raise_format_floor(tenure).await {
+                self.withdraw_writer();
+                return Err(error);
+            }
             if let Err(error) = self.finish_pending_erasure().await {
                 self.withdraw_writer();
                 return Err(error);
@@ -706,6 +710,14 @@ impl MultiDatabase {
 
     pub async fn check_generation(&self, generation: u64) -> Result<()> {
         self.generation_checker().check(generation).await
+    }
+
+    /// A build that writes above the floor the journal has raised so far raises it before its first write.
+    async fn raise_format_floor(&mut self, tenure: Tenure) -> Result<()> {
+        if !rtdb_format::raises_format_floor(self.state().transactions.head().meta.format_floor()) {
+            return Ok(());
+        }
+        self.append_control(tenure, Record::FormatFloor { version: rtdb_format::FORMAT_VERSION.into() }).await
     }
 
     pub fn generation_checker(&self) -> GenerationChecker {
