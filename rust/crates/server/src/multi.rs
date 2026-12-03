@@ -9,7 +9,7 @@ mod storage {
 
     use rtdb_db::{DomainOptions, DomainStorage, StampSource};
     use rtdb_index::{catalog::Limits, fold_meta::FoldMetaLimits};
-    use rtdb_storage::{IoRegion, ObjectKey, cache::BufferPool, sealing::cipher::Cipher};
+    use rtdb_storage::{IoRegion, ObjectKey, cache::BufferPool};
     use rtdb_types::{Anomaly, MemoryBudget, Result, Timestamp};
 
     use crate::config::NodeConfiguration;
@@ -21,11 +21,9 @@ mod storage {
     const BUFFER_BYTES: usize = 256 << 20;
 
     /// The storage domain named by `configuration`'s `domainStorage` section, for a node of `scope`'s pool.
-    /// Its databases charge their memory to a scope of the node's `memory`, and its key ledgers are sealed under
-    /// `ledger_cipher`, the cell's tenure key.
+    /// Its databases charge their memory to a scope of the node's `memory`.
     pub async fn domain_storage(
         configuration: &NodeConfiguration, scope: &rtdb_identity::Scope, stamps: Arc<dyn StampSource>, memory: &Arc<MemoryBudget>,
-        ledger_cipher: Arc<Cipher>,
     ) -> Result<DomainStorage> {
         let settings = configuration.domain_storage.as_ref().ok_or_else(|| {
             Anomaly::incorrect("rtdb.multi/domain-storage", "A placed node requires a domainStorage section")
@@ -49,7 +47,6 @@ mod storage {
             clock: Arc::new(|| Timestamp(chrono::Utc::now().timestamp_micros())),
             stamps,
             collection_grace: settings.collection_grace,
-            ledger_cipher,
             retired_generation_grace: settings.retired_generation_grace,
             artefact_kinds: rtdb_node::default_artefact_kinds(rtdb_node::SearchFileFormat::default()),
         };

@@ -188,7 +188,7 @@ impl DomainStorage {
             }
         }
         for inc in leased {
-            for root in self.ledger(inc)?.leased_roots(now).await? {
+            for root in self.ledger(inc).await?.leased_roots(now).await? {
                 roots.push(root_ref(root.inc, root.through, root.digest));
             }
         }

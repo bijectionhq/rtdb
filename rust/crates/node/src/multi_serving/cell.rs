@@ -6,7 +6,7 @@ use journal_contract::{MemoryJournal, Principal};
 use rtdb_crypt::{LocalKeyService, StorageDomain};
 use rtdb_db::{DomainOptions, DomainStorage, MultiDatabase};
 use rtdb_index::catalog::Limits;
-use rtdb_storage::{cache::BufferPool, sealing::cipher::Cipher};
+use rtdb_storage::cache::BufferPool;
 use rtdb_store::{MemoryStore, ObjectStore};
 use rtdb_stream_journal::{
     CellId, CellLimits, ClaimKind, Durability, Epoch, Journal, Keepers, LogHandle, LogSpec, NodeId, PoolId, Scope,
@@ -54,7 +54,6 @@ impl TestCell {
             stamps,
             clock,
             collection_grace: Duration::from_secs(60),
-            ledger_cipher: Arc::new(Cipher::new(&[7; 32]).unwrap()),
             retired_generation_grace: Duration::from_secs(7 * 24 * 60 * 60),
             artefact_kinds: Vec::new(),
         };

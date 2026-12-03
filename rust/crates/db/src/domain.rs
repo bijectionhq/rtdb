@@ -6,7 +6,7 @@
 use std::{sync::Arc, time::Duration};
 
 use rtdb_crypt::KeyService;
-use rtdb_storage::{reclaim::key_ledger::{KeyLedger, SessionLease}, sealing::cipher::Cipher};
+use rtdb_storage::{reclaim::key_ledger::{KeyLedger, LeaseLedger, SessionLease}, sealing::cipher::Cipher};
 use rtdb_store::{DatabaseKeys, ObjectKey, ObjectStore};
 use rtdb_stream_journal::{Epoch, LogHandle};
 use rtdb_types::{Result, Timestamp};
@@ -19,9 +19,11 @@ use crate::{MultiDatabase, MultiOptions, journal::Stream, multi::fork::ForkMarke
 mod collection;
 mod dispatch;
 mod jobs;
+mod ledger_key;
 mod versioned;
 
 pub use collection::Collected;
+pub use ledger_key::ledger_generation;
 pub(crate) use collection::{register_roots, registered_root, unregister_roots};
 pub(crate) use jobs::DomainJobs;
 pub use dispatch::{JobDispatcher, WorkerDirectory};
@@ -45,16 +47,20 @@ pub struct DomainOptions {
     /// How long an object stays unreachable before collection deletes it; longer than any flush cut takes to name
     /// the files it wrote in a registered root.
     pub collection_grace: Duration,
-    /// Seals the domain's key ledgers; the cell's tenure key, so that only a holder of the domain writes grants.
-    pub ledger_cipher: Arc<Cipher>,
     /// How long past its retirement deadline a key generation stays before the holder condemns it.
     pub retired_generation_grace: Duration,
     /// The derived artefacts the domain's jobs build, one builder per database.
     pub artefact_kinds: Vec<Arc<dyn rtdb_maintenance::ArtefactKind>>,
 }
 
-/// Passive: the key ledgers a residence writes, its database's and its key domain's.
-pub struct Ledgers {
+/// Passive: the key ledgers a residence writes. A holder grants and prunes in its database's and its key domain's;
+/// a scratch reader only leases in its database's.
+pub enum Ledgers {
+    Holder(HolderLedgers),
+    Scratch(Arc<LeaseLedger>),
+}
+
+pub struct HolderLedgers {
     pub(crate) database: KeyLedger,
     pub(crate) domain: KeyLedger,
     pub(crate) grace: Duration,
@@ -67,18 +73,26 @@ pub struct DomainStorage {
     store: Arc<dyn ObjectStore>,
     keys: Arc<dyn KeyService>,
     options: DomainOptions,
+    ledger_key: Arc<tokio::sync::OnceCell<Arc<Cipher>>>,
 }
 
 impl DomainStorage {
     pub fn new(domain: DomainId, store: Arc<dyn ObjectStore>, keys: Arc<dyn KeyService>, options: DomainOptions) -> Self {
-        Self { domain, store, keys, options }
+        Self { domain, store, keys, options, ledger_key: Arc::default() }
     }
 
     pub fn domain(&self) -> DomainId {
         self.domain.clone()
     }
 
-    fn open(&self, inc: Uuid, log: Option<LogHandle>, tenure: Option<Epoch>) -> Result<MultiDatabase> {
+    /// The cipher the domain's key ledgers are sealed under, opened once per `DomainStorage`.
+    async fn ledger_key(&self) -> Result<Arc<Cipher>> {
+        self.ledger_key.get_or_try_init(|| ledger_key::ledger_cipher(self.store.as_ref(), self.keys.as_ref(), &self.domain))
+            .await.cloned()
+    }
+
+    async fn open(&self, inc: Uuid, log: Option<LogHandle>, tenure: Option<Epoch>) -> Result<MultiDatabase> {
+        let cipher = self.ledger_key().await?;
         let options = MultiOptions {
             database: inc,
             stream: log.as_ref().map_or(rtdb_stream_journal::StreamId(rtdb_lineage::Inc(inc).stream()), LogHandle::stream),
@@ -90,10 +104,13 @@ impl DomainStorage {
             memory: Arc::clone(&self.options.memory),
             buffers: Arc::clone(&self.options.buffers),
             stamps: Arc::clone(&self.options.stamps),
-            ledgers: Arc::new(Ledgers {
-                database: self.ledger(inc)?,
-                domain: KeyLedger::domain(Arc::clone(&self.store), self.domain.as_str(), Arc::clone(&self.options.ledger_cipher))?,
-                grace: self.options.retired_generation_grace,
+            ledgers: Arc::new(match tenure {
+                Some(_) => Ledgers::Holder(HolderLedgers {
+                    database: KeyLedger::database(Arc::clone(&self.store), self.domain.as_str(), inc, Arc::clone(&cipher))?,
+                    domain: KeyLedger::domain(Arc::clone(&self.store), self.domain.as_str(), cipher)?,
+                    grace: self.options.retired_generation_grace,
+                }),
+                None => Ledgers::Scratch(Arc::new(LeaseLedger::database(Arc::clone(&self.store), self.domain.as_str(), inc, cipher)?)),
             }),
         };
         let keys = DatabaseKeys::new(Arc::clone(&self.keys), inc, crate::head::incarnation(inc));
@@ -101,24 +118,29 @@ impl DomainStorage {
         MultiDatabase::open(options, stream, Arc::clone(&self.store), Arc::clone(&self.options.clock), tenure)
     }
 
-    pub(crate) fn ledger(&self, inc: Uuid) -> Result<KeyLedger> {
-        KeyLedger::database(Arc::clone(&self.store), self.domain.as_str(), inc, Arc::clone(&self.options.ledger_cipher))
+    /// The register of `inc`, written as its holder or the collector: its writes prune what they supersede.
+    pub(crate) async fn ledger(&self, inc: Uuid) -> Result<KeyLedger> {
+        KeyLedger::database(Arc::clone(&self.store), self.domain.as_str(), inc, self.ledger_key().await?)
+    }
+
+    async fn lease_ledger(&self, inc: Uuid) -> Result<LeaseLedger> {
+        LeaseLedger::database(Arc::clone(&self.store), self.domain.as_str(), inc, self.ledger_key().await?)
     }
 
     /// Registers or renews `session`'s lease on the roots and keys of `inc` it holds; collection and key destruction
     /// respect it until it expires.
     pub async fn lease_session(&self, inc: Uuid, session: [u8; 16], lease: SessionLease) -> Result<()> {
-        self.ledger(inc)?.lease(session, lease).await
+        self.lease_ledger(inc).await?.lease(session, lease).await
     }
 
     pub async fn end_session(&self, inc: Uuid, session: [u8; 16]) -> Result<()> {
-        self.ledger(inc)?.end_lease(session).await
+        self.lease_ledger(inc).await?.end_lease(session).await
     }
 
     /// The residence of `inc` under the Writer tenure the caller claimed at `epoch`. A fork child's first holder
     /// appends its `Forked` basis before the first `open_from_root`.
     pub async fn residence(&self, inc: Uuid, log: LogHandle, epoch: Epoch) -> Result<MultiDatabase> {
-        let database = self.open(inc, Some(log), Some(epoch))?;
+        let database = self.open(inc, Some(log), Some(epoch)).await?;
         database.create_keys().await?;
         if let Some(marker) = ForkMarker::read(self.store.as_ref(), inc).await? {
             database.begin_fork(marker, epoch).await?;
@@ -129,7 +151,7 @@ impl DomainStorage {
     /// A reader of `inc` that never claims, appends or creates keys. Without a log it has no root to open from:
     /// `open_from_root` refuses as unavailable.
     pub async fn scratch(&self, inc: Uuid, log: Option<LogHandle>) -> Result<MultiDatabase> {
-        self.open(inc, log, None)
+        self.open(inc, log, None).await
     }
 
     /// Removes `inc`'s objects that no remaining root reaches; repeatable. The caller ends the log.

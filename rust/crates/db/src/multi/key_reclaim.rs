@@ -3,10 +3,13 @@
 //!
 //! Every pass recomputes from the folded state and the ledgers, so a pass a crash cut short is finished by the next.
 
+use std::sync::Arc;
+
 use rtdb_storage::reclaim::key_ledger::Condemned;
 use rtdb_types::{AnomalyCategory, Result, Timestamp};
 
 use super::{MultiDatabase, fork::ForkMarker, no_writer};
+use crate::domain::Ledgers;
 
 /// What one pass destroyed.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -19,6 +22,8 @@ impl MultiDatabase {
     pub async fn reclaim_keys(&mut self) -> Result<ReclaimedKeys> {
         Box::pin(async move {
             let tenure = self.authority()?;
+            let ledgers = Arc::clone(&self.options.ledgers);
+            let Ledgers::Holder(ledgers) = ledgers.as_ref() else { return Err(no_writer()); };
             let epoch = tenure.epoch.0;
             let producer = crate::head::incarnation(self.options.database);
             let now = (self.clock)();
@@ -33,25 +38,25 @@ impl MultiDatabase {
                     continue;
                 }
                 let key = vault.generation(group);
-                let grant = match skip_busy(self.options.ledgers.database.condemn(epoch, producer, key, now).await)? {
+                let grant = match skip_busy(ledgers.database.condemn(epoch, producer, key, now).await)? {
                     Some(Condemned::Grant(grant)) => grant,
                     Some(Condemned::Settled) | None => continue,
                 };
                 vault.destroy(group, &grant).await?;
-                self.options.ledgers.database.settle(&grant).await?;
+                ledgers.database.settle(&grant).await?;
                 reclaimed.custody_groups.push(group);
             }
 
             let armed = self.writer.as_ref().ok_or_else(no_writer)?.rotation;
             if let Some(armed) = armed
                 && let Some(deadline) = armed.pending_destruction_at()
-                && now.0 >= deadline.saturating_add(i64::try_from(self.options.ledgers.grace.as_micros()).unwrap_or(i64::MAX))
+                && now.0 >= deadline.saturating_add(i64::try_from(ledgers.grace.as_micros()).unwrap_or(i64::MAX))
                 && skip_busy(self.require_retired_unnamed(armed).await)?.is_some()
             {
                 let old = armed.retired_generation();
-                if let Some(Condemned::Grant(grant)) = skip_busy(self.options.ledgers.domain.condemn(epoch, producer, old, now).await)? {
+                if let Some(Condemned::Grant(grant)) = skip_busy(ledgers.domain.condemn(epoch, producer, old, now).await)? {
                     self.destroy_retired_generation(&grant).await?;
-                    self.options.ledgers.domain.settle(&grant).await?;
+                    ledgers.domain.settle(&grant).await?;
                     reclaimed.retired_generation = Some(old.generation);
                 }
             }
@@ -69,7 +74,8 @@ impl MultiDatabase {
         let pinned = ForkMarker::all(&self.store).await?.into_iter()
             .filter(|(_, marker)| marker.parent == database)
             .map(|(_, marker)| marker.pin.at);
-        let leased = self.options.ledgers.database.leased_roots(now).await?.into_iter()
+        let Ledgers::Holder(ledgers) = self.options.ledgers.as_ref() else { return Err(no_writer()); };
+        let leased = ledgers.database.leased_roots(now).await?.into_iter()
             .filter(|root| root.inc == database)
             .map(|root| root.through);
         Ok(announced.chain(pinned).chain(leased).min())
