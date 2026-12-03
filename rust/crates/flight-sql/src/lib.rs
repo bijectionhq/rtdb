@@ -1,3 +1,4 @@
+#![recursion_limit = "256"]
 #[cfg(feature = "multi")]
 mod adapter;
 #[cfg(feature = "multi")]

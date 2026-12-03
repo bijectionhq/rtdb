@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, OnceLock};
 
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
-use rtdb_index::Snapshot;
+use rtdb_index::{Snapshot, read::Read};
 use rtdb_plan::{Catalog, CatalogRuntime, QualifiedTable, TableBinding};
 use rtdb_storage::{cache::{BufferPool, CatalogAdmission}, sealing::{PlaintextDelivery, PlaintextView}};
 use rtdb_types::{Anomaly, AnomalyCategory, LogicalType, Result, TableRef, TransactionKey, Value};
@@ -19,10 +19,37 @@ use crate::{
     spill::SpillRegion,
 };
 
+/// One database as a query reads it.
+/// Only [`Read`]s, which the read law alone makes, build one, so no query scans an unfiltered snapshot.
 #[derive(Clone)]
-pub struct DatabaseSnapshot { pub partitions: Vec<Snapshot>, pub storage: Arc<BufferPool> }
+pub struct DatabaseSnapshot {
+    /// The filtered snapshot of each read, which the scan machinery borrows as a slice.
+    pub(crate) partitions: Vec<Snapshot>,
+    pub storage: Arc<BufferPool>,
+}
 
 impl DatabaseSnapshot {
+    pub fn new(reads: Vec<Read>, storage: Arc<BufferPool>) -> Self {
+        Self { partitions: reads.into_iter().map(Read::into_snapshot).collect(), storage }
+    }
+
+    /// A database over snapshots no read made, which therefore skip the read law: the classic engine's resolver, and
+    /// the system-catalog definition reads (search, vector, spatial and ordered indexes) maintenance makes over the
+    /// snapshot it builds from. Each use is one IDEAL deletes with the classic engine, or a system relation no erase or
+    /// revocation names; a serving path never uses it.
+    pub fn unfiltered(partitions: Vec<Snapshot>, storage: Arc<BufferPool>) -> Self { Self { partitions, storage } }
+
+    /// A database with no partition, which holds no table.
+    pub fn without_partitions(storage: Arc<BufferPool>) -> Self { Self { partitions: Vec::new(), storage } }
+
+    /// The filtered snapshot of each read.
+    pub fn partitions(&self) -> &[Snapshot] { &self.partitions }
+
+    /// The same database read through `reads`.
+    pub(crate) fn set_reads(&mut self, reads: Vec<Read>) {
+        self.partitions = reads.into_iter().map(Read::into_snapshot).collect();
+    }
+
     /// The iids of `table` in this database, which every partition derives under the same lineage key.
     pub fn iids(&self, table: &TableRef) -> Result<rtdb_types::TableIids> {
         self.partitions.first().map(|snapshot| snapshot.iids(table))
@@ -55,8 +82,9 @@ async fn admit_snapshot(snapshot: &Snapshot, storage: &BufferPool, transaction_s
 /// snapshot with every table already resident.
 #[async_trait::async_trait]
 pub trait StatementResidency: Send + Sync {
-    /// `database`'s partitions at the capture's cut, with `tables` resident.
-    async fn resident(&self, database: &str, tables: &[TableRef]) -> Result<Vec<Snapshot>>;
+    /// `database`'s partitions at the capture's cut, with `tables` resident; `None` keeps the partitions the context
+    /// captured.
+    async fn resident(&self, database: &str, tables: &[TableRef]) -> Result<Option<Vec<Read>>>;
 }
 
 #[derive(Clone, Debug)]
@@ -754,7 +782,8 @@ impl QueryContext {
         }
         let catalog = &mut Arc::make_mut(&mut self).catalog;
         for (database, partitions) in resident {
-            if let Some(capture) = catalog.database_capture_mut(database) { capture.snapshot_mut().partitions = partitions; }
+            let Some(partitions) = partitions else { continue };
+            if let Some(capture) = catalog.database_capture_mut(database) { capture.snapshot_mut().set_reads(partitions); }
         }
         catalog.read_view = Arc::default();
         Ok(self)

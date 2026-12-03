@@ -94,11 +94,11 @@ pub async fn read(head: &HeadState, cut: Cut, reads: &Reads) -> Result<Read> {
 }
 
 /// `read`'s partition with `tables` resident.
-pub async fn resident(read: &QueryHead, tables: &[TableRef]) -> Result<Snapshot> {
-    let snapshot = self::read(&read.head, read.cut, &Reads::Tables(tables.to_vec())).await?.into_snapshot();
+pub async fn resident(read: &QueryHead, tables: &[TableRef]) -> Result<Read> {
+    let resident = self::read(&read.head, read.cut, &Reads::Tables(tables.to_vec())).await?;
     // A head read is left uncapped, and this replaces a partition `with_wire_cut` capped even there.
-    let cap = snapshot.tx_basis().map(|_| read.cut.system_time);
-    snapshot.with_system_time_cap(cap)
+    let cap = resident.tx_basis().map(|_| read.cut.system_time);
+    resident.with_system_time_cap(cap)
 }
 
 /// The statement residency of a query context that captured only `database`, read against one head.
@@ -115,11 +115,11 @@ impl HeadResidency {
 
 #[async_trait::async_trait]
 impl rtdb_query::StatementResidency for HeadResidency {
-    async fn resident(&self, database: &str, tables: &[TableRef]) -> Result<Vec<Snapshot>> {
+    async fn resident(&self, database: &str, tables: &[TableRef]) -> Result<Option<Vec<Read>>> {
         if database != self.database {
             return Err(Anomaly::fault("rtdb/head-residency", "The statement scans a database its context did not capture"));
         }
-        Ok(vec![resident(&self.read, tables).await?])
+        Ok(Some(vec![resident(&self.read, tables).await?]))
     }
 }
 

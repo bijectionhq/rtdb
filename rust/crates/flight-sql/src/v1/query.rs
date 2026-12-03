@@ -472,10 +472,7 @@ impl Service {
         ).await.map_err(error::anomaly)?;
         let cut = view.cut.system_time;
         let clock = if exact { cut } else { clock };
-        let snapshot = rtdb_query::DatabaseSnapshot {
-            partitions: vec![view.snapshot.into_snapshot()],
-            storage: storage.unwrap_or_else(|| Arc::clone(&replica.storage)),
-        };
+        let snapshot = rtdb_query::DatabaseSnapshot::new(vec![view.snapshot], storage.unwrap_or_else(|| Arc::clone(&replica.storage)));
         let name = call.database.clone();
         let catalog = rtdb_query::CatalogSnapshot::new(
             name.clone(),
@@ -733,23 +730,23 @@ impl Service {
             let cut = view.cut.system_time;
             let mounted = ranked_catalog.as_ref().and_then(ranked_ivf::Catalog::mounted_storage);
             let (context, clock) = if let Some(storage) = mounted {
-                let snapshot = rtdb_query::DatabaseSnapshot { partitions: vec![view.snapshot.into_snapshot()], storage: Arc::clone(storage) };
+                let snapshot = rtdb_query::DatabaseSnapshot::new(vec![view.snapshot], Arc::clone(storage));
                 let context = self.scoped_wire_context(call, snapshot, cut)?
                     .with_wire_cut(cut, cut.into()).map_err(error::anomaly)?;
                 (context, cut)
             } else if visibility.is_some() {
                 let clock = scoped_hold.as_ref().map_or_else(|| continuation.map_or(now, |page| page.clock), |hold| hold.valid_at);
-                let snapshot = rtdb_query::DatabaseSnapshot { partitions: vec![view.snapshot.into_snapshot()], storage: Arc::clone(database.storage()) };
+                let snapshot = rtdb_query::DatabaseSnapshot::new(vec![view.snapshot], Arc::clone(database.storage()));
                 let context = self.scoped_wire_context(call, snapshot, clock)?
                     .with_wire_cut(cut, clock.into()).map_err(error::anomaly)?;
                 (context, clock)
             } else {
                 let clock = if exact { cut } else { clock };
                 let context = if self.follower_only() || workload.is_some() {
-                    let snapshot = rtdb_query::DatabaseSnapshot { partitions: vec![view.snapshot.into_snapshot()], storage: Arc::clone(database.storage()) };
+                    let snapshot = rtdb_query::DatabaseSnapshot::new(vec![view.snapshot], Arc::clone(database.storage()));
                     self.scoped_wire_context(call, snapshot, clock)?.with_wire_cut(cut, clock.into())
                 } else {
-                    self.wire_context(call, &database, false).await?.with_wire_snapshot_store(view.snapshot.into_snapshot(), storage, cut, clock.into())
+                    self.wire_context(call, &database, false).await?.with_wire_snapshot_store(view.snapshot, storage, cut, clock.into())
                 }.map_err(error::anomaly)?;
                 (context, clock)
             };
@@ -1627,7 +1624,7 @@ mod tests {
             let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
             let catalog = CatalogSnapshot::new(
                 "xtdb",
-                BTreeMap::from([("xtdb".into(), DatabaseSnapshot { partitions: vec![state.value().snapshot()], storage })]),
+                BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(vec![rtdb_index::read::over_bare_snapshot(state.value().snapshot())], storage))]),
                 false,
             ).unwrap();
             let prepared = rtdb_sql::prepare_in("SELECT _id FROM docs ORDER BY _id", &catalog, &rtdb_sql::PrepareOptions::default(), &memory).unwrap();

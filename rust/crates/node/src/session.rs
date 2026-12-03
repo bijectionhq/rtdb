@@ -90,7 +90,7 @@ impl std::fmt::Debug for LogQueryCapture {
 #[cfg(feature = "multi")]
 impl LogQueryCapture {
     /// The capture's partition with `tables` resident.
-    pub(crate) async fn resident(&self, tables: &[rtdb_types::TableRef]) -> Result<rtdb_index::Snapshot> {
+    pub(crate) async fn resident(&self, tables: &[rtdb_types::TableRef]) -> Result<rtdb_index::read::Read> {
         crate::serving::cut::resident(&self.read, tables).await
     }
 }
@@ -101,15 +101,13 @@ impl LogQueryCapture {
 pub(crate) struct CaptureResidency {
     pub(crate) capture: Arc<LogQueryCapture>,
     pub(crate) database: String,
-    pub(crate) others: BTreeMap<String, Vec<rtdb_index::Snapshot>>,
+    pub(crate) others: std::collections::BTreeSet<String>,
 }
 
 #[cfg(feature = "multi")]
 impl CaptureResidency {
     pub(crate) fn new(capture: Arc<LogQueryCapture>, database: &str, catalog: &rtdb_query::CatalogSnapshot) -> Result<Self> {
-        let others = catalog.database_names().filter(|name| *name != database)
-            .map(|name| Ok((name.to_owned(), catalog.database(name)?.partitions.clone())))
-            .collect::<Result<_>>()?;
+        let others = catalog.database_names().filter(|name| *name != database).map(str::to_owned).collect();
         Ok(Self { capture, database: database.to_owned(), others })
     }
 }
@@ -117,10 +115,12 @@ impl CaptureResidency {
 #[cfg(feature = "multi")]
 #[async_trait]
 impl rtdb_query::StatementResidency for CaptureResidency {
-    async fn resident(&self, database: &str, tables: &[rtdb_types::TableRef]) -> Result<Vec<rtdb_index::Snapshot>> {
-        if database == self.database { return Ok(vec![self.capture.resident(tables).await?]); }
-        self.others.get(database).cloned()
-            .ok_or_else(|| Anomaly::fault("rtdb/capture-residency", "The statement scans a database its context did not capture"))
+    async fn resident(&self, database: &str, tables: &[rtdb_types::TableRef]) -> Result<Option<Vec<rtdb_index::read::Read>>> {
+        if database == self.database { return Ok(Some(vec![self.capture.resident(tables).await?])); }
+        if !self.others.contains(database) {
+            return Err(Anomaly::fault("rtdb/capture-residency", "The statement scans a database its context did not capture"));
+        }
+        Ok(None)
     }
 }
 

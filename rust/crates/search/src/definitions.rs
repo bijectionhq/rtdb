@@ -47,7 +47,7 @@ pub(crate) fn has_owned_search_text(snapshot: &Snapshot, table: &TableRef, colum
 pub async fn definitions_in(database: &str, partitions: Vec<Snapshot>, storage: Arc<BufferPool>, memory: Arc<MemoryBudget>, now: Instant, cancellation: &CancellationToken) -> Result<Vec<SearchDefinition>> {
     let table = TableRef::new(DEFINITIONS.0, DEFINITIONS.1);
     if !partitions.iter().any(|snapshot| snapshot.contains_table(&table)) { return Ok(Vec::new()); }
-    let catalog = CatalogSnapshot::new(database, BTreeMap::from([(database.to_string(), DatabaseSnapshot { partitions, storage })]), false)?;
+    let catalog = CatalogSnapshot::new(database, BTreeMap::from([(database.to_string(), DatabaseSnapshot::unfiltered(partitions, storage))]), false)?;
     let context = QueryContext::new(catalog, Arc::clone(&memory), now, "UTC", QueryOptions::default(), cancellation)?;
     let sql = "SELECT _id, schema_name, table_name, columns, version, history, analyzer, _id AS row_id FROM xt.search_indexes";
     read_public_definitions(context, sql, Vec::new()).await
@@ -60,7 +60,7 @@ pub(crate) async fn native_build_definitions(
     let table = TableRef::new("xt", rtdb_types::rtdb_v1::SEARCH_BUILD_CATALOG);
     if !snapshot.contains_table(&table) { return Ok(Vec::new()); }
     let catalog = CatalogSnapshot::new(database, BTreeMap::from([(
-        database.to_owned(), DatabaseSnapshot { partitions: vec![snapshot], storage: Arc::clone(storage) },
+        database.to_owned(), DatabaseSnapshot::unfiltered(vec![snapshot], Arc::clone(storage)),
     )]), false)?;
     let context = QueryContext::new(catalog, Arc::clone(memory), now, "UTC", QueryOptions::default(), cancellation)?;
     read_public_definitions(context, NATIVE_BUILD_DEFINITIONS, Vec::new()).await
@@ -73,7 +73,7 @@ pub(crate) async fn committed_native_definition(
     context: Arc<QueryContext>, table: &TableRef, name: &str,
 ) -> Result<Option<SearchDefinition>> {
     let catalog = TableRef::new("xt", rtdb_types::rtdb_v1::SEARCH_BUILD_CATALOG);
-    if !context.catalog.database(context.catalog.default_database())?.partitions.iter()
+    if !context.catalog.database(context.catalog.default_database())?.partitions().iter()
         .any(|snapshot| snapshot.contains_table(&catalog))
     {
         return Ok(None);
@@ -100,7 +100,7 @@ pub(crate) async fn owned_definitions_in(
     let tables: Vec<_> = snapshot.tables().into_iter().filter(TableRef::is_owned_search_catalog).collect();
     if tables.is_empty() { return Ok(Vec::new()); }
     let catalog = CatalogSnapshot::new(database, BTreeMap::from([(
-        database.to_owned(), DatabaseSnapshot { partitions: vec![snapshot], storage: Arc::clone(storage) },
+        database.to_owned(), DatabaseSnapshot::unfiltered(vec![snapshot], Arc::clone(storage)),
     )]), false)?;
     let context = QueryContext::new(catalog, Arc::clone(memory), now, "UTC", QueryOptions::default(), cancellation)?;
     let mut definitions = Vec::new();

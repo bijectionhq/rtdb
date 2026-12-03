@@ -29,7 +29,7 @@ impl TableRetirements for RetiredRelations {
         let catalogs: Vec<_> = snapshot.tables().into_iter().filter(TableRef::is_owned_retired_catalog).collect();
         if catalogs.is_empty() { return Ok(None); }
         let catalog = CatalogSnapshot::new(&self.database, BTreeMap::from([(
-            self.database.clone(), DatabaseSnapshot { partitions: vec![snapshot.clone()], storage: Arc::clone(&self.storage) },
+            self.database.clone(), DatabaseSnapshot::new(vec![self.partition.read(snapshot.clone())?], Arc::clone(&self.storage)),
         )]), false)?;
         let context = QueryContext::new(catalog, Arc::clone(&self.memory), present, "UTC", QueryOptions::default(), cancellation)?;
         let mut due = BTreeSet::new();

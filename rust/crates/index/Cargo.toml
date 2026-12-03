@@ -31,6 +31,10 @@ imbl.workspace = true
 store_filter = { package = "bijection-store-filter", path = "../../vendor/bijection-store-filter" }
 store.workspace = true
 
+[features]
+# `read::over_bare_snapshot`, which tests in other crates read a hand-built snapshot through.
+test-support = []
+
 [dev-dependencies]
 rtdb-types = { workspace = true, features = ["test-key"] }
 tokio.workspace = true

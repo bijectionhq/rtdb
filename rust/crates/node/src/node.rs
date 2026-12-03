@@ -653,14 +653,15 @@ impl Node {
             let cap = cap.filter(|_| snapshot.tx_basis().is_some());
             let upper = applied.map(|selected| selected.system_time).or(basis.snapshot_time);
             let cap = match (cap, upper) { (Some(time), Some(upper)) => Some(time.min(upper)), (time, _) => time };
-            let snapshot = snapshot.with_system_time_cap(cap)?;
             let storage = Arc::clone(&database.storage);
             let snapshot = if matches!(cut, CatalogReadCut::CurrentWriter) {
                 database.hold_current_writer_catalog(snapshot).await?
             } else {
                 snapshot
             };
-            snapshots.insert(name, DatabaseSnapshot { partitions: vec![snapshot], storage });
+            // The capture reads under the partition's installed root, so `SNAPSHOT_TIME` below its floor is refused.
+            let read = database.partition.read(snapshot)?.with_system_time_cap(cap)?;
+            snapshots.insert(name, DatabaseSnapshot::new(vec![read], storage));
         }
         let applied_basis = applied.map(|selected| QueryBasis {
             snapshot: TimeBasis { databases: BTreeMap::from([(database.to_owned(), vec![Some(selected.system_time.into())])]) },
@@ -720,7 +721,8 @@ impl Node {
         }
         let lease = self.catalog_read_lease(&database).await?;
         let snapshot = database.partition.open_snapshot(Some(fragment.basis.tx_id));
-        let snapshots = BTreeMap::from([(database.name().to_owned(), DatabaseSnapshot { partitions: vec![snapshot], storage: Arc::clone(&database.storage) })]);
+        let read = database.partition.read(snapshot)?;
+        let snapshots = BTreeMap::from([(database.name().to_owned(), DatabaseSnapshot::new(vec![read], Arc::clone(&database.storage)))]);
         let mut catalog = CatalogSnapshot::new(database.name(), snapshots, false)?;
         if let Some(lease) = &lease { catalog = catalog.with_read_lease(Arc::clone(lease)); }
         let context = QueryContext::with_owner(catalog, Arc::clone(&self.factory.memory), self.query_instant(), fragment.timezone.clone(), self.factory.options.query.clone(), cancellation, self.run.query_owner())?;
@@ -907,7 +909,7 @@ impl Node {
                 Some(sample.instant)
             }
             None => {
-                let [installed] = context.catalog.database(database)?.partitions.as_slice() else {
+                let [installed] = context.catalog.database(database)?.partitions() else {
                     return Err(bad_attempt_outcome());
                 };
                 match installed.tx_basis() {
@@ -2188,7 +2190,7 @@ impl OwnedReadSession {
                 .filter(|(record, _)| !record.dropped && record.until > self.present.system_time)
                 .ok_or_else(rtdb_types::OwnedWorld::unavailable)?;
             let database = self.context.catalog.database(&self.database)?;
-            let [snapshot] = database.partitions.as_slice() else { return Err(rtdb_types::OwnedWorld::unavailable()); };
+            let [snapshot] = database.partitions() else { return Err(rtdb_types::OwnedWorld::unavailable()); };
             let purge_frontier = snapshot.relation_event_frontier(&root.purge_table(&self.owner))?;
             Some(OwnedWorldWitness {
                 world, pin: registered.pin, relation, purge_frontier, scope,
@@ -2228,7 +2230,7 @@ impl OwnedReadSession {
         &self, relations: impl IntoIterator<Item = &'a rtdb_types::OwnedRelation>, present_point: bool,
     ) -> Result<Arc<dyn Fn() -> Result<()> + Send + Sync>> {
         let database = self.retained_root_context().catalog.database(&self.database)?;
-        let [snapshot] = database.partitions.as_slice() else {
+        let [snapshot] = database.partitions() else {
             return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.owned/read-purged", "The held cut has no single purge frontier"));
         };
         let obsolete = rtdb_types::OwnedRelation::obsolete_purge_table(&self.owner);
@@ -2350,7 +2352,7 @@ impl OwnedReadSession {
         self.require_live_root_scope(relation)?;
         self.admit_access().await?;
         let database = self.retained_root_context().catalog.database(&self.database)?;
-        let [snapshot] = database.partitions.as_slice() else { return Err(lifetime_read_unavailable()); };
+        let [snapshot] = database.partitions() else { return Err(lifetime_read_unavailable()); };
         let root = relation.root_relation();
         let marker = root.as_ref().unwrap_or(relation).lifetime_table(&self.owner);
         if !snapshot.contains_table(&marker) {
@@ -2709,7 +2711,7 @@ impl OwnedReadSession {
             .ok_or_else(unavailable)?;
         let scope = self.witness_scope.ok_or_else(unavailable)?;
         let database = self.context.catalog.database(&self.database)?;
-        let [snapshot] = database.partitions.as_slice() else { return Err(unavailable()); };
+        let [snapshot] = database.partitions() else { return Err(unavailable()); };
         if snapshot.contains_table(&rtdb_types::OwnedRelation::obsolete_purge_table(&self.owner)) {
             return Err(unavailable());
         }
@@ -3073,7 +3075,7 @@ impl OwnedReadSession {
         guard()?;
         let Some(scope) = self.witness_scope else { return Ok(None); };
         let database = self.context.catalog.database(&self.database)?;
-        let [snapshot] = database.partitions.as_slice() else {
+        let [snapshot] = database.partitions() else {
             return Err(Anomaly::incorrect("rtdb.owned/range-witness", "An owned range witness requires one held partition"));
         };
         let frontier = snapshot.relation_event_frontier(&relation.table(&self.owner))?;
@@ -4270,7 +4272,7 @@ impl NativeSession {
         let context = node.query_context_in_placement(
             &database, &basis, identity.as_ref(), Some(&attached), cut, &cancellation,
         ).await?;
-        let present = context.catalog.database(&database)?.partitions.first().and_then(|partition| partition.tx_basis())
+        let present = context.catalog.database(&database)?.partitions().first().and_then(|partition| partition.tx_basis())
             .ok_or_else(hosted_source_unavailable)?;
         if let Some(floor) = floor_to_check {
             floor.require_transactions(&context, present, None).await?;
@@ -4527,7 +4529,7 @@ impl NativeSessionService {
                     catalog: Arc::clone(self.node.catalog()), attachment: capture.attachment.clone(),
                     groups: read.custody_groups.clone(),
                 });
-                let unloaded = crate::serving::cut::read(&read.head, read.cut, &crate::serving::cut::Reads::Tables(Vec::new())).await?.into_snapshot();
+                let unloaded = crate::serving::cut::read(&read.head, read.cut, &crate::serving::cut::Reads::Tables(Vec::new())).await?;
                 let mut context = context.with_wire_snapshot_store(unloaded, None, read.cut.system_time, basis.current_time)?
                     .with_delivery_guard(guard);
                 if let Some(scan) = &read.custody_scan {

@@ -7,7 +7,7 @@ use rtdb_types::{LogicalType, TimeUnit, Timestamp, Value};
 use tokio_util::sync::CancellationToken;
 
 fn context(query: &CancellationToken, owner: &CancellationToken) -> Arc<QueryContext> {
-    let database = DatabaseSnapshot { partitions: vec![], storage: Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)) };
+    let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)));
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
     QueryContext::with_owner(catalog, MemoryBudget::new(1 << 24), Timestamp(0), "UTC", QueryOptions::default(), query, owner).unwrap()
 }

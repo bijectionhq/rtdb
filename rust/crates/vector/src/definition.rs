@@ -150,7 +150,7 @@ pub(crate) async fn native_definitions_in(
 ) -> Result<Definitions> {
     let mut definitions = Definitions::new(&memory)?;
     let catalog = CatalogSnapshot::new(database, BTreeMap::from([(
-        database.to_owned(), DatabaseSnapshot { partitions: vec![snapshot], storage },
+        database.to_owned(), DatabaseSnapshot::unfiltered(vec![snapshot], storage),
     )]), false)?;
     let context = QueryContext::new(catalog, Arc::clone(&memory), now, "UTC", QueryOptions::default(), cancellation)?;
     if let Some(cursor) = open_native_definitions(Arc::clone(&context), None).await? {
@@ -183,7 +183,7 @@ pub(crate) async fn committed_native_definition(
 
 async fn open_native_definitions(context: Arc<QueryContext>, id: Option<String>) -> Result<Option<QueryCursor>> {
     let table = TableRef::new("xt", rtdb_types::rtdb_v1::VECTOR_BUILD_CATALOG);
-    if !context.catalog.database(context.catalog.default_database())?.partitions.iter()
+    if !context.catalog.database(context.catalog.default_database())?.partitions().iter()
         .any(|snapshot| snapshot.contains_table(&table))
     {
         return Ok(None);
@@ -220,7 +220,7 @@ async fn visit_sql_definitions(
 ) -> Result<()> {
     let table = TableRef::new(DEFINITIONS.0, DEFINITIONS.1);
     if !partitions.iter().any(|snapshot| snapshot.contains_table(&table)) { return Ok(()); }
-    let catalog = CatalogSnapshot::new(database, BTreeMap::from([(database.to_string(), DatabaseSnapshot { partitions, storage })]), false)?;
+    let catalog = CatalogSnapshot::new(database, BTreeMap::from([(database.to_string(), DatabaseSnapshot::unfiltered(partitions, storage))]), false)?;
     let context = QueryContext::new(catalog, Arc::clone(memory), now, "UTC", QueryOptions::default(), cancellation)?;
     let sql = "SELECT _id, schema_name, table_name, column_name, partition_columns, dimensions, method, recall, version, _id AS row_id FROM xt.vector_indexes";
     let prepared = rtdb_sql::prepare_in(sql, &context.catalog, &rtdb_sql::PrepareOptions::default(), memory)?;
@@ -430,7 +430,7 @@ pub(crate) async fn owned_definitions_in(
     if catalogs.is_empty() { return Ok(definitions); }
     catalogs.sort_unstable();
     catalogs.dedup();
-    let catalog = CatalogSnapshot::new(database, BTreeMap::from([(database.to_owned(), DatabaseSnapshot { partitions: vec![snapshot], storage })]), false)?;
+    let catalog = CatalogSnapshot::new(database, BTreeMap::from([(database.to_owned(), DatabaseSnapshot::unfiltered(vec![snapshot], storage))]), false)?;
     let context = QueryContext::new(catalog, Arc::clone(&memory), now, "UTC", QueryOptions::default(), cancellation)?;
     for catalog in &catalogs {
         visit_owned_catalog(Arc::clone(&context), catalog, |row| definitions.push(row.own(&memory)?)).await?;

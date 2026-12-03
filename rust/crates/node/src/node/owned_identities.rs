@@ -232,7 +232,7 @@ impl OwnedReadSession {
         self.admit_shared_column_carriers(relation, scope).await?;
         let witness = self.relation_witness(relation)?.ok_or_else(protected_page_unavailable)?;
         let database = self.context.catalog.database(&self.database)?;
-        let [snapshot] = database.partitions.as_slice() else {
+        let [snapshot] = database.partitions() else {
             return Err(protected_page_unavailable());
         };
         let purge = snapshot.relation_event_frontier(&relation.purge_table(&self.owner))?;
@@ -640,10 +640,7 @@ async fn historical_world_identity_output_keeps_its_proved_lookahead_grant() -> 
     state.apply(&write.stage()?)?;
 
     let snapshot = state.value().snapshot().with_system_time_cap(Some(head))?;
-    let database = DatabaseSnapshot {
-        partitions: vec![snapshot],
-        storage: Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 24)),
-    };
+    let database = DatabaseSnapshot::new(vec![rtdb_index::read::over_bare_snapshot(snapshot)], Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 24)));
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false)?;
     let context = QueryContext::new(catalog, Arc::clone(&memory), head, "UTC",
         QueryOptions::default(), &CancellationToken::new())?;

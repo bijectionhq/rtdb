@@ -89,7 +89,7 @@ impl OwnedReadSession {
         let unavailable = hosted_source_unavailable;
         if self.witness_scope != Some(scope) { return Err(unavailable()); }
         let catalog = self.context.catalog.database(&self.database)?;
-        let [held] = catalog.partitions.as_slice() else { return Err(unavailable()); };
+        let [held] = catalog.partitions() else { return Err(unavailable()); };
         let installation = TableRef::new("public", INSTALLATION);
         let restore = TableRef::new("public", RESTORE);
         let expected = [held.relation_event_frontier(&installation)?, held.relation_event_frontier(&restore)?];
@@ -166,7 +166,7 @@ impl OwnedReadSession {
             return Err(unavailable());
         }
         let database = self.context.catalog.database(&self.database)?;
-        let [snapshot] = database.partitions.as_slice() else {
+        let [snapshot] = database.partitions() else {
             return Err(unavailable());
         };
         if snapshot.tx_basis() != Some(self.present) {
@@ -210,7 +210,7 @@ pub struct CurrentAssertionFamilyRead {
 impl CurrentAssertionFamilyRead {
     pub async fn require_unretired_family_source(&self) -> Result<()> {
         let catalog = self.context.catalog.database(self.context.catalog.default_database())?;
-        let [partition] = catalog.partitions.as_slice() else { return Err(hosted_source_unavailable()); };
+        let [partition] = catalog.partitions() else { return Err(hosted_source_unavailable()); };
         if partition.contains_table(&TableRef::new("public", RESTORE))
             && self.carrier_point(RESTORE, ARCHIVE_FENCE).await?.row.is_some()
         {
@@ -399,7 +399,7 @@ impl OriginalAssertionFamilyReader {
             &self.database, &basis, self.identity.as_ref(), Some(&self.attachment), CatalogReadCut::Current, cancellation,
         ).await?;
         let catalog = context.catalog.database(&self.database)?;
-        let [partition] = catalog.partitions.as_slice() else { return Err(unavailable()); };
+        let [partition] = catalog.partitions() else { return Err(unavailable()); };
         let head = partition.tx_basis();
         if receipt.applied.is_some_and(|applied| head.is_none_or(|tip| !covers_transaction(tip, applied))) {
             return Err(unavailable());

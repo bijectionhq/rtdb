@@ -925,7 +925,7 @@ impl Service {
                 .catalog
                 .database(&call.database)
                 .map_err(error::anomaly)?;
-            let snapshot = &catalog.partitions[0];
+            let snapshot = &catalog.partitions()[0];
             let floor = snapshot
                 .live()
                 .flushed()
@@ -1058,12 +1058,12 @@ impl Service {
                 let source = rtdb_node::serving::QuerySource::new(rtdb_types::rtdb_v1::At::Exactly(cut.basis), change.reads());
                 let view = driver.query_workload_root(source, cut, now, &call.cancellation)
                     .await.map_err(error::anomaly)?;
-                let snapshot = rtdb_query::DatabaseSnapshot { partitions: vec![view.snapshot.into_snapshot()], storage: Arc::clone(database.storage()) };
+                let snapshot = rtdb_query::DatabaseSnapshot::new(vec![view.snapshot], Arc::clone(database.storage()));
                 (page, self.scoped_wire_context(&call, snapshot, now)?.with_plaintext())
             } else if let Some(scope) = &visibility {
                 let now = self.0.node.now();
                 let page = driver.changes_scoped(change, scope, &call.cancellation).await.map_err(error::anomaly)?;
-                let snapshot = rtdb_query::DatabaseSnapshot { partitions: Vec::new(), storage: Arc::clone(database.storage()) };
+                let snapshot = rtdb_query::DatabaseSnapshot::without_partitions(Arc::clone(database.storage()));
                 (page, self.scoped_wire_context(&call, snapshot, now)?.with_plaintext())
             } else {
                 let context = self.wire_context(&call, &database, false).await?.with_plaintext();

@@ -7,7 +7,7 @@ use rtdb_types::{LogicalType, Result, ScalarType, TimeUnit as U, Timestamp, Valu
 use tokio_util::sync::CancellationToken;
 
 async fn query(source: &str, timezone: &str) -> Result<(LogicalType,V)> {
-    let database = DatabaseSnapshot { partitions: Vec::new(), storage: Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)) };
+    let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)));
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(),database)]), false)?;
     let context = QueryContext::new(catalog, MemoryBudget::new(1 << 26), Timestamp(0), timezone, QueryOptions::default(), &CancellationToken::new())?;
     let options = PrepareOptions { default_timezone: timezone.into(), ..Default::default() };

@@ -135,7 +135,7 @@ impl Catalog {
             let database = context
                 .catalog
                 .database(context.catalog.default_database())?;
-            let [snapshot] = database.partitions.as_slice() else {
+            let [snapshot] = database.partitions() else {
                 return Err(uncovered());
             };
             if snapshot.catalog_cut() != Some(self.physical)

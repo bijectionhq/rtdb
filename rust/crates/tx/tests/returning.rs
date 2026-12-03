@@ -36,7 +36,7 @@ async fn ignore_returning_keys_3668_mutates_and_reads_the_same_transaction() {
         assert!(resolved.result().committed(), "{:?}", resolved.result());
         drop(resolver.take_head().unwrap()); state.apply(resolved.writes()).unwrap();
 
-        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot { partitions: vec![state.value().snapshot()], storage: Arc::clone(&context.storage) })]), false).unwrap();
+        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(vec![rtdb_index::read::over_bare_snapshot(state.value().snapshot())], Arc::clone(&context.storage)))]), false).unwrap();
         let query_context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(101), "UTC", QueryOptions::default(), &context.cancellation).unwrap();
         let plan = rtdb_sql::prepare("SELECT _id,foo FROM docs ORDER BY _id", &query_context.catalog, &Default::default()).unwrap();
         let prepared = PreparedQuery::from_prepared(plan, &memory).unwrap();

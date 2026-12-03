@@ -662,7 +662,7 @@ async fn covered_owned_corpus(
         .ok_or_else(|| Anomaly::incorrect("rtdb.owned/search-path", "Owned relation has no declared clear-text search path with this name"))?;
     let database = context.catalog.default_database();
     let captured = context.catalog.database(database)?;
-    let [snapshot] = captured.partitions.as_slice() else { return Err(OwnedArtefactError::Uncovered); };
+    let [snapshot] = captured.partitions() else { return Err(OwnedArtefactError::Uncovered); };
     let present = context.current_time.as_micros()?;
     if !crate::held_at_or_before(snapshot, present) {
         return Err(OwnedArtefactError::Uncovered);

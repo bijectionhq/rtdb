@@ -30,7 +30,7 @@ impl OwnedReadSession {
             )
         };
         let database = self.context.catalog.database(&self.database)?;
-        let [snapshot] = database.partitions.as_slice() else {
+        let [snapshot] = database.partitions() else {
             return Err(unavailable());
         };
         if snapshot.tx_basis() != Some(self.present) {

@@ -561,7 +561,7 @@ fn check_key(key: &[u8]) -> Result<(), Status> {
 
 fn head(context: &QueryContext, database: &str) -> Result<Timestamp, Status> {
     let database = context.catalog.database(database).map_err(error::anomaly)?;
-    Ok(database.partitions[0]
+    Ok(database.partitions()[0]
         .tx_basis()
         .map_or(Timestamp::MIN, |basis| basis.system_time))
 }

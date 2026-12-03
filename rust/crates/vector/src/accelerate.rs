@@ -90,9 +90,7 @@ impl VectorAccelerator {
         let Some(limit) = row_count(&limit) else { return Ok(None) };
         let table = &scan.table.name.table;
         let definition = if table.is_owned_event_data() {
-            let catalog = CatalogSnapshot::new(request.database, BTreeMap::from([(request.database.to_owned(), DatabaseSnapshot {
-                partitions: request.partitions.to_vec(), storage: Arc::clone(request.storage),
-            })]), false)?;
+            let catalog = CatalogSnapshot::new(request.database, BTreeMap::from([(request.database.to_owned(), DatabaseSnapshot::unfiltered(request.partitions.to_vec(), Arc::clone(request.storage)))]), false)?;
             let context = QueryContext::new(catalog, Arc::clone(request.memory), request.current_time, "UTC", QueryOptions::default(), request.cancellation)?;
             definition::owned_definition(context, table, column).await?
         } else {

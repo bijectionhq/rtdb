@@ -334,7 +334,9 @@
 -- A page only some of whose versions are masked has to be decrypted, so a lost key there refuses `rtdb/unit-unreadable`, and so does any page where nothing masks it.
 -- Storage itself never answers absent, because it cannot tell an erase from a lost key.
 -- The masks of a read are built once per fold-metadata version, erase set and table catalog, and shared by every read over them.
--- A serving view holds a `Read`, which only `read` makes, so no serving path can scan an unfiltered snapshot.
+-- A serving view holds a `Read`, which only `read` makes, and a query's database is built from `Read`s alone, so no serving path can scan an unfiltered snapshot.
+-- The local SQL path reads each captured partition through `read` under the root installed on it, so its `SNAPSHOT_TIME` below the floor is refused too.
+-- The classic engine's resolver and the system-catalog definition reads of maintenance still build a database from unfiltered snapshots; they go with the classic engine.
 --
 -- Date64 values retain their raw epoch milliseconds in source and data files.
 -- A same-type Date64 cast and a Date64 extremum preserve the selected raw milliseconds.

@@ -436,7 +436,7 @@ impl OwnedReadSession {
         let guard = self.relation_release_guard(relations)?;
         guard()?;
         let database = self.context.catalog.database(&self.database)?;
-        let [snapshot] = database.partitions.as_slice() else { return Err(change_feed_uncovered()); };
+        let [snapshot] = database.partitions() else { return Err(change_feed_uncovered()); };
         let scoped = relations.iter().map(|relation| {
             if record.schemas.relation(relation).is_none()
                 || snapshot.relation_event_frontier(&relation.purge_table(&self.owner))? != 0 {
@@ -593,7 +593,7 @@ impl OwnedReadSession {
         self.require_scoped_relation(relation)?;
         self.admit_access().await?;
         let database = self.context.catalog.database(&self.database)?;
-        let [snapshot] = database.partitions.as_slice() else {
+        let [snapshot] = database.partitions() else {
             return Err(change_feed_uncovered());
         };
         let db_log = self.covered_log(snapshot, relation, self.present.system_time)
@@ -614,7 +614,7 @@ impl OwnedReadSession {
         if relation.world().is_some() || relation.is_world_catalog() { return Err(change_feed_uncovered()); }
         let context = self.log_context(relation)?;
         let database = context.catalog.database(&self.database)?;
-        let [snapshot] = database.partitions.as_slice() else { return Err(change_feed_uncovered()); };
+        let [snapshot] = database.partitions() else { return Err(change_feed_uncovered()); };
         let Some(db_log) = self.covered_log(snapshot, relation, self.present.system_time).await?
         else { return Ok(None); };
         let position_limit = self.historical_publication().unwrap_or(self.present);
@@ -683,7 +683,7 @@ impl OwnedReadSession {
         let guard = self.relation_release_guard_for(relations, true)?;
         let guarded = Arc::clone(&self.context).with_owned_read_guard(guard);
         let database = self.context.catalog.database(&self.database)?;
-        let [snapshot] = database.partitions.as_slice() else {
+        let [snapshot] = database.partitions() else {
             return Err(change_feed_uncovered());
         };
         if snapshot.tx_basis() != Some(self.present) {
@@ -830,7 +830,7 @@ impl OwnedReadSession {
         self.check_relation(relation)?;
         let root = self.retained_root_context();
         let database = root.catalog.database(&self.database)?;
-        let [snapshot] = database.partitions.as_slice() else { return Err(change_feed_uncovered()); };
+        let [snapshot] = database.partitions() else { return Err(change_feed_uncovered()); };
         if let Some((_, activation)) = rtdb_query::read_owned_adoption(Arc::clone(root), &self.owner, relation).await?
             && !activation.at_or_before(cut)
         {
@@ -855,7 +855,7 @@ impl OwnedReadSession {
             return Err(change_feed_uncovered());
         }
         let database = self.context.catalog.database(&self.database)?;
-        let [snapshot] = database.partitions.as_slice() else {
+        let [snapshot] = database.partitions() else {
             return Err(change_feed_uncovered());
         };
         let activation = rtdb_query::read_owned_adoption(Arc::clone(self.retained_root_context()), &self.owner, relation)
@@ -883,7 +883,7 @@ impl OwnedReadSession {
         frontier: i64,
     ) -> Result<i64> {
         let database = self.context.catalog.database(&self.database)?;
-        let [snapshot] = database.partitions.as_slice() else {
+        let [snapshot] = database.partitions() else {
             return Err(change_feed_uncovered());
         };
         let Some(covered) = self
@@ -1076,7 +1076,7 @@ pub async fn archived_changes_at_cut(
         return Err(change_feed_uncovered());
     }
     let database = context.catalog.database(context.catalog.default_database())?;
-    let [snapshot] = database.partitions.as_slice() else { return Err(change_feed_uncovered()); };
+    let [snapshot] = database.partitions() else { return Err(change_feed_uncovered()); };
     let head = snapshot.tx_basis().ok_or_else(change_feed_uncovered)?;
     if snapshot.system_time_cap() != Some(present) || !after.belongs_to(head) || !through.belongs_to(head) {
         return Err(change_feed_uncovered());
@@ -1206,7 +1206,7 @@ async fn read_versions_at_cut(
         ));
     }
     let database = log_context.catalog.database(log_context.catalog.default_database())?;
-    let [snapshot] = database.partitions.as_slice() else { return Err(change_feed_uncovered()); };
+    let [snapshot] = database.partitions() else { return Err(change_feed_uncovered()); };
     let present = log_context.owned_held_cut().ok_or_else(change_feed_uncovered)?;
     if selected > present { return Err(change_feed_uncovered()); }
     let mut page = OwnedVersionPage {

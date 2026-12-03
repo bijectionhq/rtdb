@@ -64,10 +64,7 @@ pub(crate) async fn definitions(
         database,
         BTreeMap::from([(
             database.to_owned(),
-            DatabaseSnapshot {
-                partitions: vec![snapshot],
-                storage,
-            },
+            DatabaseSnapshot::unfiltered(vec![snapshot], storage),
         )]),
         false,
     )?;

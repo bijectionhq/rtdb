@@ -219,16 +219,12 @@ impl QueryContext {
         Ok(self)
     }
 
-    pub fn with_wire_snapshot(
-        self: Arc<Self>, snapshot: rtdb_index::Snapshot, system_time: Timestamp, current_time: Instant,
-    ) -> Result<Arc<Self>> {
-        self.with_wire_snapshot_store(snapshot, None, system_time, current_time)
-    }
-
+    /// This context with its default database read through `read` instead, at `system_time`.
     pub fn with_wire_snapshot_store(
-        mut self: Arc<Self>, snapshot: rtdb_index::Snapshot, storage: Option<Arc<rtdb_storage::cache::BufferPool>>,
+        mut self: Arc<Self>, read: rtdb_index::read::Read, storage: Option<Arc<rtdb_storage::cache::BufferPool>>,
         system_time: Timestamp, current_time: Instant,
     ) -> Result<Arc<Self>> {
+        let snapshot = read.into_snapshot();
         let context = Arc::make_mut(&mut self);
         let catalog = &mut context.catalog;
         let default_database = catalog.default_database.clone();

@@ -236,10 +236,7 @@ async fn load_definitions(
         database,
         BTreeMap::from([(
             database.to_string(),
-            DatabaseSnapshot {
-                partitions: vec![snapshot.clone()],
-                storage: Arc::clone(storage),
-            },
+            DatabaseSnapshot::unfiltered(vec![snapshot.clone()], Arc::clone(storage)),
         )]),
         false,
     )?;
@@ -282,7 +279,7 @@ async fn owned_definitions(
     }
     let tables = snapshot.tables();
     let catalog = CatalogSnapshot::new(database, BTreeMap::from([(
-        database.to_owned(), DatabaseSnapshot { partitions: vec![snapshot.clone()], storage: Arc::clone(storage) },
+        database.to_owned(), DatabaseSnapshot::unfiltered(vec![snapshot.clone()], Arc::clone(storage)),
     )]), false)?;
     let context = QueryContext::new(catalog, Arc::clone(memory), now, "UTC", QueryOptions::default(), cancellation)?;
     let mut world_tables = BTreeMap::<_, Vec<_>>::new();
@@ -486,7 +483,7 @@ pub(crate) async fn owned_range_in(
     let database = context
         .catalog
         .database(context.catalog.default_database())?;
-    let [snapshot] = database.partitions.as_slice() else {
+    let [snapshot] = database.partitions() else {
         return Err(uncovered_owned_range());
     };
     let projection = owned_projection(
@@ -569,7 +566,7 @@ pub(crate) async fn owned_total_at(
     let database = context
         .catalog
         .database(context.catalog.default_database())?;
-    let [snapshot] = database.partitions.as_slice() else {
+    let [snapshot] = database.partitions() else {
         return Err(uncovered_owned_range());
     };
     let projection = owned_projection(&context, snapshot, &definition, owner, relation,

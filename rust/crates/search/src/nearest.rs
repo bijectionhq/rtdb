@@ -342,7 +342,7 @@ pub async fn owned_nearest_batch(
         return Err(Anomaly::incorrect("rtdb.owned/nearest-relations", "An owned nearest relation must be selected once with every filter column"));
     }
     let database = context.catalog.database(context.catalog.default_database())?;
-    let [snapshot] = database.partitions.as_slice() else { return Err(uncovered()); };
+    let [snapshot] = database.partitions() else { return Err(uncovered()); };
     let present = context.current_time.as_micros()?;
     if !crate::held_at_or_before(snapshot, present) { return Err(uncovered()); }
     let valid = valid_at.unwrap_or(present);

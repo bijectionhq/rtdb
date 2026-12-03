@@ -292,7 +292,7 @@ impl ArchivedWorldConstraints<'_> {
         frozen: &[(Arc<QueryContext>, OwnedRelation)],
     ) -> Result<()> {
         let database = parent.catalog.database(parent.catalog.default_database())?;
-        let [snapshot] = database.partitions.as_slice() else { return Err(uncovered()); };
+        let [snapshot] = database.partitions() else { return Err(uncovered()); };
         if snapshot.tx_basis() != Some(self.world.basis)
             || snapshot.contains_table(&OwnedRelation::obsolete_purge_table(self.owner))
             || snapshot.relation_event_frontier(&self.relation.purge_table(self.owner))? != self.purge_frontier

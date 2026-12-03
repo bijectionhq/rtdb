@@ -362,10 +362,10 @@ mod tests {
 
         async fn rows(head: &HeadState, scan: Option<&CustodyScan>) -> Result<Vec<Vec<Value>>> {
             let memory = MemoryBudget::new(1 << 24);
-            let snapshot = cut::read(head, head.cut(), &Reads::Tables(vec![documents()])).await?.into_snapshot();
+            let snapshot = cut::read(head, head.cut(), &Reads::Tables(vec![documents()])).await?;
             let storage = Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20));
             let catalog = CatalogSnapshot::new(
-                "xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot { partitions: vec![snapshot], storage })]), false,
+                "xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(vec![snapshot], storage))]), false,
             )?;
             let prepared = rtdb_sql::prepare_in("SELECT _id, private FROM documents ORDER BY _id", &catalog, &Default::default(), &memory)?;
             let context = QueryContext::new(

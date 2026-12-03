@@ -43,7 +43,7 @@ impl CatalogRuntime for NodeCatalogRuntime {
         let lease = self.node.factory.catalog_read_lease(&database).await?;
         let snapshot = database.partition.snapshot();
         if !snapshot.contains_table(&TableRef::new("xt", "role_membership")) { return empty(); }
-        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot { partitions: vec![snapshot], storage: Arc::clone(&database.storage) })]), false)?;
+        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(vec![database.partition.read(snapshot)?], Arc::clone(&database.storage)))]), false)?;
         let catalog = match lease { Some(lease) => catalog.with_read_lease(lease), None => catalog };
         let context = QueryContext::with_owner(catalog, Arc::clone(&self.node.factory.memory), self.node.factory.clock.now(), "UTC", QueryOptions::default(), &self.cancellation, &self.node.owner)?;
         let mut cursor = prepare_query("SELECT \"user\", \"role\" FROM xt.role_membership", &context, &Default::default())?

@@ -796,10 +796,7 @@ fn arrow_surface_preparation_reuses_the_first_plan_across_query_budgets() {
     use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryOptions};
     use rtdb_storage::{MemoryStore, cache::BufferPool};
 
-    let catalog = CatalogSnapshot::new("xtdb", [("xtdb".into(), DatabaseSnapshot {
-        partitions: vec![],
-        storage: Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)),
-    })].into_iter().collect(), false).unwrap();
+    let catalog = CatalogSnapshot::new("xtdb", [("xtdb".into(), DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20))))].into_iter().collect(), false).unwrap();
     let cancellation = tokio_util::sync::CancellationToken::new();
     let statement_budget = MemoryBudget::new(1 << 20);
     let context = QueryContext::new(catalog, Arc::clone(&statement_budget), rtdb_types::Timestamp(0), "UTC", QueryOptions::default(), &cancellation).unwrap();
@@ -829,10 +826,7 @@ fn a_bound_plan_matches_exactly_the_options_its_arguments_bind_with() {
     use rtdb_storage::{MemoryStore, cache::BufferPool};
     use rtdb_types::ScalarType;
 
-    let catalog = CatalogSnapshot::new("xtdb", [("xtdb".into(), DatabaseSnapshot {
-        partitions: vec![],
-        storage: Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)),
-    })].into_iter().collect(), false).unwrap();
+    let catalog = CatalogSnapshot::new("xtdb", [("xtdb".into(), DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20))))].into_iter().collect(), false).unwrap();
     let cancellation = tokio_util::sync::CancellationToken::new();
     let context = QueryContext::new(catalog, MemoryBudget::new(1 << 22), rtdb_types::Timestamp(0), "UTC", QueryOptions::default(), &cancellation).unwrap();
     let (unsigned, signed, text) = (LogicalType::Scalar(ScalarType::U32), LogicalType::Scalar(ScalarType::I64), LogicalType::Scalar(ScalarType::Utf8));
@@ -876,10 +870,7 @@ fn statements_prepared_in_different_sessions_share_the_nodes_plan() {
     let plans = Arc::new(SharedPlans::new(&node_budget));
     let cancellation = tokio_util::sync::CancellationToken::new();
     let session = || {
-        let catalog = CatalogSnapshot::new("xtdb", [("xtdb".into(), DatabaseSnapshot {
-            partitions: vec![],
-            storage: Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)),
-        })].into_iter().collect(), false).unwrap();
+        let catalog = CatalogSnapshot::new("xtdb", [("xtdb".into(), DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20))))].into_iter().collect(), false).unwrap();
         QueryContext::new(catalog, MemoryBudget::new(1 << 20), rtdb_types::Timestamp(0), "UTC", QueryOptions::default(), &cancellation).unwrap()
             .with_shared_plans(Arc::clone(&plans))
     };
@@ -910,10 +901,7 @@ mod shared_plan_tests {
     }
 
     fn session(databases: &[(&str, &PartitionState)], default: &str, timezone: &str, plans: &Arc<SharedPlans>) -> Arc<QueryContext> {
-        let snapshots = databases.iter().map(|(name, state)| ((*name).to_owned(), DatabaseSnapshot {
-            partitions: vec![state.value().snapshot()],
-            storage: Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)),
-        })).collect::<BTreeMap<_, _>>();
+        let snapshots = databases.iter().map(|(name, state)| ((*name).to_owned(), DatabaseSnapshot::new(vec![rtdb_index::read::over_bare_snapshot(state.value().snapshot())], Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20))))).collect::<BTreeMap<_, _>>();
         let catalog = CatalogSnapshot::new(default, snapshots, false).unwrap();
         QueryContext::new(catalog, MemoryBudget::new(1 << 26), Timestamp(100), timezone, QueryOptions::default(), &tokio_util::sync::CancellationToken::new()).unwrap()
             .with_shared_plans(Arc::clone(plans))
@@ -1429,10 +1417,7 @@ mod argument_cast_tests {
     fn prepared_cast_retains_unchanged_owners_and_funds_the_one_row_replacements() {
         let memory = MemoryBudget::new(1 << 20);
         let source_memory = MemoryBudget::new(1 << 24);
-        let database = DatabaseSnapshot {
-            partitions: Vec::new(),
-            storage: Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)),
-        };
+        let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)));
         let catalog = CatalogSnapshot::new("xtdb", [("xtdb".into(), database)].into(), false).unwrap();
         let context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(0), "UTC", QueryOptions::default(), &CancellationToken::new()).unwrap();
         let options = PrepareOptions {

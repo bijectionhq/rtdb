@@ -2055,9 +2055,7 @@ async fn recovery_refuses_a_result_without_a_receipt_clock() -> Result<()> {
 
     state.apply(&without_clock)?;
     let query = || {
-        let catalog = CatalogSnapshot::new("xtdb", [("xtdb".into(), DatabaseSnapshot {
-            partitions: vec![state.snapshot()], storage: Arc::clone(&context.storage),
-        })].into(), true)?;
+        let catalog = CatalogSnapshot::new("xtdb", [("xtdb".into(), DatabaseSnapshot::new(vec![rtdb_index::read::over_bare_snapshot(state.snapshot())], Arc::clone(&context.storage)))].into(), true)?;
         QueryContext::new(catalog, Arc::clone(&context.memory), Timestamp(200), "UTC", context.query_options.clone(), &context.cancellation)
     };
     let relocated = TransactionKey { tx_id: TxId(2), ..latest };
@@ -2171,7 +2169,7 @@ async fn source_metadata_expires_at_the_installed_cut_but_its_historical_outcome
     let query = async |snapshot: rtdb_index::Snapshot, text: &str| {
         let snapshot = snapshot.with_system_time_cap(Some(Timestamp(100))).unwrap();
         let catalog = CatalogSnapshot::new("xtdb", [(
-            "xtdb".into(), DatabaseSnapshot { partitions: vec![snapshot], storage: Arc::clone(&context.storage) },
+            "xtdb".into(), DatabaseSnapshot::new(vec![rtdb_index::read::over_bare_snapshot(snapshot)], Arc::clone(&context.storage)),
         )].into(), false).unwrap();
         let query_context = QueryContext::new(catalog, Arc::clone(&context.memory), Timestamp(100), "UTC", context.query_options.clone(), &context.cancellation).unwrap();
         let sql = rtdb_sql::prepare_in(text, &query_context.catalog, &Default::default(), &context.memory).unwrap();

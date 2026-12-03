@@ -41,6 +41,7 @@ tempfile.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+rtdb-index = { workspace = true, features = ["test-support"] }
 rtdb-types = { workspace = true, features = ["test-key"] }
 object_store = { workspace = true, features = ["aws", "azure", "gcp"] }
 rtdb-storage = { workspace = true, features = ["remote"] }

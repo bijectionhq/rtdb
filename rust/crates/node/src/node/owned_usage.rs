@@ -31,7 +31,7 @@ impl OwnedReadSession {
         guard()?;
         let context = Arc::clone(&self.context).with_owned_read_guard(Arc::clone(&guard));
         let database = context.catalog.database(&self.database)?;
-        let [snapshot] = database.partitions.as_slice() else { return Err(invalid_inventory()); };
+        let [snapshot] = database.partitions() else { return Err(invalid_inventory()); };
         if snapshot.tx_basis() != Some(self.present) { return Err(invalid_inventory()); }
         let mut totals = BTreeMap::new();
         let mut rows = Vec::with_capacity(relations.len());

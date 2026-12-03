@@ -60,7 +60,7 @@ fn visible_cut(context: &QueryContext, memory: &Arc<MemoryBudget>) -> Result<(BT
     let charge = memory.reserve(bytes).map_err(status)?;
     let cut = context.catalog.database_names().map(|name| {
         let database = context.catalog.database(name).map_err(status)?;
-        let through = database.partitions.first().and_then(|snapshot| snapshot.tx_basis().map(|head| {
+        let through = database.partitions().first().and_then(|snapshot| snapshot.tx_basis().map(|head| {
             snapshot.system_time_cap().map_or(head.system_time, |cap| cap.min(head.system_time))
         }));
         Ok((name.to_owned(), through.map(Instant::from)))

@@ -32,14 +32,14 @@ struct SealedBasis {
 fn capture(view: &rtdb_query::SqlSnapshotView, include_empty: bool) -> Result<TimeBasis> {
     if let Some(basis) = &view.token_basis {
         for name in view.catalog.database_names() {
-            if view.catalog.database(name)?.partitions.iter().any(rtdb_index::Snapshot::has_overlays) { return Err(overlaid()); }
+            if view.catalog.database(name)?.partitions().iter().any(rtdb_index::Snapshot::has_overlays) { return Err(overlaid()); }
         }
         return Ok(basis.clone());
     }
     let mut databases = BTreeMap::new();
     for name in view.catalog.database_names() {
         let mut times = Vec::new();
-        for snapshot in &view.catalog.database(name)?.partitions {
+        for snapshot in view.catalog.database(name)?.partitions() {
             if snapshot.has_overlays() { return Err(overlaid()); }
             times.push(snapshot.system_time_cap().or(snapshot.tx_basis().map(|head| head.system_time)).map(Instant::from));
         }
@@ -51,7 +51,7 @@ fn capture(view: &rtdb_query::SqlSnapshotView, include_empty: bool) -> Result<Ti
 fn encode(view: &rtdb_query::SqlSnapshotView, owner: Option<&str>, codec: Option<&dyn crate::placed_receipts::PlacedReceiptCodec>, include_empty: bool) -> Result<String> {
     let times = capture(view, include_empty)?;
     let Some(codec) = codec else { return Ok(rtdb_format::basis::encode_time_basis(&times)); };
-    let cut = view.catalog.database(view.database())?.partitions.first().and_then(|snapshot| snapshot.catalog_cut());
+    let cut = view.catalog.database(view.database())?.partitions().first().and_then(|snapshot| snapshot.catalog_cut());
     let sealed = SealedBasis { owner: owner.map(str::to_owned), history: codec.scope().history_fingerprint(), cut, times };
     Ok(format!("{SEALED_PREFIX}{}", codec.seal_snapshot(&serde_json::to_vec(&sealed).map_err(|error| invalid_basis(error.to_string()))?)?))
 }
@@ -130,13 +130,13 @@ impl SqlSnapshotAdmission {
         let current_database = current.catalog.database(name)?;
         let (times, cut) = decode(token, self.identity.user(), database.await_authority.codec())?;
         // A sealed token also names the storage generation it was read from, which XTDB's basis cannot express.
-        if let (Some(issued), Some(redeemed)) = (cut, current_database.partitions.first().and_then(|snapshot| snapshot.catalog_cut()))
+        if let (Some(issued), Some(redeemed)) = (cut, current_database.partitions().first().and_then(|snapshot| snapshot.catalog_cut()))
             && (issued.storage_version != redeemed.storage_version || issued.storage_epoch != redeemed.storage_epoch)
         {
             return Err(invalid_basis("the sealed token was read from another storage generation"));
         }
         let partitions = current.catalog.database_names().map(|name| {
-            Ok((name.to_owned(), read_at(times.databases.get(name).map(Vec::as_slice), &current.catalog.database(name)?.partitions)?))
+            Ok((name.to_owned(), read_at(times.databases.get(name).map(Vec::as_slice), &current.catalog.database(name)?.partitions())?))
         }).collect::<Result<BTreeMap<_, _>>>()?;
         let mut view = rtdb_query::SqlSnapshotView::from_partitions(current, partitions)?;
         if !self.node.catalog().is_placed() { view.token_basis = Some(times); }

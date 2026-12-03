@@ -46,6 +46,7 @@ tracing.workspace = true
 libc = "0.2"
 
 [dev-dependencies]
+rtdb-index = { workspace = true, features = ["test-support"] }
 rtdb-types = { workspace = true, features = ["test-key"] }
 bytes.workspace = true
 rtdb-metrics.workspace = true

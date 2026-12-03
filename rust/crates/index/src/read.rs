@@ -76,6 +76,13 @@ impl Read {
 
     pub fn into_head(self) -> HeadState { self.head }
 
+    /// The same read with its system-time cap lowered to `cap`, as SQL `SNAPSHOT_TIME` lowers it; refused below the
+    /// floor.
+    pub fn with_system_time_cap(mut self, cap: Option<Timestamp>) -> Result<Self> {
+        self.head.snapshot = self.head.snapshot.with_system_time_cap(cap)?;
+        Ok(self)
+    }
+
     pub fn meta(&self) -> &Arc<FoldMeta> { &self.head.meta }
 
     /// The tables live at the cut, with their definitions then.
@@ -119,6 +126,21 @@ pub(crate) fn history_window(floor: Timestamp) -> Anomaly {
     Anomaly::incorrect(HISTORY_WINDOW,
         format!("The read's system time is before the database's retained history; the earliest readable system time is {} microseconds since the epoch", floor.0))
         .with_context("earliest-system-time", floor.0.into())
+}
+
+/// A read of `snapshot` alone, under an empty catalog and fold metadata: no floor, definition, cap or revocation of a
+/// real database applies beyond what the snapshot carries.
+/// Only tests read this way, to scan a snapshot they built by hand through the one read entry.
+#[cfg(any(test, feature = "test-support"))]
+pub fn over_bare_snapshot(snapshot: Snapshot) -> Read {
+    use rtdb_storage::{MemoryStore, ObjectStore};
+    let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+    let catalog = crate::catalog::BoundedCatalog::empty(
+        rtdb_types::kernel::DatabaseId([0; 32]), snapshot.table_catalog().clone(), &store, snapshot.lineage_keys().object_names().clone(),
+        crate::catalog::PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)),
+    );
+    let root = HeadState { snapshot, catalog: Arc::new(catalog), meta: Arc::new(FoldMeta::new([0; 16])) };
+    read(&root, None, root.cut()).expect("a bare snapshot has no floor to refuse")
 }
 
 /// The masks of the reads over one fold-metadata version: built on the first read, and rebuilt only when a read brings

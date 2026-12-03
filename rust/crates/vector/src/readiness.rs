@@ -63,7 +63,7 @@ pub(crate) async fn visit_native_generations(
     mut visit: impl FnMut(CacheLease, Directory) -> Result<()>,
 ) -> Result<bool> {
     let database = context.catalog.database(context.catalog.default_database())?;
-    let [snapshot] = database.partitions.as_slice() else { return Ok(false); };
+    let [snapshot] = database.partitions() else { return Ok(false); };
     let table = &definition.table;
     if snapshot.catalog_cut().is_none() || snapshot.has_overlays()
         || snapshot.iter_segments(table).any(|segment| segment.row_count() != 0)

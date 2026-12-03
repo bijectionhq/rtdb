@@ -62,7 +62,7 @@ impl NativeNearest<'_> {
         };
         let admission = context.catalog.require_table_admission(&name)?;
         let database = context.catalog.database(&name.database)?;
-        let [snapshot] = database.partitions.as_slice() else {
+        let [snapshot] = database.partitions() else {
             return Err(native_uncovered());
         };
         let system = match admission {
@@ -378,13 +378,10 @@ mod reply_tests {
     use crate::nearest::MAX_NEAREST_K;
 
     fn context() -> Result<Arc<QueryContext>> {
-        let database = DatabaseSnapshot {
-            partitions: Vec::new(),
-            storage: Arc::new(rtdb_storage::cache::BufferPool::new(
+        let database = DatabaseSnapshot::without_partitions(Arc::new(rtdb_storage::cache::BufferPool::new(
                 Arc::new(rtdb_storage::MemoryStore::default()),
                 1 << 20,
-            )),
-        };
+            )));
         let catalog = CatalogSnapshot::new("xtdb", [("xtdb".into(), database)].into(), false)?;
         QueryContext::new(
             catalog,

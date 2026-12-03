@@ -11,7 +11,7 @@ use tokio_util::sync::CancellationToken;
 
 fn context() -> Arc<QueryContext> {
     let state = PartitionState::empty(TrieConfig::new(32,32).unwrap(), rtdb_types::LineageKeys::for_tests()).unwrap();
-    let database = DatabaseSnapshot { partitions: vec![state.value().snapshot()],storage: Arc::new(BufferPool::new(Arc::new(MemoryStore::default()),1 << 20)) };
+    let database = DatabaseSnapshot::new(vec![rtdb_index::read::over_bare_snapshot(state.value().snapshot())], Arc::new(BufferPool::new(Arc::new(MemoryStore::default()),1 << 20)));
     let catalog = CatalogSnapshot::new("xtdb",BTreeMap::from([("xtdb".into(),database)]),false).unwrap();
     QueryContext::new(catalog,MemoryBudget::new(1 << 27),Timestamp(0),"UTC",QueryOptions::default(),&CancellationToken::new()).unwrap()
 }

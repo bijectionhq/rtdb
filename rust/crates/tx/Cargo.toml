@@ -39,6 +39,7 @@ store.workspace = true
 store_judge = { package = "bijection-store-judge", path = "../../vendor/bijection-store-judge" }
 
 [dev-dependencies]
+rtdb-index = { workspace = true, features = ["test-support"] }
 rtdb-types = { workspace = true, features = ["test-key"] }
 rtdb-metrics.workspace = true
 rtdb-trie.workspace = true

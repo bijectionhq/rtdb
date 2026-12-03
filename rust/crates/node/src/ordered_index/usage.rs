@@ -19,7 +19,7 @@ pub(crate) async fn owned_file_bytes(
     totals: &mut BTreeMap<TableRef, i64>,
 ) -> Result<()> {
     let database = context.catalog.database(database_name)?;
-    let [snapshot] = database.partitions.as_slice() else {
+    let [snapshot] = database.partitions() else {
         return Err(format_error("Owned inventory requires exactly one held partition"));
     };
     let catalog = OwnedRelation::path_catalog(owner);
@@ -68,7 +68,7 @@ impl OrderedIndexInventory for Inventory {
     ) -> Result<CatalogRows<OrderedIndexStorage>> {
         let database = context.catalog.database(name)?;
         let mut indexes = BTreeMap::new();
-        for snapshot in &database.partitions {
+        for snapshot in database.partitions() {
             context.check_cancelled()?;
             let now = snapshot
                 .tx_basis()

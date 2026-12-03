@@ -47,6 +47,16 @@ impl PartitionValue {
         Ok(HeadState { snapshot: self.snapshot(), catalog: Arc::clone(catalog), meta: Arc::clone(meta) })
     }
 
+    /// A read, through the read law, of `snapshot`, a capture of this partition, under the catalog root and fold
+    /// metadata installed on it; refused until a root is installed, since a partition with none has no floor or
+    /// definitions to read under.
+    pub fn read(&self, snapshot: Snapshot) -> Result<crate::read::Read> {
+        let (catalog, meta) = self.head.as_ref()
+            .ok_or_else(|| invalid("No catalog root is installed on this partition"))?;
+        let root = HeadState { snapshot, catalog: Arc::clone(catalog), meta: Arc::clone(meta) };
+        crate::read::read(&root, None, root.cut())
+    }
+
     fn snapshot_with_live(&self, live: &Arc<LiveIndex>) -> Snapshot {
         Snapshot::new(Arc::clone(&self.trie_catalog), Arc::clone(&self.table_catalog), Arc::clone(live), self.lineage_keys.clone())
             .with_catalog_publication(self.catalog_publication)
@@ -131,6 +141,9 @@ impl PartitionState {
         Ok(Self::new(PartitionValue::loaded(TrieCatalog::default(), TableCatalog::default().with_system_tables()?, None, config, lineage_keys)))
     }
     pub fn value(&self) -> Arc<PartitionValue> { Arc::clone(&self.value.read()) }
+
+    /// A read of `snapshot`, a capture of this partition, under its installed root: see [`PartitionValue::read`].
+    pub fn read(&self, snapshot: Snapshot) -> Result<crate::read::Read> { self.value().read(snapshot) }
 
     /// Captures the current catalog for a collection cycle.
     pub fn trie_collection(&self) -> TrieCollection {
@@ -383,6 +396,28 @@ fn invalid(message: impl std::fmt::Display) -> Anomaly { Anomaly::incorrect("rtd
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_capture_reads_through_the_read_law_under_the_installed_root() {
+        use rtdb_storage::{MemoryStore, ObjectStore};
+        let state = PartitionState::empty(TrieConfig::default(), LineageKeys::for_tests()).unwrap();
+        assert!(state.read(state.snapshot()).is_err(), "a partition with no installed root has no floor to read under");
+
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let mut fold = crate::catalog::FoldImage::default();
+        fold.fold_publish(Timestamp(1_000), std::time::Duration::from_micros(500), None);
+        let catalog = BoundedCatalog::empty(
+            rtdb_types::kernel::DatabaseId([7; 32]), state.value().table_catalog().as_ref().clone(), &store,
+            LineageKeys::for_tests().object_names().clone(), crate::catalog::PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)),
+        ).with_fold(fold);
+        let meta = FoldMeta::new([7; 16])
+            .advance(crate::head::Cut { basis: rtdb_types::rtdb_v1::Basis::new([7; 16], 1), system_time: Timestamp(1_000) }).unwrap();
+        state.install_head(Arc::new(catalog), Arc::new(meta), Arc::clone(state.value().trie_catalog()));
+        let read = state.read(state.snapshot()).unwrap();
+        assert_eq!(read.clone().with_system_time_cap(Some(Timestamp(499))).unwrap_err().code, crate::read::HISTORY_WINDOW,
+            "SQL `SNAPSHOT_TIME` below the floor is refused on the classic path too");
+        read.with_system_time_cap(Some(Timestamp(500))).unwrap();
+    }
 
     #[test]
     fn the_published_snapshot_keeps_its_published_checkpoint() {

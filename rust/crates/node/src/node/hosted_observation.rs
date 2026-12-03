@@ -130,7 +130,7 @@ impl NativeSession {
         };
         let context = self.service.query_context(database, &basis, cancellation).await?;
         let captured = context.catalog.database(database)?;
-        let [partition] = captured.partitions.as_slice() else {
+        let [partition] = captured.partitions() else {
             return Err(hosted_source_unavailable());
         };
         let head = partition.tx_basis().filter(|head| covers_transaction(*head, sampled))
@@ -222,7 +222,7 @@ impl NativeSession {
         )?;
         guard()?;
         let database = read.context.catalog.database(&read.database)?;
-        let [captured] = database.partitions.as_slice() else { return Err(unavailable()); };
+        let [captured] = database.partitions() else { return Err(unavailable()); };
         for range in checks {
             let frontier = captured.relation_event_frontier(&range.relation.table(&read.owner))?;
             if frontier == range.frontier { continue; }
@@ -304,7 +304,7 @@ impl OwnedReadSession {
             return Err(unavailable());
         }
         let original_database = self.context.catalog.database(&self.database)?;
-        let [original] = original_database.partitions.as_slice() else {
+        let [original] = original_database.partitions() else {
             return Err(unavailable());
         };
         if original.tx_basis() != Some(self.present) {
@@ -350,7 +350,7 @@ impl OwnedReadSession {
             )
             .await?;
         let current_database = context.catalog.database(&self.database)?;
-        let [current] = current_database.partitions.as_slice() else {
+        let [current] = current_database.partitions() else {
             return Err(unavailable());
         };
         let head = current
@@ -399,7 +399,7 @@ impl OwnedReadSession {
             return Err(unavailable());
         }
         let original = self.context.catalog.database(&self.database)?;
-        let [original] = original.partitions.as_slice() else {
+        let [original] = original.partitions() else {
             return Err(unavailable());
         };
         if original.tx_basis() != Some(self.present) {
@@ -432,7 +432,7 @@ impl OwnedReadSession {
             floor.cut(Some(self.present), &self.context.memory)?, &self.cancellation,
         ).await?;
         let database = current.catalog.database(&self.database)?;
-        let [captured] = database.partitions.as_slice() else {
+        let [captured] = database.partitions() else {
             return Err(unavailable());
         };
         let head = captured.tx_basis().ok_or_else(unavailable)?;

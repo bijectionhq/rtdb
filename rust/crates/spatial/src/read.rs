@@ -239,7 +239,7 @@ pub async fn committed_native_ready(
     let Some((geometry, partition)) = declaration.definition.columns.split_first() else { return Ok(false); };
     context.reading(async {
         let database = context.catalog.database(context.catalog.default_database())?;
-        let [snapshot] = database.partitions.as_slice() else { return Ok(false); };
+        let [snapshot] = database.partitions() else { return Ok(false); };
         if snapshot.catalog_cut().is_none() || snapshot.has_overlays()
             || snapshot.iter_segments(table).any(|segment| segment.row_count() != 0)
         {
@@ -300,7 +300,7 @@ pub async fn require_path_ready(
 
 async fn definition_ready(context: Arc<QueryContext>, definition: &definition::Definition) -> Result<bool> {
     let database = context.catalog.database(context.catalog.default_database())?;
-    let [snapshot] = database.partitions.as_slice() else { return Ok(false); };
+    let [snapshot] = database.partitions() else { return Ok(false); };
     let Some(table) = snapshot.table_entry(&definition.table) else { return Ok(true); };
     let artefact = definition.artefact();
     let mut uncovered_bytes = 0u64;
@@ -837,7 +837,7 @@ pub(super) async fn visit_matches(
     let database = context
         .catalog
         .database(context.catalog.default_database())?;
-    let [snapshot] = database.partitions.as_slice() else {
+    let [snapshot] = database.partitions() else {
         return Err(postings::work_limit());
     };
     let reference = definition.artefact_id();

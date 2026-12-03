@@ -130,12 +130,8 @@ impl Service {
             let time = selected.system_time;
             let unloaded = cut::read(&read.head, selected, &Reads::Tables(Vec::new()))
                 .await
-                .map_err(error::anomaly)?
-                .into_snapshot();
-            let captured = DatabaseSnapshot {
-                partitions: vec![unloaded],
-                storage: Arc::clone(database.storage()),
-            };
+                .map_err(error::anomaly)?;
+            let captured = DatabaseSnapshot::new(vec![unloaded], Arc::clone(database.storage()));
             let name = call.database.clone();
             let catalog = CatalogSnapshot::new(
                 name.clone(),

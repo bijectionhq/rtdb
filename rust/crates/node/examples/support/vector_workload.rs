@@ -156,12 +156,12 @@ struct Coverage {
 
 impl Coverage {
     fn capture(context: &QueryContext, table: &TableRef, rows: usize) -> Self {
-        let partition = &context.catalog.database("xtdb").unwrap().partitions[0];
+        let partition = &context.catalog.database("xtdb").unwrap().partitions()[0];
         Self { rows, flushed: partition.trie_catalog().l0_max_through(table), system_at: partition.tx_basis().unwrap().system_time }
     }
 
     fn tail(&self, context: &QueryContext, table: &TableRef, valid: Timestamp) -> Option<BTreeSet<Iid>> {
-        let [partition] = context.catalog.database("xtdb").ok()?.partitions.as_slice() else { return None };
+        let [partition] = context.catalog.database("xtdb").ok()?.partitions() else { return None };
         let system = partition.system_time_cap()?;
         if valid != VALID_AT || system < self.system_at || partition.has_overlays() ||
             partition.trie_catalog().l0_max_through(table) != self.flushed {

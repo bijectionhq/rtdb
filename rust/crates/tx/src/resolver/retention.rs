@@ -60,7 +60,7 @@ pub async fn installed_receipt_time(
     use rtdb_types::TableRef;
 
     let database = rtdb_plan::Catalog::default_database(&context.catalog);
-    let [snapshot] = context.catalog.database(database)?.partitions.as_slice() else {
+    let [snapshot] = context.catalog.database(database)?.partitions() else {
         return Err(clock_error("The installed receipt clock requires one partition"));
     };
     let results = TableRef::new("xt", "txs");

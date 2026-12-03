@@ -11,7 +11,7 @@ fn context(cancel: &CancellationToken) -> Arc<QueryContext> {
 }
 
 fn join_context(cancel: &CancellationToken, join_build_rows: i64) -> Arc<QueryContext> {
-    let database = DatabaseSnapshot { partitions: vec![], storage: Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)) };
+    let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)));
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
     QueryContext::new(catalog, MemoryBudget::new(1 << 26), Timestamp(0), "UTC", QueryOptions { join_build_rows, batch_rows: 1, ..Default::default() }, cancel).unwrap()
 }
@@ -674,7 +674,7 @@ async fn count_of_changed_float_values_in_a_temporal_self_join_matches_across_sp
         }
         state.apply(&tx.stage().unwrap()).unwrap();
     }
-    let database = DatabaseSnapshot { partitions: vec![state.snapshot()], storage: Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)) };
+    let database = DatabaseSnapshot::new(vec![rtdb_index::read::over_bare_snapshot(state.snapshot())], Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)));
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
     let binding = catalog.table(&QualifiedTable { database: "xtdb".into(), table }).unwrap().unwrap();
     let scan = |first, system_time| {
