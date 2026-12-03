@@ -583,12 +583,14 @@ mod tests {
         let staged = tx.stage().unwrap();
         let live = head.live().apply(&staged).unwrap();
         let frozen = live.freeze(key).unwrap();
-        let catalog = head.catalog.with_allocations_of(&staged.register_tables(head.snapshot.table_catalog()).unwrap()).unwrap();
+        let tables = staged.register_tables(head.snapshot.table_catalog()).unwrap();
+        let catalog = head.catalog.with_allocations_of(&tables).unwrap();
+        let stores = |_: &TableRef| Arc::clone(&store);
         let records = flush_cut(
             &frozen,
             Pos(1),
             &catalog,
-            &store,
+            &stores,
             &memory,
             head.snapshot.stats_seed(),
         )
