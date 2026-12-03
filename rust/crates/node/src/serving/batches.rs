@@ -402,6 +402,10 @@ mod tests {
         let from_below = StoreChanges::new(ranges(), at(1), tip, None, 10).unwrap();
         let page = changed_store_keys(&head, &storage, &memory, Recent::none(), &from_below, at(0)).await.unwrap();
         assert_eq!((page.restored, page.covered_through), (None, at(2)), "a changed-keys page from below the cap ends at the cap");
+        let continued = StoreChanges::new(ranges(), at(2), tip, Some(b"a".to_vec()), 10).unwrap();
+        let page = changed_store_keys(&head, &storage, &memory, Recent::none(), &continued, at(0)).await.unwrap();
+        assert_eq!((page.restored, page.covered_through), (Some(mark), at(2)),
+            "a continuation into the undone interval gets the marker and restarts rather than refusing");
     }
 
     #[tokio::test]

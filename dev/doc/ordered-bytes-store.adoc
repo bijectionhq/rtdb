@@ -171,6 +171,7 @@ Consumers advance their whole-commit watermark only after the final slice and ma
 A cursor below the retained floor returns `rtdb/cursor-expired`.
 A page whose cursor crosses an in-place restore's record carries the restore's marker before any key past the record, and a page from below the cap covers no further than the cap.
 Both feeds decide the marker and the page's end by `FoldMeta::feed_bound`, as the adapter's `changes` does.
+A continuation from a cap into the undone interval gets the marker and restarts past the restore's record rather than being refused.
 
 == Invariants
 

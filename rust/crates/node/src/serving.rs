@@ -829,6 +829,13 @@ pub(crate) async fn changed_store_keys(
     let store = BTreeSet::from([rtdb_index::store::store_table()]);
     let upper = changes.through().position().min(through.position());
     let bound = head.meta.feed_bound(changes.after.position(), upper.max(changes.after.position()))?;
+    let restarted;
+    let changes = if bound.restored.is_some() && changes.continues() {
+        restarted = changes.restarted();
+        &restarted
+    } else {
+        changes
+    };
     let batches = batches::read(head, storage, memory, recent, &store, changes.after.position(), bound.through).await?;
     let groups = batches.iter().map(|batch| (batch.cut.basis, batch.writes.len(), batch.store_keys()));
     let page = changes.page(floor, through, Basis::new(through.incarnation(), bound.through), groups)?;
