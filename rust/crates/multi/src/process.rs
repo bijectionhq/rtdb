@@ -1,4 +1,7 @@
-//! Starts the cell's application nodes and maintenance reaper.
+//! Starts the four `rtdb` service modes: node, worker, ingress and reconcile (SPEC §6.1).
+//!
+//! Each process holds one key for its life and presents its node certificate on every channel (P6). No mode keeps
+//! durable state (R2); no mode needs a control service to serve (R4).
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -6,261 +9,110 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rtdb_columnar::MemoryBudget;
-use rtdb_directory::{Directory, MemberRole, WriterAssignment};
+use rtdb_directory::Table;
+use rtdb_identity::{NodeIdentity, Standing};
+use rtdb_journal_logkeeper::Keepers;
 use rtdb_server::{PlacedOptions, ServerDriver, ServerHandle, config::NodeConfiguration};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use tokio::net::TcpListener;
+use tokio::sync::watch;
 use tokio::task::JoinSet;
-use tokio_util::sync::{CancellationToken, DropGuard};
+use tokio_util::sync::CancellationToken;
 
-use crate::agent::{AgentOptions, NodeAgent};
-use crate::lease::{LeaseOptions, MemberLease, PlacementClock, Registration};
+use crate::agent::{Agent, AgentOptions, Residences};
+use crate::ingress::{Ingress, IngressOptions};
+use crate::peer::Dialer;
+use crate::reconcile::{LifecycleHandler, ReconcileSettings, Reconciler, RequestActs};
+use crate::relay::{Listeners, NodeHandler, Vouches};
 
-const ENGINE_VERSION: &str = env!("CARGO_PKG_VERSION");
-const NODE_DRAIN_TIMEOUT: Duration = Duration::from_secs(45);
-const NODE_RETIRE_TIMEOUT: Duration = Duration::from_secs(5);
+/// How long a node's drain may take: inside ECS's `stopTimeout = 90` (SPEC §5.5).
+pub const DRAIN_WITHIN: Duration = Duration::from_secs(80);
+const PEER_TIMEOUT: Duration = Duration::from_secs(2);
 
 pub struct NodeSettings {
-    pub writer_assignment: Option<WriterAssignment>,
+    pub identity: NodeIdentity,
+    pub table: Arc<dyn Table>,
+    pub keepers: Keepers,
+    /// The certificate's renewal standing, from `rtdb_identity::Renewal::standing`.
+    pub standing: watch::Receiver<Standing>,
+    /// How this node builds, scratch-installs and disposes of databases (storage domain objects and keys).
+    pub residences: Arc<dyn Residences>,
     pub configuration: NodeConfiguration,
     pub allocation_limit_bytes: usize,
-    pub control: SocketAddr,
-    /// The address peers use when the listeners bind on all interfaces.
+    /// Where the node accepts verified peers: ingress preambles, admin and reconciler requests.
+    pub peer: SocketAddr,
+    /// The address peers use when the listener binds on all interfaces.
     pub advertise_host: Option<String>,
-    pub availability_zone: String,
-    pub engine_version: Option<String>,
-    pub agent: AgentOptions,
-    pub lease: LeaseOptions,
-    pub pool: rtdb_directory::MemberPool,
-    /// Where this node keeps its cache of the cell's objects.
     pub cache_dir: PathBuf,
-    /// Whether this node's holders compact their own deployments; off when the cell has compaction workers.
+    /// Whether this node's holders compact their own databases; off when the pool has workers.
     pub local_compaction: bool,
-    /// The cell's secret, so the node accepts the capabilities its gateways mint in place of a password.
-    pub capabilities: Arc<crate::capability::CellSecret>,
+    pub agent: AgentOptions,
 }
 
-/// A running node. Dropping it does not stop it; call `shutdown` or `kill`.
+/// A running node. Dropping it does not stop it; call `shutdown` (drain, then stop) or `kill`.
 pub struct RunningNode {
     pub server: ServerHandle,
-    pub agent: Arc<NodeAgent>,
-    pub lease: Arc<MemberLease>,
-    pub control_address: SocketAddr,
-    pub pgwire_address: SocketAddr,
+    pub agent: Arc<Agent>,
+    pub peer_address: SocketAddr,
     cancellation: CancellationToken,
-    lease_cancellation: CancellationToken,
     tasks: JoinSet<Result<()>>,
-    // Dropping the JoinSet aborts the async tasks but cannot abort the receiver clock's blocking thread, which would then hold the caller's runtime shutdown forever.
-    _stop_clock_on_drop: DropGuard,
 }
 
-pub async fn start_node(directory: Arc<dyn Directory>, settings: NodeSettings) -> Result<RunningNode> {
-    start_node_with_placement_clock(directory, settings, PlacementClock::default()).await
-}
-
-pub async fn start_node_with_placement_clock(
-    directory: Arc<dyn Directory>, settings: NodeSettings, clock: PlacementClock,
-) -> Result<RunningNode> {
-    start_placed_node(directory, settings, clock, #[cfg(feature = "dst")] None).await
-}
-
-#[cfg(feature = "dst")]
-pub type ObjectStoreHook = Arc<dyn Fn(Arc<dyn rtdb_storage::ObjectStore>) -> Arc<dyn rtdb_storage::ObjectStore> + Send + Sync>;
-
-#[cfg(feature = "dst")]
-pub struct HostedSimulation {
-    pub wrap_objects: ObjectStoreHook,
-    pub journal_clock: Arc<dyn Fn() -> rtdb_types::Timestamp + Send + Sync>,
-    pub heartbeat: crate::lease::HeartbeatHook,
-}
-
-#[cfg(feature = "dst")]
-pub async fn start_simulated_node(
-    directory: Arc<dyn Directory>, settings: NodeSettings, clock: PlacementClock, simulation: HostedSimulation,
-) -> Result<RunningNode> {
-    start_placed_node(directory, settings, clock, Some(simulation)).await
-}
-
-async fn start_placed_node(
-    directory: Arc<dyn Directory>, mut settings: NodeSettings, clock: PlacementClock,
-    #[cfg(feature = "dst")] simulation: Option<HostedSimulation>,
-) -> Result<RunningNode> {
-    let engine_version = settings.engine_version.take().unwrap_or_else(|| ENGINE_VERSION.into());
-    crate::admin::validate_engine_version(&engine_version)?;
-    let binding = settings.configuration.journal.as_ref().ok_or_else(|| {
-        Anomaly::incorrect("rtdb.multi/application-journal", "The cell node requires a bound application journal")
-    })?;
-    let application = crate::application::CellApplication::connect(
-        binding, &settings.configuration, settings.agent.storage.clone(),
-    ).await?;
-    #[cfg(feature = "dst")]
-    let heartbeat = simulation.as_ref().map(|simulation| simulation.heartbeat.clone());
-    #[cfg(feature = "dst")]
-    let application = application.with_simulation(simulation);
-    if let Some(assignment) = &settings.writer_assignment {
-        assignment.validate()?;
-        application.require_install_authority(assignment.authority, assignment.control_connection_sha256, Some(assignment.cell))?;
-    }
-    let storage_namespaces = application.storage_namespaces().await?;
+pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
+    // The node's own listeners are reached only through the verified relay.
+    if let Some(server) = settings.configuration.server.as_mut() { server.host = "127.0.0.1".into(); server.ssl = None; }
+    if let Some(flight) = settings.configuration.flight_sql.as_mut() { flight.host = "127.0.0.1".into(); }
     if settings.configuration.disk_cache.is_none() {
         settings.configuration.disk_cache = Some(rtdb_server::config::DiskCacheSettings { path: settings.cache_dir.clone(), maximum_bytes: Some(1 << 30), maximum_ratio: 0.5 });
     }
     if !settings.local_compaction { settings.configuration.compactor.threads = 0; }
     let options = settings.configuration.node_options(settings.allocation_limit_bytes)?;
     let memory = MemoryBudget::new(options.execution_memory_bytes);
-    let fence = Arc::new(FenceSlot { agent: Default::default() });
-    let receiver_clock = crate::receiver_clock::ReceiverClock::new(Arc::clone(&directory), storage_namespaces.objects);
-    let decision_clock: Arc<dyn rtdb_node::DecisionClock> = receiver_clock.clone();
-    let publish_clock = settings.pool == rtdb_directory::MemberPool::General;
+    let fence = Arc::new(FenceSlot::default());
+    let vouches = Arc::new(Vouches::default());
     let placed = PlacedOptions {
-        decision_clock: Some(decision_clock),
-        capabilities: Some(settings.capabilities.clone()),
-        flight_peer: Some(settings.capabilities.clone()),
-        exact_replicas: Some(fence.clone() as Arc<dyn rtdb_flight_sql::ExactReplicaResolver>),
+        decision_clock: None,
         read_fence: Some(fence.clone() as Arc<dyn rtdb_node::ReadFence>),
+        capabilities: Some(vouches.clone() as Arc<dyn rtdb_pgwire::CapabilityVerifier>),
+        flight_peer: None,
+        exact_replicas: None,
     };
-    let relay_limit = settings.configuration.server.as_ref()
-        .filter(|_| !settings.configuration.auth.uses_remote_address())
-        .map(|server| server.connections);
-    if let Some(flight) = settings.configuration.flight_sql.as_mut()
-        && flight.kernel_timed_store_principal.is_some() && flight.host == "0.0.0.0"
-        && let Some(host) = settings.advertise_host.as_deref()
-        && let Ok(address) = host.parse::<std::net::Ipv4Addr>()
-    {
-        flight.host = address.to_string();
-    }
-    let private_store = settings.configuration.flight_sql.as_ref().is_some_and(|flight| flight.kernel_timed_store_principal.is_some());
     let (server, driver) = Box::pin(ServerDriver::open_placed_application(
         settings.configuration, settings.allocation_limit_bytes, memory, placed,
     )).await?;
-    let application = match server.disk_cache() {
-        Some(cache) => application.with_disk_cache(Arc::clone(cache), storage_namespaces.objects)?,
-        None => application,
-    };
-    let pgwire = server.primary_pgwire().ok_or_else(|| Anomaly::incorrect("rtdb.multi/no-pgwire", "A cell node needs a pgwire listener"))?;
-    let pgwire_address = pgwire.address();
-    let control = TcpListener::bind(settings.control).await.map_err(io)?;
-    let control_address = control.local_addr().map_err(io)?;
-    let pgwire_endpoint = advertised(pgwire_address, settings.advertise_host.as_deref())?;
-    let control_endpoint = advertised(control_address, settings.advertise_host.as_deref())?;
-    let capacity = settings.agent.placement_capacity_plan.take().map(|plan| plan.for_worker(
-        control_endpoint.clone(), &settings.availability_zone, settings.pool, &engine_version, options.execution_memory_bytes,
-    )).transpose()?;
-    let flight_endpoint = server.addresses().flight_sql.filter(|_| !private_store)
-        .map(|address| advertised(address, settings.advertise_host.as_deref())).transpose()?;
-    if let Some(budget) = settings.agent.placement_capacity
-        && (settings.writer_assignment.is_some() || !budget.is_positive() || budget.memory_bytes > options.execution_memory_bytes as u64
-            || capacity.is_some() || settings.agent.resident_idle_after.is_some())
-    {
-        return Err(Anomaly::incorrect("rtdb.multi/placement-capacity", "Dynamic capacity needs a shared worker, one positive capacity vector within execution memory, and no resident-idle policy"));
-    }
-    if let Some(warm_bytes) = settings.agent.warm_replica_bytes
-        && settings.agent.placement_capacity.is_none_or(|capacity| {
-            capacity.memory_bytes.checked_add(warm_bytes.get() as u64)
-                .is_none_or(|total| total > options.execution_memory_bytes as u64)
-        })
-    {
-        return Err(Anomaly::incorrect("rtdb.multi/warm-replica-bytes", "Warm replicas need dynamic placement and a separate allocation within worker execution memory"));
-    }
-    let lease = MemberLease::register_with_clock(Arc::clone(&directory), Registration {
-        writer_assignment: settings.writer_assignment,
-        role: MemberRole::Node, address: pgwire_endpoint.clone(), control_address: Some(control_endpoint), availability_zone: settings.availability_zone, pool: settings.pool, engine_version, storage_namespaces: Some(storage_namespaces),
-    }, settings.lease, clock).await?;
-    if let Some(capacity) = settings.agent.placement_capacity {
-        directory.change_capacity(rtdb_directory::CapacityChange::Enroll { member: lease.id(), capacity }).await?;
-    }
-    let agent = NodeAgent::new(
-        directory, server.node().clone(), Arc::clone(&lease), pgwire_endpoint, flight_endpoint,
-        settings.agent, capacity, storage_namespaces, settings.capabilities.clone(), Arc::new(application),
-    );
+    let pgwire = server.primary_pgwire().ok_or_else(|| Anomaly::incorrect("rtdb.multi/no-pgwire", "A node needs a pgwire listener"))?.address();
+    let listeners = Listeners { pgwire, flight_sql: server.addresses().flight_sql };
+    let peer = TcpListener::bind(settings.peer).await.map_err(io)?;
+    let peer_address = peer.local_addr().map_err(io)?;
+    let addr = advertised(peer_address, settings.advertise_host.as_deref())?;
+    let agent = Agent::new(
+        settings.identity.clone(), settings.table, settings.keepers, settings.residences, server.node().clone(), addr,
+        settings.standing, settings.agent,
+    )?;
     let _ = fence.agent.set(Arc::downgrade(&agent));
     let cancellation = CancellationToken::new();
-    let lease_cancellation = CancellationToken::new();
     let mut tasks = JoinSet::new();
     tasks.spawn(driver.run());
-    if publish_clock {
-        let cancellation = lease_cancellation.clone();
-        tasks.spawn_blocking(move || {
-            let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(io)?;
-            runtime.block_on(receiver_clock.publish(cancellation));
-            Ok(())
-        });
-    }
-    {
-        let lease = Arc::clone(&lease);
-        let cancellation = lease_cancellation.clone();
-        tasks.spawn(async move {
-            #[cfg(feature = "dst")]
-            if let Some(heartbeat) = heartbeat {
-                lease.run_controlled(cancellation, heartbeat).await;
-                return Ok(());
-            }
-            lease.run(cancellation).await;
-            Ok(())
-        });
-    }
     { let agent = Arc::clone(&agent); let cancellation = cancellation.clone(); tasks.spawn(async move { agent.run(cancellation).await; Ok(()) }); }
-    if agent.has_warm_replicas() {
-        let agent = agent.clone();
-        let cancellation = cancellation.clone();
-        tasks.spawn(async move { agent.run_warm_replicas(cancellation).await; Ok(()) });
-    }
-    tasks.spawn(crate::control::serve_with_pgwire(
-        control, agent.clone(), crate::control::ControlKey(settings.capabilities.clone()),
-        cancellation.clone(), pgwire_address, relay_limit, pgwire.watch_status(),
-    ));
-    let _stop_clock_on_drop = lease_cancellation.clone().drop_guard();
-    Ok(RunningNode { server, agent, lease, control_address, pgwire_address, cancellation, lease_cancellation, tasks, _stop_clock_on_drop })
-}
-
-pub use crate::application::{PoolSettlementReceipt, PoolSettlementRequest};
-
-pub async fn settle_pool_predecessor(
-    request: PoolSettlementRequest, profile: &std::path::Path, binding: &rtdb_server::config::JournalFile,
-    vault: &std::path::Path, storage: crate::deployment::CellStorage,
-) -> Result<PoolSettlementReceipt> {
-    Box::pin(crate::application::CellApplication::settle_pool_predecessor(request, profile, binding, vault, storage)).await
-}
-
-/// Polls parked native application deployments and commissions their maintenance through their node agents.
-/// Hosted recovery is retired with backup, so a recovery configuration refuses.
-pub async fn run_application_reaper(
-    directory: Arc<dyn Directory>, configuration: NodeConfiguration, storage: crate::deployment::CellStorage,
-    control: crate::control::ControlKey, recovery_config: Option<&std::path::Path>, cancellation: CancellationToken,
-) -> Result<()> {
-    let binding = configuration.journal.as_ref().ok_or_else(|| {
-        Anomaly::incorrect("rtdb.multi/application-journal", "The application reaper requires a bound journal")
-    })?;
-    if recovery_config.is_some() {
-        return Err(rtdb_node::serving::backup_retired());
-    }
-    let application = crate::application::CellApplication::connect_reaper(binding, &configuration, storage).await?;
-    Box::pin(application.reap(directory, control, cancellation)).await
+    let handler = Arc::new(NodeHandler { agent: Arc::clone(&agent), listeners, vouches });
+    tasks.spawn(crate::peer::serve(peer, settings.identity, handler, cancellation.clone()));
+    Ok(RunningNode { server, agent, peer_address, cancellation, tasks })
 }
 
 impl RunningNode {
-    /// Withdraws from placement, parks its holdings within a drain budget, leaves the cell and stops.
+    /// `SIGTERM` (OD-SP12): drain within the stop timeout, then stop. Holdings not released by then fail over after `q_W`.
     pub async fn shutdown(mut self) -> Result<()> {
-        let _ = tokio::time::timeout(NODE_DRAIN_TIMEOUT, async {
-            self.lease.begin_drain().await?;
-            self.agent.park_for_shutdown().await;
-            Ok::<(), Anomaly>(())
-        }).await;
-        self.lease_cancellation.cancel();
-        let _ = tokio::time::timeout(NODE_RETIRE_TIMEOUT, self.lease.retire()).await;
+        let _ = tokio::time::timeout(DRAIN_WITHIN, self.agent.drain()).await;
         self.stop().await
     }
 
-    /// Stops renewing the lease and stops serving, without parking or leaving: to the cell, this node has died.
-    pub async fn kill(mut self) -> Result<()> {
-        self.stop().await
-    }
+    /// Stops serving without releasing: to the cell, this node has died.
+    pub async fn kill(mut self) -> Result<()> { self.stop().await }
 
-    /// Stops renewing the lease while the node keeps running: a partitioned member whose placements others will take over.
-    pub fn stop_renewing(&self) { self.lease_cancellation.cancel(); }
+    /// Cancelled when the agent needs the process to exit: drained, certificate expiry, or every watchdog fired.
+    pub fn exit(&self) -> CancellationToken { self.agent.exit() }
 
     async fn stop(&mut self) -> Result<()> {
-        self.lease_cancellation.cancel();
         self.cancellation.cancel();
         self.server.shutdown();
         let mut failure = None;
@@ -269,53 +121,75 @@ impl RunningNode {
                 failure.get_or_insert(error);
             }
         }
-        self.agent.close_application_residences().await;
         failure.map_or(Ok(()), Err)
     }
 }
 
-/// The read fence and warm-replica resolver, filled once the agent that answers them exists.
-struct FenceSlot {
-    agent: std::sync::OnceLock<std::sync::Weak<NodeAgent>>,
-}
+/// The read fence, filled once the agent that answers it exists.
+#[derive(Default)]
+struct FenceSlot { agent: std::sync::OnceLock<std::sync::Weak<Agent>> }
 
 impl std::fmt::Debug for FenceSlot {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { formatter.write_str("FenceSlot") }
 }
 
-impl rtdb_flight_sql::ExactReplicaResolver for FenceSlot {
-    fn resolve(&self, database: &str, installation: uuid::Uuid, instance: uuid::Uuid) -> Option<rtdb_flight_sql::ExactReplicaAttachment> {
-        self.agent.get()?.upgrade()?.exact_replica(database, installation, instance)
-    }
-}
-
 #[async_trait::async_trait]
 impl rtdb_node::ReadFence for FenceSlot {
-    fn hold_active_call(&self, database: &rtdb_node::Database) -> Option<Box<dyn Send + Sync>> {
-        self.agent.get()?.upgrade()?.hold_active_call(database)
-    }
-
     async fn confirm(&self, database: &str) -> Result<()> {
-        let agent = self.agent.get().and_then(std::sync::Weak::upgrade).ok_or_else(stopped_agent)?;
-        agent.confirm_read(database).await
+        let agent = self.agent.get().and_then(std::sync::Weak::upgrade).ok_or_else(crate::agent::not_held)?;
+        rtdb_node::ReadFence::confirm(agent.as_ref(), database).await
     }
 
-    async fn confirm_attachment(&self, database: &rtdb_node::Database) -> Result<()> {
-        let agent = self.agent.get().and_then(std::sync::Weak::upgrade).ok_or_else(stopped_agent)?;
-        agent.confirm_read_attachment(database).await
-    }
-
-    async fn confirm_hosted(&self, database: &rtdb_node::Database) -> Result<String> {
-        let agent = self.agent.get().and_then(std::sync::Weak::upgrade).ok_or_else(stopped_agent)?;
-        agent.confirm_hosted_read(database).await
+    fn hold_active_call(&self, database: &rtdb_node::Database) -> Option<Box<dyn Send + Sync>> {
+        rtdb_node::ReadFence::hold_active_call(self.agent.get()?.upgrade()?.as_ref(), database)
     }
 }
 
-fn stopped_agent() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Unavailable, rtdb_node::NOT_HELD, "The placement agent is unavailable")
+pub struct IngressSettings {
+    pub identity: NodeIdentity,
+    pub table: Arc<dyn Table>,
+    /// The client-facing TLS configuration.
+    pub tls: Arc<tokio_rustls::rustls::ServerConfig>,
+    pub pgwire: TcpListener,
+    pub flight: Option<TcpListener>,
+    pub options: IngressOptions,
 }
 
-fn advertised(bound: SocketAddr, host: Option<&str>) -> Result<String> {
+/// Runs ingress until cancelled.
+pub async fn run_ingress(settings: IngressSettings, cancellation: CancellationToken) -> Result<()> {
+    let ingress = Ingress::new(settings.table, Dialer::new(settings.identity, settings.options.peer_timeout)?, settings.options)?;
+    let pgwire = crate::ingress::serve_pgwire(settings.pgwire, Arc::clone(&ingress), Arc::clone(&settings.tls), cancellation.clone());
+    match settings.flight {
+        Some(flight) => {
+            let (pgwire, flight) = tokio::join!(pgwire, crate::ingress::serve_flight(flight, ingress, settings.tls, cancellation));
+            pgwire.and(flight)
+        }
+        None => pgwire.await,
+    }
+}
+
+pub struct ReconcileProcess {
+    pub identity: NodeIdentity,
+    pub table: Arc<dyn Table>,
+    /// Resumes lifecycle operations whose due item fired.
+    pub lifecycle: Arc<dyn LifecycleHandler>,
+    /// Scratch installs for the restore drill; `None` turns the drill off.
+    pub drill: Option<Arc<dyn Residences>>,
+    pub settings: ReconcileSettings,
+}
+
+/// Runs the RT reconciler until cancelled. Its acts reach nodes through the same walk ingress uses.
+pub async fn run_reconciler(process: ReconcileProcess, cancellation: CancellationToken) -> Result<()> {
+    let dialer = Dialer::new(process.identity.clone(), PEER_TIMEOUT)?;
+    let ingress = Ingress::new(Arc::clone(&process.table), dialer.clone(), IngressOptions::default())?;
+    let acts = Arc::new(RequestActs { ingress, table: Arc::clone(&process.table), dialer });
+    let reconciler = Arc::new(Reconciler {
+        table: process.table, acts, lifecycle: process.lifecycle, drill: process.drill, settings: process.settings,
+    });
+    reconciler.run(cancellation).await
+}
+
+pub fn advertised(bound: SocketAddr, host: Option<&str>) -> Result<String> {
     let invalid = || Anomaly::incorrect("rtdb.multi/advertise", "A wildcard listener needs a routable advertised IP or DNS name");
     match host {
         None if !bound.ip().is_unspecified() => Ok(bound.to_string()),
@@ -339,31 +213,6 @@ fn advertised(bound: SocketAddr, host: Option<&str>) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[tokio::test]
-    async fn a_cell_node_requires_an_application_journal_before_registering() {
-        let directory = rtdb_directory::MemoryDirectory::new();
-        let data = tempfile::tempdir().unwrap();
-        let storage = crate::deployment::CellStorage::parse(data.path().to_str().unwrap()).unwrap();
-        let settings = NodeSettings {
-            writer_assignment: None,
-            configuration: NodeConfiguration::from_yaml("server:\n  port: 0\n").unwrap(),
-            allocation_limit_bytes: 1 << 30,
-            control: "127.0.0.1:0".parse().unwrap(),
-            advertise_host: None,
-            availability_zone: "local".into(),
-            engine_version: None,
-            agent: AgentOptions::new(storage),
-            lease: LeaseOptions::default(),
-            pool: rtdb_directory::MemberPool::General,
-            cache_dir: data.path().join("cache"),
-            local_compaction: true,
-            capabilities: crate::capability::CellSecret::generate().unwrap().into(),
-        };
-        let result = start_node(directory.clone(), settings).await;
-        assert_eq!(result.err().unwrap().code, "rtdb.multi/application-journal");
-        assert!(directory.members().await.unwrap().is_empty());
-    }
 
     #[test]
     fn wildcard_listeners_advertise_a_reachable_address_and_bound_port() {

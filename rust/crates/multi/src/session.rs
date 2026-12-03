@@ -4,20 +4,20 @@
 //! It learns the session's transaction status from every ReadyForQuery, and remembers the startup message and every named prepared statement.
 //! Whenever the session is idle and its backend is gone or no longer the deployment's holder, it reconnects to the current holder, replays the startup and the prepared statements, swallows their replies, and carries on.
 //! A backend lost in the middle of a command is replayed only if the command was keyed and none of its replies reached the client; otherwise it may have committed, so the client is told and the session ends.
-//! A reconnection carries no password: once the first holder has authenticated the client, each reconnection's startup carries a capability the gateway mints instead, which needs the gateway to hold the cell's secret, or backends that trust the gateway.
+//! A reconnection carries no password: once the first holder has authenticated the client, ingress vouches for that principal in the
+//! reconnection's preamble. The new holder believes it because the preamble arrives over a channel whose peer certificate names an
+//! ingress of the cell (P6), never because of a token ingress minted.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::{Buf, BufMut, Bytes, BytesMut};
-use rtdb_directory::{DeploymentRecord, Directory, Lifecycle};
 use rtdb_pgwire::{GATEWAY_ANSWER_DEADLINE_KIND, GATEWAY_KEY_CONFIRM_KIND, GATEWAY_KEY_KIND, GATEWAY_NAMED_PARSE_KIND, GATEWAY_REPLAY_PERMIT_KIND, GATEWAY_SESSION_STATE_TAG, GATEWAY_SETTINGS_KIND, GATEWAY_SETTINGS_PARAMETER, GATEWAY_SQL_PREPARE_KIND, GatewayReplayMode, GatewayReplayPermit};
 use rtdb_storage::sealing::{DeliveryDeadline, DeliveryIo};
 use rtdb_types::{Anomaly, AnomalyCategory, MemoryBudget, MemoryReservation, Result};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
-use tokio::net::TcpStream;
-use tokio::net::tcp::OwnedWriteHalf;
+use tokio::io::WriteHalf;
 use tokio::sync::{mpsc, watch};
 use tokio_util::task::AbortOnDropHandle;
 
@@ -31,8 +31,6 @@ const RECONNECT_WITHIN: Duration = Duration::from_secs(30);
 const COMMAND_KEY_AGE: Duration = Duration::from_secs(30 * 60);
 const RECONNECT_RETRY_DELAY: Duration = Duration::from_millis(100);
 const REPLAY_TIMEOUT: &str = "rtdb.multi/replay-timeout";
-/// A capability serves one reconnection, so it only has to outlive the startup it is sent in.
-const CAPABILITY_TTL: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// One pgwire message after startup: its type byte and its body.
 #[derive(Clone, Debug)]
@@ -133,13 +131,24 @@ fn pump(mut reader: impl AsyncRead + Unpin + Send + 'static, memory: Arc<MemoryB
     (receiver, AbortOnDropHandle::new(task))
 }
 
+/// A spliced backend: the bytes after the node answered the preamble `Accept`.
+pub type BackendStream = Box<dyn crate::peer::Transport>;
+
+/// The newest placement a router has seen for the session's database: the holder's tenure epoch, and whether the name is gone.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Placement { pub epoch: u64, pub gone: bool }
+
+/// The principal ingress vouches for in a reconnection's preamble.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Vouched { pub principal: String, pub read_only: bool }
+
 /// Where a session is connected, and how to reconnect it.
 #[async_trait::async_trait]
 pub trait Router: Send + Sync {
-    /// A connection to an eligible backend, its control address, and its placement epoch.
-    async fn route(&self) -> Result<(TcpStream, Option<String>, u64)>;
-    /// Keeps a routed backend warm for the duration of its connection.
-    fn start_touching(&self, _address: String) -> Option<Arc<dyn Send + Sync>> { None }
+    /// A backend already past its preamble `Accept`, and the tenure epoch it serves under.
+    async fn route(&self, vouched: Option<&Vouched>) -> Result<(BackendStream, u64)>;
+    /// The newest placement the router has observed. A closed channel means no hints: reconnects then retry on a timer.
+    fn placement(&self) -> watch::Receiver<Placement> { watch::channel(Placement::default()).1 }
 }
 
 #[derive(Clone, Copy)]
@@ -168,7 +177,7 @@ struct ReplayCutoff {
 impl CommandKey {
     fn new(first_tag: u8, age: Duration) -> Self {
         let permit = if first_tag == b'Q' {
-            let now = rtdb_directory::now_ms().checked_mul(1_000);
+            let now = now_ms().checked_mul(1_000);
             let micros = i64::try_from(age.as_micros()).ok();
             now.zip(micros).and_then(|(now, micros)| crate::replay_admission::cutoff_micros(now, micros)).map(|until| ReplayCutoff {
                 local: tokio::time::Instant::now() + age,
@@ -191,19 +200,18 @@ fn key_frame(kind: u8, key: &str) -> Frame {
 }
 
 struct Backend {
-    writer: OwnedWriteHalf,
+    writer: WriteHalf<BackendStream>,
     frames: mpsc::Receiver<std::io::Result<Frame>>,
     _reader: AbortOnDropHandle<()>,
-    heartbeat: Option<Arc<dyn Send + Sync>>,
     epoch: u64,
     drain_deadline: Option<tokio::time::Instant>,
 }
 
 impl Backend {
-    fn new(stream: TcpStream, epoch: u64, memory: Arc<MemoryBudget>) -> Self {
-        let (read, writer) = stream.into_split();
+    fn new(stream: BackendStream, epoch: u64, memory: Arc<MemoryBudget>) -> Self {
+        let (read, writer) = tokio::io::split(stream);
         let (frames, reader) = pump(read, memory);
-        Self { writer, frames, _reader: reader, heartbeat: None, epoch, drain_deadline: None }
+        Self { writer, frames, _reader: reader, epoch, drain_deadline: None }
     }
 
     async fn prepare_key(&mut self, key: &CommandKey) -> bool {
@@ -234,8 +242,8 @@ impl Backend {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Status { Idle, InTransaction, Busy }
 
-/// What a gateway needs to mint a session's capabilities: the cell's secret and the session's startup.
-pub struct Grants { pub secret: Arc<crate::capability::CellSecret>, pub parameters: std::collections::BTreeMap<String, String>, pub read_only: bool }
+/// What ingress needs to vouch for a session's reconnections: its startup parameters and whether it is read-only.
+pub struct Vouching { pub parameters: std::collections::BTreeMap<String, String>, pub read_only: bool }
 
 struct RememberedStatement { order: u64, frame: Frame }
 
@@ -245,13 +253,13 @@ pub struct Session {
     replay_window: Duration,
     command_key_age: Duration,
     expected_installation: Option<uuid::Uuid>,
-    grants: Option<Grants>,
-    /// The principal the first backend authenticated and reported it may be vouched for, for whom the gateway mints its reconnections' capabilities.
+    vouching: Option<Vouching>,
+    /// The principal the first backend authenticated and reported it may be vouched for, for whom ingress vouches on reconnection.
     authenticated: Option<String>,
     /// What the first backend's greeting has reported so far: its authentication, the session's user, and whether that user may be vouched for.
     greeting: Greeting,
     router: Arc<dyn Router>,
-    record: watch::Receiver<Option<DeploymentRecord>>,
+    placement: watch::Receiver<Placement>,
     prepared: BTreeMap<String, RememberedStatement>,
     next_statement_order: u64,
     await_token: Option<Frame>,
@@ -271,9 +279,9 @@ pub struct Session {
 }
 
 impl Session {
-    pub fn new(startup: Bytes, router: Arc<dyn Router>, directory: Arc<dyn Directory>, deployment: String, grants: Option<Grants>, keyed: bool) -> Self {
-        let record = rtdb_directory::watch_deployment(directory, deployment, RECONNECT_RETRY_DELAY);
-        Self { startup, frame_memory: MemoryBudget::new(DEFAULT_GATEWAY_FRAME_BYTES), replay_window: RECONNECT_WITHIN, command_key_age: COMMAND_KEY_AGE, expected_installation: None, grants, authenticated: None, greeting: Greeting::default(), router, record, prepared: BTreeMap::new(), next_statement_order: 0, await_token: None, settings: None, status: Status::Busy, pending: Vec::new(), prepared_responses: 0, answered: false, lost_unanswered: false, keyed, key: None }
+    pub fn new(startup: Bytes, router: Arc<dyn Router>, vouching: Option<Vouching>, keyed: bool) -> Self {
+        let placement = router.placement();
+        Self { startup, frame_memory: MemoryBudget::new(DEFAULT_GATEWAY_FRAME_BYTES), replay_window: RECONNECT_WITHIN, command_key_age: COMMAND_KEY_AGE, expected_installation: None, vouching, authenticated: None, greeting: Greeting::default(), router, placement, prepared: BTreeMap::new(), next_statement_order: 0, await_token: None, settings: None, status: Status::Busy, pending: Vec::new(), prepared_responses: 0, answered: false, lost_unanswered: false, keyed, key: None }
     }
 
     pub(crate) fn with_frame_memory(mut self, memory: Arc<MemoryBudget>) -> Self {
@@ -286,11 +294,11 @@ impl Session {
         self
     }
 
-    /// Reconnects to the current holder, retrying through a failover: until the dead holder's lease expires, no other node may claim.
+    /// Reconnects to the current holder, retrying through a failover: until the keepers admit a claim (a release, or `q_W` of quiet), no other node holds.
     async fn connect(&mut self, supersede: Option<u64>, restore_key: RestoreKey) -> Result<Backend> {
         let result = tokio::time::timeout(RECONNECT_WITHIN, async {
             loop {
-                let previous = placement(&self.record.borrow());
+                let previous = *self.placement.borrow();
                 let attempt = async {
                     let mut backend = self.connect_once(supersede).await?;
                     if !matches!(restore_key, RestoreKey::None) && let Some(key) = &self.key {
@@ -301,7 +309,7 @@ impl Session {
                 match attempt {
                     Ok(backend) => return Ok(backend),
                     Err(error) if !matches!(error.category, AnomalyCategory::Unavailable | AnomalyCategory::Conflict) => return Err(error),
-                    Err(_) => wait_for_placement(&mut self.record, previous, RECONNECT_RETRY_DELAY).await,
+                    Err(_) => wait_for_placement(&mut self.placement, previous, RECONNECT_RETRY_DELAY).await,
                 }
             }
         }).await.unwrap_or_else(|_| Err(lost("timed out reconnecting to the holder")));
@@ -315,7 +323,8 @@ impl Session {
     }
 
     async fn connect_once(&mut self, supersede: Option<u64>) -> Result<Backend> {
-        let (mut stream, control, epoch) = self.router.route().await?;
+        let vouched = self.vouched();
+        let (mut stream, epoch) = self.router.route(vouched.as_ref()).await?;
         if supersede.is_some_and(|previous| epoch <= previous) {
             return Err(lost("routing still points to the holder that closed storage"));
         }
@@ -350,31 +359,33 @@ impl Session {
             };
             tokio::try_join!(send, replay_ready(&mut backend.frames))?;
         }
-        backend.heartbeat = control.and_then(|address| self.router.start_touching(address));
         Ok(backend)
     }
 
-    /// The startup a reconnection sends: the client's, with a fresh capability once the client has authenticated.
+    /// The principal a reconnection's preamble vouches for, once the first holder authenticated one that may be vouched for.
+    fn vouched(&self) -> Option<Vouched> {
+        let vouching = self.vouching.as_ref()?;
+        Some(Vouched { principal: self.authenticated.clone()?, read_only: vouching.read_only })
+    }
+
+    /// The startup a reconnection sends: the client's, naming the principal the first holder authenticated, whatever user the client claimed.
     fn reconnection_startup(&self) -> Bytes {
-        let (Some(grants), Some(user)) = (&self.grants, &self.authenticated) else { return self.startup.clone() };
-        let Some(deployment) = grants.parameters.get("database").or_else(|| grants.parameters.get("user")) else { return self.startup.clone() };
-        let mut parameters = grants.parameters.clone();
-        // The capability names the principal the backend authenticated, whatever user the client claimed.
+        let (Some(vouching), Some(user)) = (&self.vouching, &self.authenticated) else { return self.startup.clone() };
+        let mut parameters = vouching.parameters.clone();
         parameters.insert("user".into(), user.clone());
-        parameters.insert(rtdb_pgwire::CAPABILITY_PARAMETER.into(), grants.secret.mint(deployment, user, grants.read_only, CAPABILITY_TTL));
-        Bytes::from(crate::gateway::encode_startup(&parameters))
+        Bytes::from(crate::ingress::encode_startup(&parameters))
     }
 
     fn stale(&self, backend: &Backend) -> bool {
-        self.record.borrow().as_ref().is_some_and(|record| record.epoch > backend.epoch)
+        self.placement.borrow().epoch > backend.epoch
     }
 
     /// Runs the session over an already-routed first backend whose greeting the client has not yet seen.
-    pub async fn run(self, client: impl AsyncRead + AsyncWrite + Unpin + Send + 'static, first: TcpStream, first_control: Option<String>, first_epoch: u64) -> Result<()> {
-        self.run_before(client, first, first_control, first_epoch, tokio::time::Instant::now() + STARTUP_WITHIN).await
+    pub async fn run(self, client: impl AsyncRead + AsyncWrite + Unpin + Send + 'static, first: BackendStream, first_epoch: u64) -> Result<()> {
+        self.run_before(client, first, first_epoch, tokio::time::Instant::now() + STARTUP_WITHIN).await
     }
 
-    pub(crate) async fn run_before(mut self, client: impl AsyncRead + AsyncWrite + Unpin + Send + 'static, first: TcpStream, first_control: Option<String>, first_epoch: u64,
+    pub(crate) async fn run_before(mut self, client: impl AsyncRead + AsyncWrite + Unpin + Send + 'static, first: BackendStream, first_epoch: u64,
                                    startup_deadline: tokio::time::Instant) -> Result<()> {
         let (client_read, mut client_write) = tokio::io::split(DeliveryIo::new(client));
         let mut answers = AnswerRelay::default();
@@ -383,9 +394,7 @@ impl Session {
         let mut replay_deadline = None;
         enum Refusal { Placement, Replica(Frame) }
         let mut refusal = None;
-        let mut first = Backend::new(first, first_epoch, Arc::clone(&self.frame_memory));
-        first.heartbeat = first_control.and_then(|address| self.router.start_touching(address));
-        let mut backend = Some(first);
+        let mut backend = Some(Backend::new(first, first_epoch, Arc::clone(&self.frame_memory)));
         enum Event {
             Request(Option<std::io::Result<Frame>>),
             Reply(Option<std::io::Result<Frame>>),
@@ -400,7 +409,7 @@ impl Session {
                     let waiting_for_ready = self.keyed && !copying_in && self.pending.last().is_some_and(|frame| matches!(frame.tag, b'Q' | b'S'));
                     tokio::select! {
                         biased;
-                        _ = wait_for_retirement(&mut self.record) => Event::Retired,
+                        _ = wait_for_retirement(&mut self.placement) => Event::Retired,
                         _ = tokio::time::sleep_until(startup_deadline), if !self.greeting.done => return Err(startup_timeout()),
                         _ = wait_until(replay_deadline) => return Err(replay_timeout()),
                         _ = wait_until(answers.next.as_ref().map(|cutoff| cutoff.instant().into())) => return Err(answer_expired()),
@@ -420,7 +429,7 @@ impl Session {
                 };
                 match event {
                     Event::Retired => {
-                        client_write.write_all(&error_frame("08006", "The installation has retired").encode()).await.map_err(io)?;
+                        client_write.write_all(&error_frame("08006", "The database is gone").encode()).await.map_err(io)?;
                         client_write.flush().await.map_err(io)?;
                         break Ok(());
                     }
@@ -760,19 +769,17 @@ fn parameter_status(frame: &Frame) -> Option<(&str, &str)> {
     Some((std::str::from_utf8(fields.next()?).ok()?, std::str::from_utf8(fields.next()?).ok()?))
 }
 
-fn placement(record: &Option<DeploymentRecord>) -> Option<(u64, Lifecycle)> {
-    record.as_ref().map(|record| (record.epoch, record.lifecycle))
+fn now_ms() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_millis() as i64)
 }
 
-async fn wait_for_retirement(record: &mut watch::Receiver<Option<DeploymentRecord>>) {
-    let _ = record.wait_for(|record| record.as_ref().is_some_and(|record| {
-        record.writer_pool().is_none()
-    })).await;
+async fn wait_for_retirement(placement: &mut watch::Receiver<Placement>) {
+    if placement.wait_for(|placement| placement.gone).await.is_err() { std::future::pending::<()>().await; }
 }
 
-async fn wait_for_placement(record: &mut watch::Receiver<Option<DeploymentRecord>>, before: Option<(u64, Lifecycle)>, delay: Duration) {
+async fn wait_for_placement(placement: &mut watch::Receiver<Placement>, before: Placement, delay: Duration) {
     let retry_at = tokio::time::Instant::now() + delay;
-    let watch_closed = tokio::time::timeout_at(retry_at, record.wait_for(|current| placement(current) != before)).await
+    let watch_closed = tokio::time::timeout_at(retry_at, placement.wait_for(|current| *current != before)).await
         .is_ok_and(|update| update.is_err());
     if watch_closed { tokio::time::sleep_until(retry_at).await; }
 }
@@ -851,7 +858,7 @@ fn io(error: std::io::Error) -> Anomaly {
 mod tests {
     use super::*;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    use tokio::net::TcpListener;
+    use tokio::net::{TcpListener, TcpStream};
 
     #[tokio::test]
     async fn written_frames_carry_their_encoded_bytes_whether_or_not_the_body_is_copied() {
@@ -933,8 +940,8 @@ mod tests {
 
     #[async_trait::async_trait]
     impl Router for Next {
-        async fn route(&self) -> Result<(TcpStream, Option<String>, u64)> {
-            Ok((self.0.lock().await.take().expect("routed once"), None, 0))
+        async fn route(&self, _: Option<&Vouched>) -> Result<(BackendStream, u64)> {
+            Ok((Box::new(self.0.lock().await.take().expect("routed once")), 0))
         }
     }
 
@@ -949,23 +956,21 @@ mod tests {
 
         #[async_trait::async_trait]
         impl Router for HolderRoute {
-            async fn route(&self) -> Result<(TcpStream, Option<String>, u64)> {
-                Ok((self.0.lock().await.take().expect("a holder retry"), None, 0))
+            async fn route(&self, _: Option<&Vouched>) -> Result<(BackendStream, u64)> {
+                Ok((Box::new(self.0.lock().await.take().expect("a holder retry")), 0))
             }
         }
 
         tokio::time::timeout(Duration::from_secs(5), async {
             for explicit in [false, true] {
-                let directory = rtdb_directory::MemoryDirectory::new();
-                let record = directory.create_deployment(DeploymentRecord::new("shop", "acme", 0)).await.unwrap();
                 let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
                 let (mut client, gateway) = pair(&listener).await;
                 let (first, mut replica) = pair(&listener).await;
                 let (retry, mut holder) = pair(&listener).await;
                 let router = Arc::new(HolderRoute(tokio::sync::Mutex::new((!explicit).then_some(retry))));
-                let startup = crate::gateway::encode_startup(&BTreeMap::from([("user".into(), "xtdb".into())]));
-                let running = tokio::spawn(Session::new(Bytes::from(startup), router, directory, record.id, None, false)
-                    .run(gateway, first, None, 0));
+                let startup = crate::ingress::encode_startup(&BTreeMap::from([("user".into(), "xtdb".into())]));
+                let running = tokio::spawn(Session::new(Bytes::from(startup), router, None, false)
+                    .run(gateway, Box::new(first), 0));
                 greet(&mut replica).await;
                 assert_eq!(receive(&mut client).await.0, b'R');
                 assert_eq!(receive(&mut client).await.0, b'Z');
@@ -1002,16 +1007,14 @@ mod tests {
 
     #[tokio::test]
     async fn a_gateway_refuses_a_frame_from_its_header_when_its_budget_cannot_hold_the_body() {
-        let directory = rtdb_directory::MemoryDirectory::new();
-        let record = directory.create_deployment(DeploymentRecord::new("shop", "acme", 0)).await.unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let (mut client, gateway) = pair(&listener).await;
         let (first, mut backend) = pair(&listener).await;
         let router = Arc::new(Next(tokio::sync::Mutex::new(None)));
         let memory = MemoryBudget::new(1024);
-        let session = Session::new(Bytes::from_static(b"\0\0\0\x08\0\x03\0\0"), router, directory, record.id, None, true)
+        let session = Session::new(Bytes::from_static(b"\0\0\0\x08\0\x03\0\0"), router, None, true)
             .with_frame_memory(Arc::clone(&memory));
-        let running = tokio::spawn(session.run(gateway, first, None, 0));
+        let running = tokio::spawn(session.run(gateway, Box::new(first), 0));
 
         greet(&mut backend).await;
         assert_eq!(receive(&mut client).await.0, b'R');
@@ -1028,15 +1031,13 @@ mod tests {
 
     #[tokio::test]
     async fn a_pipelined_command_retries_under_its_own_key_after_the_previous_command_replies() {
-        let directory = rtdb_directory::MemoryDirectory::new();
-        let record = directory.create_deployment(DeploymentRecord::new("shop", "acme", 0)).await.unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let (mut client, gateway) = pair(&listener).await;
         let (first, mut dying) = pair(&listener).await;
         let (second, mut successor) = pair(&listener).await;
         let router = Arc::new(Next(tokio::sync::Mutex::new(Some(second))));
-        let session = Session::new(Bytes::from_static(b"\0\0\0\x08\0\x03\0\0"), router, directory, record.id, None, true);
-        let running = tokio::spawn(session.run(gateway, first, None, 0));
+        let session = Session::new(Bytes::from_static(b"\0\0\0\x08\0\x03\0\0"), router, None, true);
+        let running = tokio::spawn(session.run(gateway, Box::new(first), 0));
 
         tokio::time::timeout(Duration::from_secs(5), async {
             greet(&mut dying).await;
@@ -1072,14 +1073,12 @@ mod tests {
 
     #[tokio::test]
     async fn copy_input_can_stream_before_ready_and_the_next_update_gets_a_fresh_key() {
-        let directory = rtdb_directory::MemoryDirectory::new();
-        let record = directory.create_deployment(DeploymentRecord::new("shop", "acme", 0)).await.unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let (mut client, gateway) = pair(&listener).await;
         let (first, mut backend) = pair(&listener).await;
         let router = Arc::new(Next(tokio::sync::Mutex::new(None)));
-        let session = Session::new(Bytes::from_static(b"\0\0\0\x08\0\x03\0\0"), router, directory, record.id, None, true);
-        let running = tokio::spawn(session.run(gateway, first, None, 0));
+        let session = Session::new(Bytes::from_static(b"\0\0\0\x08\0\x03\0\0"), router, None, true);
+        let running = tokio::spawn(session.run(gateway, Box::new(first), 0));
 
         tokio::time::timeout(Duration::from_secs(5), async {
             greet(&mut backend).await;
@@ -1113,15 +1112,13 @@ mod tests {
 
     #[tokio::test]
     async fn a_backend_that_accepts_the_connection_but_never_greets_expires_startup() {
-        let directory = rtdb_directory::MemoryDirectory::new();
-        let record = directory.create_deployment(DeploymentRecord::new("shop", "acme", 0)).await.unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let (mut client, gateway) = pair(&listener).await;
         let (first, _silent_backend) = pair(&listener).await;
         let router = Arc::new(Next(tokio::sync::Mutex::new(None)));
-        let session = Session::new(Bytes::from_static(b"startup"), router, directory, record.id, None, true);
+        let session = Session::new(Bytes::from_static(b"startup"), router, None, true);
         let deadline = tokio::time::Instant::now() + Duration::from_millis(40);
-        let running = tokio::spawn(session.run_before(gateway, first, None, 0, deadline));
+        let running = tokio::spawn(session.run_before(gateway, Box::new(first), 0, deadline));
 
         let (tag, body) = tokio::time::timeout(Duration::from_secs(3), receive(&mut client)).await.unwrap();
         assert_eq!(tag, b'E');
@@ -1130,44 +1127,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_placement_change_wakes_a_reconnect_before_its_fallback_timer() {
-        let mut record = DeploymentRecord::new("shop", "acme", 0);
-        let (changes, mut watched) = watch::channel(Some(record.clone()));
-        let original = placement(&watched.borrow());
-        let retry = tokio::spawn(async move { wait_for_placement(&mut watched, original, Duration::from_secs(30)).await });
-        record.version += 1;
-        changes.send_replace(Some(record.clone()));
-        tokio::task::yield_now().await;
-        assert!(!retry.is_finished());
-
-        record.epoch += 1;
-        changes.send_replace(Some(record));
-        tokio::time::timeout(Duration::from_secs(5), retry).await.unwrap().unwrap();
-    }
-
-    #[tokio::test]
-    async fn a_session_keeps_a_route_newer_than_its_directory_watch() {
-        let directory = rtdb_directory::MemoryDirectory::new();
-        let mut record = directory.create_deployment(DeploymentRecord::new("shop", "acme", 0)).await.unwrap();
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let (stream, _peer) = pair(&listener).await;
-        let backend = Backend::new(stream, 1, MemoryBudget::new(DEFAULT_GATEWAY_FRAME_BYTES));
-        let router = Arc::new(Next(tokio::sync::Mutex::new(None)));
-        let mut session = Session::new(Bytes::new(), router, directory.clone(), record.id.clone(), None, false);
-        drop(session.record.wait_for(|snapshot| snapshot.is_some()).await.unwrap());
-        assert!(!session.stale(&backend));
-
-        record.epoch = 2;
-        let version = record.version;
-        directory.replace_deployment(record, version).await.applied().unwrap();
-        drop(session.record.wait_for(|snapshot| snapshot.as_ref().is_some_and(|snapshot| snapshot.epoch == 2)).await.unwrap());
-        assert!(session.stale(&backend));
-    }
-
-    #[tokio::test]
     async fn a_command_whose_backend_goes_away_unanswered_is_resent_under_the_same_key() {
-        let directory = rtdb_directory::MemoryDirectory::new();
-        let record = directory.create_deployment(DeploymentRecord::new("shop", "acme", 0)).await.unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let (mut client, gateway_side) = pair(&listener).await;
         let (first, mut dying) = pair(&listener).await;
@@ -1176,8 +1136,8 @@ mod tests {
         startup.extend_from_slice(b"user\0xtdb\0database\0shop\0\0");
         let mut framed = ((startup.len() + 4) as i32).to_be_bytes().to_vec();
         framed.extend_from_slice(&startup);
-        let session = Session::new(Bytes::from(framed), Arc::new(Next(tokio::sync::Mutex::new(Some(second)))), directory, record.id.clone(), None, true);
-        let running = tokio::spawn(session.run(gateway_side, first, None, 0));
+        let session = Session::new(Bytes::from(framed), Arc::new(Next(tokio::sync::Mutex::new(Some(second)))), None, true);
+        let running = tokio::spawn(session.run(gateway_side, Box::new(first), 0));
 
         greet(&mut dying).await;
         assert_eq!(receive(&mut client).await.0, b'R');
@@ -1201,8 +1161,6 @@ mod tests {
 
     #[tokio::test]
     async fn an_unanswered_keyed_command_is_replayed_when_the_driver_stops() {
-        let directory = rtdb_directory::MemoryDirectory::new();
-        let record = directory.create_deployment(DeploymentRecord::new("shop", "acme", 0)).await.unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let (mut client, gateway) = pair(&listener).await;
         let (first, mut source) = pair(&listener).await;
@@ -1211,8 +1169,8 @@ mod tests {
         startup.extend_from_slice(b"user\0xtdb\0database\0shop\0\0");
         let mut framed = ((startup.len() + 4) as i32).to_be_bytes().to_vec();
         framed.extend_from_slice(&startup);
-        let session = Session::new(Bytes::from(framed), Arc::new(Next(tokio::sync::Mutex::new(Some(second)))), directory, record.id, None, true);
-        let running = tokio::spawn(session.run(gateway, first, None, 0));
+        let session = Session::new(Bytes::from(framed), Arc::new(Next(tokio::sync::Mutex::new(Some(second)))), None, true);
+        let running = tokio::spawn(session.run(gateway, Box::new(first), 0));
 
         greet(&mut source).await;
         receive(&mut client).await;
@@ -1238,15 +1196,13 @@ mod tests {
 
     #[tokio::test]
     async fn a_reset_during_dispatch_retries_the_whole_command_under_the_same_key() {
-        let directory = rtdb_directory::MemoryDirectory::new();
-        let record = directory.create_deployment(DeploymentRecord::new("shop", "acme", 0)).await.unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let (mut client, gateway_side) = pair(&listener).await;
         let (first, mut dying) = pair(&listener).await;
         let (second, mut successor) = pair(&listener).await;
-        let startup = crate::gateway::encode_startup(&BTreeMap::from([("user".into(), "xtdb".into())]));
-        let session = Session::new(Bytes::from(startup), Arc::new(Next(tokio::sync::Mutex::new(Some(second)))), directory, record.id, None, true);
-        let running = tokio::spawn(session.run(gateway_side, first, None, 0));
+        let startup = crate::ingress::encode_startup(&BTreeMap::from([("user".into(), "xtdb".into())]));
+        let session = Session::new(Bytes::from(startup), Arc::new(Next(tokio::sync::Mutex::new(Some(second)))), None, true);
+        let running = tokio::spawn(session.run(gateway_side, Box::new(first), 0));
         greet(&mut dying).await;
         assert_eq!(receive(&mut client).await.0, b'R');
         assert_eq!(receive(&mut client).await.0, b'Z');
@@ -1280,15 +1236,13 @@ mod tests {
 
     #[tokio::test]
     async fn a_replayed_extended_exchange_flushes_before_the_client_sends_sync() {
-        let directory = rtdb_directory::MemoryDirectory::new();
-        let record = directory.create_deployment(DeploymentRecord::new("shop", "acme", 0)).await.unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let (mut client, gateway_side) = pair(&listener).await;
         let (first, mut dying) = pair(&listener).await;
         let (second, mut successor) = pair(&listener).await;
-        let startup = crate::gateway::encode_startup(&BTreeMap::from([("user".into(), "xtdb".into())]));
-        let session = Session::new(Bytes::from(startup), Arc::new(Next(tokio::sync::Mutex::new(Some(second)))), directory, record.id, None, true);
-        let running = tokio::spawn(session.run(gateway_side, first, None, 0));
+        let startup = crate::ingress::encode_startup(&BTreeMap::from([("user".into(), "xtdb".into())]));
+        let session = Session::new(Bytes::from(startup), Arc::new(Next(tokio::sync::Mutex::new(Some(second)))), None, true);
+        let running = tokio::spawn(session.run(gateway_side, Box::new(first), 0));
         greet(&mut dying).await;
         assert_eq!(receive(&mut client).await.0, b'R');
         assert_eq!(receive(&mut client).await.0, b'Z');
@@ -1319,15 +1273,13 @@ mod tests {
 
     #[tokio::test]
     async fn an_execute_received_while_draining_a_refusal_is_never_replayed_as_setup() {
-        let directory = rtdb_directory::MemoryDirectory::new();
-        let record = directory.create_deployment(DeploymentRecord::new("shop", "acme", 0)).await.unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let (mut client, gateway) = pair(&listener).await;
         let (first, mut refusing) = pair(&listener).await;
         let router = Arc::new(Next(tokio::sync::Mutex::new(None)));
         let startup = Bytes::from_static(b"\0\0\0\x08\0\x03\0\0");
-        let session = Session::new(startup, router, directory, record.id, None, true);
-        let running = tokio::spawn(session.run(gateway, first, None, 0));
+        let session = Session::new(startup, router, None, true);
+        let running = tokio::spawn(session.run(gateway, Box::new(first), 0));
 
         tokio::time::timeout(Duration::from_secs(5), async {
             greet(&mut refusing).await;
@@ -1351,15 +1303,13 @@ mod tests {
 
     #[tokio::test]
     async fn the_current_writer_gets_the_permit_and_command_without_an_acknowledgement() {
-        let directory = rtdb_directory::MemoryDirectory::new();
-        let record = directory.create_deployment(DeploymentRecord::new("shop", "acme", 0)).await.unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let (mut client, gateway) = pair(&listener).await;
         let (first, mut writer) = pair(&listener).await;
         let router = Arc::new(Next(tokio::sync::Mutex::new(None)));
         let startup = Bytes::from_static(b"\0\0\0\x08\0\x03\0\0");
-        let session = Session::new(startup, router, directory, record.id, None, true);
-        let running = tokio::spawn(session.run(gateway, first, None, 0));
+        let session = Session::new(startup, router, None, true);
+        let running = tokio::spawn(session.run(gateway, Box::new(first), 0));
 
         tokio::time::timeout(Duration::from_secs(5), async {
             greet(&mut writer).await;
@@ -1396,8 +1346,6 @@ mod tests {
 
     #[tokio::test]
     async fn a_pending_command_times_out_across_successive_replacements() {
-        let directory = rtdb_directory::MemoryDirectory::new();
-        let record = directory.create_deployment(DeploymentRecord::new("shop", "acme", 0)).await.unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let (mut client, gateway) = pair(&listener).await;
         let (first, mut dying) = pair(&listener).await;
@@ -1405,9 +1353,9 @@ mod tests {
         let (third, mut stalled) = pair(&listener).await;
         let router = Arc::new(Routes(tokio::sync::Mutex::new([(second, 1), (third, 2)].into())));
         let startup = Bytes::from_static(b"\0\0\0\x08\0\x03\0\0");
-        let mut session = Session::new(startup, router, directory, record.id, None, true);
+        let mut session = Session::new(startup, router, None, true);
         session.replay_window = Duration::from_secs(2);
-        let running = tokio::spawn(session.run(gateway, first, None, 0));
+        let running = tokio::spawn(session.run(gateway, Box::new(first), 0));
 
         greet(&mut dying).await;
         assert_eq!(receive(&mut client).await.0, b'R');
@@ -1441,15 +1389,13 @@ mod tests {
 
     #[tokio::test]
     async fn a_holder_with_the_retired_protocol_is_refused_at_startup() {
-        let directory = rtdb_directory::MemoryDirectory::new();
-        let record = directory.create_deployment(DeploymentRecord::new("shop", "acme", 0)).await.unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let (mut client, gateway) = pair(&listener).await;
         let (first, mut legacy) = pair(&listener).await;
         let router = Arc::new(Next(tokio::sync::Mutex::new(None)));
         let startup = Bytes::from_static(b"\0\0\0\x08\0\x03\0\0");
-        let session = Session::new(startup, router, directory, record.id, None, true);
-        let running = tokio::spawn(session.run(gateway, first, None, 0));
+        let session = Session::new(startup, router, None, true);
+        let running = tokio::spawn(session.run(gateway, Box::new(first), 0));
 
         tokio::time::timeout(Duration::from_secs(5), async {
             greet_with(&mut legacy, &[GATEWAY_KEY_KIND, GATEWAY_KEY_CONFIRM_KIND, 7]).await;
@@ -1490,9 +1436,9 @@ mod tests {
 
     #[async_trait::async_trait]
     impl Router for Routes {
-        async fn route(&self) -> Result<(TcpStream, Option<String>, u64)> {
+        async fn route(&self, _: Option<&Vouched>) -> Result<(BackendStream, u64)> {
             let (stream, epoch) = self.0.lock().await.pop_front().expect("a route is available");
-            Ok((stream, None, epoch))
+            Ok((Box::new(stream), epoch))
         }
     }
 
@@ -1500,8 +1446,6 @@ mod tests {
         let replacement = match &failure {
             BackendFailure::NotHeld { replacement } | BackendFailure::StorageClosed { replacement } => *replacement,
         };
-        let directory = rtdb_directory::MemoryDirectory::new();
-        let record = directory.create_deployment(DeploymentRecord::new("shop", "acme", 0)).await.unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let (mut client, gateway_side) = pair(&listener).await;
         let (first, mut refusing) = pair(&listener).await;
@@ -1519,8 +1463,8 @@ mod tests {
         startup.extend_from_slice(b"user\0xtdb\0database\0shop\0\0");
         let mut framed = ((startup.len() + 4) as i32).to_be_bytes().to_vec();
         framed.extend_from_slice(&startup);
-        let session = Session::new(Bytes::from(framed), Arc::new(Routes(tokio::sync::Mutex::new(routes))), directory.clone(), record.id.clone(), None, true);
-        let running = tokio::spawn(session.run(gateway_side, first, None, 0));
+        let session = Session::new(Bytes::from(framed), Arc::new(Routes(tokio::sync::Mutex::new(routes))), None, true);
+        let running = tokio::spawn(session.run(gateway_side, Box::new(first), 0));
         greet(&mut refusing).await;
         receive(&mut client).await;
         receive(&mut client).await;
@@ -1531,9 +1475,6 @@ mod tests {
             send(&mut refusing, b'E', b"SERROR\0CXX000\0MI/O region is closed\0yrtdb.storage/closed\0\0").await;
             let mut byte = [0];
             assert_eq!(tokio::time::timeout(Duration::from_secs(5), stale.read(&mut byte)).await.unwrap().unwrap(), 0);
-            let mut next = record.clone();
-            next.epoch += 1;
-            directory.replace_deployment(next, record.version).await.applied().unwrap();
         } else {
             send(&mut refusing, b'E', format!("SERROR\0C57P03\0MThis node no longer holds the database\0{}{}\0\0",
                 char::from(rtdb_pgwire::ANOMALY_CODE_FIELD), rtdb_node::NOT_HELD).as_bytes()).await;
@@ -1587,8 +1528,6 @@ mod tests {
 
     #[tokio::test]
     async fn a_replacement_that_refuses_the_command_shape_leaves_the_original_outcome_unknown() {
-        let directory = rtdb_directory::MemoryDirectory::new();
-        let record = directory.create_deployment(DeploymentRecord::new("shop", "acme", 0)).await.unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let (mut client, gateway_side) = pair(&listener).await;
         let (first, mut crashing) = pair(&listener).await;
@@ -1597,8 +1536,8 @@ mod tests {
         startup.extend_from_slice(b"user\0xtdb\0database\0shop\0\0");
         let mut framed = ((startup.len() + 4) as i32).to_be_bytes().to_vec();
         framed.extend_from_slice(&startup);
-        let session = Session::new(Bytes::from(framed), Arc::new(Next(tokio::sync::Mutex::new(Some(second)))), directory, record.id.clone(), None, true);
-        let running = tokio::spawn(session.run(gateway_side, first, None, 0));
+        let session = Session::new(Bytes::from(framed), Arc::new(Next(tokio::sync::Mutex::new(Some(second)))), None, true);
+        let running = tokio::spawn(session.run(gateway_side, Box::new(first), 0));
         greet(&mut crashing).await;
         receive(&mut client).await;
         receive(&mut client).await;
@@ -1621,16 +1560,14 @@ mod tests {
 
     #[tokio::test]
     async fn an_unanswered_write_that_outlives_its_original_permit_is_not_replayed() {
-        let directory = rtdb_directory::MemoryDirectory::new();
-        let record = directory.create_deployment(DeploymentRecord::new("shop", "acme", 0)).await.unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let (mut client, gateway) = pair(&listener).await;
         let (first, mut dying) = pair(&listener).await;
         let router = Arc::new(Next(tokio::sync::Mutex::new(None)));
         let startup = Bytes::from_static(b"\0\0\0\x08\0\x03\0\0");
-        let mut session = Session::new(startup, router, directory, record.id, None, true);
+        let mut session = Session::new(startup, router, None, true);
         session.command_key_age = Duration::from_millis(50);
-        let running = tokio::spawn(session.run(gateway, first, None, 0));
+        let running = tokio::spawn(session.run(gateway, Box::new(first), 0));
 
         tokio::time::timeout(Duration::from_secs(5), async {
             greet(&mut dying).await;

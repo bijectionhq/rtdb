@@ -1,31 +1,25 @@
-//! RTDB multi: many deployments on one shared, autoscaling cell (`allium/rtdb-multi.allium`).
+//! RTDB multi: many databases on one shared, autoscaling cell (SPEC revision 3).
 //!
-//! Each database incarnation has one signed application stream. The directory assigns the holder and Logkeeper fences the writer.
-//! Node agents open the stream selected by activation, and gateways route clients to the assigned nodes.
+//! Authority is the log's (R1): a node holds a database because the keepers admitted its `Writer` claim, and stops
+//! when it releases or is fenced. The table carries names, route and member hints and deadlines (P4); location is a
+//! pure function over members (P3); every process authenticates by its node certificate (P6).
+//!
+//! Processes (SPEC §6.1): `node` (the agent, the relay and the serving engine), `worker` (compaction jobs),
+//! `ingress` (SNI routing and the session splice) and `reconcile` (the deadlines and drill classes).
 #![recursion_limit = "256"]
 
-pub mod admin;
-mod application;
 pub mod agent;
-pub mod capability;
+pub mod application;
+pub mod candidates;
 pub use rtdb_storage::sealing::cipher;
-pub mod control;
 pub mod deployment;
-pub mod flight_gateway;
-pub mod gateway;
-pub mod holder_handoff_evidence;
+pub mod ingress;
 pub mod install;
-pub mod serving_resolver;
-pub mod lease;
-pub mod load;
-pub mod placement_capacity;
-mod protected_placement;
-mod replay_deadline;
-mod member_probe;
-mod member_roster;
-mod replay_admission;
+pub mod peer;
 pub mod process;
-mod receiver_clock;
+pub mod reconcile;
+pub mod relay;
+mod replay_admission;
+mod replay_deadline;
 pub mod session;
-pub mod writer_quiescence;
-pub mod writer_retirement;
+pub mod worker;

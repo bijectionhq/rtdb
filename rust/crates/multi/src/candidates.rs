@@ -1,0 +1,55 @@
+//! Location as a pure function (SPEC §2 P3, §5.1 A2): `rank(inc, members)` after the hard filters, the computed
+//! standby, and the drain successor. Nothing here decides authority; every output is a hint the keepers check.
+
+use rtdb_directory::{FormatVersion, MemberItem, Millis, NodeId, Pool, Read, RouteItem, Table};
+use rtdb_types::Result;
+
+use crate::peer::{Inc, NodeRef};
+
+pub use rtdb_directory::now_ms;
+
+/// One member item of a pool, with the node its key names.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Member {
+    pub node: NodeId,
+    pub item: MemberItem,
+}
+
+/// Every member item of `pool`, expired or not.
+pub async fn members(table: &dyn Table, pool: &Pool, read: Read) -> Result<Vec<Member>> {
+    Ok(table.query_members(pool, read).await?.into_iter().map(|(node, versioned)| Member { node, item: versioned.value }).collect())
+}
+
+/// Every member of the pool that passes the hard filters (serving, unexpired by the reader's clock, able to read the
+/// format floor when known), most preferred first, for `inc`. Revision is never a filter (R-BREAK-8).
+pub fn rank(inc: Inc, members: &[Member], now: Millis, floor: Option<FormatVersion>) -> Vec<&Member> {
+    let eligible: Vec<&Member> = members.iter().filter(|member| member.item.is_candidate(now, floor)).collect();
+    rtdb_affinity::rank(&crate::peer::catalog_name(inc), &eligible, |member| member.node.as_str()).into_iter().copied().collect()
+}
+
+/// Ingress candidates (A2): the route hint's node if it is an unexpired member, then `rank` with the first fallback
+/// moved to the first member in another zone than the hinted node. That fallback is the computed standby (OD-SP7).
+pub fn candidates<'a>(inc: Inc, route: Option<&RouteItem>, members: &'a [Member], now: Millis) -> Vec<&'a Member> {
+    let mut ranked = rank(inc, members, now, None);
+    let hinted = route.and_then(|route| members.iter().find(|member| member.node == route.node && member.item.expires_at > now));
+    let Some(hinted) = hinted else { return ranked };
+    ranked.retain(|member| member.node != hinted.node);
+    if let Some(standby) = ranked.iter().position(|member| member.item.zone != hinted.item.zone) {
+        let standby = ranked.remove(standby);
+        ranked.insert(0, standby);
+    }
+    ranked.insert(0, hinted);
+    ranked
+}
+
+/// The member a draining holder addresses its release to: the first `rank` candidate other than itself.
+pub fn successor(inc: Inc, me: &str, members: &[Member], now: Millis) -> Option<String> {
+    rank(inc, members, now, None).into_iter().find(|member| member.node.as_str() != me).map(|member| member.node.as_str().to_owned())
+}
+
+pub fn node_ref(node: &str, members: &[Member]) -> NodeRef {
+    NodeRef {
+        node: node.to_owned(),
+        addr: members.iter().find(|member| member.node.as_str() == node).map(|member| member.item.addr.clone()),
+    }
+}

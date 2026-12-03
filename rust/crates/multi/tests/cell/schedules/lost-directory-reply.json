@@ -1,7 +1,0 @@
-{
-  "schema_version": 2,
-  "seed": 10,
-  "keeper_slot": 1,
-  "journal_advance_micros": 4000000,
-  "lose_directory_reply": true
-}
