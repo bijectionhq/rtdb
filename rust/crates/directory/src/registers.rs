@@ -6,6 +6,7 @@
 //! | `route/<cell>/<name>` | [`RouteRecord`]: the name's pool and [`Tier`] | the control plane | CAS (`If-None-Match` / `If-Match`) |
 //! | `name/<pool>/<name>` | [`NameRecord`]: `Bound{db}`, `Dropped{db}` or `Moved{pool}` | a node of that pool | create-only to bind, CAS to change |
 //! | `member/<pool>/<ring>/<node>` | [`MemberRecord`]: a hint, of a node or a worker | that node or worker | its own key; delete on drain |
+//! | `domain/<pool>/domain` | [`PoolDomainRecord`]: the storage domain the pool's nodes serve | a node of that pool | create-only, never changed |
 //! | `due/<pool>/<hh>/<at>/<kind>/<id>` | [`DueMarker`]: a timer | a node of that pool | create only; delete once done |
 //! | `named/<cell>/<db>` | [`NamedRecord`]: the name a database was born under, and its declared-loss successor | the control plane | create-only, then CAS |
 //! | `retry/<cell>/<hh>/<principal>/<key>` | [`RetryRecord`]: one lifecycle request under its retry key | the control plane | create-only, then one CAS; delete on expiry |
@@ -45,7 +46,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use sha2::{Digest, Sha256};
 
 use crate::store::{ConditionalStore, Expect, Put, Tag};
-use crate::{Cell, FormatVersion, Millis, NodeId, Pool};
+use crate::{Cell, Domain, FormatVersion, Millis, NodeId, Pool};
 
 /// The format every record this module writes carries (L8).
 pub const FORMAT: u32 = 1;
@@ -181,6 +182,13 @@ pub enum MemberRole {
 
 impl MemberRole {
     pub fn is_node(&self) -> bool { *self == Self::Node }
+}
+
+/// `domain/<pool>/domain`: the storage domain a pool's nodes serve. Written once, by the pool's first node.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PoolDomainRecord {
+    pub domain: Domain,
 }
 
 /// `member/<pool>/<ring>/<node>`: one node's or worker's self-written hint.
@@ -683,6 +691,35 @@ impl Registers {
         Ok(self.aliased(pool, AliasKind::Node, node.as_str()).await?.filter(|(key, _)| key.node == *node))
     }
 
+    // domain/<pool>/domain
+
+    pub fn pool_domain_key(pool: &Pool) -> Result<String> {
+        component("pool", pool.as_str())?;
+        Ok(format!("domain/{pool}/domain"))
+    }
+
+    /// The storage domain `pool`'s nodes serve, once one of them has started.
+    pub async fn pool_domain(&self, pool: &Pool) -> Result<Option<Domain>> {
+        Ok(self.read::<PoolDomainRecord>(&Self::pool_domain_key(pool)?).await?.map(|record| record.value.domain))
+    }
+
+    /// A node of `pool` binds the pool to the storage domain it serves before it advertises itself. The first node
+    /// binds it; a node of another domain is refused `rtdb.directory/pool-domain`, so a pool never spans two.
+    pub async fn bind_pool_domain(&self, pool: &Pool, domain: &Domain) -> Result<()> {
+        let key = Self::pool_domain_key(pool)?;
+        component("domain", domain.as_str())?;
+        let bound = match self.read::<PoolDomainRecord>(&key).await? {
+            Some(bound) => bound.value.domain,
+            None => match self.cas(&key, None, &PoolDomainRecord { domain: domain.clone() }).await? {
+                Put::Applied(_) => return Ok(()),
+                Put::Conflict => self.pool_domain(pool).await?
+                    .ok_or_else(|| crate::outcome_unknown(format!("{key} conflicted and then read as absent")))?,
+            },
+        };
+        if bound == *domain { return Ok(()) }
+        Err(Anomaly::incorrect("rtdb.directory/pool-domain", format!("Pool {pool} serves storage domain {bound}, not {domain}")))
+    }
+
     // due/<pool>/<hh>/<at>/<kind>/<id>
 
     /// Arms a timer: a create-only put, durable when this returns. Arming one that exists is success, so every arm
@@ -935,6 +972,19 @@ mod tests {
     fn registers() -> Registers { Registers::new(Arc::new(FileStore::in_memory())) }
 
     fn db(n: u128) -> Db { Db(uuid::Uuid::from_u128(n)) }
+
+    #[tokio::test]
+    async fn a_pool_binds_to_the_first_storage_domain_its_nodes_serve() {
+        let registers = registers();
+        let pool = Pool::new("p");
+        assert_eq!(registers.pool_domain(&pool).await.unwrap(), None);
+        registers.bind_pool_domain(&pool, &Domain::new("blue")).await.unwrap();
+        registers.bind_pool_domain(&pool, &Domain::new("blue")).await.unwrap();
+        assert_eq!(registers.pool_domain(&pool).await.unwrap(), Some(Domain::new("blue")));
+        let refused = registers.bind_pool_domain(&pool, &Domain::new("green")).await.unwrap_err();
+        assert_eq!(refused.code, "rtdb.directory/pool-domain");
+        assert_eq!(registers.pool_domain(&pool).await.unwrap(), Some(Domain::new("blue")), "a refused bind leaves the pool's domain");
+    }
 
     #[test]
     fn every_route_is_written_with_its_tier_and_one_without_reads_as_standard() {

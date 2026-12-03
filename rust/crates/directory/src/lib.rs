@@ -19,7 +19,7 @@ pub mod store;
 pub mod s3;
 
 pub use registers::{
-    AliasKind, Db, DueKind, DueMarker, MemberKey, MemberRecord, MemberRole, NameRecord, NamedRecord, Registers, RetryId, RetryRecord, RetryTimer, RouteRecord,
+    AliasKind, Db, DueKind, DueMarker, MemberKey, MemberRecord, MemberRole, NameRecord, NamedRecord, PoolDomainRecord, Registers, RetryId, RetryRecord, RetryTimer, RouteRecord,
     SegmentSubject, SubjectMember, Tagged, Tier,
     records_format_gate,
 };

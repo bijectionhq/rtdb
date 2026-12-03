@@ -5,6 +5,7 @@
 #   name/<pool>/<name>              Bound | Dropped | Moved             that pool's nodes; create-only or if-match
 #   member/<pool>/<ring>/<node>     self-written hints (T9: inert)      that pool's nodes and workers; create or if-match
 #   alias/<pool>/{writer,node}/<id> a node's pointer to its member key  that pool's nodes; create or if-match
+#   domain/<pool>/domain            the storage domain the pool serves  that pool's nodes; create-only
 #   due/<pool>/<hh>/<due_at>/...    create-only timer markers           that pool's nodes; create-only, then delete
 #   route/<cell>/<name>             name → pool                         the `control` role only; create-only or if-match
 #   named/<cell>/<db>               db → {name, lost_successor}         the `control` role only; create-only or if-match
@@ -14,7 +15,7 @@
 # Every grant is on `<kind>/<pool>/*` (or `<kind>/<cell>/*`). An S3 ARN's `*` spans `/`, so `head/<pool>/*` matches
 # the sharded `head/<pool>/<hh>/<db>` (r4 Q8); the pool stays the first segment for IAM.
 # Readers (r4 §5.2): nodes read every pool's `head/` (pool moves and forks read another pool's head; the cell is the
-# domain here), their own pool's `name/`, `member/` and `due/`, the cell's routes and keeper hints. Workers read their
+# domain here), their own pool's `name/`, `member/`, `due/` and `domain/`, the cell's routes and keeper hints; the control role reads every pool's `domain/`. Workers read their
 # pool's members (job dispatch and the zone peer cache run over them). Ingress, the edge, reads routes and every
 # pool's names and members (`SNI → route → pool → rank(db, members)`) and writes nothing.
 #
@@ -48,14 +49,14 @@ locals {
   multi_registers_arn  = one(aws_s3_bucket.multi_registers[*].arn)
   multi_route_prefix   = local.multi_services ? "route/${local.multi_config.cell}/" : null
   multi_keeper_prefix  = local.multi_services ? "keeper/${local.multi_config.cell}/" : null
-  multi_pool_registers = ["head", "name", "member", "alias", "due"]
+  multi_pool_registers = ["head", "name", "member", "alias", "due", "domain"]
 
   # Per unit: the register prefixes it reads, creates (if-none-match), swaps (if-match) and deletes.
   multi_register_grants = { for key, unit in local.multi_units : key => (
     unit.role == "node" ? {
       read = concat(
         [for pool in local.multi_pools : "head/${pool}/"],
-        [for kind in ["name", "member", "alias", "due"] : "${kind}/${unit.pool}/"],
+        [for kind in ["name", "member", "alias", "due", "domain"] : "${kind}/${unit.pool}/"],
         [local.multi_route_prefix, local.multi_keeper_prefix],
       )
       create = [for kind in local.multi_pool_registers : "${kind}/${unit.pool}/"]
@@ -80,7 +81,7 @@ locals {
   multi_control_retry_prefix = local.multi_services ? "retry/${local.multi_config.cell}/" : null
   multi_control_due_prefix   = local.multi_services ? "due/${local.multi_config.cell}/retry/" : null
   multi_control_grants = {
-    read   = [local.multi_route_prefix, local.multi_control_named_prefix, local.multi_control_retry_prefix, local.multi_control_due_prefix]
+    read   = concat([local.multi_route_prefix, local.multi_control_named_prefix, local.multi_control_retry_prefix, local.multi_control_due_prefix], [for pool in local.multi_pools : "domain/${pool}/"])
     create = [local.multi_route_prefix, local.multi_control_named_prefix, local.multi_control_retry_prefix, local.multi_control_due_prefix]
     swap   = [local.multi_route_prefix, local.multi_control_named_prefix, local.multi_control_retry_prefix]
     delete = [local.multi_control_retry_prefix, local.multi_control_due_prefix]
@@ -141,7 +142,7 @@ resource "aws_s3_bucket_policy" "multi_registers" {
         Effect    = "Deny"
         Principal = "*"
         Action    = "s3:PutObject"
-        Resource  = [for kind in ["head", "name", "route", "due", "named", "retry"] : "${local.multi_registers_arn}/${kind}/*"]
+        Resource  = [for kind in ["head", "name", "route", "due", "named", "retry", "domain"] : "${local.multi_registers_arn}/${kind}/*"]
         Condition = { Null = { "s3:if-none-match" = "true", "s3:if-match" = "true" } }
       },
     ]

@@ -35,7 +35,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use rtdb_directory::{Cell, Db, NameRecord, Pool, Registers, Tier, now_ms};
+use rtdb_directory::{Cell, Db, Domain, NameRecord, Pool, Registers, Tier, now_ms};
 use rtdb_identity::{Certified, NodeIdentity};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize};
@@ -96,7 +96,7 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         keep_undone: Option<String>,
     },
-    /// Move `name` to `to_pool`, in the same storage domain.
+    /// Move `name` to `to_pool`, in the same storage domain: a pool in another domain is refused `rtdb.multi/move-domain`.
     Move { name: String, to_pool: Pool },
     /// Declare `name`'s awake database lost (two of its segment's three keepers gone). Operator only: `keepers` names
     /// at least two lost members of the segment (keeper ids in hex), `terminated` their instances, `statement` how the
@@ -207,6 +207,7 @@ impl ControlPlane {
             Request::Move { name, to_pool } => {
                 let from = self.edge.route(&name).await?;
                 if from == to_pool { return Ok(Reply::Done); }
+                same_domain(self.registers(), &from, &to_pool).await?;
                 let (a, b) = (Remote { plane: self, pool: from }, Remote { plane: self, pool: to_pool });
                 self.control.pool_move(&name, &a, &b).await?;
                 self.edge.forget(&name);
@@ -476,9 +477,37 @@ pub async fn run_control(
     peer::serve(listener, identity, Arc::new(ControlHandler { plane, lifecycle: api }), cancellation).await
 }
 
+/// A pool move stays inside one storage domain: the destination's nodes open the database's objects and keys in the
+/// domain they serve, so `to` must serve the domain `from` does. A pool none of whose nodes has started is unknown.
+async fn same_domain(registers: &Registers, from: &Pool, to: &Pool) -> Result<()> {
+    let (source, destination) = (served_domain(registers, from).await?, served_domain(registers, to).await?);
+    if source == destination { return Ok(()) }
+    Err(Anomaly::incorrect("rtdb.multi/move-domain",
+        format!("Pool {from} serves storage domain {source} and pool {to} serves {destination}: a move stays inside one domain")))
+}
+
+async fn served_domain(registers: &Registers, pool: &Pool) -> Result<Domain> {
+    registers.pool_domain(pool).await?.ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/pool-domain-unknown",
+        format!("Pool {pool} has not bound a storage domain: none of its nodes has started")))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_move_between_pools_of_different_storage_domains_is_refused() {
+        use rtdb_directory::FileStore;
+        let registers = Registers::new(Arc::new(FileStore::in_memory()));
+        let (blue, also_blue, green, unstarted) = (Pool::new("blue"), Pool::new("blue2"), Pool::new("green"), Pool::new("idle"));
+        registers.bind_pool_domain(&blue, &Domain::new("d1")).await.unwrap();
+        registers.bind_pool_domain(&also_blue, &Domain::new("d1")).await.unwrap();
+        registers.bind_pool_domain(&green, &Domain::new("d2")).await.unwrap();
+        same_domain(&registers, &blue, &also_blue).await.unwrap();
+        assert_eq!(same_domain(&registers, &blue, &green).await.unwrap_err().code, "rtdb.multi/move-domain");
+        let unknown = same_domain(&registers, &blue, &unstarted).await.unwrap_err();
+        assert_eq!((unknown.category, unknown.code.as_str()), (AnomalyCategory::Unavailable, "rtdb.multi/pool-domain-unknown"));
+    }
 
     #[test]
     fn admin_requests_read_as_operators_write_them() {
