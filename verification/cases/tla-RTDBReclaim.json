@@ -571,6 +571,103 @@
       "name": "tlc-rtdb-reclaim-residence-ignore-admitted-recovery",
       "config": "verification/tla/RTDBReclaim-residence-ignore-admitted-recovery.cfg",
       "violation": "RetainedCutsReadable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-recovery",
+      "config": "verification/tla/RTDBReclaim-recovery.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-recovery-incomplete-checkpoint",
+      "config": "verification/tla/RTDBReclaim-recovery-incomplete-checkpoint.cfg",
+      "violation": "AdvertisedRootsReadable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-recovery-ignores-selection",
+      "config": "verification/tla/RTDBReclaim-recovery-ignores-selection.cfg",
+      "violation": "RecoveryReadSetAvailable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-recovery-omits-shared-edge",
+      "config": "verification/tla/RTDBReclaim-recovery-omits-shared-edge.cfg",
+      "violation": "AdvertisedRootsReadable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-recovery-trim-for-head",
+      "config": "verification/tla/RTDBReclaim-recovery-trim-for-head.cfg",
+      "violation": "RecoverySuffixAvailable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-recovery-select-below-floor",
+      "config": "verification/tla/RTDBReclaim-recovery-select-below-floor.cfg",
+      "violation": "RecoverySuffixAvailable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-recovery-opens-replacement-witness",
+      "config": "verification/tla/RTDBReclaim-recovery-opens-replacement-witness.cfg",
+      "violation": "NoReplacementOpenAfterCollection"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-handoff-exact",
+      "config": "verification/tla/RTDBReclaim-handoff-exact.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-handoff-residence",
+      "config": "verification/tla/RTDBReclaim-handoff-residence.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-handoff-wrong-cut",
+      "config": "verification/tla/RTDBReclaim-handoff-wrong-cut.cfg",
+      "violation": "AdmissionIsBound"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-handoff-authorizes-current",
+      "config": "verification/tla/RTDBReclaim-handoff-authorizes-current.cfg",
+      "violation": "CurrentIsRetained"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-handoff-admits-granted-source",
+      "config": "verification/tla/RTDBReclaim-handoff-admits-granted-source.cfg",
+      "violation": "SourceIsRetained"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-handoff-ignores-inherited",
+      "config": "verification/tla/RTDBReclaim-handoff-ignores-inherited.cfg",
+      "violation": "SourceIsRetained"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-handoff-releases-before-drain",
+      "config": "verification/tla/RTDBReclaim-handoff-releases-before-drain.cfg",
+      "violation": "ProviderRetainsClaim"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-handoff-publishes-staged",
+      "config": "verification/tla/RTDBReclaim-handoff-publishes-staged.cfg",
+      "violation": "PublicationIsDurable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-handoff-omits-publication",
+      "config": "verification/tla/RTDBReclaim-handoff-omits-publication.cfg",
+      "violation": "HandoffPublicationEnabled"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-handoff-publish-witness",
+      "config": "verification/tla/RTDBReclaim-handoff-publish-witness.cfg",
+      "violation": "NeverPublishes"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-handoff-reclaim-witness",
+      "config": "verification/tla/RTDBReclaim-handoff-reclaim-witness.cfg",
+      "violation": "NeverReclaimsWhileHeld"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-handoff-drain-witness",
+      "config": "verification/tla/RTDBReclaim-handoff-drain-witness.cfg",
+      "violation": "NeverDrainsCancelledRead"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-handoff-stuck-copy",
+      "config": "verification/tla/RTDBReclaim-handoff-stuck-copy.cfg",
+      "violation": "temporal:CopyEventuallyFinishes"
     }
   ]
 }

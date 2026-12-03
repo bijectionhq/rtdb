@@ -79,10 +79,23 @@ UsesDetachedSteps(name) == Profile = "dependencies" \/ (ExtendedResidenceReplay 
 DetachedRoot == UsesDetachedSteps("orphan") /\
     (body.coverage = {} \/ BodyPosition \in body.holds \/ body.read \/ body.upload)
 
+handoff == state.handoff
+HandoffProfile == Profile \in {"handoff-exact", "handoff-residence"}
+
+RecoveryProfile == Profile = "recovery"
 Names == {"old", "new", "shared"} \cup (IF BaseResidenceReplay THEN {} ELSE {"orphan"})
     \cup (IF ReplicaProfile THEN ReplicaNames ELSE {})
     \cup (IF ReferenceProfile THEN ReferenceNames ELSE {})
-Needs(c) == IF c = 0 THEN {"old", "shared"} ELSE {"new", "shared"}
+    \cup (IF HandoffProfile THEN {"inherited-pack", "relocated-pack"} ELSE {})
+    \cup (IF RecoveryProfile THEN {"new-root"} ELSE {})
+Needs(c) == (IF c = 0 THEN {"old", "shared"} ELSE {"new", "shared"})
+    \cup (IF HandoffProfile THEN {IF c = 0 THEN "inherited-pack" ELSE "relocated-pack"} ELSE {})
+    \cup (IF c = 1 /\ RecoveryProfile THEN {"new-root"} ELSE {})
+ReplacementObjects == Needs(1) \ Needs(0)
+HandoffCover(c) == IF Profile = "handoff-residence" THEN Names ELSE Needs(c)
+HandoffNeeds == IF handoff.hold = 2 THEN {} ELSE HandoffCover(handoff.hold)
+HandoffRetirementCover == IF Mutation = "handoff-ignores-inherited" THEN HandoffNeeds \ {"inherited-pack"}
+    ELSE HandoffNeeds
 DurableRecoveryNeeds == IF Serving THEN UNION {Needs(c) : c \in ledger.recovery} ELSE {}
 AdmittedRecoveryNeeds == IF state.activeRecovery \in 0..1 THEN Needs(state.activeRecovery) ELSE {}
 RecoveryNeeds == DurableRecoveryNeeds \cup AdmittedRecoveryNeeds
@@ -92,9 +105,9 @@ SecondReaderNeedsOld == secondReader = "open" \/ secondIO = "active"
 
 ReachWithoutFork ==
     (IF Serving THEN Needs(head)
-        \cup (IF head = 0 THEN {"new"} ELSE {}) ELSE {})
+        \cup (IF head = 0 THEN ReplacementObjects ELSE {}) ELSE {})
     \cup (CASE Mutation = "ignore-recovery-on-grant" -> {}
-          [] Mutation = "ignore-admitted-recovery-on-grant" -> DurableRecoveryNeeds
+          [] Mutation \in {"ignore-admitted-recovery-on-grant", "ignore-selected-checkpoint"} -> DurableRecoveryNeeds
           [] OTHER -> RecoveryNeeds)
     \cup (IF Profile = "residence" /\ (RecoveryNeedsBody \/ state.bodyIO = "active")
         THEN {"orphan"} ELSE {})
@@ -108,13 +121,14 @@ ReachWithoutFork ==
     \cup (IF SecondReaderNeedsOld /\ Mutation # "ignore-second-reader" THEN Needs(0) ELSE {})
     \cup (IF hold = "live" THEN {"old"} ELSE {})
     \cup (IF ledger.producer \/ DetachedRoot THEN {"orphan"} ELSE {})
+    \cup HandoffRetirementCover
 
 Reach == ReachWithoutFork \cup
     (IF ForkNeedsSource \/ state.forkPreparation \in {"selected", "verified"}
         THEN Needs(ForkCut) \ (IF ResidenceReplay THEN state.forkCopy ELSE {}) ELSE {})
 
 ReaderNeeds == IF reader = "open" \/ io = "active" \/ SecondReaderNeedsOld THEN Needs(0) ELSE {}
-ActualReach == Reach \cup ReaderNeeds \cup RecoveryNeeds
+ActualReach == Reach \cup ReaderNeeds \cup RecoveryNeeds \cup HandoffNeeds
 Candidates == Names \ (ledger.granted \cup
     (IF Mutation = "ignore-fork" THEN ReachWithoutFork ELSE Reach))
 
@@ -132,11 +146,14 @@ Init ==
              io |-> "idle",
              fork |-> "none",
              attempt |-> NoAttempt,
-             present |-> Names,
+             present |-> (IF RecoveryProfile THEN Names \ ReplacementObjects ELSE Names),
              latePut |-> FALSE,
              grantEpoch |-> 0,
              grantUnder |-> 0,
              orphanGrantEpoch |-> 0,
+             handoff |-> [phase |-> "idle", selected |-> 2, hold |-> 2, reading |-> FALSE,
+                          copied |-> FALSE, durable |-> FALSE, cancelledWithRead |-> FALSE,
+                          orphanRemovedDuringRead |-> FALSE],
              residence |-> "live",
              forkPreparation |-> "none",
              forkCut |-> 0,
@@ -146,6 +163,7 @@ Init ==
              stalePublication |-> FALSE,
              bodyIO |-> "idle",
              activeRecovery |-> 2,
+             recoveredAfterCollection |-> FALSE,
              finishedRecovery |-> FALSE,
              cutFloor |-> 0,
              currentQuery |-> "none",
@@ -238,6 +256,8 @@ Publish ==
     /\ ledger.epoch = term
     /\ head = 0
     /\ Needs(1) \cap ledger.granted = {}
+    /\ (~RecoveryProfile \/ Needs(1) \subseteq present
+        \/ (Mutation = "publish-incomplete-checkpoint" /\ "new-root" \in present))
     /\ state' = [state EXCEPT !.head = 1,
                          !.namingEpoch = IF Mutation = "reuse-naming-epoch" THEN @ ELSE 1,
                          !.ledger = [ledger EXCEPT !.recovery = IF PrefixProfile \/ TransportProfile THEN @ ELSE @ \cup {1},
@@ -253,7 +273,7 @@ Trim ==
     /\ ledger.floor = 0
     /\ (~PrefixProfile \/ prefix.fence \/ Mutation = "trim-without-fence")
     /\ (0 \notin ledger.recovery \/ Mutation = "trim-past-recovery")
-    /\ (state.activeRecovery # 0 \/ Mutation = "trim-ignores-active-recovery")
+    /\ (state.activeRecovery # 0 \/ Mutation \in {"trim-ignores-active-recovery", "trim-for-head-only"})
     /\ state' = [state EXCEPT !.ledger = [ledger EXCEPT !.floor = 1, !.version = @ + 1]]
 
 OpenReader ==
@@ -337,6 +357,8 @@ Collect(x) ==
         (x = OffloadedSource /\ offloaded.bound /\ offloaded.fenced /\ Mutation # "offloaded-global-floor"))
     /\ \/ x \in Candidates
        \/ Mutation = "grant-reachable"
+       \/ HandoffProfile /\ Mutation = "handoff-authorizes-current" /\ x \in Needs(head)
+       \/ RecoveryProfile /\ Mutation = "omit-shared-checkpoint-edge" /\ x = "shared" /\ 0 \notin ledger.recovery
        \/ RetryProfile /\ Mutation = "omit-retry-hold" /\ x = "old" /\ hold = "live"
        \/ ReferenceProfile /\ Mutation = "remove-before-unlink" /\ x = "reference-one"
        \/ OffloadedProfile /\ Mutation = "offloaded-ignore-live-read" /\ offloaded.read
@@ -362,7 +384,8 @@ Delete(x) ==
     /\ state' = [state EXCEPT !.present = present \ ({x} \cup
         (IF (Mutation = "reuse-generation-path" /\ x = "old") \/ Mutation = "offloaded-delete-by-path"
          THEN {OffloadedReplacement} ELSE {})),
-        !.bodyDependency.phase = IF UsesDetachedSteps(x) THEN "removed" ELSE @]
+        !.bodyDependency.phase = IF UsesDetachedSteps(x) THEN "removed" ELSE @,
+        !.handoff.orphanRemovedDuringRead = (@ \/ (handoff.reading /\ x = "orphan"))]
 
 SettlementDue(x) == x \in ledger.granted \ (ledger.dead \cup present)
 
@@ -422,15 +445,27 @@ DrainBodyIO ==
                          !.ledger = [ledger EXCEPT !.version = @ + 1]]
 
 AdmitRecovery(cut) ==
-    /\ Profile = "residence" /\ Serving
+    /\ (Profile = "residence" \/ RecoveryProfile) /\ Serving
     /\ state.activeRecovery = 2 /\ ~state.finishedRecovery
-    /\ cut \in ledger.recovery /\ ledger.floor <= cut
-    /\ Needs(cut) \cap ledger.granted = {}
+    /\ \/ cut \in ledger.recovery /\ ledger.floor <= cut
+       \/ Mutation = "select-checkpoint-below-floor" /\ cut < ledger.floor
+    /\ Needs(cut) \subseteq present \ ledger.granted
     /\ state' = [state EXCEPT !.activeRecovery = cut, !.ledger.version = @ + 1]
+
+CompletedRecovery(reopened) ==
+    [state EXCEPT !.activeRecovery = 2, !.finishedRecovery = TRUE, !.ledger.version = @ + 1,
+                  !.recoveredAfterCollection = reopened]
 
 FinishRecovery ==
     /\ state.activeRecovery \in 0..1
-    /\ state' = [state EXCEPT !.activeRecovery = 2, !.finishedRecovery = TRUE, !.ledger.version = @ + 1]
+    /\ state' = CompletedRecovery(FALSE)
+
+OpenRecoveryCheckpoint ==
+    /\ RecoveryProfile
+    /\ state.activeRecovery \in 0..1
+    /\ ledger.floor <= state.activeRecovery
+    /\ Needs(state.activeRecovery) \subseteq present
+    /\ state' = CompletedRecovery(state.activeRecovery = 1 /\ "old" \notin present /\ ledger.floor = 1)
 
 OpenCurrentQuery ==
     /\ Profile = "residence"
@@ -485,6 +520,69 @@ SettleResidence ==
     /\ ((present = {} /\ ledger.dead = Names) \/ Mutation = "settle-residence-before-absence")
     /\ state' = [state EXCEPT !.residence = "settled"]
 
+WriteRecoveryObject(x) ==
+    /\ RecoveryProfile
+    /\ head = 0
+    /\ x \in ReplacementObjects \ present
+    /\ state' = [state EXCEPT !.present = @ \cup {x}]
+
+AdmitHandoff(c) ==
+    /\ HandoffProfile
+    /\ handoff.phase = "idle"
+    /\ c <= head
+    /\ Needs(c) \subseteq present
+    /\ (HandoffCover(c) \cap ledger.granted = {} \/ Mutation = "handoff-admits-granted-source")
+    /\ state' = [state EXCEPT !.handoff = [handoff EXCEPT !.phase = "copying", !.selected = c,
+            !.hold = IF Mutation = "handoff-holds-wrong-cut" THEN 1 - c ELSE c],
+        !.ledger = [ledger EXCEPT !.version = @ + 1]]
+
+BeginHandoffRead ==
+    /\ handoff.phase = "copying"
+    /\ ~handoff.reading /\ ~handoff.copied
+    /\ state' = [state EXCEPT !.handoff.reading = TRUE]
+
+FinishHandoffRead ==
+    /\ handoff.reading
+    /\ Needs(handoff.selected) \subseteq present
+    /\ state' = [state EXCEPT !.handoff = [handoff EXCEPT !.reading = FALSE, !.copied = (handoff.phase = "copying")]]
+
+AcceptHandoffDestination ==
+    /\ handoff.phase = "copying"
+    /\ handoff.copied /\ ~handoff.durable
+    /\ state' = [state EXCEPT !.handoff.durable = TRUE]
+
+PublishHandoff ==
+    /\ handoff.phase = "copying"
+    /\ ~handoff.reading
+    /\ Mutation # "handoff-omits-publication"
+    /\ (handoff.durable \/ (handoff.copied /\ Mutation = "handoff-publishes-staged"))
+    /\ state' = [state EXCEPT !.handoff = [handoff EXCEPT !.phase = "published", !.hold = 2],
+        !.ledger = [ledger EXCEPT !.version = @ + 1]]
+
+CancelHandoff ==
+    /\ handoff.phase = "copying"
+    /\ state' = [state EXCEPT !.handoff = [handoff EXCEPT !.phase = "closing",
+        !.hold = IF Mutation = "handoff-releases-before-drain" THEN 2 ELSE @,
+        !.cancelledWithRead = handoff.reading],
+        !.ledger = [ledger EXCEPT !.version = @ + 1]]
+
+DrainHandoff ==
+    /\ handoff.phase = "closing"
+    /\ ~handoff.reading
+    /\ state' = [state EXCEPT !.handoff = [handoff EXCEPT !.phase = "cancelled", !.hold = 2],
+        !.ledger = [ledger EXCEPT !.version = @ + 1]]
+
+HandoffNext ==
+    \/ Publish \/ ReleaseRecovery \/ EndSession
+    \/ \E c \in 0..head : AdmitHandoff(c)
+    \/ BeginHandoffRead \/ FinishHandoffRead \/ AcceptHandoffDestination \/ PublishHandoff
+    \/ CancelHandoff \/ DrainHandoff
+    \/ \E x \in Names : Collect(x) \/ Delete(x) \/ Settle(x)
+
+HandoffFair ==
+    /\ WF_Vars(BeginHandoffRead) /\ WF_Vars(FinishHandoffRead) /\ WF_Vars(AcceptHandoffDestination)
+    /\ WF_Vars(PublishHandoff) /\ WF_Vars(DrainHandoff)
+
 NextAt(applied) ==
     \/ Seal \/ Install \/ AppendHold \/ ReleaseHold \/ CommitGrant \/ DiscardGrant
     \/ (head < applied /\ Publish) \/ ReleaseRecovery \/ Trim \/ OpenReader \/ BeginIO \/ CloseReader \/ DrainIO
@@ -493,10 +591,10 @@ NextAt(applied) ==
     \/ PrepareFork \/ VerifyForkInventory \/ PublishFork \/ CancelForkPreparation
     \/ BeginBodyIO \/ DrainBodyIO \/ DisposeResidence \/ RetargetFork \/ SettleResidence
     \/ \E cut \in 0..1 : AdmitRecovery(cut)
-    \/ FinishRecovery \/ OpenCurrentQuery \/ CloseCurrentQuery \/ AdvanceCutFloor
+    \/ FinishRecovery \/ OpenRecoveryCheckpoint \/ OpenCurrentQuery \/ CloseCurrentQuery \/ AdvanceCutFloor
     \/ \E x \in Names : CopyForkName(x)
     \/ \E e \in 1..term : PrepareGrant(e)
-    \/ \E x \in Names : Collect(x) \/ Delete(x) \/ Settle(x)
+    \/ \E x \in Names : Collect(x) \/ Delete(x) \/ Settle(x) \/ WriteRecoveryObject(x)
 
 StartCacheLoad ==
     /\ cache.generation = 0
@@ -1079,6 +1177,7 @@ Next == CASE Profile = "cache" -> CacheNext
           [] ReferenceProfile -> ReferenceManifestNext
           [] SharedProfile -> SharedReferenceNext
           [] OffloadedProfile -> OffloadedNext
+          [] HandoffProfile -> HandoffNext
           [] OTHER -> NextAt(1)
 
 Fair ==
@@ -1088,6 +1187,7 @@ Fair ==
 Spec ==
     /\ Init /\ [][Next]_Vars
     /\ (RetryProfile => RetryFair)
+    /\ (HandoffProfile => HandoffFair)
     /\ (OffloadedProfile => OffloadedFair)
     /\ (Profile \notin {"cache", "dependencies", "certified-prefix", "receipt-clock", "erasure-transport",
                             "ordered-reader", "retry", "replica-reader", "replica-archive", "reference-manifest",
@@ -1206,6 +1306,15 @@ TypeOK ==
     /\ sharedReferences.revision \in 0..2
     /\ sharedReferences.startRevision \in 0..sharedReferences.revision
     /\ sharedReferences.inventory \subseteq {1, 2}
+    /\ state.recoveredAfterCollection \in BOOLEAN
+    /\ handoff.phase \in {"idle", "copying", "closing", "published", "cancelled"}
+    /\ handoff.selected \in 0..2
+    /\ handoff.hold \in 0..2
+    /\ handoff.reading \in BOOLEAN
+    /\ handoff.copied \in BOOLEAN
+    /\ handoff.durable \in BOOLEAN
+    /\ handoff.cancelledWithRead \in BOOLEAN
+    /\ handoff.orphanRemovedDuringRead \in BOOLEAN
 
 NoGrantInReach == ledger.granted \cap ActualReach = {}
 LiveObjectsPresent == ActualReach \subseteq present
@@ -1222,6 +1331,23 @@ OldGenerationRetainedAfterDrain ==
 RecoveryKept ==
     IF Serving THEN ledger.recovery # {} /\ (\A c \in ledger.recovery : ledger.floor <= c)
     ELSE ledger.recovery = {}
+AdvertisedRootsReadable == \A c \in ledger.recovery : Needs(c) \subseteq present
+RecoveryReadSetAvailable == AdmittedRecoveryNeeds \subseteq present
+RecoverySuffixAvailable == state.activeRecovery \in 0..1 => ledger.floor <= state.activeRecovery
+UsableHead == head \in ledger.recovery /\ ledger.floor <= head
+NoReplacementOpenAfterCollection == ~state.recoveredAfterCollection
+AdmissionIsBound == handoff.hold # 2 => handoff.hold = handoff.selected /\ handoff.selected <= head
+ProviderRetainsClaim == (handoff.phase = "copying" \/ handoff.reading) =>
+    handoff.hold = handoff.selected /\ handoff.hold # 2
+SourceIsRetained == handoff.hold # 2 => Needs(handoff.hold) \subseteq present \ ledger.granted
+CurrentIsRetained == Needs(head) \subseteq present \ ledger.granted
+PublicationIsDurable == handoff.phase = "published" =>
+    handoff.copied /\ handoff.durable /\ ~handoff.reading /\ handoff.hold = 2
+CopyEventuallyFinishes == handoff.phase \in {"copying", "closing"} ~> handoff.phase \in {"published", "cancelled"}
+HandoffPublicationEnabled == (handoff.phase = "copying" /\ handoff.durable) => ENABLED PublishHandoff
+NeverPublishes == handoff.phase # "published"
+NeverReclaimsWhileHeld == ~handoff.orphanRemovedDuringRead
+NeverDrainsCancelledRead == ~(handoff.phase = "cancelled" /\ handoff.cancelledWithRead)
 ForkReadable == fork # "live" \/ Needs(ForkCut) \subseteq (present \cup state.forkCopy)
 ForkCopyMatches == state.forkCopy \subseteq Needs(ForkCut)
 PublishedForkHasInventory == Profile \in {"residence", "dependencies"} /\ fork = "live" =>
