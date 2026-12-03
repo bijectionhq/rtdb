@@ -14,6 +14,61 @@ structure Erase (Table Iid : Type) where
 def Erase.material (x : Erase Table Iid) (event : Event Table Iid) : Prop :=
   x.meets event.table event.iid ∧ event.position < x.bound
 
+def greatestBound (bounds : List Nat) : Nat := bounds.foldr max 0
+
+theorem below_greatest_bound (bounds : List Nat) (position : Nat) :
+    position < greatestBound bounds ↔ ∃ bound ∈ bounds, position < bound := by
+  induction bounds with
+  | nil => simp [greatestBound]
+  | cons bound tail ih =>
+    change position < max bound (greatestBound tail) ↔ _
+    have beforeMax : position < max bound (greatestBound tail) ↔
+        position < bound ∨ position < greatestBound tail := by omega
+    rw [beforeMax, ih]
+    constructor
+    · rintro (before | ⟨prior, member, earlier⟩)
+      · exact ⟨bound, List.mem_cons.mpr (.inl rfl), before⟩
+      · exact ⟨prior, List.mem_cons.mpr (.inr member), earlier⟩
+    · rintro ⟨other, member, before⟩
+      rcases List.mem_cons.mp member with rfl | inTail
+      · exact .inl before
+      · exact .inr ⟨other, inTail, before⟩
+
+def retainRow (marker : Bool) (bound : Nat) (position : Option Nat) : Option Bool :=
+  if marker || bound == 0 then some true else position.map fun committed => decide (bound ≤ committed)
+
+theorem retain_marker (bound : Nat) (position : Option Nat) :
+    retainRow true bound position = some true := by simp [retainRow]
+
+theorem unresolved_material_refuses_rewrite (bound : Nat) (affected : 0 < bound) :
+    retainRow false bound none = none := by
+  simp [retainRow, Nat.ne_of_gt affected]
+
+private theorem retain_known_row_drops_iff (bound position : Nat) :
+    retainRow false bound (some position) = some false ↔ position < bound := by
+  by_cases retained : bound ≤ position
+  · have outside : ¬position < bound := by omega
+    simp [retainRow, retained, outside]
+  · have nonzero : bound ≠ 0 := by omega
+    have before : position < bound := by omega
+    simp [retainRow, nonzero, retained, before]
+
+theorem drop_row_iff_material (erasures : List (Erase Table Iid)) (event : Event Table Iid)
+    (touches : Erase Table Iid → Bool)
+    (exactScope : ∀ erase, touches erase = true ↔ erase.meets event.table event.iid) :
+    retainRow false (greatestBound ((erasures.filter touches).map Erase.bound))
+        (some event.position) = some false ↔ ∃ erase ∈ erasures, erase.material event := by
+  rw [retain_known_row_drops_iff, below_greatest_bound]
+  constructor
+  · rintro ⟨bound, inBounds, before⟩
+    obtain ⟨erase, inScope, rfl⟩ := List.mem_map.mp inBounds
+    obtain ⟨member, matchScope⟩ := List.mem_filter.mp inScope
+    exact ⟨erase, member, (exactScope erase).mp matchScope, before⟩
+  · rintro ⟨erase, member, matchScope, before⟩
+    have inScope : erase ∈ erasures.filter touches :=
+      List.mem_filter.mpr ⟨member, (exactScope erase).mpr matchScope⟩
+    exact ⟨erase.bound, List.mem_map.mpr ⟨erase, inScope, rfl⟩, before⟩
+
 inductive Summary (Table Iid : Type) where
   | unknown
   | known (tables : Table → Prop) (iids : Iid → Prop) (lo : Nat)

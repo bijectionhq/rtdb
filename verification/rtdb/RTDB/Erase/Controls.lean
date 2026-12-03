@@ -2,6 +2,7 @@ import RTDB.Erase.Forks
 import RTDB.Erase.Ledger
 import RTDB.Erase.Physical
 import RTDB.Erase.Receipts
+import RTDB.Erase.Scope
 import RTDB.Erase.Temporal
 import RTDB.Erase.Timed
 import RTDB.Erase.Views
@@ -76,6 +77,11 @@ theorem drop_marker_substitutes_absence :
   · rfl
   · simp [answer, rows, liveEvents, RTDB.Erase.Temporal.keepMarker, erases,
       Event.earlier, Event.time, Event.ordinal, Operation.isErase, Operation.erasesAt]
+
+theorem minimum_rewrite_bound_keeps_erased_material :
+    Scope.retainRow false (min 7 9) (some 8) = some true ∧
+      Scope.retainRow false (Scope.greatestBound [7, 9]) (some 8) = some false := by
+  decide
 
 def keyRefusalAsErasure (failure : Views.KeyReadFailure) : Views.DeliveryFailure :=
   match failure with
