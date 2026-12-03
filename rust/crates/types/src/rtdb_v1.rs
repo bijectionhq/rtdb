@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use ring::{aead, digest, rand::{SecureRandom, SystemRandom}};
 use serde::{Deserialize, Serialize};
 
+pub use crate::kernel::{LabelScope, WireBasis as Basis};
 use crate::{Anomaly, EntityId, Iid, Interval, Result, TableRef, Timestamp};
 
 pub type Branch = String;
@@ -106,12 +107,6 @@ impl From<Interval> for ValidTime {
     fn from(interval: Interval) -> Self { Self::Literal(interval) }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct LabelScope {
-    pub read: BTreeSet<Vec<u8>>,
-    pub write: BTreeSet<Vec<u8>>,
-}
-
 impl LabelScope {
     pub fn main_read_incarnation(&self, database_incarnation: [u8; 16]) -> [u8; 16] {
         let mut hash = digest::Context::new(&digest::SHA256);
@@ -123,40 +118,6 @@ impl LabelScope {
         }
         hash.finish().as_ref()[..16].try_into().expect("SHA-256 contains 16 bytes")
     }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub struct Basis {
-    incarnation: [u8; 16],
-    position: u64,
-}
-
-impl Basis {
-    pub const WIDTH: usize = 24;
-
-    pub fn new(incarnation: [u8; 16], position: u64) -> Self {
-        Self { incarnation, position }
-    }
-
-    pub fn incarnation(self) -> [u8; 16] { self.incarnation }
-    pub fn position(self) -> u64 { self.position }
-
-    pub fn to_bytes(self) -> [u8; Self::WIDTH] {
-        let mut bytes = [0; Self::WIDTH];
-        bytes[..16].copy_from_slice(&self.incarnation);
-        bytes[16..].copy_from_slice(&self.position.to_be_bytes());
-        bytes
-    }
-
-    pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
-        let (incarnation, rest) = bytes.split_first_chunk::<16>().ok_or_else(invalid_basis)?;
-        let position = rest.try_into().map_err(|_| invalid_basis())?;
-        Ok(Self::new(*incarnation, u64::from_be_bytes(position)))
-    }
-}
-
-fn invalid_basis() -> Anomaly {
-    Anomaly::incorrect("rtdb/invalid-basis", "Invalid basis encoding")
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

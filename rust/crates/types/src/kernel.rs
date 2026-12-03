@@ -1,6 +1,10 @@
 #![forbid(unsafe_code)]
 
-use crate::{Iid, TableRef, Timestamp};
+use std::collections::BTreeSet;
+
+use serde::{Deserialize, Serialize};
+
+use crate::{Anomaly, Iid, Result, TableRef, Timestamp, ZoneId};
 
 pub type Time = Timestamp;
 pub type Digest = [u8; 32];
@@ -49,6 +53,79 @@ pub struct RetryKey {
 pub struct Cut {
     pub incarnation: Incarnation,
     pub through: Pos,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Selector {
+    Default,
+    All,
+    At(Time),
+    FromTo { from: Time, to: Time },
+    Between { from: Time, to: Time },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Basis {
+    pub cut: Pos,
+    pub seen: Pos,
+    pub cap: Time,
+    pub valid: Selector,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LabelScope {
+    pub read: BTreeSet<Vec<u8>>,
+    pub write: BTreeSet<Vec<u8>>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Ctx {
+    pub zone: ZoneId,
+    pub labels: LabelScope,
+}
+
+/// A v1 basis token identifying a position within an incarnation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename = "Basis")]
+pub struct WireBasis {
+    incarnation: [u8; 16],
+    position: u64,
+}
+
+impl WireBasis {
+    pub const WIDTH: usize = 24;
+
+    pub fn new(incarnation: [u8; 16], position: u64) -> Self {
+        Self {
+            incarnation,
+            position,
+        }
+    }
+
+    pub fn incarnation(self) -> [u8; 16] {
+        self.incarnation
+    }
+
+    pub fn position(self) -> u64 {
+        self.position
+    }
+
+    pub fn to_bytes(self) -> [u8; Self::WIDTH] {
+        let mut bytes = [0; Self::WIDTH];
+        bytes[..16].copy_from_slice(&self.incarnation);
+        bytes[16..].copy_from_slice(&self.position.to_be_bytes());
+        bytes
+    }
+
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
+        let (incarnation, rest) = bytes.split_first_chunk::<16>().ok_or_else(invalid_basis)?;
+        let position = rest.try_into().map_err(|_| invalid_basis())?;
+        Ok(Self::new(*incarnation, u64::from_be_bytes(position)))
+    }
+}
+
+fn invalid_basis() -> Anomaly {
+    Anomaly::incorrect("rtdb/invalid-basis", "Invalid basis encoding")
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -252,6 +329,44 @@ pub struct Framed<V> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn kernel_basis_and_context_retain_read_admission_inputs() {
+        let basis = Basis {
+            cut: Pos(5),
+            seen: Pos(9),
+            cap: Timestamp(-7),
+            valid: Selector::At(Timestamp(15)),
+        };
+        let labels: crate::rtdb_v1::LabelScope = LabelScope {
+            read: BTreeSet::from([vec![1]]),
+            write: BTreeSet::from([vec![2]]),
+        };
+        let ctx = Ctx {
+            zone: ZoneId::parse("UTC").unwrap(),
+            labels: labels.clone(),
+        };
+        assert_eq!(basis.seen, Pos(9));
+        assert_eq!(basis.cut, Pos(5));
+        assert_eq!(basis.cap, Timestamp(-7));
+        assert_eq!(basis.valid, Selector::At(Timestamp(15)));
+        assert_eq!(ctx.labels, labels);
+    }
+
+    #[test]
+    fn kernel_wire_basis_keeps_v1_encoding() {
+        let incarnation = [42; 16];
+        let position = 0x0102_0304_0506_0708;
+        let token: crate::rtdb_v1::Basis = WireBasis::new(incarnation, position);
+        let expected = incarnation.into_iter().chain(1..=8).collect::<Vec<_>>();
+        assert_eq!(token.to_bytes().as_slice(), expected);
+        assert_eq!(WireBasis::from_bytes(&expected).unwrap(), token);
+        assert!(WireBasis::from_bytes(&expected[..23]).is_err());
+        assert_eq!(
+            serde_json::to_value(token).unwrap(),
+            serde_json::json!({"incarnation": incarnation, "position": position}),
+        );
+    }
 
     #[test]
     fn kernel_coordinates_order_signed_time_before_ordinal() {
