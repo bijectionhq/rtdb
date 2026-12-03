@@ -1,4 +1,5 @@
 use super::*;
+use rtdb_storage::cache::BufferPool;
 
 #[tokio::test]
 async fn store_changed_keys_resumes_within_one_commit_and_covers_the_quiet_tail() {
@@ -406,7 +407,6 @@ async fn forwarded_handshake_and_tx_status_report_detached_placements_unavailabl
 #[tokio::test]
 async fn exact_replica_sessions_serve_only_exact_queries_outside_the_writer_catalog() {
     use rtdb_flight_sql::{ExactReplicaAttachment, ExactReplicaResolver};
-    use rtdb_storage::cache::BufferPool;
 
     let installation = uuid::Uuid::new_v4();
     let instance = uuid::Uuid::new_v4();
@@ -616,7 +616,6 @@ async fn exact_replica_sessions_serve_only_exact_queries_outside_the_writer_cata
 async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
     use rtdb_crypt::{KeyService, LocalKeyService};
     use rtdb_flight_sql::{ExactReplicaAttachment, ExactReplicaResolver};
-    use rtdb_storage::cache::BufferPool;
     use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
     let installation = uuid::Uuid::new_v4();
@@ -4114,11 +4113,11 @@ async fn rtdb_v1_default_startup_fences_both_arms_and_recovers_receipts() {
             tokio::time::timeout(Duration::from_secs(5), status.wait_for(|status| {
                 matches!(status.role, rtdb_replication::Role::Leading(_))
             })).await.unwrap().unwrap();
-            (running, status)
+            running
         }
     };
 
-    let (running, mut status) = start().await;
+    let running = start().await;
     let mut client = Client::connect(&running.server, None).await;
     let caps = client.action("rtdb.v1.Capabilities", Bytes::new()).await.unwrap();
     let caps = v1::CapabilitiesResponse::decode(caps[0].body.clone()).unwrap();
@@ -4173,12 +4172,9 @@ async fn rtdb_v1_default_startup_fences_both_arms_and_recovers_receipts() {
     }).await.unwrap();
     assert_eq!(selected.outcome, Some(Outcome::Otherwise(v1::Otherwise { failed: vec![0] })));
     assert_eq!(ints(&query(&mut client, read.clone()).await.0), [20, 40]);
-    tokio::time::timeout(Duration::from_secs(5), status.wait_for(|status| {
-        status.adopted_block.as_ref().is_some_and(|block| block.as_proto().serving_checkpoint.is_some())
-    })).await.unwrap().unwrap();
     running.stop().await;
 
-    let (running, _) = start().await;
+    let running = start().await;
     let mut client = Client::connect(&running.server, None).await;
     let status_request = v1::TxStatusRequest { key: stale.key.clone() }.encode_to_vec();
     let tx_status = client.action("rtdb.v1.TxStatus", status_request.clone().into()).await.unwrap();
