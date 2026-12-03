@@ -495,7 +495,7 @@ impl Log for FaultLog {
         self.inner.needs_reseal(segment)
     }
 
-    fn append<'a>(&'a self, segment: &'a SegmentRef, at: Lsn, records: Vec<Record>) -> BoxFuture<'a, LogResult<Lsn>> {
+    fn append<'a>(&'a self, segment: &'a SegmentRef, at: Lsn, records: Vec<Record>) -> BoxFuture<'a, LogResult<Appended>> {
         match self.fault(LogCall::Append) { Some(error) => ready(Err(error)), None => self.inner.append(segment, at, records) }
     }
 
@@ -812,6 +812,7 @@ mod tests {
         faulted.inject(LogCall::Append, LogError::Fenced);
         assert_eq!(faulted.query(&segment).await.map(|query| query.commit), Ok(Lsn(0)), "another kind of call passes through");
         assert_eq!(faulted.append(&segment, Lsn(1), record(b"a")).await, Err(LogError::Fenced));
-        assert_eq!(faulted.append(&segment, Lsn(1), record(b"a")).await, Ok(Lsn(1)), "the fault answers once");
+        assert_eq!(faulted.append(&segment, Lsn(1), record(b"a")).await.map(|appended| appended.end), Ok(Lsn(1)),
+            "the fault answers once");
     }
 }
