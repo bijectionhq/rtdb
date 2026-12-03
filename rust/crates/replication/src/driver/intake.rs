@@ -278,7 +278,6 @@ impl ReplicationDriver {
         if position <= leader.resolver()?.source_position() {
             return Err(invalid("Source reader did not advance"));
         }
-        let block = durable.block_index();
         let resolved = match message {
             Some(message @ SourceMessage::Protobuf(SourceBody::Tx(_))) => {
                 if self.config.external_source {
@@ -407,7 +406,6 @@ impl ReplicationDriver {
                 message.source_msg_id = Some(position.0);
                 leader.enqueue(
                     WriteBody::Message(ReplicaBody::ArtefactsAdded(message)),
-                    block,
                     None,
                     &self.resolve.memory,
                 )?;
@@ -430,7 +428,6 @@ impl ReplicationDriver {
                         src_msg_id: Some(position.0),
                         ..Default::default()
                     })),
-                    block,
                     None,
                     &self.resolve.memory,
                 )?;
@@ -444,7 +441,6 @@ impl ReplicationDriver {
                         src_msg_id: Some(position.0),
                         ..Default::default()
                     })),
-                    block,
                     None,
                     &self.resolve.memory,
                 )?;
@@ -533,7 +529,6 @@ impl ReplicationDriver {
         let leader = self.leader.as_mut().ok_or_else(term_ended)?;
         leader.enqueue(
             WriteBody::Message(ReplicaBody::NoOp(message)),
-            NO_BLOCK,
             None,
             &self.resolve.memory,
         )?;
@@ -571,7 +566,6 @@ impl ReplicationDriver {
         });
         leader.enqueue(
             WriteBody::Message(record),
-            self.partition.value().live().block_index(),
             None,
             &self.resolve.memory,
         )?;
@@ -888,7 +882,6 @@ impl ReplicationDriver {
                 None
             };
             let leader = self.leader.as_mut().ok_or_else(term_ended)?;
-            let block = self.partition.value().live().block_index();
             if let Some(publication) = interactive {
                 if direct_admission.is_some()
                     || resolved.placed_attempt().is_some()
@@ -898,7 +891,7 @@ impl ReplicationDriver {
                         "Interactive publication cannot carry a placed or external admission",
                     ));
                 }
-                let write = PendingWrite::prepared_interactive(resolved, block, publication)?;
+                let write = PendingWrite::prepared_interactive(resolved, publication)?;
                 leader.appender.enqueue(Arc::clone(&write))?;
                 leader.pending.push_back(write);
             } else if let Some(admission) = direct_admission {
@@ -913,7 +906,6 @@ impl ReplicationDriver {
                 }
                 let write = PendingWrite::direct_placed(
                     WriteBody::Resolved(resolved, search_delta),
-                    block,
                     admission,
                     &self.resolve.memory,
                 )?;
@@ -938,7 +930,6 @@ impl ReplicationDriver {
                 };
                 let write = PendingWrite::placed(
                     WriteBody::Resolved(resolved, search_delta),
-                    block,
                     terminal,
                     &self.resolve.memory,
                 )?;
@@ -947,7 +938,6 @@ impl ReplicationDriver {
             } else {
                 leader.enqueue(
                     WriteBody::Resolved(resolved, search_delta),
-                    block,
                     completion.0.take(),
                     &self.resolve.memory,
                 )?;

@@ -122,7 +122,7 @@ pub(super) async fn pending_flush(flushing: &mut Option<Flushing>) -> FlushEvent
 impl LeaderState {
     pub(super) fn enqueue_kernel(&mut self, body: ChainedBody, completion: Option<tokio::sync::oneshot::Sender<Result<Applied>>>,
         memory: &Arc<rtdb_columnar::MemoryBudget>) -> Result<Arc<PendingWrite>> {
-        let write = PendingWrite::new(WriteBody::Kernel(body), NO_BLOCK, completion, memory)?;
+        let write = PendingWrite::new(WriteBody::Kernel(body), completion, memory)?;
         self.appender.enqueue(Arc::clone(&write))?;
         self.pending.push_back(Arc::clone(&write));
         Ok(write)
@@ -201,7 +201,7 @@ impl ReplicationDriver {
             let root = write_root(&catalog, &since, &store).await?;
             let announce = Announce { through: catalog.at(), root: root.digest, codec: CATALOG_CODEC, keys, chain, fold: root.digest,
                 t_through: hi.system_time };
-            let write = PendingWrite::new(WriteBody::Kernel(ChainedBody::Announce(announce)), NO_BLOCK, None, &memory)?;
+            let write = PendingWrite::new(WriteBody::Kernel(ChainedBody::Announce(announce)), None, &memory)?;
             appender.append_durable(write).await.map(|_| ())
         })));
         Ok(())
@@ -287,6 +287,3 @@ impl ReplicationDriver {
         Ok(())
     }
 }
-
-/// Kernel frames are never offloaded, so the block that names an offloaded body does not apply to them.
-const NO_BLOCK: rtdb_types::BlockIndex = rtdb_types::BlockIndex(-1);

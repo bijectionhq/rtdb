@@ -7,7 +7,7 @@ use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_format::{envelope::{ReplicaBody, ReplicaEnvelope, chained::{ChainedBody, ChainedReplicaFrame}}, log::proto};
 use rtdb_index::{PreparedSearchDelta, PreparedWrite};
 use rtdb_tx::{OwnedReplicaBody, ResolvedTx, TransactionResult};
-use rtdb_types::{Anomaly, BlockIndex, PlacedReservation, PlacedTerminal, ReplicaPosition, Result, Term, TermSequence, Timestamp};
+use rtdb_types::{Anomaly, PlacedReservation, PlacedTerminal, ReplicaPosition, Result, Term, TermSequence, Timestamp};
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
@@ -46,7 +46,6 @@ pub(crate) struct PreparedInteractivePublication {
 
 pub(crate) struct PendingWrite {
     pub body: WriteBody,
-    pub block: BlockIndex,
     placed: Option<PlacedPublication>,
     pub interactive: Option<PreparedInteractivePublication>,
     append: OnceLock<AppendStamp>,
@@ -54,41 +53,41 @@ pub(crate) struct PendingWrite {
     _reservation: Arc<MemoryReservation>,
 }
 impl PendingWrite {
-    pub fn new(body: WriteBody, block: BlockIndex, completion: Option<oneshot::Sender<Result<Applied>>>, memory: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
+    pub fn new(body: WriteBody, completion: Option<oneshot::Sender<Result<Applied>>>, memory: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
         let bytes = match &body {
             WriteBody::Resolved(..) => Ok(1024),
             WriteBody::Message(body) => Self::message_bound(body),
             WriteBody::Kernel(_) => Ok(8192),
         };
         match bytes.and_then(|bytes| memory.reserve(bytes)) {
-            Ok(reservation) => Ok(Self::reserved(body, block, completion, None, None, reservation)),
+            Ok(reservation) => Ok(Self::reserved(body, completion, None, None, reservation)),
             Err(error) => {
                 if let Some(sender) = completion { let _ = sender.send(Err(error.clone())); }
                 Err(error)
             }
         }
     }
-    pub fn placed(body: WriteBody, block: BlockIndex, terminal: PlacedTerminal, memory: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
-        Ok(Self::reserved(body, block, None, Some(PlacedPublication::Reserved(terminal)), None, memory.reserve(1024)?))
+    pub fn placed(body: WriteBody, terminal: PlacedTerminal, memory: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
+        Ok(Self::reserved(body, None, Some(PlacedPublication::Reserved(terminal)), None, memory.reserve(1024)?))
     }
-    pub fn direct_placed(body: WriteBody, block: BlockIndex, admission: PlacedReservation, memory: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
-        Ok(Self::reserved(body, block, None, Some(PlacedPublication::Direct(admission)), None, memory.reserve(1024)?))
+    pub fn direct_placed(body: WriteBody, admission: PlacedReservation, memory: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
+        Ok(Self::reserved(body, None, Some(PlacedPublication::Direct(admission)), None, memory.reserve(1024)?))
     }
-    pub fn clone_message(body: &ReplicaBody, block: BlockIndex, memory: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
+    pub fn clone_message(body: &ReplicaBody, memory: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
         let reservation = memory.reserve(Self::message_bound(body)?)?;
-        Ok(Self::reserved(WriteBody::Message(body.clone()), block, None, None, None, reservation))
+        Ok(Self::reserved(WriteBody::Message(body.clone()), None, None, None, reservation))
     }
-    pub fn prepared_interactive(tx: Arc<ResolvedTx>, block: BlockIndex, publication: PreparedInteractivePublication) -> Result<Arc<Self>> {
+    pub fn prepared_interactive(tx: Arc<ResolvedTx>, publication: PreparedInteractivePublication) -> Result<Arc<Self>> {
         let reservation = publication.io.reserve(1024)?;
-        Ok(Self::reserved(WriteBody::Resolved(tx, None), block, None, None, Some(publication), reservation))
+        Ok(Self::reserved(WriteBody::Resolved(tx, None), None, None, Some(publication), reservation))
     }
 
     fn message_bound(body: &ReplicaBody) -> Result<usize> {
         body.encoded_len().checked_mul(4).and_then(|bytes| bytes.checked_add(8192))
             .ok_or_else(|| Anomaly::fault("rtdb.replication/payload-size", "Pending message allocation size overflow"))
     }
-    fn reserved(body: WriteBody, block: BlockIndex, completion: Option<oneshot::Sender<Result<Applied>>>, placed: Option<PlacedPublication>, interactive: Option<PreparedInteractivePublication>, reservation: Arc<MemoryReservation>) -> Arc<Self> {
-        Arc::new(Self { body, block, placed, interactive, append: OnceLock::new(), completion: Mutex::new(completion), _reservation: reservation })
+    fn reserved(body: WriteBody, completion: Option<oneshot::Sender<Result<Applied>>>, placed: Option<PlacedPublication>, interactive: Option<PreparedInteractivePublication>, reservation: Arc<MemoryReservation>) -> Arc<Self> {
+        Arc::new(Self { body, placed, interactive, append: OnceLock::new(), completion: Mutex::new(completion), _reservation: reservation })
     }
     pub fn append_stamp(&self) -> Option<&AppendStamp> { self.append.get() }
     pub fn sequence(&self) -> Option<TermSequence> { self.append_stamp().map(|stamp| stamp.sequence) }
@@ -297,7 +296,7 @@ impl ReplicaAppender {
                     };
                     let observation = self.durable_commit_observation(&request.write.body);
                     let memory = interactive.map_or(&self.memory, |publication| &publication.io);
-                    let enqueue = self.logs.enqueue_replica_in(self.term, Some(sequence), body, request.write.block, || (self.clock)(), allow_offload,
+                    let enqueue = self.logs.enqueue_replica_in(self.term, Some(sequence), body, || (self.clock)(), allow_offload,
                         |frame| request.write.stamp_append(sequence, frame), memory);
                     let enqueued = observe_enqueue(enqueue, &self.cancellation, &mut receipts).await;
                     drop(_copy_reservation);
@@ -332,7 +331,7 @@ impl ReplicaAppender {
                     let sequence = self.sequence;
                     self.sequence = match sequence.next() { Ok(next) => next, Err(error) => break Err(error) };
                     let envelope = ReplicaEnvelope { term: self.term, term_sequence: Some(sequence), message: ReplicaBody::NoOp(proto::NoOp { src_msg_id: None, ..Default::default() }) };
-                    match observe_enqueue(self.logs.enqueue_replica(&envelope, BlockIndex(0), (self.clock)()), &self.cancellation, &mut receipts).await {
+                    match observe_enqueue(self.logs.enqueue_replica(&envelope, (self.clock)()), &self.cancellation, &mut receipts).await {
                         EnqueueOutcome::Current(Ok(receipt)) => receipts.push(track_receipt(receipt, None, None, None, None)),
                         EnqueueOutcome::Current(Err(error)) | EnqueueOutcome::EarlierFailed(error) => break Err(error),
                         EnqueueOutcome::Cancelled => break Ok(()),
@@ -455,7 +454,7 @@ mod tests {
         let queue = |position| {
             let (sender, receiver) = oneshot::channel();
             let body = WriteBody::Message(ReplicaBody::NoOp(proto::NoOp { src_msg_id: Some(position), ..Default::default() }));
-            handle.enqueue(PendingWrite::new(body, BlockIndex(0), Some(sender), &memory).unwrap()).unwrap();
+            handle.enqueue(PendingWrite::new(body, Some(sender), &memory).unwrap()).unwrap();
             receiver
         };
         let failed = queue(1);
@@ -477,7 +476,7 @@ mod tests {
     async fn term_sequence_exhaustion_reaches_the_durability_waiter() {
         let (handle, appender, memory) = pump(Duration::from_secs(60));
         let body = WriteBody::Message(ReplicaBody::NoOp(proto::NoOp::default()));
-        let write = PendingWrite::new(body, BlockIndex(0), None, &memory).unwrap();
+        let write = PendingWrite::new(body, None, &memory).unwrap();
         let (outcome, receipt) = tokio::time::timeout(Duration::from_secs(1), async {
             tokio::join!(appender.starting_at(TermSequence(i64::MAX)).run(None), handle.append_durable(write))
         }).await.unwrap();
@@ -490,7 +489,7 @@ mod tests {
     async fn ordinary_append_receipt_failure_stops_pump_and_fails_its_completion() {
         let (handle, appender, memory) = pump(Duration::from_secs(60));
         let (sender, receiver) = oneshot::channel();
-        let write = PendingWrite::new(WriteBody::Message(ReplicaBody::NoOp(proto::NoOp { src_msg_id: Some(1), ..Default::default() })), BlockIndex(0), Some(sender), &memory).unwrap();
+        let write = PendingWrite::new(WriteBody::Message(ReplicaBody::NoOp(proto::NoOp { src_msg_id: Some(1), ..Default::default() })), Some(sender), &memory).unwrap();
         handle.enqueue(write).unwrap();
         let error = tokio::time::timeout(Duration::from_secs(1), appender.run(None)).await.unwrap().unwrap_err();
         assert!(error.message.as_deref().is_some_and(|message| message.contains("provider rejected durability")));
@@ -507,7 +506,7 @@ mod tests {
     async fn durability_measurement_uses_the_ordered_stamp_and_excludes_failed_acknowledgements() {
         let (_handle, appender, _) = pump(Duration::from_secs(60));
         let envelope = ReplicaEnvelope { term: Term(1), term_sequence: Some(TermSequence(1)), message: ReplicaBody::NoOp(proto::NoOp { src_msg_id: None, ..Default::default() }) };
-        let receipt = appender.logs.enqueue_replica(&envelope, BlockIndex(0), Timestamp(110)).await.unwrap();
+        let receipt = appender.logs.enqueue_replica(&envelope, Timestamp(110)).await.unwrap();
         let samples = Arc::new(Mutex::new(Vec::new()));
         let observer: DurableCommitObserver = {
             let samples = Arc::clone(&samples);
@@ -561,7 +560,7 @@ mod tests {
         let pump = tokio::spawn(appender.run(None));
         for source in 0..20 {
             tokio::time::sleep(Duration::from_millis(50)).await;
-            let write = PendingWrite::new(WriteBody::Message(ReplicaBody::NoOp(proto::NoOp { src_msg_id: Some(source), ..Default::default() })), BlockIndex(0), None, &memory).unwrap();
+            let write = PendingWrite::new(WriteBody::Message(ReplicaBody::NoOp(proto::NoOp { src_msg_id: Some(source), ..Default::default() })), None, &memory).unwrap();
             handle.enqueue(write).unwrap();
         }
         tokio::time::sleep(Duration::from_millis(10)).await;

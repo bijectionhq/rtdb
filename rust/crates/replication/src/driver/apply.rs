@@ -172,7 +172,6 @@ impl ReplicationDriver {
                         } = rtdb_tx::decode_replica(
                             message,
                             value.live().latest_completed_tx(),
-                            value.live().block_index(),
                             &self.resolve.memory,
                         )?;
                         if leading {

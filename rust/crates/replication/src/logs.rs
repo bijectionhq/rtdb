@@ -2,10 +2,10 @@ use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 
 use bytes::{Bytes, BytesMut};
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
-use rtdb_format::{envelope::{chained::{self, ChainedReplicaFrame}, ReplicaBody, ReplicaEnvelope, ReplicaFrame, ReplicaPeek, ReplicaPeekBody, SourceMessage}, keys::oversized_key, log::proto};
+use rtdb_format::{envelope::{chained::{self, ChainedReplicaFrame}, ReplicaBody, ReplicaEnvelope, ReplicaFrame, ReplicaPeek, ReplicaPeekBody, SourceMessage}, log::proto};
 use rtdb_storage::{Error as StorageError, IoRegion, ObjectKey, ObjectStore, cache::BufferPool, log::{AppendBuffer, AppendCapacity, AppendMode, AppendReceipt, GuardedAppend, LocalLogAttachment, Log, LogMetadata, LogOffset, LogRecord, LogReplayTail, LogTail}};
 use rtdb_storage::object_store::ReadReservation;
-use rtdb_types::{Anomaly, AnomalyCategory, BlockIndex, ReplicaPosition, Result, SourcePosition, StorageEpoch, StorageVersion, Term, TermSequence, Timestamp};
+use rtdb_types::{Anomaly, AnomalyCategory, ReplicaPosition, Result, SourcePosition, StorageEpoch, StorageVersion, Term, TermSequence, Timestamp};
 
 use crate::maintenance_class::is_maintenance;
 use crate::readback_identity::{ReplicaFingerprint, fingerprint};
@@ -318,11 +318,11 @@ impl PartitionLogs {
         self.source_position(receipt.durable().await?)
     }
 
-    pub async fn enqueue_replica(&self, envelope: &ReplicaEnvelope, block: BlockIndex, now: Timestamp) -> Result<ReplicaReceipt> {
+    pub async fn enqueue_replica(&self, envelope: &ReplicaEnvelope, now: Timestamp) -> Result<ReplicaReceipt> {
         if matches!(&envelope.message, ReplicaBody::ResolvedTx(tx) if tx.acceptance_stage.is_some()) {
             return Err(Anomaly::fault("rtdb.replication/strict-dispatch-clock", "Strict replica writes require the live writer clock"));
         }
-        self.enqueue_replica_with(envelope.term, envelope.term_sequence, &envelope.message, block, || now, true, |_| Ok(())).await
+        self.enqueue_replica_with(envelope.term, envelope.term_sequence, &envelope.message, || now, true, |_| Ok(())).await
     }
     pub(crate) fn data_suspended(&self) -> bool { self.data_suspended.load(Ordering::Acquire) }
     pub(crate) fn suspend_data(&self, suspend: bool) { self.data_suspended.store(suspend, Ordering::Release); }
@@ -373,12 +373,12 @@ impl PartitionLogs {
         memory.prepay(reserved)
     }
 
-    pub(crate) async fn enqueue_replica_with(&self, term: Term, sequence: Option<TermSequence>, body: &ReplicaBody, block: BlockIndex, clock: impl Fn() -> Timestamp + Send + Sync,
+    pub(crate) async fn enqueue_replica_with(&self, term: Term, sequence: Option<TermSequence>, body: &ReplicaBody, clock: impl Fn() -> Timestamp + Send + Sync,
         allow_offload: bool, before_enqueue: impl FnOnce(&[u8]) -> Result<()>) -> Result<ReplicaReceipt> {
-        self.enqueue_replica_in(term, sequence, body, block, clock, allow_offload, before_enqueue, &self.memory).await
+        self.enqueue_replica_in(term, sequence, body, clock, allow_offload, before_enqueue, &self.memory).await
     }
 
-    pub(crate) async fn enqueue_replica_in(&self, term: Term, sequence: Option<TermSequence>, body: &ReplicaBody, block: BlockIndex, clock: impl Fn() -> Timestamp + Send + Sync,
+    pub(crate) async fn enqueue_replica_in(&self, term: Term, sequence: Option<TermSequence>, body: &ReplicaBody, clock: impl Fn() -> Timestamp + Send + Sync,
         allow_offload: bool, before_enqueue: impl FnOnce(&[u8]) -> Result<()>, memory: &Arc<MemoryBudget>) -> Result<ReplicaReceipt> {
         let stage = match body {
             ReplicaBody::ResolvedTx(tx) => tx.checked_acceptance_stage()?
@@ -412,8 +412,10 @@ impl PartitionLogs {
             Ok(receipt) => receipt,
             Err(StorageError::MessageTooLarge { .. }) if allow_offload => {
                 let payload_id = uuid::Uuid::new_v4().to_string();
-                let key = ObjectKey::new(oversized_key(block, &payload_id)?)?;
-                let mut proxy = ReplicaEnvelope::offloaded_body(term, sequence, self.storage_version, self.storage_epoch, block, payload_id, payload.payload());
+                let mut proxy = ReplicaEnvelope::offloaded_body(term, sequence, self.storage_version, self.storage_epoch, Default::default(), payload_id, payload.payload());
+                let key = proxy.oversized_payload(self.storage_version, self.storage_epoch)?
+                    .ok_or_else(|| Anomaly::fault("rtdb.replication/offload", "An offloaded body names no payload"))?;
+                let key = ObjectKey::new(key)?;
                 if let Some(version) = self.replica.publish_replica_payload(self.store.as_ref(), &key, payload.into_bytes()).await? {
                     proxy.bind_offload_publication(version)?;
                 }

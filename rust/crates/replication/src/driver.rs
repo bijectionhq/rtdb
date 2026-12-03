@@ -12,7 +12,7 @@ use rtdb_types::kernel::Removed;
 use rtdb_index::{CatalogCut, CatalogTrie, PartitionState, PreparedSearchDelta, SearchDelta, ServingSearch, Snapshot, StagedWrite};
 use rtdb_storage::{Error as StorageError, IoRegion, ObjectKey, ObjectStore, log::{AppendCapacity, LogOffset, LogRecord, ReplayHead}, object_store::ReadReservation};
 use rtdb_tx::{ResolveContext, ResolvedTx, SourceTransaction, TransactionResult, TransactionWriter, TxResolver, WriterPublication};
-use rtdb_types::{Anomaly, AnomalyCategory, BlockIndex, EventOp, PlacedReservation, PlacedTerminal, ReplicaPosition, Result, SourcePosition, TableRef, Term, TermSequence, Timestamp, TransactionKey, TxId};
+use rtdb_types::{Anomaly, AnomalyCategory, EventOp, PlacedReservation, PlacedTerminal, ReplicaPosition, Result, SourcePosition, TableRef, Term, TermSequence, Timestamp, TransactionKey, TxId};
 #[cfg(feature = "checkpoint-bench")]
 use rtdb_types::write_path_trace;
 use tokio::sync::{mpsc, oneshot, watch};
@@ -479,8 +479,8 @@ impl LeaderState {
             matching_present_integer(sequence.map(|sequence| sequence.0), expected.0).then_some((pending, tx))
         })
     }
-    fn enqueue(&mut self, body: WriteBody, block: BlockIndex, completion: Option<oneshot::Sender<Result<Applied>>>, memory: &Arc<MemoryBudget>) -> Result<()> {
-        let write = PendingWrite::new(body, block, completion, memory)?;
+    fn enqueue(&mut self, body: WriteBody, completion: Option<oneshot::Sender<Result<Applied>>>, memory: &Arc<MemoryBudget>) -> Result<()> {
+        let write = PendingWrite::new(body, completion, memory)?;
         self.appender.enqueue(Arc::clone(&write))?;
         self.pending.push_back(write);
         Ok(())
@@ -779,8 +779,7 @@ impl ReplicationDriver {
         let upper = Timestamp(now.0.saturating_add(SERVING_CLOCK_UNCERTAINTY_MICROS));
         let Some(message) = serving.progress_timed(upper)? else { return Ok(()); };
         let leader = self.leader.as_mut().ok_or_else(term_ended)?;
-        let block = NO_BLOCK;
-        leader.enqueue(WriteBody::Message(ReplicaBody::NoOp(message)), block, None, &self.resolve.memory)?;
+        leader.enqueue(WriteBody::Message(ReplicaBody::NoOp(message)), None, &self.resolve.memory)?;
         if self.flush_due() { self.start_flush()?; }
         Ok(())
     }
@@ -1003,7 +1002,7 @@ impl ReplicationDriver {
                     return Ok(());
                 }
                 let message = proto::TablesRetired { table_names: tables.iter().map(TableRef::schema_and_table).collect(), as_of_micros: Some(as_of.0) };
-                leader.enqueue(WriteBody::Message(ReplicaBody::TablesRetired(message)), NO_BLOCK, Some(completion), &self.resolve.memory)
+                leader.enqueue(WriteBody::Message(ReplicaBody::TablesRetired(message)), Some(completion), &self.resolve.memory)
             }
             Command::External { mut writer, system_time, token, completion, .. } => {
                 if !self.config.external_source {

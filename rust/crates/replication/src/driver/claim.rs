@@ -35,12 +35,11 @@ impl ReplicationDriver {
         };
         let logs = Arc::clone(&self.logs);
         let clock = Arc::clone(&self.clock);
-        let block = self.partition.value().live().block_index();
         self.claiming = Some(Claim {
             term,
             observed: None,
             future: Box::pin(async move {
-                logs.enqueue_replica(&envelope, block, clock())
+                logs.enqueue_replica(&envelope, clock())
                     .await?
                     .durable()
                     .await

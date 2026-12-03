@@ -370,7 +370,7 @@ mod tests {
     async fn a_failed_document_write_leaves_crash_edn_under_the_node_and_the_second_it_failed() {
         let store = MemoryStore::default();
         let memory = MemoryBudget::new(1 << 20);
-        let live = LiveIndex::new(rtdb_types::BlockIndex(0), None, rtdb_trie::TrieConfig::default());
+        let live = LiveIndex::new(None, rtdb_trie::TrieConfig::default());
         write(&store, "xtdb-foo-node", Timestamp(1_500_000), &failed_put(AnomalyCategory::Fault), Slices { tx_ops: None, live: &live, site: None }, &memory).await;
         assert!(store.get(&ObjectKey::new("crashes/xtdb-foo-node/1970-01-01T00:00:01Z/live-trie.binpb").unwrap()).await.is_err(),
             "a table the live index does not hold has no live trie to write");
@@ -385,18 +385,18 @@ mod tests {
     async fn the_crash_log_holds_the_transactions_operations_and_the_failed_tables_live_rows_and_trie() {
         use rtdb_format::data::{StoredEvent, StoredOperation};
         use rtdb_index::{IndexBatch, StagedWrite, TableWrite};
-        use rtdb_types::{BlockIndex, EntityId, Interval, StructFields, TransactionKey, TxId, Value};
+        use rtdb_types::{EntityId, Interval, StructFields, TransactionKey, TxId, Value};
 
         let store = MemoryStore::default();
         let memory = MemoryBudget::new(1 << 24);
         let table = TableRef::new("public", "foo");
-        let mut live = LiveIndex::new(BlockIndex(0), None, rtdb_trie::TrieConfig::default());
+        let mut live = LiveIndex::new(None, rtdb_trie::TrieConfig::default());
         for id in 0..2i64 {
             let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: EntityId::Integer(id).iid(),
                 system_from: Timestamp(id), valid_time: Interval::ALL, operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(id))])), recency: None };
             let write = TableWrite::new(StructFields::new(), Some(IndexBatch::copy_events(&[event], &StructFields::new(), &memory).unwrap()));
             let key = TransactionKey { tx_id: TxId(id), system_time: Timestamp(id) };
-            let staged = StagedWrite::new(key, live.latest_completed_tx(), live.block_index(), std::collections::BTreeMap::from([(table.clone(), write)])).unwrap();
+            let staged = StagedWrite::new(key, live.latest_completed_tx(), std::collections::BTreeMap::from([(table.clone(), write)])).unwrap();
             live = live.apply(&staged).unwrap();
         }
         let operations = arrow_array::RecordBatch::try_from_iter([
@@ -424,7 +424,7 @@ mod tests {
     async fn the_failed_operation_adds_the_open_transactions_rows_and_trie_and_the_query_relation() {
         use rtdb_format::data::{StoredEvent, StoredOperation};
         use rtdb_index::{IndexBatch, LiveTable, TableWrite};
-        use rtdb_types::{BlockIndex, EntityId, Interval, StructFields, Value};
+        use rtdb_types::{EntityId, Interval, StructFields, Value};
 
         let store = MemoryStore::default();
         let memory = MemoryBudget::new(1 << 24);
@@ -435,14 +435,14 @@ mod tests {
                 .collect::<Vec<_>>();
             TableWrite::new(StructFields::new(), Some(IndexBatch::copy_events(&events, &StructFields::new(), &memory).unwrap()))
         };
-        let live = LiveIndex::new(BlockIndex(0), None, rtdb_trie::TrieConfig::default());
-        let open_tx = LiveTable::new(table.clone(), BlockIndex(0), rtdb_trie::TrieConfig::default()).append(&rows(0..3, Timestamp(5)), Timestamp(5)).unwrap();
+        let live = LiveIndex::new(None, rtdb_trie::TrieConfig::default());
+        let open_tx = LiveTable::new(table.clone(), rtdb_trie::TrieConfig::default()).append(&rows(0..3, Timestamp(5)), Timestamp(5)).unwrap();
         let query_rel = arrow_array::RecordBatch::try_from_iter([
             ("_id", Arc::new(arrow_array::Int64Array::from(vec![7, 8])) as arrow_array::ArrayRef),
         ]).unwrap();
         let site = CrashSite { table: TableRef::new("public", "foo"), message: "error putting documents", open_tx: Ok(&open_tx), query_rel: Some(&query_rel) };
         let live = live.apply(&rtdb_index::StagedWrite::new(rtdb_types::TransactionKey { tx_id: rtdb_types::TxId(0), system_time: Timestamp(0) },
-            None, BlockIndex(0), std::collections::BTreeMap::from([(table.clone(), rows(10..11, Timestamp(0)))])).unwrap()).unwrap();
+            None, std::collections::BTreeMap::from([(table.clone(), rows(10..11, Timestamp(0)))])).unwrap()).unwrap();
 
         write(&store, "node", Timestamp(1_500_000), &failed_put(AnomalyCategory::Fault), Slices { tx_ops: None, live: &live, site: Some(site) }, &memory).await;
 
@@ -460,7 +460,7 @@ mod tests {
     #[tokio::test]
     async fn an_open_transaction_that_has_not_written_the_table_writes_its_empty_rows_and_trie() {
         use rtdb_index::{IndexBatch, TableWrite};
-        use rtdb_types::{BlockIndex, EntityId, Interval, StructFields, Value};
+        use rtdb_types::{EntityId, Interval, StructFields, Value};
         use rtdb_format::data::{StoredEvent, StoredOperation};
 
         let store = MemoryStore::default();
@@ -469,10 +469,10 @@ mod tests {
         let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: EntityId::Integer(1).iid(),
             system_from: Timestamp(0), valid_time: Interval::ALL, operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(1))])), recency: None };
         let table_write = TableWrite::new(StructFields::new(), Some(IndexBatch::copy_events(&[event], &StructFields::new(), &memory).unwrap()));
-        let live = LiveIndex::new(BlockIndex(0), None, rtdb_trie::TrieConfig::default()).apply(&rtdb_index::StagedWrite::new(
-            rtdb_types::TransactionKey { tx_id: rtdb_types::TxId(0), system_time: Timestamp(0) }, None, BlockIndex(0),
+        let live = LiveIndex::new(None, rtdb_trie::TrieConfig::default()).apply(&rtdb_index::StagedWrite::new(
+            rtdb_types::TransactionKey { tx_id: rtdb_types::TxId(0), system_time: Timestamp(0) }, None,
             std::collections::BTreeMap::from([(table.clone(), table_write)])).unwrap()).unwrap();
-        let open_tx = LiveTable::new(table.clone(), BlockIndex(0), rtdb_trie::TrieConfig::default());
+        let open_tx = LiveTable::new(table.clone(), rtdb_trie::TrieConfig::default());
         let site = CrashSite { table: table.clone(), message: "error deleting documents", open_tx: Ok(&open_tx), query_rel: None };
 
         write(&store, "node", Timestamp(1_500_000), &failed_put(AnomalyCategory::Fault), Slices { tx_ops: None, live: &live, site: Some(site) }, &memory).await;
@@ -489,7 +489,7 @@ mod tests {
     #[tokio::test]
     async fn an_open_transaction_that_could_not_be_read_leaves_the_rest_of_the_crash_log() {
         use rtdb_index::{IndexBatch, TableWrite};
-        use rtdb_types::{BlockIndex, EntityId, Interval, StructFields, Value};
+        use rtdb_types::{EntityId, Interval, StructFields, Value};
         use rtdb_format::data::{StoredEvent, StoredOperation};
 
         let store = MemoryStore::default();
@@ -498,8 +498,8 @@ mod tests {
         let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: EntityId::Integer(1).iid(),
             system_from: Timestamp(0), valid_time: Interval::ALL, operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(1))])), recency: None };
         let table_write = TableWrite::new(StructFields::new(), Some(IndexBatch::copy_events(&[event], &StructFields::new(), &memory).unwrap()));
-        let live = LiveIndex::new(BlockIndex(0), None, rtdb_trie::TrieConfig::default()).apply(&rtdb_index::StagedWrite::new(
-            rtdb_types::TransactionKey { tx_id: rtdb_types::TxId(0), system_time: Timestamp(0) }, None, BlockIndex(0),
+        let live = LiveIndex::new(None, rtdb_trie::TrieConfig::default()).apply(&rtdb_index::StagedWrite::new(
+            rtdb_types::TransactionKey { tx_id: rtdb_types::TxId(0), system_time: Timestamp(0) }, None,
             std::collections::BTreeMap::from([(table.clone(), table_write)])).unwrap()).unwrap();
         let unreadable = Anomaly::fault("rtdb.live/append", "segment unavailable");
         let site = CrashSite { table: table.clone(), message: "error erasing documents", open_tx: Err(&unreadable), query_rel: None };
