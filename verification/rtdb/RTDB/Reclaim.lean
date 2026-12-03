@@ -13,6 +13,8 @@ import RTDB.Reclaim.Classify
 import RTDB.Reclaim.Concurrency
 import RTDB.Reclaim.Minimality
 import RTDB.Reclaim.ReaderRetention
+import RTDB.Reclaim.ReferenceManifest
+import RTDB.Reclaim.ReferenceRevision
 import RTDB.Reclaim.Policy
 import RTDB.Reclaim.Exec
 import RTDB.Reclaim.Trace
