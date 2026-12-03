@@ -11,6 +11,11 @@ use vstd::prelude::*;
 
 verus! {
 
+fn fact_retirement_reader_key_must_advance(prior: &[u8; 32]) {
+    let duplicate = retirement_page::advances_retirement_reader_key(prior, prior);
+    assert(!duplicate);
+}
+
 fn retirement_pages_require_a_positive_cut_in_the_presenting_incarnation(written: u64) {
     let foreign = retired_cut::retirement_presenter_cut_matches(false, written);
     let empty = retired_cut::retirement_presenter_cut_matches(true, 0);

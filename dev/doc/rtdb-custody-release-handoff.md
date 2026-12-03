@@ -480,22 +480,23 @@ The provider client declines redirects, uses a five-second request timeout and v
 
 #### Derivative retirement observations
 
-For `fact_close_derivative_retirement_page`, the signed provider request carries `authority`, `presenter_written`, `close`, `policy_sha256`, `routes`, `routes_sha256` and `after_publication` inside `request`.
+For `fact_close_derivative_retirement_page`, the signed provider request carries `authority`, `presenter_written`, `close`, `policy_sha256`, `routes`, `routes_sha256` and `after_reader_key` inside `request`.
 `presenter_written` is the positive written Basis of the mounted writer.
 The first Original close freezes its complete route roster in the same append as the close marker, policy and queue entries.
 RTDB checks the canonical roster and each declared queue point at the same retained cut before contacting the provider.
 The roster digest is SHA-256 over `bijection.owned.fact-close-routes.v1` followed by a zero byte, then each sorted route's raw partition, world and relation (16 bytes each).
 The provider authenticates that exact Original close and the frozen inventory across every requested route at that cut, then reads each publication's serving exclusion and key destruction terminal.
 The provider signs `null` while evidence is pending, or returns `request`, `generation_count`, `inventory_sha256`, `keys` and `exhausted`.
-Use the same sealed count and digest on every page, with at most 64 terminals in strictly increasing publication fingerprint order after `after_publication`.
-Compute the inventory digest as SHA-256 over `rtdb/v1/fact-derivative-inventory` followed by a zero byte, then each publication fingerprint and reader-key fingerprint as raw 32-byte values in that same order.
+Use the same sealed count and digest on every page, with at most 64 terminals in strictly increasing reader-key fingerprint order after `after_reader_key`.
+Each enrolled physical reader key has one exact publication fingerprint.
+Compute the inventory digest as SHA-256 over `rtdb/v1/fact-derivative-inventory-by-reader-key` followed by a zero byte, then each reader-key fingerprint and its publication fingerprint as raw 32-byte values in that same order.
 The empty inventory has a seal over the domain alone.
 RTDB checks the exact request, unchanged seal, terminal timing and scope, and complete sequence.
-The Flight `fact_close_derivatives_retired` operation returns zero or more `{"state":"page","keys":[...]}` results, each with at most 64 terminals in publication order.
+The Flight `fact_close_derivatives_retired` operation returns zero or more `{"state":"page","keys":[...]}` results, each with at most 64 terminals in reader-key order.
 The stream ends with `{"state":"pending"}` or `{"state":"retired","receipt":{...}}`.
-The terminal receipt contains `close`, `policy_sha256`, `routes_sha256`, `generation_count`, `inventory_sha256` and `disposition_sha256`.
-Compute the disposition digest as SHA-256 over `rtdb/v1/fact-derivative-disposition` followed by a zero byte, then one record per publication in order.
-Each record uses the raw publication and reader-key fingerprints, the exclusion and destruction times as big-endian unsigned 64-bit nanoseconds, and the raw exclusion and destruction commitments.
+The terminal receipt contains `presenter`, `source`, `close`, `policy_sha256`, `routes_sha256`, `generation_count`, `inventory_sha256` and `disposition_sha256`.
+Compute the disposition digest as SHA-256 over `rtdb/v1/fact-derivative-disposition-by-reader-key` followed by a zero byte, then one record per reader key in order.
+Each record uses the raw reader-key and publication fingerprints, the exclusion and destruction times as big-endian unsigned 64-bit nanoseconds, and the raw exclusion and destruction commitments.
 Append a single byte `0` and the raw survivor fingerprint for a rebuilt generation, or a single byte `1` for a retired pending generation.
 The client consumes a retirement receipt after independently checking the expected route commitment, streamed terminals and both census digests, then observing clean end of stream.
 

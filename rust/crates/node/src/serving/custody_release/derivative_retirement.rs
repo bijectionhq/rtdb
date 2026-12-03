@@ -3,11 +3,11 @@ use rtdb_types::rtdb_v1::Basis;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use super::{BTreeSet, CustodyCarrierAuthority, RetiredEpochSource};
-use super::epoch_retirement::{has_retirement_presenter, page::{completes_retirement_census, confirms_retirement_page, page_end}};
+use super::{CustodyCarrierAuthority, RetiredEpochSource};
+use super::epoch_retirement::{has_retirement_presenter, page::{advances_retirement_reader_key, completes_retirement_census, confirms_retirement_page, page_end}};
 
-const INVENTORY_DOMAIN: &[u8] = b"rtdb/v1/fact-derivative-inventory\0";
-const DISPOSITION_DOMAIN: &[u8] = b"rtdb/v1/fact-derivative-disposition\0";
+const INVENTORY_DOMAIN: &[u8] = b"rtdb/v1/fact-derivative-inventory-by-reader-key\0";
+const DISPOSITION_DOMAIN: &[u8] = b"rtdb/v1/fact-derivative-disposition-by-reader-key\0";
 
 /// Fingerprints from the sealed publication record and its enrolled custody key.
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -63,7 +63,7 @@ pub struct FactDerivativePageRequest {
     pub policy_sha256: [u8; 32],
     pub routes: Vec<ClosureRoute>,
     pub routes_sha256: [u8; 32],
-    pub after_publication: Option<[u8; 32]>,
+    pub after_reader_key: Option<[u8; 32]>,
 }
 
 impl FactDerivativePageRequest {
@@ -82,7 +82,7 @@ impl FactDerivativePageRequest {
     }
 }
 
-/// The independently sealed inventory covers every generation in publication order.
+/// The independently sealed inventory covers every generation in reader-key order.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FactDerivativePage {
@@ -122,7 +122,6 @@ pub(super) struct FactRetirementScan {
     pub(super) exhausted: bool,
     inventory: Sha256,
     disposition: Sha256,
-    reader_keys: BTreeSet<[u8; 32]>,
 }
 
 impl FactRetirementScan {
@@ -132,7 +131,7 @@ impl FactRetirementScan {
         let mut disposition = Sha256::new();
         disposition.update(DISPOSITION_DOMAIN);
         Self { request, closed_ns, hold_cutoff_ns, seal: None, seen: 0, exhausted: false,
-            inventory, disposition, reader_keys: BTreeSet::new() }
+            inventory, disposition }
     }
 
     pub(super) fn for_original(original: &OriginalFactClose, authority: CustodyCarrierAuthority, writer: Basis) -> Option<Self> {
@@ -141,7 +140,7 @@ impl FactRetirementScan {
         let request = FactDerivativePageRequest {
             authority, presenter_written: writer.to_bytes(), source: FactRetirementSource::Original, close: close.clone(),
             policy_sha256: original.policy_sha256(), routes: original.routes().to_vec(),
-            routes_sha256: original.routes_sha256(), after_publication: None,
+            routes_sha256: original.routes_sha256(), after_reader_key: None,
         };
         request.matches_presenter(authority).then(|| Self::new(request, closed_ns, original.hold_cutoff_ns()))
     }
@@ -156,7 +155,7 @@ impl FactRetirementScan {
             authority, presenter_written: writer.to_bytes(),
             source: FactRetirementSource::Retired { retired: request.retired, hold_window_micros: request.hold_window_micros },
             close: request.close, policy_sha256: request.policy_sha256, routes: request.routes,
-            routes_sha256, after_publication: None,
+            routes_sha256, after_reader_key: None,
         };
         request.matches_presenter(authority).then(|| Self::new(request, closed_ns, hold_cutoff_ns))
     }
@@ -170,18 +169,18 @@ impl FactRetirementScan {
         for terminal in &page.keys {
             let publication = terminal.generation.publication_sha256;
             let reader_key = terminal.generation.reader_key_sha256;
-            if self.request.after_publication.is_some_and(|prior| publication <= prior)
+            let prior = self.request.after_reader_key.as_ref().unwrap_or(&[0; 32]);
+            if !advances_retirement_reader_key(prior, &reader_key)
                 || !terminal.confirms(self.closed_ns, self.hold_cutoff_ns, self.request.close.retire_ns)
-                || !self.reader_keys.insert(reader_key)
             {
                 return None;
             }
-            self.inventory.update(publication);
             self.inventory.update(reader_key);
-            self.disposition.update(publication);
+            self.inventory.update(publication);
             self.disposition.update(reader_key);
+            self.disposition.update(publication);
             terminal.commit_terminal(&mut self.disposition);
-            self.request.after_publication = Some(publication);
+            self.request.after_reader_key = Some(reader_key);
         }
         self.seal = Some(seal);
         self.seen = seen;
@@ -261,7 +260,7 @@ mod tests {
         let routes_sha256 = OriginalFactClose::route_commitment(&routes);
         FactRetirementScan::new(FactDerivativePageRequest {
             authority, presenter_written: Basis::new(authority.incarnation, 1).to_bytes(), source: FactRetirementSource::Original, close,
-            policy_sha256: [14; 32], routes, routes_sha256, after_publication: None,
+            policy_sha256: [14; 32], routes, routes_sha256, after_reader_key: None,
         }, 10_000, 15_000)
     }
 
@@ -301,7 +300,7 @@ mod tests {
 
     fn key(i: u8) -> DerivativeKeyDisposition {
         DerivativeKeyDisposition {
-            generation: DerivativeGeneration { publication_sha256: [i; 32], reader_key_sha256: [i + 1; 32] },
+            generation: DerivativeGeneration { publication_sha256: [255 - i; 32], reader_key_sha256: [i + 1; 32] },
             mode: DerivativeRetirementMode::RetiredPending,
             excluded_at_ns: 10_000, destroyed_at_ns: 20_000,
             exclusion_sha256: [12; 32], destruction_sha256: [13; 32],
@@ -312,8 +311,8 @@ mod tests {
         let mut hash = Sha256::new();
         hash.update(INVENTORY_DOMAIN);
         for &i in enrolled {
-            hash.update([i; 32]);
             hash.update([i + 1; 32]);
+            hash.update([255 - i; 32]);
         }
         FactDerivativePage {
             request: scan.request.clone(), generation_count: enrolled.len() as u64,
@@ -347,9 +346,10 @@ mod tests {
         foreign.request.presenter_written = Basis::new(held.request.authority.incarnation, 2).to_bytes();
         assert!(held.advance(&foreign).is_none());
         let mut held = scan();
+        assert_eq!(held.advance(&page(&held, &[8, 10], vec![key(8)], false)), Some(()));
         let mut second = key(10);
         second.generation.reader_key_sha256 = key(8).generation.reader_key_sha256;
-        assert!(held.advance(&page(&held, &[8, 10], vec![key(8), second], true)).is_none());
+        assert!(held.advance(&page(&held, &[8, 10], vec![second], true)).is_none());
     }
 
     #[test]

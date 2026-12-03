@@ -5,6 +5,8 @@
     "--crate-type=lib"
   ],
   "required_functions": {
+    "proof::retirement_page::advances_retirement_reader_key": "rust/crates/node/src/serving/custody_release/epoch_retirement/page.rs",
+    "proof::fact_retirement_reader_key_must_advance": "verification/verus/erase_kernel/proof.rs",
     "proof::production::should_withhold": "rust/crates/reclaim/src/erase.rs",
     "proof::production::inherited_bound": "rust/crates/reclaim/src/erase.rs",
     "proof::production::rearm_due": "rust/crates/reclaim/src/erase.rs",
@@ -36,6 +38,22 @@
     "proof::recovered_census_keeps_the_closing_store_cut_and_the_older_cut_distinct": "verification/verus/erase_kernel/proof.rs"
   },
   "controls": {
+    "accept_a_repeated_fact_reader_key": {
+      "mutate": [
+        {
+          "file": "rust/crates/node/src/serving/custody_release/epoch_retirement/page.rs",
+          "find": "proof! { assert(prior@ =~= next@); }\n    false",
+          "replace": "proof! { assert(prior@ =~= next@); }\n    true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/node/src/serving/custody_release/epoch_retirement/page.rs",
+          "function": "advances_retirement_reader_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "accept_an_epoch_terminal_from_a_replaced_writer": {
       "mutate": [
         {

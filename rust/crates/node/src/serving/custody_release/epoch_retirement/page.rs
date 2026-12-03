@@ -4,6 +4,58 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg(verus_keep_ghost)]
+verus! {
+pub open spec fn retirement_key_after(prior: Seq<u8>, next: Seq<u8>) -> bool {
+    exists |at: int| 0 <= at < 32 && prior[at] < next[at]
+        && (forall |prefix: int| 0 <= prefix < at ==> prior[prefix] == next[prefix])
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == retirement_key_after(prior@, next@),
+))]
+pub(crate) fn advances_retirement_reader_key(prior: &[u8; 32], next: &[u8; 32]) -> bool {
+    let mut index = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant index <= 32, prior@.len() == 32, next@.len() == 32,
+            forall |offset: int| 0 <= offset < index ==> prior@[offset] == next@[offset],
+        decreases 32 - index,
+    ))]
+    while index < 32 {
+        if prior[index] < next[index] {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(exists |at: int| 0 <= at < 32 && prior@[at] < next@[at]
+                    && (forall |prefix: int| 0 <= prefix < at ==> prior@[prefix] == next@[prefix]))
+                    by { let at = index as int; }
+            }
+            return true;
+        }
+        if prior[index] > next[index] {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(!retirement_key_after(prior@, next@)) by {
+                    if retirement_key_after(prior@, next@) {
+                        let at = choose |at: int| 0 <= at < 32 && prior@[at] < next@[at]
+                            && (forall |prefix: int| 0 <= prefix < at ==> prior@[prefix] == next@[prefix]);
+                        if at < index as int {
+                            assert(prior@[at] == next@[at]);
+                        } else if at > index as int {
+                            assert(prior@[index as int] == next@[index as int]);
+                        }
+                    }
+                }
+            }
+            return false;
+        }
+        index += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(prior@ =~= next@); }
+    false
+}
+
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub(super) const PAGE_KEYS: u64 = 64;
 
