@@ -17,7 +17,8 @@ The node constructs it from `open_from_root`, runs its task, calls `ReplicationH
 Source-derived transactions use the timestamps recorded by their journal provider.
 `DatabaseEffects` is the passive node capability that validates and applies database attachments and detachments.
 
-`ProgressMonitor` publishes applied source and transaction progress, the newest result and the last nonempty external token together.
+`ProgressMonitor` publishes applied source and transaction progress, the newest result and the most recent external resume token together.
+An explicitly present empty token replaces the previous token.
 A previously satisfied progress wait remains available after the driver stops.
 `DriverStatus` reports role, highest term, consumed replica position, installed prefix, newest publication and promotion failure.
 The installed prefix advances when every admitted effect through that position has applied.
