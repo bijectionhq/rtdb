@@ -163,10 +163,17 @@ impl super::SharedLog for MemoryLog {
         self.append_record(payload, timestamp)
     }
 
-    async fn append_stored(&self, payload: Bytes, timestamp: Timestamp) -> rtdb_types::Result<super::StoredAppend> {
+    async fn enqueue_stored(&self, payload: Bytes, timestamp: Timestamp) -> Result<super::StoredAppendReceipt> {
         let digest = super::stored_frame_digest(&payload);
-        let metadata = self.append_record(payload, timestamp)?.durable().await?;
-        Ok(super::StoredAppend { metadata, digest })
+        let receipt = self.append_record(payload, timestamp)?;
+        Ok(super::StoredAppendReceipt::new(async move {
+            let metadata = receipt.durable().await?;
+            Ok(super::StoredAppend { metadata, digest })
+        }))
+    }
+
+    async fn append_stored(&self, payload: Bytes, timestamp: Timestamp) -> rtdb_types::Result<super::StoredAppend> {
+        Ok(self.enqueue_stored(payload, timestamp).await?.durable().await?)
     }
 
     fn latest(&self) -> Result<LogOffset> { self.shared.progress.latest() }
@@ -404,6 +411,23 @@ mod tests {
             assert!(batch.iter().zip(from..to).all(|(record, offset)| record.metadata.offset == LogOffset(offset as i64)));
         }
         assert!(tail.poll_with_payload_limit(Duration::ZERO, 5).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_stored_append_receipt_attests_the_accepted_position() {
+        use super::super::SharedLog;
+
+        let log = MemoryLog::starting_at(32, LogOffset(42));
+        let first = Bytes::from_static(b"first");
+        let second = Bytes::from_static(b"second");
+        let a = log.enqueue_stored(first.clone(), Timestamp(3)).await.unwrap();
+        let b = log.enqueue_stored(second.clone(), Timestamp(4)).await.unwrap();
+        let b = b.durable().await.unwrap();
+        let a = a.durable().await.unwrap();
+        assert_eq!(a.metadata, LogMetadata { offset: LogOffset(42), timestamp: Timestamp(3) });
+        assert_eq!(b.metadata, LogMetadata { offset: LogOffset(43), timestamp: Timestamp(4) });
+        assert_eq!(a.digest, super::super::stored_frame_digest(&first));
+        assert_eq!(b.digest, super::super::stored_frame_digest(&second));
     }
 
     #[tokio::test]

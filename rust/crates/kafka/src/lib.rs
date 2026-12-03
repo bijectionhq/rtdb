@@ -572,14 +572,20 @@ impl rtdb_storage::log::SharedLog for KafkaLog {
         self.append_record(payload).await
     }
 
-    async fn append_stored(&self, payload: Bytes, _: Timestamp) -> Result<rtdb_storage::log::StoredAppend> {
+    async fn enqueue_stored(&self, payload: Bytes, _: Timestamp) -> StorageResult<rtdb_storage::log::StoredAppendReceipt> {
         let (receipt, digest) = self.append_inspecting(
             AppendPurpose::Record,
             payload,
             rtdb_storage::log::stored_frame_digest,
         ).await?;
-        let metadata = receipt.durable().await?;
-        Ok(rtdb_storage::log::StoredAppend { metadata, digest })
+        Ok(rtdb_storage::log::StoredAppendReceipt::new(async move {
+            let metadata = receipt.durable().await?;
+            Ok(rtdb_storage::log::StoredAppend { metadata, digest })
+        }))
+    }
+
+    async fn append_stored(&self, payload: Bytes, timestamp: Timestamp) -> Result<rtdb_storage::log::StoredAppend> {
+        Ok(self.enqueue_stored(payload, timestamp).await?.durable().await?)
     }
 
     fn latest(&self) -> StorageResult<LogOffset> {

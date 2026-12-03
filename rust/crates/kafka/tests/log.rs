@@ -382,7 +382,11 @@ async fn kafka_stored_append_returns_the_exact_replayed_frame_identity() {
     let driver = tokio::spawn(opened.driver.unwrap().run(cancellation.clone()));
     let log = opened.log.shared().unwrap();
     let payload = Bytes::from_static(b"stored frame");
-    let expected = log.append_stored(payload.clone(), Timestamp(0)).await.unwrap();
+    let first = log.enqueue_stored(payload.clone(), Timestamp(0)).await.unwrap();
+    let second = log.enqueue_stored(Bytes::from_static(b"next frame"), Timestamp(0)).await.unwrap();
+    let next = second.durable().await.unwrap();
+    let expected = first.durable().await.unwrap();
+    assert_eq!(next.metadata.offset.0, expected.metadata.offset.0 + 1);
     let mut replay = log.read_after(LogOffset(-1)).await.unwrap();
     let head = replay.poll_head(Duration::from_secs(3)).await.unwrap().unwrap();
     let reservation = ReadReservation::new(head.allocation_bound, memory.reserve(head.allocation_bound).unwrap());

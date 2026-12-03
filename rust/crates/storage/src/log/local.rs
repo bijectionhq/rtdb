@@ -924,11 +924,11 @@ impl super::SharedLog for LocalLog {
         self.append_record(payload, timestamp).await
     }
 
-    async fn append_stored(
+    async fn enqueue_stored(
         &self,
         payload: Bytes,
         timestamp: Timestamp,
-    ) -> rtdb_types::Result<StoredAppend> {
+    ) -> Result<super::StoredAppendReceipt> {
         let (send, durable) = oneshot::channel();
         self.queue_record(Queued::new(
             payload,
@@ -936,10 +936,19 @@ impl super::SharedLog for LocalLog {
             AppendCompletion::Stored(send),
         ))
         .await?;
-        let written = durable.await.map_err(|_| {
-            Error::Closed("local append driver ended before reporting durability".into())
-        })??;
-        Ok(written)
+        Ok(super::StoredAppendReceipt::new(async move {
+            durable.await.map_err(|_| {
+                Error::Closed("local append driver ended before reporting durability".into())
+            })?
+        }))
+    }
+
+    async fn append_stored(
+        &self,
+        payload: Bytes,
+        timestamp: Timestamp,
+    ) -> rtdb_types::Result<StoredAppend> {
+        Ok(self.enqueue_stored(payload, timestamp).await?.durable().await?)
     }
 
     fn latest(&self) -> Result<LogOffset> { self.progress.latest() }
@@ -1383,10 +1392,12 @@ mod tests {
             Arc::clone(&io),
             Some(slots),
         )?;
+        let body = Bytes::from_static(b"sealed application payload");
+        let queued = super::super::SharedLog::enqueue_stored(&*log, body.clone(), Timestamp(7)).await?;
+        assert_eq!(log.latest()?, LogOffset(-1));
         let shutdown = CancellationToken::new();
         let writer = tokio::spawn(driver.run(shutdown.clone()));
-        let body = Bytes::from_static(b"sealed application payload");
-        let written = super::super::SharedLog::append_stored(&*log, body.clone(), Timestamp(7)).await?;
+        let written = queued.durable().await?;
         let chosen = written.metadata;
         let raw = fs::read(&path).unwrap();
         assert!(!raw.windows(body.len()).any(|window| window == body.as_ref()));

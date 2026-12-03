@@ -127,6 +127,19 @@ pub struct StoredAppend {
     pub digest: [u8; 32],
 }
 
+/// A queued append whose provider can report the digest of the bytes it made durable.
+pub struct StoredAppendReceipt(Pin<Box<dyn Future<Output = Result<StoredAppend>> + Send>>);
+
+impl StoredAppendReceipt {
+    pub fn new(completion: impl Future<Output = Result<StoredAppend>> + Send + 'static) -> Self {
+        Self(Box::pin(completion))
+    }
+
+    pub async fn durable(self) -> Result<StoredAppend> {
+        self.0.await
+    }
+}
+
 /// Hashes the payload as stored, before a provider opens its encryption envelope.
 pub fn stored_frame_digest(stored: &[u8]) -> [u8; 32] {
     ring::digest::digest(&ring::digest::SHA256, stored)
@@ -271,6 +284,11 @@ pub trait SharedLog: Send + Sync {
     /// Accepts one record and fixes its append order.
     /// The receipt reports the durable position and the provider's recorded timestamp.
     async fn append(&self, payload: Bytes, timestamp: Timestamp) -> Result<AppendReceipt>;
+
+    /// Fixes append order and returns a receipt for the resulting durable frame and stored digest.
+    async fn enqueue_stored(&self, _payload: Bytes, _timestamp: Timestamp) -> Result<StoredAppendReceipt> {
+        Err(Error::Task("The log provider cannot attest the appended frame bytes".into()))
+    }
 
     /// Appends a record and attests the digest of the bytes written at its durable position.
     async fn append_stored(&self, _payload: Bytes, _timestamp: Timestamp) -> rtdb_types::Result<StoredAppend> {
