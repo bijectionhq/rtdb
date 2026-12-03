@@ -242,3 +242,19 @@ pub fn value_positions(iid: &Iid, bits: u32) -> [u32; K];
 | serving | `node`, `flight-sql`, `server`, `multi`, `search` | §2.8 |
 
 The ST-15 absence gate holds at the end: `git grep -n 'BranchIndex\|hydrate_cold_sql\|RunPack::build\|JOURNAL_CHECKPOINT_RECORDS\|branch_snapshot' -- rust/crates` is empty.
+
+## 5. Where `branches` types go
+
+Every lane uses these paths; the catalog lane creates them.
+
+| Today | After |
+| --- | --- |
+| `rtdb_index::branches::BranchCut { basis, system_time }` | `rtdb_index::head::Cut { basis, system_time }` |
+| `rtdb_index::branches::store::*` (`KeyRange`, `StoreRead`, `StorePage`, `StoreWriterClaim`, `StoreWriterHandoff`, derive helpers) | `rtdb_index::store::*`, same names, reading a `ReadSet` and writing a `TransactionBuffer` |
+| custody, store-writer, scoped-hold, lineage and definition types in `branches.rs` and `branches/**` | `rtdb_index::fold_meta::*`, same names, held by `FoldMeta` |
+| `visible_version`, `project` (`branches/visibility.rs`) | `rtdb_index::visibility::{visible_version, project}` |
+| `RowImage`, `BranchEvent` | deleted: rows are `StoredEvent` (`rtdb_format::data`) |
+| `BranchIndex`, `BranchView`, `BranchData`, `BranchEffect`, `Branch`, `MAIN_BRANCH`, `At`, `Layer`, `VisibleHistory` | deleted |
+| `BranchEffect::{Write, Erase, Declare}` | `TransactionBuffer::{put, delete, erase, declare_table}` |
+| other `BranchEffect` variants | `FoldMetaEffect` in `rtdb_index::fold_meta`, applied by `FoldMeta::apply` |
+| `rtdb_types::rtdb_v1::{Basis, MAIN_BRANCH}` | `Basis` stays; `MAIN_BRANCH` is deleted |
