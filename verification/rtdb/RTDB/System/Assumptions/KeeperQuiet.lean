@@ -8,6 +8,17 @@ open Units
 
 variable {params : Params} {env : Environment} {crashRestart storage objectStore deterministic : Prop}
 
+/-- A keeper's configured quiet floor covers a serving lease after whole-millisecond rounding. -/
+abbrev KeeperQuietCoversLease (lease : Duration) (rateErrorPpm quietMs : Nat) : Prop :=
+  Serve.Lease.quietFloorCoversLease lease.microseconds rateErrorPpm ((ofMillis quietMs).microseconds - 999)
+
+theorem genesis_quiet_covers_lease {lease : Duration} {rateErrorPpm cellQuietMs genesisQuietMs : Nat}
+    (cellFloor : KeeperQuietCoversLease lease rateErrorPpm cellQuietMs)
+    (genesisAdmitted : cellQuietMs ≤ genesisQuietMs) :
+    KeeperQuietCoversLease lease rateErrorPpm genesisQuietMs :=
+  ⟨cellFloor.1, Nat.le_trans cellFloor.2 (Nat.mul_le_mul_right _
+    (Nat.sub_le_sub_right (ofMillis_le_ofMillis.mpr genesisAdmitted) 999))⟩
+
 /-- The measured keeper quiet interval covers the prior serving lease after endpoint rounding. -/
 theorem keeper_quiet_claim_expires_the_predecessor
     (shared : Assumptions params env crashRestart storage objectStore deterministic)
@@ -18,8 +29,8 @@ theorem keeper_quiet_claim_expires_the_predecessor
       (env.monotonicReading predecessor now) params.servingLease.microseconds)
     (observed : quietMs ≤ keeperReading (env.monotonicReading keeper) grantMs -
       keeperReading (env.monotonicReading keeper) quietSinceMs)
-    (floor : Serve.Lease.quietFloorCoversLease params.servingLease.microseconds params.rateErrorPpm
-      ((ofMillis quietMs).microseconds - 999)) : now < (ofMillis grantMs).microseconds := by
+    (floor : KeeperQuietCoversLease params.servingLease params.rateErrorPpm quietMs) :
+    now < (ofMillis grantMs).microseconds := by
   have ordered := ofMillis_le_ofMillis.mpr quietBeforeGrant
   have keeperMonotone := (shared.aRate keeper _ _ ordered).1
   have covers : (ofMillis quietMs).microseconds - 999 ≤
@@ -37,11 +48,19 @@ theorem keeper_quiet_claim_expires_the_predecessor
 theorem whole_millisecond_keeper_floor_accounts_for_rounding :
     Serve.Lease.quietFloorCoversLease Params.defaultServingLease.microseconds Params.defaultRateErrorPpm
         (ofMillis 30061).microseconds ∧
-      ¬ Serve.Lease.quietFloorCoversLease Params.defaultServingLease.microseconds Params.defaultRateErrorPpm
-        ((ofMillis 30061).microseconds - 999) ∧
-      Serve.Lease.quietFloorCoversLease Params.defaultServingLease.microseconds Params.defaultRateErrorPpm
-        ((ofMillis 30062).microseconds - 999) := by
-  unfold Serve.Lease.quietFloorCoversLease Params.defaultRateErrorPpm Params.defaultServingLease ofMillis
+      ¬ KeeperQuietCoversLease Params.defaultServingLease Params.defaultRateErrorPpm 30061 ∧
+      KeeperQuietCoversLease Params.defaultServingLease Params.defaultRateErrorPpm 30062 := by
+  unfold KeeperQuietCoversLease Serve.Lease.quietFloorCoversLease
+    Params.defaultRateErrorPpm Params.defaultServingLease ofMillis
+  decide
+
+theorem ten_second_keeper_floor_can_leave_default_lease_live :
+    let quietMs := 10000
+    ¬ KeeperQuietCoversLease Params.defaultServingLease Params.defaultRateErrorPpm quietMs ∧
+      keeperReading id quietMs - keeperReading id 0 = quietMs ∧
+      Serve.Lease.valid 0 (ofMillis quietMs).microseconds Params.defaultServingLease.microseconds := by
+  unfold KeeperQuietCoversLease Serve.Lease.quietFloorCoversLease Serve.Lease.valid
+    Params.defaultRateErrorPpm Params.defaultServingLease
   decide
 
 end RTDB.System.Assumptions
