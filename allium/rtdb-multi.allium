@@ -57,8 +57,9 @@ value ReaderLease {
     -- A reader's, worker's or cache's claim, until `expires`, on the catalog roots it holds and the key generations it reads them with.
     -- A session writes leases only in its database's lease register: it adds, renews and ends its own, and never deletes a register revision.
     -- A scratch residence leases the root it installed and renews at a third of the lease's length until it closes, then ends the lease; a lease it cannot end lapses at its expiry.
-    -- A read leases lazily: one that finishes within half of collectionGrace of the root it read takes no lease, and one still running then takes one.
-    -- A node holds one session per root it reads, shared by every read of that root, and ends it once the last of them finishes.
+    -- A read leases lazily: it uses its root's files unleased until half of collectionGrace past an instant at which the root was known current, and a read still running then leases the root and re-checks that it is registered, refused as unavailable (`rtdb/root-collected`) if it went first.
+    -- A node holds one session per claim, a root and its key generations, shared by every long read of that claim; the first read past its deadline lands it, and the last to finish ends it.
+    -- See: node/src/multi_serving.rs, node/src/serving/root_lease.rs
     -- See: storage/src/reclaim/key_ledger.rs, db/src/multi/scratch_lease.rs
     session: String
     expires: Timestamp
