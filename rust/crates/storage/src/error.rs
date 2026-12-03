@@ -76,6 +76,11 @@ pub enum Error {
     ErasedUnderView,
     #[error("the read lease expired at its {cutoff} cutoff")]
     ReadLeaseExpired { cutoff: LeaseCutoff },
+    #[error("unit {key} does not open: {reason}")]
+    CorruptUnit { key: String, reason: String },
+    /// The key generation the unit is sealed under has been destroyed, so its plaintext is gone.
+    #[error("unit {key} was sealed under destroyed generation {generation}")]
+    UnitErased { key: String, generation: u64 },
     #[error("{upload}; multipart abort also failed: {abort}")]
     MultipartAbort { #[source] upload: Box<Error>, abort: Box<Error> },
 }
@@ -94,7 +99,7 @@ impl From<Error> for rtdb_types::Anomaly {
             Error::MemoryLimit { .. } => Some(AnomalyKind::ResourceExhausted),
             Error::MessageTooLarge { .. } => Some(AnomalyKind::ConfigurationLimitExceeded),
             Error::MissingObject(_) => Some(AnomalyKind::MissingObject),
-            Error::InvalidRange { .. } => Some(AnomalyKind::CorruptObject),
+            Error::InvalidRange { .. } | Error::CorruptUnit { .. } => Some(AnomalyKind::CorruptObject),
             Error::ReadLeaseExpired { cutoff: LeaseCutoff::Clocked } => Some(AnomalyKind::ReadExpired),
             _ => None,
         };
@@ -125,6 +130,8 @@ impl From<Error> for rtdb_types::Anomaly {
             Error::Remote { key, .. } => (Category::Unavailable, "rtdb.storage/remote", serde_json::json!({"key": key})),
             Error::Deposed { epoch, promised } => (Category::Conflict, "rtdb.storage/deposed", serde_json::json!({"epoch": epoch, "promised": promised})),
             Error::PermissionDenied { key, .. } => (Category::Forbidden, "rtdb.storage/permission-denied", serde_json::json!({"key": key})),
+            Error::CorruptUnit { key, .. } => (Category::Fault, "rtdb.storage/corrupt-unit", serde_json::json!({"key": key})),
+            Error::UnitErased { key, generation } => (Category::Forbidden, "rtdb/unit-erased", serde_json::json!({"key": key, "generation": generation})),
             Error::ErasedUnderView => (Category::Forbidden, "rtdb/erased-under-view", serde_json::json!({})),
             Error::ReadLeaseExpired { cutoff: LeaseCutoff::Clocked } => (Category::Unavailable, "rtdb.storage/read-lease-expired", serde_json::json!({})),
             // The provider withdrew the serving view, as when a placement moves; the read is closed rather than late.

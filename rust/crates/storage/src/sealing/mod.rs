@@ -1,6 +1,7 @@
 //! Sealed immutable objects with provider-owned data key slots.
 
 pub mod cipher;
+pub mod unit;
 mod classic;
 mod delivery;
 mod publication;
