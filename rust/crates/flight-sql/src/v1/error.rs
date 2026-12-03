@@ -1,5 +1,5 @@
 use prost::Message;
-use rtdb_tx::transact::REQUIREMENT_FAILED;
+use rtdb_tx::transact::{LATE_DURABILITY, REQUIREMENT_FAILED};
 use rtdb_types::{Anomaly, AnomalyCategory as Native};
 use tonic::{Code, Status, metadata::MetadataValue};
 
@@ -160,7 +160,7 @@ pub(super) fn detail(native: Anomaly) -> Error {
         | "rtdb/window-expired" | "rtdb/timed-transaction-refused"
         | "rtdb/funded-appointment" | "rtdb/funding-kernel-unavailable"
         | "rtdb/already-present" | "rtdb/count-constraint" | "rtdb/grouped-count-constraint"
-        | REQUIREMENT_FAILED => {
+        | REQUIREMENT_FAILED | LATE_DURABILITY => {
             native.code.as_str()
         }
         _ => code(category),
@@ -269,6 +269,14 @@ mod tests {
             assert_eq!(status.code(), grpc);
             assert_eq!(Error::decode(bytes).unwrap().code, code);
         }
+    }
+
+    #[test]
+    fn a_late_durability_refusal_keeps_its_code_in_a_receipt() {
+        let refusal = Anomaly::new(Native::Conflict, LATE_DURABILITY, "Durable too late");
+        let detail = detail(refusal);
+        assert_eq!(detail.code, LATE_DURABILITY);
+        assert_eq!(detail.category, Category::Conflict as i32);
     }
 
     #[cfg(feature = "multi")]

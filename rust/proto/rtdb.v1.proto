@@ -639,6 +639,8 @@ enum AnomalyCategory {
 message Error {
   AnomalyCategory category = 1;
   // A failed Transact requirement uses conflict / rtdb/requirement-failed.
+  // A funded original whose durability signed time places past its journal
+  // cutoff is refused with conflict / rtdb.clock/late-durability.
   string code = 2;
   string message = 3;
   optional string feature = 4;
