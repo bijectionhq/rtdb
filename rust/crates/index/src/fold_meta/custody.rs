@@ -115,6 +115,22 @@ impl CustodyGroup {
     /// they only order; its placements keep the bases their protected rows and commitments name.
     /// The child settles nothing of the releases still live at the fork, which the parent's carriers deliver; it holds
     /// them as drained, so its own revocation does not wait on them.
+    /// [`CustodyGroup::in_child`] for a fork at the parent's cut `(position, time)` below its basis root: `None` for a
+    /// group created after the cut, and a group revoked after it is live in the child.
+    /// Its reservations and terminal releases are kept whatever their time: each only refuses a reuse of its placement.
+    pub(super) fn in_child_at(&self, incarnation: [u8; 16], position: u64, time: Timestamp) -> Option<Self> {
+        let after = |basis: Option<Basis>, at: Option<Timestamp>| {
+            basis.is_some_and(|basis| basis.position() > position) || at.is_some_and(|at| at > time)
+        };
+        if after(self.created, self.created_at) { return None; }
+        let mut child = self.in_child(incarnation);
+        if after(self.revoked, self.revoked_at) {
+            child.revoked = None;
+            child.revoked_at = None;
+        }
+        Some(child)
+    }
+
     pub(super) fn in_child(&self, incarnation: [u8; 16]) -> Self {
         let rebase = |basis: Basis| Basis::new(incarnation, basis.position());
         let releases = self.releases.iter().filter(|(_, release)| release.phase.terminal())

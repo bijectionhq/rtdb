@@ -396,6 +396,23 @@ pub struct Ancestor {
     pub incarnation: [u8; 16],
     pub forked_at: u64,
     pub applied: u64,
+    /// Where the cursor started, at the fork from this ancestor's line: a fork at a cut below its root rewinds every
+    /// inherited cursor here, since the erases its holder wrote for notices after it may be above the cut.
+    #[serde(default)]
+    pub start: u64,
+}
+
+/// A fork at a cut below its basis root: the events of every file the catalog admitted at or before `at`, the root's
+/// position, are visible only at or below `system_time`, the cut's, which `position` names in the parent's log.
+/// A file the incarnation admitted later is its own and uncapped; its compaction applies the cap while reading the
+/// capped inputs, so an output is never capped.
+/// The cap hides the erase markers above the cut too, so the fork's erasure cursor starts at `position`, and it applies
+/// every notice the parent wrote after it, those already in the root included.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ForkCap {
+    pub at: u64,
+    pub position: u64,
+    pub system_time: Timestamp,
 }
 
 /// The most history a database may keep versions for in its current files.
@@ -451,6 +468,10 @@ pub struct FoldMeta {
     ancestors: Vec<Ancestor>,
     #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
     fork_pins: Map<[u8; 16], PinnedRoot>,
+    /// The caps of the forks this incarnation descends from at a cut below their basis root, until every file they
+    /// cap has been rewritten.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    fork_caps: Vec<ForkCap>,
     /// The legal deadline of each erase whose deadline the head has not passed, by position.
     #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
     erase_by: Map<u64, Timestamp>,
@@ -469,7 +490,7 @@ impl FoldMeta {
             lineage: None, store_history_floor: None, last_store_reading: None, store_writer_fences: Map::new(),
             definitions: Map::new(), custody: Map::new(), custody_transfers: Map::new(), inherited_custody: None,
             latest_custody_revocation: None, used_custody_placements: imbl::OrdSet::new(), scoped_holds: Map::new(), store_holds: Map::new(),
-            attached: Map::new(), format_floor: 0, grants: Map::new(), history_window_micros: 0, ancestors: Vec::new(), fork_pins: Map::new(), erase_by: Map::new(), erasures_closed_through: None, changed_catalog: None,
+            attached: Map::new(), format_floor: 0, grants: Map::new(), history_window_micros: 0, ancestors: Vec::new(), fork_pins: Map::new(), fork_caps: Vec::new(), erase_by: Map::new(), erasures_closed_through: None, changed_catalog: None,
             limits: FoldMetaLimits::default(),
         }
     }
@@ -499,16 +520,37 @@ impl FoldMeta {
         match self.history_window_micros { 0 => DEFAULT_HISTORY_WINDOW, _ => self.history_window() }
     }
 
-    /// A fork child's ancestors: `parent`, whose erasure notices after the fork position `at` it has yet to apply, then
-    /// the parent's own ancestors with the notices the parent had applied by `at`, which the child's copy holds.
-    pub fn with_ancestors(mut self, parent: [u8; 16], at: u64, parent_meta: &FoldMeta) -> Self {
-        self.ancestors = std::iter::once(Ancestor { incarnation: parent, forked_at: at, applied: at })
-            .chain(parent_meta.ancestors.iter().copied())
+    /// A fork child's ancestors: `parent`, whose erasure notices after `from` it has yet to apply, then the parent's own.
+    /// A fork at its root, `from == at`, keeps the parent's cursors: the child's copy holds every erase the parent had
+    /// applied by `at`. A fork at a cut below it rewinds each to where it started, since the cap may hide the erase the
+    /// parent wrote for a notice; applying a notice again is idempotent.
+    pub fn with_ancestors(mut self, parent: [u8; 16], at: u64, from: u64, parent_meta: &FoldMeta) -> Self {
+        let rewind = from < at;
+        self.ancestors = std::iter::once(Ancestor { incarnation: parent, forked_at: at, applied: from, start: from })
+            .chain(parent_meta.ancestors.iter().map(|ancestor| match rewind {
+                true => Ancestor { applied: ancestor.start, ..*ancestor },
+                false => *ancestor,
+            }))
             .collect();
         self
     }
 
     pub fn ancestors(&self) -> &[Ancestor] { &self.ancestors }
+
+    pub fn fork_caps(&self) -> &[ForkCap] { &self.fork_caps }
+
+    /// The system time above which the events of a file the catalog admitted at `admitted` are invisible here: the
+    /// lowest cap of a fork whose basis root holds the file. `None` for a file of this incarnation's own.
+    pub fn inherited_cap(&self, admitted: Pos) -> Option<Timestamp> {
+        self.fork_caps.iter().filter(|cap| admitted.0 <= cap.at).map(|cap| cap.system_time).min()
+    }
+
+    /// This fold once no file a cap at or below `at` names remains: each such cap is dropped.
+    pub fn materialized_through(&self, at: u64) -> Self {
+        let mut next = self.clone();
+        next.fork_caps.retain(|cap| cap.at > at);
+        next
+    }
 
     /// Raises the format floor to `version`; a floor never falls, so a lower `version` leaves it where it is.
     pub fn raise_format_floor(&self, version: u32) -> Self {

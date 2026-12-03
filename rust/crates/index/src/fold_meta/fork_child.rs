@@ -2,18 +2,25 @@ use std::sync::Arc;
 
 use rtdb_types::{Anomaly, Result, kernel::Lineage, rtdb_v1::Basis};
 
-use super::{Cut, Defined, FoldMeta, FoldMetaLimits, Map};
+use super::{Cut, Defined, FoldMeta, FoldMetaLimits, ForkCap, Map};
 
 impl FoldMeta {
-    /// A fork child's fold metadata at the pinned position `at`, from `parent`'s at the pinned root.
+    /// A fork child's fold metadata at the pinned position `at`, from `parent`'s at the pinned root, as of `cut`: the
+    /// parent's cut the child forks at, at or below `at`, or the root itself when `None`.
     ///
-    /// The child carries what describes the rows it inherits: (1) table definitions, custody groups and their placements,
-    /// the store history floor and last store reading, the format floor and the history window.
+    /// The child carries what describes the rows it inherits: (1) table definitions and custody groups as they stood
+    /// at the cut's system time, the custody placements used, the store history floor and last store reading, the
+    /// format floor and the history window.
+    /// The placements, the store floor and reading and the format floor are not versioned, so the child takes the
+    /// root's: each only refuses more than the cut's would have.
     /// It starts fresh with what belongs to the parent's incarnation or tenure: (2) its head, lineage, store-writer
     /// fences, custody transfers, scoped and Store holds, attached databases, grants, fork pins and its erases' deadlines.
-    /// It derives (3) its ancestors from the parent's.
+    /// It derives (3) its ancestors from the parent's, the parent's cursor at the cut's position, so it applies every
+    /// erasure notice the parent wrote after the cut, those inside the root included, whose markers the cap hides; and
+    /// the parent's fork caps, with the cut's own when it is below the root.
     pub fn fork_child(
-        parent: &FoldMeta, parent_id: [u8; 16], child: [u8; 16], at: u64, lineage: Lineage, limits: FoldMetaLimits,
+        parent: &FoldMeta, parent_id: [u8; 16], child: [u8; 16], at: u64, cut: Option<Cut>, lineage: Lineage,
+        limits: FoldMetaLimits,
     ) -> Result<Self> {
         let FoldMeta {
             head, // (2), but its system time is the child's cut's
@@ -35,6 +42,7 @@ impl FoldMeta {
             history_window_micros, // (1)
             ancestors: _, // (3)
             fork_pins: _, // (2)
+            fork_caps, // (3)
             erase_by: _, // (2): the parent's erases before the fork are absent from the copy
             erasures_closed_through: _, // (2)
             changed_catalog: _, // (2)
@@ -43,18 +51,33 @@ impl FoldMeta {
         if head.basis.position() > at {
             return Err(Anomaly::fault("rtdb/fork-past-pin", "The pinned root's fold metadata runs past the pinned position"));
         }
+        if let Some(cut) = cut
+            && (cut.basis.incarnation() != parent_id || cut.basis.position() > at || cut.system_time > head.system_time)
+        {
+            return Err(Anomaly::incorrect("rtdb/fork-past-root", "A fork's cut must be the parent's, at or below its basis root"));
+        }
+        // A cut at the root's own head caps nothing.
+        let cap = cut.filter(|cut| cut.system_time < head.system_time)
+            .map(|cut| ForkCap { at, position: cut.basis.position(), system_time: cut.system_time });
         // A definition's basis only orders it against the child's own bases, which name the child's incarnation.
         let rebase = |basis: Basis| Basis::new(child, basis.position());
-        let definitions = definitions.iter().map(|(table, history)| {
-            let history = history.iter().map(|defined| {
+        let definitions = definitions.iter().filter_map(|(table, history)| {
+            let history = history.iter().filter(|defined| cap.is_none_or(|cap| defined.set_by(cap.system_time))).map(|defined| {
                 let mut defined = Defined { basis: rebase(defined.basis), ..defined.clone() };
                 defined.carried.index_since.values_mut().for_each(|since| *since = rebase(*since));
                 defined
             }).collect::<Vec<_>>();
-            (table.clone(), Arc::new(history))
+            (!history.is_empty()).then(|| (table.clone(), Arc::new(history)))
         }).collect::<Map<_, _>>();
-        let custody = custody.iter().map(|(group, record)| (*group, Arc::new(record.in_child(child)))).collect::<Map<_, _>>();
-        let fresh = FoldMeta::new(child).with_lineage(lineage).with_ancestors(parent_id, at, parent).with_limits(limits);
+        let custody = custody.iter().filter_map(|(group, record)| {
+            let record = match cap {
+                Some(cap) => record.in_child_at(child, cap.position, cap.system_time)?,
+                None => record.in_child(child),
+            };
+            Some((*group, Arc::new(record)))
+        }).collect::<Map<_, _>>();
+        let fork_caps = fork_caps.iter().copied().chain(cap).collect::<Vec<_>>();
+        let fresh = FoldMeta::new(child).with_lineage(lineage).with_ancestors(parent_id, at, cap.map_or(at, |cap| cap.position), parent).with_limits(limits);
         let meta = FoldMeta {
             store_history_floor: *store_history_floor,
             last_store_reading: *last_store_reading,
@@ -63,6 +86,7 @@ impl FoldMeta {
             used_custody_placements: used_custody_placements.clone(),
             format_floor: fresh.format_floor.max(*format_floor),
             history_window_micros: *history_window_micros,
+            fork_caps,
             ..fresh
         };
         meta.advance(Cut { basis: Basis::new(child, at), system_time: head.system_time })
@@ -77,6 +101,7 @@ mod tests {
     };
 
     use super::*;
+    use crate::fold_meta::ForkCap;
     use crate::fold_meta::{BranchTable, CustodyGroupAt, CustodyOccurrence, CustodyTarget, FoldMetaEffect};
 
     const PARENT: [u8; 16] = [1; 16];
@@ -116,7 +141,7 @@ mod tests {
     #[test]
     fn a_fork_child_carries_the_parents_definitions_custody_floors_and_window_and_starts_its_own_tenure_fresh() -> Result<()> {
         let parent = parent()?;
-        let child = FoldMeta::fork_child(&parent, PARENT, CHILD, 3, lineage(3), FoldMetaLimits::default())?;
+        let child = FoldMeta::fork_child(&parent, PARENT, CHILD, 3, None, lineage(3), FoldMetaLimits::default())?;
         let table = TableRef::new("public", "docs");
 
         assert_eq!(child.head(), Cut { basis: Basis::new(CHILD, 3), system_time: Timestamp(300) });
@@ -134,7 +159,7 @@ mod tests {
         assert_eq!(child.format_floor(), 3);
         assert_eq!(child.history_window(), std::time::Duration::from_micros(5));
         assert_eq!(child.lineage(), Some(lineage(3)));
-        assert_eq!(child.ancestors(), [crate::fold_meta::Ancestor { incarnation: PARENT, forked_at: 3, applied: 3 }]);
+        assert_eq!(child.ancestors(), [crate::fold_meta::Ancestor { incarnation: PARENT, forked_at: 3, applied: 3, start: 3 }]);
 
         let placed = child.custody_placement_at([5; 16], PLACEMENT, child.head().basis)?.and_then(|entry| entry.occurrence);
         assert_eq!(placed.map(|occurrence| occurrence.written), Some(Basis::new(PARENT, 1)),
@@ -152,7 +177,7 @@ mod tests {
     #[test]
     fn a_fork_child_keys_inherited_custody_by_its_origin_and_its_own_by_itself() -> Result<()> {
         let parent = parent()?;
-        let child = FoldMeta::fork_child(&parent, PARENT, CHILD, 3, lineage(3), FoldMetaLimits::default())?
+        let child = FoldMeta::fork_child(&parent, PARENT, CHILD, 3, None, lineage(3), FoldMetaLimits::default())?
             .advance(Cut { basis: Basis::new(CHILD, 4), system_time: Timestamp(400) })?
             .apply(FoldMetaEffect::CreateCustodyGroup { group: [7; 16] })?
             .apply(FoldMetaEffect::RevokeCustodyGroup { group: [5; 16] })?;
@@ -165,8 +190,65 @@ mod tests {
 
     #[test]
     fn a_pinned_root_whose_fold_runs_past_the_pin_is_refused() -> Result<()> {
-        let refused = FoldMeta::fork_child(&parent()?, PARENT, CHILD, 2, lineage(2), FoldMetaLimits::default()).unwrap_err();
+        let refused = FoldMeta::fork_child(&parent()?, PARENT, CHILD, 2, None, lineage(2), FoldMetaLimits::default()).unwrap_err();
         assert_eq!(refused.code, "rtdb/fork-past-pin");
+        Ok(())
+    }
+
+    #[test]
+    fn a_fork_at_a_cut_below_its_root_takes_definitions_and_custody_as_of_the_cut_and_caps_what_it_inherits() -> Result<()> {
+        let parent = parent()?;
+        let child = FoldMeta::fork_child(&parent, PARENT, CHILD, 3, Some(timed(1, 150)), lineage(3), FoldMetaLimits::default())?;
+        let table = TableRef::new("public", "docs");
+
+        assert_eq!(child.head(), Cut { basis: Basis::new(CHILD, 3), system_time: Timestamp(300) }, "the child continues from the root");
+        assert_eq!(child.table(&table).map(|definition| definition.generation), Some(1), "a DDL after the cut does not reach the child");
+        assert_eq!(child.custody_group_at([6; 16], Timestamp(300)), Some(CustodyGroupAt::Live), "a revocation after the cut does not either");
+        assert_eq!(child.fork_caps(), [ForkCap { at: 3, position: 1, system_time: Timestamp(150) }]);
+        assert_eq!(child.inherited_cap(Pos(3)), Some(Timestamp(150)), "a file the root holds is capped at the cut");
+        assert_eq!(child.inherited_cap(Pos(4)), None, "a file the child admits is its own");
+        assert_eq!(child.ancestors(), [crate::fold_meta::Ancestor { incarnation: PARENT, forked_at: 3, applied: 1, start: 1 }],
+            "the child applies every notice after the cut, those already in the root included");
+        assert_eq!(child.history_window(), parent.history_window());
+        assert_eq!(child.materialized_through(3).fork_caps(), []);
+        Ok(())
+    }
+
+    #[test]
+    fn a_fork_at_the_roots_own_head_caps_nothing() -> Result<()> {
+        let child = FoldMeta::fork_child(&parent()?, PARENT, CHILD, 3, Some(timed(3, 300)), lineage(3), FoldMetaLimits::default())?;
+        assert_eq!(child.fork_caps(), []);
+        Ok(())
+    }
+
+    #[test]
+    fn a_cut_above_the_root_or_of_another_incarnation_is_refused() -> Result<()> {
+        let parent = parent()?;
+        for cut in [timed(4, 300), Cut { basis: Basis::new(CHILD, 1), system_time: Timestamp(100) }, timed(2, 301)] {
+            let refused = FoldMeta::fork_child(&parent, PARENT, CHILD, 3, Some(cut), lineage(3), FoldMetaLimits::default()).unwrap_err();
+            assert_eq!(refused.code, "rtdb/fork-past-root");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_grandchild_of_a_capped_child_keeps_the_childs_cap_beside_its_own() -> Result<()> {
+        const GRANDCHILD: [u8; 16] = [3; 16];
+        let child = FoldMeta::fork_child(&parent()?, PARENT, CHILD, 3, Some(timed(1, 150)), lineage(3), FoldMetaLimits::default())?
+            .advance(Cut { basis: Basis::new(CHILD, 4), system_time: Timestamp(400) })?
+            .advance(Cut { basis: Basis::new(CHILD, 5), system_time: Timestamp(500) })?;
+        let cut = Cut { basis: Basis::new(CHILD, 4), system_time: Timestamp(400) };
+        let grandchild = FoldMeta::fork_child(&child, CHILD, GRANDCHILD, 5, Some(cut), lineage(5), FoldMetaLimits::default())?;
+        assert_eq!(grandchild.fork_caps(), [
+            ForkCap { at: 3, position: 1, system_time: Timestamp(150) }, ForkCap { at: 5, position: 4, system_time: Timestamp(400) },
+        ]);
+        assert_eq!(grandchild.inherited_cap(Pos(2)), Some(Timestamp(150)), "a file from the grandparent keeps the lower cap");
+        assert_eq!(grandchild.inherited_cap(Pos(4)), Some(Timestamp(400)), "a file the child admitted takes the grandchild's");
+        assert_eq!(grandchild.inherited_cap(Pos(6)), None);
+        assert_eq!(grandchild.ancestors(), [
+            crate::fold_meta::Ancestor { incarnation: CHILD, forked_at: 5, applied: 4, start: 4 },
+            crate::fold_meta::Ancestor { incarnation: PARENT, forked_at: 3, applied: 1, start: 1 },
+        ], "each inherited cursor rewinds to where it started");
         Ok(())
     }
 }
