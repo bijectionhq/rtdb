@@ -755,6 +755,16 @@
       "name": "tlc-rtdb-reclaim-checkpoint-metadata-truncated-hold",
       "config": "verification/tla/RTDBReclaim-checkpoint-metadata-truncated-hold.cfg",
       "violation": "AdmittedMetadataPresent"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-recovery-reopen-witness",
+      "config": "verification/tla/RTDBReclaim-recovery-reopen-witness.cfg",
+      "violation": "action:NeverOpensAfterEarlierRecovery"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-handoff-after-prior-settlement-witness",
+      "config": "verification/tla/RTDBReclaim-handoff-after-prior-settlement-witness.cfg",
+      "violation": "action:NeverCopiesAfterOrphanSettlement"
     }
   ]
 }

@@ -119,12 +119,14 @@ Needs(c) == (IF c = 0 THEN {"old", "shared"} ELSE {"new", "shared"})
     \cup (IF c = 1 /\ RecoveryProfile THEN {"new-root"} ELSE {})
 ReplacementObjects == Needs(1) \ Needs(0)
 HandoffCover(c) == IF Profile = "handoff-residence" THEN Names ELSE Needs(c)
-HandoffNeeds == IF handoff.hold = 2 THEN {} ELSE HandoffCover(handoff.hold)
+HandoffNeeds == handoff.cover
 HandoffRetirementCover == IF Mutation = "handoff-ignores-inherited" THEN HandoffNeeds \ {"inherited-pack"}
     ELSE HandoffNeeds
 DurableRecoveryNeeds == IF Serving THEN UNION {Needs(c) : c \in ledger.recovery} ELSE {}
 AdmittedRecoveryNeeds == IF state.activeRecovery \in 0..1 THEN Needs(state.activeRecovery) ELSE {}
 RecoveryNeeds == DurableRecoveryNeeds \cup AdmittedRecoveryNeeds
+RecoveryInventoryNeeds == IF RecoveryProfile
+    THEN UNION {Needs(cut) : cut \in state.recoveryImages} ELSE {}
 RecoveryNeedsBody == 0 \in ledger.recovery \/ state.activeRecovery = 0
 CatalogReadAllowed(c, floor) == floor = 0 \/ (c \in CatalogCuts /\ floor <= c)
 CatalogFloorHold == IF catalogFloor.readPhase = "held" THEN
@@ -151,6 +153,7 @@ ReachWithoutFork == IF MetadataProfile THEN MetadataReach ELSE
     \cup (IF SecondReaderNeedsOld /\ Mutation # "ignore-second-reader" THEN Needs(0) ELSE {})
     \cup (IF hold = "live" THEN {"old"} ELSE {})
     \cup (IF ledger.producer \/ DetachedRoot THEN {"orphan"} ELSE {})
+    \cup RecoveryInventoryNeeds
     \cup HandoffRetirementCover
     \cup CatalogFloorHold
     \cup (IF CatalogAdmitted THEN Needs(catalog.stamp) ELSE {})
@@ -186,7 +189,7 @@ Init ==
              grantUnder |-> 0,
              orphanGrantEpoch |-> 0,
              handoff |-> [phase |-> "idle", selected |-> 2, hold |-> 2, reading |-> FALSE,
-                          copied |-> FALSE, durable |-> FALSE, cancelledWithRead |-> FALSE,
+                          cover |-> {}, copied |-> FALSE, durable |-> FALSE, cancelledWithRead |-> FALSE,
                           orphanRemovedDuringRead |-> FALSE],
              catalog |-> [received |-> 0, transactionHead |-> 0, floor |-> 0,
                           capture |-> 0, stamp |-> 0, readState |-> "idle"],
@@ -204,6 +207,7 @@ Init ==
              stalePublication |-> FALSE,
              bodyIO |-> "idle",
              activeRecovery |-> 2,
+             recoveryImages |-> (IF RecoveryProfile THEN {0} ELSE {}),
              recoveredAfterCollection |-> FALSE,
              finishedRecovery |-> FALSE,
              cutFloor |-> 0,
@@ -301,6 +305,7 @@ Publish ==
     /\ (~RecoveryProfile \/ Needs(1) \subseteq present
         \/ (Mutation = "publish-incomplete-checkpoint" /\ "new-root" \in present))
     /\ state' = [state EXCEPT !.head = 1,
+                         !.recoveryImages = IF RecoveryProfile THEN @ \cup {1} ELSE @,
                          !.namingEpoch = IF Mutation = "reuse-naming-epoch" THEN @ ELSE 1,
                          !.ledger = [ledger EXCEPT !.recovery = IF PrefixProfile \/ TransportProfile THEN @ ELSE @ \cup {1},
                                                    !.version = @ + 1]]
@@ -491,15 +496,17 @@ DrainBodyIO ==
 
 AdmitRecovery(cut) ==
     /\ (Profile = "residence" \/ RecoveryProfile \/ ResidenceReplay) /\ Serving
-    /\ state.activeRecovery = 2 /\ ~state.finishedRecovery
-    /\ \/ cut \in ledger.recovery /\ ledger.floor <= cut
-       \/ Mutation = "select-checkpoint-below-floor" /\ cut < ledger.floor
+    /\ state.activeRecovery = 2 /\ (~state.finishedRecovery \/ RecoveryProfile)
+    /\ cut \in (IF RecoveryProfile THEN state.recoveryImages ELSE ledger.recovery)
+    /\ (ledger.floor <= cut \/ (RecoveryProfile /\ Mutation = "select-checkpoint-below-floor"))
     /\ Needs(cut) \subseteq present \ ledger.granted
-    /\ state' = [state EXCEPT !.activeRecovery = cut, !.ledger.version = @ + 1]
+    /\ state' = [state EXCEPT !.activeRecovery = cut,
+        !.ledger.version = IF RecoveryProfile THEN @ ELSE @ + 1]
 
 CompletedRecovery(releasePrior, reopened) ==
     [state EXCEPT !.activeRecovery = 2, !.finishedRecovery = TRUE, !.recoveredAfterCollection = reopened,
-        !.ledger = IF releasePrior THEN ReleasePriorRecovery ELSE [ledger EXCEPT !.version = @ + 1]]
+        !.ledger = IF releasePrior THEN ReleasePriorRecovery
+                   ELSE IF RecoveryProfile THEN ledger ELSE [ledger EXCEPT !.version = @ + 1]]
 
 FinishRecovery(releasePrior) ==
     /\ state.activeRecovery \in 0..1
@@ -572,14 +579,25 @@ WriteRecoveryObject(x) ==
     /\ x \in ReplacementObjects \ present
     /\ state' = [state EXCEPT !.present = @ \cup {x}]
 
+WithdrawRecoveryAdvertisement ==
+    /\ 0 \in state.recoveryImages /\ 0 \notin ledger.recovery
+    /\ state' = [state EXCEPT !.recoveryImages = @ \ {0}]
+
+RecoveryCollectionNext ==
+    \/ Publish \/ ReleaseRecovery \/ WithdrawRecoveryAdvertisement \/ Trim
+    \/ FinishRecovery(FALSE) \/ OpenRecoveryCheckpoint \/ EndSession
+    \/ \E cut \in 0..head : AdmitRecovery(cut)
+    \/ \E x \in Names : WriteRecoveryObject(x) \/ Collect(x) \/ Delete(x) \/ Settle(x)
+
 AdmitHandoff(c) ==
     /\ HandoffProfile
     /\ handoff.phase = "idle"
     /\ c <= head
     /\ Needs(c) \subseteq present
-    /\ (HandoffCover(c) \cap ledger.granted = {} \/ Mutation = "handoff-admits-granted-source")
-    /\ state' = [state EXCEPT !.handoff = [handoff EXCEPT !.phase = "copying", !.selected = c,
-            !.hold = IF Mutation = "handoff-holds-wrong-cut" THEN 1 - c ELSE c],
+    /\ (HandoffCover(c) \cap ledger.granted \cap present = {} \/ Mutation = "handoff-admits-granted-source")
+    /\ LET heldCut == IF Mutation = "handoff-holds-wrong-cut" THEN 1 - c ELSE c
+       IN state' = [state EXCEPT !.handoff = [handoff EXCEPT !.phase = "copying", !.selected = c,
+            !.hold = heldCut, !.cover = HandoffCover(heldCut) \cap present],
         !.ledger = [ledger EXCEPT !.version = @ + 1]]
 
 BeginHandoffRead ==
@@ -602,20 +620,21 @@ PublishHandoff ==
     /\ ~handoff.reading
     /\ Mutation # "handoff-omits-publication"
     /\ (handoff.durable \/ (handoff.copied /\ Mutation = "handoff-publishes-staged"))
-    /\ state' = [state EXCEPT !.handoff = [handoff EXCEPT !.phase = "published", !.hold = 2],
+    /\ state' = [state EXCEPT !.handoff = [handoff EXCEPT !.phase = "published", !.hold = 2, !.cover = {}],
         !.ledger = [ledger EXCEPT !.version = @ + 1]]
 
 CancelHandoff ==
     /\ handoff.phase = "copying"
     /\ state' = [state EXCEPT !.handoff = [handoff EXCEPT !.phase = "closing",
         !.hold = IF Mutation = "handoff-releases-before-drain" THEN 2 ELSE @,
+        !.cover = IF Mutation = "handoff-releases-before-drain" THEN {} ELSE @,
         !.cancelledWithRead = handoff.reading],
         !.ledger = [ledger EXCEPT !.version = @ + 1]]
 
 DrainHandoff ==
     /\ handoff.phase = "closing"
     /\ ~handoff.reading
-    /\ state' = [state EXCEPT !.handoff = [handoff EXCEPT !.phase = "cancelled", !.hold = 2],
+    /\ state' = [state EXCEPT !.handoff = [handoff EXCEPT !.phase = "cancelled", !.hold = 2, !.cover = {}],
         !.ledger = [ledger EXCEPT !.version = @ + 1]]
 
 HandoffNext ==
@@ -737,10 +756,10 @@ NextAt(applied) ==
     \/ PrepareFork \/ VerifyForkInventory \/ PublishFork \/ CancelForkPreparation
     \/ BeginBodyIO \/ DrainBodyIO \/ DisposeResidence \/ RetargetFork \/ SettleResidence
     \/ \E cut \in 0..1 : AdmitRecovery(cut)
-    \/ FinishRecovery(FALSE) \/ OpenRecoveryCheckpoint \/ OpenCurrentQuery \/ CloseCurrentQuery \/ AdvanceCutFloor
+    \/ FinishRecovery(FALSE) \/ OpenCurrentQuery \/ CloseCurrentQuery \/ AdvanceCutFloor
     \/ \E x \in Names : CopyForkName(x)
     \/ \E e \in 1..term : PrepareGrant(e)
-    \/ \E x \in Names : Collect(x) \/ Delete(x) \/ Settle(x) \/ WriteRecoveryObject(x)
+    \/ \E x \in Names : Collect(x) \/ Delete(x) \/ Settle(x)
 
 StartCacheLoad ==
     /\ cache.generation = 0
@@ -1351,6 +1370,7 @@ Next == CASE Profile = "cache" -> CacheNext
           [] ReferenceProfile -> ReferenceManifestNext
           [] SharedProfile -> SharedReferenceNext
           [] OffloadedProfile -> OffloadedNext
+          [] RecoveryProfile -> RecoveryCollectionNext
           [] HandoffProfile -> HandoffNext
           [] OTHER -> NextAt(1)
 
@@ -1499,6 +1519,8 @@ TypeOK ==
     /\ sharedReferences.startRevision \in 0..sharedReferences.revision
     /\ sharedReferences.inventory \subseteq {1, 2}
     /\ state.recoveredAfterCollection \in BOOLEAN
+    /\ state.recoveryImages \subseteq 0..head
+    /\ handoff.cover \subseteq Names
     /\ handoff.phase \in {"idle", "copying", "closing", "published", "cancelled"}
     /\ handoff.selected \in 0..2
     /\ handoff.hold \in 0..2
@@ -1523,11 +1545,17 @@ OldGenerationRetainedAfterDrain ==
 RecoveryKept ==
     IF Serving THEN ledger.recovery # {} /\ (\A c \in ledger.recovery : ledger.floor <= c)
     ELSE ledger.recovery = {}
-AdvertisedRootsReadable == \A c \in ledger.recovery : Needs(c) \subseteq present
+AdvertisedRootsReadable == RecoveryInventoryNeeds \subseteq present
 RecoveryReadSetAvailable == AdmittedRecoveryNeeds \subseteq present
 RecoverySuffixAvailable == state.activeRecovery \in 0..1 => ledger.floor <= state.activeRecovery
 UsableHead == head \in ledger.recovery /\ ledger.floor <= head
 NoReplacementOpenAfterCollection == ~state.recoveredAfterCollection
+NeverOpensAfterEarlierRecovery ==
+    [][~(state.activeRecovery = 1 /\ state.finishedRecovery /\ state'.activeRecovery = 2
+        /\ state'.recoveredAfterCollection)]_Vars
+NeverCopiesAfterOrphanSettlement ==
+    [][~(Profile = "handoff-residence" /\ handoff.phase = "idle" /\ state'.handoff.phase = "copying"
+        /\ "orphan" \in ledger.dead)]_Vars
 AdmissionIsBound == handoff.hold # 2 => handoff.hold = handoff.selected /\ handoff.selected <= head
 ProviderRetainsClaim == (handoff.phase = "copying" \/ handoff.reading) =>
     handoff.hold = handoff.selected /\ handoff.hold # 2
