@@ -129,25 +129,41 @@ fn lineage_subkey(lineage_secret: &[u8; 32], info: &'static [u8]) -> Result<[u8;
     Ok(bytes)
 }
 
-/// The seeds the hashes of a lineage's value-derived statistics are taken under: the column HLL sketches of the
-/// catalog's stats page and the value blooms of trie meta files.
+/// The keys the hashes of a lineage's value-derived statistics are taken under: the column HLL sketches of the
+/// catalog's sketch pages and the value blooms of trie meta files.
 /// Keyed, a sketch's registers and a bloom's bits are no function of the values alone, so they cannot confirm a guess
 /// at a value without the lineage secret.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct StatsSeed {
-    /// The seed of an HLL sketch's cell hash.
-    pub hll: u32,
+    /// The 128-bit SipHash-2-4 key an HLL sketch's cell hash is taken under.
+    hll: (u64, u64),
     /// The seeds of a value bloom's two hashes, xxHash32 then Murmur3.
     pub bloom: (u32, u32),
 }
 
+impl fmt::Debug for StatsSeed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { f.write_str("StatsSeed(..)") }
+}
+
 impl StatsSeed {
-    const INFO: &'static [u8] = b"rtdb/stats/v1";
+    const INFO: &'static [u8] = b"rtdb/stats/v2";
 
     pub fn derive(lineage_secret: &[u8; 32]) -> Result<Self> {
         let bytes = lineage_subkey(lineage_secret, Self::INFO)?;
-        let word = |index: usize| u32::from_be_bytes(bytes[4 * index..4 * index + 4].try_into().expect("four bytes"));
-        Ok(Self { hll: word(0), bloom: (word(1), word(2)) })
+        let word = |at: usize| u64::from_be_bytes(bytes[at..at + 8].try_into().expect("eight bytes"));
+        let seed = |at: usize| u32::from_be_bytes(bytes[at..at + 4].try_into().expect("four bytes"));
+        Ok(Self { hll: (word(0), word(8)), bloom: (seed(16), seed(20)) })
+    }
+
+    /// The hash an HLL sketch registers a cell under: SipHash-2-4, under the full 128-bit key, of the cell's canonical
+    /// unkeyed hash. A sketch's registers are then a pseudorandom function of the values under the lineage's secret,
+    /// however the values' own hash collides.
+    pub fn hll_hash(&self, canonical: i32) -> i32 {
+        use std::hash::Hasher;
+        #[allow(deprecated)]
+        let mut hasher = std::hash::SipHasher::new_with_keys(self.hll.0, self.hll.1);
+        hasher.write(&canonical.to_be_bytes());
+        hasher.finish() as i32
     }
 
     #[cfg(any(test, feature = "test-key"))]
@@ -978,6 +994,17 @@ mod iid_tests {
         assert_ne!(one, StatsSeed::derive(&[2; 32]).unwrap());
         assert_eq!(one, LineageKeys::derive(&[1; 32]).unwrap().stats_seed());
         assert_ne!(one.bloom.0, one.bloom.1, "the two bloom hashes are seeded apart");
+    }
+
+    #[test]
+    fn an_hll_hash_is_keyed_by_the_whole_128_bit_key() {
+        let one = StatsSeed::derive(&[1; 32]).unwrap();
+        let hashes = |seed: &StatsSeed| (0..64).map(|canonical| seed.hll_hash(canonical)).collect::<Vec<_>>();
+        assert_ne!(hashes(&one), hashes(&StatsSeed::derive(&[2; 32]).unwrap()));
+        assert_ne!(hashes(&one), hashes(&StatsSeed { hll: (one.hll.0, one.hll.1 ^ 1), ..one }), "the key's second half keys it");
+        assert_ne!(hashes(&one), hashes(&StatsSeed { hll: (one.hll.0 ^ 1, one.hll.1), ..one }), "and so does its first");
+        assert_eq!(hashes(&one), hashes(&StatsSeed::derive(&[1; 32]).unwrap()));
+        assert_eq!(format!("{one:?}"), "StatsSeed(..)", "a debug rendering holds no key");
     }
 
     #[test]

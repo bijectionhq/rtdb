@@ -1283,7 +1283,8 @@ config {
 --   2. Compute the trie layout those L0 tries imply, which is what the per-table block files record and what the trie catalog will hold once the adopt has added them.
 --   3. Build the per-table block files and upload one for EVERY table the table catalog knows, not only the tables from step 1.
 --      Per-table cardinality sketches hash the captured live Arrow cells in physical field order and exclude logical nulls.
---      Those sketches, like the value blooms of meta files, hash under the lineage's stats seed, derived from the lineage secret under `rtdb/stats/v1`, so neither is a function of the values alone.
+--      Those sketches, like the value blooms of meta files, hash under the lineage's stats seed, derived from the lineage secret under `rtdb/stats/v2`, so neither is a function of the values alone.
+--      A sketch registers each cell under SipHash-2-4, keyed by the seed's full 128-bit HLL key, of the cell's canonical unkeyed hash, so its registers are a pseudorandom function of the values under the lineage secret.
 --      Native block preparation retains one funded sketch per observed put column, including bottom columns and columns whose selected cells are all absent.
 --      Native block preparation can extend a funded sketch over the suffix of a live table whose retained prefix matches the sketch.
 --      XTDB's per-table block sweep depends on this (BlockGarbageCollector.kt).

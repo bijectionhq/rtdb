@@ -206,7 +206,7 @@ fn fold_event_batch(
 
 fn cell_hash(reader: &ColumnPresence<'_>, field: &Field, array: &dyn Array, row: usize, seed: StatsSeed) -> Result<Option<i32>> {
     if reader.is_present(array, row)? {
-        return rtdb_columnar::hash_cell(field, array, row, seed.hll).map(Some);
+        return rtdb_columnar::hash_cell(field, array, row, 0).map(|canonical| Some(seed.hll_hash(canonical)));
     }
     Ok(None)
 }
@@ -224,7 +224,7 @@ fn union_and_run_end_nulls_do_not_add_hll_registers() {
     let seed = StatsSeed::for_tests();
     let mut expected = Hll::default();
     for value in values.iter().filter(|value| **value != Value::Null) {
-        expected.insert_hash(rtdb_columnar::hash_value(value, seed.hll).unwrap());
+        expected.insert_hash(seed.hll_hash(rtdb_columnar::hash_value(value, 0).unwrap()));
     }
     let encoded = ty.clone().run_end_encoded(RunEndWidth::I32).unwrap();
     for ty in [ty, encoded] {
@@ -268,7 +268,7 @@ fn event_chunks_keep_last_named_child_and_fold_only_selected_puts() {
         Arc::get_mut(&mut reservation).unwrap(), seed).unwrap();
     let mut expected = Hll::default();
     for value in [23, 31] {
-        expected.insert_hash(rtdb_columnar::hash_value(&Value::I64(value), seed.hll).unwrap());
+        expected.insert_hash(seed.hll_hash(rtdb_columnar::hash_value(&Value::I64(value), 0).unwrap()));
     }
     assert_eq!(sketches, BTreeMap::from([
         ("bottom".to_owned(), Hll::default().into_bytes()),
