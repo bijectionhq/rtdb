@@ -287,6 +287,8 @@ impl PartitionLogs {
             ChainedBody::DropTables(batch) => batch.encoded_len_bound()
                 .and_then(|length| length.checked_add(128))
                 .ok_or_else(size_overflow)?,
+            ChainedBody::SketchesDropped(tables) => chained::sketch_drop_encoded_len_bound(tables.len())
+                .ok_or_else(size_overflow)?,
             _ => 4096,
         };
         let payload = EncodedPayload::encode(size, memory, || frame.encode())?;

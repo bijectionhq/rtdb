@@ -608,6 +608,37 @@ async fn admission_refuses_a_moved_or_substituted_pending_kernel_record() {
 }
 
 #[tokio::test]
+async fn admission_sketch_drop_reserves_and_appends_the_full_table_list() {
+    use crate::appender::{PendingWrite, WriteBody};
+    use rtdb_format::{
+        envelope::chained::{ChainedBody, ChainedReplicaFrame},
+        journal::DroppedSketches,
+    };
+
+    let tables: Vec<_> = (u32::MAX - 1499..=u32::MAX)
+        .map(|oid| DroppedSketches { oid, through: i64::MIN })
+        .collect();
+    let limited = MemoryBudget::new(1 << 14);
+    let queued = WriteBody::Kernel(ChainedBody::SketchesDropped(tables.clone()));
+    assert!(PendingWrite::new(queued, None, &limited).is_err());
+    assert_eq!(limited.used_bytes(), 0);
+
+    let fixture = fixture(ReplicationConfig::default(), 1 << 20).await;
+    let frame = ChainedReplicaFrame {
+        header: fixture.driver.fold.header(),
+        term: Term(1),
+        sequence: TermSequence(1),
+        body: ChainedBody::SketchesDropped(tables),
+    };
+    let (metadata, digest) = fixture.logs.append_kernel(frame.clone(), Timestamp(1), &fixture.memory).await.unwrap();
+    assert_eq!(metadata.position, ReplicaPosition(0));
+    let records = fixture.replica.read_range(LogOffset(0), LogOffset(1)).await.unwrap();
+    assert_eq!(records.len(), 1);
+    assert_eq!(rtdb_storage::log::stored_frame_digest(&records[0].payload), digest);
+    assert_eq!(ChainedReplicaFrame::decode(records[0].payload.clone()).unwrap(), frame);
+}
+
+#[tokio::test]
 async fn two_ready_local_tails_leave_room_to_read_and_decode_the_selected_head() {
     let directory = tempfile::tempdir().unwrap();
     let options = || LocalLogOptions { maximum_message_bytes: 1 << 20, queue_capacity: 2 };

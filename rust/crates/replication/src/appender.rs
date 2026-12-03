@@ -64,6 +64,10 @@ impl PendingWrite {
                 .and_then(|length| length.checked_mul(4))
                 .and_then(|length| length.checked_add(8192))
                 .ok_or_else(|| Anomaly::fault("rtdb.replication/payload-size", "Pending table retirement allocation size overflow")),
+            WriteBody::Kernel(ChainedBody::SketchesDropped(tables)) => tables.capacity()
+                .checked_mul(size_of::<rtdb_format::journal::DroppedSketches>())
+                .and_then(|length| length.checked_add(8192))
+                .ok_or_else(|| Anomaly::fault("rtdb.replication/payload-size", "Pending sketch drop allocation size overflow")),
             WriteBody::Kernel(_) => Ok(8192),
         };
         match bytes.and_then(|bytes| memory.reserve(bytes)) {
