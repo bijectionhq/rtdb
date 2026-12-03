@@ -1,103 +1,73 @@
 {
   "defaults": {
     "tool": "tlc",
-    "config": "verification/tla/TerminalReplayPackRetirement.cfg",
-    "source": "verification/tla/TerminalReplayPackRetirement.tla"
+    "source": "verification/tla/RTDBReclaim.tla"
   },
   "cases": [
     {
       "order": 538,
-      "name": "tlc-terminal-replay-pack-retirement"
+      "name": "tlc-terminal-replay-pack-retirement",
+      "config": "verification/tla/RTDBReclaim-terminal-pack.cfg"
     },
     {
       "order": 539,
       "name": "tlc-terminal-replay-pack-ignore-read-fence",
       "violation": "CoveredBeforeEffect",
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"ignore_read_fence\""
-      }
+      "config": "verification/tla/RTDBReclaim-terminal-pack-ignore-read-fence.cfg"
     },
     {
       "order": 540,
       "name": "tlc-terminal-replay-pack-ignore-prefix",
       "violation": "CoveredBeforeEffect",
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"ignore_prefix\""
-      }
+      "config": "verification/tla/RTDBReclaim-terminal-pack-ignore-prefix.cfg"
     },
     {
       "order": 541,
       "name": "tlc-terminal-replay-pack-unconditioned-member",
       "violation": "CoveredBeforeEffect",
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"unconditioned_member\""
-      }
+      "config": "verification/tla/RTDBReclaim-terminal-pack-unconditioned-member.cfg"
     },
     {
       "order": 542,
       "name": "tlc-terminal-replay-pack-ignore-member",
       "violation": "CoveredBeforeEffect",
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"ignore_member\""
-      }
+      "config": "verification/tla/RTDBReclaim-terminal-pack-ignore-member.cfg"
     },
     {
       "order": 543,
       "name": "tlc-terminal-replay-pack-release-archive",
       "violation": "ArchivePinned",
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"release_archive\""
-      }
+      "config": "verification/tla/RTDBReclaim-terminal-pack-release-archive.cfg"
     },
     {
       "order": 544,
       "name": "tlc-terminal-replay-pack-overwrite-tombstone",
       "violation": "SettlementKeepsTombstone",
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"overwrite_tombstone\""
-      }
+      "config": "verification/tla/RTDBReclaim-terminal-pack-overwrite-tombstone.cfg"
     },
     {
       "order": 545,
       "name": "tlc-terminal-replay-pack-unconditional-tombstone",
       "violation": "action:ReplacementPreserved",
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"unconditional_tombstone\""
-      }
+      "config": "verification/tla/RTDBReclaim-terminal-pack-unconditional-tombstone.cfg"
     },
     {
       "order": 546,
       "name": "tlc-terminal-replay-pack-absence-is-receipt",
       "violation": "SettlementKeepsTombstone",
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"absence_is_receipt\""
-      }
+      "config": "verification/tla/RTDBReclaim-terminal-pack-absence-is-receipt.cfg"
     },
     {
       "order": 547,
       "name": "tlc-terminal-replay-pack-forget-upload",
       "violation": "SettlementKeepsTombstone",
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"forget_upload\""
-      }
+      "config": "verification/tla/RTDBReclaim-terminal-pack-forget-upload.cfg"
     },
     {
       "order": 548,
       "name": "tlc-terminal-replay-pack-retirement-witness",
       "violation": "NeverSettles",
-      "mutation": {
-        "find": "CHECK_DEADLOCK FALSE",
-        "replace": "INVARIANT NeverSettles\nCHECK_DEADLOCK FALSE"
-      }
+      "config": "verification/tla/RTDBReclaim-terminal-pack-settlement-witness.cfg"
     }
   ]
 }
