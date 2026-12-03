@@ -155,7 +155,7 @@ theorem guard_checks_actual_committed_slots {Value : Type} (view : Log.View (Opt
       ∀ guard ∈ guards, ∀ frame position,
         view.history[position - 1]? = some (some frame) → guard.since < position → position ≤ view.head →
         Resolve.Guard.entryTouchesWithEraseRanges projection guard (some frame.stored.entry) = false := by
-  rw [Resolve.guard_exact_with_erase_ranges]
+  rw [Resolve.guard_exact]
   simp only [List.length_map, List.getElem?_map, Nat.lt_succ_iff, Log.View.head]
   apply and_congr_right
   intro _
