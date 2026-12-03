@@ -8,6 +8,14 @@ namespace RTDB.System.Sim
 
 open Lean
 
+inductive WholeCellFormat where
+  | v2 | v3
+  deriving DecidableEq
+
+structure FramedWholeCell where
+  format : WholeCellFormat
+  body : List Json
+
 private def parsePhase (name : String) : Except String Phase :=
   match name with
   | "steady" => .ok .steady
@@ -75,7 +83,7 @@ private def decodeBody (expected : Nat) (rows : List Json) :
       else throw "trace has rows after finish"
     | _ => decodeBody (expected + 1) (row :: rows) rest
 
-def decodeFramedBody (input : String) : Except String (List Json) := do
+def decodeFramedWholeCell (input : String) : Except String FramedWholeCell := do
   let lines := input.splitOn "\n"
   let lines := match lines.reverse with
     | "" :: rest => rest.reverse
@@ -85,9 +93,16 @@ def decodeFramedBody (input : String) : Except String (List Json) := do
   let kind ← start.getObjValAs? String "kind"
   let version ← start.getObjValAs? Nat "version"
   let _ ← start.getObjValAs? Nat "seed"
-  unless kind == "start" && version == 2 do
-    throw "expected a version 2 trace start row"
-  decodeBody 1 [] rows
+  unless kind == "start" do
+    throw "expected a whole-cell trace start row"
+  let format ← match version with
+    | 2 => pure WholeCellFormat.v2
+    | 3 => pure WholeCellFormat.v3
+    | _ => throw s!"unsupported whole-cell trace version {version}"
+  return ⟨format, ← decodeBody 1 [] rows⟩
+
+def decodeFramedBody (input : String) : Except String (List Json) := do
+  return (← decodeFramedWholeCell input).body
 
 private def decodeFaultRow (scan : Option Phase × List FaultEvent) (row : Json) :
     Except String (Option Phase × List FaultEvent) := do
@@ -128,10 +143,17 @@ private def faultTrace : String := r#"{"kind":"start","version":2,"seed":0}
 #eval show IO Unit from do
   let healed := r#"{"kind":"fault","seq":5,"phase":"takeover","class":"FC-NET","fault":5,"target":{"kind":"link","id":"router-0/route-0"},"state":"healed","cause":[]}
 {"kind":"finish","seq":6}"#
-  match traceFaultCoverage (faultTrace ++ healed) with
-  | .ok facts =>
-    unless facts.fired == [(.net, .takeover)] && facts.pairs.isEmpty do
-      throw (IO.userError "the healed trace produced incorrect coverage")
-  | .error reason => throw (IO.userError reason)
+  let trace := faultTrace ++ healed
+  for input in [trace, trace.replace "\"version\":2" "\"version\":3"] do
+    match traceFaultCoverage input with
+    | .ok facts =>
+      unless facts.fired == [(.net, .takeover)] && facts.pairs.isEmpty do
+        throw (IO.userError "the healed trace produced incorrect coverage")
+    | .error reason => throw (IO.userError reason)
+
+#eval show IO Unit from do
+  match decodeFramedBody (faultTrace.replace "\"version\":2" "\"version\":4") with
+  | .error "unsupported whole-cell trace version 4" => pure ()
+  | _ => throw (IO.userError "an unrecognized trace version reached the body decoder")
 
 end RTDB.System.Sim

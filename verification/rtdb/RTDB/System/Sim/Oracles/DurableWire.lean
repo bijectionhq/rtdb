@@ -102,8 +102,9 @@ private def keeperRows : List String :=
    r#"{"kind":"call","seq":2,"stream":10,"op":{"kind":"append","at":1}}"#,
    r#"{"kind":"reply","seq":3,"call":2,"result":{"kind":"position","lsn":1}}"#]
 
-private def checkRows (rows : List String) : Except String Bool := do
-  let start := r#"{"kind":"start","version":2,"seed":0}"#
+private def checkRows (rows : List String) (version : Nat := 2) : Except String Bool := do
+  let start := (Json.mkObj [("kind", toJson "start"), ("seed", toJson (0 : Nat)),
+    ("version", toJson version)]).compress
   let finish := (Json.mkObj [("kind", toJson "finish"), ("seq", toJson (rows.length + 1))]).compress
   let trace := String.intercalate "\n" (start :: rows ++ [finish])
   return durableCopies.check (← traceKeeperAppends trace)
@@ -116,6 +117,14 @@ private def checkRows (rows : List String) : Except String Bool := do
   match checkRows keeperRows with
   | .ok false => pure ()
   | _ => throw (IO.userError "acknowledgement without a copy observation passed durability")
+  let scopedKeeperRows := keeperRows.modify 0 fun declaration =>
+    declaration.replace "\"stream\":10," (r#""stream":10,"contract":"next","authorization":"scope","writer":{"cell":"cell","pool":"writers"},"reader":{"cell":"cell","pool":"readers"},"#)
+  match checkRows (scopedKeeperRows ++ [copies]) 3 with
+  | .ok true => pure ()
+  | _ => throw (IO.userError "a scoped acknowledgement with matching copies was rejected")
+  match checkRows scopedKeeperRows 3 with
+  | .ok false => pure ()
+  | _ => throw (IO.userError "a scoped acknowledgement without copies passed durability")
   let detached := r#"{"kind":"copies","seq":4,"stream":11,"reply":3,"records":[]}"#
   match checkRows (keeperRows ++ [detached]) with
   | .error "copies identifies a different append reply" => pure ()
