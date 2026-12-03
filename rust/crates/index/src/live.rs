@@ -1364,6 +1364,15 @@ impl LiveIndex {
 
     fn segments(&self) -> impl Iterator<Item = &LiveSegment> { self.sealed.iter().chain(std::iter::once(&self.active)) }
 
+    /// The live rows of `table` a publication with tail `(lo, hi]` moves into its file: those of every segment the
+    /// tail spans, which a flush cut froze, so writer and follower find the same ones.
+    pub fn tail_tables(&self, table: &TableRef, lo: rtdb_types::TxId, hi: rtdb_types::TxId) -> Vec<Arc<LiveTable>> {
+        self.segments().filter(|segment| segment.span.is_some_and(|(first, last)| first.tx_id > lo && last.tx_id <= hi))
+            .filter_map(|segment| segment.tables.get(table).cloned())
+            .filter(|table| table.row_count() > 0)
+            .collect()
+    }
+
     /// The tables with rows at or below `hi`: those a flush cut at `hi` publishes, all of which must be published
     /// before the cut is absorbed.
     pub fn tables_through(&self, hi: rtdb_types::TxId) -> std::collections::BTreeSet<TableRef> {

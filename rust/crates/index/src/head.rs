@@ -175,6 +175,24 @@ impl HeadState {
         Ok(catalog)
     }
 
+    /// `catalog` with the statistics of the rows a flush's `Publish` of `table` moved out of the live index folded into
+    /// its stats page: the row count, the column types and the column sketches under the lineage's stats seed.
+    /// Writer and follower fold the same frozen rows, so their stats pages agree.
+    fn with_tail_statistics(&self, catalog: BoundedCatalog, table: &TableRef, lo: Pos, hi: Pos) -> Result<BoundedCatalog> {
+        let tx = |at: Pos| i64::try_from(at.0).map(TxId)
+            .map_err(|_| Anomaly::fault("rtdb.index/head-step", "A publication tail exceeds the transaction id range"));
+        let tail = self.live().tail_tables(table, tx(lo)?, tx(hi)?);
+        if tail.is_empty() { return Ok(catalog); }
+        let seed = self.snapshot.lineage_keys().stats_seed();
+        let mut delta = crate::catalog::TableMeta::default();
+        for live in &tail {
+            let (metadata, _reservation) = live.block_metadata(seed)?;
+            delta = delta.fold(&metadata)?;
+        }
+        let schema = catalog.table_catalog().fold(&std::collections::BTreeMap::from([(table.clone(), delta)]))?;
+        Ok(catalog.with_table_catalog(Arc::new(schema)))
+    }
+
     fn with_catalog_event(&self, catalog: BoundedCatalog, event: &CatalogEvent) -> Result<Self> {
         let before = self.snapshot.trie_catalog_ref();
         let view = match event {
@@ -196,6 +214,13 @@ impl HeadState {
                 None => None,
             },
             _ => None,
+        };
+        let catalog = match event {
+            CatalogEvent::Publish(record) => match record.publication().tail {
+                Some((lo, hi)) => self.with_tail_statistics(catalog, &record.publication().table, lo, hi)?,
+                None => catalog,
+            },
+            _ => catalog,
         };
         let live = absorbed.map_or_else(|| Arc::clone(self.snapshot.live_ref()), Arc::new);
         let snapshot = Snapshot::new(view, Arc::clone(catalog.table_catalog()), live, self.snapshot.lineage_keys().clone());

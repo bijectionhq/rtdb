@@ -3190,6 +3190,8 @@ value CatalogRoot {
     -- The schema page holds names: each table's oid with its name, slug, column types and declared columns, and FoldMeta's name-bearing part.
     -- The stats page holds the statistics derived from values: per table oid its row count and its per-column HLL sketches, keyed by column name.
     -- No other catalog page holds a sketch.
+    -- Folding a flush's `Publish` folds the statistics of the rows its tail moves out of the live index: their count, column types and sketches, under the lineage's stats seed.
+    -- Writer and follower fold the same frozen rows, so their stats pages, and the roots that name them, agree.
     -- An erase does not recompute a sketch, whose registers keep the erased values' hashes; sketches and value blooms hash under one stats seed, which is to be keyed per lineage so that a register is not a function of a value alone.
     -- Each is a catalog page, stored and sealed like any other; a root without tables or names has no schema page, and one whose tables have counted nothing has no stats page.
     -- Statistics change with every flush and column types seldom do, so a flush renames the stats page alone.

@@ -937,6 +937,24 @@ async fn a_notice_names_its_rows_by_oid_and_keyed_iid_and_the_child_erases_the_e
 }
 
 #[tokio::test]
+async fn a_flush_writes_its_rows_statistics_to_the_stats_page_and_a_follower_folds_the_same() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    for key in 1..=3u8 {
+        writer.transact(&put(key, i64::from(key), "counted")).await.unwrap();
+    }
+    writer.flush().await.unwrap().expect("live rows are due");
+    let head = writer.head();
+    let stats = head.catalog.table_catalog().metadata(&table()).expect("the flush counted the table").clone();
+    assert_eq!(stats.row_count, 3);
+    assert!(!stats.hlls.is_empty(), "the flush sketched the table's columns");
+    let follower = cell.reader(DATABASE).await;
+    assert_eq!(follower.head().catalog.table_catalog().metadata(&table()), Some(&stats));
+    assert_eq!(follower.head().image().unwrap().top_digest(), head.image().unwrap().top_digest());
+}
+
+#[tokio::test]
 async fn a_fork_child_derives_the_same_iids_as_its_parent() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
