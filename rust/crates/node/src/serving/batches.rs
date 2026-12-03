@@ -12,7 +12,7 @@ use rtdb_index::{
 use rtdb_query::ReadKey;
 use rtdb_storage::cache::BufferPool;
 use rtdb_temporal::time_map;
-use rtdb_types::{EntityId, Iid, MemoryBudget, Result, TableRef, Timestamp, Value, rtdb_v1::Basis};
+use rtdb_types::{EntityId, Iid, MemoryBudget, Result, TableRef, Timestamp, Value, kernel::Pos, rtdb_v1::Basis};
 use rtdb_replication::ChangedBatch;
 use tokio_util::sync::CancellationToken;
 
@@ -135,7 +135,7 @@ pub(crate) async fn read(
             }
         }
         let Some(entry) = snapshot.table_entry(&table) else { continue };
-        for trie in snapshot.trie_entries(&table) {
+        for trie in snapshot.trie_entries_covering(&table, Pos(window.after), Pos(window.upper)) {
             rtdb_query::visit_full_trie_events(storage, memory, &cancellation, &entry.slug, trie, |events| {
                 for row in 0..events.len() {
                     keep(events.read_event(row)?)?;
@@ -260,6 +260,59 @@ mod tests {
     fn batch(position: u64, time: i64) -> ChangedBatch {
         let cut = |position: u64, time: i64| Cut { basis: Basis::new([7; 16], position), system_time: Timestamp(time) };
         ChangedBatch { cut: cut(position, time), previous: cut(position - 1, time - 10) }
+    }
+
+    /// A head at position 9 whose `docs` table has two flushed files, of the rows batches 1 and 2 wrote and of those
+    /// batches 5 and 6 wrote, each flush published at the two positions after it, with the later file's data object deleted from the store both share.
+    async fn head_without_the_later_docs_file() -> (HeadState, Arc<BufferPool>) {
+        use rtdb_format::keys::published_object_key;
+        use rtdb_index::{IndexBatch, LiveIndex, StagedWrite, TableCatalog, TableWrite, catalog::{BoundedCatalog, CatalogEvent, PageCache}, fold_meta::FoldMeta};
+        use rtdb_storage::{MemoryStore, ObjectKey, ObjectStore};
+        use rtdb_trie::TrieConfig;
+        use rtdb_types::{Interval, StructFields, TransactionKey, TxId, kernel::Incarnation};
+
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let memory = MemoryBudget::new(1 << 22);
+        let key = |tx: i64| TransactionKey { tx_id: TxId(tx), system_time: Timestamp(tx * 10) };
+        let put = |tx: i64| {
+            let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: EntityId::Integer(tx).iid(),
+                system_from: Timestamp(tx * 10), valid_time: Interval::ALL,
+                operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(tx))])), recency: None };
+            let batch = IndexBatch::copy_events(&[event], &StructFields::new(), &memory).unwrap();
+            BTreeMap::from([(docs(), TableWrite::new(StructFields::new(), Some(batch)))])
+        };
+        let frozen = |flushed: Option<TransactionKey>, txs: [i64; 2]| {
+            let mut live = LiveIndex::new(flushed, TrieConfig::default());
+            let mut previous = flushed;
+            for tx in txs {
+                live = live.apply(&StagedWrite::new(key(tx), previous, put(tx)).unwrap()).unwrap();
+                previous = Some(key(tx));
+            }
+            live.freeze(key(txs[1])).unwrap()
+        };
+        let mut catalog = BoundedCatalog::empty(Incarnation([1; 32]), TableCatalog::default(), &store, PageCache::new(MemoryBudget::new(1 << 20)));
+        for (at, record) in (3..).zip(rtdb_replication::flush_cut(&frozen(None, [1, 2]), Pos(2), &catalog, &store, &memory).await.unwrap()) {
+            catalog = catalog.step(Pos(at), &CatalogEvent::Publish(record)).unwrap();
+        }
+        let later = rtdb_replication::flush_cut(&frozen(Some(key(2)), [5, 6]), Pos(6), &catalog, &store, &memory).await.unwrap();
+        let data = later.iter().find(|record| record.publication().table == docs()).unwrap().publication().outputs[0].name;
+        for (at, record) in (7..).zip(later) {
+            catalog = catalog.step(Pos(at), &CatalogEvent::Publish(record)).unwrap();
+        }
+        store.delete(&ObjectKey::new(published_object_key(data).unwrap()).unwrap()).await.unwrap();
+        let meta = FoldMeta::new([1; 16]).advance(Cut { basis: Basis::new([1; 16], 9), system_time: Timestamp(90) }).unwrap();
+        let head = HeadState::from_parts(catalog, Arc::new(meta), LiveIndex::new(Some(key(6)), TrieConfig::default())).unwrap();
+        (head, Arc::new(BufferPool::new(store, 1 << 20)))
+    }
+
+    fn docs() -> TableRef { TableRef::new("public", "docs") }
+
+    #[tokio::test]
+    async fn applied_batches_are_read_without_opening_files_that_start_after_the_upper_bound() {
+        let (head, storage) = head_without_the_later_docs_file().await;
+        let batches = read(&head, &storage, &MemoryBudget::new(1 << 20), Recent::none(), &BTreeSet::from([docs()]), 0, 2).await.unwrap();
+        assert_eq!(batches.iter().map(|batch| batch.cut.basis.position()).collect::<Vec<_>>(), vec![1, 2]);
+        assert_eq!(batches.iter().map(|batch| batch.writes[0].id.clone()).collect::<Vec<_>>(), vec![EntityId::Integer(1), EntityId::Integer(2)]);
     }
 
     #[test]

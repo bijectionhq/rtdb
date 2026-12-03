@@ -21,8 +21,8 @@ pub const CHANGE_FEED_COMPACTED: &str = "rtdb/change-feed-compacted";
 /// What one `(pos, t)` row costs against the read's budget.
 const ROW_BYTES: u64 = 64;
 
-/// The batches of `(from, to]`, ascending, from the `rtdb$batches` rows in the files of `head`'s catalog whose tries
-/// were flushed through a position after `from`.
+/// The batches of `(from, to]`, ascending, from the `rtdb$batches` rows in the files of `head`'s catalog whose position
+/// ranges meet `(from, to]`.
 /// The rows are held within `bytes`; a range that needs more refuses `Overloaded`, and the caller asks for a shorter one.
 pub(super) fn changes(
     head: HeadState, storage: Arc<BufferPool>, memory: Arc<MemoryBudget>, from: Pos, to: Pos, bytes: u64,
@@ -54,8 +54,7 @@ async fn batches(
     let mut rows = BTreeMap::<u64, Timestamp>::new();
     if let Some(entry) = head.snapshot.table_entry(&table) {
         let cancellation = CancellationToken::new();
-        // A trie holds rows no later than the tail it was first flushed through.
-        for trie in head.snapshot.trie_entries(&table).into_iter().filter(|trie| trie.key.through() > from) {
+        for trie in head.snapshot.trie_entries_covering(&table, from, to) {
             visit_full_trie_events(storage, memory, &cancellation, &entry.slug, trie, |events| {
                 for row in 0..events.len() {
                     let event = events.read_event(row)?;
@@ -109,6 +108,44 @@ mod tests {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let storage = Arc::new(BufferPool::new(store, 1 << 20));
         changes(head, storage, MemoryBudget::new(1 << 20), Pos(from), Pos(to), 1 << 20).try_collect().await
+    }
+
+    /// A head whose `rtdb$batches` table has two flushed files, of batches 1 and 2 and of batches 4 and 5, with the
+    /// later file's data object deleted from the store both share.
+    async fn head_without_the_later_file() -> (HeadState, Arc<dyn ObjectStore>) {
+        use rtdb_index::{LiveIndex, StagedWrite, TableCatalog, catalog::{BoundedCatalog, CatalogEvent}};
+        use rtdb_types::{TransactionKey, TxId};
+
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let memory = MemoryBudget::new(1 << 22);
+        let key = |tx: i64| TransactionKey { tx_id: TxId(tx), system_time: Timestamp(tx * 10) };
+        let frozen = |flushed: Option<TransactionKey>, txs: [i64; 2]| {
+            let mut live = LiveIndex::new(flushed, TrieConfig::default());
+            let mut previous = flushed;
+            for tx in txs {
+                live = live.apply(&StagedWrite::new(key(tx), previous, BTreeMap::new()).unwrap()).unwrap();
+                previous = Some(key(tx));
+            }
+            live.freeze(key(txs[1])).unwrap()
+        };
+        let catalog = BoundedCatalog::empty(Incarnation([1; 32]), TableCatalog::default(), &store, PageCache::new(MemoryBudget::new(1 << 20)));
+        let [earlier] = <[_; 1]>::try_from(crate::flush_cut(&frozen(None, [1, 2]), Pos(2), &catalog, &store, &memory).await.unwrap()).unwrap();
+        let catalog = catalog.step(Pos(3), &CatalogEvent::Publish(earlier)).unwrap();
+        let [later] = <[_; 1]>::try_from(crate::flush_cut(&frozen(Some(key(2)), [4, 5]), Pos(5), &catalog, &store, &memory).await.unwrap()).unwrap();
+        let data = later.publication().outputs[0].name;
+        let catalog = catalog.step(Pos(6), &CatalogEvent::Publish(later)).unwrap();
+        store.delete(&rtdb_storage::ObjectKey::new(rtdb_format::keys::published_object_key(data).unwrap()).unwrap()).await.unwrap();
+        let meta = FoldMeta::new([1; 16]).advance(Cut { basis: Basis::new([1; 16], 6), system_time: Timestamp(60) }).unwrap();
+        let head = HeadState::from_parts(catalog, Arc::new(meta), LiveIndex::new(Some(key(5)), TrieConfig::default())).unwrap();
+        (head, store)
+    }
+
+    #[tokio::test]
+    async fn a_change_feed_does_not_open_files_that_start_after_its_upper_bound() {
+        let (head, store) = head_without_the_later_file().await;
+        let storage = Arc::new(BufferPool::new(store, 1 << 20));
+        let batches: Vec<ChangedBatch> = changes(head, storage, MemoryBudget::new(1 << 20), Pos(0), Pos(2), 1 << 20).try_collect().await.unwrap();
+        assert_eq!(batches.iter().map(|batch| batch.cut.basis.position()).collect::<Vec<_>>(), vec![1, 2]);
     }
 
     #[tokio::test]
