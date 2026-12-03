@@ -23,6 +23,7 @@ pub use journal_contract::{
 };
 pub use rtdb_tenure::{Classification, HeadView};
 
+pub mod log;
 mod port;
 pub mod proof;
 #[cfg(feature = "system-trace")]

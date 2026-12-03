@@ -1,0 +1,110 @@
+//! The log and its head register (IDEAL draft 4 §2), as Logkeeper's phase 1+2 API names them.
+//!
+//! A database is a chain of segments; `head/<pool>/<db>` says which segment, if any, is being written.
+//! [`Log::seal`] is the one handover act: it fences the current segment, prepares `next` and compares-and-sets the head.
+//! A writer appends only to the segment of a `Hot` head it installed itself, and only after observing that CAS.
+
+use bytes::Bytes;
+
+pub use journal_contract::{BoxFuture, Lsn, NodeId, Page, PoolId, Record};
+
+/// A database: one history, born `Cold` and ended by `End`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct DbId(pub uuid::Uuid);
+
+/// One segment of a database's log, with one writer and fixed membership.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct SegmentId(pub u128);
+
+/// The key keepers accept appends from: SHA-256 of the writer's SPKI.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct WriterKey(pub [u8; 32]);
+
+/// The version of a head register, the CAS's expected value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct HeadVersion(pub u64);
+
+/// The value of `head/<pool>/<db>`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Head {
+    /// Awake: `writer` alone appends to `segment`.
+    Hot { segment: SegmentId, writer: WriterKey },
+    /// Parked: no keeper holds anything for the database; its image is `root`, exact at `through`.
+    Cold { root: Bytes, through: Lsn },
+    /// Dropped (`successor: None`), moved to another pool, or declared lost.
+    End { successor: Option<(PoolId, DbId)>, lost: bool },
+}
+
+/// A head as read, with the version a seal over it expects.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Versioned {
+    pub version: HeadVersion,
+    pub head: Head,
+}
+
+/// What a seal installs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Next {
+    /// Wake or move: a new segment, created before the CAS, appended to by `writer`.
+    Hot { writer: WriterKey },
+    /// Park or restore: `through` must equal the recovered end of the segment being fenced.
+    Cold { root: Bytes, through: Lsn },
+    End { successor: Option<(PoolId, DbId)>, lost: bool },
+}
+
+/// A quorum's answer about one segment (IDEAL §2.1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Query {
+    pub fenced: bool,
+    /// The highest accepted position: a fresh read waits until local state reaches it.
+    pub target: Lsn,
+    /// The highest committed position.
+    pub commit: Lsn,
+    /// The position of the last masking record at or below `target`; `Lsn(0)` if none.
+    pub last_masking: Lsn,
+}
+
+impl Query {
+    /// A fresh read may answer at a local position `local`: the segment is unfenced, local state covers the target
+    /// and the target is committed. A fenced segment sends the reader back to the head.
+    pub fn answers_at(&self, local: Lsn) -> bool {
+        !self.fenced && local >= self.target && self.commit >= self.target
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LogError {
+    /// The head is no longer at the expected version; `current` is what it holds now.
+    Moved { current: Versioned },
+    /// A `Cold` seal named a `through` other than the fenced segment's recovered end.
+    Behind { recovered: Lsn },
+    /// The segment is fenced, or the caller is not its writer.
+    Fenced,
+    /// An append's position is not the segment's next position.
+    Conflict { head: Lsn },
+    /// The database already exists (`create`) or does not (`head`, `seal`).
+    Exists,
+    Unknown,
+    Ended,
+    Unauthorized,
+    Unavailable,
+}
+
+pub type LogResult<T> = std::result::Result<T, LogError>;
+
+/// The log layer RTDB codes against. It mirrors Logkeeper's phase 1+2 API; once Logkeeper ships it, the adapter
+/// implementing this trait passes straight through.
+pub trait Log: Send + Sync {
+    /// A linearizable read of the head register.
+    fn head(&self, db: DbId) -> BoxFuture<'_, LogResult<Versioned>>;
+    /// Creates the head as `Cold { root, through: 0 }`: a database is born parked.
+    fn create(&self, db: DbId, root: Bytes) -> BoxFuture<'_, LogResult<Versioned>>;
+    /// Fence the current segment and recover its end, prepare `next`, then CAS the head from `expected`.
+    fn seal(&self, db: DbId, expected: HeadVersion, next: Next) -> BoxFuture<'_, LogResult<Versioned>>;
+    /// Appends a contiguous batch at `at`; the writer key alone may, and only until the segment is fenced.
+    fn append(&self, segment: SegmentId, at: Lsn, records: Vec<Record>) -> BoxFuture<'_, LogResult<Lsn>>;
+    fn query(&self, segment: SegmentId) -> BoxFuture<'_, LogResult<Query>>;
+    fn read(&self, segment: SegmentId, from: Lsn, max: usize) -> BoxFuture<'_, LogResult<Page>>;
+    /// Stops appends at a quorum and returns the recovered end, replicated back to a quorum.
+    fn fence(&self, segment: SegmentId) -> BoxFuture<'_, LogResult<Lsn>>;
+}
