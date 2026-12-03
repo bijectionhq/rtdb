@@ -119,6 +119,10 @@ impl Log for RecordingLog {
         self.inner.needs_reseal(segment)
     }
 
+    fn oldest_epoch_held(&self, segment: SegmentId) -> Option<u32> {
+        self.inner.oldest_epoch_held(segment)
+    }
+
     fn append<'a>(&'a self, segment: &'a SegmentRef, at: Lsn, records: Vec<Record>) -> BoxFuture<'a, LogResult<Appended>> {
         let op = Op::Append { segment: segment.id, at, count: records.len() as u64 };
         let invoked = self.history.recorder.tick();
@@ -220,6 +224,8 @@ fn error(error: &LogError) -> contract::LogError {
         LogError::Needed { through } => E::Needed { through: *through },
         LogError::Expired => E::Expired,
         LogError::TooLarge { max } => E::TooLarge { max: *max },
+        // TODO(lk-repin): `E::Punctured` once the contract is pinned at Logkeeper phase 4.
+        LogError::Punctured => E::Unavailable,
         LogError::Busy => E::Busy,
         LogError::Unavailable => E::Unavailable,
         LogError::Corrupted => E::Corrupted,

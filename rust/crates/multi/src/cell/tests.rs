@@ -249,6 +249,7 @@ impl Log for Hooked {
     fn reseal(&self, db: DbId) -> BoxFuture<'_, LogResult<Versioned>> { self.inner.reseal(db) }
     fn limits(&self) -> Option<LogLimits> { self.inner.limits() }
     fn needs_reseal(&self, segment: SegmentId) -> bool { self.inner.needs_reseal(segment) }
+    fn oldest_epoch_held(&self, segment: SegmentId) -> Option<u32> { self.inner.oldest_epoch_held(segment) }
     fn append<'a>(&'a self, segment: &'a SegmentRef, at: Lsn, records: Vec<Record>) -> BoxFuture<'a, LogResult<Appended>> {
         self.inner.append(segment, at, records)
     }

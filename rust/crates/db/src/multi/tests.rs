@@ -4211,3 +4211,20 @@ async fn a_family_erase_is_forbidden_below_the_lineage_root_and_unsupported_at_i
     assert_eq!(unsupported.category, AnomalyCategory::Unsupported);
     assert_eq!(unsupported.context.get("feature").and_then(|feature| feature.as_str()), Some("erase.family"));
 }
+
+#[tokio::test]
+async fn the_writer_trims_once_its_oldest_held_epoch_falls_before_today() {
+    let day = rtdb_stream_journal::log::DAY_MICROS;
+    let cell = Cell::new();
+    cell.at(3 * day - 1_000_000);
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.transact(&put(1, 1, "before midnight")).await.unwrap();
+    assert_eq!(writer.stream.oldest_epoch_held(), Some(2));
+
+    cell.at(3 * day + 1_000_000);
+    writer.flush().await.unwrap();
+    assert!(writer.stream.oldest_epoch_held().is_none_or(|held| held >= 3),
+        "two seconds after midnight, far inside the fixed cadence, the writer has trimmed every record of the old day");
+    assert_eq!(visible_docs(&writer).await, 1, "what it trimmed is in its roots");
+}

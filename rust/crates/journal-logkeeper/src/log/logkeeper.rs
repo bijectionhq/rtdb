@@ -275,6 +275,12 @@ impl Log for LogkeeperLog {
         self.log.needs_reseal(segment)
     }
 
+    // TODO(lk-repin): `self.log.oldest_epoch_held(segment)` once pinned at Logkeeper phase 4; until then keepers seal
+    // under no epoch key, so the writer's fixed cadence is the only one.
+    fn oldest_epoch_held(&self, _segment: SegmentId) -> Option<u32> {
+        None
+    }
+
     fn append<'a>(&'a self, segment: &'a SegmentRef, at: Lsn, records: Vec<Record>) -> BoxFuture<'a, LogResult<Appended>> {
         Box::pin(async move { self.log.append(segment, at, records).await.map_err(error) })
     }

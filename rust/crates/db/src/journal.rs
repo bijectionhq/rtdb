@@ -122,6 +122,11 @@ impl Stream {
 
     pub(crate) fn seat(&self) -> Option<&Seat> { self.seat.as_ref() }
 
+    /// The oldest epoch the seated writer's segment still holds an untrimmed record of (Q20); `None` without a seat.
+    pub(crate) fn oldest_epoch_held(&self) -> Option<u32> {
+        self.seat.as_ref().and_then(|seat| seat.log.oldest_epoch_held(seat.segment.id))
+    }
+
     /// The seat a page, an append or a trim goes through: a residence with none reads only what storage holds.
     fn seated_on(&self) -> JournalResult<&Seat> {
         self.seat.as_ref().ok_or(JournalError::Unavailable)
@@ -211,6 +216,10 @@ impl Stream {
                 // A trim drops a tail segment it passes whole.
                 Err(rtdb_stream_journal::log::LogError::NotFound) if newer > 0 => {
                     return Err(JournalError::Trimmed { floor: segments[newer - 1].genesis.base });
+                }
+                // Gone with a forgotten epoch key, so below a root: a reader falls back to it as below a trim.
+                Err(rtdb_stream_journal::log::LogError::Punctured) => {
+                    return Err(JournalError::Trimmed { floor: Lsn(from.0.saturating_add(1)) });
                 }
                 Err(error) => return Err(log_error(error, seat.epoch)),
             };
@@ -395,6 +404,8 @@ fn log_error(error: rtdb_stream_journal::log::LogError, epoch: Epoch) -> Journal
         LogError::Ended => JournalError::Ended { size: Lsn(0) },
         LogError::NotFound => JournalError::NotFound,
         LogError::Trimmed { floor } => JournalError::Trimmed { floor },
+        // A read maps it in `page`, which knows the position; no other call meets it.
+        LogError::Punctured => JournalError::Unavailable,
         LogError::TooLarge { max } => JournalError::TooLarge { max },
         LogError::Full => JournalError::Full,
         LogError::Corrupted => JournalError::Corrupted,

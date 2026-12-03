@@ -170,7 +170,8 @@ pub(crate) fn log_anomaly(error: LogError) -> Anomaly {
         LogError::FormatUnsupported | LogError::Corrupted => Anomaly::fault("rtdb/log-format", "The log served a value this build cannot read"),
         LogError::NotFenced | LogError::Needed { .. } => Anomaly::new(AnomalyCategory::Conflict, "rtdb/segment-needed",
             "The database still needs the segment"),
-        LogError::Gap { .. } | LogError::Full | LogError::Trimmed { .. } | LogError::TooLarge { .. } | LogError::Unavailable => {
+        LogError::Gap { .. } | LogError::Full | LogError::Trimmed { .. } | LogError::Punctured | LogError::TooLarge { .. }
+        | LogError::Unavailable => {
             Anomaly::new(AnomalyCategory::Unavailable, "rtdb/log-unavailable", "The log did not answer")
         }
     }

@@ -824,7 +824,7 @@ pub(crate) fn log_error(error: LogError) -> Anomaly {
         LogError::Moved { .. } | LogError::Exists | LogError::Gap { .. } | LogError::StaleRoot { .. } | LogError::NotFenced
         | LogError::Needed { .. } => AnomalyCategory::Conflict,
         LogError::TailBeyondRoot { .. } | LogError::RootBeyondTail { .. } | LogError::Busy | LogError::Full => AnomalyCategory::Busy,
-        LogError::NotFound | LogError::Ended | LogError::Trimmed { .. } => AnomalyCategory::NotFound,
+        LogError::NotFound | LogError::Ended | LogError::Trimmed { .. } | LogError::Punctured => AnomalyCategory::NotFound,
         LogError::NotWriter | LogError::NotSilent { .. } | LogError::NotInScope | LogError::Fenced | LogError::Expired => {
             AnomalyCategory::Forbidden
         }

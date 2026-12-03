@@ -31,6 +31,14 @@ pub fn continues(older: &SegmentRef, predecessor: &Predecessor) -> bool {
         }
 }
 
+/// Microseconds in an epoch: keepers seal records at rest under one key per day.
+pub const DAY_MICROS: i64 = 86_400_000_000;
+
+/// The epoch of a wall-clock instant in microseconds since the Unix epoch.
+pub fn day_of(micros: i64) -> u32 {
+    u32::try_from(micros.max(0) / DAY_MICROS).unwrap_or(u32::MAX)
+}
+
 /// A database: one history, born `Cold` and ended by `End`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DbId(pub uuid::Uuid);
@@ -210,6 +218,10 @@ pub enum LogError {
     /// is a fence with nothing at risk (`needs_reseal` turns true): self-seal onto a fresh segment.
     Expired,
     TooLarge { max: usize },
+    /// The records asked for were sealed at rest under an epoch key since forgotten, at every member that answered:
+    /// their bytes are gone from the keepers. A writer trims past a day before its key is forgotten, so they are in a
+    /// root; read them there, as below a trim floor.
+    Punctured,
     /// Retryable throttling (SlowDown, 503, 429, 409): queue and retry.
     Busy,
     /// No quorum answered, or an outcome is unknown: a mutation may have taken effect.
@@ -237,6 +249,11 @@ pub trait Log: Send + Sync {
     fn reseal(&self, db: DbId) -> BoxFuture<'_, LogResult<Versioned>>;
     /// Whether the writer must self-seal `segment`: a member fenced or expired it, or was lost.
     fn needs_reseal(&self, segment: SegmentId) -> bool;
+    /// The oldest epoch, a day since the Unix epoch by the keepers' clocks ([`day_of`]), of a record this writer
+    /// appended to `segment` and has not trimmed (Q20). Keepers cannot forget that day's key while a record of it is
+    /// held, so a writer whose answer is before today flushes and trims. `None` when nothing untrimmed was appended
+    /// there, or this process does not write `segment`.
+    fn oldest_epoch_held(&self, segment: SegmentId) -> Option<u32>;
     /// Appends a contiguous batch at `at`; the writer key alone may, and only until the segment is fenced.
     fn append<'a>(&'a self, segment: &'a SegmentRef, at: Lsn, records: Vec<Record>) -> BoxFuture<'a, LogResult<Appended>>;
     /// One fresh-read query.
@@ -281,6 +298,8 @@ pub trait Log: Send + Sync {
             match self.read(&segment, from, max).await {
                 Ok(page) => Ok(Feed::Records { records: page.records, committed: page.committed }),
                 Err(LogError::Trimmed { floor }) => Ok(Feed::History { floor: Lsn(floor.0.saturating_sub(1)) }),
+                // A punctured read names no floor; `from` is at or below a root, which the history resumes past.
+                Err(LogError::Punctured) => Ok(Feed::History { floor: from }),
                 Err(error) => Err(error),
             }
         })

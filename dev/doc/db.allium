@@ -3444,6 +3444,8 @@ rule FreshRead {
 rule WriterTrimsOncePerEpoch {
     -- Keepers seal records under a daily epoch key, deleted once no keeper holds a record of that epoch.
     -- Once an epoch, the writer's periodic flush also cuts two roots and trims through the first, so its log holds only records appended this epoch.
+    -- It runs at the earlier of a day since its last trim and the log's oldest held epoch (`Log::oldest_epoch_held`) falling before the writer's today, so a day's records are trimmed before keepers may forget that day's key and the writer never needs a forgotten day.
+    -- A read that meets a forgotten day's records (`Punctured`) falls back to the roots, as below a trim floor.
     -- It is a writer cadence, not a `due/` timer: a database whose writer died is failed over and parked by its `awake` timer.
     -- See: db/src/multi/flush.rs (trim_for_epoch)
     when: EpochElapsed(database)

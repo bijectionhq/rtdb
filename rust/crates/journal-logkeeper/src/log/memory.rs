@@ -36,6 +36,8 @@ struct Segment {
     floor: u64,
     /// The keepers expired it with nothing appended: a tombstone, fenced, whose writer's appends are refused `Expired`.
     expired: bool,
+    /// Each epoch the writer appended in and not yet trimmed, oldest first, with the last position appended in it.
+    epochs: std::collections::VecDeque<(u32, u64)>,
 }
 
 impl Segment {
@@ -122,7 +124,7 @@ impl State {
         let base = segment.genesis.base.0;
         self.segments.insert(segment.id, Segment {
             genesis: segment.genesis.clone(), signer, records: Vec::new(), minority: Vec::new(), fenced: false,
-            degraded: false, minority_only: false, floor: base, expired: false,
+            degraded: false, minority_only: false, floor: base, expired: false, epochs: Default::default(),
         });
         segment
     }
@@ -419,6 +421,12 @@ impl Log for MemoryLogHandle {
         state.segments.get(&segment).is_some_and(|held| held.genesis.writer == self.key.0 && (held.degraded || held.fenced))
     }
 
+    fn oldest_epoch_held(&self, segment: SegmentId) -> Option<u32> {
+        let state = self.log.state.lock().unwrap();
+        let held = state.segments.get(&segment).filter(|held| held.genesis.writer == self.key.0)?;
+        held.epochs.front().map(|(day, _)| *day)
+    }
+
     fn append<'a>(&'a self, segment: &'a SegmentRef, at: Lsn, records: Vec<Record>) -> BoxFuture<'a, LogResult<Appended>> {
         ready(self.log.locked(|state| {
             let clock = |keeper: KeeperId| state.now.saturating_add(state.skew.get(&keeper).copied().unwrap_or(0));
@@ -428,6 +436,7 @@ impl Log for MemoryLogHandle {
                 Some(budget) => *budget -= 1,
                 None => {}
             }
+            let day = super::day_of(state.now);
             let segment = state.segment_mut(segment)?;
             if segment.genesis.writer != self.key.0 {
                 return Err(LogError::NotWriter);
@@ -443,6 +452,10 @@ impl Log for MemoryLogHandle {
             }
             segment.records.extend(records);
             let end = Lsn(segment.end());
+            match segment.epochs.back_mut() {
+                Some((last, through)) if *last == day => *through = end.0,
+                _ => segment.epochs.push_back((day, end.0)),
+            }
             // Every member acknowledges, so the witnessed interval spans all three clocks.
             let lo = witness.iter().map(|(_, at)| *at).min().unwrap_or_default();
             let hi = witness.iter().map(|(_, at)| *at).max().unwrap_or_default();
@@ -511,6 +524,9 @@ impl Log for MemoryLogHandle {
             }
             let segment = state.segment_mut(segment)?;
             segment.floor = segment.floor.max(through.0.saturating_add(1)).min(segment.end() + 1);
+            while segment.epochs.front().is_some_and(|(_, end)| *end <= through.0) {
+                segment.epochs.pop_front();
+            }
             Ok(())
         }))
     }
@@ -597,6 +613,10 @@ impl Log for FaultLog {
 
     fn needs_reseal(&self, segment: SegmentId) -> bool {
         self.inner.needs_reseal(segment)
+    }
+
+    fn oldest_epoch_held(&self, segment: SegmentId) -> Option<u32> {
+        self.inner.oldest_epoch_held(segment)
     }
 
     fn append<'a>(&'a self, segment: &'a SegmentRef, at: Lsn, records: Vec<Record>) -> BoxFuture<'a, LogResult<Appended>> {

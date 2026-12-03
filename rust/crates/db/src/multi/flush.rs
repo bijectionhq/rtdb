@@ -149,10 +149,14 @@ impl MultiDatabase {
     /// Once an epoch (SPEC r4 §2.9, §9 Q20), the writer flushes what is live and cuts two roots, trimming through the
     /// first: the log then holds only records appended this epoch, so an idle awake database never pins an old epoch's
     /// key on its keepers. A parked database holds nothing on keepers and needs no trim.
+    /// It runs at the earlier of [`EPOCH`] since the last and the log's oldest held epoch falling before today, so the
+    /// writer has trimmed a day before keepers may forget its key and never needs a forgotten day back.
     async fn trim_for_epoch(&mut self, tenure: Tenure) -> Result<()> {
         let now = (self.clock)();
         let micros = i64::try_from(EPOCH.as_micros()).unwrap_or(i64::MAX);
-        let due = self.writer.as_ref().is_some_and(|writer| now.0.saturating_sub(writer.trimmed_at.0) >= micros);
+        let cadence = self.writer.as_ref().is_some_and(|writer| now.0.saturating_sub(writer.trimmed_at.0) >= micros);
+        let aged = self.stream.oldest_epoch_held().is_some_and(|day| day < rtdb_stream_journal::log::day_of(now.0));
+        let due = self.writer.is_some() && (cadence || aged);
         if !due || !self.settled_for_flush(tenure)? {
             return Ok(());
         }
