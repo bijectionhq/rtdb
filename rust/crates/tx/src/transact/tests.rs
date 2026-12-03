@@ -1181,6 +1181,92 @@ fn repeated_fact_settlement_clears_only_the_partition_whose_routes_finished() {
 }
 
 #[test]
+fn epoch_compact_scan_keeps_a_reused_key_owned_by_the_successor() {
+    use ::store::derive::{self, Derive, DeriveEntry, DeriveInterval, DeriveLevel, DeriveMode, EntryKind};
+    use rtdb_index::branches::store::closure_fence::{COMPACT_OWNER, CONTRIBUTION};
+
+    let mut state = TransactState::new(INCARNATION);
+    let fence = StoreWriterFence { epoch: 1, writer: Some([3; 16]) };
+    let claim = [4; 16];
+    let generation = commit(&mut state, 1, &Transact::claim_store_writer(INCARNATION, fence, claim)).basis.position();
+    let writer = StoreWriterClaim { fence, generation, claim };
+    let admit = |mut command: Transact| {
+        command.guards.push(Guard::StoreWriterGeneration { incarnation: INCARNATION, fence, generation, claim });
+        command
+    };
+    let route = ClosureRoute { partition: *b"bijection.public", world: [0; 16], relation: [7; 16] };
+    let token = [8; 32];
+    let carrier = [2, 1];
+    let row = [route.place_prefix(16).as_slice(), &route.relation, &[0, 1], &carrier, &[0, 1]].concat();
+    let event = [row.as_slice(), &[2]].concat();
+    let manifest = [row.as_slice(), &[4]].concat();
+    let values = &[3, 0, 1];
+    let index = |path| [route.place_prefix(17).as_slice(), &[path; 16], &[0, 1], values, &carrier, &[0, 1]].concat();
+    let compact = index(9);
+    let history = index(10);
+    let stamped = |mut key: Vec<u8>, value: Vec<u8>| {
+        let key_stamp = Some(u32::try_from(key.len()).unwrap());
+        key.extend_from_slice(&[0; 24]);
+        StoreWrite { key, key_stamp, value_stamp: None, value: Some(value) }
+    };
+    let put = |key, at, epoch: u64| {
+        let cohort = [route.partition.as_slice(), &route.world, &route.relation, &token, &epoch.to_be_bytes()].concat();
+        let mut digest = Sha256::new();
+        digest.update(b"bijection.owned.epoch-index-cohort.v1\0");
+        digest.update(&cohort);
+        let tag = digest.finalize().to_vec();
+        let entry = |kind, identity| DeriveEntry { kind, identity, key_stamp: None, key_instants: vec![], value_instants: vec![],
+            enter_value: vec![1], leave_value: tag.clone() };
+        let pointer = [route.namespace_at_relation(CONTRIBUTION).as_slice(), &cohort].concat();
+        let value = [&[5, 0, 2][..], &carrier, &[9; 16]].concat();
+        let derive = Derive { manifest_prefix: manifest.clone(), levels: vec![DeriveLevel { prefix: manifest.clone(), through: None }],
+            mode: DeriveMode::Replace { interval: DeriveInterval::fixed(at, i64::MAX), entries: vec![
+                entry(EntryKind::Marker, history.clone()), entry(EntryKind::Single { stamped: false }, compact.clone()),
+            ] } };
+        admit(request(key, vec![Op::Store(StoreAppend {
+            writes: vec![stamped(event.clone(), vec![91]), stamped(pointer, value)],
+            bounds: vec![], derives: vec![derive.encode()], window: Window::default(), alternative: None,
+        })]))
+    };
+    let close = |key| admit(request(key, vec![Op::StoreAddressCloses {
+        append: StoreAppend { writes: vec![], bounds: vec![], derives: vec![], window: Window::default(), alternative: None },
+        closes: vec![StoreAddressClose { family_token: token, source: route, routes: vec![route],
+            excluded_epochs: vec![], hold_window_micros: 120_000_000 }],
+    }]));
+    let scan = |state: &mut TransactState, position| {
+        let mut pipeline = TransactPipeline::new(state.clone(), position, 1).unwrap();
+        let Some(Decision::Append { record, .. }) = pipeline.decide_closure_scan(route, writer, Timestamp(position as i64 * 10)).unwrap()
+            else { panic!("expected a compact closure page"); };
+        let TransactionRecord::Tx(tx) = TransactionRecord::decode(&record).unwrap() else { panic!("expected scan transaction"); };
+        state.apply(position, TransactionRecord::Tx(tx.clone())).unwrap();
+        tx
+    };
+    commit(&mut state, 2, &put(2, 20, 0));
+    commit(&mut state, 3, &close(3));
+    let prepared = plan(&state, &put(4, 40, 1), 4, 40, DEFAULT);
+    let TransactionRecord::Tx(tx) = prepared.record() else { panic!("expected successor publication"); };
+    let mut missing = tx.clone();
+    missing.effects.retain(|effect| !matches!(effect, BranchEffect::Write { event, .. }
+        if matches!(&event.id, EntityId::Binary(key) if key.starts_with(COMPACT_OWNER))));
+    assert!(state.clone().apply(4, TransactionRecord::Tx(missing)).is_err());
+    apply(&mut state, 4, prepared.record()).unwrap();
+    let old_marker = derive::stamped_key(&history, &StoreStamp { micros: 20, version: 2 }.encode(), derive::DERIVE_ORDINAL_BASE);
+    let new_marker = derive::stamped_key(&history, &StoreStamp { micros: 40, version: 4 }.encode(), derive::DERIVE_ORDINAL_BASE);
+    let first = scan(&mut state, 5);
+    assert_eq!(address_close::scan::native_completed_count(&first), Some(1));
+    let first_view = state.index().view(MAIN_BRANCH, At::Latest, Layer::Merged, Timestamp(50)).unwrap();
+    assert!(first_view.store_value(&old_marker).unwrap().is_none());
+    assert_eq!(first_view.store_value(&new_marker).unwrap(), Some(&[1][..]));
+    assert_eq!(first_view.store_value(&compact).unwrap(), Some(&[1][..]));
+    commit(&mut state, 6, &close(6));
+    let second = scan(&mut state, 7);
+    assert_eq!(address_close::scan::native_completed_count(&second), Some(1));
+    let end = state.index().view(MAIN_BRANCH, At::Latest, Layer::Merged, Timestamp(70)).unwrap();
+    assert!(end.store_value(&new_marker).unwrap().is_none());
+    assert!(end.store_value(&compact).unwrap().is_none());
+}
+
+#[test]
 fn fact_scan_stops_at_uncertified_contributions_and_keeps_the_serving_fence() {
     use ::store::derive::{self, Derive, DeriveEntry, DeriveInterval, DeriveLevel, DeriveMode, EntryKind};
     use rtdb_index::branches::store::{Projection, StoreRead, closure_fence::{CONTRIBUTION, FACT_CONTRIBUTION, MARKER_PUBLICATION, SCAN_ROUTES}};

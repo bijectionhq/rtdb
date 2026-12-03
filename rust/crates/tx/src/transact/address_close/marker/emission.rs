@@ -67,3 +67,28 @@ pub(super) fn retires_compact_marker(permanent: bool, exact_original: bool, live
 {
     permanent && exact_original && live_marker && enrolled > 0 && enrolled <= written && written <= close
 }
+
+pub(super) enum EpochCompactDisposition {
+    Retire,
+    Keep,
+    Pending,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out == EpochCompactDisposition::Retire) == (exact_original && live_marker && owns_closed == Some(true)
+        && 0 < enrolled <= written <= close),
+    (out == EpochCompactDisposition::Keep) == (exact_original && live_marker && owns_closed == Some(false)
+        && 0 < enrolled <= written),
+))]
+pub(super) fn epoch_compact_disposition(exact_original: bool, live_marker: bool, owns_closed: Option<bool>,
+    enrolled: u64, written: u64, close: u64) -> EpochCompactDisposition
+{
+    if !exact_original || !live_marker || enrolled == 0 || written < enrolled {
+        return EpochCompactDisposition::Pending;
+    }
+    match owns_closed {
+        Some(false) => EpochCompactDisposition::Keep,
+        Some(true) if written <= close => EpochCompactDisposition::Retire,
+        _ => EpochCompactDisposition::Pending,
+    }
+}

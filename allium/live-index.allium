@@ -61,6 +61,9 @@
 --   The bounded scan may tombstone a certified marker whose current owner is that exact original write.
 --   A permanent-row contribution may enroll its own compact paths and certify the compact markers its derive emits there.
 --   A compact marker at that enrolled key belongs to the same permanent row when its exact Original publication falls within the enrollment and close cuts.
+--   An epoch-indexed carrier refreshes reused ordered markers when its complete epoch cohort changes.
+--   The receiver binds each refreshed compact marker to its cohort in the same append.
+--   An epoch scan keeps a compact marker enrolled to another cohort that excludes the closed epoch.
 --   A by-ID page uses the exact same-route contribution inventory and the carrier's original logical ID.
 --   Empty or uncertified by-ID pages leave the deciding cursor pending.
 --   The published scanner record does not attest deletion of retained marker bytes or coverage of any unsupported route.

@@ -52,6 +52,15 @@ fn compact_marker_retirement_requires_a_permanent_carrier_and_an_old_write() {
     assert(reentered && !later && !epoch && !foreign);
 }
 
+fn an_epoch_close_retires_only_a_compact_marker_owned_by_its_epoch() {
+    use marker_emission::EpochCompactDisposition::{Keep, Pending, Retire};
+    let closed = marker_emission::epoch_compact_disposition(true, true, Some(true), 2, 2, 3);
+    let successor = marker_emission::epoch_compact_disposition(true, true, Some(false), 2, 4, 3);
+    let unproven = marker_emission::epoch_compact_disposition(true, true, None, 2, 4, 3);
+    let late = marker_emission::epoch_compact_disposition(true, true, Some(true), 2, 4, 3);
+    assert(closed == Retire && successor == Keep && unproven == Pending && late == Pending);
+}
+
 fn predecessor_census_cannot_omit_an_elected_history_or_substitute_its_enrollment() {
     let empty = survivor_readiness::confirms_predecessor_census(0, None, false);
     let missing = survivor_readiness::confirms_predecessor_census(2, None, false);

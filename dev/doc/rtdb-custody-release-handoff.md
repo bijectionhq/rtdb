@@ -490,6 +490,11 @@ The certificate binds the length and digest of the final count and key frames in
 The worker checks those bounded frames and their exact stamped keys without decoding the retained interval history.
 For a permanent row the contribution can also enroll its compact path IDs.
 The receiver certifies compact emissions from the derive on those paths, and its scanner checks the same row, Original and closing cut before deleting a live compact marker.
+An epoch contributor may enroll compact paths for a local carrier with ordinary ordered markers.
+The derive's reuse identity binds the sorted cohort of address inputs, while the stored marker value stays unchanged.
+Each compact emission publishes a receiver-owned cohort at the same Original write position.
+The scanner retires the marker only if the current cohort names the closing epoch and the marker was written by its close cut.
+An authenticated successor cohort leaves its compact marker in place.
 A funded timed row publication can carry the same certificate in its accepted primary append.
 Journal replay regenerates the certificate at the exact recorded Store reading under the original request, receiver certificate and exclusive cutoff.
 The roster digest is SHA-256 over `bijection.owned.fact-close-routes.v1` followed by a zero byte, then each sorted route's raw partition, world and relation (16 bytes each).

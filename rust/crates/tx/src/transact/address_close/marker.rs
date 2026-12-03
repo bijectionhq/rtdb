@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use ::store::{derive::{self, Applied, Derive, DeriveEntry, DeriveMode, EntryKind, KeyStamp, Manifest}, event::ordered_i64, keys};
-use rtdb_index::branches::{BranchEvent, BranchView, store::{StoreStamp, StoreWrite, VALUE_COLUMN, closure_fence::{CONTRIBUTION, FACT_CONTRIBUTION, MARKER_PUBLICATION, is_contribution_key}, store_table}};
+use rtdb_index::branches::{BranchEvent, BranchView, store::{StoreStamp, StoreWrite, VALUE_COLUMN, closure_fence::{COMPACT_OWNER, CONTRIBUTION, FACT_CONTRIBUTION, MARKER_PUBLICATION, is_contribution_key}, store_table}};
 use rtdb_types::{EntityId, Result, Timestamp, Value, rtdb_v1::Basis};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -17,7 +17,8 @@ const DERIVED: u8 = 4;
 const MAX_CARRIER_BYTES: usize = 4096;
 mod emission;
 use emission::{INVENTORY_FIELD_BYTES, MAX_EMITTED_MARKERS, MAX_MARKER_KEY_BYTES,
-    admits_marker_emission, admits_native_claim_delta, marker_inventory_start, marker_key_frame, native_marker_value, retires_compact_marker};
+    EpochCompactDisposition, admits_marker_emission, admits_native_claim_delta, epoch_compact_disposition,
+    marker_inventory_start, marker_key_frame, native_marker_value, retires_compact_marker};
 
 type OrderedPosition = [u8; 24];
 type ByteWrite = (Vec<u8>, Option<Vec<u8>>);
@@ -74,15 +75,19 @@ impl<'a> ContributionKey<'a> {
     }
 
     pub(in crate::transact) fn carrier<'v>(&self, value: &'v [u8]) -> Option<Carrier<'v>> {
-        let (carrier, compact_paths) = if let Some(indexed) = value.strip_prefix(&[4]) {
-            let (id, rest) = indexed.split_at_checked(1 + LogicalFactId::WIDTH)?;
-            let (paths, trailing) = rest.as_chunks::<16>();
-            if self.kind != ContributionKind::Fact || paths.is_empty() || !trailing.is_empty()
-                || !paths.windows(2).all(|pair| pair[0] < pair[1])
-            {
+        let (carrier, compact_paths) = if let Some(indexed) = value.strip_prefix(&[5]) {
+            let (width, rest) = indexed.split_first_chunk::<2>()?;
+            let (id, rest) = rest.split_at_checked(usize::from(u16::from_be_bytes(*width)))?;
+            if self.kind != ContributionKind::Epoch || self.input[..32] != self.route.queue_source()[..32] {
                 return None;
             }
-            (id, paths)
+            (id, indexed_paths(rest)?)
+        } else if let Some(indexed) = value.strip_prefix(&[4]) {
+            let (id, rest) = indexed.split_at_checked(1 + LogicalFactId::WIDTH)?;
+            if self.kind != ContributionKind::Fact {
+                return None;
+            }
+            (id, indexed_paths(rest)?)
         } else if let Some(capsule) = value.strip_prefix(&[3]) {
             let (generation, id) = capsule.split_first_chunk::<32>()?;
             if *generation == [0; 32] || self.kind != ContributionKind::Epoch || self.route.world != ROOT
@@ -158,7 +163,20 @@ impl<'a> ContributionKey<'a> {
             }
             let id = EntityId::Binary(key.to_vec());
             let Some(current) = view.row(&table, &id, at) else { continue; };
-            if emission == Emission::Compact {
+            if emission == Emission::Compact && self.kind == ContributionKind::Epoch {
+                let Some(current_written) = current.written_basis() else { return Ok(None); };
+                let owner_key = EntityId::Binary(layout.compact_owner_key(key));
+                let owner = view.row(&table, &owner_key, at).and_then(|owner| original_value(owner, current_written));
+                let owns_closed = owner.and_then(|owner| epoch_owner_contains(owner, self.route, self.input));
+                match epoch_compact_disposition(current_written.incarnation() == closing.incarnation(),
+                    original_value(current, current_written) == Some(emission.value(carrier.id)), owns_closed,
+                    written.position(), current_written.position(), closing.position())
+                {
+                    EpochCompactDisposition::Retire => {},
+                    EpochCompactDisposition::Keep => continue,
+                    EpochCompactDisposition::Pending => return Ok(None),
+                }
+            } else if emission == Emission::Compact {
                 let Some(current_written) = current.written_basis() else { return Ok(None); };
                 if !retires_compact_marker(self.kind == ContributionKind::Fact, current_written.incarnation() == closing.incarnation(),
                     original_value(current, current_written) == Some(emission.value(carrier.id)),
@@ -174,6 +192,22 @@ impl<'a> ContributionKey<'a> {
         }
         Ok(Some(retire))
     }
+}
+
+fn indexed_paths(bytes: &[u8]) -> Option<&[[u8; 16]]> {
+    let (paths, trailing) = bytes.as_chunks::<16>();
+    (!paths.is_empty() && trailing.is_empty() && paths.windows(2).all(|pair| pair[0] < pair[1])).then_some(paths)
+}
+
+fn epoch_owner_contains(owner: &[u8], route: ClosureRoute, input: &[u8]) -> Option<bool> {
+    let (epochs, trailing) = owner.as_chunks::<EPOCH_INPUT_BYTES>();
+    let place = route.queue_source();
+    if epochs.is_empty() || !trailing.is_empty() || !epochs.windows(2).all(|pair| pair[0] < pair[1])
+        || !epochs.iter().all(|epoch| epoch[..32] == place[..32] && ContributionKind::from_input(epoch) == Some(ContributionKind::Epoch))
+    {
+        return None;
+    }
+    Some(epochs.binary_search(input.try_into().ok()?).is_ok())
 }
 
 fn original_value(event: &BranchEvent, written: Basis) -> Option<&[u8]> {
@@ -245,6 +279,7 @@ struct Recorded {
     emissions: Vec<Emission>,
     ordinal: u64,
     requires_compact_enrollment: bool,
+    epoch_owner: Vec<u8>,
 }
 
 struct Line<'a> {
@@ -304,12 +339,28 @@ impl<'a> MarkerPublications<'a> {
             line.layout.expiry_time(&write.key).is_some_and(|(_, created)| created <= ordered_i64(stamp.micros))
         };
         let removed = applied.writes.iter().filter(|write| write.value.is_none());
-        let legacy = entries.iter().all(|entry| line.layout.admits_entry(entry, stamp.micros))
+        let legacy = entries.iter().all(|entry| line.layout.admits_entry(entry, stamp.micros, &[]))
             && removed.clone().all(is_expired);
         let compact_paths = line.pointers.iter().find_map(|(_, paths)| (!paths.is_empty()).then_some(*paths)).unwrap_or_default();
-        if !legacy && (compact_paths.is_empty()
-            || !entries.iter().all(|entry| line.layout.admits_entry(entry, stamp.micros)
-                || line.layout.admits_compact_entry(entry, compact_paths))
+        let mut epoch_owner = Vec::new();
+        let mut epoch_tag = Vec::new();
+        let epochs = line.pointers.iter().filter(|(pointer, _)| pointer.kind == ContributionKind::Epoch);
+        if !compact_paths.is_empty() && epochs.clone().all(|(_, paths)| *paths == compact_paths) {
+            let inputs: std::collections::BTreeSet<_> = epochs.map(|(pointer, _)| pointer.input).collect();
+            epoch_owner.extend(inputs.into_iter().flatten().copied());
+            if !epoch_owner.is_empty() {
+                let mut digest = Sha256::new();
+                digest.update(b"bijection.owned.epoch-index-cohort.v1\0");
+                digest.update(&epoch_owner);
+                epoch_tag.extend_from_slice(&digest.finalize());
+            }
+        }
+        if (!legacy || !epoch_tag.is_empty()) && (compact_paths.is_empty()
+            || !entries.iter().all(|entry| {
+                (epoch_tag.is_empty() || entry.kind != EntryKind::Claim)
+                    && (line.layout.admits_entry(entry, stamp.micros, &epoch_tag)
+                        || line.layout.admits_compact_entry(entry, compact_paths, &epoch_tag))
+            })
             || !removed.clone().all(|write| is_expired(write) || line.layout.compact_marker(&write.key, compact_paths)))
         {
             return;
@@ -317,13 +368,14 @@ impl<'a> MarkerPublications<'a> {
         let encoded_stamp = stamp.encode();
         let Some(emissions) = listed.map(|write| {
             line.layout.emission(write, &encoded_stamp, manifest_ordinal).or_else(|| {
-                (!legacy && line.layout.compact_marker(&write.key, compact_paths) && write.value.as_deref() == Some(&[1][..]))
+                ((!legacy || !epoch_tag.is_empty()) && line.layout.compact_marker(&write.key, compact_paths)
+                    && write.value.as_deref() == Some(&[1][..]))
                     .then_some(Emission::Compact)
             })
         }).collect::<Option<Vec<_>>>() else { return; };
         let manifest = derive::stamped_key(&derive.manifest_prefix, &encoded_stamp, manifest_ordinal);
         line.recording = Some(Recorded { manifest, writes: applied.writes.clone(), emissions,
-            ordinal: manifest_ordinal, requires_compact_enrollment: !legacy });
+            ordinal: manifest_ordinal, requires_compact_enrollment: !legacy || !epoch_tag.is_empty(), epoch_owner });
     }
 
     pub(in crate::transact) fn writes(self, derived: &[ByteWrite], plain: &[ByteWrite], bounds: &BTreeMap<Vec<u8>, i64>, stamp: StoreStamp)
@@ -347,12 +399,25 @@ impl<'a> MarkerPublications<'a> {
             let Some(actual) = line.recording else { continue; };
             let event = [line.event_prefix.as_slice(), &stamp.encode(), &line.pointers[0].0.position[16..]].concat();
             let Some((1, Some(manifest))) = occurrences.get(actual.manifest.as_slice()).copied() else { continue; };
+            let paths = line.pointers.iter().find_map(|(_, paths)| (!paths.is_empty()).then_some(*paths)).unwrap_or_default();
+            let mut effects = BTreeMap::new();
             if events.get(line.event_prefix.as_slice()) != Some(&1) || !matches!(occurrences.get(event.as_slice()), Some((1, Some(_))))
                 || bounds.contains_key(&actual.manifest)
-                || actual.writes.iter().any(|write| {
-                    occurrences.get(write.key.as_slice()).copied() != Some((1, write.value.as_deref()))
-                        || bounds.contains_key(&write.key)
-                }) {
+                || !actual.writes.iter().all(|write| {
+                    let key = write.key.as_slice();
+                    if bounds.contains_key(key) { return false; }
+                    let last = (1, write.value.as_deref());
+                    if let Some((count, prior)) = effects.insert(key, last) {
+                        if actual.epoch_owner.is_empty() || count != 1 || prior.is_some()
+                            || last.1 != Some(&[1][..]) || !line.layout.compact_marker(key, paths)
+                        {
+                            return false;
+                        }
+                        effects.insert(key, (2, last.1));
+                    }
+                    true
+                }) || !effects.into_iter().all(|(key, effect)| occurrences.get(key).copied() == Some(effect))
+            {
                 continue;
             }
             let listed = actual.writes.iter().filter(|write| write.value.is_some());
@@ -367,8 +432,16 @@ impl<'a> MarkerPublications<'a> {
                 emissions: actual.emissions,
             };
             let raw = encoding::encode(&evidence).map_err(|_| invalid_record())?;
+            if !actual.epoch_owner.is_empty() {
+                out.extend(inventory.keys.iter().zip(&evidence.emissions).filter_map(|(key, emission)| {
+                    (*emission == Emission::Compact).then(|| (line.layout.compact_owner_key(key), Some(actual.epoch_owner.clone())))
+                }));
+            }
             out.extend(line.pointers.iter()
-                .filter(|(_, paths)| !actual.requires_compact_enrollment || !paths.is_empty())
+                .filter(|(pointer, paths)| {
+                    !actual.requires_compact_enrollment
+                        || (!paths.is_empty() && (pointer.kind == ContributionKind::Fact || !actual.epoch_owner.is_empty()))
+                })
                 .map(|(pointer, _)| (pointer.marker_key(stamp), Some(raw.clone()))));
         }
         Ok(out)
@@ -425,10 +498,16 @@ impl<'a> CarrierLayout<'a> {
             && marker_path(key, &self.index, &self.carrier_segment).is_some_and(|path| paths.binary_search(&path).is_ok())
     }
 
-    fn admits_compact_entry(&self, entry: &DeriveEntry, paths: &[[u8; 16]]) -> bool {
+    fn compact_owner_key(&self, marker: &[u8]) -> Vec<u8> {
+        let mut key = self.route.scan_key(COMPACT_OWNER);
+        key.extend_from_slice(&Sha256::digest(marker));
+        key
+    }
+
+    fn admits_compact_entry(&self, entry: &DeriveEntry, paths: &[[u8; 16]], marker_leave: &[u8]) -> bool {
         entry.kind == (EntryKind::Single { stamped: false }) && entry.key_stamp.is_none()
             && entry.key_instants.is_empty() && entry.value_instants.is_empty()
-            && entry.enter_value.as_slice() == [1] && entry.leave_value.is_empty()
+            && entry.enter_value.as_slice() == [1] && entry.leave_value.as_slice() == marker_leave
             && self.compact_marker(&entry.identity, paths)
     }
 
@@ -445,11 +524,11 @@ impl<'a> CarrierLayout<'a> {
         (carrier == self.carrier).then_some((key.len() - tail.len(), *created))
     }
 
-    fn admits_entry(&self, entry: &DeriveEntry, micros: i64) -> bool {
+    fn admits_entry(&self, entry: &DeriveEntry, micros: i64, marker_leave: &[u8]) -> bool {
         if !entry.key_instants.is_empty() || !entry.value_instants.is_empty() { return false; }
         match entry.kind {
             EntryKind::Marker => entry.key_stamp.is_none() && entry.enter_value.as_slice() == [1]
-                && entry.leave_value.is_empty() && marker_identity(&entry.identity, &self.index, &self.carrier_segment),
+                && entry.leave_value.as_slice() == marker_leave && marker_identity(&entry.identity, &self.index, &self.carrier_segment),
             EntryKind::Claim => entry.key_stamp.is_none() && self.claim_identity(&entry.identity)
                 && entry.enter_value.as_slice() == Emission::ClaimEnter.value(self.carrier)
                 && entry.leave_value.as_slice() == Emission::ClaimLeave.value(self.carrier),
