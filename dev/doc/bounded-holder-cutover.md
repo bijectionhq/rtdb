@@ -492,7 +492,8 @@ The register of formats:
 | 21 | compaction and rewrite outputs' sealed meta files whose schema metadata carries the union of their pages' column sketches (`rtdb.column_sketches`), and stats pages whose table regains, when a rewrite absorbing an erase is folded, the sketches its outputs carry; refused. |
 | 22 | transaction records of version 16, which carry an adapter submission's submit frame beside the transaction, and receipts carrying the adapter outcome the frame records; refused. |
 | 23 | derived-file records, search runs, term directories and derived retirements that name a definition by the ordinal its catalog row took from the oid allocator and an encoding (fields `definition_ordinal`, `encoding`), never by the index's name, whose `definition_id` field is reserved; artefact object keys `…/<kind>/<ordinal>~<encoding>-v<version>.bin`; ranked declarations carrying their ordinal; refused. |
-| 24 | written: schema pages recording the ordinal the oid allocator gave each definition version as its write was applied, keyed by its catalog scope, `_id` and version; definition rows and ranked declarations that carry no ordinal. |
+| 24 | schema pages recording the ordinal the oid allocator gave each definition version as its write was applied, keyed by its catalog scope, `_id` and version; definition rows and ranked declarations that carry no ordinal; refused. |
+| 25 | written: stats pages punctured by an erase job and replaced, for the issuer's subtree, by a successor on the page's own leaf naming a patch of the page without the erased tables' sketches; custody response admissions in the fold metadata whose `key_generation` is absent for a Multi read. |
 
 The unit envelope's own format (`rtdb_storage::sealing::unit::FORMAT`, 2) is pinned beside it by `the_unit_envelope_format_is_registered_with_the_writer_format`, so a change to the envelope raises the writer format too.
 

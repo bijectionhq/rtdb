@@ -512,12 +512,7 @@ impl<'mount> MountedResponseRelease<'mount> {
             })
             .await?;
         if view.cut.basis.incarnation() != authority.incarnation
-            || view
-                .custody_contributors
-                .as_ref()
-                .is_none_or(|contributors| {
-                    !contributors.is_empty() && view.key_generation.is_none()
-                })
+            || view.custody_contributors.is_none()
         {
             return Err(release_unavailable());
         }
@@ -561,7 +556,7 @@ impl<'mount> MountedResponseRelease<'mount> {
             frame_sha256: custody_frame_commitment(frame),
             read_proofs_sha256: None,
             selected_basis: first.view.cut.basis,
-            key_generation: first.view.key_generation.ok_or_else(release_unavailable)?,
+            key_generation: first.view.key_generation,
         };
         let first = admission
             .registrations
@@ -641,7 +636,7 @@ impl<'mount> MountedResponseRelease<'mount> {
                 }
                 groups.insert(registration.group);
             }
-            release.driver.check_custody_release_delivery(&groups, &writer, Some(admission.key_generation), self.cancellation).await?;
+            release.driver.check_custody_release_delivery(&groups, &writer, admission.key_generation, self.cancellation).await?;
             if promote {
                 for registration in pending {
                     release.stage(registration).await?;
@@ -704,7 +699,7 @@ impl<'mount> MountedResponseRelease<'mount> {
                 if !receipt.replayed {
                     release
                         .driver
-                        .check_read_delivery(Some(generation), &BTreeSet::new(), self.cancellation)
+                        .check_read_delivery(generation, &BTreeSet::new(), self.cancellation)
                         .await?;
                 }
                 Ok(receipt)
@@ -748,7 +743,7 @@ impl<'mount> MountedResponseRelease<'mount> {
             .check_contributors(
                 contributors,
                 &admission.registrations,
-                Some(admission.key_generation),
+                admission.key_generation,
             )
             .await
     }

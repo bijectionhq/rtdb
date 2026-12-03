@@ -98,7 +98,10 @@ pub struct CustodyResponseAdmission {
     pub frame_sha256: [u8; 32],
     pub read_proofs_sha256: Option<[u8; 32]>,
     pub selected_basis: Basis,
-    pub key_generation: u64,
+    /// The classic engine's key generation the read was served under. A Multi read has none: its admission is bound by
+    /// its contributors' custody groups and its read cut, `selected_basis`, alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key_generation: Option<u64>,
 }
 
 impl CustodyResponseAdmission {

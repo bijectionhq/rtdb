@@ -433,9 +433,6 @@ impl Service {
         generation: Option<u64>,
         contributors: CustodyContributors,
     ) -> Result<(Vec<u8>, proto::CustodyReadInventory), Status> {
-        if !contributors.is_empty() && generation.is_none() {
-            return Err(unavailable());
-        }
         let route = self.custody_route(call)?;
         let owner = route.acquire(self, call, database).await?;
         let release = owner
@@ -493,7 +490,6 @@ impl Service {
         release.require_original_writer().await.map_err(|_| unavailable())?;
         if source.incarnation() != route.installation.authority.incarnation
             || projected.incarnation() != scope.labels().main_read_incarnation(source.incarnation())
-            || !contributors.is_empty() && generation.is_none()
         {
             return Err(unavailable());
         }
@@ -749,7 +745,7 @@ impl Service {
                     registrations,
                     frame_sha256,
                     selected_basis,
-                    key_generation: key_generation.ok_or_else(unavailable)?,
+                    key_generation,
                     read_proofs_sha256: Some(read_proofs_commitment(&read_proofs)),
                 };
                 if admit {
@@ -807,7 +803,7 @@ impl Service {
                     Reply::ScopedAdmission { state: "clear" }
                 } else {
                     let authority = route.installation.authority;
-                    let key_generation = read.generation.ok_or_else(unavailable)?;
+                    let key_generation = read.generation;
                     let registrations = if control_cutoff.is_some() {
                         let cutoff = mounted.registered_scoped_cutoff(part, frame_sha256, proof_commitment, &read.contributors, latest_cutoff)
                             .await.map_err(error::anomaly)?;
@@ -962,6 +958,25 @@ mod tests {
         assert!(reads.resolve(Timestamp(49), [8; 32], std::slice::from_ref(&first)).await.is_err());
         assert!(reads.resolve(Timestamp(50), [1; 32], std::slice::from_ref(&first)).await.is_err());
         assert!(reads.resolve(Timestamp(49), [1; 32], &[first, other_scope]).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn scoped_reads_with_contributors_and_no_key_generation_resolve_on_their_cut_and_join_their_groups() {
+        let reads = ScopedReads::default();
+        let read = |group: u8, source| ScopedRead {
+            owner: [1; 32], scope: [2; 32], projected: Basis::new([3; 16], 1), source: Basis::new([4; 16], source),
+            generation: None, expires_at: Timestamp(50),
+            contributors: [([group; 16], [group; 32])].into_iter().collect(),
+        };
+        let first = reads.register(Timestamp(10), read(5, 900)).await.unwrap();
+        let second = reads.register(Timestamp(10), read(6, 901)).await.unwrap();
+        let resolved = reads.resolve(Timestamp(20), [1; 32], &[first.clone(), second]).await.unwrap();
+        assert_eq!(resolved.contributors.len(), 2, "each proof's custody group joins the read");
+        assert_eq!(resolved.source, Basis::new([4; 16], 901), "the read is bound to the newest source cut");
+        assert_eq!(resolved.generation, None);
+
+        let other_cut = reads.register(Timestamp(10), ScopedRead { projected: Basis::new([3; 16], 2), ..read(7, 900) }).await.unwrap();
+        assert!(reads.resolve(Timestamp(20), [1; 32], &[first, other_cut]).await.is_err(), "proofs of another projected cut do not join");
     }
 
     #[test]
