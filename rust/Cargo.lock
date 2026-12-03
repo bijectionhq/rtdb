@@ -5966,6 +5966,7 @@ dependencies = [
  "rtdb-spatial",
  "rtdb-sql",
  "rtdb-storage",
+ "rtdb-temporal",
  "rtdb-trie",
  "rtdb-types",
  "serde",
