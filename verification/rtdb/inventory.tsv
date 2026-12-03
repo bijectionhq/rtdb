@@ -80,12 +80,14 @@ rust/crates/fold/src/intake.rs	fold	verus	keep	r-w2-fold	fold	design	active
 rust/crates/fold/src/kafka.rs	replica_admission	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
 rust/crates/fold/src/ready.rs	fold	verus	keep	r-w2-fold	fold	design	active
 rust/crates/fold/src/select.rs	fold	verus	keep	r-w2-fold	fold	design	active
+rust/crates/format/src/catalog/checkpoint_files.rs	reclaim_kernel	verus	keep	r-w2-replication	RTDB.Reclaim	design	active
 rust/crates/format/src/catalog/checkpoint_files.rs	replay_closure	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
 rust/crates/format/src/certified_checkpoint.rs	certified_checkpoint	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
 rust/crates/format/src/envelope/decoder.rs	framing_decoders	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
 rust/crates/format/src/envelope/decoder.rs	native_append_projection	verus	merge	r-w2-fold	framing_decoders	design	retired
 rust/crates/format/src/envelope/log_headers.rs	framing_decoders	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
 rust/crates/format/src/envelope/log_headers.rs	native_append_projection	verus	merge	r-w2-fold	framing_decoders	design	retired
+rust/crates/format/src/envelope/log_headers.rs	reclaim_kernel	verus	keep	r-w2-replication	RTDB.Reclaim	design	active
 rust/crates/format/src/envelope/log_headers.rs	replay_closure	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
 rust/crates/format/src/envelope/wire.rs	framing_decoders	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
 rust/crates/format/src/envelope/wire.rs	native_append_projection	verus	merge	r-w2-fold	framing_decoders	design	retired
@@ -195,6 +197,7 @@ rust/crates/replication/src/recovery_promotion.rs	fold	verus	keep	r-w2-replicati
 rust/crates/replication/src/recovery_promotion.rs	recovered_writer_activation	verus	merge	r-w2-fold	fold	design	retired
 rust/crates/replication/src/recovery_promotion.rs	replica_admission	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
 rust/crates/replication/src/repair_decision.rs	local_repair	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
+rust/crates/replication/src/replay_closure_algorithm.rs	reclaim_kernel	verus	keep	r-w2-replication	RTDB.Reclaim	design	active
 rust/crates/replication/src/replay_closure_algorithm.rs	replay_closure	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
 rust/crates/replication/src/replay_floor.rs	fold	verus	keep	r-w2-replication	fold	design	active
 rust/crates/replication/src/replay_floor.rs	replay_floor	verus	merge	r-w2-fold	fold	design	retired
@@ -234,6 +237,7 @@ rust/crates/tx/src/hosted_control/direct_plan.rs	direct_archive_plan	verus	retir
 rust/crates/tx/src/idempotency_window.rs	idempotency_window	verus	keep	r-w4-temporal	RTDB.Core.History / RTDB.Core.Temporal	design	active
 rust/crates/tx/src/resolver/control_order.rs	owned_flight_decision	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
 rust/crates/tx/src/resolver/footprint_grant.rs	footprint_grant_order	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
+rust/crates/tx/src/resolver/footprint_grant.rs	reclaim_kernel	verus	keep	r-w4-temporal	RTDB.Reclaim	design	active
 rust/crates/tx/src/resolver/owned_flight_decision.rs	owned_flight_decision	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
 rust/crates/tx/src/resolver/prepared_landing_basis.rs	prepared_landing_basis	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
 rust/crates/tx/src/resolver/resolution_candidate.rs	sql_resolution_candidate	verus	keep	r-w4-temporal	RTDB.Core.Resolve	design	active
@@ -904,6 +908,7 @@ verification/verus/footprint_grant_order/proof.rs	footprint_grant_order	verus	me
 verification/verus/foreign_contracts/leaves.json	-	verus	keep	r-w0-infra	verification/verus/foreign_contracts	design	active
 verification/verus/foreign_contracts/prost.md	-	verus	keep	r-w0-infra	verification/verus/foreign_contracts	design	active
 verification/verus/foreign_contracts/prost_replay.rs	-	verus	keep	r-w0-infra	verification/verus/foreign_contracts	design	active
+verification/verus/foreign_contracts/prost_replay.rs	reclaim_kernel	verus	keep	r-w0-infra	RTDB.Reclaim	design	active
 verification/verus/foreign_contracts/prost_replay.rs	replay_closure	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
 verification/verus/framing_decoders/README.md	-	verus	keep	r-w2-fold	RTDB.Recovery.Framing / RTDB.Log.Kafka	design	active
 verification/verus/framing_decoders/area.json	-	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
@@ -1154,12 +1159,19 @@ verification/verus/reclaim_kernel/area.json	-	verus	keep	r-w3-reclaim	RTDB.Recla
 verification/verus/reclaim_kernel/area.json	reclaim_kernel	verus	keep	r-w3-reclaim	RTDB.Reclaim	design	active
 verification/verus/reclaim_kernel/catalog_retention_laws.rs	-	verus	keep	r-w3-reclaim	RTDB.Reclaim	design	active
 verification/verus/reclaim_kernel/catalog_retention_laws.rs	reclaim_kernel	verus	keep	r-w3-reclaim	RTDB.Reclaim	design	active
+verification/verus/reclaim_kernel/footprint_grant_laws.rs	-	verus	keep	r-w3-reclaim	RTDB.Reclaim	design	active
+verification/verus/reclaim_kernel/footprint_grant_laws.rs	reclaim_kernel	verus	keep	r-w3-reclaim	RTDB.Reclaim	design	active
 verification/verus/reclaim_kernel/laws.rs	-	verus	keep	r-w3-reclaim	RTDB.Reclaim	design	active
 verification/verus/reclaim_kernel/laws.rs	reclaim_kernel	verus	keep	r-w3-reclaim	RTDB.Reclaim	design	active
 verification/verus/reclaim_kernel/proof.rs	-	verus	keep	r-w3-reclaim	RTDB.Reclaim	design	active
 verification/verus/reclaim_kernel/proof.rs	reclaim_kernel	verus	keep	r-w3-reclaim	RTDB.Reclaim	design	active
 verification/verus/reclaim_kernel/provider_laws.rs	-	verus	keep	r-w3-reclaim	RTDB.Reclaim	design	active
 verification/verus/reclaim_kernel/provider_laws.rs	reclaim_kernel	verus	keep	r-w3-reclaim	RTDB.Reclaim	design	active
+verification/verus/reclaim_kernel/replay_closure.md	-	verus	keep	r-w3-reclaim	RTDB.Reclaim	design	active
+verification/verus/reclaim_kernel/replay_closure_laws.rs	-	verus	keep	r-w3-reclaim	RTDB.Reclaim	design	active
+verification/verus/reclaim_kernel/replay_closure_laws.rs	reclaim_kernel	verus	keep	r-w3-reclaim	RTDB.Reclaim	design	active
+verification/verus/reclaim_kernel/replay_closure_program.rs	-	verus	keep	r-w3-reclaim	RTDB.Reclaim	design	active
+verification/verus/reclaim_kernel/replay_closure_program.rs	reclaim_kernel	verus	keep	r-w3-reclaim	RTDB.Reclaim	design	active
 verification/verus/reclaim_kernel/reset_retirement_laws.rs	-	verus	keep	r-w3-reclaim	RTDB.Reclaim	design	active
 verification/verus/reclaim_kernel/reset_retirement_laws.rs	reclaim_kernel	verus	keep	r-w3-reclaim	RTDB.Reclaim	design	active
 verification/verus/reclaim_kernel/trie_removal_receipt_laws.rs	-	verus	keep	r-w3-reclaim	RTDB.Reclaim	design	active
@@ -1183,6 +1195,7 @@ verification/verus/replay_closure/README.md	-	verus	merge	r-w3-reclaim	reclaim_k
 verification/verus/replay_closure/area.json	-	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
 verification/verus/replay_closure/area.json	replay_closure	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
 verification/verus/replay_closure/inputs.rs	-	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
+verification/verus/replay_closure/inputs.rs	reclaim_kernel	verus	keep	r-w3-reclaim	RTDB.Reclaim	design	active
 verification/verus/replay_closure/inputs.rs	replay_closure	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
 verification/verus/replay_closure/laws.rs	-	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
 verification/verus/replay_closure/laws.rs	replay_closure	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
