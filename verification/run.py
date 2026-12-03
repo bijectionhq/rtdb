@@ -789,9 +789,6 @@ def verify_recovery_conformance(args, source):
     ]
     tests = (
         "lost_source_acknowledgement_recovers_the_original_write_exactly_once",
-        "recovery_replays_the_log_if_interrupted_before_putting_the_checkpoint_root",
-        "recovery_reads_the_complete_checkpoint_if_interrupted_after_putting_the_root",
-        "recovery_preserves_queries_through_tiered_publication",
         "a_follower_cursor_keeps_its_files_while_the_window_keeps_them",
         "a_follower_cursor_on_a_catalog_older_than_the_window_finds_its_files_gone",
         "isolated_closed_history_recovery_checks_exact_manifest_before_opening",

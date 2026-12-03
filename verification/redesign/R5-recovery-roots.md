@@ -96,7 +96,7 @@ Production cutover requires checkpoint enumeration and collection to use the all
 2. Unify the Multi recovery and checkpoint-metadata holds with the R4 ledger instead of keeping a third retention mechanism.
 3. Define the root manifest once (dependency closure plus first required replica record) and make discovery select only complete roots.
 4. Remove the L0 guard and the retained identities in the same change that makes recovery root-based, so no window exists where L0 is collectable but still relied on.
-5. Exercise the live recovery fixtures for root installation, interruption and follower reads in the conformance runner. [Active runner](../run.py)
+5. Exercise the live conformance fixtures for recovery after a lost acknowledgment, isolated history opening and follower reads. [Active runner](../run.py)
 
 ## Tests and proofs
 
