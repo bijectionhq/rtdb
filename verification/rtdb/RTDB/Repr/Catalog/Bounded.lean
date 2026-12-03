@@ -112,6 +112,35 @@ theorem accepted_floor_is_monotone (state : State) (position floor : Pos)
   rw [step, ite_eq_left requested]
   exact ⟨rfl, Nat.le_max_left .., Nat.le_max_right .., Nat.max_le.mpr ⟨prior, requested⟩⟩
 
+structure DefinitionRegistry where
+  nextOrdinal : Nat
+  ended : Nat → Option (Option Int)
+
+def DefinitionRegistry.prune (state : DefinitionRegistry) (floor : Int) : DefinitionRegistry :=
+  { state with ended := fun ordinal =>
+      match state.ended ordinal with
+      | some (some ending) => if ending ≤ floor then none else some (some ending)
+      | version => version }
+
+def DefinitionRegistry.selectFrozen (state : DefinitionRegistry) (frozen : Nat → Option (Option Int))
+    (ordinal : Nat) : Option (Option Int) :=
+  if ordinal < state.nextOrdinal ∧ state.ended ordinal = none then none else frozen ordinal
+
+theorem pruned_definition_stays_absent_in_frozen_schema (state : DefinitionRegistry)
+    (frozen : Nat → Option (Option Int)) (ordinal : Nat) (ending floor : Int)
+    (allocated : ordinal < state.nextOrdinal) (recorded : state.ended ordinal = some (some ending))
+    (expired : ending ≤ floor) : (state.prune floor).selectFrozen frozen ordinal = none := by
+  simp [DefinitionRegistry.prune, DefinitionRegistry.selectFrozen, allocated, recorded, expired]
+
+theorem frozen_schema_keeps_a_new_allocation (state : DefinitionRegistry)
+    (frozen : Nat → Option (Option Int)) (ordinal : Nat) (floor : Int)
+    (fresh : state.nextOrdinal ≤ ordinal) :
+    (state.prune floor).selectFrozen frozen ordinal = frozen ordinal := by
+  simp [DefinitionRegistry.prune, DefinitionRegistry.selectFrozen, Nat.not_lt.mpr fresh]
+
+#print axioms pruned_definition_stays_absent_in_frozen_schema
+#print axioms frozen_schema_keeps_a_new_allocation
+
 theorem removed_frame (state : State) (position : Pos) (names : List Name)
     (unavailable : ∀ name ∈ names, name ∉ state.view.liveNames) :
     step state position (.removed names) =
