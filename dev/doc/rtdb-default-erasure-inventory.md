@@ -1,5 +1,25 @@
 # Default erasure inventory and provider custody
 
+## Kernel inventory and settlement
+
+Default physical erasure requires sealed frames and objects in the participating custody domain.
+The inventory comes from the authenticated reclamation ledger at the ordered erasure cut.
+It covers generations reachable from the affected roots, including the source and replica logs, offloaded payloads, checkpoints, in-domain backups, inherited fork roots, process-local caches and active I/O.
+An independent export has its own encryption keys and custody.
+An in-domain backup whose required generations have been erased refuses restoration after the physical deadline.
+
+The erasure at journal position `e` fixes the logical scope.
+A new touching read admitted from a cut below `e` after observing `e` refuses.
+A touching read on an earlier admitted view keeps its original answer until the recorded deadline `δₑ` and refuses from that deadline onward.
+The writer installs clean replacement roots and waits for the required drain before granting destruction for unreachable generations.
+The key service's exact destruction receipts establish physical completion within the declared provider bound `P` after `δₑ`.
+
+The [ledger laws](../../verification/rtdb/RTDB/Erase/Ledger.lean) cover the effect on recovery and fork roots.
+The [physical erasure laws](../../verification/rtdb/RTDB/Erase/Physical.lean) connect the completed inventory to unrecoverability.
+The [timed erasure laws](../../verification/rtdb/RTDB/Erase/Timed.lean) identify the exact armed deadline and its commit bound.
+
+## Enrolled Default publication path
+
 The ordered Default rewrite uses the applied partition and the existing SQL survivor builder.
 The sealed successor authenticates the survivor files, the original receipt installation, and the digest of the sealed retirement inventory.
 The inventory carries names and identities of old objects rather than their contents.
