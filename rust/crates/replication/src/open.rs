@@ -188,6 +188,11 @@ fn validate_open_image(
     if catalog.top_name() != root.name || catalog.at() >= announced_at {
         return Err(invalid("The catalog top page has a different position"));
     }
+    if catalog.fold_digest() != announcement.fold {
+        return Err(invalid(
+            "The catalog differs from the announced Fold digest",
+        ));
+    }
     if catalog.fold().t_through != announcement.t_through.0 {
         return Err(invalid("The catalog time differs from the announced time"));
     }
@@ -320,8 +325,18 @@ mod tests {
         let installed = BoundedCatalog::install(root, &store, PageCache::new(1 << 20))
             .await
             .unwrap();
+        announcement.fold = installed.fold_digest();
         validate_open_image(&installed, root, Pos(2), &announcement).unwrap();
 
+        let fold = announcement.fold;
+        announcement.fold = announcement.root;
+        let error = validate_open_image(&installed, root, Pos(2), &announcement).unwrap_err();
+        assert_eq!(
+            error.message.as_deref(),
+            Some("The catalog differs from the announced Fold digest")
+        );
+
+        announcement.fold = fold;
         announcement.t_through = Timestamp(43);
         assert!(validate_open_image(&installed, root, Pos(2), &announcement).is_err());
 
@@ -344,6 +359,7 @@ mod tests {
         let installed = BoundedCatalog::install(root, &store, PageCache::new(1 << 20))
             .await
             .unwrap();
+        announcement.fold = installed.fold_digest();
         let error = validate_open_image(&installed, root, Pos(3), &announcement).unwrap_err();
         assert_eq!(
             error.message.as_deref(),

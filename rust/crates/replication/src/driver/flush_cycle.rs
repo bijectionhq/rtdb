@@ -189,7 +189,11 @@ impl ReplicationDriver {
             .map(|generation| KeyName { domain: legacy_incarnation(uuid::Uuid::from_bytes(database_incarnation(&self.fold.head.catalog))), generation })
             .into_iter().collect::<Vec<_>>();
         let intake_hw = u64::try_from(hi.tx_id.0).map_err(|_| invalid("A flushed transaction precedes the log"))?;
-        let catalog = Arc::new(self.fold.head.catalog.with_fold(FoldImage { intake_hw, t_through: hi.system_time, ..self.fold.head.catalog.fold().clone() }));
+        let catalog = Arc::new(self.fold.head.catalog.with_fold(FoldImage {
+            intake_hw,
+            t_through: hi.system_time.0,
+            ..self.fold.head.catalog.fold().clone()
+        }));
         let since = std::mem::replace(&mut self.fold.root, Arc::clone(&catalog));
         self.fold.head.catalog = Arc::clone(&catalog);
         let chain = self.fold.chain();
@@ -199,8 +203,15 @@ impl ReplicationDriver {
         let appender = leader.appender.clone();
         leader.flushing = Some(Flushing::Announcing(Box::pin(async move {
             let root = write_root(&catalog, &since, &store).await?;
-            let announce = Announce { through: catalog.at(), root: root.digest, codec: CATALOG_CODEC, keys, chain, fold: root.digest,
-                t_through: hi.system_time };
+            let announce = Announce {
+                through: catalog.at(),
+                root: root.digest,
+                codec: CATALOG_CODEC,
+                keys,
+                chain,
+                fold: catalog.fold_digest(),
+                t_through: hi.system_time,
+            };
             let write = PendingWrite::new(WriteBody::Kernel(ChainedBody::Announce(announce)), None, &memory)?;
             appender.append_durable(write).await.map(|_| ())
         })));
