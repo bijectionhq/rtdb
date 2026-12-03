@@ -45,8 +45,31 @@ fn corrupt(error: impl std::fmt::Display) -> Anomaly {
     Anomaly::fault("rtdb.multi/erasure-patch", error.to_string())
 }
 
-fn patch_key(domain: &str, issuer: Uuid) -> Result<ObjectKey> {
-    Ok(ObjectKey::new(format!("data/{domain}/patches/{}/{}", issuer.simple(), Uuid::new_v4().simple()))?)
+/// A patch of `issuer`'s erase at ledger position `position`, which names the erase that condemned the files it replaces.
+fn patch_key(domain: &str, issuer: Uuid, position: u64) -> Result<ObjectKey> {
+    Ok(ObjectKey::new(format!("data/{domain}/patches/{}/{position:016x}-{}", issuer.simple(), Uuid::new_v4().simple()))?)
+}
+
+/// The issuer and ledger position of the erase whose patch is `patch`.
+pub(crate) fn condemned_by(patch: &str) -> Option<(Uuid, u64)> {
+    let (_, rest) = patch.split_once("/patches/")?;
+    let (issuer, name) = rest.split_once('/')?;
+    let (position, _) = name.split_once('-')?;
+    Some((Uuid::try_parse(issuer).ok()?, u64::from_str_radix(position, 16).ok()?))
+}
+
+/// The earliest `erase_by` of the erases that condemned `file`, a sealed data object: those whose successors its
+/// keyring names, read fresh. `None` for a file no erase replaced.
+pub(crate) async fn condemned_until(
+    store: &dyn ObjectStore, keyrings: &UnitKeyrings, domain: &str, file: &ObjectKey, seal: rtdb_types::kernel::UnitSeal,
+) -> Result<Option<Timestamp>> {
+    let mut until = None;
+    for successor in keyrings.fresh_successors(file, seal, 0).await? {
+        let Some((issuer, position)) = condemned_by(&successor.patch) else { continue };
+        let erase_by = erase_ledger::entry(store, domain, issuer, position).await?.erase_by;
+        until = Some(until.map_or(erase_by, |until: Timestamp| until.min(erase_by)));
+    }
+    Ok(until)
 }
 
 /// Every prefix `issuer`'s patches live under in `domain`.
@@ -801,7 +824,7 @@ impl DomainStorage {
                 keys.publish().await?;
                 continue;
             }
-            let patch = patch_key(self.domain.as_str(), issuer)?;
+            let patch = patch_key(self.domain.as_str(), issuer, erased.position)?;
             let mut bytes = Vec::new();
             ciborium::into_writer(&Patch { files }, &mut bytes).map_err(corrupt)?;
             sealing.put(&patch, Bytes::from(bytes)).await?;

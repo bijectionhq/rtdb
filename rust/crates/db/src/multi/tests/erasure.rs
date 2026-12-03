@@ -782,3 +782,27 @@ async fn a_late_puncture_is_raised_as_an_incident_and_counted() {
     let again = cell.storage.run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert!(again.reached.is_empty() && again.late.is_none(), "the work was done, so the timer's next fire clears it");
 }
+
+#[tokio::test]
+async fn a_disposed_issuers_condemned_file_a_live_child_reaches_is_due_by_erase_by_and_raised_past_it() {
+    use rtdb_maintenance::gc::erasure_incidents;
+    let (cell, parent, child) = erased_in_a_family().await;
+    cell.storage.run_erasures(DATABASE).await.unwrap();
+    let position = crate::domain::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
+    let erase_by = crate::domain::erase_ledger::subjects(cell.store.as_ref(), "test", DATABASE, position).await.unwrap().0.erase_by;
+    drop(parent);
+    drop(child);
+    cell.storage.dispose(DATABASE).await.unwrap();
+
+    match cell.storage.collect_disposed(DATABASE).await.unwrap() {
+        crate::domain::DisposalProgress::Remaining { until } => assert!(until <= erase_by, "the next pass runs by the erase's deadline"),
+        crate::domain::DisposalProgress::Gone => panic!("the live child still reaches the inherited files"),
+    }
+
+    let before = erasure_incidents::reached_past_deadline();
+    cell.at(erase_by.0 + 1);
+    let raised = cell.storage.collect_disposed(DATABASE).await.unwrap_err();
+    assert_eq!(raised.code, crate::domain::ERASURE_INCIDENT);
+    assert!(raised.message.as_deref().unwrap_or_default().contains(&CHILD.to_string()), "the incident names the live child: {raised:?}");
+    assert!(erasure_incidents::reached_past_deadline() > before, "and is counted");
+}

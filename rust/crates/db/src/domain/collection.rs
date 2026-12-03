@@ -85,6 +85,17 @@ pub enum DisposalProgress {
     Gone,
 }
 
+/// What one sweep of a disposed database's prefixes did.
+struct Swept {
+    deleted: usize,
+    /// Whether nothing is left.
+    gone: bool,
+    /// The earliest `erase_by` of an erase that condemned a file the sweep kept.
+    condemned: Option<Timestamp>,
+    /// The condemned files a live database still reaches past that deadline.
+    incidents: Vec<super::ErasureIncident>,
+}
+
 /// A registered root: the position it covers and its top digest.
 pub(crate) type RegisteredRoot = (u64, [u8; 32]);
 
@@ -361,6 +372,20 @@ impl<'a> Family<'a> {
     /// Whether a current root reaches `key`, walking only roots of other databases than `except` and any root not yet
     /// walked. A record's own database is excepted: its roots at or past the record reach nothing it retires.
     /// Walks one root at a time, so a key an early root reaches stops the walk there.
+    /// The live member whose own roots, or the root it was born on, reach `key`: the database an incident names.
+    async fn live_reader(&self, key: &ObjectKey) -> Result<Option<Uuid>> {
+        for (member, birth) in &self.births {
+            if self.disposed.contains(member) { continue; }
+            let mut roots: Vec<DbRoot> = self.roots.iter().filter(|(owner, _, _)| owner == member)
+                .map(|(db, through, digest)| db_root(*db, *through, *digest)).collect();
+            roots.extend(birth.map(|(db, through, digest)| db_root(db, through, digest)));
+            let mut reach = BTreeSet::new();
+            self.storage.reach(&roots, &mut reach).await?;
+            if reach.contains(key) { return Ok(Some(*member)); }
+        }
+        Ok(None)
+    }
+
     async fn reaches(&mut self, key: &ObjectKey, except: Option<Uuid>) -> Result<bool> {
         let fresh: Vec<Root> = self.roots.iter()
             .filter(|root| Some(root.0) != except && !self.walked.contains(*root)).copied().collect();
@@ -723,10 +748,14 @@ impl DomainStorage {
         if let Some(until) = self.disposal_pending(inc).await? {
             return Ok((collected, DisposalProgress::Remaining { until }));
         }
-        let (swept, gone) = self.sweep_disposed(&mut family, inc).await?;
-        collected.deleted += swept;
-        if !gone {
-            return Ok((collected, DisposalProgress::Remaining { until: self.next_disposal_pass() }));
+        let swept = self.sweep_disposed(&mut family, inc).await?;
+        collected.deleted += swept.deleted;
+        if !swept.incidents.is_empty() {
+            return Err(super::ErasureIncident::failure(&swept.incidents));
+        }
+        if !swept.gone {
+            let until = swept.condemned.map_or_else(|| self.next_disposal_pass(), |condemned| condemned.min(self.next_disposal_pass()));
+            return Ok((collected, DisposalProgress::Remaining { until }));
         }
         let parent = super::lineage::lineage(store, inc).await?.parent();
         self.forget_ended(inc).await?;
@@ -805,9 +834,12 @@ impl DomainStorage {
     }
 
     /// Deletes what lies under the disposed `inc`'s own prefixes and no current root of its lineage reaches,
-    /// re-checking before each deletion that `inc` is still disposed. Returns how many it deleted and whether nothing
-    /// is left.
-    async fn sweep_disposed(&self, family: &mut Family<'_>, inc: Uuid) -> Result<(usize, bool)> {
+    /// re-checking before each deletion that `inc` is still disposed.
+    ///
+    /// A file an erase condemned that a live database still reaches is kept, and the sweep reports the earliest such
+    /// erase's `erase_by` so that the next pass runs by then (IDEAL §7 Disposal). Past it, each such file raises an
+    /// [`super::ErasureIncident::ReachedPastDeadline`] naming the live database that reaches it.
+    async fn sweep_disposed(&self, family: &mut Family<'_>, inc: Uuid) -> Result<Swept> {
         let store = self.store.as_ref();
         let incarnation: String = crate::head::incarnation(inc).0.iter().map(|byte| format!("{byte:02x}")).collect();
         let mut prefixes = vec![
@@ -833,10 +865,24 @@ impl DomainStorage {
         let intent = retirements::write_intent(store, inc, retirements::IntentPass::Sweep, (self.options.clock)(),
             &seals.iter().map(|(key, seal)| (key.clone(), *seal)).collect::<Vec<_>>()).await?;
         let (mut deleted, mut kept) = (Vec::new(), ledger_kept || !intents.is_empty());
+        let (mut condemned, mut incidents) = (None::<Timestamp>, Vec::new());
+        let now = (self.options.clock)();
         for key in listed {
             family.refresh(inc).await?;
             if family.reaches(&key, None).await? {
                 kept = true;
+                if let Some(seal) = seals.get(&key)
+                    && let Some(erase_by) = super::erasure::condemned_until(store, self.units.keys(), self.domain.as_str(), &key, *seal).await?
+                {
+                    if now > erase_by
+                        && let Some(reader) = family.live_reader(&key).await?
+                    {
+                        let incident = super::ErasureIncident::ReachedPastDeadline { object: key.clone(), erase_by, reader };
+                        incident.raise();
+                        incidents.push(incident);
+                    }
+                    condemned = Some(condemned.map_or(erase_by, |until| until.min(erase_by)));
+                }
                 continue;
             }
             if !super::disposed(store, inc).await? {
@@ -850,7 +896,8 @@ impl DomainStorage {
         let deleted = self.unshared(family, inc, deleted).await?;
         self.puncture_retired(inc, &deleted, BTreeSet::new()).await?;
         if let Some(intent) = intent { delete_missing_ok(store, &intent).await?; }
-        Ok((count, !kept && registry(inc).read(store).await?.bytes.is_none()))
+        let gone = !kept && registry(inc).read(store).await?.bytes.is_none();
+        Ok(Swept { deleted: count, gone, condemned, incidents })
     }
 
     /// Removes the swept `inc` from its lineage: its manifest and its birth record once it has no fork child, and its

@@ -513,7 +513,8 @@ The register of formats:
 | 41 | the IDEAL §12 vocabulary on the wire and in error codes: a root's publication is `RootPublish` (`Record::RootPublish`, `ChainedBody::RootPublish`, proto `CheckpointPublish`), its errors `rtdb/publish-*` and its admission limit `unpublished_bytes` (`rtdb/overloaded-unpublished-bytes`, `OVERLOAD_DIMENSION_UNPUBLISHED_BYTES`); refused. |
 | 42 | erase-job uploads tagged `tags/<issuer>/erase-pending/...` until the job's keyring swap names them, then `tags/<issuer>/erase-named/...`; a format 41 collector would read neither as a tag; refused. |
 | 43 | the IDEAL §12 vocabulary on disk: the single appender is the writer (`rtdb/*writer*` error codes, the adapter's `NotWriter` refusal, the SS8 grant's `writer_attempt` control column), and a unique key's holding entity its occupant (the owned-unique `occupant` column); refused. |
-| 44 | written: the masking `Punctured` journal record (wire field 39: issuer, erase position), which a writer appends for each erase of its chain whose job punctured, and the erase ledger's `punctured/<issuer>/<position>[/<database>]` records; a format 43 reader has no such record. |
+| 44 | the masking `Punctured` journal record (wire field 39: issuer, erase position), which a writer appends for each erase of its chain whose job punctured, and the erase ledger's `punctured/<issuer>/<position>[/<database>]` records; a format 43 reader has no such record.; refused. |
+| 45 | written: erasure patches named `data/<domain>/patches/<issuer>/<position:016x>-<id>`, so that a file's successors name the erase that condemned it; a format 44 patch name carries no position. |
 
 The unit envelope's own format (`rtdb_storage::sealing::unit::FORMAT`, 2) is pinned beside it by `the_unit_envelope_format_is_registered_with_the_writer_format`, so a change to the envelope raises the writer format too.
 
