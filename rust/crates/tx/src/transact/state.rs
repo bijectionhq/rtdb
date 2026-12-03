@@ -338,10 +338,7 @@ impl TransactState {
         {
             return Err(invalid_record());
         }
-        if address_close::has_owned_effects(&tx.effects) && tx.request.is_none() {
-            return Err(invalid_record());
-        }
-        Ok(())
+        check_store_binding(&self.head.meta, tx)
     }
 
     /// The writer's own decision, acknowledged: the same fold as [`Self::apply`] of its record,
@@ -385,6 +382,42 @@ impl TransactState {
         }
         Ok(Applied { receipt: Some(receipt), effects, staged: Some(write) })
     }
+}
+
+/// A record that writes Store state is bound to the Store request it carries, and no other record writes
+/// receiver-owned address state. None of this reads a prior row, so a follower checks it as the leader did.
+pub(super) fn check_store_binding(meta: &FoldMeta, tx: &ResolvedTransact) -> Result<()> {
+    let canonical = tx.request.as_ref();
+    if canonical.is_some_and(address_close::scan::is_scan) {
+        return Ok(());
+    }
+    if tx.receipt_namespace == Some(address_close::scan::receipt_namespace()) {
+        return Err(invalid_record());
+    }
+    let store = tx.receipt.store_reading.is_some()
+        || canonical.is_some_and(|request| request.is_store_close() || request.is_epoch_seed());
+    if !store {
+        return if address_close::has_owned_effects(&tx.effects) || address_close::has_protected_append_effects(&tx.effects)
+            || address_close::changes_owned_store_table(meta, &tx.effects)
+        {
+            Err(invalid_record())
+        } else {
+            Ok(())
+        };
+    }
+    let canonical = canonical.ok_or_else(invalid_record)?;
+    let request = canonical.decode().map_err(|_| invalid_record())?;
+    let fingerprint = match tx.timed_store {
+        Some(timing) => timing.fingerprint(canonical),
+        None => Sha256::digest(canonical.as_bytes()).into(),
+    };
+    if request.store_append().is_none() || request.key != tx.receipt.key || fingerprint != tx.fingerprint
+        || tx.before.is_some() || tx.receipt_namespace.is_some() || tx.workload.is_some() || tx.workload_digest.is_some()
+        || tx.receipt.erasure.is_some() || tx.receipt.decision_clock.is_some()
+    {
+        return Err(invalid_record());
+    }
+    Ok(())
 }
 
 /// A store append records its raw clock sample as fold metadata, ahead of its row effects.

@@ -73,3 +73,54 @@ fn a_store_reading_is_an_effect_ahead_of_the_rows() {
     let effects = state::with_store_reading(&receipt, &[Effect::Erase { table: store_table(), id: EntityId::Binary(vec![1]) }]);
     assert!(matches!(effects.as_slice(), [Effect::StoreReading(Timestamp(5)), Effect::Erase { .. }]));
 }
+
+fn store_record() -> (ResolvedTransact, FoldMeta) {
+    let request = Transact {
+        key: vec![5; 16], require: Vec::new(), window: Window::default(), guards: Vec::new(),
+        ops: vec![Op::Store(StoreAppend { writes: Vec::new(), bounds: Vec::new(), derives: Vec::new(), window: Window::default(), alternative: None })],
+        otherwise: Vec::new(), requires: Vec::new(), custody_request_digest: None, request_memory: None,
+    };
+    let canonical = request.canonical_request().unwrap();
+    let mut receipt = receipt(&request.key);
+    receipt.erasure = None;
+    receipt.store_reading = Some(Timestamp(20));
+    let tx = ResolvedTransact {
+        fingerprint: Sha256::digest(canonical.as_bytes()).into(), receipt, effects: Vec::new(), before: None,
+        receipt_namespace: None, admitted_at: Timestamp(20), workload: None, workload_digest: None,
+        request: Some(canonical), timed_store: None,
+    };
+    (tx, FoldMeta::new([7; 16]))
+}
+
+#[test]
+fn a_store_record_is_bound_to_the_request_it_carries() {
+    let (tx, meta) = store_record();
+    state::check_store_binding(&meta, &tx).unwrap();
+    let refused = |change: fn(&mut ResolvedTransact)| {
+        let mut tx = tx.clone();
+        change(&mut tx);
+        state::check_store_binding(&meta, &tx).unwrap_err().code
+    };
+    let invalid = invalid_record().code;
+    assert_eq!(refused(|tx| tx.fingerprint = [0; 32]), invalid, "a fingerprint of another request");
+    assert_eq!(refused(|tx| tx.receipt.key = vec![6; 16]), invalid, "a receipt under another key");
+    assert_eq!(refused(|tx| tx.receipt_namespace = Some([1; 32])), invalid, "a scoped namespace");
+    assert_eq!(refused(|tx| tx.workload_digest = Some([1; 32])), invalid, "a workload authorization");
+    assert_eq!(refused(|tx| tx.receipt.erasure = Some(Erasure::Pending)), invalid, "an erasure");
+    assert_eq!(refused(|tx| tx.request = None), invalid, "no request");
+}
+
+#[test]
+fn only_a_store_record_writes_receiver_owned_address_state() {
+    let (mut tx, meta) = store_record();
+    let owned = Effect::Erase { table: store_table(), id: EntityId::Binary(rtdb_index::store::closure_fence::SCAN_ROUTES.to_vec()) };
+    tx.effects = vec![owned];
+    state::check_store_binding(&meta, &tx).unwrap();
+    tx.receipt.store_reading = None;
+    assert_eq!(state::check_store_binding(&meta, &tx).unwrap_err().code, invalid_record().code);
+    tx.effects.clear();
+    state::check_store_binding(&meta, &tx).unwrap();
+    tx.receipt_namespace = Some(address_close::scan::receipt_namespace());
+    assert_eq!(state::check_store_binding(&meta, &tx).unwrap_err().code, invalid_record().code,
+        "an ordinary record cannot answer in the scan namespace");
+}
