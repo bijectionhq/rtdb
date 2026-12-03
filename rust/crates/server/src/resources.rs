@@ -130,6 +130,7 @@ pub fn open_backend_resources_with_keys(
 pub(crate) use open_backend_resources_with_keys as open;
 
 /// The key service of `config`'s storage domain, or `None` when it names none.
+#[cfg(feature = "multi")]
 pub async fn open_domain_key_service(config: &NodeConfiguration) -> Result<Option<Arc<dyn KeyService>>> {
     match &config.domain_storage {
         None => Ok(None),
@@ -140,8 +141,13 @@ pub async fn open_domain_key_service(config: &NodeConfiguration) -> Result<Optio
     }
 }
 
+/// The key service of `config`'s storage domain: always `None`, since only a Multi build reads `domainStorage`.
+#[cfg(not(feature = "multi"))]
+pub async fn open_domain_key_service(_config: &NodeConfiguration) -> Result<Option<Arc<dyn KeyService>>> { Ok(None) }
+
 /// Opens the domain's `BucketKeyService` on its two key media: S3 buckets with KMS clients for each key's region, or
 /// directories under one local path.
+#[cfg(feature = "multi")]
 pub(crate) async fn domain_key_service(settings: &crate::config::DomainStorageSettings) -> Result<rtdb_crypt::BucketKeyService> {
     use crate::config::KeyServiceSettings;
     use rtdb_crypt::BucketKeyService;
@@ -172,6 +178,7 @@ pub(crate) async fn domain_key_service(settings: &crate::config::DomainStorageSe
 
 /// Opens the key home the domain's publication keyrings live in, on the same two media as its key service: S3 buckets
 /// under the domain's KMS key, or directories under one local path keyed by a local file.
+#[cfg(feature = "multi")]
 pub(crate) async fn domain_keyrings(
     settings: &crate::config::DomainStorageSettings,
 ) -> Result<Arc<rtdb_storage::sealing::keyrings::UnitKeyrings>> {
@@ -180,11 +187,13 @@ pub(crate) async fn domain_keyrings(
 }
 
 /// The keepers' epoch keys the domain's databases seal their log records under, in the domain's key home.
+#[cfg(feature = "multi")]
 pub(crate) async fn domain_epoch_keys(settings: &crate::config::DomainStorageSettings) -> Result<Arc<keyhome::KeyHomeEpochKeys>> {
     let (home, kms) = domain_key_home(settings).await?;
     Ok(Arc::new(keyhome::KeyHomeEpochKeys::new(home, kms)))
 }
 
+#[cfg(feature = "multi")]
 async fn domain_key_home(
     settings: &crate::config::DomainStorageSettings,
 ) -> Result<(Arc<keyhome::KeyHome>, Arc<dyn keyhome::Kms>)> {
@@ -245,7 +254,7 @@ async fn domain_key_home(
 
 /// Refuses a key-home bucket with any versioning configuration, suspended included: a suspended bucket still holds
 /// the versions it kept while enabled.
-#[cfg(feature = "s3")]
+#[cfg(all(feature = "multi", feature = "s3"))]
 fn require_never_versioned(bucket: &str, versioning: &aws_sdk_s3::operation::get_bucket_versioning::GetBucketVersioningOutput) -> Result<()> {
     if versioning.status().is_some() || versioning.mfa_delete().is_some() {
         return Err(rtdb_types::Anomaly::incorrect("rtdb.server/key-home-versioned",
@@ -254,7 +263,7 @@ fn require_never_versioned(bucket: &str, versioning: &aws_sdk_s3::operation::get
     Ok(())
 }
 
-#[cfg(all(test, feature = "s3"))]
+#[cfg(all(test, feature = "multi", feature = "s3"))]
 mod key_home_bucket_tests {
     use aws_sdk_s3::{operation::get_bucket_versioning::GetBucketVersioningOutput, types::{BucketVersioningStatus, MfaDeleteStatus}};
 

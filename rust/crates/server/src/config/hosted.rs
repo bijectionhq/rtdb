@@ -30,7 +30,7 @@ pub fn native_multi_configuration_fields() -> Value {
 /// A hosted node's key home is the domain's key buckets under its AWS KMS key: `domainStorage.keyService` with
 /// `kmsKeyArn`. A local `files` medium, or no domain storage, which leaves a node on a file or in-memory KMS, is refused
 /// `rtdb.server/hosted-key-home`, whatever the structural contract admits.
-#[cfg(any(feature = "multi", test))]
+#[cfg(feature = "multi")]
 pub(super) fn require_kms_key_home(storage: Option<&super::DomainStorageSettings>) -> Result<()> {
     match storage.map(|storage| &storage.key_service) {
         Some(super::KeyServiceSettings::Buckets { .. }) => Ok(()),
@@ -105,6 +105,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "multi")]
     #[test]
     fn a_hosted_node_keeps_its_keys_under_aws_kms_and_never_on_a_file_or_in_memory() {
         let decode = |yaml: &str| crate::config::DomainStorageSettings::decode(parse_yaml(yaml).unwrap()).unwrap();
