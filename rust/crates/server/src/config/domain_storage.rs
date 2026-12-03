@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::{path::PathBuf, time::Duration};
 
 use rtdb_crypt::StorageDomain;
 use rtdb_format::config::{Yaml, YamlFields};
@@ -22,14 +22,19 @@ pub struct DomainStorageSettings {
     pub key_service: KeyServiceSettings,
 }
 
-/// The domain's two key media, each a key bucket beside a replica of the domain's multi-Region KMS key.
-/// Each medium's S3 and KMS clients use the region its key's ARN names.
+/// The domain's two key media.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct KeyServiceSettings {
-    pub primary_bucket: String,
-    pub replica_bucket: String,
-    pub kms_key: KmsKeyArn,
-    pub replica_kms_key: KmsKeyArn,
+pub enum KeyServiceSettings {
+    /// Each medium a key bucket beside a replica of the domain's multi-Region KMS key; each medium's S3 and KMS clients
+    /// use the region its key's ARN names.
+    Buckets {
+        primary_bucket: String,
+        replica_bucket: String,
+        kms_key: KmsKeyArn,
+        replica_kms_key: KmsKeyArn,
+    },
+    /// `files`: both media in directories under one local path, durable on that one disk only.
+    Files(PathBuf),
 }
 
 /// A KMS key ARN, `arn:<partition>:kms:<region>:<account>:key/<id>`, with its region parsed out.
@@ -83,11 +88,15 @@ impl DomainStorageSettings {
 impl KeyServiceSettings {
     fn decode(value: Yaml) -> Result<Self> {
         let mut fields = YamlFields::new(value, "domainStorage.keyService")?;
-        let settings = Self {
-            primary_bucket: fields.required_string("primaryBucket")?,
-            replica_bucket: fields.required_string("replicaBucket")?,
-            kms_key: KmsKeyArn::parse(fields.required_string("kmsKeyArn")?, "domainStorage.keyService.kmsKeyArn")?,
-            replica_kms_key: KmsKeyArn::parse(fields.required_string("replicaKmsKeyArn")?, "domainStorage.keyService.replicaKmsKeyArn")?,
+        let settings = match fields.string("files")? {
+            Some(path) if path.is_empty() => return Err(invalid("domainStorage.keyService.files must name a directory")),
+            Some(path) => Self::Files(PathBuf::from(path)),
+            None => Self::Buckets {
+                primary_bucket: fields.required_string("primaryBucket")?,
+                replica_bucket: fields.required_string("replicaBucket")?,
+                kms_key: KmsKeyArn::parse(fields.required_string("kmsKeyArn")?, "domainStorage.keyService.kmsKeyArn")?,
+                replica_kms_key: KmsKeyArn::parse(fields.required_string("replicaKmsKeyArn")?, "domainStorage.keyService.replicaKmsKeyArn")?,
+            },
         };
         fields.finish()?;
         Ok(settings)

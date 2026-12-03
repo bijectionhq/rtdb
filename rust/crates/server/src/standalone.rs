@@ -8,7 +8,7 @@ use std::{
 };
 
 use rtdb_auth::{AuthConfig, Secret};
-use rtdb_crypt::{DataKey, KeyService, LocalKeyService, ServiceGeneration};
+use rtdb_crypt::{BucketKeyService, DataKey, KeyService, ServiceGeneration, StorageDomain};
 use rtdb_format::database::proto::{
     LocalLog, LocalStorage,
     database_config::{Log, Storage},
@@ -45,6 +45,7 @@ const AUTHORITY: &str = "native-authority.json";
 const LOGS: &str = "journal";
 const REPLICA: &str = "REPLICA_LOG";
 const OBJECTS: &str = "objects";
+const KEYS: &str = "keys";
 const CHECKPOINT_GENERATION: u64 = 1;
 
 #[derive(Clone, Debug)]
@@ -184,7 +185,7 @@ pub async fn initialize_with_sync(
         ));
     }
     let config = target.configuration(apple_sync)?;
-    for name in [LOGS, OBJECTS] {
+    for name in [LOGS, OBJECTS, KEYS] {
         let mut directory = fs::DirBuilder::new();
         #[cfg(unix)]
         {
@@ -197,7 +198,7 @@ pub async fn initialize_with_sync(
     }
 
     let replica_lineage = initialize_journal(&target.state.join(LOGS).join(REPLICA), apple_sync).await?;
-    let keys = open_keys();
+    let keys = open_keys(&target.state).await?;
     let resources = target.resources(Arc::clone(&keys), apple_sync);
     let (handle, driver) =
         ServerDriver::open_installed(config, allocation_limit_bytes, resources, None).await?;
@@ -269,7 +270,7 @@ pub async fn serve_with_sync(
     if authority.format != AUTHORITY_FORMAT {
         return Err(invalid("Unsupported native standalone authority format"));
     }
-    for name in [LOGS, OBJECTS] {
+    for name in [LOGS, OBJECTS, KEYS] {
         private_directory(&target.state.join(name))?;
     }
     private_directory(parent(&launch.ready_file))?;
@@ -278,7 +279,7 @@ pub async fn serve_with_sync(
         Err(error) => return Err(io_error(error)),
         Ok(_) => return Err(invalid("The standalone ready file already exists")),
     }
-    let keys = open_keys();
+    let keys = open_keys(&target.state).await?;
     let checkpoint = keys
         .unwrap(
             target.checkpoint_generation(),
@@ -517,9 +518,11 @@ fn verify_single_journal(path: &Path, lineage: Uuid, apple_sync: AppleSync) -> R
     }
 }
 
-/// Standalone has no `domainStorage`, so its token and checkpoint generations live only as long as this process.
-fn open_keys() -> Arc<dyn KeyService> {
-    Arc::new(LocalKeyService::default())
+/// Standalone has no `domainStorage`: its token and checkpoint generations live on the filesystem key medium beside its
+/// journal, durable on that one disk.
+async fn open_keys(state: &Path) -> Result<Arc<dyn KeyService>> {
+    let domain = StorageDomain::new("standalone")?;
+    Ok(Arc::new(BucketKeyService::files(domain, state.join(KEYS)).await?))
 }
 
 fn checkpoint_context(target: &Target) -> String {

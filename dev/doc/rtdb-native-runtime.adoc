@@ -69,6 +69,9 @@ The key service opens over two media, and refuses to open while their buckets di
 The primary medium is `primaryBucket` with the domain's multi-Region KMS key `kmsKeyArn`; the replica medium is `replicaBucket` with that key's replica `replicaKmsKeyArn`.
 Each medium's S3 and KMS clients use the region its key ARN names, so each key bucket has to live in its key's region.
 A key ARN must have the form `arn:<partition>:kms:<region>:<account>:key/<id>`; one whose region does not parse is refused.
+For standalone and development use, `keyService: {files: <path>}` puts both media in directories under one local path instead, with no bucket or KMS key; it takes no other field.
+That medium is durable on its one disk only, with no replica and no irreversible destruction.
+A standalone installation keeps its token and checkpoint keys on it, in the `keys` directory of its state.
 AWS credentials, and the region of the object `bucket`, come from the default AWS configuration chain.
 Collection deletes an object that no retained root reaches once it has stayed unreachable for `collectionGrace`.
 A grace below twice `collectionInterval` is refused.

@@ -133,33 +133,41 @@ pub(crate) use open_backend_resources_with_keys as open;
 pub async fn open_domain_key_service(config: &NodeConfiguration) -> Result<Option<Arc<dyn KeyService>>> {
     match &config.domain_storage {
         None => Ok(None),
-        #[cfg(feature = "s3")]
         Some(settings) => {
             let keys: Arc<dyn KeyService> = Arc::new(domain_key_service(settings).await?);
             Ok(Some(keys))
         }
-        #[cfg(not(feature = "s3"))]
-        Some(_) => Err(rtdb_types::Anomaly::incorrect("rtdb.server/domain-storage", "domainStorage requires the s3 feature")),
     }
 }
 
-/// Opens the domain's `BucketKeyService` on its two key media, each with S3 and KMS clients for its key's region.
-#[cfg(feature = "s3")]
+/// Opens the domain's `BucketKeyService` on its two key media: S3 buckets with KMS clients for each key's region, or
+/// directories under one local path.
 pub(crate) async fn domain_key_service(settings: &crate::config::DomainStorageSettings) -> Result<rtdb_crypt::BucketKeyService> {
-    use rtdb_crypt::{BucketKeyService, Medium, bucket::aws::{KmsDomainKey, S3KeyBucket}};
+    use crate::config::KeyServiceSettings;
+    use rtdb_crypt::BucketKeyService;
 
-    async fn medium(bucket: &str, key: &crate::config::KmsKeyArn) -> Medium {
-        let aws = aws_config::defaults(aws_config::BehaviorVersion::latest())
-            .region(aws_config::Region::new(key.region().to_owned())).load().await;
-        Medium {
-            bucket: Arc::new(S3KeyBucket::new(aws_sdk_s3::Client::new(&aws), bucket)),
-            key: Arc::new(KmsDomainKey::new(aws_sdk_kms::Client::new(&aws), key.as_str().to_owned())),
+    match &settings.key_service {
+        KeyServiceSettings::Files(path) => BucketKeyService::files(settings.domain.clone(), path.clone()).await,
+        #[cfg(feature = "s3")]
+        KeyServiceSettings::Buckets { primary_bucket, replica_bucket, kms_key, replica_kms_key } => {
+            use rtdb_crypt::{Medium, bucket::aws::{KmsDomainKey, S3KeyBucket}};
+
+            async fn medium(bucket: &str, key: &crate::config::KmsKeyArn) -> Medium {
+                let aws = aws_config::defaults(aws_config::BehaviorVersion::latest())
+                    .region(aws_config::Region::new(key.region().to_owned())).load().await;
+                Medium {
+                    bucket: Arc::new(S3KeyBucket::new(aws_sdk_s3::Client::new(&aws), bucket)),
+                    key: Arc::new(KmsDomainKey::new(aws_sdk_kms::Client::new(&aws), key.as_str().to_owned())),
+                }
+            }
+            let primary = medium(primary_bucket, kms_key).await;
+            let replica = medium(replica_bucket, replica_kms_key).await;
+            BucketKeyService::open(settings.domain.clone(), primary, replica).await
         }
+        #[cfg(not(feature = "s3"))]
+        KeyServiceSettings::Buckets { .. } => Err(rtdb_types::Anomaly::incorrect(
+            "rtdb.server/domain-storage", "domainStorage.keyService buckets require the s3 feature")),
     }
-    let keys = &settings.key_service;
-    let primary = medium(&keys.primary_bucket, &keys.kms_key).await;
-    let replica = medium(&keys.replica_bucket, &keys.replica_kms_key).await;
-    BucketKeyService::open(settings.domain.clone(), primary, replica).await
 }
 
 fn disk_error(error: std::io::Error) -> rtdb_types::Anomaly {
