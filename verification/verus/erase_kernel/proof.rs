@@ -237,6 +237,14 @@ fn a_material_backfill_cannot_discard_its_epoch_owner() {
     assert(ordinary && metadata && !material);
 }
 
+fn an_original_event_witness_requires_one_exact_event_write() {
+    let exact = marker_emission::admits_original_event(1, true);
+    let duplicate = marker_emission::admits_original_event(2, true);
+    let omitted = marker_emission::admits_original_event(0, true);
+    let substituted = marker_emission::admits_original_event(1, false);
+    assert(exact && !duplicate && !omitted && !substituted);
+}
+
 fn an_empty_marker_scan_is_terminal_only() {
     let exhausted = marker_scan_page::admits_marker_scan_page(0, false, false);
     let nonterminal = marker_scan_page::admits_marker_scan_page(0, true, true);

@@ -112,3 +112,10 @@ pub(super) fn presence_disposition(live: bool, exact_live: bool, receipt: bool, 
         PresenceDisposition::Pending
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (occurrences == 1 && exact_put),
+))]
+pub(super) fn admits_original_event(occurrences: usize, exact_put: bool) -> bool {
+    occurrences == 1 && exact_put
+}

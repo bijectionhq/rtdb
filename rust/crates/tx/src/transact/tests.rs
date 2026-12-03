@@ -1291,7 +1291,7 @@ fn a_reused_epoch_presence_count_is_counted_again_after_settlement() {
 
 fn reused_epoch_is_counted_again(with_presence: bool) {
     use ::store::{derive::{self, BaseLayout, CountedBase, Derive, DeriveEntry, DeriveInterval, DeriveLevel, DeriveMode, EntryKind, Lane}, keys};
-    use rtdb_index::branches::store::closure_fence::{CONTRIBUTION, EPOCH_PRESENCE_OWNER, PRESENCE_FOLD_REQUEST};
+    use rtdb_index::branches::store::closure_fence::{CONTRIBUTION, EPOCH_PRESENCE_OWNER, ORIGINAL_EPOCH_EVENT, PRESENCE_FOLD_REQUEST, original_epoch_event_key};
 
     let mut state = TransactState::new(INCARNATION);
     let fence = StoreWriterFence { epoch: 1, writer: Some([3; 16]) };
@@ -1338,7 +1338,7 @@ fn reused_epoch_is_counted_again(with_presence: bool) {
             manifest_prefix: manifest.clone(), levels: vec![DeriveLevel { prefix: manifest, through: None }],
             mode: DeriveMode::Replace { interval: DeriveInterval::fixed(at, i64::MAX), entries },
         };
-        let tag = if with_presence { 7 } else { 5 };
+        let tag = if with_presence { 8 } else { 5 };
         admit(request(key, vec![Op::Store(StoreAppend {
             writes: vec![stamped([row.as_slice(), &[2]].concat(), vec![91]),
                 stamped([route.namespace_at_relation(CONTRIBUTION).as_slice(), &input].concat(),
@@ -1356,6 +1356,11 @@ fn reused_epoch_is_counted_again(with_presence: bool) {
             if matches!(&event.id, EntityId::Binary(key) if key.starts_with(EPOCH_PRESENCE_OWNER))));
         assert_eq!(omitted.effects.len() + 1, old_len);
         assert!(state.clone().apply(2, TransactionRecord::Tx(omitted)).is_err());
+        let mut missing_event = tx.clone();
+        missing_event.effects.retain(|effect| !matches!(effect, BranchEffect::Write { event, .. }
+            if matches!(&event.id, EntityId::Binary(key) if key.starts_with(ORIGINAL_EPOCH_EVENT))));
+        assert_eq!(missing_event.effects.len() + 1, old_len);
+        assert!(state.clone().apply(2, TransactionRecord::Tx(missing_event)).is_err());
     }
     assert_eq!(commit(&mut state, 2, &put_first).outcome, Outcome::Then);
     if with_presence {
@@ -1370,9 +1375,21 @@ fn reused_epoch_is_counted_again(with_presence: bool) {
     })]));
     let bases = vec![CountedBase { records: count_path.clone(), lanes: vec![Lane::Sum(8)],
         layout: BaseLayout::Latest { prefix: keys::presence_bases(place, relation, "all").start } }];
-    let purge = |key| maintenance(key, DeriveMode::Purge { bases: bases.clone() }, vec![]);
+    let source_event = derive::stamped_key(&[row.as_slice(), &[2]].concat(), &StoreStamp { micros: 20, version: 2 }.encode(), 0);
+    let source_owner = original_epoch_event_key(&source_event);
+    let purge = |key| {
+        let mut request = maintenance(key, DeriveMode::Purge { bases: bases.clone() }, vec![]);
+        let [Op::Store(append)] = request.ops.as_mut_slice() else { unreachable!() };
+        append.writes.push(StoreWrite { key: source_event.clone(), value: None, key_stamp: None, value_stamp: None });
+        request
+    };
     let count_base = keys::presence_base(place, relation, "all", ::store::Stamp { micros: 20, version: ::store::Version(2) });
     let head = if with_presence {
+        let owned = state.index().view(MAIN_BRANCH, At::Latest, Layer::Merged, Timestamp(20)).unwrap();
+        let held = owned.store_value(&source_owner).unwrap().unwrap();
+        let binding = [INCARNATION.as_slice(), input(0).as_slice()].concat();
+        assert_eq!(&held[..binding.len()], binding.as_slice());
+        assert_eq!(held.len(), binding.len() + 8);
         assert_eq!(refused(&state, &purge(20), 3, 30), "rtdb.store/epoch-presence-maintenance");
         let levels = vec![DeriveLevel { prefix: manifest.clone(), through: None }];
         let backfill = maintenance(21, DeriveMode::Backfill {
@@ -1452,6 +1469,7 @@ fn reused_epoch_is_counted_again(with_presence: bool) {
         apply(&mut cleaned, successor_version, planned.record()).unwrap();
         let view = cleaned.index().view(MAIN_BRANCH, At::Latest, Layer::Merged, Timestamp(successor_micros)).unwrap();
         assert_eq!(view.store_value(&count_base).unwrap(), Some(0i64.to_be_bytes().as_slice()));
+        assert!(view.store_value(&source_owner).unwrap().is_none());
     }
     let stale = if with_presence { "rtdb.store/epoch-presence-owner" } else { "rtdb.store/epoch-claim-owner" };
     assert_eq!(refused(&state, &put(7, 1, 0, successor_micros), successor_version, successor_micros), stale);

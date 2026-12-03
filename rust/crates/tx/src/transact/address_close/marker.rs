@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use ::store::{derive::{self, Applied, Derive, DeriveEntry, DeriveMode, EntryKind, KeyStamp, Manifest}, event::ordered_i64, keys};
-use rtdb_index::branches::{BranchEvent, BranchView, store::{EpochOwner, StoreStamp, StoreWrite, VALUE_COLUMN, closure_fence::{COMPACT_OWNER, CONTRIBUTION, FACT_CONTRIBUTION, MARKER_PUBLICATION, PRESENCE_RETIRED, is_contribution_key}, epoch_claim::epoch_claim_value, store_table}};
+use rtdb_index::branches::{BranchEvent, BranchView, store::{EpochOwner, StoreStamp, StoreWrite, VALUE_COLUMN, closure_fence::{COMPACT_OWNER, CONTRIBUTION, FACT_CONTRIBUTION, MARKER_PUBLICATION, PRESENCE_RETIRED, epoch_presence_owner_key, is_contribution_key, original_epoch_event_key}, epoch_claim::epoch_claim_value, store_table}};
 use rtdb_types::{EntityId, Result, Timestamp, Value, rtdb_v1::Basis};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -17,7 +17,7 @@ const DERIVED: u8 = 4;
 const MAX_CARRIER_BYTES: usize = 4096;
 mod emission;
 use emission::{INVENTORY_FIELD_BYTES, MAX_EMITTED_MARKERS, MAX_MARKER_KEY_BYTES,
-    EpochCompactDisposition, admits_marker_emission, admits_native_claim_delta, epoch_compact_disposition,
+    EpochCompactDisposition, admits_marker_emission, admits_native_claim_delta, admits_original_event, epoch_compact_disposition,
     marker_inventory_start, marker_key_frame, native_marker_value, presence_disposition, PresenceDisposition, retires_compact_marker};
 
 type OrderedPosition = [u8; 24];
@@ -59,6 +59,7 @@ pub(in crate::transact) struct Carrier<'a> {
     id: &'a [u8],
     compact_paths: &'a [[u8; 16]],
     presence: bool,
+    event_owner: bool,
 }
 
 impl<'a> ContributionKey<'a> {
@@ -83,12 +84,13 @@ impl<'a> ContributionKey<'a> {
     }
 
     pub(in crate::transact) fn carrier<'v>(&self, value: &'v [u8]) -> Option<Carrier<'v>> {
-        let presence = matches!(value.first(), Some(6 | 7));
-        let (carrier, compact_paths) = if let Some((tag @ (5 | 7), indexed)) = value.split_first() {
+        let event_owner = value.starts_with(&[8]);
+        let presence = matches!(value.first(), Some(6 | 7 | 8));
+        let (carrier, compact_paths) = if let Some((tag @ (5 | 7 | 8), indexed)) = value.split_first() {
             let (width, rest) = indexed.split_first_chunk::<2>()?;
             let (id, rest) = rest.split_at_checked(usize::from(u16::from_be_bytes(*width)))?;
             if self.kind != ContributionKind::Epoch || self.input[..32] != self.route.queue_source()[..32]
-                || (*tag == 7 && (self.route.world != ROOT || self.input[..CLOSE_SOURCE_BYTES] != self.route.queue_source()))
+                || (*tag != 5 && (self.route.world != ROOT || self.input[..CLOSE_SOURCE_BYTES] != self.route.queue_source()))
             {
                 return None;
             }
@@ -118,7 +120,7 @@ impl<'a> ContributionKey<'a> {
                 _ => false,
             },
         };
-        admissible.then_some(Carrier { id: carrier, compact_paths, presence })
+        admissible.then_some(Carrier { id: carrier, compact_paths, presence, event_owner })
     }
 
     fn marker_key(&self, stamp: StoreStamp) -> Vec<u8> {
@@ -352,7 +354,7 @@ struct Line<'a> {
 /// A passive collector invoked at the ordinary Store derive's actual emission.
 /// It retains physical keys only until the publication selects and binds them.
 pub(in crate::transact) fn is_epoch_presence(write: &StoreWrite) -> bool {
-    is_contribution_key(&write.key) && write.value.as_deref().is_some_and(|value| value.starts_with(&[7]))
+    is_contribution_key(&write.key) && write.value.as_deref().is_some_and(|value| matches!(value.first(), Some(7 | 8)))
 }
 
 pub(in crate::transact) struct MarkerPublications<'a> {
@@ -470,7 +472,9 @@ impl<'a> MarkerPublications<'a> {
             ordinal: manifest_ordinal, requires_compact_enrollment: !legacy || !epoch_tag.is_empty(), epoch_owner });
     }
 
-    pub(in crate::transact) fn writes(self, derived: &[ByteWrite], plain: &[ByteWrite], bounds: &BTreeMap<Vec<u8>, i64>, stamp: StoreStamp)
+    pub(in crate::transact) fn writes(self, derived: &[ByteWrite], plain: &[ByteWrite], bounds: &BTreeMap<Vec<u8>, i64>,
+        stamp: StoreStamp, original: [u8; 16],
+    )
         -> Result<Vec<ByteWrite>>
     {
         if self.lines.values().all(|line| line.recording.is_none()) { return Ok(Vec::new()); }
@@ -495,7 +499,8 @@ impl<'a> MarkerPublications<'a> {
                 (!carrier.compact_paths.is_empty()).then_some(carrier.compact_paths)
             }).unwrap_or_default();
             let mut effects = BTreeMap::new();
-            if events.get(line.event_prefix.as_slice()) != Some(&1) || !matches!(occurrences.get(event.as_slice()), Some((1, Some(_))))
+            let event_occurrences = events.get(line.event_prefix.as_slice()).copied().unwrap_or_default();
+            if !admits_original_event(event_occurrences, matches!(occurrences.get(event.as_slice()), Some((1, Some(_)))))
                 || bounds.contains_key(&actual.manifest)
                 || !actual.writes.iter().all(|write| {
                     let key = write.key.as_slice();
@@ -526,6 +531,11 @@ impl<'a> MarkerPublications<'a> {
                 emissions: actual.emissions,
             };
             let raw = encoding::encode(&evidence).map_err(|_| invalid_record())?;
+            if let [(pointer, carrier)] = line.pointers.as_slice() && carrier.event_owner {
+                let key = original_epoch_event_key(&event);
+                let value = [original.as_slice(), pointer.input, &actual.ordinal.to_be_bytes()].concat();
+                out.push((key, Some(value)));
+            }
             if !actual.epoch_owner.is_empty() {
                 out.extend(inventory.keys.iter().zip(&evidence.emissions).filter_map(|(key, emission)| {
                     (*emission == Emission::Compact).then(|| (line.layout.compact_owner_key(key), Some(actual.epoch_owner.clone())))
@@ -540,6 +550,49 @@ impl<'a> MarkerPublications<'a> {
         }
         Ok(out)
     }
+}
+
+/// Discard the event's host-only provenance when the deciding physical
+/// purge also deletes its exact derived owner. A content-only rewrite of
+/// another epoch cannot remove this Original's event witness.
+pub(in crate::transact) fn retire_event_owners(
+    view: &BranchView<'_>, plain: &[ByteWrite], native: &[ByteWrite],
+) -> Result<Vec<ByteWrite>> {
+    let retired: std::collections::BTreeSet<_> = native.iter()
+        .filter_map(|(key, value)| value.is_none().then_some(key.as_slice())).collect();
+    if retired.is_empty() { return Ok(Vec::new()); }
+    let table = store_table();
+    let at = view.cut().system_time;
+    let original = view.cut().basis.incarnation();
+    let mut keys = std::collections::BTreeSet::new();
+    for (event, value) in plain {
+        if value.is_some() { continue; }
+        let Some((fact, order)) = event.split_at_checked(event.len().saturating_sub(24)) else { continue; };
+        let Some(fact) = fact.strip_suffix(&[EVENTS]) else { continue; };
+        let order: &OrderedPosition = order.try_into().map_err(|_| invalid_record())?;
+        let key = original_epoch_event_key(event);
+        let Some(witness) = view.row(&table, &EntityId::Binary(key.clone()), at) else { continue; };
+        let written = Basis::new(original, u64::from_be_bytes(order[8..16].try_into().expect("fixed stamp")));
+        let Some(value) = original_value(witness, written) else { return Err(invalid_record()); };
+        let Some((owner, suffix)) = value.strip_prefix(&original).and_then(|bytes| bytes.split_first_chunk::<EPOCH_INPUT_BYTES>()) else {
+            return Err(invalid_record());
+        };
+        let manifest_ordinal = u64::from_be_bytes(suffix.try_into().map_err(|_| invalid_record())?);
+        let route = ClosureRoute {
+            partition: owner[..16].try_into().expect("fixed partition"),
+            world: owner[16..32].try_into().expect("fixed world"),
+            relation: owner[32..48].try_into().expect("fixed relation"),
+        };
+        let row_prefix = [route.place_prefix(FACT_FAMILY), ::store::segment::segment(&route.relation)].concat();
+        if route.world != ROOT || manifest_ordinal < derive::DERIVE_ORDINAL_BASE
+            || !fact.strip_prefix(row_prefix.as_slice()).is_some_and(|id| derive::segment_end(id, 0) == Some(id.len()))
+        {
+            return Err(invalid_record());
+        }
+        let manifest = derive::stamped_key(&[fact, &[DERIVED]].concat(), &order[..16], manifest_ordinal);
+        if retired.contains(epoch_presence_owner_key(&manifest).as_slice()) { keys.insert(key); }
+    }
+    Ok(keys.into_iter().map(|key| (key, None)).collect())
 }
 
 fn marker_identity(key: &[u8], place: &[u8], carrier: &[u8]) -> bool {

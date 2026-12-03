@@ -37,6 +37,8 @@
     "proof::a_marker_inventory_accepts_long_history_and_keeps_the_exact_end": "verification/verus/erase_kernel/proof.rs",
     "proof::a_marker_key_cannot_extend_past_the_certified_suffix": "verification/verus/erase_kernel/proof.rs",
     "proof::marker_emission::admits_marker_emission": "rust/crates/tx/src/transact/address_close/marker/emission.rs",
+    "proof::marker_emission::admits_original_event": "rust/crates/tx/src/transact/address_close/marker/emission.rs",
+    "proof::an_original_event_witness_requires_one_exact_event_write": "verification/verus/erase_kernel/proof.rs",
     "proof::marker_emission::native_marker_value": "rust/crates/tx/src/transact/address_close/marker/emission.rs",
     "proof::marker_emission::admits_native_claim_delta": "rust/crates/tx/src/transact/address_close/marker/emission.rs",
     "proof::marker_emission::presence_disposition": "rust/crates/tx/src/transact/address_close/marker/emission.rs",
@@ -508,6 +510,22 @@
         {
           "file": "rust/crates/tx/src/transact/address_close/marker/emission.rs",
           "function": "presence_disposition",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "event_witness_admits_a_duplicated_event": {
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/address_close/marker/emission.rs",
+          "find": "    occurrences == 1 && exact_put\n}",
+          "replace": "    occurrences >= 1 && exact_put\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/address_close/marker/emission.rs",
+          "function": "admits_original_event",
           "category": "postcondition not satisfied"
         }
       ]

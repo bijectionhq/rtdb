@@ -1,26 +1,20 @@
 use ::store::{derive::{Derive, DeriveMode, EntryKind, Manifest}, layout::{self, Family, Place}};
 use rtdb_types::{Anomaly, EntityId, Result};
-use sha2::{Digest, Sha256};
 
-use super::{BranchView, DeriveWorkBudget, closure_fence::EPOCH_PRESENCE_OWNER,
+use super::{BranchView, DeriveWorkBudget, closure_fence::epoch_presence_owner_key,
     epoch_claim::{epoch_close, matches_carrier, ordered_epoch}, store_table, value_of};
 
 pub type EpochOwner = [u8; 88];
 type Write = (Vec<u8>, Option<Vec<u8>>);
 
 pub(super) fn publication(manifest_key: &[u8], owner: &EpochOwner) -> Write {
-    (owner_key(manifest_key), Some(owner.to_vec()))
-}
-
-fn owner_key(manifest_key: &[u8]) -> Vec<u8> {
-    let digest: [u8; 32] = Sha256::digest(manifest_key).into();
-    [EPOCH_PRESENCE_OWNER, &digest].concat()
+    (epoch_presence_owner_key(manifest_key), Some(owner.to_vec()))
 }
 
 pub(super) fn prior_owner(
     view: &BranchView<'_>, work: &mut DeriveWorkBudget, manifest: &[u8], key: &[u8],
 ) -> Result<Option<EpochOwner>> {
-    let control = owner_key(key);
+    let control = epoch_presence_owner_key(key);
     let at = view.cut().system_time;
     let table = store_table();
     let Some(owner) = view.row(&table, &EntityId::Binary(control.clone()), at) else {
@@ -103,7 +97,7 @@ pub(super) fn retire_manifest(
     // All contributions of this publication have already passed the exact
     // Original settlement. The ordinary purge can remove its content and
     // manifest without replaying the settled derivative removals.
-    let control = owner_key(key);
+    let control = epoch_presence_owner_key(key);
     work.record_entry(&control, 0)?;
     manifest.segments.clear();
     manifest.written_keys.clear();
@@ -112,7 +106,7 @@ pub(super) fn retire_manifest(
 }
 
 pub(super) fn owns_manifest(view: &BranchView<'_>, key: &[u8]) -> bool {
-    view.row(&store_table(), &EntityId::Binary(owner_key(key)), view.cut().system_time).is_some()
+    view.row(&store_table(), &EntityId::Binary(epoch_presence_owner_key(key)), view.cut().system_time).is_some()
 }
 
 pub(super) fn refuse_maintenance() -> Anomaly {

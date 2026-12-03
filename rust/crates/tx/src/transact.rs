@@ -1644,7 +1644,7 @@ impl TransactState {
                     Vec::new()
                 };
                 let marker_writes = if is_denial { Vec::new() }
-                    else { marker_publications.writes(&derived, &stamped, &bound_updates, stamp)? };
+                    else { marker_publications.writes(&derived, &stamped, &bound_updates, stamp, head.basis.incarnation())? };
                 let settlement_writes = settlement.as_ref().map(|settlement| settlement.stage(view.index))
                     .transpose()?.unwrap_or_default();
                 let presence_writes = if let Some(fold) = presence_fold {
@@ -1655,6 +1655,9 @@ impl TransactState {
                 if !epoch_presence_writes.is_empty() {
                     if !writer.is_some_and(|(_, _, generation, _)| generation > 0) { return Err(store_append_shape()); }
                     view.index.require_local_custody()?;
+                    let prior = view.index.view(MAIN_BRANCH, At::Latest, Layer::Merged, guard_time)?;
+                    let event_owners = address_close::marker::retire_event_owners(&prior, &stamped, &epoch_presence_writes)?;
+                    epoch_presence_writes.extend(event_owners);
                 }
                 let bound_writes = bound_updates.into_iter().map(|(key, next)| (key, Some(next.to_be_bytes().to_vec())));
                 for (key, value) in derived.into_iter().chain(stamped).chain(bound_writes).chain(address_writes)
