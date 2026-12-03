@@ -65,10 +65,24 @@ theorem invalid_witness_payloads_can_differ :
     decideB bounded 11 publication = .refused (.erasedSincePlan 10) ∧
       Catalog.decide old 11 publication = .refused (.invalidErasureWitness 9) := by decide
 
+theorem a_stale_live_entry_does_not_override_its_closed_life :
+    let file : File := ⟨1, 10, 20, 1, 2, true⟩
+    let state : State := { live := [file], life := [⟨file, 3, some 7⟩] }
+    let planned := { flush with base := 6, inputs := [1], tail := none }
+    decideB state 7 planned = .refused (.inputNotLive 1) ∧
+      decideB state 8 planned = .refused (.inputNotLive 1) := by decide
+
+theorem a_floor_record_cannot_retire_a_future_cut :
+    let state : State := { floor := 3 }
+    step state 5 (.noteFloor 6) = (state, .floorBeyondCut 6 5) ∧
+      (step (step state 5 (.noteFloor 5)).1 6 (.noteFloor 4)).1.floor = 5 := by decide
+
 #print axioms applied_views_agree
 #print axioms empty_output_retry_refuses_without_change
 #print axioms retry_names_do_not_bind_a_distinct_descriptor
 #print axioms removed_names_require_writer_freshness
 #print axioms invalid_witness_payloads_can_differ
+#print axioms a_stale_live_entry_does_not_override_its_closed_life
+#print axioms a_floor_record_cannot_retire_a_future_cut
 
 end RTDB.Repr.Catalog.Bounded

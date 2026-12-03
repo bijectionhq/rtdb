@@ -24,12 +24,19 @@ def staleAfter (pub : Publication) (latest : Option Pos) : Option Pos :=
   latest.filter fun erase => Decidable.decide (pub.base < erase) && pub.absorbsErase.all fun witness =>
     Decidable.decide (witness < erase)
 
+def State.firstUnavailableInput (state : State) (position : Pos) (pub : Publication) : Option Name :=
+  pub.inputs.find? fun name =>
+    let covers := state.life.any fun life =>
+      life.file.name == name && life.admitted ≤ pub.base && life.admitted ≤ position &&
+        life.removed.all (fun endPos => pub.base < endPos && position < endPos)
+    !Decidable.decide (heldInput (state.view.liveNames.contains name) covers)
+
 def decideB (state : State) (position : Pos) (pub : Publication) : Catalog.Outcome := Id.run do
   if state.retired.isSome then return .refused .tableRetired
   if retry state pub then return .alreadyApplied
   if pub.inputs.isEmpty && pub.tail.isNone then return .refused .empty
   if position ≤ pub.base then return .refused .baseNotBeforePublication
-  if let some name := pub.firstUnavailableInput state.view then return .refused (.inputNotLive name)
+  if let some name := state.firstUnavailableInput position pub then return .refused (.inputNotLive name)
   if let some name := firstNonFresh pub.outputs state.view.bornNames then
     return .refused (.outputNotFresh name)
   if let some tail := pub.tail then
@@ -57,6 +64,7 @@ inductive Outcome where
   | alreadyApplied
   | refused (cause : Refusal)
   | removedLive (name : Name)
+  | floorBeyondCut (requested position : Pos)
   deriving DecidableEq, Repr
 
 def step (state : State) (position : Pos) : Record → State × Outcome
@@ -76,7 +84,21 @@ def step (state : State) (position : Pos) : Record → State × Outcome
     let result := Catalog.retire state.view position
     ({ state with live := result.live, life := result.life, retired := result.retired }, .applied)
   | .noteErase => ({ state with lastErase := some position }, .applied)
-  | .noteFloor floor => ({ state with floor := max state.floor floor }, .applied)
+  | .noteFloor floor =>
+    if floor ≤ position then ({ state with floor := max state.floor floor }, .applied)
+    else (state, .floorBeyondCut floor position)
+
+theorem floor_in_future_refuses (state : State) (position floor : Pos) (future : position < floor) :
+    step state position (.noteFloor floor) = (state, .floorBeyondCut floor position) := by
+  simp [step, Nat.not_le.mpr future]
+
+theorem accepted_floor_is_monotone (state : State) (position floor : Pos)
+    (prior : state.floor ≤ position) (requested : floor ≤ position) :
+    let next := step state position (.noteFloor floor)
+    next.2 = .applied ∧ state.floor ≤ next.1.floor ∧ floor ≤ next.1.floor ∧ next.1.floor ≤ position := by
+  dsimp only
+  rw [step, ite_eq_left requested]
+  exact ⟨rfl, Nat.le_max_left .., Nat.le_max_right .., Nat.max_le.mpr ⟨prior, requested⟩⟩
 
 theorem removed_frame (state : State) (position : Pos) (names : List Name)
     (unavailable : ∀ name ∈ names, name ∉ state.view.liveNames) :
@@ -154,6 +176,8 @@ theorem catalog_size_bound (state : State)
 
 #print axioms removed_frame
 #print axioms removed_live_refused
+#print axioms floor_in_future_refuses
+#print axioms accepted_floor_is_monotone
 #print axioms last_erase_equiv
 #print axioms publish_refusal_frame
 #print axioms catalog_size_bound
