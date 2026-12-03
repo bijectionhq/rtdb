@@ -93,12 +93,12 @@ fn directory(node_id: &str, now: Timestamp) -> Result<String> {
 }
 
 pub(crate) async fn seal_crash_payload(
-    kms: &dyn rtdb_crypt::Kms,
-    generation: rtdb_crypt::Generation,
+    keys: &dyn rtdb_crypt::KeyService,
+    generation: rtdb_crypt::ServiceGeneration,
     name: &ObjectKey,
     payload: &[u8],
 ) -> Result<rtdb_crypt::SealedRecord> {
-    rtdb_crypt::seal_record(kms, generation, crash_context(name), payload).await
+    rtdb_crypt::seal_with_service(keys, generation, crash_context(name), payload).await
 }
 
 fn crash_context(name: &ObjectKey) -> rtdb_crypt::Context {
@@ -304,18 +304,43 @@ fn write_tagged(out: &mut String, tag: &str, representation: &TransitValue) {
 #[cfg(test)]
 mod tests {
     #[tokio::test]
-    async fn seal_crash_payload_binds_the_original_immutable_name() {
-        use rtdb_crypt::{Generation, Kms, LocalKms, open};
+    async fn seal_crash_payload_binds_the_object_address_and_full_generation() {
+        use rtdb_crypt::{KeyService, LocalKeyService, ServiceGeneration, open_in_generation};
+        use rtdb_types::kernel::Incarnation;
 
-        let kms = LocalKms::new(|| 0);
-        let generation = Generation { database: uuid::Uuid::from_u128(17), number: 2 };
-        kms.create(generation).await.unwrap();
+        let keys = LocalKeyService::default();
+        let generation = ServiceGeneration {
+            domain: Incarnation([17; 32]),
+            generation: 2,
+        };
+        let mut foreign = generation;
+        foreign.domain.0[0] ^= 0x80;
+        keys.create(generation).await.unwrap();
+        keys.create(foreign).await.unwrap();
         let original = ObjectKey::new("crashes/example/first/tx-ops.arrow").unwrap();
         let other = ObjectKey::new("crashes/example/second/tx-ops.arrow").unwrap();
-        let sealed = seal_crash_payload(&kms, generation, &original, b"transactions").await.unwrap();
-        let recovered = open(&kms, generation.database, crash_context(&original), sealed.as_bytes()).await.unwrap();
+        let sealed = seal_crash_payload(&keys, generation, &original, b"transactions")
+            .await
+            .unwrap();
+        let recovered = open_in_generation(
+            &keys,
+            generation,
+            crash_context(&original),
+            sealed.as_bytes(),
+        )
+        .await
+        .unwrap();
         assert_eq!(recovered.bytes.as_slice(), b"transactions");
-        assert!(open(&kms, generation.database, crash_context(&other), sealed.as_bytes()).await.is_err());
+        assert!(
+            open_in_generation(&keys, generation, crash_context(&other), sealed.as_bytes())
+                .await
+                .is_err()
+        );
+        assert!(
+            open_in_generation(&keys, foreign, crash_context(&original), sealed.as_bytes())
+                .await
+                .is_err()
+        );
     }
 
     use super::*;
