@@ -119,7 +119,7 @@ impl Service {
         let basis = Basis::from_bytes(&basis.value).map_err(error::anomaly)?;
         let (database, cut, generation, context) = tokio::time::timeout_at(deadline, async {
             let database = route.current(&self.0.node).map_err(error::follower)?;
-            let read = route
+            let mut read = route
                 .reader
                 .retained_head(basis, self.0.node.now(), &call.cancellation)
                 .await
@@ -127,7 +127,7 @@ impl Service {
             if read.cut.basis != basis {
                 return Err(expired());
             }
-            let (selected, key_generation) = (read.cut, read.key_generation);
+            let (selected, key_generation, custody_scan) = (read.cut, read.key_generation, read.custody_scan.take());
             let time = selected.system_time;
             let unloaded = cut::snapshot(&read.head, selected, &Reads::Tables(Vec::new()))
                 .await
@@ -155,6 +155,10 @@ impl Service {
             .map_err(error::anomaly)?
             .with_wire_cut(time, time.into())
             .map_err(error::anomaly)?;
+            let context = match &custody_scan {
+                Some(scan) => scan.install(call.database.clone(), context).map_err(error::anomaly)?,
+                None => context,
+            };
             context
                 .retain_wire_scope(deadline.into_std())
                 .await
