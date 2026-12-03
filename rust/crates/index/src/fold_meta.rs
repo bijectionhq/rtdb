@@ -439,6 +439,22 @@ pub const MAX_HISTORY_WINDOW: Duration = Duration::from_secs(35 * 24 * 60 * 60);
 /// The history window of a database whose log sets none (O7).
 pub const DEFAULT_HISTORY_WINDOW: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
+/// The name-bearing part of [`FoldMeta`]: table definitions, attached databases and their configurations, and pin names.
+/// A catalog keeps it in its schema page, the one page that holds names; FoldMeta's own encoding skips it.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct NamedMeta {
+    #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
+    definitions: Map<TableRef, Arc<Vec<Defined>>>,
+    #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
+    attached: Map<String, AttachedConfig>,
+    #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
+    pins: Map<String, HeldPin>,
+}
+
+impl NamedMeta {
+    pub fn is_empty(&self) -> bool { self.definitions.is_empty() && self.attached.is_empty() && self.pins.is_empty() }
+}
+
 /// The bounded non-row state a holder folds alongside its rows: table definitions, custody, store-writer tenure,
 /// scoped holds and lineage.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -452,7 +468,7 @@ pub struct FoldMeta {
     last_store_reading: Option<Timestamp>,
     #[serde(default, skip_serializing_if = "Map::is_empty")]
     pub(crate) store_writer_fences: Map<u64, StoreWriterState>,
-    #[serde(with = "entries")]
+    #[serde(skip)]
     definitions: Map<TableRef, Arc<Vec<Defined>>>,
     #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
     custody: Map<CustodyGroupId, Arc<custody::CustodyGroup>>,
@@ -469,7 +485,7 @@ pub struct FoldMeta {
     #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
     store_holds: Map<[u8; 16], StoreHeld>,
     /// The secondary databases attached to this one, restored with the root that records them.
-    #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
+    #[serde(skip)]
     attached: Map<String, AttachedConfig>,
     /// The highest writer format floor the log has raised; a reader that supports less refuses the root.
     /// Zero, the first format, is the floor of a log that never raised one, and is not written, so it has one encoding.
@@ -491,7 +507,7 @@ pub struct FoldMeta {
     #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
     fork_pins: Map<[u8; 16], PinnedRoot>,
     /// The named holds on this database's own history, each at the system time it holds from, until it expires.
-    #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
+    #[serde(skip)]
     pins: Map<String, HeldPin>,
     /// The caps of the forks this incarnation descends from at a cut below their basis root, until every file they
     /// cap has been rewritten.
@@ -534,6 +550,16 @@ impl FoldMeta {
     }
 
     pub fn limits(&self) -> FoldMetaLimits { self.limits }
+    pub fn named(&self) -> NamedMeta {
+        NamedMeta { definitions: self.definitions.clone(), attached: self.attached.clone(), pins: self.pins.clone() }
+    }
+    pub fn with_named(mut self, named: NamedMeta) -> Self {
+        let NamedMeta { definitions, attached, pins } = named;
+        self.definitions = definitions;
+        self.attached = attached;
+        self.pins = pins;
+        self
+    }
     pub fn head(&self) -> Cut { self.head }
     pub fn lineage(&self) -> Option<Lineage> { self.lineage.map(Into::into) }
     pub fn changed_catalog(&self) -> Option<Basis> { self.changed_catalog }
