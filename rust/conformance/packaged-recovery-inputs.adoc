@@ -132,7 +132,8 @@ The pinned GCS `CloudStorage.putObject` loses the original `StorageException` ca
 For this provider, the JVM worker's exact failed-job/key trace must also match an actual Cloud Audit Log denial; the runner cannot infer permission failure from the wrapped message.
 The runner witnesses data present and metadata absent before SIGKILL, captures that boundary again after joining the crash, and retries with normal credentials on the other engine.
 The fault owner runs the ordinary node command with one compaction worker against the completed origin data.
-Flush barriers inspect the fixed scenarios' first sixteen block indices through an explicit `xt.block_files` range and require both a new adopted block and empty live tables.
+Flush barriers read the greatest level-0 trie key in `xt.trie_stats` and require both a new one and empty live tables.
+An L0 key's lex-hex position segment orders it after every earlier flush's, under XTDB's block indices and RTDB's positions alike.
 The data bytes must remain identical; metadata must appear; the output must become a live trie; the acknowledged canary and temporal history must survive.
 
 === GCS audit prerequisite

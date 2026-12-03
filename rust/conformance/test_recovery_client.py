@@ -6,14 +6,14 @@ from clients.recovery import perform
 
 
 class RecoveryClientTest(unittest.TestCase):
-    def test_flush_uses_bounded_inspection_and_waits_for_adoption_and_empty_live_tables(self):
+    def test_flush_waits_for_a_new_l0_trie_and_empty_live_tables(self):
         client = Mock()
-        blocks = iter(["00", "00", "01", "01"])
+        tries = iter(["l00-rc-b00", "l00-rc-b00", "l00-rc-b01", "l00-rc-b01"])
         live = iter([0, 1, 0])
         def query(sql):
-            if "xt.block_files" in sql:
-                self.assertIn("WHERE block_idx BETWEEN '00' AND '0f'", sql)
-                return {"rows":[[cell(next(blocks))]]}
+            if "xt.trie_stats" in sql:
+                self.assertEqual("SELECT max(trie_key) AS trie_key FROM xt.trie_stats WHERE level = 0", sql)
+                return {"rows":[[cell(next(tries))]]}
             self.assertEqual("SELECT count(*) AS n FROM xt.live_tables WHERE row_count > 0", sql)
             return {"rows":[[cell(next(live))]]}
         client.query.side_effect = query
@@ -24,7 +24,7 @@ class RecoveryClientTest(unittest.TestCase):
                    "endpoints":{"origin":{"health_port":8080, "database":"xtdb"}}}
         with patch("clients.recovery.urllib.request.urlopen", return_value=response) as post, patch("clients.recovery.time.sleep"):
             result = perform(request, client)
-        self.assertEqual({"before":{"rows":[[cell("00")]]}, "after":{"rows":[[cell("01")]]}, "live":{"rows":[[cell(0)]]}}, result)
+        self.assertEqual({"before":{"rows":[[cell("l00-rc-b00")]]}, "after":{"rows":[[cell("l00-rc-b01")]]}, "live":{"rows":[[cell(0)]]}}, result)
         self.assertEqual(7, client.query.call_count)
         self.assertEqual("POST", post.call_args.args[0].method)
         self.assertEqual("http://origin:8080/system/finish-block?db=xtdb", post.call_args.args[0].full_url)

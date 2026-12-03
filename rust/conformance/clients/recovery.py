@@ -102,20 +102,21 @@ def perform(request, client):
         return observe(client, request["fixture"], request["prefix"], request["canary"])
     if action == "flush":
         endpoint = request["endpoints"][request["node"]]
-        blocks = "SELECT max(block_idx) AS block_idx FROM xt.block_files WHERE block_idx BETWEEN '00' AND '0f'"
-        before = client.query(blocks)
+        # An L0 key's lex-hex position segment orders it after every earlier flush's L0.
+        tries = "SELECT max(trie_key) AS trie_key FROM xt.trie_stats WHERE level = 0"
+        before = client.query(tries)
         url = f"http://{request['node']}:{endpoint['health_port']}/system/finish-block?db=" + urllib.parse.quote(endpoint["database"], safe="")
         with urllib.request.urlopen(urllib.request.Request(url, method="POST"), timeout=30) as response:
             if not 200 <= response.status < 300 or len(response.read(65537)) > 65536:
                 raise ValueError("flush was not admitted")
         deadline = time.monotonic() + request["timeout_seconds"]
         while True:
-            after = client.query(blocks)
+            after = client.query(tries)
             live = client.query("SELECT count(*) AS n FROM xt.live_tables WHERE row_count > 0")
-            if after["rows"] != before["rows"] and live["rows"] == [[cell(0)]]:
+            if after["rows"] != before["rows"] and after["rows"] != [[cell(None)]] and live["rows"] == [[cell(0)]]:
                 return {"before": before, "after": after, "live": live}
             if time.monotonic() >= deadline:
-                raise ValueError("flush did not adopt a new block and empty live tables")
+                raise ValueError("flush did not publish a new L0 trie and empty live tables")
             time.sleep(0.05)
     if action == "compaction_adopted":
         key = request["trie_key"]
