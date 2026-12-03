@@ -15,12 +15,11 @@ pub struct CustodyWriterFence {
 impl CustodyWriterFence {
     /// Whether the writer's row still carries the fenced write, at its valid time and now.
     pub fn matches(&self, state: &TransactState, set: &db_writer::ReadSet, now: Timestamp) -> Result<Lookup<bool>> {
-        let reads = db_writer::Reads::new(set, state.head());
-        let view = state::View { head: state.head(), cut: state.cut(), reads: &reads, pending: false };
-        let result = self.check(&view, now);
-        let misses = reads.misses();
-        if !misses.is_empty() { return Ok(Lookup::NeedReads(misses)); }
-        result.map(Lookup::Found)
+        self.matches_at(state.head(), set, now)
+    }
+
+    pub fn matches_at(&self, head: &HeadState, set: &db_writer::ReadSet, now: Timestamp) -> Result<Lookup<bool>> {
+        super::receipts::lookup_view(set, head, |view| self.check(view, now))
     }
 
     /// The read [`Self::matches`] makes, in the database `lineage_keys` keys.

@@ -1,6 +1,6 @@
 use async_trait::async_trait;
-use rtdb_index::{fold_meta::{CustodyGroupId, CustodyRelease, FoldMeta}, head::HeadState};
-use rtdb_tx::transact::{CustodyWriterFence, Outcome, Receipt, TrustedCustodyCommand, TrustedCustodyRelease};
+use rtdb_index::{catalog::Admission, fold_meta::{CustodyGroupId, CustodyRelease, FoldMeta}, head::HeadState};
+use rtdb_tx::transact::{CustodyWriterFence, Lookup, Outcome, ReadKey, ReadSet, Receipt, TrustedCustodyCommand, TrustedCustodyRelease, read_until};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, rtdb_v1::Basis};
 use std::collections::BTreeSet;
 use tokio_util::sync::CancellationToken;
@@ -107,6 +107,7 @@ impl ResponseRelease<'_> {
         let prior = self
             .current(registration.authority)
             .await?
+            .meta
             .custody_release_phase(registration)?;
         if prior == Some(CustodyReleasePhase::Cancelled) {
             return Ok(CustodyReleasePhase::Cancelled);
@@ -124,6 +125,7 @@ impl ResponseRelease<'_> {
         if let Some(terminal) = self
             .current(registration.authority)
             .await?
+            .meta
             .custody_release_phase(registration)?
             .filter(|phase| phase.terminal())
         {
@@ -139,6 +141,7 @@ impl ResponseRelease<'_> {
             Err(error) if error.code == "rtdb/custody-release" => self
                 .current(registration.authority)
                 .await?
+                .meta
                 .custody_release_phase(registration)?
                 .filter(|phase| phase.terminal())
                 .ok_or(error),
@@ -260,7 +263,7 @@ impl ResponseRelease<'_> {
         let writer = self.original.writer_fence(self.cancellation).await?;
         let head = self.driver.current_custody(self.cancellation).await?;
         self.require_authority(authority)?;
-        if !writer.matches(&head.meta, self.clock.now())? {
+        if !writer_matches(self.driver, &head, &writer, self.clock.now(), self.cancellation).await? {
             return Err(release_unavailable());
         }
         Ok((head, writer))
@@ -334,17 +337,38 @@ impl ResponseRelease<'_> {
     }
 }
 
-pub(crate) fn check_release_cut(
-    meta: &FoldMeta,
+async fn custody_lookup<T>(
+    driver: &dyn ServingDriver, head: &HeadState, first: BTreeSet<ReadKey>,
+    cancellation: &CancellationToken, query: impl FnMut(&ReadSet) -> Result<Lookup<T>>,
+) -> Result<T> {
+    let (storage, memory) = driver.custody_read_resources().ok_or_else(release_unavailable)?;
+    let mut admission = Admission::read(memory)?;
+    let (found, _) = cancellation.run_until_cancelled(read_until(head, storage, &mut admission, first, query))
+        .await.ok_or_else(release_unavailable)??;
+    Ok(found)
+}
+
+async fn writer_matches(
+    driver: &dyn ServingDriver, head: &HeadState, writer: &CustodyWriterFence, now: Timestamp,
+    cancellation: &CancellationToken,
+) -> Result<bool> {
+    let key = writer.read_key(head.snapshot.lineage_keys());
+    custody_lookup(driver, head, BTreeSet::from([key]), cancellation, |set| writer.matches_at(head, set, now)).await
+}
+
+pub(crate) async fn check_release_cut(
+    driver: &dyn ServingDriver,
+    head: &HeadState,
     writer: &CustodyWriterFence,
     groups: &BTreeSet<CustodyGroupId>,
     now: Timestamp,
+    cancellation: &CancellationToken,
 ) -> Result<()> {
-    if !writer.matches(meta, now)? {
+    if !writer_matches(driver, head, writer, now, cancellation).await? {
         return Err(release_unavailable());
     }
     for &group in groups {
-        if !meta.custody_group_live(group)? {
+        if !head.meta.custody_group_live(group)? {
             return Err(rtdb_crypt::erased_under_view());
         }
     }

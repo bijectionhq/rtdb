@@ -1122,6 +1122,10 @@ impl ServingDriver for MultiServing {
         self.custody_head(cancellation).await
     }
 
+    fn custody_read_resources(&self) -> Option<(&Arc<BufferPool>, &Arc<MemoryBudget>)> {
+        Some((&self.storage, &self.memory))
+    }
+
     async fn submit_custody_release(&self, command: TrustedCustodyCommand, cancellation: &CancellationToken) -> Result<Receipt> {
         self.serve(async {
             let request = command.into_request()?;
@@ -1146,7 +1150,7 @@ impl ServingDriver for MultiServing {
                 let vault = self.tokens.custody_vault().with_origins(head.meta.custody_origins());
                 for &group in groups { vault.check_readable(group).await?; }
                 head.meta.require_local_custody()?;
-                crate::serving::custody_release::check_release_cut(&head.meta, writer, groups, crate::Clock::now(&crate::SystemClock))
+                crate::serving::custody_release::check_release_cut(self, &head, writer, groups, crate::Clock::now(&crate::SystemClock), cancellation).await
             }).await.ok_or_else(interrupted)?
         }).await
     }

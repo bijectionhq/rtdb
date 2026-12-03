@@ -31,7 +31,7 @@ impl DefaultServing {
         Ok(snapshot)
     }
 
-    fn change_source<'a>(&self, view: &'a NativeServingView) -> ChangeSource<'a> {
+    fn change_source<'a>(&'a self, view: &'a NativeServingView) -> ChangeSource<'a> {
         ChangeSource {
             head: &view.head, storage: &self.storage, memory: &self.memory, floor: view.floor.position(),
             generation: view.key_generation, recent: super::batches::Recent(&view.batches),
@@ -197,6 +197,10 @@ impl ServingDriver for DefaultServing {
         Ok(self.handle.view(At::Linearizable, cancellation).await?.head)
     }
 
+    fn custody_read_resources(&self) -> Option<(&Arc<rtdb_storage::cache::BufferPool>, &Arc<MemoryBudget>)> {
+        Some((&self.storage, &self.memory))
+    }
+
     async fn original_custody_receipt(&self, key: &[u8], basis: Basis, cancellation: &CancellationToken) -> Result<Receipt> {
         self.handle.original_custody_receipt(key.to_vec(), basis, cancellation).await
     }
@@ -213,7 +217,7 @@ impl ServingDriver for DefaultServing {
             for &group in groups { vault.check_readable(group).await?; }
         }
         let head = self.current_custody(cancellation).await?;
-        super::custody_release::check_release_cut(&head.meta, writer, groups, self.clock.now())?;
+        super::custody_release::check_release_cut(self, &head, writer, groups, self.clock.now(), cancellation).await?;
         if let Some(generation) = generation {
             self.handle.check_read_generation(generation).await?;
         }

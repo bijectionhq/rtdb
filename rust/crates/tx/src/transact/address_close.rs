@@ -2,7 +2,7 @@ use std::{collections::BTreeSet, fmt};
 
 use rtdb_index::store::{StoreStamp, StoreView, StoreWrite, closure_fence::{CLOSED, EPOCH, EPOCH_CLOSE_ROUTES, EPOCH_CLOSE_WINDOW, FACT_CLOSED, FACT_CLOSE_LOG, FACT_CLOSE_POLICY, FACT_CLOSE_ROUTES, PendingClosure, QUEUE, SCAN_ROUTES, is_contribution_key, owns_address_key}, store_table};
 
-use super::{Effect, FoldMeta, FoldMetaEffect, state::View};
+use super::{Effect, FoldMeta, FoldMetaEffect, HeadState, Lookup, ReadSet, receipts::lookup_view, state::View};
 use rtdb_types::{Anomaly, Result, rtdb_v1::{Basis, Claim, ClaimEvidence, ClaimVerifier}};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -25,6 +25,34 @@ mod survivor;
 pub use retirement::{EpochCloseRetirementRequest, EpochRetirementProfile, FactCloseFollowup, FactCloseRetirementRequest, OriginalEpochClose, OriginalFactClose};
 pub use scan::{EpochPredecessorRoster, NativeClosureCoverage};
 pub use survivor::{OriginalClosureRequest, OriginalNativeReadiness};
+
+impl OriginalFactClose {
+    pub fn authenticate_at(head: &HeadState, reads: &ReadSet, request: &FactCloseRetirementRequest) -> Result<Lookup<Option<Self>>> {
+        lookup_view(reads, head, |view| Self::authenticate(view, request.clone()))
+    }
+
+    pub fn native_coverage_at_head(&self, head: &HeadState, reads: &ReadSet) -> Result<Lookup<Option<NativeClosureCoverage>>> {
+        lookup_view(reads, head, |view| self.native_coverage(view))
+    }
+}
+
+impl OriginalEpochClose {
+    pub fn authenticate_at(head: &HeadState, reads: &ReadSet, request: &EpochCloseRetirementRequest) -> Result<Lookup<Option<Self>>> {
+        lookup_view(reads, head, |view| Self::authenticate(view, request.clone()))
+    }
+
+    pub fn native_coverage_at_head(&self, head: &HeadState, reads: &ReadSet) -> Result<Lookup<Option<NativeClosureCoverage>>> {
+        lookup_view(reads, head, |view| self.native_coverage(view))
+    }
+}
+
+impl OriginalClosureRequest {
+    pub fn native_readiness_at(
+        &self, head: &HeadState, reads: &ReadSet, observed_at: u64, partition: [u8; 16],
+    ) -> Result<Lookup<Option<OriginalNativeReadiness>>> {
+        lookup_view(reads, head, |view| self.native_readiness(view, observed_at, partition))
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct ClosureRoute {

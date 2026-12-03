@@ -1,6 +1,10 @@
 //! Receipts as rows of `rtdb$receipts` (`dev/doc/bounded-writer-cutover.md` §2.6): written in
 //! the same staged write as their transaction, read back through the decision's read set.
 
+use rtdb_index::catalog::Admission;
+use rtdb_query::prefetch;
+use rtdb_storage::cache::BufferPool;
+
 use super::db_writer::{ReceiptRow, Reads};
 use super::*;
 
@@ -109,12 +113,33 @@ pub enum Lookup<T> {
     NeedReads(BTreeSet<db_writer::ReadKey>),
 }
 
+/// Answers a read-only query at `head`, prefetching `first` and then each set of keys the query names, and returns the reads it answered over.
+pub async fn read_until<T>(
+    head: &HeadState, buffers: &Arc<BufferPool>, admission: &mut Admission, first: BTreeSet<ReadKey>,
+    mut query: impl FnMut(&ReadSet) -> Result<Lookup<T>>,
+) -> Result<(T, ReadSet)> {
+    let cut = head.cut();
+    let mut reads = prefetch(head, buffers, &first, cut, admission).await?;
+    loop {
+        match query(&reads)? {
+            Lookup::Found(found) => return Ok((found, reads)),
+            Lookup::NeedReads(more) => reads.merge(prefetch(head, buffers, &more, cut, admission).await?)?,
+        }
+    }
+}
+
 fn lookup<T>(set: &db_writer::ReadSet, head: &HeadState, read: impl FnOnce(&Reads<'_>) -> Result<T>) -> Result<Lookup<T>> {
     let reads = Reads::new(set, head);
     let result = read(&reads);
     let misses = reads.misses();
     if !misses.is_empty() { return Ok(Lookup::NeedReads(misses)); }
     result.map(Lookup::Found)
+}
+
+pub(crate) fn lookup_view<T>(
+    set: &ReadSet, head: &HeadState, read: impl FnOnce(&super::state::View<'_>) -> Result<T>,
+) -> Result<Lookup<T>> {
+    lookup(set, head, |reads| read(&super::state::View { head, cut: head.cut(), reads, pending: false }))
 }
 
 impl TransactState {

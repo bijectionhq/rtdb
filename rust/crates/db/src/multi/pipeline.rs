@@ -11,7 +11,7 @@ use rtdb_crypt::tokens::{TokenAuthority, VerifiedClaims};
 use rtdb_format::{PublishRecord, db_log::{Record, StoreWatchReceiver}};
 use rtdb_tx::transact::{
     COUNT_RANGE_CONSTRAINT, ClosureRoute, Decision, Effect, Frame, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, PHYSICAL_ERASURE, RELATIVE_VALID_TIME, Receipt, ScopedTransact, TIMED_TRANSACT, TRANSACT_REQUIRES, Terminal, Transact,
-    Lookup, ReadKey, TransactPipeline, TransactState, TransactionRecord, TxKey, ROW_CUSTODY, prepare_custody, workload,
+    Lookup, ReadKey, TransactPipeline, TransactState, TransactionRecord, TxKey, ROW_CUSTODY, prepare_custody, read_until, workload,
 };
 use rtdb_index::{
     DerivedPublisher,
@@ -1233,20 +1233,6 @@ pub(super) async fn resolve_at_next(
     Ok(decision)
 }
 
-/// Answers a read-only query at `head`, prefetching `first` and then each set of keys the query names, and returns the reads it answered over.
-pub(super) async fn read_until<T>(
-    head: &HeadState, buffers: &Arc<BufferPool>, admission: &mut Admission, first: BTreeSet<ReadKey>,
-    mut query: impl FnMut(&ReadSet) -> Result<Lookup<T>>,
-) -> Result<(T, ReadSet)> {
-    let cut = head.cut();
-    let mut reads = prefetch(head, buffers, &first, cut, admission).await?;
-    loop {
-        match query(&reads)? {
-            Lookup::Found(found) => return Ok((found, reads)),
-            Lookup::NeedReads(more) => reads.merge(prefetch(head, buffers, &more, cut, admission).await?)?,
-        }
-    }
-}
 
 impl MultiDatabase {
     /// A read-only query at the durable head, its prefetched rows reserved from the read budget.

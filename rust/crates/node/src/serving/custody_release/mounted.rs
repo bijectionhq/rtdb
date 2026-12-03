@@ -145,7 +145,7 @@ impl DatabaseCatalog {
             .run_until_cancelled(async {
                 let writer = db_log.writer_fence(cancellation).await?;
                 let head = driver.current_custody(cancellation).await?;
-                if !writer.matches(&head.meta, crate::SystemClock.now())? {
+                if !writer_matches(driver, &head, &writer, crate::SystemClock.now(), cancellation).await? {
                     return Err(release_unavailable());
                 }
                 Ok(())
@@ -237,12 +237,16 @@ impl MountedFactRetirement<'_, '_> {
                 let Some(mut receipt) = receipt else { return Ok(Some(FactRetirementFrame::Pending)) };
                 let (head, after) = reader.while_mounted(release.current_with_writer(authority)).await?;
                 let original_matches = match &self.original {
-                    Some(original) => OriginalFactClose::authenticate(&head.meta, original.request().clone())?.as_ref() == Some(original),
+                    Some(original) => reader.while_mounted(custody_lookup(release.driver, &head, BTreeSet::new(), reader.cancellation, |set| {
+                        OriginalFactClose::authenticate_at(&head, set, original.request())
+                    })).await?.as_ref() == Some(original),
                     None => true, // A retired scan used the exact signed provider request on every page.
                 };
                 let exact = self.writer == after && original_matches;
                 if exact && all_rebuilt && let Some(original) = &self.original {
-                    receipt.native_coverage = optional_native_coverage(original.native_coverage(&head.meta));
+                    receipt.native_coverage = optional_native_coverage(custody_lookup(release.driver, &head, BTreeSet::new(), reader.cancellation, |set| {
+                        original.native_coverage_at_head(&head, set)
+                    }).await);
                 }
                 reader.owner.with_live_mount(|| release.require_authority(authority))?;
                 return Ok(Some(if exact { FactRetirementFrame::Retired { receipt } } else { FactRetirementFrame::Pending }));
@@ -250,7 +254,7 @@ impl MountedFactRetirement<'_, '_> {
             let page = reader.while_mounted(async {
                 let observation = installed.observations.fact_close_derivative_retirement_page(&scan.request, reader.cancellation).await?;
                 let head = release.driver.current_custody(reader.cancellation).await?;
-                Ok(if self.writer.matches(&head.meta, reader.clock.now())? { observation } else { None })
+                Ok(if writer_matches(release.driver, &head, &self.writer, reader.clock.now(), reader.cancellation).await? { observation } else { None })
             }).await?;
             reader.owner.with_live_mount(|| release.require_authority(authority))?;
             let Some(page) = page else {
@@ -291,24 +295,28 @@ impl MountedEpochRetirement<'_, '_> {
             let Some(mut epoch) = epoch else { return Ok(Some(EpochRetirementFrame::Pending)) };
             let (head, after) = reader.while_mounted(release.current_with_writer(authority)).await?;
             let original_matches = match &self.original {
-                Some(original) => OriginalEpochClose::authenticate(&head.meta, original.request().clone())?.as_ref() == Some(original),
+                Some(original) => reader.while_mounted(custody_lookup(release.driver, &head, BTreeSet::new(), reader.cancellation, |set| {
+                    OriginalEpochClose::authenticate_at(&head, set, original.request())
+                })).await?.as_ref() == Some(original),
                 None => true,
             };
-            reader.owner.with_live_mount(|| release.require_authority(authority))?;
             let frame = if confirms_mounted_epoch_terminal(self.writer == after, original_matches) {
                 if all_rebuilt && matches!(self.source, EpochEvidenceSource::Live) && let Some(original) = &self.original {
-                    epoch.native_coverage = optional_native_coverage(original.native_coverage(&head.meta));
+                    epoch.native_coverage = optional_native_coverage(custody_lookup(release.driver, &head, BTreeSet::new(), reader.cancellation, |set| {
+                        original.native_coverage_at_head(&head, set)
+                    }).await);
                 }
                 EpochRetirementFrame::Retired { receipt: self.source.receipt(authority.incarnation, epoch) }
             } else {
                 EpochRetirementFrame::Pending
             };
+            reader.owner.with_live_mount(|| release.require_authority(authority))?;
             return Ok(Some(frame));
         }
         let page = reader.while_mounted(async {
             let page = scan.next_page(authority, self.writer.written, installed.observations.as_ref(), &self.source, self.memory, reader.cancellation).await?;
             let head = release.driver.current_custody(reader.cancellation).await?;
-            Ok(if self.writer.matches(&head.meta, reader.clock.now())? { page } else { None })
+            Ok(if writer_matches(release.driver, &head, &self.writer, reader.clock.now(), reader.cancellation).await? { page } else { None })
         }).await?;
         reader.owner.with_live_mount(|| release.require_authority(authority))?;
         if page.is_none() {
@@ -411,7 +419,9 @@ impl<'mount> MountedResponseRelease<'mount> {
             let (head, writer) = release.current_with_writer(authority).await?;
             let observed_at = head.cut().basis.position();
             let Some(store_writer) = head.meta.store_writer_claim_at(observed_at) else { return Ok(None); };
-            let Some(native) = close.native_readiness(&head.meta, observed_at, partition)? else { return Ok(None); };
+            let Some(native) = custody_lookup(release.driver, &head, BTreeSet::new(), self.cancellation, |set| {
+                close.native_readiness_at(&head, set, observed_at, partition)
+            }).await? else { return Ok(None); };
             drop(head);
             let request = ClosureSurvivorRequest { authority, presenter_written: writer.written.to_bytes(),
                 store_generation: store_writer.generation, close, partition, native, local_enrollment, predecessor_enrollment };
@@ -419,7 +429,9 @@ impl<'mount> MountedResponseRelease<'mount> {
             let Some(attestation) = installed.observations.closure_survivors(&request, self.cancellation).await? else { return Ok(None); };
             let (head, after) = release.current_with_writer(authority).await?;
             let exact = head.meta.store_writer_claim_at(head.cut().basis.position()) == Some(store_writer)
-                && request.close.native_readiness(&head.meta, observed_at, request.partition)?.as_ref() == Some(&request.native);
+                && custody_lookup(release.driver, &head, BTreeSet::new(), self.cancellation, |set| {
+                    request.close.native_readiness_at(&head, set, observed_at, request.partition)
+                }).await?.as_ref() == Some(&request.native);
             Ok(confirms_survivor_readiness(writer == after, exact, attestation.matches(&request)).then_some(attestation))
         }).await?;
         self.owner.with_live_mount(|| release.require_authority(authority))?;
@@ -436,7 +448,9 @@ impl<'mount> MountedResponseRelease<'mount> {
         }
         let release = self.release();
         let (head, writer) = self.while_mounted(release.current_with_writer(authority)).await?;
-        let Some(original) = OriginalFactClose::authenticate(&head.meta, request)? else { return Ok(None) };
+        let Some(original) = self.while_mounted(custody_lookup(release.driver, &head, BTreeSet::new(), self.cancellation, |set| {
+            OriginalFactClose::authenticate_at(&head, set, &request)
+        })).await? else { return Ok(None) };
         let Some(scan) = FactRetirementScan::for_original(&original, authority, writer.written) else { return Ok(None) };
         self.owner.with_live_mount(|| release.require_authority(authority))?;
         Ok(Some(MountedFactRetirement { reader: self, memory, original: Some(original), writer, scan: Some(scan) }))
@@ -478,7 +492,9 @@ impl<'mount> MountedResponseRelease<'mount> {
                     (None, scan, EpochEvidenceSource::Retired(retired))
                 },
                 None => {
-                    let Some(original) = OriginalEpochClose::authenticate(&head.meta, close)? else { return Ok(None) };
+                    let Some(original) = custody_lookup(release.driver, &head, BTreeSet::new(), self.cancellation, |set| {
+                        OriginalEpochClose::authenticate_at(&head, set, &close)
+                    }).await? else { return Ok(None) };
                     let scan = EpochRetirement::new(&original);
                     (Some(original), scan, EpochEvidenceSource::Live)
                 },

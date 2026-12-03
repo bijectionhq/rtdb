@@ -49,7 +49,7 @@ mod readmission_epochs;
 pub use readmission_epochs::{ReadmissionEpochPart, ReadmissionEpochSeed, ReadmissionEpochSeeds};
 mod receipts;
 use receipts::{StoredReceipt, conflicting_key, replay, unknown_receipt, validate_key};
-pub use receipts::{InstalledReceipt, Lookup};
+pub use receipts::{InstalledReceipt, Lookup, read_until};
 pub use erase_apply::ReceiptUpdate;
 mod state;
 pub use state::{Applied, LATE_DURABILITY, PreparedAppend, Resolved, TransactState};

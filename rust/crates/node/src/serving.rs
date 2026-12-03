@@ -592,6 +592,8 @@ pub trait ServingDriver: Send + Sync {
         Err(rtdb_types::Anomaly::unsupported("rtdb/custody-release", "The attachment has no ordered custody catalog"))
     }
 
+    fn custody_read_resources(&self) -> Option<(&Arc<BufferPool>, &Arc<rtdb_types::MemoryBudget>)> { None }
+
     async fn original_custody_receipt(&self, _key: &[u8], _basis: Basis, _cancellation: &CancellationToken) -> Result<Receipt> {
         Err(custody_release::release_unavailable())
     }
