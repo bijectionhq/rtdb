@@ -37,8 +37,9 @@ A streamed read uses one cut for all chunks, and its final successful chunk mark
 A changes page advances to its covered position even when selection returns no visible groups.
 A restore is reported to every cursor that crosses its record, before any page past the record.
 The marker carries `cap`, the last commit position the restore kept visible, `at`, the position of the `Restored` record, and `cap_time_micros`, the cap's system time.
-A cursor at or below `cap` continues past `at` with no rebuild.
-A cursor in `(cap, at)` rebuilds from `cap`, and a resume request there gets the marker or `rtdb/feed-restored`, never a page.
+A cursor before `cap` reads the retained prefix through `cap` before receiving the marker.
+A cursor at `cap` receives the marker and resumes after `at` without rebuilding.
+A cursor in `(cap, at)` receives the marker, rebuilds from `cap`, and resumes after `at`.
 Feed holds pin the required journal suffix against trimming until history reaches their declared expiry.
 A hold names its `until`; an absent one, or one beyond the maximum history window, refuses `OutOfWindow`.
 A pin expires once the folded keeper-witnessed lower bound on now reaches its `until`, never by a node's clock.
@@ -52,8 +53,11 @@ An identical retry under the same principal-scoped retry key returns the origina
 The permit digest is stored in the erase record for audit and is not judged.
 The table must have been declared erasable; otherwise the erase refuses `NotErasable`, and an undefined table refuses `UnknownTable`.
 `ISSUER_AND_DESCENDANTS` erases in the issuing database and, through erasure notices, in every database forked from it.
-`FAMILY` from a database that is not its lineage root refuses `Forbidden`; from the root it refuses `Unsupported` until family-wide erase is served.
-A byte-range predicate refuses `Unsupported` until the engine resolves it to keys at the latest cut.
+`FAMILY` erases across the lineage from its root or the declared successor of a lost root.
+Other issuers receive `Forbidden` for a family erase.
+A byte-range predicate resolves to the keys visible in its ranges at the latest cut.
+If the range scan exceeds the 64 MiB read budget, it returns `Overloaded{UnannouncedBytes}`.
+The engine rejects reuse of a retry key with a different table or selector.
 
 The lifecycle actions `create`, `drop`, `fork` and `restore` are each idempotent under a retry key, and are served by the control plane rather than a database route.
 A create, fork or kept restore whose name another database holds or is moving refuses `NameTaken` with the name; `Forbidden` is kept for authorization.
