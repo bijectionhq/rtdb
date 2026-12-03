@@ -878,8 +878,11 @@ An idempotent retry takes the version from the same provider response that retur
 An uncertain multipart completion takes the version only from a provider response bearing that exact attempt's witness.
 The retirement journal records a publication match only for an observed version equal to the selected catalog's recorded version.
 The search builder preserves the exact provider version when its upload supplies one.
-A group artefact binds only if there is a retained catalog record for it and every retained record naming the same group file carries the observed identity.
-The Lean group law checks agreement for arbitrary lists of held records. link:../../verification/lean/GroupPublication.lean[Group publication proof]
+The former trie collector bound a group artefact only when a retained catalog record existed and every retained record naming the same group file carried the observed version.
+The retained Lean study checks that agreement for arbitrary lists of held records. link:../../verification/lean/GroupPublication.lean[Group publication proof]
+The collector switch removed that version-agreement predicate and moved reclamation to published names and reachability.
+The checkpoint closure law preserves each usable member's artefact edge, and the grant law excludes every reachable name.
+The composed group check still needs to bind those edges to the physical identity across publication and collection. link:https://github.com/bijectionhq/rtdb/commit/116a1d18f02b968eac8ddf727198dcc80de1ffa3[Collector switch] · link:../../verification/rtdb/RTDB/Reclaim/CheckpointReplayClosure.lean[Artefact closure] · link:../../verification/rtdb/RTDB/Reclaim/Safety.lean[Grant safety]
 An inherited or packed file, a historical catalog without recorded versions, or a replacement at the same key carries no publication match.
 The publication model compares these bindings with separate HEAD requests and key-only retirement observations. link:../../verification/tla/PublicationVersion.tla[Publication version model]
 Certification still needs to exclude every relevant recovery and fork reference, including group membership, and authorize the exact provider effect.

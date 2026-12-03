@@ -15,6 +15,8 @@ Under J27 and J32 the RTDB funding, settlement and custody models retire as Bije
 The guarantee text names Bijection's `Scope.g21` and `Scope.g22` for those composed laws.
 J33 gates removal of the legacy Store server on Bijection W7 S10 at a pushed Bijection revision.
 RTDB W11 owns the new protocol and W8 wires its serving endpoints.
+Bijection's D4 removes the regional controller and selects the installed adapter for release and local startup.
+The live S10 gate still has to exercise the provider selected by that change. [Bijection D4 source](https://github.com/bijectionhq/bijection/commit/69a1cf16f42ee826609d381c2fab96d17f0d56c0)
 Bijection D136 requires RTDB to relay the acknowledged head, predecessor links, record inclusion and signed clock shares in one evidence exchange per stamp group.
 The verification helpers and the client source are available, and the live relay still needs an end-to-end check. [Bijection relay decision](https://github.com/bijectionhq/bijection/blob/e82244fb748effaf887bd79b82b2814e393c114b/verification/kernel/design-3/DECISIONS.md) · [Keeper verification helpers](../rust/crates/journal-logkeeper/src/proof.rs)
 
@@ -172,10 +174,12 @@ G8.5 still needs offline restore through the exact cap into a fresh incarnation 
 A hot in-place Multi restore appends `Restored` in the same journal, applies the cap to files admitted before that record and preserves erases.
 Native change batches carry the crossing marker, and a cursor in the interval the restore undid refuses with `rtdb/feed-restored`.
 The change-feed gate still needs the Flight projection and tests for a page with no visible groups, resume at a restore boundary, and more than one restore in a covered interval. [Restore append](../rust/crates/db/src/multi/restore.rs) · [Resume check](../rust/crates/index/src/fold_meta/restore.rs) · [Native projection](../rust/crates/node/src/serving/batches.rs)
-Bijection D140 and CC-D0-4 use a replacement store incarnation to expire predecessor tokens.
-The joint gate must define how the adapter preserves the typed discontinuity for an in-place restore under the same incarnation, including a change page with no selected rows. [Bijection incarnation decision](https://github.com/bijectionhq/bijection/blob/e82244fb748effaf887bd79b82b2814e393c114b/verification/kernel/DECISIONS.md) · [In-place restore decision](https://github.com/bijectionhq/logkeeper/blob/99c9caf021ac31e50954553e7f300fca0e93f9b0/docs/endgame/SPEC.md)
+Bijection TK6-2 keeps the RTDB database identity, advances the Bijection installation incarnation on a fresh restore marker and fences dispatch until the sent inventory is reconciled.
+Bijection's composition law binds that fence to rebuilding the change feed at the restore cap.
+The joint gate still needs the Flight projection through a change page with no selected rows. [Bijection restore decision](https://github.com/bijectionhq/bijection/blob/ba52ab120ef38c7d9cef003910b1ede5db60411a/verification/kernel/DECISIONS.md) · [Bijection feed composition](https://github.com/bijectionhq/bijection/blob/a9565884f85f6eb00361d1f3a02db7e452375a80/verification/lean/Bijection/Laws/Lifecycle/Command.lean)
 A parked restore candidate folds `Restored` into a replacement root at the next position and installs it by a Cold-head compare-and-swap.
 It hashes the folded restore locally and has no keeper record at that position.
+Logkeeper's S6 revision specifies one positional advance for one folded restore and starts the next segment at the following position. [Cold seal rule](https://github.com/bijectionhq/logkeeper/commit/8c311e5b)
 Before exposing that cut, J35 and the held-read gate need a verified binding for the Cold-head transition and a definite refusal when that binding is absent. [Parked restore](https://github.com/bijectionhq/rtdb/commit/bae5a911c35ae0d451e563324df36c337bdedb94) · [Position agreement](kernel/DECISIONS.md)
 
 Same-lineage fork publication now advances a cell-local shared-reference revision atomically with the child and name, including forks of a fork.
@@ -184,6 +188,8 @@ Multi serving-store fallback reads now register against the exact physical owner
 Local reclamation reserves the same lineage used by fork preparation. Whole-residence disposal retains its own reservation across retries, advanced in the same directory transaction that checks the drained residence. It scans published referrers after closing the lineage and reopens publication atomically with the disposal receipt. A remote fork carries the generation observed before its first storage read, so it must reprepare after any intervening retirement.
 Witnessed hosted trie releases retain their exact data and marker versions through effect authorization and settlement. The physical owner and lineage reopen together.
 The current Multi collector also walks exact roots recorded on pending fork edges and retains objects recorded before a publication until a root covers its position.
+Uploads carry tenure tags, and the collector checks that the tagged tenures have ended before it rechecks the unrooted publications.
+The ordinary object candidate ledger and its grace have been removed. [Tenure-tag cutover](https://github.com/bijectionhq/rtdb/commit/0ed9cba9c8fdb092baef3ece56d3ab1bbe978c9b)
 The collection gate needs the race where a new root lands after the final reachability walk and settles the unrooted entry during the subsequent registry read.
 That pass must keep the published objects until it has walked the root that covers them or verified their retirement. [Fork and publication retention](https://github.com/bijectionhq/rtdb/commit/509893ef86dfd2b86d95d904b27614147ff5924c) · [Collector implementation](../rust/crates/db/src/domain/collection.rs)
 Hosted block packs that contain only checkpoint metadata now need complete, mature release coverage for one immutable provider version, a newer published pack in the same store, and no prohibiting recovery hold or reference.
