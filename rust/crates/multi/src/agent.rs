@@ -57,8 +57,6 @@ pub(crate) const ENGINE_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub struct AgentOptions {
     /// This node's zone, written to its member and route items.
     pub zone: String,
-    /// The record and page formats this binary reads (OD-SP22), advertised on the member item.
-    pub formats: Vec<u32>,
     /// Activations in flight on this node at once; admission refuses `Overloaded{WakesInFlight}` above it.
     pub activations_in_flight: usize,
     /// The share of `activations_in_flight` only failovers may use (O5: 20%).
@@ -92,7 +90,6 @@ impl Default for AgentOptions {
     fn default() -> Self {
         Self {
             zone: "local".into(),
-            formats: Vec::new(),
             activations_in_flight: 64,
             failover_share: 0.2,
             max_holdings: None,

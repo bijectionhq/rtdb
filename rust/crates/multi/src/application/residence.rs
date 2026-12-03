@@ -31,7 +31,9 @@ use crate::worker::JobService;
 /// residence's `MultiOptions.waker` copies). Its holders also arm what a
 /// database owes when a commit changes it, before acknowledging the commit,
 /// through `obligation_sink` (`agent::OwedSink`, as
-/// `DomainStorage::with_obligation_sink`). Scratch residences and worker jobs
+/// `DomainStorage::with_obligation_sink`), and raise a log's format floor
+/// only once every member of the pool reads it (`format_gate::PoolFormatGate`,
+/// as `DomainStorage::with_format_gate`). Scratch residences and worker jobs
 /// keep `domain_storage`, with none of these.
 #[allow(clippy::too_many_arguments)]
 pub async fn residences(
@@ -40,11 +42,13 @@ pub async fn residences(
     obligation_sink: Arc<dyn rtdb_db::ObligationSink>,
 ) -> Result<Arc<dyn Residences>> {
     let stamps: Arc<dyn StampSource> = Arc::new(rtdb_node::KeeperStamps(keepers.clone()));
+    let gate = crate::format_gate::PoolFormatGate::new(identity, Arc::clone(&table))?;
     let waker = crate::waker::PoolWaker::new(identity, table, keepers.clone())?;
     let storage = rtdb_server::multi::observed_domain_storage(configuration, &identity.scope(), stamps, memory, erasure_observer, cache)
         .await?
         .with_waker(waker)
-        .with_obligation_sink(obligation_sink);
+        .with_obligation_sink(obligation_sink)
+        .with_format_gate(gate);
     Ok(Arc::new(DomainResidences { storage, keepers: Some(keepers.clone()), signer: Some(identity.signer()) }))
 }
 

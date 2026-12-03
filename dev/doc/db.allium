@@ -53,6 +53,8 @@
 -- An applied catalog publication or removal updates the serving catalog on its ordered read-back.
 -- Each chained kernel record names the most recent preceding durable announcement as its replay pointer.
 -- A format floor frame carries an explicit version.
+-- A writer appends a format floor above its log's only once the pool's format gate admits it: every unexpired member of the pool advertises that it reads up to that format (IDEAL L8, T10).
+-- Until the gate admits it, the writer's tenure is refused `rtdb.fold/format-gate-closed`, so a node that reads the log's floor holds the database.
 -- A flush writes its catalog pages before appending the announcement at the reserved replica position.
 -- The writer advances its catalog delta base after reading back that exact announcement at its reserved position.
 -- Kafka recovery can locate a checkpoint candidate through the replay pointer or an in-band announcement scan.

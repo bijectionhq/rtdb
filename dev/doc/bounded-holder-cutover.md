@@ -418,3 +418,11 @@ Collection still walks every database's registered roots, a superset of the walk
 The pass computes what it would delete, the candidate ledger's due set, before it walks the roots registered since, and every fork opens its edge before it reads its root (11.2).
 Its walk covers every database's registered roots, so every descendant, through ended databases whose pins wait for their children, is covered without following edges.
 The one deletion of something a current root names is an erase's condemned copy, from its destroy time, and only when no database outside the eraser's family reaches it: T4 holds for every other file.
+
+### 11.4 The format gate (L8)
+
+A member advertises `reads_up_to`, the highest record and page format its build reads, in place of a configured list; the `--formats` flag is gone.
+`rtdb_directory::format_gate(members, now)` is the lowest `reads_up_to` over a pool's unexpired members, whatever their role or state.
+`rtdb_db::FormatGate::pool_reads()` is the port a writer asks, `multi::format_gate::PoolFormatGate` reads the pool consistently, and `DomainStorage::with_format_gate` installs it on every node residence.
+A writer raises its log's floor only once the gate admits the build's format, and otherwise refuses the tenure `rtdb.fold/format-gate-closed` (Busy).
+Every build today writes the first format, so no log's floor is raised yet; the gate first matters for the first build that writes format 2.

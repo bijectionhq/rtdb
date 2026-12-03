@@ -25,6 +25,8 @@ use crate::{
 };
 
 mod flush;
+mod format_gate;
+pub use format_gate::{FORMAT_GATE_CLOSED, FormatGate};
 mod funded;
 mod key_reclaim;
 pub(crate) mod notices;
@@ -228,6 +230,8 @@ pub struct MultiOptions {
     pub waker: Option<Arc<dyn notices::DescendantWaker>>,
     /// The control plane's due items, armed before each commit that changes the database's obligations is acknowledged.
     pub obligation_sink: Option<Arc<dyn ObligationSink>>,
+    /// The pool's format gate, which a writer's format may not run past.
+    pub format_gate: Option<Arc<dyn FormatGate>>,
     /// How long past its retirement deadline a retired generation may wait for what still needs it: the erasure deadline.
     pub retired_generation_grace: Duration,
     /// The storage domain the database lives in, whose collection erases the ancestor copies its erases supersede.
@@ -805,14 +809,6 @@ impl MultiDatabase {
 
     pub async fn check_generation(&self, generation: u64) -> Result<()> {
         self.generation_checker().check(generation).await
-    }
-
-    /// A build that writes above the floor the journal has raised so far raises it before its first write.
-    async fn raise_format_floor(&mut self, tenure: Tenure) -> Result<()> {
-        if !rtdb_format::raises_format_floor(self.state().transactions.head().meta.format_floor()) {
-            return Ok(());
-        }
-        self.append_control(tenure, Record::FormatFloor { version: rtdb_format::FORMAT_VERSION.into() }).await
     }
 
     pub fn generation_checker(&self) -> GenerationChecker {

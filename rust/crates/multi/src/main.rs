@@ -34,10 +34,10 @@ const HELP: &str = "RTDB cell processes\n\n\
 Usage: rtdb-multi --build-info\n\
        rtdb-multi node IDENTITY --table TABLE [--domain DOMAIN] --journal HEX --config FILE --cache PATH --peer ADDR [--advertise-host HOST]\n\
                   --q-cell-ms MS --quota-bytes N --max-record-bytes N --max-batch-bytes N\n\
-                  [--zone ZONE] [--formats N,N] [--park-after SECONDS] [--w-serve SECONDS] [--member-ttl SECONDS]\n\
+                  [--zone ZONE] [--park-after SECONDS] [--w-serve SECONDS] [--member-ttl SECONDS]\n\
                   [--max-holdings N] [--activations N] [--drain-per-second N] [--no-local-compaction] [--memory-limit BYTES]\n\
                   [--fork-depth N] [--history-window SECONDS] [--peer-cache-port PORT]\n\
-       rtdb-multi worker IDENTITY --table TABLE --config FILE --listen ADDR [--advertise-host HOST] [--zone ZONE] [--formats N,N]\n\
+       rtdb-multi worker IDENTITY --table TABLE --config FILE --listen ADDR [--advertise-host HOST] [--zone ZONE]\n\
                   [--cache PATH] [--peer-cache-port PORT]\n\
        rtdb-multi ingress IDENTITY --table TABLE --listen ADDR [--flight-listen ADDR] --tls-certificate FILE --tls-private-key FILE\n\
                   [--k N] [--max-connections N] [--max-connections-per-database N] [--shutdown-grace SECONDS]\n\
@@ -130,7 +130,6 @@ async fn node(arguments: &Arguments) -> Result<()> {
     let defaults = AgentOptions::default();
     let agent = AgentOptions {
         zone: arguments.optional("zone").unwrap_or(&defaults.zone).to_owned(),
-        formats: formats(arguments)?,
         activations_in_flight: arguments.number("activations", defaults.activations_in_flight)?,
         max_holdings: arguments.optional("max-holdings").map(|_| arguments.required_number("max-holdings")).transpose()?,
         park_after: match arguments.optional("park-after") {
@@ -214,7 +213,6 @@ async fn worker(arguments: &Arguments) -> Result<()> {
     }
     let settings = WorkerSettings {
         identity, table, jobs, listener, addr, zone,
-        formats: formats(arguments)?,
         member_ttl: AgentOptions::default().member_ttl,
         cache, peer_cache,
     };
@@ -396,12 +394,6 @@ fn configuration(arguments: &Arguments) -> Result<NodeConfiguration> {
     NodeConfiguration::from_hosted_yaml(&yaml)
 }
 
-fn formats(arguments: &Arguments) -> Result<Vec<u32>> {
-    list(arguments.optional("formats")).iter()
-        .map(|format| format.parse().map_err(|_| usage("--formats must be numbers".into())))
-        .collect()
-}
-
 fn list(value: Option<&str>) -> Vec<String> {
     value.map(|value| value.split(',').map(str::trim).filter(|item| !item.is_empty()).map(str::to_owned).collect()).unwrap_or_default()
 }
@@ -441,10 +433,10 @@ impl Arguments {
             "help" | "--help" | "-h" => &[],
             "node" => &[
                 "table", "domain", "journal", "config", "cache", "peer", "advertise-host", "q-cell-ms", "quota-bytes", "max-record-bytes",
-                "max-batch-bytes", "zone", "formats", "park-after", "w-serve", "member-ttl", "max-holdings", "activations",
+                "max-batch-bytes", "zone", "park-after", "w-serve", "member-ttl", "max-holdings", "activations",
                 "drain-per-second", "no-local-compaction", "memory-limit", "fork-depth", "history-window", "peer-cache-port",
             ],
-            "worker" => &["table", "config", "listen", "advertise-host", "zone", "formats", "memory-limit", "cache", "peer-cache-port"],
+            "worker" => &["table", "config", "listen", "advertise-host", "zone", "memory-limit", "cache", "peer-cache-port"],
             "ingress" => &[
                 "table", "listen", "flight-listen", "tls-certificate", "tls-private-key", "k", "max-connections",
                 "max-connections-per-database", "shutdown-grace",

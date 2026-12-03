@@ -99,6 +99,7 @@ pub struct DomainStorage {
     buffers: Arc<BufferPool>,
     waker: Option<Arc<dyn crate::DescendantWaker>>,
     obligation_sink: Option<Arc<dyn crate::ObligationSink>>,
+    format_gate: Option<Arc<dyn crate::FormatGate>>,
 }
 
 impl DomainStorage {
@@ -144,7 +145,7 @@ impl DomainStorage {
         };
         let store: Arc<dyn ObjectStore> = Arc::new(units.clone());
         let buffers = Arc::new(BufferPool::new(Arc::clone(&store), options.buffer_bytes));
-        Ok(Self { domain, store, keys, options, ledger_key: Arc::default(), units, buffers, waker: None, obligation_sink: None })
+        Ok(Self { domain, store, keys, options, ledger_key: Arc::default(), units, buffers, waker: None, obligation_sink: None, format_gate: None })
     }
 
     /// The same domain, whose holders ask `waker` to start a parked descendant that owes one of their erasure notices.
@@ -155,6 +156,11 @@ impl DomainStorage {
     /// The same domain, whose holders arm `sink` with their obligations before acknowledging a commit that changes them.
     pub fn with_obligation_sink(self, sink: Arc<dyn crate::ObligationSink>) -> Self {
         Self { obligation_sink: Some(sink), ..self }
+    }
+
+    /// The same domain, whose writers raise a log's format floor only once `gate` admits it.
+    pub fn with_format_gate(self, gate: Arc<dyn crate::FormatGate>) -> Self {
+        Self { format_gate: Some(gate), ..self }
     }
 
     /// Whether `inc`'s newest registered root has yet to apply an erasure notice one of its ancestors wrote; the control
@@ -213,6 +219,7 @@ impl DomainStorage {
             erasure_observer: self.options.erasure_observer.clone(),
             waker: self.waker.clone(),
             obligation_sink: self.obligation_sink.clone(),
+            format_gate: self.format_gate.clone(),
             retired_generation_grace: self.options.retired_generation_grace,
             domain_storage: self.clone(),
             ledgers: Arc::new(match holder {

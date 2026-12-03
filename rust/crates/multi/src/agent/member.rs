@@ -20,7 +20,7 @@ impl Agent {
             zone: self.options.zone.clone(),
             addr: self.addr.clone(),
             revision: ENGINE_VERSION.into(),
-            formats: self.options.formats.clone(),
+            reads_up_to: rtdb_db::FormatFloor::READ.v as u32,
             state: if self.is_draining() { MemberState::Draining } else { MemberState::Serving },
             utilization,
             expires_at: now_ms() + self.options.member_ttl.as_millis() as i64,

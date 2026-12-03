@@ -33,7 +33,6 @@ pub struct WorkerSettings {
     pub listener: TcpListener,
     pub addr: String,
     pub zone: String,
-    pub formats: Vec<u32>,
     pub member_ttl: Duration,
     /// The member item's `cache` and `peer_cache`: the worker's disk-cache lifetime and where it serves that cache to
     /// its zone's peers (`zone_peers`), when it has a disk cache.
@@ -43,14 +42,14 @@ pub struct WorkerSettings {
 
 /// Runs a worker until cancelled, then withdraws its member item.
 pub async fn run_worker(settings: WorkerSettings, cancellation: CancellationToken) -> Result<()> {
-    let WorkerSettings { identity, table, jobs, listener, addr, zone, formats, member_ttl, cache, peer_cache } = settings;
+    let WorkerSettings { identity, table, jobs, listener, addr, zone, member_ttl, cache, peer_cache } = settings;
     let pool = crate::candidates::own_pool(&identity.scope())?;
     let node = NodeId::new(identity.node().to_string());
     let domain = jobs.domain();
     let role = crate::candidates::member_role(identity.role());
     let member = move |state| MemberItem {
         role,
-        zone: zone.clone(), addr: addr.clone(), revision: crate::agent::ENGINE_VERSION.into(), formats: formats.clone(),
+        zone: zone.clone(), addr: addr.clone(), revision: crate::agent::ENGINE_VERSION.into(), reads_up_to: rtdb_db::FormatFloor::READ.v as u32,
         state, utilization: 0.0, expires_at: now_ms() + member_ttl.as_millis() as i64,
         cache: cache.clone(), peer_cache: peer_cache.clone(),
     };

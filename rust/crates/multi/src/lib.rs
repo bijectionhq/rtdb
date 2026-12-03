@@ -11,6 +11,7 @@
 pub mod agent;
 pub mod application;
 pub mod candidates;
+pub mod format_gate;
 pub use rtdb_storage::sealing::cipher;
 pub mod ingress;
 pub mod install;

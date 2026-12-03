@@ -357,8 +357,8 @@ pub struct MemberItem {
     pub addr: String,
     /// The binary revision. Informational: never a placement filter.
     pub revision: String,
-    /// The record and page formats this node can read.
-    pub formats: Vec<FormatVersion>,
+    /// The highest record and page format this node reads; it reads every format from the first up to it.
+    pub reads_up_to: FormatVersion,
     pub state: MemberState,
     /// Load in `[0, 1]`, an optional weight for `rank`.
     pub utilization: f64,
@@ -383,8 +383,15 @@ impl MemberItem {
     /// The two hard filters before `rank`: serving and unexpired, and able to read the format floor if known.
     pub fn is_candidate(&self, now: Millis, floor: Option<FormatVersion>) -> bool {
         self.state == MemberState::Serving && self.expires_at > now
-            && floor.is_none_or(|floor| self.formats.contains(&floor))
+            && floor.is_none_or(|floor| floor <= self.reads_up_to)
     }
+}
+
+/// The pool's format gate (IDEAL L8): the highest format every unexpired member reads, whatever its role or state, so
+/// a writer of the pool emits a format above its log's floor only at or below it. `None` when no member is unexpired,
+/// which opens nothing.
+pub fn format_gate<'a>(members: impl IntoIterator<Item = &'a MemberItem>, now: Millis) -> Option<FormatVersion> {
+    members.into_iter().filter(|member| member.expires_at > now).map(|member| member.reads_up_to).min()
 }
 
 /// What a due item obliges its handler to do when it fires.
@@ -762,4 +769,32 @@ pub(crate) fn check_write(key: &Key, condition: Condition, value: Option<&Value>
 
 pub(crate) fn outcome_unknown(message: impl Into<String>) -> Anomaly {
     Anomaly::new(AnomalyCategory::Unavailable, OUTCOME_UNKNOWN, message)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn member(reads_up_to: FormatVersion, state: MemberState, expires_at: Millis) -> MemberItem {
+        MemberItem {
+            role: MemberRole::Node, zone: "z".into(), addr: "127.0.0.1:1".into(), revision: "r".into(), reads_up_to, state,
+            utilization: 0.0, expires_at, cache: None, peer_cache: None,
+        }
+    }
+
+    #[test]
+    fn the_format_gate_opens_only_as_far_as_every_unexpired_member_reads() {
+        let pool = [member(3, MemberState::Serving, 10), member(2, MemberState::Draining, 10), member(1, MemberState::Serving, 5)];
+        assert_eq!(format_gate(&pool, 6), Some(2), "a draining member still counts, an expired one does not");
+        assert_eq!(format_gate(&pool, 4), Some(1));
+        assert_eq!(format_gate(&pool, 10), None, "a pool with no unexpired member opens nothing");
+    }
+
+    #[test]
+    fn a_member_is_a_candidate_for_every_floor_up_to_what_it_reads() {
+        let item = member(2, MemberState::Serving, 10);
+        assert!(item.is_candidate(0, Some(1)));
+        assert!(item.is_candidate(0, Some(2)));
+        assert!(!item.is_candidate(0, Some(3)));
+    }
 }
