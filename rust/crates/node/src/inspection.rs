@@ -127,7 +127,6 @@ fn source_message(message: Option<&SourceMessage>, render: bool) -> (&'static st
         Some(SourceMessage::Protobuf(SourceBody::FlushBlock(block))) => ("flush-block", render.then(|| edn::map([
             ("type", ":flush-block".into()), ("expected-block-idx", block.expected_block_idx.unwrap_or_default().to_string()),
         ]))),
-        Some(SourceMessage::Protobuf(SourceBody::TriesAdded(tries))) => ("tries-added", render.then(|| tries_message(tries, false))),
         Some(SourceMessage::Protobuf(SourceBody::AttachDatabase(attach))) => ("attach-database", render.then(|| edn::map([
             ("type", ":attach-database".into()), ("db-name", edn::quoted(attach.db_name.as_deref().unwrap_or_default())),
             ("config", edn::quoted(&format!("{:?}", attach.config))),
@@ -162,7 +161,6 @@ fn replica_message(message: &ReplicaBody, render: bool) -> Result<(&'static str,
                 edn::map(fields)
             }))
         }
-        ReplicaBody::TriesAdded(tries) => ("tries-added", render.then(|| tries_message(tries, true))),
         ReplicaBody::NoOp(_) => ("no-op", render.then(|| "{:type :no-op}".into())),
         ReplicaBody::TablesRetired(retired) => ("tables-retired", render.then(|| edn::map([
             ("type", ":tables-retired".into()),
@@ -172,12 +170,6 @@ fn replica_message(message: &ReplicaBody, render: bool) -> Result<(&'static str,
         _ => ("unknown", unknown_message(render)),
     })
 }
-fn tries_message(message: &proto::TriesAdded, replica: bool) -> String {
-    let mut fields = vec![("type", ":tries-added".into()), ("storage-version", message.storage_version.unwrap_or_default().to_string()), ("storage-epoch", message.storage_epoch.unwrap_or_default().to_string()), ("tries", tries(&message.tries))];
-    if replica { fields.push(("source-msg-id", message.source_msg_id.unwrap_or_default().to_string())); }
-    edn::map(fields)
-}
-fn tries(tries: &[proto::TrieDetails]) -> String { edn::vector(tries.iter().map(|trie| edn::map([("table-name", edn::quoted(trie.table_name.as_deref().unwrap_or_default())), ("trie-key", edn::quoted(trie.trie_key.as_deref().unwrap_or_default())), ("data-file-size", trie.data_file_size.unwrap_or_default().to_string())]))) }
 enum Cell<'a> { Text(Option<&'a str>), I64(Option<i64>), Timestamp(Option<i64>) }
 
 enum Column {
