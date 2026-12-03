@@ -267,6 +267,8 @@ impl<'de> Deserialize<'de> for AttachedConfig {
     }
 }
 
+fn is_first_format(floor: &u32) -> bool { *floor == 0 }
+
 /// The bounded non-row state a holder folds alongside its rows: table definitions, custody, store-writer tenure,
 /// scoped holds and lineage.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -298,8 +300,9 @@ pub struct FoldMeta {
     #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
     attached: Map<String, AttachedConfig>,
     /// The highest writer format floor the log has raised; a reader that supports less refuses the root.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    format_floor: Option<u32>,
+    /// Zero, the first format, is the floor of a log that never raised one, and is not written, so it has one encoding.
+    #[serde(default, skip_serializing_if = "is_first_format")]
+    format_floor: u32,
     changed_catalog: Option<Basis>,
     #[serde(skip)]
     limits: FoldMetaLimits,
@@ -312,7 +315,7 @@ impl FoldMeta {
             lineage: None, store_history_floor: None, last_store_reading: None, store_writer_fences: Map::new(),
             definitions: Map::new(), custody: Map::new(), custody_transfers: Map::new(), inherited_custody: None,
             latest_custody_revocation: None, used_custody_placements: imbl::OrdSet::new(), scoped_holds: Map::new(),
-            attached: Map::new(), format_floor: None, changed_catalog: None, limits: FoldMetaLimits::default(),
+            attached: Map::new(), format_floor: 0, changed_catalog: None, limits: FoldMetaLimits::default(),
         }
     }
 
@@ -331,12 +334,12 @@ impl FoldMeta {
     pub fn lineage(&self) -> Option<Lineage> { self.lineage.map(Into::into) }
     pub fn changed_catalog(&self) -> Option<Basis> { self.changed_catalog }
 
-    pub fn format_floor(&self) -> u32 { self.format_floor.unwrap_or(0) }
+    pub fn format_floor(&self) -> u32 { self.format_floor }
 
     /// Raises the format floor to `version`; a floor never falls, so a lower `version` leaves it where it is.
     pub fn raise_format_floor(&self, version: u32) -> Self {
         let mut next = self.clone();
-        next.format_floor = Some(self.format_floor().max(version));
+        next.format_floor = self.format_floor.max(version);
         next
     }
 
@@ -583,6 +586,7 @@ mod tests {
         let raised = meta.raise_format_floor(3);
         assert_eq!(raised.raise_format_floor(2).format_floor(), 3);
         assert_eq!(raised.raise_format_floor(4).format_floor(), 4);
+        assert_eq!(meta.raise_format_floor(0).format_floor(), 0);
     }
 
     #[test]

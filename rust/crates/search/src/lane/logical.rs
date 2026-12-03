@@ -1103,7 +1103,7 @@ mod tests {
         let block = BlockCatalog::from_proto(Block { latest_processed_msg_id: Some(-1), term_id: Some(0), boundary_replica_msg_id: Some(REPLAY_THROUGH.0),
             tables: tables.keys().enumerate().map(|(index, table)| rtdb_format::catalog::TableEntry::new(rtdb_format::catalog::FIRST_TABLE_OID + index as u32, table.clone()).unwrap().to_proto()).collect(), ..Default::default() }).unwrap();
         let tables = TableCatalog::load(Some(block), &tables).unwrap();
-        PartitionState::new(PartitionValue::loaded(tries, tables, Default::default()).unwrap())
+        PartitionState::new(PartitionValue::loaded(tries, tables, None, Default::default()))
     }
 
     fn recorded_run(index: &LogicalIndex, block: i64) -> SearchRun {

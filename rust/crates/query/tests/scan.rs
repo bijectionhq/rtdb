@@ -959,7 +959,8 @@ async fn reopened_catalog_reads_persisted_data_and_reads_a_later_system_time_as_
     let table_blocks = table_blocks.into_iter().map(|(table, block)| (table, TableBlock::decode(&block.encode()).unwrap())).collect();
     let catalog = TableCatalog::load(Some(BlockCatalog::decode(&block.encode()).unwrap()), &table_blocks).unwrap();
     let tries = TrieCatalog::load(&table_blocks, 100_000_000, Timestamp(1000)).unwrap();
-    let reopened = PartitionState::new(PartitionValue::loaded(tries, catalog, TrieConfig::default()).unwrap());
+    let flushed = state.value().live().latest_completed_tx();
+    let reopened = PartitionState::new(PartitionValue::loaded(tries, catalog, flushed, TrieConfig::default()));
     let context = query_context(reopened.value().snapshot(), Arc::clone(&store), false);
     assert_eq!(collect(scan(&context, &["v"], TemporalFilter::Default, TemporalFilter::Default, None), context).await.unwrap(), vec![vec![Value::I64(9)]]);
     let context = query_context(reopened.value().snapshot(), store, false);
