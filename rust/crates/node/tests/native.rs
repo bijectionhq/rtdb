@@ -6214,6 +6214,39 @@ async fn a_covered_ordered_scan_yields_a_batch_before_opening_later_leaves() {
     stop(&node, driver).await;
 }
 
+fn ordered_manifest_root(bytes: &[u8]) -> (u64, String) {
+    use arrow_array::{Array, Int64Array, ListArray, StringArray, StructArray, UInt64Array};
+    use arrow_ipc::reader::StreamReader;
+
+    let mut stream = StreamReader::try_new(bytes, None).unwrap();
+    let manifest = stream.next().unwrap().unwrap();
+    assert!(stream.next().is_none());
+    assert_eq!(manifest.num_rows(), 1);
+    let column = |name| manifest.column_by_name(name).unwrap().as_any();
+    let scope = column("scope")
+        .downcast_ref::<UInt64Array>()
+        .unwrap()
+        .value(0);
+    let revisions = column("revisions").downcast_ref::<ListArray>().unwrap();
+    assert_eq!(revisions.null_count(), 0);
+    let roots = revisions.value(0);
+    let root = roots.as_any().downcast_ref::<StructArray>().unwrap();
+    assert_eq!(root.len(), 1);
+    let column = |name| root.column_by_name(name).unwrap().as_any();
+    let generation = column("generation")
+        .downcast_ref::<Int64Array>()
+        .unwrap()
+        .value(0);
+    let digest = column("digest")
+        .downcast_ref::<StringArray>()
+        .unwrap()
+        .value(0);
+    (
+        scope,
+        format!("/generations/{scope:016x}/pages/{generation:016x}/{digest}"),
+    )
+}
+
 #[tokio::test]
 async fn ordered_index_retires_erased_keys_and_drop_recreate_gets_a_fresh_generation() {
     let mut config = options();
@@ -6257,15 +6290,10 @@ async fn ordered_index_retires_erased_keys_and_drop_recreate_gets_a_fresh_genera
     let encoded = store.get(&manifest.key).await.unwrap();
     let obsolete = rtdb_storage::ObjectKey::new(manifest.key.as_str().replace("/manifests/scoped/", "/manifests/scrubbed/")).unwrap();
     store.put(&obsolete, Vec::from("obsolete replay layout").into()).await.unwrap();
-    let checkpoint: serde_json::Value = serde_json::from_slice(&encoded).unwrap();
-    let scope = checkpoint["layout"]["scope"].as_u64().unwrap();
+    let (scope, root_suffix) = ordered_manifest_root(&encoded);
     assert!(scope > 0);
     let generation_dir = format!("/generations/{scope:016x}/pages/");
     assert!(objects.iter().filter(|entry| entry.key.as_str().contains("/pages/")).all(|entry| entry.key.as_str().contains(&generation_dir)));
-    let root = &checkpoint["layout"]["revisions"];
-    let generation = root["generation"].as_i64().unwrap();
-    let digest = root["digest"].as_str().unwrap();
-    let root_suffix = format!("/pages/{generation:016x}/{digest}");
     let current_page = objects.iter().find(|entry| entry.key.as_str().ends_with(&root_suffix)).unwrap();
     store.delete(&current_page.key).await.unwrap();
     for page in &erased_pages {
@@ -6400,11 +6428,7 @@ async fn rebuilding_a_missing_ordered_root_preserves_the_incremental_manifest() 
     let manifest = objects.iter().find(|entry| entry.key.as_str().contains("/manifests/")).unwrap();
     let manifest_key = manifest.key.clone();
     let manifest_bytes = database.object_store().get(&manifest_key).await.unwrap();
-    let checkpoint: serde_json::Value = serde_json::from_slice(&manifest_bytes).unwrap();
-    let root = &checkpoint["layout"]["revisions"];
-    let generation = root["generation"].as_i64().unwrap();
-    let digest = root["digest"].as_str().unwrap();
-    let page_suffix = format!("/pages/{generation:016x}/{digest}");
+    let (_, page_suffix) = ordered_manifest_root(&manifest_bytes);
     let page = objects.iter().find(|object| object.key.as_str().ends_with(&page_suffix)).unwrap();
     database.object_store().delete(&page.key).await.unwrap();
     drop(session);
