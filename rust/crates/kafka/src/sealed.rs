@@ -6,12 +6,161 @@ use rtdb_crypt::{
     Context, KeyService, SealedRecord, ServiceGeneration, erased_under_view, open,
     seal_with_service, sealed_service_record_size_bound, stored_frame_digest,
 };
-use rtdb_format::envelope::seal_header::{SealCoordinate, SealHeader};
+use rtdb_format::envelope::{
+    ReplicaFrame, ReplicaPeek,
+    barrier::Barrier,
+    chained::ChainedReplicaFrame,
+    lineage::LineageBootstrap,
+    seal_header::{SealCoordinate, SealHeader},
+};
 use rtdb_storage::log::{AuthenticatedFrame, LogMetadata, LogRecord, StoredLogRecord};
-use rtdb_types::{Anomaly, Result, kernel::Incarnation};
+use rtdb_types::{Anomaly, Result, Term, TermSequence, kernel::Incarnation};
 use zeroize::Zeroizing;
 
 const CLEAR_LENGTH_BYTES: usize = size_of::<u32>();
+
+pub struct KafkaGenerationAuthority {
+    pub keys: Arc<dyn KeyService>,
+    pub generation: ServiceGeneration,
+    /// The broker topic ID recorded by the journal attachment.
+    pub original_topic: [u8; 16],
+}
+
+pub(crate) struct GenerationSeal {
+    authority: KafkaGenerationAuthority,
+    stream: [u8; 32],
+    replica: bool,
+    memory: Arc<MemoryBudget>,
+    overhead: usize,
+}
+
+impl GenerationSeal {
+    pub(crate) fn overhead_for(keys: &dyn KeyService) -> Result<usize> {
+        let header = SealHeader::MAX_ENCODED_LEN
+            .checked_add(CLEAR_LENGTH_BYTES)
+            .ok_or_else(too_large)?;
+        let encrypted = sealed_service_record_size_bound(keys, SealHeader::MAX_ENCODED_LEN)
+            .ok_or_else(too_large)?;
+        header.checked_add(encrypted).ok_or_else(too_large)
+    }
+
+    pub(crate) fn new(
+        authority: KafkaGenerationAuthority,
+        replica: bool,
+        memory: Arc<MemoryBudget>,
+    ) -> Result<Self> {
+        let overhead = Self::overhead_for(authority.keys.as_ref())?;
+        let mut identity = b"rtdb/kafka-generation-stream/v1/".to_vec();
+        identity.extend_from_slice(&authority.original_topic);
+        identity.push(u8::from(replica));
+        Ok(Self {
+            authority,
+            stream: stored_frame_digest(&identity),
+            replica,
+            memory,
+            overhead,
+        })
+    }
+
+    pub(crate) fn overhead(&self) -> usize {
+        self.overhead
+    }
+
+    pub(crate) fn payload_len(&self, stored: &[u8]) -> Result<usize> {
+        sealed_payload_len(self.stream, stored)
+    }
+
+    pub(crate) async fn seal(&self, bytes: Bytes, barrier: bool) -> Result<Bytes> {
+        let coordinate = self.coordinate(&bytes, barrier)?;
+        let header = SealHeader {
+            stream: self.stream,
+            coordinate,
+        };
+        let sealed = seal_kafka_frame(
+            self.authority.keys.as_ref(),
+            self.authority.generation,
+            header,
+            &bytes,
+            &self.memory,
+        )
+        .await?;
+        Ok(sealed.bytes)
+    }
+
+    pub(crate) async fn open(
+        &self,
+        metadata: LogMetadata,
+        stored: &[u8],
+    ) -> Result<StoredLogRecord> {
+        let opened = open_kafka_frame(
+            self.authority.keys.as_ref(),
+            self.authority.generation.domain,
+            self.stream,
+            stored,
+            &self.memory,
+        )
+        .await?;
+        if self.replica == matches!(opened.header.coordinate, SealCoordinate::Source { .. }) {
+            return Err(invalid_role());
+        }
+        opened.admit_record(metadata).await
+    }
+
+    fn coordinate(&self, bytes: &Bytes, barrier: bool) -> Result<SealCoordinate> {
+        if !self.replica {
+            return if barrier {
+                Err(invalid_role())
+            } else {
+                Ok(SealCoordinate::Source {
+                    admission: uuid::Uuid::new_v4().into_bytes(),
+                })
+            };
+        }
+        if let Some(record) = Barrier::decode(bytes)? {
+            return if barrier {
+                Ok(SealCoordinate::Barrier {
+                    term: record.term().0.cast_unsigned(),
+                    nonce: record.nonce(),
+                })
+            } else {
+                Err(invalid_role())
+            };
+        }
+        if barrier {
+            return Err(invalid_role());
+        }
+        if LineageBootstrap::decode(bytes)?.is_some() {
+            return Ok(SealCoordinate::Lineage);
+        }
+        if let Some(peek) = ReplicaPeek::read(bytes) {
+            return replica_coordinate(peek.term, peek.term_sequence);
+        }
+        let _decode = self
+            .memory
+            .reserve(bytes.len().saturating_mul(4).saturating_add(4096))?;
+        if rtdb_format::envelope::chained::decode_header(bytes).is_ok() {
+            let frame = ChainedReplicaFrame::decode(bytes.clone())?;
+            return replica_coordinate(frame.term, Some(frame.sequence));
+        }
+        let frame = ReplicaFrame::decode_bytes(bytes.clone())?;
+        replica_coordinate(frame.term, frame.term_sequence)
+    }
+}
+
+fn replica_coordinate(term: Term, sequence: Option<TermSequence>) -> Result<SealCoordinate> {
+    let term = u64::try_from(term.0).map_err(|_| invalid_role())?;
+    let sequence = sequence
+        .and_then(|seq| u64::try_from(seq.0).ok())
+        .ok_or_else(invalid_role)?;
+    Ok(SealCoordinate::Replica { term, sequence })
+}
+
+fn invalid_role() -> Anomaly {
+    Anomaly::incorrect(
+        "rtdb.kafka/sealed-role",
+        "The Kafka payload does not match the journal role",
+    )
+}
 
 pub(crate) struct SealedKafkaFrame {
     bytes: Bytes,
@@ -360,6 +509,85 @@ mod tests {
             );
         }
         assert_eq!(memory.used_bytes(), 0);
+    }
+
+    #[tokio::test]
+    async fn seal_generation_journals_bind_the_original_topic_and_the_frame_role() {
+        use rtdb_format::envelope::{ReplicaBody, ReplicaEnvelope};
+
+        let keys: Arc<dyn KeyService> = Arc::new(LocalKeyService::default());
+        let generation = ServiceGeneration {
+            domain: Incarnation([3; 32]),
+            generation: 1,
+        };
+        keys.create(generation).await.unwrap();
+        let memory = MemoryBudget::new(1 << 20);
+        let open = |topic, replica| {
+            GenerationSeal::new(
+                KafkaGenerationAuthority {
+                    keys: Arc::clone(&keys),
+                    generation,
+                    original_topic: [topic; 16],
+                },
+                replica,
+                Arc::clone(&memory),
+            )
+            .unwrap()
+        };
+        let source = open(6, false);
+        let replica = open(6, true);
+        let different_source = open(7, false);
+        let metadata = LogMetadata {
+            offset: LogOffset(0),
+            timestamp: Timestamp(42),
+        };
+        let sealed = source
+            .seal(Bytes::from_static(b"source"), false)
+            .await
+            .unwrap();
+        assert_eq!(source.payload_len(&sealed).unwrap(), 6);
+        assert_eq!(
+            source
+                .open(metadata, &sealed)
+                .await
+                .unwrap()
+                .record
+                .payload
+                .as_ref(),
+            b"source"
+        );
+        assert!(replica.open(metadata, &sealed).await.is_err());
+        assert!(different_source.open(metadata, &sealed).await.is_err());
+
+        let record = ReplicaEnvelope {
+            term: Term(2),
+            term_sequence: Some(TermSequence(0)),
+            message: ReplicaBody::NoOp(Default::default()),
+        }
+        .encode();
+        let sealed = replica.seal(record.into(), false).await.unwrap();
+        let observed = replica.open(metadata, &sealed).await.unwrap();
+        assert_eq!(observed.digest, stored_frame_digest(&sealed));
+        assert_eq!(
+            observed.authenticated.unwrap().header.coordinate,
+            SealCoordinate::Replica {
+                term: 2,
+                sequence: 0
+            }
+        );
+
+        let barrier = Bytes::copy_from_slice(&Barrier::new(Term(2), [4; 16]).unwrap().encode());
+        assert!(replica.seal(barrier.clone(), false).await.is_err());
+        assert!(source.seal(barrier.clone(), true).await.is_err());
+        let sealed = replica.seal(barrier, true).await.unwrap();
+        let observed = replica.open(metadata, &sealed).await.unwrap();
+        assert_eq!(
+            observed.authenticated.unwrap().header.coordinate,
+            SealCoordinate::Barrier {
+                term: 2,
+                nonce: [4; 16]
+            }
+        );
     }
 
     #[tokio::test]

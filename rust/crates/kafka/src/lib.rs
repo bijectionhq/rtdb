@@ -13,6 +13,7 @@ pub mod connect;
 
 pub use config::{KafkaClusterConfig, KafkaLogConfig, KafkaLogOptions, native_properties, parse_properties, producer_properties};
 pub use driver::KafkaLogDriver;
+pub use sealed::KafkaGenerationAuthority;
 pub use trim::PrefixTrimResult;
 
 use std::collections::BTreeMap;
@@ -24,7 +25,7 @@ use rdkafka::{ClientConfig, Message, admin::{AdminClient, AdminOptions, NewTopic
     consumer::{BaseConsumer, Consumer}, error::{KafkaError, RDKafkaErrorCode}, message::BorrowedMessage,
     metadata::{Metadata, MetadataPartition}};
 use rtdb_storage::{Error, IoRegion, Result as StorageResult, log::{AppendReceipt, Log, LogMetadata, LogOffset, LogRecord, LogReplayTail, LogTail}, sealing::{ClassicKeyVault, KafkaFrameKeys, KAFKA_LOG_SEAL_OVERHEAD}};
-use rtdb_types::{Anomaly, Result, Timestamp};
+use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
 use tokio::sync::{Semaphore, mpsc, oneshot};
 use log_configuration::{ConfiguredLogClient, LogConfiguration, PreparedLogClient, Role};
 
@@ -105,8 +106,13 @@ impl RecordKind {
     }
 }
 
-pub struct KafkaLog { configuration: LogConfiguration, options: KafkaLogOptions, progress: Arc<Progress>, access: Access, keys: Option<Arc<KafkaFrameKeys>>, topic_id: Option<[u8; 16]>, replica_references: bool, default_erasure: bool, memory: Arc<MemoryBudget> }
+pub struct KafkaLog { configuration: LogConfiguration, options: KafkaLogOptions, progress: Arc<Progress>, access: Access, keys: Option<Arc<KafkaFrameKeys>>, generation: Option<Arc<sealed::GenerationSeal>>, topic_id: Option<[u8; 16]>, replica_references: bool, default_erasure: bool, memory: Arc<MemoryBudget> }
 pub struct OpenedKafkaLog { pub log: Arc<KafkaLog>, pub driver: Option<KafkaLogDriver> }
+
+enum LogSeal {
+    Classic(ClassicKeyVault),
+    Generation(KafkaGenerationAuthority),
+}
 
 struct ErasureTopic {
     owner: [u8; 16],
@@ -114,6 +120,13 @@ struct ErasureTopic {
 }
 
 impl KafkaLog {
+    fn seal_overhead(&self) -> usize {
+        self.generation.as_ref().map_or_else(
+            || if self.keys.is_some() { KAFKA_LOG_SEAL_OVERHEAD } else { 0 },
+            |generation| generation.overhead(),
+        )
+    }
+
     /// The owner must run the returned driver, then cancel and join it before releasing a writable log.
     /// TLS material is admitted against `memory` and remains charged until the last derived native client is destroyed.
     pub async fn open(cluster: &KafkaClusterConfig, options: KafkaLogOptions, observer: Arc<dyn KafkaObserver>, memory: Arc<MemoryBudget>) -> Result<OpenedKafkaLog> {
@@ -138,7 +151,7 @@ impl KafkaLog {
         vault: ClassicKeyVault,
     ) -> Result<OpenedKafkaLog> {
         Self::open_log(
-            cluster, options, observer, memory, Some(vault), RecordKind::ReplicaWithBarriers, None,
+            cluster, options, observer, memory, Some(LogSeal::Classic(vault)), RecordKind::ReplicaWithBarriers, None,
         ).await
     }
 
@@ -154,7 +167,7 @@ impl KafkaLog {
             options,
             observer,
             memory,
-            Some(vault),
+            Some(LogSeal::Classic(vault)),
             RecordKind::OrderedSource,
             None,
         )
@@ -173,16 +186,30 @@ impl KafkaLog {
             options,
             observer,
             memory,
-            Some(vault),
+            Some(LogSeal::Classic(vault)),
             RecordKind::OrderedReplica,
             None,
         )
         .await
     }
 
+    pub async fn open_generation_source(
+        cluster: &KafkaClusterConfig, options: KafkaLogOptions, observer: Arc<dyn KafkaObserver>,
+        memory: Arc<MemoryBudget>, authority: KafkaGenerationAuthority,
+    ) -> Result<OpenedKafkaLog> {
+        Self::open_log(cluster, options, observer, memory, Some(LogSeal::Generation(authority)), RecordKind::OrderedSource, None).await
+    }
+
+    pub async fn open_generation_replica(
+        cluster: &KafkaClusterConfig, options: KafkaLogOptions, observer: Arc<dyn KafkaObserver>,
+        memory: Arc<MemoryBudget>, authority: KafkaGenerationAuthority,
+    ) -> Result<OpenedKafkaLog> {
+        Self::open_log(cluster, options, observer, memory, Some(LogSeal::Generation(authority)), RecordKind::OrderedReplica, None).await
+    }
+
     pub async fn open_classic_erasure(cluster: &KafkaClusterConfig, options: KafkaLogOptions, observer: Arc<dyn KafkaObserver>, memory: Arc<MemoryBudget>, vault: ClassicKeyVault, replica: bool, owner: [u8; 16], expected: Option<[u8; 16]>) -> Result<OpenedKafkaLog> {
         let kind = if replica { RecordKind::OrderedReplica } else { RecordKind::OrderedSource };
-        Self::open_log(cluster, options, observer, memory, Some(vault), kind, Some(ErasureTopic { owner, expected })).await
+        Self::open_log(cluster, options, observer, memory, Some(LogSeal::Classic(vault)), kind, Some(ErasureTopic { owner, expected })).await
     }
 
     async fn open_log(
@@ -190,7 +217,7 @@ impl KafkaLog {
         mut options: KafkaLogOptions,
         observer: Arc<dyn KafkaObserver>,
         memory: Arc<MemoryBudget>,
-        vault: Option<ClassicKeyVault>,
+        sealing: Option<LogSeal>,
         kind: RecordKind,
         erasure: Option<ErasureTopic>,
     ) -> Result<OpenedKafkaLog> {
@@ -199,11 +226,15 @@ impl KafkaLog {
             if options.read_only { return Err(erasure::incomplete_history()); }
             if erasure.expected.is_some() { options.auto_create_topic = false; }
         }
-        if vault.is_some() {
-            options.maximum_message_bytes = options.maximum_message_bytes.checked_add(KAFKA_LOG_SEAL_OVERHEAD)
+        if let Some(sealing) = &sealing {
+            let overhead = match sealing {
+                LogSeal::Classic(_) => KAFKA_LOG_SEAL_OVERHEAD,
+                LogSeal::Generation(authority) => sealed::GenerationSeal::overhead_for(authority.keys.as_ref())?,
+            };
+            options.maximum_message_bytes = options.maximum_message_bytes.checked_add(overhead)
                 .ok_or_else(|| Anomaly::incorrect("xtdb.kafka/invalid-config", "Sealed Kafka frame limit overflows"))?;
             options.validate()?;
-            if options.read_only {
+            if options.read_only || matches!(sealing, LogSeal::Generation(_)) {
                 options.auto_create_topic = false;
             }
         }
@@ -226,7 +257,7 @@ impl KafkaLog {
             admin_config,
             &options,
             observer.as_ref(),
-            vault.is_some(),
+            sealing.is_some(),
             durable_topic,
         )
         .await?;
@@ -234,8 +265,8 @@ impl KafkaLog {
         let (start, end) = consumer.fetch_watermarks(&options.topic, 0, options.request_timeout).map_err(|error| Anomaly::from(transport_error(&options.topic, error)))?;
         let topic_id = identity.map(|(topic, _)| topic);
         let replica_references = kind.has_replica_references();
-        let keys = match (vault, identity) {
-            (Some(vault), Some((topic, created))) => {
+        let (keys, generation) = match (sealing, identity) {
+            (Some(LogSeal::Classic(vault)), Some((topic, created))) => {
                 let enroll = created && start == 0 && end == 0;
                 let keys = if let Some(erasure) = &erasure {
                     if erasure.expected.is_some_and(|expected| expected != topic) { return Err(erasure::incomplete_history()); }
@@ -243,10 +274,14 @@ impl KafkaLog {
                 } else {
                     vault.kafka_log_keys(topic, enroll, IoRegion::new())?
                 };
-                Some(keys)
+                (Some(keys), None)
             }
-            (None, None) => None,
-            _ => return Err(Anomaly::fault("xtdb.kafka/topic-identity", "The broker did not bind the Classic log's topic")),
+            (Some(LogSeal::Generation(authority)), Some((topic, _))) if authority.original_topic == topic => {
+                let generation = sealed::GenerationSeal::new(authority, replica_references, Arc::clone(&memory))?;
+                (None, Some(Arc::new(generation)))
+            }
+            (None, None) => (None, None),
+            _ => return Err(Anomaly::fault("xtdb.kafka/topic-identity", "The broker did not bind the original journal topic")),
         };
         let progress = Arc::new(Progress::new(end - 1));
         let (access, driver) = if let Some(rights) = producer_rights {
@@ -256,7 +291,7 @@ impl KafkaLog {
                 None => configuration.prepare(Role::Producer)?,
             };
             let producer = prepared.open(|configuration| {
-                producer_config(&configuration, &options, observer.as_ref(), keys.is_some()).create_with_context(driver::DeliveryContext {
+                producer_config(&configuration, &options, observer.as_ref(), keys.is_some() || generation.is_some()).create_with_context(driver::DeliveryContext {
                     progress: Arc::clone(&progress), topic: options.topic.clone(), keys: keys.clone(),
                 })
             })
@@ -269,7 +304,7 @@ impl KafkaLog {
         } else {
             (Access::ReadOnly, None)
         };
-        let log = Arc::new(Self { configuration, options, progress, access, keys, topic_id, replica_references, default_erasure: erasure.is_some(), memory });
+        let log = Arc::new(Self { configuration, options, progress, access, keys, generation, topic_id, replica_references, default_erasure: erasure.is_some(), memory });
         if log.default_erasure {
             let topic = topic_id.ok_or_else(erasure::incomplete_history)?;
             log.verified_watermarks(topic).await?;
@@ -488,7 +523,7 @@ impl KafkaLog {
         if !rights.permits(purpose) {
             return Err(Error::ReadOnlyLog(self.options.topic.clone().into()));
         }
-        let overhead = if self.keys.is_some() { KAFKA_LOG_SEAL_OVERHEAD } else { 0 };
+        let overhead = self.seal_overhead();
         let maximum = self.options.maximum_message_bytes - overhead;
         if payload.len() > maximum {
             return Err(Error::MessageTooLarge { size: payload.len(), maximum });
@@ -501,9 +536,11 @@ impl KafkaLog {
         self.progress.check()?;
         let allocation = Arc::new((byte_permit, record_permit));
         let reference = self.replica_references.then(|| KafkaFrameKeys::replica_reference(&payload)).flatten();
-        let payload = match &self.keys {
-            Some(keys) => IoRegion::retaining(allocation.clone(), keys.seal_kafka_record(payload)).await?,
-            None => payload,
+        let payload = match (&self.keys, &self.generation) {
+            (Some(keys), _) => IoRegion::retaining(allocation.clone(), keys.seal_kafka_record(payload)).await?,
+            (_, Some(generation)) => IoRegion::retaining(allocation.clone(), generation.seal(payload, matches!(purpose, AppendPurpose::Barrier)))
+                .await.map_err(|error| sealed_error(&self.options.topic, error))?,
+            (None, None) => payload,
         };
         let evidence = inspect(&payload);
         self.progress.check()?;
@@ -515,7 +552,17 @@ impl KafkaLog {
     }
 
     fn open_tail(&self, after: LogOffset) -> StorageResult<tail::KafkaTail> {
-        tail::KafkaTail::new(consumer(&self.configuration, &self.options)?, self.options.clone(), Arc::clone(&self.progress), after, self.keys.clone(), self.replica_references)
+        tail::KafkaTail::new(consumer(&self.configuration, &self.options)?, self.options.clone(), Arc::clone(&self.progress), after, self.keys.clone(), self.generation.clone(), self.replica_references)
+    }
+}
+
+fn sealed_error(topic: &str, error: Anomaly) -> Error {
+    if error.code == "rtdb/erased-under-view" {
+        return Error::ErasedUnderView;
+    }
+    match error.category {
+        AnomalyCategory::Unavailable | AnomalyCategory::Busy | AnomalyCategory::Interrupted => Error::Remote { key: topic.into(), message: error.to_string() },
+        _ => Error::Task(error.to_string()),
     }
 }
 
@@ -566,7 +613,7 @@ impl Log for KafkaLog {
         let consumer = consumer(&self.configuration, &options)?;
         let (low, high) = consumer.fetch_watermarks(&options.topic, 0, options.request_timeout).map_err(|error| transport_error(&options.topic, error))?;
         if from.0 < low { return Err(Error::UnavailableLogRange { requested: from.0, first_retained: low }); }
-        let tail = tail::KafkaTail::new(consumer, options, Arc::clone(&self.progress), LogOffset(from.0.min(high) - 1), self.keys.clone(), self.replica_references)?;
+        let tail = tail::KafkaTail::new(consumer, options, Arc::clone(&self.progress), LogOffset(from.0.min(high) - 1), self.keys.clone(), self.generation.clone(), self.replica_references)?;
         let end = high.min(to.0);
         Ok(Box::new(tail::KafkaRange::new(tail, end, self.options.maximum_message_bytes, self.options.request_timeout)))
     }
@@ -688,6 +735,26 @@ mod producer_rights_tests {
             ).await;
             assert_invalid_acks(erasure);
         }
+        assert_invalid_acks(source);
+        assert_invalid_acks(replica);
+    }
+
+    #[tokio::test]
+    async fn topic_config_generation_openers_refuse_weak_acks() {
+        let mut cluster = KafkaClusterConfig::new("127.0.0.1:1");
+        cluster.properties_map.insert("acks".into(), "1".into());
+        let mut options = KafkaLogOptions::new("durability-check");
+        options.request_timeout = std::time::Duration::from_millis(10);
+        let authority = || KafkaGenerationAuthority {
+            keys: Arc::new(rtdb_crypt::LocalKeyService::default()),
+            generation: rtdb_crypt::ServiceGeneration { domain: rtdb_types::kernel::Incarnation([1; 32]), generation: 0 },
+            original_topic: [2; 16],
+        };
+        let observer: Arc<dyn KafkaObserver> = Arc::new(Observer);
+        let memory = MemoryBudget::new(1 << 22);
+        let source = KafkaLog::open_generation_source(&cluster, options.clone(), Arc::clone(&observer), Arc::clone(&memory), authority()).await;
+        options.read_only = true;
+        let replica = KafkaLog::open_generation_replica(&cluster, options, observer, memory, authority()).await;
         assert_invalid_acks(source);
         assert_invalid_acks(replica);
     }

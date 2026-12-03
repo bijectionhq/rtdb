@@ -1,4 +1,4 @@
-use crate::{ConfiguredLogClient, KafkaLogOptions, Progress, metadata, transport_error};
+use crate::{ConfiguredLogClient, KafkaLogOptions, Progress, metadata, sealed::GenerationSeal, sealed_error, transport_error};
 use async_trait::async_trait;
 use bytes::Bytes;
 use rdkafka::{
@@ -10,7 +10,7 @@ use rdkafka::{
 use rtdb_storage::{
     Error, Result,
     log::{
-        LogOffset, LogRecord, LogReplayTail, LogTail, ReplayHead, StoredLogRecord,
+        AuthenticatedFrame, LogOffset, LogRecord, LogReplayTail, LogTail, ReplayHead, StoredLogRecord,
         stored_frame_digest,
     },
     object_store::ReadReservation,
@@ -28,6 +28,7 @@ pub(crate) struct KafkaTail {
     progress: Arc<Progress>,
     next: i64,
     keys: Option<Arc<KafkaFrameKeys>>,
+    generation: Option<Arc<GenerationSeal>>,
     replica_references: bool,
 }
 
@@ -47,7 +48,7 @@ impl rtdb_storage::log::LogRange for KafkaRange {
 }
 
 impl KafkaTail {
-    pub fn new(consumer: ConfiguredLogClient<Arc<BaseConsumer>>, options: KafkaLogOptions, progress: Arc<Progress>, after: LogOffset, keys: Option<Arc<KafkaFrameKeys>>, replica_references: bool) -> Result<Self> {
+    pub fn new(consumer: ConfiguredLogClient<Arc<BaseConsumer>>, options: KafkaLogOptions, progress: Arc<Progress>, after: LogOffset, keys: Option<Arc<KafkaFrameKeys>>, generation: Option<Arc<GenerationSeal>>, replica_references: bool) -> Result<Self> {
         progress.check()?;
         let next = after.0.checked_add(1).filter(|next| *next >= 0).ok_or_else(|| Error::UnavailableLogRange { requested: after.0, first_retained: 0 })?;
         let (low, high) = consumer.fetch_watermarks(&options.topic, 0, options.request_timeout).map_err(|error| transport_error(&options.topic, error))?;
@@ -57,7 +58,7 @@ impl KafkaTail {
         assignment.add_partition_offset(&options.topic, 0, Offset::Offset(next)).map_err(|error| transport_error(&options.topic, error))?;
         consumer.assign(&assignment).map_err(|error| transport_error(&options.topic, error))?;
         progress.advance(high - 1);
-        Ok(Self { consumer, pending: None, options, progress, next, keys, replica_references })
+        Ok(Self { consumer, pending: None, options, progress, next, keys, generation, replica_references })
     }
 
     pub fn next_offset(&self) -> i64 { self.next }
@@ -92,17 +93,20 @@ impl KafkaTail {
         if header.offset.0 != self.next {
             return Err(Error::UnavailableLogRange { requested: self.next, first_retained: header.offset.0 });
         }
-        let payload_len = message.payload().ok_or_else(|| self.tombstone())?.len();
-        if payload_len > self.options.maximum_message_bytes {
-            return Err(Error::MessageTooLarge { size: payload_len, maximum: self.options.maximum_message_bytes });
+        let payload = message.payload().ok_or_else(|| self.tombstone())?;
+        if payload.len() > self.options.maximum_message_bytes {
+            return Err(Error::MessageTooLarge { size: payload.len(), maximum: self.options.maximum_message_bytes });
         }
         if header.offset.0 == i64::MAX {
             return Err(Error::Remote { key: self.options.topic.clone(), message: "Kafka offset space exhausted".into() });
         }
-        let allocation_bound = self.allocation_bound(payload_len);
-        let overhead = if self.keys.is_some() { KAFKA_LOG_SEAL_OVERHEAD } else { 0 };
-        let payload_len = payload_len.checked_sub(overhead)
-            .ok_or_else(|| Error::Task("Truncated sealed Kafka record".into()))?;
+        let allocation_bound = self.allocation_bound(payload.len());
+        let payload_len = if let Some(generation) = &self.generation {
+            generation.payload_len(payload).map_err(|error| sealed_error(&self.options.topic, error))?
+        } else {
+            let overhead = if self.keys.is_some() { KAFKA_LOG_SEAL_OVERHEAD } else { 0 };
+            payload.len().checked_sub(overhead).ok_or_else(|| Error::Task("Truncated sealed Kafka record".into()))?
+        };
         Ok(ReplayHead { metadata: header, payload_len, allocation_bound })
     }
 
@@ -115,35 +119,40 @@ impl KafkaTail {
         Error::Remote { key: self.options.topic.clone(), message: "Kafka log contains a tombstone".into() }
     }
 
-    async fn deliver_head<R: Send + 'static>(
+    async fn deliver_head(
         &mut self,
         head: ReplayHead,
         reservation: Option<ReadReservation>,
-        inspect: fn(&[u8]) -> R,
-    ) -> Result<(LogRecord, R)> {
+        attest: bool,
+    ) -> Result<(LogRecord, Option<[u8; 32]>, Option<AuthenticatedFrame>)> {
         if reservation.as_ref().is_some_and(|reservation| reservation.length() < head.allocation_bound) {
             return Err(Error::Task("log read reservation is too small".into()));
         }
         let pending = self.pending_message()?.as_borrowed();
         let stored = pending.payload().ok_or_else(|| self.tombstone())?;
-        let evidence = inspect(stored);
-        let payload = Bytes::copy_from_slice(stored);
-        let payload = match &self.keys {
-            Some(keys) => {
-                let open = keys.open_kafka_publication_with_references(head.metadata.offset.0, payload, self.replica_references);
-                match &reservation {
-                    Some(reservation) => reservation.retaining_io(open).await?,
-                    None => open.await?,
+        let (record, digest, authenticated) = if let Some(generation) = &self.generation {
+            let delivery = generation.open(head.metadata, stored).await.map_err(|error| sealed_error(&self.options.topic, error))?;
+            (delivery.record, Some(delivery.digest), delivery.authenticated)
+        } else {
+            let digest = attest.then(|| stored_frame_digest(stored));
+            let payload = Bytes::copy_from_slice(stored);
+            let payload = match &self.keys {
+                Some(keys) => {
+                    let open = keys.open_kafka_publication_with_references(head.metadata.offset.0, payload, self.replica_references);
+                    match &reservation {
+                        Some(reservation) => reservation.retaining_io(open).await?,
+                        None => open.await?,
+                    }
                 }
-            }
-            None => payload,
+                None => payload,
+            };
+            (LogRecord::new(head.metadata, payload), digest, None)
         };
-        let record = LogRecord::new(head.metadata, payload);
         let record = match reservation { Some(reservation) => record.retain(reservation)?, None => record };
         self.pending = None;
         self.next = record.metadata.offset.0 + 1;
         self.progress.advance(record.metadata.offset.0);
-        Ok((record, evidence))
+        Ok((record, digest, authenticated))
     }
 
     fn confirm_tip(&self) -> Result<()> {
@@ -163,7 +172,7 @@ impl LogTail for KafkaTail {
             self.progress.check()?;
             if records.len() == self.options.maximum_poll_records || bytes.checked_add(self.options.maximum_message_bytes).is_none_or(|bytes| bytes > self.options.maximum_poll_bytes) { return Ok(records); }
             if let Some(head) = self.available_head()? {
-                let (record, ()) = self.deliver_head(head, None, |_| ()).await?;
+                let (record, _, _) = self.deliver_head(head, None, false).await?;
                 records.push(record);
                 bytes += head.payload_len;
                 continue;
@@ -204,9 +213,9 @@ impl LogReplayTail for KafkaTail {
         if self.pending_head()? != head {
             return Err(Error::Task("Kafka replay head does not match the pending record".into()));
         }
-        self.deliver_head(head, Some(reservation), |_| ())
+        self.deliver_head(head, Some(reservation), false)
             .await
-            .map(|(record, ())| record)
+            .map(|(record, _, _)| record)
     }
 
     async fn read_stored_head(
@@ -220,13 +229,13 @@ impl LogReplayTail for KafkaTail {
                 "Kafka replay head does not match the pending record".into(),
             ));
         }
-        let (record, digest) = self
-            .deliver_head(head, Some(reservation), stored_frame_digest)
+        let (record, digest, authenticated) = self
+            .deliver_head(head, Some(reservation), true)
             .await?;
         Ok(StoredLogRecord {
             record,
-            digest,
-            authenticated: None,
+            digest: digest.expect("attested delivery includes the stored digest"),
+            authenticated,
         })
     }
 }

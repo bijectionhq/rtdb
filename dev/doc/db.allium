@@ -38,6 +38,7 @@
 -- Bounded replica read-back advances the chain using the provider's exact stored-frame digest and checks the authenticated selector.
 -- When the provider attests an ordinary replica frame's selector, replay checks its term and sequence before applying the frame or completing a pending write.
 -- Kafka's generation seal authenticates the stream and frame role under a domain-scoped key.
+-- Kafka opens a generation-sealed journal against its registered topic identity and reports the authenticated selector on read-back.
 -- The seal checks whether the generation was destroyed before releasing opened payload bytes.
 -- A chained external transaction binds the source identity and ordered intake coordinate to its original resume token.
 -- Replaying an external coordinate already covered by the installed watermark skips that batch.

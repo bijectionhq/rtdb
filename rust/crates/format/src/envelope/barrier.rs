@@ -26,6 +26,10 @@ impl Barrier {
         self.term
     }
 
+    pub fn nonce(self) -> [u8; NONCE_LENGTH] {
+        self.nonce
+    }
+
     pub fn matches_selector(self, selector: SealCoordinate) -> bool {
         matches!(selector, SealCoordinate::Barrier { term, nonce }
             if u64::try_from(self.term.0) == Ok(term) && self.nonce == nonce)
