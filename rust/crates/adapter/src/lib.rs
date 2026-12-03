@@ -22,5 +22,5 @@ pub use held::{HeldCutEvidenceError, held_cut_evidence};
 pub use native::{
     DataSubmitError, SubmitDecision, complete_submit, lower_data_submit, resolve_submit,
 };
-pub use retention::admit_read_floor;
+pub use retention::{FeedHoldRequest, admit_read_floor};
 pub use rtdb_fold::changes::feed::Wait as ChangeWait;

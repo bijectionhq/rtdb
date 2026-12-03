@@ -24,7 +24,7 @@ use std::time::Duration;
 use tonic::Status;
 
 use crate::{
-    ChangeWait,
+    ChangeWait, FeedHoldRequest,
     feed::{poll_changes, refusal},
     proto, validate,
 };
@@ -202,7 +202,8 @@ pub trait Backend: SubmitBackend {
     /// Observe an applied position strictly above observed, including one reached before this call.
     async fn wait_for_changes(&self, request: &proto::ChangesRequest, observed: u64)
     -> Outcome<()>;
-    async fn hold(&self, request: proto::HoldRequest) -> Outcome<proto::Cut>;
+    /// Admit the requested journal, record the feed hold, and return its original applied cut.
+    async fn hold(&self, request: FeedHoldRequest) -> Outcome<proto::Cut>;
     /// Return the ordered operation's authenticated predecessor epoch and committed handoff.
     /// Resolve an omitted epoch against that predecessor and claim its successor.
     async fn handoff(&self, request: proto::HandoffRequest) -> Outcome<(Epoch, proto::Handoff)>;
@@ -457,14 +458,13 @@ async fn unary(
         }
         Verb::Hold => {
             use proto::hold_reply::Outcome;
-            let request = decode_control(frame)?;
-            validate::hold(&request)?;
-            let incarnation = request.incarnation.clone();
+            let request = FeedHoldRequest::try_from(decode_control::<proto::HoldRequest>(frame)?)?;
+            let incarnation = request.incarnation;
             let after = request.after;
             let outcome = match backend.hold(request).await {
                 Ok(cut) => {
-                    validate::outcome_cut(Some(&cut), &incarnation)?;
-                    if cut.position <= after {
+                    validate::outcome_cut(Some(&cut), &incarnation.0)?;
+                    if cut.position <= after.0 {
                         return Err(Status::internal("adapter hold did not follow its cursor"));
                     }
                     Outcome::Recorded(cut)

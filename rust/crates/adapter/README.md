@@ -45,6 +45,8 @@ A retained digest mismatch requires withdrawing the held view and obtaining the 
 The `Backend` performs authorization and executes the request through the ordered resolver, exact read path, authorized fold snapshot, durable retention, or fenced handoff port.
 For Submit, the transport calls `SubmitBackend::bind_writer` once at admission and passes that `WriterBinding` to every ordered submission.
 The backend must check this incarnation and epoch at ordered append and return a typed fence after a handoff supersedes the binding.
+The Hold backend receives a `FeedHoldRequest` with the journal, retry ID, cursor and history-time deadline already decoded.
+The ordered backend scopes retries to the authenticated principal and journal and returns the original applied cut.
 The handoff backend orders publication of the new writer binding with its reply at the committed cut.
 An initial handoff can omit `from_epoch` so the same ordered operation resolves the authenticated current writer.
 A supplied epoch is the caller's predecessor fence.

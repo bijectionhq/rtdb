@@ -2149,6 +2149,8 @@ surface ConnectionLifecycle {
 -- A write-free validation reports its confirmed cut and the requested time.
 -- A refusal recorded in Submit history reports its original cut and typed cause on replay.
 -- A permit-backed effect requires ordered control admission for the whole submission.
+-- A recorded feed hold retains the suffix following the requested cursor until the applied history time reaches its deadline.
+-- Its retry identity includes the authenticated principal, the journal and the client's hold id.
 -- A successful feed hold reports its recorded position after the requested cursor in the same incarnation.
 -- Handoff resolves an omitted predecessor epoch from the authenticated current writer in the same ordered operation.
 -- A successful handoff reports a cut in the requested incarnation and the writer epoch immediately following the effective predecessor epoch.

@@ -1,12 +1,45 @@
 use std::collections::BTreeMap;
 
 use rtdb_reclaim::{HistoryFloor, Refusal, check_history_floor};
-use rtdb_types::{TableRef, Timestamp};
+use rtdb_types::{
+    TableRef, Timestamp,
+    kernel::{HoldId, Incarnation, Pos, Time},
+};
+use tonic::Status;
 
 use crate::{
     Outcome,
-    proto::{Cut, Empty, ReadRequest, refusal},
+    proto::{Cut, Empty, HoldRequest, ReadRequest, refusal},
 };
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct FeedHoldRequest {
+    pub incarnation: Incarnation,
+    pub client_id: HoldId,
+    pub after: Pos,
+    pub until: Time,
+}
+
+impl TryFrom<HoldRequest> for FeedHoldRequest {
+    type Error = Status;
+
+    fn try_from(request: HoldRequest) -> Result<Self, Self::Error> {
+        let incarnation = request
+            .incarnation
+            .as_ref()
+            .try_into()
+            .map_err(|_| Status::invalid_argument("adapter incarnation must be 32 bytes"))?;
+        let until = request
+            .until_micros
+            .ok_or_else(|| Status::invalid_argument("missing adapter hold expiry"))?;
+        Ok(Self {
+            incarnation: Incarnation(incarnation),
+            client_id: request.hold_id,
+            after: Pos(request.after),
+            until: Timestamp(until),
+        })
+    }
+}
 
 /// Check the read cut against the complete floor map at its authenticated
 /// admission head. An unavailable floor map refuses reads that select tables.
@@ -65,6 +98,29 @@ mod tests {
             }],
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn adapter_feed_hold_requires_an_incarnation_and_deadline() {
+        let mut request = HoldRequest::default();
+        assert_eq!(
+            FeedHoldRequest::try_from(request.clone())
+                .unwrap_err()
+                .message(),
+            "adapter incarnation must be 32 bytes"
+        );
+        request.incarnation = bytes::Bytes::from_static(&[5; 32]);
+        assert_eq!(
+            FeedHoldRequest::try_from(request.clone())
+                .unwrap_err()
+                .message(),
+            "missing adapter hold expiry"
+        );
+        request.until_micros = Some(-1);
+        assert_eq!(
+            FeedHoldRequest::try_from(request).unwrap().until,
+            Timestamp(-1)
+        );
     }
 
     #[test]

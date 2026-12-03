@@ -236,14 +236,6 @@ pub(super) fn changes(request: &proto::ChangesRequest) -> Result<(), Status> {
     Ok(())
 }
 
-pub(super) fn hold(request: &proto::HoldRequest) -> Result<(), Status> {
-    incarnation(&request.incarnation)?;
-    require(
-        request.until_micros.is_some(),
-        "missing adapter hold expiry",
-    )
-}
-
 pub(super) fn handoff(request: &proto::HandoffRequest) -> Result<(), Status> {
     incarnation(&request.incarnation)
 }

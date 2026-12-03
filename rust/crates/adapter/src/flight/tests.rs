@@ -252,8 +252,18 @@ impl Backend for TestBackend {
         Ok(())
     }
 
-    async fn hold(&self, request: proto::HoldRequest) -> Outcome<proto::Cut> {
-        assert_eq!(request.until_micros, Some(99));
+    async fn hold(&self, request: FeedHoldRequest) -> Outcome<proto::Cut> {
+        use rtdb_types::{Timestamp, kernel::Pos};
+
+        assert_eq!(
+            request,
+            FeedHoldRequest {
+                incarnation: Incarnation(INCARNATION),
+                client_id: 3,
+                after: Pos(1),
+                until: Timestamp(99),
+            }
+        );
         Ok(self.recorded_hold.clone())
     }
 
