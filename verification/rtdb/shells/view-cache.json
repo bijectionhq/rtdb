@@ -12,17 +12,23 @@
     {
       "paths": ["rust/crates/node/src/multi_serving.rs"],
       "require": {
-        "a confirmed head carries the generation returned by the same holder call": "(?s)async fn confirmed_head\\(&self\\) -> Result<HeadReply> \\{[^}]*let \\(head, generation\\) = self\\.writes\\.confirmed_head\\(\\)\\.await\\?;.*?Ok\\(HeadReply \\{ head, generation \\}\\)",
-        "a mirrored head takes the confirmed path if the journal cannot agree through it": "(?s)async fn mirrored_head\\b(?:(?!\\n    \\}).)*?let live = self\\.quorum_head\\.run\\(.*?\\}\\)\\.await\\?;\\s*if !live\\.agrees_through\\(mirrored\\.committed_head\\)\\? \\{\\s*return Ok\\(None\\);\\s*\\}(?:(?!\\n    \\}).)*?HeadReply \\{ head: mirrored\\.head, generation: mirrored\\.generation \\}",
+        "the serving shell uses the holder-confirmed head": "(?s)async fn confirmed_head\\(&self\\) -> Result<HeadState> \\{\\s*self\\.writes\\.confirmed_head\\(\\)\\.await\\s*\\}",
+        "a mirrored head takes the confirmed path if the journal cannot agree through it": "(?s)async fn mirrored_head\\b(?:(?!\\n    \\}).)*?let live = self\\.quorum_head\\.run\\(.*?\\}\\)\\.await\\?;\\s*if !live\\.agrees_through\\(mirrored\\.committed_head\\)\\? \\{\\s*return Ok\\(None\\);\\s*\\}\\s*Ok\\(Some\\(mirrored\\.head\\)\\)",
         "the mirror applies read admission to the same head that it returns": "(?s)async fn mirror_admits\\b(?:(?!\\n    \\}).)*?let Some\\(reply\\) = self\\.mirrored_head\\(source\\.at\\)\\.await\\? else \\{ return Ok\\(None\\) \\};\\s*let admitted = self\\.admit_read\\(&reply, source\\)\\.await\\?;\\s*Ok\\(Some\\(\\(Arc::new\\(reply\\), admitted\\)\\)\\)",
-        "read admission selects the cut and checks history and erasure on the same head": "(?s)async fn admit_read\\b[^}]*reply\\.head\\.meta\\.require_local_custody\\(\\)\\?;\\s*let selected = cut::resolve\\(&reply\\.head, &self\\.storage, source\\.at\\)\\.await\\?;\\s*require_history\\(&reply\\.head, selected, source\\)\\?;\\s*cut::require_erasures_rewritten\\(&reply\\.head, selected, &source\\.reads\\)\\.await\\?;\\s*Ok\\(AdmittedRead \\{ selected,",
+        "read admission selects the cut and checks history and erasure on the same head": "(?s)async fn admit_read\\b[^}]*head\\.meta\\.require_local_custody\\(\\)\\?;\\s*let selected = cut::resolve\\(head, &self\\.storage, source.at\\)\\.await\\?;\\s*require_history\\(head, selected, source\\)\\?;\\s*cut::require_erasures_rewritten\\(head, selected, &source.reads\\)\\.await\\?;\\s*Ok\\(AdmittedRead \\{ selected, custody_scan: CustodyScan::at\\(&head.meta,",
         "an old cut is checked against the history floor of its captured head": "(?s)fn require_history\\(head: &HeadState, selected: Cut, source: &QuerySource\\) -> Result<\\(\\)> \\{.*?cut::within_history\\(selected, head\\.catalog\\.fold\\(\\)\\.read_floor\\(\\)\\)",
-        "a captured query head carries the admitted cut and checked generation": "(?s)async fn open_query_head\\b(?:(?!\\n    \\}).)*?let \\(reply, AdmittedRead \\{ selected, custody_scan \\}\\) =\\s*self\\.admitted_reply\\(&QuerySource::new\\(at, cut::Reads::Unknown\\)\\)\\.await\\?;\\s*self\\.generations\\.check\\(reply\\.generation\\)\\.await\\?;\\s*Ok\\(QueryHead \\{\\s*head: reply\\.head\\.clone\\(\\), cut: selected,[^}]*key_generation: Some\\(reply\\.generation\\),",
+        "a query head carries the captured head and its admitted cut": "(?s)async fn open_query_head\\b(?:(?!\\n    \\}).)*?let \\(head, AdmittedRead \\{ selected, custody_scan \\}\\) =\\s*self\\.admitted_reply\\(&QuerySource::new\\(at, cut::Reads::Unknown\\)\\).await\\?;\\s*Ok\\(QueryHead \\{\\s*head: HeadState::clone\\(&head\\), cut: selected,",
         "an active query carries the captured head and its admission into the view": "(?s)async fn open_query_view\\b(?:(?!\\n    \\}).)*?let \\(reply, admitted\\) = self\\.admitted_reply\\(&source\\)\\.await\\?;\\s*self\\.open_admitted\\(reply, admitted, &source, track\\)\\.await",
-        "the active query view uses the admitted snapshot and checked generation": "(?s)async fn open_admitted\\b[^}]*let AdmittedRead \\{ selected, custody_scan \\} = admitted;\\s*let generation = reply\\.generation;\\s*let snapshot = cut::snapshot\\(&reply\\.head, selected, &source\\.reads\\)\\.await\\?;(?:(?!\\n    \\}).)*?self\\.generations\\.check\\(generation\\)\\.await\\?;\\s*Ok\\(QueryView \\{\\s*snapshot, cut: selected,[^}]*key_generation: Some\\(generation\\),"
+        "the active query view opens the snapshot at the admitted head and cut": "(?s)async fn open_admitted\\b[^}]*let AdmittedRead \\{ selected, custody_scan \\} = admitted;\\s*let snapshot = cut::snapshot\\(&reply, selected, &source\\.reads\\)\\.await\\?;(?:(?!\\n    \\}).)*?Ok\\(QueryView \\{\\s*snapshot, cut: selected,"
       },
       "forbid": {
         "a retained plaintext snapshot cache": "\\bSnapshotCache\\b"
+      }
+    },
+    {
+      "paths": ["rust/crates/db/src/multi/pipeline.rs"],
+      "require": {
+        "the holder confirms the same settled writer head it returns": "(?s)pub async fn confirmed_head\\(&self\\) -> Result<HeadState> \\{\\s*let _settlement = self\\.append_settlement\\.lock\\(\\)\\.await;\\s*let mut database = self\\.database\\.lock\\(\\)\\.await;\\s*if !matches!\\(database\\.role\\(\\), Role::Writer\\(_\\)\\) \\{\\s*return Err\\(no_writer\\(\\)\\);\\s*\\}\\s*database\\.confirm_fresh_read\\(\\)\\.await\\?;\\s*Ok\\(database\\.head\\(\\)\\)"
       }
     },
     {
@@ -36,6 +42,7 @@
       "require": {
         "Flight finishes opening its first batch before constructing the response stream": "(?s)async fn v1_query\\b(?:(?!\\n    \\}).)*?let \\(opened, first\\) = self\\.open_first_batch\\(&call, request\\)\\.await(?:(?!\\n    \\}).)*?let stream: Output<FlightData> = Box::pin",
         "each first-batch attempt opens its own view and reads from that view": "(?s)async fn open_first_batch\\b(?:(?!\\n    \\}).)*?loop \\{\\s*let attempt = async \\{\\s*let mut opened = self\\.open_v1_query\\(call, request\\.clone\\(\\)\\)\\.await\\?;\\s*let first = opened\\.cursor\\.next_batch\\(\\)\\.await",
+        "each data batch takes the opened cursor grant before its Flight handoff": "(?s)for item in data \\{(?:(?!\\n                \\}).)*?let grant = cursor\\.delivery_grant\\(\\)\\.await\\.map_err\\(error::anomaly\\)\\?;\\s*service\\.check_target_delivery\\(&call, &target, page\\.basis,.*?\\)\\.await\\?;\\s*service\\.check_hold_deadline\\(scoped_hold_until\\)\\?;\\s*call\\.handoff\\(grant, cutoff\\)\\.map_err\\(error::map_status\\)\\?;\\s*yield item;",
         "only a restartable error retries before the first batch and the retry count is bounded": "(?s)match attempt \\{\\s*Err\\(status\\) if error::restarts_read\\(&status\\) && restarted == READ_RESTARTS => \\{\\s*return Err\\(error::anomaly\\(restarts_exhausted\\(\\)\\)\\);\\s*\\}\\s*Err\\(status\\) if error::restarts_read\\(&status\\) => restarted \\+= 1,\\s*opened => return opened,"
       },
       "forbid": {
