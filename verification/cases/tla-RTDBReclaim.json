@@ -938,6 +938,89 @@
       "name": "tlc-rtdb-reclaim-fragment-residence-receiver-refusal-witness",
       "config": "verification/tla/RTDBReclaim-fragment-residence-receiver-refusal-witness.cfg",
       "violation": "NoReceiverFallback"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-unversioned-retirement",
+      "config": "verification/tla/RTDBReclaim-unversioned-retirement.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-unversioned-retirement-unfenced-read",
+      "config": "verification/tla/RTDBReclaim-unversioned-retirement-unfenced-read.cfg",
+      "violation": "DrainBeforeEffect"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-unversioned-retirement-blind-replace",
+      "config": "verification/tla/RTDBReclaim-unversioned-retirement-blind-replace.cfg",
+      "violation": "action:KeepsUnversionedReplacement"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-unversioned-retirement-settle-on-missing",
+      "config": "verification/tla/RTDBReclaim-unversioned-retirement-settle-on-missing.cfg",
+      "violation": "OneWayKey"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-unversioned-retirement-allow-versioning",
+      "config": "verification/tla/RTDBReclaim-unversioned-retirement-allow-versioning.cfg",
+      "violation": "NoHiddenPayload"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-unversioned-retirement-leave-owner-closed",
+      "config": "verification/tla/RTDBReclaim-unversioned-retirement-leave-owner-closed.cfg",
+      "violation": "AtomicReopen"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-unversioned-retirement-purge-before-disposal",
+      "config": "verification/tla/RTDBReclaim-unversioned-retirement-purge-before-disposal.cfg",
+      "violation": "OneWayKey"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-unversioned-retirement-late-create-witness",
+      "config": "verification/tla/RTDBReclaim-unversioned-retirement-late-create-witness.cfg",
+      "violation": "NeverSettlesWithLateCreate"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-unversioned-retirement-late-retirement-witness",
+      "config": "verification/tla/RTDBReclaim-unversioned-retirement-late-retirement-witness.cfg",
+      "violation": "NeverSettlesWithLateRetirement"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-checkpoint-copy-evidence",
+      "config": "verification/tla/RTDBReclaim-checkpoint-copy-evidence.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-checkpoint-copy-evidence-trust-only-version-token",
+      "config": "verification/tla/RTDBReclaim-checkpoint-copy-evidence-trust-only-version-token.cfg",
+      "violation": "PlanMatchesBody"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-checkpoint-copy-evidence-accept-lost-evidence",
+      "config": "verification/tla/RTDBReclaim-checkpoint-copy-evidence-accept-lost-evidence.cfg",
+      "violation": "PlanMatchesBody"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-checkpoint-copy-evidence-infer-body-receipt",
+      "config": "verification/tla/RTDBReclaim-checkpoint-copy-evidence-infer-body-receipt.cfg",
+      "violation": "ReceiptNamesBody"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-checkpoint-copy-evidence-ignore-metadata-digest",
+      "config": "verification/tla/RTDBReclaim-checkpoint-copy-evidence-ignore-metadata-digest.cfg",
+      "violation": "AuthenticatedMetadata"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-checkpoint-copy-evidence-inherited-witness",
+      "config": "verification/tla/RTDBReclaim-checkpoint-copy-evidence-inherited-witness.cfg",
+      "violation": "NeverPublishesInherited"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-checkpoint-copy-evidence-archive-witness",
+      "config": "verification/tla/RTDBReclaim-checkpoint-copy-evidence-archive-witness.cfg",
+      "violation": "NeverPublishesArchived"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-checkpoint-copy-evidence-unversioned-witness",
+      "config": "verification/tla/RTDBReclaim-checkpoint-copy-evidence-unversioned-witness.cfg",
+      "violation": "NeverPublishesUnversioned"
     }
   ]
 }

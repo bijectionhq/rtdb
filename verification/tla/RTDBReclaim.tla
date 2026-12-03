@@ -122,6 +122,17 @@ ResetCanAuthorize(x) ==
 ResetReaderRoots == IF reset.reader THEN {"old"} ELSE {}
 ReleaseReaderRoots == IF release.reader THEN {"retained-marker"} ELSE {}
 
+unversioned == state.unversioned
+UnversionedProfile == Profile = "unversioned-retirement"
+
+copyEvidence == state.copyEvidence
+CopyEvidenceProfile == Profile = "checkpoint-copy-evidence"
+\* Zero represents an unversioned response. Versions 1 and 2 share an inherited path.
+\* Version 3 is materialized, and version 4 is archived.
+CopyIdentities == 0..4
+MissingCopyEvidence == 5
+OpaqueCopyVersion(identity) == IF identity \in {1, 3, 4} THEN 1 ELSE identity
+
 catalog == state.catalog
 CatalogCutProfile == Profile = "catalog-cut"
 CatalogAdmitted == catalog.readState = "admitted"
@@ -224,7 +235,10 @@ Candidates == Names \ (ledger.granted \cup
     (IF Mutation = "ignore-fork" THEN ReachWithoutFork ELSE Reach))
 
 Init ==
-    \E releaseReceipt \in (IF ReleaseReceiptProfile THEN {"matching", "other-cut", "unsigned"} ELSE {"matching"}) : state = [ledger |-> [epoch |-> 1, version |-> 0, reader |-> FALSE,
+    \E releaseReceipt \in (IF ReleaseReceiptProfile THEN {"matching", "other-cut", "unsigned"} ELSE {"matching"}) :
+    \E initialObject \in (IF UnversionedProfile THEN {"original", "missing"} ELSE {"original"}) :
+    \E initialCopySource \in (IF CopyEvidenceProfile THEN {0, 1, 3, 4} ELSE {1}) :
+    state = [ledger |-> [epoch |-> 1, version |-> 0, reader |-> FALSE,
                   recovery |-> (IF RetryProfile THEN {1} ELSE {0}), producer |-> ~ResidenceReplay, floor |-> 0,
                   granted |-> {}, dead |-> {}],
              term |-> 1,
@@ -255,6 +269,12 @@ Init ==
                                   phase |-> "queued", resumed |-> FALSE],
              fragment |-> [route |-> FragmentOrigin, opened |-> FragmentOrigin, requested |-> FragmentAbsent,
                             captured |-> FragmentAbsent, phase |-> "planning", answer |-> FragmentAbsent],
+             unversioned |-> [object |-> initialObject, expected |-> "none", phase |-> "open",
+                              held |-> FALSE, fenced |-> FALSE, versioned |-> FALSE, hidden |-> FALSE,
+                              requests |-> 0, pending |-> 0, lateCreate |-> FALSE, witnessed |-> FALSE],
+             copyEvidence |-> [source |-> initialCopySource, metadata |-> 1, changed |-> FALSE,
+                                planned |-> MissingCopyEvidence, supplied |-> MissingCopyEvidence,
+                                copied |-> MissingCopyEvidence, copiedMetadata |-> 0, published |-> FALSE],
              catalog |-> [received |-> 0, transactionHead |-> 0, floor |-> 0,
                           capture |-> 0, stamp |-> 0, readState |-> "idle"],
              catalogFloor |-> [head |-> 0, receipt |-> 0, floor |-> 0, readPhase |-> "idle", cut |-> OpaqueView,
@@ -1660,6 +1680,97 @@ CompleteFragment ==
 FragmentNext == \E route \in FragmentReplacements : ReplaceFragmentRoute(route)
     \/ OpenFragmentRoute \/ PlanFragment \/ ReceiveFragment \/ CompleteFragment
 
+OpenUnversionedRead ==
+    /\ ~unversioned.held
+    /\ (~unversioned.fenced \/ Mutation = "unversioned-skips-read-fence")
+    /\ unversioned.object = "original"
+    /\ state' = [state EXCEPT !.unversioned.held = TRUE]
+
+ReleaseUnversionedRead ==
+    /\ unversioned.held
+    /\ state' = [state EXCEPT !.unversioned.held = FALSE]
+
+AdmitUnversionedCreate ==
+    /\ unversioned.phase = "open" /\ ~unversioned.lateCreate
+    /\ state' = [state EXCEPT !.unversioned.lateCreate = TRUE]
+
+ApplyUnversionedCreate ==
+    /\ unversioned.lateCreate
+    /\ state' = [state EXCEPT !.unversioned.lateCreate = FALSE,
+        !.unversioned.object = IF @ = "missing" THEN "replacement" ELSE @]
+
+AuthorizeUnversionedRetirement ==
+    /\ unversioned.phase = "open" /\ ~unversioned.held /\ ~unversioned.versioned
+    /\ unversioned.object \in {"original", "missing"}
+    /\ state' = [state EXCEPT !.unversioned = [unversioned EXCEPT
+        !.expected = unversioned.object, !.phase = "authorized", !.fenced = TRUE]]
+
+SendUnversionedReplacement ==
+    /\ unversioned.phase = "authorized" /\ unversioned.requests < 2 /\ ~unversioned.versioned
+    /\ state' = [state EXCEPT !.unversioned.requests = @ + 1, !.unversioned.pending = @ + 1]
+
+ApplyUnversionedReplacement ==
+    /\ unversioned.pending > 0
+    /\ LET matches == unversioned.object = unversioned.expected \/ Mutation = "unversioned-replaces-unconditionally"
+       IN state' = [state EXCEPT !.unversioned.pending = @ - 1,
+            !.unversioned.object = IF matches THEN "tombstone" ELSE @,
+            !.unversioned.hidden = @ \/ (matches /\ unversioned.versioned /\ unversioned.object \in {"original", "replacement"})]
+
+ChangeUnversionedBucket ==
+    /\ Mutation = "unversioned-allows-versioning" /\ ~unversioned.versioned
+    /\ state' = [state EXCEPT !.unversioned.versioned = TRUE]
+
+WitnessUnversionedReplacement ==
+    /\ unversioned.phase = "authorized" /\ ~unversioned.witnessed /\ ~unversioned.versioned
+    /\ \/ unversioned.object = "tombstone"
+       \/ Mutation = "unversioned-settles-on-missing" /\ unversioned.object = "missing"
+    /\ state' = [state EXCEPT !.unversioned.witnessed = TRUE]
+
+SettleUnversionedRetirement ==
+    /\ unversioned.phase = "authorized" /\ unversioned.witnessed
+    /\ (~unversioned.versioned \/ Mutation = "unversioned-allows-versioning")
+    /\ state' = [state EXCEPT !.unversioned.phase = "settled",
+        !.unversioned.fenced = (Mutation = "unversioned-leaves-owner-closed")]
+
+PurgeUnversionedTombstone ==
+    /\ Mutation = "unversioned-purges-before-disposal" /\ unversioned.phase = "settled"
+    /\ unversioned.object = "tombstone"
+    /\ state' = [state EXCEPT !.unversioned.object = "missing"]
+
+UnversionedNext ==
+    \/ OpenUnversionedRead \/ ReleaseUnversionedRead \/ AdmitUnversionedCreate \/ ApplyUnversionedCreate
+    \/ AuthorizeUnversionedRetirement \/ SendUnversionedReplacement \/ ApplyUnversionedReplacement
+    \/ ChangeUnversionedBucket \/ WitnessUnversionedReplacement \/ SettleUnversionedRetirement \/ PurgeUnversionedTombstone
+
+ChangeCopyEvidence(identity, metadataDigest) ==
+    /\ ~copyEvidence.changed
+    /\ identity \in CopyIdentities /\ metadataDigest \in 1..2
+    /\ state' = [state EXCEPT !.copyEvidence = [copyEvidence EXCEPT
+        !.source = identity, !.metadata = metadataDigest, !.changed = TRUE]]
+
+PlanCopyEvidence ==
+    /\ copyEvidence.planned = MissingCopyEvidence
+    /\ state' = [state EXCEPT !.copyEvidence.planned = copyEvidence.source]
+
+CopyWithEvidence ==
+    /\ copyEvidence.planned # MissingCopyEvidence /\ copyEvidence.copied = MissingCopyEvidence
+    /\ \/ copyEvidence.planned = copyEvidence.source
+       \/ Mutation = "copy-trusts-version-token" /\ OpaqueCopyVersion(copyEvidence.planned) = OpaqueCopyVersion(copyEvidence.source)
+       \/ Mutation = "copy-accepts-lost-evidence" /\ copyEvidence.source = 0
+       \/ Mutation = "copy-fabricates-receipt"
+    /\ (copyEvidence.metadata = 1 \/ Mutation = "copy-ignores-metadata")
+    /\ state' = [state EXCEPT !.copyEvidence = [copyEvidence EXCEPT !.supplied = copyEvidence.source,
+        !.copied = IF Mutation = "copy-fabricates-receipt" THEN copyEvidence.planned ELSE copyEvidence.source,
+        !.copiedMetadata = copyEvidence.metadata]]
+
+PublishCopyWithEvidence ==
+    /\ ~copyEvidence.published /\ copyEvidence.copied # MissingCopyEvidence
+    /\ state' = [state EXCEPT !.copyEvidence.published = TRUE]
+
+CopyEvidenceNext ==
+    \/ PlanCopyEvidence \/ CopyWithEvidence \/ PublishCopyWithEvidence
+    \/ \E identity \in CopyIdentities, metadataDigest \in 1..2 : ChangeCopyEvidence(identity, metadataDigest)
+
 Next == CASE Profile = "cache" -> CacheNext
           [] AuthorityComposition -> AuthorityCompositionNext
           [] RetryProfile -> RetryNext
@@ -1682,6 +1793,8 @@ Next == CASE Profile = "cache" -> CacheNext
           [] ResetProfile -> ResetNext
           [] ReleaseReceiptProfile -> RetainedReleaseNext
           [] FragmentProfile -> FragmentNext
+          [] UnversionedProfile -> UnversionedNext
+          [] CopyEvidenceProfile -> CopyEvidenceNext
           [] OTHER -> NextAt(1)
 
 Fair ==
@@ -1696,7 +1809,7 @@ Spec ==
     /\ (Profile \notin {"cache", "dependencies", "certified-prefix", "receipt-clock", "erasure-transport",
                             "ordered-reader", "retry", "catalog-floor", "authority-composition", "replica-reader", "replica-archive", "reference-manifest",
                             "shared-reference-revision", "offloaded-replica", "checkpoint-replay-copy", "reset-retirement", "retained-release-receipt",
-                            "fragment-residence"} => Fair)
+                            "fragment-residence", "unversioned-retirement", "checkpoint-copy-evidence"} => Fair)
 
 TypeOK ==
     /\ term \in 1..2
@@ -1949,6 +2062,21 @@ NeverResumesWithoutReceipt == ~(release.resumed /\ release.phase = "settled")
 SameHistory == fragment.phase \in {"answered", "fallback"} => fragment.answer = FragmentOrigin
 NoMatchingResponse == fragment.phase # "answered"
 NoReceiverFallback == fragment.phase # "fallback" \/ fragment.captured \notin FragmentReplacements
+
+DrainBeforeEffect == unversioned.fenced => ~unversioned.held
+OneWayKey == unversioned.phase = "settled" => unversioned.object = "tombstone"
+KeepsUnversionedReplacement == [][unversioned.object = "replacement" => unversioned'.object = "replacement"]_Vars
+NoHiddenPayload == ~unversioned.hidden
+AtomicReopen == unversioned.fenced = (unversioned.phase = "authorized")
+NeverSettlesWithLateCreate == ~(unversioned.phase = "settled" /\ unversioned.lateCreate)
+NeverSettlesWithLateRetirement == ~(unversioned.phase = "settled" /\ unversioned.pending > 0)
+
+PlanMatchesBody == copyEvidence.copied # MissingCopyEvidence => copyEvidence.planned = copyEvidence.supplied
+ReceiptNamesBody == copyEvidence.copied # MissingCopyEvidence => copyEvidence.copied = copyEvidence.supplied
+AuthenticatedMetadata == copyEvidence.copied # MissingCopyEvidence => copyEvidence.copiedMetadata = 1
+NeverPublishesInherited == ~(copyEvidence.published /\ copyEvidence.copied = 1)
+NeverPublishesArchived == ~(copyEvidence.published /\ copyEvidence.copied = 4)
+NeverPublishesUnversioned == ~(copyEvidence.published /\ copyEvidence.copied = 0)
 
 CatalogReadable == CatalogAdmitted => Needs(catalog.capture) \subseteq present
 NoRefusedStale == catalog.readState # "refused"
