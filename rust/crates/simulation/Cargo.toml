@@ -7,8 +7,12 @@ license.workspace = true
 publish.workspace = true
 description = "Deterministic simulations of RTDB Multi gateway sessions over failing backends"
 
+[features]
+dst = ["dep:rtdb-journal-logkeeper", "tokio/test-util"]
+
 [dependencies]
 rtdb-directory.workspace = true
+rtdb-journal-logkeeper = { path = "../journal-logkeeper", features = ["dst"], optional = true }
 rtdb-multi.workspace = true
 rtdb-node.workspace = true
 rtdb-pgwire.workspace = true

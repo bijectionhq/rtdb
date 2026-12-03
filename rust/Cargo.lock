@@ -5719,6 +5719,7 @@ dependencies = [
  "async-trait",
  "bytes",
  "rtdb-directory",
+ "rtdb-journal-logkeeper",
  "rtdb-multi",
  "rtdb-node",
  "rtdb-pgwire",
