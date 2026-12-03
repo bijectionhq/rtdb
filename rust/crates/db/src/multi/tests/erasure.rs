@@ -46,6 +46,30 @@ async fn an_erase_reaches_the_issuer_and_a_fork_childs_inherited_and_own_version
 }
 
 #[tokio::test]
+async fn a_descendant_keeps_the_issuers_erase_deadline_across_coverage_passes() {
+    let (cell, parent, mut child) = erased_in_a_family().await;
+    let position = crate::domain::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
+    let rtdb_index::fold_meta::EraseBy::Due(issued) = parent.head().meta.erase_by(position) else {
+        panic!("the issuer records its erase's deadline")
+    };
+    let applied = || async {
+        crate::domain::erase_ledger::subjects(cell.store.as_ref(), "test", DATABASE, position).await.unwrap().0.erase_by
+    };
+
+    let first = cell.storage.run_erasures(DATABASE).await.unwrap();
+    assert!(first[&position].reached.contains(&CHILD), "{first:?}");
+    assert_eq!(applied().await, issued);
+
+    cell.at(4_000);
+    child.transact(&put(5, 3, "flushed after the first pass")).await.unwrap();
+    child.retained_root(None).await.unwrap();
+    let second = cell.storage.run_erasures(DATABASE).await.unwrap();
+    assert!(second[&position].reached.contains(&CHILD), "the second pass covers the child's new root: {second:?}");
+    assert!(!second[&position].late);
+    assert_eq!(applied().await, issued, "the child's coverage applies the issuer's deadline, never one of its own");
+}
+
+#[tokio::test]
 async fn a_successor_serves_the_rows_its_file_kept() {
     let (cell, _parent, _child) = erased_in_a_family().await;
     cell.storage.run_erasures(DATABASE).await.unwrap();

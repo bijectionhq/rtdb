@@ -110,15 +110,4 @@ mod tests {
         assert_eq!(destroy_by(deadline).0 + lease + margin, deadline.0);
         assert_eq!(destroy_by(Timestamp::MIN), Timestamp::MIN);
     }
-
-    #[test]
-    fn an_applied_notice_lowers_the_newest_erase_and_never_raises_it() {
-        let meta = erase(&FoldMeta::new(INC), 5, 100);
-        let mut lowered = meta.clone();
-        lowered.adopt_erase_by(Timestamp(50));
-        assert_eq!(lowered.erase_by(5), EraseBy::Due(Timestamp(50)));
-        let mut kept = meta.clone();
-        kept.adopt_erase_by(Timestamp::MAX);
-        assert_eq!(kept.erase_by(5), meta.erase_by(5));
-    }
 }

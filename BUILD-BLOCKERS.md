@@ -1,11 +1,5 @@
 # Rust build blockers
 
-## The descendant erasure deadline test needs a keyring-era entry point
-
-`rust/crates/index/src/fold_meta/erasure.rs:118` and line 121 fail with E0599 because `a2ee06b289` removed `FoldMeta::adopt_erase_by` when the erase job replaced ancestor notices.
-`a5bbe139dd` added this test to prove that a descendant cannot raise an inherited deadline.
-Options are to exercise that deadline through the issuer's erase job over descendant roots or to define a bounded ledger-level test seam that proves the recorded deadline remains fixed across coverage passes.
-
 ## Replica open needs a publication-keyring custody check
 
 `rust/crates/replication/src/open.rs:328` fails with E0599 on `sealed_keys` and `page_keys`, and line 329 fails with E0609 on `Announce.keys`.
