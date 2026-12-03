@@ -573,7 +573,6 @@ verification/multi/tla/RTDBServingPrefixRetirementSharedPrefix.cfg	eg-multi-agen
 verification/multi/tla/RTDBSetupReplay.cfg	eg-multi-agent
 verification/multi/tla/RTDBSetupReplay.tla	eg-multi-agent
 verification/multi/tla/RTDBSetupReplayStaleCheck.cfg	eg-multi-agent
-verification/ordered-index/Axioms.lean	r-w9-retire-docs
 verification/ordered-index/Buckets.lean	r-w5-compaction
 verification/ordered-index/CatalogRetirement.cfg	r-w5-compaction
 verification/ordered-index/CatalogRetirement.tla	r-w5-compaction

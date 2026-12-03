@@ -9,8 +9,8 @@ The checker results and the remaining production obligations appear below.
 | Temporal projection and exact membership | `Temporal.lean` specifies point lookup against independent event interpretation and a single visible span per IID. `Buckets.lean` proves exact coverage for a recursive dyadic decomposition and for any left-to-right tiling. | The projection uses the admitted temporal resolver. The composition uses exact tiling and checked timestamp and ceiling decisions. |
 | Signed timestamps, unbounded end and bucket lookup | `domain.rs` checks production timestamp conversion, aligned bucket lookup and the maximal aligned step used by the bucket iterator. | The iterator supplies a complete aligned tiling. Each production step preserves the range and advances to the maximal aligned boundary. |
 | Ordered seek, eligibility and pagination | `SeekRange.lean` states the monotone seek partition and fence pruning laws. `seek.rs` includes the production binary search and directed slot lookup. `OrderedRead.lean` states ordered merge, filtering before limit, and keyset continuation. | The native path interprets Arrow comparisons and filters before limiting the merged streams. The paired run checks that path at labelled forward and reverse reads. |
-| Replay and fallback | `Recovery.lean` states equivalence for complete checkpoints and ordered tails. It also states exactly when the event count completes coverage. `Reachability.lean` states layout identity across a checkpoint split. The `verus/ordered_replay` area includes the local journal replay block and completion predicates. | The adopted L0 inventory supplies flushed identities and lengths. Exact immutable bytes and the live segments must come from the captured snapshot. The production maintenance shell owns fallback order and source admission. |
-| Publication and reclamation | `Checkpoint.tla` models a captured reader, two workers, immutable objects, publication, collection, fallback, and crash. The two control configurations remove checked source identity and complete upload. `Reachability.lean` states how a stale mark preserves later reachable pages under the per-block sharing rule. | The missing-root regression checks stable addresses through repair. The protocol uses immutable publication and tracked replica permits. The installed layout and codec checks belong to the production bindings below. |
+| Replay and fallback | [Ordered-index recovery](../rtdb/RTDB/Recovery/OrderedIndex.lean) checks exact ordered replay inputs and when the event count completes coverage. [Page reachability](../rtdb/RTDB/Reclaim/PageReach.lean) proves layout identity across a checkpoint split. The `verus/ordered_replay` area includes the local journal replay block and completion predicates. | The adopted L0 inventory supplies flushed identities and lengths. Exact immutable bytes and the live segments must come from the captured snapshot. The production maintenance shell owns fallback order and source admission. |
+| Publication and reclamation | `Checkpoint.tla` models a captured reader, two workers, immutable objects, publication, collection, fallback, and crash. The two control configurations remove checked source identity and complete upload. [Page reachability](../rtdb/RTDB/Reclaim/PageReach.lean) proves that a stale mark preserves later reachable pages under the per-block sharing rule. | The missing-root regression checks stable addresses through repair. The protocol uses immutable publication and tracked replica permits. The installed layout and codec checks belong to the production bindings below. |
 | Erasure | `Temporal.lean` states how erase cuts the captured IID's prior history, including historical system-time reads. | Capture-based replay scrubs before publishing. `ErasureCleanup.tla` checks the cleanup obligation, and `ScopeRetirement.tla` checks the provider admission, replica permit, settlement, and reclamation protocol. |
 | Bijection page witnesses | `OrderedRead.lean` proves how agreement over the consumed ordered prefix preserves the page. `DistinctPage.lean` proves the ordered distinct candidate prefix, clearance before deduplication, and the preservation of global prefix keys under each local limit. | The paired fixture binds the per-world SQL results and custody streams to acquisition and revalidation. Complete SQL prefixes and authentic custody inputs are refinement premises. |
 
@@ -66,8 +66,17 @@ A proof of the cleanup marker under the fail-stop model establishes one step of 
 
 ## Checked evidence
 
-The kernel package carries the [ordered-index recovery laws](../rtdb/RTDB/Recovery/OrderedIndex.lean) and [temporal replay laws](../rtdb/RTDB/Recovery/OrderedTemporal.lean) through `RTDB.Recovery.Select`.
-The legacy audit also covers the generation-based collection mark and layout rebuild laws.
+The kernel audit covers all 23 declarations from the standalone ordered-index audit.
+
+| Kernel proof module | Audited legacy obligations |
+| --- | --- |
+| [Ordered temporal replay](../rtdb/RTDB/Recovery/OrderedTemporal.lean) | `replay_refines_table`, `replay_keeps_one`, `erase_cuts_history`, `coalesce_adjacent_preserves_points` |
+| [Ordered-index recovery](../rtdb/RTDB/Recovery/OrderedIndex.lean) | `serving_independent`, `count_completes_ordered_inclusion`, `compact_primary_preserves_index_inputs`, `scrubbed_replay_preserves_points`, `ordered_route_preserves_page_and_witness`, `bucket_postings_refine_table` |
+| [Page reachability](../rtdb/RTDB/Reclaim/PageReach.lean) | `stale_mark_preserves_current`, `rebuilt_layout_matches` |
+| [Buckets](../rtdb/RTDB/Repr/Layout/Buckets.lean) | `cover_hits`, `tiling_hits` |
+| [Ordered reads](../rtdb/RTDB/Repr/Layout/OrderedRead.lean) | `ordered_page`, `continuation`, `page_and_more_refine` |
+| [Ordered seeks](../rtdb/RTDB/Repr/Layout/SeekRange.lean) | `reverse_prefix_width` |
+| [Distinct pages](../rtdb/RTDB/Repr/Layout/DistinctPage.lean) | `distinctRuns_mem`, `distinctRuns_strict`, `hidden_postings_preserve_distinct_page`, `global_prefix_survives_local_limit`, `distinct_runs_refine_membership` |
 
 The owner-authorized MacBook Pro M1 run through Rex checked commit
 `3b3200da657a47f21cbf6442911dd9b34e15611f` on 2026-11-21. The five checkpoint and
@@ -75,8 +84,7 @@ cleanup configurations ran at `be62820b550acba4917d56fafd0255dc441f1206`. Their
 input files are identical at the checked commit.
 
 - Lean 4.35.0 checked all six law modules with warnings promoted to errors.
-  `Axioms.lean` audited 13 exported theorems. Their dependencies are drawn from
-  `propext`, `Classical.choice`, and `Quot.sound`.
+  The historical audit checked 13 exported theorems with dependencies drawn from `propext`, `Classical.choice`, and `Quot.sound`. [Audit source at the checked commit](https://github.com/bijectionhq/rtdb/blob/3b3200da657a47f21cbf6442911dd9b34e15611f/verification/ordered-index/Axioms.lean)
 - Verus 0.2026.09.13.671956e with Rust 1.98.1 checked 10 functions in the domain
   harness and 6 in the seek harness. The harnesses include the production Rust
   files directly. Replacing the open upper bound with `u64::MAX` and using a
@@ -295,7 +303,7 @@ regressions passed against the disk-backed PgWire engine.
 
 Use Lean 4.35.0, Bijection's pinned Verus toolchain, and TLC from the authorized proof environment.
 Write generated proof products and TLC state under an ignored task target directory.
-Compile `Temporal.lean`, `Buckets.lean`, `DistinctPage.lean`, and `OrderedRead.lean` into the module search path before checking `Recovery.lean`, then run `Axioms.lean` against the compiled modules.
+Use the [kernel gate](../rtdb/gate.py) with `--lean RTDB.Recovery.OrderedIndex RTDB.Reclaim.PageReach RTDB.Repr.Layout.SeekRange` to compile the seven proof modules and audit their declarations.
 Run Verus on `domain.rs` and `seek.rs` against the current sources.
 The Classic directory scope check is retained in the source revision named by the historical evidence above.
 Run TLC against each configuration, retaining the source identity, tool version, and each diagnostic trace.

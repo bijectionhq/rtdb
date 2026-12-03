@@ -530,7 +530,7 @@ verification/multi/tla/RTDBServingPrefixRetirementSharedPrefix.cfg	-	tla	retire	
 verification/multi/tla/RTDBSetupReplay.cfg	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
 verification/multi/tla/RTDBSetupReplay.tla	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
 verification/multi/tla/RTDBSetupReplayStaleCheck.cfg	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/ordered-index/Axioms.lean	-	lean	retire	r-w9-retire-docs	RTDB axiom audit	design	active
+verification/ordered-index/Axioms.lean	-	lean	retire	r-w9-retire-docs	RTDB axiom audit of d9ecdbbd94, 568f84e532 and a25cb7062c modules	design	retired
 verification/ordered-index/Buckets.lean	-	lean	port	r-w5-compaction	RTDB.Repr.Layout	design	active
 verification/ordered-index/CatalogRetirement.cfg	-	tla	retire	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr.Catalog	design	active
 verification/ordered-index/CatalogRetirement.tla	-	tla	retire	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr.Catalog	design	active
