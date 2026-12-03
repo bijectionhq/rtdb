@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::time::Duration;
 
 use rtdb_columnar::MemoryBudget;
 use rtdb_format::{database::proto::DatabaseConfig, envelope::chained::{self, ChainedBody, ChainedReplicaFrame}};
@@ -8,7 +9,12 @@ use rtdb_index::{
     fold_meta::{FoldMeta, FoldMetaLimits},
     head::HeadState,
 };
-use rtdb_storage::{object_store::ReadReservation, reclaim::names::legacy_incarnation};
+use rtdb_storage::{
+    Error as StorageError,
+    log::{LogReplayTail, ReplayHead},
+    object_store::ReadReservation,
+    reclaim::names::legacy_incarnation,
+};
 use rtdb_trie::TrieConfig;
 use rtdb_types::{
     Anomaly, ReplicaPosition, Result, SourcePosition, Term, TransactionKey, TxId,
@@ -96,7 +102,15 @@ pub async fn open_from_root(
     let work = async {
         let kernel = legacy_incarnation(uuid::Uuid::from_bytes(incarnation));
         let after = logs.retained_replica_start().await?;
-        let announced = newest_announce(logs, after, logs.memory()).await?;
+        let observed = logs.latest_replica_position()?;
+        if observed < after {
+            return Err(invalid("The observed replica head precedes the retained prefix"));
+        }
+        let announced = if after < observed {
+            newest_announce(logs, after, observed, logs.memory()).await?
+        } else {
+            None
+        };
         if announced.is_none() && after > logs.replica_floor()? {
             return Err(invalid(
                 "The retained replica log has no recovery announcement",
@@ -170,11 +184,13 @@ pub async fn open_from_root(
             replay_after: after,
             replay_tail: None,
         };
-        recovered.replay_tail = logs.recovery_tail(after).await?.map(|tail| PreparedReplay {
-            logs: Arc::clone(logs),
-            after,
-            tail,
-        });
+        if after < observed {
+            recovered.replay_tail = logs.recovery_tail(after).await?.map(|tail| PreparedReplay {
+                logs: Arc::clone(logs),
+                after,
+                tail,
+            });
+        }
         Ok(recovered)
     };
     cancellation
@@ -244,17 +260,14 @@ fn root_cut(meta: &FoldMeta, incarnation: [u8; 16], announce: &Announce) -> Resu
 async fn newest_announce(
     logs: &PartitionLogs,
     after: ReplicaPosition,
+    head: ReplicaPosition,
     memory: &Arc<MemoryBudget>,
 ) -> Result<Option<Announced>> {
-    let head = logs.latest_replica_position()?;
     let mut replay = logs.replica_replay(after).await?;
     let mut newest = None;
     let mut read = after;
     while read < head {
-        let next = replay
-            .poll_head(std::time::Duration::ZERO)
-            .await?
-            .ok_or_else(|| invalid("The retained scan ended before the observed replica head"))?;
+        let next = recovery_head(replay.as_mut()).await?;
 
         let reservation = memory.reserve(next.allocation_bound)?;
         let stored = replay
@@ -297,6 +310,19 @@ async fn newest_announce(
     Ok(newest)
 }
 
+async fn recovery_head(replay: &mut dyn LogReplayTail) -> Result<ReplayHead> {
+    loop {
+        match replay.poll_head(Duration::from_millis(100)).await {
+            Err(StorageError::LogFetchPending { .. }) => {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            Ok(Some(head)) => return Ok(head),
+            Ok(None) => return Err(invalid("The retained scan ended before the observed replica head")),
+            Err(error) => return Err(error.into()),
+        }
+    }
+}
+
 /// The kernel position of a replica record.
 pub(crate) fn kernel_position(position: ReplicaPosition, logs: &PartitionLogs) -> Result<Pos> {
     Pos::from_zero_based_offset(position.after_offset(logs.replica_epoch))
@@ -314,6 +340,40 @@ mod tests {
     use rtdb_types::{TableRef, Timestamp};
 
     use super::*;
+
+    #[tokio::test]
+    async fn recovery_open_waits_for_a_retained_frame_the_provider_has_observed() {
+        use rtdb_storage::log::{LogMetadata, LogOffset, LogRecord};
+
+        struct LaggedTail {
+            head: ReplayHead,
+            delayed: bool,
+        }
+
+        #[async_trait::async_trait]
+        impl LogReplayTail for LaggedTail {
+            async fn poll_head(&mut self, timeout: Duration) -> rtdb_storage::Result<Option<ReplayHead>> {
+                assert!(!timeout.is_zero());
+                if std::mem::replace(&mut self.delayed, false) {
+                    return Err(StorageError::LogFetchPending { requested: 0, tip: 0 });
+                }
+                Ok(Some(self.head))
+            }
+
+            async fn read_head(&mut self, _: ReplayHead, _: ReadReservation) -> rtdb_storage::Result<LogRecord> {
+                panic!("a head is prepared before it is read")
+            }
+        }
+
+        let head = ReplayHead {
+            metadata: LogMetadata { offset: LogOffset(0), timestamp: Timestamp(42) },
+            payload_len: 32,
+            allocation_bound: 64,
+        };
+        let mut tail = LaggedTail { head, delayed: true };
+        assert_eq!(recovery_head(&mut tail).await.unwrap(), head);
+        assert!(!tail.delayed);
+    }
 
     #[tokio::test]
     async fn recovery_open_refuses_a_trimmed_log_without_a_retained_announcement() {
