@@ -720,6 +720,7 @@ verification/rtdb/evidence/EG-W1-2-holder-db.md	eg-multi-holder
 verification/rtdb/evidence/EG-W1-2-holder-lineage-current-refresh.md	eg-multi-holder
 verification/rtdb/evidence/EG-W1-2-holder-lineage-cutover-current.md	eg-multi-holder
 verification/rtdb/evidence/EG-W1-2-holder-lineage.md	eg-multi-holder
+verification/rtdb/evidence/EG-W1-2-route-adapter-query-fixed.md	eg-multi-route
 verification/rtdb/evidence/EG-W1-2-route-cutover-crypt-fixed.md	eg-multi-route
 verification/rtdb/evidence/EG-W1-2-route-cutover-descriptor-fixed.md	eg-multi-route
 verification/rtdb/evidence/EG-W1-2-route-cutover-keeper-repin.md	eg-multi-route
