@@ -270,6 +270,14 @@ private def normalizeIncarnation (text : String) : String :=
 private def decodeIncarnation (text : String) : Except String Incarnation := do
   return ⟨← decodeDigest (normalizeIncarnation text)⟩
 
+private def fitsU64 (value : Nat) : Bool :=
+  decide (value < 2 ^ 64)
+
+private def decodeU64 (row : Json) (field : String) : Except String Nat := do
+  let value ← row.getObjValAs? Nat field
+  guard (fitsU64 value) s!"{field} is out of range"
+  return value
+
 private def decodeIdentity (database : String) (value : Json) : Except String Identity := do
   let name ← value.getObjVal? "name"
   let tagged ← name.getObj?
@@ -279,7 +287,7 @@ private def decodeIdentity (database : String) (value : Json) : Except String Id
   | "object" =>
     let producer ← fields.getObjValAs? String "producer"
     let producer ← decodeIncarnation producer
-    let sequence ← fields.getObjValAs? Nat "sequence"
+    let sequence ← decodeU64 fields "sequence"
     let some text := digestText | throw "object grant has no content digest"
     let digest ← decodeDigest text
     return ⟨.obj ⟨producer, sequence⟩, some digest⟩
@@ -287,14 +295,14 @@ private def decodeIdentity (database : String) (value : Json) : Except String Id
     let domain ← fields.getObjValAs? String "domain"
     guard (normalizeIncarnation domain == database && digestText.isNone) "invalid key domain or digest"
     let domain ← decodeIncarnation domain
-    let generation ← fields.getObjValAs? Nat "generation"
+    let generation ← decodeU64 fields "generation"
     return ⟨.key ⟨domain, generation⟩, none⟩
   | _ => throw "grant must name an object or key"
 
 private def decodeReplicaTrim (row : Json) : Except String Position := do
   let trim ← row.getObjVal? "trim"
   let replica ← trim.getObjVal? "replica"
-  replica.getObjValAs? Position "through"
+  decodeU64 replica "through"
 
 private def decodeSourceTrim (row : Json) : Except String RTDB.Core.Intake := do
   let trim ← row.getObjVal? "trim"
@@ -308,14 +316,14 @@ private def decodeSourceTrim (row : Json) : Except String RTDB.Core.Intake := do
   let point ← source.getObjVal? "through"
   let time ← point.getObjValAs? Int "time"
   let ordinal ← point.getObjValAs? Nat "ordinal"
-  guard (decide (RTDB.Core.tMin ≤ time ∧ time ≤ RTDB.Core.tMax ∧ ordinal < 2 ^ 64))
+  guard (decide (RTDB.Core.tMin ≤ time ∧ time ≤ RTDB.Core.tMax) && fitsU64 ordinal)
     "source trim coordinate is out of range"
   return ⟨src, ⟨time, ordinal⟩⟩
 
 private def decodeSessionCut (row : Json) : Except String Cuts := do
   let first ← row.getObjValAs? Position "first"
   let last ← row.getObjValAs? (Option Position) "last"
-  guard (decide (first < 2 ^ 64) && last.all fun hi => decide (first ≤ hi ∧ hi < 2 ^ 64))
+  guard (fitsU64 first && last.all fun hi => decide (first ≤ hi) && fitsU64 hi)
     "session cut interval is out of range"
   return ⟨first, last⟩
 
@@ -324,8 +332,7 @@ private def decodeSession (change : String) (row : Json) : Except String Edit :=
   let id : Incarnation := ⟨← decodeDigest (← session.getObjValAs? String "identity")⟩
   let renewal ← session.getObjValAs? (Option Nat) "renewal_revision"
   let observed ← session.getObjValAs? (Option Nat) "observed_renewal_revision"
-  guard (renewal.all (fun rev => decide (rev < 2 ^ 64)) &&
-    observed.all (fun rev => decide (rev < 2 ^ 64))) "session renewal revision is out of range"
+  guard (renewal.all fitsU64 && observed.all fitsU64) "session renewal revision is out of range"
   let cuts ← (← session.getObjValAs? (List Json) "cuts").mapM decodeSessionCut
   let coverage : Option SessionCoverage ← match renewal, cuts with
     | none, [] => pure none
@@ -341,10 +348,11 @@ private def decodeSession (change : String) (row : Json) : Except String Edit :=
   return .session id edit
 
 private def decodeCAS (sequence : Nat) (database : String) (row : Json) : Except String CAS := do
-  let expected ← row.getObjValAs? Nat "expected_revision"
-  let replacement ← row.getObjValAs? Nat "replacement_revision"
+  let expected ← decodeU64 row "expected_revision"
+  let replacement ← decodeU64 row "replacement_revision"
   let epoch ← row.getObjValAs? (Option Epoch) "epoch"
-  let head ← row.getObjValAs? Position "head"
+  guard (epoch.all fitsU64) "epoch is out of range"
+  let head ← decodeU64 row "head"
   let change ← row.getObjValAs? String "change"
   let entries ← row.getObjValAs? (List Json) "grants"
   let names ← entries.mapM (decodeIdentity database)
@@ -366,7 +374,7 @@ private def decodeLocal (sequence : Nat) (edit : LocalEdit) (row : Json) :
   let session ← row.getObjValAs? String "session"
   let session ← decodeIncarnation session
   let slot ← row.getObjValAs? Nat "slot_sequence"
-  guard (decide (slot < 2 ^ 64)) "local slot sequence is out of range"
+  guard (fitsU64 slot) "local slot sequence is out of range"
   return ⟨sequence, ⟨session, slot⟩, edit⟩
 
 private def decode (sequence : Nat) (kind : String) (row : Json) : Except String (Option Observation) := do
@@ -380,7 +388,7 @@ private def decode (sequence : Nat) (kind : String) (row : Json) : Except String
   | "reclamation_cas" =>
     return some (.committed database (← decodeCAS sequence database row))
   | "reclamation_grant_readback" =>
-    let revision ← row.getObjValAs? Nat "revision"
+    let revision ← decodeU64 row "revision"
     let actual ← decodeIdentity database (← row.getObjVal? "grant")
     return some (.readback database ⟨sequence, revision, actual⟩)
   | "reclamation_delete_confirmed" =>
@@ -408,7 +416,7 @@ def check (input : String) : Except String Nat := do
       let kind ← (row.getObjValAs? String "event").mapError context
       if kind.startsWith "reclamation_" then
         let schema ← (row.getObjValAs? Nat "schema_version").mapError context
-        let sequence ← (row.getObjValAs? Nat "seq").mapError context
+        let sequence ← (decodeU64 row "seq").mapError context
         (guard (schema == 1 && previous < sequence) "invalid trace schema or sequence").mapError context
         previous := sequence
         if let some observation ← (decode sequence kind row).mapError context then

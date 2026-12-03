@@ -9,14 +9,14 @@ private def database := repeated 'a'
 private def producer := repeated 'b'
 private def content := repeated 'c'
 
-private def object (digest : String := content) : Json :=
+private def object (digest : String := content) (sequence : Nat := 7) : Json :=
   Json.mkObj [("name", Json.mkObj [("object", Json.mkObj
-      [("producer", toJson producer), ("sequence", toJson (7 : Nat))])]),
+      [("producer", toJson producer), ("sequence", toJson sequence)])]),
     ("digest", toJson digest)]
 
-private def key : Json :=
+private def key (generation : Nat := 3) : Json :=
   Json.mkObj [("name", Json.mkObj [("key", Json.mkObj
-      [("domain", toJson database), ("generation", toJson (3 : Nat))])]),
+      [("domain", toJson database), ("generation", toJson generation)])]),
     ("digest", Json.null)]
 
 private def event (sequence : Nat) (kind : String) (payload : List (String × Json)) : String :=
@@ -106,6 +106,36 @@ private def headAt10 := [cas 1 0 2 0 "install", cas 2 1 2 10 "advance_head"]
 
 #guard rejects (headAt10 ++ [trimReplica 3 2 11 8])
   "mutation disagrees with the applied head"
+
+private def counterLimit : Nat := 2 ^ 64
+
+#guard (let max := counterLimit - 1
+  let obj := object (sequence := max)
+  let gen := key max
+  checkRows [cas 1 0 max 0 "install", cas 2 1 max max "advance_head",
+    cas 3 2 max max "grant" [obj, gen], confirm (max - 3) obj, confirm (max - 2) gen,
+    cas (max - 1) 3 max max "settle" [obj], cas max 4 max max "settle" [gen]]).isOk
+
+#guard rejects [cas counterLimit 0 2 0 "install"] "seq is out of range"
+
+#guard rejects [cas 1 counterLimit 2 0 "install"] "expected_revision is out of range"
+
+#guard rejects [cas 1 (counterLimit - 1) 2 0 "install"] "replacement_revision is out of range"
+
+#guard rejects [cas 1 0 counterLimit 0 "install"] "epoch is out of range"
+
+#guard rejects [cas 1 0 2 0 "install", cas 2 1 2 counterLimit "advance_head"] "head is out of range"
+
+#guard rejects (headAt10 ++ [trimReplica 3 2 10 counterLimit]) "through is out of range"
+
+#guard rejects [cas 1 0 2 0 "install",
+  cas 2 1 2 0 "grant" [object (sequence := counterLimit)]] "sequence is out of range"
+
+#guard rejects [cas 1 0 2 0 "install", cas 2 1 2 0 "grant" [key counterLimit]]
+  "generation is out of range"
+
+#guard rejects [cas 1 0 2 0 "install", cas 2 1 2 0 "grant" [object],
+  reportGrant 3 counterLimit] "revision is out of range"
 
 private def sessionCAS (sequence expected : Nat) (change : String) (renewal observed : Option Nat)
     (cuts : List Cuts) (identity : String := producer) (outcome : String := "committed") : String :=
