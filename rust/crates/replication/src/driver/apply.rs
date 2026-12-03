@@ -36,7 +36,7 @@ impl ReplicationDriver {
     /// Native serving decides over the partition's snapshot, so it follows every change to it.
     pub(super) fn rebase_serving(&mut self) -> Result<()> {
         let Some(serving) = &mut self.serving else { return Ok(()); };
-        serving.rebase(self.partition.snapshot(), Arc::clone(self.fold.catalog()))
+        serving.rebase(self.partition.snapshot(), Arc::clone(self.fold.catalog()), Arc::clone(self.fold.meta()))
     }
 
     /// Records may apply out of replica order (held behind an in-flight resolution),
@@ -258,10 +258,14 @@ impl ReplicationDriver {
                                 "A serving result did not advance the source prefix",
                             ));
                         }
+                        // The record stages over the fold's metadata, including what a database operation or a
+                        // format floor changed since the last serving record.
+                        self.rebase_serving()?;
                         let serving = self.serving.as_mut().ok_or_else(serving::unavailable)?;
                         let held = serving.holds_source();
                         let at = crate::open::kernel_position(record.metadata.position, &self.logs)?;
                         let applied = serving.apply_ordered(message, own, at)?;
+                        if let Some(meta) = &applied.meta { self.fold.install_meta(Arc::clone(meta)); }
                         released_source = held && !serving.holds_source();
                         let replies = Arc::clone(&serving.source_replies);
                         let physical = match &applied.staged {

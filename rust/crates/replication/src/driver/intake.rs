@@ -604,7 +604,7 @@ impl ReplicationDriver {
         let classic_authority = self
             .serving
             .as_ref()
-            .map(|serving| serving.classic_write_authority().clone());
+            .map(|_| self.fold.meta().as_ref().clone());
         let leader = self.leader.as_mut().ok_or_else(term_ended)?;
         let mut resolver = leader
             .resolver

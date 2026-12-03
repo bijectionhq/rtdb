@@ -60,7 +60,11 @@ impl CatalogFold {
     }
 
     pub(super) fn catalog(&self) -> &Arc<BoundedCatalog> { &self.head.catalog }
-    pub(super) fn meta(&self) -> &FoldMeta { &self.head.meta }
+    /// The database's one durable `FoldMeta`: what the next cut freezes, and what native serving rebases onto.
+    pub(super) fn meta(&self) -> &Arc<FoldMeta> { &self.head.meta }
+
+    /// Takes the metadata a native serving record folded to, staged over this fold's own metadata.
+    pub(super) fn install_meta(&mut self, meta: Arc<FoldMeta>) { self.head.meta = meta; }
 
     fn raise_format_floor(&mut self, version: u32) {
         self.head.meta = Arc::new(self.head.meta.raise_format_floor(version));
@@ -144,6 +148,9 @@ pub(super) struct FrozenCut {
 }
 
 impl FrozenCut {
+    #[cfg(test)]
+    pub(super) fn meta(&self) -> &Arc<FoldMeta> { &self.meta }
+
     fn capture(hi: TransactionKey, through: Pos, source: SourcePosition, metadata: &FoldMeta) -> Result<Self> {
         let head = metadata.head();
         let basis = Basis::new(head.basis.incarnation(), through.0);
@@ -269,12 +276,7 @@ impl ReplicationDriver {
         let leader = self.leader.as_mut().ok_or_else(term_ended)?;
         if leader.flushing.is_some() { return Ok(()); }
         let Some((through, hi)) = self.fold.head() else { return Ok(()); };
-        let metadata = self
-            .serving
-            .as_ref()
-            .map(|serving| serving.classic_write_authority())
-            .unwrap_or(self.fold.head.meta.as_ref());
-        let cut = FrozenCut::capture(hi, through, self.fold.source_through(hi)?, metadata)?;
+        let cut = FrozenCut::capture(hi, through, self.fold.source_through(hi)?, &self.fold.head.meta)?;
         let frozen = self.partition.freeze()?;
         if frozen.hi() != hi { return Err(invalid("The frozen cut is not the newest read-back transaction")); }
         let catalog = Arc::clone(&self.fold.head.catalog);

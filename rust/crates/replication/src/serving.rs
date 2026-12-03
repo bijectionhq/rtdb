@@ -316,6 +316,8 @@ impl SourceReplies {
 pub(crate) struct AppliedRecord {
     pub(crate) reply: Option<(SourcePosition, Result<Receipt>)>,
     pub(crate) staged: Option<Arc<StagedWrite>>,
+    /// The fold metadata after a record that published, for the driver's fold to take.
+    pub(crate) meta: Option<Arc<FoldMeta>>,
 }
 
 /// Native transactions in default mode.
@@ -536,7 +538,7 @@ impl NativeServing {
             if self.durable().recover_pending().is_some() { return Err(invalid()); }
             let reply = serde_json::from_slice(&frame[1..]).map_err(|_| invalid())?;
             if own { self.pending_replies = self.pending_replies.checked_sub(1).ok_or_else(invalid)?; }
-            return Ok(AppliedRecord { reply: Some((source, reply)), staged: None });
+            return Ok(AppliedRecord { reply: Some((source, reply)), staged: None, meta: None });
         }
 
         let (position, source, bytes) = decode(frame)?;
@@ -560,17 +562,19 @@ impl NativeServing {
         let Some(receipt) = applied.receipt else {
             if installed.is_some() || terminal || self.fold.recover_pending().is_none() { return Err(invalid()); }
             self.timed_source = source;
-            return Ok(AppliedRecord { reply: None, staged: None });
+            return Ok(AppliedRecord { reply: None, staged: None, meta: None });
         };
         self.timed_source = None;
         if installed != source || receipt.basis.position() != position { return Err(invalid()); }
         self.record_batch(ChangedBatch { cut: self.fold.cut(), previous });
-        Ok(AppliedRecord { reply: source.map(|source| (source, Ok(receipt))), staged: applied.staged })
+        let meta = Some(Arc::clone(&self.fold.head().meta));
+        Ok(AppliedRecord { reply: source.map(|source| (source, Ok(receipt))), staged: applied.staged, meta })
     }
 
-    /// Moves both states onto the partition's current snapshot and catalog; their cut and metadata are unchanged.
-    pub(crate) fn rebase(&mut self, snapshot: Snapshot, catalog: Arc<BoundedCatalog>) -> Result<()> {
-        let head = HeadState { snapshot, catalog, meta: Arc::clone(&self.fold.head().meta) };
+    /// Moves both states onto the partition's current snapshot and catalog and the driver's fold metadata, which is
+    /// the durable one; their cut is unchanged.
+    pub(crate) fn rebase(&mut self, snapshot: Snapshot, catalog: Arc<BoundedCatalog>, meta: Arc<FoldMeta>) -> Result<()> {
+        let head = HeadState { snapshot, catalog, meta };
         if let Some(pipeline) = &mut self.pipeline
             && pipeline.durable().cut() == self.fold.cut()
         {
@@ -654,8 +658,6 @@ impl NativeServing {
 
     /// A native decision is waiting for read-back; a Classic write must not order ahead of it.
     pub(crate) fn main_write_pending(&self) -> bool { !self.pending.is_empty() }
-
-    pub(crate) fn classic_write_authority(&self) -> &FoldMeta { &self.durable().head().meta }
 }
 
 async fn project_receipt(

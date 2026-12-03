@@ -687,6 +687,43 @@ async fn a_format_floor_above_this_build_stops_the_reader_and_a_supported_one_is
 }
 
 #[tokio::test]
+async fn with_native_serving_attached_a_flush_freezes_the_folds_attached_databases_and_format_floor() {
+    use crate::logs::{DecodedReplica, ReplicaFrameAttestation};
+    use crate::serving::NativeServingAuthority;
+    use rtdb_format::envelope::chained::{ChainedBody, ChainedReplicaFrame};
+
+    let mut fixture = fixture(ReplicationConfig { may_lead: false, idle_heartbeat: false, ..Default::default() }, 1 << 27).await;
+    let (operation, _called, finish) = hold_catalog_effect(&mut fixture);
+    let (_, _receipt, record) = queued_attach_readback(&mut fixture, &operation, SourcePosition(0)).await;
+    let serving = fixture.driver.attach_native_serving(fixture.handle.clone(), NativeServingAuthority { incarnation: [7; 16], checkpoints: None })
+        .await.unwrap();
+    finish.send(Ok(())).unwrap();
+    tokio::time::timeout(Duration::from_secs(5), fixture.driver.consume(record)).await.unwrap().unwrap();
+
+    let floor = ChainedReplicaFrame {
+        header: fixture.driver.fold.header(), term: Term(9), sequence: TermSequence(1),
+        body: ChainedBody::FormatFloor { version: rtdb_format::FORMAT_VERSION },
+    };
+    let floor = LogRecord::new(LogMetadata { offset: LogOffset(1), timestamp: Timestamp(1) }, floor.encode().unwrap().into());
+    let attestation = ReplicaFrameAttestation { digest: [1; 32], authenticated: None };
+    let DecodedReplica::Kernel(floor) = fixture.driver.logs.decode_readback(floor, Some(attestation), None, None, None).unwrap() else {
+        panic!("expected a kernel frame");
+    };
+    fixture.driver.apply_kernel(floor).await.unwrap();
+
+    fixture.driver.rebase_serving().unwrap();
+    let viewed = serving.view.borrow().head.meta.clone();
+    assert_eq!(viewed.attached_databases().map(|(name, _)| name).collect::<Vec<_>>(), ["secondary"], "serving reads the fold's metadata");
+
+    fixture.driver.start_flush().unwrap();
+    let Some(super::Flushing::Writing { cut, .. }) = &fixture.driver.leader.as_ref().unwrap().flushing else { panic!("expected a flush") };
+    let restored = fixture.driver.fold.catalog().with_fold_meta(cut.meta()).unwrap().fold_meta().unwrap().unwrap();
+    assert_eq!(restored.attached_databases().map(|(name, _)| name).collect::<Vec<_>>(), ["secondary"]);
+    assert_eq!(restored.format_floor(), rtdb_format::FORMAT_VERSION);
+    fixture.driver.demote().await.unwrap();
+}
+
+#[tokio::test]
 async fn a_committed_attach_enters_the_fold_metadata_that_checks_later_operations() {
     let mut fixture = fixture(ReplicationConfig { may_lead: false, idle_heartbeat: false, ..Default::default() }, 1 << 27).await;
     let (operation, _called, finish) = hold_catalog_effect(&mut fixture);
