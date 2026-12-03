@@ -117,6 +117,8 @@ The default-mode engine rotates and destroys key generations using its ledger-de
 Multi seals objects under publication keyrings and makes retired pages unreadable by puncturing their derivation seeds.
 Multi's physical bound includes the lifetime of copies of those keyrings and their opened plaintext. link:../../rust/crates/storage/src/sealing/keyrings.rs[Keyring leases] · link:../../rust/crates/storage/src/sealing/plaintext_cache.rs[Plaintext cache]
 The platform supplies the keys.
+The newer Logkeeper deployment opens the domain key home for segment epoch keys and selects the domain from the keeper certificate's cell.
+The release gate has to preserve the same key identity through the RTDB and keeper cutover, including a reopen after key settlement. link:https://github.com/bijectionhq/logkeeper/commit/182ff4f5b28f64be591b980c95967235e13de0c7[Keeper key-home contract]
 Default-mode physical erasure requires sealed log frames.
 Disposal applies the corresponding bound to the whole incarnation, accounting for keys retained by sharing forks.
 The engine records an erasure receipt in a system batch.
@@ -189,6 +191,9 @@ The live proof must bind both roots, the selected cap, and the mapping from the 
 The newer Logkeeper contract can name a parent's fresh flush root and its cap.
 It checks the named parent root at adoption and first wake, and rejects inherited proof positions above the cap.
 RTDB's pinned adapter still needs that contract and an exact root fetch after restart. link:https://github.com/bijectionhq/logkeeper/commit/e78fef07c3f6cb9c83cfec194ce00d218b0528b4[Checked fork cap] · link:https://github.com/bijectionhq/logkeeper/commit/a3792c17e31e0d7cc783024a1a41ebc80e06e6dd[Adoption and wake checks]
+Under that contract, a durable root has its own signature context.
+To prove an inherited frame below a checkpoint, the verifier fetches the named flush root and proceeds through its authenticated basis, subject to the caller's read floor.
+RTDB must persist that flush basis and supply the retained roots and floor to the verifier. link:https://github.com/bijectionhq/logkeeper/commit/dfcb56092b3a060c95759a66de982077270cb734[Durable seal domain] · link:https://github.com/bijectionhq/logkeeper/commit/9725cb3af69719a8c9b342e47ae5941944425fec[Checkpointed inherited proof]
 The RTDB release gate needs that verifier applied to the original frame and admitted cut, with a changed parent-root control and a case that reads an inherited frame after the parent's head advances. link:https://github.com/bijectionhq/logkeeper/commit/71f950dc0b525a6206dcf3d55199361ea9b853bd[Head-anchored inclusion] · link:https://github.com/bijectionhq/logkeeper/commit/c2e5905e6410cbf9dacf81241e8b675be096d768[Inherited-record inclusion]
 
 G19.4 Label-scoped noninterference::
