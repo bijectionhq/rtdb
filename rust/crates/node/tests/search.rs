@@ -1386,7 +1386,7 @@ async fn verify_ranked_snapshot_with_mixed_search_formats() {
     let catalog = catalog.without_artefacts(&table, [(earlier.key.clone(), record.clone())]);
     assert!(catalog.current_tries(&table).into_iter().any(|trie| trie.artefacts.iter().any(|record| record.encoding().ends_with("f14"))));
     let mixed = Snapshot::new(Arc::new(catalog), Arc::new(pinned.table_catalog().clone()),
-        Arc::new(LiveIndex::new(pinned.through(), pinned.tx_basis(), Default::default())), pinned.lineage_keys().clone());
+        Arc::new(LiveIndex::new(pinned.tx_basis(), Default::default())), pinned.lineage_keys().clone());
     let input = CatalogSnapshot::new("xtdb", std::collections::BTreeMap::from([("xtdb".into(), DatabaseSnapshot {
         partitions: vec![mixed], storage: Arc::clone(database.storage()),
     })]), false).unwrap();
@@ -2026,8 +2026,9 @@ async fn native_search_rebuilds_from_the_retained_log_after_loss_of_postings_and
     database.build_artefacts().await.unwrap();
     let catalog = database.trie_catalog();
     for trie in &removed {
+        let through = i64::try_from(trie.through().0).unwrap();
         assert!(catalog.search_runs(&table).any(|run| run.source_receipt.as_ref().is_some_and(|receipt|
-            receipt.checkpoint_boundary() == -1 && receipt.blocks.contains(&trie.through().0))));
+            receipt.checkpoint_boundary() == -1 && receipt.blocks.contains(&through))));
     }
     let reads = runtime.logical_run_reads();
     assert_eq!(ids(rows(session.query_sql(ranked, vec![]).await.unwrap()).await), [1]);

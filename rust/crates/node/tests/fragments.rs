@@ -134,8 +134,13 @@ async fn populate(node: &Node, session: &mut NativeSession) {
     execute(session, TxOp::Sql { sql: "UPDATE orders SET total = 0 WHERE _id BETWEEN 100 AND 130".into(), args: None }).await;
     execute(session, TxOp::Sql { sql: "UPDATE orders SET total = total + 0.5 WHERE _id % 7 = 0".into(), args: None }).await;
     let database = node.catalog().database(DATABASE).unwrap();
+    let through = u64::try_from(database.snapshot().tx_basis().unwrap().tx_id.0).unwrap();
     database.flush().await.unwrap();
-    tokio::time::timeout(Duration::from_secs(10), async { while database.status().adopted_block.is_none() { tokio::time::sleep(Duration::from_millis(5)).await; } }).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while !database.status().root_published.is_some_and(|root| root.root_publish.through.0 >= through) {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }).await.unwrap();
     execute(session, put(node, "orders", (600..700).map(order).collect())).await;
     execute(session, TxOp::Sql { sql: "UPDATE orders SET note = 'tail' WHERE _id BETWEEN 200 AND 260".into(), args: None }).await;
     execute(session, TxOp::Sql { sql: "DELETE FROM items WHERE qty = 0".into(), args: None }).await;
