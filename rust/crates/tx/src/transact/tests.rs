@@ -872,6 +872,7 @@ fn fact_scan_stops_at_uncertified_contributions_and_keeps_the_serving_fence() {
     let [Op::Store(other_append)] = other_carrier.ops.as_mut_slice() else { panic!("expected a Store publication"); };
     other_append.writes[1] = stamped(fact_pointer.clone(), vec![1, b'X']);
     assert_eq!(refused(&state, &other_carrier, 2, 20), "rtdb.store/closure-contribution");
+    let mut markerless = state.clone();
     commit(&mut state, 2, &original);
 
     let close = admit(request(6, vec![Op::StoreCloses {
@@ -887,6 +888,53 @@ fn fact_scan_stops_at_uncertified_contributions_and_keeps_the_serving_fence() {
     assert!(pending.decide_closure_scan(route, writer, Timestamp(50)).unwrap().is_none());
     assert_eq!(pending.durable().index().head(), incomplete_head);
     assert_eq!(pending.next_position(), 5);
+
+    let mut no_index = marker.clone();
+    let DeriveMode::Replace { entries, .. } = &mut no_index.mode else { unreachable!() };
+    entries.clear();
+    commit(&mut markerless, 2, &put(8, vec![no_index.encode()]));
+    commit(&mut markerless, 3, &put(9, vec![no_index.encode()]));
+    commit(&mut markerless, 4, &close);
+    let mut markerless_pipeline = TransactPipeline::new(markerless.clone(), 5, 1).unwrap();
+    let Some(Decision::Append { position: 5, record }) = markerless_pipeline.decide_closure_scan(route, writer, Timestamp(50)).unwrap()
+        else { panic!("expected certified zero-marker publications"); };
+    let TransactionRecord::Tx(scanned) = TransactionRecord::decode(&record).unwrap() else { panic!("expected scan transaction"); };
+    assert_eq!(address_close::scan::scanned_count(&scanned), 2);
+    assert!(scanned.effects.iter().all(|effect| matches!(effect, BranchEffect::Write { event, .. } if event.image.is_some())));
+    markerless.apply(5, TransactionRecord::Tx(scanned)).unwrap();
+    markerless_pipeline.acknowledge(5).unwrap();
+    assert_eq!(markerless.encode_binary_checkpoint().unwrap(), markerless_pipeline.durable().encode_binary_checkpoint().unwrap());
+
+    let mut history = state.clone();
+    commit(&mut history, 3, &put(8, vec![marker.encode()]));
+    let mut changed = marker.clone();
+    let DeriveMode::Replace { entries, .. } = &mut changed.mode else { unreachable!() };
+    let later_path = [route.place_prefix(17).as_slice(), &[9; 16], &[0, 1], &[4, 0, 1], &carrier, &[0, 1]].concat();
+    entries[0].identity = later_path.clone();
+    commit(&mut history, 4, &put(9, vec![changed.encode()]));
+    commit(&mut history, 5, &close);
+    let mut history_pipeline = TransactPipeline::new(history.clone(), 6, 1).unwrap();
+    let Some(Decision::Append { position: 6, record }) = history_pipeline.decide_closure_scan(route, writer, Timestamp(60)).unwrap()
+        else { panic!("expected the complete original marker history"); };
+    let TransactionRecord::Tx(scanned) = TransactionRecord::decode(&record).unwrap() else { panic!("expected scan transaction"); };
+    assert_eq!(address_close::scan::scanned_count(&scanned), 3);
+    let changed_stamp = StoreStamp { micros: 40, version: 4 }.encode();
+    let expected = BTreeSet::from([
+        derive::stamped_key(&path, &StoreStamp { micros: 20, version: 2 }.encode(), derive::DERIVE_ORDINAL_BASE),
+        derive::stamped_key(&path, &changed_stamp, derive::DERIVE_ORDINAL_BASE),
+        derive::stamped_key(&later_path, &changed_stamp, derive::DERIVE_ORDINAL_BASE + 1),
+    ]);
+    let retired: BTreeSet<Vec<u8>> = scanned.effects.iter().filter_map(|effect| match effect {
+        BranchEffect::Write { event, .. } if event.image.is_none() => match &event.id {
+            EntityId::Binary(key) => Some(key.clone()),
+            _ => None,
+        },
+        _ => None,
+    }).collect();
+    assert_eq!(retired, expected);
+    history.apply(6, TransactionRecord::Tx(scanned)).unwrap();
+    history_pipeline.acknowledge(6).unwrap();
+    assert_eq!(history.encode_binary_checkpoint().unwrap(), history_pipeline.durable().encode_binary_checkpoint().unwrap());
 
     commit(&mut state, 3, &close);
     let mut pipeline = TransactPipeline::new(state.clone(), 4, 1).unwrap();

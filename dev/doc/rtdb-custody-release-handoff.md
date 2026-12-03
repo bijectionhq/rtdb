@@ -485,6 +485,7 @@ For `fact_close_derivative_retirement_page`, the signed provider request carries
 The first Original close freezes its complete route roster in the same append as the close marker, policy and queue entries.
 RTDB checks the canonical roster and each declared queue point at the same retained cut before contacting the provider.
 An exhausted native marker page advances its route even when empty, and derivative retirement still requires the separate signed generation census.
+Each supported Root posting occurrence retains a receiver-owned certificate of its exact manifest emissions, including an explicit empty derive, a reused posting, and a replacement's departure and entry.
 The roster digest is SHA-256 over `bijection.owned.fact-close-routes.v1` followed by a zero byte, then each sorted route's raw partition, world and relation (16 bytes each).
 The provider authenticates that exact Original close and the frozen inventory across every requested route at that cut, then reads each publication's serving exclusion and key destruction terminal.
 The provider signs `null` while evidence is pending, or returns `request`, `generation_count`, `inventory_sha256`, `keys` and `exhausted`.

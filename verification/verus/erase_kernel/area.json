@@ -5,6 +5,10 @@
     "--crate-type=lib"
   ],
   "required_functions": {
+    "proof::marker_emission::admits_marker_emission": "rust/crates/tx/src/transact/address_close/marker/emission.rs",
+    "proof::marker_emission::native_marker_value": "rust/crates/tx/src/transact/address_close/marker/emission.rs",
+    "proof::a_marker_manifest_counts_actual_emissions": "verification/verus/erase_kernel/proof.rs",
+    "proof::a_present_departure_marker_differs_from_an_absent_write": "verification/verus/erase_kernel/proof.rs",
     "proof::marker_scan_page::admits_marker_scan_page": "rust/crates/tx/src/transact/address_close/scan/page.rs",
     "proof::an_empty_marker_scan_is_terminal_only": "verification/verus/erase_kernel/proof.rs",
     "proof::a_marker_scan_continuation_needs_the_exact_last_key": "verification/verus/erase_kernel/proof.rs",
@@ -41,6 +45,38 @@
     "proof::recovered_census_keeps_the_closing_store_cut_and_the_older_cut_distinct": "verification/verus/erase_kernel/proof.rs"
   },
   "controls": {
+    "accept_a_marker_manifest_omitting_an_emission": {
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/address_close/marker/emission.rs",
+          "find": "    planned <= MAX_PLANNED_MARKERS && emitted <= MAX_EMITTED_MARKERS && emitted == listed",
+          "replace": "    planned <= MAX_PLANNED_MARKERS && emitted <= MAX_EMITTED_MARKERS"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/address_close/marker/emission.rs",
+          "function": "admits_marker_emission",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "accept_an_absent_marker_as_a_departure": {
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/address_close/marker/emission.rs",
+          "find": "    let Some(bytes) = value else { return false };",
+          "replace": "    let Some(bytes) = value else { return true };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/address_close/marker/emission.rs",
+          "function": "native_marker_value",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "stall_an_exhausted_empty_marker_scan": {
       "mutate": [
         {

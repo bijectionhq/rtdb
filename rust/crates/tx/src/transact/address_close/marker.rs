@@ -15,9 +15,11 @@ const INDEX_FAMILY: u8 = 17;
 const EVENTS: u8 = 2;
 const DERIVED: u8 = 4;
 const MAX_CARRIER_BYTES: usize = 4096;
-const MAX_MARKERS: usize = 8;
+mod emission;
+use emission::{MAX_EMITTED_MARKERS, admits_marker_emission, native_marker_value};
+
 const MAX_MARKER_KEY_BYTES: usize = 4096;
-const MAX_MANIFEST_BYTES: usize = (2 * MAX_MARKERS + 1) * MAX_MARKER_KEY_BYTES;
+const MAX_MANIFEST_BYTES: usize = (MAX_EMITTED_MARKERS + 1) * MAX_MARKER_KEY_BYTES;
 type OrderedPosition = [u8; 24];
 type ByteWrite = (Vec<u8>, Option<Vec<u8>>);
 
@@ -118,7 +120,7 @@ impl<'a> ContributionKey<'a> {
         let Some(certificate) = view.row(&table, &certificate_id, at) else { return Ok(None); };
         let evidence: MarkerPublication = encoding::decode(original_value(certificate, written).ok_or_else(invalid_record)?)
             .map_err(|_| invalid_record())?;
-        if self.route.world != ROOT || !(1..=MAX_MARKERS).contains(&usize::from(evidence.count)) {
+        if self.route.world != ROOT || usize::from(evidence.count) > MAX_EMITTED_MARKERS {
             return Err(invalid_record());
         }
         let stamp: [u8; 16] = self.position[..16].try_into().map_err(|_| invalid_record())?;
@@ -137,15 +139,12 @@ impl<'a> ContributionKey<'a> {
         let place = self.route.place_prefix(INDEX_FAMILY);
         let mut retire = Vec::new();
         for key in keys {
-            let Some(identity) = key.len().checked_sub(24).and_then(|end| key.get(..end)) else { return Err(invalid_record()); };
-            if !marker_identity(identity, &place, &carrier_segment)
-                || !emitted_marker(&key, identity, &stamp, evidence.manifest_ordinal)
-            {
+            if !emitted_marker(&key, &place, &carrier_segment, &stamp, evidence.manifest_ordinal) {
                 return Err(invalid_record());
             }
             let id = EntityId::Binary(key);
             let Some(current) = view.row(&table, &id, at) else { continue; };
-            if original_value(current, written) != Some(&[1][..]) {
+            if !native_marker_value(original_value(current, written)) {
                 return Ok(None);
             }
             let EntityId::Binary(key) = id else { unreachable!("The marker key is Binary"); };
@@ -194,7 +193,7 @@ struct MarkerPublication {
 
 struct Recorded {
     manifest: Vec<u8>,
-    keys: Vec<Vec<u8>>,
+    writes: Vec<derive::EmittedWrite>,
     evidence: MarkerPublication,
 }
 
@@ -245,26 +244,28 @@ impl<'a> MarkerPublications<'a> {
         let Some(line) = self.lines.get_mut(&derive.manifest_prefix) else { return; };
         let DeriveMode::Replace { entries, .. } = &derive.mode else { return; };
         if !matches!(derive.levels.as_slice(), [level] if level.prefix == derive.manifest_prefix && level.through.is_none())
-            || *previous != Manifest::empty() || !(1..=MAX_MARKERS).contains(&entries.len())
-            || applied.writes.len() != entries.len() || applied.manifest.written_keys.len() != entries.len()
+            || previous.closed || applied.manifest.closed
+            || !admits_marker_emission(entries.len(), applied.writes.len(), applied.manifest.written_keys.len())
             || applied.manifest.encoded_len() > MAX_MANIFEST_BYTES
         {
             return;
         }
         let encoded_stamp = stamp.encode();
-        let simple = entries.iter().zip(&applied.writes).zip(&applied.manifest.written_keys).all(|((entry, write), key)| {
+        let simple = entries.iter().all(|entry| {
             entry.kind == EntryKind::Marker && entry.enter_value.as_slice() == [1] && entry.leave_value.is_empty()
                 && entry.key_stamp.is_none() && entry.key_instants.is_empty() && entry.value_instants.is_empty()
                 && marker_identity(&entry.identity, &line.index, &line.carrier_segment)
-                && write.value.as_deref() == Some(&[1][..]) && write.key == *key
-                && emitted_marker(key, &entry.identity, &encoded_stamp, manifest_ordinal)
         });
-        if !simple { return; }
-        let keys = applied.manifest.written_keys.clone();
-        let Some(digest) = key_digest(&keys) else { return; };
+        let exact = applied.writes.iter().zip(&applied.manifest.written_keys).all(|(write, key)| {
+            native_marker_value(write.value.as_deref()) && write.key == *key
+                && emitted_marker(key, &line.index, &line.carrier_segment, &encoded_stamp, manifest_ordinal)
+        });
+        if !simple || !exact { return; }
+        let keys = &applied.manifest.written_keys;
+        let Some(digest) = key_digest(keys) else { return; };
         let manifest = derive::stamped_key(&derive.manifest_prefix, &encoded_stamp, manifest_ordinal);
         let evidence = MarkerPublication { manifest_ordinal, count: keys.len() as u8, emitted_keys: digest };
-        line.recording = Some(Recorded { manifest, keys, evidence });
+        line.recording = Some(Recorded { manifest, writes: applied.writes.clone(), evidence });
     }
 
     pub(in crate::transact) fn writes(self, derived: &[ByteWrite], plain: &[ByteWrite], bounds: &BTreeMap<Vec<u8>, i64>, stamp: StoreStamp)
@@ -273,9 +274,9 @@ impl<'a> MarkerPublications<'a> {
         if self.lines.values().all(|line| line.recording.is_none()) { return Ok(Vec::new()); }
         let mut occurrences = BTreeMap::new();
         for (key, value) in derived.iter().chain(plain) {
-            let updates = occurrences.entry(key.as_slice()).or_insert((0usize, false));
+            let updates = occurrences.entry(key.as_slice()).or_insert((0usize, None));
             updates.0 += 1;
-            updates.1 = value.is_some();
+            updates.1 = value.as_deref();
         }
         let mut events = BTreeMap::new();
         for (key, _) in plain {
@@ -287,11 +288,13 @@ impl<'a> MarkerPublications<'a> {
         for line in self.lines.into_values() {
             let Some(actual) = line.recording else { continue; };
             let event = [line.event_prefix.as_slice(), &stamp.encode(), &line.pointers[0].position[16..]].concat();
-            let one_event = events.get(line.event_prefix.as_slice()) == Some(&1)
-                && occurrences.get(event.as_slice()) == Some(&(1, true));
-            if !one_event || std::iter::once(&actual.manifest).chain(&actual.keys).any(|key| {
-                occurrences.get(key.as_slice()) != Some(&(1, true)) || bounds.contains_key(key)
-            }) {
+            let one_put = |key: &[u8]| matches!(occurrences.get(key), Some((1, Some(_))));
+            if events.get(line.event_prefix.as_slice()) != Some(&1) || !one_put(&event)
+                || !one_put(&actual.manifest) || bounds.contains_key(&actual.manifest)
+                || actual.writes.iter().any(|write| {
+                    occurrences.get(write.key.as_slice()).copied() != Some((1, write.value.as_deref()))
+                        || bounds.contains_key(&write.key)
+                }) {
                 continue;
             }
             let raw = encoding::encode(&actual.evidence).map_err(|_| invalid_record())?;
@@ -308,11 +311,12 @@ fn marker_identity(key: &[u8], place: &[u8], carrier: &[u8]) -> bool {
     &rest[values..] == carrier
 }
 
-fn emitted_marker(key: &[u8], identity: &[u8], stamp: &[u8; 16], manifest: u64) -> bool {
-    if key.len() > MAX_MARKER_KEY_BYTES { return false; }
-    let Some(position) = key.strip_prefix(identity).and_then(|bytes| <OrderedPosition>::try_from(bytes).ok()) else { return false; };
-    let emitted = ordinal(&position);
-    position[..16] == *stamp && derive::DERIVE_ORDINAL_BASE <= emitted && emitted < manifest
+fn emitted_marker(key: &[u8], place: &[u8], carrier: &[u8], stamp: &[u8; 16], manifest: u64) -> bool {
+    let Some((identity, position)) = key.len().checked_sub(24).and_then(|end| key.split_at_checked(end)) else { return false; };
+    let position: &OrderedPosition = position.try_into().expect("Fixed marker position width");
+    let emitted = ordinal(position);
+    key.len() <= MAX_MARKER_KEY_BYTES && marker_identity(identity, place, carrier)
+        && position[..16] == *stamp && derive::DERIVE_ORDINAL_BASE <= emitted && emitted < manifest
 }
 
 fn key_digest(keys: &[Vec<u8>]) -> Option<[u8; 32]> {

@@ -6,12 +6,28 @@ mod retired_cut;
 mod retirement_page;
 #[path = "../../../rust/crates/tx/src/transact/address_close/scan/page.rs"]
 mod marker_scan_page;
+#[path = "../../../rust/crates/tx/src/transact/address_close/marker/emission.rs"]
+mod marker_emission;
 #[path = "../../../rust/crates/reclaim/src/erase.rs"]
 mod production;
 
 use vstd::prelude::*;
 
 verus! {
+
+fn a_marker_manifest_counts_actual_emissions() {
+    let no_change = marker_emission::admits_marker_emission(1, 0, 0);
+    let replaced = marker_emission::admits_marker_emission(1, 2, 2);
+    let omitted = marker_emission::admits_marker_emission(1, 2, 1);
+    assert(no_change && replaced && !omitted);
+}
+
+fn a_present_departure_marker_differs_from_an_absent_write() {
+    let empty: &[u8] = &[];
+    let departure = marker_emission::native_marker_value(Some(empty));
+    let absent = marker_emission::native_marker_value(None);
+    assert(departure && !absent);
+}
 
 fn an_empty_marker_scan_is_terminal_only() {
     let exhausted = marker_scan_page::admits_marker_scan_page(0, false, false);
