@@ -3085,15 +3085,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "itertools"
-version = "0.15.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8b4baf93f58d4425749ca49a51c50ebab072c5df6994d08fed93541c331481dc"
-dependencies = [
- "either",
-]
-
-[[package]]
 name = "itoa"
 version = "1.0.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3213,7 +3204,7 @@ dependencies = [
 [[package]]
 name = "journal-contract"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=978bc8c8eb8398e5ee8724abc07050c3ada99f19#978bc8c8eb8398e5ee8724abc07050c3ada99f19"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=6029404645cab9dcc987e2e5c5989b21878d7ff6#6029404645cab9dcc987e2e5c5989b21878d7ff6"
 dependencies = [
  "bytes",
  "serde",
@@ -3223,20 +3214,9 @@ dependencies = [
 [[package]]
 name = "journal-contract"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=6029404645cab9dcc987e2e5c5989b21878d7ff6#6029404645cab9dcc987e2e5c5989b21878d7ff6"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=e685143afad3b9a589731ca1e8f5a3e15a67f618#e685143afad3b9a589731ca1e8f5a3e15a67f618"
 dependencies = [
  "bytes",
- "serde",
- "sha2 0.10.9",
-]
-
-[[package]]
-name = "journal-history"
-version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=978bc8c8eb8398e5ee8724abc07050c3ada99f19#978bc8c8eb8398e5ee8724abc07050c3ada99f19"
-dependencies = [
- "journal-contract 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=978bc8c8eb8398e5ee8724abc07050c3ada99f19)",
- "ring",
  "serde",
  "sha2 0.10.9",
 ]
@@ -3248,6 +3228,17 @@ source = "git+https://github.com/bijectionhq/logkeeper.git?rev=6029404645cab9dcc
 dependencies = [
  "journal-contract 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=6029404645cab9dcc987e2e5c5989b21878d7ff6)",
  "ring",
+ "sha2 0.10.9",
+]
+
+[[package]]
+name = "journal-history"
+version = "0.1.0"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=e685143afad3b9a589731ca1e8f5a3e15a67f618#e685143afad3b9a589731ca1e8f5a3e15a67f618"
+dependencies = [
+ "journal-contract 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=e685143afad3b9a589731ca1e8f5a3e15a67f618)",
+ "ring",
+ "serde",
  "sha2 0.10.9",
 ]
 
@@ -3429,7 +3420,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 [[package]]
 name = "logkeeper"
 version = "0.2.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=978bc8c8eb8398e5ee8724abc07050c3ada99f19#978bc8c8eb8398e5ee8724abc07050c3ada99f19"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=e685143afad3b9a589731ca1e8f5a3e15a67f618#e685143afad3b9a589731ca1e8f5a3e15a67f618"
 dependencies = [
  "aws-config",
  "aws-sdk-s3",
@@ -3437,8 +3428,8 @@ dependencies = [
  "crc32fast",
  "fs2",
  "futures",
- "journal-contract 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=978bc8c8eb8398e5ee8724abc07050c3ada99f19)",
- "journal-history 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=978bc8c8eb8398e5ee8724abc07050c3ada99f19)",
+ "journal-contract 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=e685143afad3b9a589731ca1e8f5a3e15a67f618)",
+ "journal-history 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=e685143afad3b9a589731ca1e8f5a3e15a67f618)",
  "libc",
  "parking_lot",
  "prost",
@@ -3876,7 +3867,7 @@ dependencies = [
  "httparse",
  "humantime",
  "hyper 1.12.0",
- "itertools 0.14.0",
+ "itertools",
  "md-5 0.10.6",
  "parking_lot",
  "percent-encoding",
@@ -4311,7 +4302,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b6e4d69d0fa3e7f6f9cf6b53a0e83e4fc99ba3586f65ce166cff30bd13bb4ad2"
 dependencies = [
  "heck",
- "itertools 0.15.0",
+ "itertools",
  "log",
  "multimap",
  "petgraph",
@@ -4330,7 +4321,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1ad9c5423459fa2f729b8d9235fab810aa29628b171467744fc86d21460ad70d"
 dependencies = [
  "anyhow",
- "itertools 0.15.0",
+ "itertools",
  "proc-macro2",
  "quote",
  "syn 2.0.119",
@@ -5075,7 +5066,7 @@ dependencies = [
  "bytes",
  "ciborium",
  "futures",
- "journal-contract 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=978bc8c8eb8398e5ee8724abc07050c3ada99f19)",
+ "journal-contract 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=e685143afad3b9a589731ca1e8f5a3e15a67f618)",
  "prost",
  "ring",
  "rtdb-crypt",
@@ -5408,10 +5399,10 @@ name = "rtdb-journal-logkeeper"
 version = "0.1.0"
 dependencies = [
  "bytes",
- "journal-contract 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=978bc8c8eb8398e5ee8724abc07050c3ada99f19)",
  "journal-contract 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=6029404645cab9dcc987e2e5c5989b21878d7ff6)",
- "journal-history 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=978bc8c8eb8398e5ee8724abc07050c3ada99f19)",
+ "journal-contract 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=e685143afad3b9a589731ca1e8f5a3e15a67f618)",
  "journal-history 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=6029404645cab9dcc987e2e5c5989b21878d7ff6)",
+ "journal-history 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=e685143afad3b9a589731ca1e8f5a3e15a67f618)",
  "logkeeper",
  "rtdb-fold",
  "rtdb-identity",
@@ -5593,7 +5584,7 @@ dependencies = [
  "chrono-tz",
  "futures",
  "hex",
- "journal-contract 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=978bc8c8eb8398e5ee8724abc07050c3ada99f19)",
+ "journal-contract 0.1.0 (git+https://github.com/bijectionhq/logkeeper.git?rev=e685143afad3b9a589731ca1e8f5a3e15a67f618)",
  "parking_lot",
  "prost",
  "prost-types",
@@ -7040,7 +7031,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",

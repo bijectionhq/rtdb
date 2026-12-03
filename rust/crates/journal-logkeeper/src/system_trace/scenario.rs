@@ -15,7 +15,7 @@ use signed_logkeeper::stream::testing::dst::{
 use tokio::runtime::Builder;
 
 use super::{Limits, Session, StreamRole, Trace, Traced};
-use crate::{Durability, Epoch, Genesis, Journal, Keepers, LogSpec, Lsn, Mode, Reader, Tenure};
+use crate::{Durability, Epoch, Genesis, Journal, Keepers, LogSpec, Lsn, Mode, Reader, Record, Tenure};
 
 mod application;
 mod fixture;
@@ -174,7 +174,7 @@ async fn run_control(
         .map_err(io::Error::other)?;
     let payload = Bytes::copy_from_slice(&seed.to_be_bytes());
     let size = journal
-        .append(stream, epoch, Lsn(1), vec![payload.clone()], None)
+        .append(stream, epoch, Lsn(1), vec![Record::plain(payload.clone())], None)
         .await
         .result
         .map_err(io::Error::other)?;
@@ -293,7 +293,7 @@ fn scheduled_keeper_handoff_replays_a_lost_reply_and_terminal_head() -> io::Resu
 async fn directed_handoff(effects: Io) -> io::Result<crate::Page> {
     use rtdb_tenure::port::{ClaimRefusal, Epoch as TenureEpoch, FencedLog, Pos};
 
-    use crate::{JournalError, Record};
+    use crate::JournalError;
 
     let fixture = fixture::Fixture::start(effects).await?;
     let (owner, writer) = fixture.session(WRITER, "writers");
@@ -391,7 +391,7 @@ fn scheduled_custody_preserves_a_batch_with_a_lost_acknowledgement() -> io::Resu
             let records = [Bytes::from_static(b"one"), Bytes::from_static(b"two")];
             assert_eq!(
                 journal
-                    .append(stream, Epoch(1), Lsn(1), records.to_vec())
+                    .append(stream, Epoch(1), Lsn(1), records.iter().cloned().map(Record::plain).collect())
                     .await,
                 Err(JournalError::Unavailable)
             );

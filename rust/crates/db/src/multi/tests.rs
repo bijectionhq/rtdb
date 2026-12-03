@@ -136,11 +136,17 @@ impl Cell {
 
     /// The log of `CHILD`, whose genesis commits to `parent`'s root `root` announced at `at`.
     async fn child_log(&self, parent: Uuid, at: u64, root: [u8; 32]) -> LogHandle {
-        self.log_with(CHILD, Some(ForkBasis { parent: StreamId(parent.as_u128()), at: Lsn(at), image: root })).await
+        self.child_log_for(CHILD, parent, at, root).await
     }
 
     async fn child_log_for(&self, child: Uuid, parent: Uuid, at: u64, root: [u8; 32]) -> LogHandle {
-        self.log_with(child, Some(ForkBasis { parent: StreamId(parent.as_u128()), at: Lsn(at), image: root })).await
+        self.log_with(child, Some(ForkBasis { parent: StreamId(parent.as_u128()), at: Lsn(at), image: root, cap: None })).await
+    }
+
+    /// The log of `child`, whose genesis reads `parent`'s root as of `cap`.
+    async fn capped_child_log(&self, child: Uuid, parent: Uuid, at: u64, root: [u8; 32], cap: Timestamp) -> LogHandle {
+        let fork = ForkBasis { parent: StreamId(parent.as_u128()), at: Lsn(at), image: root, cap: Some(cap.0) };
+        self.log_with(child, Some(fork)).await
     }
 
     async fn log_with(&self, inc: Uuid, fork: Option<ForkBasis>) -> LogHandle {
@@ -159,16 +165,6 @@ impl Cell {
         let epoch = Epoch(epoch);
         log.claim(epoch, ClaimKind::Writer).await.unwrap();
         let mut database = self.storage.residence(inc, log.clone(), epoch, rtdb_identity::NodeKey::generate().unwrap().signer()).await.unwrap();
-        database.open_from_root().await.unwrap();
-        database
-    }
-
-    /// The writer residence of a fork child whose genesis records no cap, read as of `cap`.
-    async fn capped_writer(&self, inc: Uuid, log: &LogHandle, epoch: u64, cap: Timestamp) -> MultiDatabase {
-        let epoch = Epoch(epoch);
-        log.claim(epoch, ClaimKind::Writer).await.unwrap();
-        let signer = rtdb_identity::NodeKey::generate().unwrap().signer();
-        let mut database = self.storage.capped_residence(inc, log.clone(), epoch, signer, cap).await.unwrap();
         database.open_from_root().await.unwrap();
         database
     }
@@ -1105,8 +1101,8 @@ async fn capped_fork_as(cell: &Cell, parent: &mut MultiDatabase, time: Timestamp
     let point = parent.fork_point(time).await.unwrap();
     assert_eq!(point.cap, Some(time), "a time below the head caps the fork");
     assert_eq!(parent.fork(rtdb_lineage::Inc(child), point.at).await.unwrap(), (point.at, point.root));
-    let child_log = cell.child_log_for(child, DATABASE, point.at, point.root).await;
-    cell.capped_writer(child, &child_log, 1, time).await
+    let child_log = cell.capped_child_log(child, DATABASE, point.at, point.root, time).await;
+    cell.writer(child, &child_log, 1).await
 }
 
 #[tokio::test]
@@ -1304,8 +1300,8 @@ async fn a_grandchild_of_a_capped_child_keeps_both_caps_until_it_has_rewritten_w
 
     let point = child.fork_point(child_cut).await.unwrap();
     child.fork(rtdb_lineage::Inc(GRANDCHILD), point.at).await.unwrap();
-    let grandchild_log = cell.log_with(GRANDCHILD, Some(ForkBasis { parent: StreamId(CHILD.as_u128()), at: Lsn(point.at), image: point.root })).await;
-    let mut grandchild = cell.capped_writer(GRANDCHILD, &grandchild_log, 1, child_cut).await;
+    let grandchild_log = cell.capped_child_log(GRANDCHILD, CHILD, point.at, point.root, child_cut).await;
+    let mut grandchild = cell.writer(GRANDCHILD, &grandchild_log, 1).await;
     assert_eq!(grandchild.head().meta.fork_caps().len(), 2);
     materialize(&cell, GRANDCHILD, &mut grandchild, 20).await;
     for (key, kept) in [(1, true), (2, false), (3, true), (4, false)] {
@@ -1360,8 +1356,8 @@ async fn an_erase_after_the_root_is_pinned_and_before_the_childs_genesis_reaches
     parent.fork(rtdb_lineage::Inc(CHILD), point.at).await.unwrap();
     let erased = parent.transact(&request(6, Op::Erase { table: table(), ids: vec![EntityId::String(SUBJECT.into())] })).await
         .unwrap().basis.position();
-    let child_log = cell.child_log(DATABASE, point.at, point.root).await;
-    let mut child = cell.capped_writer(CHILD, &child_log, 1, cut).await;
+    let child_log = cell.capped_child_log(CHILD, DATABASE, point.at, point.root, cut).await;
+    let mut child = cell.writer(CHILD, &child_log, 1).await;
     child.reclaim_keys().await.unwrap();
     assert!(applied(&child, DATABASE) >= erased, "the notice after the root reaches the child as any later one does");
     materialize(&cell, CHILD, &mut child, 10).await;
@@ -3407,7 +3403,7 @@ async fn erased_after_the_parent_ended(sibling: bool, parent_epoch: u64)
     child.retained_root(None).await.unwrap();
     let sibling = if sibling {
         parent.fork(rtdb_lineage::Inc(SIBLING), at).await.unwrap();
-        let sibling_log = cell.log_with(SIBLING, Some(ForkBasis { parent: StreamId(DATABASE.as_u128()), at: Lsn(at), image: root })).await;
+        let sibling_log = cell.log_with(SIBLING, Some(ForkBasis { parent: StreamId(DATABASE.as_u128()), at: Lsn(at), image: root, cap: None })).await;
         let mut sibling = cell.writer(SIBLING, &sibling_log, 1).await;
         sibling.retained_root(None).await.unwrap();
         Some(sibling)

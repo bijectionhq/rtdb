@@ -119,6 +119,7 @@ fn a_cross_journal_extend_preserves_root_identity_and_requires_the_predecessor()
         parent: StreamId(17),
         at: Lsn(41),
         image: [32; 32],
+        cap: None,
     });
     let first = kernel::Genesis {
         nonce: 31,

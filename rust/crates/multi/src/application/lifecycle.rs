@@ -29,11 +29,11 @@
 //! arms the retired child's `dispose` item; the parent drops its pin with
 //! `ForkReleased{child}` once the child is disposed. `fork` registers the pin
 //! in the parent's own root registry; the child's first residence
-//! (`DomainStorage::residence`) appends `Forked{parent, at, root}` from its
+//! (`DomainStorage::residence`) appends `Forked{parent, at, root, cap}` from its
 //! genesis's `ForkBasis` alone (parent = `Uuid::from_u128(fork.parent.0)`).
 //!
 //! The child's genesis carries the recorded basis as its `ForkBasis{parent
-//! log, at, image: root}` (SPEC §5.7), and that basis is part of the log id,
+//! log, at, image: root, cap}` (SPEC §5.7), and that basis is part of the log id,
 //! so the incarnation id commits to it: two children of the same nonce and
 //! different bases are different logs. The genesis is the only record of the
 //! basis on the child's side: there is no `forks/` marker.
@@ -329,11 +329,6 @@ impl Lifecycle {
             ForkAt::AsOf(as_of) => holding.fork_point(as_of).await?,
         };
         drop(holding);
-        if cap.is_some() && !GENESIS_CARRIES_CAP {
-            return Err(Anomaly::unsupported(
-                "rtdb.multi/fork-cap", "A fork below the parent's newest root waits for the journal's fork basis to carry a cap",
-            ));
-        }
         // The basis is in the child's genesis and so in its id: the intent
         // records the same basis the genesis carries. Only this request knows
         // the nonce, so only it creates the log; a deadline driver that finds
@@ -843,14 +838,6 @@ fn creating_basis(observed: Option<&Versioned<NameItem>>) -> Option<Basis> {
     }
 }
 
-/// A recorded basis as the child genesis's `ForkBasis` (SPEC §5.7): the
-/// parent incarnation's log, the announced position and the root's top-page
-/// digest.
-/// Whether the pinned journal's `ForkBasis` carries the cap of a fork below
-/// the parent's newest root. Until it does, `fork_basis` drops a cap and the
-/// child would open uncapped, so a capped fork is refused before any intent.
-const GENESIS_CARRIES_CAP: bool = false;
-
 /// Where a fork request starts the child.
 #[derive(Clone, Copy, Debug)]
 enum ForkAt {
@@ -860,8 +847,11 @@ enum ForkAt {
     AsOf(i64),
 }
 
+/// A recorded basis as the child genesis's `ForkBasis` (SPEC §5.7): the
+/// parent incarnation's log, the announced position, the root's top-page
+/// digest and the parent system time the child reads that root as of.
 fn fork_basis(basis: &Basis) -> ForkBasis {
-    ForkBasis { parent: StreamId(basis.parent.0.as_u128()), at: Lsn(basis.at), image: basis.root }
+    ForkBasis { parent: StreamId(basis.parent.0.as_u128()), at: Lsn(basis.at), image: basis.root, cap: basis.cap }
 }
 
 /// The incarnation a genesis names: its stream id, which covers the nonce

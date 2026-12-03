@@ -309,7 +309,7 @@ The control plane writes the point into the child's genesis and then pins it wit
 
 The genesis `ForkBasis` gains `cap: Option<i64>`, in microseconds, which is `Timestamp`'s encoding; `None` is an uncapped fork at the root.
 `Forked { parent, at, root, cap }` repeats it, on wire `Fork.cap` (optional int64, tag 4).
-Until the pinned logkeeper carries the field, `begin_fork` records `cap: None`, and the lifecycle refuses a capped fork `rtdb.multi/fork-cap` before any intent.
+`begin_fork` records the genesis cap in `Forked`.
 
 The child resolves the cap to the parent's last batch at or before it by bisecting the root's `rtdb$batches` times, and builds its fold metadata with `FoldMeta::fork_child` at that cut.
 Its definitions and custody groups are those set by the cut.

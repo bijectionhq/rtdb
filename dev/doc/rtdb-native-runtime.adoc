@@ -99,7 +99,7 @@ Compaction keeps every row version superseded inside the window, so the window c
 `RestorePoints` reports the readable floor and an inclusive system-time interval through the current head.
 The interval starts at the later of the readable floor and the first batch time at or above the Store history floor.
 The interval is the target for arbitrary-cut fork and restore in EG-W4.
-With the current Logkeeper pin, a fork that needs a basis cap refuses `rtdb.multi/fork-cap`.
+A fork below the root's head carries its cap in the child's genesis `ForkBasis`.
 `Restore` resolves the time of a retained root and `RestoreAt` uses the requested system time.
 For an older cut, the holder appends `Restored` to the live incarnation's journal under its current tenure.
 The cap hides undone writes in that incarnation and preserves applied erasures.

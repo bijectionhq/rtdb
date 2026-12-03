@@ -2622,7 +2622,6 @@ mod tests {
     }
 
     #[tokio::test]
-    #[ignore = "needs Logkeeper §5a in code"]
     async fn an_exact_read_at_an_old_cut_is_served_from_the_mirror_while_the_journal_runs_ahead_with_row_writes() {
         let (cell, writer, mut successor, written) = superseded_writer().await;
         for key in 2..6 {
@@ -2637,7 +2636,6 @@ mod tests {
     }
 
     #[tokio::test]
-    #[ignore = "needs Logkeeper §5a in code"]
     async fn an_old_exact_cut_is_served_from_the_mirror_past_flushes_and_a_history_window_narrowing_in_the_tail() {
         let (cell, writer, mut successor, written) = superseded_writer().await;
         successor.set_history_window(Duration::from_micros(1)).await.unwrap();

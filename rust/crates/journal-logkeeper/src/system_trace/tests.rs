@@ -1,5 +1,6 @@
 use std::str;
 
+use bytes::Bytes;
 use journal_contract::next::{
     CellId, Durability, GenesisSpec, JournalId, MemoryJournal, NodeId, PoolId, Principal, Scope,
     StreamConfig,
@@ -35,7 +36,7 @@ async fn overlapping_calls_keep_both_edges_and_lossless_record_bytes() {
     let record = Bytes::from_static(&[0, 127, 255]);
     let (page, append) = tokio::join!(biased;
         reader.read(stream, Lsn(1), 1, Duration::from_secs(2)),
-        writer.append(stream, Epoch(1), Lsn(1), vec![record.clone()], None),
+        writer.append(stream, Epoch(1), Lsn(1), vec![Record::plain(record.clone())], None),
     );
     assert_eq!(append.result, Ok(Lsn(1)));
     assert_eq!(page.result.unwrap().records, vec![(Lsn(1), record)]);
@@ -153,7 +154,7 @@ async fn whole_cell_rows_bind_genesis_and_copies_to_their_append_reply() {
             stream,
             Epoch(1),
             Lsn(1),
-            vec![Bytes::from_static(b"x"), Bytes::from_static(b"y")],
+            vec![Record::plain(&b"x"[..]), Record::plain(&b"y"[..])],
             None,
         )
         .await;

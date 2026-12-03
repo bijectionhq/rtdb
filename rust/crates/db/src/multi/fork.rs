@@ -10,7 +10,6 @@ use std::collections::BTreeSet;
 use rtdb_format::journal::{Hold, Record};
 use rtdb_index::fold_meta::{FoldMetaEffect, PinnedRoot};
 use rtdb_lineage::{Digest, Inc};
-use rtdb_stream_journal::ForkBasis;
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
 use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
@@ -90,18 +89,12 @@ impl MultiDatabase {
     /// A fork child's first holder writes the basis its log's genesis commits to as the log's first record; a log
     /// that already has records keeps them, and a log created without a basis is no fork child.
     pub(crate) async fn begin_fork(&self, epoch: Epoch) -> Result<()> {
-        self.begin_fork_capped(epoch, None).await
-    }
-
-    /// [`MultiDatabase::begin_fork`], with `cap` standing in for a genesis that records none.
-    pub(crate) async fn begin_fork_capped(&self, epoch: Epoch, cap: Option<Timestamp>) -> Result<()> {
         let head = self.stream.head_lin().await.map_err(journal_error)?;
         let Some(basis) = head.fork else { return Ok(()) };
         if head.head != Lsn(0) {
             return Ok(());
         }
-        let cap = genesis_cap(&basis).or(cap.map(|cap| cap.0));
-        let record = Record::Forked { parent: Uuid::from_u128(basis.parent.0), at: basis.at.0, root: basis.image, cap };
+        let record = Record::Forked { parent: Uuid::from_u128(basis.parent.0), at: basis.at.0, root: basis.image, cap: basis.cap };
         let entry = Entry { epoch, generation: 1, record };
         let encoded = self.stream.encode(Lsn(1), &entry, None).await?;
         match self.stream.append(epoch, vec![(Lsn(1), encoded)]).await {
@@ -210,12 +203,6 @@ pub struct ForkPoint {
 pub struct RestorableRange {
     pub from: Timestamp,
     pub through: Timestamp,
-}
-
-/// The cap a fork child's genesis records, in the microseconds of [`Timestamp`]: none until the pinned journal's
-/// `ForkBasis` carries one, so until then every genesis is an uncapped fork at its root.
-fn genesis_cap(_basis: &ForkBasis) -> Option<i64> {
-    None
 }
 
 fn retention_id(through: u64) -> [u8; 16] {

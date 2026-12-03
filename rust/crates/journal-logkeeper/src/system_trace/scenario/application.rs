@@ -16,7 +16,7 @@ use rtdb_types::{
 use serde_json::{Value as Json, json};
 
 use crate::{
-    Epoch, Genesis, HeadLin, Journal, JournalError, Lsn, Mode, Reader, StreamId, Tenure,
+    Epoch, Genesis, HeadLin, Journal, JournalError, Lsn, Mode, Reader, Record, StreamId, Tenure,
     confirm_serving,
     system_trace::{
         Limits, Recorded, ReplyId, RtdbRow, Session as ContractSession, StreamMember, StreamRole,
@@ -154,7 +154,7 @@ pub(super) async fn run(
             stream,
             Epoch(epoch.0),
             Lsn(at.0),
-            payloads.clone(),
+            payloads.iter().cloned().map(Record::plain).collect(),
             Some(row.request(0)),
         )
         .await;
@@ -322,7 +322,7 @@ async fn confirm(
                     stream,
                     Epoch(epoch.0),
                     Lsn(at.0),
-                    remaining.to_vec(),
+                    remaining.iter().cloned().map(Record::plain).collect(),
                     Some(row.request(0)),
                 )
                 .await;

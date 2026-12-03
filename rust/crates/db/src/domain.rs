@@ -255,17 +255,6 @@ impl DomainStorage {
         Ok(database)
     }
 
-    /// [`DomainStorage::residence`] of a fork child whose genesis records no cap, capped at `cap`.
-    #[cfg(test)]
-    pub(crate) async fn capped_residence(
-        &self, inc: Uuid, log: LogHandle, epoch: Epoch, signer: Arc<dyn rtdb_identity::Signer>, cap: Timestamp,
-    ) -> Result<MultiDatabase> {
-        let database = self.open(inc, Some(log), Some((epoch, signer))).await?;
-        database.create_keys().await?;
-        database.begin_fork_capped(epoch, Some(cap)).await?;
-        Ok(database)
-    }
-
     /// A reader of `inc` that never claims, appends or creates keys. Without a log it has no root to open from:
     /// `open_from_root` refuses as unavailable.
     pub async fn scratch(&self, inc: Uuid, log: Option<LogHandle>) -> Result<MultiDatabase> {

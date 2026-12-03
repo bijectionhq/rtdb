@@ -2,7 +2,6 @@
 
 use std::{collections::BTreeMap, future::Future, io, sync::Mutex, time::Duration};
 
-use bytes::Bytes;
 pub use journal_contract::spec::{Limits, Session};
 use journal_contract::{
     conformance::next::history::{Call, Op, export_jsonl},
@@ -15,8 +14,8 @@ use serde_json::{
 };
 
 use journal_contract::next::{
-    Epoch, Genesis, Journal, Lsn, Mode, NodeId, Page, Placement, Reader, Result, StreamId, Tenure,
-    View,
+    Epoch, Genesis, Journal, Lsn, Mode, NodeId, Page, Placement, Reader, Record, Result, StreamId,
+    Tenure, View,
 };
 
 mod legacy;
@@ -489,7 +488,7 @@ impl<T: Journal + ?Sized> Traced<'_, T> {
         stream: StreamId,
         epoch: Epoch,
         at: Lsn,
-        records: Vec<Bytes>,
+        records: Vec<Record>,
         request: Option<RequestId>,
     ) -> Recorded<Lsn> {
         self.track(
