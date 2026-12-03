@@ -230,9 +230,7 @@
         "rust/crates/conformance/src/history/parser_wire.rs",
         "rust/conformance/run_mixed_iid_reference.py",
         "rust/conformance/run_mixed_iid_native.py",
-        "rust/conformance/mixed_iid_checkpoint.py",
         "rust/crates/conformance/src/history/mixed_iid.rs",
-        "rust/crates/conformance/src/history/mixed_iid/checkpoint.rs",
         "rust/crates/conformance/src/history/mixed_iid/wire.rs",
         "rust/conformance/jvm/rtdb/conformance/mixed_iid_reference.clj",
         "rust/crates/conformance/src/faults.rs"
@@ -258,9 +256,7 @@
         "rust/crates/conformance/src/history/parser_wire.rs": "65bdf8c58eee5c85fb8a83773b603482f1c5fed8407a95f64c5dac339fbeb05f",
         "rust/conformance/run_mixed_iid_reference.py": "94649d0329d5d95aa824279f7832681b817de692d92b0c7b69413fe260e8c091",
         "rust/conformance/run_mixed_iid_native.py": "927e0ba99ab2e08106ba3013db59c42982a6b256abb2247c21cd3e91ddc8a344",
-        "rust/conformance/mixed_iid_checkpoint.py": "8e1b99401a16cd10da17a6ee2e182831d6cf541a0317cba77d05c651abd2c3a1",
         "rust/crates/conformance/src/history/mixed_iid.rs": "fc242b74597596590a37242756bd7199f0c454017149be1e86b08cf4a4873037",
-        "rust/crates/conformance/src/history/mixed_iid/checkpoint.rs": "e274e956d04caaab85d7f7d557a878e4ae5d859be6200f9d9630b5d100f33b2e",
         "rust/crates/conformance/src/history/mixed_iid/wire.rs": "e47a490869e7616f1f6cec76f2c34d90cb578ac659d8eef09161a1e450ee3b53",
         "rust/conformance/jvm/rtdb/conformance/mixed_iid_reference.clj": "39d73835e6e428ba00eef2719befbbb49ed5960a15d1ca55f9c015dd5d4df2ff",
         "rust/crates/conformance/src/faults.rs": "0cfe5f4256b59e66fd4e72188bc512cccea5486dabb78d2f870f632a4a0c2a2b"
