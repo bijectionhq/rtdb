@@ -240,6 +240,7 @@ fn error(error: &LogError) -> contract::LogError {
         LogError::TailBeyondRoot { end } => E::TailBeyondRoot { end: *end },
         LogError::RootBeyondTail { end } => E::RootBeyondTail { end: *end },
         LogError::UnprovenLoss => E::UnprovenLoss,
+        LogError::NotLost => E::NotLost,
         LogError::StaleRoot { through } => E::StaleRoot { through: *through },
         LogError::Trimmed { floor } => E::Trimmed { floor: Lsn(floor.0.saturating_sub(1)) },
         LogError::NotFenced => E::NotFenced,
@@ -248,6 +249,7 @@ fn error(error: &LogError) -> contract::LogError {
         LogError::TooLarge { max } => E::TooLarge { max: *max },
         LogError::ChainMismatch { chain } => E::ChainMismatch { chain: *chain },
         LogError::InvalidFence => E::InvalidFence,
+        LogError::InvalidBasis => E::InvalidBasis,
         LogError::Punctured => E::Punctured,
         LogError::Busy => E::Busy,
         LogError::Unavailable => E::Unavailable,
@@ -262,6 +264,12 @@ mod tests {
         WriterKey,
         memory::{FaultLog, LogCall, MemoryLog},
     };
+
+    #[test]
+    fn the_recorder_preserves_root_basis_and_loss_refusals() {
+        assert_eq!(error(&LogError::InvalidBasis), contract::LogError::InvalidBasis);
+        assert_eq!(error(&LogError::NotLost), contract::LogError::NotLost);
+    }
 
     #[tokio::test]
     async fn a_reseal_is_recorded_as_a_seal_from_the_head_it_replaced() {
