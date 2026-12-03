@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use ::store::{derive::{self, Applied, Derive, DeriveEntry, DeriveMode, EntryKind, KeyStamp, Manifest}, event::ordered_i64, keys};
-use rtdb_index::branches::{BranchEvent, BranchView, store::{EpochOwner, StoreStamp, StoreWrite, VALUE_COLUMN, closure_fence::{COMPACT_OWNER, CONTRIBUTION, FACT_CONTRIBUTION, MARKER_PUBLICATION, PRESENCE_RETIRED, epoch_presence_owner_key, is_contribution_key, original_epoch_event_key}, epoch_claim::epoch_claim_value, store_table}};
+use rtdb_index::branches::{BranchEvent, BranchView, store::{BACKFILL_CARRIER, BACKFILL_ORDINAL_BASE, EpochOwner, StoreStamp, StoreWrite, VALUE_COLUMN, closure_fence::{CONTRIBUTION, FACT_CONTRIBUTION, MARKER_PUBLICATION, PRESENCE_RETIRED, epoch_presence_owner_key, is_contribution_key, original_epoch_event_key}, compact_epoch_owner_key, epoch_claim::epoch_claim_value, store_table}};
 use rtdb_types::{EntityId, Result, Timestamp, Value, rtdb_v1::Basis};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -60,6 +60,18 @@ pub(in crate::transact) struct Carrier<'a> {
     compact_paths: &'a [[u8; 16]],
     presence: bool,
     event_owner: bool,
+    backfill: Option<BackfillMarker<'a>>,
+}
+
+struct BackfillMarker<'a> {
+    key: &'a [u8],
+    kind: u8,
+}
+
+impl<'a> Carrier<'a> {
+    pub(in crate::transact) fn backfill_effect(&self) -> Option<(&'a [u8], &'static [u8])> {
+        self.backfill.as_ref().map(|marker| (marker.key, if marker.kind == 1 { &[][..] } else { &[1][..] }))
+    }
 }
 
 impl<'a> ContributionKey<'a> {
@@ -84,6 +96,34 @@ impl<'a> ContributionKey<'a> {
     }
 
     pub(in crate::transact) fn carrier<'v>(&self, value: &'v [u8]) -> Option<Carrier<'v>> {
+        if value.starts_with(&[BACKFILL_CARRIER]) {
+            if self.kind != ContributionKind::Epoch || self.input[..CLOSE_SOURCE_BYTES] != self.route.queue_source()
+                || ordinal(&self.position) < BACKFILL_ORDINAL_BASE
+            {
+                return None;
+            }
+            let (&kind, rest) = value.get(1..)?.split_first()?;
+            if kind > 2 { return None; }
+            let (width, rest) = rest.split_first_chunk::<2>()?;
+            let (id, rest) = rest.split_at_checked(usize::from(u16::from_be_bytes(*width)))?;
+            if id.len() > MAX_CARRIER_BYTES || !matches!(id.first(), Some(1 | 2)) { return None; }
+            let (prior, key) = if kind == 1 { rest.split_at_checked(24)? } else { (&[][..], rest) };
+            let tail = if kind == 2 { key } else {
+                let (identity, order) = key.split_at_checked(key.len().checked_sub(24)?)?;
+                if order[..16] > self.position[..16]
+                    || (kind == 1 && (prior >= order || order[..16] == self.position[..16]))
+                {
+                    return None;
+                }
+                identity
+            };
+            let layout = CarrierLayout::new(self.route, id);
+            if key.len() > MAX_MARKER_KEY_BYTES || !marker_identity(tail, &layout.index, &layout.carrier_segment) {
+                return None;
+            }
+            return Some(Carrier { id, compact_paths: &[], presence: false, event_owner: false,
+                backfill: Some(BackfillMarker { key, kind }) });
+        }
         let event_owner = value.starts_with(&[8]);
         let presence = matches!(value.first(), Some(6 | 7 | 8));
         let (carrier, compact_paths) = if let Some((tag @ (5 | 7 | 8), indexed)) = value.split_first() {
@@ -120,7 +160,7 @@ impl<'a> ContributionKey<'a> {
                 _ => false,
             },
         };
-        admissible.then_some(Carrier { id: carrier, compact_paths, presence, event_owner })
+        admissible.then_some(Carrier { id: carrier, compact_paths, presence, event_owner, backfill: None })
     }
 
     fn marker_key(&self, stamp: StoreStamp) -> Vec<u8> {
@@ -145,6 +185,9 @@ impl<'a> ContributionKey<'a> {
     pub(in crate::transact) fn retireable_markers(&self, carrier: Carrier<'_>, view: &BranchView<'_>, written: Basis, closing: Basis)
         -> Result<Option<Retirements>>
     {
+        if let Some(marker) = &carrier.backfill {
+            return self.retire_backfill_marker(marker, view, written, closing, carrier.id);
+        }
         let certificate_id = EntityId::Binary(self.original_marker_key());
         let table = store_table();
         let at = view.cut().system_time;
@@ -245,6 +288,35 @@ impl<'a> ContributionKey<'a> {
             retire.markers.push(key);
         }
         Ok(Some(retire))
+    }
+
+    fn retire_backfill_marker(&self, marker: &BackfillMarker<'_>, view: &BranchView<'_>, written: Basis, closing: Basis, carrier: &[u8])
+        -> Result<Option<Retirements>>
+    {
+        let table = store_table();
+        let at = view.cut().system_time;
+        let mut retired = Retirements::default();
+        let Some(current) = view.row(&table, &EntityId::Binary(marker.key.to_vec()), at) else { return Ok(Some(retired)); };
+        if marker.kind == 2 {
+            let Some(seen) = current.written_basis() else { return Ok(None); };
+            let layout = CarrierLayout::new(self.route, carrier);
+            let owner = view.row(&table, &EntityId::Binary(layout.compact_owner_key(marker.key)), at)
+                .and_then(|owner| original_value(owner, seen));
+            let owns_closed = owner.and_then(|owner| epoch_owner_contains(owner, self.route, self.input));
+            match epoch_compact_disposition(seen.incarnation() == closing.incarnation(),
+                original_value(current, seen) == Some(&[1][..]), owns_closed,
+                written.position(), seen.position(), closing.position())
+            {
+                EpochCompactDisposition::Retire => (),
+                EpochCompactDisposition::Keep => return Ok(Some(retired)),
+                EpochCompactDisposition::Pending => return Ok(None),
+            }
+        } else {
+            let expected = if marker.kind == 1 { &[][..] } else { &[1][..] };
+            if original_value(current, written) != Some(expected) { return Ok(None); }
+        }
+        retired.markers.push(marker.key.to_vec());
+        Ok(Some(retired))
     }
 }
 
@@ -646,9 +718,7 @@ impl<'a> CarrierLayout<'a> {
     }
 
     fn compact_owner_key(&self, marker: &[u8]) -> Vec<u8> {
-        let mut key = self.route.scan_key(COMPACT_OWNER);
-        key.extend_from_slice(&Sha256::digest(marker));
-        key
+        compact_epoch_owner_key(&self.route.queue_source(), marker)
     }
 
     fn admits_compact_entry(&self, entry: &DeriveEntry, paths: &[[u8; 16]], marker_leave: &[u8]) -> bool {

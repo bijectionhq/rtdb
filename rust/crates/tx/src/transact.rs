@@ -1294,6 +1294,16 @@ impl TransactState {
             view.index.require_local_custody()?;
             Some(address_close::presence_fold::Fold::open(&append.writes[0])?)
         } else { None };
+        let epoch_backfill = if address_close::backfill::requested(append) {
+            if !writer.is_some_and(|(_, _, generation, _)| generation > 0) || timed_store.is_some()
+                || close_batch.is_some() || epoch_seeds.is_some() || !append.bounds.is_empty()
+                || append.alternative.is_some() || append.writes.iter().any(|write| is_contribution_key(&write.key))
+            {
+                return Err(store_append_shape());
+            }
+            view.index.require_local_custody()?;
+            Some(address_close::backfill::Backfill::open(append)?)
+        } else { None };
         let custody_observation = address_close::scan::has_custody_observation(append);
         let settlement = if custody_observation || address_close::settlement::has_settlement(append) {
             let [write] = append.writes.as_slice() else { return Err(store_append_shape()); };
@@ -1319,7 +1329,7 @@ impl TransactState {
         if not_before.zip(before).is_some_and(|(start, end)| start >= end) {
             return Err(Anomaly::incorrect("rtdb.store/empty-window", "The store append's window is empty"));
         }
-        let first_ordinary_write = usize::from(presence_fold.is_some());
+        let first_ordinary_write = usize::from(presence_fold.is_some() || epoch_backfill.is_some());
         if append.writes[first_ordinary_write..].iter().chain(append.alternative.iter().flat_map(|denial| &denial.writes))
             .any(|write| owns_address_key(&write.key))
             || append.bounds.iter().any(|bound| owns_address_key(&bound.key) || is_contribution_key(&bound.key))
@@ -1442,6 +1452,10 @@ impl TransactState {
         let mut selected_denial = append.alternative.as_ref().is_some_and(|denial| {
             matches!(&denial.check, StoreDenialCheck::Bound(ordinal) if failed_bound == Some(*ordinal))
         });
+        let admitted_backfill_path = if failed.is_empty() && let Some(backfill) = &epoch_backfill {
+            let prior_view = view.index.view(MAIN_BRANCH, At::Latest, Layer::Merged, guard_time)?;
+            Some(backfill.admit(&prior_view, &append.writes[1])?)
+        } else { None };
         let has_derives = !decoded_derives.is_empty()
             || denial_derives.as_deref().is_some_and(|derives| !derives.is_empty());
         let mut marker_publications = address_close::marker::MarkerPublications::prepare(&append.writes, &decoded_derives);
@@ -1462,7 +1476,7 @@ impl TransactState {
                 let prior_view = view.index.view(MAIN_BRANCH, At::Latest, Layer::Merged, guard_time)?;
                 prior_view.require_store_claims_ready(&decoded_derives)?;
                 let derived = resolve_derives_capturing(&prior_view, &decoded_derives, stamp, work,
-                    &epoch_presence_owners, &mut epoch_presence_writes, |derive, previous, ordinal, emitted| marker_publications.capture(derive, previous, ordinal, emitted, stamp))?;
+                    &epoch_presence_owners, admitted_backfill_path, &mut epoch_presence_writes, |derive, previous, ordinal, emitted| marker_publications.capture(derive, previous, ordinal, emitted, stamp))?;
                 let has_selected_claims = matches!(
                     append.alternative.as_ref().map(|denial| &denial.check),
                     Some(StoreDenialCheck::Claims(_)),
@@ -1652,6 +1666,9 @@ impl TransactState {
                     fold.stage(&prior, stamp, &stamped)?
                 } else { Vec::new() };
 
+                if epoch_backfill.is_some() {
+                    address_close::backfill::Backfill::binds(&epoch_presence_writes, &derived, &stamped, &append.writes[1])?;
+                }
                 if !epoch_presence_writes.is_empty() {
                     if !writer.is_some_and(|(_, _, generation, _)| generation > 0) { return Err(store_append_shape()); }
                     view.index.require_local_custody()?;

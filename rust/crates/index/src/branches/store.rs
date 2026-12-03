@@ -21,6 +21,8 @@ mod effect_key;
 pub mod epoch_claim;
 mod epoch_presence;
 pub use epoch_presence::EpochOwner;
+mod epoch_index_backfill;
+pub use epoch_index_backfill::{BACKFILL_CARRIER, BACKFILL_ORDINAL_BASE, EpochIndexPath, compact_epoch_owner_key};
 mod page;
 mod range;
 mod replayed_row;
@@ -396,7 +398,7 @@ pub fn resolve_derives_with_maintenance(
     view: &BranchView<'_>, derives: &[derive::Derive], stamp: StoreStamp, work: &mut DeriveWorkBudget,
     native: &mut Vec<(Vec<u8>, Option<Vec<u8>>)>,
 ) -> Result<Vec<(Vec<u8>, Option<Vec<u8>>)>> {
-    resolve_derives_capturing(view, derives, stamp, work, &BTreeMap::new(), native, |_, _, _, _| {})
+    resolve_derives_capturing(view, derives, stamp, work, &BTreeMap::new(), None, native, |_, _, _, _| {})
 }
 
 pub fn resolve_derives_capturing(
@@ -405,6 +407,7 @@ pub fn resolve_derives_capturing(
     stamp: StoreStamp,
     work: &mut DeriveWorkBudget,
     epoch_presence_owners: &BTreeMap<Vec<u8>, EpochOwner>,
+    backfill_path: Option<EpochIndexPath>,
     epoch_presence_writes: &mut Vec<(Vec<u8>, Option<Vec<u8>>)>,
     mut capture: impl FnMut(&derive::Derive, &derive::Manifest, u64, &derive::Applied),
 ) -> Result<Vec<(Vec<u8>, Option<Vec<u8>>)>> {
@@ -418,6 +421,7 @@ pub fn resolve_derives_capturing(
         .any(|derive| matches!(derive.mode, derive::DeriveMode::Purge { .. } | derive::DeriveMode::Close { .. }));
     let mut overlay = has_removal.then(BTreeMap::<Vec<u8>, usize>::new);
     let mut ordinal = derive::DERIVE_ORDINAL_BASE;
+    let mut next_backfill_inventory = BACKFILL_ORDINAL_BASE;
     let mut pending_manifests: BTreeMap<Vec<u8>, Vec<(Vec<u8>, derive::Manifest)>> = BTreeMap::new();
     let mut staged_owners: BTreeMap<Vec<u8>, EpochOwner> = BTreeMap::new();
     let mut purged_prefixes = std::collections::BTreeSet::<Vec<u8>>::new();
@@ -467,7 +471,7 @@ pub fn resolve_derives_capturing(
                         (Some(key), None) => epoch_presence::prior_owner(view, work, &derive.manifest_prefix, key)?,
                         (None, None) => None,
                     };
-                    if !epoch_presence::permits_unenrolled_rewrite(owner.is_some(), derive) {
+                    if backfill_path.is_none() && !epoch_presence::permits_unenrolled_rewrite(owner.is_some(), derive) {
                         return Err(epoch_presence::refuse_maintenance());
                     }
                     owner
@@ -478,7 +482,10 @@ pub fn resolve_derives_capturing(
                     continue;
                 }
                 // Total: the outcome never depends on the manifest (P8).
-                let applied = match &derive.mode {
+                let applied = if let (Some(path), Some(owner)) = (backfill_path, epoch_owner) {
+                    epoch_index_backfill::apply(view, work, derive, &previous, &owner, path, stamp, ordinal,
+                        &mut next_backfill_inventory, epoch_presence_writes)?
+                } else { match &derive.mode {
                     derive::DeriveMode::Replace { interval, entries } => {
                         epoch_claim::prepare(view, work, &derive.manifest_prefix, &mut previous, entries)?;
                         let valid = derive::resolve_interval(*interval, stamp.micros);
@@ -488,7 +495,7 @@ pub fn resolve_derives_capturing(
                     // inventory (Bijection erase-derive).
                     derive::DeriveMode::Backfill { writes } => derive::backfill(&derive.manifest_prefix, &previous, writes, ordinal),
                     derive::DeriveMode::Purge { .. } | derive::DeriveMode::Close { .. } => unreachable!("matched above"),
-                };
+                }};
                 ordinal = applied.next_ordinal;
                 capture(derive, &previous, ordinal, &applied);
                 retain_emitted(&mut out, overlay.as_mut(), applied.writes, work)?;
@@ -512,6 +519,7 @@ pub fn resolve_derives_capturing(
             // folded some of it, reading the store here, at the ordering
             // point, through the shared derive.
             derive::DeriveMode::Purge { bases } | derive::DeriveMode::Close { bases } => {
+                if backfill_path.is_some() { return Err(epoch_index_backfill::invalid()); }
                 let mut stored = Vec::new();
                 if !purged_prefixes.contains(&derive.manifest_prefix) {
                     let range = KeyRange { start: derive.manifest_prefix.clone(), end: prefix_successor(&derive.manifest_prefix) };

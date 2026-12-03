@@ -12,6 +12,8 @@ mod marker_emission;
 mod presence_fold;
 #[path = "../../../rust/crates/index/src/branches/store/epoch_presence/admission.rs"]
 mod epoch_presence;
+#[path = "../../../rust/crates/index/src/branches/store/epoch_index_backfill/admission.rs"]
+mod epoch_index_backfill;
 #[path = "../../../rust/crates/reclaim/src/erase.rs"]
 mod production;
 #[path = "../../../rust/crates/index/src/branches/store/closure_fence/admission.rs"]
@@ -243,6 +245,14 @@ fn an_original_event_witness_requires_one_exact_event_write() {
     let omitted = marker_emission::admits_original_event(0, true);
     let substituted = marker_emission::admits_original_event(1, false);
     assert(exact && !duplicate && !omitted && !substituted);
+}
+
+fn a_backfilled_departure_needs_both_original_events() {
+    let entered = epoch_index_backfill::admits_historical_marker(2, 4, false, false);
+    let departed = epoch_index_backfill::admits_historical_marker(2, 4, true, true);
+    let unbound = epoch_index_backfill::admits_historical_marker(2, 4, true, false);
+    let future = epoch_index_backfill::admits_historical_marker(4, 4, true, true);
+    assert(entered && departed && !unbound && !future);
 }
 
 fn an_empty_marker_scan_is_terminal_only() {

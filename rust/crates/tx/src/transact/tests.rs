@@ -1291,7 +1291,7 @@ fn a_reused_epoch_presence_count_is_counted_again_after_settlement() {
 
 fn reused_epoch_is_counted_again(with_presence: bool) {
     use ::store::{derive::{self, BaseLayout, CountedBase, Derive, DeriveEntry, DeriveInterval, DeriveLevel, DeriveMode, EntryKind, Lane}, keys};
-    use rtdb_index::branches::store::closure_fence::{CONTRIBUTION, EPOCH_PRESENCE_OWNER, ORIGINAL_EPOCH_EVENT, PRESENCE_FOLD_REQUEST, original_epoch_event_key};
+    use rtdb_index::branches::store::closure_fence::{CONTRIBUTION, EPOCH_INDEX_BACKFILL, EPOCH_PRESENCE_OWNER, ORIGINAL_EPOCH_EVENT, PRESENCE_FOLD_REQUEST, original_epoch_event_key};
 
     let mut state = TransactState::new(INCARNATION);
     let fence = StoreWriterFence { epoch: 1, writer: Some([3; 16]) };
@@ -1339,11 +1339,16 @@ fn reused_epoch_is_counted_again(with_presence: bool) {
             mode: DeriveMode::Replace { interval: DeriveInterval::fixed(at, i64::MAX), entries },
         };
         let tag = if with_presence { 8 } else { 5 };
+        let mut writes = vec![stamped([row.as_slice(), &[2]].concat(), vec![91]),
+            stamped([route.namespace_at_relation(CONTRIBUTION).as_slice(), &input].concat(),
+                [&[tag, 0, 2][..], &carrier, &[9; 16]].concat())];
+        if with_presence && key == 2 {
+            writes.push(StoreWrite { key: keys::relation(::store::layout::catalog_place(), relation),
+                value: Some(br#"{"validity":"acceptance","lifetime_micros":null,"retired":null}"#.to_vec()),
+                key_stamp: None, value_stamp: None });
+        }
         admit(request(key, vec![Op::Store(StoreAppend {
-            writes: vec![stamped([row.as_slice(), &[2]].concat(), vec![91]),
-                stamped([route.namespace_at_relation(CONTRIBUTION).as_slice(), &input].concat(),
-                    [&[tag, 0, 2][..], &carrier, &[9; 16]].concat())],
-            bounds: vec![], derives: vec![derive.encode()], window: Window::default(), alternative: None,
+            writes, bounds: vec![], derives: vec![derive.encode()], window: Window::default(), alternative: None,
         })]))
     };
     let put_first = put(2, 1, 0, 20);
@@ -1384,6 +1389,12 @@ fn reused_epoch_is_counted_again(with_presence: bool) {
         request
     };
     let count_base = keys::presence_base(place, relation, "all", ::store::Stamp { micros: 20, version: ::store::Version(2) });
+    let index = "installed";
+    let carrier = keys::FactId::Binary(vec![1]);
+    let historical = keys::path_entry(place, relation, index, b"value", &carrier, ::store::event::Precedence {
+        stamp: ::store::Stamp { micros: 20, version: ::store::Version(2) }, ordinal: 0,
+    });
+    let current = keys::path_fact_for_id(place, &keys::current_path_id(relation, index), b"value", &carrier);
     let head = if with_presence {
         let owned = state.index().view(MAIN_BRANCH, At::Latest, Layer::Merged, Timestamp(20)).unwrap();
         let held = owned.store_value(&source_owner).unwrap().unwrap();
@@ -1404,7 +1415,44 @@ fn reused_epoch_is_counted_again(with_presence: bool) {
         let journal = StoreWrite { key, value: Some(Vec::new()), key_stamp: Some(offset), value_stamp: None };
         let fold = admit(store_append(22, 2, vec![], vec![marker, delta, base, journal], Window::default()));
         commit(&mut state, 3, &fold);
-        3
+
+        let declaration = keys::path(::store::layout::catalog_place(), relation, index);
+        let write = |key, value| StoreWrite { key, value: Some(value), key_stamp: None, value_stamp: None };
+        let request_marker = write(EPOCH_INDEX_BACKFILL.to_vec(), serde_json::to_vec(
+            &serde_json::json!({"relation": relation, "path": index})).unwrap());
+        let installed = write(declaration, br#"{"columns":["x"],"kind":"ordered"}"#.to_vec());
+        let entry = |kind, identity| DeriveEntry { kind, identity, key_stamp: None,
+            key_instants: vec![], value_instants: vec![], enter_value: vec![1], leave_value: vec![] };
+        let levels = vec![DeriveLevel { prefix: manifest.clone(), through: None }];
+        let refresh = Derive { manifest_prefix: manifest.clone(), levels: levels.clone(), mode: DeriveMode::Replace {
+            interval: DeriveInterval::fixed(20, i64::MAX),
+            entries: vec![entry(EntryKind::Marker, keys::path_fact(place, relation, index, b"value", &carrier)),
+                entry(EntryKind::Single { stamped: false }, current.clone())],
+        }};
+        let fill = |value| {
+            let history = Derive { manifest_prefix: manifest.clone(), levels: levels.clone(),
+                mode: DeriveMode::Backfill { writes: vec![(historical.clone(), value)] } };
+            admit(request(25, vec![Op::Store(StoreAppend {
+                writes: vec![request_marker.clone(), installed.clone()], bounds: vec![],
+                derives: vec![refresh.encode(), history.encode()], window: Window::default(), alternative: None,
+            })]))
+        };
+        assert_eq!(refused(&state, &fill(vec![]), 4, 40), "rtdb.store/epoch-index-backfill");
+        let planned = plan(&state, &fill(vec![1]), 4, 40, DEFAULT);
+        let TransactionRecord::Tx(tx) = planned.record() else { panic!("expected an enrolled index backfill"); };
+        let missing = derive::stamped_key(&[route.namespace_at_relation(CONTRIBUTION).as_slice(), &input(0)].concat(),
+            &StoreStamp { micros: 40, version: 4 }.encode(), rtdb_index::branches::store::BACKFILL_ORDINAL_BASE);
+        let mut stripped = tx.clone();
+        let n = stripped.effects.len();
+        stripped.effects.retain(|effect| !matches!(effect, BranchEffect::Write { event, .. }
+            if event.id == EntityId::Binary(missing.clone())));
+        assert_eq!(stripped.effects.len() + 1, n);
+        assert!(state.clone().apply(4, TransactionRecord::Tx(stripped)).is_err());
+        apply(&mut state, 4, planned.record()).unwrap();
+        let view = state.index().view(MAIN_BRANCH, At::Latest, Layer::Merged, Timestamp(40)).unwrap();
+        assert_eq!(view.store_value(&historical).unwrap(), Some(&[1][..]));
+        assert_eq!(view.store_value(&current).unwrap(), Some(&[1][..]));
+        4
     } else {
         2
     };
@@ -1428,8 +1476,13 @@ fn reused_epoch_is_counted_again(with_presence: bool) {
     let Some(Decision::Append { record, .. }) = pipeline.decide_closure_scan(route, writer, Timestamp(scan_micros)).unwrap()
         else { panic!("expected a claim closure page"); };
     let TransactionRecord::Tx(scanned) = TransactionRecord::decode(&record).unwrap() else { panic!("expected a scan"); };
-    assert_eq!(address_close::scan::native_completed_count(&scanned), Some(1));
+    assert_eq!(address_close::scan::native_completed_count(&scanned), Some(if with_presence { 4 } else { 1 }));
     state.apply(scan_version, TransactionRecord::Tx(scanned)).unwrap();
+    if with_presence {
+        let view = state.index().view(MAIN_BRANCH, At::Latest, Layer::Merged, Timestamp(scan_micros)).unwrap();
+        assert!(view.store_value(&historical).unwrap().is_none());
+        assert!(view.store_value(&current).unwrap().is_none());
+    }
 
     let order: [u8; 24] = [StoreStamp { micros: close_micros, version: close_version }.encode().as_slice(), &(1u64 << 63).to_be_bytes()]
         .concat().try_into().unwrap();
@@ -1464,7 +1517,7 @@ fn reused_epoch_is_counted_again(with_presence: bool) {
         let n = omitted.effects.len();
         omitted.effects.retain(|effect| !matches!(effect, BranchEffect::Write { event, .. }
             if matches!(&event.id, EntityId::Binary(key) if key.starts_with(EPOCH_PRESENCE_OWNER))));
-        assert_eq!(omitted.effects.len() + 1, n);
+        assert_eq!(omitted.effects.len() + 3, n);
         assert!(cleaned.clone().apply(successor_version, TransactionRecord::Tx(omitted)).is_err());
         apply(&mut cleaned, successor_version, planned.record()).unwrap();
         let view = cleaned.index().view(MAIN_BRANCH, At::Latest, Layer::Merged, Timestamp(successor_micros)).unwrap();

@@ -14,6 +14,7 @@ const EPOCH_INPUT_BYTES: usize = CLOSE_SOURCE_BYTES + 32 + 8;
 const FACT_INPUT_BYTES: usize = CLOSE_SOURCE_BYTES + LogicalFactId::WIDTH;
 const MAX_EPOCH_EXCLUSIONS: usize = 262_144;
 pub(super) mod marker;
+pub(super) mod backfill;
 pub(super) mod presence_fold;
 mod retirement;
 pub(super) mod scan;
@@ -486,6 +487,7 @@ pub(super) fn check_contribution_writes(writes: &[StoreWrite]) -> Result<()> {
             write.value.as_deref().and_then(|value| pointer.carrier(value)).is_some()
         });
         if original_stamp.is_none() || write.key_stamp != original_stamp || write.value_stamp.is_some()
+            || write.value.as_deref().is_some_and(|value| value.starts_with(&[rtdb_index::branches::store::BACKFILL_CARRIER]))
             || !carrier_matches
         {
             return Err(Anomaly::incorrect("rtdb.store/closure-contribution", "Closure inventory entries need immutable original publications"));
@@ -511,6 +513,7 @@ pub(super) fn check_contribution_record(index: &super::BranchIndex, tx: &super::
         return Err(invalid_record());
     }
     let append = request.store_append().ok_or_else(invalid_record)?;
+    if backfill::requested(append) { return Ok(Some(request)); }
     let selected = match tx.receipt.outcome {
         Outcome::Then => append.writes.as_slice(),
         Outcome::StoreDenied => append.alternative.as_ref().ok_or_else(invalid_record)?.writes.as_slice(),
