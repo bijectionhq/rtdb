@@ -456,7 +456,8 @@ fn check_publication(meta: &FoldMeta, head: Cut, receipt: &Receipt, tx: &Resolve
                     return Err(invalid_record());
                 }
             }
-            FoldMetaEffect::ReclaimStoreHistory { .. } => return Err(invalid_record()),
+            FoldMetaEffect::ReclaimStoreHistory { .. } | FoldMetaEffect::AttachDatabase { .. }
+            | FoldMetaEffect::DetachDatabase { .. } => return Err(invalid_record()),
             FoldMetaEffect::ActivateCustodyOccurrence { occurrence, .. }
             | FoldMetaEffect::ActivateDerivedCustodyOccurrence { occurrence, .. } => {
                 if namespace.is_some() && !matches!(workload, Some(WorkloadFamily::CustodyWrite | WorkloadFamily::OriginalFamilyWrite))

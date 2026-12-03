@@ -755,6 +755,27 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn attached_databases_are_restored_by_install_and_covered_by_sigma_cat() {
+        use crate::fold_meta::{AttachedConfig, FoldMetaEffect};
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let empty = BoundedCatalog::empty(incarnation(), TableCatalog::default(), &store, PageCache::new(1 << 20));
+        let bare = FoldMeta::new([1; 16]);
+        let attached = bare.apply(FoldMetaEffect::AttachDatabase {
+            name: "secondary".into(), config: AttachedConfig(rtdb_format::database::proto::DatabaseConfig::default()),
+        }).unwrap();
+        let stepped = empty.step(Pos(2), &flush(0, 1, 100)).unwrap();
+        let without = stepped.with_fold_meta(&bare).unwrap();
+        let with = stepped.with_fold_meta(&attached).unwrap();
+        assert_ne!(with.fold_digest(), without.fold_digest());
+
+        let root = written(&with, &empty, &store).await;
+        let installed = BoundedCatalog::install(root, &store, PageCache::new(1 << 20)).await.unwrap();
+        let restored = installed.fold_meta().unwrap().unwrap();
+        assert_eq!(restored.attached_databases().map(|(name, _)| name).collect::<Vec<_>>(), ["secondary"]);
+        assert_eq!(installed.fold_digest(), with.fold_digest());
+    }
+
+    #[tokio::test]
     async fn a_root_is_named_by_the_cut_its_announce_names() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let empty = BoundedCatalog::empty(incarnation(), TableCatalog::default(), &store, PageCache::new(1 << 20));

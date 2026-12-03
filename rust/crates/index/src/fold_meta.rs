@@ -9,6 +9,8 @@ use rtdb_types::{
     kernel::{Cut as KernelCut, Incarnation, Lineage, Pos},
     rtdb_v1::{Basis, NativeCheckpointCustody, NativeDependentCustodyOrder},
 };
+use prost::Message;
+use rtdb_format::database::proto::DatabaseConfig;
 use serde::{Deserialize, Serialize};
 
 mod custody;
@@ -198,6 +200,7 @@ pub struct FoldMetaLimits {
     pub custody_transfers: usize,
     pub scoped_holds: usize,
     pub store_writer_transitions: usize,
+    pub attached_databases: usize,
 }
 
 impl Default for FoldMetaLimits {
@@ -205,6 +208,7 @@ impl Default for FoldMetaLimits {
         Self {
             tables: 16_384, definitions_per_table: 256, custody_groups: 512, custody_placements: 65_536,
             custody_releases_per_group: 4096, custody_transfers: 64, scoped_holds: 256, store_writer_transitions: 1024,
+            attached_databases: 1024,
         }
     }
 }
@@ -227,6 +231,40 @@ pub enum FoldMetaEffect {
     /// Raises the floor below which store history is no longer served; journalled as a `StorePurgeReclaim`, never in a
     /// transaction.
     ReclaimStoreHistory { keep_from: u64 },
+    /// Attaches a secondary database under `name`; journalled as the default database's attach record, never in a
+    /// transaction.
+    AttachDatabase { name: String, config: AttachedConfig },
+    /// Detaches the secondary database attached under `name`.
+    DetachDatabase { name: String },
+}
+
+/// A secondary database's configuration, serialized as its protobuf encoding.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AttachedConfig(pub DatabaseConfig);
+
+impl Serialize for AttachedConfig {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        serializer.serialize_bytes(&self.0.encode_to_vec())
+    }
+}
+
+impl<'de> Deserialize<'de> for AttachedConfig {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
+        struct Bytes;
+        impl<'de> serde::de::Visitor<'de> for Bytes {
+            type Value = Vec<u8>;
+            fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result { formatter.write_str("an encoded database configuration") }
+            fn visit_bytes<E: serde::de::Error>(self, bytes: &[u8]) -> std::result::Result<Self::Value, E> { Ok(bytes.to_vec()) }
+            fn visit_byte_buf<E: serde::de::Error>(self, bytes: Vec<u8>) -> std::result::Result<Self::Value, E> { Ok(bytes) }
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut seq: A) -> std::result::Result<Self::Value, A::Error> {
+                let mut bytes = Vec::new();
+                while let Some(byte) = seq.next_element()? { bytes.push(byte); }
+                Ok(bytes)
+            }
+        }
+        let bytes = deserializer.deserialize_byte_buf(Bytes)?;
+        DatabaseConfig::decode(bytes.as_slice()).map(Self).map_err(serde::de::Error::custom)
+    }
 }
 
 /// The bounded non-row state a holder folds alongside its rows: table definitions, custody, store-writer tenure,
@@ -256,6 +294,9 @@ pub struct FoldMeta {
     used_custody_placements: imbl::OrdSet<CustodyPlacementId>,
     #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
     scoped_holds: Map<([u8; 32], [u8; 16]), ScopedHold>,
+    /// The secondary databases attached to this one, restored with the root that records them.
+    #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
+    attached: Map<String, AttachedConfig>,
     changed_catalog: Option<Basis>,
     #[serde(skip)]
     limits: FoldMetaLimits,
@@ -268,7 +309,7 @@ impl FoldMeta {
             lineage: None, store_history_floor: None, last_store_reading: None, store_writer_fences: Map::new(),
             definitions: Map::new(), custody: Map::new(), custody_transfers: Map::new(), inherited_custody: None,
             latest_custody_revocation: None, used_custody_placements: imbl::OrdSet::new(), scoped_holds: Map::new(),
-            changed_catalog: None, limits: FoldMetaLimits::default(),
+            attached: Map::new(), changed_catalog: None, limits: FoldMetaLimits::default(),
         }
     }
 
@@ -286,6 +327,11 @@ impl FoldMeta {
     pub fn head(&self) -> Cut { self.head }
     pub fn lineage(&self) -> Option<Lineage> { self.lineage.map(Into::into) }
     pub fn changed_catalog(&self) -> Option<Basis> { self.changed_catalog }
+
+    /// The secondary databases attached to this one, by name.
+    pub fn attached_databases(&self) -> impl Iterator<Item = (&str, &DatabaseConfig)> {
+        self.attached.iter().map(|(name, config)| (name.as_str(), &config.0))
+    }
 
     pub fn advance(&self, cut: Cut) -> Result<Self> {
         self.require_incarnation(cut.basis)?;
@@ -326,6 +372,19 @@ impl FoldMeta {
             FoldMetaEffect::StoreWriterHandoff { incarnation, handoff } => self.apply_store_writer_handoff(incarnation, handoff)?,
             FoldMetaEffect::ClaimStoreWriter { incarnation, fence, attempt } => self.apply_store_writer_claim(incarnation, fence, attempt)?,
             FoldMetaEffect::ReclaimStoreHistory { keep_from } => self.raise_store_history_floor(keep_from),
+            FoldMetaEffect::AttachDatabase { name, config } => {
+                if self.attached.contains_key(&name) {
+                    return Err(Anomaly::new(AnomalyCategory::Conflict, "xtdb/db-exists", "Database already exists")
+                        .with_context("db-name", Value::Utf8(name)));
+                }
+                self.attached.insert(name, config);
+            }
+            FoldMetaEffect::DetachDatabase { name } => {
+                if self.attached.remove(&name).is_none() {
+                    return Err(Anomaly::new(AnomalyCategory::NotFound, "xtdb/no-such-db", "Database does not exist")
+                        .with_context("db-name", Value::Utf8(name)));
+                }
+            }
         }
         Ok(())
     }
@@ -341,6 +400,7 @@ impl FoldMeta {
             ("custody-transfers", self.custody_transfers.len() > limits.custody_transfers),
             ("scoped-holds", self.scoped_holds.len() > limits.scoped_holds),
             ("store-writer-transitions", self.store_writer_fences.len() > limits.store_writer_transitions),
+            ("attached-databases", self.attached.len() > limits.attached_databases),
         ];
         match full.into_iter().find(|(_, full)| *full) {
             Some((map, _)) => Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/fold-meta-full", format!("The database's {map} budget is full"))
@@ -486,6 +546,21 @@ mod tests {
         assert_eq!((refused.category, refused.code.as_str()), (AnomalyCategory::Busy, "rtdb/fold-meta-full"));
         assert_eq!(meta.tables(meta.head().basis).count(), 1);
         assert!(meta.apply(define("a")).is_ok(), "a further definition of a known table takes no table slot");
+        Ok(())
+    }
+
+    #[test]
+    fn a_secondary_database_is_attached_once_and_detached_by_name() -> Result<()> {
+        let config = AttachedConfig(DatabaseConfig::default());
+        let attach = |name: &str| FoldMetaEffect::AttachDatabase { name: name.into(), config: config.clone() };
+        let detach = |name: &str| FoldMetaEffect::DetachDatabase { name: name.into() };
+        let meta = FoldMeta::new([1; 16]).advance(cut(1))?.apply(attach("secondary"))?;
+        assert_eq!(meta.attached_databases().map(|(name, _)| name).collect::<Vec<_>>(), ["secondary"]);
+        assert_eq!(meta.apply(attach("secondary")).unwrap_err().code, "xtdb/db-exists");
+        let detached = meta.apply(detach("secondary"))?;
+        assert_eq!(detached.attached_databases().count(), 0);
+        assert_eq!(detached.apply(detach("secondary")).unwrap_err().code, "xtdb/no-such-db");
+        assert!(detached.apply(attach("secondary")).is_ok(), "a detached name can be attached again");
         Ok(())
     }
 

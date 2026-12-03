@@ -5340,6 +5340,7 @@ dependencies = [
  "ciborium",
  "imbl",
  "parking_lot",
+ "prost",
  "rtdb-columnar",
  "rtdb-fold",
  "rtdb-format",
