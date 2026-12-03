@@ -499,6 +499,13 @@ Each record uses the raw publication and reader-key fingerprints, the exclusion 
 Append a single byte `0` and the raw survivor fingerprint for a rebuilt generation, or a single byte `1` for a retired pending generation.
 The client consumes a retirement receipt after independently checking the expected route commitment, streamed terminals and both census digests, then observing clean end of stream.
 
+For a Bijection aggregate segment, select its earliest authenticated Original publication at the held close cut, breaking a same-stamp tie by the byte order of the stored publication key.
+Its `publication_sha256` hashes `bijection.aggregate.retirement-publication.v1`, a zero byte, the 16 Original incarnation bytes, the 32 segment generation bytes, the raw 16-byte Store stamp, the publication key length as unsigned 64-bit big-endian, the stored publication key and the sealed publication bytes in that order.
+The Store stamp encodes signed microseconds as big-endian with the sign bit flipped, then the unsigned 64-bit big-endian version.
+Its `reader_key_sha256` hashes `bijection.aggregate.retirement-reader-key.v1`, a zero byte, the 32 physical custody origin bytes and the canonical ASCII key handle in that order.
+Copy `destruction_sha256` and `destroyed_at_ns` from the authenticated Original key observation. Use the observation's `revision_sha256` and the bound `observed_by_ns` derived from the signed quorum receipts.
+The Bijection client requires this exact terminal for every locally authenticated aggregate segment in the independently sealed census. Report the actual bound for every completed wipe, including one that a hold or outage delayed.
+
 The managed `Dispose` grant can call `retired_fact_close_derivatives_retired` from the elected successor.
 Supply the exact `retired` capture and application handoff, the `close` at that Original's confirmed physical version, and the Original `hold_window_micros`, `policy_sha256` and `routes`.
 The page request and terminal receipt carry `source: {"kind":"retired","retired":{...},"hold_window_micros":...}` for this path and `source: {"kind":"original"}` for the live Original.
