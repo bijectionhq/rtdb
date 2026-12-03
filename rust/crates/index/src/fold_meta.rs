@@ -418,8 +418,6 @@ pub struct Ancestor {
 /// position, are visible only at or below `system_time`, the cut's, which `position` names in the parent's log.
 /// A file the incarnation admitted later is its own and uncapped; its compaction applies the cap while reading the
 /// capped inputs, so an output is never capped.
-/// The cap hides the erase markers above the cut too, so the fork's erasure cursor starts at `position`, and it applies
-/// every notice the parent wrote after it, those already in the root included.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ForkCap {
     pub at: u64,

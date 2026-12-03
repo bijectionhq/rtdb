@@ -16,7 +16,7 @@ impl FoldMeta {
     /// It starts fresh with what belongs to the parent's incarnation or tenure: (2) its head, lineage, store-writer
     /// fences, custody transfers, scoped and Store holds, attached databases, grants, fork pins and its erases' deadlines.
     /// It derives (3) its ancestors from the parent's, the parent's cursor at the cut's position, so it applies every
-    /// erasure notice the parent wrote after the cut, those inside the root included, whose markers the cap hides; and
+    /// erasure notice the parent wrote after the cut, those inside the root included; and
     /// the parent's fork caps, with the cut's own when it is below the root.
     pub fn fork_child(
         parent: &FoldMeta, parent_id: [u8; 16], child: [u8; 16], at: u64, cut: Option<Cut>, lineage: Lineage,
