@@ -524,7 +524,7 @@ contract SearchFileLayout {
         -- A derived-file record and a search run name a tree's root by its byte range alone: never a digest of the root's plaintext, a synopsis of its terms or a copy of the root.
         -- Catalog pages and log records are never punctured, so anything there that a term derives would confirm a guess at an erased term after the erase punctures the file's unit.
         -- A planner therefore learns whether a file holds a term only by opening it.
-        -- An erase's audit fails while a reachable record of an erased table names more than its root's position.
+        -- An erase's audit fails while a reachable record of an erased table names more than its root's position or carries finer lifespan sections.
 
     @invariant OneDocPerRun
         -- A search file has one document per text run of each column in each member's data file, so a version changing one column adds no posting to another.
@@ -544,7 +544,8 @@ contract SearchFileLayout {
     @invariant LifespanSections
         -- A document's lifespan runs from its birth, the earliest of its rectangles' later lower bound, to its death, the latest of their earlier upper bound, clipped to its trie's recency: no row of a historical trie is visible from its recency on, whatever its own file's events say.
         -- Documents fall into classes by lifespan: under one, four, sixteen, sixty-four and two hundred and fifty-six weeks, and longer.
-        -- Each class's section bounds its documents' rectangles, births and deaths, and the file records it in its sidecar and in its artefact record's stats.
+        -- Each class's section bounds its documents' rectangles, births and deaths, and the file records it in its sidecar.
+        -- Its artefact record's stats, which no erase punctures, carry one section over all of the file's, its valid-time bounds, births and deaths widened outward to the catalog's 35-day grain, so they reveal neither a document's lifespan class nor a finer valid time.
         -- A shared file's lifespan sections bound its full partition group, whose members share one recency.
         -- A document is visible at a point only where its birth is before the point's later coordinate and its death after the earlier, so a section whose bounds miss a query's holds nothing visible to it.
         -- A query at a past valid time but the present system time prunes little this way: only the bounds on each axis apply.

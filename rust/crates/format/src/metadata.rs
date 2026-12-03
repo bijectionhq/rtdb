@@ -455,7 +455,7 @@ impl MetadataBuilder {
 
     pub fn finish(self) -> Result<(MetadataFile, crate::log::proto::TrieMetadata)> {
         let metadata = crate::log::proto::TrieMetadata {
-            temporal_metadata: (self.row_count > 0).then_some(self.temporal), row_count: Some(self.row_count),
+            temporal_metadata: (self.row_count > 0).then(|| crate::catalog_time::coarsened(self.temporal)), row_count: Some(self.row_count),
         };
         let file = MetadataFile::from_nodes(self.nodes, self.recency_branches)?;
         let file = match &self.sketches {

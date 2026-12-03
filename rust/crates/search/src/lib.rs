@@ -18,7 +18,7 @@ mod term_directory;
 pub mod runtime;
 mod delta;
 
-pub use file::{DocMatch, FORMAT_VERSION, MemberMatches, SearchFile, SearchRow, Source, build_search_file, record_reveals_terms, write_group_search_file};
+pub use file::{DocMatch, FORMAT_VERSION, MemberMatches, SearchFile, SearchRow, Source, build_search_file, record_reveals_values, write_group_search_file};
 pub use definitions::{SearchDefinition, definitions_in};
 pub use readiness::committed_native_ready;
 pub use lane::{GROUP_BYTES, KIND, SearchArtefacts, SearchBuilder, search_pages};

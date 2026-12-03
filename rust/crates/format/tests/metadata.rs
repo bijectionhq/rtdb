@@ -160,7 +160,7 @@ fn metadata_builder_rebases_nested_column_indices_across_data_pages() {
     assert_eq!(summary.row_count, Some(2));
     let temporal = summary.temporal_metadata.unwrap();
     assert_eq!(temporal.min_valid_from, Some(0));
-    assert_eq!(temporal.max_valid_to, Some(100));
+    assert_eq!(temporal.max_valid_to, Some(rtdb_format::catalog_time::VALID_TIME_GRAIN_MICROS), "a catalog holds valid times to its grain");
     assert_eq!(MetadataFile::read(Arc::from(file.write().unwrap())).unwrap().leaves(), [(vec![0], 0), (vec![3], 1)]);
 }
 
@@ -170,12 +170,14 @@ fn a_sliced_pages_temporal_bounds_are_those_of_its_own_rows() {
     use rtdb_format::metadata::MetadataBuilder;
     use rtdb_types::{Iid, Interval};
 
-    let event = |n: i64| StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([n as u8; 16]), system_from: Timestamp(10 * n), valid_time: Interval::from_micros(n, 100 * n).unwrap(), operation: StoredOperation::Delete, recency: None };
+    let grain = rtdb_format::catalog_time::VALID_TIME_GRAIN_MICROS;
+    let event = |n: i64| StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([n as u8; 16]), system_from: Timestamp(10 * n), valid_time: Interval::from_micros(n * grain, 100 * n * grain).unwrap(), operation: StoredOperation::Delete, recency: None };
     let batch = build_event_batch(&[event(1), event(2), event(3), event(4)], None, None).unwrap().slice(1, 2);
     let mut writer = MetadataBuilder::new(false, false, rtdb_types::StatsSeed::for_tests());
     writer.write_leaf(&batch).unwrap();
     let temporal = writer.finish().unwrap().1.temporal_metadata.unwrap();
-    assert_eq!((temporal.min_valid_from, temporal.max_valid_from, temporal.min_valid_to, temporal.max_valid_to), (Some(2), Some(3), Some(200), Some(300)));
+    assert_eq!((temporal.min_valid_from, temporal.max_valid_from, temporal.min_valid_to, temporal.max_valid_to),
+        (Some(2 * grain), Some(3 * grain), Some(200 * grain), Some(300 * grain)));
     assert_eq!((temporal.min_system_from, temporal.max_system_from), (Some(20), Some(30)));
 }
 

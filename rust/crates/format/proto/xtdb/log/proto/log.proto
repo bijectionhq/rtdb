@@ -110,7 +110,8 @@ message Publication {
         // The first `rtdb_format::IID_PREFIX_BYTES` of the file's lowest and highest iid: a catalog holds no full iid.
         bytes first_iid = 2;
         bytes last_iid = 3;
-        int64 recency_upper = 4;
+        reserved 4;
+        reserved recency_upper;
         bool may_hold_erase = 5;
         PositionRange positions = 6;
     }
@@ -165,6 +166,7 @@ message Removed {
     repeated Publication.ObjectName names = 1;
 }
 
+// Valid-time bounds are held to the grain of `rtdb_format::catalog_time`, outward, since no erase punctures a catalog.
 message TemporalMetadata {
     int64 min_valid_from = 1 [default = 9223372036854775807];
     int64 max_valid_from = 2 [default = -9223372036854775808];

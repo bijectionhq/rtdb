@@ -228,7 +228,8 @@ pub struct EraseAudit {
     /// Sketch pages that still open and may hold an erased value, which no root outside the subtree names.
     pub sketch_pages: usize,
     /// Files of an erased table whose catalog record, which no puncture reaches, carries bytes a value derives outside
-    /// the file's sealed unit: a search locator naming more than its root's position.
+    /// the file's sealed units: valid-time bounds finer than the catalog's grain, or a search record naming more than its
+    /// root's position or finer lifespan sections.
     pub value_bearing_records: usize,
     /// Whether the pass's page budget ran out before the audit read every object it had to.
     pub unfinished: bool,
@@ -365,9 +366,12 @@ impl<'a> ContentAudit<'a> {
     }
 }
 
-/// Whether `file`'s catalog record carries bytes a value derives outside the sealed units an erase punctures.
+/// Whether `file`'s catalog record carries bytes a value derives outside the sealed units an erase punctures: valid-time
+/// bounds finer than `rtdb_format::catalog_time`'s grain, or a derived file's record that reveals a value.
 fn value_bearing(file: &publication::File) -> bool {
-    file.artefacts.iter().filter_map(|artefact| artefact.metadata.as_ref()).any(rtdb_search::record_reveals_terms)
+    let temporal = file.summary.as_ref().and_then(|summary| summary.metadata.as_ref()).and_then(|metadata| metadata.temporal_metadata.as_ref());
+    temporal.is_some_and(|temporal| !rtdb_format::catalog_time::is_coarsened(temporal))
+        || file.artefacts.iter().filter_map(|artefact| artefact.metadata.as_ref()).any(rtdb_search::record_reveals_values)
 }
 
 /// The key `file`'s data object is read under, where it has one.

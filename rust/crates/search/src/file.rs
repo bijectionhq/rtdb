@@ -237,8 +237,20 @@ pub(crate) fn encode_tree_stats(sections: &[Section], locator: String) -> Result
     encode_sections_with(sections, [(ROOT_LOCATOR.to_owned(), locator)].into_iter().collect())
 }
 
+/// The sections a record's stats carry, which no erase punctures: one section over all of the file's, whose valid-time
+/// bounds and births and deaths are widened to `rtdb_format::catalog_time`'s grain, so it reveals neither a version's
+/// lifespan class nor a valid time finer than the grain. The file's own sections stay exact.
+fn catalog_sections(sections: &[Section]) -> Vec<Section> {
+    use rtdb_format::catalog_time::{ceil, floor};
+    let Some((first, rest)) = sections.split_first() else { return Vec::new() };
+    let mut all = *first;
+    for section in rest { all.widen(section); }
+    vec![Section { class: LIFESPAN_WEEKS.len() as u8, valid_from: floor(all.valid_from), valid_to: ceil(all.valid_to),
+        birth: floor(all.birth), death: ceil(all.death), ..all }]
+}
+
 fn encode_sections_with(sections: &[Section], metadata: std::collections::HashMap<String, String>) -> Result<Vec<u8>> {
-    let sections = sections_array(sections)?;
+    let sections = sections_array(&catalog_sections(sections))?;
     let schema = Arc::new(Schema::new_with_metadata(layout::section_fields(), metadata));
     let batch = RecordBatch::try_new(Arc::clone(&schema), sections.columns().to_vec()).map_err(fault)?;
     rtdb_format::ipc::write_arrow_stream(&schema, &[batch], arrow_ipc::writer::IpcWriteOptions::default())
@@ -267,16 +279,20 @@ impl<'a> CatalogStatsReader<'a> {
     }
 }
 
-/// Whether a derived-file record carries, outside its search file's sealed unit, bytes derived from the terms the file
-/// holds: a tree locator that names more than its root's position, in the record's stats or in the run it records.
+/// Whether a derived-file record carries, outside its search file's sealed unit, bytes a value the file holds derives:
+/// a tree locator that names more than its root's position, in the record's stats or in the run it records, or
+/// lifespan sections finer than one section held to `rtdb_format::catalog_time`'s grain.
 /// An erase's audit fails while a reachable record of an erased table carries one.
-pub fn record_reveals_terms(record: &rtdb_format::log::proto::ArtefactRecord) -> bool {
-    let stats = record.stats.as_deref().and_then(CatalogStatsReader::open)
-        .and_then(|reader| reader.0.schema().metadata().get(ROOT_LOCATOR).cloned());
+pub fn record_reveals_values(record: &rtdb_format::log::proto::ArtefactRecord) -> bool {
+    use rtdb_format::catalog_time::is_coarse;
+    let stats = record.stats.as_deref().and_then(CatalogStatsReader::open);
+    let locator = stats.as_ref().and_then(|reader| reader.0.schema().metadata().get(ROOT_LOCATOR).cloned());
+    let fine = stats.and_then(CatalogStatsReader::sections).is_some_and(|sections| sections.len() > 1
+        || sections.iter().any(|section| ![section.valid_from, section.valid_to, section.birth, section.death].into_iter().all(is_coarse)));
     let run = (record.kind() == rtdb_format::search_manifest::RECORD_KIND)
         .then(|| rtdb_format::log::proto::SearchRunChange::from_artefact(record).ok()).flatten()
         .and_then(|change| change.run).and_then(|run| run.locator);
-    stats.is_some_and(|locator| tree_file::locator_reveals_terms(&locator))
+    fine || locator.is_some_and(|locator| tree_file::locator_reveals_terms(&locator))
         || run.is_some_and(|locator| std::str::from_utf8(&locator).is_ok_and(tree_file::locator_reveals_terms))
 }
 
@@ -888,15 +904,15 @@ mod tests {
     fn run(file: &SearchFile, row: u32) -> Option<u32> { match file.manifest.row_doc(1, row) { RowDoc::Run(doc) => Some(doc), _ => None } }
 
     #[test]
-    fn a_record_whose_locator_names_more_than_its_root_reveals_terms() {
+    fn a_record_whose_locator_names_more_than_its_root_reveals_values() {
         let section = Section { class: 0, valid_from: 0, valid_to: 1, system_from: 0, system_to: 1, birth: 0, death: 1 };
         let record = |locator: &str| rtdb_format::log::proto::ArtefactRecord {
             kind: Some(crate::KIND.into()), stats: Some(encode_tree_stats(&[section], locator.into()).unwrap()), ..Default::default()
         };
-        assert!(!record_reveals_terms(&record("v15:128:16:8:0")));
-        assert!(record_reveals_terms(&record(&format!("v15:128:16:8:0:{}", "ab".repeat(32)))),
+        assert!(!record_reveals_values(&record("v15:128:16:8:0")));
+        assert!(record_reveals_values(&record(&format!("v15:128:16:8:0:{}", "ab".repeat(32)))),
             "a digest of the root's plaintext confirms a guessed root");
-        assert!(!record_reveals_terms(&rtdb_format::log::proto::ArtefactRecord::default()));
+        assert!(!record_reveals_values(&rtdb_format::log::proto::ArtefactRecord::default()));
     }
 
     #[test]
@@ -1529,7 +1545,11 @@ mod tests {
         let later_valid = TemporalBounds { valid_time: Interval::from_micros(500 * day, 500 * day + 1).unwrap(), system_time: Interval::from_micros(9 * day + day / 2, 9 * day + day / 2 + 1).unwrap() };
         assert!(short.meets(later_valid), "visible at a far later valid time, as known during its one day");
         assert!(!open.meets(at(1000 * day, 1000 * day)), "the ceiling ends every version");
-        assert_eq!(decode_sections(&encode_sections(&sections).unwrap()), Some(sections));
+        let recorded = decode_sections(&encode_sections(&sections).unwrap()).unwrap();
+        assert_eq!(recorded.len(), 1, "a record's stats carry no lifespan class");
+        assert!([recorded[0].valid_from, recorded[0].valid_to, recorded[0].birth, recorded[0].death].into_iter().all(rtdb_format::catalog_time::is_coarse));
+        assert!(sections.iter().all(|section| recorded[0].valid_from <= section.valid_from && section.valid_to <= recorded[0].valid_to
+            && recorded[0].birth <= section.birth && section.death <= recorded[0].death), "the record's section bounds every one of the file's");
         assert_eq!(decode_sections(&[1, 2, 3]), None);
     }
 }

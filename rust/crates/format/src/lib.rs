@@ -1,6 +1,7 @@
 pub mod basis;
 pub mod bloom;
 pub mod catalog;
+pub mod catalog_time;
 pub mod columns;
 pub mod config;
 pub mod cow_tree;

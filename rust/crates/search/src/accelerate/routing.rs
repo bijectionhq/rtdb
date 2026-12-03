@@ -104,7 +104,7 @@ mod tests {
     use rtdb_types::{Interval, Timestamp};
 
     #[test]
-    fn a_pack_keeps_the_first_members_optional_sections_and_admits_matching_locators() {
+    fn a_pack_keeps_the_first_members_sections_and_admits_matching_locators() {
         let table = TableRef::new("public", "docs");
         let definition = SearchDefinition {
             table: table.clone(), name: "body".into(), ordinal: 16_390, columns: vec!["body".into()],
@@ -135,7 +135,7 @@ mod tests {
         let [pack] = routing.packs.as_slice() else { panic!("expected one pack"); };
 
         assert_eq!(pack.members, BTreeMap::from([(0, keys[0].clone()), (1, keys[1].clone())]));
-        assert_eq!(pack.sections, None);
+        assert_eq!(pack.sections.as_ref().map(Vec::len), Some(1), "a record's stats carry the file's sections as one");
         let bounds = TemporalBounds { valid_time: Interval::ALL, system_time: Interval::ALL };
         assert!(pack.can_nominate(bounds));
     }

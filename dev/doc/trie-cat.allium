@@ -117,6 +117,8 @@ value TrieMetadata {
 
 value TemporalMetadata {
     -- See: log/proto/log.proto (TemporalMetadata)
+    -- The four valid-time bounds are widened outward to a 35-day grain, the longest history window, since a catalog is never punctured and a writer supplies valid time: a bound confirms no erased version's valid time more finely than the database's history keeps.
+    -- The planner prunes and supersession selects on the widened bounds, which still bound every row, and garbage collection reads only the system-time bounds, which the log assigns and stay exact.
     min_valid_from: Instant
     max_valid_from: Instant
     min_valid_to: Instant

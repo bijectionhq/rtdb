@@ -263,14 +263,14 @@ async fn write_l0(
     let (first_valid_from, last_valid_from) = covered.valid_from_range();
     let (first_valid_to, last_valid_to) = covered.valid_to_range();
     let (first_system_from, last_system_from) = covered.system_from_range();
-    summary.temporal_metadata = Some(TemporalMetadata {
+    summary.temporal_metadata = Some(rtdb_format::catalog_time::coarsened(TemporalMetadata {
         min_valid_from: Some(first_valid_from.0),
         max_valid_from: Some(last_valid_from.0),
         min_valid_to: Some(first_valid_to.0),
         max_valid_to: Some(last_valid_to.0),
         min_system_from: Some(first_system_from.0),
         max_system_from: Some(last_system_from.0),
-    });
+    }));
     Ok(publication::File {
         data: Some(physical(data_name, data)),
         metadata: Some(physical(metadata_name, metadata)),
@@ -278,7 +278,6 @@ async fn write_l0(
         summary: Some(
             publication::Summary {
                 metadata: Some(summary),
-                recency_upper: covered.recency_range().map(|(_, upper)| upper.0),
                 may_hold_erase: Some(covered.may_hold_erase()),
                 positions: covered.position_range().map(|(first, last)| {
                     publication::PositionRange {
