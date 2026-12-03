@@ -309,7 +309,7 @@ The declared empty constraint, dependency, extension, and index relations follow
 `xt.live_tables`, `xt.live_columns`, and `xt.trie_stats` read retained partition generations.
 `xt.live_trie_artefacts` reports one row per recorded object reachable from a live trie, including partition group objects shared by multiple tries.
 Its rows identify the table, object, definition ordinal and encoding, definition version, and current or historical family.
-The ordinal joins to the index name through the `ordinal` column of the definition catalogs; no artefact row carries the name.
+`definition_name` resolves the ordinal to the definition's `_id` through the table registry at the read's cut, so no artefact record carries the name.
 `file_size` is the published object's recorded size in bytes, or null when the record has no size.
 `SystemCursor` computes its allocation bound by borrowing live segments and counting trie catalog entries in place.
 `xt.live_tables` and `xt.live_columns` borrow the same segments to produce rows.

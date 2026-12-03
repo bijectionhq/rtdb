@@ -1326,7 +1326,6 @@ impl<'a> OpenTransaction<'a> {
                     ("_id".into(), Value::Utf8(name)), ("schema_name".into(), Value::Utf8(table.table.schema.clone())), ("table_name".into(), Value::Utf8(table.table.table.clone())),
                     ("columns".into(), Value::list(columns.into_iter().map(Value::Utf8).collect())), ("analyzer".into(), Value::Utf8(analyzer.name().into())),
                     ("version".into(), Value::I64(self.tx_key().tx_id.0)), ("history".into(), Value::Bool(history)),
-                    (rtdb_index::DEFINITION_ORDINAL.into(), Value::I64(self.buffer.allocate_definition_ordinal()?.into())),
                 ]);
                 return self.buffer.put(TableRef::new("xt", "search_indexes"), document, interval(self.tx_key().system_time, Timestamp::MAX)?);
             }
@@ -1386,7 +1385,6 @@ impl<'a> OpenTransaction<'a> {
                     ("method".into(), Value::Utf8(method)),
                     ("recall".into(), Value::F64(recall)),
                     ("version".into(), Value::I64(self.tx_key().tx_id.0)),
-                    (rtdb_index::DEFINITION_ORDINAL.into(), Value::I64(self.buffer.allocate_definition_ordinal()?.into())),
                 ]);
                 return self.buffer.put(TableRef::new("xt", "vector_indexes"), document, interval(self.tx_key().system_time, Timestamp::MAX)?);
             }
@@ -2033,10 +2031,6 @@ impl<'a> OpenTransaction<'a> {
             ("columns", Arc::new(column_names.finish())),
             ("version", Arc::new(Int64Array::from(vec![self.tx_key().tx_id.0]))),
         ];
-        if kind != OwnedPathKind::Ordered {
-            let ordinal = self.buffer.allocate_definition_ordinal()?;
-            columns.push((rtdb_index::DEFINITION_ORDINAL, Arc::new(Int64Array::from(vec![i64::from(ordinal)])) as ArrayRef));
-        }
         if let OwnedPathKind::Spatial(encoding) = kind
             && encoding != rtdb_types::SpatialGeometryEncoding::TaggedWkb
         {
@@ -2107,7 +2101,6 @@ impl<'a> OpenTransaction<'a> {
         }
         use arrow_array::{ArrayRef, Float64Array, Int64Array, StringArray, StructArray, builder::{ListBuilder, StringBuilder}};
         let _scratch = self.context.memory.reserve(column.len().saturating_add(4096))?;
-        let ordinal = self.buffer.allocate_definition_ordinal()?;
         let mut column_names = ListBuilder::with_capacity(StringBuilder::with_capacity(1, column.len()), 1);
         column_names.values().append_value(column);
         column_names.append(true);
@@ -2120,7 +2113,6 @@ impl<'a> OpenTransaction<'a> {
             ("version", Arc::new(Int64Array::from(vec![self.tx_key().tx_id.0])) as ArrayRef),
             ("dimensions", Arc::new(Int64Array::from(vec![dimensions])) as ArrayRef),
             ("recall", Arc::new(Float64Array::from(vec![recall])) as ArrayRef),
-            (rtdb_index::DEFINITION_ORDINAL, Arc::new(Int64Array::from(vec![i64::from(ordinal)])) as ArrayRef),
         ]).map_err(|error| Anomaly::fault("rtdb.owned/path-catalog", error.to_string()))?;
         let header = EventHeader { position: None,
             commit_position: 0,

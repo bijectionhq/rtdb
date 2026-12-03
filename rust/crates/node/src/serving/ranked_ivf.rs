@@ -198,7 +198,10 @@ impl Catalog {
                 filters: &filters,
             };
             if self.mounted {
-                let definition = rtdb_vector::mounted_native_definition(&self.target.table, &self.target.index, &self.declaration)?;
+                let key = rtdb_index::DefinitionKey { scope: "xt".into(), id: self.target.index.clone(),
+                    version: i64::try_from(self.declaration.position).map_err(|_| uncovered())? };
+                let ordinal = rtdb_query::definition_ordinal(&context, &key)?.ok_or_else(uncovered)?;
+                let definition = rtdb_vector::mounted_native_definition(&self.target.table, &self.target.index, &self.declaration, ordinal)?;
                 nearest.query_mounted(context, &query, &overlay, &definition).await
             } else {
                 nearest.query(context, &query, &overlay).await

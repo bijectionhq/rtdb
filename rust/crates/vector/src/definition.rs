@@ -20,7 +20,7 @@ pub const KIND: &str = "vector";
 /// The catalog relation holding vector index definitions (vector.allium: VectorIndexDefinition).
 pub const DEFINITIONS: (&str, &str) = ("xt", "vector_indexes");
 const NATIVE_DEFINITIONS: &str = "SELECT index_name || '~native' AS name, schema_name, table_name, column_name,
-    partition_columns, dimensions, method, recall, version, ordinal FROM xt.native_vector_builds WHERE ordinal IS NOT NULL";
+    partition_columns, dimensions, method, recall, version, _id AS row_id FROM xt.native_vector_builds";
 /// The generation file layout; it participates in every artefact address.
 pub(crate) const FILE_VERSION: u32 = 1;
 
@@ -55,7 +55,7 @@ impl Approximate {
 
 /// One generation of a vector index definition, as `xt.vector_indexes` holds it.
 /// The generation is the transaction that declared it, so a redeclaration after a drop has a fresh one.
-/// `ordinal` is the one its row was allocated; artefacts name the definition by it, never by `name`.
+/// `ordinal` is the one the table registry gave its row; artefacts name the definition by it, never by `name`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct VectorDefinition {
     pub name: String,
@@ -153,8 +153,8 @@ pub(crate) async fn native_definitions_in(
         database.to_owned(), DatabaseSnapshot { partitions: vec![snapshot], storage },
     )]), false)?;
     let context = QueryContext::new(catalog, Arc::clone(&memory), now, "UTC", QueryOptions::default(), cancellation)?;
-    if let Some(cursor) = open_native_definitions(context, None).await? {
-        visit_sql_rows(cursor, &memory, |row, allocation| definitions.push(row.own(allocation)?)).await?;
+    if let Some(cursor) = open_native_definitions(Arc::clone(&context), None).await? {
+        visit_sql_rows(&context, cursor, &memory, |row, allocation| definitions.push(row.own(allocation)?)).await?;
         definitions.sort(&memory)?;
     }
     Ok(definitions)
@@ -166,10 +166,10 @@ pub(crate) async fn committed_native_definition(
     let memory = Arc::clone(&context.memory);
     let _id = memory.reserve(table.schema.len() + table.table.len() + name.len() + 64)?;
     let id = rtdb_types::rtdb_v1::ranked_build_id(table, name);
-    let Some(cursor) = open_native_definitions(context, Some(id)).await? else { return Ok(None); };
+    let Some(cursor) = open_native_definitions(Arc::clone(&context), Some(id)).await? else { return Ok(None); };
     let mut found = None;
     let mut count = 0;
-    visit_sql_rows(cursor, &memory, |row, allocation| {
+    visit_sql_rows(&context, cursor, &memory, |row, allocation| {
         count += 1;
         if count == 1 && row.schema.as_ref() == table.schema.as_str() && row.table.as_ref() == table.table.as_str()
             && row.name.strip_suffix("~native") == Some(name)
@@ -222,24 +222,27 @@ async fn visit_sql_definitions(
     if !partitions.iter().any(|snapshot| snapshot.contains_table(&table)) { return Ok(()); }
     let catalog = CatalogSnapshot::new(database, BTreeMap::from([(database.to_string(), DatabaseSnapshot { partitions, storage })]), false)?;
     let context = QueryContext::new(catalog, Arc::clone(memory), now, "UTC", QueryOptions::default(), cancellation)?;
-    let sql = "SELECT _id, schema_name, table_name, column_name, partition_columns, dimensions, method, recall, version, ordinal FROM xt.vector_indexes";
+    let sql = "SELECT _id, schema_name, table_name, column_name, partition_columns, dimensions, method, recall, version, _id AS row_id FROM xt.vector_indexes";
     let prepared = rtdb_sql::prepare_in(sql, &context.catalog, &rtdb_sql::PrepareOptions::default(), memory)?;
-    let cursor = PreparedQuery::from_prepared(prepared, memory)?.execute(context, Vec::new()).await?;
-    visit_sql_rows(cursor, memory, visit).await
+    let cursor = PreparedQuery::from_prepared(prepared, memory)?.execute(Arc::clone(&context), Vec::new()).await?;
+    visit_sql_rows(&context, cursor, memory, visit).await
 }
 
+/// Each row's ordinal is the one the registry at `context`'s cut gave its definition version.
 async fn visit_sql_rows(
-    mut cursor: QueryCursor, memory: &Arc<MemoryBudget>, mut visit: impl FnMut(SqlRow<'_>, Arc<MemoryReservation>) -> Result<()>,
+    context: &QueryContext, mut cursor: QueryCursor, memory: &Arc<MemoryBudget>, mut visit: impl FnMut(SqlRow<'_>, Arc<MemoryReservation>) -> Result<()>,
 ) -> Result<()> {
     while let Some(batch) = cursor.next_batch().await? {
         let batch = batch.batch();
         for row in 0..batch.num_rows() {
             let mut allocation = memory.reserve(256)?;
             let charge = Arc::get_mut(&mut allocation).expect("vector catalog row owns its allocation");
-            let definition = sql_row(batch, row, |cell| {
+            let mut definition = sql_row(batch, row, |cell| {
                 let bytes = estimate_read_value_bytes(cell.field, cell.array, cell.row)?;
                 charge.grow_to(charge.bytes().saturating_add(bytes.saturating_mul(2)))
             })?;
+            let key = rtdb_index::DefinitionKey { scope: "xt".into(), id: definition.row_id.clone().into_owned(), version: definition.generation };
+            definition.ordinal = rtdb_query::definition_ordinal(context, &key)?.ok_or_else(|| malformed("ordinal"))?;
             visit(definition, allocation)?;
         }
     }
@@ -266,6 +269,7 @@ struct SqlRow<'a> {
     dimensions: usize,
     approximate: Approximate,
     generation: i64,
+    row_id: Cow<'a, str>,
     ordinal: u32,
 }
 
@@ -310,7 +314,8 @@ fn sql_row<'a>(
         dimensions,
         approximate: Approximate::new(Method::parse(&catalog_text(cell(6)?)?)?, recall)?,
         generation: catalog_integer(cell(8)?)?,
-        ordinal: definition_ordinal(catalog_integer(cell(9)?)?)?,
+        row_id: catalog_text(cell(9)?)?,
+        ordinal: rtdb_format::keys::BUILT_IN_ARTEFACT_ORDINAL,
     })
 }
 
@@ -475,6 +480,7 @@ async fn visit_owned_catalog(
     context: Arc<QueryContext>, catalog: &TableRef, mut visit: impl FnMut(OwnedRow<'_>) -> Result<()>,
 ) -> Result<()> {
     let memory = Arc::clone(&context.memory);
+    let ordinal_context = Arc::clone(&context);
     let Some(mut cursor) = rtdb_query::open_owned_path_catalog(context, catalog, None).await? else { return Ok(()) };
     while let Some(batch) = cursor.next_batch().await? {
         let batch = batch.batch();
@@ -495,16 +501,16 @@ async fn visit_owned_catalog(
                 name: text("_id")?, schema, table, column, dimensions,
                 approximate: Approximate::new(Method::Ivf, recall)?,
                 generation: cell("version").and_then(ArrowCell::int64).ok_or_else(|| malformed("version"))?,
-                ordinal: definition_ordinal(cell("ordinal").and_then(ArrowCell::int64).ok_or_else(|| malformed("ordinal"))?)?,
+                ordinal: {
+                    let id = text("_id")?;
+                    let version = cell("version").and_then(ArrowCell::int64).ok_or_else(|| malformed("version"))?;
+                    let key = rtdb_index::DefinitionKey { scope: catalog.schema.clone(), id: id.to_owned(), version };
+                    rtdb_query::definition_ordinal(&ordinal_context, &key)?.ok_or_else(|| malformed("ordinal"))?
+                },
             })?;
         }
     }
     Ok(())
-}
-
-/// The ordinal a definition row was allocated, which every row a transaction writes carries.
-fn definition_ordinal(ordinal: i64) -> Result<u32> {
-    u32::try_from(ordinal).ok().filter(|ordinal| *ordinal >= rtdb_format::catalog::FIRST_TABLE_OID).ok_or_else(|| malformed("ordinal"))
 }
 
 fn malformed(column: &str) -> Anomaly {
@@ -544,6 +550,7 @@ mod tests {
             ("method", text("IVF")),
             ("recall", Arc::new(Float32Array::from(vec![Some(0.9), Some(1.0), None, Some(1.0)]))),
             ("version", Arc::new(UInt64Array::from(vec![u64::MAX, 2, 3, 4]))),
+            ("row_id", text("idx")),
         ]).unwrap();
         let row = sql_row(&batch, 0, |_| Ok(())).unwrap();
         assert!(matches!(&row.name, Cow::Borrowed("idx")));

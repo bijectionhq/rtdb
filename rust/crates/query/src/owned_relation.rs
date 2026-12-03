@@ -1399,12 +1399,12 @@ pub async fn open_owned_path_catalog(
         return Err(Anomaly::incorrect("rtdb.owned/path-catalog", "Expected an owned path catalog"));
     }
     let fields: &[&str] = if catalog.is_owned_spatial_catalog() {
-        &["_id", "schema_name", "table_name", "columns", "version", "geometry_encoding", "ordinal"]
+        &["_id", "schema_name", "table_name", "columns", "version", "geometry_encoding"]
     } else if catalog.is_owned_vector_catalog() {
-        &["_id", "schema_name", "table_name", "columns", "version", "dimensions", "recall", "ordinal"]
+        &["_id", "schema_name", "table_name", "columns", "version", "dimensions", "recall"]
     } else if catalog.is_owned_search_catalog() {
         // A search path that uses the simple analyzer stores none.
-        &["_id", "schema_name", "table_name", "columns", "version", "analyzer", "ordinal"]
+        &["_id", "schema_name", "table_name", "columns", "version", "analyzer"]
     } else {
         &["_id", "schema_name", "table_name", "columns", "version"]
     };
@@ -1414,10 +1414,16 @@ pub async fn open_owned_path_catalog(
     ).await
 }
 
+/// The ordinal the definition version `key` was given when its row was applied, in the registry the read's cut holds.
+pub fn definition_ordinal(context: &QueryContext, key: &rtdb_index::DefinitionKey) -> Result<Option<u32>> {
+    let database = context.catalog.database(context.catalog.default_database())?;
+    Ok(database.partitions.iter().find_map(|snapshot| snapshot.table_catalog().definition_ordinal(key)))
+}
+
 pub async fn open_native_spatial_builds(context: Arc<QueryContext>, id: Option<&str>) -> Result<Option<QueryCursor>> {
     let catalog = TableRef::new("xt", rtdb_types::rtdb_v1::SPATIAL_BUILD_CATALOG);
     open_private_catalog(context, catalog, &[
-        "_id", "index_name", "schema_name", "table_name", "columns", "version", "geometry_encoding", "ordinal",
+        "_id", "index_name", "schema_name", "table_name", "columns", "version", "geometry_encoding",
     ], id.map(|id| EntityId::String(id.into()))).await
 }
 

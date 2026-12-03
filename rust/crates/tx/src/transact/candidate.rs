@@ -117,17 +117,6 @@ impl<'a> Candidate<'a> {
         Ok(())
     }
 
-    /// An ordinal from the registry's oid allocator, which the provisional registry then lies above, so no table this
-    /// candidate registers later takes it; applying the definition's row lifts the registry above it alike.
-    fn allocate_definition_ordinal(&mut self) -> Result<u32> {
-        let snapshot = &self.view.head.snapshot;
-        let catalog = self.provisional.as_ref().unwrap_or_else(|| snapshot.table_catalog());
-        let ordinal = catalog.next_oid()?;
-        let next = ordinal.checked_add(1).ok_or_else(|| Anomaly::incorrect("rtdb.index/invalid-live-index", "Table OID space exhausted"))?;
-        self.provisional = Some(catalog.clone().with_next_oid(next));
-        Ok(ordinal)
-    }
-
     fn provision(&mut self, table: &TableRef) -> Result<()> {
         let snapshot = &self.view.head.snapshot;
         let catalog = self.provisional.as_ref().unwrap_or_else(|| snapshot.table_catalog());
@@ -554,8 +543,7 @@ impl<'a> Candidate<'a> {
                     }
                     return Ok(());
                 }
-                let ordinal = self.allocate_definition_ordinal()?;
-                definition.ranked_indexes.insert(name.clone(), RankedIndexDeclaration { definition: ranked, position: cut.basis.position(), ordinal });
+                definition.ranked_indexes.insert(name.clone(), RankedIndexDeclaration { definition: ranked, position: cut.basis.position() });
             }
             Declaration::Ttl(ttl) => {
                 if definition.visibility.is_some() && ttl.is_some() { return Err(labelled_time_error()); }

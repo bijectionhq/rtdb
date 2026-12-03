@@ -27,7 +27,7 @@ pub async fn committed_native_ready(
         let Some(definition) = definitions::committed_native_definition(Arc::clone(&context), table, name).await? else {
             return Ok(false);
         };
-        if declaration.ordinal != definition.ordinal || i64::try_from(declaration.position).ok() != Some(definition.version)
+        if i64::try_from(declaration.position).ok() != Some(definition.version)
             || declaration.definition.columns != definition.columns || analyzer.as_str() != definition.analyzer.name()
             || *history != definition.history
         {

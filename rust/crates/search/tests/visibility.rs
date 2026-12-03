@@ -149,7 +149,6 @@ async fn visibility_native_nearest_refuses_before_opening_the_shortlist() -> Res
             },
         },
         position: cut.through.0,
-        ordinal: 16_390,
     };
     let nearest = NativeNearest {
         table: &table,
@@ -160,7 +159,7 @@ async fn visibility_native_nearest_refuses_before_opening_the_shortlist() -> Res
     };
     let params = NearestQuery::new(vec![1.0, 0.0], Vec::new(), 1)?;
     let overlay = HeldVectorOverlay::new(&memory)?;
-    let mounted = rtdb_vector::mounted_native_definition(&table, nearest.index, &declaration)?;
+    let mounted = rtdb_vector::mounted_native_definition(&table, nearest.index, &declaration, 16_390)?;
     let uncovered = nearest
         .query_mounted(context(false)?, &params, &overlay, &mounted)
         .await

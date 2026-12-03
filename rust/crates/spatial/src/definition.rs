@@ -84,14 +84,14 @@ pub(crate) async fn definitions(
         if let Some(cursor) =
             rtdb_query::open_owned_path_catalog(Arc::clone(&context), &table, None).await?
         {
-            visit(cursor, Some(&table), &context.memory, |definition| {
+            visit(&context, cursor, Some(&table), &context.memory, |definition| {
                 output.reserve_exact(1);
                 output.push(definition);
             }).await?;
         }
     }
     if has_native && let Some(cursor) = rtdb_query::open_native_spatial_builds(Arc::clone(&context), None).await? {
-        visit(cursor, None, &context.memory, |definition| {
+        visit(&context, cursor, None, &context.memory, |definition| {
             output.reserve_exact(1);
             output.push(definition);
         }).await?;
@@ -105,7 +105,7 @@ pub(crate) async fn committed_native_definition(
     let _id = context.memory.reserve(table.schema.len() + table.table.len() + name.len() + 64)?;
     let id = rtdb_types::rtdb_v1::ranked_build_id(table, name);
     let Some(cursor) = rtdb_query::open_native_spatial_builds(Arc::clone(&context), Some(&id)).await? else { return Ok(None); };
-    let (definition, duplicate) = select(cursor, None, &context.memory).await?;
+    let (definition, duplicate) = select(&context, cursor, None, &context.memory).await?;
     Ok(definition.filter(|definition| !duplicate && &definition.table == table
         && definition.name.strip_suffix("~native") == Some(name)))
 }
@@ -120,7 +120,7 @@ pub(crate) async fn find_held_definition(
     let Some(cursor) = rtdb_query::open_owned_path_catalog(Arc::clone(&context), &catalog, Some(path.name())).await? else {
         return Ok(None);
     };
-    let (definition, duplicate) = select(cursor, Some(&catalog), &context.memory).await?;
+    let (definition, duplicate) = select(&context, cursor, Some(&catalog), &context.memory).await?;
     let Some(definition) = definition else { return Ok(None); };
     if duplicate
         || definition.name != path.name()
@@ -159,11 +159,11 @@ fn malformed() -> Anomaly {
 }
 
 async fn select(
-    cursor: QueryCursor, owned_catalog: Option<&TableRef>, memory: &Arc<MemoryBudget>,
+    context: &QueryContext, cursor: QueryCursor, owned_catalog: Option<&TableRef>, memory: &Arc<MemoryBudget>,
 ) -> Result<(Option<Definition>, bool)> {
     let mut definition = None;
     let mut duplicate = false;
-    visit(cursor, owned_catalog, memory, |candidate| {
+    visit(context, cursor, owned_catalog, memory, |candidate| {
         if definition.is_some() {
             duplicate = true;
         } else {
@@ -173,8 +173,9 @@ async fn select(
     Ok((definition, duplicate))
 }
 
+/// Each row's ordinal is the one the registry at `context`'s cut gave its definition version.
 async fn visit(
-    mut cursor: QueryCursor, owned_catalog: Option<&TableRef>, memory: &Arc<MemoryBudget>, mut accept: impl FnMut(Definition),
+    context: &QueryContext, mut cursor: QueryCursor, owned_catalog: Option<&TableRef>, memory: &Arc<MemoryBudget>, mut accept: impl FnMut(Definition),
 ) -> Result<()> {
     while let Some(batch) = cursor.next_batch().await? {
         let batch = batch.batch();
@@ -193,12 +194,11 @@ async fn visit(
             let generation = cell("version")
                 .and_then(ArrowCell::int64)
                 .ok_or_else(malformed)?;
-            let ordinal = match cell("ordinal").and_then(ArrowCell::int64) {
-                Some(ordinal) => u32::try_from(ordinal).ok().filter(|ordinal| *ordinal >= rtdb_format::catalog::FIRST_TABLE_OID)
-                    .ok_or_else(malformed)?,
-                None if owned_catalog.is_none() => continue,
-                None => return Err(malformed()),
+            let key = rtdb_index::DefinitionKey {
+                scope: owned_catalog.map_or_else(|| "xt".to_owned(), |catalog| catalog.schema.clone()),
+                id: text("_id")?.to_owned(), version: generation,
             };
+            let ordinal = rtdb_query::definition_ordinal(context, &key)?.ok_or_else(malformed)?;
             let (encoding, suffix) = match owned_catalog {
                 Some(_) => (path_geometry_encoding(cell("geometry_encoding"))?, ""),
                 None => (SpatialGeometryEncoding::parse(text("geometry_encoding")?)?, "~native"),

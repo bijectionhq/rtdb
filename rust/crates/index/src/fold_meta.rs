@@ -84,9 +84,6 @@ pub struct RankedIndexDefinition {
 pub struct RankedIndexDeclaration {
     pub definition: RankedIndexDefinition,
     pub position: u64,
-    /// Taken from the table registry's oid allocator when the index is declared, so it is never another
-    /// declaration's, not even one of the same name dropped before it; artefacts name the index by it.
-    pub ordinal: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

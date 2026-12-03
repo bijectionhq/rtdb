@@ -2327,8 +2327,10 @@ contract TableEntries {
         -- A restore keeps the registry, so a table registered after the restore's cap keeps its oid reserved.
 
     @invariant DefinitionOrdinalFromOidAllocator
-        -- A search, spatial or vector definition row carries an ordinal taken from the same allocator, never given to a table or to another definition.
-        -- Applying a staged write lifts the high-water mark past every ordinal its definition rows carry, before it registers the write's tables, so holder and follower agree.
+        -- Each search, spatial or vector definition version a staged write puts takes an ordinal from the same allocator, never given to a table or to another definition.
+        -- The ordinal is given as the write is applied, before its tables are registered, in the order the write puts the rows; writes apply in commit order, so two resolved against one base never share one, and holder, follower and replay agree.
+        -- The registry keeps each definition version's ordinal by its catalog's scope, `_id` and version, and the schema page records it; no definition row stores it.
+        -- A write whose definition row sets `ordinal` is refused as incorrect.
         -- Derived-file records and object keys name a definition by its ordinal and encoding alone, so no index name reaches the log or an object key.
 
     @invariant EveryTableTheBlockNamesHasAnEntry

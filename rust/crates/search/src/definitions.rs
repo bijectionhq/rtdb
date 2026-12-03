@@ -12,7 +12,7 @@ use rtdb_types::{Anomaly, Instant, LogicalType, Result, TableRef};
 use tokio_util::sync::CancellationToken;
 
 /// One version of a search index definition, as `xt.search_indexes` holds it (fts.allium: SearchIndexDefinition).
-/// `ordinal` is the one its row was allocated; artefacts name the definition by it, never by `name`.
+/// `ordinal` is the one the table registry gave its row; artefacts name the definition by it, never by `name`.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct SearchDefinition {
     pub name: String, pub ordinal: u32, pub table: TableRef, pub columns: Vec<String>, pub analyzer: rtdb_text::Analyzer, pub version: i64, pub history: bool,
@@ -49,7 +49,7 @@ pub async fn definitions_in(database: &str, partitions: Vec<Snapshot>, storage: 
     if !partitions.iter().any(|snapshot| snapshot.contains_table(&table)) { return Ok(Vec::new()); }
     let catalog = CatalogSnapshot::new(database, BTreeMap::from([(database.to_string(), DatabaseSnapshot { partitions, storage })]), false)?;
     let context = QueryContext::new(catalog, Arc::clone(&memory), now, "UTC", QueryOptions::default(), cancellation)?;
-    let sql = "SELECT _id, schema_name, table_name, columns, version, history, analyzer, ordinal FROM xt.search_indexes";
+    let sql = "SELECT _id, schema_name, table_name, columns, version, history, analyzer, _id AS row_id FROM xt.search_indexes";
     read_public_definitions(context, sql, Vec::new()).await
 }
 
@@ -67,8 +67,7 @@ pub(crate) async fn native_build_definitions(
 }
 
 const NATIVE_BUILD_DEFINITIONS: &str = "SELECT index_name || '~native' AS name, schema_name, table_name,
-    columns, version, history, analyzer, ordinal FROM xt.native_search_builds
-    WHERE history IS NOT NULL AND analyzer IS NOT NULL AND ordinal IS NOT NULL";
+    columns, version, history, analyzer, _id AS row_id FROM xt.native_search_builds WHERE history IS NOT NULL AND analyzer IS NOT NULL";
 
 pub(crate) async fn committed_native_definition(
     context: Arc<QueryContext>, table: &TableRef, name: &str,
@@ -89,8 +88,8 @@ pub(crate) async fn committed_native_definition(
 async fn read_public_definitions(context: Arc<QueryContext>, sql: &str, arguments: Vec<rtdb_types::Value>) -> Result<Vec<SearchDefinition>> {
     let memory = Arc::clone(&context.memory);
     let prepared = rtdb_sql::prepare_in(sql, &context.catalog, &rtdb_sql::PrepareOptions::default(), &memory)?;
-    let cursor = PreparedQuery::from_prepared(prepared, &memory)?.execute(context, arguments).await?;
-    read_definitions(cursor, None).await
+    let cursor = PreparedQuery::from_prepared(prepared, &memory)?.execute(Arc::clone(&context), arguments).await?;
+    read_definitions(&context, cursor, None).await
 }
 
 /// Definitions used by FTS maintenance for one database partition's protected catalogs.
@@ -107,7 +106,7 @@ pub(crate) async fn owned_definitions_in(
     let mut definitions = Vec::new();
     for table in tables {
         if let Some(cursor) = rtdb_query::open_owned_path_catalog(Arc::clone(&context), &table, None).await? {
-            definitions.extend(read_definitions(cursor, Some(&table)).await?);
+            definitions.extend(read_definitions(&context, cursor, Some(&table)).await?);
         }
     }
     definitions.sort();
@@ -118,10 +117,10 @@ pub(crate) async fn owned_definition(
     context: Arc<QueryContext>, owner: &str, relation: &rtdb_types::OwnedRelation, path: &rtdb_types::OwnedRelation,
 ) -> Result<Option<SearchDefinition>> {
     let catalog = rtdb_types::OwnedRelation::search_catalog(owner);
-    let Some(cursor) = rtdb_query::open_owned_path_catalog(context, &catalog, Some(path.name())).await? else {
+    let Some(cursor) = rtdb_query::open_owned_path_catalog(Arc::clone(&context), &catalog, Some(path.name())).await? else {
         return Ok(None);
     };
-    let mut definitions = read_definitions(cursor, Some(&catalog)).await?.into_iter();
+    let mut definitions = read_definitions(&context, cursor, Some(&catalog)).await?.into_iter();
     let Some(definition) = definitions.next() else { return Ok(None); };
     if definition.name != path.name() || definitions.next().is_some() {
         return Err(Anomaly::fault("rtdb.search/owned-definition-identity", "Owned search definition did not resolve its full identity"));
@@ -129,8 +128,9 @@ pub(crate) async fn owned_definition(
     Ok((definition.table == relation.table(owner)).then_some(definition))
 }
 
+/// `context` is the read's: the registry at its cut gives each definition version's ordinal.
 async fn read_definitions(
-    mut cursor: rtdb_query::QueryCursor, owned_catalog: Option<&TableRef>,
+    context: &QueryContext, mut cursor: rtdb_query::QueryCursor, owned_catalog: Option<&TableRef>,
 ) -> Result<Vec<SearchDefinition>> {
     let mut definitions = Vec::new();
     while let Some(batch) = cursor.next_batch().await? {
@@ -167,7 +167,11 @@ async fn read_definitions(
                 }
             };
             let analyzer = optional_analyzer(cell(if owned_catalog.is_some() { 5 } else { 6 }), row)?;
-            let ordinal = definition_ordinal(cell(if owned_catalog.is_some() { 6 } else { 7 }), row)?;
+            let key = rtdb_index::DefinitionKey {
+                scope: owned_catalog.map_or_else(|| "xt".to_owned(), |catalog| catalog.schema.clone()),
+                id: text(if owned_catalog.is_some() { 0 } else { 7 })?.to_owned(), version,
+            };
+            let ordinal = rtdb_query::definition_ordinal(context, &key)?.ok_or_else(|| malformed("ordinal"))?;
             definitions.push(SearchDefinition { name: text(0)?.to_owned(), ordinal, table, columns, analyzer, version, history });
         }
     }
@@ -182,13 +186,6 @@ fn optional_analyzer((field, array): (&arrow_schema::Field, &dyn arrow_array::Ar
         TextCell::Missing => Ok(rtdb_text::Analyzer::Simple),
         TextCell::Other => Err(malformed("analyzer")),
     }
-}
-
-/// The ordinal a definition row was allocated: every row a transaction writes carries one.
-pub(crate) fn definition_ordinal((field, array): (&arrow_schema::Field, &dyn arrow_array::Array), row: usize) -> Result<u32> {
-    let (_, ordinal, position) = selected_cell(field, array, row)?.ok_or_else(|| malformed("ordinal"))?;
-    let ordinal = ordinal.as_any().downcast_ref::<Int64Array>().ok_or_else(|| malformed("ordinal"))?.value(position);
-    u32::try_from(ordinal).ok().filter(|ordinal| *ordinal >= rtdb_format::catalog::FIRST_TABLE_OID).ok_or_else(|| malformed("ordinal"))
 }
 
 fn malformed(column: &str) -> Anomaly {

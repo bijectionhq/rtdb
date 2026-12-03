@@ -249,7 +249,7 @@ pub async fn committed_native_ready(
         let Some(definition) = definition::committed_native_definition(Arc::clone(&context), table, name).await? else {
             return Ok(false);
         };
-        if declaration.ordinal != definition.ordinal || i64::try_from(declaration.position).ok() != Some(definition.generation) || geometry != &definition.geometry
+        if i64::try_from(declaration.position).ok() != Some(definition.generation) || geometry != &definition.geometry
             || partition != definition.partition.as_slice() || geometry_encoding.as_str() != definition.encoding.name()
         {
             return Ok(false);

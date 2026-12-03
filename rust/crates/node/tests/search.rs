@@ -774,9 +774,10 @@ async fn compaction_publishes_each_trie_it_writes_with_its_search_file() {
     let settled: Vec<_> = catalog.current_tries(&docs).into_iter().filter(|trie| trie.key.level() > 0).collect();
     assert!(!settled.is_empty());
     let store = Arc::clone(database.object_store());
+    let slug = database.snapshot().table_entry(&docs).unwrap().slug.clone();
     for trie in settled {
         let record = trie.artefacts.iter().find(|record| record.kind() == "search").unwrap_or_else(|| panic!("{} was published without its search file", trie.key));
-        let key = rtdb_storage::ObjectKey::new(format!("tables/public$docs/artefacts/{}/search/{}-v{}.bin", trie.key, record.artefact_id(), record.definition_version())).unwrap();
+        let key = rtdb_storage::ObjectKey::new(slug.artefact_key(&trie.key, "search", &record.artefact_id(), record.definition_version()).unwrap()).unwrap();
         assert!(store.head(&key).await.is_ok(), "{key} was uploaded before the trie was published");
     }
     assert_eq!(ids(rows(session.query_sql("SELECT _id FROM docs WHERE MATCH(body, 'overdue')", vec![]).await.unwrap()).await), (0..20).step_by(2).collect::<Vec<_>>());

@@ -89,6 +89,18 @@ pub struct TableCatalog {
     tables: BTreeMap<TableRef, TableMeta>,
     entries: BTreeMap<TableRef, TableEntry>,
     next_oid: u32,
+    /// The ordinal each definition version was given from the oid allocator when the write putting its row was
+    /// applied, in commit order; artefacts name the definition by it, and a system view shows the name it maps back to.
+    definitions: BTreeMap<DefinitionKey, u32>,
+}
+
+/// A definition version as its catalog row names it: the scope of its catalog (its schema, `xt` or an owner's), the
+/// row's `_id` and its `version`.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct DefinitionKey {
+    pub scope: String,
+    pub id: String,
+    pub version: i64,
 }
 
 impl TableCatalog {
@@ -100,13 +112,45 @@ impl TableCatalog {
         if tables.keys().any(|table| !entries.contains_key(table)) {
             return Err(invalid("Table statistics name a table the registry does not hold"));
         }
-        Ok(Self { tables, entries, next_oid: 0 })
+        Ok(Self { tables, entries, next_oid: 0, definitions: BTreeMap::new() })
     }
     /// This registry with its allocator at least at `next_oid`, the high-water mark a schema page recorded.
     pub fn with_next_oid(mut self, next_oid: u32) -> Self {
         self.next_oid = self.next_oid.max(next_oid);
         self
     }
+    /// This registry holding the definition ordinals a schema page recorded.
+    pub fn with_definitions(mut self, definitions: impl IntoIterator<Item = (DefinitionKey, u32)>) -> Result<Self> {
+        for (key, ordinal) in definitions {
+            if ordinal >= self.next_oid()? { return Err(invalid("A definition ordinal is not below the oid allocator's high-water mark")); }
+            self.definitions.insert(key, ordinal);
+        }
+        Ok(self)
+    }
+
+    pub fn definitions(&self) -> impl Iterator<Item = (&DefinitionKey, u32)> { self.definitions.iter().map(|(key, ordinal)| (key, *ordinal)) }
+
+    /// The ordinal the definition version `key` was given, if a write putting its row was applied.
+    pub fn definition_ordinal(&self, key: &DefinitionKey) -> Option<u32> { self.definitions.get(key).copied() }
+
+    /// The definition an ordinal was given to, for display.
+    pub fn definition_of(&self, ordinal: u32) -> Option<&DefinitionKey> {
+        self.definitions.iter().find(|(_, held)| **held == ordinal).map(|(key, _)| key)
+    }
+
+    /// This registry with an ordinal from the oid allocator for each of `keys` it has not given one, in the order given:
+    /// the order a staged write puts the rows, so every node applying the write in commit order gives the same ones.
+    pub fn with_definition_ordinals(&self, keys: impl IntoIterator<Item = DefinitionKey>) -> Result<Self> {
+        let mut next = self.clone();
+        for key in keys {
+            if next.definitions.contains_key(&key) { continue; }
+            let ordinal = next.next_oid()?;
+            next.next_oid = ordinal.checked_add(1).ok_or_else(|| invalid("Table OID space exhausted"))?;
+            next.definitions.insert(key, ordinal);
+        }
+        Ok(next)
+    }
+
     /// The oid the next table registered takes: above every oid this registry ever gave, held or renewed away.
     pub fn next_oid(&self) -> Result<u32> {
         let above_held = match self.entries.values().map(|entry| entry.oid).max() {
@@ -147,6 +191,12 @@ impl TableCatalog {
             }
         }
         next.next_oid = next.next_oid.max(allocated.next_oid);
+        for (key, ordinal) in &allocated.definitions {
+            match next.definitions.get(key) {
+                Some(held) if held != ordinal => return Err(invalid("A definition would take a second ordinal")),
+                _ => { next.definitions.insert(key.clone(), *ordinal); }
+            }
+        }
         Ok(next)
     }
     /// This registry with the statistics `folded` holds for its tables: the registry a cut froze, carrying what the

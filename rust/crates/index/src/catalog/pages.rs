@@ -430,7 +430,7 @@ impl BoundedCatalog {
         if by_oid.len() != entries.len() {
             return Err(corrupt("The schema page names one table oid twice"));
         }
-        let schema = TableCatalog::from_schema(entries, stats)?.with_next_oid(page.next_oid);
+        let schema = TableCatalog::from_schema(entries, stats)?.with_next_oid(page.next_oid).with_definitions(page.definitions)?;
         let tables = top.tables.into_iter().map(|wire| {
             let table = by_oid.get(&wire.oid).cloned().ok_or_else(|| corrupt("A catalog table's oid is not in its schema page"))?;
             let scalars = Scalars {
@@ -1012,8 +1012,9 @@ impl BoundedCatalog {
             }).collect(),
             names: self.schema_page.names.as_ref().clone(),
             next_oid: self.schema.next_oid().unwrap_or(u32::MAX),
+            definitions: self.schema.definitions().map(|(key, ordinal)| (key.clone(), ordinal)).collect(),
         };
-        let bytes = if page.tables.is_empty() && page.names.is_empty() { Bytes::new() }
+        let bytes = if page.tables.is_empty() && page.names.is_empty() && page.definitions.is_empty() { Bytes::new() }
             else { encode(&page).expect("catalog pages are plain data and always encode") };
         if bytes == self.schema_page.bytes { return false; }
         self.schema_page.page = (!bytes.is_empty()).then(|| self.rename(sha256(&bytes)));
@@ -1243,6 +1244,8 @@ struct SchemaPage {
     names: Vec<u8>,
     /// The oid allocator's high-water mark, which no oid a table held or was renewed away from reaches.
     next_oid: u32,
+    /// The ordinal each definition version was given; it names the definitions by their rows' `_id`s.
+    definitions: Vec<(crate::catalog::DefinitionKey, u32)>,
 }
 
 #[derive(Serialize, Deserialize)]

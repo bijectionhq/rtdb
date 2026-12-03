@@ -466,9 +466,12 @@ fn catalog_pages(scan: Scan, context: Arc<QueryContext>) -> impl futures::Stream
                 let snapshots = &context.catalog.database(database)?.partitions;
                 let (files, _inventory) = artefact_inventory(&context, snapshots, tables())?;
                 for ((table, object), (historical, artefact)) in files {
+                    let definition = snapshots.iter()
+                        .find_map(|snapshot| snapshot.table_catalog().definition_of(artefact.definition_ordinal()).map(|key| key.id.clone()));
                     if let Some(page) = record!(output, [
                         ("schema_name", Cell::Str(&table.schema)), ("table_name", Cell::Str(&table.table)),
                         ("object_key", Cell::Str(&object)), ("kind", Cell::Str(artefact.kind())),
+                        ("definition_name", definition.as_deref().map_or(Cell::Null, Cell::Str)),
                         ("definition_ordinal", Cell::I64(i64::from(artefact.definition_ordinal()))), ("encoding", Cell::Str(artefact.encoding())), ("definition_version", Cell::I64(artefact.definition_version())),
                         ("historical", Cell::Bool(historical)), ("file_size", artefact.file_size.map(Cell::I64).unwrap_or(Cell::Null)),
                     ])? { yield page; }
