@@ -6,6 +6,9 @@
 #   member/<pool>/<ring>/<node>     self-written hints (T9: inert)      that pool's nodes and workers; create or if-match
 #   due/<pool>/<hh>/<due_at>/...    create-only timer markers           that pool's nodes; create-only, then delete
 #   route/<cell>/<name>             name → pool                         the `control` role only; create-only or if-match
+#   named/<cell>/<db>               db → {name, lost_successor}         the `control` role only; create-only or if-match
+#   retry/<cell>/<hh>/<p>/<key>     lifecycle retry-key record          the `control` role only; create, if-match, delete
+#   due/<cell>/retry/<hh>/...       retry-key expiry timers             the `control` role only; create-only, then delete
 #   keeper/<cell>/<zone>/...        self-written keeper hints           the keeper role (multi_keeper.tf)
 # Every grant is on `<kind>/<pool>/*` (or `<kind>/<cell>/*`). An S3 ARN's `*` spans `/`, so `head/<pool>/*` matches
 # the sharded `head/<pool>/<hh>/<db>` (r4 Q8); the pool stays the first segment for IAM.
@@ -68,11 +71,17 @@ locals {
       delete = []
     }
   ) }
+  # The control process serves the adapter's lifecycle actions (multi/src/lifecycle_api.rs): `named/` maps a
+  # database id back to its name, `retry/` holds per-principal retry keys, and `due/<cell>/retry/` their expiry
+  # timers, written before the record (timer before decision). Retry records and fired timers are deleted.
+  multi_control_named_prefix = local.multi_services ? "named/${local.multi_config.cell}/" : null
+  multi_control_retry_prefix = local.multi_services ? "retry/${local.multi_config.cell}/" : null
+  multi_control_due_prefix   = local.multi_services ? "due/${local.multi_config.cell}/retry/" : null
   multi_control_grants = {
-    read   = [local.multi_route_prefix]
-    create = [local.multi_route_prefix]
-    swap   = [local.multi_route_prefix]
-    delete = []
+    read   = [local.multi_route_prefix, local.multi_control_named_prefix, local.multi_control_retry_prefix, local.multi_control_due_prefix]
+    create = [local.multi_route_prefix, local.multi_control_named_prefix, local.multi_control_retry_prefix, local.multi_control_due_prefix]
+    swap   = [local.multi_route_prefix, local.multi_control_named_prefix, local.multi_control_retry_prefix]
+    delete = [local.multi_control_retry_prefix, local.multi_control_due_prefix]
   }
 }
 
@@ -130,7 +139,7 @@ resource "aws_s3_bucket_policy" "multi_registers" {
         Effect    = "Deny"
         Principal = "*"
         Action    = "s3:PutObject"
-        Resource  = [for kind in ["head", "name", "route", "due"] : "${local.multi_registers_arn}/${kind}/*"]
+        Resource  = [for kind in ["head", "name", "route", "due", "named", "retry"] : "${local.multi_registers_arn}/${kind}/*"]
         Condition = { Null = { "s3:if-none-match" = "true", "s3:if-match" = "true" } }
       },
     ]
