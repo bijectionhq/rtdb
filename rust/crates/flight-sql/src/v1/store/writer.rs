@@ -1,5 +1,5 @@
 use prost::Message;
-use rtdb_index::branches::store::{StoreWriterClaim, StoreWriterFence, StoreWriterHandoff};
+use rtdb_index::store::{StoreWriterClaim, StoreWriterFence, StoreWriterHandoff};
 use rtdb_auth::PlacementFence;
 use rtdb_node::{DatabaseAccess, SessionIdentity};
 use rtdb_tx::transact::{Outcome, Receipt, Transact};

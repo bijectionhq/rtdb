@@ -486,31 +486,15 @@ impl Service {
         branch: &str,
         layer: proto::Layer,
     ) -> Result<Arc<Database>, Status> {
-        if !rtdb_types::rtdb_v1::valid_branch_name(branch) {
-            return Err(error::incorrect("Invalid branch name"));
-        }
+        require_main_source(branch, layer)?;
         #[cfg(feature = "multi")]
         if let Some(follower) = self.follower() {
-            if branch != rtdb_types::rtdb_v1::MAIN_BRANCH || layer != proto::Layer::Merged {
-                return Err(error::unsupported("query.follower-source"));
-            }
             return follower.current(&self.0.node).map_err(error::follower);
         }
         if call.session.caller.principal.workload_grant().is_some() {
-            if branch != rtdb_types::rtdb_v1::MAIN_BRANCH || layer != proto::Layer::Merged {
-                return Err(error::unsupported("managed-workload.read-root"));
-            }
             return self.require_workload_root_read(call).await;
         }
         let database = self.wire_attachment(call, DatabaseAccess::Read).await?;
-        if database.serving_driver().is_none() {
-            if branch != "main" {
-                return Err(error::unsupported("branches"));
-            }
-            if layer != proto::Layer::Merged {
-                return Err(error::unsupported("branch.local-layer"));
-            }
-        }
         Ok(database)
     }
 
@@ -651,5 +635,14 @@ mod store_only_tests {
         for action in [CAPABILITIES, TX_STATUS, MANAGED_WORKLOAD, "rtdb.v1.Transact", custody::RELEASE] {
             assert!(!store_only_admits(action), "{action}");
         }
+    }
+}
+
+/// The wire still carries a source branch and layer; the database's own history is the only one left.
+pub(crate) fn require_main_source(branch: &str, layer: proto::Layer) -> Result<(), Status> {
+    if (branch.is_empty() || branch == "main") && layer == proto::Layer::Merged {
+        Ok(())
+    } else {
+        Err(error::anomaly(rtdb_node::serving::branches_retired()))
     }
 }

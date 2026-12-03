@@ -2336,23 +2336,13 @@ async fn rtdb_v1_capabilities_paging_and_stable_errors() {
     let status = get::<_, v1::QueryTrailer>(&mut client, branch)
         .await
         .unwrap_err();
-    assert_eq!(
-        error(status, v1::AnomalyCategory::Unsupported, "rtdb/unsupported")
-            .feature
-            .as_deref(),
-        Some("branches")
-    );
+    error(status, v1::AnomalyCategory::Unsupported, "rtdb/branches-retired");
     let mut layer = input("SELECT 1");
     layer.source.as_mut().unwrap().layer = v1::Layer::Local as i32;
     let status = get::<_, v1::QueryTrailer>(&mut client, layer)
         .await
         .unwrap_err();
-    assert_eq!(
-        error(status, v1::AnomalyCategory::Unsupported, "rtdb/unsupported")
-            .feature
-            .as_deref(),
-        Some("branch.local-layer")
-    );
+    error(status, v1::AnomalyCategory::Unsupported, "rtdb/branches-retired");
     let status = get::<_, v1::QueryTrailer>(&mut client, input("DELETE FROM wire_rows"))
         .await
         .unwrap_err();
@@ -2950,7 +2940,6 @@ impl rtdb_node::serving::ServingDriver for AppliedFixture {
             "linearizable",
             "transact",
             "tx-status",
-            "branches",
         ]
     }
 
@@ -2962,20 +2951,16 @@ impl rtdb_node::serving::ServingDriver for AppliedFixture {
         _: &tokio_util::sync::CancellationToken,
     ) -> Result<rtdb_node::serving::QueryView> {
         use rtdb_types::rtdb_v1::At;
-        let state = self.state.lock().unwrap();
-        let at = if source.at == At::Linearizable {
-            At::Latest
-        } else {
-            source.at
-        };
-        let view = state.index().view(&source.branch, at, source.layer, now)?;
+        let _ = now;
+        let head = self.state.lock().unwrap().head();
+        let cut = rtdb_node::serving::cut::resolve(&head, source.at).await?;
         Ok(rtdb_node::serving::QueryView {
             custody_groups: Default::default(),
             custody_contributors: None,
             scoped_source_basis: None,
             key_generation: None,
-            snapshot: rtdb_query::branch_snapshot(&view, &self.memory)?,
-            cut: view.cut(),
+            snapshot: rtdb_node::serving::cut::snapshot(&head, cut)?,
+            cut,
             claim: None,
         })
     }
@@ -2992,7 +2977,7 @@ impl rtdb_node::serving::ServingDriver for AppliedFixture {
         }
         let claims = self.tokens.verify_claims(request.claims()).await;
         let mut state = self.state.lock().unwrap();
-        let cut = state.index().head();
+        let cut = state.head().cut();
         let now = if cut.basis.position() == 0 {
             Timestamp(1)
         } else {
@@ -3708,136 +3693,13 @@ async fn rtdb_v1_serving_driver_uses_one_applied_basis_for_query_claim_write_and
             child: "trial".into(),
             writable: true,
             expires_at_micros: None,
-            from: Some(v1::BranchBasis {
-                branch: "main".into(),
-                basis: main.basis.clone(),
-            }),
+            from: Some(v1::BranchBasis { branch: "main".into(), basis: main.basis.clone() }),
         })),
     };
-    let second = transact_wire(
-        &mut client,
-        v1::TransactRequest {
-            key: vec![3; 16],
-            ops: vec![fork, put("trial", 2, false)],
-            ..Default::default()
-        },
-    )
-    .await
-    .unwrap();
-    read.source.as_mut().unwrap().branch = "trial".into();
-    assert_eq!(ints(&query(&mut client, read.clone()).await.0), [10, 20]);
-    read.source.as_mut().unwrap().layer = v1::Layer::Local as i32;
-    let (rows, trial) = query(&mut client, read).await;
-    assert_eq!(ints(&rows), [20]);
-    assert_eq!(trial.basis, second.basis);
-
-    let mut changes = v1::ChangesRequest {
-        branch: "trial".into(),
-        tables: vec!["wire_applied".into()],
-        limit: 1,
-        images: v1::Images::Both as i32,
-        ..Default::default()
-    };
-    let expired = get::<_, v1::ChangesTrailer>(&mut client, changes.clone())
+    let status = transact_wire(&mut client, v1::TransactRequest { key: vec![3; 16], ops: vec![fork], ..Default::default() })
         .await
         .unwrap_err();
-    error(
-        expired,
-        v1::AnomalyCategory::NotFound,
-        "rtdb/cursor-expired",
-    );
-    changes.after = first.basis;
-    let (rows, trailer) = get::<_, v1::ChangesTrailer>(&mut client, changes)
-        .await
-        .unwrap();
-    assert_eq!(trailer.through, second.basis);
-    let erased = rows[0]
-        .column_by_name("erased")
-        .unwrap()
-        .as_any()
-        .downcast_ref::<arrow_array::BooleanArray>()
-        .unwrap();
-    assert!(erased.value(0));
-    running.stop().await;
-}
-
-#[tokio::test]
-async fn rtdb_v1_native_driver_applies_branches_and_keeps_their_receipts_at_the_checkpoint() {
-    use rtdb_node::serving::NativeServingAuthority;
-    use rtdb_types::rtdb_v1::Basis;
-
-    let incarnation = [27; 16];
-    let mut options = rtdb_node::NodeOptions::default();
-    options.replication.rows_per_block = 2;
-    let resources: FixtureResources = Box::new(move |clock| Arc::new(super::fixture_resources(clock)
-        .with_native_serving_authority("xtdb", NativeServingAuthority { incarnation, checkpoints: None })));
-    let running = Running::start_with_clocked_resources(Some("secret"), FlightConfig::default(), &[], None, options, None, Some(resources)).await;
-    let database = running.node.catalog().database("xtdb").unwrap();
-    let mut status = database.watch_status();
-    tokio::time::timeout(Duration::from_secs(5), status.wait_for(|status| {
-        matches!(status.role, rtdb_replication::Role::Leading(_))
-    })).await.unwrap().unwrap();
-    let mut client = Client::connect(&running.server, Some("xtdb:secret")).await;
-    let put = |branch: &str, id| v1::Op { op: Some(v1::op::Op::Put(v1::Put {
-        branch: branch.into(), table: "public.native_branch".into(), if_absent: false,
-        rows: vec![v1::Row { cells: [("_id".into(), integer_cell(id)), ("n".into(), integer_cell(id * 10))].into_iter().collect(), custody_group: Vec::new(), protected_columns: Vec::new() }],
-    })) };
-    let first = transact_wire(&mut client, v1::TransactRequest {
-        key: vec![1; 16], ops: vec![put("main", 1)], ..Default::default()
-    }).await.unwrap();
-    let mut read = input("SELECT n FROM native_branch ORDER BY n");
-    read.track = true;
-    read.observe_applied_position = true;
-    read.source.as_mut().unwrap().at = Some(v1::At { selection: first.basis.clone().map(Selection::AtLeast) });
-    let (rows, main) = query(&mut client, read.clone()).await;
-    assert_eq!(ints(&rows), [10]);
-    assert_eq!(main.basis, first.basis);
-    assert_eq!(main.applied_position, Some(Basis::from_bytes(&first.basis.as_ref().unwrap().value).unwrap().position()));
-    let validated = transact_wire(&mut client, v1::TransactRequest {
-        key: vec![2; 16],
-        guards: vec![v1::Guard { guard: Some(v1::guard::Guard::Unchanged(main.claim.unwrap())) }],
-        ..Default::default()
-    }).await.unwrap();
-    assert_eq!(validated.basis, first.basis);
-    let second_request = v1::TransactRequest {
-        key: vec![3; 16],
-        require: vec![rtdb_tx::transact::TIMED_TRANSACT.into()],
-        window: Some(v1::Window {
-            not_before_micros: None,
-            before_micros: Some(running.node.now().0.saturating_add(30_000_000)),
-        }),
-        ops: vec![v1::Op { op: Some(v1::op::Op::Fork(v1::Fork {
-            child: "trial".into(), writable: true, expires_at_micros: None,
-            from: Some(v1::BranchBasis { branch: "main".into(), basis: first.basis.clone() }),
-        })) }, put("trial", 2)],
-        ..Default::default()
-    };
-    let second = transact_wire(&mut client, second_request.clone()).await.unwrap();
-    assert_eq!(Basis::from_bytes(&second.basis.as_ref().unwrap().value).unwrap(), Basis::new(incarnation, 3));
-    read.source.as_mut().unwrap().at = Some(v1::At { selection: second.basis.clone().map(Selection::AtLeast) });
-    read.source.as_mut().unwrap().branch = "trial".into();
-    assert_eq!(ints(&query(&mut client, read.clone()).await.0), [10, 20]);
-    read.source.as_mut().unwrap().layer = v1::Layer::Local as i32;
-    assert_eq!(ints(&query(&mut client, read).await.0), [20]);
-    let (changes, coverage) = get::<_, v1::ChangesTrailer>(&mut client, v1::ChangesRequest {
-        branch: "trial".into(), tables: vec!["public.native_branch".into()], limit: 1,
-        after: first.basis, images: v1::Images::Both as i32, observe_applied_positions: true, ..Default::default()
-    }).await.unwrap();
-    assert_eq!(changes.iter().map(RecordBatch::num_rows).sum::<usize>(), 1);
-    let change = changes.iter().find(|batch| batch.num_rows() == 1).unwrap();
-    let position = change.column_by_name("applied_position").unwrap()
-        .as_any().downcast_ref::<arrow_array::UInt64Array>().unwrap();
-    assert_eq!(position.value(0), 3);
-    assert_eq!(coverage.through, second.basis);
-
-    tokio::time::timeout(Duration::from_secs(5), status.wait_for(|status| {
-        status.adopted_block.as_ref().is_some_and(|block| block.as_proto().serving_checkpoint.is_some())
-    })).await.unwrap().unwrap();
-    let status_reply = client.action("rtdb.v1.TxStatus", v1::TxStatusRequest { key: vec![3; 16] }.encode_to_vec().into()).await.unwrap();
-    assert_eq!(v1::Receipt::decode(status_reply[0].body.clone()).unwrap().basis, second.basis);
-    let replay = transact_wire(&mut client, second_request).await.unwrap();
-    assert_eq!(replay.basis, second.basis);
-    assert!(replay.replayed);
+    error(status, v1::AnomalyCategory::Unsupported, "rtdb/branches-retired");
     running.stop().await;
 }
 
@@ -3985,7 +3847,7 @@ async fn native_original_custody_mount_rechecks_the_writer_and_withdraws_old_own
     use rtdb_node::serving::{NativeServingAuthority, QuerySource, custody_release::{
         CustodyCarrierAuthority, CustodyProviderInstallation, OriginalReceipt, OriginalWriterPoint, original_writer_commitment,
     }};
-    use rtdb_types::rtdb_v1::{At, Basis, Layer};
+    use rtdb_types::rtdb_v1::{At, Basis};
     use tokio_util::sync::CancellationToken;
 
     let incarnation = [74; 16];
@@ -4054,7 +3916,7 @@ async fn native_original_custody_mount_rechecks_the_writer_and_withdraws_old_own
     driver.check_custody_release_delivery(&Default::default(), &writer, Some(successor.number), &cancellation).await.unwrap();
     let owner = catalog.original_custody_response_owner("xtdb").unwrap();
     let release = owner.response_release(&rtdb_node::SystemClock, &cancellation).unwrap();
-    let source = || QuerySource { branch: "main".into(), at: At::Linearizable, layer: Layer::Merged };
+    let source = || QuerySource { at: At::Linearizable };
     let captured = release.capture_ranked(source()).await.unwrap();
     assert!(captured.view().custody_contributors.as_ref().unwrap().is_empty());
     drop(mount);

@@ -1023,7 +1023,6 @@ impl Service {
                 return Err(error::incorrect("Progress-only Changes requires IMAGES_NONE"));
             }
             let change = Changes {
-                        branch: request.branch,
                         tables,
                         after,
                         until,
@@ -1056,10 +1055,7 @@ impl Service {
                     }
                 };
                 let now = self.0.node.now();
-                let source = rtdb_node::serving::QuerySource {
-                    branch: rtdb_types::rtdb_v1::MAIN_BRANCH.into(),
-                    at: rtdb_types::rtdb_v1::At::Exactly(cut.basis), layer: rtdb_types::rtdb_v1::Layer::Merged,
-                };
+                let source = rtdb_node::serving::QuerySource { at: rtdb_types::rtdb_v1::At::Exactly(cut.basis) };
                 let view = driver.query_workload_root(source, cut, now, &call.cancellation)
                     .await.map_err(error::anomaly)?;
                 let snapshot = rtdb_query::DatabaseSnapshot { partitions: vec![view.snapshot], storage: Arc::clone(database.storage()) };
@@ -1129,9 +1125,9 @@ impl Service {
                         _ => Some(write_values([("_id", &id)], &memory)?),
                     };
                     let before = if erased || !matches!(images, ChangeImages::Before | ChangeImages::Both) { None }
-                        else { row.before.as_ref().map(|image| write_change_image(&image.cells, &id, row.valid, &memory)).transpose()? };
+                        else { row.before.as_ref().map(|image| write_change_image(image, &id, row.valid, &memory)).transpose()? };
                     let after = if erased || !matches!(images, ChangeImages::After | ChangeImages::Both) { None }
-                        else { row.after.as_ref().map(|image| write_change_image(&image.cells, &id, row.valid, &memory)).transpose()? };
+                        else { row.after.as_ref().map(|image| write_change_image(image, &id, row.valid, &memory)).transpose()? };
                     let key = applied_image_array(key).map_err(batch_error)?;
                     let before = applied_image_array(before).map_err(batch_error)?;
                     let after = applied_image_array(after).map_err(batch_error)?;

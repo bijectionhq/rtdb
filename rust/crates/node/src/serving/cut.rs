@@ -2,7 +2,7 @@ use rtdb_index::{Snapshot, head::{Cut, HeadState}};
 use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, Result, rtdb_v1::{At, Basis}};
 
 /// The cut `at` selects against `head`. `Linearizable` is the head: the caller has already confirmed it.
-pub(crate) async fn resolve(head: &HeadState, at: At) -> Result<Cut> {
+pub async fn resolve(head: &HeadState, at: At) -> Result<Cut> {
     let current = head.cut();
     match at {
         At::Latest | At::Linearizable => Ok(current),
@@ -28,7 +28,7 @@ pub(crate) async fn exact(head: &HeadState, basis: Basis) -> Result<Cut> {
 }
 
 /// The head's own snapshot at the head; below it the current catalog capped at the cut's system time.
-pub(crate) fn snapshot(head: &HeadState, cut: Cut) -> Result<Snapshot> {
+pub fn snapshot(head: &HeadState, cut: Cut) -> Result<Snapshot> {
     if cut == head.cut() { return Ok(head.snapshot.clone()); }
     head.snapshot.clone().with_system_time_cap(Some(cut.system_time))
 }

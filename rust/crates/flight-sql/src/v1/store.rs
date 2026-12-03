@@ -22,7 +22,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use prost::Message;
-use rtdb_index::branches::store::{
+use rtdb_index::store::{
     KeyRange, MAX_PAGE_ENTRIES, Projection, StoreBound, StorePage, StoreRead, StoreWrite, ValueFilter, check_bounds,
     check_derives, check_placeholders, closure_fence::needs_closure_check,
 };
@@ -699,7 +699,7 @@ impl StoreAppendInput {
         {
             return Err(Status::permission_denied("An address close requires the current unscoped Store writer generation"));
         }
-        use rtdb_index::branches::store::closure_fence::{EPOCH_INDEX_BACKFILL, PRESENCE_FOLD_REQUEST};
+        use rtdb_index::store::closure_fence::{EPOCH_INDEX_BACKFILL, PRESENCE_FOLD_REQUEST};
         if writes.iter().any(|write| write.key.starts_with(PRESENCE_FOLD_REQUEST) || write.key.starts_with(EPOCH_INDEX_BACKFILL))
             && (!admits_native_write || request.writer_fence.as_ref().is_none_or(|fence| fence.generation == 0))
         {
@@ -762,7 +762,7 @@ impl StoreAppendInput {
                 if !binding.claim.is_empty() { return Err(error::incorrect("A writer claim requires its ordered generation")); }
                 Guard::StoreWriter { incarnation, fence }
             } else {
-                let rtdb_index::branches::store::StoreWriterClaim { fence, generation, claim } =
+                let rtdb_index::store::StoreWriterClaim { fence, generation, claim } =
                     writer::ordered_claim(fence, binding.generation, &binding.claim)?;
                 Guard::StoreWriterGeneration { incarnation, fence, generation, claim }
             });
@@ -1247,13 +1247,13 @@ mod close_decode_tests {
 #[cfg(test)]
 mod read_batch_tests {
     use super::*;
-    use rtdb_index::branches::BranchCut;
+    use rtdb_index::head::Cut;
     use tonic::Code;
 
     const INCARNATION: [u8; 16] = [7; 16];
 
     fn page(basis: Basis) -> StorePage {
-        StorePage { cut: BranchCut { basis, system_time: Timestamp(0) }, entries: Vec::new(), resume: None }
+        StorePage { cut: Cut { basis, system_time: Timestamp(0) }, entries: Vec::new(), resume: None }
     }
 
     #[test]

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use prost::Message;
-use rtdb_index::branches::store::{KeyRange, StoreWriterClaim};
+use rtdb_index::store::{KeyRange, StoreWriterClaim};
 use rtdb_node::{Database, DatabaseAccess, SessionIdentity};
 use rtdb_types::{Anomaly, AnomalyCategory, rtdb_v1::Basis};
 use tonic::Status;

@@ -4,12 +4,12 @@ use rtdb_columnar::{ArrowCell, ColumnReader, MemoryBudget};
 use rtdb_tx::transact::{
     self as tx, Cell, CountRange, Declaration, GroupedCount, Guard, IndexDefinition, Op, Row, Transact, Version,
     CustodyPlacement, CustodyReservation, CustodyReview, CustodyTarget, DerivedCustodyReservation,
-    ReviewedCustodyPlacement, ValidTime, ValidTimeBound, When, Window,
+    ValidTime, ValidTimeBound, When, Window,
     RankedIndexDefinition, RankedIndexKind,
 };
 use rtdb_types::{
     EntityId, TableRef, Timestamp, Value,
-    rtdb_v1::{Basis, Branch, Claim, valid_branch_name},
+    rtdb_v1::{Basis, Claim},
 };
 use tonic::Status;
 
@@ -73,8 +73,7 @@ pub(super) fn decode_guard(guard: proto::Guard, memory: &Arc<MemoryBudget>) -> R
         {
             WireGuard::Unchanged(claim) => Guard::Unchanged(Claim::from_bytes(claim.value)),
             WireGuard::Version(version) => Guard::Version {
-                branch: branch(version.branch)?,
-                table: table(&version.table)?,
+                table: { main(&version.branch)?; table(&version.table)? },
                 id: entity(version.id, memory)?,
                 valid_at: version.valid_at_micros.map(Timestamp),
                 expect: match version
@@ -87,9 +86,8 @@ pub(super) fn decode_guard(guard: proto::Guard, memory: &Arc<MemoryBudget>) -> R
                 },
             },
             WireGuard::CountAtMost(count) => Guard::CountAtMost {
-                branch: branch(count.branch)?,
                 range: CountRange {
-                    table: table(&count.table)?,
+                    table: { main(&count.branch)?; table(&count.table)? },
                     index: count.index,
                     lower: count
                         .lower
@@ -118,8 +116,7 @@ fn decode_op(op: proto::Op, memory: &Arc<MemoryBudget>) -> Result<Op, Status> {
     Ok(
         match op.op.ok_or_else(|| error::incorrect("Missing operation"))? {
             WireOp::Put(put) => Op::Put {
-                branch: branch(put.branch)?,
-                table: table(&put.table)?,
+                table: { main(&put.branch)?; table(&put.table)? },
                 rows: put
                     .rows
                     .into_iter()
@@ -128,8 +125,7 @@ fn decode_op(op: proto::Op, memory: &Arc<MemoryBudget>) -> Result<Op, Status> {
                 if_absent: put.if_absent,
             },
             WireOp::Delete(delete) => Op::Delete {
-                branch: branch(delete.branch)?,
-                table: table(&delete.table)?,
+                table: { main(&delete.branch)?; table(&delete.table)? },
                 ids: delete
                     .ids
                     .into_iter()
@@ -138,8 +134,7 @@ fn decode_op(op: proto::Op, memory: &Arc<MemoryBudget>) -> Result<Op, Status> {
                 valid: delete.valid.map(interval).transpose()?,
             },
             WireOp::Erase(erase) => Op::Erase {
-                branch: erase.branch.map(branch).transpose()?,
-                table: table(&erase.table)?,
+                table: { erase.branch.as_deref().map(main).transpose()?; table(&erase.table)? },
                 ids: erase
                     .ids
                     .into_iter()
@@ -151,34 +146,9 @@ fn decode_op(op: proto::Op, memory: &Arc<MemoryBudget>) -> Result<Op, Status> {
                 let change = declaration(&table, declare.change, memory)?;
                 Op::Declare { table, change }
             }
-            WireOp::Fork(fork) => {
-                let from = fork
-                    .from
-                    .ok_or_else(|| error::incorrect("Fork needs a source"))?;
-                Op::Fork {
-                    child: branch(fork.child)?,
-                    from: (
-                        branch(from.branch)?,
-                        basis(
-                            from.basis
-                                .ok_or_else(|| error::incorrect("Fork needs a basis"))?,
-                        )?,
-                    ),
-                    writable: fork.writable,
-                    expires_at: fork.expires_at_micros.map(Timestamp),
-                }
+            WireOp::Fork(_) | WireOp::Renew(_) | WireOp::Merge(_) | WireOp::DropBranch(_) => {
+                return Err(error::anomaly(rtdb_node::serving::branches_retired()));
             }
-            WireOp::Renew(renew) => Op::Renew {
-                branch: branch(renew.branch)?,
-                expires_at: Timestamp(renew.expires_at_micros),
-            },
-            WireOp::Merge(merge) => Op::Merge {
-                from: branch(merge.from)?,
-                into: branch(merge.into)?,
-            },
-            WireOp::DropBranch(drop) => Op::DropBranch {
-                branch: branch(drop.branch)?,
-            },
             WireOp::CreateCustodyGroup(create) => Op::CreateCustodyGroup {
                 group: custody_identity(&create.group)?,
             },
@@ -191,39 +161,23 @@ fn decode_op(op: proto::Op, memory: &Arc<MemoryBudget>) -> Result<Op, Status> {
                 Op::ReserveCustodyPlacement { group, reservation }
             }
             WireOp::PlaceCustodyRow(place) => {
-                let (branch, table, row, placement) = decode_custody_placement(place, memory)?;
-                Op::PlaceCustodyRow { branch, table, row, placement }
+                let (table, row, placement) = decode_custody_placement(place, memory)?;
+                Op::PlaceCustodyRow { table, row, placement }
             }
             WireOp::ReserveReviewedCustodyPlacement(reserve) => {
                 let (group, reservation) = decode_custody_reservation(
                     reserve.placement.ok_or_else(|| error::incorrect("Missing custody reservation"))?, memory,
                 )?;
                 let source = reserve.source.ok_or_else(|| error::incorrect("Missing reviewed source cut"))?;
+                main(&source.branch)?;
                 let source = CustodyReview {
-                    branch: branch(source.branch)?,
                     basis: basis(source.basis.ok_or_else(|| error::incorrect("Missing reviewed Basis"))?)?,
                     valid_at: Timestamp(source.valid_at_micros),
                     inventory_sha256: commitment(&source.inventory_sha256)?,
                 };
                 Op::ReserveReviewedCustodyPlacement { group, reservation, source, read_proof: reserve.read_proof }
             }
-            WireOp::LandCustodyBranch(land) => {
-                if !(1..=512).contains(&land.placements.len()) {
-                    return Err(error::incorrect("A branch landing needs a bounded set of placements"));
-                }
-                let placements = land.placements.into_iter().map(|reviewed| {
-                    super::check_key(&reviewed.reserve_key)?;
-                    let (branch, table, row, placement) = decode_custody_placement(
-                        reviewed.placement.ok_or_else(|| error::incorrect("Missing reviewed placement"))?, memory,
-                    )?;
-                    if branch != rtdb_types::rtdb_v1::MAIN_BRANCH {
-                        return Err(error::incorrect("A branch landing places its rows on main"));
-                    }
-                    let reserved_at = basis(reviewed.reserved_at.ok_or_else(|| error::incorrect("Missing reservation Basis"))?)?;
-                    Ok(ReviewedCustodyPlacement { table, row, placement, reserved_at, reserve_key: reviewed.reserve_key })
-                }).collect::<Result<_, Status>>()?;
-                Op::LandCustodyBranch { branch: branch(land.branch)?, placements }
-            }
+            WireOp::LandCustodyBranch(_) => return Err(error::anomaly(rtdb_node::serving::branches_retired())),
         },
     )
 }
@@ -249,14 +203,14 @@ pub(super) fn custody_target(
 ) -> Result<CustodyTarget<ValidTime>, Status> {
     let valid = target.valid.ok_or_else(|| error::incorrect("Missing custody placement interval"))?;
     Ok(CustodyTarget {
-        branch: branch(target.branch)?, table: table(&target.table)?,
+        table: { main(&target.branch)?; table(&target.table)? },
         id: entity(target.id, memory)?, valid: interval(valid)?,
     })
 }
 
 fn decode_custody_placement(
     place: proto::PlaceCustodyRow, memory: &Arc<MemoryBudget>,
-) -> Result<(Branch, TableRef, Row, CustodyPlacement), Status> {
+) -> Result<(TableRef, Row, CustodyPlacement), Status> {
     if place.reservation_sha256.is_some() && place.derived_reservation.is_some() {
         return Err(error::incorrect("Custody placement takes one reservation"));
     }
@@ -277,7 +231,8 @@ fn decode_custody_placement(
         commitments: None,
     };
     let row = decode_row(place.row.ok_or_else(|| error::incorrect("Missing custody row"))?, memory)?;
-    Ok((branch(place.branch)?, table(&place.table)?, row, placement))
+    main(&place.branch)?;
+    Ok((table(&place.table)?, row, placement))
 }
 
 fn declaration(
@@ -519,11 +474,8 @@ fn bound_bytes(bound: proto::Cell, memory: &Arc<MemoryBudget>) -> Result<Vec<u8>
     }
 }
 
-fn branch(branch: Branch) -> Result<Branch, Status> {
-    if !valid_branch_name(&branch) {
-        return Err(error::incorrect("Invalid branch name"));
-    }
-    Ok(branch)
+fn main(branch: &str) -> Result<(), Status> {
+    super::require_main_source(branch, proto::Layer::Merged)
 }
 
 fn table(name: &str) -> Result<TableRef, Status> {

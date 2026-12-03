@@ -22,7 +22,7 @@ use rtdb_node::{Database, PreparedSql, ResultSignaturePolicy, SessionIdentity, s
 use rtdb_query::{QueryContext, QueryCursor};
 use rtdb_storage::cache::BufferPool;
 use rtdb_tx::transact::CustodyGroupId;
-use rtdb_types::{LogicalType, TableRef, Timestamp, Value, rtdb_v1::{At, Basis, ClaimEvidence, ClaimFootprint, ClaimScope, LabelScope, Layer}};
+use rtdb_types::{LogicalType, TableRef, Timestamp, Value, rtdb_v1::{At, Basis, ClaimEvidence, ClaimFootprint, LabelScope}};
 use sha2::{Digest, Sha256};
 use tonic::{Response, Status};
 
@@ -393,12 +393,12 @@ impl Service {
             .ok_or_else(|| error::incorrect("Query requires a Source"))?;
         let layer = proto::Layer::try_from(source.layer)
             .map_err(|_| error::incorrect("Unknown source layer"))?;
+        super::require_main_source(&source.branch, layer)?;
         let selection = source.at.as_ref().and_then(|at| at.selection.as_ref());
         if source.at.is_some() && selection.is_none() {
             return Err(error::incorrect("Empty At selector"));
         }
         if !matches!(selection, Some(Selection::Exactly(_) | Selection::AtLeast(_)))
-            || source.branch != rtdb_types::rtdb_v1::MAIN_BRANCH || layer != proto::Layer::Merged
             || request.track || request.scoped_hold.is_some()
             || request.observe_receiver_clock || request.observe_applied_position
             || request.custody_release_evidence || request.custody_review.is_some()
@@ -444,7 +444,7 @@ impl Service {
         };
         let now = self.0.node.now();
         let exact = continuation.is_none() && matches!(selection, Some(Selection::Exactly(_)));
-        let (query_source, clock, offset) = applied_source(source, Layer::Merged, selection, continuation, now)?;
+        let (query_source, clock, offset) = applied_source(selection, continuation, now)?;
         let (view, storage) = replica.driver.query_sql(
             query_source,
             now,
@@ -514,14 +514,13 @@ impl Service {
             .ok_or_else(|| error::incorrect("Query requires a Source"))?;
         let layer = proto::Layer::try_from(source.layer)
             .map_err(|_| error::incorrect("Unknown source layer"))?;
-        let claim_layer = match layer { proto::Layer::Merged => Layer::Merged, proto::Layer::Local => Layer::Local };
+        super::require_main_source(&source.branch, layer)?;
         let selection = source.at.as_ref().and_then(|at| at.selection.as_ref());
         if source.at.is_some() && selection.is_none() {
             return Err(error::incorrect("Empty At selector"));
         }
         if call.session.exact_read_only() && (
-            source.branch != rtdb_types::rtdb_v1::MAIN_BRANCH || layer != proto::Layer::Merged
-                || !matches!(selection, Some(Selection::Exactly(_) | Selection::AtLeast(_)))
+            !matches!(selection, Some(Selection::Exactly(_) | Selection::AtLeast(_)))
                 || request.track || request.scoped_hold.is_some()
                 || request.observe_receiver_clock || request.observe_applied_position
                 || request.custody_release_evidence || request.custody_review.is_some()
@@ -604,7 +603,7 @@ impl Service {
         };
         if request.custody_review.is_some() && (
             !request.custody_release_evidence || !request.track || request.page.is_some()
-                || visibility.is_some() || claim_layer != Layer::Merged
+                || visibility.is_some()
                 || !matches!(selection, Some(Selection::Exactly(_)))
                 || driver.is_none_or(|driver| !driver.features().contains(&rtdb_tx::transact::ROW_CUSTODY))
         ) {
@@ -626,7 +625,6 @@ impl Service {
         }
         if request.ranked_ivf.is_some() {
             if !request.require_clear_rank_input
-                || source.branch != rtdb_types::rtdb_v1::MAIN_BRANCH || claim_layer != Layer::Merged
                 || driver.is_none_or(|driver| !driver.supports_ranked_ivf())
             {
                 return Err(error::unsupported(super::RANKED_IVF));
@@ -728,7 +726,7 @@ impl Service {
         let mut ranked_catalog = None;
         let mut family_region = None;
         let (context, page, cut, scoped_claim, custody_groups, key_generation, custody_contributors, scoped_source_basis, follower_evidence) = if let Some(read) = &exact_read {
-            let (source, _, offset) = applied_source(source, claim_layer, selection, continuation, read.time)?;
+            let (source, _, offset) = applied_source(selection, continuation, read.time)?;
             let At::Exactly(basis) = source.at else {
                 return Err(error::unsupported(super::exact_read::FEATURE));
             };
@@ -739,7 +737,7 @@ impl Service {
         } else if let Some(driver) = driver {
             let now = self.0.node.now();
             let exact = continuation.is_none() && matches!(selection, Some(Selection::Exactly(_)));
-            let (query_source, clock, offset) = applied_source(source, claim_layer, selection, continuation, now)?;
+            let (query_source, clock, offset) = applied_source(selection, continuation, now)?;
             let SelectedQuery { view, storage, follower } = if let Some(family) = &family {
                 let selection = request.custody_review.as_ref().ok_or_else(|| error::unsupported(MANAGED_FEATURE))?;
                 let (view, region) = self.managed_family_review(call, family, query_source, selection).await?;
@@ -859,7 +857,7 @@ impl Service {
         } else if request.track {
             let issuer = issuer.as_ref().ok_or_else(|| error::unsupported("query.track"))?;
             let evidence = ClaimEvidence {
-                scope: ClaimScope { branch: source.branch.clone(), basis: page.basis, layer: claim_layer },
+                scope: rtdb_node::serving::claim_scope(page.basis),
                 footprint,
             };
             let claim = if let Some(family) = &family {
@@ -948,8 +946,6 @@ pub(super) async fn check_read_delivery(call: &Call, database: &Database, genera
 }
 
 fn applied_source(
-    source: &proto::Source,
-    layer: Layer,
     selection: Option<&Selection>,
     continuation: Option<PageToken>,
     now: Timestamp,
@@ -965,15 +961,7 @@ fn applied_source(
             Some(Selection::AsOfMicros(time)) => (At::AsOf(Timestamp(*time)), Timestamp(*time), 0),
         },
     };
-    Ok((
-        QuerySource {
-            branch: source.branch.clone(),
-            at,
-            layer,
-        },
-        clock,
-        offset,
-    ))
+    Ok((QuerySource { at }, clock, offset))
 }
 
 struct Parameters {

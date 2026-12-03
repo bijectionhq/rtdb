@@ -24,7 +24,7 @@ use tokio_util::sync::CancellationToken;
 
 pub(crate) mod custody;
 pub mod custody_release;
-pub(crate) mod cut;
+pub mod cut;
 pub(crate) mod default;
 pub mod ranked_ivf;
 mod store_changes;
@@ -267,12 +267,12 @@ pub(crate) async fn change_page(
 }
 
 /// The refusal of every in-database branch feature: forks are sharing forks of whole databases now.
-pub(crate) fn branches_retired() -> Anomaly {
+pub fn branches_retired() -> Anomaly {
     Anomaly::unsupported("rtdb/branches-retired", "In-database branches are retired")
 }
 
 /// A scope that names the whole database, the only read scope since in-database branches retired.
-pub(crate) fn claim_scope(basis: Basis) -> ClaimScope {
+pub fn claim_scope(basis: Basis) -> ClaimScope {
     ClaimScope { branch: "main".into(), basis, layer: Layer::Merged }
 }
 
