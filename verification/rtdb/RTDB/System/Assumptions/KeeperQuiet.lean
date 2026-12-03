@@ -19,6 +19,26 @@ theorem genesis_quiet_covers_lease {lease : Duration} {rateErrorPpm cellQuietMs 
   ⟨cellFloor.1, Nat.le_trans cellFloor.2 (Nat.mul_le_mul_right _
     (Nat.sub_le_sub_right (ofMillis_le_ofMillis.mpr genesisAdmitted) 999))⟩
 
+/-- The keeper rounds its local samples while the shared event instants retain microsecond precision. -/
+theorem keeper_quiet_samples_expire_the_predecessor
+    (shared : Assumptions params env crashRestart storage objectStore deterministic)
+    (predecessor keeper : env.Process) {request quietSince grant now quietMs : Nat}
+    (requestBeforeQuiet : request ≤ quietSince) (quietBeforeGrant : quietSince ≤ grant)
+    (requestBeforeUse : request ≤ now)
+    (leased : Serve.Lease.valid (env.monotonicReading predecessor request)
+      (env.monotonicReading predecessor now) params.servingLease.microseconds)
+    (observed : quietMs ≤ floorMillis ⟨env.monotonicReading keeper grant⟩ -
+      floorMillis ⟨env.monotonicReading keeper quietSince⟩)
+    (floor : KeeperQuietCoversLease params.servingLease params.rateErrorPpm quietMs) : now < grant := by
+  have elapsed := floorMillis_elapsed_lower_bound observed
+  exact Serve.Lease.quiet_claim_excludes_prior_service
+    (Serve.Lease.toServingRate params.rateErrorPpm (env.monotonicReading predecessor)
+      (fun start finish ordered => (shared.aRate predecessor start finish ordered).2))
+    (Serve.Lease.toServingRate params.rateErrorPpm (env.monotonicReading keeper)
+      (fun start finish ordered => (shared.aRate keeper start finish ordered).2))
+    requestBeforeQuiet quietBeforeGrant requestBeforeUse leased
+    (shared.aRate keeper _ _ quietBeforeGrant).1 elapsed floor
+
 /-- The measured keeper quiet interval covers the prior serving lease after endpoint rounding. -/
 theorem keeper_quiet_claim_expires_the_predecessor
     (shared : Assumptions params env crashRestart storage objectStore deterministic)
@@ -30,20 +50,9 @@ theorem keeper_quiet_claim_expires_the_predecessor
     (observed : quietMs ≤ keeperReading (env.monotonicReading keeper) grantMs -
       keeperReading (env.monotonicReading keeper) quietSinceMs)
     (floor : KeeperQuietCoversLease params.servingLease params.rateErrorPpm quietMs) :
-    now < (ofMillis grantMs).microseconds := by
-  have ordered := ofMillis_le_ofMillis.mpr quietBeforeGrant
-  have keeperMonotone := (shared.aRate keeper _ _ ordered).1
-  have covers : (ofMillis quietMs).microseconds - 999 ≤
-      env.monotonicReading keeper (ofMillis grantMs).microseconds -
-      env.monotonicReading keeper (ofMillis quietSinceMs).microseconds := by
-    simp only [keeperReading, floorMillis, ofMillis] at observed ⊢
-    omega
-  exact Serve.Lease.quiet_claim_excludes_prior_service
-    (Serve.Lease.toServingRate params.rateErrorPpm (env.monotonicReading predecessor)
-      (fun start finish ordered => (shared.aRate predecessor start finish ordered).2))
-    (Serve.Lease.toServingRate params.rateErrorPpm (env.monotonicReading keeper)
-      (fun start finish ordered => (shared.aRate keeper start finish ordered).2))
-    requestBeforeQuiet ordered requestBeforeUse leased keeperMonotone covers floor
+    now < (ofMillis grantMs).microseconds :=
+  keeper_quiet_samples_expire_the_predecessor shared predecessor keeper requestBeforeQuiet
+    (ofMillis_le_ofMillis.mpr quietBeforeGrant) requestBeforeUse leased observed floor
 
 theorem whole_millisecond_keeper_floor_accounts_for_rounding :
     Serve.Lease.quietFloorCoversLease Params.defaultServingLease.microseconds Params.defaultRateErrorPpm

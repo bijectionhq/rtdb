@@ -54,6 +54,18 @@ theorem floorMillis_monotone {before after : Duration}
     (ordered : before.microseconds ≤ after.microseconds) : floorMillis before ≤ floorMillis after :=
   Nat.div_le_div_right ordered
 
+theorem floorMillis_elapsed_lower_bound {start finish : Duration} {elapsedMs : Nat}
+    (sampled : elapsedMs ≤ floorMillis finish - floorMillis start) :
+    (ofMillis elapsedMs).microseconds - 999 ≤ finish.microseconds - start.microseconds := by
+  simp only [floorMillis, ofMillis] at sampled ⊢
+  omega
+
+theorem millisecond_boundary_can_overstate_elapsed_by_999_microseconds :
+    let start : Duration := ⟨999⟩
+    let finish : Duration := ⟨1000⟩
+    (ofMillis (floorMillis finish - floorMillis start)).microseconds =
+      finish.microseconds - start.microseconds + 999 := by decide
+
 theorem floorMillis_delay {sent received delay : Duration}
     (bounded : received.microseconds ≤ sent.microseconds + delay.microseconds) :
     floorMillis received ≤ floorMillis sent + ceilMillis delay := by
