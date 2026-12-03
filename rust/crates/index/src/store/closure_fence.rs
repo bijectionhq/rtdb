@@ -1,8 +1,8 @@
 use ::store::{layout::{Place, ROOT_WORLD, stored}, order::prefix_successor, segment::segment};
 use rtdb_format::data::StoredEvent;
-use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, rtdb_v1::Basis};
+use rtdb_types::{Anomaly, AnomalyCategory, Iid, Result, TableRef, Timestamp, rtdb_v1::Basis};
 
-use super::{KeyRange, Projection, StoreRead, StoreStamp, StoreView, value_of};
+use super::{KeyRange, Projection, StoreRead, StoreReads, StoreStamp, StoreView, value_of};
 use crate::visibility::{custody_group, custody_payload, written_basis};
 use sha2::{Digest, Sha256};
 
@@ -203,6 +203,25 @@ fn pending_ranges_cover_every_close_in_the_exact_partition() {
 }
 
 #[test]
+fn closure_markers_cover_every_row_the_fence_reads() {
+    let partition = [2; 16];
+    let served = Basis::new([1; 16], 9);
+    let stamp = StoreStamp { micros: 20, version: 5 };
+    let (pending, _) = PendingClosure { partition, required: served, stamp, ordinal: 1 }.bytes();
+    let selection = survivor_selection_key(served.incarnation(), stamp, 1, partition);
+    let report = [SURVIVOR_REPORT, &selection[SURVIVOR_SELECTION.len()..]].concat();
+    let start = [PARTITIONS, &partition, &[17, 7]].concat();
+    let data = KeyRange { end: Some([start.as_slice(), &[0]].concat()), start };
+    let markers = closure_marker_ranges(std::slice::from_ref(&data), served);
+    for key in [pending, closure_ready_from_key(partition), selection, report] {
+        assert!(markers.iter().any(|marker| marker.contains(&key)));
+    }
+    let foreign = survivor_selection_key([3; 16], stamp, 1, partition);
+    assert!(!markers.iter().any(|marker| marker.contains(&foreign)));
+    assert!(closure_marker_ranges(&[KeyRange { start: vec![1], end: Some(vec![2]) }], served).is_empty());
+}
+
+#[test]
 fn readmission_control_leaves_raw_prefixes_and_branches_fenced() {
     let root = Place { partition: [3; 16], world: ROOT_WORLD };
     let marker = stored(root, STORE, &segment(READMISSION));
@@ -235,6 +254,50 @@ pub fn check_unapplied_closures<'a>(written: impl IntoIterator<Item = &'a [u8]>,
     }).collect();
     if keys.any(|key| protected.iter().any(|range| range.contains(key))) { return Err(building()); }
     Ok(())
+}
+
+/// The store ranges [`StoreView::require_store_closure_ready_at`] reads for `ranges` served at `served`: each fenced
+/// partition's pending closes and ready-from floors, and the survivor selections and reports of `served`'s Original.
+pub fn closure_marker_ranges(ranges: &[KeyRange], served: Basis) -> Vec<KeyRange> {
+    let mut markers: Vec<_> = ranges.iter()
+        .flat_map(|range| [PENDING, READY_FROM].into_iter().filter_map(|namespace| partition_points(range, namespace)))
+        .collect();
+    if markers.is_empty() { return markers; }
+    for namespace in [SURVIVOR_SELECTION, SURVIVOR_REPORT] {
+        let prefix = [namespace, served.incarnation().as_slice()].concat();
+        let end = prefix_successor(&prefix).expect("The survivor namespace has an upper bound");
+        markers.push(KeyRange { start: prefix, end: Some(end) });
+    }
+    markers.sort_unstable_by(|left, right| (&left.start, &left.end).cmp(&(&right.start, &right.end)));
+    markers.dedup();
+    markers
+}
+
+/// Answers the closure fence's reads from `reads` holding the prefetched [`closure_marker_ranges`]: a point read finds
+/// its row among them.
+pub struct ClosureMarkerReads<'a> {
+    reads: &'a dyn StoreReads,
+    markers: &'a [KeyRange],
+}
+
+impl<'a> ClosureMarkerReads<'a> {
+    pub fn new(reads: &'a dyn StoreReads, markers: &'a [KeyRange]) -> Self { Self { reads, markers } }
+}
+
+impl StoreReads for ClosureMarkerReads<'_> {
+    fn point(&self, table: &TableRef, iid: Iid) -> Result<&[StoredEvent]> {
+        for marker in self.markers {
+            let entries = self.reads.range(table, &marker.start, marker.end.as_deref().unwrap_or_default())?;
+            if let Some((_, events)) = entries.iter().find(|(_, events)| events.iter().any(|event| event.iid == iid)) {
+                return Ok(events.as_slice());
+            }
+        }
+        Ok(&[][..])
+    }
+
+    fn range(&self, table: &TableRef, lo: &[u8], hi: &[u8]) -> Result<&[(Vec<u8>, Vec<StoredEvent>)]> {
+        self.reads.range(table, lo, hi)
+    }
 }
 
 impl StoreView<'_> {

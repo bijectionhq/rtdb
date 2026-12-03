@@ -236,6 +236,19 @@ impl Effect {
         }
     }
 
+    /// The ordered-store key this effect puts, deletes or erases.
+    pub fn store_key(&self) -> Option<&[u8]> {
+        let (table, key) = match self {
+            Self::Put { table, cells, .. } => (table, match cells.get("_id")? {
+                Value::Binary(key) => key.as_slice(),
+                _ => return None,
+            }),
+            Self::Delete { table, id: EntityId::Binary(key), .. } | Self::Erase { table, id: EntityId::Binary(key) } => (table, key.as_slice()),
+            _ => return None,
+        };
+        (*table == store_table()).then_some(key)
+    }
+
     pub(crate) fn is_erase(&self) -> bool { matches!(self, Self::Erase { .. } | Self::EraseIid { .. }) }
 
     /// The table a row or definition this effect writes lives in.

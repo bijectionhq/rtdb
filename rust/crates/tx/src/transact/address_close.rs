@@ -3,7 +3,7 @@ use std::{collections::BTreeSet, fmt};
 use rtdb_index::store::{StoreStamp, StoreView, StoreWrite, closure_fence::{CLOSED, EPOCH, EPOCH_CLOSE_ROUTES, EPOCH_CLOSE_WINDOW, FACT_CLOSED, FACT_CLOSE_JOURNAL, FACT_CLOSE_POLICY, FACT_CLOSE_ROUTES, PendingClosure, QUEUE, SCAN_ROUTES, is_contribution_key, owns_address_key}, store_table};
 
 use super::{Effect, FoldMeta, FoldMetaEffect, state::View};
-use rtdb_types::{Anomaly, EntityId, Result, rtdb_v1::{Basis, Claim, ClaimEvidence, ClaimVerifier}};
+use rtdb_types::{Anomaly, Result, rtdb_v1::{Basis, Claim, ClaimEvidence, ClaimVerifier}};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -466,7 +466,7 @@ pub(super) fn stage<'w>(
 }
 
 pub(super) fn has_owned_effects(effects: &[Effect]) -> bool {
-    effects.iter().filter_map(store_effect_key).any(owns_address_key)
+    effects.iter().filter_map(Effect::store_key).any(owns_address_key)
 }
 
 pub(super) fn changes_owned_store_table(meta: &FoldMeta, effects: &[Effect]) -> bool {
@@ -476,20 +476,8 @@ pub(super) fn changes_owned_store_table(meta: &FoldMeta, effects: &[Effect]) -> 
 }
 
 pub(super) fn has_protected_append_effects(effects: &[Effect]) -> bool {
-    effects.iter().filter_map(store_effect_key).any(|key| is_contribution_key(key) || scan::is_custody_observation_key(key)
+    effects.iter().filter_map(Effect::store_key).any(|key| is_contribution_key(key) || scan::is_custody_observation_key(key)
         || settlement::is_settlement_key(key))
-}
-
-fn store_effect_key(effect: &Effect) -> Option<&[u8]> {
-    let (table, key) = match effect {
-        Effect::Put { table, cells, .. } => (table, match cells.get("_id")? {
-            rtdb_types::Value::Binary(key) => key.as_slice(),
-            _ => return None,
-        }),
-        Effect::Delete { table, id: EntityId::Binary(key), .. } | Effect::Erase { table, id: EntityId::Binary(key) } => (table, key.as_slice()),
-        _ => return None,
-    };
-    (*table == store_table()).then_some(key)
 }
 
 pub(super) fn check_contribution_writes(writes: &[StoreWrite]) -> Result<()> {

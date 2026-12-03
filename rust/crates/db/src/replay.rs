@@ -2,14 +2,17 @@ use std::{collections::VecDeque, sync::Arc};
 
 use rtdb_format::journal::{Hold, Record, StoreHoldChange};
 use rtdb_index::{
-    catalog::{BoundedCatalog, CatalogEvent, FoldImage, PageCache},
+    catalog::{BoundedCatalog, CatalogEvent, FoldImage, Limits, PageCache, UnannouncedBudget},
     fold_meta::{FoldMeta, FoldMetaEffect, KeptFork, PinnedRoot, Restore},
     head::HeadState,
-    store::{KeyRange, closure_fence::{check_unapplied_closures, needs_closure_check}},
+    store::{KeyRange, StoreView, closure_fence::{ClosureMarkerReads, check_unapplied_closures, closure_marker_ranges, needs_closure_check},
+        store_table},
 };
+use rtdb_query::{ReadKey, prefetch};
+use rtdb_storage::cache::BufferPool;
 use rtdb_store::ObjectStore;
 use rtdb_stream_journal::{Epoch, JournalError, Lsn};
-use rtdb_tx::transact::{Receipt, TransactState, TransactionRecord};
+use rtdb_tx::transact::{Effect, Receipt, TransactState, TransactionRecord};
 use rtdb_types::{Anomaly, Result, Timestamp, TransactionKey, kernel::{Announce, Cut, ForkEdge, ObjectRef, Pos}, rtdb_v1::Basis};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -597,13 +600,15 @@ impl Committed {
     }
 
     /// Validate a materialized Store reply against the current journal, without applying its suffix.
-    pub(crate) async fn require_retained_store_delivery(&self, stream: &Stream, oldest: Basis, served: Basis, ranges: &[KeyRange]) -> Result<()> {
-        let meta = &self.transactions.head().meta;
-        let floor = self.store_purge_floor.max(meta.store_history_floor());
+    pub(crate) async fn require_retained_store_delivery(
+        &self, stream: &Stream, buffers: &Arc<BufferPool>, oldest: Basis, served: Basis, ranges: &[KeyRange],
+    ) -> Result<()> {
+        let head = self.transactions.head();
+        let floor = self.store_purge_floor.max(head.meta.store_history_floor());
         if oldest.position() < floor {
             return Err(store_delivery_expired());
         }
-        meta.require_store_closure_ready_at(ranges, served)?;
+        require_store_closure_ready(head, buffers, ranges, served).await?;
         let check_closures = ranges.iter().any(needs_closure_check);
         let end = stream.head().await.map_err(journal_error)?;
         if end < self.head {
@@ -630,7 +635,7 @@ impl Committed {
                 match stream.decode(lsn, &bytes).await?.record {
                     Record::Tx { payload, .. } if check_closures => {
                         if let TransactionRecord::Tx(tx) = TransactionRecord::decode(&payload)? {
-                            check_unapplied_closures(tx.effects(), ranges)?;
+                            check_unapplied_closures(tx.effects().iter().filter_map(Effect::store_key), ranges)?;
                         }
                     }
                     Record::StorePurgeFloor { keep_from, .. } | Record::StorePurgeReclaim { keep_from, .. }
@@ -1015,6 +1020,21 @@ fn require_floor_before_writes<'a>(records: impl IntoIterator<Item = &'a Record>
         }
     }
     Ok(())
+}
+
+/// The bytes the closure-marker ranges of one Store delivery may prefetch.
+const CLOSURE_MARKER_READ_BYTES: u64 = 8 << 20;
+
+/// Refuses while a store closure over `ranges` is still building at `served`, reading the closure markers at `head`.
+async fn require_store_closure_ready(head: &HeadState, buffers: &Arc<BufferPool>, ranges: &[KeyRange], served: Basis) -> Result<()> {
+    let markers = closure_marker_ranges(ranges, served);
+    let keys = markers.iter().map(|marker| ReadKey::Range {
+        table: store_table(), lo: marker.start.clone(), hi: marker.end.clone().unwrap_or_default(),
+    }).collect();
+    let mut admission = UnannouncedBudget::new(Limits { unannounced_bytes: CLOSURE_MARKER_READ_BYTES, l0_files_per_table: u32::MAX })?.admit(0, 0)?;
+    let reads = prefetch(head, buffers, &keys, head.cut(), &mut admission).await?;
+    StoreView::new(&ClosureMarkerReads::new(&reads, &markers), &head.meta, head.cut(), head.snapshot.lineage_keys())
+        .require_store_closure_ready_at(ranges, served)
 }
 
 fn store_delivery_expired() -> Anomaly {

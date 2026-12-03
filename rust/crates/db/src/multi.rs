@@ -837,7 +837,7 @@ impl MultiDatabase {
     }
 
     pub async fn check_follower_store_basis(&self, owner: &Arc<()>, basis: Basis, ranges: &[KeyRange]) -> Result<()> {
-        self.follower_state(owner)?.require_retained_store_delivery(&self.stream, basis, basis, ranges).await
+        self.follower_state(owner)?.require_retained_store_delivery(&self.stream, &self.options.buffers, basis, basis, ranges).await
     }
 
     /// The final byte reply must still admit its oldest consulted basis.
@@ -849,7 +849,7 @@ impl MultiDatabase {
         let turn = turn.ok_or_else(store_hold::stale_read_turn)?;
         self.require_local_store_turn(basis, turn).await?;
         let state = self.state();
-        state.require_retained_store_delivery(&self.stream, turn.retained_from(), basis, ranges).await?;
+        state.require_retained_store_delivery(&self.stream, &self.options.buffers, turn.retained_from(), basis, ranges).await?;
         turn.require_unexpired(self.upper())
     }
 
