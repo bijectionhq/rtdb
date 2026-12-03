@@ -416,7 +416,7 @@ async fn exact_replica_sessions_serve_only_exact_queries_outside_the_writer_cata
     let tokens = rtdb_crypt::tokens::TokenAuthority::new(database, kms, Arc::new(FixtureTokenKeys(key)));
     let memory = MemoryBudget::new(1 << 27);
     let driver = Arc::new(AppliedFixture {
-        state: std::sync::Mutex::new(rtdb_tx::transact::TransactState::new(FIXTURE_INCARNATION)),
+        applied: AppliedState::new(),
         tokens,
         memory: Arc::clone(&memory),
         admission: Default::default(),
@@ -638,7 +638,7 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
     let tokens = rtdb_crypt::tokens::TokenAuthority::new(database, Arc::clone(&kms), Arc::new(FixtureTokenKeys(token_key)));
     let memory = MemoryBudget::new(1 << 27);
     let inner = Arc::new(AppliedFixture {
-        state: std::sync::Mutex::new(rtdb_tx::transact::TransactState::new(FIXTURE_INCARNATION)),
+        applied: AppliedState::new(),
         tokens,
         memory: Arc::clone(&memory),
         admission: Default::default(),
@@ -1625,7 +1625,7 @@ async fn managed_workload_can_only_create_and_reopen_its_exact_deployment() {
     let resources = Arc::new(AppliedFixtureResources {
         native: Default::default(),
         driver: Arc::new(AppliedFixture {
-            state: std::sync::Mutex::new(rtdb_tx::transact::TransactState::new(FIXTURE_INCARNATION)),
+            applied: AppliedState::new(),
             tokens,
             memory,
             admission: Default::default(),
@@ -2903,8 +2903,36 @@ async fn rtdb_v1_placed_attachment_uses_the_replica_read_index() {
 
 const FIXTURE_INCARNATION: [u8; 16] = [41; 16];
 
+/// A transaction state over an empty head, with the in-memory pool its reads prefetch through.
+struct AppliedState {
+    state: tokio::sync::Mutex<rtdb_tx::transact::TransactState>,
+    storage: Arc<BufferPool>,
+}
+
+impl AppliedState {
+    fn new() -> Self {
+        let store: Arc<dyn rtdb_storage::ObjectStore> = Arc::new(rtdb_storage::MemoryStore::default());
+        let head = rtdb_index::head::HeadState::empty(
+            rtdb_storage::reclaim::names::legacy_incarnation(uuid::Uuid::from_bytes(FIXTURE_INCARNATION)),
+            rtdb_index::fold_meta::FoldMeta::new(FIXTURE_INCARNATION), &store, rtdb_index::catalog::PageCache::new(1 << 20),
+            Default::default(),
+        );
+        Self {
+            state: tokio::sync::Mutex::new(rtdb_tx::transact::TransactState::new(head, MemoryBudget::new(1 << 27))),
+            storage: Arc::new(BufferPool::new(store, 1 << 24)),
+        }
+    }
+
+    async fn read(&self, head: &rtdb_index::head::HeadState, keys: &std::collections::BTreeSet<rtdb_query::ReadKey>,
+        at: rtdb_index::head::Cut) -> Result<rtdb_query::ReadSet> {
+        use rtdb_index::catalog::{Limits, UnannouncedBudget};
+        let mut admission = UnannouncedBudget::new(Limits { unannounced_bytes: 1 << 24, l0_files_per_table: u32::MAX })?.admit(0, 0)?;
+        rtdb_query::prefetch(head, &self.storage, keys, at, &mut admission).await
+    }
+}
+
 struct AppliedFixture {
-    state: std::sync::Mutex<rtdb_tx::transact::TransactState>,
+    applied: AppliedState,
     tokens: rtdb_crypt::tokens::TokenAuthority,
     memory: Arc<MemoryBudget>,
     admission: std::sync::Mutex<Option<rtdb_tx::transact::ResolvedTransact>>,
@@ -2952,14 +2980,14 @@ impl rtdb_node::serving::ServingDriver for AppliedFixture {
     ) -> Result<rtdb_node::serving::QueryView> {
         use rtdb_types::rtdb_v1::At;
         let _ = now;
-        let head = self.state.lock().unwrap().head();
-        let cut = rtdb_node::serving::cut::resolve(&head, source.at).await?;
+        let head = self.applied.state.lock().await.head().clone();
+        let cut = rtdb_node::serving::cut::resolve(&head, &self.applied.storage, source.at).await?;
         Ok(rtdb_node::serving::QueryView {
             custody_groups: Default::default(),
             custody_contributors: None,
             scoped_source_basis: None, label_filter: None,
             key_generation: None,
-            snapshot: rtdb_node::serving::cut::snapshot(&head, cut)?,
+            snapshot: rtdb_node::serving::cut::snapshot(&head, cut, &source.reads).await?,
             cut,
             claim: None,
         })
@@ -2970,34 +2998,35 @@ impl rtdb_node::serving::ServingDriver for AppliedFixture {
         request: rtdb_tx::transact::Transact,
         _: &tokio_util::sync::CancellationToken,
     ) -> Result<rtdb_tx::transact::Receipt> {
-        use rtdb_tx::transact::{Resolution, TransactionRecord};
+        use rtdb_tx::transact::{Resolved, TransactionRecord};
         if request.key == [1; 16] && self.hold_first.swap(false, std::sync::atomic::Ordering::AcqRel) {
             self.waiting.notify_one();
             self.release.notified().await;
         }
         let claims = self.tokens.verify_claims(request.claims()).await;
-        let mut state = self.state.lock().unwrap();
-        let cut = state.head().cut();
+        let mut state = self.applied.state.lock().await;
+        let cut = state.cut();
         let now = if cut.basis.position() == 0 {
             Timestamp(1)
         } else {
             cut.system_time.next()?
         };
-        match state.resolve(
-            &request,
-            cut.basis.position() + 1,
-            now,
-            self.features(),
-            &claims,
-        )? {
-            Resolution::Answer(receipt) => Ok(receipt),
-            Resolution::Append(append) => {
-                let record = TransactionRecord::decode(&append.record().encode()?)?;
-                if request.key == [1; 16] {
-                    let TransactionRecord::Tx(admitted) = &record else { unreachable!("an admission produces a Tx record"); };
-                    *self.admission.lock().unwrap() = Some(admitted.clone());
+        let mut reads = self.applied.read(state.head(), &state.read_keys(&request, None), cut).await?;
+        loop {
+            match state.resolve(&request, &reads, cut.basis.position() + 1, now, self.features(), &claims)? {
+                Resolved::Answered(receipt) => return Ok(receipt),
+                Resolved::NeedReads(more) => {
+                    let more = self.applied.read(state.head(), &more, reads.cut()).await?;
+                    reads.merge(more)?;
                 }
-                Ok(state.apply(append.position(), record)?.unwrap())
+                Resolved::Decided(append, _) => {
+                    let record = TransactionRecord::decode(&append.record().encode()?)?;
+                    if request.key == [1; 16] {
+                        let TransactionRecord::Tx(admitted) = &record else { unreachable!("an admission produces a Tx record"); };
+                        *self.admission.lock().unwrap() = Some(admitted.clone());
+                    }
+                    return Ok(state.apply(append.position(), record)?.unwrap());
+                }
             }
         }
     }
@@ -3007,7 +3036,19 @@ impl rtdb_node::serving::ServingDriver for AppliedFixture {
         key: &[u8],
         _: &tokio_util::sync::CancellationToken,
     ) -> Result<rtdb_tx::transact::Receipt> {
-        self.state.lock().unwrap().tx_status(key)
+        use rtdb_tx::transact::{Lookup, TransactState};
+        let state = self.applied.state.lock().await;
+        let keys = std::collections::BTreeSet::from([TransactState::receipt_read_key(key, None)]);
+        let mut reads = self.applied.read(state.head(), &keys, state.cut()).await?;
+        loop {
+            match state.tx_status(&reads, key, None)? {
+                Lookup::Found(receipt) => return Ok(receipt),
+                Lookup::NeedReads(more) => {
+                    let more = self.applied.read(state.head(), &more, reads.cut()).await?;
+                    reads.merge(more)?;
+                }
+            }
+        }
     }
 
     async fn changes(
@@ -3017,7 +3058,7 @@ impl rtdb_node::serving::ServingDriver for AppliedFixture {
     ) -> Result<rtdb_node::serving::ChangePage> {
         use rtdb_node::serving::{ChangeGroup, ChangeKind, ChangePage, ChangeRow};
         use rtdb_types::{AnomalyCategory, EntityId, TableRef};
-        let cut = self.state.lock().unwrap().index().head();
+        let cut = self.applied.state.lock().await.cut();
         if request.after.is_none() {
             return Err(Anomaly::new(
                 AnomalyCategory::NotFound,
@@ -3026,7 +3067,6 @@ impl rtdb_node::serving::ServingDriver for AppliedFixture {
             ));
         }
         Ok(ChangePage {
-            read_custody: None,
             scoped_custody: None,
             groups: vec![ChangeGroup {
                 cut,
@@ -3533,7 +3573,7 @@ async fn rtdb_v1_serving_driver_uses_one_applied_basis_for_query_claim_write_and
     let key = rtdb_crypt::tokens::TokenKey::create(kms.as_ref(), rtdb_crypt::Generation { database, number: 0 }).await.unwrap();
     let tokens = rtdb_crypt::tokens::TokenAuthority::new(database, kms, Arc::new(FixtureTokenKeys(key)));
     let driver = Arc::new(AppliedFixture {
-        state: std::sync::Mutex::new(rtdb_tx::transact::TransactState::new(FIXTURE_INCARNATION)),
+        applied: AppliedState::new(),
         tokens,
         memory: MemoryBudget::new(1 << 27),
         admission: Default::default(),
