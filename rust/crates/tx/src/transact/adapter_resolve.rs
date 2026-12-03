@@ -170,7 +170,7 @@ fn value(view: &View<'_>, key: &adapter::Key) -> Result<Option<adapter::Value>> 
     let iid = view.head.snapshot.lineage_keys().table(&key.table).of(&id);
     let erasures = view.head.snapshot.lineage_erasures();
     let history = current_generation(view.meta(), &key.table, view.reads.history(&key.table, &id)?).into_iter()
-        .filter(|version| !erasures.hides(&key.table, iid, version.system_from))
+        .filter(|version| !erasures.hides(&key.table, iid, version.system_from, version.valid))
         .collect::<Vec<_>>();
     let Some(cells) = visible(&history, view.cut.system_time).and_then(|version: &Version| version.cells.as_ref()) else {
         return Ok(None);

@@ -131,7 +131,7 @@ pub(crate) async fn changes(head: &HeadState, storage: &Arc<BufferPool>, request
                 if let StoredOperation::Erase = event.operation { erased_from = erased_from.max(Some(event.system_from)); }
                 if event.system_from <= after_time || event.system_from > through_time { continue; }
                 let hidden = |event: &StoredEvent| {
-                    erasures.hides(table, event.iid, event.system_from) || erased_from.is_some_and(|t_e| event.system_from <= t_e)
+                    erasures.hides(table, event.iid, event.system_from, event.valid_time) || erased_from.is_some_and(|t_e| event.system_from <= t_e)
                 };
                 let (stamped, change) = match &event.operation {
                     StoredOperation::Put(_) if hidden(event) => continue,

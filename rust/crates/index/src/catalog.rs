@@ -326,6 +326,10 @@ impl TableCatalog {
     pub fn table_of(&self, oid: u32) -> Option<&TableRef> {
         self.entries.values().find(|entry| entry.oid == oid).map(|entry| &entry.table)
     }
+    /// Every table by its oid.
+    pub fn tables_by_oid(&self) -> BTreeMap<u32, &TableRef> {
+        self.entries.values().map(|entry| (entry.oid, &entry.table)).collect()
+    }
     pub fn metadata(&self, table: &TableRef) -> Option<&TableMeta> { self.tables.get(table) }
     pub fn contributed_type(&self, table: &TableRef, name: &str) -> LogicalType {
         self.tables.get(table).map_or(LogicalType::Nothing, |meta| meta.contributed_type(name))

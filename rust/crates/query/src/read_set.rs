@@ -271,7 +271,7 @@ impl<'a> Reader<'a> {
         let erased = self.snapshot.lineage_erasures().table(table);
         let mut admitted = |event: StoredEvent| {
             let hidden = !matches!(event.operation, StoredOperation::Erase)
-                && erased.is_some_and(|erased| erased.hides(event.iid, event.system_from));
+                && erased.is_some_and(|erased| erased.hides(event.iid, event.system_from, event.valid_time));
             if !hidden && self.admits(&event) { visit(event) } else { Ok(()) }
         };
         for segment in self.snapshot.iter_segments(table) {

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use rtdb_format::data::StoredEvent;
-use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Iid, Interval, Result, TableRef, rtdb_v1::{Basis, ValidTime, ValidTimeBound}};
+use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Iid, Interval, Result, TableRef, Timestamp, rtdb_v1::{Basis, ValidTime, ValidTimeBound}};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -126,6 +126,8 @@ pub struct CustodyOccurrence<A = CustodyAddress> {
     pub placement_id: CustodyPlacementId,
     pub target: A,
     pub written: Basis,
+    /// The system time of the transaction at `written`, which the protected row's version carries.
+    pub written_at: Timestamp,
     /// Locator for the applied carrier receipt.
     #[serde(default)]
     pub receipt_key: Vec<u8>,
@@ -140,9 +142,9 @@ pub type PlacedOccurrence = CustodyOccurrence<CustodyTarget>;
 
 impl PlacedOccurrence {
     pub fn address(self, addresses: &Addresses<'_>) -> Result<CustodyOccurrence> {
-        let Self { placement_id, target, written, receipt_key, ordinal, carrier_sha256, envelope_sha256, reservation, link_sha256 } = self;
+        let Self { placement_id, target, written, written_at, receipt_key, ordinal, carrier_sha256, envelope_sha256, reservation, link_sha256 } = self;
         Ok(CustodyOccurrence {
-            placement_id, target: target.address(addresses)?, written, receipt_key, ordinal, carrier_sha256, envelope_sha256,
+            placement_id, target: target.address(addresses)?, written, written_at, receipt_key, ordinal, carrier_sha256, envelope_sha256,
             reservation, link_sha256,
         })
     }
@@ -418,7 +420,7 @@ mod tests {
             .apply(FoldMetaEffect::CreateCustodyGroup { group })?
             .apply_above(FoldMetaEffect::ActivateCustodyOccurrence { group, occurrence: PlacedOccurrence {
                 placement_id: [4; 16], target: CustodyTarget { table: secrets.clone(), id: EntityId::Integer(1), valid: Interval::ALL },
-                written, receipt_key: vec![9; 16], ordinal: 1, carrier_sha256: [1; 32], envelope_sha256: Sha256::digest(&envelope).into(),
+                written, written_at: Timestamp(1), receipt_key: vec![9; 16], ordinal: 1, carrier_sha256: [1; 32], envelope_sha256: Sha256::digest(&envelope).into(),
                 reservation: None, link_sha256: None,
             } }, Timestamp::MIN, &Addresses::new(&catalog, &key))?;
         let row = |id: i64| StoredEvent {

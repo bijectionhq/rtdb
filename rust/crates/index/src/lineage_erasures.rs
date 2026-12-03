@@ -3,10 +3,13 @@
 //!
 //! An entity erased at `t_e` reads as absent at every cut for every version with system time at or below `t_e`,
 //! including a descendant's own later versions up to `t_e`; a version written after `t_e` is new data.
+//!
+//! A read's masks add, to those erases, the versions a revoked custody group placed: each reads as absent at every
+//! cut, and a later version of the same entity written outside the group stays visible.
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
-use rtdb_types::{Iid, TableRef, Timestamp};
+use rtdb_types::{Iid, Interval, TableRef, Timestamp};
 
 use crate::footprint::ErasedSubjects;
 
@@ -19,21 +22,70 @@ pub struct LineageErasures {
     inherited: BTreeMap<TableRef, Timestamp>,
 }
 
-/// One table's erased iids, each with the latest `t_e` at or below which its versions read as absent.
+/// One table's masks: its erased iids, each with the latest `t_e` at or below which its versions read as absent, and
+/// the exact versions revoked custody groups placed.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ErasedIids(BTreeMap<Iid, Timestamp>);
+pub struct ErasedIids {
+    erased: BTreeMap<Iid, Timestamp>,
+    revoked: BTreeMap<Iid, BTreeSet<RevokedVersion>>,
+}
+
+/// One version a revoked custody group placed, named by the system time and valid time it was written with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct RevokedVersion {
+    pub system_from: Timestamp,
+    pub valid: Interval,
+}
+
+/// What a page whose key is lost holds, as its unsealed summary bounds it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MissingPage {
+    /// The least and greatest iid the page holds.
+    pub iids: (Iid, Iid),
+    /// The least and greatest system time of its versions.
+    pub system_from: (Timestamp, Timestamp),
+    /// The least valid-from and greatest valid-to of its versions.
+    pub valid: (Timestamp, Timestamp),
+}
 
 impl ErasedIids {
-    /// Whether a non-erase version of `iid` with system time `system_from` is erased.
-    pub fn hides(&self, iid: Iid, system_from: Timestamp) -> bool {
-        self.0.get(&iid).is_some_and(|t_e| system_from <= *t_e)
+    /// Whether a non-erase version of `iid` with system time `system_from`, valid over `valid`, reads as absent: an
+    /// erase covers it, or a revoked custody group placed exactly it.
+    pub fn hides(&self, iid: Iid, system_from: Timestamp, valid: Interval) -> bool {
+        self.erases(iid, system_from)
+            || self.revoked.get(&iid).is_some_and(|versions| versions.contains(&RevokedVersion { system_from, valid }))
     }
 
-    pub fn t_e(&self, iid: Iid) -> Option<Timestamp> { self.0.get(&iid).copied() }
+    /// Whether an erase covers a non-erase version of `iid` with system time `system_from`.
+    /// A flush materialises these and never a revocation, which hides one version rather than all those below it.
+    pub fn erases(&self, iid: Iid, system_from: Timestamp) -> bool {
+        self.erased.get(&iid).is_some_and(|t_e| system_from <= *t_e)
+    }
 
-    pub fn iter(&self) -> impl Iterator<Item = (Iid, Timestamp)> + '_ { self.0.iter().map(|(iid, t_e)| (*iid, *t_e)) }
+    /// Whether a revoked custody group placed a version of `iid` written at `system_from`, whatever its valid time.
+    pub fn revokes_at(&self, iid: Iid, system_from: Timestamp) -> bool {
+        self.revoked.get(&iid).is_some_and(|versions| versions.iter().any(|version| version.system_from == system_from))
+    }
 
-    pub fn is_empty(&self) -> bool { self.0.is_empty() }
+    pub fn t_e(&self, iid: Iid) -> Option<Timestamp> { self.erased.get(&iid).copied() }
+
+    /// The erased iids with their `t_e`; revoked versions are not among them.
+    pub fn iter(&self) -> impl Iterator<Item = (Iid, Timestamp)> + '_ { self.erased.iter().map(|(iid, t_e)| (*iid, *t_e)) }
+
+    pub fn is_empty(&self) -> bool { self.erased.is_empty() && self.revoked.is_empty() }
+
+    /// Whether these masks hide every version `page` may hold, so that its lost key is explained.
+    /// The summary names only the page's extreme iids, so a page of more than one iid is never explained: an iid between
+    /// them may be unmasked.
+    fn explain(&self, page: &MissingPage) -> bool {
+        let (iid, upper) = page.iids;
+        if iid != upper { return false; }
+        let (oldest, newest) = page.system_from;
+        if self.t_e(iid).is_some_and(|t_e| newest <= t_e) { return true; }
+        oldest == newest && Interval::new(page.valid.0, page.valid.1).is_ok_and(|valid| {
+            self.revoked.get(&iid).is_some_and(|versions| versions.contains(&RevokedVersion { system_from: oldest, valid }))
+        })
+    }
 }
 
 impl LineageErasures {
@@ -48,7 +100,7 @@ impl LineageErasures {
         for (table, iids) in &subjects.tables {
             let erased = self.tables.entry(table.clone()).or_default();
             for iid in iids {
-                let t_e = erased.0.entry(*iid).or_insert(subjects.t_e);
+                let t_e = erased.erased.entry(*iid).or_insert(subjects.t_e);
                 *t_e = (*t_e).max(subjects.t_e);
             }
         }
@@ -58,9 +110,12 @@ impl LineageErasures {
     pub fn extend(&mut self, other: &Self) {
         for (table, iids) in &other.tables {
             let erased = self.tables.entry(table.clone()).or_default();
-            for (iid, t_e) in &iids.0 {
-                let latest = erased.0.entry(*iid).or_insert(*t_e);
+            for (iid, t_e) in &iids.erased {
+                let latest = erased.erased.entry(*iid).or_insert(*t_e);
                 *latest = (*latest).max(*t_e);
+            }
+            for (iid, versions) in &iids.revoked {
+                erased.revoked.entry(*iid).or_default().extend(versions.iter().copied());
             }
         }
     }
@@ -69,7 +124,7 @@ impl LineageErasures {
     pub fn extend_inherited(&mut self, other: &Self) {
         self.extend(other);
         for (table, iids) in &other.tables {
-            let Some(latest) = iids.0.values().max().copied() else { continue };
+            let Some(latest) = iids.erased.values().max().copied() else { continue };
             let t_e = self.inherited.entry(table.clone()).or_insert(latest);
             *t_e = (*t_e).max(latest);
         }
@@ -86,27 +141,27 @@ impl LineageErasures {
         self.tables.get(table).filter(|iids| !iids.is_empty())
     }
 
-    /// Whether a non-erase version of `iid` in `table` with system time `system_from` is erased.
-    pub fn hides(&self, table: &TableRef, iid: Iid, system_from: Timestamp) -> bool {
-        self.table(table).is_some_and(|iids| iids.hides(iid, system_from))
+    /// Whether a non-erase version of `iid` in `table` with system time `system_from`, valid over `valid`, reads as
+    /// absent.
+    pub fn hides(&self, table: &TableRef, iid: Iid, system_from: Timestamp, valid: Interval) -> bool {
+        self.table(table).is_some_and(|iids| iids.hides(iid, system_from, valid))
     }
 
-    /// Masks every version of `iid` in `table`, a row a revoked custody group placed, which reads as absent at every
-    /// cut.
-    pub fn mask_revoked(&mut self, table: &TableRef, iid: Iid) {
-        self.tables.entry(table.clone()).or_default().0.insert(iid, Timestamp::MAX);
+    /// Masks the one version of `iid` in `table` a revoked custody group placed, written at `system_from` and valid
+    /// over `valid`, which reads as absent at every cut.
+    pub fn mask_revoked(&mut self, table: &TableRef, iid: Iid, version: RevokedVersion) {
+        self.tables.entry(table.clone()).or_default().revoked.entry(iid).or_default().insert(version);
     }
 
-    /// Whether a mask explains a lost key of a page of `table` holding iids `lower..=upper`, the oldest written at
-    /// `oldest`: one of its iids is masked at or after that time.
-    pub fn explains(&self, table: &TableRef, lower: Iid, upper: Iid, oldest: Timestamp) -> bool {
-        self.table(table).is_some_and(|iids| iids.0.range(lower..=upper).any(|(_, t_e)| oldest <= *t_e))
+    /// Whether the masks hide every version a page of `table` whose key is lost may hold.
+    pub fn explains(&self, table: &TableRef, page: &MissingPage) -> bool {
+        self.table(table).is_some_and(|iids| iids.explain(page))
     }
 
     pub fn is_empty(&self) -> bool { self.tables.values().all(ErasedIids::is_empty) }
 
-    /// How many `(table, iid)` subjects it holds.
-    pub fn subjects(&self) -> usize { self.tables.values().map(|iids| iids.0.len()).sum() }
+    /// How many `(table, iid)` subjects its erases name.
+    pub fn subjects(&self) -> usize { self.tables.values().map(|iids| iids.erased.len()).sum() }
 
     /// One table's erases grouped by admission time, each the set of iids whose latest erase it is.
     pub fn by_t_e(&self, table: &TableRef) -> BTreeMap<Timestamp, BTreeSet<Iid>> {
@@ -145,14 +200,50 @@ mod tests {
         assert_eq!(descendant.inherited_t_e(&docs), Some(Timestamp(20)));
         assert_eq!(erased.inherited_t_e(&docs), None, "a database's own erases are folded from its log");
 
-        assert!(erased.hides(&docs, Iid([1; 16]), Timestamp(20)));
-        assert!(!erased.hides(&docs, Iid([1; 16]), Timestamp(21)), "a version after the latest erase is new data");
-        assert!(erased.hides(&docs, Iid([2; 16]), Timestamp(30)));
-        assert!(!erased.hides(&docs, Iid([3; 16]), Timestamp(0)));
-        assert!(!erased.hides(&notes, Iid([1; 16]), Timestamp(0)), "an erase names its table");
+        let all = Interval::ALL;
+        assert!(erased.hides(&docs, Iid([1; 16]), Timestamp(20), all));
+        assert!(!erased.hides(&docs, Iid([1; 16]), Timestamp(21), all), "a version after the latest erase is new data");
+        assert!(erased.hides(&docs, Iid([2; 16]), Timestamp(30), all));
+        assert!(!erased.hides(&docs, Iid([3; 16]), Timestamp(0), all));
+        assert!(!erased.hides(&notes, Iid([1; 16]), Timestamp(0), all), "an erase names its table");
         assert_eq!(erased.by_t_e(&docs), BTreeMap::from([
             (Timestamp(20), BTreeSet::from([Iid([1; 16])])), (Timestamp(30), BTreeSet::from([Iid([2; 16])])),
         ]));
         assert!(LineageErasures::none().is_empty());
+    }
+
+    fn valid(lower: i64, upper: i64) -> Interval { Interval::from_micros(lower, upper).unwrap() }
+
+    #[test]
+    fn a_revoked_version_hides_itself_and_not_a_later_version_of_its_entity() {
+        let docs = TableRef::new("public", "docs");
+        let mut masks = LineageErasures::default();
+        masks.mask_revoked(&docs, Iid([1; 16]), RevokedVersion { system_from: Timestamp(10), valid: valid(0, 100) });
+        assert!(masks.hides(&docs, Iid([1; 16]), Timestamp(10), valid(0, 100)));
+        assert!(!masks.hides(&docs, Iid([1; 16]), Timestamp(20), valid(0, 100)), "a later version written outside the group");
+        assert!(!masks.hides(&docs, Iid([1; 16]), Timestamp(10), valid(50, 100)), "another version of the same transaction");
+        assert!(!masks.hides(&docs, Iid([1; 16]), Timestamp(5), valid(0, 100)), "an earlier version");
+        assert!(masks.by_t_e(&docs).is_empty(), "a revocation is no erase a merge or a flush materialises");
+        assert_eq!(masks.subjects(), 0);
+        assert!(!masks.table(&docs).unwrap().erases(Iid([1; 16]), Timestamp(10)));
+    }
+
+    #[test]
+    fn a_lost_page_is_explained_only_where_every_version_it_may_hold_is_masked() {
+        let docs = TableRef::new("public", "docs");
+        let mut masks = LineageErasures::default();
+        masks.add(&erase(20, &docs, &[1, 3]));
+        masks.mask_revoked(&docs, Iid([2; 16]), RevokedVersion { system_from: Timestamp(10), valid: valid(0, 100) });
+        let page = |lower: u8, upper: u8, system_from: (i64, i64), valid: (i64, i64)| MissingPage {
+            iids: (Iid([lower; 16]), Iid([upper; 16])),
+            system_from: (Timestamp(system_from.0), Timestamp(system_from.1)),
+            valid: (Timestamp(valid.0), Timestamp(valid.1)),
+        };
+        assert!(masks.explains(&docs, &page(1, 1, (5, 20), (0, 100))), "every version of the one iid is erased");
+        assert!(!masks.explains(&docs, &page(1, 1, (5, 21), (0, 100))), "a version after the erase is new data");
+        assert!(!masks.explains(&docs, &page(1, 3, (5, 20), (0, 100))), "an iid between the extremes may be unmasked");
+        assert!(masks.explains(&docs, &page(2, 2, (10, 10), (0, 100))), "the page holds only the revoked version");
+        assert!(!masks.explains(&docs, &page(2, 2, (10, 30), (0, 100))), "a later version of the revoked entity is unmasked");
+        assert!(!masks.explains(&docs, &page(2, 2, (10, 10), (0, 50))), "another version of the revoking transaction");
     }
 }

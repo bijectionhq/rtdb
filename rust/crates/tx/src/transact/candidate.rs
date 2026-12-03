@@ -261,6 +261,7 @@ impl<'a> Candidate<'a> {
             placement_id: placement.placement_id,
             target: CustodyTarget { table: table.clone(), id: row.id.clone(), valid },
             written: self.cut.basis,
+            written_at: self.cut.system_time,
             receipt_key: request_key.to_vec(),
             // FoldMeta keeps no ordinal counter; the position orders occurrences across transactions.
             ordinal: self.cut.basis.position(),

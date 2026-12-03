@@ -662,7 +662,7 @@ impl LiveTable {
         for (_, batch) in self.relation.iter() {
             for row in 0..batch.len() {
                 let mut event = batch.view().read_event(row)?;
-                if !matches!(event.operation, StoredOperation::Erase) && erased.hides(event.iid, event.system_from) {
+                if !matches!(event.operation, StoredOperation::Erase) && erased.erases(event.iid, event.system_from) {
                     event.operation = StoredOperation::Erase;
                     event.valid_time = Interval::ALL;
                     event.recency = None;

@@ -120,6 +120,7 @@ impl FoldMeta {
             witnessed_lo,
             changed_catalog: _,
             limits,
+            read_masks: _,
         } = pinned;
         let definitions = definitions.iter().filter_map(|(table, history)| {
             let history = history.iter().filter(|defined| defined.set_by(cap)).cloned().collect::<Vec<_>>();
@@ -168,6 +169,7 @@ impl FoldMeta {
             witnessed_lo,
             changed_catalog: Some(head.basis),
             limits,
+            read_masks: super::super::read::MaskMemo::default(),
         })
     }
 

@@ -562,6 +562,9 @@ pub struct FoldMeta {
     changed_catalog: Option<Basis>,
     #[serde(skip)]
     limits: FoldMetaLimits,
+    /// The read masks [`crate::read::read`] built over this version, which no clone inherits.
+    #[serde(skip)]
+    pub(crate) read_masks: crate::read::MaskMemo,
 }
 
 impl FoldMeta {
@@ -572,7 +575,7 @@ impl FoldMeta {
             definitions: Map::new(), custody: Map::new(), custody_transfers: Map::new(), inherited_custody: None,
             latest_custody_revocation: None, used_custody_placements: imbl::OrdSet::new(), scoped_holds: Map::new(), store_holds: Map::new(),
             attached: Map::new(), format_floor: 0, history_window_micros: 0, fork_depth: 0, succeeds_loss: false, log_offset: 0, ancestors: Vec::new(), fork_pins: Map::new(), pins: Map::new(), fork_caps: Vec::new(), restores: Vec::new(), kept_names: Map::new(), erase_by: Map::new(), erasures_closed_through: None, witnessed_lo: None, changed_catalog: None,
-            limits: FoldMetaLimits::default(),
+            limits: FoldMetaLimits::default(), read_masks: crate::read::MaskMemo::default(),
         }
     }
 
@@ -1223,7 +1226,7 @@ mod tests {
             .apply(FoldMetaEffect::CreateCustodyGroup { group })?
             .apply_above(FoldMetaEffect::ActivateCustodyOccurrence { group, occurrence: PlacedOccurrence {
                 placement_id: [4; 16], target: CustodyTarget { table: secrets.clone(), id: secret.clone(), valid: rtdb_types::Interval::ALL },
-                written: Basis::new([1; 16], 1), receipt_key: Vec::new(), ordinal: 0, carrier_sha256: [1; 32], envelope_sha256: [2; 32],
+                written: Basis::new([1; 16], 1), written_at: Timestamp(1), receipt_key: Vec::new(), ordinal: 0, carrier_sha256: [1; 32], envelope_sha256: [2; 32],
                 reservation: None, link_sha256: None,
             } }, Timestamp::MIN, &addresses)?
             .apply_above(FoldMetaEffect::ScopedHold {

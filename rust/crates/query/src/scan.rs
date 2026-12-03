@@ -2490,6 +2490,7 @@ impl ScanVerifier<'_> {
             }
         }
         let Some(mut rows) = resolved else { return Ok(None); };
+        if rows.iter().any(|row| self.maybe_revoked(row)) { return Ok(None); }
         // Every version older than a visible erased one is erased too, so a visible version at or below its iid's `t_e`
         // leaves the entity absent at this cut, whichever path resolved it.
         rows.retain(|row| !self.erased(row));
@@ -2624,7 +2625,15 @@ impl ScanVerifier<'_> {
     /// Whether an erase of the database's lineage hides `row`: a resolved version at or below its iid's `t_e` leaves
     /// the entity absent at this cut, since every version older than it is erased too.
     fn erased(&self, row: &crate::ResolvedSearchRow) -> bool {
-        self.partition.lineage_erasures().hides(&self.scan.table.name.table, row.version.iid, row.version.system_from)
+        self.partition.lineage_erasures().table(&self.scan.table.name.table)
+            .is_some_and(|masks| masks.erases(row.version.iid, row.version.system_from))
+    }
+
+    /// Whether a revoked custody group may have placed `row`'s version. A revocation hides that version alone, so the
+    /// entity's older version may be the visible one, which only the full scan resolves.
+    fn maybe_revoked(&self, row: &crate::ResolvedSearchRow) -> bool {
+        self.partition.lineage_erasures().table(&self.scan.table.name.table)
+            .is_some_and(|masks| masks.revokes_at(row.version.iid, row.version.system_from))
     }
 
     async fn gather_ranked_group(&self, scan: &Scan, rows: &[crate::ResolvedSearchRow], reuse: Option<&RankedGather<'_>>)
@@ -2685,6 +2694,7 @@ impl ScanVerifier<'_> {
         ascending_id: Option<rtdb_plan::ColumnId>, scorer: &rtdb_text::Scorer) -> Result<Option<Vec<crate::VerifiedRankRow>>> {
         use crate::rank_cutoff::RankKey;
 
+        if rows.iter().any(|row| self.maybe_revoked(row)) { return Ok(None); }
         rows.retain(|row| self.within_pushdowns(row.version.iid) && !self.erased(row));
         if rows.is_empty() { return Ok(Some(Vec::new())); }
         let mut unique = BTreeSet::new();
@@ -3372,8 +3382,13 @@ impl PartitionScan {
             Err(error) if error.code == rtdb_index::fold_meta::UNIT_UNREADABLE => {
                 let page = &self.pages.entries[index];
                 let PageSource::File { .. } = page.source else { return Err(error) };
-                let oldest = page.summary.temporal.map_or(Timestamp::MIN, |summary| summary.min_system_from);
-                rtdb_index::read::explain_missing_page(&self.snapshot, &self.scan.table.name.table, page.lower, page.upper, oldest)?;
+                let Some(temporal) = page.summary.temporal else { return Err(error) };
+                let missing = rtdb_index::MissingPage {
+                    iids: page.summary.iid_range.unwrap_or((page.lower, page.upper)),
+                    system_from: (temporal.min_system_from, temporal.max_system_from),
+                    valid: (temporal.min_valid_from, temporal.max_valid_to),
+                };
+                rtdb_index::read::explain_missing_page(&self.snapshot, &self.scan.table.name.table, &missing)?;
                 let reservation = self.execution.context.memory.reserve(std::mem::size_of::<LoadedPage>() + 256)?;
                 self.loaded.insert(index, LoadedPage { rows: ActiveRows::Absent, deferred: false, _reservation: reservation, _charge: None });
                 Ok(())
@@ -3683,7 +3698,7 @@ impl PartitionScan {
             }
             // An erase of this database or of its lineage hides every version at or below its `t_e`, the database's own
             // later versions and unflushed rows included.
-            if let Some(erased) = erased && head.header.op != EventOp::Erase && erased.hides(head.header.iid, head.header.system_from) {
+            if let Some(erased) = erased && head.header.op != EventOp::Erase && erased.hides(head.header.iid, head.header.system_from, head.header.valid_time) {
                 continue;
             }
             // The masked commit is named by its position: a tied commit

@@ -73,7 +73,7 @@ pub(crate) async fn read(
         let entries = set.range(&range.table, &range.start, range.end.as_deref().unwrap_or_default())?;
         let mut rows = Vec::new();
         for (key, events) in entries {
-            let Some(version) = visible(events, cut.system_time, |event| erasures.hides(&range.table, event.iid, event.system_from)) else { continue };
+            let Some(version) = visible(events, cut.system_time, |event| erasures.hides(&range.table, event.iid, event.system_from, event.valid_time)) else { continue };
             let StoredOperation::Put(cells) = &version.operation else { continue };
             let origin = match written(cells) {
                 Some(basis) => AdapterOrigin { database: (basis.incarnation() != own).then_some(basis.incarnation()), position: basis.position() },

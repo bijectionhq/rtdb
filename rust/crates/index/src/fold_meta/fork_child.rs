@@ -54,6 +54,7 @@ impl FoldMeta {
             witnessed_lo: _, // (2): the child's own log witnesses its own now
             changed_catalog: _, // (2)
             limits: _, // (2)
+            read_masks: _, // (2)
         } = parent;
         let fork_depth = fork_depth.checked_add(1).filter(|depth| *depth <= super::MAX_FORK_DEPTH).ok_or_else(fork_too_deep)?;
         if head.basis.position() > at {
@@ -142,7 +143,7 @@ mod tests {
             .apply(FoldMetaEffect::CreateCustodyGroup { group: [6; 16] })?
             .apply_above(FoldMetaEffect::ActivateCustodyOccurrence { group: [5; 16], occurrence: PlacedOccurrence {
                 placement_id: PLACEMENT, target: CustodyTarget { table: secrets, id: EntityId::Integer(1), valid: Interval::ALL },
-                written: Basis::new(PARENT, 1), receipt_key: Vec::new(), ordinal: 0, carrier_sha256: [1; 32], envelope_sha256: [2; 32],
+                written: Basis::new(PARENT, 1), written_at: Timestamp(100), receipt_key: Vec::new(), ordinal: 0, carrier_sha256: [1; 32], envelope_sha256: [2; 32],
                 reservation: None, link_sha256: None,
             } }, Timestamp::MIN, &Addresses::new(&catalog, &key))?
             .advance(timed(2, 200))?
