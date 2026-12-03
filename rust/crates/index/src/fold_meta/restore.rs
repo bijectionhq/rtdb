@@ -83,6 +83,7 @@ impl FoldMeta {
             grants,
             history_window_micros,
             ancestors,
+            successors,
             fork_pins,
             pins,
             mut fork_caps,
@@ -121,6 +122,7 @@ impl FoldMeta {
             grants,
             history_window_micros,
             ancestors,
+            successors,
             fork_pins,
             pins,
             fork_caps,
@@ -193,6 +195,19 @@ mod tests {
         let refused = restored.check_feed_resume(5).unwrap_err();
         assert_eq!(refused.code, "rtdb/feed-restored", "a consumer resuming inside what the restore undid rebuilds from its time");
         assert!(restored.check_feed_resume(10).is_ok() && restored.check_feed_resume(11).is_ok());
+        Ok(())
+    }
+
+    #[test]
+    fn restore_keeps_later_successor_notice_cursors() -> Result<()> {
+        use crate::fold_meta::FoldMetaEffect;
+        let (ancestor, successor) = ([7; 16], [8; 16]);
+        let meta = at(9, 900).with_ancestors(ancestor, 1, 1, &FoldMeta::new(ancestor))
+            .apply(FoldMetaEffect::NoticeApplied { ancestor: successor, position: 12, erase_by: Timestamp(1200) })?;
+
+        let restored = meta.restored(restore(300))?;
+        assert_eq!(restored.successors(), meta.successors());
+        assert_eq!(restored.successor_applied(successor), 12);
         Ok(())
     }
 

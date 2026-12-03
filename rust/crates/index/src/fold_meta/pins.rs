@@ -37,8 +37,7 @@ impl FoldMeta {
         if pin.expires <= pin.time || pin.expires.0.saturating_sub(pin.time.0) > most {
             return Err(Anomaly::incorrect("rtdb/pin-expiry", "A pin expires after its time and within the maximum history window of it"));
         }
-        let now = self.head.system_time;
-        self.pins.retain(|_, held| now < held.expires);
+        self.expire_pins();
         match self.pins.get(&name) {
             Some(held) if held.time == pin.time => {
                 self.pins.insert(name, HeldPin { expires: held.expires.max(pin.expires), ..pin });
@@ -51,9 +50,17 @@ impl FoldMeta {
     }
 
     pub(super) fn release_pin(&mut self, name: &str) {
-        let now = self.head.system_time;
         self.pins.remove(name);
-        self.pins.retain(|_, held| now < held.expires);
+        self.expire_pins();
+    }
+
+    fn expire_pins(&mut self) {
+        let now = self.head.system_time;
+        let expired: Vec<_> = self.pins.iter().filter(|(_, held)| held.expires <= now)
+            .map(|(name, _)| name.clone()).collect();
+        for name in expired {
+            self.pins.remove(&name);
+        }
     }
 }
 
@@ -88,6 +95,20 @@ mod tests {
         let later = held.advance(crate::head::Cut { basis: rtdb_types::rtdb_v1::Basis::new([1; 16], 1), system_time: Timestamp(10) })?;
         assert_eq!(later.oldest_pin(), None, "an expired pin stops holding once the folded head reaches its expiry");
         assert!(later.pin("nightly").is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn a_pin_name_is_reusable_at_expiry_and_release_removes_elapsed_pins() -> Result<()> {
+        let held = FoldMeta::new([1; 16]).apply(pin("snapshot", 0, 10))?;
+        let expired = held.advance(crate::head::Cut {
+            basis: rtdb_types::rtdb_v1::Basis::new([1; 16], 1), system_time: Timestamp(10),
+        })?;
+        let reused = expired.apply(pin("snapshot", 5, 15))?;
+        assert_eq!(reused.pin("snapshot"), Some(HeldPin { time: Timestamp(5), expires: Timestamp(15) }));
+
+        let cleaned = expired.apply(FoldMetaEffect::ReleasePin { name: "other".into() })?;
+        assert!(cleaned.pins.is_empty());
         Ok(())
     }
 

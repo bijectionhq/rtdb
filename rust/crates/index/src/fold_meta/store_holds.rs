@@ -51,3 +51,37 @@ impl FoldMeta {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use rtdb_format::journal::{OrderedStoreWatchTurn, StoreWatchReceiver};
+    use rtdb_types::rtdb_v1::Basis;
+
+    use super::*;
+
+    #[test]
+    fn store_hold_expiry_preserves_an_undrained_watch() {
+        let mut meta = FoldMeta::new([1; 16]);
+        let ordinary = OrderedStoreHold {
+            basis: Basis::new([1; 16], 4), id: [2; 16], reader: [3; 32],
+            expires_at_micros: 10, change_history: false, watch_turn: None,
+        };
+        let watch = OrderedStoreHold {
+            id: [4; 16], change_history: true,
+            watch_turn: Some(OrderedStoreWatchTurn {
+                receipt: [5; 16], receiver: StoreWatchReceiver { session: [6; 16], drain_key: [7; 32] },
+            }),
+            ..ordinary
+        };
+        meta.retain_store_hold(StoreHeld { hold: ordinary, floor: Timestamp(1) }, 9);
+        meta.retain_store_hold(StoreHeld { hold: watch, floor: Timestamp(2) }, 9);
+        assert_eq!(meta.oldest_store_hold_floor(), Some(Timestamp(1)));
+
+        meta.expire_store_holds(10);
+        assert_eq!(meta.store_holds().map(|held| held.hold.id).collect::<Vec<_>>(), [watch.id]);
+        assert_eq!(meta.oldest_store_hold_floor(), Some(Timestamp(2)));
+
+        meta.release_store_hold(&watch.id, 10);
+        assert_eq!(meta.oldest_store_hold_floor(), None);
+    }
+}

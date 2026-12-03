@@ -112,7 +112,7 @@ impl HeadState {
     /// under its cap, and the catalog advanced to the record, so a job planned on the next root is not taken for one
     /// planned before the restore. The head's live index must be empty, every row flushed into the files the cap reaches.
     pub fn restored(&self, restore: Restore) -> Result<Self> {
-        if !self.live().is_empty() {
+        if self.live().row_count() != 0 {
             return Err(Anomaly::incorrect("rtdb/restore-unflushed", "A restore folds only over a head with every row flushed"));
         }
         let catalog = Arc::new(self.catalog.step(Pos(restore.at), &CatalogEvent::Advance)
@@ -126,7 +126,6 @@ impl HeadState {
                 view = view.with_live_tries(table.clone(), scan_tries(&tries, &meta)?, meta.head().system_time)?;
             }
         }
-        let view = view.with_fork_capped(true);
         let snapshot = self.snapshot.clone().with_trie_catalog(Arc::new(view));
         Ok(Self { snapshot, catalog, meta })
     }
@@ -283,6 +282,27 @@ mod tests {
         assert_eq!(both.snapshot.trie_entries(&other()).len(), 1);
         assert_eq!(both.live().row_count(), 0);
         assert_eq!(both.live().flushed().map(|key| key.tx_id), Some(TxId(2)));
+    }
+
+    #[test]
+    fn restore_requires_flushed_rows_and_caps_each_resident_table() {
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let (mut first, mut both) = flushed_head(&store);
+        let head = Cut { basis: Basis::new([1; 16], 2), system_time: Timestamp(2) };
+        let meta = Arc::new(both.meta.advance(head).unwrap());
+        first.meta = Arc::clone(&meta);
+        both.meta = meta;
+        let restore = Restore { position: 1, cap: Timestamp(1), at: 5, through: 4, root: [9; 32], kept: None };
+
+        assert_eq!(first.restored(restore.clone()).unwrap_err().code, "rtdb/restore-unflushed");
+
+        let restored = both.restored(restore).unwrap();
+        assert_eq!(restored.catalog.at(), Pos(5));
+        let indexes = restored.snapshot.trie_catalog().restoring_indexes();
+        for table in [docs(), other()] {
+            assert_eq!(indexes.table(&table), 1);
+            assert_eq!(restored.snapshot.trie_entries(&table)[0].fork_cap, Some(Timestamp(1)));
+        }
     }
 
     #[test]

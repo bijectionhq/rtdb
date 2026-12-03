@@ -15,9 +15,9 @@ impl FoldMeta {
     /// root's: each only refuses more than the cut's would have.
     /// It starts fresh with what belongs to the parent's incarnation or tenure: (2) its head, lineage, store-writer
     /// fences, custody transfers, scoped and Store holds, attached databases, grants, fork pins and its erases' deadlines.
-    /// It derives (3) its ancestors from the parent's, the parent's cursor at the cut's position, so it applies every
-    /// erasure notice the parent wrote after the cut, those inside the root included; and
-    /// the parent's fork caps, with the cut's own when it is below the root.
+    /// It derives (3) the ancestor and successor cursors from the parent's metadata, with the parent's cursor at the
+    /// cut's position so the child applies every notice the parent wrote after the cut, including those inside the root.
+    /// The child also inherits the parent's fork caps and adds its own when the cut is below the root.
     pub fn fork_child(
         parent: &FoldMeta, parent_id: [u8; 16], child: [u8; 16], at: u64, cut: Option<Cut>, lineage: Lineage,
         limits: FoldMetaLimits,
@@ -41,6 +41,7 @@ impl FoldMeta {
             grants: _, // (2)
             history_window_micros, // (1)
             ancestors: _, // (3)
+            successors: _, // (3)
             fork_pins: _, // (2)
             pins: _, // (2)
             fork_caps, // (3)
@@ -220,6 +221,21 @@ mod tests {
     fn a_fork_at_the_roots_own_head_caps_nothing() -> Result<()> {
         let child = FoldMeta::fork_child(&parent()?, PARENT, CHILD, 3, Some(timed(3, 300)), lineage(3), FoldMetaLimits::default())?;
         assert_eq!(child.fork_caps(), []);
+        Ok(())
+    }
+
+    #[test]
+    fn a_fork_replays_successor_notices_when_it_branches_below_the_root() -> Result<()> {
+        const ANCESTOR: [u8; 16] = [8; 16];
+        const SUCCESSOR: [u8; 16] = [9; 16];
+        let parent = parent()?.with_ancestors(ANCESTOR, 1, 1, &FoldMeta::new(ANCESTOR))
+            .apply(FoldMetaEffect::NoticeApplied { ancestor: SUCCESSOR, position: 4, erase_by: Timestamp(400) })?;
+
+        let at_root = FoldMeta::fork_child(&parent, PARENT, CHILD, 3, None, lineage(3), FoldMetaLimits::default())?;
+        assert_eq!(at_root.successor_applied(SUCCESSOR), 4);
+
+        let below_root = FoldMeta::fork_child(&parent, PARENT, CHILD, 3, Some(timed(1, 100)), lineage(3), FoldMetaLimits::default())?;
+        assert_eq!(below_root.successors(), [crate::fold_meta::SuccessorCursor { incarnation: SUCCESSOR, applied: 0 }]);
         Ok(())
     }
 
