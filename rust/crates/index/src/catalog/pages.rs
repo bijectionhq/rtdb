@@ -145,7 +145,7 @@ pub struct FoldImage {
     pub resealing: Option<Resealing>,
     /// The history floor folded from the roots announced before this image, in microseconds; `None` before any.
     /// See [`FoldImage::read_floor`].
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub readable_from: Option<i64>,
 }
 
@@ -1638,6 +1638,21 @@ mod tests {
             .step(Pos(2), &flush(0, 1, 100)).unwrap();
         let refused = catalog.step(Pos(3), &CatalogEvent::Removed(vec![output(100).name])).unwrap_err();
         assert_eq!(refused, CatalogRefusal(Decision::RemovedLive(output(100).name)));
+    }
+
+    #[tokio::test]
+    async fn fold_metadata_reopens_a_catalog_without_a_read_floor() {
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let cache = PageCache::new(MemoryBudget::new(0));
+        let empty = BoundedCatalog::empty(incarnation(), TableCatalog::default(), &store, Arc::clone(&cache));
+        let first = empty.step(Pos(2), &flush(0, 1, 100)).unwrap();
+        let root = written(&first, &empty, &store).await;
+        let reopened = BoundedCatalog::install(root, &store, cache).await.unwrap();
+
+        assert_eq!(reopened.fold().readable_from, None);
+        assert_eq!(reopened.fold().read_floor(), Timestamp::MIN);
+        assert_eq!(reopened.top_digest(), root.digest);
+        assert_eq!(reopened.tries(&table()).await.unwrap().files(), &[rtdb_format::file_meta(&l0(100)).unwrap()]);
     }
 
     #[tokio::test]

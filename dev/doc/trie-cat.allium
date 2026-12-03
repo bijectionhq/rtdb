@@ -225,6 +225,7 @@ entity TrieCatalog {
     -- Native catalog values share unmodified tables and path-copy updated entries within each shard.
     -- A native paged catalog authenticates every loaded table and leaf against the digest in its parent reference, including when it reads a cached page.
     -- Each paged catalog root names the exact table and fold metadata pages of its captured cut.
+    -- The top page records the read floor folded from announcements, including its initial unset value.
     -- The tables that tallies write, `store.sizes`, `store.group_counts` and `store.keys`, are catalogued as any other table, so a root binds the store's balances, the grouped counts and the key index with the rows (db.allium: TallyEffect).
     -- Each live file's lifetime records the lowest position it holds rows of, and with its trie key's `through` that is the file's position range.
     -- A change feed from an old position reads only the files whose range meets the positions it asks for, starting with the one that starts lowest, so it reads no file that ends before it.
