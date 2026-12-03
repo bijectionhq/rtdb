@@ -141,7 +141,12 @@ A root's `Announce` names those generations; collection marks a unit key reached
 A destroyed generation's units refuse `rtdb/unit-erased` to every reader within `UNIT_KEY_LEASE` (30 seconds) of the destruction, the longest a node serves a cached unit key (DEC-E6).
 The erasure deadline is the rotation's recorded retirement deadline plus the ledger grace; at it the generation is destroyed whatever still names it, and each incarnation whose registered or pinned root still names it is reported with an error-level event (`rtdb_erasure_forced_unreadable`).
 Every incarnation plans `Rewrite` jobs from the moment its root counts a generation other than its own, so descendants start draining at the rotation rather than at a margin before the deadline.
-Not implemented yet: a descendant applying an ancestor's erasure set to its inherited files (DEC-E11's inherited bounded ERASE), so a descendant's rewrite re-seals inherited rows without dropping those the ancestor erased.
+DEC-E11 is implemented through erasure notices rather than a parent-held re-targeted `Fork` root.
+An erase writes a create-only notice of the rows it erases at `data/<domain>/erasures/<incarnation>/<position>`, sealed under the generation its rotation retires, before that rotation starts the erasure deadline; destroying the generation erases the notice too.
+Each incarnation's fold keeps its fork ancestors, parent first, with the position of the last notice of each it has applied; a child starts its parent's cursor at the fork position and inherits its parent's cursors for older ancestors, so an erase already absent from the copy is never re-applied.
+A holder's reclaim pass applies each newer notice as its own erase, keyed by the notice, followed by a `NoticeApplied` record; that erase taints the inherited copies, and the taint merge drops the rows.
+At the erasure deadline, an incarnation whose newest registered root has not applied the eraser's newest notice is reported with the generation's other namers.
+Not implemented yet: the erase is entity-wide (no valid-time bound), and notices are never deleted, only erased with their generation.
 
 ### 2.1 State
 
