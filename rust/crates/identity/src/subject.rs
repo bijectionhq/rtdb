@@ -48,7 +48,8 @@ pub enum Role {
     Node,
     Worker,
     Ingress,
-    Reconcile,
+    /// The control plane: the only writer of `route/` (SPEC r4 §5.1), and the operator's lifecycle requests.
+    Control,
     Steward,
 }
 
@@ -57,7 +58,7 @@ impl Role {
         Role::Node,
         Role::Worker,
         Role::Ingress,
-        Role::Reconcile,
+        Role::Control,
         Role::Steward,
     ];
 
@@ -66,7 +67,7 @@ impl Role {
             Role::Node => "node",
             Role::Worker => "worker",
             Role::Ingress => "ingress",
-            Role::Reconcile => "reconcile",
+            Role::Control => "control",
             Role::Steward => "steward",
         }
     }
@@ -78,7 +79,7 @@ impl Role {
     /// Whether the role serves the whole cell rather than one pool. Its task
     /// role is `rtdb.<cell>.<role>`; a pool role's is `rtdb.<cell>.<pool>.<role>`.
     pub fn is_cell_wide(self) -> bool {
-        matches!(self, Role::Ingress | Role::Reconcile | Role::Steward)
+        matches!(self, Role::Ingress | Role::Control | Role::Steward)
     }
 }
 

@@ -118,14 +118,14 @@ impl Answer {
     }
 }
 
-/// Which roles may send which requests. Operator tooling (`rtdb release`, `rtdb drain`) runs under a `Reconcile`
+/// Which roles may send which requests. Operator tooling (`rtdb release`, `rtdb drain`) runs under a `Control`
 /// certificate of the cell, so the planned-move and drain requests share the reconciler's role.
 pub fn admits(peer: &Certified, request: &Request) -> bool {
     match request {
         Request::Connect { .. } => matches!(peer.role, Role::Ingress | Role::Node),
-        Request::Activate { .. } => matches!(peer.role, Role::Ingress | Role::Node | Role::Reconcile),
+        Request::Activate { .. } => matches!(peer.role, Role::Ingress | Role::Node | Role::Control),
         Request::Release { .. } | Request::Drain | Request::Dispose { .. } | Request::Destroy { .. } | Request::Lifecycle(_) => {
-            matches!(peer.role, Role::Reconcile)
+            matches!(peer.role, Role::Control)
         }
     }
 }

@@ -6,7 +6,7 @@
 //! mutually authenticated TLS (P6). The peer's certificate is the only
 //! credential (OD-SP1): it names `{node, cell, pool, role}` and never a
 //! database, so there is no token, grant or permit. Operator tooling and the
-//! RT reconciler run under the cell's `Reconcile` certificate; nodes forward
+//! RT reconciler run under the cell's `Control` certificate; nodes forward
 //! nothing. Every request is idempotent, so a retry after a dropped connection
 //! is safe, and an answer of `Redirect` or `Elsewhere` asks the caller to send
 //! the same request on.
@@ -31,7 +31,7 @@ pub fn admits(peer: &Certified, cell: &str, request: &Request) -> bool {
         | Request::Move { .. }
         | Request::Fire { .. }
         | Request::SetHistoryWindow { .. }
-        | Request::RestorePoints { .. } => matches!(peer.role, Role::Reconcile),
+        | Request::RestorePoints { .. } => matches!(peer.role, Role::Control),
     }
 }
 

@@ -242,7 +242,7 @@ mod tests {
     #[test]
     fn cell_wide_roles_name_no_pool() {
         let issuance = Issuance::new("111122223333", "cell-a");
-        for role in [Role::Ingress, Role::Reconcile, Role::Steward] {
+        for role in [Role::Ingress, Role::Control, Role::Steward] {
             let subject = issuance.subject(&caller(&format!("rtdb.cell-a.{role}"))).unwrap();
             assert_eq!((subject.scope.pool(), subject.scope.pool.as_str(), subject.role), (None, CELL_WIDE, role));
             assert_eq!(Subject::from_uris(subject.uris().iter().map(String::as_str)).unwrap(), subject);
@@ -256,7 +256,7 @@ mod tests {
             "rtdb.cell-a.node",
             "rtdb.cell-a.worker",
             "rtdb.cell-a.pool-1.ingress",
-            "rtdb.cell-a.pool-1.reconcile",
+            "rtdb.cell-a.pool-1.control",
             "rtdb.cell-a.pool-1.steward",
             "rtdb.cell-b.ingress",
             "rtdb.cell-a.Pool.node",
