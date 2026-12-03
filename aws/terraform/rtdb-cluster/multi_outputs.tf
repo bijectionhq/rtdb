@@ -41,7 +41,7 @@ output "multi_registers" {
 }
 
 output "multi_logkeeper" {
-  description = "Multi mode, for the Logkeeper module: the keeper task role, the epoch keys' primary and secondary buckets and their `keys/<cell>/logkeeper/` prefix, the epoch KMS key and its replica, the registers prefix for keeper hints, and `q_ms`, the nodes' `--q-cell-ms`, which every keeper's `[segments].quiet_ms` must equal."
+  description = "Multi mode, for the Logkeeper module: the keeper task role, the epoch keys' primary and secondary buckets and their `keys/<cell>/logkeeper/` prefix, the epoch KMS key and its replica, the registers prefix for keeper hints, `q_ms`, the nodes' `--q-cell-ms`, which every keeper's `[segments].quiet_ms` must equal, and `segment_expiry_secs`, every keeper's `[segments].segment_expiry_secs`."
   value = !local.multi_services ? null : {
     keeper_role_arn       = aws_iam_role.multi_keeper[0].arn
     primary_bucket_name   = aws_s3_bucket.multi_keeper_primary[0].bucket
@@ -52,5 +52,6 @@ output "multi_logkeeper" {
     registers_bucket_name = aws_s3_bucket.multi_registers[0].bucket
     keeper_hints_prefix   = local.multi_keeper_prefix
     q_ms                  = local.multi_config.logkeeper.q_ms
+    segment_expiry_secs   = local.multi_config.logkeeper.segment_expiry_secs
   }
 }

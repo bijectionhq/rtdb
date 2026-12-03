@@ -77,6 +77,8 @@ The node wires it in `cell::LogkeeperLogs`:
 - the certificate renewal hook installs a renewed chain into the keepers' transport.
 
 `--max-batch-bytes` is gone: r4 bounds an append by its record count alone.
+Keepers expire an empty segment after their `[segments].segment_expiry_secs` (six hours by default), which must be at least 60 · q.
+A node cannot read the keepers' value, so the check is the keeper's own at startup and the cluster module's `logkeeper.segment_expiry_secs` validation.
 Funded writes and timed Store appends refuse with `rtdb/cell-limits-unset` on a log that names no limits.
 A node whose keeper transport presents a key digest other than its certificate's refuses to start with `rtdb.multi/writer-key-mismatch`, since it would not recognise the heads it wins.
 

@@ -21,7 +21,9 @@ variable "multi" {
     - `logkeeper`: the keepers nodes place segments on, from the Logkeeper module's keeper list: each keeper's `id`
       (UUID), `zone` and `address` (`host:port`), in at least three distinct zones; the module renders them as a
       node's `--keepers <uuid>/<zone>@<host:port>,...`. `q_ms` is the writer silence `q`, a node's `--q-cell-ms`; it
-      must equal every keeper's `[segments].quiet_ms` (output `multi_logkeeper.q_ms`). `anchor_parameter_arns` holds
+      must equal every keeper's `[segments].quiet_ms` (output `multi_logkeeper.q_ms`). `segment_expiry_secs` must
+      equal every keeper's `[segments].segment_expiry_secs` and be at least 60 · q, or the keepers refuse to start.
+      `anchor_parameter_arns` holds
       the SSM parameter ARNs of the journal anchors keyed by journal ID in hex (the cell journal and the region anchor
       journal). Nodes also join `journal_client_security_group_id`.
     - `control_principals`: optional IAM principal ARNs, besides ECS tasks, that may assume the cell's `control`
@@ -77,6 +79,8 @@ variable "multi" {
       }))
       # Logkeeper's `Q_CELL_MS`, the keepers' default.
       q_ms                  = optional(number, 10000)
+      # The keepers' `[segments].segment_expiry_secs`, Logkeeper's default of six hours.
+      segment_expiry_secs   = optional(number, 21600)
       anchor_parameter_arns = map(string)
     })
     control_principals = optional(list(string), [])
@@ -186,6 +190,15 @@ variable "multi" {
   validation {
     condition     = var.multi == null || try(var.multi.logkeeper.q_ms >= 1 && floor(var.multi.logkeeper.q_ms) == var.multi.logkeeper.q_ms, false)
     error_message = "Give logkeeper.q_ms as whole positive milliseconds, equal to the keepers' [segments].quiet_ms."
+  }
+
+  validation {
+    condition = var.multi == null || try(
+      floor(var.multi.logkeeper.segment_expiry_secs) == var.multi.logkeeper.segment_expiry_secs &&
+      var.multi.logkeeper.segment_expiry_secs * 1000 >= 60 * var.multi.logkeeper.q_ms,
+      false
+    )
+    error_message = "Give logkeeper.segment_expiry_secs as whole seconds of at least 60 · q_ms, equal to the keepers' [segments].segment_expiry_secs."
   }
 
   validation {
