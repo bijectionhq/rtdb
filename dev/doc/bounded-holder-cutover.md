@@ -1,0 +1,244 @@
+# Bounded holder cutover (EG-W3): the implementation contract
+
+Status: adopted by the owner on 2026-12-03 as a hard cutover.
+There is no backward compatibility: no production data exists, so on-disk formats, journal records and public Rust APIs change freely.
+Governing design: Logkeeper `docs/endgame/SPEC.md` §6 and `docs/endgame/3-storage-engine.md` §2.2–2.10, steps W3-1 to W3-10.
+This file is the contract every implementing lane writes against.
+Where it names a signature, implement that signature; where it names a deletion, delete.
+Compilation and tests run once, at the end of the cutover; until then, write code that is meant to compile against this contract and say in the commit body what you could not check.
+
+## 1. The invariant
+
+Holder memory is bounded by configuration, never by data size or history length.
+
+| Holder state | Bound |
+| --- | --- |
+| Live index (unflushed rows) and replay tail | `U` = `Limits::unannounced_bytes` |
+| Rows prefetched for one decision (`ReadSet`) | reserved from `U` at admission, released at apply |
+| In-flight pipeline | batch size × pipeline depth (existing `CAPACITY`) |
+| Catalog top page and leaf page cache | the database's share of node `cache_bytes` |
+| Level-0 files per table | `Limits::l0_files_per_table` |
+| Batch times, receipts | none in memory: system tables `rtdb$batches`, `rtdb$receipts` |
+
+Nothing may hold every row, every version, every receipt or every batch time of a database in memory.
+`BranchIndex`, `RunPack`, `hydrate_cold_sql`, `JOURNAL_CHECKPOINT_RECORDS`, `SqlCheckpoint`, `branch_snapshot` and in-database branches are deleted.
+
+## 2. One engine
+
+Both modes run one path: admit → assign time → prefetch reads → resolve → append → absorb into the live index → flush cut → `Announce`.
+Default mode (`rtdb-replication` driver) and the Multi holder (`rtdb-db`) share the flush, the catalog, admission and open.
+
+### 2.1 Admission (`rust/crates/index/src/catalog/pressure.rs`)
+
+```rust
+pub struct Limits { pub unannounced_bytes: u64, pub l0_files_per_table: u32 }
+pub enum OverloadCause { UnannouncedBytes, CompactionBacklog }
+/// Err(UnannouncedBytes) iff unannounced + batch > l.unannounced_bytes;
+/// Err(CompactionBacklog) iff max_l0 >= l.l0_files_per_table (max over the tables the batch touches).
+pub fn admit_bytes(unannounced: u64, batch: u64, max_l0: u32, l: &Limits) -> Result<(), OverloadCause>;
+```
+
+* `admit_bytes` runs before time assignment, any prefetch, any append, any ledger write and any charge.
+* A refusal is `Anomaly::overloaded(cause)` (§3.1): category `Busy`, code `rtdb/overloaded-unannounced-bytes` or `rtdb/overloaded-compaction-backlog`.
+  State is unchanged: no journal record, no receipt, no charge.
+* On `Ok` the caller takes an `Admission` (§2.5) that reserves the batch's bytes from the database's `U` budget; a committed batch never fails for memory.
+* `unannounced` is the live index's retained bytes plus the bytes of admitted batches not yet absorbed.
+
+### 2.2 Live index (`rust/crates/index/src/live.rs`)
+
+New operations, all pure over the immutable `LiveIndex`:
+
+```rust
+impl LiveIndex {
+    /// The live index split at `hi`: rows at or below `hi` are frozen for a flush cut.
+    pub fn freeze(&self, hi: TransactionKey) -> Result<FrozenLive>;
+    /// Drops exactly the rows at or below `hi` (FL-1, FL-2); rows above stay.
+    pub fn absorb(&self, hi: TransactionKey) -> Result<LiveIndex>;
+    /// Every live event of `iid` in `table`, newest first.
+    pub fn point(&self, table: &TableRef, iid: Iid, memory: &Arc<MemoryBudget>) -> Result<Vec<StoredEvent>>;
+    /// Highest position written per table since the last absorb: the catalog's `lastWrite`.
+    pub fn last_writes(&self) -> &BTreeMap<TableRef, TransactionKey>;
+    /// System time of every live batch above the last absorb (the unflushed part of `rtdb$batches`).
+    pub fn batch_times(&self) -> &BTreeMap<u64, Timestamp>;
+}
+pub struct FrozenLive { /* the tables with rows in (flushed, hi], their pages */ }
+impl FrozenLive {
+    pub fn hi(&self) -> TransactionKey;
+    pub fn tables(&self) -> impl Iterator<Item = (&TableRef, &Arc<LiveTable>)>;
+}
+```
+
+The block-numbered model (`BlockIndex`, `seal_block`, `next_block`, `sealed`) is replaced by positions: a live index is "everything above `flushed`", and a flush absorbs at `hi`.
+
+### 2.3 Flush cut (`rust/crates/replication/src/flush.rs`, shared by both modes)
+
+```rust
+pub struct FlushPolicy { pub bytes: u64, pub max_age: Duration }
+pub struct FlushOutputs { pub publications: Vec<Publication>, pub announce: Announce, pub pages: CatalogDelta }
+/// Writes L0 files for each table with lastWrite > flushed, equal to the rows of (flushed, hi].
+pub async fn flush_cut(frozen: &FrozenLive, catalog: &BoundedCatalog, store: &Arc<dyn ObjectStore>,
+                       memory: &Arc<MemoryBudget>) -> Result<FlushOutputs>;
+```
+
+A flush cut:
+1. freezes the live index at `hi`;
+2. for each table with `lastWrite > flushed`, writes L0 trie files (the code moved out of `BlockStore::produce_with_search`) and the `rtdb$batches` rows of the tail;
+3. appends one `Publish{inputs = [], tail = Some((flushed, hi)), outputs}` per table, in table order;
+4. writes the changed catalog pages and appends one `Announce{through = hi, root = top page digest, fold = σ_cat, t_through, ..}`;
+5. on read-back of each applied `Publish`, absorbs the live index at `hi`;
+6. trims the log through the previous `Announce` (K = 2 recovery roots).
+
+Policy triggers a cut when live bytes reach `FlushPolicy::bytes` (default `U / 2`), when the oldest live batch is older than `max_age`, and on park or fork.
+`admit_bytes` refuses only when flushing falls behind.
+`image_complete`: an `Announce` is admitted only if `∀ t, lastWrite_t ≤ flushed_t ≤ through`; otherwise it is refused at `admit` (`rtdb-fold`).
+
+### 2.4 Bounded catalog (`rust/crates/index/src/catalog/{publish,pages}.rs`)
+
+```text
+TableCat := { live: Name ⇀ FileMeta, life: Name ⇀ (Pos, Option<Pos>), flushed: Pos,
+              last_write: Pos, last_erase: Option<Pos>, floor: Pos, retired: Option<Pos> }
+```
+
+* `publish.rs`: the bounded fold of `Publication`, `Removed`, batch touches and ERASE per 3-storage-engine §2.8, with `decide` returning `Applied | AlreadyApplied | InputNotLive | TailMismatch | ErasedSincePlan(e) | InvalidErasureWitness | OutputNotFresh | RemovedLive(name)`.
+  The `applied` list and the `erased` list are deleted.
+* `pages.rs`: the paged Merkle catalog.
+  The top page holds fold metadata (`intake_hw`, `history_floor`, `armed`, schema, `t_through`), the roots of `rtdb$batches` and `rtdb$receipts`, and per table the `TableCat` scalars plus the digest of its leaf subtree.
+  Leaf pages hold `live`/`life` entries paged by `(table, IID partition prefix)`.
+  Every page has a fresh name; edges carry digests; `σ_cat` is the top page's digest.
+  A flush or `Publish` rewrites only pages on the paths of changed keys.
+
+```rust
+pub struct BoundedCatalog { /* top page + per-table TableCat scalars; leaves through PageCache */ }
+pub struct PageCache { /* LRU of decoded leaf pages, bounded by the database's cache share */ }
+pub struct CatalogDelta { pub pages: Vec<(ObjectName, Bytes)>, pub top: Digest }
+impl BoundedCatalog {
+    pub async fn install(root: ObjectRef, store: &Arc<dyn ObjectStore>, cache: Arc<PageCache>) -> Result<Self>;
+    pub fn decide(&self, at: Pos, p: &Publication) -> Decision;
+    pub fn step(&self, at: Pos, e: &CatalogEvent) -> Result<Self, CatalogRefusal>;
+    /// Loads the table's leaf pages into the cache if absent; the TrieCatalog view for scans and point reads.
+    pub async fn tries(&self, table: &TableRef) -> Result<Arc<TableTries>>;
+    pub fn l0_count(&self, table: &TableRef) -> u32;
+    pub fn write_delta(&self, since: &BoundedCatalog) -> Result<CatalogDelta>;
+    pub fn top_digest(&self) -> Digest;
+}
+```
+
+`TrieCatalog` survives as the per-table file view handed to scans (`TableTries`); it is no longer the persisted root.
+`BlockCatalog`, `TableBlock`, `block_key`, `BlockBoundary`, `BlockUploaded` and `TriesAdded` are deleted; compaction publishes `Publish{inputs, outputs}`, and GC appends `Removed{names}`.
+
+### 2.5 Reads during resolve (`rust/crates/query/src/read_set.rs`)
+
+Resolve is synchronous and deterministic over a prefetched read set, as in Calvin: the holder first computes what a request reads, fetches it asynchronously within its reservation, then decides.
+
+```rust
+pub enum ReadKey {
+    Point { table: TableRef, iid: Iid },                 // every version of one entity
+    Range { table: TableRef, lo: Vec<u8>, hi: Vec<u8> }, // Store key ranges and index-key ranges
+    Count { table: TableRef, range: CountRange },        // count constraints: an aggregate, not rows
+    Receipt { namespace: Option<[u8; 32]>, key: Vec<u8> },
+    BatchTime { pos: u64 },                              // time_map::lookup
+}
+pub struct Admission { /* holds the MemoryReservation taken at admit_bytes */ }
+pub struct ReadSet { /* ReadKey -> fetched events / count / receipt / time, all charged to the Admission */ }
+/// Head reads use class = Live ∪ L0 ∪ Current; older exact cuts read with the system-time cap.
+pub async fn prefetch(head: &HeadState, keys: &BTreeSet<ReadKey>, at: Cut, admission: &mut Admission) -> Result<ReadSet>;
+```
+
+* Point reads go live index → `select_point` L0 files → one Current file per level.
+* A read set that would exceed its reservation refuses `Overloaded{UnannouncedBytes}` before any effect; a request's read set is a stated per-transaction limit.
+* Requests whose reads depend on earlier reads (derives, address-close folds) resolve in rounds: resolve reports `NeedReads(keys)`, the holder prefetches and re-runs; each round is charged to the same admission.
+* Whole-table predicates (`Unchanged` over a table region, `require_history_conforms`, index declarations over existing rows) become `Range` reads over the table's key range; their cost is the range read, bounded by the per-transaction limit.
+
+```rust
+// rust/crates/index/src/head.rs
+pub struct HeadState { pub snapshot: Snapshot, pub catalog: Arc<BoundedCatalog>, pub meta: Arc<FoldMeta> }
+```
+
+`FoldMeta` holds the bounded holder metadata that today lives in `BranchIndex`'s non-row maps: table definitions, custody groups and placements, store-writer fence and handoff, scoped holds, lineage.
+Each map has a typed budget (G20) and refuses `Busy` when full; anything that grows with rows moves to a system table.
+
+### 2.6 System tables
+
+| Table | IID | Rows | Replaces |
+| --- | --- | --- | --- |
+| `rtdb$batches` | order-preserving encoding of `pos` | `{pos, t, labels}` per batch, written by the flush from the tail | `BranchIndex.times` |
+| `rtdb$receipts` | `hash(namespace ‖ key)` | `StoredReceipt` | `TransactState.receipts` |
+
+`time_map::lookup(pos)` (`rust/crates/temporal/src/time_map.rs`) answers from `LiveIndex::batch_times` above `flushed`, otherwise by a predecessor point read in `rtdb$batches`.
+Receipt redaction on ERASE is an ordinary update of `rtdb$receipts`.
+
+### 2.7 Transactions (`rust/crates/tx`)
+
+`TransactState` becomes:
+
+```rust
+pub struct TransactState { head: HeadState, pending: Option<Pending>, pending_erasure: Option<TxKey> }
+impl TransactState {
+    pub fn read_keys(&self, request: &Transact, scope: Option<&LabelScope>) -> BTreeSet<ReadKey>;
+    pub fn resolve(&self, request: &Transact, reads: &ReadSet, position: u64, now: Timestamp,
+                   features: &[&str], claims: &dyn ClaimVerifier) -> Result<Resolved>;
+    pub fn apply(&mut self, position: u64, record: TransactionRecord) -> Result<Option<Receipt>>;
+}
+pub enum Resolved { Decided(Resolution, Arc<StagedWrite>), NeedReads(BTreeSet<ReadKey>) }
+```
+
+* Effects become writes on a `TransactionBuffer` over `HeadState::snapshot` plus the in-flight `StagedWrite`s (`Snapshot::with_staged`); the pipeline's speculative state is that list, not a cloned index.
+* Receipts are written to `rtdb$receipts` in the same `StagedWrite`; retry lookups read them through the `ReadSet`.
+* In-database branches are deleted (OD-ST2): `Fork`, `Renew`, `Drop` and `merge` refuse `Unsupported` with code `rtdb/branches-retired`; `"branches"` leaves `FEATURES`. Forks are EG-W4 sharing forks.
+* `RowImage::expires_at` becomes a put interval followed by a delete interval at write time; `written` is the `_rtdb_written_basis` column; custody payloads are encrypted cell values.
+
+### 2.8 Reads by serving (`rust/crates/node`, `flight-sql`, `server`)
+
+* At the head: `HeadState::snapshot` (live index plus current catalog), handed to the query engine as `DatabaseSnapshot { partitions: vec![snapshot] }`.
+* At an old cut: the snapshot of the current catalog with `with_system_time_cap(t_c)` (`t_c` from `time_map::lookup`), plus log slices above the reader's root; no per-cut snapshot is built and there is no `SnapshotCache`.
+* Label visibility (π_L) is a scan-time filter: a row version is visible iff `Visibility::label(cells) ∈ scope.labels`; the projected basis of a cut is the number of visible batches at or below it, counted in `rtdb$batches` by its `labels` column.
+* Change feeds (`changes`, watches) read `rtdb$batches` and the files of `(since, cut]` below the trim floor and the log above it (W3-10).
+
+### 2.9 Open
+
+Every open, follower catch-up and promotion is: read the newest `Announce` at or below the head, `BoundedCatalog::install(root)`, then replay the log from `through + 1`.
+The replay tail is at most `U` bytes (TB-1), so open time and memory do not depend on data size.
+
+### 2.10 Journal records (`rust/crates/format/src/journal.rs`)
+
+`Record::Checkpoint` and `Record::RankedCatalog` are deleted.
+`Record::Publish(kernel::Publication)`, `Record::Announce(kernel::Announce)` and `Record::Removed { names: Vec<ObjectName> }` are added; `Record::Tx` is the batch.
+Manifests (`Manifest`, `ReservedManifest`, `VerifiedManifest`) are deleted; the catalog root replaces them.
+
+## 3. Shared types
+
+### 3.1 Errors (`rust/crates/types`)
+
+```rust
+pub enum OverloadCause { UnannouncedBytes, CompactionBacklog }   // re-exported by rtdb-index::catalog::pressure
+impl Anomaly { pub fn overloaded(cause: OverloadCause) -> Self; pub fn overload_cause(&self) -> Option<OverloadCause>; }
+```
+
+### 3.2 Kernel (`rust/crates/types/src/kernel.rs`)
+
+* `Entry::Removed(Removed { names: Vec<ObjectName> })`, a non-batch entry folded only by the catalog.
+* `Announce` gains `t_through: Time`.
+* `format` gains `TryFrom` both ways between `kernel::Publication` and `proto::Publication`, and a proto `Removed`.
+
+### 3.3 Point lookup (`rust/crates/trie/src/metadata.rs`, `rust/crates/format/src/bloom.rs`)
+
+```rust
+pub fn select_point<'a>(files: &'a [FileMeta], iid: Iid, class: ClassMask) -> Vec<&'a FileMeta>;
+pub fn select_point_pages<'a>(pages: &'a [PageSummary], iid: Iid) -> Vec<&'a PageSummary>;
+// PageSummary gains iid_filter: Option<Bloom>, built and probed through one position function:
+pub fn value_positions(iid: &Iid, bits: u32) -> [u32; K];
+```
+
+## 4. Lanes for this cutover
+
+| Lane | Owns | Builds |
+| --- | --- | --- |
+| foundations | `types`, `format`, `trie`, `temporal`, `fold` | §3, §2.6 `time_map`, `image_complete` in `fold::install` |
+| catalog | `index` (all of it) | §2.1, §2.2, §2.4, `HeadState`, `FoldMeta`; deletes `branches*` last |
+| reads | `query` | §2.5 `ReadSet`/`prefetch`, scan-time π_L filter; deletes `branch_snapshot.rs` |
+| tx | `tx` | §2.7 |
+| engine | `replication`, `maintenance` | §2.3 `flush.rs`, default-mode driver on flush cuts and `admit_bytes`, open per §2.9, compaction and GC as `Publish`/`Removed` |
+| holder | `db` | the Multi switch: `db/src/multi/flush.rs`, admission, open per §2.9; deletes X2–X4, X15 |
+| serving | `node`, `flight-sql`, `server`, `multi`, `search` | §2.8 |
+
+The ST-15 absence gate holds at the end: `git grep -n 'BranchIndex\|hydrate_cold_sql\|RunPack::build\|JOURNAL_CHECKPOINT_RECORDS\|branch_snapshot' -- rust/crates` is empty.
