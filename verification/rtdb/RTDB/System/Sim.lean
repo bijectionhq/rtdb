@@ -11,6 +11,7 @@ import RTDB.System.Sim.Oracles.Time
 
 import RTDB.System.Sim.Wire
 import RTDB.System.Sim.Oracles.Outcomes
+import RTDB.System.Sim.Oracles.OutcomesWire
 import RTDB.System.Sim.Oracles.Failover
 import RTDB.System.Sim.Oracles.ResourceWire
 import RTDB.System.Sim.Oracles.Stamp
