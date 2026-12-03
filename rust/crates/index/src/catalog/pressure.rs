@@ -58,7 +58,7 @@ impl UnannouncedBudget {
         admit_bytes(Self::total(*live, &self.budget), batch, max_l0, &self.limits).map_err(Anomaly::overloaded)?;
         let reservation = self.reserve(batch)?;
         drop(live);
-        Ok(Admission { budget: Arc::clone(self), reservation, charged: 0 })
+        Ok(Admission { scope: Scope::Unannounced(Arc::clone(self)), reservation, charged: 0 })
     }
 
     fn reserve(&self, bytes: u64) -> Result<MemoryReservation> {
@@ -78,27 +78,51 @@ impl UnannouncedBudget {
     }
 }
 
-/// The bytes one admitted batch holds in its database's `U` budget, from `admit_bytes` until the batch is absorbed.
-/// Rows prefetched for the batch's decision are charged to it; a charge past the reservation grows it only while `U`
-/// has room.
+/// The bytes one admitted batch holds in its database's `U` budget, from `admit_bytes` until the batch is absorbed, or the
+/// bytes one read holds in the budget it was scoped from.
+/// Rows prefetched for the decision or the read are charged to it; a charge past the reservation grows it only while its
+/// budget has room.
 #[derive(Debug)]
 pub struct Admission {
-    budget: Arc<UnannouncedBudget>,
+    scope: Scope,
     reservation: MemoryReservation,
     charged: u64,
 }
 
+/// What an admission's reservation is charged against.
+#[derive(Debug)]
+enum Scope {
+    /// A batch's admission: growth is checked against `U`.
+    Unannounced(Arc<UnannouncedBudget>),
+    /// A read's: growth is checked by the budget the reservation was taken from, and never touches `U`.
+    Read,
+}
+
 impl Admission {
+    /// An admission for a serving or holder read, reserving its prefetched rows from `scope`, such as the node budget.
+    pub fn read(scope: &Arc<MemoryBudget>) -> Result<Self> {
+        let reservation = Arc::try_unwrap(scope.reserve(0)?)
+            .map_err(|_| Anomaly::fault("rtdb.index/admission", "A fresh reservation is shared"))?;
+        Ok(Self { scope: Scope::Read, reservation, charged: 0 })
+    }
+
     pub fn reserved(&self) -> u64 { self.reservation.bytes() as u64 }
     pub fn charged(&self) -> u64 { self.charged }
     pub fn reservation(&self) -> &MemoryReservation { &self.reservation }
     /// Growing the reservation directly bypasses the `U` check; [`Admission::charge`] is the admitted path.
     pub fn reservation_mut(&mut self) -> &mut MemoryReservation { &mut self.reservation }
 
-    /// Charges `bytes` of prefetched reads; refuses `Overloaded{UnannouncedBytes}` with nothing charged when `U` is full.
+    /// Charges `bytes` of prefetched reads, refusing with nothing charged when the budget is full: a batch's admission
+    /// refuses `Overloaded{UnannouncedBytes}`, and a read's refuses as its budget does.
     pub fn charge(&mut self, bytes: u64) -> Result<()> {
         let charged = self.charged.checked_add(bytes).ok_or_else(|| Anomaly::overloaded(OverloadCause::UnannouncedBytes))?;
-        if charged > self.reserved() { self.budget.grow(&mut self.reservation, charged)?; }
+        if charged > self.reserved() {
+            match &self.scope {
+                Scope::Unannounced(budget) => budget.grow(&mut self.reservation, charged)?,
+                Scope::Read => self.reservation.grow_to(usize::try_from(charged)
+                    .map_err(|_| Anomaly::incorrect("rtdb.index/read-admission", "A read's charge exceeds addressable memory"))?)?,
+            }
+        }
         self.charged = charged;
         Ok(())
     }
@@ -144,5 +168,19 @@ mod tests {
         let refused = admission.charge(11).unwrap_err();
         assert_eq!(refused.overload_cause(), Some(OverloadCause::UnannouncedBytes));
         assert_eq!(admission.charged(), 90);
+    }
+
+    #[test]
+    fn a_read_admission_charges_its_scope_and_never_u() {
+        let node = MemoryBudget::new(100);
+        let unannounced = UnannouncedBudget::new(LIMITS).unwrap();
+        let mut read = Admission::read(&node).unwrap();
+        read.charge(60).unwrap();
+        assert_eq!(node.used_bytes(), 60);
+        assert_eq!(unannounced.unannounced(), 0);
+        assert!(read.charge(41).is_err(), "the scope refuses past its own limit");
+        assert_eq!(read.charged(), 60);
+        drop(read);
+        assert_eq!(node.used_bytes(), 0);
     }
 }
