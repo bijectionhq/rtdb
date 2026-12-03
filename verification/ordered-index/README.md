@@ -245,7 +245,8 @@ at most one matching tuple. The exact tiling hypothesis is supplied by the
 bucket laws, with Verus checking the signed timestamp mapping and maximal
 aligned production step.
 
-The core `History.lean` and `Ceiling.lean` checks also passed.
+The earlier `History.lean` check passed.
+The maintained ceiling and point-answer laws passed the kernel temporal audit. [Ceiling laws](../rtdb/RTDB/Core/Temporal/Ceiling.lean) · [Temporal audit](../rtdb/evidence/W4-temporal-laws-audit.md)
 Verus checked 18 obligations in the production ceiling harness covering its
 update, clipping window, and half-open cell geometry. The ordered projection
 opens the same admitted history resolver used by the engine's scan.
