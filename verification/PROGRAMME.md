@@ -138,6 +138,9 @@ The [System proof audit](rtdb/evidence/W0-W10-default-retained-page.md) records 
 The [composed replay admission law](rtdb/RTDB/System/Compose/Database.lean) refuses cursor movement across an interval with a reported decoder failure.
 The [replay controls](rtdb/RTDB/System/Compose/Controls.lean) admit a valid Kafka barrier and refuse a reported malformed record.
 The [replay admission audit](rtdb/evidence/W0-W10-replay-rebase.md) covers the Default, storage, isolation and session consumers.
+The [held-read evidence law](rtdb/RTDB/System/Default/HeldEvidence.lean) binds a nonzero admitted cut to the raw Kafka record digest in the admitted incarnation, including a barrier.
+A changed retained digest reports regression. Missing evidence or a missing required predecessor reports frame unavailability.
+The [held evidence audit](rtdb/evidence/W0-W10-held-kafka-evidence.md) covers the law and the inert-record and predecessor controls.
 
 **Earlier evidence:** The prior recovery models checked listing-based discovery, replay cursor admission and protection of installed checkpoints using TLC, Apalache, mCRL2, AutoHyper and Lean.
 
