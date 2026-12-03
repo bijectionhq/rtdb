@@ -503,6 +503,10 @@ impl Committed {
         if root.is_none() && floor != Lsn(1) {
             return Err(ReplayError::failed(invalid("The retained journal names no announced catalog root"), None));
         }
+        if root.is_none() && forked.is_none() {
+            require_floor_before_writes(decoded.iter().map(|decoded| &decoded.entry.record))
+                .map_err(|error| ReplayError::failed(error, None))?;
+        }
         let head = match (&root, forked) {
             (Some(root), _) => crate::head::open(root.root, &root.announce, catalogs).await
                 .map_err(|error| ReplayError::failed(error, None))?,
@@ -1054,6 +1058,20 @@ impl Committed {
     }
 }
 
+/// A log that reached no root and is no fork child records its format only in the `FormatFloor` its first writer
+/// appends before any write, so a write ahead of one is a log of format 1, which no build reads.
+fn require_floor_before_writes<'a>(records: impl IntoIterator<Item = &'a Record>) -> Result<()> {
+    for record in records {
+        match record {
+            Record::FormatFloor { .. } => return Ok(()),
+            Record::Tx { .. } | Record::Publish(_) | Record::Removed { .. } | Record::FlushCut { .. } | Record::Announce(_) =>
+                return rtdb_format::require_format(0),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 fn store_delivery_expired() -> Anomaly {
     Anomaly::new(rtdb_types::AnomalyCategory::NotFound, "rtdb/cursor-expired",
         "The requested basis precedes the retained store history")
@@ -1063,3 +1081,18 @@ fn invalid(message: &str) -> Anomaly {
     Anomaly::fault("rtdb/multi-replay", message)
 }
 
+
+#[cfg(test)]
+mod format_floor_tests {
+    use super::*;
+
+    #[test]
+    fn an_unrooted_log_whose_first_write_precedes_any_format_floor_is_refused_below_the_floor() {
+        let floor = Record::FormatFloor { version: rtdb_format::FORMAT_VERSION.into() };
+        let write = Record::FlushCut { tx_lsn: 2 };
+        assert_eq!(require_floor_before_writes([&Record::Commissioned, &write]).unwrap_err().code,
+            rtdb_format::FORMAT_BELOW_FLOOR);
+        require_floor_before_writes([&Record::Commissioned, &floor, &write]).unwrap();
+        require_floor_before_writes([&Record::Commissioned]).unwrap();
+    }
+}

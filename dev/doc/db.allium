@@ -73,6 +73,7 @@
 -- The recovery scan selects announcements and format floor records from the admitted writer sequence.
 -- A reopened replica publishes an installed prefix once ordered read-back covers the selected root's announcement.
 -- Recovery from an untrimmed journal requires a supported format floor before its first applied record that changes database state or source progress.
+-- A log that reached no root and has no fork basis is of format 1 when a write precedes its first format floor, and is refused `rtdb.fold/format-below-floor` at open.
 -- Replica read-back requires a supported format floor before applying state changes and source progress received after open.
 -- Opening an announcement with an unsupported catalog image codec returns a typed refusal before opening its pages.
 -- The installed catalog's canonical top page matches the announced root, and the certified cut precedes the announcement's replica position.
