@@ -54,3 +54,42 @@ fn deps_stay_within_the_kernel_dag() {
         }
     }
 }
+
+#[test]
+fn deps_exclude_arrow_and_runtime_io() {
+    let output = Command::new(env!("CARGO"))
+        .args([
+            "tree",
+            "--locked",
+            "-p",
+            env!("CARGO_PKG_NAME"),
+            "--features=",
+            "--edges=normal,build",
+            "--prefix=none",
+            "--format={p}",
+        ])
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .output()
+        .expect("start cargo tree");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let tree = String::from_utf8(output.stdout).expect("UTF-8 Cargo dependency tree");
+    let mut packages = tree
+        .lines()
+        .filter_map(|line| line.split_whitespace().next());
+    assert_eq!(packages.next(), Some(env!("CARGO_PKG_NAME")));
+    let forbidden: BTreeSet<_> = packages
+        .filter(|&package| {
+            matches!(package, "arrow" | "tokio" | "object_store" | "rtdb-storage")
+                || package.starts_with("arrow-")
+                || package.starts_with("tokio-")
+        })
+        .collect();
+    assert!(
+        forbidden.is_empty(),
+        "production dependency closure contains {forbidden:?}"
+    );
+}
