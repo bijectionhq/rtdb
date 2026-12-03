@@ -155,7 +155,7 @@ The contract is aligned with Logkeeper `writer-driven/endgame-spec`, `verificati
 | A4. Timed originals without sessions | section 6.3 (D11) | section 4.9 |
 | A5. Create-once | amended: content-addressed `StreamId = H(genesis)`, idempotent `create(genesis)`, no registry. A deleted stream stays `Deleted`. | Record-then-create through root-stream bindings (section 3). |
 | A6. One opaque anchor | sections 4.1, 4.11, 10.2 | `JournalTrustAnchor` wraps `Anchor`. No key or trust files. |
-| A7. Seal identity and keeper movement | Logkeeper takeover contract | Live reconfiguration preserves the writer epoch, and a quiet-stream Custody tenure can be superseded immediately by the preferred writer. |
+| A7. Seal identity and keeper movement | Logkeeper takeover contract | Live reconfiguration preserves the Writer epoch. The preferred candidate seeds from `View.epoch` and can claim immediately from a Custody tenure. |
 | A8. Survivor-certified heads | sections 4.4, 9 | `survivors`, `salvage_read`, `salvage_archive`. Certification cadence describes a caught-up keeper (section 4.8). |
 | A9. Client-computable IDs | amended: `journal_history::stream_id(&genesis)`, idempotent `create(genesis)` | No orphan streams and no reclamation timer (section 3). |
 | H1–H9 | section 13 | section 4.14 |
@@ -541,7 +541,9 @@ Control stream: `ActivationRecord`, the current `StateRecord` JSON, with these c
 
 The kernel claim, catch-up, ledger install and read-back sequence is defined in [Kernel rollout](#kernel-rollout).
 A live writer reconfigures its keeper ensemble under the same epoch.
-If a repairer seals as Custody, the next holder chooses its attempt from the observed epoch and can claim at once.
+For a competing Writer claim, the keeper checks the quiet guard atomically with its promise.
+On `Fenced { current, tenure }`, the candidate withdraws and takes its next epoch from the returned observation.
+A candidate that observes Custody through the view or refusal can claim immediately and apply through the sealed head.
 Progress follows G14.2, and the unchanged acknowledged prefix during a move follows G17.
 
 #### Earlier session protocol
@@ -606,7 +608,8 @@ Set `XTDB_LOGGING_LEVEL_DB=debug` to measure keeper sampling, activation permit 
   The successor confirms the independent three-second application writer grant before it serves.
   A keeper majority attests the writer's clock within the 250 ms drift allowance.
 - A keeper is lost under a live writer: the writer reconfigures the stream after 5 s. There is no fence and no RTDB action, and admission waits about one round trip at the barrier.
-- The repairer seals a quiet stream (idle 60 s) that still has a live RTDB writer (D10): the writer's next append gets `Fenced`, it withdraws, and the lease rule decides the next writer. It is usually the same node at a higher epoch.
+- A quiet-stream Custody seal fences the previous epoch.
+  A fenced writer withdraws, and the preferred candidate can use that Custody observation to claim at once under the kernel contract.
 - Restarted process at the same epoch: `Fenced`, so it picks a higher epoch (A7).
 - An append during a reconfiguration barrier waits about one round trip. A `Reconfigure` waits for outstanding timed reservations.
 
@@ -1163,9 +1166,9 @@ Multi development reads the file through `--multi-journal FILE`. Installed Multi
 - The repairer handles streams idle for 60 s.
 - Key rotation and keeper retirement use the same mechanism.
 
-The kernel genesis and startup check the keeper quiet interval against RTDB's claim interval.
-The repairer holds a Custody tenure when it seals a quiet stream.
-The preferred writer can claim from that observed tenure and apply through the returned head immediately.
+Kernel genesis and startup check `quiet_ms ≥ 4 × q_W` and the Logkeeper minimum.
+Keepers use the stream's configured quiet interval for a competing Custody seal.
+After observing Custody, the preferred writer seeds from that epoch, claims without a quiet guard and applies through the returned head.
 
 `PlacementSource`, `reconcile_placement`, `PLACEMENT_INTERVAL`, the consensus `JournalConfig` file and its EFS projection are deleted. `DevelopmentStreamJournal` takes the binding written by `logkeeper dev` (H7).
 
@@ -1531,7 +1534,8 @@ The seed resolves reply disposition, control of the keeper quorum, hold release 
 The default 16 seeds cross each reply disposition with a healthy keeper ensemble, one erased keeper replaced by a spare, a full WAL restart, and one keeper that stays stopped through recovery.
 Some runs first isolate the successor from its keeper quorum and check that it refuses authority with the chosen prefix intact.
 The kernel takeover gate requires a Custody move on a parked database followed by activation.
-The expected trace has the preferred node observe the Custody epoch and claim in one seal round trip before replay.
+The expected trace has the preferred node take its attempt from the observed Custody epoch and claim in one seal round trip.
+Replay and ledger installation precede writes and writer acknowledgements.
 The checker applies admitted mutations to an independent ordered map and compares receipts, versioned paginated reads, and journal retention against the expected cuts.
 The adjacent oracle test mutates each of those observations and checks the first invariant that fails.
 
@@ -1657,6 +1661,9 @@ Each executed job uploads the public test observations and replay schedules.
 The runner keeps the private provider's compiler diagnostics out of the public job log.
 
 ## 5. Guarantee matrix
+
+The kernel R-G2 contract measures a lost Writer's replacement from the last committed activity, with the rate-adjusted quiet bound, seal and catch-up under G14.2.
+A Custody tenure permits the immediate claim in the takeover scenario above.
 
 | | Writer | Checkpoint | Hold/trim | Reads | Activation | Immutable | Recovery | Timed Store | Placement | Signed history |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
