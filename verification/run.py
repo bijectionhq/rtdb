@@ -14,7 +14,6 @@ import tarfile
 import tempfile
 
 from rtdb.gate import gate_result, tool_environment, wait_for_disk
-from residence_trace import project
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -650,12 +649,25 @@ def check_residence_trace(args, scratch, case, trace, refusal, *, extended):
         print(f"{name}: trace refused at cursor {refusal}")
 
 
+def project_residence_trace(args, scratch, label, observed):
+    path = scratch / f"{label}.json"
+    path.write_text(json.dumps(observed) + "\n")
+    source = scratch / "residence-projector"
+    env = os.environ | {"LEAN_PATH": str(source / "compiled")}
+    return run_case([*args.residence_projector, str(path)], source / "verification/rtdb", args.evidence, label, env)
+
+
 def verify_residence_case(args, scratch, case):
     from copy import deepcopy
 
     observed = json.loads((ROOT / case["trace_file"]).read_text())
     extended = case.get("project_trace", False)
-    events = project(observed) if extended else observed
+    events = observed
+    if extended:
+        checked = project_residence_trace(args, scratch, f"{case['name']}-projection", observed)
+        if checked.returncode:
+            raise ValueError(f"{case['name']}: projection refused: {checked.stderr}")
+        events = json.loads(checked.stdout)
     positions = {}
     for index, event in enumerate(events):
         positions.setdefault(event[0], index)
@@ -687,17 +699,14 @@ def verify_residence_case(args, scratch, case):
             changes.append(index)
     refusal = min(changes) + case["refusal_offset"] if "refusal_offset" in case else None
     check_residence_trace(args, scratch, case, replay, refusal, extended=extended)
-    for control in case.get("projection_controls", []):
+    for control_number, control in enumerate(case.get("projection_controls", []), 1):
         index = positions[control["event"]]
         altered = deepcopy(observed)
         altered["events"][index][control["field"]] = control["value"]
-        try:
-            project(altered)
-        except ValueError as error:
-            if f"observation {index + 1}:" not in str(error):
-                raise
-        else:
-            raise ValueError(f"{case['name']}: projection accepted a substituted {control['field']}")
+        label = f"{case['name']}-projection-control-{control_number}"
+        checked = project_residence_trace(args, scratch, label, altered)
+        if checked.returncode != 1 or f"composed observation {index + 1}:" not in checked.stderr:
+            raise ValueError(f"{label}: expected refusal for {control['field']} at observation {index + 1}: {checked.stderr}")
 
 
 def model_copy(scratch, case):
@@ -918,6 +927,27 @@ def prepare_reclaim_checker(args, source, label, entrypoint, modules):
     if checked.returncode:
         raise ValueError(f"{description} checker build failed: {checked.stdout}{checked.stderr}")
     return [str(lake), "env", str(lean), "--run", str(launcher)]
+
+
+def prepare_residence_projector(args, scratch):
+    source = scratch / "residence-projector"
+    source.mkdir()
+    package = Path("verification/rtdb")
+    module = Path("RTDB/Reclaim/ResidenceProjection.lean")
+    launcher = Path("rust/crates/reclaim/qualification/ResidenceProjectionMain.lean")
+    archive_sources(source, (str(package / module), str(launcher)))
+    compiled = (source / "compiled" / module).with_suffix(".olean")
+    compiled.parent.mkdir(parents=True)
+    checked = run_case([args.lean, f"--root={source / package}", "-o", str(compiled), str(source / package / module)],
+                       source / package, args.evidence, "lean-residence-projector-build")
+    if checked.returncode:
+        raise ValueError(f"residence projector build failed: {checked.stdout}{checked.stderr}")
+    (args.evidence / "lean-residence-projector-inputs.json").write_text(json.dumps({
+        "lean": args.lean,
+        "inputs": {str(path): hashlib.sha256((source / path).read_bytes()).hexdigest()
+                   for path in (package / module, launcher)},
+    }, indent=2) + "\n")
+    return [args.lean, "--run", str(source / launcher)]
 
 
 def prepare_repair_checker(args, source):
@@ -1951,6 +1981,8 @@ def main():
     (args.evidence / "inputs.json").write_text(json.dumps(inputs, indent=2) + "\n")
     with tempfile.TemporaryDirectory(prefix="rtdb-proof-") as scratch:
         directory = Path(scratch)
+        if any(case.get("project_trace") for case in cases if case["tool"] == "residence"):
+            args.residence_projector = prepare_residence_projector(args, directory)
         verify_registered(args, directory, cases, "lean", "tlc", "residence")
         verify_verus(args, directory)
         if args.openjml:
