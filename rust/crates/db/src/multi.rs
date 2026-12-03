@@ -713,6 +713,25 @@ impl MultiDatabase {
         })
     }
 
+    /// Settles what a previous writer left pending, installs this residence's writer at the head and appends `first`
+    /// as its first record, then raises the format floor and finishes a pending erasure.
+    async fn start_writer(&mut self, tenure: Tenure, first: Option<Record>) -> Result<()> {
+        self.refuse_pending(tenure).await?;
+        self.install_writer(tenure)?;
+        let started = async {
+            if let Some(first) = first {
+                self.append_control(tenure, first).await?;
+            }
+            self.register_roots(tenure, None).await?;
+            self.raise_format_floor(tenure).await?;
+            self.finish_pending_erasure().await
+        }.await;
+        if started.is_err() {
+            self.withdraw_writer();
+        }
+        started
+    }
+
     /// A lock-free mirror of the committed head, for reads that need not confirm the writer's tenure.
     pub fn exact_mirror(&self) -> ExactQuorumMirror {
         ExactQuorumMirror {
