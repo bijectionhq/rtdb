@@ -13,6 +13,8 @@ head == state.head
 hold == state.hold
 installedAtAppend == state.installedAtAppend
 reader == state.reader
+secondReader == state.secondReader
+secondIO == state.secondIO
 io == state.io
 fork == state.fork
 attempt == state.attempt
@@ -25,18 +27,21 @@ orphanGrantEpoch == state.orphanGrantEpoch
 Names == {"old", "new", "shared", "orphan"}
 Needs(c) == IF c = 0 THEN {"old", "shared"} ELSE {"new", "shared"}
 NoAttempt == [epoch |-> 0, version |-> 0, candidates |-> {}]
+SecondReaderNeedsOld == secondReader = "open" \/ secondIO = "active"
 
 ReachWithoutFork ==
     Needs(head)
     \cup (IF head = 0 THEN {"new"} ELSE {})
     \cup UNION {Needs(c) : c \in ledger.recovery}
     \cup (IF ledger.reader THEN Needs(0) ELSE {})
+    \cup (IF SecondReaderNeedsOld /\ Mutation # "ignore-second-reader" THEN Needs(0) ELSE {})
     \cup (IF hold = "live" THEN {"old"} ELSE {})
     \cup (IF ledger.producer THEN {"orphan"} ELSE {})
 
 Reach == ReachWithoutFork \cup (IF fork = "live" THEN Needs(0) ELSE {})
 
-ActualReach == Reach \cup (IF io = "active" THEN Needs(0) ELSE {})
+ReaderNeeds == IF reader = "open" \/ io = "active" \/ SecondReaderNeedsOld THEN Needs(0) ELSE {}
+ActualReach == Reach \cup ReaderNeeds
 Candidates == Names \ (ledger.granted \cup
     (IF Mutation = "ignore-fork" THEN ReachWithoutFork ELSE Reach))
 
@@ -49,6 +54,8 @@ Init ==
              hold |-> "none",
              installedAtAppend |-> TRUE,
              reader |-> "none",
+             secondReader |-> "none",
+             secondIO |-> "idle",
              io |-> "idle",
              fork |-> "none",
              attempt |-> NoAttempt,
@@ -59,13 +66,16 @@ Init ==
              orphanGrantEpoch |-> 0]
 
 Seal ==
-    /\ Profile \in {"turnover", "composition"}
+    /\ Profile \in {"turnover", "composition", "reader"}
     /\ term = 1
     /\ state' = [state EXCEPT !.term = 2]
 
 Install ==
     /\ ledger.epoch < term
-    /\ state' = [state EXCEPT !.ledger = [ledger EXCEPT !.epoch = term, !.version = @ + 1]]
+    /\ state' = [state EXCEPT !.ledger = [ledger EXCEPT
+        !.epoch = term,
+        !.version = @ + 1,
+        !.reader = (ledger.reader /\ Mutation # "lose-reader-on-install")]]
 
 AppendHold ==
     /\ Profile \in {"turnover", "composition"}
@@ -120,11 +130,38 @@ Trim ==
 
 OpenReader ==
     /\ Profile \in {"turnover", "reader", "composition", "authority"}
-    /\ (Profile # "authority" \/ head = 0)
     /\ reader = "none"
-    /\ Needs(0) \cap ledger.granted = {}
+    /\ \/ /\ (Profile # "authority" \/ head = 0)
+          /\ Needs(0) \cap ledger.granted = {}
+       \/ /\ Mutation = "admit-stale-after-grant"
+          /\ head = 1
+          /\ Needs(0) \subseteq present
     /\ state' = [state EXCEPT !.reader = "open",
                          !.ledger = [ledger EXCEPT !.reader = TRUE, !.version = @ + 1]]
+
+OpenSecondReader ==
+    /\ Profile = "authority"
+    /\ secondReader = "none"
+    /\ head = 0
+    /\ Needs(0) \cap ledger.granted = {}
+    /\ state' = [state EXCEPT !.secondReader = "open",
+                         !.ledger = [ledger EXCEPT !.version = @ + 1]]
+
+BeginSecondIO ==
+    /\ secondReader = "open"
+    /\ secondIO = "idle"
+    /\ state' = [state EXCEPT !.secondIO = "active"]
+
+CloseSecondReader ==
+    /\ secondReader = "open"
+    /\ state' = [state EXCEPT !.secondReader = "closed",
+                         !.ledger = [ledger EXCEPT !.version = @ + 1]]
+
+DrainSecondIO ==
+    /\ secondIO = "active"
+    /\ state' = [state EXCEPT !.secondIO = "drained",
+                         !.ledger = IF secondReader = "closed"
+        THEN [ledger EXCEPT !.version = @ + 1] ELSE ledger]
 
 BeginIO ==
     /\ reader = "open"
@@ -170,7 +207,8 @@ Collect(x) ==
 
 Delete(x) ==
     /\ x \in ledger.granted \cap present
-    /\ state' = [state EXCEPT !.present = present \ {x}]
+    /\ state' = [state EXCEPT !.present = present \ ({x} \cup
+        (IF Mutation = "reuse-generation-path" /\ x = "old" THEN {"new"} ELSE {}))]
 
 SettlementDue(x) == x \in ledger.granted \ (ledger.dead \cup present)
 
@@ -188,6 +226,7 @@ LatePut ==
 NextAt(applied) ==
     \/ Seal \/ Install \/ AppendHold \/ ReleaseHold \/ CommitGrant \/ DiscardGrant
     \/ (head < applied /\ Publish) \/ ReleaseRecovery \/ Trim \/ OpenReader \/ BeginIO \/ CloseReader \/ DrainIO
+    \/ OpenSecondReader \/ BeginSecondIO \/ CloseSecondReader \/ DrainSecondIO
     \/ RetainFork \/ EndFork \/ EndSession \/ LatePut
     \/ \E e \in 1..term : PrepareGrant(e)
     \/ \E x \in Names : Collect(x) \/ Delete(x) \/ Settle(x)
@@ -213,6 +252,8 @@ TypeOK ==
     /\ ledger.dead \subseteq ledger.granted
     /\ hold \in {"none", "live", "ended"}
     /\ reader \in {"none", "open", "closed"}
+    /\ secondReader \in {"none", "open", "closed"}
+    /\ secondIO \in {"idle", "active", "drained"}
     /\ io \in {"idle", "active", "drained"}
     /\ fork \in {"none", "live", "ended"}
     /\ installedAtAppend \in BOOLEAN
@@ -228,8 +269,11 @@ TypeOK ==
 NoGrantInReach == ledger.granted \cap ActualReach = {}
 LiveObjectsPresent == ActualReach \subseteq present
 RetainsAdmittedIO == io = "active" => Needs(0) \subseteq present
-ReaderDependenciesAvailable == (reader = "open" \/ io = "active") => Needs(0) \subseteq present
+ReaderDependenciesAvailable == ReaderNeeds \subseteq present
 CurrentGenerationAvailable == Needs(head) \subseteq present
+OldGenerationRetainedAfterDrain ==
+    (reader = "closed" /\ io = "drained" /\ secondReader = "closed" /\ secondIO = "drained") =>
+    "old" \in present
 RecoveryKept == ledger.recovery # {} /\ \A c \in ledger.recovery : ledger.floor <= c
 EpochFencesGrants == grantEpoch = grantUnder
 AppendAfterInstall == installedAtAppend

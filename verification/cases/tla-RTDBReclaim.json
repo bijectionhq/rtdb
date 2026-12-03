@@ -74,6 +74,36 @@
       "name": "tlc-rtdb-reclaim-ignore-fork",
       "config": "verification/tla/RTDBReclaim-ignore-fork.cfg",
       "violation": "NoGrantInReach"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-reader-install-loses-hold",
+      "config": "verification/tla/RTDBReclaim-reader-install-loses-hold.cfg",
+      "violation": "RetainsAdmittedIO"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-reader-close-loses-hold",
+      "config": "verification/tla/RTDBReclaim-reader-close-loses-hold.cfg",
+      "violation": "RetainsAdmittedIO"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-authority-ignores-second-reader",
+      "config": "verification/tla/RTDBReclaim-authority-ignores-second-reader.cfg",
+      "violation": "ReaderDependenciesAvailable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-authority-admits-stale",
+      "config": "verification/tla/RTDBReclaim-authority-admits-stale.cfg",
+      "violation": "ReaderDependenciesAvailable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-authority-reuses-generation-path",
+      "config": "verification/tla/RTDBReclaim-authority-reuses-generation-path.cfg",
+      "violation": "CurrentGenerationAvailable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-authority-old-deletion-witness",
+      "config": "verification/tla/RTDBReclaim-authority-old-deletion-witness.cfg",
+      "violation": "OldGenerationRetainedAfterDrain"
     }
   ]
 }
