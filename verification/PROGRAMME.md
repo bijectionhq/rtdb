@@ -213,13 +213,16 @@ Witnessed hosted trie releases retain their exact data and marker versions throu
 The current Multi collector also walks exact roots recorded on pending fork edges and retains objects recorded before a publication until a root covers its position.
 Once the pending edge closes, a child that has yet to flush keeps the exact parent root named in its birth root.
 The collector walks that parent root until the child cuts its own root. [Fork birth-root retention](https://github.com/bijectionhq/rtdb/commit/71cca2fd436ce4312d2cef91044c489779df6353)
+Superseded root objects become candidates for retirement below the restore window when no register, pin, fork edge or child uses them.
+The policy retains the newest two objects and the newest one at or below the floor, along with roots above the floor.
+Native qualification still needs to check that collection preserves the dependencies used by a fork or restore at the floor. [Root-object retirement](https://github.com/bijectionhq/rtdb/commit/b7c95b2edb57d2ce871e4f7cd973e1cb6ab46b9d)
 Uploads carry tenure tags, and the collector checks that the tagged tenures have ended before it rechecks the unrooted publications.
 The ordinary object candidate ledger and its grace have been removed. [Tenure-tag cutover](https://github.com/bijectionhq/rtdb/commit/0ed9cba9c8fdb092baef3ece56d3ab1bbe978c9b)
 The collection gate needs the race where a new root lands after the final reachability walk and settles the unrooted entry during the subsequent registry read.
 That pass must keep the published objects until it has walked the root that covers them or verified their retirement. [Fork and publication retention](https://github.com/bijectionhq/rtdb/commit/509893ef86dfd2b86d95d904b27614147ff5924c) · [Collector implementation](../rust/crates/db/src/domain/collection.rs)
 The exact walked-root refinement proves the handoff and provides a counterexample for replacing that root with an independently advanced cutoff. [Handoff refinement](rtdb/RTDB/Reclaim/Refines/Multi.lean) · [Clean Lean audit](rtdb/evidence/W3-publication-handoff-landed.md)
 The concurrent-settlement refinement requires the deleting pass to have observed a walked root that covers any cutoff already settled by another collector.
-Its counterexample has one pass settle position one while the deleting pass still sees the position-zero root. [Concurrent settlement refinement](https://github.com/bijectionhq/rtdb/commit/3046cf60d404a17862c8071281907ac78362e63b)
+Its counterexample has one pass settle position one while the deleting pass still sees the position-zero root. [Concurrent settlement refinement and clean audit](rtdb/evidence/W3-concurrent-publication-retirement-landed.md)
 Hosted block packs that contain only checkpoint metadata now need complete, mature release coverage for one immutable provider version, a newer published pack in the same store, and no prohibiting recovery hold or reference.
 Their remaining markers settle from exact absence of the retired version.
 L0-bearing and spill packs remain outside this path. Old path-only pack releases and unversioned stores still need a retirement contract.
@@ -256,6 +259,7 @@ Enrolled Classic journals sign the exact candidate digest with retained Ed25519 
 
 The revision 4 Logkeeper append reply includes its acknowledging keepers and the minimum and maximum of their recorded times.
 RTDB's new writer stores the latest interval for timed checks and writes it into a later journal entry for recovery. [Keeper append witness](https://github.com/bijectionhq/logkeeper/commit/3453d034ae6314f868079b75888193bd1d965ce4) · [RTDB journal fold](https://github.com/bijectionhq/rtdb/commit/9305ffff7d7f54c4a74e4a3fb5949da2230a174e)
+The head-register path still needs an application-journal identity to serve timed Store and funded requests. [Seated journal contract](https://github.com/bijectionhq/rtdb/commit/f11cac153a6c26be84f25160d1a0270cf25f9955)
 An exclusive before-cutoff decision needs evidence bound to its own append or original committed authorization.
 An earlier append's upper endpoint bounds that earlier append.
 The recovery gate needs to preserve the raw ack bounds separately from the accumulated lower bound across a replacement quorum, check the exact timed decision on replay, and keep the prior witness when a carrying append is refused. [Decision and replay obligation](../rust/crates/db/src/signed_time.rs)
@@ -504,8 +508,9 @@ RTDB pins the Logkeeper implementation of the §5a masking watermark and authent
 The adapter passes each record's masking bit to Logkeeper, reads the keeper watermark from the quorum view and includes a capped fork's bound in its genesis.
 The later keeper pin authenticates the masking class in the record leaf, and inclusion verification checks the bytes and class together. [Masking proof pin](https://github.com/bijectionhq/rtdb/commit/7ed7bde01635cf0d9e69877875eb51ba28ea8fa6) · [Clean inclusion and scheduled tests](../rust/crates/journal-logkeeper/evidence/masking-inclusion.md)
 The pin re-enables the successor-writer mirror tests and still needs a clean native run with the capped-fork cases. [RTDB pin](https://github.com/bijectionhq/rtdb/commit/af67238d745691559fa1a2d3b2edd27d735d8210) · [Masking implementation](https://github.com/bijectionhq/logkeeper/commit/beebf19acba363c6c9552100e1754897796a0b6d) · [Fork cap implementation](https://github.com/bijectionhq/logkeeper/commit/e685143afad3b9a589731ca1e8f5a3e15a67f618)
-The new optional segment probe refuses a terminal head; its older quorum fallback carries the head and mask watermark but drops the same observation's terminal flag.
-A same-position `End` needs to refuse through both the mirror and confirmed paths.
+The head-register probe refuses a terminal `End`, and a fresh writer query refuses once its segment is fenced.
+The exact mirror fallback queries its seated segment and projects its position and masking watermark.
+The native gate needs a same-position `End` through the mirror and confirmed paths, including a mirror with only the seated fallback.
 The G5 gate also needs to check a new admission below a floor advanced in the journal and the separate case of an already admitted continuation. [Exact quorum probe](../rust/crates/db/src/multi.rs) · [Mirror selection](../rust/crates/node/src/multi_serving.rs) · [Mask classification](../rust/crates/db/src/journal.rs) · [Logkeeper adapter](../rust/crates/journal-logkeeper/src/lib.rs)
 The fresh-read cutover removed the previous holder-side adapter cut helper.
 The adapter still needs a live authenticated held-cut path through the segment or Cold-head observation. [Fresh-read cutover](https://github.com/bijectionhq/rtdb/commit/32e0604d2ae3c44c4271182b6e66ac8eb2e02c25) · [Held-cut binding](../rust/crates/adapter/src/held.rs)

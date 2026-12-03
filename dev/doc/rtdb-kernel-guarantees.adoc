@@ -156,6 +156,8 @@ Given the configured journal trust anchor and proof, any third party can verify 
 This evidence survives trims, holder and keeper changes, recovery and quorum loss.
 The proof identifies the encoded transaction while the body is retained and its key is live.
 The retained proof after erasure authenticates the sealed frame digest.
+The signed inclusion binds the frame bytes and the masking class to its exact position and authenticated prefix.
+The checked controls reject a changed frame and an unchanged frame paired with the wrong masking class. link:../../rust/crates/journal-logkeeper/evidence/masking-inclusion.md[Signed inclusion gate]
 
 G19.4 Label-scoped noninterference::
 Queries and Changes evaluate the label projection associated with the authenticated capability before they select results.
