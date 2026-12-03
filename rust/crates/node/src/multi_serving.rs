@@ -1369,14 +1369,14 @@ impl ServingDriver for MultiServing {
         }).await.ok_or_else(interrupted)?
     }
 
-    async fn current_custody(&self, cancellation: &CancellationToken) -> Result<Arc<FoldMeta>> {
+    async fn current_custody(&self, cancellation: &CancellationToken) -> Result<HeadState> {
         self.require_unmanaged_effects()?;
         self.serve(async {
             cancellation.run_until_cancelled(async {
                 let (head, generation) = self.recovered_database().await?.fresh_view().await?;
                 head.meta.require_local_custody()?;
                 self.database.lock().await.check_generation(generation).await?;
-                Ok(head.meta)
+                Ok(head)
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -1408,7 +1408,7 @@ impl ServingDriver for MultiServing {
                 let mut database = self.recovered_database().await?;
                 let (head, current_generation) = database.fresh_view().await?;
                 head.meta.require_local_custody()?;
-                crate::serving::custody_release::check_release_cut(&head, writer, groups, crate::Clock::now(&crate::SystemClock)).await?;
+                crate::serving::custody_release::check_release_cut(&head.meta, writer, groups, crate::Clock::now(&crate::SystemClock))?;
                 database.check_generation(current_generation).await?;
                 if let Some(selected) = generation.filter(|selected| *selected != current_generation) {
                     database.check_generation(selected).await?;

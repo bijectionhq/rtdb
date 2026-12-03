@@ -252,16 +252,16 @@ impl ServingDriver for DefaultServing {
             return if groups.is_empty() { Ok(()) } else { Err(super::custody_release::release_unavailable()) };
         };
         if !groups.is_empty() {
-            let meta = self.current_custody(cancellation).await?;
+            let head = self.current_custody(cancellation).await?;
             let vault = self.tokens.authority().await?.custody_vault();
-            super::custody::check_delivery(&meta, &vault, groups).await?;
+            super::custody::check_delivery(&head.meta, &vault, groups).await?;
         }
         self.handle.check_read_generation(generation).await
     }
 
-    async fn current_custody(&self, cancellation: &CancellationToken) -> Result<Arc<FoldMeta>> {
+    async fn current_custody(&self, cancellation: &CancellationToken) -> Result<HeadState> {
         if self.handle.has_classic_read() || self.handle.has_local_erasure_fence() { return Err(super::custody_release::release_unavailable()); }
-        Ok(self.handle.view(At::Linearizable, cancellation).await?.head.meta)
+        Ok(self.handle.view(At::Linearizable, cancellation).await?.head)
     }
 
     async fn original_custody_receipt(&self, key: &[u8], basis: Basis, cancellation: &CancellationToken) -> Result<Receipt> {
@@ -279,8 +279,8 @@ impl ServingDriver for DefaultServing {
             let vault = self.tokens.authority().await?.custody_vault();
             for &group in groups { vault.check_readable(group).await?; }
         }
-        let head = self.handle.view(At::Linearizable, cancellation).await?.head;
-        super::custody_release::check_release_cut(&head, writer, groups, self.clock.now()).await?;
+        let head = self.current_custody(cancellation).await?;
+        super::custody_release::check_release_cut(&head.meta, writer, groups, self.clock.now())?;
         if let Some(generation) = generation {
             self.handle.check_read_generation(generation).await?;
         }

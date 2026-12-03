@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use rtdb_index::branches::{BranchIndex, CustodyGroupId, CustodyRelease};
+use rtdb_index::{fold_meta::{CustodyGroupId, CustodyRelease, FoldMeta}, head::HeadState};
 use rtdb_tx::transact::{CustodyWriterFence, Outcome, Receipt, TrustedCustodyCommand, TrustedCustodyRelease};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, rtdb_v1::Basis};
 use std::collections::BTreeSet;
@@ -38,7 +38,7 @@ pub use original::{
 };
 pub use survivor_readiness::{ClosureSurvivorAttestation, ClosureSurvivorRequest, DerivativeEnrollmentSeal, PredecessorEnrollmentSeal};
 
-pub use rtdb_index::branches::{
+pub use rtdb_index::fold_meta::{
     CustodyCarrierAuthority, CustodyReleasePhase, CustodyReleaseRegistration, CustodyResponseAdmission, CustodyResponsePart,
 };
 
@@ -75,9 +75,9 @@ impl ResponseRelease<'_> {
         &self,
         registration: CustodyReleaseRegistration,
     ) -> Result<CustodyReleaseRegistration> {
-        let index = self.current(registration.authority).await?;
-        index.check_custody_release_input(registration)?;
-        require_live_group(&index, registration)?;
+        let head = self.current(registration.authority).await?;
+        head.meta.check_custody_release_input(registration)?;
+        require_live_group(&head.meta, registration)?;
         registration.require_live_time(self.clock.now())?;
         Ok(registration)
     }
@@ -153,8 +153,9 @@ impl ResponseRelease<'_> {
         revoked_at: Basis,
         inventory_sha256: [u8; 32],
     ) -> Result<bool> {
-        let index = self.current(authority).await?;
-        let inventory = index
+        let head = self.current(authority).await?;
+        let inventory = head
+            .meta
             .custody_inventory(group)
             .ok_or_else(release_unavailable)?;
         if inventory.revoked_at != Some(revoked_at) || inventory.sha256 != inventory_sha256 {
@@ -164,7 +165,7 @@ impl ResponseRelease<'_> {
                 "Drain requires the exact ordered revocation inventory",
             ));
         }
-        Ok(index.custody_releases_drained(group))
+        Ok(head.meta.custody_releases_drained(group))
     }
 
     pub async fn check_all(
@@ -228,10 +229,10 @@ impl ResponseRelease<'_> {
             self.require_live_registration(registration).await?;
             groups.insert(registration.group);
         }
-        let (index, writer) = self.current_with_writer(first.authority).await?;
+        let (head, writer) = self.current_with_writer(first.authority).await?;
         for &registration in registrations {
-            require_live_group(&index, registration)?;
-            match index.custody_release_phase(registration)? {
+            require_live_group(&head.meta, registration)?;
+            match head.meta.custody_release_phase(registration)? {
                 Some(CustodyReleasePhase::Promoted) => (),
                 Some(CustodyReleasePhase::Private) if !promoted => (),
                 _ => return Err(release_unavailable()),
@@ -245,24 +246,24 @@ impl ResponseRelease<'_> {
         Ok(writer)
     }
 
-    async fn current(&self, authority: CustodyCarrierAuthority) -> Result<BranchIndex> {
+    async fn current(&self, authority: CustodyCarrierAuthority) -> Result<HeadState> {
         self.current_with_writer(authority)
             .await
-            .map(|(index, _)| index)
+            .map(|(head, _)| head)
     }
 
     async fn current_with_writer(
         &self,
         authority: CustodyCarrierAuthority,
-    ) -> Result<(BranchIndex, CustodyWriterFence)> {
+    ) -> Result<(HeadState, CustodyWriterFence)> {
         self.require_authority(authority)?;
         let writer = self.original.writer_fence(self.cancellation).await?;
-        let index = self.driver.current_custody(self.cancellation).await?;
+        let head = self.driver.current_custody(self.cancellation).await?;
         self.require_authority(authority)?;
-        if !writer.matches(&index, self.clock.now())? {
+        if !writer.matches(&head.meta, self.clock.now())? {
             return Err(release_unavailable());
         }
-        Ok((index, writer))
+        Ok((head, writer))
     }
 
     fn require_authority(&self, authority: CustodyCarrierAuthority) -> Result<()> {
@@ -334,24 +335,24 @@ impl ResponseRelease<'_> {
 }
 
 pub(crate) fn check_release_cut(
-    index: &BranchIndex,
+    meta: &FoldMeta,
     writer: &CustodyWriterFence,
     groups: &BTreeSet<CustodyGroupId>,
     now: Timestamp,
 ) -> Result<()> {
-    if !writer.matches(index, now)? {
+    if !writer.matches(meta, now)? {
         return Err(release_unavailable());
     }
     for &group in groups {
-        if !index.custody_group_live(group)? {
+        if !meta.custody_group_live(group)? {
             return Err(rtdb_crypt::erased_under_view());
         }
     }
     Ok(())
 }
 
-fn require_live_group(index: &BranchIndex, registration: CustodyReleaseRegistration) -> Result<()> {
-    if index.custody_group_live(registration.group)? {
+fn require_live_group(meta: &FoldMeta, registration: CustodyReleaseRegistration) -> Result<()> {
+    if meta.custody_group_live(registration.group)? {
         Ok(())
     } else {
         Err(rtdb_crypt::erased_under_view())

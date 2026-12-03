@@ -279,8 +279,8 @@ impl<'a> AttachedCustodyCarrierJournal<'a> {
             .original_custody_receipt(&observed.receipt.key, observed.receipt.basis, cancellation)
             .await?;
         self.confirm_receipt(&observed.receipt, &receipt)?;
-        let index = self.attachment.current_custody(cancellation).await?;
-        index.check_custody_carrier_receipt(
+        let head = self.attachment.current_custody(cancellation).await?;
+        head.meta.check_custody_carrier_receipt(
             registration,
             observed.receipt.basis,
             &observed.receipt.key,

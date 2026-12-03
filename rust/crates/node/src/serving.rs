@@ -471,7 +471,7 @@ pub trait ServingDriver: Send + Sync {
         Ok(None)
     }
 
-    async fn current_custody(&self, _cancellation: &CancellationToken) -> Result<Arc<FoldMeta>> {
+    async fn current_custody(&self, _cancellation: &CancellationToken) -> Result<HeadState> {
         Err(rtdb_types::Anomaly::unsupported("rtdb/custody-release", "The attachment has no ordered custody catalog"))
     }
 

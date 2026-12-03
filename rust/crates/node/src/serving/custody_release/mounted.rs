@@ -146,8 +146,8 @@ impl DatabaseCatalog {
         cancellation
             .run_until_cancelled(async {
                 let writer = journal.writer_fence(cancellation).await?;
-                let index = driver.current_custody(cancellation).await?;
-                if !writer.matches(&index, crate::SystemClock.now())? {
+                let head = driver.current_custody(cancellation).await?;
+                if !writer.matches(&head.meta, crate::SystemClock.now())? {
                     return Err(release_unavailable());
                 }
                 Ok(())
@@ -237,22 +237,22 @@ impl MountedFactRetirement<'_, '_> {
                 let all_rebuilt = scan.all_rebuilt;
                 let receipt = self.scan.take().and_then(FactRetirementScan::finish);
                 let Some(mut receipt) = receipt else { return Ok(Some(FactRetirementFrame::Pending)) };
-                let (index, after) = reader.while_mounted(release.current_with_writer(authority)).await?;
+                let (head, after) = reader.while_mounted(release.current_with_writer(authority)).await?;
                 let original_matches = match &self.original {
-                    Some(original) => OriginalFactClose::authenticate(&index, original.request().clone())?.as_ref() == Some(original),
+                    Some(original) => OriginalFactClose::authenticate(&head.meta, original.request().clone())?.as_ref() == Some(original),
                     None => true, // A retired scan used the exact signed provider request on every page.
                 };
                 let exact = self.writer == after && original_matches;
                 if exact && all_rebuilt && let Some(original) = &self.original {
-                    receipt.native_coverage = optional_native_coverage(original.native_coverage(&index));
+                    receipt.native_coverage = optional_native_coverage(original.native_coverage(&head.meta));
                 }
                 reader.owner.with_live_mount(|| release.require_authority(authority))?;
                 return Ok(Some(if exact { FactRetirementFrame::Retired { receipt } } else { FactRetirementFrame::Pending }));
             }
             let page = reader.while_mounted(async {
                 let observation = installed.observations.fact_close_derivative_retirement_page(&scan.request, reader.cancellation).await?;
-                let index = release.driver.current_custody(reader.cancellation).await?;
-                Ok(if self.writer.matches(&index, reader.clock.now())? { observation } else { None })
+                let head = release.driver.current_custody(reader.cancellation).await?;
+                Ok(if self.writer.matches(&head.meta, reader.clock.now())? { observation } else { None })
             }).await?;
             reader.owner.with_live_mount(|| release.require_authority(authority))?;
             let Some(page) = page else {
@@ -291,15 +291,15 @@ impl MountedEpochRetirement<'_, '_> {
             let all_rebuilt = scan.all_rebuilt;
             let epoch = self.scan.take().and_then(EpochRetirement::finish);
             let Some(mut epoch) = epoch else { return Ok(Some(EpochRetirementFrame::Pending)) };
-            let (index, after) = reader.while_mounted(release.current_with_writer(authority)).await?;
+            let (head, after) = reader.while_mounted(release.current_with_writer(authority)).await?;
             let original_matches = match &self.original {
-                Some(original) => OriginalEpochClose::authenticate(&index, original.request().clone())?.as_ref() == Some(original),
+                Some(original) => OriginalEpochClose::authenticate(&head.meta, original.request().clone())?.as_ref() == Some(original),
                 None => true,
             };
             reader.owner.with_live_mount(|| release.require_authority(authority))?;
             let frame = if confirms_mounted_epoch_terminal(self.writer == after, original_matches) {
                 if all_rebuilt && matches!(self.source, EpochEvidenceSource::Live) && let Some(original) = &self.original {
-                    epoch.native_coverage = optional_native_coverage(original.native_coverage(&index));
+                    epoch.native_coverage = optional_native_coverage(original.native_coverage(&head.meta));
                 }
                 EpochRetirementFrame::Retired { receipt: self.source.receipt(authority.incarnation, epoch) }
             } else {
@@ -309,8 +309,8 @@ impl MountedEpochRetirement<'_, '_> {
         }
         let page = reader.while_mounted(async {
             let page = scan.next_page(authority, self.writer.written, installed.observations.as_ref(), &self.source, self.memory, reader.cancellation).await?;
-            let index = release.driver.current_custody(reader.cancellation).await?;
-            Ok(if self.writer.matches(&index, reader.clock.now())? { page } else { None })
+            let head = release.driver.current_custody(reader.cancellation).await?;
+            Ok(if self.writer.matches(&head.meta, reader.clock.now())? { page } else { None })
         }).await?;
         reader.owner.with_live_mount(|| release.require_authority(authority))?;
         if page.is_none() {
@@ -410,18 +410,18 @@ impl<'mount> MountedResponseRelease<'mount> {
         if close.original() != authority.incarnation || !local_enrollment.is_canonical() { return Ok(None); }
         let release = self.release();
         let attestation = self.while_mounted(async {
-            let (index, writer) = release.current_with_writer(authority).await?;
-            let observed_at = index.head().basis.position();
-            let Some(store_writer) = index.store_writer_claim_at(observed_at) else { return Ok(None); };
-            let Some(native) = close.native_readiness(&index, observed_at, partition)? else { return Ok(None); };
-            drop(index);
+            let (head, writer) = release.current_with_writer(authority).await?;
+            let observed_at = head.cut().basis.position();
+            let Some(store_writer) = head.meta.store_writer_claim_at(observed_at) else { return Ok(None); };
+            let Some(native) = close.native_readiness(&head.meta, observed_at, partition)? else { return Ok(None); };
+            drop(head);
             let request = ClosureSurvivorRequest { authority, presenter_written: writer.written.to_bytes(),
                 store_generation: store_writer.generation, close, partition, native, local_enrollment, predecessor_enrollment };
             if !request.matches_presenter(authority) { return Ok(None); }
             let Some(attestation) = installed.observations.closure_survivors(&request, self.cancellation).await? else { return Ok(None); };
-            let (index, after) = release.current_with_writer(authority).await?;
-            let exact = index.store_writer_claim_at(index.head().basis.position()) == Some(store_writer)
-                && request.close.native_readiness(&index, observed_at, request.partition)?.as_ref() == Some(&request.native);
+            let (head, after) = release.current_with_writer(authority).await?;
+            let exact = head.meta.store_writer_claim_at(head.cut().basis.position()) == Some(store_writer)
+                && request.close.native_readiness(&head.meta, observed_at, request.partition)?.as_ref() == Some(&request.native);
             Ok(confirms_survivor_readiness(writer == after, exact, attestation.matches(&request)).then_some(attestation))
         }).await?;
         self.owner.with_live_mount(|| release.require_authority(authority))?;
@@ -437,8 +437,8 @@ impl<'mount> MountedResponseRelease<'mount> {
             return Ok(None);
         }
         let release = self.release();
-        let (index, writer) = self.while_mounted(release.current_with_writer(authority)).await?;
-        let Some(original) = OriginalFactClose::authenticate(&index, request)? else { return Ok(None) };
+        let (head, writer) = self.while_mounted(release.current_with_writer(authority)).await?;
+        let Some(original) = OriginalFactClose::authenticate(&head.meta, request)? else { return Ok(None) };
         let Some(scan) = FactRetirementScan::for_original(&original, authority, writer.written) else { return Ok(None) };
         self.owner.with_live_mount(|| release.require_authority(authority))?;
         Ok(Some(MountedFactRetirement { reader: self, memory, original: Some(original), writer, scan: Some(scan) }))
@@ -473,19 +473,19 @@ impl<'mount> MountedResponseRelease<'mount> {
         }
         let release = self.release();
         let opened = self.while_mounted(async {
-            let (index, writer) = release.current_with_writer(authority).await?;
+            let (head, writer) = release.current_with_writer(authority).await?;
             let (original, scan, source) = match retired {
                 Some((retired, routes)) => {
                     let Some(scan) = EpochRetirement::for_retired(close, routes) else { return Ok(None) };
                     (None, scan, EpochEvidenceSource::Retired(retired))
                 },
                 None => {
-                    let Some(original) = OriginalEpochClose::authenticate(&index, close)? else { return Ok(None) };
+                    let Some(original) = OriginalEpochClose::authenticate(&head.meta, close)? else { return Ok(None) };
                     let scan = EpochRetirement::new(&original);
                     (Some(original), scan, EpochEvidenceSource::Live)
                 },
             };
-            drop(index);
+            drop(head);
             let (scan, source) = if let Some(predecessor) = predecessor {
                 let closing = closing.map_or(PredecessorClosingStore::Live, |source| PredecessorClosingStore::Retired { source });
                 let Some(retirement) = scan.for_predecessor(
@@ -625,7 +625,7 @@ impl<'mount> MountedResponseRelease<'mount> {
         let deadline = self.response_deadline(first)?;
         let release = self.release();
         tokio::time::timeout_at(deadline.instant().into(), self.while_mounted(async {
-            let (index, writer) = release.current_with_writer(first.authority).await?;
+            let (head, writer) = release.current_with_writer(first.authority).await?;
             let mut groups = BTreeSet::new();
             let mut pending = Vec::new();
             for &registration in &admission.registrations {
@@ -635,8 +635,8 @@ impl<'mount> MountedResponseRelease<'mount> {
                     return Err(release_unavailable());
                 }
                 release.require_live_registration(registration).await?;
-                require_live_group(&index, registration)?;
-                match index.custody_release_phase(registration)? {
+                require_live_group(&head.meta, registration)?;
+                match head.meta.custody_release_phase(registration)? {
                     None | Some(CustodyReleasePhase::Private) => pending.push(registration),
                     Some(CustodyReleasePhase::Promoted) => (),
                     _ => return Err(release_unavailable()),
