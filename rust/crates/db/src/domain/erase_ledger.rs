@@ -60,11 +60,24 @@ fn selectors(domain: &str, issuer: Uuid) -> String {
     format!("data/{domain}/erase-ledger/selectors/{}", issuer.simple())
 }
 
-/// Where `issuer` records the selector digest of each erase request under the transaction key `key`: one empty object
-/// per digest, named by it, beneath the key's digest, so that no name holds the key.
-pub(crate) fn selector_prefix(domain: &str, issuer: Uuid, key: &[u8]) -> String {
+/// Where `issuer` records the selector digest of the erase request under the transaction key `key`: one object per
+/// key, named by the key's digest so that no name holds the key, and holding the selector's digest.
+fn selector_key(domain: &str, issuer: Uuid, key: &[u8]) -> Result<ObjectKey> {
     use sha2::{Digest as _, Sha256};
-    format!("{}/{}", selectors(domain, issuer), super::tags::hex(&Sha256::digest(key)))
+    Ok(ObjectKey::new(format!("{}/{}", selectors(domain, issuer), super::tags::hex(&Sha256::digest(key))))?)
+}
+
+/// Claims `key` for the erase request whose selector digest is `digest`, create-only: of two requests racing under
+/// one key, the second finds the first's record and refuses `rtdb/idempotency-key` unless it names the same rows.
+pub(crate) async fn claim_selector(store: &dyn ObjectStore, domain: &str, issuer: Uuid, key: &[u8], digest: [u8; 32]) -> Result<()> {
+    let object = selector_key(domain, issuer, key)?;
+    match store.put(&object, Bytes::copy_from_slice(&digest)).await {
+        Ok(()) => Ok(()),
+        Err(rtdb_storage::Error::ConflictingObject(_)) if store.get(&object).await?.as_ref() == digest => Ok(()),
+        Err(rtdb_storage::Error::ConflictingObject(_)) => Err(Anomaly::new(rtdb_types::AnomalyCategory::Conflict,
+            "rtdb/idempotency-key", "The key belongs to an erase of other rows")),
+        Err(error) => Err(error.into()),
+    }
 }
 
 fn entry_key(domain: &str, issuer: Uuid, position: u64) -> Result<ObjectKey> {
@@ -313,5 +326,30 @@ impl rtdb_maintenance::ErasedSource for LedgerErasures {
         let index = tables.iter().position(|(erased, _)| erased == table)
             .ok_or_else(|| corrupt(format!("The erase ledger entry at {} names no {table}", at.0)))?;
         page(self.store.as_ref(), &self.domain, owner, at.0, index, number).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn of_two_requests_racing_under_one_key_only_the_first_selector_claims_it() {
+        let store: Arc<dyn ObjectStore> = Arc::new(rtdb_store::MemoryStore::default());
+        let issuer = Uuid::from_u128(7);
+        let (first, second) = tokio::join!(
+            claim_selector(store.as_ref(), "domain", issuer, b"key", [1; 32]),
+            claim_selector(store.as_ref(), "domain", issuer, b"key", [2; 32]),
+        );
+        let refused = match (first, second) {
+            (Ok(()), Err(refused)) | (Err(refused), Ok(())) => refused,
+            outcomes => panic!("exactly one racing request claims the key, got {outcomes:?}"),
+        };
+        assert_eq!((refused.category, refused.code.as_str()), (rtdb_types::AnomalyCategory::Conflict, "rtdb/idempotency-key"));
+
+        let winner = store.get(&selector_key("domain", issuer, b"key").unwrap()).await.unwrap();
+        claim_selector(store.as_ref(), "domain", issuer, b"key", winner.as_ref().try_into().unwrap()).await
+            .expect("a retry of the claiming request names the same rows");
+        claim_selector(store.as_ref(), "domain", issuer, b"other key", [2; 32]).await.expect("another key is unclaimed");
     }
 }

@@ -8,8 +8,9 @@
 //! reaches ancestors' siblings and their descendants with no scope of its own.
 //! A predicate resolves to the keys its ranges hold at the latest cut, and a retry under a key that already has a
 //! receipt answers with that receipt rather than resolving again, since the erase it recorded hides what it resolved.
-//! The digest of each request's selector is recorded under its key before the erase is, so a retry naming another
-//! predicate, or keys, under that key is refused as a conflict rather than answered with the receipt.
+//! The digest of each request's selector is recorded create-only under its key before the erase is, so a retry or a
+//! racing request naming another predicate, or keys, under that key is refused as a conflict rather than answered
+//! with the receipt.
 
 use std::collections::BTreeSet;
 
@@ -162,20 +163,9 @@ impl MultiDatabase {
     /// Records the digest of `selector` over `table` under the erase's `key`, refusing `rtdb/idempotency-key` where the
     /// key already records another: its receipt, or the erase still in flight under it, is another request's.
     async fn record_selector(&self, key: &[u8], table: &TableRef, selector: &EraseSelector) -> Result<()> {
-        let digest = crate::domain::tags::hex(&selector_digest(table, selector));
-        let prefix = crate::domain::erase_ledger::selector_prefix(&self.options.domain, self.options.database, key);
-        let prefix_key = rtdb_store::ObjectKey::new(prefix.clone())?;
-        for recorded in self.store.list(Some(&prefix_key)).await? {
-            if recorded.key.as_str().rsplit('/').next() != Some(digest.as_str()) {
-                return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/idempotency-key",
-                    "The key belongs to an erase of other rows"));
-            }
-        }
-        let own = rtdb_store::ObjectKey::new(format!("{prefix}/{digest}"))?;
-        match self.store.put(&own, bytes::Bytes::new()).await {
-            Ok(()) | Err(rtdb_storage::Error::ConflictingObject(_)) => Ok(()),
-            Err(error) => Err(error.into()),
-        }
+        crate::domain::erase_ledger::claim_selector(
+            self.store.as_ref(), &self.options.domain, self.options.database, key, selector_digest(table, selector),
+        ).await
     }
 
     /// The receipt recorded under `key`, or `None` while none is.
