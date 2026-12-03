@@ -472,6 +472,20 @@ mod tests {
     }
 
     #[test]
+    fn publication_horizon_round_trips_absence_and_exact_time() {
+        let mut publication = kernel_publication();
+        for horizon in [None, Some(Timestamp(0)), Some(Timestamp(-1)), Some(Timestamp(73))] {
+            publication.horizon = horizon;
+            let record = PublishRecord::new(&publication, outputs()).unwrap();
+            let encoded = record.wire().encode_to_vec();
+            let wire = proto::Publication::decode(encoded.as_slice()).unwrap();
+            assert_eq!(wire.horizon, horizon.map(|time| time.0));
+            let observed = PublishRecord::try_from(wire).unwrap();
+            assert_eq!(observed.publication(), &publication);
+        }
+    }
+
+    #[test]
     fn publication_owned_and_borrowed_descriptors_project_the_same_object() {
         let mut files = outputs();
         let valid = files.pop().unwrap();
