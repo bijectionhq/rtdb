@@ -44,9 +44,12 @@ The link:../../verification/rtdb/evidence/W2-changes-link.md[window admission li
 == Recovery and availability
 
 G8.5 In-domain backups::
-An in-domain backup at cut `c` restores offline into a fresh incarnation at exactly the state folded through `c`.
+The recorded backup contract requires an admitted in-domain backup at cut `c` to restore offline into a fresh incarnation at exactly the state folded through `c`.
 If an ERASE committed after `c` has reached its physical-erasure deadline, restoration refuses with `rtdb/backup-erased{e}`, where `e` is the erasing position.
 An independent export is re-encrypted under its own keys and has its own erasure authority.
+The IDEAL rollout removed offline checkpoint restore and fork-by-checkpoint from the administrative surface.
+Multi's checkpoint export is a read lease over retained files.
+Multi restores in place within retained history and keeps longer snapshots as parked forks. link:https://github.com/bijectionhq/rtdb/commit/700b42196acc6fedc69d28e6bf6079ca8cc77aee[Administrative cutover] · link:../../allium/rtdb-multi.allium[Pin, restore and fork contract]
 
 G9 Declared loss::
 A surviving server cursor, checkpoint announcement or client token above the surviving head is evidence of regression.
@@ -54,11 +57,11 @@ After catch-up, a token above that head refuses with `rtdb/journal-regressed`.
 An overlapping frame that disagrees with a retained chain digest also reveals regression.
 Detection depends on surviving evidence outside the supported fault model.
 After detected loss, writes stop until an authorized, client-visible declaration creates a fresh successor at a cut `s` verified against the predecessor.
-In Multi the evidence is a survivor certificate or verified backup checked against the journal anchor.
+The current Multi loss path selects the predecessor's retained root and requires the keeper's checked loss declaration.
 If the loss declaration reaches a keeper quorum, Multi replies with `rtdb.multi/not-lost`, preserves the database binding and uses ordinary failover.
 The release gate includes a genuinely lost current segment whose keeper roster overlaps a sealed predecessor. link:https://github.com/bijectionhq/rtdb/commit/dc43d0ba5516fe44550ac546f7a99424ae59895a[Reachable-quorum loss refusal]
 The loss successor stays parked until its predecessor's checked `End` names it.
-Its retained birth root and the lineage edge record which database it succeeds. link:https://github.com/bijectionhq/rtdb/commit/6c34225bd0[Loss successor identity]
+The paired lineage manifests record which database it succeeds and retain that link after the successor's birth root is collected. link:https://github.com/bijectionhq/rtdb/commit/590b60a9a839cc5815c637ffa7085652b2e49e00[Loss successor identity]
 The newer Logkeeper contract can admit the latest durable flush root using the lost segment writer's seal over its committed position and chain.
 RTDB's adapter must carry that witness before the release gate can authenticate the newer root through the loss declaration. link:https://github.com/bijectionhq/logkeeper/commit/c51d4f1b228972960cab7090677fe4807866ffe0[Durable loss basis]
 In default mode the evidence is a verified checkpoint or backup.
