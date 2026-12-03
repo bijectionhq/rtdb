@@ -4,7 +4,7 @@ use arrow_array::Array;
 use rtdb_format::term_directory;
 use rtdb_format::log::proto::{SourceReceipt, TermDirectoryRoot};
 use rtdb_query::ObjectPageStore;
-use rtdb_format::{Retirement, entity_history::forward_owner, keys::{TableSlug, TrieKey}, log::proto::{ArtefactRecord, SearchRun, SearchRunChange}};
+use rtdb_format::{Retirement, entity_history::forward_owner, keys::{ArtefactId, TableSlug, TrieKey}, log::proto::{ArtefactRecord, SearchRun, SearchRunChange}};
 use rtdb_index::{PartitionValue, Snapshot, StagedDerived, TrieCatalog, catalog::Decision};
 use rtdb_maintenance::{ArtefactDefinition, ArtefactPublisher, HistoryCoverage, HistoryRead, HistoryRow, SnapshotSource, input::download};
 use rtdb_storage::{HeldView, IoRegion, ObjectKey};
@@ -194,11 +194,11 @@ pub(super) fn revision_of(analyzer: rtdb_text::Analyzer, tokens: &arrow_array::S
     digest.finalize().into()
 }
 
-pub(crate) fn history_id(definition: &SearchDefinition) -> String {
-    format!("{}h", definition.artefact_id_for(LOGICAL_FORMAT_VERSION))
+pub(crate) fn history_id(definition: &SearchDefinition) -> ArtefactId {
+    definition.artefact_id_for(LOGICAL_FORMAT_VERSION).suffixed("h")
 }
 
-pub(crate) fn run_identity(slug: &TableSlug, definition: &str, version: i64, blocks: &[i64], rebuild: i64, allocation: &[u8]) -> String {
+pub(crate) fn run_identity(slug: &TableSlug, definition: &ArtefactId, version: i64, blocks: &[i64], rebuild: i64, allocation: &[u8]) -> String {
     let base = format!("logical-search/{slug}/{definition}/{version}/{blocks:?}/{rebuild}", slug = slug.as_str());
     if allocation.is_empty() { base } else { format!("{base}/{allocation:02x?}") }
 }
@@ -206,7 +206,7 @@ pub(crate) fn run_identity(slug: &TableSlug, definition: &str, version: i64, blo
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct LogicalIndex {
     table: TableRef,
-    id: String,
+    id: ArtefactId,
     version: i64,
     analyzer: rtdb_text::Analyzer,
 }
@@ -222,11 +222,11 @@ impl LogicalIndex {
     }
 
     pub fn from_history(definition: &ArtefactDefinition, analyzer: rtdb_text::Analyzer) -> Self {
-        Self { table: definition.table.clone(), id: definition.id.trim_end_matches('w').to_owned(), version: definition.version, analyzer }
+        Self { table: definition.table.clone(), id: ArtefactId::new(definition.id.ordinal, definition.id.encoding.trim_end_matches('w')), version: definition.version, analyzer }
     }
 
     fn owns(&self, run: &SearchRun) -> bool {
-        run.definition_id() == self.id && run.definition_version() == self.version
+        run.names(&self.id) && run.definition_version() == self.version
     }
 
     fn records<'a>(&self, snapshot: &'a Snapshot) -> Vec<&'a SearchRun> {
@@ -341,7 +341,7 @@ impl SearchBuilder {
         if !self.can_stage_logical().await? { return Ok(None); }
         let view = snapshot.snapshot();
         let seal = view.iter_segments(&index.table).next().cloned().map(|segment| (view.clone(), segment));
-        let history_id = format!("{}w", index.id);
+        let history_id = index.id.suffixed("w");
         let (columns, _) = self.columns.lock().get(&(index.table.clone(), history_id, index.version)).cloned()
             .ok_or_else(|| fault("Logical search definition has no fields"))?;
         let entry = view.table_entry(&index.table).ok_or_else(|| fault("Logical search table has no slug"))?;
@@ -544,7 +544,7 @@ impl SearchBuilder {
         let mut covered = before.iter().copied().filter(|run| !is_replaced(run))
             .map(|run| run.identity()).collect::<Result<Vec<_>>>()?;
         if let Some((run, _)) = added { covered.push(run.identity()?); }
-        Ok((TermDirectoryRoot { definition_id: Some(index.id.clone()), definition_version: Some(index.version),
+        Ok((TermDirectoryRoot { definition_ordinal: Some(index.id.ordinal), encoding: Some(index.id.encoding.clone()), definition_version: Some(index.version),
             root: Some(root.as_ref().map_or_else(Vec::new, |root| root.encode())), runs: Some(runs as i64),
             run_set: Some(term_directory::run_set(covered).to_vec()) }, basis))
     }
@@ -597,7 +597,7 @@ impl SearchBuilder {
         let mut dropped = Vec::new();
         for table in snapshot.trie_catalog().tables() {
             let runs = snapshot.trie_catalog().search_runs(table).filter(|run| !definitions.iter().any(|definition| definition.table == *table
-                && LogicalIndex::supports(definition) && definition.artefact_id_for(LOGICAL_FORMAT_VERSION) == run.definition_id()
+                && LogicalIndex::supports(definition) && run.names(&definition.artefact_id_for(LOGICAL_FORMAT_VERSION))
                 && definition.version == run.definition_version())).map(run_object).collect::<Result<Vec<_>>>()?;
             if !runs.is_empty() { dropped.push((table.clone(), runs)); }
         }
@@ -787,7 +787,7 @@ impl SearchBuilder {
             let target = snapshot.trie_catalog().search_runs(&table).find(|run| run.identity().is_ok_and(|digest| digest == id));
             let Some(target) = target else { self.runtime.clear_run(&self.database, &table, id); continue; };
             let Some(definition) = definitions.iter().find(|definition| definition.table == table
-                && definition.version == target.definition_version() && definition.artefact_id_for(LOGICAL_FORMAT_VERSION) == target.definition_id()) else {
+                && definition.version == target.definition_version() && target.names(&definition.artefact_id_for(LOGICAL_FORMAT_VERSION))) else {
                 self.runtime.clear_run(&self.database, &table, id);
                 continue;
             };
@@ -952,7 +952,7 @@ impl SearchBuilder {
 #[allow(clippy::too_many_arguments)]
 fn describe_run(index: &LogicalIndex, blocks: Vec<i64>, rebuild: i64, source_rows: i64, has_erases: bool, locator: EncodedTreeLocator,
     digest: [u8; 32], allocation: [u8; 16], source_receipt: Option<SourceReceipt>) -> SearchRun {
-    SearchRun { definition_id: Some(index.id.clone()), definition_version: Some(index.version), blocks,
+    SearchRun { definition_ordinal: Some(index.id.ordinal), encoding: Some(index.id.encoding.clone()), definition_version: Some(index.version), blocks,
         digest: Some(digest.to_vec()), locator: Some(locator.text.into_bytes()), file_size: Some(locator.length as i64),
         publication: None, rebuild: (rebuild > 0).then_some(rebuild), source_rows: Some(source_rows),
         has_erases: has_erases.then_some(true), allocation: Some(allocation.to_vec()), source_receipt, object: None }
@@ -1224,7 +1224,7 @@ mod tests {
     fn recorded_run(index: &LogicalIndex, block: i64) -> SearchRun {
         let mut digest = vec![0; 32];
         digest[..8].copy_from_slice(&block.to_be_bytes());
-        SearchRun { definition_id: Some(index.id.clone()), definition_version: Some(index.version),
+        SearchRun { definition_ordinal: Some(index.id.ordinal), encoding: Some(index.id.encoding.clone()), definition_version: Some(index.version),
             blocks: vec![block], digest: Some(digest), file_size: Some(1), locator: Some(vec![1]),
             source_rows: Some(1), ..Default::default() }
     }
@@ -1263,7 +1263,7 @@ mod tests {
 
     #[test]
     fn unmergeable_pairs_belong_to_one_definition_generation() {
-        let index = LogicalIndex { table: TableRef::new("public", "docs"), id: "docsf16".into(), version: 1, analyzer: rtdb_text::Analyzer::Simple };
+        let index = LogicalIndex { table: TableRef::new("public", "docs"), id: ArtefactId::new(16_390, "f16"), version: 1, analyzer: rtdb_text::Analyzer::Simple };
         let mut inputs = [0, 1].map(|block| (index.table.clone(), recorded_run(&index, block)));
         let pair = inputs.each_ref().map(|(_, run)| run.identity().unwrap());
         let published = replay_partition(&mut inputs, 1);
@@ -1272,7 +1272,7 @@ mod tests {
 
         let other_generations = [
             LogicalIndex { table: TableRef::new("public", "other"), ..index.clone() },
-            LogicalIndex { id: "otherf16".into(), ..index.clone() },
+            LogicalIndex { id: ArtefactId::new(16_391, "f16"), ..index.clone() },
             LogicalIndex { version: 2, ..index.clone() },
         ];
         for other in &other_generations {
@@ -1288,7 +1288,7 @@ mod tests {
     #[tokio::test]
     async fn rejected_search_repair_stays_suspect_while_another_definition_repairs() {
         let builder = replay_builder(&[StoredOperation::Erase]);
-        let definitions = ["a_docs", "z_docs"].map(|name| SearchDefinition { name: name.into(), table: TableRef::new("public", name),
+        let definitions = ["a_docs", "z_docs"].map(|name| SearchDefinition { name: name.into(), ordinal: 16_390, table: TableRef::new("public", name),
             columns: vec!["body".into()], analyzer: rtdb_text::Analyzer::Simple, version: 1, history: true });
         let mut inputs = definitions.each_ref().map(|definition| {
             let index = LogicalIndex::of(definition);
@@ -1322,7 +1322,7 @@ mod tests {
     async fn mixed_search_run_merge_replays_and_receipts_the_complete_union() {
         let events = ["repaired text", "sealed text"].map(|body| StoredOperation::Put(StructFields::from([("body".into(), Value::Utf8(body.into()))])));
         let builder = replay_builder(&events);
-        let index = LogicalIndex { table: TableRef::new("public", "docs"), id: "docsf16".into(), version: 1, analyzer: rtdb_text::Analyzer::Simple };
+        let index = LogicalIndex { table: TableRef::new("public", "docs"), id: ArtefactId::new(16_390, "f16"), version: 1, analyzer: rtdb_text::Analyzer::Simple };
         let prior = SourceReceipt { lineage: Some("native/journal".into()), checkpoint_boundary: Some(-1), suffix_through: Some(5),
             table: Some(index.table.schema_and_table()), shard_range: Some(rtdb_format::search_manifest::FULL_SHARD_RANGE.to_vec()),
             source_rows: Some(1), erase_frontier_digest: Some(Sha256::digest([]).to_vec()), blocks: vec![0], ..Default::default() };
@@ -1369,7 +1369,7 @@ mod tests {
         let events = ["repaired text", "sealed text"].map(|body| StoredOperation::Put(StructFields::from([("body".into(), Value::Utf8(body.into()))])));
         let source = Arc::new(RecordedReplay(TableReplay(replay_batches(&events)), Default::default()));
         let builder = builder(Arc::new(MemoryStore::default())).with_history(Some(source.clone()));
-        let index = LogicalIndex { table: TableRef::new("public", "docs"), id: "docsf16".into(), version: 1, analyzer: rtdb_text::Analyzer::Simple };
+        let index = LogicalIndex { table: TableRef::new("public", "docs"), id: ArtefactId::new(16_390, "f16"), version: 1, analyzer: rtdb_text::Analyzer::Simple };
         let prior = SourceReceipt { lineage: Some("native/another-journal".into()), checkpoint_boundary: Some(-1), suffix_through: Some(5),
             table: Some(index.table.schema_and_table()), shard_range: Some(rtdb_format::search_manifest::FULL_SHARD_RANGE.to_vec()),
             source_rows: Some(1), erase_frontier_digest: Some(Sha256::digest([]).to_vec()), blocks: vec![0], ..Default::default() };
@@ -1396,7 +1396,7 @@ mod tests {
     async fn unmergeable_overflow_rotates_replays_across_ordered_sweeps() {
         let source = Arc::new(RecordedReplay(TableReplay(Vec::new()), Default::default()));
         let builder = builder(Arc::new(MemoryStore::default())).with_history(Some(source.clone()));
-        let index = LogicalIndex { table: TableRef::new("public", "docs"), id: "docsf16".into(), version: 1, analyzer: rtdb_text::Analyzer::Simple };
+        let index = LogicalIndex { table: TableRef::new("public", "docs"), id: ArtefactId::new(16_390, "f16"), version: 1, analyzer: rtdb_text::Analyzer::Simple };
         let last = MAX_UNMERGEABLE_PAIRS as i64 + 1;
         let mut inputs = (0..=last).map(|block| {
             let mut run = recorded_run(&index, block);
@@ -1424,7 +1424,7 @@ mod tests {
 
     #[tokio::test]
     async fn unmergeable_pair_is_removed_when_either_input_retires() {
-        let index = LogicalIndex { table: TableRef::new("public", "docs"), id: "docsf16".into(), version: 1, analyzer: rtdb_text::Analyzer::Simple };
+        let index = LogicalIndex { table: TableRef::new("public", "docs"), id: ArtefactId::new(16_390, "f16"), version: 1, analyzer: rtdb_text::Analyzer::Simple };
         let runs = [0, 1].map(|block| recorded_run(&index, block));
         let pair = runs.each_ref().map(|run| run.identity().unwrap());
 
@@ -1448,7 +1448,7 @@ mod tests {
 
     #[test]
     fn unmergeable_pairs_are_bounded_across_generations() {
-        let index = LogicalIndex { table: TableRef::new("public", "docs"), id: "docsf16".into(), version: 1, analyzer: rtdb_text::Analyzer::Simple };
+        let index = LogicalIndex { table: TableRef::new("public", "docs"), id: ArtefactId::new(16_390, "f16"), version: 1, analyzer: rtdb_text::Analyzer::Simple };
         let second_index = LogicalIndex { version: 2, ..index.clone() };
         let pair = |value: usize| {
             let mut right = [0; 32];
@@ -1475,7 +1475,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_new_run_publishes_on_its_own_source_trie_under_a_fresh_object() {
-        let index = LogicalIndex { table: TableRef::new("public", "docs"), id: "bodyf16".into(), version: 1, analyzer: rtdb_text::Analyzer::Simple };
+        let index = LogicalIndex { table: TableRef::new("public", "docs"), id: ArtefactId::new(16_390, "f16"), version: 1, analyzer: rtdb_text::Analyzer::Simple };
         let published = published_partition(&BTreeSet::from([index.table.clone()]), &mut [], 1);
         let builder = builder(Arc::new(MemoryStore::default()));
         let planned = published.partition.value();
@@ -1558,7 +1558,7 @@ mod tests {
         let local = LocalStore::open(directory.path()).unwrap();
         assert!(!builder(Arc::new(local)).can_stage_logical().await.unwrap());
         let local = LocalStore::open(directory.path()).unwrap().with_catalog_ledger(StorageEpoch(0));
-        let index = LogicalIndex { table: TableRef::new("public", "docs"), id: "docsf16".into(), version: 1, analyzer: rtdb_text::Analyzer::Simple };
+        let index = LogicalIndex { table: TableRef::new("public", "docs"), id: ArtefactId::new(16_390, "f16"), version: 1, analyzer: rtdb_text::Analyzer::Simple };
         let slug = TableSlug::recorded("public$docs").unwrap();
         for builder in [builder(Arc::new(local)), builder(Arc::new(MemoryStore::default()))] {
             assert!(builder.can_stage_logical().await.unwrap());

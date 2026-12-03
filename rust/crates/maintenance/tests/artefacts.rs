@@ -5,7 +5,7 @@ use rtdb_format::log::proto::{ArtefactRecord, ArtefactScope};
 use rtdb_index::{CatalogTrie, DerivedPublisher, PartitionState, PartitionValue, TableCatalog, TrieCatalog, TrieState,
     catalog::{BoundedCatalog, Decision, PageCache}, fold_meta::FoldMeta};
 use rtdb_format::PublishRecord;
-use rtdb_format::keys::{ArtefactOwner, TableSlug, TrieKey};
+use rtdb_format::keys::{ArtefactId, ArtefactOwner, TableSlug, TrieKey};
 use rtdb_maintenance::{ArtefactBuilder, ArtefactDefinition, ArtefactDriver, ArtefactJob, SnapshotSource, available_artefact_jobs, retired_artefacts, stray_artefacts};
 use rtdb_storage::{ObjectKey, ObjectStore};
 use rtdb_trie::TrieConfig;
@@ -18,8 +18,9 @@ fn trie(key: &str, size: i64) -> CatalogTrie {
     trie.state = TrieState::Live;
     trie
 }
-fn definition(id: &str) -> ArtefactDefinition { ArtefactDefinition { table: table(), kind: "search".into(), id: id.into(), version: 1, historical: true, group_bytes: None, packed: false } }
-fn record(id: &str) -> ArtefactRecord { ArtefactRecord { kind: Some("search".into()), definition_id: Some(id.into()), definition_version: Some(1), stats: None, scope: None, file_size: None, published_version: None, pack_members: Vec::new() } }
+fn aid(encoding: &str) -> ArtefactId { ArtefactId::new(16_390, encoding) }
+fn definition(id: &str) -> ArtefactDefinition { ArtefactDefinition { table: table(), kind: "search".into(), id: aid(id), version: 1, historical: true, group_bytes: None, packed: false } }
+fn record(id: &str) -> ArtefactRecord { ArtefactRecord { kind: Some("search".into()), definition_ordinal: Some(16_390), encoding: Some(id.into()), definition_version: Some(1), stats: None, scope: None, file_size: None, published_version: None, pack_members: Vec::new() } }
 fn catalog() -> TrieCatalog {
     let mut catalog = TrieCatalog::new(100).unwrap();
     for (key, size) in [("l00-rc-b00", 10), ("l01-rc-b00", 10), ("l01-r20200106-b00", 10), ("l02-rc-p0-b00", 100), ("l02-rc-p1-b00", 100), ("l02-rc-p2-b00", 100), ("l02-rc-p3-b00", 100), ("l01-rc-b01", 10), ("l00-rc-b02", 10)] {
@@ -27,7 +28,7 @@ fn catalog() -> TrieCatalog {
     }
     catalog
 }
-fn keys(jobs: &[ArtefactJob]) -> Vec<String> { jobs.iter().map(|job| format!("{}:{}", job.definition.id, job.owner)).collect() }
+fn keys(jobs: &[ArtefactJob]) -> Vec<String> { jobs.iter().map(|job| format!("{}:{}", job.definition.id.encoding, job.owner)).collect() }
 
 #[test]
 fn settled_live_tries_lacking_an_artefact_become_jobs_current_side_and_higher_levels_first() {
@@ -61,7 +62,7 @@ impl ArtefactBuilder for Builder {
     async fn build_derived(&self, job: &ArtefactJob, _: rtdb_maintenance::ArtefactSource<'_>, _: &Arc<PartitionValue>, _: Pos,
         _: &dyn DerivedPublisher, _: &CancellationToken) -> Result<Decision> {
         self.built.lock().unwrap().push(job.clone());
-        self.state.add_artefacts(&job.definition.table, job.tries().into_iter().map(|trie| (trie, record(&job.definition.id))).collect());
+        self.state.add_artefacts(&job.definition.table, job.tries().into_iter().map(|trie| (trie, record(&job.definition.id.encoding))).collect());
         Ok(Decision::Applied)
     }
 }
@@ -142,7 +143,7 @@ fn a_stray_is_an_unrecorded_object_of_a_settled_definition_no_longer_in_force_un
     let slug = TableSlug::recorded("public$docs").unwrap();
     let live = "l02-rc-p0-b00".parse().unwrap();
     let catalog = catalog().with_artefacts(&table(), [(live, record("body"))]);
-    let object = |trie: &str, kind: &str, id: &str, version: i64| ObjectKey::new(slug.artefact_key(&trie.parse().unwrap(), kind, id, version).unwrap()).unwrap();
+    let object = |trie: &str, kind: &str, id: &str, version: i64| ObjectKey::new(slug.artefact_key(&trie.parse().unwrap(), kind, &aid(id), version).unwrap()).unwrap();
     let in_force = ArtefactDefinition { version: 5, ..definition("title") };
     let listed = [
         object("l02-rc-p0-b00", "search", "body", 1),
@@ -206,7 +207,7 @@ fn a_pack_can_replace_existing_singletons_with_live_primaries_from_different_blo
     let packed = catalog.with_artefacts(&table(), job.tries().into_iter().map(|trie| (trie, pack.clone())));
     for member in job.tries() {
         let trie = packed.trie(&table(), &member).unwrap();
-        let recorded = trie.artefact("search", "body", 1).unwrap();
+        let recorded = trie.artefact("search", &aid("body"), 1).unwrap();
         assert_eq!(ArtefactOwner::of(&member, recorded).unwrap(), job.owner);
     }
 }
@@ -215,7 +216,7 @@ fn a_pack_can_replace_existing_singletons_with_live_primaries_from_different_blo
 fn a_group_stray_is_an_unrecorded_group_object_of_a_retired_definition_with_a_live_member() {
     let slug = TableSlug::recorded("public$docs").unwrap();
     let group = |key: &str| ArtefactOwner::Group(key.parse::<TrieKey>().unwrap().part_group().unwrap());
-    let object = |owner: &ArtefactOwner, id: &str| ObjectKey::new(slug.owner_artefact_key(owner, "search", id, 1).unwrap()).unwrap();
+    let object = |owner: &ArtefactOwner, id: &str| ObjectKey::new(slug.owner_artefact_key(owner, "search", &aid(id), 1).unwrap()).unwrap();
     let live = group("l02-rc-p0-b00");
     let listed = [object(&live, "body"), object(&live, "title"), object(&group("l02-rc-p0-b05"), "title")];
     let recorded = catalog().with_artefacts(&table(), live.tries().into_iter().map(|trie| (trie, group_record("body"))));
@@ -271,7 +272,7 @@ async fn an_idle_pass_retires_the_derived_files_of_a_definition_that_left_force_
     let state = headed(PartitionValue::loaded(catalog, tables, Some(flushed), TrieConfig::default(), rtdb_types::LineageKeys::for_tests()));
     let slug = state.value().snapshot().table_entry(&table()).unwrap().slug.clone();
     let store: Arc<dyn ObjectStore> = Arc::new(rtdb_storage::MemoryStore::default());
-    let stray = ObjectKey::new(slug.artefact_key(&live, "search", "gone", 1).unwrap()).unwrap();
+    let stray = ObjectKey::new(slug.artefact_key(&live, "search", &aid("gone"), 1).unwrap()).unwrap();
     store.put(&stray, bytes::Bytes::from_static(b"stray")).await.unwrap();
 
     let publisher = Arc::new(Recording::default());
@@ -284,7 +285,7 @@ async fn an_idle_pass_retires_the_derived_files_of_a_definition_that_left_force_
     running.await.unwrap().unwrap();
 
     let published = publisher.0.lock().unwrap().clone();
-    let retirement = rtdb_format::Retirement::Version { kind: "search".into(), definition: "title".into(), version: 1 };
+    let retirement = rtdb_format::Retirement::Version { kind: "search".into(), definition: aid("title"), version: 1 };
     assert_eq!(published.iter().map(|record| record.retirements().to_vec()).collect::<Vec<_>>(), [vec![retirement]],
         "one retirement, of the version no longer in force");
     assert!(store.list(Some(&ObjectKey::new(slug.artefacts_prefix()).unwrap())).await.unwrap().is_empty(), "the stray is swept");

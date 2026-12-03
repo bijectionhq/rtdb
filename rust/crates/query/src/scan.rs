@@ -5801,7 +5801,7 @@ mod tests {
         let (state, table, events, store, _) = persisted_page_fixture().await;
         let value = state.value();
         assert!(value.trie_catalog().iter_tries(&table).all(|trie| trie.artefact(rtdb_format::entity_history::KIND,
-            rtdb_format::entity_history::ID, rtdb_format::entity_history::VERSION).is_none()));
+            &rtdb_format::entity_history::id(), rtdb_format::entity_history::VERSION).is_none()));
         let (mut scan, execution, _) = descriptor_scan(state.value().snapshot(), table, Arc::new(BufferPool::new(store, 1 << 20)));
         let at = |micros| TemporalFilter::At(Expr::Literal(Value::Timestamp { value: micros, unit: rtdb_types::TimeUnit::Microsecond, timezone: Some("UTC".into()) }));
         (scan.valid_time, scan.system_time) = (at(150), at(150));

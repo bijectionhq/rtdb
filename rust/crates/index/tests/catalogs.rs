@@ -110,8 +110,10 @@ fn a_tables_objects_are_keyed_by_its_first_oid_and_never_by_its_name() {
     assert_eq!(renewed.entry(&dotted).unwrap().slug, catalog.entry(&dotted).unwrap().slug, "a renewed oid keeps the table's objects where they are");
 }
 
-fn artefact(definition_id: &str, version: i64, stats: u8) -> rtdb_format::log::proto::ArtefactRecord {
-    rtdb_format::log::proto::ArtefactRecord { kind: Some("search".into()), definition_id: Some(definition_id.into()), definition_version: Some(version), stats: Some(vec![stats]), scope: None, file_size: None, published_version: None, pack_members: Vec::new() }
+const BODY: u32 = 16_390;
+
+fn artefact(ordinal: u32, version: i64, stats: u8) -> rtdb_format::log::proto::ArtefactRecord {
+    rtdb_format::log::proto::ArtefactRecord { kind: Some("search".into()), definition_ordinal: Some(ordinal), encoding: Some("f16".into()), definition_version: Some(version), stats: Some(vec![stats]), scope: None, file_size: None, published_version: None, pack_members: Vec::new() }
 }
 
 #[test]
@@ -119,26 +121,27 @@ fn a_trie_keeps_the_first_artefact_per_definition_version_and_unknown_tries_take
     let catalog = apply(&[("l01-rc-b00", 30)]);
     let key = "l01-rc-b00".parse().unwrap();
     let recorded = catalog.with_artefacts(&table(), [
-        (key, artefact("body", 1, 1)),
-        ("l01-rc-b00".parse().unwrap(), artefact("body", 1, 2)),
-        ("l01-rc-b00".parse().unwrap(), artefact("body", 2, 3)),
-        ("l01-rc-b07".parse().unwrap(), artefact("body", 1, 4)),
+        (key, artefact(BODY, 1, 1)),
+        ("l01-rc-b00".parse().unwrap(), artefact(BODY, 1, 2)),
+        ("l01-rc-b00".parse().unwrap(), artefact(BODY, 2, 3)),
+        ("l01-rc-b07".parse().unwrap(), artefact(BODY, 1, 4)),
     ]);
     let tries = recorded.all_tries(&table());
     let [trie] = tries.as_slice() else { panic!("one trie expected, got {tries:?}") };
-    assert_eq!(trie.artefacts, vec![artefact("body", 1, 1), artefact("body", 2, 3)]);
-    assert_eq!(trie.artefact("search", "body", 2), Some(&artefact("body", 2, 3)));
-    assert!(trie.artefact("search", "title", 1).is_none());
-    assert!(recorded.with_artefacts(&TableRef::new("public", "other"), [("l01-rc-b00".parse().unwrap(), artefact("body", 1, 1))]).all_tries(&TableRef::new("public", "other")).is_empty());
+    assert_eq!(trie.artefacts, vec![artefact(BODY, 1, 1), artefact(BODY, 2, 3)]);
+    assert_eq!(trie.artefact("search", &rtdb_format::keys::ArtefactId::new(BODY, "f16"), 2), Some(&artefact(BODY, 2, 3)));
+    assert!(trie.artefact("search", &rtdb_format::keys::ArtefactId::new(BODY + 1, "f16"), 1).is_none(),
+        "an index recreated under a fresh ordinal does not read the dropped one's files, whatever its version");
+    assert!(recorded.with_artefacts(&TableRef::new("public", "other"), [("l01-rc-b00".parse().unwrap(), artefact(BODY, 1, 1))]).all_tries(&TableRef::new("public", "other")).is_empty());
 }
 
 #[test]
 fn removing_an_artefact_drops_its_record_whatever_its_stats_and_leaves_the_rest() {
     let key: rtdb_format::keys::TrieKey = "l01-rc-b00".parse().unwrap();
-    let recorded = apply(&[("l01-rc-b00", 30)]).with_artefacts(&table(), [(key.clone(), artefact("body", 1, 1)), (key.clone(), artefact("body", 2, 2))]);
-    let removed = recorded.without_artefacts(&table(), [(key.clone(), artefact("body", 1, 7)), (key.clone(), artefact("title", 1, 1)), ("l01-rc-b07".parse().unwrap(), artefact("body", 2, 2))]);
-    assert_eq!(removed.all_tries(&table())[0].artefacts, vec![artefact("body", 2, 2)]);
-    assert_eq!(removed.without_artefacts(&table(), [(key, artefact("body", 1, 1))]).all_tries(&table()), removed.all_tries(&table()), "removing an absent record changes nothing");
+    let recorded = apply(&[("l01-rc-b00", 30)]).with_artefacts(&table(), [(key.clone(), artefact(BODY, 1, 1)), (key.clone(), artefact(BODY, 2, 2))]);
+    let removed = recorded.without_artefacts(&table(), [(key.clone(), artefact(BODY, 1, 7)), (key.clone(), artefact("title", 1, 1)), ("l01-rc-b07".parse().unwrap(), artefact(BODY, 2, 2))]);
+    assert_eq!(removed.all_tries(&table())[0].artefacts, vec![artefact(BODY, 2, 2)]);
+    assert_eq!(removed.without_artefacts(&table(), [(key, artefact(BODY, 1, 1))]).all_tries(&table()), removed.all_tries(&table()), "removing an absent record changes nothing");
 }
 
 

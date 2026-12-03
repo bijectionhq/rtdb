@@ -19,7 +19,7 @@ pub mod visibility;
 pub use catalog::{BoundedCatalog, TableCatalog, TableMeta, absent_type, declare_column_types, merge_column_types};
 pub use head::{Cut, HeadState};
 pub use lineage_erasures::{ErasedIids, LineageErasures};
-pub use live::{BlockPages, FrozenLive, IndexBatch, LiveBatch, LiveIndex, LiveRowLineage, LiveRowProof, LiveTable, LocatedRows, PreparedSearchDelta, RowSource, SearchDelta, ServingSearch, StagedWrite, TableWrite, TransactionBuffer};
+pub use live::{DEFINITION_ORDINAL, holds_definitions, BlockPages, FrozenLive, IndexBatch, LiveBatch, LiveIndex, LiveRowLineage, LiveRowProof, LiveTable, LocatedRows, PreparedSearchDelta, RowSource, SearchDelta, ServingSearch, StagedWrite, TableWrite, TransactionBuffer};
 pub use partition::{PartitionState, PartitionValue, PreparedWrite, TrieCollection};
 pub use rtdb_types::CatalogCut;
 pub use snapshot::{OwnedRoutingInventory, Snapshot};

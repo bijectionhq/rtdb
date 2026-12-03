@@ -979,10 +979,10 @@ mod tests {
 
         let slug = TableSlug::recorded("docs")?;
         let mut run = SearchRun {
-            definition_id: Some("docs-f16".into()), definition_version: Some(1), blocks: vec![0],
+            definition_ordinal: Some(16_390), encoding: Some("docs-f16".into()), definition_version: Some(1), blocks: vec![0],
             source_rows: Some(1), ..Default::default()
         };
-        let identity = crate::lane::run_identity(&slug, run.definition_id(), run.definition_version(), &run.blocks, run.rebuild(), run.allocation());
+        let identity = crate::lane::run_identity(&slug, &run.artefact_id(), run.definition_version(), &run.blocks, run.rebuild(), run.allocation());
         let rows = vec![SearchRow {
             position: None, identity: None, iid: [1; 16], system_from: 1, valid_from: 0, valid_to: i64::MAX,
             op: EventOp::Put, values: vec![Some(tokens("invoice"))],

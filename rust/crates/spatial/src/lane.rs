@@ -194,7 +194,8 @@ impl Builder {
             length: u64::try_from(size).map_err(fault)?,
             record: ArtefactRecord {
                 kind: Some(definition::KIND.into()),
-                definition_id: Some(job.definition.id.clone()),
+                definition_ordinal: Some(job.definition.id.ordinal),
+                encoding: Some(job.definition.id.encoding.clone()),
                 definition_version: Some(job.definition.version),
                 stats: Some(root),
                 scope: None,

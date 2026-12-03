@@ -251,7 +251,7 @@ impl Derivation {
 /// or the one derived file stored under an object name, as when a merge replaces its input runs with its output.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Retirement {
-    Version { kind: String, definition: String, version: u64 },
+    Version { kind: String, definition: crate::keys::ArtefactId, version: u64 },
     File(kernel::ObjectName),
 }
 
@@ -269,16 +269,16 @@ impl Retirement {
     pub fn of(record: &proto::ArtefactRecord) -> Option<Self> {
         Some(Self::Version {
             kind: record.kind().to_owned(),
-            definition: record.definition_id().to_owned(),
+            definition: record.artefact_id(),
             version: u64::try_from(record.definition_version()).ok()?,
         })
     }
 
     fn try_from_wire(wire: &publication::DerivedRetirement) -> Result<Self> {
-        match (wire.file.clone(), &wire.kind, &wire.definition, wire.version) {
-            (Some(file), None, None, None) => Ok(Self::File(file.try_into()?)),
-            (None, Some(kind), Some(definition), Some(version)) =>
-                Ok(Self::Version { kind: kind.clone(), definition: definition.clone(), version }),
+        match (wire.file.clone(), &wire.kind, wire.definition_ordinal, &wire.encoding, wire.version) {
+            (Some(file), None, None, None, None) => Ok(Self::File(file.try_into()?)),
+            (None, Some(kind), Some(ordinal), Some(encoding), Some(version)) if !encoding.is_empty() =>
+                Ok(Self::Version { kind: kind.clone(), definition: crate::keys::ArtefactId::new(ordinal, encoding.clone()), version }),
             _ => Err(invalid_publication("A retirement names neither exactly a definition version nor exactly a file")),
         }
     }
@@ -288,7 +288,8 @@ impl From<&Retirement> for publication::DerivedRetirement {
     fn from(retirement: &Retirement) -> Self {
         match retirement {
             Retirement::Version { kind, definition, version } => Self {
-                kind: Some(kind.clone()), definition: Some(definition.clone()), version: Some(*version), file: None,
+                kind: Some(kind.clone()), definition_ordinal: Some(definition.ordinal), encoding: Some(definition.encoding.clone()),
+                version: Some(*version), file: None,
             },
             Retirement::File(name) => Self { file: Some((*name).into()), ..Default::default() },
         }
@@ -608,7 +609,7 @@ mod tests {
     fn derived_file(seq: u64) -> publication::DerivedFile {
         publication::DerivedFile {
             object: Some(publication::PhysicalObject { sealed: None, name: Some(name(seq).into()), sha256: Some(vec![9; 32]), length: Some(16), version: None }),
-            metadata: Some(proto::ArtefactRecord { kind: Some("spatial".into()), definition_id: Some("geo".into()), definition_version: Some(1),
+            metadata: Some(proto::ArtefactRecord { kind: Some("spatial".into()), definition_ordinal: Some(16_390), encoding: Some("f3".into()), definition_version: Some(1),
                 ..Default::default() }),
         }
     }
@@ -706,7 +707,7 @@ mod tests {
     #[test]
     fn a_retirement_round_trips_and_refuses_outputs_a_repeated_version_or_a_file_of_a_version_it_retires() {
         let table = 7;
-        let geo = |version| Retirement::Version { kind: "spatial".into(), definition: "geo".into(), version };
+        let geo = |version| Retirement::Version { kind: "spatial".into(), definition: crate::keys::ArtefactId::new(16_390, "f3"), version };
         let record = derived_retirement(table, Pos(6), vec![geo(1)], Vec::new()).unwrap();
         let decoded = PublishRecord::try_from(proto::Publication::decode(proto::Publication::from(&record).encode_to_vec().as_slice()).unwrap()).unwrap();
         assert_eq!(decoded, record);
@@ -734,7 +735,7 @@ mod tests {
         assert!(derived_retirement(table, Pos(6), vec![Retirement::File(name(40))], vec![(name(7), vec![derived_file(40)])]).is_err(),
             "a publication does not retire the file it adds");
         let both = publication::DerivedRetirement { file: Some(name(40).into()),
-            ..publication::DerivedRetirement::from(&Retirement::Version { kind: "spatial".into(), definition: "geo".into(), version: 1 }) };
+            ..publication::DerivedRetirement::from(&Retirement::Version { kind: "spatial".into(), definition: crate::keys::ArtefactId::new(16_390, "f3"), version: 1 }) };
         assert!(PublishRecord::try_from(proto::Publication { retirements: vec![both], ..proto::Publication::from(&merge) }).is_err());
     }
 

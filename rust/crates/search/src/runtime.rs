@@ -55,7 +55,7 @@ type DefinitionKey = (String, Vec<(Option<(i64, i64)>, Option<i64>)>);
 
 /// A recorded search file a scan could not read, awaiting the lane's check; its owner is the trie or partition group the file was built over.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Suspect { pub database: String, pub table: rtdb_types::TableRef, pub owner: rtdb_format::keys::ArtefactOwner, pub artefact_id: String, pub version: i64 }
+pub struct Suspect { pub database: String, pub table: rtdb_types::TableRef, pub owner: rtdb_format::keys::ArtefactOwner, pub artefact_id: rtdb_format::keys::ArtefactId, pub version: i64 }
 
 fn visit_live_rows<'a>(segment: &'a rtdb_index::LiveTable, from: u32, to: u32, column: &str,
     mut visit: impl FnMut(u32, &PutTextColumn<'a>, usize) -> Result<bool>) -> Result<bool> {
@@ -582,7 +582,7 @@ pub struct SearchRuntime {
     match_residency: Arc<MemoryBudget>,
     suspects: Mutex<std::collections::BTreeSet<Suspect>>,
     suspect_runs: Mutex<BTreeSet<(String, rtdb_types::TableRef, [u8; 32])>>,
-    suspect_term_directories: Mutex<BTreeSet<(String, rtdb_types::TableRef, String, i64)>>,
+    suspect_term_directories: Mutex<BTreeSet<(String, rtdb_types::TableRef, rtdb_format::keys::ArtefactId, i64)>>,
     reported: Mutex<BTreeMap<String, Arc<tokio::sync::Notify>>>,
 }
 
@@ -760,7 +760,7 @@ impl SearchRuntime {
         let (locator, inline) = std::str::from_utf8(run.locator()).ok().and_then(crate::file::TreeLocator::decode_route_with_inline)
             .filter(|(locator, _)| locator.format() == crate::file::LOGICAL_FORMAT_VERSION && locator.length == run.file_size() as u64)
             .ok_or_else(|| corrupt_file("Search run has no matching root locator"))?;
-        let identity = crate::lane::run_identity(slug, run.definition_id(), run.definition_version(), &run.blocks, run.rebuild(), run.allocation());
+        let identity = crate::lane::run_identity(slug, &run.artefact_id(), run.definition_version(), &run.blocks, run.rebuild(), run.allocation());
         if fresh { storage.invalidate(&key).await?; }
         self.open_tree(storage, &key, &locator, columns, &identity, run.definition_version(), fresh, inline).await.map_err(|error| match error {
             FileError::Missing => missing_object(key.as_str()),
@@ -1121,20 +1121,20 @@ impl SearchRuntime {
         self.suspect_runs.lock().remove(&(database.to_owned(), table.clone(), id));
     }
 
-    pub(crate) fn report_term_directory(&self, database: &str, table: &rtdb_types::TableRef, id: &str, version: i64) {
+    pub(crate) fn report_term_directory(&self, database: &str, table: &rtdb_types::TableRef, id: &rtdb_format::keys::ArtefactId, version: i64) {
         self.record_serving_gap();
         let mut suspects = self.suspect_term_directories.lock();
-        if suspects.len() < 1024 && suspects.insert((database.to_owned(), table.clone(), id.to_owned(), version)) {
+        if suspects.len() < 1024 && suspects.insert((database.to_owned(), table.clone(), id.clone(), version)) {
             self.notifier(database).notify_one();
         }
     }
 
-    pub(crate) fn term_directory_suspect(&self, database: &str, table: &rtdb_types::TableRef, id: &str, version: i64) -> bool {
-        self.suspect_term_directories.lock().contains(&(database.to_owned(), table.clone(), id.to_owned(), version))
+    pub(crate) fn term_directory_suspect(&self, database: &str, table: &rtdb_types::TableRef, id: &rtdb_format::keys::ArtefactId, version: i64) -> bool {
+        self.suspect_term_directories.lock().contains(&(database.to_owned(), table.clone(), id.clone(), version))
     }
 
-    pub(crate) fn clear_term_directory(&self, database: &str, table: &rtdb_types::TableRef, id: &str, version: i64) {
-        self.suspect_term_directories.lock().remove(&(database.to_owned(), table.clone(), id.to_owned(), version));
+    pub(crate) fn clear_term_directory(&self, database: &str, table: &rtdb_types::TableRef, id: &rtdb_format::keys::ArtefactId, version: i64) {
+        self.suspect_term_directories.lock().remove(&(database.to_owned(), table.clone(), id.clone(), version));
     }
     fn notifier(&self, database: &str) -> Arc<tokio::sync::Notify> { Arc::clone(self.reported.lock().entry(database.to_string()).or_default()) }
     pub fn suspects(&self, database: &str) -> Vec<Suspect> { self.suspects.lock().iter().filter(|suspect| suspect.database == database).cloned().collect() }
@@ -1179,7 +1179,7 @@ mod tests {
             BTreeMap::from([(table.clone(), TableWrite::new(StructFields::new(), Some(batch)))])).unwrap();
         let live = LiveIndex::new(None, Default::default()).apply(&write).unwrap();
         let segment = &live.tables()[&table];
-        let definition = SearchDefinition { name: "docs".into(), table: table.clone(), columns: vec!["body".into()], analyzer: rtdb_text::Analyzer::Simple, version: 1, history: true };
+        let definition = SearchDefinition { name: "docs".into(), ordinal: 16_390, table: table.clone(), columns: vec!["body".into()], analyzer: rtdb_text::Analyzer::Simple, version: 1, history: true };
         let encoded = crate::delta::prepare(&[definition], &write, &delta_memory, &cancellation).unwrap().unwrap();
         let delta = crate::delta::Delta::new(encoded.batch, &write).unwrap();
         let key = (table, "body".into(), rtdb_text::Analyzer::Simple);

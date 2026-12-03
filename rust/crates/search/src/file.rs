@@ -275,7 +275,7 @@ pub fn decode_sections(bytes: &[u8]) -> Option<Vec<Section>> {
     CatalogStatsReader::open(bytes)?.sections()
 }
 
-pub(crate) fn artefact_identity(table_slug: &str, owner: &rtdb_format::keys::ArtefactOwner, id: &str, version: i64) -> String {
+pub(crate) fn artefact_identity(table_slug: &str, owner: &rtdb_format::keys::ArtefactOwner, id: &rtdb_format::keys::ArtefactId, version: i64) -> String {
     format!("{table_slug}/{owner}/{id}/v{version}")
 }
 

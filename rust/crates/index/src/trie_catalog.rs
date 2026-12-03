@@ -1,7 +1,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, ops::Bound::{Excluded, Included}, sync::Arc};
 
 use rtdb_types::CivilDate;
-use rtdb_format::{IidPrefixRange, keys::{BRANCH_FACTOR, PartGroup, TableSlug, TrieKey, published_object_key}, log::proto as log_pb, run_index::RunIndexRef};
+use rtdb_format::{IidPrefixRange, keys::{ArtefactId, BRANCH_FACTOR, PartGroup, TableSlug, TrieKey, published_object_key}, log::proto as log_pb, run_index::RunIndexRef};
 use rtdb_storage::{ExpectedObject, ObjectKey};
 use rtdb_types::kernel::ObjectName;
 use rtdb_types::{kernel::Pos, Anomaly, Result, TableRef, Timestamp};
@@ -209,8 +209,8 @@ impl CatalogTrie {
         }
     }
 
-    pub fn artefact(&self, kind: &str, definition_id: &str, definition_version: i64) -> Option<&log_pb::ArtefactRecord> {
-        self.artefacts.iter().find(|record| same_artefact(record, kind, definition_id, definition_version))
+    pub fn artefact(&self, kind: &str, id: &ArtefactId, definition_version: i64) -> Option<&log_pb::ArtefactRecord> {
+        self.artefacts.iter().find(|record| same_artefact(record, kind, id, definition_version))
     }
 
     fn garbage(&mut self, as_of: Timestamp) { self.state = TrieState::Garbage { as_of }; self.metadata = None; }
@@ -556,7 +556,7 @@ impl TrieCatalog {
         self.tables.get(table)?.search.settled_at(id)
     }
 
-    pub fn term_directory(&self, table: &TableRef, id: &str, version: i64) -> Option<&log_pb::TermDirectoryRoot> {
+    pub fn term_directory(&self, table: &TableRef, id: &ArtefactId, version: i64) -> Option<&log_pb::TermDirectoryRoot> {
         self.tables.get(table)?.search.term_directory(id, version)
     }
 
@@ -626,8 +626,8 @@ impl TrieCatalog {
                 }
                 let Ok(owner) = rtdb_format::keys::ArtefactOwner::of(&key, &record) else { continue; };
                 let Some(trie) = state.shards.get_mut(&Shard::of(&key)).and_then(|shard| shard.tries.get_mut(&key.through())).filter(|trie| trie.key == key) else { continue };
-                let (kind, id, version) = (record.kind(), record.definition_id(), record.definition_version());
-                let held = trie.artefacts.iter_mut().find(|held| same_artefact(held, kind, id, version));
+                let (kind, id, version) = (record.kind(), record.artefact_id(), record.definition_version());
+                let held = trie.artefacts.iter_mut().find(|held| same_artefact(held, kind, &id, version));
                 match held {
                     None => trie.artefacts.push(record),
                     Some(held) if trie.state == TrieState::Live && held.scope() == log_pb::ArtefactScope::Trie
@@ -649,7 +649,7 @@ impl TrieCatalog {
         }
         next
     }
-    /// A record matches an entry on kind, definition id and definition version alone.
+    /// A record matches an entry on kind, artefact id and definition version alone.
     pub fn without_artefacts(&self, table: &TableRef, entries: impl IntoIterator<Item = (TrieKey, log_pb::ArtefactRecord)>) -> Self {
         self.without_artefacts_at(table, entries, None)
     }
@@ -673,7 +673,7 @@ impl TrieCatalog {
                     continue;
                 }
                 let Some(trie) = state.shards.get_mut(&Shard::of(&key)).and_then(|shard| shard.tries.get_mut(&key.through())).filter(|trie| trie.key == key) else { continue };
-                trie.artefacts.retain(|held| (held.kind(), held.definition_id(), held.definition_version()) != (record.kind(), record.definition_id(), record.definition_version()));
+                trie.artefacts.retain(|held| !same_artefact(held, record.kind(), &record.artefact_id(), record.definition_version()));
             }
         }
         next
@@ -684,8 +684,8 @@ fn object_key(key: String) -> Result<ObjectKey> {
     ObjectKey::new(key).map_err(|error| Anomaly::fault("rtdb.index/trie-object-key", error.to_string()))
 }
 
-fn same_artefact(record: &log_pb::ArtefactRecord, kind: &str, definition_id: &str, definition_version: i64) -> bool {
-    record.kind() == kind && record.definition_id() == definition_id && record.definition_version() == definition_version
+fn same_artefact(record: &log_pb::ArtefactRecord, kind: &str, id: &ArtefactId, definition_version: i64) -> bool {
+    record.kind() == kind && record.names(id) && record.definition_version() == definition_version
 }
 
 fn invalid(message: impl std::fmt::Display) -> Anomaly { Anomaly::incorrect("rtdb.index/invalid-trie-catalog", message.to_string()) }
@@ -707,7 +707,7 @@ mod published_tests {
     }
 
     fn record(kind: &str) -> log_pb::ArtefactRecord {
-        log_pb::ArtefactRecord { kind: Some(kind.into()), definition_id: Some("history".into()), definition_version: Some(1), ..Default::default() }
+        log_pb::ArtefactRecord { kind: Some(kind.into()), definition_ordinal: Some(16_390), encoding: Some("history".into()), definition_version: Some(1), ..Default::default() }
     }
 
     #[test]
@@ -733,7 +733,7 @@ mod published_tests {
 
     fn search_run(digest: u8) -> log_pb::publication::DerivedFile {
         let run = log_pb::SearchRun {
-            definition_id: Some("body".into()), definition_version: Some(1), blocks: vec![4], digest: Some(vec![digest; 32]),
+            definition_ordinal: Some(16_390), encoding: Some("body".into()), definition_version: Some(1), blocks: vec![4], digest: Some(vec![digest; 32]),
             locator: Some(vec![1]), file_size: Some(8), source_rows: Some(1), ..Default::default()
         };
         let record = log_pb::SearchRunChange { run: Some(run), ..Default::default() }.to_artefact().unwrap();

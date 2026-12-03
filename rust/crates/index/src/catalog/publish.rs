@@ -506,7 +506,7 @@ mod tests {
     fn derived(trie: u64, seq: u64, version: i64) -> publication::DerivedFile {
         publication::DerivedFile {
             object: Some(publication::PhysicalObject { sealed: None, name: Some(name(seq).into()), sha256: Some(vec![1; 32]), length: Some(4), version: None }),
-            metadata: Some(rtdb_format::log::proto::ArtefactRecord { kind: Some("spatial".into()), definition_id: Some(format!("geo-{trie}")),
+            metadata: Some(rtdb_format::log::proto::ArtefactRecord { kind: Some("spatial".into()), definition_ordinal: Some(16_390 + trie as u32), encoding: Some("f3".into()),
                 definition_version: Some(version), ..Default::default() }),
         }
     }
@@ -577,11 +577,11 @@ mod tests {
 
     fn shared(seq: u64, version: i64) -> publication::DerivedFile {
         let mut file = derived(0, seq, version);
-        file.metadata.as_mut().unwrap().definition_id = Some("geo".into());
+        file.metadata.as_mut().unwrap().definition_ordinal = Some(16_390);
         file
     }
     fn retirement(version: u64) -> rtdb_format::Retirement {
-        rtdb_format::Retirement::Version { kind: "spatial".into(), definition: "geo".into(), version }
+        rtdb_format::Retirement::Version { kind: "spatial".into(), definition: rtdb_format::keys::ArtefactId::new(16_390, "f3"), version }
     }
     fn retire(base: u64, version: u64, extends: &[(u64, publication::DerivedFile)]) -> PublishRecord {
         rtdb_format::derived_retirement(TABLE, Pos(base), vec![retirement(version)],

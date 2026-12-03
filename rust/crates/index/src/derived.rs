@@ -71,7 +71,7 @@ pub async fn publish_derived_run(store: &dyn ObjectStore, publisher: &dyn Derive
 }
 
 fn same_definition_version(left: &ArtefactRecord, right: &ArtefactRecord) -> bool {
-    left.kind() == right.kind() && left.definition_id() == right.definition_id() && left.definition_version() == right.definition_version()
+    left.kind() == right.kind() && left.artefact_id() == right.artefact_id() && left.definition_version() == right.definition_version()
 }
 
 /// Publishes the retirement of every derived file each of `retirements` names from the live tries of `table`, planned
@@ -131,7 +131,7 @@ mod tests {
         std::fs::write(&file, b"postings").unwrap();
         let store = MemoryStore::default();
         let publisher = Recording::default();
-        let record = ArtefactRecord { kind: Some("spatial".into()), definition_id: Some("geo".into()), definition_version: Some(1), ..Default::default() };
+        let record = ArtefactRecord { kind: Some("spatial".into()), definition_ordinal: Some(16_390), encoding: Some("geo".into()), definition_version: Some(1), ..Default::default() };
         let staged = StagedDerived { file: &file, sha256: rtdb_format::file_sha256(&file).unwrap(), length: 8, record: record.clone() };
 
         assert_eq!(publish_derived_file(&store, &publisher, &catalog, &entry, Pos(3), &[key.clone()], staged).await.unwrap(), Decision::Applied);
@@ -195,7 +195,7 @@ mod tests {
         let store = PublicationRequired::default();
         let publisher = Recording::default();
         let staged = |kind: &str| StagedDerived { file: &file, sha256: rtdb_format::file_sha256(&file).unwrap(), length: 8,
-            record: ArtefactRecord { kind: Some(kind.into()), definition_id: Some("body".into()), definition_version: Some(1), ..Default::default() } };
+            record: ArtefactRecord { kind: Some(kind.into()), definition_ordinal: Some(16_390), encoding: Some("body".into()), definition_version: Some(1), ..Default::default() } };
 
         let refused = publish_derived_run(&store, &publisher, &catalog, &entry, Pos(3), &[key.clone()],
             staged(rtdb_format::search_manifest::RECORD_KIND), Vec::new()).await.unwrap_err();
@@ -211,7 +211,7 @@ mod tests {
         let table = TableRef::new("public", "docs");
         let entry = TableEntry::new(7, table.clone()).unwrap();
         let publisher = Recording::default();
-        let retirement = Retirement::Version { kind: "spatial".into(), definition: "geo".into(), version: 1 };
+        let retirement = Retirement::Version { kind: "spatial".into(), definition: rtdb_format::keys::ArtefactId::new(16_390, "f3"), version: 1 };
         assert_eq!(retire_derived(&publisher, &entry, Pos(3), vec![retirement.clone()]).await.unwrap(), Decision::Applied);
         let published = publisher.0.lock().pop().unwrap();
         assert!(published.is_derived());

@@ -46,7 +46,7 @@ impl JobRoot {
 pub enum JobKind {
     /// The compaction of `table` whose output trie is `output`.
     Compaction { table: TableRef, output: String },
-    /// The derived artefact of definition `id` at `version`, of kind `kind`, over the tries `tries` of `table`.
+    /// The derived artefact `id` (an `ArtefactId`, as it displays) at `version`, of kind `kind`, over the tries `tries` of `table`.
     Artefact { table: TableRef, kind: String, id: String, version: i64, tries: Vec<String> },
     /// One publication of the pass a kind's builder makes over the whole database beside its per-trie jobs, such as
     /// search's sealing of its logical runs.
@@ -92,7 +92,7 @@ impl JobRequest {
     pub fn artefact(incarnation: [u8; 16], root: JobRoot, ledger: LedgerMark, job: &ArtefactJob) -> Self {
         let ArtefactDefinition { table, kind, id, version, .. } = &job.definition;
         Self { incarnation, root, ledger, job: JobKind::Artefact {
-            table: table.clone(), kind: kind.clone(), id: id.clone(), version: *version,
+            table: table.clone(), kind: kind.clone(), id: id.to_string(), version: *version,
             tries: job.tries().iter().map(ToString::to_string).collect(),
         } }
     }
@@ -119,7 +119,7 @@ impl JobKind {
     /// Whether `job` is the artefact this names.
     pub fn names_artefact(&self, job: &ArtefactJob) -> bool {
         matches!(self, Self::Artefact { table, kind, id, version, tries }
-            if *table == job.definition.table && *kind == job.definition.kind && *id == job.definition.id
+            if *table == job.definition.table && *kind == job.definition.kind && *id == job.definition.id.to_string()
                 && *version == job.definition.version
                 && job.tries().iter().map(ToString::to_string).eq(tries.iter().cloned()))
     }

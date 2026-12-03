@@ -477,9 +477,9 @@ pub(super) async fn run_ranked_sql(documents: i64, iterations: usize, target_for
     node.sync_all(Duration::from_secs(60), &CancellationToken::new()).await.unwrap();
     let catalog = database.trie_catalog();
     let tries = catalog.current_tries(&table);
-    assert!(tries.iter().any(|trie| trie.artefacts.iter().any(|record| record.definition_id().ends_with("f14"))));
-    assert!(tries.iter().any(|trie| trie.artefacts.iter().any(|record| record.definition_id().ends_with("f13"))));
-    if target_format >= 15 { assert!(tries.iter().any(|trie| trie.artefacts.iter().any(|record| record.definition_id().ends_with("f15")))); }
+    assert!(tries.iter().any(|trie| trie.artefacts.iter().any(|record| record.encoding().ends_with("f14"))));
+    assert!(tries.iter().any(|trie| trie.artefacts.iter().any(|record| record.encoding().ends_with("f13"))));
+    if target_format >= 15 { assert!(tries.iter().any(|trie| trie.artefacts.iter().any(|record| record.encoding().ends_with("f15")))); }
     if target_format == 16 { assert!(catalog.search_runs(&table).next().is_some()); }
     let mut session = node.session("xtdb", Arc::new(Identity)).unwrap();
     let cold_case = CASES[3];

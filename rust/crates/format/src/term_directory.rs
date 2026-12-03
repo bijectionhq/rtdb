@@ -13,7 +13,7 @@ pub fn page_digest(key: &str) -> Option<crate::cow_tree::PageDigest> { crate::co
 impl TermDirectoryRoot {
     pub fn page_root(&self) -> Result<Option<RootRef>> {
         let bytes = self.root.as_deref().ok_or_else(|| invalid("Term directory has no root evidence"))?;
-        if self.definition_id().is_empty() || self.definition_version.is_none() || self.runs() <= 0 {
+        if !self.names_any() || self.definition_version.is_none() || self.runs() <= 0 {
             return Err(invalid("Term directory has an invalid generation or run count"));
         }
         if bytes.is_empty() { return Ok(None); }
@@ -58,7 +58,7 @@ pub fn publication_basis(root: Option<&TermDirectoryRoot>, runs: impl IntoIterat
 
 pub fn valid_change(run: &SearchRun, root: &TermDirectoryRoot, replaces: Option<&[u8]>) -> bool {
     replaces.is_some_and(|token| token.len() == 32)
-        && root.definition_id == run.definition_id && root.definition_version == run.definition_version
+        && root.artefact_id() == run.artefact_id() && root.definition_version == run.definition_version
         && root.page_root().is_ok()
 }
 
@@ -69,7 +69,7 @@ impl RetiredTermDirectory {
     pub fn from_release(record: &ArtefactRecord) -> Result<Self> {
         let decoded = Self::decode(record.stats()).map_err(|_| invalid("Term directory release is not decodable"))?;
         let root = decoded.root.as_ref().ok_or_else(|| invalid("Retired term directory has no root"))?;
-        if record.kind() != RELEASE_KIND || root.definition_id != record.definition_id
+        if record.kind() != RELEASE_KIND || root.artefact_id() != record.artefact_id()
             || root.definition_version != record.definition_version {
             return Err(invalid("Term directory release has inconsistent receipts"));
         }

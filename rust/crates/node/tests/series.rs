@@ -411,7 +411,7 @@ async fn point_reads_on_tries_without_table_history_agree_with_the_scan_and_open
     let database = fixture.node.catalog().database("xtdb").unwrap();
     let table = TableRef::new("public", "docs");
     assert!(database.trie_catalog().current_tries(&table).iter().all(|trie| trie.artefact(rtdb_format::entity_history::KIND,
-        rtdb_format::entity_history::ID, rtdb_format::entity_history::VERSION).is_none()));
+        &rtdb_format::entity_history::id(), rtdb_format::entity_history::VERSION).is_none()));
     for compacted in [false, true] {
         if compacted { fixture.compact().await; }
         for id in [5, 6, 7, 8, 1_999, 2_000] {

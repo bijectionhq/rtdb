@@ -27,7 +27,7 @@ struct EntityHistoryBuilder {
 }
 
 fn definition(table: TableRef) -> ArtefactDefinition {
-    ArtefactDefinition { table, kind: entity_history::KIND.into(), id: entity_history::ID.into(), version: entity_history::VERSION,
+    ArtefactDefinition { table, kind: entity_history::KIND.into(), id: entity_history::id(), version: entity_history::VERSION,
         historical: true, group_bytes: None, packed: true }
 }
 
@@ -102,7 +102,7 @@ impl EntityHistoryBuilder {
             })
         }).await.map_err(crate::invalid)??;
         if cancellation.is_cancelled() { return Err(crate::closed()); }
-        let record = ArtefactRecord { kind: Some(entity_history::KIND.into()), definition_id: Some(entity_history::ID.into()),
+        let record = ArtefactRecord { kind: Some(entity_history::KIND.into()), definition_ordinal: Some(entity_history::id().ordinal), encoding: Some(entity_history::ENCODING.into()),
             definition_version: Some(entity_history::VERSION), stats: Some(root.encode()), file_size: Some(size), ..Default::default() };
         Ok(Staged { _directory: temporary, output, record })
     }

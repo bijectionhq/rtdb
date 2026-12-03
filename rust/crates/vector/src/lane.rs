@@ -102,7 +102,8 @@ impl Builder {
             length: u64::try_from(written.size).map_err(fault)?,
             record: ArtefactRecord {
                 kind: Some(definition::KIND.into()),
-                definition_id: Some(job.definition.id.clone()),
+                definition_ordinal: Some(job.definition.id.ordinal),
+                encoding: Some(job.definition.id.encoding.clone()),
                 definition_version: Some(job.definition.version),
                 stats: Some(written.locator.encode()),
                 scope: None,
@@ -138,7 +139,8 @@ pub fn stage_native_generation(source: std::fs::File, definition: &VectorDefinit
     let artefact = definition.artefact();
     let record = ArtefactRecord {
         kind: Some(artefact.kind),
-        definition_id: Some(artefact.id),
+        definition_ordinal: Some(artefact.id.ordinal),
+        encoding: Some(artefact.id.encoding),
         definition_version: Some(artefact.version),
         stats: Some(written.locator.encode()),
         file_size: Some(i64::try_from(written.size).map_err(fault)?),

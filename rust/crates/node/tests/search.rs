@@ -141,7 +141,7 @@ async fn the_lane_records_a_search_file_on_every_settled_trie_of_an_indexed_tabl
     assert!(!settled.is_empty(), "compaction produced no settled trie");
     for trie in settled {
         let record = trie.artefacts.iter().find(|record| record.kind() == "search").unwrap_or_else(|| panic!("{} has no search file", trie.key));
-        assert!(record.definition_id().starts_with(&format!("docs_body~{}.a", rtdb_text::Analyzer::default())), "{}", record.definition_id());
+        assert!(record.encoding().starts_with(&format!("{}.a", rtdb_text::Analyzer::default())), "{}", record.encoding());
     }
     database.build_artefacts().await.unwrap();
     node.shutdown();
@@ -313,8 +313,8 @@ async fn verify_owned_search_artefacts(format: u32, wrapped: bool) {
     let settled: Vec<_> = catalog.current_tries(&table).into_iter().filter(|trie| trie.key.level() > 0).collect();
     assert!(!settled.is_empty(), "compaction produced no settled owned trie");
     assert!(settled.iter().all(|trie| trie.artefacts.iter().any(|record| {
-        record.kind() == "search" && record.definition_id().starts_with(&format!("owned-body~{}.a", rtdb_text::Analyzer::Simple))
-            && record.definition_id().ends_with(&format!("f{format}"))
+        record.kind() == "search" && record.encoding().starts_with(&format!("{}.a", rtdb_text::Analyzer::Simple))
+            && record.encoding().ends_with(&format!("f{format}"))
             && record.definition_version() == accepted.tx_key().tx_id.0
     })));
     let held = session.open_owned_read().await.unwrap();
@@ -776,7 +776,7 @@ async fn compaction_publishes_each_trie_it_writes_with_its_search_file() {
     let store = Arc::clone(database.object_store());
     for trie in settled {
         let record = trie.artefacts.iter().find(|record| record.kind() == "search").unwrap_or_else(|| panic!("{} was published without its search file", trie.key));
-        let key = rtdb_storage::ObjectKey::new(format!("tables/public$docs/artefacts/{}/search/{}-v{}.bin", trie.key, record.definition_id(), record.definition_version())).unwrap();
+        let key = rtdb_storage::ObjectKey::new(format!("tables/public$docs/artefacts/{}/search/{}-v{}.bin", trie.key, record.artefact_id(), record.definition_version())).unwrap();
         assert!(store.head(&key).await.is_ok(), "{key} was uploaded before the trie was published");
     }
     assert_eq!(ids(rows(session.query_sql("SELECT _id FROM docs WHERE MATCH(body, 'overdue')", vec![]).await.unwrap()).await), (0..20).step_by(2).collect::<Vec<_>>());
@@ -1224,7 +1224,7 @@ async fn corruption_in_a_scoring_only_page_falls_back_and_queues_repair() {
     let table = TableRef::new("public", "docs");
     let slug = &snapshot.table_entry(&table).unwrap().slug;
     let (trie, record) = snapshot.trie_catalog().current_tries(&table).into_iter().find_map(|trie| {
-        trie.artefacts.iter().find(|record| record.definition_id().ends_with("f13")).map(|record| (trie, record))
+        trie.artefacts.iter().find(|record| record.encoding().ends_with("f13")).map(|record| (trie, record))
     }).unwrap();
     let key = rtdb_storage::ObjectKey::new(slug.recorded_artefact_key(&trie.key, record).unwrap()).unwrap();
     let store = database.object_store();
@@ -1301,14 +1301,14 @@ async fn readers_open_arrow_search_formats_through_restart() {
         let seen: std::collections::BTreeSet<_> = catalog.current_tries(&table).into_iter()
             .flat_map(|trie| trie.artefacts.iter())
             .filter(|record| record.kind() == "search")
-            .map(|record| &record.definition_id()[record.definition_id().len() - 3..]).collect();
+            .map(|record| &record.encoding()[record.encoding().len() - 3..]).collect();
         assert_eq!(seen, published, "phase {phase}");
         let removed = if format == 14 {
             let trie = catalog.current_tries(&table).into_iter().find(|trie| {
-                trie.artefacts.iter().any(|record| record.definition_id().ends_with("f13"))
-                    && trie.artefacts.iter().any(|record| record.definition_id().ends_with("f14"))
+                trie.artefacts.iter().any(|record| record.encoding().ends_with("f13"))
+                    && trie.artefacts.iter().any(|record| record.encoding().ends_with("f14"))
             }).unwrap();
-            let record = trie.artefacts.iter().find(|record| record.definition_id().ends_with("f13")).unwrap();
+            let record = trie.artefacts.iter().find(|record| record.encoding().ends_with("f13")).unwrap();
             let snapshot = database.snapshot();
             let slug = &snapshot.table_entry(&table).unwrap().slug;
             let key = rtdb_storage::ObjectKey::new(slug.recorded_artefact_key(&trie.key, record).unwrap()).unwrap();
@@ -1381,9 +1381,9 @@ async fn verify_ranked_snapshot_with_mixed_search_formats() {
     let pinned = database.snapshot();
     let catalog = pinned.trie_catalog();
     let earlier = catalog.current_tries(&table).into_iter().find(|trie| older.contains(&trie.key)).unwrap();
-    let record = earlier.artefacts.iter().find(|record| record.definition_id().ends_with("f14")).unwrap();
+    let record = earlier.artefacts.iter().find(|record| record.encoding().ends_with("f14")).unwrap();
     let catalog = catalog.without_artefacts(&table, [(earlier.key.clone(), record.clone())]);
-    assert!(catalog.current_tries(&table).into_iter().any(|trie| trie.artefacts.iter().any(|record| record.definition_id().ends_with("f14"))));
+    assert!(catalog.current_tries(&table).into_iter().any(|trie| trie.artefacts.iter().any(|record| record.encoding().ends_with("f14"))));
     let mixed = Snapshot::new(Arc::new(catalog), Arc::new(pinned.table_catalog().clone()),
         Arc::new(LiveIndex::new(pinned.through(), pinned.tx_basis(), Default::default())), pinned.lineage_keys().clone());
     let input = CatalogSnapshot::new("xtdb", std::collections::BTreeMap::from([("xtdb".into(), DatabaseSnapshot {
@@ -1823,7 +1823,7 @@ async fn packed_search_preserves_rank_across_commit_flush_correction_and_restart
         }
         let catalog = database.trie_catalog();
         assert_eq!(catalog.current_tries(&table).into_iter().filter(|trie| trie.key.level() == 0 &&
-            trie.artefacts.iter().any(|record| record.definition_id().ends_with("f15"))).count(), 2);
+            trie.artefacts.iter().any(|record| record.encoding().ends_with("f15"))).count(), 2);
         let expected = rows(session.query_sql(exhaustive, vec![]).await.unwrap()).await;
         assert_eq!(expected[0][0], Value::I64(2));
         assert_eq!(rows(session.query_sql(statement, vec![]).await.unwrap()).await, expected);
@@ -1889,7 +1889,7 @@ async fn logical_postings_survive_compaction_while_pinned_history_keeps_its_payl
             let plain_tries = old_catalog.current_tries(&plain);
             assert!(!plain_tries.is_empty());
             assert!(plain_tries.iter().all(|trie| trie.artefact(rtdb_format::entity_history::KIND,
-                rtdb_format::entity_history::ID, rtdb_format::entity_history::VERSION).is_some()));
+                &rtdb_format::entity_history::id(), rtdb_format::entity_history::VERSION).is_some()));
             let plain_snapshot = database.snapshot();
             let plain_entry = plain_snapshot.table_entry(&plain).unwrap();
             let primary_meta = rtdb_storage::ObjectKey::new(plain_entry.slug.metadata_key(&plain_tries[0].key)).unwrap();
@@ -1925,7 +1925,7 @@ async fn logical_postings_survive_compaction_while_pinned_history_keeps_its_payl
         let catalog = database.trie_catalog();
         assert_eq!(catalog.search_runs(&table).count(), 1);
         let merged = catalog.search_runs(&table).next().unwrap();
-        assert_eq!(catalog.term_directory(&table, merged.definition_id(), merged.definition_version()).unwrap().runs(), 1);
+        assert_eq!(catalog.term_directory(&table, &merged.artefact_id(), merged.definition_version()).unwrap().runs(), 1);
         let expected = rows(session.query_sql(oracle, vec![]).await.unwrap()).await;
         assert_eq!(expected[0][0], Value::I64(2));
         let reads = runtime.logical_run_reads();
@@ -2061,7 +2061,7 @@ async fn a_same_commit_reinsert_keeps_only_the_post_erase_search_revision() {
     let run = catalog.search_runs(&table).next().unwrap();
     assert!(run.has_erases());
     assert_eq!(run.source_rows(), 3);
-    let root = catalog.term_directory(&table, run.definition_id(), run.definition_version()).unwrap()
+    let root = catalog.term_directory(&table, &run.artefact_id(), run.definition_version()).unwrap()
         .page_root().unwrap().unwrap();
     let reads = runtime.logical_run_reads();
     assert!(rows(session.query_sql("SELECT _id FROM docs WHERE MATCH(body, 'oldrevision')", vec![]).await.unwrap()).await.is_empty());
@@ -2211,7 +2211,7 @@ async fn check_missing_logical_run_repair() {
     let replacement = repaired.search_runs(&table).find(|run| runs[0].blocks.iter().all(|block| run.blocks.contains(block)))
         .unwrap_or_else(|| panic!("the damaged extent is covered again: {active:?}"));
     assert_ne!(replacement.object_key().unwrap(), runs[0].object_key().unwrap());
-    let directory = repaired.term_directory(&table, replacement.definition_id(), replacement.definition_version()).unwrap();
+    let directory = repaired.term_directory(&table, &replacement.artefact_id(), replacement.definition_version()).unwrap();
     assert_eq!(directory.runs(), active.len() as i64);
     assert!(database.object_store().head(&rtdb_storage::ObjectKey::new(replacement.object_key().unwrap()).unwrap()).await.is_ok());
     for (accelerated, oracle) in queries {

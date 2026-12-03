@@ -149,6 +149,7 @@ async fn visibility_native_nearest_refuses_before_opening_the_shortlist() -> Res
             },
         },
         position: cut.through.0,
+        ordinal: 16_390,
     };
     let nearest = NativeNearest {
         table: &table,

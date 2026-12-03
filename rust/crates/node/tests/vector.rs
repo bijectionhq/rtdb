@@ -134,7 +134,8 @@ async fn the_approximate_route_reads_published_generations_and_the_frontier_at_t
     assert!(!settled.is_empty(), "compaction produced no settled trie");
     for trie in settled {
         let record = trie.artefacts.iter().find(|record| record.kind() == "vector").unwrap_or_else(|| panic!("{} has no vector generation", trie.key));
-        assert_eq!(record.definition_id(), "vecs_embedding~ivff1");
+        assert_eq!(record.encoding(), "ivff1", "the record names the index by ordinal and layout only");
+        assert!(record.definition_ordinal() >= rtdb_format::catalog::FIRST_TABLE_OID);
     }
 
     commit(&mut session, "INSERT INTO vecs RECORDS {_id: 100, label: 'a', embedding: [1.0, 0.24]}").await;

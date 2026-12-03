@@ -131,11 +131,14 @@ message Publication {
         repeated DerivedFile artefacts = 2;
     }
 
-    // Either every derived file of one definition version (kind, definition, version), or the one derived file stored
-    // under `file`, dropped from every live trie of the table.
+    // Either every derived file of one definition version (kind, definition ordinal, encoding, version), or the one
+    // derived file stored under `file`, dropped from every live trie of the table.
     message DerivedRetirement {
         string kind = 1;
-        string definition = 2;
+        reserved 2;
+        reserved definition;
+        uint32 definition_ordinal = 5;
+        string encoding = 6;
         uint64 version = 3;
         ObjectName file = 4;
     }
@@ -228,7 +231,12 @@ message TerminalPublication {
 // Behavioural spec: dev/doc/fts.allium
 message ArtefactRecord {
     string kind = 1;
-    string definition_id = 2;
+    reserved 2;
+    reserved definition_id;
+    // The ordinal the definition's catalog row carries: a record names no index.
+    uint32 definition_ordinal = 9;
+    // The artefact kind's layout of the file: analyzer, format and lane, never a name.
+    string encoding = 10;
     int64 definition_version = 3;
     // Opaque to the core: the artefact kind owns its encoding.
     bytes stats = 4;
@@ -250,7 +258,10 @@ enum ArtefactScope {
 }
 
 message SearchRun {
-    string definition_id = 1;
+    reserved 1;
+    reserved definition_id;
+    uint32 definition_ordinal = 15;
+    string encoding = 16;
     int64 definition_version = 2;
     repeated int64 blocks = 3;
     bytes digest = 4;
@@ -292,7 +303,10 @@ message SearchRunChange {
 }
 
 message TermDirectoryRoot {
-    string definition_id = 1;
+    reserved 1;
+    reserved definition_id;
+    uint32 definition_ordinal = 6;
+    string encoding = 7;
     int64 definition_version = 2;
     bytes root = 3;
     int64 runs = 4;

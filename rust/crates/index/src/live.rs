@@ -1074,6 +1074,33 @@ fn has_run_end(data_type: &DataType) -> bool {
 }
 
 #[derive(Clone, Debug)]
+/// The column of a definition row holding the ordinal its definition was allocated.
+pub const DEFINITION_ORDINAL: &str = "ordinal";
+
+/// Whether `table` holds definition rows, whose `ordinal` the oid allocator gave.
+pub fn holds_definitions(table: &TableRef) -> bool {
+    (table.schema == "xt" && matches!(table.table.as_str(), "search_indexes" | "ranked_indexes" | "vector_indexes"
+        | rtdb_types::rtdb_v1::SEARCH_BUILD_CATALOG | rtdb_types::rtdb_v1::SPATIAL_BUILD_CATALOG | rtdb_types::rtdb_v1::VECTOR_BUILD_CATALOG))
+        || table.is_owned_search_catalog() || table.is_owned_spatial_catalog() || table.is_owned_vector_catalog()
+}
+
+fn highest_definition_ordinal(tables: &BTreeMap<TableRef, TableWrite>) -> Result<Option<u32>> {
+    let mut highest = None;
+    for (table, write) in tables.iter().filter(|(table, _)| holds_definitions(table)) {
+        let Some(batch) = write.batch() else { continue };
+        for row in 0..batch.len() {
+            let StoredOperation::Put(document) = batch.view().read_event(row)?.operation else { continue };
+            let Some(ordinal) = document.get(DEFINITION_ORDINAL) else { continue };
+            let ordinal = match ordinal {
+                Value::I64(ordinal) => u32::try_from(*ordinal).ok(),
+                _ => None,
+            }.ok_or_else(|| invalid(format!("A definition row of {table} has an ordinal outside the oid space")))?;
+            highest = highest.max(Some(ordinal));
+        }
+    }
+    Ok(highest)
+}
+
 pub struct TableWrite {
     column_types: StructFields<LogicalType>,
     declared_columns: StructFields<LogicalType>,
@@ -1109,6 +1136,8 @@ pub struct StagedWrite {
     tables: BTreeMap<TableRef, TableWrite>,
     labels: Vec<Vec<u8>>,
     renewed: std::collections::BTreeSet<TableRef>,
+    /// The highest ordinal a definition row this batch puts carries, which applying it lifts the oid allocator above.
+    definition_ordinals: Option<u32>,
     segments: OnceLock<BTreeMap<TableRef, Arc<LiveTable>>>,
 }
 impl StagedWrite {
@@ -1160,7 +1189,8 @@ impl StagedWrite {
         if !adopted.is_empty() && (adopted.len() != 1 || adopted.values().next() != Some(&(true, true))) {
             return Err(invalid("An adoption requires one data and journal pair"));
         }
-        Ok(Self { tx_key, predecessor, tables, labels: Vec::new(), renewed: Default::default(), segments: OnceLock::new() })
+        let definition_ordinals = highest_definition_ordinal(&tables)?;
+        Ok(Self { tx_key, predecessor, tables, labels: Vec::new(), renewed: Default::default(), definition_ordinals, segments: OnceLock::new() })
     }
     pub fn tx_key(&self) -> TransactionKey { self.tx_key }
 
@@ -1179,15 +1209,21 @@ impl StagedWrite {
         self
     }
 
-    /// `catalog` with the oids applying this batch allocates: a fresh one for each table it redeclares after its
-    /// drop, then one for each table it writes first, in that order wherever it is applied.
+    /// `catalog` with the oids applying this batch allocates: past the definition ordinals it carries, then a fresh
+    /// one for each table it redeclares after its drop, then one for each table it writes first, in that order
+    /// wherever it is applied.
     pub fn register_tables(&self, catalog: &crate::catalog::TableCatalog) -> Result<crate::catalog::TableCatalog> {
-        catalog.with_renewed_oids(&self.renewed)?.with_entries_for(self.tables.keys().cloned())
+        let allocated = match self.definition_ordinals {
+            Some(highest) => catalog.clone().with_next_oid(highest.checked_add(1).ok_or_else(|| invalid("Table OID space exhausted"))?),
+            None => catalog.clone(),
+        };
+        allocated.with_renewed_oids(&self.renewed)?.with_entries_for(self.tables.keys().cloned())
     }
 
     /// Whether applying this batch changes `catalog`'s oids.
     pub fn registers_tables(&self, catalog: &crate::catalog::TableCatalog) -> bool {
         !self.renewed.is_empty() || self.tables.keys().any(|table| catalog.entry(table).is_none())
+            || self.definition_ordinals.is_some_and(|highest| catalog.next_oid().is_ok_and(|next| highest >= next))
     }
 
     pub fn assign_interactive_position(mut self, key: TransactionKey, memory: &Arc<MemoryBudget>) -> Result<Self> {
@@ -1687,6 +1723,7 @@ pub struct TransactionBuffer {
     tables: BTreeMap<TableRef, PendingTable>,
     owned_positions: Option<OwnedCommitPositions>,
     next_event_ordinal: u64,
+    next_definition_ordinal: u32,
     /// Each table's transaction segment as last read, with the events and declarations it holds; a read appends only what was written since.
     segments: std::sync::Mutex<BTreeMap<TableRef, (Arc<LiveTable>, WritePosition, StructFields<LogicalType>)>>,
 }
@@ -1694,9 +1731,18 @@ pub struct TransactionBuffer {
 impl TransactionBuffer {
     pub fn new(base: Snapshot, tx_key: TransactionKey, budget: Arc<MemoryBudget>) -> Result<Self> {
         StagedWrite::new(tx_key, base.tx_basis(), BTreeMap::new())?;
-        Ok(Self { base, tx_key, budget, tables: BTreeMap::new(), owned_positions: None, next_event_ordinal: 0, segments: Default::default() })
+        Ok(Self { base, tx_key, budget, tables: BTreeMap::new(), owned_positions: None, next_event_ordinal: 0, next_definition_ordinal: 0, segments: Default::default() })
     }
     pub fn tx_key(&self) -> TransactionKey { self.tx_key }
+
+    /// An ordinal for a definition row this transaction writes, taken from the base registry's oid allocator, above
+    /// any this transaction took before. The row carries it as `ordinal`, and applying the batch lifts the allocator
+    /// past it, so no later definition is given it, not even one of the same name after a drop.
+    pub fn allocate_definition_ordinal(&mut self) -> Result<u32> {
+        let ordinal = self.base.table_catalog().next_oid()?.max(self.next_definition_ordinal);
+        self.next_definition_ordinal = ordinal.checked_add(1).ok_or_else(|| invalid("Table OID space exhausted"))?;
+        Ok(ordinal)
+    }
 
     /// The key of the database this transaction writes.
     pub fn lineage_keys(&self) -> &rtdb_types::LineageKeys { self.base.lineage_keys() }

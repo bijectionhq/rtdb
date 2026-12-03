@@ -310,7 +310,7 @@ mod tests {
             let write = TableWrite::new(StructFields::new(), Some(batch));
             StagedWrite::new(TransactionKey { tx_id: TxId(1), system_time: Timestamp(2) }, None, BTreeMap::from([(table.clone(), write)])).unwrap()
         };
-        let definition = SearchDefinition { name: "body".into(), table: table.clone(), columns: vec!["body".into()], analyzer: rtdb_text::Analyzer::Simple, version: 1, history: true };
+        let definition = SearchDefinition { name: "body".into(), ordinal: 16_390, table: table.clone(), columns: vec!["body".into()], analyzer: rtdb_text::Analyzer::Simple, version: 1, history: true };
         let write = staged(&events);
         let encoded = prepare(&[definition], &write, &memory, &CancellationToken::new()).unwrap().unwrap();
         let mut previous_tokens = LargeListBuilder::new(StringBuilder::new()).with_field(Field::new("item", DataType::Utf8, false));

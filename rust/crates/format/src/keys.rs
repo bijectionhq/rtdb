@@ -211,19 +211,69 @@ pub fn is_compacted_catalog_file(key: &str) -> bool {
         .is_some_and(|(owner, _, _, _)| matches!(owner, ArtefactOwner::Trie(trie) if trie.level() > 0))
 }
 
-pub const SPATIAL_ARTEFACT_KIND: &str = "spatial";
-const SPATIAL_POSTING_SUFFIX: &str = "~f3";
-
-pub fn spatial_posting_id(name: &str) -> String {
-    format!("{name}{SPATIAL_POSTING_SUFFIX}")
+/// What a derived file's records and object key name its definition by: the ordinal its definition row was allocated,
+/// and the layout its kind wrote the file in. Neither is chosen by a user, so neither names an index.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ArtefactId {
+    pub ordinal: u32,
+    pub encoding: String,
 }
+
+/// The ordinal of a derived file the system defines rather than a definition row; no allocated ordinal is below
+/// `catalog::FIRST_TABLE_OID`.
+pub const BUILT_IN_ARTEFACT_ORDINAL: u32 = 0;
+
+impl ArtefactId {
+    pub fn new(ordinal: u32, encoding: impl Into<String>) -> Self { Self { ordinal, encoding: encoding.into() } }
+
+    pub fn built_in(encoding: impl Into<String>) -> Self { Self::new(BUILT_IN_ARTEFACT_ORDINAL, encoding) }
+
+    /// The same definition's file in a sibling layout of its kind.
+    pub fn suffixed(&self, suffix: &str) -> Self { Self::new(self.ordinal, format!("{}{suffix}", self.encoding)) }
+}
+
+impl fmt::Display for ArtefactId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { write!(f, "{}~{}", self.ordinal, self.encoding) }
+}
+
+impl FromStr for ArtefactId {
+    type Err = Anomaly;
+
+    fn from_str(id: &str) -> Result<Self> {
+        let (ordinal, encoding) = id.split_once('~').ok_or_else(|| invalid_key(id))?;
+        let parsed = Self::new(ordinal.parse().map_err(|_| invalid_key(id))?, encoding);
+        if parsed.to_string() != id { return Err(invalid_key(id)); }
+        Ok(parsed)
+    }
+}
+
+macro_rules! named_by_artefact_id {
+    ($($record:ty),*) => {$(
+        impl $record {
+            /// The definition and layout the record names, by ordinal and encoding.
+            pub fn artefact_id(&self) -> ArtefactId { ArtefactId::new(self.definition_ordinal(), self.encoding()) }
+
+            pub fn names(&self, id: &ArtefactId) -> bool { self.definition_ordinal() == id.ordinal && self.encoding() == id.encoding }
+
+            /// Whether the record names a definition at all: an empty encoding names none.
+            pub fn names_any(&self) -> bool { self.definition_ordinal.is_some() && !self.encoding().is_empty() && self.encoding().len() <= 512 }
+        }
+    )*};
+}
+
+named_by_artefact_id!(crate::log::proto::ArtefactRecord, crate::log::proto::SearchRun, crate::log::proto::TermDirectoryRoot);
+
+pub const SPATIAL_ARTEFACT_KIND: &str = "spatial";
+const SPATIAL_POSTING_ENCODING: &str = "f3";
+
+pub fn spatial_posting_id(ordinal: u32) -> ArtefactId { ArtefactId::new(ordinal, SPATIAL_POSTING_ENCODING) }
 
 pub fn is_ranged_spatial_artefact(key: &str) -> bool {
     let Some((prefix, _)) = key.strip_prefix("tables/").and_then(|tail| tail.split_once("/spatial/")) else { return false; };
     let Some((slug, _)) = prefix.split_once("/artefacts/") else { return false; };
     TableSlug::recorded(slug).ok().and_then(|slug| slug.parse_artefact_key(key))
         .is_some_and(|(owner, kind, id, _)| matches!(owner, ArtefactOwner::Trie(_))
-            && kind == SPATIAL_ARTEFACT_KIND && id.ends_with(SPATIAL_POSTING_SUFFIX))
+            && kind == SPATIAL_ARTEFACT_KIND && id.encoding == SPATIAL_POSTING_ENCODING)
 }
 
 /// Serving catalog paths covered by the bounded exact reader inventory.
@@ -268,31 +318,31 @@ impl TableSlug {
     /// Every artefact of the table, under each of its tries' and partition groups' prefixes.
     pub fn artefacts_prefix(&self) -> String { format!("{}/artefacts", self.table_prefix()) }
 
-    /// The owner, kind, definition id and version an artefact key was made from, or `None` for a key `owner_artefact_key` does not make.
-    pub fn parse_artefact_key(&self, key: &str) -> Option<(ArtefactOwner, String, String, i64)> {
+    /// The owner, kind, artefact id and version an artefact key was made from, or `None` for a key `owner_artefact_key` does not make.
+    pub fn parse_artefact_key(&self, key: &str) -> Option<(ArtefactOwner, String, ArtefactId, i64)> {
         let rest = key.strip_prefix(&self.artefacts_prefix())?.strip_prefix('/')?;
         let rest = rest.strip_prefix("packs/").unwrap_or(rest);
         let mut parts = rest.split('/');
         let (owner, kind, file, None) = (parts.next()?, parts.next()?, parts.next()?, parts.next()) else { return None };
         let (id, version) = file.strip_suffix(".bin")?.rsplit_once("-v")?;
-        let (owner, version) = (owner.parse::<ArtefactOwner>().ok()?, version.parse::<i64>().ok()?);
-        (self.owner_artefact_key(&owner, kind, id, version).ok()? == key).then(|| (owner, kind.to_string(), id.to_string(), version))
+        let (owner, id, version) = (owner.parse::<ArtefactOwner>().ok()?, id.parse::<ArtefactId>().ok()?, version.parse::<i64>().ok()?);
+        (self.owner_artefact_key(&owner, kind, &id, version).ok()? == key).then(|| (owner, kind.to_string(), id, version))
     }
 
-    pub fn artefact_key(&self, trie: &TrieKey, kind: &str, definition_id: &str, definition_version: i64) -> Result<String> {
-        self.owner_artefact_key(&ArtefactOwner::Trie(trie.clone()), kind, definition_id, definition_version)
+    pub fn artefact_key(&self, trie: &TrieKey, kind: &str, id: &ArtefactId, definition_version: i64) -> Result<String> {
+        self.owner_artefact_key(&ArtefactOwner::Trie(trie.clone()), kind, id, definition_version)
     }
 
-    pub fn owner_artefact_key(&self, owner: &ArtefactOwner, kind: &str, definition_id: &str, definition_version: i64) -> Result<String> {
-        for component in [kind, definition_id] {
+    pub fn owner_artefact_key(&self, owner: &ArtefactOwner, kind: &str, id: &ArtefactId, definition_version: i64) -> Result<String> {
+        for component in [kind, id.encoding.as_str()] {
             if component.is_empty() || matches!(component, "." | "..") || component.contains(['/', '\\', '\0']) { return Err(invalid_key(component)); }
         }
-        Ok(format!("{}/{kind}/{definition_id}-v{definition_version}.bin", self.owner_prefix(owner)))
+        Ok(format!("{}/{kind}/{id}-v{definition_version}.bin", self.owner_prefix(owner)))
     }
 
     /// The object a record on `trie`'s entry names: under the trie's own prefix, or under its partition group's for a group-scoped record.
     pub fn recorded_artefact_key(&self, trie: &TrieKey, record: &crate::log::proto::ArtefactRecord) -> Result<String> {
-        self.owner_artefact_key(&ArtefactOwner::of(trie, record)?, record.kind(), record.definition_id(), record.definition_version())
+        self.owner_artefact_key(&ArtefactOwner::of(trie, record)?, record.kind(), &record.artefact_id(), record.definition_version())
     }
 
 }
@@ -580,9 +630,27 @@ mod catalog_retirement_tests {
     }
 
     #[test]
+    fn artefact_keys_and_records_hold_no_index_name() {
+        let slug = TableSlug::for_oid(16_384);
+        let id = ArtefactId::new(16_390, "standard.a1p2f16");
+        let trie: TrieKey = "l00-rc-b00".parse().unwrap();
+        let key = slug.artefact_key(&trie, "search", &id, 7).unwrap();
+        assert_eq!(key, "tables/16384/artefacts/l00-rc-b00/search/16390~standard.a1p2f16-v7.bin");
+        assert_eq!(slug.parse_artefact_key(&key), Some((ArtefactOwner::Trie(trie), "search".into(), id.clone(), 7)));
+        let record = crate::log::proto::ArtefactRecord {
+            kind: Some("search".into()), definition_ordinal: Some(id.ordinal), encoding: Some(id.encoding.clone()),
+            definition_version: Some(7), ..Default::default()
+        };
+        assert_eq!(record.artefact_id(), id);
+        let encoded = prost::Message::encode_to_vec(&record);
+        assert!(!encoded.windows(b"my_index".len()).any(|window| window == b"my_index"), "a record carries no index name");
+        assert!("my_index~standard.a1p2f16".parse::<ArtefactId>().is_err(), "an id naming an index is not an artefact id");
+    }
+
+    #[test]
     fn compacted_artifact_scope_covers_only_its_recorded_trie() {
-        assert!(is_compacted_catalog_file("tables/docs/artefacts/l01-rc-b00/search/docs-v1.bin"));
-        assert!(!is_compacted_catalog_file("tables/docs/artefacts/l00-rc-b00/search/docs-v1.bin"));
-        assert!(!is_compacted_catalog_file("tables/docs/artefacts/packs/pack~l02-rc-p0-b00~l02-rc-p1-b00/search/docs-v1.bin"));
+        assert!(is_compacted_catalog_file("tables/docs/artefacts/l01-rc-b00/search/16384~f16-v1.bin"));
+        assert!(!is_compacted_catalog_file("tables/docs/artefacts/l00-rc-b00/search/16384~f16-v1.bin"));
+        assert!(!is_compacted_catalog_file("tables/docs/artefacts/packs/pack~l02-rc-p0-b00~l02-rc-p1-b00/search/16384~f16-v1.bin"));
     }
 }

@@ -2326,6 +2326,11 @@ contract TableEntries {
         -- A table redeclared after its drop takes a fresh oid, so what named the dropped table by its oid, a custody address or an erasure notice, names no table.
         -- A restore keeps the registry, so a table registered after the restore's cap keeps its oid reserved.
 
+    @invariant DefinitionOrdinalFromOidAllocator
+        -- A search, spatial or vector definition row carries an ordinal taken from the same allocator, never given to a table or to another definition.
+        -- Applying a staged write lifts the high-water mark past every ordinal its definition rows carry, before it registers the write's tables, so holder and follower agree.
+        -- Derived-file records and object keys name a definition by its ordinal and encoding alone, so no index name reaches the log or an object key.
+
     @invariant EveryTableTheBlockNamesHasAnEntry
         -- A block records an entry for each table it names, taking the entry from the preceding block wherever that block held one.
 

@@ -1,13 +1,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_format::{log::proto::{RetiredSearchRun, RetiredTermDirectory, SearchRun, SearchRunChange, TermDirectoryRoot}, term_directory};
+use rtdb_format::keys::ArtefactId;
 use rtdb_types::{Anomaly, ReplicaPosition, Result, Timestamp};
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct SearchManifest {
     active: BTreeMap<[u8; 32], SearchRun>,
     retired: BTreeMap<[u8; 32], RetiredSearchRun>,
-    term_directories: BTreeMap<(String, i64), TermDirectoryRoot>,
+    term_directories: BTreeMap<(ArtefactId, i64), TermDirectoryRoot>,
     /// Replaced term directories with pages, each with the system time it was replaced at, until the collector
     /// releases their pages on the garbage window.
     retired_term_directories: Vec<RetiredTermDirectory>,
@@ -51,8 +52,8 @@ impl SearchManifest {
         retired.settled_at_replica_msg_id
     }
 
-    pub fn term_directory(&self, id: &str, version: i64) -> Option<&TermDirectoryRoot> {
-        self.term_directories.get(&(id.to_owned(), version))
+    pub fn term_directory(&self, id: &ArtefactId, version: i64) -> Option<&TermDirectoryRoot> {
+        self.term_directories.get(&(id.clone(), version))
     }
 
     pub fn term_directories(&self) -> impl Iterator<Item = &TermDirectoryRoot> { self.term_directories.values() }
@@ -70,7 +71,7 @@ impl SearchManifest {
             .cloned().collect();
         let mut seen = BTreeSet::new();
         for root in roots {
-            let key = (root.definition_id().to_owned(), root.definition_version());
+            let key = (root.artefact_id(), root.definition_version());
             if !seen.insert(key.clone()) {
                 if let Some(first) = self.term_directories.remove(&key) { self.retire_term_directory(first, loaded_at); }
                 self.retire_term_directory(root.clone(), loaded_at);
@@ -98,12 +99,12 @@ impl SearchManifest {
         self.retired_term_directories.retain(|retired| retired.root != released.root);
     }
 
-    fn generation<'a>(&'a self, key: &'a (String, i64)) -> impl Iterator<Item = [u8; 32]> + 'a {
-        self.active().filter(move |run| run.definition_id() == key.0 && run.definition_version() == key.1)
+    fn generation<'a>(&'a self, key: &'a (ArtefactId, i64)) -> impl Iterator<Item = [u8; 32]> + 'a {
+        self.active().filter(move |run| run.names(&key.0) && run.definition_version() == key.1)
             .filter_map(|run| run.identity().ok())
     }
 
-    fn accepts_term_directory(&self, change: &SearchRunChange, run: &SearchRun, key: &(String, i64), already_active: bool) -> bool {
+    fn accepts_term_directory(&self, change: &SearchRunChange, run: &SearchRun, key: &(ArtefactId, i64), already_active: bool) -> bool {
         let Some(root) = &change.term_directory else { return change.replaces_directory.is_none(); };
         if change.retire_only() || change.abandon() || !term_directory::valid_change(run, root, change.replaces_directory.as_deref()) {
             return false;
@@ -152,9 +153,9 @@ impl SearchManifest {
     /// published run is installed, whatever order the files arrive in.
     /// Where none covers the active runs, the generation is still building and the last one given stands.
     pub fn install_published_directories(&mut self, roots: Vec<TermDirectoryRoot>, as_of: Timestamp) {
-        let mut generations: BTreeMap<(String, i64), Vec<TermDirectoryRoot>> = BTreeMap::new();
+        let mut generations: BTreeMap<(ArtefactId, i64), Vec<TermDirectoryRoot>> = BTreeMap::new();
         for root in roots {
-            generations.entry((root.definition_id().to_owned(), root.definition_version())).or_default().push(root);
+            generations.entry((root.artefact_id(), root.definition_version())).or_default().push(root);
         }
         for (key, mut candidates) in generations {
             let chosen = candidates.iter().rposition(|root| root.covers(self.generation(&key))).unwrap_or(candidates.len() - 1);
@@ -180,7 +181,7 @@ impl SearchManifest {
         let Some(run) = change.run.as_ref() else { return false; };
         if run.validate().is_err() { return false; }
         let Ok(id) = run.identity() else { return false; };
-        let generation = (run.definition_id().to_owned(), run.definition_version());
+        let generation = (run.artefact_id(), run.definition_version());
         let already_active = self.active.get(&id) == Some(run);
         if !self.accepts_term_directory(&change, run, &generation, already_active) { return false; }
         let before: BTreeSet<_> = self.generation(&generation).collect();
@@ -225,7 +226,7 @@ impl SearchManifest {
         }
         if self.active.get(&id) == Some(&run) { return true; }
         if self.retired.contains_key(&id) { return false; }
-        let owns = |other: &SearchRun| other.definition_id == run.definition_id && other.definition_version == run.definition_version;
+        let owns = |other: &SearchRun| other.definition_ordinal == run.definition_ordinal && other.encoding == run.encoding && other.definition_version == run.definition_version;
         let Some(replaces) = change.replaces.iter().map(|id| <[u8; 32]>::try_from(id.as_slice()).ok()).collect::<Option<BTreeSet<_>>>() else {
             return false;
         };
@@ -267,7 +268,7 @@ mod tests {
     use super::*;
 
     fn run(id: u8, blocks: &[i64]) -> SearchRun {
-        SearchRun { definition_id: Some("searchf16".into()), definition_version: Some(20),
+        SearchRun { definition_ordinal: Some(16_390), encoding: Some("searchf16".into()), definition_version: Some(20),
             blocks: blocks.to_vec(), digest: Some(vec![id; 32]), file_size: Some(100), locator: Some(vec![1]),
             source_rows: Some(blocks.len() as i64), ..Default::default() }
     }
@@ -301,7 +302,7 @@ mod tests {
 
     #[test]
     fn published_runs_keep_the_directory_covering_them_whatever_order_their_files_arrive_in() {
-        let directory = |runs: &[u8]| TermDirectoryRoot { definition_id: Some("searchf16".into()), definition_version: Some(20),
+        let directory = |runs: &[u8]| TermDirectoryRoot { definition_ordinal: Some(16_390), encoding: Some("searchf16".into()), definition_version: Some(20),
             root: Some(Vec::new()), runs: Some(runs.len() as i64),
             run_set: Some(term_directory::run_set(runs.iter().map(|&id| [id; 32])).to_vec()) };
         for later_first in [false, true] {
@@ -318,7 +319,7 @@ mod tests {
 
     #[test]
     fn directory_publication_compares_the_root_and_active_inputs_and_survives_checkpoint_recovery() {
-        let empty_root = |runs| TermDirectoryRoot { definition_id: Some("searchf16".into()), definition_version: Some(20),
+        let empty_root = |runs| TermDirectoryRoot { definition_ordinal: Some(16_390), encoding: Some("searchf16".into()), definition_version: Some(20),
             root: Some(Vec::new()), runs: Some(runs), run_set: None };
         let update = |run: SearchRun, replaces, root, basis: [u8; 32]| SearchRunChange {
             run: Some(run), replaces, term_directory: Some(root), replaces_directory: Some(basis.to_vec()), ..Default::default()
@@ -361,7 +362,7 @@ mod tests {
 
     #[test]
     fn a_replaced_term_directory_with_pages_is_retired_at_the_replacing_time_until_released() {
-        let paged = |digest: u8, runs| TermDirectoryRoot { definition_id: Some("searchf16".into()), definition_version: Some(20),
+        let paged = |digest: u8, runs| TermDirectoryRoot { definition_ordinal: Some(16_390), encoding: Some("searchf16".into()), definition_version: Some(20),
             root: Some(rtdb_format::cow_tree::RootRef::legacy(
                 rtdb_format::cow_tree::PageDigest([digest; 32]), 4096, 0, 1.0f64.to_be_bytes().to_vec(),
             ).encode()), runs: Some(runs), run_set: None };

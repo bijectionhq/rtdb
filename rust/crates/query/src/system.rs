@@ -469,7 +469,7 @@ fn catalog_pages(scan: Scan, context: Arc<QueryContext>) -> impl futures::Stream
                     if let Some(page) = record!(output, [
                         ("schema_name", Cell::Str(&table.schema)), ("table_name", Cell::Str(&table.table)),
                         ("object_key", Cell::Str(&object)), ("kind", Cell::Str(artefact.kind())),
-                        ("definition_id", Cell::Str(artefact.definition_id())), ("definition_version", Cell::I64(artefact.definition_version())),
+                        ("definition_ordinal", Cell::I64(i64::from(artefact.definition_ordinal()))), ("encoding", Cell::Str(artefact.encoding())), ("definition_version", Cell::I64(artefact.definition_version())),
                         ("historical", Cell::Bool(historical)), ("file_size", artefact.file_size.map(Cell::I64).unwrap_or(Cell::Null)),
                     ])? { yield page; }
                 }
@@ -683,7 +683,7 @@ fn artefact_inventory<'a>(
                 let historical = trie.key.recency().is_some();
                 for artefact in &trie.artefacts {
                     context.check_cancelled()?;
-                    let names = [entry.slug.as_str().len(), trie.key.part().len(), artefact.kind().len(), artefact.definition_id().len()]
+                    let names = [entry.slug.as_str().len(), trie.key.part().len(), artefact.kind().len(), artefact.encoding().len()]
                         .into_iter().try_fold(0, checked)?;
                     let names = artefact.pack_members.iter().try_fold(names, |n, member| checked(n, member.len()))?;
                     let _key_scratch = context.memory.reserve(checked(1024, scale(names, 16)?)?)?;

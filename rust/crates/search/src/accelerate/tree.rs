@@ -35,7 +35,7 @@ impl RecordedTree {
     pub(super) async fn open(&self, runtime: &crate::SearchRuntime, request: &ScanRequest<'_>, definition: &SearchDefinition) -> Result<Arc<TreeFile>> {
         self.opened.get_or_try_init(|| async {
             let entry = request.snapshot.table_entry(&definition.table).ok_or_else(uncovered_owned_search)?;
-            let identity = crate::file::artefact_identity(entry.slug.as_str(), &self.pack.owner, &self.pack.definition_id, definition.version);
+            let identity = crate::file::artefact_identity(entry.slug.as_str(), &self.pack.owner, &self.pack.artefact_id, definition.version);
             match runtime.tree_file(request.storage, &self.pack.key, &self.pack.locator, &definition.columns, &identity, definition.version, false).await {
                 Ok(file) => Ok(file),
                 Err(crate::runtime::FileError::Missing) => Err(crate::runtime::missing_object(self.pack.key.as_str())),
@@ -47,7 +47,7 @@ impl RecordedTree {
     pub(super) fn report(&self, runtime: &crate::SearchRuntime, request: &ScanRequest<'_>, definition: &SearchDefinition, error: &Anomaly) {
         if crate::runtime::FileError::from_anomaly(error.clone()).needs_repair() {
             runtime.report(Suspect { database: request.database.into(), table: definition.table.clone(), owner: self.pack.owner.clone(),
-                artefact_id: self.pack.definition_id.clone(), version: definition.version });
+                artefact_id: self.pack.artefact_id.clone(), version: definition.version });
         }
     }
 }
@@ -86,7 +86,7 @@ pub(super) fn logical_runs<'a>(runtime: &SearchRuntime, request: &ScanRequest<'a
     let format = crate::file::LOGICAL_FORMAT_VERSION;
     let id = definition.artefact_id_for(format);
     let runs: Vec<_> = request.snapshot.trie_catalog().search_runs(&definition.table)
-        .filter(|run| run.definition_id() == id && run.definition_version() == definition.version).collect();
+        .filter(|run| run.names(&id) && run.definition_version() == definition.version).collect();
     if runs.is_empty() && runtime.write_format() != format { return None; }
     if !crate::lane::LogicalIndex::supports(definition) { return None; }
     let mut covered: BTreeSet<_> = runs.iter().flat_map(|run| run.sources()).collect();

@@ -27,7 +27,7 @@ pub(crate) async fn native_definition(
     let RankedIndexKind::Ivf { dimensions, recall_bits } = &declaration.definition.kind else { return Ok(None); };
     let Some((column, partition)) = declaration.definition.columns.split_first() else { return Ok(None); };
     Ok(definition::committed_native_definition(Arc::clone(context), table, name).await?.filter(|definition|
-        i64::try_from(declaration.position).ok() == Some(definition.generation)
+        declaration.ordinal == definition.ordinal && i64::try_from(declaration.position).ok() == Some(definition.generation)
             && *dimensions as usize == definition.dimensions && *recall_bits == definition.approximate.recall.to_bits()
             && column == &definition.column && partition == definition.partition.as_slice()))
 }
@@ -43,6 +43,7 @@ pub fn mounted_native_definition(table: &TableRef, name: &str,
         .map_err(|_| Anomaly::fault("rtdb.vector/native-catalog", "The mounted declaration generation exceeds the file format"))?;
     Ok(VectorDefinition {
         name: format!("{name}~native"),
+        ordinal: declaration.ordinal,
         table: table.clone(),
         column: column.clone(),
         partition: partition.to_vec(),

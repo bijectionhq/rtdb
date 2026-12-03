@@ -14,6 +14,8 @@ pub(crate) use rtdb_format::keys::SPATIAL_ARTEFACT_KIND as KIND;
 
 pub(crate) struct Definition {
     pub(crate) name: String,
+    /// The ordinal its row was allocated; artefacts name the definition by it, never by `name`.
+    pub(crate) ordinal: u32,
     pub(crate) table: TableRef,
     pub(crate) geometry: String,
     pub(crate) encoding: SpatialGeometryEncoding,
@@ -23,8 +25,8 @@ pub(crate) struct Definition {
 }
 
 impl Definition {
-    pub(crate) fn artefact_id(&self) -> String {
-        spatial_posting_id(&self.name)
+    pub(crate) fn artefact_id(&self) -> rtdb_format::keys::ArtefactId {
+        spatial_posting_id(self.ordinal)
     }
 
     pub(crate) fn artefact(&self) -> ArtefactDefinition {
@@ -191,6 +193,12 @@ async fn visit(
             let generation = cell("version")
                 .and_then(ArrowCell::int64)
                 .ok_or_else(malformed)?;
+            let ordinal = match cell("ordinal").and_then(ArrowCell::int64) {
+                Some(ordinal) => u32::try_from(ordinal).ok().filter(|ordinal| *ordinal >= rtdb_format::catalog::FIRST_TABLE_OID)
+                    .ok_or_else(malformed)?,
+                None if owned_catalog.is_none() => continue,
+                None => return Err(malformed()),
+            };
             let (encoding, suffix) = match owned_catalog {
                 Some(_) => (path_geometry_encoding(cell("geometry_encoding"))?, ""),
                 None => (SpatialGeometryEncoding::parse(text("geometry_encoding")?)?, "~native"),
@@ -218,6 +226,7 @@ async fn visit(
             Arc::get_mut(&mut reservation).expect("catalog row owns its reservation").grow_to(bytes)?;
             accept(Definition {
                 name: [name, suffix].concat(),
+                ordinal,
                 table,
                 geometry: names[0].to_owned(),
                 encoding,

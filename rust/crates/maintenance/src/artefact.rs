@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use futures::{FutureExt, StreamExt, future::BoxFuture, stream::FuturesUnordered};
-use rtdb_format::{keys::{ArtefactOwner, ArtefactPack, TableSlug, TrieKey}, log::proto::{ArtefactRecord, ArtefactScope}};
+use rtdb_format::{keys::{ArtefactId, ArtefactOwner, ArtefactPack, TableSlug, TrieKey}, log::proto::{ArtefactRecord, ArtefactScope}};
 use rtdb_index::{PartitionValue, TrieCatalog, TrieState, catalog::Decision};
 use rtdb_storage::{HeldView, IoRegion, ObjectKey, ObjectStore};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, StorageEpoch, StorageVersion, TableRef};
@@ -18,7 +18,7 @@ use crate::driver::Completion;
 /// One that is not `historical` covers the current side alone.
 /// With `group_bytes`, a partition group whose members' data files hold at most that many bytes together takes one artefact over all of them, rather than one per member.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct ArtefactDefinition { pub table: TableRef, pub kind: String, pub id: String, pub version: i64, pub historical: bool, pub group_bytes: Option<i64>, pub packed: bool }
+pub struct ArtefactDefinition { pub table: TableRef, pub kind: String, pub id: ArtefactId, pub version: i64, pub historical: bool, pub group_bytes: Option<i64>, pub packed: bool }
 
 /// One artefact to build: over one trie's data file, or over every member's of a partition group.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -186,14 +186,14 @@ fn packed_jobs(catalog: &TrieCatalog, definition: &ArtefactDefinition) -> Vec<Ar
 }
 
 /// A definition version no job will build again: neither in force, nor newer than the snapshot's basis and so perhaps in force beyond it.
-fn retired(definitions: &[ArtefactDefinition], table: &TableRef, kind: &str, id: &str, version: i64, basis: i64) -> bool {
-    version <= basis && !definitions.iter().any(|definition| &definition.table == table && definition.kind == kind && definition.id == id && definition.version == version)
+fn retired(definitions: &[ArtefactDefinition], table: &TableRef, kind: &str, id: &ArtefactId, version: i64, basis: i64) -> bool {
+    version <= basis && !definitions.iter().any(|definition| &definition.table == table && definition.kind == kind && definition.id == *id && definition.version == version)
 }
 
 /// A trie that is not live is left to the collector.
 pub fn retired_artefacts(catalog: &TrieCatalog, table: &TableRef, kind: &str, definitions: &[ArtefactDefinition], basis: i64) -> Vec<(TrieKey, ArtefactRecord)> {
     catalog.iter_tries(table).filter(|trie| trie.state == TrieState::Live).flat_map(|trie| trie.artefacts.iter()
-        .filter(|record| record.kind() == kind && retired(definitions, table, kind, record.definition_id(), record.definition_version(), basis))
+        .filter(|record| record.kind() == kind && retired(definitions, table, kind, &record.artefact_id(), record.definition_version(), basis))
         .map(|record| (trie.key.clone(), record.clone()))).collect()
 }
 
@@ -251,12 +251,12 @@ pub struct ArtefactDriver {
 }
 
 /// How the lane retires its kind's artefacts; `looked` is `None` until its first look, which covers every table.
-struct Retirement { kind: String, store: Arc<dyn ObjectStore>, publisher: Arc<dyn ArtefactPublisher>, looked: Option<BTreeMap<TableRef, BTreeSet<(String, i64)>>>, again: BTreeSet<TableRef> }
+struct Retirement { kind: String, store: Arc<dyn ObjectStore>, publisher: Arc<dyn ArtefactPublisher>, looked: Option<BTreeMap<TableRef, BTreeSet<(ArtefactId, i64)>>>, again: BTreeSet<TableRef> }
 
 impl Retirement {
     /// Retires the artefacts of every table whose definitions changed since the last look or that is to be looked at again, or of every table on the first look.
     async fn retire(&mut self, snapshot: &PartitionValue, definitions: &[ArtefactDefinition], builder: &dyn ArtefactBuilder) {
-        let mut current: BTreeMap<TableRef, BTreeSet<(String, i64)>> = BTreeMap::new();
+        let mut current: BTreeMap<TableRef, BTreeSet<(ArtefactId, i64)>> = BTreeMap::new();
         for definition in definitions { current.entry(definition.table.clone()).or_default().insert((definition.id.clone(), definition.version)); }
         let base = match snapshot.head() { Ok(head) => head.catalog.at(), Err(_) => return };
         let snapshot = snapshot.snapshot();

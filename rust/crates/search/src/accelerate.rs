@@ -424,7 +424,7 @@ impl SearchAccelerator {
         let sections = stats.and_then(crate::file::CatalogStatsReader::sections);
         Ok(Some(Recorded {
             key: ObjectKey::new(entry.slug.recorded_artefact_key(&trie.key, record)?)?,
-            artefact_id: record.definition_id().to_owned(), owner, member, format, locator, tree, sections,
+            artefact_id: record.artefact_id(), owner, member, format, locator, tree, sections,
         }))
     }
 
@@ -554,7 +554,7 @@ struct Recorded {
     key: ObjectKey,
     owner: ArtefactOwner,
     member: u32,
-    artefact_id: String,
+    artefact_id: rtdb_format::keys::ArtefactId,
     format: i32,
     locator: Option<crate::file::FooterLocator>,
     tree: Option<crate::file::TreeLocator>,

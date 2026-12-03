@@ -55,36 +55,40 @@ fn a_tables_objects_live_under_its_oid() {
 
 #[test]
 fn a_tries_artefacts_live_under_one_prefix_of_its_own() {
-    let slug = TableSlug::recorded("public$docs").unwrap();
+    let slug = TableSlug::for_oid(16_384);
     let key: TrieKey = "l01-rc-b03".parse().unwrap();
-    let artefact = slug.artefact_key(&key, "search", "docs_body", 2).unwrap();
-    assert_eq!(artefact, "tables/public$docs/artefacts/l01-rc-b03/search/docs_body-v2.bin");
+    let id = ArtefactId::new(16_390, "simple.a1p2f16");
+    let artefact = slug.artefact_key(&key, "search", &id, 2).unwrap();
+    assert_eq!(artefact, "tables/16384/artefacts/l01-rc-b03/search/16390~simple.a1p2f16-v2.bin");
     assert!(artefact.starts_with(&format!("{}/", slug.artefact_prefix(&key))));
     let other: TrieKey = "l02-rc-p0-b03".parse().unwrap();
-    assert!(!slug.artefact_key(&other, "search", "docs_body", 2).unwrap().starts_with(&format!("{}/", slug.artefact_prefix(&key))));
+    assert!(!slug.artefact_key(&other, "search", &id, 2).unwrap().starts_with(&format!("{}/", slug.artefact_prefix(&key))));
     for bad in ["", ".", "..", "a/b", "a\\b"] {
-        assert!(slug.artefact_key(&key, bad, "docs_body", 2).is_err(), "{bad:?}");
-        assert!(slug.artefact_key(&key, "search", bad, 2).is_err(), "{bad:?}");
+        assert!(slug.artefact_key(&key, bad, &id, 2).is_err(), "{bad:?}");
+        assert!(slug.artefact_key(&key, "search", &ArtefactId::new(16_390, bad), 2).is_err(), "{bad:?}");
     }
 }
 
 #[test]
 fn an_artefact_key_names_the_trie_kind_definition_and_version_it_was_made_from() {
-    let slug = TableSlug::recorded("public$docs").unwrap();
+    let slug = TableSlug::for_oid(16_384);
     let key: TrieKey = "l01-rc-b03".parse().unwrap();
-    for (id, version) in [("docs_body~a1f3", 2), ("with-v-inside", 7), ("docs", -1)] {
-        let artefact = slug.artefact_key(&key, "search", id, version).unwrap();
+    for (id, version) in [(ArtefactId::new(16_390, "a1f3"), 2), (ArtefactId::new(16_391, "with-v-inside"), 7), (ArtefactId::new(0, "headers-2"), -1)] {
+        let artefact = slug.artefact_key(&key, "search", &id, version).unwrap();
         assert!(artefact.starts_with(&format!("{}/", slug.artefacts_prefix())));
-        assert_eq!(slug.parse_artefact_key(&artefact), Some((ArtefactOwner::Trie(key.clone()), "search".into(), id.into(), version)), "{artefact}");
+        assert_eq!(slug.parse_artefact_key(&artefact), Some((ArtefactOwner::Trie(key.clone()), "search".into(), id, version)), "{artefact}");
     }
     let group = "l03-rc-p21-b07".parse::<TrieKey>().unwrap().part_group().unwrap();
-    let artefact = slug.owner_artefact_key(&ArtefactOwner::Group(group.clone()), "search", "docs", 3).unwrap();
-    assert_eq!(artefact, "tables/public$docs/artefacts/g03-rc-p2-b07/search/docs-v3.bin");
-    assert_eq!(slug.parse_artefact_key(&artefact), Some((ArtefactOwner::Group(group), "search".into(), "docs".into(), 3)));
-    for stray in ["tables/public$docs/artefacts/l01-rc-b03/search/docs-v2.tmp", "tables/public$docs/artefacts/l01-rc-b03/docs-v2.bin",
-        "tables/public$docs/artefacts/l01-rc-b03/search/x/docs-v2.bin", "tables/public$other/artefacts/l01-rc-b03/search/docs-v2.bin",
-        "tables/public$docs/artefacts/not-a-trie/search/docs-v2.bin", "tables/public$docs/artefacts/l01-rc-b03/search/docs-v02.bin",
-        "tables/public$docs/artefacts/g01-rc-b03/search/docs-v2.bin", "tables/public$docs/artefacts/g02-r20200106-b03/search/docs-v2.bin"] {
+    let id = ArtefactId::new(16_390, "f3");
+    let artefact = slug.owner_artefact_key(&ArtefactOwner::Group(group.clone()), "search", &id, 3).unwrap();
+    assert_eq!(artefact, "tables/16384/artefacts/g03-rc-p2-b07/search/16390~f3-v3.bin");
+    assert_eq!(slug.parse_artefact_key(&artefact), Some((ArtefactOwner::Group(group), "search".into(), id, 3)));
+    for stray in ["tables/16384/artefacts/l01-rc-b03/search/16390~f3-v2.tmp", "tables/16384/artefacts/l01-rc-b03/16390~f3-v2.bin",
+        "tables/16384/artefacts/l01-rc-b03/search/x/16390~f3-v2.bin", "tables/16385/artefacts/l01-rc-b03/search/16390~f3-v2.bin",
+        "tables/16384/artefacts/not-a-trie/search/16390~f3-v2.bin", "tables/16384/artefacts/l01-rc-b03/search/16390~f3-v02.bin",
+        "tables/16384/artefacts/g01-rc-b03/search/16390~f3-v2.bin", "tables/16384/artefacts/g02-r20200106-b03/search/16390~f3-v2.bin",
+        "tables/16384/artefacts/l01-rc-b03/search/docs-v2.bin", "tables/16384/artefacts/l01-rc-b03/search/docs~f3-v2.bin",
+        "tables/16384/artefacts/l01-rc-b03/search/016390~f3-v2.bin"] {
         assert_eq!(slug.parse_artefact_key(stray), None, "{stray}");
     }
 }
@@ -108,7 +112,7 @@ fn a_tiered_trie_belongs_to_the_partition_group_of_its_siblings() {
 #[test]
 fn a_record_names_its_tries_object_or_its_groups() {
     let slug = TableSlug::recorded("public$docs").unwrap();
-    let record = |scope: pb::ArtefactScope| pb::ArtefactRecord { kind: Some("search".into()), definition_id: Some("docs".into()), definition_version: Some(1), stats: None, scope: Some(scope as i32), file_size: None, published_version: None, pack_members: Vec::new() };
+    let record = |scope: pb::ArtefactScope| pb::ArtefactRecord { kind: Some("search".into()), definition_ordinal: Some(16_390), encoding: Some("docs".into()), definition_version: Some(1), stats: None, scope: Some(scope as i32), file_size: None, published_version: None, pack_members: Vec::new() };
     let member: TrieKey = "l02-rc-p1-b05".parse().unwrap();
     assert_eq!(slug.recorded_artefact_key(&member, &record(pb::ArtefactScope::Trie)).unwrap(), "tables/public$docs/artefacts/l02-rc-p1-b05/search/docs-v1.bin");
     assert_eq!(slug.recorded_artefact_key(&member, &record(pb::ArtefactScope::PartGroup)).unwrap(), "tables/public$docs/artefacts/g02-rc-b05/search/docs-v1.bin");

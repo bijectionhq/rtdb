@@ -38,7 +38,7 @@ impl SearchRun {
 
     pub fn validate(&self) -> Result<()> {
         self.identity()?;
-        if self.definition_id().is_empty() || self.definition_id().len() > 512
+        if !self.names_any()
             || self.blocks.is_empty() || self.blocks.len() > MAX_RUN_BLOCKS
             || self.blocks[0] < 0 || self.blocks.windows(2).any(|pair| pair[0] >= pair[1])
             || self.source_rows() <= 0 || self.file_size() <= 0 || self.rebuild() < 0
@@ -144,7 +144,7 @@ impl SearchRunChange {
         let decoded = Self::decode(record.stats()).map_err(invalid)?;
         let run = decoded.run.as_ref().ok_or_else(|| invalid("Search publication has no run"))?;
         run.validate()?;
-        if record.kind() != RECORD_KIND || run.definition_id() != record.definition_id()
+        if record.kind() != RECORD_KIND || run.artefact_id() != record.artefact_id()
             || run.definition_version != record.definition_version || decoded.replaces.len() > MAX_RUN_BLOCKS
             || decoded.replaces.iter().any(|digest| digest.len() != 32)
             || decoded.replaces.iter().collect::<BTreeSet<_>>().len() != decoded.replaces.len()
@@ -163,7 +163,7 @@ impl SearchRunChange {
         let run = self.run.as_ref().ok_or_else(|| invalid("Search publication has no run"))?;
         Ok(ArtefactRecord {
             kind: Some(RECORD_KIND.into()),
-            definition_id: run.definition_id.clone(),
+            definition_ordinal: run.definition_ordinal, encoding: run.encoding.clone(),
             definition_version: run.definition_version,
             stats: Some(self.encode_to_vec()),
             ..Default::default()
@@ -182,7 +182,7 @@ mod naming_tests {
 
     fn run() -> SearchRun {
         SearchRun {
-            definition_id: Some("docs-body".into()), definition_version: Some(1), blocks: vec![0], digest: Some(vec![0xab; 32]),
+            definition_ordinal: Some(16_390), encoding: Some("docs-body".into()), definition_version: Some(1), blocks: vec![0], digest: Some(vec![0xab; 32]),
             locator: Some(vec![1]), file_size: Some(1), source_rows: Some(1), ..Default::default()
         }
     }

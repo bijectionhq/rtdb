@@ -483,13 +483,13 @@ mod tests {
 
     #[test]
     fn ranged_spatial_postings_use_authenticated_frames() {
-        use rtdb_format::keys::{SPATIAL_ARTEFACT_KIND, TableSlug, spatial_posting_id};
+        use rtdb_format::keys::{ArtefactId, SPATIAL_ARTEFACT_KIND, TableSlug, spatial_posting_id};
 
-        let table = TableSlug::recorded("public$docs").unwrap();
+        let table = TableSlug::for_oid(16_384);
         let trie = "l00-rc-b00".parse().unwrap();
-        let key = |id: &str| ObjectKey::new(table.artefact_key(&trie, SPATIAL_ARTEFACT_KIND, id, 1).unwrap()).unwrap();
-        assert!(framed(&key(&spatial_posting_id("nearby"))));
-        assert!(!framed(&key("nearby~f2")));
+        let key = |id: &ArtefactId| ObjectKey::new(table.artefact_key(&trie, SPATIAL_ARTEFACT_KIND, id, 1).unwrap()).unwrap();
+        assert!(framed(&key(&spatial_posting_id(16_390))));
+        assert!(!framed(&key(&ArtefactId::new(16_390, "f2"))));
     }
 
     #[test]

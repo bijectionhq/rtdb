@@ -70,7 +70,7 @@ pub(super) fn cached_objects(
                             .owner_artefact_key(
                                 &owner,
                                 record.kind(),
-                                record.definition_id(),
+                                &record.artefact_id(),
                                 record.definition_version(),
                             )
                             .ok()

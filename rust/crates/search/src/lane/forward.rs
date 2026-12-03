@@ -6,8 +6,8 @@ use rtdb_maintenance::{ArtefactDefinition, ArtefactJob, ArtefactSource};
 
 use super::*;
 
-pub(crate) fn forward_id(definition: &SearchDefinition) -> String {
-    format!("{}w", definition.artefact_id_for(crate::file::LOGICAL_FORMAT_VERSION))
+pub(crate) fn forward_id(definition: &SearchDefinition) -> rtdb_format::keys::ArtefactId {
+    definition.artefact_id_for(crate::file::LOGICAL_FORMAT_VERSION).suffixed("w")
 }
 
 pub(super) struct ForwardOutput {
@@ -54,7 +54,7 @@ impl ForwardFile {
     }
 
     fn record(&self, definition: &ArtefactDefinition) -> ArtefactRecord {
-        ArtefactRecord { kind: Some(KIND.into()), definition_id: Some(definition.id.clone()),
+        ArtefactRecord { kind: Some(KIND.into()), definition_ordinal: Some(definition.id.ordinal), encoding: Some(definition.id.encoding.clone()),
             definition_version: Some(definition.version), stats: Some(self.root.encode()), file_size: Some(self.size), ..Default::default() }
     }
 

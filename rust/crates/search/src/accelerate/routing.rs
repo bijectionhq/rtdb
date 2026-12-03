@@ -20,7 +20,7 @@ pub(crate) struct TableRouting {
 pub(crate) struct Pack {
     pub key: ObjectKey,
     pub owner: ArtefactOwner,
-    pub definition_id: String,
+    pub artefact_id: rtdb_format::keys::ArtefactId,
     pub locator: TreeLocator,
     pub members: BTreeMap<u32, TrieKey>,
     sections: Option<Vec<Section>>,
@@ -61,7 +61,7 @@ impl TableRouting {
         Self::open_formats(snapshot, definition, &[(crate::lane::history_id(definition), file::LOGICAL_FORMAT_VERSION)], budget)
     }
 
-    fn open_formats(snapshot: &Snapshot, definition: &SearchDefinition, ids: &[(String, i32)], budget: Option<&Arc<MemoryBudget>>) -> Result<Self> {
+    fn open_formats(snapshot: &Snapshot, definition: &SearchDefinition, ids: &[(rtdb_format::keys::ArtefactId, i32)], budget: Option<&Arc<MemoryBudget>>) -> Result<Self> {
         let mut packs = BTreeMap::<ObjectKey, Pack>::new();
         let mut bytes = 1024usize;
         let mut reservation = budget.map(|budget| budget.reserve(bytes)).transpose()?;
@@ -86,7 +86,7 @@ impl TableRouting {
                 let key = ObjectKey::new(entry.slug.recorded_artefact_key(&trie.key, record)?)?;
                 let pack = packs.entry(key.clone()).or_insert_with(|| {
                     bytes = bytes.saturating_add(stats.len()).saturating_add(768).saturating_add(locator.inline_root_bytes());
-                    Pack { key, owner, definition_id: record.definition_id().to_owned(), locator: locator.clone(),
+                    Pack { key, owner, artefact_id: record.artefact_id(), locator: locator.clone(),
                         members: BTreeMap::new(), sections: stats_reader.sections() }
                 });
                 if pack.locator == locator { pack.members.insert(member as u32, trie.key.clone()); }
@@ -108,7 +108,7 @@ mod tests {
     fn a_pack_keeps_the_first_members_optional_sections_and_admits_matching_locators() {
         let table = TableRef::new("public", "docs");
         let definition = SearchDefinition {
-            table: table.clone(), name: "body".into(), columns: vec!["body".into()],
+            table: table.clone(), name: "body".into(), ordinal: 16_390, columns: vec!["body".into()],
             analyzer: rtdb_text::Analyzer::Simple, version: 1, history: true,
         };
         let keys: [TrieKey; 4] = std::array::from_fn(|member| format!("l02-rc-p{member}-b00").parse().unwrap());
@@ -119,7 +119,7 @@ mod tests {
         let other_locator = format!("v15:128:32:8:0:{}", "00".repeat(32));
         let section = Section { class: 0, valid_from: 0, valid_to: 1, system_from: 0, system_to: 1, birth: 0, death: 1 };
         let record = |sections: &[Section], locator: &str, file_size| ArtefactRecord {
-            kind: Some(KIND.into()), definition_id: Some(definition.artefact_id_for(PACKED_FORMAT_VERSION)),
+            kind: Some(KIND.into()), definition_ordinal: Some(definition.ordinal), encoding: Some(definition.artefact_id_for(PACKED_FORMAT_VERSION).encoding),
             definition_version: Some(definition.version), stats: Some(file::encode_tree_stats(sections, locator.into()).unwrap()),
             scope: Some(ArtefactScope::Pack as i32), file_size: Some(file_size), published_version: None,
             pack_members: pack_members.clone(),

@@ -12,7 +12,9 @@ use sha2::{Digest, Sha256};
 use crate::{data::{EncodedEvent, EventBatch, origin_array}, keys::{TableSlug, TrieKey}};
 
 pub const KIND: &str = "entity-history";
-pub const ID: &str = "headers-2";
+pub const ENCODING: &str = "headers-2";
+
+pub fn id() -> crate::keys::ArtefactId { crate::keys::ArtefactId::built_in(ENCODING) }
 pub const VERSION: i64 = 2;
 const ROOT_MAGIC: &[u8; 8] = b"RTDBHST2";
 const ENTRY_BYTES: usize = 88;
@@ -41,14 +43,14 @@ pub fn is_ranged_artefact(key: &str) -> bool {
         .and_then(|(slug, _)| TableSlug::recorded(slug).ok())
         .and_then(|slug| slug.parse_artefact_key(key))
         .is_some_and(|(owner, kind, id, generation)| matches!(owner, crate::keys::ArtefactOwner::Trie(_))
-            && ((kind == KIND && id == ID && generation == VERSION) || (kind == "search" && id.ends_with("f16w"))))
+            && ((kind == KIND && id == id() && generation == VERSION) || (kind == "search" && id.encoding.ends_with("f16w"))))
 }
 
 pub fn owner(slug: &TableSlug, trie: &TrieKey) -> [u8; 32] {
     Sha256::digest(format!("rtdb/entity-history/{}/{}", slug.as_str(), trie).as_bytes()).into()
 }
 
-pub fn forward_owner(slug: &TableSlug, trie: &TrieKey, definition: &str, generation: i64) -> [u8; 32] {
+pub fn forward_owner(slug: &TableSlug, trie: &TrieKey, definition: &crate::keys::ArtefactId, generation: i64) -> [u8; 32] {
     Sha256::digest(format!("rtdb/search-forward/{}/{trie}/{definition}/{generation}", slug.as_str()).as_bytes()).into()
 }
 

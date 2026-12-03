@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use arrow_array::{BooleanArray, Int64Array};
 use rtdb_columnar::{MemoryBudget, TextCell, from_field, selected_cell, text_cell, utf8_list};
+use rtdb_format::keys::ArtefactId;
 use rtdb_index::Snapshot;
 use rtdb_plan::Catalog;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
@@ -11,17 +12,18 @@ use rtdb_types::{Anomaly, Instant, LogicalType, Result, TableRef};
 use tokio_util::sync::CancellationToken;
 
 /// One version of a search index definition, as `xt.search_indexes` holds it (fts.allium: SearchIndexDefinition).
+/// `ordinal` is the one its row was allocated; artefacts name the definition by it, never by `name`.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct SearchDefinition {
-    pub name: String, pub table: TableRef, pub columns: Vec<String>, pub analyzer: rtdb_text::Analyzer, pub version: i64, pub history: bool,
+    pub name: String, pub ordinal: u32, pub table: TableRef, pub columns: Vec<String>, pub analyzer: rtdb_text::Analyzer, pub version: i64, pub history: bool,
 }
 
 impl SearchDefinition {
     /// The artefact ID for the default paged writer and the definition's analyzer at its current version.
-    pub fn artefact_id(&self) -> String { self.artefact_id_for(crate::file::FORMAT_VERSION) }
+    pub fn artefact_id(&self) -> ArtefactId { self.artefact_id_for(crate::file::FORMAT_VERSION) }
 
-    pub(crate) fn artefact_id_for(&self, format: i32) -> String {
-        format!("{}~{}.a{}p2f{}", self.name, self.analyzer, rtdb_text::ANALYZER_VERSION, format)
+    pub(crate) fn artefact_id_for(&self, format: i32) -> ArtefactId {
+        ArtefactId::new(self.ordinal, format!("{}.a{}p2f{}", self.analyzer, rtdb_text::ANALYZER_VERSION, format))
     }
 
     /// Whether the definition's files answer `query` on `column`: they hold the column's tokens under the query's analyzer.
@@ -47,7 +49,7 @@ pub async fn definitions_in(database: &str, partitions: Vec<Snapshot>, storage: 
     if !partitions.iter().any(|snapshot| snapshot.contains_table(&table)) { return Ok(Vec::new()); }
     let catalog = CatalogSnapshot::new(database, BTreeMap::from([(database.to_string(), DatabaseSnapshot { partitions, storage })]), false)?;
     let context = QueryContext::new(catalog, Arc::clone(&memory), now, "UTC", QueryOptions::default(), cancellation)?;
-    let sql = "SELECT _id, schema_name, table_name, columns, version, history, analyzer FROM xt.search_indexes";
+    let sql = "SELECT _id, schema_name, table_name, columns, version, history, analyzer, ordinal FROM xt.search_indexes";
     read_public_definitions(context, sql, Vec::new()).await
 }
 
@@ -65,7 +67,8 @@ pub(crate) async fn native_build_definitions(
 }
 
 const NATIVE_BUILD_DEFINITIONS: &str = "SELECT index_name || '~native' AS name, schema_name, table_name,
-    columns, version, history, analyzer FROM xt.native_search_builds WHERE history IS NOT NULL AND analyzer IS NOT NULL";
+    columns, version, history, analyzer, ordinal FROM xt.native_search_builds
+    WHERE history IS NOT NULL AND analyzer IS NOT NULL AND ordinal IS NOT NULL";
 
 pub(crate) async fn committed_native_definition(
     context: Arc<QueryContext>, table: &TableRef, name: &str,
@@ -164,7 +167,8 @@ async fn read_definitions(
                 }
             };
             let analyzer = optional_analyzer(cell(if owned_catalog.is_some() { 5 } else { 6 }), row)?;
-            definitions.push(SearchDefinition { name: text(0)?.to_owned(), table, columns, analyzer, version, history });
+            let ordinal = definition_ordinal(cell(if owned_catalog.is_some() { 6 } else { 7 }), row)?;
+            definitions.push(SearchDefinition { name: text(0)?.to_owned(), ordinal, table, columns, analyzer, version, history });
         }
     }
     definitions.sort();
@@ -178,6 +182,13 @@ fn optional_analyzer((field, array): (&arrow_schema::Field, &dyn arrow_array::Ar
         TextCell::Missing => Ok(rtdb_text::Analyzer::Simple),
         TextCell::Other => Err(malformed("analyzer")),
     }
+}
+
+/// The ordinal a definition row was allocated: every row a transaction writes carries one.
+pub(crate) fn definition_ordinal((field, array): (&arrow_schema::Field, &dyn arrow_array::Array), row: usize) -> Result<u32> {
+    let (_, ordinal, position) = selected_cell(field, array, row)?.ok_or_else(|| malformed("ordinal"))?;
+    let ordinal = ordinal.as_any().downcast_ref::<Int64Array>().ok_or_else(|| malformed("ordinal"))?.value(position);
+    u32::try_from(ordinal).ok().filter(|ordinal| *ordinal >= rtdb_format::catalog::FIRST_TABLE_OID).ok_or_else(|| malformed("ordinal"))
 }
 
 fn malformed(column: &str) -> Anomaly {

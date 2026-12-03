@@ -228,7 +228,7 @@ mod tests {
             ..root.clone()
         };
         let term = TermDirectoryRoot {
-            definition_id: Some("search".into()),
+            definition_ordinal: Some(16_390), encoding: Some("search".into()),
             definition_version: Some(1),
             root: Some(term_page.encode()),
             runs: Some(1),
@@ -262,7 +262,7 @@ mod tests {
             ..RootRef::legacy(PageDigest([3; 32]), 64, 0, 1.0f64.to_be_bytes().into())
         };
         let root = TermDirectoryRoot {
-            definition_id: Some("search".into()),
+            definition_ordinal: Some(16_390), encoding: Some("search".into()),
             definition_version: Some(1),
             root: Some(reference.encode()),
             runs: Some(1),
@@ -288,7 +288,7 @@ mod tests {
     #[test]
     fn edges_refuse_an_entire_directory_set_if_one_root_is_malformed() {
         let broken = TermDirectoryRoot {
-            definition_id: Some("search".into()),
+            definition_ordinal: Some(16_390), encoding: Some("search".into()),
             definition_version: Some(1),
             root: Some(vec![1]),
             runs: Some(1),

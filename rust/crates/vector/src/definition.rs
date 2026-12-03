@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use arrow_array::{Float32Array, Float64Array, RecordBatch};
 use rtdb_columnar::{ArrowCell, MemoryBudget, MemoryReservation, estimate_read_value_bytes, read_execution_value};
+use rtdb_format::keys::ArtefactId;
 use rtdb_index::Snapshot;
 use rtdb_maintenance::ArtefactDefinition;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryCursor, QueryOptions};
@@ -19,7 +20,7 @@ pub const KIND: &str = "vector";
 /// The catalog relation holding vector index definitions (vector.allium: VectorIndexDefinition).
 pub const DEFINITIONS: (&str, &str) = ("xt", "vector_indexes");
 const NATIVE_DEFINITIONS: &str = "SELECT index_name || '~native' AS name, schema_name, table_name, column_name,
-    partition_columns, dimensions, method, recall, version FROM xt.native_vector_builds";
+    partition_columns, dimensions, method, recall, version, ordinal FROM xt.native_vector_builds WHERE ordinal IS NOT NULL";
 /// The generation file layout; it participates in every artefact address.
 pub(crate) const FILE_VERSION: u32 = 1;
 
@@ -54,9 +55,11 @@ impl Approximate {
 
 /// One generation of a vector index definition, as `xt.vector_indexes` holds it.
 /// The generation is the transaction that declared it, so a redeclaration after a drop has a fresh one.
+/// `ordinal` is the one its row was allocated; artefacts name the definition by it, never by `name`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct VectorDefinition {
     pub name: String,
+    pub ordinal: u32,
     pub table: TableRef,
     pub column: String,
     pub partition: Vec<String>,
@@ -66,9 +69,9 @@ pub struct VectorDefinition {
 }
 
 impl VectorDefinition {
-    /// The artefact ID: the index name, its method and the file layout.
-    pub fn artefact_id(&self) -> String {
-        format!("{}~{}f{}", self.name, self.approximate.method.name(), FILE_VERSION)
+    /// The artefact ID: the definition's ordinal, its method and the file layout.
+    pub fn artefact_id(&self) -> ArtefactId {
+        ArtefactId::new(self.ordinal, format!("{}f{}", self.approximate.method.name(), FILE_VERSION))
     }
 
     /// Generations cover current tries; history and temporal ranges take the exact route.
@@ -219,7 +222,7 @@ async fn visit_sql_definitions(
     if !partitions.iter().any(|snapshot| snapshot.contains_table(&table)) { return Ok(()); }
     let catalog = CatalogSnapshot::new(database, BTreeMap::from([(database.to_string(), DatabaseSnapshot { partitions, storage })]), false)?;
     let context = QueryContext::new(catalog, Arc::clone(memory), now, "UTC", QueryOptions::default(), cancellation)?;
-    let sql = "SELECT _id, schema_name, table_name, column_name, partition_columns, dimensions, method, recall, version FROM xt.vector_indexes";
+    let sql = "SELECT _id, schema_name, table_name, column_name, partition_columns, dimensions, method, recall, version, ordinal FROM xt.vector_indexes";
     let prepared = rtdb_sql::prepare_in(sql, &context.catalog, &rtdb_sql::PrepareOptions::default(), memory)?;
     let cursor = PreparedQuery::from_prepared(prepared, memory)?.execute(context, Vec::new()).await?;
     visit_sql_rows(cursor, memory, visit).await
@@ -263,12 +266,13 @@ struct SqlRow<'a> {
     dimensions: usize,
     approximate: Approximate,
     generation: i64,
+    ordinal: u32,
 }
 
 impl SqlRow<'_> {
     fn into_definition(self) -> VectorDefinition {
         VectorDefinition {
-            name: self.name.into_owned(), table: TableRef::new(self.schema, self.table), column: self.column.into_owned(),
+            name: self.name.into_owned(), ordinal: self.ordinal, table: TableRef::new(self.schema, self.table), column: self.column.into_owned(),
             partition: self.partition.into_iter().map(Cow::into_owned).collect(),
             dimensions: self.dimensions, approximate: self.approximate, generation: self.generation,
         }
@@ -306,6 +310,7 @@ fn sql_row<'a>(
         dimensions,
         approximate: Approximate::new(Method::parse(&catalog_text(cell(6)?)?)?, recall)?,
         generation: catalog_integer(cell(8)?)?,
+        ordinal: definition_ordinal(catalog_integer(cell(9)?)?)?,
     })
 }
 
@@ -450,6 +455,7 @@ struct OwnedRow<'a> {
     dimensions: usize,
     approximate: Approximate,
     generation: i64,
+    ordinal: u32,
 }
 
 impl OwnedRow<'_> {
@@ -458,7 +464,7 @@ impl OwnedRow<'_> {
             .fold(128usize, |bytes, field| bytes.saturating_add(field.len()));
         let allocation = memory.reserve(bytes)?;
         let definition = VectorDefinition {
-            name: self.name.to_owned(), table: TableRef::new(self.schema, self.table), column: self.column.to_owned(),
+            name: self.name.to_owned(), ordinal: self.ordinal, table: TableRef::new(self.schema, self.table), column: self.column.to_owned(),
             partition: Vec::new(), dimensions: self.dimensions, approximate: self.approximate, generation: self.generation,
         };
         Ok(CatalogDefinition { definition, _allocation: allocation })
@@ -489,10 +495,16 @@ async fn visit_owned_catalog(
                 name: text("_id")?, schema, table, column, dimensions,
                 approximate: Approximate::new(Method::Ivf, recall)?,
                 generation: cell("version").and_then(ArrowCell::int64).ok_or_else(|| malformed("version"))?,
+                ordinal: definition_ordinal(cell("ordinal").and_then(ArrowCell::int64).ok_or_else(|| malformed("ordinal"))?)?,
             })?;
         }
     }
     Ok(())
+}
+
+/// The ordinal a definition row was allocated, which every row a transaction writes carries.
+fn definition_ordinal(ordinal: i64) -> Result<u32> {
+    u32::try_from(ordinal).ok().filter(|ordinal| *ordinal >= rtdb_format::catalog::FIRST_TABLE_OID).ok_or_else(|| malformed("ordinal"))
 }
 
 fn malformed(column: &str) -> Anomaly {

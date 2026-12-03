@@ -444,6 +444,35 @@ mod tests {
     }
 
     #[test]
+    fn a_definition_recreated_after_its_drop_takes_a_fresh_ordinal_no_table_takes() {
+        use rtdb_columnar::MemoryBudget;
+        use rtdb_types::{EntityId, Interval, StructFields, Value};
+        let state = PartitionState::empty(TrieConfig::default(), LineageKeys::for_tests()).unwrap();
+        let definitions = TableRef::new("xt", "search_indexes");
+        let transaction = |id: i64| crate::TransactionBuffer::new(state.value().snapshot(),
+            TransactionKey { tx_id: TxId(id), system_time: Timestamp(10 + id) }, MemoryBudget::new(1 << 24)).unwrap();
+        let define = |id: i64| {
+            let mut tx = transaction(id);
+            let ordinal = tx.allocate_definition_ordinal().unwrap();
+            assert_eq!(tx.allocate_definition_ordinal().unwrap(), ordinal + 1, "one transaction's definitions take distinct ordinals");
+            tx.put(definitions.clone(), StructFields::from([
+                ("_id".into(), Value::Utf8("body".into())), (crate::DEFINITION_ORDINAL.into(), Value::I64(ordinal.into())),
+            ]), Interval::ALL).unwrap();
+            state.apply(&tx.stage().unwrap()).unwrap();
+            ordinal
+        };
+        let first = define(0);
+        let mut dropping = transaction(1);
+        dropping.delete(definitions.clone(), &EntityId::String("body".into()), Interval::ALL).unwrap();
+        state.apply(&dropping.stage().unwrap()).unwrap();
+        let recreated = define(2);
+        assert!(recreated > first, "a recreated index of the same name takes a fresh ordinal");
+        let catalog = state.value().snapshot().table_catalog().clone();
+        assert!(catalog.next_oid().unwrap() > recreated, "applying the definition lifts the allocator past its ordinal");
+        assert!(catalog.entries().all(|entry| entry.oid != first && entry.oid != recreated), "no table takes a definition's ordinal");
+    }
+
+    #[test]
     fn a_write_that_no_longer_follows_the_live_index_is_refused_and_leaves_it_unchanged() {
         use rtdb_columnar::MemoryBudget;
         use rtdb_types::{Interval, StructFields, Value};

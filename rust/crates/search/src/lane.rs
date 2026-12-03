@@ -5,7 +5,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use parking_lot::Mutex;
 use rtdb_columnar::{EntityIdRef, MemoryBudget, MemoryReservation, OwnedBatch};
-use rtdb_format::{data::{EncodedEvent, EventBatch, EventRef, PutText}, ipc::ArrowFile, keys::ArtefactOwner, log::proto::ArtefactRecord};
+use rtdb_format::{data::{EncodedEvent, EventBatch, EventRef, PutText}, ipc::ArrowFile, keys::{ArtefactId, ArtefactOwner}, log::proto::ArtefactRecord};
 use rtdb_index::{DerivedPublisher, PartitionValue, StagedDerived, catalog::Decision};
 use rtdb_maintenance::{ArtefactBuilder, ArtefactDefinition, ArtefactJob};
 use rtdb_storage::{ObjectKey, ObjectStore, cache::BufferPool};
@@ -53,9 +53,9 @@ pub struct SearchBuilder {
     clock: Arc<dyn Fn() -> rtdb_types::Instant + Send + Sync>,
     runtime: Arc<crate::SearchRuntime>,
     /// Each artefact id's indexed columns and analyzer, by table, id and definition version.
-    columns: Mutex<BTreeMap<(rtdb_types::TableRef, String, i64), (Vec<String>, rtdb_text::Analyzer)>>,
+    columns: Mutex<BTreeMap<(rtdb_types::TableRef, ArtefactId, i64), (Vec<String>, rtdb_text::Analyzer)>>,
     history: Option<Arc<dyn rtdb_maintenance::TableHistorySource>>,
-    scrubbed: Mutex<BTreeMap<(rtdb_types::TableRef, String, i64), [u8; 32]>>,
+    scrubbed: Mutex<BTreeMap<(rtdb_types::TableRef, ArtefactId, i64), [u8; 32]>>,
     unmergeable: Mutex<logical::UnmergeablePairs>,
 }
 
@@ -121,7 +121,7 @@ impl ArtefactBuilder for SearchBuilder {
     }
 
     fn retire_with_owner(&self, record: &ArtefactRecord) -> bool {
-        record.definition_id().ends_with("f15") || record.definition_id().ends_with("f16h") || record.definition_id().ends_with("f16w")
+        record.encoding().ends_with("f15") || record.encoding().ends_with("f16h") || record.encoding().ends_with("f16w")
     }
 
     async fn prepare_serving_search(&self, snapshot: rtdb_index::Snapshot, cancellation: &CancellationToken)
@@ -197,9 +197,10 @@ impl ArtefactBuilder for SearchBuilder {
 
     fn retained_definitions(&self, definitions: &[ArtefactDefinition]) -> Vec<ArtefactDefinition> {
         definitions.iter().flat_map(|definition| {
-            let prefix = definition.id.rsplit_once('f').map_or(definition.id.as_str(), |(prefix, _)| prefix);
-            ["13", "14", "15", "16h", "16w"]
-                .map(|format| ArtefactDefinition { id: format!("{prefix}f{format}"), ..definition.clone() })
+            let prefix = definition.id.encoding.rsplit_once('f').map_or(definition.id.encoding.as_str(), |(prefix, _)| prefix);
+            ["13", "14", "15", "16h", "16w"].map(|format| ArtefactDefinition {
+                id: ArtefactId::new(definition.id.ordinal, format!("{prefix}f{format}")), ..definition.clone()
+            })
         }).collect()
     }
 
@@ -231,7 +232,7 @@ impl ArtefactBuilder for SearchBuilder {
     async fn build_derived(&self, job: &ArtefactJob, source: rtdb_maintenance::ArtefactSource<'_>, snapshot: &Arc<PartitionValue>, base: Pos,
         publisher: &dyn DerivedPublisher, cancellation: &CancellationToken) -> Result<Decision> {
         let definition = &job.definition;
-        let staged = if definition.id.ends_with("f16w") {
+        let staged = if definition.id.encoding.ends_with("f16w") {
             self.stage_forward(job, source, snapshot, cancellation).await?
         } else {
             self.stage(job, source, snapshot, cancellation).await?
@@ -265,15 +266,16 @@ impl Staged {
 impl SearchBuilder {
     async fn stage(&self, job: &ArtefactJob, source: rtdb_maintenance::ArtefactSource<'_>, snapshot: &Arc<PartitionValue>, cancellation: &CancellationToken) -> Result<Staged> {
         let definition = &job.definition;
-        let history = definition.id.ends_with("f16h");
-        let format = definition.id.rsplit_once('f').and_then(|(_, format)| {
+        let history = definition.id.encoding.ends_with("f16h");
+        let format = definition.id.encoding.rsplit_once('f').and_then(|(_, format)| {
             if history { Some(crate::file::LOGICAL_FORMAT_VERSION) } else { format.parse::<i32>().ok() }
         }).filter(|format| matches!(*format, crate::file::FORMAT_VERSION | crate::file::TREE_FORMAT_VERSION | crate::file::PACKED_FORMAT_VERSION | crate::file::LOGICAL_FORMAT_VERSION))
             .ok_or_else(|| fault("Search artefact definition has an unsupported format"))?;
         let record = |stats: Vec<u8>, size: u64| -> Result<ArtefactRecord> {
             Ok(ArtefactRecord {
                 kind: Some(KIND.into()),
-                definition_id: Some(definition.id.clone()),
+                definition_ordinal: Some(definition.id.ordinal),
+                encoding: Some(definition.id.encoding.clone()),
                 definition_version: Some(definition.version),
                 stats: Some(stats),
                 scope: None,

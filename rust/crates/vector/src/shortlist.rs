@@ -269,7 +269,7 @@ fn sources<'a>(cut: Cut<'a>, definition: &VectorDefinition, budget: Budget) -> R
     let mut allocation = cut.memory.reserve(0)?;
     let mut entries = Vec::new();
     let mut uncovered = 0i64;
-    let _id = cut.memory.reserve(definition.name.len().saturating_add(64))?;
+    let _id = cut.memory.reserve(64)?;
     let artefact_id = definition.artefact_id();
     for (ordinal, trie) in cut.snapshot.trie_catalog().iter_tries(table).filter(live_visible).enumerate() {
         if cut.cancellation.is_cancelled() { return Err(crate::kmeans::cancelled()); }
@@ -578,7 +578,7 @@ mod tests {
 
     fn definition() -> VectorDefinition {
         VectorDefinition {
-            name: "neighbors".into(), table: TableRef::new("public", "documents"), column: "embedding".into(),
+            name: "neighbors".into(), ordinal: 16_390, table: TableRef::new("public", "documents"), column: "embedding".into(),
             partition: vec!["tenant".into()], dimensions: 2, approximate: Approximate { method: Method::Ivf, recall: 0.9 }, generation: 0,
         }
     }

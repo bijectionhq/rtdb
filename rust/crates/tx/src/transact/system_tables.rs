@@ -77,6 +77,7 @@ fn declare_catalogs(buffer: &mut TransactionBuffer) -> Result<()> {
     ]);
     declare(buffer, ordered_indexes(), shared.clone())?;
     let mut search = shared;
+    search.insert(rtdb_index::DEFINITION_ORDINAL.into(), integer.clone());
     search.insert("analyzer".into(), text());
     search.insert("history".into(), boolean.clone());
     declare(buffer, search_indexes(), search.clone())?;
@@ -138,6 +139,7 @@ fn write_definition(
             ("table_name".into(), Value::Utf8(table.table.clone())),
             ("columns".into(), Value::list(ranked.columns.iter().cloned().map(Value::Utf8).collect())),
             ("version".into(), Value::I64(i64::try_from(declaration.position).unwrap_or(i64::MAX))),
+            (rtdb_index::DEFINITION_ORDINAL.into(), Value::I64(declaration.ordinal.into())),
         ]);
         let kind = match &ranked.kind {
             RankedIndexKind::Search { analyzer, history } => {
