@@ -196,7 +196,7 @@ impl MultiDatabase {
         }
         let (announce, root) = state.announces.as_ref().map(|(_, newest)| (newest.announce.clone(), newest.root))
             .ok_or_else(|| Anomaly::new(AnomalyCategory::Busy, "rtdb/parking", "The database has no announced root to park on"))?;
-        if !head.catalog.image_complete(announce.through) || head.image()?.top_digest() != announce.root {
+        if !head.catalog.image_complete(announce.through) || !state.names_newest_root()? {
             return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/parking", "The catalog moved past its newest root"));
         }
         let through = announce.through;
@@ -220,7 +220,7 @@ impl MultiDatabase {
             return Ok(None);
         }
         let current = KeyName { domain: crate::head::incarnation(self.options.database), generation: state.generation };
-        if head.image()?.top_digest() == newest.announce.root && !head.catalog.reseal_pending(current) {
+        if state.names_newest_root()? && !head.catalog.reseal_pending(current) {
             return Ok(None);
         }
         let tx_id = i64::try_from(newest.announce.through.0).map(TxId)
@@ -263,7 +263,7 @@ impl MultiDatabase {
             if !self.settled_for_flush(tenure)?
                 || !head.live().last_writes().is_empty()
                 || !head.catalog.image_complete(newest.announce.through)
-                || head.image()?.top_digest() != newest.announce.root
+                || !state.names_newest_root()?
             {
                 return Ok(());
             }

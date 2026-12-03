@@ -180,15 +180,56 @@ pub(crate) struct Defined {
     /// `None` only for a definition folded before definitions carried their time.
     pub(crate) system_time: Option<Timestamp>,
     pub(crate) definition: BranchTable,
+    /// What the evicted definitions before this one contributed to the runs that reach back through them; set only on
+    /// the oldest retained definition.
+    pub(crate) carried: Carried,
+}
+
+/// The start of each run an evicted definition belonged to and its oldest retained successor continues, so that
+/// eviction changes no index version and no counting epoch.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Carried {
+    /// By index name: the basis since which the index has been declared unchanged.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) index_since: BTreeMap<String, Basis>,
+    /// By grouped constraint: the position of its counting epoch.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) count_epochs: BTreeMap<String, u64>,
+}
+
+impl Carried {
+    fn is_empty(&self) -> bool { self.index_since.is_empty() && self.count_epochs.is_empty() }
 }
 
 impl Defined {
     fn set_by(&self, time: Timestamp) -> bool { self.system_time.is_none_or(|set| set <= time) }
+
+    /// Whether no read at or after `floor` resolves to this definition, given its successor `next`.
+    fn superseded_by(next: &Self, floor: Timestamp) -> bool { next.system_time.is_some_and(|set| set <= floor) }
+
+    /// The runs `next` continues from this definition, which is being evicted.
+    fn carry_into(&self, next: &mut Self) {
+        let (previous, current) = (&self.definition, &next.definition);
+        let mut carried = Carried::default();
+        for (name, index) in &current.indexes {
+            if !previous.dropped && !current.dropped && previous.indexes.get(name) == Some(index) {
+                carried.index_since.insert(name.clone(), self.carried.index_since.get(name).copied().unwrap_or(self.basis));
+            }
+        }
+        for constraint in current.grouped_constraints.keys() {
+            if group_counts::keeps_group_counts(Some(previous), current, constraint) {
+                let epoch = self.carried.count_epochs.get(constraint).copied().unwrap_or(self.basis.position());
+                carried.count_epochs.insert(constraint.clone(), epoch);
+            }
+        }
+        next.carried = carried;
+    }
 }
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(untagged)]
 enum DefinedWire {
+    Carrying(Basis, BranchTable, Timestamp, Carried),
     Timed(Basis, BranchTable, Timestamp),
     Untimed(Basis, BranchTable),
 }
@@ -196,8 +237,9 @@ enum DefinedWire {
 impl From<DefinedWire> for Defined {
     fn from(wire: DefinedWire) -> Self {
         match wire {
-            DefinedWire::Timed(basis, definition, time) => Self { basis, system_time: Some(time), definition },
-            DefinedWire::Untimed(basis, definition) => Self { basis, system_time: None, definition },
+            DefinedWire::Carrying(basis, definition, time, carried) => Self { basis, system_time: Some(time), definition, carried },
+            DefinedWire::Timed(basis, definition, time) => Self { basis, system_time: Some(time), definition, carried: Carried::default() },
+            DefinedWire::Untimed(basis, definition) => Self { basis, system_time: None, definition, carried: Carried::default() },
         }
     }
 }
@@ -205,6 +247,7 @@ impl From<DefinedWire> for Defined {
 impl From<Defined> for DefinedWire {
     fn from(defined: Defined) -> Self {
         match defined.system_time {
+            Some(time) if !defined.carried.is_empty() => Self::Carrying(defined.basis, defined.definition, time, defined.carried),
             Some(time) => Self::Timed(defined.basis, defined.definition, time),
             None => Self::Untimed(defined.basis, defined.definition),
         }
@@ -455,25 +498,36 @@ impl FoldMeta {
         Ok(next)
     }
 
-    /// Applies one resolved effect at the head. A refusal leaves `self` as it was, including a full map's `Busy`.
-    pub fn apply(&self, effect: FoldMetaEffect) -> Result<Self> {
+    /// Applies one resolved effect at the head with no history floor, so a full definition history evicts nothing.
+    /// A refusal leaves `self` as it was, including a full map's `Busy`.
+    pub fn apply(&self, effect: FoldMetaEffect) -> Result<Self> { self.apply_above(effect, Timestamp::MIN) }
+
+    /// Applies one resolved effect at the head above the image's history floor `floor`
+    /// ([`crate::catalog::FoldImage::read_floor`]), which a full definition history may evict below.
+    /// The leader's resolve and every replica's apply pass the floor of the head they apply over, so they evict alike.
+    pub fn apply_above(&self, effect: FoldMetaEffect, floor: Timestamp) -> Result<Self> {
         let mut next = self.clone();
-        next.apply_effect(effect)?;
+        next.apply_effect(effect, floor)?;
         next.require_limits()?;
         Ok(next)
     }
 
-    fn apply_effect(&mut self, effect: FoldMetaEffect) -> Result<()> {
+    fn apply_effect(&mut self, effect: FoldMetaEffect, floor: Timestamp) -> Result<()> {
         match effect {
             FoldMetaEffect::Define { table, definition } => {
-                let history = self.definitions.get(&table).map_or(0, |history| history.len());
-                if history >= self.limits.definitions_per_table {
+                let limit = self.limits.definitions_per_table;
+                let history = Arc::make_mut(self.definitions.entry(table.clone()).or_default());
+                if history.len() >= limit {
+                    evict_superseded(history, floor);
+                }
+                if history.len() >= limit {
                     return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/definition-history-full",
-                        "The table's definition history is full; no definition a reader can still reach is evicted")
+                        "Every definition the table's history holds can still be read at or after its history floor")
                         .with_context("table", table.to_string().into()));
                 }
-                let defined = Defined { basis: self.head.basis, system_time: Some(self.head.system_time), definition };
-                Arc::make_mut(self.definitions.entry(table).or_default()).push(defined);
+                history.push(Defined {
+                    basis: self.head.basis, system_time: Some(self.head.system_time), definition, carried: Carried::default(),
+                });
                 self.changed_catalog = Some(self.head.basis);
             }
             FoldMetaEffect::CreateCustodyGroup { group } => self.create_custody_group(group)?,
@@ -603,10 +657,15 @@ impl FoldMeta {
 
     /// The basis since which `index` has been declared unchanged on `table`, as of `at`.
     pub fn index_version(&self, table: &TableRef, index: &IndexDefinition, at: Basis) -> Option<Basis> {
-        self.definitions.get(table)?.iter().rev()
-            .skip_while(|defined| defined.basis > at)
-            .take_while(|defined| !defined.definition.dropped && defined.definition.indexes.get(&index.name) == Some(index))
-            .last().map(|defined| defined.basis)
+        let mut since = None;
+        for (offset, defined) in self.definitions.get(table)?.iter().enumerate().rev().skip_while(|(_, defined)| defined.basis > at) {
+            if defined.definition.dropped || defined.definition.indexes.get(&index.name) != Some(index) { break; }
+            since = Some(match offset {
+                0 => defined.carried.index_since.get(&index.name).copied().unwrap_or(defined.basis),
+                _ => defined.basis,
+            });
+        }
+        since
     }
 
     /// The basis of the newest definition of `table`, if any.
@@ -647,6 +706,18 @@ impl FoldMeta {
     }
 
     pub fn physical_iid(&self, _table: &TableRef, id: &EntityId) -> Iid { id.iid() }
+}
+
+/// Evicts the oldest definitions of `history` that no read at or after `floor` resolves to: those whose successor was
+/// set at or before it. The newest at or before the floor stays, as the one in force there.
+fn evict_superseded(history: &mut Vec<Defined>, floor: Timestamp) {
+    let evicted = history.windows(2).take_while(|pair| Defined::superseded_by(&pair[1], floor)).count();
+    if evicted == 0 { return; }
+    for offset in 0..evicted {
+        let (older, newer) = history.split_at_mut(offset + 1);
+        older[offset].carry_into(&mut newer[0]);
+    }
+    history.drain(..evicted);
 }
 
 /// Maps serialize as a sequence of `(key, value)` pairs.
@@ -782,7 +853,9 @@ mod tests {
 
     #[test]
     fn a_definition_keeps_its_time_through_the_root_encoding_and_an_untimed_one_still_decodes() {
-        let defined = Defined { basis: Basis::new([1; 16], 2), system_time: Some(Timestamp(300)), definition: BranchTable::default() };
+        let defined = Defined {
+            basis: Basis::new([1; 16], 2), system_time: Some(Timestamp(300)), definition: BranchTable::default(), carried: Carried::default(),
+        };
         let mut bytes = Vec::new();
         ciborium::into_writer(&defined, &mut bytes).unwrap();
         assert_eq!(ciborium::from_reader::<Defined, _>(bytes.as_slice()).unwrap(), defined);
@@ -803,6 +876,65 @@ mod tests {
         assert_eq!((refused.category, refused.code.as_str()), (AnomalyCategory::Busy, "rtdb/definition-history-full"));
         assert_eq!(meta.definition_at(&table, Timestamp(150)).map(|definition| definition.generation), Some(1));
         assert_eq!(meta.table(&table).map(|definition| definition.generation), Some(2));
+        Ok(())
+    }
+
+    fn define_at(meta: &FoldMeta, table: &TableRef, position: u64, definition: BranchTable, floor: Timestamp) -> Result<FoldMeta> {
+        meta.advance(timed(position, position as i64 * 10))?
+            .apply_above(FoldMetaEffect::Define { table: table.clone(), definition }, floor)
+    }
+
+    fn generation(generation: u64) -> BranchTable { BranchTable { generation, ..BranchTable::default() } }
+
+    #[test]
+    fn three_hundred_definitions_under_an_advancing_floor_all_succeed() -> Result<()> {
+        let table = TableRef::new("public", "docs");
+        let mut meta = FoldMeta::new([1; 16]);
+        for position in 1..=300 {
+            // The floor trails the head by one definition: everything but the newest two is unreachable.
+            let floor = Timestamp((position as i64 - 1) * 10);
+            meta = define_at(&meta, &table, position, generation(position), floor)?;
+        }
+        assert_eq!(meta.table(&table).map(|definition| definition.generation), Some(300));
+        assert_eq!(meta.definition_at(&table, Timestamp(2990)).map(|definition| definition.generation), Some(299));
+        Ok(())
+    }
+
+    #[test]
+    fn under_a_fixed_floor_the_definition_past_the_cap_refuses() -> Result<()> {
+        let table = TableRef::new("public", "docs");
+        let floor = Timestamp(10);
+        let mut meta = FoldMeta::new([1; 16]);
+        for position in 1..=256 {
+            meta = define_at(&meta, &table, position, generation(position), floor)?;
+        }
+        let refused = define_at(&meta, &table, 257, generation(257), floor).unwrap_err();
+        assert_eq!((refused.category, refused.code.as_str()), (AnomalyCategory::Busy, "rtdb/definition-history-full"));
+        assert_eq!(meta.definition_at(&table, floor).map(|definition| definition.generation), Some(1));
+        Ok(())
+    }
+
+    #[test]
+    fn eviction_keeps_the_definition_in_force_at_the_floor_and_every_run_start() -> Result<()> {
+        let limits = FoldMetaLimits { definitions_per_table: 3, ..FoldMetaLimits::default() };
+        let table = TableRef::new("public", "docs");
+        let index = IndexDefinition { name: "by_name".into(), column: "name".into(), additional_columns: Vec::new() };
+        let indexed = |ttl| BranchTable {
+            indexes: BTreeMap::from([(index.name.clone(), index.clone())]), ttl_micros: Some(ttl), ..BranchTable::default()
+        };
+        let mut meta = FoldMeta::new([1; 16]).with_limits(limits);
+        for position in 1..=3 {
+            meta = define_at(&meta, &table, position, indexed(position), Timestamp::MIN)?;
+        }
+        // At 25 the second definition is in force: the first is superseded, the second is kept.
+        let meta = define_at(&meta, &table, 4, indexed(4), Timestamp(25))?;
+        assert_eq!(meta.definition_at(&table, Timestamp(25)).and_then(|definition| definition.ttl_micros), Some(2));
+        assert_eq!(meta.definition_at(&table, Timestamp(40)).and_then(|definition| definition.ttl_micros), Some(4));
+        assert_eq!(meta.index_version(&table, &index, meta.head().basis), Some(timed(1, 10).basis),
+            "the index's version reaches back through the evicted definition");
+        let mut bytes = Vec::new();
+        ciborium::into_writer(&meta.definitions[&table][0], &mut bytes).unwrap();
+        assert_eq!(ciborium::from_reader::<Defined, _>(bytes.as_slice()).unwrap(), meta.definitions[&table][0], "the carried run survives a root");
         Ok(())
     }
 

@@ -292,7 +292,7 @@ pub(crate) fn stage(
                     buffer.declare_table(table.clone(), definition.schema.columns().into_keys())?;
                 }
                 system.observe(change);
-                meta = meta.apply(change.clone())?;
+                meta = meta.apply_above(change.clone(), base.catalog.fold().read_floor())?;
             }
         }
     }

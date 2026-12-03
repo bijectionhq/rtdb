@@ -103,7 +103,7 @@ impl<'a> Candidate<'a> {
     }
 
     fn push_meta(&mut self, effect: FoldMetaEffect) -> Result<()> {
-        self.meta = self.meta.apply(effect.clone())?;
+        self.meta = self.meta.apply_above(effect.clone(), self.view.head.catalog.fold().read_floor())?;
         self.effects.push(Effect::Meta(effect));
         Ok(())
     }

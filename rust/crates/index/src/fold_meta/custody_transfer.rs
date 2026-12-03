@@ -85,6 +85,7 @@ impl FoldMeta {
             let mut history = Arc::clone(history);
             for defined in Arc::make_mut(&mut history) {
                 defined.basis = rebase(defined.basis);
+                for since in defined.carried.index_since.values_mut() { *since = rebase(*since); }
             }
             (table.clone(), history)
         }).collect();

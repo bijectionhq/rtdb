@@ -68,6 +68,10 @@ impl Cell {
     }
 
     fn with_limits(limits: Limits) -> Self {
+        Self::with_fold_meta_limits(limits, rtdb_index::fold_meta::FoldMetaLimits::default())
+    }
+
+    fn with_fold_meta_limits(limits: Limits, fold_meta_limits: rtdb_index::fold_meta::FoldMetaLimits) -> Self {
         let store = Arc::new(MemoryStore::default());
         let time = Arc::new(AtomicI64::new(10));
         let clock = Arc::clone(&time);
@@ -77,7 +81,7 @@ impl Cell {
         let options = DomainOptions {
             drift_micros: 5,
             limits,
-            fold_meta_limits: rtdb_index::fold_meta::FoldMetaLimits::default(),
+            fold_meta_limits,
             flush_max_age: Duration::ZERO,
             cache_bytes: 1 << 20,
             memory,
@@ -1506,6 +1510,47 @@ async fn an_accepted_format_floor_reaches_the_root() {
 
 fn table() -> TableRef {
     TableRef::new("public", "docs")
+}
+
+fn ttl(key: u8, micros: u64) -> Transact {
+    request(key, Op::Declare { table: table(), change: rtdb_tx::transact::Declaration::Ttl(Some(micros)) })
+}
+
+#[tokio::test]
+async fn holder_and_follower_evict_the_same_definitions_from_the_folded_floor_whatever_the_clock() {
+    let limits = rtdb_index::fold_meta::FoldMetaLimits { definitions_per_table: 2, ..Default::default() };
+    let cell = Cell::with_fold_meta_limits(Limits { unannounced_bytes: 64 << 20, l0_files_per_table: 64 }, limits);
+    let log = cell.log(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, &log, 1).await;
+    let mut key = 0u8;
+    for round in 1..=5u64 {
+        key += 1;
+        let declared = writer.transact(&ttl(key, round * 1_000_000)).await.unwrap();
+        assert!(matches!(declared.outcome, rtdb_tx::transact::Outcome::Then), "{declared:?}");
+        // Two roots after each definition raise the folded floor past it, so the next definition may evict its predecessor.
+        for _ in 0..2 {
+            key += 1;
+            writer.transact(&put(key, i64::from(key), "flushed")).await.unwrap();
+            writer.flush().await.unwrap().expect("live rows are due");
+        }
+    }
+    let floor = writer.history_floor();
+    let head = writer.head();
+    assert_eq!(head.meta.definition_at(&table(), floor).and_then(|definition| definition.ttl_micros), Some(5_000_000),
+        "a read at the floor resolves the definition in force there");
+
+    let follower = cell.reader(DATABASE, &log).await;
+    assert_eq!(follower.history_floor(), floor);
+    assert_eq!(follower.head().image().unwrap().fold_digest(), writer.head().image().unwrap().fold_digest(),
+        "a follower opened from the newest root folds the same image and the same definitions");
+
+    let evicting = writer.transact(&ttl(key + 1, 6_000_000)).await.unwrap();
+    assert!(matches!(evicting.outcome, rtdb_tx::transact::Outcome::Then), "{evicting:?}");
+    cell.at(1_000_000_000_000);
+    let refused = writer.transact(&ttl(key + 2, 7_000_000)).await.unwrap();
+    let rtdb_tx::transact::Outcome::Refused { error } = &refused.outcome else { panic!("{refused:?}") };
+    assert_eq!(error.code, "rtdb/definition-history-full", "no clock moves the floor: only announced roots do");
+    assert_eq!(writer.history_floor(), floor);
 }
 
 fn request(key: u8, op: Op) -> Transact {

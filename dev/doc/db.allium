@@ -3082,8 +3082,12 @@ value FoldMeta {
     -- Each table definition and each custody group's creation and revocation carry the position and system time of the transaction that set them.
     -- A read at a cut below the head resolves its tables' definitions and the custody groups it reads as they stood at the cut's system time, never as they stand at the head.
     -- A definition folded before definitions carried their time is treated as in force at every system time.
-    -- A table's definition history keeps every definition it was given, up to 256.
-    -- A definition beyond that is refused as busy (`rtdb/definition-history-full`), so no definition a reader can still reach is ever evicted.
+    -- A table's definition history holds at most 256 definitions.
+    -- A new definition that would exceed it first evicts the oldest definitions whose successor was set at or before the history floor, since no read at or after the floor resolves to them.
+    -- The newest definition set at or before the floor stays, as the one in force there.
+    -- An evicted definition leaves its index versions and counting epochs on its oldest retained successor, so eviction moves no run's start.
+    -- Only when every held definition can still be read at or after the floor is the new one refused as busy (`rtdb/definition-history-full`).
+    -- The leader's resolve and every replica's apply evict against the history floor of the head they apply over, so holder, followers and roots hold the same definitions.
     -- See: index/src/fold_meta.rs
     encoded: Bytes
 }
@@ -3123,6 +3127,12 @@ value CatalogRoot {
 
 value Announce {
     -- The record that makes a root durable: appended after the root's pages are written and its registration is stored (gc.allium: HolderRegistersRoots).
+    -- The fold image remembers the `t_through` of the last two roots announced before it, oldest first.
+    -- Applying a new root's `Announce` folds its `t_through` into the image; a re-announcement of the newest root folds nothing, and a replica that opens from a root folds that root's own announcement as it opens.
+    -- The history floor is the older remembered `t_through`, or the start of time before any root.
+    -- It is a function of `Announce` records alone, never of a clock, a history window or a replica's retained journal, so the holder, every follower and every root agree on it.
+    -- It is computed in one place, the image, and an old-cut read's gate and definition eviction both read it.
+    -- When the floor becomes the compaction horizon after EG-W3, the newest `Announce`'s `t_through` less the folded history window, the same eviction rule holds against it, and compaction's drop test reads it too.
     through: trie_cat/Position
     root: Bytes                      -- the top page's digest
     codec: Integer

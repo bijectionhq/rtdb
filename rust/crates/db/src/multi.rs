@@ -401,26 +401,10 @@ impl MultiDatabase {
         self.append_control(tenure, Record::HistoryWindow { micros }).await
     }
 
-    /// The earliest system time from which an old-cut read is readable: the time through which the oldest root the
-    /// retained journal still announces reaches, so the same on the holder and on every follower that has replayed as
-    /// far. The engine's compaction version-retention horizon will replace it. With no root yet, every version is still
-    /// live and the floor is the start of time.
-    pub fn history_floor(&self) -> Timestamp {
-        let state = self.state();
-        let retained = state.records.iter().enumerate().filter_map(|(offset, record)| match record {
-            Record::Announce(announce) => Some((Lsn(state.floor.0 + offset as u64), announce.t_through)),
-            _ => None,
-        });
-        let recovery = state.announces.iter()
-            .flat_map(|(previous, newest)| previous.iter().chain(std::iter::once(newest)))
-            .chain(state.root.as_ref())
-            .map(|announced| (announced.at, announced.announce.t_through));
-        retained.chain(recovery)
-            .filter(|(lsn, _)| *lsn >= state.journal_floor)
-            .map(|(_, through)| through)
-            .min()
-            .unwrap_or(Timestamp::MIN)
-    }
+    /// The earliest system time from which an old-cut read is readable: the head image's folded history floor,
+    /// [`rtdb_index::catalog::FoldImage::read_floor`], the same on the holder and on every follower that has applied
+    /// as far.
+    pub fn history_floor(&self) -> Timestamp { self.state().transactions.head().catalog.fold().read_floor() }
 
     /// How far back in system time this database keeps superseded versions in its current files, as of its head;
     /// zero keeps only what is current.

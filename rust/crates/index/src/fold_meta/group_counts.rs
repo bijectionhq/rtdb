@@ -114,15 +114,17 @@ impl FoldMeta {
     /// definition from which every later one kept them. `None` where the table, live, has no such constraint.
     pub fn group_count_epoch(&self, table: &TableRef, constraint: &str) -> Option<u64> {
         let history = self.definitions.get(table)?;
-        let (basis, mut current) = history.last().map(|defined| (defined.basis, &defined.definition))?;
+        let newest = history.last()?;
+        let mut current = &newest.definition;
         if current.dropped || !current.grouped_constraints.contains_key(constraint) { return None; }
-        let mut epoch = basis.position();
+        let mut oldest = newest;
         for defined in history.iter().rev().skip(1) {
-            if !keeps_group_counts(Some(&defined.definition), current, constraint) { break; }
-            epoch = defined.basis.position();
+            if !keeps_group_counts(Some(&defined.definition), current, constraint) { return Some(oldest.basis.position()); }
+            oldest = defined;
             current = &defined.definition;
         }
-        Some(epoch)
+        // The run reaches the oldest retained definition, which carries any start eviction took from before it.
+        Some(oldest.carried.count_epochs.get(constraint).copied().unwrap_or(oldest.basis.position()))
     }
 }
 

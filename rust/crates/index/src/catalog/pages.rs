@@ -143,6 +143,10 @@ pub struct FoldImage {
     pub sealing: Option<(Digest, u64)>,
     /// Set while some pages are still sealed under a generation other than `sealing`.
     pub resealing: Option<Resealing>,
+    /// The `t_through` of the last [`ANNOUNCED_ROOTS`] roots announced before this image, oldest first.
+    /// Folded from `Announce` records alone, so every replica that has applied the same records holds the same ring.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub announced: Vec<i64>,
 }
 
 /// Pages moving to the generation `(domain, generation)`. A page of the image's own incarnation named at or after `from`
@@ -154,7 +158,31 @@ pub struct Resealing {
     pub from: u64,
 }
 
+/// How many announced roots the image remembers: the recovery roots (K = 2).
+pub const ANNOUNCED_ROOTS: usize = 2;
+
 impl FoldImage {
+    /// The history floor: the earliest system time from which the database's files still hold every version, and so
+    /// the earliest a read below the head is served at and the earliest a definition may still be resolved at.
+    /// It is the `t_through` of the older announced root the image remembers, or the start of time before any root.
+    /// This is the only place the floor is computed. It is a function of folded `Announce` records alone, never of
+    /// a clock, a window or a replica's retained journal, so holder, followers and roots agree on it.
+    ///
+    /// After EG-W3 it becomes the newest `Announce`'s `t_through` less the folded `Record::HistoryWindow`, and
+    /// compaction's drop test reads it too.
+    pub fn read_floor(&self) -> Timestamp {
+        self.announced.first().map_or(Timestamp::MIN, |through| Timestamp(*through))
+    }
+
+    /// Remembers the root announced through `t_through`, forgetting the oldest beyond [`ANNOUNCED_ROOTS`].
+    /// A root announced through the same time as the last one, such as an idle re-seal's, adds nothing.
+    pub fn fold_announce(&mut self, t_through: Timestamp) {
+        if self.announced.last() == Some(&t_through.0) { return; }
+        self.announced.push(t_through.0);
+        let excess = self.announced.len().saturating_sub(ANNOUNCED_ROOTS);
+        self.announced.drain(..excess);
+    }
+
     /// The intake high-water marks: the source's at `(t_through, intake_hw)`, then each external source's.
     pub fn intake(&self) -> Watermarks {
         let source = (Src::Source, Coord { t: Timestamp(self.t_through), ord: self.intake_hw });
@@ -534,6 +562,13 @@ impl BoundedCatalog {
     }
 
     pub fn with_fold(&self, fold: FoldImage) -> Self { Self { fold, ..self.clone() } }
+
+    /// The catalog after the `Announce` of a root through `t_through` is folded.
+    pub fn with_announced(&self, t_through: Timestamp) -> Self {
+        let mut fold = self.fold.clone();
+        fold.fold_announce(t_through);
+        self.with_fold(fold)
+    }
     pub fn with_table_catalog(&self, schema: Arc<TableCatalog>) -> Self { Self { schema, ..self.clone() } }
     /// The catalog recording `meta` as its fold metadata; past `INLINE_META_BYTES` it is written as pages under the top page.
     pub fn with_fold_meta(&self, meta: &FoldMeta) -> Result<Self> {
@@ -1615,7 +1650,7 @@ mod tests {
         let meta = FoldMeta::new([1; 16]);
         let fold = FoldImage { intake_hw: 2, history_floor: 0, t_through: 5, external_intake: BTreeMap::from([("pg".into(), (4, 2))]),
             armed: BTreeMap::from([(([9; 32], 1), [8; 32])]), sealed: BTreeMap::from([(([7; 32], 2), 3)]),
-            pages: BTreeSet::from([([6; 32], 3)]), ..FoldImage::default() };
+            pages: BTreeSet::from([([6; 32], 3)]), announced: vec![4, 5], ..FoldImage::default() };
         let first = empty.step(Pos(1), &CatalogEvent::BatchTouch { tables: vec![table()], at: Pos(1) }).unwrap()
             .step(Pos(2), &flush(0, 1, 100)).unwrap()
             .with_fold(fold).with_fold_meta(&meta).unwrap();
@@ -1686,5 +1721,18 @@ mod tests {
         let installed = BoundedCatalog::install(root, &store, PageCache::new(MemoryBudget::new(1 << 20))).await.unwrap();
         assert_eq!(installed.at(), Pos(2));
         assert_eq!(installed.top_digest(), catalog.top_digest(), "the cut names the page without changing its digest");
+    }
+
+    #[test]
+    fn the_history_floor_is_the_older_of_the_last_two_announced_roots() {
+        let mut fold = FoldImage::default();
+        assert_eq!(fold.read_floor(), Timestamp::MIN, "before any root, every version is live");
+        fold.fold_announce(Timestamp(10));
+        assert_eq!(fold.read_floor(), Timestamp(10));
+        fold.fold_announce(Timestamp(20));
+        fold.fold_announce(Timestamp(20));
+        assert_eq!((fold.read_floor(), fold.announced.clone()), (Timestamp(10), vec![10, 20]), "a root through the same time adds nothing");
+        fold.fold_announce(Timestamp(30));
+        assert_eq!((fold.read_floor(), fold.announced.clone()), (Timestamp(20), vec![20, 30]));
     }
 }

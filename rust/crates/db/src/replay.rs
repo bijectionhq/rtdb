@@ -142,6 +142,13 @@ struct Decoded {
 }
 
 impl Committed {
+    /// Whether the head's catalog is still the newest root's, with that root's own announcement folded.
+    pub(crate) fn names_newest_root(&self) -> Result<bool> {
+        let (Some((_, newest)), Some(root)) = (&self.announces, &self.root_catalog) else { return Ok(false) };
+        Ok(root.top_digest() == newest.announce.root
+            && root.with_announced(newest.announce.t_through).top_digest() == self.transactions.head().image()?.top_digest())
+    }
+
     /// Certify an unchanged complete prefix without moving it into replay.
     pub(crate) async fn verify_unchanged_head(&self, stream: &Stream) -> Result<bool> {
         if !self.retained_bytes_complete || self.tail.is_none() {
@@ -382,6 +389,12 @@ impl Committed {
             (None, None) => (crate::head::empty(stream.database, catalogs), None),
         };
         let mut state = Self::over(head, catalogs, floor, root);
+        if let Some(root) = &state.root {
+            // The opened root's own `Announce` is rooted, so it is folded here, as the holder folded it on applying it.
+            let head = state.transactions.head().clone();
+            let catalog = Arc::new(head.catalog.with_announced(root.announce.t_through));
+            state.transactions.rebase(HeadState { catalog, ..head }).map_err(|error| ReplayError::failed(error, None))?;
+        }
         if let Some(coordinates) = coordinates {
             state.coordinates = coordinates;
             // The child's first cut writes its pages as a delta over the inherited catalog.
@@ -652,7 +665,13 @@ impl Committed {
             }
             Record::Announce(announce) => {
                 if !self.rooted_catalog(lsn) {
-                    let image = self.transactions.head().image()?;
+                    // A re-announcement names the newest root again, whose own announcement the head has since folded.
+                    let reannounced = self.announces.as_ref().is_some_and(|(_, newest)| newest.announce.root == announce.root);
+                    let image = match self.root_catalog.as_ref().filter(|_| reannounced) {
+                        Some(root) if self.names_newest_root()? => (**root).clone(),
+                        Some(_) => return Err(invalid("The re-announced root is not the applied catalog")),
+                        None => self.transactions.head().image()?,
+                    };
                     if image.top_digest() != announce.root || image.fold_digest() != announce.fold {
                         return Err(invalid("The announcement names a catalog root other than the applied one"));
                     }
@@ -673,10 +692,11 @@ impl Committed {
                         announce: announce.clone(),
                         root: ObjectRef { name: rtdb_index::catalog::root_name(image.incarnation(), announce.through), digest: announce.root },
                     };
-                    // The head goes on from the announced image, so the pages it names next follow the ones this root wrote.
+                    // The head goes on from the announced image, so the pages it names next follow the ones this root wrote,
+                    // with the root's own announcement folded into it.
                     let image = Arc::new(image.written());
                     let head = self.transactions.head().clone();
-                    self.transactions.rebase(HeadState { catalog: Arc::clone(&image), ..head })?;
+                    self.transactions.rebase(HeadState { catalog: Arc::new(image.with_announced(announce.t_through)), ..head })?;
                     self.root_catalog = Some(image);
                     self.announces = Some(match self.announces.take() {
                         Some((_, current)) => (Some(current), newest),
