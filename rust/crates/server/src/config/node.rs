@@ -40,8 +40,6 @@ impl NodeConfiguration {
         options.replication.node_id = self.node_id.clone();
         options.footprint_grants.optimistic_conflict_limit = self.indexer.optimistic_conflict_limit;
         options.compaction.page_size = self.indexer.page_limit;
-        options.compaction.run_end_encoded_iids = self.compactor.run_end_encoded_iids;
-        options.compaction.within_file_recency_branching = self.compactor.within_file_recency_branching;
         options.automatic_compaction = self.compactor.automatic;
         options.compaction_threads = if self.fixed_databases.is_some() { 0 } else { self.compactor.threads };
         options.automatic_gc = self.garbage.enabled;

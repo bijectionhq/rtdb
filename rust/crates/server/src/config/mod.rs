@@ -60,8 +60,6 @@ pub struct IndexerSettings { pub log_limit: usize, pub page_limit: usize, pub fl
 pub struct CompactorSettings {
     pub threads: usize,
     pub automatic: bool,
-    pub run_end_encoded_iids: bool,
-    pub within_file_recency_branching: bool,
 }
 /// Full-text search's index lane; with it off, `MATCH` is still answered, by scanning.
 #[derive(Clone, Debug)]
@@ -430,9 +428,8 @@ fn compactor(value: Option<Yaml>, environment: &impl Fn(&str) -> Option<String>)
     let mut fields = YamlFields::new(value.unwrap_or_else(empty), "compactor")?;
     let threads = fields.integer("threads")?.map_or_else(|| NodeOptions::default_compaction_threads(environment), |threads| threads.max(0) as usize);
     let automatic = fields.boolean("automatic")?.unwrap_or(true);
-    let opt_in_221 = fields.boolean("optIn221")?.unwrap_or_else(|| env_boolean(environment, "XTDB_COMPACTOR_221_OPT_IN"));
     fields.finish()?;
-    Ok(CompactorSettings { threads, automatic, run_end_encoded_iids: opt_in_221, within_file_recency_branching: opt_in_221 })
+    Ok(CompactorSettings { threads, automatic })
 }
 fn garbage(value: Option<Yaml>) -> Result<GarbageSettings> {
     let mut fields = YamlFields::new(value.unwrap_or_else(empty), "garbageCollector")?;
@@ -483,7 +480,6 @@ fn bind_host(fields: &mut YamlFields) -> Result<String> {
 fn normalize_bind_host(host: String) -> String {
     if host == "*" { "0.0.0.0".into() } else { host }
 }
-fn env_boolean(environment: &impl Fn(&str) -> Option<String>, key: &str) -> bool { environment(key).is_some_and(|value| value.eq_ignore_ascii_case("true")) }
 fn decode_port(fields: &mut YamlFields, key: &str, default: i32) -> Result<i32> {
     let port = fields.integer(key)?.unwrap_or(default);
     if !(-1..=65535).contains(&port) { return Err(Anomaly::incorrect("xtdb.error/illegal-arg", format!("Port value out of range: {port}")).with_context("key", key.into())); }
