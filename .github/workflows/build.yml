@@ -223,6 +223,11 @@ jobs:
       - name: Fetch the pinned upstream corpus
         run: git fetch --depth=1 --no-tags origin "$(cat rust/conformance/upstream-commit.txt)"
 
+      - name: Fetch the pinned RTDB provider
+        uses: ./.github/actions/fetch-rtdb-provider
+        with:
+          token: ${{ secrets.RTDB_NATIVE_DEPS_TOKEN }}
+
       - name: Build the RTDB native library
         id: native-library
         run: |
@@ -294,6 +299,10 @@ jobs:
       RUST_MIN_STACK: "16777216"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v5
+      - name: Fetch the pinned RTDB provider
+        uses: ./.github/actions/fetch-rtdb-provider
+        with:
+          token: ${{ secrets.RTDB_NATIVE_DEPS_TOKEN }}
       - name: Test native crates
         run: |
           rustup toolchain install 1.94.1 --profile minimal
@@ -318,6 +327,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v5
       - name: Fetch the pinned upstream SLT corpus
         run: git fetch --depth=1 --no-tags origin "$(cat rust/conformance/upstream-commit.txt)"
+      - name: Fetch the pinned RTDB provider
+        uses: ./.github/actions/fetch-rtdb-provider
+        with:
+          token: ${{ secrets.RTDB_NATIVE_DEPS_TOKEN }}
       - name: Build native conformance
         run: |
           rustup toolchain install 1.94.1 --profile minimal

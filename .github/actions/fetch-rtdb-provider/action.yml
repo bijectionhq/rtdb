@@ -1,0 +1,38 @@
+name: Fetch the pinned RTDB provider
+description: Make the locked Bijection Store dependency available to Cargo.
+inputs:
+  token:
+    description: GitHub token with Contents read access to bijectionhq/bijection.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Read the private provider pin
+      id: provider
+      shell: bash
+      env:
+        RTDB_NATIVE_DEPS_TOKEN: ${{ inputs.token }}
+      run: |
+        if [[ -z "$RTDB_NATIVE_DEPS_TOKEN" ]]; then
+          echo '::error::Configure RTDB_NATIVE_DEPS_TOKEN with Contents read access to bijectionhq/bijection.'
+          exit 1
+        fi
+        pin=$(sed -nE 's@^source = "git\+https://github\.com/bijectionhq/bijection\?rev=([a-f0-9]{40})#[a-f0-9]{40}"$@\1@p' rust/Cargo.lock | sort -u)
+        if [[ ! "$pin" =~ ^[a-f0-9]{40}$ ]]; then
+          echo '::error::Expected one Bijection Store revision in rust/Cargo.lock.'
+          exit 1
+        fi
+        printf 'pin=%s\n' "$pin" >> "$GITHUB_OUTPUT"
+    - name: Check out the private provider
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v5
+      with:
+        repository: bijectionhq/bijection
+        ref: ${{ steps.provider.outputs.pin }}
+        path: build/native-provider
+        token: ${{ inputs.token }}
+        persist-credentials: false
+    - name: Configure Cargo to use the provider checkout
+      shell: bash
+      run: |
+        git config --global "url.file://$GITHUB_WORKSPACE/build/native-provider.insteadOf" https://github.com/bijectionhq/bijection
+        echo 'CARGO_NET_GIT_FETCH_WITH_CLI=true' >> "$GITHUB_ENV"
