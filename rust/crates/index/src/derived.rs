@@ -168,6 +168,9 @@ mod tests {
     impl ObjectStore for PublicationRequired {
         fn requires_search_publication(&self) -> bool { true }
         async fn head(&self, key: &ObjectKey) -> rtdb_storage::Result<rtdb_storage::StoredObject> { self.0.head(key).await }
+        async fn get_expecting(&self, key: &ObjectKey, sha256: &[u8; 32]) -> rtdb_storage::Result<bytes::Bytes> { self.0.get_expecting(key, sha256).await }
+        async fn get_expecting_sealed(&self, key: &ObjectKey, expected: &rtdb_storage::ExpectedObject) -> rtdb_storage::Result<bytes::Bytes> { self.0.get_expecting_sealed(key, expected).await }
+        async fn prefetch_sealed(&self, key: &ObjectKey, expected: &rtdb_storage::ExpectedObject) -> rtdb_storage::Result<()> { self.0.prefetch_sealed(key, expected).await }
         async fn get(&self, key: &ObjectKey) -> rtdb_storage::Result<bytes::Bytes> { self.0.get(key).await }
         async fn get_range(&self, key: &ObjectKey, range: std::ops::Range<u64>) -> rtdb_storage::Result<bytes::Bytes> { self.0.get_range(key, range).await }
         async fn put(&self, key: &ObjectKey, bytes: bytes::Bytes) -> rtdb_storage::Result<()> { self.0.put(key, bytes).await }

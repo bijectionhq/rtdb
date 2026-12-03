@@ -34,7 +34,7 @@ use rtdb_node::{
     NodeServices, SignedTime, StampSource, TestCell,
 };
 use rtdb_plan::{CatalogMetric, CatalogMetrics, CatalogRows};
-use rtdb_storage::{Error as StorageError, MemoryStore, ObjectKey, ObjectStore, StoredObject};
+use rtdb_storage::{Error as StorageError, ExpectedObject, MemoryStore, ObjectKey, ObjectStore, StoredObject};
 use rtdb_types::{Anomaly, MemoryBudget, TableRef, Timestamp};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -485,6 +485,20 @@ impl ObjectStore for ScheduledObjects {
     async fn get(&self, key: &ObjectKey) -> rtdb_storage::Result<Bytes> {
         self.complete("object.get", Some(key)).await?;
         self.store.get(key).await
+    }
+
+    async fn get_expecting(&self, key: &ObjectKey, sha256: &[u8; 32]) -> rtdb_storage::Result<Bytes> {
+        self.complete("object.get", Some(key)).await?;
+        self.store.get_expecting(key, sha256).await
+    }
+
+    async fn get_expecting_sealed(&self, key: &ObjectKey, expected: &ExpectedObject) -> rtdb_storage::Result<Bytes> {
+        self.complete("object.get", Some(key)).await?;
+        self.store.get_expecting_sealed(key, expected).await
+    }
+
+    async fn prefetch_sealed(&self, key: &ObjectKey, expected: &ExpectedObject) -> rtdb_storage::Result<()> {
+        self.store.prefetch_sealed(key, expected).await
     }
 
     async fn get_range(&self, key: &ObjectKey, range: Range<u64>) -> rtdb_storage::Result<Bytes> {

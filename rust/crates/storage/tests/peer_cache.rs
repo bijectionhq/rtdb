@@ -5,7 +5,7 @@ use bytes::Bytes;
 use futures::StreamExt;
 use parking_lot::Mutex;
 use rtdb_columnar::MemoryBudget;
-use rtdb_storage::{Error, FrameRange, MemoryStore, ObjectKey, ObjectStore, Result, StoredObject, cache::{BufferPool, CacheBudget}, disk_cache::{DiskCache, Geometry}};
+use rtdb_storage::{Error, ExpectedObject, FrameRange, MemoryStore, ObjectKey, ObjectStore, Result, StoredObject, cache::{BufferPool, CacheBudget}, disk_cache::{DiskCache, Geometry}};
 use rtdb_storage::object_store::{ScanFetch, ScanSink};
 use rtdb_storage::peer_cache::{NodeId, PeerCacheConfig, PeerConnector, PeerFetch, PeerStream, PeerTransport, StreamTransport, ZonePeers, serve_peer_connection};
 
@@ -18,6 +18,9 @@ impl ObjectStore for CountingStore {
     fn permits_shared_read_cache(&self) -> bool { true }
     fn supports_scan_ranges(&self, _key: &ObjectKey) -> bool { true }
     async fn head(&self, key: &ObjectKey) -> Result<StoredObject> { self.inner.head(key).await }
+    async fn get_expecting(&self, key: &ObjectKey, sha256: &[u8; 32]) -> Result<Bytes> { self.reads.fetch_add(1, Ordering::SeqCst); self.inner.get_expecting(key, sha256).await }
+    async fn get_expecting_sealed(&self, key: &ObjectKey, expected: &ExpectedObject) -> Result<Bytes> { self.reads.fetch_add(1, Ordering::SeqCst); self.inner.get_expecting_sealed(key, expected).await }
+    async fn prefetch_sealed(&self, key: &ObjectKey, expected: &ExpectedObject) -> Result<()> { self.inner.prefetch_sealed(key, expected).await }
     async fn get(&self, key: &ObjectKey) -> Result<Bytes> {
         self.reads.fetch_add(1, Ordering::SeqCst);
         self.inner.get(key).await

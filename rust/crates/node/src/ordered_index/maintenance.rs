@@ -861,6 +861,7 @@ mod tests {
             self.inner.head(key).await
         }
 
+        async fn get_expecting_sealed(&self, key: &ObjectKey, _expected: &rtdb_storage::ExpectedObject) -> rtdb_storage::Result<bytes::Bytes> { self.get(key).await }
         async fn get(&self, key: &ObjectKey) -> rtdb_storage::Result<bytes::Bytes> {
             if key == &self.source {
                 self.reads.lock().push(None);

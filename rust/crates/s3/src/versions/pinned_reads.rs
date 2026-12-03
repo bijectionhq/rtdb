@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, ops::Range, path::Path, sync::Arc};
 
 use bytes::Bytes;
-use rtdb_storage::{Error, ObjectKey, ObjectObservation, ObjectStore, StoredObject, remote::valid_object_version};
+use rtdb_storage::{Error, ExpectedObject, ObjectKey, ObjectObservation, ObjectStore, StoredObject, remote::valid_object_version};
 use rtdb_types::{PhysicalObjectVersion, Result};
 
 use super::{VersionedInventory, unavailable, version_error};
@@ -71,6 +71,8 @@ impl PinnedReads {
 
 #[async_trait::async_trait]
 impl ObjectStore for PinnedReads {
+    /// The selected versions are read as stored, and their catalog digest is checked by the sealing layer above.
+    async fn get_expecting_sealed(&self, key: &ObjectKey, _expected: &ExpectedObject) -> rtdb_storage::Result<Bytes> { self.get(key).await }
     async fn head(&self, key: &ObjectKey) -> rtdb_storage::Result<StoredObject> {
         Ok(self.observe_head(key).await?.value)
     }

@@ -7,7 +7,7 @@ use ring::digest::{SHA256, digest};
 use rtdb_format::journal::ObjectId;
 use uuid::Uuid;
 
-use crate::{CELL_STORAGE_NAMESPACE_MARKER, Error, ObjectKey, ObjectStore, Result, StoredObject};
+use crate::{CELL_STORAGE_NAMESPACE_MARKER, Error, ExpectedObject, ObjectKey, ObjectStore, Result, StoredObject};
 
 const QUORUM: usize = 2;
 
@@ -91,6 +91,8 @@ impl ReplayReplicas {
 
 #[async_trait]
 impl ObjectStore for ReplayReplicas {
+    /// A replay object is checked against its content address by `get`; the catalog digest is the sealing layer's.
+    async fn get_expecting_sealed(&self, key: &ObjectKey, _expected: &ExpectedObject) -> Result<Bytes> { self.get(key).await }
     fn protects_replay(&self) -> bool { true }
 
     async fn protect_replay_object(&self, key: &ObjectKey) -> Result<()> {

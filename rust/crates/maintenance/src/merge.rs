@@ -1191,6 +1191,7 @@ mod tests {
             reservation.finish(self.0.clone())
         }
 
+        async fn get_expecting_sealed(&self, key: &ObjectKey, _expected: &ExpectedObject) -> rtdb_storage::Result<bytes::Bytes> { self.get(key).await }
         async fn get(&self, _: &ObjectKey) -> rtdb_storage::Result<bytes::Bytes> { unreachable!() }
         async fn get_range(&self, _: &ObjectKey, _: std::ops::Range<u64>) -> rtdb_storage::Result<bytes::Bytes> { unreachable!() }
         async fn put(&self, _: &ObjectKey, _: bytes::Bytes) -> rtdb_storage::Result<()> { unreachable!() }

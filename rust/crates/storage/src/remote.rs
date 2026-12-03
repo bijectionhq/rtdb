@@ -6,7 +6,7 @@ use crate::reclaim::{
     ledger::StoreLedgerRevision,
 };
 use crate::{
-    Error, IoRegion, ObjectKey, ObjectObservation, ObjectStore, ReadReservation, Result,
+    Error, ExpectedObject, IoRegion, ObjectKey, ObjectObservation, ObjectStore, ReadReservation, Result,
     RetainedBytes, StoredObject,
 };
 use async_trait::async_trait;
@@ -338,6 +338,9 @@ impl RemoteStore {
 
 #[async_trait]
 impl ObjectStore for RemoteStore {
+    /// The catalog digest is checked by the sealing layer above, which holds the read tiers; a provider returns what
+    /// `get` does.
+    async fn get_expecting_sealed(&self, key: &ObjectKey, _expected: &ExpectedObject) -> Result<Bytes> { self.get(key).await }
     fn open_reclamation_ledger(
         &self,
         database: crate::reclaim::kernel::Incarnation,

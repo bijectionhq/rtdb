@@ -3,7 +3,7 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use futures::StreamExt;
 use rtdb_columnar::MemoryBudget;
-use rtdb_storage::{Error, FrameRange, MemoryStore, ObjectKey, ObjectStore, ReadReservation, Result, StoredObject, cache::{BufferPool, CacheBudget}, disk_cache::{DiskCache, Geometry}};
+use rtdb_storage::{Error, ExpectedObject, FrameRange, MemoryStore, ObjectKey, ObjectStore, ReadReservation, Result, StoredObject, cache::{BufferPool, CacheBudget}, disk_cache::{DiskCache, Geometry}};
 use rtdb_storage::object_store::{ScanFetch, ScanSink};
 use tokio::sync::Semaphore;
 
@@ -54,6 +54,7 @@ impl ObjectStore for ObservedStore {
         let size = self.inner.head(key).await?.size;
         Ok((size, self.inner.get_range(key, size.saturating_sub(length)..size).await?))
     }
+    async fn get_expecting_sealed(&self, key: &ObjectKey, _expected: &ExpectedObject) -> Result<Bytes> { self.get(key).await }
     async fn get(&self, key: &ObjectKey) -> Result<Bytes> { self.get_range(key, 0..self.head(key).await?.size).await }
     async fn get_range(&self, key: &ObjectKey, range: Range<u64>) -> Result<Bytes> {
         self.ranges.lock().unwrap().push(range.clone());

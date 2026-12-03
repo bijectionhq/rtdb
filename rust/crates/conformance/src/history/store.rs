@@ -29,6 +29,15 @@ struct CountingStore { inner: Arc<dyn ObjectStore>, reads: Arc<Reads> }
 impl ObjectStore for CountingStore {
     async fn head(&self, key: &ObjectKey) -> rtdb_storage::Result<StoredObject> { self.inner.head(key).await }
     async fn head_fresh(&self, key: &ObjectKey) -> rtdb_storage::Result<StoredObject> { self.inner.head_fresh(key).await }
+    async fn get_expecting(&self, key: &ObjectKey, sha256: &[u8; 32]) -> rtdb_storage::Result<Bytes> {
+        let bytes = self.inner.get_expecting(key, sha256).await?; self.reads.record(bytes.len()); Ok(bytes)
+    }
+    async fn get_expecting_sealed(&self, key: &ObjectKey, expected: &rtdb_storage::ExpectedObject) -> rtdb_storage::Result<Bytes> {
+        let bytes = self.inner.get_expecting_sealed(key, expected).await?; self.reads.record(bytes.len()); Ok(bytes)
+    }
+    async fn prefetch_sealed(&self, key: &ObjectKey, expected: &rtdb_storage::ExpectedObject) -> rtdb_storage::Result<()> {
+        self.inner.prefetch_sealed(key, expected).await
+    }
     async fn get(&self, key: &ObjectKey) -> rtdb_storage::Result<Bytes> {
         let bytes = self.inner.get(key).await?; self.reads.record(bytes.len()); Ok(bytes)
     }

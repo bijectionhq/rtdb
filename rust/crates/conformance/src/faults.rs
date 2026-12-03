@@ -2,7 +2,7 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use parking_lot::Mutex;
 use rtdb_storage::{
-    Error, ObjectKey, ObjectStore, Result,
+    Error, ExpectedObject, ObjectKey, ObjectStore, Result,
     log::{
         AppendReceipt, Log, LogOffset, LogRange, LogRecord, LogReplayTail, LogTail, ReplayHead,
         StoredLogRecord,
@@ -369,6 +369,9 @@ impl FaultStore {
 impl ObjectStore for FaultStore {
     async fn head(&self, key: &ObjectKey) -> Result<StoredObject> { self.owner.around(Operation::Head, Some(key), self.inner.head(key)).await }
     async fn head_fresh(&self, key: &ObjectKey) -> Result<StoredObject> { self.owner.around(Operation::Head, Some(key), self.inner.head_fresh(key)).await }
+    async fn get_expecting(&self, key: &ObjectKey, sha256: &[u8; 32]) -> Result<Bytes> { self.owner.around(Operation::Get, Some(key), self.inner.get_expecting(key, sha256)).await }
+    async fn get_expecting_sealed(&self, key: &ObjectKey, expected: &ExpectedObject) -> Result<Bytes> { self.owner.around(Operation::Get, Some(key), self.inner.get_expecting_sealed(key, expected)).await }
+    async fn prefetch_sealed(&self, key: &ObjectKey, expected: &ExpectedObject) -> Result<()> { self.owner.around(Operation::Get, Some(key), self.inner.prefetch_sealed(key, expected)).await }
     async fn get(&self, key: &ObjectKey) -> Result<Bytes> { self.owner.around(Operation::Get, Some(key), self.inner.get(key)).await }
     async fn get_range(&self, key: &ObjectKey, range: Range<u64>) -> Result<Bytes> {
         self.owner.around(Operation::GetRange, Some(key), self.inner.get_range(key, range)).await

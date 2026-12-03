@@ -514,6 +514,9 @@ mod tests {
         async fn observe_head(&self, key: &ObjectKey) -> rtdb_storage::Result<ObjectObservation<StoredObject>> {
             Ok(ObjectObservation { value: self.0.head(key).await?, version: Some(version(key, "original")) })
         }
+        async fn get_expecting(&self, key: &ObjectKey, sha256: &[u8; 32]) -> rtdb_storage::Result<Bytes> { self.0.get_expecting(key, sha256).await }
+        async fn get_expecting_sealed(&self, key: &ObjectKey, expected: &rtdb_storage::ExpectedObject) -> rtdb_storage::Result<Bytes> { self.0.get_expecting_sealed(key, expected).await }
+        async fn prefetch_sealed(&self, key: &ObjectKey, expected: &rtdb_storage::ExpectedObject) -> rtdb_storage::Result<()> { self.0.prefetch_sealed(key, expected).await }
         async fn get(&self, key: &ObjectKey) -> rtdb_storage::Result<Bytes> {
             self.0.get(key).await
         }

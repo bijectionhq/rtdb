@@ -58,6 +58,7 @@ struct ReadGuard<'a>(&'a AtomicBool);
 impl Drop for ReadGuard<'_> { fn drop(&mut self) { self.0.store(true, Ordering::SeqCst); } }
 #[async_trait]
 impl ObjectStore for PendingRead {
+    async fn get_expecting_sealed(&self, key: &ObjectKey, _expected: &rtdb_storage::ExpectedObject) -> Result<Bytes> { self.get(key).await }
     async fn get(&self, _: &ObjectKey) -> Result<Bytes> {
         let _guard = ReadGuard(&self.dropped);
         self.started.store(true, Ordering::SeqCst);

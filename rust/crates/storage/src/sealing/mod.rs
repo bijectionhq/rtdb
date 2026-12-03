@@ -26,7 +26,7 @@ use bytes::Bytes;
 use rtdb_types::{Anomaly, Result};
 
 use crate::{
-    Error, ObjectKey, ObjectObservation, ObjectReadAllocation, ObjectStore, ReadReservation,
+    Error, ExpectedObject, ObjectKey, ObjectObservation, ObjectReadAllocation, ObjectStore, ReadReservation,
     RetainedBytes, StoredObject, cache::reserve_read, object_store::{IndexPageLifecycle, ScanRange, ScanRead},
 };
 use cipher::{
@@ -532,6 +532,9 @@ fn frame_window(key: &ObjectKey, plaintext: Bytes, range: &Range<u64>) -> crate:
 
 #[async_trait]
 impl ObjectStore for EncryptingStore {
+    /// Unchecked: the catalog digest covers the bytes as stored, which this store decrypts in `get` without exposing,
+    /// and the classic deployments it serves have no zone peers whose copies would need checking.
+    async fn get_expecting_sealed(&self, key: &ObjectKey, _expected: &ExpectedObject) -> crate::Result<Bytes> { self.get(key).await }
     fn open_reclamation_ledger(
         &self,
         database: crate::reclaim::kernel::Incarnation,
@@ -1079,6 +1082,9 @@ mod tests {
             self.heads.fetch_add(1, Ordering::Relaxed);
             self.inner.head(key).await
         }
+        async fn get_expecting(&self, key: &ObjectKey, sha256: &[u8; 32]) -> crate::Result<Bytes> { self.gets.fetch_add(1, Ordering::Relaxed); self.inner.get_expecting(key, sha256).await }
+        async fn get_expecting_sealed(&self, key: &ObjectKey, expected: &ExpectedObject) -> crate::Result<Bytes> { self.gets.fetch_add(1, Ordering::Relaxed); self.inner.get_expecting_sealed(key, expected).await }
+        async fn prefetch_sealed(&self, key: &ObjectKey, expected: &ExpectedObject) -> crate::Result<()> { self.inner.prefetch_sealed(key, expected).await }
         async fn get(&self, key: &ObjectKey) -> crate::Result<Bytes> {
             self.gets.fetch_add(1, Ordering::Relaxed);
             self.inner.get(key).await

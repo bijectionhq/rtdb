@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use bytes::Bytes;
 
 use super::{DiskCache, cache_closed};
-use crate::{Error, FrameRange, IoRegion, ObjectKey, ObjectStore, ReadReservation, Result, RetainedBytes, StoredObject, object_store::ScanRange};
+use crate::{Error, ExpectedObject, FrameRange, IoRegion, ObjectKey, ObjectStore, ReadReservation, Result, RetainedBytes, StoredObject, object_store::ScanRange};
 
 /// Removing an object invalidates its blocks before the provider call, so that a crash between the two cannot leave them recoverable,
 /// and again after it, for blocks a read kept meanwhile.
@@ -80,6 +80,9 @@ impl CachedStore {
 #[async_trait]
 #[async_trait]
 impl ObjectStore for CachedStore {
+    /// The read tiers' cached provider: [`crate::sealing::unit_store::UnitStore`] checks what it returns against the
+    /// catalog digest and drops a copy that does not match.
+    async fn get_expecting_sealed(&self, key: &ObjectKey, _expected: &ExpectedObject) -> Result<Bytes> { self.get(key).await }
     fn open_reclamation_ledger(
         &self,
         database: crate::reclaim::kernel::Incarnation,

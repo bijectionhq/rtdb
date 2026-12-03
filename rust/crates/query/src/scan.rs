@@ -5725,6 +5725,7 @@ mod tests {
             assert!(!self.reject_data_head || key != &self.data);
             self.inner.head(key).await
         }
+        async fn get_expecting_sealed(&self, key: &ObjectKey, _expected: &rtdb_storage::ExpectedObject) -> StorageResult<Bytes> { self.get(key).await }
         async fn get(&self, key: &ObjectKey) -> StorageResult<Bytes> { self.get_range(key, 0..self.head(key).await?.size).await }
         async fn get_range(&self, key: &ObjectKey, range: Range<u64>) -> StorageResult<Bytes> {
             if key == &self.data { self.reads.lock().unwrap().push(range.clone()); }

@@ -1335,6 +1335,9 @@ mod tests {
     #[async_trait::async_trait]
     impl ObjectStore for Remote {
         async fn head(&self, key: &rtdb_storage::ObjectKey) -> rtdb_storage::Result<StoredObject> { self.store.head(key).await }
+        async fn get_expecting(&self, key: &rtdb_storage::ObjectKey, sha256: &[u8; 32]) -> rtdb_storage::Result<bytes::Bytes> { self.store.get_expecting(key, sha256).await }
+        async fn get_expecting_sealed(&self, key: &rtdb_storage::ObjectKey, expected: &rtdb_storage::ExpectedObject) -> rtdb_storage::Result<bytes::Bytes> { self.store.get_expecting_sealed(key, expected).await }
+        async fn prefetch_sealed(&self, key: &rtdb_storage::ObjectKey, expected: &rtdb_storage::ExpectedObject) -> rtdb_storage::Result<()> { self.store.prefetch_sealed(key, expected).await }
         async fn get(&self, key: &rtdb_storage::ObjectKey) -> rtdb_storage::Result<bytes::Bytes> { self.store.get(key).await }
         async fn get_range(&self, key: &rtdb_storage::ObjectKey, range: Range<u64>) -> rtdb_storage::Result<bytes::Bytes> {
             self.ranges.lock().push(range.clone());

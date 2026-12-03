@@ -503,11 +503,8 @@ pub trait ObjectStore: Send + Sync {
     /// [`ObjectStore::get`] of an object whose bytes as stored, before any opening, hash to `sha256`: the digest a
     /// catalog entry records for a published object. A store that reads through tiers checks the stored bytes before
     /// it opens them, wherever they come from, and drops a copy that does not match for the next tier.
-    /// A store that does not see its stored bytes, such as one that decrypts them below this layer, reads as `get`,
-    /// unchecked, so the default does that.
-    async fn get_expecting_sealed(&self, key: &ObjectKey, _expected: &ExpectedObject) -> Result<Bytes> {
-        self.get(key).await
-    }
+    /// Every store decides: a wrapper passes it to the store it wraps, and a store that checks nothing says why.
+    async fn get_expecting_sealed(&self, key: &ObjectKey, expected: &ExpectedObject) -> Result<Bytes>;
     /// Fills this node's cache with `key` from a zone peer where the cache holds none of it, before a read that
     /// will read the whole object in ranges. Only a copy whose stored bytes match `expected` is kept; a store with no
     /// such tiers does nothing.
@@ -769,6 +766,9 @@ impl MemoryStore {
 
 #[async_trait]
 impl ObjectStore for MemoryStore {
+    /// The catalog digest is checked by the sealing layer above, which holds the read tiers; a provider returns what
+    /// `get` does.
+    async fn get_expecting_sealed(&self, key: &ObjectKey, _expected: &ExpectedObject) -> Result<Bytes> { self.get(key).await }
     fn open_reclamation_ledger(
         &self,
         database: Incarnation,
@@ -1498,6 +1498,9 @@ fn read_local_range(path: &Path, key: &ObjectKey, range: Range<u64>) -> Result<B
 
 #[async_trait]
 impl ObjectStore for LocalStore {
+    /// The catalog digest is checked by the sealing layer above, which holds the read tiers; a provider returns what
+    /// `get` does.
+    async fn get_expecting_sealed(&self, key: &ObjectKey, _expected: &ExpectedObject) -> Result<Bytes> { self.get(key).await }
     // An opened immutable inode survives unlink. An unopened one retries the new replay base.
     async fn reclaim_unreachable_object(&self, key: &ObjectKey) -> Result<bool> {
         self.delete(key).await?;
