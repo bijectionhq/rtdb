@@ -2,7 +2,15 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rtdb_columnar::MemoryBudget;
-use rtdb_format::{database::proto::DatabaseConfig, envelope::chained::{self, ChainedBody, ChainedReplicaFrame}};
+use rtdb_format::{
+    database::proto::DatabaseConfig,
+    envelope::{
+        ReplicaFrame, ReplicaPeek,
+        barrier::Barrier,
+        chained::{self, ChainedBody, ChainedReplicaFrame},
+        seal_header::SealCoordinate,
+    },
+};
 use rtdb_index::{
     LiveIndex, PartitionState, PartitionValue, TableCatalog,
     catalog::{BoundedCatalog, PageCache, root_name},
@@ -22,8 +30,8 @@ use rtdb_types::{
 };
 use tokio_util::sync::CancellationToken;
 
-use crate::logs::PartitionReplay;
-use crate::{AppliedProgress, PartitionLogs, TermFence};
+use crate::logs::{PartitionReplay, replica_decode_bound};
+use crate::{AppliedProgress, PartitionLogs, TermFence, Verdict};
 
 /// The newest `Announce` at or below the head when the database was opened, and where it was read.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -268,8 +276,10 @@ async fn newest_announce(
     let mut newest = None;
     let mut read = after;
     let mut fence = TermFence::from_boundary(Term(0), None)?;
+    let mut scan_fence = fence.clone();
     while read < head {
         let needs_anchor = trimmed && read == after;
+        let previous = read;
         let next = recovery_head(replay.as_mut()).await?;
 
         let reservation = memory.reserve(next.allocation_bound)?;
@@ -286,6 +296,9 @@ async fn newest_announce(
             ));
         }
         read = ReplicaPosition::from_epoch_offset(logs.replica_epoch, record.metadata.offset.0)?;
+        if read <= previous {
+            return Err(invalid("The retained replica scan did not advance"));
+        }
         if read > head {
             return Err(invalid(
                 "The retained scan passed the observed replica head",
@@ -300,8 +313,36 @@ async fn newest_announce(
             if needs_anchor {
                 return Err(missing_retained_announcement());
             }
+            let selector = stored.authenticated.map(|frame| frame.header.coordinate);
+            if let Some(barrier) = Barrier::decode(&record.payload)? {
+                if selector.is_some_and(|selector| !matches!(selector,
+                    SealCoordinate::Barrier { term, nonce }
+                        if u64::try_from(barrier.term().0) == Ok(term)
+                            && Barrier::new(barrier.term(), nonce) == Ok(barrier)))
+                {
+                    return Err(invalid("The barrier disagrees with the authenticated selector"));
+                }
+                continue;
+            }
+            let (term, sequence) = match ReplicaPeek::read(&record.payload) {
+                Some(frame) => (frame.term, frame.term_sequence),
+                None => {
+                    let _decode = memory.reserve(replica_decode_bound(record.payload.len())?)?;
+                    let frame = ReplicaFrame::decode_bytes(record.payload)?;
+                    (frame.term, frame.term_sequence)
+                }
+            };
+            if selector.is_some_and(|selector| !matches!(selector,
+                SealCoordinate::Replica { term: sealed_term, sequence: sealed_sequence }
+                    if u64::try_from(term.0) == Ok(sealed_term)
+                        && sequence.and_then(|seq| u64::try_from(seq.0).ok()) == Some(sealed_sequence)))
+            {
+                return Err(invalid("The replica record disagrees with the authenticated selector"));
+            }
+            scan_fence.admit(term, sequence)?;
             continue;
         }
+        let _decode = memory.reserve(replica_decode_bound(record.payload.len())?)?;
         let frame = ChainedReplicaFrame::decode(record.payload.clone())?;
         if let Some(authenticated) = stored.authenticated
             && !frame.matches_replica_selector(authenticated.header.coordinate)
@@ -315,6 +356,10 @@ async fn newest_announce(
                 return Err(missing_retained_announcement());
             }
             fence = TermFence::from_boundary(frame.term, Some(TermSequence(frame.sequence.0 - 1)))?;
+            scan_fence = fence.clone();
+        }
+        if scan_fence.admit(frame.term, Some(frame.sequence))?.verdict != Verdict::Apply {
+            continue;
         }
         match frame.body {
             ChainedBody::Announce(announce) => newest = Some(Announced { at: read, term: frame.term, announce }),
@@ -492,6 +537,7 @@ mod tests {
             frame(Pos(1), Term(2), TermSequence(3)),
             claim.encode().unwrap().into(),
             frame(Pos(1), Term(3), TermSequence(1)),
+            frame(Pos(2), Term(2), TermSequence(4)),
         ] {
             replica.enqueue(bytes, Timestamp(42)).await.unwrap().durable().await.unwrap();
         }
@@ -516,7 +562,9 @@ mod tests {
             true,
             logs.memory(),
         ).await.unwrap();
-        assert_eq!(newest.unwrap().term, Term(3));
+        let newest = newest.unwrap();
+        assert_eq!(newest.term, Term(3));
+        assert_eq!(newest.announce.through, Pos(1));
         assert_eq!(admission.highest_term(), Term(2));
         assert_eq!(admission.position(), crate::TermPosition::Expecting(TermSequence(3)));
         assert_eq!(admission.admit(Term(2), Some(TermSequence(3))).unwrap().verdict, crate::Verdict::Apply);
