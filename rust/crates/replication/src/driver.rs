@@ -438,6 +438,13 @@ struct LeaderState {
     source_batch_end: Option<SourcePosition>,
 }
 
+#[async_trait::async_trait]
+impl rtdb_index::DerivedPublisher for TermHandle {
+    async fn publish_derived(&self, record: rtdb_format::PublishRecord) -> Result<rtdb_index::catalog::Decision> {
+        self.publish(record).await
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum SourcePlacement {
     Reserved(PlacedReservation),
