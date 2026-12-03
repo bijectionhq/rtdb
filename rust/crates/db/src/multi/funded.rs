@@ -8,7 +8,7 @@
 use std::sync::Arc;
 
 use rtdb_format::journal::Record;
-use rtdb_query::read_set::{ReadSet, prefetch};
+use rtdb_query::{ReadSet, prefetch};
 use rtdb_tx::{
     DecisionClock,
     transact::{
@@ -144,7 +144,7 @@ impl MultiDatabase {
             write.admit_before = Some(admit_before);
         }
         let (witnessed, receipts) = self.commit_one(tenure, write).await?;
-        if original.before.is_none() {
+        if !original.needs_terminal() {
             return self.project_receipt(receipt_for(receipts, coordinates.position(at)?, &request.key)?, scope).await
                 .map(Ordered::Published);
         }

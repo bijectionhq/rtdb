@@ -812,6 +812,8 @@ impl ResolvedTransact {
 
     pub fn receipt(&self) -> &Receipt { &self.receipt }
 
+    pub fn needs_terminal(&self) -> bool { self.before.is_some() }
+
     pub fn immediate_clear_cut(&self) -> Option<Cut> {
         (self.before.is_none() && self.timed_store.is_none() && self.receipt.erasure.is_none()
             && self.receipt.decision_clock.is_none() && self.receipt.store_reading.is_none()

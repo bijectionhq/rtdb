@@ -11,7 +11,7 @@ use bytes::Bytes;
 use rtdb_index::{LineageErasures, footprint::ErasedSubjects};
 use rtdb_maintenance::jobs::LedgerMark;
 use rtdb_store::{ObjectKey, ObjectStore};
-use rtdb_types::{Anomaly, EntityId, Iid, Result, TableRef, Timestamp, kernel::Pos};
+use rtdb_types::{Anomaly, Iid, Result, TableRef, Timestamp, kernel::Pos};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -239,11 +239,11 @@ pub(crate) async fn subjects(store: &dyn ObjectStore, domain: &str, issuer: Uuid
 /// issuer's fork family; the pages go first, so that a listed entry is complete. A retry rewrites the same bytes.
 pub(crate) async fn write(
     sealing: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64, t_e: Timestamp, erase_by: Timestamp,
-    erased: &[(TableRef, EntityId)], lineage_keys: &rtdb_types::LineageKeys,
+    erased: &[(TableRef, Iid)],
 ) -> Result<()> {
     let mut by_table: BTreeMap<TableRef, Vec<Iid>> = BTreeMap::new();
-    for (table, id) in erased {
-        by_table.entry(table.clone()).or_default().push(lineage_keys.table(table).of(id));
+    for (table, iid) in erased {
+        by_table.entry(table.clone()).or_default().push(*iid);
     }
     let mut tables = Vec::new();
     for (index, (table, mut iids)) in by_table.into_iter().enumerate() {

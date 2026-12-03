@@ -476,7 +476,7 @@ impl MultiDatabase {
     /// Creates the database's token keys; idempotent. Its units' keys
     /// need no creating here: a publication creates its keyring, and the fork family's lineage key, at its first upload.
     pub(crate) async fn create_keys(&self) -> Result<()> {
-        self.token_keys.install(&self.options.token_key_service, 1).await
+        self.token_keys.install(&self.options.token_key_service, 1).await.map(|_| ())
     }
 
     pub fn retained_journal_bytes(&self) -> Option<u64> {

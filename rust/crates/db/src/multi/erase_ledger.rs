@@ -35,7 +35,6 @@ impl MultiDatabase {
         let publication = self.publications().publication();
         crate::domain::erase_ledger::write(
             publication.store.as_ref(), &self.options.domain, self.options.database, position, owed.t_e(), erase_by, owed.erased(),
-            &self.options.lineage_keys,
         ).await?;
         Ok(publication.keys.publish().await?)
     }

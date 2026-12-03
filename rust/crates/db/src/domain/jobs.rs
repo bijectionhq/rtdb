@@ -20,7 +20,7 @@ use rtdb_index::{
 use rtdb_maintenance::{
     ArtefactBuilder, ArtefactDatabase, ArtefactSource, CompactionExecutor, MergeConfig, ScopedErase, SegmentCompactor, SnapshotSource,
     available_artefact_jobs, available_jobs_erasing, retired_artefacts,
-    jobs::{JobBuilder, JobKind, JobReply, JobRequest, JobRoot, LedgerMark, offered_compaction},
+    jobs::{JobBuilder, JobKind, JobRequest, JobRoot, LedgerMark, offered_compaction},
 };
 use rtdb_storage::{HeldView, IoRegion, ObjectStore, sealing::keyrings::PublicationKeys};
 use rtdb_trie::TrieConfig;
@@ -31,7 +31,6 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::{DomainStorage, disposed, registered_root};
-use crate::MultiDatabase;
 
 /// One job output's publication: its keyring, and the store that seals the output under it, tagged with the tenure the
 /// job was planned under.
@@ -268,7 +267,7 @@ impl DomainStorage {
         };
         let base = value.head()?.catalog.at();
         let captured = Captured::new(cancellation);
-        let view = HeldView::catalog(self.store.as_ref(), Arc::clone(&value), value.snapshot().catalog_cut()).await?;
+        let view = HeldView::catalog(self.store.as_ref(), value.clone(), value.snapshot().catalog_cut()).await?;
         let built = IoRegion::reading(view, builder.build_derived(&artefact, ArtefactSource::Stored, &value, base, &captured, &captured.stop)).await;
         captured.take(built.map(drop))
     }
@@ -325,40 +324,5 @@ impl DomainStorage {
             publication.keys.publish().await?;
         }
         Ok(built)
-    }
-}
-
-impl MultiDatabase {
-    /// The root a writer plans jobs at: its newest published one.
-    pub fn job_root(&self) -> Option<JobRoot> {
-        let tenure = self.tenure?;
-        self.state().newest_root()
-            .map(|root| JobRoot {
-                through: root.root_publish.through.0, digest: root.root_publish.root,
-                horizon: self.state().compaction_horizon(), epoch: tenure.epoch.0,
-            })
-    }
-
-    /// Decides a worker's reply to `request` and appends it through the write pipeline when the catalog applies it.
-    /// A stale job's decision (`AlreadyApplied`, `InputNotLive`) is its outcome; a job no longer offered has none, and
-    /// neither has one planned before an entry some erase ledger of the lineage chain now holds, which is planned again.
-    pub async fn accept_job(&mut self, request: &JobRequest, reply: JobReply) -> Result<Option<Decision>> {
-        match reply {
-            JobReply::Built(record) => {
-                let decision = match self.publish_derived(record, Some(request.ledger.clone())).await {
-                    Err(error) if error.code == super::erase_ledger::OVERTAKEN => return Ok(None),
-                    decided => decided?,
-                };
-                // A compaction that rewrote a fork ancestor's last capped file drops its caps; a failure here
-                // leaves that to the next job or reclaim pass, and does not undo the publication.
-                if decision == Decision::Applied
-                    && let Err(error) = self.settle_fork_caps().await
-                {
-                    tracing::warn!(code = %error.code, "A fork's materialization could not be recorded");
-                }
-                Ok(Some(decision))
-            }
-            JobReply::NotOffered => Ok(None),
-        }
     }
 }

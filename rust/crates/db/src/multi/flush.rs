@@ -13,6 +13,7 @@ use rtdb_index::{
     fold_meta::FoldMeta,
     head::HeadState,
 };
+use rtdb_maintenance::jobs::{JobReply, JobRequest, JobRoot};
 use rtdb_replication::flush::{FlushPolicy, PublicationStores, flush_cut, write_root};
 use rtdb_storage::{ObjectKey, ObjectStore, sealing::{keyrings::PublicationKeys, unit_store::{LineageStore, UploadTag}}};
 use rtdb_stream_journal::Lsn;
@@ -190,6 +191,39 @@ impl CutUpload {
 }
 
 impl MultiDatabase {
+    /// The root a writer plans jobs at: its newest published one.
+    pub fn job_root(&self) -> Option<JobRoot> {
+        let tenure = self.tenure?;
+        self.state().newest_root()
+            .map(|root| JobRoot {
+                through: root.root_publish.through.0, digest: root.root_publish.root,
+                horizon: self.state().compaction_horizon(), epoch: tenure.epoch.0,
+            })
+    }
+
+    /// Decides a worker's reply to `request` and appends it through the write pipeline when the catalog applies it.
+    /// A stale job's decision (`AlreadyApplied`, `InputNotLive`) is its outcome; a job no longer offered has none, and
+    /// neither has one planned before an entry some erase ledger of the lineage chain now holds, which is planned again.
+    pub async fn accept_job(&mut self, request: &JobRequest, reply: JobReply) -> Result<Option<Decision>> {
+        match reply {
+            JobReply::Built(record) => {
+                let decision = match self.publish_derived(record, Some(request.ledger.clone())).await {
+                    Err(error) if error.code == crate::domain::erase_ledger::OVERTAKEN => return Ok(None),
+                    decided => decided?,
+                };
+                // A compaction that rewrote a fork ancestor's last capped file drops its caps; a failure here
+                // leaves that to the next job or reclaim pass, and does not undo the publication.
+                if decision == Decision::Applied
+                    && let Err(error) = self.settle_fork_caps().await
+                {
+                    tracing::warn!(code = %error.code, "A fork's materialization could not be recorded");
+                }
+                Ok(Some(decision))
+            }
+            JobReply::NotOffered => Ok(None),
+        }
+    }
+
     /// Runs one flush cut if policy calls for it, and reports the journal position of its `RootPublish`.
     pub async fn flush(&mut self) -> Result<Option<Lsn>> {
         self.refresh().await?;
@@ -424,12 +458,13 @@ impl MultiDatabase {
             .collect::<Result<BTreeSet<_>>>();
         let mut retired = changes.retired_pages;
         retired.extend(published(changes.retired_objects)?);
+        let names = self.options.lineage_keys.object_names();
         if let Some(previous) = previous.filter(|previous| *previous != root) {
-            retired.insert(root_key(&previous)?);
+            retired.insert(root_key(&previous, names)?);
         }
         let mut added = changes.added_pages;
         added.extend(published(changes.added_objects)?);
-        added.insert(root_key(&root)?);
+        added.insert(root_key(&root, names)?);
         added.insert(super::roots::root_key(self.options.database, self.state().coordinates.lsn(root_publish.through.0)?)?);
         let retires = !retired.is_empty();
         let retirement = Retirement::new(root_publish.through.0, root.digest, retired, added);

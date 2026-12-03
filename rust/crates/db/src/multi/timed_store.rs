@@ -6,7 +6,7 @@
 use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
 use rtdb_format::journal::Record;
-use rtdb_query::read_set::{ReadSet, prefetch};
+use rtdb_query::{ReadSet, prefetch};
 use rtdb_stream_journal::{BoxFuture, JournalId};
 use rtdb_tx::transact::{Decision, Outcome, Receipt, Transact, TransactionRecord};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, TimedJournalCutoff, Timestamp};

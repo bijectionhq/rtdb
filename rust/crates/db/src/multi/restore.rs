@@ -78,7 +78,7 @@ impl MultiDatabase {
             return Ok(Undo::Nothing(Restored { cap: time, at: point.at, root: point.root, kept: None }));
         };
         let head = self.state().transactions.head().clone();
-        if head.cut().basis.position() > point.at || !head.live().is_empty() {
+        if head.cut().basis.position() > point.at || !head.live().last_writes().is_empty() {
             return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/restore-unflushed",
                 "Rows remain above the restore's flush; restore again"));
         }

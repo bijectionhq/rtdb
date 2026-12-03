@@ -21,7 +21,7 @@ use rtdb_index::{
     store::{KeyRange, StoreWriterClaim},
 };
 use rtdb_maintenance::CapRewrite;
-use rtdb_query::read_set::{ReadSet, prefetch};
+use rtdb_query::{ReadSet, prefetch};
 use rtdb_storage::cache::BufferPool;
 use rtdb_stream_journal::Lsn as JournalPosition;
 use rtdb_types::{Anomaly, AnomalyCategory, MemoryReservation, Result, Timestamp, dst_trace, rtdb_v1::{At, Basis, ClaimVerifier, LabelScope}};
@@ -1186,7 +1186,7 @@ pub(super) enum Planned {
 }
 
 impl Planned {
-    fn holding(self, admission: Admission) -> Self {
+    pub(super) fn holding(self, admission: Admission) -> Self {
         match self {
             Self::Append(write) => Self::Append(Append { admission: Some(admission), ..write }),
             answer @ Self::Answer(_) => answer,
