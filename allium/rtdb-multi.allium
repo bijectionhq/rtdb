@@ -57,6 +57,8 @@ value ReaderLease {
     -- A reader's, worker's or cache's claim, until `expires`, on the catalog roots it holds and the key generations it reads them with.
     -- A session writes leases only in its database's lease register: it adds, renews and ends its own, and never deletes a register revision.
     -- A scratch residence leases the root it installed and renews at a third of the lease's length until it closes, then ends the lease; a lease it cannot end lapses at its expiry.
+    -- A read leases lazily: one that finishes within half of collectionGrace of the root it read takes no lease, and one still running then takes one.
+    -- A node holds one session per root it reads, shared by every read of that root, and ends it once the last of them finishes.
     -- See: storage/src/reclaim/key_ledger.rs, db/src/multi/scratch_lease.rs
     session: String
     expires: Timestamp
@@ -84,6 +86,18 @@ contract DomainCollection {
 
     @invariant RootsRegisteredBeforeAnnounced
         -- Each holder registers its retained roots under its incarnation before it announces a new one.
+
+    @invariant ProtectionSet
+        -- Collection deletes no object that any of these protects:
+        -- the roots the fold names, that is each holder's head, the K=2 roots kept for recovery, the roots held by scoped holds, each fork's pinned parent root and the roots anchored grants name;
+        -- collectionGrace, for every object written but not yet named by an announced root, and every object a read is still opening;
+        -- reader leases, for every root a read still holds past half of collectionGrace.
+        -- Nothing else protects an object.
+
+    @invariant GraceIsAClockAssumption
+        -- collectionGrace is a stated assumption about clocks and latency, not a lock.
+        -- It holds when every flush names its files in an announced root, and every read either finishes or leases its root, within the grace less the clock drift bound.
+        -- A process that pauses longer than that may find its unannounced objects, or the root it reads, deleted, and its read or publication is refused rather than served from a missing object.
 
     @invariant ReachabilityRoots
         -- Collection walks from every registered root, every unexpired reader lease's roots, and every fork child's pinned parent root.
