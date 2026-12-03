@@ -283,6 +283,10 @@ impl BoundedCatalog {
     pub fn last_write(&self, table: &TableRef) -> Option<Pos> { self.tables.get(table).map(|slot| slot.scalars.last_write) }
     pub fn last_erase(&self, table: &TableRef) -> Option<Pos> { self.tables.get(table)?.scalars.last_erase }
 
+    pub fn history_floor(&self, table: &TableRef) -> Option<Pos> {
+        self.tables.get(table).map(|slot| slot.scalars.floor)
+    }
+
     /// `image_complete` (FL-3(a)): every table's last write is flushed, and nothing is flushed past `through`.
     pub fn image_complete(&self, through: Pos) -> bool {
         self.tables.values().all(|slot| slot.scalars.last_write <= slot.scalars.flushed && slot.scalars.flushed <= through)
@@ -360,10 +364,24 @@ impl BoundedCatalog {
                 next.ensure_table(&scope.table);
                 next.edit_scalars(&scope.table, |scalars| Scalars { last_erase: Some(*at), ..scalars });
             }
+            CatalogEvent::Advance => {}
             CatalogEvent::Floor(floor) => {
                 for table in self.tables.keys() {
-                    next.edit_scalars(table, |scalars| Scalars { floor: scalars.floor.max(*floor), ..scalars });
+                    next.edit_scalars(table, |scalars| Scalars {
+                        floor: scalars.floor.max(*floor),
+                        ..scalars
+                    });
                 }
+            }
+            CatalogEvent::TableFloor { table, through } => {
+                if *through > at {
+                    return Err(CatalogRefusal(Decision::FloorBeyondCut { floor: *through, at }));
+                }
+                next.ensure_table(table);
+                next.edit_scalars(table, |scalars| Scalars {
+                    floor: scalars.floor.max(*through),
+                    ..scalars
+                });
             }
             CatalogEvent::Retire { table } => {
                 let cat = self.table_cat(table)?.retire(at);
@@ -877,6 +895,58 @@ mod tests {
         assert_eq!(&second_edges[&second.root().unwrap().name], children);
         assert_eq!(first_edges.len(), 1 + children.len());
         assert_eq!(second_edges.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn catalog_history_floor_is_monotone_and_scoped_to_its_table() {
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let empty = BoundedCatalog::empty(
+            incarnation(),
+            TableCatalog::default(),
+            &store,
+            PageCache::new(1 << 20),
+        );
+        let retained = table();
+        let other = TableRef::new("public", "archive");
+        let catalog = empty
+            .step(
+                Pos(1),
+                &CatalogEvent::BatchTouch {
+                    tables: vec![other.clone()],
+                    at: Pos(1),
+                },
+            )
+            .unwrap()
+            .step(
+                Pos(3),
+                &CatalogEvent::TableFloor {
+                    table: retained.clone(),
+                    through: Pos(2),
+                },
+            )
+            .unwrap()
+            .step(
+                Pos(4),
+                &CatalogEvent::TableFloor {
+                    table: retained.clone(),
+                    through: Pos(1),
+                },
+            )
+            .unwrap();
+
+        let future_cut = CatalogEvent::TableFloor { table: retained.clone(), through: Pos(6) };
+        assert_eq!(catalog.step(Pos(5), &future_cut).unwrap_err(),
+            CatalogRefusal(Decision::FloorBeyondCut { floor: Pos(6), at: Pos(5) }));
+        let catalog = catalog.step(Pos(5), &CatalogEvent::Advance).unwrap();
+        assert_eq!(catalog.at(), Pos(5));
+        let root = written(&catalog, &empty, &store).await;
+        let restored = BoundedCatalog::install(root, &store, PageCache::new(1 << 20))
+            .await
+            .unwrap();
+        for view in [&catalog, &restored] {
+            assert_eq!(view.history_floor(&retained), Some(Pos(2)));
+            assert_eq!(view.history_floor(&other), Some(Pos(0)));
+        }
     }
 
     #[tokio::test]

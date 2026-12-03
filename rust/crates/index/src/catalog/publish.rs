@@ -70,6 +70,7 @@ pub enum Decision {
     InvalidErasureWitness(Pos),
     ErasedSincePlan(Pos),
     MarkerAboveFloor,
+    FloorBeyondCut { floor: Pos, at: Pos },
     IncompleteBelow(ObjectName),
     /// A `Removed` record names a file that is still live.
     RemovedLive(ObjectName),
@@ -89,7 +90,10 @@ pub enum CatalogEvent {
     Removed(Vec<ObjectName>),
     BatchTouch { tables: Vec<TableRef>, at: Pos },
     Erase { scope: EraseScope, at: Pos },
+    /// Advances the ordered cursor without changing any table.
+    Advance,
     Floor(Pos),
+    TableFloor { table: TableRef, through: Pos },
     Retire { table: TableRef },
 }
 

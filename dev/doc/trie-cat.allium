@@ -209,6 +209,7 @@ entity TrieCatalog {
     -- A native paged catalog authenticates every loaded table and leaf against the digest in its parent reference, including when it reads a cached page.
     -- Each paged catalog root names the exact table and fold metadata pages of its captured cut.
     -- Its leaf entries retain the data, metadata and derived object digests of the files live at that cut.
+    -- A recorded history-floor advance through an applied position raises only its named table's floor and persists through catalog installation.
     -- Also tracks max_block_index per shard for staleness detection.
     -- Each table also owns an independent logical search manifest of authenticated posting receipts.
     -- Primary trie replacement and search-run replacement advance their respective inventories in the catalog cut.

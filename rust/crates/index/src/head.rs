@@ -95,7 +95,7 @@ impl HeadState {
             CatalogEvent::Publish(record) => vec![record.publication().table.clone()],
             CatalogEvent::Retire { table } => vec![table.clone()],
             CatalogEvent::Removed(_) => self.catalog.tables().cloned().collect(),
-            CatalogEvent::BatchTouch { .. } | CatalogEvent::Erase { .. } | CatalogEvent::Floor(_) => Vec::new(),
+            CatalogEvent::BatchTouch { .. } | CatalogEvent::Erase { .. } | CatalogEvent::Floor(_) | CatalogEvent::TableFloor { .. } | CatalogEvent::Advance => Vec::new(),
         }
     }
 
@@ -111,7 +111,7 @@ impl HeadState {
         let changed = match event {
             CatalogEvent::Publish(record) => Some(&record.publication().table),
             CatalogEvent::Retire { table } => Some(table),
-            CatalogEvent::Removed(_) | CatalogEvent::BatchTouch { .. } | CatalogEvent::Erase { .. } | CatalogEvent::Floor(_) => None,
+            CatalogEvent::Removed(_) | CatalogEvent::BatchTouch { .. } | CatalogEvent::Erase { .. } | CatalogEvent::Floor(_) | CatalogEvent::TableFloor { .. } | CatalogEvent::Advance => None,
         };
         let mut view = Arc::clone(self.snapshot.trie_catalog_ref());
         if let Some(table) = changed {
