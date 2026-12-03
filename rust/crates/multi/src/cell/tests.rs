@@ -232,6 +232,12 @@ impl Storage for FakeStorage {
         ok(None)
     }
 
+    /// A database is tombstoned once a `dispose` timer disposed it.
+    fn disposed(&self, db: Db) -> Fut<'_, bool> {
+        let disposed = self.disposed.lock().contains(&db);
+        ok(disposed)
+    }
+
     fn collect(&self, db: Db) -> Fut<'_, ()> {
         self.collected.lock().push(db);
         ok(())
@@ -734,6 +740,97 @@ async fn a_dispose_timer_beside_a_moved_end_disposes_nothing() {
     runner.fire(&marker, now_ms()).await.expect("fire");
     assert!(storage.disposed.lock().is_empty());
     assert!(markers(&registers, &a, db, DueKind::Dispose).await.is_empty());
+}
+
+fn runner_of(registers: &Registers, storage: &Arc<FakeStorage>, pool: &Pool, node: &Node, me: &str) -> Runner {
+    Runner {
+        registers: registers.clone(), pool: pool.clone(), me: NodeId::new(me), log: Arc::clone(&node.log),
+        requests: Arc::new(LocalRequests { lifecycle: Arc::clone(&node.lifecycle), storage: Arc::clone(storage) as Arc<dyn Storage> }),
+        awake: Duration::from_secs(300), batch: 100,
+    }
+}
+
+/// Fires every `dispose` marker of `db`, once each.
+async fn fire_disposals(registers: &Registers, runner: &Runner, pool: &Pool, db: Db) {
+    for marker in markers(registers, pool, db, DueKind::Dispose).await {
+        runner.fire(&marker, now_ms()).await.expect("dispose");
+    }
+}
+
+/// A create abandoned before its name bound: the `unbound` timer ends the head and arms its disposal marker, and the
+/// database is disposed. If that marker is lost, a sweep reading the `End` arms it again.
+#[tokio::test]
+async fn an_unbound_end_is_disposed_and_the_sweep_rearms_a_lost_disposal_marker() {
+    let registers = registers();
+    let storage = Arc::new(FakeStorage::default());
+    let p = pool("p");
+    let x = node(&registers, &storage, vec![(p.clone(), Arc::new(MemoryLog::default().as_writer(key(1))) as Arc<dyn Log>)], "x", key(1));
+    let runner = runner_of(&registers, &storage, &p, &x, "x");
+    let db = Db(uuid::Uuid::new_v4());
+    x.log.create(db_id(db), Bytes::from_static(b"empty")).await.expect("head");
+    assert_eq!(x.lifecycle.end_unbound(db, None).await.expect("end unbound"), Outcome::Gone);
+    assert!(matches!(head(&x.log, db).await.head, Head::End { successor: None, lost: false, .. }));
+    let armed = markers(&registers, &p, db, DueKind::Dispose).await;
+    assert_eq!(armed.len(), 1, "the unbound End armed its disposal marker");
+
+    // The marker is lost; a sweep reading the End arms it again, and it disposes.
+    registers.clear(&armed[0]).await.expect("lose the marker");
+    let sweep = DueMarker::of_db(p.clone(), now_ms(), DueKind::Sweep, db);
+    registers.arm(&sweep, "x").await.expect("arm");
+    runner.fire(&sweep, now_ms()).await.expect("sweep");
+    assert_eq!(markers(&registers, &p, db, DueKind::Dispose).await.len(), 1, "the sweep armed the disposal marker");
+    fire_disposals(&registers, &runner, &p, db).await;
+    assert_eq!(*storage.disposed.lock(), vec![db]);
+}
+
+/// A drop that sealed `End` and crashed before its disposal marker, after a runner cleared the marker armed before the
+/// seal: no `dispose` marker is left. The `awake` timer the wake left, or a sweep, reads the `End` and arms it again.
+#[tokio::test]
+async fn a_drop_that_crashed_between_its_seal_and_its_marker_is_disposed_through_the_backstop() {
+    let registers = registers();
+    let storage = Arc::new(FakeStorage::default());
+    let p = pool("p");
+    let x = node(&registers, &storage, vec![(p.clone(), Arc::new(MemoryLog::default().as_writer(key(1))) as Arc<dyn Log>)], "x", key(1));
+    let runner = runner_of(&registers, &storage, &p, &x, "x");
+    let db = created(&x, "n").await;
+    assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
+    // The drop's seal, with no marker after it (the one before it was cleared by a runner that read Hot).
+    let current = head(&x.log, db).await;
+    x.log.seal(db_id(db), current.version, Next::End { root: None, successor: None, lost: false, evidence: None }).await.expect("seal");
+    assert!(markers(&registers, &p, db, DueKind::Dispose).await.is_empty());
+
+    let awake = markers(&registers, &p, db, DueKind::Awake).await;
+    assert!(!awake.is_empty(), "the wake left its awake timer");
+    runner.fire(&awake[0], now_ms()).await.expect("awake");
+    assert_eq!(markers(&registers, &p, db, DueKind::Dispose).await.len(), 1, "the awake timer armed the disposal marker");
+    // A sweep arms the same create-only marker: still one.
+    let sweep = DueMarker::of_db(p.clone(), now_ms(), DueKind::Sweep, db);
+    registers.arm(&sweep, "x").await.expect("arm");
+    runner.fire(&sweep, now_ms()).await.expect("sweep");
+    assert_eq!(markers(&registers, &p, db, DueKind::Dispose).await.len(), 1);
+    fire_disposals(&registers, &runner, &p, db).await;
+    assert_eq!(*storage.disposed.lock(), vec![db]);
+}
+
+/// A dropped database storage already tombstoned: a sweep reading its `End` arms nothing.
+#[tokio::test]
+async fn a_sweep_beside_a_disposed_drop_arms_nothing() {
+    let registers = registers();
+    let storage = Arc::new(FakeStorage::default());
+    let p = pool("p");
+    let x = node(&registers, &storage, vec![(p.clone(), Arc::new(MemoryLog::default().as_writer(key(1))) as Arc<dyn Log>)], "x", key(1));
+    let runner = runner_of(&registers, &storage, &p, &x, "x");
+    let db = created(&x, "n").await;
+    assert_eq!(x.lifecycle.drop_name("n").await.expect("drop"), Outcome::Done);
+    fire_disposals(&registers, &runner, &p, db).await;
+    assert_eq!(*storage.disposed.lock(), vec![db]);
+    assert!(markers(&registers, &p, db, DueKind::Dispose).await.is_empty());
+
+    let sweep = DueMarker::of_db(p.clone(), now_ms(), DueKind::Sweep, db);
+    registers.arm(&sweep, "x").await.expect("arm");
+    runner.fire(&sweep, now_ms()).await.expect("sweep");
+    assert!(markers(&registers, &p, db, DueKind::Dispose).await.is_empty(), "a disposed database gets no new marker");
+    assert!(markers(&registers, &p, db, DueKind::Sweep).await.is_empty(), "the sweep settled");
 }
 
 // -------------------------------------------------------------------------------------------------

@@ -54,6 +54,11 @@ pub fn awake_marker(pool: &Pool, db: Db, now: Millis, cover: Duration) -> DueMar
     DueMarker::of_db(pool.clone(), at, DueKind::Awake, db)
 }
 
+/// The `dispose` marker of `db` once a drop's `End` is sealed: due at once, under one key per database, so every arm of
+/// it (`CellLifecycle::end` after its seal, `CellLifecycle::end_unbound`, a runner's backstop) is the same create-only
+/// marker. It is never armed beside a head that is not `End`, so a runner that clears it never clears a later drop's.
+pub fn disposal_marker(pool: &Pool, db: Db) -> DueMarker { DueMarker::of_db(pool.clone(), 0, DueKind::Dispose, db) }
+
 /// The subject a segment timer of `db`'s segment `genesis` carries: the members a runner asks for the genesis.
 pub fn segment_subject(db: Db, genesis: &SegmentGenesis) -> SegmentSubject {
     SegmentSubject {
@@ -138,6 +143,8 @@ pub trait Requests: Send + Sync {
     fn erase(&self, db: Db) -> Fut<'_, ()>;
     /// `fork_edge`: close the edge `parent → child` and release the hold it took.
     fn close_fork_edge(&self, parent: Db, child: Db) -> Fut<'_, ()>;
+    /// Whether storage has tombstoned `db` (`Storage::disposed`).
+    fn disposed(&self, db: Db) -> Fut<'_, bool>;
     /// `collect`: storage's collection pass for `db` (IDEAL §5), without waking it.
     fn collect(&self, db: Db) -> Fut<'_, ()>;
     /// Whether this node is `writer` and writes `db` now: its own live segment, which a segment timer must not fence
@@ -165,6 +172,8 @@ impl Requests for LocalRequests {
     fn writes(&self, db: Db, writer: WriterKey) -> bool { writer == self.lifecycle.me() && self.lifecycle.writer(db).is_some() }
 
     fn erase(&self, db: Db) -> Fut<'_, ()> { self.storage.erase(db) }
+
+    fn disposed(&self, db: Db) -> Fut<'_, bool> { self.storage.disposed(db) }
 
     /// A parent that holds the edge's root releases it under its writer, so a parent with no writer here is woken first.
     fn close_fork_edge(&self, parent: Db, child: Db) -> Fut<'_, ()> {
@@ -270,8 +279,9 @@ impl Runner {
                         }
                         _ => {}
                     },
-                    // Parked, ended or never created: nothing is awake to cover.
-                    _ => {}
+                    // Ended: nothing is awake to cover; a drop's `End` gets its disposal backstop. Parked or never
+                    // created: nothing to do.
+                    head => self.backstop_disposal(db, head.as_ref()).await?,
                 }
             }
             DueKind::Unbound | DueKind::Fork => {
@@ -321,12 +331,30 @@ impl Runner {
                 Some(Head::Hot { .. } | Head::Cold { .. }) => {
                     self.requests.wake(subject()?, false).await?;
                 }
-                // Ended: its disposal timer owns what is left.
-                _ => {}
+                // Ended: its disposal timer owns what is left, and the backstop makes sure a drop's has one.
+                head => self.backstop_disposal(subject()?, head.as_ref()).await?,
             },
             DueKind::Orphan | DueKind::Fence => self.fire_segment(marker).await?,
         }
         self.registers.clear(marker).await
+    }
+
+    /// The disposal backstop: a checked drop `End` (no successor, no loss) of a database storage has not tombstoned gets
+    /// its [`disposal_marker`], create-only, so a repeat arms nothing new. It covers a drop that crashed between its
+    /// seal and its marker after a runner cleared the one before it, and any `End` sealed without a marker. A pool
+    /// move's or a declared loss's `End`, and a disposed database, arm nothing. While storage cannot answer
+    /// ([`super::seam::DISPOSED_UNKNOWN`]), it arms nothing and the marker that fired settles.
+    async fn backstop_disposal(&self, db: Db, head: Option<&Head>) -> Result<()> {
+        if !matches!(head, Some(Head::End { successor: None, lost: false, .. })) { return Ok(()); }
+        match self.requests.disposed(db).await {
+            Ok(true) => Ok(()),
+            Ok(false) => self.registers.arm(&disposal_marker(&self.pool, db), self.me.as_str()).await,
+            Err(error) if error.code == super::seam::DISPOSED_UNKNOWN => {
+                tracing::warn!(target: "rtdb_multi::timers", %db, "Storage cannot say whether an ended database is disposed; no backstop marker");
+                Ok(())
+            }
+            Err(error) => Err(error),
+        }
     }
 
     /// A segment timer: fence the segment through the log, addressed by the genesis its members return, then re-read

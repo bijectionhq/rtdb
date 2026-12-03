@@ -34,7 +34,7 @@ use tokio_util::sync::CancellationToken;
 use crate::residence::{MemberWorkers, worker_client_tls};
 use crate::cell::edge::writer_digest;
 use crate::cell::lifecycle::{CellLifecycle, Options as CellOptions, Outcome, Timing, checked, loss_undeclared};
-use crate::cell::seam::{ChildWindow, ForkAt, ForkPoint, Fut, Owed, ReadableFloor, RestorableRange, RestoreMark, RestorePoints, Rooted, Storage, Writer};
+use crate::cell::seam::{ChildWindow, DISPOSED_UNKNOWN, ForkAt, ForkPoint, Fut, Owed, ReadableFloor, RestorableRange, RestoreMark, RestorePoints, Rooted, Storage, Writer};
 use crate::cell::wire::parse_writer;
 use crate::cell::timers::{LocalRequests, Runner, TimerSink};
 use crate::cell::{Logs, rank};
@@ -716,6 +716,16 @@ impl Storage for NodeStorage {
         Box::pin(async move {
             self.agent()?.residences.storage().collect_db(db.0).await?;
             Ok(())
+        })
+    }
+
+    fn disposed(&self, db: Db) -> Fut<'_, bool> {
+        // TODO(storage): expose `DomainStorage::disposed(&self, inc: Uuid) -> Result<bool>`, whether the tombstone
+        // `disposed/<inc>` exists, read fresh (domain.rs has it only as the crate-private `disposed(store, inc)`), and
+        // answer `self.agent()?.residences.storage().disposed(db.0).await` here. Until then the backstop arms nothing.
+        let _ = db;
+        Box::pin(async {
+            Err(Anomaly::new(AnomalyCategory::Unavailable, DISPOSED_UNKNOWN, "Storage does not answer whether a database is disposed yet"))
         })
     }
 

@@ -21,7 +21,7 @@ use rtdb_journal_logkeeper::log::{Head, HeadVersion, Log, LogError, Next, Versio
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
 use super::seam::{ChildWindow, ForkAt, RestoreMark, RestorePoints, Rooted, Storage, Writer};
-use super::timers::{arm_owed, awake_marker, orphan_marker, segment_subject};
+use super::timers::{arm_owed, awake_marker, disposal_marker, orphan_marker, segment_subject};
 use super::{Logs, db_id, pool_id, pool_of};
 use rtdb_directory::now_ms;
 
@@ -268,10 +268,17 @@ impl CellLifecycle {
         match self.head(db).await? {
             Some(Versioned { version, head: Head::Cold { root, .. } }) => {
                 match self.own.seal(db_id(db), version, Next::End { root: Some(root), successor: None, lost: false, evidence: None }).await {
-                    Ok(_) | Err(LogError::Ended | LogError::Moved { .. }) => {}
+                    // Ended here: an abandoned create or fork is disposed of like any dropped database.
+                    Ok(_) => self.arm(&disposal_marker(&self.options.pool, db), None).await?,
+                    Err(LogError::Ended | LogError::Moved { .. }) => {}
                     Err(error) => return Err(log_error(error)),
                 }
                 Ok(Outcome::Gone)
+            }
+            // A repeat after a seal whose marker failed: arm it now (create-only).
+            Some(Versioned { head: Head::End { successor: None, lost: false, .. }, .. }) => {
+                self.arm(&disposal_marker(&self.options.pool, db), None).await?;
+                Ok(Outcome::Done)
             }
             // Never created, already ended, or awake (so it was bound once and woken): nothing to undo.
             _ => Ok(Outcome::Done),
@@ -523,10 +530,9 @@ impl CellLifecycle {
                 ended(self.own.seal(db_id(db), version, Next::End { root: Some(root), successor: None, lost: false, evidence: None }).await)?;
             }
         }
-        // After the decision: a marker of its own key, which a runner that read the head before the seal cannot clear.
-        // Then the first goes, so one marker drives disposal.
-        let after = DueMarker::of_db(self.options.pool.clone(), now_ms().max(before.at.saturating_add(1)), DueKind::Dispose, db);
-        self.arm(&after, None).await?;
+        // After the decision: the database's disposal marker, of its own key, which a runner that read the head before
+        // the seal cannot clear. Then the first goes, so one marker drives disposal.
+        self.arm(&disposal_marker(&self.options.pool, db), None).await?;
         self.clear(&before).await;
         Ok(Outcome::Done)
     }
