@@ -1,10 +1,20 @@
-//! Logical byte balances of the ordered store, kept by the fold as each write lands.
+//! Logical byte balances of the ordered store, one row of [`store_sizes_table`] per bucket, rewritten by each
+//! transaction whose writes move it.
 
 use ::store::derive;
-use rtdb_types::{Anomaly, Result, rtdb_v1::Basis};
+use rtdb_format::data::{StoredEvent, StoredOperation};
+use rtdb_types::{Anomaly, EntityId, Result, StructFields, TableRef, Value, rtdb_v1::Basis};
 use serde::{Deserialize, Serialize};
 
-use crate::fold_meta::FoldMeta;
+use super::STORE_SCHEMA;
+
+pub fn store_sizes_table() -> TableRef { TableRef::new(STORE_SCHEMA, "sizes") }
+
+const KEY_BYTES: &str = "key_bytes";
+const VALUE_BYTES: &str = "value_bytes";
+const PRESENCES: &str = "presences";
+
+pub const SIZE_COLUMNS: [&str; 4] = ["_id", KEY_BYTES, VALUE_BYTES, PRESENCES];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[repr(u8)]
@@ -17,6 +27,25 @@ pub enum SizeFamily {
 pub struct SizeBucket {
     pub family: SizeFamily,
     pub tablet: [u8; 16],
+}
+
+impl SizeBucket {
+    /// The bucket's row `_id`: its family byte, then its tablet.
+    pub fn id(&self) -> EntityId {
+        let mut id = vec![self.family as u8];
+        id.extend_from_slice(&self.tablet);
+        EntityId::Binary(id)
+    }
+
+    fn from_id(id: &[u8]) -> Option<Self> {
+        let (&family, tablet) = id.split_first()?;
+        let family = match family {
+            byte if byte == SizeFamily::Row as u8 => SizeFamily::Row,
+            byte if byte == SizeFamily::Index as u8 => SizeFamily::Index,
+            _ => return None,
+        };
+        Some(Self { family, tablet: tablet.try_into().ok()? })
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -58,6 +87,32 @@ impl SizeBalance {
     }
 
     pub fn is_empty(&self) -> bool { *self == Self::default() }
+
+    /// The bucket's row.
+    pub fn cells(&self, bucket: &SizeBucket) -> Result<StructFields<Value>> {
+        let EntityId::Binary(id) = bucket.id() else { unreachable!("a size row is keyed by bytes") };
+        let signed = |bytes: u64| i64::try_from(bytes).map(Value::I64).map_err(|_| out_of_range());
+        Ok(StructFields::from([
+            ("_id".into(), Value::Binary(id)),
+            (KEY_BYTES.into(), signed(self.key_bytes)?),
+            (VALUE_BYTES.into(), signed(self.value_bytes)?),
+            (PRESENCES.into(), signed(self.presences)?),
+        ]))
+    }
+
+    /// The balance a row holds; no cells, as for a deleted row, is an empty balance.
+    pub fn from_cells(cells: Option<&StructFields<Value>>) -> Result<Self> {
+        let Some(cells) = cells else { return Ok(Self::default()); };
+        let column = |name| match cells.get(name) {
+            Some(Value::I64(bytes)) => u64::try_from(*bytes).map_err(|_| malformed()),
+            _ => Err(malformed()),
+        };
+        Ok(Self { key_bytes: column(KEY_BYTES)?, value_bytes: column(VALUE_BYTES)?, presences: column(PRESENCES)? })
+    }
+}
+
+fn malformed() -> Anomaly {
+    Anomaly::fault("rtdb.store/size-row", "A store size row is malformed")
 }
 
 pub struct StorageSizes {
@@ -66,9 +121,19 @@ pub struct StorageSizes {
 }
 
 impl StorageSizes {
-    /// The balances the fold holds at `meta`'s head.
-    pub fn of(meta: &FoldMeta) -> Self {
-        Self { at: meta.head().basis, buckets: meta.store_sizes().map(|(bucket, balance)| (*bucket, *balance)).collect() }
+    /// The balances at `at`, from every entity of [`store_sizes_table`] as read there, newest version first.
+    pub fn from_rows(at: Basis, entities: &[(Vec<u8>, Vec<StoredEvent>)], system_time: rtdb_types::Timestamp) -> Result<Self> {
+        let mut buckets = Vec::new();
+        for (_, events) in entities {
+            let Some(current) = events.iter().find(|event| event.valid_time.contains(system_time)) else { continue; };
+            let StoredOperation::Put(cells) = &current.operation else { continue; };
+            let Some(Value::Binary(id)) = cells.get("_id") else { return Err(malformed()); };
+            let bucket = SizeBucket::from_id(id).ok_or_else(malformed)?;
+            let balance = SizeBalance::from_cells(Some(cells))?;
+            if !balance.is_empty() { buckets.push((bucket, balance)); }
+        }
+        buckets.sort_by_key(|(bucket, _)| *bucket);
+        Ok(Self { at, buckets })
     }
 
     pub fn buckets(&self) -> impl Iterator<Item = (&SizeBucket, &SizeBalance)> {
@@ -138,10 +203,7 @@ fn decode_id(mut encoded: &[u8]) -> Option<[u8; 16]> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fold_meta::{Cut, FoldMetaEffect};
-    use rtdb_types::Timestamp;
 
-    const INCARNATION: [u8; 16] = [7; 16];
     const TABLET: [u8; 16] = [0; 16];
 
     fn key(partition: &[u8], family: SizeFamily, world: u8, tail: &[u8]) -> Vec<u8> {
@@ -156,14 +218,6 @@ mod tests {
         key.extend_from_slice(&[0, 1, b'a', 0, 1]);
         key.extend_from_slice(tail);
         key
-    }
-
-    fn fold(meta: FoldMeta, position: u64, key: &[u8], before: Option<usize>, after: Option<usize>) -> Result<FoldMeta> {
-        let meta = meta.advance(Cut { basis: Basis::new(INCARNATION, position), system_time: Timestamp(position as i64) })?;
-        match size_change(key, before, after)? {
-            Some((bucket, delta)) => meta.apply(FoldMetaEffect::StoreSize { bucket, delta }),
-            None => Ok(meta),
-        }
     }
 
     #[test]
@@ -181,28 +235,20 @@ mod tests {
     }
 
     #[test]
-    fn folded_writes_keep_the_balances_a_point_read_returns() -> Result<()> {
-        let presence = key(b"p", SizeFamily::Row, b'w', &[0]);
-        let history = key(b"q", SizeFamily::Row, b'z', &[0, 1]);
-        let posting = key(b"p", SizeFamily::Index, b'z', &[0]);
-        let mut meta = FoldMeta::new(INCARNATION);
-        meta = fold(meta, 1, &presence, None, Some(2))?;
-        meta = fold(meta, 2, &history, None, Some(5))?;
-        meta = fold(meta, 3, &history, Some(5), Some(2))?;
-        meta = fold(meta, 4, &posting, None, Some(2))?;
-        meta = fold(meta, 5, &posting, Some(2), None)?;
-        let sizes = StorageSizes::of(&meta);
-        assert_eq!(sizes.at, Basis::new(INCARNATION, 5));
-        let buckets = sizes.buckets().map(|(bucket, balance)| (*bucket, *balance)).collect::<Vec<_>>();
-        assert_eq!(buckets, [(SizeBucket { family: SizeFamily::Row, tablet: TABLET }, SizeBalance {
-            key_bytes: (presence.len() + history.len()) as u64, value_bytes: 4, presences: 1,
-        })], "an emptied bucket leaves the fold");
+    fn a_balance_row_reads_back_as_the_balance_and_bucket_it_was_written_from() -> Result<()> {
+        let bucket = SizeBucket { family: SizeFamily::Index, tablet: [9; 16] };
+        let balance = SizeBalance { key_bytes: 30, value_bytes: 4, presences: 0 };
+        let cells = balance.cells(&bucket)?;
+        assert_eq!(SizeBalance::from_cells(Some(&cells))?, balance);
+        let Some(Value::Binary(id)) = cells.get("_id") else { panic!("a size row has a binary id") };
+        assert_eq!(SizeBucket::from_id(id), Some(bucket));
         Ok(())
     }
 
     #[test]
-    fn a_removal_without_its_write_is_a_fold_fault() {
+    fn a_removal_without_its_write_is_a_fault() {
         let presence = key(b"p", SizeFamily::Row, b'w', &[0]);
-        assert!(fold(FoldMeta::new(INCARNATION), 1, &presence, Some(2), None).is_err());
+        let (_, delta) = size_change(&presence, Some(2), None).unwrap().unwrap();
+        assert!(SizeBalance::default().apply(delta).is_err());
     }
 }

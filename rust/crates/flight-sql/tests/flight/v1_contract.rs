@@ -1521,6 +1521,11 @@ async fn store_sizes_reports_the_committed_version_and_checks_incarnation() {
         family: 16, tablet: tablet.to_vec(), key_bytes: key.len() as u64, value_bytes: 42, presences: 1,
     }]);
 
+    running.node.catalog().database("xtdb").unwrap().flush().await.unwrap();
+    let replies = client.action("rtdb.store.v1.StorageSizes", Bytes::new()).await.unwrap();
+    let flushed = store::StorageSizesReply::decode(replies[0].body.clone()).unwrap().snapshot.unwrap();
+    assert_eq!(flushed.buckets, snapshot.buckets, "the balances are rows, read back from the flushed files");
+
     let stale = store::StorageSizesRequest { incarnation: vec![0; 16], reconcile_epoch: Some(1) };
     let refusal = client.action("rtdb.store.v1.StorageSizes", stale.encode_to_vec().into()).await.unwrap_err();
     assert_eq!(refusal.code(), tonic::Code::FailedPrecondition);

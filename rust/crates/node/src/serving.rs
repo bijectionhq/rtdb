@@ -29,6 +29,8 @@ pub(crate) mod custody;
 pub mod custody_release;
 pub mod cut;
 mod reads;
+mod sizes;
+pub(crate) use sizes::store_size_snapshot;
 pub(crate) mod default;
 pub mod ranked_ivf;
 mod root_lease;
@@ -706,12 +708,6 @@ pub trait ServingDriver: Send + Sync {
         request: Changes,
         cancellation: &CancellationToken,
     ) -> Result<ChangePage>;
-}
-
-/// The byte balances of the whole store at the head, as the fold keeps them.
-pub(crate) async fn store_size_snapshot(head: &HeadState, _storage: &Arc<BufferPool>) -> Result<StorageSizes> {
-    require_unlabelled_store(&head.meta)?;
-    Ok(StorageSizes::of(&head.meta))
 }
 
 /// The bytes one Store page may prefetch; a page whose range reads more refuses `Overloaded` before any effect.

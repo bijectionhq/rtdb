@@ -741,6 +741,60 @@ mod reclaim_tests {
         assert_eq!(pipeline.in_flight(), 0);
     }
 
+    fn transact(key: &[u8], ops: Vec<Op>) -> Transact {
+        Transact {
+            key: key.to_vec(), require: Vec::new(), window: Window::default(), guards: Vec::new(), ops,
+            otherwise: Vec::new(), requires: Vec::new(), custody_request_digest: None, request_memory: None,
+        }
+    }
+
+    fn seats() -> TableRef { TableRef::new("public", "seats") }
+
+    fn seat(id: u32, room: u32) -> Row {
+        Row {
+            id: EntityId::Integer(id.into()), valid: None, custody_group: None, protected_columns: Vec::new(), custody_payload: None,
+            cells: StructFields::from([("room".into(), Cell::Value(Value::Binary(room.to_be_bytes().to_vec())))]),
+        }
+    }
+
+    fn encoded_len(meta: &FoldMeta) -> usize {
+        let mut bytes = Vec::new();
+        ciborium::into_writer(meta, &mut bytes).unwrap();
+        bytes.len()
+    }
+
+    #[tokio::test]
+    async fn grouped_counts_are_rows_so_fold_metadata_keeps_its_size_however_many_groups_there_are() {
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let mut pipeline = pipeline(&store);
+        let rule = GroupedCount { column: "room".into(), prefix_bytes: None, equals: BTreeMap::new(), valid_at: None, n: 1 };
+        let declare = transact(b"declare", vec![Op::Declare { table: seats(), change: Declaration::GroupedConstraint { name: "per_room".into(), rule } }]);
+        decide_at(&mut pipeline, &store, Frame::at(1), &declare).await.unwrap();
+        let declared = encoded_len(&pipeline.meta);
+        for batch in 0..4u32 {
+            let rows = (0..256).map(|room| seat(batch * 256 + room, batch * 256 + room)).collect();
+            let put = transact(&batch.to_be_bytes(), vec![Op::Put { table: seats(), rows, if_absent: false }]);
+            decide_at(&mut pipeline, &store, Frame::at(2 + u64::from(batch)), &put).await.unwrap();
+        }
+        assert_eq!(encoded_len(&pipeline.meta), declared, "a thousand groups add nothing to fold metadata");
+
+        let group = rtdb_index::fold_meta::CountedGroup {
+            table: seats(), constraint: "per_room".into(), epoch: 1, group: 7u32.to_be_bytes().to_vec(),
+        };
+        let table = rtdb_index::fold_meta::group_counts_table();
+        let iid = group.id().iid();
+        let head = pipeline.read_head(&declare).unwrap();
+        let storage = Arc::new(rtdb_storage::cache::BufferPool::new(Arc::clone(&store), 1 << 20));
+        let budget = MemoryBudget::new(1 << 20);
+        let mut admission = rtdb_index::catalog::pressure::Admission::read(&budget).unwrap();
+        let keys = BTreeSet::from([ReadKey::Point { table: table.clone(), iid }]);
+        let reads = rtdb_query::read_set::prefetch(&head, &storage, &keys, head.cut(), &mut admission).await.unwrap();
+        let events = rtdb_index::store::StoreReads::point(&reads, &table, iid).unwrap();
+        let rtdb_format::data::StoredOperation::Put(cells) = &events[0].operation else { panic!("a count row") };
+        assert_eq!(rtdb_index::fold_meta::GroupCount::from_cells(Some(cells)).unwrap().at(Timestamp::MAX), 1,
+            "the group's count is read back from its row");
+    }
+
     #[test]
     fn a_timed_frame_reserves_the_position_after_its_own() {
         assert_eq!(Frame::timed(7).unwrap(), Frame { position: 7, terminal: Some(8) });

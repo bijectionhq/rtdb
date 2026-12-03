@@ -27,7 +27,10 @@ pub(super) struct Candidate<'a> {
     single_label: bool,
     /// The history each tallied row had before its first write since the last fold of the tallies.
     before: BTreeMap<(TableRef, EntityId), Vec<Version>>,
-    counted: BTreeSet<rtdb_index::fold_meta::CountedGroup>,
+    /// The store balances this arm moved, as they stand after its writes; written as rows by [`Self::into_effects`].
+    sizes: BTreeMap<rtdb_index::store::sizes::SizeBucket, rtdb_index::store::sizes::SizeBalance>,
+    /// The grouped counts this arm moved or recounted, as they stand after its writes.
+    counts: BTreeMap<rtdb_index::fold_meta::CountedGroup, rtdb_index::fold_meta::GroupCount>,
 }
 
 impl Rows for Candidate<'_> {
@@ -85,11 +88,15 @@ impl<'a> Candidate<'a> {
         Ok(Self {
             view, meta: view.meta().advance(cut)?, cut, effects: Vec::new(), own: BTreeMap::new(),
             touched: BTreeSet::new(), declared: BTreeSet::new(), scope, terms_time: None,
-            affected_labels: BTreeSet::new(), single_label: false, before: BTreeMap::new(), counted: BTreeSet::new(),
+            affected_labels: BTreeSet::new(), single_label: false, before: BTreeMap::new(), sizes: BTreeMap::new(), counts: BTreeMap::new(),
         })
     }
 
-    pub(super) fn into_effects(self) -> Vec<Effect> { self.effects }
+    pub(super) fn into_effects(mut self) -> Vec<Effect> {
+        self.effects.extend(std::mem::take(&mut self.sizes).into_iter().map(|(bucket, balance)| Effect::StoreSize { bucket, balance }));
+        self.effects.extend(std::mem::take(&mut self.counts).into_iter().map(|(group, count)| Effect::CountGroup { group, count }));
+        self.effects
+    }
 
     fn terms(&self) -> Cut {
         Cut { system_time: self.terms_time.unwrap_or(self.cut.system_time), ..self.cut }

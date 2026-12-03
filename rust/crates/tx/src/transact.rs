@@ -752,14 +752,14 @@ impl ResolvedTransact {
                 .and_then(|id| id.entity_id())
                 .map(|id| (table.clone(), id))),
             Effect::Delete { table, id, .. } => Some(Ok((table.clone(), id.clone()))),
-            Effect::Erase { .. } | Effect::Meta(_) | Effect::StoreReading(_) | Effect::StoreKey(_) => None,
+            Effect::Erase { .. } | Effect::Meta(_) | Effect::StoreReading(_) | Effect::StoreKey(_)
+            | Effect::StoreSize { .. } | Effect::CountGroup { .. } => None,
         }).collect()
     }
 
-    /// Whether it changes anything other than individual rows: an erase, or a fold metadata effect other than the
-    /// tallies its row writes moved.
+    /// Whether it changes anything other than individual rows: an erase, or a fold metadata effect.
     pub fn has_non_row_writes(&self) -> bool {
-        self.effects.iter().any(|effect| matches!(effect, Effect::Erase { .. } | Effect::Meta(_)) && !effect.is_tally())
+        self.effects.iter().any(|effect| matches!(effect, Effect::Erase { .. } | Effect::Meta(_)))
     }
 
     pub fn erases(&self) -> bool { self.effects.iter().any(Effect::is_erase) }

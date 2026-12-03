@@ -10,10 +10,11 @@ use std::{cell::RefCell, collections::BTreeSet, sync::Arc};
 
 use rtdb_format::data::{StoredEvent, StoredOperation};
 pub use rtdb_index::fold_meta::{FoldMeta, FoldMetaEffect};
-use rtdb_index::fold_meta::{CountRange, IndexDefinition};
+use rtdb_index::fold_meta::{CountRange, CountedGroup, GROUP_COUNT_COLUMNS, GroupCount, IndexDefinition, group_counts_table};
 pub use rtdb_index::head::{Cut, HeadState};
 use rtdb_index::live::{StagedWrite, TransactionBuffer};
 use rtdb_index::store::{StoreReads, StoreView, store_key_iid, store_keys_table, store_table};
+use rtdb_index::store::sizes::{SIZE_COLUMNS, SizeBalance, SizeBucket, store_sizes_table};
 pub use rtdb_query::read_set::{ReadKey, ReadSet};
 use rtdb_query::read_set::CountRange as CountKey;
 use rtdb_temporal::time_map::{RECEIPT_BODY, RECEIPT_KEY, RECEIPT_NAMESPACE, receipt_iid, receipts_columns};
@@ -213,6 +214,10 @@ pub enum Effect {
     StoreReading(Timestamp),
     /// A store key that became live, nominated in the order-preserving key index.
     StoreKey(Vec<u8>),
+    /// A bucket's byte balance after the record's store writes, written as its row of `store.sizes`.
+    StoreSize { bucket: SizeBucket, balance: SizeBalance },
+    /// A grouped constraint's group count after the record's writes, written as its row of `store.group_counts`.
+    CountGroup { group: CountedGroup, count: GroupCount },
 }
 
 impl Effect {
@@ -220,7 +225,7 @@ impl Effect {
         match self {
             Self::Put { table, cells, .. } => Some((table, cells.get("_id")?.entity_id().ok()?)),
             Self::Delete { table, id, .. } | Self::Erase { table, id } => Some((table, id.clone())),
-            Self::Meta(_) | Self::StoreReading(_) | Self::StoreKey(_) => None,
+            Self::Meta(_) | Self::StoreReading(_) | Self::StoreKey(_) | Self::StoreSize { .. } | Self::CountGroup { .. } => None,
         }
     }
 
@@ -228,7 +233,7 @@ impl Effect {
 
     /// Whether it is fold state its record's row writes moved, rather than a change of its own.
     pub(crate) fn is_tally(&self) -> bool {
-        matches!(self, Self::Meta(FoldMetaEffect::StoreSize { .. } | FoldMetaEffect::CountGroup { .. }) | Self::StoreKey(_))
+        matches!(self, Self::StoreSize { .. } | Self::CountGroup { .. } | Self::StoreKey(_))
     }
 }
 
@@ -249,6 +254,7 @@ pub(crate) fn stage(
     let mut system = super::system_tables::Changes::default();
     let mut labels = Vec::new();
     let mut keys_declared = false;
+    let (mut sizes_declared, mut counts_declared) = (false, false);
     for effect in effects {
         match effect {
             // A marker row is addressed by its receipt IID, which `_id` alone would not derive.
@@ -270,6 +276,16 @@ pub(crate) fn stage(
                     commit_position: 0, valid_time: Interval::ALL,
                     operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::Binary(key.clone()))])), recency: None,
                 })?;
+            }
+            Effect::StoreSize { bucket, balance } => {
+                let table = store_sizes_table();
+                if !std::mem::replace(&mut sizes_declared, true) { buffer.declare_table(table.clone(), SIZE_COLUMNS.map(str::to_owned))?; }
+                if balance.is_empty() { buffer.delete(table, &bucket.id(), Interval::ALL)?; } else { buffer.put(table, balance.cells(bucket)?, Interval::ALL)?; }
+            }
+            Effect::CountGroup { group, count } => {
+                let table = group_counts_table();
+                if !std::mem::replace(&mut counts_declared, true) { buffer.declare_table(table.clone(), GROUP_COUNT_COLUMNS.map(str::to_owned))?; }
+                if count.is_empty() { buffer.delete(table, &group.id(), Interval::ALL)?; } else { buffer.put(table, count.cells(group), Interval::ALL)?; }
             }
             Effect::Meta(change) => {
                 if let FoldMetaEffect::Define { table, definition } = change {

@@ -1,9 +1,11 @@
-//! The fold state a candidate's row writes move: the store's byte balances and the counts of grouped constraints.
+//! The tallies a candidate's row writes move: the store's byte balances and the counts of grouped constraints, each
+//! kept as a row that the candidate reads by point lookup and rewrites once per record.
 
 use rtdb_index::{
-    fold_meta::{BranchTable, CountedGroup, GroupedCount, keeps_group_counts},
-    store::{VALUE_COLUMN, sizes::{SizeBucket, SizeDelta, size_change}, store_table},
+    fold_meta::{BranchTable, CountedGroup, GroupCount, GroupedCount, keeps_group_counts},
+    store::{VALUE_COLUMN, sizes::{SizeBalance, SizeBucket, SizeDelta, size_change, store_sizes_table}, store_table},
 };
+use rtdb_index::fold_meta::group_counts_table;
 use rtdb_types::{EntityId, Result, TableRef, Timestamp, Value};
 
 use super::super::holder::{Version, visible};
@@ -13,7 +15,7 @@ use super::*;
 type Steps = BTreeMap<Timestamp, i64>;
 
 impl Candidate<'_> {
-    /// Whether a write to `table` moves fold state, so its prior history has to be kept until [`Self::fold_tallies`].
+    /// Whether a write to `table` moves a tally, so its prior history has to be kept until [`Self::fold_tallies`].
     fn tallied(&self, table: &TableRef) -> bool {
         *table == store_table() || self.meta.table(table).is_some_and(|definition| !definition.grouped_constraints.is_empty())
     }
@@ -26,7 +28,22 @@ impl Candidate<'_> {
         Ok(())
     }
 
-    /// Folds what the remembered writes did to the store's balances and the grouped counts, as meta effects.
+    /// The balance of `bucket` as this candidate stands: its own tally, else the bucket's row.
+    fn size_balance(&self, bucket: &SizeBucket) -> Result<SizeBalance> {
+        if let Some(balance) = self.sizes.get(bucket) { return Ok(*balance); }
+        let history = self.view.reads.history(&store_sizes_table(), &bucket.id())?;
+        SizeBalance::from_cells(visible(&history, self.cut.system_time).and_then(|version| version.cells.as_ref()))
+    }
+
+    /// The count of `group` as this candidate stands: its own tally, else the group's row.
+    fn group_count(&self, group: &CountedGroup) -> Result<GroupCount> {
+        if let Some(count) = self.counts.get(group) { return Ok(count.clone()); }
+        let history = self.view.reads.history(&group_counts_table(), &group.id())?;
+        GroupCount::from_cells(visible(&history, self.cut.system_time).and_then(|version| version.cells.as_ref()))
+    }
+
+    /// Folds what the remembered writes did to the store's balances and the grouped counts into this candidate's
+    /// tallies.
     pub(super) fn fold_tallies(&mut self) -> Result<()> {
         let now = self.cut.system_time;
         let mut sizes = BTreeMap::<SizeBucket, SizeDelta>::new();
@@ -45,57 +62,64 @@ impl Candidate<'_> {
             }
             let rules = self.meta.table(&table).map(|definition| definition.grouped_constraints.clone()).unwrap_or_default();
             for (constraint, rule) in rules {
+                let Some(epoch) = self.meta.group_count_epoch(&table, &constraint) else { continue; };
                 for (sign, history) in [(-1, &before), (1, &after)] {
                     for (group, steps) in contribution(&rule, history, now)? {
-                        let into = groups.entry(CountedGroup { table: table.clone(), constraint: constraint.clone(), group }).or_default();
+                        let into = groups.entry(CountedGroup { table: table.clone(), constraint: constraint.clone(), epoch, group }).or_default();
                         for (time, step) in steps { *into.entry(time).or_default() += sign * step; }
                     }
                 }
             }
         }
         for (bucket, delta) in sizes {
-            if !delta.is_zero() { self.push_meta(FoldMetaEffect::StoreSize { bucket, delta })?; }
+            if delta.is_zero() { continue; }
+            let balance = self.size_balance(&bucket)?.apply(delta)?;
+            self.sizes.insert(bucket, balance);
         }
         for (group, steps) in groups {
             let steps = steps.into_iter().filter(|(_, step)| *step != 0).collect::<Vec<_>>();
             if steps.is_empty() { continue; }
-            self.counted.insert(group.clone());
-            self.push_meta(FoldMetaEffect::CountGroup { group, steps })?;
+            let count = self.group_count(&group)?.merged(&steps, now)?;
+            self.counts.insert(group, count);
         }
         Ok(())
     }
 
     /// Counts every row of `table` under the grouped constraints whose counts the fold did not keep across
-    /// `previous` becoming `definition`.
+    /// `previous` becoming `definition`, each in the counting epoch the definition starts.
     pub(super) fn count_declared_groups(&mut self, table: &TableRef, previous: Option<&BranchTable>, definition: &BranchTable) -> Result<()> {
         let now = self.cut.system_time;
         let declared = definition.grouped_constraints.iter()
             .filter(|(name, _)| !keeps_group_counts(previous, definition, name))
-            .map(|(name, rule)| (name.clone(), rule.clone()))
+            .filter_map(|(name, rule)| Some((name.clone(), self.meta.group_count_epoch(table, name)?, rule.clone())))
             .collect::<Vec<_>>();
         if declared.is_empty() || definition.dropped { return Ok(()); }
+        self.counts.retain(|counted, _| !(counted.table == *table
+            && declared.iter().any(|(name, epoch, _)| counted.constraint == *name && counted.epoch == *epoch)));
         let mut groups = BTreeMap::<CountedGroup, Steps>::new();
         for (_, history) in self.entities(table)? {
-            for (constraint, rule) in &declared {
+            for (constraint, epoch, rule) in &declared {
                 for (group, steps) in contribution(rule, &history, now)? {
-                    let into = groups.entry(CountedGroup { table: table.clone(), constraint: constraint.clone(), group }).or_default();
+                    let into = groups.entry(CountedGroup { table: table.clone(), constraint: constraint.clone(), epoch: *epoch, group }).or_default();
                     for (time, step) in steps { *into.entry(time).or_default() += step; }
                 }
             }
         }
         for (group, steps) in groups {
             let steps = steps.into_iter().filter(|(_, step)| *step != 0).collect::<Vec<_>>();
-            self.counted.insert(group.clone());
-            if !steps.is_empty() { self.push_meta(FoldMetaEffect::CountGroup { group, steps })?; }
+            if steps.is_empty() { continue; }
+            let count = GroupCount::default().merged(&steps, now)?;
+            self.counts.insert(group, count);
         }
         Ok(())
     }
 
-    /// Checks the groups this candidate moved against their constraints, each a point read of the fold.
+    /// Checks the groups this candidate moved against their constraints.
     pub(super) fn check_grouped_counts(&self) -> Result<()> {
-        for counted in &self.counted {
+        for (counted, count) in &self.counts {
             let Some(rule) = self.meta.table(&counted.table).and_then(|definition| definition.grouped_constraints.get(&counted.constraint)) else { continue; };
-            if self.meta.group_count(counted, rule.valid_at.unwrap_or(self.cut.system_time)) > rule.n {
+            if self.meta.group_count_epoch(&counted.table, &counted.constraint) != Some(counted.epoch) { continue; }
+            if count.at(rule.valid_at.unwrap_or(self.cut.system_time)) > rule.n {
                 return Err(conflict("rtdb/grouped-count-constraint", format!("Grouped count constraint {} failed", counted.constraint)));
             }
         }

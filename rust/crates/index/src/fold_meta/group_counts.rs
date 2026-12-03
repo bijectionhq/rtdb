@@ -1,33 +1,66 @@
-//! Per-group row counts of each grouped count constraint, so that checking one is a point read.
+//! Per-group row counts of each grouped count constraint, kept as rows of [`group_counts_table`] so that checking one
+//! is a point read and fold metadata stays bounded however many groups a table has.
 //!
 //! A group's count is a step function over valid time: the sum of the steps at or below `t` is how many rows count
-//! towards the group at `t`. Steps below the head's system time are merged into one at `Timestamp::MIN`, since a
-//! constraint is checked at the head or later, or at its own fixed `valid_at`, whose rows are folded there.
+//! towards the group at `t`. Steps below the writing transaction's system time are merged into one at
+//! `Timestamp::MIN`, since a constraint is checked at the head or later, or at its own fixed `valid_at`, whose rows
+//! are counted there.
+//!
+//! A count row is keyed by its constraint's counting epoch, the position since which the fold has kept that
+//! constraint's counts. Redefining the rule, dropping the table or starting a new generation starts a new epoch,
+//! so the rows of the previous one are never read again.
 
-use rtdb_types::{Anomaly, AnomalyCategory, Result, TableRef, Timestamp};
+use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Result, StructFields, TableRef, Timestamp, Value};
 use serde::{Deserialize, Serialize};
 
 use super::{BranchTable, FoldMeta};
+use crate::store::STORE_SCHEMA;
 
-/// One constraint's group, as the fold keys its count.
+/// The most steps one group's row holds; a write that would exceed it is refused `Busy`.
+pub const MAX_GROUP_COUNT_STEPS: usize = 4096;
+
+const STEPS_COLUMN: &str = "steps";
+
+pub fn group_counts_table() -> TableRef { TableRef::new(STORE_SCHEMA, "group_counts") }
+
+pub const GROUP_COUNT_COLUMNS: [&str; 2] = ["_id", STEPS_COLUMN];
+
+/// One constraint's group in one counting epoch, as its count row is keyed.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct CountedGroup {
     pub table: TableRef,
     pub constraint: String,
+    pub epoch: u64,
     pub group: Vec<u8>,
+}
+
+impl CountedGroup {
+    /// The count row's `_id`: every part length-prefixed, so distinct groups never share one.
+    pub fn id(&self) -> EntityId {
+        let mut id = Vec::new();
+        for part in [self.table.schema.as_bytes(), self.table.table.as_bytes(), self.constraint.as_bytes(), &self.group] {
+            id.extend_from_slice(&(part.len() as u64).to_be_bytes());
+            id.extend_from_slice(part);
+        }
+        id.extend_from_slice(&self.epoch.to_be_bytes());
+        EntityId::Binary(id)
+    }
 }
 
 /// Ascending by time, with no zero steps.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub(super) struct GroupCount(Vec<(Timestamp, i64)>);
+pub struct GroupCount(Vec<(Timestamp, i64)>);
 
 impl GroupCount {
-    fn at(&self, at: Timestamp) -> u64 {
+    pub fn at(&self, at: Timestamp) -> u64 {
         let total: i64 = self.0.iter().take_while(|(time, _)| *time <= at).map(|(_, step)| step).sum();
         u64::try_from(total).unwrap_or(0)
     }
 
-    fn merged(&self, steps: &[(Timestamp, i64)], floor: Timestamp) -> Result<Self> {
+    pub fn is_empty(&self) -> bool { self.0.is_empty() }
+
+    /// This count with `steps` added, the steps below `floor` merged into one at the start of time.
+    pub fn merged(&self, steps: &[(Timestamp, i64)], floor: Timestamp) -> Result<Self> {
         let mut merged = std::collections::BTreeMap::<Timestamp, i64>::new();
         for &(time, step) in self.0.iter().chain(steps) {
             let time = if time < floor { Timestamp::MIN } else { time };
@@ -40,7 +73,35 @@ impl GroupCount {
             running += step;
             if running < 0 { return Err(negative()); }
         }
+        if merged.len() > MAX_GROUP_COUNT_STEPS {
+            return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/group-count-full", "The group's count holds too many future steps"));
+        }
         Ok(Self(merged.into_iter().collect()))
+    }
+
+    /// The count row of `group`.
+    pub fn cells(&self, group: &CountedGroup) -> StructFields<Value> {
+        let EntityId::Binary(id) = group.id() else { unreachable!("a count row is keyed by bytes") };
+        let mut steps = Vec::with_capacity(self.0.len() * 16);
+        for (time, step) in &self.0 {
+            steps.extend_from_slice(&time.0.to_be_bytes());
+            steps.extend_from_slice(&step.to_be_bytes());
+        }
+        StructFields::from([("_id".into(), Value::Binary(id)), (STEPS_COLUMN.into(), Value::Binary(steps))])
+    }
+
+    /// The count a row holds; no cells, as for a deleted row, count nothing.
+    pub fn from_cells(cells: Option<&StructFields<Value>>) -> Result<Self> {
+        let Some(cells) = cells else { return Ok(Self::default()); };
+        let invalid = || Anomaly::fault("rtdb/group-count-row", "A group count row is malformed");
+        let Some(Value::Binary(steps)) = cells.get(STEPS_COLUMN) else { return Err(invalid()); };
+        if steps.len() % 16 != 0 { return Err(invalid()); }
+        let steps = steps.chunks_exact(16).map(|pair| {
+            let (time, step) = pair.split_at(8);
+            (Timestamp(i64::from_be_bytes(time.try_into().expect("eight bytes"))), i64::from_be_bytes(step.try_into().expect("eight bytes")))
+        }).collect::<Vec<_>>();
+        if !steps.windows(2).all(|pair| pair[0].0 < pair[1].0) || steps.iter().any(|(_, step)| *step == 0) { return Err(invalid()); }
+        Ok(Self(steps))
     }
 }
 
@@ -49,32 +110,19 @@ fn negative() -> Anomaly {
 }
 
 impl FoldMeta {
-    /// How many rows count towards `group` at valid time `at`; `at` is the head's system time or later, or the
-    /// constraint's own `valid_at`.
-    pub fn group_count(&self, group: &CountedGroup, at: Timestamp) -> u64 {
-        self.group_counts.get(group).map_or(0, |count| count.at(at))
-    }
-
-    pub(super) fn apply_group_count(&mut self, group: CountedGroup, steps: &[(Timestamp, i64)]) -> Result<()> {
-        let count = self.group_counts.get(&group).cloned().unwrap_or_default().merged(steps, self.head.system_time)?;
-        if count.0.len() > self.limits.steps_per_count_group {
-            return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/fold-meta-full", "The group's count budget is full")
-                .with_context("map", "count-group-steps".into()));
+    /// The position since which the fold has kept the counts of `table`'s `constraint` at the head: the newest
+    /// definition from which every later one kept them. `None` where the table, live, has no such constraint.
+    pub fn group_count_epoch(&self, table: &TableRef, constraint: &str) -> Option<u64> {
+        let history = self.definitions.get(table)?;
+        let (basis, mut current) = history.last().map(|(basis, definition)| (*basis, definition))?;
+        if current.dropped || !current.grouped_constraints.contains_key(constraint) { return None; }
+        let mut epoch = basis.position();
+        for (basis, previous) in history.iter().rev().skip(1) {
+            if !keeps_group_counts(Some(previous), current, constraint) { break; }
+            epoch = basis.position();
+            current = previous;
         }
-        if count.0.is_empty() {
-            self.group_counts.remove(&group);
-        } else {
-            self.group_counts.insert(group, count);
-        }
-        Ok(())
-    }
-
-    /// Forgets the counts of `table`'s grouped constraints whose counts `next` does not keep.
-    pub(super) fn prune_group_counts(&mut self, table: &TableRef, previous: Option<&BranchTable>, next: &BranchTable) {
-        let stale = self.group_counts.keys()
-            .filter(|counted| counted.table == *table && !keeps_group_counts(previous, next, &counted.constraint))
-            .cloned().collect::<Vec<_>>();
-        for counted in stale { self.group_counts.remove(&counted); }
+        Some(epoch)
     }
 }
 
@@ -94,16 +142,14 @@ mod tests {
     use rtdb_types::rtdb_v1::Basis;
 
     use super::*;
-    use crate::fold_meta::{Cut, FoldMetaEffect, FoldMetaLimits, GroupedCount};
+    use crate::fold_meta::{Cut, FoldMetaEffect, GroupedCount};
 
     const INCARNATION: [u8; 16] = [3; 16];
 
-    fn group() -> CountedGroup {
-        CountedGroup { table: TableRef::new("public", "seats"), constraint: "per_room".into(), group: b"r1".to_vec() }
-    }
+    fn table() -> TableRef { TableRef::new("public", "seats") }
 
-    fn at(meta: &FoldMeta, position: u64, time: i64) -> FoldMeta {
-        meta.advance(Cut { basis: Basis::new(INCARNATION, position), system_time: Timestamp(time) }).unwrap()
+    fn at(meta: &FoldMeta, position: u64) -> FoldMeta {
+        meta.advance(Cut { basis: Basis::new(INCARNATION, position), system_time: Timestamp(position as i64) }).unwrap()
     }
 
     fn definition(n: u64) -> BranchTable {
@@ -111,46 +157,48 @@ mod tests {
         BranchTable { grouped_constraints: BTreeMap::from([("per_room".into(), rule)]), ..BranchTable::default() }
     }
 
+    fn define(meta: &FoldMeta, position: u64, definition: BranchTable) -> FoldMeta {
+        at(meta, position).apply(FoldMetaEffect::Define { table: table(), definition }).unwrap()
+    }
+
     #[test]
     fn a_group_count_is_the_sum_of_its_steps_up_to_the_time_asked() -> Result<()> {
-        let meta = at(&FoldMeta::new(INCARNATION), 1, 10)
-            .apply(FoldMetaEffect::CountGroup { group: group(), steps: vec![(Timestamp::MIN, 2), (Timestamp(50), -1)] })?;
-        assert_eq!(meta.group_count(&group(), Timestamp(10)), 2);
-        assert_eq!(meta.group_count(&group(), Timestamp(50)), 1, "a row whose valid time ends stops counting");
-        let meta = at(&meta, 2, 60).apply(FoldMetaEffect::CountGroup { group: group(), steps: vec![(Timestamp::MIN, -1)] })?;
-        assert_eq!(meta.group_count(&group(), Timestamp(60)), 0);
-        assert_eq!(meta.group_counts.len(), 0, "a group that counts nothing at or after the head leaves the fold");
+        let count = GroupCount::default().merged(&[(Timestamp::MIN, 2), (Timestamp(50), -1)], Timestamp(10))?;
+        assert_eq!(count.at(Timestamp(10)), 2);
+        assert_eq!(count.at(Timestamp(50)), 1, "a row whose valid time ends stops counting");
+        assert!(count.merged(&[(Timestamp::MIN, -1)], Timestamp(60))?.is_empty(), "steps below the floor merge away");
         Ok(())
     }
 
     #[test]
-    fn a_count_below_zero_is_a_fold_fault() {
-        let meta = at(&FoldMeta::new(INCARNATION), 1, 10);
-        assert!(meta.apply(FoldMetaEffect::CountGroup { group: group(), steps: vec![(Timestamp::MIN, -1)] }).is_err());
+    fn a_count_below_zero_is_a_fault_and_too_many_steps_are_busy() {
+        assert!(GroupCount::default().merged(&[(Timestamp::MIN, -1)], Timestamp(10)).is_err());
+        let steps = (0..=MAX_GROUP_COUNT_STEPS as i64).map(|time| (Timestamp(100 + time), 1)).collect::<Vec<_>>();
+        assert_eq!(GroupCount::default().merged(&steps, Timestamp(10)).unwrap_err().code, "rtdb/group-count-full");
     }
 
     #[test]
-    fn a_group_count_budget_refusal_identifies_its_map() {
-        let limits = FoldMetaLimits { steps_per_count_group: 0, ..FoldMetaLimits::default() };
-        let meta = at(&FoldMeta::new(INCARNATION).with_limits(limits), 1, 10);
-        let refusal = meta.apply(FoldMetaEffect::CountGroup { group: group(), steps: vec![(Timestamp::MIN, 1)] }).unwrap_err();
-        assert_eq!(refusal.code, "rtdb/fold-meta-full");
-        assert_eq!(refusal.context["map"], "count-group-steps");
-    }
-
-    #[test]
-    fn changing_or_dropping_a_grouped_constraint_forgets_its_counts() -> Result<()> {
-        let table = group().table;
-        let meta = at(&FoldMeta::new(INCARNATION), 1, 10)
-            .apply(FoldMetaEffect::Define { table: table.clone(), definition: definition(2) })?
-            .apply(FoldMetaEffect::CountGroup { group: group(), steps: vec![(Timestamp::MIN, 1)] })?;
-        let kept = at(&meta, 2, 20).apply(FoldMetaEffect::Define { table: table.clone(), definition: definition(2) })?;
-        assert_eq!(kept.group_count(&group(), Timestamp(20)), 1);
-        let changed = at(&meta, 2, 20).apply(FoldMetaEffect::Define { table: table.clone(), definition: definition(3) })?;
-        assert_eq!(changed.group_count(&group(), Timestamp(20)), 0);
-        let dropped = BranchTable { generation: 2, dropped: true, ..BranchTable::default() };
-        let dropped = at(&meta, 2, 20).apply(FoldMetaEffect::Define { table, definition: dropped })?;
-        assert_eq!(dropped.group_count(&group(), Timestamp(20)), 0);
+    fn a_count_row_reads_back_as_the_count_it_was_written_from() -> Result<()> {
+        let group = CountedGroup { table: table(), constraint: "per_room".into(), epoch: 7, group: b"r1".to_vec() };
+        let count = GroupCount::default().merged(&[(Timestamp::MIN, 2), (Timestamp(50), -1)], Timestamp(10))?;
+        let cells = count.cells(&group);
+        assert_eq!(cells.get("_id").unwrap().entity_id()?, group.id());
+        assert_eq!(GroupCount::from_cells(Some(&cells))?, count);
+        assert_eq!(GroupCount::from_cells(None)?, GroupCount::default());
         Ok(())
+    }
+
+    #[test]
+    fn changing_or_dropping_a_grouped_constraint_starts_a_new_counting_epoch() {
+        let meta = define(&FoldMeta::new(INCARNATION), 1, definition(2));
+        assert_eq!(meta.group_count_epoch(&table(), "per_room"), Some(1));
+        let kept = define(&meta, 2, definition(2));
+        assert_eq!(kept.group_count_epoch(&table(), "per_room"), Some(1));
+        let changed = define(&kept, 3, definition(3));
+        assert_eq!(changed.group_count_epoch(&table(), "per_room"), Some(3));
+        let restored = define(&changed, 4, definition(2));
+        assert_eq!(restored.group_count_epoch(&table(), "per_room"), Some(4), "a restored rule does not read its old counts");
+        let dropped = define(&restored, 5, BranchTable { generation: 2, dropped: true, ..BranchTable::default() });
+        assert_eq!(dropped.group_count_epoch(&table(), "per_room"), None);
     }
 }
