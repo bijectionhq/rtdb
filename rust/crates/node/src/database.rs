@@ -45,6 +45,8 @@ pub struct Database {
     name: String,
     configuration: DatabaseConfig,
     read_only: bool,
+    /// Set when a fold refusal quarantined this database: it opened read-only, and writes refuse with the quarantine.
+    quarantine: Option<Anomaly>,
     pub(crate) partition: Arc<PartitionState>,
     pub(crate) storage: Arc<BufferPool>,
     pub(crate) resolve: Arc<ResolveContext>,
@@ -364,6 +366,7 @@ impl Database {
     pub(crate) async fn close_io(&self) { self.io.close_and_wait().await; }
     pub(crate) fn require_writable(&self) -> Result<()> {
         if self.cancellation.is_cancelled() { return Err(closed()); }
+        if let Some(quarantine) = &self.quarantine { return Err(quarantine.clone()); }
         if self.read_only {
             let message = match self.configuration.log { Some(rtdb_format::database::proto::database_config::Log::LocalLog(_)) => "Cannot write to read-only database log", _ => "Cannot append to read-only database log" };
             return Err(Anomaly::incorrect("xtdb/read-only-database", message).with_context("db-name", self.name.clone().into()));
@@ -388,6 +391,7 @@ pub(crate) struct DatabaseFactory {
     pub execution_observer: Option<Arc<dyn rtdb_plan::ExecutionObserver>>,
     pub tracer: Option<Arc<dyn rtdb_plan::Tracer>>,
     pub external_sources: ExternalSources,
+    pub quarantines: Arc<rtdb_replication::Quarantines>,
     pub compaction_relay: Option<Arc<dyn CompactionRelay>>,
     pub world_constraints: Option<Arc<dyn rtdb_tx::WorldConstraintArchive>>,
     pub artefact_kinds: Vec<Arc<dyn ArtefactKind>>,
@@ -430,11 +434,22 @@ impl DatabaseFactory {
         let name = source.type_url.rsplit('/').next().unwrap_or_default();
         self.external_sources.get(name).cloned().ok_or_else(|| Anomaly::incorrect("xtdb.db-catalog/invalid-db-config", format!("No native external-source factory is registered for {}", source.type_url)))
     }
+    /// Opens `name`, read-only while a fold refusal quarantines it, and records whether this open was refused.
     pub async fn open(&self, name: String, configuration: DatabaseConfig,
+        placed_serving: Option<PlacedServingAttachment>, catalog: Arc<DatabaseCatalog>, commands: mpsc::Sender<CatalogCommand>, parent: &CancellationToken) -> Result<OpenedDatabase> {
+        let quarantine = self.quarantines.admit(&name, std::time::Instant::now()).err();
+        let database = name.clone();
+        let opened = self.open_with(name, configuration, quarantine, placed_serving, catalog, commands, parent).await;
+        self.quarantines.observe(&database, &opened.as_ref().map(drop).map_err(Anomaly::clone), std::time::Instant::now());
+        opened
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn open_with(&self, name: String, configuration: DatabaseConfig, quarantine: Option<Anomaly>,
         placed_serving: Option<PlacedServingAttachment>, catalog: Arc<DatabaseCatalog>, commands: mpsc::Sender<CatalogCommand>, parent: &CancellationToken) -> Result<OpenedDatabase> {
         Box::pin(async move {
         self.validate(&name, &configuration)?;
-        let read_only = self.options.read_only || configuration.mode.unwrap_or(0) == 1;
+        let read_only = self.options.read_only || configuration.mode.unwrap_or(0) == 1 || quarantine.is_some();
         let cancellation = parent.child_token();
         let log_cancellation = CancellationToken::new();
         let access = if read_only { crate::LogAccess::ReadOnly } else if self.options.replication.may_lead { crate::LogAccess::ReadWrite } else { crate::LogAccess::SourceWriter };
@@ -621,7 +636,7 @@ impl DatabaseFactory {
                 }));
             }
             static ATTACHMENTS: AtomicU64 = AtomicU64::new(0);
-            let database = Arc::new(Database { attachment: ATTACHMENTS.fetch_add(1, Ordering::Relaxed), writes_event_history: event_history, protected_equality_epoch: uuid::Uuid::new_v4(), tokens, name, configuration, read_only, partition, storage, resolve,
+            let database = Arc::new(Database { attachment: ATTACHMENTS.fetch_add(1, Ordering::Relaxed), writes_event_history: event_history, protected_equality_epoch: uuid::Uuid::new_v4(), tokens, name, configuration, read_only, quarantine, partition, storage, resolve,
                 installed_journal: resources.installed_journal, logs, replication, prepares_local_interactive, serving, journal_native_sql, application_placement, native_serving_authority: native_authority, default_native_handle,
                 custody_provider: Default::default(), replica_read_index: opened_logs.replica_read_index,
                 await_authority: opened_logs.await_authority,

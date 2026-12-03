@@ -2,6 +2,8 @@ mod historical_owned_read;
 mod hosted_control;
 pub use hosted_control::{AssertionFenceStatus, CurrentAssertionFamilyRead, OriginalAssertionFamilyReader, RetiredOriginalFamilyRead, RetiredOriginalFamilySource, RootCatalogRead};
 mod hosted_observation;
+#[cfg(test)]
+mod quarantine_tests;
 mod transaction_evidence;
 mod funded_mutation_clock;
 pub use funded_mutation_clock::{FundedMutationClock, MAX_FUNDED_MUTATION_CLOCK_TOKEN_BYTES};
@@ -302,7 +304,7 @@ impl Node {
         services.scan_accelerators.insert(0, Arc::new(crate::ordered_index::OrderedIndexAccelerator));
         let factory = Arc::new(DatabaseFactory { query_memory: memory.scope(), memory, cache: CacheBudget::new(options.cache_bytes),
             resources: services.resources, authorization: services.transaction_authorization, observer: services.collection_observer, execution_observer: services.execution_observer, tracer: services.tracer,
-            external_sources: services.external_sources, compaction_relay: services.compaction_relay, world_constraints: services.world_constraints, compaction_slots, clock: services.clock, decision_clock: services.decision_clock, artefact_kinds: services.artefact_kinds,
+            external_sources: services.external_sources, quarantines: Default::default(), compaction_relay: services.compaction_relay, world_constraints: services.world_constraints, compaction_slots, clock: services.clock, decision_clock: services.decision_clock, artefact_kinds: services.artefact_kinds,
             accelerators: Arc::from(if options.scan_acceleration { services.scan_accelerators } else { Vec::new() }), options });
         let (commands, receiver) = mpsc::channel(factory.options.command_capacity);
         let placement_slots = catalog.is_placed().then(|| Arc::new(Semaphore::new(MAXIMUM_PLACED_OPENS)));
@@ -1399,6 +1401,7 @@ impl NodeDriver {
     fn complete(&mut self, completion: DatabaseCompletion, tasks: &mut JoinSet<DatabaseCompletion>) -> Result<()> {
         match completion {
             DatabaseCompletion::Worker { database, result } => {
+                self.node.factory.quarantines.observe(database.name(), &result, std::time::Instant::now());
                 if let Err(error) = &result { database.progress().ingestion_failed(error.clone()); }
                 if self.node.catalog.driver_finished(&database) { Self::drain(database, tasks); }
                 result
