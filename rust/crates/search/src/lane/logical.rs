@@ -349,8 +349,8 @@ impl SearchBuilder {
     async fn recover_from_history(&self, index: &LogicalIndex, columns: &[String], snapshot: &Snapshot,
         blocks: &[i64], expected: Option<&SearchRun>, cancellation: &CancellationToken) -> Result<Option<RecoveredRun>> {
         let Some(source) = &self.history else { return Ok(None); };
-        let Some(boundary) = snapshot.table_catalog().block() else { return Ok(None); };
-        let Some(through) = boundary.boundary_replica_position() else { return Ok(None); };
+        let Some(through) = snapshot.catalog_cut().map(|cut| cut.through) else { return Ok(None); };
+        let Some(newest) = snapshot.trie_catalog().l0_max_through(&index.table) else { return Ok(None); };
         let mut outside = RunContents::default();
         let mut contents = RunContents::default();
         let mut charge = self.memory.reserve(4096)?;
@@ -359,7 +359,7 @@ impl SearchBuilder {
         let mut observed = std::collections::BTreeSet::new();
         let read = HistoryRead { snapshot, storage: &self.storage, memory: &self.memory, cancellation, table: &index.table, blocks, put_columns: columns };
         let Some(coverage) = source.visit_table(read, &mut |block, row| {
-            if block > boundary.through() { return Err(fault("Search history has an invalid source block")); }
+            if block > newest { return Err(fault("Search history has an invalid source block")); }
             total = total.checked_add(1).ok_or_else(|| fault("Search replay row count overflow"))?;
             if blocks.binary_search(&(block.0 as i64)).is_ok() {
                 observed.insert(block.0 as i64);
@@ -389,7 +389,7 @@ impl SearchBuilder {
                 (lineage, -1, None, None, digest.finalize().to_vec(), selected)
             }
             HistoryCoverage::Semantic { lineage, checkpoint_boundary, checkpoint_catalog_sha256, through: end, directory, suffix_rows }
-                if end == through && checkpoint_boundary <= end && directory.through_block() <= boundary.through().0 as i64
+                if end == through && checkpoint_boundary <= end && directory.through_block() <= newest.0 as i64
                     && directory.source_rows() == durable && suffix_rows <= durable && total <= durable
                     && directory.erase_frontier_digest().len() == 32 =>
             {
@@ -1030,10 +1030,10 @@ fn normalized_revisions_preserve_order_and_frequency() {
 mod tests {
     use super::*;
     use bytes::Bytes;
-    use rtdb_format::{block::proto::Block, catalog::{BlockCatalog, TableBlock}};
-    use rtdb_index::{CatalogTrie, PartitionState, TableCatalog, TrieCatalog};
+    use rtdb_format::{keys::PhysicalObjectName, log::proto::publication};
+    use rtdb_index::{CatalogTrie, PartitionState, TableCatalog, TableMeta, TrieCatalog};
     use rtdb_storage::{LocalStore, MemoryStore, ObjectStore, cache::BufferPool, object_store::StoredObject};
-    use rtdb_types::{LogicalType, MemoryBudget, ReplicaPosition, ScalarType, StructFields, Value};
+    use rtdb_types::{CatalogCut, LogicalType, MemoryBudget, ReplicaPosition, ScalarType, StructFields, Value, kernel::ObjectName};
 
     const REPLAY_THROUGH: ReplicaPosition = ReplicaPosition(17);
     const TEST_STORAGE: (StorageVersion, StorageEpoch) = (StorageVersion(6), StorageEpoch(0));
@@ -1091,19 +1091,64 @@ mod tests {
         Ok(())
     }
 
-    fn replay_partition(runs: &[(TableRef, SearchRun)], through: i64) -> PartitionState {
-        let mut tries = TrieCatalog::default();
-        let mut tables = BTreeMap::new();
-        for (table, run) in runs {
-            let mut trie = CatalogTrie::notification(TrieKey::l0(Pos(run.blocks[0] as u64)).unwrap(), 1, None).unwrap();
-            trie.artefacts.push(SearchRunChange { run: Some(run.clone()), ..Default::default() }.to_artefact().unwrap());
-            tries = tries.with_tries(table.clone(), [trie], Timestamp(1)).unwrap();
-            tables.insert(table.clone(), TableBlock::from_parts(BTreeMap::new(), &StructFields::default(), through + 1, Vec::new()).unwrap());
+    fn name(sequence: u64) -> ObjectName {
+        let producer: PhysicalObjectName = "~objects/00000000000040008000000000000001/00".parse().unwrap();
+        PhysicalObjectName { sequence, ..producer }.history_name()
+    }
+
+    fn object(sequence: u64) -> Option<publication::PhysicalObject> {
+        Some(publication::PhysicalObject { name: Some(name(sequence).into()), sha256: Some(vec![1; 32]), length: Some(8), version: None })
+    }
+
+    /// One published level-0 trie per source position `0..=through` of each table, and each run a derived file of the trie
+    /// of its newest source under a name of its own, which the run is given.
+    fn published_files(runs: &mut [(TableRef, SearchRun)], through: u64) -> BTreeMap<TableRef, Vec<publication::File>> {
+        let mut files = BTreeMap::<TableRef, Vec<publication::File>>::new();
+        let mut sequence = 0;
+        let mut fresh = || { sequence += 1; sequence };
+        for (table, _) in runs.iter() {
+            if files.contains_key(table) { continue; }
+            let tries = (0..=through).map(|source| publication::File { data: object(fresh()), metadata: object(fresh()),
+                trie_key: Some(TrieKey::l0(Pos(source)).unwrap().to_string()), ..Default::default() }).collect();
+            files.insert(table.clone(), tries);
         }
-        let block = BlockCatalog::from_proto(Block { latest_processed_msg_id: Some(-1), term_id: Some(0), boundary_replica_msg_id: Some(REPLAY_THROUGH.0),
-            tables: tables.keys().enumerate().map(|(index, table)| rtdb_format::catalog::TableEntry::new(rtdb_format::catalog::FIRST_TABLE_OID + index as u32, table.clone()).unwrap().to_proto()).collect(), ..Default::default() }).unwrap();
-        let tables = TableCatalog::load(Some(block), &tables).unwrap();
-        PartitionState::new(PartitionValue::loaded(tries, tables, None, Default::default()))
+        for (table, run) in runs.iter_mut() {
+            run.object = Some(name(fresh()).into());
+            let derived = publication::DerivedFile {
+                object: Some(publication::PhysicalObject { name: run.object.clone(), sha256: Some(vec![1; 32]), length: Some(8), version: None }),
+                metadata: Some(SearchRunChange { run: Some(run.clone()), ..Default::default() }.to_artefact().unwrap()),
+            };
+            let newest = usize::try_from(*run.blocks.last().unwrap()).unwrap();
+            files.get_mut(table).unwrap()[newest].artefacts.push(derived);
+        }
+        files
+    }
+
+    /// The scan view the bounded catalog derives from `files`.
+    fn view(files: &BTreeMap<TableRef, Vec<publication::File>>) -> TrieCatalog {
+        files.iter().fold(TrieCatalog::default(), |view, (table, tries)| {
+            view.with_live_tries(table.clone(), tries.iter().map(|file| CatalogTrie::published(file).unwrap()), Timestamp(1)).unwrap()
+        })
+    }
+
+    /// Each table's catalog entry, holding `rows` durable rows.
+    fn table_catalog(files: &BTreeMap<TableRef, Vec<publication::File>>, rows: i64) -> TableCatalog {
+        let entries = files.keys().enumerate()
+            .map(|(index, table)| rtdb_format::catalog::TableEntry::new(rtdb_format::catalog::FIRST_TABLE_OID + index as u32, table.clone()).unwrap());
+        let tables = files.keys().map(|table| (table.clone(), TableMeta { row_count: rows, ..TableMeta::default() })).collect();
+        TableCatalog::from_schema(entries, tables).unwrap()
+    }
+
+    fn replay_cut() -> CatalogCut {
+        CatalogCut { storage_version: TEST_STORAGE.0, storage_epoch: TEST_STORAGE.1, replica_epoch: StorageEpoch(0), through: REPLAY_THROUGH }
+    }
+
+    fn replay_partition(runs: &mut [(TableRef, SearchRun)], through: u64) -> PartitionState {
+        let files = published_files(runs, through);
+        let rows = i64::try_from(through).unwrap() + 1;
+        let partition = PartitionState::new(PartitionValue::loaded(view(&files), table_catalog(&files, rows), None, Default::default()));
+        partition.publish_catalog_cut(replay_cut()).unwrap();
+        partition
     }
 
     fn recorded_run(index: &LogicalIndex, block: i64) -> SearchRun {
@@ -1117,9 +1162,9 @@ mod tests {
     #[test]
     fn unmergeable_pairs_belong_to_one_definition_generation() {
         let index = LogicalIndex { table: TableRef::new("public", "docs"), id: "docsf16".into(), version: 1, analyzer: rtdb_text::Analyzer::Simple };
-        let inputs = [0, 1].map(|block| (index.table.clone(), recorded_run(&index, block)));
+        let mut inputs = [0, 1].map(|block| (index.table.clone(), recorded_run(&index, block)));
         let pair = inputs.each_ref().map(|(_, run)| run.identity().unwrap());
-        let partition = replay_partition(&inputs, 1);
+        let partition = replay_partition(&mut inputs, 1);
         let mut memo = UnmergeablePairs::default();
         memo.insert(&index, pair);
 
