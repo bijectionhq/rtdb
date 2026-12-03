@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use futures::future::BoxFuture;
-use rtdb_format::{PublishRecord, envelope::chained::{ChainedBody, ChainedReplicaFrame}, log::proto::resolved_tx::DbOp};
+use rtdb_format::{PublishRecord, envelope::chained::{ChainedBody, ChainedReplicaFrame, DropTableBatch}, log::proto::resolved_tx::DbOp};
 use rtdb_index::{
     Cut, PartitionState, Snapshot, TableCatalog,
     catalog::{BoundedCatalog, CatalogEvent, Decision, FoldImage},
@@ -456,11 +456,7 @@ impl ReplicationDriver {
                     Ok(Applied::Control)
                 }
                 ChainedBody::DropTables(batch) => {
-                    if self.fold.step(at, &CatalogEvent::RetireTables(batch), &self.partition).await? != Decision::Applied {
-                        return Err(invalid("The catalog refused an ordered table retirement"));
-                    }
-                    self.pressure.observe(&self.fold.head.catalog);
-                    self.rebase_serving()?;
+                    self.apply_table_retirements(at, batch).await?;
                     Ok(Applied::Control)
                 }
                 ChainedBody::Announce(_) if self.fold.announced().is_some_and(|root| root.at > metadata.position) => {
@@ -492,6 +488,14 @@ impl ReplicationDriver {
         self.record_applied(metadata.position)?;
         if self.flush_due() { self.start_flush()?; }
         Ok(())
+    }
+
+    pub(super) async fn apply_table_retirements(&mut self, at: Pos, batch: DropTableBatch) -> Result<()> {
+        if self.fold.step(at, &CatalogEvent::RetireTables(batch), &self.partition).await? != Decision::Applied {
+            return Err(invalid("The catalog refused an ordered table retirement"));
+        }
+        self.pressure.observe(&self.fold.head.catalog);
+        self.rebase_serving()
     }
 
     /// Compaction and the collector reach the log through the writer's term, as `Publish` and `Removed`.
