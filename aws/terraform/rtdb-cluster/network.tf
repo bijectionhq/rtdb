@@ -53,24 +53,6 @@ resource "aws_vpc_security_group_ingress_rule" "write_peers" {
   to_port                      = local.peer_port
 }
 
-resource "aws_vpc_security_group_ingress_rule" "native_dependent_custody" {
-  for_each                     = local.native_dependent_ingress == null ? toset([]) : local.native_dependent_ingress.source_security_group_ids
-  security_group_id            = aws_security_group.node.id
-  referenced_security_group_id = each.value
-  ip_protocol                  = "tcp"
-  from_port                    = local.native_dependent_ingress.port
-  to_port                      = local.native_dependent_ingress.port
-}
-
-resource "aws_vpc_security_group_ingress_rule" "original_private_replay_approvals" {
-  count                        = local.replay_approvals == null ? 0 : 1
-  security_group_id            = local.replay_approvals.mount_target_security_group_id
-  referenced_security_group_id = aws_security_group.node.id
-  ip_protocol                  = "tcp"
-  from_port                    = 2049
-  to_port                      = 2049
-}
-
 resource "aws_vpc_security_group_egress_rule" "node" {
   security_group_id = aws_security_group.node.id
   ip_protocol       = "tcp"

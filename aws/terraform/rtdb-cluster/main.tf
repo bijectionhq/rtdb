@@ -5,16 +5,9 @@ locals {
   peer_port                  = 3001
   multi                      = var.mode == "multi"
   custom_multi_configuration = local.multi && var.multi_configuration_secret != null
-  native_dependent_custody   = local.multi ? var.native_dependent_custody : null
-  native_dependent_ingress   = try(local.native_dependent_custody.ingress, null)
-  native_dependent_directory = "/run/rtdb/native-dependent-custody"
-  replay_approvals           = local.multi ? var.original_private_replay_approvals : null
-  replay_approvals_directory = "/run/rtdb/original-private-replay"
-  peer_discovery_host        = "node.${aws_service_discovery_private_dns_namespace.cluster.name}"
   node_ports = concat(
     [{ containerPort = local.flight_port, protocol = "tcp" }],
-    local.multi ? [{ containerPort = local.peer_port, protocol = "tcp" }] : [],
-    local.native_dependent_ingress == null ? [] : [{ containerPort = local.native_dependent_ingress.port, protocol = "tcp" }]
+    local.multi ? [{ containerPort = local.peer_port, protocol = "tcp" }] : []
   )
   multi_cell             = local.multi ? var.multi_cell : null
   domain_storage         = local.multi ? var.domain_storage : null
@@ -98,9 +91,6 @@ locals {
     } : {
     RTDB_KAFKA_BOOTSTRAP = var.kafka_bootstrap
     RTDB_KAFKA_TOPIC     = var.kafka_topic
-    }, local.native_dependent_custody == null ? {} : {
-    RTDB_NATIVE_DEPENDENT_CUSTODY_FILE = "${local.native_dependent_directory}/installation.json"
-    RTDB_NATIVE_DEPENDENT_CUSTODY_PORT = tostring(local.native_dependent_ingress == null ? 0 : local.native_dependent_ingress.port)
   })
 }
 
@@ -147,61 +137,14 @@ resource "aws_ecs_task_definition" "node" {
     operating_system_family = "LINUX"
     cpu_architecture        = "ARM64"
   }
-  dynamic "volume" {
-    for_each = local.multi ? [true] : []
-    content {
-      name = "keys"
-      efs_volume_configuration {
-        file_system_id     = aws_efs_file_system.keys[0].id
-        transit_encryption = "ENABLED"
-        authorization_config {
-          access_point_id = aws_efs_access_point.keys[0].id
-          iam             = "ENABLED"
-        }
-      }
-    }
-  }
-  dynamic "volume" {
-    for_each = local.native_dependent_custody == null ? [] : [local.native_dependent_custody]
-    content {
-      name = "native-dependent-custody"
-      efs_volume_configuration {
-        file_system_id     = split("/", volume.value.file_system_arn)[1]
-        transit_encryption = "ENABLED"
-        authorization_config {
-          access_point_id = split("/", volume.value.access_point_arn)[1]
-          iam             = "ENABLED"
-        }
-      }
-    }
-  }
-  dynamic "volume" {
-    for_each = local.replay_approvals == null ? [] : [local.replay_approvals]
-    content {
-      name = "original-private-replay"
-      efs_volume_configuration {
-        file_system_id     = split("/", volume.value.file_system_arn)[1]
-        transit_encryption = "ENABLED"
-        authorization_config {
-          access_point_id = split("/", volume.value.access_point_arn)[1]
-          iam             = "ENABLED"
-        }
-      }
-    }
-  }
   container_definitions = jsonencode([merge(local.multi ? { entryPoint = ["/bin/sh", "-ec"] } : {}, {
-    name        = "rtdb"
-    image       = var.image
-    essential   = true
-    user        = "20000:20000"
-    command     = local.command
-    environment = [for name, value in local.environment : { name = name, value = value } if value != null]
-    secrets     = [for name, value in local.secrets : { name = name, valueFrom = value }]
-    mountPoints = concat(
-      local.multi ? [{ sourceVolume = "keys", containerPath = "/var/lib/rtdb/keys", readOnly = false }] : [],
-      local.native_dependent_custody == null ? [] : [{ sourceVolume = "native-dependent-custody", containerPath = local.native_dependent_directory, readOnly = true }],
-      local.replay_approvals == null ? [] : [{ sourceVolume = "original-private-replay", containerPath = local.replay_approvals_directory, readOnly = true }],
-    )
+    name            = "rtdb"
+    image           = var.image
+    essential       = true
+    user            = "20000:20000"
+    command         = local.command
+    environment     = [for name, value in local.environment : { name = name, value = value } if value != null]
+    secrets         = [for name, value in local.secrets : { name = name, valueFrom = value }]
     stopTimeout     = 90
     portMappings    = local.node_ports
     linuxParameters = { capabilities = { drop = ["ALL"] } }
@@ -229,19 +172,6 @@ resource "aws_ecs_task_definition" "node" {
     precondition {
       condition     = local.multi || var.multi_configuration_secret == null
       error_message = "A Multi configuration secret requires Multi mode."
-    }
-    precondition {
-      condition     = local.multi || var.native_dependent_custody == null
-      error_message = "Native dependent custody requires Multi mode."
-    }
-    precondition {
-      condition = var.original_private_replay_approvals == null || try(
-        local.custom_multi_configuration && (
-          local.native_dependent_custody == null ||
-          local.replay_approvals.access_point_arn != local.native_dependent_custody.access_point_arn
-        ), false
-      )
-      error_message = "Original replay approvals require a custom Multi configuration and a separate approval access point."
     }
   }
   tags = var.tags
@@ -313,20 +243,12 @@ resource "aws_ecs_service" "node" {
     aws_lb_listener.flight,
     aws_vpc_security_group_ingress_rule.node,
     aws_vpc_security_group_ingress_rule.write_peers,
-    aws_vpc_security_group_ingress_rule.native_dependent_custody,
-    aws_iam_role_policy.native_dependent_custody,
-    aws_vpc_security_group_ingress_rule.original_private_replay_approvals,
-    aws_iam_role_policy.original_private_replay_approvals,
     aws_vpc_security_group_egress_rule.node,
     aws_iam_role_policy.objects,
     aws_iam_role_policy.cell,
     aws_iam_role_policy.secrets,
     aws_iam_role_policy_attachment.execution,
     aws_s3_bucket_server_side_encryption_configuration.objects,
-    aws_efs_mount_target.keys,
-    aws_iam_role_policy.keys,
-    aws_efs_file_system_policy.keys,
-    aws_vpc_security_group_ingress_rule.keys,
   ]
   tags = var.tags
 }

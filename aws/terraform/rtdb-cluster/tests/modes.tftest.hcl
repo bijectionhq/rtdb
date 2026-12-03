@@ -33,7 +33,6 @@ run "default_uses_kafka_and_only_the_root_secret" {
   assert {
     condition = (
       aws_ecs_service.node.desired_count == 3 &&
-      length(aws_efs_file_system.keys) == 0 &&
       jsondecode(aws_ecs_task_definition.node.container_definitions)[0].command == ["node", "--file", "/etc/rtdb/cluster-default.yaml"] &&
       !contains(keys(jsondecode(aws_ecs_task_definition.node.container_definitions)[0]), "entryPoint") &&
       length(jsondecode(aws_ecs_task_definition.node.container_definitions)[0].secrets) == 1
@@ -91,6 +90,8 @@ run "multi_launches_a_cell_node_over_its_storage_domain" {
       local.environment.RTDB_KEY_KMS_KEY_ARN == var.domain_storage.key_service.kms_key_arn &&
       local.environment.RTDB_KEY_REPLICA_KMS_KEY_ARN == var.domain_storage.key_service.replica_kms_key_arn &&
       length(aws_iam_role_policy.cell) == 1 &&
+      length(aws_ecs_task_definition.node.volume) == 0 &&
+      !contains(keys(jsondecode(aws_ecs_task_definition.node.container_definitions)[0]), "mountPoints") &&
       !contains(keys(local.environment), "RTDB_KAFKA_BOOTSTRAP")
     )
     error_message = "The Multi cluster must launch rtdb-multi node with its cell and the domainStorage settings."

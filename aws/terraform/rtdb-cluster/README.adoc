@@ -44,7 +44,7 @@ Set `multi_cell` to the cell the nodes join:
 * `trust_secret`, a Secrets Manager selector for the PEM trust anchor.
 * Either `identity_url`, the identity issuance function URL, or `certificate_secret` and `private_key_secret` for one static node identity: a PEM certificate and a base64-encoded PKCS#8 DER key.
   A static identity is never renewed and names one node, so it requires `node_count = 1`.
-  `identity_url` needs an `rtdb-multi` built with the `aws` feature, which the release image does not enable.
+  `identity_url` needs an `rtdb-multi` built with the `aws` feature, which the release image enables.
 * `limits`, the cell limits: `q_cell_ms`, `quota_bytes`, `max_record_bytes` and `max_batch_bytes`.
 
 Set `domain_storage` to the pool's storage domain: `domain`, an optional object `prefix`, and `key_service` with `primary_bucket`, `replica_bucket`, the domain's multi-Region key in the primary bucket's region as `kms_key_arn`, and its replica in the replica bucket's region as `replica_kms_key_arn`.
@@ -68,31 +68,10 @@ Configure the authentication provider that verifies the deployment administrator
 Use `deploymentCreatePrincipals` for identities that need only `CreateDeployment`, such as an assigned cell provisioning new databases.
 The ECS execution role receives read access to the selected secrets and needs access to their encryption keys.
 
-=== Private native dependent custody
+=== Removed EFS keys volume
 
-Set `native_dependent_custody` to the ARN of an operator-provisioned encrypted EFS file system and its dedicated access point.
-Mount `installation.json` and its mTLS certificate and private-key files under the access point's private root, using UID and GID 20000.
-The profile references files under `/run/rtdb/native-dependent-custody`.
-Provision mount targets in the task AZs with NFS ingress from the node security group.
-The file-system policy must require TLS and restrict the node role to this access point and read-only mount access.
-The task receives `ClientMount` and mounts the input directory read-only.
-The commissioning owner retains write access separately.
-
-For metadata or operator status and settlement, set `ingress.port` and `ingress.source_security_group_ids`.
-The profile declares the same port and separately enrolls the permitted leaf identities and incarnation pairs.
-Omit `ingress` for an observer-only profile.
-The process refuses startup when the mounted profile disagrees with the deployed listener selection.
-Use `native_dependent_custody_target` for the private address and enroll the certificate name on eligible selected writers.
-The port has no public or ordinary Flight listener.
-The custody protocol and request shapes are in link:../../../dev/doc/rtdb-custody-release-handoff.md#stock-private-custody-transport[the RTDB handoff].
-
-=== Original private replay approvals
-
-Set `original_private_replay_approvals` on a Multi cluster with a custom configuration to mount the independently published replay approvals at `/run/rtdb/original-private-replay`.
-Use that directory for `originalPrivateReplay.approvalDirectory` and configure the independent public verifier in `originalPrivateReplay.approvalPublicKey`.
-Supply the commissioned encrypted EFS file system ARN, dedicated access point ARN and mount target security group ID.
-The module allows NFS from the native node group and grants the node role TLS-only `ClientMount` at that access point.
-The file-system owner controls its resource policy, read-only consumer access and the separate publisher's write access.
-The app reader and native writer each verify the same signed records before use.
-Keep the approval signing key and application enrollment credentials outside this projection.
-The order and wire for authorization, completion and disposal are in link:../../../dev/doc/rtdb-custody-release-handoff.md#mounted-original-private-replay[the RTDB handoff].
+Multi mode no longer creates the EFS keys file system, its mount targets, access point, security group and policies, and no longer mounts it into the task.
+The `native_dependent_custody` and `original_private_replay_approvals` inputs and the `native_dependent_custody_target` output are removed with it.
+The keys file system was created with `prevent_destroy`, so a plan against an existing Multi cluster fails until an operator removes it from state.
+Drop it with `terraform state rm 'module.<name>.aws_efs_file_system.keys[0]'` before applying, and then delete the file system, after taking any copy you need, outside Terraform.
+Terraform destroys the remaining keys resources itself.
