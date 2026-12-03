@@ -79,6 +79,31 @@ def permits : Option ServingLease → Nat → Prop
   | none, _ => False
   | some lease, now => valid lease.requestedAt now lease.window
 
+/-- Complete an authorized renewal within its request-time window. -/
+def completeRenewal (requestedAt completedAt window : Nat) (authorized : Bool) :
+    Option ServingLease :=
+  if authorized = true ∧ requestedAt ≤ completedAt ∧ completedAt - requestedAt < window then
+    some ⟨requestedAt, window⟩
+  else none
+
+theorem completed_renewal_permits_iff {requestedAt completedAt now window : Nat} {authorized : Bool}
+    (requestBeforeCompletion : requestedAt ≤ completedAt) (completionBeforeUse : completedAt ≤ now) :
+    permits (completeRenewal requestedAt completedAt window authorized) now ↔
+      authorized = true ∧ valid requestedAt now window := by
+  unfold completeRenewal
+  split
+  next granted => exact ⟨fun permitted => ⟨granted.1, permitted⟩, And.right⟩
+  next denied =>
+    constructor
+    · exact False.elim
+    · intro permitted
+      have elapsed : completedAt - requestedAt < window := by
+        have useWithinWindow := permitted.2.2
+        omega
+      exact denied ⟨permitted.1, requestBeforeCompletion, elapsed⟩
+
+example : completeRenewal 0 defaultWindow defaultWindow true = none := rfl
+
 theorem restart_never_extends (now : Nat) : ¬ permits restart now := by
   simp [permits, restart]
 
