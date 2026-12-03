@@ -129,12 +129,18 @@ def verus_paths(manifest):
 
 def require_verified_functions(report, required, case):
     modules = report.get("times-ms", {}).get("smt", {}).get("smt-run-module-times", [])
-    checked = {
-        function["function"]
-        for module in modules
-        for function in module["function-breakdown"]
-        if function["success"] and function["mode:"] in {"exec", "proof"}
-    }
+    checked = set()
+    for module in modules:
+        for function in module["function-breakdown"]:
+            mode = function["mode:"]
+            if not function["success"] or mode not in {"exec", "proof"}:
+                continue
+            name = function["function"]
+            checked.add(name)
+            owner, separator, leaf = name.rpartition("::")
+            prefix = "_VERUS_VERIFIED_"
+            if mode == "exec" and separator and leaf.startswith(prefix):
+                checked.add(owner + separator + leaf.removeprefix(prefix))
     if missing := required.keys() - checked:
         raise ValueError(f"{case}: required functions lack solver evidence: {sorted(missing)}")
 
@@ -257,6 +263,18 @@ def verus_coverage_selftest():
             with self.assertRaisesRegex(ValueError, "required functions lack solver evidence: .*proof::laws::required"):
                 self.verify_area(manifest, [{**named, "success": True, "mode:": "spec"}])
             self.assertIn("--time-expanded", self.verify_area(manifest, [unrelated, {**named, "success": True}]))
+
+        def test_generated_exec_wrapper_counts_only_for_its_source_function(self):
+            manifest = {"required_functions": {"proof::laws::required": "verification/verus/fixture/proof.rs"}}
+            wrapper = {"function": "proof::laws::_VERUS_VERIFIED_required", "mode:": "exec", "success": True}
+            self.assertIn("--time-expanded", self.verify_area(manifest, [wrapper]))
+            for mismatched in (
+                {**wrapper, "function": "proof::other::_VERUS_VERIFIED_required"},
+                {**wrapper, "mode:": "proof"},
+                {**wrapper, "success": False},
+            ):
+                with self.assertRaisesRegex(ValueError, "required functions lack solver evidence: .*proof::laws::required"):
+                    self.verify_area(manifest, [mismatched])
 
         def test_legacy_count_does_not_gate_verification(self):
             self.assertNotIn("--time-expanded", self.verify_area({"min_verified_functions": 500}, []))
